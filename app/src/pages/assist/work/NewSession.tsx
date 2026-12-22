@@ -20,6 +20,8 @@ import { sendReason } from './sendReason.ts'
 import { useFileDrop } from '../fileDrop.ts'
 import { AGENTS, modelName, modelOf, modelShortName, modelsOf, setComputer, workTarget } from '../../../lib/agent/computer.ts'
 import { useLocalComputer } from '../../../lib/agent/computerLive.ts'
+import { computerSaid } from '../computerWords.ts'
+import { HomeHeading, HomeShelf } from './HomeShelf.tsx'
 import { DockChip, ModelChip } from './ModelChip.tsx'
 import './home.css'
 import { available } from '../../../lib/available.ts'
@@ -122,15 +124,16 @@ function ComputerChip({ chosen, computers, synced, checking, onAdd, chipRef }: C
   const offline = !!chosen && !checking && chosen.status !== 'online'
   const state = !chosen ? null : checking ? 'checking' : offline ? 'offline' : null
   const pick = (c: Target['list'][number]) => { if (synced) setComputer({ machine: c.id }) }
-  const tip = chosen ? (cut ? chosen.name : '') : folded ? 'Add computer' : ''
+  const said = chosen ? computerSaid(chosen, computers) : ''
+  const tip = chosen ? (cut ? said : '') : folded ? 'Add computer' : ''
   const className = chosen ? 'as-computer' : 'as-computer is-add' + (folded ? ' is-folded' : '')
-  const label = chosen ? `Computer: ${chosen.name}${state ? `, ${state}` : ''}` : folded ? 'Add computer' : undefined
+  const label = chosen ? `Computer: ${said}${state ? `, ${state}` : ''}` : folded ? 'Add computer' : undefined
   return <>
     <Tooltip label={tip}>
-      <Button ref={setRef} kind="ghost" size="sm" icon="server" className={className} aria-label={label}
+      <Button ref={setRef} kind="ghost" size="sm" icon={chosen ? 'computer' : 'server'} className={className} aria-label={label}
         aria-haspopup={chosen ? 'menu' : undefined} aria-expanded={chosen ? menu.open : undefined} onClick={chosen ? menu.toggle : onAdd}>
         {chosen ? <>
-          <span ref={nameRef} className="as-computer-name">{chosen.name}</span>
+          <span ref={nameRef} className="as-computer-name">{said}</span>
           {state && <span className="as-computer-dot" data-state={state} aria-hidden="true" />}
         </> : <span className="as-computer-label">Add computer</span>}
       </Button>
@@ -139,7 +142,7 @@ function ComputerChip({ chosen, computers, synced, checking, onAdd, chipRef }: C
       <Menu anchor={menu.anchor} onClose={menu.close} label="Computer" align="start" width={240}
         items={[
           ...computers.map(c => ({
-            id: c.id, label: c.name, icon: 'server', radio: true, checked: c.id === chosen.id,
+            id: c.id, label: c.name, icon: 'computer', radio: true, checked: c.id === chosen.id,
             trail: c.status === 'online' ? undefined : 'Offline', onSelect: () => pick(c),
           })),
           { separator: true },
@@ -299,6 +302,15 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
     opened(id, background)
   }
 
+  const start = (prompt: string) => {
+    setText(prompt)
+    requestAnimationFrame(() => {
+      const input = wrap.current?.querySelector<HTMLTextAreaElement>('.composer-input')
+      input?.focus()
+      input?.setSelectionRange(prompt.length, prompt.length)
+    })
+  }
+
   const tabsFolded = useTabFold(computerChip, !!chosen, modes.length)
   const modeTools = <ComputerChip chosen={chosen} computers={computers} synced={synced} checking={checking} onAdd={addComputer} chipRef={computerChip} />
 
@@ -336,6 +348,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   return (
     <Panel bodyClassName="as-hero" bodyRef={zone}>
       <div className="as-hero-col" ref={wrap} data-drop={dropping || undefined}>
+        <HomeHeading />
         <Composer className="as-hero-composer" label="Message Legan" rows={1} modes={modes} mode={mode} onModeChange={pickMode} modesIconOnly={tabsFolded} modeTools={modeTools} value={text} onChange={setText} onSubmit={send}
           card={issueCard || undefined} attachments={attachments} submitReason={reason?.text}
           placeholder={busy ? `Draft a follow-up for ${issue!.id}` : existing ? `Continue ${issue!.id} (optional instructions)`
@@ -343,9 +356,10 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
                 : issue ? `Ask Legan about ${issue.id}…` : code ? 'What should Legan work on?' : 'Ask Legan…'}
           allowEmpty={startsBare} enterSends submitting={blocked && !reason.action}
           backgroundLabel={busy || reason?.action ? undefined : existing ? 'Continue without opening' : 'Start without opening'}
-          submitLabel={busy ? 'Open session' : existing ? 'Continue session' : code ? 'Start coding' : 'Start chat'}
+          submitLabel={busy ? 'Open chat' : existing ? 'Continue chat' : code ? 'Start coding' : 'Start chat'}
           footerLeft={<><span className="as-model-slot" style={{ minWidth }}>{modelChip}</span>{projectChip}</>}
           footerRight={tools} />
+        {!writing && !text && !issue && <HomeShelf onStart={start} />}
       </div>
     </Panel>
   )

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import JSZip from 'jszip'
 import type { AccountId } from '../../platform/index.ts'
+import { holdBack } from '../../platform/testing/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { DOCUMENT_WAIT_ATTEMPTS } from './reply.ts'
 import { fixture, runner, sendEmail, setup, signIn, type Setup } from './testing/support.ts'
@@ -171,4 +173,42 @@ test('when the report was edited while Legan worked, the reply keeps report.md, 
 
   assert.deepEqual(names(s), ['report.md', 'Kế hoạch thuê nhà.pptx'])
   assert.equal(s.platform.mail.sent[0]?.text, 'Bản hai.\n\nThe document was edited while Legan worked, so Legan’s version was not applied. Its working file is attached, and the work item has both versions.\n\nAttached: report.md, Kế hoạch thuê nhà.pptx.')
+})
+
+test('a request that came by email and was stopped, failed or cut off during the check still gets its report, and is told it was not checked', async t => {
+  for (const [event, opening] of [
+    [{ type: 'stopped' }, /^The work on [\s\S]* was stopped, but the report was already written\./],
+    [{ type: 'failed', error: 'Agent died.' }, /^Legan could not finish [\s\S]*, but the report was already written\./],
+    [{ type: 'done', text: '', unchecked: true }, /^Done: /],
+  ] as const) {
+    const s = await setup(t)
+    const { accountId, computer, spec } = await started(s)
+    const fileId = await computer.upload(spec, 'report.md', REPORT, true)
+    await computer.events(spec, [{ seq: 1, type: 'started' }, { seq: 2, ...event, ...(event.type === 'done' && { files: [fileId] }) }])
+    await settleFirst(s, accountId, spec)
+    await drainUntilSent(s)
+    assert.deepEqual(names(s), ['Báo cáo rà soát hợp đồng.docx'], event.type)
+    const text = s.platform.mail.sent[0]?.text ?? ''
+    assert.match(text, opening)
+    assert.match(text, /Legan did not finish checking the report against your files/)
+  }
+})
+
+test('a reply carries the report its own run made, also when the person edited the document before the reply went out', async t => {
+  const s = await setup(t)
+  const { accountId, computer, spec } = await started(s)
+  await computer.upload(spec, 'report.md', REPORT, true)
+  await computer.events(spec, [{ seq: 1, type: 'started' }, { seq: 2, type: 'stopped' }])
+  const release = await holdBack(s.platform, 'runs.settled.channels', spec.id)
+  await s.platform.outbox.drain()
+  const id = `doc-${spec.id}`
+  const doc = await s.records.get(accountId, 'documents', id)
+  await s.records.mutate<string>(accountId, 'browser', [{ mutationId: 'edit', collection: 'documents', id, op: 'patch', baseRev: doc?.rev, data: { title: 'Bản của tôi', body: [{ type: 'p', id: 'mine', text: 'Ghi chú riêng của tôi.' }] } }])
+  await release()
+  await drainUntilSent(s)
+  assert.deepEqual(names(s), ['Báo cáo rà soát hợp đồng.docx'])
+  const zip = await JSZip.loadAsync(s.platform.mail.sent[0]?.attachments?.[0]?.content ?? '')
+  const xml = await zip.file('word/document.xml')?.async('string')
+  assert.match(xml ?? '', /Hợp đồng có ba điểm cần sửa/)
+  assert.doesNotMatch(xml ?? '', /Ghi chú riêng/)
 })

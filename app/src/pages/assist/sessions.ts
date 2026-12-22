@@ -1,4 +1,4 @@
-import type { ActivityItem, AgentId, AgentSession, Doc, Issue, LocalAgentCheck, NotificationSettings, ThisComputer } from '../../../../shared/index.ts'
+import type { ActivityItem, AgentId, AgentSession, Issue, LocalAgentCheck, NotificationSettings, ThisComputer } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
 import { getState, patch, update, uid } from '../../lib/store.ts'
 import { statusLabel, toast } from '../../design-system/index.ts'
@@ -9,16 +9,16 @@ import { transport } from '../../lib/agent/agentTransport.ts'
 import { agentChoice, chosenComputer, computersOf } from '../../lib/agent/computer.ts'
 import { clock, updateInbox } from './runs.ts'
 import { nowIso } from '../../lib/feed.ts'
-import { api, flushDocument, newRequestId } from '../../lib/remote/index.ts'
+import { api, flushDocument, newRequestId, remote } from '../../lib/remote/index.ts'
 import type { createApi } from '../../lib/remote/index.ts'
 import { actions } from '../../shell/actions.ts'
-import { clearStart, pendingOf, pendingStarts, setStart, stopStart, stoppedStart, unstopStart } from './pendingWork.ts'
+import { clearStart, pendingOf, pendingStarts, setStart, stopStart, stoppedStart, restartStart, unstopStart } from './pendingWork.ts'
 import { blockLines } from '../workspace/documents/documentBlocks.ts'
 import { flushOpenEdits } from '../workspace/documents/index.ts'
 import { replyDraftKey, replyInFlight, scriptedRuns, sendReply } from './replies.ts'
 import { saveDraft } from './drafts.ts'
-import { runAfter, saveAll } from './saveBeforeRun.ts'
-import type { SaveDocument } from './saveBeforeRun.ts'
+import { both, landAll, newTrip, readByRun, runAfter, saveAll } from './saveBeforeRun.ts'
+import type { SaveDocument, Trip } from './saveBeforeRun.ts'
 export { buildInputs, workSources } from './buildInputs.ts'
 import { promptTitle, withQuote } from './quote.ts'
 import { followUpInput } from './followUpInput.ts'
@@ -63,8 +63,6 @@ type StartInput = {
   sources?: string[]
   files?: unknown[]
 }
-
-type RunInput = Pick<StartInput, 'documentId' | 'sources'>
 
 type RemoteStart = { issue: Issue | null | undefined; ask: string | undefined; project: string | null; document: string | null; agent: AgentId | undefined; model: string | null; sources: string[]; files: unknown[] }
 
@@ -253,22 +251,37 @@ const rethrow = (error: unknown): never => { throw error }
 let scriptedSaves: SaveDocument | null = null
 export const scriptSaves = (fn: SaveDocument | null): void => { scriptedSaves = fn }
 
-function saveForRun(ids: readonly (string | null | undefined)[]): Promise<unknown> | null {
-  const wanted = [...new Set(ids.filter((id): id is string => Boolean(id)))]
-  flushOpenEdits(wanted)
-  const docs = wanted.map(id => getState().documents.find(d => d.id === id)).filter((doc): doc is Doc => Boolean(doc))
-  return saveAll(docs, scriptedSaves ?? (id => flushDocument(id, { until: 'stored' })))
+type RunAsk = Parameters<typeof readByRun>[1]
+
+function saveForRun(ask: RunAsk, session: AgentSession | null): Promise<unknown> | null {
+  flushOpenEdits(readByRun(getState(), ask, session).documents.map(d => d.id))
+  const { documents, changes } = readByRun(getState(), ask, session)
+  return both(
+    saveAll(documents, scriptedSaves ?? (id => flushDocument(id, { until: 'stored' }))),
+    landAll(changes, (collection, id) => remote()?.landing(collection, id)),
+  )
 }
 
-const documentsOf = (input: RunInput): (string | null | undefined)[] => [input.documentId, ...(input.sources ?? [])]
-const afterSave = <T>(ids: readonly (string | null | undefined)[], call: () => Promise<T>) => runAfter(() => saveForRun(ids), call)
+const afterSave = <T>(ask: RunAsk, session: AgentSession | null, call: () => Promise<T>, trip?: Trip) => runAfter(() => saveForRun(ask, session), call, trip)
 
 const starts = new Map<string, Promise<RunReply | boolean>>()
-function queue(id: string, input: StartInput): undefined {
-  starts.set(id, send(id, afterSave(documentsOf(input), () => hostedRuns()!.start(input))))
+const trips = new Map<string, Trip>()
+function queue(id: string, input: StartInput): Promise<RunReply | boolean> {
+  const trip = newTrip()
+  trips.set(id, trip)
+  const started = send(id, afterSave(input, sessionById(getState(), id) ?? null, () => hostedRuns()!.start(input), trip), error => (trip.cancelled ? false : unsent(id, error)))
+  starts.set(id, started)
+  return started
 }
 
-export function retryStart(id: string, message?: string): Promise<boolean> | undefined {
+const heldBack = (id: string): PendingStart | null => {
+  const stopped = getState().stoppedWork?.[id]
+  return stopped?.stoppedAt && trips.get(id)?.cancelled ? stopped : null
+}
+
+export function retryStart(id: string, message?: string): Promise<RunReply | boolean> | undefined {
+  const stopped = heldBack(id)
+  if (stopped) update(restartStart(id, now()))
   const pending = getState().pendingWork?.[id]
   if (!pending) return
   const input = message && message !== inputOf(pending).message ? { ...inputOf(pending), message, requestId: newRequestId() } : inputOf(pending)
@@ -286,7 +299,7 @@ export function pendingSession(id: string, pending: PendingStart) {
   const request = input.requestId ? { requestId: input.requestId } : {}
   const asked = input.message ? [{ id: id + '-ask', ...request, runId, at, type: 'prompt', body: input.message }] : []
   const failed = error ? [{ id: id + '-error', at, type: 'error', title: 'Legan couldn’t start', body: error, retry: () => retryStart(id) }] : []
-  const stopped = stoppedAt ? [{ id: id + '-end', runId, at: stoppedAt, type: 'response', signal: 'stop', body: 'You stopped this run.' }] : []
+  const stopped = stoppedAt ? [{ id: id + '-end', runId, at: stoppedAt, type: 'response', signal: 'stop', body: 'You stopped Legan.' }] : []
   const state = stoppedAt ? 'stopped' : stopping ? 'stopping' : error ? 'failed' : 'queued'
   return {
     id, title: input.title, issue: input.issueId, document: input.documentId, project: input.projectId, agent: input.agent,
@@ -300,6 +313,7 @@ export function pendingSession(id: string, pending: PendingStart) {
 
 export function clearPending(id: string): void {
   starts.delete(id)
+  trips.delete(id)
   update(clearStart(id))
 }
 
@@ -337,7 +351,7 @@ function followUpRemote(session: AgentSession, text: string, documentId: string 
   const runs = hostedRuns()!
   if (run?.state === 'waiting_input' && text) {
     const requestId = newRequestId()
-    sendReply(session.id, { requestId, text, quote }, afterSave([documentId, ...(session.sources ?? [])], () => runs.answer(run.id, { requestId, text: withQuote(quote, text) }).then(answer => { answered(session.id); return answer })))
+    sendReply(session.id, { requestId, text, quote }, afterSave({ documentId }, session, () => runs.answer(run.id, { requestId, text: withQuote(quote, text) }).then(answer => { answered(session.id); return answer })))
     return true
   }
   const s = getState()
@@ -346,7 +360,7 @@ function followUpRemote(session: AgentSession, text: string, documentId: string 
   if (!text && !session.issue && !documentId) return false
   if (computer?.status !== 'online') return canStartWork()
   const input = followUpInput({ session, run, requestId: newRequestId(), documentId, message: text ? withQuote(quote, text) : null, machineId: computer.id, sources: added.sources, files: added.files as Parameters<typeof followUpInput>[0]['files'] })
-  if (text) sendReply(session.id, { requestId: input.requestId, text, quote }, afterSave(documentsOf(input), () => runs.start(input)))
+  if (text) sendReply(session.id, { requestId: input.requestId, text, quote }, afterSave(input, session, () => runs.start(input)))
   else queue(session.id, input)
   return true
 }
@@ -386,7 +400,7 @@ function clearDraftIf(id: string, text: string): void {
 export function followUp(id: string, text: string, { documentId, quote = null, sources = [], files = [] }: FollowUpOptions = {}): boolean {
   const session = sessionById(getState(), id)
   const ask = text.trim()
-  if (!session && hostedRuns() && getState().pendingWork?.[id]?.error && ask) {
+  if (!session && hostedRuns() && (getState().pendingWork?.[id]?.error || heldBack(id)) && ask) {
     retryStart(id, ask)!.then(sent => { if (sent) clearDraftIf(id, ask) })
     return true
   }
@@ -403,13 +417,13 @@ const refuse = (id: string, reason: string | null): void => update(s => ({ refus
 export function runAgain(id: string) {
   const runs = hostedRuns()
   if (!runs) return begin(id)
-  if (getState().pendingWork?.[id]?.error) return retryStart(id)
+  if (getState().pendingWork?.[id]?.error || heldBack(id)) return retryStart(id)
   const session = sessionById(getState(), id)!
   const run = latestRun(session)
   if (!run || isLive(run) || getState().rerunning?.[id]?.from === run.id) return
   refuse(id, null)
   rerunning(id, { from: run.id, at: now() })
-  return send(id, afterSave([session.document, ...(session.sources ?? [])], () => runs.rerun(run.id, { requestId: newRequestId() })), error => { rerunning(id, null); refuse(id, failure(error)); return false })
+  return send(id, afterSave({}, session, () => runs.rerun(run.id, { requestId: newRequestId() })), error => { rerunning(id, null); refuse(id, failure(error)); return false })
 }
 
 export const setSessionModel = (id: string, model: string): void => change(id, s => ({ ...s, model }))
@@ -430,6 +444,11 @@ function stopPending(id: string, pending: PendingStart): Promise<void> {
   starts.delete(id)
   update(stopStart(id))
   const ended = () => update(stoppedStart(id, now()))
+  const trip = trips.get(id)
+  if (trip && !trip.left) {
+    trip.cancelled = true
+    return Promise.resolve(ended())
+  }
   if (!started || pending.error) return Promise.resolve(ended())
   return started.then(run => (run as RunReply)?.id ? send(id, () => hostedRuns()!.stop((run as RunReply).id!), rethrow) : { state: 'stopped' }).then(run => {
     if ((run as RunReply)?.state !== 'stopping') ended()

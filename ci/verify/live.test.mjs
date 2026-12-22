@@ -149,9 +149,9 @@ test('the live steps read pages and add and delete one plain issue, and nothing 
   assert.equal(steps[0].said, 'sign-in')
   assert.ok(steps.every(step => step.verb !== 'sign-in' || !step.email))
   const lines = readSteps(STEPS)
-  assert.deepEqual(lines.filter(line => line.startsWith('fill ')), ['fill textbox Issue title = Live check item'])
-  assert.deepEqual(lines.filter(line => /^click (?:button|menuitem) /.test(line)), ['click button Create new issue C', 'click button Create issue', 'click button Live check item', 'click button Issue options', 'click menuitem Delete'])
-  assert.equal(lines.at(-1), 'server new issues has no Live check item')
+  assert.deepEqual(lines.filter(line => line.startsWith('fill ')), ['fill textbox Issue title = Live check work item'])
+  assert.deepEqual(lines.filter(line => /\bclick (?:button|menuitem) /.test(line)), ['in complementary Home: click button New issue', 'click button Create issue', 'click button Live check work item', 'click button Issue options', 'click menuitem ~Delete'])
+  assert.equal(lines.at(-1), 'server new issues has no Live check work item')
 })
 
 test('the workflow runs only on a manual dispatch, and only the main site job sees the secret', () => {

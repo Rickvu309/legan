@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import type { AgentRun, AgentSession, RunState, SessionActivity } from '../../../../shared/index.ts'
+import type { AgentRun, AgentSession, Doc, DocumentVersion, RunState, SessionActivity } from '../../../../shared/index.ts'
 import { expect, waitFor, within } from 'storybook/test'
 import { update } from '../../lib/store.ts'
 import { scriptLive } from '../../lib/remote/testing/liveScript.ts'
@@ -132,14 +132,14 @@ export const SessionToolsHosted: Story = {
     server!.push({ type: 'started' }, { type: 'step', id: 's1', tool: 'Read', label: 'Read budget.xlsx', detail: '' }, { type: 'stepDone', id: 's1', ok: true })
     await canvas.findByRole('button', { name: 'Read 1 file' })
     server!.push({ type: 'step', id: 's2', tool: 'Bash', label: 'Add up the rows', detail: '' }, { type: 'stepDone', id: 's2', ok: true })
-    await canvas.findByRole('button', { name: 'Read 1 file, ran 1 command' })
+    await canvas.findByRole('button', { name: 'Read 1 file, took 1 step' })
   },
 }
 
 const ENDINGS: [state: RunState, last: Partial<SessionActivity>, said: string, interrupted?: true][] = [
   ['done', { type: 'response', body: 'The total is 42.' }, 'Legan finished.'],
   ['waiting_input', { type: 'elicitation', body: 'Which budget should I use?' }, 'Legan needs your input.'],
-  ['stopped', { type: 'response', signal: 'stop', body: 'You stopped this run.' }, 'You stopped this run.'],
+  ['stopped', { type: 'response', signal: 'stop', body: 'You stopped Legan.' }, 'You stopped Legan.'],
   ['stopped', { type: 'response', signal: 'stop', body: 'Stopped before finishing.' }, 'Legan stopped before finishing.', true],
   ['failed', { type: 'error', body: 'The agent exited.' }, 'Legan couldn’t finish.'],
   ['lost', { type: 'error', title: 'Lost contact with “Studio laptop”', body: 'It may have done part of the work.' }, 'Lost contact with “Studio laptop”.'],
@@ -276,5 +276,74 @@ export const SessionWritingStill: Story = {
     const box = await waitFor(() => canvasElement.querySelector<HTMLElement>('.ses-writing')!)
     await expect(box).toHaveTextContent('The landlord may raise the rent after the first year.')
     await expect(canvasElement.querySelector('.ses-thread .ses-status')).toHaveTextContent('19 lines')
+  },
+}
+
+const cardIn = (canvasElement: HTMLElement, state: string) => waitFor(() => {
+  const card = canvasElement.querySelector<HTMLElement>('.ses-doc.' + state)
+  expect(card).not.toBeNull()
+  return card!
+})
+
+const run = (changes: object) => update(s => ({ agentSessions: s.agentSessions.map(x => x.id === ID ? { ...x, runs: x.runs.map(r => ({ ...r, ...changes })) } : x) }))
+
+function savedResult(doc: Pick<Doc, 'title' | 'body'>) {
+  const id = 'story-live-result'
+  update(s => ({
+    documents: [{ ...s.documents[0]!, id, kind: 'document', ...doc } as unknown as Doc, ...s.documents],
+    documentVersions: [{ id: `ver_${id}_1`, document: id, n: 1, kind: 'document', reason: 'agent', by: 'legan', run: RUN, restoredFrom: null, rev: 1, applied: true, kept: true, title: doc.title, bytes: 400, at: ago(0) } satisfies DocumentVersion],
+    agentSessions: s.agentSessions.map(x => x.id === ID ? { ...x, document: id, documents: [id] } : x),
+  }))
+  run({ saving: false })
+}
+
+export const SessionResultGrows: Story = {
+  ...page('/workbench', { setup: hostedRun }),
+  name: 'Session document grows into its result card',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await waitFor(() => expect(canvasElement.querySelector('.ses-thread .ses-status')).toHaveTextContent('Working…'))
+    server!.push({ type: 'started' }, { type: 'step', id: 'w1', tool: 'Write', label: 'Writing report.md', detail: '' }, { type: 'writeDelta', id: 'w1', text: BRIEF.slice(0, 4).join('\n') })
+    const card = await cardIn(canvasElement, 'is-writing')
+    await waitFor(() => expect(card).toHaveTextContent(/Office lease brief.*Document.*10 words/))
+    await expect(canvasElement.querySelector('.ses-thread .ses-status')).toHaveTextContent(/^Writing the document$/)
+    const height = card.getBoundingClientRect().height
+
+    server!.push({ type: 'writeDelta', id: 'w1', text: '\n' + BRIEF.slice(4).join('\n') })
+    await waitFor(() => expect(card).toHaveTextContent('The landlord may raise the rent after the first year.'))
+    server!.push({ type: 'stepDone', id: 'w1', ok: true, label: 'Wrote report.md', detail: '19 lines' })
+    await waitFor(() => expect(card).toHaveTextContent(/Document.*Draft/))
+    await waitFor(() => expect(canvasElement.querySelector('.ses-thread .ses-status')).toHaveTextContent('Working…'))
+    await expect(card.isConnected).toBe(true)
+    await waitFor(() => expect(card).toHaveTextContent('The landlord may raise the rent after the first year.'))
+
+    server!.stored('done')
+    run({ saving: true })
+    const saving = await cardIn(canvasElement, 'is-saving')
+    await expect(saving).toHaveTextContent(/Office lease brief.*Saving the result…/)
+    await expect(saving).toHaveTextContent('The landlord may raise the rent after the first year.')
+    await expect(saving.getBoundingClientRect().height).toBe(height)
+
+    savedResult({ title: 'Office lease brief', body: [{ id: 'b1', type: 'p', text: 'The lease runs three years from March.' }] as Doc['body'] })
+    const result = await canvas.findByRole('article', { name: /^Office lease brief.*Created.*Version 1/ })
+    await expect(result).toHaveTextContent('The lease runs three years from March.')
+    await expect(result.getBoundingClientRect().height).toBe(height)
+    await expect(canvasElement.querySelectorAll('.ses-doc')).toHaveLength(1)
+    await expect(canvasElement.querySelector('.ses-thread')).not.toHaveTextContent('report.md')
+  },
+}
+
+export const SessionDeckGrows: Story = {
+  ...page('/workbench', { setup: hostedRun }),
+  name: 'Session deck lists its slides while it is written',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.ses-thread .ses-status')).toHaveTextContent('Working…'))
+    server!.push({ type: 'started' }, { type: 'step', id: 'w1', tool: 'Write', label: 'Writing deck.json', detail: '' },
+      { type: 'writeDelta', id: 'w1', text: '{ "slides": [ { "layout": "title", "title": "Office lease review" }, { "layout": "chart", "title": "Rent is 60% of the cost" }, { "layout": "act' })
+    const card = await cardIn(canvasElement, 'is-writing')
+    await waitFor(() => expect([...card.querySelectorAll('.ses-doc-outline > li')].map(li => li.textContent)).toEqual(['Office lease review', 'Rent is 60% of the cost']))
+    await expect(card).toHaveTextContent(/Deck.*2 slides/)
+    await expect(card).not.toHaveTextContent(/layout|\{/)
+    await expect(canvasElement.querySelector('.ses-thread .ses-status')).toHaveTextContent(/^Writing the deck$/)
   },
 }

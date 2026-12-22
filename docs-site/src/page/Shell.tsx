@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
-import { Icon, LeganLogo } from '../../../app/src/design-system/index.ts'
-import { SearchButton, SearchDialog } from '../search/SearchButton.tsx'
+import { Icon, LeganLogo, PageOutline, PagerLinks } from '../../../app/src/design-system/index.ts'
+import { SearchButton } from '../search/SearchButton.tsx'
 import { PageActions } from '../actions/PageActions.tsx'
+import { searchAttributes } from '../search/attributes.ts'
 import type { FolderNode, PageNode, ShellProps, Tab, TreeNode } from './types.ts'
 
 const firstUrl = (tab: Tab) => tab.pages[0]?.url ?? tab.base
@@ -150,41 +151,12 @@ function Sidebar({ tab, current }: { tab: Tab; current: string }) {
 }
 
 function Outline({ items }: { items: ShellProps['outline'] }) {
-  if (!items.length) return <div className="docs-outline-space" />
+  const shown = items.filter(item => item.depth === 2 || item.depth === 3)
+  if (!shown.length) return <div className="docs-outline-space" />
   return (
-    <nav className="docs-outline" aria-labelledby="docs-outline-title" data-outline>
-      <p className="docs-outline-title" id="docs-outline-title">
-        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 3.5h10M2 7h10M4.5 10.5H12" {...stroke} /></svg>
-        <span>On this page</span>
-      </p>
-      <ul className="docs-outline-list">
-        {items.map(item => (
-          <li key={item.id} className={`docs-outline-item depth-${item.depth}`}>
-            <a href={`#${item.id}`} data-outline-link={item.id}>{item.title}</a>
-          </li>
-        ))}
-      </ul>
-    </nav>
-  )
-}
-
-function Pager({ prev, next }: Pick<ShellProps, 'prev' | 'next'>) {
-  if (!prev && !next) return null
-  return (
-    <nav className="docs-pager" aria-label="Previous and next pages">
-      {prev && (
-        <a className="docs-pager-link prev" href={prev.url} rel="prev">
-          <span className="docs-pager-label"><Icon name="arrowLeft" /> Previous</span>
-          <span className="docs-pager-title">{prev.title}</span>
-        </a>
-      )}
-      {next && (
-        <a className="docs-pager-link next" href={next.url} rel="next">
-          <span className="docs-pager-label">Next <Icon name="arrowRight" /></span>
-          <span className="docs-pager-title">{next.title}</span>
-        </a>
-      )}
-    </nav>
+    <div className="docs-outline">
+      <PageOutline items={shown.map(item => ({ id: item.id, text: item.title, depth: item.depth }))} />
+    </div>
   )
 }
 
@@ -197,7 +169,7 @@ export function Shell({ tabs, page, outline, prev, next, children }: ShellProps)
       <div className="docs-layout">
         <Sidebar tab={tab} current={page.url} />
         <main id="docs-main" className="docs-main">
-          <article className="docs-article">
+          <article className="docs-article" {...searchAttributes(tab, page)}>
             <header className="docs-page-head">
               <h1 className="docs-title">{page.title}</h1>
               <PageActions url={page.url} />
@@ -206,11 +178,12 @@ export function Shell({ tabs, page, outline, prev, next, children }: ShellProps)
             <hr className="docs-rule" />
             <div className="docs-body">{children}</div>
           </article>
-          <Pager prev={prev} next={next} />
+          <PagerLinks className="docs-pager" label="Previous and next pages"
+            previous={prev ? { title: prev.title, href: prev.url } : undefined}
+            next={next ? { title: next.title, href: next.url } : undefined} />
         </main>
         <Outline items={outline} />
       </div>
-      <SearchDialog />
     </>
   )
 }
@@ -226,7 +199,6 @@ export function NotFound({ tabs }: { tabs: ShellProps['tabs'] }) {
         <p className="docs-description">This page does not exist or has moved.</p>
         <p><a className="docs-inline-link" href="/">Go to the docs home</a></p>
       </main>
-      <SearchDialog />
     </>
   )
 }

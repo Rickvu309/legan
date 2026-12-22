@@ -1,1 +1,12 @@
 .ws-pmain .ws-pdesc2 { min-height: 1lh; margin-bottom: calc(-1 * 14px); }
+.ws-psec-count { font-size: var(--text-xs); color: var(--caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ws-psec-more { margin-inline-start: auto; }
+.ws-psec-more > a { display: inline-flex; align-items: center; height: 24px; padding: 0 6px; margin-inline-end: -6px; border-radius: var(--r-item); font-size: var(--text-xs); color: var(--muted); }
+.ws-psec-more > a:hover { color: var(--heading); background: var(--hover-control); }
+.ws-psec-empty { display: flex; align-items: center; min-height: 28px; margin: 4px 0 0; font-size: 13px; color: var(--caption); }
+.ws-psec-toggle { height: 28px; font-size: 13px; color: var(--muted); }
+.ws-psec-toggle:hover { color: var(--heading); }
+.ws-pdeliv { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); margin-top: 4px; margin-inline: calc(-1 * var(--space-2)); }
+.ws-pwork-list { display: flex; flex-direction: column; margin-top: 4px; }
+.ws-pwork-list > .issue-row.row:not(.row-child) { margin-inline: calc(-1 * var(--space-2)); padding-inline: var(--space-2); }
+.ws-pdeliv .reslink-sub { flex-shrink: 0; max-width: 70%; }

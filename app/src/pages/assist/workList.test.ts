@@ -3,7 +3,7 @@ import test from 'node:test'
 import { addActivity, addRun, applyEvent, createSession, isUnread } from '../../lib/agent/agentSession.ts'
 import { MARK, chatCount, holdOrder, projectLabel, projectNames, sessionName, visibleIds, workList } from './workList.ts'
 import { withQuote } from './quote.ts'
-import { data } from './data.ts'
+import { data } from './demo.ts'
 import type { AgentSession, SessionActivity, SessionRun } from '../../../../shared/index.ts'
 
 const NOW = '2026-12-16T09:00:00.000Z'
@@ -129,7 +129,7 @@ test('a session started without a title is named by its issue, then its first re
     sessions: [base('on-issue', { title: ' ', issue: 'ADV-1' }), prompt('asked', 'Add a Next steps section\nwith three bullets'), base('bare', { title: '' })],
     issues: [{ id: 'ADV-1', title: 'Tax alert brief', status: 'todo' }],
   })
-  assert.deepEqual(list.loose.map(i => i.title).sort(), ['Add a Next steps section', 'Tax alert brief', 'Untitled session'])
+  assert.deepEqual(list.loose.map(i => i.title).sort(), ['Add a Next steps section', 'Tax alert brief', 'Untitled chat'])
   assert.deepEqual(ids(workList({ sessions: [prompt('asked', 'Add a Next steps section')], query: 'next steps' }).loose), ['asked'])
 })
 

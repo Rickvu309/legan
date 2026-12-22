@@ -1,0 +1,130 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { setup, types } from './harness.mjs'
+
+const REPLY = 'The report is ready, but its check did not finish.'
+const CHECKING = 'Checking the report against your files'
+const STREAMS = ['textDelta', 'writeDelta']
+const said = (backend, id, text) => backend.until(() => backend.events(id).some(e => e.type === 'text' && e.text === text), 10000, text)
+const textOf = (backend, id) => backend.files.get(id).bytes.toString()
+const drafts = (backend, run) => run.uploads.filter(u => u.draft).map(u => [u.path, textOf(backend, u.fileId)])
+
+test('a report’s check shows as one step, and nothing of the private note reaches the screen', async t => {
+  const { backend, start } = await setup(t)
+  start()
+  const run = backend.queueRun({ prompt: '[check] [finish]', folder: 'check-step', streams: STREAMS })
+  await backend.settled(run.id)
+  const events = backend.events(run.id)
+  assert.ok(events.some(e => e.type === 'writeDelta' && e.id === 'w1'), 'the report itself is streamed')
+  assert.deepEqual(events.filter(e => e.id === 'c1').map(({ type, label }) => [type, label]), [['step', 'Checking the report against your files'], ['stepDone', 'Checking the report against your files']])
+  assert.doesNotMatch(JSON.stringify(events), /its check did not finish|legan-check/)
+})
+
+test('the draft goes up as it was when the check started, and a stop sends nothing else', async t => {
+  const { backend, start } = await setup(t)
+  start()
+  const run = backend.queueRun({ prompt: '[check]', folder: 'check-stop' })
+  await said(backend, run.id, 'Correcting.')
+  backend.askStop(run.id)
+  await backend.settled(run.id)
+  assert.equal(run.status, 'stopped')
+  assert.deepEqual(drafts(backend, run), [['report.md', '# Draft\n']])
+  assert.equal(run.uploads.length, 1)
+})
+
+test('the draft is safe, and only then the check shows, while the agent is still writing its note', async t => {
+  const { backend, start } = await setup(t)
+  start()
+  const run = backend.queueRun({ prompt: '[check] [note-open]', folder: 'check-note-open' })
+  await backend.until(() => backend.events(run.id).some(e => e.label === CHECKING), 10000, 'the check on screen')
+  assert.deepEqual(drafts(backend, run), [['report.md', '# Draft\n']])
+  backend.askStop(run.id)
+  await backend.settled(run.id)
+  assert.deepEqual([run.status, run.uploads.length], ['stopped', 1])
+  const crashed = backend.queueRun({ prompt: '[check] [note-open] [crash]', folder: 'check-note-crash' })
+  await backend.settled(crashed.id)
+  const end = backend.events(crashed.id).at(-1)
+  assert.deepEqual([end.type, end.text, end.unchecked, end.files.map(id => textOf(backend, id))], ['done', 'The report is ready, but its check against your files did not finish.', true, ['# Draft\n']])
+})
+
+test('a note that opens while the report is still being written keeps no half report', async t => {
+  const { backend, start } = await setup(t)
+  start()
+  const run = backend.queueRun({ prompt: '[check] [both-at-once]', folder: 'check-both' })
+  await said(backend, run.id, 'Both open.')
+  assert.ok(!backend.events(run.id).some(e => e.label === CHECKING))
+  backend.askStop(run.id)
+  await backend.settled(run.id)
+  assert.deepEqual([run.status, run.uploads], ['stopped', []])
+})
+
+test('a draft whose first upload fails is sent again, still as it was when the check started', async t => {
+  const { backend, start } = await setup(t, { backend: { cutUploads: 1 } })
+  start({ retryMs: [600, 600] })
+  const run = backend.queueRun({ prompt: '[check]', folder: 'check-retry' })
+  await said(backend, run.id, 'Correcting.')
+  await backend.until(() => run.uploads.length, 10000, 'the draft')
+  assert.deepEqual(drafts(backend, run), [['report.md', '# Draft\n']])
+  backend.askStop(run.id)
+  await backend.settled(run.id)
+  assert.equal(run.status, 'stopped')
+})
+
+test('a draft that can not be saved never shows as being checked', async t => {
+  const { backend, start } = await setup(t, { backend: { cutUploads: 2 } })
+  start({ retryMs: [50] })
+  const run = backend.queueRun({ prompt: '[check]', folder: 'check-unsaved' })
+  await said(backend, run.id, 'Correcting.')
+  backend.askStop(run.id)
+  await backend.settled(run.id)
+  assert.deepEqual([run.status, drafts(backend, run)], ['stopped', []])
+  assert.ok(!backend.events(run.id).some(e => e.label === CHECKING))
+})
+
+test('a stop waits only briefly for a draft that is still going up', async t => {
+  const { backend, start } = await setup(t, { backend: { transferMs: 6000 } })
+  start({ draftWaitMs: 300 })
+  const run = backend.queueRun({ prompt: '[check]', folder: 'check-slow' })
+  await said(backend, run.id, 'Correcting.')
+  assert.ok(!backend.events(run.id).some(e => e.label === CHECKING), 'nothing says Checking before the draft is safe')
+  const asked = Date.now()
+  backend.askStop(run.id)
+  await backend.settled(run.id)
+  assert.equal(run.status, 'stopped')
+  assert.ok(Date.now() - asked < 3000, `stopping took ${Date.now() - asked} ms`)
+})
+
+test('a follow-up stopped halfway through writing sends nothing, though the run before it checked a report in the same folder', async t => {
+  const { backend, start } = await setup(t)
+  start()
+  const first = backend.queueRun({ prompt: '[check] [finish]', folder: 'check-again' })
+  await backend.settled(first.id)
+  assert.equal(first.status, 'done')
+  const second = backend.queueRun({ prompt: '[half-report]', folder: 'check-again' })
+  await said(backend, second.id, 'Writing.')
+  backend.askStop(second.id)
+  await backend.settled(second.id)
+  assert.deepEqual([types(backend.events(second.id)).at(-1), second.uploads], ['stopped', []])
+})
+
+test('a check that finishes sends the corrected report and the agent’s own reply, also when the limit passes while the agent closes', async t => {
+  const { backend, start } = await setup(t)
+  start({ checkMs: 800 })
+  const run = backend.queueRun({ prompt: '[check] [finish] [linger]', folder: 'check-done' })
+  await backend.settled(run.id)
+  const end = backend.events(run.id).at(-1)
+  assert.deepEqual([end.type, end.text, end.unchecked], ['done', 'Here is the report.', undefined])
+  assert.ok(end.files.map(id => textOf(backend, id)).includes('# Checked\n'))
+  assert.ok(!run.uploads.some(u => u.path.startsWith('.')))
+})
+
+test('a check that takes too long, or an agent that dies during it, still delivers the draft and says it was not checked', async t => {
+  const { backend, start } = await setup(t)
+  start({ checkMs: 900 })
+  for (const prompt of ['[check]', '[check] [crash]']) {
+    const run = backend.queueRun({ prompt, folder: prompt.includes('crash') ? 'check-crash' : 'check-late' })
+    await backend.settled(run.id)
+    const end = backend.events(run.id).at(-1)
+    assert.deepEqual([end.type, end.text, end.unchecked, end.files.map(id => textOf(backend, id))], ['done', REPLY, true, ['# Draft\n']], prompt)
+  }
+})

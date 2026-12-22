@@ -3,7 +3,7 @@ title: Documents and decks
 description: Read, edit and review the documents and slide decks Legan drafts, keep their history, and export them to Word or PowerPoint.
 ---
 
-Legan drafts two kinds of deliverable: documents, such as reports, letters and memos, and slide decks. Both open beside the conversation in **Work**, so you can read what Legan wrote, edit it and ask for more without leaving the session. When it is ready, you download a Word or PowerPoint file to send.
+Legan drafts two kinds of deliverable: documents, such as reports, letters and memos, and slide decks. Both open beside the conversation in **Work**, so you can read what Legan wrote, edit it and ask for more without leaving the chat. When it is ready, you download a Word or PowerPoint file to send.
 
 | Part | What it gives you |
 | --- | --- |
@@ -15,13 +15,15 @@ Legan drafts two kinds of deliverable: documents, such as reports, letters and m
 
 ## Open a document or deck
 
-When Legan makes a document or deck during a work session, a card for it appears in the conversation and the document opens in a pane beside the chat. One issue can hold several documents, for example a report and the deck that presents it. Use the tabs at the top of the pane to move between them.
+When Legan makes a document or deck in a chat, a card for it appears in the conversation and the document opens in a pane beside the chat. One issue can hold several documents, for example a report and the deck that presents it. Use the tabs at the top of the pane to move between them.
 
 From the pane you can:
 
 - Choose **Open as page** to open the document full width on its own page.
 - Choose **Close pane** to go back to the conversation alone.
 - Use **Document options** for downloads, **Version history** and **Copy link**.
+
+When the document or deck is finished, its card shows a preview and its version, such as **Version 2**. The card has **Open**, **Export** and **Ask again**.
 
 <Screenshot story="pages--session-with-document" alt="A work session with a document open in the pane beside the chat" />
 
@@ -32,7 +34,7 @@ To start one yourself, open **Documents** in the sidebar, choose **New**, then *
 Every document and deck has two views. Switch between them with the **Reading** and **Layout** control at the top.
 
 - **Reading** is where documents open by default. It shows the text without page breaks, so long reports are easy to read and edit. For a deck, Reading shows the slides as an outline.
-- **Layout** is where decks open by default. It shows what the export makes: for a document, pages with the paper size, margins and fonts of its template; for a deck, the slides themselves.
+- **Layout** is where decks open by default. It shows what the export makes: for a document, the pages the Word file has, with the paper size, margins and fonts of its template; for a deck, the slides themselves.
 
 <Screenshot story="pages-document-surface--layout" alt="A report in Layout view, shown as printed pages" />
 
@@ -45,6 +47,14 @@ Click into the text and type. Your edits save to Legan as you go, so there is no
 To ask Legan about one part, select the text and choose **Ask Legan**. Legan gets the selection along with your question, so you can ask for a shorter paragraph or a new chart without describing where it is.
 
 While Legan is working on a document, it is read-only and shows **Legan is working on this. Changes show when it finishes.** You can choose **Stop**, or **Edit anyway**. If you edit anyway, your edits save as usual. When Legan finishes, its result is kept as a separate version in **Version history** and does not replace your text.
+
+## Legan checks a report against your files
+
+When Legan writes a report from your files, it checks the report against them before it finishes. While it checks, the chat shows **Checking the report against your files**. If you press **Stop** during that check, you still get the report, with a note that the check did not finish: the card and **Version history** show **Check not finished**. Stop before that, and nothing is saved.
+
+<Callout tone="neutral" title="Claude Code only">
+The check works with Claude Code only.
+</Callout>
 
 ## Review what Legan changed
 
@@ -90,9 +100,11 @@ Open the document menu and choose a download:
 
 | Item | What you get |
 | --- | --- |
-| **Download as Word** | A `.docx` file of a document, with real text, tables and headings you can keep editing in Word. |
+| **Download as Word** | A `.docx` file of a document, with real text, tables and headings you can keep editing in Word. Links and bold text in tables are kept. |
 | **Print or save as PDF…** | The browser's print dialog, where you can print the document or save it as a PDF. |
 | **Download as PowerPoint** | A `.pptx` file of a deck, with editable text, tables and charts. It opens in PowerPoint, Keynote and Google Slides. |
+
+A Word report opens on its first page, with its title and then who the report is for, the date and the project. The report starts on the same page.
 
 Legan includes any edits you have not saved yet, then downloads the file. If the download fails, you see an error and no file is saved.
 

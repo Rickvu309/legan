@@ -35,6 +35,7 @@ type Crumb = { label: ReactNode; to?: string }
 
 type DocQuery = {
   view?: string | undefined
+  fill?: string | undefined
   print?: string | undefined
   v?: string | undefined
   scope?: string | undefined
@@ -103,6 +104,11 @@ export function DocPage({ params, query, documentId }: Props) {
     surface.current?.print()
     navigate(`/document/${id}?view=layout`, { replace: true })
   }, [query.print, !!doc]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (query.fill !== '1' || !doc) return
+    surface.current?.flagMissingFields()
+    navigate(`/document/${id}?view=reading`, { replace: true })
+  }, [query.fill, !!doc]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const create = (t: string, body: Block[]) => {
     if (idRef.current) return idRef.current
@@ -171,7 +177,7 @@ export function DocPage({ params, query, documentId }: Props) {
     : team ? { kind: 'team', label: team.name, icon: team.id === 'fin' ? 'finance' : team.icon || 'teamClient', to: '/team/' + team.id } : { kind: 'workspace' }
   const placeCrumb = place.kind === 'project' || place.kind === 'team'
     ? { label: <span className="ws-crumb"><Icon name={place.icon} size={16} className={place.kind === 'project' ? 'ws-pjicon' : ''} /><span className="ws-crumb-name">{place.label}</span></span>, to: place.to }
-    : { label: <span className="ws-crumb"><WorkspaceAvatar size={16} label={workspace.initials} /><span className="ws-crumb-name">{workspace.name}</span></span>, to: '/workspace' }
+    : { label: <span className="ws-crumb"><WorkspaceAvatar size={16} label={workspace.initials} color={workspace.color} /><span className="ws-crumb-name">{workspace.name}</span></span>, to: '/workspace' }
   const docLabel = <span className="ws-crumb"><Icon name={docIcon} size={16} /><span className="ws-crumb-title" title={name}>{name}</span></span>
   const crumbs: Crumb[] = [
     placeCrumb,

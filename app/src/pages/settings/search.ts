@@ -2,7 +2,7 @@ export const ROWS = {
   'project-statuses': ['Project health'],
   'project-updates': ['Update reminders', 'Reminder schedule', 'Reminder day'],
   agents: ['Who can assign work', 'Drafts this month', 'Share draft feedback', 'Read linked items', 'Send email'],
-  work: ['Enable Work', 'Show sources beside runs', 'Keep finished runs'],
+  work: ['Enable Work', 'Show sources beside chats', 'Keep finished chats'],
   automations: ['Enable automations', 'Who can create automations', 'Notify the owner when a rule fails'],
   reviews: ['Require approval', 'Default approver', 'Expire unreviewed drafts'],
   initiatives: ['Enable initiatives', 'Initiative updates', 'Nested initiatives'],

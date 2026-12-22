@@ -1,5 +1,7 @@
 import type { DeletedDocument, Doc, DocAccessRole, DocumentAccess, LibraryItem, LibraryKind, Project, Team } from '../../../../../shared/index.ts'
 import type { AppState } from '../../../lib/store.ts'
+import { available } from '../../../lib/available.ts'
+import { availableTeam } from '../../../lib/teamState.ts'
 
 type Placed = Pick<Doc, 'access' | 'visibility' | 'draft'> & { owner?: Doc['owner'] | undefined }
 
@@ -32,6 +34,25 @@ export function documentScope(query: { scope?: string; team?: string | null }, t
 
 export const canEditDocument = (doc: Placed, me: string | null | undefined): boolean => EDIT_ROLES.includes(documentRole(doc, me))
 export const documentTeam = (doc: Located, projects: readonly TeamProject[]): string | null | undefined => projects.find(p => p.id === doc.project)?.team || doc.team
+
+type AssignState = Pick<AppState, 'settings' | 'people' | 'session' | 'teams'>
+
+export function canAssign(s: AssignState, teamId?: string | null): boolean {
+  const agent = available('agentAccess') ? s.settings.agent : null
+  if (agent && !agent.enabled) return false
+  const me = s.people.find(p => p.id === s.session.me)
+  if (!me || me.role === 'Guest' || (agent?.assigners === 'Admins only' && me.role !== 'Admin')) return false
+  if (!teamId) return true
+  const team = s.teams.find(t => t.id === teamId)
+  return !!team && availableTeam(team) && (!agent || agent.teams.includes(teamId) &&
+    (agent.assigners !== 'Team members' || team.members.includes(me.id)))
+}
+
+export function agentDocument(s: AssignState & Pick<AppState, 'projects'>, doc: Doc): boolean {
+  const team = documentTeam(doc, s.projects)
+  return !!documentRole(doc, s.session.me) && canAssign(s, team)
+}
+
 export const canLinkFromHome = (doc: Pick<Doc, 'draft' | 'visibility'>): boolean => !doc.draft && doc.visibility !== 'Only you'
 
 export function documentLocationChange<C extends Partial<Doc>>(doc: Pick<Doc, 'pinnedToTeam' | 'draft' | 'visibility' | 'project' | 'team'>, changes: C, projects: readonly TeamProject[]): C {

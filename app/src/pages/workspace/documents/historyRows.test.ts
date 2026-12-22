@@ -145,3 +145,9 @@ test('two autosaves side by side are told apart by their time, in the sentence a
   assert.equal(versionTitle(older, older.time), 'The 12:10 PM autosave')
   assert.equal(restoreSentence(versionName(older, older.time), { takesOut: 0, bringsBack: 1, rewrites: 0 }), 'Restoring the 12:10 PM autosave brings back 1 block.')
 })
+
+test('a version says when the check of its report did not finish, also when it was not applied', () => {
+  assert.equal(versionNote({ reason: 'agent', unchecked: true }), 'Check not finished')
+  assert.equal(versionNote({ reason: 'agent_not_applied', unchecked: true }), 'Not applied, edited while Legan worked, Check not finished')
+  assert.equal(versionNote({ reason: 'agent', unchecked: false }), '')
+})

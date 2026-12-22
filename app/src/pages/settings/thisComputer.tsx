@@ -135,7 +135,7 @@ function AgentCard({ c, id }: { c: ThisComputer; id: AgentId }) {
           options={options}
           onChange={(v, o) => {
             setModel(id, choices.some(m => m.value === v) ? v : NO_MODEL)
-            toast(`${a.label} sessions use ${o.label}`)
+            toast(`${a.label} chats use ${o.label}`)
           }} />
       </SettingsRow>
       {c.status === 'online' && st.state !== 'ready' && st.state !== 'unknown' && <AgentIssue c={c} id={id} />}
@@ -146,9 +146,9 @@ function AgentCard({ c, id }: { c: ThisComputer; id: AgentId }) {
 function Agents({ c }: { c: ThisComputer }) {
   const enabled = AGENT_IDS.filter(id => isEnabled(c, id))
   return (
-    <SettingsSection className="s-section" title="Agents" description="Legan runs each session with one of these, on your own plan">
+    <SettingsSection className="s-section" title="Agents" description="Legan uses one of these for each chat, on your own plan">
       <SettingsCard flush>
-        <SettingsRow label="Default agent" description="Sessions you start with Legan use this agent">
+        <SettingsRow label="Default agent" description="Chats you start with Legan use this agent">
           <Select {...fieldPick} value={c.agent} ariaLabel="Default agent" width={200}
             options={AGENT_IDS.map(value => ({ value, label: AGENTS[value].label, disabled: !enabled.includes(value) }))}
             onChange={v => { const agent: AgentId = v as AgentId; setComputer({ agent }); toast(`Legan uses ${AGENTS[agent].label}`) }} />
@@ -209,7 +209,7 @@ export function Computer() {
   const local = kind === 'local' && c.local
   const known = local || (kind === 'preview' && c.status === 'online')
   return (
-    <Page title="This computer" sub="Run agent sessions from Legan with Claude Code or Codex on this computer">
+    <Page title="This computer" sub="Let Legan work on this computer with Claude Code or Codex">
       {known && <Device c={c} kind={kind} />}
       {kind === 'preview' && (
         <Banner className="pc-preview" icon="details">

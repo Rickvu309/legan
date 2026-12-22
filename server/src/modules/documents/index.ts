@@ -15,7 +15,7 @@ export { READ_BACK_FILES, type AgentOutcome } from './agent.ts'
 export type { ExportedFile }
 
 export type DocumentsHandle = {
-  exportFor(accountId: AccountId, documentId: string): Promise<ExportedFile | null>
+  exportFor(accountId: AccountId, documentId: string, version?: number | null): Promise<ExportedFile | null>
   agentOutcome(accountId: AccountId, runId: string): Promise<AgentOutcome | null>
 }
 
@@ -66,12 +66,12 @@ export const documents: Module<DocumentsHandle> = {
     records.policy(VERSIONS_COLLECTION, { owner: 'documents', serverOwned: true })
     const store = createStore(platform, records)
     const work = createAgentWork(platform, store, records, stored, agentRuns)
-    const exportFor = createExporter(store, records, platform.clock)
+    const exportFor = createExporter(store, records, platform.clock, platform.db)
     platform.outbox.on(SETTLED_TOPIC, work.onSettled)
     agentRuns.promptRules(work.promptRules)
     agentRuns.keepResults()
 
-    const handle: DocumentsHandle = { exportFor, agentOutcome: (accountId, runId) => work.outcome(accountId, runId) }
+    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null) => exportFor(accountId, documentId, { version }), agentOutcome: (accountId, runId) => work.outcome(accountId, runId) }
 
     return {
       ...handle,
@@ -112,7 +112,7 @@ export const documents: Module<DocumentsHandle> = {
         })
         app.get('/documents/:id/export', async c => {
           const accountId = await accounts.requireAccount(c)
-          const file = await exportFor(accountId, documentParam(c))
+          const file = await exportFor(accountId, documentParam(c), { nameProject: true })
           if (!file) throw notFound()
           return new Response(new Blob([file.bytes as Uint8Array<ArrayBuffer>]), {
             headers: {

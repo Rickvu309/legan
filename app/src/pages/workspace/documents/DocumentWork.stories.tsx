@@ -90,7 +90,7 @@ export const DocumentWorkTwoThreads = opened(changedTwice, 'Document work, chang
   const pop = await details()
   await waitFor(() => expect(threadLinks(pop)).toHaveLength(2))
   await expect(threadLinks(pop).map(a => a.getAttribute('href')!.split('/').at(-1))).toEqual(['ses-second', 'ses-first'])
-  await waitFor(() => expect(pop.getByText('Threads')).toBeVisible())
+  await waitFor(() => expect(pop.getByText('Chats')).toBeVisible())
 })
 
 export const DocumentWorkIssue = opened(withIssue, 'Document work, with an issue', async () => {
@@ -137,10 +137,10 @@ const deckThread = (id: string, title: string, minutes: number, over: Partial<Ag
 const deckChips = (canvasElement: HTMLElement) => within(canvasElement.querySelector<HTMLElement>('.ws-doc-chips')!)
 
 export const DeckWorkChat: Story = {
-  ...page('/documents', { setup: deckFrom(() => [deckThread('ses-deck', 'Make the launch review deck', 30)]) }), name: 'Document work, a deck links the Work chat that made it',
+  ...page('/documents', { setup: deckFrom(() => [deckThread('ses-deck', 'Make the land review deck', 30)]) }), name: 'Document work, a deck links the Work chat that made it',
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(canvasElement.querySelector('.ws-doc-chips')).not.toBeNull())
-    const chat = await deckChips(canvasElement).findByRole('link', { name: /Make the launch review deck/ })
+    const chat = await deckChips(canvasElement).findByRole('link', { name: /Make the land review deck/ })
     await expect(chat).toHaveAttribute('href', expect.stringContaining('/workbench/ses-deck'))
     await userEvent.click(chat)
     await waitFor(() => expect(getRoute().path).toBe('/workbench/ses-deck'))
@@ -148,31 +148,31 @@ export const DeckWorkChat: Story = {
 }
 
 export const DeckWorkItem: Story = {
-  ...page('/documents', { setup: deckFrom(first => [deckThread('ses-deck-issue', 'Make the launch review deck', 30, { issue: first })]) }), name: 'Document work, a deck links the work item it came from',
+  ...page('/documents', { setup: deckFrom(first => [deckThread('ses-deck-issue', 'Make the land review deck', 30, { issue: first })]) }), name: 'Document work, a deck links the work item it came from',
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(canvasElement.querySelector('.ws-doc-chips')).not.toBeNull())
     const id = getState().agentSessions.find(s => s.id === 'ses-deck-issue')!.issue!
     const item = await deckChips(canvasElement).findByRole('link', { name: new RegExp(id) })
     await expect(item).toHaveAttribute('href', expect.stringContaining('/issue/' + id))
-    await expect(deckChips(canvasElement).queryByRole('link', { name: /Make the launch review deck/ })).toBeNull()
+    await expect(deckChips(canvasElement).queryByRole('link', { name: /Make the land review deck/ })).toBeNull()
   },
 }
 export const DeckWorkChatStaysPut: Story = {
   ...page('/documents', { setup: deckFrom(() => [
     deckThread('ses-deck-second', 'Check the deck numbers', 30, { document: null }),
-    deckThread('ses-deck-first', 'Read the launch deck', 120, { document: null }),
+    deckThread('ses-deck-first', 'Read the land deck', 120, { document: null }),
   ]) }), name: 'Document work, a new message does not move the deck chat chip',
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(canvasElement.querySelector('.ws-doc-chips')).not.toBeNull())
-    await deckChips(canvasElement).findByRole('link', { name: /Read the launch deck/ })
+    await deckChips(canvasElement).findByRole('link', { name: /Read the land deck/ })
     update(s => ({ agentSessions: s.agentSessions.map(t => t.id !== 'ses-deck-first' ? t : { ...t, activities: [...t.activities, { id: 'ses-deck-first-more', at: new Date().toISOString(), type: 'prompt', body: 'One more slide on hiring' }] }) }))
     await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
     await expect(deckChips(canvasElement).queryByRole('link', { name: /Check the deck numbers/ })).toBeNull()
-    const chip = await deckChips(canvasElement).findByRole('link', { name: /Read the launch deck/ })
+    const chip = await deckChips(canvasElement).findByRole('link', { name: /Read the land deck/ })
     await expect(chip).toHaveAttribute('href', expect.stringContaining('/workbench/ses-deck-first'))
   },
 }
-const LONG_CHAT = 'Make the launch review deck for the regional partners with every quarter of pipeline numbers, the hiring plan, the open risks and the decisions we need from the board'
+const LONG_CHAT = 'Make the land review deck for the regional partners with every quarter of pipeline numbers, the hiring plan, the open risks and the decisions we need from the board'
 const sharesRow = (a: Element, b: Element) => Math.abs(a.getBoundingClientRect().top - b.getBoundingClientRect().top) < 1
 const insideHead = (chip: Element, canvasElement: HTMLElement) => {
   const head = canvasElement.querySelector('.dk-head')!.getBoundingClientRect()
@@ -249,7 +249,7 @@ const tabFrom = async (start: HTMLElement, target: Element) => {
 }
 
 export const DeckHeadLongScopeAt320: Story = {
-  ...page('/documents', { setup: longScope(first => [deckThread('ses-deck-scope', 'Make the launch review deck', 30, { issue: first })]) }), name: 'Document work, a deck head with a long project and team fits at 320 and 390',
+  ...page('/documents', { setup: longScope(first => [deckThread('ses-deck-scope', 'Make the land review deck', 30, { issue: first })]) }), name: 'Document work, a deck head with a long project and team fits at 320 and 390',
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(canvasElement.querySelector('.dk-head .ws-doc-chips')).not.toBeNull())
     await headChipsFit(canvasElement, 390)
@@ -258,7 +258,7 @@ export const DeckHeadLongScopeAt320: Story = {
 }
 
 export const DeckHeadCutChipNamesItself: Story = {
-  ...page('/documents', { setup: longScope(first => [deckThread('ses-deck-scope', 'Make the launch review deck', 30, { issue: first })]) }), name: 'Document work, a cut deck chip names itself in a tooltip',
+  ...page('/documents', { setup: longScope(first => [deckThread('ses-deck-scope', 'Make the land review deck', 30, { issue: first })]) }), name: 'Document work, a cut deck chip names itself in a tooltip',
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(canvasElement.querySelector('.dk-head .ws-doc-chips')).not.toBeNull())
     await atWidth(canvasElement, 320, async () => {
@@ -278,7 +278,7 @@ export const DeckHeadCutChipNamesItself: Story = {
 }
 
 export const DeckHeadWholeChipNoTooltip: Story = {
-  ...page('/documents', { setup: deckFrom(first => [deckThread('ses-deck-whole', 'Make the launch review deck', 30, { issue: first })]) }), name: 'Document work, a whole deck chip shows no tooltip at 1440',
+  ...page('/documents', { setup: deckFrom(first => [deckThread('ses-deck-whole', 'Make the land review deck', 30, { issue: first })]) }), name: 'Document work, a whole deck chip shows no tooltip at 1440',
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(canvasElement.querySelector('.dk-head .ws-doc-chips')).not.toBeNull())
     await atWidth(canvasElement, 1440, async () => {

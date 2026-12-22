@@ -1,0 +1,12 @@
+.steps { list-style: none; margin: 0; padding: 0; counter-reset: step; }
+.step { position: relative; display: grid; grid-template-columns: var(--space-6) minmax(0, 1fr); column-gap: var(--space-3); padding-bottom: var(--space-7); counter-increment: step; }
+.step:last-child { padding-bottom: 0; }
+.step::before { content: ''; position: absolute; top: calc(var(--space-6) + var(--space-1-5)); bottom: var(--space-1-5); left: calc(var(--space-6) / 2 - .5px); width: 1px; background: var(--rule); }
+.step:last-child::before { display: none; }
+.step-marker { grid-column: 1; grid-row: 1; display: inline-flex; align-items: center; justify-content: center; width: var(--space-6); height: var(--space-6); border-radius: var(--r-pill); font: var(--weight-medium) var(--text-xs)/1 var(--font-sans); font-variant-numeric: tabular-nums; color: var(--heading); background: var(--raised); box-shadow: inset 0 0 0 1px var(--rule); }
+.step-marker::before { content: counter(step); }
+.step-title { grid-column: 2; grid-row: 1; align-self: center; margin: 0; font: var(--type-section); color: var(--heading); text-wrap: balance; }
+.step-body { grid-column: 2; margin-top: var(--space-1-5); color: var(--body); text-wrap: pretty; }
+.step-body > * { margin-block: 0; }
+.step-body > * + * { margin-top: var(--space-2-5); }
+.step-body b, .step-body strong { font-weight: var(--weight-semibold); color: var(--heading); }

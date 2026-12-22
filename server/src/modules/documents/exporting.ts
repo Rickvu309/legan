@@ -1,4 +1,4 @@
-import type { AccountId, Clock } from '../../platform/index.ts'
+import type { AccountId, Clock, Queryable } from '../../platform/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { exportFile } from './convert.ts'
 import type { ExportedFile } from './files.ts'
@@ -7,6 +7,14 @@ import { DOCUMENTS_COLLECTION, type Store } from './store.ts'
 import { exportTemplate } from './templates.ts'
 
 const ISSUES = 'issues'
+const PROJECTS = 'projects'
+
+async function projectName(accountId: AccountId, records: WorkspaceHandle, id: unknown): Promise<string | null> {
+  if (typeof id !== 'string' || !id) return null
+  const record = await records.get(accountId, PROJECTS, id)
+  const name = record && !record.deleted ? record.data?.['name'] : null
+  return typeof name === 'string' ? name.trim() || null : null
+}
 
 async function withTitles(accountId: AccountId, records: WorkspaceHandle, body: DocumentBody): Promise<DocumentBody> {
   const refs = new Map<string, { collection: string; ref: string }>()
@@ -35,13 +43,18 @@ async function withTitles(accountId: AccountId, records: WorkspaceHandle, body: 
   })
 }
 
-export function createExporter(store: Store, records: WorkspaceHandle, clock: Clock): (accountId: AccountId, documentId: string) => Promise<ExportedFile | null> {
-  return async (accountId, documentId) => {
+export type ExportFor = (accountId: AccountId, documentId: string, options?: { nameProject?: boolean; version?: number | null }) => Promise<ExportedFile | null>
+
+export function createExporter(store: Store, records: WorkspaceHandle, clock: Clock, db: Queryable): ExportFor {
+  return async (accountId, documentId, { nameProject = false, version = null } = {}) => {
     const doc = await store.read(accountId, documentId)
     if (!doc) return null
+    const kept = version === null ? null : await store.versions.one(db, accountId, documentId, version)
+    const title = kept?.title ?? doc.title
+    const content = kept?.body ? { body: kept.body } : kept?.slides ? { slides: kept.slides } : doc.content
     const at = clock.now().toISOString()
-    if ('slides' in doc.content) return exportFile({ op: 'pptx', title: doc.title, slides: doc.content.slides, at })
-    return exportFile({ op: 'docx', title: doc.title, body: await withTitles(accountId, records, doc.content.body), template: await exportTemplate(records, accountId, doc), at })
+    if ('slides' in content) return exportFile({ op: 'pptx', title, slides: content.slides, at })
+    return exportFile({ op: 'docx', title, project: nameProject ? await projectName(accountId, records, doc.data['project']) : null, body: await withTitles(accountId, records, content.body), template: await exportTemplate(records, accountId, doc), at })
   }
 }
 

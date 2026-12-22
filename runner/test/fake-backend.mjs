@@ -16,11 +16,13 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
   const log = []
   const listeners = new Set()
   const answers = { hold: null }
-  const transfers = { input: { now: 0, peak: 0 }, artifact: { now: 0, peak: 0 } }
+  const transfers = { input: { now: 0, peak: 0, held: null }, artifact: { now: 0, peak: 0, held: null } }
   const busy = async (kind, work) => {
     const count = transfers[kind]
     count.peak = Math.max(count.peak, ++count.now)
+    changed()
     try {
+      await count.held
       await new Promise(ok => setTimeout(ok, transferMs))
       return await work()
     } finally {
@@ -171,7 +173,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
         files.set(fileId, { name: path, bytes })
       }
       const fileId = artifacts.get(key)
-      run.uploads.push({ path, fileId, hint: form.get('sha256'), sha256 })
+      run.uploads.push({ path, fileId, hint: form.get('sha256'), sha256, ...(form.get('draft') === '1' && { draft: true }) })
       log.push({ route: 'artifact', runId: run.id, path, fileId, at: Date.now() })
       changed()
       return send(res, 200, { fileId, sha256 })
@@ -183,7 +185,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
   await new Promise(ok => server.listen(0, '127.0.0.1', ok))
   const url = `http://127.0.0.1:${server.address().port}`
 
-  function until(check, ms = 15000, label = 'a backend change') {
+  function until(check, ms = 30000, label = 'a backend change') {
     return new Promise((ok, no) => {
       const test = () => {
         const value = check()
@@ -234,6 +236,11 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
     },
     loseLease(runId) { runs.get(runId).status = 'lost'; changed() },
     revoke() { for (const m of machines.values()) m.revoked = true; wake(); changed() },
+    holdTransfers(kind) {
+      const { promise, resolve } = Promise.withResolvers()
+      transfers[kind].held = promise
+      return resolve
+    },
     dropEvents(when) { drops.push(when) },
     pollModes, pollTimes,
     behave(next) { ({ beatMs, holdMs } = { beatMs, holdMs, ...next }) },

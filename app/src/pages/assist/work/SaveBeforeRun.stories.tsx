@@ -6,7 +6,7 @@ import { getState, update } from '../../../lib/store.ts'
 import { demoComputer } from '../../../lib/agent/computer.ts'
 import { page, pageParameters } from '../../StoryPage.tsx'
 import { scriptRuns } from '../replies.ts'
-import { followUp, runAgain, scriptSaves } from '../sessions.ts'
+import { followUp, retryStart, runAgain, scriptSaves } from '../sessions.ts'
 
 type WithRequestId = Parameters<ReturnType<typeof createApi>['runs']['start']>[0]
 
@@ -179,7 +179,7 @@ export const SaveBeforeRunRerunRefusedLine = saveStory('Save before run, try aga
   await waitFor(() => expect(row).toHaveClass('is-running'))
   await expect(row).toHaveTextContent('Starting…')
   await expect(canvasElement.querySelector('.as-sess-mark .wsess-spinner')).not.toBeNull()
-  const options = within(canvasElement).getByRole('button', { name: 'Session options' })
+  const options = within(canvasElement).getByRole('button', { name: 'Chat options' })
   await userEvent.click(options)
   const menu = await screen.findByRole('menu')
   await expect(within(menu).queryByRole('menuitem', { name: 'Run again' })).toBeNull()
@@ -206,4 +206,27 @@ export const SaveBeforeRunRerunRefusedLine = saveStory('Save before run, try aga
 export const SaveBeforeRunNothingToSave = saveStory('Save before run, nothing to save', () => null, async () => {
   followUp('story-save', ASK, { documentId: DOC })
   await expect(server!.calls.map(x => x.input.documentId)).toEqual([DOC])
+})
+
+const WAITING = 'story-save-waiting'
+let landed: (() => void) | null = null
+
+export const SaveBeforeRunStopped = saveStory('Save before run, stopped while it waits', () => new Promise(resolve => { landed = () => resolve({ status: 'saved' }) }), async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await userEvent.click(await c.findByRole('button', { name: 'Stop responding' }))
+  await waitFor(() => expect(c.getByText('You stopped Legan.', { selector: '.ses-note' })).toBeVisible())
+  await expect(c.getByText(ASK, { selector: '.as-bubble' })).toBeVisible()
+  landed!()
+  await new Promise(resolve => setTimeout(resolve, 50))
+  await expect(server!.calls).toHaveLength(0)
+  await userEvent.click(c.getByRole('button', { name: 'Continue' }))
+  await expect(c.getByText(ASK, { selector: '.as-bubble' })).toBeVisible()
+  await expect(server!.calls).toHaveLength(0)
+  landed!()
+  await waitFor(() => expect(server!.calls.map(x => x.input['message'])).toEqual([ASK]))
+}, () => {
+  saveSession()
+  update(s => ({ pendingWork: { ...s.pendingWork, [WAITING]: { input: { requestId: 'req-waiting', sessionId: WAITING, title: ASK, message: ASK, agent: 'claude', documentId: DOC, issueId: null, projectId: null, model: null, machineId: 'm' }, at: ago(0), error: 'Not sent yet' } } }))
+  retryStart(WAITING)
+  return '/workbench/' + WAITING
 })

@@ -20,7 +20,7 @@ export default {
 
 type Story = StoryObj
 
-const PARAGRAPH = 'The launch email waits on the pricing page copy and the legal review of the new terms. Both are due this week, and nothing else blocks it.'
+const PARAGRAPH = 'The alert email waits on the new fee table and the legal review of the new decree. Both are due this week, and nothing else blocks it.'
 const answerText = (lines: number) => Array.from({ length: lines }, () => PARAGRAPH).join('\n\n')
 
 let chatId: string | null = null
@@ -28,7 +28,7 @@ function longChat() {
   chatId = newRun({ prompt: 'Which issues are blocking the tax alert email?' })
   const messages: ChatMessage[] = []
   for (let i = 1; i <= 10; i++) {
-    messages.push({ id: `story-u${i}`, role: 'user', text: `Question ${i}: what changed on the launch email since yesterday?`, time: '9:12 AM' })
+    messages.push({ id: `story-u${i}`, role: 'user', text: `Question ${i}: what changed on the alert email since yesterday?`, time: '9:12 AM' })
     messages.push({ id: `story-a${i}`, role: 'agent', text: answerText(3) })
   }
   patchRun(chatId!, { messages })
@@ -196,7 +196,7 @@ export const DemoAnswerLandsOnce: Story = {
     const watch = new MutationObserver(() => seen.add(thread!.textContent!))
     watch.observe(thread!, { subtree: true, childList: true, characterData: true })
     const field = within(doc.body).getByRole('textbox', { name: 'Reply' })
-    await userEvent.type(field, 'Which issues are blocking the launch?')
+    await userEvent.type(field, 'Which issues are blocking the alert?')
     await userEvent.keyboard('{Enter}')
     let live = null as Element | null
     await waitFor(() => {
@@ -217,7 +217,7 @@ export const DemoAnswerLandsOnce: Story = {
 const WORST = [
   '## Bản tóm tắt cho đợt ra mắt quý 1',
   '',
-  'Steps, with **bold**, a [link](https://example.com/launch) and a relative [notes](notes/theme.md).',
+  'Steps, with **bold**, a [link](https://example.com/launch) and a relative [notes](notes/sources.md).',
   '',
   '- [x] Draft the email',
   '- [ ] Legal review',
@@ -307,7 +307,7 @@ function twoAnswers() {
     { id: 'story-u1', role: 'user', text: 'Which issues block the tax alert email?', at },
     { id: 'story-a1', role: 'agent', worked: 6, text: 'ADV-1, **Draft the client tax alert**, is in review. Nothing else blocks it.', cites: [{ kind: 'issue', id: 'ADV-1', label: 'ADV-1', to: '/issue/ADV-1' }], steps: [{ title: 'Looked at issues', detail: 'ADV-1' }] },
     { id: 'story-u2', role: 'user', text: 'Who reviews it?', at },
-    { id: 'story-a2', role: 'agent', worked: 4, text: 'The marketing lead reviews it this week.', steps: [{ title: 'Searched your work' }] },
+    { id: 'story-a2', role: 'agent', worked: 4, text: 'The client partner reviews it this week.', steps: [{ title: 'Searched your work' }] },
   ])
   return '/workbench/' + chatId
 }

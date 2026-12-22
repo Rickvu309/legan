@@ -1,5 +1,5 @@
 .spark { display: inline-block; flex: none; vertical-align: middle; overflow: visible; color: var(--muted); }
-.spark.tone-accent { color: var(--accent); }
+.spark.tone-accent { color: var(--accent-dot); }
 .spark.tone-review { color: var(--review); }
 .spark.tone-pending { color: var(--pending); }
 .spark.tone-error { color: var(--error); }

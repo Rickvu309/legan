@@ -1,5 +1,6 @@
 import { useRef } from 'react'
 import { useStore } from '../../lib/store.ts'
+import { readableDocuments } from './access.ts'
 import type { Doc } from '../../../../shared/index.ts'
 
 type SessionDocs = { documents?: readonly string[] | undefined; document?: string | null | undefined }
@@ -12,6 +13,7 @@ type Version = {
   run?: string | null | undefined
   applied?: boolean | undefined
   why?: string | null | undefined
+  unchecked?: boolean | undefined
   reason?: string | undefined
   restoredFrom?: number | null | undefined
   by?: string | null | undefined
@@ -29,6 +31,7 @@ type RunDoc = {
   created: boolean
   applied: boolean
   why?: string
+  unchecked?: true
   restored?: { from: number; by: string | null }
   used?: { by: string | null }
 }
@@ -57,7 +60,7 @@ export function runDocuments(docs: readonly DocRef[], versions: Versions): Map<s
     const first = Math.min(...mine.map(v => v.n))
     for (const v of mine) {
       if (!v.run) continue
-      const made: RunDoc = { id: doc.id, title: doc.title, kind: doc.kind === 'deck' ? 'deck' : 'document', n: v.n, created: v.n === first, applied: v.applied !== false, ...(typeof v.why === 'string' && v.why.trim() && { why: v.why.trim() }) }
+      const made: RunDoc = { id: doc.id, title: doc.title, kind: doc.kind === 'deck' ? 'deck' : 'document', n: v.n, created: v.n === first, applied: v.applied !== false, ...(typeof v.why === 'string' && v.why.trim() && { why: v.why.trim() }), ...(v.unchecked && { unchecked: true }) }
       const list = byRun.get(v.run) ?? []
       const at = list.findIndex(x => x.id === doc.id)
       if (at < 0) list.push(made)
@@ -121,7 +124,7 @@ const sameDocs = (a: readonly ShownDoc[], b: readonly ShownDoc[]): boolean => a.
 export function useSessionDocuments(session: SessionDocs | null | undefined): Doc[] {
   const last = useRef<Doc[]>([])
   return useStore(s => {
-    const next = sessionDocuments(session, s.documents)
+    const next = readableDocuments(sessionDocuments(session, s.documents), s.session.me)
     if (sameDocs(next, last.current)) return last.current
     last.current = next
     return next

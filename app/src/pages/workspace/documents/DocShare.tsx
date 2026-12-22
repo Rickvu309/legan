@@ -99,7 +99,7 @@ function ShareBody({ id }: BodyProps) {
           })}
           {shareable && <div className="ws-sp-h">General access</div>}
           {shareable && <div className="ws-sp-row">
-            <WorkspaceAvatar size={16} label={workspace.initials} />
+            <WorkspaceAvatar size={16} label={workspace.initials} color={workspace.color} />
             <span className="wx-n">Anyone in {everyone}</span>
             <PickButton className="ws-sp-role" width={176} align="end" label={`Access for anyone in ${everyone}`} items={[
               { id: 'view', label: 'Can view', checked: general === 'Can view', onSelect: () => setGeneral(false) },
@@ -110,7 +110,7 @@ function ShareBody({ id }: BodyProps) {
       )}
       <div className="ws-sp-foot">
         <PickButton className="ws-sp-move" items={moveItems(doc)} search placeholder="Move to…" width={264} label={`Move document, currently in ${place.label}`}>
-          {place.kind === 'workspace' ? <WorkspaceAvatar size={16} label={workspace.initials} /> : <Icon name={place.icon} size={16} className={place.kind === 'project' ? 'ws-pjicon' : ''} />}
+          {place.kind === 'workspace' ? <WorkspaceAvatar size={16} label={workspace.initials} color={workspace.color} /> : <Icon name={place.icon} size={16} className={place.kind === 'project' ? 'ws-pjicon' : ''} />}
           <span>{place.label}</span><Icon name="chevronDown" />
         </PickButton>
         <Button kind="ghost" icon="link" className="ws-sp-copy" onClick={() => copyWithToast(docUrl(id), 'Link copied')}>Copy link</Button>

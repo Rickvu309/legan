@@ -1,5 +1,6 @@
 import type { SyncedKey } from '../../../../shared/index.ts'
 import type { Derived } from './keys.ts'
+import { RUN_READS } from './runReads.ts'
 import { DERIVED, MIRRORS, STRICT, SYNCED } from './keys.ts'
 import type { Change, Data, ServerRecord } from './records.ts'
 import { assemble, backfill, changes, keyOf, project, rk, same } from './records.ts'
@@ -92,6 +93,7 @@ const REBUILDS = 3
 const READ_WITHIN = 20_000
 const READ_LIMIT = 600_000
 
+const GONE: readonly string[] = ['deleted', 'not_found']
 const OUTCOMES: readonly string[] = ['applied', 'conflict', 'refused']
 const STOPPED = Symbol('stopped')
 const SIGNED_OUT = Symbol('signed out')
@@ -130,6 +132,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   const pending: PendingEntry[] = []
   const pendingByRk = new Map<string, PendingEntry[]>()
   const pendingIds = new Set<string>()
+  const echoed = new Map<string, ServerRecord>()
   const own = new Set<string>()
   const byKey = new Map<SyncedKey, Set<string>>()
   const shadow: Data = {}
@@ -138,6 +141,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   const statusListeners = new Set<(status: SyncStatus) => void>()
   const idleWaiters = new Set<() => void>()
   const revWaiters = new Set<RevWaiter>()
+  const unsaved = new Map<string, { collection: string; id: string }>()
+  const landings = new Map<PendingEntry, Set<(applied: boolean) => void>>()
   const held = new Map<string, HeldEntry>()
   const pins = new Map<string, Pin>()
   let holds = 0
@@ -248,11 +253,22 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     for (const fn of queueListeners) fn()
   }
 
-  function dropPending(entry: PendingEntry) {
+  function dropPending(entry: PendingEntry, applied = false) {
     const at = pending.indexOf(entry)
     if (at < 0) return
     pending.splice(at, 1)
+    const echo = echoed.get(entry.m.mutationId)
+    const saved = applied || !!echo
+    if (saved && readByRuns(entry)) unsaved.delete(entry.rk)
+    else if (!saved && !entry.quiet && !landings.has(entry) && readByRuns(entry)) unsaved.set(entry.rk, { collection: entry.m.collection, id: entry.m.id })
+    for (const land of landings.get(entry) ?? []) land(saved)
+    landings.delete(entry)
     pendingIds.delete(entry.m.mutationId)
+    if (echo) {
+      echoed.delete(entry.m.mutationId)
+      if (!applied) setServer(echo)
+      saveCache()
+    }
     const list = pendingByRk.get(entry.rk)
     if (list) {
       const i = list.indexOf(entry)
@@ -277,7 +293,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (cacheTimer) clearTimeout(cacheTimer)
     cacheTimer = setTimeout(() => {
       cacheTimer = null
-      if (stopped) return
+      if (stopped || echoed.size) return
       void Promise.resolve(cache.write({ seq: cursor, records: [...server.values()] })).catch(() => {})
     }, CACHE_DELAY)
   }
@@ -558,7 +574,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       entry.sent = false
       return
     }
-    dropPending(entry)
+    dropPending(entry, outcome.status === 'applied' || (entry.m.op === 'delete' && outcome.status === 'refused' && GONE.includes(outcome.reason ?? '')))
     if (outcome.status === 'applied') {
       const known = revOf(outcome.record.collection, outcome.record.id)
       setServer(outcome.record)
@@ -578,8 +594,26 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       conflicted(entry, outcome.record)
       return
     }
-    const benign = entry.m.op === 'delete' && (outcome.reason === 'deleted' || outcome.reason === 'not_found')
+    const benign = entry.m.op === 'delete' && GONE.includes(outcome.reason ?? '')
     if (!benign) log('remote.refused', { collection: entry.m.collection, id: entry.m.id, reason: outcome.reason })
+  }
+
+  function readByRuns({ m, rebuild }: PendingEntry): boolean {
+    const fields = RUN_READS[m.collection] ?? []
+    return m.op === 'delete' || Object.keys(rebuild ?? m.data ?? {}).some(f => fields.includes(f))
+  }
+
+  function landing(collection: string, id: string | null = null, { parked = true }: { parked?: boolean } = {}): Promise<boolean> | null {
+    const refused = [...unsaved].filter(([, r]) => r.collection === collection && (id === null || r.id === id))
+    for (const [k] of refused) unsaved.delete(k)
+    if (refused.length) return Promise.resolve(false)
+    const waiting = pending.filter(e => e.m.collection === collection && (id === null || e.m.id === id) && (parked || !e.parked) && readByRuns(e))
+    if (!waiting.length) return null
+    return Promise.all(waiting.map(e => new Promise<boolean>(land => {
+      const lands = landings.get(e)
+      if (lands) lands.add(land)
+      else landings.set(e, new Set([land]))
+    }))).then(all => all.every(Boolean))
   }
 
   const busy = (): boolean => sending || !pending.every(e => e.parked)
@@ -769,7 +803,10 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const record: ServerRecord = { collection: change.collection, id: change.id, data: change.data, rev: change.rev, deleted: change.deleted }
     const k = rk(change.collection, change.id)
     if (own.has(change.mutationId)) {
-      if (pendingIds.has(change.mutationId)) return
+      if (pendingIds.has(change.mutationId)) {
+        echoed.set(change.mutationId, record)
+        return
+      }
       const known = server.get(k)?.rev ?? 0
       if (!setServer(record)) return
       saveCache()
@@ -790,6 +827,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   function fill(records: ServerRecord[], seq: number, whole = false) {
     complete = whole
     server.clear()
+    echoed.clear()
     byKey.clear()
     for (const e of pending) index(e.key, e.rk)
     for (const record of records) setServer(record)
@@ -1072,6 +1110,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       return new Promise<void>(resolve => revWaiters.add({ collection, id, rev, resolve }))
     },
     busy,
+    landing,
     idle(): Promise<void> {
       if (!busy()) return Promise.resolve()
       return new Promise<void>(resolve => idleWaiters.add(resolve))

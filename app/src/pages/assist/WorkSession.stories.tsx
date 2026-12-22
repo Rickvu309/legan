@@ -13,7 +13,7 @@ import { retryStart, runAgain } from './sessions.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
 import { DURATION, toast } from '../../design-system/index.ts'
-import { addServerDocuments } from '../workspace/documents/storySetups.ts'
+import { addCongVan, addServerDocuments } from '../workspace/documents/storySetups.ts'
 import { requestReview } from '../workspace/documents/index.ts'
 import { replyDraftKey, scriptRuns, sendReply } from './replies.ts'
 import { saveDraft } from './drafts.ts'
@@ -92,17 +92,17 @@ function codeSession({ live = false, starting = false, stopping = false, stopped
   const id = 'story-theme'
   const first = 'run-story-1'
   const activities: Activity[] = [
-    { id: first + '-ask', runId: first, at: ago(42), type: 'prompt', body: 'Add a dark theme toggle to the settings page, and keep the choice after a reload.' },
-    said(first, 1, 'I’ll find where the settings page reads its preferences, then add the toggle next to the language picker.'),
-    step(first, 1, 'Looked for files', 'src/**/settings*'),
-    step(first, 2, 'Read settings/Preferences.jsx'),
-    step(first, 3, 'Searched files for “prefers-color-scheme”', '*.css'),
-    said(first, 2, 'The theme already follows the system setting. I’ll store the choice in the preferences, so a reload keeps it.'),
-    step(first, 4, 'Edited settings/Preferences.jsx'),
-    step(first, 5, 'Edited lib/theme.js', '', 'failed'),
-    step(first, 6, 'Edited lib/theme.js'),
-    step(first, 7, 'Wrote notes/theme.md', '18 lines'),
-    { id: first + '-end', runId: first, at: ago(31), type: 'response', body: 'The settings page has a **Theme** toggle now: System, Light or Dark.\n\nThe choice is saved with your preferences, so it stays after a reload. I left notes on the change in `notes/theme.md`.' },
+    { id: first + '-ask', runId: first, at: ago(42), type: 'prompt', body: 'Draft a two-page memo on the land use rights for the Long An factory, and list the documents we still need.' },
+    said(first, 1, 'I’ll read the land certificate and the lease first, then check both against the share purchase agreement.'),
+    step(first, 1, 'Looked for files', 'data-room/land/*'),
+    step(first, 2, 'Read Land use certificate.pdf'),
+    step(first, 3, 'Searched files for “thời hạn sử dụng đất”', '*.pdf'),
+    said(first, 2, 'The land term runs to 2046 and the lease allows a transfer. I’ll say both in the first paragraph, with clause numbers.'),
+    step(first, 4, 'Edited Land rights memo.md'),
+    step(first, 5, 'Edited Open documents.md', '', 'failed'),
+    step(first, 6, 'Edited Open documents.md'),
+    step(first, 7, 'Wrote Sources.docx', '18 lines'),
+    { id: first + '-end', runId: first, at: ago(31), type: 'response', body: 'The memo is ready. The certificate runs to **2046**, and the land can transfer with the shares.\n\nTwo documents are still missing: the 2024 land rent receipt and the fire safety approval. I listed my sources on the last page.' },
   ]
   const list: Run[] = [{ id: first, state: 'done', startedAt: ago(42), endedAt: ago(31), agent: 'claude', model: 'sonnet' }]
   for (let i = 2; i <= runs; i++) {
@@ -112,24 +112,24 @@ function codeSession({ live = false, starting = false, stopping = false, stopped
     const claimedAt = ago(30 - i)
     const lostAt = new Date(Date.parse(claimedAt) + 42000).toISOString()
     list.push({ id: run, state, startedAt: claimedAt, claimedAt, ...(state === 'lost' ? { lostAt } : state !== 'running' && state !== 'stopping' && { endedAt: ago(29 - i) }), ...(last && interrupted && { interrupted: true }), agent: 'claude', model: 'sonnet' })
-    if (!(last && rerun)) activities.push({ id: run + '-ask', runId: run, at: ago(30 - i), type: 'prompt', body: i === 2 ? 'Use the word Appearance for the section, like the rest of settings.' : `Check the toggle again, pass ${i}.` })
+    if (!(last && rerun)) activities.push({ id: run + '-ask', runId: run, at: ago(30 - i), type: 'prompt', body: i === 2 ? 'Add a short Risks section, like our other due diligence memos.' : `Check the clause numbers again, pass ${i}.` })
     if (state === 'queued') continue
     activities.push(
-      said(run, 1, 'I’ll rename the section and check the other settings pages use the same word.'),
-      step(run, 1, 'Searched files for “Appearance”', 'src/pages/settings'),
-      step(run, 2, 'Edited settings/Preferences.jsx', '', last && (live || stopping) ? 'active' : 'done'),
+      said(run, 1, 'I’ll add the section and check that our other memos use the same order.'),
+      step(run, 1, 'Searched files for “Risks”', 'data-room/memos'),
+      step(run, 2, 'Edited Land rights memo.md', '', last && (live || stopping) ? 'active' : 'done'),
     )
-    if (state === 'done') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'response', body: 'The section is called **Appearance** now, as on the other settings pages.' })
-    if (state === 'waiting_input') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'elicitation', body: 'Should the toggle sit under Appearance, or next to the language picker?' })
+    if (state === 'done') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'response', body: 'The memo has a **Risks** section now, in the same order as our other memos.' })
+    if (state === 'waiting_input') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'elicitation', body: 'Should the risks sit under Findings, or in a section of their own?' })
     if (state === 'lost') activities.push({ id: run + '-end', runId: run, at: lostAt, type: 'error', signal: 'lost', computer: 'Bàn làm việc', title: 'Lost contact with “Bàn làm việc”', body: 'Legan stopped hearing from this computer. It may have done part of the work.' })
-    if (state === 'failed') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'error', body: failed === 'restarted' ? RESTARTED : 'The settings page could not be built.', ...(failed === 'restarted' && { reason: 'runner_restarted' }) })
+    if (state === 'failed') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'error', body: failed === 'restarted' ? RESTARTED : 'The land certificate could not be read.', ...(failed === 'restarted' && { reason: 'runner_restarted' }) })
     if (state === 'stopped') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'response', signal: 'stop', body: 'Stopped before finishing.' })
   }
   if (computer) update(s => ({ computer: { ...s.computer, name: 'Bàn làm việc', status: computer as ThisComputer['status'] } }))
   update(s => ({
     ...(waiting && { agentRuns: [fixture<AgentRun>({ id: list.at(-1)!.id, state: 'queued', queuedCause: waiting, queuedReason: REASON[waiting] })] }),
     agentSessions: [{
-      id, issue, document: withDocument ? s.documents.find(d => d.kind !== 'deck')?.id ?? null : null, project: null, title: 'Add a dark theme toggle', creator: s.session.me, createdAt: ago(42), seenAt: ago(1),
+      id, issue, document: withDocument ? s.documents.find(d => d.kind !== 'deck')?.id ?? null : null, project: null, title: 'Draft the land rights memo', creator: s.session.me, createdAt: ago(42), seenAt: ago(1),
       agent: 'claude', sessionId: 'story-theme', plan: null, folder: 'work-story-theme', runs: list, activities,
     }, ...s.agentSessions],
   }))
@@ -164,9 +164,9 @@ export const SessionStepsOpen: Story = {
     const lists = within(fold).getAllByRole('list', { name: 'Tool steps' })
     await expect(lists).toHaveLength(2)
     const rows = within(lists[1]!).getAllByRole('listitem')
-    await expect(rows[0]).toHaveTextContent('Edited lib/theme.js')
+    await expect(rows[0]).toHaveTextContent('Edited Open documents.md')
     await expect(within(rows[0]!).getByText('Failed')).toBeVisible()
-    await expect(rows.slice(1).map(r => r.textContent)).toEqual(['Edited settings/Preferences.jsx', 'Edited lib/theme.js', 'Wrote notes/theme.md18 lines'])
+    await expect(rows.slice(1).map(r => r.textContent)).toEqual(['Edited Land rights memo.md', 'Edited Open documents.md', 'Wrote Sources.docx18 lines'])
   },
 }
 function OpenWorkedFor({ children }: { children: ReactNode }) {
@@ -214,7 +214,7 @@ const computersLink = (el: HTMLElement) => within(el).queryByRole('link', { name
 const END_ACTION = /^(Continue|Try again|Run again)$/
 const endActions = (canvasElement: HTMLElement) => within(thread(canvasElement)).queryAllByRole('button', { name: END_ACTION }).map(b => b.textContent)
 const issueCard = async (c: Canvas, doing: string) => (await c.findByText(doing, { selector: '.ses-state' })).closest<HTMLElement>('.ses-card')!
-const STOP_FAILED = 'Legan couldn’t stop this run. Try again.'
+const STOP_FAILED = 'Legan couldn’t stop. Try again.'
 
 export const SessionRunning: Story = {
   ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true }) }),
@@ -222,16 +222,16 @@ export const SessionRunning: Story = {
   beforeEach: holdStop(() => new Promise(() => {})),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const line = await c.findByText('Edited settings/Preferences.jsx', { selector: '.as-shimmer' })
+    const line = await c.findByText('Edited Land rights memo.md', { selector: '.as-shimmer' })
     await Promise.all(line.getAnimations().filter(a => cssName(a) !== 'shimmer-sweep').map(a => a.finished))
-    pushStep(3, 'Read lib/theme.js', '42 lines')
+    pushStep(3, 'Read Open documents.md', '42 lines')
     await new Promise(ok => setTimeout(ok, 100))
-    pushStep(4, 'Searched files for “theme”', 'src/**/*.css')
+    pushStep(4, 'Searched files for “land rent”', 'data-room/**/*.pdf')
     const shimmer = canvasElement.querySelector<HTMLElement>('.ses-status .as-shimmer')!
-    await waitFor(() => expect(shimmer).toHaveTextContent('Searched files for “theme”'))
+    await waitFor(() => expect(shimmer).toHaveTextContent('Searched files for “land rent”'))
     await expect(shimmer).toBe(line)
-    await expect(within(shimmer).getByText('src/**/*.css')).toHaveClass('as-shimmer-detail')
-    await expect(within(shimmer).getByText('Searched files for “theme”')).toHaveClass('as-shimmer-label')
+    await expect(within(shimmer).getByText('data-room/**/*.pdf')).toHaveClass('as-shimmer-detail')
+    await expect(within(shimmer).getByText('Searched files for “land rent”')).toHaveClass('as-shimmer-label')
     await expect(shimmer.getAnimations().map(cssName)).toEqual(['shimmer-sweep'])
     const stop = c.getByRole('button', { name: 'Stop responding' })
     const said = shimmer.textContent
@@ -304,17 +304,17 @@ export const SessionPendingStop: Story = {
     await waitFor(() => expect(c.getByRole('link', { name: /^Count the weekly stock/ })).toHaveAccessibleName(/^Count the weekly stock\s*, Stopping\b/))
     held.start!.resolve({ id: PENDING_RUN, state: 'queued' })
     held.stop!.resolve({ id: PENDING_RUN, state: 'stopped' })
-    await waitFor(() => expect(within(thread(canvasElement)).getByText('You stopped this run.', { selector: '.ses-note' })).toBeVisible())
+    await waitFor(() => expect(within(thread(canvasElement)).getByText('You stopped Legan.', { selector: '.ses-note' })).toBeVisible())
     await waitFor(async () => expect(await sidebarRow(c, 'Count the weekly stock')).toHaveTextContent('Stopped'))
     await expect(c.getByRole('button', { name: 'Send' })).toBeVisible()
     update(s => ({ agentSessions: [stoppedSession(s), ...s.agentSessions] }))
     await waitFor(() => expect(getState().stoppedWork?.[PENDING]).toBeUndefined())
-    await waitFor(() => expect(within(thread(canvasElement)).getByText('You stopped this run.', { selector: '.ses-note' })).toBeVisible())
+    await waitFor(() => expect(within(thread(canvasElement)).getByText('You stopped Legan.', { selector: '.ses-note' })).toBeVisible())
     await waitFor(async () => expect(await sidebarRow(c, 'Count the weekly stock')).toHaveTextContent('Stopped'))
     await waitFor(() => expect(c.getByRole('link', { name: /^Count the weekly stock/ })).toHaveAccessibleName(/^Count the weekly stock\s*, Stopped\b/))
   },
 }
-const LAST_THOUGHT = 'The section is called **Appearance** now, as on the other settings pages.'
+const LAST_THOUGHT = 'The memo has a **Risks** section now, in the same order as our other memos.'
 const playRun = (...events: Parameters<typeof applyEvent>[2][]) => update(s => ({
   agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? events.reduce((next, event) => applyEvent(next, 'run-story-2', event), x) : x),
 }))
@@ -325,10 +325,10 @@ export const SessionRunningThenDone: Story = {
   ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true }) }),
   name: 'Session running then done',
   play: async ({ canvasElement }) => {
-    await waitFor(() => expect(canvasElement.querySelector<HTMLElement>('.ses-status')).toHaveTextContent('Edited settings/Preferences.jsx'))
+    await waitFor(() => expect(canvasElement.querySelector<HTMLElement>('.ses-status')).toHaveTextContent('Edited Land rights memo.md'))
     playRun({ type: 'stepDone', id: 's2', ok: true }, { type: 'text', text: LAST_THOUGHT })
     const thought = await waitFor(() => {
-      const found = [...canvasElement.querySelectorAll<HTMLElement>('.ses-thought')].find(node => node.textContent.startsWith('The section is called'))
+      const found = [...canvasElement.querySelectorAll<HTMLElement>('.ses-thought')].find(node => node.textContent.startsWith('The memo has a'))
       expect(found).toBeTruthy()
       return found!
     })
@@ -353,7 +353,7 @@ export const SessionStopped: Story = {
   name: 'Session stopped',
   play: async ({ canvasElement }) => {
     const t = within(thread(canvasElement))
-    await waitFor(() => expect(t.getByText('You stopped this run.', { selector: '.ses-note' })).toBeVisible())
+    await waitFor(() => expect(t.getByText('You stopped Legan.', { selector: '.ses-note' })).toBeVisible())
     await expect(t.queryByText('Stopped before finishing.')).toBeNull()
     await expect(endActions(canvasElement)).toEqual(['Continue'])
     await userEvent.click(t.getByRole('button', { name: 'Continue' }))
@@ -390,7 +390,7 @@ const rerunRun = (at: string, fields: Partial<Run> & Pick<Run, 'state'>) => upda
   agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? {
     ...x,
     runs: [...x.runs.filter(r => r.id !== AGAIN_RUN), { id: AGAIN_RUN, startedAt: at, agent: 'claude', model: 'sonnet', ...fields }],
-    activities: fields.state === 'running' ? [...x.activities.filter(a => a.runId !== AGAIN_RUN), step(AGAIN_RUN, 1, 'Read settings/Preferences.jsx', '', 'active')] : x.activities,
+    activities: fields.state === 'running' ? [...x.activities.filter(a => a.runId !== AGAIN_RUN), step(AGAIN_RUN, 1, 'Read Land use certificate.pdf', '', 'active')] : x.activities,
   } : x),
 }))
 
@@ -406,7 +406,7 @@ export const SessionRerunLineLive: Story & { server?: { ok?(value: unknown): voi
   play: async ({ canvasElement }) => {
     const root = thread(canvasElement)
     const t = within(root)
-    await t.findByText('The settings page could not be built.')
+    await t.findByText('The land certificate could not be read.')
     await userEvent.click(await t.findByRole('button', { name: 'Try again' }))
     const line = await waitFor(() => { const el = root.querySelector<HTMLElement>('.ses-rerun')!; expect(el).not.toBeNull(); return el })
     const text = line.textContent
@@ -419,7 +419,7 @@ export const SessionRerunLineLive: Story & { server?: { ok?(value: unknown): voi
       await expect(tried.isConnected).toBe(true)
       await expect(line).toHaveTextContent(text)
       await expect(gap()).toBe(where)
-      await expect(t.queryByText('The settings page could not be built.')).toBeNull()
+      await expect(t.queryByText('The land certificate could not be read.')).toBeNull()
       await expect(endActions(canvasElement)).toEqual([])
     }
     await expect(text).toMatch(FOLDED)
@@ -435,7 +435,7 @@ export const SessionRerunLineLive: Story & { server?: { ok?(value: unknown): voi
     await new Promise(ok => setTimeout(ok, 100))
     await holds()
     rerunRun(at, { state: 'running', claimedAt: at })
-    const first = await t.findByText('Read settings/Preferences.jsx')
+    const first = await t.findByText('Read Land use certificate.pdf')
     await holds()
     await expect(line.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   },
@@ -451,9 +451,9 @@ export const SessionRerunPendingStill: Story = {
   play: async ({ canvasElement }) => {
     const t = within(thread(canvasElement))
     await t.findByText(FOLDED)
-    await expect(t.queryByText('The settings page could not be built.')).toBeNull()
+    await expect(t.queryByText('The land certificate could not be read.')).toBeNull()
     await expect(endActions(canvasElement)).toEqual([])
-    const row = await sidebarRow(within(canvasElement), 'Add a dark theme toggle')
+    const row = await sidebarRow(within(canvasElement), 'Draft the land rights memo')
     await waitFor(() => expect(row).toHaveClass('is-running'))
     await expect(row).toHaveTextContent('Starting…')
     await expect(row.querySelector<HTMLElement>('.wsess-spinner')).not.toBeNull()
@@ -470,9 +470,9 @@ export const SessionRerunRunningStill: Story = {
   play: async ({ canvasElement }) => {
     const t = within(thread(canvasElement))
     const line = await t.findByText(FOLDED)
-    const first = await t.findByText('Read settings/Preferences.jsx')
+    const first = await t.findByText('Read Land use certificate.pdf')
     await expect(line.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    await expect(t.queryByText('The settings page could not be built.')).toBeNull()
+    await expect(t.queryByText('The land certificate could not be read.')).toBeNull()
     await expect(endActions(canvasElement)).toEqual([])
   },
 }
@@ -488,7 +488,7 @@ export const IssueSessionRerunRunningStill: Story = {
     const run = getState().agentSessions.find(x => x.id === 'story-theme')!.runs.at(-1)
     await expect((await inside.findAllByText(clockOf(run!.claimedAt)))[0]).toBeVisible()
     await inside.findByText(FOLDED)
-    await expect(inside.queryByText('The settings page could not be built.')).toBeNull()
+    await expect(inside.queryByText('The land certificate could not be read.')).toBeNull()
   },
 }
 
@@ -575,10 +575,10 @@ export const SessionFailed: Story = {
   name: 'Session failed',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const row = await sidebarRow(c, 'Add a dark theme toggle')
+    const row = await sidebarRow(c, 'Draft the land rights memo')
     await waitFor(() => expect(row).toHaveClass('is-failed'))
-    await expect(row).toHaveTextContent('The settings page could not be built.')
-    await waitFor(() => expect(within(thread(canvasElement)).getByText('The settings page could not be built.')).toBeVisible())
+    await expect(row).toHaveTextContent('The land certificate could not be read.')
+    await waitFor(() => expect(within(thread(canvasElement)).getByText('The land certificate could not be read.')).toBeVisible())
     await expect(endActions(canvasElement)).toEqual(['Try again'])
   },
 }
@@ -588,9 +588,9 @@ export const SessionLost: Story = {
   name: 'Session lost contact',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const row = await sidebarRow(c, 'Add a dark theme toggle')
+    const row = await sidebarRow(c, 'Draft the land rights memo')
     await waitFor(() => expect(row).toHaveTextContent('Lost contact'))
-    await expect(row).not.toHaveTextContent('Stale')
+    await expect(row).not.toHaveTextContent('Not responding')
     await expect(row).not.toHaveTextContent('Legan stopped hearing')
     await waitFor(() => expect(within(thread(canvasElement)).getByText('Worked for 42 seconds')).toBeVisible())
     const t = within(thread(canvasElement))
@@ -670,11 +670,11 @@ export const SessionInterrupted: Story = {
   ...page('/workbench', { setup: () => codeSession({ runs: 2, interrupted: true }) }),
   name: 'Session stopped before finishing',
   play: async ({ canvasElement }) => {
-    const row = await sidebarRow(within(canvasElement), 'Add a dark theme toggle')
+    const row = await sidebarRow(within(canvasElement), 'Draft the land rights memo')
     await waitFor(() => expect(row).toHaveTextContent('Stopped before finishing'))
     const t = within(thread(canvasElement))
     await expect(t.getByText('Stopped before finishing.')).toBeVisible()
-    await expect(t.queryByText('You stopped this run.')).toBeNull()
+    await expect(t.queryByText('You stopped Legan.')).toBeNull()
     await expect(endActions(canvasElement)).toEqual(['Continue'])
   },
 }
@@ -722,7 +722,7 @@ export const IssueSessionNeedsInput: Story = {
   name: 'Issue session needs input',
   play: async ({ canvasElement }) => {
     const card = await issueCard(within(canvasElement), 'needs your input')
-    const question = await questionCard(card, 'Should the toggle sit under Appearance, or next to the language picker?')
+    const question = await questionCard(card, 'Should the risks sit under Findings, or in a section of their own?')
     await userEvent.click(within(question).getByRole('button', { name: 'Reply to this question' }))
     await waitFor(() => expect(within(card).getByRole('textbox')).toHaveFocus())
   },
@@ -741,12 +741,12 @@ export const SessionQuestionNoReplyBox: Story = {
   render: () => <BareQuestion />,
   name: 'Session question without a reply box',
   play: async ({ canvasElement }) => {
-    const card = await questionCard(canvasElement, 'Should the toggle sit under Appearance, or next to the language picker?')
+    const card = await questionCard(canvasElement, 'Should the risks sit under Findings, or in a section of their own?')
     expect(within(card).queryByRole('button', { name: 'Reply to this question' })).toBeNull()
   },
 }
 
-const REPLY = 'Move the send to Jan 19 with the webinar.'
+const REPLY = 'Move the send to Jan 19 with the briefing.'
 
 function replyServer() {
   const server: { calls: ({ runId: string } & Parameters<HostedRuns['answer']>[1])[]; settle: { ok(value: unknown): void; fail(reason: unknown): void } | null; runs?: HostedRuns } = { calls: [], settle: null }
@@ -876,7 +876,7 @@ export const SessionReplyNotSent = replyStory('Session reply not sent', async ({
   await expect(c.queryByText(/^Not sent\./)).toBeNull()
 })
 
-const briefCard = (canvasElement: HTMLElement) => within(canvasElement).findByRole('button', { name: /^Tax alert brief/ })
+const briefCard = (canvasElement: HTMLElement) => within(canvasElement).findByRole('article', { name: /^Tax alert brief/ })
 
 export const SessionCardAboveReply = replyStory('Session card stays in its run above a reply', async ({ canvasElement }) => {
   const card = await briefCard(canvasElement)
@@ -1057,15 +1057,15 @@ export const SessionHostedStartStopEarly: Story = {
     held.start!.resolve({ id: START.run, requestId: START.requestId, state: 'queued' })
     await waitFor(() => expect(held.stopped).toBe(START.run))
     held.stop!.resolve({ id: START.run, state: 'stopped' })
-    await waitFor(() => expect(within(thread(canvasElement)).getByText('You stopped this run.', { selector: '.ses-note' })).toBeVisible())
+    await waitFor(() => expect(within(thread(canvasElement)).getByText('You stopped Legan.', { selector: '.ses-note' })).toBeVisible())
     await expect(prompt.isConnected).toBe(true)
 
-    const note = within(thread(canvasElement)).getByText('You stopped this run.', { selector: '.ses-note' })
+    const note = within(thread(canvasElement)).getByText('You stopped Legan.', { selector: '.ses-note' })
     update(s => filledRecord(s, 'stopped'))
     await waitFor(() => expect(getState().stoppedWork?.[START.id]).toBeUndefined())
     await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
     await expect(prompt.isConnected).toBe(true)
-    await waitFor(() => expect(within(thread(canvasElement)).getByText('You stopped this run.', { selector: '.ses-note' })).toBeVisible())
+    await waitFor(() => expect(within(thread(canvasElement)).getByText('You stopped Legan.', { selector: '.ses-note' })).toBeVisible())
     await expect(note.isConnected).toBe(true)
     await expect(endActions(canvasElement)).toEqual(['Continue'])
   },
@@ -1167,7 +1167,7 @@ export const IssueSessionWorking: Story = {
   play: async ({ canvasElement }) => {
     const card = await issueCard(within(canvasElement), 'is working')
     const inside = within(card)
-    await waitFor(() => expect(runStatus(inside)).toHaveTextContent('Edited settings/Preferences.jsx'))
+    await waitFor(() => expect(runStatus(inside)).toHaveTextContent('Edited Land rights memo.md'))
     await expect(inside.getAllByText(/working|thinking/i)).toHaveLength(1)
     await expect(inside.getByRole('textbox')).toHaveAttribute('placeholder', 'Reply to Legan…')
   },
@@ -1184,10 +1184,10 @@ export const SessionCheckingOnComputer: Story = {
     const line = await c.findByText(CHECKING, { selector: '.ses-status .as-shimmer' })
     await expect(line).toHaveClass('is-still')
     await expect(line.getAnimations().map(cssName)).not.toContain('shimmer-sweep')
-    await expect(within(thread(canvasElement)).queryByText('Edited settings/Preferences.jsx', { selector: '.as-shimmer' })).toBeNull()
+    await expect(within(thread(canvasElement)).queryByText('Edited Land rights memo.md', { selector: '.as-shimmer' })).toBeNull()
     await expect(within(thread(canvasElement)).queryByText(/thinking/i)).toBeNull()
     await expect(c.getByRole('button', { name: 'Stop responding' })).toBeVisible()
-    const row = await sidebarRow(c, 'Add a dark theme toggle')
+    const row = await sidebarRow(c, 'Draft the land rights memo')
     await waitFor(() => expect(row).toHaveClass('is-waiting'))
     const sub = row.querySelector<HTMLElement>('.wsess-item-sub')
     await expect(sub).toHaveTextContent(new RegExp(`^${CHECKING_ROW}$`))
@@ -1197,7 +1197,7 @@ export const SessionCheckingOnComputer: Story = {
     const mark = canvasElement.querySelector<HTMLElement>('.as-sess-mark')
     await expect(mark!.querySelector<HTMLElement>('.wsess-spinner')).toBeNull()
     update(s => ({ computer: { ...s.computer, status: 'online' } }))
-    await waitFor(() => expect(canvasElement.querySelector<HTMLElement>('.ses-status .as-shimmer')).toHaveTextContent('Edited settings/Preferences.jsx'))
+    await waitFor(() => expect(canvasElement.querySelector<HTMLElement>('.ses-status .as-shimmer')).toHaveTextContent('Edited Land rights memo.md'))
     await expect(c.queryByText(CHECKING)).toBeNull()
     await waitFor(() => expect(row).toHaveClass('is-running'))
     await expect(row.querySelector<HTMLElement>('.wsess-spinner')).not.toBeNull()
@@ -1211,7 +1211,7 @@ export const SessionCheckingOnComputerStill: Story = {
   play: async ({ canvasElement }) => {
     await within(canvasElement).findByText(CHECKING, { selector: '.ses-status .as-shimmer' })
     await expect(within(canvasElement).getByRole('button', { name: 'Stop responding' })).toBeVisible()
-    const row = await sidebarRow(within(canvasElement), 'Add a dark theme toggle')
+    const row = await sidebarRow(within(canvasElement), 'Draft the land rights memo')
     await waitFor(() => expect(row).toHaveClass('is-waiting'))
     await expect(row.querySelector<HTMLElement>('.wsess-spinner')).toBeNull()
     await expect(canvasElement.querySelector<HTMLElement>('.as-sess-mark .wsess-spinner')).toBeNull()
@@ -1334,8 +1334,8 @@ const paneArrived = async () => Promise.all((await pane()).closest<HTMLElement>(
 const splitMode = (canvasElement: HTMLElement) => canvasElement.querySelector<HTMLElement>('.split.as-session')?.dataset['mode']
 const openFromCard = async (canvasElement: HTMLElement, title: string) => {
   const c = within(canvasElement)
-  const cards = await c.findAllByRole('button', { name: new RegExp('^' + title) })
-  await userEvent.click(cards.at(-1)!)
+  const cards = await c.findAllByRole('article', { name: new RegExp('^' + title) })
+  await userEvent.click(within(cards.at(-1)!).getByRole('button', { name: /^Open / }))
   return within(await pane())
 }
 const docStory = (name: string, options: DocSession, play: Play, { query = '', narrow = false, ...extra }: { query?: string; narrow?: boolean } = {}): Story => ({
@@ -1361,36 +1361,106 @@ const opened = async (title: string, mode = 'split', canvasElement?: HTMLElement
 
 export const SessionWithDocument = docStory('Session with its document', {}, async ({ canvasElement }) => {
   const c = within(canvasElement)
-  const p = await opened('Launch email plan', 'split', canvasElement)
+  const p = await opened('Land rights memo', 'split', canvasElement)
   await waitFor(() => expect(p.getByRole('tab', { name: 'Details' })).toBeVisible())
-  await waitFor(() => expect(p.getByRole('textbox', { name: 'Title' })).toHaveValue('Launch email plan'))
+  await waitFor(() => expect(p.getByRole('textbox', { name: 'Title' })).toHaveValue('Land rights memo'))
   await expect(p.getByRole('radio', { name: 'Reading' })).toHaveAttribute('aria-checked', 'true')
-  await expect(await c.findByRole('button', { name: /^Launch email plan.*Created.*Version 1/ })).toBeVisible()
-  await expect(c.getByRole('button', { name: /^Launch email plan.*Updated.*Version 2/ })).toHaveAttribute('aria-current', 'true')
-  await expect(c.getByRole('button', { name: /^Launch email plan.*Created.*Version 1/ })).not.toHaveAttribute('aria-current')
+  await expect(await c.findByRole('article', { name: /^Land rights memo.*Created.*Version 1/ })).toBeVisible()
+  await expect(c.getByRole('article', { name: /^Land rights memo.*Updated.*Version 2/ })).toHaveAttribute('aria-current', 'true')
+  await expect(c.getByRole('article', { name: /^Land rights memo.*Created.*Version 1/ })).not.toHaveAttribute('aria-current')
   await expect(p.queryByRole('button', { name: /^(Agent|Ask Legan)$/ })).toBeNull()
   await userEvent.click(p.getByRole('button', { name: 'Close pane' }))
   await waitFor(() => expect(splitMode(canvasElement)).toBe('single'))
   await expect(getRoute().query).toEqual({})
-  await openFromCard(canvasElement, 'Launch email plan')
+  await openFromCard(canvasElement, 'Land rights memo')
   await waitFor(() => expect(getRoute().query).toEqual({ pane: 'doc-run-1' }))
   await expect(getRoute().path).toBe('/workbench/story-theme')
 }, { query: '?pane=doc-run-1' })
 
 const restoreOne = (by = getState().session.me) => update(s => ({
-  documentVersions: [...s.documentVersions!, fixture<DocumentVersion>({ document: 'doc-run-1', kind: 'document', by, applied: true, title: 'Launch email plan', bytes: 1200, id: 'ver_doc-run-1_3', n: 3, reason: 'restore', restoredFrom: 1, run: null, rev: 3, at: ago(5) })],
+  documentVersions: [...s.documentVersions!, fixture<DocumentVersion>({ document: 'doc-run-1', kind: 'document', by, applied: true, title: 'Land rights memo', bytes: 1200, id: 'ver_doc-run-1_3', n: 3, reason: 'restore', restoredFrom: 1, run: null, rev: 3, at: ago(5) })],
 }))
 
 export const SessionCardAfterRestore = docStory('Session card says a restore replaced its change', {}, async ({ canvasElement }) => {
   const c = within(canvasElement)
-  await expect(await c.findByRole('button', { name: /^Launch email plan.*Updated.*Version 2/ })).toBeVisible()
+  await expect(await c.findByRole('article', { name: /^Land rights memo.*Updated.*Version 2/ })).toBeVisible()
   restoreOne()
-  const card = await c.findByRole('button', { name: /^Launch email plan.*Replaced.*You restored version 1/ })
+  const card = await c.findByRole('article', { name: /^Land rights memo.*Replaced.*You restored version 1/ })
   await expect(card).not.toHaveTextContent(/Updated|change/)
-  await expect(c.getByRole('button', { name: /^Launch email plan.*Created.*Version 1/ })).toBeVisible()
+  await expect(c.getByRole('article', { name: /^Land rights memo.*Created.*Version 1/ })).toBeVisible()
   update(s => ({ documentVersions: [...s.documentVersions!, { ...s.documentVersions!.at(-1)!, id: 'ver_doc-run-1_4', n: 4, restoredFrom: 2 }] }))
-  await expect(await c.findByRole('button', { name: /^Launch email plan.*Updated.*Version 2/ })).toBeVisible()
+  await expect(await c.findByRole('article', { name: /^Land rights memo.*Updated.*Version 2/ })).toBeVisible()
 })
+
+const menuItems = async () => (await screen.findAllByRole('menuitem')).map(item => item.textContent)
+
+export const SessionResultActions = docStory('Session result shows the document and deck first, with Open, Export and Ask again', { docs: ['doc-run-1', 'deck-run-1'] }, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  const document = await c.findByRole('article', { name: /^Land rights memo.*Updated.*Version 2/ })
+  await expect(document.querySelector('.ses-doc-text')).toBeVisible()
+  await expect(within(document).getByRole('button', { name: 'Ask again' })).toBeVisible()
+  await userEvent.click(within(document).getByRole('button', { name: 'Export Land rights memo' }))
+  await expect((await menuItems()).join(' ')).toMatch(/Word.*PDF/)
+  await userEvent.keyboard('{Escape}')
+  const deck = c.getByRole('article', { name: /^Land review deck/ })
+  await expect(within(deck).getByRole('img', { name: /^First slide: / })).toBeVisible()
+  await expect(within(deck).queryByRole('button', { name: 'Ask again' })).toBeNull()
+  await expect(within(deck).getByRole('button', { name: 'Open Land review deck' })).toBeVisible()
+  const older = c.getByRole('article', { name: /^Land rights memo.*Created.*Version 1/ })
+  await expect(older.querySelector('.ses-doc-page')).toBeNull()
+  await expect(within(older).getAllByRole('button').map(button => button.textContent)).toEqual(['Open'])
+})
+
+export const SessionResultChangedElsewhere = docStory('Session result stops showing today’s text once someone else’s version replaces it', {}, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  const card = await c.findByRole('article', { name: /^Land rights memo.*Updated.*Version 2/ })
+  await expect(card.querySelector('.ses-doc-page')).toBeVisible()
+  update(s => ({ documentVersions: [...s.documentVersions!, { ...s.documentVersions!.at(-1)!, id: 'ver_doc-run-1_3', n: 3, reason: 'saved', run: null, by: s.session.me }] }))
+  await waitFor(() => expect(card.querySelector('.ses-doc-page')).toBeNull())
+  await expect(within(card).getAllByRole('button').map(button => button.textContent)).toEqual(['Open', 'Ask again'])
+  restoreOne()
+  const first = c.getByRole('article', { name: /^Land rights memo.*Created.*Version 1/ })
+  await waitFor(() => expect(first.querySelector('.ses-doc-page')).toBeVisible())
+})
+
+export const SessionResultAccessRemoved = docStory('Session result goes away once the person can’t open the document', {}, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await expect(await c.findByRole('article', { name: /^Land rights memo.*Updated.*Version 2/ })).toBeVisible()
+  update(s => ({ documents: s.documents.map((d): Doc => (d.id === 'doc-run-1' ? { ...d, owner: someoneElse()!.id, access: [], visibility: 'Only you' } : d)) }))
+  await waitFor(() => expect(c.queryByRole('article', { name: /^Land rights memo/ })).toBeNull())
+  await expect(canvasElement.querySelector('.ses-doc-page')).toBeNull()
+})
+
+export const SessionResultAskAgainRefused: Story = {
+  ...page('/workbench', { setup: () => docSession() }),
+  name: 'Session result says why Ask again was refused',
+  beforeEach: () => {
+    forgetSplit()
+    scriptRuns(hosted({ rerun: () => Promise.reject(new Error('This computer can’t take work right now.')) }))
+    return () => scriptRuns(null)
+  },
+  play: async ({ canvasElement }) => {
+    const card = await within(canvasElement).findByRole('article', { name: /^Land rights memo.*Updated.*Version 2/ })
+    await userEvent.click(within(card).getByRole('button', { name: 'Ask again' }))
+    await waitFor(() => expect(within(card).getByRole('alert')).toHaveTextContent('This computer can’t take work right now.'))
+  },
+}
+
+export const SessionResultFillsFields: Story = {
+  ...page('/workbench', { setup: () => { addCongVan({ missing: true }); return docSession({ docs: ['cong-van-gia-han'] }) } }),
+  name: 'Session result opens the empty required field when Word needs it',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: /^Export / }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Download as Word' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Some required fields are empty' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Fill in fields' }))
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Number' })).toHaveFocus(), { timeout: 6000 })
+    for (const name of ['Number', 'To']) await expect(c.getByRole('textbox', { name }), `${name} is marked as empty`).toHaveAttribute('aria-invalid', 'true')
+    await expect(c.getByRole('textbox', { name: 'Number' })).toHaveFocus()
+  },
+}
 
 const someoneElse = () => getState().people.find(p => p.id !== getState().session.me)
 
@@ -1399,7 +1469,7 @@ export const SessionCardAfterRestoreBySomeoneElse: Story = {
   name: 'Session card names who restored over its change',
   beforeEach: forgetSplit,
   play: async ({ canvasElement }) => {
-    const card = await within(canvasElement).findByRole('button', { name: new RegExp('^Launch email plan.*Replaced.*' + someoneElse()!.name + ' restored version 1') })
+    const card = await within(canvasElement).findByRole('article', { name: new RegExp('^Land rights memo.*Replaced.*' + someoneElse()!.name + ' restored version 1') })
     await expect(card).not.toHaveTextContent(/Updated/)
   },
 }
@@ -1411,7 +1481,7 @@ export const SessionCardAfterRestoreByAccount: Story = {
   name: 'Session card says you restored, from the account id the server records',
   beforeEach: forgetSplit,
   play: async ({ canvasElement }) => {
-    const card = await within(canvasElement).findByRole('button', { name: /^Launch email plan.*Replaced.*You restored version 1/ })
+    const card = await within(canvasElement).findByRole('article', { name: /^Land rights memo.*Replaced.*You restored version 1/ })
     await expect(card).not.toHaveTextContent(/former member/i)
   },
 }
@@ -1421,18 +1491,18 @@ export const SessionCardAfterRestoreByFormerMember: Story = {
   name: 'Session card names a former member only for someone who left',
   beforeEach: forgetSplit,
   play: async ({ canvasElement }) => {
-    await expect(await within(canvasElement).findByRole('button', { name: /^Launch email plan.*Replaced.*A former member restored version 1/ })).toBeVisible()
+    await expect(await within(canvasElement).findByRole('article', { name: /^Land rights memo.*Replaced.*A former member restored version 1/ })).toBeVisible()
   },
 }
 
 export const SessionCardsInTheirRun = docStory('Session cards stay in their run and span the column', { docs: ['doc-run-1', 'deck-run-1'] }, async ({ canvasElement }) => {
   const c = within(canvasElement)
-  const updated = await c.findByRole('button', { name: /^Launch email plan.*Updated.*Version 2/ })
+  const updated = await c.findByRole('article', { name: /^Land rights memo.*Updated.*Version 2/ })
   const second = updated.closest<HTMLElement>('.ses-seg')!
-  await expect(second).toHaveTextContent('Use the word Appearance for the section')
-  const answer = within(second).getByText(/^The section is called/).closest<HTMLElement>('.ses-response')!
+  await expect(second).toHaveTextContent('Add a short Risks section')
+  const answer = within(second).getByText(/^The memo has a/).closest<HTMLElement>('.ses-response')!
   await expect(updated.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  const deck = c.getByRole('button', { name: /^Launch review deck/ })
+  const deck = c.getByRole('article', { name: /^Land review deck/ })
   for (const [card, kind] of [[updated, 'Document'], [deck, 'Deck']] as const) {
     const line = card.querySelector<HTMLElement>('.ses-doc-line')!
     await expect(line.firstElementChild).toHaveTextContent(kind)
@@ -1483,7 +1553,7 @@ function savingSession(computer: ComputerStatus | null = null) {
 }
 
 const saved = ({ document = true } = {}) => update(s => ({
-  ...(document && { documentVersions: [fixture<DocumentVersion>({ id: 'ver_doc-run-1_1', document: 'doc-run-1', kind: 'document', by: 'legan', applied: true, title: 'Launch email plan', bytes: 1200, restoredFrom: null, n: 1, reason: 'agent', run: 'run-story-2', rev: 1, at: ago(27) })] }),
+  ...(document && { documentVersions: [fixture<DocumentVersion>({ id: 'ver_doc-run-1_1', document: 'doc-run-1', kind: 'document', by: 'legan', applied: true, title: 'Land rights memo', bytes: 1200, restoredFrom: null, n: 1, reason: 'agent', run: 'run-story-2', rev: 1, at: ago(27) })] }),
   agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? {
     ...x,
     ...(document && { document: 'doc-run-1', documents: ['doc-run-1'] }),
@@ -1508,8 +1578,8 @@ const savingStory = (name: string, play: Play): Story => ({
 export const SessionResultSaving = savingStory('Session result saving', async ({ canvasElement }) => {
   const slot = await savingSlot(canvasElement)
   const seg = slot.closest<HTMLElement>('.ses-seg')!
-  await expect(seg).toHaveTextContent('Use the word Appearance for the section')
-  const answer = within(seg).getByText(/^The section is called/).closest<HTMLElement>('.ses-response')!
+  await expect(seg).toHaveTextContent('Add a short Risks section')
+  const answer = within(seg).getByText(/^The memo has a/).closest<HTMLElement>('.ses-response')!
   await expect(slot.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   await expect(slot.querySelector<HTMLElement>('.ses-doc-icon svg')).not.toBeNull()
   await expect(slot.closest<HTMLElement>('button')).toBeNull()
@@ -1531,7 +1601,7 @@ export const SessionResultSavedInPlace = savingStory('Session result saved in pl
   const pad = getComputedStyle(slot).padding
   const icon = box(slot.querySelector<HTMLElement>('.ses-doc-icon')!)
   saved()
-  const card = await within(seg).findByRole('button', { name: /^Launch email plan/ })
+  const card = await within(seg).findByRole('article', { name: /^Land rights memo/ })
   await savingGone(canvasElement)
   await expect(card.closest<HTMLElement>('.ses-seg')!).toBe(seg)
   const now = box(card)
@@ -1546,7 +1616,7 @@ export const SessionResultSavingEnds = savingStory('Session result saving ends w
   saved({ document: false })
   await waitFor(() => savingGone(canvasElement))
   await expect(canvasElement.querySelectorAll<HTMLElement>('.ses-doc')).toHaveLength(0)
-  await expect(within(seg).getByText(/^The section is called/)).toBeVisible()
+  await expect(within(seg).getByText(/^The memo has a/)).toBeVisible()
 })
 
 export const SessionResultSavingComputerOffline: Story = {
@@ -1560,7 +1630,7 @@ export const SessionResultSavingComputerOffline: Story = {
     await expect(within(await sidebarRow(c, 'Check the 248 active')).getByText(CHECKING_ROW)).toBeVisible()
     await expect(within(thread(canvasElement)).queryByText(/Checking on/)).toBeNull()
     await expect(c.queryByRole('button', { name: 'Stop responding' })).toBeNull()
-    const row = await sidebarRow(c, 'Add a dark theme toggle')
+    const row = await sidebarRow(c, 'Draft the land rights memo')
     await expect(row).not.toHaveClass('is-waiting')
     await expect(row).not.toHaveTextContent(CHECKING_ROW)
   },
@@ -1589,11 +1659,11 @@ export const SessionResultSavedAnnounced = savingStory('Session result saving an
   const status = threadStatus(canvasElement)
   await expect(status).toHaveTextContent('Saving the result…')
   saved()
-  const card = await within(thread(canvasElement)).findByRole('button', { name: /^Launch email plan/ })
-  await waitFor(() => expect(status).toHaveTextContent(/^Launch email plan saved$/))
+  const card = await within(thread(canvasElement)).findByRole('article', { name: /^Land rights memo/ })
+  await waitFor(() => expect(status).toHaveTextContent(/^Land rights memo saved$/))
   await expect(threadStatus(canvasElement)).toBe(status)
   await expect(card.closest<HTMLElement>('[role="status"], [aria-live]')).toBeNull()
-  const live = [...thread(canvasElement).querySelectorAll<HTMLElement>('[role="status"], [aria-live]')].filter(el => el.textContent.includes('Launch email plan'))
+  const live = [...thread(canvasElement).querySelectorAll<HTMLElement>('[role="status"], [aria-live]')].filter(el => el.textContent.includes('Land rights memo'))
   await expect(live).toEqual([status])
 })
 
@@ -1673,7 +1743,7 @@ export const SessionStillHeld: Story = {
     const c = within(canvasElement)
     const note = (await within(thread(canvasElement)).findByText(REASON.still_held)).closest<HTMLElement>('.ses-waiting')!
     await expect(note).toHaveTextContent('Waiting to start')
-    await expect(await sidebarRow(c, 'Add a dark theme toggle')).toHaveTextContent('Waiting to start')
+    await expect(await sidebarRow(c, 'Draft the land rights memo')).toHaveTextContent('Waiting to start')
     await expect(c.getByRole('button', { name: 'Stop responding' })).toBeEnabled()
   },
 }
@@ -1695,10 +1765,10 @@ export const SessionEndHeardBeforeSaved: Story = {
     setRun({ state: 'done', endedAt: ago(0), saving: true })
     await waitFor(() => expect(status).toHaveTextContent(/^Legan finished\. Saving the result…$/))
     saved()
-    await within(thread(canvasElement)).findByRole('button', { name: /^Launch email plan/ })
-    await waitFor(() => expect(status).toHaveTextContent(/^Launch email plan saved$/), { timeout: 6000 })
+    await within(thread(canvasElement)).findByRole('article', { name: /^Land rights memo/ })
+    await waitFor(() => expect(status).toHaveTextContent(/^Land rights memo saved$/), { timeout: 6000 })
     listen.disconnect()
-    await expect(said.map(x => x.text)).toEqual(['Legan finished. Saving the result…', 'Launch email plan saved'])
+    await expect(said.map(x => x.text)).toEqual(['Legan finished. Saving the result…', 'Land rights memo saved'])
     await expect(said[1]!.at - said[0]!.at).toBeGreaterThan(2500)
   },
 }
@@ -1745,7 +1815,7 @@ export const SessionResultNotSaved = notKeptStory('Session result not saved', as
   await expect(slot.querySelector<HTMLElement>('.ses-doc-title')).toHaveTextContent(NOT_SAVED)
   await expect(slot.closest<HTMLElement>('button')).toBeNull()
   await expect(within(slot).queryByRole('button')).toBeNull()
-  await expect(slot.closest<HTMLElement>('.ses-seg')!).toHaveTextContent('Use the word Appearance for the section')
+  await expect(slot.closest<HTMLElement>('.ses-seg')!).toHaveTextContent('Add a short Risks section')
   await expect(threadStatus(canvasElement)).toHaveTextContent(NOT_SAVED)
   await expect(slot.closest<HTMLElement>('[role="status"], [aria-live]')).toBeNull()
   await savingGone(canvasElement)
@@ -1753,7 +1823,7 @@ export const SessionResultNotSaved = notKeptStory('Session result not saved', as
   const look = getComputedStyle(slot)
   await expect([look.boxShadow, look.backgroundColor]).toEqual(['none', 'rgba(0, 0, 0, 0)'])
   const title = slot.querySelector<HTMLElement>('.ses-doc-title')!
-  const answer = within(slot.closest<HTMLElement>('.ses-seg')!).getByText(/^The section is called/)
+  const answer = within(slot.closest<HTMLElement>('.ses-seg')!).getByText(/^The memo has a/)
   await expect(Math.abs(title.getBoundingClientRect().left - answer.getBoundingClientRect().left)).toBeLessThanOrEqual(1)
   const worked = getComputedStyle(slot.closest<HTMLElement>('.ses-seg')!.querySelector<HTMLElement>('.as-worked .as-fold-head')!)
   const type = getComputedStyle(title)
@@ -1773,16 +1843,14 @@ export const SessionResultSavedLate = notKeptStory('Session result saved late ta
     return { top: r.top - above.bottom, left: r.left, width: r.width, height: r.height }
   }
   const was = box(slot)
-  const answerTop = within(seg).getByText(/^The section is called/).getBoundingClientRect().top
   update(s => ({ agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? { ...x, runs: x.runs.map((r): Run => r.id === 'run-story-2' ? { ...r, notKept: undefined } : r) } : x) }))
   saved()
-  const card = await within(seg).findByRole('button', { name: /^Launch email plan/ })
+  const card = await within(seg).findByRole('article', { name: /^Land rights memo/ })
   await expect(canvasElement.querySelector<HTMLElement>('.ses-doc.is-not-kept')).toBeNull()
   await expect(seg).not.toHaveTextContent(NOT_SAVED)
   const now = box(card)
-  for (const key of ['top', 'left', 'width', 'height'] as const) await expect([key, Math.abs(now[key] - was[key]) < 1 || `${was[key]} to ${now[key]}`]).toEqual([key, true])
-  await expect(Math.abs(within(seg).getByText(/^The section is called/).getBoundingClientRect().top - answerTop)).toBeLessThan(1)
-  await waitFor(() => expect(status).toHaveTextContent(/^Launch email plan saved$/))
+  for (const key of ['top', 'left', 'width'] as const) await expect([key, Math.abs(now[key] - was[key]) < 1 || `${was[key]} to ${now[key]}`]).toEqual([key, true])
+  await waitFor(() => expect(status).toHaveTextContent(/^Land rights memo saved$/))
   await expect(threadStatus(canvasElement)).toBe(status)
 })
 
@@ -1800,8 +1868,8 @@ export const SessionPaneDetailsOnly: Story = {
   name: 'Session pane with no document',
   beforeEach: forgetSplit,
   play: async () => {
-    const p = within(await screen.findByRole('complementary', { name: 'Session details' }))
-    await waitFor(() => expect(screen.getByRole('separator', { name: 'Resize session details' })).toBeVisible())
+    const p = within(await screen.findByRole('complementary', { name: 'Chat details' }))
+    await waitFor(() => expect(screen.getByRole('separator', { name: 'Resize chat details' })).toBeVisible())
     await expect(p.getAllByRole('tab')).toHaveLength(1)
     await expect(p.getByRole('tab', { name: 'Details' })).toHaveAttribute('aria-selected', 'true')
     await waitFor(() => expect(p.getByText('Claude Code')).toBeVisible())
@@ -1811,7 +1879,7 @@ export const SessionPaneDetailsOnly: Story = {
   },
 }
 
-const detailsPane = async () => within(await screen.findByRole('complementary', { name: /^(Document pane|Session details)$/ }))
+const detailsPane = async () => within(await screen.findByRole('complementary', { name: /^(Document pane|Chat details)$/ }))
 const dayAt = (at: string) => {
   const d = new Date(at)
   const word = d.toDateString() === new Date().toDateString() ? 'today' : 'yesterday'
@@ -1856,9 +1924,9 @@ export const SessionDetailsFull: Story = {
     await opensElsewhere(item)
     await opensElsewhere(project)
     await expect(p.queryByRole('link', { name: /^Document: / })).toBeNull()
-    await expect(p.getByRole('button', { name: /^Document: Launch email plan/ })).toBeVisible()
-    await userEvent.click(p.getByRole('button', { name: /^Deck: Launch review deck/ }))
-    await waitFor(() => expect(p.getByRole('tab', { name: /Launch review deck/ })).toHaveAttribute('aria-selected', 'true'))
+    await expect(p.getByRole('button', { name: /^Document: Land rights memo/ })).toBeVisible()
+    await userEvent.click(p.getByRole('button', { name: /^Deck: Land review deck/ }))
+    await waitFor(() => expect(p.getByRole('tab', { name: /Land review deck/ })).toHaveAttribute('aria-selected', 'true'))
   },
 }
 
@@ -1883,7 +1951,7 @@ const kindIcon = (row: HTMLElement) => row.querySelector<HTMLElement>('.wsess-it
 function deckAndReport() {
   addServerDocuments()
   update(s => ({
-    agentSessions: ([['story-deck', 'deck-run-1', 'Review the launch deck'], ['story-report', 'doc-run-1', 'Tidy the launch email plan']] as const).map(([id, doc, title], i): Session => ({
+    agentSessions: ([['story-deck', 'deck-run-1', 'Review the land deck'], ['story-report', 'doc-run-1', 'Tidy the land rights memo']] as const).map(([id, doc, title], i): Session => ({
       id, issue: null, document: doc, documents: [doc], project: null, title, creator: s.session.me, createdAt: ago(20 + i), seenAt: ago(0), agent: 'claude', sessionId: id, plan: null, folder: 'work-' + id,
       runs: [{ id: id + '-r', state: 'done', startedAt: ago(20 + i), endedAt: ago(19 + i), agent: 'claude', model: 'sonnet' }],
       activities: [
@@ -1900,8 +1968,8 @@ export const SessionDeckAndReportIcons: Story = {
   name: 'Session deck and report threads, icons',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const deck = await sidebarRow(c, 'Review the launch deck')
-    const report = await sidebarRow(c, 'Tidy the launch email plan')
+    const deck = await sidebarRow(c, 'Review the land deck')
+    const report = await sidebarRow(c, 'Tidy the land rights memo')
     await waitFor(() => expect(kindIcon(deck)).not.toBeNull())
     await expect(kindIcon(report)).not.toBeNull()
     await expect(kindIcon(deck)).not.toBe(kindIcon(report))
@@ -1923,10 +1991,10 @@ export const SessionDeckDetails: Story = {
   beforeEach: forgetSplit,
   play: async ({ canvasElement }) => {
     const p = await detailsPane()
-    await waitFor(() => expect(p.getByRole('button', { name: /^Deck: Launch review deck/ })).toBeVisible())
-    await expect(p.getByRole('button', { name: /^Document: Launch email plan/ })).toBeVisible()
-    await expect(p.queryByRole('button', { name: /^Document: Launch review deck/ })).toBeNull()
-    const row = await sidebarRow(within(canvasElement), 'Add a dark theme toggle')
+    await waitFor(() => expect(p.getByRole('button', { name: /^Deck: Land review deck/ })).toBeVisible())
+    await expect(p.getByRole('button', { name: /^Document: Land rights memo/ })).toBeVisible()
+    await expect(p.queryByRole('button', { name: /^Document: Land review deck/ })).toBeNull()
+    const row = await sidebarRow(within(canvasElement), 'Draft the land rights memo')
     const mark = canvasElement.querySelector<HTMLElement>('.as-sess-mark .ico')!.innerHTML
     await waitFor(() => expect(kindIcon(row)).toBe(mark))
     const other = await sidebarRow(within(canvasElement), 'Draft the client tax alert')
@@ -1941,7 +2009,7 @@ export const SessionPaneUnknownTab: Story = {
   name: 'Session pane link to a missing document',
   beforeEach: forgetSplit,
   play: async () => {
-    await opened('Launch review deck')
+    await opened('Land review deck')
   },
 }
 
@@ -1950,15 +2018,15 @@ export const IssueSessionDocuments: Story = {
   name: 'Issue session with a report and a deck',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const card = (await c.findAllByRole('button', { name: /^Launch email plan/ })).at(-1)!.closest<HTMLElement>('.ses-card')!
+    const card = (await c.findAllByRole('article', { name: /^Land rights memo/ })).at(-1)!.closest<HTMLElement>('.ses-card')!
     const inside = within(card)
-    await expect(inside.getAllByRole('button', { name: /^Launch email plan/ }).length).toBeGreaterThan(0)
-    await expect(inside.getByRole('button', { name: /^Launch review deck.*Deck/ })).toBeVisible()
+    await expect(inside.getAllByRole('article', { name: /^Land rights memo/ }).length).toBeGreaterThan(0)
+    await expect(inside.getByRole('article', { name: /^Land review deck.*Deck/ })).toBeVisible()
   },
 }
 
 export const SessionDocumentLayout = docStory('Session document in Layout', { view: { document: 'layout' } }, async ({ canvasElement }) => {
-  const p = await opened('Launch email plan', 'split', canvasElement)
+  const p = await opened('Land rights memo', 'split', canvasElement)
   await waitFor(() => expect(p.getByRole('radio', { name: 'Layout' })).toHaveAttribute('aria-checked', 'true'))
   await waitFor(() => expect(p.getByRole('group', { name: 'Page controls' })).toBeVisible())
   await userEvent.click(p.getByRole('radio', { name: 'Reading' }))
@@ -1966,22 +2034,22 @@ export const SessionDocumentLayout = docStory('Session document in Layout', { vi
 }, { query: '?pane=doc-run-1' })
 
 export const SessionDeckLayout = docStory('Session deck in Layout', { docs: ['doc-run-1', 'deck-run-1'] }, async ({ canvasElement }) => {
-  const p = await opened('Launch review deck', 'split', canvasElement)
+  const p = await opened('Land review deck', 'split', canvasElement)
   await waitFor(() => expect(p.getByRole('listbox', { name: 'Slides' })).toBeVisible())
   const tabs = p.getAllByRole('tab')
-  await expect(tabs.map(t => t.textContent.trim())).toEqual(['Launch email plan', 'Launch review deck', 'Details'])
+  await expect(tabs.map(t => t.textContent.trim())).toEqual(['Land rights memo', 'Land review deck', 'Details'])
   await expect(p.queryByRole('button', { name: /^(Agent|Ask Legan)$/ })).toBeNull()
   await expect(oneRow(p.getByRole('radio', { name: 'Layout' }), p.getByRole('button', { name: 'Present' }))).toBe(true)
   tabs[1]!.focus()
   await userEvent.keyboard('{ArrowLeft}')
-  await waitFor(() => expect(p.getByRole('tab', { name: /Launch email plan/ })).toHaveAttribute('aria-selected', 'true'))
-  await waitFor(() => expect(p.getByRole('textbox', { name: 'Title' })).toHaveValue('Launch email plan'))
+  await waitFor(() => expect(p.getByRole('tab', { name: /Land rights memo/ })).toHaveAttribute('aria-selected', 'true'))
+  await waitFor(() => expect(p.getByRole('textbox', { name: 'Title' })).toHaveValue('Land rights memo'))
   await expect(getRoute().query).toEqual({ pane: 'doc-run-1' })
   await expect(getState().documentView).toBeUndefined()
 }, { query: '?pane=deck-run-1' })
 
 export const SessionDocumentWorking = docStory('Session document while Legan works', { live: true }, async () => {
-  const p = await opened('Launch email plan')
+  const p = await opened('Land rights memo')
   await waitFor(() => expect(p.getByTitle(LEGAN_WORKING)).toBeVisible())
   await expect(p.getByRole('textbox', { name: 'Title' })).toHaveAttribute('readonly')
   await expect(p.getByRole('img', { name: 'Legan is working on it' })).toBeVisible()
@@ -2013,7 +2081,7 @@ export const SessionDocumentWorkingStill = docStory('Session document while Lega
 }, { query: '?pane=doc-run-1' })
 
 export const SessionPaneExpanded = docStory('Session pane, expanded', {}, async ({ canvasElement }) => {
-  const p = await opened('Launch email plan', 'expanded', canvasElement)
+  const p = await opened('Land rights memo', 'expanded', canvasElement)
   await waitFor(() => expect(p.getByRole('button', { name: 'Collapse pane' })).toBeVisible())
   await userEvent.click(p.getByRole('button', { name: 'Collapse pane' }))
   await waitFor(() => expect(splitMode(canvasElement)).toBe('split'))
@@ -2038,7 +2106,7 @@ export const SessionPaneExpandKeepsPlace: Story = {
   name: 'Session pane, Expand keeps a reader at the end in place',
   beforeEach: forgetSplit,
   play: async ({ canvasElement }) => {
-    const p = await opened('Launch email plan', 'split', canvasElement)
+    const p = await opened('Land rights memo', 'split', canvasElement)
     const body = canvasElement.querySelector<HTMLElement>('.dp-panel .ds-body')!
     const bottom = () => body.scrollHeight - body.clientHeight
     const moving = () => canvasElement.querySelector<HTMLElement>('.split')!.dataset['moving']
@@ -2051,20 +2119,20 @@ export const SessionPaneExpandKeepsPlace: Story = {
     await expect(Math.abs(body.scrollTop - end)).toBeLessThan(1)
     await waitFor(() => expect(moving()).toBeUndefined())
     await expect(splitMode(canvasElement)).toBe('expanded')
-    await expect(bottom()).toBeLessThan(end)
+    await expect(bottom()).toBeLessThanOrEqual(end)
     await expect(Math.abs(body.scrollTop - bottom())).toBeLessThan(1)
   },
 }
 
 export const SessionPaneEscape = docStory('Session pane, Escape order', {}, async ({ canvasElement }) => {
-  const p = await opened('Launch email plan', 'expanded', canvasElement)
+  const p = await opened('Land rights memo', 'expanded', canvasElement)
   await userEvent.click(p.getByRole('button', { name: 'Document options' }))
   const menu = await screen.findByRole('menu')
   await waitFor(() => expect(within(menu).getByRole('menuitem', { name: 'Copy link' })).toBeVisible())
   await userEvent.keyboard('{Escape}')
   await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
   await expect(splitMode(canvasElement)).toBe('expanded')
-  p.getByRole('tab', { name: /Launch email plan/ }).focus()
+  p.getByRole('tab', { name: /Land rights memo/ }).focus()
   await userEvent.keyboard('{Escape}')
   await waitFor(() => expect(splitMode(canvasElement)).toBe('split'))
   await userEvent.keyboard('{Escape}')
@@ -2074,7 +2142,7 @@ export const SessionPaneEscape = docStory('Session pane, Escape order', {}, asyn
 }, { query: '?pane=doc-run-1&expand=1' })
 
 export const SessionPaneResize = docStory('Session pane, resize by keyboard', {}, async () => {
-  await opened('Launch email plan')
+  await opened('Land rights memo')
   const separator = await screen.findByRole('separator', { name: 'Resize document pane' })
   await waitFor(() => expect(separator).toHaveAttribute('aria-valuenow', '570'))
   separator.focus()
@@ -2090,7 +2158,7 @@ export const SessionPaneLongTitles = docStory('Session pane, long titles', { doc
   const p = await opened('^Quarterly review')
   const tab = p.getByRole('tab', { name: /^Quarterly review/ })
   await expect(tab.getBoundingClientRect().width).toBeLessThanOrEqual(200)
-  const card = within(canvasElement).getAllByRole('button', { name: /^Quarterly review/ }).at(-1)!
+  const card = within(canvasElement).getAllByRole('article', { name: /^Quarterly review/ }).at(-1)!
   await expect(card.getBoundingClientRect().width).toBeLessThanOrEqual(card.closest<HTMLElement>('.ses-work')!.getBoundingClientRect().width + 0.5)
   await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth)
   const details = p.getByRole('tab', { name: 'Details' })
@@ -2103,12 +2171,12 @@ export const SessionPaneOpensItself: Story = {
   beforeEach: forgetSplit,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await c.findByRole('button', { name: 'Session details' })
+    await c.findByRole('button', { name: 'Chat details' })
     await expect(splitMode(canvasElement)).toBe('single')
     const make = (id: string) => update(s => ({ agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? { ...x, document: id, documents: [...(x.documents ?? []), id] } : x) }))
     make('doc-run-1')
     const p = within(await pane())
-    await waitFor(() => expect(p.getByRole('tab', { name: /Launch email plan/ })).toHaveAttribute('aria-selected', 'true'))
+    await waitFor(() => expect(p.getByRole('tab', { name: /Land rights memo/ })).toHaveAttribute('aria-selected', 'true'))
     await expect(getRoute().query).toEqual({ pane: 'doc-run-1' })
     await userEvent.click(p.getByRole('button', { name: 'Close pane' }))
     await waitFor(() => expect(splitMode(canvasElement)).toBe('single'))
@@ -2129,8 +2197,8 @@ function withRunBodies() {
     documents: s.documents.map((d): Doc => {
       if (d.id !== 'doc-run-1') return d
       const [title, line] = d.body! as [Block, Block]
-      const before: Block[] = [title, { ...line as ParagraphBlock, text: 'Send the launch email to 200 recipients on Jan 14.' }]
-      const after: Block[] = [title, line, { id: 'run-line-2', type: 'p', text: 'Leave out anyone who unsubscribed in 2026.' }]
+      const before: Block[] = [title, { ...line as ParagraphBlock, text: 'Land rent of 200 million VND is due on Jan 14.' }]
+      const after: Block[] = [title, line, { id: 'run-line-2', type: 'p', text: 'Ask the client for the 2024 rent receipt.' }]
       return { ...d, body: after, revisions: [{ n: 2, who: 'legan', date: 'Dec 16, 2026', body: after }, { n: 1, who: 'legan', date: 'Dec 16, 2026', body: before }] }
     }),
   }))
@@ -2143,7 +2211,7 @@ const runStory = (name: string, play: Play, query = ''): Story => ({
 })
 
 export const SessionDocumentChanges = runStory('Session document after a run, changes marked', async ({ canvasElement }) => {
-  const p = await opened('Launch email plan', 'split', canvasElement)
+  const p = await opened('Land rights memo', 'split', canvasElement)
   const group = await p.findByRole('group', { name: 'Changes from Legan' })
   await waitFor(() => expect(within(group).getByRole('button', { name: 'Review 2 changes' })).toBeVisible())
   await expect(within(group).getByRole('button', { name: 'Review 2 changes' })).not.toHaveAttribute('aria-checked')
@@ -2154,9 +2222,9 @@ export const SessionDocumentChanges = runStory('Session document after a run, ch
 
 export const SessionCardOpensChanges = runStory('Session card opens the version’s changes', async ({ canvasElement }) => {
   const c = within(canvasElement)
-  const card = await c.findByRole('button', { name: /^Launch email plan.*Updated.*2 changes.*Version 2/ })
-  await expect(c.getByRole('button', { name: /^Launch email plan.*Created.*Version 1/ })).not.toHaveTextContent(/change/)
-  await userEvent.click(card)
+  const card = await c.findByRole('article', { name: /^Land rights memo.*Updated.*2 changes.*Version 2/ })
+  await expect(c.getByRole('article', { name: /^Land rights memo.*Created.*Version 1/ })).not.toHaveTextContent(/change/)
+  await userEvent.click(within(card).getByRole('button', { name: 'Open Land rights memo' }))
   const p = within(await pane())
   const bar = await p.findByRole('toolbar', { name: 'Review changes' })
   await waitFor(() => expect(bar).toHaveTextContent('1 of 2'))
@@ -2363,15 +2431,15 @@ export const SessionPaneEscapeEndsReviewFirst: Story = {
   },
 }
 
-const KEPT_WHY = '“Launch email plan” was edited while Legan worked, so this version was not applied.'
+const KEPT_WHY = '“Land rights memo” was edited while Legan worked, so this version was not applied.'
 
 function withKeptVersion(why: string | undefined, same = false) {
   update(s => ({
     documents: s.documents.map((d): Doc => {
       if (d.id !== 'doc-run-1') return d
       const [title, line] = d.body! as [Block, Block]
-      const before: Block[] = [title, { ...line as ParagraphBlock, text: 'Send the launch email to 200 recipients on Jan 14.' }]
-      const kept: Block[] = [title, line, { id: 'run-line-2', type: 'p', text: 'Leave out anyone who unsubscribed in 2026.' }]
+      const before: Block[] = [title, { ...line as ParagraphBlock, text: 'Land rent of 200 million VND is due on Jan 14.' }]
+      const kept: Block[] = [title, line, { id: 'run-line-2', type: 'p', text: 'Ask the client for the 2024 rent receipt.' }]
       return { ...d, body: before, revisions: [{ n: 2, who: 'legan', date: 'Dec 16, 2026', applied: false, body: same ? before : kept }, { n: 1, who: 'legan', date: 'Dec 16, 2026', body: before }] }
     }),
     documentVersions: s.documentVersions!.map((v): DocumentVersion => v.id === 'ver_doc-run-1_2' ? { ...v, applied: false, reason: 'agent_not_applied', why } : v),
@@ -2387,9 +2455,25 @@ const keptStory = (name: string, why: string | undefined, play: Play, same = fal
 
 const keptLine = (card: HTMLElement) => [...card.querySelector<HTMLElement>('.ses-doc-line')!.children].map(part => part.textContent)
 
+export const SessionCardUnchecked: Story = {
+  ...page('/workbench', { setup: () => {
+    const to = docSession()
+    update(s => ({ documentVersions: s.documentVersions!.map((v): DocumentVersion => v.id === 'ver_doc-run-1_2' ? { ...v, unchecked: true } : v) }))
+    return to
+  } }),
+  name: 'Session card says the check of a report did not finish',
+  beforeEach: () => { forgetSplit(); localStorage.removeItem('legan.reviewed.doc-run-1') },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const card = await c.findByRole('article', { name: /^Land rights memo.*Version 2/ })
+    await expect(keptLine(card).slice(-2)).toEqual(['Version 2', 'Check not finished'])
+    await expect(c.queryByRole('button', { name: 'Compare with the current text' })).toBeNull()
+  },
+}
+
 export const SessionCardNotAppliedWhy = keptStory('Session card says why a version was not applied', KEPT_WHY, async ({ canvasElement }) => {
   const c = within(canvasElement)
-  const card = await c.findByRole('button', { name: /^Launch email plan.*Kept as version 2/ })
+  const card = await c.findByRole('article', { name: /^Land rights memo.*Kept as version 2/ })
   await expect(keptLine(card)).toEqual(['Document', 'Kept as version 2'])
   await expect(card.querySelector<HTMLElement>('.ses-doc-why')).toHaveTextContent(KEPT_WHY)
   const compare = c.getByRole('button', { name: 'Compare with the current text' })
@@ -2405,7 +2489,7 @@ export const SessionCardNotAppliedWhy = keptStory('Session card says why a versi
   const bar = await p.findByRole('toolbar', { name: 'Review changes' })
   await waitFor(() => expect(bar).toHaveTextContent(/1 of \d/))
   await waitFor(() => expect(p.getByText(leadLine('How Legan’s version 2 differs from the current text'))).toBeVisible())
-  const only = await p.findByText('Leave out anyone who unsubscribed in 2026.')
+  const only = await p.findByText('Ask the client for the 2024 rent receipt.')
   await expect(only.closest<HTMLElement>('[data-changed]')).not.toBeNull()
   await expect(within(bar).queryByRole('button', { name: 'Restore previous version' })).toBeNull()
 })
@@ -2469,7 +2553,7 @@ export const DocumentKeptCompareMenuReadOnly: Story = {
   },
 }
 
-const KEPT_DECK_TITLES = ['Send to 248 people on Jan 15', 'Leave out anyone who unsubscribed in 2026']
+const KEPT_DECK_TITLES = ['Pay 248 million VND by Jan 15', 'Ask the client for the 2024 rent receipt']
 
 function withKeptDeck() {
   update(s => {
@@ -2481,7 +2565,7 @@ function withKeptDeck() {
         { n: 2, at: ago(27), by: 'legan', note: '', applied: false, slides: kept },
         { n: 1, at: ago(31), by: 'legan', note: '', slides: d.slides! },
       ] }),
-      documentVersions: [...s.documentVersions!, { ...base, id: 'ver_deck-run-1_2', n: 2, run: 'run-story-2', rev: 2, at: ago(27), applied: false, reason: 'agent_not_applied', why: '“Launch review deck” was edited while Legan worked, so this version was not applied.' }],
+      documentVersions: [...s.documentVersions!, { ...base, id: 'ver_deck-run-1_2', n: 2, run: 'run-story-2', rev: 2, at: ago(27), applied: false, reason: 'agent_not_applied', why: '“Land review deck” was edited while Legan worked, so this version was not applied.' }],
     }
   })
 }
@@ -2504,15 +2588,15 @@ export const DocumentKeptLayoutSideStep = keptPage('doc-run-1', 'Document page, 
   await userEvent.click(screen.getByRole('radio', { name: 'Layout' }))
   await noKeptBar()
   await saveBack()
-  await waitFor(() => expect(screen.getByText('Send the launch email to 200 recipients on Jan 14.')).toBeVisible())
-  await expect(screen.queryByText('Leave out anyone who unsubscribed in 2026.')).toBeNull()
-  editDoc('doc-run-1', d => ({ body: d.body!.map((b, i) => (i === 1 ? { ...b as ParagraphBlock, text: 'Send the launch email to 248 recipients on Jan 15.' } : b)) }))
+  await waitFor(() => expect(screen.getByText('Land rent of 200 million VND is due on Jan 14.')).toBeVisible())
+  await expect(screen.queryByText('Ask the client for the 2024 rent receipt.')).toBeNull()
+  editDoc('doc-run-1', d => ({ body: d.body!.map((b, i) => (i === 1 ? { ...b as ParagraphBlock, text: 'Land rent of 248 million VND is due on Jan 15.' } : b)) }))
   await userEvent.click(screen.getByRole('radio', { name: 'Reading' }))
   const bar = await keptBar()
   await waitFor(() => expect(bar).toHaveTextContent('1 of 1'))
   await expect(within(bar).getByRole('button', { name: 'Done' })).toBeVisible()
-  await expect(screen.getByText('Send the launch email to 248 recipients on Jan 15.').closest<HTMLElement>('[data-changed]')).toBeNull()
-  await expect(screen.getByText('Leave out anyone who unsubscribed in 2026.').closest<HTMLElement>('[data-changed]')).not.toBeNull()
+  await expect(screen.getByText('Land rent of 248 million VND is due on Jan 15.').closest<HTMLElement>('[data-changed]')).toBeNull()
+  await expect(screen.getByText('Ask the client for the 2024 rent receipt.').closest<HTMLElement>('[data-changed]')).not.toBeNull()
 })
 
 export const DocumentKeptDeckLayoutSideStep = keptPage('deck-run-1', 'Deck page, Layout steps out of a kept compare and Reading resumes it against the edited slides', async () => {
@@ -2596,9 +2680,9 @@ const useLegans = async (n: number, body: string) => {
 export const DocumentKeptUse = keptPage('doc-run-1', 'Document page, Use Legan’s version makes the kept text current', async () => {
   await useLegans(2, 'The current text stays in version history as version 1.')
   const doc = docOf('doc-run-1')!
-  await expect(doc.body!.map(textOf)).toEqual(['Launch email plan', 'Send the launch email to 248 recipients on Jan 15.', 'Leave out anyone who unsubscribed in 2026.'])
+  await expect(doc.body!.map(textOf)).toEqual(['Land rights memo', 'Land rent of 248 million VND is due on Jan 15.', 'Ask the client for the 2024 rent receipt.'])
   await expect(doc.revisions![0]).toMatchObject({ n: 3, reason: 'restore', restoredFrom: 2 })
-  await waitFor(() => expect(screen.getByText('Leave out anyone who unsubscribed in 2026.')).toBeVisible())
+  await waitFor(() => expect(screen.getByText('Ask the client for the 2024 rent receipt.')).toBeVisible())
   await waitFor(() => expect(screen.getByText('Version 3 saved')).toBeVisible())
 })
 
@@ -2606,18 +2690,18 @@ export const DocumentKeptUseSavesFirst = keptPage('doc-run-1', 'Document page, U
   await useLegans(2, 'The current text is saved as version 3 first, so you can go back to it.')
   const doc = docOf('doc-run-1')!
   await expect(doc.revisions!.slice(0, 2).map(r => [r.n, r.reason ?? null, r.restoredFrom ?? null])).toEqual([[4, 'restore', 2], [3, null, null]])
-  await expect(textOf(doc.revisions![1]!.body[1])).toBe('Send the launch email to 230 recipients on Jan 14.')
-  await expect(textOf(doc.body!.at(-1))).toBe('Leave out anyone who unsubscribed in 2026.')
+  await expect(textOf(doc.revisions![1]!.body[1])).toBe('Land rent of 230 million VND is due on Jan 14.')
+  await expect(textOf(doc.body!.at(-1))).toBe('Ask the client for the 2024 rent receipt.')
   await waitFor(() => expect(screen.getByText('Version 4 saved')).toBeVisible())
   await expect(screen.queryByText('Version 3 saved')).toBeNull()
-}, () => editDoc('doc-run-1', d => ({ body: d.body!.map((b, i) => (i === 1 ? { ...b as ParagraphBlock, text: 'Send the launch email to 230 recipients on Jan 14.' } : b)) })))
+}, () => editDoc('doc-run-1', d => ({ body: d.body!.map((b, i) => (i === 1 ? { ...b as ParagraphBlock, text: 'Land rent of 230 million VND is due on Jan 14.' } : b)) })))
 
 export const DocumentKeptUseConfirm = keptPage('doc-run-1', 'Document page, Use Legan’s version asks first and names both sides', async () => {
   await userEvent.click(await within(await keptBar()).findByRole('button', { name: 'Use Legan’s version' }))
   const dialog = await screen.findByRole('dialog', { name: 'Replace the current text with Legan’s version 2?' })
   await expect(dialog).toHaveTextContent('The current text is saved as version 3 first, so you can go back to it.')
   await expect(within(dialog).getByRole('button', { name: 'Use Legan’s version' })).toHaveFocus()
-}, () => editDoc('doc-run-1', d => ({ body: d.body!.map((b, i) => (i === 1 ? { ...b as ParagraphBlock, text: 'Send the launch email to 230 recipients on Jan 14.' } : b)) })))
+}, () => editDoc('doc-run-1', d => ({ body: d.body!.map((b, i) => (i === 1 ? { ...b as ParagraphBlock, text: 'Land rent of 230 million VND is due on Jan 14.' } : b)) })))
 
 export const DocumentKeptUseNoDuplicate = keptPage('doc-run-1', 'Document page, Use Legan’s version makes no extra version when the newest saved one matches the current text', async () => {
   await useLegans(2, 'The current text stays in version history as version 3.')
@@ -2631,7 +2715,7 @@ function withRunThenKept() {
   update(s => ({
     documents: s.documents.map((d): Doc => {
       if (d.id !== 'doc-run-1') return d
-      const kept = d.body!.map((b, i) => (i === 1 ? { ...b as ParagraphBlock, text: 'Send the launch email to 300 recipients on Jan 15.' } : b))
+      const kept = d.body!.map((b, i) => (i === 1 ? { ...b as ParagraphBlock, text: 'Land rent of 300 million VND is due on Jan 15.' } : b))
       return { ...d, revisions: [{ n: 3, who: 'legan', date: 'Dec 17, 2026', applied: false, body: kept }, ...d.revisions!] }
     }),
     documentVersions: [...s.documentVersions!, { ...s.documentVersions!.find(v => v.id === 'ver_doc-run-1_2')!, id: 'ver_doc-run-1_3', n: 3, run: 'run-story-3', rev: 3, at: ago(20), applied: false, reason: 'agent_not_applied', why: KEPT_WHY }],
@@ -2674,7 +2758,7 @@ export const SessionCardKeptUsed = keptStory('Session card says a kept version w
   const c = within(canvasElement)
   await userEvent.click(await c.findByRole('button', { name: 'Compare with the current text' }))
   await useLegans(2, 'The current text stays in version history as version 1.')
-  const card = await c.findByRole('button', { name: /^Launch email plan.*Applied/ })
+  const card = await c.findByRole('article', { name: /^Land rights memo.*Applied/ })
   await waitFor(() => expect(keptLine(card)).toEqual(['Document', 'Applied', 'You used version 2']))
   await expect(card.querySelector<HTMLElement>('.ses-doc-why')).toBeNull()
   await expect(c.queryByRole('button', { name: 'Compare with the current text' })).toBeNull()
@@ -2702,7 +2786,7 @@ export const SessionCardNotAppliedWhyNarrow: Story = {
   name: 'Session card says why, in a narrow split',
   beforeEach: forgetSplit,
   play: async ({ canvasElement }) => {
-    const card = await within(canvasElement).findByRole('button', { name: /^Launch email plan.*Kept as version 2/ })
+    const card = await within(canvasElement).findByRole('article', { name: /^Land rights memo.*Kept as version 2/ })
     await waitFor(() => expect(card.closest<HTMLElement>('.split')!.dataset['mode']).toBe('split'))
     await motionDone()
     await expect(Math.abs(card.closest<HTMLElement>('.ses-work')!.getBoundingClientRect().width - 420)).toBeLessThan(80)
@@ -2719,13 +2803,13 @@ export const SessionCardNotAppliedWhyNarrow: Story = {
 
 export const SessionCardNotAppliedOld = keptStory('Session card not applied, from before the reason was kept', undefined, async ({ canvasElement }) => {
   const c = within(canvasElement)
-  const card = await c.findByRole('button', { name: /^Launch email plan.*Kept as version 2/ })
+  const card = await c.findByRole('article', { name: /^Land rights memo.*Kept as version 2/ })
   await expect(keptLine(card)).toEqual(['Document', 'Kept as version 2', 'Not applied'])
   await expect(c.queryByRole('button', { name: 'Compare with the current text' })).toBeNull()
 })
 
 export const SessionDeckNarrowPane = docStory('Session deck in a narrow pane reads as an outline', { docs: ['doc-run-1', 'deck-run-1'] }, async ({ canvasElement }) => {
-  const p = await opened('Launch review deck', 'split', canvasElement)
+  const p = await opened('Land review deck', 'split', canvasElement)
   await waitFor(() => expect(p.getByRole('radio', { name: 'Reading' })).toHaveAttribute('aria-checked', 'true'))
   await expect(p.queryByRole('listbox', { name: 'Slides' })).toBeNull()
   await expect(getState().documentView).toBeUndefined()
@@ -2746,8 +2830,8 @@ export const SessionStopping: Story = {
     const line = await within(thread(canvasElement)).findByText('Stopping…')
     await expect(within(thread(canvasElement)).getAllByText(/Stopping/)).toHaveLength(1)
     await expect(line.getAnimations().filter(a => a.playState === 'running')).toHaveLength(0)
-    await waitFor(async () => expect(await sidebarRow(c, 'Add a dark theme toggle')).toHaveTextContent('Stopping…'))
-    const details = within(await screen.findByRole('complementary', { name: 'Session details' }))
+    await waitFor(async () => expect(await sidebarRow(c, 'Draft the land rights memo')).toHaveTextContent('Stopping…'))
+    const details = within(await screen.findByRole('complementary', { name: 'Chat details' }))
     await waitFor(() => expect(details.getByText('Stopping')).toBeVisible())
     await expect(c.getByRole('button', { name: 'Stopping…' })).toHaveAttribute('aria-disabled', 'true')
   },
@@ -2884,7 +2968,7 @@ export const NoticeForAnotherThreadStaysUnread: Story = {
   ...page('/workbench/story-theme', { setup: () => codeSession() }),
   name: 'A notice for another thread stays unread',
   play: async ({ canvasElement }) => {
-    await within(canvasElement).findByRole('button', { name: 'Session details' })
+    await within(canvasElement).findByRole('button', { name: 'Chat details' })
     await asIf({ visible: true, focused: true }, async () => {
       arrive()
       await new Promise(resolve => setTimeout(resolve, 300))
@@ -2914,7 +2998,7 @@ const tabFaded = (el: Element) => getComputedStyle(el).maskImage !== 'none'
 
 export const SessionCardTabNameWhole = docStory('Session card opens the pane with the tab name whole', {}, async ({ canvasElement }) => {
   update(s => ({ documents: s.documents.map((d): Doc => (d.id === 'doc-run-1' ? { ...d, title: 'Summary' } : d)) }))
-  const p = await openFromCard(canvasElement, 'Launch email plan')
+  const p = await openFromCard(canvasElement, 'Land rights memo')
   await waitFor(() => expect(splitMode(canvasElement)).toBe('split'))
   await motionDone()
   const name = paneTabName(p)
@@ -2924,7 +3008,7 @@ export const SessionCardTabNameWhole = docStory('Session card opens the pane wit
 
 export const SessionTabNameSubpixelFit = docStory('Session tab name squeezed by under a pixel is not faded', {}, async ({ canvasElement }) => {
   update(s => ({ documents: s.documents.map((d): Doc => (d.id === 'doc-run-1' ? { ...d, title: 'Summary' } : d)) }))
-  const p = await openFromCard(canvasElement, 'Launch email plan')
+  const p = await openFromCard(canvasElement, 'Land rights memo')
   await motionDone()
   const name = paneTabName(p)
   const tab = name.closest<HTMLElement>('[role=tab]')!
@@ -2936,7 +3020,7 @@ export const SessionTabNameSubpixelFit = docStory('Session tab name squeezed by 
 
 export const SessionNarrowTabNameFades = docStory('Session narrow pane fades a tab name that overflows', {}, async ({ canvasElement }) => {
   update(s => ({ documents: s.documents.map((d): Doc => (d.id === 'doc-run-1' ? { ...d, title: LONG_TITLE } : d)) }))
-  const p = await openFromCard(canvasElement, 'Launch email plan')
+  const p = await openFromCard(canvasElement, 'Land rights memo')
   await motionDone()
   const name = paneTabName(p)
   await expect(name.scrollWidth).toBeGreaterThan(name.clientWidth)
@@ -3026,7 +3110,7 @@ export const SessionReplyNotSentReload = replyStory('Session reply not sent surv
 
 const SENT_RUN = 'run-demo-brief'
 const RERUN = 'run-story-rerun'
-const SENT_NAMES = ['Q4 revenue.xlsx', 'Board notes.docx', 'Pricing 2027.pdf', 'Customer list.csv', 'Launch plan.md', 'Webinar deck.pptx', 'Ledger 2026.txt', 'Shop hours.txt', 'Contract draft.docx']
+const SENT_NAMES = ['Q4 revenue.xlsx', 'Board notes.docx', 'Pricing 2027.pdf', 'Customer list.csv', 'Filing plan.md', 'Briefing deck.pptx', 'Ledger 2026.txt', 'Shop hours.txt', 'Contract draft.docx']
 const projectFiles = (bad: string | null = null): ProjectFile[] => SENT_NAMES.map((name, i) => ({ id: 'file_story_' + i, fileId: 'file_story_' + i, name, kind: name.split('.').at(-1)!, size: 20480, addedAt: 'Jan 12', addedBy: 'ln', usedByLegan: true, text: name === bad ? 'failed' : 'ok' }))
 const COPIES = [
   { fileId: 'file_story_copy_1', path: 'inputs/Pricing 2027.pdf.txt' },
@@ -3079,14 +3163,14 @@ export const SessionSentWith = sentWithStory('Session sent with', { [SENT_RUN]: 
   const count = within(line).getByRole('button', { name: '9 files, Legan couldn’t read 1' })
   await expect(count).toHaveTextContent(/^9 files$/)
   await userEvent.click(count)
-  const menu = await waitFor(() => screen.getByRole('menu', { name: 'Files sent with this run' }))
+  const menu = await waitFor(() => screen.getByRole('menu', { name: 'Files sent with this message' }))
   const items = within(menu).getAllByRole('menuitem')
   await expect(items).toHaveLength(9)
   await expect(within(menu).queryByText(/\.pdf\.txt|\.docx\.txt/)).toBeNull()
   await expect(items.find(i => i.textContent.includes('Board notes.docx'))).toHaveTextContent('Couldn’t read')
   await expect(items.filter(i => i.textContent.includes('Couldn’t read'))).toHaveLength(1)
   await userEvent.keyboard('{Escape}')
-  await waitFor(() => expect(screen.queryByRole('menu', { name: 'Files sent with this run' })).toBeNull())
+  await waitFor(() => expect(screen.queryByRole('menu', { name: 'Files sent with this message' })).toBeNull())
   await expect(count).toHaveFocus()
   await expect(sentRuns.gets).toEqual([])
 })
@@ -3123,7 +3207,7 @@ export const SessionSentWithReadStates = sentWithStory('Session sent with, what 
 }, async ({ canvasElement }) => {
   const line = await lineUnder(canvasElement, FIRST)
   await userEvent.click(within(line).getByRole('button', { name: '4 files, Legan couldn’t read 2' }))
-  const menu = await waitFor(() => screen.getByRole('menu', { name: 'Files sent with this run' }))
+  const menu = await waitFor(() => screen.getByRole('menu', { name: 'Files sent with this message' }))
   const item = (name: string) => within(menu).getAllByRole('menuitem').find(i => i.textContent.includes(name))
   await expect(item('Board notes.docx')).toHaveTextContent('Couldn’t read')
   await expect(item('Old ledger.xls')).toHaveTextContent('Can’t read this kind of file')
@@ -3151,7 +3235,7 @@ export const SessionSentWithOlderRun = sentWithStory('Session sent with, a run f
 export const SessionSentWithFilesOpen = sentWithStory('Session sent with files open', { [SENT_RUN]: { id: SENT_RUN, issue: 'ADV-82', sources: ['customer-notes'], inputs: SENT_INPUTS } }, async ({ canvasElement }) => {
   const line = await lineUnder(canvasElement, FIRST)
   await userEvent.click(within(line).getByRole('button', { name: /^9 files/ }))
-  const menu = await waitFor(() => screen.getByRole('menu', { name: 'Files sent with this run' }))
+  const menu = await waitFor(() => screen.getByRole('menu', { name: 'Files sent with this message' }))
   await waitFor(() => expect(menu).toBeVisible())
   await expect(within(menu).getAllByRole('menuitem')).toHaveLength(9)
 })

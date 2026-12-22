@@ -254,7 +254,7 @@ export const AgentPanelCardAfterRestore: Story = {
       addServerDocuments()
       withSession('done')()
       const me = getState().session.me
-      const base = { document: 'doc-run-1', kind: 'document', applied: true, title: 'Launch email plan', bytes: 1200, at: '2026-12-18T09:41:00.000Z' }
+      const base = { document: 'doc-run-1', kind: 'document', applied: true, title: 'Land rights memo', bytes: 1200, at: '2026-12-18T09:41:00.000Z' }
       update(s => ({
         agentSessions: s.agentSessions.map(x => x.id === 'ses-panel-story' ? { ...x, document: 'doc-run-1', documents: ['doc-run-1'] } : x),
         documentVersions: [
@@ -269,7 +269,7 @@ export const AgentPanelCardAfterRestore: Story = {
   name: 'Agent panel, result card after a restore',
   play: async () => {
     const root = await panel()
-    const card = await within(root).findByRole('button', { name: /^Launch email plan.*Replaced.*You restored version 1/ })
+    const card = await within(root).findByRole('article', { name: /^Land rights memo.*Replaced.*You restored version 1/ })
     await expect(card).not.toHaveTextContent(/Updated/)
   },
 }
@@ -443,7 +443,7 @@ const withHistory = () => {
     agentSessions: [
       pastSession('ses-hist-today', 'Check the supplier invoices', day(0, 9), { seenAt: day(1, 9) }),
       pastSession('ses-hist-yesterday', 'Plan the riverside opening', day(1, 10)),
-      pastSession('ses-hist-issue', 'Shorten the launch email', day(3, 10), { issue: ISSUE }),
+      pastSession('ses-hist-issue', 'Shorten the alert email', day(3, 10), { issue: ISSUE }),
     ],
     runs: s.runs.filter(r => r.kind !== 'chat'),
   }))
@@ -458,7 +458,7 @@ export const AgentPanelHistory: Story = {
     await userEvent.click(within(root).getByRole('button', { name: 'New chat, chat history' }))
     const menu = await screen.findByRole('menu', { name: 'Chat history' })
     const items = within(menu).getAllByRole('menuitem').map(i => i.querySelector('.menu-item-label')!.textContent)
-    expect(items).toEqual(['New chat', 'Shorten the launch email', 'Check the supplier invoices', 'Plan the riverside opening'])
+    expect(items).toEqual(['New chat', 'Shorten the alert email', 'Check the supplier invoices', 'Plan the riverside opening'])
     expect([...menu.querySelectorAll('.menu-label')].map(l => l.textContent)).toEqual(['About ' + ISSUE, 'Today', 'Yesterday'])
     const unread = within(menu).getAllByRole('img', { name: 'Unread' })
     expect(unread).toHaveLength(1)
@@ -661,7 +661,7 @@ export const AgentNewChatOnHeldDeck: Story = {
     expect(box).toHaveValue('Add a closing slide')
     expect(getState().agentSessions.length).toBe(sessions)
     expect(getState().runs.filter(r => r.kind === 'chat').length).toBe(chats)
-    await userEvent.click(within(root).getByRole('button', { name: 'Open its conversation' }))
+    await userEvent.click(within(root).getByRole('button', { name: 'Open its chat' }))
     await waitFor(async () => expect(within(await panel()).getByRole('button', { name: 'Tighten the deck, chat history' })).toBeInTheDocument())
     root = await newChat()
     await userEvent.click(within(within(root).getByRole('group', { name: 'Context' })).getByRole('button', { name: /^Remove/ }))

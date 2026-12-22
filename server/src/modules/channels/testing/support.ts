@@ -143,7 +143,7 @@ export type Runner = {
   machineId: MachineId
   claim(running?: string[]): Promise<RunSpec[]>
   events(run: RunSpec, events: unknown[]): Promise<Response>
-  upload(run: RunSpec, path: string, content: string): Promise<string>
+  upload(run: RunSpec, path: string, content: string, draft?: boolean): Promise<string>
   finish(run: RunSpec, text: string, files?: Array<{ path: string; content: string }>): Promise<void>
   ask(run: RunSpec, question: string): Promise<void>
   fail(run: RunSpec, error: string): Promise<void>
@@ -157,10 +157,11 @@ export async function runner(s: Setup, accountId: AccountId): Promise<Runner> {
   const json = { ...auth, 'content-type': 'application/json' }
   const events = async (run: RunSpec, list: unknown[]): Promise<Response> =>
     s.app.request(`/api/runner/runs/${run.id}/events`, { method: 'POST', headers: json, body: JSON.stringify({ leaseToken: run.leaseToken, events: list }) })
-  const upload = async (run: RunSpec, path: string, content: string) => {
+  const upload = async (run: RunSpec, path: string, content: string, draft = false) => {
     const form = new FormData()
     form.set('leaseToken', run.leaseToken)
     form.set('path', path)
+    if (draft) form.set('draft', '1')
     form.set('file', new Blob([content]), path)
     const res = await s.app.request(`/api/runner/runs/${run.id}/artifacts`, { method: 'POST', headers: auth, body: form })
     return ((await res.json()) as { fileId: string }).fileId

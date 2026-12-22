@@ -53,7 +53,7 @@ export const AgentNoComputer: Story = {
   play: async ({ canvasElement }) => {
     const computers = await section(canvasElement, 'Computers')
     await expect(computers.getByText('No computer yet')).toBeVisible()
-    const agents = await section(canvasElement, 'Agents on them')
+    const agents = await section(canvasElement, 'Ready to work')
     await expect(agents.getAllByText('No computer')).toHaveLength(2)
     await expect(within(canvasElement).getByRole('button', { name: 'Open Work' })).toBeVisible()
     await userEvent.click(computers.getByRole('button', { name: 'Add computer' }))
@@ -68,7 +68,7 @@ export const AgentOneOnline: Story = {
     const computers = await section(canvasElement, 'Computers')
     await expect(computers.getByText('Studio Mac')).toBeVisible()
     await expect(computers.getByText('Online')).toBeVisible()
-    const agents = await section(canvasElement, 'Agents on them')
+    const agents = await section(canvasElement, 'Ready to work')
     await expect(agents.getAllByText('Ready')).toHaveLength(2)
     await expect(agents.getAllByText('On Studio Mac')).toHaveLength(2)
   },
@@ -88,7 +88,7 @@ export const AgentMissing: Story = {
   ...agentPage([MISSING]),
   name: 'Legan agent, agents missing',
   play: async ({ canvasElement }) => {
-    const agents = await section(canvasElement, 'Agents on them')
+    const agents = await section(canvasElement, 'Ready to work')
     await expect(agents.getByText('Not signed in')).toBeVisible()
     await expect(agents.getByText(/Claude Code is not signed in\. On that computer, run:/)).toBeVisible()
     await expect(agents.getByRole('button', { name: 'Copy claude' })).toBeVisible()

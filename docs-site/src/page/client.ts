@@ -95,10 +95,11 @@ function setupSidebar() {
 }
 
 function setupOutline() {
-  const links = [...document.querySelectorAll<HTMLAnchorElement>('[data-outline-link]')]
+  const links = [...document.querySelectorAll<HTMLAnchorElement>('.docs-outline .outline-link')]
+  const idOf = (link: HTMLAnchorElement) => decodeURIComponent(link.hash.slice(1))
   if (!links.length) return
   const headings = links
-    .map(link => document.getElementById(link.dataset.outlineLink ?? ''))
+    .map(link => document.getElementById(idOf(link)))
     .filter((el): el is HTMLElement => !!el)
   if (!headings.length) return
   let current = ''
@@ -106,9 +107,9 @@ function setupOutline() {
     if (id === current) return
     current = id
     for (const link of links) {
-      const on = link.dataset.outlineLink === id
+      const on = idOf(link) === id
       link.classList.toggle('is-active', on)
-      if (on) link.setAttribute('aria-current', 'true')
+      if (on) link.setAttribute('aria-current', 'location')
       else link.removeAttribute('aria-current')
     }
   }

@@ -14,7 +14,7 @@ import { available } from '../../../lib/available.ts'
 import { flushDocument, remote, same } from '../../../lib/remote/index.ts'
 import { holdEdits } from './openEdits.ts'
 import { Editor, newBlock } from './Editor.tsx'
-import { DocLayout, DocRail, rememberPosition, restorePosition } from './DocViews.tsx'
+import { DocRail, rememberPosition, restorePosition } from './DocViews.tsx'
 import { DocHistory } from './DocHistory.tsx'
 import { KeptNote } from './KeptNote.tsx'
 import { exportItems } from './documentMenu.ts'
@@ -34,6 +34,8 @@ import { openLink } from './links.ts'
 import { slideReference, textReference } from './askAbout.ts'
 import { bringIntoView, useRunReview } from './RunReview.tsx'
 import { changesText } from './runChanges.ts'
+import { useServerVersions } from './serverVersions.ts'
+import { localDocumentHeader, newestApplied } from './versionHistory.ts'
 import { markReviewed, useReviewRequest, useRunChanges } from './runReview.ts'
 import './DocumentSurface.css'
 
@@ -108,6 +110,16 @@ const VIEW_LABELS: Record<string, string> = { reading: 'Reading', layout: 'Layou
 const VIEW_ICONS: Record<string, string> = { reading: 'book', layout: 'dkLayoutColumns' }
 
 const VIEWS = ['reading', 'layout']
+type LayoutCode = typeof import('./DocLayout.tsx')
+let layoutCode: LayoutCode | null = null
+
+function useLayoutCode(wanted: boolean) {
+  const [code, setCode] = useState(layoutCode)
+  useEffect(() => {
+    if (wanted && !code) void import('./DocLayout.tsx').then(m => { layoutCode = m; setCode(m) })
+  }, [wanted, code])
+  return code?.DocLayout
+}
 
 export const defaultViewOf = (doc: Pick<Doc, 'kind'> | null | undefined) => (isDeck(doc) ? 'layout' : 'reading')
 
@@ -287,7 +299,7 @@ function DocWork({ doc, onOpen }: { doc: Doc; onOpen: (path: string) => (e: Reac
       )}
       {threads.length > 0 && (
         <div className="ws-mp-row">
-          <span className="ws-mp-k">{threads.length > 1 ? 'Threads' : 'Thread'}</span>
+          <span className="ws-mp-k">{threads.length > 1 ? 'Chats' : 'Chat'}</span>
           <div className="ws-mp-list">
             {threads.map(t => (
               <a key={t.id} className="ws-mp-v" href={hrefTo('/workbench/' + t.id)} onClick={onOpen('/workbench/' + t.id)}>
@@ -343,6 +355,22 @@ function DocMeta({ doc, readOnly, onHistory, onOpenPage }: { doc: Doc; readOnly:
         </Popover>
       )}
     </>
+  )
+}
+
+function DocByline(props: ComponentProps<typeof DocMeta>) {
+  const { doc, onHistory, onOpenPage } = props
+  const project = useStore(s => (doc.project ? s.projects.find(p => p.id === doc.project) : undefined))
+  const synced = useServerVersions(doc.id)
+  const n = available('localDocuments') ? localDocumentHeader(doc)?.n : newestApplied(synced)?.n
+  return (
+    <div className="ws-doc-by">
+      {project && <a className="ws-doc-meta ws-doc-place" href={hrefTo('/project/' + project.id)} onClick={openLink('/project/' + project.id, onOpenPage)}><span>{project.name}</span></a>}
+      <DocMeta {...props} />
+      {!!n && (onHistory
+        ? <a className="ws-doc-meta" href={hrefTo(`/document/${doc.id}?v=history`)} onClick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); onHistory() }}><span className="sr-only">Open history of </span>Version {n}</a>
+        : <span className="ws-doc-meta wx-static">Version {n}</span>)}
+    </div>
   )
 }
 
@@ -581,6 +609,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   const { idRef, titleRef, titleField, flush } = editing
   const { title } = editing
   const reviewCol = useRef<HTMLDivElement>(null)
+  const DocLayout = useLayoutCode(!deck)
   const review = useRunReview({
     doc, readOnly, col: reviewCol,
     reviewing: view === 'reading' ? marks.reviewing : null,
@@ -772,7 +801,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
       bodyClassName: 'ws-layout-body',
       body: (
         <>
-          <DocLayout doc={doc} controls={controls} root={docRoot} position={position} print={print} onPrinted={() => setPrint(false)} />
+          {DocLayout && <DocLayout doc={doc} controls={controls} root={docRoot} position={position} print={print} onPrinted={() => setPrint(false)} />}
           {historyDialog}
         </>
       ),
@@ -786,19 +815,18 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   }
   return children({
     toolbar,
-    bodyClassName: '',
+    bodyClassName: review.active ? 'scroll-fade ws-report-review' : '',
     body: (
       <>
         {doc && <DocRail key={doc.id} ref={outlineRail} blocks={doc.body || []} root={docRoot} />}
-        <div className={'ws-doc' + (review.active ? ' ws-reviewing' : '')} ref={docRoot} onKeyDown={leaveField}>
+        <div className={'ws-doc ws-report' + (review.active ? ' ws-reviewing' : '')} ref={docRoot} onKeyDown={leaveField}>
           <div className="ws-doc-col" ref={reviewCol}>
-            <span className="ws-doc-icon" aria-hidden="true"><Icon name="docRow" size={24} /></span>
             <div className="ws-doc-titlerow">
               <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="ws-doc-title type-title" value={title} placeholder="Untitled" aria-label="Title" readOnly={readOnly || !!review.shows} autoFocus={!id}
                 onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); first.current?.querySelector<HTMLElement>('[contenteditable]')?.focus() } }} />
             </div>
             <div className="ws-doc-metarow">
-              {doc ? <DocMeta doc={doc} readOnly={readOnly} onHistory={canHistory ? openHistory : undefined} onOpenPage={onOpenPage} />
+              {doc ? <DocByline doc={doc} readOnly={readOnly} onHistory={canHistory ? openHistory : undefined} onOpenPage={onOpenPage} />
                 : newDocument && <span className="ws-doc-meta wx-static"><Icon name={newDocument.icon} />{newDocument.label}</span>}
               {claim.editing && onOpenPage && !review.shows && <Button kind="ghost" icon="plus" className="ws-addpage" disabled={lock.locked} onClick={() => editing.addPage(onOpenPage)}>Add page</Button>}
               {review.lead}

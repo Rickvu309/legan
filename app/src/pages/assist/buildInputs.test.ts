@@ -46,3 +46,14 @@ test('an issue with no documents or files shows no list', () => {
   assert.deepEqual(buildInputs(bare, 'ADV-2'), { files: [], sources: [] })
   assert.equal(buildSends(bare, 'ADV-2'), null)
 })
+
+test('a linked document whose team does not allow Legan is not sent', () => {
+  const closed = asState({
+    ...state,
+    settings: { agent: { enabled: true, assigners: 'Anyone', teams: ['mkt'] } },
+    teams: [{ id: 'mkt', members: ['me'] }, { id: 'legal', members: ['me'] }],
+    projects: [{ id: 'report', team: 'mkt', resources: ['voice', 'contract'] }],
+    documents: [...state.documents, doc('contract', 'Client contract', { team: 'legal', issue: null, project: null })],
+  })
+  assert.deepEqual(buildInputs(closed, 'ADV-87').sources, ['outline', 'voice', 'plan'])
+})

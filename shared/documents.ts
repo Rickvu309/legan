@@ -11,7 +11,7 @@ export type CheckBlock = BlockBase & InlineText & { type: 'check'; done: boolean
 export type QuoteBlock = BlockBase & InlineText & { type: 'quote' }
 export type CalloutBlock = BlockBase & InlineText & { type: 'callout' }
 export type CodeBlock = BlockBase & { type: 'code'; text: string }
-export type TableBlock = BlockBase & { type: 'table'; rows: string[][]; text?: '' }
+export type TableBlock = BlockBase & { type: 'table'; rows: string[][]; cellHtml?: (string | null)[][]; text?: '' }
 export type IssueLinkBlock = BlockBase & { type: 'issue'; ref: string }
 export type DocLinkBlock = BlockBase & { type: 'doc'; ref: string }
 
@@ -142,6 +142,7 @@ export type DocumentVersion = {
   applied: boolean
   kept: boolean
   why?: string | null
+  unchecked?: boolean
   title: string
   bytes: number
   at: string
@@ -177,7 +178,6 @@ export type HouseLook = {
   after: 6
   title: 26
   headings: [18, 14, 12]
-  cover: { fromWords: 800; fromHeadings: 2 }
   pageNumber: { place: 'footer'; firstPage: true; size: 9; color: '5C5C5E' }
 }
 
