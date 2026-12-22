@@ -25,6 +25,7 @@ const MIN_POOL_MAX = 1
 const MAX_POOL_MAX = 200
 const LISTEN_CHECK_MS = 5000
 const LISTEN_ANSWER_MS = 3000
+const CONNECT_MS = 3000
 
 function resolvePoolMax(explicit: number | undefined): number {
   const raw = explicit ?? (process.env['LEGAN_PG_POOL_MAX']?.trim() ? Number(process.env['LEGAN_PG_POOL_MAX']) : DEFAULT_POOL_MAX)
@@ -32,8 +33,9 @@ function resolvePoolMax(explicit: number | undefined): number {
   return Math.min(MAX_POOL_MAX, Math.max(MIN_POOL_MAX, Math.trunc(raw)))
 }
 
-export function createDb(url: Secret<string>, log: Log, options: { max?: number; listenCheckMs?: number; listenAnswerMs?: number } = {}): Db {
-  const pool = new pg.Pool({ connectionString: url.reveal(), max: resolvePoolMax(options.max), connectionTimeoutMillis: 3000 })
+export function createDb(url: Secret<string>, log: Log, options: { max?: number; connectMs?: number; listenCheckMs?: number; listenAnswerMs?: number } = {}): Db {
+  const connectionTimeoutMillis = options.connectMs ?? CONNECT_MS
+  const pool = new pg.Pool({ connectionString: url.reveal(), max: resolvePoolMax(options.max), connectionTimeoutMillis })
   pool.on('error', error => log.warn('db.idle_client_error', { error: error.message }))
 
   const listeners = new Set<() => Promise<void>>()
@@ -73,7 +75,7 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
       }, checkMs)
     }
     const connect = async (): Promise<void> => {
-      const next = new pg.Client({ connectionString: url.reveal(), connectionTimeoutMillis: 3000 })
+      const next = new pg.Client({ connectionString: url.reveal(), connectionTimeoutMillis })
       next.on('notification', message => {
         if (message.channel === channel) onNotify(message.payload ?? '')
       })

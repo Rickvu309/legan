@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { draftOf, draftSize, draftTitle, plainLabel, slideTitles } from './resultDraft.ts'
+import { builtSize, draftOf, draftSize, draftTitle, finishedSlides, plainLabel, slideTitles } from './resultDraft.ts'
 
 const step = (id: string, label: string, body?: string, state: 'active' | 'done' = 'active', tool = 'Write') => ({ id, runId: 'r1', type: 'action' as const, ...(body !== undefined && { body }), action: { tool, label, state, detail: '' } })
 
@@ -46,4 +46,26 @@ test('names and sizes what is written so far, and reads slide titles from unfini
   assert.equal(draftTitle({ kind: 'document', text: '# Office lease\n\nThree years.' }), 'Office lease')
   assert.equal(draftTitle({ kind: 'document', text: '# Offi' }), 'New document')
   assert.equal(draftSize({ kind: 'document', text: '# Lease\n\n- Three years' }), '3 words')
+})
+
+test('a deck made with the slide tools is a draft from its first step, and asks again only when a step ends', () => {
+  const tool = 'mcp__legan__airdesign_execute'
+  const first = draftOf([step('s1', 'Worked on the slides', undefined, 'active', tool)], 'r1', null)
+  assert.deepEqual(first, { run: 'r1', step: 'slides', kind: 'deck', text: '', steps: 0 })
+  assert.equal(draftOf([step('s1', 'Worked on the slides', undefined, 'active', tool)], 'r1', first), first)
+  assert.equal(draftOf([step('s1', 'Worked on the slides', undefined, 'done', tool), step('s2', 'Checked the slides', undefined, 'done', 'mcp__legan__airdesign_get_app_state'), step('s3', 'Read notes.md', undefined, 'done', 'Read')], 'r1', first)!.steps, 2)
+  assert.equal(draftOf([step('s1', 'Worked on the slides', undefined, 'done', tool)], 'r2', first), null)
+})
+
+test('counts finished slides when the server says which are, and slides so far when it does not', () => {
+  const slides = [{ ready: true }, { ready: true }, { ready: false }]
+  assert.equal(builtSize({ slides }, false), '2 of 3 slides')
+  assert.equal(finishedSlides(slides).length, 2)
+  assert.equal(builtSize({ slides: [{}, {}] }, false), '2 slides so far')
+  assert.equal(builtSize({ slides: [{}] }, false), '1 slide so far')
+  assert.equal(builtSize({ slides: [{}, {}] }, true), '2 slides')
+  assert.equal(finishedSlides([{}, {}]).length, 2)
+  assert.equal(builtSize({ slides, waiting: true }, false), 'Waiting for a free place')
+  assert.equal(builtSize(null, false), 'Planning the slides', 'before the first slide the card says what is going on')
+  assert.equal(builtSize(null, true), null, 'a change to a deck that exists is not a new plan')
 })

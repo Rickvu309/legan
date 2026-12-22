@@ -1,5 +1,6 @@
 type Kind = 'read' | 'edit' | 'write' | 'search' | 'web' | 'other'
-type Step = { tool?: string | null; status?: string; title?: string }
+type Folded = { tools: Record<string, number>; failed: number }
+type Step = { tool?: string | null; status?: string; title?: string; folded?: Folded | undefined }
 
 const KINDS: Record<Kind, readonly [string, string]> = {
   read: ['read', 'file'],
@@ -29,11 +30,13 @@ const count = (n: number, [verb, noun]: readonly [string, string]) => `${verb} $
 export function toolSummary(steps: readonly Step[]): { text: string; failed: string | null } {
   const counts = new Map<Kind, number>()
   for (const step of steps) {
-    const kind = KIND_OF[step.tool ?? ''] ?? 'other'
-    counts.set(kind, (counts.get(kind) ?? 0) + 1)
+    for (const [tool, n] of Object.entries(step.folded?.tools ?? { [step.tool ?? '']: 1 })) {
+      const kind = KIND_OF[tool] ?? 'other'
+      counts.set(kind, (counts.get(kind) ?? 0) + n)
+    }
   }
   const text = [...counts].map(([kind, n]) => count(n, KINDS[kind])).join(', ')
-  const failures = steps.filter(s => s.status === 'error').length
+  const failures = steps.reduce((n, s) => n + (s.folded?.failed ?? (s.status === 'error' ? 1 : 0)), 0)
   return {
     text: text.charAt(0).toUpperCase() + text.slice(1),
     failed: failures ? `${failures} failed` : null,

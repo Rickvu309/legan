@@ -7,7 +7,7 @@ import type { transport as liveTransport } from '../../lib/agent/agentTransport.
 import type { AppState } from '../../lib/store.ts'
 import { createRunner } from './agentRunner.ts'
 import { MARK, workList } from './workList.ts'
-import { clearStart, forgetKept, keptStart, pendingOf, pendingStarts, startKey, stopStart, stoppedStart } from './pendingWork.ts'
+import { clearStart, forgetKept, keptStart, pendingOf, pendingStarts, setElsewhere, startKey, stopStart, stoppedStart } from './pendingWork.ts'
 
 type StartArgs = Parameters<typeof liveTransport.start>[0]
 type OnEvent = Parameters<typeof liveTransport.subscribe>[1]
@@ -405,6 +405,17 @@ test('typing in a composer never changes the kept starts, so the Work list has n
   assert.equal(pendingStarts(state('ab')), before)
   assert.equal(pendingOf(state('abc'), 'ses-1'), before['ses-1'])
   assert.notEqual(pendingStarts({ composerDrafts: { work: 'abc' } }), before)
+})
+
+test('a kept start another tab is sending reads as sending until that tab is done', t => {
+  t.after(() => setElsewhere('ses-1', false))
+  const state: Starts = { composerDrafts: { [startKey('ses-1')]: keptStart({ requestId: 'req-1', sessionId: 'ses-1', title: 'Stock', message: 'Write it' }, NOW) } }
+  const row = () => { const item = workList({ pending: pendingStarts(state) }).loose[0]!; return [item.status, item.subtitle] }
+  assert.deepEqual(row(), ['failed', 'Not sent'])
+  setElsewhere('ses-1', true)
+  assert.deepEqual([pendingOf(state, 'ses-1')?.elsewhere, row()], [true, ['running', 'Sending…']])
+  setElsewhere('ses-1', false)
+  assert.deepEqual([pendingOf(state, 'ses-1')?.elsewhere, row()], [undefined, ['failed', 'Not sent']])
 })
 
 test('a kept start that cannot be read is left out', () => {

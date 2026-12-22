@@ -418,7 +418,7 @@ test('with the deck engine off, a run that asks for slides gets no deck tools', 
   }
 })
 
-test('after the engine is turned off, a deck it made still opens and downloads, and Legan is told it can’t change it', async () => {
+test('after the engine is turned off, a deck it made still opens, downloads and can be edited by hand, and Legan is told it can’t change it', async () => {
   const run = await s.start('Make slides', { sessionId: 'ses-back' })
   const spec = await s.claim()
   await s.title(toolsOf(spec), 'Made before')
@@ -428,6 +428,9 @@ test('after the engine is turned off, a deck it made still opens and downloads, 
   try {
     assert.equal((await s.painted(`/api/documents/deck-${run.id}/slides`)).slides[0]?.title, 'Made before')
     for (const format of ['', '?format=pdf']) assert.equal((await s.get(`/api/documents/deck-${run.id}/export${format}`)).status, 200)
+    const title = (await slidesOf(`deck-${run.id}`)).slides[0]?.texts?.find(text => text.title)
+    assert.ok(title)
+    assert.equal((await edit(`deck-${run.id}`, { kind: 'text', node: title.node, was: title.text, text: 'Changed by hand' })).body.status, 'saved')
     await s.start('Change the title', { sessionId: 'ses-back', documentId: `deck-${run.id}` })
     const next = await s.claim()
     assert.equal(next.tools, undefined)
@@ -525,7 +528,7 @@ test('a change that reaches its save while a Stop is being stored waits for it, 
   await ended(spec)
 })
 
-test('turning the engine off closes the tokens that are already out', async () => {
+test('turning the engine off stops the tools of a run in progress and tells the agent to finish without them', async () => {
   await s.start('Make slides', { sessionId: 'ses-switch' })
   const spec = await s.claim()
   const { token } = toolsOf(spec)
@@ -533,11 +536,34 @@ test('turning the engine off closes the tokens that are already out', async () =
   const engine = s.platform.config.decks as { on: boolean }
   engine.on = false
   try {
+    const answer = await s.send(token, 'airdesign_get_app_state', {})
+    const { result } = (await answer.json()) as { result: { isError: boolean; content: { text: string }[] } }
+    assert.deepEqual([answer.status, result.isError], [200, true])
+    assert.match(result.content[0]?.text ?? '', /switched off.*deck\.json/s)
+    assert.equal((await s.send(`deck_${'x'.repeat(43)}`, 'airdesign_get_app_state', {})).status, 401)
+    await ended(spec)
     assert.equal((await s.send(token, 'airdesign_get_app_state', {})).status, 401)
   } finally {
     engine.on = true
   }
-  await ended(spec)
+})
+
+test('a deck finished as deck.json after the engine was turned off is the one that is kept, not the half-built one', async () => {
+  const run = await s.start('Make slides', { sessionId: 'ses-off-midway' })
+  const spec = await s.claim()
+  await s.title(toolsOf(spec), 'Half built')
+  const engine = s.platform.config.decks as { on: boolean }
+  engine.on = false
+  try {
+    const fileId = await upload(spec, 'deck.json', JSON.stringify({ slides: [{ layout: 'title', title: 'Finished', body: 'All of it.' }] }), false)
+    await s.report(spec, { type: 'done', text: 'The slides are ready.', files: [fileId] })
+  } finally {
+    engine.on = true
+  }
+  const { data } = (await s.records.get(s.browser.accountId, 'documents', `deck-${run.id}`)) ?? {}
+  assert.deepEqual([data?.['title'], data?.['design'], (data?.['slides'] as { title: string }[] | undefined)?.map(slide => slide.title)], ['Finished', undefined, ['Finished']])
+  await s.start('Make the slides again', { sessionId: 'ses-off-midway-2' })
+  await ended(await s.claim())
 })
 
 test('a request over the limit is refused while it is still coming in', async () => {

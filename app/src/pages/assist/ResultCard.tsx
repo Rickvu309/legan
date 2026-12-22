@@ -3,9 +3,9 @@ import type { MouseEvent, ReactNode } from 'react'
 import { ActionMenu, Button, Icon } from '../../design-system/index.ts'
 import { navigate } from '../../lib/router.ts'
 import { useStore } from '../../lib/store.ts'
-import { documentMenuItems, personOf, requestReview, useRunChangeCount } from '../workspace/documents/index.ts'
+import { SlideRow, documentMenuItems, personOf, requestReview, useRunChangeCount } from '../workspace/documents/index.ts'
 import { fillFields } from './fillFields.ts'
-import { KIND, OUTCOME, coverOf, explains, outcomeOf, previewLines, resultLine, textVersion } from './resultCard.ts'
+import { KIND, OUTCOME, coverOf, editedFrom, explains, outcomeOf, previewLines, resultLine, textVersion } from './resultCard.ts'
 import type { Cover, ResultItem } from './resultCard.ts'
 import type { Doc } from '../../../../shared/index.ts'
 
@@ -51,6 +51,7 @@ function Thumbnail({ cover: { slide, count } }: { cover: Cover }) {
 }
 
 function Preview({ doc }: { doc: Doc }) {
+  if (doc.design) return <div className="ses-doc-page is-slides"><SlideRow doc={doc} /></div>
   if (doc.kind === 'deck') {
     const cover = coverOf(doc)
     return cover && <Thumbnail cover={cover} />
@@ -66,7 +67,9 @@ export function ResultCard({ item, open = false, onOpen, again = null, refused =
   const outcome = outcomeOf(item)
   const doc = useStore(s => s.documents.find(d => d.id === item.id))
   const now = useStore(s => textVersion(s.documentVersions, item.id))
-  const current = item.n == null || item.n === now
+  const made = useStore(s => editedFrom(s.documentVersions, item.id))
+  const edited = doc?.design && item.n != null && item.n !== now && item.n === made ? now : null
+  const current = item.n == null || item.n === now || edited != null
   const exportable = useStore(s => s.settings.features?.documents?.export !== false) && current && !!doc && exportsOf(doc).length > 0
   const changes = useRunChangeCount(item.id, OUTCOME[outcome].countsChanges ? item.n : null)
   const restorer = useRestorer(item)
@@ -88,7 +91,7 @@ export function ResultCard({ item, open = false, onOpen, again = null, refused =
     <>
       <article className={'ses-doc is-card is-result' + (open ? ' is-open' : '') + (className ? ' ' + className : '')} data-outcome={outcome}
         aria-labelledby={`${id}-title ${id}-line`} aria-current={open || undefined} onClick={press}>
-        <CardHead id={id} icon={KIND[item.kind].icon} title={title} line={resultLine(item, { changes, restorer })} why={why}>
+        <CardHead id={id} icon={KIND[item.kind].icon} title={title} line={resultLine(item, { changes, restorer, edited })} why={why}>
           <Button size="sm" aria-label={`Open ${title}`} onClick={openIt}>Open</Button>
           {exportable && (
             <ActionMenu label={`Export ${title}`} align="end" width={232} items={() => exportsOf(doc)}>

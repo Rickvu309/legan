@@ -35,3 +35,10 @@ test('loopback proxy addresses are off by default and refused anywhere but a loc
   assert.throws(() => loadConfig({ ...base, SITE_ORIGIN: 'https://localhost.example.com', LEGAN_LOOPBACK_PROXIES: 'on' }), /works only when/)
   assert.equal(loadConfig({ ...base, SITE_ORIGIN: 'http://localhost:5173', LEGAN_LOOPBACK_PROXIES: 'on' }).loopbackProxies, true)
 })
+
+test('new decks come from the new engine unless the setting says off, and a misspelt value is refused', () => {
+  assert.equal(loadConfig(base).decks.on, true)
+  assert.equal(loadConfig({ ...base, DECK_ENGINE: 'on' }).decks.on, true)
+  assert.equal(loadConfig({ ...base, DECK_ENGINE: 'off' }).decks.on, false)
+  assert.throws(() => loadConfig({ ...base, DECK_ENGINE: 'Off' }), /DECK_ENGINE/)
+})

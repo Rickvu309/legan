@@ -30,7 +30,7 @@ run      starts a fresh local Legan from --code (default this checkout): embedde
          the real Claude Code (or Codex) on --model (default opus, the app's default). Each task uploads fictional
          source files to a project and asks for a report or deck the way a person would. Every artefact is exported,
          rendered with LibreOffice, checked and judged by a model against a consulting-grade bar. --engine turns that
-         deck engine on (default old, as the product has it). A deck the other engine made is a failed task, not a score.
+         deck engine on (default new, as the product has it; old with Codex, which has no deck tools). A deck the other engine made is a failed task, not a score.
 replay   puts the documents a past run saved (default: ${join(HOME_DIR, 'baseline')}) into a fresh local Legan from --code and
          scores its exports again. No agent: it measures the exporters (pptx.ts, docx*.ts) of that checkout alone.
 compare  scores the files of two runs or replays together, and says which differences are larger than the noise.
@@ -106,7 +106,7 @@ export function parseCli(argv) {
     kind: v.kind ?? null,
     agent: v.agent,
     model: v.model ?? (v.agent === 'codex' ? 'gpt-5-codex' : 'opus'),
-    engine: v.engine ?? 'old',
+    engine: v.engine ?? (v.agent === 'codex' ? 'old' : 'new'),
     jobs,
     out: v.out ? resolve(v.out) : null,
     from: v.from ? resolve(v.from) : null,

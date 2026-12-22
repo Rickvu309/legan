@@ -5,7 +5,7 @@ import { test, type TestContext } from 'node:test'
 import pg from 'pg'
 import { Secret } from './config.ts'
 import { createDb } from './db.ts'
-import { testPlatform } from './testing/index.ts'
+import { TEST_CONNECT_MS, testPlatform } from './testing/index.ts'
 
 function inbox() {
   const got: Array<string | null> = []
@@ -108,7 +108,7 @@ async function listenThroughProxy(t: TestContext, times: { listenCheckMs: number
   t.after(() => proxy.close())
   const { port } = proxy.address() as AddressInfo
   const url = `postgres://${encodeURIComponent(target.user ?? '')}:${encodeURIComponent(target.password ?? '')}@127.0.0.1:${port}/${target.database}`
-  const db = createDb(new Secret(url), platform.log, times)
+  const db = createDb(new Secret(url), platform.log, { ...times, connectMs: TEST_CONNECT_MS })
   t.after(() => db.close())
   const box = inbox()
   const stop = await db.listen('platform_test_wake', box.push)
@@ -186,7 +186,7 @@ test('a listener stopped while its check is in flight ends at once and never rec
 test('closing while a listener is still connecting leaves no connection behind, and a closed database takes no new listener', async t => {
   const platform = await testPlatform()
   t.after(() => platform.close())
-  const db = createDb(platform.config.databaseUrl, platform.log)
+  const db = createDb(platform.config.databaseUrl, platform.log, { connectMs: TEST_CONNECT_MS })
   const box = inbox()
   const listening = db.listen('platform_test_wake', box.push)
   await db.close()

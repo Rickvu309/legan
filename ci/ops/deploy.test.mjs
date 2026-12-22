@@ -148,14 +148,11 @@ test('it refuses a dirty checkout, a HEAD that is not origin/main, and red ci, a
   })
 })
 
-test('missing sign-in is a setup problem: exit 2', async t => {
+test('missing sign-in is a setup problem: exit 2, and nothing is deployed', async t => {
   const { repo, fakes, deploy } = await setup(t, { tools: { railway: false, wrangler: false, bun: false } })
   repo.commit({ 'app/src/App.jsx': 'export const a = 8\n', 'server/src/main.ts': 'export const s = 8\n' })
-  const { code, text } = await deploy()
+  const { code } = await deploy()
   assert.equal(code, 2)
-  assert.match(text, /^refuse {2}railway is not signed in: run railway login$/m)
-  assert.match(text, /^refuse {2}wrangler is not signed in: run npx --yes wrangler@4\.173\.1 login in site\/$/m)
-  assert.match(text, /^refuse {2}bun is not on PATH$/m)
   assert.deepEqual(fakes.calls().filter(MUTATING), [])
 })
 

@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { gitSaid } from '../git.mjs'
 import { legan } from '../home.mjs'
 import { redact, redactAll } from '../redact.mjs'
-import { repo, reportRepos, repositoryKey } from '../repos.mjs'
+import { mayOpen, toolFolders } from '../reach.mjs'
+import { allowOnline, repo, reportRepos, repositoryKey } from '../repos.mjs'
 import { commit, put, repository, run } from './git-fixture.mjs'
 import { setup } from './harness.mjs'
 
@@ -35,7 +37,7 @@ test('adding a repository keeps its remote, default branch and checks in a file 
   const { code, text } = await repo('add', join(folder, 'src'), '--check', 'npm test', '--check', 'npm run lint', '--check', 'npm test')
   assert.equal(code, 0, text)
   const [saved] = home.readRepos()
-  assert.deepEqual(saved, { key, path: run(folder, 'rev-parse', '--show-toplevel'), remote: 'origin', defaultBranch: 'main', host: 'other', name: 'app', checks: [{ name: 'npm test', command: 'npm test' }, { name: 'npm run lint', command: 'npm run lint' }] })
+  assert.deepEqual(saved, { key, path: run(folder, 'rev-parse', '--show-toplevel'), remote: 'origin', defaultBranch: 'main', host: 'other', name: 'app', checks: [{ name: 'npm test', command: 'npm test', online: false }, { name: 'npm run lint', command: 'npm run lint', online: false }] })
   assert.equal(statSync(home.repos).mode & 0o777, 0o600)
   const list = await repo('list')
   assert.match(list.text, /git\.example\.com\/acme\/app in .*\n {2}npm test\n {2}npm run lint/)
@@ -45,6 +47,43 @@ test('adding a repository keeps its remote, default branch and checks in a file 
   assert.equal((await repo('remove', 'Shop')).code, 0)
   assert.deepEqual(home.readRepos(), [])
   assert.equal((await repo('remove', 'Shop')).code, 1)
+})
+
+test('the owner allows the internet per check and names extra tool folders, and adding it again keeps the name and the folders', UNIX, async t => {
+  const { dir, home, repo } = place(t)
+  const { folder, key } = repository(dir)
+  const tools = join(dir, 'sdk')
+  mkdirSync(tools)
+  assert.equal((await repo('add', folder, '--name', 'Shop', '--online-check', 'npm ci', '--check', 'npm test', '--tools', tools)).code, 0)
+  const [saved] = home.readRepos()
+  assert.deepEqual(saved.checks.map(({ command, online }) => [command, online]), [['npm ci', true], ['npm test', false]])
+  assert.match((await repo('list')).text, /npm ci {2}\(with the internet\)\n {2}npm test\n {2}Builds can also read .*sdk/)
+  const [reported] = await reportRepos(home)
+  assert.deepEqual(reported.checks.map(({ online }) => online), [true, false])
+  assert.ok(!JSON.stringify(reported).includes(dir), 'no folder of the owner is reported')
+
+  const line = allowOnline(saved, 'npm test')
+  assert.equal(line, `legan repo add ${key} --online-check "npm ci" --online-check "npm test"`)
+  assert.equal((await repo('add', key, '--online-check', 'npm ci', '--online-check', 'npm test')).code, 0, 'the printed command works from any folder')
+  const [again] = home.readRepos()
+  assert.deepEqual([again.name, again.tools.length, again.checks.every(({ online }) => online)], ['Shop', 1, true])
+  assert.equal(allowOnline({ key, checks: [{ command: `echo "it's $HOME"`, online: false }] }, ''), `legan repo add ${key} --check 'echo "it'\\''s $HOME"'`)
+  assert.equal((await repo('add', folder, '--tools', homedir())).code, 1)
+  assert.equal((await repo('add', folder, '--tools', join(dir, 'nowhere'))).code, 1)
+})
+
+test('a folder that is home, holds a sign-in or sits inside one is never opened to a build', UNIX, t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-reach-'))
+  const old = process.env.HOME
+  t.after(() => {
+    process.env.HOME = old
+    rmSync(dir, { recursive: true, force: true })
+  })
+  process.env.HOME = dir
+  for (const name of ['.nvm', '.local/bin', '.local/share/keyrings', '.ssh/keys', '.config/gh', 'work']) mkdirSync(join(dir, name), { recursive: true })
+  symlinkSync(join(dir, '.ssh'), join(dir, '.pyenv'))
+  assert.deepEqual(toolFolders([join(dir, 'work')]).map(path => path.slice(dir.length + 1)), ['.nvm', '.local/bin', 'work'])
+  for (const path of [dir, '/', join(dir, '.local'), join(dir, '.local/share'), join(dir, '.ssh/keys'), join(dir, '.pyenv'), join(dir, 'gone')]) assert.equal(mayOpen(path), null, path)
 })
 
 test('a repository Legan cannot build is refused when it is added, and says why', UNIX, async t => {
@@ -111,8 +150,13 @@ test('the poll names the repositories, and a change on the computer reaches Lega
   const { folder, key } = repository(ctx.dir)
   assert.equal(await repo(ctx.home, ['add', folder, '--check', 'npm test'], () => {}), 0)
   await ctx.backend.until(() => machine().repos.length, 10000, 'the new repository')
-  assert.deepEqual(machine().repos, [{ key, name: 'app', defaultBranch: 'main', host: 'other', checks: [{ name: 'npm test', command: 'npm test' }] }])
+  assert.deepEqual(machine().repos, [{ key, name: 'app', defaultBranch: 'main', host: 'other', checks: [{ name: 'npm test', command: 'npm test', online: false }] }])
   assert.match(readFileSync(ctx.home.repos, 'utf8'), /npm test/)
+})
+
+test('of what Git prints, the line that says what went wrong is the one shown', () => {
+  assert.equal(gitSaid('ERROR: Repository not found.\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n'), 'fatal: Could not read from remote repository.')
+  assert.equal(gitSaid('something else\n'), 'something else')
 })
 
 test('token shapes and named secrets are taken out of text, and ordinary text stays', () => {
@@ -120,6 +164,8 @@ test('token shapes and named secrets are taken out of text, and ordinary text st
   for (const secret of secrets) assert.equal(redact(`before ${secret} after`), 'before [redacted] after')
   assert.equal(redact('git clone https://me:hunter2@github.com/a/b'), 'git clone https://[redacted]@github.com/a/b')
   assert.ok(!redact('-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----').includes('abc'))
+  for (const key of ['-----BEGIN PRIVATE KEY-----\\nMIIEvQIBADANBg\\n-----END PRIVATE KEY-----', '+-----BEGIN RSA PRIVATE KEY-----\n+Proc-Type: 4,ENCRYPTED\n+\n+MIIEvQIBADANBg==']) assert.ok(!redact(key).includes('MIIEvQ'), key)
+  assert.match(redact('+// -----BEGIN PRIVATE KEY-----\ndiff --git a/b.js b/b.js\n+run()\n'), /diff --git a\/b\.js b\/b\.js\n\+run\(\)/)
   assert.deepEqual(redactAll({ a: ['mine', 1, null] }, ['mine']), { a: ['[redacted]', 1, null] })
   const plain = 'const task-skeleton = sk-small; commit 45603dbb41a6691af1ad8ca9afbcafdf684ff48a at https://host:80/x'
   assert.equal(redact(plain), plain)

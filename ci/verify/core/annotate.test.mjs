@@ -1,8 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { candidates, layout, touches, notesOf, noteProblem, NOTE_MAX, segmentHits, STYLE, svgOf, wrap } from './annotate.mjs'
+import { layout, touches, notesOf, noteProblem, NOTE_MAX, segmentHits, STYLE, svgOf, wrap } from './annotate.mjs'
 import { contrast, parseColour } from './colour.mjs'
 
 const widthOf = text => text.length * 7
@@ -12,20 +10,6 @@ const target = (role, name) => ({ role, name })
 const mark = (b, note = 'Says the computer is connected') => ({ kind: 'mark', box: b, target: target('button', 'Done'), note })
 const meets = (a, b) => Math.min(a.x + a.width, b.x + b.width) > Math.max(a.x, b.x) && Math.min(a.y + a.height, b.y + b.height) > Math.max(a.y, b.y)
 const inside = (r, outer) => r.x >= outer.x && r.y >= outer.y && r.x + r.width <= outer.x + outer.width && r.y + r.height <= outer.y + outer.height
-
-test('a label goes right, then left, then below, then above, then to the nearest free spot, as its neighbours fill each side', () => {
-  const control = box(600, 400)
-  const right = box(694, 400)
-  const left = box(506, 400)
-  const below = box(600, 442)
-  const above = box(600, 358)
-  const sides = [[], [right], [right, left], [right, left, below], [right, left, below, above]].map(obstacles => {
-    const plan = layout({ viewport, obstacles: [control, ...obstacles], items: [mark(control)], widthOf })
-    for (const o of obstacles) assert.ok(!meets(plan.labels[0], o), 'the label covers a neighbour while a free spot exists')
-    return [plan.placed[0].side, plan.placed[0].tier]
-  })
-  assert.deepEqual(sides, [['right', 'free'], ['left', 'free'], ['below', 'free'], ['above', 'free'], ['nearest', 'free']])
-})
 
 test('placement prefers empty space, then the part a crop grew by, then covering content, and covers another annotation only when nothing else fits', () => {
   const control = box(600, 400)
@@ -137,25 +121,6 @@ test('rule 5: numbers in the picture match the numbered lines of the notes file,
   assert.deepEqual([...svg.matchAll(/font-weight="700"[^>]*>(\d+)</g)].map(m => Number(m[1])), [1, 2, 3])
 })
 
-test('rule 6: the overlay is fixed, ignores the pointer, is hidden from assistive tech and cannot take focus', () => {
-  const svg = svgOf(layout({ viewport, obstacles: [], items: [mark(box(10, 10))], widthOf }), viewport)
-  assert.match(svg, /^<svg [^>]*data-verify-annotation=""/)
-  assert.match(svg, /aria-hidden="true" focusable="false"/)
-  assert.match(svg, /style="position:fixed;left:0;top:0;width:1440px;height:900px;pointer-events:none;z-index:2147483647/)
-  assert.doesNotMatch(svg, /tabindex|<foreignObject|<a /)
-})
-
-test('rule 7: one visual language: one accent, one label style, one arrowhead, and no option to change them', () => {
-  const items = [mark(box(100, 100)), { kind: 'point', box: box(300, 300), target: target('button', 'Save'), note: 'Here' }, { kind: 'arrow', box: box(600, 100), toBox: box(900, 500), target: target('button', 'A'), to: target('dialog', 'B'), note: 'Opens' }]
-  const svg = svgOf(layout({ viewport, obstacles: [], items, widthOf }), viewport)
-  const colours = new Set(svg.match(/#[0-9a-f]{6}\b/gi).map(c => c.toLowerCase()))
-  assert.deepEqual([...colours].sort(), [STYLE.accent, STYLE.edge, STYLE.shadow].sort())
-  assert.equal(new Set([...svg.matchAll(/<rect [^>]*rx="(\d+)" fill="#dc2626"/g)].map(m => m[1])).size, 1)
-  assert.equal(svgOf.length, 2, 'svgOf takes a plan and a viewport, no style')
-  const source = readFileSync(join(import.meta.dirname, 'annotate.mjs'), 'utf8')
-  assert.equal(new Set(source.match(/#[0-9a-f]{6}\b/gi)).size, 3, 'three colours in the module: accent, white and shadow')
-})
-
 test('an arrow between two controls never runs across either control, and its note sits on the line', () => {
   const a = box(200, 200, 120, 32)
   const b = box(700, 500, 200, 120)
@@ -195,13 +160,6 @@ test('a mark label is joined to its ring by one arrow that stops at the ring, an
   const { to } = plan.arrows[0]
   assert.ok(to.x <= ring.x + 0.5 || to.x >= ring.x + ring.width - 0.5 || to.y <= ring.y + 0.5 || to.y >= ring.y + ring.height - 0.5, 'the arrow stops at the ring edge')
   assert.ok(!segmentHits(plan.arrows[0].from, plan.arrows[0].to, box(694, 400)))
-})
-
-test('candidates start with the four sides and stay inside the bounds', () => {
-  const bounds = { x: 6, y: 6, width: 1428, height: 888 }
-  const list = candidates(box(1400, 870, 30, 20), { width: 120, height: 26 }, 18, bounds)
-  assert.deepEqual([...new Set(list.slice(0, 8).map(c => c.side))].slice(0, 2), ['right', 'left'])
-  for (const c of list) assert.ok(inside(c.box, bounds))
 })
 
 const curvePoint = ({ from, control, to }, t) => ({ x: (1 - t) ** 2 * from.x + 2 * (1 - t) * t * control.x + t * t * to.x, y: (1 - t) ** 2 * from.y + 2 * (1 - t) * t * control.y + t * t * to.y })

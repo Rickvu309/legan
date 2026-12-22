@@ -305,7 +305,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
 
   const resultFor = async (accountId: AccountId, run: RunView, kind: DocumentKind | null, previous: DocState | null): Promise<Found | null> => {
     if (!kind) return null
-    if (kind === 'deck' && (!previous || 'design' in previous.content)) {
+    if (kind === 'deck' && (previous ? 'design' in previous.content : !rootFile(run, FILE_FOR.deck))) {
       const draft = await deckDraft(accountId, run)
       if (draft || previous) return draft
     }
@@ -394,7 +394,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
         }
         await link(tx, accountId, run, doc.id)
       }
-      if (fileId === null) await decks.kept(tx, accountId, run.id)
+      if (kind === 'deck') await decks.kept(tx, accountId, run.id)
       await store.remember(tx, accountId, key, result)
       return result
     })
@@ -445,7 +445,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
         if (made.base) await remembersBase(tx, accountId, run, documentId, kind, created.record.rev, content, fileId)
         await link(tx, accountId, run, documentId)
         await activity(tx, accountId, run, `Legan made the ${noun(kind)} ${quote(title)} for this work item.${unfinished(run)}`, { document: documentId, version: version.n }, made.slot)
-        if (fileId === null) await decks.kept(tx, accountId, run.id)
+        if (kind === 'deck') await decks.kept(tx, accountId, run.id)
         result = { outcome: 'created', document: documentId, version: version.n }
       }
       await store.remember(tx, accountId, made.key, result)

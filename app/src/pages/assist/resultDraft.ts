@@ -3,7 +3,12 @@ import type { ResultItem } from './resultCard.ts'
 
 type Step = Pick<SessionActivity, 'id' | 'type' | 'body' | 'action'> & { runId?: string | undefined }
 
-export type ResultDraft = { run: string; step: string; kind: ResultItem['kind']; text: string }
+export type ResultDraft = { run: string; step: string; kind: ResultItem['kind']; text: string; steps?: number }
+
+const SLIDE_TOOLS = 'mcp__legan__'
+const DECK_TOOL = SLIDE_TOOLS + 'airdesign_execute'
+
+export const slideSteps = (steps: readonly Pick<Step, 'runId' | 'action'>[], run: string | undefined): number => steps.filter(a => a.runId === run && a.action?.tool.startsWith(SLIDE_TOOLS) && a.action.state !== 'active').length
 
 const FILES: Record<string, { kind: ResultItem['kind']; said: string }> = {
   'report.md': { kind: 'document', said: 'the document' },
@@ -17,6 +22,10 @@ export const plainLabel = (label: string): string => label.startsWith('Used ') ?
 
 export function draftOf(steps: readonly Step[], run: string | undefined, held: ResultDraft | null): ResultDraft | null {
   const mine = held && held.run === run ? held : null
+  if (run && steps.some(a => a.runId === run && a.action?.tool === DECK_TOOL)) {
+    const done = slideSteps(steps, run)
+    return mine?.steps === done ? mine : { run, step: 'slides', kind: 'deck', text: '', steps: done }
+  }
   const step = steps.findLast(a => a.runId === run && a.type === 'action' && a.action?.state === 'active' && a.body !== undefined)
   const file = step && RESULT_FILE.exec(step.action!.label)?.[1]
   if (!run || !step || !file) return mine
@@ -46,4 +55,17 @@ export function draftSize({ kind, text }: Pick<ResultDraft, 'kind' | 'text'>): s
   if (!n) return null
   const word = kind === 'deck' ? 'slide' : 'word'
   return `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`
+}
+
+type Built = { waiting?: boolean | undefined; slides: readonly { ready?: boolean }[] }
+
+export const finishedSlides = <S extends { ready?: boolean }>(slides: readonly S[]): S[] => slides.some(slide => slide.ready !== undefined) ? slides.filter(slide => slide.ready) : [...slides]
+
+export function builtSize(deck: Built | null, changing: boolean): string | null {
+  if (!deck) return changing ? null : 'Planning the slides'
+  const { slides, waiting } = deck
+  if (waiting) return 'Waiting for a free place'
+  const total = `${slides.length} slide${slides.length === 1 ? '' : 's'}`
+  if (changing || !slides.length) return total
+  return slides.some(slide => slide.ready !== undefined) ? `${finishedSlides(slides).length} of ${total}` : `${total} so far`
 }
