@@ -759,3 +759,27 @@ export const DeckHistoryMenuItem: Story = {
     await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Version history' })).toBeVisible())
   },
 }
+
+const REPORT_BODY: Block[] = [
+  { id: 'r-1', type: 'h', level: 1, text: 'I. Bối cảnh thị trường' },
+  { id: 'r-2', type: 'p', text: 'Thị trường cà phê đóng chai tăng khoảng 18% so với cùng kỳ năm trước.' },
+  { id: 'r-3', type: 'p', text: 'Nhu cầu tập trung ở nhóm nhân viên văn phòng từ 22 đến 35 tuổi.' },
+  { id: 'r-4', type: 'h', level: 2, text: '1. Quy mô và tốc độ tăng trưởng' },
+  { id: 'r-5', type: 'callout', text: 'Các con số dự báo có sai số khoảng 5%.' },
+  { id: 'r-6', type: 'h', level: 3, text: 'Nguồn số liệu' },
+  { id: 'r-7', type: 'table', text: '', rows: [['Chỉ tiêu', 'Quý I'], ['Doanh thu', '1.240']] } as Block,
+]
+
+export const ReadsLikeTheDocument: Story = {
+  ...page(`/document/${ID}?v=history`, { setup: () => addHistory([{ n: 1, date: 'Jan 15, 2027', time: '9:40 AM', body: REPORT_BODY }]) }),
+  name: 'A version reads with the document\'s own heading sizes and spacing',
+  play: async () => {
+    const d = within(await dialog())
+    const size = (name: string) => getComputedStyle(d.getByRole('heading', { name })).fontSize
+    await expect(['I. Bối cảnh thị trường', '1. Quy mô và tốc độ tăng trưởng', 'Nguồn số liệu'].map(size), 'three heading levels, three sizes').toEqual(['22px', '19px', '17px'])
+    const first = d.getByText(/tăng khoảng 18%/).closest('p')!.getBoundingClientRect()
+    const second = d.getByText(/Nhu cầu tập trung/).closest('p')!.getBoundingClientRect()
+    await expect(Math.round(second.top - first.bottom), 'paragraphs are 16px apart, as in Reading').toBeGreaterThanOrEqual(16)
+    await expect(getComputedStyle(d.getByRole('cell', { name: '1.240' })).fontSize).toBe('15px')
+  },
+}

@@ -37,6 +37,15 @@ test('blocks match by content, so new block ids are not changes', () => {
   assert.equal(changeCount(entries), 3)
 })
 
+test('a block that grew right after a removed one is a rewrite, not a removal and a new block', () => {
+  const callout = (id: string, text: string): Block => ({ id, type: 'callout', text })
+  const before = [p('a1', 'Nên lùi kênh siêu thị sang quý ba.'), callout('a2', 'Số liệu lấy từ khảo sát người tiêu dùng.')]
+  const grown = diffBlocks(before, [callout('b2', 'Số liệu lấy từ khảo sát người tiêu dùng. Sai số khoảng 5%.')])
+  assert.deepEqual(grown.map(e => e.kind), ['removed', 'changed'])
+  const same = diffBlocks([p('a1', 'Nên lùi kênh siêu thị sang quý ba.'), p('a2', 'Giá bán lẻ là 22.000 đồng.')], [p('b2', 'Giá bán lẻ là 24.000 đồng.')])
+  assert.deepEqual(same.map(e => e.kind), ['removed', 'changed'])
+})
+
 test('the first revision compares with nothing', () => {
   assert.deepEqual(diffBlocks([], [p('x', 'Hello')]).map(e => e.kind), ['added'])
 })

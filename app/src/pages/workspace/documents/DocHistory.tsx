@@ -56,12 +56,15 @@ function Text({ entry, highlight }: TextProps) {
     : part.kind === 'del' ? <del key={i}>{part.text}</del> : part.text)
 }
 
+const LISTS: readonly string[] = ['li', 'ol', 'check']
+const kindOfBlock = (b: DocBlock) => b.type === 'h' ? 'h' + (b.level || 2) : LISTS.includes(b.type) ? 'list' : b.type
+
 type BlockProps = { entry: BlockEntry; highlight: boolean; number: number | undefined; change: number | undefined; active: boolean }
 
 function Block({ entry, highlight, number, change, active }: BlockProps) {
   const b = entry.block
   const mark = highlight && entry.kind !== 'same' ? ' is-' + entry.kind : ''
-  const props = { className: 'ws-vh-b' + mark + (active ? ' is-active' : ''), 'data-change': change }
+  const props = { className: 'ws-vh-b wx-' + kindOfBlock(b) + mark + (active ? ' is-active' : ''), 'data-change': change }
   if (b.type === 'table') {
     return (
       <div {...props}>
