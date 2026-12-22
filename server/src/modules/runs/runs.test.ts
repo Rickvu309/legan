@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { after, test } from 'node:test'
-import { newId, type AccountId, type OutboxMessage, type MachineId, type Module, type RunId } from '../../platform/index.ts'
+import { newId, type AccountId, type FileId, type OutboxMessage, type MachineId, type Module, type RunId } from '../../platform/index.ts'
 import { testApp, type TestPlatformOptions } from '../../platform/testing/index.ts'
 import { files, type FilesHandle } from '../files/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
@@ -984,6 +985,82 @@ test('the runner downloads only its run’s inputs, and a result file uploads on
   assert.equal(download.status, 200)
   assert.equal(await download.text(), 'Tóm tắt')
   assert.equal((await s.request('GET', `/api/runner/runs/${run.id}/inputs/${brief.id}`, { token })).status, 404)
+})
+
+const sha = (text: string) => createHash('sha256').update(text).digest('hex')
+
+test('a result file streams in and answers with its sha256; a hint for bytes already sent skips storing them, and a hint that matches nothing stores the bytes under their real sha256', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const run = await s.start(accountId, { issueId: 'MKT-7' })
+  const [spec] = await s.claim(token)
+  if (!spec) throw new Error('nothing claimed')
+  const stored = () => s.platform.logs.filter(l => l['event'] === 'runs.artifact_saved' && l['runId'] === run.id).length
+  const send = async (path: string, text: string, hint?: string) => {
+    const form = new FormData()
+    form.set('leaseToken', spec.leaseToken)
+    form.set('path', path)
+    if (hint) form.set('sha256', hint)
+    form.set('file', new Blob([text]), path)
+    const res = await s.app.request(`/api/runner/runs/${run.id}/artifacts`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: form })
+    assert.equal(res.status, 200)
+    return (await res.json()) as { fileId: string; sha256: string }
+  }
+  const first = await send('report.md', 'Bản một', sha('Bản một'))
+  assert.equal(first.sha256, sha('Bản một'))
+  const before = stored()
+  assert.deepEqual(await send('report.md', 'Bản một', sha('Bản một')), first)
+  assert.deepEqual(await send('report.md', 'Bản một'), first)
+  assert.equal(stored(), before + 1, 'a hinted resend stores nothing; an unhinted one stores a copy it does not use')
+  const lied = await send('report.md', 'Bản hai', sha('Bản ba'))
+  assert.equal(lied.sha256, sha('Bản hai'))
+  assert.notEqual(lied.fileId, first.fileId)
+  assert.deepEqual(await send('report.md', 'Bản hai', sha('Bản hai')), lied)
+  assert.equal((await s.files.meta(accountId, lied.fileId as FileId))?.sha256, sha('Bản hai'))
+})
+
+const cutHead = (lease: string) => `--BB\r\nContent-Disposition: form-data; name="leaseToken"\r\n\r\n${lease}\r\n--BB\r\nContent-Disposition: form-data; name="path"\r\n\r\ncut.bin\r\n--BB\r\nContent-Disposition: form-data; name="file"; filename="cut.bin"\r\n\r\n`
+
+async function artifactRoute() {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const run = await s.start(accountId, { issueId: 'MKT-7' })
+  const [spec] = await s.claim(token)
+  if (!spec) throw new Error('nothing claimed')
+  const post = (body: string | ReadableStream) => s.app.request(`/api/runner/runs/${run.id}/artifacts`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'multipart/form-data; boundary=BB' }, body, duplex: 'half' } as RequestInit)
+  const onDisk = () => readdirSync(s.platform.config.filesDir, { recursive: true, withFileTypes: true }).filter(e => e.isFile()).map(e => e.name)
+  return { lease: spec.leaseToken, post, onDisk }
+}
+
+test('a result upload that is cut off gets an answer the runner retries, and the server keeps serving', async () => {
+  const { lease, post, onDisk } = await artifactRoute()
+  assert.equal((await post(`${cutHead(lease)}no closing boundary`)).status, 503)
+  assert.ok([503, 409].includes((await post(`${cutHead('lease_wrong')}no closing boundary`)).status))
+  const second = `\r\n--BB\r\nContent-Disposition: form-data; name="more"; filename="more.bin"\r\n\r\n`
+  assert.equal((await post(`${cutHead(lease)}whole${second}no closing boundary`)).status, 503)
+  assert.equal((await post(`${cutHead(lease)}whole\r\n--BB--\r\n`)).status, 200)
+  assert.equal(onDisk().length, 1)
+})
+
+test('a result upload whose connection drops midway leaves no partial file', async () => {
+  const { lease, post, onDisk } = await artifactRoute()
+  let sent = 0
+  let peak = 0
+  const dropped = await post(new ReadableStream({
+    async pull(controller) {
+      if (sent === 0) controller.enqueue(new TextEncoder().encode(cutHead(lease)))
+      if (++sent > 40) return controller.error(new Error('the connection dropped'))
+      controller.enqueue(new Uint8Array(64 * 1024))
+      peak = Math.max(peak, onDisk().length)
+      await new Promise(ok => setTimeout(ok, 10))
+    },
+  }))
+  assert.equal(dropped.status, 503)
+  assert.equal(peak, 1, 'the upload was being written when it dropped')
+  for (const end = Date.now() + 3000; onDisk().length && Date.now() < end;) await new Promise(ok => setTimeout(ok, 25))
+  assert.deepEqual(onDisk(), [])
 })
 
 test('a Word, PowerPoint, Excel or PDF input comes with the text Legan read from it, which the agent can open', async () => {

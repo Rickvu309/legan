@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
-import { inOrder } from '../files.mjs'
+import { changedFiles, inOrder } from '../files.mjs'
 import { sleep } from './harness.mjs'
 
 function tracked() {
@@ -48,4 +51,21 @@ test('an aborted signal stops starting new work', async () => {
   }, stop.signal)
   assert.deepEqual(count.started, [0, 1])
   assert.deepEqual(results.slice(0, 2), ['item 0', 'item 1'])
+})
+
+test('a file untouched since its last hash is not read again, and one touched just before it was hashed is', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-cache-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  writeFileSync(join(dir, 'data.bin'), 'numbers\n')
+  const first = await changedFiles(dir)
+  const real = first.changed[0].sha
+  const { hashedAt } = first.cache['data.bin']
+  const remembered = at => ({ 'data.bin': { ...first.cache['data.bin'], sha: 'remembered', hashedAt: at } })
+  assert.equal((await changedFiles(dir, {}, remembered(hashedAt + 60000))).changed[0].sha, 'remembered')
+  assert.equal((await changedFiles(dir, {}, remembered(hashedAt))).changed[0].sha, real)
+  const older = remembered(hashedAt + 60000)
+  writeFileSync(join(dir, 'data.bin'), 'NUMBERS\n')
+  const again = await changedFiles(dir, {}, older)
+  assert.notEqual(again.changed[0].sha, 'remembered')
+  assert.notEqual(again.changed[0].sha, real)
 })

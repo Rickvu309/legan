@@ -153,6 +153,8 @@ const iso = (date: Date | null) => (date ? date.toISOString() : null)
 const str = (value: unknown, max: number) => (typeof value === 'string' ? value.slice(0, max) : null)
 const num = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : null)
 
+const SHA256 = /^[0-9a-f]{64}$/
+
 function sameHash(stored: string | null, token: string): boolean {
   if (!stored) return false
   const a = Buffer.from(stored, 'hex')
@@ -457,7 +459,7 @@ export type Store = {
   onPoll(poll: PollRequest): Promise<RunnerCommand[]>
   report(machine: Machine, runId: RunId, leaseToken: string, events: IncomingEvent[]): Promise<{ stop?: true }>
   inputFile(machine: Machine, runId: RunId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable }>
-  artifact(machine: Machine, runId: RunId, leaseToken: string, path: string, bytes: Uint8Array): Promise<{ fileId: FileId }>
+  artifact(machine: Machine, runId: RunId, leaseToken: string, path: string, body: Readable, hint: string | null): Promise<{ fileId: FileId; sha256: string }>
   eventPage(accountId: AccountId, runId: RunId, after: number, wait?: AbortSignal): Promise<EventPage | null>
   sweepLeases(): Promise<number>
   sweepCounters(): Promise<number>
@@ -953,23 +955,21 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return opened
   }
 
-  async function artifact(machine: { machineId: MachineId; accountId: AccountId }, runId: RunId, leaseToken: string, path: string, bytes: Uint8Array): Promise<{ fileId: FileId }> {
+  async function artifact(machine: { machineId: MachineId; accountId: AccountId }, runId: RunId, leaseToken: string, path: string, body: Readable, hint: string | null): Promise<{ fileId: FileId; sha256: string }> {
     const row = await claimedRun(machine, runId)
     if (!row) throw notFound()
     if (!sameHash(row.lease_hash, leaseToken) || FINAL.has(row.state)) throw leaseLost()
-    const content = createHash('sha256').update(bytes).digest('hex')
-    const known = await db.query<{ file_id: FileId }>('select file_id from runs_artifacts where run_id = $1 and path = $2 and sha256 = $3', [runId, path, content])
-    const first = known.rows[0]?.file_id
-    if (first) return { fileId: first }
-    const ref = await stored.put(row.account_id, {
-      name: path.split('/').at(-1) ?? path,
-      body: bytes,
-      source: 'run',
-      idempotencyKey: `run:${runId}:${sha256(`${path}\n${content}`)}`,
-    })
-    await db.query('insert into runs_artifacts (run_id, path, sha256, file_id, created_at) values ($1, $2, $3, $4, $5) on conflict do nothing', [runId, path, content, ref.id, clock.now()])
-    logFor(row).info('runs.artifact_saved', { fileId: ref.id, size: ref.size })
-    return { fileId: ref.id }
+    const saved = async (content: string) => (await db.query<{ file_id: FileId }>('select file_id from runs_artifacts where run_id = $1 and path = $2 and sha256 = $3', [runId, path, content])).rows[0]?.file_id
+    const first = hint && SHA256.test(hint) ? await saved(hint) : undefined
+    if (first && hint) {
+      body.resume()
+      return { fileId: first, sha256: hint }
+    }
+    const ref = await stored.put(row.account_id, { name: path.split('/').at(-1) ?? path, body, source: 'run' })
+    await db.query('insert into runs_artifacts (run_id, path, sha256, file_id, created_at) values ($1, $2, $3, $4, $5) on conflict do nothing', [runId, path, ref.sha256, ref.id, clock.now()])
+    const fileId = (await saved(ref.sha256)) ?? ref.id
+    logFor(row).info('runs.artifact_saved', { fileId, size: ref.size, ...(fileId !== ref.id && { duplicate: ref.id }) })
+    return { fileId, sha256: ref.sha256 }
   }
 
   const tails = new Map<string, Set<() => void>>()
