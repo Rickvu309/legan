@@ -3,6 +3,14 @@
     "source": "src/pages/settings/AddComputer.stories.tsx",
     "hash": "f2efa75da34c330f"
   },
+  "pages--log-in-email": {
+    "source": "src/auth/Auth.stories.tsx",
+    "hash": "c8f4239af77e2f7b"
+  },
+  "pages--log-in-workspace-typed": {
+    "source": "src/auth/Auth.stories.tsx",
+    "hash": "c8f4239af77e2f7b"
+  },
   "pages--settings-members": {
     "source": "src/pages/settings/Settings.stories.tsx",
     "hash": "eb524e8313087195"
@@ -10,5 +18,25 @@
   "pages--work": {
     "source": "src/pages/assist/Work.stories.tsx",
     "hash": "481dcbd800c00b40"
+  },
+  "pages-document-surface--changes-after-run": {
+    "source": "src/pages/workspace/documents/DocumentSurface.stories.tsx",
+    "hash": "0ac42270baf6ce1b"
+  },
+  "pages-document-surface--deck": {
+    "source": "src/pages/workspace/documents/DocumentSurface.stories.tsx",
+    "hash": "0ac42270baf6ce1b"
+  },
+  "pages-document-surface--layout": {
+    "source": "src/pages/workspace/documents/DocumentSurface.stories.tsx",
+    "hash": "0ac42270baf6ce1b"
+  },
+  "pages-document-surface--reading": {
+    "source": "src/pages/workspace/documents/DocumentSurface.stories.tsx",
+    "hash": "0ac42270baf6ce1b"
+  },
+  "pages-remote-email--held-mail": {
+    "source": "src/pages/settings/RemoteEmail.stories.tsx",
+    "hash": "fab7370c558fa801"
   }
 }
