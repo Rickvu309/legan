@@ -1,0 +1,137 @@
+import { useRef, type ComponentProps, type ReactNode } from 'react'
+import { Button, Icon, Menu, ModelLogo, PropertyRow, PropertySection, copyWithToast, usePopover } from '../../../design-system/index.ts'
+import { STAYS, accountName, accountOptions, computerOptions, modelOptions, type AccountOption, type Blocked, type ComputerOption } from './target.ts'
+import type { Target } from './useTarget.ts'
+import './target.css'
+
+type Entries = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, readonly unknown[]>
+
+const SEARCH_FROM = 9
+const CANT_CHECK = 'Can’t run your checks there. It can still edit files.'
+
+const copyCommand = (command: string) => copyWithToast(command, 'Command copied')
+
+const Two = ({ name, line, blocked }: { name: string; line: string; blocked: boolean }) => (
+  <span className="ft-two" data-blocked={blocked || undefined}><span>{name}</span><small>{line}</small></span>
+)
+
+const fixEntries = (target: Target, { fix: { text, command, action } }: Blocked, machine: string | null): Entries => [
+  ...(text ? [{ header: text }] : []),
+  ...(command ? [{ id: 'copy', label: <code>{command}</code>, ariaLabel: `Copy ${command}`, icon: 'copy', onSelect: () => copyCommand(command) }] : []),
+  ...(action ? [{ id: 'act', label: action.label, icon: 'arrowRight', onSelect: () => target.act(action.does, machine) }] : []),
+]
+
+const grouped = <T extends { blocked: Blocked | null }>(all: T[], entry: (option: T) => Entries[number]): Entries => {
+  const blocked = all.filter(o => o.blocked)
+  return [...all.filter(o => !o.blocked).map(entry), ...(blocked.length ? [{ header: 'Can’t be used' }, ...blocked.map(entry)] : [])]
+}
+
+function computerEntries(target: Target): Entries {
+  const entry = ({ computer: c, blocked, warning }: ComputerOption) => ({
+    id: c.id, searchText: c.name, icon: 'computer', radio: true, checked: target.choice.machine === c.id,
+    label: <Two name={c.name} line={blocked?.short ?? (c.commands === false ? CANT_CHECK : warning) ?? c.os} blocked={!!blocked} />,
+    ...(blocked ? { submenu: fixEntries(target, blocked, c.id), submenuWidth: 280 } : { onSelect: () => target.pick({ machine: c.id }) }),
+  })
+  return [...grouped(computerOptions(target.facts, target.repository), entry), { separator: true }, { id: 'add', label: 'Add computer…', icon: 'computerAdd', onSelect: () => target.act('add_computer') }]
+}
+
+function accountEntries(target: Target): Entries {
+  const builder = target.state.computer?.computer
+  const entry = ({ account: a, computer: home, blocked }: AccountOption) => ({
+    id: a.id, searchText: `${accountName(a)} ${a.label} ${home?.name ?? ''}`, iconNode: <ModelLogo agent={a.agent} />, radio: true, checked: target.choice.account === a.id,
+    label: <Two name={accountName(a)} blocked={!!blocked} line={blocked?.short ?? (builder && home && home.id !== builder.id ? `On ${home.name}. The files go there over Tailscale.` : `On ${home?.name ?? 'a computer'}`)} />,
+    ...(blocked ? { submenu: fixEntries(target, blocked, a.machine), submenuWidth: 280 } : { onSelect: () => target.pick({ account: a.id }) }),
+  })
+  const all = accountOptions(target.facts, target.choice.machine)
+  if (!all.length) return [{ header: 'No Claude Code or Codex account is connected yet.' }, { id: 'open', label: 'Open Computers', icon: 'arrowRight', onSelect: () => target.act('open_computers', null) }]
+  return grouped(all, entry)
+}
+
+type MenuRowProps = {
+  label: string
+  icon: ComponentProps<typeof PropertyRow>['icon']
+  value: string | null
+  placeholder: string
+  blocked: boolean
+  fixed: boolean
+  many: boolean
+  items: () => Entries
+  open: boolean
+  onOpen: (on: boolean) => void
+}
+
+function MenuRow({ label, icon, value, placeholder, blocked, fixed, many, items, open, onOpen }: MenuRowProps) {
+  const row = useRef<HTMLElement>(null)
+  if (fixed) return <PropertyRow icon={icon} label={label} placeholder="Not chosen">{value}</PropertyRow>
+  return (
+    <>
+      <PropertyRow ref={row} icon={icon} label={label} placeholder={placeholder} chevron aria-haspopup="menu" aria-expanded={open} onClick={() => onOpen(!open)}
+        trailing={blocked && <><Icon name="alert" className="ft-alert" /><span className="sr-only">Can’t be used</span></>}>{value}</PropertyRow>
+      {open && <Menu anchor={row.current} onClose={() => onOpen(false)} width={340} className="ft-menu" label={label} search={many} placeholder={`Find ${label.toLowerCase()}…`} items={items()} />}
+    </>
+  )
+}
+
+function accountPlace({ state: { computer, account } }: Target): string | null {
+  if (!account) return null
+  const name = accountName(account.account)
+  return account.computer && account.computer.id !== computer?.computer.id ? `${name} on ${account.computer.name}` : name
+}
+
+function ModelRow({ target, fixed }: { target: Target; fixed: boolean }) {
+  const menu = usePopover<HTMLElement>()
+  const { account } = target.state
+  if (!account) return null
+  const options = modelOptions(account)
+  const value = options.find(m => m.value === target.choice.model)?.name ?? target.choice.model
+  if (fixed) return <PropertyRow icon="asModel" label="Model">{value}</PropertyRow>
+  return (
+    <>
+      <PropertyRow ref={menu.ref} icon="asModel" label="Model" chevron aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle}>{value}</PropertyRow>
+      {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} width={229} label="Model" items={options.map(m => ({
+        id: m.value ?? 'default', label: m.name, iconNode: <ModelLogo {...(m.value && { model: m.value })} agent={account.account.agent} />, radio: true, checked: target.choice.model === m.value, onSelect: () => target.pick({ model: m.value }),
+      }))} />}
+    </>
+  )
+}
+
+export function BuildWith({ target, fixed = false }: { target: Target; fixed?: boolean }) {
+  const { computer, account } = target.state
+  const toggle = (what: 'computer' | 'account') => (on: boolean) => target.open(on ? what : null)
+  return (
+    <PropertySection title="Build with">
+      <MenuRow label="Computer" icon="computer" value={computer?.computer.name ?? (target.choice.machine ? 'Removed computer' : null)} placeholder="Choose computer" fixed={fixed}
+        blocked={!!computer?.blocked || (!!target.choice.machine && !computer)} many={target.facts.computers.length >= SEARCH_FROM} items={() => computerEntries(target)} open={target.opened === 'computer'} onOpen={toggle('computer')} />
+      <MenuRow label="Account" icon={account ? <ModelLogo agent={account.account.agent} /> : 'user'} value={accountPlace(target) ?? (target.choice.account ? 'Removed account' : null)} placeholder="Choose account" fixed={fixed}
+        blocked={!!account?.blocked || (!!target.choice.account && !account)} many={target.facts.accounts.length >= SEARCH_FROM} items={() => accountEntries(target)} open={target.opened === 'account'} onOpen={toggle('account')} />
+      <ModelRow target={target} fixed={fixed} />
+    </PropertySection>
+  )
+}
+
+function FixLine({ blocked: { fix: { text, command, action } }, onAct }: { blocked: Blocked; onAct: () => void }): ReactNode {
+  if (!text && !command && !action) return null
+  return (
+    <span className="ft-fix">
+      {text && <span>{text}</span>}
+      {command && <Button size="sm" className="ft-command" aria-label={`Copy ${command}`} onClick={() => copyCommand(command)}><code>{command}</code><Icon name="copy" /></Button>}
+      {action && <Button size="sm" onClick={onAct}>{action.label}</Button>}
+    </span>
+  )
+}
+
+export function TargetNote({ target }: { target: Target }) {
+  const { choice, act, state: { blocked, sends, online, warning, account, computer } } = target
+  const chosen = !!choice.machine && !!choice.account
+  const problem = !!blocked && (!!choice.machine || !!choice.account) && !blocked.reason.endsWith('_not_chosen')
+  const machine = computer?.blocked ? choice.machine : account?.account.machine ?? choice.machine
+  const says = blocked?.says ?? ([sends, online, warning].filter(Boolean).join(' ') || null)
+  return (
+    <span className="ft-why" data-problem={problem || undefined}>
+      <span role="status" className="ft-why-says">{problem && <Icon name="alert" />}{says && <span>{says}</span>}</span>
+      {blocked && <FixLine blocked={blocked} onAct={() => blocked.fix.action && act(blocked.fix.action.does, machine)} />}
+      {!blocked && computer?.computer.commands === false && <Button size="sm" onClick={() => act('open_computers', choice.machine)}>How to fix</Button>}
+      {problem && chosen && <span>{STAYS}</span>}
+    </span>
+  )
+}
