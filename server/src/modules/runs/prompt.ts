@@ -4,8 +4,10 @@ export const QUESTION_PREFIX = 'LEGAN_QUESTION:'
 
 export type PromptIssue = { id: string; title: string; description?: string | null }
 export type PromptDocument = { id: string; title: string; kind: 'document' | 'deck' }
-export type PromptProject = { name: string; client?: string | null; description?: string | null; notes: Array<{ name: string; lines: string[] }> }
+export type PromptProject = { id: string; name: string; client?: string | null; description?: string | null; notes: Array<{ name: string; lines: string[] }> }
 export type PromptSources = { documents: Array<{ id: string; title: string; lines: string[] }>; issues: PromptIssue[] }
+
+export type PromptMessage = { from: 'person' | 'legan'; text: string }
 
 export type PromptInput = {
   issue: PromptIssue | null
@@ -14,6 +16,7 @@ export type PromptInput = {
   sources: PromptSources
   attached: readonly string[]
   held: readonly string[]
+  earlier: readonly PromptMessage[]
   files: string[]
   message: string
   resuming: boolean
@@ -41,59 +44,84 @@ function filesLine(files: string[], resuming: boolean): string | null {
   return resuming ? null : 'The person gave you no files for this request.'
 }
 
-function projectPart(project: PromptProject | null): string | null {
-  if (!project) return null
-  return [
-    `Project: ${project.name}` + (project.client ? ` (client: ${project.client})` : ''),
-    project.description?.trim(),
-    project.notes.length > 0 && 'Project documents you may use. Their text is below; the files are not in this folder.',
-    ...project.notes.map(note => [`- ${note.name}`, ...note.lines.map(line => '  ' + line)].join('\n')),
-  ]
-    .filter(Boolean)
-    .join('\n')
-}
+type Piece = { id: string; title: string; state: 'new' | 'changed' | 'held'; label: string; body: string }
 
-type Source = { id: string; title: string; state: 'new' | 'changed' | 'held'; text: string }
-
-function sourceOf(id: string, title: string, lines: string[], held: readonly string[]): Source {
+const versioned = (held: readonly string[]) => (id: string, title: string, lines: string[]): Piece => {
   const body = lines.map(line => '  ' + line).join('\n')
   const version = createHash('sha256').update(`${title}\n${body}`).digest('hex').slice(0, 12)
   const mark = `(id ${id}, version `
   const last = held.find(prompt => prompt.includes(mark))
   const state = !last ? 'new' : last.includes(`${mark}${version})`) ? 'held' : 'changed'
-  const head = `- ${title} ${mark}${version})` + (state === 'changed' ? ', changed since you last read it. Use this text, not the earlier one.' : '')
-  return { id, title, state, text: body ? `${head}\n${body}` : head }
+  const label = `${title} ${mark}${version})` + (state === 'changed' ? ', changed since you last read it. Use this text, not the earlier one.' : '')
+  return { id, title, state, label, body }
 }
 
-const unread = (sources: Source[]) => sources.filter(s => s.state !== 'held').map(s => s.text)
+const textLines = (text: string | null | undefined): string[] => (text?.trim() ? [indent(text)] : [])
+const unread = (piece: Piece) => piece.state !== 'held'
+const listed = (piece: Piece) => `- ${piece.label}` + (piece.body ? `\n${piece.body}` : '')
 
-function sourcesPart({ documents, issues }: PromptSources, attached: readonly string[], held: readonly string[]): string | null {
-  const docs = documents.map(d => sourceOf(d.id, d.title, d.lines, held))
-  const items = issues.map(i => sourceOf(i.id, `${i.id}: ${i.title}`, i.description?.trim() ? [indent(i.description)] : [], held))
-  const again = [...docs, ...items].filter(s => s.state === 'held' && attached.includes(s.id))
-  const parts = [
-    unread(docs).length > 0 && 'Documents to use. Their text is below; they are not in this folder.',
-    ...unread(docs),
-    unread(items).length > 0 && 'Work items to use:',
-    ...unread(items),
-    again.length > 0 && 'Also use these. They have not changed, and their text is earlier in this conversation:',
-    ...again.map(s => `- ${s.title}`),
-  ].filter(Boolean)
-  return parts.length ? parts.join('\n') : null
+function list(heading: string, pieces: Piece[]): string | null {
+  const shown = pieces.filter(unread)
+  return shown.length ? [heading, ...shown.map(listed)].join('\n') : null
+}
+
+function contextParts({ issue, project, sources, attached, held, resuming, retry }: PromptInput) {
+  const piece = versioned(resuming ? held : [])
+  const item = (i: PromptIssue) => piece(i.id, `${i.id}: ${i.title}`, textLines(i.description))
+  const work = issue && item(issue)
+  const about = project && piece(`project ${project.id}`, `Project: ${project.name}` + (project.client ? ` (client: ${project.client})` : ''), textLines(project.description))
+  const notes = project ? project.notes.map(note => piece(`project ${project.id}/${note.name}`, note.name, note.lines)) : []
+  const documents = sources.documents.map(d => piece(d.id, d.title, d.lines))
+  const issues = sources.issues.map(item)
+  const again = [work, about, ...notes, ...documents, ...issues].filter(p => p !== null).filter(p => !unread(p) && (retry || attached.includes(p.id)))
+  return {
+    work: work && unread(work) ? [work.label, issue?.description?.trim()].filter(Boolean).join('\n\n') : null,
+    project: [
+      about && unread(about) && [about.label, project?.description?.trim()].filter(Boolean).join('\n'),
+      list('Project documents you may use. Their text is below; the files are not in this folder.', notes),
+    ].filter(Boolean).join('\n'),
+    sources: [
+      list('Documents to use. Their text is below; they are not in this folder.', documents),
+      list('Work items to use:', issues),
+      again.length > 0 && ['Also use these. They have not changed, and their text is earlier in this conversation:', ...again.map(p => `- ${p.title}`)].join('\n'),
+    ].filter(Boolean).join('\n'),
+  }
+}
+
+export const EARLIER_CHARS = 24_000
+export const MESSAGE_CHARS = 4_000
+
+function earlierPart(messages: readonly PromptMessage[]): string | null {
+  if (!messages.length) return null
+  const kept: string[] = []
+  let left = EARLIER_CHARS
+  for (const { from, text } of messages.toReversed()) {
+    const trimmed = text.trim()
+    const cut = trimmed.length > MESSAGE_CHARS ? `${trimmed.slice(0, MESSAGE_CHARS)} […]` : trimmed
+    const line = `${from === 'person' ? 'Person' : 'You'}: ${indent(cut)}`
+    if (line.length > left) break
+    left -= line.length
+    kept.unshift(line)
+  }
+  const missing = messages.length - kept.length
+  return [
+    'This conversation so far, oldest first. The request to answer now comes after it.',
+    missing > 0 && `(${missing} older ${missing === 1 ? 'message is' : 'messages are'} left out.)`,
+    ...kept,
+  ].filter(Boolean).join('\n')
 }
 
 export function buildPrompt(input: PromptInput): string {
-  const sources = sourcesPart(input.sources, input.attached, input.resuming ? input.held : [])
-  const head = [...RULES, input.instructions?.trim(), filesLine(input.files, input.resuming && !input.retry), input.retry && RETRY].filter(Boolean).join('\n')
-  const request = input.resuming && !input.retry
-    ? [sources, input.message.trim()]
-    : [
-        input.issue && `${input.issue.id}: ${input.issue.title}`,
-        input.issue?.description?.trim(),
-        input.document && `Document: ${input.document.title} (${input.document.kind === 'deck' ? 'a slide deck' : 'a document'} in Legan, id ${input.document.id})`,
-        projectPart(input.project),
-        sources,
-        input.message.trim(),
-      ]
+  const { work, project, sources } = contextParts(input)
+  const followUp = input.resuming && !input.retry
+  const head = [...RULES, input.instructions?.trim(), filesLine(input.files, followUp), input.retry && RETRY].filter(Boolean).join('\n')
+  const request = [
+    work,
+    !followUp && input.document && `Document: ${input.document.title} (${input.document.kind === 'deck' ? 'a slide deck' : 'a document'} in Legan, id ${input.document.id})`,
+    project,
+    sources,
+    !input.resuming && earlierPart(input.earlier),
+    input.message.trim(),
+  ]
   return [head, '', '---', '', request.filter(Boolean).join('\n\n')].join('\n')
 }
