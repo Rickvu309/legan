@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { checkingOn, computerList, waitingForComputer } from './waiting.ts'
+import { checkingOn, computerList, runFacts, waitingForComputer } from './waiting.ts'
 
 const listState = (fields: object) => fields as Parameters<typeof computerList>[0]
 
@@ -37,4 +37,19 @@ test('a running try whose computer is away waits for it to come back, by name or
 test('a Work row says only whom it waits for, so the row reads whole', () => {
   assert.equal(waitingForComputer('Máy quầy', { short: true }), 'Waiting for Máy quầy')
   assert.equal(waitingForComputer('its computer', { short: true }), 'Waiting for its computer')
+})
+
+test('the run facts keep their reference while a run only counts events, and change with each field a row or thread reads', () => {
+  const run = { id: 'r', machine: 'm-quay', requestedMachine: 'm-quay', queuedCause: null, queuedReason: null, events: 1 }
+  const other = { ...run, id: 'other' }
+  const first = runFacts({ agentRuns: [run, other] })
+  assert.equal(runFacts({ agentRuns: [{ ...run, events: 2 }, other] }), first)
+  const changes = [{ machine: 'b' }, { requestedMachine: 'b' }, { queuedCause: 'all_offline' as const }, { queuedReason: 'No computer is online.' }, { id: 'r2' }]
+  for (const change of changes) {
+    const was = runFacts({ agentRuns: [run, other] })
+    const now = runFacts({ agentRuns: [{ ...run, ...change }, other] })
+    assert.notEqual(now, was)
+    assert.deepEqual({ ...now[0] }, { id: 'r', machine: 'm-quay', requestedMachine: 'm-quay', queuedCause: null, queuedReason: null, ...change })
+  }
+  assert.notEqual(runFacts({ agentRuns: [run, other] }), runFacts({ agentRuns: [run] }))
 })

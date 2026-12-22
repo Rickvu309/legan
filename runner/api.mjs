@@ -1,3 +1,4 @@
+import { openAsBlob } from 'node:fs'
 import { Readable } from 'node:stream'
 
 export class Revoked extends Error {}
@@ -74,12 +75,13 @@ export function createApi({ server, token }) {
       if (!res.ok) await body(res)
       return res.body ?? Readable.from([])
     },
-    artifact(runId, leaseToken, path, bytes) {
+    async artifact(runId, leaseToken, path, file, sha256, signal) {
       const form = new FormData()
       form.set('leaseToken', leaseToken)
       form.set('path', path)
-      form.set('file', new Blob([bytes]), path.split('/').at(-1))
-      return send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/artifacts`, { form, timeout: UPLOAD_TIMEOUT })
+      if (sha256) form.set('sha256', sha256)
+      form.set('file', await openAsBlob(file), path.split('/').at(-1))
+      return send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/artifacts`, { form, timeout: UPLOAD_TIMEOUT, signal })
     },
   }
 }

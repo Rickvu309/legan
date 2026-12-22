@@ -1,5 +1,7 @@
+import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import type { Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import EmbeddedPostgres from 'embedded-postgres'
@@ -70,10 +72,20 @@ function sharedServer(): Server | null {
   }
 }
 
+const postgresWatcher = join(import.meta.dirname, 'postgres-watcher.ts')
+
 async function boot(): Promise<Server> {
   const shared = sharedServer()
   if (shared) return shared
   const dir = mkdtempSync(join(tmpdir(), 'legan-pg-'))
+  const watcher = spawn('sh', ['-c', '"$@" &', 'sh', process.execPath, postgresWatcher, dir], {
+    cwd: '/',
+    detached: true,
+    stdio: ['ignore', 'ignore', 'ignore', 'pipe'],
+  })
+  const alive = watcher.stdio[3] as Socket
+  watcher.unref()
+  alive.unref()
   const postgres = new EmbeddedPostgres({
     databaseDir: dir,
     port: 5432,
@@ -102,6 +114,7 @@ async function boot(): Promise<Server> {
       await admin.end()
       await postgres.stop()
       rmSync(dir, { recursive: true, force: true })
+      alive.destroy()
     },
   }
 }

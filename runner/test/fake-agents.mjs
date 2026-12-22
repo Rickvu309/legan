@@ -61,7 +61,29 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
     event({ type: 'message_start', message: {} })
     event({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } })
     event({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Wrote it.' } })
-    say('Wrote it.'); result('Wrote it.'); return
+    const end = () => { fs.writeFileSync('.result', String(Date.now())); say('Wrote it.'); result('Wrote it.') }
+    if (prompt.includes('[pause]')) setTimeout(end, 1200)
+    else end()
+    return
+  }
+  if (prompt.includes('[scratch]')) {
+    fs.writeFileSync('scratch.csv', 'private rows\\n')
+    init(); say('Working.')
+    setTimeout(() => { fs.rmSync('scratch.csv'); fs.writeFileSync('answer.md', '# Answer\\n'); result('Wrote answer.md.') }, 2000); return
+  }
+  if (prompt.includes('[write-and-wait]')) {
+    fs.writeFileSync('half.md', '# Half\\n')
+    init(); say('Working.'); setInterval(() => {}, 1000); return
+  }
+  if (prompt.includes('[linger')) {
+    const count = prompt.includes('[linger-many]') ? 8 : 1
+    for (let i = 1; i <= count; i++) fs.writeFileSync('late-' + i + '.md', '# Late ' + i + '\\n')
+    init(); result('Wrote the files.')
+    setTimeout(() => {
+      if (prompt.includes('[linger-rewrite]')) fs.writeFileSync('late-1.md', '# Late, final\\n')
+      if (prompt.includes('[linger-lock]')) { fs.writeFileSync('late-1.md', '# Late, locked\\n'); fs.chmodSync('late-1.md', 0) }
+      fs.writeFileSync('.exited', String(Date.now())); process.exit(0)
+    }, 1500); return
   }
   if (prompt.includes('[ask]')) {
     fs.writeFileSync('draft.md', '# Draft\\n')
@@ -111,7 +133,14 @@ if (process.argv.includes('sandbox')) {
   process.exit(0)
 }
 fs.appendFileSync(${JSON.stringify(join(dir, 'codex.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid }) + '\\n')
-process.stdin.resume().on('end', () => process.stdout.write(${JSON.stringify(fixture('codex-answer'))}))
+let prompt = ''
+process.stdin.on('data', d => prompt += d).on('end', () => {
+  if (prompt.includes('[linger]')) {
+    fs.writeFileSync('late-1.md', '# Late\\n')
+    setTimeout(() => { fs.writeFileSync('.exited', String(Date.now())); process.exit(0) }, 1000)
+  }
+  process.stdout.write(${JSON.stringify(fixture('codex-answer'))})
+})
 `)
 }
 

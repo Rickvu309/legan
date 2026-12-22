@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { readFileSync, readdirSync } from 'node:fs'
-import { Readable } from 'node:stream'
+import { existsSync, mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { join } from 'node:path'
+import { PassThrough, Readable } from 'node:stream'
 import { buffer } from 'node:stream/consumers'
 import { after, describe, test } from 'node:test'
 import { deflateRawSync } from 'node:zlib'
@@ -354,4 +356,69 @@ describe('reading files', () => {
     assert.equal(imgRes.text.status, 'none')
     assert.equal(opens, 0)
   })
+})
+
+const HOUR = 60 * 60 * 1000
+
+function leftover(folder: string, name: string, idleMs: number) {
+  const dir = join(platform.config.filesDir, folder)
+  mkdirSync(dir, { recursive: true })
+  const path = join(dir, name)
+  writeFileSync(path, 'half a file')
+  const at = new Date(platform.clock.now().getTime() - idleMs)
+  utimesSync(path, at, at)
+  return path
+}
+
+async function swept(paths: string[]) {
+  for (const end = Date.now() + 5000; paths.some(p => existsSync(p)) && Date.now() < end;) await new Promise(ok => setTimeout(ok, 20))
+  return paths.filter(p => existsSync(p))
+}
+
+test('a starting server removes unfinished files a killed server left, and says how much it found first', async () => {
+  const account = newId('acct')
+  const left = [leftover(account, `${newId('file')}.partial-41-1766300000000`, 2 * HOUR), leftover('channels/email', `${'a'.repeat(64)}.eml.partial-7-1766300000000`, 26 * HOUR)]
+  const from = platform.logs.length
+  startFiles()
+  assert.deepEqual(await swept(left), [])
+  const found = platform.logs.slice(from).find(l => l['event'] === 'files.partials_found')
+  assert.deepEqual([found?.['files'], found?.['bytes']], [2, 22])
+})
+
+test('a sweep keeps saved files, and an unfinished file that was written to within the hour', async () => {
+  const account = newId('acct')
+  const saved = await handle.put(account, { name: 'plan.txt', body: new TextEncoder().encode('the plan'), source: 'upload' })
+  const savedPath = join(platform.config.filesDir, account, saved.id)
+  const longAgo = new Date(platform.clock.now().getTime() - 90 * 24 * HOUR)
+  utimesSync(savedPath, longAgo, longAgo)
+  const oldServerStillWrites = leftover(account, `${newId('file')}.partial-41-1000000000000`, HOUR / 2)
+  const abandoned = leftover(account, `${newId('file')}.partial-41-1000000000000`, HOUR + 1000)
+  startFiles()
+  assert.deepEqual(await swept([abandoned]), [])
+  assert.ok(existsSync(savedPath))
+  assert.ok(existsSync(oldServerStillWrites))
+})
+
+test('a file being uploaded while another server starts is saved whole', async () => {
+  const account = newId('acct')
+  const body = new PassThrough()
+  const saving = handle.put(account, { name: 'slow.txt', body, source: 'upload' })
+  body.write('first half, ')
+  const dir = join(platform.config.filesDir, account)
+  for (const end = Date.now() + 5000; !(existsSync(dir) && readdirSync(dir).length) && Date.now() < end;) await new Promise(ok => setTimeout(ok, 20))
+  const now = platform.clock.now()
+  utimesSync(join(dir, readdirSync(dir)[0] ?? ''), now, now)
+  const abandoned = leftover(account, `${newId('file')}.partial-41-1766300000000`, 2 * HOUR)
+  startFiles()
+  assert.deepEqual(await swept([abandoned]), [])
+  body.end('second half')
+  const saved = await saving
+  const opened = await handle.open(account, saved.id)
+  assert.ok(opened)
+  assert.equal((await buffer(opened.stream)).toString(), 'first half, second half')
+})
+
+test('the web server ends a request long before a sweep could take its file for abandoned', () => {
+  const { requestTimeout } = createServer()
+  assert.ok(requestTimeout > 0 && requestTimeout * 10 <= HOUR, `requests may take ${requestTimeout} ms`)
 })

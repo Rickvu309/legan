@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { after, test } from 'node:test'
-import { newId, type AccountId, type OutboxMessage, type MachineId, type Module, type RunId } from '../../platform/index.ts'
+import { newId, type AccountId, type FileId, type OutboxMessage, type MachineId, type Module, type RunId } from '../../platform/index.ts'
 import { testApp, type TestPlatformOptions } from '../../platform/testing/index.ts'
 import { files, type FilesHandle } from '../files/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
@@ -629,6 +630,48 @@ test('a follow-up the session’s computer took but never reported on starts fre
   assert.equal(await spare(waiting.id), false)
 })
 
+test('a follow-up on another computer gets the files of earlier turns at their latest version, the run does not claim the person attached them, and staying on a computer sends nothing', async () => {
+  const s = await withNotes()
+  const desk = await s.pair(s.accountId, 'Desk')
+  const put = (name: string, text: string) => s.files.put(s.accountId, { name, body: new TextEncoder().encode(text), source: 'upload', idempotencyKey: `${name}:${text}` })
+  const save = async (spec: RunSpec, token: string, path: string, text: string) => {
+    const form = new FormData()
+    form.set('leaseToken', spec.leaseToken)
+    form.set('path', path)
+    form.set('file', new Blob([text]), path)
+    const res = await s.app.request(`/api/runner/runs/${spec.id}/artifacts`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: form })
+    assert.equal(res.status, 200)
+    return ((await res.json()) as { fileId: string }).fileId
+  }
+  const read = async (spec: RunSpec, token: string) => Object.fromEntries(await Promise.all(spec.inputs.map(async f => {
+    const res = await s.request('GET', `/api/runner/runs/${spec.id}/inputs/${f.fileId}`, { token })
+    return [f.path, res.status === 200 ? await res.text() : res.status] as const
+  })))
+  const data = await put('data.csv', 'a,b')
+  const first = await s.send({ message: 'Write the brief', inputs: [{ fileId: data.id, path: 'inputs/data.csv' }] })
+  await s.end(first, [{ type: 'done', text: 'ok', files: [await save(first, s.token, 'brief.md', 'long')] }])
+  const second = await s.send({ message: 'Longer' })
+  assert.deepEqual(second.inputs, [])
+  await s.end(second, [{ type: 'done', text: 'ok', files: [await save(second, s.token, 'brief.md', 'longer')] }])
+
+  const broken = await s.start(s.accountId, { sessionId: 'ses-notes', message: 'Shorten it', machineId: desk.machineId })
+  const [cut] = await s.claim(desk.token)
+  await s.report(desk.token, broken.id, cut?.leaseToken ?? '', [{ seq: 1, type: 'failed', error: 'no network' }])
+  const extra = await put('extra.csv', 'c')
+  const run = await s.start(s.accountId, { sessionId: 'ses-notes', message: 'Shorten it', machineId: desk.machineId, inputs: [{ fileId: extra.id, path: 'inputs/extra.csv' }] })
+  const [moved] = await s.claim(desk.token)
+  if (!moved) throw new Error('nothing claimed')
+  assert.deepEqual(await read(moved, desk.token), { 'inputs/extra.csv': 'c', 'brief.md': 'longer', 'inputs/data.csv': 'a,b' })
+  assert.match(moved.prompt, /this request are in this folder: inputs\/extra\.csv\.\nFiles from earlier in this conversation are in this folder too: brief\.md, inputs\/data\.csv\.\n/)
+  assert.deepEqual((await s.runs.get(s.accountId, run.id))?.inputs.map(f => f.path), ['inputs/extra.csv'])
+  s.platform.clock.advance(21_000)
+  const [resent] = await s.claim(desk.token)
+  assert.deepEqual(resent?.inputs, moved.inputs)
+  await s.report(desk.token, run.id, resent?.leaseToken ?? '', [{ seq: 1, type: 'started', sessionId: 'b5a0c2d4-0000-4000-8000-000000000041' }, { seq: 2, type: 'done', text: 'ok' }])
+  await s.start(s.accountId, { sessionId: 'ses-notes', message: 'Thanks', machineId: desk.machineId })
+  assert.deepEqual((await s.claim(desk.token))[0]?.inputs, [])
+})
+
 test('a fresh session gets the whole conversation before the run it runs again, also when the person sent the same words before', async () => {
   const s = await withNotes()
   await s.end(await s.send({ message: 'Continue' }), [{ type: 'done', text: 'Part one.' }])
@@ -942,6 +985,82 @@ test('the runner downloads only its run’s inputs, and a result file uploads on
   assert.equal(download.status, 200)
   assert.equal(await download.text(), 'Tóm tắt')
   assert.equal((await s.request('GET', `/api/runner/runs/${run.id}/inputs/${brief.id}`, { token })).status, 404)
+})
+
+const sha = (text: string) => createHash('sha256').update(text).digest('hex')
+
+test('a result file streams in and answers with its sha256; a hint for bytes already sent skips storing them, and a hint that matches nothing stores the bytes under their real sha256', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const run = await s.start(accountId, { issueId: 'MKT-7' })
+  const [spec] = await s.claim(token)
+  if (!spec) throw new Error('nothing claimed')
+  const stored = () => s.platform.logs.filter(l => l['event'] === 'runs.artifact_saved' && l['runId'] === run.id).length
+  const send = async (path: string, text: string, hint?: string) => {
+    const form = new FormData()
+    form.set('leaseToken', spec.leaseToken)
+    form.set('path', path)
+    if (hint) form.set('sha256', hint)
+    form.set('file', new Blob([text]), path)
+    const res = await s.app.request(`/api/runner/runs/${run.id}/artifacts`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: form })
+    assert.equal(res.status, 200)
+    return (await res.json()) as { fileId: string; sha256: string }
+  }
+  const first = await send('report.md', 'Bản một', sha('Bản một'))
+  assert.equal(first.sha256, sha('Bản một'))
+  const before = stored()
+  assert.deepEqual(await send('report.md', 'Bản một', sha('Bản một')), first)
+  assert.deepEqual(await send('report.md', 'Bản một'), first)
+  assert.equal(stored(), before + 1, 'a hinted resend stores nothing; an unhinted one stores a copy it does not use')
+  const lied = await send('report.md', 'Bản hai', sha('Bản ba'))
+  assert.equal(lied.sha256, sha('Bản hai'))
+  assert.notEqual(lied.fileId, first.fileId)
+  assert.deepEqual(await send('report.md', 'Bản hai', sha('Bản hai')), lied)
+  assert.equal((await s.files.meta(accountId, lied.fileId as FileId))?.sha256, sha('Bản hai'))
+})
+
+const cutHead = (lease: string) => `--BB\r\nContent-Disposition: form-data; name="leaseToken"\r\n\r\n${lease}\r\n--BB\r\nContent-Disposition: form-data; name="path"\r\n\r\ncut.bin\r\n--BB\r\nContent-Disposition: form-data; name="file"; filename="cut.bin"\r\n\r\n`
+
+async function artifactRoute() {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const run = await s.start(accountId, { issueId: 'MKT-7' })
+  const [spec] = await s.claim(token)
+  if (!spec) throw new Error('nothing claimed')
+  const post = (body: string | ReadableStream) => s.app.request(`/api/runner/runs/${run.id}/artifacts`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'multipart/form-data; boundary=BB' }, body, duplex: 'half' } as RequestInit)
+  const onDisk = () => readdirSync(s.platform.config.filesDir, { recursive: true, withFileTypes: true }).filter(e => e.isFile()).map(e => e.name)
+  return { lease: spec.leaseToken, post, onDisk }
+}
+
+test('a result upload that is cut off gets an answer the runner retries, and the server keeps serving', async () => {
+  const { lease, post, onDisk } = await artifactRoute()
+  assert.equal((await post(`${cutHead(lease)}no closing boundary`)).status, 503)
+  assert.ok([503, 409].includes((await post(`${cutHead('lease_wrong')}no closing boundary`)).status))
+  const second = `\r\n--BB\r\nContent-Disposition: form-data; name="more"; filename="more.bin"\r\n\r\n`
+  assert.equal((await post(`${cutHead(lease)}whole${second}no closing boundary`)).status, 503)
+  assert.equal((await post(`${cutHead(lease)}whole\r\n--BB--\r\n`)).status, 200)
+  assert.equal(onDisk().length, 1)
+})
+
+test('a result upload whose connection drops midway leaves no partial file', async () => {
+  const { lease, post, onDisk } = await artifactRoute()
+  let sent = 0
+  let peak = 0
+  const dropped = await post(new ReadableStream({
+    async pull(controller) {
+      if (sent === 0) controller.enqueue(new TextEncoder().encode(cutHead(lease)))
+      if (++sent > 40) return controller.error(new Error('the connection dropped'))
+      controller.enqueue(new Uint8Array(64 * 1024))
+      peak = Math.max(peak, onDisk().length)
+      await new Promise(ok => setTimeout(ok, 10))
+    },
+  }))
+  assert.equal(dropped.status, 503)
+  assert.equal(peak, 1, 'the upload was being written when it dropped')
+  for (const end = Date.now() + 3000; onDisk().length && Date.now() < end;) await new Promise(ok => setTimeout(ok, 25))
+  assert.deepEqual(onDisk(), [])
 })
 
 test('a Word, PowerPoint, Excel or PDF input comes with the text Legan read from it, which the agent can open', async () => {
@@ -1652,4 +1771,127 @@ test('a following page for a run of another account is refused at once and never
   assert.ok(refused.ms < 2000, `${refused.ms} ms`)
   const controller = new AbortController()
   assert.equal(await s.runs.events(stranger.accountId, run.id, 1, controller.signal), null)
+})
+
+function countEventReads(platform: Setup['platform']) {
+  const read = { rows: 0 }
+  const tx = platform.db.tx.bind(platform.db)
+  platform.db.tx = fn => tx(inner => fn({
+    ...inner,
+    query: async (sql, params) => {
+      const result = await inner.query<never>(sql, params)
+      if (/^\s*select seq, type, data/.test(sql)) read.rows += result.rows.length
+      return result
+    },
+  }))
+  return read
+}
+
+const written = (from: number, count: number) => Array.from({ length: count }, (_, i) => ({ seq: from + i, type: 'textDelta', id: 'reply', text: `đoạn ${from + i} ` }))
+const sweepAll = async (s: Setup) => {
+  for (let i = 0; i < 5; i++) await s.runs.sweep()
+}
+
+test('finishing a long run reads only the events that came since it was last shown', async () => {
+  const s = await setup()
+  const { accountId, token, run, spec } = await claimedRun(s)
+  await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'started' }])
+  for (let seq = 2; seq < 302; seq += 100) assert.equal((await s.report(token, spec.id, spec.leaseToken, written(seq, 100))).status, 200)
+  const text = written(2, 300).map(e => e.text).join('')
+  const read = countEventReads(s.platform)
+  assert.equal((await s.report(token, spec.id, spec.leaseToken, [{ seq: 302, type: 'text', id: 'reply', text }, { seq: 303, type: 'done', text, files: [] }])).status, 200)
+  assert.equal(read.rows, 2)
+  const activities = (await s.record(accountId, 'agentSessions', run.sessionId))?.['activities'] as Array<{ type: string; body: string }>
+  assert.deepEqual(activities.map(a => [a.type, a.body]), [['prompt', 'Tóm tắt hợp đồng'], ['response', text]])
+})
+
+test('a settled run keeps one event for each streamed reply, and still answers with the full text to a reader who starts over or was half way', async () => {
+  const s = await setup()
+  const { accountId, token, run, spec } = await claimedRun(s)
+  await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'started' }])
+  await s.report(token, spec.id, spec.leaseToken, written(2, 150))
+  await sweepAll(s)
+  assert.equal((await s.runs.events(accountId, spec.id, 0))?.events.length, 151, 'a live run is left alone')
+  const text = written(2, 150).map(e => e.text).join('')
+  await s.report(token, spec.id, spec.leaseToken, [{ seq: 152, type: 'text', id: 'reply', text }, { seq: 153, type: 'done', text: 'Xong.', files: [] }])
+  const before = (await s.record(accountId, 'agentSessions', run.sessionId))?.['activities']
+  await sweepAll(s)
+  const page = await s.runs.events(accountId, spec.id, 0)
+  assert.deepEqual(page?.events.map(e => [e.seq, e.type]), [[1, 'started'], [2, 'textDelta'], [152, 'text'], [153, 'done']])
+  assert.deepEqual([page?.lastSeq, page?.more, page?.live], [153, false, false])
+  const rest = await s.runs.events(accountId, spec.id, 80)
+  assert.deepEqual(rest?.events.map(e => [e.seq, e['text']]), [[152, text], [153, 'Xong.']])
+  assert.deepEqual((await s.record(accountId, 'agentSessions', run.sessionId))?.['activities'], before)
+  const changes = (await s.changes(accountId)).length
+  await sweepAll(s)
+  assert.equal((await s.changes(accountId)).length, changes)
+  assert.equal((await s.report(token, spec.id, spec.leaseToken, written(100, 3))).status, 200, 'a batch the runner sends again is still taken')
+  assert.equal((await s.runs.events(accountId, spec.id, 0))?.events.length, 4)
+})
+
+test('a run reported to two servers in turn, with a refused end in between, ends with every step and the whole reply', async () => {
+  const s = await setup()
+  const { accountId, token, run, spec } = await claimedRun(s)
+  const other = await testApp([identity, workspace, files, machines, runs], { database: s.platform.database })
+  closers.push(() => other.platform.close())
+  const send = async (app: Setup['app'], events: unknown[]) =>
+    (await app.request(`/api/runner/runs/${spec.id}/events`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ leaseToken: spec.leaseToken, events }) })).status
+  assert.equal(await send(s.app, [{ seq: 1, type: 'started' }, { seq: 2, type: 'step', id: 'a', tool: 'Read', label: 'Reading', detail: 'a.md' }]), 200)
+  assert.equal(await send(other.app, written(3, 5)), 200)
+  assert.equal(await send(s.app, written(8, 5)), 200)
+  assert.equal(await send(other.app, [{ seq: 13, type: 'stepDone', id: 'a', ok: true }]), 200)
+  assert.equal(await send(s.app, [{ seq: 14, type: 'done', text: 'Xong.', files: ['file_missing'] }]), 422)
+  assert.equal(await send(s.app, [{ seq: 14, type: 'done', text: 'Xong.', files: [] }]), 200)
+  const activities = (await s.record(accountId, 'agentSessions', run.sessionId))?.['activities'] as Array<{ type: string; body?: string; action?: { state: string } }>
+  assert.deepEqual(activities.map(a => [a.type, a.body ?? a.action?.state]), [
+    ['prompt', 'Tóm tắt hợp đồng'],
+    ['action', 'done'],
+    ['thought', written(3, 10).map(e => e.text).join('')],
+    ['response', 'Xong.'],
+  ])
+})
+
+const lines = (from: number, count: number) => Array.from({ length: count }, (_, i) => ({ seq: from + i, type: 'writeDelta', id: 'edit', text: `dòng ${from + i}\n` }))
+
+test('a server that saw only the start of an edit shows its full line count after another server finished and compacted the run', async () => {
+  const s = await setup()
+  const { accountId, token, run, spec } = await claimedRun(s)
+  let theirs: RunsHandle | undefined
+  const probe: Module = {
+    name: 'probe',
+    migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
+    start(_platform, use) {
+      theirs = use(runs)
+      return {}
+    },
+  }
+  const other = await testApp([identity, workspace, files, machines, runs, probe], { database: s.platform.database })
+  closers.push(() => other.platform.close())
+  assert.ok(theirs)
+  theirs.keepResults()
+  const headers = { authorization: `Bearer ${token}` }
+  const step = async () => {
+    const activities = (await s.record(accountId, 'agentSessions', run.sessionId))?.['activities'] as Array<{ type: string; action?: { state: string; detail: string } }>
+    return activities.find(a => a.type === 'action')?.action
+  }
+
+  const opening = [{ seq: 1, type: 'started' }, { seq: 2, type: 'step', id: 'edit', tool: 'Edit', label: 'Editing brief.md', detail: '' }, ...lines(3, 10)]
+  assert.equal((await s.report(token, spec.id, spec.leaseToken, opening)).status, 200)
+  const form = new FormData()
+  form.set('leaseToken', spec.leaseToken)
+  form.set('path', 'brief.md')
+  form.set('file', new Blob(['# Brief']), 'brief.md')
+  const upload = await other.app.request(`/api/runner/runs/${spec.id}/artifacts`, { method: 'POST', headers, body: form })
+  assert.equal(upload.status, 200)
+  const { fileId } = (await upload.json()) as { fileId: string }
+  const rest = [...lines(13, 30), { seq: 43, type: 'stepDone', id: 'edit', ok: true }, { seq: 44, type: 'done', text: 'Xong.', files: [fileId] }]
+  const ended = await other.app.request(`/api/runner/runs/${spec.id}/events`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ leaseToken: spec.leaseToken, events: rest }) })
+  assert.equal(ended.status, 200)
+  assert.deepEqual([(await step())?.state, (await step())?.detail], ['done', '40 lines'])
+  for (let i = 0; i < 5; i++) await theirs.sweep()
+  assert.equal((await s.runs.events(accountId, spec.id, 0))?.events.length, 5)
+
+  await s.runs.resultsKept(accountId, spec.id)
+  assert.equal((await s.runs.get(accountId, spec.id))?.saving, false)
+  assert.deepEqual([(await step())?.state, (await step())?.detail], ['done', '40 lines'])
 })

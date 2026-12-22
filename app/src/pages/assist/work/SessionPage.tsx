@@ -186,7 +186,7 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
   const docs = useSessionDocuments(session)
   const pane = usePane(session, docs)
   const run = latestRun(session)
-  const record = useStore(s => s.agentRuns?.find(r => r.id === run?.id))
+  const requestedModel = useStore(s => s.agentRuns?.find(r => r.id === run?.id)?.requestedModel ?? null)
   const live = isLive(run)
   const starting = useStore(s => !!pendingRerun(session, s.rerunning?.[session.id]))
   const waiting = useWaiting(session)
@@ -212,7 +212,7 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
       follow.toEnd()
     }
   }
-  const choice = runModel({ target, agentIds, session: session as ModelSession, record })
+  const choice = runModel({ target, agentIds, session: session as ModelSession, record: { requestedModel } })
   const options = AGENTS[choice.agent].models
   const model = agentIds.includes(choice.agent) ? {
     value: choice.model ?? undefined,
