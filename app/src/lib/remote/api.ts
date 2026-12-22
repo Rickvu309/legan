@@ -230,7 +230,7 @@ export function createApi({
     runs: {
       start: async (input: WithRequestId) => (await request<{ run: Fields }>('POST', '/runs', { json: needsRequestId(input) })).run,
       get: async (runId: string, options?: ReadOptions) => (await request<{ run: Fields }>('GET', `/runs/${segment(runId)}`, options)).run,
-      events: (runId: string, after = 0, options?: ReadOptions) => request<Fields>('GET', `/runs/${segment(runId)}/events?after=${Math.max(0, Math.floor(after))}`, options),
+      events: (runId: string, after = 0, { wait, ...options }: ReadOptions & { wait?: boolean | undefined } = {}) => request<Fields>('GET', `/runs/${segment(runId)}/events?after=${Math.max(0, Math.floor(after))}${wait ? '&wait=1' : ''}`, options),
       stop: async (runId: string) => (await request<{ run: Fields }>('POST', `/runs/${segment(runId)}/stop`)).run,
       answer: async (runId: string, input: WithRequestId) => (await request<{ run: Fields }>('POST', `/runs/${segment(runId)}/answer`, { json: needsRequestId(input) })).run,
       rerun: async (runId: string, input: WithRequestId) => (await request<{ run: Fields }>('POST', `/runs/${segment(runId)}/rerun`, { json: needsRequestId(input) })).run,

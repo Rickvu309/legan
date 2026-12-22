@@ -1331,3 +1331,75 @@ test('oversized or non-integer events cursor falls back to 0 instead of failing 
     assert.equal(body.events.length, 1, cursor)
   }
 })
+
+async function followedRun(s: Setup) {
+  const browser = await testSignIn(s.app, s.platform)
+  const { token } = await s.pair(browser.accountId)
+  const run = await s.start(browser.accountId)
+  const [spec] = await s.claim(token)
+  if (!spec) throw new Error('nothing claimed')
+  await s.report(token, run.id, spec.leaseToken, [{ seq: 1, type: 'started' }])
+  const follow = async (from: number, headers = browser.headers) => {
+    const at = performance.now()
+    const res = await s.app.request(`/api/runs/${run.id}/events?after=${from}&wait=1`, { headers })
+    return { status: res.status, body: (await res.json()) as { events: Array<{ seq: number; type: string }>; lastSeq: number; live: boolean }, ms: performance.now() - at, end: performance.now() }
+  }
+  return { browser, token, run, spec, follow }
+}
+
+test('a following page holds until the next event and has it within 150 ms of the runner sending it, with no record show in between', async () => {
+  const s = await setup()
+  const { token, run, spec, follow } = await followedRun(s)
+  const lags: number[] = []
+  for (let seq = 2; seq <= 6; seq++) {
+    const waiting = follow(seq - 1)
+    await new Promise(resolve => setTimeout(resolve, 50))
+    const sent = performance.now()
+    assert.equal((await s.report(token, run.id, spec.leaseToken, [{ seq, type: 'text', text: `part ${seq}` }])).status, 200)
+    const got = await waiting
+    assert.equal(got.status, 200)
+    assert.deepEqual(got.body.events.map(e => [e.seq, e.type]), [[seq, 'text']])
+    assert.equal(got.body.live, true)
+    lags.push(got.end - sent)
+  }
+  assert.ok(lags.toSorted((a, b) => a - b)[2]! < 150, `median lag ${lags.join(', ')} ms`)
+})
+
+test('a following page answers at once when events are already there or the run has ended, and says the run is no longer live', async () => {
+  const s = await setup()
+  const { token, run, spec, follow } = await followedRun(s)
+  const ready = await follow(0)
+  assert.deepEqual([ready.body.events.length, ready.body.live], [1, true])
+  assert.ok(ready.ms < 2000)
+  await s.report(token, run.id, spec.leaseToken, [{ seq: 2, type: 'done', text: 'Xong.', files: [] }])
+  const ended = await follow(2)
+  assert.deepEqual([ended.body.events.length, ended.body.lastSeq, ended.body.live], [0, 2, false])
+  assert.ok(ended.ms < 2000, `${ended.ms} ms`)
+})
+
+test('a following page wakes only for its own run and gives back an empty live page when the hold runs out', async () => {
+  const s = await setup()
+  const { browser, token, run, spec } = await followedRun(s)
+  const other = await s.start(browser.accountId)
+  const [next] = await s.claim(token, [run.id])
+  if (next?.id !== other.id) throw new Error('the second run was not claimed')
+  const at = performance.now()
+  const waiting = s.runs.events(browser.accountId, run.id, 1, AbortSignal.timeout(400)).then(page => ({ page, ms: performance.now() - at }))
+  await new Promise(resolve => setTimeout(resolve, 50))
+  assert.equal((await s.report(token, other.id, next.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'text', text: 'khác' }])).status, 200)
+  await s.report(token, run.id, spec.leaseToken, [])
+  const got = await waiting
+  assert.deepEqual([got.page?.events.length, got.page?.live], [0, true])
+  assert.ok(got.ms >= 350, `${got.ms} ms`)
+})
+
+test('a following page for a run of another account is refused at once and never held open', async () => {
+  const s = await setup()
+  const { run, follow } = await followedRun(s)
+  const stranger = await testSignIn(s.app, s.platform)
+  const refused = await follow(1, stranger.headers)
+  assert.equal(refused.status, 404)
+  assert.ok(refused.ms < 2000, `${refused.ms} ms`)
+  const controller = new AbortController()
+  assert.equal(await s.runs.events(stranger.accountId, run.id, 1, controller.signal), null)
+})
