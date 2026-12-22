@@ -1,21 +1,15 @@
 import { z } from 'zod'
 import { HttpError, newId, type AccountId, type Tx } from '../../platform/index.ts'
-import type { PullRequest, WorkAttempt, WorkAttemptContent, WorkDelivery, WorkFailure, WorkOrder, WorkReview } from '../../../../shared/index.ts'
+import type { PullRequest, WorkAttempt, WorkDelivery, WorkFailure, WorkOrder, WorkReview } from '../../../../shared/index.ts'
 import type { RunView } from '../runs/index.ts'
 import { recordId, requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
-import { publicBlocks, pullRequestBody, pullRequestTitle, type ReviewGap } from './pullRequest.ts'
+import { publicBlocks, pullRequestBody, pullRequestTitle } from './pullRequest.ts'
 import { notFound } from './store.ts'
 
-type Reviewed = WorkReview & { unproved?: ReviewGap[] }
+type Prepared = { attempt: WorkAttempt; review: WorkReview; branch: string; base: string; head: string; title: string; body: string }
 
-export type DeliveryNeeds = Factory & {
-  attempts: { content(accountId: AccountId, id: string, tx?: Tx): Promise<WorkAttemptContent | null> }
-}
-
-export type Deliveries = Lane & { settleDelivery(accountId: AccountId, run: RunView): Promise<void> }
-
-type Prepared = { attempt: WorkAttempt; review: Reviewed; branch: string; base: string; head: string; title: string; body: string }
+type FactOf = { workReviews: WorkReview; workDeliveries: WorkDelivery }
 
 const askBody = z.object({ requestId })
 const LIVE: ReadonlySet<WorkDelivery['state']> = new Set(['queued', 'delivering'])
@@ -53,19 +47,18 @@ export function outcomeOf(run: Pick<RunView, 'state' | 'pullRequest' | 'error' |
   }
 }
 
-export function createDeliveries(factory: DeliveryNeeds): Deliveries {
-  const { requireAccount, platform, records, store, revisions, documents, runs, orders, attempts } = factory
+export function createDeliveries({ requireAccount, platform, records, store, revisions, documents, runs, orders, attempts }: Factory): Lane {
   const { db, clock } = platform
 
-  const fact = async <C extends 'workReviews' | 'workDeliveries'>(accountId: AccountId, collection: C, id: string | null | undefined, tx?: Tx) => {
-    const record = id ? await records.get(accountId, collection, id, tx ? { tx } : {}) : null
-    return record?.data && !record.deleted ? record.data : null
+  const fact = async <C extends keyof FactOf>(accountId: AccountId, collection: C, id: string | null | undefined, tx?: Tx): Promise<FactOf[C] | null> => {
+    const found = id ? await records.get(accountId, collection, id, tx ? { tx } : {}) : null
+    return found?.data && !found.deleted ? ({ ...found.data, id: found.id } as FactOf[C]) : null
   }
 
   const prepare = async (accountId: AccountId, attemptId: string): Promise<Prepared> => {
     const attempt = await attempts.content(accountId, attemptId)
     if (!attempt) throw notFound()
-    const review = (await fact(accountId, 'workReviews', attempt.review)) as Reviewed | null
+    const review = await fact(accountId, 'workReviews', attempt.review)
     if (review?.decision !== 'accepted' || review.attempt !== attempt.id) throw notAccepted(attempt.n)
     const { evidence, pins } = attempt
     if (!evidence?.head || evidence.head === evidence.base) throw new HttpError(409, 'no_changes', `Attempt ${attempt.n} changed nothing, so there is nothing to deliver.`)
@@ -81,7 +74,7 @@ export function createDeliveries(factory: DeliveryNeeds): Deliveries {
       title: pullRequestTitle({ key: order.data.key, title: attempt.title }),
       body: pullRequestBody({
         order: { key: order.data.key, asked, outOfScope: attempt.outOfScope }, attempt: attempt.n, head: evidence.head, blueprint, requirements,
-        criteria: attempt.criteria, verdicts: review.criteria, checks: evidence.checks, unproved: review.unproved ?? [],
+        criteria: attempt.criteria, verdicts: review.criteria, checks: evidence.checks, unproved: review.unproved,
       }),
     }
   }
@@ -102,7 +95,7 @@ export function createDeliveries(factory: DeliveryNeeds): Deliveries {
       const order = await orders.lock(tx, accountId, ready.attempt.order)
       const attempt = await attempts.content(accountId, attemptId, tx)
       if (!attempt || order.acceptedAttempt !== attemptId || attempt.review !== ready.review.id) throw notAccepted(ready.attempt.n)
-      const last = await fact(accountId, 'workDeliveries', order.latestDelivery, tx) as WorkDelivery | null
+      const last = await fact(accountId, 'workDeliveries', order.latestDelivery, tx)
       if (last && last.attempt === attemptId && last.state !== 'failed') return last
       if (order.stage !== 'accepted' && order.stage !== 'delivery_failed') throw new HttpError(409, 'not_deliverable', order.stage === 'canceled' ? `${order.key} is canceled. Reopen it first.` : `${order.key} isn’t ready to deliver.`)
       const now = clock.now()
@@ -119,7 +112,7 @@ export function createDeliveries(factory: DeliveryNeeds): Deliveries {
 
   const refresh = async (accountId: AccountId, deliveryId: string, request: string): Promise<{ run: string }> =>
     store.once(accountId, `delivery-refresh:${request}`, async tx => {
-      const delivery = await fact(accountId, 'workDeliveries', deliveryId, tx) as WorkDelivery | null
+      const delivery = await fact(accountId, 'workDeliveries', deliveryId, tx)
       if (!delivery) throw notFound()
       const order = await orders.lock(tx, accountId, delivery.order)
       const attempt = await attempts.content(accountId, delivery.attempt, tx)
@@ -129,12 +122,12 @@ export function createDeliveries(factory: DeliveryNeeds): Deliveries {
       return { run: run.id }
     })
 
-  const settleDelivery = async (accountId: AccountId, run: RunView): Promise<void> => {
+  const settle = async (accountId: AccountId, run: RunView): Promise<void> => {
     const { work } = run
     if (work?.action !== 'deliver') return
     await db.tx(async tx => {
       const order = await orders.lock(tx, accountId, work.order)
-      const delivery = await fact(accountId, 'workDeliveries', order.latestDelivery, tx) as WorkDelivery | null
+      const delivery = await fact(accountId, 'workDeliveries', order.latestDelivery, tx)
       if (!delivery) return
       if (work.pullRequest !== null) {
         const seen = run.state === 'done' ? run.pullRequest : null
@@ -150,7 +143,7 @@ export function createDeliveries(factory: DeliveryNeeds): Deliveries {
   }
 
   return {
-    settleDelivery,
+    changed: settle,
     routes(app) {
       app.get('/factory/attempts/:id/pull-request', async c => {
         const { title, body, branch, head } = await prepare(await requireAccount(c), idOf(c.req.param('id')))

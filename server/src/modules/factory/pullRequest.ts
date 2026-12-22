@@ -1,11 +1,4 @@
-import type { Block, CheckStatus, Criterion, CriterionVerdict, WorkCheck } from '../../../../shared/index.ts'
-
-export type ReviewGap =
-  | { kind: 'evidence' }
-  | { kind: 'checks' }
-  | { kind: 'check'; name: string; status: 'failed' | 'timed_out' | 'not_run'; reason?: string }
-  | { kind: 'changes' }
-  | { kind: 'criterion'; id: string; text: string; verdict: 'unmet' | 'unclear' | null }
+import type { Block, CheckStatus, Criterion, CriterionVerdict, ReviewGap, WorkCheck } from '../../../../shared/index.ts'
 
 export type TracedRevision = { key: string; revision: number; title: string }
 
