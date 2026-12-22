@@ -195,3 +195,98 @@ test('a request cut off by a hold after its answer started, or an empty answer, 
   assert.deepEqual(seqs(follower.events()), [1, 2])
   assert.deepEqual(asked, [0, 1, 1, 1])
 })
+
+function silentServer(total: number) {
+  const all: RunEvent[] = Array.from({ length: total }, (_, i) => ({ seq: i + 1, type: 'text' }))
+  const asks: Array<{ after: number; signal: AbortSignal | undefined; answer: () => void }> = []
+  const holding = { always: false }
+  return {
+    asks,
+    holding,
+    store(n: number) {
+      for (let i = 0; i < n; i++) all.push({ seq: all.length + 1, type: 'text' })
+    },
+    api: {
+      runs: {
+        events: (_runId: string, after: number, { signal }: FollowReadOptions = {}) =>
+          new Promise<{ events: RunEvent[]; lastSeq: number; live: boolean }>((resolve, reject) => {
+            const answer = () => resolve({ events: all.filter(e => e.seq > after), lastSeq: all.length, live: true })
+            asks.push({ after, signal, answer })
+            signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true })
+            if (all.length > after && !holding.always) answer()
+          }),
+      },
+    },
+  }
+}
+
+function heldSleep() {
+  const wakes: Array<() => void> = []
+  return { wakes, sleep: () => new Promise<void>(resolve => { wakes.push(resolve) }) }
+}
+
+test('when the run record is ahead and the held request stays silent, the follower cuts it and fetches the events', async () => {
+  const server = silentServer(1)
+  const { wakes, sleep } = heldSleep()
+  const errors: unknown[] = []
+  const follower = followRun({ api: server.api, runId: 'run_1', sleep, onError: e => errors.push(e) })
+  follower.update({ events: 1 })
+  await settle()
+  server.store(2)
+  follower.update({ events: 3 })
+  await settle()
+  assert.deepEqual(server.asks.map(a => a.after), [0, 1])
+  assert.equal(wakes.length, 1)
+  wakes[0]?.()
+  await settle()
+  assert.equal(server.asks[1]?.signal?.aborted, true)
+  assert.deepEqual(seqs(follower.events()), [1, 2, 3])
+  assert.deepEqual(server.asks.map(a => a.after), [0, 1, 1, 3])
+  assert.deepEqual(errors, [])
+  follower.stop()
+  await follower.idle()
+})
+
+test('a held request that answers soon after the run record moved is not cut', async () => {
+  const server = silentServer(1)
+  const { wakes, sleep } = heldSleep()
+  const follower = followRun({ api: server.api, runId: 'run_1', sleep })
+  follower.update({ events: 1 })
+  await settle()
+  server.store(1)
+  follower.update({ events: 2 })
+  server.asks[1]?.answer()
+  await settle()
+  assert.equal(wakes.length, 1)
+  wakes[0]?.()
+  await settle()
+  assert.deepEqual(server.asks.map(a => [a.after, a.signal?.aborted]), [[0, false], [1, false], [2, false]])
+  assert.deepEqual(seqs(follower.events()), [1, 2])
+  follower.stop()
+  await follower.idle()
+})
+
+test('a slow fetch of events the record already named is never cut, however often the record moves', async () => {
+  const server = silentServer(1)
+  const { wakes, sleep } = heldSleep()
+  const follower = followRun({ api: server.api, runId: 'run_1', sleep })
+  follower.update({ events: 1 })
+  await settle()
+  server.holding.always = true
+  server.store(1)
+  follower.update({ events: 2 })
+  wakes[0]?.()
+  await settle()
+  for (let last = 3; last <= 6; last++) {
+    server.store(1)
+    follower.update({ events: last })
+    for (const wake of wakes) wake()
+    await settle()
+  }
+  assert.deepEqual(server.asks.map(a => [a.after, a.signal?.aborted]), [[0, false], [1, true], [1, false]])
+  server.asks[2]?.answer()
+  await settle()
+  assert.deepEqual(seqs(follower.events()), [1, 2, 3, 4, 5, 6])
+  follower.stop()
+  await follower.idle()
+})
