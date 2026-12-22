@@ -1,5 +1,6 @@
 import type { WorkAttempt, WorkBlock } from '../../../../../shared/index.ts'
-import { explainBlock, repositoryName, type Fix, type TargetNames, type TargetReason } from '../target/target.ts'
+import { repositoryName } from '../kit/repository.ts'
+import { explainBlock, type Fix, type TargetNames, type TargetReason } from '../target/target.ts'
 
 type Attempt = Pick<WorkAttempt, 'state' | 'reason' | 'error' | 'target' | 'repository'>
 
@@ -34,6 +35,7 @@ export function failureOf({ state, reason, error, target, repository }: Attempt)
   const unknown = { title: 'The build failed', text: error?.trim() || 'Legan has no reason for it. Build again.', about }
   if (state === 'lost') return { ...LOST(names), about, blocks: 'machine_offline' }
   if (!reason) return unknown
+  if (reason === 'machine_revoked' && target.accountMachine !== target.machine) return { ...unknown, title: 'A computer this build used was removed from Legan' }
   if (reason === 'machine_offline') return { ...NOT_REACHED(names), about, blocks: 'machine_offline' }
   if (reason === 'repo_unsupported') return { title: `${names.folder} on ${names.computer} isn’t a repository Legan can build`, text: error?.trim() || 'Choose another repository, then build again.', about }
   if (Object.hasOwn(BUILD_ONLY, reason)) return { ...BUILD_ONLY[reason]!(names), about }

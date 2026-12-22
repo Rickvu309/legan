@@ -35,3 +35,10 @@ test('a reason nobody knows shows the server’s own sentence, and so does none 
   assert.equal(failureOf(attempt('failed', null))?.text, 'Legan has no reason for it. Build again.')
   assert.equal(failureOf(attempt('failed', 'sandbox_unavailable', 'The sandbox stopped.'))?.text, 'The sandbox stopped.')
 })
+
+test('a removed computer that only held the account is not mistaken for the one that built', () => {
+  const removed = failureOf(attempt('failed', 'machine_revoked', 'The computer with the account was removed from Legan.'))
+  assert.deepEqual([removed?.title, removed?.text], ['A computer this build used was removed from Legan', 'The computer with the account was removed from Legan.'])
+  const same = { ...attempt('failed', 'machine_revoked'), target: { ...target, accountMachine: 'm1', accountMachineName: 'Studio Mac' } }
+  assert.equal(failureOf(same)?.title, 'Studio Mac was removed from Legan')
+})

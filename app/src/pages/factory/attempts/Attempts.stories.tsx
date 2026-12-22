@@ -240,7 +240,7 @@ export const SeveralAttempts: Story = {
   play: async ({ canvasElement }) => {
     const three = await card(canvasElement, 3)
     await expect(three.getByText('You asked after attempt 1')).toBeVisible()
-    await expect(three.getByText('Built on attempt 1’s commit.')).toBeVisible()
+    await expect(three.getByText('Built on what attempt 1 changed.')).toBeVisible()
     const canvas = within(canvasElement)
     await expect(canvas.getByText(/3 files changed, Lint failed\./)).toBeVisible()
     const button = canvas.getByRole('button', { name: 'Show attempt 1' })
@@ -283,7 +283,7 @@ export const UnchangedAfterAFailedDelivery: Story = {
   ...scene({ stage: 'review', attempts: [attempt(1, 'done', { review: 'rvw-1' }), attempt(2, 'done', { builtOn: { attempt: 1, how: 'commit' }, evidence: evidence({ files: [], unchanged: true }) })], reviews: [review(1, 'accepted', { note: '' })] }),
   play: async ({ canvasElement }) => {
     const two = await card(canvasElement, 2)
-    await expect(two.getByText('The agent found nothing more to change, so this is attempt 1’s commit again.')).toBeVisible()
+    await expect(two.getByText('The agent found nothing more to change, so this is the same as attempt 1.')).toBeVisible()
     await expect(two.getByText('Ready for review')).toBeVisible()
   },
 }
