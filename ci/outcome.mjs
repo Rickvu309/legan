@@ -9,7 +9,7 @@ import { runNight, stateIn } from './outcome/night.mjs'
 import * as nights from './outcome/nightly.mjs'
 import { checkFonts } from './outcome/render.mjs'
 import { writeComparison, writeReport } from './outcome/report.mjs'
-import { scoreArtifact } from './outcome/score.mjs'
+import { longDate, scoreArtifact } from './outcome/score.mjs'
 import { TASKS } from './outcome/tasks.mjs'
 
 const ROOT = resolve(import.meta.dirname, '..')
@@ -43,6 +43,8 @@ nightly  scores three tasks from this checkout when main changed something that 
          with the Linear key in ${KEY_FILE}, or leaves the comment in ${join(HOME_DIR, 'nightly/outbox')} without one.
 Output goes to --out (default ${HOME_DIR}/<stamp>-<mode>): report.md with pictures, score.json, the artefacts.
 Every run appends one line to ${join(HOME_DIR, 'history.jsonl')}. --jobs runs tasks side by side (default 3).
+Beside the score, each artefact gets a count of wrong, contradictory and unsupported claims, each with a quote and the
+source line against it (--no-claims leaves it out).
 Each score is the median of --readings judge readings (default 3).
 Rendering needs LibreOffice, poppler and Carlito (the stand-in for Calibri); the command stops if a font is missing.`
 
@@ -70,6 +72,7 @@ export function parseCli(argv) {
         claude: { type: 'string' },
         codex: { type: 'string' },
         'judge-model': { type: 'string', default: 'opus' },
+        'no-claims': { type: 'boolean', default: false },
         'no-judge': { type: 'boolean', default: false },
         'dry-run': { type: 'boolean', default: false },
         now: { type: 'boolean', default: false },
@@ -114,6 +117,7 @@ export function parseCli(argv) {
     dryRun: v['dry-run'],
     now: v.now,
     install: v.install,
+    claims: !v['no-claims'],
     judge: !v['no-judge'],
     judgeModel: v['judge-model'],
   }
@@ -131,12 +135,15 @@ function pickTasks(o) {
 const taskOf = id => TASKS.find(t => t.id === id) ?? { id, lang: 'en', facts: [], brief: '', steps: [] }
 
 async function scoreAll(o, sets, { ledger = null, reuse = false } = {}) {
-  const lists = sets.map(({ outDir, results }) => results.flatMap(r => r.steps.filter(s => s.file).map(s => ({ outDir, r, s }))))
+  const lists = sets.map(({ outDir, results, written, claims = o.claims }) => {
+    const today = longDate(new Date(written ?? Date.now()))
+    return results.flatMap(r => r.steps.filter(s => s.file).map(s => ({ outDir, r, s, claims, today })))
+  })
   const jobs = Array.from({ length: Math.max(...lists.map(l => l.length)) }, (_, i) => lists.map(l => l[i])).flat().filter(Boolean)
-  await pool(jobs, o.jobs, async ({ outDir, r, s }) => {
+  await pool(jobs, o.jobs, async ({ outDir, r, s, claims, today }) => {
     try {
-      s.score = await scoreArtifact({ file: s.file, kind: s.kind, task: taskOf(r.task), outDir: join(outDir, r.task, `${r.steps.indexOf(s) + 1}-${s.kind}`), judge: o.judge, judgeModel: o.judgeModel, readings: o.readings, ledger, reuse })
-      say(`${r.task} ${s.kind}: ${Math.round(s.score.score)}`)
+      s.score = await scoreArtifact({ file: s.file, kind: s.kind, task: taskOf(r.task), outDir: join(outDir, r.task, `${r.steps.indexOf(s) + 1}-${s.kind}`), judge: o.judge, judgeModel: o.judgeModel, readings: o.readings, claims, today, ledger, reuse })
+      say(`${r.task} ${s.kind}: ${Math.round(s.score.score)}${!s.score.claims ? '' : s.score.claims.complete ? `, ${s.score.claims.count} doubtful claims` : ', claim check incomplete'}`)
     } catch (error) {
       s.problem = `scoring failed: ${error.message}`
       s.unscored = error instanceof LimitReached || /^judge/.test(error.message)
@@ -178,7 +185,7 @@ async function replay(o) {
   const saved = JSON.parse(readFileSync(join(from, 'score.json'), 'utf8'))
   const started = Date.now()
   const outDir = o.out ?? join(HOME_DIR, `${stamp()}-replay`)
-  const meta = { mode: 'replay', code: o.code, commit: commitOf(o.code), from, agent: null, model: saved.meta.model, judge: o.judge ? o.judgeModel : null, startedAt: new Date().toISOString() }
+  const meta = { mode: 'replay', code: o.code, commit: commitOf(o.code), from, agent: null, model: saved.meta.model, writtenAt: saved.meta.writtenAt ?? saved.meta.startedAt, judge: o.judge ? o.judgeModel : null, startedAt: new Date().toISOString() }
   say(`replaying ${from} through ${meta.commit}`)
   const stack = await startStack({ code: o.code, agent: null, say })
   const results = []
@@ -207,7 +214,7 @@ async function replay(o) {
   } finally {
     await stack.stop()
   }
-  await scoreAll(o, [{ outDir, results }])
+  await scoreAll(o, [{ outDir, results, written: meta.writtenAt }])
   finishReport(o, outDir, meta, results, started)
   return 0
 }
@@ -226,7 +233,7 @@ function loadRun(dir) {
 async function compare(o) {
   const [before, after] = o.files.map(loadRun)
   const outDir = o.out ?? join(HOME_DIR, `${stamp()}-compare`)
-  await scoreAll(o, [{ outDir: join(outDir, 'before'), results: before.results }, { outDir: join(outDir, 'after'), results: after.results }])
+  await scoreAll(o, [{ outDir: join(outDir, 'before'), results: before.results, written: before.meta.writtenAt ?? before.meta.startedAt }, { outDir: join(outDir, 'after'), results: after.results, written: after.meta.writtenAt ?? after.meta.startedAt }])
   const origin = r => (r.meta.mode === 'replay' && existsSync(r.meta.from) ? realpathSync(r.meta.from) : r.dir)
   const name = r => `${r.meta.mode} of ${r.meta.commit}, started ${r.meta.startedAt}`
   const meta = { before: name(before), after: name(after), judge: o.judge ? o.judgeModel : null, readings: o.judge ? o.readings : 1, sameDocuments: origin(before) === origin(after) }
@@ -302,7 +309,7 @@ async function judgeNight(o, changes, session, results, ledger, state) {
   const last = results.filter(fits).map(r => r.task).filter(id => state.last[id]?.model === nights.MODEL && existsSync(join(state.last[id].dir, 'score.json')))
   const before = last.flatMap(id => loadRun(state.last[id].dir).results.filter(t => t.task === id))
   const judge = { ...o, jobs: 2, judgeModel: nights.MODEL }
-  await scoreAll(judge, [{ outDir: dir, results }, { outDir: join(dir, 'last'), results: before }], { ledger, reuse: true })
+  await scoreAll(judge, [{ outDir: dir, results, written: at }, { outDir: join(dir, 'last'), results: before, claims: false }], { ledger, reuse: true })
   const scored = results.filter(fits).map(r => r.task)
   const missing = results.filter(r => !fits(r)).map(r => r.task)
   const notes = [state.week ? `Scored ${state.week.of - state.week.left.length + scored.length} of ${state.week.of} tasks this week, ${scored.length} of them tonight` : `Scored ${scored.length} of ${results.length} tasks`, `Spent $${ledger.spent().toFixed(2)} at list price ($${ledger.spent('agent').toFixed(2)} agent, $${ledger.spent('judge').toFixed(2)} judge) of a $${ledger.limit} limit`, ...(missing.length ? [`Not scored: ${missing.join(', ')} (${[...new Set(results.flatMap(r => r.steps).filter(s => s.unscored).map(s => s.problem))].join('; ')})`] : [])]
@@ -393,7 +400,7 @@ export async function main(argv) {
   return score(o)
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
+if (import.meta.main) {
   main(process.argv.slice(2)).then(code => process.exit(code), error => {
     console.error(error.message)
     process.exit(1)

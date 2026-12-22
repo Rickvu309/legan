@@ -228,6 +228,7 @@ export function createApi({
       remove: async (machineId: string) => {
         await request('DELETE', `/machines/${segment(machineId)}`)
       },
+      setPaused: async (machineId: string, paused: boolean) => (await request<{ computer: Fields }>('PUT', `/machines/${segment(machineId)}/paused`, { json: { paused } })).computer,
     },
     runs: {
       start: async (input: WithRequestId) => (await request<{ run: Fields }>('POST', '/runs', { json: needsRequestId(input) })).run,
