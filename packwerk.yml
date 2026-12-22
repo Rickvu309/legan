@@ -5,6 +5,7 @@ include:
   - "shared/**/*.ts"
 exclude:
   - "**/*.stories.{ts,tsx}"
+  - "app/src/pages/factory/prototype/**"
   - "app/src/design-system/docs/Guide.tsx"
   - "app/src/design-system/docs/withTestClipboard.ts"
 tests: true
