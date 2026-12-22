@@ -24,7 +24,7 @@ const manySteps = () => chatWith([
   { id: 'story-u1', role: 'user', text: 'Check every recipient row', at: new Date().toISOString() },
   {
     id: 'story-a1', role: 'agent', worked: 754, text: 'All 248 rows have an address.',
-    steps: Array.from({ length: 200 }, (_, i) => ({ id: 'step-' + i, tool: i % 2 ? 'Read' : 'Grep', title: `Read recipients-${i + 1}.csv`, detail: 'rows 1 to 248 of the launch list, with every column the import keeps' })),
+    steps: Array.from({ length: 200 }, (_, i) => ({ id: 'step-' + i, tool: i % 2 ? 'Read' : 'Grep', title: `Read recipients-${i + 1}.csv`, detail: 'rows 1 to 248 of the client list, with every column the import keeps' })),
   },
 ])
 
@@ -41,7 +41,7 @@ export const ManyToolSteps: Story = {
     })
     expect(list).toHaveClass('scroll-fade')
     expect(getComputedStyle(list).overscrollBehaviorY).toBe('contain')
-    expect(list.querySelector('.as-tool')).toHaveAttribute('title', 'Read recipients-1.csv  rows 1 to 248 of the launch list, with every column the import keeps')
+    expect(list.querySelector('.as-tool')).toHaveAttribute('title', 'Read recipients-1.csv  rows 1 to 248 of the client list, with every column the import keeps')
     expect(list.querySelectorAll('.as-tool:not(.more)')).toHaveLength(50)
     const more = within(list).getByRole('button', { name: 'Show 150 more' })
     const range = canvasElement.ownerDocument.createRange()

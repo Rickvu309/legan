@@ -1686,13 +1686,13 @@ export const ServerMadeDocuments: Story = {
   ...page('/documents', { setup: addServerDocuments }), name: 'Documents the server made',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await c.findByRole('link', { name: 'Launch email plan' })
-    await c.findByRole('link', { name: 'Launch review deck' })
+    await c.findByRole('link', { name: 'Land rights memo' })
+    await c.findByRole('link', { name: 'Land review deck' })
   },
 }
 export const ServerMadeDocument: Story = {
   ...page('/document/doc-run-1', { setup: addServerDocuments }), name: 'A document the server made',
-  play: async ({ canvasElement }) => { await within(canvasElement).findByText('Send the launch email to 248 recipients on Jan 15.') },
+  play: async ({ canvasElement }) => { await within(canvasElement).findByText('Land rent of 248 million VND is due on Jan 15.') },
 }
 export const ServerMadeDeck: Story = {
   ...page('/document/deck-run-1', { setup: addServerDocuments }), name: 'A deck the server made',
@@ -2363,7 +2363,7 @@ const DeckPresentEndShowBase = {
 export const DeckPresentEndShow: Story = { ...DeckPresentEndShowBase, render: (...args: []) => <>{DeckPresentEndShowBase.render(...args)}<Then run={openPresent} /></> }
 
 const LINE_HINT = 'Type / for commands'
-const HINT_ABOVE = 'The launch email goes out to every customer on Jan 15.'
+const HINT_ABOVE = 'The alert email goes out to every client on Jan 15.'
 const HINT_BELOW = 'Pricing comes second, after the product news.'
 const hintOn = (el: Element, win = window) => win.getComputedStyle(el, '::before').content === `"${LINE_HINT}"`
 const hinted = (root: ParentNode, win = window) => [...root.querySelectorAll('.ws-editor [data-block]')].filter(el => hintOn(el, win))
