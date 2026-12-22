@@ -50,6 +50,7 @@ export const DOING: Record<SessionState, string> = {
 export const stateLine = (state: SessionState): string => STATE_LABEL[state] + '…'
 
 export const isLive = (run: { state?: string } | null | undefined): boolean => run?.state === 'queued' || run?.state === 'running' || run?.state === 'stopping'
+const notStarted = (run: { state?: string; unconfirmed?: true } | null | undefined): boolean => run?.state === 'queued' || (run?.state === 'running' && run.unconfirmed === true)
 export const latestRun = <R>(session: { runs: readonly R[] }): R | undefined => session.runs[session.runs.length - 1]
 export const folderOf = (session: Pick<AgentSession, 'folder' | 'issue' | 'id'>): string => session.folder ?? session.issue ?? session.id
 
@@ -73,7 +74,7 @@ export function createSession({ id, issue = null, document = null, project = nul
 export function sessionState(session: Pick<AgentSession, 'runs' | 'activities'>): ShownState {
   const run = latestRun(session)
   const last = session.activities.at(-1)
-  if (isLive(run)) return run!.state === 'queued' ? 'pending' : run!.state === 'stopping' ? 'stopping' : 'active'
+  if (isLive(run)) return notStarted(run) ? 'pending' : run!.state === 'stopping' ? 'stopping' : 'active'
   if (run?.state === 'lost') return 'lost'
   if (!last) return 'pending'
   if (last.type === 'elicitation') return 'awaitingInput'
@@ -111,7 +112,7 @@ export function statusLine(session: Pick<AgentSession, 'runs' | 'activities'>, w
   const run = latestRun(session)
   if (isLive(run)) {
     const live = run!
-    if (live.state === 'queued') return waiting?.label ?? stateLine('pending')
+    if (notStarted(live)) return waiting?.label ?? stateLine('pending')
     if (live.state === 'stopping') return stateLine('stopping')
     const step = session.activities.findLast(a => a.runId === live.id && (a.type === 'action' || a.type === 'thought'))
     return (step?.type === 'action' ? step.action!.label : firstLine(step?.body)) || stateLine('active')

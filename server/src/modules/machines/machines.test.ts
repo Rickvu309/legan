@@ -269,6 +269,64 @@ test('with no handler a poll is held until the hold time, the runner leaving, or
   assert.ok(Date.now() - started < 5000)
 })
 
+const chunks = (res: Response) => {
+  if (!res.body) throw new Error('no body')
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  return { reader, next: async () => decoder.decode((await reader.read()).value) }
+}
+
+test('a held poll beats through the whole app, uncompressed, and ends as plain JSON', async () => {
+  const { pair, request, platform } = await setup()
+  const { token } = await pair(newId('acct'))
+  setPollHold(platform, 5000, 100)
+  const send = () => request('POST', '/api/runner/poll', { token, body: { agents: [], running: [] }, headers: { 'accept-encoding': 'gzip, deflate, br' } })
+  const res = await send()
+  assert.deepEqual(
+    [res.status, res.headers.get('x-legan-poll-beat'), res.headers.get('content-encoding'), res.headers.get('cache-control'), res.headers.get('x-accel-buffering')],
+    [200, '100', null, 'no-cache, no-transform', 'no'],
+  )
+  const { reader, next } = chunks(res)
+  assert.equal(await next(), ' ')
+  assert.equal(await next(), ' ')
+  setPollHold(platform, 400, 100)
+  await reader.cancel()
+  assert.match(await (await send()).text(), /^ +\{"commands":\[\]\}$/)
+})
+
+test('a computer revoked while its poll beats gets an empty answer, and its next poll gets the 401', async () => {
+  const { handle, pair, poll, platform } = await setup()
+  setPollHold(platform, 60_000, 50)
+  const account = newId('acct')
+  const { token, machineId } = await pair(account)
+  handle.onPoll(({ signal }) => new Promise(resolve => signal.addEventListener('abort', () => resolve([{ type: 'stop', runId: newId('run') as RunId }]), { once: true })))
+  const res = await poll(token)
+  assert.equal(res.status, 200)
+  await handle.revoke(account, machineId)
+  assert.deepEqual(await res.json(), { commands: [] })
+  const next = await poll(token)
+  assert.equal(next.status, 401)
+  assert.equal(await errorCode(next), 'device_unauthorized')
+})
+
+test('a runner that leaves a beating poll ends its wait, and a failure is an error before the beats and a broken answer after', async () => {
+  const { handle, pair, poll, platform } = await setup()
+  setPollHold(platform, 60_000, 50)
+  const { token } = await pair(newId('acct'))
+  let ended = false
+  let act: (signal: AbortSignal) => Promise<never[]> = signal => new Promise(resolve => signal.addEventListener('abort', () => { ended = true; resolve([]) }, { once: true }))
+  handle.onPoll(({ signal }) => act(signal))
+  await chunks(await poll(token)).reader.cancel()
+  await until(() => ended, 'the wait to end')
+  act = async () => { throw new Error('early') }
+  assert.equal((await poll(token)).status, 500)
+  act = async () => { await new Promise(resolve => setTimeout(resolve, 150)); throw new Error('late') }
+  const late = await poll(token)
+  assert.equal(late.status, 200)
+  await assert.rejects(late.text())
+  assert.ok(platform.logs.some(l => l['event'] === 'machines.poll_failed'))
+})
+
 test('a signed-in browser makes a pairing code, lists its computers and removes one, and never touches another account’s', async () => {
   const { app, platform, request, poll } = await setup()
   setPollHold(platform, 60_000)
