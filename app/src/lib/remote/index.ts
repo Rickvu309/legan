@@ -71,6 +71,7 @@ let client: Client | null = null
 let saver: Saver | null = null
 const saveListeners = new Set<(event: SaveEvent) => void>()
 const RESTORE_AFTER_MS = 1000
+let restoreEdits = () => {}
 const START_RETRIES = [1000, 2500]
 const refusedAtStart = (status: number) => status === 0 || status >= 500 || status === 408 || status === 429
 const unheard: SaveEvent[] = []
@@ -276,7 +277,14 @@ export async function startRemote({
   client = started
   saver = createSaver({ client: started, api: api(), emit: hear, storage, account: account.id })
   showSaveState(createSaveState({ client: started, saver }))
-  const restoreLater = () => setTimeout(() => void saver!.restore().catch(() => {}), RESTORE_AFTER_MS)
+  let restored = false
+  const restoring = saver
+  restoreEdits = () => {
+    if (restored) return
+    restored = true
+    void restoring.restore().catch(() => {})
+  }
+  const restoreLater = () => setTimeout(restoreEdits, RESTORE_AFTER_MS)
   if (globalThis.document?.readyState === 'complete') restoreLater()
   else globalThis.addEventListener?.('load', restoreLater, { once: true })
   const hidden = () => void saver!.hide()
@@ -312,6 +320,7 @@ export const saveDocument = (id: string, options?: Parameters<Saver['save']>[1])
 export function flushDocument(id: string): ReturnType<Saver['flush']>
 export function flushDocument(id: string, until: { until: 'stored' }): ReturnType<Saver['stored']>
 export function flushDocument(id: string, until?: { until: 'stored' }) {
+  restoreEdits()
   if (until) return saver?.stored(id) ?? null
   return saver ? saver.flush(id) : Promise.resolve(null)
 }
