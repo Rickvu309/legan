@@ -1,6 +1,5 @@
 import type { ComponentType } from 'react'
-import type { FeatureSettings, Project } from '../../../../shared/index.ts'
-import { remoteMode } from '../../lib/mode.ts'
+import type { Project } from '../../../../shared/index.ts'
 
 export type FactoryTab = {
   id: 'requirements' | 'blueprints' | 'work-orders'
@@ -10,5 +9,3 @@ export type FactoryTab = {
 }
 
 export const FACTORY_TABS: readonly FactoryTab[] = []
-
-export const factoryOn = (state: { settings: { features?: FeatureSettings } }): boolean => !remoteMode() || state.settings.features?.factory?.enabled === true
