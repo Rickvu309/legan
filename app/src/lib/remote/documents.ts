@@ -14,11 +14,14 @@ export type SaveAnswer = { status: string; rev: number; version?: { n: number } 
 
 type Refusal = { error: unknown; content: Content; baseRev: number | undefined; at: number }
 
+type Ask = { input: SaveInput; held: Held | null | undefined; n: number }
+
 type Pin = { requestId: string; baseRev: number; fields: Data; title: unknown; kind: unknown; field: 'slides' | 'body' }
 
 type KeptStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 
 export type SaverClient = {
+  busy(): boolean
   idle(): Promise<unknown>
   held(collection: string, id: string): Held | null
   parked(collection: string, id: string): Data
@@ -58,6 +61,7 @@ export type SaverOptions = {
 
 const COLLECTION = 'documents'
 const intentOf = ({ requestId, baseRev, newVersion, ...content }: SaveInput): Content => content
+const READ_BY_RUNS = ['title', 'kind', 'issue', 'project', 'template', 'fields', 'guidelines']
 const UNHELD = ['kept', 'replay']
 export const KEEPALIVE_BYTES = 60_000
 const LEFT_PREFIX = 'legan.drafts.documents.'
@@ -129,8 +133,10 @@ export function createSaver({
   const running = new Map<string, Promise<SaveAnswer | null>>()
   const pinned = new Map<string, Pin>()
   const titles = new Map<string, string>()
-  const asking = new Map<string, { input: SaveInput; held: Held | null | undefined }>()
-  const answered = new Map<string, { fields: Data; rev: number; hold: number | null }>()
+  const asking = new Map<string, Ask>()
+  const answers = new Set<(id: string, ask: Ask, result: SaveAnswer) => void>()
+  let asks = 0
+  const answered = new Map<string, { fields: Data; rev: number; hold: number | null; input: SaveInput }>()
   const stuck = new Map<string, unknown>()
   const watchers = new Set<(id: string, error: unknown) => void>()
   const waitingOn = new Map<string, unknown>()
@@ -270,7 +276,7 @@ export function createSaver({
   async function finish(id: string, input: SaveInput, held: Held | null | undefined, sending: Promise<unknown>, older: string | null = null): Promise<SaveAnswer> {
     const newVersion = !!input.newVersion
     let result: SaveAnswer
-    const ask = { input, held }
+    const ask = { input, held, n: ++asks }
     asking.set(id, ask)
     try {
       result = (await sending) as SaveAnswer
@@ -283,12 +289,13 @@ export function createSaver({
       if (forNow && !stopped && client.held(COLLECTION, id)) schedule(id)
       throw error
     }
+    for (const hear of [...answers]) hear(id, ask, result)
     if (asking.get(id) === ask) asking.delete(id)
     if (pinned.get(id)?.requestId === input.requestId) pinned.delete(id)
     if (left.forget(id, intentOf(input), result.status === 'saved' ? older : null)) wrote.delete(id)
     if (titles.get(id) === input.title) titles.delete(id)
     if (result.status === 'saved') {
-      const answer = { fields: held?.fields ?? {}, rev: result.rev, hold: held ? held.hold : null }
+      const answer = { fields: held?.fields ?? {}, rev: result.rev, hold: held ? held.hold : null, input }
       answered.set(id, answer)
       const settled = pause(settleWithin)
       try {
@@ -310,7 +317,7 @@ export function createSaver({
   }
 
   async function once(id: string, newVersion: boolean): Promise<SaveAnswer | null> {
-    await client.idle()
+    if (client.busy()) await client.idle()
     const held = client.held(COLLECTION, id)
     if (!held && !newVersion) return null
     const own = wrote.get(id)
@@ -348,6 +355,35 @@ export function createSaver({
   function save(id: string, { newVersion = false } = {}) {
     cancel(id)
     return queue(id, () => once(id, newVersion))
+  }
+
+  function stored(id: string): Promise<SaveAnswer | null> | null {
+    const held = client.held(COLLECTION, id)
+    const holds = (sent: { hold: number | null; fields: Data } | null | undefined) => !held || (!!sent && sent.hold === held.hold && same(sent.fields, held.fields))
+    const waiting = Object.entries(client.parked(COLLECTION, id)).filter(([field]) => READ_BY_RUNS.includes(field))
+    const carries = (input: Data) => waiting.every(([field, value]) => same(input[field], value))
+    const before = running.get(id)
+    if (!held && !before) return null
+    const answer = answered.get(id)
+    if (answer && holds(answer) && carries(answer.input)) return null
+    const refusal = () => (refusedHeld(id) ? refusals.get(id)!['save']!.error : null)
+    if (refusal()) return Promise.reject(refusal())
+    const sent = asks
+    const covers = (ask: Ask) => (ask.n > sent ? !held || !!ask.held : holds(ask.held)) && carries(ask.input)
+    const asked = asking.get(id)
+    const run = before && (!held || (asked && covers(asked))) ? before : save(id)
+    const landed = run.then(async result => {
+      if (refusal()) throw refusal()
+      if (waiting.length && client.busy()) await client.idle()
+      return result
+    })
+    return awaited(id, new Promise<SaveAnswer | null>((resolve, reject) => {
+      const hear = (which: string, ask: Ask, result: SaveAnswer) => {
+        if (which === id && (result.status === 'conflict' || covers(ask))) resolve(result)
+      }
+      answers.add(hear)
+      landed.then(resolve, reject).finally(() => answers.delete(hear))
+    }))
   }
 
   function hide() {
@@ -466,6 +502,7 @@ export function createSaver({
 
   return {
     save,
+    stored,
     hide,
     restore,
     state,

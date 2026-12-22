@@ -84,7 +84,7 @@ const saveStory = (name: string, save: SaveFn, play: Story['play'], setup: () =>
         return { run: { id: 'run-save-2', requestId: input.requestId, state: 'queued' } }
       },
     } as unknown as Scripted)
-    scriptSaves(async id => {
+    scriptSaves(id => {
       server!.saves.push({ id, body: bodyText() })
       return save(id)
     })
@@ -202,3 +202,8 @@ export const SaveBeforeRunRerunRefusedLine = saveStory('Save before run, try aga
   await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
   await expect(server!.calls).toHaveLength(0)
 }, () => saveSession(FAILED))
+
+export const SaveBeforeRunNothingToSave = saveStory('Save before run, nothing to save', () => null, async () => {
+  followUp('story-save', ASK, { documentId: DOC })
+  await expect(server!.calls.map(x => x.input.documentId)).toEqual([DOC])
+})
