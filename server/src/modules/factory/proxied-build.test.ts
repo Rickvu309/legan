@@ -242,5 +242,5 @@ test('a proxy that is off, or a computer that vanishes, fails with its own reaso
   await until(async () => !(await s.get('mac'))?.proxy, 'the proxy to be gone', s.output)
   const refused = await s.ended(await s.build('Fix the sum.'))
   assert.deepEqual([refused.state, refused.reason], ['failed', 'proxy_off'], refused.error ?? '')
-  assert.match(refused.error ?? '', /Run legan proxy on there/)
+  assert.match(refused.error ?? '', /Run \S*legan proxy on there/)
 })
