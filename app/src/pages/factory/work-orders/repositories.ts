@@ -1,11 +1,10 @@
 import type { Computer, MachineRepository } from '../../../../../shared/index.ts'
 import { useStore } from '../../../lib/store.ts'
+import { repositoryName } from '../kit/repository.ts'
 
 type WithRepositories = Pick<Computer, 'name'> & { repos?: MachineRepository[] | null }
 
 export type RepositoryChoice = { key: string; name: string; computers: string[] }
-
-export const repositoryName = (key: string): string => key.split('/').slice(1).join('/') || key
 
 export function repositoriesOn(computers: readonly WithRepositories[]): RepositoryChoice[] {
   const found = new Map<string, RepositoryChoice>()

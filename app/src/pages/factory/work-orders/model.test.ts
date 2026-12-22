@@ -31,6 +31,12 @@ test('a repository on two computers is one choice, and a computer that reports n
   assert.deepEqual(repositoriesOn([{ name: 'A', repos: [repo] }, { name: 'B', repos: [repo] }, { name: 'C', repos: null }]), [{ key: repo.key, name: 'acme/app', computers: ['A', 'B'] }])
 })
 
+test('two repositories that differ only in their host stay two choices, each with its own name', () => {
+  const repo = (key: string) => ({ key, name: 'app', defaultBranch: 'main', host: 'other' as const, checks: [] })
+  const choices = repositoriesOn([{ name: 'A', repos: [repo('github.com/acme/app'), repo('github.com.evil.example/acme/app')] }])
+  assert.deepEqual(choices.map(one => one.name), ['acme/app', 'github.com.evil.example/acme/app'])
+})
+
 test('the activity is in the order things happened and leaves the latest attempt to its own card', () => {
   const attempt = (n: number) => ({ id: `a${n}`, n, startedAt: `2027-01-1${n}T08:00:00.000Z` }) as Parameters<typeof eventsOf>[1]['attempts'][number]
   const review = { id: 'r1', order: 'o', attempt: 'a1', decision: 'changes_requested', at: '2027-01-11T09:00:00.000Z' } as Parameters<typeof eventsOf>[1]['reviews'][number]
