@@ -435,6 +435,19 @@ test('a computer that comes back still working on a requeued run keeps it: its o
   }
 })
 
+test('the thread shows every step of a run that went back to the queue and was taken back, from its first event', async () => {
+  const s = await setup()
+  const { accountId, token, run, spec, state } = await requeuedRun(s, { sessionId: 'ses-taken-back' })
+  await s.report(token, run.id, spec.leaseToken, [])
+  await s.report(token, run.id, spec.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'text', text: 'First words.' }])
+  await s.report(token, run.id, spec.leaseToken, [{ seq: 3, type: 'text', text: 'More words.' }])
+  await s.report(token, run.id, spec.leaseToken, [{ seq: 4, type: 'done', text: 'Xong.' }])
+  assert.equal(await state(), 'done')
+  assert.deepEqual((await s.runs.events(accountId, run.id, 0))?.events.map(e => e.seq), [1, 2, 3, 4])
+  const shown = JSON.stringify((await s.record(accountId, 'agentSessions', 'ses-taken-back'))?.['activities'])
+  assert.deepEqual(['First words.', 'More words.', 'Xong.'].map(text => shown.split(text).length - 1), [1, 1, 1])
+})
+
 test('a requeued run whose computer comes back with the finished work takes the result and its files', async () => {
   const s = await setup()
   const accountId = newAccount()
