@@ -96,7 +96,7 @@ export const DERIVED: Record<string, Derived> = {
 }
 
 export const STRICT: Partial<Record<string, readonly string[]>> = {
-  documents: ['body', 'slides'],
+  documents: ['body', 'slides', 'design'],
 }
 
 export const VALUES = 'storeValues'

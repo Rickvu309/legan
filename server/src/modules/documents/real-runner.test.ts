@@ -15,6 +15,7 @@ import { identity, testSignIn } from '../identity/index.ts'
 import { machines, type MachinesHandle } from '../machines/index.ts'
 import { runs, type RunsHandle, type RunView } from '../runs/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
+import { decks } from '../decks/index.ts'
 import { documents } from './index.ts'
 import type { VersionSummary } from './versions.ts'
 
@@ -66,7 +67,7 @@ test('the real runner edits report.md for a document and the result lands in the
       return {}
     },
   }
-  const { app, platform } = await testApp([identity, workspace, files, machines, runs, documents, probe])
+  const { app, platform } = await testApp([identity, workspace, files, machines, runs, decks, documents, probe])
   const server = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' })
   await once(server, 'listening')
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
