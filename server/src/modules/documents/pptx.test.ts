@@ -230,6 +230,19 @@ test('each bar of an exported chart carries the format code its own value needs'
   }
 })
 
+const barFills = (xml: string) => [...xml.matchAll(/<c:dPt>[\s\S]*?<a:srgbClr val="([0-9A-F]{6})"/g)].map(m => m[1])
+
+const revenue = (series: [string, number][]) => ({ label: 'Doanh thu', unit: 'million VND', series: series.map(([label, value]) => ({ label, value })) })
+
+test('a chart highlights its largest actual bar, greys the others and keeps estimates light', async () => {
+  const { parts } = await exported('Biểu đồ', [
+    { id: 'c1', layout: 'chart', title: 'Tháng 3 cao nhất', body: '', notes: '', source: '', chart: revenue([['Tháng 1', 131.2], ['Tháng 2', 128.05], ['Tháng 3', 171.85]]) },
+    { id: 'c2', layout: 'chart', title: 'Dự báo', body: '', notes: '', source: '', chart: revenue([['2025', 90], ['2026', 120], ['2027E', 150]]) },
+  ])
+  assert.deepEqual(barFills(part(parts, chartOf(parts, 1) ?? '')), ['BFC3C8', 'BFC3C8', '288164'])
+  assert.deepEqual(barFills(part(parts, chartOf(parts, 2) ?? '')), ['BFC3C8', '288164', 'A3C9BC'])
+})
+
 const valueAxisScaling = (xml: string) => /<c:valAx>[\s\S]*?<\/c:scaling>/.exec(xml)?.[0] ?? ''
 const barValues = (xml: string) => [...(/<c:val>[\s\S]*?<\/c:val>/.exec(xml)?.[0] ?? '').matchAll(/<c:v>([^<]*)<\/c:v>/g)].map(m => Number(m[1]))
 
