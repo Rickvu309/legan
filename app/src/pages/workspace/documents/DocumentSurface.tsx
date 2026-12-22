@@ -287,7 +287,7 @@ function DocWork({ doc, onOpen }: { doc: Doc; onOpen: (path: string) => (e: Reac
       )}
       {threads.length > 0 && (
         <div className="ws-mp-row">
-          <span className="ws-mp-k">{threads.length > 1 ? 'Threads' : 'Thread'}</span>
+          <span className="ws-mp-k">{threads.length > 1 ? 'Chats' : 'Chat'}</span>
           <div className="ws-mp-list">
             {threads.map(t => (
               <a key={t.id} className="ws-mp-v" href={hrefTo('/workbench/' + t.id)} onClick={onOpen('/workbench/' + t.id)}>

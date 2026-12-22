@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { dirname, extname, join, normalize } from 'node:path'
 import worker from '../worker/index.js'
-import { PAGES, carry } from './carry.mjs'
+import { KEEP_MS, PAGES, carry } from './carry.mjs'
 
 const NOW = Date.parse('2026-12-22T06:00:00Z')
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json' }
@@ -62,4 +62,40 @@ test('a deploy keeps the hashed files the live release still uses', async t => {
   const version = JSON.parse(readFileSync(join(next, 'version.json'), 'utf8'))
   assert.equal(version.commit, 'b'.repeat(40))
   assert.deepEqual(version.history, [{ commit: 'a'.repeat(40), replaced: new Date(NOW).toISOString() }])
+})
+
+const search = tag => ({
+  '/pagefind/pagefind-entry.json': JSON.stringify({ version: '1.6.0', languages: { en: { hash: `en_${tag}a00000`, page_count: 2 } } }),
+  '/pagefind/pagefind.js': `export const release = '${tag}'`,
+  [`/pagefind/pagefind.en_${tag}a00000.pf_meta`]: `meta ${tag}`,
+  [`/pagefind/index/en_${tag}b00000.pf_index`]: `index ${tag}`,
+  [`/pagefind/fragment/en_${tag}c00000.pf_fragment`]: `fragment ${tag}`,
+  [`/pagefind/filter/en_${tag}d00000.pf_filter`]: `filter ${tag}`,
+  '/pagefind/fragment/en_0000000.pf_fragment': 'unchanged page',
+})
+
+const searchFiles = tag => Object.keys(search(tag)).filter(path => path.includes(`_${tag}`))
+
+test('a deploy keeps the previous search index for a day, then lets it go', async t => {
+  const dists = ['a', 'b', 'c'].map(tag => folder({ ...release(tag), ...search(tag) }))
+  t.after(() => dists.forEach(dir => rmSync(dir, { recursive: true, force: true })))
+  const [a, b, c] = dists
+  await carry({ from: 'https://docs.legan.app', dist: a, now: NOW, fetch: async () => new Response('', { status: 404 }) })
+
+  const kept = await carry({ from: 'https://docs.legan.app', dist: b, now: NOW + 60 * 60 * 1000, fetch: live(a) })
+  for (const path of searchFiles('a')) {
+    assert.equal(readFileSync(join(b, path), 'utf8'), search('a')[path], path)
+    assert.equal(kept.record[path], new Date(NOW).toISOString(), path)
+  }
+  for (const path of searchFiles('b')) assert.ok(kept.record[path], path)
+  assert.equal(readFileSync(join(b, '/pagefind/pagefind-entry.json'), 'utf8'), search('b')['/pagefind/pagefind-entry.json'])
+  assert.equal(readFileSync(join(b, '/pagefind/pagefind.js'), 'utf8'), search('b')['/pagefind/pagefind.js'])
+  assert.equal(kept.files, 4 + searchFiles('a').length)
+
+  const later = await carry({ from: 'https://docs.legan.app', dist: c, now: NOW + KEEP_MS + 1000, fetch: live(b) })
+  for (const path of searchFiles('a')) {
+    assert.ok(!existsSync(join(c, path)), path)
+    assert.equal(later.record[path], undefined, path)
+  }
+  for (const path of searchFiles('b')) assert.equal(readFileSync(join(c, path), 'utf8'), search('b')[path], path)
 })

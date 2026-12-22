@@ -109,7 +109,7 @@ export function WorkspaceStep({
   const ref = useFocus(focus, editing)
   return (
     <>
-      <Head title="Create your workspace" lead="Your projects, documents and runs live here." />
+      <Head title="Create your workspace" lead="Your projects, documents and drafts live here." />
       <Stack as="form" gap={4} fullWidth noValidate onSubmit={submitWith(busy, onSubmit)}>
         <Field label="Workspace name" error={nameError} description={editing ? undefined : `legan.app/${address}`}>
           <Input size="lg" ref={editing ? undefined : ref} id="workspace-name" name="workspace" autoComplete="organization"

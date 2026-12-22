@@ -117,7 +117,7 @@ export const WorkHomeIssueStart: Story = {
     await userEvent.click(c.getByRole('button', { name: /^Model: .+, kept by ADV-84$/ }))
     await waitFor(() => expect(within(screen.getByRole('menu', { name: 'Model' })).getByText('ADV-84 keeps the model it started with.')).toBeVisible())
     await userEvent.keyboard('{Escape}')
-    await userEvent.click(c.getByRole('button', { name: 'Continue session' }))
+    await userEvent.click(c.getByRole('button', { name: 'Continue chat' }))
     await waitFor(() => expect(getRoute().path).toBe('/workbench/' + id))
     await expect(getState().agentSessions.filter(s => s.issue === 'ADV-84')).toHaveLength(1)
     stopWork(id)
@@ -409,7 +409,7 @@ export const WorkHomeIssueBusy: Story = {
     const c = await home(canvasElement)
     await userEvent.click(c.getByRole('radio', { name: 'Code' }))
     await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveAccessibleDescription('Legan is working on ADV-84. Open it to follow along.')
-    await expect(c.getByRole('button', { name: 'Open session' })).toHaveAccessibleDescription(/^Legan is working on ADV-84/)
+    await expect(c.getByRole('button', { name: 'Open chat' })).toHaveAccessibleDescription(/^Legan is working on ADV-84/)
     await expect(c.queryByText('Legan is working on ADV-84. Open it to follow along.', { ignore: '.sr-only' })).toBeNull()
     const input = c.getByRole('textbox', { name: 'Message Legan' })
     await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveAttribute('placeholder', 'Draft a follow-up for ADV-84')
@@ -418,7 +418,7 @@ export const WorkHomeIssueBusy: Story = {
     await expect(screen.queryByText(/Send this when it finishes/)).toBeNull()
     await expect(getRoute().path).toBe('/workbench')
     await userEvent.clear(input)
-    await userEvent.click(c.getByRole('button', { name: 'Open session' }))
+    await userEvent.click(c.getByRole('button', { name: 'Open chat' }))
     await waitFor(() => expect(getRoute().path).toBe('/workbench/recipients'))
   },
 }

@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, posix, relative, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { isPagefindIndex } from '../worker/index.js'
 
 export const KEEP_MS = 24 * 60 * 60 * 1000
 export const HISTORY = 20
@@ -10,7 +11,7 @@ const MAX_BYTES = 60 * 1024 * 1024
 const HASHED = /[.-][\w-]{8,}\.(js|css|woff2|webp|png|svg)$/
 const REFERENCE = /(?:["'`(<]|^)((?:\.{0,2}\/)?[\w./-]*?[\w-]+[.-][\w-]{8,}\.(?:js|css|woff2|webp|png|svg))(?=["'`)>]|$)/gm
 
-export const isHashed = path => HASHED.test(path) && !path.includes('..')
+export const isHashed = path => (HASHED.test(path) || isPagefindIndex(path)) && !path.includes('..')
 
 export function references(text, from) {
   const found = new Set()

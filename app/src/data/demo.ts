@@ -1,7 +1,7 @@
-import type { Doc, Issue, Label, LabelMeta, Project, ProjectFile, Slide, Synced } from '../../../shared/index.ts'
+import type { Doc, DocumentVersion, Issue, Label, LabelMeta, Project, ProjectFile, Slide, Synced } from '../../../shared/index.ts'
 import { data as seeded } from './demoSeed.ts'
 
-type Rows = Pick<Synced, 'issues' | 'labels' | 'labelMeta' | 'projects' | 'documents'>
+type Rows = Pick<Synced, 'issues' | 'labels' | 'labelMeta' | 'projects' | 'documents' | 'agentSessions'> & Pick<Partial<Synced>, 'documentVersions'>
 
 const LABELS: Label[] = [
   { id: 'contract', name: 'Contract', color: '#6B7FA8' },
@@ -61,6 +61,7 @@ const FILES: ProjectFile[] = [
 const BODIES: Record<string, [string, string][]> = {
   'mekong-dd-memo': [['Scope', 'Legal, tax and land due diligence on the Long An factory before Mekong Foods signs the share purchase agreement.'], ['Out of scope', 'Environmental testing and IT systems. The client has hired specialists for both.'], ['Timeline', 'Data room opens Jan 15. Draft report to the client by Feb 20.']],
   'cit-checklist': [['From the client', 'Trial balance, fixed asset register, related-party contracts, payroll summary.'], ['Our checks', 'Deductible expenses, transfer pricing disclosure, losses carried forward.'], ['Deadline', 'File by Mar 31, 2027. Hải signs off each return.']],
+  'tax-alert-email': [['Subject', '2026 tax finalisation: what to prepare by Mar 31'], ['Email', 'Your 2026 tax finalisation is due Mar 31. Our guide lists the three changes that matter and the documents to prepare.'], ['Next step', 'Reply to this email if you want us to review your draft return.']],
   'launch-readiness': [['Summary', 'The tax alert is ready to send on Jan 15 once Tuấn approves revision 2.'], ['Client list', '248 active clients included. 12 unsubscribed contacts excluded. 3 bounced last quarter and need new addresses.'], ['Open items', 'The Vietnamese version is in review with Lan (ADV-81). Final approval sits with Tuấn (ADV-93).'], ['Sources', 'Tax alert brief, revision 3. Danh sách khách hàng T1-2027.csv. Last year’s alert results.']],
 }
 
@@ -81,12 +82,20 @@ const SLIDES = [
 
 const MADE = { team: 'mkt', project: 'q1-launch', owner: null, pinned: false, createdBy: 'legan', updatedBy: 'legan', updated: 'Jan 13', group: 'week', visibility: 'Advisory' }
 
+const EMAIL = 'tax-alert-email'
 const DELIVERABLES: Doc[] = [
+  { ...MADE, id: EMAIL, title: 'Tax alert email', revision: 2, updatedAt: '2027-01-13T08:54:00+07:00', body: body(EMAIL) },
   { ...MADE, id: 'launch-readiness', title: 'Tax alert readiness report', revision: 1, updatedAt: '2027-01-13T08:40:00+07:00', body: body('launch-readiness') },
   { ...MADE, id: 'q1-launch-plan', kind: 'deck', title: 'Tax alert plan', autoTitle: false, template: 'storyline', body: [], slides: SLIDES, updatedAt: '2027-01-13T08:45:00+07:00' },
 ]
 
+const emailVersion = (n: number, run: string | null, at: string): DocumentVersion => ({
+  id: `ver_${EMAIL}_${n}`, document: EMAIL, n, kind: 'document', reason: 'agent', by: 'legan', run, restoredFrom: null, rev: n, applied: true, kept: false, title: 'Tax alert email', bytes: 420, at,
+})
+
 function data(state: Rows): Rows {
+  const drafting = state.agentSessions.find(session => session.id === 'email')
+  const run = drafting?.runs.at(-1)
   const issues = [...state.issues, ...ISSUES]
   const labelMeta = Object.entries({ ...state.labelMeta, ...LABEL_META })
     .map(([id, meta]) => [id, { ...meta, seedCount: issues.filter(i => i.labels.includes(id)).length }])
@@ -96,6 +105,8 @@ function data(state: Rows): Rows {
     labelMeta: Object.fromEntries(labelMeta),
     projects: [...state.projects.map(p => p.id === 'q1-launch' ? { ...p, files: FILES } : p), ...PROJECTS],
     documents: [...state.documents, ...SOURCES, ...DELIVERABLES],
+    agentSessions: state.agentSessions.map(session => session === drafting ? { ...session, document: EMAIL, documents: [EMAIL] } : session),
+    documentVersions: [...state.documentVersions ?? [], ...run ? [emailVersion(1, null, run.startedAt!), emailVersion(2, run.id, run.endedAt ?? run.startedAt!)] : []],
   }
 }
 

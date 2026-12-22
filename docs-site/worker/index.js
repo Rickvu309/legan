@@ -4,6 +4,8 @@ import { DOCS_HEADERS, IMMUTABLE, REVALIDATE, SHORT } from './headers.js'
 const VERSION = '/version.json'
 const HASHED_DIRS = ['/assets/', '/fonts/']
 const HASHED = /[.-][\w-]{8,}\.[a-z0-9]+$/i
+const PAGEFIND = '/pagefind/'
+const PAGEFIND_INDEX = /^\/pagefind\/(?:pagefind\.[\w-]+_[0-9a-f]{7,}\.pf_meta|(index|fragment|filter)\/[\w-]+_[0-9a-f]{7,}\.pf_\1)$/
 const MARKDOWN = 'text/markdown; charset=utf-8'
 
 export default {
@@ -87,8 +89,12 @@ function asset(response, path) {
   return withHeaders(response, extra)
 }
 
+export const isPagefindIndex = path => PAGEFIND_INDEX.test(path)
+
 export function cacheFor(path, response) {
   if (HASHED_DIRS.some(dir => path.startsWith(dir)) && HASHED.test(path)) return IMMUTABLE
+  if (isPagefindIndex(path)) return IMMUTABLE
+  if (path.startsWith(PAGEFIND)) return REVALIDATE
   if (/text\/html/.test(response?.headers.get('content-type') || '') || path.endsWith('.md')) return REVALIDATE
   return SHORT
 }

@@ -179,7 +179,7 @@ export const SaveBeforeRunRerunRefusedLine = saveStory('Save before run, try aga
   await waitFor(() => expect(row).toHaveClass('is-running'))
   await expect(row).toHaveTextContent('Starting…')
   await expect(canvasElement.querySelector('.as-sess-mark .wsess-spinner')).not.toBeNull()
-  const options = within(canvasElement).getByRole('button', { name: 'Session options' })
+  const options = within(canvasElement).getByRole('button', { name: 'Chat options' })
   await userEvent.click(options)
   const menu = await screen.findByRole('menu')
   await expect(within(menu).queryByRole('menuitem', { name: 'Run again' })).toBeNull()
@@ -214,7 +214,7 @@ let landed: (() => void) | null = null
 export const SaveBeforeRunStopped = saveStory('Save before run, stopped while it waits', () => new Promise(resolve => { landed = () => resolve({ status: 'saved' }) }), async ({ canvasElement }) => {
   const c = within(canvasElement)
   await userEvent.click(await c.findByRole('button', { name: 'Stop responding' }))
-  await waitFor(() => expect(c.getByText('You stopped this run.', { selector: '.ses-note' })).toBeVisible())
+  await waitFor(() => expect(c.getByText('You stopped Legan.', { selector: '.ses-note' })).toBeVisible())
   await expect(c.getByText(ASK, { selector: '.as-bubble' })).toBeVisible()
   landed!()
   await new Promise(resolve => setTimeout(resolve, 50))
