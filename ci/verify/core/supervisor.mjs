@@ -133,7 +133,7 @@ async function main() {
   }
   const dist = await buildSite()
   const source = options.ref ? { root: code, worker: (await import(pathToFileURL(join(code, 'site/worker/index.js')).href)).default } : {}
-  const { telegram, site, server } = await startLegan({ ...source, work, stops, assets: assetsFrom(dist), sitePort: options.port, say })
+  const { pg, telegram, site, server } = await startLegan({ ...source, work, stops, assets: assetsFrom(dist), sitePort: options.port, say })
   const mail = mailbox(server.mailLog)
   const bench = makeBench(join(work, 'bench'))
   const computer = bench.computers.build
@@ -185,6 +185,11 @@ async function main() {
       t = Date.now()
       await server.start()
       return { exitCode, stopMs, startMs: Date.now() - t }
+    },
+    'POST /server/stop': async () => ({ exitCode: await server.stop('SIGTERM') }),
+    'POST /server/start': async () => {
+      await server.start()
+      return { started: true }
     },
     'POST /runner/stop': async () => {
       const live = runners.filter(alive)
@@ -249,7 +254,7 @@ async function main() {
 
   writeState({
     run, repo, commit: options.ref ? options.ref.slice(0, 7) : head(), ...(options.ref ? { ref: options.ref, source: code } : {}), pid: process.pid, ready: true, startedAt: new Date().toISOString(),
-    site: site.origin, server: server.url, control: `http://127.0.0.1:${control.address().port}`,
+    site: site.origin, server: server.url, database: pg.url, control: `http://127.0.0.1:${control.address().port}`,
     agent: options.claude ? 'claude' : 'stand-in', ...(options.claude ? { model: options.model ?? 'haiku' } : {}), evidence: evidenceDir(run), scratch: work,
   })
   say(`ready at ${site.origin}`)
