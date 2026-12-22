@@ -29,16 +29,16 @@ type Saving = { starts: { input: Input; saved: Save[] }[]; saves: Save[]; held: 
 
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60000).toISOString()
 const REPORT = 'doc-run-1'
-const TITLE = 'Launch email plan'
+const TITLE = 'Land rights memo'
 const ASK = 'Make a deck from ' + TITLE
 const ACTION = 'Make a deck from this'
 
 const thread = (id: string, over: Partial<AgentSession> = {}) => (s: AppState): AgentSession => ({
-  id, issue: null, document: REPORT, documents: [REPORT], project: null, title: 'Plan the launch email', creator: s.session.me,
+  id, issue: null, document: REPORT, documents: [REPORT], project: null, title: 'Plan the alert email', creator: s.session.me,
   createdAt: ago(40), seenAt: ago(1), agent: 'claude', sessionId: id, plan: null, folder: 'work-' + id,
   runs: [{ id: id + '-r1', state: 'done', startedAt: ago(40), endedAt: ago(30), agent: 'claude', model: 'sonnet' }],
   activities: [
-    { id: id + '-ask', runId: id + '-r1', at: ago(40), type: 'prompt', body: 'Write the launch email plan.' },
+    { id: id + '-ask', runId: id + '-r1', at: ago(40), type: 'prompt', body: 'Write the land rights memo.' },
     { id: id + '-end', runId: id + '-r1', at: ago(30), type: 'response', body: 'The plan is ready.' },
   ],
   ...over,
@@ -200,7 +200,7 @@ export const DeckFromReportSavesFirst: Story = {
   },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const block = await waitFor(() => c.getByText('Send the launch email to 248 recipients on Jan 15.', { selector: '[data-block]' }))
+    const block = await waitFor(() => c.getByText('Land rent of 248 million VND is due on Jan 15.', { selector: '[data-block]' }))
     block.focus()
     const range = document.createRange()
     range.selectNodeContents(block)

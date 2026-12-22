@@ -276,7 +276,7 @@ export const ProjectFiles: Story = {
     await expect(d.getByRole('switch', { name: 'Used by Legan' })).toHaveAttribute('aria-checked', 'false')
     await userEvent.click(d.getByRole('switch', { name: 'Used by Legan' }))
     await expect(d.getByRole('switch', { name: 'Used by Legan' })).toHaveAttribute('aria-checked', 'true')
-    await expect(d.getByRole('region', { name: 'Text Legan reads' })).toHaveTextContent('Webinar')
+    await expect(d.getByRole('region', { name: 'Text Legan reads' })).toHaveTextContent('Briefing')
     await userEvent.click(d.getByRole('button', { name: 'Done' }))
     await c.findByRole('button', { name: /^Budget 2027\.xlsx 1\.3 MB, used by Legan/ })
   },
@@ -402,8 +402,8 @@ export const ProjectDocumentMarksLink: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Add resource' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: /Link a document/ }))
-    await expect(drawing(await screen.findByRole('menuitem', { name: 'Launch email plan' }))).toBe(registered('docRow'))
-    await expect(drawing(screen.getByRole('menuitem', { name: 'Launch review deck' }))).toBe(registered('deck'))
+    await expect(drawing(await screen.findByRole('menuitem', { name: 'Land rights memo' }))).toBe(registered('docRow'))
+    await expect(drawing(screen.getByRole('menuitem', { name: 'Land review deck' }))).toBe(registered('deck'))
   },
 }
 
@@ -430,8 +430,8 @@ export const ProjectDocumentMarksUpdateLink: Story = {
   name: 'Project document marks, linking in an update lists documents by kind',
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Link an issue or document' }))
-    await expect(drawing(await screen.findByRole('menuitem', { name: 'Launch email plan' }))).toBe(registered('docRow'))
-    await expect(drawing(screen.getByRole('menuitem', { name: 'Launch review deck' }))).toBe(registered('deck'))
+    await expect(drawing(await screen.findByRole('menuitem', { name: 'Land rights memo' }))).toBe(registered('docRow'))
+    await expect(drawing(screen.getByRole('menuitem', { name: 'Land review deck' }))).toBe(registered('deck'))
     await userEvent.keyboard('{Escape}')
     await userEvent.click(await within(canvasElement).findByRole('radio', { name: 'Comment' }))
   },
@@ -444,8 +444,8 @@ export const ProjectDocumentMarksNewProject: Story = {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'New project' }))
     const dialog = within(await screen.findByRole('dialog', { name: 'New project' }))
     await userEvent.click(await dialog.findByRole('button', { name: /^Resources/ }))
-    await expect(drawing(await screen.findByRole('menuitemcheckbox', { name: 'Launch email plan' }))).toBe(registered('docRow'))
-    await expect(drawing(screen.getByRole('menuitemcheckbox', { name: 'Launch review deck' }))).toBe(registered('deck'))
+    await expect(drawing(await screen.findByRole('menuitemcheckbox', { name: 'Land rights memo' }))).toBe(registered('docRow'))
+    await expect(drawing(screen.getByRole('menuitemcheckbox', { name: 'Land review deck' }))).toBe(registered('deck'))
   },
 }
 

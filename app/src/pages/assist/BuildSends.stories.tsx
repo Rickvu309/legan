@@ -20,7 +20,7 @@ const FILES: IssueFile[] = [
   { fileId: 'file_sends_quote', name: 'venue-quote.pdf', size: 20480, text: 'ok', lineCount: 12, truncated: false },
 ]
 const SHORT = ['Report outline', 'House style guide']
-const LONG = ['Quarterly client summary for the northern region', 'Brand voice and tone guide for every channel', 'Launch report outline with the budget appendix']
+const LONG = ['Quarterly client summary for the northern region', 'House style and tone guide for every report', 'Annual report outline with the budget appendix']
 const MANY = [...LONG, 'Venue shortlist with prices and dates for spring', 'Speaker briefing notes for the opening session']
 const FLOOR = { 320: 29, 390: 40, 1440: 38 }
 const STACK_BELOW = 335

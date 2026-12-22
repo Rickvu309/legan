@@ -31,11 +31,11 @@ export function addDeck() {
 export function addServerDocuments() {
   let n = 0
   const template = deckTemplates().find(t => t.id === 'storyline')!
-  const { slides } = newDeckDoc({ id: 'deck-run-1', template, title: 'Launch review deck', me: 'legan', at, newId: () => 'run-slide-' + ++n, place: {} })
+  const { slides } = newDeckDoc({ id: 'deck-run-1', template, title: 'Land review deck', me: 'legan', at, newId: () => 'run-slide-' + ++n, place: {} })
   const made = { team: 'mkt', draft: false, issue: null, owner: null, pinned: false, project: 'q1-launch', createdBy: 'legan', updatedAt: '2026-12-16T09:40:00.000Z', updatedBy: 'legan' }
   update(s => ({ documents: [
-    { ...made, id: 'doc-run-1', title: 'Launch email plan', body: [block('h1' as BlockType, 'Launch email plan'), block('p', 'Send the launch email to 248 recipients on Jan 15.')] },
-    { ...made, id: 'deck-run-1', kind: 'deck', title: 'Launch review deck', autoTitle: false, body: [], slides },
+    { ...made, id: 'doc-run-1', title: 'Land rights memo', body: [block('h1' as BlockType, 'Land rights memo'), block('p', 'Land rent of 248 million VND is due on Jan 15.')] },
+    { ...made, id: 'deck-run-1', kind: 'deck', title: 'Land review deck', autoTitle: false, body: [], slides },
     ...s.documents,
   ] }))
 }
@@ -44,9 +44,9 @@ export function addProjectFiles() {
   update(s => ({
     projects: s.projects.map(p => p.id !== 'q1-launch' ? p : { ...p, files: [
       { id: 'f-brief', name: 'Client brief Q1.docx', kind: 'docx', size: 48213, addedAt: '2026-12-16', addedBy: 'me', usedByLegan: true,
-        excerpt: ['Client brief: Tax alert', 'Goal: 248 recipients get the launch email on Jan 15 at 9:00 AM ICT.', 'Tone: warm, short, Vietnamese first.', 'Exclude anyone who unsubscribed in 2026.'] },
+        excerpt: ['Client brief: Tax alert', 'Goal: 248 recipients get the alert email on Jan 15 at 9:00 AM ICT.', 'Tone: warm, short, Vietnamese first.', 'Exclude anyone who unsubscribed in 2026.'] },
       { id: 'f-budget', name: 'Budget 2027.xlsx', kind: 'xlsx', size: 1310720, addedAt: '2026-12-14', addedBy: 'me', usedByLegan: false,
-        excerpt: ['Item\tQ1\tQ2', 'Email\t12,000,000\t8,000,000', 'Webinar\t30,000,000\t0'] },
+        excerpt: ['Item\tQ1\tQ2', 'Email\t12,000,000\t8,000,000', 'Briefing\t30,000,000\t0'] },
     ] }),
     projectUploads: [
       { id: 'up-err', fileId: 'f-x', project: 'q1-launch', name: 'Recording.mov', kind: null, size: 82000000, progress: 0, error: 'This file type isn’t supported' },
