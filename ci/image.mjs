@@ -129,6 +129,14 @@ async function main() {
     return 'PID 1 is node src/main.ts as uid 1000, /data/files writable'
   })
 
+  await step('deck engine', () => {
+    const made = docker(['exec', '-i', '--user', 'node', app, 'node', '--input-type=module', '-'], { input: readFileSync(join(import.meta.dirname, 'image-deck.mjs'), 'utf8') })
+    const { closed, ...result } = JSON.parse(made.out.split('\n').at(-1))
+    assert.deepEqual(result, { picture: true, missed: null, title: 'Doanh thu tăng đều', chart: [158.5, 176.4], pptx: 'PK\u0003\u0004', pdf: '%PDF' })
+    assert.equal(closed?.reason, 'closed')
+    return `a slide with a chart, seen, as PowerPoint and PDF, ${closed.peakMb} MB at most`
+  })
+
   await step('smoke through the Worker', async () => {
     const backend = `http://127.0.0.1:${port}`
     const site = await startSite({ backendOrigin: backend, edgeSecret })

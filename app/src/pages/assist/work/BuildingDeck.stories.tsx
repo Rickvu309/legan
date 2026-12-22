@@ -1,10 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentRun, AgentSession, SessionActivity } from '../../../../../shared/index.ts'
+import type { AgentRun, AgentSession, PaintedDeck, SessionActivity } from '../../../../../shared/index.ts'
 import { update } from '../../../lib/store.ts'
 import { scriptLive } from '../../../lib/remote/testing/liveScript.ts'
 import { page, pageParameters } from '../../StoryPage.tsx'
-import { addPaintedDeck, paintedSample, paintedVersion, serve } from '../../../lib/remote/testing/paintedDeck.ts'
+import { addPaintedDeck, loadDemoDeck, paintedSample, paintedVersion, serve } from '../../../lib/remote/testing/paintedDeck.ts'
 
 export default {
   title: 'Pages/Deck being made',
@@ -19,8 +19,9 @@ const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOStri
 
 let ready = 0
 let failing = false
+let nine: PaintedDeck | null = null
 
-const deckRun = (name: string, { had = 0, planned = false }: { had?: number; planned?: boolean } = {}) => {
+const deckRun = (name: string, { had = 0, planned = false, held = 0 }: { had?: number; planned?: boolean; held?: number } = {}) => {
   const session = 'story-' + name, run = 'run-' + name, id = 'deck-' + run
   const step = (n: number): SessionActivity => ({ id: `${run}:s${n}`, runId: run, at: ago(60 - n), type: 'action', action: { tool: 'mcp__legan__airdesign_execute', label: `Made slide ${n}`, detail: '', state: 'done' } })
   const prompt: SessionActivity = { id: run + '-ask', runId: run, at: ago(60), type: 'prompt', body: 'Make a short board deck from the Q3 files.' }
@@ -49,7 +50,7 @@ const deckRun = (name: string, { had = 0, planned = false }: { had?: number; pla
     },
     story: page('/workbench/' + session, {
       setup: () => {
-        ready = 0
+        ready = held
         failing = false
         if (had) addPaintedDeck(id)
         scriptLive({ api: { runs: { events: async () => ({ events: [], lastSeq: 0 }) } } })
@@ -58,14 +59,15 @@ const deckRun = (name: string, { had = 0, planned = false }: { had?: number; pla
           agentRuns: [{ id: run, session, state: 'running', agent: 'claude', events: 0, ...(had && { document: id }) } as AgentRun],
           agentSessions: [{
             id: session, issue: null, document: had ? id : null, ...(had && { documents: [id] }), project: 'q1-launch', title: 'Q3 board deck', creator: s.session.me, createdAt: ago(60), seenAt: ago(1),
-            agent: 'claude', sessionId: null, plan: null, folder: 'work-' + name, activities: [prompt], runs: [{ id: run, state: 'running', startedAt: ago(60), agent: 'claude', model: 'sonnet' }],
+            agent: 'claude', sessionId: null, plan: null, folder: 'work-' + name, activities: [prompt, ...Array.from({ length: held }, (_, i) => step(i + 1))], runs: [{ id: run, state: 'running', startedAt: ago(60), agent: 'claude', model: 'sonnet' }],
           } satisfies AgentSession, ...s.agentSessions],
         }))
       },
-      beforeEach: () => {
+      beforeEach: async () => {
+        nine = held ? await loadDemoDeck() : null
         localStorage.removeItem('legan.split.work-session')
         const server = serve({
-          [`/decks/runs/${run}`]: () => (failing ? { status: 503, body: { error: { code: 'unavailable', message: 'Try again.' } } } : ready ? { body: { ...paintedSample, rev: ready, slides: planned ? paintedSample.slides.map((slide, i) => ({ ...slide, ready: i < ready })) : paintedSample.slides.slice(0, ready) } } : { status: 404 }),
+          [`/decks/runs/${run}`]: () => (failing ? { status: 503, body: { error: { code: 'unavailable', message: 'Try again.' } } } : ready ? { body: { ...paintedSample, rev: ready, slides: planned ? (nine ?? paintedSample).slides.map((slide, i) => ({ ...slide, ready: i < ready })) : paintedSample.slides.slice(0, ready) } } : { status: 404 }),
           [`/documents/${id}/slides`]: () => ({ body: had ? { ...paintedSample, slides: paintedSample.slides.slice(0, had) } : paintedSample, wait: new Promise(done => setTimeout(done, 300)) }),
         })
         return server.restore
@@ -109,6 +111,8 @@ export const PlannedFirst: Story = {
     await expect(pane.getByText('Legan is making this deck. 3 of 4 slides are ready.')).toBeInTheDocument()
   },
 }
+
+export const PlannedHeld: Story = deckRun('deck-planned-held', { planned: true, held: 3 }).story
 
 const flaky = deckRun('deck-flaky')
 
