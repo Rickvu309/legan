@@ -4,6 +4,7 @@ import { HttpError, parseId, type AccountId, type Env, type FileId, type Machine
 import type { AgentAccount, TargetAnswer, TargetAsk, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import { identity } from '../identity/index.ts'
 import { workspace, type WorkspaceRecord } from '../workspace/index.ts'
+import { createAccounts, type AccountNow } from './accounts.ts'
 import { targetFor, workTargets } from './availability.ts'
 import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
 import { isBehind, LATEST_RUNNER_VERSION } from './install.ts'
@@ -54,6 +55,7 @@ export type MachinesHandle = {
   mayClaim(tx: Tx, machineId: MachineId): Promise<boolean>
   target(tx: Tx, accountId: AccountId, ask: TargetAsk): Promise<TargetAnswer>
   onChange(handler: ChangeHandler): void
+  account(tx: Tx, owner: AccountId, id: string): Promise<AccountNow | null>
   sweep(): Promise<number>
 }
 
@@ -81,8 +83,6 @@ const unauthorized = () => new HttpError(401, 'device_unauthorized', 'This compu
 
 const accountOf = ({ id, data, deleted }: WorkspaceRecord<'agentAccounts'>): AgentAccount | null => (data && !deleted ? { ...data, id } : null)
 
-const PARTS: ReadonlyArray<(context: PartContext) => Part> = []
-
 export const machines: Module<MachinesHandle> = {
   name: 'machines',
   migrations: new URL('./migrations/', import.meta.url),
@@ -100,7 +100,9 @@ export const machines: Module<MachinesHandle> = {
       requireMachine,
       computer: (accountId, machineId) => store.get(accountId, machineId),
     }
-    const parts = PARTS.map(create => create(context))
+    const signIns = createAccounts(context)
+    const parts: Part[] = [signIns.part]
+    const sweep = async () => (await mirror.sweep()) + (await signIns.sweep())
     const store = createStore(
       platform,
       mirror,
@@ -113,7 +115,7 @@ export const machines: Module<MachinesHandle> = {
       },
     )
     platform.every(SWEEP_EVERY_MS, () => {
-      mirror.sweep().catch(error => platform.log.warn('machines.sweep_failed', { error }))
+      sweep().catch(error => platform.log.warn('machines.sweep_failed', { error }))
     })
     const held = new Map<MachineId, Set<AbortController>>()
     let handler: PollHandler | null = null
@@ -200,7 +202,8 @@ export const machines: Module<MachinesHandle> = {
       list: accountId => store.list(accountId),
       get: (accountId, machineId) => store.get(accountId, machineId),
       createPairingCode: accountId => store.createPairingCode(accountId),
-      sweep: () => mirror.sweep(),
+      account: signIns.now,
+      sweep,
       setPaused: (accountId, machineId, paused) => store.setPaused(accountId, machineId, paused),
       mayClaim: (tx, machineId) => store.mayClaim(tx, machineId),
       async target(tx, accountId, ask) {

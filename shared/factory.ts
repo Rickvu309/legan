@@ -314,6 +314,7 @@ export type AgentAccount = {
   method: string
   plan: string | null
   label: string
+  person?: string | null
   state: AgentAccountState
   connectedAt: string | null
   checkedAt: string | null
