@@ -20,6 +20,7 @@ const Table = z.strictObject({
   type: z.literal('table'),
   id,
   rows: z.array(z.array(text).min(1).max(LIMITS.tableColumns)).min(1).max(LIMITS.tableRows),
+  cellHtml: z.array(z.array(text.nullable()).max(LIMITS.tableColumns)).max(LIMITS.tableRows).optional(),
   text: z.literal('').optional(),
   by,
 })

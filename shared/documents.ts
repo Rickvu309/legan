@@ -11,7 +11,7 @@ export type CheckBlock = BlockBase & InlineText & { type: 'check'; done: boolean
 export type QuoteBlock = BlockBase & InlineText & { type: 'quote' }
 export type CalloutBlock = BlockBase & InlineText & { type: 'callout' }
 export type CodeBlock = BlockBase & { type: 'code'; text: string }
-export type TableBlock = BlockBase & { type: 'table'; rows: string[][]; text?: '' }
+export type TableBlock = BlockBase & { type: 'table'; rows: string[][]; cellHtml?: (string | null)[][]; text?: '' }
 export type IssueLinkBlock = BlockBase & { type: 'issue'; ref: string }
 export type DocLinkBlock = BlockBase & { type: 'doc'; ref: string }
 

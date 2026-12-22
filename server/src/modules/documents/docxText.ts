@@ -121,3 +121,11 @@ export const keepsTogether = (rows: string[][]): boolean => rows.length <= KEPT_
 const LED_INTO = new Set(['table', 'li', 'ol', 'check', 'quote', 'code'])
 
 export const leadsInto = (block: AnyBlock, next: AnyBlock | undefined): boolean => block.type === 'p' && !!block.text?.trim() && LED_INTO.has(next?.type ?? '')
+
+export type FormattedTable = { rows: string[][]; cellHtml?: (string | null)[][] | undefined }
+
+export function cellHtmlOf(table: FormattedTable): (row: number, column: number) => string | undefined {
+  const { rows, cellHtml } = table
+  const fits = !!cellHtml && cellHtml.length <= rows.length && cellHtml.every((cells, r) => cells.length <= (rows[r]?.length ?? 0))
+  return (row, column) => (fits ? cellHtml[row]?.[column] ?? undefined : undefined)
+}
