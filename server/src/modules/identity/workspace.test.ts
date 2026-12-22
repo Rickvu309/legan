@@ -273,8 +273,26 @@ test('the identity handle gives other modules the account with its own workspace
 
 const migrations = new URL('./migrations/', import.meta.url)
 const releaseReserved = readFileSync(new URL('003_reserved_addresses.sql', migrations), 'utf8')
+const releaseFactory = readFileSync(new URL('004_factory_addresses.sql', migrations), 'utf8')
 const holders = async (slugs: string[]) =>
   (await platform.db.query<{ slug: string }>(`select slug from identity_slugs where slug = any($1) order by slug`, [slugs])).rows.map(row => row.slug)
+
+test('a workspace that already uses a factory address moves to a free one and keeps its name, twice over', async () => {
+  const held = await signIn()
+  const neighbour = await signIn()
+  assert.equal((await create(held.headers, { name: 'Held Orders' })).status, 201)
+  assert.equal((await create(neighbour.headers, { name: 'Order Two', slug: 'work-order2' })).status, 201)
+  await platform.db.query(`update identity_workspaces set slug = 'work-order' where account_id = $1`, [held.accountId])
+  await platform.db.query(`insert into identity_slugs (slug, account_id, created_at) values ('work-order', $1, now())`, [held.accountId])
+
+  await platform.db.query(releaseFactory)
+  await platform.db.query(releaseFactory)
+
+  assert.deepEqual((await session(held.headers)).workspace, { slug: 'work-order3', name: 'Held Orders' })
+  assert.deepEqual((await session(neighbour.headers)).workspace, { slug: 'work-order2', name: 'Order Two' })
+  assert.deepEqual(await holders(['work-order', 'work-order3']), ['work-order3'])
+  for (const slug of ['requirement', 'blueprint', 'work-order']) assert.equal((await change(held.headers, { slug })).status, 400, slug)
+})
 
 test('a first workspace named like a page is refused as reserved, with a free suggestion that works', async () => {
   for (const [name, expected] of [['Settings', 'settings-2'], ['Inbox', 'inbox-2'], ['Design', 'design-2']] as const) {
