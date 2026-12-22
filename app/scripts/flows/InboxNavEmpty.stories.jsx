@@ -27,7 +27,7 @@ export const EmptyInboxSaysWhatArrives = {
     const [box] = await emptiesIn(pane)
     await expect(box.textContent).toMatch(/Legan/)
     await expect(box.textContent).not.toContain('No notification selected')
-    await expect(box.querySelector('.empty-art')).toBeNull()
+    await expect(within(box).getByRole('img', { name: 'Empty inbox tray' })).toBeVisible()
     await expect(within(box).getByRole('button', { name: 'New chat' })).toBeVisible()
     const list = canvasElement.querySelector('.in-side')
     await expect([...list.querySelectorAll('.in-list-empty')].filter(e => e.checkVisibility())).toHaveLength(0)

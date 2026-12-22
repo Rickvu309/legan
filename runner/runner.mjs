@@ -4,7 +4,7 @@ import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, invalidRun, probeAgents, questionOf, quiet, withModels } from './agents.mjs'
-import { changedFiles, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
+import { CHECK_FILE, changedFiles, copyDraft, forgetCheck, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
 import { alive } from './home.mjs'
 import { WINDOWS, endTree, killTree, launch } from './launch.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
@@ -12,6 +12,8 @@ import { UNSETTLED, transition } from './run-machine.mjs'
 const ENDS = new Set(['question', 'failed', 'stopped'])
 const TERMINAL = new Set(['done', 'failed'])
 const BATCH = 100
+const CHECKING = 'Checking the report against your files'
+const NOT_SENT = 'The check of the report took too long, and the report could not be sent.'
 const GAP_STATUSES = new Set([502, 503, 504])
 
 async function commandLineOf(pid) {
@@ -23,7 +25,7 @@ async function commandLineOf(pid) {
 export function createRunner({
   home, api, commands = { claude: 'claude', codex: 'codex' }, log = line => console.log(line),
   killGraceMs = 3000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, clock = Date.now,
-  probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, modelListMs, compactBytes = 1 << 20, version, saveDelayMs = 250, transfers = 4,
+  probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, modelListMs, compactBytes = 1 << 20, version, saveDelayMs = 250, transfers = 4, checkMs = 3 * 60 * 1000, draftWaitMs = 2000,
 } = {}) {
   const state = home.readState()
   state.folders ??= {}
@@ -267,6 +269,7 @@ export function createRunner({
       if (run.state === 'preparing') dispatch(run, { type: 'fail', error: `Couldn't get the input files: ${error.message}` })
       return
     }
+    await forgetCheck(run.cwd).catch(error => log(`run ${run.id}: ${error.message}`))
     if (run.state === 'preparing') spawnAgent(run)
   }
 
@@ -293,9 +296,13 @@ export function createRunner({
         if (TERMINAL.has(event.type)) {
           if (!outcome && event.costUsd !== undefined) run.spent = { costUsd: event.costUsd, ...(event.type === 'done' && { finished: true }) }
           outcome ??= event
+          if (outcome.type === 'done' && !run.overdue) clearTimeout(run.checkTimer)
           if (outcome.type === 'done' && !questionOf(outcome.text) && run.agent === 'claude' && run.state === 'running') run.early ??= uploadEarly(run)
         }
-        else emit(run, named(event))
+        else {
+          const shown = watchCheck(run, named(event))
+          if (shown) emit(run, shown)
+        }
       }
     })
     child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-2000) })
@@ -303,21 +310,58 @@ export function createRunner({
     child.stdin.on('error', () => {})
     child.stdin.end(run.prompt)
     child.on('close', code => {
+      if (!run.check || (outcome?.type === 'done' && !run.overdue && run.state === 'running')) return closed(code)
+      void Promise.race([run.check, ...(run.state === 'stopping' ? [sleep(draftWaitMs)] : [])]).then(() => closed(code))
+    })
+    function closed(code) {
+      clearTimeout(run.checkTimer)
       if (lifetime.signal.aborted) return
-      if (run.state === 'stopping') return dispatch(run, { type: 'closed' })
+      if (run.state === 'stopping') {
+        run.work.abort()
+        return dispatch(run, { type: 'closed' })
+      }
       if (run.state !== 'running') return
-      if (outcome?.type === 'done') {
+      if (outcome?.type === 'done' && !run.overdue) {
         const question = questionOf(outcome.text)
         if (question) return dispatch(run, { type: 'ended', event: { type: 'question', text: question } })
         run.outcome = outcome
         return dispatch(run, { type: 'finished' })
       }
       const error = outcome?.error ?? (stderr.trim().split('\n').at(-1) || `${name} exited with code ${code} before it finished.`)
-      dispatch(run, { type: 'ended', event: { ...outcome, type: 'failed', error } })
-    })
+      if (run.draft) return deliverDraft(run, outcome?.costUsd)
+      dispatch(run, { type: 'ended', event: { ...outcome, type: 'failed', error: run.overdue ? NOT_SENT : error } })
+    }
   }
 
-  const sendFile = (run, file) => api.artifact(run.id, run.leaseToken, file.path, file.full, file.sha, AbortSignal.any([run.work.signal, lifetime.signal]))
+  function watchCheck(run, event) {
+    if (event.type === 'step' && event.label.endsWith(CHECK_FILE)) run.checkStep = event.id
+    if (!run.checkStep || event.id !== run.checkStep) return event
+    if (event.type === 'writeDelta') return null
+    if (event.type === 'stepDone' && event.ok) run.check ??= beginCheck(run)
+    return { ...event, label: CHECKING, detail: '' }
+  }
+
+  async function beginCheck(run) {
+    run.checkTimer = setTimeout(() => {
+      if (run.state !== 'running') return
+      log(`run ${run.id}: the check took over ${Math.round(checkMs / 1000)} s, so the report goes out as it was.`)
+      run.overdue = true
+      kill(run)
+    }, checkMs)
+    try {
+      const { reply, ...copy } = await copyDraft(run.cwd)
+      const { fileId } = await retrying(run, () => sendFile(run, copy, true))
+      run.draft = { fileId, reply }
+    } catch (error) {
+      if (run.work.signal.aborted) return
+      if (error instanceof Revoked || error instanceof LeaseLost) return handleError(run, error)
+      log(`run ${run.id}: couldn't keep the draft: ${error.message}`)
+    }
+  }
+
+  const deliverDraft = (run, costUsd) => dispatch(run, { type: 'ended', event: { type: 'done', text: run.draft.reply, files: [run.draft.fileId], unchecked: true, ...(costUsd !== undefined && { costUsd }) } })
+
+  const sendFile = (run, file, draft) => api.artifact(run.id, run.leaseToken, file.path, file.full, file.sha, AbortSignal.any([run.work.signal, lifetime.signal]), draft)
 
   async function uploadEarly(run) {
     const sent = new Map()

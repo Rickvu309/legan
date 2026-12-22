@@ -1567,7 +1567,7 @@ test('the prompt rules provider learns the run id before the run is saved, and t
     return run.issueId ? { instructions: 'The document is report.md.', inputs: [{ fileId: doc.id, path: 'report.md', sha256: 'f'.repeat(64), size: 1 }] } : null
   })
   const run = await s.start(accountId, { requestId: 'req-rules', sessionId: 'ses-rules', issueId: 'MKT-1' })
-  assert.deepEqual(seen, [{ runId: run.id, sessionId: 'ses-rules', requestId: 'req-rules', issueId: 'MKT-1', documentId: null }])
+  assert.deepEqual(seen, [{ runId: run.id, sessionId: 'ses-rules', requestId: 'req-rules', issueId: 'MKT-1', documentId: null, hasSources: false }])
   const [spec] = await s.claim(token)
   assert.deepEqual(spec?.inputs.map(i => [i.path, i.fileId, i.sha256, i.size]), [['report.md', doc.id, doc.sha256, doc.size]])
   const head = spec?.prompt.split('---')[0] ?? ''
@@ -1577,6 +1577,29 @@ test('the prompt rules provider learns the run id before the run is saved, and t
   const [other] = await s.claim(token, [spec?.id ?? ''])
   assert.equal(other?.id, plain.id)
   assert.deepEqual(other?.inputs, [])
+})
+
+test('the check rules reach only a Claude Code run that a new enough runner claims, and never stay in its prompt', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  s.runs.promptRules(async () => ({ instructions: 'Write report.md.', check: 'CHECK THE REPORT' }))
+  const claimAs = async (version: string | null) => {
+    const res = await s.request('POST', '/api/runner/poll', { token, body: { agents: [CLAUDE], running: [], ...(version && { version }) } })
+    return ((await res.json()) as { commands: RunnerCommand[] }).commands.flatMap(c => (c.type === 'run' ? [c.run.prompt] : []))
+  }
+  const run = await s.start(accountId, { sessionId: 'ses-gate' })
+  assert.match((await claimAs('0.2.14'))[0] ?? '', /Write report\.md\.[\s\S]*\nCHECK THE REPORT\n\n---\n\n/)
+  s.platform.clock.advance(61_000)
+  await s.runs.sweep()
+  assert.equal((await s.runs.get(accountId, run.id))?.state, 'queued')
+  const [second] = await claimAs('0.2.13')
+  assert.match(second ?? '', /Write report\.md\./)
+  assert.doesNotMatch(second ?? '', /CHECK THE REPORT/)
+  for (const [version, asked] of [[null, false], ['0.2.9', false], ['0.3.0', true], ['1.0.0', true]] as const) {
+    await s.start(accountId)
+    assert.equal((await claimAs(version))[0]?.includes('CHECK THE REPORT'), asked, String(version))
+  }
 })
 
 const session = (id: string, issue: string, createdAt: string, list: unknown[]) =>

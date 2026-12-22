@@ -6,7 +6,7 @@ export const STATUSES = [
   { id: 'todo', label: 'Todo', icon: 'statusTodo', color: 'var(--status-todo)' },
   { id: 'in-progress', label: 'In Progress', icon: 'statusInProgress', color: 'var(--pending)' },
   { id: 'in-review', label: 'In Review', icon: 'statusInReview', color: 'var(--review)' },
-  { id: 'done', label: 'Done', icon: 'statusDone', color: 'var(--accent)' },
+  { id: 'done', label: 'Done', icon: 'statusDone', color: 'var(--accent-dot)' },
   { id: 'canceled', label: 'Canceled', icon: 'statusCanceled', color: 'var(--status)' },
 ] as const
 

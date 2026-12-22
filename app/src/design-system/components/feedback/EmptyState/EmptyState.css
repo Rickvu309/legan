@@ -35,7 +35,9 @@
 .empty-inline-acts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .empty-illus { --empty-illus-1: var(--body); --empty-illus-3: color-mix(in srgb, var(--muted) 45%, var(--field)); --empty-illus-4: var(--field); display: block; flex: none; overflow: visible; color: var(--muted); }
 .empty-illus-f { fill: var(--panel); }
-.empty-illus-brand { fill: var(--accent-tint); stroke: var(--mark); }
+.empty-illus-brand { fill: var(--accent-tint); stroke: var(--accent-dot); }
+.empty-illus-s5 { stroke: var(--accent-dot); }
+.empty-illus-k5 { fill: var(--accent-dot); }
 .empty-illus-s1 { stroke: var(--empty-illus-1); }
 .empty-illus-s2 { stroke: currentColor; }
 .empty-illus-s3 { stroke: var(--empty-illus-3); }

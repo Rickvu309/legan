@@ -131,6 +131,7 @@ export type SessionRun = {
   interrupted?: true
   saving?: true
   notKept?: true
+  unchecked?: true
   tokens?: unknown
 }
 
@@ -196,6 +197,7 @@ export type AgentRun = {
   endedAt: string | null
   saving: boolean
   notKept: boolean
+  unchecked?: boolean
 }
 
 export type LocalAgentCheck = {

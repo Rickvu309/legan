@@ -50,7 +50,7 @@ function SwitchDialog({ close }: { close: () => void }) {
         <div className="ws-sw-list" role="listbox" aria-label="Workspaces">
           {list.map(w => (
             <button key={w.id} role="option" aria-selected={selected === w.id} className={'ws-sw-row' + (selected === w.id ? ' selected' : '')} onFocus={() => setSel(w.id)} onClick={() => setSel(w.id)} onDoubleClick={() => w.id !== cur && open(w.id)}>
-              <span className="ws-sw-av">{w.initials}</span>
+              <WorkspaceAvatar size={32} label={w.initials} color={w.color} />
               <span className="wx-t"><b>{w.name}</b><small>{note(w)}</small></span>
               {w.id === cur && <Icon name="checkSel" />}
             </button>
@@ -93,7 +93,7 @@ function WorkspaceMenu({ popover }: { popover: Popover }) {
       id: 'switch', label: 'Switch workspace', shortcut: 'O then W', submenuWidth: 220,
       submenu: [
         ...list.map(w => ({
-          id: w.id, label: w.name, searchText: w.name, iconNode: <WorkspaceAvatar size={16} label={w.initials} />,
+          id: w.id, label: w.name, searchText: w.name, iconNode: <WorkspaceAvatar size={16} label={w.initials} color={w.color} />,
           checked: w.id === cur, radio: true, onSelect: () => { if (w.id !== cur) switchWorkspace(w.id) },
         })),
         { separator: true },

@@ -29,6 +29,17 @@ const out = m => console.log(JSON.stringify(m))
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', () => {
   out({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-0000000000d0', model: 'claude-haiku-5-5' })
+  if (prompt.includes('[check]')) {
+    const use = (id, file) => {
+      out({ type: 'assistant', message: { model: 'claude-haiku-5-5', content: [{ type: 'tool_use', id, name: 'Write', input: { file_path: process.cwd() + '/' + file, content: 'x' } }] } })
+      out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } })
+    }
+    fs.writeFileSync('report.md', '# Khảo sát giá\\n\\nGiá thuê tăng 5%.\\n'); use('w1', 'report.md')
+    fs.writeFileSync('.legan-check.md', 'Báo cáo đã xong, chưa đối chiếu hết.\\n'); use('c1', '.legan-check.md')
+    setTimeout(() => fs.writeFileSync('report.md', '# Khảo sát'), 700)
+    setInterval(() => {}, 1000)
+    return
+  }
   const fresh = prompt.includes('save it as report.md in this folder') && !fs.existsSync('report.md')
   if (fresh) fs.writeFileSync('report.md', '# Thị trường văn phòng\\n\\nGiá thuê tăng.\\n')
   const ok = !fresh && prompt.includes('report.md in this folder') && fs.existsSync('report.md')
@@ -153,4 +164,19 @@ test('the real runner edits report.md for a document and the result lands in the
   assert.deepEqual(((edited?.data?.['body'] ?? []) as Array<{ type: string }>).map(b => b.type), ['p', 'h', 'table'])
   const workHistory = (await (await app.request(`/api/documents/${made}/versions`, { headers: browser.headers })).json()) as { versions: VersionSummary[] }
   assert.deepEqual(workHistory.versions.map(v => [v.n, v.reason, v.run]), [[2, 'agent', again.id], [1, 'agent', typed.id]])
+
+  const checked = await handles.runs.start(accountId, { sessionId: 'ses-check', agent: 'claude', message: 'Viết báo cáo [check]' })
+  await until(async () => ((await handles.runs.events(accountId, checked.id))?.events ?? []).some(e => e['label'] === 'Checking the report against your files' && e.type === 'stepDone'), 'the check to start')
+  await new Promise(resolve => setTimeout(resolve, 1500))
+  await handles.runs.stop(accountId, checked.id)
+  const madeId = `doc-${checked.id}`
+  await until(async () => {
+    await platform.outbox.drain()
+    return !!(await handles.records.get(accountId, 'documents', madeId))?.data
+  }, 'the stopped run’s document')
+  const ended = await handles.runs.get(accountId, checked.id)
+  assert.deepEqual([ended?.state, ended?.unchecked], ['stopped', true])
+  const kept = (await handles.records.get(accountId, 'documents', madeId))?.data
+  assert.equal(kept?.['title'], 'Khảo sát giá')
+  assert.match(JSON.stringify(kept?.['body']), /Giá thuê tăng 5%\./)
 })
