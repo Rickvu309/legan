@@ -5,26 +5,33 @@ import { withMinimum } from './minimum.ts'
 export const MAX_REPOS = 100
 const MAX_CHECKS = 20
 
-const text = (max: number) => z.string().trim().min(1).max(max)
+const MAX_REPOS_BYTES = 100_000
+const UNREADABLE = /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u
+
+const readable = (value: string): boolean => value.isWellFormed() && !UNREADABLE.test(value)
+export const text = (max: number): z.ZodType<string> => z.string().trim().min(1).max(max).refine(readable, 'No control characters.')
 
 const agentSchema = z.object({
   id: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
   name: text(80),
   version: text(40),
   model: z.string().max(64).nullable().optional().transform(value => value ?? null),
-  problem: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/).optional(),
+  problem: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/).transform(word => word in {} ? 'unknown' : word).optional(),
   models: z.array(z.string().regex(/^[a-z0-9][a-z0-9._:-]{0,63}$/i)).max(50).optional().catch(undefined),
 }).transform(({ models, ...agent }) => withMinimum({ ...agent, ...(models?.length && { models }) }))
 
 const repoKey = z.string().max(200).regex(/^[a-z0-9][a-z0-9.-]*(:\d{1,5})?(\/[\w~-][\w.~-]*)+$/i)
 
+const checkSchema = z.object({ name: text(80), command: text(500), online: z.boolean().optional().catch(undefined) })
+  .transform(({ online, ...check }) => ({ ...check, ...(online !== undefined && { online }) }))
+
 const repoSchema = z.object({
   key: repoKey,
   name: text(100),
-  defaultBranch: z.string().max(200).regex(/^[^\s\p{Cc}]+$/u).nullable().optional().transform(value => value ?? null),
+  defaultBranch: z.string().max(200).regex(/^\S+$/).refine(readable).nullable().optional().transform(value => value ?? null),
   host: z.enum(['github', 'other']).catch('other'),
-  checks: z.array(z.object({ name: text(80), command: text(500) })).max(MAX_CHECKS).optional().transform(value => value ?? []),
-  problem: z.string().optional().transform(value => value?.trim().slice(0, 300)),
+  checks: z.array(checkSchema).max(MAX_CHECKS).optional().transform(value => value ?? []),
+  problem: z.string().optional().transform(value => value === undefined ? undefined : readable(value) ? value.trim().slice(0, 300) || 'Something is wrong with it.' : 'Something is wrong with it.'),
 }).transform(({ problem, ...repo }): MachineRepository => ({ ...repo, ...(problem && { problem }) }))
 
 function readableRepos(value: unknown): MachineRepository[] | null {
@@ -34,7 +41,8 @@ function readableRepos(value: unknown): MachineRepository[] | null {
     const repo = repoSchema.safeParse(item)
     if (repo.success && !found.has(repo.data.key)) found.set(repo.data.key, repo.data)
   }
-  return [...found.values()]
+  let bytes = 0
+  return [...found.values()].filter(repo => (bytes += Buffer.byteLength(JSON.stringify(repo))) <= MAX_REPOS_BYTES)
 }
 
 const TAILNET = /^(100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}|\[fd7a:115c:a1e0:[0-9a-f:]{1,40}\]):\d{1,5}$/i

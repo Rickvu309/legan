@@ -1,0 +1,68 @@
+import type { AgentAccount, Computer, MachineRepository } from '../../../../shared/index.ts'
+import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.ts'
+
+export const COMPUTERS_PATH = '/settings/agents/computer'
+export const computerPath = (id: string): string => `/settings/computer/${encodeURIComponent(id)}`
+
+const AGENT_PROBLEM: Record<string, string> = { signed_out: 'Not signed in', sandbox: 'Can’t start', missing: 'Not installed', outdated: 'Needs an update' }
+
+export const problemWords = (problem: string): string => Object.hasOwn(AGENT_PROBLEM, problem) ? AGENT_PROBLEM[problem]! : 'Not ready'
+
+export const isWindows = (computer: Pick<Computer, 'os'>): boolean => /^windows/i.test(computer.os)
+
+export const problemOf = (computer: Partial<Pick<Computer, 'agents'>>, id: string): string | null => {
+  const agent = computer.agents?.find(a => a.id === id)
+  return agent ? agent.problem ?? null : 'missing'
+}
+
+const readyIds = (computer: Computer) => AGENT_IDS.filter(id => !problemOf(computer, id))
+
+type Mark = { tone: 'review' | 'pending' | 'neutral'; label: string }
+
+export function computerMark(computer: Computer): Mark {
+  if (computer.status !== 'online') return { tone: 'neutral', label: 'Offline' }
+  if (computer.pausedAt) return { tone: 'neutral', label: 'Paused' }
+  if (!readyIds(computer).length) return { tone: 'pending', label: 'Not ready' }
+  return { tone: 'review', label: 'Online' }
+}
+
+const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+function agentWords(computer: Computer): string {
+  const ready = readyIds(computer).map(id => AGENTS[id].label)
+  const rest = AGENT_IDS.flatMap(id => {
+    const problem = problemOf(computer, id)
+    return problem ? [`${AGENTS[id].label} ${problemWords(problem).toLowerCase()}`] : []
+  })
+  return [...(ready.length ? [`${ready.join(' and ')} ready`] : []), ...rest].join(', ')
+}
+
+function buildWords(computer: Computer, accounts: readonly AgentAccount[]): string {
+  if (!computer.repos) return 'needs a Legan update before it can build'
+  const connected = accounts.filter(a => a.machine === computer.id && a.state === 'ready').length
+  return [
+    computer.repos.length ? counted(computer.repos.length, 'repository', 'repositories') : 'no repositories yet',
+    connected ? `${counted(connected, 'account', 'accounts')} connected` : 'no account connected',
+    ...(computer.commands === false ? ['can’t run commands'] : []),
+  ].join(', ')
+}
+
+export function computerLine(computer: Computer, { seen, builds, accounts = [] }: { seen: string; builds: boolean; accounts?: readonly AgentAccount[] | undefined }): string {
+  if (!computer.lastSeenAt) return 'Not connected yet'
+  if (computer.status !== 'online') return computer.pausedAt ? `Paused. Last seen ${seen}.` : `Last seen ${seen}. Wake it, or start Legan on it again.`
+  if (computer.pausedAt) return 'Paused. Running work finishes. Nothing new starts here.'
+  if (!builds || !readyIds(computer).length) return `${computer.os}, ${agentWords(computer)}`
+  if (isWindows(computer)) return `${computer.os}. Writes documents. Can’t build work orders on Windows yet.`
+  return `${computer.os}, ${buildWords(computer, accounts)}`
+}
+
+export const repositoryName = (repo: Pick<MachineRepository, 'key'>): string => repo.key.replace(/^github\.com\//, '')
+
+export const checkWords = (checks: MachineRepository['checks']): string => checks.length
+  ? `Checks: ${checks.map(check => check.online ? `${check.name} (uses the internet)` : check.name).join(', ')}`
+  : 'No checks yet, so a review shows none.'
+
+export const givenName = (repo: Pick<MachineRepository, 'key' | 'name'>): string | null =>
+  repo.name === repositoryName(repo) || repo.key.endsWith('/' + repo.name) ? null : repo.name
+
+export const problemsFirst = (repos: readonly MachineRepository[]): MachineRepository[] => [...repos].sort((a, b) => Number(!!b.problem) - Number(!!a.problem))

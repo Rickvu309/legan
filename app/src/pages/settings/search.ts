@@ -18,6 +18,6 @@ export const ROWS = {
   preferences: ['Default home view', 'Display names', 'First day of the week', 'Time format', 'Language', 'Show sources beside drafts'],
   appearance: ['App sidebar', 'Use pointer cursors', 'Interface theme'],
   notifications: ['Draft ready for review', 'Agent needs input', 'Connection lost', 'Email sent', 'Assigned to me', 'Mentions', 'Digest'],
-  computer: ['Add computer', 'Remove computer', 'Default agent', 'Claude Code', 'Codex', 'Model', 'Read and write files', 'Search the web', 'Run shell commands', 'Legan worker on this computer'],
+  computer: ['Add computer', 'Remove computer', 'Default agent', 'Claude Code', 'Codex', 'Model', 'Read and write files', 'Search the web', 'Run commands for work orders', 'Run commands for documents and chats', 'Change your own working folder', 'Take new work', 'Default computer', 'Repositories', 'Use its accounts from your other computers', 'Legan worker on this computer'],
   account: ['Profile picture', 'Full name', 'Username', 'Workspace access', 'Sessions'],
 }

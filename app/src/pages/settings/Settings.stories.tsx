@@ -164,7 +164,8 @@ export const SettingsComputerNoWorker: Story = { ...page('/settings/agents/compu
 
 const seen = '2027-01-15T09:12:00.000Z'
 const STUDIO: Computer = {
-  id: 'mach_studio', name: 'Studio Mac', os: 'macOS 15.2', status: 'online', lastSeenAt: seen, runnerVersion: '0.2.0', updateAvailable: false,
+  id: 'mach_studio', name: 'Studio Mac', os: 'macOS 15.2', status: 'online', lastSeenAt: seen, runnerVersion: '0.3.0', updateAvailable: false,
+  repos: [{ key: 'github.com/kestrel/client-portal', name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [{ name: 'npm test', command: 'npm test' }] }], commands: true, proxy: null,
   agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.4', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }],
 }
 const THINKPAD: Computer = {
@@ -190,14 +191,11 @@ export const SettingsComputers: Story = {
     await expect(c.getByText('New work uses these unless you pick others when you start it.')).toBeVisible()
     const studio = within(c.getByText('Studio Mac').closest<HTMLElement>('.setlist-row')!)
     await expect(studio.getByText('Online')).toBeVisible()
-    await expect(studio.getByText('Claude Code is ready.')).toBeVisible()
-    await expect(studio.getByText('Codex is ready.')).toBeVisible()
+    await expect(studio.getByText('macOS 15.2, 1 repository, no account connected')).toBeVisible()
     const thinkpad = within(c.getByText('ThinkPad').closest<HTMLElement>('.setlist-row')!)
     await expect(thinkpad.getByText('Offline')).toBeVisible()
-    await expect(thinkpad.getByText('Wake it, or start Legan on it again.')).toBeVisible()
-    await userEvent.click(c.getByRole('button', { name: 'Actions for ThinkPad' }))
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Make default' }))
-    await waitFor(() => expect(getState().computer.machine).toBe('mach_thinkpad'))
+    await expect(thinkpad.getByText(/^Last seen .*\. Wake it, or start Legan on it again\.$/)).toBeVisible()
+    await expect(c.getByRole('link', { name: /^ThinkPad/ })).toHaveAttribute('href', expect.stringMatching(/\/settings\/computer\/mach_thinkpad$/))
   },
 }
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60000).toISOString()
@@ -208,8 +206,7 @@ export const SettingsComputersOffline: Story = {
     const { c } = await oneSurface(canvasElement)
     const row = within((await c.findByText('ThinkPad')).closest<HTMLElement>('.setlist-row')!)
     await expect(row.getByText('Offline')).toBeVisible()
-    await expect(row.getByText('Last seen 2 minutes ago')).toBeVisible()
-    await expect(row.getByText('Wake it, or start Legan on it again.')).toBeVisible()
+    await expect(row.getByText('Last seen 2 minutes ago. Wake it, or start Legan on it again.')).toBeVisible()
     await expect(row.queryByRole('button', { name: /Add computer/ })).toBeNull()
   },
 }
@@ -218,24 +215,24 @@ export const SettingsComputersCodexMissing: Story = {
   name: 'Computers, no computer has Codex',
   play: async ({ canvasElement }) => {
     const { c } = await oneSurface(canvasElement)
-    const row = within((await c.findByText('Studio Mac')).closest<HTMLElement>('.setlist-row')!)
-    await expect(row.getByText('Claude Code is ready.')).toBeVisible()
-    await expect(row.getByText('Codex is not installed.')).toBeVisible()
-    await expect(row.getByRole('link', { name: 'How to install Codex' })).toHaveAttribute('href', 'https://learn.chatgpt.com/docs/codex/cli')
-    await expect(c.getByText('No computer has Codex yet.')).toBeVisible()
+    await expect(await c.findByText('No computer has Codex yet.')).toBeVisible()
     await expect(c.getByRole('button', { name: /^Codex model/ }).closest('[aria-disabled="true"]')).not.toBeNull()
     await expect(c.getByRole('button', { name: /^Claude Code model/ }).closest('[aria-disabled="true"]')).toBeNull()
     await expect(c.getByRole('button', { name: /^Codex model/ })).toBeDisabled()
     await expect(c.getByRole('button', { name: /^Claude Code model/ })).toBeEnabled()
+    navigate('/settings/computer/mach_studio')
+    const codex = within(within(await c.findByRole('region', { name: 'What it can run' })).getByText('Codex', { selector: '.setlist-label' }).closest<HTMLElement>('.setlist-row')!)
+    await expect(codex.getByText('Not installed')).toBeVisible()
+    await expect(codex.getByRole('link', { name: 'How to install Codex' })).toHaveAttribute('href', 'https://learn.chatgpt.com/docs/codex/cli')
   },
 }
 export const SettingsComputersCodexOutdated: Story = {
-  ...page('/settings/agents/computer', { setup: () => update({ computers: [{ ...STUDIO, agents: [STUDIO.agents[0]!, { id: 'codex', name: 'Codex', version: '0.78.0', model: null, problem: 'outdated' }] }] }) }),
-  name: 'Computers, Codex is too old',
+  ...page('/settings/computer/mach_studio', { setup: () => update({ computers: [{ ...STUDIO, agents: [STUDIO.agents[0]!, { id: 'codex', name: 'Codex', version: '0.78.0', model: null, problem: 'outdated' }] }] }) }),
+  name: 'One computer, Codex is too old',
   play: async ({ canvasElement }) => {
     const { c } = await oneSurface(canvasElement)
-    const row = within((await c.findByText('Studio Mac')).closest<HTMLElement>('.setlist-row')!)
-    await expect(row.getByText('Claude Code is ready.')).toBeVisible()
+    const row = within((await c.findByText('Codex')).closest<HTMLElement>('.setlist-row')!)
+    await expect(row.getByText('Needs an update')).toBeVisible()
     await expect(row.getByText(/Codex needs an update\. On that computer, run:/)).toBeVisible()
     const command = row.getByRole('button', { name: 'Copy npm install -g @openai/codex@latest' })
     await expect(command).toBeVisible()
@@ -763,6 +760,7 @@ export const SettingsSubPageBackLink: Story = {
   ...page('/settings/workspace'),
   name: 'Every sub-page has one back link',
   play: async ({ canvasElement }) => {
+    update({ computers: [STUDIO] })
     const { people, teams } = getState()
     const spot = (el: Element) => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)] }
     let first: number[] | undefined, prev: Element | undefined
@@ -774,6 +772,8 @@ export const SettingsSubPageBackLink: Story = {
       ['/settings/templates/new?type=document', 'Templates', '/settings/templates?kind=document'],
       ['/settings/templates/missing', 'Templates', '/settings/templates'],
       ['/settings/connections/gmail', 'Integrations', '/settings/connections'],
+      ['/settings/computer/mach_studio', 'Computers', '/settings/agents/computer'],
+      ['/settings/computer/nobody', 'Computers', '/settings/agents/computer'],
       ['/settings/import/results', 'Import', '/settings/import'],
     ]
     for (const [path, label, to] of pages) {
