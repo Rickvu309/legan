@@ -142,6 +142,21 @@ export type SearchView = {
   filters: ListFilter[]
 }
 
+export type ListView = {
+  ordering: string
+  dir: 'asc' | 'desc'
+  props: Record<string, boolean>
+}
+
+export type ProjectsView = ListView & {
+  layout: 'list' | 'board'
+  grouping: string
+  closed: string
+  collapsed: Record<string, boolean>
+}
+
+export type ViewsView = ListView & { mine: boolean }
+
 export type IssueFilePreviewSection = { h: string; p: string }
 
 export type IssueFilePreview = { name: string; title: string; meta: string[]; sections: IssueFilePreviewSection[] }

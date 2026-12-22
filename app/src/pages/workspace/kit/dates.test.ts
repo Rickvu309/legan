@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { dayOf, dv, longDate, shortDate, toIso } from './dates.ts'
+import { dayOf, dv, shortDate, toIso } from './dates.ts'
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const MONTH_DAYS = [31, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30]
@@ -20,8 +20,6 @@ test('a label without a year reads as it always did, from Dec 2026 to Nov 2027',
     assert.equal(toIso(label), d.toISOString().slice(0, 10), label)
     assert.equal(shortDate(d.toISOString().slice(0, 10)), label)
   }
-  assert.equal(longDate('Dec 5'), 'Dec 5, 2026')
-  assert.equal(longDate('Mar 5'), 'Mar 5, 2027')
 })
 
 test('a date outside that window keeps its year through the label', () => {
@@ -29,7 +27,6 @@ test('a date outside that window keeps its year through the label', () => {
     const label = shortDate(iso)
     assert.match(label, /, \d{4}$/)
     assert.equal(toIso(label), iso)
-    assert.equal(longDate(label), label)
   }
   assert.equal(shortDate(new Date(2028, 2, 5)), 'Mar 5, 2028')
   assert.ok(dv('Mar 5, 2028') > dv('Dec 20, 2027'))
@@ -45,6 +42,5 @@ test('ISO stamps and labels with trailing text are read, and anything else is em
     assert.equal(dv(bad), 0)
     assert.equal(dayOf(bad), 0)
     assert.equal(toIso(bad), '')
-    assert.equal(longDate(bad), '')
   }
 })

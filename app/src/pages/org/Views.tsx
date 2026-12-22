@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
 import type { ComponentProps } from 'react'
-import type { Issue, OrgView, Project, SavedView } from '../../../../shared/index.ts'
+import type { Issue, OrgView, Project, SavedView, ViewsView } from '../../../../shared/index.ts'
 import { pageLink } from '../../lib/pageLink.ts'
 import { DataTable, copyWithToast, Button, IconButton, Icon, Avatar, Collection, IssueRow, Row, GroupHead, Collapse, EmptyState, Kbd, Menu, Popover, DisplayPopover, Chip, toast, usePopover, useHotkey, Panel, Crumbs } from '../../design-system/index.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
-import { useStore, update, type AppState } from '../../lib/store.ts'
+import { useStore, update } from '../../lib/store.ts'
+import { keptView } from '../workspace/kit/listView.ts'
 import { IssuesPage, MY_TABS } from '../issues-list/IssuesPage.tsx'
 import { openViewDialog } from '../issues-list/ViewDialog.tsx'
 import { useReviewIndex, filterLabel, listedView } from '../issues-list/model.ts'
@@ -92,7 +93,9 @@ const viewColumns: ComponentProps<typeof DataTable<ListedView>>['columns'] = [
 ]
 const ALT = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌥' : 'Alt'
 
-const VIEWS_VIEW: NonNullable<AppState['viewsView']> = { ordering: 'updated', dir: 'desc', props: { updated: false, owner: true }, mine: false }
+const ORDERINGS = [{ value: 'name', label: 'Name' }, { value: 'updated', label: 'Updated' }]
+const COLUMNS = [{ id: 'updated', label: 'Updated' }, { id: 'owner', label: 'Owner' }]
+const VIEWS_VIEW: ViewsView = { ordering: 'updated', dir: 'desc', props: { updated: false, owner: true }, mine: false }
 
 export const newView = (kind?: string) => openViewDialog({ kind: kind || 'issues', choose: true })
 
@@ -101,8 +104,9 @@ export function Views({ query }: { query: { tab?: string | undefined } }) {
   const me = useMe()
   const kind = query.tab === 'projects' ? 'projects' : 'issues'
   const saved = useStore(s => s.viewsView)
-  const { ordering, dir, props, mine } = saved ?? VIEWS_VIEW
-  const setView = (changes: Partial<typeof VIEWS_VIEW>) => update(s => ({ viewsView: { ...VIEWS_VIEW, ...s.viewsView, ...changes } }))
+  const view = useMemo(() => keptView(saved, VIEWS_VIEW, COLUMNS, { ordering: ORDERINGS.map(o => o.value), dir: ['asc', 'desc'] }), [saved])
+  const { ordering, dir, props, mine } = view
+  const setView = (changes: Partial<ViewsView>) => update({ viewsView: { ...view, ...changes } })
   const display = usePopover<HTMLButtonElement>()
   useHotkey('alt+v', () => newView(kind))
 
@@ -120,11 +124,11 @@ export function Views({ query }: { query: { tab?: string | undefined } }) {
       <AgentButton context={{ kind: 'view' }} />
       {display.open && <Popover anchor={display.anchor} onClose={display.close} align="end" width={300} label="Display options">
         <DisplayPopover inline={false} view={null}
-          ordering={ordering} orderingOptions={[{ value: 'name', label: 'Name' }, { value: 'updated', label: 'Updated' }]}
+          ordering={ordering} orderingOptions={ORDERINGS}
           onOrderingChange={o => setView({ ordering: o, dir: o === 'name' ? 'asc' : 'desc' })}
           orderingDirection={dir} onOrderingDirectionChange={d => setView({ dir: d })}
           toggles={[{ id: 'mine', label: 'Only views I created', checked: !!mine }]} onToggleOption={(_, v) => setView({ mine: !!v })}
-          properties={[{ id: 'updated', label: 'Updated', visible: !!props['updated'] }, { id: 'owner', label: 'Owner', visible: !!props['owner'] }]}
+          properties={COLUMNS.map(c => ({ ...c, visible: !!props[c.id] }))}
           onToggleProperty={(id, v) => setView({ props: { ...props, [id]: v } })}
           onReset={saved && (() => update({ viewsView: undefined }))} />
       </Popover>}
