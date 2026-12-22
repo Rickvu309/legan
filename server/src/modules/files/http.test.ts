@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { TEST_SITE_ORIGIN, testApp } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
@@ -144,4 +145,56 @@ test('an Idempotency-Key header makes a resent upload return the first file', as
   const first = (await (await send()).json()) as { id: string }
   const again = (await (await send()).json()) as { id: string }
   assert.equal(again.id, first.id)
+})
+
+const CUT_BOUNDARY = 'legan-boundary'
+const filePart = (name: string, bytes: string) => `--${CUT_BOUNDARY}\r\ncontent-disposition: form-data; name="file"; filename="${name}"\r\n\r\n${bytes}`
+
+function cutOff(body: string, end: 'closes' | 'drops'): ReadableStream<Uint8Array> {
+  let sent = false
+  return new ReadableStream({
+    pull(controller) {
+      if (!sent) {
+        sent = true
+        controller.enqueue(Buffer.from(body))
+      } else if (end === 'closes') controller.close()
+      else controller.error(new Error('aborted'))
+    },
+  })
+}
+
+const inPart = filePart('plan.txt', 'only the first ha')
+const inLargePart = filePart('plan.txt', 'a'.repeat(300_000))
+const inSecondPart = `${filePart('plan.txt', 'whole')}\r\n${filePart('more.txt', 'only the first ha')}`
+
+for (const [where, body] of Object.entries({ 'in the file': inPart, 'in a large file': inLargePart, 'in a second file': inSecondPart })) {
+  for (const end of ['closes', 'drops'] as const) {
+    for (const key of [undefined, 'cut-1']) {
+      test(`an upload cut off ${where} (body ${end}, ${key ? 'with' : 'without'} a key) gets a 400, and the next upload is saved whole`, async () => {
+        const { accountId, headers } = await signIn()
+        const keyed: Record<string, string> = key ? { 'idempotency-key': key } : {}
+        const cut = await upload(headers, cutOff(body, end), { ...keyed, 'content-type': `multipart/form-data; boundary=${CUT_BOUNDARY}` })
+        await refused(cut, 400, 'multipart_invalid')
+
+        const stored = await platform.db.query<{ size: string }>('select size from files_files where account_id = $1', [accountId])
+        const dir = join(platform.config.filesDir, accountId)
+        const onDisk = existsSync(dir) ? readdirSync(dir) : []
+        assert.deepEqual([stored.rows, onDisk], [[], []])
+
+        const whole = 'the whole plan'
+        const res = await upload(headers, form([{ name: 'plan.txt', bytes: Buffer.from(whole) }]), keyed)
+        assert.equal(res.status, 201)
+        const { id } = (await res.json()) as { id: string }
+        assert.equal(await (await app.request(`/api/files/${id}`, { headers })).text(), whole)
+      })
+    }
+  }
+}
+
+test('a cut-off resend of a saved upload leaves the saved file alone', async () => {
+  const { headers } = await signIn()
+  const keyed = { 'idempotency-key': 'cut-2' }
+  const { id } = (await (await upload(headers, form([{ name: 'plan.txt', bytes: Buffer.from('whole') }]), keyed)).json()) as { id: string }
+  await refused(await upload(headers, cutOff(inPart, 'closes'), { ...keyed, 'content-type': `multipart/form-data; boundary=${CUT_BOUNDARY}` }), 400, 'multipart_invalid')
+  assert.equal(await (await app.request(`/api/files/${id}`, { headers })).text(), 'whole')
 })
