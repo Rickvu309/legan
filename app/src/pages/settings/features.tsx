@@ -41,12 +41,12 @@ export const FEATURES: Record<FeatureId, Feature> = {
     ],
   },
   work: {
-    title: 'Work', sub: 'Where Legan runs tasks and prepares drafts for you.',
+    title: 'Work', sub: 'Where Legan works on tasks and prepares drafts for you.',
     open: { label: 'Open Work', to: '/workbench' },
     sections: [
       { rows: [
         { key: 'enabled', label: 'Enable Work', help: 'Show Work in the sidebar for every member.', type: 'toggle', value: true },
-        { key: 'retention', local: true, label: 'Keep finished runs', help: 'Older runs are removed from Work.', type: 'select', options: ['30 days', '90 days', '1 year', 'Forever'], value: '90 days' },
+        { key: 'retention', local: true, label: 'Keep finished chats', help: 'Older chats are removed from Work.', type: 'select', options: ['30 days', '90 days', '1 year', 'Forever'], value: '90 days' },
       ] },
     ],
   },

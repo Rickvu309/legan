@@ -170,7 +170,7 @@ export function Search({ query }: { query: { q?: string; type?: string } }) {
       )}
 
       <p className="sr-only" role="status" aria-live="polite">{announced}</p>
-      <div className="as-s-body" id={resultsId} role={expanded ? 'listbox' : undefined} aria-label={expanded ? (typed ? 'Search results' : 'Recent searches') : undefined}>
+      <div className="as-s-body" id={resultsId} role={expanded ? 'listbox' : undefined} tabIndex={expanded ? 0 : undefined} aria-label={expanded ? (typed ? 'Search results' : 'Recent searches') : undefined}>
         {!typed && !rows.length && (
           <EmptyState illustration="search" variant="compact" title="Search" text={'Find ' + TYPES.slice(1).map(t => t.noun).join(', ').replace(/, ([^,]+)$/, ', and $1')} />
         )}

@@ -485,7 +485,7 @@ async function byRequest(tx: Tx, accountId: AccountId, requestId: string | null)
   return one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and request_id = $2`, [accountId, requestId])
 }
 
-export type PromptRulesRun = { runId: RunId; sessionId: string; requestId: string | null; issueId: string | null; documentId: string | null }
+export type PromptRulesRun = { runId: RunId; sessionId: string; requestId: string | null; issueId: string | null; documentId: string | null; hasSources: boolean }
 export type PromptRules = (accountId: AccountId, run: PromptRulesRun) => Promise<{ instructions: string; inputs?: RunFile[]; check?: string | null } | null>
 
 export type QueueInput = {
@@ -554,6 +554,14 @@ async function earlierFiles(q: Queryable, run: { accountId: AccountId; sessionId
     if (!file.document && !given.has(file.path) && !found.has(file.path)) found.set(file.path, file)
   }
   return [...found.values()].slice(0, MOVED_FILES)
+}
+
+async function sessionHadFiles(q: Queryable, accountId: AccountId, sessionId: string): Promise<boolean> {
+  const { rowCount } = await q.query(
+    `select 1 from runs_runs r, jsonb_array_elements(r.inputs) i where r.account_id = $1 and r.session_id = $2 and not i ? 'document' limit 1`,
+    [accountId, sessionId],
+  )
+  return !!rowCount
 }
 
 async function movedFiles(q: Queryable, row: RunRow): Promise<RunFile[]> {
@@ -806,7 +814,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const target = targetOf(computers, input.machineId)
     const context = readContext(read, { issueId: input.issueId, documentId: input.documentId, projectId, sourceIds })
     const id = newId('run', clock.now().getTime())
-    const added = rules.provider ? await rules.provider(accountId, { runId: id, sessionId: input.sessionId, requestId: input.requestId, issueId: input.issueId, documentId: input.documentId }) : null
+    const hasSources = input.inputs.length > 0 || context.projectFiles.length > 0 || context.sources.documents.length > 0 || (await sessionHadFiles(db, accountId, input.sessionId))
+    const added = rules.provider ? await rules.provider(accountId, { runId: id, sessionId: input.sessionId, requestId: input.requestId, issueId: input.issueId, documentId: input.documentId, hasSources }) : null
     const fresh = added?.inputs ?? []
     const asked = [...input.inputs.map(f => fresh.find(a => a.path === f.path) ?? f), ...fresh.filter(f => !input.inputs.some(i => i.path === f.path))]
     const given = new Set(asked.map(f => f.path))

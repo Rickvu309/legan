@@ -131,11 +131,13 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
     const count = prompt.includes('[linger-many]') ? 8 : 1
     for (let i = 1; i <= count; i++) fs.writeFileSync('late-' + i + '.md', '# Late ' + i + '\\n')
     init(); result('Wrote the files.')
-    setTimeout(() => {
+    const lingering = setInterval(() => {
+      if (!fs.existsSync('.release')) return
+      clearInterval(lingering)
       if (prompt.includes('[linger-rewrite]')) fs.writeFileSync('late-1.md', '# Late, final\\n')
       if (prompt.includes('[linger-lock]')) { fs.writeFileSync('late-1.md', '# Late, locked\\n'); fs.chmodSync('late-1.md', 0) }
       fs.writeFileSync('.exited', String(Date.now())); process.exit(0)
-    }, 1500); return
+    }, 10); return
   }
   if (prompt.includes('[ask]')) {
     fs.writeFileSync('draft.md', '# Draft\\n')
@@ -219,5 +221,5 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
 
 export const calls = (dir, agent = 'claude') => {
   const file = join(dir, `${agent}.calls`)
-  return existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').map(l => JSON.parse(l)) : []
+  return existsSync(file) ? readFileSync(file, 'utf8').split('\n').slice(0, -1).map(l => JSON.parse(l)) : []
 }

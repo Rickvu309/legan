@@ -289,7 +289,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
           { separator: true },
           { id: 'work', label: 'Open in Work', icon: 'arrowRight', onSelect: () => run('work') },
           { id: 'prompt', label: 'Copy as prompt', icon: 'copy', onSelect: () => run('prompt') },
-        ]}>{session ? 'Open session' : 'Build'}</SplitButton>
+        ]}>{session ? 'Open chat' : 'Build'}</SplitButton>
       <BuildModel runTarget={runTarget} agent={buildAgent} value={buildModel} onPick={pickBuild} iconOnly={inline && folded >= 2} />
       {!inline && sends}
     </div>

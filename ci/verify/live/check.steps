@@ -26,15 +26,15 @@ drawn
 go /settings/connections
 drawn
 go /issues
-click button Create new issue C
-fill textbox Issue title = Live check item
+in complementary Home: click button New issue
+fill textbox Issue title = Live check work item
 click button Create issue
-server new issues has Live check item
+server new issues has Live check work item
 go /issues
-click button Live check item
+click button Live check work item
 url /issue/
 drawn
 shot issue
 click button Issue options
-click menuitem Delete
-server new issues has no Live check item
+click menuitem ~Delete
+server new issues has no Live check work item

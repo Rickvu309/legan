@@ -356,7 +356,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
                 : issue ? `Ask Legan about ${issue.id}…` : code ? 'What should Legan work on?' : 'Ask Legan…'}
           allowEmpty={startsBare} enterSends submitting={blocked && !reason.action}
           backgroundLabel={busy || reason?.action ? undefined : existing ? 'Continue without opening' : 'Start without opening'}
-          submitLabel={busy ? 'Open session' : existing ? 'Continue session' : code ? 'Start coding' : 'Start chat'}
+          submitLabel={busy ? 'Open chat' : existing ? 'Continue chat' : code ? 'Start coding' : 'Start chat'}
           footerLeft={<><span className="as-model-slot" style={{ minWidth }}>{modelChip}</span>{projectChip}</>}
           footerRight={tools} />
         {!writing && !text && !issue && <HomeShelf onStart={start} />}

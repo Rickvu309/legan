@@ -9,18 +9,11 @@ import { createApi, Unreachable } from '../api.mjs'
 import { probeAgents } from '../agents.mjs'
 import { alive } from '../home.mjs'
 import { calls } from './fake-agents.mjs'
-import { eventually, setup, sleep, types } from './harness.mjs'
+import { CACHED, eventually, gated, setup, sleep, types, WIDE, withEnv } from './harness.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
-const CACHED = [{ id: 'claude', name: 'Claude Code', version: '1.0.0', model: 'sonnet' }]
-const WIDE = 30000
 const seqs = events => events.map(e => e.seq)
 const range = n => Array.from({ length: n }, (_, i) => i + 1)
-
-function withEnv(t, env) {
-  Object.assign(process.env, env)
-  t.after(() => { for (const key of Object.keys(env)) delete process.env[key] })
-}
 
 function cli(ctx) {
   const env = { ...process.env, LEGAN_HOME: ctx.home.home, LEGAN_CLAUDE: ctx.commands.claude, LEGAN_CODEX: ctx.commands.codex }
@@ -32,12 +25,6 @@ function cli(ctx) {
   return { child, exited, output: () => output }
 }
 
-function gated(t, dir) {
-  const gate = join(dir, 'gate')
-  mkdirSync(gate)
-  withEnv(t, { LEGAN_FAKE_PROBE_GATE: gate })
-  return { open: () => writeFileSync(join(gate, 'open'), ''), started: () => readdirSync(gate).filter(name => name !== 'open').sort() }
-}
 const probesIn = lines => lines.filter(l => l.startsWith('Agents on this computer')).length
 
 test('a runner that has probed before polls at once with those agents, and the next poll carries the fresh list', async t => {

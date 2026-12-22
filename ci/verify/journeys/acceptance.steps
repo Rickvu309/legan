@@ -207,9 +207,9 @@ find button Stop
 shot g-running
 click button Stop
 wait run settled stopped
-see You stopped this run.
+see You stopped Legan.
 shot g-stopped
-click button Session options
+click button More for this chat
 click menuitem Run again
 wait run settled done
 shot g-run-again
@@ -248,7 +248,7 @@ click button Q1 checklist
 url /issue/
 drawn
 shot g-computer-back
-click button Session options
+click button More for this chat
 click menuitem Run again
 wait run settled done
 shot g-recovered

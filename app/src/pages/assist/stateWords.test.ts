@@ -100,5 +100,5 @@ test('a stop the person asked for says so in its note', () => {
   let session = addRun(createSession({ id: 'ses-own', title: 'Đếm hàng', now: AT }), 'r1', { now: AT })
   session = applyEvent(session, 'r1', { type: 'started', sessionId: 's-1' }, AT)
   session = applyEvent(session, 'r1', { type: 'stopped' }, later(2))
-  assert.equal(session.activities.at(-1)!.body, 'You stopped this run.')
+  assert.equal(session.activities.at(-1)!.body, 'You stopped Legan.')
 })

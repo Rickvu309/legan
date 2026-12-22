@@ -136,11 +136,11 @@ export function channelCards(state: ChannelsState | null | undefined) {
   return {
     email: {
       connected: email.available,
-      description: email.available ? `Send requests to ${email.address}. They land in Triage.` : 'Not available on this Legan server yet.',
+      description: email.available ? `Send requests to ${email.address}. They land in Triage.` : 'Not available yet.',
     },
     telegram: {
       connected: telegram.step === 'linked',
-      description: !telegram.available ? 'Not available on this Legan server yet.'
+      description: !telegram.available ? 'Not available yet.'
         : telegram.step === 'linked' ? `${linkedLabel(telegram.linked)} through @${telegram.bot.username}`
         : telegram.step === 'start' ? `@${telegram.bot.username} is waiting for you to press Start`
         : 'Connect your own bot and send it work. Only you can use it.',

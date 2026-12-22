@@ -500,7 +500,7 @@ function PanelBody({ st }: { st: PanelState }) {
         {!session && holder && toldHeld && (
           <p className="ap-held" role="status">
             <span>Legan is still working on this document.</span>
-            <Button size="sm" kind="ghost" onClick={() => showChat({ session: holder, issue: st.issue, document: st.document, team: st.team, project: st.project })}>Open its conversation</Button>
+            <Button size="sm" kind="ghost" onClick={() => showChat({ session: holder, issue: st.issue, document: st.document, team: st.team, project: st.project })}>Open its chat</Button>
           </p>
         )}
         <QuoteChip quote={quote} onRemove={() => { setQuote(null); input.current?.focus({ preventScroll: true }) }} />
