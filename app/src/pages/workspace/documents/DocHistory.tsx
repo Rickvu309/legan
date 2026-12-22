@@ -56,12 +56,15 @@ function Text({ entry, highlight }: TextProps) {
     : part.kind === 'del' ? <del key={i}>{part.text}</del> : part.text)
 }
 
+const LISTS: readonly string[] = ['li', 'ol', 'check']
+const kindOfBlock = (b: DocBlock) => b.type === 'h' ? 'h' + (b.level || 2) : LISTS.includes(b.type) ? 'list' : b.type
+
 type BlockProps = { entry: BlockEntry; highlight: boolean; number: number | undefined; change: number | undefined; active: boolean }
 
 function Block({ entry, highlight, number, change, active }: BlockProps) {
   const b = entry.block
   const mark = highlight && entry.kind !== 'same' ? ' is-' + entry.kind : ''
-  const props = { className: 'ws-vh-b' + mark + (active ? ' is-active' : ''), 'data-change': change }
+  const props = { className: 'ws-vh-b wx-' + kindOfBlock(b) + mark + (active ? ' is-active' : ''), 'data-change': change }
   if (b.type === 'table') {
     return (
       <div {...props}>
@@ -73,7 +76,7 @@ function Block({ entry, highlight, number, change, active }: BlockProps) {
     return <div {...props}><span className="ws-vh-link"><Icon name={b.type === 'issue' ? 'issue' : 'docRow'} />{b.ref}</span></div>
   }
   const text = <Text entry={entry} highlight={highlight} />
-  if (b.type === 'h') return <div {...props}><h2 className="type-editor-heading">{text}</h2></div>
+  if (b.type === 'h') return <div {...props}><h2 className={(b.level || 2) === 2 ? 'type-editor-heading' : undefined}>{text}</h2></div>
   const lead = b.type === 'li' ? <span className="ws-vh-dot" /> : b.type === 'ol' ? <span className="ws-vh-num">{number}.</span>
     : b.type === 'check' ? <span className={'ws-vh-check' + (b.done ? ' done' : '')}>{b.done && <Icon name="check" />}</span> : null
   return <div {...props}><p className={'type-reading' + (lead ? ' ws-vh-item' : '')}>{lead}<span>{text}</span></p></div>
