@@ -321,6 +321,7 @@ export function createRunner({
       void closedInCheck(code)
     })
     async function closedInCheck(code) {
+      run.reportOpen?.resolve(false)
       await Promise.race([run.check, ...(run.state === 'stopping' ? [sleep(draftWaitMs)] : [])])
       run.checkReply = await checkReply(run.cwd, run.checkMarker)
       closed(code)
@@ -362,10 +363,16 @@ export function createRunner({
     if (event.type === 'step' && event.tool?.startsWith('mcp__legan__')) (run.deckSteps ??= new Set()).add(event.id)
     if (event.type === 'stepDone' && run.deckSteps?.delete(event.id) && !run.deckSteps.size && run.deckWaits) startCheck(run, run.deckWaits, DECK_CHECK_FILE)
     if (event.type === 'step' && WRITES.has(event.tool) && event.label.endsWith(` ${REPORT_FILE}`)) {
-      run.reportStep = event.id
+      run.reportSteps ??= new Set()
+      run.reportSteps.add(event.id)
       run.reportWritten = false
+      run.reportOpen ??= Promise.withResolvers()
     }
-    if (event.type === 'stepDone' && event.id === run.reportStep) run.reportWritten = event.ok
+    if (event.type === 'stepDone' && run.reportSteps?.delete(event.id) && !run.reportSteps.size) {
+      run.reportWritten = event.ok
+      run.reportOpen.resolve(true)
+      run.reportOpen = null
+    }
     return event
   }
 
@@ -377,8 +384,7 @@ export function createRunner({
   }
 
   async function showCheck(run, { id, tool }, marker) {
-    await beginCheck(run, marker)
-    if (!run.draft || run.state !== 'running') return
+    if (!(await beginCheck(run, marker)) || run.state !== 'running') return
     const shown = { id, label: CHECKS[run.checkMarker].shown, detail: '' }
     emit(run, { type: 'step', tool: tool ?? 'Write', ...shown })
     emit(run, { type: 'stepDone', ok: true, ...shown })
@@ -393,14 +399,28 @@ export function createRunner({
       run.overdue = true
       kill(run)
     }, checkMs)
+    const save = async report => {
+      const copy = await copyDraft(run.cwd, report)
+      return retrying(run, () => sendFile(run, copy, true))
+    }
     try {
-      const copy = await copyDraft(run.cwd, run.checks.has(CHECK_FILE))
-      const { fileId } = await retrying(run, () => sendFile(run, copy, true))
-      run.draft = { fileId }
+      if (marker === DECK_CHECK_FILE) {
+        const note = await save(false)
+        run.draft ??= { fileId: note.fileId }
+      }
+      if (run.checks.has(CHECK_FILE)) {
+        if (!((await run.reportOpen?.promise) ?? true)) return false
+        run.draft = { fileId: (await save(true)).fileId }
+      }
+      return true
     } catch (error) {
-      if (run.work.signal.aborted) return
-      if (error instanceof Revoked || error instanceof LeaseLost) return handleError(run, error)
+      if (run.work.signal.aborted) return false
+      if (error instanceof Revoked || error instanceof LeaseLost) {
+        handleError(run, error)
+        return false
+      }
       log(`run ${run.id}: couldn't keep the draft: ${error.message}`)
+      return false
     }
   }
 

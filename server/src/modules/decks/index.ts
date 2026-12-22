@@ -10,7 +10,7 @@ import { asksForDeck } from './wants.ts'
 export { asksForDeck, DECK_FONT }
 export type { DeckFile }
 
-type DeckDraft = { deck: DeckFile; rev: number }
+type DeckDraft = { deck: DeckFile; rev: number; complete: boolean }
 type DeckTarget = { deck: DeckFile | null; title: string }
 type TargetRun = Pick<RunView, 'sessionId' | 'issueId' | 'documentId' | 'message'>
 
@@ -28,7 +28,7 @@ export type DecksHandle = {
 const DECK_TOOLS = ['airdesign_execute', 'airdesign_read_skill', 'airdesign_get_app_state', 'airdesign_stop_run', 'airdesign_undo_run'].map(name => `mcp__legan__${name}`)
 
 const TOOLS_PATH = '/api/decks/tools'
-const DECK_RUNNER = [0, 2, 18]
+const DECK_RUNNER = [0, 2, 21]
 const DECK_CLAUDE = [2, 1, 168]
 const MAX_REQUEST_BYTES = 4_000_000
 const MAX_DECK_BYTES = 800_000
@@ -103,6 +103,15 @@ export const decks: Module<DecksHandle> = {
     let target: ((accountId: AccountId, run: TargetRun) => Promise<DeckTarget | null>) | null = null
     const painted = new Map<string, Promise<PaintedDeck>>()
 
+    let outlined: { key: string; made: Promise<DeckOutline> } | null = null
+    const outlineOf = (key: string, deck: DeckFile): Promise<DeckOutline> => {
+      if (outlined?.key === key) return outlined.made
+      const made = engine.outline(deck)
+      outlined = { key, made }
+      made.catch(() => { if (outlined?.made === made) outlined = null })
+      return made
+    }
+
     const paint = (key: string, deck: DeckFile): Promise<PaintedDeck> => {
       const held = painted.get(key)
       if (held) return held
@@ -121,12 +130,16 @@ export const decks: Module<DecksHandle> = {
       const now = clock.now()
       await tx.query(
         `insert into decks_drafts (run_id, account_id, session_id, document_id, title, token_hash, deck, created_at, updated_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $8)
-         on conflict (run_id) do update set token_hash = excluded.token_hash, updated_at = excluded.updated_at`,
+         on conflict (run_id) do update set token_hash = excluded.token_hash, complete_rev = null, updated_at = excluded.updated_at`,
         [run.runId, run.accountId, run.sessionId, run.documentId, wanted.title, sha256(token), wanted.deck && JSON.stringify(wanted.deck), now],
       )
       engine.close(run.runId)
       engine.warm(run.runId)
       return { path: TOOLS_PATH, token, allow: DECK_TOOLS }
+    })
+
+    agentRuns.slidesReady(async (accountId, runId) => {
+      await db.query('update decks_drafts set complete_rev = rev where account_id = $1 and run_id = $2 and rev > 0', [accountId, runId])
     })
 
     const openDraft = async (tokenHash: string): Promise<DraftRow | null> => {
@@ -215,7 +228,7 @@ export const decks: Module<DecksHandle> = {
     }
 
     const draft: DecksHandle['draft'] = async (accountId, runId) => {
-      const { rows } = await db.query<{ deck: DeckFile; rev: number }>('select deck, rev from decks_drafts where account_id = $1 and run_id = $2 and rev > 0', [accountId, runId])
+      const { rows } = await db.query<{ deck: DeckFile; rev: number; complete: boolean }>('select deck, rev, complete_rev is not null as complete from decks_drafts where account_id = $1 and run_id = $2 and rev > 0', [accountId, runId])
       return rows[0] ?? null
     }
 
@@ -244,7 +257,7 @@ export const decks: Module<DecksHandle> = {
           const found = runId && (await draft(accountId, runId))
           if (!found) throw notFound()
           c.header('cache-control', 'no-store')
-          const [drawn, outline] = await Promise.all([paint(`run:${runId}:${found.rev}`, found.deck), engine.outline(found.deck)])
+          const [drawn, outline] = await Promise.all([paint(`run:${runId}:${found.rev}`, found.deck), outlineOf(`${runId}:${found.rev}`, found.deck)])
           const ready = new Set(outline.filter(slide => slide.texts.length > 1).map(slide => slide.id))
           return c.json({ rev: found.rev, waiting: engine.waiting(runId), ...drawn, slides: drawn.slides.map(slide => ({ ...slide, ready: ready.has(slide.id) })) })
         })
