@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -7,6 +8,7 @@ import { AGENTS, invalidRun, probeAgents, questionOf, quiet, toolsOf, withModels
 import { CHECK_FILE, DECK_CHECK_FILE, REPORT_FILE, changedFiles, checkReply, copyDraft, forgetCheck, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
 import { alive } from './home.mjs'
 import { WINDOWS, endTree, killTree, launch } from './launch.mjs'
+import { reportRepos } from './repos.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
 
 const ENDS = new Set(['question', 'failed', 'stopped'])
@@ -38,6 +40,7 @@ export function createRunner({
   const journals = home.journals
   let agents = Array.isArray(state.agents) ? state.agents : null
   let probing = null
+  let repos
   let polling = null
   let finished
   const done = new Promise(ok => { finished = ok })
@@ -522,11 +525,35 @@ export function createRunner({
     agents = list
     if (lifetime.signal.aborted) return
     snapshot()
-    if (polling && JSON.stringify(shown()) !== polling.sent) polling.cut.abort()
+    pollIfNews()
   }
 
-  function shown() {
-    return agents.map(({ windowsSandbox: _sandbox, ...agent }) => agent)
+  function pollIfNews() {
+    if (polling && JSON.stringify(report()) !== polling.sent) polling.cut.abort()
+  }
+
+  async function learnRepos() {
+    repos = await reportRepos(home)
+    pollIfNews()
+  }
+
+  const reposAt = () => statSync(home.repos, { throwIfNoEntry: false })?.mtimeMs ?? 0
+
+  async function watchRepos() {
+    let seen = null
+    const look = async () => {
+      const at = reposAt()
+      if (at === seen) return
+      seen = at
+      await learnRepos().catch(error => log(`Couldn't read the repositories on this computer: ${error.message}`))
+    }
+    await look()
+    setInterval(() => void look(), wakeCheckMs).unref()
+    setInterval(() => { seen = null }, probeEveryMs).unref()
+  }
+
+  function report() {
+    return { agents: agents.map(({ windowsSandbox: _sandbox, ...agent }) => agent), ...(repos && { repos }) }
   }
 
   function probeNow() {
@@ -563,8 +590,9 @@ export function createRunner({
       const cut = new AbortController()
       try {
         const running = [...runs.values()].filter(r => UNSETTLED.has(r.state)).map(r => r.id)
-        polling = { sent: JSON.stringify(shown()), cut }
-        answer = await api.poll({ agents: shown(), running, version }, AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
+        const news = report()
+        polling = { sent: JSON.stringify(news), cut }
+        answer = await api.poll({ ...news, running, version }, AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
       } catch (error) {
         if (lifetime.signal.aborted) break
         if (error instanceof Revoked) return revoke()
@@ -599,6 +627,7 @@ export function createRunner({
       agents ??= []
       setInterval(() => void probeNow(), probeEveryMs).unref()
       log(`Polling ${api.origin} for work.`)
+      void watchRepos()
       await recover()
       watchForWake()
       loop().catch(error => { log(`The runner stopped: ${error.message}`); stop('crashed') })
