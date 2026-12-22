@@ -72,7 +72,7 @@
 .dl-quote { background: linear-gradient(var(--dl-hair), var(--dl-hair)) 26.5pt 0 / 1.5pt 100% no-repeat; }
 .dl-callout { margin-inline: 7pt 18pt; padding-inline-start: 8pt; border-inline-start: 3pt solid var(--dl-accent); background: var(--dl-panel); }
 .dl-code { margin-inline: 9pt; background: var(--dl-panel); }
-.dl-page code { font-family: 'Courier New', monospace; font-size: 1em; }
+:is(.dl-page, .dl-probe) code { font-family: 'Courier New', monospace; font-size: 1em; }
 .dl-page a { color: var(--dl-link); text-decoration: underline; }
 .dl-table { table-layout: fixed; border-collapse: collapse; box-shadow: inset 0 1px var(--dl-rule); }
 .dl-table th, .dl-table td { text-align: left; vertical-align: top; padding: 3pt 5pt 3.5pt; box-shadow: inset 0 -1px var(--dl-hair); }

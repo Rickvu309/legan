@@ -5,14 +5,15 @@ import { GRID_INSET, letterhead } from './letterhead.ts'
 import type { Grid } from './letterhead.ts'
 import { pageLook, pageSetup, px } from './pageLook.ts'
 import type { LookTemplate, PageSetup, TextStyle, TextType } from './pageLook.ts'
-import { blockRuns, hasMarks, sliceRuns, textOf } from './richText.ts'
+import { blockRuns, hasMarks, sliceRuns, textOf, toHtml } from './richText.ts'
+import { cellsOf } from './tableCells.ts'
 import type { Run } from './richText.ts'
 
 const TEXT_TYPES: ReadonlySet<string> = new Set(['title', 'p', 'quote', 'callout', 'code', 'table'])
 export type TextContent = { id: string; type: TextType; text?: string; html?: string; mark?: string; runs?: Run[]; by?: string; after?: number; rule?: boolean; stays?: boolean }
-export type TableContent = { id: string; type: 'table'; rows: string[][]; text?: string; html?: string; runs?: Run[]; by?: string }
+export type TableContent = { id: string; type: 'table'; rows: string[][]; cellHtml?: (string | null)[][]; text?: string; html?: string; runs?: Run[]; by?: string }
 export type ContentBlock = TextContent | TableContent
-type RuledTable = TableContent & { widths: number[]; right: boolean[]; total: boolean }
+type RuledTable = TableContent & { cells: Run[][][]; widths: number[]; right: boolean[]; total: boolean }
 type TablePart = RuledTable & { before: number; hasHeader: boolean }
 type GridBlock = Grid & { id: string; type: 'grid'; text?: undefined }
 type FileBlock = TextContent | RuledTable | GridBlock
@@ -44,8 +45,9 @@ export function documentContent(doc: Pick<Doc, 'title' | 'body'>, { workspace, i
 
 const cleaned = (b: ContentBlock, bullet: string, column: number): FileBlock => {
   if (b.type === 'table') {
-    const rows = b.rows.map(row => row.map(typeset))
-    return { ...b, rows, right: numericColumns(rows), total: endsInTotal(rows), widths: columnWidths(rows, column * 20).map(twips => twips / 20) }
+    const cells = cellsOf(b).map(row => row.map(runs => runs.map(run => (run.code ? run : { ...run, text: typeset(run.text) }))))
+    const rows = cells.map(row => row.map(textOf))
+    return { ...b, rows, cells, right: numericColumns(rows), total: endsInTotal(rows), widths: columnWidths(rows, column * 20).map(twips => twips / 20) }
   }
   if (b.type === 'code') return b
   const runs = b.runs?.map(run => (run.code ? run : { ...run, text: typeset(run.text) }))
@@ -122,13 +124,14 @@ function takeLines(probe: HTMLElement, text: string, style: TextStyle, width: nu
   return { head: text.slice(0, lo), tail: text.slice(lo), height: Math.round(probe.offsetHeight / px(style.line)) * style.line }
 }
 
-type Measured = { text: string; style: TextStyle; width: number }
+type Measured = { text: string; runs?: Run[] | undefined; style: TextStyle; width: number }
 
 function heightsOf(probe: HTMLElement, items: Measured[], font: string) {
-  const nodes = items.map(({ text, style, width }) => {
+  const nodes = items.map(({ text, runs, style, width }) => {
     const node = document.createElement('div')
     Object.assign(node.style, typeStyle(style, font), { width: width + 'pt' })
-    node.textContent = text || ' '
+    if (runs?.length) node.innerHTML = toHtml(runs)
+    else node.textContent = text || ' '
     return node
   })
   probe.removeAttribute('style')
@@ -166,9 +169,9 @@ export function paginate(blocks: FileBlock[], probe: HTMLElement, { look, types,
   const cellStyle = (b: RuledTable, r: number) => ({ ...types.cell, bold: r === 0 || (b.total && r === b.rows.length - 1) })
   const cellWidth = (b: RuledTable, i: number) => Math.max(1, b.widths[i]! - 10)
   const measured = heightsOf(probe, blocks.flatMap((b): Measured[] => (
-    b.type === 'table' ? b.rows.flatMap((row, r) => row.map((text, i) => ({ text, style: cellStyle(b, r), width: cellWidth(b, i) })))
+    b.type === 'table' ? b.rows.flatMap((row, r) => row.map((text, i) => ({ text, runs: b.cells[r]![i], style: cellStyle(b, r), width: cellWidth(b, i) })))
       : b.type === 'grid' ? b.cells.flatMap((lines, i) => lines.map(({ text, style }) => ({ text, style, width: b.widths[i]! - (b.widths.length > 1 ? 2 * GRID_INSET : 0) })))
-        : [{ text: b.text || '', style: types[b.type], width: widthOf(types[b.type]) }]
+        : [{ text: b.text || '', runs: b.runs, style: types[b.type], width: widthOf(types[b.type]) }]
   )), paper.font).values()
   const next = () => measured.next().value!
   const whole = blocks.map(b => (b.type === 'table' ? b.rows.map(row => row.map(next)) : b.type === 'grid' ? b.cells.map(lines => lines.map(next)) : [[next()]]))
@@ -213,10 +216,10 @@ export function paginate(blocks: FileBlock[], probe: HTMLElement, { look, types,
   function table(b: RuledTable, tall: number[][]) {
     const sizes = tall.map(row => Math.max(...row) + CELL_EDGES), last = b.rows.length - 1, together = keepsTogether(b.rows)
     const needs = (r: number) => (r === 0 ? sizes.slice(0, together ? undefined : 3) : !together && r === last - 1 ? sizes.slice(r) : [sizes[r]!]).reduce((sum, size) => sum + size, 0)
-    let repeat: { size: number; cells: string[] } | null = null, group: TablePart | null = null
+    let repeat: { size: number; cells: string[]; runs: Run[][] } | null = null, group: TablePart | null = null
     const room = () => left - (group ? 0 : above() + TABLE_RULES + (repeat?.size ?? 0))
     b.rows.forEach((cells, index) => {
-      let row = cells
+      let row = cells, runs = b.cells[index]!
       const need = needs(index) <= height ? needs(index) : sizes[index]!
       if (page.length && need > room()) { advance(); group = null }
       do {
@@ -226,16 +229,18 @@ export function paginate(blocks: FileBlock[], probe: HTMLElement, { look, types,
         const parts = row.map((text, i) => (whole && tall[index]![i]! <= lines * types.cell.line + .01 ? { head: text, tail: '', height: tall[index]![i]! }
           : takeLines(probe, text, cellStyle(b, index), cellWidth(b, i), lines, paper.font)))
         if (!group) {
-          put({ ...b, rows: repeat ? [repeat.cells] : [], total: false, hasHeader: index === 0 || !!repeat }, above(), TABLE_RULES + (repeat?.size ?? 0))
+          put({ ...b, rows: repeat ? [repeat.cells] : [], cells: repeat ? [repeat.runs] : [], total: false, hasHeader: index === 0 || !!repeat }, above(), TABLE_RULES + (repeat?.size ?? 0))
           group = page.at(-1) as TablePart
         }
         const size = Math.max(...parts.map(p => p.height)) + CELL_EDGES
         group.rows.push(parts.map(p => p.head))
+        group.cells.push(parts.map((p, i) => sliceRuns(runs[i]!, 0, p.head.length)))
         if (b.total && index === last) group.total = true
         left -= size
         row = parts.map(p => p.tail)
+        runs = parts.map((p, i) => sliceRuns(runs[i]!, p.head.length))
         if (row.some(Boolean)) { advance(); group = null }
-        if (index === 0 && whole && size < height / 3 && parts.every(p => !p.tail)) repeat = { size, cells }
+        if (index === 0 && whole && size < height / 3 && parts.every(p => !p.tail)) repeat = { size, cells, runs: b.cells[0]! }
       } while (row.some(Boolean))
     })
   }

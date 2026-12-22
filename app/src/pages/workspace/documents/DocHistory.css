@@ -71,6 +71,8 @@
 .ws-vh-table { width: 100%; border-collapse: collapse; font: var(--doc-table); letter-spacing: var(--tracking-prose); overflow-wrap: anywhere; }
 .ws-vh-table :is(th, td) { padding: 6px 10px; border: 1px solid var(--rule); text-align: left; font-weight: var(--weight-normal); color: var(--body); }
 .ws-vh-table [data-number] { text-align: right; font-variant-numeric: tabular-nums; }
+.ws-vh-table a { color: var(--accent-text); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 2px; }
+.ws-vh-table b { font-weight: var(--weight-semibold); }
 .ws-vh-table th { background: var(--row-highlight); }
 .ws-vh-link { display: inline-flex; align-items: center; gap: 8px; height: 28px; font-size: var(--text-sm); color: var(--muted); }
 .ws-vh-bar { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; height: 40px; padding: 6px 6px 6px 10px; border-radius: var(--r-pill); background: var(--panel); box-shadow: var(--shadow-command); white-space: nowrap; }

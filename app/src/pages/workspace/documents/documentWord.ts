@@ -8,7 +8,8 @@ import type { TableContent, TextContent, documentContent } from './documentPages
 import { columnWidths, endsInTotal, numericColumns, typeset } from './docxText.ts'
 import { houseLook, pageSetup } from './pageLook.ts'
 import type { TextStyle } from './pageLook.ts'
-import type { Marks } from './richText.ts'
+import { cellRuns } from './tableCells.ts'
+import type { Marks, Run } from './richText.ts'
 import { fileTitle, saveFile } from './saveFile.ts'
 
 const { look: { colors, number }, paper, column, types } = pageSetup(houseLook)
@@ -29,7 +30,7 @@ const looks: Partial<Record<string, Pick<IParagraphOptions, 'border' | 'shading'
   code: panel,
 }
 
-function paragraph(b: (TextContent & { header?: undefined }) | { type: 'cell'; header: boolean; right: boolean; text: string; mark?: undefined; runs?: undefined }) {
+function paragraph(b: (TextContent & { header?: undefined }) | { type: 'cell'; header: boolean; right: boolean; text: string; mark?: undefined; runs?: Run[] }) {
   const style = { ...types[b.type], bold: types[b.type].bold || b.header }
   const heading = headings[b.type]
   const left = twips(style.indent || 0), right = twips(style.right || 0)
@@ -57,6 +58,7 @@ function table(b: TableContent) {
   const none = { style: BorderStyle.NONE, size: 0, color: 'auto' }
   const widths = columnWidths(b.rows, twips(column)), right = numericColumns(b.rows)
   const last = b.rows.length - 1, total = endsInTotal(b.rows)
+  const cells = cellRuns(b)
   return new Table({
     width: { size: widths.reduce((sum, w) => sum + w, 0), type: WidthType.DXA }, layout: TableLayoutType.FIXED,
     columnWidths: widths,
@@ -68,7 +70,7 @@ function table(b: TableContent) {
         width: { size: widths[c]!, type: WidthType.DXA },
         borders: i === 0 ? { bottom: rule } : total && i === last ? { top: rule } : {},
         ...(i === 0 && colors.tableHead.fill ? { shading: { type: ShadingType.CLEAR, color: 'auto', fill: colors.tableHead.fill } } : {}),
-        children: [paragraph({ type: 'cell', header: i === 0 || (total && i === last), right: right[c]!, text })],
+        children: [paragraph({ type: 'cell', header: i === 0 || (total && i === last), right: right[c]!, text, runs: cells(i, c) })],
       })),
     })),
   })

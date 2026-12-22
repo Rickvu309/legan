@@ -361,6 +361,63 @@ export const PrintGivesUpOnFonts: Story = {
   },
 }
 
+const SOURCES: Block = { id: 'sources', type: 'table', text: '', rows: [['Hãng', 'Tăng trưởng', 'Nguồn'], ['Sao Mai', '18%', 'Xem nguồn'], ['Bến Lức', '12%', 'Xem nguồn']],
+  cellHtml: [[null, null, null], ['<b>Sao Mai</b>', null, '<a href="https://example.com/1">Xem nguồn</a>'], [null, null, '<a href="https://example.com/2">Xem nguồn</a>']] } as Block
+const addSources = (id: string) => () => { addFieldNotes(id); patchDoc(id, { body: [SOURCES] }) }
+const linksIn = (root: ParentNode) => [...root.querySelectorAll('a[href^="https://example.com"]')].map(a => a.getAttribute('href'))
+
+export const TableCellsKeepLinks: Story = {
+  name: 'A table keeps its links and bold text through an edit, a new row and a new column',
+  render: () => <OnPage id="cell-links" setup={addSources('cell-links')} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const cell = (row: number, column: number) => c.getByRole('textbox', { name: `Row ${row}, column ${column}` })
+    await waitFor(() => expect(cell(2, 1).querySelector('b')).toHaveTextContent('Sao Mai'))
+    await expect(linksIn(canvasElement)).toEqual(['https://example.com/1', 'https://example.com/2'])
+    await userEvent.type(cell(3, 1), ' 2')
+    await userEvent.click(c.getByRole('button', { name: 'Add row' }))
+    await userEvent.click(c.getByRole('button', { name: 'Add column' }))
+    await waitFor(() => {
+      const table = getState().documents.find(d => d.id === 'cell-links')!.body![0] as { rows: string[][]; cellHtml?: (string | null)[][] }
+      expect(table.rows[2]![0]).toContain('2')
+      expect(table.cellHtml!.map(row => row.length), 'both grids grew together').toEqual(table.rows.map(row => row.length))
+    }, { timeout: 4000 })
+    await expect(linksIn(canvasElement), 'both links are still there').toEqual(['https://example.com/1', 'https://example.com/2'])
+    await expect(cell(2, 1).querySelector('b')).toHaveTextContent('Sao Mai')
+  },
+}
+
+export const TableCellsPasteFromSheet: Story = {
+  name: 'Cells pasted from a spreadsheet fill the table from the cursor, and undo brings the old ones back',
+  render: () => <OnPage id="cell-paste" setup={addSources('cell-paste')} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const grid = () => [...canvasElement.querySelectorAll('.ed-table tr')].map(row => [...row.querySelectorAll('.ed-cell')].map(cell => cell.textContent))
+    const cell = await c.findByRole('textbox', { name: 'Row 3, column 2' })
+    await userEvent.click(cell)
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/html', '<table><tbody><tr><td>21%</td><td><a href="https://example.com/3">Báo cáo</a></td></tr><tr><td>9%</td><td></td></tr></tbody></table>')
+    clipboardData.setData('text/plain', '21%\tBáo cáo\n9%\t')
+    cell.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }))
+    await waitFor(() => expect(grid()).toEqual([['Hãng', 'Tăng trưởng', 'Nguồn'], ['Sao Mai', '18%', 'Xem nguồn'], ['Bến Lức', '21%', 'Báo cáo'], ['', '9%', '']]))
+    await expect(linksIn(canvasElement)).toEqual(['https://example.com/1', 'https://example.com/3'])
+    await expect(c.getByRole('textbox', { name: 'Row 4, column 3' })).toHaveFocus()
+    await userEvent.keyboard('{Control>}z{/Control}')
+    await waitFor(() => expect(grid()).toHaveLength(3))
+    await expect(linksIn(canvasElement)).toEqual(['https://example.com/1', 'https://example.com/2'])
+  },
+}
+
+export const LayoutTableLinks: Story = {
+  name: 'Layout, a table shows the links and bold text of its cells',
+  render: () => <OnPage id="cell-layout" setup={addSources('cell-layout')} query={{ view: 'layout' }} />,
+  play: async ({ canvasElement }) => {
+    const page = await within(canvasElement).findByRole('region', { name: /^Page 1 of/ })
+    await expect(linksIn(page)).toEqual(['https://example.com/1', 'https://example.com/2'])
+    await expect(page.querySelector('td b')).toHaveTextContent('Sao Mai')
+  },
+}
+
 const addAutosavedDeck = () => {
   addDeck()
   const me = getState().session.me
@@ -1719,7 +1776,7 @@ const roomOf = (field: Element) => {
   const css = getComputedStyle(field)
   return field.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
 }
-const columnWidths = (table: Element) => [...table.querySelector('tr')!.querySelectorAll('textarea')].map(field => field.getBoundingClientRect().width)
+const columnWidths = (table: Element) => [...table.querySelector('tr')!.querySelectorAll('.ed-cell')].map(field => field.getBoundingClientRect().width)
 
 const addReportTable = (rows = REPORT_ROWS) => () => {
   addFieldNotes(REPORT_TABLE)
@@ -1742,17 +1799,17 @@ async function reportTableFits(canvasElement: HTMLElement, { rows = REPORT_ROWS,
   const cells = [...table.querySelectorAll('td')]
   await expect(cells).toHaveLength(rows.length * rows[0]!.length)
   for (const cell of cells) {
-    const field = cell.querySelector('textarea')!.getBoundingClientRect()
+    const field = cell.querySelector('.ed-cell')!.getBoundingClientRect()
     const box = cell.getBoundingClientRect()
-    await expect(field.right, `"${cell.querySelector('textarea')!.value}" stays inside its cell (${Math.round(box.right)}; table ${Math.round(table.getBoundingClientRect().width)} in a ${table.parentElement!.clientWidth} box, cell ${Math.round(box.width)}, field ${Math.round(field.width)})`).toBeLessThanOrEqual(box.right + 0.5)
-    await expect(field.left, `"${cell.querySelector('textarea')!.value}" starts inside its cell`).toBeGreaterThanOrEqual(box.left - 0.5)
+    await expect(field.right, `"${cell.querySelector('.ed-cell')!.textContent}" stays inside its cell (${Math.round(box.right)}; table ${Math.round(table.getBoundingClientRect().width)} in a ${table.parentElement!.clientWidth} box, cell ${Math.round(box.width)}, field ${Math.round(field.width)})`).toBeLessThanOrEqual(box.right + 0.5)
+    await expect(field.left, `"${cell.querySelector('.ed-cell')!.textContent}" starts inside its cell`).toBeGreaterThanOrEqual(box.left - 0.5)
   }
   for (const cell of cells) {
-    const field = cell.querySelector('textarea')!
-    await expect(field.scrollWidth, `"${field.value}" is not cut sideways`).toBeLessThanOrEqual(field.clientWidth)
-    await expect(field.scrollHeight, `"${field.value}" is not cut below`).toBeLessThanOrEqual(field.clientHeight + 1)
-    const words = field.value.split(' ').filter(w => !breaks.includes(w))
-    if (words.length) await expect(roomOf(field), `"${field.value}" wraps only between words`).toBeGreaterThanOrEqual(Math.max(...words.map(w => inkOf(field, w))) - 0.5)
+    const field = cell.querySelector('.ed-cell')!
+    await expect(field.scrollWidth, `"${field.textContent}" is not cut sideways`).toBeLessThanOrEqual(field.clientWidth)
+    await expect(field.scrollHeight, `"${field.textContent}" is not cut below`).toBeLessThanOrEqual(field.clientHeight + 1)
+    const words = field.textContent.split(' ').filter(w => !breaks.includes(w))
+    if (words.length) await expect(roomOf(field), `"${field.textContent}" wraps only between words`).toBeGreaterThanOrEqual(Math.max(...words.map(w => inkOf(field, w))) - 0.5)
   }
   const scroll = table.parentElement!
   let panel: Element | null = null
@@ -1765,7 +1822,7 @@ async function reportTableFits(canvasElement: HTMLElement, { rows = REPORT_ROWS,
   scroll.scrollLeft = scroll.scrollWidth
   await settle()
   try {
-    await expect(cells[rows[0]!.length - 1]!.querySelector('textarea')!.getBoundingClientRect().right, 'the last column can be scrolled into view').toBeLessThanOrEqual(scroll.getBoundingClientRect().right + 0.5)
+    await expect(cells[rows[0]!.length - 1]!.querySelector('.ed-cell')!.getBoundingClientRect().right, 'the last column can be scrolled into view').toBeLessThanOrEqual(scroll.getBoundingClientRect().right + 0.5)
   } finally {
     scroll.scrollLeft = 0
   }
@@ -1807,7 +1864,7 @@ async function typingKeepsWidths(canvasElement: HTMLElement, typed: string, valu
   await userEvent.click(field)
   await userEvent.keyboard('{End}' + typed)
   await settle()
-  await expect(field).toHaveValue(value)
+  await expect(field).toHaveTextContent(value)
   const after = columnWidths(table)
   for (const [i, width] of after.entries()) await expect(Math.abs(width - before[i]!), `column ${i + 1} keeps its width while typing (${Math.round(before[i]!)} to ${Math.round(width)})`).toBeLessThanOrEqual(slack)
 }
@@ -2583,7 +2640,7 @@ export const ReportTableFitsNoCue: Story = {
 const fadeOf = (box: Element) => getComputedStyle(box).maskImage
 
 async function tabOnto(box: Element) {
-  const tabbable = [...box.ownerDocument.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+  const tabbable = [...box.ownerDocument.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [contenteditable="true"], [tabindex]:not([tabindex="-1"])')]
     .filter(el => el.getClientRects().length && !el.closest('[inert]'))
   tabbable[tabbable.indexOf(box as HTMLElement) - 1]!.focus()
   for (let i = 0; i < 4 && document.activeElement !== box; i++) await userEvent.tab()

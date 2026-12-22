@@ -41,7 +41,7 @@ function PrintBlock({ b, setup: { types, paper, look } }: { b: PageBlock; setup:
       <colgroup>{b.widths.map((w, i) => <col key={i} style={{ width: w + 'pt' }} />)}</colgroup>
       <tbody>{b.rows.map((row, i) => {
         const Cell = b.hasHeader && !i ? 'th' : 'td'
-        return <tr key={i} data-total={b.total && i === b.rows.length - 1 ? '' : undefined}>{row.map((cell, j) => <Cell key={j} data-number={b.right[j] ? '' : undefined}>{cell || ' '}</Cell>)}</tr>
+        return <tr key={i} data-total={b.total && i === b.rows.length - 1 ? '' : undefined}>{row.map((cell, j) => <Cell key={j} data-number={b.right[j] ? '' : undefined}>{b.cells[i]![j]!.length ? <span dangerouslySetInnerHTML={{ __html: toHtml(b.cells[i]![j]!) }} /> : cell || ' '}</Cell>)}</tr>
       })}</tbody>
     </table>
   )
