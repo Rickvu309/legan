@@ -91,7 +91,7 @@ export function threadDocumentId(session: Pick<AgentSession, 'document' | 'docum
   return ids.includes(session.document) ? session.document : ids.at(-1) ?? null
 }
 
-export const sessionName = (s: Pick<AgentSession, 'title' | 'activities'>, issue?: { title?: string } | null): string => s.title?.trim() || issue?.title || firstLine(askedText(s.activities.find(a => a.type === 'prompt')?.body)) || 'Untitled session'
+export const sessionName = (s: Pick<AgentSession, 'title' | 'activities'>, issue?: { title?: string } | null): string => s.title?.trim() || issue?.title || firstLine(askedText(s.activities.find(a => a.type === 'prompt')?.body)) || 'Untitled chat'
 
 function sessionItem(s: AgentSession, issues: readonly IssueRef[], agentRuns: AgentRuns, decks?: Decks | null, computers?: Computers): WorkItem {
   const run = latestRun(s)
@@ -116,7 +116,7 @@ function sessionItem(s: AgentSession, issues: readonly IssueRef[], agentRuns: Ag
 function pendingItem(id: string, { input: started, at, error, stopping, stoppedAt }: PendingStart, decks: Decks | null): WorkItem {
   const input = started as StartInput
   return {
-    id, kind: 'session', pending: true, title: input.title?.trim() || firstLine(askedText(input.message)) || 'Untitled session',
+    id, kind: 'session', pending: true, title: input.title?.trim() || firstLine(askedText(input.message)) || 'Untitled chat',
     subtitle: stoppedAt ? 'Stopped' : stopping ? 'Stopping…' : error ? 'Couldn’t start' : 'Sending…',
     status: stoppedAt ? MARK.stopped : stopping ? MARK.stopping : error ? 'failed' : 'running', unread: false, icon: input.documentId ? documentMark(decks?.get(input.documentId)) : 'server', issue: input.issueId ?? null, issueStatus: null,
     time: at!, createdAt: at!, live: false, done: false, doneAt: null, pinned: false, snooze: null, archivedAt: null,

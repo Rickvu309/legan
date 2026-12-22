@@ -9,6 +9,7 @@ export type ResultItem = {
   created?: boolean | undefined
   applied?: boolean | undefined
   why?: string | undefined
+  unchecked?: boolean | undefined
   restored?: { from: number; by: string | null } | undefined
   used?: { by: string | null } | undefined
 }
@@ -45,7 +46,7 @@ export function outcomeOf(item: ResultItem): Outcome {
 }
 
 export function resultLine(item: ResultItem, said: Said): string[] {
-  return [KIND[item.kind].label, ...OUTCOME[outcomeOf(item)].words(item, said)].filter((x): x is string => Boolean(x))
+  return [KIND[item.kind].label, ...OUTCOME[outcomeOf(item)].words(item, said), item.unchecked && 'Check not finished'].filter((x): x is string => Boolean(x))
 }
 
 export const explains = (item: ResultItem): string | null => OUTCOME[outcomeOf(item)].explains && item.why ? item.why : null

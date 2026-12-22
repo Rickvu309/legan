@@ -661,7 +661,7 @@ export const AgentNewChatOnHeldDeck: Story = {
     expect(box).toHaveValue('Add a closing slide')
     expect(getState().agentSessions.length).toBe(sessions)
     expect(getState().runs.filter(r => r.kind === 'chat').length).toBe(chats)
-    await userEvent.click(within(root).getByRole('button', { name: 'Open its conversation' }))
+    await userEvent.click(within(root).getByRole('button', { name: 'Open its chat' }))
     await waitFor(async () => expect(within(await panel()).getByRole('button', { name: 'Tighten the deck, chat history' })).toBeInTheDocument())
     root = await newChat()
     await userEvent.click(within(within(root).getByRole('group', { name: 'Context' })).getByRole('button', { name: /^Remove/ }))

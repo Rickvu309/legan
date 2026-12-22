@@ -21,7 +21,7 @@ export function emailOn(platform: Platform): boolean {
   return platform.config.channels.emailSecret !== null
 }
 
-const unavailable = (channel: string) => new HttpError(404, 'channel_unavailable', `${channel} is not available on this Legan server yet.`)
+const unavailable = (channel: string) => new HttpError(404, 'channel_unavailable', `${channel} isn’t available yet.`)
 
 export type Accounts = Pick<ChannelsHandle, 'state' | 'addSender' | 'removeSender'>
 

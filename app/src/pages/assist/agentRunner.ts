@@ -16,7 +16,7 @@ type RunnerDeps = {
   stopFailed?: (sessionId: string, runId: string) => void
 }
 
-export const STOP_FAILED = 'Legan couldn’t stop this run. Try again.'
+export const STOP_FAILED = 'Legan couldn’t stop. Try again.'
 const showStopFailed = () => import('../../design-system/index.ts').then(ds => ds.toast(STOP_FAILED))
 
 export function createRunner({ transport, read, write, request = () => '', model = () => null, settled = () => {}, stopFailed = showStopFailed }: RunnerDeps): { start: (sessionId: string, options?: StartOptions) => Promise<string | null>; stop: (sessionId: string) => Promise<void> } {

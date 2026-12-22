@@ -1,6 +1,7 @@
 .ws-doc-panel { container-type: inline-size; }
 .ws-kept { position: sticky; top: calc(var(--control-sm) - var(--panel-gutter) + var(--space-2)); z-index: 3; display: flex; justify-content: center; margin-top: calc(var(--control-sm) - var(--panel-gutter) + var(--space-2)); padding: 0 52px; }
 .ws-kept > .banner { width: calc(min(100%, 800px) + var(--space-3) + var(--space-1-5)); margin-inline: calc(-1 * var(--space-3)) calc(-1 * var(--space-1-5)); }
+@container (min-width: 880px) { .ws-kept:has(~ .ws-report) > .banner { --kept-width: min(800px, 50cqi + 264px); width: calc(var(--kept-width) + var(--space-3) + var(--space-1-5)); margin-inline-end: calc(576px - var(--kept-width) - var(--space-1-5)); } }
 .ws-kept.in-col { display: block; padding: 0; margin: 0 0 var(--space-4); }
 .dk-head:has(> .ws-kept) { position: relative; }
 .ws-kept.in-head { position: absolute; inset: calc(var(--control-sm) - var(--panel-gutter) + var(--space-2)) 0 var(--space-1); container-type: inline-size; align-items: safe flex-end; justify-content: flex-start; margin: 0; padding-inline: inherit; pointer-events: none; }
@@ -58,21 +59,27 @@
 .ws-layout-body { background: var(--shell); overflow-anchor: none; scrollbar-gutter: stable; }
 .dl-probe { position: fixed; visibility: hidden; top: 0; left: 0; pointer-events: none; }
 .dl { display: flex; flex-direction: column; align-items: center; gap: 20px; width: max-content; min-width: 100%; padding: 20px; }
-.dl-sheet { flex: none; overflow: clip; background: var(--paper); box-shadow: 0 0 0 .5px var(--hairline), var(--shadow-card); }
-.dl-page { position: relative; transform-origin: top left; transform: scale(var(--dl-scale)); color: var(--paper-ink); background: var(--paper); }
-.dl-header, .dl-footer { position: absolute; left: 72pt; right: 72pt; font-size: 9pt; line-height: 12pt; font-weight: 400; color: var(--paper-caption); }
-.dl-header { top: 32pt; display: flex; justify-content: space-between; gap: 18pt; }
-.dl-header strong { color: var(--paper-ink); }
-.dl-header > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.dl-footer { bottom: 32pt; text-align: right; }
-.dl-marker { display: inline-block; width: 18pt; margin-left: -18pt; }
-.dl-quote { box-shadow: inset 2pt 0 var(--paper-rule); }
-.dl-callout, .dl-code { background: var(--paper-header); border-radius: 4pt; }
-.dl-page code, .dl-probe code { font-family: 'Courier New', monospace; font-size: .9em; }
-.dl-page a { text-decoration: underline; }
-.dl-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
-.dl-table th, .dl-table td { text-align: left; vertical-align: top; border: .75pt solid var(--paper-rule); padding: 4pt 6pt; }
-.dl-table th { background: var(--paper-header); }
+.dl-sheet { flex: none; overflow: clip; content-visibility: auto; background: var(--paper); box-shadow: 0 0 0 .5px var(--hairline), var(--shadow-card); }
+.dl[data-printing] > .dl-sheet { content-visibility: visible; }
+.dl-page, .dl-probe { text-rendering: geometricPrecision; }
+.dl-page { position: relative; transform-origin: top left; transform: scale(var(--dl-scale)); color: var(--dl-ink); background: var(--paper); }
+.dl-running, .dl-number { position: absolute; line-height: 1.2207; }
+.dl-running { font-size: 8pt; text-align: right; color: var(--dl-caption); }
+.dl-opening[data-rule] { padding-bottom: 8pt; border-bottom: 1pt solid var(--dl-rule); }
+.dl-grid { display: grid; }
+.dl-line { display: block; margin: 0 auto; border-bottom: .75pt solid var(--dl-ink); }
+.dl-marker { display: inline-block; width: 18pt; margin-left: -18pt; text-indent: 0; }
+.dl-quote { background: linear-gradient(var(--dl-hair), var(--dl-hair)) 26.5pt 0 / 1.5pt 100% no-repeat; }
+.dl-callout { margin-inline: 7pt 18pt; padding-inline-start: 8pt; border-inline-start: 3pt solid var(--dl-accent); background: var(--dl-panel); }
+.dl-code { margin-inline: 9pt; background: var(--dl-panel); }
+.dl-page code { font-family: 'Courier New', monospace; font-size: 1em; }
+.dl-page a { color: var(--dl-link); text-decoration: underline; }
+.dl-table { table-layout: fixed; border-collapse: collapse; box-shadow: inset 0 1px var(--dl-rule); }
+.dl-table th, .dl-table td { text-align: left; vertical-align: top; padding: 3pt 5pt 3.5pt; box-shadow: inset 0 -1px var(--dl-hair); }
+.dl-table th { padding-block: 4pt 3.5pt; background: var(--dl-head); color: var(--dl-head-ink); box-shadow: inset 0 1px var(--dl-rule), inset 0 -1px var(--dl-rule); }
+.dl-table :is(th, td)[data-number] { text-align: right; }
+.dl-table tr:last-child td { padding-bottom: 4pt; box-shadow: inset 0 -1px var(--dl-rule); }
+.dl-table [data-total] td { font-weight: bold; box-shadow: inset 0 1px var(--dl-rule), inset 0 -1px var(--dl-rule); }
 .dl-slot { flex: none; }
 .dl-controls { display: flex; align-items: center; gap: 1px; margin-right: 10px; font-variant-numeric: tabular-nums; }
 .dl-count { display: flex; align-items: center; gap: 6px; padding: 0 5px; color: var(--muted); white-space: nowrap; }
@@ -85,8 +92,8 @@
 }
 .dl-controls > i { width: 1px; height: 16px; margin: 0 4px; background: var(--rule); }
 .dl-controls button:disabled { opacity: .45; cursor: default; }
-.dl-percent { display: inline-flex; align-items: center; justify-content: center; gap: 5px; width: 68px; height: 28px; border-radius: 7px; }
-.dl-percent:hover, .dl-percent[aria-expanded=true] { background: var(--hover-raised); }
+.btn.dl-percent { justify-content: center; gap: 5px; width: 68px; height: 28px; padding: 0; border-radius: 7px; font: inherit; letter-spacing: inherit; color: inherit; }
+.btn.dl-percent:is(:hover, [aria-expanded=true]) { background: var(--hover-raised); }
 .dl-percent .ico { color: var(--muted); }
 @media print {
   .ws-kept { display: none; }
@@ -97,6 +104,7 @@
   }
   body:has(.ws-layout-body) > :not(#root), #root:has(.ws-layout-body) > :not(.app), .app:has(.ws-layout-body) > :not(.ws-doc-panel),
   .ws-doc-panel > .panel-head, .dl-probe, .dl-controls { display: none !important; }
+  .dl-sheet { content-visibility: visible; }
   .dl-sheet:not(:last-child) { break-after: page; }
   .dl-page { transform: none; height: 296.8mm !important; print-color-adjust: exact; }
 }

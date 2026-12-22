@@ -15,7 +15,7 @@ test('a channel without its settings is a state, not an error', () => {
   assert.deepEqual(telegramView({ email: { available: false }, telegram: { available: false } }), { available: false, step: null })
   const cards = channelCards({ email: { available: false }, telegram: { available: false } })
   assert.equal(cards.email.connected, false)
-  assert.equal(cards.telegram.description, 'Not available on this Legan server yet.')
+  assert.equal(cards.telegram.description, 'Not available yet.')
 })
 
 test('telegram moves from token to start to linked, and the start link only exists before linking', () => {

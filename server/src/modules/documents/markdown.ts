@@ -231,10 +231,6 @@ function flow(node: RootContent | BlockContent, walk: Walk, as: As) {
   }
 }
 
-function withoutCellMarks(draft: Draft): Draft {
-  return draft.type === 'table' ? { type: 'table', rows: draft.rows } : draft
-}
-
 function contentKey(b: Block | Draft): string {
   const { id: _id, by: _by, ...rest } = b as Block
   return JSON.stringify(canonical(rest as Draft))
@@ -264,9 +260,7 @@ export function markdownToBlocks(markdown: string, options: MarkdownToBlocksOpti
     while (taken.has(candidate)) candidate = `md${++seq}`
     return candidate
   })
-  const formatsCells = previous.some(b => b.type === 'table' && b.cellHtml)
-  const drafts = formatsCells ? walk.out : walk.out.map(withoutCellMarks)
-  const blocks = drafts.map(draft => {
+  const blocks = walk.out.map(draft => {
     const match = pool.get(contentKey(draft))?.shift()
     if (match) return { id: match.id, ...draft, ...(match.by !== undefined ? { by: match.by } : {}) } as Block
     const id = fresh()

@@ -5327,3 +5327,108 @@ test('landing waits for the project and work item changes a run reads, and for a
   assert.equal(await tab.client.landing('projects', 'p'), true)
   tab.client.stop()
 })
+
+type SavedCopy = { seq: number; records: { collection: string; id: string; data: Data; rev: number; deleted: boolean }[] }
+
+async function copyTab(server: FakeServer, sync = slowSync(server), copy: SavedCopy | null = null) {
+  const saves: SavedCopy[] = []
+  const cache = { read: async () => copy, write: async (snap: unknown) => { saves.push(structuredClone(snap) as SavedCopy) }, clear: async () => {} }
+  const tab = open(server, undefined, { fetch: sync.fetch, cache, ...(copy && { snapshot: null }) } as Partial<ClientOptions>)
+  await tab.client.start()
+  await settled(tab.client)
+  const save = async () => { await new Promise(resolve => setTimeout(resolve, 1600)); await ticks() }
+  return { ...tab, sync, saves, save }
+}
+
+function claims(server: FakeServer, saved: SavedCopy) {
+  const at = new Map<string, LogEntry>()
+  for (const change of server.log) if (change.seq <= saved.seq) at.set(`${change.collection}/${change.id}`, change)
+  return [...at].filter(([k, change]) => {
+    const kept = saved.records.find(r => `${r.collection}/${r.id}` === k)
+    return !kept || kept.rev < change.rev
+  }).map(([k]) => k)
+}
+
+test('the device copy never claims a change it does not hold, and has it once the change is answered', async () => {
+  const server = fakeServer()
+  const tab = await copyTab(server)
+  const hold = deferred()
+  tab.sync.gate.hold = hold
+  tab.store.update(() => ({ projects: [{ id: 'p', name: 'Launch' }] }))
+  await tab.save()
+  assert.deepEqual(tab.saves.flatMap(saved => claims(server, saved)), [])
+  hold.resolve()
+  await settled(tab.client)
+  await tab.save()
+  const last = tab.saves.at(-1)!
+  assert.deepEqual([last.seq, claims(server, last), last.records.find(r => r.id === 'p')?.data['name']], [server.log.at(-1)!.seq, [], 'Launch'])
+  tab.client.stop()
+})
+
+test('two changes answered one after the other are both in the device copy that claims them', async () => {
+  const server = fakeServer()
+  const tab = await copyTab(server)
+  const first = deferred()
+  const second = deferred()
+  tab.sync.gate.slowBody = first
+  tab.store.update(() => ({ projects: [{ id: 'p', name: 'One' }] }))
+  await ticks()
+  tab.sync.gate.hold = second
+  tab.store.update(s => ({ projects: [...s.projects, { id: 'q', name: 'Two' }] }))
+  await tab.save()
+  first.resolve()
+  await tab.save()
+  second.resolve()
+  await settled(tab.client)
+  await tab.save()
+  assert.deepEqual(tab.saves.flatMap(saved => claims(server, saved)), [])
+  assert.deepEqual(['p', 'q'].map(id => tab.saves.at(-1)!.records.some(r => r.id === id)), [true, true])
+  tab.client.stop()
+})
+
+test('a page opened from the device copy shows a change made just before it closed, and keeps it when the same list is edited', async () => {
+  const server = fakeServer()
+  const tab = await copyTab(server)
+  tab.store.update(() => ({ settings: { theme: 'dark' } }))
+  await settled(tab.client)
+  const hold = deferred()
+  tab.sync.gate.hold = hold
+  tab.store.update(() => ({ projects: [{ id: 'p', name: 'Launch' }] }))
+  await tab.save()
+  tab.client.stop()
+  hold.resolve()
+  const copy = tab.saves.at(-1) ?? null
+  const asked: (string | null)[] = []
+  const conditional: Fetch = async (url, init = {}) => {
+    if (!url.endsWith('/sync/snapshot')) return server.fetch(url, init)
+    const known = new Headers(init.headers).get('if-none-match')
+    asked.push(known)
+    return known === `W/"${server.log.at(-1)!.seq}"` ? { status: 304, ok: false, json: async () => null } : server.fetch(url, init)
+  }
+  const next = open(server, undefined, { fetch: conditional, cache: { read: async () => copy, write: async () => {} } } as Partial<ClientOptions>)
+  await next.client.start()
+  await settled(next.client)
+  assert.deepEqual([asked.length, next.store.getState().projects.map(p => p.name)], [1, ['Launch']])
+  next.store.update(s => ({ projects: [...s.projects, { id: 'q', name: 'Second' }] }))
+  await settled(next.client)
+  assert.deepEqual(server.records.get('storeOrder/projects').data, { ids: ['p', 'q'] })
+  next.client.stop()
+})
+
+test('a page still gets its own change when the server saved it but the answer never says so', async () => {
+  const server = fakeServer()
+  const sync = slowSync(server)
+  const tab = await copyTab(server, sync)
+  const { calls } = server
+  calls.failNext = 1
+  calls.applyThenFail = true
+  sync.gate.before = () => { sync.gate.before = () => { sync.gate.status = 400 } }
+  tab.store.update(() => ({ projects: [{ id: 'p', name: 'Launch' }] }))
+  await settled(tab.client)
+  await ticks()
+  assert.equal(tab.client.landing('projects', 'p'), null, 'Send is not told the edit was lost')
+  assert.deepEqual([server.records.get('projects/p')?.data.name, tab.store.getState().projects.map(p => p.name)], ['Launch', ['Launch']])
+  await tab.save()
+  assert.deepEqual(claims(server, tab.saves.at(-1)!), [])
+  tab.client.stop()
+})

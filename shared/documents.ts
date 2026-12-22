@@ -142,6 +142,7 @@ export type DocumentVersion = {
   applied: boolean
   kept: boolean
   why?: string | null
+  unchecked?: boolean
   title: string
   bytes: number
   at: string

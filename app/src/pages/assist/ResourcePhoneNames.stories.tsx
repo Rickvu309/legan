@@ -125,7 +125,7 @@ const sessionAt = (width: number): Story => ({
   play: async ({ canvasElement }) => {
     const { doc }: { doc: Document } = await frameReady(canvasElement, SESSION, (found: Document) => !!found.querySelector('main, [role=main], .as-session, body > div'), 15000)
     const frame = within(doc.body)
-    if (longRows(doc, '.ses-file-list .reslink').length < 3) await userEvent.click(await frame.findByRole('button', { name: 'Session details' }))
+    if (longRows(doc, '.ses-file-list .reslink').length < 3) await userEvent.click(await frame.findByRole('button', { name: 'Chat details' }))
     await waitFor(() => expect(longRows(doc, '.ses-file-list .reslink').length).toBeGreaterThanOrEqual(3), { timeout: 8000 })
     const rows = longRows(doc, '.ses-file-list .reslink')
     await namesFit(doc, rows, 'session details at ' + width, width)

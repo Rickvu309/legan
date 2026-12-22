@@ -45,3 +45,81 @@ export const Multiline: Story = {
     await waitFor(() => expect(field.clientHeight).toBe(initial))
   },
 }
+
+const VIETNAMESE = 'Báo cáo thẩm định quỹ đầu tư giai đoạn ba, gồm doanh thu, chi phí thuê mặt bằng và những rủi ro cần theo dõi trong quý tới.'
+const FITTED = [
+  { name: 'One line', value: 'Rent' },
+  { name: 'Wrapped', value: VIETNAMESE },
+  { name: 'Line breaks', value: 'Plan\nReview\n' },
+  { name: 'Empty with a hint', value: '', placeholder: 'Add a description…' },
+  { name: 'Empty with a long hint', value: '', placeholder: VIETNAMESE },
+  { name: 'Empty', value: '' },
+]
+
+export const FitsLikeItsMeasuredSize: Story = {
+  name: 'Textarea, a one-row field fits its text at the size a measurement gives',
+  render: () => (
+    <div style={{ width: 'min(320px, 80vw)' }}>
+      {FITTED.map(f => <Textarea key={f.name} autoSize rows={1} aria-label={f.name} defaultValue={f.value} placeholder={f.placeholder} />)}
+      <table style={{ width: '100%' }}><tbody><tr>
+        {['Rent', VIETNAMESE].map((v, i) => <td key={i} style={{ padding: 0, verticalAlign: 'top' }}><Textarea autoSize rows={1} aria-label={'Cell ' + (i + 1)} defaultValue={v} /></td>)}
+      </tr></tbody></table>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await document.fonts.ready
+    for (const field of within(canvasElement).getAllByRole<HTMLTextAreaElement>('textbox')) {
+      const shown = field.getBoundingClientRect()
+      const was = field.getAttribute('style')
+      field.style.cssText = 'height: auto'
+      const measured = field.scrollHeight + field.offsetHeight - field.clientHeight
+      field.setAttribute('style', was ?? '')
+      await expect([field.getAttribute('aria-label'), shown.height]).toEqual([field.getAttribute('aria-label'), measured])
+    }
+  },
+}
+
+let turns = 0
+let writing = false
+
+function watchSizing() {
+  const height = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollHeight')!
+  const style = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'style')!
+  Object.defineProperty(Element.prototype, 'scrollHeight', { ...height, get() {
+    if (this instanceof HTMLTextAreaElement && writing) { turns++; writing = false }
+    return height.get!.call(this)
+  } })
+  Object.defineProperty(HTMLElement.prototype, 'style', { ...style, get() {
+    if (this instanceof HTMLTextAreaElement) writing = true
+    return style.get!.call(this)
+  } })
+  return () => {
+    Object.defineProperty(Element.prototype, 'scrollHeight', height)
+    Object.defineProperty(HTMLElement.prototype, 'style', style)
+  }
+}
+
+export const ManyFieldsLayOutOnce: Story = {
+  name: 'Textarea, forty growing fields lay the page out once, not once each',
+  beforeEach: () => {
+    turns = 0
+    writing = false
+    return watchSizing()
+  },
+  render: () => (
+    <div style={{ width: 'min(320px, 80vw)' }}>
+      {Array.from({ length: 40 }, (_, i) => <Textarea key={i} autoSize rows={i % 2 ? 1 : 2} aria-label={'Field ' + i} defaultValue={VIETNAMESE} />)}
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const fields = within(canvasElement).getAllByRole<HTMLTextAreaElement>('textbox')
+    const whole = () => fields.every(field => field.scrollHeight === field.clientHeight)
+    await expect(whole()).toBe(true)
+    await expect(turns, 'layouts to open').toBeLessThanOrEqual(2)
+    const tall = fields[0]!.clientHeight
+    fields[0]!.parentElement!.style.width = '200px'
+    await waitFor(() => expect(fields[0]!.clientHeight).toBeGreaterThan(tall))
+    await expect(whole()).toBe(true)
+    await expect(turns, 'layouts to open, then to narrow').toBeLessThanOrEqual(6)
+  },
+}

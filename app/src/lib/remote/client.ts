@@ -132,6 +132,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   const pending: PendingEntry[] = []
   const pendingByRk = new Map<string, PendingEntry[]>()
   const pendingIds = new Set<string>()
+  const echoed = new Map<string, ServerRecord>()
   const own = new Set<string>()
   const byKey = new Map<SyncedKey, Set<string>>()
   const shadow: Data = {}
@@ -256,11 +257,18 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const at = pending.indexOf(entry)
     if (at < 0) return
     pending.splice(at, 1)
-    if (applied && readByRuns(entry)) unsaved.delete(entry.rk)
-    else if (!applied && !entry.quiet && !landings.has(entry) && readByRuns(entry)) unsaved.set(entry.rk, { collection: entry.m.collection, id: entry.m.id })
-    for (const land of landings.get(entry) ?? []) land(applied)
+    const echo = echoed.get(entry.m.mutationId)
+    const saved = applied || !!echo
+    if (saved && readByRuns(entry)) unsaved.delete(entry.rk)
+    else if (!saved && !entry.quiet && !landings.has(entry) && readByRuns(entry)) unsaved.set(entry.rk, { collection: entry.m.collection, id: entry.m.id })
+    for (const land of landings.get(entry) ?? []) land(saved)
     landings.delete(entry)
     pendingIds.delete(entry.m.mutationId)
+    if (echo) {
+      echoed.delete(entry.m.mutationId)
+      if (!applied) setServer(echo)
+      saveCache()
+    }
     const list = pendingByRk.get(entry.rk)
     if (list) {
       const i = list.indexOf(entry)
@@ -285,7 +293,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (cacheTimer) clearTimeout(cacheTimer)
     cacheTimer = setTimeout(() => {
       cacheTimer = null
-      if (stopped) return
+      if (stopped || echoed.size) return
       void Promise.resolve(cache.write({ seq: cursor, records: [...server.values()] })).catch(() => {})
     }, CACHE_DELAY)
   }
@@ -795,7 +803,10 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const record: ServerRecord = { collection: change.collection, id: change.id, data: change.data, rev: change.rev, deleted: change.deleted }
     const k = rk(change.collection, change.id)
     if (own.has(change.mutationId)) {
-      if (pendingIds.has(change.mutationId)) return
+      if (pendingIds.has(change.mutationId)) {
+        echoed.set(change.mutationId, record)
+        return
+      }
       const known = server.get(k)?.rev ?? 0
       if (!setServer(record)) return
       saveCache()
@@ -816,6 +827,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   function fill(records: ServerRecord[], seq: number, whole = false) {
     complete = whole
     server.clear()
+    echoed.clear()
     byKey.clear()
     for (const e of pending) index(e.key, e.rk)
     for (const record of records) setServer(record)

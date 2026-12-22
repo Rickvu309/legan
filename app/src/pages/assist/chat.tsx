@@ -53,9 +53,9 @@ export function copyChatItem(run: CopyRun | null | undefined) {
     const lines = run.kind === 'chat'
       ? run.messages.map(m => (m.role === 'user' ? 'You: ' : 'Legan: ') + m.text)
       : [run.prompt, ...run.notes.map(n => n.text)]
-    copyWithToast(lines.join('\n\n'), 'Conversation copied')
+    copyWithToast(lines.join('\n\n'), 'Chat copied')
   }
-  const text = { id: 'text', label: 'Copy conversation', onSelect: copyText }
+  const text = { id: 'text', label: 'Copy chat', onSelect: copyText }
   if (run.sessionOnly) return { ...text, icon: 'copy' }
   return { id: 'copy', label: 'Copy', icon: 'copy', submenu: [
     { id: 'link', label: 'Copy link', onSelect: () => copyWithToast(pageLink('/workbench/' + run.id), 'Link copied') },

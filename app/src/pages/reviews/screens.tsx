@@ -605,12 +605,12 @@ export function Offline({ r }: ReviewProps) {
   return (
     <>
       <Title>{r.title}</Title>
-      <Sub light loose>{offline ? 'Offline' : 'Not synced'}. Saved on this device at {l.at}</Sub>
+      <Sub light loose>{offline ? 'Offline' : 'Not saved online yet'}. Saved on this device at {l.at}</Sub>
       <Gap h={35} />
       <MailCard r={r} text={l.body} />
       <div className="rv-card rv-banner" style={{ marginTop: 16, borderRadius: 12 }}>
         <Icon name="rvWifiOff" />
-        <span className="m">Nothing was sent. Reconnect to sync and review your edits.</span>
+        <span className="m">Nothing was sent. Reconnect to save and review your edits.</span>
         <Button onClick={() => { if (M.syncLocal(r.id) === 'offline') return }}>Try again</Button>
       </div>
     </>
