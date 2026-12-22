@@ -148,6 +148,7 @@
 .ses-doc-text > p[data-as=item] { padding-inline-start: var(--space-4); position: relative; }
 .ses-doc-text > p[data-as=item]::before { content: ""; position: absolute; inset-block-start: 8px; inset-inline-start: 3px; width: 4px; height: 4px; border-radius: 50%; background: var(--muted); }
 .ses-doc-outline { margin: 0; padding-inline-start: var(--space-6); font-size: var(--text-sm); line-height: 24px; font-variant-numeric: tabular-nums; color: var(--body); }
+.ses-doc-page.is-slides { padding-block: var(--space-3); }
 .ses-doc-page.is-deck { display: flex; align-items: center; gap: var(--space-3); padding-block: var(--space-3); }
 .ses-doc-slide { display: flex; flex: 0 1 256px; flex-direction: column; justify-content: flex-end; gap: var(--space-1); min-width: 0; aspect-ratio: 16 / 9; padding: var(--space-4); border-radius: var(--r-sm); background: var(--raised); box-shadow: var(--shadow-control), 0 0 0 .5px var(--rule); overflow: hidden; }
 .ses-doc-slide[data-layout=title], .ses-doc-slide[data-layout=section] { justify-content: center; }

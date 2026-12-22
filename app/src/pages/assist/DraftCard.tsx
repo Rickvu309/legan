@@ -3,9 +3,11 @@ import { readableDocuments } from './access.ts'
 import { Markdown } from './Markdown.tsx'
 import { CardHead } from './ResultCard.tsx'
 import { KIND } from './resultCard.ts'
-import { draftSize, draftTitle, slideTitles } from './resultDraft.ts'
+import { builtSize, draftSize, draftTitle, finishedSlides, slideTitles } from './resultDraft.ts'
 import type { ResultDraft } from './resultDraft.ts'
 import { useReveal } from './useReveal.ts'
+import { SlideRow } from '../workspace/documents/index.ts'
+import { useRunDeck } from './work/buildingDeck.ts'
 import { writingTail } from './writingTail.ts'
 
 function Growing({ draft }: { draft: ResultDraft }) {
@@ -15,13 +17,21 @@ function Growing({ draft }: { draft: ResultDraft }) {
     : <Markdown text={writingTail(shown)} />
 }
 
-export function DraftCard({ draft, documents = [], writing = false, saving = null }: { draft: ResultDraft | null; documents?: readonly string[]; writing?: boolean; saving?: string | null }) {
+type Props = { draft: ResultDraft | null; documents?: readonly string[]; writing?: boolean; saving?: string | null }
+
+const TextDraft = ({ draft }: { draft: ResultDraft }) => <div className="ses-doc-sheet"><div className="ses-doc-text"><Growing key={draft.step} draft={draft} /></div></div>
+
+export function DraftCard({ draft, documents = [], writing = false, saving = null }: Props) {
   const known = useStore(s => draft && readableDocuments(s.documents.filter(d => documents.includes(d.id)), s.session.me).find(d => (d.kind === 'deck' ? 'deck' : 'document') === draft.kind)?.title)
-  const line = draft ? [KIND[draft.kind].label, saving ?? (writing ? draftSize(draft) : 'Draft')].filter((x): x is string => Boolean(x)) : []
+  const built = draft?.steps !== undefined
+  const deck = useRunDeck(built ? draft.run : null, draft?.steps ?? 0)
+  const slides = deck ? finishedSlides(deck.slides) : []
+  const size = !draft ? null : built ? deck && builtSize(deck, known != null) : writing ? draftSize(draft) : 'Draft'
+  const line = draft ? [KIND[draft.kind].label, saving ?? size].filter((x): x is string => Boolean(x)) : []
   return (
     <div className={'ses-doc is-card' + (saving ? ' is-saving' : ' is-writing')}>
-      <CardHead icon={KIND[draft?.kind ?? 'document'].icon} title={draft ? known || draftTitle(draft) : saving ?? ''} line={line} />
-      <div className="ses-doc-page is-growing" aria-hidden="true" inert>{draft && <div className="ses-doc-sheet"><div className="ses-doc-text"><Growing key={draft.step} draft={draft} /></div></div>}</div>
+      <CardHead icon={KIND[draft?.kind ?? 'document'].icon} title={draft ? known || deck?.slides[0]?.title || draftTitle(draft) : saving ?? ''} line={line} />
+      <div className={'ses-doc-page ' + (built ? 'is-slides' : 'is-growing')} aria-hidden="true" inert>{built ? <SlideRow slides={slides} latest={!saving} /> : draft && <TextDraft draft={draft} />}</div>
     </div>
   )
 }
