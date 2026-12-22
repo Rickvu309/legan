@@ -92,7 +92,7 @@ const Disc = ({ u, v, turn, focal }: DiscProps) => {
     <>
       <Slab u={u - r} v={v - r} w={2 * r} d={2 * r} r={r} h={h} top={focal ? 1 : 2} />
       <ellipse className={s(focal ? 1 : 3)} {...line} fill="none" cx={x} cy={y} rx={n2(8 * Math.SQRT2)} ry={n2(8 * Math.SQRT1_2)} />
-      {turn > 0 && <path className={k(focal ? 1 : 2)} d={wedge(u, v, h, 5, turn)} />}
+      {turn > 0 && <path className={k(focal ? 5 : 2)} d={wedge(u, v, h, 5, turn)} />}
     </>
   )
 }
@@ -110,7 +110,7 @@ const Filter = () => (
     <path className={s(4)} {...line} fill="none" strokeDasharray="4 4" d={plate(0, 0, 80, 80, 10, 0)} />
     <Slab u={22} v={9} w={10} d={62} r={5} z={20} h={4} top={1} />
     <Slab u={36} v={17} w={10} d={46} r={5} z={14} h={4} top={1} />
-    <Slab u={50} v={25} w={10} d={30} r={5} z={8} h={4} top={1} />
+    <Slab u={50} v={25} w={10} d={30} r={5} z={8} h={4} top={5} />
   </>
 )
 
@@ -126,7 +126,7 @@ const Bar = ({ u, v, w, done, focal }: BarProps) => (
   <>
     <Slab u={u} v={v} w={w} d={14} r={7} h={5} top={focal ? 1 : 2} />
     <Stroke from={[u + 7, v + 7, 5]} to={[u + w - 7, v + 7, 5]} tone={4} />
-    <Stroke from={[u + 7, v + 7, 5]} to={[u + 7 + done, v + 7, 5]} tone={focal ? 1 : 2} />
+    <Stroke from={[u + 7, v + 7, 5]} to={[u + 7 + done, v + 7, 5]} tone={focal ? 5 : 2} />
   </>
 )
 const Initiatives = () => (
@@ -143,7 +143,7 @@ const Views = () => (
     <Slab w={40} d={40} r={4} z={7} h={2} top={3} side={4} />
     <Slab w={40} d={40} r={4} z={14} h={2} top={3} />
     <Slab w={40} d={40} r={4} z={28} h={2} top={1} side={3} />
-    <Stroke from={[9, 10, 30]} to={[31, 10, 30]} tone={2} />
+    <Stroke from={[9, 10, 30]} to={[31, 10, 30]} tone={5} />
     <Stroke from={[9, 18, 30]} to={[23, 18, 30]} tone={3} />
     <Stroke from={[9, 26, 30]} to={[27, 26, 30]} tone={3} />
   </>
@@ -161,7 +161,7 @@ const Flask = () => (
     <path className={`${F} ${s(1)}`} {...line} d="M46 22V37L32 75.5Q31 77.5 31 79.5A34 18 0 0 0 99 79.5Q99 77.5 98 75.5L84 37V22A19 7 0 0 0 46 22Z" />
     <path className={s(4)} {...line} fill="none" d="M46 37A19 10.5 0 0 0 84 37" />
     <path className={s(3)} {...line} fill="none" d="M46 22A19 8.5 0 0 0 84 22" />
-    <ellipse className={s(2)} {...line} fill="none" cx={65} cy={21.5} rx={15.5} ry={5.5} />
+    <ellipse className="empty-illus-brand" {...line} cx={65} cy={21.5} rx={15.5} ry={5.5} />
   </>
 )
 
@@ -201,7 +201,7 @@ const FlaskOverSheets = () => (
     <path className={`${F} ${s(3)}`} {...line} d={sheet(-3.3, 9.5)} />
     <path className={`${F} ${s(2)}`} {...line} d={sheet(0, 0)} />
     <path className={s(3)} {...line} fill="none" strokeDasharray="2 2.5" d="M38.8 80.3L86.8 70.7M50.5 94.7L98.5 85M62.2 110.3L111.2 101" />
-    <path className={s(1)} {...line} fill="none" strokeDasharray="2 2.5" d="M60 75.3L88 70" />
+    <path className={s(5)} {...line} fill="none" strokeDasharray="2 2.5" d="M60 75.3L88 70" />
     <Ellipse e={NECK} tone={4} />
     <path className={s(1)} {...line} fill="none" d={cone(oval(...BASE), oval(...NECK)) + cone(oval(...RIM), oval(...NECK))} />
     <Ellipse e={BASE} tone={1} />
@@ -216,7 +216,7 @@ const trayLine = { ...line, strokeWidth: 1.875 }
 const Inbox = () => (
   <>
     <path className={`${F} ${s(2)}`} {...trayLine} d={TRAY_RIM} />
-    <path className={s(1)} {...trayLine} fill="none" d={TRAY_FLOOR} />
+    <path className="empty-illus-brand" {...trayLine} d={TRAY_FLOOR} />
     <path className={s(2)} {...trayLine} fill="none" d="M3 69.5L6.6 87Q9.2 98.5 21.5 98.5H76.5Q88.8 98.5 91.4 87L95 69.5" />
   </>
 )
@@ -232,7 +232,7 @@ const Search = () => {
   return (
     <>
       {CARDS.map(([a, b]) => <Slab key={a + ',' + b} u={a * S - 10} v={b * S - 10} w={20} d={20} r={4} h={3} top={3} side={3} />)}
-      <Slab u={-16} v={-16} w={32} d={32} r={6} h={3} top={3} side={3} />
+      <Slab u={-16} v={-16} w={32} d={32} r={6} h={3} top={5} side={3} />
       <Slab u={c - 4} v={-c + R - 6} w={8} d={36} r={4} z={z - 2} h={h} top={1} side={1} />
       <path className={`${F} ${s(1)}`} {...line} fillRule="evenodd" d={ellipse(R, c, -c, z) + ellipse(R - 5, c, -c, z)} />
       <path className={`${F} ${s(1)}`} {...line} fillRule="evenodd" d={ellipse(R, c, -c, z + h) + ellipse(R - 5, c, -c, z + h)} />
@@ -263,7 +263,7 @@ const Projects = () => (
     <Face points={[[36, 0, 0], [36, 36, 0], [36, 36, 36], [36, 0, 36]]} tone={2} />
     <Slab w={36} d={36} z={36} top={1} />
     {[9, 18, 27].map(u => <Stroke key={u} from={[u, 36, 8]} to={[u, 36, 28]} tone={4} dash="3 4" />)}
-    {([[4, 18, 27, 1], [12, 30, 18, 2], [8, 24, 9, 3]] satisfies [number, number, number, number][]).map(([a, b, z, t]) => (
+    {([[4, 18, 27, 5], [12, 30, 18, 2], [8, 24, 9, 3]] satisfies [number, number, number, number][]).map(([a, b, z, t]) => (
       <g key={z}>
         <Stroke from={[36, a, z]} to={[36, b, z]} tone={3} />
         <circle className={k(t)} cx={xy(36, b, z)[0]} cy={xy(36, b, z)[1]} r="1.75" />
@@ -277,7 +277,7 @@ const Documents = () => (
     <Face points={[[12, 0, 6], [46, 0, 6], [46, 0, 54], [12, 0, 54]]} tone={3} />
     <Face points={[[0, 10, 0], [34, 10, 0], [34, 10, 40], [25, 10, 49], [0, 10, 49]]} />
     <Face points={[[25, 10, 49], [25, 10, 40], [34, 10, 40]]} />
-    {[16, 24, 12, 22].map((l, i) => <Stroke key={i} from={[6, 10, 38 - i * 7]} to={[6 + l, 10, 38 - i * 7]} tone={3} />)}
+    {[16, 24, 12, 22].map((l, i) => <Stroke key={i} from={[6, 10, 38 - i * 7]} to={[6 + l, 10, 38 - i * 7]} tone={i ? 3 : 5} />)}
     <Stroke from={[6, 10, 10]} to={[18, 10, 10]} tone={4} />
   </>
 )
@@ -291,7 +291,7 @@ const Decks = () => (
     <Stroke from={[20, 4, 22]} to={[12, 10, 0]} tone={3} />
     <Stroke from={[36, 4, 22]} to={[44, 10, 0]} tone={3} />
     <Stroke from={[6, 4, 50]} to={[24, 4, 50]} tone={1} />
-    {[10, 15, 20].map((h, i) => <path key={i} className={k(2)} d={M(7 + i * 6, 4, 28) + L(11 + i * 6, 4, 28) + L(11 + i * 6, 4, 28 + h) + L(7 + i * 6, 4, 28 + h) + 'Z'} />)}
+    {[10, 15, 20].map((h, i) => <path key={i} className={k(i === 2 ? 5 : 2)} d={M(7 + i * 6, 4, 28) + L(11 + i * 6, 4, 28) + L(11 + i * 6, 4, 28 + h) + L(7 + i * 6, 4, 28 + h) + 'Z'} />)}
     {[14, 10, 12].map((l, i) => <Stroke key={i} from={[32, 4, 44 - i * 6]} to={[32 + l, 4, 44 - i * 6]} tone={i ? 4 : 3} />)}
   </>
 )

@@ -1,14 +1,14 @@
 import type { ComponentProps } from 'react'
 import type { Menu } from '../../../design-system/index.ts'
 import { useStore } from '../../../lib/store.ts'
-import { createDeckDocument, createTemplatedDocument, openNew } from './documentWork.ts'
+import { createBlankDocument, createDeckDocument, createTemplatedDocument, openNew } from './documentWork.ts'
 import './deckIcons.ts'
 
 type MenuItem = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, unknown[]>[number]
 
 type Where = Omit<Parameters<typeof createDeckDocument>[0], 'template'>
 
-export function useNewDocumentItems(where: Where, blank: () => void): MenuItem[] {
+export function useNewDocumentItems(where: Where, blank: () => void = () => openNew(createBlankDocument(where))): MenuItem[] {
   const templates = useStore(s => s.documentTemplates)
   const decks = useStore(s => s.deckTemplates)
   return [

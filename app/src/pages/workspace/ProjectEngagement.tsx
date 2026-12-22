@@ -1,0 +1,80 @@
+import { useMemo, useState } from 'react'
+import type { Doc, Project } from '../../../../shared/index.ts'
+import { IssueRow, ResourceLink } from '../../design-system/index.ts'
+import { documentMark } from '../../lib/documentMark.ts'
+import { hrefTo } from '../../lib/router.ts'
+import { useStore } from '../../lib/store.ts'
+import { actions } from '../../shell/actions.ts'
+import { agentDocument, documentRole, personOf, recentlyEdited } from './documents/index.ts'
+import { useNewDocumentItems } from './documents/pages.ts'
+import { shortDate } from './kit/dates.ts'
+import { ProjectResources } from './ProjectResources.tsx'
+import { ProjectSection, ShowAll } from './ProjectSection.tsx'
+import { LINK_ROWS, WORK_ROWS, engagement } from './projectEngagement.ts'
+
+type ProjectEngagementProps = {
+  p: Project
+  who: string
+  set: (changes: Partial<Project>, note?: string) => void
+}
+
+type People = Parameters<typeof personOf>[1]
+
+function dayOf(d: Doc): string {
+  if (d.updated) return d.updated
+  const at = d.touched || Date.parse(d.updatedAt ?? d.createdAt ?? '')
+  return at ? shortDate(new Date(at)) : ''
+}
+
+function madeBy(d: Doc, people: People, me: string): string {
+  const author = d.owner ?? d.createdBy
+  const kind = d.kind === 'deck' ? 'Deck' : 'Document'
+  return [author ? `${kind} by ${personOf(author, people, me).name}` : kind, dayOf(d)].filter(Boolean).join(', ')
+}
+
+export function ProjectEngagement({ p, who, set }: ProjectEngagementProps) {
+  const documents = useStore(s => s.documents)
+  const issues = useStore(s => s.issues)
+  const people = useStore(s => s.people)
+  const settings = useStore(s => s.settings)
+  const session = useStore(s => s.session)
+  const teams = useStore(s => s.teams)
+  const projects = useStore(s => s.projects)
+  const me = session.me
+  const { deliverables: made, work, sources, reads } = useMemo(() => engagement(p, recentlyEdited(documents), issues, {
+    canSee: d => !!documentRole(d, me),
+    agentReads: d => agentDocument({ settings, people, session, teams, projects }, d),
+  }), [p, documents, issues, me, settings, people, session, teams, projects])
+  const newItems = useNewDocumentItems({ project: p.id })
+  const [madeOpen, setMadeOpen] = useState(true)
+  const [allMade, setAllMade] = useState(false)
+  const [workOpen, setWorkOpen] = useState(true)
+  const rows = work.slice(0, WORK_ROWS)
+  const keys = IssueRow.keyColumn(rows.map(i => i.id))
+
+  return (
+    <>
+      <ProjectSection className="ws-pmade" title="Deliverables" open={madeOpen} onToggle={() => setMadeOpen(o => !o)}
+        count={made.length ? String(made.length) : null} addLabel="New deliverable" addItems={newItems}>
+        {made.length
+          ? <><div className="ws-pdeliv">
+            {(allMade ? made : made.slice(0, LINK_ROWS)).map(d => <ResourceLink key={d.id} variant="plain" className="ws-res" icon={documentMark(d)} title={d.title} subtitle={madeBy(d, people, me)} to={'/document/' + d.id} />)}
+          </div>
+          <ShowAll total={made.length} limit={LINK_ROWS} all={allMade} onToggle={() => setAllMade(a => !a)} /></>
+          : <p className="ws-psec-empty">Reports and decks you make for this project show up here</p>}
+      </ProjectSection>
+
+      <ProjectSection className="ws-pwork" title="Work" open={workOpen} onToggle={() => setWorkOpen(o => !o)}
+        count={work.length ? `${work.length} open` : null} addLabel="New issue" onAdd={() => actions.newIssue?.({ project: p.id, team: p.team })}
+        more={work.length > WORK_ROWS && <a href={hrefTo('/project/' + p.id + '?tab=issues')}>View all</a>}>
+        {rows.length
+          ? <div className="ws-pwork-list" role="list" style={keys}>
+            {rows.map(i => <IssueRow key={i.id} role="listitem" id={i.id} title={i.title} status={i.status} due={i.due ?? null} assignee={i.assignee} to={'/issue/' + i.id} />)}
+          </div>
+          : <p className="ws-psec-empty">Open issues for this project show up here</p>}
+      </ProjectSection>
+
+      <ProjectResources p={p} who={who} set={set} sources={sources} reads={reads} />
+    </>
+  )
+}

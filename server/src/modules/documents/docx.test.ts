@@ -276,12 +276,32 @@ test('no template takes the house opening block or its running header', async ()
 })
 
 test('a table right-aligns its number columns and sets the total row bold', async () => {
-  const { xml } = await exported('Bảng', [{ id: 't', type: 'table', rows: [['Tháng', 'Hoàn vốn', 'Ghi chú'], ['1', '7,0 lần', '3 cửa hàng mở'], ['Cộng', '193 tỷ', '']] }])
+  const { xml } = await exported('Bảng', [{ id: 't', type: 'table', rows: [['Tháng', 'Hoàn vốn', 'Ghi chú'], ['1', '7,0 lần', '3 cửa hàng mở'], ['Cộng', '193 tỷ', 'cả chuỗi']] }])
   const cells = [...xml.matchAll(/<w:tc>[\s\S]*?<\/w:tc>/g)].map(m => m[0])
   assert.deepEqual(cells.map(c => /<w:jc w:val="right"\/>/.test(c)), [false, true, false, false, true, false, false, true, false])
   assert.deepEqual(cells.map(c => /<w:b\/>/.test(c)), [true, true, true, false, false, false, true, true, true])
   const step = await exported('Bảng', [{ id: 't', type: 'table', rows: [['Cách tính', 'Giá'], ['Theo thư chào', '315'], ['Cộng thêm đầu tư', '394']] }])
   assert.equal(count(step.xml, /<w:b\/>/), 2)
+})
+
+const sourceLink = (n: number) => `<a href="https://nguon.vn/${n}">Xem nguồn</a>`
+
+const linksByRow = async (table: { rows: string[][]; cellHtml: (string | null)[][] }) => {
+  const { xml, parts } = await exported('Bảng', [{ id: 't', type: 'table', ...table }])
+  const rels = new Map([...part(parts, 'word/_rels/document.xml.rels').matchAll(/<Relationship [^>]*>/g)].map(m => [/Id="([^"]+)"/.exec(m[0])?.[1], /Target="([^"]+)"/.exec(m[0])?.[1]]))
+  return { xml, links: [...xml.matchAll(/<w:tr[ >][\s\S]*?<\/w:tr>/g)].map(m => rels.get(/<w:hyperlink [^>]*r:id="([^"]+)"/.exec(m[0])?.[1])) }
+}
+
+test('links and bold text inside a table cell reach the Word file, and a link never lands on another cell with the same text', async () => {
+  const rows = [['Doanh nghiệp', 'Nguồn'], ['Viettel Post', 'Xem nguồn'], ['Delhivery', 'Xem nguồn'], ['Shadowfax', 'Xem nguồn']]
+  const cellHtml = [[], ['<b>Viettel</b> Post', sourceLink(1)], [null, sourceLink(2)], [null, sourceLink(3)]]
+  const whole = await linksByRow({ rows, cellHtml })
+  assert.deepEqual(whole.links, [undefined, 'https://nguon.vn/1', 'https://nguon.vn/2', 'https://nguon.vn/3'])
+  assert.match(whole.xml, /<w:b\/>[^/]*<\/w:rPr><w:t [^>]*>Viettel<|<w:b\/><w:bCs\/><\/w:rPr><w:t [^>]*>Viettel</)
+  const shifted = await linksByRow({ rows: rows.toSpliced(1, 1), cellHtml })
+  assert.deepEqual(shifted.links, [undefined, undefined, undefined])
+  const edited = await linksByRow({ rows: rows.with(2, ['Delhivery', 'Chưa có nguồn']), cellHtml })
+  assert.deepEqual(edited.links, [undefined, 'https://nguon.vn/1', undefined, 'https://nguon.vn/3'])
 })
 
 const regionRow = (label: string) => [label, '36', '186,9', '25,5%', '2,6%', '4.786', '37', '14,4%', '47%']

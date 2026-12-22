@@ -3,9 +3,9 @@ import {
   Paragraph, ShadingType, Table, TableCell, TableLayoutType, TableRow, TextRun, WidthType, type ISectionOptions,
 } from 'docx'
 import JSZip from 'jszip'
-import { blockRuns, isWebHref, nfc, withoutControls, type Run } from './inline.ts'
+import { blockRuns, isWebHref, nfc, tableRuns, withoutControls, type Run } from './inline.ts'
 import { HOUSE_LOOK, half, layoutFor, mmToTwips, textWidth, type DocxTemplate, type Layout } from './docxLayout.ts'
-import { columnWidths, endsInTotal, keepsTogether, leadsInto, namesProject, numericColumns, openingOf, typeset, withoutTitle } from './docxText.ts'
+import { columnWidths, endsInTotal, keepsTogether, leadsInto, namesProject, numericColumns, openingOf, typeset, withoutTitle, type FormattedTable } from './docxText.ts'
 import type { DocumentBody } from './model.ts'
 import { fileNameFor, setDates, type ExportedFile, type ExportOptions } from './files.ts'
 
@@ -50,14 +50,17 @@ function textRuns(text: string, marks: Omit<Run, 'text'> = {}, style?: string): 
   }))
 }
 
-function inline(b: { text: string; html?: string | undefined }): Child[] {
-  return blockRuns(b).flatMap<Child>(r => {
+function childrenOf(runs: Run[]): Child[] {
+  return runs.flatMap<Child>(r => {
     if (r.href && isWebHref(r.href)) return [new ExternalHyperlink({ link: r.href, children: textRuns(r.text, r, 'Hyperlink') })]
     return textRuns(r.text, r)
   })
 }
 
-function table(rows: string[][], column: number, colors: Colors): Table {
+const inline = (b: { text: string; html?: string | undefined }) => childrenOf(blockRuns(b))
+
+function table(source: FormattedTable, column: number, colors: Colors): Table {
+  const { rows } = source
   const rule = { style: BorderStyle.SINGLE, size: 8, color: colors.rule }
   const hair = { style: BorderStyle.SINGLE, size: 4, color: colors.hair }
   const widths = columnWidths(rows, column)
@@ -70,7 +73,7 @@ function table(rows: string[][], column: number, colors: Colors): Table {
     layout: TableLayoutType.FIXED,
     columnWidths: widths,
     borders: { top: rule, bottom: rule, left: NONE, right: NONE, insideHorizontal: hair, insideVertical: NONE },
-    rows: rows.map((row, r) => {
+    rows: tableRuns(source).map((row, r) => {
       const head = r === 0
       const strong = head || (total && r === last)
       return new TableRow({
@@ -85,7 +88,7 @@ function table(rows: string[][], column: number, colors: Colors): Table {
             style: head ? 'TableHead' : 'TableText',
             ...(head || (r < last && (together || r === 1 || r === last - 1)) ? { keepNext: true } : {}),
             ...(right[c] ? { alignment: AlignmentType.RIGHT } : {}),
-            children: textRuns(cell, strong ? { b: 1 } : {}),
+            children: childrenOf(strong ? cell.map(run => ({ ...run, b: 1 })) : cell),
           })],
         })),
       })
@@ -111,7 +114,7 @@ function body(blocks: DocumentBody, options: BodyOptions): (Paragraph | Table)[]
       case 'quote': return [new Paragraph({ style: 'Quote', children: inline(b) })]
       case 'callout': return [new Paragraph({ style: 'Callout', children: inline(b) })]
       case 'code': return [new Paragraph({ style: 'Code', children: textRuns(b.text, { code: 1 }) })]
-      case 'table': return [table(b.rows, options.column, options.colors), new Paragraph({})]
+      case 'table': return [table(b, options.column, options.colors), new Paragraph({})]
       case 'issue': return [new Paragraph({ children: textRuns(`Issue ${b.ref}`) })]
       case 'doc': return [new Paragraph({ children: textRuns(`Document ${b.ref}`) })]
       case 'p': return [new Paragraph({ ...(leadsInto(b, blocks[i + 1]) ? { keepNext: true } : {}), ...(options.firstLine ? { indent: { firstLine: options.firstLine } } : {}), children: inline(b) })]

@@ -8,7 +8,7 @@ type Session = ReturnType<typeof seed>['session']
 
 type FreshInfo = Parameters<typeof fresh>[1]
 
-type WorkspaceEntry = { id: string; name: string; initials: string }
+type WorkspaceEntry = { id: string; name: string; initials: string; color?: string }
 
 type Quote = { label: string; text: string }
 
@@ -187,7 +187,7 @@ export function changeWorkspace(targetId: string | null, { discardCurrent = fals
   if (remoteMode()) return
   const { session, workspaces, workspaceSnapshots, ...current } = state
   let list = workspaces.filter(w => !discardCurrent || w.id !== session.workspace)
-    .map(w => w.id === session.workspace ? { ...w, name: current.workspace.name, initials: current.workspace.initials } : w)
+    .map(w => w.id === session.workspace ? { ...w, name: current.workspace.name, initials: current.workspace.initials, ...(current.workspace.color && { color: current.workspace.color }) } : w)
   if (!list.length && discardCurrent) list = [{ id: uid('workspace'), name: 'Personal', initials: 'P' }]
   const target = discardCurrent ? list[0] : list.find(w => w.id === targetId)
   if (!target || target.id === session.workspace) return

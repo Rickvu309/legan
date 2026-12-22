@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type ComponentProps, type DragEvent } from 'react'
 import type { Project } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
-import { Icon, IconButton, Menu, ResourceLink, Toggle, Tooltip, openDialog, usePopover } from '../../design-system/index.ts'
+import { Icon, IconButton, Menu, ResourceLink, Toggle, Tooltip, openDialog } from '../../design-system/index.ts'
 import { navigate } from '../../lib/router.ts'
 import { getState, useStore } from '../../lib/store.ts'
-import { createBlankDocument, openNew, documentRole } from './documents/index.ts'
-import { useNewDocumentItems } from './documents/pages.ts'
+import { documentRole } from './documents/index.ts'
 import { EMPTY_FILE, MAX_SIZE, TOO_LARGE, UNSUPPORTED, deleteFiles, dismissUpload, formatDate, resumeUploads, setUsedByLegan, uploadFiles } from './projectFiles.ts'
-import { ACCEPT, KINDS, fileNote, formatSize } from '../../lib/files/files.ts'
+import { ACCEPT, KINDS, formatSize } from '../../lib/files/files.ts'
 import { FilePreview, FileRow } from '../../lib/files/FileView.tsx'
 import './ProjectResources.css'
 import { documentMark } from '../../lib/documentMark.ts'
+import { ProjectSection, ShowAll } from './ProjectSection.tsx'
+import { LINK_ROWS, type Source } from './projectEngagement.ts'
 
 type MenuItem = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, unknown[]>[number]
 
@@ -22,6 +23,8 @@ type ProjectResourcesProps = {
   p: Project
   who: string
   set: (changes: Partial<Project>, note?: string) => void
+  sources: Source[]
+  reads: number
 }
 
 type ProjectFilePreviewProps = { projectId: string; fileId: string; close: () => void }
@@ -36,28 +39,22 @@ function uploadError(u: ProjectUpload): string | null {
   return u.error
 }
 
-export function ProjectResources({ p, who, set }: ProjectResourcesProps) {
+export function ProjectResources({ p, who, set, sources, reads }: ProjectResourcesProps) {
   const documents = useStore(s => s.documents)
   const meId = useStore(s => s.session.me)
   const allUploads = useStore(s => s.projectUploads)
   const uploads = useMemo(() => (allUploads || []).filter(u => u.project === p.id), [allUploads, p.id])
   const [open, setOpen] = useState(true)
+  const [all, setAll] = useState(false)
   const [dragging, setDragging] = useState(false)
   const depth = useRef(0)
   const input = useRef<HTMLInputElement>(null)
-  const add = usePopover<HTMLButtonElement>()
   useEffect(() => { resumeUploads() }, [])
 
-  const files = p.files || []
-  const resources = (p.resources || []).map(id => documents.find(d => d.id === id)).filter(d => d !== undefined)
   const linkable = documents.filter(d => documentRole(d, meId) && !(p.resources || []).includes(d.id))
-  const newItems = useNewDocumentItems({ project: p.id }, () => openNew(createBlankDocument({ project: p.id })))
   const choose = () => input.current?.click()
   const addItems: MenuItem[] = [
     { id: 'upload', label: 'Upload files…', icon: 'wsUpload', trail: `Up to ${MAX_SIZE}`, onSelect: choose },
-    { separator: true },
-    ...newItems,
-    { separator: true },
     { id: 'link', label: 'Link a document', icon: 'docChip', submenuWidth: 280, submenuSearch: true,
       submenu: linkable.length ? linkable.map(d => ({ id: d.id, label: d.title, icon: documentMark(d),
         onSelect: () => set({ resources: [...(p.resources || []), d.id] }, `${who} linked ${d.title}`) })) : [{ id: 'none', label: 'All documents are linked', disabled: true }] },
@@ -77,51 +74,46 @@ export function ProjectResources({ p, who, set }: ProjectResourcesProps) {
     },
   }
 
-  const empty = !resources.length && !files.length && !uploads.length
+  const shown = all ? sources : sources.slice(0, LINK_ROWS)
+  const empty = !sources.length && !uploads.length
 
   return (
-    <section className={'ws-psec ws-presources' + (dragging ? ' wx-drop' : '')} {...drop}>
-      <div className="ws-psec-head">
-        {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
-        <button type="button" className="ws-psec-title" aria-expanded={open} onClick={() => setOpen(o => !o)}>Resources<Icon name="caretDown" className={open ? '' : 'wx-shut'} /></button>
-        {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
-        <button type="button" ref={add.ref} className="ws-psec-add" aria-label="Add resource" aria-haspopup="menu" aria-expanded={add.open} onClick={add.toggle}><Icon name="plus" /></button>
-        {add.open && <Menu anchor={add.anchor} onClose={add.close} width={264} label="Add resource" items={addItems} />}
+    <ProjectSection className={'ws-presources' + (dragging ? ' wx-drop' : '')} {...drop} title="Sources" open={open} onToggle={() => setOpen(o => !o)}
+      count={sources.length ? `${sources.length}, Legan reads ${reads}` : null} addLabel="Add source" addItems={addItems}
+      after={<>
         <input ref={input} type="file" multiple accept={ACCEPT} hidden aria-hidden="true" tabIndex={-1}
           onChange={e => { uploadFiles(p.id, e.target.files!); e.target.value = ''; setOpen(true) }} />
+        {dragging && <div className="ws-dropzone" aria-hidden="true"><span className="ws-dropzone-title"><Icon name="wsUpload" />Drop files to add them to {p.name}</span><span className="ws-dropzone-hint">{TYPES}, up to {MAX_SIZE}</span></div>}
+      </>}>
+      <div className="ws-reslist">
+        {!empty && <div className="ws-resdocs">
+          {shown.map(s => s.kind === 'doc' ? (
+            <ResourceLink key={s.doc.id} variant="plain" className="ws-res" icon={documentMark(s.doc)} title={s.doc.title} onClick={() => navigate('/document/' + s.doc.id)}
+              onRemove={() => set({ resources: p.resources!.filter(x => x !== s.doc.id) }, `${who} removed ${s.doc.title}`)} />
+          ) : (
+            <FileRow key={s.file.id} variant="plain" className="ws-res ws-res-file" file={s.file} used={!!s.file.usedByLegan} onOpen={() => openFile(p.id, s.file.id)} onRemove={() => deleteFiles(p.id, [s.file.id])}
+              items={[{ id: 'legan', label: 'Used by Legan', icon: 'agent', checked: !!s.file.usedByLegan, onSelect: () => setUsedByLegan(p.id, [s.file.id], !s.file.usedByLegan) }]} />
+          ))}
+          {uploads.map(u => (
+            <div key={u.id} className={'ws-upload' + (u.error ? ' wx-error' : '')} role={u.error ? 'alert' : undefined}>
+              <Icon name={u.error ? 'alertCircle' : KINDS[u.kind as FileKind]?.icon || 'file'} />
+              <span className="ws-upload-name" title={u.name}>{u.name}</span>
+              {u.error
+                ? u.error === UNSUPPORTED
+                  ? <Tooltip label={`Use ${TYPES}`}><span className="ws-upload-msg" tabIndex={0}>{uploadError(u)}</span></Tooltip>
+                  : <span className="ws-upload-msg">{uploadError(u)}</span>
+                : u.progress >= 1
+                ? <span className="ws-upload-reading" role="status">Reading the text…</span>
+                : <span className="ws-upload-bar" role="progressbar" aria-label={'Uploading ' + u.name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(u.progress * 100)}><i style={{ width: u.progress * 100 + '%' }} /></span>}
+              <IconButton icon="close" size="sm" label={(u.error ? 'Dismiss ' : 'Cancel upload of ') + u.name} onClick={() => dismissUpload(u.id)} />
+            </div>
+          ))}
+        </div>}
+        <ShowAll total={sources.length} limit={LINK_ROWS} all={all} onToggle={() => setAll(a => !a)} />
+        {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
+        {empty && <button type="button" className="ws-res-empty" onClick={choose}>Add the files Legan should read, or drop them here…</button>}
       </div>
-      {open && (
-        <div className="ws-reslist">
-          {!empty && <div className="ws-resdocs">
-            {resources.map(d => (
-              <ResourceLink key={d.id} variant="plain" className="ws-res" icon={documentMark(d)} title={d.title} onClick={() => navigate('/document/' + d.id)}
-                onRemove={() => set({ resources: p.resources!.filter(x => x !== d.id) }, `${who} removed ${d.title}`)} />
-            ))}
-            {[...files].sort((a, b) => Number(!!fileNote(a)) - Number(!!fileNote(b))).map(f => (
-              <FileRow key={f.id} variant="plain" className="ws-res ws-res-file" file={f} used={!!f.usedByLegan} onOpen={() => openFile(p.id, f.id)} onRemove={() => deleteFiles(p.id, [f.id])}
-                items={[{ id: 'legan', label: 'Used by Legan', icon: 'agent', checked: !!f.usedByLegan, onSelect: () => setUsedByLegan(p.id, [f.id], !f.usedByLegan) }]} />
-            ))}
-            {uploads.map(u => (
-              <div key={u.id} className={'ws-upload' + (u.error ? ' wx-error' : '')} role={u.error ? 'alert' : undefined}>
-                <Icon name={u.error ? 'alertCircle' : KINDS[u.kind as FileKind]?.icon || 'file'} />
-                <span className="ws-upload-name" title={u.name}>{u.name}</span>
-                {u.error
-                  ? u.error === UNSUPPORTED
-                    ? <Tooltip label={`Use ${TYPES}`}><span className="ws-upload-msg" tabIndex={0}>{uploadError(u)}</span></Tooltip>
-                    : <span className="ws-upload-msg">{uploadError(u)}</span>
-                  : u.progress >= 1
-                  ? <span className="ws-upload-reading" role="status">Reading the text…</span>
-                  : <span className="ws-upload-bar" role="progressbar" aria-label={'Uploading ' + u.name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(u.progress * 100)}><i style={{ width: u.progress * 100 + '%' }} /></span>}
-                <IconButton icon="close" size="sm" label={(u.error ? 'Dismiss ' : 'Cancel upload of ') + u.name} onClick={() => dismissUpload(u.id)} />
-              </div>
-            ))}
-          </div>}
-          {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
-          {empty && <button type="button" className="ws-res-empty" onClick={add.toggle}>Add a document, deck or file…</button>}
-        </div>
-      )}
-      {dragging && <div className="ws-dropzone" aria-hidden="true"><span className="ws-dropzone-title"><Icon name="wsUpload" />Drop files to add them to {p.name}</span><span className="ws-dropzone-hint">{TYPES}, up to {MAX_SIZE}</span></div>}
-    </section>
+    </ProjectSection>
   )
 }
 

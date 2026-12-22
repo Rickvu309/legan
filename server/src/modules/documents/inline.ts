@@ -1,3 +1,5 @@
+import { cellHtmlOf, type FormattedTable } from './docxText.ts'
+
 export type Mark = 'href' | 'code' | 'b' | 'i' | 'u' | 's'
 export type Run = { text: string; href?: string; code?: 1; b?: 1; i?: 1; u?: 1; s?: 1 }
 
@@ -142,4 +144,15 @@ export function blockRuns(b: { text: string; html?: string | undefined }): Run[]
 export function inlineFields(runs: Run[]): { text: string; html?: string } {
   const text = textOf(runs)
   return hasMarks(runs) ? { text, html: runsToHtml(runs) } : { text }
+}
+
+export function tableRuns(table: FormattedTable): Run[][][] {
+  const html = cellHtmlOf(table)
+  return table.rows.map((row, r) => row.map((text, c) => blockRuns({ text, html: html(r, c) })))
+}
+
+export function tableFields(cells: Run[][][]): { rows: string[][]; cellHtml?: (string | null)[][] } {
+  const rows = cells.map(row => row.map(textOf))
+  if (!cells.some(row => row.some(hasMarks))) return { rows }
+  return { rows, cellHtml: cells.map(row => row.map(runs => (hasMarks(runs) ? runsToHtml(runs) : null))) }
 }
