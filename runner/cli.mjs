@@ -9,6 +9,7 @@ import { Refused, Revoked, Unreachable, createApi } from './api.mjs'
 import { account } from './accounts.mjs'
 import { computerName, probeAgents, systemName } from './agents.mjs'
 import { legan } from './home.mjs'
+import { proxyCommand } from './proxy.mjs'
 import { repo } from './repos.mjs'
 import { createRunner } from './runner.mjs'
 import { sandboxLines } from './sandbox.mjs'
@@ -28,10 +29,11 @@ const USAGE = `Usage:
   legan status                                       what is connected and usable here
   legan repo add|remove|list                         the repositories Legan may build in
   legan account list | login | disconnect            the Claude Code and Codex sign-ins here
+  legan proxy on|off|status                          let your other computers use the accounts here
   legan version`
 
 const print = line => console.log(line)
-const commands = () => ({ claude: process.env.LEGAN_CLAUDE || 'claude', codex: process.env.LEGAN_CODEX || 'codex' })
+const commands = () => ({ claude: process.env.LEGAN_CLAUDE || 'claude', codex: process.env.LEGAN_CODEX || 'codex', gh: process.env.LEGAN_GH || 'gh' })
 
 export async function main(argv, home = legan()) {
   if (argv[0] === 'repo') return repo(home, argv.slice(1), print)
@@ -45,6 +47,7 @@ export async function main(argv, home = legan()) {
   if (command === 'status') return status(home)
   if (command === 'forget') return forget(home)
   if (command === 'account') return account(home, rest, { commands: commands(), print })
+  if (command === 'proxy') return proxyCommand(home, rest, print)
   if (command === 'version') { print(VERSION); return 0 }
   print(USAGE)
   return 64
@@ -189,7 +192,7 @@ async function status(home) {
     }
   }
   for (const line of agentLines(await probeAgents(commands(), home.tasks))) print(line)
-  for (const line of await sandboxLines()) print(line)
+  if (home.readRepos().length) for (const line of await sandboxLines()) print(line)
   return code
 }
 

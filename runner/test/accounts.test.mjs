@@ -6,7 +6,8 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { follow, maskEmail, markSignedIn, readAccount, signInRefused, signedInNow, watchAccounts } from '../accounts.mjs'
-import { setup, withEnv } from './harness.mjs'
+import { fakeAgent } from './fake-agents.mjs'
+import { CACHED, setup, withEnv } from './harness.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
 const HOUR = 60 * 60 * 1000
@@ -168,24 +169,23 @@ test('the runner reports an account, its expiry after a refused run, a new sign-
   assert.equal(await now(ctx, 'claude'), null)
 })
 
-test('an account that looks fine is checked again every minute, so another person is noticed between probes', async t => {
+test('accounts are checked again only for a reason: a sign-in made here, or one that was refused', async t => {
   const ctx = await setup(t)
   plant(ctx, 'claude', claude())
-  let time = Date.now()
-  let changes = 0
-  const accounts = watchAccounts({ commands: ctx.commands, home: ctx.home, clock: () => time, onChange: () => { changes += 1 } })
+  const accounts = watchAccounts({ commands: ctx.commands, home: ctx.home })
+  await accounts.check()
+  assert.equal(accounts.due(), false)
+  await new Promise(ok => setTimeout(ok, 20))
+  markSignedIn(ctx.home)
   assert.equal(accounts.due(), true)
   await accounts.check()
   assert.equal(accounts.due(), false)
-  const [before] = accounts.report()
-  time += 59_000
-  assert.equal(accounts.due(), false)
-  plant(ctx, 'claude', claude({ email: 'other@example.com' }))
-  time += 1000
+  assert.equal(accounts.ended('claude', 'boom'), null)
+  assert.equal(accounts.due(), false, 'an ordinary failure is no reason')
+  assert.equal(accounts.ended('claude', 'API Error: 401 OAuth token has expired').reason, 'account_expired')
   assert.equal(accounts.due(), true)
   await accounts.check()
-  assert.notEqual(accounts.report()[0].fingerprint, before.fingerprint)
-  assert.equal(changes, 2)
+  assert.equal(accounts.due(), false)
 })
 
 test('a refused key says what to replace, stays refused over a restart, and works again after a run that succeeds', async t => {
@@ -253,4 +253,18 @@ test('a secret or an address planted in what a CLI prints reaches no poll, log, 
   const places = { poll: JSON.stringify(machine(ctx)), events: JSON.stringify([...run.events.values()]), log: lines.join('\n'), files: files.join('\n'), listed, signedIn }
   assert.match(places.poll, /m•••@e•••\.com/)
   for (const [place, text] of Object.entries(places)) for (const secret of secrets) assert.ok(!text.includes(secret), `${secret} is in the ${place}`)
+})
+
+test('an account check that never answers holds up neither a document run nor the news of new agents', { skip: process.platform === 'win32' && 'the stand-in needs a Unix script' }, async t => {
+  const ctx = await setup(t)
+  const codex = fakeAgent(ctx.dir, 'hung-codex', `if (process.argv[2] === 'app-server') setInterval(() => {}, 1000)
+else require(${JSON.stringify(ctx.commands.codex)})`)
+  ctx.home.writeState({ folders: {}, agents: CACHED })
+  const began = performance.now()
+  ctx.start({ commands: { ...ctx.commands, codex } })
+  const run = ctx.backend.queueRun({ prompt: 'write a note', folder: 'doc-1' })
+  await ctx.backend.settled(run.id)
+  assert.equal(run.status, 'done')
+  assert.ok(performance.now() - began < 5000, `it took ${Math.round(performance.now() - began)} ms`)
+  await ctx.backend.until(() => machine(ctx).agents.some(agent => agent.id === 'codex'), 8000, 'the agents')
 })

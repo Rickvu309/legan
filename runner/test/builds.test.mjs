@@ -9,7 +9,7 @@ import { linuxFix } from '../sandbox.mjs'
 import { parseChanges } from '../work.mjs'
 import { FIX, UNIX, builder, editOnly } from './builder.mjs'
 import { commit, put, run } from './git-fixture.mjs'
-import { eventually, types } from './harness.mjs'
+import { eventually, setup, types } from './harness.mjs'
 import { offerUpdate } from './offered.mjs'
 
 const stateOf = folder => ({ head: run(folder, 'rev-parse', 'HEAD'), branch: run(folder, 'branch', '--show-current'), status: run(folder, 'status', '--porcelain'), worktrees: run(folder, 'worktree', 'list'), config: readFileSync(join(folder, '.git/config'), 'utf8') })
@@ -269,6 +269,7 @@ test('the arguments hold Claude Code to its folder, whatever the person’s own 
   assert.deepEqual([sandbox.enabled, sandbox.failIfUnavailable, sandbox.allowUnsandboxedCommands, sandbox.network.strictAllowlist], [true, true, false, true])
   assert.equal(buildEnv('claude', { CLAUDE_CODE_SAFE_MODE: '0', GIT_DIR: '/x' }).CLAUDE_CODE_SAFE_MODE, '1')
   assert.equal(buildEnv('claude', { GIT_DIR: '/x' }).GIT_DIR, undefined)
+  assert.equal(buildEnv('claude', {}).CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING, '1')
 
   const codex = buildArgs({ agent: 'codex', model: null, commands: true })
   assert.ok(!codex.includes('--sandbox'), 'an older sandbox setting would switch the profile off')
@@ -336,8 +337,9 @@ test('an update waits for the agent, then for the checks, and goes ahead right a
   writeFileSync(at('agent'), '')
   assert.ok(await update.waitsFor(/\(uploading\)/), 'the checks keep their runner')
   writeFileSync(at('go'), '')
-  assert.equal((await b.last(task)).evidence.checks[0].status, 'passed')
   await update.switched()
+  b.start()
+  assert.equal((await b.last(task)).evidence.checks[0].status, 'passed', 'the result arrives, from this runner or the next')
 })
 
 test('an update waits until the agent of a lost build has really ended', UNIX, async t => {
@@ -351,4 +353,20 @@ test('an update waits until the agent of a lost build has really ended', UNIX, a
   assert.ok(await update.waitsFor(/\(ending\)/))
   await update.switched()
   assert.equal(alive(pid), false)
+})
+
+test('the agent of a build gets the same Claude Code settings in its environment as a document run', UNIX, async t => {
+  const b = await builder(t)
+  const task = b.order(`fs.writeFileSync('../env.json', JSON.stringify(process.env)); ${FIX}`)
+  await b.last(task)
+  const env = JSON.parse(readFileSync(join(b.home.work, task.id, 'env.json'), 'utf8'))
+  assert.deepEqual([env.CLAUDE_CODE_SAFE_MODE, env.CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING], ['1', '1'])
+})
+
+test('the first start after an update polls within seconds, though it does not know yet what a build can do here', async t => {
+  const { backend, config, start } = await setup(t)
+  start({ sandbox: { problem: () => new Promise(() => {}) } })
+  await backend.until(() => backend.machines.get(config.machineId).polls > 0, 8000, 'the first poll')
+  const machine = backend.machines.get(config.machineId)
+  assert.deepEqual([machine.repos, machine.runsCommands], [[], undefined])
 })

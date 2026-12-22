@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import fs, { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import fs, { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -8,7 +8,7 @@ import test from 'node:test'
 import { createApi, Unreachable } from '../api.mjs'
 import { probeAgents } from '../agents.mjs'
 import { alive } from '../home.mjs'
-import { calls } from './fake-agents.mjs'
+import { calls, fakeAgent } from './fake-agents.mjs'
 import { CACHED, eventually, gated, setup, sleep, types, WIDE, withEnv } from './harness.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
@@ -267,6 +267,19 @@ test('a change cuts the open poll once, and probes that find nothing new leave i
   const before = probesIn(lines)
   await eventually(() => probesIn(lines) >= before + 3, 'three more probes', WIDE)
   assert.equal(machine.polls, 2, `it polled ${machine.polls} times, saying:\n${machine.told.join('\n')}\n${lines.join('\n')}`)
+})
+
+test('a probe that takes longer than the time between probes is never joined by a second one', async t => {
+  const { dir, start } = await setup(t)
+  const seen = join(dir, 'probes')
+  const claude = fakeAgent(dir, 'slow', `const fs = require('node:fs')
+const { appendFileSync } = fs
+if (!process.argv.includes('--version')) process.exit(0)
+appendFileSync(${JSON.stringify(seen)}, '(')
+setTimeout(() => { appendFileSync(${JSON.stringify(seen)}, ')'); console.log('2.1.347 (Claude Code)') }, 250)`)
+  start({ commands: { claude }, probeEveryMs: 40 })
+  await eventually(() => existsSync(seen) && readFileSync(seen, 'utf8').length >= 6, 'three probes')
+  assert.match(readFileSync(seen, 'utf8'), /^(\(\))+\(?$/)
 })
 
 test('a run in the answer of a poll the probe cuts off is given out again and starts once', async t => {

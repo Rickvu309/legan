@@ -156,7 +156,7 @@ export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny
   ]
 }
 
-export const buildEnv = (agent, env = process.env) => ({ ...ownEnv(env), ...AGENTS[agent].env, ...(agent === 'claude' && { CLAUDE_CODE_SAFE_MODE: '1' }) })
+export const buildEnv = (agent, env = process.env) => ({ ...ownEnv(env), ...AGENTS[agent].envOf?.(), ...(agent === 'claude' && { CLAUDE_CODE_SAFE_MODE: '1' }) })
 
 export function localAgent({ commands, sandboxed, killGraceMs, onSpawn = () => {} }) {
   return ({ agent, model, prompt, cwd, reads = [], temp, signal, onLine, onStderr }) => new Promise((ok, no) => {

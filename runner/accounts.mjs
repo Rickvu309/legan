@@ -9,7 +9,6 @@ import { Revoked, createApi } from './api.mjs'
 import { launch, resolveCommand } from './launch.mjs'
 
 const READ_MS = 10_000
-const CHECK_EVERY_MS = 60_000
 const OUT = { state: 'out' }
 const UNCLEAR = { state: 'unclear' }
 
@@ -187,11 +186,11 @@ export async function signedInNow(agent, { command, home }) {
   return { method, fingerprint, expiresAt }
 }
 
-export function watchAccounts({ commands, home, log = () => {}, onChange = () => {}, checkEveryMs = CHECK_EVERY_MS, clock = Date.now }) {
+export function watchAccounts({ commands, home, log = () => {}, onChange = () => {} }) {
   let kept = Object.fromEntries(Object.entries(readKept(home)).filter(([agent, k]) => Object.hasOwn(SIGN_IN, agent) && Object.hasOwn(METHODS, k?.account?.method ?? '')))
   let marked = markedAt(home)
   let checking = null
-  let checkedAt = 0
+  let doubted = false
 
   const report = () => Object.keys(SIGN_IN).map(agent => shown(kept[agent])).filter(Boolean)
 
@@ -205,7 +204,7 @@ export function watchAccounts({ commands, home, log = () => {}, onChange = () =>
 
   async function checkAll() {
     marked = markedAt(home)
-    checkedAt = clock()
+    doubted = false
     const began = kept
     const found = await Promise.all(Object.keys(SIGN_IN).map(async agent => [agent, await readAccount(agent, { command: commands[agent], home })]))
     keep(Object.fromEntries(found.filter(([agent]) => kept[agent] === began[agent]).map(([agent, seen]) => [agent, follow(began[agent], seen, marked) ?? undefined])))
@@ -221,7 +220,7 @@ export function watchAccounts({ commands, home, log = () => {}, onChange = () =>
   return {
     report,
     check,
-    due: () => markedAt(home) !== marked || clock() - checkedAt >= checkEveryMs,
+    due: () => markedAt(home) !== marked || doubted,
     ended(agent, error) {
       const now = kept[agent]
       if (error === null) {
@@ -231,6 +230,7 @@ export function watchAccounts({ commands, home, log = () => {}, onChange = () =>
       if (!signInRefused(agent, error)) return null
       if (now && !now.refusedAt) {
         log(`${AGENTS[agent].name} was refused: its sign-in on this computer no longer works.`)
+        doubted = true
         keep({ [agent]: { account: now.account, refusedAt: new Date().toISOString() } })
       }
       return refusal(agent, now?.account.method, home.readConfig()?.name)
