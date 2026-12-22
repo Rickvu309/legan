@@ -27,7 +27,7 @@ export type Workspace = {
   name: string
   initials: string
   slug: string
-  color: string
+  color?: string
   description: string
   homeSections?: HomeSection[]
 }

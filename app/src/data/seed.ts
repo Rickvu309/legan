@@ -16,7 +16,7 @@ export function seed(): SeedState {
   return {
     session: { signedIn: false, me: 'mv', workspace: 'kestrelco', newAccount: false },
 
-    workspace: { id: 'kestrelco', name: 'Workspace', initials: 'W', slug: 'workspace', color: '#E0785A', description: '' },
+    workspace: { id: 'kestrelco', name: 'Workspace', initials: 'W', slug: 'workspace', description: '' },
 
     people: [{ id: 'mv', name: 'Me', first: 'Me', initials: 'ME', color: '#647572', email: '', title: '', role: 'Admin', teams: [], online: false, lastSeen: '', localTime: '' }],
     agent: { id: 'legan', name: 'Legan', handle: 'legan', title: 'Agent (drafts only)', joined: 'Oct 2026', teams: [] },

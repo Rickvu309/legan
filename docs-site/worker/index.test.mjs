@@ -82,6 +82,43 @@ test('hashed files under /assets/ and /fonts/ are cached for a year', async () =
   }
 })
 
+test('the search index files are cached for a year and the files that name them are revalidated', async () => {
+  const { get } = site({
+    '/404.html': '<!doctype html><title>Page not found</title>',
+    '/pagefind/pagefind-entry.json': '{}',
+    '/pagefind/pagefind.js': 'export {}',
+    '/pagefind/pagefind-worker.js': 'export {}',
+    '/pagefind/wasm.en.pagefind': 'wasm',
+    '/pagefind/wasm.unknown.pagefind': 'wasm',
+    '/pagefind/pagefind.en_88a9ca94d3.pf_meta': 'meta',
+    '/pagefind/index/en_abfe73d.pf_index': 'index',
+    '/pagefind/fragment/en_1f0c2b9a.pf_fragment': 'fragment',
+    '/pagefind/filter/en_1782d3a.pf_filter': 'filter',
+    '/pagefind/fragment/en_1f0c2b9a.pf_index': 'misnamed',
+  })
+  const expected = {
+    '/pagefind/pagefind-entry.json': REVALIDATE,
+    '/pagefind/pagefind.js': REVALIDATE,
+    '/pagefind/pagefind-worker.js': REVALIDATE,
+    '/pagefind/wasm.en.pagefind': REVALIDATE,
+    '/pagefind/wasm.unknown.pagefind': REVALIDATE,
+    '/pagefind/pagefind.en_88a9ca94d3.pf_meta': IMMUTABLE,
+    '/pagefind/index/en_abfe73d.pf_index': IMMUTABLE,
+    '/pagefind/fragment/en_1f0c2b9a.pf_fragment': IMMUTABLE,
+    '/pagefind/filter/en_1782d3a.pf_filter': IMMUTABLE,
+    '/pagefind/fragment/en_1f0c2b9a.pf_index': REVALIDATE,
+  }
+  for (const [path, cache] of Object.entries(expected)) {
+    const res = await get(path)
+    assert.equal(res.status, 200, path)
+    assert.equal(res.headers.get('cache-control'), cache, path)
+    securityHeaders(res)
+  }
+  const missing = await get('/pagefind/fragment/en_deadbee.pf_fragment')
+  assert.equal(missing.status, 404)
+  assert.equal(missing.headers.get('cache-control'), 'no-store')
+})
+
 test('files without a hash or outside the hashed folders are not cached as immutable', async () => {
   const { get } = docs()
   assert.equal((await get('/shots/pages-work--list-light.webp')).headers.get('cache-control'), 'public, max-age=3600')

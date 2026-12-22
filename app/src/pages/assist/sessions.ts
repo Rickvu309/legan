@@ -299,7 +299,7 @@ export function pendingSession(id: string, pending: PendingStart) {
   const request = input.requestId ? { requestId: input.requestId } : {}
   const asked = input.message ? [{ id: id + '-ask', ...request, runId, at, type: 'prompt', body: input.message }] : []
   const failed = error ? [{ id: id + '-error', at, type: 'error', title: 'Legan couldn’t start', body: error, retry: () => retryStart(id) }] : []
-  const stopped = stoppedAt ? [{ id: id + '-end', runId, at: stoppedAt, type: 'response', signal: 'stop', body: 'You stopped this run.' }] : []
+  const stopped = stoppedAt ? [{ id: id + '-end', runId, at: stoppedAt, type: 'response', signal: 'stop', body: 'You stopped Legan.' }] : []
   const state = stoppedAt ? 'stopped' : stopping ? 'stopping' : error ? 'failed' : 'queued'
   return {
     id, title: input.title, issue: input.issueId, document: input.documentId, project: input.projectId, agent: input.agent,

@@ -214,7 +214,7 @@ const computersLink = (el: HTMLElement) => within(el).queryByRole('link', { name
 const END_ACTION = /^(Continue|Try again|Run again)$/
 const endActions = (canvasElement: HTMLElement) => within(thread(canvasElement)).queryAllByRole('button', { name: END_ACTION }).map(b => b.textContent)
 const issueCard = async (c: Canvas, doing: string) => (await c.findByText(doing, { selector: '.ses-state' })).closest<HTMLElement>('.ses-card')!
-const STOP_FAILED = 'Legan couldn’t stop this run. Try again.'
+const STOP_FAILED = 'Legan couldn’t stop. Try again.'
 
 export const SessionRunning: Story = {
   ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true }) }),
@@ -304,12 +304,12 @@ export const SessionPendingStop: Story = {
     await waitFor(() => expect(c.getByRole('link', { name: /^Count the weekly stock/ })).toHaveAccessibleName(/^Count the weekly stock\s*, Stopping\b/))
     held.start!.resolve({ id: PENDING_RUN, state: 'queued' })
     held.stop!.resolve({ id: PENDING_RUN, state: 'stopped' })
-    await waitFor(() => expect(within(thread(canvasElement)).getByText('You stopped this run.', { selector: '.ses-note' })).toBeVisible())
+    await waitFor(() => expect(within(thread(canvasElement)).getByText('You stopped Legan.', { selector: '.ses-note' })).toBeVisible())
     await waitFor(async () => expect(await sidebarRow(c, 'Count the weekly stock')).toHaveTextContent('Stopped'))
     await expect(c.getByRole('button', { name: 'Send' })).toBeVisible()
     update(s => ({ agentSessions: [stoppedSession(s), ...s.agentSessions] }))
     await waitFor(() => expect(getState().stoppedWork?.[PENDING]).toBeUndefined())
-    await waitFor(() => expect(within(thread(canvasElement)).getByText('You stopped this run.', { selector: '.ses-note' })).toBeVisible())
+    await waitFor(() => expect(within(thread(canvasElement)).getByText('You stopped Legan.', { selector: '.ses-note' })).toBeVisible())
     await waitFor(async () => expect(await sidebarRow(c, 'Count the weekly stock')).toHaveTextContent('Stopped'))
     await waitFor(() => expect(c.getByRole('link', { name: /^Count the weekly stock/ })).toHaveAccessibleName(/^Count the weekly stock\s*, Stopped\b/))
   },
@@ -353,7 +353,7 @@ export const SessionStopped: Story = {
   name: 'Session stopped',
   play: async ({ canvasElement }) => {
     const t = within(thread(canvasElement))
-    await waitFor(() => expect(t.getByText('You stopped this run.', { selector: '.ses-note' })).toBeVisible())
+    await waitFor(() => expect(t.getByText('You stopped Legan.', { selector: '.ses-note' })).toBeVisible())
     await expect(t.queryByText('Stopped before finishing.')).toBeNull()
     await expect(endActions(canvasElement)).toEqual(['Continue'])
     await userEvent.click(t.getByRole('button', { name: 'Continue' }))
@@ -590,7 +590,7 @@ export const SessionLost: Story = {
     const c = within(canvasElement)
     const row = await sidebarRow(c, 'Draft the land rights memo')
     await waitFor(() => expect(row).toHaveTextContent('Lost contact'))
-    await expect(row).not.toHaveTextContent('Stale')
+    await expect(row).not.toHaveTextContent('Not responding')
     await expect(row).not.toHaveTextContent('Legan stopped hearing')
     await waitFor(() => expect(within(thread(canvasElement)).getByText('Worked for 42 seconds')).toBeVisible())
     const t = within(thread(canvasElement))
@@ -674,7 +674,7 @@ export const SessionInterrupted: Story = {
     await waitFor(() => expect(row).toHaveTextContent('Stopped before finishing'))
     const t = within(thread(canvasElement))
     await expect(t.getByText('Stopped before finishing.')).toBeVisible()
-    await expect(t.queryByText('You stopped this run.')).toBeNull()
+    await expect(t.queryByText('You stopped Legan.')).toBeNull()
     await expect(endActions(canvasElement)).toEqual(['Continue'])
   },
 }
@@ -1057,15 +1057,15 @@ export const SessionHostedStartStopEarly: Story = {
     held.start!.resolve({ id: START.run, requestId: START.requestId, state: 'queued' })
     await waitFor(() => expect(held.stopped).toBe(START.run))
     held.stop!.resolve({ id: START.run, state: 'stopped' })
-    await waitFor(() => expect(within(thread(canvasElement)).getByText('You stopped this run.', { selector: '.ses-note' })).toBeVisible())
+    await waitFor(() => expect(within(thread(canvasElement)).getByText('You stopped Legan.', { selector: '.ses-note' })).toBeVisible())
     await expect(prompt.isConnected).toBe(true)
 
-    const note = within(thread(canvasElement)).getByText('You stopped this run.', { selector: '.ses-note' })
+    const note = within(thread(canvasElement)).getByText('You stopped Legan.', { selector: '.ses-note' })
     update(s => filledRecord(s, 'stopped'))
     await waitFor(() => expect(getState().stoppedWork?.[START.id]).toBeUndefined())
     await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
     await expect(prompt.isConnected).toBe(true)
-    await waitFor(() => expect(within(thread(canvasElement)).getByText('You stopped this run.', { selector: '.ses-note' })).toBeVisible())
+    await waitFor(() => expect(within(thread(canvasElement)).getByText('You stopped Legan.', { selector: '.ses-note' })).toBeVisible())
     await expect(note.isConnected).toBe(true)
     await expect(endActions(canvasElement)).toEqual(['Continue'])
   },
@@ -1866,8 +1866,8 @@ export const SessionPaneDetailsOnly: Story = {
   name: 'Session pane with no document',
   beforeEach: forgetSplit,
   play: async () => {
-    const p = within(await screen.findByRole('complementary', { name: 'Session details' }))
-    await waitFor(() => expect(screen.getByRole('separator', { name: 'Resize session details' })).toBeVisible())
+    const p = within(await screen.findByRole('complementary', { name: 'Chat details' }))
+    await waitFor(() => expect(screen.getByRole('separator', { name: 'Resize chat details' })).toBeVisible())
     await expect(p.getAllByRole('tab')).toHaveLength(1)
     await expect(p.getByRole('tab', { name: 'Details' })).toHaveAttribute('aria-selected', 'true')
     await waitFor(() => expect(p.getByText('Claude Code')).toBeVisible())
@@ -1877,7 +1877,7 @@ export const SessionPaneDetailsOnly: Story = {
   },
 }
 
-const detailsPane = async () => within(await screen.findByRole('complementary', { name: /^(Document pane|Session details)$/ }))
+const detailsPane = async () => within(await screen.findByRole('complementary', { name: /^(Document pane|Chat details)$/ }))
 const dayAt = (at: string) => {
   const d = new Date(at)
   const word = d.toDateString() === new Date().toDateString() ? 'today' : 'yesterday'
@@ -2169,7 +2169,7 @@ export const SessionPaneOpensItself: Story = {
   beforeEach: forgetSplit,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await c.findByRole('button', { name: 'Session details' })
+    await c.findByRole('button', { name: 'Chat details' })
     await expect(splitMode(canvasElement)).toBe('single')
     const make = (id: string) => update(s => ({ agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? { ...x, document: id, documents: [...(x.documents ?? []), id] } : x) }))
     make('doc-run-1')
@@ -2452,6 +2452,22 @@ const keptStory = (name: string, why: string | undefined, play: Play, same = fal
 })
 
 const keptLine = (card: HTMLElement) => [...card.querySelector<HTMLElement>('.ses-doc-line')!.children].map(part => part.textContent)
+
+export const SessionCardUnchecked: Story = {
+  ...page('/workbench', { setup: () => {
+    const to = docSession()
+    update(s => ({ documentVersions: s.documentVersions!.map((v): DocumentVersion => v.id === 'ver_doc-run-1_2' ? { ...v, unchecked: true } : v) }))
+    return to
+  } }),
+  name: 'Session card says the check of a report did not finish',
+  beforeEach: () => { forgetSplit(); localStorage.removeItem('legan.reviewed.doc-run-1') },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const card = await c.findByRole('article', { name: /^Land rights memo.*Version 2/ })
+    await expect(keptLine(card).slice(-2)).toEqual(['Version 2', 'Check not finished'])
+    await expect(c.queryByRole('button', { name: 'Compare with the current text' })).toBeNull()
+  },
+}
 
 export const SessionCardNotAppliedWhy = keptStory('Session card says why a version was not applied', KEPT_WHY, async ({ canvasElement }) => {
   const c = within(canvasElement)
@@ -2813,7 +2829,7 @@ export const SessionStopping: Story = {
     await expect(within(thread(canvasElement)).getAllByText(/Stopping/)).toHaveLength(1)
     await expect(line.getAnimations().filter(a => a.playState === 'running')).toHaveLength(0)
     await waitFor(async () => expect(await sidebarRow(c, 'Draft the land rights memo')).toHaveTextContent('Stopping…'))
-    const details = within(await screen.findByRole('complementary', { name: 'Session details' }))
+    const details = within(await screen.findByRole('complementary', { name: 'Chat details' }))
     await waitFor(() => expect(details.getByText('Stopping')).toBeVisible())
     await expect(c.getByRole('button', { name: 'Stopping…' })).toHaveAttribute('aria-disabled', 'true')
   },
@@ -2950,7 +2966,7 @@ export const NoticeForAnotherThreadStaysUnread: Story = {
   ...page('/workbench/story-theme', { setup: () => codeSession() }),
   name: 'A notice for another thread stays unread',
   play: async ({ canvasElement }) => {
-    await within(canvasElement).findByRole('button', { name: 'Session details' })
+    await within(canvasElement).findByRole('button', { name: 'Chat details' })
     await asIf({ visible: true, focused: true }, async () => {
       arrive()
       await new Promise(resolve => setTimeout(resolve, 300))
@@ -3145,14 +3161,14 @@ export const SessionSentWith = sentWithStory('Session sent with', { [SENT_RUN]: 
   const count = within(line).getByRole('button', { name: '9 files, Legan couldn’t read 1' })
   await expect(count).toHaveTextContent(/^9 files$/)
   await userEvent.click(count)
-  const menu = await waitFor(() => screen.getByRole('menu', { name: 'Files sent with this run' }))
+  const menu = await waitFor(() => screen.getByRole('menu', { name: 'Files sent with this message' }))
   const items = within(menu).getAllByRole('menuitem')
   await expect(items).toHaveLength(9)
   await expect(within(menu).queryByText(/\.pdf\.txt|\.docx\.txt/)).toBeNull()
   await expect(items.find(i => i.textContent.includes('Board notes.docx'))).toHaveTextContent('Couldn’t read')
   await expect(items.filter(i => i.textContent.includes('Couldn’t read'))).toHaveLength(1)
   await userEvent.keyboard('{Escape}')
-  await waitFor(() => expect(screen.queryByRole('menu', { name: 'Files sent with this run' })).toBeNull())
+  await waitFor(() => expect(screen.queryByRole('menu', { name: 'Files sent with this message' })).toBeNull())
   await expect(count).toHaveFocus()
   await expect(sentRuns.gets).toEqual([])
 })
@@ -3189,7 +3205,7 @@ export const SessionSentWithReadStates = sentWithStory('Session sent with, what 
 }, async ({ canvasElement }) => {
   const line = await lineUnder(canvasElement, FIRST)
   await userEvent.click(within(line).getByRole('button', { name: '4 files, Legan couldn’t read 2' }))
-  const menu = await waitFor(() => screen.getByRole('menu', { name: 'Files sent with this run' }))
+  const menu = await waitFor(() => screen.getByRole('menu', { name: 'Files sent with this message' }))
   const item = (name: string) => within(menu).getAllByRole('menuitem').find(i => i.textContent.includes(name))
   await expect(item('Board notes.docx')).toHaveTextContent('Couldn’t read')
   await expect(item('Old ledger.xls')).toHaveTextContent('Can’t read this kind of file')
@@ -3217,7 +3233,7 @@ export const SessionSentWithOlderRun = sentWithStory('Session sent with, a run f
 export const SessionSentWithFilesOpen = sentWithStory('Session sent with files open', { [SENT_RUN]: { id: SENT_RUN, issue: 'ADV-82', sources: ['customer-notes'], inputs: SENT_INPUTS } }, async ({ canvasElement }) => {
   const line = await lineUnder(canvasElement, FIRST)
   await userEvent.click(within(line).getByRole('button', { name: /^9 files/ }))
-  const menu = await waitFor(() => screen.getByRole('menu', { name: 'Files sent with this run' }))
+  const menu = await waitFor(() => screen.getByRole('menu', { name: 'Files sent with this message' }))
   await waitFor(() => expect(menu).toBeVisible())
   await expect(within(menu).getAllByRole('menuitem')).toHaveLength(9)
 })

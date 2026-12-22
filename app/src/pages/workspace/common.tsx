@@ -28,7 +28,7 @@ export const PROJECT_STATUS = [
   { id: 'backlog', label: 'Backlog', color: 'var(--ws-project-backlog)', fill: 0 },
   { id: 'planned', label: 'Planned', color: 'var(--status-backlog)', fill: 0 },
   { id: 'active', label: 'In Progress', color: 'var(--pending)', fill: 30 },
-  { id: 'completed', label: 'Completed', color: 'var(--accent)', fill: 100 },
+  { id: 'completed', label: 'Completed', color: 'var(--accent-dot)', fill: 100 },
   { id: 'canceled', label: 'Canceled', color: 'var(--status)', fill: 100 },
 ] as const satisfies readonly { id: ProjectStatus; label: string; color: string; fill: number }[]
 type ProjectStatusOption = typeof PROJECT_STATUS[number]
@@ -67,7 +67,7 @@ export const PROJECT_COLORS = [
   { id: 'yellow', label: 'Yellow', color: 'var(--pending)' },
   { id: 'orange', label: 'Orange', color: 'var(--status-triage)' },
   { id: 'red', label: 'Red', color: 'var(--error)' },
-  { id: 'green', label: 'Green', color: 'var(--accent)' },
+  { id: 'green', label: 'Green', color: 'var(--accent-dot)' },
   { id: 'teal', label: 'Teal', color: 'var(--email)' },
   { id: 'lime', label: 'Lime', color: 'var(--review)' },
   { id: 'slate', label: 'Slate', color: 'var(--status)' },

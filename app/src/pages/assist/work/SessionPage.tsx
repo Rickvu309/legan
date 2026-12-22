@@ -225,7 +225,7 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
     <span className={'as-sess-title' + (arrived ? ' fade-in' : '')}>
       <span className="as-sess-mark">{starting || (live && !waiting && !checking && run!.state !== 'stopping') ? <WorkSpinner /> : <Icon name={threadDocumentId(session as ThreadSession) ? documentMark(docs.find(d => d.id === threadDocumentId(session as ThreadSession))) : 'server'} />}</span>
       <span className="as-sess-name">{name}</span>
-      <ActionMenu label="Session options" size="md" align="start" width={220}
+      <ActionMenu label="Chat options" size="md" align="start" width={220}
         items={() => workItemMenu(itemFor(getState(), session.id) ?? { id: session.id }, { header: true })} />
     </span>
   )
@@ -235,13 +235,13 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
     pane.close()
     requestAnimationFrame(() => reply.current?.focus({ preventScroll: true }))
   }
-  const paneLabel = docs.length ? 'Documents and details' : 'Session details'
+  const paneLabel = docs.length ? 'Documents and details' : 'Chat details'
   const drawPane = pane.open && (({ narrow }: { narrow: boolean }) => (
     <DocumentPane docs={docs} tab={pane.tab} onTab={pane.setTab} expanded={pane.expanded} onExpand={pane.setExpanded} onClose={closePane} narrow={narrow}
       onAskLegan={() => reply.current?.focus()} onAskAbout={reference => askAbout(reference, narrow)} details={<SessionDetails session={session} issue={issue} run={run} docs={docs} onOpenDocument={id => pane.show(id)} />} />
   ))
   return (
-    <SplitView id="work-session" label={docs.length ? 'document pane' : 'session details'} className="as-session" expanded={pane.expanded} pane={drawPane}>
+    <SplitView id="work-session" label={docs.length ? 'document pane' : 'chat details'} className="as-session" expanded={pane.expanded} pane={drawPane}>
       <Panel className={'as-sess' + (pane.open ? ' is-split' : '')} title={back ? <>{back}{title}</> : title} bodyClassName="as-sess-body"
         actions={<IconButton ref={toggle} icon="asSideRight" label={paneLabel} aria-expanded={pane.open} pressed={pane.open} onClick={() => (pane.open ? closePane() : pane.show())} />}>
         <div ref={follow.ref} className="as-sess-scroll">

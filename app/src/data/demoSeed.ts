@@ -4,7 +4,7 @@ type Seeded = Pick<Synced, 'workspace' | 'people' | 'agent' | 'teams' | 'project
 
 export const data = (): Seeded => ({
   workspace: {
-    id: 'kestrelco', name: 'Kestrel Co', initials: 'KC', slug: 'kestrelco', color: '#E0785A',
+    id: 'kestrelco', name: 'Kestrel Co', initials: 'KC', slug: 'kestrelco',
     description: 'Advisory and client services for Vietnamese businesses.',
   },
 

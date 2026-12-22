@@ -150,7 +150,7 @@ function SentRow({ sent, label, menuLabel, lead = false }: { sent: Sent; label: 
 export function SentWith({ session, run }: { session: SentSession; run: SentRun }) {
   const sent = useSent(session, run)
   if (!sent) return null
-  return <SentRow sent={sent} label="Sent with" menuLabel="Files sent with this run" />
+  return <SentRow sent={sent} label="Sent with" menuLabel="Files sent with this message" />
 }
 
 export function BuildSends({ issueId }: { issueId: string }) {

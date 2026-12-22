@@ -851,3 +851,10 @@ export const SettingsEmptyArchivedTeams: Story = {
     await oneShortLine(canvasElement, '/settings/teams archived')
   },
 }
+export const SettingsOverviewCards: Story = {
+  ...page('/settings'), name: 'Settings overview cards fill the row',
+  play: async ({ canvasElement }) => {
+    const stats = await waitFor(() => { const el = canvasElement.querySelector<HTMLElement>('.s-stats'); expect(el).not.toBeNull(); return el! })
+    await expect(Math.abs(stats.lastElementChild!.getBoundingClientRect().right - stats.getBoundingClientRect().right)).toBeLessThanOrEqual(1)
+  },
+}

@@ -139,7 +139,7 @@ export const SessionToolsHosted: Story = {
 const ENDINGS: [state: RunState, last: Partial<SessionActivity>, said: string, interrupted?: true][] = [
   ['done', { type: 'response', body: 'The total is 42.' }, 'Legan finished.'],
   ['waiting_input', { type: 'elicitation', body: 'Which budget should I use?' }, 'Legan needs your input.'],
-  ['stopped', { type: 'response', signal: 'stop', body: 'You stopped this run.' }, 'You stopped this run.'],
+  ['stopped', { type: 'response', signal: 'stop', body: 'You stopped Legan.' }, 'You stopped Legan.'],
   ['stopped', { type: 'response', signal: 'stop', body: 'Stopped before finishing.' }, 'Legan stopped before finishing.', true],
   ['failed', { type: 'error', body: 'The agent exited.' }, 'Legan couldn’t finish.'],
   ['lost', { type: 'error', title: 'Lost contact with “Studio laptop”', body: 'It may have done part of the work.' }, 'Lost contact with “Studio laptop”.'],

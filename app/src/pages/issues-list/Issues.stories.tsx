@@ -331,7 +331,7 @@ export const IssueSession: Story = {
     const file = within(await screen.findByRole('dialog', { name: 'draft.md' }))
     await waitFor(() => expect(file.getByRole('heading', { name: 'Tóm tắt' })).toBeVisible())
     await userEvent.keyboard('{Escape}')
-    await userEvent.click(card.getByRole('button', { name: 'Session options' }))
+    await userEvent.click(card.getByRole('button', { name: 'More for this chat' }))
     const again = await screen.findByRole('menuitem', { name: 'Run again' })
     await waitFor(() => expect(again).toBeVisible())
     await userEvent.keyboard('{Escape}')
