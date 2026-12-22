@@ -7,7 +7,7 @@ import type { DocxTemplate } from './docxLayout.ts'
 export type ConvertJob =
   | { op: 'readReport'; text: string; previous: DocumentBody; by: string }
   | { op: 'writeReport'; body: DocumentBody }
-  | { op: 'docx'; title: string; body: DocumentBody; template: DocxTemplate | null; at: string }
+  | { op: 'docx'; title: string; project?: string | null; body: DocumentBody; template: DocxTemplate | null; at: string }
   | { op: 'pptx'; title: string; slides: Slide[]; at: string }
 
 export type ConvertReply =
