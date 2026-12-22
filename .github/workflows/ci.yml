@@ -322,6 +322,36 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  docs:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'docs')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CI_ARTIFACTS_DIR: ${{ github.workspace }}/ci-artifacts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: ./.github/actions/setup-app
+        with:
+          browser: 'true'
+          playwright-version: ${{ env.PLAYWRIGHT }}
+      - if: hashFiles('docs-site/bun.lock') != ''
+        run: bun install --frozen-lockfile --cwd docs-site
+      - run: node ci/run.mjs docs
+      - if: always() && hashFiles('ci-shaky/*') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: shaky-${{ github.job }}-${{ strategy.job-index }}
+          path: ci-shaky
+          retention-days: 1
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: docs-failures
+          path: ci-artifacts
+          if-no-files-found: ignore
+          retention-days: 7
+
   journeys:
     name: journeys (${{ matrix.journey }})
     needs: changes
@@ -486,7 +516,7 @@ jobs:
 
   ci:
     if: always()
-    needs: [changes, comments, title, pr-body, static, ui, storybook, stories, a11y, parity, cli-unit, cli, server, site, image, journeys, nx-audit, install, windows]
+    needs: [changes, comments, title, pr-body, static, ui, storybook, stories, a11y, parity, cli-unit, cli, server, site, docs, image, journeys, nx-audit, install, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -524,6 +554,7 @@ jobs:
           RESULT_CLI: ${{ needs.cli.result }}
           RESULT_SERVER: ${{ needs.server.result }}
           RESULT_SITE: ${{ needs.site.result }}
+          RESULT_DOCS: ${{ needs.docs.result }}
           RESULT_IMAGE: ${{ needs.image.result }}
           RESULT_JOURNEYS: ${{ needs.journeys.result }}
           RESULT_NX_AUDIT: ${{ needs.nx-audit.result }}
