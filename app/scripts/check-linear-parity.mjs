@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process'
 import { extname, join, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import { chromeForCheck, chromeStopper, defaultTabs } from './chrome.mjs'
-import { browserError, waitForPreview } from './story-probe.mjs'
+import { waitForPreview } from './story-probe.mjs'
 import { narrow, readSelection, report } from './story-selection.mjs'
 import { resolveRoles, readTable } from './linear-roles.mjs'
 import { settleVisuals } from './settle.mjs'
@@ -49,11 +49,10 @@ const wsUrl = await new Promise((ok, no) => {
 const ws = new WebSocket(wsUrl)
 await new Promise((ok, no) => { ws.addEventListener('open', ok, { once: true }); ws.addEventListener('error', no, { once: true }) })
 let seq = 0
-const pending = new Map(), handlers = new Set()
+const pending = new Map()
 ws.addEventListener('message', ev => {
   const m = JSON.parse(ev.data)
   if (m.id && pending.has(m.id)) { const p = pending.get(m.id); pending.delete(m.id); m.error ? p.no(new Error(m.error.message)) : p.ok(m.result) }
-  else for (const h of handlers) h(m)
 })
 const send = (method, params = {}, sessionId) => new Promise((ok, no) => { const id = ++seq; pending.set(id, { ok, no }); ws.send(JSON.stringify({ id, method, params, sessionId })) })
 
@@ -70,23 +69,14 @@ async function shutdown() {
 }
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, async () => { await shutdown(); process.exit(130) })
 
-const buckets = new Map()
-handlers.add(m => {
-  const error = buckets.has(m.sessionId) && browserError(m)
-  if (error) buckets.get(m.sessionId).push(error)
-})
-
 async function openTab() {
   const { browserContextId } = await send('Target.createBrowserContext')
   contexts.push(browserContextId)
   const { targetId } = await send('Target.createTarget', { url: 'about:blank', width: T.viewport.width, height: T.viewport.height, browserContextId })
   const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true })
-  const errors = []
-  buckets.set(sessionId, errors)
   const page = (method, params) => send(method, params, sessionId)
   await page('Page.enable')
   await page('Runtime.enable')
-  await page('Log.enable')
   await page('Emulation.setFocusEmulationEnabled', { enabled: true })
   await page('Emulation.setDeviceMetricsOverride', { width: T.viewport.width, height: T.viewport.height, deviceScaleFactor: 1, mobile: false })
   const evaluate = async expr => {
@@ -94,7 +84,7 @@ async function openTab() {
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text)
     return r.result.value
   }
-  return { page, evaluate, takeErrors: () => errors.splice(0) }
+  return { page, evaluate }
 }
 
 async function saveFailure(tab, id) {
@@ -334,7 +324,6 @@ async function checkStory(tab, s) {
 }
 
 async function probeStory(tab, s) {
-  tab.takeErrors()
   const r = { id: s.id, section: sectionOf(s), problems: [] }
   await tab.page('Page.navigate', { url: `${origin}/iframe.html?id=${encodeURIComponent(s.id)}&viewMode=story` })
   const res = await waitForPreview(tab.evaluate, s, { timeout: T.storyTimeoutMs })

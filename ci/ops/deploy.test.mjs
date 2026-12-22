@@ -148,6 +148,14 @@ test('it refuses a dirty checkout, a HEAD that is not origin/main, and red ci, a
   })
 })
 
+test('missing sign-in is a setup problem: exit 2, and nothing is deployed', async t => {
+  const { repo, fakes, deploy } = await setup(t, { tools: { railway: false, wrangler: false, bun: false } })
+  repo.commit({ 'app/src/App.jsx': 'export const a = 8\n', 'server/src/main.ts': 'export const s = 8\n' })
+  const { code } = await deploy()
+  assert.equal(code, 2)
+  assert.deepEqual(fakes.calls().filter(MUTATING), [])
+})
+
 test('a backend release with a new migration needs a fresh backup named', async t => {
   const { platform, repo, fakes, deploy } = await setup(t)
   const sha = repo.commit({ 'server/src/modules/files/migrations/002_more.sql': 'alter table files add column n int;\n' })

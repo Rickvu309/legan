@@ -7,7 +7,7 @@ export async function onceMore(attempt, failed, env = process.env) {
   const first = await attempt()
   if (!failed(first) || !retries(env)) return { result: first, shaky: null }
   const second = await attempt()
-  return failed(second) ? { result: first, shaky: null } : { result: second, shaky: first }
+  return failed(second) ? { result: first.owned ? second : first, shaky: null } : { result: second, shaky: first }
 }
 
 export const firstLine = error => String(error ?? '').trim().split('\n')[0].slice(0, 300)

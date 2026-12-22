@@ -51,3 +51,11 @@ test('a CLI that fails before anything happens fails fast', async t => {
   assert.ok(Date.now() - started < 5000)
   assert.match(text, /failed {2}railway restart exited 1 before the backend went away/)
 })
+
+test('without a signed-in railway it refuses with exit 2 and restarts nothing', async t => {
+  const { platform, fakes, restart } = await setup(t, {}, { railway: false })
+  const { code } = await restart()
+  assert.equal(code, 2)
+  assert.deepEqual(fakes.calls().map(c => c.args[0]), ['whoami'])
+  assert.deepEqual(platform.state.controls, [])
+})
