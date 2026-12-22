@@ -29,6 +29,9 @@ function feed() {
       for (const event of events) all.push({ seq: all.length + 1, at: ago(0), ...event })
       update(s => ({ agentRuns: s.agentRuns!.map(r => (r.id === RUN ? { ...r, events: all.length } : r)) }))
     },
+    record(changes: Partial<AgentRun>) {
+      update(s => ({ agentRuns: s.agentRuns!.map(r => (r.id === RUN ? { ...r, ...changes } : r)) }))
+    },
     stored(state: RunState = 'running') {
       update(s => ({
         agentSessions: s.agentSessions.map(x => x.id === ID
@@ -89,6 +92,74 @@ export const SessionLiveHosted: Story = {
       await waitFor(() => expect(canvasElement.querySelector('.ses-response')).toHaveTextContent('The total is 42.'))
     })
     await waitFor(() => expect(canvasElement.querySelector('.ses-thread .ses-status')).toBeNull())
+  },
+}
+
+export const SessionEndingHosted: Story = {
+  ...page('/workbench', { setup: hostedRun }),
+  name: 'Session ending hosted',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await waitFor(() => expect(canvasElement.querySelector('.ses-thread .ses-status')).toHaveTextContent('Working…'))
+    server!.push({ type: 'started' }, { type: 'step', id: 's1', tool: 'Read', label: 'Read budget.xlsx', detail: '' }, { type: 'stepDone', id: 's1', ok: true }, { type: 'text', id: 'text-1', text: 'The total is 42.' })
+    await canvas.findByText('The total is 42.')
+
+    const shown = canvasElement.querySelector('.ses-thread')!
+    const missing: string[] = []
+    const watch = new MutationObserver(() => { if (!shown.textContent.includes('The total is 42.')) missing.push(shown.textContent) })
+    watch.observe(shown, { childList: true, subtree: true, characterData: true })
+
+    server!.push({ type: 'done', text: 'The total is 42.' })
+    server!.record({ state: 'done' })
+    await waitFor(() => expect(shown.querySelector('.ses-response')).toHaveTextContent('The total is 42.'))
+    await expect(shown.querySelector('.as-tools-fold')).toBeInTheDocument()
+
+    await expectNoReplay(shown.querySelector('.ses-response')!, async () => {
+      server!.stored('done')
+      await waitFor(() => expect(shown.querySelector('.ses-status')).toBeNull())
+    })
+    watch.disconnect()
+    await expect(missing).toEqual([])
+  },
+}
+
+export const SessionToolsHosted: Story = {
+  ...page('/workbench', { setup: hostedRun }),
+  name: 'Session tools hosted',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await waitFor(() => expect(canvasElement.querySelector('.ses-thread .ses-status')).toHaveTextContent('Working…'))
+    server!.push({ type: 'started' }, { type: 'step', id: 's1', tool: 'Read', label: 'Read budget.xlsx', detail: '' }, { type: 'stepDone', id: 's1', ok: true })
+    await canvas.findByRole('button', { name: 'Read 1 file' })
+    server!.push({ type: 'step', id: 's2', tool: 'Bash', label: 'Add up the rows', detail: '' }, { type: 'stepDone', id: 's2', ok: true })
+    await canvas.findByRole('button', { name: 'Read 1 file, ran 1 command' })
+  },
+}
+
+const drawnWith = (el: Element) => Reflect.get(el, Object.keys(el).find(key => key.startsWith('__reactProps$'))!) as unknown
+
+export const SessionCountingHosted: Story = {
+  ...page('/workbench', { setup: hostedRun }),
+  name: 'Session counting hosted',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await waitFor(() => expect(canvasElement.querySelector('.ses-thread .ses-status')).toHaveTextContent('Working…'))
+    server!.push({ type: 'started' }, { type: 'text', id: 'text-1', text: 'Reading the brief.' })
+    const sidebar = canvasElement.querySelector('.as-work-side .as-sessions')!
+    const screen = canvasElement.querySelector('.as-sess-scroll')!
+    const thought = (await canvas.findByText('Reading the brief.')).closest('.ses-thought')!
+    const parts = [sidebar, screen, thought]
+    const before = parts.map(drawnWith)
+
+    server!.push({ type: 'textDelta', id: 'text-2', text: 'Now the numbers.' })
+    await canvas.findByText('Now the numbers.')
+    await expect(parts.map((el, i) => drawnWith(el) === before[i])).toEqual([true, true, true])
+
+    server!.record({ requestedModel: 'opus' })
+    await waitFor(() => expect(drawnWith(screen)).not.toBe(before[1]))
+    await expect(drawnWith(sidebar)).toBe(before[0])
+    server!.record({ machine: 'another-computer' })
+    await waitFor(() => expect(drawnWith(sidebar)).not.toBe(before[0]))
   },
 }
 

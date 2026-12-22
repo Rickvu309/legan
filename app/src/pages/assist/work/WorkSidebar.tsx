@@ -12,7 +12,7 @@ import { available } from '../../../lib/available.ts'
 import { COMPUTER_LINK, markSeen, pendingStarts } from '../sessions.ts'
 import { openNewChat } from './newChat.ts'
 import { chatCount, holdOrder, projectLabel, visibleIds, workList } from '../workList.ts'
-import { computerList } from '../waiting.ts'
+import { computerList, runFacts } from '../waiting.ts'
 import { useListNavigation } from '../useListNavigation.ts'
 import { openRename, workItemMenu } from './rowMenu.tsx'
 import { markCompletedIssuesDone, markDone, markDoneWithUndo, snooze, unarchive } from './triage.ts'
@@ -123,7 +123,7 @@ export function WorkSidebar({ runs: chats, selectedId }: { runs: AppState['runs'
   const projects = useStore(s => s.projects)
   const teams = useStore(s => s.teams)
   const issues = useStore(s => s.issues)
-  const agentRuns = useStore(s => s.agentRuns)
+  const agentRuns = useStore(runFacts)
   const computers = useStore(computerList)
   const view: Partial<WorkView> = useStore(s => s.workView) ?? {}
   const collapseRunning = !!view.collapseRunning
