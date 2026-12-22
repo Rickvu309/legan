@@ -108,7 +108,20 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
     }
     fs.writeFileSync('notes.md', 'mine\\n')
     init(); stream({ type: 'message_start', message: {} })
-    write('w1', 'report.md', '# Draft\\n', 0); write('c1', '.legan-check.md', NOTE, 1)
+    const begin = (id, name, index) => {
+      stream({ type: 'content_block_start', index, content_block: { type: 'tool_use', id, name: 'Write', input: {} } })
+      stream({ type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: JSON.stringify({ file_path: process.cwd() + '/' + name, content: 'The re' }).slice(0, -2) } })
+    }
+    if (prompt.includes('[both-at-once]')) {
+      fs.writeFileSync('report.md', '# Dr'); begin('w1', 'report.md', 0); begin('c1', '.legan-check.md', 1)
+      return setTimeout(() => { say('Both open.'); setInterval(() => {}, 1000) }, 300)
+    }
+    write('w1', 'report.md', '# Draft\\n', 0)
+    if (prompt.includes('[note-open]')) {
+      begin('c1', '.legan-check.md', 1)
+      return prompt.includes('[crash]') ? setTimeout(() => process.exit(1), 400) : setInterval(() => {}, 1000)
+    }
+    write('c1', '.legan-check.md', NOTE, 1)
     setTimeout(() => {
       fs.writeFileSync('report.md', '# Dra')
       say('Correcting.')
@@ -168,7 +181,7 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
 `)
 }
 
-const OLD_OPTIONS = ['--output-format', '--verbose', '--include-partial-messages', '--permission-mode', '--tools', '--strict-mcp-config', '--allowedTools', '--model', '--resume']
+const OLD_OPTIONS = ['--output-format', '--verbose', '--include-partial-messages', '--permission-mode', '--tools', '--strict-mcp-config', '--setting-sources', '--allowedTools', '--model', '--resume']
 
 export function fakeOldClaude(dir) {
   const claude = fakeClaude(dir)

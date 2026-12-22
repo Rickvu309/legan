@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { changedFiles, inOrder } from '../files.mjs'
+import { changedFiles, inOrder, inside } from '../files.mjs'
 import { sleep } from './harness.mjs'
 
 function tracked() {
@@ -68,4 +68,10 @@ test('a file untouched since its last hash is not read again, and one touched ju
   const again = await changedFiles(dir, {}, older)
   assert.notEqual(again.changed[0].sha, 'remembered')
   assert.notEqual(again.changed[0].sha, real)
+})
+
+test('an input goes only into the task folder, and never under a name that starts with a dot', () => {
+  const base = join(tmpdir(), 'task')
+  for (const path of ['report.md', 'inputs/data.csv', 'inputs/v1.2/notes.txt', 'inputs/./data.csv']) assert.ok(inside(base, path), path)
+  for (const path of ['../out.md', 'inputs/../../out.md', '.hidden', '.hidden/data.csv', 'inputs/.hidden/data.csv', './.hidden', 'inputs/../.hidden/data.csv']) assert.equal(inside(base, path), null, path)
 })

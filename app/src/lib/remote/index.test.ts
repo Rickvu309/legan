@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { TestContext } from 'node:test'
 import type { Project } from '../../../../shared/index.ts'
 import type { StreamSourceClass, SyncResponse } from './client.ts'
 
@@ -42,7 +43,7 @@ globalThis.XMLHttpRequest ??= class implements Partial<FakeUpload> {
 
 const { getState, startStore, update } = await import('../store.ts')
 const { LOGIN } = await import('../address.ts')
-const { api, currentWorkspace, saveWorkspace, signOut, startRemote } = await import('./index.ts')
+const { api, currentWorkspace, flushDocument, onDocumentSave, saveWorkspace, signOut, startRemote } = await import('./index.ts')
 
 const response = (status: number, body: unknown = {}): SyncResponse => ({ status, ok: status >= 200 && status < 300, json: async () => body })
 
@@ -58,6 +59,7 @@ interface BackendOptions {
   workspace?: { slug: string, name: string } | null
   patch?: Patch
   mutations?: number
+  records?: unknown[]
 }
 
 interface Call {
@@ -86,7 +88,7 @@ type StartAnswer = Awaited<ReturnType<typeof startRemote>>
 const clientOf = (result: StartAnswer) => (result as Extract<StartAnswer, { state: 'signed-in' }>).client
 
 
-function backend({ session = 200, snapshot = 200, signOut: signOutStatus = 204, workspace = LINH, patch, mutations: mutationsStatus = 200 }: BackendOptions = {}) {
+function backend({ session = 200, snapshot = 200, signOut: signOutStatus = 204, workspace = LINH, patch, mutations: mutationsStatus = 200, records = [] }: BackendOptions = {}) {
   const next = (answers: Answer | Answer[]): Answer | undefined => (Array.isArray(answers) ? (answers.length > 1 ? answers.shift() : answers[0]) : answers)
   const calls: Call[] = []
   const sources: FakeSource[] = []
@@ -109,7 +111,7 @@ function backend({ session = 200, snapshot = 200, signOut: signOutStatus = 204, 
     if (url.endsWith('/sync/snapshot')) {
       const answer = next(snapshot)
       if (answer instanceof Error) throw answer
-      return response(answer as number, { seq: 0, records: [] })
+      return response(answer as number, { seq: 0, records })
     }
     if (url.endsWith('/sync/mutations')) {
       if (mutationsStatus !== 200) return response(mutationsStatus)
@@ -409,4 +411,63 @@ test('a write the server answers 401 for, as it does when the browser session be
   await settled()
   assert.deepEqual(left, [LOGIN])
   assert.equal(clientOf(result).status, 'stopped')
+})
+
+const TYPED = ['typed before the reload']
+const BASE = ['as saved']
+
+async function reloadedWithEdit(t: TestContext, onServer: string[]) {
+  fresh()
+  const saves: Record<string, unknown>[] = []
+  const conflict = onServer !== BASE
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.match(url, /\/documents\/d\/save$/)
+    saves.push(JSON.parse(String(init.body)))
+    if (conflict) await new Promise(resolve => setTimeout(resolve, 1300))
+    return response(200, conflict ? { status: 'conflict', rev: 5, version: { n: 3 } } : { status: 'saved', rev: 6, version: { n: 2 } })
+  })
+  const page = { readyState: 'complete', visibilityState: 'visible', addEventListener() {}, removeEventListener() {} }
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  Object.defineProperty(globalThis, 'document', { value: page, configurable: true })
+  t.after(() => { if (had) Object.defineProperty(globalThis, 'document', had); else Reflect.deleteProperty(globalThis, 'document') })
+  const kept = { d: { requestId: 'save-before', baseRev: 4, content: { body: TYPED }, base: [{ body: BASE }], at: '2026-12-22T09:00:00.000Z' } }
+  const storage = memoryStorage({ 'legan.drafts.documents.acct_1': JSON.stringify(kept) })
+  const server = backend({ records: [{ collection: 'documents', id: 'd', data: { id: 'd', title: 'Lease', body: onServer }, rev: conflict ? 5 : 4, deleted: false }] })
+  const events: string[] = []
+  t.after(onDocumentSave(event => events.push(String(event.status))))
+  const started = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, storage })
+  t.after(() => clientOf(started).stop())
+  const shown = () => (getState().documents.find(d => d.id === 'd') as unknown as { body: unknown } | undefined)?.body
+  return { saves, events, shown }
+}
+
+test('a document flushed right after a reload sends the text typed before it, and the restore that follows does nothing more', async t => {
+  const { saves, events, shown } = await reloadedWithEdit(t, BASE)
+  assert.deepEqual([shown(), saves.length], [BASE, 0])
+  assert.equal((await flushDocument('d', { until: 'stored' }))?.status, 'saved')
+  assert.deepEqual(shown(), TYPED)
+  assert.deepEqual(saves.map(s => s['body']), [TYPED])
+  await new Promise(resolve => setTimeout(resolve, 1200))
+  assert.equal(saves.length, 1)
+  assert.equal(events.filter(status => status === 'restored').length, 1)
+})
+
+test('text typed before a reload comes back by itself a second later, then saves by itself, when nothing asks for it sooner', async t => {
+  const { saves, events, shown } = await reloadedWithEdit(t, BASE)
+  await new Promise(resolve => setTimeout(resolve, 700))
+  assert.deepEqual([shown(), saves.length, events], [BASE, 0, []])
+  await new Promise(resolve => setTimeout(resolve, 500))
+  assert.deepEqual([shown(), events], [TYPED, ['restored']])
+  await new Promise(resolve => setTimeout(resolve, 1700))
+  assert.deepEqual(saves.map(save => save['body']), [TYPED])
+})
+
+test('a document flushed right after a reload keeps newer text on the server and puts the typed text aside as a version', async t => {
+  const newer = ['written meanwhile on another computer']
+  const { saves, shown } = await reloadedWithEdit(t, newer)
+  const answer = await flushDocument('d', { until: 'stored' })
+  assert.deepEqual([answer?.status, answer?.version?.n], ['conflict', 3])
+  await new Promise(resolve => setTimeout(resolve, 1500))
+  assert.deepEqual(saves.map(s => s['body']), [TYPED])
+  assert.deepEqual(shown(), newer)
 })

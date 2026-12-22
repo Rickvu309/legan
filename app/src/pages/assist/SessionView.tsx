@@ -34,7 +34,7 @@ import type { ActivityFile, AgentSession, PlanItem, SessionActivity, SessionRun 
 
 type Run = SessionRun & { sending?: true; unconfirmed?: true; requestedMachine?: string }
 
-type Activity = SessionActivity & { retry?: (() => unknown) | undefined }
+type Activity = SessionActivity & { discard?: (() => void) | undefined }
 
 type Session = Partial<Omit<AgentSession, 'id' | 'issue' | 'agent' | 'runs' | 'activities'>> & Pick<AgentSession, 'id' | 'issue' | 'agent'> & { runs: Run[]; activities: Activity[] }
 
@@ -360,13 +360,14 @@ function RunEnd({ kind, run, a, onAgain, refused, className = '' }: { kind: EndK
           {a?.body && <p className="ses-note">{a.body}</p>}
         </div>
       ) : kind === 'failed' ? (
-        <Activity a={{ type: 'error', ...a, body: a?.body ?? run.error, retry: undefined }} />
+        <Activity a={{ type: 'error', ...a, body: a?.body ?? run.error }} />
       ) : (
         <p className="ses-note">{kind === 'interrupted' ? 'Stopped before finishing.' : 'You stopped Legan.'}</p>
       )}
       {(onAgain || kind === 'lost') && (
         <div className="ses-end-actions">
           {onAgain && <Button size="sm" onClick={onAgain}>{againLabel(kind, run, a)}</Button>}
+          {a?.discard && <Button size="sm" variant="ghost" onClick={a.discard}>Discard</Button>}
           {kind === 'lost' && <a className="ses-end-link" href={hrefTo(COMPUTER_LINK)}>Open {COMPUTERS_LABEL}</a>}
         </div>
       )}
@@ -566,7 +567,6 @@ const Activity = memo(function Activity({ a, answered = false, className = '', o
       <Callout tone="error" title={a.title ?? (a.reason === 'sandbox' ? 'Codex can’t write files on this computer' : 'Legan couldn’t finish')} className={'ses-callout ' + className}>
         <p>{a.body}</p>
         {a.reason === 'sandbox' && <Button size="sm" onClick={() => navigate('/settings/agents/computer')}>Fix in This computer</Button>}
-        {a.retry && <Button size="sm" onClick={a.retry}>Try again</Button>}
       </Callout>
     )
     case 'elicitation': return answered

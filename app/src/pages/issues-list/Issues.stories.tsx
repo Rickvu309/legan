@@ -76,6 +76,68 @@ export const ListHeaderOrder: Story = {
     }
   },
 }
+export const SaveListAsView: Story = {
+  ...page('/team/mkt/issues'),
+  name: 'Team issues, save as view beside the tabs',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const save = await c.findByRole('button', { name: 'Save as view' })
+    const tabs = c.getByRole('tablist').getBoundingClientRect()
+    await expect(save.getBoundingClientRect().left - tabs.right).toBeLessThan(16)
+    await userEvent.click(save)
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'New view' })).toBeVisible())
+  },
+}
+export const TeamCrumbIcon: Story = {
+  ...page('/team/mkt/issues'),
+  name: 'Team issues, the breadcrumb shows the team icon',
+  play: async ({ canvasElement }) => {
+    const crumb = await within(canvasElement).findByRole('link', { name: getState().teams.find(t => t.id === 'mkt')!.name })
+    await waitFor(() => expect(canvasElement.querySelector('.crumb .ico')).not.toBeNull())
+    await expect(getComputedStyle(canvasElement.querySelector('.crumb .ico')!).color).not.toBe(getComputedStyle(crumb).color)
+    await expect(crumb).toBeInTheDocument()
+  },
+}
+export const MyIssuesByTeam: Story = {
+  ...page('/issues'),
+  name: 'My issues, filter by team',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(canvasElement.querySelector('.issue-row[data-id^="FIN-"]')).not.toBeNull())
+    await userEvent.click(c.getByRole('button', { name: 'Filter' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Team' }))
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: new RegExp('^' + getState().teams.find(t => t.id === 'mkt')!.name) }))
+    await waitFor(() => expect(canvasElement.querySelector('.issue-row[data-id^="FIN-"]')).toBeNull())
+    const ids = [...canvasElement.querySelectorAll<HTMLElement>('.issue-row[data-id]')].map(r => r.dataset['id']!)
+    await expect(ids.length).toBeGreaterThan(0)
+    await expect(ids.every(id => getState().issues.find(i => i.id === id)?.team === 'mkt')).toBe(true)
+  },
+}
+export const MyIssuesByArchivedTeam: Story = {
+  ...page('/issues', { setup: () => update(s => ({ teams: s.teams.map(t => t.id === 'mkt' ? t : { ...t, archived: true }) })) }),
+  name: 'My issues, filter by a team that is archived',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(canvasElement.querySelector('.issue-row[data-id^="FIN-"]')).not.toBeNull())
+    await userEvent.click(c.getByRole('button', { name: 'Filter' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Team' }))
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: new RegExp('^' + getState().teams.find(t => t.id === 'fin')!.name) }))
+    await waitFor(() => expect([...canvasElement.querySelectorAll<HTMLElement>('.issue-row[data-id]')].every(r => r.dataset['id']!.startsWith('FIN-'))).toBe(true))
+    await expect(canvasElement.querySelector('.issue-row[data-id]')).not.toBeNull()
+  },
+}
+export const CommandMenuToSearch: Story = {
+  ...page('/issues'),
+  name: 'Command menu, no match goes to Search',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.issue-row')).not.toBeNull())
+    await userEvent.keyboard('{Control>}k{/Control}')
+    await userEvent.type(await screen.findByRole('combobox', { name: /Type a command/ }), 'zzqqxx')
+    await expect(await screen.findByRole('option', { name: /Go to Search/ })).toHaveAttribute('aria-selected', 'true')
+    await userEvent.keyboard('{Enter}')
+    await expect(await within(canvasElement).findByRole('combobox', { name: 'Search' })).toHaveValue('zzqqxx')
+  },
+}
 export const MarketingBoard: Story = { ...page('/team/mkt/issues?view=board'), name: 'Board' }
 export const BoardCardProperties: Story = {
   ...page('/team/mkt/issues?view=board'),

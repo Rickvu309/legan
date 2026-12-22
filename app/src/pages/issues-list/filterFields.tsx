@@ -18,7 +18,7 @@ type ReviewIndex = Parameters<typeof applyFilters>[2]
 type Named = { id: string; name: string }
 
 const REVIEW_FIELDS = ['prepared', 'review']
-const PLURAL: Record<string, string> = { status: 'statuses', priority: 'priorities', owner: 'owners', prepared: 'people', creator: 'creators', review: 'states', labels: 'labels', project: 'projects', due: 'dates' }
+const PLURAL: Record<string, string> = { team: 'teams', status: 'statuses', priority: 'priorities', owner: 'owners', prepared: 'people', creator: 'creators', review: 'states', labels: 'labels', project: 'projects', due: 'dates' }
 
 export function toggleIn(cur: IssueFilter[], field: string, value: string): IssueFilter[] {
   if (field === 'text') return [...cur.filter(f => f.field !== 'text'), { field: 'text', values: [value] }]
@@ -41,12 +41,15 @@ const person = (id: string, name: string): ProjectOption => ({ value: id, label:
 const dot = (color: string) => <span className="il-fdot" style={{ background: color }} />
 
 export function issueFilterFields(filters: readonly IssueFilter[], ctx: Ctx, base: Issue[], index: ReviewIndex): AvailableFilter[] {
+  const used = new Set([...base.map(i => i.team), ...(filters.find(f => f.field === 'team')?.values ?? [])])
+  const teams = (ctx.teams ?? []).filter(t => used.has(t.id))
   const people = ctx.people.map(p => person(p.id, p.name))
   const reviewIcons: Record<string, ReactNode> = {
     waiting: <Avatar id="mv" size={18} />, ready: <StatusIcon status="in-review" />,
     drafting: <StatusIcon status="in-progress" />, input: dot('var(--warning-text)'), approved: <StatusIcon status="done" />,
   }
   const options: Record<string, Option[]> = {
+    team: teams.map(t => ({ value: t.id, label: t.name, icon: t.icon || 'teamClient' })),
     status: STATUSES.map(x => ({ value: x.id, label: x.label, iconNode: <StatusIcon status={x.id} /> })),
     priority: PRIORITIES.map(x => ({ value: x.id, label: x.label, icon: x.icon })),
     owner: [...people, { value: 'none', label: 'Unassigned', icon: 'user' }],
@@ -61,7 +64,7 @@ export function issueFilterFields(filters: readonly IssueFilter[], ctx: Ctx, bas
     const n = applyFilters(base, [{ field, values: [value as string] }], index).length
     return n ? `${n} ${n === 1 ? 'issue' : 'issues'}` : undefined
   }
-  return FILTER_FIELDS.filter(field => available('reviews') || !REVIEW_FIELDS.includes(field.id!)).map((field): AvailableFilter => {
+  return FILTER_FIELDS.filter(field => available('reviews') || !REVIEW_FIELDS.includes(field.id!)).filter(field => field.id !== 'team' || teams.length > 1).map((field): AvailableFilter => {
     if (field.separator) return field
     const checked: readonly unknown[] = filters.find(f => f.field === field.id)?.values || []
     return {

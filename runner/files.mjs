@@ -14,7 +14,7 @@ export function inside(base, path, platform = process.platform) {
   if (typeof path !== 'string' || !path || isAbsolute(path) || path.includes('\0')) return null
   if (platform === 'win32' && WINDOWS_UNSAFE.test(path)) return null
   const rel = normalize(path)
-  if (rel.startsWith('..') || isAbsolute(rel) || rel === '.') return null
+  if (isAbsolute(rel) || rel.split(sep).some(part => part.startsWith('.'))) return null
   const full = join(base, rel)
   return relative(base, full).startsWith('..') ? null : full
 }
@@ -110,16 +110,17 @@ export async function changedFiles(dir, known = {}, cache = {}) {
 
 export const CHECK_FILE = '.legan-check.md'
 const DRAFT_FILE = '.legan-draft.md'
-const REPORT_FILE = 'report.md'
+export const REPORT_FILE = 'report.md'
 
 export const forgetCheck = dir => Promise.all([CHECK_FILE, DRAFT_FILE].map(name => rm(join(dir, name), { force: true })))
 
 export async function copyDraft(dir) {
   const full = join(dir, DRAFT_FILE)
   await copyFile(join(dir, REPORT_FILE), full)
-  const [note, sha] = await Promise.all([readFile(join(dir, CHECK_FILE), 'utf8').catch(() => ''), hashFile(full)])
-  return { path: REPORT_FILE, full, sha, reply: note.trim().split('\n')[0].slice(0, 1000) }
+  return { path: REPORT_FILE, full, sha: await hashFile(full) }
 }
+
+export const checkReply = async dir => (await readFile(join(dir, CHECK_FILE), 'utf8').catch(() => '')).trim().split('\n')[0].slice(0, 1000)
 
 export async function inOrder(items, limit, work, signal) {
   const results = Array.from({ length: items.length })

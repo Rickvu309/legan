@@ -3,6 +3,7 @@ import test from 'node:test'
 import { setup, types } from './harness.mjs'
 
 const REPLY = 'The report is ready, but its check did not finish.'
+const CHECKING = 'Checking the report against your files'
 const STREAMS = ['textDelta', 'writeDelta']
 const said = (backend, id, text) => backend.until(() => backend.events(id).some(e => e.type === 'text' && e.text === text), 10000, text)
 const textOf = (backend, id) => backend.files.get(id).bytes.toString()
@@ -31,6 +32,32 @@ test('the draft goes up as it was when the check started, and a stop sends nothi
   assert.equal(run.uploads.length, 1)
 })
 
+test('the draft is safe, and only then the check shows, while the agent is still writing its note', async t => {
+  const { backend, start } = await setup(t)
+  start()
+  const run = backend.queueRun({ prompt: '[check] [note-open]', folder: 'check-note-open' })
+  await backend.until(() => backend.events(run.id).some(e => e.label === CHECKING), 10000, 'the check on screen')
+  assert.deepEqual(drafts(backend, run), [['report.md', '# Draft\n']])
+  backend.askStop(run.id)
+  await backend.settled(run.id)
+  assert.deepEqual([run.status, run.uploads.length], ['stopped', 1])
+  const crashed = backend.queueRun({ prompt: '[check] [note-open] [crash]', folder: 'check-note-crash' })
+  await backend.settled(crashed.id)
+  const end = backend.events(crashed.id).at(-1)
+  assert.deepEqual([end.type, end.text, end.unchecked, end.files.map(id => textOf(backend, id))], ['done', 'The report is ready, but its check against your files did not finish.', true, ['# Draft\n']])
+})
+
+test('a note that opens while the report is still being written keeps no half report', async t => {
+  const { backend, start } = await setup(t)
+  start()
+  const run = backend.queueRun({ prompt: '[check] [both-at-once]', folder: 'check-both' })
+  await said(backend, run.id, 'Both open.')
+  assert.ok(!backend.events(run.id).some(e => e.label === CHECKING))
+  backend.askStop(run.id)
+  await backend.settled(run.id)
+  assert.deepEqual([run.status, run.uploads], ['stopped', []])
+})
+
 test('a draft whose first upload fails is sent again, still as it was when the check started', async t => {
   const { backend, start } = await setup(t, { backend: { cutUploads: 1 } })
   start({ retryMs: [600, 600] })
@@ -43,11 +70,23 @@ test('a draft whose first upload fails is sent again, still as it was when the c
   assert.equal(run.status, 'stopped')
 })
 
+test('a draft that can not be saved never shows as being checked', async t => {
+  const { backend, start } = await setup(t, { backend: { cutUploads: 2 } })
+  start({ retryMs: [50] })
+  const run = backend.queueRun({ prompt: '[check]', folder: 'check-unsaved' })
+  await said(backend, run.id, 'Correcting.')
+  backend.askStop(run.id)
+  await backend.settled(run.id)
+  assert.deepEqual([run.status, drafts(backend, run)], ['stopped', []])
+  assert.ok(!backend.events(run.id).some(e => e.label === CHECKING))
+})
+
 test('a stop waits only briefly for a draft that is still going up', async t => {
   const { backend, start } = await setup(t, { backend: { transferMs: 6000 } })
   start({ draftWaitMs: 300 })
   const run = backend.queueRun({ prompt: '[check]', folder: 'check-slow' })
   await said(backend, run.id, 'Correcting.')
+  assert.ok(!backend.events(run.id).some(e => e.label === CHECKING), 'nothing says Checking before the draft is safe')
   const asked = Date.now()
   backend.askStop(run.id)
   await backend.settled(run.id)
