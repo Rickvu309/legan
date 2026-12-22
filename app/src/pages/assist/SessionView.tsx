@@ -563,7 +563,7 @@ const Activity = memo(function Activity({ a, answered = false, className = '', o
           <div className="ses-prompt-row ses-prompt-note" aria-live="polite">
             {a.reply === 'failed' && (
               <>
-                <span>{a.note || a.reason ? `Not sent. ${a.note ?? REPLY_REASON[a.reason as keyof typeof REPLY_REASON]}` : 'Not sent.'}</span>
+                <span>{a.reason === 'unsure' ? REPLY_REASON.unsure : a.note || a.reason ? `Not sent. ${a.note ?? REPLY_REASON[a.reason as keyof typeof REPLY_REASON]}` : 'Not sent.'}</span>
                 <Button size="sm" variant="ghost" onClick={onRetry}>Try again</Button>
                 <Button size="sm" variant="ghost" onClick={onDiscard}>Discard</Button>
               </>

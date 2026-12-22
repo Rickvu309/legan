@@ -26,6 +26,11 @@ const REFUSED: Record<string, string> = {
   too_many_files: 'Too many files at once.',
 }
 
+const failedOf = (list: Upload[], name: string): [number, number] => {
+  const at = list.findIndex(f => f.state === 'failed' && f.name === name)
+  return [Math.max(at, 0), at < 0 ? 0 : 1]
+}
+
 type Kept = { files: Upload[]; change: (fn: (list: Upload[]) => Upload[]) => void }
 
 export function useUploads({ onReady, kept }: { onReady?: (file: IssueFile) => void; kept?: Kept } = {}): Uploads {
@@ -40,7 +45,7 @@ export function useUploads({ onReady, kept }: { onReady?: (file: IssueFile) => v
       const key = newRequestId('upload')
       const controller = new AbortController()
       stops.current.set(key, controller)
-      setFiles(list => [...list.filter(f => f.state !== 'failed' || f.name !== file.name), { key, name: file.name, state: 'uploading', progress: 0 }])
+      setFiles(list => [...list.toSpliced(...failedOf(list, file.name)), { key, name: file.name, state: 'uploading', progress: 0 }])
       api().files.upload(file, { idempotencyKey: key, signal: controller.signal, onProgress: ({ loaded, total }) => change(key, { progress: (loaded / total) * 100 }) }).then(
         uploaded => {
           const ref = uploaded as UploadedRef

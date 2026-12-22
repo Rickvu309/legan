@@ -8,6 +8,7 @@ import type { hostedRuns } from './sessions.ts'
 import type { AppState } from '../../lib/store.ts'
 import { elsewhereNow } from './pendingWork.ts'
 import { holdWhileSending } from './sendLock.ts'
+import { extrasOf, keepExtras } from './keptExtras.ts'
 import { newTrip } from './saveBeforeRun.ts'
 import type { Trip } from './saveBeforeRun.ts'
 
@@ -25,7 +26,7 @@ type Outcome = { sent: boolean; run?: unknown }
 
 type Flight = { trip: Trip; outcome: Promise<Outcome> }
 
-type Failure = { network?: boolean; code?: string; message?: string } | null | undefined
+type Failure = { status?: number; network?: boolean; code?: string; message?: string } | null | undefined
 
 type Arrival = { id: string; requestId?: string | undefined }
 
@@ -40,7 +41,7 @@ type ScriptedRuns = ReturnType<typeof hostedRuns>
 export const replyDraftKey = (id: string): string => `session:${id}`
 const unsentKey = (id: string): string => `session:${id}:unsent`
 
-export const REPLY_REASON = { offline: 'You’re offline.', problem: 'Legan had a problem.', stopped: 'You stopped it.' }
+export const REPLY_REASON = { offline: 'You’re offline.', problem: 'Legan had a problem.', stopped: 'You stopped it.', unsure: 'Legan may already have this. If so, it’s stopped as soon as it shows up.' }
 
 const calls = new Map<string, ReplyCall>()
 
@@ -65,22 +66,52 @@ const setReply = (id: string, fn: (reply: Reply | undefined) => Reply | null | u
 
 const draftOf = (id: string): string => getState().composerDrafts?.[replyDraftKey(id)] ?? ''
 
-const keepUnsent = (id: string, reply: Reply | null): void => saveDraft(unsentKey(id), reply ? JSON.stringify({ requestId: reply.requestId, text: reply.text, quote: reply.quote ?? null, at: reply.at, with: reply.with, reason: reply.reason === 'stopped' ? 'stopped' : null }) : '')
+const keptReason = ({ reason }: Pick<Reply, 'reason'>): string | null => (reason === 'stopped' || reason === 'unsure' ? reason : null)
+
+const keepUnsent = (id: string, reply: Reply | null): void => saveDraft(unsentKey(id), reply ? JSON.stringify({ requestId: reply.requestId, text: reply.text, quote: reply.quote ?? null, at: reply.at, with: reply.with, reason: keptReason(reply) }) : '')
 
 function savedReply(saved: string | null | undefined): Reply | null {
   if (!saved) return null
   try {
     const reply = JSON.parse(saved)
-    return typeof reply?.requestId === 'string' && typeof reply.text === 'string' ? { ...reply, state: 'failed', reason: reply.reason === 'stopped' ? 'stopped' : null, saved: true } : null
+    return typeof reply?.requestId === 'string' && typeof reply.text === 'string' ? { ...reply, state: 'failed', reason: keptReason(reply), saved: true } : null
   } catch {
     return null
   }
+}
+
+const stopsKey = (id: string): string => `session:${id}:stop:unsent`
+const MOST_STOPS = 5
+const readStops = (saved: string | undefined): string[] => {
+  try {
+    const list: unknown = JSON.parse(saved ?? '[]')
+    return Array.isArray(list) ? list.filter(stop => typeof stop === 'string') : []
+  } catch {
+    return []
+  }
+}
+const stopsOf = (id: string): string[] => readStops(getState().composerDrafts?.[stopsKey(id)])
+export function keepStops(id: string, stops: readonly string[]): void {
+  if (stops.length || stopsOf(id).length) saveDraft(stopsKey(id), stops.length ? JSON.stringify(stops.slice(-MOST_STOPS)) : '')
+}
+
+const STOPS = /^session:([^:]+):stop:unsent$/
+export const keptStops = ({ composerDrafts }: Partial<Pick<AppState, 'composerDrafts'>>): [string, string[]][] => Object.entries(composerDrafts ?? {}).flatMap(([key, saved]) => {
+  const id = STOPS.exec(key)?.[1]
+  return id ? [[id, readStops(saved)]] : []
+})
+
+function dropQuote(id: string, quote: Quote | null | undefined): void {
+  const held = extrasOf(replyDraftKey(id)).quote
+  if (quote && held?.text === quote.text && held.label === quote.label) keepExtras(replyDraftKey(id), { quote: null })
 }
 
 function attempt(id: string, { requestId, text, quote = null, with: carried }: Asked): Promise<boolean> {
   const call = calls.get(requestId)
   const reply: Reply = { requestId, text, quote, at: getState().pendingReplies?.[id]?.at ?? new Date().toISOString(), state: 'sending', ...(carried && { with: carried }) }
   const trip = newTrip()
+  keepStops(id, stopsOf(id).filter(stop => stop !== requestId))
+  dropQuote(id, quote)
   setReply(id, () => reply)
   keepUnsent(id, reply)
   if (draftOf(id).trim() === text) saveDraft(replyDraftKey(id), '')
@@ -94,7 +125,9 @@ function attempt(id: string, { requestId, text, quote = null, with: carried }: A
     },
     (error: Failure): Outcome => {
       const stopped = trip.cancelled || getState().pendingReplies?.[id]?.state === 'stopping'
-      const reason = stopped ? 'stopped' : offline() || error?.network ? 'offline' : 'problem'
+      const unsure = stopped && trip.left && (!error?.status || error.status >= 500)
+      if (unsure) keepStops(id, [...stopsOf(id), requestId])
+      const reason = unsure ? 'unsure' : stopped ? 'stopped' : offline() || error?.network ? 'offline' : 'problem'
       const note = !stopped && (error?.code === 'document_unsaved' || error?.code === 'file_not_found') ? error.message : null
       mine(p => ({ ...p, state: 'failed', reason, note }))
       if (stopped && getState().pendingReplies?.[id]?.requestId === requestId) keepUnsent(id, { ...reply, reason })
@@ -134,6 +167,7 @@ export const unsentReply = (id: string): Reply | null => savedReply(getState().c
 export function discardReply(id: string): void {
   const reply = getState().pendingReplies?.[id]
   if (reply) calls.delete(reply.requestId)
+  dropQuote(id, (reply ?? unsentReply(id))?.quote)
   setReply(id, () => null)
   keepUnsent(id, null)
 }

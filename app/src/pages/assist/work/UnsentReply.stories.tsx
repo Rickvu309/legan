@@ -4,7 +4,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, reset, update } from '../../../lib/store.ts'
 import { demoComputer } from '../../../lib/agent/computer.ts'
 import { api } from '../../../lib/remote/index.ts'
-import { scriptFiles, scriptSaves } from '../sessions.ts'
+import { followUp, scriptFiles, scriptSaves } from '../sessions.ts'
 import { scriptLocks } from '../sendLock.ts'
 import { scriptRuns } from '../replies.ts'
 import { forgetProgress } from '../keptUploads.ts'
@@ -26,7 +26,7 @@ const ASK = 'Put the prices next to each item.'
 const STOPPED = 'Not sent. You stopped it.'
 const now = () => new Date().toISOString()
 
-let server: { starts: Input[]; stops: string[]; answer: () => Promise<unknown>; saves: (() => void)[]; uploads: (() => void)[] }
+let server: { starts: Input[]; stops: string[]; answer: () => Promise<unknown>; saves: (() => void)[]; uploads: (() => void)[]; refusing: boolean }
 
 function openChat() {
   update(s => ({
@@ -45,7 +45,7 @@ const replyStory = (name: string, play: Story['play']): Story => ({
   ...page('/workbench', { setup: () => { openChat(); return '/workbench/' + ID } }),
   name,
   beforeEach: () => {
-    server = { starts: [], stops: [], answer: async () => ({ id: ID + '-r2', state: 'queued' }), saves: [], uploads: [] }
+    server = { starts: [], stops: [], answer: async () => ({ id: ID + '-r2', state: 'queued' }), saves: [], uploads: [], refusing: false }
     scriptLocks(null)
     scriptFiles(async fileId => fileId === 'file-prices.txt')
     scriptSaves(() => new Promise(resolve => { server.saves.push(() => resolve({ status: 'saved' })) }))
@@ -57,6 +57,7 @@ const replyStory = (name: string, play: Story['play']): Story => ({
     const upload = files.upload
     files.upload = async (file: Blob) => {
       const { name: fileName } = file as File
+      if (server.refusing) throw Object.assign(new Error('empty'), { code: 'file_empty', status: 400 })
       if (fileName === 'slow.txt') await new Promise<void>(resolve => { server.uploads.push(resolve) })
       return { id: 'file-' + fileName, name: fileName, size: file.size, text: { status: 'ok', lineCount: 1 } }
     }
@@ -190,4 +191,67 @@ export const UnsentReplyInAnotherTab = replyStory('Unsent reply another tab is s
   finish()
   await waitFor(() => expect(chat(canvasElement).getByRole('button', { name: 'Discard' })).toBeVisible(), { timeout: 4000 })
   await expect(server.starts).toHaveLength(0)
+})
+
+const QUOTE = { label: 'Stock note', text: 'Shelf seven is empty.' }
+const lost = () => Promise.reject(Object.assign(new Error('Legan can’t be reached.'), { network: true }))
+const quoteChip = (canvasElement: HTMLElement) => within(canvasElement).queryByRole('group', { name: 'Asking about' })
+
+export const UnsentReplyQuoteLeaves = replyStory('Unsent reply sent with Try again takes its quote out of the box, also after a reload', async ({ canvasElement }) => {
+  await box(canvasElement)
+  server.answer = lost
+  followUp(ID, ASK, { quote: QUOTE })
+  await waitFor(() => expect(server.saves).toHaveLength(1))
+  server.saves[0]!()
+  const kept = (await within(canvasElement).findByRole('button', { name: 'Try again' })).closest<HTMLElement>('.ses-prompt')!
+  await waitFor(() => expect(quoteChip(canvasElement)).toBeVisible())
+  server.answer = async () => ({ id: ID + '-r2', state: 'queued' })
+  await userEvent.click(await within(kept).findByRole('button', { name: 'Try again' }))
+  await waitFor(() => expect(server.saves).toHaveLength(2))
+  server.saves[1]!()
+  await waitFor(() => expect(server.starts).toHaveLength(2))
+  await expect(server.starts[1]!.message).toContain('Shelf seven is empty.')
+  await waitFor(() => expect(quoteChip(canvasElement)).toBeNull())
+  reloadPage()
+  await box(canvasElement)
+  await expect(quoteChip(canvasElement)).toBeNull()
+})
+
+export const UnsentReplyStopLost = replyStory('Unsent reply stopped after it left, with its answer lost, says so and is stopped when it shows up, also after a reload', async ({ canvasElement }) => {
+  let drop = () => {}
+  server.answer = () => new Promise((_, reject) => { drop = () => reject(Object.assign(new Error('Legan can’t be reached.'), { network: true })) })
+  await sendWaiting(canvasElement)
+  server.saves[0]!()
+  await waitFor(() => expect(server.starts).toHaveLength(1))
+  await userEvent.click(chat(canvasElement).getByRole('button', { name: 'Stop responding' }))
+  await within(canvasElement).findByText('Stopping…', { selector: '.ses-status *' })
+  drop()
+  const kept = await bubble(canvasElement)
+  await waitFor(() => expect(within(kept).getByText('Legan may already have this. If so, it’s stopped as soon as it shows up.')).toBeVisible())
+  await expect(within(kept).queryByText(/Not sent/)).toBeNull()
+  await expect(server.stops).toHaveLength(0)
+  reloadPage()
+  await waitFor(() => expect(within(canvasElement).getByText('Legan may already have this. If so, it’s stopped as soon as it shows up.')).toBeVisible())
+  const { requestId } = server.starts[0]!
+  update(s => ({ agentSessions: s.agentSessions.map(x => (x.id === ID ? {
+    ...x,
+    runs: [...x.runs, { id: ID + '-r2', requestId, state: 'running' as const, startedAt: now(), agent: 'claude' as const }],
+    activities: [...x.activities, { id: ID + '-r2-ask', requestId, runId: ID + '-r2', at: now(), type: 'prompt' as const, body: ASK }],
+  } : x)) }))
+  await waitFor(() => expect(server.stops).toEqual([ID + '-r2']))
+  await expect(within(canvasElement).queryByText(/Legan may already have this/)).toBeNull()
+})
+
+export const UnsentReplyFailedTwins = replyStory('Unsent reply with two failed files of one name keeps the second when one is attached again', async ({ canvasElement }) => {
+  await box(canvasElement)
+  server.refusing = true
+  await attach(canvasElement, 'stock.csv')
+  await waitFor(() => expect(chips(canvasElement)).toHaveLength(1))
+  await attach(canvasElement, 'twin.csv', 'twin.csv')
+  await waitFor(() => expect(canvasElement.querySelectorAll('.as-sources .reslink')).toHaveLength(3))
+  await waitFor(() => expect(chip(canvasElement, 'twin.csv')).toHaveTextContent('The file is empty.'))
+  server.refusing = false
+  await attach(canvasElement, 'twin.csv')
+  await waitFor(() => expect([...chips(canvasElement)].filter(el => el.textContent.includes('twin.csv'))).toHaveLength(2))
+  await expect([...chips(canvasElement)].filter(el => el.textContent.includes('twin.csv') && el.textContent.includes('The file is empty.'))).toHaveLength(1)
 })
