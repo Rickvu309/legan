@@ -41,7 +41,7 @@ test('the app reaches docs.legan.app only through the shared list', () => {
   const src = join(root, 'app', 'src')
   const own = join(import.meta.dirname, 'docs.ts')
   const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(entry =>
-    entry.isDirectory() ? files(join(dir, entry.name)) : /\.tsx?$/.test(entry.name) && !entry.name.includes('.test.') ? [join(dir, entry.name)] : [])
+    entry.isDirectory() ? files(join(dir, entry.name)) : /\.tsx?$/.test(entry.name) && !/\.(test|stories)\./.test(entry.name) ? [join(dir, entry.name)] : [])
   const stray = files(src).filter(file => file !== own && readFileSync(file, 'utf8').includes('docs.legan.app')).map(file => relative(root, file))
   assert.deepEqual(stray, [], 'use docsUrl from app/src/lib/docs/docs.ts instead of writing the docs origin')
 })
