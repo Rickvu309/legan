@@ -1048,6 +1048,26 @@ test('a follow-up on another computer gets the files of earlier turns at their l
   assert.deepEqual((await s.claim(desk.token))[0]?.inputs, [])
 })
 
+test('a result under a name that starts with a dot is refused, so it reaches no other computer of the conversation', async () => {
+  const s = await withNotes()
+  const desk = await s.pair(s.accountId, 'Desk')
+  const spec = await s.send({ message: 'Write the brief' })
+  const save = async (path: string) => {
+    const form = new FormData()
+    form.set('leaseToken', spec.leaseToken)
+    form.set('path', path)
+    form.set('file', new Blob(['x']), 'x')
+    const res = await s.app.request(`/api/runner/runs/${spec.id}/artifacts`, { method: 'POST', headers: { authorization: `Bearer ${s.token}` }, body: form })
+    return { status: res.status, body: (await res.json()) as { fileId?: string } }
+  }
+  const tried = [await save('brief.md'), await save('.hidden'), await save('.hidden/notes.md'), await save('notes/.hidden/a.md')]
+  await s.end(spec, [{ type: 'done', text: 'ok', files: tried.flatMap(t => t.body.fileId ?? []) }])
+  await s.start(s.accountId, { sessionId: 'ses-notes', message: 'Shorten it', machineId: desk.machineId })
+  const [moved] = await s.claim(desk.token)
+  assert.deepEqual([tried.map(t => t.status), moved?.inputs.map(f => f.path)], [[200, 400, 400, 400], ['brief.md']])
+  await assert.rejects(s.start(s.accountId, { sessionId: 'ses-dots', inputs: [{ fileId: tried[0]?.body.fileId as FileId, path: '.hidden/a.md' }] }), { code: 'invalid_input' })
+})
+
 test('a fresh session gets the whole conversation before the run it runs again, also when the person sent the same words before', async () => {
   const s = await withNotes()
   await s.end(await s.send({ message: 'Continue' }), [{ type: 'done', text: 'Part one.' }])
