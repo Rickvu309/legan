@@ -148,13 +148,13 @@ export const Loading: Story = {
   beforeEach: () => { waits.mockClear() },
   play: async () => {
     const d = await dialog()
-    await expect(await d.findByRole('status', { name: 'Loading revision 3' })).toBeVisible()
+    await waitFor(() => expect(d.getByRole('status', { name: 'Loading revision 3' })).toBeVisible())
     const signals = () => waits.mock.calls.map(([n, signal]) => [n, signal.aborted])
     await userEvent.click(option(d, 'Revision 1'))
-    await expect(await d.findByRole('status', { name: 'Loading revision 1' })).toBeVisible()
+    await waitFor(() => expect(d.getByRole('status', { name: 'Loading revision 1' })).toBeVisible())
     await waitFor(() => expect(signals().filter(([, aborted]) => !aborted)).toEqual([[1, false]]))
     await userEvent.click(option(d, 'Revision 3'))
-    await expect(await d.findByRole('status', { name: 'Loading revision 3' })).toBeVisible()
+    await waitFor(() => expect(d.getByRole('status', { name: 'Loading revision 3' })).toBeVisible())
     await expect(d.queryByText('A late answer')).toBeNull()
     const before = waits.mock.calls.length
     await userEvent.click(option(d, 'Revision 1'))
