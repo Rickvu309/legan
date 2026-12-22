@@ -4,7 +4,7 @@ import type { Requirement } from '../../../../../shared/index.ts'
 import { STORY_NOW, atClock } from '../../../design-system/testing/clock.ts'
 import { fakeSaveState, showSaveState } from '../../../lib/remote/testing/saveState.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
-import { inFrame, page, pageParameters } from '../../StoryPage.tsx'
+import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { standIn } from '../api.ts'
 
 const meta = {
@@ -30,6 +30,14 @@ const withServer = (change: Partial<typeof standIn>) => () => {
 const saved = (key: string) => getState().requirements?.find(r => r.key === key)
 const change = (key: string, fields: Partial<Requirement>) => patch('requirements', saved(key)!.id, fields)
 const titleOf = (canvasElement: HTMLElement) => within(canvasElement).findByRole('textbox', { name: 'Requirement title' })
+
+const framed = (id: string, width: number, title: string): Story => ({
+  ...inFrame(id, width, title),
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, id, (found: Document) => found.querySelector('.fac-row, .fac-page, .ni'))
+    await waitFor(() => expect(doc.getAnimations().filter(a => a.playState === 'running')).toHaveLength(0), { timeout: 5000 })
+  },
+})
 
 async function openComposer(canvasElement: HTMLElement) {
   await userEvent.click((await within(canvasElement).findAllByRole('button', { name: 'New requirement' }))[0]!)
@@ -57,7 +65,7 @@ export const FactoryRequirements: Story = {
 
 export const FactoryRequirementsDark: Story = { ...page(LIST, { now }), name: 'Requirements, dark', globals: { theme: 'dark' } }
 
-export const FactoryRequirementsNarrow: Story = { ...inFrame('pages--factory-requirements-dark', 390, 'Requirements at 390 px'), name: 'Requirements, 390 px' }
+export const FactoryRequirementsNarrow: Story = { ...framed('pages--factory-requirements-dark', 390, 'Requirements at 390 px'), name: 'Requirements, 390 px' }
 
 export const FactoryRequirementsEmpty: Story = {
   ...page('/project/onboarding?tab=requirements', { now }),
@@ -119,7 +127,7 @@ export const FactoryNewRequirementRefused: Story = {
 
 export const FactoryNewRequirementRefusedDark: Story = { ...FactoryNewRequirementRefused, name: 'New requirement, Legan can’t be reached, dark', globals: { theme: 'dark' } }
 
-export const FactoryNewRequirementNarrow: Story = { ...inFrame('pages--factory-new-requirement-refused', 390, 'New requirement at 390 px'), name: 'New requirement, 390 px' }
+export const FactoryNewRequirementNarrow: Story = { ...framed('pages--factory-new-requirement-refused', 390, 'New requirement at 390 px'), name: 'New requirement, 390 px' }
 
 export const FactoryNewRequirementKept: Story = {
   ...page('/project/onboarding?tab=requirements', { now }),
@@ -158,9 +166,9 @@ export const FactoryRequirementEdited: Story = { ...page('/requirement/REQ-2', {
 
 export const FactoryRequirementEditedDark: Story = { ...FactoryRequirementEdited, name: 'Requirement, edited since it was approved, dark', globals: { theme: 'dark' } }
 
-export const FactoryRequirementNarrow: Story = { ...inFrame('pages--factory-requirement-edited', 390, 'Requirement at 390 px'), name: 'Requirement, 390 px' }
+export const FactoryRequirementNarrow: Story = { ...framed('pages--factory-requirement-edited', 390, 'Requirement at 390 px'), name: 'Requirement, 390 px' }
 
-export const FactoryRequirementSmallest: Story = { ...inFrame('pages--factory-requirement-edited-dark', 320, 'Requirement at 320 px'), name: 'Requirement, 320 px, dark' }
+export const FactoryRequirementSmallest: Story = { ...framed('pages--factory-requirement-edited-dark', 320, 'Requirement at 320 px'), name: 'Requirement, 320 px, dark' }
 
 export const FactoryRequirementNew: Story = { ...page('/requirement/REQ-3', { now }), name: 'Requirement, only a title' }
 
