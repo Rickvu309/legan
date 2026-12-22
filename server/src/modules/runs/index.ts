@@ -12,10 +12,12 @@ import { workspace } from '../workspace/index.ts'
 import { inputPath, type RunFile } from './context.ts'
 import { QUESTION_PREFIX } from './prompt.ts'
 import {
+  ACCOUNT_ENDED_TOPIC,
   createStore,
   RUNS_COLLECTION,
   SESSION_SERVER_FIELDS,
   SESSIONS_COLLECTION,
+  type AccountEnded,
   type Agent,
   type EventPage,
   type IncomingEvent,
@@ -207,6 +209,7 @@ export const runs: Module<RunsHandle> = {
     const store = createStore(platform, records, computers, stored, wake, rules)
     computers.onPoll(poll => store.onPoll(poll))
     computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
+    platform.outbox.on<AccountEnded>(ACCOUNT_ENDED_TOPIC, ({ payload }) => store.accountEnded(payload))
 
     let sweeps = 0
     const sweepOnce = async () => {

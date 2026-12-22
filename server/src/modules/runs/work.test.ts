@@ -4,7 +4,7 @@ import type { AccountId, MachineId } from '../../platform/index.ts'
 import type { WorkEvidence, WorkSpec } from '../../../../shared/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import type { RunView, StartInput } from './index.ts'
-import { WORK_TOPIC, type WorkRunChanged } from './store.ts'
+import { ACCOUNT_ENDED_TOPIC, WORK_TOPIC, type AccountEnded, type WorkRunChanged } from './store.ts'
 import { CLAUDE, errorCode, newAccount, setup, type Setup } from './testing/setup.ts'
 
 const REPO = 'github.com/acme/app'
@@ -23,6 +23,7 @@ const work = (machineId: MachineId, attempt = 1, more: Partial<StartInput> = {})
   ({ sessionId: 'wo-wor_1', requestId: `attempt-${attempt}`, title: 'WO-1 Add the job', message: `Attempt ${attempt}`, prompt: 'Build the reminder job.', agent: 'claude', model: 'haiku', machineId, work: build(attempt), ...more })
 
 async function bench() {
+  let ends = 0
   const s = await setup()
   const accountId = newAccount()
   const desk = await s.pair(accountId, 'Desk')
@@ -38,7 +39,12 @@ async function bench() {
     s.platform.clock.advance(61_000)
     await s.runs.sweep()
   }
-  return { ...s, accountId, desk, laptop, claim, start, state, lose, changed }
+  const accountEnds = async (change: AccountEnded['state'] = 'disconnected', more: Partial<AccountEnded> = {}) => {
+    const now = s.platform.clock.now().toISOString()
+    await s.platform.db.tx(tx => s.platform.outbox.add(tx, ACCOUNT_ENDED_TOPIC, `ended-${++ends}`, { account: 'agac_1', accountId, machine: desk.machineId, state: change, at: now, ...more }))
+    await s.platform.outbox.drain()
+  }
+  return { ...s, accountId, desk, laptop, claim, start, state, lose, changed, accountEnds }
 }
 
 const only = (specs: RunSpec[]): RunSpec => {
@@ -269,4 +275,53 @@ test('a delivery needs no ready agent and no grant, keeps its pull request as re
   const inbox = (await s.records.snapshot(s.accountId)).records.filter(r => r.collection === 'inbox')
   assert.deepEqual(inbox, [])
   assert.equal(await s.platform.db.tx(tx => s.runs.buildOf(tx, s.accountId, { order: 'wor_1', attempt: 1 })), null)
+})
+
+test('when an account ends, every build that uses it fails with that reason, keeps what it did, and is told to stop', async () => {
+  const s = await bench()
+  for (const [i, change] of (['disconnected', 'changed', 'expired', 'signed_out'] as const).entries()) {
+    const run = await s.start(work(s.laptop.machineId, i + 1))
+    const spec = only(await s.claim(s.laptop.token))
+    await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'text', text: 'Reading the code.' }])
+    await s.accountEnds(change)
+    const after = await s.runs.get(s.accountId, run.id)
+    assert.deepEqual([after?.state, after?.reason], ['failed', `account_${change}`])
+    assert.match(after?.error ?? '', /Claude Code on “Desk”/)
+    assert.deepEqual((await s.runs.events(s.accountId, run.id))?.events.map(e => e.type), ['started', 'text', 'failed'])
+    assert.deepEqual(await s.poll(s.laptop.token, [run.id], [CLAUDE], BUILDER), [{ type: 'stop', runId: run.id }])
+    assert.deepEqual(await s.poll(s.laptop.token, [run.id], [CLAUDE], BUILDER), [])
+  }
+  const queued = await s.start(work(s.laptop.machineId, 5))
+  await s.accountEnds()
+  assert.equal((await s.runs.get(s.accountId, queued.id))?.reason, 'account_disconnected')
+  assert.deepEqual(await s.claim(s.laptop.token), [])
+})
+
+test('an account that ends touches no other account’s builds, no delivery, no chat, and no build started after it was connected again', async () => {
+  const s = await bench()
+  const other = await s.start(work(s.laptop.machineId, 1, { sessionId: 'wo-2', work: { ...build(), order: 'wor_2', account: 'agac_2' } as WorkSpec }))
+  const delivery = await s.start(work(s.laptop.machineId, 1, { sessionId: 'wo-3', requestId: 'deliver', work: { ...deliver, order: 'wor_3' } }))
+  const chat = await s.runs.start(s.accountId, { sessionId: 'ses-chat', agent: 'claude', message: 'Xin chào' })
+  const endedAt = s.platform.clock.now().toISOString()
+  s.platform.clock.advance(1000)
+  const fresh = await s.start(work(s.laptop.machineId))
+  await s.accountEnds('disconnected', { at: endedAt })
+  for (const run of [other, delivery, chat, fresh]) assert.equal(await s.state(run), 'queued')
+})
+
+test('a disconnect that races a finish ends the build one way: finished with its evidence, or failed without it', async () => {
+  const s = await bench()
+  const ends = new Set<string>()
+  for (let attempt = 1; attempt <= 12; attempt++) {
+    const run = await s.start(work(s.laptop.machineId, attempt))
+    const spec = only(await s.claim(s.laptop.token))
+    await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 1, type: 'started' }])
+    const finish = () => s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 2, type: 'done', text: 'Done', evidence: evidence() }])
+    const [told] = attempt === 1 ? [await finish(), await s.accountEnds()] : attempt === 2 ? [await s.accountEnds().then(finish)] : await Promise.all([finish(), s.accountEnds()])
+    const after = await s.runs.get(s.accountId, run.id)
+    const won = told.status === 200
+    assert.deepEqual([after?.state, after?.reason, after?.evidence], won ? ['done', null, evidence()] : ['failed', 'account_disconnected', null])
+    ends.add(String(after?.state))
+  }
+  assert.deepEqual(ends, new Set(['done', 'failed']))
 })

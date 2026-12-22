@@ -212,6 +212,16 @@ const endedBy = (name: string, change: MachineChange): { reason: string; error: 
     ? { reason: 'machine_paused', error: `${name} is paused, so this work did not start. Resume it in Settings, Computers, or choose another computer, then run it again.` }
     : { reason: 'machine_revoked', error: `${name} is no longer linked to Legan, so this work ended. Connect it again, or choose another computer, then run it again.` }
 
+export const ACCOUNT_ENDED_TOPIC = 'machines.account.ended'
+export type AccountEnded = { account: string; accountId: AccountId; machine: MachineId; state: 'signed_out' | 'expired' | 'changed' | 'disconnected'; at: string }
+
+const ACCOUNT_ENDED: Record<AccountEnded['state'], (name: string) => string> = {
+  signed_out: name => `${name} was signed out, so this build ended. Sign in there again, then build again.`,
+  expired: name => `The sign-in of ${name} expired, so this build ended. Sign in there again, then build again.`,
+  changed: name => `A different person signed in to ${name}, so this build ended. Connect the account again if builds may use it, then build again.`,
+  disconnected: name => `${name} was disconnected from Legan, so this build ended. Connect it again or choose another account, then build again.`,
+}
+
 function reasonChange(computers: readonly Computer[], row: RunRow) {
   const target = targetOf(computers, row.machine_id)
   const moved = target.moved || (row.machine_id === null && row.queued_cause === 'chosen_removed')
@@ -613,6 +623,7 @@ export type Store = {
   sweepStreamed(): Promise<number>
   kept(accountId: AccountId, runId: RunId): Promise<void>
   computerChanged(tx: Tx, machine: MachineRef, change: MachineChange): Promise<void>
+  accountEnded(ended: AccountEnded): Promise<void>
 }
 
 const READ_AS_TEXT: ReadonlySet<FileKind> = new Set(['docx', 'pptx', 'xlsx', 'pdf'])
@@ -1112,7 +1123,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       }
       const stopping = await tx.query<{ id: RunId }>(
         `update runs_runs set stop_sent_at = $4 where id in (
-           select id from runs_runs where account_id = $1 and claimed_by = $2 and state = 'stopping' and id = any($3)
+           select id from runs_runs where account_id = $1 and claimed_by = $2 and id = any($3)
+             and (state = 'stopping' or (state = 'failed' and work is not null and lease_hash is null))
              and (stop_sent_at is null or stop_sent_at <= $5) for update skip locked) returning id`,
         [poll.accountId, poll.machineId, poll.running, now, new Date(now.getTime() - STOP_RESEND_MS)],
       )
@@ -1431,6 +1443,22 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     }
   }
 
+  async function accountEnded({ account, accountId, machine, state, at }: AccountEnded) {
+    const computer = await machines.get(accountId, machine)
+    await db.tx(async tx => {
+      const { rows } = await tx.query<RunRow>(
+        `select ${COLUMNS} from runs_runs where account_id = $1 and work is not null and work->>'account' = $2 and created_at <= $3
+           and (state in ('queued', 'running') or (state = 'lost' and lease_hash is not null)) order by n for update`,
+        [accountId, account, at],
+      )
+      for (const row of rows) {
+        const name = `${AGENT_NAMES[row.agent]} on ${computer ? `“${computer.name}”` : 'the account’s computer'}`
+        await endWithoutRunner(tx, row, { reason: `account_${state}`, error: ACCOUNT_ENDED[state](name) })
+      }
+      if (rows.length) await wake.notify(tx, accountId)
+    })
+  }
+
   async function sweepCounters(): Promise<number> {
     return sweepOne(
       `select ${COLUMNS} from runs_runs where shown_seq < last_seq and (shown_at is null or shown_at <= $1) order by shown_at limit 1 for update skip locked`,
@@ -1544,5 +1572,6 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     sweepStreamed,
     kept,
     computerChanged,
+    accountEnded,
   }
 }
