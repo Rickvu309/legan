@@ -1,10 +1,10 @@
-import { mkdir, writeFile } from 'node:fs/promises'
-import { basename, dirname, join, relative, sep } from 'node:path'
+import { mkdir } from 'node:fs/promises'
+import { basename, join, relative, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, invalidRun, probeAgents, questionOf, quiet } from './agents.mjs'
-import { changedFiles, inOrder, inside, sha256, validFolder } from './files.mjs'
+import { changedFiles, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
 import { alive } from './home.mjs'
 import { WINDOWS, endTree, killTree, launch } from './launch.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
@@ -194,19 +194,22 @@ export function createRunner({
         const target = inside(run.cwd, input?.path)
         if (!target || typeof input.fileId !== 'string') throw new Refused(400, 'bad_input', 'The run names an input file outside its folder.')
         targets.delete(target)
-        targets.set(target, input.fileId)
+        targets.set(target, input)
       }
-      const got = await inOrder([...targets], transfers, async ([target, fileId]) => {
-        const bytes = await retrying(run, () => api.input(run.id, fileId))
-        if (run.state !== 'preparing') return null
-        await mkdir(dirname(target), { recursive: true })
-        await writeFile(target, bytes)
+      const got = await inOrder([...targets], transfers, async ([target, input]) => {
         const name = relative(run.cwd, target).split(sep).join('/')
-        known(run.folder)[name] = sha256(bytes)
-        return { name, size: bytes.length }
+        const expected = promised(input)
+        if (expected && await holds(target, expected)) {
+          known(run.folder)[name] = expected.sha
+          return { name, size: expected.size, kept: true }
+        }
+        const saved = await retrying(run, async () => writeInput(await api.input(run.id, input.fileId, run.work.signal), target, expected))
+        if (run.state !== 'preparing') return null
+        known(run.folder)[name] = saved.sha
+        return { name, size: saved.size }
       }, run.work.signal)
       if (run.state !== 'preparing') return
-      for (const { name, size } of got) log(`run ${run.id}: got ${name} (${size} bytes)`)
+      for (const { name, size, kept } of got) log(`run ${run.id}: ${kept ? 'already has' : 'got'} ${name} (${size} bytes)`)
     } catch (error) {
       if (error instanceof Revoked || error instanceof LeaseLost) return handleError(run, error)
       if (run.state === 'preparing') dispatch(run, { type: 'fail', error: `Couldn't get the input files: ${error.message}` })
@@ -216,10 +219,10 @@ export function createRunner({
   }
 
   function spawnAgent(run) {
-    const { name, args, parser, defaultModel } = AGENTS[run.agent]
+    const { name, args, parser, defaultModel, env } = AGENTS[run.agent]
     const model = run.model ?? defaultModel
     const { windowsSandbox } = agents.find(a => a.id === run.agent) ?? {}
-    const launched = launch(commands[run.agent], args({ model, sessionId: run.resumeSessionId, windowsSandbox }), { cwd: run.cwd, stdio: ['pipe', 'pipe', 'pipe'] })
+    const launched = launch(commands[run.agent], args({ model, sessionId: run.resumeSessionId, windowsSandbox }), { cwd: run.cwd, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...env } })
     if (!launched) return dispatch(run, { type: 'fail', error: `Couldn't start ${name}: it isn't installed on this computer in a way Legan can start.` })
     const { child, identity: command } = launched
     Object.assign(run, { child, pid: child.pid, command })
