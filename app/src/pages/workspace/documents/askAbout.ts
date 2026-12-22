@@ -1,4 +1,5 @@
 import type { Block, Slide } from '../../../../../shared/index.ts'
+import { isPainted, paintedText, type AnySlide } from './anySlide.ts'
 import { chartValues } from './deckSlides.ts'
 const QUOTE_LIMIT = 1200
 const LABEL_LIMIT = 120
@@ -53,8 +54,9 @@ function oneLineEach(text: string) {
   return (text || '').split('\n').map(oneLine).filter(Boolean).join('\n')
 }
 
-export function slideReference(slides: Slide[], slideId: string) {
+export function slideReference(slides: readonly AnySlide[], slideId: string) {
   const index = slides.findIndex(s => s.id === slideId)
   if (index < 0) return null
-  return { label: `Slide ${index + 1}`, text: tidyQuote(slideText(slides[index]!)) }
+  const slide = slides[index]!
+  return { label: `Slide ${index + 1}`, text: tidyQuote(isPainted(slide) ? paintedText(slide) : slideText(slide)) }
 }

@@ -1,6 +1,7 @@
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { readingSd, realDifference } from './noise.mjs'
+import { scrub } from './nightly.mjs'
 
 const round = n => (n === null || n === undefined ? null : Math.round(n * 10) / 10)
 const mean = list => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : null)
@@ -9,7 +10,7 @@ const cell = n => (n === null || n === undefined ? '–' : String(round(n)))
 const spread = score => (score?.readings?.length > 1 ? `${cell(Math.min(...score.readings))} to ${cell(Math.max(...score.readings))}` : '–')
 
 export function summarize(tasks) {
-  const artifacts = tasks.flatMap(t => t.steps.map(s => ({ task: t.task, lang: t.lang, ...s, value: s.score ? s.score.score : 0 })))
+  const artifacts = tasks.flatMap(t => t.steps.filter(s => !s.unscored).map(s => ({ task: t.task, lang: t.lang, ...s, value: s.score ? s.score.score : 0 })))
   const by = kind => round(mean(artifacts.filter(a => a.kind === kind).map(a => a.value)))
   const sets = artifacts.map(a => a.score?.readings ?? [a.value])
   const count = Math.max(1, ...sets.map(s => s.length))
@@ -38,12 +39,13 @@ export function writeReport(outDir, meta, tasks, { history = null } = {}) {
   const lines = [
     `# ${meta.judge === null ? 'Fixed checks alone, not the score' : 'Legan deliverable score'}: ${cell(summary.overall)} / 100 (readings ${cell(summary.low)} to ${cell(summary.high)})`,
     '',
-    `- Mode: ${meta.mode}; code ${meta.commit} (${meta.code}); agent ${meta.agent ?? 'none'} ${meta.model ?? ''}; judge ${meta.judge ?? 'off'}`,
+    `- Mode: ${meta.mode}; code ${meta.commit}; agent ${meta.agent ?? 'none'} ${meta.model ?? ''}${meta.engine ? `; ${meta.engine} deck engine` : ''}; judge ${meta.judge ?? 'off'}`,
     `- Started ${meta.startedAt}, ${meta.minutes ?? '?'} min`,
     `- Delivered ${summary.delivered} of ${summary.asked} artefacts. A missing artefact scores 0.`,
     `- Reports ${cell(summary.report)}, decks ${cell(summary.deck)}; deterministic checks ${cell(summary.deterministic)}, rubric ${cell(summary.rubric)}`,
     `- Each score is the median of ${summary.readings} judge readings, with the lowest and highest beside it.`,
     `- For the same documents, a difference counts as real from ${cell(summary.real)} points overall and ${cell(summary.realPerArtefact)} on one artefact. Score two versions together with "compare".`,
+    ...(meta.notes ?? []).map(n => `- ${n}`),
     '- Score per artefact = 0.4 × deterministic checks + 0.6 × rubric (checks alone when the judge is off).',
     '',
     '| Task | Lang | Artefact | Score | Low to high | Checks | Rubric | Failed checks | Run |',
@@ -68,7 +70,7 @@ export function writeReport(outDir, meta, tasks, { history = null } = {}) {
     }
   }
   const file = join(outDir, 'report.md')
-  writeFileSync(file, lines.join('\n') + '\n')
+  writeFileSync(file, scrub(lines.join('\n')) + '\n')
   const strip = s => ({ ...s, score: s.score && { ...s.score, rubric: s.score.rubric && { ...s.score.rubric, raw: undefined } } })
   writeFileSync(join(outDir, 'score.json'), JSON.stringify({ meta, summary, tasks: tasks.map(t => ({ ...t, steps: t.steps.map(strip) })) }, null, 2))
   if (history) {
@@ -80,7 +82,7 @@ export function writeReport(outDir, meta, tasks, { history = null } = {}) {
 
 export function comparison(before, after, { sameDocuments }) {
   const key = (t, s) => `${t.task} ${s.kind}`
-  const scored = set => new Map(set.flatMap(t => t.steps.map(s => [key(t, s), s.score ?? null])))
+  const scored = set => new Map(set.flatMap(t => t.steps.filter(s => !s.unscored).map(s => [key(t, s), s.score ?? null])))
   const [a, b] = [scored(before), scored(after)]
   const names = [...a.keys()].filter(k => b.has(k))
   const sd = readingSd([...a.values(), ...b.values()].filter(Boolean).map(s => s.readings ?? [s.score]))
@@ -111,6 +113,7 @@ export function writeComparison(outDir, meta, before, after) {
     `- After: ${meta.after}`,
     `- Both versions scored in one batch by ${meta.judge ?? 'the checks alone'}, median of ${meta.readings} readings each.`,
     `- ${meta.sameDocuments ? 'Both export the same saved documents, so only judge noise counts.' : 'An agent wrote each side separately, so its own run-to-run variation is counted in the noise.'}`,
+    ...(meta.notes ?? []).map(n => `- ${n}`),
     '',
     '| | Before | After | Difference | Real from | Result |',
     '| --- | --- | --- | --- | --- | --- |',
@@ -118,7 +121,8 @@ export function writeComparison(outDir, meta, before, after) {
     ...result.rows.map(r => `| ${r.name} | ${cell(r.before)} (${spread(r.scores[0])}) | ${cell(r.after)} (${spread(r.scores[1])}) | ${sign(r.difference)} | ${cell(result.one)} | ${word(r)} |`),
   ]
   const file = join(outDir, 'report.md')
-  writeFileSync(file, lines.join('\n') + '\n')
+  const text = scrub(lines.join('\n'))
+  writeFileSync(file, text + '\n')
   writeFileSync(join(outDir, 'compare.json'), JSON.stringify({ meta, totals: result.totals, rows: result.rows.map(({ scores, ...r }) => r) }, null, 2))
-  return { file, text: lines.join('\n') }
+  return { file, text, result }
 }

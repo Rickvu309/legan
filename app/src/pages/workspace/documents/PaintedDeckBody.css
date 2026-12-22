@@ -1,0 +1,16 @@
+.pd-notes { margin: 0; font-size: var(--text-sm); line-height: 20px; color: var(--body); white-space: pre-line; overflow-wrap: anywhere; text-wrap: pretty; }
+.pd-held-slide.skel { height: auto; aspect-ratio: 16 / 9; border-radius: var(--r-xs); }
+:is(.pd-held, .dk-doc[data-growing]) .dk-slidebar { min-height: calc(var(--control-sm) + var(--space-2)); }
+.pd-held .dk-notes .skel { margin-block: calc(var(--space-1) + 6px) 6px; }
+.pd-held-row { display: none; flex: none; height: 72px; border-bottom: .5px solid var(--rule); }
+@container (max-width: 559px) {
+  .pd-held { flex-direction: column; }
+  .pd-held { --dk-strip: 0px; }
+  .pd-held-strip { display: none; }
+  .pd-held-row { display: block; }
+  .pd-held .dk-canvas-wrap { place-items: start center; align-content: start; }
+}
+.dk-thumb.arrived { animation: fade var(--duration-base) var(--ease-out); }
+@media (prefers-reduced-motion: reduce) {
+  .dk-thumb.arrived { animation: none; }
+}

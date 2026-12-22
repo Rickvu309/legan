@@ -1,15 +1,16 @@
-import type { Block, DocumentVersion, Slide } from '../../../../../shared/index.ts'
+import type { Block, DocumentVersion } from '../../../../../shared/index.ts'
+import type { AnySlide } from './anySlide.ts'
 import { changeCount, diffBlocks, diffWords } from './docDiff.ts'
 
 type RunSpan = { run: string | null; after: DocumentVersion; before: DocumentVersion | null; current: boolean; kept?: boolean }
 
-type SlideEntry = { kind: 'added' | 'same' | 'changed' | 'removed'; slide: Slide }
+type SlideEntry = { kind: 'added' | 'same' | 'changed' | 'removed'; slide: AnySlide }
 
-type Entry = { kind: string; slide: Slide; block?: undefined } | { kind: string; block: Block; slide?: undefined }
+type Entry = { kind: string; slide: AnySlide; block?: undefined } | { kind: string; block: Block; slide?: undefined }
 
 type Anchor = { id: string; edge: 'start' | 'end' }
 
-type RemovedStep = { kind: 'removed'; anchor: Anchor | null; items: (Slide | Block)[]; id?: undefined; entry?: undefined }
+type RemovedStep = { kind: 'removed'; anchor: Anchor | null; items: (AnySlide | Block)[]; id?: undefined; entry?: undefined }
 
 type EntryStep<E> = E extends { kind: infer K } ? { kind: Exclude<K, 'removed' | 'same'>; id: string; entry: E; anchor?: undefined; items?: undefined } : never
 
@@ -30,9 +31,9 @@ export function runSpan(versions: DocumentVersion[] | null | undefined, n: numbe
   return { run: after.run, after, before, current: applied[0]!.n === after.n }
 }
 
-const slideKey = (slide: Slide | undefined): string => JSON.stringify(slide)
+const slideKey = (slide: AnySlide | undefined): string => JSON.stringify(slide)
 
-export function diffSlides(before: readonly Slide[] = [], after: readonly Slide[] = []): SlideEntry[] {
+export function diffSlides(before: readonly AnySlide[] = [], after: readonly AnySlide[] = []): SlideEntry[] {
   const old = new Map(before.map(s => [s.id, s]))
   const kept = new Set(after.map(s => s.id))
   const out = after.map((slide): SlideEntry => ({
@@ -53,8 +54,8 @@ export function diffSlides(before: readonly Slide[] = [], after: readonly Slide[
   ]
 }
 
-export function runEntries(kind: string, before: readonly Slide[] | readonly Block[], after: readonly Slide[] | readonly Block[]): (SlideEntry | BlockEntry)[] {
-  return kind === 'deck' ? diffSlides(before as readonly Slide[], after as readonly Slide[]) : diffBlocks(before as readonly Block[], after as readonly Block[])
+export function runEntries(kind: string, before: readonly AnySlide[] | readonly Block[], after: readonly AnySlide[] | readonly Block[]): (SlideEntry | BlockEntry)[] {
+  return kind === 'deck' ? diffSlides(before as readonly AnySlide[], after as readonly AnySlide[]) : diffBlocks(before as readonly Block[], after as readonly Block[])
 }
 
 export const markedIds = (entries: readonly Entry[] | null | undefined): Set<string> => new Set((entries ?? [])
@@ -68,7 +69,7 @@ const idOf = (entry: Entry): string => (entry.slide ?? entry.block).id
 
 export function reviewSteps<E extends Entry>(entries: readonly E[] | null | undefined, present: ReadonlySet<string> | null = null): (RemovedStep | EntryStep<E>)[] {
   const steps: (RemovedStep | EntryStep<E>)[] = []
-  let gone: (Slide | Block)[] = []
+  let gone: (AnySlide | Block)[] = []
   let last: string | null = null
   const place = (anchor: Anchor | null) => {
     if (gone.length) steps.push({ kind: 'removed', anchor, items: gone })

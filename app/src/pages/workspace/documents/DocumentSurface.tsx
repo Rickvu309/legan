@@ -1,6 +1,6 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ComponentProps, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, Ref, RefObject } from 'react'
-import type { Block, Doc, Slide } from '../../../../../shared/index.ts'
+import type { AgentSession, Block, Doc, PaintedDeck } from '../../../../../shared/index.ts'
 import { ActionMenu, Avatar, Button, DURATION, EmptyState, Icon, IconButton, Popover, SegmentedControl, StatusIcon, Textarea, Tooltip, WorkSessionMark, WorkSpinner, confirmDialog, reduced, useCut, usePopover } from '../../../design-system/index.ts'
 import { hrefTo } from '../../../lib/router.ts'
 import { getState, patch, useStore } from '../../../lib/store.ts'
@@ -20,6 +20,9 @@ import { KeptNote } from './KeptNote.tsx'
 import { exportItems } from './documentMenu.ts'
 import { DeckBody, Presenter, SaveVersionControls } from './DeckDoc.tsx'
 import { DeckReading } from './DeckReading.tsx'
+import { PaintedDeckBody, PaintedReading } from './PaintedDeckBody.tsx'
+import { isPainted, keptHere, type AnySlide, type ShownDoc } from './anySlide.ts'
+import { usePaintedDeck } from './paintedDeck.ts'
 import { isDeck, setSlides, versionsOf } from './deckModel.ts'
 import { addDocumentPage, cloneBlocks, setDocumentOwner, touch } from './DocumentActions.tsx'
 import { canEditDocument, documentLocationChange, documentRole, documentTeam } from './documentState.ts'
@@ -64,6 +67,8 @@ type Quote = ReturnType<typeof textReference> & { documentId: string }
 
 type NewDocument = { create: (title: string, body: Block[]) => string | null | undefined; icon: string; label: ReactNode }
 
+type LiveDeck = { doc: Doc; deck: PaintedDeck; session: Pick<AgentSession, 'id' | 'runs'>; note?: string | undefined; line: string }
+
 type Props = {
   id: string | null | undefined
   view?: string | undefined
@@ -79,6 +84,7 @@ type Props = {
   newDocument?: NewDocument | undefined
   onPrint?: (() => void) | undefined
   stopInReply?: boolean | undefined
+  liveDeck?: LiveDeck | null | undefined
   ref?: Ref<SurfaceHandle> | RefObject<Partial<SurfaceHandle> | null> | undefined
   children?: ((parts: SurfaceParts) => ReactNode) | undefined
 }
@@ -144,7 +150,7 @@ function useLeaving(on: boolean) {
 
 const LEGAN_WORKING_SHORT = 'Legan is working'
 
-function WorkingText() {
+function WorkingText({ text }: { text: string }) {
   const box = useRef<HTMLSpanElement>(null)
   const short = useRef<HTMLSpanElement>(null)
   const long = useRef<HTMLSpanElement>(null)
@@ -164,11 +170,11 @@ function WorkingText() {
     const observer = new ResizeObserver(measure)
     observer.observe(strip)
     return () => observer.disconnect()
-  }, [])
+  }, [text])
   return (
-    <span ref={box} className="ds-working-text" title={LEGAN_WORKING} data-fit={fit}>
+    <span ref={box} className="ds-working-text" title={text} data-fit={fit}>
       <span ref={short} className="ds-working-short" aria-hidden={fit !== 'short' || undefined}>{LEGAN_WORKING_SHORT}</span>
-      <span ref={long} className="ds-working-long" aria-hidden={fit === 'short' || undefined}>{LEGAN_WORKING}</span>
+      <span ref={long} className="ds-working-long" aria-hidden={fit === 'short' || undefined}>{text}</span>
     </span>
   )
 }
@@ -226,8 +232,9 @@ function useOneRow(anchor: RefObject<HTMLElement | null>, shown: string, steps: 
   return fitted.split(' ')
 }
 
-function useRunLock(id: string | null | undefined, { stop }: { stop: boolean }) {
-  const working = useStore(s => documentRun(s, id))
+function useRunLock(id: string | null | undefined, { stop, painted, liveDeck }: { stop: boolean; painted: boolean; liveDeck: LiveDeck | null }) {
+  const own = useStore(s => documentRun(s, id))
+  const working = own ?? (liveDeck && !liveDeck.note ? liveDeck.session : null)
   const runId = working ? latestRun(working)!.id : null
   const session = useRef<string | null>(null)
   if (working) session.current = working.id
@@ -248,9 +255,9 @@ function useRunLock(id: string | null | undefined, { stop }: { stop: boolean }) 
   const line = (locked || leaving) && (
     <div ref={box} className={'ds-working' + (runId && runId !== atOpen ? ' fade-in' : '')} role="status" data-leaving={leaving ? '' : undefined} inert={leaving ? true : undefined}>
       <span className="ds-working-mark" aria-hidden="true"><WorkSpinner /></span>
-      <WorkingText />
+      <WorkingText text={liveDeck?.line ?? LEGAN_WORKING} />
       {stop && actions.stopWork && <Button size="sm" onClick={() => actions.stopWork!(session.current!)}>Stop</Button>}
-      <Button size="sm" onClick={editAnyway}>Edit anyway</Button>
+      {!painted && <Button size="sm" onClick={editAnyway}>Edit anyway</Button>}
     </div>
   )
   return { locked, line, busy: locked || leaving, box }
@@ -541,7 +548,7 @@ function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefine
   return { idRef, title, titleRef, titleField, onTitle, onBody, flush, incoming, addPage }
 }
 
-function useRunMarks(doc: Doc | undefined, busy: boolean) {
+function useRunMarks(doc: ShownDoc | undefined, busy: boolean) {
   const [reviewing, setReviewing] = useState<{ n: number | null } | null>(null)
   const changes = useRunChanges(doc, null, { skipReviewed: !reviewing })
   const [asked, take] = useReviewRequest(doc?.id)
@@ -592,26 +599,30 @@ export function DocumentSurface(props: Props) {
   return <Surface key={shown.current.key} {...props} />
 }
 
-function Surface({ id, view: asked, onViewChange, history = false, onHistoryChange, mode = 'edit', ask = true, onAskLegan, onAskAbout, onOpenPage, onComparing, newDocument, onPrint, stopInReply = false, ref, children = ArrangeSurface }: Props) {
-  const doc = useStore(s => (id ? s.documents.find(d => d.id === id) : undefined))
+function Surface({ id, view: asked, onViewChange, history = false, onHistoryChange, mode = 'edit', ask = true, onAskLegan, onAskAbout, onOpenPage, onComparing, newDocument, onPrint, stopInReply = false, liveDeck = null, ref, children = ArrangeSurface }: Props) {
+  const stored = useStore(s => (id ? s.documents.find(d => d.id === id) : undefined))
+  const doc = stored ?? liveDeck?.doc
+  const painting = usePaintedDeck(doc, liveDeck?.deck)
+  const slides = painting ? painting.deck?.slides : doc?.slides
+  const shown = painting && doc ? slides && { ...doc, slides } : doc
   const me = useStore(s => s.session.me)
   const preferences = useStore(s => s.settings.features?.documents)
   const template = useStore(s => templateOf(doc, s))
   const pages = useSameList(s => (id ? s.documents.filter(d => d.parent === id && documentRole(d, s.session.me)) : []))
-  const role = doc && documentRole(doc, me)
+  const role = stored ? documentRole(stored, me) : liveDeck ? 'Can view' : undefined
   const deck = isDeck(doc)
   const view = VIEWS.includes(asked as string) ? asked as string : defaultViewOf(doc)
   const claim = useEditClaim(doc ? id : null, mode === 'edit' && role !== 'Can view')
-  const lock = useRunLock(doc ? id : null, { stop: !stopInReply })
+  const lock = useRunLock(doc ? id : null, { stop: !stopInReply, painted: !!painting, liveDeck })
   const readOnly = !claim.editing || lock.locked
   const editing = useBodyEditing({ id, doc, newDocument })
-  const marks = useRunMarks(doc, lock.busy)
+  const marks = useRunMarks(shown, lock.busy)
   const { idRef, titleRef, titleField, flush } = editing
   const { title } = editing
   const reviewCol = useRef<HTMLDivElement>(null)
   const DocLayout = useLayoutCode(!deck)
   const review = useRunReview({
-    doc, readOnly, col: reviewCol,
+    doc: shown, readOnly, col: reviewCol,
     reviewing: view === 'reading' ? marks.reviewing : null,
     onClose: refocus => {
       const host = reviewCol.current?.closest('.ds, .panel')
@@ -658,7 +669,12 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   const position = useRef<ReturnType<typeof rememberPosition> | null>(null)
   const controls = useRef<HTMLDivElement>(null)
   const [print, setPrint] = useState(false)
-  const [slide, setSlide] = useState<string | null>(null)
+  const [picked, setPicked] = useState<string | null>(null)
+  const [grew, setGrew] = useState(!stored && !!liveDeck)
+  if (!grew && !stored && liveDeck) setGrew(true)
+  const newest = grew ? (slides?.findLast(s => !isPainted(s) || s.ready !== false) ?? slides?.[0])?.id ?? null : null
+  const slide = picked ?? newest
+  const setSlide = (next: string) => setPicked(next === newest ? null : next)
   const [presenting, setPresenting] = useState(false)
   const [flagged, setFlagged] = useState(false)
   const showHistory = history && !!doc && preferences?.history !== false
@@ -699,21 +715,21 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   const askLegan = () => onAskLegan?.({ id: idRef.current, title: titleRef.current.trim() })
   const askAbout = (reference: ReturnType<typeof textReference> | null | undefined) => { if (reference) onAskAbout!({ ...reference, documentId: doc!.id }) }
   const askText = onAskAbout && doc ? (picked: { blockId: string | null; text: string; blocks: Block[] }) => askAbout(textReference({ ...picked, title: titleRef.current } as Parameters<typeof textReference>[0])) : undefined
-  const askSlide = onAskAbout && doc ? (slideId: string) => askAbout(slideReference(doc.slides || [], slideId)) : undefined
+  const askSlide = onAskAbout && stored ? (slideId: string) => askAbout(slideReference(slides ?? [], slideId)) : undefined
 
   if (id && !doc) return children({ toolbar: null, bodyClassName: '', body: <EmptyState title="Document not found" text="It may have been deleted." /> })
   if (doc && !role) return children({ toolbar: null, bodyClassName: '', body: <EmptyState title="You can’t open this document" text="Ask its owner to share it with you." /> })
 
-  const note = claim.elsewhere && <span className="ds-note" role="status"><Icon name="info" />{READ_ONLY_ELSEWHERE}</span>
-  const canHistory = canShowHistory(doc, preferences)
+  const note = liveDeck?.note ? <span className="ds-note" role="status"><Icon name="info" />{liveDeck.note}</span> : claim.elsewhere && <span className="ds-note" role="status"><Icon name="info" />{READ_ONLY_ELSEWHERE}</span>
+  const canHistory = !!stored && canShowHistory(doc, preferences)
   const viewSwitch = doc && (
     <SegmentedControl label="View" variant="pills" className="ds-views" value={view} onChange={changeView}
       options={VIEWS.map(v => ({ id: v, label: VIEW_LABELS[v], icon: VIEW_ICONS[v], tip: shorter.includes('views') && VIEW_LABELS[v] }))} />
   )
   const askButton = !ask ? null : (deck || template) && !readOnly ? <AskLeganButton doc={doc!} /> : <AgentButton className="ws-agent" context={{ type: 'document', id: doc?.id }} />
 
-  const historyDialog = showHistory && (deck || !available('localDocuments') || !!doc.revisions?.length)
-    && <DocHistory key={deck ? versionsOf(doc)[0]?.n : doc.revision} doc={doc} readOnly={readOnly} onClose={() => onHistoryChange?.(false)} />
+  const historyDialog = showHistory && (deck || !keptHere(doc) || !!doc.revisions?.length)
+    && <DocHistory key={deck ? versionsOf(doc)[0]?.n : doc.revision} doc={doc} slides={painting ? slides : undefined} readOnly={readOnly} onClose={() => onHistoryChange?.(false)} />
 
   const runLine = <><div className="spacer" ref={rowEnd} />{!lock.busy && marks.group}</>
   const showVersions = deck ? () => onHistoryChange?.(true) : openHistory
@@ -721,23 +737,25 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   const historyButton = canHistory && <IconButton icon="docHistory" kind="secondary" className="ds-history" label="Version history" onClick={showVersions} />
 
   if (deck) {
-    const download = exportItems(doc!, { flush, onFill: () => setFlagged(true), onPrint: onPrint ?? printLayout })?.[0]
+    const downloads = stored ? exportItems(stored, { flush, onFill: () => setFlagged(true), onPrint: onPrint ?? printLayout }) ?? [] : []
+    const [download] = downloads
     const deckToolbar = (
       <>
         {viewSwitch}
         {note}
         {runLine}
-        {!review.shows && <SaveVersionControls doc={doc!} readOnly={readOnly || lock.busy} onOpenHistory={() => onHistoryChange?.(true)} />}
+        {stored && !review.shows && <SaveVersionControls doc={stored} readOnly={readOnly || lock.busy} onOpenHistory={() => onHistoryChange?.(true)} />}
         {historyButton}
-        <Button kind="primary" icon="dkPresent" className="ds-present" aria-label="Present" onClick={() => setPresenting(true)}><span className="ds-present-label">Present</span></Button>
-        {download && <IconButton icon="wsDownload" kind="secondary" className="ds-download" label={download.label as string} onClick={download.onSelect} />}
+        <Button kind="primary" icon="dkPresent" className="ds-present" aria-label="Present" disabled={!slides?.length} onClick={() => setPresenting(true)}><span className="ds-present-label">Present</span></Button>
+        {downloads.length > 1 ? <ActionMenu icon="wsDownload" kind="secondary" size="md" className="ds-download" label="Download" width={232} items={downloads} />
+          : download && <IconButton icon="wsDownload" kind="secondary" className="ds-download" label={download.label as string} onClick={download.onSelect} />}
         <ActionMenu className="ds-more" kind="secondary" label="More" width={200}
-          items={[historyItem, { id: 'present', label: 'Present', icon: 'dkPresent', onSelect: () => setPresenting(true) }, download && { ...download, icon: 'wsDownload' }].filter(Boolean) as MenuItem[]} />
+          items={[historyItem, { id: 'present', label: 'Present', icon: 'dkPresent', onSelect: () => setPresenting(true) }, ...(downloads.length > 1 ? downloads : download ? [{ ...download, icon: 'wsDownload' }] : [])].filter(Boolean) as MenuItem[]} />
         {askButton}
         {lock.line}
       </>
     )
-    const presenter = presenting && <Presenter slides={doc!.slides!} start={Math.max(0, doc!.slides!.findIndex(s => s.id === slide))} onClose={() => setPresenting(false)} />
+    const presenter = presenting && slides && <Presenter slides={slides} start={Math.max(0, slides.findIndex(s => s.id === slide))} onClose={() => setPresenting(false)} />
     if (view === 'reading') {
       return children({
         bodyClassName: '',
@@ -751,8 +769,8 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
                 <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="ws-doc-title type-title" value={title} placeholder="Untitled deck" aria-label="Title" readOnly={readOnly || !!review.shows}
                   onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
                 <div className="ws-doc-metarow"><DocMeta doc={doc!} readOnly={readOnly} onOpenPage={onOpenPage} />{review.lead}</div>
-                <DeckReading slides={(review.shows as Slide[] | null) ?? doc!.slides!} title={doc!.title} onChange={readOnly || review.shows ? undefined : slides => { touched(); setSlides(doc!.id, slides) }}
-                  changed={review.marked ?? marks.marked} marksArrived={marks.arrived} reviewing={review.active} onOpenSlide={slideId => { setSlide(slideId); changeView('layout') }} onAsk={askSlide} />
+                {painting && painting.status !== 'ready' ? <PaintedReading painting={painting} /> : <DeckReading slides={(review.shows as AnySlide[] | null) ?? slides!} title={doc!.title} onChange={readOnly || painting || review.shows ? undefined : slides => { touched(); setSlides(doc!.id, slides) }}
+                  changed={review.marked ?? marks.marked} marksArrived={marks.arrived} reviewing={review.active} onOpenSlide={slideId => { setSlide(slideId); changeView('layout') }} onAsk={askSlide} />}
                 {review.layer}
               </div>
             </div>
@@ -763,19 +781,21 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
         ),
       })
     }
+    const deckHead = (
+      <div className="dk-head">
+        <KeptNote doc={doc!} onCompare={openHistory} className="in-head" />
+        <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="dk-title type-title" value={title} placeholder="Untitled deck" aria-label="Title" readOnly={readOnly || !!review.shows}
+          onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
+        <DeckChips doc={doc!} readOnly={readOnly} onOpenPage={onOpenPage} />
+      </div>
+    )
     return children({
       bodyClassName: 'dk-doc-body',
       toolbar: deckToolbar,
       body: (
         <>
-          <DeckBody doc={doc!} readOnly={readOnly} selected={slide} onSelect={setSlide} onAsk={askSlide} railRef={setRail} head={
-            <div className="dk-head">
-              <KeptNote doc={doc!} onCompare={openHistory} className="in-head" />
-              <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="dk-title type-title" value={title} placeholder="Untitled deck" aria-label="Title" readOnly={readOnly || !!review.shows}
-                onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
-              <DeckChips doc={doc!} readOnly={readOnly} onOpenPage={onOpenPage} />
-            </div>
-          } />
+          {painting ? <PaintedDeckBody painting={painting} selected={slide} onSelect={setSlide} onAsk={askSlide} railRef={setRail} head={deckHead} growing={!stored} />
+            : <DeckBody doc={doc!} readOnly={readOnly} selected={slide} onSelect={setSlide} onAsk={askSlide} railRef={setRail} head={deckHead} />}
           {presenter}
           {historyDialog}
         </>

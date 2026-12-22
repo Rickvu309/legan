@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { newRequestId } from '../../app/src/lib/remote/index.ts'
 import { browser, cleanEnv } from '../acceptance.mjs'
+import { LimitReached, MARGIN, writeWhole } from './ledger.mjs'
+import { holdFor } from './nightly.mjs'
 import { agentCommand, freePort, mailbox, serverProcess, startPostgres, startTelegram } from '../acceptance/local.mjs'
 
 const TERMINAL = ['done', 'failed', 'stopped', 'waiting_input', 'lost']
@@ -37,7 +39,7 @@ export function commitOf(code) {
   return spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: code, encoding: 'utf8' }).stdout.trim() || 'unknown'
 }
 
-export async function startStack({ code, agent = 'claude', claude = null, codex = null, say = () => {} }) {
+export async function startStack({ code, agent = 'claude', engine = 'old', claude = null, codex = null, say = () => {} }) {
   const root = resolve(code)
   if (!existsSync(join(root, 'server/node_modules'))) throw new Error(`${root}/server has no node_modules; run: (cd ${root}/server && bun install --frozen-lockfile)`)
   const work = mkdtempSync(join(tmpdir(), 'legan-outcome-'))
@@ -52,7 +54,7 @@ export async function startStack({ code, agent = 'claude', claude = null, codex 
     const telegram = await startTelegram()
     cleanup.push(() => telegram.stop())
     const origin = 'http://localhost:8788'
-    const server = serverProcess({ root, work, databaseUrl: pg.url, port: await freePort(), origin, telegramUrl: telegram.url })
+    const server = serverProcess({ root, work, databaseUrl: pg.url, port: await freePort(), origin, telegramUrl: telegram.url, env: { DECK_ENGINE: engine === 'new' ? 'on' : 'off' } })
     cleanup.push(() => server.stop())
     await server.start()
     say(`server from ${root} at ${server.url}`)
@@ -70,9 +72,11 @@ export async function startStack({ code, agent = 'claude', claude = null, codex 
       const realCodex = codex ?? spawnSync('sh', ['-c', 'command -v codex'], { encoding: 'utf8' }).stdout.trim()
       if (agent === 'claude' && !realClaude) throw new Error('no claude on PATH; pass --claude <path>')
       if (agent === 'codex' && !realCodex) throw new Error('no codex on PATH; pass --codex <path>')
-      const shim = agentCommand(work, realClaude)
+      const capped = join(work, 'claude-capped')
+      writeFileSync(capped, `#!/bin/sh\nif [ "$1" = "--version" ] || [ ! -f "${work}/budget" ]; then exec "${realClaude}" "$@"; fi\nexec "${realClaude}" "$@" --max-budget-usd "$(cat "${work}/budget")"\n`, { mode: 0o755 })
+      const shim = agentCommand(work, agent === 'claude' ? capped : realClaude)
       const runnerHome = join(work, 'runner-home')
-      const env = { ...cleanEnv(), LEGAN_HOME: runnerHome, LEGAN_CLAUDE: shim.path, LEGAN_CODEX: realCodex || join(work, 'no-codex'), ACCEPTANCE_AGENT_CALLS: shim.calls, ACCEPTANCE_REAL_CLAUDE: realClaude }
+      const env = { ...cleanEnv(), LEGAN_HOME: runnerHome, LEGAN_CLAUDE: shim.path, LEGAN_CODEX: realCodex || join(work, 'no-codex'), ACCEPTANCE_AGENT_CALLS: shim.calls, ACCEPTANCE_REAL_CLAUDE: shim.realClaude }
       const cli = join(root, 'runner/cli.mjs')
       const pairing = await b.api.machines.pairingCode()
       const pair = spawnSync(process.execPath, [cli, 'pair', pairing.code, '--server', server.url, '--name', 'Studio computer'], { env, encoding: 'utf8' })
@@ -89,22 +93,29 @@ export async function startStack({ code, agent = 'claude', claude = null, codex 
   }
 }
 
-async function finish(b, runId, ms) {
-  let run = await until(async () => {
-    const r = await b.api.runs.get(runId)
-    return TERMINAL.includes(r.state) && r
-  }, `run ${runId}`, ms, 3000)
-  let asked = null
-  if (run.state === 'waiting_input') {
-    asked = run.question
-    const next = await b.api.runs.answer(runId, { requestId: newRequestId(), text: 'Use your best judgement and go ahead without asking again.' })
-    run = await until(async () => {
-      const r = await b.api.runs.get(next.id)
-      return TERMINAL.includes(r.state) && r
-    }, `run ${next.id}`, ms, 3000)
+const ended = (b, runId, ms) => until(async () => {
+  const r = await b.api.runs.get(runId)
+  return TERMINAL.includes(r.state) && r
+}, `run ${runId}`, ms, 3000)
+
+function purse(ledger, budgetFile, artefacts) {
+  let item = null
+  return {
+    buy() {
+      if (!ledger) return
+      const allowed = ledger.left() - holdFor(artefacts)
+      if (allowed - MARGIN < 0.5) throw new LimitReached()
+      item = ledger.take('agent', allowed)
+      writeWhole(budgetFile, (allowed - MARGIN).toFixed(2))
+    },
+    pay(usd) {
+      if (item) ledger.settle(item, usd)
+      item = null
+    },
   }
-  return { run, asked }
 }
+
+export const engineOf = deck => (deck.design ? 'new' : 'old')
 
 async function saveExport(b, docId, path) {
   const res = await b.fetch(b.api.documents.exportUrl(docId))
@@ -114,10 +125,12 @@ async function saveExport(b, docId, path) {
   return path
 }
 
-export async function runTask(stack, task, { outDir, model, agent, timeoutMs, say = () => {} }) {
+export async function runTask(stack, task, { outDir, model, agent, engine = 'old', timeoutMs, ledger = null, before = 0, say = () => {} }) {
   const { b, machineId } = stack
   const dir = join(outDir, task.id)
   mkdirSync(dir, { recursive: true })
+  const kept = join(dir, 'run.json')
+  const earlier = ledger && existsSync(kept) ? JSON.parse(readFileSync(kept, 'utf8')).steps : []
   const project = `prj-${task.id}-${slug()}`
   const at = new Date().toISOString()
   const files = []
@@ -135,36 +148,61 @@ export async function runTask(stack, task, { outDir, model, agent, timeoutMs, sa
     const started = Date.now()
     const entry = { kind: step.kind, title: step.title }
     result.steps.push(entry)
+    if (earlier[i]?.file) {
+      Object.assign(entry, earlier[i])
+      if (step.kind === 'report') reportDoc = await putDocument(stack, join(dir, `${i + 1}-report.document.json`))
+      say(`${task.id} step ${i + 1} was already done`)
+      continue
+    }
+    const money = purse(ledger, join(stack.work, 'budget'), before + i + 1)
     try {
-      const run0 = await b.api.runs.start({ requestId: newRequestId(), sessionId: `ses-${task.id}-${i}-${slug()}`, issueId: issue, projectId: project, sources: step.fromReport && reportDoc ? [reportDoc] : undefined, title: step.title, message: step.message, agent, model, machineId })
-      say(`${task.id} step ${i + 1} (${step.kind}) started ${run0.id}`)
-      const { run, asked } = await finish(b, run0.id, timeoutMs)
+      if (result.steps.some(s => s.unscored)) throw new LimitReached()
+      money.buy()
+      const first = await b.api.runs.start({ requestId: newRequestId(), sessionId: `ses-${task.id}-${i}-${slug()}`, issueId: issue, projectId: project, sources: step.fromReport && reportDoc ? [reportDoc] : undefined, title: step.title, message: step.message, agent, model, machineId })
+      say(`${task.id} step ${i + 1} (${step.kind}) started ${first.id}`)
+      let run = await ended(b, first.id, timeoutMs)
+      money.pay(run.costUsd)
+      const asked = run.state === 'waiting_input' ? run.question : null
+      if (asked !== null) {
+        money.buy()
+        const next = await b.api.runs.answer(first.id, { requestId: newRequestId(), text: 'Use your best judgement and go ahead without asking again.' })
+        run = await ended(b, next.id, timeoutMs)
+        money.pay(run.costUsd)
+      }
       Object.assign(entry, { runId: run.id, model: run.model ?? null, state: run.state, asked, error: run.error ?? null, files: run.files?.map(f => f.path) ?? [], costUsd: run.costUsd ?? null, seconds: Math.round((Date.now() - started) / 1000) })
+      if (/maximum budget/i.test(run.error ?? '')) throw new LimitReached()
       if (run.state !== 'done') throw new Error(`run ended ${run.state}${run.error ? `: ${run.error}` : ''}`)
       const docId = await until(async () => (await b.record('issues', issue))?.data?.document, `the ${step.kind} document on ${issue}`, 30_000)
       const doc = await b.record('documents', docId)
       const isDeck = doc.data.kind === 'deck'
       entry.docKind = isDeck ? 'deck' : 'report'
       if (entry.docKind !== step.kind) throw new Error(`asked for a ${step.kind}, Legan made a ${entry.docKind}`)
+      if (isDeck) entry.engine = engineOf(doc.data)
+      if (isDeck && entry.engine !== engine) throw new Error(`asked for a deck from the ${engine} deck engine, but the ${entry.engine} one made it, so it is not scored`)
       const base = `${i + 1}-${step.kind}`
       writeFileSync(join(dir, `${base}.document.json`), JSON.stringify(doc.data, null, 2))
       entry.file = await saveExport(b, docId, join(dir, `${base}.${isDeck ? 'pptx' : 'docx'}`))
       if (step.kind === 'report') reportDoc = docId
       say(`${task.id} step ${i + 1} done in ${entry.seconds}s`)
     } catch (error) {
+      money.pay()
       entry.problem = error.message
+      if (error instanceof LimitReached) entry.unscored = true
       say(`${task.id} step ${i + 1} failed: ${error.message}`)
     }
+    writeWhole(kept, JSON.stringify(result, null, 2))
   }
-  writeFileSync(join(dir, 'run.json'), JSON.stringify(result, null, 2))
   return result
 }
 
-export async function replayDocument(stack, saved, outPath) {
-  const { b } = stack
+async function putDocument({ b }, saved) {
   const data = JSON.parse(readFileSync(saved, 'utf8'))
   const id = `${data.kind === 'deck' ? 'deck' : 'doc'}-replay-${slug()}`
   const [r] = await b.mutate([{ op: 'put', collection: 'documents', id, baseRev: 0, data: { ...data, id, issue: null, project: null } }])
   if (r.status !== 'applied') throw new Error(`the saved document ${saved} was not applied (${r.status}${r.error ? `: ${r.error.code ?? r.error}` : ''})`)
-  return saveExport(b, id, outPath)
+  return id
+}
+
+export async function replayDocument(stack, saved, outPath) {
+  return saveExport(stack.b, await putDocument(stack, saved), outPath)
 }
