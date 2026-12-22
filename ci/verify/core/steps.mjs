@@ -3,17 +3,9 @@ import { join } from 'node:path'
 import { REMOTE } from '../factory/bench.mjs'
 import { TOOLS } from '../factory/state.mjs'
 import { noteProblem } from './annotate.mjs'
+import { ROLES } from './roles.mjs'
 
 export const journeysDir = join(import.meta.dirname, '..', 'journeys')
-
-export const ROLES = [
-  'alert', 'alertdialog', 'article', 'banner', 'button', 'cell', 'checkbox', 'columnheader', 'combobox', 'complementary',
-  'contentinfo', 'dialog', 'figure', 'form', 'grid', 'gridcell', 'group', 'heading', 'img', 'link', 'list', 'listbox',
-  'listitem', 'log', 'main', 'menu', 'menubar', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'navigation', 'option',
-  'progressbar', 'radio', 'radiogroup', 'region', 'row', 'rowheader', 'search', 'searchbox', 'separator', 'slider',
-  'spinbutton', 'status', 'switch', 'tab', 'table', 'tablist', 'tabpanel', 'textbox', 'toolbar', 'tooltip', 'tree',
-  'treeitem',
-]
 
 export const GRAMMAR = [
   ['sign-in [email]', 'a new account through /login: email, the code from the captured mail, and a workspace name'],

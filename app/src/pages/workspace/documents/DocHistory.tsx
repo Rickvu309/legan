@@ -1,8 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, MouseEvent, ReactNode, RefObject } from 'react'
-import type { Block as DocBlock, Doc, DocumentVersion, Slide } from '../../../../../shared/index.ts'
+import type { Block as DocBlock, Doc, DocumentVersion } from '../../../../../shared/index.ts'
 import { Avatar, Button, Callout, Dialog, EmptyState, Icon, IconButton, SegmentedControl, Spinner, Toggle, reduced, toast } from '../../../design-system/index.ts'
-import { available } from '../../../lib/available.ts'
 import { flushDocument, saveDocument } from '../../../lib/remote/index.ts'
 import { navigate, useRoute } from '../../../lib/router.ts'
 import { patch, update, useStore } from '../../../lib/store.ts'
@@ -11,6 +10,7 @@ import { cloneBlocks, touch } from './DocumentActions.tsx'
 import { blockText, changeCount, diffBlocks, effectOf } from './docDiff.ts'
 import { DeckReading } from './DeckReading.tsx'
 import { restoreVersion } from './deckModel.ts'
+import { keptHere, type AnySlide } from './anySlide.ts'
 import { versionsOf } from './deckSlides.ts'
 import { changedSentence, foldAutosaves, historyRow, isAutosave, localDeckVersions, localVersions, restoreSentence, versionName, versionTitle } from './historyRows.ts'
 import { numericColumns } from './docxText.ts'
@@ -30,7 +30,7 @@ type SlideEntry = ReturnType<typeof diffSlides>[number]
 
 type Entry = BlockEntry | SlideEntry
 
-type Content = readonly Slide[] | readonly DocBlock[]
+type Content = readonly AnySlide[] | readonly DocBlock[]
 
 type Diff = (before: Content, after: Content) => Entry[]
 
@@ -172,7 +172,7 @@ function HistoryView({ doc, deck, entries, highlight, setHighlight, pane, bar, h
   )
 }
 
-export function restoreLocalBody(doc: Doc, body: DocBlock[], me: string, restoredFrom?: number) {
+export function restoreLocalBody(doc: Pick<Doc, 'id' | 'revisions'>, body: DocBlock[], me: string, restoredFrom?: number) {
   const revs = doc.revisions ?? []
   const n = (revs[0]?.n ?? 0) + 1
   const reason = restoredFrom ? { reason: 'restore' as const, restoredFrom } : {}
@@ -207,10 +207,10 @@ function HistoryDialog({ doc, onClose, initialFocus, children }: HistoryDialogPr
   )
 }
 
-type Props = { doc: Doc; readOnly?: boolean | undefined; onClose: () => void }
+type Props = { doc: Doc; slides?: readonly AnySlide[] | undefined; readOnly?: boolean | undefined; onClose: () => void }
 
-export function DocHistory({ doc, readOnly, onClose }: Props) {
-  const local = available('localDocuments')
+export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Props) {
+  const local = keptHere(doc)
   const deck = doc.kind === 'deck'
   const kind: Kind = deck ? 'deck' : 'document'
   const people = useStore(s => s.people)
@@ -245,7 +245,7 @@ export function DocHistory({ doc, readOnly, onClose }: Props) {
   const failed = mine.status === 'error' ? mine : before.status === 'error' ? before : null
   const twoWays = rev && rev.n !== current && prev && prev.n !== current
   const mode = twoWays ? compare ?? 'current' : rev?.n === current ? 'previous' : 'current'
-  const now = (deck ? doc.slides : doc.body) ?? NOTHING
+  const now = (deck ? slides : doc.body) ?? NOTHING
   const diff = (deck ? diffSlides : diffBlocks) as Diff
   const ready = mine.status === 'ready' && (mode === 'current' || !prev || before.status === 'ready')
   const entries = useMemo(() => {

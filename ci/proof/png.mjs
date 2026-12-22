@@ -90,7 +90,7 @@ export function encode({ width, height, data }) {
   return Buffer.concat([SIGNATURE, chunk('IHDR', header), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))])
 }
 
-export const AREAS = { cell: 16, join: 2, near: 24, cap: 4, small: 0.03 }
+export const AREAS = { cell: 16, join: 2, near: 24, cap: 4 }
 
 const gapOf = (a, b) => Math.max(b.left - a.right, a.left - b.right, b.top - a.bottom, a.top - b.bottom, 0)
 const joined = (a, b) => ({ left: Math.min(a.left, b.left), top: Math.min(a.top, b.top), right: Math.max(a.right, b.right), bottom: Math.max(a.bottom, b.bottom), changed: a.changed + b.changed })
@@ -178,7 +178,7 @@ export function compare(before, after) {
     } else cells.set(key, { col, row, left: x, top: y, right: x, bottom: y, changed: 1 })
   }
   const share = changed / (a.width * a.height)
-  return { identical: changed === 0, sized: true, size: `${a.width}x${a.height}`, width: a.width, height: a.height, changed, share, box, small: changed > 0 && share <= AREAS.small, areas: changed ? groupAreas(cells, { columns }) : [] }
+  return { identical: changed === 0, sized: true, size: `${a.width}x${a.height}`, width: a.width, height: a.height, changed, share, box, areas: changed ? groupAreas(cells, { columns }) : [] }
 }
 
 export const areaText = ({ left, top, right, bottom }) => `x ${left} to ${right}, y ${top} to ${bottom}`

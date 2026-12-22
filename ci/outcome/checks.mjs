@@ -364,6 +364,16 @@ const boxOf = xml => {
   return off && ext ? { x: +off[1], y: +off[2], w: +ext[1], h: +ext[2] } : null
 }
 
+export function chartLabels(ser) {
+  const val = ser.match(/<c:val>[\s\S]*?<\/c:val>/)?.[0] ?? ''
+  const formatIn = xml => { const tag = xml?.match(/<c:numFmt [^>]*>/)?.[0]; return tag ? decode(attr(tag, 'formatCode')) : null }
+  const labels = ser.match(/<c:dLbls>[\s\S]*?<\/c:dLbls>/)?.[0] ?? ''
+  const perPoint = new Map(all(labels, /<c:dLbl>[\s\S]*?<\/c:dLbl>/g).map(([l]) => [l.match(/<c:idx val="(\d+)"/)?.[1], formatIn(l)]))
+  const written = new Map(all(labels, /<c:dLbl>[\s\S]*?<\/c:dLbl>/g).map(([l]) => [l.match(/<c:idx val="(\d+)"/)?.[1], decode(all(l, /<a:t>([^<]*)<\/a:t>/g).map(m => m[1]).join(''))]))
+  const shared = formatIn(labels.replace(/<c:dLbl>[\s\S]*?<\/c:dLbl>/g, '')) ?? decode(val.match(/<c:formatCode>([^<]*)<\/c:formatCode>/)?.[1] ?? 'General')
+  return all(val, /<c:pt idx="(\d+)"[^>]*>\s*<c:v>([^<]*)<\/c:v>/g).map(([, idx, v]) => written.get(idx) || formatChartValue(v, perPoint.get(idx) ?? shared))
+}
+
 async function chartBlocks(zip, part, where) {
   const xml = await zip.read(part)
   if (!xml) return []
@@ -377,12 +387,7 @@ async function chartBlocks(zip, part, where) {
     if (name) blocks.push({ where, text: decode(name) })
     const cats = all(ser.match(/<c:cat>[\s\S]*?<\/c:cat>/)?.[0] ?? '', /<c:v>([^<]*)<\/c:v>/g).map(m => decode(m[1]))
     if (cats.length) blocks.push({ where, text: cats.join(', ') })
-    const val = ser.match(/<c:val>[\s\S]*?<\/c:val>/)?.[0] ?? ''
-    const formatIn = xml => { const tag = xml?.match(/<c:numFmt [^>]*>/)?.[0]; return tag ? decode(attr(tag, 'formatCode')) : null }
-    const labels = ser.match(/<c:dLbls>[\s\S]*?<\/c:dLbls>/)?.[0] ?? ''
-    const perPoint = new Map(all(labels, /<c:dLbl>[\s\S]*?<\/c:dLbl>/g).map(([l]) => [l.match(/<c:idx val="(\d+)"/)?.[1], formatIn(l)]))
-    const shared = formatIn(labels.replace(/<c:dLbl>[\s\S]*?<\/c:dLbl>/g, '')) ?? decode(val.match(/<c:formatCode>([^<]*)<\/c:formatCode>/)?.[1] ?? 'General')
-    const values = all(val, /<c:pt idx="(\d+)"[^>]*>\s*<c:v>([^<]*)<\/c:v>/g).map(([, idx, v]) => formatChartValue(v, perPoint.get(idx) ?? shared))
+    const values = chartLabels(ser)
     if (values.length) blocks.push({ where: `${where} chart`, text: values.join(', ') })
   }
   return blocks

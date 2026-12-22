@@ -449,18 +449,21 @@ function spec(row: RunRow, leaseToken: string, moved: readonly RunFile[], agents
   }
 }
 
+const DECK_CHECK_NOTE = 'legan-check-deck.md'
+const shownDraft = (draft: RunFile): RunFile[] => (draft.path === DECK_CHECK_NOTE ? [] : [draft])
+
 function apply(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>, now: Date): { ended: boolean; significant: boolean } {
   const end = (state: RunState) => {
     Object.assign(row, { state, ended_at: now, lease_expires_at: null })
     return { ended: true, significant: true }
   }
-  const unfinished = () => (row.draft ? { result_files: [row.draft], unchecked: true } : {})
+  const unfinished = () => (row.draft ? { result_files: shownDraft(row.draft), unchecked: true } : {})
   const listed = (ids: unknown): RunFile[] => {
     const results: RunFile[] = []
     for (const id of Array.isArray(ids) ? ids : []) {
       const file = typeof id === 'string' ? files.get(id) : undefined
       if (!file) throw new HttpError(422, 'unknown_file', 'The run lists a result file it did not upload.')
-      if (!results.some(r => r.fileId === file.fileId)) results.push(file)
+      if (file.path !== DECK_CHECK_NOTE && !results.some(r => r.fileId === file.fileId)) results.push(file)
     }
     return results
   }

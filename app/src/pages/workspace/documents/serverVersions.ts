@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { Block, DeckVersion, DocRevision, DocumentVersion, Slide } from '../../../../../shared/index.ts'
+import type { Block, DeckVersion, DocRevision, DocumentVersion } from '../../../../../shared/index.ts'
 import { api, newRequestId, remote } from '../../../lib/remote/index.ts'
 import { available } from '../../../lib/available.ts'
 import { getState, useStore } from '../../../lib/store.ts'
 import { versionsOf } from './deckSlides.ts'
+import type { AnySlide } from './anySlide.ts'
+import { fetchSlides } from './paintedDeck.ts'
 import { versionKey, versionsFor } from './versionHistory.ts'
 
-type VersionContent = { n: number; body: Block[]; slides: Slide[] }
+type VersionContent = { n: number; body: Block[]; slides: AnySlide[] }
 
 type Wanted = Pick<DocumentVersion, 'n' | 'at' | 'rev'>
 
@@ -25,15 +27,18 @@ const cache = new Map<string, Promise<VersionContent>>()
 function localVersion(documentId: string | null | undefined, n: number): Promise<VersionContent> {
   const doc = getState().documents.find(d => d.id === documentId)
   const kept: readonly (DeckVersion | DocRevision)[] = doc?.kind === 'deck' ? versionsOf(doc) : doc?.revisions ?? []
-  const saved: { body?: Block[]; slides?: Slide[] } | undefined = kept.find(r => r.n === n)
+  const saved: { body?: Block[]; slides?: AnySlide[] } | undefined = kept.find(r => r.n === n)
   if (!saved) return Promise.reject(Object.assign(new Error(`Version ${n} isn’t saved on this device.`), { code: 'missing' }))
   return Promise.resolve({ n, body: saved.body ?? [], slides: saved.slides ?? [] })
 }
 
+const paintedVersion = async (documentId: string, n: number): Promise<VersionContent> => ({ n, body: [], slides: (await fetchSlides(documentId, { version: n })).slides })
+
 function load(documentId: string | null | undefined, v: Wanted): Promise<VersionContent> {
   const key = versionKey(documentId, v)
   if (!cache.has(key)) {
-    const pending = available('localDocuments') ? localVersion(documentId, v.n) : api().documents.version(documentId as string, v.n) as Promise<VersionContent>
+    const painted = getState().documents.find(d => d.id === documentId)?.design
+    const pending = painted ? paintedVersion(documentId!, v.n) : available('localDocuments') ? localVersion(documentId, v.n) : api().documents.version(documentId as string, v.n) as Promise<VersionContent>
     cache.set(key, pending)
     pending.catch(() => cache.delete(key))
   }

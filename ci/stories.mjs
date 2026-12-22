@@ -19,7 +19,7 @@ export const RUNS_EVERY_STORY = [
   { why: 'it configures the build', match: p => /^app\/(package\.json|bun\.lock|vite\.config\.js)$/.test(p) },
   { why: 'it is CI code or configuration', match: p => p.startsWith('ci/') || p.startsWith('.github/') },
 ]
-export const INERT = [/\.test\.(m?js|jsx|ts|tsx)$/, /\.d\.ts$/, /\.md$/, /(^|\/)pack(_todo)?\.yml$/]
+export const INERT = [/\.test\.(m?js|jsx|ts|tsx)$/, /\.d\.ts$/, /\.md$/, /\/fonts\/[\w-]+-OFL\.txt$/, /(^|\/)pack(_todo)?\.yml$/]
 export const VIRTUAL = {
   'virtual:legan-themes': ['app/src/design-system/tokens/tokens.css'],
   'virtual:legan-page-routes': ['app/src/pages/*/index.tsx', 'app/src/pages/*/feature.json'],

@@ -72,10 +72,10 @@ export function createDeck({ title, template, place = {}, at = nowIso() }: { tit
 
 export function duplicateDeck(deck: Doc, { id, title, place = {} }: { id: string; title: string; place?: Partial<Doc> }) {
   const me = getState().session.me
-  const slides = cloneSlides(deck.slides!)
+  const slides = deck.slides && cloneSlides(deck.slides)
   const copy = {
     ...deck, ...place, id, title, autoTitle: false, owner: me, pinned: false, issue: undefined, slides, updatedAt: nowIso(), updatedBy: me,
-    versions: available('localDocuments') ? [{ n: 1, at: nowIso(), by: me, note: 'Duplicated from ' + deck.title, slides }] : undefined,
+    versions: available('localDocuments') && slides ? [{ n: 1, at: nowIso(), by: me, note: 'Duplicated from ' + deck.title, slides }] : undefined,
   }
   update(s => ({ documents: [copy, ...s.documents] }))
   return id
