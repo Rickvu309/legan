@@ -112,6 +112,8 @@ test('bench takes whole rounds and issues inside the limits, with defaults', () 
 test('the plan names the browser and the packages each task needs, like the ci jobs', () => {
   assert.deepEqual(planOf(checkTask({ task: 'server', options: {} })), { browser: false, install: ['server', 'runner'], label: 'server' })
   assert.deepEqual(planOf(checkTask({ task: 'site', options: {} })).install, ['site', 'server'])
+  assert.deepEqual(planOf(checkTask({ task: 'docs', options: {} })), { browser: true, install: ['docs-site'], label: 'docs' })
+  assert.deepEqual(laneArgs(checkTask({ task: 'docs', options: {} })), ['ci/run.mjs', 'docs'])
   assert.equal(planOf(checkTask({ task: 'stories', options: {} })).browser, true)
   assert.equal(planOf(checkTask({ task: 'storybook', options: {} })).browser, false)
   assert.deepEqual(planOf(checkTask({ task: 'drive', options: { steps: ['sign-in'] } })).install, ['server'])

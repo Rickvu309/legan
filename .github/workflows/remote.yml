@@ -9,7 +9,7 @@ on:
         description: The check to run, as node ci/dev.mjs remote names it
         required: true
         type: choice
-        options: [static, ui, storybook, stories, a11y, parity, cli-unit, cli, server, site, image, journeys, journey, drive, bench, proof]
+        options: [static, ui, storybook, stories, a11y, parity, cli-unit, cli, server, site, docs, image, journeys, journey, drive, bench, proof]
       options:
         description: A JSON object of the task's options, checked by ci/remote.mjs
         required: false

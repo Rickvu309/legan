@@ -305,7 +305,7 @@ test('run.mjs changed --json drops a story lane with nothing to check and sizes 
     git('checkout', '-q', '--', '.')
     writeFileSync(join(root, 'app/src/design-system/Chip.jsx'), 'export function Chip() { return 1 }')
     const chip = run()
-    assert.deepEqual(chip.lanes, ['static', 'ui', 'stories', 'a11y', 'cli-unit', 'cli', 'site', 'journeys'])
+    assert.deepEqual(chip.lanes, ['static', 'ui', 'stories', 'a11y', 'cli-unit', 'cli', 'site', 'docs', 'journeys'])
     assert.deepEqual(chip.shards, { stories: [1], a11y: [1], parity: [1] })
     assert.deepEqual(chip.selection.files, ['./src/design-system/Chip.stories.tsx'])
 

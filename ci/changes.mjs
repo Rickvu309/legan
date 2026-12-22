@@ -3,7 +3,7 @@ import { join } from 'node:path'
 
 const APP_BASE_LANES = ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit']
 const BROWSER_LANES = [...APP_BASE_LANES, 'cli']
-export const LANES = [...BROWSER_LANES, 'server', 'site', 'image', 'journeys', 'nx-audit']
+export const LANES = [...BROWSER_LANES, 'server', 'site', 'docs', 'image', 'journeys', 'nx-audit']
 export const OPT_IN_LANES = ['install', 'windows']
 const ALL_LANES = [...LANES, ...OPT_IN_LANES]
 export const PAGES_STORIES = '^(pages|checks)-|--docs$'
@@ -11,6 +11,7 @@ export const PAGES_STORIES = '^(pages|checks)-|--docs$'
 const appEverything = { lanes: [...BROWSER_LANES, 'site', 'journeys'], stories: 'all' }
 const everything = { lanes: LANES, stories: 'all' }
 const appAffected = { lanes: [...BROWSER_LANES, 'site', 'journeys'], stories: 'affected' }
+const withDocs = selects => ({ ...selects, lanes: [...selects.lanes, 'docs'] })
 const nothing = { lanes: [], stories: null }
 const nxAudit = { lanes: ['nx-audit'], stories: null }
 
@@ -52,8 +53,9 @@ const ROWS = [
   { name: 'remote workflow', match: p => p === '.github/workflows/remote.yml', selects: { lanes: ['static'], stories: null } },
   { name: 'railway', match: p => p.startsWith('.railway/'), selects: { lanes: ['image'], stories: null } },
   { name: 'site', match: p => p.startsWith('site/'), selects: { lanes: ['site', 'journeys'], stories: null } },
+  { name: 'docs site', match: p => p.startsWith('docs-site/'), selects: { lanes: ['docs'], stories: null } },
   ...STATIC_ROOTS.map(root => ({ name: `${root} package`, match: p => p.startsWith(root + '/'), selects: { lanes: ['static'], stories: null } })),
-  { name: 'app package file', match: p => p === 'app/package.json' || p === 'app/bun.lock', selects: appEverything },
+  { name: 'app package file', match: p => p === 'app/package.json' || p === 'app/bun.lock', selects: withDocs(appEverything) },
   { name: 'package file', match: p => /(^|\/)(package\.json|bun\.lock)$/.test(p), selects: everything },
   {
     name: 'ci acceptance',
@@ -86,7 +88,7 @@ const ROWS = [
     selects: { lanes: ['static', 'cli-unit', 'server'], stories: null },
   },
   { name: 'cli', match: p => p.startsWith('cli/'), selects: { lanes: ['cli-unit', 'cli'], stories: null } },
-  { name: 'design system', match: p => p.startsWith('app/src/design-system/'), selects: appAffected },
+  { name: 'design system', match: p => p.startsWith('app/src/design-system/'), selects: withDocs(appAffected) },
   { name: 'seed data', match: p => p === 'app/src/data/seed.ts', selects: appAffected },
   { name: 'Vite config', match: p => p === 'app/vite.config.js', selects: appEverything },
   { name: 'app shell', match: p => p.startsWith('app/src/shell/'), selects: appAffected },
