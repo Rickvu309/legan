@@ -102,6 +102,7 @@ export type WorkCheck = {
   exitCode: number | null
   durationMs: number | null
   log: string | null
+  reason?: string
 }
 
 export type ChangedFile = {
@@ -120,6 +121,7 @@ export type WorkEvidence = {
   files: ChangedFile[]
   patch: string | null
   patchTruncated: boolean
+  redacted: boolean
   checks: WorkCheck[]
 }
 
