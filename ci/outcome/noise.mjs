@@ -16,3 +16,9 @@ export function realDifference(sd, { artefacts = 1, sameDocuments = true } = {})
   const one = Math.hypot(MEDIAN_OF_3 * sd, sameDocuments ? 0 : AGENT_SD)
   return Math.ceil(10 * (2 * Math.SQRT2 * one) / Math.sqrt(artefacts)) / 10
 }
+
+export const CLAIM_SD = 0.6
+
+export function realClaims(artefacts = 1) {
+  return Math.ceil(2 * Math.SQRT2 * CLAIM_SD * Math.sqrt(artefacts))
+}
