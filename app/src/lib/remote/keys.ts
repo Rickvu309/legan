@@ -63,6 +63,16 @@ export const SYNCED: SyncedKinds = {
   updates: 'records',
   drafts: 'map',
   pins: 'value',
+  requirements: 'records',
+  blueprints: 'records',
+  factoryRevisions: 'records',
+  workOrders: 'records',
+  workAttempts: 'records',
+  workReviews: 'records',
+  specProposals: 'records',
+  guidanceNotes: 'records',
+  workDeliveries: 'records',
+  agentAccounts: 'records',
 }
 
 export type Mirror<K extends keyof SyncedValues> = { collection: string; id: string; fields: readonly (keyof SyncedValues[K] & string)[] }
@@ -86,7 +96,7 @@ export const DERIVED: Record<string, Derived> = {
 }
 
 export const STRICT: Partial<Record<string, readonly string[]>> = {
-  documents: ['body', 'slides'],
+  documents: ['body', 'slides', 'design'],
 }
 
 export const VALUES = 'storeValues'

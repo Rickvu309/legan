@@ -71,6 +71,9 @@ export function createStreamParser({ cwd, now = Date.now, streams = [] }) {
       case 'Grep': return [`Searched files for “${short(input.pattern)}”`, input.glob || '']
       case 'WebSearch': return [`Searched the web for “${short(input.query)}”`, '']
       case 'WebFetch': return [`Opened ${host(input.url)}`, input.url || '']
+      case 'mcp__legan__airdesign_execute': return ['Worked on the slides', '']
+      case 'mcp__legan__airdesign_undo_run': return ['Took back changes to the slides', '']
+      case 'mcp__legan__airdesign_read_skill': case 'mcp__legan__airdesign_get_app_state': case 'mcp__legan__airdesign_stop_run': return ['Checked the slides', '']
       default: return [`Used ${name.startsWith('mcp__') ? name.split('__').at(-1) : name}`, '']
     }
   }

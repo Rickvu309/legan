@@ -1,5 +1,5 @@
 import type { ComponentProps, ComponentType, ReactNode } from 'react'
-import type { Computer, Doc, Issue, Team, ThisComputer } from '../../../shared/index.ts'
+import type { AgentSession, Computer, Doc, Issue, Team, ThisComputer } from '../../../shared/index.ts'
 import type { Menu, usePopover } from '../design-system/index.ts'
 import type { AppState } from '../lib/store.ts'
 
@@ -48,6 +48,7 @@ type Actions = {
   ModelChip: ComponentType<Record<string, unknown>> | null
   modelChoice: ((computer: ThisComputer | undefined, listed: Computer[] | undefined, pick: unknown) => unknown) | null
   BuildSends: ComponentType<{ issueId: string }> | null
+  SessionBody: ComponentType<{ session: AgentSession; skipFirstPrompt?: boolean }> | null
   IssueForm?: ComponentType<Record<string, unknown>> | null
   teamItems?: ((team: Team) => MenuItems) | null
   toggleTeamFavorite?: ((team: Team) => void) | null
@@ -76,4 +77,5 @@ export const actions: Actions = {
   ModelChip: null,
   modelChoice: null,
   BuildSends: null,
+  SessionBody: null,
 }

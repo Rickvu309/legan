@@ -12,6 +12,7 @@ import { identity, testSignIn, type TestSignIn } from '../identity/index.ts'
 import { machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import { runs, type RunsHandle, type RunView } from '../runs/index.ts'
 import { workspace, type MutationResult, type WorkspaceHandle } from '../workspace/index.ts'
+import { decks } from '../decks/index.ts'
 import { documents, type DocumentsHandle } from './index.ts'
 import type { SaveResult } from './store.ts'
 import { VERSIONS_COLLECTION, versionRecordId, type DocumentVersion, type VersionSummary } from './versions.ts'
@@ -37,7 +38,7 @@ async function setup() {
       return {}
     },
   }
-  const { app, platform } = await testApp([identity, workspace, files, machines, runs, documents, probe])
+  const { app, platform } = await testApp([identity, workspace, files, machines, runs, decks, documents, probe])
   closers.push(() => platform.close())
   if (!h) throw new Error('documents did not start')
   setPollHold(platform, 0)
@@ -719,6 +720,50 @@ test('a draft handled late never touches a report a later run made: it becomes i
     const session = (await s.records.get(browser.accountId, 'agentSessions', 'ses-retry'))?.data
     assert.equal(session?.['document'], `doc-${next.id}`)
     assert.deepEqual(session?.['documents'], [`doc-${next.id}`, `doc-${old.id}`])
+  }
+})
+
+test('a finished run handled late never touches what a later run made: it becomes its own document, and the conversation stays on the newer one', async () => {
+  for (const [kind, name] of [['doc', 'report.md'], ['deck', 'deck.json']] as const) {
+    const text = (title: string) => (kind === 'doc' ? `# ${title}\n\nNội dung ${title}.\n` : JSON.stringify({ slides: [{ layout: 'title', title, body: `Nội dung ${title}.` }] }))
+    const s = await setup()
+    const browser = await testSignIn(s.app, s.platform)
+    const runner = s.runner(await s.pair(browser.accountId))
+    const old = await s.runs.start(browser.accountId, { sessionId: 'ses-late', agent: 'claude', message: 'Làm đi' })
+    await runner.finish(await runner.claim(), { [name]: text('Bản cũ') }, false)
+    const release = await holdBack(s.platform, 'runs.settled.documents', old.id)
+
+    s.platform.clock.advance(1000)
+    const next = await s.runs.start(browser.accountId, { sessionId: 'ses-late', agent: 'claude', message: 'Làm lại' })
+    await runner.finish(await runner.claim(), { [name]: text('Bản mới') })
+    await release()
+    await s.platform.outbox.drain()
+
+    assert.equal((await s.doc(browser.accountId, `${kind}-${next.id}`)).data['title'], 'Bản mới')
+    assert.deepEqual((await s.versions(browser, `${kind}-${next.id}`)).map(v => [v.n, v.run]), [[1, next.id]])
+    assert.equal((await s.doc(browser.accountId, `${kind}-${old.id}`)).data['title'], 'Bản cũ')
+    assert.equal((await s.records.get(browser.accountId, 'agentSessions', 'ses-late'))?.data?.['document'], `${kind}-${next.id}`)
+  }
+})
+
+test('two finished runs of one conversation handled at the same moment leave it on the newer run’s document', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  for (let round = 0; round < 6; round++) {
+    const sessionId = `ses-same-moment-${round}`
+    const old = await s.runs.start(browser.accountId, { sessionId, agent: 'claude', message: 'Làm đi' })
+    await runner.finish(await runner.claim(), { 'report.md': '# Bản cũ\n\nNội dung.\n' }, false)
+    const releaseOld = await holdBack(s.platform, 'runs.settled.documents', old.id)
+    s.platform.clock.advance(1000)
+    const next = await s.runs.start(browser.accountId, { sessionId, agent: 'claude', message: 'Làm lại' })
+    await runner.finish(await runner.claim(), { 'report.md': '# Bản mới\n\nNội dung.\n' }, false)
+    const releaseNext = await holdBack(s.platform, 'runs.settled.documents', next.id)
+    await Promise.all(round % 2 ? [releaseOld(), releaseNext()] : [releaseNext(), releaseOld()])
+    await Promise.all([s.platform.outbox.drain(), s.platform.outbox.drain()])
+    const session = (await s.records.get(browser.accountId, 'agentSessions', sessionId))?.data
+    assert.equal(session?.['document'], `doc-${next.id}`)
+    assert.deepEqual((session?.['documents'] as string[] | undefined)?.toSorted(), [`doc-${old.id}`, `doc-${next.id}`].toSorted())
   }
 })
 

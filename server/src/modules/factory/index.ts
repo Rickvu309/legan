@@ -1,0 +1,55 @@
+import type { Module } from '../../platform/index.ts'
+import { documents } from '../documents/index.ts'
+import { files } from '../files/index.ts'
+import { identity } from '../identity/index.ts'
+import { machines } from '../machines/index.ts'
+import { runs } from '../runs/index.ts'
+import { workspace } from '../workspace/index.ts'
+import { createAttempts } from './attempts.ts'
+import { createBlueprints } from './blueprints.ts'
+import type { Factory } from './context.ts'
+import { createDeliveries } from './deliveries.ts'
+import { createRequirements } from './requirements.ts'
+import { createReviews } from './reviews.ts'
+import { createRevisions } from './revisions.ts'
+import { createStore } from './store.ts'
+import { createWorkOrders } from './workOrders.ts'
+
+export type FactoryHandle = object
+
+const FROZEN = ['id', 'key', 'project', 'createdAt'] as const
+const FACTS = ['factoryRevisions', 'workAttempts', 'workReviews', 'specProposals', 'guidanceNotes', 'workDeliveries'] as const
+
+export const factory: Module<FactoryHandle> = {
+  name: 'factory',
+  migrations: new URL('./migrations/', import.meta.url),
+  start(platform, use) {
+    const records = use(workspace)
+    records.policy('requirements', { owner: 'factory', serverCreated: true, serverOwnedFields: [...FROZEN, 'revision', 'revisionMark'] })
+    records.policy('blueprints', { owner: 'factory', serverCreated: true, serverOwnedFields: [...FROZEN, 'revision', 'revisionMark', 'approved'] })
+    records.policy('workOrders', {
+      owner: 'factory',
+      serverCreated: true,
+      serverOwnedFields: [...FROZEN, 'ready', 'canceledAt', 'pins', 'stage', 'attempts', 'latestAttempt', 'acceptedAttempt'],
+    })
+    for (const collection of FACTS) records.policy(collection, { owner: 'factory', serverOwned: true })
+    const store = createStore(platform, records)
+    const context: Factory = {
+      platform,
+      requireAccount: use(identity).requireAccount,
+      records,
+      files: use(files),
+      documents: use(documents),
+      machines: use(machines),
+      runs: use(runs),
+      store,
+      revisions: createRevisions(platform, store),
+    }
+    const lanes = [createRequirements, createBlueprints, createWorkOrders, createAttempts, createReviews, createDeliveries].map(create => create(context))
+    return {
+      routes(app) {
+        for (const lane of lanes) lane.routes(app)
+      },
+    }
+  },
+}

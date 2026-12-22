@@ -1,3 +1,5 @@
+import type { Blueprint, Requirement, SpecRevisionContent, WorkOrder } from '../../../../shared/index.ts'
+
 export const FILE_REFUSALS = [
   'file_too_large',
   'file_empty',
@@ -243,6 +245,13 @@ export function createApi({
       ask: async (documentId: string, input: WithRequestId) => (await request<{ run: Fields }>('POST', `/documents/${segment(documentId)}/ask`, { json: needsRequestId(input) })).run,
       exportUrl: (documentId: string) => `${base}/documents/${segment(documentId)}/export`,
       export: (documentId: string, options?: ReadOptions) => download(`/documents/${segment(documentId)}/export`, options),
+    },
+    factory: {
+      createRequirement: async (input: WithRequestId) => (await request<{ requirement: Requirement }>('POST', '/factory/requirements', { json: needsRequestId(input) })).requirement,
+      createBlueprint: async (input: WithRequestId) => (await request<{ blueprint: Blueprint }>('POST', '/factory/blueprints', { json: needsRequestId(input) })).blueprint,
+      approveBlueprint: async (id: string, input: WithRequestId) => (await request<{ blueprint: Blueprint }>('POST', `/factory/blueprints/${segment(id)}/approve`, { json: needsRequestId(input) })).blueprint,
+      revision: async (id: string, n: number, options?: ReadOptions) => (await request<{ revision: SpecRevisionContent }>('GET', `/factory/revisions/${segment(id)}/${segment(n)}`, options)).revision,
+      createWorkOrder: async (input: WithRequestId) => (await request<{ workOrder: WorkOrder }>('POST', '/factory/work-orders', { json: needsRequestId(input) })).workOrder,
     },
     channels: {
       state: (options?: ReadOptions) => request<Fields>('GET', '/channels', options),

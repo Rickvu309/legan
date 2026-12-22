@@ -1,3 +1,4 @@
+import type { FeatureSettings } from '../../../shared/index.ts'
 import { remoteMode } from './mode.ts'
 
 const NO_SERVER = {
@@ -34,3 +35,5 @@ export const available = (feature: string): boolean => !(feature in NO_SERVER) |
 
 export const hiddenPath = (path: string): boolean => (Object.entries(NO_SERVER) as [Feature, readonly string[]][])
   .some(([feature, paths]) => hidden(feature) && paths.some(p => path === p || path.startsWith(p + '/') || path.startsWith(p + '?')))
+
+export const factoryOn = (state: { settings: { features?: FeatureSettings } }): boolean => !remoteMode() || state.settings.features?.factory?.enabled === true

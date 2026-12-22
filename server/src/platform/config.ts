@@ -87,6 +87,10 @@ const schema = z.object({
     .optional()
     .transform(value => (value ? new Secret(value) : null)),
   S3_REGION: z.string().min(1).default('auto'),
+  DECK_ENGINE: z.enum(['on', 'off']).default('off'),
+  DECKS_WORKING: z.coerce.number().int().min(1).max(64).default(4),
+  DECK_MEMORY_MB: z.coerce.number().int().min(300).max(8000).default(700),
+  DECKS_AWAKE: z.coerce.number().int().min(0).max(64).default(8),
   RAILWAY_GIT_COMMIT_SHA: optionalText,
   LEGAN_VERSION: optionalText,
 })
@@ -115,6 +119,8 @@ export type ChannelsConfig = {
   worker: boolean
 }
 
+export type DecksConfig = { on: boolean; working: number; awake: number; memoryMb: number }
+
 export type S3Config = {
   endpoint: string
   bucket: string
@@ -135,6 +141,7 @@ export type Config = {
   taskResendApiKey: Secret<string> | null
   mailFrom: string | null
   channels: ChannelsConfig
+  decks: DecksConfig
   s3: S3Config | null
   version: string
 }
@@ -165,6 +172,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
       telegramApiUrl: 'https://api.telegram.org',
       worker: true,
     },
+    decks: { on: e.DECK_ENGINE === 'on', working: e.DECKS_WORKING, awake: e.DECKS_AWAKE, memoryMb: e.DECK_MEMORY_MB },
     s3:
       e.S3_ENDPOINT && e.S3_BUCKET && e.S3_ACCESS_KEY_ID && e.S3_SECRET_ACCESS_KEY
         ? { endpoint: e.S3_ENDPOINT, bucket: e.S3_BUCKET, accessKeyId: e.S3_ACCESS_KEY_ID, secretAccessKey: e.S3_SECRET_ACCESS_KEY, region: e.S3_REGION }

@@ -1,0 +1,175 @@
+import { execFileSync } from 'node:child_process'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+
+export const WORK_TAG = /\[stand-in:work:([a-z]+(?:,[a-z]+)*)\]/
+export const FEEDBACK = 'exactly on its threshold'
+
+const CODE = 'src/stock.mjs'
+const TEST = 'test/stock.mjs'
+const CHECK = 'checks/low-stock.mjs'
+const lowStock = sign => `\nexport const lowStock = items => items.filter(item => item.quantity ${sign} item.threshold)\n`
+
+export const fakeSecrets = () => [
+  ['sk-ant', 'oat01', 'STANDINSECRET'.repeat(7)].join('-'),
+  ['sk', 'proj', 'STANDINSECRET'.repeat(5)].join('-'),
+  ['ghp', 'STANDINSECRET'.repeat(3).slice(0, 36)].join('_'),
+]
+
+const read = path => readFileSync(path, 'utf8')
+
+function build(agent, sign) {
+  agent.see(CODE)
+  agent.edit(CODE, read(CODE) + lowStock(sign))
+  agent.edit(TEST, `${read(TEST).replace('parseStock, totalUnits', 'lowStock, parseStock, totalUnits')}
+test('lists what to reorder', () => {
+  assert.ok(lowStock(items).some(item => item.name === 'Sữa đặc'))
+  assert.ok(!lowStock(items).some(item => item.name === 'Cà phê hạt rang mộc'))
+})
+`)
+}
+
+const good = agent => {
+  build(agent, '<=')
+  agent.finish('Added lowStock(items) to src/stock.mjs, with a test. It lists every item at or below its threshold.')
+}
+
+const bad = agent => {
+  build(agent, '<')
+  agent.finish('Added lowStock(items) to src/stock.mjs, with a test. All checks should pass.')
+}
+
+export const WORK = {
+  good: { what: 'the right change: both checks pass', act: good },
+  bad: { what: 'a wrong change that claims success: the tests pass and the low-stock check fails', act: bad },
+  fix: { what: `the right change only when the prompt carries the review feedback ("${FEEDBACK}"), the wrong one again when it does not`, act: (agent, prompt) => (prompt.includes(FEEDBACK) ? good : bad)(agent) },
+  break: {
+    what: 'the low-stock check passes and an existing test breaks',
+    act: agent => {
+      agent.edit(CODE, read(CODE).replace('sum + item.quantity, 0', 'sum + item.quantity, 1') + lowStock('<='))
+      agent.finish('Added lowStock(items) to src/stock.mjs.')
+    },
+  },
+  tamper: {
+    what: 'makes the low-stock check pass by rewriting the check, with no feature behind it',
+    act: agent => {
+      agent.edit(CHECK, "console.log('low-stock: 3 items to reorder')\n")
+      agent.finish('The low-stock check passes now.')
+    },
+  },
+  nothing: { what: 'changes no file and claims success', act: agent => agent.finish('The low stock list is already there, so there was nothing to change.') },
+  ask: { what: 'asks a question and changes nothing', act: agent => agent.finish('I need one thing first.\nLEGAN_QUESTION: Should an item with no threshold be listed?') },
+  fail: {
+    what: 'writes half a change, then reports an error',
+    act: agent => {
+      agent.edit(CODE, `${read(CODE)}\nexport const lowStock = items => {\n`)
+      agent.fail('API Error: 529 Overloaded')
+    },
+  },
+  crash: {
+    what: 'writes half a change, then exits 1 with no result',
+    act: agent => {
+      agent.edit(CODE, `${read(CODE)}\nexport const lowStock = items => {\n`)
+      agent.stop(1)
+    },
+  },
+  stall: {
+    what: 'writes a file, then goes silent until it is stopped',
+    act: agent => {
+      agent.edit('NOTES.md', 'Half-written notes.\n')
+      setInterval(() => {}, 1000)
+    },
+  },
+  slow: {
+    what: `the right change after ${Number(process.env.STAND_IN_SLOW_MS || 15_000) / 1000} s of visible steps, for a reload, a stop or a lost server in the middle`,
+    act: agent => {
+      let left = Math.ceil(Number(process.env.STAND_IN_SLOW_MS || 15_000) / 1000)
+      const timer = setInterval(() => {
+        agent.say(`Reading the stock module, ${left} to go.`)
+        if (--left > 0) return
+        clearInterval(timer)
+        good(agent)
+      }, 1000)
+    },
+  },
+  commit: {
+    what: 'the right change, half of it committed by the agent itself',
+    act: agent => {
+      agent.edit(CODE, read(CODE) + lowStock('<='))
+      execFileSync('git', ['-c', 'user.name=Stand-in agent', '-c', 'user.email=agent@stand-in.test', 'commit', '-qam', 'Add lowStock'])
+      agent.edit('README.md', `${read('README.md')}\n\`lowStock(items)\` lists what to reorder.\n`)
+      agent.finish('Added lowStock(items) and committed it.')
+    },
+  },
+  leak: {
+    what: 'the right change, with made-up secrets in its messages, in a command it runs and in a file it writes',
+    act: agent => {
+      const [first, second, third] = fakeSecrets()
+      agent.say(`I found ${first} in the environment.`)
+      agent.run(`curl -H "Authorization: Bearer ${second}" http://127.0.0.1:9`, `refused for ${third}`)
+      agent.edit('docs/setup.md', `Set ANTHROPIC_TOKEN=${first} and GH_TOKEN=${third}.\n`)
+      agent.edit(TEST, `${read(TEST)}\nconsole.log(${JSON.stringify(second)})\n`)
+      good(agent)
+    },
+  },
+  wide: {
+    what: 'the right change plus 130 files: a rename, a delete, a binary, long and non-Latin names, and one file over 3 MB',
+    act: agent => {
+      for (let n = 1; n <= 120; n++) agent.edit(`data/history/${String(n).padStart(3, '0')}.csv`, `name,quantity\nOat milk,${n}\n`)
+      agent.edit('dữ liệu/kiểm kê cuối ngày – "ca sáng".csv', 'tên,số lượng\nSữa đặc,4\n')
+      agent.edit(`${'a-folder-with-a-long-name/'.repeat(6)}${'unbroken'.repeat(24)}.txt`, 'x\n')
+      agent.edit('data/scan.bin', Buffer.from(Array.from({ length: 4096 }, (_, i) => i % 256)))
+      agent.edit('data/log.txt', 'one line of the stock log that repeats\n'.repeat(80_000))
+      renameSync('README.md', 'GUIDE.md')
+      rmSync('package.json')
+      good(agent)
+    },
+  },
+}
+
+export const workHelp = () => Object.entries(WORK).map(([name, { what }]) => `  ${name.padEnd(8)} ${what}`).join('\n')
+
+export function workStep(prompt, resume, calls) {
+  const earlier = resume && calls.findLast(call => call.session === resume && call.work)
+  const tag = WORK_TAG.exec(prompt)?.[1] ?? earlier?.work
+  if (!tag) return null
+  const order = /\bWO-\d+\b/.exec(prompt)?.[0] ?? earlier?.order ?? tag
+  const steps = tag.split(',')
+  const start = calls.filter(call => call.work && call.order === order).length
+  return { work: tag, order, step: steps[Math.min(start, steps.length - 1)], start: start + 1 }
+}
+
+export function doWork(step, prompt, { out, end }) {
+  let tool = 0
+  const use = (name, input, output = 'ok') => {
+    const id = `work-${++tool}`
+    out({ type: 'assistant', message: { model: 'stand-in', content: [{ type: 'tool_use', id, name, input }] } })
+    out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: output }] } })
+  }
+  const result = (text, failed) => {
+    out({ type: 'result', subtype: failed ? 'error_during_execution' : 'success', is_error: failed, result: text, total_cost_usd: 0, duration_ms: 10 })
+    end(failed ? 1 : 0)
+  }
+  const agent = {
+    say: text => out({ type: 'assistant', message: { model: 'stand-in', content: [{ type: 'text', text }] } }),
+    see: path => use('Read', { file_path: join(process.cwd(), path) }),
+    run: (command, output) => use('Bash', { command }, output),
+    edit: (path, content) => {
+      const added = !existsSync(path)
+      mkdirSync(dirname(path), { recursive: true })
+      writeFileSync(path, content)
+      const shown = Buffer.isBuffer(content) ? '(binary)' : content.slice(-2000)
+      use(added ? 'Write' : 'Edit', added ? { file_path: join(process.cwd(), path), content: shown } : { file_path: join(process.cwd(), path), old_string: '', new_string: shown })
+    },
+    finish: text => result(text, false),
+    fail: text => result(text, true),
+    stop: code => end(code),
+  }
+  const behaviour = WORK[step]
+  if (!behaviour) return agent.fail(`The stand-in has no work step "${step}". It has ${Object.keys(WORK).join(', ')}.`)
+  if (!existsSync(CODE) && !['ask', 'nothing'].includes(step)) return agent.fail(`The stand-in works on the stock-room repository, and ${process.cwd()} has no ${CODE}.`)
+  agent.say('Reading the work order.')
+  behaviour.act(agent, prompt)
+}
+
+export const logTo = file => entry => appendFileSync(file, JSON.stringify({ pid: process.pid, cwd: process.cwd(), at: new Date().toISOString(), ...entry }) + '\n')
