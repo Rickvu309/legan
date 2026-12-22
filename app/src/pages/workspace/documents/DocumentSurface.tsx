@@ -796,11 +796,11 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
             <div className="ws-doc-titlerow">
               <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="ws-doc-title type-title" value={title} placeholder="Untitled" aria-label="Title" readOnly={readOnly || !!review.shows} autoFocus={!id}
                 onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); first.current?.querySelector<HTMLElement>('[contenteditable]')?.focus() } }} />
-              {claim.editing && onOpenPage && !review.shows && <Button kind="ghost" icon="plus" className="ws-addpage" disabled={lock.locked} onClick={() => editing.addPage(onOpenPage)}>Add page</Button>}
             </div>
             <div className="ws-doc-metarow">
               {doc ? <DocMeta doc={doc} readOnly={readOnly} onHistory={canHistory ? openHistory : undefined} onOpenPage={onOpenPage} />
                 : newDocument && <span className="ws-doc-meta wx-static"><Icon name={newDocument.icon} />{newDocument.label}</span>}
+              {claim.editing && onOpenPage && !review.shows && <Button kind="ghost" icon="plus" className="ws-addpage" disabled={lock.locked} onClick={() => editing.addPage(onOpenPage)}>Add page</Button>}
               {review.lead}
             </div>
             {!!pages.length && (

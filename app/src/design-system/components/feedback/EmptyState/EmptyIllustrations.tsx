@@ -252,7 +252,7 @@ const Work = () => (
     <path className={s(4)} {...line} fill="none" strokeDasharray="3 4" d={plate(10, 10, 24, 24, 4, 5)} />
     <ellipse className={k(4)} cx={0} cy={xy(22, 22, 5)[1]} rx={n2(5 * Math.SQRT2)} ry={n2(5 * Math.SQRT1_2)} />
     <path className={s(4)} {...line} strokeDasharray="0 4" d="M0 12V2" />
-    <path className={`${F} ${s(1)}`} {...line} d={spark(0, -14, 14)} />
+    <path className="empty-illus-brand" {...line} d={spark(0, -14, 14)} />
     <path className={`${F} ${s(3)}`} {...line} d={spark(24, -28, 6)} />
   </>
 )

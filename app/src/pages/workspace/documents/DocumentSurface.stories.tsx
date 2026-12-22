@@ -421,7 +421,7 @@ export const ChangesAfterRun: Story = {
     await expect(c.queryByText(RUN_REMOVED)).toBeNull()
     const gone = c.getByRole('button', { name: `Removed: ${RUN_REMOVED}` })
     await expect(gone.getBoundingClientRect().height).toBeLessThanOrEqual(16)
-    await expect([...CSS.highlights.get('ws-review-ins')!].map(range => range.toString())).toEqual(['61'])
+    await expect([...CSS.highlights.get('ws-review-ins')!].map(range => range.toString()), 'new words and new paragraphs are both highlighted').toEqual(['61', RUN_ADDED])
     const active = () => canvasElement.querySelector('.ws-review-active')
     await waitFor(() => expect(active()).not.toBeNull())
     await expect(Math.abs(active()!.getBoundingClientRect().left - lineX(c.getByText(RUN_LINE).closest('[data-changed]')!, '::after'))).toBeLessThanOrEqual(0.5)
@@ -443,6 +443,54 @@ export const ChangesAfterRun: Story = {
     await expect(marks(canvasElement)).toHaveLength(0)
     await expect(c.getByText(RUN_LINE)).not.toHaveAttribute('aria-description')
     await waitFor(() => expect(c.getByRole('radio', { name: 'Reading' })).toHaveFocus())
+  },
+}
+
+const GROWN = 'grown-callout'
+const CALLOUT = 'Số liệu lấy từ khảo sát 1.200 người tiêu dùng tại ba quận.'
+const CALLOUT_MORE = 'Legan đã đối chiếu lại với sổ bán hàng.'
+function addGrownCallout() {
+  addFieldNotes(GROWN)
+  update(s => ({
+    documents: s.documents.map(d => {
+      if (d.id !== GROWN) return d
+      const callout = { id: 'notes-callout', type: 'callout' as const, text: CALLOUT }
+      const before: Block[] = [d.body![0]!, d.body![1]!, callout, ...d.body!.slice(3)]
+      const after: Block[] = [d.body![0]!, { ...callout, text: `${CALLOUT} ${CALLOUT_MORE}` }, ...d.body!.slice(3)]
+      return { ...d, body: after, revision: 2, revisions: [{ n: 2, who: 'legan', date: 'Jan 16, 2027', body: after }, { ...d.revisions![0]!, body: before }] }
+    }),
+    documentVersions: [summary(GROWN, 1), summary(GROWN, 2, { reason: 'agent', run: 'run-grown-1', by: 'legan' })],
+  }))
+  requestReview(GROWN, 2)
+}
+
+export const ReviewGrownCallout: Story = {
+  name: 'Changes after a run, a callout that grew is one change',
+  beforeEach: forget(GROWN),
+  render: () => <Start setup={addGrownCallout}><Surface id={GROWN} /></Start>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const bar = await c.findByRole('toolbar', { name: 'Review changes' })
+    await waitFor(() => expect(bar, 'one removed paragraph and one longer callout').toHaveTextContent('1 of 2'))
+    await expect(c.queryByRole('button', { name: new RegExp('^Removed: Số liệu') }), 'the callout is not shown as removed').toBeNull()
+    await expect([...CSS.highlights.get('ws-review-ins')!].map(range => range.toString())).toEqual([CALLOUT_MORE])
+  },
+}
+
+const LONG_TITLE = 'Báo cáo thẩm định thị trường cà phê đóng chai tại TP. Hồ Chí Minh quý I năm 2027'
+export const LongTitleFillsColumn: Story = {
+  name: 'Reading, a long title runs the full width of the text',
+  render: () => <OnPage id="long-title" setup={() => {
+    addFieldNotes('long-title')
+    update(s => ({ documents: s.documents.map(d => (d.id === 'long-title' ? { ...d, title: LONG_TITLE } : d)) }))
+  }} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const title = await c.findByRole('textbox', { name: 'Title' })
+    await expect(title).toHaveValue(LONG_TITLE)
+    const column = canvasElement.querySelector('.ws-doc-col')!.getBoundingClientRect()
+    await expect(Math.abs(title.getBoundingClientRect().width - column.width), 'the title is as wide as the text under it').toBeLessThanOrEqual(1)
+    await expect(c.getByRole('button', { name: 'Add page' }).getBoundingClientRect().top, 'Add page sits under the title').toBeGreaterThanOrEqual(title.getBoundingClientRect().bottom)
   },
 }
 

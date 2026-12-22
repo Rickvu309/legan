@@ -567,7 +567,7 @@ input.ws-mname { font-weight: 400; }
 .ws-burnup .wx-proj { stroke: var(--accent); stroke-width: 1; stroke-dasharray: 2 2; }
 .ws-burnup .wx-proj-area { fill: var(--accent-tint); stroke: none; opacity: .8; }
 .ws-burnup .wx-started-dot { fill: var(--pending); }
-.ws-burnup .wx-done-dot { fill: var(--accent); }
+.ws-burnup .wx-done-dot { fill: var(--accent-dot); }
 .ws-burnup .wx-tick { font-size: 11px; font-weight: 500; fill: var(--muted); }
 .ws-pby { display: flex; margin: 14px 4px 6px; }
 .ws-pby > * { flex: 1; }

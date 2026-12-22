@@ -106,6 +106,12 @@ function placeOf(col: Element, deck: boolean, step: Step): Place | null {
   return { top: r.top - base.top + top, left: r.left - base.left, height }
 }
 
+function wholeRange(el: Element) {
+  const range = new Range()
+  range.selectNodeContents(el)
+  return range
+}
+
 function insertedRanges(el: Element, parts: WordPart[]) {
   const nodes: Text[] = []
   const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
@@ -223,9 +229,13 @@ export function useRunReview({ doc, reviewing, readOnly, col, onClose }: Props) 
   useLayoutEffect(() => {
     const root = col.current
     if (!ready || deck || !root || typeof Highlight === 'undefined' || !CSS.highlights) return
-    const ranges = steps.filter((step): step is ChangedBlockStep => step.kind === 'changed').flatMap(step => {
+    const ranges = steps.flatMap(step => {
+      if (step.kind === 'removed') return []
       const el = root.querySelector(selector(false, step.id))
-      return el && el.textContent === blockText(step.entry.block) ? insertedRanges(el, step.entry.parts) : []
+      if (!el?.textContent) return []
+      if (step.kind === 'added') return [wholeRange(el)]
+      const { block, parts } = (step as ChangedBlockStep).entry
+      return el.textContent === blockText(block) ? insertedRanges(el, parts) : []
     })
     CSS.highlights.set(HIGHLIGHT, new Highlight(...ranges))
     return () => { CSS.highlights.delete(HIGHLIGHT) }
