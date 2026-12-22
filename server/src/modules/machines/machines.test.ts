@@ -271,7 +271,7 @@ test('the poll handler gets the computer, its agents and its runs, and its comma
   const agents = [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }]
   const res = await poll(token, { agents, running: [runId, 'not-a-run'], version: '0.2.14' })
   assert.equal(res.status, 200)
-  assert.deepEqual(await res.json(), { commands: [{ type: 'stop', runId }] })
+  assert.deepEqual(await res.json(), { commands: [{ type: 'stop', runId }], newestRunner: LATEST_RUNNER_VERSION })
   assert.deepEqual(seen, [{ machineId, accountId: account, agents, version: '0.2.14', running: [runId], aborted: false }])
 })
 
@@ -324,6 +324,26 @@ test('a held poll beats through the whole app, uncompressed, and ends as plain J
   setPollHold(platform, 400, 100)
   await reader.cancel()
   assert.match(await (await send()).text(), /^ +\{"commands":\[\]\}$/)
+})
+
+test('only a runner that is behind is told the newest version, in a quick answer and at the end of a beating one', async () => {
+  const { handle, pair, poll, platform } = await setup()
+  const { token } = await pair(newId('acct'))
+  const runId = newId('run') as RunId
+  handle.onPoll(({ signal }) => new Promise(resolve => {
+    const answer = () => resolve([{ type: 'stop', runId }])
+    if (signal.aborted) answer()
+    else signal.addEventListener('abort', answer, { once: true })
+  }))
+  const commands = [{ type: 'stop', runId }]
+  for (const [holdMs, beatMs] of [[0, 1000], [300, 50]] as const) {
+    setPollHold(platform, holdMs, beatMs)
+    const text = async (version?: string) => (await poll(token, { agents: [], running: [], ...(version && { version }) })).text()
+    const behind = await text('0.0.1')
+    assert.equal(behind.startsWith(' '), holdMs > 0)
+    assert.deepEqual(JSON.parse(behind), { commands, newestRunner: LATEST_RUNNER_VERSION })
+    for (const version of [LATEST_RUNNER_VERSION, '9999.0.0', undefined]) assert.deepEqual(JSON.parse(await text(version)), { commands })
+  }
 })
 
 test('a computer revoked while its poll beats gets an empty answer, and its next poll gets the 401', async () => {

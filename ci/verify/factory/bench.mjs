@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process'
+import { randomInt } from 'node:crypto'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -13,7 +14,7 @@ export const CHECKS = {
   absent: 'stock-room-lint --all',
 }
 export const COMPUTERS = ['build', 'account']
-const SHIMS = { claude: 'claude.mjs', gh: 'gh.mjs', tailscale: 'tailscale.mjs', ssh: 'ssh.mjs' }
+const SHIMS = { claude: 'claude.mjs', gh: 'gh.mjs', tailscale: 'tailscale.mjs', ssh: 'ssh.mjs', bwrap: 'bwrap.mjs', socat: 'bwrap.mjs' }
 
 const quote = value => `'${String(value).replaceAll("'", `'\\''`)}'`
 const PERSON = ['-c', 'user.name=Stock Room Owner', '-c', 'user.email=owner@stock-room.test']
@@ -31,17 +32,17 @@ function shim(bin, name, env) {
   return path
 }
 
-const loopback = n => (process.platform === 'linux' ? `127.77.0.${n}` : '127.0.0.1')
+const loopback = (n, block = randomInt(1, 255)) => (process.platform === 'linux' ? `127.77.${block}.${n}` : '127.0.0.1')
 
-export function makeComputer(home, { n = 1, name = 'build-computer', remotes, peers = [] }) {
+export function makeComputer(home, { address = loopback(1), name = 'build-computer', remotes, peers = [] }) {
   const bin = join(home, 'bin')
   mkdirSync(bin, { recursive: true })
   const calls = join(home, 'agent-calls.jsonl')
   const env = [`STAND_IN_HOME=${quote(home)}`, `STAND_IN_REMOTES=${quote(remotes)}`]
   const at = Object.fromEntries(Object.keys(SHIMS).map(tool => [tool, shim(bin, tool, env)]))
-  writeTool(home, 'tailscale', { address: loopback(n), name, peers })
+  writeTool(home, 'tailscale', { address, name, peers })
   return {
-    home, calls, address: loopback(n),
+    home, calls, address,
     env: {
       PATH: `${bin}:${process.env.PATH}`, LEGAN_HOME: join(home, '.legan'), LEGAN_CLAUDE: at.claude, LEGAN_CODEX: join(home, 'no-codex'), LEGAN_GH: at.gh, LEGAN_TAILSCALE: at.tailscale,
       ACCEPTANCE_AGENT_CALLS: calls,
@@ -81,8 +82,9 @@ export function makeBench(path) {
   const dir = resolve(path)
   if (existsSync(dir) && readdirSync(dir).length) throw new Error(`${dir} is not empty; name a new folder`)
   const remotes = join(dir, 'remotes')
-  const names = COMPUTERS.map((name, i) => ({ name: `${name}-computer`, address: loopback(i + 1) }))
-  const computers = Object.fromEntries(COMPUTERS.map((name, i) => [name, makeComputer(join(dir, name), { n: i + 1, name: names[i].name, remotes, peers: names.filter((_, other) => other !== i) })]))
+  const block = randomInt(1, 255)
+  const names = COMPUTERS.map((name, i) => ({ name: `${name}-computer`, address: loopback(i + 1, block) }))
+  const computers = Object.fromEntries(COMPUTERS.map((name, i) => [name, makeComputer(join(dir, name), { ...names[i], remotes, peers: names.filter((_, other) => other !== i) })]))
   return { dir, ...makeRepository(dir, { ssh: join(dir, 'build/bin/ssh') }), computers }
 }
 

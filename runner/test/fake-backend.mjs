@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 
-export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0 } = {}) {
+export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0, newest } = {}) {
   const codes = new Map()
   const tokens = new Map()
   const machines = new Map()
@@ -113,8 +113,9 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       }
       changed()
       if (out.length) await answers.hold
-      if (res.headersSent) return res.end(JSON.stringify({ commands: out }))
-      return send(res, 200, { commands: out })
+      const answer = { commands: out, ...(newest && { newestRunner: newest }) }
+      if (res.headersSent) return res.end(JSON.stringify(answer))
+      return send(res, 200, answer)
     }
 
     const run = runs.get(parts[3])
@@ -243,7 +244,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
     },
     dropEvents(when) { drops.push(when) },
     pollModes, pollTimes,
-    behave(next) { ({ beatMs, holdMs } = { beatMs, holdMs, ...next }) },
+    behave(next) { ({ beatMs, holdMs, newest } = { beatMs, holdMs, newest, ...next }) },
     events: runId => [...runs.get(runId).events.values()].sort((a, b) => a.seq - b.seq),
     until,
     settled: (runId, ms) => until(() => ['done', 'failed', 'stopped', 'waiting_input'].includes(runs.get(runId).status) && runs.get(runId), ms, `run ${runId} to settle`),

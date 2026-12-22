@@ -162,6 +162,29 @@ test('each account state shows in auth status and in a run, the way the runner r
   assert.equal(last(agent(b, path, work('good'))).type, 'done')
 })
 
+test('the agent is new enough to build with, unless its version is set or it is outdated', async t => {
+  const b = bench(t)
+  const { build } = b.computers
+  const version = env => spawnSync('claude', ['--version'], { encoding: 'utf8', env: { ...envOf(build), ...env } }).stdout.trim()
+  assert.equal(version(), '2.1.347 (Claude Code)')
+  assert.equal(version({ STAND_IN_CLAUDE_VERSION: '2.1.341' }), '2.1.341 (Claude Code)')
+  setMode(build.home, 'claude', 'outdated')
+  assert.equal(version(), '2.1.0 (Claude Code)')
+  assert.equal(last(agent(b, worktree(b).path, work('good'))).type, 'done')
+})
+
+test('the stand-in sandbox runs a check in its folder, and refuses when a real agent is in use', t => {
+  const b = bench(t)
+  const { path } = worktree(b)
+  const run = (args, env) => spawnSync('bwrap', args, { cwd: path, encoding: 'utf8', env: { ...envOf(b.computers.build), ...env } })
+  const contained = ['--unshare-user', '--bind', b.dir, '/tmp', '--chdir', path, '/bin/sh', '-c', CHECKS.passing]
+  assert.equal(run(contained).status, 0)
+  assert.equal(run([...contained.slice(0, -1), CHECKS.failing]).status, 1)
+  assert.equal(run(contained, { ACCEPTANCE_REAL_CLAUDE: '/usr/bin/true' }).status, 1)
+  setMode(b.computers.build.home, 'bwrap', 'blocked')
+  assert.match(run(contained).stderr, /Operation not permitted/)
+})
+
 test('a prompt with a document tag still reaches the document stand-in', t => {
   const b = bench(t)
   const { path } = worktree(b)
@@ -187,13 +210,15 @@ test('each way delivery fails keeps its own answer, and a lost answer still leav
   const b = bench(t)
   const branch = deliverable(b)
   const create = () => gh(b, 'pr', 'create', '--title', 'T', '--body', 'B', '--head', branch)
-  for (const [mode, code, said] of [['signed_out', 4, /gh auth login/], ['missing', 127, /not found/], ['refused', 1, /not accessible/], ['offline', 1, /error connecting/]]) {
+  for (const [mode, code, said] of [['signed_out', 4, /gh auth login/], ['refused', 1, /not accessible/], ['offline', 1, /error connecting/]]) {
     setMode(b.computers.build.home, 'gh', mode)
     const done = create()
     assert.equal(done.status, code)
     assert.match(done.stderr, said)
   }
   assert.equal(pullRequests(b.computers.build.home).length, 0)
+  setMode(b.computers.build.home, 'gh', 'missing')
+  assert.equal(spawnSync(b.computers.build.env.LEGAN_GH, ['--version']).error.code, 'ENOENT')
   setMode(b.computers.build.home, 'gh', 'lost-answer')
   assert.equal(create().status, 1)
   assert.equal(pullRequests(b.computers.build.home).length, 1)
