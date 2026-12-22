@@ -11,7 +11,7 @@ const TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebSearch', 'WebFetch',
 
 export function claudeArgs({ model = 'sonnet', sessionId } = {}) {
   return [
-    '-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits',
+    '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-mode', 'acceptEdits',
     '--tools', TOOLS.join(','), '--strict-mcp-config', '--allowedTools', TOOLS.join(' '),
     '--model', model, ...(sessionId ? ['--resume', sessionId] : []),
   ]
