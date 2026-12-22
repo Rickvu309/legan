@@ -275,14 +275,14 @@ const report = (id, title, more) => ({ id, title, owner: null, pinned: false, bo
 export const RecentReports = {
   ...page('/workspace', { fresh: true, setup: () => update(s => ({ documents: [
     report('doc-run-a', 'Summary of the supplier calls'),
-    report('doc-run-b', 'Summary of the launch thread', { project: s.projects[0]?.id ?? null, team: s.teams[0]?.id ?? null }),
+    report('doc-run-b', 'Summary of the alert thread', { project: s.projects[0]?.id ?? null, team: s.teams[0]?.id ?? null }),
     report('doc-mine', 'My meeting notes', { owner: s.session.me, createdBy: s.session.me, updatedBy: s.session.me, visibility: 'Only you', draft: true }),
     ...s.documents,
   ] })) }),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const recent = within(await c.findByRole('table', { name: 'Recently updated documents' }))
-    for (const name of ['Summary of the supplier calls', 'Summary of the launch thread', 'My meeting notes']) {
+    for (const name of ['Summary of the supplier calls', 'Summary of the alert thread', 'My meeting notes']) {
       await expect(recent.getByRole('link', { name: new RegExp(name) })).toBeVisible()
     }
     await expect(c.queryByText('Documents show here as people edit them')).toBeNull()
@@ -297,7 +297,7 @@ export const WorkspaceTabReports = {
     settings: { ...s.settings, features: { ...s.settings.features, documents: { ...s.settings.features?.documents, access: 'Workspace' } } },
     documents: [
       report('doc-run-a', 'Summary of the supplier calls'),
-      report('doc-run-b', 'Summary of the launch thread', { project: s.projects[0]?.id ?? null, team: s.teams[0]?.id ?? null }),
+      report('doc-run-b', 'Summary of the alert thread', { project: s.projects[0]?.id ?? null, team: s.teams[0]?.id ?? null }),
       ...s.documents,
     ],
   })) }),
@@ -308,7 +308,7 @@ export const WorkspaceTabReports = {
     await expect(row).toHaveTextContent(/Legan/)
     await expect(row).not.toHaveTextContent(/No owner/)
     await expect(row).toHaveTextContent(/just now/)
-    await expect(list.queryByRole('link', { name: /Summary of the launch thread/ })).toBeNull()
+    await expect(list.queryByRole('link', { name: /Summary of the alert thread/ })).toBeNull()
   },
 }
 

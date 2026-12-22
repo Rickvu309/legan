@@ -22,8 +22,8 @@ const registered = (name: keyof typeof icons) => {
   box.innerHTML = icons[name] ?? '<svg></svg>'
   return (box.firstChild as Element).innerHTML
 }
-const REPORT = 'Launch email plan'
-const DECK = 'Launch review deck'
+const REPORT = 'Land rights memo'
+const DECK = 'Land review deck'
 const GONE = 'Old launch notes'
 
 export const IssueDocumentMarksLinks: Story = {

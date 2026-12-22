@@ -19,7 +19,7 @@ type Story = StoryObj
 const MIN = 112
 const ID = 'story-pane-tabs'
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60000).toISOString()
-const TITLES = ['Launch email plan', 'Store leads brief', 'Kiosk sales note for March', 'Pricing review', 'Hiring plan for the second half', 'Open risks', 'Board decisions']
+const TITLES = ['Land rights memo', 'Store leads brief', 'Kiosk sales note for March', 'Pricing review', 'Hiring plan for the second half', 'Open risks', 'Board decisions']
 const DOCS = TITLES.map((_, i) => i === 0 ? 'doc-run-1' : 'pane-doc-' + i)
 const CURRENT = DOCS[4]!
 
@@ -31,11 +31,11 @@ const manyDocs = () => {
       computer: { ...demoComputer(), ...s.computer, status: 'online' as const },
       documents: [...DOCS.slice(1).map((id, i): Doc => ({ ...base, id, title: TITLES[i + 1]! })), ...s.documents],
       agentSessions: [{
-        id: ID, issue: null, document: CURRENT, documents: DOCS, project: null, title: 'Plan the launch', creator: s.session.me,
+        id: ID, issue: null, document: CURRENT, documents: DOCS, project: null, title: 'Plan the alert', creator: s.session.me,
         createdAt: ago(40), seenAt: ago(1), agent: 'claude', sessionId: ID, plan: null, folder: 'work-' + ID,
         runs: [{ id: ID + '-r1', state: 'done', startedAt: ago(40), endedAt: ago(30), agent: 'claude', model: 'sonnet' }],
         activities: [
-          { id: ID + '-ask', runId: ID + '-r1', at: ago(40), type: 'prompt', body: 'Write the launch documents.' },
+          { id: ID + '-ask', runId: ID + '-r1', at: ago(40), type: 'prompt', body: 'Write the alert documents.' },
           { id: ID + '-end', runId: ID + '-r1', at: ago(30), type: 'response', body: 'Seven documents are ready.' },
         ],
       } satisfies AgentSession, ...s.agentSessions],
