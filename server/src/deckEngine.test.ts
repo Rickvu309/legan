@@ -96,6 +96,24 @@ test('closing a deck names each bar chart that was drawn by hand, once', async (
   assert.deepEqual(await engine.drawnCharts(await twoSlides()), [])
 })
 
+test('a table line that just fits keeps its breaks in PowerPoint', async () => {
+  const { held, run } = openDeck()
+  const rows = [
+    ['Decision', 'Why', 'What to weigh', 'Who and when'],
+    ['1. Approve $1.2M for rooftop solar at Cà Mau', 'Expected payback is 4.5 years, or about $0.27M saved a year', 'With the line, debt could reach about 2.7x EBITDA, against a 3.0x limit', 'Board decides on 14 January. CEO then names an owner and start date'],
+    ['2. Approve hiring a full-time CFO', 'The finance team reports to the CEO today', 'The salary is still to be proposed, and is not in the 2.7x', 'Board decides on 14 January. CEO then proposes pay and a hiring date'],
+  ]
+  await run(`insert({ kind: "block", block: "table", parent: insert({ kind: "slide" }), box: { x: 120, y: 240, w: 1680, h: 600 }, rows: ${JSON.stringify(rows)} })`)
+  const files = await JSZip.loadAsync(await engine.pptx(held.deck))
+  const slide = await files.file('ppt/slides/slide2.xml')?.async('text') ?? ''
+  const shapeOf = (text: string) => slide.split('<p:sp>').find(part => part.includes(`<a:t>${text}`)) ?? ''
+  const cell = shapeOf('Board decides on 14 January. CEO then proposes')
+  assert.match(cell, /<a:bodyPr wrap="square"/)
+  assert.match(cell, /<a:rPr [^>]*kern="100"/)
+  const [wide, asked] = [cell, shapeOf('Who and when')].map(shape => Number(/<a:ext cx="(\d+)"/.exec(shape)?.[1])) as [number, number]
+  assert.ok(Math.abs(wide / asked - 1.01) < 0.0001, 'a cell that wraps has 1% to spare')
+})
+
 test('a font the package does not carry becomes the house font, and is never downloaded', async () => {
   const { held, run } = openDeck()
   await run('update({ target: "s:4", text: "Lobster title" })')
