@@ -16,3 +16,34 @@ find button ~unreadable.docx
 see again as DOCX or PDF
 server new issues has "size":
 shot files-on-item
+click textbox Leave a comment…
+type Notes for the kiosk
+upload ci/verify/fixtures/acceptance/sales-q1.csv to Attach files to the comment
+see sales-q1.csv
+click button Comment
+see Notes for the kiosk
+server new activity has sales-q1.csv
+go /issues
+drawn
+click button New issue
+find dialog New issue
+fill textbox Issue title = Composer replaces a failed file
+upload ci/verify/fixtures/empty/customer-notes.md to Attach files
+see The file is empty.
+upload ci/verify/fixtures/acceptance/customer-notes.md to Attach files
+see-no The file is empty.
+click button Create issue
+find-no dialog New issue
+server new issues has Composer replaces a failed file
+go /workbench
+drawn
+click textbox Message Legan
+type Read the kiosk notes
+upload ci/verify/fixtures/acceptance/customer-notes.md to Upload files
+find button Remove customer-notes.md
+see-no Uploading
+reload
+find button Remove customer-notes.md
+value textbox Message Legan = Read the kiosk notes
+see-no Didn’t finish uploading
+shot files-kept-over-reload

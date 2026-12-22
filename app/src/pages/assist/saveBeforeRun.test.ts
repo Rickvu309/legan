@@ -95,7 +95,7 @@ test('a run stopped while it waits never leaves, even once the save lands', asyn
   let starts = 0
   const sent = runAfter(() => saving, async () => { starts++ }, trip)()
   assert.equal(trip.left, false)
-  trip.cancelled = true
+  trip.cancel()
   answer({ status: 'saved' })
   await assert.rejects(sent)
   assert.deepEqual([starts, trip.left], [0, false])

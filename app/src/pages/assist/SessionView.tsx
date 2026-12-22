@@ -167,8 +167,8 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const retry = useCallback(() => {
     if (retryReply(stored.id)) return
     const saved = unsentReply(stored.id)
-    if (saved) followUp(stored.id, saved.text, { quote: saved.quote })
-  }, [stored.id])
+    if (saved && !followUp(stored.id, saved.text, { quote: saved.quote, requestId: saved.requestId, ...saved.with }) && live) toast('Legan is still working. Send this once it’s done.')
+  }, [stored.id, live])
   const discard = useCallback(() => discardReply(stored.id), [stored.id])
   const refused = useStore(s => s.refusedRuns?.[session.id] ?? null)
   const machineOf = useRunMachines()
@@ -389,7 +389,7 @@ function RunEnd({ kind, run, a, onAgain, refused, className = '' }: { kind: EndK
   )
 }
 
-const REPLY_STATUS: Partial<Record<string, string>> = { sending: 'Sending…', sent: 'Sending…' }
+const REPLY_STATUS: Partial<Record<string, string>> = { sending: 'Sending…', sent: 'Sending…', stopping: stateLine('stopping'), elsewhere: 'Sending in another tab…' }
 
 function useRunComputer(run: Run | undefined) {
   return useStore(s => {
@@ -743,7 +743,7 @@ export function SessionReply({ session, placeholder = 'Reply to Legan…' }: { s
       <Composer variant="reply" className="ses-reply" value={text} onChange={setText} onSubmit={send} submitLabel="Reply" submitting={sending}
         leading={<Avatar id={me} size={18} />}
         placeholder={placeholder} disabled={live}
-        footerRight={live && <Button size="sm" icon="asStop" onClick={() => stopWork(session.id)}>Stop</Button>} />
+        footerRight={(live || sending) && <Button size="sm" icon="asStop" onClick={() => stopWork(session.id)}>Stop</Button>} />
     </div>
   )
 }

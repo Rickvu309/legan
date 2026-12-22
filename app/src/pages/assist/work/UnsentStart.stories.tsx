@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { AgentSession } from '../../../../../shared/index.ts'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, reset, update } from '../../../lib/store.ts'
+import { demoComputer } from '../../../lib/agent/computer.ts'
 import { navigate, getRoute } from '../../../lib/router.ts'
 import { followUp, retryStart, scriptFiles } from '../sessions.ts'
 import { scriptLocks } from '../sendLock.ts'
@@ -157,10 +158,10 @@ export const UnsentStartReplied = unsentStory('Unsent start keeps its message an
 const REPLY = 'Use the attached file.'
 const box = (canvasElement: HTMLElement) => within(canvasElement).getByRole('textbox', { name: 'Reply' })
 const down = () => Promise.reject(Object.assign(new Error('Legan can’t be reached.'), { network: true }))
-const running = (requestId: string, message: string) => update(s => ({
+const running = (requestId: string, message: string, state: 'running' | 'done' = 'running') => update(s => ({
   agentSessions: [{
     id: ID, issue: null, document: null, project: null, title: 'Count the weekly stock', creator: s.session.me, createdAt: now(), seenAt: now(), agent: 'claude', sessionId: null, plan: null,
-    runs: [{ id: 'run-story-unsent', requestId, state: 'running', startedAt: now(), agent: 'claude' }],
+    runs: [{ id: 'run-story-unsent', requestId, state, startedAt: now(), agent: 'claude' }],
     activities: [{ id: 'run-story-unsent-ask', requestId, runId: 'run-story-unsent', at: now(), type: 'prompt', body: message }],
   } satisfies AgentSession, ...s.agentSessions],
 }))
@@ -199,6 +200,69 @@ export const UnsentStartSentThrice = unsentStory('Unsent start sent three times 
   server.answer = started
   await userEvent.click(c.getByRole('button', { name: 'Try again' }))
   await waitFor(() => expect(server.calls.at(-1)!.message).toBe(ASK + '\n\n' + REPLY))
+})
+
+const QUOTE = { label: 'Prices', text: 'Rice costs more.' }
+const busyWithIt = () => Promise.reject(Object.assign(new Error('Legan is still working on this. Stop it or wait for it to finish, then try again.'), { code: 'session_busy', status: 409 }))
+const upload = (name: string) => ({ fileId: 'file-' + name, name, size: 4, text: 'ok', lineCount: 1, truncated: false })
+
+export const UnsentStartReplyPutBack = unsentStory('Unsent start that Legan already runs puts the later reply back in the box, above what is typed there', undefined, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await c.findByText('Sending…', { selector: '.ses-status *' })
+  reloadPage()
+  await c.findByText('Not sent', { selector: '.ses-callout *' })
+  server.answer = busyWithIt
+  followUp(ID, REPLY, { files: [upload('stock.csv')], sources: ['ADV-1'], quote: QUOTE })
+  await c.findByText('Legan couldn’t start')
+  await userEvent.type(box(canvasElement), 'And the totals.')
+  running('req-story-unsent', ASK)
+  await screen.findByText('Legan already had your first message. Your reply is back in the box.')
+  const back = async () => {
+    await waitFor(() => expect(box(canvasElement)).toHaveValue(REPLY + '\n\nAnd the totals.'))
+    await waitFor(() => expect(c.getByText('stock.csv', { selector: '.as-sources *' })).toBeVisible())
+    await expect(within(canvasElement.querySelector<HTMLElement>('.foot')!).getAllByText(/Rice costs more|Prices/)[0]).toBeVisible()
+    for (const name of ['Try again', 'Discard']) await expect(c.queryByRole('button', { name })).toBeNull()
+  }
+  await waitFor(() => expect(canvasElement.querySelector('.ses-thread .ses-status')).toHaveTextContent('Working…'))
+  await back()
+
+  reloadPage()
+  update(s => ({ computer: { ...demoComputer(), ...s.computer, status: 'online' } }))
+  running('req-story-unsent', ASK, 'done')
+  await back()
+  await expect(server.calls).toHaveLength(2)
+  server.answer = started
+  await userEvent.type(box(canvasElement), '{Enter}')
+  await waitFor(() => expect(server.calls).toHaveLength(3))
+  await expect(server.calls[2]!.message).toBe('> **Prices**\n> Rice costs more.\n\n' + REPLY + '\n\nAnd the totals.')
+  await expect(server.calls[2]!.files).toEqual([{ fileId: 'file-stock.csv' }])
+  await expect(server.calls[2]!.sources).toEqual(['ADV-1'])
+  await waitFor(() => expect(box(canvasElement)).toHaveValue(''))
+})
+
+export const UnsentStartReplyLeftToOtherTab = unsentStory('Unsent start with a reply another tab is sending is left alone, and gives way when it lands', undefined, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await c.findByText('Sending…', { selector: '.ses-status *' })
+  reloadPage()
+  await c.findByText('Not sent', { selector: '.ses-callout *' })
+  server.answer = never
+  followUp(ID, REPLY)
+  await waitFor(() => expect(server.calls).toHaveLength(2))
+  const finish = otherTab()
+  reloadPage()
+  document.dispatchEvent(new Event('visibilitychange'))
+  running('req-story-unsent', ASK, 'done')
+  await c.findByText('Sending in another tab…', { selector: '.ses-status *' })
+  await new Promise(resolve => setTimeout(resolve, 1200))
+  await expect(box(canvasElement)).toHaveValue('')
+  for (const name of ['Try again', 'Discard']) await expect(c.queryByRole('button', { name })).toBeNull()
+  update(s => ({ agentSessions: s.agentSessions.map(x => (x.id === ID ? { ...x, runs: [...x.runs, { id: 'run-both', requestId: server.calls[1]!.requestId, state: 'running' as const, startedAt: now(), agent: 'claude' as const }] } : x)) }))
+  finish()
+  await waitFor(() => expect(canvasElement.querySelector('.ses-thread .ses-status')).toHaveTextContent('Working…'))
+  await new Promise(resolve => setTimeout(resolve, 1800))
+  await expect(box(canvasElement)).toHaveValue('')
+  await expect(c.queryByRole('button', { name: 'Try again' })).toBeNull()
+  await expect(server.calls).toHaveLength(2)
 })
 
 export const UnsentStartReplyTooMuch = unsentStory('Unsent start leaves a reply in the box when both are more than one message can carry', undefined, async ({ canvasElement }) => {

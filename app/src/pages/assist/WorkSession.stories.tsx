@@ -820,7 +820,8 @@ async function typeReply(canvasElement: HTMLElement) {
   await userEvent.keyboard('{Enter}')
   const bubble = (await c.findByText(REPLY, { selector: '.as-bubble' })).closest<HTMLElement>('.ses-prompt')!
   await waitFor(() => expect(within(bubble.closest<HTMLElement>('.ses-seg')!).getByRole('status')).toHaveTextContent('Sending…'))
-  await expect(c.getByRole('button', { name: 'Send' })).toHaveAttribute('aria-disabled', 'true')
+  await expect(c.queryByRole('button', { name: 'Send' })).toBeNull()
+  await waitFor(() => expect(c.getByRole('button', { name: 'Stop responding' })).toBeVisible())
   await expect(box).toHaveValue('')
   await expect(getState().composerDrafts[replyDraftKey('brief')] ?? '').toBe('')
   await expect(box).toBeEnabled()
