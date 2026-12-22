@@ -23,7 +23,7 @@ const project = (fields: Partial<Project>) => fields as Project
 
 export const Work: Story = { ...page('/workbench'), name: 'New chat' }
 export const WorkSession: Story = {
-  ...page('/workbench', { setup: () => '/workbench/' + startWork({ issue: 'MKT-84' }) }),
+  ...page('/workbench', { setup: () => '/workbench/' + startWork({ issue: 'ADV-84' }) }),
   name: 'Work session',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -47,14 +47,14 @@ export const WorkMarkDoneUndo: Story = {
   name: 'Work, Mark as done offers Undo',
   play: async ({ canvasElement }) => {
     const nav = await sidebar(canvasElement)
-    const row = (await nav.findByRole('link', { name: /^Q1 launch readiness check/ })).closest<HTMLElement>('.wsess-item')!
+    const row = (await nav.findByRole('link', { name: /^Tax alert readiness check/ })).closest<HTMLElement>('.wsess-item')!
     await userEvent.hover(row)
     await userEvent.click(within(row).getByRole('button', { name: 'Mark as done' }))
     await waitFor(() => expect(getState().runs.find(r => r.id === 'run-q1-check')!.doneAt).toBeTruthy())
     await waitFor(() => expect(screen.getByText('Marked as done')).toBeVisible())
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(getState().runs.find(r => r.id === 'run-q1-check')!.doneAt).toBeNull())
-    await waitFor(async () => expect(await nav.findByRole('link', { name: /^Q1 launch readiness check/ })).toBeVisible())
+    await waitFor(async () => expect(await nav.findByRole('link', { name: /^Tax alert readiness check/ })).toBeVisible())
   },
 }
 
@@ -90,15 +90,15 @@ export const WorkSending: Story = {
 export const WorkSameNameProjects: Story = {
   ...page('/workbench/email', {
     setup: () => update(s => ({
-      projects: [...s.projects, project({ id: 'q1-launch-fin', name: 'Q1 launch', team: 'fin', status: 'active' })],
+      projects: [...s.projects, project({ id: 'q1-launch-fin', name: 'Tax alert', team: 'fin', status: 'active' })],
       agentSessions: s.agentSessions.map(x => x.id === 'recipients' ? { ...x, project: 'q1-launch-fin' } : x),
     })),
   }),
   name: 'Work, two projects with the same name show their team',
   play: async ({ canvasElement }) => {
     const nav = await sidebar(canvasElement)
-    await expect(await nav.findByRole('group', { name: 'Q1 launch, MKT' })).toHaveTextContent('MKT')
-    await expect(nav.getByRole('group', { name: 'Q1 launch, FIN' })).toHaveTextContent('FIN')
+    await expect(await nav.findByRole('group', { name: 'Tax alert, ADV' })).toHaveTextContent('ADV')
+    await expect(nav.getByRole('group', { name: 'Tax alert, FIN' })).toHaveTextContent('FIN')
   },
 }
 
@@ -136,7 +136,7 @@ export const WorkReorderGlides: Story = {
     const nav = await sidebar(canvasElement)
     const notes = await nav.findByRole('group', { name: 'Launch notes' })
     await expect(nav.getAllByRole('group')[0]).not.toBe(notes)
-    const row = within(notes).getByRole('link', { name: /^Tighten the Q1 launch brief/ }).closest<HTMLElement>('.wsess-item')!
+    const row = within(notes).getByRole('link', { name: /^Tighten the tax alert brief/ }).closest<HTMLElement>('.wsess-item')!
     const calls: Call[] = []
     const animate = Element.prototype.animate
     Element.prototype.animate = function (this: Element, frames: Keyframe[] | PropertyIndexedKeyframes | null, options?: number | KeyframeAnimationOptions) { calls.push({ el: this, frames: frames as Frame[], options: options as KeyframeAnimationOptions }); return animate.call(this, frames, options) }
@@ -172,7 +172,7 @@ export const WorkPinnedRow: Story = {
     const nav = await sidebar(canvasElement)
     const link = await nav.findByRole('link', { name: /^Check the 248 active recipients.*Pinned/ })
     await expect(link.closest('.wsess-item')!.querySelector('.wsess-item-pin')).toBeTruthy()
-    const other = nav.getByRole('link', { name: /^Tighten the Q1 launch brief/ })
+    const other = nav.getByRole('link', { name: /^Tighten the tax alert brief/ })
     await expect(other.closest('.wsess-item')!.querySelector('.wsess-item-pin')).toBeNull()
     await expect(other).not.toHaveAccessibleName(/Pinned/)
   },
@@ -198,7 +198,7 @@ export const WorkDoneChildStaysUnderParent: Story = {
   name: 'Work, a done child of an open chat stays under it, with no copy in Done',
   play: async ({ canvasElement }) => {
     const nav = await sidebar(canvasElement)
-    const parent = nav.getByRole('link', { name: /^Draft the Q1 launch email/ })
+    const parent = nav.getByRole('link', { name: /^Draft the client tax alert/ })
     const child = nav.getByRole('link', { name: /^Write three subject lines/ })
     await expect(parent.compareDocumentPosition(child) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     await expect(child.closest('.wsess-tree')).toBe(parent.closest('.wsess-tree'))
@@ -207,7 +207,7 @@ export const WorkDoneChildStaysUnderParent: Story = {
     await expect(parent.closest('.wsess-item')!.querySelector('.wsess-item-lead > .wsess-done')).toBeNull()
     const done = within(canvasElement).getByRole('region', { name: 'Done' })
     await expect(done.querySelector('.wsess-item.faded')).toBeNull()
-    await expect(within(done).queryByText('Draft the Q1 launch email')).toBeNull()
+    await expect(within(done).queryByText('Draft the client tax alert')).toBeNull()
   },
 }
 
@@ -241,7 +241,7 @@ export const WorkNoCheckOnBrokenRuns: Story = {
       await userEvent.keyboard('{Escape}')
       await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
     }
-    const fine = (await nav.findByRole('link', { name: /^Q1 launch readiness check/ })).closest<HTMLElement>('.wsess-item')!
+    const fine = (await nav.findByRole('link', { name: /^Tax alert readiness check/ })).closest<HTMLElement>('.wsess-item')!
     await userEvent.hover(fine)
     await expect(within(fine).getByRole('button', { name: 'Mark as done' })).toBeInTheDocument()
   },
@@ -372,23 +372,23 @@ export const WorkNewGroupArrives: Story = {
   name: 'Work, the first chat in a project brings its group in with the row motion',
   play: async ({ canvasElement }) => {
     const nav = await sidebar(canvasElement)
-    await expect(nav.queryByRole('group', { name: 'Q1 webinar' })).toBeNull()
+    await expect(nav.queryByRole('group', { name: 'Client tax briefing' })).toBeNull()
     const calls: Call[] = []
     const animate = Element.prototype.animate
     Element.prototype.animate = function (this: Element, frames: Keyframe[] | PropertyIndexedKeyframes | null, options?: number | KeyframeAnimationOptions) { calls.push({ el: this, frames: frames as Frame[], options: options as KeyframeAnimationOptions }); return animate.call(this, frames, options) }
     try {
       const id = startWork({ prompt: 'Draft the webinar invite', project: 'q1-webinar' })
       navigate('/workbench/' + id)
-      await nav.findByRole('group', { name: 'Q1 webinar' })
+      await nav.findByRole('group', { name: 'Client tax briefing' })
     } finally {
       Element.prototype.animate = animate
     }
-    const group = nav.getByRole('group', { name: 'Q1 webinar' })
+    const group = nav.getByRole('group', { name: 'Client tax briefing' })
     const reveals = calls.filter(c => c.el === group && c.frames.some(f => f.clipPath))
     await expect(reveals).toHaveLength(1)
     await expect(reveals[0]!.options.duration).toBe(ms(token('--duration-shift')))
     await expect(numbers(reveals[0]!.options.easing!)).toEqual(numbers(token('--ease-list-shift')))
-    const old = nav.getByRole('group', { name: 'Q1 launch' })
+    const old = nav.getByRole('group', { name: 'Tax alert' })
     await expect(calls.filter(c => c.el === old && c.frames.some(f => f.clipPath))).toHaveLength(0)
     navigate('/workbench/email')
     await waitFor(() => expect(within(canvasElement).getByText('Revision 2 is ready for Lan’s review.')).toBeVisible())
@@ -402,8 +402,8 @@ export const WorkOpenGroupNoDoubleShift: Story = {
   name: 'Work, opening a group reveals its rows without a second shift',
   play: async ({ canvasElement }) => {
     const nav = await sidebar(canvasElement)
-    const group = nav.getByRole('group', { name: 'Q1 launch' })
-    const head = within(group).getByRole('button', { name: /^Q1 launch/ })
+    const group = nav.getByRole('group', { name: 'Tax alert' })
+    const head = within(group).getByRole('button', { name: /^Tax alert/ })
     await userEvent.click(head)
     await waitFor(() => expect(head).toHaveAttribute('aria-expanded', 'false'))
     await settled(canvasElement.ownerDocument)

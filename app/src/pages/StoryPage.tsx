@@ -1,4 +1,5 @@
-import '../areas.ts'
+import { startDemo } from '../areas.ts'
+import { demo } from '../data/demo.ts'
 import { useLayoutEffect, useState } from 'react'
 import { resetAuth } from '../auth/Auth.tsx'
 import { App } from '../App.tsx'
@@ -6,6 +7,8 @@ import { reset, startFresh, update } from '../lib/store.ts'
 import { navigate } from '../lib/router.ts'
 import { initialPage } from '../lib/pageLink.ts'
 import type { StoryContext } from '@storybook/react-vite'
+
+startDemo(demo)
 
 type Step = (context: StoryContext) => unknown
 type Undo = () => unknown

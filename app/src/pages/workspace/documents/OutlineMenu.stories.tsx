@@ -35,7 +35,7 @@ function addNotes(id: string, headings: string[], { reader = false, levels = {} 
   const body: Block[] = headings.flatMap((heading, i) => [{ ...block('h', heading), ...(levels[i] && { level: levels[i] }) }, ...LINES.map(line => block('p', line))])
   update(s => ({ documents: [{
     id, title: 'Riverside kiosk field notes', owner: reader ? 'someone-else' : me, access: reader ? [{ person: me, role: 'Can view' }] : undefined,
-    pinned: false, body, team: 'mkt', visibility: 'Marketing',
+    pinned: false, body, team: 'mkt', visibility: 'Advisory',
     revision: 1, revisions: [{ n: 1, who: me, date: 'Jan 15, 2027', body }], updated: 'Jan 15', group: 'week', touched: Date.now(),
   }, ...s.documents] }))
 }
@@ -288,4 +288,20 @@ export const OutlineDrilledAt390: Story = {
       window.dispatchEvent(new Event('resize'))
     }
   }),
+}
+
+export const OutlineRailShowsLevels: Story = {
+  name: 'Outline rail, sub-headings sit under their heading',
+  render: page(HEADINGS, { levels: { 0: 1, 1: 2, 2: 3, 3: 1 } }),
+  play: async ({ canvasElement }) => {
+    const rail = within(await within(canvasElement).findByRole('navigation', { name: 'Document outline' }))
+    const trigger = rail.getByRole('button', { name: 'Open table of contents' })
+    const starts = [...trigger.children].slice(0, 4).map(tick => parseFloat(getComputedStyle(tick, '::after').left))
+    await expect(starts, 'each level starts its tick 2px further in').toEqual([0, 2, 4, 0])
+    trigger.focus()
+    await userEvent.keyboard('{Enter}')
+    const inset = (name: string) => parseFloat(getComputedStyle(rail.getByRole('button', { name })).paddingLeft)
+    await waitFor(() => expect(rail.getByRole('button', { name: HEADINGS[0]! })).toBeVisible())
+    await expect(HEADINGS.slice(0, 4).map(inset), 'each level is indented 8px').toEqual([12, 20, 28, 12])
+  },
 }

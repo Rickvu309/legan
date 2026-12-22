@@ -14,12 +14,12 @@ export default {
 type Story = StoryObj
 type Width = keyof typeof FLOOR
 
-const DOC: Omit<Doc, 'id' | 'title'> = { team: 'mkt', draft: false, owner: null, pinned: false, createdBy: 'legan', updatedAt: '2026-12-16T09:40:00.000Z', updatedBy: 'legan', body: [], project: null, issue: 'MKT-87' }
+const DOC: Omit<Doc, 'id' | 'title'> = { team: 'mkt', draft: false, owner: null, pinned: false, createdBy: 'legan', updatedAt: '2026-12-16T09:40:00.000Z', updatedBy: 'legan', body: [], project: null, issue: 'ADV-87' }
 const FILES: IssueFile[] = [
   { fileId: 'file_sends_data', name: 'report-data.csv', size: 4096, text: 'ok', lineCount: 80, truncated: false },
   { fileId: 'file_sends_quote', name: 'venue-quote.pdf', size: 20480, text: 'ok', lineCount: 12, truncated: false },
 ]
-const SHORT = ['Report outline', 'Brand voice guide']
+const SHORT = ['Report outline', 'House style guide']
 const LONG = ['Quarterly client summary for the northern region', 'Brand voice and tone guide for every channel', 'Launch report outline with the budget appendix']
 const MANY = [...LONG, 'Venue shortlist with prices and dates for spring', 'Speaker briefing notes for the opening session']
 const FLOOR = { 320: 29, 390: 40, 1440: 38 }
@@ -27,13 +27,13 @@ const STACK_BELOW = 335
 
 const withDocs = (titles: string[]) => () => update(s => ({
   computers: [{ id: 'mach-story', name: 'Studio Mac', status: 'online', agents: [{ id: 'claude', version: '2.1.4', model: 'sonnet' }] } as Computer],
-  issues: s.issues.map(i => i.id === 'MKT-87' ? { ...i, project: null, files: FILES } : i),
-  documents: [...titles.map((title, n) => ({ ...DOC, id: 'doc-sends-' + n, title })), ...s.documents.filter(d => d.issue !== 'MKT-87')],
+  issues: s.issues.map(i => i.id === 'ADV-87' ? { ...i, project: null, files: FILES } : i),
+  documents: [...titles.map((title, n) => ({ ...DOC, id: 'doc-sends-' + n, title })), ...s.documents.filter(d => d.issue !== 'ADV-87')],
 }))
 
-export const BuildSendsShort: Story = { ...page('/issue/MKT-87', { setup: withDocs(SHORT) }), name: 'Build sends with two short documents and two files' }
-export const BuildSendsLong: Story = { ...page('/issue/MKT-87', { setup: withDocs(LONG) }), name: 'Build sends with three long documents and two files' }
-export const BuildSendsMany: Story = { ...page('/issue/MKT-87', { setup: withDocs(MANY) }), name: 'Build sends with five long documents and two files' }
+export const BuildSendsShort: Story = { ...page('/issue/ADV-87', { setup: withDocs(SHORT) }), name: 'Build sends with two short documents and two files' }
+export const BuildSendsLong: Story = { ...page('/issue/ADV-87', { setup: withDocs(LONG) }), name: 'Build sends with three long documents and two files' }
+export const BuildSendsMany: Story = { ...page('/issue/ADV-87', { setup: withDocs(MANY) }), name: 'Build sends with five long documents and two files' }
 
 const box = (el: Element | null | undefined) => el!.getBoundingClientRect()
 

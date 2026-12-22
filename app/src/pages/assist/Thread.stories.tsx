@@ -25,7 +25,7 @@ const answerText = (lines: number) => Array.from({ length: lines }, () => PARAGR
 
 let chatId: string | null = null
 function longChat() {
-  chatId = newRun({ prompt: 'Which issues are blocking the Q1 launch email?' })
+  chatId = newRun({ prompt: 'Which issues are blocking the tax alert email?' })
   const messages: ChatMessage[] = []
   for (let i = 1; i <= 10; i++) {
     messages.push({ id: `story-u${i}`, role: 'user', text: `Question ${i}: what changed on the launch email since yesterday?`, time: '9:12 AM' })
@@ -146,9 +146,9 @@ export const LatestKeepsFocus: Story = {
 }
 
 function workedChat() {
-  chatId = newRun({ prompt: 'Which issues are blocking the Q1 launch email?' })
+  chatId = newRun({ prompt: 'Which issues are blocking the tax alert email?' })
   withMessages(chatId, [
-    { id: 'story-u1', role: 'user', text: 'Which issues are blocking the Q1 launch email?', at: new Date().toISOString() },
+    { id: 'story-u1', role: 'user', text: 'Which issues are blocking the tax alert email?', at: new Date().toISOString() },
     { id: 'story-a1', role: 'agent', worked: 90, text: PARAGRAPH, steps: [{ title: 'Searched your work' }, { title: 'Looked at issues' }] },
     { id: 'story-u2', role: 'user', text: 'And the legal review?', at: new Date().toISOString() },
     { id: 'story-a2', role: 'agent', worked: 16, text: 'Legal signs off on **Thursday**.', steps: [{ title: 'Searched your work' }] },
@@ -301,11 +301,11 @@ export const FailedStepListedFirst: Story = {
 }
 
 function twoAnswers() {
-  chatId = newRun({ prompt: 'Which issues block the Q1 launch email?' })
+  chatId = newRun({ prompt: 'Which issues block the tax alert email?' })
   const at = new Date().toISOString()
   withMessages(chatId, [
-    { id: 'story-u1', role: 'user', text: 'Which issues block the Q1 launch email?', at },
-    { id: 'story-a1', role: 'agent', worked: 6, text: 'MKT-1, **Draft the Q1 launch email**, is in review. Nothing else blocks it.', cites: [{ kind: 'issue', id: 'MKT-1', label: 'MKT-1', to: '/issue/MKT-1' }], steps: [{ title: 'Looked at issues', detail: 'MKT-1' }] },
+    { id: 'story-u1', role: 'user', text: 'Which issues block the tax alert email?', at },
+    { id: 'story-a1', role: 'agent', worked: 6, text: 'ADV-1, **Draft the client tax alert**, is in review. Nothing else blocks it.', cites: [{ kind: 'issue', id: 'ADV-1', label: 'ADV-1', to: '/issue/ADV-1' }], steps: [{ title: 'Looked at issues', detail: 'ADV-1' }] },
     { id: 'story-u2', role: 'user', text: 'Who reviews it?', at },
     { id: 'story-a2', role: 'agent', worked: 4, text: 'The marketing lead reviews it this week.', steps: [{ title: 'Searched your work' }] },
   ])
@@ -323,10 +323,10 @@ export const ActionsAtRest: Story = {
     await waitFor(() => expect([u1, a1, u2, a2].map(shown)).toEqual(['0', '0', '0', '1']))
     within(a1!).getByRole('button', { name: 'Copy message' }).focus()
     await waitFor(() => expect(shown(a1)).toBe('1'))
-    const links = within(a1!).getAllByRole('link', { name: 'MKT-1' })
+    const links = within(a1!).getAllByRole('link', { name: 'ADV-1' })
     expect(links).toHaveLength(1)
     expect(links[0]!.closest('.as-prose')).not.toBeNull()
-    expect(links[0]!.getAttribute('href')).toMatch(/issue\/MKT-1$/)
+    expect(links[0]!.getAttribute('href')).toMatch(/issue\/ADV-1$/)
     expect(a1!.querySelector('.as-cites')).toBeNull()
   },
 }

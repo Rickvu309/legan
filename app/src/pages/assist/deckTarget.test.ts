@@ -3,15 +3,15 @@ import assert from 'node:assert/strict'
 import { deckTarget } from './deckTarget.ts'
 
 const REPORT = 'doc-report'
-const item = { id: 'MKT-7' }
+const item = { id: 'ADV-7' }
 const chat = (id: string, document: string | null = null) => ({ id, document })
 
 test('a report from a work item goes to that item’s session', () => {
-  assert.deepEqual(deckTarget({ items: [item], chat: chat('ses-a', REPORT) }, [{ id: 'ses-item', issue: 'MKT-7' }]), { issue: 'MKT-7', session: 'ses-item' })
+  assert.deepEqual(deckTarget({ items: [item], chat: chat('ses-a', REPORT) }, [{ id: 'ses-item', issue: 'ADV-7' }]), { issue: 'ADV-7', session: 'ses-item' })
 })
 
 test('a work item with no session yet is started on that item', () => {
-  assert.deepEqual(deckTarget({ items: [item] }, [{ id: 'ses-other', issue: 'MKT-9' }]), { issue: 'MKT-7', session: null })
+  assert.deepEqual(deckTarget({ items: [item] }, [{ id: 'ses-other', issue: 'ADV-9' }]), { issue: 'ADV-7', session: null })
 })
 
 test('without an item, the deck goes to the chat the report names, the same one its chip shows', () => {

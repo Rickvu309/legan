@@ -23,7 +23,20 @@ const defaults: Record<Step, Partial<StepProps[Step]>> = { email: {}, code: { em
 const dark = { globals: { theme: 'dark' } }
 const screen = (step: Step, props: Partial<StepProps[Step]>, name: string): Story => ({ name, render: () => <AuthFlow step={step} home="/" props={{ ...handlers, ...defaults[step], ...props }} /> })
 
-export const LogInEmail = screen('email', {}, 'Email')
+export const LogInEmail: Story = {
+  ...screen('email', {}, 'Email'),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(canvas.getByText('Leave the legwork')).toBeVisible()
+    const mark = within(canvas.getByRole('link', { name: 'Legan home' })).getByRole('img', { name: 'Legan' })
+    const token = document.createElement('i')
+    token.style.color = 'var(--mark)'
+    canvasElement.append(token)
+    const brand = getComputedStyle(token).color
+    token.remove()
+    await expect(getComputedStyle(mark.querySelector('path')!).fill).toBe(brand)
+  },
+}
 export const LogInEmailDark = { ...LogInEmail, ...dark, name: 'Email, dark' }
 export const LogInEmailTyped = screen('email', { email: 'linh@tranadvisory.example' }, 'Email typed')
 export const LogInEmailTypedDark = { ...LogInEmailTyped, ...dark, name: 'Email typed, dark' }
@@ -104,7 +117,7 @@ export const LogInDemoReturning: Story = {
     const email = await c.findByRole('textbox', { name: 'Email address' })
     await waitFor(() => expect(email).toHaveFocus())
     await userEvent.keyboard('{Enter}')
-    await expect(await c.findByText(COPY.emailMissing)).toBeVisible()
+    await waitFor(() => expect(c.getByText(COPY.emailMissing)).toBeVisible())
     await expect(email).toHaveAttribute('aria-invalid', 'true')
     await userEvent.type(email, 'linh@tranadvisory.example{Enter}')
     const code = await c.findByRole('textbox', { name: 'Sign-in code' }, { timeout: 3000 })

@@ -141,7 +141,7 @@ test('reading a 1x crop costs a few tokens where a 2x full window costs the most
 test('alignment compares a control with neighbours on its own row or column, never with one on another line', () => {
   const look = button()
   look.neighbours = [
-    { role: 'heading', name: 'Marketing', side: 'before', ...item({ x: 300, y: 8 - 40, width: 200 }) },
+    { role: 'heading', name: 'Advisory', side: 'before', ...item({ x: 300, y: 8 - 40, width: 200 }) },
     { role: 'button', name: 'Filter', side: 'before', ...item({ x: 1200, y: 16 }) },
   ]
   assert.match(describeLook(look), /^align {5}shares top, centre y, bottom, baseline with button "Filter"$/m)

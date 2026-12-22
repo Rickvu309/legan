@@ -186,8 +186,8 @@ try {
   await b.shot('12-work-session')
 
   step('the seeded workspace still works')
-  await b.open(origin + '/?in#/issue/MKT-1')
-  await b.until('seeded issue', `document.body.textContent.includes('MKT-1')`, 20)
+  await b.open(origin + '/?in#/issue/ADV-1')
+  await b.until('seeded issue', `document.body.textContent.includes('ADV-1')`, 20)
   await b.shot('13-seeded-issue')
   await b.press('a', 'KeyA')
   await b.until('assignee menu', `document.querySelector('[role=menu]')?.textContent.includes('Delegate to Legan')`, 5)

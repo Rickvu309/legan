@@ -164,8 +164,8 @@ export const LockedRows: Story = {
 
 const csv = [
   'ID,Title,Status',
-  'MKT-1,Draft the launch email,In progress',
-  'MKT-2,Review the pricing page,Todo',
+  'ADV-1,Draft the launch email,In progress',
+  'ADV-2,Review the pricing page,Todo',
 ].join('\r\n')
 
 export const DangerZone: StoryObj<DangerZoneArgs> = {
@@ -260,7 +260,7 @@ export const PageWithIcon: StoryObj<PageWithIconArgs> = {
       actions={<Button>Send test email</Button>}>
       <SettingsSection title="Intake" description="Messages sent to this address become issues for review.">
         <SettingsCard flush>
-          <SettingsRow label="Team" description="New issues land here." onClick={onOpen}>Marketing<Icon name="chevronRight" /></SettingsRow>
+          <SettingsRow label="Team" description="New issues land here." onClick={onOpen}>Advisory<Icon name="chevronRight" /></SettingsRow>
           <SettingsRow label="Senders" description="Who can create issues by email." onClick={onOpen}>Anyone in the workspace<Icon name="chevronRight" /></SettingsRow>
         </SettingsCard>
       </SettingsSection>

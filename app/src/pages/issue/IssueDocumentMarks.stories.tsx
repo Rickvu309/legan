@@ -27,10 +27,10 @@ const DECK = 'Launch review deck'
 const GONE = 'Old launch notes'
 
 export const IssueDocumentMarksLinks: Story = {
-  ...page('/issue/MKT-1', { setup: () => {
+  ...page('/issue/ADV-1', { setup: () => {
     addServerDocuments()
-    update(s => ({ issues: s.issues.map(i => i.id === 'MKT-1' ? { ...i, links: [REPORT, DECK, GONE] } : i) }))
-    return '/issue/MKT-1'
+    update(s => ({ issues: s.issues.map(i => i.id === 'ADV-1' ? { ...i, links: [REPORT, DECK, GONE] } : i) }))
+    return '/issue/ADV-1'
   } }),
   name: 'Issue document marks, linked documents wear their kind',
   play: async ({ canvasElement }) => {

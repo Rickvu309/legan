@@ -112,7 +112,7 @@ export function Computers() {
   const computer = useStore(s => s.computer)
   const chosen = chosenComputer(computer, list)
   return (
-    <Page title="Computers" sub="Legan does your work on these computers, with Claude Code or Codex." actions={<Button icon="plus" onClick={() => openAddComputer()}>Add computer</Button>}>
+    <Page title="Computers" docs="connectComputer" sub="Legan does your work on these computers, with Claude Code or Codex." actions={<Button icon="plus" onClick={() => openAddComputer()}>Add computer</Button>}>
       {list.length === 0 ? (
         <SettingsSection className="s-section">
           <ComputerList empty="No computer yet" />

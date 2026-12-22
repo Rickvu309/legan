@@ -12,14 +12,14 @@ type Options = Parameters<typeof issueDefaults>[2]
 const session = { me: 'me' }
 const teams = [
   { id: 'cl', name: 'Client work', key: 'CL', joined: true, members: ['me'] },
-  { id: 'mkt', name: 'Marketing', key: 'MKT', joined: true, members: ['me', 'ln'] },
+  { id: 'mkt', name: 'Advisory', key: 'ADV', joined: true, members: ['me', 'ln'] },
 ]
 const people = [{ id: 'me', name: 'Minh', email: 'minh@example.com' }, { id: 'ln', name: 'Lan', email: 'lan@example.com' }]
 const projects = [{ id: 'launch', name: 'Launch', team: 'mkt' }, { id: 'follow', name: 'Follow up', team: 'cl' }]
 const issues = [
-  { id: 'MKT-7', title: 'Email', team: 'mkt', project: 'launch', status: 'in-review', assignee: 'me', dueSort: 14 },
-  { id: 'MKT-9', title: 'Ads', team: 'mkt', project: 'launch', status: 'done', assignee: 'ln', dueSort: 17 },
-  { id: 'MKT-10', title: 'Post', team: 'mkt', project: 'launch', status: 'canceled' },
+  { id: 'ADV-7', title: 'Email', team: 'mkt', project: 'launch', status: 'in-review', assignee: 'me', dueSort: 14 },
+  { id: 'ADV-9', title: 'Ads', team: 'mkt', project: 'launch', status: 'done', assignee: 'ln', dueSort: 17 },
+  { id: 'ADV-10', title: 'Post', team: 'mkt', project: 'launch', status: 'canceled' },
   { id: 'CL-1', title: 'Invoice', team: 'cl', project: 'follow', status: 'backlog', dueSort: 24 },
   { id: 'CL-2', title: 'Billing', team: 'cl', status: 'backlog', importedPrivate: true },
 ] as Issue[]
@@ -47,7 +47,7 @@ test('issue creation uses the current list, project and explicit column defaults
 test('in a workspace with one human member, every new work item is assigned to that person', () => {
   const solo = asState({ ...state, people: [people[0]] })
   const defaults = (path: string, query: Record<string, string> = {}, options?: Options) => issueDefaults(solo, { path, query }, options)
-  for (const path of ['/issues', '/team/mkt/issues', '/project/launch', '/issue/MKT-7', '/view/none'])
+  for (const path of ['/issues', '/team/mkt/issues', '/project/launch', '/issue/ADV-7', '/view/none'])
     assert.equal(defaults(path, { tab: 'all' }).assignee, 'me', path)
   assert.equal(defaults('/issues', {}, { assignee: null }).assignee, null)
   assert.equal(issueDefaults(state, { path: '/project/launch', query: {} }).assignee, null)
@@ -77,10 +77,10 @@ test('deletion reserves the issue number, clears related queues and limits Undo 
   assert.deepEqual(next.runs, [])
   assert.deepEqual(next.agentSessions, [])
   assert.deepEqual(next.reviews, [])
-  assert.equal(issueIdSource(next)('mkt'), 'MKT-11')
+  assert.equal(issueIdSource(next)('mkt'), 'ADV-11')
   assert.equal(restore(asState({ ...next, session: { workspace: 'b' } })), null)
-  const restored = restore(asState({ ...next, issues: [...next.issues, { id: 'MKT-11' }] }))!
-  assert.deepEqual(ids(restored.issues!), ['MKT-10', 'MKT-7', 'MKT-11'])
+  const restored = restore(asState({ ...next, issues: [...next.issues, { id: 'ADV-11' }] }))!
+  assert.deepEqual(ids(restored.issues!), ['ADV-10', 'ADV-7', 'ADV-11'])
   assert.equal(restored.issues![1]!.parent, issue.id)
   assert.deepEqual(restored.reviews, s.reviews)
   assert.deepEqual(restored.agentSessions, s.agentSessions)

@@ -32,10 +32,10 @@ type Story = StoryObj<typeof meta>
 export const Playground: Story = {}
 export const WithIcon: Story = { args: { icon: 'draftDoc', dot: undefined, children: 'Draft' } }
 export const Clickable: Story = {
-  args: { as: 'button', icon: 'project', dot: undefined, children: 'Q1 launch' },
+  args: { as: 'button', icon: 'project', dot: undefined, children: 'Tax alert' },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const chip = c.getByRole('button', { name: 'Q1 launch' })
+    const chip = c.getByRole('button', { name: 'Tax alert' })
     await userEvent.click(chip)
     await expect(chip).toHaveAttribute('aria-pressed', 'true')
     await expect(c.queryByText('Review the webinar outline')).toBeNull()

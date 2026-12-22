@@ -481,7 +481,7 @@ export function FinalReview({ r }: ReviewProps) {
         <Button onClick={() => go(r.id, 'recipients')}>View recipients</Button>
       </div>
       <div className="rv-line" style={{ marginTop: 15 }}>
-        <div className="rv-who" style={{ gap: 12 }}><Avatar id="ln" size={24} /><span><span className="t">Lan Nguyen approved the audience</span><small>{`Revision ${r.rev}${approval ? `, Jan 15 at ${approval.time} ICT` : ''}`}</small></span></div>
+        <div className="rv-who" style={{ gap: 12 }}><Avatar id="ln" size={24} /><span><span className="t">Lan Nguyễn approved the audience</span><small>{`Revision ${r.rev}${approval ? `, Jan 15 at ${approval.time} ICT` : ''}`}</small></span></div>
         <Icon name="statusDone" />
       </div>
       <Foot style={{ marginTop: 28, paddingTop: 20 }}>

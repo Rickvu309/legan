@@ -35,22 +35,22 @@ export function recipientStats(r: Review) {
 
 const body = (...p: string[]) => p.join('\n\n')
 
-const R1 = body('Hi there,', 'We’re excited to introduce a simpler way to review your team’s tasks. Starting Jan 15, you’ll have a single list for every result. Open Reviews to check the result, make edits or ask for a change.', 'Tuấn')
-const R2 = body('Hi there,', 'Starting Jan 15, you can review every task in one list. Open Reviews to check the result, make edits or ask for a change.', 'Tuấn')
+const R1 = body('Hi there,', 'The 2026 corporate income tax finalisation is due on Mar 31, 2027. This year the rules for deductible expenses and related-party costs changed, so we wrote a short guide to what it means for your company and the documents to prepare. Our team can review your draft return before you file.', 'Tuấn')
+const R2 = body('Hi there,', 'Your 2026 tax finalisation is due Mar 31. Our guide lists the three changes that matter and the documents to prepare. Reply to this email if you want us to review your draft return.', 'Tuấn')
 
 export function seedReviews(): Review[] {
   return [
     {
-      id: 'MKT-1', issue: 'MKT-1', kind: 'email', name: 'Q1 launch email', title: 'Draft the Q1 launch email', creator: 'mv', owner: 'mv', status: 'draft', age: 1,
-      email: { from: 'Tuấn Đỗ', fromAddress: 'tuan@kestrel.example', subject: 'Your Q1 workspace update', to: { audience: true, label: 'Active customers' } },
+      id: 'ADV-1', issue: 'ADV-1', kind: 'email', name: 'Tax alert email', title: 'Draft the client tax alert', creator: 'mv', owner: 'mv', status: 'draft', age: 1,
+      email: { from: 'Tuấn Đỗ', fromAddress: 'tuan@kestrel.example', subject: '2026 tax finalisation: what to prepare by Mar 31', to: { audience: true, label: 'Active clients' } },
       rev: 2,
       revisions: [
         { n: 1, by: 'legan', at: '8:41 AM', body: R1 },
         { n: 2, by: 'legan', at: '8:54 AM', body: R2, prompt: 'Keep the introduction to one sentence.', promptBy: 'mv', promptAt: '8:53 AM' },
       ],
       proposal: null, local: null,
-      brief: { title: 'Q1 launch brief', rev: 3, to: '/document/q1-brief' },
-      audience: { label: 'Active customers', snapshot: 'Jan 15, 8:54 AM ICT', extraUnsub: [], previous: null, removed: [] },
+      brief: { title: 'Tax alert brief', rev: 3, to: '/document/q1-brief' },
+      audience: { label: 'Active clients', snapshot: 'Jan 15, 8:54 AM ICT', extraUnsub: [], previous: null, removed: [] },
       reviewers: [{ person: 'ln', role: 'Audience check', requested: false, decision: null, at: null }],
       feedback: null, log: [], sentAt: null, gmail: 'ok', failed: [], accepted: 0,
     },
@@ -88,24 +88,24 @@ export function seedReviews(): Review[] {
       log: [{ id: 'k1', state: 'ok', title: 'Gmail accepted 1 message', sub: 'CL-14 marked done automatically', time: '3:02 PM' }],
     },
     {
-      id: 'MKT-82', issue: 'MKT-82', kind: 'doc', title: 'Review the launch FAQ', creator: 'ln', owner: 'ln', status: 'ready', age: 12,
+      id: 'ADV-82', issue: 'ADV-82', kind: 'doc', title: 'Review the client FAQ', creator: 'ln', owner: 'ln', status: 'ready', age: 12,
       doc: {
-        name: 'Launch FAQ', rev: 2, requestedAt: 'Jan 18, 9:00 AM ICT',
+        name: 'Client FAQ', rev: 2, requestedAt: 'Jan 18, 9:00 AM ICT',
         sections: [
           { q: 'Where can I find work that needs my approval?', a: 'Open Reviews and choose To review. Created shows your drafts and review requests.' },
           { q: 'Can Legan send an email for me?', a: 'Legan prepares a private draft. You check the message and recipients before you choose Approve and send.' },
           { q: 'What happens if the draft changes?', a: 'If the message or audience changes, earlier approvals expire. Reviewers see the new revision before anything goes out.' },
         ],
-        links: [{ icon: 'project', label: 'Q1 launch', to: '/project/q1-launch' }, { icon: 'docRow', label: 'Q1 launch brief', to: '/document/q1-brief' }],
+        links: [{ icon: 'project', label: 'Tax alert', to: '/project/q1-launch' }, { icon: 'docRow', label: 'Tax alert brief', to: '/document/q1-brief' }],
       },
       reviewers: [{ person: 'mv', role: 'Reviewer', requested: true, decision: null, at: null, note: null }],
       feedback: null, log: [],
     },
     {
-      id: 'MKT-96', issue: null, kind: 'digest', title: 'Prepare the weekly launch digest', creator: 'legan', owner: 'ln', status: 'ready', age: 60,
-      email: { from: 'Lan Nguyen', fromAddress: 'lan@kestrel.example', subject: 'Q1 launch this week', to: { label: 'Marketing', count: '3 members' } },
-      digest: { date: 'Monday, Jan 18', cards: [{ icon: 'project', title: 'Q1 launch', sub: '3 issues linked', to: '/project/q1-launch' }, { icon: 'docRow', title: 'Project update', sub: 'Posted Jan 15 by Lan', to: '/project/q1-launch?tab=updates' }] },
-      rev: 1, revisions: [{ n: 1, by: 'legan', at: '8:00 AM', body: body('Hi team,', 'Gmail accepted all 248 launch emails on Jan 15. Hai will prepare the webinar outline by Jan 19. I’ll share the launch report by Jan 22.', 'Lan') }],
+      id: 'ADV-96', issue: null, kind: 'digest', title: 'Prepare the weekly alert digest', creator: 'legan', owner: 'ln', status: 'ready', age: 60,
+      email: { from: 'Lan Nguyễn', fromAddress: 'lan@kestrel.example', subject: 'Tax alert this week', to: { label: 'Advisory', count: '3 members' } },
+      digest: { date: 'Monday, Jan 18', cards: [{ icon: 'project', title: 'Tax alert', sub: '3 issues linked', to: '/project/q1-launch' }, { icon: 'docRow', title: 'Project update', sub: 'Posted Jan 15 by Lan', to: '/project/q1-launch?tab=updates' }] },
+      rev: 1, revisions: [{ n: 1, by: 'legan', at: '8:00 AM', body: body('Hi team,', 'Gmail accepted all 248 alert emails on Jan 15. Hải will prepare the briefing slides by Jan 19. I’ll share the alert results by Jan 22.', 'Lan') }],
       proposal: null, local: null,
       reviewers: [{ person: 'ln', role: 'Owner', requested: true, decision: null }, { person: 'mv', role: 'Observer', requested: true, decision: null, passive: true }],
       feedback: null, log: [], sentAt: null,

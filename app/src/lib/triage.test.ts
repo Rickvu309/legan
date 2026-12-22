@@ -8,7 +8,7 @@ import type { Issue } from '../../../shared/index.ts'
 
 const teams = [
   { id: 'cl', name: 'Client work', key: 'CL', joined: true },
-  { id: 'mkt', name: 'Marketing', key: 'MKT', joined: true, defaultStatus: 'todo' },
+  { id: 'mkt', name: 'Advisory', key: 'ADV', joined: true, defaultStatus: 'todo' },
 ]
 const channels = {
   email: { status: 'connected', address: 'tuan@in.legan.app', allowedSenders: ['tuan@kestrel.example'], team: null },

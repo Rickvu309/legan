@@ -16,10 +16,10 @@ type Story = StoryObj<typeof meta>
 
 export const IssueHeaderPhone: Story = { ...page('/team/mkt/issues'), name: 'Issue header, phone base, a team list whose issues show three crumbs' }
 export const IssueHeaderPhoneMine: Story = { ...page('/issues'), name: 'Issue header, phone base, my issues whose issues show two crumbs' }
-export const IssueHeaderPhoneDirect: Story = { ...page('/issue/MKT-82'), name: 'Issue header, phone base, an issue opened on its own with its team and its id' }
+export const IssueHeaderPhoneDirect: Story = { ...page('/issue/ADV-82'), name: 'Issue header, phone base, an issue opened on its own with its team and its id' }
 const LONG_TEAM = 'Phòng Kinh doanh và Chăm sóc khách hàng'
 const longTeam = () => update(s => ({ teams: s.teams.map(t => t.id === 'mkt' ? { ...t, name: LONG_TEAM } : t) }))
-export const IssueHeaderPhoneDirectLong: Story = { ...page('/issue/MKT-82', { setup: longTeam }), name: 'Issue header, phone base, an issue opened on its own whose team has a long name' }
+export const IssueHeaderPhoneDirectLong: Story = { ...page('/issue/ADV-82', { setup: longTeam }), name: 'Issue header, phone base, an issue opened on its own whose team has a long name' }
 
 const box = (el: Element) => el.getBoundingClientRect()
 const shownIn = (el: Element | null | undefined): boolean => !!el && el.checkVisibility() && el.getClientRects().length > 0 && box(el).width > 0
@@ -87,7 +87,7 @@ const headerAt = (width: number, { base, row, items }: { base: string; row: stri
   },
 })
 
-const team = { base: 'pages--issue-header-phone', row: 'Review the launch FAQ', items: 3 }
+const team = { base: 'pages--issue-header-phone', row: 'Review the client FAQ', items: 3 }
 const mine = { base: 'pages--issue-header-phone-mine', row: 'Follow up on invoice 1042', items: 2 }
 
 export const IssueHeaderAt320Team = headerAt(320, team)
@@ -115,7 +115,7 @@ function focusTeam(doc: Document) {
   return link
 }
 
-const tipAt = (width: number, { base, row, crumbs, team = 'Marketing', cutName = false }: { base: string; row: string | null; crumbs: number; team?: string; cutName?: boolean }, shows: boolean): Story => ({
+const tipAt = (width: number, { base, row, crumbs, team = 'Advisory', cutName = false }: { base: string; row: string | null; crumbs: number; team?: string; cutName?: boolean }, shows: boolean): Story => ({
   ...inFrame(base, width, 'Issue header team crumb at ' + width + 'px'),
   name: 'Issue header team crumb in a ' + width + 'px window with ' + crumbs + ' crumbs ' + (cutName ? 'and a cut team name ' : '') + (shows ? 'names the team in a tooltip on hover and on focus' : 'shows its name and no tooltip'),
   play: async ({ canvasElement }) => {
@@ -139,7 +139,7 @@ const tipAt = (width: number, { base, row, crumbs, team = 'Marketing', cutName =
   },
 })
 
-const teamList = { base: 'pages--issue-header-phone', row: 'Review the launch FAQ', crumbs: 3 }
+const teamList = { base: 'pages--issue-header-phone', row: 'Review the client FAQ', crumbs: 3 }
 const direct = { base: 'pages--issue-header-phone-direct', row: null, crumbs: 2 }
 
 export const IssueHeaderTeamTipAt390 = tipAt(390, teamList, true)
@@ -178,7 +178,7 @@ const foldedBoxAt = (width: number): Story => ({
     for (const label of ['Issue options', 'Previous issue', 'Next issue']) expect(box(head.querySelector('[aria-label="' + label + '"]')!).right, label + ' stays inside the header').toBeLessThanOrEqual(box(head).right + .5)
     if (wide) {
       focusTeam(doc)
-      await waitFor(() => expect(doc.querySelector('[role=tooltip]')?.textContent).toBe('Marketing'), { timeout: 3000 })
+      await waitFor(() => expect(doc.querySelector('[role=tooltip]')?.textContent).toBe('Advisory'), { timeout: 3000 })
     }
   },
 })
@@ -210,8 +210,8 @@ const snugAt = (width: number, { base, row, label, nameWiderThan }: { base: stri
 
 export const IssueHeaderRecordSnugLongAt390 = snugAt(390, { base: 'pages--issue-header-phone-direct-long', row: null, label: 'a long team name', nameWiderThan: 100.5 })
 export const IssueHeaderRecordSnugShortAt390 = snugAt(390, { base: 'pages--issue-header-phone-direct', row: null, label: 'a short team name' })
-export const IssueHeaderRecordSnugFoldedAt390 = snugAt(390, { base: 'pages--issue-header-phone', row: 'Review the launch FAQ', label: 'a folded team' })
-export const IssueHeaderRecordSnugAt320 = snugAt(320, { base: 'pages--issue-header-phone', row: 'Review the launch FAQ', label: 'a team list' })
+export const IssueHeaderRecordSnugFoldedAt390 = snugAt(390, { base: 'pages--issue-header-phone', row: 'Review the client FAQ', label: 'a folded team' })
+export const IssueHeaderRecordSnugAt320 = snugAt(320, { base: 'pages--issue-header-phone', row: 'Review the client FAQ', label: 'a team list' })
 
 export const IssueHeaderPressedArrowTipAt390: Story = {
   ...inFrame(team.base, 390, 'Issue header arrow held at 390px'),

@@ -37,14 +37,14 @@ export default meta
 
 type Story = StoryObj<typeof meta>
 
-const ID = 'CL-17'
+const ID = 'CL-31'
 const MAIL = 'in_story_mail'
 const CHAT = 'in_story_chat'
 const BRIEF = 'run_story_brief'
 const BUDGET = 'run_story_budget'
 const SESSION = 'ch-' + MAIL
 const DOC = 'doc-' + BRIEF
-const TITLE = 'Q1 launch brief for Northwind'
+const TITLE = 'Tax alert brief for Northwind'
 const at = (h: number, m: number, s = 0) => new Date(2026, 11, 15, h, m, s).toISOString()
 const email = { kind: 'email', from: 'ana@northwind.co', name: 'Ana Ruiz' }
 const telegram = { kind: 'telegram', from: '@anaruiz', name: 'Ana Ruiz' }
@@ -58,7 +58,7 @@ function channelRecords(team: string) {
   return [
     {
       collection: 'issues', id: ID, data: {
-        team, title: TITLE, description: 'Hi Legan,\n\nCan you turn the attached notes into a one-page brief for the Q1 launch? Keep it short, Northwind reads it on the phone.\n\nThanks,\nAna',
+        team, title: TITLE, description: 'Hi Legan,\n\nCan you turn the attached notes into a one-page brief for the client tax alert? Keep it short, Northwind reads it on the phone.\n\nThanks,\nAna',
         status: 'triage', priority: 'none', assignee: null, creator: null, labels: [], project: null, due: null, dueFull: null, dueSort: null, dueDate: null,
         parent: null, subscribed: true, createdAt: at(9, 0), source: { ...email, message: MAIL, at: at(9, 0) },
       },
@@ -170,7 +170,7 @@ const openMenuOf = async (name: string) => {
 }
 
 export const BuildModelPicker: Story = {
-  ...page('/issue/MKT-1'),
+  ...page('/issue/ADV-1'),
   name: 'Build model picker',
   play: async () => {
     const chip = await screen.findByRole('button', { name: 'Build model: Claude Opus' })
@@ -191,17 +191,17 @@ export const BuildModelPicker: Story = {
     expect(actions.queryByRole('menuitemcheckbox')).toBeNull()
     expect(actions.getByRole('menuitem', { name: 'Plan the steps' })).toBeInTheDocument()
     await userEvent.keyboard('{Escape}')
-    navigate('/issue/MKT-82')
+    navigate('/issue/ADV-82')
     expect(await screen.findByRole('button', { name: 'Build model: Claude Opus' })).toBeInTheDocument()
-    navigate('/issue/MKT-1')
+    navigate('/issue/ADV-1')
     expect(await screen.findByRole('button', { name: 'Build model: GPT-5 Codex' })).toBeInTheDocument()
   },
 }
 
-export const BuildModelPickerDark: Story = { ...page('/issue/MKT-1'), name: 'Build model picker, dark', globals: { theme: 'dark' } }
+export const BuildModelPickerDark: Story = { ...page('/issue/ADV-1'), name: 'Build model picker, dark', globals: { theme: 'dark' } }
 
 export const BuildModelNoAgent: Story = {
-  ...page('/issue/MKT-1', { setup: () => update({ computer: emptyComputer() }) }),
+  ...page('/issue/ADV-1', { setup: () => update({ computer: emptyComputer() }) }),
   name: 'Build model with no agent ready',
   play: async () => {
     const models = await openMenuOf('Build model: No agent ready')
@@ -228,13 +228,13 @@ const serverSends = (state: RunEndState, startedAt: string) => {
     ...(last ? [{ id: 'run-story-haiku-end', runId: run.id, at: startedAt, ...last }] : []),
   ]
   update(s => ({ agentSessions: [
-    { id: 'ses-story-haiku', issue: 'MKT-1', title: 'Draft the launch email', agent: 'claude', createdAt: startedAt, sessionId: null, plan: null, runs: [run], activities } as AgentSession,
+    { id: 'ses-story-haiku', issue: 'ADV-1', title: 'Draft the launch email', agent: 'claude', createdAt: startedAt, sessionId: null, plan: null, runs: [run], activities } as AgentSession,
     ...s.agentSessions.filter(x => x.id !== 'ses-story-haiku'),
   ] }))
 }
 
 export const BuildModelKeepsPick: Story = {
-  ...page('/issue/MKT-1'),
+  ...page('/issue/ADV-1'),
   name: 'Build model keeps the pick once the run asks, stops, fails or loses contact',
   play: async () => {
     const models = await openMenuOf('Build model: Claude Opus')
@@ -256,8 +256,8 @@ export const BuildModelKeepsPick: Story = {
 }
 
 const keepsPickStill = (state: RunEndState) => ({
-  ...page('/issue/MKT-1', { setup: () => {
-    update(s => ({ issues: s.issues.map(i => i.id === 'MKT-1' ? { ...i, build: { agent: 'claude', model: 'haiku', at: '2026-12-15T09:00:00.000Z' } } : i) }))
+  ...page('/issue/ADV-1', { setup: () => {
+    update(s => ({ issues: s.issues.map(i => i.id === 'ADV-1' ? { ...i, build: { agent: 'claude', model: 'haiku', at: '2026-12-15T09:00:00.000Z' } } : i) }))
     serverSends(state, '2026-12-15T09:01:00.000Z')
   } }),
 })
@@ -282,7 +282,7 @@ function WithPairing({ Story }: { Story: StoryFn }) {
 const withPairing: Decorator = Story => <WithPairing Story={Story} />
 
 export const BuildModelNoComputer: Story = {
-  ...page('/issue/MKT-1', { setup: () => update({ computer: emptyComputer(), computers: [] }) }),
+  ...page('/issue/ADV-1', { setup: () => update({ computer: emptyComputer(), computers: [] }) }),
   name: 'Build model with no computer opens Add computer',
   decorators: [withPairing],
   play: async () => {
@@ -308,7 +308,7 @@ function AddComputerOpen({ Story }: { Story: StoryFn }) {
 }
 
 export const BuildModelNoComputerOpened: Story = {
-  ...page('/issue/MKT-1', { setup: () => update({ computer: emptyComputer(), computers: [] }) }),
+  ...page('/issue/ADV-1', { setup: () => update({ computer: emptyComputer(), computers: [] }) }),
   name: 'Build model with no computer, Add computer open over the issue',
   decorators: [Story => <AddComputerOpen Story={Story} />, withPairing],
   play: async () => {
@@ -325,7 +325,7 @@ const insideAndClear = (el: Element, area: Element, title: Element) => {
 }
 
 export const BuildSendsInlineKeepsBuildReachable: Story = {
-  ...page('/issue/MKT-1'),
+  ...page('/issue/ADV-1'),
   name: 'With the agent panel open, Build sends leaves Build, its menu and the model chip on the page',
   play: async () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Agent' }))
@@ -361,7 +361,7 @@ const toolsAt = async (width: number) => {
 const titleTop = () => Math.round(box(screen.getByRole('textbox', { name: 'Title' })).top - box(document.querySelector('.iss-page')!).top)
 
 export const IssueToolsFitNarrow: Story = {
-  ...page('/issue/MKT-1'),
+  ...page('/issue/ADV-1'),
   name: 'The issue toolbar fits whole at the room 320px and 390px leave',
   play: async () => {
     await screen.findByRole('button', { name: 'Build model: Claude Opus' })
@@ -397,7 +397,7 @@ export const IssueToolsFitNarrow: Story = {
 }
 
 export const BuildModelWithAgentOpen: Story = {
-  ...page('/issue/MKT-1'),
+  ...page('/issue/ADV-1'),
   name: 'Build model beside Build with the agent panel open',
   play: async () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Agent' }))
@@ -406,8 +406,8 @@ export const BuildModelWithAgentOpen: Story = {
   },
 }
 
-const SESSION_TITLE = 'Draft the Q1 launch email'
-const withIssueSession = () => update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'email' ? { ...x, issue: 'MKT-1' } : x) }))
+const SESSION_TITLE = 'Draft the client tax alert'
+const withIssueSession = () => update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'email' ? { ...x, issue: 'ADV-1' } : x) }))
 
 const expectSessionPanel = async () => {
   const panel = within(await screen.findByRole('complementary', { name: 'Agent' }))
@@ -417,7 +417,7 @@ const expectSessionPanel = async () => {
 }
 
 export const AgentOpensIssueSession: Story = {
-  ...page('/issue/MKT-1', { setup: withIssueSession }),
+  ...page('/issue/ADV-1', { setup: withIssueSession }),
   name: 'Agent opens the issue’s session',
   play: async () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Agent' }))
@@ -426,7 +426,7 @@ export const AgentOpensIssueSession: Story = {
 }
 
 export const BuildOpensIssueSession: Story = {
-  ...page('/issue/MKT-1', { setup: withIssueSession }),
+  ...page('/issue/ADV-1', { setup: withIssueSession }),
   name: 'Open session in place of Build',
   play: async () => {
     expect(screen.queryByRole('button', { name: 'Build' })).toBeNull()
@@ -435,10 +435,10 @@ export const BuildOpensIssueSession: Story = {
   },
 }
 
-export const BuildOpensIssueSessionDark: Story = { ...page('/issue/MKT-1', { setup: withIssueSession }), name: 'Open session in place of Build, dark', globals: { theme: 'dark' } }
+export const BuildOpensIssueSessionDark: Story = { ...page('/issue/ADV-1', { setup: withIssueSession }), name: 'Open session in place of Build, dark', globals: { theme: 'dark' } }
 
 export const AgentWithoutSession: Story = {
-  ...page('/issue/MKT-1'),
+  ...page('/issue/ADV-1'),
   name: 'Agent on an issue with no session',
   play: async () => {
     expect(await screen.findByRole('button', { name: 'Build' })).toBeInTheDocument()
@@ -452,7 +452,7 @@ const FOLLOW_NAME = /^(un)?(subscribe|follow)\b/i
 const followControls = () => [...screen.queryAllByRole('button', { name: FOLLOW_NAME }), ...screen.queryAllByRole('menuitem', { name: FOLLOW_NAME })]
 
 export const OneFollowControl: Story = {
-  ...page('/issue/MKT-1'),
+  ...page('/issue/ADV-1'),
   name: 'One follow control',
   play: async () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Issue options' }))
@@ -501,7 +501,7 @@ export const IssueNotFoundDark: Story = { ...page('/issue/ZZZ-999'), name: 'Issu
 const WORK_DOCS = { team: 'mkt', draft: false, owner: null, pinned: false, createdBy: 'legan', updatedAt: '2026-12-16T09:40:00.000Z', updatedBy: 'legan', body: [] }
 const withWorkDocs = () => update(s => ({ computers: [{ id: 'mach-story', name: 'Studio Mac', status: 'online', agents: [{ id: 'claude', version: '2.1.4', model: 'sonnet' }] } as Computer], documents: [
   { ...WORK_DOCS, id: 'summary-report', title: 'Summary report', project: 'q1-launch', issue: null },
-  { ...WORK_DOCS, id: 'deck-notes', title: 'Deck notes', project: null, issue: 'MKT-87' },
+  { ...WORK_DOCS, id: 'deck-notes', title: 'Deck notes', project: null, issue: 'ADV-87' },
   { ...WORK_DOCS, id: 'webinar-plan', title: 'Webinar plan', project: 'q1-webinar', issue: null },
   ...s.documents,
 ] }))
@@ -521,11 +521,11 @@ const expectWorkSources = async (issueId: string) => {
 }
 
 export const BuildSendsWorkDocuments: Story = {
-  ...page('/issue/MKT-87', { setup: withWorkDocs }),
+  ...page('/issue/ADV-87', { setup: withWorkDocs }),
   name: 'Build sends the work item and project documents',
   play: async () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Build' }))
-    await expectWorkSources('MKT-87')
+    await expectWorkSources('ADV-87')
   },
 }
 
@@ -536,14 +536,14 @@ const BUILD_FILES = [
 const withBuildInputs = () => update(s => ({
   computers: [{ id: 'mach-story', name: 'Studio Mac', status: 'online', agents: [{ id: 'claude', version: '2.1.4', model: 'sonnet' }] } as Computer],
   projects: [...s.projects, { ...s.projects.find(p => p.id === 'q1-launch'), id: 'story-report', name: 'Launch report', resources: ['doc-story-voice'] } as Project],
-  issues: s.issues.map(i => i.id === 'MKT-87' ? { ...i, project: 'story-report', files: BUILD_FILES } : i),
+  issues: s.issues.map(i => i.id === 'ADV-87' ? { ...i, project: 'story-report', files: BUILD_FILES } : i),
   documents: [
-    { ...WORK_DOCS, id: 'doc-story-outline', title: 'Report outline', project: null, issue: 'MKT-87' },
-    { ...WORK_DOCS, id: 'doc-story-voice', title: 'Brand voice guide', project: null, issue: null },
+    { ...WORK_DOCS, id: 'doc-story-outline', title: 'Report outline', project: null, issue: 'ADV-87' },
+    { ...WORK_DOCS, id: 'doc-story-voice', title: 'House style guide', project: null, issue: null },
     ...s.documents,
   ],
 }))
-const BUILD_LIST = ['MKT-87', 'Report outline', 'Brand voice guide', '2 files']
+const BUILD_LIST = ['ADV-87', 'Report outline', 'House style guide', '2 files']
 const BUILD_FILE_NAMES = ['report-data.csv', 'venue-quote.pdf']
 const listed = async (name: string) => {
   const group = await screen.findByRole('group', { name })
@@ -554,7 +554,7 @@ const listed = async (name: string) => {
   await userEvent.keyboard('{Escape}')
   return { names: [...names].sort(), files: [...files].sort() }
 }
-const BUILT = { sessionId: 'ses-story-build', issueId: 'MKT-87', title: 'Share the launch report', sources: ['doc-story-outline', 'doc-story-voice'], files: BUILD_FILES.map(f => ({ fileId: f.fileId })) }
+const BUILT = { sessionId: 'ses-story-build', issueId: 'ADV-87', title: 'Share the alert results', sources: ['doc-story-outline', 'doc-story-voice'], files: BUILD_FILES.map(f => ({ fileId: f.fileId })) }
 const serverRecords = (sources = BUILT.sources) => update(s => {
   const run = { id: 'run-story-build', state: 'done', agent: 'claude', startedAt: at(9, 0), endedAt: at(9, 2) }
   const names = new Map(BUILD_FILES.map(f => [f.fileId, f.name]))
@@ -566,20 +566,20 @@ const serverRecords = (sources = BUILT.sources) => update(s => {
 })
 
 export const BuildListsInputs: Story = {
-  ...page('/issue/MKT-87', { setup: withBuildInputs }),
+  ...page('/issue/ADV-87', { setup: withBuildInputs }),
   name: 'Before Build, the issue lists what Legan will get',
   play: async () => {
     expect(await listed('Build sends')).toEqual({ names: [...BUILD_LIST].sort(), files: BUILD_FILE_NAMES })
     expect(screen.queryByText(/Couldn’t read/)).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Build' }))
-    await waitFor(() => expect(getState().agentSessions.find(x => x.issue === 'MKT-87')).toBeTruthy())
-    expect([...getState().agentSessions.find(x => x.issue === 'MKT-87')!.sources!].sort()).toEqual([...BUILT.sources].sort())
+    await waitFor(() => expect(getState().agentSessions.find(x => x.issue === 'ADV-87')).toBeTruthy())
+    expect([...getState().agentSessions.find(x => x.issue === 'ADV-87')!.sources!].sort()).toEqual([...BUILT.sources].sort())
     await waitFor(() => expect(screen.queryByRole('group', { name: 'Build sends' })).toBeNull())
   },
 }
 
 export const SentWithMatchesBuildList: Story = {
-  ...page('/issue/MKT-87', { setup: () => { withBuildInputs(); serverRecords() } }),
+  ...page('/issue/ADV-87', { setup: () => { withBuildInputs(); serverRecords() } }),
   name: 'After Build, Sent with names what the list before Build named',
   play: async () => {
     expect(await listed('Sent with')).toEqual({ names: [...BUILD_LIST].sort(), files: BUILD_FILE_NAMES })
@@ -590,20 +590,20 @@ export const SentWithMatchesBuildList: Story = {
 
 const LONG_TITLES = [
   'Northwind launch report outline with every section, owner and due date',
-  'Brand voice guide for partner newsletters and the spring webinar series',
+  'House style guide for partner newsletters and the spring webinar series',
   'Customer interview notes from the December research sprint',
   'Pricing page copy, second draft with legal comments',
   'Regional launch timeline for the APAC and EMEA offices',
 ]
 const OUTLINE_LONG = LONG_TITLES[0] + ', with the appendix'
 const SEVEN_IDS = ['doc-story-long-0', 'doc-story-long-1', 'doc-story-long-2', 'doc-story-long-3', 'doc-story-long-4', 'doc-story-outline', 'doc-story-voice']
-const SEVEN_TITLES = [...LONG_TITLES, OUTLINE_LONG, 'Brand voice guide']
+const SEVEN_TITLES = [...LONG_TITLES, OUTLINE_LONG, 'House style guide']
 const withManyInputs = () => {
   withBuildInputs()
   update(s => ({
     projects: s.projects.map(p => p.id === 'story-report' ? { ...p, resources: ['doc-story-voice', 'doc-story-long-0', 'doc-story-long-1', 'doc-story-long-2'] } : p),
     documents: [
-      ...LONG_TITLES.map((title, n) => ({ ...WORK_DOCS, id: 'doc-story-long-' + n, title, project: null, issue: n > 2 ? 'MKT-87' : null })),
+      ...LONG_TITLES.map((title, n) => ({ ...WORK_DOCS, id: 'doc-story-long-' + n, title, project: null, issue: n > 2 ? 'ADV-87' : null })),
       ...s.documents.map(d => d.id === 'doc-story-outline' ? { ...d, title: OUTLINE_LONG } : d),
     ],
   }))
@@ -625,7 +625,7 @@ const expectCapped = async (name: string) => {
 }
 
 export const BuildListsManyInputs: Story = {
-  ...page('/issue/MKT-87', { setup: withManyInputs }),
+  ...page('/issue/ADV-87', { setup: withManyInputs }),
   name: 'Build sends shows three documents and folds the rest into +4',
   play: async () => {
     const group = await expectCapped('Build sends')
@@ -651,33 +651,33 @@ export const BuildListsManyInputs: Story = {
 }
 
 export const SentWithCapsDocuments: Story = {
-  ...page('/issue/MKT-87', { setup: () => { withManyInputs(); serverRecords(SEVEN_IDS) } }),
+  ...page('/issue/ADV-87', { setup: () => { withManyInputs(); serverRecords(SEVEN_IDS) } }),
   name: 'Sent with shows three documents and folds the rest into +4, as Build sends does',
   play: async () => {
     await expectCapped('Sent with')
   },
 }
 
-export const BuildListsManyInputsStill: Story = { ...page('/issue/MKT-87', { setup: withManyInputs }), name: 'Build sends with seven documents, still' }
-export const BuildListsManyInputsStillDark: Story = { ...page('/issue/MKT-87', { setup: withManyInputs }), name: 'Build sends with seven documents, still, dark', globals: { theme: 'dark' } }
+export const BuildListsManyInputsStill: Story = { ...page('/issue/ADV-87', { setup: withManyInputs }), name: 'Build sends with seven documents, still' }
+export const BuildListsManyInputsStillDark: Story = { ...page('/issue/ADV-87', { setup: withManyInputs }), name: 'Build sends with seven documents, still, dark', globals: { theme: 'dark' } }
 
-const buildListStill = { ...page('/issue/MKT-87', { setup: withBuildInputs }) }
+const buildListStill = { ...page('/issue/ADV-87', { setup: withBuildInputs }) }
 export const BuildListsInputsStill: Story = { ...buildListStill, name: 'Build lists what Legan will get, still' }
 export const BuildListsInputsStillDark: Story = { ...buildListStill, name: 'Build lists what Legan will get, still, dark', globals: { theme: 'dark' } }
 
 export const ReplySendsWorkDocuments: Story = {
-  ...page('/issue/MKT-87', { setup: withWorkDocs }),
+  ...page('/issue/ADV-87', { setup: withWorkDocs }),
   name: 'Asking Legan in Activity sends the work item and project documents',
   play: async () => {
     const box = await screen.findByRole('textbox', { name: /comment|reply/i })
     await userEvent.type(box, '@legan make the deck from the report')
     await userEvent.keyboard('{Escape}')
     await userEvent.click(screen.getByRole('button', { name: 'Comment' }))
-    await expectWorkSources('MKT-87')
+    await expectWorkSources('ADV-87')
   },
 }
 export const ToastClearsAgentPanel: Story = {
-  ...page('/issue/MKT-1'),
+  ...page('/issue/ADV-1'),
   name: 'A toast clears the agent panel',
   play: async () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Agent' }))
@@ -697,9 +697,9 @@ export const ToastClearsAgentPanel: Story = {
 }
 
 const panelWithToast = () => {
-  update({ agentPanel: { key: 'toast-story', path: '/issue/MKT-1', issue: 'MKT-1' } })
+  update({ agentPanel: { key: 'toast-story', path: '/issue/ADV-1', issue: 'ADV-1' } })
   setTimeout(() => toast('VER-1 created', { action: 'View', duration: 600000 }), 400)
-  return '/issue/MKT-1'
+  return '/issue/ADV-1'
 }
 
 const toastBox = (text: Element) => getComputedStyle(text.closest('.toast')!)
@@ -708,21 +708,21 @@ const toastSettles = async () => {
   await waitFor(() => expect([toastBox(text).opacity, toastBox(text).transform]).toEqual(['1', 'none']), { timeout: 3000 })
 }
 
-export const ToastInsideAgentPanel: Story = { ...page('/issue/MKT-1', { setup: panelWithToast }), name: 'A toast sits inside the agent panel', play: toastSettles }
-export const ToastInsideAgentPanelDark: Story = { ...page('/issue/MKT-1', { setup: panelWithToast }), name: 'A toast sits inside the agent panel, dark', globals: { theme: 'dark' }, play: toastSettles }
+export const ToastInsideAgentPanel: Story = { ...page('/issue/ADV-1', { setup: panelWithToast }), name: 'A toast sits inside the agent panel', play: toastSettles }
+export const ToastInsideAgentPanelDark: Story = { ...page('/issue/ADV-1', { setup: panelWithToast }), name: 'A toast sits inside the agent panel, dark', globals: { theme: 'dark' }, play: toastSettles }
 
 const ISSUE_FILES = [
   { fileId: 'file_story_notes', name: 'meeting-notes.txt', size: 2048, text: 'ok', lineCount: 40, truncated: false },
   { fileId: 'file_story_broken', name: 'broken.docx', size: 18432, text: 'failed', lineCount: 0, truncated: false },
   { fileId: 'file_story_big', name: 'customer-export.csv', size: 9437184, text: 'ok', lineCount: 20000, truncated: true },
   { fileId: 'file_story_scan', name: 'signed-contract.pdf', size: 524288, text: 'none', lineCount: 0, truncated: false },
-  { fileId: 'file_story_long', name: 'Q1 launch budget with every line item for Northwind and the webinar, final version.xlsx', size: 40960, text: 'ok', lineCount: 120, truncated: false },
+  { fileId: 'file_story_long', name: 'Tax alert budget with every line item for Northwind and the webinar, final version.xlsx', size: 40960, text: 'ok', lineCount: 120, truncated: false },
 ]
-const withIssueFiles = (files: IssueFile[]) => () => update(s => ({ issues: s.issues.map(i => i.id === 'MKT-1' ? { ...i, files } : i) }))
+const withIssueFiles = (files: IssueFile[]) => () => update(s => ({ issues: s.issues.map(i => i.id === 'ADV-1' ? { ...i, files } : i) }))
 const fileRow = (name: string) => screen.findByRole('button', { name: new RegExp('^' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '( |$)') })
 
 export const IssueFiles: Story = {
-  ...page('/issue/MKT-1', { setup: withIssueFiles(ISSUE_FILES) }),
+  ...page('/issue/ADV-1', { setup: withIssueFiles(ISSUE_FILES) }),
   name: 'Files on a work item',
   play: async () => {
     for (const file of ISSUE_FILES) {
@@ -756,10 +756,10 @@ export const IssueFiles: Story = {
   },
 }
 
-export const IssueFilesDark: Story = { ...page('/issue/MKT-1', { setup: withIssueFiles(ISSUE_FILES) }), name: 'Files on a work item, dark', globals: { theme: 'dark' } }
+export const IssueFilesDark: Story = { ...page('/issue/ADV-1', { setup: withIssueFiles(ISSUE_FILES) }), name: 'Files on a work item, dark', globals: { theme: 'dark' } }
 
 export const IssueOneFile: Story = {
-  ...page('/issue/MKT-1', { setup: withIssueFiles(ISSUE_FILES.slice(1, 2)) }),
+  ...page('/issue/ADV-1', { setup: withIssueFiles(ISSUE_FILES.slice(1, 2)) }),
   name: 'One unreadable file on a work item',
   play: async () => {
     const row = await fileRow('broken.docx')
@@ -775,7 +775,7 @@ const SIZELESS = [
 ]
 
 export const IssueFilesWithoutSize: Story = {
-  ...page('/issue/MKT-1', { setup: withIssueFiles(SIZELESS as IssueFile[]) }),
+  ...page('/issue/ADV-1', { setup: withIssueFiles(SIZELESS as IssueFile[]) }),
   name: 'Files on a work item with no size',
   play: async ({ canvasElement }) => {
     const live = await fileRow('live-desc.csv')
@@ -860,26 +860,26 @@ export const UnsentChannelMessageNoComputer: Story = {
 
 const issueRecord = (id: string) => getState().issues.find(i => i.id === id)
 const withHaikuRun = () => update(s => ({ agentSessions: [{
-  id: 'ses-haiku', issue: 'MKT-82', document: null, project: 'q1-launch', title: 'Review the launch FAQ', creator: s.session.me, createdAt: '2026-12-16T09:00:00.000Z',
-  agent: 'claude', sessionId: null, plan: null, folder: 'MKT-82-haiku',
+  id: 'ses-haiku', issue: 'ADV-82', document: null, project: 'q1-launch', title: 'Review the client FAQ', creator: s.session.me, createdAt: '2026-12-16T09:00:00.000Z',
+  agent: 'claude', sessionId: null, plan: null, folder: 'ADV-82-haiku',
   activities: [{ id: 'act-haiku', runId: 'run-haiku', at: '2026-12-16T09:04:00.000Z', type: 'response', body: 'The FAQ answers all twelve questions from the launch brief.' }],
   runs: [{ id: 'run-haiku', state: 'done', agent: 'claude', model: 'haiku', startedAt: '2026-12-16T09:00:05.000Z', endedAt: '2026-12-16T09:04:00.000Z' }],
 }, ...s.agentSessions] }))
 
 export const BuildPickIsKept: Story = {
-  ...page('/issue/MKT-82'),
+  ...page('/issue/ADV-82'),
   name: 'A Build model pick is kept on the work item',
   play: async () => {
     const models = await openMenuOf('Build model: Claude Opus')
     await userEvent.click(models.getByRole('menuitemradio', { name: 'Claude Haiku' }))
-    await waitFor(() => expect(issueRecord('MKT-82')!.build).toEqual(expect.objectContaining({ agent: 'claude', model: 'haiku' })))
+    await waitFor(() => expect(issueRecord('ADV-82')!.build).toEqual(expect.objectContaining({ agent: 'claude', model: 'haiku' })))
     expect((getState() as AppState & { buildPicks?: unknown }).buildPicks).toBeUndefined()
     expect(await screen.findByRole('button', { name: 'Build model: Claude Haiku' })).toBeInTheDocument()
   },
 }
 
 export const BuildChipShowsRunModel: Story = {
-  ...page('/issue/MKT-82', { setup: withHaikuRun }),
+  ...page('/issue/ADV-82', { setup: withHaikuRun }),
   name: 'The Build model chip shows the model the last run used',
   play: async () => {
     expect(await screen.findByRole('button', { name: 'Build model: Claude Haiku' })).toBeInTheDocument()
@@ -922,7 +922,7 @@ export const ChannelReplies: Story = {
 }
 export const ChannelRepliesDark: Story = { ...page('/issue', { setup: withDeliveries }), name: 'What happened to each reply on a channel, dark', globals: { theme: 'dark' } }
 
-export const IssueToolbarPhone: Story = { ...page('/issue/MKT-1'), name: 'Issue toolbar, phone base' }
+export const IssueToolbarPhone: Story = { ...page('/issue/ADV-1'), name: 'Issue toolbar, phone base' }
 
 const shownIn = (el: Element | null | undefined): boolean => !!el && el.checkVisibility() && el.getClientRects().length > 0
 
@@ -970,7 +970,7 @@ export const IssueToolbarAt390 = toolbarAt(390)
 export const IssueToolbarAt320 = toolbarAt(320)
 
 export const IssueToolbarWide: Story = {
-  ...page('/issue/MKT-1'),
+  ...page('/issue/ADV-1'),
   name: 'Issue toolbar at full width shows every label',
   play: async () => {
     const tools = await waitFor(() => {
@@ -1008,11 +1008,11 @@ const MANY_LABELS = ([
 
 const withLabels = (ids: string[]) => () => update(s => ({
   labels: [...s.labels, ...MANY_LABELS],
-  issues: s.issues.map(i => i.id === 'MKT-1' ? { ...i, labels: ids } : i),
+  issues: s.issues.map(i => i.id === 'ADV-1' ? { ...i, labels: ids } : i),
 }))
 
-export const IssueTwelveLabels: Story = { ...page('/issue/MKT-1', { setup: withLabels(MANY_LABELS.map(l => l.id)) }), name: 'A work item with twelve labels' }
-export const IssueThreeLabels: Story = { ...page('/issue/MKT-1', { setup: withLabels(['email', 'audience', 'invoice']) }), name: 'A work item with three labels' }
+export const IssueTwelveLabels: Story = { ...page('/issue/ADV-1', { setup: withLabels(MANY_LABELS.map(l => l.id)) }), name: 'A work item with twelve labels' }
+export const IssueThreeLabels: Story = { ...page('/issue/ADV-1', { setup: withLabels(['email', 'audience', 'invoice']) }), name: 'A work item with three labels' }
 
 const labelsIn = async (canvasElement: HTMLElement, id: string) => {
   const { frame, doc } = await frameReady(canvasElement, id, (found: Document) => found.querySelectorAll('.iss-inline .iss-label').length > 0 && !!found.querySelector('.iss-desc'))
@@ -1076,11 +1076,11 @@ const LONG_LINKS = [
 ]
 
 const withLongLinks = () => update(s => ({
-  documents: [...s.documents, ...LONG_LINKS.map((title, n) => ({ ...WORK_DOCS, id: 'doc-story-link-' + n, title, project: null, issue: 'MKT-1' }))],
-  issues: s.issues.map(i => i.id === 'MKT-1' ? { ...i, links: ['Q1 launch brief', ...LONG_LINKS] } : i),
+  documents: [...s.documents, ...LONG_LINKS.map((title, n) => ({ ...WORK_DOCS, id: 'doc-story-link-' + n, title, project: null, issue: 'ADV-1' }))],
+  issues: s.issues.map(i => i.id === 'ADV-1' ? { ...i, links: ['Tax alert brief', ...LONG_LINKS] } : i),
 }))
 
-export const IssueLongLinks: Story = { ...page('/issue/MKT-1', { setup: withLongLinks }), name: 'A work item linking documents with long names' }
+export const IssueLongLinks: Story = { ...page('/issue/ADV-1', { setup: withLongLinks }), name: 'A work item linking documents with long names' }
 
 const tipOf = (doc: Document) => doc.querySelector('[role=tooltip]')?.textContent ?? null
 const hoverChip = (doc: Document, chip: Element) => {
@@ -1119,7 +1119,7 @@ export const IssueLongLinksAt320: Story = {
       expect([style.textOverflow, style.overflow]).toEqual(['ellipsis', 'hidden'])
       expect(text.scrollWidth, 'the long name is cut short').toBeGreaterThan(text.clientWidth)
     }
-    const short = chips.find(el => el.textContent.includes('Q1 launch brief'))!
+    const short = chips.find(el => el.textContent.includes('Tax alert brief'))!
     expect(short.scrollWidth, 'a short name is whole').toBeLessThanOrEqual(short.clientWidth)
     const cut = chips.find(el => el.textContent.includes(LONG_LINKS[0]!))!
     hoverChip(doc, cut)
@@ -1153,9 +1153,9 @@ export const IssueLongLinksWhole: Story = {
 
 const LONG_SUB = 'Kiểm tra lại số liệu doanh thu khu vực Đông Nam Á và đối chiếu với hoá đơn đã gửi cho khách hàng doanh nghiệp trong quý IV'
 
-const withLongSub = () => update(s => ({ issues: s.issues.map(i => i.id === 'MKT-92' ? { ...i, title: LONG_SUB } : i) }))
+const withLongSub = () => update(s => ({ issues: s.issues.map(i => i.id === 'ADV-92' ? { ...i, title: LONG_SUB } : i) }))
 
-export const IssueLongSubIssue: Story = { ...page('/issue/MKT-1', { setup: withLongSub }), name: 'A sub-issue with a long title' }
+export const IssueLongSubIssue: Story = { ...page('/issue/ADV-1', { setup: withLongSub }), name: 'A sub-issue with a long title' }
 
 const subSpacing = (doc: Document) => {
   const row = [...doc.querySelectorAll('.iss-sub')].find(el => el.textContent.includes(LONG_SUB.slice(0, 20)))!
@@ -1171,7 +1171,7 @@ const checkSubSpacing = (spacing: ReturnType<typeof subSpacing>) => {
 }
 
 export const IssueLongSubIssueGap: Story = {
-  ...page('/issue/MKT-1', { setup: withLongSub }),
+  ...page('/issue/ADV-1', { setup: withLongSub }),
   name: 'A long sub-issue title stops 8px before its avatar and keeps 12px after its status',
   play: async () => {
     await screen.findByText(LONG_SUB)
@@ -1195,8 +1195,8 @@ const withLongActivity = () => update(s => ({
   people: [...s.people, { id: 'wc-long', name: LONG_PERSON, first: 'Thảo', initials: 'NW', color: '#68628B', email: 'thao@northwind.example', title: 'Kế toán trưởng', role: 'Member', teams: ['mkt'], online: false } as Person],
   activity: {
     ...s.activity,
-    'MKT-1': [
-      ...(s.activity['MKT-1'] || []),
+    'ADV-1': [
+      ...(s.activity['ADV-1'] || []),
       { id: 'wc-e1', kind: 'event', who: 'wc-long', text: 'đã liên kết tài liệu ' + LONG_FILE, time: 'Mar 1, 2024' },
       { id: 'wc-c1', kind: 'comment', who: 'wc-long', text: 'Đoạn 99: số liệu đã đối chiếu xong.', time: 'Mar 2, 2024' },
     ],
@@ -1206,11 +1206,11 @@ const withLongActivity = () => update(s => ({
 const DATED_CODE = 'BIENBANDOICHIEUQ4NORTHWIND24'
 const withDatedActivity = () => {
   withLongActivity()
-  update(s => ({ activity: { ...s.activity, 'MKT-1': [...s.activity['MKT-1']!, { id: 'wc-e2', kind: 'event', who: 'wc-long', text: 'đã gửi biên bản ' + DATED_CODE, time: 'Mar 3, 2024' }] } }))
+  update(s => ({ activity: { ...s.activity, 'ADV-1': [...s.activity['ADV-1']!, { id: 'wc-e2', kind: 'event', who: 'wc-long', text: 'đã gửi biên bản ' + DATED_CODE, time: 'Mar 3, 2024' }] } }))
 }
 
 export const IssueLongActivityDated: Story = {
-  ...page('/issue/MKT-1', { setup: withDatedActivity }),
+  ...page('/issue/ADV-1', { setup: withDatedActivity }),
   name: 'Activity whose last event ends in a long code, so its date has no room beside it',
   play: async () => {
     const event = await waitFor(() => {
@@ -1223,7 +1223,7 @@ export const IssueLongActivityDated: Story = {
 }
 
 export const IssueLongActivity: Story = {
-  ...page('/issue/MKT-1', { setup: withLongActivity }),
+  ...page('/issue/ADV-1', { setup: withLongActivity }),
   name: 'Activity from a person with a long name about a long file',
   play: async () => {
     const card = await waitFor(() => {
@@ -1325,7 +1325,7 @@ export const IssueLongActivityGlyphAt320: Story = {
 }
 
 export const IssueComposerPlaceholder: Story = {
-  ...page('/issue/MKT-1'),
+  ...page('/issue/ADV-1'),
   name: 'Issue comment box, scrolled into view',
   play: async () => {
     const composer = await waitFor(() => {
@@ -1437,7 +1437,7 @@ export const IssueLongActivityDateAt390: Story = {
 }
 
 export const IssueCommentDraft: Story = {
-  ...page('/issue/MKT-1'),
+  ...page('/issue/ADV-1'),
   name: 'A comment reply links its draft and the compare view',
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(canvasElement.querySelector('.rp-draft')).toBeTruthy())
@@ -1460,7 +1460,7 @@ const draftLinkWhole = (width: number, oneLine: boolean | null): Story => ({
     await waitFor(() => {
       const draft = doc.querySelector('.rp-draft')!
       const [name, compare] = [...draft.querySelectorAll('a')] as [HTMLAnchorElement, HTMLAnchorElement]
-      expect(name.textContent).toBe('Q1 launch email, revision 2')
+      expect(name.textContent).toBe('Tax alert email, revision 2')
       expect(compare.textContent).toBe('Compare edits')
       expect(getComputedStyle(name).textOverflow, 'the name has no ellipsis').not.toBe('ellipsis')
       expect(name.scrollWidth, 'the name shows whole').toBeLessThanOrEqual(name.clientWidth || name.scrollWidth)
@@ -1494,13 +1494,13 @@ export const IssueCommentDraftAt1440 = draftLinkWhole(1440, true)
 const LONG_ASSIGNEE = 'Nguyễn Thị Phương Thảo Trần-Hoàng (thao.tranhoang.ketoan@northwind-industries.example)'
 const withLongAssignee = () => update(s => ({
   people: [...s.people, { id: 'wc-assignee', name: LONG_ASSIGNEE, first: 'Thảo', initials: 'NT', color: '#5B7F6A', email: 'thao.tranhoang.ketoan@northwind-industries.example', title: 'Kế toán', role: 'Member', teams: ['mkt'], online: false } as Person],
-  issues: s.issues.map(i => i.id === 'MKT-1' ? { ...i, assignee: 'wc-assignee' } : i),
+  issues: s.issues.map(i => i.id === 'ADV-1' ? { ...i, assignee: 'wc-assignee' } : i),
 }))
 
-export const IssueLongAssignee: Story = { ...page('/issue/MKT-1', { setup: withLongAssignee }), name: 'A work item assigned to someone with a long name' }
+export const IssueLongAssignee: Story = { ...page('/issue/ADV-1', { setup: withLongAssignee }), name: 'A work item assigned to someone with a long name' }
 
 export const IssueLongAssigneeHover: Story = {
-  ...page('/issue/MKT-1', { setup: withLongAssignee }),
+  ...page('/issue/ADV-1', { setup: withLongAssignee }),
   name: 'A work item assigned to someone with a long name, with the pointer on the assignee chip',
   play: async () => {
     const find = () => waitFor(() => {

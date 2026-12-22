@@ -22,13 +22,13 @@ test('the Work composer pick is the default when the item has no runs', () => {
 
 test("an issue's runs decide over the Work pick", () => {
   const issueSession = session({ model: 'opus' })
-  assert.deepEqual(runModel({ target, agentIds: both, issue: { id: 'MKT-1' }, issueSession, pick: { agent: 'claude', model: 'haiku' } }), { agent: 'claude', model: 'opus', from: 'issue' })
+  assert.deepEqual(runModel({ target, agentIds: both, issue: { id: 'ADV-1' }, issueSession, pick: { agent: 'claude', model: 'haiku' } }), { agent: 'claude', model: 'opus', from: 'issue' })
 })
 
 test("an issue's build pick made after its last run wins, an older one does not", () => {
   const issueSession = session({}, { model: 'claude-opus-4' })
-  const newer = { id: 'MKT-1', build: { agent: 'claude', model: 'haiku', at: '2026-12-18T11:00:00Z' } }
-  const older = { id: 'MKT-1', build: { agent: 'claude', model: 'haiku', at: '2026-12-18T09:00:00Z' } }
+  const newer = { id: 'ADV-1', build: { agent: 'claude', model: 'haiku', at: '2026-12-18T11:00:00Z' } }
+  const older = { id: 'ADV-1', build: { agent: 'claude', model: 'haiku', at: '2026-12-18T09:00:00Z' } }
   assert.equal(runModel({ target, agentIds: both, issue: newer, issueSession }).model, 'haiku')
   assert.equal(runModel({ target, agentIds: both, issue: older, issueSession }).model, 'opus')
 })

@@ -50,7 +50,7 @@ const changedTwice = withThreads(() => [thread('ses-first', 'Write the Q4 revenu
 const withIssue = withThreads(() => [], { issue: true })
 
 const withNoWork = withThreads(() => [])
-const LONG_ISSUE = 'Draft the Q1 launch email for every active customer in the north and south regions'
+const LONG_ISSUE = 'Draft the client tax alert for every active customer in the north and south regions'
 const longTitles = () => {
   const path = withThreads(first => [thread('ses-long', 'Rewrite the Q4 revenue report with the kiosk numbers from every pilot city and the new rent table', 30, { issue: first })])()
   update(s => ({ issues: s.issues.map((i, n) => n === 0 ? { ...i, title: LONG_ISSUE } : i) }))
@@ -191,7 +191,7 @@ export const DeckWorkChatLongTitle: Story = {
     await waitFor(() => expect(canvasElement.querySelector('.ws-doc-chips')).not.toBeNull())
     const chips = deckChips(canvasElement)
     const chip = await chips.findByRole('link', { name: /regional partners/ })
-    const project = chips.getByRole('button', { name: /Q1 launch/ })
+    const project = chips.getByRole('button', { name: /Tax alert/ })
     await expect(sharesRow(chip, project)).toBe(true)
     await expect(chip.getBoundingClientRect().width).toBeLessThanOrEqual(321)
     const cut = chip.querySelector('.ws-chip-cut')!
@@ -286,7 +286,7 @@ export const DeckHeadWholeChipNoTooltip: Story = {
         const label = chip.querySelector('.ws-chip-cut')
         if (label) await expect(isCut(label), `${chip.textContent} is whole at 1440px`).toBe(false)
       }
-      const project = deckChips(canvasElement).getByRole('button', { name: /Q1 launch/ })
+      const project = deckChips(canvasElement).getByRole('button', { name: /Tax alert/ })
       await tabFrom(canvasElement.querySelector<HTMLElement>('.dk-title')!, project)
       await nextFrame()
       await expect(screen.queryByRole('tooltip')).toBeNull()

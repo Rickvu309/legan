@@ -24,7 +24,7 @@ const PATHS = {
   projects: ['/team/mkt/projects'],
   document: ['/document/doc-run-1', withDocs],
   deck: ['/document/deck-run-1', withDocs],
-  issue: ['/issue/MKT-82'],
+  issue: ['/issue/ADV-82'],
 } satisfies Record<string, PagePath>
 const base = ([path, setup]: PagePath, name: string): Story => ({ ...page(path, setup ? { setup } : {}), name })
 export const CrumbFitProject = base(PATHS.project, 'Crumb fit base, a project')

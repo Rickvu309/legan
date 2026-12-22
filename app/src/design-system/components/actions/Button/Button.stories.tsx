@@ -37,7 +37,7 @@ const meta = {
     icon: { control: 'text', description: 'Icon name shown before the label.' },
     kbd: { control: 'text', description: 'Keyboard shortcut shown after the label.' },
     href: { control: 'text', description: 'Use a link for navigation.' },
-    to: { control: 'text', description: 'App route such as /issue/MKT-1, resolved through routeHref. href wins when both are set.' },
+    to: { control: 'text', description: 'App route such as /issue/ADV-1, resolved through routeHref. href wins when both are set.' },
     loading: { control: 'boolean', description: 'Shows a spinner and prevents repeated activation.' },
     disabled: { control: 'boolean', description: 'Dims the button and ignores clicks.' },
     onClick: { description: 'Called on click.' },
@@ -98,7 +98,7 @@ export const Danger: Story = {
     await userEvent.click(c.getByRole('button', { name: 'Delete' }))
     await expect(c.getByRole('status')).toHaveTextContent('Brief deleted')
     await userEvent.click(c.getByRole('button', { name: 'Undo' }))
-    await expect(c.getByRole('status')).toHaveTextContent('Q1 launch brief')
+    await expect(c.getByRole('status')).toHaveTextContent('Tax alert brief')
   },
 }
 export const WithShortcut: Story = {

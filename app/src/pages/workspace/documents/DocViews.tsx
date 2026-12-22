@@ -62,6 +62,8 @@ type RailProps = {
 
 export function DocRail({ blocks, root, ref }: RailProps) {
   const headings = blocks.filter((b): b is HeadingBlock => b.type === 'h' && !!b.text.trim())
+  const top = Math.min(...headings.map(b => b.level || 2))
+  const depthOf = (b: HeadingBlock): CSSProperties & { '--dr-depth': number } => ({ '--dr-depth': (b.level || 2) - top })
   const [active, setActive] = useState(headings[0]?.id)
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -125,7 +127,7 @@ export function DocRail({ blocks, root, ref }: RailProps) {
               requestAnimationFrame(() => nav.current?.querySelector<HTMLElement>('[aria-current]')?.focus())
             }
           }}>
-          {ticks.map(b => <span key={b.id} className={b.id === active ? 'on' : ''} />)}
+          {ticks.map(b => <span key={b.id} className={b.id === active ? 'on' : ''} style={depthOf(b)} />)}
         </button>
         {open && <div className="dr-list" onKeyDown={e => {
           if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return
@@ -134,7 +136,7 @@ export function DocRail({ blocks, root, ref }: RailProps) {
           const next = (e.key === 'ArrowDown' ? target.nextElementSibling : target.previousElementSibling) as HTMLElement | null
           next?.focus()
         }}>
-          {headings.map(b => <button key={b.id} className="text-fade" aria-current={active === b.id ? 'location' : undefined} onClick={() => jump(b.id)}>{b.text}</button>)}
+          {headings.map(b => <button key={b.id} className={'text-fade' + ((b.level || 2) > top ? ' is-sub' : '')} style={depthOf(b)} aria-current={active === b.id ? 'location' : undefined} onClick={() => jump(b.id)}>{b.text}</button>)}
         </div>}
       </nav>
     </div>

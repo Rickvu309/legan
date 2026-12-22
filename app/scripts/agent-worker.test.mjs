@@ -20,7 +20,7 @@ function replay(session, runId, name, agent = 'claude', model) {
   const events = fixture(name).trim().split('\n').flatMap(parse)
   return { events, task: events.reduce((s, e) => applyEvent(s, runId, e, NOW), addRun(session, runId, { agent, model, now: NOW })) }
 }
-const createTask = ({ title, agent = 'claude' }) => createSession({ id: 'ses-1', issue: 'MKT-1', title, agent, now: NOW })
+const createTask = ({ title, agent = 'claude' }) => createSession({ id: 'ses-1', issue: 'ADV-1', title, agent, now: NOW })
 const actions = (session, runId) => session.activities.filter(a => a.type === 'action' && (!runId || a.runId === runId)).map(a => a.action)
 const reply = session => session.activities.findLast(a => a.type === 'response' || a.type === 'thought')?.body
 

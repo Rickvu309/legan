@@ -9,7 +9,7 @@ const rowsOf = canvasElement => [...canvasElement.querySelectorAll('.as-s-row')]
 const titleLeft = row => Math.round(row.querySelector('.as-s-title').getBoundingClientRect().left)
 
 export const RowsKeepTheirColumnsOnEveryTab = {
-  ...page('/search?q=launch'),
+  ...page('/search?q=tax'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await waitFor(() => expect(rowsOf(canvasElement).length).toBeGreaterThan(0))
@@ -32,7 +32,7 @@ export const WordsMatchTheScopes = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await expect(await c.findByRole('combobox', { name: 'Search' })).toHaveAttribute('placeholder', 'Search…')
-    update({ recents: ['launch'] })
+    update({ recents: ['tax alert'] })
     navigate('/search')
     await expect(await c.findByText('Clear history')).toBeVisible()
   },

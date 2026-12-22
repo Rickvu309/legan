@@ -49,12 +49,12 @@ interface PanelStoryArgs extends PanelProps, Omit<IssuesPanelProps, 'title'> {
 }
 
 const ISSUES: PanelIssue[] = [
-  { id: 'MKT-1', title: 'Draft the Q1 launch email', status: 'in-review', priority: 'urgent', assignee: 'mv', created: 3 },
-  { id: 'MKT-82', title: 'Review the launch FAQ', status: 'in-progress', priority: 'high', assignee: 'ln', created: 6 },
-  { id: 'MKT-84', title: 'Prepare the audience survey', status: 'todo', priority: 'high', assignee: 'mv', created: 7 },
-  { id: 'MKT-85', title: 'Prepare the webinar outline', status: 'todo', priority: 'medium', assignee: 'hp', created: 8 },
-  { id: 'MKT-96', title: 'Plan the spring newsletter', status: 'backlog', priority: 'low', assignee: 'ln', created: 9 },
-  { id: 'MKT-90', title: 'Pick the launch date', status: 'done', priority: 'medium', assignee: 'mv', created: 1 },
+  { id: 'ADV-1', title: 'Draft the client tax alert', status: 'in-review', priority: 'urgent', assignee: 'mv', created: 3 },
+  { id: 'ADV-82', title: 'Review the client FAQ', status: 'in-progress', priority: 'high', assignee: 'ln', created: 6 },
+  { id: 'ADV-84', title: 'Clean up the client mailing list', status: 'todo', priority: 'high', assignee: 'mv', created: 7 },
+  { id: 'ADV-85', title: 'Prepare the tax briefing slides', status: 'todo', priority: 'medium', assignee: 'hp', created: 8 },
+  { id: 'ADV-96', title: 'Plan the spring newsletter', status: 'backlog', priority: 'low', assignee: 'ln', created: 9 },
+  { id: 'ADV-90', title: 'Pick the launch date', status: 'done', priority: 'medium', assignee: 'mv', created: 1 },
 ]
 const VIEWS: Record<string, IssueView> = {
   all: { label: 'All issues', test: () => true },
@@ -100,7 +100,7 @@ function IssuesPanel({ title = 'Issues', initialOpen = null, onCreate, onOpen }:
   const togglePriority = (id: string) => setPriorities(list => list.includes(id) ? list.filter(x => x !== id) : [...list, id])
   const create = (name: string) => {
     const next = Math.max(...issues.map(i => Number(i.id.split('-')[1]))) + 1
-    const issue: PanelIssue = { id: 'MKT-' + next, title: name, status: 'todo', priority: 'none', assignee: null, created: 100 + next }
+    const issue: PanelIssue = { id: 'ADV-' + next, title: name, status: 'todo', priority: 'none', assignee: null, created: 100 + next }
     setIssues(list => [issue, ...list])
     setView('all')
     setPriorities([])
@@ -211,39 +211,39 @@ export const WithToolbar: Story = {
     await userEvent.click(tab('All issues'))
     await userEvent.click(c.getByRole('button', { name: 'Display' }))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Title' }))
-    await expect(rows()[0]).toHaveTextContent('Draft the Q1 launch email')
-    await expect(rows()[5]).toHaveTextContent('Review the launch FAQ')
+    await expect(rows()[0]).toHaveTextContent('Clean up the client mailing list')
+    await expect(rows()[5]).toHaveTextContent('Review the client FAQ')
 
     await userEvent.click(c.getByRole('button', { name: 'New issue' }))
     const dialog = await screen.findByRole('dialog', { name: 'New issue' })
     await expect(within(dialog).getByRole('button', { name: 'Create issue' })).toBeDisabled()
     await userEvent.type(within(dialog).getByRole('textbox', { name: 'Issue title' }), 'Book the launch venue{Enter}')
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New issue' })).not.toBeInTheDocument())
-    await expect(args.onCreate).toHaveBeenCalledWith(expect.objectContaining({ id: 'MKT-97', title: 'Book the launch venue' }))
+    await expect(args.onCreate).toHaveBeenCalledWith(expect.objectContaining({ id: 'ADV-97', title: 'Book the launch venue' }))
     await expect(tab('All issues')).toHaveTextContent('7')
     await expect(rows().find(row => row.textContent.includes('Book the launch venue'))).toHaveAttribute('data-selected', 'true')
   },
 }
 
 export const WithBreadcrumbs: Story = {
-  args: { initialOpen: 'MKT-1' },
+  args: { initialOpen: 'ADV-1' },
   argTypes: { initialOpen: { table: { disable: true } } },
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
-    await expect(c.getByRole('heading', { name: 'Draft the Q1 launch email' })).toBeVisible()
-    await expect(c.getByText('MKT-1', { selector: '[aria-current=page]' })).toBeInTheDocument()
+    await expect(c.getByRole('heading', { name: 'Draft the client tax alert' })).toBeVisible()
+    await expect(c.getByText('ADV-1', { selector: '[aria-current=page]' })).toBeInTheDocument()
     await userEvent.click(c.getByRole('link', { name: 'Issues' }))
     await expect(c.getAllByRole('listitem')).toHaveLength(6)
-    await userEvent.click(c.getByRole('button', { name: /Review the launch FAQ/ }))
-    await expect(args.onOpen).toHaveBeenCalledWith('MKT-82')
-    await expect(c.getByRole('heading', { name: 'Review the launch FAQ' })).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: /Review the client FAQ/ }))
+    await expect(args.onOpen).toHaveBeenCalledWith('ADV-82')
+    await expect(c.getByRole('heading', { name: 'Review the client FAQ' })).toBeVisible()
   },
 }
 
 export const BreadcrumbTooltip: Story = {
   name: 'With breadcrumbs, an item names itself in a tooltip',
   render: () => (
-    <Panel title={<Crumbs items={[{ label: 'Mkt', to: '/team/mkt', tooltip: 'Marketing' }, { label: 'Issues', to: '/issues' }, { label: 'MKT-1' }]} />}>
+    <Panel title={<Crumbs items={[{ label: 'Mkt', to: '/team/mkt', tooltip: 'Advisory' }, { label: 'Issues', to: '/issues' }, { label: 'ADV-1' }]} />}>
       <EmptyState title="Breadcrumb tooltips" text="Hover or tab to the first crumb." />
     </Panel>
   ),
@@ -251,7 +251,7 @@ export const BreadcrumbTooltip: Story = {
     const c = within(canvasElement)
     const named = c.getByRole('link', { name: 'Mkt' })
     await userEvent.hover(named)
-    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Marketing'))
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Advisory'))
     await userEvent.unhover(named)
     await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
     await userEvent.hover(c.getByRole('link', { name: 'Issues' }))
@@ -260,7 +260,7 @@ export const BreadcrumbTooltip: Story = {
     await userEvent.unhover(c.getByRole('link', { name: 'Issues' }))
     for (let i = 0; i < 10 && document.activeElement !== named; i++) await userEvent.tab()
     await expect(named).toHaveFocus()
-    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Marketing'))
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Advisory'))
     await userEvent.tab()
     await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
   },
@@ -269,13 +269,13 @@ export const BreadcrumbTooltip: Story = {
 export const BreadcrumbFocusBox: Story = {
   name: 'With breadcrumbs, a focused crumb link has a padded round box and a long one fits or ends in an ellipsis',
   render: () => (
-    <Panel title={<Crumbs items={[{ label: 'Marketing', to: '/team/mkt' }, { label: 'Spring launch for the new customer portal, its help pages, the onboarding emails, the pricing page and the partner programme', to: '/projects/spring' }, { label: 'MKT-1' }]} />}>
+    <Panel title={<Crumbs items={[{ label: 'Advisory', to: '/team/mkt' }, { label: 'Spring launch for the new customer portal, its help pages, the onboarding emails, the pricing page and the partner programme', to: '/projects/spring' }, { label: 'ADV-1' }]} />}>
       <EmptyState title="Breadcrumb focus" text="Tab to a crumb." />
     </Panel>
   ),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const team = c.getByRole('link', { name: 'Marketing' })
+    const team = c.getByRole('link', { name: 'Advisory' })
     const text = (el: Element) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect() }
     const crumb = team.closest('.crumb')!.getBoundingClientRect()
     await expect(Math.abs(text(team).left - crumb.left) <= .5, 'the first crumb text starts where the crumbs start').toBe(true)

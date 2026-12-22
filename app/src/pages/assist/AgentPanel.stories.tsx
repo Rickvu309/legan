@@ -22,7 +22,7 @@ type Message = Chat['messages'][number]
 type Session = AppState['agentSessions'][number]
 type RunState = Session['runs'][number]['state']
 
-const ISSUE = 'MKT-1'
+const ISSUE = 'ADV-1'
 const PATH = '/issue/' + ISSUE
 const LONG_TITLE = 'Count the cups sold at the riverside kiosk'
 const HEADER = ['Title', 'Chat options', 'Open in Work', 'Close agent']
@@ -388,8 +388,8 @@ export const AgentPanelDocumentChipOnce: Story = {
   play: async () => {
     const root = await panel()
     const chips = await contextChip(root)
-    expect(chips).toHaveTextContent('Brand voice guide')
-    expect(within(root).getAllByText('Brand voice guide')).toHaveLength(1)
+    expect(chips).toHaveTextContent('House style guide')
+    expect(within(root).getAllByText('House style guide')).toHaveLength(1)
   },
 }
 
@@ -570,7 +570,7 @@ const reportSession = () => update(s => ({
     runs: [{ id: 'run-report-1', state: 'done', startedAt: '2026-12-18T09:40:00.000Z', endedAt: '2026-12-18T09:41:00.000Z', agent: 'claude', model: 'sonnet' }],
     activities: [
       { id: 'run-report-1-ask', runId: 'run-report-1', at: '2026-12-18T09:40:00.000Z', type: 'prompt', body: 'Write our brand voice guide.' },
-      { id: 'run-report-1-end', runId: 'run-report-1', at: '2026-12-18T09:41:00.000Z', type: 'response', body: 'The guide is ready in **Brand voice guide**.' },
+      { id: 'run-report-1-end', runId: 'run-report-1', at: '2026-12-18T09:41:00.000Z', type: 'response', body: 'The guide is ready in **House style guide**.' },
     ],
   }, ...s.agentSessions],
 }))

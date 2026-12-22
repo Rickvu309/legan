@@ -6,7 +6,7 @@
 .badge.tone-review { color: var(--on-signal); background: var(--review); }
 .badge.tone-pending { color: var(--on-signal); background: var(--pending); }
 .badge.tone-error { color: var(--on-signal); background: var(--error); }
-.badge-dot { display: inline-block; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1.5px var(--shell); }
+.badge-dot { display: inline-block; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent-dot); box-shadow: 0 0 0 1.5px var(--shell); }
 .badge-dot.tone-neutral { background: var(--status); }
 .badge-dot.tone-review { background: var(--review); }
 .badge-dot.tone-pending { background: var(--pending); }

@@ -38,7 +38,7 @@ function addHistory(revisions: Row[]) {
   update(s => ({
     people: [...s.people, { id: 'long', name: LONG_NAME, initials: 'NC', color: '#68628B', teams: ['mkt'] } as Person],
     documents: [{
-      id: ID, title: TITLE, owner: me, pinned: false, body: (list.find(r => r.applied !== false) ?? list[0]!).body, team: 'mkt', visibility: 'Marketing',
+      id: ID, title: TITLE, owner: me, pinned: false, body: (list.find(r => r.applied !== false) ?? list[0]!).body, team: 'mkt', visibility: 'Advisory',
       revision: list[0]!.n, revisions: list, updated: 'Jan 15', group: 'week', touched: Date.now(),
     }, ...s.documents],
   }))
@@ -130,7 +130,7 @@ function addCompare() {
   const now: Block[] = [...middle, { id: 'c-3', type: 'p', text: TAB_LINE }]
   update(s => ({
     documents: [{
-      id: ID, title: TITLE, owner: me, pinned: false, body: now, team: 'mkt', visibility: 'Marketing', revision: 3,
+      id: ID, title: TITLE, owner: me, pinned: false, body: now, team: 'mkt', visibility: 'Advisory', revision: 3,
       revisions: [
         { n: 3, who: me, date: 'Jan 15, 2027', time: '8:14 PM', body: now },
         { n: 2, who: 'legan', date: 'Jan 15, 2027', time: '8:10 PM', body: middle },
@@ -178,7 +178,7 @@ function addTwoWays() {
   const tab: Block[] = [...legan, { id: 'c-3', type: 'p', text: TAB_LINE }]
   update(s => ({
     documents: [{
-      id: ID, title: TITLE, owner: me, pinned: false, body: now, team: 'mkt', visibility: 'Marketing', revision: 4,
+      id: ID, title: TITLE, owner: me, pinned: false, body: now, team: 'mkt', visibility: 'Advisory', revision: 4,
       revisions: [
         { n: 4, who: me, date: 'Jan 15, 2027', time: '8:16 PM', reason: 'conflict', applied: false, body: tab },
         { n: 3, who: 'legan', date: 'Jan 15, 2027', time: '8:12 PM', reason: 'agent_not_applied', applied: false, body: legan },
@@ -384,7 +384,7 @@ function addDeckHistory() {
   const now = [...first, ...ADDED.map((title, i) => slideFrom({ layout: 'action', title, body: 'Proposed by Legan from the field notes' }, 'dh-add-' + i))]
   update(s => ({
     documents: [{
-      id: DECK, kind: 'deck', title: DECK_TITLE, autoTitle: false, template: 'storyline', owner: me, pinned: false, body: [], team: 'mkt', visibility: 'Marketing',
+      id: DECK, kind: 'deck', title: DECK_TITLE, autoTitle: false, template: 'storyline', owner: me, pinned: false, body: [], team: 'mkt', visibility: 'Advisory',
       slides: now, updatedAt: '2027-01-15T10:20:00', updatedBy: 'legan', touched: Date.now(),
       versions: [
         { n: 2, at: '2027-01-15T10:20:00', by: 'legan', note: 'Added two slides from the field notes', slides: now },
@@ -757,5 +757,29 @@ export const DeckHistoryMenuItem: Story = {
     await iconMatchesMenu(screen, screen.getByRole('button', { name: 'Version history' }))
     await userEvent.click(screen.getByRole('button', { name: 'Document options' }))
     await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Version history' })).toBeVisible())
+  },
+}
+
+const REPORT_BODY: Block[] = [
+  { id: 'r-1', type: 'h', level: 1, text: 'I. Bối cảnh thị trường' },
+  { id: 'r-2', type: 'p', text: 'Thị trường cà phê đóng chai tăng khoảng 18% so với cùng kỳ năm trước.' },
+  { id: 'r-3', type: 'p', text: 'Nhu cầu tập trung ở nhóm nhân viên văn phòng từ 22 đến 35 tuổi.' },
+  { id: 'r-4', type: 'h', level: 2, text: '1. Quy mô và tốc độ tăng trưởng' },
+  { id: 'r-5', type: 'callout', text: 'Các con số dự báo có sai số khoảng 5%.' },
+  { id: 'r-6', type: 'h', level: 3, text: 'Nguồn số liệu' },
+  { id: 'r-7', type: 'table', text: '', rows: [['Chỉ tiêu', 'Quý I'], ['Doanh thu', '1.240']] } as Block,
+]
+
+export const ReadsLikeTheDocument: Story = {
+  ...page(`/document/${ID}?v=history`, { setup: () => addHistory([{ n: 1, date: 'Jan 15, 2027', time: '9:40 AM', body: REPORT_BODY }]) }),
+  name: 'A version reads with the document\'s own heading sizes and spacing',
+  play: async () => {
+    const d = within(await dialog())
+    const size = (name: string) => getComputedStyle(d.getByRole('heading', { name })).fontSize
+    await expect(['I. Bối cảnh thị trường', '1. Quy mô và tốc độ tăng trưởng', 'Nguồn số liệu'].map(size), 'three heading levels, three sizes').toEqual(['22px', '19px', '17px'])
+    const first = d.getByText(/tăng khoảng 18%/).closest('p')!.getBoundingClientRect()
+    const second = d.getByText(/Nhu cầu tập trung/).closest('p')!.getBoundingClientRect()
+    await expect(Math.round(second.top - first.bottom), 'paragraphs are 16px apart, as in Reading').toBeGreaterThanOrEqual(16)
+    await expect(getComputedStyle(d.getByRole('cell', { name: '1.240' })).fontSize).toBe('15px')
   },
 }

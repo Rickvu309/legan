@@ -21,7 +21,7 @@ interface IssuesArgs {
 interface VirtualListStoryArgs extends VirtualListProps<Issue>, IssuesArgs {}
 
 const STATUSES = ['backlog', 'todo', 'in-progress', 'in-review', 'done']
-const issues = (count: number) => Array.from({ length: count }, (_, i): Issue => ({ id: 'MKT-' + (i + 1), title: 'Review the vendor contract ' + (i + 1), status: STATUSES[i % 5]! }))
+const issues = (count: number) => Array.from({ length: count }, (_, i): Issue => ({ id: 'ADV-' + (i + 1), title: 'Review the vendor contract ' + (i + 1), status: STATUSES[i % 5]! }))
 const issueKey = (issue: Issue) => issue.id
 
 function Issues({ count, threshold, height = 360 }: IssuesArgs) {
@@ -81,7 +81,7 @@ export const Windowed: Story = {
     scroller.scrollTop = scroller.scrollHeight
     const last = await c.findByText('Review the vendor contract 2000')
     await expect(last.closest('[role=listitem]')).toHaveAttribute('aria-posinset', '2000')
-    await userEvent.click(c.getByRole('button', { name: 'Focus MKT-1800' }))
+    await userEvent.click(c.getByRole('button', { name: 'Focus ADV-1800' }))
     await waitFor(() => {
       const row = c.getByText('Review the vendor contract 1800').closest('[role=listitem]')!
       const box = scroller.getBoundingClientRect(), rect = row.getBoundingClientRect()

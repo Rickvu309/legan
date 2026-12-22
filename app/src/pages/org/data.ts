@@ -31,21 +31,21 @@ export const data = (state: AppState) => ({
   orgViews: [
     { id: 'due-this-week', kind: 'issues', name: 'Due this week', rules: ['due:week', 'assignee:me', 'status:open'], owner: 'mv', shared: 'Only me', updated: 'Jan 14' },
     { id: 'waiting-on-me', kind: 'issues', name: 'Waiting on me', rules: ['review:waiting'], owner: 'mv', shared: 'Only me', updated: 'Jan 13' },
-    { id: 'launch-by-owner', kind: 'issues', name: 'Launch work by owner', rules: ['project:q1-launch', 'group:owner'], owner: 'ln', shared: 'Marketing', updated: 'Jan 12' },
-    { id: 'unassigned-month', kind: 'issues', name: 'Unassigned this month', rules: ['assignee:none', 'due:january'], owner: 'ln', shared: 'Marketing', updated: 'Jan 9' },
+    { id: 'launch-by-owner', kind: 'issues', name: 'Alert work by owner', rules: ['project:q1-launch', 'group:owner'], owner: 'ln', shared: 'Advisory', updated: 'Jan 12' },
+    { id: 'unassigned-month', kind: 'issues', name: 'Unassigned this month', rules: ['assignee:none', 'due:january'], owner: 'ln', shared: 'Advisory', updated: 'Jan 9' },
     { id: 'finance-follow-ups', kind: 'issues', name: 'Finance follow-ups', rules: ['team:fin', 'status:open'], owner: 'hp', shared: 'Workspace', updated: 'Jan 6' },
   ],
 
   automations: [
     {
-      id: 'weekly-launch-digest', name: 'Weekly launch digest', team: 'mkt', owner: 'mv', reviewer: 'ln',
-      description: 'Summarizes launch issues and blockers into one email for Lan.',
+      id: 'weekly-launch-digest', name: 'Weekly alert digest', team: 'mkt', owner: 'mv', reviewer: 'ln',
+      description: 'Summarizes alert work and blockers into one email for Lan.',
       trigger: 'Every Mon, 8:00 AM', frequency: 'Weekly', schedule: 'Every Monday at 8:00 AM ICT',
       sources: ['project:q1-launch'], instructions: PROMPT,
       runs: 5, lastRun: 'Jan 18', nextRun: 'Jan 25 at 8:00 AM ICT', rulesSince: 'Jan 15', paused: false, favorite: false,
     },
     {
-      id: 'launch-email-check', name: 'Launch email check', team: 'mkt', owner: 'mv', reviewer: 'mv',
+      id: 'launch-email-check', name: 'Client alert check', team: 'mkt', owner: 'mv', reviewer: 'mv',
       description: 'Checks recipients and links three days before a send date.',
       trigger: 'Due date in 3 days', frequency: 'Due date', schedule: 'Three days before a due date',
       sources: ['project:q1-launch'], instructions: 'Check the recipient list and every link in the email. Report anything that is missing or broken.',
@@ -69,7 +69,7 @@ export const data = (state: AppState) => ({
 
   automationRuns: {
     'weekly-launch-digest': [
-      { ...run('w0', 'Jan 18', '8:00 AM', 4, 'review'), reviewId: 'MKT-96' },
+      { ...run('w0', 'Jan 18', '8:00 AM', 4, 'review'), reviewId: 'ADV-96' },
       ...reviewed('w', [['Jan 11', 6], ['Jan 4', 2], ['Dec 28', 5], ['Dec 21', 3]]),
     ],
     'launch-email-check': [run('l0', 'Jan 12', '9:00 AM', 3, 'reviewed')],
@@ -79,16 +79,16 @@ export const data = (state: AppState) => ({
 
   teamActivity: {
     mkt: [
-      { id: 'ta1', who: 'legan', text: 'prepared revision 2 of the launch email', sub: 'Waiting for Tuấn Đỗ to review', ref: 'MKT-1', to: '/issue/MKT-1', time: '8:54 AM', group: 'This week' },
-      { id: 'ta2', who: 'ln', text: 'linked the final customer list', sub: 'Draft the Q1 launch email', to: '/issue/MKT-1', time: '8:40 AM' },
-      { id: 'ta3', who: 'ln', text: 'commented on MKT-84', sub: '“Can we ask how useful the new inbox is?”', to: '/issue/MKT-84', time: '8:31 AM' },
-      { id: 'ta4', who: 'legan', text: 'prepared Weekly launch digest for Lan', sub: 'Automation', sub2: 'Draft only, not sent', to: '/automation/weekly-launch-digest', time: 'Mon 8:00 AM' },
-      { id: 'ta5', who: 'hp', text: 'approved the campaign budget', sub: 'MKT-77', sub2: 'Done', to: '/issue/MKT-77', time: 'Jan 8' },
-      { id: 'ta6', who: 'mv', text: 'posted a Q1 launch update', sub: 'On track', sub2: 'Tuấn will send it Jan 15 at 9:00 AM ICT', to: '/project/q1-launch', time: 'Jan 8' },
+      { id: 'ta1', who: 'legan', text: 'prepared revision 2 of the tax alert', sub: 'Waiting for Tuấn Đỗ to review', ref: 'ADV-1', to: '/issue/ADV-1', time: '8:54 AM', group: 'This week' },
+      { id: 'ta2', who: 'ln', text: 'linked the final client list', sub: 'Draft the client tax alert', to: '/issue/ADV-1', time: '8:40 AM' },
+      { id: 'ta3', who: 'ln', text: 'commented on ADV-84', sub: '“Should we drop clients who closed their accounts?”', to: '/issue/ADV-84', time: '8:31 AM' },
+      { id: 'ta4', who: 'legan', text: 'prepared Weekly alert digest for Lan', sub: 'Automation', sub2: 'Draft only, not sent', to: '/automation/weekly-launch-digest', time: 'Mon 8:00 AM' },
+      { id: 'ta5', who: 'hp', text: 'approved the research hours', sub: 'ADV-77', sub2: 'Done', to: '/issue/ADV-77', time: 'Jan 8' },
+      { id: 'ta6', who: 'mv', text: 'posted a tax alert update', sub: 'On track', sub2: 'Tuấn will send it Jan 15 at 9:00 AM ICT', to: '/project/q1-launch', time: 'Jan 8' },
     ],
     cl: [
       { id: 'tc1', who: 'tn', text: 'shared the kickoff summary', sub: 'CL-14', sub2: 'Done', to: '/issue/CL-14', time: 'Jan 10' },
-      { id: 'tc2', who: 'legan', text: 'Meeting follow-up is ready for Thao', sub: 'Automation', sub2: 'Draft only, not sent', to: '/automation/meeting-follow-up', time: 'Jan 14' },
+      { id: 'tc2', who: 'legan', text: 'Meeting follow-up is ready for Thảo', sub: 'Automation', sub2: 'Draft only, not sent', to: '/automation/meeting-follow-up', time: 'Jan 14' },
     ],
     fin: [
       { id: 'tf1', who: 'hp', text: 'asked for an invoice follow-up', sub: 'FIN-32', sub2: 'Todo', to: '/issue/FIN-32', time: 'Jan 12' },

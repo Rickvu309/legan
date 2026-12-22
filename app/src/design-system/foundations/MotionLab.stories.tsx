@@ -65,7 +65,7 @@ export const ProductionTechniques: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await userEvent.click(c.getByRole('button', { name: 'Insert row' }))
-    await expect(c.getByText('MKT-95')).toBeInTheDocument()
+    await expect(c.getByText('ADV-95')).toBeInTheDocument()
     await userEvent.click(c.getByRole('radio', { name: 'Board' }))
     await expect(c.getByRole('radio', { name: 'Board' })).toHaveAttribute('aria-checked', 'true')
   },

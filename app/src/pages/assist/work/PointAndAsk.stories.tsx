@@ -37,7 +37,7 @@ const ASK = 'Make this shorter'
 
 const report = ({ long = false } = {}): Doc => ({
   id: 'doc-ask-1', title: 'Kiosk launch report', team: 'mkt', draft: false, issue: null, owner: getState().session.me, pinned: false, project: 'q1-launch',
-  visibility: 'Marketing', createdBy: 'legan', updatedAt: '2026-12-16T09:40:00.000Z', updatedBy: 'legan',
+  visibility: 'Advisory', createdBy: 'legan', updatedAt: '2026-12-16T09:40:00.000Z', updatedBy: 'legan',
   body: [
     { id: 'ask-p0', type: 'p', text: 'A short report for the store leads.' },
     { id: 'ask-h1', type: 'h', text: 'Audience' },

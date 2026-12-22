@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { ComponentProps } from 'react'
 import { FormDialog, Field, Icon, Menu, Textarea, openDialog, toast } from '../design-system/index.ts'
+import { openDocs } from '../lib/docs/docs.ts'
 import { available } from '../lib/available.ts'
 import { actions } from './actions.ts'
 
@@ -27,7 +28,7 @@ type HelpMenuProps = Pick<ComponentProps<typeof Menu>, 'anchor' | 'onClose'>
 export function HelpMenu({ anchor, onClose }: HelpMenuProps) {
   return (
     <Menu anchor={anchor} onClose={onClose} side="top" width={225} className="help-menu" label="Help" items={[
-      { id: 'docs', label: 'Docs', iconNode: <Icon name="book" />, onSelect: () => window.open('https://legan.app', '_blank', 'noopener') },
+      { id: 'docs', label: 'Docs', iconNode: <Icon name="book" />, onSelect: () => openDocs() },
       ...available('supportInbox') ? [{ id: 'contact', label: 'Contact us…', iconNode: <Icon name="chat" />, onSelect: openContact }] : [],
       { id: 'shortcuts', label: 'Keyboard shortcuts', iconNode: <Icon name="keyboard" />, shortcut: '⌘ /', onSelect: () => actions.shortcuts?.() },
     ]} />

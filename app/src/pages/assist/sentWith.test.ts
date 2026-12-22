@@ -7,7 +7,7 @@ const projects = [{ id: 'p1', files: [
   { id: 'f2', fileId: 'f2', name: 'Pricing 2027.pdf', text: 'ok' },
   { id: 'f3', fileId: 'f3', name: 'Old sheet.xls', text: 'unsupported' },
 ] }]
-const issues = [{ id: 'MKT-1', files: [{ fileId: 'f4', name: 'Shop hours.txt', text: 'ok' }] }]
+const issues = [{ id: 'ADV-1', files: [{ fileId: 'f4', name: 'Shop hours.txt', text: 'ok' }] }]
 
 test('the files a run was sent leave out Legan’s own text copies and keep the person’s names', () => {
   const inputs = [

@@ -21,11 +21,11 @@ interface LinkedIssueProps extends Omit<RelationChipProps, 'status' | 'onClick' 
 }
 
 const issues = [
-  { type: 'parent', issueId: 'MKT-1', title: 'Prepare the Q1 launch', status: 'in-progress', progress: { done: 1, total: 3 } },
-  { type: 'blocks', issueId: 'MKT-18', title: 'Schedule the announcement', status: 'todo' },
-  { type: 'blocked-by', issueId: 'MKT-17', title: 'Approve the pricing copy', status: 'in-progress' },
-  { type: 'related', issueId: 'MKT-12', title: 'Audit email templates', status: 'in-review' },
-  { type: 'duplicate', issueId: 'MKT-9', title: 'Draft the launch email', status: 'canceled' },
+  { type: 'parent', issueId: 'ADV-1', title: 'Prepare the client tax alert', status: 'in-progress', progress: { done: 1, total: 3 } },
+  { type: 'blocks', issueId: 'ADV-18', title: 'Schedule the announcement', status: 'todo' },
+  { type: 'blocked-by', issueId: 'ADV-17', title: 'Approve the pricing copy', status: 'in-progress' },
+  { type: 'related', issueId: 'ADV-12', title: 'Audit email templates', status: 'in-review' },
+  { type: 'duplicate', issueId: 'ADV-9', title: 'Draft the launch email', status: 'canceled' },
 ] as const satisfies readonly StoryIssue[]
 
 function LinkedIssue({ onClick, onRemove, ...issue }: LinkedIssueProps) {
@@ -83,15 +83,15 @@ export const Removable: Story = {
   args: { ...issues[2], progress: undefined, onRemove: fn() },
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
-    const trigger = c.getByRole('button', { name: 'MKT-17 Approve the pricing copy', description: 'Blocked by' })
+    const trigger = c.getByRole('button', { name: 'ADV-17 Approve the pricing copy', description: 'Blocked by' })
     await userEvent.click(trigger)
-    await expect(args.onClick).toHaveBeenCalledWith('MKT-17')
-    await expect(await screen.findByRole('dialog', { name: 'MKT-17' })).toHaveTextContent('In Progress')
+    await expect(args.onClick).toHaveBeenCalledWith('ADV-17')
+    await expect(await screen.findByRole('dialog', { name: 'ADV-17' })).toHaveTextContent('In Progress')
     await userEvent.keyboard('{Escape}')
     await expect(trigger).toHaveAttribute('aria-expanded', 'false')
-    await userEvent.click(c.getByRole('button', { name: 'Remove relation Blocked by MKT-17' }))
-    await expect(args.onRemove).toHaveBeenCalledWith('MKT-17')
+    await userEvent.click(c.getByRole('button', { name: 'Remove relation Blocked by ADV-17' }))
+    await expect(args.onRemove).toHaveBeenCalledWith('ADV-17')
     await userEvent.click(c.getByRole('button', { name: 'Restore relation' }))
-    await expect(c.getByText('MKT-17')).toBeVisible()
+    await expect(c.getByText('ADV-17')).toBeVisible()
   },
 }

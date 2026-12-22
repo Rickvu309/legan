@@ -4,9 +4,9 @@ import { projectsWithProgress } from './projectProgress.ts'
 
 const projects = [{ id: 'launch', name: 'Launch', team: 'mkt' }, { id: 'follow', name: 'Follow up', team: 'cl' }]
 const issues = [
-  { id: 'MKT-7', title: 'Email', team: 'mkt', project: 'launch', status: 'in-review', assignee: 'me', dueSort: 14 },
-  { id: 'MKT-9', title: 'Ads', team: 'mkt', project: 'launch', status: 'done', assignee: 'ln', dueSort: 17 },
-  { id: 'MKT-10', title: 'Post', team: 'mkt', project: 'launch', status: 'canceled' },
+  { id: 'ADV-7', title: 'Email', team: 'mkt', project: 'launch', status: 'in-review', assignee: 'me', dueSort: 14 },
+  { id: 'ADV-9', title: 'Ads', team: 'mkt', project: 'launch', status: 'done', assignee: 'ln', dueSort: 17 },
+  { id: 'ADV-10', title: 'Post', team: 'mkt', project: 'launch', status: 'canceled' },
   { id: 'CL-1', title: 'Invoice', team: 'cl', project: 'follow', status: 'backlog', dueSort: 24 },
   { id: 'CL-2', title: 'Billing', team: 'cl', status: 'backlog', importedPrivate: true },
 ]

@@ -51,10 +51,10 @@ export interface IssueExampleSnapshot extends Partial<IssueExampleState> {
 }
 
 export const exampleIssues: ExampleIssue[] = [
-  { id: 'MKT-1', title: 'Draft the launch email', status: 'in-progress', priority: 'high', assignee: 'ln', due: 'Jan 15', labels: [{ name: 'Email', color: 'var(--email)' }] },
-  { id: 'MKT-2', title: 'Review the pricing page', status: 'in-progress', priority: 'medium', assignee: 'mv', due: 'Jan 16' },
-  { id: 'MKT-3', title: 'Prepare the launch brief', status: 'todo', priority: 'low', assignee: 'hp', due: 'Jan 18', labels: [{ name: 'Brief', color: 'var(--pending)' }] },
-  { id: 'MKT-4', title: 'Confirm the release date', status: 'todo', priority: 'none', assignee: null, due: 'Jan 19' },
+  { id: 'ADV-1', title: 'Draft the launch email', status: 'in-progress', priority: 'high', assignee: 'ln', due: 'Jan 15', labels: [{ name: 'Email', color: 'var(--email)' }] },
+  { id: 'ADV-2', title: 'Review the pricing page', status: 'in-progress', priority: 'medium', assignee: 'mv', due: 'Jan 16' },
+  { id: 'ADV-3', title: 'Prepare the launch brief', status: 'todo', priority: 'low', assignee: 'hp', due: 'Jan 18', labels: [{ name: 'Brief', color: 'var(--pending)' }] },
+  { id: 'ADV-4', title: 'Confirm the release date', status: 'todo', priority: 'none', assignee: null, due: 'Jan 19' },
 ]
 export const statuses: StatusOption[] = [
   { value: 'in-progress', label: 'In progress' },
@@ -118,7 +118,7 @@ export function IssueGroups({ groups, folded, fold, selection }: IssueGroupsProp
   ))
 }
 
-const defaults: IssueExampleState = { issues: exampleIssues, selected: ['MKT-1'] }
+const defaults: IssueExampleState = { issues: exampleIssues, selected: ['ADV-1'] }
 
 export interface IssueExampleOptions {
   initial?: IssueExampleState
@@ -136,7 +136,7 @@ export function useIssueExample({ initial = defaults, snapshot, selectCreated = 
     if (issue.id) {
       setIssues(rows => rows.map(row => row.id === issue.id ? issue : row))
     } else {
-      const id = 'MKT-' + (issues.length + 1)
+      const id = 'ADV-' + (issues.length + 1)
       setIssues(rows => [...rows, { ...issue, id, priority: 'none', assignee: null }])
       if (selectCreated) setSelected(old => [...old, id])
     }

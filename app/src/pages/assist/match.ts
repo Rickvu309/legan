@@ -380,5 +380,5 @@ export function answer(workspace: AppState, prompt: string, { sources = [], issu
     if (docs[0]) lines.push(`Related: ${docs.slice(0, 2).map(d => d.title).join(' and ')}.`)
     return { text: 'Here is what I found. ' + lines.join(' '), cites }
   }
-  return { text: 'I could not find anything about that in your issues, projects or documents. Try an issue ID such as MKT-1, or a project name.', cites: [] }
+  return { text: 'I could not find anything about that in your issues, projects or documents. Try an issue ID such as ADV-1, or a project name.', cites: [] }
 }

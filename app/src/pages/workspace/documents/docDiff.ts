@@ -12,7 +12,7 @@ type BlockEntry = { kind: 'same' | 'added' | 'removed'; block: Block } | { kind:
 
 type Counted = { kind: string }
 
-const TEXTUAL: readonly string[] = ['p', 'h', 'li', 'ol', 'check']
+const TEXTUAL: readonly string[] = ['p', 'h', 'li', 'ol', 'check', 'quote', 'callout']
 
 export const blockText = (b: Block): string => b.type === 'table' ? b.rows.map(r => r.join(' | ')).join('\n')
   : b.type === 'issue' || b.type === 'doc' ? b.ref || '' : b.text || ''
@@ -78,11 +78,22 @@ export function diffWords(before: string, after: string): WordPart[] {
   return merge(parts)
 }
 
+const wordsOf = (b: Block): ReadonlySet<string> => new Set(blockText(b).toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])
+
+function rewrites(removed: readonly Block[], added: readonly Block[]): [number, number][] {
+  if (removed.length * added.length > 40_000) return []
+  const old = removed.map(block => ({ block, words: wordsOf(block) })), next = added.map(block => ({ block, words: wordsOf(block) }))
+  return common(old, next, (p, q) => {
+    if (p.block.type !== q.block.type || !TEXTUAL.includes(q.block.type)) return false
+    const shared = [...p.words].filter(word => q.words.has(word)).length
+    return shared > 0 && 4 * shared >= p.words.size + q.words.size
+  })
+}
+
 export function diffBlocks(before: readonly Block[] = [], after: readonly Block[] = []): BlockEntry[] {
   const out: BlockEntry[] = []
   let i = 0, j = 0
-  const gap = (x: number, y: number) => {
-    const removed = before.slice(i, x), added = after.slice(j, y)
+  const pair = (removed: readonly Block[], added: readonly Block[]) => {
     for (let k = 0; k < Math.max(removed.length, added.length); k++) {
       const old = removed[k], next = added[k]
       if (old && next && old.type === next.type && TEXTUAL.includes(next.type)) {
@@ -92,6 +103,16 @@ export function diffBlocks(before: readonly Block[] = [], after: readonly Block[
       if (old) out.push({ kind: 'removed', block: old })
       if (next) out.push({ kind: 'added', block: next })
     }
+  }
+  const gap = (x: number, y: number) => {
+    const removed = before.slice(i, x), added = after.slice(j, y)
+    let from = 0, to = 0
+    for (const [r, a] of rewrites(removed, added)) {
+      pair(removed.slice(from, r), added.slice(to, a))
+      pair([removed[r]!], [added[a]!])
+      from = r + 1; to = a + 1
+    }
+    pair(removed.slice(from), added.slice(to))
   }
   for (const [x, y] of common(before.map(signature), after.map(signature), (p, q) => p === q)) {
     gap(x, y)

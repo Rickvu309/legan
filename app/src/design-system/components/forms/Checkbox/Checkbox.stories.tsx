@@ -7,7 +7,7 @@ const meta = {
   title: 'Atoms/Forms/Checkbox',
   id: 'components-forms-checkbox',
   component: Checkbox,
-  args: { checked: false, indeterminate: false, label: 'Select MKT-1', disabled: false, onChange: fn() },
+  args: { checked: false, indeterminate: false, label: 'Select ADV-1', disabled: false, onChange: fn() },
   parameters: { docs: { description: { component: 'Select a record independently of opening it. Space toggles the focused checkbox. The second change argument carries modifier keys for range selection.' } } },
   argTypes: {
     checked: { control: 'boolean', description: 'Current selection, controlled by the parent.' },

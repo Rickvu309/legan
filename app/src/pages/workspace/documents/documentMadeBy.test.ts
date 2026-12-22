@@ -5,7 +5,7 @@ import { workOf } from './documentMadeBy.ts'
 type Over = { issue?: string | null; document?: string | null; documents?: string[]; createdAt?: string; activities?: { type: string; at: string }[] }
 
 const session = (id: string, over: Over = {}) => ({ id, title: 'Thread ' + id, issue: null, document: null, documents: [], createdAt: '2026-12-10T09:00:00.000Z', runs: [], activities: [], ...over })
-const ISSUES = [{ id: 'MKT-1', title: 'Launch email' }, { id: 'MKT-2', title: 'Kiosk report' }]
+const ISSUES = [{ id: 'ADV-1', title: 'Launch email' }, { id: 'ADV-2', title: 'Kiosk report' }]
 
 test('a document made from Work, with no issue, lists the thread that made it', () => {
   const doc = { id: 'doc-1', issue: null }
@@ -22,9 +22,9 @@ test('threads that changed a document are listed newest first, by their latest a
 })
 
 test('work items are the document issue, then each thread issue, once each', () => {
-  const doc = { id: 'doc-1', issue: 'MKT-2' }
-  const { items } = workOf(doc, [session('a', { documents: ['doc-1'], issue: 'MKT-1' }), session('b', { documents: ['doc-1'], issue: 'MKT-2' })], ISSUES)
-  assert.deepEqual(items.map(i => i.id), ['MKT-2', 'MKT-1'])
+  const doc = { id: 'doc-1', issue: 'ADV-2' }
+  const { items } = workOf(doc, [session('a', { documents: ['doc-1'], issue: 'ADV-1' }), session('b', { documents: ['doc-1'], issue: 'ADV-2' })], ISSUES)
+  assert.deepEqual(items.map(i => i.id), ['ADV-2', 'ADV-1'])
 })
 
 test('a document no work touched lists nothing', () => {

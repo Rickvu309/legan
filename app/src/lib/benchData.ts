@@ -18,7 +18,7 @@ export function addBenchRecords(state: Pick<Synced, 'labels' | 'projects' | 'iss
   const issues = Array.from({ length: size }, (_, i): Issue => {
     const day = 1 + (i % 28)
     return {
-      id: 'MKT-' + (1000 + i), created: 'Jan ' + day, team: 'mkt', title: VERBS[i % 10]! + ' the ' + NOUNS[(i * 7) % 10]! + ' #' + i,
+      id: 'ADV-' + (1000 + i), created: 'Jan ' + day, team: 'mkt', title: VERBS[i % 10]! + ' the ' + NOUNS[(i * 7) % 10]! + ' #' + i,
       status: STATUSES[(i * 3) % 5]!, priority: PRIORITIES[i % 5]!, assignee: PEOPLE[(i * 5) % 4]!, creator: PEOPLE[i % 4]!,
       labels: [labels[i % labels.length]!], project: i % 3 ? projects[i % projects.length]! : null, due: 'Jan ' + day, dueSort: day, subscribed: i % 2 === 0,
     }
@@ -31,7 +31,7 @@ export function addBenchRecords(state: Pick<Synced, 'labels' | 'projects' | 'iss
 
 export function addBenchInbox(state: Pick<Synced, 'issues' | 'inbox'>, size: number): Pick<Synced, 'inbox'> {
   const people = ['ln', 'hp', 'tn', 'legan']
-  const issues = state.issues.filter(i => /^MKT-\d{4}$/.test(i.id))
+  const issues = state.issues.filter(i => /^ADV-\d{4}$/.test(i.id))
   const items = Array.from({ length: Math.floor((size * 3) / 20) }, (_, i): InboxItem => {
     const issue = issues[i % issues.length]!.id
     return {

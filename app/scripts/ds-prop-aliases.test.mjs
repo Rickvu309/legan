@@ -42,7 +42,7 @@ test('variant names the emphasis, wins over kind and never reaches the DOM', () 
   assert.match(ds.render('Button', {}, 'Cancel'), /class="btn secondary md /)
   assert.match(ds.render('IconButton', { icon: 'close', variant: 'tinted' }), /class="icon-btn tinted md /)
   assert.match(ds.render('Kbd', { variant: 'on-accent' }, 'K'), /class="kbd on-accent"/)
-  assert.match(ds.render('MentionChip', { variant: 'issue', id: 'MKT-1' }), /mchip kind-issue/)
+  assert.match(ds.render('MentionChip', { variant: 'issue', id: 'ADV-1' }), /mchip kind-issue/)
   assert.match(ds.render('EmptyChord', { keys: ['G', 'I'], variant: 'plain' }), /class="kbd plain"/)
   for (const html of [ds.render('Button', { variant: 'primary' }, 'Save'), ds.render('Kbd', { variant: 'x' }, 'K')]) {
     assert.doesNotMatch(html, /variant=/)
@@ -56,10 +56,10 @@ test('aria-label works like ariaLabel on Select and ButtonGroup', () => {
 })
 
 test('to resolves through routeHref and href still wins', () => {
-  assert.match(ds.routed('Button', { to: '/issue/MKT-1' }, 'Open'), /<a href="\/acme\/issue\/MKT-1"/)
-  assert.match(ds.routed('Button', { to: '/issue/MKT-1', href: '/raw' }, 'Open'), /<a href="\/raw"/)
+  assert.match(ds.routed('Button', { to: '/issue/ADV-1' }, 'Open'), /<a href="\/acme\/issue\/ADV-1"/)
+  assert.match(ds.routed('Button', { to: '/issue/ADV-1', href: '/raw' }, 'Open'), /<a href="\/raw"/)
   assert.match(ds.routed('Row', { title: 'Row', to: '/inbox' }), /<a class="title" href="\/acme\/inbox"/)
-  assert.match(ds.routed('IssueRow', { id: 'MKT-1', title: 'Fix', to: '/issue/MKT-1' }), /href="\/acme\/issue\/MKT-1"/)
+  assert.match(ds.routed('IssueRow', { id: 'ADV-1', title: 'Fix', to: '/issue/ADV-1' }), /href="\/acme\/issue\/ADV-1"/)
   assert.match(ds.routed('DocumentCard', { title: 'Brief', to: '/document/d1' }), /<a class="doccard is-link" href="\/acme\/document\/d1"/)
   assert.match(ds.routed('SettingsRow', { label: 'Account', to: '/settings/account' }), /<a class="setlist-row" href="\/acme\/settings\/account"/)
   const link = ds.routed('ResourceLink', { title: 'Spec', to: '/document/d1' })

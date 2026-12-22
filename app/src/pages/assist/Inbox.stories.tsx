@@ -19,7 +19,7 @@ type Run = Session['runs'][number]
 type Activity = Session['activities'][number]
 type Outcome = [string, string, string, string, (run: Run, ask: Activity) => Partial<Session>]
 
-const notice = (id: string, extra: Partial<Record<keyof Note, unknown>>) => ({ id, issue: 'MKT-1', who: 'legan', kind: 'agent', at: new Date().toISOString(), read: false, archived: false, snoozed: null, ...extra }) as Note
+const notice = (id: string, extra: Partial<Record<keyof Note, unknown>>) => ({ id, issue: 'ADV-1', who: 'legan', kind: 'agent', at: new Date().toISOString(), read: false, archived: false, snoozed: null, ...extra }) as Note
 const prepend = (...notes: Note[]) => () => update(s => ({ inbox: [...notes, ...s.inbox] }))
 
 export const Inbox: Story = { ...page('/inbox'), name: 'Notifications' }
@@ -31,7 +31,7 @@ export const InboxIssueChat: Story = {
 export const InboxIssueOneEvent: Story = { ...page('/inbox/n3'), name: 'Inbox issue with one event' }
 export const InboxLongEvent: Story = {
   ...page('/inbox/n-long', { setup: prepend(notice('n-long', {
-    who: 'ln', kind: 'mention', line: 'Lan Nguyen mentioned you in a reply on the launch thread',
+    who: 'ln', kind: 'mention', line: 'Lan Nguyễn mentioned you in a reply on the launch thread',
     body: { text: '@Tuấn could you check whether the second paragraph still promises the Jan 15 date, since the webinar moved to Jan 19 and the customer list was refreshed this morning?' },
   })) }),
   name: 'Inbox long event',
@@ -58,7 +58,7 @@ const atPhone = (width: number): Story => ({
     }, { timeout: 3000 })
     await expect(shown(doc.querySelector('.in-row .as-unread'))).toBe(true)
     await expect(shown(doc.querySelector('.in-detail-empty'))).toBe(false)
-    for (const [text, page] of [['Follow up on invoice', '.in-issue'], ['Draft the Q1 launch email', '.as-sess']] as const) {
+    for (const [text, page] of [['Follow up on invoice', '.in-issue'], ['Draft the client tax alert', '.as-sess']] as const) {
       const row = rowOf(doc, text)
       await expect(shown(row), text).toBe(true)
       row!.click()
@@ -157,7 +157,7 @@ const landmarksAt = (width: number): Story => ({
     const { doc } = await frameReady(canvasElement, 'pages--inbox-phone', (found: Document) => shown(found.querySelector('[role=listbox][aria-label=Notifications]')))
     const list = doc.querySelector('[role=listbox][aria-label=Notifications]')
     await expect((await oneMain(doc, 'on the list')).contains(list), 'main holds the Notifications list').toBe(true)
-    for (const [text, page] of [['Follow up on invoice', '.in-issue'], ['Draft the Q1 launch email', '.as-sess']] as const) {
+    for (const [text, page] of [['Follow up on invoice', '.in-issue'], ['Draft the client tax alert', '.as-sess']] as const) {
       rowOf(doc, text)!.click()
       const back = await waitFor(() => {
         const found = backOf(doc)
