@@ -175,6 +175,7 @@ export type WorkFailure =
   | 'proxy_cut'
   | 'tree_too_large'
   | 'repo_missing'
+  | 'fetch_failed'
   | 'repo_unclean'
   | 'repo_unsupported'
   | 'timed_out'
