@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { MachineProxy, MachineRepository } from '../../../../shared/index.ts'
+import { readableAccounts } from './accounts.ts'
 import { withMinimum } from './minimum.ts'
 
 export const MAX_REPOS = 100
@@ -50,6 +51,7 @@ export const pollBody = z.object({
   version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/).optional(),
   repos: z.unknown().optional().transform(readableRepos),
   commands: z.boolean().nullable().optional().catch(null).transform(value => value ?? null),
+  accounts: z.unknown().optional().transform(readableAccounts),
   proxy: z.unknown().optional().transform(value => proxySchema.parse(value ?? null)),
 })
 
