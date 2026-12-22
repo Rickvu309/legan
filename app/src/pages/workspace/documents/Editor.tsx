@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { memo, useLayoutEffect, useRef, useState } from 'react'
 import type { ClipboardEvent, FormEvent, KeyboardEvent, MouseEvent } from 'react'
 import type { Block, BlockType } from '../../../../../shared/index.ts'
 import { Checkbox, Icon, IconButton, Input, Menu, Popover, StatusIcon, Textarea, copyWithToast } from '../../../design-system/index.ts'
@@ -27,6 +27,9 @@ type Handlers = {
   key: (e: KeyboardEvent<HTMLDivElement>, b: EdBlock, el: HTMLDivElement) => void
   paste: (e: ClipboardEvent<HTMLDivElement>, b: EdBlock) => void
   blur: (b: EdBlock, el: HTMLDivElement) => void
+  replace: (b: EdBlock) => void
+  remove: (id: string) => void
+  openPage: (path: string) => void
 }
 type Register = (id: string, el: HTMLDivElement | null) => void
 
@@ -166,7 +169,7 @@ const LINE_HINT = 'Type / for commands'
 
 type EditableProps = { b: EdBlock; className: string; ph?: string; hint?: string; label: string; reg: Register; readOnly?: boolean | undefined; on: Handlers; plain?: boolean; changed?: boolean; outer?: boolean }
 
-function Editable({ b, className, ph, hint, label, reg, readOnly, on, plain, changed, outer }: EditableProps) {
+const Editable = memo(function Editable({ b, className, ph, hint, label, reg, readOnly, on, plain, changed, outer }: EditableProps) {
   const ref = useRef<HTMLDivElement>(null)
   const html = plain ? null : blockHtml(b)
   useLayoutEffect(() => {
@@ -185,18 +188,18 @@ function Editable({ b, className, ph, hint, label, reg, readOnly, on, plain, cha
       onPaste={readOnly ? undefined : e => on.paste(e, b)}
       onBlur={readOnly ? undefined : e => on.blur(b, e.currentTarget)} />
   )
-}
+})
 
-type CodeBlockProps = { b: EdBlock; reg: Register; readOnly?: boolean | undefined; on: Handlers; changed: boolean; onRemove: () => void }
+type CodeBlockProps = { b: EdBlock; reg: Register; readOnly?: boolean | undefined; on: Handlers; changed: boolean }
 
-function CodeBlock({ b, reg, readOnly, on, changed, onRemove }: CodeBlockProps) {
+const CodeBlock = memo(function CodeBlock({ b, reg, readOnly, on, changed }: CodeBlockProps) {
   const lines = (b.text || '').split('\n').length
   return (
     <div className="ed-code ed-node" data-changed={changed ? '' : undefined}>
       <div className="ed-code-bar">
         <span className="ed-code-lang">Plaintext</span>
         <IconButton icon="copy" label="Copy code" size="sm" onClick={() => copyWithToast(b.text || '', 'Code copied')} />
-        {!readOnly && <><i className="ed-code-sep" /><IconButton icon="trash" label="Remove code block" size="sm" onClick={onRemove} /></>}
+        {!readOnly && <><i className="ed-code-sep" /><IconButton icon="trash" label="Remove code block" size="sm" onClick={() => on.remove(b.id)} /></>}
       </div>
       <div className="ed-code-body">
         <div className="ed-code-gutter" aria-hidden="true">{Array.from({ length: lines }, (_, i) => <div key={i}>{i + 1}</div>)}</div>
@@ -204,12 +207,12 @@ function CodeBlock({ b, reg, readOnly, on, changed, onRemove }: CodeBlockProps) 
       </div>
     </div>
   )
-}
+})
 
-type TableBlockProps = { b: EdBlock; onChange: (b: EdBlock) => void; onRemove: () => void; readOnly?: boolean | undefined; changed: boolean }
+type TableBlockProps = { b: EdBlock; on: Handlers; readOnly?: boolean | undefined; changed: boolean }
 
-function TableBlock({ b, onChange, onRemove, readOnly, changed }: TableBlockProps) {
-  const set = (r: number, c: number, v: string) => onChange({ ...b, rows: b.rows!.map((row, i) => (i === r ? row.map((x, j) => (j === c ? v : x)) : row)) })
+const TableBlock = memo(function TableBlock({ b, on, readOnly, changed }: TableBlockProps) {
+  const set = (r: number, c: number, v: string) => on.replace({ ...b, rows: b.rows!.map((row, i) => (i === r ? row.map((x, j) => (j === c ? v : x)) : row)) })
   const [cue, more] = useScrollCue()
   return (
     <div data-block={b.id} className="ed-table-wrap ed-node" data-changed={changed ? '' : undefined} aria-description={changed ? CHANGED : undefined}>
@@ -229,18 +232,18 @@ function TableBlock({ b, onChange, onRemove, readOnly, changed }: TableBlockProp
       </div>
       {!readOnly && (
         <div className="ed-table-tools">
-          <button onClick={() => onChange({ ...b, rows: [...b.rows!, b.rows![0]!.map(() => '')] })}>Add row</button>
-          <button onClick={() => onChange({ ...b, rows: b.rows!.map(r => [...r, '']) })}>Add column</button>
-          <button onClick={onRemove}>Remove table</button>
+          <button onClick={() => on.replace({ ...b, rows: [...b.rows!, b.rows![0]!.map(() => '')] })}>Add row</button>
+          <button onClick={() => on.replace({ ...b, rows: b.rows!.map(r => [...r, '']) })}>Add column</button>
+          <button onClick={() => on.remove(b.id)}>Remove table</button>
         </div>
       )}
     </div>
   )
-}
+})
 
-type LinkBlockProps = { b: EdBlock; onRemove: () => void; readOnly?: boolean | undefined; onOpenPage: (path: string) => void; changed: boolean }
+type LinkBlockProps = { b: EdBlock; on: Handlers; readOnly?: boolean | undefined; changed: boolean }
 
-function LinkBlock({ b, onRemove, readOnly, onOpenPage, changed }: LinkBlockProps) {
+const LinkBlock = memo(function LinkBlock({ b, on, readOnly, changed }: LinkBlockProps) {
   const mark = { 'data-changed': changed ? '' : undefined, 'aria-description': changed ? CHANGED : undefined }
   const issues = useStore(s => s.issues)
   const documents = useStore(s => s.documents)
@@ -248,19 +251,19 @@ function LinkBlock({ b, onRemove, readOnly, onOpenPage, changed }: LinkBlockProp
     const i = issues.find(x => x.id === b.ref)
     return (
       <div data-block={b.id} className="ws-linkblock ed-node" {...mark}>
-        <a href={hrefTo('/issue/' + b.ref)} onClick={openLink('/issue/' + b.ref, onOpenPage)}><Icon name="issue" />{i && <StatusIcon status={i.status} />}<span className="wx-id">{b.ref}</span><span>{i?.title || 'Issue'}</span></a>
-        {!readOnly && <button aria-label="Remove link" onClick={onRemove}><Icon name="close" /></button>}
+        <a href={hrefTo('/issue/' + b.ref)} onClick={openLink('/issue/' + b.ref, on.openPage)}><Icon name="issue" />{i && <StatusIcon status={i.status} />}<span className="wx-id">{b.ref}</span><span>{i?.title || 'Issue'}</span></a>
+        {!readOnly && <button aria-label="Remove link" onClick={() => on.remove(b.id)}><Icon name="close" /></button>}
       </div>
     )
   }
   const d = documents.find(x => x.id === b.ref)
   return (
     <div data-block={b.id} className="ws-linkblock ed-node" {...mark}>
-      <a href={hrefTo('/document/' + b.ref)} onClick={openLink('/document/' + b.ref, onOpenPage)}><Icon name="docRow" /><span>{d?.title || 'Document'}</span></a>
-      {!readOnly && <button aria-label="Remove link" onClick={onRemove}><Icon name="close" /></button>}
+      <a href={hrefTo('/document/' + b.ref)} onClick={openLink('/document/' + b.ref, on.openPage)}><Icon name="docRow" /><span>{d?.title || 'Document'}</span></a>
+      {!readOnly && <button aria-label="Remove link" onClick={() => on.remove(b.id)}><Icon name="close" /></button>}
     </div>
   )
-}
+})
 
 type LinkFieldProps = { at: LinkAt; onApply: (href: string | null) => void; onClose: () => void }
 
@@ -313,7 +316,7 @@ export function Editor({ initial, incoming, onChange, onAskLegan, onAskAbout, on
   const documents = useStore(s => s.documents)
 
   const commit = (next: EdBlock[]) => { setBlocks(next); onChange?.(next as Block[]) }
-  const reg = (id: string, el: HTMLElement | null) => { refs.current[id] = el }
+  const [reg] = useState(() => (id: string, el: HTMLElement | null) => { refs.current[id] = el })
   const focus = (id: string, pos: Pos, extra?: { end?: number; pending?: string }) => { focusReq.current = { id, pos, ...extra } }
   useLayoutEffect(() => {
     const f = focusReq.current
@@ -597,16 +600,28 @@ export function Editor({ initial, incoming, onChange, onAskLegan, onAskAbout, on
   let count = 0
   const numbers = blocks.map(b => (b.type === 'ol' ? ++count : (count = 0)))
   const firstEmpty = blocks.length === 1 && blocks[0]!.type === 'p' && !blocks[0]!.text
-  const on: Handlers = { input: onInput, key: onKey, paste: onPaste, blur: onBlur }
+  const latest = useRef<Handlers>(null!)
+  useLayoutEffect(() => {
+    latest.current = { input: onInput, key: onKey, paste: onPaste, blur: onBlur, replace: b => replace(b.id, b), remove, openPage: onOpenPage }
+  })
+  const [on] = useState((): Handlers => ({
+    input: (...args) => latest.current.input(...args),
+    key: (...args) => latest.current.key(...args),
+    paste: (...args) => latest.current.paste(...args),
+    blur: (...args) => latest.current.blur(...args),
+    replace: b => latest.current.replace(b),
+    remove: id => latest.current.remove(id),
+    openPage: path => latest.current.openPage(path),
+  }))
 
   const render = (b: EdBlock, i: number) => {
     const marked = !!changed?.has(b.id)
     const row = marked ? '' : undefined
     const common = { b, reg, readOnly, on, changed: marked }
     switch (b.type) {
-      case 'table': return <TableBlock key={b.id} b={b} readOnly={readOnly} changed={marked} onChange={nb => replace(b.id, nb)} onRemove={() => remove(b.id)} />
-      case 'issue': case 'doc': return <LinkBlock key={b.id} b={b} readOnly={readOnly} changed={marked} onOpenPage={onOpenPage} onRemove={() => remove(b.id)} />
-      case 'code': return <CodeBlock key={b.id} {...common} onRemove={() => remove(b.id)} />
+      case 'table': return <TableBlock key={b.id} b={b} on={on} readOnly={readOnly} changed={marked} />
+      case 'issue': case 'doc': return <LinkBlock key={b.id} b={b} on={on} readOnly={readOnly} changed={marked} />
+      case 'code': return <CodeBlock key={b.id} {...common} />
       case 'h': return <Editable key={b.id} {...common} outer label="Heading" ph="Heading"
         className={`wx-h wx-h${levelOf(b)} ed-head` + (levelOf(b) === 2 ? ' type-editor-heading' : '')} />
       case 'li': return <div key={b.id} className="ws-li-row li ed-list" data-changed={row}><Editable {...common} label="Text" className="type-reading li" /></div>
