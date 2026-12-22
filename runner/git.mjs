@@ -20,3 +20,8 @@ export function git(args, { cwd, env, timeout = 30000, signal, encoding = 'utf8'
 }
 
 export const lastLine = text => text.trim().split('\n').findLast(line => line.trim())?.trim().slice(0, 300) ?? ''
+
+export async function builtHere(folder, commit, options) {
+  const { ok, stdout } = await git(['for-each-ref', '--count=1', '--format=%(refname)', `--points-at=${commit}`, 'refs/heads/legan/'], { cwd: folder, ...options })
+  return ok && stdout.trim() !== ''
+}
