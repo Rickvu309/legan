@@ -76,3 +76,9 @@ test('localImports follows relative imports and css, not packages', () => {
   const text = "import { a } from './a'\nimport '../b.css'\nexport { c } from './c'\nimport React from 'react'\nconst d = import('./d')\n@import url('./e.css');"
   assert.deepEqual(localImports(text), ['./a', '../b.css', './c', './d', './e.css'])
 })
+
+test('shots render from their own Storybook build with only the live app features', async () => {
+  const { STORYBOOK, BUILD_ENV } = await import('../scripts/shots.mjs')
+  assert.match(STORYBOOK, /[/\\]app[/\\]storybook-live$/)
+  assert.deepEqual(BUILD_ENV, { VITE_LEGAN_LIVE_FEATURES: '1' })
+})

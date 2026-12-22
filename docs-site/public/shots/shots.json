@@ -1,42 +1,122 @@
 {
+  "pages--add-computer-ready": {
+    "source": "src/pages/settings/AddComputer.stories.tsx",
+    "hash": "4adbcbd68d61bcd8"
+  },
   "pages--add-computer-waiting": {
     "source": "src/pages/settings/AddComputer.stories.tsx",
-    "hash": "f2efa75da34c330f"
+    "hash": "4adbcbd68d61bcd8"
+  },
+  "pages--agent-panel-answered": {
+    "source": "src/pages/assist/AgentPanel.stories.tsx",
+    "hash": "08bf52fed1f3820d"
+  },
+  "pages--build-model-picker": {
+    "source": "src/pages/issue/Issue.stories.tsx",
+    "hash": "6376757a678190b4"
+  },
+  "pages--issue": {
+    "source": "src/pages/issues-list/Issues.stories.tsx",
+    "hash": "d388807d62f33552"
   },
   "pages--log-in-email": {
     "source": "src/auth/Auth.stories.tsx",
-    "hash": "c8f4239af77e2f7b"
+    "hash": "1d76700b282201f1"
   },
   "pages--log-in-workspace-typed": {
     "source": "src/auth/Auth.stories.tsx",
-    "hash": "c8f4239af77e2f7b"
+    "hash": "1d76700b282201f1"
   },
-  "pages--settings-members": {
+  "pages--marketing-board": {
+    "source": "src/pages/issues-list/Issues.stories.tsx",
+    "hash": "d388807d62f33552"
+  },
+  "pages--my-issues": {
+    "source": "src/pages/issues-list/Issues.stories.tsx",
+    "hash": "d388807d62f33552"
+  },
+  "pages--new-issue-composer": {
+    "source": "src/pages/issue/NewIssue.stories.tsx",
+    "hash": "2e9b3710bbd9172c"
+  },
+  "pages--search-results": {
+    "source": "src/pages/assist/Search.stories.tsx",
+    "hash": "1082d59f17d1539a"
+  },
+  "pages--session-follow-up": {
+    "source": "src/pages/assist/WorkSession.stories.tsx",
+    "hash": "832b3ad528bf3d16"
+  },
+  "pages--session-running": {
+    "source": "src/pages/assist/WorkSession.stories.tsx",
+    "hash": "832b3ad528bf3d16"
+  },
+  "pages--session-with-document": {
+    "source": "src/pages/assist/WorkSession.stories.tsx",
+    "hash": "832b3ad528bf3d16"
+  },
+  "pages--settings-computers": {
     "source": "src/pages/settings/Settings.stories.tsx",
-    "hash": "eb524e8313087195"
+    "hash": "316ba87f8e26620f"
+  },
+  "pages--settings-document-template": {
+    "source": "src/pages/settings/Settings.stories.tsx",
+    "hash": "316ba87f8e26620f"
+  },
+  "pages--settings-labels": {
+    "source": "src/pages/settings/Settings.stories.tsx",
+    "hash": "316ba87f8e26620f"
+  },
+  "pages--settings-templates": {
+    "source": "src/pages/settings/Settings.stories.tsx",
+    "hash": "316ba87f8e26620f"
+  },
+  "pages--templated-document": {
+    "source": "src/pages/workspace/documents/Documents.stories.tsx",
+    "hash": "e8aea5bf4705dee9"
+  },
+  "pages--templated-document-missing-fields": {
+    "source": "src/pages/workspace/documents/Documents.stories.tsx",
+    "hash": "e8aea5bf4705dee9"
   },
   "pages--work": {
     "source": "src/pages/assist/Work.stories.tsx",
-    "hash": "481dcbd800c00b40"
+    "hash": "366d7e9e47d0d93c"
+  },
+  "pages--work-home-computer": {
+    "source": "src/pages/assist/work/NewSession.stories.tsx",
+    "hash": "33d133fd6710d612"
+  },
+  "pages--work-home-many-files": {
+    "source": "src/pages/assist/work/NewSession.stories.tsx",
+    "hash": "33d133fd6710d612"
+  },
+  "pages--work-home-send": {
+    "source": "src/pages/assist/work/NewSession.stories.tsx",
+    "hash": "33d133fd6710d612"
+  },
+  "pages-document-history--many-versions": {
+    "source": "src/pages/workspace/documents/DocHistory.stories.tsx",
+    "hash": "ee0ce2e7471a10ea"
   },
   "pages-document-surface--changes-after-run": {
     "source": "src/pages/workspace/documents/DocumentSurface.stories.tsx",
-    "hash": "0ac42270baf6ce1b"
+    "hash": "2ae217719ea41576"
   },
   "pages-document-surface--deck": {
     "source": "src/pages/workspace/documents/DocumentSurface.stories.tsx",
-    "hash": "0ac42270baf6ce1b"
+    "hash": "2ae217719ea41576"
   },
   "pages-document-surface--layout": {
     "source": "src/pages/workspace/documents/DocumentSurface.stories.tsx",
-    "hash": "0ac42270baf6ce1b"
+    "hash": "2ae217719ea41576"
   },
   "pages-document-surface--reading": {
     "source": "src/pages/workspace/documents/DocumentSurface.stories.tsx",
-    "hash": "0ac42270baf6ce1b"
+    "hash": "2ae217719ea41576"
   },
   "pages-remote-email--held-mail": {
     "source": "src/pages/settings/RemoteEmail.stories.tsx",
-    "hash": "fab7370c558fa801"
+    "hash": "df09f455ed34af95"
   }
 }

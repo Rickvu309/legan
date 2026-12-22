@@ -25,3 +25,11 @@ test('every available(feature) names a feature available.ts knows, so a typo can
   }
   assert.deepEqual(unknown, [])
 })
+
+test('the live-features switch keeps the demo data paths, so a Storybook built with it still renders its stories', () => {
+  const start = own.indexOf('new Set<Feature>([')
+  const kept = [...own.slice(start, own.indexOf('])', start)).matchAll(/'(\w+)'/g)].map(m => m[1])
+  assert.deepEqual(kept, ['demoCalendar', 'localDocuments', 'localFiles', 'localChannels'])
+  assert.ok(kept.every(feature => known.has(feature!)))
+  assert.match(own, /import\.meta\.env\?\.\['VITE_LEGAN_LIVE_FEATURES'\] === '1'/)
+})
