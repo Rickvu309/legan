@@ -103,7 +103,7 @@ export const isCacheHit = status => CACHE_HIT_STATUSES.includes(status)
 export function nxEnv(env = process.env, { isolatedDir, allowRemoteCache = false } = {}) {
   const out = { ...env }
   for (const name of STRIPPED_ENV) delete out[name]
-  const remote = REMOTE_CACHE_ENV.every(name => env[name]) && (truthy(env.CI) || allowRemoteCache)
+  const remote = REMOTE_CACHE_ENV.every(name => env[name]) && (allowRemoteCache || (truthy(env.CI) && !isolatedDir))
   if (!remote) for (const name of REMOTE_CACHE_ENV) delete out[name]
   Object.assign(out, { NX_DAEMON: 'false', NX_NO_CLOUD: 'true', NX_TUI: 'false' })
   if (isolatedDir) {

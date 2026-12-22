@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { check, runnerDefaults, testArgs } from './lanes.mjs'
+import { check, ownPackage, packageDirs, runnerDefaults, testArgs } from './lanes.mjs'
 import { repo } from './fixtures/repo.mjs'
 
 const scripts = values => JSON.stringify({ scripts: values })
@@ -24,6 +24,11 @@ const r = repo({
   'server/package.json': scripts({ test: 'node scripts/test.mjs' }),
   'server/scripts/test.mjs': SERVER_RUNNER,
   'server/src/modules/work/a.test.ts': '',
+  'services/cache/package.json': scripts({ test: "node --test 'src/*.test.mjs'" }),
+  'services/cache/src/worker.test.mjs': '',
+  'packages/ui/package.json': scripts({ test: 'node --test lib/*.test.mjs' }),
+  'packages/ui/lib/a.test.mjs': '',
+  'ci/nx/package.json': scripts({ test: 'node --test anything/*.test.mjs' }),
 })
 after(r.cleanup)
 
@@ -47,6 +52,24 @@ test('names each test file that no lane runs, tracked or not, and the lists it w
     'server/test/old.test.ts is run by no lane: no glob in server/package.json test matches it.',
     'site/worker/w.test.mjs is run by no lane: no glob in ci/tests.mjs or ci/remote/ui-tests.mjs matches it.',
   ])
+})
+
+test('a package.json at any depth is a lane of its own folder, except under node_modules and the pinned Nx tools in ci/nx', () => {
+  assert.deepEqual(packageDirs(['app/package.json', 'services/cache/package.json', 'apps/web/package.json', 'packages/ui/package.json', 'ci/nx/package.json', 'app/node_modules/x/package.json', 'package.json', 'app/src/a.mjs']), ['app', 'apps/web', 'packages/ui', 'services/cache'])
+  assert.equal(ownPackage(['app', 'services/cache'], 'services/cache/src/a.test.mjs'), 'services/cache')
+  assert.equal(ownPackage(['services', 'services/cache'], 'services/cache/src/a.test.mjs'), 'services/cache', 'the nearest package owns a file')
+  assert.equal(ownPackage(['app'], 'ci/a.test.mjs'), null)
+  r.write('services/cache/other/x.test.mjs', '')
+  r.write('packages/ui/test/y.test.mjs', '')
+  r.write('ci/nx/anything/z.test.mjs', '')
+  r.write('services/new/src/n.test.mjs', '')
+  r.write('services/new/package.json', scripts({ test: "node --test 'src/*.test.mjs'" }))
+  assert.deepEqual(check(r).filter(line => /^(services|packages|ci\/nx)\//.test(line)), [
+    'ci/nx/anything/z.test.mjs is run by no lane: no glob in ci/tests.mjs or ci/remote/ui-tests.mjs matches it.',
+    'packages/ui/test/y.test.mjs is run by no lane: no glob in packages/ui/package.json test matches it.',
+    'services/cache/other/x.test.mjs is run by no lane: no glob in services/cache/package.json test matches it.',
+  ])
+  for (const path of ['services/cache/other/x.test.mjs', 'packages/ui/test/y.test.mjs', 'ci/nx/anything/z.test.mjs', 'services/new/src/n.test.mjs', 'services/new/package.json']) r.remove(path)
 })
 
 test('reads the files a node --test command runs, past flags, quotes and a wrapper', () => {
