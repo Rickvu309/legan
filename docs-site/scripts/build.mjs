@@ -11,6 +11,9 @@ import { vesselBody, vesselRing } from '../../app/src/design-system/foundations/
 import { buildTree, neighbours, readContent } from '../src/tree/tree.mjs'
 import { remarkOutline } from '../src/mdx/remark-outline.mjs'
 import { checkLinks } from './links.mjs'
+import { groupOf, writeLlms } from './llms.mjs'
+import { writeOgImages } from './og.mjs'
+import { checkPageFiles, writeSeo } from './seo.mjs'
 
 export const ORIGIN = 'https://docs.legan.app'
 
@@ -111,6 +114,13 @@ export async function buildSite({ quiet = false } = {}) {
   if (!existsSync(join(dist, 'favicon.svg'))) {
     writeFileSync(join(dist, 'favicon.svg'), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><path fill="#0E4A2E" fill-rule="evenodd" d="${vesselRing}"/><path fill="#0E4A2E" d="${vesselBody}"/></svg>`)
   }
+
+  await writeLlms({ dist, tree, contentDir, origin: ORIGIN })
+  writeSeo({ root, dist, tree, origin: ORIGIN })
+  const og = await writeOgImages({ dist, pages: tree.pages.map(page => ({ ...page, group: groupOf(tree, page) })) })
+  log(`Share images: ${og.rendered} rendered, ${og.reused} unchanged`)
+  const missing = checkPageFiles(dist, tree.pages)
+  if (missing.length) throw new Error('Pages without their AI or share files:\n  ' + missing.join('\n  '))
 
   const broken = checkLinks(dist, tree.pages)
   for (const message of warnings) console.warn('warning: ' + message)
