@@ -182,3 +182,17 @@ test('a listener stopped while its check is in flight ends at once and never rec
   assert.equal(links.length, 1)
   assert.deepEqual(lost(), [])
 })
+
+test('closing while a listener is still connecting leaves no connection behind, and a closed database takes no new listener', async t => {
+  const platform = await testPlatform()
+  t.after(() => platform.close())
+  const db = createDb(platform.config.databaseUrl, platform.log)
+  const box = inbox()
+  const listening = db.listen('platform_test_wake', box.push)
+  await db.close()
+  await listening
+  const { rows } = await platform.db.query<{ n: number }>("select count(*)::int as n from pg_stat_activity where datname = current_database() and query = 'listen platform_test_wake'")
+  assert.equal(rows[0]?.n, 0)
+  await assert.rejects(db.listen('platform_test_wake', box.push), /closed/)
+  assert.deepEqual(box.got, [])
+})
