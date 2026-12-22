@@ -1,0 +1,27 @@
+{
+  "normal": {
+    "requirement": {
+      "title": "Show what to reorder",
+      "body": "The shop owner opens the stock list each morning and wants to see at once what to reorder.",
+      "criteria": ["Items at or below their threshold are listed", "Items above their threshold are not listed"]
+    },
+    "blueprint": {
+      "title": "Low stock list in the stock module",
+      "body": "Add lowStock(items) to src/stock.mjs. It returns the items to reorder. The reader and the total stay as they are."
+    },
+    "workOrder": {
+      "title": "Add the low stock list",
+      "body": "Add lowStock(items) to src/stock.mjs and a test for it.",
+      "outOfScope": "No change to the CSV format. No email alert.",
+      "criteria": ["The low-stock check passes", "The existing tests still pass"]
+    },
+    "feedback": "An item that sits exactly on its threshold must be listed. Ly giấy 12oz is missing."
+  },
+  "worst": {
+    "requirement": {
+      "title": "Khi nhân viên kiểm kê cuối ngày, danh sách hàng sắp hết phải hiện đầy đủ tên, số lượng, ngưỡng đặt lại và nhà cung cấp, kể cả khi mạng chập chờn hoặc máy tính vừa khởi động lại",
+      "body": "https://example.test/ThisIsOneUnbrokenAddressThatNeverStops/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa?x=1&y=<b>2</b>",
+      "criteria": ["K", "Danh_sách_không_có_khoảng_trắng_nào_cả_để_ngắt_dòng_dù_màn_hình_chỉ_rộng_ba_trăm_hai_mươi_điểm_ảnh", "<img src=x onerror=alert(1)> stays text", "🧋🧋🧋 مرحبا שלום 你好"]
+    }
+  }
+}

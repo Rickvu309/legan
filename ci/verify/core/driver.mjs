@@ -442,6 +442,8 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
         if (problems.length) throw new Error(`the newest of ${calls.length} agent starts since the drive began: ${problems.join('; ')}`)
         return { picked: `newest of ${calls.length} agent starts: --model ${call.model}${step.file ? `, ${files.length} files at start` : ''}` }
       }
+      case 'stand-in': return { picked: (await ask('/stand-in', { tool: step.tool, mode: step.mode })).what }
+      case 'remote': return ask('/remote', { action: step.action, branch: step.branch })
       case 'telegram-start': {
         const id = await onScreen('link', step.name)
         const href = await page.onNode(id, 'function () { return this.href }')

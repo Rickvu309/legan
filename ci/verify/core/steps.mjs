@@ -1,5 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { REMOTE } from '../factory/bench.mjs'
+import { TOOLS } from '../factory/state.mjs'
 import { noteProblem } from './annotate.mjs'
 
 export const journeysDir = join(import.meta.dirname, '..', 'journeys')
@@ -53,6 +55,8 @@ export const GRAMMAR = [
   ['connect-computer [name]', 'read the code from the open Add computer dialog and pair the real runner with it; on a deployed site, a throwaway runner that runner down removes'],
   ['stop-computer', 'kill the runner and its agent at once, as when a computer is lost mid-run; on a live site without connect-computer it acts on the one throwaway runner paired to the account'],
   ['start-computer', 'start that same runner again, as when the lost computer comes back'],
+  ['stand-in <tool> <mode>', `change what a stand-in on the connected computer answers from now on: ${Object.entries(TOOLS).map(([tool, modes]) => `${tool} ${Object.keys(modes).join('|')}`).join(', ')}`],
+  ['remote <action> [<branch>]', `change the stock-room repository's remote: ${Object.keys(REMOTE).join(', ')}`],
   ['telegram-start <name>', 'send /start with the code from the link with that name, as the Telegram user'],
   ['telegram <text>', 'send a Telegram message to the connected bot as the Telegram user'],
   ['email <subject> = <text>', 'send a task email from the signed-in address to task@in.legan.app'],
@@ -62,9 +66,9 @@ export const GRAMMAR = [
   ['note <line>', 'add a line to proof.md'],
 ]
 
-export const LOCAL_ONLY = ['sign-in', 'telegram-start', 'telegram', 'email', 'email-reply', 'mail-sent', 'telegram-sent']
+export const LOCAL_ONLY = ['sign-in', 'stand-in', 'remote', 'telegram-start', 'telegram', 'email', 'email-reply', 'mail-sent', 'telegram-sent']
 
-const STAND_IN_SLOT = /\{stand-in:([a-z-]+)\} ?/g
+const STAND_IN_SLOT = /\{stand-in:([a-z-]+(?::[a-z]+(?:,[a-z]+)*)?)\} ?/g
 const ONLY = /^\{(real|stand-in)\} /
 export const forAgent = (lines, real) => lines
   .filter(line => !ONLY.test(line) || ONLY.exec(line)[1] === (real ? 'real' : 'stand-in'))
@@ -245,6 +249,16 @@ const PARSERS = {
     const found = /^with model (\S+)(?: and file (.+))?$/.exec(rest)
     if (!found) refuse(`"agent-started ${rest}" reads as agent-started with model <model> [and file <name>], such as agent-started with model sonnet and file brief.md`)
     return { model: found[1], file: found[2]?.trim() ?? null }
+  },
+  'stand-in': rest => {
+    const [tool, mode, ...more] = rest.split(' ')
+    if (more.length || !Object.hasOwn(TOOLS, tool) || !Object.hasOwn(TOOLS[tool], mode ?? '')) refuse(`"stand-in ${rest}" reads as stand-in <tool> <mode>, such as stand-in gh signed_out`)
+    return { tool, mode }
+  },
+  remote: rest => {
+    const [action, branch = null, ...more] = rest.split(' ')
+    if (more.length || !Object.hasOwn(REMOTE, action)) refuse(`"remote ${rest}" reads as remote <action> [<branch>], with ${Object.keys(REMOTE).join(', ')}`)
+    return { action, branch }
   },
   'telegram-start': rest => ({ name: needs('telegram-start', rest, 'telegram-start <link name>') }),
   telegram: rest => ({ text: needs('telegram', rest, 'telegram <text>') }),
