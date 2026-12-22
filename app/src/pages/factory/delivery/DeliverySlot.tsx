@@ -9,7 +9,7 @@ import { recordPath, type RecordKind } from '../kit/kinds.ts'
 import { Section } from '../kit/RecordPage.tsx'
 import { revisionPath } from '../work-orders/links.ts'
 import { refusalOf } from '../work-orders/useOrderAction.ts'
-import { deliveryApi } from './api.ts'
+import { factoryApi } from '../api.ts'
 import { midSentence, useAsk, useDelivering } from './useDelivery.tsx'
 import { failureWords, holdsKey, waitingWords } from './words.ts'
 import './delivery.css'
@@ -24,8 +24,8 @@ export function DeliverySlot({ order, attempts, onBuildAgain }: SlotProps) {
     <>
       {delivery && order.stage === 'delivery_failed' && <Failure delivery={delivery} attempt={attempt} {...(onBuildAgain && { onBuildAgain })} />}
       {holdsKey(attempt) && order.stage !== 'delivered' && (
-        <Callout tone="error" title="This change holds what looks like a key">
-          <p>Delivering it publishes the real one on GitHub. If it’s a real key, replace it with a new one before you deliver, or cancel this work order.</p>
+        <Callout tone="error" size="sm" title="These changes contain what looks like a key">
+          <p>Delivering them publishes the real one on GitHub. If it’s a real key, replace it with a new one before you deliver, or cancel this work order.</p>
         </Callout>
       )}
       <Section title="Pull request" action={delivery?.pullRequest && delivery.pullRequest.state !== 'merged' && <CheckAgain delivery={delivery} computer={attempt.target.machineName} />}>
@@ -42,11 +42,11 @@ function Failure({ delivery, attempt, onBuildAgain }: { delivery: WorkDelivery; 
   const { title, text, command, link, act } = failureWords(delivery, { computer: machineName, os, repository: delivery.repository })
   const build = (act === 'build' || act === 'either') && onBuildAgain
   return (
-    <Callout tone="error" title={title}>
+    <Callout tone="error" size="sm" title={title}>
       <p>{text}</p>
       {(command || link || build) && (
         <div className="fac-callout-acts">
-          {command && <Button size="sm" icon="copy" aria-label={`Copy command: ${command}`} onClick={() => copyWithToast(command, 'Command copied')}><code className="dlv-command">{command}</code></Button>}
+          {command && <Button size="sm" className="dlv-command" aria-label={`Copy ${command}`} onClick={() => copyWithToast(command, 'Command copied')}><code>{command}</code><Icon name="copy" /></Button>}
           {link && <Button size="sm" icon="openOut" href={link.href} target="_blank" rel="noreferrer">{link.label}</Button>}
           {build && <Button size="sm" kind={act === 'build' ? 'primary' : 'secondary'} onClick={build}>Build again</Button>}
         </div>
@@ -99,7 +99,7 @@ function CheckAgain({ delivery, computer }: { delivery: WorkDelivery; computer: 
   const waiting = waitingWords(run ?? null, computer, `This is from ${seenText(delivery.pullRequest?.seenAt, time)}.`)
   const trouble = waiting ?? (run && ENDED_BADLY.has(run.state) ? run.error ?? 'Legan couldn’t check GitHub. Try again.' : null)
   const check = async () => {
-    const id = await ask('refresh', input => deliveryApi().refreshDelivery(delivery.id, input))
+    const id = await ask('refresh', input => factoryApi().refreshDelivery(delivery.id, input))
     if (id) setAsked(id)
   }
   return (
@@ -120,7 +120,7 @@ function WhatItSays({ attempt }: { attempt: string }) {
   const load = async () => {
     setText({ state: 'loading' })
     try {
-      const { body } = await deliveryApi().pullRequestText(attempt)
+      const { body } = await factoryApi().pullRequestText(attempt)
       setText({ state: 'ready', body })
     } catch (error) {
       setText({ state: 'failed', error: refusalOf(error) })

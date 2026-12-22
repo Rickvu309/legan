@@ -83,5 +83,7 @@ test('a passed check with a warning, an unseen file and a change that was not sh
     'Tests passed, but this needs a look. The agent changed test.sh, which this check runs.', 'Lint wasn’t run. The computer lists this check but sent no result for it.',
     'A changed file has no text to show: run\\u202E.sh.', 'You can’t see all the changes here.',
   ])
-  assert.equal(evidenceShort(gaps), 'Checks: 1 not run. A passed check needs a look. Some files have no text to show. Not all changes are shown')
+  assert.equal(evidenceShort(gaps), 'Checks: 1 not run. A passed check needs a look. You can’t see run\\u202E.sh here. Not all changes are shown')
+  assert.equal(evidenceShort([{ kind: 'unseen', files: ['app/public/logo.png'] }]), 'You can’t see logo.png here')
+  assert.equal(evidenceShort([{ kind: 'unseen', files: ['a.png', 'b.png'] }]), 'You can’t see 2 files here')
 })

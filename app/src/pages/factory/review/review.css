@@ -50,6 +50,13 @@
 .fac-rv-verdict[data-verdict=unmet], .fac-rv-crit [data-id=unmet][aria-checked=true] .ico { color: var(--error-text); }
 .fac-rv-verdict:is([data-verdict=unclear], [data-verdict=none]), .fac-rv-crit [data-id=unclear][aria-checked=true] .ico { color: var(--warning-text); }
 
+.fac-rv-checks { container: fac-rv-checks / inline-size; }
+.fac-rv-criteria { container: fac-rv-criteria / inline-size; }
+@container fac-rv-criteria (max-width: 300px) {
+  .fac-rv-crit-set .segmented { display: flex; width: 100%; }
+  .fac-rv-crit-set .segmented .segment { flex: 1 1 auto; gap: var(--space-1); padding-inline: var(--space-1); }
+}
+.fac-review .crumb-item:first-child { flex: none; }
 .fac-rv-checks ul { display: grid; gap: var(--space-1-5); margin-top: var(--space-2); }
 .fac-rv-check { min-width: 0; border-radius: var(--r-item); box-shadow: inset 0 0 0 1px var(--rule); }
 .fac-rv-check:is([data-check=failed], [data-check=timed_out]) { background: color-mix(in srgb, var(--error) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--error) 32%, transparent); }
@@ -64,6 +71,14 @@
 .fac-rv-check-result { grid-column: 2 / -1; font-size: var(--text-xs); line-height: 18px; font-weight: var(--weight-medium); color: var(--muted); }
 :is([data-check=failed], [data-check=timed_out]) > .fac-rv-check-head :is(.fac-rv-check-mark, .fac-rv-check-result) { color: var(--error-text); }
 :is([data-check=not_run], [data-check=doubt]) > .fac-rv-check-head :is(.fac-rv-check-mark, .fac-rv-check-result) { color: var(--warning-text); }
+@container fac-rv-checks (min-width: 320px) {
+  .fac-rv-check .fac-rv-check-head { grid-template-columns: auto fit-content(50%) minmax(0, 1fr) auto auto; }
+  .fac-rv-check-head > code { grid-column: 3; }
+  .fac-rv-check-head > .fac-rv-check-result { grid-column: 4; }
+  .fac-rv-check-head > .chev { grid-column: 5; }
+  .fac-rv-check-head[aria-expanded=false] > code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+.fac-rv-check > .fac-rv-check-why { padding: 0 var(--space-3) var(--space-3); }
 .fac-rv-check-log { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding: 0 var(--space-3) var(--space-3); }
 .fac-rv-check-why, .fac-rv-nolog { font-size: var(--text-sm); line-height: 20px; color: var(--body); }
 .fac-rv-nolog a { text-decoration: underline; }

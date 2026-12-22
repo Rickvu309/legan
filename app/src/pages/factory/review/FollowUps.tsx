@@ -6,7 +6,7 @@ import { markOf } from '../kit/spec.ts'
 import { nextRevision, nextStepOf, type CriteriaMove } from './nextSteps.ts'
 import { ProposalDialog } from './ProposalDialog.tsx'
 import { usePress } from './press.ts'
-import { reviewApi } from './reviewApi.ts'
+import { factoryApi } from '../api.ts'
 import { useSpecs } from './useReview.ts'
 
 const NONE: never[] = []
@@ -28,15 +28,15 @@ function Proposal({ proposal, order }: { proposal: SpecProposal; order: WorkOrde
   const next = nextStepOf(proposal, order, blueprint, revisions)
   const key = spec?.key ?? (proposal.kind === 'requirement' ? 'The requirement' : 'The blueprint')
   const compare = () => spec && openDialog(() => <ProposalDialog proposal={proposal} name={spec.key} at={revisions.find(item => item.of === spec.id && item.n === proposal.from)?.at ?? proposal.at} onClose={closeDialog} />)
-  const dismiss = () => press(requestId => reviewApi().decideProposal(proposal.id, 'dismiss', { requestId }), () => toast(`Change to ${key} dismissed`))
-  const accept = () => spec && press(requestId => reviewApi().decideProposal(proposal.id, 'accept', { requestId, mark: markOf(spec) }), result => toast(`${key} revision ${result.revision} saved`))
+  const dismiss = () => press(requestId => factoryApi().decideProposal(proposal.id, 'dismiss', { requestId }), () => toast(`Change to ${key} dismissed`))
+  const accept = () => spec && press(requestId => factoryApi().decideProposal(proposal.id, 'accept', { requestId, mark: markOf(spec) }), result => toast(`${key} revision ${result.revision} saved`))
   const linked = (blueprint?.requirements ?? []).flatMap(id => requirements.find(item => item.id === id) ?? [])
   const approve = () => blueprint && press(
-    requestId => reviewApi().approveBlueprint(blueprint.id, { requestId, marks: Object.fromEntries([blueprint, ...linked].map(item => [item.id, markOf(item)])) }),
+    requestId => factoryApi().approveBlueprint(blueprint.id, { requestId, marks: Object.fromEntries([blueprint, ...linked].map(item => [item.id, markOf(item)])) }),
     result => toast(`${result.key} approved, revision ${result.approved?.revision}`),
   )
   const use = () => next.step === 'use' && press(
-    requestId => reviewApi().moveWorkOrder(order.id, { requestId, revision: next.revision, criteria: next.move.criteria }),
+    requestId => factoryApi().moveWorkOrder(order.id, { requestId, revision: next.revision, criteria: next.move.criteria }),
     () => toast(`${order.key} builds from ${next.blueprint.key} revision ${next.revision}`),
   )
   const edited = !!spec && proposal.state === 'proposed' && markOf(spec) !== revisions.find(item => item.of === spec.id && item.n === proposal.from)?.mark
@@ -75,7 +75,7 @@ const LESSON_HINT: Record<GuidanceNote['state'], string> = {
 
 function Lesson({ note, n }: { note: GuidanceNote; n: number | undefined }) {
   const { busy, problem, press } = usePress()
-  const decide = (decision: 'keep' | 'dismiss') => press(requestId => reviewApi().decideGuidance(note.id, decision, { requestId }), () => toast(decision === 'keep' ? 'Lesson kept' : 'Lesson dismissed'))
+  const decide = (decision: 'keep' | 'dismiss') => press(requestId => factoryApi().decideGuidance(note.id, decision, { requestId }), () => toast(decision === 'keep' ? 'Lesson kept' : 'Lesson dismissed'))
   return (
     <li className="fac-rv-follow">
       <p className="fac-rv-follow-head"><Icon name="book" /><b>{LESSON[note.state]}</b></p>

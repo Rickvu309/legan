@@ -4,7 +4,7 @@ import { getState } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { standIn } from '../api.ts'
 import { attempt, evidence, textOnly, LONG_CRITERIA, manyFiles, PASSED, review, showReview } from './fixtures.ts'
-import { storedTexts } from './reviewApi.ts'
+import { storedTexts } from './standIn.ts'
 
 export default {
   title: 'Pages/Factory review',
@@ -58,8 +58,8 @@ export const Key: Story = {
   name: 'The changes hold what looks like a key',
   play: async ({ canvasElement }) => {
     const { c, decision } = await parts(canvasElement)
-    await expect(c.getByText('These changes contain what looks like a key')).toBeInTheDocument()
-    await expect(decision.getByText('The changes contain what looks like a key')).toBeVisible()
+    await expect(within(c.getByLabelText('Changed files')).getByText('These changes contain what looks like a key')).toBeInTheDocument()
+    await expect(decision.getByText('These changes contain what looks like a key')).toBeVisible()
     for (const n of [1, 2, 3, 4]) await judge(c, n, 'Met')
     await userEvent.click(decision.getByRole('button', { name: 'Accept' }))
     await expect(within(await decision.findByRole('list', { name: 'Accept with this not proved?' })).getAllByRole('listitem')[0]).toHaveTextContent(/looks like a key/)
@@ -75,6 +75,7 @@ export const PassedButChanged: Story = {
   play: async ({ canvasElement }) => {
     const { c, decision } = await parts(canvasElement)
     const open = within(c.getByRole('region', { name: 'Checks to look at' }))
+    await expect(open.getByRole('button', { name: /^Types/ })).toHaveAttribute('aria-expanded', 'false')
     await expect(open.getByText('The agent changed scripts/types.sh, which this check runs.')).toBeVisible()
     await expect(c.getByRole('button', { name: /^3 checks passed/ })).toBeInTheDocument()
     for (const n of [1, 2, 3, 4]) await judge(c, n, 'Met')
@@ -97,6 +98,29 @@ export const ChangesNotLoaded: Story = {
     for (const n of [1, 2, 3, 4]) await judge(c, n, 'Met')
     await userEvent.click(decision.getByRole('button', { name: 'Accept' }))
     await expect(within(await decision.findByRole('list', { name: 'Accept with this not proved?' })).getByText('You can’t see all the changes here.')).toBeVisible()
+  },
+}
+
+const inside = (inner: Element, outer: Element) => {
+  const [a, b] = [inner.getBoundingClientRect(), outer.getBoundingClientRect()]
+  return a.left >= b.left - 1 && a.right <= b.right + 1
+}
+
+export const SecondAt320: Story = {
+  ...inFrame('pages-factory-review--second', 320, 'A second attempt on a small phone'),
+  name: 'Second attempt at 320',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-review--second', found => found.querySelector('.fac-rv-switch'))
+    const c = within(doc.body)
+    for (const group of c.getAllByRole('radiogroup', { name: /^Verdict on criterion/ })) {
+      await expect(inside(group, group.closest('li')!)).toBe(true)
+      const last = within(group).getByText('Unclear')
+      await expect(inside(last, group)).toBe(true)
+      await expect(last.scrollWidth, 'no verdict is cut').toBeLessThanOrEqual(last.clientWidth)
+    }
+    await expect(c.getByRole('radio', { name: 'Criteria' })).toBeVisible()
+    const order = c.getByRole('link', { name: 'WO-7' })
+    await expect(order.scrollWidth, 'the work order’s key is whole').toBeLessThanOrEqual(order.clientWidth)
   },
 }
 

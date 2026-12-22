@@ -5,7 +5,7 @@ import { useStore } from '../../../lib/store.ts'
 import { gapsOf } from '../gaps.ts'
 import { useReviewDraft, verdictsOf, type ReviewDraft } from './draft.ts'
 import { usePress, type Press } from './press.ts'
-import { reviewApi } from './reviewApi.ts'
+import { factoryApi } from '../api.ts'
 import { REMOVE_KEY, VERDICTS } from './words.ts'
 
 type Earlier = { n: number; review: WorkReview }
@@ -92,7 +92,7 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
   }
 
   const send = (decision: WorkReview['decision']) => press.press(
-    requestId => reviewApi().reviewAttempt(attempt.id, {
+    requestId => factoryApi().reviewAttempt(attempt.id, {
       requestId,
       after: decided?.id ?? null,
       decision,

@@ -5,7 +5,7 @@ import { Criteria } from '../kit/Criteria.tsx'
 import { RecordBody } from '../kit/RecordPage.tsx'
 import { markOf } from '../kit/spec.ts'
 import type { SpecChange } from './draft.ts'
-import { reviewApi } from './reviewApi.ts'
+import { factoryApi } from '../api.ts'
 import { useSpecs } from './useReview.ts'
 
 type Choice = { kind: SpecKind; id: string; revision: number; key: string }
@@ -35,7 +35,7 @@ export function SpecChangeEditor({ attempt, change, onKeep, onClose }: { attempt
   useEffect(() => {
     if (!id) return
     const controller = new AbortController()
-    reviewApi().revision(id, revision, { signal: controller.signal }).then(
+    factoryApi().revision(id, revision, { signal: controller.signal }).then(
       ({ title, body, criteria }) => setLoaded({ id, mark: markOf({ title, body, criteria }), start: { kind, of: id, title, body, criteria, why: '' } }),
       () => { if (!controller.signal.aborted) setLoaded({ id, failed: true }) },
     )

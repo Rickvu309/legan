@@ -1,9 +1,9 @@
 import type { SpecProposal } from '../../../../../shared/index.ts'
 import { RevisionDialog } from '../../workspace/documents/index.ts'
-import { reviewApi } from './reviewApi.ts'
+import { factoryApi } from '../api.ts'
 
 const load = (of: string) => async (n: number, signal: AbortSignal) => {
-  const { title, body, criteria } = await reviewApi().revision(of, n, { signal })
+  const { title, body, criteria } = await factoryApi().revision(of, n, { signal })
   return { title, body, criteria }
 }
 

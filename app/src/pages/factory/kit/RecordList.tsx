@@ -5,7 +5,7 @@ import { openedFrom } from './fromList.ts'
 import { KINDS, recordPath, type RecordKind } from './kinds.ts'
 import './kit.css'
 
-export type RecordRow = { key: string; title: string; mark?: ReactNode; chips?: readonly string[]; words: string; date: string }
+export type RecordRow = { key: string; title: string; mark?: ReactNode; chips?: readonly string[]; words: string; short?: string; date: string }
 
 export type RecordGroup = { id: string; label?: string; rows: readonly RecordRow[] }
 
@@ -50,7 +50,7 @@ function ListRow({ kind, row, focused }: { kind: RecordKind; row: RecordRow; foc
       trailing={(
         <span className="fac-row-end">
           {!!row.chips?.length && <span className="fac-chips">{row.chips.map(text => <Chip key={text}>{text}</Chip>)}</span>}
-          <span className="fac-words">{row.words}</span>
+          <span className="fac-words">{row.short && row.short !== row.words && <span className="fac-short" aria-hidden="true">{row.short}</span>}<span className="fac-full">{row.words}</span></span>
           <span className="date fac-date">{row.date}</span>
         </span>
       )} />

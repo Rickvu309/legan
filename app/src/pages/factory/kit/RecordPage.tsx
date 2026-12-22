@@ -97,8 +97,8 @@ export function RecordPage({ kind, record, edits, primary, note, callout, proper
       <div className="iss-grid">
         <div className="iss-main">
           <Title key={record.id} label={`${name} title`} value={record.title} onChange={title => edits.edit({ title })} />
-          {inline && <PropertyList className="iss-inline">{properties}</PropertyList>}
           {inline && note && <p className="fac-note">{note}</p>}
+          {inline && <PropertyList className="iss-inline">{properties}</PropertyList>}
           <SaveProblem edits={edits} recordKey={key} />
           {record.archivedAt && (
             <Callout size="sm" title={`${key} is archived`}>

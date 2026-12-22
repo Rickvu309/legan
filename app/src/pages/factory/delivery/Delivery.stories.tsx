@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentRun, Computer, PullRequest, SpecRevision, WorkAttempt, WorkDelivery, WorkOrder, WorkReview } from '../../../../../shared/index.ts'
 import { update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
@@ -33,9 +33,9 @@ const setup = ({ stage, delivery = null, run, title = TITLE, repository = REPOSI
   const pins = { blueprint: { id: 'bpr-1', revision: 2 }, requirements: [{ id: 'rqm-1', revision: 2 }], at: ago(900) }
   const criteria = [{ id: 'c1', text: 'A client gets one email three days before the due date.' }, { id: 'c2', text: 'Running the job twice on the same day sends nothing new.' }]
   const attempt: WorkAttempt = {
-    id: 'wor-1:2', order: 'wor-1', project: 'invoices', n: 2, run: 'run-b', session: 'wo-wor-1', state: 'done', title, outOfScope: '', criteria, pins, repository, feedback: [], summary: 'Added the job.', error: null, reason: null, review: 'rev-1', startedAt: ago(90), endedAt: ago(70),
+    id: 'wor-1:2', order: 'wor-1', project: 'invoices', n: 2, run: 'run-b', session: 'wo-wor-1', state: 'done', title, outOfScope: '', criteria, pins, repository, checks: [], builtOn: null, feedback: [], summary: 'Added the job.', error: null, reason: null, review: 'rev-1', startedAt: ago(90), endedAt: ago(70),
     target: { machine: 'mach-studio', machineName: computer, account: 'acc-1', accountLabel: 'Claude Code Max', accountMachine: 'mach-studio', accountMachineName: computer, agent: 'claude', model: 'sonnet' },
-    evidence: { repository, base: 'a'.repeat(40), head: HEAD, branch, files: [], patch: null, patchTruncated: false, checks: [{ name: 'Tests', command: 'npm test', status: 'passed', exitCode: 0, durationMs: 900, log: null }, { name: 'Lint', command: 'npm run lint', status: 'not_run', exitCode: null, durationMs: null, log: null }], ...(redacted && { redacted }) },
+    evidence: { repository, base: 'a'.repeat(40), head: HEAD, branch, files: [], patch: null, patchTruncated: false, checks: [{ name: 'Tests', command: 'npm test', status: 'passed', exitCode: 0, durationMs: 900, log: null }, { name: 'Lint', command: 'npm run lint', status: 'not_run', exitCode: null, durationMs: null, log: null }], redacted },
   }
   const order: WorkOrder = {
     id: 'wor-1', key: 'WO-1', project: 'invoices', title, body: [{ id: 'b1', type: 'p', text: 'Add the hourly job.' }], outOfScope: 'The email template.', criteria, ready: true, repository, target: null, pins, stage, attempts: 2,
@@ -79,7 +79,7 @@ export const HoldsKey: Story = {
   ...at({ stage: 'accepted', redacted: true }),
   name: 'Accepted with what looks like a key: the page says what delivering would publish',
   play: async ({ canvasElement }) => {
-    await expect(await within(canvasElement).findByText('This change holds what looks like a key')).toBeVisible()
+    await expect(await within(canvasElement).findByText('These changes contain what looks like a key')).toBeVisible()
   },
 }
 
@@ -96,7 +96,7 @@ export const Offline: Story = {
     await expect(within(card).getByText('Not opened yet')).toBeVisible()
     standIn.reachable = true
     await userEvent.click(within(card).getByRole('button', { name: 'Try again' }))
-    await expect(await within(card).findByRole('region', { name: 'Pull request text' })).toBeVisible()
+    await waitFor(() => expect(within(card).getByRole('region', { name: 'Pull request text' }), 'the text has faded in').toBeVisible())
   },
 }
 
@@ -126,8 +126,9 @@ export const SignedOut: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     await expect(await canvas.findByText('GitHub’s command line is signed out on Studio Mac')).toBeVisible()
-    await expect(canvas.getByRole('button', { name: 'Copy command: gh auth login' })).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'Copy gh auth login' })).toBeVisible()
     await expect(canvas.queryByRole('button', { name: 'Build again' }), 'nothing to build again for').toBeNull()
+    await expect(canvas.queryByText('No Claude Code or Codex account is connected yet.'), 'no advice about a build').toBeNull()
     await userEvent.click(canvas.getByRole('button', { name: 'Deliver again' }))
     await expect(await canvas.findByRole('link', { name: 'Open pull request' }, { timeout: 5000 })).toBeVisible()
     await expect(canvas.queryByText('GitHub’s command line is signed out on Studio Mac')).toBeNull()
@@ -138,9 +139,12 @@ export const Refused: Story = { ...failed('push_refused', 'GitHub refused the pu
 
 export const Moved: Story = {
   ...failed('branch_moved', 'The branch has other commits.'),
-  name: 'Delivery failed: only a new build helps, and it is reviewed again',
+  name: 'Delivery failed: someone changed the branch, so deliver again after removing it, or build again',
   play: async ({ canvasElement }) => {
-    await expect(await within(canvasElement).findByText(/The new build needs its own review\./)).toBeVisible()
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText(/The new build needs its own review\./)).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'Deliver again' })).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'Build again' })).toBeVisible()
   },
 }
 
@@ -151,6 +155,9 @@ export const ComputerRemoved: Story = {
     const canvas = within(canvasElement)
     await expect(await canvas.findByText('Studio Mac was removed')).toBeVisible()
     await expect(canvas.queryByRole('button', { name: 'Deliver again' })).toBeNull()
+    await expect(canvas.getByText('No Claude Code or Codex account is connected yet.')).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: 'Build again' }))
+    await waitFor(() => expect(screen.getByRole('menu')).toBeVisible())
   },
 }
 

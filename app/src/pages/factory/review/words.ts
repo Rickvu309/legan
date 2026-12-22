@@ -31,7 +31,7 @@ const shortName = (path: string): string => (path.length > 120 ? `…${path.slic
 
 export const gapWords = (gap: ReviewGap, criteria: readonly Criterion[]): string => {
   switch (gap.kind) {
-    case 'redacted': return 'The changes contain what looks like a key, and the pull request would publish it.'
+    case 'redacted': return 'These changes contain what looks like a key, and the pull request would publish it.'
     case 'evidence': return 'Legan didn’t get the result of this build.'
     case 'checks': return 'No check ran on this build.'
     case 'check': return visibleText(`${gap.name} ${CHECK_GAP[gap.status]}.${gap.reason ? ` ${gap.reason}` : ''}`)
@@ -52,12 +52,12 @@ export const evidenceShort = (gaps: readonly ReviewGap[]): string => {
     return n ? [`${n} ${CHECK[status].counted}`] : []
   })
   return [
-    ...(gaps.some(gap => gap.kind === 'redacted') ? ['The changes contain what looks like a key'] : []),
+    ...(gaps.some(gap => gap.kind === 'redacted') ? ['These changes contain what looks like a key'] : []),
     ...(gaps.some(gap => gap.kind === 'evidence') ? ['No result of this build'] : []),
     ...(gaps.some(gap => gap.kind === 'checks') ? ['No check ran'] : []),
     ...(checks.length ? [`Checks: ${checks.join(', ')}`] : []),
     ...(gaps.some(gap => gap.kind === 'check_doubt') ? ['A passed check needs a look'] : []),
-    ...(gaps.some(gap => gap.kind === 'unseen') ? ['Some files have no text to show'] : []),
+    ...gaps.flatMap(gap => (gap.kind === 'unseen' ? [`You can’t see ${gap.files.length === 1 ? visibleText(shortName(gap.files[0]?.split('/').at(-1) ?? '')) : `${gap.files.length.toLocaleString('en-US')} files`} here`] : [])),
     ...(gaps.some(gap => gap.kind === 'changes') ? ['Not all changes are shown'] : []),
   ].join('. ')
 }

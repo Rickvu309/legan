@@ -53,6 +53,10 @@ function NewWorkOrder({ project, blueprint: linked, close }: { project: string |
   useEffect(() => {
     if (linked && linked !== extra.blueprint) pick(linked)
   }, [])
+  const lone = repositories.length === 1 ? repositories[0]!.key : null
+  useEffect(() => {
+    if (lone && !extra.repository) setExtra({ repository: lone })
+  }, [lone])
   const { checking, ...facts } = useTargetFacts(extra.repository)
   const only = checking ? null : onlyTarget(facts, extra.repository)
   const ready = only && `${only.machine} ${only.account}`

@@ -11,10 +11,11 @@ a.dlv-title:hover { text-decoration: underline; }
 .dlv-says { margin: var(--space-2) 0 0 calc(-1 * var(--space-2)); }
 .dlv-text { max-height: 420px; margin: var(--space-1) 0 var(--space-2) var(--space-2); padding: var(--space-3); overflow: auto; overscroll-behavior: contain; border-radius: var(--r-item); background: var(--panel); font-family: var(--font-sans); font-size: var(--text-sm); line-height: 1.6; color: var(--body); white-space: pre-wrap; overflow-wrap: anywhere; }
 .dlv-failed { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2); font-size: var(--text-sm); color: var(--error-text); }
-.dlv-command { font-family: var(--font-mono); }
+.dlv-command.btn { max-width: 100%; height: auto; min-height: var(--control-sm); white-space: normal; text-align: start; overflow-wrap: anywhere; }
+.dlv-command code { font-family: var(--font-mono); font-size: var(--text-xs); }
 .dlv-check { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .dlv-trouble { font: var(--type-caption); color: var(--caption); text-align: end; text-wrap: pretty; }
 .dlv-trace { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin: var(--space-3) 0 0; padding: 0; list-style: none; font: var(--type-caption); color: var(--muted); }
 .dlv-trace li { display: inline-flex; align-items: center; gap: var(--space-1); }
-.dlv-trace a { color: var(--accent-text); overflow-wrap: anywhere; }
-.dlv-trace a:hover { text-decoration: underline; }
+.dlv-trace a { padding-block: var(--space-1); color: var(--muted); overflow-wrap: anywhere; }
+.dlv-trace a:hover { color: var(--heading); text-decoration: underline; }

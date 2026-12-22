@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, remote } from '../../../lib/remote/index.ts'
-import { storedTexts } from './reviewApi.ts'
+import { storedTexts } from './standIn.ts'
 
 export type StoredText = { state: 'missing' } | { state: 'loading' } | { state: 'failed'; retry: () => void } | { state: 'ready'; text: string; cut: boolean }
 

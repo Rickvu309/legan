@@ -81,7 +81,7 @@ function Stage({ scene: next }: { scene: Scene }) {
 const framed: Decorator = Story => <DesignSystemProvider><OverlayHost><Story /></OverlayHost></DesignSystemProvider>
 
 const meta = {
-  title: 'Pages/Factory/Computer and account',
+  title: 'Pages/Factory computer and account',
   id: 'factory-target',
   component: Stage,
   tags: ['!autodocs'],

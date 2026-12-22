@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import type { WorkAttempt, WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
-import { Button, Tooltip, toast } from '../../../design-system/index.ts'
+import { Button, toast } from '../../../design-system/index.ts'
 import { factoryApi } from '../api.ts'
 import { TargetNote } from '../target/BuildWith.tsx'
 import { useTarget } from '../target/useTarget.ts'
@@ -10,7 +10,6 @@ import { focusAnswer, useReviewOf, useRuns, useStop } from './useAttempt.ts'
 import { useSend } from './useSend.ts'
 import { buildNote } from './words.ts'
 
-const SAVING = 'Saving your edits first'
 const SAFE_AFTER_MS = 600
 
 function useSettled(stage: WorkOrderStage): () => boolean {
@@ -19,9 +18,9 @@ function useSettled(stage: WorkOrderStage): () => boolean {
   return () => Date.now() - seen.current.at > SAFE_AFTER_MS
 }
 
-const step = (note: ReactNode, button: ReactNode, tip = ''): Step => ({ note, primary: <Tooltip label={tip}><span>{button}</span></Tooltip> })
+const step = (note: ReactNode, primary: ReactNode): Step => ({ note, primary })
 
-export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], saving: boolean): Step | null {
+export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], saved: () => Promise<void>): Step | null {
   const { stage } = order
   const latest = attempts.find(one => one.id === order.latestAttempt) ?? null
   const review = useReviewOf(latest)
@@ -34,13 +33,20 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
   const n = order.attempts + 1
 
   const start = () => {
-    if (!target.ready || saving || !machine || !account) return void toast(saving ? 'Your edits are still being saved. Try again in a moment.' : blocked?.says ?? 'Legan is still checking your computers. Try again in a moment.', { tone: 'error' })
-    send(`build:${order.id}:${n}`, requestId => factoryApi().startAttempt(order.id, { requestId, machine, account, model }), error => toast(refusalOf(error), { tone: 'error' }))
+    if (blocked && blocked.reason !== 'no_repository') {
+      const { action } = blocked.fix
+      return action ? target.act(action.does) : target.open(machine ? 'account' : 'computer')
+    }
+    if (!target.ready || !machine || !account) return void toast(blocked?.says ?? 'Legan is still checking your computers. Try again in a moment.', { tone: 'error' })
+    send(`build:${order.id}:${n}`, requestId => saved().then(() => factoryApi().startAttempt(order.id, { requestId, machine, account, model })), error => toast(refusalOf(error), { tone: 'error' }))
   }
+  const targetNote = blocked || sends || warning ? <TargetNote target={target} /> : null
   const build = (label: string): Step => step(
-    blocked || sends || warning ? <TargetNote target={target} /> : buildNote(n, latest, computer?.computer.name ?? 'your computer', stage === 'changes_requested' ? review : null),
-    <Button kind="primary" loading={busy} disabled={!target.ready || saving} onClick={start}>{label}</Button>,
-    saving && target.ready ? SAVING : '',
+    <>
+      {!blocked && <span className="fac-at-starts">{buildNote(n, latest, computer?.computer.name ?? 'your computer', stage === 'changes_requested' ? review : null)}</span>}
+      {targetNote}
+    </>,
+    <Button kind="primary" loading={busy} disabled={!target.ready} onClick={start}>{label}</Button>,
   )
   const stopButton = <Button loading={stopping} onClick={() => { if (settled()) stop() }}>{latest?.state === 'stopping' ? 'Stopping' : 'Stop'}</Button>
   const name = latest?.target.machineName ?? 'your computer'
@@ -52,7 +58,7 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
     case 'queued': return step(runs.at(-1)?.queuedReason ? `Waiting for ${name}.` : `Waiting for ${name}. The build starts when it’s free.`, stopButton)
     case 'running': return step(latest?.state === 'stopping' ? `Stopping on ${name}.` : `Building on ${name}. You can leave this page.`, stopButton)
     case 'needs_input': return step('The build is waiting for you.', <Button kind="primary" onClick={() => latest && focusAnswer(latest.id)}>Answer</Button>)
-    case 'delivery_failed': return { primary: null, note: null, buildAgain: start }
+    case 'delivery_failed': return { primary: null, note: targetNote, buildAgain: start }
     default: return null
   }
 }

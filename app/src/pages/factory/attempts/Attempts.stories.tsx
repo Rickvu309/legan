@@ -235,6 +235,15 @@ export const ChangesRequested: Story = {
   },
 }
 
+export const ChangesRequestedWithAnAccountElsewhere: Story = {
+  ...scene({ stage: 'changes_requested', attempts: [{ ...first(), target: THERE }], reviews: [review(1, 'changes_requested')] }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await waitFor(() => expect(canvas.getByText(/files go from Studio Mac to Workstation/)).toBeVisible())
+    await expect(canvas.getByText('The agent gets your note and the criterion you marked not met.')).toBeVisible()
+  },
+}
+
 export const SeveralAttempts: Story = {
   ...scene({ stage: 'review', attempts: [first(), second('lost', { reason: 'machine_offline' }), attempt(3, 'done', { feedback, builtOn: { attempt: 1, how: 'commit' }, summary })], reviews: [review(1, 'changes_requested')], steps: { 'run-3': { end: summary } } }),
   play: async ({ canvasElement }) => {

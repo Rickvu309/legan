@@ -114,7 +114,9 @@ export function explainBlock({ reason, about, text, detail }: WorkBlock, names: 
   return { reason: 'unchecked', says: text, short: text, fix: { text: '' } }
 }
 
-export const accountName = (a: Pick<AgentAccount, 'agent' | 'plan'>): string => [AGENTS[a.agent].label, a.plan].filter(Boolean).join(' ')
+const planName = (plan: string | null): string => (plan ? plan.charAt(0).toUpperCase() + plan.slice(1) : '')
+
+export const accountName = (a: Pick<AgentAccount, 'agent' | 'plan'>): string => [AGENTS[a.agent].label, planName(a.plan)].filter(Boolean).join(' ')
 
 const usableFirst = <T extends { blocked: Blocked | null }>(list: T[]) => [...list.filter(x => !x.blocked), ...list.filter(x => x.blocked)]
 

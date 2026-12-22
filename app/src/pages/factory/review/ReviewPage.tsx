@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
 import { Button, Callout, Crumbs, EmptyState, Icon, Menu, Panel, SegmentedControl, usePopover } from '../../../design-system/index.ts'
+import { AGENT_NAME } from '../../../lib/agent/agentSession.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { listPath, recordPath } from '../kit/kinds.ts'
@@ -20,17 +21,18 @@ import { useAttempts, useReview, useReviewKeys, useReviews, useSpecs, type Revie
 import { tookText } from './words.ts'
 import './review.css'
 
+const NO_BREAK = '\u00a0'
 const TWO_PANES = 900
+const PHONE = 480
 const PATCH_BYTES = 24_000_000
-const AGENT: Record<string, string> = { claude: 'Claude Code', codex: 'Codex' }
 
 function Intro({ review }: { review: ReviewState }) {
   const { order, attempt, before, judging } = review
-  const took = tookText(attempt.startedAt, attempt.endedAt)
+  const took = tookText(attempt.startedAt, attempt.endedAt)?.replace(' ', NO_BREAK)
   return (
     <header className="fac-rv-intro">
       <h1 className="type-section"><a href={hrefTo(orderPath(order.key))}>{attempt.title}</a></h1>
-      <p className="fac-rv-by">{order.key}, attempt {attempt.n}. Built by {AGENT[attempt.target.agent] ?? attempt.target.agent} on {attempt.target.machineName}{took ? ` in ${took}` : ''}.</p>
+      <p className="fac-rv-by">{order.key}, attempt {attempt.n}. Built by {AGENT_NAME[attempt.target.agent]} on {attempt.target.machineName}{took ? ` in ${took}` : ''}.</p>
       {before && judging && before.review.decision === 'changes_requested' && (
         <Callout tone="pending" size="sm" icon="reply" title={`You asked after attempt ${before.n}`}><p className="fac-rv-pre">{before.review.note || 'See the criteria you marked below.'}</p></Callout>
       )}
@@ -89,12 +91,14 @@ function Review({ order, attempt, attempts }: { order: WorkOrder; attempt: WorkA
   const project = useStore(s => s.projects.find(item => item.id === order.project))
   const body = useRef<HTMLDivElement>(null)
   const { root, writing, setWriting, set, draft } = review
-  const [narrow, setNarrow] = useState(false)
+  const [width, setWidth] = useState(TWO_PANES)
+  const narrow = width < TWO_PANES
+  const phone = width < PHONE
   const [side, setSide] = useState<'judge' | 'files'>('judge')
   useLayoutEffect(() => {
     const el = body.current
     if (!el) return
-    const observer = new ResizeObserver(([entry]) => setNarrow((entry?.contentRect.width ?? TWO_PANES) < TWO_PANES))
+    const observer = new ResizeObserver(([entry]) => setWidth(entry?.contentRect.width ?? TWO_PANES))
     observer.observe(el)
     return () => observer.disconnect()
   }, [])
@@ -103,12 +107,12 @@ function Review({ order, attempt, attempts }: { order: WorkOrder; attempt: WorkA
   return (
     <Panel className="fac-review" bodyClassName="fac-rv-body" bodyRef={body} actions={<AttemptMenu order={order} attempt={attempt} attempts={evident} />}
       title={<Crumbs items={[
-        ...(narrow ? [] : [{ label: <span className="iss-crumb-team"><Icon name="project" /><span className="iss-crumb-team-name">{project?.name ?? 'Projects'}</span></span>, to: project ? listPath('workOrder', project.id) : '/projects' }]),
+        ...(narrow ? [] : [{ label: <span className="iss-crumb-team"><Icon name="project" className="iss-proj" /><span className="iss-crumb-team-name">{project?.name ?? 'Projects'}</span></span>, to: project ? listPath('workOrder', project.id) : '/projects' }]),
         { label: order.key, to: orderPath(order.key) },
-        { label: <span className="iss-crumb-record">Review of attempt {attempt.n}</span> },
+        { label: <span className="iss-crumb-record">{phone ? 'Review' : `Review of attempt ${attempt.n}`}</span> },
       ]} />}>
       <div ref={root} tabIndex={-1} className="fac-rv-root" data-side={narrow ? side : undefined} data-writing={writing || undefined}>
-        {narrow && !writing && <div className="fac-rv-switch"><SegmentedControl variant="inset" fill label="Show" value={side} onChange={picked => setSide(picked as 'judge' | 'files')} options={[{ id: 'judge', label: 'Criteria and checks' }, { id: 'files', label: 'Files' }]} /></div>}
+        {narrow && !writing && <div className="fac-rv-switch"><SegmentedControl variant="inset" fill label="Show" value={side} onChange={picked => setSide(picked as 'judge' | 'files')} options={[{ id: 'judge', label: phone ? 'Criteria' : 'Criteria and checks' }, { id: 'files', label: 'Files' }]} /></div>}
         <div className="fac-rv-left">
           <div className="fac-rv-scroll">
             <Intro review={review} />

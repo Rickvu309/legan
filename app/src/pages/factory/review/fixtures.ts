@@ -1,6 +1,6 @@
 import type { ChangedFile, Criterion, WorkAttempt, WorkCheck, WorkEvidence, WorkOrder, WorkReview } from '../../../../../shared/index.ts'
 import { getState, update } from '../../../lib/store.ts'
-import { storedTexts } from './reviewApi.ts'
+import { storedTexts } from './standIn.ts'
 
 export const at = (time: string): string => `2027-01-13T${time}:00.000Z`
 const REPOSITORY = 'github.com/kestrel/client-portal'
@@ -93,7 +93,7 @@ export const attempt = (n: number, more: Partial<WorkAttempt> = {}): WorkAttempt
   id: `${ORDER}:${n}`, order: ORDER, project: 'invoices', n, run: `run-${n}`, session: `wo-${ORDER}`, state: 'done', title: 'Send the reminder email three days before the due date', outOfScope: '', criteria: criteriaNow(),
   pins: { blueprint: { id: 'bpr-1', revision: 2 }, requirements: [{ id: 'rqm-1', revision: 2 }], at: at('01:00') },
   target: { machine: 'm1', machineName: 'Studio Mac', account: 'a1', accountLabel: 'm…v@kestrel.example', accountMachine: 'm1', accountMachineName: 'Studio Mac', agent: 'claude', model: 'sonnet' },
-  repository: REPOSITORY, checks: [], feedback: [], evidence: evidence(), error: null, reason: null, review: null, startedAt: at(`0${n}:10`), endedAt: at(`0${n}:24`),
+  repository: REPOSITORY, checks: [], builtOn: null, feedback: [], evidence: evidence(), error: null, reason: null, review: null, startedAt: at(`0${n}:10`), endedAt: at(`0${n}:24`),
   summary: n === 1 ? 'Added an hourly job that emails a client three days before an invoice is due. Reminders are claimed in a new table, so a second run sends nothing.' : 'Paid and void invoices no longer get a reminder. Two new tests cover them.', ...more,
 })
 

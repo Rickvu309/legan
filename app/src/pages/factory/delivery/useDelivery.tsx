@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import type { AgentRun, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
-import { Button, Tooltip, toast } from '../../../design-system/index.ts'
-import { newRequestId } from '../../../lib/remote/index.ts'
+import { Button, toast } from '../../../design-system/index.ts'
+import { api, newRequestId, remote } from '../../../lib/remote/index.ts'
 import { useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
 import { whenText } from '../../../lib/when.ts'
 import { repositoryName } from '../kit/repository.ts'
 import type { Step } from '../work-orders/slots.ts'
 import { refusalOf } from '../work-orders/useOrderAction.ts'
-import { deliveryApi, stopDelivery } from './api.ts'
+import { factoryApi } from '../api.ts'
 import { failureWords, isDeliveryStage, waitingWords } from './words.ts'
 
 export type Delivering = { attempt: WorkAttempt; delivery: WorkDelivery | null; run: AgentRun | null }
@@ -45,9 +45,13 @@ export function useAsk(done: unknown) {
   return { busy, ask }
 }
 
+const stopDelivery = async (run: string): Promise<void> => {
+  if (remote()) await api().runs.stop(run)
+}
+
 export const midSentence = (when: string): string => when.replace(/^(?:Today|Yesterday)/, day => day.toLowerCase())
 
-export function useDelivery(order: WorkOrder, attempts: readonly WorkAttempt[], saving: boolean): Step | null {
+export function useDelivery(order: WorkOrder, attempts: readonly WorkAttempt[], saved: () => Promise<void>): Step | null {
   const time = useTime()
   const found = useDelivering(order, attempts)
   const { busy, ask } = useAsk(order.stage)
@@ -56,16 +60,15 @@ export function useDelivery(order: WorkOrder, attempts: readonly WorkAttempt[], 
   const { attempt, delivery, run } = found
   const { machineName } = attempt.target
   const deliver = (words: string) => (
-    <Tooltip label={saving ? 'Saving your edits first' : ''}>
-      <span><Button kind="primary" loading={busy} disabled={saving} onClick={() => void ask('deliver', input => deliveryApi().deliverAttempt(attempt.id, input))}>{words}</Button></span>
-    </Tooltip>
+    <Button kind="primary" loading={busy} onClick={() => void ask('deliver', input => saved().then(() => factoryApi().deliverAttempt(attempt.id, input)))}>{words}</Button>
   )
   if (order.stage === 'accepted') {
     return { primary: deliver('Deliver'), note: `Opens a pull request in ${repositoryName(attempt.repository)} from attempt ${attempt.n}. Legan doesn’t merge it.` }
   }
   if (order.stage === 'delivery_failed') {
     const { act } = failureWords(delivery ?? { reason: null, error: null }, { computer: machineName, os: '', repository: attempt.repository })
-    return { primary: act === 'deliver' || act === 'either' ? deliver('Deliver again') : null, note: null }
+    if (act === 'build') return null
+    return { primary: act === 'none' ? null : deliver('Deliver again'), note: null }
   }
   if (order.stage === 'delivered') {
     const { pullRequest, endedAt } = delivery ?? {}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentAccount, Computer, WorkBlock, WorkTargets } from '../../../../../shared/index.ts'
-import { accountOptions, computerOptions, explainBlock, onlyTarget, readTarget, type Choice, type Facts } from './target.ts'
+import { accountName, accountOptions, computerOptions, explainBlock, onlyTarget, readTarget, type Choice, type Facts } from './target.ts'
 
 const REPO = 'github.com/acme/app'
 const FINE = { block: null, warning: null }
@@ -87,4 +87,8 @@ test('a look-alike host is always shown, only github.com itself is left out', ()
   const missing = (repository: string) => computerOptions(facts({ repository }), repository).find(o => o.blocked)?.blocked?.says
   assert.equal(missing('github.com/acme/app'), 'Workstation doesn’t have acme/app added.')
   assert.equal(missing('github.com.evil.example/acme/app'), 'Workstation doesn’t have github.com.evil.example/acme/app added.')
+})
+
+test('a plan reads like a name, however the computer reports it', () => {
+  assert.deepEqual([accountName({ agent: 'claude', plan: 'max' }), accountName({ agent: 'claude', plan: null })], ['Claude Code Max', 'Claude Code'])
 })

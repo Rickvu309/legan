@@ -1,9 +1,9 @@
-import type { AgentRun, WorkAttempt, WorkDelivery, WorkEvidence, WorkOrder } from '../../../../../shared/index.ts'
+import type { AgentRun, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
 import { repositoryName } from '../kit/repository.ts'
 
 export const isDeliveryStage = (stage: WorkOrder['stage']): boolean => stage === 'accepted' || stage === 'delivering' || stage === 'delivery_failed' || stage === 'delivered'
 
-export const holdsKey = ({ evidence }: Pick<WorkAttempt, 'evidence'>): boolean => (evidence as (WorkEvidence & { redacted?: boolean }) | null)?.redacted === true
+export const holdsKey = ({ evidence }: Pick<WorkAttempt, 'evidence'>): boolean => evidence?.redacted === true
 
 type Waiting = Pick<AgentRun, 'state' | 'queuedCause' | 'queuedReason'>
 
@@ -42,7 +42,7 @@ const WORDS: Record<string, (place: Place, error: string | null) => FailureWords
   machine_revoked: ({ computer }) => ({ title: `${computer} was removed`, text: `The accepted work was only on that computer. Build again on another one. ${REVIEWED_AGAIN}`, act: 'build' }),
   repo_missing: ({ computer, repository }, error) => ({ title: `${computer} can’t use ${repositoryName(repository)}`, text: error || 'Add the repository there again, then deliver again.', command: 'legan repo add <path>', act: 'deliver' }),
   pull_request_closed: (_place, error) => ({ title: `${/^Pull request #\d+/.exec(error ?? '')?.[0] ?? 'The pull request'} was closed on GitHub`, text: `Open it again there, then deliver again. Or build again. ${REVIEWED_AGAIN}`, act: 'either' }),
-  branch_moved: () => ({ title: 'Someone changed the branch on GitHub', text: `Legan won’t overwrite it. Look at the branch there, then build again. ${REVIEWED_AGAIN}`, act: 'either' }),
+  branch_moved: () => ({ title: 'Someone changed the branch on GitHub', text: `Legan won’t overwrite it. Remove the branch there, then deliver again. Or build again. ${REVIEWED_AGAIN}`, act: 'either' }),
   commit_missing: ({ computer }) => ({ title: `The accepted commit isn’t on ${computer} any more`, text: `Build again to make it. ${REVIEWED_AGAIN}`, act: 'build' }),
   not_github: ({ computer, repository }) => ({ title: `${repositoryName(repository)} isn’t on GitHub`, text: `Legan opens pull requests on GitHub only. The branch is on ${computer}.`, act: 'none' }),
   github_unreachable: ({ computer }) => ({ title: `${computer} can’t reach GitHub`, text: 'Check its connection, then deliver again.', act: 'deliver' }),
