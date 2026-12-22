@@ -93,6 +93,20 @@ test('the server prompt with the same request id takes over the bubble', () => {
   assert.equal(replyWaiting(session(), pending), true)
 })
 
+test('a reply leaves before Send returns, so it never waits for the page to draw', async () => {
+  reset('Keep Jan 15')
+  let left = false
+  const done = sendReply(ID, { requestId: 'req_now', text: 'Keep Jan 15' }, async () => { left = true })
+  assert.equal(left, true)
+  assert.equal(await done, true)
+})
+
+test('a reply whose call throws at once is kept as Not sent', async () => {
+  reset('Keep Jan 15')
+  assert.equal(await sendReply(ID, { requestId: 'req_throw', text: 'Keep Jan 15' }, () => { throw new Error('broken') }), false)
+  assert.equal(reply()!.state, 'failed')
+})
+
 const QUOTE = { label: 'Sales by month', text: 'Revenue grew 12%.' }
 
 test('a quoted reply clears the draft against the typed text and shows the quote in its bubble', async () => {
