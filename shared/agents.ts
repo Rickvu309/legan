@@ -1,4 +1,4 @@
-import type { MachineProxy, MachineRepository } from './factory.ts'
+import type { MachineProxy, MachineRepository, WorkFailure, WorkTarget } from './factory.ts'
 import type { ActivityLink } from './work.ts'
 
 export type AgentId = 'claude' | 'codex'
@@ -324,3 +324,15 @@ export type ChannelMessage = {
   demo?: boolean
   autoReply?: boolean
 }
+
+export type WorkBlock = { reason: WorkFailure; about: 'computer' | 'account'; text: string; detail?: string }
+
+export type WorkAvailability = { block: WorkBlock | null; warning: string | null }
+
+export type TargetAsk = { machine: string; account: string; repository: string; model: string | null }
+
+export type TargetAnswer = { target: WorkTarget; warning: string | null } | { target: null; block: WorkBlock }
+
+export type TargetComputer = WorkAvailability & { id: string; accounts: Record<string, WorkAvailability> }
+
+export type WorkTargets = { repository: string | null; computers: TargetComputer[]; accounts: Record<string, WorkAvailability> }

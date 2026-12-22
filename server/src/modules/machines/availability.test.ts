@@ -1,0 +1,160 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { after, test } from 'node:test'
+import type { AgentAccount, TargetAnswer, WorkTargets } from '../../../../shared/index.ts'
+import { newId, type AccountId, type MachineId, type Module } from '../../platform/index.ts'
+import { testApp } from '../../platform/testing/index.ts'
+import { identity, testSignIn } from '../identity/index.ts'
+import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
+import { workAvailability, type WorkAsk } from './availability.ts'
+import { machines, setPollHold, type Computer, type MachinesHandle } from './index.ts'
+
+const closers: Array<() => Promise<void>> = []
+after(() => Promise.all(closers.map(close => close())))
+
+const REPO = { key: 'github.com/acme/app', name: 'app', defaultBranch: 'main', host: 'github' as const, checks: [] }
+const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }
+const CODEX = { id: 'codex', name: 'Codex', version: '0.177.3', model: null }
+const PROXY = { address: '100.101.102.103:4460', name: 'desk' }
+
+const computer = (changes: Partial<Computer> = {}): Computer => ({
+  id: newId('mach'), name: 'Studio', os: 'macOS 26.1', status: 'online', detailsOld: false, lastSeenAt: '2026-01-01T00:00:00.000Z', pausedAt: null,
+  agents: [CLAUDE, CODEX], repos: [REPO], commands: true, proxy: null, runnerVersion: '0.2.16', updateAvailable: false, ...changes,
+})
+const account = (machine: string, changes: Partial<AgentAccount> = {}): AgentAccount => ({
+  id: 'account-1', machine, agent: 'claude', method: 'subscription', plan: 'Max', label: 'a…n@example.com', state: 'ready', connectedAt: '2026-01-01T00:00:00.000Z', checkedAt: null, expiresAt: null, ...changes,
+})
+const here = (changes: Partial<Computer> = {}, accountChanges: Partial<AgentAccount> = {}): WorkAsk => {
+  const one = computer(changes)
+  return { computer: one, repository: REPO.key, account: account(one.id, accountChanges), accountComputer: one }
+}
+const reason = (ask: WorkAsk) => workAvailability(ask).block?.reason ?? null
+
+test('work can run only where the computer, the repository, the account and the agent are all ready, and each refusal has its own reason', () => {
+  assert.deepEqual(workAvailability(here()), { block: null, warning: null })
+  const refusals: Array<[string, WorkAsk]> = [
+    ['machine_revoked', { ...here(), computer: null }],
+    ['machine_paused', here({ pausedAt: '2026-01-01T00:00:00.000Z', status: 'offline' })],
+    ['machine_unsupported', here({ os: 'Windows 11' })],
+    ['machine_offline', here({ status: 'offline' })],
+    ['runner_outdated', here({ repos: null })],
+    ['repo_missing', here({ repos: [] })],
+    ['repo_missing', here({ repos: [{ ...REPO, problem: 'The folder is gone from this computer.' }] })],
+    ['account_disconnected', { ...here(), account: null }],
+    ['account_disconnected', here({}, { state: 'disconnected' })],
+    ['account_expired', here({}, { state: 'expired' })],
+    ['account_signed_out', here({}, { state: 'signed_out' })],
+    ['account_changed', here({}, { state: 'changed' })],
+    ['machine_offline', here({}, { state: 'unknown' })],
+    ['agent_missing', here({ agents: [CODEX] })],
+    ['agent_outdated', here({ agents: [{ ...CLAUDE, problem: 'outdated' }] })],
+    ['account_signed_out', here({ agents: [{ ...CLAUDE, problem: 'signed_out' }] })],
+    ['sandbox_unavailable', here({ agents: [{ ...CODEX, problem: 'sandbox' }] }, { agent: 'codex' })],
+  ]
+  for (const [expected, ask] of refusals) {
+    const { block } = workAvailability(ask)
+    assert.equal(block?.reason, expected)
+    assert.match(block?.text ?? '', /\.$/)
+  }
+})
+
+test('a computer that cannot run commands still builds with Claude Code and says so, never with Codex, and an unknown is said as unknown', () => {
+  const edits = workAvailability(here({ commands: false }))
+  assert.equal(edits.block, null)
+  assert.match(edits.warning ?? '', /only edits files and your checks will show as not run/)
+  assert.equal(reason(here({ commands: false }, { agent: 'codex' })), 'sandbox_unavailable')
+  assert.match(workAvailability(here({ commands: null })).warning ?? '', /doesn’t know yet/)
+})
+
+test('an account on another computer needs that computer to be ready and to take builds', () => {
+  const build = computer({ agents: [] })
+  const across = (changes: Partial<Computer>): WorkAsk => {
+    const desk = computer({ name: 'Desk', repos: [], ...changes })
+    return { computer: build, repository: REPO.key, account: account(desk.id), accountComputer: desk }
+  }
+  assert.equal(reason(across({ proxy: PROXY })), null)
+  assert.equal(reason(across({})), 'proxy_off')
+  assert.equal(reason(across({ proxy: PROXY, status: 'offline' })), 'machine_offline')
+  assert.equal(reason(across({ proxy: PROXY, pausedAt: '2026-01-01T00:00:00.000Z' })), 'machine_paused')
+  assert.match(workAvailability(across({ proxy: PROXY, status: 'offline' })).block?.text ?? '', /^Desk is offline/)
+  assert.match(workAvailability(across({ proxy: PROXY, commands: false })).warning ?? '', /^Desk can’t run commands, so the agent there only edits files/)
+})
+
+test('a target is read live under a lock: it follows pause, disconnect and removal, and nobody can aim at another person’s computer or account', async () => {
+  let handle: MachinesHandle | undefined
+  let records: WorkspaceHandle | undefined
+  const probe: Module = {
+    name: 'probe',
+    migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
+    start(_platform, use) {
+      handle = use(machines)
+      records = use(workspace)
+      return {}
+    },
+  }
+  const { app, platform } = await testApp([identity, workspace, machines, probe])
+  closers.push(() => platform.close())
+  if (!handle || !records) throw new Error('machines did not start')
+  const [computers, workspaceRecords] = [handle, records]
+  setPollHold(platform, 0)
+  const owner = await testSignIn(app, platform)
+  const stranger = await testSignIn(app, platform)
+  const post = (path: string, body: unknown, token?: string) =>
+    app.request(path, { method: 'POST', headers: { 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }) }, body: JSON.stringify(body) })
+  const connect = async (accountId: AccountId, name: string) => {
+    const { code } = await computers.createPairingCode(accountId)
+    const { token, machineId } = (await (await post('/api/runner/pair', { code, name, os: 'Ubuntu 24.04' })).json()) as { token: string; machineId: MachineId }
+    await post('/api/runner/poll', { agents: [CLAUDE], running: [], repos: [REPO], commands: true }, token)
+    return machineId
+  }
+  let writes = 0
+  const save = async (accountId: AccountId, machine: string, state: AgentAccount['state']) => {
+    const { id, ...data } = account(machine, { state })
+    await workspaceRecords.mutate(accountId, 'server:machines', [{ mutationId: `machines:probe-${writes++}`, collection: 'agentAccounts', id, op: 'put', data }])
+  }
+  const machine = await connect(owner.accountId, 'Studio')
+  await connect(stranger.accountId, 'Theirs')
+  await save(owner.accountId, machine, 'ready')
+  const aim = (accountId: AccountId): Promise<TargetAnswer> =>
+    platform.db.tx(tx => computers.target(tx, accountId, { machine, account: 'account-1', repository: REPO.key, model: 'haiku' }))
+  const why = async (accountId: AccountId) => {
+    const answer = await aim(accountId)
+    return answer.target ? null : answer.block.reason
+  }
+
+  assert.deepEqual(await aim(owner.accountId), {
+    target: { machine, machineName: 'Studio', account: 'account-1', accountLabel: 'a…n@example.com', accountMachine: machine, accountMachineName: 'Studio', agent: 'claude', model: 'haiku' },
+    warning: null,
+  })
+  assert.equal(await why(stranger.accountId), 'machine_revoked')
+  await save(stranger.accountId, machine, 'ready')
+  assert.equal(await why(stranger.accountId), 'machine_revoked')
+
+  const targets = async (who: { headers: Record<string, string> }) => (await (await app.request(`/api/machines/targets?repository=${REPO.key}`, { headers: who.headers })).json()) as WorkTargets
+  const ready = { block: null, warning: null }
+  assert.deepEqual(await targets(owner), { repository: REPO.key, computers: [{ id: machine, ...ready, accounts: { 'account-1': ready } }], accounts: { 'account-1': ready } })
+  const theirs = await targets(stranger)
+  assert.deepEqual([theirs.computers.length, theirs.computers[0]?.id === machine, theirs.computers[0]?.accounts, theirs.accounts], [1, false, {}, {}])
+  assert.equal((await app.request('/api/machines/targets')).status, 401)
+
+  await save(owner.accountId, machine, 'disconnected')
+  assert.equal(await why(owner.accountId), 'account_disconnected')
+  await save(owner.accountId, machine, 'ready')
+  await computers.setPaused(owner.accountId, machine, true)
+  assert.equal(await why(owner.accountId), 'machine_paused')
+  await computers.setPaused(owner.accountId, machine, false)
+  platform.clock.advance(45_000)
+  assert.equal(await why(owner.accountId), 'machine_offline')
+  await computers.revoke(owner.accountId, machine)
+  assert.equal(await why(owner.accountId), 'machine_revoked')
+
+  const other = await connect(owner.accountId, 'Desk')
+  await platform.db.tx(async tx => {
+    await computers.target(tx, owner.accountId, { machine: other, account: 'none', repository: REPO.key, model: null })
+    const paused = computers.setPaused(owner.accountId, other, true)
+    assert.equal(await Promise.race([paused.then(() => 'paused'), new Promise(resolve => setTimeout(() => resolve('waiting'), 100))]), 'waiting')
+  })
+})
