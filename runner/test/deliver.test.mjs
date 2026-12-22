@@ -96,10 +96,29 @@ test('reading a pull request reports what GitHub says and changes nothing', only
   const hub = fakeGitHub(t)
   await send(hub)
   hub.set(({ prs }) => ({ prs: prs.map(pr => ({ ...pr, state: 'MERGED' })), calls: [] }))
-  const event = await send(hub, { pullRequest: 1 }, { repo: null })
+  const event = await send(hub, { pullRequest: 1 })
   assert.equal(event.pullRequest.state, 'merged')
   assert.equal(event.text, 'Pull request #1 is merged.')
   assert.deepEqual(hub.read().calls.map(call => call.slice(0, 2)), [['pr', 'view']])
+})
+
+test('a repository that is not added on this computer is never asked about', only, async t => {
+  const hub = fakeGitHub(t)
+  await send(hub)
+  hub.set(() => ({ calls: [] }))
+  for (const repo of [null, { ...hub.repo, key: 'github.com/acme/other' }]) await refused(hub, 'repo_missing', { pullRequest: 1 }, { repo })
+  assert.deepEqual(hub.read().calls, [])
+})
+
+test('only a commit that a build left on its own branch is pushed', only, async t => {
+  const hub = fakeGitHub(t)
+  const other = hub.commit('Not from a build', hub.base)
+  for (const ref of ['refs/heads/idea', 'refs/tags/legan/idea', 'refs/remotes/origin/legan/idea']) hub.git('update-ref', ref, other)
+  await refused(hub, 'commit_missing', { head: other })
+  await refused(hub, 'commit_missing', { head: hub.git('rev-parse', `${hub.head}^{tree}`) })
+  untouched(hub)
+  hub.git('update-ref', '-d', `refs/heads/${hub.branch}`)
+  await refused(hub, 'commit_missing')
 })
 
 test('each gh problem stops before anything is pushed and names its own fix', only, async t => {

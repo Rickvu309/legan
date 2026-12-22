@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
+import { builtHere } from './git.mjs'
 import { WINDOWS, killTree, resolveCommand } from './launch.mjs'
 import { redact } from './redact.mjs'
 import { repositoryKey } from './repos.mjs'
@@ -131,8 +132,9 @@ function connect({ repo, name, commands, signal, timeoutMs }) {
       if (urls.some(url => repositoryKey(url) !== `github.com/${name}`.toLowerCase())) throw new Failed('repo_missing', `The folder for ${name} on this computer now points at another repository, so nothing was pushed. Point ${remote} back at ${name}, then try again.`)
     },
     async checkCommit(head) {
-      const { code } = await runGit(['cat-file', '-e', `${head}^{commit}`])
-      if (code !== 0) throw new Failed('commit_missing', `The accepted commit ${head.slice(0, 7)} is no longer in ${name} on this computer. Build the work order again to deliver it.`)
+      const built = await builtHere(repo.path, head, { signal })
+      if (signal?.aborted) throw new Stopped()
+      if (!built) throw new Failed('commit_missing', `The accepted commit ${head.slice(0, 7)} is no longer in ${name} on this computer. Build the work order again to deliver it.`)
     },
     async defaultBranch() {
       const seen = await askGh(['repo', 'view', `github.com/${name}`, '--json', 'nameWithOwner,defaultBranchRef'])
@@ -174,6 +176,7 @@ const done = (pullRequest, text = `Pull request #${pullRequest.number} ${SAID[pu
 async function deliverWork(work, { repo, commands, signal, onStep, timeoutMs }) {
   const [, name] = REPOSITORY.exec(work.repository) ?? []
   if (!name) throw new Failed('not_github', `Legan opens pull requests on GitHub only, and this work order uses ${work.repository}.`)
+  if (!repo?.path || repo.key.toLowerCase() !== work.repository.toLowerCase()) throw new Failed('repo_missing', `${name} isn't added on this computer. Run "legan repo add" in its folder, then try again.`)
   const github = connect({ repo, name, commands, signal, timeoutMs })
 
   if (work.pullRequest) {
@@ -183,7 +186,6 @@ async function deliverWork(work, { repo, commands, signal, onStep, timeoutMs }) 
 
   if (!COMMIT.test(work.head) || !BRANCH.test(work.branch)) throw new Failed('commit_missing', 'The accepted attempt has no commit to deliver. Build the work order again.')
   if (work.head === work.base) throw new Failed('no_changes', 'The accepted attempt changed nothing, so there is nothing to deliver.')
-  if (!repo?.path || repo.key.toLowerCase() !== work.repository.toLowerCase()) throw new Failed('repo_missing', `${name} isn't added on this computer. Run "legan repo add" in its folder, then try again.`)
 
   onStep('Checking the repository')
   await github.checkRemote()
