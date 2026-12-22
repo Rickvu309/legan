@@ -26,11 +26,12 @@ export function folderOf({ pr, branch }) {
   return `branch-${name}`
 }
 
+const stemOf = file => basename(file, extname(file)).replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '')
+
 export function assetName({ folder, file, bytes }) {
   const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 10)
   const kind = extname(file).toLowerCase()
-  const name = basename(file, extname(file)).replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '')
-  return `${folder}-${name}-${hash}${kind}`
+  return `${folder}-${stemOf(file)}-${hash}${kind}`
 }
 
 export const imageUrl = (repository, release, asset) =>
@@ -238,8 +239,8 @@ export async function onPictures(tokens, io, { pr, run, mark = markOnThisCompute
     ...[pair.before, pair.after].filter(file => existsSync(file) && extname(file).toLowerCase() !== '.png').map(file => `${file} is not a PNG. A pair is compared pixel for pixel, so take both pictures as PNG.`),
     ...[pair.marks.length ? marksOf(pair.marks, 'picture').problem : null].filter(Boolean),
   ])
-  const names = pairs.map(pair => basename(pair.after))
-  problems.push(...names.filter((name, at) => names.indexOf(name) !== at).map(name => `Two after pictures are named ${name}, so their marked copies and published names would clash. Rename one.`))
+  const stems = pairs.map(pair => stemOf(pair.after))
+  problems.push(...pairs.filter((pair, at) => stems.indexOf(stems[at]) !== at).map(pair => `${pair.after} and ${pairs[stems.indexOf(stemOf(pair.after))].after} publish under one name, ${stemOf(pair.after)}, so their marked copies would clash. Rename one.`))
   if (problems.length) {
     io.err(problems.join('\n'))
     return 2

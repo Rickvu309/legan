@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -186,7 +186,11 @@ test('pictures you took are refused when they cannot be marked, before anything 
     assert.equal(broken.calls.length, 0)
     const twin = machine()
     assert.equal(await onPictures(argv('--before', png('main.png'), '--after', png('b.png', x => x < 1), '--before', png('main.png'), '--after', join(dir, 'b.png')), twin.io, { pr: '9', run: twin.run }), 2)
-    assert.match(twin.err.join('\n'), /Two after pictures are named b\.png, so their marked copies and published names would clash/)
+    assert.match(twin.err.join('\n'), /b\.png and .*b\.png publish under one name, b, so their marked copies would clash\. Rename one\./)
+    const cased = machine()
+    writeFileSync(join(dir, 'b.PNG'), readFileSync(join(dir, 'b.png')))
+    assert.equal(await onPictures(argv('--before', png('main.png'), '--after', join(dir, 'b.png'), '--before', png('main.png'), '--after', join(dir, 'b.PNG')), cased.io, { pr: '9', run: cased.run }), 2)
+    assert.match(cased.err.join('\n'), /b\.PNG and .*b\.png publish under one name, b/, 'two names that differ only in case or punctuation clash too')
     const odd = machine()
     writeFileSync(join(dir, 'text.png'), 'not a picture')
     assert.equal(await onPictures(argv('--before', png('main.png'), '--after', join(dir, 'text.png')), odd.io, { pr: '9', run: odd.run }), 2)
