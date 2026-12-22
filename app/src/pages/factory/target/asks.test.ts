@@ -4,7 +4,7 @@ import type { WorkTargets } from '../../../../../shared/index.ts'
 import { createAsks } from './asks.ts'
 
 const answer = (repository: string | null): WorkTargets => ({ repository, computers: [], accounts: {} })
-const settled = () => new Promise(resolve => setImmediate(resolve))
+const settled = () => new Promise(resolve => setTimeout(resolve, 0))
 
 test('two readers of one repository ask once, and a change asks again and drops the older answer', async () => {
   const sent: Array<(value: WorkTargets) => void> = []

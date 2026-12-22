@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import type { Criterion } from '../../../../../shared/index.ts'
+import type { Criterion, WorkOrder } from '../../../../../shared/index.ts'
 import { toast } from '../../../design-system/index.ts'
 import { ApiError } from '../../../lib/remote/index.ts'
 import { getState, useStore } from '../../../lib/store.ts'
@@ -10,12 +10,14 @@ import { Criteria } from '../kit/Criteria.tsx'
 import { ComposerChip, NewRecord, openComposer, useNewRecord } from '../kit/NewRecord.tsx'
 import { specState } from '../kit/spec.ts'
 import { useRecords } from '../kit/useEdits.ts'
+import { onlyTarget } from '../target/target.ts'
+import { useTargetFacts } from '../target/useTarget.ts'
 import { offersOf, withOffers } from './offers.ts'
 import { repositoryName, useRepositories } from './repositories.ts'
 import { repositoryItems } from './repositoryMenu.ts'
 import './work-orders.css'
 
-type Extra = { blueprint: string | null; criteria: Criterion[]; repository: string | null }
+type Extra = { blueprint: string | null; criteria: Criterion[]; repository: string | null; target: WorkOrder['target'] }
 
 export function openNewWorkOrder({ project, blueprint }: ComposeLinks = {}): void {
   if (!getState().projects.length) {
@@ -31,7 +33,7 @@ const NONE: never[] = []
 
 function NewWorkOrder({ project, blueprint: linked, close }: { project: string | null; blueprint: string | null; close: () => void }) {
   const form = useNewRecord<Extra>({
-    kind: 'workOrder', project, extra: { blueprint: null, criteria: [], repository: null }, close,
+    kind: 'workOrder', project, extra: { blueprint: null, criteria: [], repository: null, target: null }, close,
     send: (input, { blueprint, criteria, repository }) => {
       if (!blueprint) throw new ApiError({ code: 'blueprint_required', message: 'Choose an approved blueprint first.', status: 422 })
       return factoryApi().createWorkOrder({ ...input, blueprint, criteria, repository })
@@ -50,6 +52,10 @@ function NewWorkOrder({ project, blueprint: linked, close }: { project: string |
   useEffect(() => {
     if (linked && linked !== extra.blueprint) pick(linked)
   }, [])
+  const { checking, ...facts } = useTargetFacts(extra.repository)
+  const only = checking ? null : onlyTarget(facts, extra.repository)
+  const ready = only && `${only.machine} ${only.account}`
+  useEffect(() => { setExtra({ target: only }) }, [ready])
   const gone = !!extra.blueprint && !blueprint
   useEffect(() => {
     if (gone) setExtra({ blueprint: null })

@@ -105,7 +105,7 @@ export const NothingChosen: Story = {
     await expect(c.getByRole('button', { name: 'Build' })).toBeDisabled()
     await userEvent.click(c.getByRole('button', { name: /Computer/ }))
     const menu = within(await screen.findByRole('menu', { name: 'Computer' }))
-    await expect(await menu.findByText('Can’t be used')).toBeVisible()
+    await waitFor(() => expect(menu.getByText('Can’t be used')).toBeVisible())
     await expect(menu.getByText('Runs Windows, and builds need macOS or Linux.')).toBeVisible()
     await userEvent.click(menu.getByText('Studio Mac'))
     await expect(await c.findByText('Build needs an account.')).toBeVisible()
