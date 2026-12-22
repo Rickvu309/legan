@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { alive } from '../home.mjs'
-import { calls } from './fake-agents.mjs'
+import { calls, fakeOldClaude } from './fake-agents.mjs'
 import { eventually, setup, sleep, types } from './harness.mjs'
 
 const seqs = events => events.map(e => e.seq)
@@ -297,4 +297,76 @@ test('one missing input fails the run once the others have finished', async t =>
   assert.equal(backend.transfers.input.now, 0)
   assert.equal(calls(dir).length, 0)
   assert.ok(!lines.some(l => l.includes(' got ')), 'a failed download logs no partial set')
+})
+
+test('a follow-up keeps inputs whose bytes already sit at their path and downloads only the changed one', async t => {
+  const { backend, home, start } = await setup(t)
+  const { lines } = start()
+  const brief = backend.addFile('brief.md', 'thuê văn phòng\n')
+  const deck = backend.addFile('deck.md', '# Slides\n')
+  const first = backend.queueRun({ prompt: 'write a note', folder: 'keep-1', inputs: [backend.input(brief, 'inputs/brief.md'), backend.input(deck, 'inputs/deck.md')] })
+  await backend.settled(first.id)
+  assert.equal(first.status, 'done')
+  assert.equal(backend.downloads(), 2)
+  const folder = join(home.tasks, 'keep-1')
+  writeFileSync(join(folder, 'inputs/deck.md'), '# Slides, edited here\n')
+  const again = backend.queueRun({ prompt: 'write a note', folder: 'keep-1', inputs: [backend.input(brief, 'inputs/brief.md'), backend.input(deck, 'inputs/deck.md')] })
+  await backend.settled(again.id)
+  assert.equal(again.status, 'done')
+  assert.equal(backend.downloads(), 3, 'only the input that changed on disk came down again')
+  assert.equal(readFileSync(join(folder, 'inputs/deck.md'), 'utf8'), '# Slides\n')
+  assert.ok(lines.some(l => l.includes(`run ${again.id}: already has inputs/brief.md`)))
+  assert.deepEqual(readdirSync(join(folder, 'inputs')).sort(), ['brief.md', 'deck.md'])
+})
+
+test('an input the server sent without a sha comes down every time', async t => {
+  const { backend, start } = await setup(t)
+  start()
+  const brief = backend.addFile('brief.md', 'x\n')
+  for (const n of [1, 2]) {
+    const run = backend.queueRun({ prompt: 'write a note', folder: 'nosha-1', inputs: [{ fileId: brief, path: 'brief.md' }] })
+    await backend.settled(run.id)
+    assert.equal(run.status, 'done')
+    assert.equal(backend.downloads(), n)
+  }
+})
+
+test('an input whose bytes differ from the sha the server named fails the run and leaves nothing behind', async t => {
+  const { backend, home, start, dir } = await setup(t)
+  start()
+  const brief = backend.addFile('brief.md', 'the real bytes\n')
+  const run = backend.queueRun({ prompt: 'write a note', folder: 'bad-1', inputs: [{ ...backend.input(brief, 'inputs/brief.md'), sha256: 'a'.repeat(64) }] })
+  await backend.settled(run.id)
+  assert.deepEqual(types(backend.events(run.id)), ['failed'])
+  assert.match(backend.events(run.id)[0].error, /Couldn't get the input files: brief\.md came down different from the file the server named/)
+  assert.deepEqual(readdirSync(join(home.tasks, 'bad-1', 'inputs')), [])
+  assert.equal(calls(dir).length, 0)
+})
+
+test('Claude Code starts without the person’s own setup, asked through its environment and not a flag', async t => {
+  const { backend, start, dir } = await setup(t)
+  start()
+  const run = backend.queueRun({ prompt: 'write a note', folder: 'safe-1' })
+  await backend.settled(run.id)
+  const [call] = calls(dir)
+  assert.equal(call.safeMode, '1')
+  assert.ok(!call.args.includes('--safe-mode'), 'Claude Code before 2.1.169 refuses the flag')
+})
+
+test('a Claude Code that refuses options newer than 2.1.168 still finishes a run', async t => {
+  const { backend, start, dir, commands } = await setup(t)
+  start({ commands: { ...commands, claude: fakeOldClaude(dir) } })
+  const run = backend.queueRun({ prompt: 'write a note', folder: 'old-1' })
+  await backend.settled(run.id)
+  assert.deepEqual([run.status, backend.events(run.id).at(-1).error], ['done', undefined])
+})
+
+test('an input with the longest name a folder allows comes down', async t => {
+  const { backend, home, start } = await setup(t)
+  start()
+  const name = `${'a'.repeat(252)}.md`
+  const run = backend.queueRun({ prompt: 'write a note', folder: 'long-1', inputs: [backend.input(backend.addFile(name, 'long\n'), name)] })
+  await backend.settled(run.id)
+  assert.deepEqual([run.status, backend.events(run.id).at(-1).error], ['done', undefined])
+  assert.equal(readFileSync(join(home.tasks, 'long-1', name), 'utf8'), 'long\n')
 })

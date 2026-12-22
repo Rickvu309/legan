@@ -368,7 +368,7 @@ function spec(row: RunRow, leaseToken: string): RunSpec {
     prompt: row.prompt,
     ...(row.resume_session_id && { resumeSessionId: row.resume_session_id }),
     folder: row.folder,
-    inputs: row.inputs.map(({ fileId, path }) => ({ fileId, path })),
+    inputs: row.inputs.map(({ fileId, path, sha256: sha, size }) => ({ fileId, path, ...(sha && size !== undefined && { sha256: sha, size }) })),
   }
 }
 
@@ -611,18 +611,19 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const sent: RunFile[] = []
     for (const input of inputs) {
       const copy = input.path.endsWith('.txt') && taken.has(input.path.slice(0, -4))
-      const meta = copy ? null : await stored.meta(accountId, input.fileId)
-      const { text: _was, ...file } = input
-      sent.push(meta ? { ...file, text: meta.text.status } : file)
+      const meta = await stored.meta(accountId, input.fileId)
+      const { text: _was, sha256: _sha, size: _size, ...file } = input
+      const bytes = meta ? { sha256: meta.sha256, size: meta.size } : {}
+      sent.push(meta && !copy ? { ...file, ...bytes, text: meta.text.status } : { ...file, ...bytes })
       const path = `${input.path}.txt`
-      if (taken.has(path)) continue
+      if (copy || taken.has(path)) continue
       if (!meta || !READ_AS_TEXT.has(meta.kind) || meta.text.status !== 'ok') continue
       const text = await stored.text(accountId, input.fileId)
       if (!text || text.status !== 'ok') continue
       const body = new TextEncoder().encode(text.lines.map(textLine).join('\n') + '\n')
       const ref = await stored.put(accountId, { name: `${meta.name}.txt`, body, source: 'export', idempotencyKey: `runs:text:${input.fileId}` })
       taken.add(path)
-      added.push({ fileId: ref.id, path })
+      added.push({ fileId: ref.id, path, sha256: ref.sha256, size: ref.size })
     }
     return [...sent, ...added]
   }
