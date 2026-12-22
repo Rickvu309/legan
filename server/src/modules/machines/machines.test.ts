@@ -12,6 +12,7 @@ import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle } fro
 import { isBehind } from './install.ts'
 
 const CODE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/
+const UNREPORTED = { detailsOld: false, pausedAt: null, repos: null, commands: null, proxy: null }
 const closers: Array<() => Promise<void>> = []
 after(() => Promise.all(closers.map(close => close())))
 
@@ -88,7 +89,7 @@ test('a pairing code links a computer once, and the device token opens the runne
   const fromPage = await request('GET', '/api/runner/me', { token, headers: { origin: 'https://legan.test' } })
   assert.equal(fromPage.status, 403)
 
-  assert.deepEqual(await handle.list(account), [{ id: machineId, name: 'Quan laptop', os: 'Ubuntu 24.04', status: 'offline', lastSeenAt: null, agents: [], runnerVersion: null, updateAvailable: false }])
+  assert.deepEqual(await handle.list(account), [{ id: machineId, name: 'Quan laptop', os: 'Ubuntu 24.04', status: 'offline', lastSeenAt: null, agents: [], runnerVersion: null, updateAvailable: false, ...UNREPORTED }])
 })
 
 test('a pairing code expires after 10 minutes', async () => {
@@ -375,7 +376,7 @@ test('a signed-in browser makes a pairing code, lists its computers and removes 
   const listed = async (who: { headers: Record<string, string> }) => ((await (await browser(who, 'GET', '/api/machines')).json()) as { computers: Array<{ id: string; status: string }> }).computers
   await until(async () => (await listed(a))[0]?.status === 'online', 'the computer to come online')
   assert.deepEqual(await listed(a), [
-    { id: machineId, name: 'Quan laptop', os: 'macOS 26.1', status: 'online', lastSeenAt: platform.clock.now().toISOString(), agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }], runnerVersion: null, updateAvailable: true },
+    { id: machineId, name: 'Quan laptop', os: 'macOS 26.1', status: 'online', lastSeenAt: platform.clock.now().toISOString(), agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }], runnerVersion: null, updateAvailable: true, ...UNREPORTED },
   ])
   assert.deepEqual(await listed(b), [])
 
@@ -410,8 +411,8 @@ test('the account’s workspace shows each computer, written only when what the 
     return changes.resync ? [] : changes.changes.filter(change => change.collection === 'computers')
   }
   const shown = async () => (await records.snapshot(account)).records.find(record => record.collection === 'computers' && record.id === machineId)?.data
-  const fresh = { runnerVersion: null, updateAvailable: false }
-  const current = { runnerVersion: LATEST_RUNNER_VERSION, updateAvailable: false }
+  const fresh = { runnerVersion: null, updateAvailable: false, ...UNREPORTED }
+  const current = { runnerVersion: LATEST_RUNNER_VERSION, updateAvailable: false, ...UNREPORTED }
   assert.deepEqual(await shown(), { name: 'Quan laptop', os: 'Ubuntu 24.04', status: 'offline', lastSeenAt: null, agents: [], ...fresh })
 
   const claude = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }
@@ -542,4 +543,108 @@ test('a runner can ask to be forgotten when it is removed from the computer', as
   assert.equal((await request('GET', '/api/runner/me', { token })).status, 401)
   assert.equal((await request('DELETE', '/api/runner/me', { token })).status, 401)
   assert.deepEqual(await handle.list(account), [])
+})
+
+const REPO = { key: 'github.com/acme/app', name: 'app', defaultBranch: 'main', host: 'github', checks: [{ name: 'Tests', command: 'npm test' }] }
+
+test('a poll keeps the repositories, whether commands can run, and the proxy, and an older runner that never says leaves them unknown', async () => {
+  const { handle, pair, poll, platform } = await setup()
+  setPollHold(platform, 0)
+  const account = newId('acct')
+  const { token, machineId } = await pair(account)
+  const details = async (extra: Record<string, unknown>) => {
+    assert.equal((await poll(token, { agents: [], running: [], ...extra })).status, 200)
+    const computer = await handle.get(account, machineId)
+    return [computer?.repos, computer?.commands, computer?.proxy]
+  }
+  const proxy = { address: '100.101.102.103:4460', name: 'desk' }
+  assert.deepEqual(await details({}), [null, null, null])
+  assert.deepEqual(await details({ repos: [], commands: false, proxy: null }), [[], false, null])
+  assert.deepEqual(await details({ repos: [REPO], commands: true, proxy }), [[REPO], true, proxy])
+  assert.deepEqual(await details({}), [null, null, null])
+})
+
+test('a repository or proxy Legan cannot read is left out, and never costs the computer its link', async () => {
+  const { handle, pair, poll, platform } = await setup()
+  setPollHold(platform, 0)
+  const account = newId('acct')
+  const { token, machineId } = await pair(account)
+  const kept = async (repos: unknown) => {
+    assert.equal((await poll(token, { agents: [], running: [], repos, commands: 'yes' })).status, 200)
+    return (await handle.get(account, machineId))?.repos?.map(repo => repo.key) ?? null
+  }
+  for (const key of ['https://user:secret@github.com/acme/app', 'token@github.com/acme/app', '../../etc', 'github.com/../app', 'app', `github.com/${'a'.repeat(200)}`]) assert.deepEqual(await kept([{ ...REPO, key }, REPO]), [REPO.key], key)
+  assert.deepEqual(await kept([{ ...REPO, checks: [{ name: 'Tests', command: 'x'.repeat(501) }] }]), [])
+  assert.deepEqual(await kept('github.com/acme/app'), null)
+  assert.equal((await kept(Array.from({ length: 150 }, (_, i) => ({ ...REPO, key: `github.com/acme/app-${i}` }))))?.length, 100)
+  assert.deepEqual(await kept([REPO, { ...REPO, name: 'again' }]), [REPO.key])
+
+  for (const address of ['0.0.0.0:4460', '192.168.1.4:4460', '100.200.1.1:4460', 'example.com:4460', '127.0.0.1:4460', 'https://100.101.102.103:4460/x']) {
+    await poll(token, { agents: [], running: [], proxy: { address, name: null } })
+    assert.equal((await handle.get(account, machineId))?.proxy, null, address)
+  }
+})
+
+test('details go old a day after the last poll, are never shown as current while offline, and a reconnect makes them current again', async () => {
+  const { handle, records, pair, poll, platform } = await setup()
+  setPollHold(platform, 0)
+  const account = newId('acct')
+  const { token, machineId } = await pair(account)
+  const shown = async () => {
+    await handle.sweep()
+    const data = (await records.get(account, 'computers', machineId))?.data
+    return [data?.['status'], data?.['detailsOld'], data?.['lastSeenAt'], (data?.['repos'] as unknown[] | null)?.length]
+  }
+  await poll(token, { agents: [], running: [], repos: [REPO] })
+  const seen = platform.clock.now().toISOString()
+  assert.deepEqual(await shown(), ['online', false, seen, 1])
+  platform.clock.advance(45_000)
+  assert.deepEqual(await shown(), ['offline', false, seen, 1])
+  platform.clock.advance(24 * 60 * 60_000 - 45_001)
+  assert.deepEqual(await shown(), ['offline', false, seen, 1])
+  platform.clock.advance(1)
+  assert.deepEqual(await shown(), ['offline', true, seen, 1])
+  assert.equal(await handle.sweep(), 0)
+  await poll(token, { agents: [], running: [], repos: [] })
+  assert.deepEqual(await shown(), ['online', false, platform.clock.now().toISOString(), 0])
+})
+
+test('only the owner pauses a computer, the pause outlives a restart and its own polls, and no answer or record holds a secret', async () => {
+  const s = await setup()
+  setPollHold(s.platform, 0)
+  const owner = await testSignIn(s.app, s.platform)
+  const other = await testSignIn(s.app, s.platform)
+  const { token, code, machineId } = await s.pair(owner.accountId)
+  await s.poll(token)
+  const put = (who: { headers: Record<string, string> }, paused: unknown, id: string = machineId) =>
+    s.app.request(`/api/machines/${id}/paused`, { method: 'PUT', headers: who.headers, body: JSON.stringify({ paused }) })
+
+  assert.equal((await put(other, true)).status, 404)
+  assert.equal((await put(owner, true, 'mach_nope')).status, 404)
+  assert.equal((await put(owner, 'yes')).status, 400)
+  assert.equal((await s.request('PUT', `/api/machines/${machineId}/paused`, { token, body: { paused: true } })).status, 401)
+  assert.equal((await s.handle.get(owner.accountId, machineId))?.pausedAt, null)
+
+  const changes: string[] = []
+  s.handle.onChange(async (_tx, machine, change) => void changes.push(`${machine.name} ${change}`))
+  const pausedAt = s.platform.clock.now().toISOString()
+  const answer = await (await put(owner, true)).text()
+  assert.equal((JSON.parse(answer) as { computer: { pausedAt: string } }).computer.pausedAt, pausedAt)
+  s.platform.clock.advance(1000)
+  await put(owner, true)
+  await s.poll(token)
+
+  const restarted = await setup({ database: s.platform.database })
+  assert.equal((await restarted.handle.get(owner.accountId, machineId))?.pausedAt, pausedAt)
+  assert.equal((await s.records.get(owner.accountId, 'computers', machineId))?.data?.['pausedAt'], pausedAt)
+  assert.equal((await put(owner, false)).status, 200)
+  assert.equal((await s.records.get(owner.accountId, 'computers', machineId))?.data?.['pausedAt'], null)
+  assert.deepEqual(changes, ['Quan laptop paused', 'Quan laptop resumed'])
+
+  const listed = await (await s.app.request('/api/machines', { headers: owner.headers })).text()
+  const everything = answer + listed + JSON.stringify(await s.records.snapshot(owner.accountId))
+  for (const secret of [token, code, 'token_hash', 'code_hash']) assert.ok(!everything.includes(secret), secret)
+
+  await s.handle.revoke(owner.accountId, machineId)
+  assert.equal((await put(owner, true)).status, 404)
 })
