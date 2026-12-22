@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buildPrompt } from './prompt.ts'
+import { EARLIER_CHARS, MESSAGE_CHARS, buildPrompt } from './prompt.ts'
 
 const RULES = [
   'You are Legan, working in this folder on the person’s computer. Save every file you produce in this folder; Legan sends what you change back to the person.',
@@ -8,16 +8,17 @@ const RULES = [
   'If you need information you cannot find in these files or on the web, do not guess. End your turn with one line that starts with LEGAN_QUESTION: followed by your question, and stop. The person’s answer comes back in this conversation.',
 ].join('\n')
 
-const none = { issue: null, document: null, project: null, sources: { documents: [], issues: [] }, attached: [], held: [], files: [], resuming: false }
+const none = { issue: null, document: null, project: null, sources: { documents: [], issues: [] }, attached: [], held: [], earlier: [], files: [], resuming: false }
 
 test('a first run carries the rules, the work item, the project, the sources and the files', () => {
   const prompt = buildPrompt({
     issue: { id: 'MKT-1', title: 'Viết thư chào mừng', description: 'Gửi cho 248 người.\nNgắn gọn.' },
     document: { id: 'q1-brief', title: 'Q1 launch brief', kind: 'document' },
-    project: { name: 'Q1 launch', client: 'Kestrel Co', description: 'Ra mắt quý 1.', notes: [{ name: 'brand.pdf', lines: ['Giọng thân thiện.'] }] },
+    project: { id: 'q1', name: 'Q1 launch', client: 'Kestrel Co', description: 'Ra mắt quý 1.', notes: [{ name: 'brand.pdf', lines: ['Giọng thân thiện.'] }] },
     sources: { documents: [{ id: 'notes', title: 'Ghi chú', lines: ['# Tiêu đề', '- ý một'] }], issues: [{ id: 'MKT-2', title: 'Danh sách', description: 'Hai dòng\nđây' }] },
     attached: ['notes', 'MKT-2'],
     held: [],
+    earlier: [],
     files: ['inputs/hợp đồng.docx', 'report.md'],
     message: '  Viết bản nháp đầu tiên.  ',
     resuming: false,
@@ -29,17 +30,17 @@ The files for this request are in this folder: inputs/hợp đồng.docx, report
 
 ---
 
-MKT-1: Viết thư chào mừng
+MKT-1: Viết thư chào mừng (id MKT-1, version V)
 
 Gửi cho 248 người.
 Ngắn gọn.
 
 Document: Q1 launch brief (a document in Legan, id q1-brief)
 
-Project: Q1 launch (client: Kestrel Co)
+Project: Q1 launch (client: Kestrel Co) (id project q1, version V)
 Ra mắt quý 1.
 Project documents you may use. Their text is below; the files are not in this folder.
-- brand.pdf
+- brand.pdf (id project q1/brand.pdf, version V)
   Giọng thân thiện.
 
 Documents to use. Their text is below; they are not in this folder.
@@ -60,7 +61,9 @@ test('a request with nothing but a message says no files came with it', () => {
 })
 
 test('a resumed run sends only the message and any new files, since the agent already has the rest', () => {
-  assert.equal(buildPrompt({ ...none, issue: { id: 'MKT-1', title: 'x' }, message: '2025', resuming: true }), `${RULES}\n\n---\n\n2025`)
+  const issue = { id: 'MKT-1', title: 'x' }
+  const held = [buildPrompt({ ...none, issue, message: 'Go' })]
+  assert.equal(buildPrompt({ ...none, issue, held, message: '2025', resuming: true }), `${RULES}\n\n---\n\n2025`)
   assert.equal(
     buildPrompt({ ...none, files: ['inputs/a.csv'], message: 'Dùng file này', resuming: true }),
     `${RULES}\nThe files for this request are in this folder: inputs/a.csv.\n\n---\n\nDùng file này`,
@@ -82,4 +85,23 @@ test('a document cut down to the start of what the agent read counts as changed,
 
 test('a deck is named as a slide deck', () => {
   assert.match(buildPrompt({ ...none, document: { id: 'd1', title: 'Pitch', kind: 'deck' }, message: '' }), /Document: Pitch \(a slide deck in Legan, id d1\)$/)
+})
+
+const said = (n: number, size = 0) => Array.from({ length: n }, (_, i) => ({ from: i % 2 ? 'legan' as const : 'person' as const, text: `message ${i} ${'x'.repeat(size)}` }))
+
+test('a fresh session gets the conversation so far, oldest first, before the request', () => {
+  assert.match(buildPrompt({ ...none, earlier: said(3), message: 'And now?' }), /oldest first\.[^]*\nPerson: message 0\nYou: message 1\nPerson: message 2\n\nAnd now\?$/)
+  assert.ok(!buildPrompt({ ...none, earlier: said(3), message: 'And now?', resuming: true }).includes('message 0'))
+})
+
+test('a long conversation keeps its newest messages within the limit and says how many older ones are left out', () => {
+  const prompt = buildPrompt({ ...none, earlier: said(100, 900), message: 'And now?' })
+  assert.ok(prompt.length < EARLIER_CHARS + 2_000, `${prompt.length}`)
+  assert.ok(prompt.includes('message 99 '))
+  assert.ok(!prompt.includes('message 0 '))
+  const kept = prompt.match(/message \d+ /g)?.length ?? 0
+  assert.ok(prompt.includes(`(${100 - kept} older messages are left out.)`))
+  const huge = buildPrompt({ ...none, earlier: said(2, MESSAGE_CHARS * 3), message: 'And now?' })
+  assert.match(huge, /message 0 x+ \[…\]\nYou: message 1 x+ \[…\]/)
+  assert.ok(huge.length < MESSAGE_CHARS * 2 + 2_000)
 })

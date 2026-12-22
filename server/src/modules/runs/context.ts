@@ -107,7 +107,7 @@ export function readContext(records: readonly WorkspaceRecord[], request: Contex
   return {
     issue: issueData && request.issueId ? toIssue(request.issueId, issueData) : null,
     document: docData && request.documentId ? { id: request.documentId, title: str(docData['title']), kind: docData['kind'] === 'deck' ? 'deck' : 'document' } : null,
-    project: projectData ? { name: str(projectData['name']) || str(projectId), client: str(projectData['client']) || null, description: str(projectData['description']) || null, notes } : null,
+    project: projectData && projectId ? { id: projectId, name: str(projectData['name']) || str(projectId), client: str(projectData['client']) || null, description: str(projectData['description']) || null, notes } : null,
     sources,
     projectFiles,
     projectId: projectId || null,

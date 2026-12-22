@@ -489,6 +489,78 @@ test('run again in the agent’s own session names the sources it already read i
   assert.ok(!again.prompt.includes('AMBER'))
 })
 
+test('an edit to the work item, its project or a project note reaches a follow-up and an answer, and the unchanged rest is not sent again', async () => {
+  const s = await withNotes()
+  let write = 0
+  const put = (collection: string, id: string, data: Record<string, unknown>) => s.records.mutate<string>(s.accountId, 'browser', [{ mutationId: `put-${++write}`, collection, id, op: 'put', data }])
+  const project = (goal: string, tone: string) => put('projects', 'q1', { name: 'Q1 launch', description: goal, files: [{ name: 'brand.pdf', excerpt: [tone] }] })
+  const item = (text: string) => put('issues', 'MKT-5', { title: 'Checklist', description: text, project: 'q1' })
+  await project('Launch in March.', 'Friendly tone.')
+  await item('List the venues.')
+  const ask = (message: string) => s.send({ issueId: 'MKT-5', message })
+  await s.end(await ask('Start'))
+  await item('List the caterers.')
+  const second = await ask('Go on')
+  assert.match(second.prompt, /MKT-5: Checklist \(.*changed since you last read it.*\n\nList the caterers\.\n\nGo on$/)
+  assert.ok(!second.prompt.includes('March'))
+  await s.end(second)
+  await project('Launch in May.', 'Friendly tone.')
+  const third = await ask('And now?')
+  assert.match(third.prompt, /Project: Q1 launch \(.*changed since[^]*Launch in May\.\n\nAnd now\?$/)
+  assert.ok(!third.prompt.includes('Friendly') && !third.prompt.includes('caterers'))
+  await s.end(third, [{ type: 'question', text: 'Which tone?' }])
+  await project('Launch in May.', 'Formal tone.')
+  await s.runs.answer(s.accountId, third.id as RunId, { text: 'See the note' })
+  const answer = await s.taken()
+  assert.match(answer.prompt, /- brand\.pdf \(.*changed since[^]*Formal tone\.\n\nSee the note$/)
+  assert.ok(!answer.prompt.includes('May'))
+})
+
+test('an answer in a conversation about a project still sees that project', async () => {
+  const s = await withNotes()
+  const put = (id: string, description: string) => s.records.mutate<string>(s.accountId, 'browser', [{ mutationId: id, collection: 'projects', id: 'q1', op: 'put', data: { name: 'Q1 launch', description } }])
+  await put('p1', 'Launch in March.')
+  const first = await s.send({ projectId: 'q1', message: 'Plan it' })
+  await s.end(first, [{ type: 'question', text: 'When?' }])
+  await put('p2', 'Launch in May.')
+  await s.runs.answer(s.accountId, first.id as RunId, { text: 'See the project' })
+  assert.match((await s.taken()).prompt, /Launch in May\.\n\nSee the project$/)
+})
+
+test('a fresh agent session gets the earlier messages, without the request it is asked to run again', async () => {
+  const s = await withNotes()
+  await s.end(await s.send({ message: 'The launch city is Hue.' }), [{ type: 'text', text: 'Noting it down.' }, { type: 'done', text: 'Noted.' }])
+  const second = await s.send({ message: 'Which city?' })
+  assert.ok(!second.prompt.includes('Hue'))
+  s.platform.clock.advance(61_000)
+  await s.runs.sweep()
+  await s.runs.rerun(s.accountId, second.id as RunId)
+  const fresh = await s.taken()
+  assert.equal(fresh.resumeSessionId, undefined)
+  assert.match(fresh.prompt, /\nPerson: The launch city is Hue\.\nYou: Noted\.\n\nWhich city\?$/)
+})
+
+test('run again after a stop before the first step names the sources when Claude Code has saved the prompt, and sends them again to Codex', async () => {
+  for (const agent of ['claude', 'codex'] as const) {
+    const s = await withNotes()
+    const { id } = await s.start(s.accountId, { sessionId: 'ses-early', agent, sources: ['brief'], message: 'Write a plan' })
+    const take = async () => {
+      const [command] = await s.poll(s.token, [], [CLAUDE, { ...CLAUDE, id: 'codex', name: 'Codex' }])
+      if (command?.type !== 'run') throw new Error('nothing claimed')
+      return command.run
+    }
+    const spec = await take()
+    await s.report(s.token, id, spec.leaseToken, [{ seq: 1, type: 'started', sessionId: AGENT_SESSION }])
+    await s.runs.stop(s.accountId, id)
+    await s.report(s.token, id, spec.leaseToken, [{ seq: 2, type: 'stopped' }])
+    await s.runs.rerun(s.accountId, id)
+    const again = await take()
+    assert.equal(again.resumeSessionId, AGENT_SESSION)
+    assert.equal(again.prompt.includes('AMBER'), agent === 'codex')
+    assert.ok(again.prompt.includes('- brief'))
+  }
+})
+
 test('sources from a run that ended before the agent said anything are sent with the next message', async () => {
   const s = await withNotes()
   await s.end(await s.send({ sources: ['brief'], message: 'Read the brief' }), [{ type: 'failed', error: 'rate limited' }])
