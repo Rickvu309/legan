@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { WINDOWS, killTree, resolveCommand } from './launch.mjs'
+import { redact } from './redact.mjs'
+import { repositoryKey } from './repos.mjs'
 
 const TIMEOUT_MS = 2 * 60 * 1000
 const MAX_OUTPUT = 4 * 1024 * 1024
@@ -14,7 +16,6 @@ const QUIETLY = { LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never
 const SIGNED_OUT = /HTTP 401|bad credentials|gh auth login/i
 const OFFLINE = /could not resolve host|failed to connect|couldn't connect|connection (?:refused|reset|timed out|closed)|network is unreachable|operation timed out|no such host|i\/o timeout|tls handshake timeout|dial tcp|error connecting to|HTTP 50[234]|returned error: 50[234]|early eof|unexpected disconnect/i
 const NO_SIGN_IN = /could not read (?:username|password)|authentication failed|permission denied \(publickey|terminal prompts disabled/i
-const SECRET = [[/(\/\/)[^/\s@]+@/g, '$1'], [/\b(?:gh[a-z]_|github_pat_)\w+/g, '[removed]']]
 
 class Failed extends Error {
   constructor(reason, message) {
@@ -24,11 +25,6 @@ class Failed extends Error {
 }
 class Stopped extends Error {}
 
-export function repositoryOf(url) {
-  const [, host, path] = /^(?:https?:\/\/(?:[^/@]+@)?|ssh:\/\/(?:[^/@]+@)?|git:\/\/|(?:[^/@:]+@)(?=[^/:]+:))([^/:]+)(?::\d+(?=\/))?[/:]+(.+)$/i.exec(url.trim()) ?? []
-  return host ? `${host}/${path.replace(/\/+$/, '').replace(/\.git$/i, '')}`.toLowerCase() : null
-}
-
 export function planDelivery({ head, remoteHead, pullRequests }) {
   const byState = state => pullRequests.find(pr => pr.state === state)
   const found = byState('open') ?? byState('merged')
@@ -37,8 +33,6 @@ export function planDelivery({ head, remoteHead, pullRequests }) {
   if (!remoteHead) return { step: 'push' }
   return remoteHead === head ? { step: 'open' } : { step: 'moved' }
 }
-
-const redact = text => SECRET.reduce((clean, [secret, safe]) => clean.replace(secret, safe), text)
 
 export function detailOf(stderr) {
   const lines = redact(stderr).split('\n').map(l => l.trim()).filter(Boolean)
@@ -134,7 +128,7 @@ function connect({ repo, name, commands, signal, timeoutMs }) {
       const named = [await runGit(['config', '--get-all', `remote.${remote}.url`]), await runGit(['config', '--get-all', `remote.${remote}.pushurl`])]
       const urls = named.flatMap(({ stdout }) => stdout.split('\n').filter(Boolean))
       if (!urls.length) throw new Failed('repo_missing', `The folder for ${name} on this computer has no git remote named ${remote}. Add the repository again with "legan repo add".`)
-      if (urls.some(url => repositoryOf(url) !== `github.com/${name}`.toLowerCase())) throw new Failed('repo_missing', `The folder for ${name} on this computer now points at another repository, so nothing was pushed. Point ${remote} back at ${name}, then try again.`)
+      if (urls.some(url => repositoryKey(url) !== `github.com/${name}`.toLowerCase())) throw new Failed('repo_missing', `The folder for ${name} on this computer now points at another repository, so nothing was pushed. Point ${remote} back at ${name}, then try again.`)
     },
     async checkCommit(head) {
       const { code } = await runGit(['cat-file', '-e', `${head}^{commit}`])
