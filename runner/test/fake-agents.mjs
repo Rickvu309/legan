@@ -40,6 +40,14 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
     }
     init(); say('Working on it.'); setInterval(() => {}, 1000); return
   }
+  if (prompt.includes('[stream]')) {
+    init()
+    const event = e => out({ type: 'stream_event', event: e })
+    event({ type: 'message_start', message: { model: 'claude-haiku-5-5', role: 'assistant', content: [] } })
+    event({ type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'toolu_stream', name: 'Write', input: {} } })
+    for (const partial_json of ['{"file_', 'path": ' + JSON.stringify(require('node:path').join(process.cwd(), 'report.md')), ', "content": "# Re']) event({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json } })
+    setInterval(() => {}, 1000); return
+  }
   if (prompt.includes('[ask]')) {
     fs.writeFileSync('draft.md', '# Draft\\n')
     init(); say('I drafted draft.md.'); result('I drafted draft.md.\\nLEGAN_QUESTION: Which year should the summary cover?'); return
