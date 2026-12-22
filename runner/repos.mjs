@@ -6,6 +6,7 @@ import { git, gitSaid } from './git.mjs'
 import { mayOpen } from './reach.mjs'
 import { redact } from './redact.mjs'
 import { sandboxLines } from './sandbox.mjs'
+import { ANYWHERE, leganHere, usage } from './command.mjs'
 
 const URL_REMOTE = /^(?:https?|ssh|git(?:\+ssh)?):\/\/(?:[^@/]*@)?([^/:]+)(?::\d+)?\/(.+)$/i
 const SCP_REMOTE = /^(?:[^@/\s]+@)?([^/:\s]{2,}):(?!\/)(.+)$/
@@ -124,7 +125,7 @@ const checkOf = ({ command, online }) => ({ name: command.length > 80 ? `${comma
 const checkLines = checks => checks.map(({ command, online }) => `  ${command}${online ? '  (with the internet)' : ''}`)
 const inShell = text => /["$`\\!]/.test(text) ? `'${text.replaceAll("'", `'\\''`)}'` : `"${text}"`
 
-export const allowOnline = (repo, command) => ['legan repo add', repo.key, ...repo.checks.map(check => `${check.online || check.command === command ? '--online-check' : '--check'} ${inShell(check.command)}`)].join(' ')
+export const allowOnline = (repo, command) => [`${ANYWHERE} repo add`, repo.key, ...repo.checks.map(check => `${check.online || check.command === command ? '--online-check' : '--check'} ${inShell(check.command)}`)].join(' ')
 
 function toolsOf(folders) {
   return folders.map(folder => {
@@ -163,7 +164,7 @@ function remove(home, named, print) {
   const path = resolve(named)
   const exact = repos.filter(repo => repo.key === named || repo.path === path)
   const gone = exact.length ? exact : repos.filter(repo => repo.name === named)
-  if (gone.length !== 1) throw new Error(gone.length ? `${gone.length} repositories are named ${named}. Use the folder instead.` : `Legan has no repository ${named} on this computer. Run legan repo list to see them.`)
+  if (gone.length !== 1) throw new Error(gone.length ? `${gone.length} repositories are named ${named}. Use the folder instead.` : `Legan has no repository ${named} on this computer. Run ${leganHere()} repo list to see them.`)
   home.writeRepos(repos.filter(repo => repo !== gone[0]))
   print(`Legan can no longer build in ${gone[0].key}. Nothing in ${gone[0].path} was changed.`)
   return 0
@@ -171,7 +172,7 @@ function remove(home, named, print) {
 
 async function list(home, print) {
   const repos = home.readRepos()
-  if (!repos.length) print('Legan can’t build in any repository on this computer. Add one with: legan repo add <folder>')
+  if (!repos.length) print(`Legan can’t build in any repository on this computer. Add one with: ${leganHere()} repo add <folder>`)
   const problems = await Promise.all(repos.map(problemOf))
   for (const [index, { key, path, checks, tools = [] }] of repos.entries()) {
     print(`${key} in ${path.replace(homedir(), '~')}`)
@@ -187,7 +188,7 @@ export async function repo(home, argv, print) {
   try {
     parsed = parseArgs({ args: argv, allowPositionals: true, tokens: true, options: { check: { type: 'string', multiple: true }, 'online-check': { type: 'string', multiple: true }, tools: { type: 'string', multiple: true }, name: { type: 'string' } } })
   } catch {
-    print(USAGE)
+    print(usage(USAGE))
     return 64
   }
   const { positionals: [command, target, ...extra], values, tokens } = parsed
@@ -203,6 +204,6 @@ export async function repo(home, argv, print) {
     print(error.message)
     return 1
   }
-  print(USAGE)
+  print(usage(USAGE))
   return 64
 }

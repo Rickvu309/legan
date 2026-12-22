@@ -375,8 +375,9 @@ legan_uninstall() {
   if [ -x "$LEGAN_HOME/node/bin/node" ] && [ -f "$LEGAN_HOME/runner/current/cli.mjs" ] && [ -f "$LEGAN_HOME/runner.json" ]; then
     LEGAN_HOME="$LEGAN_HOME" "$LEGAN_HOME/node/bin/node" "$LEGAN_HOME/runner/current/cli.mjs" forget </dev/null || true
   fi
+  if [ -L "$HOME/.local/bin/legan" ] && [ "$(readlink "$HOME/.local/bin/legan")" = "$LEGAN_HOME/bin/legan" ]; then rm -f "$HOME/.local/bin/legan"; fi
   rm -rf "$LEGAN_HOME/runtime" "$LEGAN_HOME/runner" "$LEGAN_HOME/runner-runs" "$LEGAN_HOME/node" "$LEGAN_HOME/bin" "$LEGAN_HOME"/.setup.*
-  rm -f "$LEGAN_HOME/runner.json" "$LEGAN_HOME/runner-state.json" "$LEGAN_HOME/repos.json" "$LEGAN_HOME/accounts.json" "$LEGAN_HOME/accounts.key" "$LEGAN_HOME/accounts.signed-in" "$LEGAN_HOME/runner.lock" "$LEGAN_HOME/runner.log" "$LEGAN_HOME/runner.log.1" \
+  rm -f "$LEGAN_HOME/command" "$LEGAN_HOME/runner.json" "$LEGAN_HOME/runner-state.json" "$LEGAN_HOME/repos.json" "$LEGAN_HOME/accounts.json" "$LEGAN_HOME/accounts.key" "$LEGAN_HOME/accounts.signed-in" "$LEGAN_HOME/runner.lock" "$LEGAN_HOME/runner.log" "$LEGAN_HOME/runner.log.1" \
     "$LEGAN_HOME/runner-errors.log" "$LEGAN_HOME/downloads" "$LEGAN_HOME/disconnected" "$LEGAN_HOME/background.pid" "$LEGAN_HOME"/runner*.tmp
   legan_say 'Legan is removed from this computer. Its background service, the runner and the key that linked this computer are gone.'
   if [ -d "$LEGAN_HOME/tasks" ] && [ -n "$(ls -A "$LEGAN_HOME/tasks" 2>/dev/null)" ]; then
@@ -478,6 +479,9 @@ legan_main() {
   legan_start_service "$path"
   legan_prune
 
+  local command
+  command=$(LEGAN_HOME="$LEGAN_HOME" "$node" "$cli" link </dev/null 2>/dev/null) || command="$LEGAN_HOME/bin/legan"
+
   LEGAN_STEP='checking the connection'
   local running=yes
   legan_wait_running || running=no
@@ -493,10 +497,10 @@ legan_main() {
   else
     legan_say "Legan runner $LEGAN_RUNNER_VERSION is installed, but it did not start. What went wrong is in $LEGAN_HOME/runner.log."
   fi
-  legan_say "Its log is $LEGAN_HOME/runner.log. To remove Legan from this computer, run: $LEGAN_HOME/bin/legan uninstall"
+  legan_say "Its log is $LEGAN_HOME/runner.log. To see what is connected here, run: $command status. To remove Legan from this computer, run: $command uninstall"
   legan_say ''
   local status=0
-  PATH="$path" LEGAN_HOME="$LEGAN_HOME" "$node" "$cli" status </dev/null || status=$?
+  PATH="$path" LEGAN_SETUP=1 LEGAN_HOME="$LEGAN_HOME" "$node" "$cli" status </dev/null || status=$?
   LEGAN_STEP='done'
   if [ "$running" != yes ] || [ "$status" = 2 ]; then exit 1; fi
 }
