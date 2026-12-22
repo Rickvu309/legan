@@ -177,7 +177,6 @@ export type HouseLook = {
   after: 6
   title: 26
   headings: [18, 14, 12]
-  cover: { fromWords: 800; fromHeadings: 2 }
   pageNumber: { place: 'footer'; firstPage: true; size: 9; color: '5C5C5E' }
 }
 

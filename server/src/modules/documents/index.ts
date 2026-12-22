@@ -71,7 +71,7 @@ export const documents: Module<DocumentsHandle> = {
     agentRuns.promptRules(work.promptRules)
     agentRuns.keepResults()
 
-    const handle: DocumentsHandle = { exportFor, agentOutcome: (accountId, runId) => work.outcome(accountId, runId) }
+    const handle: DocumentsHandle = { exportFor: (accountId, documentId) => exportFor(accountId, documentId), agentOutcome: (accountId, runId) => work.outcome(accountId, runId) }
 
     return {
       ...handle,
@@ -112,7 +112,7 @@ export const documents: Module<DocumentsHandle> = {
         })
         app.get('/documents/:id/export', async c => {
           const accountId = await accounts.requireAccount(c)
-          const file = await exportFor(accountId, documentParam(c))
+          const file = await exportFor(accountId, documentParam(c), { nameProject: true })
           if (!file) throw notFound()
           return new Response(new Blob([file.bytes as Uint8Array<ArrayBuffer>]), {
             headers: {

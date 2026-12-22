@@ -596,6 +596,21 @@ test('export returns DOCX and PPTX with an encoded Vietnamese file name, the pla
   assert.equal((await s.call(browser, 'GET', '/api/documents/nope/export')).status, 404)
 })
 
+const everyPart = async (bytes: Uint8Array) => (await Promise.all(Object.values((await JSZip.loadAsync(bytes)).files).map(f => f.async('string')))).join('\n')
+
+test('the file a person downloads names its project, and the file handed to a reply channel never does', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  await s.sync(browser, [{ mutationId: 'p-1', collection: 'projects', id: 'prj-1', op: 'put', data: { name: 'Dự án Chim Ưng', team: 'mkt' } }])
+  await s.newDocument(browser, 'doc-1', { title: 'Báo cáo quý 1', project: 'prj-1', body: [p('x', 'Nội dung.')] })
+
+  const res = await s.call(browser, 'GET', '/api/documents/doc-1/export')
+  assert.match(await everyPart(new Uint8Array(await res.arrayBuffer())), /Dự án Chim Ưng/)
+  const handed = await everyPart((await s.documents.exportFor(browser.accountId, 'doc-1'))?.bytes ?? new Uint8Array())
+  assert.match(handed, /Nội dung\./)
+  assert.doesNotMatch(handed, /Chim Ưng/)
+})
+
 test('a templated document exports one Word file, the same from the page and for a channel reply, in its template’s format', async () => {
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)
