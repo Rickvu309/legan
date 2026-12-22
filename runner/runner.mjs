@@ -55,7 +55,7 @@ export function createRunner({
     let from = run.pending.length
     while (from > 0 && run.pending[from - 1].seq > run.savedSeq) from--
     for (let i = from; i < run.pending.length; i++) text += line({ event: run.pending[i] })
-    if (run.acked > run.savedAck) text += line({ acked: run.acked })
+    if (text && run.acked > run.savedAck) text += line({ acked: run.acked })
     if (!text) return
     const bytes = journals.append(run.id, text)
     run.savedSeq = run.seq
