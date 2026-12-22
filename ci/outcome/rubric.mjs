@@ -14,7 +14,7 @@ export const CRITERIA = [
   { id: 'ready', label: 'Ready to send', deck: 'No placeholders, empty boxes, repeated slides, glued units, overflow or other artefacts; could go to the client now.', report: 'No placeholders, repeated headings, glued units, broken tables or other artefacts; could go to the client now.' },
 ]
 
-export const SCORER = 2
+export const SCORER = 3
 export const ANCHORS = {
   storyline: ['the first page gives the answer, the reasons and the decision asked for, and the headings alone tell the argument', 'one or two headings name a topic instead of a finding, or one key point sits too late', 'the reader has to read past the first page to learn the answer or what to decide, or most headings are topic labels'],
   evidence: ['every number and conclusion you checked follows from the sources, and outside facts are cited', 'one outside fact has no source, or one derived number has no working shown', 'one conclusion does not follow from the sources, or two passages disagree'],

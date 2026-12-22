@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { commitOf, pool, replayDocument, runTask, startStack } from './outcome/drive.mjs'
 import { LimitReached, holdLock } from './outcome/ledger.mjs'
-import { runNight, stateIn } from './outcome/night.mjs'
+import { flush, runNight, stateIn } from './outcome/night.mjs'
 import * as nights from './outcome/nightly.mjs'
 import { checkFonts } from './outcome/render.mjs'
 import { writeComparison, writeReport } from './outcome/report.mjs'
@@ -22,7 +22,7 @@ export const USAGE = `Usage:
   node ci/outcome.mjs replay [--code <checkout>] [--from <run dir>] [--kind report|deck] [--out <dir>] [--no-judge]
   node ci/outcome.mjs compare <run dir before> <run dir after> [--out <dir>] [--readings <n>]
   node ci/outcome.mjs score  <file.docx|file.pptx>... [--lang vi|en] [--out <dir>] [--no-judge]
-  node ci/outcome.mjs nightly [--now | --dry-run | --install]
+  node ci/outcome.mjs nightly [--now | --dry-run | --install | --post]
   node ci/outcome.mjs tasks
 
 Scores the reports (DOCX) and decks (PPTX) Legan hands over, from 0 to 100.
@@ -39,7 +39,8 @@ score    scores files as they are.
 nightly  scores three tasks from this checkout when main changed something that shapes a deliverable since they were
          last scored, or all seven once a week, and compares them with their last scores. It waits for a quiet
          machine, runs one task at a time and stops at about $${nights.LIMITS.night} a night or $${nights.LIMITS.week} for the whole weekly run. --dry-run prints
-         the plan, --now does not wait for a quiet machine. --install starts a systemd user timer at 19:00 UTC on a clean clone of main. It comments on ${nights.ISSUE}
+         the plan, --now does not wait for a quiet machine. --post only
+         sends the comments that wait, and without a key prints them to paste by hand. --install starts a systemd user timer at 19:00 UTC on a clean clone of main. It comments on ${nights.ISSUE}
          with the Linear key in ${KEY_FILE}, or leaves the comment in ${join(HOME_DIR, 'nightly/outbox')} without one.
 Output goes to --out (default ${HOME_DIR}/<stamp>-<mode>): report.md with pictures, score.json, the artefacts.
 Every run appends one line to ${join(HOME_DIR, 'history.jsonl')}. --jobs runs tasks side by side (default 3).
@@ -76,6 +77,7 @@ export function parseCli(argv) {
         'no-judge': { type: 'boolean', default: false },
         'dry-run': { type: 'boolean', default: false },
         now: { type: 'boolean', default: false },
+        post: { type: 'boolean', default: false },
         install: { type: 'boolean', default: false },
         help: { type: 'boolean', default: false },
       },
@@ -116,6 +118,7 @@ export function parseCli(argv) {
     codex: v.codex ?? null,
     dryRun: v['dry-run'],
     now: v.now,
+    post: v.post,
     install: v.install,
     claims: !v['no-claims'],
     judge: !v['no-judge'],
@@ -327,6 +330,15 @@ async function judgeNight(o, changes, session, results, ledger, state) {
   }
 }
 
+async function postWaiting({ dir, store, send }) {
+  const waiting = store.read().notices?.length ?? 0
+  await flush({ dir, store, send, say })
+  const left = store.read().notices ?? []
+  for (const n of left) console.log(`\n===== ${n.name}: paste this into ${nights.ISSUE}, then delete ${join(dir, 'outbox', `${n.name}.md`)} =====\n${n.body}`)
+  console.log(left.length ? `\n${left.length} comment${left.length === 1 ? '' : 's'} still to post.` : `Nothing left to post${waiting ? `; ${waiting} done` : ''}.`)
+  return left.length && send ? 1 : 0
+}
+
 async function nightly(o) {
   const dir = join(HOME_DIR, 'nightly')
   mkdirSync(dir, { recursive: true })
@@ -346,12 +358,14 @@ async function nightly(o) {
   }
   try {
     const key = existsSync(KEY_FILE) ? readFileSync(KEY_FILE, 'utf8').trim() : null
+    const send = key ? notice => nights.post(notice, { key }) : null
+    if (o.post) return await postWaiting({ dir, store, send })
     await runNight({
       dir, store, all, changed, say, commit: commitOf(o.code),
       ready: async () => o.now || quiet(4 * 3600_000),
       work: (session, ledger) => doTasks(o, session, ledger),
       judge: (session, results, ledger, state) => judgeNight(o, changes, session, results, ledger, state),
-      send: key ? notice => nights.post(notice, { key }) : null,
+      send,
     })
     return 0
   } finally {
@@ -392,7 +406,7 @@ export async function main(argv) {
     return 0
   }
   if (o.install) return install()
-  await checkFonts()
+  if (!o.post) await checkFonts()
   if (o.mode === 'run') return run(o)
   if (o.mode === 'compare') return compare(o)
   if (o.mode === 'replay') return replay(o)
