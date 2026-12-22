@@ -206,7 +206,12 @@ export const runs: Module<RunsHandle> = {
     computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
 
     let sweeps = 0
+    let repairing = false
     const sweepOnce = async () => {
+      if (!repairing) {
+        repairing = true
+        await store.repairSessions().catch(error => platform.log.warn('runs.repair_failed', { error }))
+      }
       const lost = await store.sweepLeases()
       const shown = await store.sweepCounters()
       const fifth = sweeps++ % REASONS_EVERY === 0
