@@ -4,7 +4,9 @@ import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.ts'
 export const COMPUTERS_PATH = '/settings/agents/computer'
 export const computerPath = (id: string): string => `/settings/computer/${encodeURIComponent(id)}`
 
-export const AGENT_PROBLEM: Record<string, string> = { signed_out: 'Not signed in', sandbox: 'Can’t start', missing: 'Not installed', outdated: 'Needs an update' }
+const AGENT_PROBLEM: Record<string, string> = { signed_out: 'Not signed in', sandbox: 'Can’t start', missing: 'Not installed', outdated: 'Needs an update' }
+
+export const problemWords = (problem: string): string => Object.hasOwn(AGENT_PROBLEM, problem) ? AGENT_PROBLEM[problem]! : 'Not ready'
 
 export const isWindows = (computer: Pick<Computer, 'os'>): boolean => /^windows/i.test(computer.os)
 
@@ -30,7 +32,7 @@ function agentWords(computer: Computer): string {
   const ready = readyIds(computer).map(id => AGENTS[id].label)
   const rest = AGENT_IDS.flatMap(id => {
     const problem = problemOf(computer, id)
-    return problem ? [`${AGENTS[id].label} ${(AGENT_PROBLEM[problem] ?? 'Not ready').toLowerCase()}`] : []
+    return problem ? [`${AGENTS[id].label} ${problemWords(problem).toLowerCase()}`] : []
   })
   return [...(ready.length ? [`${ready.join(' and ')} ready`] : []), ...rest].join(', ')
 }

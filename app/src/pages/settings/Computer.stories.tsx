@@ -345,3 +345,17 @@ export const ComputerWithoutFactory: Story = {
     await expect(rowOf(c, 'Run commands for documents and chats')).toHaveTextContent('Blocked')
   },
 }
+
+const unreadable = { repos: { length: Symbol('broken') } as never }
+export const ComputersOneUnreadable: Story = {
+  ...page(HOME, { setup: () => update({ computers: [{ ...STUDIO, ...unreadable }, { ...LINUX, agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.4', model: null, problem: 'constructor' }] }] }) }),
+  name: 'Computers, one reports something Legan can’t read',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText('Legan can’t read what this computer reported.')).toBeVisible()
+    await expect(c.getByText('Build box')).toBeVisible()
+    await userEvent.click(c.getByText('Studio Mac'))
+    await expect(await c.findByText('Legan can’t read this part of the report')).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Remove' })).toBeEnabled()
+  },
+}

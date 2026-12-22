@@ -4,7 +4,7 @@ import { Badge, Button, Collapse, Icon, SettingsCard, SettingsRow, SettingsSecti
 import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.ts'
 import type { AgentId, Computer } from '../../../../shared/index.ts'
 import { useDates } from './channels.ts'
-import { AGENT_PROBLEM } from './computerFacts.ts'
+import { problemWords } from './computerFacts.ts'
 import './computer.css'
 
 const COPIED_FOR = 1500
@@ -61,6 +61,7 @@ export function readiness(computer: Partial<Pick<Computer, 'agents'>>, id: Agent
   if (agent.problem === 'signed_out') return { ok: false, text: <>{label} is not signed in. On that computer, run: <CopyChip text={signIn} /></> }
   if (agent.problem === 'outdated') return { ok: false, text: <>{label} needs an update. On that computer, run: <span className="pc-run"><CopyChip text={install + '@latest'} /></span></> }
   if (agent.problem === 'sandbox') return { ok: false, text: `${label} can’t start its safety sandbox on that computer.` }
+  if (agent.problem) return { ok: false, text: `${label} isn’t ready on that computer.` }
   return { ok: true, text: `${label} is ready.` }
 }
 
@@ -132,7 +133,7 @@ function agentLine(computers: Listed[], id: AgentId): { tone: Tone; state: strin
   if (ready.length) return { tone: 'review', state: 'Ready', note: `On ${ready.map(c => c.name).join(', ')}` }
   const first = reported[0]!
   const problem = first.agents?.find(a => a.id === id)?.problem ?? 'missing'
-  return { tone: 'pending', state: AGENT_PROBLEM[problem] ?? 'Not ready', note: reported.length > 1 ? <>{readiness(first, id).text} ({first.name})</> : readiness(first, id).text }
+  return { tone: 'pending', state: problemWords(problem), note: reported.length > 1 ? <>{readiness(first, id).text} ({first.name})</> : readiness(first, id).text }
 }
 
 export function AgentList({ computers = [] }: { computers?: Listed[] }) {

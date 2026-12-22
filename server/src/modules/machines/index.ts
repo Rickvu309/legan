@@ -7,7 +7,7 @@ import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold
 import { LATEST_RUNNER_VERSION } from './install.ts'
 import { COLLECTION, createMirror, SHOWN_FIELDS } from './mirror.ts'
 import type { ChangeHandler, MachineChange, MachineRef, Part, PartContext } from './parts.ts'
-import { pollBody } from './poll.ts'
+import { pollBody, text } from './poll.ts'
 import { createStore, REVOKED_CHANNEL, type Computer, type ComputerAgent, type PairingCode } from './store.ts'
 
 export type { Computer, ComputerAgent, MachineChange, MachineRef }
@@ -62,8 +62,6 @@ const holds = new WeakMap<Platform, { holdMs: number; beatMs: number }>()
 export function setPollHold(platform: Platform, holdMs: number, beatMs = POLL_BEAT_MS): void {
   holds.set(platform, { holdMs, beatMs })
 }
-
-const text = (max: number) => z.string().trim().min(1).max(max)
 
 const pairBody = z.object({ code: z.string().max(32), name: text(100), os: text(100), previousToken: z.string().max(200).optional() })
 

@@ -11,7 +11,8 @@ import { Badge, Button, CodeBlock, EmptyState, Icon, ModelLogo, SettingsCard, Se
 import { Page, confirmDialog } from './kit.tsx'
 import { useDates } from './channels.ts'
 import { DetailSection, State, readiness, type DetailProps } from './computerList.tsx'
-import { AGENT_PROBLEM, COMPUTERS_PATH, checkWords, givenName, isWindows, problemOf, problemsFirst, repositoryName } from './computerFacts.ts'
+import { COMPUTERS_PATH, checkWords, givenName, isWindows, problemOf, problemWords, problemsFirst, repositoryName } from './computerFacts.ts'
+import { Readable } from './readable.tsx'
 import { failureOf } from './remoteChannels.ts'
 
 const NONE: Computer[] = []
@@ -82,7 +83,7 @@ function AgentRow({ computer, id }: { computer: Computer; id: AgentId }) {
     <SettingsRow className="pc-detail" icon={<ModelLogo agent={id} size={DETAIL_ICON} />} label={AGENTS[id].label}
       description={problem ? readiness(computer, id).text : `Version ${version}`}>
       {problem
-        ? <State tone={online ? 'pending' : 'neutral'}>{AGENT_PROBLEM[problem] ?? 'Not ready'}</State>
+        ? <State tone={online ? 'pending' : 'neutral'}>{problemWords(problem)}</State>
         : <State tone={online ? 'review' : 'neutral'}>{online ? 'Ready' : 'Was ready'}</State>}
     </SettingsRow>
   )
@@ -215,6 +216,14 @@ function NothingYet() {
   )
 }
 
+const Unreadable = () => (
+  <SettingsSection className="s-section" aria-label="Not readable">
+    <SettingsCard flush>
+      <SettingsRow label="Legan can’t read this part of the report" description="Update Legan on that computer, or remove the computer below." />
+    </SettingsCard>
+  </SettingsSection>
+)
+
 function removeComputer(computer: Computer, builds: boolean, leaving: (going: boolean) => void): void {
   confirmDialog({
     title: `Remove “${computer.name}”?`, danger: true, confirm: 'Remove computer',
@@ -269,8 +278,8 @@ export function ComputerPage({ id, builds }: { id: string; builds: boolean }) {
   return (
     <Page title={computer.name} crumbs={crumbs} sub={<Freshness computer={computer} />}>
       <Use computer={computer} />
-      {computer.lastSeenAt ? <CanRun computer={computer} builds={builds} /> : <NothingYet />}
-      {computer.lastSeenAt && builds && BUILD_SECTIONS.map((Section, i) => <Section key={i} computer={computer} />)}
+      {computer.lastSeenAt ? <Readable computer={computer} instead={<Unreadable />}><CanRun computer={computer} builds={builds} /></Readable> : <NothingYet />}
+      {computer.lastSeenAt && builds && BUILD_SECTIONS.map((Section, i) => <Readable key={i} computer={computer} instead={<Unreadable />}><Section computer={computer} /></Readable>)}
       <SettingsSection className="s-section" aria-label="Remove computer">
         <SettingsCard flush>
           <SettingsRow label="Remove computer" description="Stops its work and signs it out.">

@@ -10,6 +10,7 @@ import { openAddComputer } from './addComputer.tsx'
 import { Computer, Permissions } from './thisComputer.tsx'
 import { ComputerList, State } from './computerList.tsx'
 import { computerLine, computerMark, computerPath } from './computerFacts.ts'
+import { Readable } from './readable.tsx'
 import { recentText } from '../../lib/when.ts'
 import './computer.css'
 
@@ -30,6 +31,12 @@ function ComputerRow({ computer, chosen, many, builds }: { computer: ComputerRec
     </SettingsRow>
   )
 }
+
+const UnreadableRow = ({ computer }: { computer: ComputerRecord }) => (
+  <SettingsRow className="pc-row" to={computerPath(computer.id)} icon={<Icon name="computer" size={16} />} label={String(computer.name)} description="Legan can’t read what this computer reported.">
+    <Go />
+  </SettingsRow>
+)
 
 const hasAgent = (list: ComputerRecord[], id: AgentId): boolean => list.some(c => c.agents?.some(a => a.id === id))
 
@@ -81,7 +88,11 @@ export function Computers() {
       ) : (
         <SettingsSection className="s-section">
           <SettingsCard flush>
-            {list.map(c => <ComputerRow key={c.id} computer={c} chosen={c.id === chosen?.id} many={list.length > 1} builds={builds} />)}
+            {list.map(c => (
+              <Readable key={c.id} computer={c} instead={<UnreadableRow computer={c} />}>
+                <ComputerRow computer={c} chosen={c.id === chosen?.id} many={list.length > 1} builds={builds} />
+              </Readable>
+            ))}
           </SettingsCard>
         </SettingsSection>
       )}

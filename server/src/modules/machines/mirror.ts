@@ -78,6 +78,8 @@ export function createMirror(platform: Platform, workspace: WorkspaceHandle): Mi
     )
     if (result && result.status !== 'applied' && result.status !== 'duplicate' && !(result.status === 'refused' && !next)) {
       log.warn('machines.mirror_refused', { machineId, accountId: row.account_id, status: result.status })
+      await tx.query('update machines_computers set shown_rev = $2 where id = $1', [machineId, rev])
+      return
     }
     await tx.query('update machines_computers set shown = $2, shown_rev = $3 where id = $1', [machineId, next ? JSON.stringify(next) : null, rev])
   }

@@ -61,3 +61,10 @@ test('a check that may use the internet says so', () => {
   assert.equal(checkWords([]), 'No checks yet, so a review shows none.')
   assert.equal(checkWords([{ name: 'npm test', command: 'npm test', online: false }, { name: 'npm run links', command: 'npm run links', online: true }]), 'Checks: npm test, npm run links (uses the internet)')
 })
+
+test('a problem Legan doesn’t know, or a word every object answers to, is said as not ready', () => {
+  for (const problem of ['constructor', '__proto__', 'toString', 'brand_new']) {
+    assert.equal(line({ agents: [{ ...codex, problem }] }), 'macOS 16.2, Claude Code not installed, Codex not ready')
+    assert.equal(computerMark({ ...mac, agents: [{ ...codex, problem }] }).label, 'Not ready')
+  }
+})
