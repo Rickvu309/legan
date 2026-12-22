@@ -122,7 +122,7 @@ export type WorkEvidence = {
   files: ChangedFile[]
   patch: string | null
   patchTruncated: boolean
-  redacted?: boolean
+  redacted: boolean
   checks: WorkCheck[]
 }
 
@@ -208,6 +208,7 @@ export type WorkAttempt = {
   pins: WorkPins
   target: WorkTarget
   repository: string
+  checks: { name: string; command: string }[]
   feedback: WorkFeedback[]
   evidence: WorkEvidence | null
   summary: string | null
@@ -229,6 +230,8 @@ export type ReviewGap =
   | { kind: 'evidence' }
   | { kind: 'checks' }
   | { kind: 'check'; name: string; status: Exclude<CheckStatus, 'passed'>; reason?: string }
+  | { kind: 'check_doubt'; name: string; reason: string }
+  | { kind: 'unseen'; files: string[] }
   | { kind: 'changes' }
   | { kind: 'criterion'; id: string; text: string; verdict: Exclude<CriterionVerdict['verdict'], 'met'> | null }
 

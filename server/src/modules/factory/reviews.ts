@@ -19,6 +19,7 @@ const reviewBody = z.object({
   after: recordId.nullable(),
   decision: z.enum(['accepted', 'changes_requested']),
   acceptUnproved: z.boolean().default(false),
+  changesShown: z.boolean(),
   note: longText.transform(text => text.trim()).default(''),
   criteria: z.array(verdict).max(100).refine(list => new Set(list.map(item => item.id)).size === list.length, 'A criterion has two verdicts.').default([]),
   change: change.optional(),
@@ -81,7 +82,7 @@ export function createReviews({ requireAccount, platform, records, store, revisi
     if (input.criteria.some(item => !known.has(item.id))) throw new HttpError(422, 'criterion_not_found', 'One of the criteria is not part of this attempt. Open the review again.')
     const findings = findingsOf(input)
     if (input.decision === 'changes_requested' && !findings.some(finding => finding !== 'lesson')) throw new HttpError(422, 'change_required', 'Say what should change, or mark a criterion that isn’t met.')
-    const unproved = gapsOf(attempt, input.criteria)
+    const unproved = gapsOf(attempt, input.criteria, input.changesShown)
     if (input.decision === 'accepted' && unproved.length && !input.acceptUnproved) throw new HttpError(422, 'unproved', 'Some of this was not proved. Read what is missing, then accept it anyway or ask for changes.')
 
     const at = now()

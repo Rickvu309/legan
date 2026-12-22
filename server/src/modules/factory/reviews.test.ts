@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { GuidanceNote, Requirement, SpecProposal, SpecRevisionContent, WorkAttempt, WorkCheck, WorkDelivery, WorkEvidence, WorkOrder, WorkReview } from '../../../../shared/index.ts'
+import type { GuidanceNote, Requirement, ReviewGap, SpecProposal, SpecRevisionContent, WorkAttempt, WorkCheck, WorkDelivery, WorkEvidence, WorkOrder, WorkReview } from '../../../../shared/index.ts'
 import type { TestSignIn } from '../identity/index.ts'
 import type { Snapshot, WorkspaceHandle } from '../workspace/index.ts'
 import { gapsOf } from './gaps.ts'
@@ -14,7 +14,7 @@ const MET = [{ id: 'c1', verdict: 'met' }]
 const check = (status: WorkCheck['status'], name = 'Tests'): WorkCheck => ({ name, command: 'npm test', status, exitCode: status === 'passed' ? 0 : null, durationMs: 1200, log: null })
 const evidenceOf = (extra: Partial<WorkEvidence> = {}): WorkEvidence => ({
   repository: 'github.com/kestrel/client-portal', base: 'aaa', head: 'bbb', branch: 'legan/wo-1-attempt-1', files: [{ path: 'src/remind.ts', change: 'added', added: 12, removed: 0 }],
-  patch: 'file_1', patchTruncated: false, checks: [check('passed')], ...extra,
+  patch: 'file_1', patchTruncated: false, redacted: false, checks: [check('passed')], ...extra,
 })
 
 async function built() {
@@ -30,7 +30,7 @@ async function built() {
     const written: WorkAttempt = {
       id: `att-${n}`, order: order.id, project: order.project, n, run: `run-${n}`, session: `wo-${order.id}`, state: 'done', title, outOfScope, criteria, pins, repository,
       target: { machine: 'm1', machineName: 'Studio', account: 'a1', accountLabel: 'Claude', accountMachine: 'm1', accountMachineName: 'Studio', agent: 'claude', model: null },
-      feedback, evidence: evidenceOf(), summary: 'Done', error: null, reason: null, review: null, startedAt: AT, endedAt: AT, ...extra,
+      checks: [], feedback, evidence: evidenceOf(), summary: 'Done', error: null, reason: null, review: null, startedAt: AT, endedAt: AT, ...extra,
     }
     await t.orders.record(tx, an.accountId, { attempt: written })
     return written
@@ -47,7 +47,7 @@ async function built() {
   const markNow = async (collection: string, key: string) => markOf((await t.record(an, collection, key))?.data ?? {})
   const order = () => saved<WorkOrder>('workOrders', id)
   const review = (attemptId: string, input: Record<string, unknown>, who: TestSignIn = an) =>
-    t.call<{ review: WorkReview }>(who, 'POST', `/factory/attempts/${attemptId}/review`, { requestId: `press-${++presses}`, after: null, decision: 'accepted', ...input })
+    t.call<{ review: WorkReview }>(who, 'POST', `/factory/attempts/${attemptId}/review`, { requestId: `press-${++presses}`, after: null, decision: 'accepted', changesShown: true, ...input })
   const guidance = async () => t.inTx(async tx => keptGuidance(await list(), tx, an.accountId, 'portal'))
   return { ...t, ...made, an, id, attempt, delivery, all, saved, markNow, order, review, guidance }
 }
@@ -157,11 +157,38 @@ test('a change that holds what looks like a key is never accepted silently, and 
 })
 
 test('missing evidence, no checks and no patch are gaps, and only "met" proves a criterion', () => {
-  const facts = { criteria: CRITERIA, evidence: null }
+  const facts = { criteria: CRITERIA, checks: [], evidence: null }
   const met = [{ id: 'c1', verdict: 'met' as const }]
-  assert.deepEqual(gapsOf(facts, met), [{ kind: 'evidence' }])
-  assert.deepEqual(gapsOf({ ...facts, evidence: evidenceOf({ checks: [], patch: null }) }, met), [{ kind: 'checks' }, { kind: 'changes' }])
-  assert.deepEqual(gapsOf({ ...facts, evidence: evidenceOf() }, [{ id: 'c1', verdict: 'unclear' }]), [{ kind: 'criterion', id: 'c1', text: CRITERIA[0]?.text, verdict: 'unclear' }])
+  assert.deepEqual(gapsOf(facts, met, true), [{ kind: 'evidence' }])
+  assert.deepEqual(gapsOf({ ...facts, evidence: evidenceOf({ checks: [], patch: null }) }, met, true), [{ kind: 'checks' }, { kind: 'changes' }])
+  assert.deepEqual(gapsOf({ ...facts, evidence: evidenceOf() }, [{ id: 'c1', verdict: 'unclear' }], true), [{ kind: 'criterion', id: 'c1', text: CRITERIA[0]?.text, verdict: 'unclear' }])
+})
+
+test('an accept names the gap when the evidence contradicts itself or leaves something out', async () => {
+  const lint = { name: 'Lint', command: 'npm run lint' }
+  const cases: [string, Partial<WorkEvidence>, Partial<WorkAttempt>, ReviewGap[]][] = [
+    ['a listed check is missing', {}, { checks: [{ name: 'Tests', command: 'npm test' }, lint] }, [{ kind: 'check', name: 'Lint', status: 'not_run', reason: 'The computer lists this check but sent no result for it.' }]],
+    ['a check passed with exit code 1', { checks: [{ ...check('passed'), exitCode: 1 }] }, {}, [{ kind: 'check', name: 'Tests', status: 'failed', reason: 'It was reported as passed, but without an exit code of 0.' }]],
+    ['a check passed but never ran', { checks: [{ ...check('passed'), exitCode: null, reason: 'It never ran.' }] }, {}, [{ kind: 'check', name: 'Tests', status: 'not_run', reason: 'It never ran.' }]],
+    ['the agent changed what a passed check runs', { checks: [{ ...check('passed'), reason: 'The agent changed test.sh, which this check runs.' }] }, {}, [{ kind: 'check_doubt', name: 'Tests', reason: 'The agent changed test.sh, which this check runs.' }]],
+    ['there is no commit', { head: null }, {}, [{ kind: 'changes' }]],
+    ['the commit is the base', { head: 'aaa' }, {}, [{ kind: 'changes' }]],
+    ['a file has no text to show', { files: [{ path: 'run.sh', change: 'modified', added: null, removed: null }] }, {}, [{ kind: 'unseen', files: ['run.sh'] }]],
+    ['a file is listed twice', { files: [{ path: 'a', change: 'modified', added: 1, removed: 0 }, { path: 'a', change: 'modified', added: 1, removed: 0 }] }, {}, [{ kind: 'changes' }]],
+  ]
+  for (const [name, evidence, more, gaps] of cases) {
+    const t = await built()
+    const first = await t.attempt({ evidence: evidenceOf(evidence), ...more })
+    assert.equal((await t.review(first.id, { criteria: MET })).body.error?.code, 'unproved', name)
+    assert.deepEqual((await t.review(first.id, { criteria: MET, acceptUnproved: true })).body.review.unproved, gaps, name)
+  }
+})
+
+test('a page that did not show all the changes says so, and the accept keeps it', async () => {
+  const t = await built()
+  const first = await t.attempt()
+  assert.equal((await t.review(first.id, { criteria: MET, changesShown: false })).body.error?.code, 'unproved')
+  assert.deepEqual((await t.review(first.id, { criteria: MET, changesShown: false, acceptUnproved: true })).body.review.unproved, [{ kind: 'changes' }])
 })
 
 test('one press is one review, and a second tab that is behind is told', async () => {
