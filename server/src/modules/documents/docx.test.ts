@@ -230,6 +230,8 @@ test('separate lines that say who, when and which project all move up together, 
   const cases: [string, string, DocumentBody][] = [
     ['Market review', 'Falcon', factLines('Prepared for: Banyan Crest', 'Date: 22 December 2026', '', 'Project: Falcon')],
     ['Thẩm định sơ bộ', 'Chim Ưng', factLines('Kính gửi: Ban đầu tư', 'Hà Nội, ngày 22 tháng 12 năm 2026', 'Dự án: Chim Ưng')],
+    ['Thẩm định sơ bộ', '', factLines('Kính gửi: Ban đầu tư', 'TP. Hồ Chí Minh, ngày 22 tháng 12 năm 2026', 'Từ: Nhóm tư vấn')],
+    ['Thẩm định sơ bộ', '', factLines('Kính gửi: Ban đầu tư', 'TP.HCM, ngày 22/12/2026')],
     ['Thẩm định sơ bộ', 'Chim Ưng nội bộ', factLines('Kính gửi: Ban đầu tư', 'Dự án: Chim Ưng', 'Ngày 22/12/2026')],
   ]
   for (const [title, project, facts] of cases) {

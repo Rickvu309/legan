@@ -91,7 +91,7 @@ export function withoutTitle<B extends AnyBlock>(blocks: B[], title: string): B[
 
 const PROJECT = 'dự án|project'
 const FACTS = new RegExp(`^(?:kính gửi|gửi|từ|người gửi|người nhận|khách hàng|ngày|về|v/v|to|from|for|prepared for|prepared by|attention|client|date|subject|re|${PROJECT})\\s*:`, 'iu')
-const DATE_LINE = /^(?:[^,:.]{2,40},\s*)?ngày\s+\d{1,2}\s*(?:\/|tháng)\s*\d{1,2}\s*(?:\/|năm)\s*\d{4}\.?$/iu
+const DATE_LINE = /^(?:[^,:]{2,40},\s*)?ngày\s+\d{1,2}\s*(?:\/|tháng)\s*\d{1,2}\s*(?:\/|năm)\s*\d{4}\.?$/iu
 const LONGEST_FACT = 400
 
 const isFact = (b: AnyBlock): boolean => {
