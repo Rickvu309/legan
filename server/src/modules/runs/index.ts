@@ -46,7 +46,7 @@ export type RunsHandle = {
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
   get(accountId: AccountId, runId: RunId): Promise<RunView | null>
   events(accountId: AccountId, runId: RunId, after?: number, wait?: AbortSignal): Promise<EventPage | null>
-  sweep(): Promise<{ lost: number; shown: number; reasons: number; saving: number }>
+  sweep(): Promise<{ lost: number; shown: number; reasons: number; saving: number; compacted: number }>
   promptRules(provider: PromptRules): void
   session(accountId: AccountId, sessionId: string): Promise<SessionView | null>
   linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: { tx?: Tx; live?: (documentId: string) => Promise<boolean> }): Promise<void>
@@ -202,7 +202,8 @@ export const runs: Module<RunsHandle> = {
       const fifth = sweeps++ % REASONS_EVERY === 0
       const reasons = fifth ? await store.sweepReasons() : 0
       const saving = fifth ? await store.sweepSaving() : 0
-      return { lost, shown, reasons, saving }
+      const compacted = fifth ? await store.sweepStreamed() : 0
+      return { lost, shown, reasons, saving, compacted }
     }
     let sweeping: Promise<unknown> = Promise.resolve()
     let pending = 0
