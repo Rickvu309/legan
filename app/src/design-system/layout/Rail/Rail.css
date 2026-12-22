@@ -10,7 +10,7 @@
 .rail-item { flex: none; width: var(--control-lg); height: var(--control-lg); border-radius: var(--r-item); display: flex; align-items: center; justify-content: center; color: var(--muted); margin-bottom: var(--space-1-5); position: relative; transition: transform var(--duration-base) var(--ease-out); }
 .rail-item:hover { background: var(--hover-control); color: var(--heading); }
 .rail-item[aria-current=page] { background: var(--current); color: var(--body); }
-.rail-item .badge-dot { position: absolute; top: 6px; right: 5px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); box-shadow: none; }
+.rail-item .badge-dot { position: absolute; top: 6px; right: 5px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent-dot); box-shadow: none; }
 .rail-bottom { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: var(--space-1-5); padding-bottom: 3px; }
 .rail-bottom .rail-item { margin-bottom: 0; border-radius: 50%; }
 .rail-item[aria-expanded=true] { background: var(--hover-control); color: var(--heading); }
