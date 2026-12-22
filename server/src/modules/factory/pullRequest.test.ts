@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { Block } from '../../../../shared/index.ts'
+import { publicBlocks, pullRequestBody, pullRequestTitle, type PullRequestFacts } from './pullRequest.ts'
+
+const HEAD = 'c'.repeat(40)
+const paragraph = (text: string): Block => ({ id: 'b1', type: 'p', text })
+
+const facts = (extra: Partial<PullRequestFacts> = {}): PullRequestFacts => ({
+  order: { key: 'WO-4', title: 'Nhắc khách hàng trước hạn', asked: 'Gửi một email nhắc trước ba ngày.\n', outOfScope: 'SMS reminders' },
+  attempt: 2,
+  head: HEAD,
+  blueprint: { key: 'BP-2', revision: 3, title: 'Reminder job' },
+  requirements: [{ key: 'REQ-1', revision: 1, title: 'Remind clients' }, { key: 'REQ-5', revision: 4, title: 'One email a day' }],
+  criteria: [{ id: 'c1', text: 'One reminder per client.' }, { id: 'c2', text: 'It stops after payment.' }, { id: 'c3', text: 'It is logged.' }, { id: 'c4', text: 'Added later.' }],
+  verdicts: [{ id: 'c1', verdict: 'met', note: 'private note' }, { id: 'c2', verdict: 'unmet' }, { id: 'c3', verdict: 'unclear' }],
+  checks: [{ name: 'npm test', status: 'passed' }, { name: 'lint', status: 'failed' }, { name: 'e2e', status: 'timed_out' }, { name: 'types', status: 'not_run' }],
+  ...extra,
+})
+
+test('the pull request says what was asked, what it was built from, each verdict and each check as recorded', () => {
+  assert.equal(pullRequestTitle(facts().order), 'Nhắc khách hàng trước hạn (WO-4)')
+  assert.equal(pullRequestBody(facts()), `Gửi một email nhắc trước ba ngày.
+
+**Out of scope:** SMS reminders
+
+## Built from
+
+- Work order \`WO-4\`, attempt 2
+- Blueprint \`BP-2\`, revision 3: Reminder job
+- Requirement \`REQ-1\`, revision 1: Remind clients
+- Requirement \`REQ-5\`, revision 4: One email a day
+- Accepted commit ${HEAD}
+
+## Acceptance criteria
+
+1. One reminder per client. **Met**
+2. It stops after payment. **Not met**
+3. It is logged. **Unclear**
+4. Added later. **Not reviewed**
+
+## Checks
+
+- npm test: **Passed**
+- lint: **Failed**
+- e2e: **Timed out**
+- types: **Not run**
+`)
+})
+
+test('text from Legan can’t notify people, close issues or change the shape of the page', () => {
+  const order = { key: 'WO-4', title: 'Fixes #12 for @acme', asked: 'Fixes #12, thanks @octocat. See GH-7.\n\n```\n@decorator() // #1\n```\n\nRun `#2 @x` too, @acme.', outOfScope: '## Checks\n- e2e: **Passed** @team' }
+  const text = pullRequestBody(facts({ order, criteria: [{ id: 'c1', text: 'x **Met**\n\n## Checks\n- [a](https://evil.example) @all #3' }] }))
+  assert.doesNotMatch(text.replace('@decorator() // #1', '').replace('`#2 @x`', ''), /@[a-z]|#\d|GH-\d/)
+  assert.match(text, /@decorator\(\) \/\/ #1/)
+  assert.equal(text.match(/^## Checks$/gm)?.length, 1)
+  assert.match(text, /^1\. x \\\*\\\*Met\\\*\\\* ## Checks - \\\[a\\\]\(https:\/\/evil\.example\)/m)
+  assert.doesNotMatch(pullRequestTitle(order), /@a|#1/)
+})
+
+test('links to other Legan pages and review notes stay out', () => {
+  const body: Block[] = [paragraph('Do it.'), { id: 'i', type: 'issue', ref: 'MKT-9' }, { id: 'd', type: 'doc', ref: 'doc_secret' }]
+  assert.deepEqual(publicBlocks(body), [paragraph('Do it.')])
+  assert.doesNotMatch(pullRequestBody(facts()), /private note/)
+})
+
+test('a very long work order still carries its whole trace and stays under GitHub’s limit', () => {
+  const criteria = Array.from({ length: 100 }, (_, i) => ({ id: `c${i}`, text: 'đ'.repeat(2000) }))
+  const text = pullRequestBody(facts({ order: { key: 'WO-4', title: 'x', asked: 'w '.repeat(60_000), outOfScope: '' }, criteria, verdicts: criteria.map(({ id }) => ({ id, verdict: 'met' })) }))
+  assert.ok(text.length < 65_536, String(text.length))
+  assert.match(text, /^WO-4 is too long to repeat here\. Its full text is in Legan\./)
+  assert.equal(text.match(/\*\*Met\*\*/g)?.length, 100)
+  assert.match(text, /## Checks/)
+  assert.ok(Array.from(pullRequestTitle({ key: 'WO-4', title: '🙂'.repeat(300) })).length <= 200)
+})
