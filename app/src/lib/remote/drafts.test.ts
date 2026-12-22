@@ -112,6 +112,18 @@ test('only the 50 most recently changed boxes are kept', () => {
   assert.ok(!kept.includes('comment:ENG-1'))
 })
 
+test('an unsent message is never the draft that is pushed out, however many others are typed', () => {
+  const storage = memoryStorage()
+  const store = memoryStore({ issueDrafts: {}, composerDrafts: {} })
+  keepDrafts({ store, storage, account: 'acct_1', timers: INSTANT })
+  store.update(s => ({ composerDrafts: { ...s.composerDrafts, 'start:ses-1': 'The first message', 'session:ses-2:unsent': 'A reply' } }))
+  for (let i = 0; i < 60; i++) store.update(s => ({ composerDrafts: { ...s.composerDrafts, [`comment:ENG-${i}`]: `Note ${i}` } }))
+  const kept = Object.keys(saved(storage).composerDrafts)
+  assert.deepEqual(kept.slice(0, 2), ['start:ses-1', 'session:ses-2:unsent'])
+  assert.equal(kept.length, 52)
+  assert.deepEqual([kept[2], kept.at(-1)], ['comment:ENG-10', 'comment:ENG-59'])
+})
+
 test('with no storage, drafts stay in memory only', () => {
   const store = memoryStore({ issueDrafts: {}, composerDrafts: { work: 'Keep me' } })
   const stop = keepDrafts({ store, storage: null, account: 'acct_1' })

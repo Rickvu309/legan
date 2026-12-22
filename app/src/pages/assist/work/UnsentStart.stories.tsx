@@ -1,9 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { AgentSession } from '../../../../../shared/index.ts'
-import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, reset, update } from '../../../lib/store.ts'
 import { navigate, getRoute } from '../../../lib/router.ts'
-import { retryStart, scriptFiles } from '../sessions.ts'
+import { followUp, retryStart, scriptFiles } from '../sessions.ts'
+import { scriptLocks } from '../sendLock.ts'
 import { scriptRuns } from '../replies.ts'
 import { startKey } from '../pendingWork.ts'
 import { page, pageParameters } from '../../StoryPage.tsx'
@@ -16,7 +17,7 @@ export default {
 
 type Story = StoryObj
 type Scripted = NonNullable<Parameters<typeof scriptRuns>[0]>
-type Input = { requestId: string; message: string; files?: { fileId: string; name?: string }[] }
+type Input = { requestId: string; message: string; sources?: string[]; files?: { fileId: string; name?: string }[] }
 
 const ID = 'ses-story-unsent'
 const ASK = 'Count the weekly stock and list what runs out first.'
@@ -38,9 +39,10 @@ const unsentStory = (name: string, files: Input['files'], play: Story['play']): 
     },
     beforeEach: () => {
       server = { calls: [], answer: never }
+      scriptLocks(null)
       scriptRuns({ start: (input: Input) => { server.calls.push(input); return server.answer() } } as unknown as Scripted)
       scriptFiles(async fileId => fileId === 'file-gone')
-      return () => { scriptRuns(null); scriptFiles(null) }
+      return () => { scriptRuns(null); scriptFiles(null); scriptLocks(undefined) }
     },
   }),
   name,
@@ -99,6 +101,7 @@ export const UnsentStartDiscarded = unsentStory('Unsent start is gone for good o
   reloadPage()
   await userEvent.click(await c.findByRole('button', { name: 'Discard' }))
   await waitFor(() => expect(getRoute().path).toBe('/workbench'))
+  await waitFor(() => expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveFocus())
   await waitFor(() => expect(row(canvasElement)).toBeUndefined())
   await expect(c.queryByText(DELETED)).toBeNull()
   reloadPage()
@@ -126,4 +129,171 @@ export const UnsentStartFileGoneUnnamed = unsentStory('Unsent start with no file
   server.answer = gone
   await userEvent.click(await c.findByRole('button', { name: 'Try again' }))
   await c.findByText('A file you attached is no longer in Legan, so this wasn’t sent. Start a new chat and attach it again.')
+})
+
+export const UnsentStartReplied = unsentStory('Unsent start keeps its message and files when a reply is added', [{ fileId: 'file-1', name: 'stock.csv' }], async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await c.findByText('Sending…', { selector: '.ses-status *' })
+  reloadPage()
+  await c.findByText('Not sent', { selector: '.ses-callout *' })
+  await expect(c.getByText('stock.csv')).toBeVisible()
+  await userEvent.type(c.getByRole('textbox', { name: 'Reply' }), 'Use the attached file.{Enter}')
+  await waitFor(() => expect(server.calls).toHaveLength(2))
+  const sent = server.calls[1]!
+  await expect(sent.message).toBe(ASK + '\n\nUse the attached file.')
+  await expect(sent.files).toEqual([{ fileId: 'file-1', name: 'stock.csv' }])
+  await expect(sent.requestId).not.toBe('req-story-unsent')
+
+  reloadPage()
+  await c.findByText('Not sent', { selector: '.ses-callout *' })
+  followUp(ID, 'And this one.', { files: [{ fileId: 'file-2', name: 'prices.xlsx' }], sources: ['doc-prices'], quote: { label: 'Prices', text: 'Rice costs more.' } })
+  await waitFor(() => expect(server.calls).toHaveLength(3))
+  const last = server.calls[2]!
+  await expect(last.message).toBe('> **Prices**\n> Rice costs more.\n\n' + ASK + '\n\nUse the attached file.\n\nAnd this one.')
+  await expect(last.files!.map(file => file.name)).toEqual(['stock.csv', 'prices.xlsx'])
+  await expect(last.sources).toEqual(['doc-prices'])
+})
+
+const REPLY = 'Use the attached file.'
+const box = (canvasElement: HTMLElement) => within(canvasElement).getByRole('textbox', { name: 'Reply' })
+const down = () => Promise.reject(Object.assign(new Error('Legan can’t be reached.'), { network: true }))
+const running = (requestId: string, message: string) => update(s => ({
+  agentSessions: [{
+    id: ID, issue: null, document: null, project: null, title: 'Count the weekly stock', creator: s.session.me, createdAt: now(), seenAt: now(), agent: 'claude', sessionId: null, plan: null,
+    runs: [{ id: 'run-story-unsent', requestId, state: 'running', startedAt: now(), agent: 'claude' }],
+    activities: [{ id: 'run-story-unsent-ask', requestId, runId: 'run-story-unsent', at: now(), type: 'prompt', body: message }],
+  } satisfies AgentSession, ...s.agentSessions],
+}))
+
+export const UnsentStartReplyLostAnswer = unsentStory('Unsent start with a reply leaves the box empty when sending fails, and Try again is the same request', undefined, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await c.findByText('Sending…', { selector: '.ses-status *' })
+  reloadPage()
+  await c.findByText('Not sent', { selector: '.ses-callout *' })
+  server.answer = down
+  await userEvent.type(box(canvasElement), REPLY + '{Enter}{Enter}')
+  await c.findByText('Legan couldn’t start')
+  await expect(box(canvasElement)).toHaveValue('')
+  await userEvent.type(box(canvasElement), '{Enter}{Enter}')
+  await expect(server.calls).toHaveLength(2)
+  server.answer = started
+  await userEvent.click(c.getByRole('button', { name: 'Try again' }))
+  await waitFor(() => expect(server.calls).toHaveLength(3))
+  await expect(server.calls[2]).toEqual(server.calls[1])
+  await expect(server.calls[2]!.message).toBe(ASK + '\n\n' + REPLY)
+  running(server.calls[1]!.requestId, ASK + '\n\n' + REPLY)
+  await waitFor(() => expect(canvasElement.querySelector('.ses-thread .ses-status')).toHaveTextContent('Working…'))
+})
+
+export const UnsentStartSentThrice = unsentStory('Unsent start sent three times while offline holds the reply once', undefined, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await c.findByText('Sending…', { selector: '.ses-status *' })
+  reloadPage()
+  await c.findByText('Not sent', { selector: '.ses-callout *' })
+  server.answer = down
+  await userEvent.type(box(canvasElement), REPLY)
+  for (let i = 0; i < 3; i++) {
+    await userEvent.type(box(canvasElement), '{Enter}')
+    await c.findByText('Legan couldn’t start')
+  }
+  server.answer = started
+  await userEvent.click(c.getByRole('button', { name: 'Try again' }))
+  await waitFor(() => expect(server.calls.at(-1)!.message).toBe(ASK + '\n\n' + REPLY))
+})
+
+export const UnsentStartReplyTooMuch = unsentStory('Unsent start leaves a reply in the box when both are more than one message can carry', undefined, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await c.findByText('Sending…', { selector: '.ses-status *' })
+  reloadPage()
+  await c.findByText('Not sent', { selector: '.ses-callout *' })
+  const long = 'Shelf seven holds kettles. '.repeat(3704).trim()
+  await userEvent.click(box(canvasElement))
+  await userEvent.paste(long)
+  await userEvent.keyboard('{Enter}')
+  await screen.findByText('Your first message and this reply are too long to send as one. Shorten the reply.')
+  await expect(box(canvasElement)).toHaveValue(long)
+  const files = Array.from({ length: 51 }, (_, i) => ({ fileId: `file-${i}`, name: `stock-${i}.csv` }))
+  await expect(followUp(ID, REPLY, { files })).toBe(false)
+  await screen.findByText('One message can carry 50 files, and these two have 51. Remove some from the reply.')
+  await expect(server.calls).toHaveLength(1)
+  await userEvent.clear(box(canvasElement))
+  server.answer = started
+  await userEvent.type(box(canvasElement), REPLY + '{Enter}')
+  await waitFor(() => expect(server.calls.at(-1)!.message).toBe(ASK + '\n\n' + REPLY))
+})
+
+export const UnsentStartRepeated = unsentStory('Unsent start sent again word for word goes once, as the same request', undefined, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await c.findByText('Sending…', { selector: '.ses-status *' })
+  reloadPage()
+  await userEvent.type(await c.findByRole('textbox', { name: 'Reply' }), ASK + '{Enter}')
+  await waitFor(() => expect(server.calls).toHaveLength(2))
+  await expect(server.calls.map(call => [call.requestId, call.message])).toEqual([['req-story-unsent', ASK], ['req-story-unsent', ASK]])
+})
+
+function otherTab() {
+  let done = () => {}
+  const sending = new Promise<void>(resolve => { done = resolve })
+  let held = true
+  void sending.then(() => { held = false })
+  scriptLocks({
+    query: async () => ({ held: held ? [{ name: 'legan-start:' + ID, mode: 'shared' }] : [], pending: [] }),
+    request: (async (_name: string, ...rest: unknown[]) => { await sending; return (rest.at(-1) as () => unknown)() }) as LockManager['request'],
+  })
+  return () => done()
+}
+
+export const UnsentStartInAnotherTab = unsentStory('Unsent start another tab is sending says so, and is Not sent only once that tab is done', undefined, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await c.findByText('Sending…', { selector: '.ses-status *' })
+  const finish = otherTab()
+  reloadPage()
+  await c.findByText('Sending in another tab…', { selector: '.ses-status *' })
+  await expect(row(canvasElement)).toHaveTextContent('Sending…')
+  for (const name of ['Try again', 'Discard']) await expect(c.queryByRole('button', { name })).toBeNull()
+  finish()
+  await c.findByRole('button', { name: 'Try again' }, { timeout: 4000 })
+  await expect(row(canvasElement)).toHaveTextContent('Not sent')
+  await expect(server.calls).toHaveLength(1)
+})
+
+export const UnsentStartNoLocks = unsentStory('Unsent start in a browser with no locks can be tried again as the same request, and focus stays in the chat', undefined, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await c.findByText('Sending…', { selector: '.ses-status *' })
+  reloadPage()
+  const again = await c.findByRole('button', { name: 'Try again' })
+  again.focus()
+  await userEvent.keyboard('{Enter}')
+  await waitFor(() => expect(server.calls).toHaveLength(2))
+  await expect(new Set(server.calls.map(call => call.requestId)).size).toBe(1)
+  await waitFor(() => expect(c.getByRole('textbox', { name: 'Reply' })).toHaveFocus())
+})
+
+export const UnsentStartDiscardUndone = unsentStory('Unsent start comes back from Discard with Undo, as the same request', [{ fileId: 'file-1', name: 'stock.csv' }], async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await c.findByText('Sending…', { selector: '.ses-status *' })
+  reloadPage()
+  await userEvent.click(await c.findByRole('button', { name: 'Discard' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+  await waitFor(() => expect(getRoute().path).toBe('/workbench/' + ID))
+  await c.findByText('Not sent', { selector: '.ses-callout *' })
+  await userEvent.click(c.getByRole('button', { name: 'Try again' }))
+  await waitFor(() => expect(server.calls).toHaveLength(2))
+  await expect(server.calls[1]).toEqual(server.calls[0])
+})
+
+export const UnsentStartNoRoom = unsentStory('Unsent start on a full device is sent, and says it would not survive a reload', undefined, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await c.findByText('Sending…', { selector: '.ses-status *' })
+  reloadPage()
+  await c.findByRole('button', { name: 'Try again' })
+  const { setItem } = Storage.prototype
+  Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError') }
+  try {
+    await userEvent.click(c.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(server.calls).toHaveLength(2))
+    await screen.findByText('This device is out of space, so this message will be lost if you reload before it’s sent.', {}, { timeout: 3000 })
+  } finally {
+    Storage.prototype.setItem = setItem
+  }
 })
