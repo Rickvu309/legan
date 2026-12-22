@@ -61,7 +61,9 @@ type Built = { waiting?: boolean | undefined; slides: readonly { ready?: boolean
 
 export const finishedSlides = <S extends { ready?: boolean }>(slides: readonly S[]): S[] => slides.some(slide => slide.ready !== undefined) ? slides.filter(slide => slide.ready) : [...slides]
 
-export function builtSize({ slides, waiting }: Built, changing: boolean): string {
+export function builtSize(deck: Built | null, changing: boolean): string | null {
+  if (!deck) return changing ? null : 'Planning the slides'
+  const { slides, waiting } = deck
   if (waiting) return 'Waiting for a free place'
   const total = `${slides.length} slide${slides.length === 1 ? '' : 's'}`
   if (changing || !slides.length) return total

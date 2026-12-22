@@ -38,6 +38,7 @@ const deckRun = (name: string, { had = 0, planned = false, held = 0 }: { had?: n
       ready = count
       change(x => ({ ...x, activities: [prompt, ...Array.from({ length: count }, (_, i) => step(i + 1))] }))
     },
+    plan: () => change(x => ({ ...x, activities: [prompt, step(1)] })),
     finish() {
       addPaintedDeck(id, [paintedVersion(id, 1, { run })])
       end('done')
@@ -79,6 +80,20 @@ const deckRun = (name: string, { had = 0, planned = false, held = 0 }: { had?: n
 const paneOf = async (canvasElement: HTMLElement) => within(await within(canvasElement).findByRole('complementary', { name: 'Document pane' }))
 
 const watched = deckRun('deck-made')
+
+const planning = deckRun('deck-planning')
+
+export const Planning: Story = {
+  ...planning.story,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await canvas.findByRole('button', { name: 'Chat details' })
+    planning.plan()
+    await expect(await canvas.findByText('Planning the slides')).toBeVisible()
+    planning.show(2)
+    await waitFor(() => expect(canvas.queryByText('Planning the slides')).toBeNull())
+  },
+}
 
 export const Growing: Story = {
   ...watched.story,

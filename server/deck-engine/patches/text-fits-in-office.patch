@@ -1,0 +1,97 @@
+diff --git a/apps/web/src/export/pptx-slide.ts b/apps/web/src/export/pptx-slide.ts
+index 541c1f2..5163bcc 100644
+--- a/apps/web/src/export/pptx-slide.ts
++++ b/apps/web/src/export/pptx-slide.ts
+@@ -13,7 +13,7 @@ import {
+   type Outline,
+ } from "@/export/pptx-draw"
+ import { kindXml } from "@/export/pptx-kinds"
+-import { textBodyXml, type TextKit } from "@/export/pptx-text"
++import { textBodyXml, textWraps, type TextKit } from "@/export/pptx-text"
+ 
+ export type Picture = {
+   readonly bytes: Uint8Array
+@@ -172,6 +172,19 @@ function bodyOf(node: Resolved, kit: SlideKit): Body {
+   }
+ }
+ 
++const SPARE = 0.01
++const wrapsIn = (source: doom.Text | undefined) => source?.wrap !== "none" && source?.resize !== "widthAndHeight"
++
++function roomFor(node: Resolved, frame: Frame, kit: SlideKit): Frame {
++  if (node.text === null || node.box.rotation !== 0) return frame
++  const source = doom.propOf(kit.view.nodes.get(node.id as doom.NodeId), "text")
++  if (!textWraps({ lines: node.text.lines, source, wrap: wrapsIn(source) })) return frame
++  const more = frame.w * SPARE
++  const align = node.text.lines[0]!.align
++  const back = align === "right" ? more : align === "center" ? more / 2 : 0
++  return { ...frame, x: frame.x - back, w: frame.w + more }
++}
++
+ function textOf(node: Resolved, kit: SlideKit, shift: number, alpha: number): string {
+   if (node.text === null || node.text.lines.length === 0) return ""
+   const source = doom.propOf(kit.view.nodes.get(node.id as doom.NodeId), "text")
+@@ -186,7 +199,7 @@ function textOf(node: Resolved, kit: SlideKit, shift: number, alpha: number): st
+       source,
+       insets,
+       anchor: source?.alignV ?? "top",
+-      wrap: source?.wrap !== "none" && source?.resize !== "widthAndHeight",
++      wrap: wrapsIn(source),
+       alpha,
+       lang: lines[0]?.locale ?? kit.lang,
+     },
+@@ -269,14 +282,15 @@ function shapeXml(node: Resolved, alpha: number, kit: SlideKit): string {
+     )
+     .join("")
+   const line = strokeXml(node.strokes[0], node.stroke, alpha, kit.emu, {}, node.geometry?.kind === "path")
++  const bareText = fills.length === 0 && node.strokes.length === 0 && text !== ""
+   const top = plainShape(
+     kit,
+     node.id,
+-    body.frame,
++    bareText && !node.box.flipV ? roomFor(node, body.frame, kit) : body.frame,
+     body.geometry,
+     `${fillOf(fills.at(-1), body.frame, alpha, kit)}${line}${fills.length > 1 ? "" : effects}`,
+     node.box.flipV ? "" : text,
+-    fills.length === 0 && node.strokes.length === 0 && text !== "",
++    bareText,
+   )
+   if (!node.box.flipV || text === "") return under + top
+   const upright = { ...body.frame, flipV: false }
+diff --git a/apps/web/src/export/pptx-text.ts b/apps/web/src/export/pptx-text.ts
+index 0fac8e8..e73ddc1 100644
+--- a/apps/web/src/export/pptx-text.ts
++++ b/apps/web/src/export/pptx-text.ts
+@@ -29,6 +29,7 @@ function runXml(run: doom.ResolvedRun, text: string, place: TextPlace, kit: Text
+     run.underline ? ` u="sng"` : "",
+     run.strike ? ` strike="sngStrike"` : "",
+     run.tracking === 0 ? "" : ` spc="${Math.round(kit.points(run.tracking) * 100)}"`,
++    ` kern="100"`,
+     ` dirty="0"`,
+   ].join("")
+   const face = esc(run.font)
+@@ -40,7 +41,7 @@ function runXml(run: doom.ResolvedRun, text: string, place: TextPlace, kit: Text
+ 
+ type Paragraph = { readonly lines: doom.ResolvedLine[]; readonly para: doom.Para | undefined }
+ 
+-function paragraphsOf(place: TextPlace): readonly Paragraph[] {
++function paragraphsOf(place: Pick<TextPlace, "lines" | "source">): readonly Paragraph[] {
+   const source = place.source
+   if (source === undefined) return place.lines.map((line) => ({ lines: [line], para: undefined }))
+   const starts: number[] = []
+@@ -115,11 +116,14 @@ const sameLook = (left: doom.ResolvedRun, right: doom.ResolvedRun) =>
+   left.tracking === right.tracking &&
+   left.link === right.link
+ 
++export const textWraps = (place: Pick<TextPlace, "lines" | "source" | "wrap">) =>
++  place.wrap && paragraphsOf(place).some((paragraph) => paragraph.lines.length > 1)
++
+ export function textBodyXml(place: TextPlace, kit: TextKit, tag = "p:txBody"): string {
+   const { t, r, b, l } = place.insets
+   const inset = (value: number) => kit.emu(Math.max(0, value))
+   const paragraphs = paragraphsOf(place)
+-  const wraps = place.wrap && paragraphs.some((paragraph) => paragraph.lines.length > 1)
++  const wraps = textWraps(place)
+   const body =
+     `<a:bodyPr wrap="${wraps ? "square" : "none"}" lIns="${inset(l)}" tIns="${inset(t)}" rIns="${inset(r)}" bIns="${inset(b)}" ` +
+     `anchor="${anchors[place.anchor]}" rtlCol="0"><a:noAutofit/></a:bodyPr><a:lstStyle/>`
