@@ -128,3 +128,67 @@ test('a check that takes too long, or an agent that dies during it, still delive
     assert.deepEqual([end.type, end.text, end.unchecked, end.files.map(id => textOf(backend, id))], ['done', REPLY, true, ['# Draft\n']], prompt)
   }
 })
+
+test('a deck’s check shows as its own step, and a stop sends only the note, even beside an older report', async t => {
+  const { backend, start } = await setup(t)
+  start()
+  const first = backend.queueRun({ prompt: '[check] [finish]', folder: 'check-deck' })
+  await backend.settled(first.id)
+  const run = backend.queueRun({ prompt: '[check] [deck]', folder: 'check-deck', streams: STREAMS })
+  await said(backend, run.id, 'Correcting.')
+  backend.askStop(run.id)
+  await backend.settled(run.id)
+  assert.equal(run.status, 'stopped')
+  assert.deepEqual(drafts(backend, run), [['legan-check-deck.md', `${REPLY}\n`]])
+  assert.deepEqual(backend.events(run.id).filter(e => e.type === 'step' && e.id === 'c1').map(e => e.label), ['Checking the slides against your files'])
+  assert.doesNotMatch(JSON.stringify(backend.events(run.id)), /its check did not finish|legan-check/)
+})
+
+test('a deck’s check that takes too long ends, and the person gets the note as the reply', async t => {
+  const { backend, start } = await setup(t)
+  start({ checkMs: 400 })
+  const run = backend.queueRun({ prompt: '[check] [deck]', folder: 'check-deck-slow' })
+  await backend.settled(run.id)
+  const last = backend.events(run.id).at(-1)
+  assert.deepEqual([last.type, last.text, last.unchecked], ['done', REPLY, true])
+})
+
+test('a report check after a deck’s check in the same folder starts from its own note, and the other way round', async t => {
+  const { backend, start } = await setup(t)
+  start()
+  const steps = async prompt => {
+    const run = backend.queueRun({ prompt, folder: 'check-turns' })
+    await backend.settled(run.id)
+    return [backend.events(run.id).filter(e => e.type === 'step' && e.label.startsWith('Checking')).map(e => e.label), drafts(backend, run).map(([path]) => path)]
+  }
+  const report = [['Checking the report against your files'], ['report.md']], slides = [['Checking the slides against your files'], ['legan-check-deck.md']]
+  assert.deepEqual([await steps('[check] [deck] [finish]'), await steps('[check] [finish]'), await steps('[check] [deck] [finish]')], [slides, report, slides])
+  const plain = backend.queueRun({ prompt: '[half-report]', folder: 'check-turns' })
+  await said(backend, plain.id, 'Writing.')
+  backend.askStop(plain.id)
+  await backend.settled(plain.id)
+  assert.deepEqual(plain.uploads, [])
+})
+
+test('slides checked after a report in one run get their own time, and a stop still sends the report as it was corrected', async t => {
+  const { backend, start } = await setup(t)
+  start()
+  const run = backend.queueRun({ prompt: '[check] [then-deck]', folder: 'check-both' })
+  await backend.until(() => backend.events(run.id).some(e => e.label === 'Checking the slides against your files'), 10000, 'the second check')
+  backend.askStop(run.id)
+  await backend.settled(run.id)
+  assert.equal(run.status, 'stopped')
+  assert.deepEqual(drafts(backend, run).at(-1), ['report.md', '# Corrected\n'])
+})
+
+test('the slides’ check waits for a change to the slides that is still being saved', async t => {
+  const { backend, start } = await setup(t)
+  start()
+  const run = backend.queueRun({ prompt: '[check] [deck] [slow-slide]', folder: 'check-slow-slide' })
+  await backend.until(() => backend.events(run.id).some(e => e.label === 'Checking the slides against your files'), 10000, 'the check')
+  const seen = backend.events(run.id)
+  const saved = seen.findIndex(e => e.type === 'stepDone' && e.id === 'd1')
+  assert.ok(saved >= 0 && saved < seen.findIndex(e => e.label === 'Checking the slides against your files'))
+  backend.askStop(run.id)
+  await backend.settled(run.id)
+})

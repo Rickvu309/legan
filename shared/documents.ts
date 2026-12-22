@@ -51,6 +51,11 @@ export type Slide = {
   table?: SlideTable
 }
 
+
+export type PaintedSlide = { id: string; title: string; notes: string; html: string; ready?: boolean }
+
+export type PaintedDeck = { rev: number; waiting?: boolean; width: 1920; height: 1080; slides: PaintedSlide[] }
+
 export type DocAccessRole = 'Owner' | 'Can edit' | 'Can view'
 
 export type DocAccess = {

@@ -95,7 +95,7 @@ async function setup(engine: { on?: boolean } = {}) {
     assert.equal(res.status, 200, await res.clone().text())
     return (await res.json()) as Painted
   }
-  return { ...handles, app, platform, browser, get, post, start, claim, report, finish, send, call, title, documentOf, painted, close: () => platform.close() }
+  return { ...handles, runnerAuth: auth.authorization, app, platform, browser, get, post, start, claim, report, finish, send, call, title, documentOf, painted, close: () => platform.close() }
 }
 
 const s = await setup()
@@ -247,6 +247,75 @@ test('slides that a failed run had begun are where the next run in that conversa
   await ended(again)
 })
 
+const upload = async (spec: RunSpec, path: string, text: string, draft = true): Promise<string> => {
+  const form = new FormData()
+  for (const [name, value] of Object.entries({ leaseToken: spec.leaseToken, path, ...(draft && { draft: '1' }) })) form.set(name, value)
+  form.set('file', new Blob([text]), 'result.md')
+  const res = await s.app.request(`/api/runner/runs/${spec.id}/artifacts`, { method: 'POST', headers: { authorization: s.runnerAuth }, body: form })
+  assert.equal(res.status, 200, await res.clone().text())
+  return ((await res.json()) as { fileId: string }).fileId
+}
+
+const note = (spec: RunSpec) => upload(spec, 'legan-check-deck.md', 'The deck is ready, but its check did not finish.\n')
+
+test('a report and slides made in one new chat are both kept, also when the run is stopped while the slides are checked', async () => {
+  for (const state of ['done', 'stopped', 'half'] as const) {
+    const sessionId = `ses-both-${state}`
+    const run = await s.start('Write the report and make slides', { sessionId })
+    const spec = await s.claim()
+    await s.title(toolsOf(spec), `Slides ${state}`)
+    if (state === 'half') await s.call(toolsOf(spec), 'airdesign_execute', { deck: /"deck":\s*"([^"]+)"/.exec(await s.call(toolsOf(spec), 'airdesign_get_app_state'))?.[1], script: 'const p = insert({ kind: "slide" }); insert({ parent: p, kind: "text", textStyle: "title", text: "Only planned", box: { x: 120, y: 80, w: 1600, h: 80 } })' })
+    const fileId = await upload(spec, 'report.md', `# Report ${state}\n\nText.\n`, state !== 'done')
+    await s.report(spec, state === 'done' ? { type: 'done', text: 'Both are ready.', files: [fileId] } : { type: 'stopped' })
+    const session = (await s.records.get(s.browser.accountId, 'agentSessions', sessionId))?.data
+    assert.deepEqual(session?.['documents'], state === 'half' ? [`doc-${run.id}`] : [`doc-${run.id}`, `deck-${run.id}`], state)
+  }
+})
+
+test('a deck stopped, failed or lost during its check is kept, marked as not checked, and shows no private note', async () => {
+  for (const state of ['stopped', 'failed', 'lost'] as const) {
+    const run = await s.start('Make slides', { sessionId: `ses-check-${state}` })
+    const spec = await s.claim()
+    await s.title(toolsOf(spec), `Deck ${state}`)
+    await note(spec)
+    if (state === 'lost') {
+      s.platform.clock.advance(61_000)
+      await s.runs.sweep()
+      await s.platform.outbox.drain()
+    } else await s.report(spec, state === 'stopped' ? { type: 'stopped' } : { type: 'failed', error: 'Agent died.' })
+    const settled = await s.runs.get(s.browser.accountId, run.id as RunId)
+    assert.deepEqual([settled?.state, settled?.unchecked, settled?.files], [state, true, []])
+    assert.equal((await s.documentOf(run.id))?.data?.['title'], `Deck ${state}`)
+    const { versions } = (await (await s.get(`/api/documents/deck-${run.id}/versions`)).json()) as { versions: { unchecked: boolean }[] }
+    assert.deepEqual(versions.map(v => v.unchecked), [true])
+  }
+})
+
+test('a run is told to check its deck only when it has files to check against', async () => {
+  await s.start('Make slides', { sessionId: 'ses-no-files' })
+  const plain = await s.claim()
+  assert.doesNotMatch(plain.prompt, /legan-check-deck/)
+  await ended(plain)
+  const form = new FormData()
+  form.set('file', new Blob(['Revenue 12']), 'numbers.md')
+  const { 'content-type': _json, ...headers } = s.browser.headers as Record<string, string>
+  const file = (await (await s.app.request('/api/files', { method: 'POST', headers, body: form })).json()) as { id: string }
+  await s.start('Make slides', { sessionId: 'ses-files', files: [{ fileId: file.id }] })
+  const checked = await s.claim()
+  assert.match(checked.prompt, /legan-check-deck/)
+  await ended(checked)
+})
+
+test('while a deck is built, each slide says whether it is filled or only planned', async () => {
+  const run = await s.start('Make slides', { sessionId: 'ses-ready' })
+  const spec = await s.claim()
+  const deck = /"deck":\s*"([^"]+)"/.exec(await s.call(toolsOf(spec), 'airdesign_get_app_state'))?.[1]
+  await s.call(toolsOf(spec), 'airdesign_execute', { deck, script: 'const s = insert({ kind: "slide" }); insert({ parent: s, kind: "text", textStyle: "title", text: "Only planned", box: { x: 120, y: 80, w: 1600, h: 80 } })' })
+  const live = (await (await s.get(`/api/decks/runs/${run.id}`)).json()) as { slides: { title: string; ready: boolean }[] }
+  assert.deepEqual(live.slides.map(slide => slide.ready), [true, false])
+  await ended(spec)
+})
+
 test('a deck being built survives a deploy: the new server takes over with the same token and the slides made so far', async () => {
   const run = await s.start('Make slides', { sessionId: 'ses-deploy' })
   const spec = await s.claim()
@@ -283,6 +352,27 @@ test('with the deck engine off, a run that asks for slides gets no deck tools', 
     assert.doesNotMatch(spec.prompt, /airdesign/)
   } finally {
     await off.close()
+  }
+})
+
+test('after the engine is turned off, a deck it made still opens and downloads, and Legan is told it can’t change it', async () => {
+  const run = await s.start('Make slides', { sessionId: 'ses-back' })
+  const spec = await s.claim()
+  await s.title(toolsOf(spec), 'Made before')
+  await s.report(spec, { type: 'done', text: 'Ready.', files: [] })
+  const engine = s.platform.config.decks as { on: boolean }
+  engine.on = false
+  try {
+    assert.equal((await s.painted(`/api/documents/deck-${run.id}/slides`)).slides[0]?.title, 'Made before')
+    for (const format of ['', '?format=pdf']) assert.equal((await s.get(`/api/documents/deck-${run.id}/export${format}`)).status, 200)
+    await s.start('Change the title', { sessionId: 'ses-back', documentId: `deck-${run.id}` })
+    const next = await s.claim()
+    assert.equal(next.tools, undefined)
+    assert.match(next.prompt, /can’t be changed by Legan right now/)
+    assert.doesNotMatch(next.prompt, /airdesign|safe mode/)
+    await ended(next)
+  } finally {
+    engine.on = true
   }
 })
 

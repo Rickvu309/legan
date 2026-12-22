@@ -12,6 +12,7 @@ import { dayAt, duration, useMinute } from '../time.ts'
 import { SessionActivities, SessionBadge, SessionFiles, SessionPlan, SessionSources, useCheckingOn, useWaiting } from '../SessionView.tsx'
 import { sessionDocumentIds, useSessionDocuments } from '../sessionDocuments.ts'
 import { DocumentPane } from './DocumentPane.tsx'
+import { SlideSteps, useBuildingDeck } from './buildingDeck.ts'
 import { DETAILS, paneHref, paneOf } from './paneQuery.ts'
 import { isDeck, itemFor, sessionName, threadDocumentId } from '../workList.ts'
 import { openRename, workItemMenu } from './rowMenu.tsx'
@@ -184,7 +185,9 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
   const listed = useStore(s => s.computers)
   const { target, agentIds } = useMemo(() => workTarget(computer as ThisComputer, listed), [computer, listed])
   const docs = useSessionDocuments(session)
-  const pane = usePane(session, docs)
+  const [slideSteps, setSlideSteps] = useState(0)
+  const { building, docs: shownDocs } = useBuildingDeck(session, slideSteps, issue, docs)
+  const pane = usePane(session, shownDocs)
   const run = latestRun(session)
   const requestedModel = useStore(s => s.agentRuns?.find(r => r.id === run?.id)?.requestedModel ?? null)
   const live = isLive(run)
@@ -237,7 +240,7 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
   }
   const paneLabel = docs.length ? 'Documents and details' : 'Chat details'
   const drawPane = pane.open && (({ narrow }: { narrow: boolean }) => (
-    <DocumentPane docs={docs} tab={pane.tab} onTab={pane.setTab} expanded={pane.expanded} onExpand={pane.setExpanded} onClose={closePane} narrow={narrow}
+    <DocumentPane docs={shownDocs} building={building} tab={pane.tab} onTab={pane.setTab} expanded={pane.expanded} onExpand={pane.setExpanded} onClose={closePane} narrow={narrow}
       onAskLegan={() => reply.current?.focus()} onAskAbout={reference => askAbout(reference, narrow)} details={<SessionDetails session={session} issue={issue} run={run} docs={docs} onOpenDocument={id => pane.show(id)} />} />
   ))
   return (
@@ -250,6 +253,7 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
             <SessionActivities session={session} showRequest openDocument={pane.document} onOpenDocument={id => pane.show(id)}
               onReply={a => { setQuote({ label: promptTitle(a.body), text: a.body! }); reply.current?.focus() }} />
             <SessionFiles session={session} />
+            <SlideSteps session={session} onCount={setSlideSteps} />
           </div>
         </div>
         <div ref={foot} className={'as-sess-col foot' + (arrived ? ' fade-in' : '')}
