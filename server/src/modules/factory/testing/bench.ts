@@ -46,5 +46,6 @@ export async function setup(module: Module<object> = factory) {
   }
   const approve = async (who: TestSignIn, id: string, requestId = 'a1', seen?: Record<string, string>) =>
     call<{ blueprint: Blueprint }>(who, 'POST', `/factory/blueprints/${id}/approve`, { requestId, marks: seen ?? (await marks(who, id)) })
-  return { platform, call, sync, record, person, requirement, blueprint, marks, approve }
+  const request = (path: string, init: RequestInit) => app.request(path, init)
+  return { platform, request, call, sync, record, person, requirement, blueprint, marks, approve }
 }

@@ -197,6 +197,8 @@ export type WorkFailure =
   | 'not_github'
   | 'github_unreachable'
 
+export type WorkBuiltOn = { attempt: number; how: 'commit' | 'summary' }
+
 export type WorkAttempt = {
   id: string
   order: string
@@ -211,7 +213,9 @@ export type WorkAttempt = {
   pins: WorkPins
   target: WorkTarget
   repository: string
+  checks: { name: string; command: string }[]
   feedback: WorkFeedback[]
+  builtOn: WorkBuiltOn | null
   evidence: WorkEvidence | null
   summary: string | null
   error: string | null
@@ -227,6 +231,16 @@ export type CriterionVerdict = { id: string; verdict: 'met' | 'unmet' | 'unclear
 
 export type ReviewFinding = 'defect' | 'changed_understanding' | 'lesson'
 
+export type ReviewGap =
+  | { kind: 'redacted' }
+  | { kind: 'evidence' }
+  | { kind: 'checks' }
+  | { kind: 'check'; name: string; status: Exclude<CheckStatus, 'passed'>; reason?: string }
+  | { kind: 'check_doubt'; name: string; reason: string }
+  | { kind: 'unseen'; files: string[] }
+  | { kind: 'changes' }
+  | { kind: 'criterion'; id: string; text: string; verdict: Exclude<CriterionVerdict['verdict'], 'met'> | null }
+
 export type WorkReview = {
   id: string
   order: string
@@ -236,6 +250,7 @@ export type WorkReview = {
   findings: ReviewFinding[]
   note: string
   criteria: CriterionVerdict[]
+  unproved: ReviewGap[]
   proposal: string | null
   guidance: string | null
   at: string
