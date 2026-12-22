@@ -101,7 +101,7 @@ test('reads semantic tokens with reverse value lookup, semantic icons and routes
   const fortyFour = json(repo, 'tokens', '44px')
   assert.ok(fortyFour.some(token => token.name === '--space-11' && token.value === '44px'))
   assert.ok(fortyFour.some(token => token.name === '--row-height' && token.resolved === '44px'))
-  assert.ok(json(repo, 'tokens', '#288164').some(token => token.name === '--accent'))
+  assert.ok(json(repo, 'tokens', '#0E4A2E').some(token => token.name === '--accent'))
   const radii = json(repo, 'tokens', '--category', 'radius')
   assert.ok(radii.length > 0 && radii.every(token => token.category === 'radius'))
   const motion = json(repo, 'tokens', '--category', 'motion')
@@ -164,7 +164,7 @@ test('provides 10 golden recipes using only real design system exports', async (
 test('reads TypeScript parts and page entries: declared prop types, typed story meta and index.tsx routes', t => {
   const { root, app, pages } = checkout(t)
   const logo = join(app, 'src/design-system/components/brand/LeganLogo/LeganLogo.tsx')
-  writeFileSync(logo, readFileSync(logo, 'utf8').replace('  color?: string\n', '  color?: string\n  label: \'mark\' | \'word\'\n').replace('{ size = 18, color = \'var(--ink)\' }', '{ size = 18, color = \'var(--ink)\', label }'))
+  writeFileSync(logo, readFileSync(logo, 'utf8').replace('  color?: string\n', '  color?: string\n  label: \'mark\' | \'word\'\n').replace('{ size = 18, color = \'var(--mark)\' }', '{ size = 18, color = \'var(--mark)\', label }'))
   const shown = json(root, 'show', 'LeganLogo', '--props')
   const stack = json(root, 'show', 'Stack', '--props').props
   assert.deepEqual(['gap', 'padding'].map(name => stack.find(p => p.name === name)?.type), ['SpaceStep', 'SpaceStep'])

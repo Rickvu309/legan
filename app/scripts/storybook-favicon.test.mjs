@@ -40,3 +40,13 @@ test('Storybook manager and preview heads link the SVG favicon', async () => {
   assert.match(managerHead, iconLink)
   assert.match(previewHead, iconLink)
 })
+
+test('the app, log-in and loading screen draw the current mark in the landing page pine', () => {
+  const pine = readFileSync(join(appDir, 'src/design-system/tokens/tokens.css'), 'utf8').match(/--pine: (#[0-9A-F]{6});/)[1]
+  for (const file of ['index.html', 'login.html', 'boot.css', 'public/favicon.svg']) {
+    const source = readFileSync(join(appDir, file), 'utf8').replaceAll('%23', '#')
+    assert.ok(source.includes(vesselRing), `${file} is missing the ring`)
+    assert.ok(source.includes(vesselBody), `${file} is missing the body`)
+    assert.ok(source.includes(pine), `${file} is not pine`)
+  }
+})

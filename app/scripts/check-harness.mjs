@@ -88,7 +88,7 @@ const RULES = []
 const rule = (id, severity, why, run) => RULES.push({ id, severity, why, run })
 
 const LINEAR_BLUE = /#(?:5e6ad2|5e6bd2|6e7bf2|4e5ac0)\b|rgba?\(\s*94\s*,\s*106\s*,\s*210\b/gi
-rule('brand/no-linear-blue', 'error', "Linear's indigo is Linear's brand. Legan's single accent is Legan Green, var(--accent) (#288164).", report => {
+rule('brand/no-linear-blue', 'error', "Linear's indigo is Linear's brand. Legan's single accent is Legan Green, var(--accent) (#0E4A2E).", report => {
   for (const f of all.filter(f => /\.(css|[jt]sx?|mdx|html)$/.test(f))) {
     if (f.endsWith(`docs${sep}DomainModel.mdx`)) continue
     const text = read(f)

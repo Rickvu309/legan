@@ -118,7 +118,7 @@
 .s-user { display: flex; align-items: center; gap: 12px; margin: 23px 0 0; }
 .s-user .n { font-size: 14px; line-height: 17px; font-weight: 600; color: var(--heading); }
 .s-user .e { font-size: 12px; line-height: 15px; font-weight: 400; color: var(--muted); margin-top: 2px; }
-:is(.setlist-page-desc, .setlist-note) .s-live { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-right: 7px; vertical-align: 1px; }
+:is(.setlist-page-desc, .setlist-note) .s-live { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-dot); margin-right: 7px; vertical-align: 1px; }
 :is(.setlist-page-desc, .setlist-note) .s-live.off { background: var(--idle); }
 .s-restored { padding: 14px 16px 24px; }
 .s-restored .top { display: flex; gap: 13px; }

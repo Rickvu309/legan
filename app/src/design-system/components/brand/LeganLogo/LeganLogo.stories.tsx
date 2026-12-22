@@ -6,8 +6,8 @@ const meta = {
   id: 'components-brand-legan-logo',
   component: LeganLogo,
   args: { size: 40 },
-  argTypes: { size: { control: { type: 'range', min: 14, max: 96, step: 2 }, description: 'Width and height in pixels.' }, color: { control: false, description: 'The ink token follows the current theme.' } },
-  parameters: { docs: { description: { component: 'The Legan mark uses the ink color in both themes.' } } },
+  argTypes: { size: { control: { type: 'range', min: 14, max: 96, step: 2 }, description: 'Width and height in pixels.' }, color: { control: false, description: 'The mark token follows the current theme.' } },
+  parameters: { docs: { description: { component: 'The Legan mark is the landing page’s pine in light and a lighter pine in dark.' } } },
 } satisfies Meta<typeof LeganLogo>
 
 export default meta

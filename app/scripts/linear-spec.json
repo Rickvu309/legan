@@ -112,7 +112,7 @@
   "legan": {
     "logo": "LeganLogo replaces the Linear workspace mark in the rail workspace button",
     "rename": { "from": "Workbench", "to": "Work" },
-    "accent": { "from": "#5e6ad2", "to": "#288164", "hover": "#207056" }
+    "accent": { "from": "#5e6ad2", "to": "#0E4A2E", "hover": "#0B3D25" }
   },
   "thresholds": {
     "viewport": { "width": 1440, "height": 900 },
@@ -129,10 +129,10 @@
   "brand": {
     "forbiddenText": ["Workbench"],
     "forbiddenColors": ["rgb(94, 106, 210)", "rgb(94, 107, 210)"],
-    "accent": "rgb(40, 129, 100)",
-    "accentHover": "rgb(32, 112, 86)",
-    "accentDark": "rgb(54, 166, 127)",
-    "accentHoverDark": "rgb(46, 146, 111)",
+    "accent": "rgb(14, 74, 46)",
+    "accentHover": "rgb(11, 61, 37)",
+    "accentDark": "rgb(71, 165, 116)",
+    "accentHoverDark": "rgb(65, 150, 105)",
     "primarySelector": ".btn.primary"
   }
 }
