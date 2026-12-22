@@ -289,3 +289,19 @@ export const OutlineDrilledAt390: Story = {
     }
   }),
 }
+
+export const OutlineRailShowsLevels: Story = {
+  name: 'Outline rail, sub-headings sit under their heading',
+  render: page(HEADINGS, { levels: { 0: 1, 1: 2, 2: 3, 3: 1 } }),
+  play: async ({ canvasElement }) => {
+    const rail = within(await within(canvasElement).findByRole('navigation', { name: 'Document outline' }))
+    const trigger = rail.getByRole('button', { name: 'Open table of contents' })
+    const starts = [...trigger.children].slice(0, 4).map(tick => parseFloat(getComputedStyle(tick, '::after').left))
+    await expect(starts, 'each level starts its tick 2px further in').toEqual([0, 2, 4, 0])
+    trigger.focus()
+    await userEvent.keyboard('{Enter}')
+    const inset = (name: string) => parseFloat(getComputedStyle(rail.getByRole('button', { name })).paddingLeft)
+    await waitFor(() => expect(rail.getByRole('button', { name: HEADINGS[0]! })).toBeVisible())
+    await expect(HEADINGS.slice(0, 4).map(inset), 'each level is indented 8px').toEqual([12, 20, 28, 12])
+  },
+}
