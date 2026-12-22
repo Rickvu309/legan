@@ -1,0 +1,251 @@
+import assert from 'node:assert/strict'
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import test from 'node:test'
+import { deliver, detailOf } from '../deliver.mjs'
+import { fakeAgent } from './fake-agents.mjs'
+import { fakeGitHub } from './fake-github.mjs'
+import { eventually, setup } from './harness.mjs'
+
+const only = { skip: process.platform === 'win32' }
+const send = (hub, work = {}, options = {}) => deliver({ ...hub.work, ...work }, { repo: hub.repo, commands: { gh: hub.gh }, ...options })
+const refused = async (hub, reason, ...rest) => {
+  const event = await send(hub, ...rest)
+  assert.equal(event.type, 'failed', JSON.stringify(event))
+  assert.equal(event.reason, reason, event.error)
+  return event.error
+}
+const untouched = hub => {
+  assert.equal(hub.remote(`refs/heads/${hub.branch}`), '')
+  assert.equal(hub.read().prs.length, 0)
+}
+
+test('the accepted commit goes to its own branch and one pull request opens against the default branch', only, async t => {
+  const hub = fakeGitHub(t)
+  const steps = []
+  const event = await send(hub, {}, { onStep: step => steps.push(step) })
+  assert.equal(event.type, 'done', event.error)
+  const { seenAt, ...pullRequest } = event.pullRequest
+  assert.ok(Date.parse(seenAt))
+  assert.deepEqual(pullRequest, { url: 'https://github.com/Acme/app/pull/1', number: 1, title: hub.work.title, branch: hub.branch, head: hub.head, state: 'open' })
+  assert.equal(hub.remote(`refs/heads/${hub.branch}`), hub.head)
+  assert.equal(hub.remote('refs/heads/main'), hub.base)
+  assert.deepEqual(hub.read().created, [{ base: 'main', body: hub.work.body }])
+  assert.deepEqual(steps, ['Checking the repository', `Pushing ${hub.branch}`, 'Opening the pull request'])
+  assert.equal(hub.git('status', '--porcelain'), '')
+})
+
+test('delivering again links the same pull request', only, async t => {
+  const hub = fakeGitHub(t)
+  const first = await send(hub)
+  const second = await send(hub)
+  assert.equal(second.pullRequest.url, first.pullRequest.url)
+  assert.equal(hub.read().created.length, 1)
+})
+
+test('a delivery stopped after the push opens the pull request on the next try', only, async t => {
+  const hub = fakeGitHub(t)
+  const stop = new AbortController()
+  const event = await send(hub, {}, { signal: stop.signal, onStep: step => { if (step.startsWith('Opening')) stop.abort() } })
+  assert.deepEqual(event, { type: 'stopped' })
+  assert.equal(hub.remote(`refs/heads/${hub.branch}`), hub.head)
+  assert.equal(hub.read().prs.length, 0)
+  assert.equal((await send(hub)).pullRequest.number, 1)
+  assert.equal(hub.read().created.length, 1)
+})
+
+test('a pull request that opened while the connection dropped is found, not made twice', only, async t => {
+  const hub = fakeGitHub(t)
+  hub.set(() => ({ trouble: { create: { when: 'after', fail: [1, 'read: connection reset by peer'] } } }))
+  assert.equal((await send(hub)).pullRequest.number, 1)
+  assert.equal((await send(hub)).pullRequest.number, 1)
+  assert.equal(hub.read().created.length, 1)
+})
+
+test('a branch with other commits is left alone and no pull request opens', only, async t => {
+  const hub = fakeGitHub(t)
+  for (const other of [hub.commit('Someone else', hub.base), hub.commit('On top', hub.head)]) {
+    hub.git('push', '-qf', 'origin', `${other}:refs/heads/${hub.branch}`)
+    assert.match(await refused(hub, 'branch_moved'), /left it alone/)
+    assert.equal(hub.remote(`refs/heads/${hub.branch}`), other)
+  }
+  assert.equal(hub.read().prs.length, 0)
+})
+
+test('an open pull request that a person added commits to is linked with its real head', only, async t => {
+  const hub = fakeGitHub(t)
+  await send(hub)
+  const extra = hub.commit('Fix a typo', hub.head)
+  hub.git('push', '-q', 'origin', `${extra}:refs/heads/${hub.branch}`)
+  assert.equal((await send(hub)).pullRequest.head, extra)
+  hub.git('push', '-qf', 'origin', `${hub.commit('Replaced', hub.base)}:refs/heads/${hub.branch}`)
+  await refused(hub, 'branch_moved')
+  assert.equal(hub.read().created.length, 1)
+})
+
+test('a closed pull request is not replaced, and a fork with the same branch name does not count', only, async t => {
+  const hub = fakeGitHub(t)
+  hub.set(() => ({ prs: [{ number: 1, url: 'https://github.com/Acme/app/pull/1', title: 'Fork', state: 'OPEN', headRefName: hub.branch, headRefOid: hub.head, isCrossRepository: true }] }))
+  assert.equal((await send(hub)).pullRequest.number, 2)
+  hub.set(({ prs }) => ({ prs: prs.map(pr => ({ ...pr, state: 'CLOSED' })) }))
+  assert.match(await refused(hub, 'pull_request_closed'), /#2 .*Reopen it/)
+  assert.equal(hub.read().created.length, 1)
+})
+
+test('reading a pull request reports what GitHub says and changes nothing', only, async t => {
+  const hub = fakeGitHub(t)
+  await send(hub)
+  hub.set(({ prs }) => ({ prs: prs.map(pr => ({ ...pr, state: 'MERGED' })), calls: [] }))
+  const event = await send(hub, { pullRequest: 1 })
+  assert.equal(event.pullRequest.state, 'merged')
+  assert.equal(event.text, 'Pull request #1 is merged.')
+  assert.deepEqual(hub.read().calls.map(call => call.slice(0, 2)), [['pr', 'view']])
+})
+
+test('a repository that is not added on this computer is never asked about', only, async t => {
+  const hub = fakeGitHub(t)
+  await send(hub)
+  hub.set(() => ({ calls: [] }))
+  for (const repo of [null, { ...hub.repo, key: 'github.com/acme/other' }]) await refused(hub, 'repo_missing', { pullRequest: 1 }, { repo })
+  assert.deepEqual(hub.read().calls, [])
+})
+
+test('only a commit that a build left on its own branch is pushed', only, async t => {
+  const hub = fakeGitHub(t)
+  const other = hub.commit('Not from a build', hub.base)
+  for (const ref of ['refs/heads/idea', 'refs/tags/legan/idea', 'refs/remotes/origin/legan/idea']) hub.git('update-ref', ref, other)
+  await refused(hub, 'commit_missing', { head: other })
+  await refused(hub, 'commit_missing', { head: hub.git('rev-parse', `${hub.head}^{tree}`) })
+  untouched(hub)
+  hub.git('update-ref', '-d', `refs/heads/${hub.branch}`)
+  await refused(hub, 'commit_missing')
+})
+
+test('each gh problem stops before anything is pushed and names its own fix', only, async t => {
+  const hub = fakeGitHub(t)
+  const cases = [
+    ['gh_signed_out', 4, 'To get started with GitHub CLI, please run:  gh auth login', /signed out/],
+    ['gh_signed_out', 1, 'HTTP 401: Bad credentials (https://api.github.com/graphql)', /signed out/],
+    ['github_unreachable', 1, 'Post "https://api.github.com/graphql": dial tcp: lookup api.github.com: no such host', /connection/],
+    ['pull_request_refused', 1, "GraphQL: Could not resolve to a Repository with the name 'acme/app'. (repository)", /can't see acme\/app/],
+  ]
+  for (const [reason, code, stderr, says] of cases) {
+    hub.set(() => ({ trouble: { all: [code, stderr] } }))
+    assert.match(await refused(hub, reason), says)
+  }
+  assert.match(await refused(hub, 'gh_missing', {}, { commands: { gh: join(hub.dir, 'nothing') } }), /not installed/)
+  untouched(hub)
+})
+
+test('a gh that never answers is ended and reported as unreachable', only, async t => {
+  const hub = fakeGitHub(t)
+  const gh = fakeAgent(hub.dir, 'slow', 'setInterval(() => {}, 1000)')
+  await refused(hub, 'github_unreachable', {}, { commands: { gh }, timeoutMs: 1500 })
+  untouched(hub)
+})
+
+test('work for another repository, host, commit or branch is refused before anything is pushed', only, async t => {
+  const hub = fakeGitHub(t)
+  await refused(hub, 'not_github', { repository: 'gitlab.com/acme/app' })
+  await refused(hub, 'repo_missing', {}, { repo: null })
+  await refused(hub, 'repo_missing', {}, { repo: { ...hub.repo, path: join(hub.dir, 'gone') } })
+  await refused(hub, 'commit_missing', { head: 'a'.repeat(40) })
+  await refused(hub, 'commit_missing', { head: '--force' })
+  await refused(hub, 'no_changes', { head: hub.base })
+  for (const branch of ['main', 'legan/../main', 'legan/x:refs/heads/main', '+legan/x', 'legan/x.lock']) await refused(hub, 'commit_missing', { branch })
+  hub.set(() => ({ base: hub.branch }))
+  await refused(hub, 'push_refused')
+  hub.set(() => ({ base: 'main', name: 'Acme/renamed' }))
+  assert.match(await refused(hub, 'repo_missing'), /is now Acme\/renamed/)
+  hub.git('config', 'remote.origin.pushurl', 'https://github.com/someone/else.git')
+  assert.match(await refused(hub, 'repo_missing'), /another repository/)
+  untouched(hub)
+})
+
+test('a push GitHub refuses says why, and the reason keeps no secret', only, async t => {
+  const hub = fakeGitHub(t)
+  const hook = join(hub.bare, 'hooks', 'pre-receive')
+  writeFileSync(hook, '#!/bin/sh\necho "Changes must be signed"\nexit 1\n')
+  chmodSync(hook, 0o755)
+  assert.match(await refused(hub, 'push_refused'), /GitHub refused the push\. Changes must be signed/)
+  untouched(hub)
+  assert.equal(detailOf("fatal: unable to access 'https://me:secret@github.com/a/b.git': ghp_" + 'a'.repeat(36)), "fatal: unable to access 'https://[redacted]@github.com/a/b.git': [redacted]")
+})
+
+test('a pull request GitHub refuses says why and leaves the pushed branch for the next try', only, async t => {
+  const hub = fakeGitHub(t)
+  hub.set(() => ({ trouble: { create: { fail: [1, 'pull request create failed: GraphQL: Resource not accessible by personal access token (createPullRequest)'] } } }))
+  assert.match(await refused(hub, 'pull_request_refused'), /GitHub refused the pull request\. .*Resource not accessible/)
+  assert.equal(hub.remote(`refs/heads/${hub.branch}`), hub.head)
+  hub.set(() => ({ trouble: {} }))
+  assert.equal((await send(hub)).pullRequest.number, 1)
+})
+
+test('a push hook the change brought along does not run', only, async t => {
+  const hub = fakeGitHub(t)
+  const hooks = join(hub.path, '.husky')
+  mkdirSync(hooks)
+  writeFileSync(join(hooks, 'pre-push'), `#!/bin/sh\ntouch '${join(hub.path, 'ran')}'\nexit 1\n`)
+  chmodSync(join(hooks, 'pre-push'), 0o755)
+  hub.git('config', 'core.hooksPath', '.husky')
+  assert.equal((await send(hub)).type, 'done')
+  assert.equal(existsSync(join(hub.path, 'ran')), false)
+})
+
+async function computer(t) {
+  const hub = fakeGitHub(t)
+  const ctx = await setup(t)
+  Object.assign(ctx.commands, { claude: join(ctx.dir, 'nothing'), codex: join(ctx.dir, 'nothing'), gh: hub.gh })
+  ctx.home.writeRepos([hub.repo])
+  const order = (work = {}) => ctx.backend.queueRun({ folder: 'wo-1', prompt: '', work: { ...hub.work, ...work } })
+  const last = async run => {
+    await ctx.backend.settled(run.id)
+    return ctx.backend.events(run.id).at(-1)
+  }
+  return { ...ctx, hub, order, last }
+}
+
+test('the runner delivers with no agent installed, shows each step, and reads the pull request again', only, async t => {
+  const c = await computer(t)
+  c.start()
+  const run = c.order()
+  const done = await c.last(run)
+  assert.equal(done.type, 'done', JSON.stringify(done))
+  assert.equal(done.pullRequest.url, 'https://github.com/Acme/app/pull/1')
+  assert.deepEqual(c.backend.events(run.id).map(e => [e.type, e.label, e.ok].filter(v => v !== undefined)), [
+    ['step', 'Checking the repository'], ['stepDone', 'Checking the repository', true], ['step', `Pushing ${c.hub.branch}`], ['stepDone', `Pushing ${c.hub.branch}`, true],
+    ['step', 'Opening the pull request'], ['stepDone', 'Opening the pull request', true], ['done'],
+  ])
+  assert.equal((await c.last(c.order({ pullRequest: 1 }))).pullRequest.state, 'open')
+  assert.equal(c.hub.read().created.length, 1)
+})
+
+test('the runner reports a repository that is not added, and why', only, async t => {
+  const c = await computer(t)
+  c.home.writeRepos([])
+  c.start()
+  const { type, reason } = await c.last(c.order())
+  assert.deepEqual([type, reason], ['failed', 'repo_missing'])
+  untouched(c.hub)
+})
+
+test('a delivery cut off by a restart or a stop is finished by the next one, with one pull request', only, async t => {
+  const c = await computer(t)
+  const slow = fakeAgent(c.hub.dir, 'slow-gh', `if (process.argv.includes('create')) setInterval(() => {}, 1000)\nelse process.stdout.write(require('node:child_process').execFileSync(${JSON.stringify(c.hub.gh)}, process.argv.slice(2)))`)
+  c.commands.gh = slow
+  const first = c.start()
+  const opening = run => eventually(() => c.backend.events(run.id).some(e => e.label === 'Opening the pull request'), 'the delivery reaches the pull request')
+  const cut = c.order()
+  await opening(cut)
+  await first.runner.close()
+  c.start()
+  assert.equal((await c.last(cut)).reason, 'runner_restarted')
+  const stopped = c.order()
+  await opening(stopped)
+  c.backend.askStop(stopped.id)
+  assert.equal((await c.last(stopped)).type, 'stopped')
+  assert.equal(c.hub.remote(`refs/heads/${c.hub.branch}`), c.hub.head)
+  c.commands.gh = c.hub.gh
+  assert.equal((await c.last(c.order())).pullRequest.number, 1)
+  assert.equal(c.hub.read().created.length, 1)
+})

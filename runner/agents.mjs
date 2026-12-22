@@ -1,9 +1,12 @@
 import { execFile } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, readFile, rm } from 'node:fs/promises'
-import { hostname, version as osVersion } from 'node:os'
-import { join } from 'node:path'
-import { resolveCommand } from './launch.mjs'
+import { homedir, hostname, version as osVersion } from 'node:os'
+import { isAbsolute, join, resolve } from 'node:path'
+import { createInterface } from 'node:readline'
+import { ownEnv } from './git.mjs'
+import { endTree, launch, resolveCommand } from './launch.mjs'
+import { installOf, secretFiles, secretNames } from './reach.mjs'
 import { SANDBOX_OUTPUT, createCodexParser } from './codex-json.mjs'
 import { createStreamParser } from './stream-json.mjs'
 import { newer } from './update.mjs'
@@ -57,6 +60,128 @@ export function toolsOf(run, server) {
   if (ownSafeMode() || run.agent !== 'claude' || typeof path !== 'string' || !path.startsWith('/') || typeof token !== 'string') return null
   if (!Array.isArray(allow) || !allow.every(name => /^mcp__legan__[a-z_]+$/.test(name))) return null
   return { allow, env: { CLAUDE_CODE_SAFE_MODE: process.env.CLAUDE_CODE_SAFE_MODE, CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1', LEGAN_TOOLS_URL: server + path, LEGAN_TOOLS_TOKEN: token } }
+}
+
+const EDIT_TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'TodoWrite']
+const OLDEST_BUILDER = '2.1.341'
+const REPOSITORY_RULES = 'You are working in a Git repository for Legan. Read its AGENTS.md or CLAUDE.md first if it has one, and follow it. Leave your changes as files: Legan commits them after you finish, so do not commit, push or make branches. '
+const WITH_COMMANDS = 'Your commands run in a sandbox. They can write only in this folder and have no network. Legan runs the checks of this repository after you finish.'
+const WITHOUT_COMMANDS = 'You can read and edit files, but you can not run commands here. Do not say that you ran or tested anything.'
+
+function personalSettings() {
+  try {
+    return JSON.parse(readFileSync(join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'settings.json'), 'utf8')) ?? {}
+  } catch {
+    return {}
+  }
+}
+
+const list = value => Array.isArray(value) ? value.filter(item => typeof item === 'string') : []
+
+function grantedPath(written) {
+  const plain = written.replace(/^\/\//, '/').replace(/^~(?=\/|$)/, homedir())
+  if (!isAbsolute(plain)) return null
+  const fixed = plain.split('/')
+  const glob = fixed.findIndex(part => /[*?[]/.test(part))
+  return resolve(glob < 0 ? plain : fixed.slice(0, glob).join('/') || '/')
+}
+
+export function personalGrants(settings = personalSettings()) {
+  const { permissions = {}, sandbox = {} } = settings
+  const written = [
+    ...list(sandbox.filesystem?.allowWrite), ...list(permissions.additionalDirectories),
+    ...list(permissions.allow).map(rule => /^(?:Edit|Write|MultiEdit|NotebookEdit)\((.+)\)$/.exec(rule)?.[1]).filter(Boolean),
+  ]
+  const paths = [...new Set(written.map(grantedPath).filter(Boolean))]
+  const work = resolve(process.env.LEGAN_HOME || join(homedir(), '.legan'))
+  return {
+    paths, commands: list(sandbox.excludedCommands),
+    tooWide: paths.find(path => path === '/' || work === path || work.startsWith(`${path}/`)) ?? (list(sandbox.network?.allowUnixSockets)[0] || null),
+  }
+}
+
+export function buildProblem({ agent, version, commands }) {
+  const refused = (error, reason = 'sandbox_unavailable') => ({ error, reason })
+  const { name } = AGENTS[agent]
+  if (process.platform === 'win32') return refused('Legan builds in repositories on Linux and macOS. On Windows it does document work only.')
+  if (agent === 'codex') return commands ? null : refused(`${name} works only through commands, and the safety sandbox for them can't start on this computer. Use Claude Code here, or fix the sandbox.`)
+  if (!version || newer(OLDEST_BUILDER, version)) return refused(`${name} ${version ?? ''} is too old to be kept inside the build folder. Update it to ${OLDEST_BUILDER} or newer on this computer.`.replace('  ', ' '), 'agent_outdated')
+  const { tooWide } = personalGrants()
+  return tooWide ? refused(`Your own ${name} settings on this computer give it access to ${tooWide}, which reaches outside the build folder. Remove that from ~/.claude/settings.json to build with Legan.`) : null
+}
+
+function claudeSettings(commands, reads, alsoDeny) {
+  const grants = personalGrants()
+  const deny = [
+    ...grants.paths.flatMap(path => ['Read', 'Edit'].map(tool => `${tool}(/${path}/**)`)), ...grants.commands.map(command => `Bash(${command})`), ...alsoDeny,
+  ]
+  return {
+    disableAllHooks: true,
+    permissions: { blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true, denyInsteadOfPrompting: true, ...(deny.length && { deny }) },
+    ...(commands && {
+      sandbox: {
+        enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false,
+        enableWeakerNestedSandbox: false, enableWeakerNetworkIsolation: false, allowNestedUserNamespaces: false, allowAppleEvents: false,
+        filesystem: { disabled: false, allowRead: reads, denyWrite: grants.paths },
+        credentials: {
+          preset: 'standard',
+          files: secretFiles().map(path => ({ path, mode: 'deny' })),
+          envVars: secretNames().map(name => ({ name, mode: 'deny' })),
+        },
+        network: { strictAllowlist: true, allowAllUnixSockets: false },
+      },
+    }),
+  }
+}
+
+function codexProfile(reads) {
+  const files = { ':minimal': 'read', ...Object.fromEntries(['/usr', '/opt', '/nix'].filter(path => existsSync(path)).map(path => [path, 'read'])), ...Object.fromEntries(reads.map(path => [path, 'read'])), ':tmpdir': 'write' }
+  const table = Object.entries(files).map(([path, may]) => `${JSON.stringify(path)}=${JSON.stringify(may)}`).join(',')
+  return ['default_permissions="legan_build"', `permissions.legan_build.filesystem={${table},":workspace_roots"={"."="write"}}`, 'permissions.legan_build.network.enabled=false'].flatMap(setting => ['-c', setting])
+}
+
+export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny = [] }) {
+  if (agent === 'codex') {
+    if (!commands) throw Object.assign(new Error('Codex works only through commands, and they have no sandbox here.'), { reason: 'sandbox_unavailable' })
+    return [
+      'exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '-c', 'approval_policy="never"', '-c', 'model_reasoning_summary="detailed"',
+      ...codexProfile(reads), '-c', 'shell_environment_policy.inherit="core"', ...(model ? ['-m', model] : []), '-',
+    ]
+  }
+  return [
+    '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-mode', 'acceptEdits', '--no-session-persistence',
+    '--tools', [...EDIT_TOOLS, ...(commands ? ['Bash'] : [])].join(','), '--strict-mcp-config', '--setting-sources', 'user',
+    '--settings', JSON.stringify(claudeSettings(commands, reads, alsoDeny)), '--append-system-prompt', REPOSITORY_RULES + (commands ? WITH_COMMANDS : WITHOUT_COMMANDS),
+    '--model', model ?? AGENTS.claude.defaultModel,
+  ]
+}
+
+export const buildEnv = (agent, env = process.env) => ({ ...ownEnv(env), ...AGENTS[agent].envOf?.(), ...(agent === 'claude' && { CLAUDE_CODE_SAFE_MODE: '1' }) })
+
+export function localAgent({ commands, sandboxed, killGraceMs, onSpawn = () => {} }) {
+  return ({ agent, model, prompt, cwd, reads = [], temp, signal, onLine, onStderr }) => new Promise((ok, no) => {
+    const { name, stopSignal } = AGENTS[agent]
+    signal.throwIfAborted()
+    const launched = launch(commands[agent], buildArgs({ agent, model, commands: sandboxed, reads: agent === 'codex' ? [...reads, ...installOf(commands[agent])] : reads }), { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: { ...buildEnv(agent), ...(agent === 'codex' && temp && { TMPDIR: temp }) } })
+    if (!launched) throw new Error(`Couldn't start ${name}: it isn't installed on this computer in a way Legan can start.`)
+    const { child, identity } = launched
+    const stop = () => endTree(child, killGraceMs, stopSignal)
+    let stderr = ''
+    signal.addEventListener('abort', stop, { once: true })
+    child.once('error', error => no(new Error(`Couldn't start ${name}: ${error.message}`)))
+    createInterface({ input: child.stdout }).on('line', onLine)
+    child.stderr.on('data', chunk => {
+      stderr = (stderr + chunk).slice(-2000)
+      onStderr(String(chunk))
+    })
+    child.stdin.on('error', () => {})
+    child.stdin.end(prompt)
+    if (child.pid) onSpawn(child, identity)
+    child.once('close', (code, killedBy) => {
+      signal.removeEventListener('abort', stop)
+      ok({ code, signal: killedBy, stderr })
+    })
+  })
 }
 
 const SIGNED_OUT = /"loggedIn"\s*:\s*false|not logged in|not signed in/i
