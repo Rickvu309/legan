@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { git, lastLine } from './git.mjs'
 import { redact } from './redact.mjs'
+import { sandboxLines } from './sandbox.mjs'
 
 const URL_REMOTE = /^(?:https?|ssh|git(?:\+ssh)?):\/\/(?:[^@/]*@)?([^/:]+)(?::\d+)?\/(.+)$/i
 const SCP_REMOTE = /^(?:[^@/\s]+@)?([^/:\s]{2,}):(?!\/)(.+)$/
@@ -120,6 +121,7 @@ async function add(home, folder, { check = [], name }, print) {
   print(`Legan may now build work in ${repo.key}, from its ${repo.defaultBranch} branch. Your files in ${repo.path} are never changed.`)
   if (commands.length) for (const line of ['After each build it runs these checks:', ...checkLines(repo.checks)]) print(line)
   else print('It has no checks yet. To have Legan run your tests after each build, add it again with --check "<command>".')
+  for (const line of await sandboxLines()) print(line)
   return 0
 }
 

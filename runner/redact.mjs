@@ -1,3 +1,11 @@
+export const SECRET_PATHS = [
+  '.ssh', '.aws', '.azure', '.gnupg', '.kube', '.docker', '.okta', '.claude', '.claude.json', '.codex', '.netrc', '.npmrc', '.pypirc', '.pgpass',
+  '.git-credentials', '.vault-token', '.terraformrc', '.terraform.d', '.config/gh', '.config/gcloud', '.config/git/credentials', '.cargo/credentials.toml', '.gem/credentials',
+  '.local/share/keyrings', 'Library/Keychains',
+]
+const SECRET_NAME = /token|secret|passw|credential|api_?key|private_?key|auth_sock|^(?:ANTHROPIC|OPENAI|CLAUDE|CODEX|LEGAN|AWS|DBUS)_/i
+export const secretNames = (env = process.env) => Object.keys(env).filter(name => SECRET_NAME.test(name))
+
 const MARK = '[redacted]'
 const SHAPES = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,

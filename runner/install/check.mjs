@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { fakeBackend } from '../test/fake-backend.mjs'
+import { sandboxState } from '../sandbox.mjs'
 import { fakeClaude } from '../test/fake-agents.mjs'
 import { buildInstall } from './build.mjs'
 
@@ -261,6 +262,18 @@ async function main() {
         const result = spawnSync('sudo', ['-n', 'env', `HOME=${home}`, `PATH=${env.PATH}`, 'bash', join(work, 'dist-2/install.sh')], { encoding: 'utf8' })
         assert.equal(result.status, 1, result.stdout + result.stderr)
         assert.match(result.stderr, /Legan runs as you, not as the administrator/)
+      })
+    }
+
+    if (process.env.LEGAN_CHECK_SUDO === '1') {
+      await step('a build with the real Claude Code and a stand-in model stays inside its folder', async () => {
+        const tools = join(work, 'tools')
+        const { fix = [] } = await sandboxState() ?? {}
+        const setup = spawnSync('bash', ['-ec', [...(fix.length ? ['sudo apt-get update -q', ...fix] : []), 'npm install --silent --no-audit --no-fund --prefix "$1" @anthropic-ai/claude-code@2.1.347'].join('\n'), '-', tools], { encoding: 'utf8' })
+        assert.equal(setup.status, 0, setup.stdout + setup.stderr)
+        const check = spawnSync(process.execPath, [join(import.meta.dirname, 'build-check.mjs'), '--need-sandbox'], { encoding: 'utf8', env: { ...process.env, LEGAN_CLAUDE: join(tools, 'node_modules/.bin/claude') } })
+        console.log(check.stdout + check.stderr)
+        assert.equal(check.status, 0, 'the build check failed')
       })
     }
 
