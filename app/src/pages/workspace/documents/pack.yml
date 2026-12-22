@@ -12,6 +12,7 @@ door:
     DocumentPins.tsx: [DocumentPinPicker]
     Editor.tsx: [Editor, newBlock]
     HomeDocuments.tsx: [NoDocuments, PinnedCard, RecentDocuments, useDocumentView, useHomeDocuments]
+    RevisionDialog.tsx: [RevisionDialog]
     documentDates.ts: [recentlyEdited]
     documentPeople.ts: [personOf]
     documentState.ts: [agentDocument, canEditDocument, canLinkFromHome, documentRole, documentsForTab]
