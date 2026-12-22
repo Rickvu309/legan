@@ -15,6 +15,10 @@
 .collection-tools .icon-btn.secondary:not(:hover, [aria-pressed=true], [aria-expanded=true]) { color: var(--body); }
 .collection .panel-tools > :not(.collection-tools) > .icon-btn.secondary:not(:hover) { color: var(--body); }
 .collection-tools .icon-btn.secondary[aria-pressed=true]:not(:hover) { background: var(--raised); }
+.collection-tabs-action { display: inline-flex; flex: none; }
+@container collection-tools (max-width: 600px) {
+  .collection-tabs-action { display: none; }
+}
 @container collection-tools (max-width: 315px) {
   .collection .panel-tools > .tabs .tab { padding-inline: var(--space-1-5); font-size: var(--text-2xs); }
 }

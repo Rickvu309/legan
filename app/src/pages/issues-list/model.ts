@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import type { ActivityItem, Issue, IssueFilter, IssueListPrefs } from '../../../../shared/index.ts'
+import type { ActivityItem, Issue, IssueFilter, IssueListPrefs, Team } from '../../../../shared/index.ts'
 import { reviewIndex, todayDay, todayISO, weekEnd } from '../../lib/issueFields.ts'
 import { STATUSES, PRIORITIES, formatDate } from '../../design-system/index.ts'
 import { update, useStore, type AppState } from '../../lib/store.ts'
@@ -10,7 +10,7 @@ type PrefsChange = Partial<Prefs> | ((cur: Prefs) => Partial<Prefs>)
 type ReviewIndex = ReturnType<typeof reviewIndex>
 type ReviewEntry = ReviewIndex extends Map<string, infer E> ? E : never
 type Named = { id: string; name: string }
-type Ctx = { people: readonly Named[]; labels: readonly (Named & { color: string })[]; projects: readonly Named[] }
+type Ctx = { people: readonly Named[]; labels: readonly (Named & { color: string })[]; projects: readonly Named[]; teams?: readonly Team[] | undefined }
 type ViewRecord = { kind: string; spec?: IssueFilter[] | undefined; rules?: string[] | undefined; team?: string | null | undefined; prefs?: Partial<Prefs> | undefined }
 type Bounds = ReturnType<typeof dueBounds>
 type Group = {
@@ -78,6 +78,7 @@ export const DUE_OPTIONS = [
   { id: 'none', label: 'No due date' },
 ]
 export const FILTER_FIELDS: FilterField[] = [
+  { id: 'team', label: 'Team', icon: 'teams' },
   { id: 'status', label: 'Status', icon: 'issue' },
   { id: 'owner', label: 'Owner', icon: 'person' },
   { id: 'prepared', label: 'Prepared by', icon: 'bot' },
@@ -184,6 +185,7 @@ function valuesMatch(f: IssueFilter, i: Issue, review: ReviewEntry | undefined, 
   const v: readonly unknown[] = f.values
   const states: ReadonlySet<string> | undefined = review?.states
   switch (f.field) {
+    case 'team': return v.includes(i.team)
     case 'status': return v.includes(i.status)
     case 'priority': return v.includes(i.priority || 'none')
     case 'owner': return v.includes(i.assignee ?? 'none')
@@ -219,6 +221,7 @@ export function valueLabel(field: string, v: string, state: Ctx): string {
     case 'owner': case 'prepared': case 'creator':
       if (v === 'none') return 'Unassigned'
       return v === 'legan' ? 'Legan' : state.people.find(p => p.id === v)?.name ?? v
+    case 'team': return state.teams?.find(t => t.id === v)?.name ?? v
     case 'status': return STATUSES.find(x => x.id === v)?.label ?? v
     case 'priority': return PRIORITIES.find(x => x.id === v)?.label ?? v
     case 'review': return REVIEW_STATES.find(r => r.id === v)?.label ?? v

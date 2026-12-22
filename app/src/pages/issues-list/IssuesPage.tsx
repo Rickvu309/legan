@@ -491,7 +491,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
   )
 
   const title = savedView ? <Crumbs items={[{ label: 'Views', to: '/views' }, { label: savedView.name }]} after={viewActions} /> : mode === 'my' ? 'Issues' : (
-    <Crumbs items={[{ label: team!.name, to: '/team/' + teamId }, { label: 'Issues' }]}
+    <Crumbs items={[{ label: <span className="il-crumb"><Icon name={team!.icon || 'teamClient'} size={16} style={{ color: team!.color }} /><span>{team!.name}</span></span>, to: '/team/' + teamId }, { label: 'Issues' }]}
       after={<Tooltip label={fav ? 'Remove from favorites' : 'Add to favorites'}><button className={'il-star' + (fav ? ' on' : '')} aria-label={fav ? 'Remove favorite' : 'Add favorite'} aria-pressed={!!fav} onClick={toggleTeamFav}><Icon name="star" /></button></Tooltip>} />
   )
 
@@ -524,6 +524,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
 
   return (
     <Collection title={title} label="Issues" tabs={tabs} value={tab} onChange={t => go({ tab: t })} tools={tools}
+      tabsAction={mode === 'team' && !savedView && <IconButton icon="views" label="Save as view" keys="Alt V" onClick={saveView} />}
       create={{ label: 'New issue', onClick: () => newIssue() }}
       filters={filterStrip} footer={selection} inspector={inspector} contained={board}
       onMouseLeave={() => { hoverRef.current = null }}>
