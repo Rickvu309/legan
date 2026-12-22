@@ -37,6 +37,8 @@ export type SlideChart = { label: string; unit: string; series: ChartPoint[] }
 export type SlideColumn = { heading: string; text: string }
 export type SlideTable = { columns: string[]; rows: string[][] }
 
+export type DeckDesign = { format: 'airdesign-1'; fold: unknown }
+
 export type Slide = {
   id: string
   layout: SlideLayout
@@ -90,6 +92,7 @@ export type Doc = {
   kind?: 'deck'
   body?: Block[]
   slides?: Slide[]
+  design?: DeckDesign
   autoTitle?: boolean
   pinned?: boolean
   draft?: boolean

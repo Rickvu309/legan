@@ -96,7 +96,7 @@ export const FactoryNewRequirement: Story = {
     await userEvent.paste('- One email per client\n- Nothing on a holiday')
     await userEvent.keyboard('{Enter}In Vietnamese')
     await userEvent.click(dialog.getByRole('button', { name: 'Create requirement' }))
-    await expect(await screen.findByText('REQ-4 created')).toBeVisible()
+    await waitFor(() => expect(screen.getByText('REQ-4 created')).toBeVisible())
     await expect(await within(canvasElement).findByText('Nhắc khách hàng')).toBeVisible()
     const made = saved('REQ-4')!
     await expect(made.criteria.map(c => c.text)).toEqual(['One email per client', 'Nothing on a holiday', 'In Vietnamese'])
@@ -244,7 +244,7 @@ export const FactoryRequirementArchived: Story = {
     await titleOf(canvasElement)
     await userEvent.click(canvas.getByRole('button', { name: 'Requirement options' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: /Archive/ }))
-    await expect(await screen.findByText('REQ-3 archived')).toBeVisible()
+    await waitFor(() => expect(screen.getByText('REQ-3 archived')).toBeVisible())
     await waitFor(() => expect(canvas.queryByText('REQ-3')).toBeNull())
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
     await expect(await canvas.findByText('REQ-3')).toBeVisible()

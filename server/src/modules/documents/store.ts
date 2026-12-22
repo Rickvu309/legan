@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { HttpError, type AccountId, type Platform, type Queryable, type Row, type Tx } from '../../platform/index.ts'
+import type { DeckFile } from '../decks/index.ts'
 import type { Origin, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { parseDeck, parseDocumentBody, type DocumentBody, type Problem, type Slide } from './model.ts'
 import { SAVED_GROUP_MS, createVersions, type DocumentKind, type VersionContent, type VersionReason, type VersionSummary, type Versions } from './versions.ts'
@@ -33,7 +34,9 @@ export function docState(record: WorkspaceRecord | null): DocState | null {
   if (!record || record.deleted || !record.data) return null
   const data = record.data
   const kind: DocumentKind = data['kind'] === 'deck' ? 'deck' : 'document'
-  const content: VersionContent = kind === 'deck'
+  const content: VersionContent = kind === 'deck' && data['design']
+    ? { design: data['design'] as DeckFile }
+    : kind === 'deck'
     ? { slides: Array.isArray(data['slides']) ? (data['slides'] as Slide[]) : [] }
     : { body: Array.isArray(data['body']) ? (data['body'] as DocumentBody) : [] }
   return {
@@ -143,7 +146,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Store
     if (first) return first
     const before = await read(accountId, documentId)
     if (!before) throw notFound()
-    const checked = contentFor(before.kind, input)
+    const titleOnly = 'design' in before.content && input.body === undefined && input.slides === undefined
+    const checked = titleOnly ? { ok: true as const, content: before.content } : contentFor(before.kind, input)
     if (!checked.ok) throw new HttpError(400, 'invalid_content', checked.problems.map(p => p.message).join('; '))
     return locked(accountId, documentId, async tx => {
       const again = await remembered<SaveResult>(tx, accountId, key)
@@ -176,7 +180,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Store
       const doc = await read(accountId, documentId, { tx })
       const chosen = doc && (await versions.one(tx, accountId, documentId, n))
       if (!doc || !chosen || chosen.kind !== doc.kind) throw notFound()
-      const content: VersionContent = doc.kind === 'deck' ? { slides: chosen.slides ?? [] } : { body: chosen.body ?? [] }
+      const content: VersionContent = chosen.design ? { design: chosen.design } : doc.kind === 'deck' ? { slides: chosen.slides ?? [] } : { body: chosen.body ?? [] }
       const done = await commit(tx, accountId, doc, content, { origin: 'browser', by, reason: 'restore', restoredFrom: n, unchecked: chosen.unchecked })
       if (done.status === 'conflict') throw new HttpError(409, 'document_changed', 'The document changed just now. Try the restore again.')
       const result: RestoreResult = { status: 'restored', rev: done.rev, version: done.version }

@@ -1,0 +1,250 @@
+import { createHash, randomBytes } from 'node:crypto'
+import type { Context } from 'hono'
+import { HttpError, parseId, type AccountId, type Env, type Module, type RunId, type Tx } from '../../platform/index.ts'
+import { identity } from '../identity/index.ts'
+import { runs, type RunView } from '../runs/index.ts'
+import { createEngine, DeckEngineError, missedPicture, type EngineRequest, type DeckFile, type DeckOutline, type PaintedDeck } from './engine.ts'
+import { DECK_FONT } from './look.ts'
+import { asksForDeck } from './wants.ts'
+
+export { asksForDeck, DECK_FONT }
+export type { DeckFile }
+
+type DeckDraft = { deck: DeckFile; rev: number }
+type DeckTarget = { deck: DeckFile | null; title: string }
+type TargetRun = Pick<RunView, 'sessionId' | 'issueId' | 'documentId' | 'message'>
+
+export type DecksHandle = {
+  on: boolean
+  check(deck: unknown): Promise<DeckFile | null>
+  outline(deck: DeckFile): Promise<DeckOutline>
+  paint(key: string, deck: DeckFile): Promise<PaintedDeck>
+  file(kind: 'pptx' | 'pdf', deck: DeckFile): Promise<Uint8Array>
+  draft(accountId: AccountId, runId: string): Promise<DeckDraft | null>
+  kept(tx: Tx, accountId: AccountId, runId: string): Promise<void>
+  targets(provider: (accountId: AccountId, run: TargetRun) => Promise<DeckTarget | null>): void
+}
+
+const DECK_TOOLS = ['airdesign_execute', 'airdesign_read_skill', 'airdesign_get_app_state', 'airdesign_stop_run', 'airdesign_undo_run'].map(name => `mcp__legan__${name}`)
+
+const TOOLS_PATH = '/api/decks/tools'
+const DECK_RUNNER = [0, 2, 17]
+const DECK_CLAUDE = [2, 1, 168]
+const MAX_REQUEST_BYTES = 4_000_000
+const MAX_DECK_BYTES = 800_000
+const PAINTED_KEPT = 20
+const PASSED_HEADERS = new Set(['content-type', 'mcp-session-id', 'mcp-protocol-version', 'cache-control'])
+
+const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
+const notFound = () => new HttpError(404, 'not_found', 'Nothing is here.')
+const closed = () => new HttpError(401, 'deck_closed', 'This deck is closed, because the run that was building it has ended.')
+
+function atLeast(version: string | null, least: readonly number[]): boolean {
+  const have = /^(\d+)\.(\d+)\.(\d+)/.exec(version ?? '')?.slice(1).map(Number)
+  if (!have) return false
+  const at = least.findIndex((part, i) => part !== have[i])
+  return at < 0 || (have[at] as number) > (least[at] as number)
+}
+
+const FAILED: Readonly<Record<string, string>> = {
+  no_slot: 'Legan is building too many decks just now, so that change was not made. Send it again.',
+  timeout: 'That change took too long, so it was not made. The deck is as it was before it. Make the change in smaller steps.',
+  stopped: 'Legan is restarting, so that change was not made. The deck is as it was before it. Send it again.',
+}
+
+type Asked = { id: unknown; method: string; tool: string | undefined }
+
+function notMade(asked: Asked | null, status: 409 | 413 | 503, text: string): Response {
+  if (asked?.method !== 'tools/call') throw new HttpError(status, 'deck_call_failed', text)
+  return Response.json({ jsonrpc: '2.0', id: asked.id, result: { resultType: 'complete', content: [{ type: 'text', text }], isError: true } })
+}
+
+const tooLarge = () => new HttpError(413, 'too_large', 'This change to the deck is too large. Make it in smaller steps.')
+
+async function readBody(request: Request): Promise<Uint8Array> {
+  if (Number(request.headers.get('content-length') ?? 0) > MAX_REQUEST_BYTES) throw tooLarge()
+  if (!request.body) return new Uint8Array()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for await (const chunk of request.body as unknown as AsyncIterable<Uint8Array>) {
+    size += chunk.byteLength
+    if (size > MAX_REQUEST_BYTES) throw tooLarge()
+    chunks.push(chunk)
+  }
+  return new Uint8Array(Buffer.concat(chunks))
+}
+
+function methodOf(body: Uint8Array): Asked | null {
+  try {
+    const { id, method, params } = JSON.parse(new TextDecoder().decode(body)) as { id?: unknown; method?: unknown; params?: { name?: unknown } }
+    return typeof method === 'string' ? { id: id ?? null, method: method.slice(0, 60), tool: typeof params?.name === 'string' ? params.name.slice(0, 60) : undefined } : null
+  } catch {
+    return null
+  }
+}
+
+type DraftRow = { run_id: string; account_id: AccountId; session_id: string; document_id: string | null; title: string; deck: DeckFile | null; rev: number }
+
+const tokenOf = (c: Context<Env>): string => {
+  const token = /^Bearer (deck_[\w-]{43})$/.exec(c.req.header('authorization') ?? '')?.[1]
+  if (!token || c.req.header('origin') !== undefined || c.req.header('cookie') !== undefined) throw closed()
+  return sha256(token)
+}
+
+export const decks: Module<DecksHandle> = {
+  name: 'decks',
+  migrations: new URL('./migrations/', import.meta.url),
+  start(platform, use) {
+    const { db, clock, log } = platform
+    const accounts = use(identity)
+    const agentRuns = use(runs)
+    const engine = createEngine(platform.config.decks, log)
+    platform.shutdown.addEventListener('abort', () => engine.end(), { once: true })
+    let target: ((accountId: AccountId, run: TargetRun) => Promise<DeckTarget | null>) | null = null
+    const painted = new Map<string, Promise<PaintedDeck>>()
+
+    const paint = (key: string, deck: DeckFile): Promise<PaintedDeck> => {
+      const held = painted.get(key)
+      if (held) return held
+      const made = engine.paint(deck)
+      painted.set(key, made)
+      made.catch(() => painted.delete(key))
+      for (const old of [...painted.keys()].slice(0, -PAINTED_KEPT)) painted.delete(old)
+      return made
+    }
+
+    agentRuns.tools(async (tx, run) => {
+      if (!platform.config.decks.on || run.agent !== 'claude' || !atLeast(run.runnerVersion, DECK_RUNNER) || !atLeast(run.agentVersion, DECK_CLAUDE)) return null
+      const wanted = await target?.(run.accountId, run)
+      if (!wanted) return null
+      const token = `deck_${randomBytes(32).toString('base64url')}`
+      const now = clock.now()
+      await tx.query(
+        `insert into decks_drafts (run_id, account_id, session_id, document_id, title, token_hash, deck, created_at, updated_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $8)
+         on conflict (run_id) do update set token_hash = excluded.token_hash, updated_at = excluded.updated_at`,
+        [run.runId, run.accountId, run.sessionId, run.documentId, wanted.title, sha256(token), wanted.deck && JSON.stringify(wanted.deck), now],
+      )
+      engine.close(run.runId)
+      engine.warm(run.runId)
+      return { path: TOOLS_PATH, token, allow: DECK_TOOLS }
+    })
+
+    const openDraft = async (tokenHash: string): Promise<DraftRow | null> => {
+      if (!platform.config.decks.on) return null
+      const { rows } = await db.query<DraftRow>('select run_id, account_id, session_id, document_id, title, deck, rev from decks_drafts where token_hash = $1', [tokenHash])
+      const row = rows[0]
+      const run = row && (await agentRuns.get(row.account_id, row.run_id as RunId))
+      return row && run?.state === 'running' ? row : null
+    }
+
+    const turns = new Map<string, Promise<unknown>>()
+    const inTurn = <T>(runId: string, work: () => Promise<T>): Promise<T> => {
+      const mine = (turns.get(runId) ?? Promise.resolve()).then(work)
+      const settled = mine
+        .catch(() => null)
+        .finally(() => {
+          if (turns.get(runId) === settled) turns.delete(runId)
+        })
+      turns.set(runId, settled)
+      return mine
+    }
+
+    const unfinished = async (row: DraftRow): Promise<DeckFile | null> => {
+      const { rows } = await db.query<{ deck: DeckFile }>(
+        'select deck from decks_drafts where account_id = $1 and session_id = $2 and run_id <> $3 and document_id is not distinct from $4 and rev > 0 and not kept order by updated_at desc limit 1',
+        [row.account_id, row.session_id, row.run_id, row.document_id],
+      )
+      return rows[0]?.deck ?? null
+    }
+
+    const save = (row: DraftRow, tokenHash: string, deck: string): Promise<'saved' | 'closed' | 'behind'> => db.tx(async tx => {
+      if (!(await agentRuns.holdRunning(tx, row.account_id, row.run_id as RunId))) return 'closed'
+      const { rows } = await tx.query<{ rev: number }>('select rev from decks_drafts where run_id = $1 and token_hash = $2 for update', [row.run_id, tokenHash])
+      if (!rows[0]) return 'closed'
+      if (rows[0].rev !== row.rev) return 'behind'
+      await tx.query('update decks_drafts set deck = $2, rev = rev + 1, updated_at = $3 where run_id = $1', [row.run_id, deck, clock.now()])
+      return 'saved'
+    })
+
+    const change = async (tokenHash: string, request: EngineRequest, asked: Asked | null, signal: AbortSignal): Promise<Response> => {
+      const row = await openDraft(tokenHash)
+      if (!row) throw closed()
+      const runId = row.run_id
+      const open = async () => (await openDraft(tokenHash)) !== null
+      const began = performance.now()
+      const report = (event: string, more: object) => log[event === 'decks.call' ? 'info' : 'warn'](event, { runId, method: asked?.method, tool: asked?.tool, ms: Math.round(performance.now() - began), ...more })
+      let reply
+      try {
+        reply = await engine.request({ runId, request, rev: row.rev, deck: async () => row.deck ?? (await unfinished(row)) ?? engine.start(row.title), open, signal })
+      } catch (error) {
+        if (!(error instanceof DeckEngineError)) throw error
+        report('decks.call_failed', { reason: error.reason })
+        if (error.reason === 'closed' || error.reason === 'left') throw closed()
+        return notMade(asked, 503, FAILED[error.reason] ?? 'That change could not be made. The deck is as it was before it. Try it again, or in smaller steps.')
+      }
+      if (reply.changed) {
+        const deck = JSON.stringify(reply.changed)
+        if (Buffer.byteLength(deck) > MAX_DECK_BYTES) {
+          engine.close(runId)
+          return notMade(asked, 413, 'The deck has grown too large, so this change was not kept. Use fewer slides or simpler drawings.')
+        }
+        const saved = await save(row, tokenHash, deck)
+        if (saved !== 'saved') {
+          engine.close(runId)
+          if (saved === 'closed') throw closed()
+          report('decks.call_behind', { rev: row.rev })
+          return notMade(asked, 409, 'The deck changed at the same moment, so this change was not kept. Read the slide again, then make the change once more.')
+        }
+        engine.saved(runId, row.rev + 1)
+      }
+      report('decks.call', { changed: reply.changed !== null })
+      const unseen = missedPicture(reply.body)
+      if (unseen) log.error('decks.no_picture', { runId, tool: asked?.tool, why: unseen })
+      return new Response(reply.body.byteLength ? (reply.body as Uint8Array<ArrayBuffer>) : null, { status: reply.status, headers: reply.headers.filter(([name]) => PASSED_HEADERS.has(name)) })
+    }
+
+    const tools = async (c: Context<Env>): Promise<Response> => {
+      const tokenHash = tokenOf(c)
+      const row = await openDraft(tokenHash)
+      if (!row) throw closed()
+      const body = await readBody(c.req.raw)
+      const asked = methodOf(body)
+      if (asked?.method === 'subscriptions/listen') return c.json({ jsonrpc: '2.0', id: asked.id, error: { code: -32601, message: 'These tools do not send updates.' } })
+      const headers = [...c.req.raw.headers].filter(([name]) => name !== 'authorization' && name !== 'content-length')
+      return inTurn(row.run_id, () => change(tokenHash, { url: `https://legan.app${TOOLS_PATH}`, method: c.req.method, headers, body }, asked, c.req.raw.signal))
+    }
+
+    const draft: DecksHandle['draft'] = async (accountId, runId) => {
+      const { rows } = await db.query<{ deck: DeckFile; rev: number }>('select deck, rev from decks_drafts where account_id = $1 and run_id = $2 and rev > 0', [accountId, runId])
+      return rows[0] ?? null
+    }
+
+    return {
+      on: platform.config.decks.on,
+      check: engine.check,
+      outline: engine.outline,
+      paint,
+      file: engine.file,
+      draft,
+      async kept(tx, accountId, runId) {
+        await tx.query('update decks_drafts set kept = true where account_id = $1 and run_id = $2', [accountId, runId])
+        engine.close(runId)
+      },
+      targets(provider) {
+        if (target) throw new Error('decks already has a target provider')
+        target = provider
+      },
+      routes(app) {
+        app.all('/decks/tools', c => tools(c))
+        app.get('/decks/runs/:id', async c => {
+          const accountId = await accounts.requireAccount(c)
+          const runId = parseId('run', c.req.param('id'))
+          const found = runId && (await draft(accountId, runId))
+          if (!found) throw notFound()
+          c.header('cache-control', 'no-store')
+          return c.json({ rev: found.rev, waiting: engine.waiting(runId), ...(await paint(`run:${runId}:${found.rev}`, found.deck)) })
+        })
+      },
+    }
+  },
+}

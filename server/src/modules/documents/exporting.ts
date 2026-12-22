@@ -1,12 +1,14 @@
 import type { AccountId, Clock, Queryable } from '../../platform/index.ts'
+import type { DecksHandle } from '../decks/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { exportFile } from './convert.ts'
-import type { ExportedFile } from './files.ts'
+import { fileNameFor, type ExportedFile } from './files.ts'
 import type { Block, DocumentBody } from './model.ts'
 import { DOCUMENTS_COLLECTION, type Store } from './store.ts'
 import { exportTemplate } from './templates.ts'
 
 const ISSUES = 'issues'
+const DECK_TYPES = { pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', pdf: 'application/pdf' } as const
 const PROJECTS = 'projects'
 
 async function projectName(accountId: AccountId, records: WorkspaceHandle, id: unknown): Promise<string | null> {
@@ -43,14 +45,20 @@ async function withTitles(accountId: AccountId, records: WorkspaceHandle, body: 
   })
 }
 
-export type ExportFor = (accountId: AccountId, documentId: string, options?: { nameProject?: boolean; version?: number | null }) => Promise<ExportedFile | null>
+export type ExportFor = (accountId: AccountId, documentId: string, options?: { nameProject?: boolean; version?: number | null; format?: 'pdf' | undefined }) => Promise<ExportedFile | null>
 
-export function createExporter(store: Store, records: WorkspaceHandle, clock: Clock, db: Queryable): ExportFor {
-  return async (accountId, documentId, { nameProject = false, version = null } = {}) => {
+export function createExporter(store: Store, records: WorkspaceHandle, decks: DecksHandle, clock: Clock, db: Queryable): ExportFor {
+  return async (accountId, documentId, { nameProject = false, version = null, format } = {}) => {
     const doc = await store.read(accountId, documentId)
     if (!doc) return null
     const kept = version === null ? null : await store.versions.one(db, accountId, documentId, version)
     const title = kept?.title ?? doc.title
+    const design = kept ? kept.design : 'design' in doc.content ? doc.content.design : undefined
+    if (design) {
+      const kind = format ?? 'pptx'
+      return { fileName: fileNameFor(title, 'Untitled deck', kind), contentType: DECK_TYPES[kind], bytes: await decks.file(kind, design) }
+    }
+    if (format || 'design' in doc.content) return null
     const content = kept?.body ? { body: kept.body } : kept?.slides ? { slides: kept.slides } : doc.content
     const at = clock.now().toISOString()
     if ('slides' in content) return exportFile({ op: 'pptx', title, slides: content.slides, at })
