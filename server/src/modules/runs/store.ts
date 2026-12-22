@@ -372,6 +372,7 @@ function spec(row: RunRow, leaseToken: string): RunSpec {
     ...(row.resume_session_id && { resumeSessionId: row.resume_session_id }),
     folder: row.folder,
     inputs: row.inputs.map(({ fileId, path, sha256: sha, size }) => ({ fileId, path, ...(sha && size !== undefined && { sha256: sha, size }) })),
+    streams: ['textDelta', 'writeDelta'],
   }
 }
 

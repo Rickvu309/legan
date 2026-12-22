@@ -161,7 +161,7 @@ export function createRunner({
     if (runs.has(spec.id)) return
     const run = {
       id: spec.id, leaseToken: spec.leaseToken, folder: spec.folder, agent: spec.agent, model: spec.model ?? null,
-      prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [],
+      prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [], streams: Array.isArray(spec.streams) ? spec.streams : [],
       state: 'claimed', seq: 0, pending: [], sent: {}, work: new AbortController(),
     }
     runs.set(run.id, run)
@@ -231,7 +231,7 @@ export function createRunner({
       return
     }
     dispatch(run, { type: 'spawned' })
-    const parse = parser({ cwd: run.cwd })
+    const parse = parser({ cwd: run.cwd, streams: run.streams })
     const named = event => event.type === 'started' && !event.model && model ? { ...event, model } : event
     let outcome = null
     let stderr = ''

@@ -6,13 +6,14 @@ import { createCodexParser } from '../codex-json.mjs'
 import { createStreamParser } from '../stream-json.mjs'
 import { FIXTURE_CWD, fixture } from './fake-agents.mjs'
 
+const STREAMS = ['textDelta', 'writeDelta']
 const golden = JSON.parse(readFileSync(new URL('../fixtures/events.json', import.meta.url), 'utf8'))
 const names = readdirSync(new URL('../fixtures/', import.meta.url)).filter(f => f.endsWith('.jsonl')).sort()
 
 test('every recorded fixture replays to the same events as the original parsers', () => {
   assert.deepEqual(names, Object.keys(golden).sort())
   for (const name of names) {
-    const parse = (name.startsWith('codex-') ? createCodexParser : createStreamParser)({ cwd: FIXTURE_CWD })
+    const parse = (name.startsWith('codex-') ? createCodexParser : createStreamParser)({ cwd: FIXTURE_CWD, now: () => 0, streams: STREAMS })
     assert.deepEqual(fixture(name.replace('.jsonl', '')).trim().split('\n').flatMap(parse), golden[name], name)
   }
   assert.deepEqual(golden['write-and-read.jsonl'].map(e => e.type), ['started', 'step', 'stepDone', 'step', 'stepDone', 'text', 'done'])
@@ -34,11 +35,118 @@ test('Codex sends reasoning summaries so a long think shows progress', () => {
 
 test('a file Claude Code starts writing shows as a step before any of its content has streamed', () => {
   const lines = fixture('write-streaming').trim().split('\n')
-  const parse = createStreamParser({ cwd: FIXTURE_CWD })
+  const parse = createStreamParser({ cwd: FIXTURE_CWD, streams: STREAMS })
   const at = lines.findIndex(line => parse(line).some(e => e.type === 'step'))
   const streamed = lines.slice(0, at + 1).map(line => JSON.parse(line).event?.delta?.partial_json ?? '').join('')
   assert.ok(streamed.includes(`"file_path": "${FIXTURE_CWD}/note.md"`) && !streamed.includes('"content"'), streamed)
-  assert.deepEqual(golden['write-streaming.jsonl'].slice(1, 3).map(({ type, label, detail }) => [type, label, detail]), [['step', 'Writing note.md', ''], ['stepDone', 'Wrote note.md', '3 lines']])
+  const steps = golden['write-streaming.jsonl'].filter(e => e.type === 'step' || e.type === 'stepDone')
+  assert.deepEqual(steps.map(({ type, label, detail }) => [type, label, detail]), [['step', 'Writing note.md', ''], ['stepDone', 'Wrote note.md', '3 lines']])
+})
+
+const lines = name => fixture(name).trim().split('\n')
+const joined = (events, type, id) => events.filter(e => e.type === type && e.id === id).map(e => e.text).join('')
+const finalWrite = name => lines(name).map(l => JSON.parse(l)).flatMap(m => m.type === 'assistant' ? m.message.content : []).find(b => b.name === 'Write').input.content
+
+test('the streamed pieces of a reply and a written file join to exactly the final text, escapes and emoji included', () => {
+  for (const name of ['write-escapes', 'write-streaming']) {
+    const events = lines(name).flatMap(createStreamParser({ cwd: FIXTURE_CWD, streams: STREAMS }))
+    const step = events.find(e => e.type === 'step')
+    assert.equal(joined(events, 'writeDelta', step.id), finalWrite(name), name)
+    for (const text of events.filter(e => e.type === 'text')) assert.equal(joined(events, 'textDelta', text.id), text.text, name)
+  }
+  const escapes = golden['write-escapes.jsonl']
+  assert.match(joined(escapes, 'writeDelta', escapes[1].id), /"double quoted" phrase, a Windows path C:\\\\Users\\\\demo, and an emoji 🚀/)
+  assert.ok(!JSON.stringify(escapes).includes(FIXTURE_CWD), 'the task folder path never reaches the server')
+})
+
+const stream = (...events) => events.map(event => JSON.stringify({ type: 'stream_event', event }))
+const start = (index, content_block) => ({ type: 'content_block_start', index, content_block })
+const json = (index, partial_json) => ({ type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json } })
+const said = (index, text) => ({ type: 'content_block_delta', index, delta: { type: 'text_delta', text } })
+const write = (id = 'toolu_w') => start(0, { type: 'tool_use', id, name: 'Write', input: {} })
+
+test('an escape or an emoji split across chunks arrives whole', () => {
+  const parse = createStreamParser({ cwd: FIXTURE_CWD, streams: STREAMS, now: () => 0 })
+  const events = stream(write(), json(0, '{"file_path": "a.md", "content": "say \\'), json(0, '"hi\\'), json(0, '" \\ud83d'), json(0, '\\ude80 \\u00'), json(0, 'e9\\'), json(0, 'n"}'), { type: 'content_block_stop', index: 0 }).flatMap(parse)
+  const pieces = events.filter(e => e.type === 'writeDelta').map(e => e.text)
+  assert.equal(pieces.join(''), 'say "hi" 🚀 é\n')
+  for (const piece of pieces) assert.ok(!/[\ud800-\udbff]$/.test(piece) && !piece.includes('\\'), piece)
+})
+
+test('pieces after the first wait 250 ms or 4 KB, and the end of a block sends the rest at once', () => {
+  let clock = 0
+  const parse = createStreamParser({ cwd: FIXTURE_CWD, streams: STREAMS, now: () => clock })
+  const sent = []
+  const feed = (event, at) => {
+    clock = at
+    sent.push(...stream(event).flatMap(parse).filter(e => e.type === 'textDelta').map(e => [at, e.text]))
+  }
+  feed(start(0, { type: 'text', text: '' }), 0)
+  feed(said(0, 'Hel'), 0)
+  feed(said(0, 'lo'), 100)
+  feed(said(0, ', wor'), 249)
+  feed(said(0, 'ld'), 250)
+  feed(said(0, 'x'.repeat(4096)), 260)
+  feed(said(0, '!'), 270)
+  feed({ type: 'content_block_stop', index: 0 }, 280)
+  assert.deepEqual(sent.map(([at, text]) => [at, text.length]), [[0, 3], [250, 9], [260, 4096], [280, 1]])
+})
+
+test('the task folder is taken out of a reply even when its path is split across chunks', () => {
+  const parse = createStreamParser({ cwd: FIXTURE_CWD, streams: STREAMS, now: () => 0 })
+  const half = FIXTURE_CWD.length >> 1
+  const events = stream(start(0, { type: 'text', text: '' }), said(0, 'Saved to '), said(0, FIXTURE_CWD.slice(0, half)), said(0, FIXTURE_CWD.slice(half)), said(0, '/brief.md.'), { type: 'content_block_stop', index: 0 }).flatMap(parse)
+  assert.equal(joined(events, 'textDelta', 'text-1'), 'Saved to brief.md.')
+  let clock = 0
+  const slow = createStreamParser({ cwd: FIXTURE_CWD, streams: STREAMS, now: () => clock += 300 })
+  const recorded = lines('write-escapes').flatMap(slow)
+  assert.equal(joined(recorded, 'textDelta', 'text-1'), recorded.find(e => e.type === 'text').text)
+})
+
+test('a server that does not list the live pieces gets the same steps and final text, and nothing else', () => {
+  for (const name of ['write-escapes', 'write-streaming']) {
+    const plain = lines(name).flatMap(createStreamParser({ cwd: FIXTURE_CWD, now: () => 0 }))
+    const expected = golden[`${name}.jsonl`].filter(e => !e.type.endsWith('Delta')).map(({ id, ...e }) => e.type === 'text' ? e : { ...e, ...(id && { id }) })
+    assert.deepEqual(plain, expected, name)
+  }
+})
+
+test('no written text is sent before its file has a step', () => {
+  const parse = createStreamParser({ cwd: FIXTURE_CWD, streams: STREAMS, now: () => 0 })
+  const events = stream(write(), json(0, '{"content": "early text", "file_'), json(0, 'path": "late.md"}'), { type: 'content_block_stop', index: 0 }).flatMap(parse)
+  assert.deepEqual(events.map(e => [e.type, e.label ?? e.text]), [['step', 'Writing late.md'], ['writeDelta', 'early text']])
+})
+
+test('a file cut off mid-write ends as not written, never as done', () => {
+  const parse = createStreamParser({ cwd: FIXTURE_CWD, streams: STREAMS, now: () => 0 })
+  const cut = [...stream({ type: 'message_start', message: {} }, write('toolu_cut'), json(0, '{"file_path": "half.md", "content": "# Ha'), { type: 'message_start', message: {} }), JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'Done.' })]
+  assert.deepEqual(cut.flatMap(parse).map(e => [e.type, e.ok]), [['step', undefined], ['writeDelta', undefined], ['stepDone', false], ['done', undefined]])
+  const failed = createStreamParser({ cwd: FIXTURE_CWD, streams: STREAMS, now: () => 0 })
+  const events = [...stream(write('toolu_x'), json(0, '{"file_path": "x.md"')), JSON.stringify({ type: 'result', subtype: 'error_during_execution', errors: ['boom'] })].flatMap(failed)
+  assert.deepEqual(events.map(e => [e.type, e.ok]), [['step', undefined], ['stepDone', false], ['failed', undefined]])
+})
+
+test('four Writes cut off by the output cap end as four unwritten steps before the run fails', () => {
+  const parse = createStreamParser({ cwd: FIXTURE_CWD, streams: STREAMS, now: () => 0 })
+  const tries = [1, 2, 3, 4].flatMap(n => stream({ type: 'message_start', message: {} }, write(`toolu_${n}`), json(0, `{"file_path": "${FIXTURE_CWD}/handbook.md", "content": "# Handbook\\n\\nPart ${n}`)))
+  const events = [...tries, JSON.stringify({ type: 'result', subtype: 'success', is_error: true, result: 'Claude reached its output token maximum.' })].flatMap(parse)
+  const brief = events.map(e => [e.type, e.label ?? e.text ?? e.ok ?? e.error])
+  assert.deepEqual(brief.filter(([type]) => type === 'step'), [1, 2, 3, 4].map(() => ['step', 'Writing handbook.md']))
+  assert.deepEqual(brief.slice(-5), [['stepDone', false], ['stepDone', false], ['stepDone', false], ['stepDone', false], ['failed', 'Claude reached its output token maximum.']])
+  assert.deepEqual(events.filter(e => e.type === 'stepDone').map(e => e.id), ['toolu_1', 'toolu_2', 'toolu_3', 'toolu_4'])
+})
+
+test('a Write whose streamed input is broken JSON ends as a failed step, and the run still ends with its own result', () => {
+  const parse = createStreamParser({ cwd: FIXTURE_CWD, streams: STREAMS, now: () => 0 })
+  const lines = [
+    ...stream({ type: 'message_start', message: {} }, write('toolu_bad'), json(0, '{"file_path": "bad.md", "content": "# Bad\\q'), json(0, ']]}'), { type: 'content_block_stop', index: 0 }),
+    JSON.stringify({ type: 'assistant', message: { model: 'claude-sonnet-5-5', content: [{ type: 'tool_use', id: 'toolu_bad', name: 'Write', input: { file_path: `${FIXTURE_CWD}/bad.md` } }] } }),
+    JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_bad', is_error: true, content: 'InputValidationError: content is missing' }] } }),
+    JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'I could not write bad.md.' }),
+  ]
+  const events = lines.flatMap(parse)
+  assert.equal(joined(events, 'writeDelta', 'toolu_bad'), '# Badq]]}')
+  assert.deepEqual(events.filter(e => e.type !== 'writeDelta').map(e => [e.type, e.ok, e.label ?? e.text]), [['step', undefined, 'Writing bad.md'], ['stepDone', false, undefined], ['done', undefined, 'I could not write bad.md.']])
 })
 
 test('Claude Code never gets a shell, and Codex stays in its workspace-write sandbox', () => {

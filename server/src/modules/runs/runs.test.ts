@@ -144,6 +144,14 @@ async function claimedRun(s: Setup) {
   return { accountId, token, machineId, run, spec }
 }
 
+test('a run tells its computer which live pieces this server takes, and the server takes each of them', async () => {
+  const s = await setup()
+  const { token, run, spec } = await claimedRun(s)
+  assert.deepEqual(spec.streams, ['textDelta', 'writeDelta'])
+  const events = [{ seq: 1, type: 'started' }, ...spec.streams.map((type, i) => ({ seq: i + 2, type, id: 'piece', text: 'Xin chào' }))]
+  assert.equal((await s.report(token, run.id, spec.leaseToken, events)).status, 200)
+})
+
 test('a start is saved as queued before any computer sees it, says why it waits, and a repeated request returns the first run', async () => {
   const s = await setup()
   const accountId = newAccount()
