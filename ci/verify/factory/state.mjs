@@ -2,13 +2,16 @@ import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } f
 import { join } from 'node:path'
 
 export const TOOLS = {
-  claude: { ready: 'signed in', signed_out: 'no sign-in', expired: 'says it is signed in, and every run fails with a 401', changed: 'a different person is signed in' },
+  claude: { ready: 'signed in', signed_out: 'no sign-in', expired: 'says it is signed in, and every run fails with a 401', changed: 'a different person is signed in', outdated: 'signed in, on a version too old to build with' },
+  bwrap: { ready: 'runs a command with no sandbox around it, for the stand-in agent only', blocked: 'the sandbox cannot start on this computer', missing: 'exits 127, as a shell does for a missing command' },
   gh: {
-    ready: 'signed in', signed_out: 'no sign-in', missing: 'exits 127, as a shell does for a missing command', refused: 'GitHub refuses the pull request', offline: 'GitHub cannot be reached',
+    ready: 'signed in', signed_out: 'no sign-in', missing: 'the command is not there', refused: 'GitHub refuses the pull request', offline: 'GitHub cannot be reached',
     'lost-answer': 'GitHub opens the pull request and the answer never arrives',
   },
-  tailscale: { ready: 'connected', stopped: 'Tailscale is off', signed_out: 'no sign-in', missing: 'exits 127, as a shell does for a missing command' },
+  tailscale: { ready: 'connected', stopped: 'Tailscale is off', signed_out: 'no sign-in', missing: 'the command is not there' },
 }
+
+const GOES_AWAY = new Set(['gh', 'tailscale'])
 
 const file = (home, tool) => join(home, `${tool}.json`)
 
@@ -25,6 +28,11 @@ export function writeTool(home, tool, change) {
 export function setMode(home, tool, mode) {
   if (!Object.hasOwn(TOOLS, tool)) throw new Error(`no stand-in ${tool}; there are ${Object.keys(TOOLS).join(', ')}`)
   if (!Object.hasOwn(TOOLS[tool], mode)) throw new Error(`${tool} has no mode ${mode}; it has ${Object.keys(TOOLS[tool]).join(', ')}`)
+  const [here, away] = [join(home, 'bin', tool), join(home, 'bin', `${tool}.away`)]
+  if (GOES_AWAY.has(tool)) {
+    if (mode === 'missing' && existsSync(here)) renameSync(here, away)
+    if (mode !== 'missing' && existsSync(away)) renameSync(away, here)
+  }
   return writeTool(home, tool, { mode })
 }
 
