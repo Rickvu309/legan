@@ -86,7 +86,6 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
   const groups = useMemo(() => groupItems(flat), [flat])
 
   useEffect(() => { setActive(0) }, [q, stack.length, items])
-  useEffect(() => { if (open) onQueryChange?.(q) }, [q, open, onQueryChange])
   useEffect(() => {
     const list = listRef.current
     const option = list?.querySelector('[aria-selected=true]')
@@ -145,7 +144,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
           {chips.map((c, i) => <span key={i} className="cmdm-chip">{c}</span>)}
         </div>
       )}
-      <Input bare ref={input} className="cmdm-input" value={q} onChange={e => setQ(e.target.value)}
+      <Input bare ref={input} className="cmdm-input" value={q} onChange={e => { setQ(e.target.value); onQueryChange?.(e.target.value) }}
         placeholder={page?.placeholder ?? placeholder} aria-label={page?.placeholder ?? placeholder}
         role="combobox" aria-expanded="true" aria-controls={`${id}-list`} aria-autocomplete="list"
         aria-activedescendant={flat.length ? optionId(active) : undefined} autoComplete="off" spellCheck={false} />
@@ -158,7 +157,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
               const i = ++index
               return (
                 <div key={it.id ?? it.label} id={optionId(i)} role="option" aria-selected={i === active}
-                  className={'cmdm-item' + (i === active ? ' active' : '') + (it.danger ? ' danger' : '') + (it.content ? ' rich' : '')}
+                  className={'cmdm-item' + (i === active ? ' active' : '') + (it.danger ? ' danger' : '')}
                   onMouseMove={() => i !== active && setActive(i)}
                   onMouseDown={e => e.preventDefault()}
                   onClick={() => run(it)}>

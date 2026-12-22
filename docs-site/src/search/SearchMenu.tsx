@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CommandMenu, type CommandItem } from '../../../app/src/design-system/commandMenu.ts'
 import { filtersFor, TABS, toHit, type PagefindData, type SearchHit, type Segment, type TabFilter } from './results.ts'
 
@@ -71,6 +71,8 @@ export function SearchMenu({ open, onClose }: { open: boolean; onClose: () => vo
   const [state, setState] = useState<State>({ status: 'idle' })
   const run = useRef(0)
 
+  useEffect(() => { if (open) setQuery('') }, [open])
+
   useEffect(() => {
     const term = query.trim()
     const id = ++run.current
@@ -90,7 +92,6 @@ export function SearchMenu({ open, onClose }: { open: boolean; onClose: () => vo
     return () => clearTimeout(timer)
   }, [query, tab])
 
-  const onQueryChange = useCallback((next: string) => setQuery(next), [])
   const hits = state.status === 'done' ? state.hits : []
   const empty = state.status === 'failed' ? 'Search could not load. Check your connection and try again.'
     : state.status === 'done' ? `No results for “${state.query}”`
@@ -107,6 +108,6 @@ export function SearchMenu({ open, onClose }: { open: boolean; onClose: () => vo
 
   return (
     <CommandMenu open={open} onClose={onClose} items={items(hits)} filter={false} label="Search the docs"
-      placeholder="Search the docs" emptyText={empty} toolbar={toolbar} onQueryChange={onQueryChange} className="docs-search" />
+      placeholder="Search the docs" emptyText={empty} toolbar={toolbar} onQueryChange={setQuery} className="docs-search" />
   )
 }
