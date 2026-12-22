@@ -18,8 +18,18 @@ export function fakeAgent(dir, name, script) {
 }
 export const fixture = name => readFileSync(new URL(`../fixtures/${name}.jsonl`, import.meta.url), 'utf8')
 
+const GATE = `const gate = (check, dir = process.env.LEGAN_FAKE_PROBE_GATE) => {
+  if (!dir) return
+  const { existsSync, writeFileSync } = require('node:fs')
+  if (existsSync(dir)) writeFileSync(dir + '/' + check, '')
+  while (existsSync(dir) && !existsSync(dir + '/open')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
+}
+`
+
 export function fakeClaude(dir) {
-  return fakeAgent(dir, 'claude', `const fs = require('node:fs')
+  return fakeAgent(dir, 'claude', `${GATE}const fs = require('node:fs')
+if (process.argv.includes('--version')) gate('claude-version')
+if (process.argv[2] === 'auth') gate('claude-sign-in')
 if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
 if (process.argv[2] === 'auth') { console.log(JSON.stringify({ loggedIn: !process.env.LEGAN_FAKE_SIGNED_OUT })); process.exit(process.env.LEGAN_FAKE_SIGNED_OUT ? 1 : 0) }
 fs.appendFileSync(${JSON.stringify(join(dir, 'claude.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid, safeMode: process.env.CLAUDE_CODE_SAFE_MODE ?? null, streaming: process.env.CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING ?? null }) + '\\n')
@@ -102,6 +112,12 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
     fs.writeFileSync('draft.md', '# Draft\\n')
     init(); say('I drafted draft.md.'); result('I drafted draft.md.\\nLEGAN_QUESTION: Which year should the summary cover?'); return
   }
+  if (prompt.includes('[slow-lines]')) {
+    init(); let i = 0; setInterval(() => { if (i < 5) say('line ' + i++) }, 50); return
+  }
+  if (prompt.includes('[drip]')) {
+    init(); let i = 0; setInterval(() => say('line ' + i++), 5); return
+  }
   if (prompt.includes('[burst]')) {
     init(); for (let i = 0; i < 60; i++) say('line ' + i); result('Said 60 lines.'); return
   }
@@ -133,7 +149,10 @@ require(${JSON.stringify(WINDOWS ? join(dir, 'claude.js') : claude)})
 }
 
 export function fakeCodex(dir) {
-  return fakeAgent(dir, 'codex', `const fs = require('node:fs')
+  return fakeAgent(dir, 'codex', `${GATE}const fs = require('node:fs')
+if (process.argv.includes('--version')) gate('codex-version')
+else if (process.argv[2] === 'login') gate('codex-sign-in')
+else if (process.argv.includes('sandbox')) gate('codex-sandbox')
 if (process.argv.includes('--version')) { console.log('codex-cli 0.177.3'); process.exit(0) }
 if (process.argv[2] === 'login') { console.log(process.env.LEGAN_FAKE_SIGNED_OUT ? 'Not logged in' : 'Logged in using ChatGPT'); process.exit(process.env.LEGAN_FAKE_SIGNED_OUT ? 1 : 0) }
 if (process.argv.includes('sandbox')) {

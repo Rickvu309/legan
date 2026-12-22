@@ -124,7 +124,7 @@ export async function benchBackend({ holdMs = 25000 } = {}) {
         events: new Map(), posts: [], uploads: [], duplicates: 0,
       }
       runs.set(id, run)
-      commands.push({ type: 'run', run: { id, leaseToken: run.leaseToken, agent, model, folder, prompt, resumeSessionId, inputs: [...files].map(([fileId, f]) => ({ fileId, path: f.path })) } })
+      commands.push({ type: 'run', run: { id, leaseToken: run.leaseToken, agent, model, folder, prompt, resumeSessionId, streams: ['textDelta', 'writeDelta'], inputs: [...files].map(([fileId, f]) => ({ fileId, path: f.path })) } })
       wake()
       return run
     },
