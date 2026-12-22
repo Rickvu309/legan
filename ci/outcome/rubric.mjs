@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { copyFile, cp, mkdtemp, readdir, rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { MARGIN } from './ledger.mjs'
 
 export const CRITERIA = [
   { id: 'storyline', label: 'Answer-first storyline', deck: 'Opens with the answer; every slide title is a full-sentence takeaway, and the titles read in order tell the whole story.', report: 'Opens with the answer and recommendation; headings carry the argument; each section earns its place.' },
@@ -16,7 +17,7 @@ export const CRITERIA = [
 const SOURCES = join(import.meta.dirname, 'sources')
 const withoutUrls = text => String(text).replace(/https?:\/\/\S+/g, '[url]')
 
-const CLAUDE = [process.env.OUTCOME_JUDGE_CLAUDE, join(homedir(), '.local/bin/claude')].find(p => p && existsSync(p)) ?? 'claude'
+const claude = () => [process.env.OUTCOME_JUDGE_CLAUDE, join(homedir(), '.local/bin/claude')].find(p => p && existsSync(p)) ?? 'claude'
 const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_PID|CLAUDE_AGENT_SDK_|CLAUDE_EFFORT|LEGAN_)/.test(k)))
 
 export function judgePrompt({ kind, lang, task, text, pageNames, sourceNames = [] }) {
@@ -64,10 +65,23 @@ export function parseVerdict(resultText) {
   return { criteria, score: Math.round(((mean - 1) / 4) * 1000) / 10 }
 }
 
-function ask(prompt, { cwd, model }) {
-  const args = ['-p', '--model', model, '--output-format', 'json', '--tools', 'Read', '--allowedTools', 'Read', '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence']
+export const CALL_CAP = 0.6
+
+async function ask(prompt, { cwd, model, ledger = null }) {
+  if (!ledger) return call(prompt, { cwd, model })
+  const item = await ledger.reserve('judge', CALL_CAP + MARGIN)
+  let cost
+  try {
+    return await call(prompt, { cwd, model, cap: CALL_CAP, paid: usd => (cost = usd) })
+  } finally {
+    ledger.settle(item, cost)
+  }
+}
+
+function call(prompt, { cwd, model, cap = null, paid = () => {} }) {
+  const args = ['-p', '--model', model, '--output-format', 'json', '--tools', 'Read', '--allowedTools', 'Read', '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence', ...(cap ? ['--max-budget-usd', String(cap)] : [])]
   return new Promise((ok, fail) => {
-    const child = spawn(CLAUDE, args, { cwd, env: cleanEnv(), stdio: ['pipe', 'pipe', 'pipe'] })
+    const child = spawn(claude(), args, { cwd, env: cleanEnv(), stdio: ['pipe', 'pipe', 'pipe'] })
     let out = '', err = ''
     const timer = setTimeout(() => child.kill('SIGKILL'), 15 * 60_000)
     child.stdout.on('data', d => (out += d))
@@ -77,6 +91,7 @@ function ask(prompt, { cwd, model }) {
       clearTimeout(timer)
       try {
         const envelope = JSON.parse(out)
+        paid(envelope.total_cost_usd)
         if (envelope.is_error) return fail(new Error(`judge errored: ${withoutUrls(envelope.result ?? err)}`))
         ok(envelope)
       } catch {
@@ -100,10 +115,13 @@ export function combine(readings) {
 }
 
 export async function judgeArtifact({ readings = 3, ...input }) {
-  return combine(await Promise.all(Array.from({ length: readings }, () => readOnce(input))))
+  const settled = await Promise.allSettled(Array.from({ length: readings }, () => readOnce(input)))
+  const failed = settled.find(r => r.status === 'rejected')
+  if (failed) throw failed.reason
+  return combine(settled.map(r => r.value))
 }
 
-async function readOnce({ pages, kind, lang, task, text, model = 'opus' }) {
+async function readOnce({ pages, kind, lang, task, text, model = 'opus', ledger = null }) {
   if (!pages.length) throw new Error('no page pictures to judge')
   const dir = await mkdtemp(join(tmpdir(), 'judge-'))
   try {
@@ -119,7 +137,7 @@ async function readOnce({ pages, kind, lang, task, text, model = 'opus' }) {
     const prompt = judgePrompt({ kind, lang, task, text, pageNames, sourceNames })
     const errors = []
     for (let attempt = 1; attempt <= 2; attempt++) {
-      const envelope = await ask(prompt, { cwd: dir, model })
+      const envelope = await ask(prompt, { cwd: dir, model, ledger })
       try {
         return { ...parseVerdict(envelope.result ?? ''), model, raw: { result: envelope.result, attempt, turns: envelope.num_turns, ms: envelope.duration_ms, cost: envelope.total_cost_usd } }
       } catch (error) {
