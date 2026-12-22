@@ -1,6 +1,6 @@
 import type { Block, Doc } from '../../../../../shared/index.ts'
 import { available } from '../../../lib/available.ts'
-import { dayOf, dv, longDate, nowTime, TODAY_SHORT } from '../kit/dates.ts'
+import { dayOf, dv, nowTime, shortDate, toIso, TODAY_SHORT } from '../kit/dates.ts'
 import { calendarDays, dayGroup, dayText, longDayText, timeText } from './calendar.ts'
 
 export const dates = ['Today', 'This month', 'Earlier']
@@ -9,6 +9,10 @@ type Dated = Pick<Doc, 'touched' | 'updatedAt' | 'createdAt' | 'updated' | 'revi
 
 const realClock = () => !available('demoCalendar')
 
+export const longDate = (s: string | null | undefined) => {
+  const iso = toIso(s)
+  return iso && `${shortDate(iso).split(',')[0]}, ${iso.slice(0, 4)}`
+}
 export const todayShort = () => realClock() ? dayText(Date.now()) : TODAY_SHORT
 export const todayLong = () => realClock() ? longDayText(Date.now()) : longDate(TODAY_SHORT)
 export const timeNow = () => realClock() ? timeText(Date.now()) : nowTime()

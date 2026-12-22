@@ -2,7 +2,7 @@ import type { AgentChat, AgentProfile, AgentRun, AgentSession, Automation, Autom
 import type { DeckTemplate, DeletedDocument, Doc, DocumentGuideline, DocumentTemplate, DocumentVersion, DocumentViewChoice, HomeDocumentView, LibraryItem } from './documents.ts'
 import type { AccessRequest, Favorite, Initiative, Invite, Label, LabelGroup, LabelMeta, OrgPerson, OrgView, Person, Project, Sidebar, Team, Workspace } from './org.ts'
 import type { AuditEntry, Connection, DeviceSession, ImportJob, Invoice, Settings } from './settings.ts'
-import type { ActivityItem, InboxItem, InboxView, Issue, IssueFilePreview, IssuesList, IssueTemplate, Review, SavedView, SearchView, TeamActivityEntry, Update, UpdateDraft, WorkView } from './work.ts'
+import type { ActivityItem, InboxItem, InboxView, Issue, IssueFilePreview, IssuesList, IssueTemplate, ListView, ProjectsView, Review, SavedView, SearchView, TeamActivityEntry, Update, UpdateDraft, ViewsView, WorkView } from './work.ts'
 
 export type SyncedRecords = {
   people: Person
@@ -45,6 +45,9 @@ export type SyncedValues = {
   issuesList: IssuesList
   inboxView: InboxView
   searchView: SearchView
+  projectsView: ProjectsView
+  initiativesView: ListView
+  viewsView: ViewsView
   recents: string[]
   workView: WorkView
   documentView: DocumentViewChoice
@@ -79,7 +82,7 @@ export type SyncedKinds = { [K in keyof SyncedRecords]: 'records' } & { [K in ke
 
 export type SyncedState = { [K in keyof SyncedRecords]: SyncedRecords[K][] } & { [K in keyof SyncedValues]: SyncedValues[K] } & { [K in keyof SyncedMaps]: Record<string, SyncedMaps[K]> }
 
-export type UnseededKey = 'agentModel' | 'documentView' | 'agentRuns' | 'computers' | 'documentVersions'
+export type UnseededKey = 'agentModel' | 'documentView' | 'projectsView' | 'initiativesView' | 'viewsView' | 'agentRuns' | 'computers' | 'documentVersions'
 
 export type Synced = Omit<SyncedState, UnseededKey> & Partial<Pick<SyncedState, UnseededKey>>
 

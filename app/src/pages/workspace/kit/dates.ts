@@ -14,10 +14,6 @@ export const dv = (s: string | null | undefined) => {
   const p = parts(s)
   return p ? ((p.y - 2026) * 12 + p.m + 1) * 100 + p.d : 0
 }
-export const longDate = (s: string | null | undefined) => {
-  const p = parts(s)
-  return p ? `${MON[p.m]} ${p.d}, ${p.y}` : ''
-}
 export const toIso = (s: string | null | undefined) => {
   const p = parts(s)
   return p ? `${p.y}-${String(p.m + 1).padStart(2, '0')}-${String(p.d).padStart(2, '0')}` : ''

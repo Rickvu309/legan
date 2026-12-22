@@ -1,12 +1,13 @@
 import { useDisplayPeople } from '../../lib/presentation.ts'
 import { useMemo, useState, type ComponentProps, type CSSProperties, type KeyboardEvent } from 'react'
-import type { ProjectCounts } from '../../../../shared/index.ts'
+import type { ListView, ProjectCounts } from '../../../../shared/index.ts'
 import { Field, Input, Select, FormDialog, Avatar, Button, Checkbox, EmptyChord, EmptyState, HealthBadge, Icon, ProgressRing, Collection, ColumnHeader, DisplayPopover, IconButton, Popover, openDialog, usePopover, toast, useHotkey } from '../../design-system/index.ts'
 import { navigate } from '../../lib/router.ts'
-import { getState, insert, update, useStore, type AppState } from '../../lib/store.ts'
+import { getState, insert, update, useStore } from '../../lib/store.ts'
 import { useProjects, HEALTH, MenuButton, healthId, healthRank, pctOf, projectColor } from './common.tsx'
 import { dv } from './kit/dates.ts'
 import { slug, sortBy } from './kit/lists.ts'
+import { keptView } from './kit/listView.ts'
 import { stamped } from '../../lib/when.ts'
 import { AgentButton } from '../../shell/AgentButton.tsx'
 
@@ -68,7 +69,7 @@ const COLUMNS = [
   { id: 'target', label: 'Target date', width: 'clamp(100px, 12.5cqi, 140px)' },
   { id: 'progress', label: 'Progress', width: '98px' },
 ]
-const INITIATIVES_VIEW: NonNullable<AppState['initiativesView']> = { ordering: 'manual', dir: 'asc', props: Object.fromEntries(COLUMNS.map(c => [c.id, true])) }
+const INITIATIVES_VIEW: ListView = { ordering: 'manual', dir: 'asc', props: Object.fromEntries(COLUMNS.map(c => [c.id, true])) }
 
 export const openNewInitiative = () => openDialog(close => <NewInitiative close={close} />)
 
@@ -81,8 +82,9 @@ export function Initiatives({ query }: InitiativesProps) {
   useHotkey('n i', openNewInitiative)
   const [open, setOpen] = useState<Record<string, boolean>>({ 'q1-growth': true })
   const saved = useStore(s => s.initiativesView)
-  const { ordering, dir, props } = saved ?? INITIATIVES_VIEW
-  const setView = (changes: Partial<typeof INITIATIVES_VIEW>) => update(s => ({ initiativesView: { ...INITIATIVES_VIEW, ...s.initiativesView, ...changes } }))
+  const view = useMemo(() => keptView(saved, INITIATIVES_VIEW, COLUMNS, { ordering: ORDERINGS.map(o => o.value), dir: ['asc', 'desc'] }), [saved])
+  const { ordering, dir, props } = view
+  const setView = (changes: Partial<ListView>) => update({ initiativesView: { ...view, ...changes } })
   const sort = useMemo(() => ({ key: ordering, dir }), [ordering, dir])
   const shown = COLUMNS.filter(c => props[c.id])
   const display = usePopover<HTMLButtonElement>()
