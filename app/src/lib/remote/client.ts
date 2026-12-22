@@ -68,13 +68,15 @@ export type StreamChange = ServerRecord & { seq: number; mutationId: string }
 
 export type Conflict = { key: SyncedKey; collection: string; id: string; mine: Mutation; server: ServerRecord | null }
 
-export type HeldCopy = { hold: number; fields: Data; baseRev: number; data: Data | null; base: Data }
+export type HeldCopy = { hold: number; fields: Data; baseRev: number; data: Data | null; base: Data; passed: boolean }
 
 type Intent = Record<string, { from: unknown; to: unknown }>
 
 type PendingEntry = { m: Mutation; rk: string; key: SyncedKey; quiet: boolean; sent: boolean; parked: boolean; tries: number; rebuild?: Intent }
 
-type HeldEntry = { collection: string; id: string; fields: Data; hold: number; base: Data; madeOn: number }
+type HeldEntry = { collection: string; id: string; fields: Data; hold: number; base: Data; madeOn: number; unchecked?: boolean; restored?: boolean; passed?: boolean }
+
+type SentText = { fields: Data; baseRev: number; hold: number | null; seen: number; moved?: boolean }
 
 type Pin = { base: Data; madeOn: number; saw: number; armed?: boolean }
 
@@ -145,8 +147,11 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   const landings = new Map<PendingEntry, Set<(applied: boolean) => void>>()
   const held = new Map<string, HeldEntry>()
   const pins = new Map<string, Pin>()
+  const unsettled = new Map<string, Set<SentText>>()
+  const checkWaiters = new Set<() => void>()
+  let checked = false
   let holds = 0
-  const heldListeners = new Set<(collection: string, id: string) => void>()
+  const heldListeners = new Set<(collection: string, id: string, edited: boolean) => void>()
   const queueListeners = new Set<() => void>()
   let cursor = 0
   let status: SyncStatus = 'starting'
@@ -241,6 +246,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     server.set(k, record)
     const key = keyOf(record.collection, record.id)
     if (key) index(key, k)
+    learn(k, record)
     return true
   }
 
@@ -463,13 +469,117 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       ? existing
       : { collection, id, fields: { ...existing?.fields }, hold: ++holds, ...(pin ? { base: pin.base, madeOn: pin.madeOn } : { base: made, madeOn: revHolding(k, collection, made) }) }
     for (const [f, value] of Object.entries(fields)) {
-      if (same(base?.[f], value)) delete entry.fields[f]
+      if (same(base?.[f], value) && checked && !mayChange(k, f, value)) delete entry.fields[f]
       else entry.fields[f] = value
     }
+    if (!checked) entry.unchecked = true
     if (Object.keys(entry.fields).length) held.set(k, entry)
     else drop(k)
-    for (const fn of heldListeners) fn(collection, id)
+    for (const fn of heldListeners) fn(collection, id, true)
   }
+
+  const mayChange = (k: string, field: string, value: unknown): boolean => [...unsettled.get(k) ?? []].some(sent => field in sent.fields && !same(sent.fields[field], value))
+
+  function settled(k: string, sent: SentText) {
+    const all = unsettled.get(k)
+    if (!all?.delete(sent)) return
+    if (!all.size) unsettled.delete(k)
+  }
+
+  function landed(k: string, sent: SentText, rev: number) {
+    settled(k, sent)
+    const entry = held.get(k)
+    if (!entry || entry.hold !== sent.hold || entry.madeOn > rev) return
+    entry.base = { ...entry.base, ...sent.fields }
+    entry.madeOn = rev
+    entry.passed = false
+  }
+
+  function neverLanded(k: string, sent: SentText) {
+    settled(k, sent)
+    letGo(k)
+  }
+
+  function letGo(k: string) {
+    const entry = held.get(k)
+    if (!entry) return
+    for (const [f, value] of Object.entries(entry.fields)) if (same(entry.base[f], value) && checked && (!entry.unchecked || same(server.get(k)?.data?.[f], value)) && !mayChange(k, f, value)) delete entry.fields[f]
+    if (Object.keys(entry.fields).length) return
+    drop(k)
+    const key = keyOf(entry.collection, entry.id)
+    if (key) markDirty(key)
+    for (const fn of heldListeners) fn(entry.collection, entry.id, false)
+  }
+
+  function learn(k: string, record: ServerRecord) {
+    for (const sent of [...unsettled.get(k) ?? []]) {
+      if (record.rev <= sent.seen) continue
+      const next = record.rev === sent.seen + 1
+      sent.seen = record.rev
+      if (record.rev > sent.baseRev && Object.entries(sent.fields).every(([f, value]) => same(record.data?.[f], value))) landed(k, sent, record.rev)
+      else if (next && record.rev > sent.baseRev) neverLanded(k, sent)
+      else sent.seen = Infinity
+    }
+    const entry = held.get(k)
+    if (entry?.restored && Object.keys(entry.fields).some(f => !same(entry.base[f], record.data?.[f]))) entry.passed = true
+  }
+
+  function sentText(collection: string, id: string, text: Data, baseRev: number, hold: number | null) {
+    const k = rk(collection, id)
+    const strict = STRICT[collection] ?? []
+    const sent: SentText = { fields: Object.fromEntries(Object.entries(text).filter(([f]) => strict.includes(f))), baseRev, hold, seen: revOf(collection, id) }
+    const all = unsettled.get(k) ?? new Set()
+    const older = [...all]
+    unsettled.set(k, all.add(sent))
+    return (fate: 'landed' | 'refused' | 'conflict' | 'unknown', rev = 0) => {
+      if (fate === 'unknown') return
+      if (fate === 'landed') {
+        for (const one of older) if (one.baseRev < rev) settled(k, one)
+        if (unsettled.get(k)?.has(sent)) landed(k, sent, rev)
+        letGo(k)
+        if (held.has(k) && older.some(one => unsettled.get(k)?.has(one))) moveOn(k, collection, id)
+      } else {
+        if (fate === 'refused') for (const one of older) if (one.baseRev === baseRev && same(one.fields, sent.fields)) settled(k, one)
+        neverLanded(k, sent)
+      }
+    }
+  }
+
+  function sendParked(k: string, leaving = false): boolean {
+    const waiting = pendingByRk.get(k) ?? []
+    if (sending || !waiting.length || !waiting.every(e => e.parked && e.m.op === 'patch' && e.m.baseRev === undefined)) return false
+    for (const e of waiting) e.parked = false
+    void flush(leaving)
+    return true
+  }
+
+  function moveOn(k: string, collection: string, id: string) {
+    const key = keyOf(collection, id)
+    if (!key || pendingByRk.get(k)?.some(e => !e.parked) || sendParked(k)) return
+    enqueue(key, { op: 'patch', collection, id, data: {} }, { quiet: true })
+    pendingByRk.get(k)!.at(-1)!.parked = false
+    void flush()
+  }
+
+  function moveOnNow(collection: string, id: string) {
+    const stuck = [...unsettled.get(rk(collection, id)) ?? []].filter(sent => !sent.moved)
+    if (!stuck.length || stopped || signedOut) return
+    if (sendParked(rk(collection, id), true)) {
+      for (const sent of stuck) sent.moved = true
+      return
+    }
+    const m: Mutation = { mutationId: mutationId(), op: 'patch', collection, id, data: {} }
+    const moved = (yes: boolean) => {
+      for (const sent of stuck) sent.moved = yes
+    }
+    remember(m.mutationId)
+    moved(true)
+    fetch(`${base}/sync/mutations`, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ mutations: [m] }), keepalive: true }).then(res => {
+      if (!res.ok) moved(false)
+    }, () => moved(false))
+  }
+
+  const mayLand = (collection: string, id: string, { hold = null, from = 0 }: { hold?: number | null; from?: number } = {}): Data[] => [...unsettled.get(rk(collection, id)) ?? []].filter(sent => (hold === null || sent.hold === hold) && sent.baseRev >= from).map(sent => sent.fields)
 
   function drop(k: string) {
     if (!held.delete(k)) return
@@ -510,12 +620,14 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
 
   function release(collection: string, id: string, sent?: Data | null, rev?: number, holdId?: number | null) {
     const k = rk(collection, id)
+    const copy = server.get(k)
+    if (rev !== undefined && copy?.data && !copy.deleted && copy.rev < rev && Object.keys(sent ?? {}).length) setServer({ ...copy, data: { ...copy.data, ...sent }, rev })
     const pin = pins.get(k)
     const fields = Object.entries(sent ?? {})
     if (pin && rev !== undefined && fields.length && fields.every(([f, value]) => f in pin.base && same(pin.base[f], value))) pin.madeOn = rev
     const entry = held.get(k)
-    if (!entry || (holdId !== undefined && holdId !== entry.hold)) return
-    if (sent) for (const [f, value] of Object.entries(sent)) if (same(entry.fields[f], value)) delete entry.fields[f]
+    if (!entry || (holdId !== undefined && holdId !== entry.hold) || (rev !== undefined && entry.madeOn > rev)) return
+    if (sent) for (const [f, value] of Object.entries(sent)) if (same(entry.fields[f], value) && (rev === undefined || !mayChange(k, f, value))) delete entry.fields[f]
     if (!sent || !Object.keys(entry.fields).length) drop(k)
     else if (rev !== undefined && Object.keys(sent).some(f => f in entry.base)) {
       entry.madeOn = rev
@@ -618,7 +730,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
 
   const busy = (): boolean => sending || !pending.every(e => e.parked)
 
-  async function flush(): Promise<void> {
+  async function flush(leaving = false): Promise<void> {
     if (sending || stopped || signedOut) return
     const batch: PendingEntry[] = []
     const waiting = new Set<string>()
@@ -644,12 +756,12 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     sending = true
     for (const e of batch) e.sent = true
     const body = JSON.stringify({ mutations: batch.map(e => e.m) })
-    const post = (signal?: AbortSignal) => fetch(`${base}/sync/mutations`, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body, ...(signal ? { signal } : {}) })
+    const post = (signal?: AbortSignal, keepalive = false) => fetch(`${base}/sync/mutations`, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body, ...(signal ? { signal } : {}), ...(keepalive ? { keepalive } : {}) })
     const control = aborter()
     let res: SyncResponse | null = null
     for (let attempt = 0; !stopped && !signedOut; attempt++) {
       try {
-        res = await post(control?.signal)
+        res = await post(control?.signal, leaving && attempt === 0)
         reached(true)
         if (res.status < 500 && res.status !== 408 && res.status !== 429) break
       } catch {
@@ -824,6 +936,14 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (key) markDirty(key)
   }
 
+  function copyChecked() {
+    if (checked) return
+    checked = true
+    for (const k of [...held.keys()]) letGo(k)
+    for (const go of [...checkWaiters]) go()
+    checkWaiters.clear()
+  }
+
   function fill(records: ServerRecord[], seq: number, whole = false) {
     complete = whole
     server.clear()
@@ -844,11 +964,13 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (res.status === 401) return false
     if (res.status === 304 && known > 0) {
       complete = true
+      copyChecked()
       return true
     }
     if (!res.ok) throw Object.assign(new Error(`snapshot answered ${res.status}`), { status: res.status })
     const snap = (await res.json()) as Snapshot
     fill(snap.records, snap.seq, true)
+    copyChecked()
     saveCache()
     return true
   }
@@ -898,6 +1020,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     es.addEventListener('ready', () => {
       if (source !== es) return
       heard()
+      copyChecked()
       streaming = true
       streamFailures = 0
       if (transport !== 'offline') setStatus('live')
@@ -1047,7 +1170,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       const k = rk(collection, id)
       const entry = held.get(k)
       if (!entry) return null
-      return { hold: entry.hold, fields: { ...entry.fields }, baseRev: revHolding(k, entry.collection, entry.base) || entry.madeOn, data: view(k), base: Object.fromEntries(Object.keys(entry.fields).map(f => [f, entry.base[f]])) }
+      return { hold: entry.hold, fields: { ...entry.fields }, baseRev: revHolding(k, entry.collection, entry.base) || entry.madeOn, data: view(k), base: Object.fromEntries(Object.keys(entry.fields).map(f => [f, entry.base[f]])), passed: !!entry.passed }
     },
     pin(collection: string, id: string, shown?: Data | null) {
       const k = rk(collection, id)
@@ -1077,11 +1200,14 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     answering(collection: string, id: string): boolean {
       return (pendingByRk.get(rk(collection, id)) ?? []).some(e => e.sent)
     },
-    restore(collection: string, id: string, fields: Data): boolean {
+    restore(collection: string, id: string, fields: Data, sent: Data[] = [], baseRev = 0): boolean {
       const k = rk(collection, id)
       const before = pendingView(k)
       if (!before) return false
+      for (const text of sent) sentText(collection, id, text, baseRev, held.get(k)?.hold ?? holds + 1)
       keep(k, collection, id, fields, before)
+      const entry = held.get(k)
+      if (entry) entry.restored = true
       const key = keyOf(collection, id)
       if (key) markDirty(key)
       return held.has(k)
@@ -1101,7 +1227,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       return { data: view(k), rev: revOf(collection, id) }
     },
     release,
-    onHeld(fn: (collection: string, id: string) => void) {
+    onHeld(fn: (collection: string, id: string, edited: boolean) => void) {
       heldListeners.add(fn)
       return () => heldListeners.delete(fn)
     },
@@ -1111,6 +1237,11 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     },
     busy,
     landing,
+    sentText,
+    mayLand,
+    moveOnNow,
+    typing: (collection: string, id: string): boolean => pins.has(rk(collection, id)),
+    whenChecked: (): Promise<void> | null => (checked ? null : new Promise(resolve => checkWaiters.add(resolve))),
     idle(): Promise<void> {
       if (!busy()) return Promise.resolve()
       return new Promise<void>(resolve => idleWaiters.add(resolve))
