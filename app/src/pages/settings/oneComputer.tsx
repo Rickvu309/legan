@@ -1,0 +1,287 @@
+import { useEffect, useRef, useState } from 'react'
+import type { ComponentType, ReactNode } from 'react'
+import type { AgentId, Computer, MachineRepository } from '../../../../shared/index.ts'
+import { useStore } from '../../lib/store.ts'
+import { navigate } from '../../lib/router.ts'
+import { recentText } from '../../lib/when.ts'
+import { api } from '../../lib/remote/index.ts'
+import { AGENTS, AGENT_IDS, agentIssue, chosenComputer, setComputer } from '../../lib/agent/computer.ts'
+import { Badge, Button, CodeBlock, EmptyState, Icon, ModelLogo, SettingsCard, SettingsRow, SettingsSection, Toggle, toast } from '../../design-system/index.ts'
+import { Page, confirmDialog } from './kit.tsx'
+import { useDates } from './channels.ts'
+import { DetailSection, State, readiness, type DetailProps } from './computerList.tsx'
+import { AGENT_PROBLEM, COMPUTERS_PATH, buildsOn, givenName, isWindows, problemOf, problemsFirst, repositoryName } from './computerFacts.ts'
+import { failureOf } from './remoteChannels.ts'
+
+const NONE: Computer[] = []
+const SHOWN_REPOS = 10
+const SANDBOX_HELP = 'https://code.claude.com/docs/en/sandbox-troubleshooting'
+const crumbs = { to: COMPUTERS_PATH, label: 'Computers' }
+
+type Wanted = { paused: boolean; saved: boolean }
+
+function usePaused(computer: Computer): [boolean, (paused: boolean) => void] {
+  const [wanted, setWanted] = useState<Wanted | null>(null)
+  const turn = useRef(0)
+  const queue = useRef<Promise<unknown>>(Promise.resolve())
+  const synced = useRef(computer.pausedAt)
+  useEffect(() => {
+    synced.current = computer.pausedAt
+    setWanted(now => now?.saved ? null : now)
+  }, [computer.pausedAt])
+  const set = (paused: boolean) => {
+    const mine = ++turn.current
+    setWanted({ paused, saved: false })
+    queue.current = queue.current.then(() => api().machines.setPaused(computer.id, paused)).then(() => {
+      if (mine !== turn.current) return
+      setWanted(!!synced.current === paused ? null : { paused, saved: true })
+      toast(paused ? `“${computer.name}” is paused` : `“${computer.name}” takes new work`)
+    }, error => {
+      if (mine !== turn.current) return
+      setWanted(null)
+      toast(`Couldn’t ${paused ? 'pause' : 'resume'} “${computer.name}”. ${failureOf(error)!.message}`, { tone: 'error' })
+    })
+  }
+  return [wanted?.paused ?? !!computer.pausedAt, set]
+}
+
+function Use({ computer }: { computer: Computer }) {
+  const list = useStore(s => s.computers) ?? NONE
+  const chosen = chosenComputer(useStore(s => s.computer), list)?.id === computer.id
+  const [paused, setPaused] = usePaused(computer)
+  const online = computer.status === 'online'
+  const makeDefault = () => { setComputer({ machine: computer.id }); toast(`New work runs on “${computer.name}”`) }
+  return (
+    <SettingsSection className="s-section" aria-label="New work">
+      <SettingsCard flush>
+        <SettingsRow label="Take new work" description={paused ? 'Paused. Running work finishes. Nothing new starts here.' : online ? 'Work you start can run here.' : 'Work you start can run here once it’s online.'}>
+          <Toggle size="lg" checked={!paused} label="Take new work" onChange={on => setPaused(!on)} />
+        </SettingsRow>
+        {list.length > 1 && (
+          <SettingsRow label="Default computer" description={chosen ? 'New work runs here unless you pick another computer.' : 'Run new work here unless you pick another computer.'}>
+            {chosen ? <Badge size="sm">Default</Badge> : <Button onClick={makeDefault}>Make default</Button>}
+          </SettingsRow>
+        )}
+        {computer.updateAvailable && (
+          <SettingsRow label="Update available"
+            description={`${computer.runnerVersion ? `This computer has runner ${computer.runnerVersion}. ` : ''}It updates by itself when it’s online and not working. To update now, run the command from Add computer on it.`} />
+        )}
+      </SettingsCard>
+    </SettingsSection>
+  )
+}
+
+const DETAIL_ICON = 16
+
+function AgentRow({ computer, id }: { computer: Computer; id: AgentId }) {
+  const online = computer.status === 'online'
+  const problem = problemOf(computer, id)
+  const version = computer.agents.find(a => a.id === id)?.version
+  return (
+    <SettingsRow className="pc-detail" icon={<ModelLogo agent={id} size={DETAIL_ICON} />} label={AGENTS[id].label}
+      description={problem ? readiness(computer, id).text : `Version ${version}`}>
+      {problem
+        ? <State tone={online ? 'pending' : 'neutral'}>{AGENT_PROBLEM[problem] ?? 'Not ready'}</State>
+        : <State tone={online ? 'review' : 'neutral'}>{online ? 'Ready' : 'Was ready'}</State>}
+    </SettingsRow>
+  )
+}
+
+function SandboxFix({ computer }: { computer: Computer }) {
+  if (/^mac/i.test(computer.os)) return (
+    <div className="pc-fix pc-steps">
+      <div className="main"><div className="b">Its safety sandbox can’t start. <a className="pc-link" href={SANDBOX_HELP} target="_blank" rel="noreferrer">Fix the sandbox</a> on that computer, then restart Legan there.</div></div>
+    </div>
+  )
+  const [install, allow] = agentIssue({ agents: { claude: { version: null, state: 'sandbox' } } }, 'claude')!.steps
+  const steps = [
+    { title: 'Install bubblewrap and socat', text: 'The safety sandbox is made with these two small tools. Run this on that computer.', command: `${install!.command} socat` },
+    allow!,
+  ]
+  return (
+    <ol className="pc-fix pc-steps">
+      {steps.map((step, i) => (
+        <li key={step.title}>
+          <span className="pc-num">{i + 1}</span>
+          <div className="main">
+            <div className="a">{step.title}</div>
+            <div className="b">{step.text}</div>
+            {step.command && <CodeBlock code={step.command} filename="Terminal" />}
+          </div>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+function Commands({ computer }: { computer: Computer }) {
+  const online = computer.status === 'online'
+  const icon = <Icon name="shield" size={DETAIL_ICON} />
+  if (computer.commands === false) return (
+    <>
+      <SettingsRow className="pc-detail" icon={icon} label="Run commands"
+        description="This computer can edit files but can’t run commands. Checks are reported as not run, and Codex can’t build here.">
+        <State tone={online ? 'pending' : 'neutral'}>Can’t run commands</State>
+      </SettingsRow>
+      <SandboxFix computer={computer} />
+    </>
+  )
+  if (computer.commands === null || computer.commands === undefined) return (
+    <SettingsRow className="pc-detail" icon={icon} label="Run commands" description="Legan checks this when it starts on that computer.">
+      <State tone="neutral">Not known yet</State>
+    </SettingsRow>
+  )
+  return (
+    <SettingsRow className="pc-detail" icon={icon} label="Run commands" description="Agents and checks run commands in a safety sandbox.">
+      <State tone={online ? 'review' : 'neutral'}>{online ? 'Ready' : 'Was ready'}</State>
+    </SettingsRow>
+  )
+}
+
+function CanRun({ computer, builds }: DetailProps & { builds: boolean }) {
+  return (
+    <DetailSection computer={computer} title="What it can run">
+      <SettingsCard flush>
+        {AGENT_IDS.map(id => <AgentRow key={id} computer={computer} id={id} />)}
+        {builds && computer.repos && !isWindows(computer) && <Commands computer={computer} />}
+      </SettingsCard>
+    </DetailSection>
+  )
+}
+
+function Terminal({ children, code }: { children: ReactNode; code: string }) {
+  return <div className="pc-terminal"><p>{children}</p><CodeBlock code={code} filename="Terminal" /></div>
+}
+
+function RepositoryRow({ repo }: { repo: MachineRepository }) {
+  const given = givenName(repo)
+  const checks = repo.checks.length ? `Checks: ${repo.checks.map(check => check.name).join(', ')}` : 'No checks yet, so a review shows none.'
+  return (
+    <SettingsRow className="pc-detail" icon={<Icon name="folder" size={DETAIL_ICON} />} label={repositoryName(repo)}
+      description={<>
+        {given && <>Named “{given}”. </>}
+        {repo.problem
+          ? <><span className="pc-problem">{repo.problem}</span> Fix it on that computer, or run <code>legan repo remove</code> there. </>
+          : repo.defaultBranch && `Branch ${repo.defaultBranch}. `}
+        {checks}
+      </>} />
+  )
+}
+
+function Repositories({ computer }: DetailProps) {
+  const [all, setAll] = useState(false)
+  const repos = problemsFirst(computer.repos ?? [])
+  const hidden = repos.length - SHOWN_REPOS
+  return (
+    <DetailSection computer={computer} title="Repositories" description="Work orders build only in repositories you added on this computer. Legan can’t add one from here.">
+      <SettingsCard flush>
+        {isWindows(computer) ? <SettingsRow label="Building isn’t available on Windows yet" description="This computer still writes documents. Use a Mac or a Linux computer for work orders." />
+          : !computer.repos ? <SettingsRow label="Update Legan on this computer" description="Legan on that computer needs an update before it can build. Run the command from Add computer on it to update now." />
+            : <>
+              {(all ? repos : repos.slice(0, SHOWN_REPOS)).map(repo => <RepositoryRow key={repo.key} repo={repo} />)}
+              {hidden > 0 && <SettingsRow compact className="pc-more" aria-expanded={all} label={all ? 'Show fewer repositories' : `Show ${hidden} more ${hidden === 1 ? 'repository' : 'repositories'}`} onClick={() => setAll(!all)} />}
+              <Terminal code={'legan repo add ~/code/client-portal --check "npm test"'}>{repos.length ? 'Add another' : 'Add your first repository'}, on {computer.name}:</Terminal>
+            </>}
+      </SettingsCard>
+    </DetailSection>
+  )
+}
+
+function Sharing({ computer }: DetailProps) {
+  if (isWindows(computer) || !computer.repos) return null
+  const on = !!computer.proxy
+  const online = computer.status === 'online'
+  return (
+    <DetailSection computer={computer} title="Use its accounts from your other computers" description="Your other computers send the work here over Tailscale. Only yours can, and Legan checks every build first.">
+      <SettingsCard flush>
+        <SettingsRow label={on ? 'On' : 'Off'} description={on ? 'A build on another computer can use the accounts on this one. The files it needs are copied here and deleted afterwards.' : 'The accounts on this computer work only for builds here.'}>
+          <State tone={on && online ? 'review' : 'neutral'}>{!on ? 'Not shared' : online ? 'Shared' : 'Was shared'}</State>
+        </SettingsRow>
+        <Terminal code={on ? 'legan proxy off' : 'legan proxy on'}>{on ? 'Turn it off' : 'Turn it on'}, on {computer.name}:</Terminal>
+      </SettingsCard>
+    </DetailSection>
+  )
+}
+
+const BUILD_SECTIONS: readonly ComponentType<DetailProps>[] = [Repositories, Sharing]
+
+function NothingYet() {
+  return (
+    <SettingsSection className="s-section" title="What it can run">
+      <SettingsCard flush>
+        <SettingsRow label="Not connected yet" description="Legan checks Claude Code and Codex when this computer connects. Start Legan on it, or run a new command from Add computer." />
+      </SettingsCard>
+    </SettingsSection>
+  )
+}
+
+function removeComputer(computer: Computer, builds: boolean, leaving: (going: boolean) => void): void {
+  confirmDialog({
+    title: `Remove “${computer.name}”?`, danger: true, confirm: 'Remove computer',
+    body: builds
+      ? 'Legan stops the builds running on it and signs it out at once. Its accounts can’t be used any more. Work orders set to it keep their history and ask for another computer.'
+      : 'Legan ends the work running on it and signs it out at once. To use it again, add it with a new command.',
+    onConfirm: async () => {
+      leaving(true)
+      try {
+        await api().machines.remove(computer.id)
+      } catch (error) {
+        const { status }: { status?: number } = error as { status?: number }
+        if (status !== 404) {
+          leaving(false)
+          throw new Error(`Couldn’t remove this computer. ${failureOf(error)!.message}`, { cause: error })
+        }
+      }
+      navigate(COMPUTERS_PATH, { replace: true })
+      toast(`“${computer.name}” removed`)
+    },
+  })
+}
+
+function Freshness({ computer }: { computer: Computer }) {
+  const d = useDates()
+  if (!computer.lastSeenAt) return <>{computer.os}. Not connected yet.</>
+  if (computer.status === 'online') return <>{computer.os}. Online. These details stay up to date while it’s online.</>
+  return (
+    <>
+      {computer.os}. Offline, last seen {recentText(computer.lastSeenAt) ?? d.when(computer.lastSeenAt)}. {computer.detailsOld && 'These details may have changed since then. '}
+      Wake it, or start Legan on it again.
+    </>
+  )
+}
+
+export function ComputerPage({ id, builds }: { id: string; builds: boolean }) {
+  const computer = useStore(s => s.computers?.find(c => c.id === id))
+  const name = computer?.name
+  const known = useRef<string | null>(null)
+  const leaving = useRef(false)
+  useEffect(() => {
+    if (name !== undefined) { known.current = name; return }
+    if (known.current === null || leaving.current) return
+    navigate(COMPUTERS_PATH, { replace: true })
+    toast(`“${known.current}” was removed`)
+  }, [name])
+  if (!computer) return (
+    <Page crumbs={crumbs}>
+      <EmptyState title="Computer not found" text="It may have been removed from Legan." />
+    </Page>
+  )
+  return (
+    <Page title={computer.name} crumbs={crumbs} sub={<Freshness computer={computer} />}>
+      <Use computer={computer} />
+      {computer.lastSeenAt ? <CanRun computer={computer} builds={builds} /> : <NothingYet />}
+      {computer.lastSeenAt && builds && BUILD_SECTIONS.map((Section, i) => <Section key={i} computer={computer} />)}
+      <SettingsSection className="s-section" aria-label="Remove computer">
+        <SettingsCard flush>
+          <SettingsRow label="Remove computer" description="Stops its work and signs it out.">
+            <Button kind="danger" onClick={() => removeComputer(computer, builds, going => { leaving.current = going })}>Remove</Button>
+          </SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
+    </Page>
+  )
+}
+
+export function OneComputer({ id }: { id: string }) {
+  return <ComputerPage id={id} builds={useStore(buildsOn)} />
+}

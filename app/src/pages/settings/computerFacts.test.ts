@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { AgentAccount, Computer } from '../../../../shared/index.ts'
+import { computerLine, computerMark, givenName, problemsFirst, repositoryName } from './computerFacts.ts'
+
+const claude = { id: 'claude', name: 'Claude Code', version: '2.1.4', model: null }
+const codex = { id: 'codex', name: 'Codex', version: '0.177.3', model: null }
+const repo = (key: string, problem?: string) => ({ key, name: key.split('/').at(-1)!, defaultBranch: 'main', host: 'github' as const, checks: [], ...(problem && { problem }) })
+const mac: Computer = {
+  id: 'mach_a', name: 'Studio Mac', os: 'macOS 16.2', status: 'online', lastSeenAt: '2027-01-15T09:12:00.000Z', pausedAt: null,
+  agents: [claude, codex], repos: [repo('github.com/kestrel/client-portal')], commands: true, proxy: null, runnerVersion: '0.3.0', updateAvailable: false,
+}
+const account = { id: 'acc_a', machine: 'mach_a', agent: 'claude', method: 'oauth', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: null, checkedAt: null, expiresAt: null } satisfies AgentAccount
+const line = (changes: Partial<Computer>, builds = true, accounts: AgentAccount[] = []) => computerLine({ ...mac, ...changes }, { seen: '2 days ago', builds, accounts })
+
+test('with builds on, the line says what a work order needs', () => {
+  assert.equal(line({}, true, [account]), 'macOS 16.2, 1 repository, 1 account connected')
+  assert.equal(line({ repos: [] }), 'macOS 16.2, no repositories yet, no account connected')
+  assert.equal(line({ commands: false }), 'macOS 16.2, 1 repository, no account connected, can’t run commands')
+  assert.equal(line({ repos: null }), 'macOS 16.2, needs a Legan update before it can build')
+  assert.equal(line({ os: 'Windows 11' }), 'Windows 11. Writes documents. Can’t build work orders on Windows yet.')
+})
+
+test('with builds off, the line never mentions repositories or work orders', () => {
+  assert.equal(line({}, false, [account]), 'macOS 16.2, Claude Code and Codex ready')
+  assert.equal(line({ os: 'Windows 11', agents: [claude, { ...codex, problem: 'signed_out' }] }, false), 'Windows 11, Claude Code ready, Codex not signed in')
+})
+
+test('an account on another computer, or one that is signed out, is not counted', () => {
+  assert.equal(line({}, true, [{ ...account, machine: 'mach_b' }, { ...account, state: 'expired' }]), 'macOS 16.2, 1 repository, no account connected')
+})
+
+test('an offline computer shows when it was seen and none of its details', () => {
+  const offline = { status: 'offline' } as const
+  assert.equal(line(offline), 'Last seen 2 days ago. Wake it, or start Legan on it again.')
+  assert.equal(line({ ...offline, pausedAt: mac.lastSeenAt }), 'Paused. Last seen 2 days ago.')
+  assert.equal(line({ ...offline, lastSeenAt: null }), 'Not connected yet')
+})
+
+test('only a computer that can take work now has the green mark', () => {
+  const mark = (changes: Partial<Computer>) => { const { tone, label } = computerMark({ ...mac, ...changes }); return `${tone} ${label}` }
+  assert.equal(mark({}), 'review Online')
+  assert.equal(mark({ pausedAt: mac.lastSeenAt }), 'neutral Paused')
+  assert.equal(mark({ status: 'offline', pausedAt: mac.lastSeenAt }), 'neutral Offline')
+  assert.equal(mark({ agents: [{ ...codex, problem: 'signed_out' }] }), 'pending Not ready')
+  assert.equal(line({ agents: [{ ...codex, problem: 'signed_out' }] }), 'macOS 16.2, Claude Code not installed, Codex not signed in')
+})
+
+test('a repository is named by its address, and a name of its own is kept beside it', () => {
+  assert.equal(repositoryName(repo('github.com/kestrel/client-portal')), 'kestrel/client-portal')
+  assert.equal(repositoryName(repo('git.kestrel.example/tools/api')), 'git.kestrel.example/tools/api')
+  assert.equal(givenName(repo('github.com/kestrel/client-portal')), null)
+  assert.equal(givenName({ key: 'github.com/kestrel/client-portal', name: 'Cổng khách hàng' }), 'Cổng khách hàng')
+})
+
+test('a repository with a problem comes first and the rest keep their order', () => {
+  assert.deepEqual(problemsFirst([repo('github.com/a/a'), repo('github.com/a/b'), repo('github.com/a/c', 'Gone.')]).map(r => r.key), ['github.com/a/c', 'github.com/a/a', 'github.com/a/b'])
+})
