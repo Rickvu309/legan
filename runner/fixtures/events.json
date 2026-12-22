@@ -247,5 +247,36 @@
    "costUsd": 0.0019319699999999999,
    "durationMs": 4436
   }
+ ],
+ "write-streaming.jsonl": [
+  {
+   "type": "started",
+   "sessionId": "2f5c10a5-9687-422f-ad75-e02dffd194bd",
+   "model": "claude-haiku-5-5"
+  },
+  {
+   "type": "step",
+   "id": "toolu_01BwT1BEkuc4hYbKw4eDvgfK",
+   "tool": "Write",
+   "label": "Writing note.md",
+   "detail": ""
+  },
+  {
+   "type": "stepDone",
+   "id": "toolu_01BwT1BEkuc4hYbKw4eDvgfK",
+   "ok": true,
+   "label": "Wrote note.md",
+   "detail": "3 lines"
+  },
+  {
+   "type": "text",
+   "text": "Đã ghi ba rủi ro vào `note.md`: tiền thuê tăng quá mức, điều khoản gia hạn bất lợi, và chi phí phát sinh ngoài tiền thuê."
+  },
+  {
+   "type": "done",
+   "text": "Đã ghi ba rủi ro vào `note.md`: tiền thuê tăng quá mức, điều khoản gia hạn bất lợi, và chi phí phát sinh ngoài tiền thuê.",
+   "costUsd": 0.0012887950000000001,
+   "durationMs": 4865
+  }
  ]
 }

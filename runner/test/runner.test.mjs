@@ -45,6 +45,18 @@ test('a claimed run writes each input at the path the server gives, sends ordere
   await eventually(() => Object.keys(home.readState().runs).length === 0, 'the state file to forget the settled runs')
 })
 
+test('a file Claude Code is still writing shows up as a step while the agent works', async t => {
+  const { backend, start } = await setup(t)
+  start()
+  const run = backend.queueRun({ prompt: '[stream] write the report', folder: 'stream-1' })
+  await backend.until(() => backend.events(run.id).some(e => e.type === 'step'), 10000, 'the step')
+  assert.deepEqual(backend.events(run.id).map(({ type, label }) => label ? [type, label] : [type]), [['started'], ['step', 'Writing report.md']])
+  assert.equal(run.status, 'running')
+  backend.askStop(run.id)
+  await backend.settled(run.id)
+  assert.deepEqual(types(backend.events(run.id)), ['started', 'step', 'stopped'])
+})
+
 test('a Codex run uses the workspace-write sandbox and names the model it was given', async t => {
   const { backend, start, dir } = await setup(t)
   start()
