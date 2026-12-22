@@ -9,7 +9,7 @@ import { repositoryName } from '../work-orders/repositories.ts'
 import type { Step } from '../work-orders/slots.ts'
 import { refusalOf } from '../work-orders/useOrderAction.ts'
 import { deliveryApi, stopDelivery } from './api.ts'
-import { isDeliveryStage } from './words.ts'
+import { failureWords, isDeliveryStage } from './words.ts'
 
 export type Delivering = { attempt: WorkAttempt; delivery: WorkDelivery | null; run: AgentRun | null }
 
@@ -63,7 +63,10 @@ export function useDelivery(order: WorkOrder, attempts: readonly WorkAttempt[], 
   if (order.stage === 'accepted') {
     return { primary: deliver('Deliver'), note: `Opens a pull request in ${repositoryName(attempt.repository)} from attempt ${attempt.n}. Legan doesn’t merge it.` }
   }
-  if (order.stage === 'delivery_failed') return { primary: deliver('Deliver again'), note: null }
+  if (order.stage === 'delivery_failed') {
+    const { act } = failureWords(delivery ?? { reason: null, error: null }, { computer: machineName, os: '', repository: attempt.repository })
+    return { primary: act === 'deliver' || act === 'either' ? deliver('Deliver again') : null, note: null }
+  }
   if (order.stage === 'delivered') {
     const { pullRequest, endedAt } = delivery ?? {}
     return {

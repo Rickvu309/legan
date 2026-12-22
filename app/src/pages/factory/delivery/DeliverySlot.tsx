@@ -35,7 +35,7 @@ function Failure({ delivery, attempt, onBuildAgain }: { delivery: WorkDelivery; 
   const { machine, machineName } = attempt.target
   const os = useStore(s => s.computers?.find(one => one.id === machine)?.os) ?? ''
   const { title, text, command, link, act } = failureWords(delivery, { computer: machineName, os, repository: delivery.repository })
-  const build = act === 'build' && onBuildAgain
+  const build = (act === 'build' || act === 'either') && onBuildAgain
   return (
     <Callout tone="error" title={title}>
       <p>{text}</p>
@@ -43,7 +43,7 @@ function Failure({ delivery, attempt, onBuildAgain }: { delivery: WorkDelivery; 
         <div className="fac-callout-acts">
           {command && <Button size="sm" icon="copy" aria-label={`Copy command: ${command}`} onClick={() => copyWithToast(command, 'Command copied')}><code className="dlv-command">{command}</code></Button>}
           {link && <Button size="sm" icon="openOut" href={link.href} target="_blank" rel="noreferrer">{link.label}</Button>}
-          {build && <Button size="sm" onClick={build}>Build again</Button>}
+          {build && <Button size="sm" kind={act === 'build' ? 'primary' : 'secondary'} onClick={build}>Build again</Button>}
         </div>
       )}
     </Callout>

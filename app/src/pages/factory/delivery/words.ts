@@ -5,7 +5,9 @@ export const isDeliveryStage = (stage: WorkOrder['stage']): boolean => stage ===
 
 export type Place = { computer: string; os: string; repository: string }
 
-export type FailureWords = { title: string; text: string; command?: string; link?: { label: string; href: string }; act: 'deliver' | 'build' }
+export type Act = 'deliver' | 'build' | 'either' | 'none'
+
+export type FailureWords = { title: string; text: string; command?: string; link?: { label: string; href: string }; act: Act }
 
 type Failure = Pick<WorkDelivery, 'reason' | 'error'>
 
@@ -29,10 +31,10 @@ const WORDS: Record<string, (place: Place, error: string | null) => FailureWords
   machine_paused: ({ computer }) => ({ title: `${computer} is paused`, text: 'The accepted work is on that computer. Resume it in Settings, Computers, then deliver again.', act: 'deliver' }),
   machine_revoked: ({ computer }) => ({ title: `${computer} was removed`, text: `The accepted work was only on that computer. Build again on another one. ${REVIEWED_AGAIN}`, act: 'build' }),
   repo_missing: ({ computer, repository }, error) => ({ title: `${computer} can’t use ${repositoryName(repository)}`, text: error || 'Add the repository there again, then deliver again.', command: 'legan repo add <path>', act: 'deliver' }),
-  pull_request_closed: (_place, error) => ({ title: `${/^Pull request #\d+/.exec(error ?? '')?.[0] ?? 'The pull request'} was closed on GitHub`, text: `Open it again there, then deliver again. Or build again. ${REVIEWED_AGAIN}`, act: 'build' }),
-  branch_moved: () => ({ title: 'Someone changed the branch on GitHub', text: `Legan won’t overwrite it. Look at the branch there, then build again. ${REVIEWED_AGAIN}`, act: 'build' }),
+  pull_request_closed: (_place, error) => ({ title: `${/^Pull request #\d+/.exec(error ?? '')?.[0] ?? 'The pull request'} was closed on GitHub`, text: `Open it again there, then deliver again. Or build again. ${REVIEWED_AGAIN}`, act: 'either' }),
+  branch_moved: () => ({ title: 'Someone changed the branch on GitHub', text: `Legan won’t overwrite it. Look at the branch there, then build again. ${REVIEWED_AGAIN}`, act: 'either' }),
   commit_missing: ({ computer }) => ({ title: `The accepted commit isn’t on ${computer} any more`, text: `Build again to make it. ${REVIEWED_AGAIN}`, act: 'build' }),
-  not_github: ({ computer, repository }) => ({ title: `${repositoryName(repository)} isn’t on GitHub`, text: `Legan opens pull requests on GitHub only. The branch is on ${computer}.`, act: 'deliver' }),
+  not_github: ({ computer, repository }) => ({ title: `${repositoryName(repository)} isn’t on GitHub`, text: `Legan opens pull requests on GitHub only. The branch is on ${computer}.`, act: 'none' }),
   github_unreachable: ({ computer }) => ({ title: `${computer} can’t reach GitHub`, text: 'Check its connection, then deliver again.', act: 'deliver' }),
   stopped: () => ({ title: 'The delivery was stopped', text: 'Deliver again, and Legan picks up what is already on GitHub.', act: 'deliver' }),
 }

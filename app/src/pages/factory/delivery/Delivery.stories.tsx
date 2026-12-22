@@ -136,6 +136,16 @@ export const Moved: Story = {
   },
 }
 
+export const ComputerRemoved: Story = {
+  ...failed('machine_revoked', '“Studio Mac” is no longer linked to Legan.'),
+  name: 'Delivery failed: the computer was removed, so delivering again is not offered',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('Studio Mac was removed')).toBeVisible()
+    await expect(canvas.queryByRole('button', { name: 'Deliver again' })).toBeNull()
+  },
+}
+
 export const Delivered: Story = {
   ...at(delivered()),
   name: 'Delivered: the link, the state GitHub gave, and the whole trace',

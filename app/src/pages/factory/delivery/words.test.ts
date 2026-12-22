@@ -27,12 +27,14 @@ test('GitHub’s own words are kept, once', () => {
 })
 
 test('work that only a new build can deliver says it is reviewed again', () => {
-  for (const reason of ['machine_revoked', 'commit_missing', 'branch_moved', 'pull_request_closed']) {
+  const acts = { machine_revoked: 'build', commit_missing: 'build', branch_moved: 'either', pull_request_closed: 'either' }
+  for (const [reason, expected] of Object.entries(acts)) {
     const { act, text } = failureWords({ reason, error: null }, place)
-    assert.equal(act, 'build')
+    assert.equal(act, expected)
     assert.match(text, /needs its own review/)
   }
   assert.equal(failureWords({ reason: 'gh_signed_out', error: null }, place).act, 'deliver')
+  assert.equal(failureWords({ reason: 'not_github', error: null }, place).act, 'none')
 })
 
 test('only a Mac is told to use brew', () => {
