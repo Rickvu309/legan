@@ -1,0 +1,5 @@
+year,basis,orders_m,gmv_usd_m,revenue_usd_m,gross_margin_pct,ebitda_usd_m,net_burn_usd_m,headcount
+2024,actual,3.1,18.6,2.42,14.0,-2.95,3.10,118
+2025,actual,7.4,41.9,5.87,19.5,-3.80,4.05,196
+2026,forecast,13.8,74.2,10.96,23.0,-2.60,3.20,240
+2027,plan,22.5,118.0,18.40,26.5,0.35,0.90,290

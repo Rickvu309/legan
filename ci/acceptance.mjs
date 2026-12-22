@@ -99,7 +99,7 @@ async function until(check, label, ms = 30_000, every = 250) {
 }
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
 const TERMINAL = ['done', 'failed', 'stopped', 'waiting_input', 'lost']
-const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_PID|CLAUDE_AGENT_SDK_|CLAUDE_EFFORT|LEGAN_)/.test(k)))
+export const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_PID|CLAUDE_AGENT_SDK_|CLAUDE_EFFORT|LEGAN_)/.test(k)))
 
 export function refuseOnlineComputers(computers) {
   const online = computers.filter(computer => computer.status === 'online').length
@@ -107,7 +107,7 @@ export function refuseOnlineComputers(computers) {
   return `This account already has ${online} computer${online === 1 ? '' : 's'} online. The run pairs its own computer, and a second runner on the same account makes steps c1, g4 and g5 fail. Stop the other runner or remove that computer in Settings, Computers, then run again.`
 }
 
-function browser(server, origin, cookie = '') {
+export function browser(server, origin, cookie = '') {
   const jar = { cookie }
   const fetchAs = async (url, init = {}) => {
     const headers = new Headers(init.headers)
