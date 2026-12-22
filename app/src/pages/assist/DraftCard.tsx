@@ -1,4 +1,5 @@
 import { useStore } from '../../lib/store.ts'
+import { readableDocuments } from './access.ts'
 import { Markdown } from './Markdown.tsx'
 import { CardHead } from './ResultCard.tsx'
 import { KIND } from './resultCard.ts'
@@ -15,7 +16,7 @@ function Growing({ draft }: { draft: ResultDraft }) {
 }
 
 export function DraftCard({ draft, documents = [], writing = false, saving = null }: { draft: ResultDraft | null; documents?: readonly string[]; writing?: boolean; saving?: string | null }) {
-  const known = useStore(s => draft && s.documents.find(d => documents.includes(d.id) && (d.kind === 'deck' ? 'deck' : 'document') === draft.kind)?.title)
+  const known = useStore(s => draft && readableDocuments(s.documents.filter(d => documents.includes(d.id)), s.session.me).find(d => (d.kind === 'deck' ? 'deck' : 'document') === draft.kind)?.title)
   const line = draft ? [KIND[draft.kind].label, saving ?? (writing ? draftSize(draft) : 'Draft')].filter((x): x is string => Boolean(x)) : []
   return (
     <div className={'ses-doc is-card' + (saving ? ' is-saving' : ' is-writing')}>

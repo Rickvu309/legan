@@ -441,7 +441,7 @@ export const WorkHomeComputer: Story = {
   name: 'Work home, this computer',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
-    const chip = c.getByRole('button', { name: 'Computer: Tuấn’s MacBook Pro' })
+    const chip = c.getByRole('button', { name: 'Computer: Your computer' })
     await expect(chip).not.toHaveAttribute('aria-pressed')
     await expect(c.getByRole('radio', { name: 'Chat' })).toBeChecked()
     await userEvent.click(chip)
@@ -456,7 +456,7 @@ export const WorkHomeDestinations: Story = {
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
     await expect(c.queryByRole('button', { name: 'More destinations' })).toBeNull()
-    await userEvent.click(c.getByRole('button', { name: 'Computer: Tuấn’s MacBook Pro' }))
+    await userEvent.click(c.getByRole('button', { name: 'Computer: Your computer' }))
     const menu = within(await screen.findByRole('menu', { name: 'Computer' }))
     await expect(menu.getByRole('menuitemradio', { name: 'Tuấn’s MacBook Pro' })).toHaveAttribute('aria-checked', 'true')
     await waitFor(() => expect(menu.getByRole('menuitem', { name: 'Add computer…' })).toBeVisible())
@@ -862,9 +862,9 @@ export const WorkHomeAgentsChecking: Story = {
     const c = await home(canvasElement)
     const checking = await c.findByRole('button', { name: 'Model: checking agents' })
     await expect(checking).toBeEnabled()
-    await expect(c.getByRole('button', { name: 'Computer: Studio Mac, checking' })).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Computer: Your computer, checking' })).toBeVisible()
     await userEvent.click(checking)
-    await waitFor(() => expect(within(screen.getByRole('menu', { name: 'Model' })).getByText('Checking Claude Code and Codex on “Studio Mac”…')).toBeVisible())
+    await waitFor(() => expect(within(screen.getByRole('menu', { name: 'Model' })).getByText('Checking what is ready on your computer…')).toBeVisible())
     await userEvent.keyboard('{Escape}')
     const project = c.getByRole('button', { name: /^Project/ })
     const left = leftOf(project)
@@ -881,7 +881,7 @@ export const WorkHomeNoAgentReady: Story = {
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'Model: no agent ready' }))
-    await waitFor(() => expect(within(screen.getByRole('menu', { name: 'Model' })).getByText('No agent is ready on “Studio Mac”.')).toBeVisible())
+    await waitFor(() => expect(within(screen.getByRole('menu', { name: 'Model' })).getByText('Legan can’t work on this computer yet.')).toBeVisible())
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Set up an agent…' }))
     await waitFor(() => expect(screen.getByRole('dialog', { name: 'Add computer' })).toBeVisible())
     await expect(getRoute().path).toBe('/workbench')
@@ -996,7 +996,7 @@ export const WorkHomeDockSameChips: Story = {
     await waitFor(() => expect(c.getByRole('button', { name: 'Add computer' })).toBeVisible())
     await expect(await read()).toEqual(online)
     update({ computers: [{ ...STUDIO, status: 'offline' }] })
-    await waitFor(() => expect(c.getByRole('button', { name: /^Computer: Studio Mac, offline/ })).toBeVisible())
+    await waitFor(() => expect(c.getByRole('button', { name: /^Computer: Your computer, offline/ })).toBeVisible())
     await expect(await read()).toEqual(online)
   },
 }
@@ -1011,7 +1011,7 @@ export const WorkHomeNoOneItemMenu: Story = {
     const c = await home(canvasElement)
     await expect(c.queryByRole('button', { name: 'More destinations' })).toBeNull()
     update({ computers: [STUDIO] })
-    const chip = await c.findByRole('button', { name: /^Computer: Studio Mac/ })
+    const chip = await c.findByRole('button', { name: /^Computer: Your computer/ })
     await expect(rowMenus(canvasElement)).toEqual([chip])
     await userEvent.click(chip)
     await waitFor(() => expect(menuItems().length).toBeGreaterThanOrEqual(2))
@@ -1156,7 +1156,7 @@ export const WorkHomeOneOnline: Story = {
   name: 'Work home, one computer online',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
-    const chip = c.getByRole('button', { name: 'Computer: Studio Mac' })
+    const chip = c.getByRole('button', { name: 'Computer: Your computer' })
     await expect(chip.querySelector('.as-computer-dot')).toBeNull()
     await expect(c.getByRole('radio', { name: 'Chat' })).toBeChecked()
     await expect(c.getByRole('button', { name: 'Start chat' })).not.toHaveAccessibleDescription()
@@ -1204,17 +1204,50 @@ export const WorkHomeNoComputerChip: Story = {
   },
 }
 
+export const WorkHomeRecentResults: Story = {
+  ...page('/workbench', { setup: () => update(s => {
+    const [first, second] = s.documents
+    const made = (id: string, document: string, ended: string) => ({ ...s.agentSessions[0]!, id, document, documents: [document], activities: [], runs: [{ id: 'run-' + id, state: 'done' as const, agent: 'claude' as const, startedAt: ended, endedAt: ended }] })
+    return { agentSessions: [made('story-old', first!.id, '2026-11-01T09:00:00.000Z'), made('story-new', second!.id, '2026-11-02T09:00:00.000Z')] }
+  }) }),
+  name: 'Work home, recent results under the ask box',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    const [first, second] = getState().documents
+    const shelf = within(c.getByRole('region', { name: 'Recent results' }))
+    const rows = shelf.getAllByRole('link')
+    await expect(rows.map(row => row.querySelector('.as-shelf-name')!.textContent)).toEqual([second!.title, first!.title])
+    await expect(rows[0]).toHaveAttribute('href', expect.stringContaining('/workbench/story-new'))
+    await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'x')
+    await waitFor(() => expect(c.queryByRole('region', { name: 'Recent results' })).toBeNull())
+  },
+}
+
+export const WorkHomeStarts: Story = {
+  ...page('/workbench', { setup: () => update({ agentSessions: [], runs: [] }) }),
+  name: 'Work home, a new workspace starts from a deliverable',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await userEvent.click(within(c.getByRole('region', { name: 'Start with' })).getByRole('button', { name: 'Review a contract' }))
+    const box = c.getByRole('textbox', { name: 'Message Legan' })
+    await expect((box as HTMLTextAreaElement).value).toMatch(/^Review the contract I attach\..*My client is $/)
+    await expect(getState().agentSessions).toHaveLength(0)
+    await expect(c.getByRole('heading', { level: 1, name: 'What do you need done?' })).toBeVisible()
+    await waitFor(() => expect(box).toHaveFocus())
+  },
+}
+
 export const WorkHomeOneOffline: Story = {
   ...page('/workbench', { setup: () => update({ computers: [THINKPAD] }) }),
   name: 'Work home, one computer offline',
   decorators: withPairing,
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
-    const chip = c.getByRole('button', { name: 'Computer: ThinkPad, offline' })
+    const chip = c.getByRole('button', { name: 'Computer: Your computer, offline' })
     await expect(chip.querySelector('.as-computer-dot')).toHaveAttribute('data-state', 'offline')
     await pickMode(c, 'Code')
     await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Sort the filing checklist')
-    await expect(c.getByRole('button', { name: 'Start coding' })).toHaveAccessibleDescription('“ThinkPad” is offline. Wake it, or start Legan on it again.')
+    await expect(c.getByRole('button', { name: 'Start coding' })).toHaveAccessibleDescription('Your computer is offline. Wake it, or start Legan on it again.')
     await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(getRoute().path).toBe('/settings/agents/computer'))
     await expect(screen.queryByRole('dialog', { name: 'Add computer' })).toBeNull()
@@ -1267,7 +1300,7 @@ export const WorkHomeIssueTab: Story = {
     const c = await home(canvasElement)
     const form = within(await c.findByRole('group', { name: 'New issue' }))
     await expect(form.getByRole('textbox', { name: 'Issue title' })).toHaveFocus()
-    await expect(c.getByRole('button', { name: 'Computer: Studio Mac' })).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Computer: Your computer' })).toBeVisible()
   },
 }
 
@@ -1328,28 +1361,31 @@ const composerTopHolds = async (canvasElement: HTMLElement) => {
   const top = composer.getBoundingClientRect().top - hero.getBoundingClientRect().top + hero.scrollTop
   await expect(Math.abs(top - expected)).toBeLessThanOrEqual(1)
 }
-const nothingAbove = async (canvasElement: HTMLElement) => {
+const greetingAbove = async (canvasElement: HTMLElement) => {
   const row = (await within(canvasElement).findByRole('radiogroup', { name: 'Mode' })).getBoundingClientRect()
   const hero = canvasElement.querySelector('.as-hero')!
+  const greeting = hero.querySelector('.as-greeting')!
   const above = [...hero.querySelectorAll('*')].filter(el => {
     const box = el.getBoundingClientRect()
-    return box.width > 0 && box.height > 0 && box.top < row.top - 1 && !el.contains(canvasElement.querySelector('.as-hero-composer'))
+    return box.width > 0 && box.height > 0 && box.top < row.top - 1 && !greeting.contains(el) && !el.contains(canvasElement.querySelector('.as-hero-composer'))
   })
-  await expect(above.map(el => (el as SVGElement).className.baseVal ?? el.className)).toEqual([])
+  await expect(above.map(el => (el as SVGElement).className.baseVal ?? el.className), 'only the greeting sits above the composer').toEqual([])
+  await waitFor(() => expect(getComputedStyle(greeting).opacity, 'the mark is solid, not a faint ring').toBe('1'))
+  await expect(greeting.getBoundingClientRect().bottom).toBeLessThanOrEqual(row.top)
 }
-export const WorkHomeNoMark: Story = {
+export const WorkHomeGreeting: Story = {
   ...page('/workbench'),
-  name: 'Work home, nothing above the composer',
+  name: 'Work home, only the greeting above the composer, which keeps its place',
   play: async ({ canvasElement }) => {
     await home(canvasElement)
-    await nothingAbove(canvasElement)
+    await greetingAbove(canvasElement)
     await composerTopHolds(canvasElement)
     const was = canvasElement.style.width
     canvasElement.style.width = '768px'
     await frames()
     try {
       await expect(canvasElement.querySelector('.as-hero')!.getBoundingClientRect().right).toBeLessThanOrEqual(769)
-      await nothingAbove(canvasElement)
+      await greetingAbove(canvasElement)
       await composerTopHolds(canvasElement)
     } finally { canvasElement.style.width = was }
   },
@@ -1403,10 +1439,12 @@ export const WorkHomeAddComputerAt360: Story = chipAt(360)
 export const WorkHomeAddComputerAt390: Story = chipAt(390)
 export const WorkHomeAddComputerAt420: Story = chipAt(420)
 
+const computersNamed = (name: string) => () => update(s => ({ computers: [{ ...STUDIO, name }, THINKPAD], computer: { ...s.computer, machine: STUDIO.id } }))
+
 const LONG_COMPUTER = 'Studio Mac mini in the back office'
 
 export const WorkHomeLongComputerName = {
-  ...page('/workbench', { setup: () => update(s => ({ computer: { ...s.computer, name: LONG_COMPUTER }, ...(s.computers && { computers: s.computers.map(c => ({ ...c, name: LONG_COMPUTER })) }) })) }),
+  ...page('/workbench', { setup: computersNamed(LONG_COMPUTER) }),
   name: 'Work home, a long computer name, still',
 }
 
@@ -1484,7 +1522,7 @@ export const WorkHomeAddComputerUnfoldsWhereItFits: Story = {
 }
 
 const SHORT_COMPUTER = 'Mac mini'
-const computerNamed = (name: string) => page('/workbench', { setup: () => update(s => ({ computer: { ...s.computer, name }, ...(s.computers && { computers: s.computers.map(c => ({ ...c, name })) }) })) })
+const computerNamed = (name: string) => page('/workbench', { setup: computersNamed(name) })
 export const WorkHomeShortComputerName: Story = { ...computerNamed(SHORT_COMPUTER), name: 'Work home, a short computer name, still' }
 
 const tabsOf = (root: ParentNode) => root.querySelector<HTMLElement>('.as-hero-composer .composer-modes')!

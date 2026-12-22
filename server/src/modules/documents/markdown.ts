@@ -5,7 +5,7 @@ import { gfmTaskListItemFromMarkdown } from 'mdast-util-gfm-task-list-item'
 import { gfmStrikethrough } from 'micromark-extension-gfm-strikethrough'
 import { gfmTable } from 'micromark-extension-gfm-table'
 import { gfmTaskListItem } from 'micromark-extension-gfm-task-list-item'
-import { blockRuns, hrefOfAttrs, inlineFields, markOfTag, MARK_ORDER, nfc, pushRun, safeHref, textOf, withoutControls, type Mark, type Run } from './inline.ts'
+import { blockRuns, hrefOfAttrs, inlineFields, markOfTag, MARK_ORDER, nfc, pushRun, safeHref, tableFields, tableRuns, textOf, withoutControls, type Mark, type Run } from './inline.ts'
 import { LIMITS, problem, problemsOf, type Block, type DocumentBody, type Result } from './model.ts'
 import { DocumentBodySchema } from './schemas.ts'
 
@@ -78,7 +78,7 @@ function guard(markdown: string): string | null {
 type Walk = { src: string; defs: Map<string, string>; out: Draft[] }
 type HtmlFrame = { tag: string; mark: Mark | null; href?: string }
 
-function phrasing(nodes: PhrasingContent[], walk: Walk, plain = false): Run[] {
+function phrasing(nodes: PhrasingContent[], walk: Walk): Run[] {
   const runs: Run[] = []
   const html: HtmlFrame[] = []
   const visit = (node: PhrasingContent, marks: Omit<Run, 'text'>) => {
@@ -88,7 +88,7 @@ function phrasing(nodes: PhrasingContent[], walk: Walk, plain = false): Run[] {
         if (f.mark === 'href') { if (f.href) m.href = f.href }
         else if (f.mark) m[f.mark] = 1
       }
-      return plain ? {} : m
+      return m
     }
     switch (node.type) {
       case 'text': pushRun(runs, node.value.replace(/[ \t]*\n[ \t]*/g, ' '), withHtml()); return
@@ -152,10 +152,10 @@ function legan(node: Paragraph): Draft | null {
   }
 }
 
-function tableRows(node: Table, walk: Walk): string[][] {
-  const rows = node.children.map(row => row.children.map(cell => textOf(phrasing(cell.children, walk, true))))
+function tableCells(node: Table, walk: Walk): Run[][][] {
+  const rows = node.children.map(row => row.children.map(cell => phrasing(cell.children, walk)))
   const width = Math.max(1, rows[0]?.length ?? 1)
-  return rows.map(r => [...r.slice(0, width), ...Array<string>(Math.max(0, width - r.length)).fill('')])
+  return rows.map(r => Array.from({ length: width }, (_, c) => r[c] ?? []))
 }
 
 type As = { type: 'quote' | 'callout' } | null
@@ -181,7 +181,7 @@ function flow(node: RootContent | BlockContent, walk: Walk, as: As) {
       return
     }
     case 'code': push({ type: 'code', text: node.value }); return
-    case 'table': push({ type: 'table', rows: tableRows(node, walk) }); return
+    case 'table': push({ type: 'table', ...tableFields(tableCells(node, walk)) }); return
     case 'blockquote': {
       if (!node.children.length) { push({ type: as?.type ?? 'quote', text: '' }); return }
       let kind: As = as ?? { type: 'quote' }
@@ -231,6 +231,10 @@ function flow(node: RootContent | BlockContent, walk: Walk, as: As) {
   }
 }
 
+function withoutCellMarks(draft: Draft): Draft {
+  return draft.type === 'table' ? { type: 'table', rows: draft.rows } : draft
+}
+
 function contentKey(b: Block | Draft): string {
   const { id: _id, by: _by, ...rest } = b as Block
   return JSON.stringify(canonical(rest as Draft))
@@ -260,7 +264,9 @@ export function markdownToBlocks(markdown: string, options: MarkdownToBlocksOpti
     while (taken.has(candidate)) candidate = `md${++seq}`
     return candidate
   })
-  const blocks = walk.out.map(draft => {
+  const formatsCells = previous.some(b => b.type === 'table' && b.cellHtml)
+  const drafts = formatsCells ? walk.out : walk.out.map(withoutCellMarks)
+  const blocks = drafts.map(draft => {
     const match = pool.get(contentKey(draft))?.shift()
     if (match) return { id: match.id, ...draft, ...(match.by !== undefined ? { by: match.by } : {}) } as Block
     const id = fresh()
@@ -274,7 +280,7 @@ export function markdownToBlocks(markdown: string, options: MarkdownToBlocksOpti
 function canonical(b: Draft): Draft {
   switch (b.type) {
     case 'code': return { type: 'code', text: b.text }
-    case 'table': return { type: 'table', rows: b.rows }
+    case 'table': return { type: 'table', ...tableFields(tableRuns(b)) }
     case 'issue': case 'doc': return { type: b.type, ref: b.ref }
     case 'h': return { type: 'h', ...(b.level === 1 || b.level === 3 ? { level: b.level } : {}), ...inlineFields(blockRuns(b)) }
     case 'check': return { type: 'check', done: b.done, ...inlineFields(blockRuns(b)) }
@@ -365,9 +371,7 @@ function inlineHtml(runs: Run[]): string {
   return out
 }
 
-function tableCell(text: string): string {
-  return splitBreaks(text, { start: true, end: true }, escapeText)
-}
+const tableCell = (markdown: string) => markdown.replace(/(?<!\\)\|/g, '\\|')
 
 function serialize(b: Draft, number: number, inline: (runs: Run[]) => string): string {
   const content = (x: { text: string; html?: string | undefined }) => inline(blockRuns(x))
@@ -390,8 +394,8 @@ function serialize(b: Draft, number: number, inline: (runs: Run[]) => string): s
       return `${fence}\n${text}${text ? '\n' : ''}${fence}`
     }
     case 'table': {
-      const [head = [], ...body] = b.rows
-      const line = (row: string[]) => `| ${row.map(tableCell).join(' | ')} |`
+      const [head = [], ...body] = tableRuns(b)
+      const line = (row: Run[][]) => `| ${row.map(runs => tableCell(inline(runs))).join(' | ')} |`
       return [line(head), `|${head.map(() => ' --- ').join('|')}|`, ...body.map(line)].join('\n')
     }
     case 'issue': case 'doc':
@@ -406,16 +410,19 @@ function roundTrips(md: string, want: Draft): boolean {
   return walk.out.length === 1 && JSON.stringify(canonical(walk.out[0] as Draft)) === JSON.stringify(want)
 }
 
-function cleanText<T extends { text: string; html?: string | undefined }>(b: T): T {
-  const runs = blockRuns(b).map(r => ({ ...r, text: withoutControls(r.text.replace(/\r\n?/g, '\n')) }))
+function cleanRuns(runs: Run[]): Run[] {
   const merged: Run[] = []
-  for (const r of runs) pushRun(merged, r.text, r)
+  for (const r of runs) pushRun(merged, withoutControls(r.text.replace(/\r\n?/g, '\n')), r)
+  return merged
+}
+
+function cleanText<T extends { text: string; html?: string | undefined }>(b: T): T {
   const { html: _html, ...rest } = b
-  return { ...rest, ...inlineFields(merged) } as T
+  return { ...rest, ...inlineFields(cleanRuns(blockRuns(b))) } as T
 }
 
 function cleanDraft(b: Draft): Draft {
-  if (b.type === 'table') return { ...b, rows: b.rows.map(row => row.map(c => withoutControls(c.replace(/\r\n?/g, '\n')))) }
+  if (b.type === 'table') return { type: 'table', ...tableFields(tableRuns(b).map(row => row.map(cleanRuns))) }
   if (b.type === 'issue' || b.type === 'doc' || b.type === 'code') return b
   return cleanText(b)
 }
