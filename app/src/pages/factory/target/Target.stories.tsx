@@ -106,7 +106,7 @@ export const NothingChosen: Story = {
     await userEvent.click(c.getByRole('button', { name: /Computer/ }))
     const menu = within(await screen.findByRole('menu', { name: 'Computer' }))
     await waitFor(() => expect(menu.getByText('Can’t be used')).toBeVisible())
-    await expect(menu.getByText('Runs Windows, and builds need macOS or Linux.')).toBeVisible()
+    await waitFor(() => expect(menu.getByText('Runs Windows, and builds need macOS or Linux.')).toBeVisible())
     await userEvent.click(menu.getByText('Studio Mac'))
     await expect(await c.findByText('Build needs an account.')).toBeVisible()
     await expect(getState().workOrders?.[0]?.target).toBeNull()
