@@ -477,6 +477,92 @@ test('a requeued run whose computer comes back with the finished work takes the 
   assert.deepEqual([done?.state, done?.text, done?.files.map(f => f.path)], ['done', 'Xong.', ['report.md']])
 })
 
+test('the run record says a claimed run is unconfirmed until its computer’s first report, and only a report with something to show updates the session, once', async () => {
+  const s = await setup()
+  const first: [events: unknown[], sessionUpdates: number][] = [
+    [[], 0],
+    [[{ seq: 1, type: 'text', text: 'Xin chào' }], 0],
+    [[{ seq: 1, type: 'started' }], 1],
+    [[{ seq: 1, type: 'started' }, { seq: 2, type: 'step', id: 's1', tool: 'Read', label: 'Read brief.md', detail: '' }], 1],
+  ]
+  for (const [events, sessionUpdates] of first) {
+    const { accountId, token, run, spec } = await claimedRun(s)
+    const shown = async () => { const data = await s.record(accountId, 'agentRuns', run.id); return [data?.['state'], data?.['unconfirmed']] }
+    const since = async () => (await s.changes(accountId)).at(-1)?.seq ?? 0
+    const updates = async (seq: number) => {
+      const changed = (await s.changes(accountId)).filter(c => c.seq > seq)
+      return ['agentRuns', 'agentSessions'].map(collection => changed.filter(c => c.collection === collection).length)
+    }
+    assert.deepEqual(await shown(), ['running', true])
+    const claimed = await since()
+    assert.equal((await s.report(token, run.id, spec.leaseToken, events)).status, 200)
+    assert.deepEqual(await updates(claimed), [1, sessionUpdates], JSON.stringify(events))
+    assert.deepEqual(await shown(), ['running', undefined])
+    const confirmed = await since()
+    assert.equal((await s.report(token, run.id, spec.leaseToken, [])).status, 200)
+    assert.deepEqual(await updates(confirmed), [0, 0])
+  }
+})
+
+test('a confirmed run given out again is unconfirmed again until the next report', async () => {
+  const s = await setup()
+  const { accountId, token, run, spec } = await claimedRun(s)
+  const unconfirmed = async () => (await s.record(accountId, 'agentRuns', run.id))?.['unconfirmed']
+  await s.report(token, run.id, spec.leaseToken, [])
+  assert.equal(await unconfirmed(), undefined)
+  s.platform.clock.advance(1000)
+  const [again] = await s.claim(token)
+  assert.equal(await unconfirmed(), true)
+  await s.report(token, run.id, again?.leaseToken ?? '', [])
+  assert.equal(await unconfirmed(), undefined)
+})
+
+const sweepReasons = async (s: Setup) => { for (let i = 0; i < 5; i++) await s.runs.sweep() }
+
+test('a queued run its computer still holds says why it waits once that computer has listed it for 40 seconds without a report, and a report clears it', async () => {
+  const s = await setup()
+  const { accountId, token, run, spec } = await requeuedRun(s)
+  const why = async () => {
+    const got = await s.runs.get(accountId, run.id)
+    return [got?.state, got?.queuedCause, got?.queuedReason]
+  }
+  await s.poll(token, [run.id])
+  await sweepReasons(s)
+  assert.deepEqual(await why(), ['queued', null, null])
+  s.platform.clock.advance(25_000)
+  await s.poll(token, [run.id])
+  assert.deepEqual(await why(), ['queued', null, null])
+  s.platform.clock.advance(20_000)
+  await s.poll(token, [run.id])
+  const held = ['queued', 'still_held', '“Laptop” took this work but hasn’t reported back. Stop it, then send it again.']
+  assert.deepEqual(await why(), held)
+  assert.equal((await s.record(accountId, 'agentRuns', run.id))?.['queuedCause'], 'still_held')
+  await sweepReasons(s)
+  assert.deepEqual(await why(), held)
+
+  assert.equal((await s.report(token, run.id, spec.leaseToken, [])).status, 200)
+  assert.deepEqual(await why(), ['running', null, null])
+})
+
+test('a held run says its computer is offline while it is, and stopping it lets the work be sent again', async () => {
+  const s = await setup()
+  const { accountId, token, run } = await requeuedRun(s)
+  await s.poll(token, [run.id])
+  s.platform.clock.advance(41_000)
+  await s.poll(token, [run.id])
+  assert.equal((await s.runs.get(accountId, run.id))?.queuedCause, 'still_held')
+  s.platform.clock.advance(120_000)
+  await sweepReasons(s)
+  assert.equal((await s.runs.get(accountId, run.id))?.queuedCause, 'all_offline')
+  await s.poll(token, [run.id])
+  await sweepReasons(s)
+  await s.poll(token, [run.id])
+  assert.equal((await s.runs.get(accountId, run.id))?.queuedCause, 'still_held')
+  await assert.rejects(s.start(accountId, { sessionId: run.sessionId }), { code: 'session_busy' })
+  assert.equal((await s.runs.stop(accountId, run.id))?.state, 'stopped')
+  assert.equal((await s.start(accountId, { sessionId: run.sessionId })).state, 'queued')
+})
+
 test('once another computer has taken a requeued run, the first one is refused and cannot take it back', async () => {
   const s = await setup()
   const { accountId, token, run, spec } = await requeuedRun(s)
