@@ -206,6 +206,7 @@ test('a question ends the run, and the answer resumes the same agent session', a
 test('events cut off by a dropped connection are sent again with the same seqs, never lost or doubled', async t => {
   const { backend, start } = await setup(t)
   start({ heartbeatMs: 60000 })
+  backend.dropEvents('none')
   backend.dropEvents('after')
   backend.dropEvents('before')
   const run = backend.queueRun({ prompt: 'write a note', folder: 'drop-1' })
@@ -282,7 +283,7 @@ test('the last events go out as soon as the run ends, without waiting for the ba
   await backend.settled(run.id, 10000)
   assert.ok(Date.now() - queued < 10000)
   assert.deepEqual(types(backend.events(run.id)), ['started', 'step', 'stepDone', 'step', 'stepDone', 'text', 'done'])
-  assert.ok(run.posts <= 2, `a short run took ${run.posts} posts: the streamed events when the agent ended, then done`)
+  assert.ok(run.posts <= 3, `a short run took ${run.posts} posts: the confirm on claim, the streamed events when the agent ended, then done`)
 })
 
 test('input files come down and result files go up a few at a time, and done lists the files in order', async t => {
