@@ -191,7 +191,7 @@ test('a question ends the run, and the answer resumes the same agent session', a
 
 test('events cut off by a dropped connection are sent again with the same seqs, never lost or doubled', async t => {
   const { backend, start } = await setup(t)
-  start()
+  start({ heartbeatMs: 60000 })
   backend.dropEvents('after')
   backend.dropEvents('before')
   const run = backend.queueRun({ prompt: 'write a note', folder: 'drop-1' })
