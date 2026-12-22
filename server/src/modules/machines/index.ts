@@ -20,6 +20,7 @@ export type RunSpec = {
   resumeSessionId?: string
   folder: string
   inputs: Array<{ fileId: FileId; path: string; sha256?: string; size?: number }>
+  streams: Array<'textDelta' | 'writeDelta'>
 }
 
 export type RunnerCommand = { type: 'run'; run: RunSpec } | { type: 'stop'; runId: RunId }

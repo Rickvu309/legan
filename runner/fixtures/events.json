@@ -324,6 +324,58 @@
    "durationMs": 4436
   }
  ],
+ "write-escapes.jsonl": [
+  {
+   "type": "started",
+   "sessionId": "dbb9e467-4b57-418c-b201-fdca21f89bc5",
+   "model": "claude-haiku-5-5"
+  },
+  {
+   "type": "step",
+   "id": "toolu_01CNKHv9Y1DrFLEL5zA8gvKv",
+   "tool": "Write",
+   "label": "Writing snippet.md",
+   "detail": ""
+  },
+  {
+   "type": "writeDelta",
+   "id": "toolu_01CNKHv9Y1DrFLEL5zA8gvKv",
+   "text": "# Snipp"
+  },
+  {
+   "type": "writeDelta",
+   "id": "toolu_01CNKHv9Y1DrFLEL5zA8gvKv",
+   "text": "et Sample\n\nThis line includes a \"double quoted\" phrase, a Windows path C:\\\\Users\\\\demo, and an emoji 🚀.\n\n```javascript\n// Match a Windows-style path segment and build a message with a template string\nconst pathPattern = /^C:\\\\Users\\\\([^\\\\]+)\\\\?(.*)$/;\nconst input = \"C:\\\\Users\\\\demo\\\\Documents\";\nconst match = input.match(pathPattern);\n\nif (match) {\n  const [, user, rest] = match;\n  console.log(`User: ${user}`);\n  console.log(`Remainder: ${rest || \"(none)\"}`);\n}\n```\n"
+  },
+  {
+   "type": "stepDone",
+   "id": "toolu_01CNKHv9Y1DrFLEL5zA8gvKv",
+   "ok": true,
+   "label": "Wrote snippet.md",
+   "detail": "16 lines"
+  },
+  {
+   "type": "textDelta",
+   "id": "text-1",
+   "text": "I wrote `snippet"
+  },
+  {
+   "type": "textDelta",
+   "id": "text-1",
+   "text": ".md` in `` with a heading, a sentence containing a quoted phrase, the path `C:\\\\Users\\\\demo`, and a 🚀 emoji. It also has a roughly 10-line JavaScript block that uses a backslash-heavy regex to parse a Windows path and a template string to print the result."
+  },
+  {
+   "type": "text",
+   "id": "text-1",
+   "text": "I wrote `snippet.md` in `` with a heading, a sentence containing a quoted phrase, the path `C:\\\\Users\\\\demo`, and a 🚀 emoji. It also has a roughly 10-line JavaScript block that uses a backslash-heavy regex to parse a Windows path and a template string to print the result."
+  },
+  {
+   "type": "done",
+   "text": "I wrote `snippet.md` in `` with a heading, a sentence containing a quoted phrase, the path `C:\\\\Users\\\\demo`, and a 🚀 emoji. It also has a roughly 10-line JavaScript block that uses a backslash-heavy regex to parse a Windows path and a template string to print the result.",
+   "costUsd": 0.001045795,
+   "durationMs": 5390
+  }
+ ],
  "write-streaming.jsonl": [
   {
    "type": "started",
@@ -338,6 +390,16 @@
    "detail": ""
   },
   {
+   "type": "writeDelta",
+   "id": "toolu_01BwT1BEkuc4hYbKw4eDvgfK",
+   "text": "- T"
+  },
+  {
+   "type": "writeDelta",
+   "id": "toolu_01BwT1BEkuc4hYbKw4eDvgfK",
+   "text": "iền thuê tăng vượt mặt bằng thị trường hoặc không có giới hạn mức tăng trong thời gian gia hạn.\n- Điều khoản gia hạn bất lợi, như gia hạn tự động, không có quyền chấm dứt sớm hoặc mức phạt vi phạm quá cao.\n- Chi phí phát sinh ngoài tiền thuê, như phí dịch vụ, phí quản lý tòa nhà và chi phí hoàn trả mặt bằng khi kết thúc.\n"
+  },
+  {
    "type": "stepDone",
    "id": "toolu_01BwT1BEkuc4hYbKw4eDvgfK",
    "ok": true,
@@ -345,7 +407,18 @@
    "detail": "3 lines"
   },
   {
+   "type": "textDelta",
+   "id": "text-1",
+   "text": "Đã "
+  },
+  {
+   "type": "textDelta",
+   "id": "text-1",
+   "text": "ghi ba rủi ro vào `note.md`: tiền thuê tăng quá mức, điều khoản gia hạn bất lợi, và chi phí phát sinh ngoài tiền thuê."
+  },
+  {
    "type": "text",
+   "id": "text-1",
    "text": "Đã ghi ba rủi ro vào `note.md`: tiền thuê tăng quá mức, điều khoản gia hạn bất lợi, và chi phí phát sinh ngoài tiền thuê."
   },
   {
