@@ -23,6 +23,13 @@ export type DraftPage = {
 
 const PREFIX = 'legan.drafts.'
 const LIMIT = 50
+const UNSENT = /^start:|:unsent$/
+
+function newest(map: Data): Data {
+  const entries = Object.entries(map)
+  let extra = entries.filter(([id]) => !UNSENT.test(id)).length - LIMIT
+  return Object.fromEntries(entries.filter(([id]) => UNSENT.test(id) || extra-- <= 0))
+}
 
 const VALID: Record<Slice, (v: unknown) => boolean> = {
   issueDrafts: v => isData(v) && typeof v['title'] === 'string' && typeof v['description'] === 'string' && Array.isArray(v['links']) && Array.isArray(v['subs']),
@@ -86,7 +93,7 @@ export function keepDrafts({ store, storage, account, delay = 300, timers = TIME
         if (VALID[slice](last[slice][id])) next[id] = last[slice][id]
       }
       dirty[slice].clear()
-      stored[slice] = Object.fromEntries(Object.entries(next).slice(-LIMIT))
+      stored[slice] = newest(next)
     }
     write(storage, key, stored)
   }

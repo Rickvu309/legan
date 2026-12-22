@@ -125,6 +125,52 @@ export const Growing: Story = {
   },
 }
 
+let title = false
+const { slides } = paintedSample
+const reworded: PaintedDeck = { ...paintedSample, rev: 2, slides: [{ ...slides[0]!, html: slides[0]!.html.replace('board update', 'board review') }, ...slides.slice(1)] }
+const editable = (name: string) => deckRun(name, 'done', id => ({ [`/documents/${id}/slides`]: () => ({ body: title ? reworded : paintedSample }) }))
+const editByHand = async (id: string, card: HTMLElement) => {
+  title = false
+  await waitFor(() => expect(slidesIn(card)).toHaveLength(4))
+  title = true
+  update(s => ({
+    documents: s.documents.map(d => (d.id === id ? { ...d, design: { format: 'airdesign-1', fold: { edited: true } } } : d)),
+    documentVersions: [paintedVersion(id, 2, { reason: 'saved', by: s.session.me, run: null }), ...s.documentVersions!],
+  }))
+  await waitFor(() => expect(card).toHaveTextContent(/Deck.*Created.*Version 1.*Edited to version 2/))
+}
+
+const edited = editable('deck-card-edited')
+
+export const Edited: Story = {
+  ...edited.story,
+  name: 'Deck card keeps its slides after a person edits one, and names the version it shows',
+  play: async ({ canvasElement }) => {
+    const card = await cardOf(canvasElement)
+    await waitFor(() => expect(slidesIn(card)).toHaveLength(4))
+    const height = card.getBoundingClientRect().height
+    await editByHand(edited.id, card)
+    await waitFor(() => expect(textIn(slidesIn(card)[0]!)).toContain('board review'))
+    await expect(slidesIn(card)).toHaveLength(4)
+    await expect(within(card).getByRole('button', { name: /^Export / })).toBeVisible()
+    if (card.clientWidth > 560) await expect(Math.abs(card.getBoundingClientRect().height - height)).toBeLessThanOrEqual(1)
+  },
+}
+
+const replaced = editable('deck-card-replaced')
+
+export const Replaced: Story = {
+  ...replaced.story,
+  name: 'Deck card gives its slides up when Legan makes a newer version',
+  play: async ({ canvasElement }) => {
+    const card = await cardOf(canvasElement)
+    await editByHand(replaced.id, card)
+    update(s => ({ documentVersions: [paintedVersion(replaced.id, 3, { run: 'another-run' }), ...s.documentVersions!] }))
+    await waitFor(() => expect(slidesIn(card)).toHaveLength(0))
+    await expect(card).not.toHaveTextContent(/Edited to/)
+  },
+}
+
 let cut = true
 const retried = deckRun('deck-card-retried', 'running', (_id, run) => ({
   [`/decks/runs/${run}`]: () => (cut ? { status: 503, body: { error: { code: 'unavailable', message: 'Busy' } } } : { body: built(2, 4) }),

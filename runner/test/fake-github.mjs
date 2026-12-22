@@ -1,0 +1,78 @@
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fakeAgent } from './fake-agents.mjs'
+
+export const REPOSITORY = 'github.com/acme/app'
+
+const GH = `const fs = require('node:fs')
+const { execFileSync } = require('node:child_process')
+const [statePath, bare] = STATE
+const args = process.argv.slice(2)
+const state = JSON.parse(fs.readFileSync(statePath, 'utf8'))
+const save = () => fs.writeFileSync(statePath, JSON.stringify(state))
+const flag = name => args[args.indexOf(name) + 1]
+const git = (...a) => execFileSync('git', ['--git-dir', bare, ...a], { encoding: 'utf8' }).trim()
+const fail = (code, text) => { process.stderr.write(text + '\\n'); process.exit(code) }
+const show = pr => {
+  if (pr.state === 'OPEN') try { pr.headRefOid = git('rev-parse', 'refs/heads/' + pr.headRefName); git('update-ref', 'refs/pull/' + pr.number + '/head', pr.headRefOid) } catch {}
+  return pr
+}
+state.calls.push(args)
+save()
+const [, verb] = args
+const trouble = state.trouble[verb]
+if (state.trouble.all) fail(...state.trouble.all)
+if (trouble && trouble.when !== 'after') fail(...trouble.fail)
+if (verb === 'view' && args[0] === 'repo') console.log(JSON.stringify({ nameWithOwner: state.name, defaultBranchRef: { name: state.base } }))
+else if (verb === 'list') console.log(JSON.stringify(state.prs.filter(pr => pr.headRefName === flag('--head')).map(show)))
+else if (verb === 'view') {
+  const pr = state.prs.find(p => p.number === Number(args[2]))
+  if (!pr) fail(1, 'GraphQL: Could not resolve to a PullRequest with the number of ' + args[2])
+  console.log(JSON.stringify(show(pr)))
+}
+else if (verb === 'create') {
+  const head = flag('--head')
+  if (state.prs.some(pr => pr.headRefName === head && pr.state === 'OPEN' && !pr.isCrossRepository)) fail(1, 'a pull request for branch "' + head + '" already exists')
+  const number = state.prs.length + 1
+  const pr = { number, url: 'https://github.com/Acme/app/pull/' + number, title: args.find(a => a.startsWith('--title=')).slice(8), state: 'OPEN', headRefName: head, headRefOid: git('rev-parse', 'refs/heads/' + head), isCrossRepository: false }
+  state.prs.push(show(pr))
+  state.created.push({ base: flag('--base'), body: fs.readFileSync(0, 'utf8') })
+  save()
+  if (trouble) fail(...trouble.fail)
+  console.log(pr.url)
+}
+`
+
+export function fakeGitHub(t) {
+  const dir = mkdtempSync(join(tmpdir(), "legan deliver's test "))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const bare = join(dir, 'remote.git')
+  const path = join(dir, 'checkout')
+  const statePath = join(dir, 'github.json')
+  const clean = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' }
+  const git = (...args) => execFileSync('git', ['-C', path, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', ...args], { encoding: 'utf8', env: clean, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare])
+  mkdirSync(path)
+  git('init', '-q', '-b', 'main')
+  git('remote', 'add', 'origin', `https://${REPOSITORY}.git`)
+  git('config', `url.${bare}.insteadOf`, `https://${REPOSITORY}.git`)
+  const commit = (message, parent) => git('commit-tree', git('write-tree'), ...(parent ? ['-p', parent] : []), '-m', message)
+  const base = commit('Start')
+  git('update-ref', 'refs/heads/main', base)
+  git('push', '-q', 'origin', 'main')
+  const branch = 'legan/wo-1-attempt-2'
+  const head = commit('Add a greeting', base)
+  git('update-ref', `refs/heads/${branch}`, head)
+  writeFileSync(statePath, JSON.stringify({ name: 'Acme/app', base: 'main', prs: [], calls: [], created: [], trouble: {} }))
+  const read = () => JSON.parse(readFileSync(statePath, 'utf8'))
+  return {
+    dir, bare, path, git, commit, base, head, branch, read,
+    set: change => writeFileSync(statePath, JSON.stringify({ ...read(), ...change(read()) })),
+    remote: ref => existsSync(bare) ? execFileSync('git', ['--git-dir', bare, 'for-each-ref', '--format=%(objectname)', ref], { encoding: 'utf8' }).trim() : '',
+    repo: { key: REPOSITORY, path, name: 'app', remote: 'origin', defaultBranch: 'main', checks: [] },
+    gh: fakeAgent(dir, 'gh', GH.replace('STATE', JSON.stringify([statePath, bare]))),
+    work: { action: 'deliver', order: 'wo_1', key: 'WO-1', attempt: 2, repository: REPOSITORY, branch, base, head, title: '--Say "hello"', body: 'What was asked\n\n`$(echo no)`', pullRequest: null },
+  }
+}

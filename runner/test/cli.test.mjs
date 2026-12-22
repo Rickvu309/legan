@@ -157,3 +157,15 @@ test('start before pairing says how to pair', async t => {
   assert.equal(await run.exited, 1)
   assert.match(run.output(), /not connected to Legan yet\. Copy a fresh command from Legan/)
 })
+
+test('status shows how to let builds run commands only once a repository is added', { skip: process.platform !== 'linux' && 'the steps are for Linux' }, async t => {
+  const ctx = await setup(t)
+  const status = async () => {
+    const run = cli({ ...envOf(ctx), PATH: ctx.dir }, ['status'])
+    await run.exited
+    return run.output()
+  }
+  assert.doesNotMatch(await status(), /can't run commands/)
+  ctx.home.writeRepos([{ key: 'github.com/acme/app', path: ctx.dir, name: 'app', remote: 'origin', defaultBranch: 'main', host: 'github', checks: [] }])
+  assert.match(await status(), /can't run commands or your checks/)
+})

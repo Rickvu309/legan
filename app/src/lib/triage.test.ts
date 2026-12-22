@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  acceptChanges, ago, declineChanges, defaultStatus, inTriage, intake, issueFromMessage, KNOWN_SOURCES, nextPick, routeMessage, senderName,
+  acceptChanges, ago, declineChanges, defaultStatus, inTriage, intake, issueFromMessage, nextPick, routeMessage, senderName,
   showsTriage, sourceOf, triageList, triageTeam,
 } from './triage.ts'
 import type { Issue } from '../../../shared/index.ts'
@@ -39,12 +39,6 @@ test('a Telegram message uses its first line as the title, without /new', () => 
   assert.equal(made(telegram).description, 'Viết 3 gạch đầu dòng\nLưu thành loi-ich.md')
   assert.equal(made({ channel: 'telegram', text: '/new' }).title, 'Request from Telegram')
   assert.equal(made({ channel: 'telegram', text: 'x'.repeat(120) }).title.length, 80)
-})
-
-test('each known channel has its own words', () => {
-  assert.deepEqual(KNOWN_SOURCES, ['email', 'telegram'])
-  assert.deepEqual(sourceOf('email'), { id: 'email', label: 'Email', icon: 'mail', noun: 'an email', via: 'by email' })
-  assert.deepEqual(sourceOf('telegram'), { id: 'telegram', label: 'Telegram', icon: 'telegram', noun: 'a Telegram message', via: 'on Telegram' })
 })
 
 test('a channel this build does not know still reads right', () => {

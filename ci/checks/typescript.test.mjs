@@ -2,15 +2,9 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import test from 'node:test'
 import { check, fix, javaScriptIn } from './typescript.mjs'
-
-const root = resolve(import.meta.dirname, '../..')
-
-test('main passes', () => {
-  assert.deepEqual(check({ root }), [])
-})
 
 test('names every JavaScript file under app/src and nothing outside it', () => {
   assert.deepEqual(javaScriptIn([

@@ -164,7 +164,7 @@ test('the audit refuses an unknown target and a bad flag before it traces anythi
   assert.match(said.at(-1), /Usage: node ci\/nx\.mjs audit \[--fresh-compare\] \[--target <project:target>\]/)
 })
 
-test('live: strace catches a check that reads a file its inputs do not declare, and passes it once declared', { skip: !hasStrace && 'strace is not installed; the nx-audit lane runs this on CI' }, async t => {
+test('live: strace catches a check that reads a file its inputs do not declare, and passes it once declared', { skip: !hasStrace && 'strace is not installed; the nightly nx-fresh workflow runs the read audit' }, async t => {
   const dir = scratch(t)
   cpSync(join(root, 'ci/nx/task.mjs'), join(dir, 'ci/nx/task.mjs'))
   write(dir, 'demo/check.mjs', "import { readFileSync } from 'node:fs'\nreadFileSync('../shared/rules.txt')\nreadFileSync('input.txt')\n")

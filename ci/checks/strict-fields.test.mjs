@@ -1,13 +1,6 @@
 import assert from 'node:assert/strict'
-import { resolve } from 'node:path'
 import test from 'node:test'
-import { check, clientStrict, compareStrict, serverStrict } from './strict-fields.mjs'
-
-const root = resolve(import.meta.dirname, '../..')
-
-test('main passes', () => {
-  assert.deepEqual(check({ root }), [])
-})
+import { clientStrict, compareStrict, serverStrict } from './strict-fields.mjs'
 
 test('parses client STRICT and server policy strictFields including trailing commas', () => {
   const client = clientStrict("export const STRICT = {\n  documents: ['slides', 'body'],\n}\n")

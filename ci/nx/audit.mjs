@@ -276,7 +276,7 @@ const indent = text => text.trimEnd().split('\n').slice(-30).map(line => `    ${
 
 async function readAudit(root, targets, log) {
   if (spawnSync('strace', ['-V'], { stdio: 'ignore' }).error) {
-    log('strace is not installed, so the read audit cannot run here. Install it (sudo apt-get install strace) or let the nx-audit lane run it on CI.')
+    log('strace is not installed, so the read audit cannot run here. Install it (sudo apt-get install strace) or let the nightly nx-fresh workflow run it on CI.')
     return 1
   }
   const files = repoFiles(root)
