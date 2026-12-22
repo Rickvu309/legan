@@ -1,8 +1,206 @@
+import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
-import { HttpError } from '../../platform/index.ts'
-import type { WorkPins } from '../../../../shared/index.ts'
+import { HttpError, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
+import type { Block, Criterion, DataOf, SpecPin, SpecRevisionContent, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage, WorkPins, WorkReview } from '../../../../shared/index.ts'
+import type { WorkspaceHandle } from '../workspace/index.ts'
 import { body, criteria, longText, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
+import type { Revisions } from './revisions.ts'
+import { stageOf } from './stage.ts'
+import type { Draft, FactoryStore } from './store.ts'
+
+export type AttemptInputs = {
+  order: WorkOrder
+  n: number
+  repository: string
+  title: string
+  body: Block[]
+  outOfScope: string
+  criteria: Criterion[]
+  pins: WorkPins
+  blueprint: SpecRevisionContent
+  requirements: SpecRevisionContent[]
+}
+
+export type OrderFact = { attempt: WorkAttempt } | { review: WorkReview } | { delivery: WorkDelivery }
+
+export type Orders = {
+  lock(tx: Tx, accountId: AccountId, id: string): Promise<WorkOrder>
+  startAttempt(tx: Tx, accountId: AccountId, id: string): Promise<AttemptInputs>
+  record(tx: Tx, accountId: AccountId, fact: OrderFact): Promise<WorkOrder>
+}
+
+type Gate = 'open' | 'building' | 'review' | 'accepted' | 'delivering' | 'delivered' | 'canceled'
+
+const GATE: Record<WorkOrderStage, Gate> = {
+  draft: 'open',
+  ready: 'open',
+  failed: 'open',
+  changes_requested: 'open',
+  queued: 'building',
+  running: 'building',
+  needs_input: 'building',
+  review: 'review',
+  accepted: 'accepted',
+  delivery_failed: 'accepted',
+  delivering: 'delivering',
+  delivered: 'delivered',
+  canceled: 'canceled',
+}
+
+type Refusals = Partial<Record<Gate, (key: string) => string>>
+
+const canceled = (key: string) => `${key} is canceled. Reopen it first.`
+const delivering = (key: string) => `${key} is being delivered. Wait for it to end.`
+
+const START: Refusals = {
+  building: key => `${key} is already being built.`,
+  review: key => `Review the last attempt of ${key} before you build it again.`,
+  accepted: key => `${key} is already accepted. Deliver it, or make a new work order.`,
+  delivering,
+  delivered: key => `${key} is already delivered. Make a new work order for more changes.`,
+  canceled,
+}
+
+const MOVE: Refusals = {
+  building: key => `${key} is being built. Move it to newer revisions when the build ends.`,
+  accepted: key => `${key} was accepted with the revisions it has. Make a new work order for the newer ones.`,
+  delivering,
+  delivered: key => `${key} was delivered with the revisions it has. Make a new work order for the newer ones.`,
+  canceled,
+}
+
+const CANCEL: Refusals = {
+  building: key => `${key} is being built. Stop the build first, then cancel it.`,
+  delivering,
+  delivered: key => `${key} is already delivered, so it can’t be canceled.`,
+}
+
+const allow = (order: WorkOrder, refusals: Refusals): void => {
+  const refusal = refusals[GATE[order.stage]]
+  if (refusal) throw new HttpError(409, `work_order_${GATE[order.stage]}`, refusal(order.key))
+}
+
+const unreadable = (key: string, code: string) => new HttpError(422, code, `Part of ${key} can’t be read. Open it, change the text and try again.`)
+
+type Ready = Pick<AttemptInputs, 'repository' | 'title' | 'body' | 'outOfScope' | 'criteria' | 'pins'>
+
+const readyOf = (order: WorkOrder): Ready => {
+  const { key, pins } = order
+  const name = title.safeParse(order.title)
+  if (!name.success) throw new HttpError(422, 'title_required', `Give ${key} a title of up to 300 characters first.`)
+  const text = body.safeParse(order.body ?? [])
+  if (!text.success) throw unreadable(key, 'invalid_body')
+  const excluded = longText.safeParse(order.outOfScope ?? '')
+  if (!excluded.success) throw unreadable(key, 'invalid_out_of_scope')
+  const listed = criteria.safeParse(order.criteria ?? [])
+  if (!listed.success) throw unreadable(key, 'invalid_criteria')
+  if (!listed.data.length) throw new HttpError(422, 'criteria_required', `Add at least one acceptance criterion to ${key} first.`)
+  const chosen = repository.safeParse(order.repository)
+  if (!chosen.success || !chosen.data) throw new HttpError(422, 'repository_required', `Choose a repository for ${key} first.`)
+  if (!pins) throw new HttpError(422, 'pins_required', `${key} has no approved blueprint. Make a new work order from one.`)
+  return { repository: chosen.data, title: name.data, body: text.data, outOfScope: excluded.data, criteria: listed.data, pins }
+}
+
+type FactCollection = 'workAttempts' | 'workReviews' | 'workDeliveries'
+
+type Stores = { platform: Platform; records: WorkspaceHandle; store: FactoryStore }
+
+function createFacts({ platform, records, store }: Stores) {
+  const read = async <C extends FactCollection>(tx: Tx, accountId: AccountId, collection: C, id: string | null): Promise<DataOf<C> | null> => {
+    const found = id ? await records.get(accountId, collection, id, { tx }) : null
+    return found && !found.deleted ? found.data : null
+  }
+
+  const save = async <C extends FactCollection>(tx: Tx, accountId: AccountId, collection: C, id: string, data: DataOf<C>): Promise<void> => {
+    if (!isDeepStrictEqual(await read(tx, accountId, collection, id), JSON.parse(JSON.stringify(data)))) await store.put(tx, accountId, collection, id, data)
+  }
+
+  const settle = async (tx: Tx, accountId: AccountId, order: WorkOrder, change: Partial<WorkOrder>): Promise<WorkOrder> => {
+    const next = { ...order, ...change }
+    const attempt = await read(tx, accountId, 'workAttempts', next.latestAttempt)
+    const review = await read(tx, accountId, 'workReviews', attempt?.review ?? null)
+    const delivery = await read(tx, accountId, 'workDeliveries', next.latestDelivery ?? null)
+    const stage = stageOf({ canceled: !!next.canceledAt, ready: next.ready, attempt, review, delivery: delivery?.attempt === next.latestAttempt ? delivery : null })
+    const patch = Object.fromEntries(Object.entries({ ...change, stage }).filter(([field, value]) => !isDeepStrictEqual(order[field as keyof WorkOrder], value)))
+    if (!Object.keys(patch).length) return order
+    return (await store.patch(tx, accountId, 'workOrders', order.id, { ...patch, updatedAt: platform.clock.now().toISOString() })).data as WorkOrder
+  }
+
+  const lock = async (tx: Tx, accountId: AccountId, id: string): Promise<WorkOrder> => {
+    await store.lock(tx, accountId)
+    return (await store.require(accountId, 'workOrders', id, tx)).data as WorkOrder
+  }
+
+  return { read, save, settle, lock }
+}
+
+export function createOrders({ revisions, ...stores }: Stores & { revisions: Revisions }): Orders {
+  const { read, save, settle, lock } = createFacts(stores)
+
+  const pinned = async (tx: Tx, accountId: AccountId, { id, revision }: SpecPin): Promise<SpecRevisionContent> => {
+    const found = await revisions.one(accountId, id, revision, tx)
+    if (!found) throw new Error(`The pinned revision ${id}:${revision} is missing.`)
+    return found
+  }
+
+  return {
+    lock,
+
+    async startAttempt(tx, accountId, id) {
+      const order = await lock(tx, accountId, id)
+      allow(order, START)
+      if (order.stage === 'draft') throw new HttpError(409, 'work_order_draft', `Mark ${order.key} ready before you build it.`)
+      const ready = readyOf(order)
+      const blueprint = await pinned(tx, accountId, ready.pins.blueprint)
+      const requirements: SpecRevisionContent[] = []
+      for (const pin of ready.pins.requirements) requirements.push(await pinned(tx, accountId, pin))
+      return { ...ready, order, n: order.attempts + 1, blueprint, requirements }
+    },
+
+    async record(tx, accountId, fact) {
+      if ('attempt' in fact) {
+        const { attempt } = fact
+        const order = await lock(tx, accountId, attempt.order)
+        const stored = await read(tx, accountId, 'workAttempts', attempt.id)
+        await save(tx, accountId, 'workAttempts', attempt.id, stored ? { ...attempt, ...inputsOf(stored), review: stored.review ?? attempt.review } : attempt)
+        return settle(tx, accountId, order, attempt.n > order.attempts ? { attempts: attempt.n, latestAttempt: attempt.id } : {})
+      }
+      if ('review' in fact) {
+        const { review } = fact
+        const order = await lock(tx, accountId, review.order)
+        const attempt = await read(tx, accountId, 'workAttempts', review.attempt)
+        if (!attempt || attempt.order !== order.id) throw new Error(`The review ${review.id} names an attempt that isn't in ${order.id}.`)
+        if (await read(tx, accountId, 'workReviews', review.id)) return order
+        await save(tx, accountId, 'workReviews', review.id, review)
+        await save(tx, accountId, 'workAttempts', review.attempt, { ...attempt, review: review.id })
+        return settle(tx, accountId, order, review.attempt === order.latestAttempt ? { acceptedAttempt: review.decision === 'accepted' ? review.attempt : null } : {})
+      }
+      const { delivery } = fact
+      const order = await lock(tx, accountId, delivery.order)
+      const last = await read(tx, accountId, 'workDeliveries', order.latestDelivery ?? null)
+      await save(tx, accountId, 'workDeliveries', delivery.id, delivery)
+      return settle(tx, accountId, order, !last || delivery.n > last.n ? { latestDelivery: delivery.id } : {})
+    },
+  }
+}
+
+const inputsOf = (attempt: DataOf<'workAttempts'>) => ({
+  order: attempt.order,
+  project: attempt.project,
+  n: attempt.n,
+  session: attempt.session,
+  title: attempt.title,
+  outOfScope: attempt.outOfScope,
+  criteria: attempt.criteria,
+  pins: attempt.pins,
+  target: attempt.target,
+  repository: attempt.repository,
+  feedback: attempt.feedback,
+  startedAt: attempt.startedAt,
+})
+
+const repository = z.string().trim().min(1).max(300)
 
 const createBody = z.object({
   requestId,
@@ -12,10 +210,41 @@ const createBody = z.object({
   body: body.optional(),
   outOfScope: longText.optional(),
   criteria: criteria.optional(),
-  repository: z.string().max(300).nullish(),
+  repository: repository.nullish(),
 })
 
-export function createWorkOrders({ requireAccount, platform, store }: Factory): Lane {
+const actionBody = z.object({ requestId })
+const pinsBody = z.object({ requestId, revision: z.number().int().min(1), criteria: criteria.optional() })
+
+export function createWorkOrders(factory: Factory): Lane {
+  const { requireAccount, platform, store } = factory
+  const { lock, settle } = createFacts(factory)
+  const now = () => platform.clock.now().toISOString()
+
+  const approvedPins = ({ id, data: { key, approved } }: Draft<'blueprints'>): WorkPins => {
+    if (!approved) throw new HttpError(422, 'blueprint_not_approved', `Approve ${key} before you make a work order from it.`)
+    return { blueprint: { id, revision: approved.revision }, requirements: approved.requirements, at: now() }
+  }
+
+  const ACTIONS: Record<'ready' | 'draft' | 'cancel' | 'reopen', (order: WorkOrder) => Partial<WorkOrder>> = {
+    ready(order) {
+      if (order.canceledAt) allow(order, { canceled })
+      readyOf(order)
+      return { ready: true }
+    },
+    draft(order) {
+      if (order.canceledAt) allow(order, { canceled })
+      if (order.attempts) throw new HttpError(409, 'work_order_started', `${order.key} was already built once, so it can’t go back to draft.`)
+      return { ready: false }
+    },
+    cancel(order) {
+      if (order.canceledAt) return {}
+      allow(order, CANCEL)
+      return { canceledAt: now() }
+    },
+    reopen: () => ({ canceledAt: null }),
+  }
+
   return {
     routes(app) {
       app.post('/factory/work-orders', async c => {
@@ -24,17 +253,44 @@ export function createWorkOrders({ requireAccount, platform, store }: Factory): 
         const workOrder = await store.once(accountId, `work-order:${input.requestId}`, async tx => {
           const blueprint = await store.read(accountId, 'blueprints', input.blueprint, tx)
           if (!blueprint || blueprint.data.project !== input.project) throw new HttpError(422, 'blueprint_not_found', 'The blueprint is not in this project. Choose another one.')
-          const { approved } = blueprint.data
-          if (!approved) throw new HttpError(422, 'blueprint_not_approved', `Approve ${blueprint.data.key} before you make a work order from it.`)
-          const pins: WorkPins = { blueprint: { id: input.blueprint, revision: approved.revision }, requirements: approved.requirements, at: platform.clock.now().toISOString() }
+          if (blueprint.data.archivedAt) throw new HttpError(422, 'blueprint_archived', `${blueprint.data.key} is archived. Choose another blueprint.`)
           const { data } = await store.create(tx, accountId, 'workOrder', {
             project: input.project, title: input.title, body: input.body ?? [], outOfScope: input.outOfScope ?? '', criteria: input.criteria ?? [], ready: false,
-            repository: input.repository ?? null, target: null, pins, stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null,
+            repository: input.repository ?? null, target: null, pins: approvedPins(blueprint), stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null,
           })
           return data
         })
         return c.json({ workOrder })
       })
+
+      app.post('/factory/work-orders/:id/pins', async c => {
+        const accountId = await requireAccount(c)
+        const id = c.req.param('id')
+        const input = pinsBody.parse(await c.req.json())
+        const workOrder = await store.once(accountId, `pins:${id}:${input.requestId}`, async tx => {
+          const order = await lock(tx, accountId, id)
+          allow(order, MOVE)
+          if (!order.pins) throw new HttpError(422, 'pins_required', `${order.key} has no approved blueprint. Make a new work order from one.`)
+          const pins = approvedPins(await store.require(accountId, 'blueprints', order.pins.blueprint.id, tx))
+          if (pins.blueprint.revision !== input.revision) throw new HttpError(409, 'revision_changed', `Revision ${pins.blueprint.revision} was approved meanwhile. Read what changed, then try again.`)
+          if (pins.blueprint.revision === order.pins.blueprint.revision) return order
+          return settle(tx, accountId, order, { pins, ...(input.criteria && { criteria: input.criteria }) })
+        })
+        return c.json({ workOrder })
+      })
+
+      for (const [action, change] of Object.entries(ACTIONS)) {
+        app.post(`/factory/work-orders/:id/${action}`, async c => {
+          const accountId = await requireAccount(c)
+          const id = c.req.param('id') ?? ''
+          const { requestId: request } = actionBody.parse(await c.req.json())
+          const workOrder = await store.once(accountId, `${action}:${id}:${request}`, async tx => {
+            const order = await lock(tx, accountId, id)
+            return settle(tx, accountId, order, change(order))
+          })
+          return c.json({ workOrder })
+        })
+      }
     },
   }
 }
