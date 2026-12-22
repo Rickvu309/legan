@@ -30,13 +30,13 @@ const settle = async (check: () => unknown, timeout = 8000) => {
   return true
 }
 
-const ANSWER = 'MKT-1, **Draft the Q1 launch email**, is in review and due Jan 15.\n\n- [x] Draft the email\n- [ ] Legal review\n  - Pricing page copy\n\nNothing else blocks it.'
+const ANSWER = 'ADV-1, **Draft the client tax alert**, is in review and due Jan 15.\n\n- [x] Draft the email\n- [ ] Legal review\n  - Pricing page copy\n\nNothing else blocks it.'
 
 const answered = () => chatWith([
-  { id: 'story-u1', role: 'user', text: 'Which issues are blocking the Q1 launch email?', at: new Date().toISOString(), time: '9:12 AM' },
+  { id: 'story-u1', role: 'user', text: 'Which issues are blocking the tax alert email?', at: new Date().toISOString(), time: '9:12 AM' },
   {
     id: 'story-a1', role: 'agent', worked: 754, text: ANSWER,
-    cites: [{ kind: 'issue', id: 'MKT-1', label: 'MKT-1', to: '/issue/MKT-1' }],
+    cites: [{ kind: 'issue', id: 'ADV-1', label: 'ADV-1', to: '/issue/ADV-1' }],
     steps: Array.from({ length: 200 }, (_, i) => ({ id: 'step-' + i, tool: i % 2 ? 'Read' : 'Grep', title: `Read recipients-${i + 1}.csv`, detail: 'rows 1 to 248 of the launch list, with every column the import keeps', status: i === 3 ? 'error' : 'done' })),
   },
 ])

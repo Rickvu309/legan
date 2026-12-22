@@ -5,8 +5,8 @@ import { page } from '../../src/pages/StoryPage.tsx'
 export default { title: 'Checks/Inbox question', tags: ['!autodocs'], parameters: { layout: 'fullscreen' } }
 
 const at = new Date().toISOString()
-const question = { id: 'n-question', issue: 'MKT-1', session: 'brief', who: 'legan', kind: 'agent', outcome: 'waiting_input', line: 'Legan needs your input', at, read: false, archived: false, snoozed: null }
-const finished = { id: 'n-finished', issue: 'MKT-1', session: 'brief', who: 'legan', kind: 'agent', outcome: 'finished', line: 'Legan finished', at, read: false, archived: false, snoozed: null }
+const question = { id: 'n-question', issue: 'ADV-1', session: 'brief', who: 'legan', kind: 'agent', outcome: 'waiting_input', line: 'Legan needs your input', at, read: false, archived: false, snoozed: null }
+const finished = { id: 'n-finished', issue: 'ADV-1', session: 'brief', who: 'legan', kind: 'agent', outcome: 'finished', line: 'Legan finished', at, read: false, archived: false, snoozed: null }
 const unread = id => getState().inbox.find(n => n.id === id)?.read === false
 
 export const AQuestionStaysUnreadWhenSeen = {

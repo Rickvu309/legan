@@ -23,8 +23,8 @@ const withLongHeads = () => update(s => ({
   people: [...s.people, { id: 'wc-long', name: LONG_PERSON, first: 'Thảo', initials: 'NW', color: '#68628B', email: 'thao@northwind.example', title: 'Kế toán trưởng', role: 'Member', teams: ['mkt'], online: false } as Person],
   activity: {
     ...s.activity,
-    'MKT-1': [
-      ...(s.activity['MKT-1'] || []),
+    'ADV-1': [
+      ...(s.activity['ADV-1'] || []),
       { id: 'wc-e1', kind: 'event', who: 'wc-long', text: 'đã liên kết tài liệu ' + LONG_FILE, time: 'Mar 1, 2024' },
       { id: 'wc-c1', kind: 'comment', who: 'wc-long', text: 'Đoạn 99: số liệu đã đối chiếu xong.', time: 'Mar 2, 2024' },
       { id: 'ch-c1', kind: 'comment', who: null, source: { kind: 'email', name: LONG_PERSON, from: 'thao@northwind.example' }, text: 'Hợp đồng đã ký, gửi kèm bản quét.', time: 'Mar 3, 2024' },
@@ -34,7 +34,7 @@ const withLongHeads = () => update(s => ({
 }))
 
 export const IssueLongHeads: Story = {
-  ...page('/issue/MKT-1', { setup: withLongHeads }),
+  ...page('/issue/ADV-1', { setup: withLongHeads }),
   name: 'Comment heads from a person with a long name, with and without an action, and in a reply',
   play: async () => {
     const card = await waitFor(() => {

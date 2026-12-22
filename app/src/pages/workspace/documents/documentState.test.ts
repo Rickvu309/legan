@@ -6,14 +6,14 @@ import { documentRole, canEditDocument, documentsForTab, documentScope, deleteSn
 const session = { me: 'me' }
 const teams = [
   { id: 'cl', name: 'Client work', key: 'CL', joined: true, members: ['me'] },
-  { id: 'mkt', name: 'Marketing', key: 'MKT', joined: true, members: ['me', 'ln'] },
+  { id: 'mkt', name: 'Advisory', key: 'ADV', joined: true, members: ['me', 'ln'] },
 ]
 const people = [{ id: 'me', name: 'Minh', email: 'minh@example.com' }, { id: 'ln', name: 'Lan', email: 'lan@example.com' }]
 const projects = [{ id: 'launch', name: 'Launch', team: 'mkt' }, { id: 'follow', name: 'Follow up', team: 'cl' }]
 const issues = [
-  { id: 'MKT-7', title: 'Email', team: 'mkt', project: 'launch', status: 'in-review', assignee: 'me', dueSort: 14 },
-  { id: 'MKT-9', title: 'Ads', team: 'mkt', project: 'launch', status: 'done', assignee: 'ln', dueSort: 17 },
-  { id: 'MKT-10', title: 'Post', team: 'mkt', project: 'launch', status: 'canceled' },
+  { id: 'ADV-7', title: 'Email', team: 'mkt', project: 'launch', status: 'in-review', assignee: 'me', dueSort: 14 },
+  { id: 'ADV-9', title: 'Ads', team: 'mkt', project: 'launch', status: 'done', assignee: 'ln', dueSort: 17 },
+  { id: 'ADV-10', title: 'Post', team: 'mkt', project: 'launch', status: 'canceled' },
   { id: 'CL-1', title: 'Invoice', team: 'cl', project: 'follow', status: 'backlog', dueSort: 24 },
   { id: 'CL-2', title: 'Billing', team: 'cl', status: 'backlog', importedPrivate: true },
 ]

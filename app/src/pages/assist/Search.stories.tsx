@@ -12,8 +12,8 @@ export default {
 type Story = StoryObj
 
 export const Search: Story = page('/search')
-export const SearchResults: Story = { ...page('/search?q=launch'), name: 'Search results' }
-export const SearchReviews: Story = { ...page('/search?q=launch&type=reviews'), name: 'Search reviews' }
+export const SearchResults: Story = { ...page('/search?q=tax'), name: 'Search results' }
+export const SearchReviews: Story = { ...page('/search?q=tax&type=reviews'), name: 'Search reviews' }
 export const SearchEmpty: Story = { ...page('/search', { fresh: true }), name: 'Search empty' }
 
 export const SearchTabGap: Story = {

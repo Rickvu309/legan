@@ -22,7 +22,7 @@ const at = (minute: number) => '2026-12-18T02:' + String(minute).padStart(2, '0'
 
 const longNames = () => update(s => ({
   documents: s.documents.map(d => d.id === 'q1-brief' ? { ...d, title: LONG_DOC } : d),
-  issues: s.issues.map(i => i.id !== 'MKT-84' ? i : {
+  issues: s.issues.map(i => i.id !== 'ADV-84' ? i : {
     ...i, title: LONG_ISSUE,
     files: [{ fileId: 'file-phone-names', id: 'file-phone-names', name: UNBROKEN, kind: 'xlsx', size: 2048, addedAt: 'Jan 12', addedBy: 'ln', usedByLegan: true, text: 'ok' } as Partial<IssueFile> as IssueFile],
   }),
@@ -30,7 +30,7 @@ const longNames = () => update(s => ({
 
 const addSession = (id: string, extra: Partial<AgentSession> = {}) => update(s => ({
   agentSessions: [{
-    id, issue: 'MKT-84', document: null, documents: [], project: null, title: 'Kế hoạch ra mắt', creator: s.session.me,
+    id, issue: 'ADV-84', document: null, documents: [], project: null, title: 'Kế hoạch ra mắt', creator: s.session.me,
     createdAt: at(40), seenAt: at(41), agent: 'claude', sessionId: id, plan: null, folder: 'work-' + id,
     runs: [{ id: id + '-r1', state: 'done', startedAt: at(40), endedAt: at(41), agent: 'claude', model: 'sonnet' }],
     activities: [
@@ -48,22 +48,22 @@ const withSessionFile = () => {
 }
 
 export const ResourcePhoneNamesSession: Story = {
-  ...page('/workbench/ses-phone-names', { now: atClock(STORY_NOW), beforeEach: withSessionFile, setup: () => { longNames(); addSession('ses-phone-names', { sources: ['q1-brief', 'MKT-84'] }); return '/workbench/ses-phone-names' } }),
+  ...page('/workbench/ses-phone-names', { now: atClock(STORY_NOW), beforeEach: withSessionFile, setup: () => { longNames(); addSession('ses-phone-names', { sources: ['q1-brief', 'ADV-84'] }); return '/workbench/ses-phone-names' } }),
   name: 'Resource phone names, a session',
 }
 
 export const ResourcePhoneNamesPanel: Story = {
-  ...page('/issue/MKT-84', { now: atClock(STORY_NOW), beforeEach: withSessionFile, setup: () => {
+  ...page('/issue/ADV-84', { now: atClock(STORY_NOW), beforeEach: withSessionFile, setup: () => {
     longNames()
     addSession('ses-phone-panel')
-    update({ agentPanel: { key: 'panel-phone-names', path: '/issue/MKT-84', issue: 'MKT-84', session: 'ses-phone-panel' } })
-    return '/issue/MKT-84'
+    update({ agentPanel: { key: 'panel-phone-names', path: '/issue/ADV-84', issue: 'ADV-84', session: 'ses-phone-panel' } })
+    return '/issue/ADV-84'
   } }),
   name: 'Resource phone names, the agent panel',
 }
 
 export const ResourcePhoneNamesIssue: Story = {
-  ...page('/issue/MKT-84', { now: atClock(STORY_NOW), setup: () => { longNames(); return '/issue/MKT-84' } }),
+  ...page('/issue/ADV-84', { now: atClock(STORY_NOW), setup: () => { longNames(); return '/issue/ADV-84' } }),
   name: 'Resource phone names, an issue',
 }
 
@@ -75,7 +75,7 @@ const pitchOf = (title: Element) => {
   const tops = [...new Set([...rangeOf(title).getClientRects()].map(r => Math.round(r.top * 4) / 4))].sort((a, b) => a - b)
   return tops.length < 2 ? 0 : (tops.at(-1)! - tops[0]!) / (tops.length - 1)
 }
-const LONG: (string | undefined)[] = [LONG_DOC, 'MKT-84 ' + LONG_ISSUE, UNBROKEN]
+const LONG: (string | undefined)[] = [LONG_DOC, 'ADV-84 ' + LONG_ISSUE, UNBROKEN]
 const longRows = (scope: ParentNode, selector: string) => [...scope.querySelectorAll<HTMLElement>(selector)].filter(row => row.getClientRects().length).filter(row => LONG.includes(row.querySelector('.reslink-title')?.textContent))
 
 async function namesWhole(doc: Document, rows: HTMLElement[], label: string) {

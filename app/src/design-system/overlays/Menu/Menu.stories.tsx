@@ -38,7 +38,7 @@ function StatusPicker({ onSelect, ...args }: MenuStoryArgs) {
     <Stack gap={3}>
       <Inline gap={2} role="status" wrap>
         <PriorityIcon priority={priority} />
-        <Text variant="id" tone="muted">MKT-17</Text>
+        <Text variant="id" tone="muted">ADV-17</Text>
         <StatusIcon status={status} />
         <Text>{STATUSES.find(item => item.id === status)!.label}</Text>
         <Text size="xs" tone="muted">{PRIORITIES.find(item => item.id === priority)!.label}</Text>
@@ -114,16 +114,16 @@ export const NestedKeyboard: Story = {
     const p = usePopover()
     const [team, setTeam] = useState('Design')
     return <Stack align="center">
-      <Text role="status">MKT-17 {team}</Text>
+      <Text role="status">ADV-17 {team}</Text>
       <Button ref={p.ref} aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle}>Actions</Button>
       {p.open && <Menu anchor={p.anchor} onClose={p.close} items={[
         { header: 'Actions' },
         { label: 'Archive', disabled: true },
         { label: 'Move to', submenu: [
           { label: 'Engineering', disabled: true },
-          { label: 'Marketing', onSelect: () => { setTeam('Marketing'); onSelect('Marketing') } },
+          { label: 'Advisory', onSelect: () => { setTeam('Advisory'); onSelect('Advisory') } },
         ] },
-        { label: 'Copy', onSelect: () => { copyWithToast('MKT-17', 'Issue ID copied'); onSelect('Copy') } },
+        { label: 'Copy', onSelect: () => { copyWithToast('ADV-17', 'Issue ID copied'); onSelect('Copy') } },
       ]} />}
     </Stack>
   },
@@ -140,7 +140,7 @@ export const NestedKeyboard: Story = {
     await userEvent.keyboard('{Enter}{Escape}')
     await expect(menu).toHaveFocus()
     await userEvent.keyboard('{ArrowRight}{Enter}')
-    await expect(args.onSelect).toHaveBeenCalledWith('Marketing')
+    await expect(args.onSelect).toHaveBeenCalledWith('Advisory')
     await expect(args.onSelect).toHaveBeenCalledTimes(1)
     await expect(screen.queryByRole('menu')).toBeNull()
     await expect(trigger).toHaveFocus()
@@ -156,7 +156,7 @@ export const PickerFlyout: Story = {
       onSelect: () => { setStatus(s.id); onSelect(s.id) },
     }))
     return <Stack align="center">
-      <Text role="status">MKT-17 {STATUSES.find(s => s.id === status)!.label}</Text>
+      <Text role="status">ADV-17 {STATUSES.find(s => s.id === status)!.label}</Text>
       <Button ref={p.ref} aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle}>Issue actions</Button>
       {p.open && <Menu anchor={p.anchor} onClose={p.close} width={188} items={[
         { id: 'status', label: 'Status', icon: 'issue', shortcut: 'S', submenu: picker, submenuWidth: 230,
@@ -292,7 +292,7 @@ export const ModShortcut: Story = {
   },
 }
 
-const MANY = Array.from({ length: 300 }, (_, i) => ({ id: 'mkt-' + (i + 1), label: `MKT-${i + 1} Issue number ${i + 1}`, radio: true }))
+const MANY = Array.from({ length: 300 }, (_, i) => ({ id: 'mkt-' + (i + 1), label: `ADV-${i + 1} Issue number ${i + 1}`, radio: true }))
 
 function IssuePicker({ onSelect }: PickerProps) {
   const p = usePopover()
@@ -324,7 +324,7 @@ export const ItemsFromTheQuery: Story = {
     const menu = await screen.findByRole('menu')
     const rows = () => within(menu).queryAllByRole('menuitemradio')
     await expect(rows()).toHaveLength(31)
-    await expect(within(menu).getByRole('menuitemradio', { name: /^MKT-250 / })).toHaveAttribute('aria-checked', 'true')
+    await expect(within(menu).getByRole('menuitemradio', { name: /^ADV-250 / })).toHaveAttribute('aria-checked', 'true')
     await expect(within(menu).getByRole('menuitem', { name: 'Type to search all issues' })).toHaveAttribute('aria-disabled', 'true')
     await userEvent.type(screen.getByRole('textbox', { name: 'Search issues…' }), '1')
     await expect(rows()).toHaveLength(50)
@@ -484,13 +484,13 @@ function TeamMenu({ onSelect }: PickerProps) {
   const [team, setTeam] = useState('Design')
   const [status, setStatus] = useState('todo')
   return <Stack align="center">
-    <Text role="status">MKT-17 {team} {STATUSES.find(s => s.id === status)!.label}</Text>
+    <Text role="status">ADV-17 {team} {STATUSES.find(s => s.id === status)!.label}</Text>
     <Button ref={p.ref} aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle}>Actions</Button>
     {p.open && <Menu anchor={p.anchor} onClose={p.close} items={[
       { label: 'Archive', disabled: true },
       { id: 'move', label: 'Move to', icon: 'arrowRight', submenu: [
         { label: 'Engineering', disabled: true },
-        { label: 'Marketing', onSelect: () => { setTeam('Marketing'); onSelect('Marketing') } },
+        { label: 'Advisory', onSelect: () => { setTeam('Advisory'); onSelect('Advisory') } },
         { label: 'Sales', onSelect: () => { setTeam('Sales'); onSelect('Sales') } },
       ] },
       { id: 'status', label: 'Status', icon: 'issue', submenu: STATUSES.map(s => ({
@@ -544,7 +544,7 @@ export const DrillInAt390: Story = {
     await expect(menuNamed('Actions')).toBeNull()
     await waitFor(() => expect(backRow()).toBeVisible())
     await expect(level).toHaveFocus()
-    await expect(level).toHaveAttribute('aria-activedescendant', screen.getByRole('menuitem', { name: 'Marketing' }).id)
+    await expect(level).toHaveAttribute('aria-activedescendant', screen.getByRole('menuitem', { name: 'Advisory' }).id)
     await waitFor(() => expect(within8(level, 390)).toBe(true))
     await expect(screen.getAllByRole('menu')).toHaveLength(1)
     resize(768)
@@ -686,7 +686,7 @@ const drillsDuringEntrance = (width: number): Story => ({
     await waitFor(() => expect(backRow()).toBeVisible())
     const level = screen.getByRole('menu', { name: 'Move to' })
     await expect(level).toHaveFocus()
-    await expect(level).toHaveAttribute('aria-activedescendant', screen.getByRole('menuitem', { name: 'Marketing' }).id)
+    await expect(level).toHaveAttribute('aria-activedescendant', screen.getByRole('menuitem', { name: 'Advisory' }).id)
   }),
 })
 
@@ -712,7 +712,7 @@ const framed = (width: number): Story => ({
     const frame = within(canvasElement).getByTitle<HTMLIFrameElement>('Actions menu at ' + width)
     await waitFor(() => {
       const body = frame.contentDocument?.body
-      expect(body?.textContent, 'The menu story inside the frame has not rendered').toContain('MKT-17')
+      expect(body?.textContent, 'The menu story inside the frame has not rendered').toContain('ADV-17')
       const page = within(body!)
       expect(page.queryAllByRole('menu').map(menu => menu.getAttribute('aria-label')), 'Menus open inside the frame').toEqual(['Move to'])
       const box = page.getByRole('menuitem', { name: 'Move to, back to Actions' }).closest('.popover')!.getBoundingClientRect()

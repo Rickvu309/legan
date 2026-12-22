@@ -64,7 +64,7 @@ function addFieldNotes(id = 'field-notes', notes = NOTES) {
   const block = (type: 'h' | 'p', text: string): TextBlock => ({ id: 'notes-' + ++n, type, text })
   const body = notes.flatMap(([heading, ...lines]) => [block('h', heading), ...lines.map(line => block('p', line))])
   update(s => ({ documents: [{
-    id, title: 'Riverside kiosk field notes', owner: me, pinned: false, body, team: 'mkt', visibility: 'Marketing',
+    id, title: 'Riverside kiosk field notes', owner: me, pinned: false, body, team: 'mkt', visibility: 'Advisory',
     revision: 1, revisions: [{ n: 1, who: me, date: 'Jan 15, 2027', body }], updated: 'Jan 15', group: 'week', touched: Date.now(),
   }, ...s.documents] }))
 }
@@ -600,7 +600,7 @@ function addLongRunNotes(id: string) {
   const after = [...before.slice(0, -1), { ...before.at(-1)!, text: LONG_LAST }]
   update(s => ({
     documents: [{
-      id, title: 'Riverside kiosk field notes', owner: me, pinned: false, body: after, team: 'mkt', visibility: 'Marketing',
+      id, title: 'Riverside kiosk field notes', owner: me, pinned: false, body: after, team: 'mkt', visibility: 'Advisory',
       revision: 2, revisions: [{ n: 2, who: 'legan', date: 'Jan 16, 2027', body: after }, { n: 1, who: me, date: 'Jan 15, 2027', body: before }], updated: 'Jan 16', group: 'week', touched: Date.now(),
     }, ...s.documents],
     documentVersions: [summary(id, 1), summary(id, 2, { reason: 'agent', run: 'run-notes-1', by: 'legan' })],

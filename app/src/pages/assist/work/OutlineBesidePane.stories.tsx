@@ -28,7 +28,7 @@ function addDocument(id: string, title: string, headings: string[]) {
   const block = (type: 'h' | 'p', text: string): Block => ({ id: `${id}-${++n}`, type, text })
   const body = headings.flatMap(heading => [block('h', heading), block('p', LINE), block('p', LINE)])
   update(s => ({ documents: [{
-    id, title, owner: me, pinned: false, body, team: 'mkt', visibility: 'Marketing',
+    id, title, owner: me, pinned: false, body, team: 'mkt', visibility: 'Advisory',
     revision: 1, revisions: [{ n: 1, who: me, date: 'Jan 15, 2027', body }], updated: 'Jan 15', group: 'week', touched: Date.now(),
   }, ...s.documents] }))
 }

@@ -45,18 +45,18 @@ test('an old #/ address moves to a path under the workspace', () => {
 })
 
 test('links and navigation use /<workspace>/<path>', () => {
-  assert.equal(hrefTo('/issue/MKT-12'), '/kestrelco/issue/MKT-12')
+  assert.equal(hrefTo('/issue/ADV-12'), '/kestrelco/issue/ADV-12')
   let heard = 0
   const stop = onRoute(() => heard++)
-  navigate('/issue/MKT-12')
+  navigate('/issue/ADV-12')
   stop()
-  assert.equal(here(), '/kestrelco/issue/MKT-12')
-  assert.equal(getRoute().path, '/issue/MKT-12')
+  assert.equal(here(), '/kestrelco/issue/ADV-12')
+  assert.equal(getRoute().path, '/issue/ADV-12')
   assert.equal(heard, 1)
-  navigate('/issue/MKT-12')
-  assert.deepEqual(pushed, ['/kestrelco/issue/MKT-12'])
+  navigate('/issue/ADV-12')
+  assert.deepEqual(pushed, ['/kestrelco/issue/ADV-12'])
   navigate('/issues?tab=created', { replace: true })
-  assert.deepEqual(pushed, ['/kestrelco/issue/MKT-12'])
+  assert.deepEqual(pushed, ['/kestrelco/issue/ADV-12'])
   assert.deepEqual(getRoute().query, { tab: 'created' })
 })
 

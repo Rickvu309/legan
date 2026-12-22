@@ -43,7 +43,7 @@ export function IssueActions({ onClick, onMenuClick, shortcut, disabled, childre
     if (action === 'copy-link') {
       copyWithToast(new URL('./?path=/story/pages--my-issues', location.href).href, 'Issues link copied')
     } else if (action === 'sub-issue') {
-      setDraft({ heading: 'New sub-issue of MKT-1' })
+      setDraft({ heading: 'New sub-issue of ADV-1' })
     } else if (action === 'from-template') {
       setDraft({ heading: 'New issue from template', initialTitle: 'Review the launch checklist' })
     }
@@ -60,7 +60,7 @@ export function IssueActions({ onClick, onMenuClick, shortcut, disabled, childre
           {issues.map((title, index) => (
             <Inline key={index}>
               <StatusIcon status="todo" />
-              <Text variant="id" tone="muted">MKT-{index + 2}</Text>
+              <Text variant="id" tone="muted">ADV-{index + 2}</Text>
               <Text truncate>{title}</Text>
             </Inline>
           ))}
@@ -80,7 +80,7 @@ export function BriefActions({ children, onClick, onMenuClick }: BriefActionsPro
   const [result, setResult] = useState('')
   return (
     <Inline wrap>
-      <Text role="status">{result || 'Q1 launch brief'}</Text>
+      <Text role="status">{result || 'Tax alert brief'}</Text>
       {result ? <Button onClick={() => setResult('')}>Undo</Button> : children(
         event => { setResult('Brief deleted'); onClick?.(event) },
         id => { setResult('Brief archived'); onMenuClick?.(id) },

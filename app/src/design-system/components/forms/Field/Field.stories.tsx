@@ -64,7 +64,7 @@ export const Validation: Story = {
     await expect(input).toBeInvalid()
     await expect(c.getByRole('alert')).toHaveTextContent('Enter a name.')
     await expect(input).toHaveAccessibleDescription('Visible to your team. Enter a name.')
-    await userEvent.type(input, 'Marketing')
+    await userEvent.type(input, 'Advisory')
     await expect(input).toBeValid()
     await expect(c.queryByRole('alert')).toBeNull()
   },
@@ -95,7 +95,7 @@ export const ErrorKeepsPlace: Story = {
     await userEvent.clear(c.getByRole('textbox', { name: /Team name/ }))
     await expect(c.getByRole('alert')).toHaveTextContent('Enter a team name.')
     await expect(Math.abs(top(next) - rest)).toBeLessThanOrEqual(1)
-    await userEvent.type(c.getByRole('textbox', { name: /Team name/ }), 'Marketing')
+    await userEvent.type(c.getByRole('textbox', { name: /Team name/ }), 'Advisory')
     await expect(c.queryByRole('alert')).toBeNull()
     await expect(Math.abs(top(next) - rest)).toBeLessThanOrEqual(1)
   },

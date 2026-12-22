@@ -62,12 +62,12 @@ export const Playground: Story = {
 const PINS: Pin[] = [
   { id: 'pricing', title: 'Pricing notes', subtitle: 'Updated 2 days ago',
     text: 'Keep current rates for annual subscribers until their next renewal.' },
-  { id: 'weekly', title: 'Weekly review', subtitle: 'Created Dec 2', badge: { label: 'Marketing', icon: 'projects' },
+  { id: 'weekly', title: 'Weekly review', subtitle: 'Created Dec 2', badge: { label: 'Advisory', icon: 'projects' },
     text: 'Review open campaigns on Monday. Bring delivery rates and three examples of customer replies.' },
-  { id: 'q1', title: 'Q1 launch brief', subtitle: 'Updated 1 hour ago', badge: { label: 'Workspace', icon: 'teams' },
+  { id: 'q1', title: 'Tax alert brief', subtitle: 'Updated 1 hour ago', badge: { label: 'Workspace', icon: 'teams' },
     text: 'Send the new pricing page to 248 customers on Jan 15. Lan will review the final email.' },
   { id: 'onboarding', title: 'Onboarding checklist', subtitle: 'Updated 3 weeks ago', badge: 'Private',
-    text: 'Invite new members to Marketing. Share the editorial calendar and schedule their first review.' },
+    text: 'Invite new members to Advisory. Share the editorial calendar and schedule their first review.' },
 ]
 
 export const PinnedGrid: Story = {
@@ -89,9 +89,9 @@ export const PinnedGrid: Story = {
     )
   },
   play: async ({ canvasElement }) => {
-    const doc = within(canvasElement).getByRole('button', { name: /Q1 launch brief/ })
+    const doc = within(canvasElement).getByRole('button', { name: /Tax alert brief/ })
     await userEvent.click(doc)
-    await expect(await screen.findByRole('dialog', { name: 'Q1 launch brief' })).toHaveTextContent('248 customers')
+    await expect(await screen.findByRole('dialog', { name: 'Tax alert brief' })).toHaveTextContent('248 customers')
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(doc).toHaveFocus())
   },
@@ -118,7 +118,7 @@ export const Interactive: Story = {
   },
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
-    const card = c.getByRole('button', { name: /Q1 launch brief/ })
+    const card = c.getByRole('button', { name: /Tax alert brief/ })
     await userEvent.click(card)
     await expect(args.onClick).toHaveBeenCalledWith('q1')
     await expect(card).toHaveAttribute('aria-pressed', 'true')
@@ -130,7 +130,7 @@ export const Interactive: Story = {
   },
 }
 
-const LONG_PREVIEW = 'Q1 launch plan. We send the launch email on Jan 15 to the 248 active recipients, then follow with a webinar a week later. Pricing stays the same for current customers until the renewal date. Support gets the FAQ two days before the send, and sales gets the one-page summary on the same day.'
+const LONG_PREVIEW = 'Tax alert plan. We send the launch email on Jan 15 to the 248 active recipients, then follow with a webinar a week later. Pricing stays the same for current customers until the renewal date. Support gets the FAQ two days before the send, and sales gets the one-page summary on the same day.'
 const previewOf = (card: HTMLElement) => card.getElementsByClassName('doccard-preview')[0] as HTMLElement
 const badges = (card: HTMLElement) => card.getElementsByClassName('doccard-badge').length
 const lineHeight = (el: Element) => parseFloat(getComputedStyle(el).lineHeight)

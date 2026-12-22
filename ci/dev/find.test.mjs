@@ -39,7 +39,7 @@ execFileSync('git', ['init', '-q'], { cwd: root })
 const ask = async (query, options = {}) => find(query, { repo: repo(root), show: 8, ...options })
 
 test('kindOf reads what the agent typed', () => {
-  assert.equal(kindOf('/issue/MKT-1'), 'route')
+  assert.equal(kindOf('/issue/ADV-1'), 'route')
   assert.equal(kindOf('--text-sm'), 'token')
   assert.equal(kindOf('var(--text-sm)'), 'token')
   assert.equal(kindOf('.il-chip'), 'class')

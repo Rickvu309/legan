@@ -25,18 +25,18 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Playground: Story = {
-  args: { children: 'Draft the Q1 launch email', size: 'sm', weight: 'medium', tone: 'heading' },
+  args: { children: 'Draft the client tax alert', size: 'sm', weight: 'medium', tone: 'heading' },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await expect(c.getByText('Draft the Q1 launch email')).toBeInTheDocument()
+    await expect(c.getByText('Draft the client tax alert')).toBeInTheDocument()
   },
 }
 
 export const Workspace: Story = {
   render: () => (
     <Stack gap={3} style={{ maxWidth: 560 }}>
-      <Text variant="id" tone="muted">MKT-126</Text>
-      <Text as="h2" variant="title" tone="heading">Draft the Q1 launch email</Text>
+      <Text variant="id" tone="muted">ADV-126</Text>
+      <Text as="h2" variant="title" tone="heading">Draft the client tax alert</Text>
       <Text as="p" variant="reading">Check the audience and schedule the email for Thursday.</Text>
       <Text as="h3" variant="editor-heading" tone="heading">Before sending</Text>
       <Text as="p" variant="reading">Review the links and the <em>reply-to</em> address.</Text>
@@ -47,10 +47,10 @@ export const Workspace: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await document.fonts.ready
-    const title = getComputedStyle(c.getByText('Draft the Q1 launch email'))
+    const title = getComputedStyle(c.getByText('Draft the client tax alert'))
     await expect(title.fontVariationSettings).toBe('"opsz" 32')
     await expect(title.lineHeight).toBe('32px')
-    await expect(getComputedStyle(c.getByText('MKT-126')).fontFeatureSettings).toContain('tnum')
+    await expect(getComputedStyle(c.getByText('ADV-126')).fontFeatureSettings).toContain('tnum')
     const italic = getComputedStyle(c.getByText('reply-to'))
     await expect(italic.fontStyle).toBe('italic')
     await expect([...document.fonts].some(f => f.family === 'Inter Variable' && f.style === 'italic' && f.status === 'loaded')).toBe(true)
@@ -68,7 +68,7 @@ export const Scale: Story = {
       <Text size="md" weight="regular" tone="body">Supporting text 14px</Text>
       <Text size="sm" weight="medium" tone="heading">List row title 13px</Text>
       <Text size="xs" weight="normal" tone="muted">Metadata caption 12px</Text>
-      <Text size="2xs" mono tabular tone="caption">MKT-1, 11px mono tabular</Text>
+      <Text size="2xs" mono tabular tone="caption">ADV-1, 11px mono tabular</Text>
     </Stack>
   ),
 }

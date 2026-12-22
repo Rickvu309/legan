@@ -11,38 +11,38 @@ const state = asState({
   people: [{ id: 'me', role: 'Admin' }],
   teams: [{ id: 'mkt', members: ['me'] }],
   projects: [{ id: 'report', team: 'mkt', resources: ['voice'] }, { id: 'other', team: 'mkt' }],
-  issues: [{ id: 'MKT-87', title: 'Share the launch report', team: 'mkt', project: 'report', files: [
+  issues: [{ id: 'ADV-87', title: 'Share the alert results', team: 'mkt', project: 'report', files: [
     { fileId: 'f-data', name: 'report-data.csv', text: 'ok' },
     { fileId: 'f-scan', name: 'signed.pdf', text: 'failed' },
   ] }],
   documents: [
-    doc('outline', 'Report outline', { issue: 'MKT-87', project: null }),
-    doc('voice', 'Brand voice guide', { issue: null, project: null }),
+    doc('outline', 'Report outline', { issue: 'ADV-87', project: null }),
+    doc('voice', 'House style guide', { issue: null, project: null }),
     doc('plan', 'Report plan', { issue: null, project: 'report' }),
     doc('elsewhere', 'Webinar plan', { issue: null, project: 'other' }),
-    doc('private', 'My notes', { issue: 'MKT-87', project: null, visibility: 'Only you', owner: 'someone' }),
+    doc('private', 'My notes', { issue: 'ADV-87', project: null, visibility: 'Only you', owner: 'someone' }),
   ],
 })
 
 test('Build sends the issue files and the documents of the issue and its project', () => {
-  assert.deepEqual(buildInputs(state, 'MKT-87'), { files: [{ fileId: 'f-data' }, { fileId: 'f-scan' }], sources: ['outline', 'voice', 'plan'] })
+  assert.deepEqual(buildInputs(state, 'ADV-87'), { files: [{ fileId: 'f-data' }, { fileId: 'f-scan' }], sources: ['outline', 'voice', 'plan'] })
 })
 
 test('the list before Build is built from the same inputs Build sends', () => {
-  const inputs = buildInputs(state, 'MKT-87')
-  const sends = buildSends(state, 'MKT-87', inputs)
+  const inputs = buildInputs(state, 'ADV-87')
+  const sends = buildSends(state, 'ADV-87', inputs)
   assert.deepEqual(sends!.docs.map(d => d.id), inputs.sources)
   assert.deepEqual(sends!.files.map(f => f.fileId), inputs.files.map(f => f.fileId))
-  assert.deepEqual(buildSends(state, 'MKT-87'), sends)
-  assert.deepEqual(sends!.issue, { id: 'MKT-87', title: 'Share the launch report' })
+  assert.deepEqual(buildSends(state, 'ADV-87'), sends)
+  assert.deepEqual(sends!.issue, { id: 'ADV-87', title: 'Share the alert results' })
 })
 
 test('before the run, no file is marked unreadable', () => {
-  assert.deepEqual(buildSends(state, 'MKT-87')!.files.map(f => f.unread), [null, null])
+  assert.deepEqual(buildSends(state, 'ADV-87')!.files.map(f => f.unread), [null, null])
 })
 
 test('an issue with no documents or files shows no list', () => {
-  const bare = asState({ ...state, issues: [{ id: 'MKT-2', title: 'Bare', team: 'mkt', project: null }] })
-  assert.deepEqual(buildInputs(bare, 'MKT-2'), { files: [], sources: [] })
-  assert.equal(buildSends(bare, 'MKT-2'), null)
+  const bare = asState({ ...state, issues: [{ id: 'ADV-2', title: 'Bare', team: 'mkt', project: null }] })
+  assert.deepEqual(buildInputs(bare, 'ADV-2'), { files: [], sources: [] })
+  assert.equal(buildSends(bare, 'ADV-2'), null)
 })

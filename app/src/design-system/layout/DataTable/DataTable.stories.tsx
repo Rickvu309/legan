@@ -35,9 +35,9 @@ interface Moved {
 }
 
 const PROJECTS: Project[] = [
-  { id: 'q1-launch', name: 'Q1 launch', health: 'on-track', priority: 'high', lead: 'ln', target: 'Jan 15', targetSort: 15, issues: 8, done: 2 },
-  { id: 'q1-webinar', name: 'Q1 webinar', health: 'on-track', priority: 'medium', lead: 'hp', target: 'Jan 19', targetSort: 19, issues: 4, done: 2 },
-  { id: 'brand-voice', name: 'Brand voice refresh', health: 'on-track', priority: 'low', lead: 'ln', target: 'Mar 2', targetSort: 61, issues: 8, done: 6 },
+  { id: 'q1-launch', name: 'Tax alert', health: 'on-track', priority: 'high', lead: 'ln', target: 'Jan 15', targetSort: 15, issues: 8, done: 2 },
+  { id: 'q1-webinar', name: 'Client tax briefing', health: 'on-track', priority: 'medium', lead: 'hp', target: 'Jan 19', targetSort: 19, issues: 4, done: 2 },
+  { id: 'brand-voice', name: 'House style refresh', health: 'on-track', priority: 'low', lead: 'ln', target: 'Mar 2', targetSort: 61, issues: 8, done: 6 },
   { id: 'invoices', name: 'Invoice follow-ups', health: 'at-risk', priority: 'high', lead: 'hp', target: 'Jan 31', targetSort: 31, issues: 4, done: 1 },
   { id: 'onboarding', name: 'Client onboarding guide', health: 'no-updates', priority: 'none', lead: 'tn', target: 'Feb 14', targetSort: 45, issues: 3, done: 0 },
 ]
@@ -162,7 +162,7 @@ export const Sortable: Story = {
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
     const names = () => c.getAllByRole('row').slice(1).map(r => within(r).getAllByRole('cell')[0]!.textContent.trim())
-    await expect(names()[0]).toBe('Brand voice refresh')
+    await expect(names()[0]).toBe('Client onboarding guide')
     await userEvent.click(c.getByRole('button', { name: 'Issues' }))
     await expect(args.onSort).toHaveBeenLastCalledWith({ key: 'issues', dir: 'asc' })
     await expect(c.getByRole('columnheader', { name: 'Issues' })).toHaveAttribute('aria-sort', 'ascending')
@@ -170,10 +170,10 @@ export const Sortable: Story = {
     await userEvent.click(c.getByRole('button', { name: 'Issues' }))
     await expect(args.onSort).toHaveBeenLastCalledWith({ key: 'issues', dir: 'desc' })
     await expect(c.getByRole('columnheader', { name: 'Issues' })).toHaveAttribute('aria-sort', 'descending')
-    await expect(names().slice(0, 2)).toEqual(['Brand voice refresh', 'Q1 launch'])
+    await expect(names().slice(0, 2)).toEqual(['House style refresh', 'Tax alert'])
     c.getByRole('button', { name: 'Progress' }).focus()
     await userEvent.keyboard('{Enter}')
-    await expect(names()).toEqual(['Client onboarding guide', 'Invoice follow-ups', 'Q1 launch', 'Q1 webinar', 'Brand voice refresh'])
+    await expect(names()).toEqual(['Client onboarding guide', 'Invoice follow-ups', 'Tax alert', 'Client tax briefing', 'House style refresh'])
   },
 }
 
@@ -190,7 +190,7 @@ export const Selectable: Story = {
     await expect(row).toHaveAttribute('data-selected', 'true')
     await userEvent.click(row)
     await expect(row).not.toHaveAttribute('data-selected')
-    const webinar = c.getByRole('row', { name: /Q1 webinar/ })
+    const webinar = c.getByRole('row', { name: /Client tax briefing/ })
     webinar.focus()
     await userEvent.keyboard('{Enter}')
     await expect(webinar).not.toHaveAttribute('data-selected')
@@ -202,15 +202,15 @@ export const Empty: Story = {
   render: function EmptyTable(args) {
     const [rows, setRows] = useState(args.rows)
     const empty = <EmptyState title="No projects" text="Projects you create show up here.">
-      <Button kind="primary" icon="plus" onClick={() => setRows(PROJECTS.slice(0, 1))}>Add Q1 launch</Button>
+      <Button kind="primary" icon="plus" onClick={() => setRows(PROJECTS.slice(0, 1))}>Add Tax alert</Button>
     </EmptyState>
     return <DataTable {...args} rows={rows} empty={empty} />
   },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await expect(c.getByText('No projects')).toBeVisible()
-    await userEvent.click(c.getByRole('button', { name: 'Add Q1 launch' }))
-    await expect(c.getByRole('row', { name: /Q1 launch/ })).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Add Tax alert' }))
+    await expect(c.getByRole('row', { name: /Tax alert/ })).toBeVisible()
   },
 }
 
@@ -234,9 +234,9 @@ export const Grouped: Story = {
     await expect(c.queryByRole('button', { name: /^Off track/ })).toBeNull()
     await userEvent.click(group('On track'))
     await expect(group('On track')).toHaveAttribute('aria-expanded', 'false')
-    await expect(c.queryByRole('row', { name: /Q1 launch/ })).toBeNull()
+    await expect(c.queryByRole('row', { name: /Tax alert/ })).toBeNull()
     await userEvent.click(group('On track'))
-    const row = c.getByRole('row', { name: /Q1 launch/ })
+    const row = c.getByRole('row', { name: /Tax alert/ })
     row.focus()
     await userEvent.keyboard('{Shift>}{F10}{/Shift}')
     await waitFor(() => expect(screen.getByRole('menuitemradio', { name: 'Mark at risk' })).toBeVisible())
@@ -244,8 +244,8 @@ export const Grouped: Story = {
     await expect(group('On track')).toHaveTextContent('2')
     await expect(group('At risk')).toHaveTextContent('2')
     const atRisk = c.getByRole('rowgroup', { name: 'At risk' })
-    await waitFor(() => expect(within(atRisk).getByRole('row', { name: /Q1 launch/ })).toHaveFocus())
-    await expect(within(within(atRisk).getByRole('row', { name: /Q1 launch/ })).getByText('At risk')).toBeInTheDocument()
+    await waitFor(() => expect(within(atRisk).getByRole('row', { name: /Tax alert/ })).toHaveFocus())
+    await expect(within(within(atRisk).getByRole('row', { name: /Tax alert/ })).getByText('At risk')).toBeInTheDocument()
   },
 }
 

@@ -478,7 +478,7 @@ export function AutomationForm({ query }: { query: AutomationQuery }) {
         </div>
 
         <Field label="Name" style={{ marginTop: 34 }} error={errors.name}>
-          <Input autoFocus value={form.name} placeholder="For example, Weekly launch digest"
+          <Input autoFocus value={form.name} placeholder="For example, Weekly alert digest"
             onChange={e => { set({ name: e.target.value }); setErrors(x => ({ ...x, name: null })) }} />
         </Field>
 

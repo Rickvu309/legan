@@ -11,8 +11,8 @@ import { Collapse } from '../../components/disclosure/Collapse/Collapse.tsx'
 import { SelectionBar } from '../../overlays/SelectionBar/SelectionBar.tsx'
 
 const rows = [
-  { id: 'MKT-1', title: 'Draft the Q1 launch email', status: 'in-review', priority: 'high' },
-  { id: 'MKT-2', title: 'Confirm the review date', status: 'todo', priority: 'none' },
+  { id: 'ADV-1', title: 'Draft the client tax alert', status: 'in-review', priority: 'high' },
+  { id: 'ADV-2', title: 'Confirm the review date', status: 'todo', priority: 'none' },
 ]
 
 interface CollectionStoryArgs extends CollectionProps {
@@ -77,7 +77,7 @@ export const Empty: Story = { args: { value: 'created' } }
 export const Navigate: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.click(c.getByRole('checkbox', { name: 'Select MKT-1' }))
+    await userEvent.click(c.getByRole('checkbox', { name: 'Select ADV-1' }))
     await waitFor(() => expect(c.getByText('1 selected')).toBeVisible())
     await userEvent.click(c.getByRole('tab', { name: 'Assigned' }))
     await userEvent.keyboard('{ArrowRight}')

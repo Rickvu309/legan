@@ -9,7 +9,7 @@ const meta = {
   title: 'Molecules/Disclosure/Collapse',
   id: 'components-disclosure-collapse',
   component: Collapse,
-  args: { open: true, children: 'Announce the Q1 launch to 248 active customers on Jan 15.' },
+  args: { open: true, children: 'Send the 2026 tax finalisation alert to 248 active clients on Jan 15.' },
   argTypes: {
     open: { control: 'boolean', description: 'Show the content and make it keyboard accessible.' },
     children: { control: 'text', description: 'Content stays mounted while collapsed.' },
@@ -39,6 +39,6 @@ export const Toggle: Story = {
     button.focus()
     await userEvent.keyboard(' ')
     await waitFor(() => expect(button).toHaveAttribute('aria-expanded', 'false'))
-    await expect(c.getByText(/^Announce/).closest('[inert]')).not.toBeNull()
+    await expect(c.getByText(/^Send the 2026/).closest('[inert]')).not.toBeNull()
   },
 }

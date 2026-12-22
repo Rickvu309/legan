@@ -14,19 +14,19 @@ export const RuleToReview = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'Open draft' }))
-    await c.findByRole('heading', { name: 'Prepare the weekly launch digest' })
+    await c.findByRole('heading', { name: 'Prepare the weekly alert digest' })
     navigate('/automation/weekly-launch-digest')
     await c.findByRole('heading', { name: 'Run history' })
     await run(c)
     const drafts = c.getAllByRole('button', { name: 'Open draft' })
     await expect(drafts).toHaveLength(2)
     await userEvent.click(drafts[0])
-    await userEvent.click(await c.findByRole('button', { name: 'Review as Lan Nguyen' }))
+    await userEvent.click(await c.findByRole('button', { name: 'Review as Lan Nguyễn' }))
     await userEvent.click(await c.findByRole('button', { name: 'Discard' }))
     navigate('/automation/weekly-launch-digest')
     await expect(await c.findByText('Discarded')).toBeVisible()
     await expect(c.getAllByRole('button', { name: 'Open draft' })).toHaveLength(1)
-    navigate('/review/MKT-1')
+    navigate('/review/ADV-1')
     await expect(await c.findByRole('button', { name: 'Edit draft' })).toBeVisible()
   },
 }

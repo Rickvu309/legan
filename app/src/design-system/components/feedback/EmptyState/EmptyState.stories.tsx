@@ -221,11 +221,11 @@ export const InlineSection: Story = {
 export const InlineNoResults: Story = {
   name: 'Inline, filtered to nothing',
   args: { illustration: undefined, variant: 'inline', title: 'No issues match these filters', text: 'Filters: Assignee is Lan, Status is Done' },
-  render: args => <Section heading="Issues" empty={args} action="Clear filters" created="Draft the Q1 launch email" />,
+  render: args => <Section heading="Issues" empty={args} action="Clear filters" created="Draft the client tax alert" />,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await userEvent.click(c.getByRole('button', { name: 'Clear filters' }))
-    await expect(c.getByRole('listitem')).toHaveTextContent('Draft the Q1 launch email')
+    await expect(c.getByRole('listitem')).toHaveTextContent('Draft the client tax alert')
   },
 }
 

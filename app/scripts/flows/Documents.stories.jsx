@@ -13,7 +13,7 @@ export const PinFromSearch = {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'Documents menu' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit pins' }))
-    for (const name of ['Q1 launch brief', 'Brand voice guide']) {
+    for (const name of ['Tax alert brief', 'House style guide']) {
       await userEvent.click(await screen.findByRole('menuitemcheckbox', { name, checked: true }))
     }
     await userEvent.keyboard('{Escape}')
@@ -64,16 +64,16 @@ export const WorkspacePinsAreIndependent = {
     await userEvent.click(await c.findByRole('button', { name: 'Edit pins' }))
     const menu = within(await screen.findByRole('menu', { name: 'Workspace pins' }))
     await userEvent.click(menu.getByRole('menuitemcheckbox', { name: 'Invoice policy', checked: true }))
-    await userEvent.click(menu.getByRole('menuitemcheckbox', { name: 'Brand voice guide', checked: false }))
+    await userEvent.click(menu.getByRole('menuitemcheckbox', { name: 'House style guide', checked: false }))
     await userEvent.keyboard('{Escape}')
     await expect(c.queryByRole('link', { name: /Invoice policy/ })).toBeNull()
-    await expect(await c.findByRole('link', { name: /Brand voice guide/ })).toBeVisible()
+    await expect(await c.findByRole('link', { name: /House style guide/ })).toBeVisible()
     navigate('/documents?tab=shared')
     const docs = within(await c.findByRole('table', { name: 'Documents' }))
-    await expect(docs.getByRole('link', { name: 'Q1 launch brief' })).toBeVisible()
-    await expect(docs.queryByRole('link', { name: 'Brand voice guide' })).toBeNull()
+    await expect(docs.getByRole('link', { name: 'Tax alert brief' })).toBeVisible()
+    await expect(docs.queryByRole('link', { name: 'House style guide' })).toBeNull()
     await userEvent.click(c.getByRole('tab', { name: 'Recent' }))
-    await expect(c.getAllByRole('link', { name: /Q1 launch brief/ })).toHaveLength(2)
+    await expect(c.getAllByRole('link', { name: /Tax alert brief/ })).toHaveLength(2)
   },
 }
 
@@ -120,7 +120,7 @@ export const ListKeyboardAndFilters = {
     await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Client work' }))
     await userEvent.keyboard('{Escape}{Escape}')
     await expect(await docs.findByRole('link', { name: 'Client onboarding checklist' })).toBeVisible()
-    await expect(docs.queryByRole('link', { name: 'Brand voice guide' })).toBeNull()
+    await expect(docs.queryByRole('link', { name: 'House style guide' })).toBeNull()
   },
 }
 
@@ -131,7 +131,7 @@ export const ColumnsNameTheirCells = {
     const list = within(await c.findByRole('table', { name: 'Documents' }))
     await expect(list.getByRole('columnheader', { name: /^Location/ })).toBeVisible()
     await expect(list.queryByRole('columnheader', { name: /^Visibility/ })).toBeNull()
-    await expect(list.getAllByRole('cell').some(cell => cell.textContent.includes('Q1 launch'))).toBe(true)
+    await expect(list.getAllByRole('cell').some(cell => cell.textContent.includes('Tax alert'))).toBe(true)
     navigate('/library')
     const library = within(await c.findByRole('table', { name: 'Library' }))
     await waitFor(() => expect(library.getByRole('columnheader', { name: /^Visibility/ })).toBeVisible())
@@ -147,7 +147,7 @@ export const PinnedCardsMatchHome = {
     const cards = async () => within(await c.findByRole('group', { name: 'Pinned documents' })).getAllByRole('link')
     const onDocuments = await cards()
     await expect(onDocuments.length).toBeGreaterThan(0)
-    const card = onDocuments.find(link => link.textContent.includes('Q1 launch brief'))
+    const card = onDocuments.find(link => link.textContent.includes('Tax alert brief'))
     const documentsShape = shape(card)
     for (const link of onDocuments) {
       const summary = link.querySelector('.doccard-preview')
@@ -161,7 +161,7 @@ export const PinnedCardsMatchHome = {
     await expect(documentsShape.height).toBeLessThanOrEqual(160)
     navigate('/workspace')
     await c.findByRole('button', { name: 'Edit pins' })
-    const home = (await cards()).find(link => link.textContent.includes('Q1 launch brief'))
+    const home = (await cards()).find(link => link.textContent.includes('Tax alert brief'))
     await expect(documentsShape).toEqual(shape(home))
   },
 }

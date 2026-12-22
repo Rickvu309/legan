@@ -42,7 +42,7 @@ const meta = {
   component: ConfirmDialog,
   args: {
     trigger: 'Archive project',
-    title: 'Archive Q1 launch?',
+    title: 'Archive Tax alert?',
     body: 'The project leaves the sidebar and project lists. You can restore it from the Archived view.',
     confirm: 'Archive',
     cancel: 'Cancel',
@@ -80,7 +80,7 @@ export const Default: Story = {
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
     await userEvent.click(c.getByRole('button', { name: 'Archive project' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Archive Q1 launch?' })
+    const dialog = await screen.findByRole('dialog', { name: 'Archive Tax alert?' })
     await expect(dialog).toHaveAccessibleDescription(/leaves the sidebar/)
     await expect(screen.getByRole('button', { name: 'Archive' })).toHaveFocus()
     await userEvent.keyboard('{Enter}')

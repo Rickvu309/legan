@@ -13,10 +13,10 @@ import './SharedSelection.css'
 const initial: IssueExampleState = {
   issues: [
     ...exampleIssues,
-    { id: 'MKT-5', title: 'Update the product tour', status: 'in-progress', priority: 'medium', assignee: 'hp', due: 'Jan 17' },
-    { id: 'MKT-6', title: 'Schedule the announcement', status: 'todo', priority: 'low', assignee: 'mv', due: 'Jan 20' },
+    { id: 'ADV-5', title: 'Update the product tour', status: 'in-progress', priority: 'medium', assignee: 'hp', due: 'Jan 17' },
+    { id: 'ADV-6', title: 'Schedule the announcement', status: 'todo', priority: 'low', assignee: 'mv', due: 'Jan 20' },
   ],
-  selected: ['MKT-1', 'MKT-3'],
+  selected: ['ADV-1', 'ADV-3'],
 }
 
 const parts: [layer: string, name: string, story: string][] = [
