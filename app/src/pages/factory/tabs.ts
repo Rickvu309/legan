@@ -22,4 +22,10 @@ export const FACTORY_TABS: readonly FactoryTab[] = [
     action: { label: 'New blueprint', run: project => void import('./blueprints/NewBlueprint.tsx').then(m => m.openNewBlueprint({ project: project.id })) },
     Body: lazyTab('Blueprints', () => import('./blueprints/Blueprints.tsx').then(m => m.Blueprints)),
   },
+  {
+    id: 'work-orders',
+    label: 'Work orders',
+    action: { label: 'New work order', run: project => void import('./work-orders/NewWorkOrder.tsx').then(m => m.openNewWorkOrder({ project: project.id })) },
+    Body: lazyTab('Work orders', () => import('./work-orders/WorkOrders.tsx').then(m => m.WorkOrders)),
+  },
 ]

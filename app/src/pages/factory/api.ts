@@ -1,4 +1,4 @@
-import type { Blueprint, Requirement, SpecPin, SpecRevision, SpecRevisionContent } from '../../../../shared/index.ts'
+import type { Blueprint, Requirement, SpecPin, SpecRevision, SpecRevisionContent, WorkOrder } from '../../../../shared/index.ts'
 import { ApiError, api, remote } from '../../lib/remote/index.ts'
 import { getState, insert, patch, uid } from '../../lib/store.ts'
 import type { DraftCollection } from './kit/kinds.ts'
@@ -37,6 +37,30 @@ function freeze(kind: SpecRevision['kind'], record: Requirement | Blueprint, pin
 
 const refusal = (status: number, code: string, message: string) => new ApiError({ status, code, message })
 
+function orderById(id: string): WorkOrder {
+  const order = getState().workOrders?.find(one => one.id === id)
+  if (!order) throw refusal(404, 'not_found', 'Nothing is here.')
+  return order
+}
+
+function changed(id: string, fields: Partial<WorkOrder>): WorkOrder {
+  patch('workOrders', id, { ...fields, updatedAt: new Date().toISOString() })
+  return orderById(id)
+}
+
+function approvedPins(id: unknown): NonNullable<WorkOrder['pins']> {
+  const approved = getState().blueprints?.find(one => one.id === id)?.approved
+  if (!approved) throw refusal(422, 'blueprint_not_found', 'The blueprint is not in this project. Choose another one.')
+  return { blueprint: { id: String(id), revision: approved.revision }, requirements: approved.requirements, at: new Date().toISOString() }
+}
+
+const CHANGES = {
+  ready: { ready: true, stage: 'ready' },
+  draft: { ready: false, stage: 'draft' },
+  cancel: { stage: 'canceled' },
+  reopen: { canceledAt: null },
+} satisfies Record<string, Partial<WorkOrder>>
+
 const standIns = {
   createBlueprint: ({ requestId, project, title, body, requirements }) => once(requestId, () => {
     const at = new Date().toISOString()
@@ -74,6 +98,21 @@ const standIns = {
     insert('requirements', requirement)
     return requirement
   }),
+  createWorkOrder: ({ requestId, project, blueprint, title, body, criteria, repository }) => once(requestId, () => {
+    const at = new Date().toISOString()
+    const order = {
+      id: uid('wor'), key: nextKey('WO', getState().workOrders), project, title, body: body ?? [], outOfScope: '', criteria: criteria ?? [], ready: false, repository: repository ?? null, target: null,
+      pins: approvedPins(blueprint), stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null, createdAt: at, updatedAt: at,
+    } as WorkOrder
+    insert('workOrders', order)
+    return order
+  }),
+  changeWorkOrder: (id, change, { requestId }) => once(requestId, () => changed(id, {
+    ...CHANGES[change],
+    ...(change === 'cancel' && { canceledAt: new Date().toISOString() }),
+    ...(change === 'reopen' && { stage: orderById(id).ready ? 'ready' : 'draft' }),
+  })),
+  moveWorkOrder: (id, { requestId, criteria }) => once(requestId, () => changed(id, { pins: approvedPins(orderById(id).pins?.blueprint.id), ...(criteria && { criteria }) })),
 } satisfies Partial<FactoryApi>
 
 export const factoryApi = (): Pick<FactoryApi, keyof typeof standIns> => remote() ? api().factory : standIns
