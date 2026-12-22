@@ -1,30 +1,25 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { KeyboardEvent, MouseEvent, ReactNode, RefObject } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import type { Block as DocBlock, Doc, DocumentVersion, Slide } from '../../../../../shared/index.ts'
-import { Avatar, Button, Callout, Dialog, EmptyState, Icon, IconButton, SegmentedControl, Spinner, Toggle, reduced, toast } from '../../../design-system/index.ts'
+import { Avatar, Button, Callout, EmptyState, Icon, SegmentedControl, Spinner, toast } from '../../../design-system/index.ts'
 import { available } from '../../../lib/available.ts'
 import { flushDocument, saveDocument } from '../../../lib/remote/index.ts'
 import { navigate, useRoute } from '../../../lib/router.ts'
 import { patch, update, useStore } from '../../../lib/store.ts'
 import { daysSinceDate, timeNow, todayLong } from './documentDates.ts'
 import { cloneBlocks, touch } from './DocumentActions.tsx'
-import { blockText, changeCount, diffBlocks, effectOf } from './docDiff.ts'
+import { changeCount, diffBlocks, effectOf } from './docDiff.ts'
+import type { BlockEntry } from './docDiff.ts'
 import { DeckReading } from './DeckReading.tsx'
 import { restoreVersion } from './deckModel.ts'
 import { versionsOf } from './deckSlides.ts'
 import { changedSentence, foldAutosaves, historyRow, isAutosave, localDeckVersions, localVersions, restoreSentence, versionName, versionTitle } from './historyRows.ts'
-import { numericColumns } from './docxText.ts'
-import { safeHref, toHtml } from './richText.ts'
-import type { Run } from './richText.ts'
-import { cellRuns } from './tableCells.ts'
 import { diffSlides } from './runChanges.ts'
 import { dayText, timeText } from './calendar.ts'
 import { restoreServerVersion, useServerVersions, useVersionContent } from './serverVersions.ts'
 import { authorOf, contentOf, newestApplied, refusalText } from './versionHistory.ts'
-import './DocHistory.css'
+import { Blocks, HistoryDialog, HistoryPane, HistoryRail, HistoryRow } from './HistoryParts.tsx'
 import { documentMark } from '../../../lib/documentMark.ts'
-
-type BlockEntry = ReturnType<typeof diffBlocks>[number]
 
 type SlideEntry = ReturnType<typeof diffSlides>[number]
 
@@ -52,57 +47,6 @@ const dayLabel = (date: string | undefined) => {
   return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : short
 }
 
-function RunText({ runs }: { runs: Run[] }) {
-  const open = (e: MouseEvent<HTMLSpanElement>) => {
-    const href = safeHref((e.target as Element).closest('a')?.getAttribute('href'))
-    if (!href) return
-    e.preventDefault()
-    window.open(href.startsWith('#') ? location.pathname + href : href, '_blank', 'noopener,noreferrer')
-  }
-  return <span onClick={open} dangerouslySetInnerHTML={{ __html: toHtml(runs) }} />
-}
-
-type TextProps = { entry: BlockEntry; highlight: boolean }
-
-function Text({ entry, highlight }: TextProps) {
-  if (entry.kind !== 'changed' || !highlight) return blockText(entry.block)
-  return entry.parts.map((part, i) => part.kind === 'ins' ? <ins key={i}>{part.text}</ins>
-    : part.kind === 'del' ? <del key={i}>{part.text}</del> : part.text)
-}
-
-const LISTS: readonly string[] = ['li', 'ol', 'check']
-const kindOfBlock = (b: DocBlock) => b.type === 'h' ? 'h' + (b.level || 2) : LISTS.includes(b.type) ? 'list' : b.type
-
-type BlockProps = { entry: BlockEntry; highlight: boolean; number: number | undefined; change: number | undefined; active: boolean }
-
-function Block({ entry, highlight, number, change, active }: BlockProps) {
-  const b = entry.block
-  const mark = highlight && entry.kind !== 'same' ? ' is-' + entry.kind : ''
-  const props = { className: 'ws-vh-b wx-' + kindOfBlock(b) + mark + (active ? ' is-active' : ''), 'data-change': change }
-  if (b.type === 'table') {
-    const numeric = numericColumns(b.rows), runs = cellRuns(b)
-    return (
-      <div {...props}>
-        <table className="ws-vh-table"><tbody>{b.rows.map((row, r) => <tr key={r}>{row.map((_, c) => { const Cell = r ? 'td' : 'th'; return <Cell key={c} data-number={numeric[c] ? '' : undefined}><RunText runs={runs(r, c)} /></Cell> })}</tr>)}</tbody></table>
-      </div>
-    )
-  }
-  if (b.type === 'issue' || b.type === 'doc') {
-    return <div {...props}><span className="ws-vh-link"><Icon name={b.type === 'issue' ? 'issue' : 'docRow'} />{b.ref}</span></div>
-  }
-  const text = <Text entry={entry} highlight={highlight} />
-  if (b.type === 'h') return <div {...props}><h2 className={(b.level || 2) === 2 ? 'type-editor-heading' : undefined}>{text}</h2></div>
-  const lead = b.type === 'li' ? <span className="ws-vh-dot" /> : b.type === 'ol' ? <span className="ws-vh-num">{number}.</span>
-    : b.type === 'check' ? <span className={'ws-vh-check' + (b.done ? ' done' : '')}>{b.done && <Icon name="check" />}</span> : null
-  return <div {...props}><p className={'type-reading' + (lead ? ' ws-vh-item' : '')}>{lead}<span>{text}</span></p></div>
-}
-
-const MARKS = '[data-change], .dr-slide[data-changed], .dr-slide[data-removed]'
-
-function scrollToChange(root: HTMLElement | null, i: number) {
-  root?.querySelectorAll(MARKS)[i]?.scrollIntoView({ block: 'center', behavior: reduced() ? 'instant' : 'smooth' })
-}
-
 type DeckPreviewProps = { entries: readonly SlideEntry[]; highlight: boolean }
 
 function DeckPreview({ entries, highlight }: DeckPreviewProps) {
@@ -110,66 +54,6 @@ function DeckPreview({ entries, highlight }: DeckPreviewProps) {
   const changed = new Set(highlight ? entries.filter(e => e.kind === 'added' || e.kind === 'changed').map(e => e.slide.id) : [])
   const removed = new Set(entries.filter(e => e.kind === 'removed').map(e => e.slide.id))
   return <DeckReading slides={slides} changed={changed} removed={removed} />
-}
-
-type ChangeStepsProps = { total: number; at: number; onGo: (at: number) => void }
-
-export function ChangeSteps({ total, at, onGo }: ChangeStepsProps) {
-  return (
-    <>
-      <span className="ws-vh-count" aria-live="polite">{total ? at + 1 : 0}<span> of {total}</span></span>
-      <IconButton icon="chevronDown" className="ws-vh-up" label="Previous change" disabled={at <= 0} onClick={() => onGo(at - 1)} />
-      <IconButton icon="chevronDown" label="Next change" disabled={at >= total - 1} onClick={() => onGo(at + 1)} />
-    </>
-  )
-}
-
-type HistoryViewProps = {
-  doc: Doc
-  deck: boolean
-  entries: readonly Entry[]
-  highlight: boolean
-  setHighlight: (on: boolean) => void
-  pane: RefObject<HTMLDivElement | null>
-  bar: { state: ReactNode; restore: ReactNode }
-  head: ReactNode
-  label: string
-}
-
-function HistoryView({ doc, deck, entries, highlight, setHighlight, pane, bar, head, label }: HistoryViewProps) {
-  const toggleId = useId()
-  const [at, setAt] = useState(0)
-  const total = highlight ? changeCount(entries) : 0
-  let count = 0, change = -1
-  const numbers = deck ? [] : (entries as readonly BlockEntry[]).map(e => (e.block.type === 'ol' && e.kind !== 'removed' ? ++count : (count = 0)))
-  useLayoutEffect(() => {
-    setAt(0)
-    if (!pane.current) return
-    pane.current.scrollTop = 0
-  }, [entries]) // eslint-disable-line react-hooks/exhaustive-deps
-  const go = (i: number) => {
-    setAt(i)
-    scrollToChange(pane.current, i)
-  }
-  return (
-    <div className="ws-vh-main">
-      {head}
-      <div className="ws-vh-doc" ref={pane} tabIndex={0} role="region" aria-label={label}>
-        <h1 className="ws-vh-title type-title">{doc.title}</h1>
-        {bar.state ?? (deck ? <DeckPreview entries={entries as readonly SlideEntry[]} highlight={highlight} /> : (entries as readonly BlockEntry[]).map((entry, i) => {
-          if (entry.kind !== 'same' && highlight) change++
-          return <Block key={entry.kind + i} entry={entry} highlight={highlight} number={numbers[i]}
-            change={entry.kind !== 'same' && highlight ? change : undefined} active={entry.kind !== 'same' && change === at} />
-        }))}
-      </div>
-      <div className="ws-vh-bar" role="toolbar" aria-label="History">
-        <Toggle id={toggleId} size="lg" checked={highlight} onChange={setHighlight} />
-        <label htmlFor={toggleId}>Highlight changes</label>
-        <ChangeSteps total={total} at={at} onGo={go} />
-        {bar.restore}
-      </div>
-    </div>
-  )
 }
 
 export function restoreLocalBody(doc: Doc, body: DocBlock[], me: string, restoredFrom?: number) {
@@ -196,14 +80,19 @@ function useBody(doc: Doc, v: Row | undefined, local: boolean, kind: Kind): Body
   return { status: 'ready', body: doc.revisions?.find(r => r.n === v.n)?.body ?? NOTHING }
 }
 
-type HistoryDialogProps = { doc: Doc; onClose: () => void; initialFocus?: RefObject<HTMLElement | null>; children: ReactNode }
+function orderedNumbers(entries: readonly Entry[]) {
+  let count = 0
+  return entries.map(e => ('block' in e && e.block.type === 'ol' && e.kind !== 'removed' ? ++count : (count = 0)))
+}
 
-function HistoryDialog({ doc, onClose, initialFocus, children }: HistoryDialogProps) {
+type DocHistoryDialogProps = { doc: Doc; onClose: () => void; initialFocus?: RefObject<HTMLElement | null>; children: ReactNode }
+
+function DocHistoryDialog({ doc, onClose, initialFocus, children }: DocHistoryDialogProps) {
   return (
-    <Dialog className="ws-vh" width={1020} top={59} onClose={onClose} label={'History for ' + doc.title} initialFocus={initialFocus}
-      title={<span className="ws-vh-head">History for <Icon name={documentMark(doc)} /><b>{doc.title}</b></span>}>
+    <HistoryDialog label={'History for ' + doc.title} onClose={onClose} initialFocus={initialFocus}
+      title={<>History for <Icon name={documentMark(doc)} /><b>{doc.title}</b></>}>
       {children}
-    </Dialog>
+    </HistoryDialog>
   )
 }
 
@@ -269,11 +158,11 @@ export function DocHistory({ doc, readOnly, onClose }: Props) {
 
   if (!rev) {
     return (
-      <HistoryDialog doc={doc} onClose={onClose}>
+      <DocHistoryDialog doc={doc} onClose={onClose}>
         <EmptyState title="No saved versions yet" text="Save a version to keep this point in the history.">
           {!readOnly && <Button kind="primary" loading={saving} onClick={saveFirst}>Save version</Button>}
         </EmptyState>
-      </HistoryDialog>
+      </DocHistoryDialog>
     )
   }
 
@@ -305,13 +194,9 @@ export function DocHistory({ doc, readOnly, onClose }: Props) {
     out.at(-1)!.revs.push(r)
     return out
   }, [])
-  const moveSelection = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return
-    e.preventDefault()
-    const list = e.currentTarget
-    const i = versions.indexOf(rev) + (e.key === 'ArrowDown' ? 1 : -1)
-    if (versions[i]) setSelected(versions[i].n)
-    requestAnimationFrame(() => list.querySelector<HTMLElement>('[aria-selected=true]')?.focus())
+  const moveSelection = (step: number) => {
+    const next = versions[versions.indexOf(rev) + step]
+    if (next) setSelected(next.n)
   }
   const restoreButton = !readOnly && <>
     <i />
@@ -335,7 +220,7 @@ export function DocHistory({ doc, readOnly, onClose }: Props) {
     </div>
   )
   const rail = (
-    <div className="ws-vh-rail" role="listbox" aria-label="Versions" onKeyDown={moveSelection}>
+    <HistoryRail label="Versions" onMove={moveSelection}>
       {days.map(day => (
         <div key={day.label} role="group" aria-label={day.label}>
           {day.revs.length > 1 && <div className="ws-vh-day" aria-hidden="true">{day.label}</div>}
@@ -344,9 +229,7 @@ export function DocHistory({ doc, readOnly, onClose }: Props) {
             const { date, time } = whenOf(r)
             const shown = day.revs.length > 1 ? time : [date, time].filter(Boolean).join(', ')
             return (
-              // oxlint-disable-next-line outtrue/no-rebuilt-primitives
-              <button key={r.n} role="option" aria-selected={r.n === rev.n} tabIndex={r.n === rev.n ? 0 : -1}
-                ref={r.n === rev.n ? chosen : undefined} className={'ws-vh-rev' + (isAutosave(r) ? ' is-autosave' : '')} onClick={() => setSelected(r.n)}>
+              <HistoryRow key={r.n} picked={r.n === rev.n} chosen={chosen} autosave={isAutosave(r)} onPick={() => setSelected(r.n)}>
                 <span className="ws-vh-when">
                   <b>{row.title}</b><span className="sr-only">, </span>
                   {day.revs.length > 1 && <span className="sr-only">{date} </span>}{shown && <span>{shown}</span>}
@@ -354,20 +237,24 @@ export function DocHistory({ doc, readOnly, onClose }: Props) {
                 </span>
                 {row.who && <span className="ws-vh-who"><span aria-hidden="true"><Avatar id={r.author as string | undefined} size={18} /></span><span className="sr-only">, </span><span>{row.who}</span></span>}
                 {row.note && <span className="ws-vh-note"><span className="sr-only">, </span>{row.note}</span>}
-              </button>
+              </HistoryRow>
             )
           })}
         </div>
       ))}
-    </div>
+    </HistoryRail>
   )
+  const numbers = orderedNumbers(entries)
   return (
-    <HistoryDialog doc={doc} onClose={onClose} initialFocus={chosen}>
+    <DocHistoryDialog doc={doc} onClose={onClose} initialFocus={chosen}>
       <div className="ws-vh-body">
-        <HistoryView doc={doc} deck={deck} label={versionTitle(rev, whenOf(rev).time)} entries={entries} highlight={highlight} setHighlight={setHighlight} pane={pane}
-          head={head} bar={{ state, restore: restoreButton }} />
+        <HistoryPane title={<h1 className="ws-vh-title type-title">{doc.title}</h1>} label={versionTitle(rev, whenOf(rev).time)} total={highlight ? changeCount(entries) : 0} shown={entries}
+          highlight={highlight} setHighlight={setHighlight} pane={pane} head={head} restore={restoreButton}>
+          {at => state ?? (deck ? <DeckPreview entries={entries as readonly SlideEntry[]} highlight={highlight} />
+            : <Blocks entries={entries as readonly BlockEntry[]} highlight={highlight} numbers={numbers} at={at} />)}
+        </HistoryPane>
         {rail}
       </div>
-    </HistoryDialog>
+    </DocHistoryDialog>
   )
 }
