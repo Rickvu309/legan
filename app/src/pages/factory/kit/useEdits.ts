@@ -1,0 +1,95 @@
+import { useEffect, useMemo, useSyncExternalStore } from 'react'
+import { currentSaveState, remote } from '../../../lib/remote/index.ts'
+import { saveDraft } from '../../../lib/drafts.ts'
+import { getState, patch, useStore } from '../../../lib/store.ts'
+import { standIn } from '../api.ts'
+import { createEdits, editKey, type EditView, type Fields } from './edits.ts'
+import { byKey, type DraftCollection, type DraftOf } from './kinds.ts'
+import { tooLong } from './limits.ts'
+
+const CANNOT_SAVE = new Set(['starting', 'offline', 'signed-out', 'stopped'])
+
+const inStore = (collection: DraftCollection, id: string): Fields | null => getState()[collection]?.find(r => r.id === id) ?? null
+
+const edits = createEdits({
+  server: (collection, id) => {
+    const client = remote()
+    return client ? client.copy(collection, id)?.data ?? null : inStore(collection, id)
+  },
+  write: (collection, id, fields) => {
+    if (!remote() && standIn.refusesEdits) return
+    patch(collection, id, { ...fields, updatedAt: new Date().toISOString() })
+  },
+  settled: () => remote()?.idle() ?? new Promise(resolve => setTimeout(resolve, standIn.waitMs)),
+  reachable: () => currentSaveState().online && !CANNOT_SAVE.has(remote()?.status ?? 'live') && standIn.reachable,
+  keep: saveDraft,
+  kept: () => getState().composerDrafts,
+  problem: tooLong,
+  later: (fn, ms) => {
+    const timer = setTimeout(fn, ms)
+    return () => clearTimeout(timer)
+  },
+})
+
+export function useEditSaving(): void {
+  useEffect(() => {
+    const client = remote()
+    let resumed = false
+    const saveNow = () => {
+      if (!resumed && (!client || client.status === 'live')) {
+        resumed = true
+        edits.resume()
+      }
+      edits.flushAll()
+    }
+    const onHidden = () => { if (document.visibilityState === 'hidden') edits.flushAll() }
+    saveNow()
+    const off = client?.onStatus(saveNow)
+    window.addEventListener('online', saveNow)
+    document.addEventListener('visibilitychange', onHidden)
+    return () => {
+      off?.()
+      window.removeEventListener('online', saveNow)
+      document.removeEventListener('visibilitychange', onHidden)
+    }
+  }, [])
+}
+
+export const editRecord = (collection: DraftCollection, id: string, fields: Fields): void => edits.edit(collection, id, fields)
+
+export type Edits<C extends DraftCollection = DraftCollection> = {
+  value: DraftOf<C>
+  view: EditView
+  busy: boolean
+  edit(fields: Partial<DraftOf<C>>): void
+  retry(): void
+  keepMine(): void
+  takeTheirs(): void
+}
+
+export function useEdits<C extends DraftCollection>(collection: C, record: DraftOf<C>): Edits<C> {
+  const { id } = record
+  const view = useSyncExternalStore(edits.subscribe, () => edits.view(collection, id))
+  useEffect(() => () => edits.flush(collection, id), [collection, id])
+  return useMemo(() => ({
+    value: { ...record, ...view.mine },
+    view,
+    busy: Object.keys(view.mine).length > 0,
+    edit: fields => edits.edit(collection, id, fields as Fields),
+    retry: () => edits.flush(collection, id),
+    keepMine: () => edits.keepMine(collection, id),
+    takeTheirs: () => edits.takeTheirs(collection, id),
+  }), [collection, id, record, view])
+}
+
+export function useRecords<C extends DraftCollection>(collection: C, project?: string): DraftOf<C>[] {
+  const records = useStore(s => s[collection]) as DraftOf<C>[] | undefined
+  const unsaved = useSyncExternalStore(edits.subscribe, edits.unsaved)
+  return useMemo(
+    () => (records ?? [])
+      .map(r => ({ ...r, ...unsaved.get(editKey(collection, r.id)) }))
+      .filter(r => !r.archivedAt && (project === undefined || r.project === project))
+      .toSorted(byKey),
+    [records, unsaved, collection, project],
+  )
+}
