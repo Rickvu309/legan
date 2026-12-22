@@ -32,7 +32,7 @@ if (process.argv.includes('--version')) gate('claude-version')
 if (process.argv[2] === 'auth') gate('claude-sign-in')
 if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
 const planted = ${JSON.stringify(join(dir, 'claude.account.json'))}
-if (process.argv[2] === 'auth' && process.argv[3] === 'login') { fs.appendFileSync(${JSON.stringify(join(dir, 'claude.logins'))}, JSON.stringify(process.argv.slice(2)) + '\\n'); process.exit(Number(process.env.LEGAN_FAKE_LOGIN_EXIT ?? 0)) }
+if (process.argv[2] === 'auth' && process.argv[3] === 'login') { fs.appendFileSync(${JSON.stringify(join(dir, 'claude.logins'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd() }) + '\\n'); process.exit(Number(process.env.LEGAN_FAKE_LOGIN_EXIT ?? 0)) }
 if (process.argv[2] === 'auth' && fs.existsSync(planted)) { const { stderr, garbage, ...status } = JSON.parse(fs.readFileSync(planted, 'utf8')); if (stderr) console.error(stderr); console.log(garbage ?? JSON.stringify(status)); process.exit(status.loggedIn ? 0 : 1) }
 if (process.argv[2] === 'auth') { console.log(JSON.stringify({ loggedIn: !process.env.LEGAN_FAKE_SIGNED_OUT })); process.exit(process.env.LEGAN_FAKE_SIGNED_OUT ? 1 : 0) }
 fs.appendFileSync(${JSON.stringify(join(dir, 'claude.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid, safeMode: process.env.CLAUDE_CODE_SAFE_MODE ?? null, streaming: process.env.CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING ?? null, noMemory: process.env.CLAUDE_CODE_DISABLE_CLAUDE_MDS ?? null, tools: { url: process.env.LEGAN_TOOLS_URL ?? null, token: process.env.LEGAN_TOOLS_TOKEN ?? null } }) + '\\n')

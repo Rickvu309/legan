@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { createHmac } from 'node:crypto'
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
@@ -61,6 +62,29 @@ test('a key or a token is named for what it is and never given a fingerprint', a
   assert.deepEqual((await read(ctx, 'codex')).account, { agent: 'codex', method: 'api_key', plan: null, label: 'API key', fingerprint: null, expiresAt: null })
 })
 
+test('a person whose address has no safe label still gets a fingerprint', async t => {
+  const ctx = await setup(t)
+  const seen = []
+  for (const email of ['"ivan"@example.com', '"olga"@example.com']) {
+    plant(ctx, 'claude', claude({ email }))
+    seen.push((await read(ctx, 'claude')).account)
+  }
+  assert.deepEqual(seen.map(a => a.label), ['Claude account', 'Claude account'])
+  assert.match(seen[0].fingerprint, /^[0-9a-f]{64}$/)
+  assert.notEqual(seen[0].fingerprint, seen[1].fingerprint)
+})
+
+test('a key file that was left empty is replaced, never used', async t => {
+  const ctx = await setup(t)
+  plant(ctx, 'claude', claude())
+  writeFileSync(join(ctx.home.home, 'accounts.key'), '')
+  const { account } = await read(ctx, 'claude')
+  assert.match(readFileSync(join(ctx.home.home, 'accounts.key'), 'utf8'), /^[0-9a-f]{64}$/)
+  const guess = createHmac('sha256', '').update(JSON.stringify(['claude', 'minh.tran@example.com', 'org-1'])).digest('hex')
+  assert.notEqual(account.fingerprint, guess)
+  assert.equal((await read(ctx, 'claude')).account.fingerprint, account.fingerprint)
+})
+
 test('signed out, a status that makes no sense and an older Codex are three different answers', async t => {
   const ctx = await setup(t)
   plant(ctx, 'claude', { loggedIn: false, authMethod: 'none' })
@@ -74,7 +98,9 @@ test('signed out, a status that makes no sense and an older Codex are three diff
 
 test('an address that is not a plain email never becomes a label', () => {
   assert.equal(maskEmail('ánh@ví-dụ.vn'), 'á•••@v•••.vn')
-  for (const value of ['sk-ant-planted', 'a@b', '@example.com', 'x y@example.com', 7, null]) assert.equal(maskEmail(value), null)
+  assert.equal(maskEmail('иван@почта.рф'), 'и•••@п•••.рф')
+  assert.equal(maskEmail('ivan@example.xn--p1ai'), 'i•••@e•••.xn--p1ai')
+  for (const value of ['sk-ant-planted', 'a@b', '@example.com', 'x y@example.com', '\u001b[31m@x.com', '\u202eabc@x.com', 7, null]) assert.equal(maskEmail(value), null)
 })
 
 test('only a refused sign-in counts as one, not a busy refresh or an ordinary failure', () => {
@@ -197,7 +223,7 @@ test('legan account lists, signs in and disconnects without touching the sign-in
   const login = await cli(ctx, ['account', 'login', 'claude', '--', '--console'])
   assert.equal(login.code, 0, login.output)
   assert.match(login.output, /signed in on this computer as m•••@e•••\.com, max plan\..*connect it in Legan/)
-  assert.deepEqual(JSON.parse(readFileSync(join(ctx.dir, 'claude.logins'), 'utf8').trim().split('\n').at(-1)), ['auth', 'login', '--console'])
+  assert.deepEqual(JSON.parse(readFileSync(join(ctx.dir, 'claude.logins'), 'utf8').trim().split('\n').at(-1)), { args: ['auth', 'login', '--console'], cwd: realpathSync(ctx.home.tasks) })
   assert.equal((await cli(ctx, ['account', 'login', 'claude'], { LEGAN_FAKE_LOGIN_EXIT: '1' })).code, 1)
 
   plant(ctx, 'claude', claude({ loginExpiresAt: earlier }))

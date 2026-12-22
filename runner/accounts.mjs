@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { createHmac, randomBytes } from 'node:crypto'
-import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { once } from 'node:events'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -41,12 +41,11 @@ function refusal(agent, method, computer) {
   return { error, reason: 'account_expired' }
 }
 
-const EMAIL = /^([^\s@]+)@([^\s@]+)\.([a-z]{2,24})$/i
-const first = text => [...text][0]
+const EMAIL = /^([\p{L}\p{N}_])[^\s@]*@([\p{L}\p{N}])[^\s@]*\.(\p{L}{2,24}|xn--[a-z0-9-]{2,20})$/u
 
 export function maskEmail(email) {
   const parts = typeof email === 'string' ? EMAIL.exec(email.trim()) : null
-  return parts ? `${first(parts[1])}•••@${first(parts[2])}•••.${parts[3].toLowerCase()}` : null
+  return parts ? `${parts[1]}•••@${parts[2]}•••.${parts[3].toLowerCase()}` : null
 }
 
 const planOf = value => (typeof value === 'string' && /^[a-z][a-z0-9_]{0,23}$/i.test(value) ? value.toLowerCase() : null)
@@ -55,20 +54,33 @@ const parsed = text => { try { return JSON.parse(text) } catch { return null } }
 
 function keyOf(home) {
   const file = join(home.home, 'accounts.key')
+  const read = () => {
+    try { return readFileSync(file, 'utf8') } catch (error) { if (error.code === 'ENOENT') return null; throw error }
+  }
+  const usable = key => key !== null && /^[0-9a-f]{64}$/.test(key)
+  const saved = read()
+  if (usable(saved)) return saved
   home.ensure()
+  const temp = `${file}.${process.pid}.tmp`
   try {
-    writeFileSync(file, randomBytes(32).toString('hex'), { flag: 'wx', mode: 0o600 })
+    writeFileSync(temp, randomBytes(32).toString('hex'), { mode: 0o600 })
+    if (saved === null) linkSync(temp, file)
+    else renameSync(temp, file)
   } catch (error) {
     if (error.code !== 'EEXIST') throw error
+  } finally {
+    rmSync(temp, { force: true })
   }
-  return readFileSync(file, 'utf8')
+  const key = read()
+  if (!usable(key)) throw new Error(`${file} could not be written.`)
+  return key
 }
 
 function signedIn(home, agent, { method, email, organization, plan, expiresAt }) {
   const known = Object.hasOwn(METHODS, method) ? method : 'other'
   const { label, person } = METHODS[known]
   const masked = person ? maskEmail(email) : null
-  const who = masked && JSON.stringify([agent, email.trim().toLowerCase(), typeof organization === 'string' ? organization : null])
+  const who = person && typeof email === 'string' && email.trim() && JSON.stringify([agent, email.trim().toLowerCase(), typeof organization === 'string' ? organization : null])
   return {
     state: 'in',
     account: {
@@ -275,7 +287,7 @@ async function list(home, commands, print) {
     if (seen.state === 'unclear') print(`${name}: couldn't check the sign-in.`)
     else if (!account) print(`${name}: not signed in. To sign in, run: legan account login ${agent}`)
     else if (expired(account)) print(`${name}: ${describe(account)}. The sign-in has expired. To sign in again, run: legan account login ${agent}`)
-    else print(`${name}: ${describe(account)}. ${connected ? WORDS[row?.state] ?? WORDS.disconnected : 'Signed in here.'}`)
+    else print(`${name}: ${describe(account)}. ${connected ? (Object.hasOwn(WORDS, row?.state ?? '') ? WORDS[row.state] : WORDS.disconnected) : 'Signed in here.'}`)
   }
   return 0
 }
@@ -284,7 +296,7 @@ async function login(home, agent, options, commands, print) {
   const { name } = AGENTS[agent]
   const resolved = resolveCommand(commands[agent])
   mkdirSync(home.tasks, { recursive: true })
-  const child = resolved && spawn(resolved.file, [...resolved.prefix, ...SIGN_IN[agent], ...options], { stdio: 'inherit', shell: false })
+  const child = resolved && spawn(resolved.file, [...resolved.prefix, ...SIGN_IN[agent], ...options], { cwd: home.tasks, stdio: 'inherit', shell: false })
   const code = child ? await once(child, 'close').then(([exit]) => exit, () => null) : null
   if (code === null) {
     print(`${name} couldn't be started. Check that it is installed on this computer.`)
