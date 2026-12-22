@@ -37,6 +37,7 @@ export function standInSync({ account = { id: 'acct_story', email: 'mai@example.
   const versions: { id: string; reason: string; rev: number; content: unknown }[] = []
   const saves: { id: string; baseRev: number }[] = []
   let seq = 0
+  let refusal: string | null = null
 
   for (const r of records) rows.set(`${r.collection}/${r.id}`, { data: r.data, rev: 1, deleted: false })
 
@@ -61,7 +62,7 @@ export function standInSync({ account = { id: 'acct_story', email: 'mai@example.
   function mutate(mutations: Mutation[]): Result[] {
     const results = mutations.map((m): Result => {
       if (done.has(m.mutationId)) return { mutationId: m.mutationId, status: 'duplicate', first: done.get(m.mutationId) }
-      const outcome = apply(m)
+      const outcome: Outcome = refusal && m.data?.['title'] ? { status: 'refused', reason: refusal } : apply(m)
       done.set(m.mutationId, outcome)
       return { mutationId: m.mutationId, ...outcome }
     })
@@ -152,6 +153,7 @@ export function standInSync({ account = { id: 'acct_story', email: 'mai@example.
     saves,
     record: (collection: string, id: string) => rows.get(`${collection}/${id}`) ?? null,
     write: (collection: string, id: string, data: Data) => mutate([{ mutationId: `other-${seq + 1}`, op: 'patch', collection, id, baseRev: rows.get(`${collection}/${id}`)?.rev ?? 0, data }])[0],
+    refuseTitles: (reason: string | null) => { refusal = reason },
     restore: () => { globalThis.fetch = real },
   }
 }
