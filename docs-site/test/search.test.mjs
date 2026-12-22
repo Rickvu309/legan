@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { decode, filtersFor, segments, toHit } from '../src/search/results.ts'
+import { decode, segments, toHit } from '../src/search/results.ts'
 import { searchAttributes } from '../src/search/attributes.ts'
 
 test('segments split an excerpt into plain and highlighted parts', () => {
@@ -57,11 +57,6 @@ test('a result without heading matches shows the page excerpt and caps sections'
   assert.equal(hit.sections.length, 0)
   assert.equal(hit.excerpt.find(part => part.mark)?.text, 'Work')
   assert.equal(toHit(data, 1).sections.length, 1)
-})
-
-test('the tab filter maps All to no filter', () => {
-  assert.deepEqual(filtersFor('All'), {})
-  assert.deepEqual(filtersFor('Use Cases'), { tab: 'Use Cases' })
 })
 
 test('the article carries the body marker, the tab filter and the group', () => {

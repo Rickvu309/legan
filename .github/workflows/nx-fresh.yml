@@ -20,9 +20,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: main
+      - run: sudo apt-get update -q && sudo apt-get install -y -q strace
       - uses: ./.github/actions/setup-app
         with:
           cache-scope: app-server
       - run: bun install --frozen-lockfile --cwd server
       - run: bun install --frozen-lockfile --cwd .railway
       - run: node ci/nx.mjs audit --fresh-compare
+      - if: ${{ !cancelled() }}
+        run: node ci/nx.mjs audit
