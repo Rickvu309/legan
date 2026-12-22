@@ -1,0 +1,79 @@
+---
+title: When to split work
+description: Break a large job into requests that each return one thing you can review on its own.
+---
+
+The usual mistake is one request for a whole job. Ask for "the Kestrel Co proposal, the cover email and the board slides" in one go and you get three things back at once, each half checked, and when one is wrong you cannot tell which part of the request caused it.
+
+## The right size
+
+A request is the right size when it returns one thing you can review in one sitting. One document, one deck or one answer. If you could not say yes or no to it in about ten minutes, it is too big.
+
+## Signs a request is too big
+
+- Its title needs "and" to say what it does.
+- It asks for more than one file or format.
+- One part needs the result of another part first.
+- You would review its parts on different days or with different people.
+- The sources for one part have nothing to do with the sources for another.
+
+## One request, split
+
+This one is too big:
+
+**Too big**
+
+```text
+Prepare the Kestrel Co pitch: read the workshop notes, write the proposal, draft the cover email and make five board slides.
+```
+
+Split it into pieces that each return one thing:
+
+| Piece | Returns | Works from | Waits for |
+| --- | --- | --- | --- |
+| Summarise the workshop | A one-page brief | Workshop notes | Nothing |
+| Draft the proposal | A Word document | The approved brief | The brief |
+| Make the board slides | A five-slide deck | The approved proposal | The proposal |
+| Draft the cover email | An email draft | The approved proposal | The proposal |
+
+The brief comes first because everything else depends on it. Once you approve it, the proposal works from facts you have already checked. The slides and the email can then run at the same time.
+
+## How to split one in Legan
+
+<Steps>
+  <Step title="Keep the big job as the parent">
+    Leave the original issue as the parent. Its description says what the whole job is for.
+  </Step>
+  <Step title="Add one sub-issue per piece">
+    On the parent issue, choose **Add sub-issue** for each piece. Give each one its own request, written as in [Write a request the agent can finish](/learn/best-practices/write-a-request-the-agent-can-finish).
+  </Step>
+  <Step title="Link the approved result forward">
+    When a piece is done and reviewed, link its document in the next piece, so the next request works from the checked version.
+  </Step>
+  <Step title="Hand each piece to Legan">
+    Choose **Legan** as the assignee of a sub-issue when its inputs are ready, not before.
+  </Step>
+</Steps>
+
+## When not to split
+
+Do not split for the sake of it. A one-page letter from one set of notes is one request. Splitting it into "write the opening" and "write the rest" only adds review rounds.
+
+<Callout tone="accent">
+In each piece, say what it does not cover. "The cover email is a separate request; do not draft it here" keeps the agent from doing the next job early.
+</Callout>
+
+## Checklist
+
+- Each piece returns one thing.
+- Each piece can be reviewed on its own.
+- Pieces that depend on others wait for an approved result.
+- Each piece says what it leaves to the others.
+
+## See also
+
+<Cards>
+  <Card title="Work" href="/product/work" icon="book">Issues, sub-issues and handing work to Legan.</Card>
+  <Card title="Write a request the agent can finish" href="/learn/best-practices/write-a-request-the-agent-can-finish" icon="book">What each piece's request should say.</Card>
+  <Card title="Review a draft quickly" href="/learn/best-practices/review-a-draft-quickly" icon="book">Check each piece before the next one starts.</Card>
+</Cards>

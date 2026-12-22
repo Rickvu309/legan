@@ -1,0 +1,81 @@
+---
+title: Write a request the agent can finish
+description: Say what you want back, what to work from and what done looks like, so the first draft is close to the last.
+---
+
+Most weak drafts come from a weak request, not a weak agent. Legan runs your request with Claude Code or Codex on your own computer. It reads what you give it, does the work and returns a document, a deck or an answer. It cannot ask you what you meant halfway through unless it stops, so the request has to carry what you know.
+
+## What a good request says
+
+A request the agent can finish answers four questions.
+
+| Question | Say it like this |
+| --- | --- |
+| What do you want back? | "A one-page brief as a Word document" |
+| What should it work from? | "The attached workshop notes, 14 Jan" |
+| Who is it for? | "For the client's operations director, who was not at the workshop" |
+| What does done look like? | "Names an owner and a date for each next step" |
+
+The last question matters most. If you can check the result with a yes or a no, the agent can check it too before it hands the draft back.
+
+## One request, rewritten
+
+This one is too vague. The agent has to guess the format, the reader and the length.
+
+**Too vague**
+
+```text
+Can you write something up from the Kestrel workshop?
+```
+
+This one gives the agent everything it needs:
+
+**Ready to run**
+
+```text
+Turn the attached Kestrel Co workshop notes into a one-page brief.
+Audience: their operations director, who was not in the room.
+Sections: what we agreed, open questions, next steps.
+Every next step names an owner and a date. If a note does not say who owns a step, list it under open questions instead of guessing.
+Return it as a Word document.
+```
+
+## Do and don't
+
+- **Do** attach or link the source: a file, a document in Legan, or an earlier issue. The agent works from what it can read.
+- **Do** name the format: a document, a deck, an email draft, a table.
+- **Do** say what to do when something is missing. "Ask me" and "list it as an open question" both work. Guessing does not.
+- **Don't** pack several jobs into one request. "Draft the proposal, the email to the client and the board slides" is three requests. See [When to split work](/learn/best-practices/when-to-split-work).
+- **Don't** rely on context that only lives in your head, such as "the usual format". Put the usual format in a template instead. See [Keep templates that work](/learn/best-practices/keep-templates-that-work).
+- **Don't** write "make it good". Say what good means for this reader.
+
+## Where you write it
+
+The same advice holds wherever you send the request:
+
+- In the app, write it in an issue's description and choose **Legan** as the assignee, or mention @Legan in a comment.
+- By email, the subject and body are the request, and attachments are the sources.
+- By Telegram, send the request as one message with the files attached.
+
+The reply, the finished file and any question from the agent come back in the same place.
+
+<Callout tone="accent" title="Check before you send">
+Read your request as if you were new to the client. If you would need to ask a question before starting, add the answer to the request.
+</Callout>
+
+## Checklist
+
+- The request says what to return and in which format.
+- The sources are attached or linked.
+- The reader is named.
+- There is at least one thing you can check with a yes or a no.
+- It does one job.
+
+## See also
+
+<Cards>
+  <Card title="Work" href="/product/work" icon="book">Send a request from the app and follow it while it runs.</Card>
+  <Card title="Email" href="/channels/email" icon="book">Send a request by email and get the file back in the same thread.</Card>
+  <Card title="Review a draft quickly" href="/learn/best-practices/review-a-draft-quickly" icon="book">Check what came back without reading it twice.</Card>
+  <Card title="When to split work" href="/learn/best-practices/when-to-split-work" icon="book">Break a large job into requests the agent can finish.</Card>
+</Cards>
