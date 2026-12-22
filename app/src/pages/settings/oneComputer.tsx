@@ -11,6 +11,7 @@ import { Badge, Button, CodeBlock, EmptyState, Icon, ModelLogo, SettingsCard, Se
 import { Page, confirmDialog } from './kit.tsx'
 import { useDates } from './channels.ts'
 import { DetailSection, State, readiness, type DetailProps } from './computerList.tsx'
+import { ComputerAccounts } from './accounts.tsx'
 import { COMPUTERS_PATH, checkWords, givenName, isWindows, problemOf, problemWords, problemsFirst, repositoryName } from './computerFacts.ts'
 import { Readable } from './readable.tsx'
 import { failureOf } from './remoteChannels.ts'
@@ -204,7 +205,7 @@ function Sharing({ computer }: DetailProps) {
   )
 }
 
-const BUILD_SECTIONS: readonly ComponentType<DetailProps>[] = [Repositories, Sharing]
+const BUILD_SECTIONS: readonly ComponentType<DetailProps>[] = [Repositories, ComputerAccounts, Sharing]
 
 function NothingYet() {
   return (
