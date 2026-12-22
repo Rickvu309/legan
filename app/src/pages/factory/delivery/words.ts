@@ -1,7 +1,17 @@
-import type { WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
+import type { AgentRun, WorkAttempt, WorkDelivery, WorkEvidence, WorkOrder } from '../../../../../shared/index.ts'
 import { repositoryName } from '../work-orders/repositories.ts'
 
 export const isDeliveryStage = (stage: WorkOrder['stage']): boolean => stage === 'accepted' || stage === 'delivering' || stage === 'delivery_failed' || stage === 'delivered'
+
+export const holdsKey = ({ evidence }: Pick<WorkAttempt, 'evidence'>): boolean => (evidence as (WorkEvidence & { redacted?: boolean }) | null)?.redacted === true
+
+type Waiting = Pick<AgentRun, 'state' | 'queuedCause' | 'queuedReason'>
+
+export function waitingWords(run: Waiting | null, computer: string, then: string): string | null {
+  if (run?.state !== 'queued') return null
+  if (run.queuedCause === 'chosen_offline') return `${computer} is offline. ${then}`
+  return run.queuedReason ?? `Waiting for ${computer}.`
+}
 
 export type Place = { computer: string; os: string; repository: string }
 

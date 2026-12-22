@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { failureWords, isDeliveryStage, type Place } from './words.ts'
+import { failureWords, isDeliveryStage, waitingWords, type Place } from './words.ts'
 
 const place: Place = { computer: 'Studio Mac', os: 'macOS 15.2', repository: 'github.com/kestrel/client-portal' }
 
@@ -44,4 +44,12 @@ test('only a Mac is told to use brew', () => {
 
 test('delivery shows from the accept on, and not while the work is built again', () => {
   assert.deepEqual((['review', 'accepted', 'delivering', 'delivery_failed', 'delivered', 'queued', 'canceled'] as const).map(isDeliveryStage), [false, true, true, true, true, false, false])
+})
+
+test('a delivery that waits says for what, and one that runs says nothing', () => {
+  const run = { state: 'queued', queuedCause: 'chosen_offline', queuedReason: 'Wake it up.' } as const
+  assert.equal(waitingWords(run, 'Studio Mac', 'The delivery starts when it’s back.'), 'Studio Mac is offline. The delivery starts when it’s back.')
+  assert.equal(waitingWords({ ...run, queuedCause: 'still_held' }, 'Studio Mac', 'x'), 'Wake it up.')
+  assert.equal(waitingWords({ ...run, queuedCause: null, queuedReason: null }, 'Studio Mac', 'x'), 'Waiting for Studio Mac.')
+  assert.equal(waitingWords({ ...run, state: 'running' }, 'Studio Mac', 'x'), null)
 })

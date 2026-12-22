@@ -2,6 +2,7 @@ import type { PullRequest, WorkAttempt, WorkDelivery } from '../../../../../shar
 import { ApiError, api, remote } from '../../../lib/remote/index.ts'
 import { getState, insert, patch, uid } from '../../../lib/store.ts'
 import { standIn } from '../api.ts'
+import { holdsKey } from './words.ts'
 
 type FactoryApi = ReturnType<typeof api>['factory']
 
@@ -38,7 +39,7 @@ function finish(delivery: WorkDelivery, attempt: WorkAttempt): void {
 const standIns = {
   pullRequestText: id => reached(() => {
     const attempt = attemptById(id)
-    return { title: titleOf(attempt), body: textOf(attempt), branch: attempt.evidence?.branch ?? '', head: attempt.evidence?.head ?? '' }
+    return { title: titleOf(attempt), body: textOf(attempt), branch: attempt.evidence?.branch ?? '', head: attempt.evidence?.head ?? '', redacted: holdsKey(attempt) }
   }),
   deliverAttempt: id => reached(() => {
     const attempt = attemptById(id)

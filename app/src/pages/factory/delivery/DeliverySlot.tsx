@@ -10,8 +10,8 @@ import { Section } from '../kit/RecordPage.tsx'
 import { revisionPath } from '../work-orders/links.ts'
 import { refusalOf } from '../work-orders/useOrderAction.ts'
 import { deliveryApi } from './api.ts'
-import { useAsk, useDelivering } from './useDelivery.tsx'
-import { failureWords } from './words.ts'
+import { midSentence, useAsk, useDelivering } from './useDelivery.tsx'
+import { failureWords, holdsKey, waitingWords } from './words.ts'
 import './delivery.css'
 
 type SlotProps = { order: WorkOrder; attempts: readonly WorkAttempt[]; onBuildAgain?: () => void }
@@ -23,7 +23,12 @@ export function DeliverySlot({ order, attempts, onBuildAgain }: SlotProps) {
   return (
     <>
       {delivery && order.stage === 'delivery_failed' && <Failure delivery={delivery} attempt={attempt} {...(onBuildAgain && { onBuildAgain })} />}
-      <Section title="Pull request" action={delivery?.pullRequest && delivery.pullRequest.state !== 'merged' && <CheckAgain delivery={delivery} />}>
+      {holdsKey(attempt) && order.stage !== 'delivered' && (
+        <Callout tone="error" title="This change holds what looks like a key">
+          <p>Delivering it publishes the real one on GitHub. If it’s a real key, replace it with a new one before you deliver, or cancel this work order.</p>
+        </Callout>
+      )}
+      <Section title="Pull request" action={delivery?.pullRequest && delivery.pullRequest.state !== 'merged' && <CheckAgain delivery={delivery} computer={attempt.target.machineName} />}>
         <Card key={attempt.id} order={order} attempt={attempt} delivery={delivery} />
         <Trace order={order} attempt={attempt} pullRequest={delivery?.pullRequest ?? null} />
       </Section>
@@ -77,18 +82,22 @@ function Card({ order, attempt, delivery }: { order: WorkOrder; attempt: WorkAtt
 
 function Seen({ pullRequest: { state, seenAt } }: { pullRequest: PullRequest }) {
   const time = useTime()
-  const seen = `Seen ${recentText(seenAt) ?? time(whenText(seenAt))}`
+  const seen = `Seen ${seenText(seenAt, time)}`
   return <Tooltip label={seen}><span className="dlv-state" data-state={state} tabIndex={0}>{STATE[state]}<span className="sr-only">, {seen}</span></span></Tooltip>
 }
 
+const seenText = (at: string | undefined, time: (text: string) => string): string => recentText(at) ?? time(midSentence(whenText(at)))
+
 const ENDED_BADLY = new Set(['failed', 'stopped', 'lost'])
 
-function CheckAgain({ delivery }: { delivery: WorkDelivery }) {
+function CheckAgain({ delivery, computer }: { delivery: WorkDelivery; computer: string }) {
+  const time = useTime()
   const [asked, setAsked] = useState('')
   const run = useStore(s => s.agentRuns?.find(one => one.id === asked))
   const { busy, ask } = useAsk(delivery.pullRequest?.seenAt)
   const live = run?.state === 'queued' || run?.state === 'running' || run?.state === 'stopping'
-  const trouble = run?.state === 'queued' ? run.queuedReason : run && ENDED_BADLY.has(run.state) ? run.error ?? 'Legan couldn’t check GitHub. Try again.' : null
+  const waiting = waitingWords(run ?? null, computer, `This is from ${seenText(delivery.pullRequest?.seenAt, time)}.`)
+  const trouble = waiting ?? (run && ENDED_BADLY.has(run.state) ? run.error ?? 'Legan couldn’t check GitHub. Try again.' : null)
   const check = async () => {
     const id = await ask('refresh', input => deliveryApi().refreshDelivery(delivery.id, input))
     if (id) setAsked(id)

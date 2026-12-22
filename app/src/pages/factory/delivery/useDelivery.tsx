@@ -9,7 +9,7 @@ import { repositoryName } from '../work-orders/repositories.ts'
 import type { Step } from '../work-orders/slots.ts'
 import { refusalOf } from '../work-orders/useOrderAction.ts'
 import { deliveryApi, stopDelivery } from './api.ts'
-import { failureWords, isDeliveryStage } from './words.ts'
+import { failureWords, isDeliveryStage, waitingWords } from './words.ts'
 
 export type Delivering = { attempt: WorkAttempt; delivery: WorkDelivery | null; run: AgentRun | null }
 
@@ -45,7 +45,7 @@ export function useAsk(done: unknown) {
   return { busy, ask }
 }
 
-const midSentence = (when: string): string => when.replace(/^(?:Today|Yesterday)/, day => day.toLowerCase())
+export const midSentence = (when: string): string => when.replace(/^(?:Today|Yesterday)/, day => day.toLowerCase())
 
 export function useDelivery(order: WorkOrder, attempts: readonly WorkAttempt[], saving: boolean): Step | null {
   const time = useTime()
@@ -74,7 +74,7 @@ export function useDelivery(order: WorkOrder, attempts: readonly WorkAttempt[], 
       note: endedAt ? `Delivered ${time(midSentence(whenText(endedAt)))}` : null,
     }
   }
-  const waiting = run?.state === 'queued' ? run.queuedReason ?? `Waiting for ${machineName}.` : null
+  const waiting = waitingWords(run, machineName, 'The delivery starts when it’s back.')
   return {
     primary: waiting
       ? <Button loading={stopping.busy} onClick={() => void stopping.ask('stop', () => stopDelivery(run!.id))}>Stop delivery</Button>

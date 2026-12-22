@@ -262,6 +262,7 @@ export function createApi({
       log: async (fileId: string, options?: ReadOptions) => (await download(`/files/${segment(fileId)}`, options)).blob,
       attempt: async (id: string, options?: ReadOptions) => (await request<{ attempt: WorkAttemptContent }>('GET', `/factory/attempts/${segment(id)}`, options)).attempt,
       pullRequestText: async (attemptId: string, options?: ReadOptions) => (await request<{ pullRequest: { title: string; body: string; branch: string; head: string } }>('GET', `/factory/attempts/${segment(attemptId)}/pull-request`, options)).pullRequest,
+      pullRequestText: async (attemptId: string, options?: ReadOptions) => (await request<{ pullRequest: { title: string; body: string; branch: string; head: string; redacted: boolean } }>('GET', `/factory/attempts/${segment(attemptId)}/pull-request`, options)).pullRequest,
       deliverAttempt: async (attemptId: string, input: WithRequestId) => (await request<{ delivery: WorkDelivery }>('POST', `/factory/attempts/${segment(attemptId)}/deliver`, { json: needsRequestId(input) })).delivery,
       refreshDelivery: async (deliveryId: string, input: WithRequestId) => (await request<{ run: string }>('POST', `/factory/deliveries/${segment(deliveryId)}/refresh`, { json: needsRequestId(input) })).run,
     },

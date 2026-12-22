@@ -26,16 +26,16 @@ const pullRequest = (extra: Partial<PullRequest> = {}): PullRequest => ({
   url: `https://${REPOSITORY}/pull/128`, number: 128, title: `WO-1 ${TITLE}`, branch: 'legan/wo-1-attempt-2', head: HEAD, state: 'open', seenAt: ago(5), ...extra,
 })
 
-type Case = { stage: WorkOrder['stage']; delivery?: Partial<WorkDelivery> | null; run?: Partial<AgentRun>; title?: string; repository?: string; branch?: string; computer?: string; os?: string }
+type Case = { stage: WorkOrder['stage']; delivery?: Partial<WorkDelivery> | null; run?: Partial<AgentRun>; title?: string; repository?: string; branch?: string; computer?: string; os?: string; redacted?: boolean }
 
-const setup = ({ stage, delivery = null, run, title = TITLE, repository = REPOSITORY, branch = 'legan/wo-1-attempt-2', computer = 'Studio Mac', os = 'macOS 15.2' }: Case) => () => {
+const setup = ({ stage, delivery = null, run, title = TITLE, repository = REPOSITORY, branch = 'legan/wo-1-attempt-2', computer = 'Studio Mac', os = 'macOS 15.2', redacted = false }: Case) => () => {
   Object.assign(standIn, { reachable: true, refusesEdits: false, waitMs: 0 })
   const pins = { blueprint: { id: 'bpr-1', revision: 2 }, requirements: [{ id: 'rqm-1', revision: 2 }], at: ago(900) }
   const criteria = [{ id: 'c1', text: 'A client gets one email three days before the due date.' }, { id: 'c2', text: 'Running the job twice on the same day sends nothing new.' }]
   const attempt: WorkAttempt = {
     id: 'wor-1:2', order: 'wor-1', project: 'invoices', n: 2, run: 'run-b', session: 'wo-wor-1', state: 'done', title, outOfScope: '', criteria, pins, repository, feedback: [], summary: 'Added the job.', error: null, reason: null, review: 'rev-1', startedAt: ago(90), endedAt: ago(70),
     target: { machine: 'mach-studio', machineName: computer, account: 'acc-1', accountLabel: 'Claude Code Max', accountMachine: 'mach-studio', accountMachineName: computer, agent: 'claude', model: 'sonnet' },
-    evidence: { repository, base: 'a'.repeat(40), head: HEAD, branch, files: [], patch: null, patchTruncated: false, checks: [{ name: 'Tests', command: 'npm test', status: 'passed', exitCode: 0, durationMs: 900, log: null }, { name: 'Lint', command: 'npm run lint', status: 'not_run', exitCode: null, durationMs: null, log: null }] },
+    evidence: { repository, base: 'a'.repeat(40), head: HEAD, branch, files: [], patch: null, patchTruncated: false, checks: [{ name: 'Tests', command: 'npm test', status: 'passed', exitCode: 0, durationMs: 900, log: null }, { name: 'Lint', command: 'npm run lint', status: 'not_run', exitCode: null, durationMs: null, log: null }], ...(redacted && { redacted }) },
   }
   const order: WorkOrder = {
     id: 'wor-1', key: 'WO-1', project: 'invoices', title, body: [{ id: 'b1', type: 'p', text: 'Add the hourly job.' }], outOfScope: 'The email template.', criteria, ready: true, repository, target: null, pins, stage, attempts: 2,
@@ -75,6 +75,14 @@ export const Accepted: Story = {
   },
 }
 
+export const HoldsKey: Story = {
+  ...at({ stage: 'accepted', redacted: true }),
+  name: 'Accepted with what looks like a key: the page says what delivering would publish',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('This change holds what looks like a key')).toBeVisible()
+  },
+}
+
 export const Offline: Story = {
   ...page('/work-order/WO-1', { setup: () => { setup({ stage: 'accepted' })(); standIn.reachable = false } }),
   name: 'Accepted while offline: nothing is delivered, and both actions can be tried again',
@@ -101,11 +109,11 @@ export const Delivering: Story = {
 }
 
 export const DeliveringWaits: Story = {
-  ...at({ stage: 'delivering', delivery: {}, run: { state: 'queued', queuedReason: '“Studio Mac” is offline. Wake it up, and the work begins.' } }),
+  ...at({ stage: 'delivering', delivery: {}, run: { state: 'queued', queuedCause: 'chosen_offline', queuedReason: '“Studio Mac” is offline. Wake it up, and the work begins.' } }),
   name: 'Delivering, waiting for a computer that is offline, can be stopped',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    await expect(await canvas.findByText('“Studio Mac” is offline. Wake it up, and the work begins.')).toBeVisible()
+    await expect(await canvas.findByText('Studio Mac is offline. The delivery starts when it’s back.')).toBeVisible()
     await expect(canvas.getByRole('button', { name: 'Stop delivery' })).toBeEnabled()
   },
 }
