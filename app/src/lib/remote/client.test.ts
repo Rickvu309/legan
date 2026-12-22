@@ -5805,6 +5805,32 @@ for (const field of FIELDS) {
     page.close()
   })
 
+  test(`signing out right after an undo while a ${field} save is out keeps the undo when that save lands after the sign-out`, async () => {
+    const server = strictDocs()
+    const storage = memoryStorage()
+    const page = await latePage(server, storage, field, [start(field)])
+    page.plans.push('arrive late')
+    await page.write(['x'])
+    await page.save()
+    await page.write(['para', 'x'])
+    const slow = deferred()
+    page.cut.sync = slow
+    const sent = page.cut.count
+    let done = false
+    const leaving = Promise.all([page.saver.flushAll(), page.client.idle()]).then(() => { done = true })
+    await ticks(6)
+    assert.deepEqual([page.cut.count - sent, done], [1, false])
+    slow.resolve()
+    await ticks(8)
+    page.saver.stop()
+    page.client.stop()
+    storage.map.clear()
+    await page.late[0]!.land()
+    page.late[0]!.fail()
+    void leaving
+    assert.deepEqual([storedIn(server, field), realConflicts(page.route).map(v => v.content)], [['para', 'x'], [['x']]])
+  })
+
   test(`a ${field} draft of this page’s own making is not sent as a version when the page looks for older drafts`, async () => {
     const server = strictDocs()
     const page = await latePage(server, memoryStorage(), field, [start(field)])

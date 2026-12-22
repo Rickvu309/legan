@@ -561,7 +561,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     void flush()
   }
 
-  function moveOnNow(collection: string, id: string) {
+  async function moveOnNow(collection: string, id: string): Promise<void> {
     const stuck = [...unsettled.get(rk(collection, id)) ?? []].filter(sent => !sent.moved)
     if (!stuck.length || stopped || signedOut) return
     if (sendParked(rk(collection, id), true)) {
@@ -574,7 +574,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     }
     remember(m.mutationId)
     moved(true)
-    fetch(`${base}/sync/mutations`, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ mutations: [m] }), keepalive: true }).then(res => {
+    await fetch(`${base}/sync/mutations`, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ mutations: [m] }), keepalive: true }).then(res => {
       if (!res.ok) moved(false)
     }, () => moved(false))
   }

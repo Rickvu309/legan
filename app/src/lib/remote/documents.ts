@@ -35,7 +35,7 @@ export type SaverClient = {
   reached(collection: string, id: string, rev: number): Promise<unknown>
   sentText(collection: string, id: string, text: Data, baseRev: number, hold: number | null): (fate: 'landed' | 'refused' | 'conflict' | 'unknown', rev?: number) => void
   mayLand(collection: string, id: string, options?: { hold?: number | null; from?: number }): Data[]
-  moveOnNow(collection: string, id: string): void
+  moveOnNow(collection: string, id: string): Promise<void>
   whenChecked(): Promise<void> | null
   typing(collection: string, id: string): boolean
   release(collection: string, id: string, sent?: Data, rev?: number, holdId?: number | null): void
@@ -519,7 +519,7 @@ export function createSaver({
       const unanswered = asking.get(id)?.input
       const refused = refusedAlready(id, content, baseRev)
       keepDraft(id, held, draft)
-      if (undoneWhileOut(id, held)) client.moveOnNow(COLLECTION, id)
+      if (undoneWhileOut(id, held)) void client.moveOnNow(COLLECTION, id)
       const replay = unanswered && Object.entries(textOf(unanswered)).every(([f, value]) => same(value, content[f as 'slides' | 'body']))
       if ((unanswered && !replay) || client.answering(COLLECTION, id) || refused) continue
       const input = replay && unanswered ? unanswered : draft
@@ -665,7 +665,7 @@ export function createSaver({
     letGoOfDraft(id)
     const held = client.held(COLLECTION, id)
     const own = wrote.get(id)
-    if (own && held && left.stamp(id) !== own.requestId && undoneWhileOut(id, held)) client.moveOnNow(COLLECTION, id)
+    if (own && held && left.stamp(id) !== own.requestId && undoneWhileOut(id, held)) void client.moveOnNow(COLLECTION, id)
     schedule(id)
   })
 
@@ -697,7 +697,12 @@ export function createSaver({
       return awaited(id, save(id))
     },
     flushAll() {
-      return Promise.allSettled([...timers.keys()].map(id => save(id)))
+      const out = [...new Set([...timers.keys(), ...running.keys()])].filter(id => {
+        const held = client.held(COLLECTION, id)
+        return !!held && undoneWhileOut(id, held)
+      })
+      const moves = out.map(id => client.moveOnNow(COLLECTION, id))
+      return Promise.allSettled([...moves, ...[...timers.keys()].map(id => save(id))])
     },
     stop() {
       stopped = true
