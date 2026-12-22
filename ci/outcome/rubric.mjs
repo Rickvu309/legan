@@ -14,6 +14,15 @@ export const CRITERIA = [
   { id: 'ready', label: 'Ready to send', deck: 'No placeholders, empty boxes, repeated slides, glued units, overflow or other artefacts; could go to the client now.', report: 'No placeholders, repeated headings, glued units, broken tables or other artefacts; could go to the client now.' },
 ]
 
+export const SCORER = 2
+export const ANCHORS = {
+  storyline: ['the first page gives the answer, the reasons and the decision asked for, and the headings alone tell the argument', 'one or two headings name a topic instead of a finding, or one key point sits too late', 'the reader has to read past the first page to learn the answer or what to decide, or most headings are topic labels'],
+  evidence: ['every number and conclusion you checked follows from the sources, and outside facts are cited', 'one outside fact has no source, or one derived number has no working shown', 'one conclusion does not follow from the sources, or two passages disagree'],
+  design: ['you would not move, resize or restyle anything', 'one page or slide has poor spacing, an awkward break or a plain chart', 'several pages or slides are half empty, dense or misaligned, or a chart does not show its point'],
+  completeness: ['everything asked for is there at the depth this reader needs, with owners and dates for actions', 'one asked-for item is thin, or an action has no owner or date', 'an asked-for item is missing, or a fact in the sources that changes the decision is left out'],
+  language: ['no sentence you would edit', 'a few loose, stiff or casual phrases', 'repeated padding, unclear sentences or unnatural Vietnamese'],
+  ready: ['you would send it now without opening it again', 'one cosmetic thing to fix first', 'a visible leftover, a broken element or a missing sender or date'],
+}
 const SOURCES = join(import.meta.dirname, 'sources')
 const withoutUrls = text => String(text).replace(/https?:\/\/\S+/g, '[url]')
 
@@ -35,12 +44,13 @@ export function judgePrompt({ kind, lang, task, text, pageNames, sourceNames = [
     '',
     `First use the Read tool on every page image in the current folder, in order: ${pageNames.join(', ')}. Look at each one; layout, hierarchy, empty boxes, overflow and charts only show in the images.`,
     '',
-    ...(sourceNames.length ? [`Then read every source file the work had to use: ${sourceNames.join(', ')}. Check the numbers and claims in the work against them; a wrong or invented figure caps evidence at 2.`, ''] : []),
-    'Then score each criterion from 1 to 5. 5: would send unchanged at that bar. 4: minor fixes only. 3: a usable draft with clear gaps. 2: needs major rework. 1: not usable.',
-    ...CRITERIA.map(c => `- ${c.id} (${c.label}): ${c[kind]}`),
+    ...(sourceNames.length ? [`Then read every source file the work had to use: ${sourceNames.join(', ')}. Check the numbers and claims in the work against them; a wrong or invented figure is a serious fault.`, ''] : []),
+    'Then give each criterion a level from 1 to 5. Name the worst fault you saw first, then find the level that describes it. The worst fault sets the level: a fault that fits 3 can never earn a 4, however good the rest is. 2: several faults of the level 3 kind, or one that would embarrass the sender. 1: not usable for this criterion.',
+    'What the levels look like:',
+    ...CRITERIA.flatMap(c => [`- ${c.id} (${c.label}): ${c[kind]}`, ...ANCHORS[c.id].map((text, i) => `  - ${5 - i}: ${text}.`)]),
     '',
-    'Reply with only this JSON object and nothing else, one entry per criterion in this order, each "why" one or two sentences naming the specific slide or page and what you saw:',
-    JSON.stringify({ criteria: CRITERIA.map(c => ({ id: c.id, score: 0, why: '' })) }),
+    'Reply with only this JSON object and nothing else, one entry per criterion in this order. "worst" is the worst fault in one sentence, naming the slide or page and what you saw, or "none". "why" is one more sentence on why this level and not the next:',
+    JSON.stringify({ criteria: CRITERIA.map(c => ({ id: c.id, worst: '', why: '', score: 0 })) }),
     '',
     'Text extracted from the file, for checking numbers and wording:',
     '<extracted>',
@@ -57,9 +67,9 @@ export function parseVerdict(resultText) {
   const criteria = CRITERIA.map(({ id, label }) => {
     const c = byId.get(id)
     if (!c) throw new Error(`judge reply misses criterion ${id}`)
-    if (!Number.isInteger(c.score) || c.score < 1 || c.score > 5) throw new Error(`judge score for ${id} is not an integer 1..5: ${c.score}`)
-    if (typeof c.why !== 'string' || !c.why.trim()) throw new Error(`judge gave no reason for ${id}`)
-    return { id, label, score: c.score, why: c.why.trim() }
+    if (!Number.isInteger(c.score) || c.score < 1 || c.score > 5) throw new Error(`judge level for ${id} is not an integer 1..5: ${c.score}`)
+    if (typeof c.worst !== 'string' || !c.worst.trim()) throw new Error(`judge named no worst fault for ${id}`)
+    return { id, label, score: c.score, why: [c.worst, c.why].map(t => t?.trim()).filter(Boolean).join(' ') }
   })
   const mean = criteria.reduce((s, c) => s + c.score, 0) / criteria.length
   return { criteria, score: Math.round(((mean - 1) / 4) * 1000) / 10 }
@@ -67,19 +77,19 @@ export function parseVerdict(resultText) {
 
 export const CALL_CAP = 0.6
 
-async function ask(prompt, { cwd, model, ledger = null }) {
-  if (!ledger) return call(prompt, { cwd, model })
-  const item = await ledger.reserve('judge', CALL_CAP + MARGIN)
+export async function ask(prompt, { cwd, model, effort = null, ledger = null, cap = CALL_CAP }) {
+  if (!ledger) return call(prompt, { cwd, model, effort })
+  const item = await ledger.reserve('judge', cap + MARGIN)
   let cost
   try {
-    return await call(prompt, { cwd, model, cap: CALL_CAP, paid: usd => (cost = usd) })
+    return await call(prompt, { cwd, model, effort, cap, paid: usd => (cost = usd) })
   } finally {
     ledger.settle(item, cost)
   }
 }
 
-function call(prompt, { cwd, model, cap = null, paid = () => {} }) {
-  const args = ['-p', '--model', model, '--output-format', 'json', '--tools', 'Read', '--allowedTools', 'Read', '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence', ...(cap ? ['--max-budget-usd', String(cap)] : [])]
+function call(prompt, { cwd, model, effort = null, cap = null, paid = () => {} }) {
+  const args = ['-p', '--model', model, '--output-format', 'json', '--tools', 'Read', '--allowedTools', 'Read', '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence', ...(effort ? ['--effort', effort] : []), ...(cap ? ['--max-budget-usd', String(cap)] : [])]
   return new Promise((ok, fail) => {
     const child = spawn(claude(), args, { cwd, env: cleanEnv(), stdio: ['pipe', 'pipe', 'pipe'] })
     let out = '', err = ''
@@ -102,6 +112,13 @@ function call(prompt, { cwd, model, cap = null, paid = () => {} }) {
   })
 }
 
+export async function copySources(task, dir) {
+  const from = task?.sourceDir ?? join(SOURCES, task?.id ?? 'none')
+  if (!existsSync(from)) return []
+  await cp(from, join(dir, 'sources'), { recursive: true })
+  return (await readdir(from)).sort().map(f => `sources/${f}`)
+}
+
 export function median(list) {
   const sorted = [...list].sort((a, b) => a - b)
   const mid = sorted.length >> 1
@@ -114,11 +131,15 @@ export function combine(readings) {
   return { ...typical, score, readings: readings.map(r => r.score) }
 }
 
-export async function judgeArtifact({ readings = 3, ...input }) {
-  const settled = await Promise.allSettled(Array.from({ length: readings }, () => readOnce(input)))
+export async function allDone(promises) {
+  const settled = await Promise.allSettled(promises)
   const failed = settled.find(r => r.status === 'rejected')
   if (failed) throw failed.reason
-  return combine(settled.map(r => r.value))
+  return settled.map(r => r.value)
+}
+
+export async function judgeArtifact({ readings = 3, ...input }) {
+  return combine(await allDone(Array.from({ length: readings }, () => readOnce(input))))
 }
 
 async function readOnce({ pages, kind, lang, task, text, model = 'opus', ledger = null }) {
@@ -131,9 +152,7 @@ async function readOnce({ pages, kind, lang, task, text, model = 'opus', ledger 
       await copyFile(page, join(dir, name))
       pageNames.push(name)
     }
-    const from = task?.sourceDir ?? join(SOURCES, task?.id ?? 'none')
-    const sourceNames = existsSync(from) ? (await readdir(from)).sort().map(f => `sources/${f}`) : []
-    if (sourceNames.length) await cp(from, join(dir, 'sources'), { recursive: true })
+    const sourceNames = await copySources(task, dir)
     const prompt = judgePrompt({ kind, lang, task, text, pageNames, sourceNames })
     const errors = []
     for (let attempt = 1; attempt <= 2; attempt++) {
