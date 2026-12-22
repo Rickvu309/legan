@@ -2,15 +2,16 @@ import { checkTargets } from '../proof/targets.mjs'
 import { publicSite, siteRefusal } from './site.mjs'
 
 export const WORKFLOW = 'remote.yml'
-export const LANE_TASKS = ['static', 'ui', 'storybook', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'server', 'site', 'image', 'journeys']
+export const LANE_TASKS = ['static', 'ui', 'storybook', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'server', 'site', 'docs', 'image', 'journeys']
 export const VERIFY_TASKS = ['journey', 'drive']
 export const TASKS = [...LANE_TASKS, ...VERIFY_TASKS, 'bench', 'proof']
 export const STORY_TASKS = ['stories', 'a11y', 'parity']
 
-const BROWSER = new Set(['ui', 'stories', 'a11y', 'parity', 'cli', 'site', 'journeys', 'journey', 'drive', 'bench', 'proof'])
+const BROWSER = new Set(['ui', 'stories', 'a11y', 'parity', 'cli', 'site', 'docs', 'journeys', 'journey', 'drive', 'bench', 'proof'])
 const INSTALLS = {
   server: ['server', 'runner'],
   site: ['site', 'server'],
+  docs: ['docs-site'],
   image: ['.railway'],
   journeys: ['server'],
   journey: ['server'],

@@ -22,9 +22,9 @@ const MODES = [
   'quick', 'changed', 'preflight', 'all', 'static', 'ui',
   'stories', 'stories:all', 'stories:pages', 'a11y', 'parity',
   'cli-unit', 'cli:unit', 'cli:stories', 'cli',
-  'server', 'site', 'image', 'journeys', 'install', 'windows', 'storybook', 'nx-audit',
+  'server', 'site', 'docs', 'image', 'journeys', 'install', 'windows', 'storybook', 'nx-audit',
 ]
-const OWN_PACKAGE = { server: 'server', 'server:static': 'server', site: 'site', image: '.railway', install: 'runner', windows: 'runner' }
+const OWN_PACKAGE = { server: 'server', 'server:static': 'server', site: 'site', docs: 'docs-site', image: '.railway', install: 'runner', windows: 'runner' }
 const PARALLEL_LANES = new Set(['static', 'server:static'])
 const LIGHT_LANES = new Set(['comments', 'static', 'cli-unit', 'server:static'])
 const STORYBOOK = ['stories', 'a11y', 'parity']
@@ -222,6 +222,7 @@ if (preflight) {
     lanes.includes('cli') && 'cli:stories',
     lanes.includes('server') && 'server (full tests)',
     lanes.includes('site') && 'site',
+    lanes.includes('docs') && 'docs',
     lanes.includes('image') && 'image',
     lanes.includes('journeys') && 'journeys',
     lanes.includes('install') && 'install',
@@ -234,7 +235,7 @@ if (preflight) {
   const build = mode === 'storybook' || (!noBuild && lanes.some(l => STORYBOOK.includes(l)))
   const runs = new Set([...lanes, build && 'storybook', (mode === 'changed' || mode === 'all') && 'comments'])
   order = [
-    'comments', 'static', 'ui', 'cli-unit', 'cli', 'server', 'site',
+    'comments', 'static', 'ui', 'cli-unit', 'cli', 'server', 'site', 'docs',
     'image', 'journeys', 'install', 'windows', 'nx-audit', 'storybook', 'stories', 'a11y', 'parity',
   ].filter(name => runs.has(name))
 }
@@ -255,13 +256,15 @@ if (order.includes('static')) {
 }
 
 const hasSite = existsSync(join(root, 'site/package.json'))
+const hasDocs = existsSync(join(root, 'docs-site/package.json'))
 const hasRunner = existsSync(join(root, 'runner/package.json'))
 const hasDocker = spawnSync('docker', ['version'], { stdio: 'ignore' }).status === 0
 ensureInstalled([
-  order.some(name => !OWN_PACKAGE[name] || name === 'site') && 'app',
+  order.some(name => !OWN_PACKAGE[name] || name === 'site' || name === 'docs') && 'app',
   (order.includes('server') || order.includes('server:static') || order.includes('site') || order.includes('journeys') || order.includes('nx-audit')) && 'server',
   order.includes('server') && existsSync(join(root, 'runner/bun.lock')) && 'runner',
   order.includes('site') && existsSync(join(root, 'site/bun.lock')) && 'site',
+  order.includes('docs') && existsSync(join(root, 'docs-site/bun.lock')) && 'docs-site',
   (order.includes('image') || order.includes('nx-audit')) && '.railway',
 ].filter(Boolean))
 if (!preflight && noBuild && lanes.some(l => STORYBOOK.includes(l)) && !existsSync(join(app, 'storybook-static/index.json'))) {
@@ -323,6 +326,7 @@ const STEPS = {
     atRoot('bundle:budget', 'node app/scripts/check-bundle.mjs site/dist/assets/app'),
     testsIn('.', atRoot('dev:stack', `node --test ${DEV_TESTS}`)),
   ],
+  docs: [atRoot('docs:check', 'bun run --cwd docs-site check')],
   image: [
     cached('railway:typecheck', atRoot('railway:typecheck', 'bun --cwd .railway run --silent typecheck')),
     atRoot('image:check', 'node ci/image.mjs'),
@@ -463,6 +467,10 @@ for (const name of order) {
   }
   if (name === 'site' && !hasSite) {
     console.log(`pass  ${tag}  nothing to check: site/package.json does not exist yet`)
+    continue
+  }
+  if (name === 'docs' && !hasDocs) {
+    console.log(`pass  ${tag}  nothing to check: docs-site/package.json does not exist yet`)
     continue
   }
   const laneSteps = name === 'cli' && order.includes('cli-unit') ? STEPS['cli:stories'] : STEPS[name]
