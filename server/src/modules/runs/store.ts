@@ -416,7 +416,7 @@ function promptOf(row: RunRow, version: string | null): string {
   return row.prompt.replace(PROMPT_BREAK, () => `\n${row.check_rules}${PROMPT_BREAK}`)
 }
 
-function spec(row: RunRow, leaseToken: string, moved: readonly RunFile[], agents: readonly ComputerAgent[], version: string | null): RunSpec {
+function spec(row: RunRow, leaseToken: string, moved: readonly RunFile[], agents: readonly ComputerAgent[], version: string | null, tools: RunTools | null): RunSpec {
   return {
     id: row.id,
     leaseToken,
@@ -428,6 +428,7 @@ function spec(row: RunRow, leaseToken: string, moved: readonly RunFile[], agents
     folder: row.folder,
     inputs: [...row.inputs, ...moved].map(({ fileId, path, sha256: sha, size }) => ({ fileId, path, ...(sha && size !== undefined && { sha256: sha, size }) })),
     streams: ['textDelta', 'writeDelta'],
+    ...(tools && { tools }),
   }
 }
 
@@ -485,8 +486,11 @@ async function byRequest(tx: Tx, accountId: AccountId, requestId: string | null)
   return one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and request_id = $2`, [accountId, requestId])
 }
 
-export type PromptRulesRun = { runId: RunId; sessionId: string; requestId: string | null; issueId: string | null; documentId: string | null; hasSources: boolean }
+export type PromptRulesRun = { runId: RunId; sessionId: string; requestId: string | null; issueId: string | null; documentId: string | null; hasSources: boolean; message: string }
 export type PromptRules = (accountId: AccountId, run: PromptRulesRun) => Promise<{ instructions: string; inputs?: RunFile[]; check?: string | null } | null>
+type RunTools = NonNullable<RunSpec['tools']>
+export type ToolsRun = { runId: RunId; accountId: AccountId; sessionId: string; issueId: string | null; documentId: string | null; message: string; agent: Agent; agentVersion: string | null; runnerVersion: string | null }
+export type ToolsProvider = (tx: Tx, run: ToolsRun) => Promise<RunTools | null>
 
 export type QueueInput = {
   sessionId: string
@@ -511,6 +515,7 @@ type Machine = { machineId: MachineId; accountId: AccountId }
 export type Store = {
   queue(accountId: AccountId, input: QueueInput): Promise<RunView>
   find(accountId: AccountId, runId: RunId): Promise<RunView | null>
+  holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
   onPoll(poll: PollRequest): Promise<RunnerCommand[]>
   report(machine: Machine, runId: RunId, leaseToken: string, events: IncomingEvent[]): Promise<{ stop?: true }>
@@ -604,7 +609,12 @@ async function promptsRead(tx: Tx, accountId: AccountId, sessionId: string, agen
   return rows.map(row => row.prompt)
 }
 
-export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { provider: PromptRules | null; keeper: boolean }): Store {
+async function holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean> {
+  const row = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 for update`, [accountId, runId])
+  return row?.state === 'running'
+}
+
+export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { provider: PromptRules | null; tools: ToolsProvider | null; keeper: boolean }): Store {
   const { db, clock } = platform
   const logFor = (row: Pick<RunRow, 'id' | 'account_id' | 'claimed_by'>): Log =>
     platform.log.child({ runId: row.id, accountId: row.account_id, ...(row.claimed_by && { machineId: row.claimed_by }) })
@@ -815,7 +825,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const context = readContext(read, { issueId: input.issueId, documentId: input.documentId, projectId, sourceIds })
     const id = newId('run', clock.now().getTime())
     const hasSources = input.inputs.length > 0 || context.projectFiles.length > 0 || context.sources.documents.length > 0 || (await sessionHadFiles(db, accountId, input.sessionId))
-    const added = rules.provider ? await rules.provider(accountId, { runId: id, sessionId: input.sessionId, requestId: input.requestId, issueId: input.issueId, documentId: input.documentId, hasSources }) : null
+    const added = rules.provider ? await rules.provider(accountId, { runId: id, sessionId: input.sessionId, requestId: input.requestId, issueId: input.issueId, documentId: input.documentId, hasSources, message: input.message }) : null
     const fresh = added?.inputs ?? []
     const asked = [...input.inputs.map(f => fresh.find(a => a.path === f.path) ?? f), ...fresh.filter(f => !input.inputs.some(i => i.path === f.path))]
     const given = new Set(asked.map(f => f.path))
@@ -907,6 +917,21 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
 
+  async function toolsFor(tx: Tx, row: RunRow, poll: PollRequest): Promise<RunTools | null> {
+    if (!rules.tools) return null
+    return rules.tools(tx, {
+      runId: row.id,
+      accountId: row.account_id,
+      sessionId: row.session_id,
+      issueId: row.issue_id,
+      documentId: row.document_id,
+      message: row.message,
+      agent: row.agent,
+      agentVersion: poll.agents.find(a => a.id === row.agent)?.version ?? null,
+      runnerVersion: poll.version,
+    })
+  }
+
   async function work(poll: PollRequest, at: Date): Promise<RunnerCommand[]> {
     return db.tx(async tx => {
       const now = clock.now()
@@ -932,7 +957,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         Object.assign(row, { lease_hash: next.hash, lease_expires_at: next.expires, confirmed_at: null, agent_model: droppedModel(row, poll.agents) })
         if (shown) await save(tx, row)
         else await show(tx, row, false)
-        commands.push({ type: 'run', run: spec(row, next.token, await movedFiles(tx, row), poll.agents, poll.version) })
+        commands.push({ type: 'run', run: spec(row, next.token, await movedFiles(tx, row), poll.agents, poll.version, await toolsFor(tx, row, poll)) })
         logFor(row).info('runs.redelivered', {})
       }
       const stopping = await tx.query<{ id: RunId }>(
@@ -971,7 +996,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           await chooseSession(tx, row, poll.machineId)
           await show(tx, row, true)
           await notice(tx, row, 'inbox-claim')
-          commands.push({ type: 'run', run: spec(row, next.token, await movedFiles(tx, row), poll.agents, poll.version) })
+          commands.push({ type: 'run', run: spec(row, next.token, await movedFiles(tx, row), poll.agents, poll.version, await toolsFor(tx, row, poll)) })
           logFor(row).info('runs.claimed', { agent: row.agent, resuming: row.resume_session_id !== null })
         }
       }
@@ -1300,6 +1325,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const row = await find(accountId, runId)
       return row ? view(row) : null
     },
+    holdRunning,
     stop,
     onPoll,
     report,

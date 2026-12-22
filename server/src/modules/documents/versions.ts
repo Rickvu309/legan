@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { AccountId, Queryable, Row, Tx } from '../../platform/index.ts'
+import type { DeckFile } from '../decks/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { DocumentBody, Slide } from './model.ts'
 
@@ -8,7 +9,7 @@ export const SAVED_GROUP_MS: number = 10 * 60_000
 
 export type DocumentKind = 'document' | 'deck'
 export type VersionReason = 'saved' | 'conflict' | 'agent' | 'agent_not_applied' | 'restore'
-export type VersionContent = { body: DocumentBody } | { slides: Slide[] }
+export type VersionContent = { body: DocumentBody } | { slides: Slide[] } | { design: DeckFile }
 
 export type VersionSummary = {
   document: string
@@ -28,7 +29,7 @@ export type VersionSummary = {
   at: string
 }
 
-export type DocumentVersion = VersionSummary & { body?: DocumentBody; slides?: Slide[] }
+export type DocumentVersion = VersionSummary & { body?: DocumentBody; slides?: Slide[]; design?: DeckFile }
 
 export type NewVersion = {
   kind: DocumentKind
