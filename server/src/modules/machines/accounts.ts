@@ -1,0 +1,251 @@
+import { createHash, randomUUID } from 'node:crypto'
+import type { Context } from 'hono'
+import { z } from 'zod'
+import type { AgentAccount, AgentAccountState, DetectedAccount, WorkFailure } from '../../../../shared/index.ts'
+import { HttpError, newId, parseId, type AccountId, type Env, type Id, type MachineId, type Tx } from '../../platform/index.ts'
+import { freshness, OFFLINE_AFTER_MS } from './freshness.ts'
+import type { MachineRef, Part, PartContext } from './parts.ts'
+
+const COLLECTION = 'agentAccounts'
+const ENDED_TOPIC = 'machines.account.ended'
+
+type SignInId = Id<'agac'>
+type Detected = DetectedAccount & { agent: 'claude' | 'codex' }
+type SignIn = Pick<DetectedAccount, 'method' | 'fingerprint'>
+
+export type AccountNow = { machine: MachineId; agent: Detected['agent']; state: AgentAccountState; refusal: WorkFailure | null; expiresAt: string | null } & SignIn
+
+const LABELS: Record<string, string> = {
+  'claude.ai': 'Claude account',
+  chatgpt: 'ChatGPT account',
+  oauth_token: 'Token set on this computer',
+  api_key: 'API key',
+  api_key_helper: 'API key from a script',
+  third_party: 'Cloud provider',
+  other: 'Another sign-in method',
+}
+const PERSONAL = new Set(['claude.ai', 'chatgpt'])
+const MASKED = /^[\p{L}\p{N}_]•••@[\p{L}\p{N}]•••\.(?:\p{L}{2,12}|xn--[a-z0-9]{2,8})$/u
+const PLANS = ['free', 'go', 'plus', 'pro', 'prolite', 'promax', 'max', 'ultra', 'team', 'business', 'enterprise', 'edu', 'edu_pro'] as const
+
+const accountSchema = z
+  .object({
+    agent: z.enum(['claude', 'codex']),
+    method: z.string().transform(value => (Object.hasOwn(LABELS, value) ? value : 'other')),
+    plan: z.enum(PLANS).nullable().catch(null),
+    label: z.unknown(),
+    fingerprint: z.string().regex(/^[0-9a-f]{64}$/).nullable().catch(null),
+    expiresAt: z.iso.datetime().nullable(),
+  })
+  .transform(({ label, ...account }): Detected => {
+    const personal = PERSONAL.has(account.method)
+    const masked = personal && typeof label === 'string' && MASKED.test(label) ? label : null
+    return { ...account, plan: personal ? account.plan : null, fingerprint: personal ? account.fingerprint : null, label: masked ?? LABELS[account.method] ?? 'Another sign-in method' }
+  })
+
+export function readableAccounts(value: unknown): Detected[] | null {
+  if (!Array.isArray(value)) return null
+  const found = new Map<string, Detected>()
+  for (const item of value.slice(0, 10)) {
+    const account = accountSchema.safeParse(item)
+    if (account.success && !found.has(account.data.agent)) found.set(account.data.agent, account.data)
+  }
+  return [...found.values()]
+}
+
+export function accountState(facts: { online: boolean; connected: SignIn | null; detected: DetectedAccount | null; now: Date }): AgentAccountState {
+  const { online, connected, detected, now } = facts
+  if (!connected) return 'disconnected'
+  if (!online) return 'unknown'
+  if (!detected) return 'signed_out'
+  if (connected.method !== detected.method || connected.fingerprint !== detected.fingerprint) return 'changed'
+  return detected.expiresAt !== null && Date.parse(detected.expiresAt) <= now.getTime() ? 'expired' : 'ready'
+}
+
+const REFUSALS: Record<AgentAccountState, WorkFailure | null> = {
+  ready: null,
+  signed_out: 'account_signed_out',
+  expired: 'account_expired',
+  changed: 'account_changed',
+  disconnected: 'account_disconnected',
+  unknown: 'machine_offline',
+}
+
+type Row = {
+  id: SignInId
+  account_id: AccountId
+  machine_id: MachineId
+  agent: Detected['agent']
+  detected: Detected | null
+  connected: Detected | null
+  connected_at: Date | null
+  checked_at: Date
+  shown: Shown | null
+  shown_rev: number
+  last_seen_at: Date | null
+}
+type Shown = Omit<AgentAccount, 'id'>
+
+const FIELDS = `a.id, a.account_id, a.machine_id, a.agent, a.detected, a.connected, a.connected_at, a.checked_at, a.shown, a.shown_rev, c.last_seen_at
+  from machines_accounts a join machines_computers c on c.id = a.machine_id and c.revoked_at is null`
+
+const same = (a: Shown | null, b: Shown) =>
+  a !== null && JSON.stringify({ ...a, checkedAt: null }) === JSON.stringify({ ...b, checkedAt: null }) && (b.state !== 'unknown' || a.checkedAt === b.checkedAt)
+
+const personOf = (row: Pick<Row, 'id'>, { fingerprint }: SignIn): string | null => fingerprint && createHash('sha256').update(`${row.id}:${fingerprint}`).digest('hex').slice(0, 32)
+
+const connectBody = z.object({ agent: z.enum(['claude', 'codex']), method: z.string().max(40), label: z.string().max(80), person: z.string().max(64).nullable() })
+
+const missing = () => new HttpError(404, 'not_found', 'Nothing is here.')
+
+async function lockMachine(tx: Tx, accountId: AccountId, machineId: MachineId) {
+  const { rows } = await tx.query<{ last_seen_at: Date | null }>('select last_seen_at from machines_computers where account_id = $1 and id = $2 and revoked_at is null for update', [accountId, machineId])
+  return rows[0] ?? null
+}
+
+const rowsOf = async (tx: Tx, machineId: MachineId) => (await tx.query<Row>(`select ${FIELDS} where a.machine_id = $1 order by a.agent for update of a`, [machineId])).rows
+
+const machineIdOf = (c: Context<Env>) => {
+  const machineId = parseId('mach', c.req.param('id'))
+  if (!machineId) throw missing()
+  return machineId
+}
+
+export function createAccounts({ platform, records, requireAccount, requireMachine }: PartContext) {
+  const { db, clock, log } = platform
+
+  const stateOf = (row: Row) => accountState({ online: freshness(row.last_seen_at, clock.now()).status === 'online', connected: row.connected, detected: row.detected, now: clock.now() })
+
+  function shownOf(row: Row): Shown | null {
+    const facts = row.detected ?? row.connected
+    if (!facts) return null
+    return {
+      machine: row.machine_id, agent: row.agent, method: facts.method, plan: facts.plan, label: facts.label, person: personOf(row, facts), state: stateOf(row),
+      connectedAt: row.connected_at?.toISOString() ?? null, checkedAt: row.checked_at.toISOString(), expiresAt: facts.expiresAt,
+    }
+  }
+
+  async function mirror(tx: Tx, row: Row, next: Shown | null) {
+    const mutationId = `machines:account:${row.id}:${randomUUID()}`
+    const target = { mutationId, collection: COLLECTION, id: row.id }
+    const [result] = await records.mutate(row.account_id, 'server:machines', [next ? { ...target, op: 'put', data: next } : { ...target, op: 'delete' }], { tx })
+    if (result && result.status !== 'applied' && result.status !== 'duplicate') log.warn('machines.account_mirror_refused', { machineId: row.machine_id, status: result.status })
+  }
+
+  async function reconcile(tx: Tx, row: Row): Promise<Shown | null> {
+    const next = shownOf(row)
+    if (next && same(row.shown, next)) return next
+    if (row.shown || next) await mirror(tx, row, next)
+    if (next) await tx.query('update machines_accounts set shown = $2, shown_rev = shown_rev + 1 where id = $1', [row.id, JSON.stringify(next)])
+    else await tx.query('delete from machines_accounts where id = $1', [row.id])
+    const was = row.shown?.state
+    const state = next?.state ?? 'disconnected'
+    if (was && was !== state && was !== 'disconnected' && state !== 'ready' && state !== 'unknown') {
+      await platform.outbox.add(tx, ENDED_TOPIC, `${row.id}:${row.shown_rev + 1}`, { account: row.id, accountId: row.account_id, machine: row.machine_id, state, at: clock.now().toISOString() })
+    }
+    return next
+  }
+
+  async function connect(accountId: AccountId, machineId: MachineId, wanted: z.output<typeof connectBody>): Promise<AgentAccount> {
+    return db.tx(async tx => {
+      const machine = await lockMachine(tx, accountId, machineId)
+      if (!machine) throw missing()
+      if (freshness(machine.last_seen_at, clock.now()).status !== 'online') throw new HttpError(409, 'computer_offline', 'This computer is offline, so Legan can’t check the sign-in. Wake it or start Legan on it, then try again.')
+      const row = (await rowsOf(tx, machineId)).find(r => r.agent === wanted.agent)
+      if (!row?.detected || row.detected.method !== wanted.method || row.detected.label !== wanted.label || personOf(row, row.detected) !== wanted.person) {
+        throw new HttpError(409, 'account_moved', 'The sign-in on this computer has changed. Check which account it is now, then try again.')
+      }
+      const already = row.connected && row.connected.method === row.detected.method && row.connected.fingerprint === row.detected.fingerprint
+      const connected_at = already ? row.connected_at : clock.now()
+      await tx.query('update machines_accounts set connected = $2, connected_at = $3 where id = $1', [row.id, JSON.stringify(row.detected), connected_at])
+      const next = await reconcile(tx, { ...row, connected: row.detected, connected_at })
+      if (!next) throw missing()
+      return { id: row.id, ...next }
+    })
+  }
+
+  async function disconnect(accountId: AccountId, machineId: MachineId, wanted: (row: Row) => boolean): Promise<boolean> {
+    return db.tx(async tx => {
+      if (!(await lockMachine(tx, accountId, machineId))) return false
+      const row = (await rowsOf(tx, machineId)).find(wanted)
+      if (!row) return false
+      if (!row.connected) return true
+      await tx.query('update machines_accounts set connected = null, connected_at = null where id = $1', [row.id])
+      await reconcile(tx, { ...row, connected: null, connected_at: null })
+      return true
+    })
+  }
+
+  async function sweep(): Promise<number> {
+    const { rows } = await db.query<{ id: MachineId; account_id: AccountId }>(
+      `select distinct c.id, c.account_id from machines_computers c join machines_accounts a on a.machine_id = c.id
+       where c.revoked_at is null and c.last_seen_at <= $1 and a.shown->>'state' not in ('unknown', 'disconnected')`,
+      [new Date(clock.now().getTime() - OFFLINE_AFTER_MS)],
+    )
+    for (const { id, account_id } of rows) {
+      await db.tx(async tx => {
+        if (await lockMachine(tx, account_id, id)) for (const row of await rowsOf(tx, id)) await reconcile(tx, row)
+      })
+    }
+    return rows.length
+  }
+
+  const part: Part = {
+    async reported(tx, machine: MachineRef, report) {
+      const now = clock.now()
+      const found = report.accounts ?? []
+      for (const detected of found) {
+        await tx.query(
+          'insert into machines_accounts (id, account_id, machine_id, agent, checked_at) values ($1, $2, $3, $4, $5) on conflict (machine_id, agent) do nothing',
+          [newId('agac', now.getTime()), machine.accountId, machine.machineId, detected.agent, now],
+        )
+      }
+      for (const row of await rowsOf(tx, machine.machineId)) {
+        const detected = found.find(a => a.agent === row.agent) ?? null
+        await tx.query('update machines_accounts set detected = $2, checked_at = $3 where id = $1', [row.id, detected && JSON.stringify(detected), now])
+        await reconcile(tx, { ...row, detected, checked_at: now })
+      }
+    },
+    async changed(tx, machine, change) {
+      if (change !== 'revoked') return
+      const { rows } = await tx.query<Row>('delete from machines_accounts where machine_id = $1 returning *', [machine.machineId])
+      for (const row of rows) if (row.shown) await mirror(tx, row, null)
+    },
+    routes(app) {
+      app.post('/machines/:id/accounts', async c => {
+        const accountId = await requireAccount(c)
+        return c.json({ account: await connect(accountId, machineIdOf(c), connectBody.parse(await c.req.json())) })
+      })
+      app.delete('/machines/:id/accounts/:accountId', async c => {
+        const accountId = await requireAccount(c)
+        const id = c.req.param('accountId')
+        if (!(await disconnect(accountId, machineIdOf(c), row => row.id === id))) throw missing()
+        return c.body(null, 204)
+      })
+      app.get('/runner/accounts', async c => {
+        const { machineId } = await requireMachine(c)
+        const { rows } = await db.query<Row>(`select ${FIELDS} where a.machine_id = $1 order by a.agent`, [machineId])
+        return c.json({ accounts: rows.map(row => ({ id: row.id, ...shownOf(row) })) })
+      })
+      app.delete('/runner/accounts/:agent', async c => {
+        const { machineId, accountId } = await requireMachine(c)
+        const agent = c.req.param('agent')
+        if (!(await disconnect(accountId, machineId, row => row.agent === agent))) throw missing()
+        return c.body(null, 204)
+      })
+    },
+  }
+
+  return {
+    part,
+    sweep,
+    async now(tx: Tx, owner: AccountId, id: string): Promise<AccountNow | null> {
+      const { rows } = await tx.query<Row>(`select ${FIELDS} where a.id = $1 and a.account_id = $2`, [id, owner])
+      const row = rows[0]
+      const facts = row?.connected ?? row?.detected
+      if (!row || !facts) return null
+      const state = stateOf(row)
+      return { machine: row.machine_id, agent: row.agent, method: facts.method, fingerprint: facts.fingerprint, state, refusal: REFUSALS[state], expiresAt: row.detected?.expiresAt ?? null }
+    },
+  }
+}
