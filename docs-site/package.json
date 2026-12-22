@@ -17,6 +17,7 @@
     "axe-core": "4.14.1",
     "estree-util-value-to-estree": "3.5.0",
     "fontkit": "2.0.4",
+    "pagefind": "1.6.0",
     "remark-frontmatter": "5.0.0",
     "remark-gfm": "4.0.1",
     "remark-mdx": "3.1.1",
