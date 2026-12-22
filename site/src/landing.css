@@ -54,7 +54,7 @@ html { scroll-padding-top: var(--header); }
   gap: 32px;
 }
 
-.header-row nav { display: grid; grid-template-columns: 1fr 1fr; }
+.header-row nav { display: grid; grid-template-columns: repeat(3, 1fr); }
 .header-row nav a { justify-content: center; }
 .header-row .lockup { justify-self: start; }
 .header-row .mark { width: 31px; height: 31px; }
@@ -472,7 +472,8 @@ h1 span, .features h2 span { display: block; }
   gap: 16px;
 }
 .site-footer .mark { color: var(--pine); width: 27px; height: 27px; }
-.site-footer a { justify-self: end; gap: 9px; color: var(--pine); }
+.site-footer .footer-links { justify-self: end; display: flex; gap: 32px; }
+.site-footer a { gap: 9px; color: var(--pine); }
 .site-footer .icon { width: 16px; stroke-width: 1.4; }
 
 @media (max-width: 960px) {
@@ -491,6 +492,7 @@ h1 span, .features h2 span { display: block; }
   .account { gap: 16px; }
   .site-footer .wrap { display: flex; justify-content: space-between; gap: 8px; padding-block: 24px; }
   .site-footer .mark { display: none; }
+  .site-footer .footer-links { gap: 16px; }
   .account .button { min-width: 7.5em; }
   .field--hero {
     --height: clamp(720px, 100svh - var(--header) - var(--field-inset), 840px);

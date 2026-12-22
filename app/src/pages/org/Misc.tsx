@@ -6,6 +6,7 @@ import { navigate } from '../../lib/router.ts'
 import { getState, useStore } from '../../lib/store.ts'
 import type { AppState } from '../../lib/store.ts'
 import { documentRole } from '../workspace/documents/documentState.ts'
+import { openDocs } from '../../lib/docs/docs.ts'
 import { available, hiddenPath } from '../../lib/available.ts'
 
 type When = (s: AppState) => boolean
@@ -69,7 +70,7 @@ export function showShortcuts() {
 export function showHelp() {
   openDialog(close => (
     <CommandMenu open onClose={close} context="Help" placeholder="Help" emptyText="No results found" items={[
-      { id: 'docs', label: 'Docs', iconNode: <Icon name="book" />, onSelect: () => window.open('https://legan.app', '_blank', 'noopener') },
+      { id: 'docs', label: 'Docs', iconNode: <Icon name="book" />, onSelect: () => openDocs() },
       ...available('supportInbox') ? [{ id: 'contact', label: 'Contact us…', iconNode: <Icon name="chat" />, onSelect: () => setTimeout(openContact, 0) }] : [],
       { id: 'shortcuts', label: 'Keyboard shortcuts', iconNode: <Icon name="keyboard" />, shortcut: '⌘ /', onSelect: () => setTimeout(showShortcuts, 0) },
     ]} />

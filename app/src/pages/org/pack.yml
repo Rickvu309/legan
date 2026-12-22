@@ -6,5 +6,6 @@ dependencies:
   - app/src/data
   - app/src/design-system#runtime
   - app/src/lib
+  - app/src/lib/docs
   - app/src/shell
 max_public_names: 4

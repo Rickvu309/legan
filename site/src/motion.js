@@ -128,7 +128,7 @@ for (const section of document.querySelectorAll('.features h2, .editor, .files, 
 }
 
 const header = document.querySelector('.site-header')
-const links = [...header.querySelectorAll('nav a')]
+const links = [...header.querySelectorAll('nav a[href^="#"]')]
 const sections = links.map(link => document.querySelector(link.hash))
 const clearBounds = []
 let headerHeight = header.offsetHeight

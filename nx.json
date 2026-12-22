@@ -59,7 +59,10 @@
     "appTestReads": [
       "{workspaceRoot}/cli/test/stories.test.js",
       "{workspaceRoot}/server/src/modules/runs/states.ts",
-      "{workspaceRoot}/server/src/modules/channels/index.ts"
+      "{workspaceRoot}/server/src/modules/channels/index.ts",
+      "{workspaceRoot}/site/src/partials/header.html",
+      "{workspaceRoot}/site/src/partials/footer.html",
+      "{workspaceRoot}/docs-site/content/**/*"
     ]
   },
   "targetDefaults": {

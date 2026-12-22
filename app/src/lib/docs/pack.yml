@@ -1,0 +1,6 @@
+metadata:
+  purpose: The docs.legan.app pages the app links to, written once so a test can check each one exists in the docs build.
+layer: platform
+public: [docs.ts]
+dependencies: []
+max_public_names: 5
