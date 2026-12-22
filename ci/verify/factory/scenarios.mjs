@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { alive } from '../../../runner/home.mjs'
+import { request } from 'node:http'
 import { connect } from 'node:net'
 import { CHECKS, changeRemote, checkoutState, git, pullRequests } from './bench.mjs'
 import { setMode } from './state.mjs'
@@ -40,6 +41,15 @@ const answers = (host, port) => new Promise(resolve => {
   const socket = connect({ host, port, timeout: 1500 })
   socket.once('connect', () => { socket.destroy(); resolve(true) })
   for (const event of ['error', 'timeout']) socket.once(event, () => { socket.destroy(); resolve(false) })
+})
+
+const knock = (address, { from, grant }) => new Promise((resolve, reject) => {
+  const [host, port] = address.split(':')
+  const req = request({ host, port, localAddress: from, agent: false, path: '/run', timeout: 20_000, headers: { connection: 'Upgrade', upgrade: 'legan-proxy', 'x-legan-proxy': '1', ...(grant && { authorization: `Bearer ${grant}` }) } })
+  req.on('error', reject).on('timeout', () => req.destroy(new Error('the proxy did not answer')))
+  req.on('response', res => { res.resume(); resolve({ status: res.statusCode }) })
+  req.on('upgrade', (res, socket) => { socket.destroy(); resolve({ status: 101, proof: res.headers['x-legan-proof'] }) })
+  req.end()
 })
 
 async function lent(w) {
@@ -234,22 +244,43 @@ export const SCENARIOS = {
       if (process.platform === 'linux') for (const other of ['127.0.0.1', w.bench.computers.build.address]) assert.equal(await answers(other, Number(port)), false, `it also listens on ${other}`)
     },
   },
-  'proxy-refuses-strangers': {
-    what: 'reaching the proxy without a grant, or with a made-up one, starts no agent and learns nothing',
+  'proxy-permission': {
+    what: 'reaching the proxy gives nothing: only the right computer opens it, once, in time, with a permission it opened first',
     async run(w) {
-      const { proxy } = await lent(w)
-      const said = []
-      for (const [path, headers] of [['/', {}], ['/run', {}], ['/run', { authorization: 'Bearer made-up' }], ['/v1/messages', { 'x-api-key': 'made-up' }]]) {
-        for (const method of ['GET', 'POST']) {
-          const res = await fetch(`http://${proxy.address}${path}`, { method, headers: { ...headers, 'content-type': 'application/json' }, ...(method === 'POST' && { body: '{}' }), signal: AbortSignal.timeout(5000) }).catch(error => ({ status: error.cause?.code ?? error.name, text: async () => '' }))
-          assert.ok(typeof res.status !== 'number' || res.status >= 400, `${method} ${path} answered ${res.status}`)
-          const text = await res.text()
-          assert.doesNotMatch(text, /stock-room|owner|claude|computer/i, `${method} ${path} said ${text}`)
-          said.push(res.status)
-        }
+      const { target, proxy } = await lent(w)
+      const mine = w.bench.computers.build.address
+      await w.lose('build')
+      const grantFor = async () => {
+        const order = await w.order('good')
+        const pressed = await w.press(order, target)
+        assert.equal(pressed.status, 200, pressed.message)
+        return (await w.claim('build')).work.proxy.grant
       }
+      const open = grant => w.asComputer('build', '/grants/open', { grant, address: mine })
+      const no = async (name, knocked) => assert.ok((await knocked).status >= 400, `${name} was let in`)
+      assert.equal((await fetch(`http://${proxy.address}/`)).status, 404)
+      await no('a request with no permission', knock(proxy.address, { from: mine }))
+      const grant = await grantFor()
+      await no('a made-up permission', knock(proxy.address, { from: mine, grant: `${grant.slice(0, -4)}AAAA` }))
+      await no('a permission nobody opened', knock(proxy.address, { from: mine, grant }))
+      const { status, data } = await open(grant)
+      assert.equal(status, 200)
+      if (process.platform === 'linux') await no('a stolen permission from another address', knock(proxy.address, { from: '127.0.0.9', grant }))
+      assert.ok((await w.asComputer('build', '/grants/redeem', { grant, session: '00000000-0000-4000-8000-000000000000', address: mine, signedIn: [] })).status >= 400, 'the build computer redeemed its own permission')
+      const right = await knock(proxy.address, { from: mine, grant })
+      assert.deepEqual([right.status, right.proof], [101, data.proof])
+      await no('a used permission', knock(proxy.address, { from: mine, grant }))
+      const late = await grantFor()
+      await open(late)
+      const changed = await w.database("update machines_grants set opened_at = opened_at - interval '3 minutes' where redeemed_at is null returning id")
+      assert.equal(changed.length, 1)
+      await no('a permission older than two minutes', knock(proxy.address, { from: mine, grant: late }))
+      const canceled = await grantFor()
+      await open(canceled)
+      const live = (await w.all('workAttempts')).filter(row => row.data.state === 'running' || row.data.state === 'queued').at(-1).data
+      await w.must('POST', `/runs/${live.run}/stop`, {})
+      await no('a permission of a stopped run', knock(proxy.address, { from: mine, grant: canceled }))
       assert.equal(w.agentCalls('account').length, 0)
-      return said.join(' ')
     },
   },
   'proxy-failures': {

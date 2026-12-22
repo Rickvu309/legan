@@ -154,6 +154,19 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
     await legan(name, ['proxy', 'on'])
     return until(async () => (await computer(name))?.proxy, `the ${name} computer to report its proxy`)
   }
+  const asComputer = async (name, path, body) => {
+    const { token } = JSON.parse(readFileSync(join(bench.computers[name].env.LEGAN_HOME, 'runner.json'), 'utf8'))
+    const res = await fetch(`${state.site}/api/runner${path}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(40_000) })
+    const text = (await res.text()).trim()
+    return { status: res.status, data: text ? JSON.parse(text) : null }
+  }
+  const claim = async name => {
+    const { agents, repos } = await computer(name)
+    return until(async () => {
+      const { data } = await asComputer(name, '/poll', { agents, repos, commands: true, running: [], version: '0.2.99' })
+      return data?.commands?.find(command => command.type === 'run')?.run
+    }, `work for the ${name} computer`)
+  }
   const events = async run => {
     const found = []
     for (let after = 0; ;) {
@@ -211,7 +224,7 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
   }
 
   return {
-    stranger, state, bench, person, api, ask, must, all, read, write, legan, computer, connect, start, lose, project, plan, approve, order, press, review, accept, deliver, deliveries, delivered, lend, attempt, reached, ended, events, download, database, agentCalls, server,
+    stranger, state, bench, person, api, ask, must, all, read, write, legan, computer, connect, start, lose, project, plan, approve, order, press, review, accept, deliver, deliveries, delivered, lend, asComputer, claim, attempt, reached, ended, events, download, database, agentCalls, server,
     runner: name => runners.get(name),
     stage: async id => (await read('workOrders', id))?.stage,
     log: name => readFileSync(join(bench.computers[name].home, 'runner.log'), 'utf8'),
