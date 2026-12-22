@@ -92,3 +92,47 @@ test('a runner whose run went to someone else while it was away sends no files a
   assert.ok(!backend.events(run.id).some(e => e.type === 'done'))
   assert.equal(run.status, 'lost')
 })
+
+for (const lost of ['request', 'answer']) {
+  test(`a run that finishes while its confirm hangs still delivers its result (the ${lost} is lost)`, async t => {
+    const { backend, config, start, dir } = await setup(t)
+    const api = createApi(config)
+    let posts = 0
+    const events = async (runId, leaseToken, batch, options) => {
+      if (++posts > 1) return api.events(runId, leaseToken, batch, options)
+      if (lost === 'answer') await api.events(runId, leaseToken, batch, options)
+      await sleep(1500)
+      throw new Unreachable(`Couldn't reach ${api.origin}: The operation was aborted due to timeout`)
+    }
+    start({ api: { ...api, events }, heartbeatMs: 60000 })
+    const run = backend.queueRun({ prompt: 'write a note', folder: `hung-${lost}` })
+    await backend.settled(run.id, 10000)
+    assert.equal(run.status, 'done')
+    assert.equal(calls(dir).length, 1)
+  })
+}
+
+test('a confirm that hangs gives way to the first events after a few seconds, not after the full request timeout', async t => {
+  const { backend, start } = await setup(t)
+  start({ heartbeatMs: 60000, beatTimeoutMs: 500 })
+  backend.dropEvents('hang')
+  const run = backend.queueRun({ prompt: '[wait]', folder: 'hung-beat' })
+  const queued = Date.now()
+  await started(backend, run.id)
+  assert.ok(Date.now() - queued < 8000)
+})
+
+test('the agent of a run given out again starts only after the old agent has exited', async t => {
+  const { backend, start, dir } = await setup(t)
+  start({ heartbeatMs: 60000, killGraceMs: 1500 })
+  const first = backend.queueRun({ prompt: '[wait] [ignore-term]', folder: 'overlap-1' })
+  await started(backend, first.id)
+  const { pid } = calls(dir)[0]
+  const second = backend.queueRun({ id: first.id, prompt: '[wait]', folder: 'overlap-1' })
+  const overlap = []
+  const watching = setInterval(() => { if (calls(dir).length > 1) overlap.push(alive(pid)) }, 5)
+  t.after(() => clearInterval(watching))
+  await started(backend, second.id)
+  assert.equal(calls(dir).length, 2)
+  assert.ok(!overlap.includes(true), 'both agents were alive at once')
+})
