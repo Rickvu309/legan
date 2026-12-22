@@ -61,13 +61,13 @@ export function launch(command, args, options = {}) {
   return { child, identity: resolved.identity }
 }
 
-export function endTree(child, graceMs) {
+export function endTree(child, graceMs, signal = 'SIGTERM') {
   if (!child || child.exitCode !== null || child.signalCode !== null) return
   if (WINDOWS) {
     killTree(child.pid)
     return
   }
-  child.kill('SIGTERM')
+  child.kill(signal)
   setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL') }, graceMs).unref()
 }
 

@@ -32,13 +32,26 @@ let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', () => {
   fs.writeFileSync('.prompt', prompt)
   if (prompt.includes('[wait]')) {
-    if (prompt.includes('[ignore-term]')) process.on('SIGTERM', () => {})
+    if (prompt.includes('[ignore-term]')) for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => {})
     if (prompt.includes('[grandchild]')) {
       const grandchild = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
       fs.writeFileSync('grandchild.pid', String(grandchild.pid))
-      process.on('SIGTERM', () => { grandchild.kill(); process.exit(143) })
+      for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { grandchild.kill(); process.exit(143) })
     }
     init(); say('Working on it.'); setInterval(() => {}, 1000); return
+  }
+  if (prompt.includes('[interrupt')) {
+    fs.writeFileSync('half.md', '# Half\\n')
+    process.on('SIGINT', () => {
+      if (prompt.includes('[interrupt-done]')) result('Wrote half.md.')
+      else out({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['Request was aborted.'], total_cost_usd: 0.02 })
+      setTimeout(() => process.exit(0), 300)
+    })
+    init(); say('Working.'); setInterval(() => {}, 1000); return
+  }
+  if (prompt.includes('[ask-linger]')) {
+    process.on('SIGINT', () => process.exit(0))
+    init(); say('Asking.'); result('LEGAN_QUESTION: Which year?'); fs.writeFileSync('.asked', '1'); setInterval(() => {}, 1000); return
   }
   if (prompt.includes('[stream]')) {
     init()

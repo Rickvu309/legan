@@ -129,11 +129,12 @@ test('a file cut off mid-write ends as not written, never as done', () => {
 test('four Writes cut off by the output cap end as four unwritten steps before the run fails', () => {
   const parse = createStreamParser({ cwd: FIXTURE_CWD, streams: STREAMS, now: () => 0 })
   const tries = [1, 2, 3, 4].flatMap(n => stream({ type: 'message_start', message: {} }, write(`toolu_${n}`), json(0, `{"file_path": "${FIXTURE_CWD}/handbook.md", "content": "# Handbook\\n\\nPart ${n}`)))
-  const events = [...tries, JSON.stringify({ type: 'result', subtype: 'success', is_error: true, result: 'Claude reached its output token maximum.' })].flatMap(parse)
+  const events = [...tries, JSON.stringify({ type: 'result', subtype: 'success', is_error: true, result: 'Claude reached its output token maximum.', total_cost_usd: 0.4 })].flatMap(parse)
   const brief = events.map(e => [e.type, e.label ?? e.text ?? e.ok ?? e.error])
   assert.deepEqual(brief.filter(([type]) => type === 'step'), [1, 2, 3, 4].map(() => ['step', 'Writing handbook.md']))
   assert.deepEqual(brief.slice(-5), [['stepDone', false], ['stepDone', false], ['stepDone', false], ['stepDone', false], ['failed', 'Claude reached its output token maximum.']])
   assert.deepEqual(events.filter(e => e.type === 'stepDone').map(e => e.id), ['toolu_1', 'toolu_2', 'toolu_3', 'toolu_4'])
+  assert.equal(events.at(-1).costUsd, 0.4)
 })
 
 test('a Write whose streamed input is broken JSON ends as a failed step, and the run still ends with its own result', () => {
