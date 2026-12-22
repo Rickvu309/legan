@@ -5,21 +5,23 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writ
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PAGES_STORIES, changes, staticRoots } from './changes.mjs'
+import { FACTORY } from './factory-lane.mjs'
 import { LANE } from './journeys-lane.mjs'
 
-const everything = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'server', 'site', 'docs', 'image', 'journeys'], stories: 'all' }
+const everything = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'server', 'site', 'docs', 'image', 'journeys', 'factory'], stories: 'all' }
 const appEverything = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'site', 'journeys'], stories: 'all' }
 const appAffected = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'site', 'journeys'], stories: 'affected' }
 const app = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'site', 'journeys'], stories: 'affected' }
 const server = { lanes: ['server', 'image', 'journeys'], stories: null }
-const runner = { lanes: ['server', 'site', 'journeys', 'install', 'windows'], stories: null }
+const factory = { lanes: ['server', 'image', 'journeys', 'factory'], stories: null }
+const runner = { lanes: ['server', 'site', 'journeys', 'factory', 'install', 'windows'], stories: null }
 const image = { lanes: ['image'], stories: null }
 const site = { lanes: ['site', 'journeys'], stories: null }
 const docsSite = { lanes: ['docs'], stories: null }
 const withDocs = ({ lanes, stories }) => ({ lanes: lanes.flatMap(lane => lane === 'site' ? ['site', 'docs'] : [lane]), stories })
-const standIns = { lanes: ['static', 'journeys'], stories: null }
+const standIns = { lanes: ['static', 'journeys', 'factory'], stories: null }
 const cli = { lanes: ['cli-unit', 'cli'], stories: null }
-const J = JSON.stringify(LANE)
+const J = `${JSON.stringify(LANE)},"factory":${JSON.stringify(Object.keys(FACTORY))}`
 const staticOnly = { lanes: ['static'], stories: null }
 const smoke = { lanes: ['static', 'image'], stories: null }
 const packs = { lanes: ['static', 'cli-unit'], stories: null }
@@ -55,7 +57,8 @@ test('each row selects its lanes', () => {
     ['app/index.html', appAffected], ['app/login.html', appAffected], ['app/src/areas.js', appAffected],
     ['app/src/auth/Auth.jsx', appAffected], ['app/scripts/flows/Home.stories.jsx', appAffected],
     ['app/scripts/check-ui.mjs', appEverything], ['app/scripts/check-stories.mjs', appEverything],
-    ['server/src/main.ts', server], ['server/src/modules/runs/migrations/001_runs.sql', server], ['server/Dockerfile', server], ['runner/src/poll.ts', runner],
+    ['server/src/main.ts', server], ['server/src/modules/documents/index.ts', server], ['server/src/modules/runs/migrations/001_runs.sql', factory], ['server/src/modules/factory/stage.ts', factory], ['server/src/modules/machines/grants.ts', factory], ['server/src/modules/factoryish/x.ts', server],
+    ['shared/factory.ts', { lanes: ['static', 'cli-unit', 'server', 'image', 'factory'], stories: null }], ['server/Dockerfile', server], ['runner/src/poll.ts', runner],
     ['.railway/railway.ts', image], ['.railway/package.json', image], ['.railway/pg-backup.sh', image],
     ['site/src/worker.ts', site],
     ['docs-site/content/docs/index.mdx', docsSite], ['docs-site/src/page/Shell.tsx', docsSite], ['docs-site/AGENTS.md', docsSite],
@@ -71,9 +74,9 @@ test('the workspace address rule the Worker shares with identity also runs the s
 
 test('the lists of fields a run’s prompt reads also run the static lane, where they are checked against the app', () => {
   for (const path of ['runs/promptReads.json', 'documents/promptReads.json']) {
-    assertSelects(['server/src/modules/' + path], { lanes: ['static', 'server', 'image', 'journeys'], stories: null })
+    assertSelects(['server/src/modules/' + path], { lanes: ['static', 'server', 'image', 'journeys', 'factory'], stories: null })
   }
-  assertSelects(['server/src/modules/runs/context.ts'], server)
+  assertSelects(['server/src/modules/runs/context.ts'], factory)
 })
 
 test('the chart values and page text rules the export shares with the app run both the server and the app lanes', () => {
@@ -85,7 +88,8 @@ test('the chart values and page text rules the export shares with the app run bo
 })
 
 test('a change only under server/, runner/, .railway/ or site/ runs only its own lanes, its package files included', () => {
-  for (const path of ['server/src/modules/runs/pack.yml', 'server/src/modules/runs/pack_todo.yml', 'server/AGENTS.md']) assertSelects([path], server)
+  for (const path of ['server/src/modules/runs/pack.yml', 'server/src/modules/runs/pack_todo.yml']) assertSelects([path], factory)
+  assertSelects(['server/AGENTS.md'], server)
   for (const path of ['server/package.json', 'server/bun.lock']) assertSelects([path], server)
   for (const path of ['runner/package.json', 'runner/bun.lock']) assertSelects([path], runner)
   for (const path of ['.railway/package.json', '.railway/bun.lock']) assertSelects([path], image)
@@ -94,8 +98,8 @@ test('a change only under server/, runner/, .railway/ or site/ runs only its own
   assertSelects(['site/README.md'], site)
   assertSelects(['server/src/main.ts', 'site/src/worker.ts'], { lanes: ['server', 'site', 'image', 'journeys'], stories: null })
   assertSelects(['server/src/main.ts', 'cli/check.js'], { lanes: ['cli-unit', 'cli', 'server', 'image', 'journeys'], stories: null })
-  assertSelects(['runner/src/poll.ts', '.railway/railway.ts'], { lanes: ['server', 'site', 'image', 'journeys', 'install', 'windows'], stories: null })
-  assert.equal(assertSelects(['server/src/main.ts', 'app/package.json'], everything), null)
+  assertSelects(['runner/src/poll.ts', '.railway/railway.ts'], { lanes: ['server', 'site', 'image', 'journeys', 'factory', 'install', 'windows'], stories: null })
+  assertSelects(['server/src/main.ts', 'app/package.json'], { lanes: everything.lanes.filter(lane => lane !== 'factory'), stories: 'all' })
 })
 
 test('the shared types run both type checks and the image, and no browser lane', () => {
@@ -233,7 +237,7 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
   const run = (...args) => execFileSync(process.execPath, [join(dir, 'ci/run.mjs'), 'changed', ...args], { cwd: tmpdir(), env: envWithoutGitHookVars, encoding: 'utf8' }).trim()
   try {
     mkdirSync(join(dir, 'ci/checks'), { recursive: true })
-    for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'shaky.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
+    for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'factory-lane.mjs', 'shaky.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
     cpSync(join(import.meta.dirname, 'remote'), join(dir, 'ci/remote'), { recursive: true })
     cpSync(join(import.meta.dirname, 'proof'), join(dir, 'ci/proof'), { recursive: true })
     for (const file of ['annotate.mjs', 'roles.mjs']) cpSync(join(import.meta.dirname, 'verify/core', file), join(dir, 'ci/verify/core', file))
@@ -246,7 +250,7 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
     git('add', '.')
     git('commit', '-qm', 'ci')
     const first = JSON.parse(run('--json'))
-    assert.deepEqual(first.lanes, ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'server', 'site', 'docs', 'image', 'journeys'])
+    assert.deepEqual(first.lanes, everything.lanes)
     assert.equal(first.stories, 'all')
     assert.deepEqual(first.shards, { stories: [1, 2, 3, 4, 5, 6], a11y: [1, 2, 3, 4, 5], parity: [1, 2, 3] })
     assert.equal(first.selection.all, true)
@@ -262,7 +266,7 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
       env: { ...envWithoutGitHookVars, GITHUB_STEP_SUMMARY: summaryFile },
       encoding: 'utf8',
     }).trim()
-    assert.equal(out.split('\n').at(-2), 'Skipped for this change: static, ui, stories:all, a11y, parity, cli-unit, cli, server, site, docs, image, journeys. Main runs every lane after merge.')
+    assert.equal(out.split('\n').at(-2), 'Skipped for this change: static, ui, stories:all, a11y, parity, cli-unit, cli, server, site, docs, image, journeys, factory. Main runs every lane after merge.')
     assert.match(out.split('\n').at(-1), /^Passed as run [0-9a-f]{12}\. Land it without checking again: node ci\/dev\.mjs land --checked [0-9a-f]{12}$/)
     const summary = readFileSync(summaryFile, 'utf8')
     assert.match(summary, /\| Step \| Status \| Duration \|/)
@@ -293,7 +297,7 @@ test('run.mjs parses its arguments before it runs anything', () => {
     [['site', '--json'], '{"lanes":["site"],"stories":null}'],
     [['image', '--json'], '{"lanes":["image"],"stories":null}'],
     [['static', '--fresh', '--json'], '{"lanes":["static"],"stories":null}'],
-    [['all', '--json'], `{"lanes":["static","ui","stories","a11y","parity","cli-unit","cli","server","site","docs","image","journeys"],"stories":"all","shards":{"stories":[1,2,3,4,5,6],"a11y":[1,2,3,4,5],"parity":[1,2,3]},"journeys":${J},"selection":{"all":true,"reason":"every push to main and node ci/run.mjs all run every story"},"tests":{"tests":"all","why":[]}}`],
+    [['all', '--json'], `{"lanes":["static","ui","stories","a11y","parity","cli-unit","cli","server","site","docs","image","journeys","factory"],"stories":"all","shards":{"stories":[1,2,3,4,5,6],"a11y":[1,2,3,4,5],"parity":[1,2,3]},"journeys":${J},"selection":{"all":true,"reason":"every push to main and node ci/run.mjs all run every story"},"tests":{"tests":"all","why":[]}}`],
   ]) {
     const r = run(...args)
     assert.deepEqual([r.status, r.stdout.trim()], [0, want], args.join(' '))
@@ -306,7 +310,7 @@ test('run.mjs parses its arguments before it runs anything', () => {
     assert.deepEqual([r.status, r.stdout], [2, ''], args.join(' '))
     assert.match(r.stderr, /^Usage: node ci\/run\.mjs /, args.join(' '))
   }
-  for (const args of [['journeys', '--only', 'no-such-journey'], ['journeys', '--only', 'pages-*'], ['ui', '--only', 'acceptance']]) {
+  for (const args of [['journeys', '--only', 'no-such-journey'], ['factory', '--only', 'no-such-group'], ['journeys', '--only', 'pages-*'], ['ui', '--only', 'acceptance']]) {
     const r = run(...args)
     assert.deepEqual([r.status, r.stdout], [2, ''], args.join(' '))
   }
