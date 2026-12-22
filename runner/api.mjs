@@ -70,7 +70,7 @@ export function createApi({ server, token, log = () => {} }) {
 
   const send = async (method, path, options) => body(await call(method, path, options))
 
-  async function poll({ agents, running, version }, signal) {
+  async function poll(report, signal) {
     const quiet = new AbortController()
     const patient = unheard >= QUIET_CUTS
     let heard = false
@@ -82,7 +82,7 @@ export function createApi({ server, token, log = () => {} }) {
     const signals = [quiet.signal, AbortSignal.timeout(POLL_TIMEOUT), signal].filter(Boolean)
     listen()
     try {
-      const res = await call('POST', '/api/runner/poll', { json: { agents, running, ...(version && { version }) }, timeout: POLL_TIMEOUT, signal: AbortSignal.any(signals) })
+      const res = await call('POST', '/api/runner/poll', { json: report, timeout: POLL_TIMEOUT, signal: AbortSignal.any(signals) })
       heard = true
       unheard = 0
       if (!res.ok) return await body(res)

@@ -102,6 +102,7 @@ export type WorkCheck = {
   exitCode: number | null
   durationMs: number | null
   log: string | null
+  reason?: string
 }
 
 export type ChangedFile = {
@@ -120,6 +121,7 @@ export type WorkEvidence = {
   files: ChangedFile[]
   patch: string | null
   patchTruncated: boolean
+  redacted: boolean
   checks: WorkCheck[]
 }
 
@@ -288,7 +290,7 @@ export type MachineRepository = {
   name: string
   defaultBranch: string | null
   host: 'github' | 'other'
-  checks: { name: string; command: string }[]
+  checks: { name: string; command: string; online?: boolean }[]
   problem?: string
 }
 

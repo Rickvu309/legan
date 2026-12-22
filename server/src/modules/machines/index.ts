@@ -1,16 +1,16 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
 import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type RunId, type Tx } from '../../platform/index.ts'
-import type { AgentAccount, TargetAnswer, TargetAsk, WorkTargets } from '../../../../shared/index.ts'
+import type { AgentAccount, TargetAnswer, TargetAsk, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import { identity } from '../identity/index.ts'
 import { workspace, type WorkspaceRecord } from '../workspace/index.ts'
 import { createAccounts, type AccountNow } from './accounts.ts'
 import { targetFor, workTargets } from './availability.ts'
 import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
-import { LATEST_RUNNER_VERSION } from './install.ts'
+import { isBehind, LATEST_RUNNER_VERSION } from './install.ts'
 import { COLLECTION, createMirror, SHOWN_FIELDS } from './mirror.ts'
 import type { ChangeHandler, MachineChange, MachineRef, Part, PartContext } from './parts.ts'
-import { pollBody } from './poll.ts'
+import { pollBody, text } from './poll.ts'
 import { createStore, REVOKED_CHANNEL, type Computer, type ComputerAgent, type PairingCode } from './store.ts'
 
 export type { Computer, ComputerAgent, MachineChange, MachineRef }
@@ -28,6 +28,7 @@ export type RunSpec = {
   inputs: Array<{ fileId: FileId; path: string; sha256?: string; size?: number }>
   streams: Array<'textDelta' | 'writeDelta'>
   tools?: { path: string; token: string; allow: readonly string[] }
+  work?: WorkSpec
 }
 
 export type RunnerCommand = { type: 'run'; run: RunSpec } | { type: 'stop'; runId: RunId }
@@ -67,8 +68,6 @@ const holds = new WeakMap<Platform, { holdMs: number; beatMs: number }>()
 export function setPollHold(platform: Platform, holdMs: number, beatMs = POLL_BEAT_MS): void {
   holds.set(platform, { holdMs, beatMs })
 }
-
-const text = (max: number) => z.string().trim().min(1).max(max)
 
 const pairBody = z.object({ code: z.string().max(32), name: text(100), os: text(100), previousToken: z.string().max(200).optional() })
 
@@ -175,13 +174,15 @@ export const machines: Module<MachinesHandle> = {
           if (!set.size) held.delete(machineId)
         }
       }
+      const hint = body.version && isBehind(body.version) ? { newestRunner: LATEST_RUNNER_VERSION } : {}
+      const answerOf = (commands: RunnerCommand[]) => ({ commands, ...hint })
       const waiting = wait()
       const soon = await within(waiting, beatMs)
       if (soon && revoked.signal.aborted) throw unauthorized()
       c.header(POLL_BEAT_HEADER, String(beatMs))
-      if (soon) return c.json({ commands: soon.value })
+      if (soon) return c.json(answerOf(soon.value))
       const answer = waiting.then(
-        commands => ({ commands: revoked.signal.aborted ? [] : commands }),
+        commands => answerOf(revoked.signal.aborted ? [] : commands),
         error => {
           c.get('log').error('machines.poll_failed', { machineId, error })
           throw error

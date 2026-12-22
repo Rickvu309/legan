@@ -185,6 +185,7 @@ test('an agent older than Legan can use is kept as outdated, and a problem the r
   }
   assert.equal(await problems('codex', '0.78.0'), 'outdated')
   assert.equal(await problems('codex', '0.79.0'), undefined)
+  assert.equal(await problems('codex', '0.79.0', 'constructor'), 'unknown')
   assert.equal(await problems('codex', '0.78.0', 'signed_out'), 'signed_out')
   assert.equal(await problems('claude', '1.0.88'), 'outdated')
   assert.equal(await problems('claude', '2.0.0'), undefined)
@@ -270,7 +271,7 @@ test('the poll handler gets the computer, its agents and its runs, and its comma
   const agents = [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }]
   const res = await poll(token, { agents, running: [runId, 'not-a-run'], version: '0.2.14' })
   assert.equal(res.status, 200)
-  assert.deepEqual(await res.json(), { commands: [{ type: 'stop', runId }] })
+  assert.deepEqual(await res.json(), { commands: [{ type: 'stop', runId }], newestRunner: LATEST_RUNNER_VERSION })
   assert.deepEqual(seen, [{ machineId, accountId: account, agents, version: '0.2.14', running: [runId], aborted: false }])
 })
 
@@ -323,6 +324,26 @@ test('a held poll beats through the whole app, uncompressed, and ends as plain J
   setPollHold(platform, 400, 100)
   await reader.cancel()
   assert.match(await (await send()).text(), /^ +\{"commands":\[\]\}$/)
+})
+
+test('only a runner that is behind is told the newest version, in a quick answer and at the end of a beating one', async () => {
+  const { handle, pair, poll, platform } = await setup()
+  const { token } = await pair(newId('acct'))
+  const runId = newId('run') as RunId
+  handle.onPoll(({ signal }) => new Promise(resolve => {
+    const answer = () => resolve([{ type: 'stop', runId }])
+    if (signal.aborted) answer()
+    else signal.addEventListener('abort', answer, { once: true })
+  }))
+  const commands = [{ type: 'stop', runId }]
+  for (const [holdMs, beatMs] of [[0, 1000], [300, 50]] as const) {
+    setPollHold(platform, holdMs, beatMs)
+    const text = async (version?: string) => (await poll(token, { agents: [], running: [], ...(version && { version }) })).text()
+    const behind = await text('0.0.1')
+    assert.equal(behind.startsWith(' '), holdMs > 0)
+    assert.deepEqual(JSON.parse(behind), { commands, newestRunner: LATEST_RUNNER_VERSION })
+    for (const version of [LATEST_RUNNER_VERSION, '9999.0.0', undefined]) assert.deepEqual(JSON.parse(await text(version)), { commands })
+  }
 })
 
 test('a computer revoked while its poll beats gets an empty answer, and its next poll gets the 401', async () => {
@@ -561,6 +582,8 @@ test('a poll keeps the repositories, whether commands can run, and the proxy, an
   assert.deepEqual(await details({}), [null, null, null])
   assert.deepEqual(await details({ repos: [], commands: false, proxy: null }), [[], false, null])
   assert.deepEqual(await details({ repos: [REPO], commands: true, proxy }), [[REPO], true, proxy])
+  const checks = [{ name: 'Tests', command: 'npm test', online: false }, { name: 'Links', command: 'npm run links', online: true }, { name: 'Lint', command: 'npm run lint', online: 'yes' }]
+  assert.deepEqual((await details({ repos: [{ ...REPO, checks }] }))[0], [{ ...REPO, checks: [checks[0], checks[1], { name: 'Lint', command: 'npm run lint' }] }])
   assert.deepEqual(await details({}), [null, null, null])
 })
 
@@ -649,4 +672,46 @@ test('only the owner pauses a computer, the pause outlives a restart and its own
 
   await s.handle.revoke(owner.accountId, machineId)
   assert.equal((await put(owner, true)).status, 404)
+})
+
+test('a computer that reports far too much can’t hide its pause or that it is offline, and text no database can hold costs it nothing', async () => {
+  const { handle, records, pair, poll, platform } = await setup()
+  setPollHold(platform, 0)
+  const account = newId('acct')
+  const { token, machineId } = await pair(account)
+  const shown = async () => (await records.get(account, 'computers', machineId))?.data
+  const huge = Array.from({ length: 100 }, (_, i) => ({ ...REPO, key: `github.com/acme/${'r'.repeat(150)}${i}`, checks: Array.from({ length: 20 }, () => ({ name: '漢'.repeat(80), command: '漢'.repeat(500) })) }))
+  assert.equal((await poll(token, { agents: [], running: [], repos: huge })).status, 200)
+  await handle.setPaused(account, machineId, true)
+  assert.ok((await shown())?.['pausedAt'])
+  platform.clock.advance(45_000)
+  await handle.sweep()
+  assert.equal((await shown())?.['status'], 'offline')
+  assert.ok(!platform.logs.some(l => l['event'] === 'machines.mirror_refused'))
+  for (const bad of ['a\u0000b', 'a\ud800', '\u202eevil']) {
+    assert.equal((await poll(token, { agents: [], running: [], repos: [REPO, { ...REPO, key: 'github.com/acme/other', name: bad }] })).status, 200)
+    assert.deepEqual((await handle.get(account, machineId))?.repos?.map(r => r.key), [REPO.key])
+    assert.equal((await poll(token, { agents: [], running: [], repos: [{ ...REPO, problem: bad }] })).status, 200)
+    assert.equal((await handle.get(account, machineId))?.repos?.[0]?.problem, 'Something is wrong with it.')
+  }
+})
+
+test('linking again while the old link still polls and is paused never fails', async () => {
+  const { handle, request, pair, poll, platform } = await setup()
+  setPollHold(platform, 0)
+  for (let i = 0; i < 25; i++) {
+    const account = newId('acct')
+    const old = await pair(account)
+    await poll(old.token, { agents: [], running: [], version: '0.1.0' })
+    const { code } = await handle.createPairingCode(account)
+    const [again, ...polls] = await Promise.all([
+      request('POST', '/api/runner/pair', { body: { code, name: 'New', os: 'Linux', previousToken: old.token } }),
+      poll(old.token, { agents: [], running: [], version: '0.2.1' }),
+      poll(old.token, { agents: [], running: [], version: '0.2.2' }),
+      handle.setPaused(account, old.machineId, true).then(() => new Response()),
+    ])
+    assert.equal(again?.status, 200)
+    for (const answer of polls) assert.ok([200, 401].includes(answer.status), String(answer.status))
+    assert.deepEqual((await handle.list(account)).map(c => c.name), ['New'])
+  }
 })

@@ -1,4 +1,4 @@
-import type { MachineProxy, MachineRepository, WorkFailure, WorkTarget } from './factory.ts'
+import type { MachineProxy, MachineRepository, WorkFailure, WorkSpec, WorkTarget } from './factory.ts'
 import type { ActivityLink } from './work.ts'
 
 export type AgentId = 'claude' | 'codex'
@@ -199,6 +199,7 @@ export type AgentRun = {
   saving: boolean
   notKept: boolean
   unchecked?: boolean
+  work?: Pick<WorkSpec, 'action' | 'order' | 'key' | 'attempt'>
 }
 
 export type LocalAgentCheck = {

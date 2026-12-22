@@ -137,7 +137,7 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
   const viewport = { width, height, deviceScaleFactor: scale, mobile: false }
   await cdp.send('Emulation.setDeviceMetricsOverride', viewport)
   const resize = wide => cdp.send('Emulation.setDeviceMetricsOverride', Object.assign(viewport, { width: wide }))
-  const network = online => cdp.send('Network.emulateNetworkConditions', { offline: !online, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+  const network = (online, latency = 0) => cdp.send('Network.emulateNetworkConditions', { offline: !online, latency, downloadThroughput: -1, uploadThroughput: -1 })
 
   const js = async expression => {
     const { result, exceptionDetails } = await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
