@@ -74,10 +74,18 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       return res.end()
     }
 
+    if (route === 'GET /api/runner/accounts') return send(res, 200, { accounts: machine.connected ?? [] })
+    if (route.startsWith('DELETE /api/runner/accounts/')) {
+      const agent = route.split('/').at(-1)
+      machine.connected = (machine.connected ?? []).map(a => (a.agent === agent ? { ...a, state: 'disconnected' } : a))
+      res.writeHead(204)
+      return res.end()
+    }
+
     if (route === 'POST /api/runner/poll') {
       pollTimes.push(Date.now())
-      const { agents, running, version, repos, commands: runsCommands } = json()
-      Object.assign(machine, { agents, running, version, repos, runsCommands, polls: machine.polls + 1, seenAt: Date.now() })
+      const { agents, accounts, running, version, repos, commands: runsCommands } = json()
+      Object.assign(machine, { agents, accounts, running, version, repos, runsCommands, polls: machine.polls + 1, seenAt: Date.now() })
       changed()
       const at = Date.now()
       for (const run of runs.values()) {
