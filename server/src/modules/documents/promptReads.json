@@ -1,0 +1,5 @@
+{
+  "documentGuidelines": ["name", "text"],
+  "documentTemplates": ["fields", "guidelines", "name", "standard", "summary"],
+  "documents": ["body", "fields", "guidelines", "issue", "kind", "slides", "template", "title"]
+}
