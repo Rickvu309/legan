@@ -1,0 +1,258 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { WorkReview } from '../../../../shared/index.ts'
+import type { RunSpec } from '../machines/index.ts'
+import { BODY, CRITERIA } from './testing/bench.ts'
+import { branchOf, evidence, HEAD, REPO, setupBuilds } from './testing/builds.ts'
+
+const only = (specs: RunSpec[]): RunSpec => {
+  const [spec, ...rest] = specs
+  assert.ok(spec)
+  assert.equal(rest.length, 0)
+  return spec
+}
+
+const buildOf = (spec: RunSpec) => (spec.work?.action === 'build' ? spec.work : assert.fail())
+
+const review = (order: string, attempt: string, note: string): WorkReview => ({
+  id: `review-${attempt}`, order, attempt, n: 1, decision: 'changes_requested', findings: ['defect'], note, criteria: [{ id: 'c1', verdict: 'unmet', note: 'It sends two.' }],
+  unproved: [], proposal: null, guidance: null, at: '2026-12-22T10:00:00.000Z', by: 'an',
+})
+
+test('an attempt records what it was given, tells the agent all of it, and later edits change neither', async () => {
+  const s = await setupBuilds()
+  const { status, body } = await s.press('go')
+  assert.equal(status, 200)
+  assert.deepEqual([body.attempt.id, body.attempt.n, body.attempt.state, body.attempt.target.machineName, body.attempt.target.model], [`${s.id}:1`, 1, 'queued', 'Desk', 'haiku'])
+  const given = await s.attempt(1)
+  assert.deepEqual([given.title, given.body, given.outOfScope, given.criteria, given.repository, given.pins.blueprint, given.checks], ['Add the reminder job', BODY, 'The email template.', CRITERIA, REPO, { id: s.blueprint.id, revision: 1 }, [{ name: 'Tests', command: 'npm test' }]])
+  assert.deepEqual([(await s.order()).stage, (await s.order()).attempts, (await s.order()).latestAttempt], ['queued', 1, `${s.id}:1`])
+  const changed = await s.sync(s.person, { mutationId: 'edit', collection: 'workOrders', id: s.id, op: 'patch', data: { title: 'Something else', body: [], criteria: [] } })
+  assert.equal(changed?.status, 'applied')
+  assert.deepEqual(await s.attempt(1), given)
+  const spec = only(await s.desk.claim())
+  const { proxy, ...work } = buildOf(spec)
+  assert.deepEqual(work, { action: 'build', order: s.id, key: 'WO-1', attempt: 1, title: 'Add the reminder job', repository: REPO, from: null, account: s.desk.account })
+  assert.deepEqual([proxy?.machine, proxy?.address], [s.desk.machineId, null])
+  for (const part of ['Add the reminder job', 'Nhắc khách hàng trước hạn nộp hồ sơ.', '1. A client gets one reminder three days before the deadline.', 'The email template.', '<blueprint key="BP-1" revision="1" title="Reminder job">', '<requirement key="REQ-1" revision="1" title="Remind clients">']) {
+    assert.ok(spec.prompt.includes(part), part)
+  }
+})
+
+test('the attempt and the work order follow the run live, through a question and its answer, to finished and not accepted', async () => {
+  const s = await setupBuilds()
+  await s.press('go')
+  const first = only(await s.desk.claim())
+  await s.desk.report(first, [{ seq: 1, type: 'started' }])
+  assert.deepEqual([(await s.attempt(1)).state, (await s.order()).stage], ['running', 'running'])
+  await s.desk.report(first, [{ seq: 2, type: 'question', text: 'Which time zone?' }])
+  assert.deepEqual([(await s.attempt(1)).state, (await s.order()).stage], ['waiting_input', 'needs_input'])
+  assert.equal((await s.press('second')).body.error?.code, 'work_order_building')
+  const answered = await s.settle(s.call(s.person, 'POST', `/runs/${first.id}/answer`, { requestId: 'a1', text: 'Asia/Ho_Chi_Minh' }))
+  assert.equal(answered.status, 200)
+  assert.equal((await s.attempt(1)).state, 'queued')
+  const second = only(await s.desk.claim())
+  assert.match(second.prompt, /Add the reminder job[^]*Which time zone\?[^]*Asia\/Ho_Chi_Minh$/)
+  await s.desk.report(second, [{ seq: 1, type: 'done', text: 'Added it.', evidence: evidence() }])
+  const done = await s.attempt(1)
+  assert.deepEqual([done.state, done.run, done.summary, done.evidence, done.review], ['done', second.id, 'Added it.', evidence(), null])
+  assert.deepEqual([(await s.order()).stage, (await s.order()).attempts, (await s.order()).acceptedAttempt], ['review', 1, null])
+})
+
+test('pressing twice, or many times at once, makes one attempt and one run', async () => {
+  const s = await setupBuilds()
+  const same = await Promise.all(Array.from({ length: 4 }, () => s.press('go')))
+  assert.equal(new Set(same.map(({ body }) => body.attempt.run)).size, 1)
+  const other = await s.press('another')
+  assert.deepEqual([other.status, other.body.error?.code], [409, 'work_order_building'])
+  assert.equal((await s.desk.claim()).length, 1)
+  assert.equal((await s.order()).attempts, 1)
+})
+
+test('a crash at any query leaves no attempt, no run and a work order that can still start with the same press', async () => {
+  const s = await setupBuilds()
+  const steps = await s.countQueries(() => s.press('count', { account: 'agac_gone' }))
+  assert.ok(steps > 3)
+  let crashes = 0
+  for (let at = 1; ; at++) {
+    const { status } = await s.crashAt(at, () => s.press('go'))
+    if (status === 200) break
+    crashes++
+    assert.equal(status, 500, String(at))
+    const { stage, attempts, latestAttempt } = await s.order()
+    assert.deepEqual([stage, attempts, latestAttempt, await s.attempt(1), await s.desk.claim()], ['ready', 0, null, undefined, []], String(at))
+  }
+  assert.ok(crashes > steps, `${crashes} crashes`)
+  assert.deepEqual([(await s.press('go')).body.attempt.n, (await s.order()).attempts, (await s.desk.claim()).length], [1, 1, 1])
+})
+
+test('a crash while following a run is caught up later, from the run as it is by then', async () => {
+  const s = await setupBuilds()
+  await s.press('go')
+  const spec = only(await s.desk.claim())
+  await s.platform.outbox.drain()
+  await s.crashAt('factory:', () => s.desk.report(spec, [{ seq: 1, type: 'done', text: 'Done', evidence: evidence() }]))
+  assert.deepEqual([(await s.attempt(1)).state, (await s.order()).stage], ['running', 'running'])
+  s.platform.clock.advance(60_000)
+  await s.platform.outbox.drain()
+  assert.deepEqual([(await s.attempt(1)).state, (await s.order()).stage], ['done', 'review'])
+})
+
+test('lost contact is not success and not final, and a late report from an old attempt changes nothing', async () => {
+  const s = await setupBuilds()
+  await s.press('go')
+  const old = only(await s.desk.claim())
+  await s.desk.report(old, [{ seq: 1, type: 'started' }])
+  await s.lose()
+  assert.deepEqual([(await s.attempt(1)).state, (await s.attempt(1)).endedAt, (await s.order()).stage], ['lost', null, 'failed'])
+  await s.desk.report(old, [{ seq: 2, type: 'text', text: 'Back.' }])
+  assert.deepEqual([(await s.attempt(1)).state, (await s.order()).stage], ['running', 'running'])
+  await s.lose()
+  await s.desk.claim([old.id])
+  assert.equal((await s.press('again')).body.attempt.n, 2)
+  const first = await s.attempt(1)
+  assert.equal(await s.desk.report(old, [{ seq: 3, type: 'done', text: 'Late', evidence: evidence() }]), 409)
+  assert.deepEqual(await s.attempt(1), first)
+  assert.deepEqual([first.state, (await s.attempt(2)).state, (await s.order()).stage], ['lost', 'queued', 'queued'])
+})
+
+test('a stopped attempt keeps its record and its events, and trying again makes a new one beside it', async () => {
+  const s = await setupBuilds()
+  await s.press('go')
+  const first = only(await s.desk.claim())
+  await s.desk.report(first, [{ seq: 1, type: 'started' }, { seq: 2, type: 'text', text: 'Reading the code.' }])
+  assert.equal((await s.settle(s.call(s.person, 'POST', `/runs/${first.id}/stop`, {}))).status, 200)
+  assert.equal((await s.attempt(1)).state, 'stopping')
+  await s.desk.report(first, [{ seq: 3, type: 'stopped' }])
+  const stopped = await s.attempt(1)
+  assert.deepEqual([stopped.state, (await s.order()).stage], ['stopped', 'failed'])
+  assert.equal((await s.press('again')).status, 200)
+  const second = only(await s.desk.claim())
+  assert.notEqual(second.id, first.id)
+  await s.desk.report(second, [{ seq: 1, type: 'failed', error: 'No changes.', reason: 'no_changes' }])
+  assert.deepEqual(await s.attempt(1), stopped)
+  assert.deepEqual([(await s.attempt(2)).reason, (await s.attempt(2)).error], ['no_changes', 'No changes.'])
+  const events = await s.runs.events(s.person.accountId, first.id as Parameters<typeof s.runs.events>[1])
+  assert.deepEqual(events?.events.map(e => e.type), ['started', 'text', 'stopped'])
+})
+
+test('after a review the next attempt continues from the reviewed commit on the same computer, and starts clean on another, with the feedback both times', async () => {
+  const s = await setupBuilds()
+  const laptop = await s.computer(s.person, 'Laptop')
+  await s.press('go')
+  await s.desk.report(only(await s.desk.claim()), [{ seq: 1, type: 'done', text: 'Done', evidence: evidence() }])
+  await s.inTx(tx => s.orders.record(tx, s.person.accountId, { review: review(s.id, `${s.id}:1`, 'Send only one reminder.') }))
+  const second = await s.press('again')
+  assert.deepEqual(second.body.attempt.feedback.map(f => [f.attempt, f.note]), [[1, 'Send only one reminder.']])
+  const onDesk = only(await s.desk.claim())
+  assert.equal(onDesk.work?.action === 'build' && onDesk.work.from, HEAD)
+  assert.match(onDesk.prompt, /already holds the changes of attempt 1/)
+  assert.match(onDesk.prompt, /<feedback attempt="1">\nSend only one reminder\.[^]*A client gets one reminder[^]*It sends two\./)
+  await s.desk.report(onDesk, [{ seq: 1, type: 'failed', error: 'x' }])
+  await laptop.claim()
+  await s.press('elsewhere', { machine: laptop.machineId, account: laptop.account })
+  const onLaptop = only(await laptop.claim())
+  assert.equal(onLaptop.work?.action === 'build' && onLaptop.work.from, null)
+  assert.match(onLaptop.prompt, /can’t be reached from here[^]*Send only one reminder\./)
+})
+
+test('a computer, account or repository that can’t be used starts nothing and says why, and nobody else can start or read it', async () => {
+  const s = await setupBuilds()
+  const binh = await s.someone('binh@example.com')
+  assert.equal((await s.press('x', {}, binh)).status, 404)
+  await s.machines.setPaused(s.person.accountId, s.desk.machineId, true)
+  const paused = await s.press('go')
+  assert.deepEqual([paused.status, paused.body.error?.code], [409, 'machine_paused'])
+  await s.machines.setPaused(s.person.accountId, s.desk.machineId, false)
+  assert.equal((await s.press('go', { account: 'agac_gone' })).body.error?.code, 'account_disconnected')
+  assert.deepEqual([(await s.order()).stage, (await s.order()).attempts], ['ready', 0])
+  assert.equal((await s.press('go')).status, 200)
+  assert.equal((await s.call(binh, 'GET', `/factory/attempts/${s.id}:1`)).status, 404)
+  const [{ id: run } = { id: '' }] = await s.desk.claim()
+  assert.equal((await s.call(binh, 'POST', `/runs/${run}/stop`, {})).status, 404)
+})
+
+test('a build that comes back after its work order was canceled is stopped', async () => {
+  const s = await setupBuilds()
+  await s.press('go')
+  const spec = only(await s.desk.claim())
+  await s.desk.report(spec, [{ seq: 1, type: 'started' }])
+  await s.lose()
+  assert.equal((await s.call(s.person, 'POST', `/factory/work-orders/${s.id}/cancel`, { requestId: 'cancel' })).status, 200)
+  await s.desk.report(spec, [{ seq: 2, type: 'text', text: 'Back.' }])
+  assert.deepEqual([(await s.attempt(1)).state, (await s.order()).stage], ['stopping', 'canceled'])
+})
+
+test('after a failed delivery the next attempt keeps the accepted commit and may change nothing, or carries its report when the commit is out of reach', async () => {
+  const s = await setupBuilds()
+  const laptop = await s.computer(s.person, 'Laptop')
+  const accept = (n: number) => s.inTx(tx => s.orders.record(tx, s.person.accountId, { review: { ...review(s.id, `${s.id}:${n}`, ''), n, decision: 'accepted', criteria: [{ id: 'c1', verdict: 'met' }] } }))
+  const deliveryFailed = (n: number, reason: string) => s.inTx(tx => s.orders.record(tx, s.person.accountId, {
+    delivery: { id: `delivery-${n}`, order: s.id, attempt: `${s.id}:${n}`, n, run: 'run_x', state: 'failed', repository: REPO, branch: 'legan/wo-1-attempt-1', head: HEAD, pullRequest: null, error: 'x', reason, startedAt: '2026-12-22T10:00:00.000Z', endedAt: null },
+  }))
+  await s.press('one')
+  await s.desk.report(only(await s.desk.claim()), [{ seq: 1, type: 'done', text: 'Sends one reminder from an hourly job.', evidence: evidence() }])
+  await accept(1)
+  assert.equal((await s.press('early')).body.error?.code, 'work_order_accepted')
+  await deliveryFailed(1, 'branch_moved')
+  const second = await s.press('two')
+  assert.deepEqual([second.body.attempt.builtOn, (await s.order()).acceptedAttempt], [{ attempt: 1, how: 'commit' }, null])
+  const kept = only(await s.desk.claim())
+  assert.deepEqual([buildOf(kept).from, buildOf(kept).acceptUnchanged], [HEAD, true])
+  assert.match(kept.prompt, /accepted them, but they could not be delivered/)
+  await s.desk.report(kept, [{ seq: 1, type: 'done', text: 'Nothing to change.', evidence: evidence({ branch: branchOf(2), head: 'c'.repeat(40), unchanged: true }) }])
+  assert.deepEqual([(await s.attempt(2)).state, (await s.attempt(2)).evidence?.unchanged, (await s.order()).stage], ['done', true, 'review'])
+
+  await accept(2)
+  await deliveryFailed(2, 'commit_missing')
+  const third = await s.press('three')
+  assert.deepEqual(third.body.attempt.builtOn, { attempt: 2, how: 'summary' })
+  const again = only(await s.desk.claim())
+  assert.deepEqual([buildOf(again).from, buildOf(again).acceptUnchanged], [null, undefined])
+  assert.match(again.prompt, /<earlier-attempt attempt="2">\nWhat that agent reported:\nNothing to change\.[^]*- Met: A client gets one reminder/)
+  await s.desk.report(again, [{ seq: 1, type: 'failed', error: 'x' }])
+  await laptop.claim()
+  assert.deepEqual((await s.press('four', { machine: laptop.machineId, account: laptop.account })).body.attempt.builtOn, { attempt: 2, how: 'summary' })
+})
+
+test('a build that reports nothing changed after changes were requested does not count as done', async () => {
+  const s = await setupBuilds()
+  await s.press('one')
+  await s.desk.report(only(await s.desk.claim()), [{ seq: 1, type: 'done', text: 'Done', evidence: evidence() }])
+  await s.inTx(tx => s.orders.record(tx, s.person.accountId, { review: review(s.id, `${s.id}:1`, 'Send only one.') }))
+  await s.press('two')
+  await s.desk.report(only(await s.desk.claim()), [{ seq: 1, type: 'done', text: 'Done', evidence: evidence({ branch: branchOf(2), unchanged: true }) }])
+  assert.deepEqual([(await s.attempt(2)).state, (await s.attempt(2)).reason], ['failed', 'report_unreadable'])
+})
+
+const letters = (count: number) => 'ệ'.repeat(count)
+
+test('the longest work order that may start still takes the largest report the server accepts, and a longer one is refused at the start', async () => {
+  const criteria = (count: number) => Array.from({ length: count }, (_, i) => ({ id: `c${i}`, text: letters(1950) }))
+  const s = await setupBuilds({ criteria: criteria(98), outOfScope: letters(7000) })
+  assert.equal((await s.press('go')).status, 200)
+  assert.ok(Buffer.byteLength(JSON.stringify(await s.attempt(1))) > 590_000)
+  const spec = only(await s.desk.claim())
+  const files = Array.from({ length: 1200 }, (_, i) => ({ path: `src/${i}-${letters(43)}.ts`, change: 'modified' as const, added: 1, removed: 1 }))
+  const done = { seq: 1, type: 'done', text: letters(20_000), evidence: evidence({ files }) }
+  while (Buffer.byteLength(JSON.stringify(done)) > 256 * 1024) files.pop()
+  assert.ok(Buffer.byteLength(JSON.stringify(done)) > 255 * 1024)
+  assert.equal(await s.desk.report(spec, [done]), 200)
+  assert.deepEqual([(await s.attempt(1)).state, (await s.attempt(1)).evidence?.files.length, (await s.order()).stage], ['done', files.length, 'review'])
+
+  const longer = await setupBuilds({ criteria: criteria(100), outOfScope: letters(9000) })
+  const refused = await longer.press('go')
+  assert.deepEqual([refused.status, refused.body.error?.code], [422, 'too_much_text'])
+  assert.deepEqual([(await longer.order()).stage, await longer.desk.claim()], ['ready', []])
+})
+
+test('the last thing the agent reads is whose language to answer in: the order’s at first, then that of the newest note', async () => {
+  const s = await setupBuilds()
+  await s.press('one')
+  const first = only(await s.desk.claim())
+  assert.match(first.prompt, /in the language of these words from the person[^\n]*: “Add the reminder job\. Nhắc khách hàng trước hạn nộp hồ sơ\.”$/)
+  await s.desk.report(first, [{ seq: 1, type: 'done', text: 'Done', evidence: evidence() }])
+  await s.inTx(tx => s.orders.record(tx, s.person.accountId, { review: review(s.id, `${s.id}:1`, 'Chỉ gửi\u2028một lần, và “đừng” gửi cuối tuần.') }))
+  await s.press('two')
+  assert.match(only(await s.desk.claim()).prompt, /: “Chỉ gửi một lần, và đừng gửi cuối tuần\.”$/)
+})
