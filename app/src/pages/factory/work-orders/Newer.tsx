@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { WorkOrder } from '../../../../../shared/index.ts'
-import { Button, Callout, Checkbox, Dialog, Tooltip, openDialog, toast } from '../../../design-system/index.ts'
+import { Button, Callout, Checkbox, Dialog, openDialog, toast } from '../../../design-system/index.ts'
 import { newRequestId } from '../../../lib/remote/index.ts'
 import { hrefTo } from '../../../lib/router.ts'
 import { getState } from '../../../lib/store.ts'
@@ -12,7 +12,8 @@ import { refusalOf } from './useOrderAction.ts'
 
 const WORDS: Record<CriterionChange['change'], string> = { added: 'New', changed: 'Changed', removed: 'Removed' }
 
-async function move(order: WorkOrder, newer: NewerRevision, taken: ReadonlySet<string>): Promise<void> {
+async function move(order: WorkOrder, newer: NewerRevision, saved: () => Promise<void>, taken: ReadonlySet<string>): Promise<void> {
+  await saved()
   const own = getState().workOrders?.find(one => one.id === order.id)?.criteria ?? order.criteria
   await factoryApi().moveWorkOrder(order.id, {
     requestId: newRequestId('pins'), revision: newer.blueprint.to, ...(taken.size > 0 && { criteria: takeCriteria(own, newer.criteria, taken) }),
@@ -20,15 +21,15 @@ async function move(order: WorkOrder, newer: NewerRevision, taken: ReadonlySet<s
   toast(`${order.key} builds from revision ${newer.blueprint.to} now`)
 }
 
-export function NewerCallout({ order, newer, building, saving }: { order: WorkOrder; newer: NewerRevision; building: number | null; saving: boolean }) {
+export function NewerCallout({ order, newer, building, saved }: { order: WorkOrder; newer: NewerRevision; building: number | null; saved: () => Promise<void> }) {
   const [busy, setBusy] = useState(false)
   const { key, from, to, at } = newer.blueprint
-  const review = () => openDialog(close => <NewerDialog order={order} newer={newer} locked={building !== null || saving} close={close} />)
+  const review = () => openDialog(close => <NewerDialog order={order} newer={newer} locked={building !== null} saved={saved} close={close} />)
   const use = async () => {
     if (newer.criteria.length) return review()
     setBusy(true)
     try {
-      await move(order, newer, new Set())
+      await move(order, newer, saved, new Set())
     } catch (error) {
       toast(refusalOf(error), { tone: 'error' })
     } finally {
@@ -39,14 +40,14 @@ export function NewerCallout({ order, newer, building, saving }: { order: WorkOr
     <Callout size="sm" title={`${key} has a newer approved revision`}>
       <p>This work order builds from revision {from}. Revision {to} was approved {dayText(at)}.{building !== null && ` Wait for attempt ${building} to finish.`}</p>
       <div className="fac-callout-acts">
-        <Tooltip label={saving ? 'Saving your edits first' : ''}><span><Button size="sm" loading={busy} disabled={building !== null || saving} onClick={() => void use()}>Use revision {to}</Button></span></Tooltip>
+        <Button size="sm" loading={busy} disabled={building !== null} onClick={() => void use()}>Use revision {to}</Button>
         <Button size="sm" onClick={review}>See changes</Button>
       </div>
     </Callout>
   )
 }
 
-function NewerDialog({ order, newer, locked, close }: { order: WorkOrder; newer: NewerRevision; locked: boolean; close: () => void }) {
+function NewerDialog({ order, newer, locked, saved, close }: { order: WorkOrder; newer: NewerRevision; locked: boolean; saved: () => Promise<void>; close: () => void }) {
   const untouched = ({ id, change, before }: CriterionChange) => change === 'added' || order.criteria.some(one => one.id === id && one.text === before)
   const [taken, setTaken] = useState<ReadonlySet<string>>(() => new Set(newer.criteria.filter(untouched).map(one => one.id)))
   const [busy, setBusy] = useState(false)
@@ -57,7 +58,7 @@ function NewerDialog({ order, newer, locked, close }: { order: WorkOrder; newer:
     setBusy(true)
     setProblem(null)
     try {
-      await move(order, newer, taken)
+      await move(order, newer, saved, taken)
       close()
     } catch (error) {
       setBusy(false)

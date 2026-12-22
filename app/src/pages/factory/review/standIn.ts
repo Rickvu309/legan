@@ -1,0 +1,69 @@
+import type { GuidanceNote, SpecProposal, WorkReview } from '../../../../../shared/index.ts'
+import { getState, insert, patch, uid } from '../../../lib/store.ts'
+import type { ReviewRequest } from '../calls.ts'
+import { freeze, missing, refusal } from '../demoStore.ts'
+import { gapsOf } from '../gaps.ts'
+
+const texts = new Map<string, string | null>()
+
+const looksWritten = (id: string): boolean => /\s/.test(id)
+
+export const storedTexts = {
+  put: (id: string, text: string | null) => void texts.set(id, text),
+  clear: () => texts.clear(),
+  read(id: string, limit: number): { text: string; cut: boolean } {
+    const text = texts.get(id) ?? (looksWritten(id) ? id : null)
+    if (text === null) throw missing()
+    return { text: text.slice(0, limit), cut: text.length > limit }
+  },
+}
+
+const now = () => new Date().toISOString()
+
+function frozen({ kind, of }: SpecProposal): number {
+  const { requirements = [], blueprints = [] } = getState()
+  const record = (kind === 'requirement' ? requirements : blueprints).find(item => item.id === of)
+  if (!record) throw missing()
+  const pins = 'requirements' in record ? record.requirements.map(id => ({ id, revision: requirements.find(item => item.id === id)?.revision ?? 1 })) : []
+  return freeze(kind, record, pins, 'proposal')
+}
+
+export function reviewAttempt(id: string, { decision, note, criteria, change, lesson, acceptUnproved, changesShown }: ReviewRequest): WorkReview {
+  const attempt = getState().workAttempts?.find(item => item.id === id)
+  if (!attempt) throw missing()
+  const unproved = gapsOf(attempt, criteria, changesShown)
+  if (decision === 'accepted' && unproved.length && !acceptUnproved) throw refusal(409, 'unproved', 'Some of this was not proved. Read what is missing, then accept it anyway or ask for changes.')
+  const facts = { order: attempt.order, attempt: id, project: attempt.project, at: now(), decidedAt: null }
+  const review: WorkReview = {
+    id: uid('rvw'), order: attempt.order, attempt: id, n: (getState().workReviews ?? []).filter(item => item.order === attempt.order).length + 1, decision, note, criteria, unproved,
+    findings: [...(decision === 'changes_requested' && (note || criteria.some(item => item.verdict !== 'met')) ? ['defect' as const] : []), ...(change ? ['changed_understanding' as const] : []), ...(lesson ? ['lesson' as const] : [])],
+    proposal: change ? uid('prp') : null, guidance: lesson ? uid('gdn') : null, at: facts.at, by: getState().session.me,
+  }
+  if (change && review.proposal) {
+    const from = [attempt.pins.blueprint, ...attempt.pins.requirements].find(pin => pin.id === change.of)?.revision ?? 1
+    insert('specProposals', { ...facts, ...change, id: review.proposal, from, state: 'proposed', revision: null } satisfies SpecProposal)
+  }
+  if (lesson && review.guidance) insert('guidanceNotes', { ...facts, id: review.guidance, text: lesson, review: review.id, state: 'proposed' } satisfies GuidanceNote)
+  insert('workReviews', review)
+  patch('workAttempts', id, { review: review.id })
+  patch('workOrders', attempt.order, { stage: decision, acceptedAttempt: decision === 'accepted' ? id : null })
+  return review
+}
+
+export function decideProposal(id: string, decision: 'accept' | 'dismiss'): SpecProposal {
+  const proposal = getState().specProposals?.find(item => item.id === id)
+  if (!proposal) throw missing()
+  if (decision === 'accept') {
+    const requirement = proposal.kind === 'requirement'
+    patch(requirement ? 'requirements' : 'blueprints', proposal.of, { title: proposal.title, body: proposal.body, ...(requirement && { criteria: proposal.criteria }) })
+    patch('specProposals', id, { state: 'accepted', revision: frozen(proposal), decidedAt: now() })
+  } else patch('specProposals', id, { state: 'dismissed', decidedAt: now() })
+  return getState().specProposals?.find(item => item.id === id) ?? proposal
+}
+
+export function decideGuidance(id: string, decision: 'keep' | 'dismiss'): GuidanceNote {
+  patch('guidanceNotes', id, { state: decision === 'keep' ? 'kept' : 'dismissed', decidedAt: now() })
+  const note = getState().guidanceNotes?.find(item => item.id === id)
+  if (!note) throw missing()
+  return note
+}

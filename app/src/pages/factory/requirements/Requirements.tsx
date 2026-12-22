@@ -17,6 +17,7 @@ export function Requirements({ project }: { project: Project }) {
       ...blueprints.filter(b => b.requirements.includes(r.id)).map(b => b.key),
     ],
     words: specState(r).words,
+    short: specState(r).short,
     date: dayText(r.updatedAt ?? r.createdAt),
   }))
   return (

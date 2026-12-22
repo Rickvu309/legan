@@ -3,6 +3,8 @@ import type { Computer } from './store.ts'
 
 export type WorkAsk = { computer: Computer | null; repository: string | null; account: AgentAccount | null; accountComputer: Computer | null }
 
+export const LEGAN = '~/.legan/bin/legan'
+
 const AGENT_NAMES: Record<AgentId, string> = { claude: 'Claude Code', codex: 'Codex' }
 
 const onComputer = (reason: WorkFailure, text: string, detail?: string): WorkBlock => ({ reason, about: 'computer', text, ...(detail && { detail }) })
@@ -24,7 +26,7 @@ function repositoryBlock(computer: Computer, repository: string | null): WorkBlo
   if (!computer.repos) return onComputer('runner_outdated', `${computer.name} has an older Legan that can’t build yet. Run the command from Settings, Computers on it again.`)
   if (!repository) return null
   const found = computer.repos.find(repo => repo.key === repository)
-  if (!found) return onComputer('repo_missing', `${computer.name} doesn’t have ${repository} added. Run legan repo add . in its folder there.`)
+  if (!found) return onComputer('repo_missing', `${computer.name} doesn’t have ${repository} added. Run ${LEGAN} repo add . in its folder there.`)
   return found.problem ? onComputer('repo_missing', `${repository} on ${computer.name} can’t be used. ${found.problem}`, found.problem) : null
 }
 
@@ -32,8 +34,8 @@ function accountStateBlock({ agent, state }: AgentAccount, computer: Computer): 
   const label = AGENT_NAMES[agent]
   switch (state) {
     case 'ready': return null
-    case 'expired': return onAccount('account_expired', `The ${label} sign-in on ${computer.name} has expired. Run legan account login ${agent} there.`)
-    case 'signed_out': return onAccount('account_signed_out', `${label} is signed out on ${computer.name}. Run legan account login ${agent} there.`)
+    case 'expired': return onAccount('account_expired', `The ${label} sign-in on ${computer.name} has expired. Run ${LEGAN} account login ${agent} there.`)
+    case 'signed_out': return onAccount('account_signed_out', `${label} is signed out on ${computer.name}. Run ${LEGAN} account login ${agent} there.`)
     case 'changed': return onAccount('account_changed', `A different person signed in to ${label} on ${computer.name}. Connect it again if builds may use the new sign-in.`)
     case 'disconnected': return onAccount('account_disconnected', `${label} on ${computer.name} isn’t connected to Legan. Connect it to use it for builds.`)
     case 'unknown': return onAccount('machine_offline', `Legan can’t check the ${label} sign-in on ${computer.name}. Turn that computer on and check that it’s connected to the internet.`)
@@ -45,7 +47,7 @@ function agentBlock(id: AgentId, computer: Computer): WorkBlock | null {
   const agent = computer.agents.find(a => a.id === id)
   if (!agent || agent.problem === 'missing') return onAccount('agent_missing', `${label} isn’t installed on ${computer.name}. Install it there.`)
   if (agent.problem === 'outdated') return onAccount('agent_outdated', `${label} on ${computer.name} is too old to build. Update it there.`)
-  if (agent.problem === 'signed_out') return onAccount('account_signed_out', `${label} is signed out on ${computer.name}. Run legan account login ${id} there.`)
+  if (agent.problem === 'signed_out') return onAccount('account_signed_out', `${label} is signed out on ${computer.name}. Run ${LEGAN} account login ${id} there.`)
   if (agent.problem || (id === 'codex' && computer.commands === false)) return onAccount('sandbox_unavailable', `${computer.name} can’t start its sandbox, so builds can’t use its ${label} account.`)
   return null
 }
@@ -68,7 +70,7 @@ export function workAvailability({ computer, repository, account, accountCompute
   const elsewhere = accountComputer.id !== computer.id
   const there = (elsewhere ? computerBlock(accountComputer, 'account') : null) ?? accountStateBlock(account, accountComputer) ?? agentBlock(account.agent, accountComputer)
   if (there) return blocked(there)
-  if (elsewhere && !accountComputer.proxy) return blocked(onAccount('proxy_off', `The proxy on ${accountComputer.name} is off, so only builds on ${accountComputer.name} can use this account. Run legan proxy on there.`))
+  if (elsewhere && !accountComputer.proxy) return blocked(onAccount('proxy_off', `The proxy on ${accountComputer.name} is off, so only builds on ${accountComputer.name} can use this account. Run ${LEGAN} proxy on there.`))
   return { block: null, warning: warningFor(computer, accountComputer) }
 }
 

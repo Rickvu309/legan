@@ -7,7 +7,7 @@ export type AttemptProps = SlotProps & { attempt: WorkAttempt }
 
 export type Step = { primary: ReactNode; note: ReactNode; buildAgain?: () => void }
 
-export type UseStep = (order: WorkOrder, attempts: readonly WorkAttempt[], saving: boolean) => Step | null
+export type UseStep = (order: WorkOrder, attempts: readonly WorkAttempt[], saved: () => Promise<void>) => Step | null
 
 type Slots = {
   AttemptsSlot: ComponentType<SlotProps & { open: number | null }> | null

@@ -158,7 +158,7 @@ export function Inbox({ params }: { params: { id?: string } }) {
     const until = wakeTime(choice)
     updateInbox(l => l.map(x => ids.has(x.id) ? { ...x, snoozed: until, read: false } : x))
     if (isOpen(th) && !view.showSnoozed) go(next)
-    toast('Snoozed until ' + whenText(until), { action: 'Undo', onAction: () => updateInbox(l => l.map(x => ids.has(x.id) ? { ...x, snoozed: before.get(x.id)!.snoozed ?? null, read: before.get(x.id)!.read } : x)) })
+    toast('Snoozed until ' + whenText(until, { mid: true }), { action: 'Undo', onAction: () => updateInbox(l => l.map(x => ids.has(x.id) ? { ...x, snoozed: before.get(x.id)!.snoozed ?? null, read: before.get(x.id)!.read } : x)) })
   }
   const toggleRead = (th = selected) => {
     if (!th) return
@@ -293,7 +293,7 @@ export function Inbox({ params }: { params: { id?: string } }) {
           ))}
           {!visible.length && (
             <div className={'in-list-empty' + (kept.length ? '' : ' in-none-yet')} role="status">
-              <EmptyState variant="compact" title={emptyList.title} text={emptyList.text} action={emptyList.action} />
+              <EmptyState illustration={kept.length ? undefined : 'inbox'} variant="compact" title={emptyList.title} text={emptyList.text} action={emptyList.action} />
             </div>
           )}
         </div>

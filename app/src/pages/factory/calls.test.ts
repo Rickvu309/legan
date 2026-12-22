@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { createCalls } from './calls.ts'
+
+test('every factory call goes to its route once, with its request id, and unwraps the answer', async () => {
+  const sent: string[] = []
+  const bodies: unknown[] = []
+  const record = { id: 'x' }
+  const answer = { requirement: record, blueprint: record, revision: record, workOrder: record, review: record, proposal: record, note: record, attempt: record, pullRequest: record, delivery: record, run: record }
+  const calls = createCalls(async <T>(method: string, path: string, options: { json?: unknown } = {}) => {
+    sent.push(`${method} ${path}`)
+    if (method === 'POST') bodies.push(options.json)
+    return answer as T
+  })
+  const input = { requestId: 'r1' }
+  const review = { ...input, after: null, decision: 'accepted' as const, acceptUnproved: false, changesShown: true, note: '', criteria: [] }
+  const answers = [
+    await calls.createRequirement(input), await calls.createBlueprint(input), await calls.approveBlueprint('b 1', input), await calls.revision('b1', 2),
+    await calls.createWorkOrder(input), await calls.changeWorkOrder('w1', 'ready', input), await calls.moveWorkOrder('w1', { ...input, revision: 3 }),
+    await calls.startAttempt('w1', { ...input, machine: 'm', account: 'a', model: null }), await calls.attempt('t1'), await calls.reviewAttempt('t1', review),
+    await calls.decideProposal('p1', 'accept', input), await calls.decideGuidance('g1', 'keep', input),
+    await calls.pullRequestText('t1'), await calls.deliverAttempt('t1', input), await calls.refreshDelivery('d1', input),
+  ]
+  assert.ok(answers.every(one => one === (record as unknown)))
+  await calls.targets('github.com/acme/app')
+  await calls.targets(null)
+  assert.deepEqual(sent, [
+    'POST /factory/requirements', 'POST /factory/blueprints', 'POST /factory/blueprints/b%201/approve', 'GET /factory/revisions/b1/2',
+    'POST /factory/work-orders', 'POST /factory/work-orders/w1/ready', 'POST /factory/work-orders/w1/pins',
+    'POST /factory/work-orders/w1/attempts', 'GET /factory/attempts/t1', 'POST /factory/attempts/t1/review',
+    'POST /factory/proposals/p1/accept', 'POST /factory/guidance/g1/keep',
+    'GET /factory/attempts/t1/pull-request', 'POST /factory/attempts/t1/deliver', 'POST /factory/deliveries/d1/refresh',
+    'GET /machines/targets?repository=github.com%2Facme%2Fapp', 'GET /machines/targets',
+  ])
+  assert.equal(bodies.length, 12)
+  assert.ok(bodies.every(body => (body as { requestId: string }).requestId === 'r1'))
+  await assert.rejects(calls.createRequirement({ requestId: '' }), TypeError)
+})

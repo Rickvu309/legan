@@ -128,3 +128,33 @@ test('a record that is gone keeps the words and says so', async () => {
   await w.tick()
   assert.deepEqual([w.view().state, w.view().mine], ['gone', { title: 'Mine' }])
 })
+
+test('waiting for the save sends the words at once, and ends when all of them are saved', async () => {
+  const w = world()
+  assert.equal(await w.edits.saved('requirements', 'r'), 'saved')
+  w.state.holds = true
+  w.type({ title: 'Two' })
+  let ended: string | null = null
+  void w.edits.saved('requirements', 'r').then(state => { ended = state })
+  assert.deepEqual(w.sent, [{ title: 'Two' }])
+  w.type({ title: 'Two more' })
+  w.state.holds = false
+  w.state.land?.()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(ended, null)
+  await w.tick()
+  assert.deepEqual([ended, w.state.server?.['title']], ['saved', 'Two more'])
+})
+
+test('waiting for a save that can’t happen ends with what stopped it', async () => {
+  const w = world()
+  w.type({ title: 'Two' })
+  w.state.reachable = false
+  assert.equal(await w.edits.saved('requirements', 'r'), 'waiting')
+  w.state.reachable = true
+  w.state.refuses = true
+  assert.equal(await w.edits.saved('requirements', 'r'), 'failed')
+  w.state.server = { title: 'Theirs', criteria: [] }
+  assert.equal(await w.edits.saved('requirements', 'r'), 'clash')
+  assert.equal(await w.edits.saved('requirements', 'r'), 'clash')
+})

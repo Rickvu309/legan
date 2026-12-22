@@ -80,6 +80,7 @@ const hear = (event: SaveEvent) => {
   else if (event.status !== 'saved') unheard.push(event)
 }
 let signOutNow = async (): Promise<boolean> => false
+const OLD_DEFAULT_COLOR = '#E0785A'
 let workspace: Workspace | null = null
 let saveNow = async (_changes: WorkspaceChanges): Promise<SaveWorkspaceAnswer> => ({ ok: false, code: 'signed_out', message: '' })
 
@@ -180,8 +181,11 @@ export async function startRemote({
   keepDrafts({ store: { getState, update: drafts => update(drafts as Patch), subscribe }, storage, account: account.id })
   subscribe(() => {
     const shown = getState().workspace
-    if (!shown || (shown.name === workspace!.name && shown.slug === workspace!.slug)) return
-    update(s => ({ workspace: { ...s.workspace, name: workspace!.name, slug: workspace!.slug, initials: workspace!.initials } }))
+    if (!shown || (shown.name === workspace!.name && shown.slug === workspace!.slug && shown.color !== OLD_DEFAULT_COLOR)) return
+    update(s => {
+      const { color, ...kept } = s.workspace
+      return { workspace: { ...kept, ...(color && color !== OLD_DEFAULT_COLOR && { color }), name: workspace!.name, slug: workspace!.slug, initials: workspace!.initials } }
+    })
   })
   saveNow = async changes => {
     let out
