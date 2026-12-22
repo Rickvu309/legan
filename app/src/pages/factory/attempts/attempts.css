@@ -1,0 +1,57 @@
+.fac-at-latest { margin: var(--space-5) 0 0; padding: 0; list-style: none; }
+.fac-at-item > .actfeed-card { scroll-margin-top: var(--space-4); }
+.fac-at { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.fac-at p { margin: 0; }
+.fac-at-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); font: var(--type-caption); color: var(--muted); }
+.fac-at-where { flex: 1 1 200px; min-width: 0; text-wrap: pretty; }
+.fac-at-bar > .btn { flex: none; }
+.fac-at-bar > .btn.ghost { margin-inline: calc(-1 * var(--space-2)); }
+.fac-at-clock { margin-inline-end: var(--space-1); font-weight: var(--weight-medium); color: var(--heading); font-variant-numeric: tabular-nums; }
+.fac-at-caption { font: var(--type-caption); color: var(--caption); }
+.fac-at-quiet { display: grid; gap: var(--space-1); font-size: var(--text-sm); line-height: 1.5; color: var(--muted); text-wrap: pretty; }
+.fac-at-typed { font-size: var(--text-sm); line-height: 1.5; color: var(--body); white-space: pre-wrap; }
+.fac-at-problem { font-size: var(--text-sm); line-height: 1.5; color: var(--error-text); }
+.fac-at-problem .btn { margin-inline-start: var(--space-1); }
+.fac-at-asked { display: grid; gap: var(--space-1); padding-inline-start: var(--space-3); border-inline-start: 2px solid var(--rule); }
+.fac-at .fac-at-asked ul { display: grid; gap: var(--space-1); margin: 0; padding-inline-start: var(--space-4); }
+.fac-at .callout { margin: 0; }
+.fac-at-command.btn { max-width: 100%; height: auto; min-height: var(--control-sm); white-space: normal; text-align: start; overflow-wrap: anywhere; }
+.fac-at-command code { font-family: var(--font-mono); font-size: var(--text-xs); }
+.fac-at-run { min-width: 0; }
+.fac-at-answer { display: grid; gap: var(--space-2); min-width: 0; scroll-margin-block: var(--space-12); }
+
+.fac-at-evidence { display: grid; gap: var(--space-1); min-width: 0; }
+.fac-at .fac-at-files { margin-inline: calc(-1 * var(--space-2)); color: inherit; text-decoration: none; }
+.fac-at-files .fac-mark { color: var(--muted); }
+.fac-at-diff { flex: none; font: var(--type-caption); color: var(--muted); font-variant-numeric: tabular-nums; }
+.fac-at .fac-at-checks { margin: 0; padding: 0; list-style: none; }
+.fac-at-check-row { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-lg); font-size: var(--text-sm); color: var(--body); }
+.fac-at-check-row .fac-mark { color: var(--muted); }
+.fac-at-check-name { min-width: 0; }
+.fac-at-check-words { flex: none; max-width: 60%; color: var(--muted); font-variant-numeric: tabular-nums; }
+.fac-at-check-row > .btn { flex: none; margin-inline-start: auto; }
+.fac-at-check[data-status=passed] .fac-mark { color: var(--review); }
+.fac-at-check:is([data-status=failed], [data-status=timed_out]) :is(.fac-mark, .fac-at-check-words) { color: var(--error-text); }
+.fac-at-why { padding: 0 0 var(--space-1) var(--space-6); font: var(--type-caption); color: var(--muted); text-wrap: pretty; }
+.fac-at-log { max-height: 360px; overflow: auto; overscroll-behavior: contain; }
+.fac-at :is(.cblock-code, .fac-at-command code) { padding: 0; background: none; }
+.fac-at-log .cblock-code { min-width: 0; }
+.fac-at-log .cblock-line { white-space: pre-wrap; }
+
+.fac-at-given { display: grid; min-width: 0; padding: 0 var(--space-5) var(--space-5); overflow-wrap: anywhere; }
+.fac-at-given .fac-body { margin-top: var(--space-3); }
+.fac-at-scope { margin: var(--space-2) 0 0; color: var(--body); white-space: pre-wrap; }
+.fac-at-wait { min-height: var(--space-8); padding-block: var(--space-2); }
+
+.fac-at-line .actfeed-actor { color: var(--heading); }
+.fac-at-line time { margin-inline: var(--space-1); color: var(--caption); white-space: nowrap; }
+.fac-at-line .btn { margin-block: calc(-1 * var(--space-1)); vertical-align: baseline; }
+
+@container actfeed-card (width < 420px) {
+  .fac-at-files .fac-ref-title { white-space: normal; }
+  .fac-at-check { padding-block: var(--space-1); }
+  .fac-at-check-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 var(--space-2); min-height: 0; }
+  .fac-at-check-row .fac-mark { align-self: start; margin-top: 2px; }
+  .fac-at-check-name { grid-column: 2 / -1; }
+  .fac-at-check-words { grid-column: 2; max-width: none; }
+}

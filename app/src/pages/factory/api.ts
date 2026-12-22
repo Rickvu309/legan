@@ -1,6 +1,7 @@
 import type { Requirement, WorkOrder } from '../../../../shared/index.ts'
 import { ApiError, api, remote } from '../../lib/remote/index.ts'
 import { getState, insert, patch, uid } from '../../lib/store.ts'
+import { attemptContent, startAttempt } from './attempts/standIn.ts'
 import type { DraftCollection } from './kit/kinds.ts'
 
 type FactoryApi = ReturnType<typeof api>['factory']
@@ -69,6 +70,8 @@ const standIns = {
     ...(change === 'reopen' && { stage: orderById(id).ready ? 'ready' : 'draft' }),
   })),
   moveWorkOrder: (id, { requestId, criteria }) => once(requestId, () => changed(id, { pins: approvedPins(orderById(id).pins?.blueprint.id), ...(criteria && { criteria }) })),
+  startAttempt: (id, { requestId, machine, account, model }) => once(requestId, () => startAttempt(orderById(id), { machine, account, model })),
+  attempt: id => once(uid('read'), () => attemptContent(id)),
 } satisfies Partial<FactoryApi>
 
 export const factoryApi = (): Pick<FactoryApi, keyof typeof standIns> => remote() ? api().factory : standIns

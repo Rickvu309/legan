@@ -2,6 +2,8 @@ import type { ComponentType } from 'react'
 import { useHotkey } from '../../design-system/index.ts'
 import { factoryOn } from '../../lib/available.ts'
 import { useStore } from '../../lib/store.ts'
+import { AttemptLine, AttemptsSlot } from './attempts/Attempts.tsx'
+import { useBuild } from './attempts/useBuild.tsx'
 import { compose } from './kit/compose.ts'
 import { useEditSaving } from './kit/useEdits.ts'
 import { openNewRequirement } from './requirements/NewRequirement.tsx'
@@ -23,6 +25,9 @@ export const routes: Route[] = [
 compose.requirement = openNewRequirement
 compose.workOrder = openNewWorkOrder
 slots.TargetSlot = TargetSlot
+slots.AttemptsSlot = AttemptsSlot
+slots.AttemptLine = AttemptLine
+slots.useBuild = useBuild
 
 export function Host() {
   const enabled = useStore(factoryOn)
