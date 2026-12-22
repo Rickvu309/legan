@@ -173,7 +173,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
         files.set(fileId, { name: path, bytes })
       }
       const fileId = artifacts.get(key)
-      run.uploads.push({ path, fileId, hint: form.get('sha256'), sha256 })
+      run.uploads.push({ path, fileId, hint: form.get('sha256'), sha256, ...(form.get('draft') === '1' && { draft: true }) })
       log.push({ route: 'artifact', runId: run.id, path, fileId, at: Date.now() })
       changed()
       return send(res, 200, { fileId, sha256 })

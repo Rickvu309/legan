@@ -94,6 +94,35 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
     init(); say('Working.')
     setTimeout(() => { fs.rmSync('scratch.csv'); fs.writeFileSync('answer.md', '# Answer\\n'); result('Wrote answer.md.') }, 2000); return
   }
+  if (prompt.includes('[check]')) {
+    const NOTE = 'The report is ready, but its check did not finish.\\n'
+    const stream = event => out({ type: 'stream_event', event, parent_tool_use_id: null })
+    const write = (id, name, content, index) => {
+      const input = { file_path: process.cwd() + '/' + name, content }
+      stream({ type: 'content_block_start', index, content_block: { type: 'tool_use', id, name: 'Write', input: {} } })
+      stream({ type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(input) } })
+      stream({ type: 'content_block_stop', index })
+      out({ type: 'assistant', message: { model: 'claude-haiku-5-5', content: [{ type: 'tool_use', id, name: 'Write', input }] } })
+      fs.writeFileSync(name, content)
+      out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } })
+    }
+    fs.writeFileSync('notes.md', 'mine\\n')
+    init(); stream({ type: 'message_start', message: {} })
+    write('w1', 'report.md', '# Draft\\n', 0); write('c1', '.legan-check.md', NOTE, 1)
+    setTimeout(() => {
+      fs.writeFileSync('report.md', '# Dra')
+      say('Correcting.')
+      if (prompt.includes('[crash]')) process.exit(1)
+      if (!prompt.includes('[finish]')) return setInterval(() => {}, 1000)
+      fs.writeFileSync('report.md', '# Checked\\n'); result('Here is the report.')
+      if (prompt.includes('[linger]')) setTimeout(() => process.exit(0), 900)
+    }, 400)
+    if (prompt.includes('[linger]')) setInterval(() => {}, 1000)
+    return
+  }
+  if (prompt.includes('[half-report]')) {
+    fs.writeFileSync('report.md', '# Half of a new'); init(); say('Writing.'); setInterval(() => {}, 1000); return
+  }
   if (prompt.includes('[write-and-wait]')) {
     fs.writeFileSync('half.md', '# Half\\n')
     init(); say('Working.'); setInterval(() => {}, 1000); return

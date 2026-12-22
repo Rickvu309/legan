@@ -1,4 +1,4 @@
-.pring { display: inline-flex; align-items: center; gap: var(--space-1-5); flex: none; color: var(--accent); font-size: var(--text-xs); font-weight: var(--weight-normal); line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pring { display: inline-flex; align-items: center; gap: var(--space-1-5); flex: none; color: var(--accent-dot); font-size: var(--text-xs); font-weight: var(--weight-normal); line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .pring.sm { gap: var(--space-1); font-size: var(--text-2xs); }
 .pring.lg { gap: var(--space-1-5); font-size: var(--text-sm); }
 .pring-svg { flex: none; display: block; }

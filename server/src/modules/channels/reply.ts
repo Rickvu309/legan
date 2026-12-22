@@ -64,15 +64,23 @@ const replaced = (results: AgentOutcome['results'], working: RunView['files']): 
 
 const renamedIn = (text: string, renamed: Result['renamed']) => renamed.reduce((out, [from, to]) => out.split(from).join(to), text)
 
+const UNCHECKED = 'Legan did not finish checking the report against your files, so look it over before you use it.'
+
+const attached = (files: readonly ReplyFile[]) => (files.length ? `\n\nAttached: ${files.map(f => f.name).join(', ')}.` : '')
+
 function compose(run: RunView, item: string, busy: boolean, result: Result | null, open: string): Outgoing {
   const later = busy ? '\n\nA message you sent before this was done is saved on the work item. Reply again if you want Legan to act on it.' : ''
   if (run.state === 'done') {
     const files = result?.files ?? run.files.map(fileOf)
+    const unchecked = run.unchecked ? `\n\n${UNCHECKED}` : ''
     const said = renamedIn(run.text?.trim() || `Done: ${item}.`, result?.renamed ?? [])
-    const attached = files.length ? `\n\nAttached: ${files.map(f => f.name).join(', ')}.` : ''
-    return { text: said + (result?.note ?? '') + later + attached + open, files }
+    return { text: said + (result?.note ?? '') + unchecked + later + attached(files) + open, files }
   }
   if (run.state === 'waiting_input') return { text: `Legan has a question about ${item}:\n\n${run.question?.trim() || 'It needs more detail from you to continue.'}\n\nReply to this message with your answer.${later}${open}`, files: [] }
+  if (run.unchecked && result?.files.length) {
+    const ended = run.state === 'stopped' ? `The work on ${item} was stopped` : `Legan could not finish ${item}`
+    return { text: `${ended}, but the report was already written. ${UNCHECKED}${result.note}${later}${attached(result.files)}${open}`, files: result.files }
+  }
   if (run.state === 'stopped') return { text: `The work on ${item} was stopped. Reply to this message to start it again.${later}${open}`, files: [] }
   const why = run.error?.trim() ? `: ${short(run.error.trim(), 300)}` : '.'
   return { text: `Legan could not finish ${item}${why}\n\nReply to this message to try again, or open ${item} in Legan.${later}${open}`, files: [] }
@@ -113,7 +121,7 @@ export function createReplies({ platform, records, work, sender, channels, docs,
         note = '\n\nThe document was edited while Legan worked, so Legan’s version was not applied. Its working file is attached, and the work item has both versions.'
         continue
       }
-      const exported = await docs.exportFor(accountId, result.document)
+      const exported = await docs.exportFor(accountId, result.document, result.version)
       if (!exported) {
         files.push(...working)
         continue
@@ -142,7 +150,7 @@ export function createReplies({ platform, records, work, sender, channels, docs,
     if (!taken.applied) {
       return { ...raw, note: '\n\nThe document was edited while Legan worked, so Legan’s version was not applied. Its working file is attached, and the work item has both versions.' }
     }
-    const exported = await docs.exportFor(accountId, documentId)
+    const exported = await docs.exportFor(accountId, documentId, taken.results[0]?.version)
     if (!exported) return raw
     const file = await stored.put(accountId, { name: exported.fileName, body: exported.bytes, source: 'export', idempotencyKey: `channels:export:${run.id}` })
     return { files: [...others, { fileId: file.id, name: exported.fileName }], note: '', renamed: replaced(taken.results, working).map(from => [from, exported.fileName]) }
@@ -182,7 +190,7 @@ export function createReplies({ platform, records, work, sender, channels, docs,
     if (!run || !['done', 'failed', 'stopped', 'waiting_input'].includes(run.state)) return
     const t = await thread(accountId, workItemId)
     if (!t) return
-    const files = run.state === 'done' ? await resultFiles(accountId, run, attempt) : null
+    const files = run.state === 'done' || run.unchecked ? await resultFiles(accountId, run, attempt) : null
     const outgoing = compose(run, await label(accountId, workItemId), t.busy.length > 0, files, await opener(accountId, workItemId))
     const result = await sender.send(`channels:reply:${runId}`, t, outgoing)
     await recordDelivery(accountId, workItemId, runId, t.channel, WHAT[run.state] ?? 'failed', result, result === 'sent' ? outgoing.files : [])
