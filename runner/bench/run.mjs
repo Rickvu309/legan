@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { fork } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomInt } from 'node:crypto'
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { loadavg, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -45,7 +45,7 @@ function csv(bytes) {
   const rows = ['date,office,seats,price_vnd,note']
   let size = rows[0].length + 1
   for (let i = 0; size < bytes; i++) {
-    const row = `2026-${String(1 + (i % 12)).padStart(2, '0')}-${String(1 + (i % 28)).padStart(2, '0')},site-${i % 37},${(i * 7) % 120},${randomBytes(4).readUInt32BE() % 9000000},${randomBytes(9).toString('hex')}`
+    const row = `2026-${String(1 + (i % 12)).padStart(2, '0')}-${String(1 + (i % 28)).padStart(2, '0')},site-${i % 37},${(i * 7) % 120},${randomInt(9000000)},${randomBytes(9).toString('hex')}`
     rows.push(row)
     size += row.length + 1
   }
