@@ -91,7 +91,7 @@ export const Failed: Story = { ...order('failed') }
 export const Stopped: Story = {
   ...order('failed', {}, 'stopped'),
   play: async ({ canvasElement }) => {
-    await expect(await within(canvasElement).findByText('Stopped')).toBeVisible()
+    for (const word of await within(canvasElement).findAllByText('Stopped')) await expect(word).toBeVisible()
     await expect(within(canvasElement).queryByText('Build failed')).toBeNull()
   },
 }
