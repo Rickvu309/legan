@@ -1,12 +1,12 @@
 import { z } from 'zod'
 import { HttpError, type AccountId, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
-import type { Block, WorkAttempt, WorkAttemptContent, WorkFeedback, WorkTarget } from '../../../../shared/index.ts'
+import type { Block, WorkAttempt, WorkAttemptContent, WorkOrder, WorkReview, WorkTarget } from '../../../../shared/index.ts'
 import type { RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { recordId, requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { factIn, feedbackFor, keptGuidance } from './feedback.ts'
-import { MAX_PROMPT_CHARS, buildPrompt } from './prompt.ts'
+import { MAX_PROMPT_CHARS, buildPrompt, type Earlier } from './prompt.ts'
 
 const MAX_SUMMARY = 20_000
 
@@ -33,11 +33,25 @@ const outcomeOf = (run: RunView): Outcome => ({
 })
 
 export function createAttempts({ requireAccount, platform, records, documents, machines, runs, store, orders, attempts }: Factory): Lane {
-  const continued = async (tx: Tx, accountId: AccountId, order: string, feedback: readonly WorkFeedback[], target: WorkTarget): Promise<{ n: number; head: string } | null> => {
-    const last = feedback.at(-1)
-    const attempt = last && (await factIn(records, tx, accountId, 'workAttempts', attemptId(order, last.attempt)))
-    const head = attempt?.evidence?.head
-    return attempt && head && attempt.target.machine === target.machine ? { n: attempt.n, head } : null
+  const lastReviewed = async (tx: Tx, accountId: AccountId, order: WorkOrder): Promise<{ attempt: WorkAttempt; review: WorkReview; gone: boolean } | null> => {
+    const failure = order.latestDelivery ? (await records.get(accountId, 'workDeliveries', order.latestDelivery, { tx }))?.data : null
+    let gone = failure?.reason === 'commit_missing'
+    for (let n = order.attempts; n > 0; n--) {
+      const attempt = await factIn(records, tx, accountId, 'workAttempts', attemptId(order.id, n))
+      const review = attempt?.review ? await factIn(records, tx, accountId, 'workReviews', attempt.review) : null
+      if (attempt && review) return { attempt, review, gone }
+      gone ||= attempt?.reason === 'commit_missing'
+    }
+    return null
+  }
+
+  const earlierFor = async (tx: Tx, accountId: AccountId, order: WorkOrder, target: WorkTarget): Promise<Earlier | null> => {
+    const last = await lastReviewed(tx, accountId, order)
+    if (!last) return null
+    const { attempt, review, gone } = last
+    const head = attempt.evidence?.head
+    const reachable = head && !gone && attempt.target.machine === target.machine
+    return { attempt: attempt.n, accepted: review.decision === 'accepted', summary: attempt.summary, criteria: attempt.criteria, verdicts: review.criteria, head: reachable ? head : null }
   }
 
   const start = async (tx: Tx, accountId: AccountId, id: string, asked: z.output<typeof startBody>): Promise<WorkAttempt> => {
@@ -48,9 +62,10 @@ export function createAttempts({ requireAccount, platform, records, documents, m
     if (!answer.target) throw new HttpError(409, answer.block.reason, answer.block.text)
     const { target } = answer
     const feedback = await feedbackFor(records, tx, accountId, id)
-    const from = await continued(tx, accountId, id, feedback, target)
+    const earlier = await earlierFor(tx, accountId, order, target)
+    const from = earlier?.head ?? null
     const prompt = await buildPrompt(
-      { inputs, feedback, guidance: await keptGuidance(records, tx, accountId, order.project), continues: from?.n ?? null, questionPrefix: runs.questionPrefix },
+      { inputs, feedback, guidance: await keptGuidance(records, tx, accountId, order.project), earlier, questionPrefix: runs.questionPrefix },
       blocks => documents.markdown(blocks),
     )
     if (prompt.length > MAX_PROMPT_CHARS) throw new HttpError(422, 'too_much_text', `${order.key} and what it is built from are too long for one build. Shorten the text, or split the work order.`)
@@ -58,10 +73,11 @@ export function createAttempts({ requireAccount, platform, records, documents, m
     const run = await runs.start(accountId, {
       sessionId: session, requestId: `attempt:${attemptId(id, n)}`, projectId: order.project, title: `${order.key} ${title}`.slice(0, 200), message: `Attempt ${n}`, prompt,
       agent: target.agent, model, machineId: target.machine as MachineId,
-      work: { action: 'build', order: id, key: order.key, attempt: n, title, repository, from: from?.head ?? null, account: target.account, proxy: null },
+      work: { action: 'build', order: id, key: order.key, attempt: n, title, repository, from, ...(from && earlier?.accepted && { acceptUnchanged: true }), account: target.account, proxy: null },
     }, { tx })
     const attempt: WorkAttempt = {
-      id: attemptId(id, n), order: id, project: order.project, n, session, title, outOfScope, criteria, pins, target, repository, feedback, review: null, startedAt: run.createdAt, ...outcomeOf(run),
+      id: attemptId(id, n), order: id, project: order.project, n, session, title, outOfScope, criteria, pins, target, repository, feedback,
+      builtOn: earlier && { attempt: earlier.attempt, how: from ? 'commit' : 'summary' }, review: null, startedAt: run.createdAt, ...outcomeOf(run),
     }
     await tx.query('insert into factory_attempts (account_id, id, body) values ($1, $2, $3)', [accountId, attempt.id, JSON.stringify(body)])
     await orders.record(tx, accountId, { attempt })

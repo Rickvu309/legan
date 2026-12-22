@@ -58,7 +58,9 @@ export function workResult(work: WorkSpec, event: Record<string, unknown>, isUpl
   const found = evidence.safeParse(event['evidence'])
   if (!found.success || found.data.repository !== work.repository) return null
   const files = [found.data.patch, ...found.data.checks.map(item => item.log)]
-  return files.every(id => id === null || isUploaded(id)) ? { evidence: found.data } : null
+  if (!files.every(id => id === null || isUploaded(id))) return null
+  if (work.from === null || found.data.head !== work.from) return { evidence: found.data }
+  return work.acceptUnchanged ? { evidence: { ...found.data, unchanged: true } } : null
 }
 
 export const UNREADABLE = {

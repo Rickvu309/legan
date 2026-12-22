@@ -12,6 +12,8 @@ const only = (specs: RunSpec[]): RunSpec => {
   return spec
 }
 
+const buildOf = (spec: RunSpec) => (spec.work?.action === 'build' ? spec.work : assert.fail())
+
 const review = (order: string, attempt: string, note: string): WorkReview => ({
   id: `review-${attempt}`, order, attempt, n: 1, decision: 'changes_requested', findings: ['defect'], note, criteria: [{ id: 'c1', verdict: 'unmet', note: 'It sends two.' }],
   unproved: [], proposal: null, guidance: null, at: '2026-12-22T10:00:00.000Z', by: 'an',
@@ -150,7 +152,7 @@ test('after a review the next attempt continues from the reviewed commit on the 
   await s.press('elsewhere', { machine: laptop.machineId, account: laptop.account })
   const onLaptop = only(await laptop.claim())
   assert.equal(onLaptop.work?.action === 'build' && onLaptop.work.from, null)
-  assert.match(onLaptop.prompt, /not in this folder[^]*Send only one reminder\./)
+  assert.match(onLaptop.prompt, /can’t be reached from here[^]*Send only one reminder\./)
 })
 
 test('a computer, account or repository that can’t be used starts nothing and says why, and nobody else can start or read it', async () => {
@@ -178,4 +180,46 @@ test('a build that comes back after its work order was canceled is stopped', asy
   assert.equal((await s.call(s.person, 'POST', `/factory/work-orders/${s.id}/cancel`, { requestId: 'cancel' })).status, 200)
   await s.desk.report(spec, [{ seq: 2, type: 'text', text: 'Back.' }])
   assert.deepEqual([(await s.attempt(1)).state, (await s.order()).stage], ['stopping', 'canceled'])
+})
+
+test('after a failed delivery the next attempt keeps the accepted commit and may change nothing, or carries its report when the commit is out of reach', async () => {
+  const s = await setupBuilds()
+  const laptop = await s.computer(s.person.accountId, 'Laptop')
+  const accept = (n: number) => s.inTx(tx => s.orders.record(tx, s.person.accountId, { review: { ...review(s.id, `${s.id}:${n}`, ''), n, decision: 'accepted', criteria: [{ id: 'c1', verdict: 'met' }] } }))
+  const deliveryFailed = (n: number, reason: string) => s.inTx(tx => s.orders.record(tx, s.person.accountId, {
+    delivery: { id: `delivery-${n}`, order: s.id, attempt: `${s.id}:${n}`, n, run: 'run_x', state: 'failed', repository: REPO, branch: 'legan/wo-1-attempt-1', head: HEAD, pullRequest: null, error: 'x', reason, startedAt: '2026-12-22T10:00:00.000Z', endedAt: null },
+  }))
+  await s.press('one')
+  await s.desk.report(only(await s.desk.claim()), [{ seq: 1, type: 'done', text: 'Sends one reminder from an hourly job.', evidence: evidence() }])
+  await accept(1)
+  assert.equal((await s.press('early')).body.error?.code, 'work_order_accepted')
+  await deliveryFailed(1, 'branch_moved')
+  const second = await s.press('two')
+  assert.deepEqual([second.body.attempt.builtOn, (await s.order()).acceptedAttempt], [{ attempt: 1, how: 'commit' }, null])
+  const kept = only(await s.desk.claim())
+  assert.deepEqual([buildOf(kept).from, buildOf(kept).acceptUnchanged], [HEAD, true])
+  assert.match(kept.prompt, /accepted them, but they could not be delivered/)
+  await s.desk.report(kept, [{ seq: 1, type: 'done', text: 'Nothing to change.', evidence: evidence() }])
+  assert.deepEqual([(await s.attempt(2)).state, (await s.attempt(2)).evidence?.unchanged, (await s.order()).stage], ['done', true, 'review'])
+
+  await accept(2)
+  await deliveryFailed(2, 'commit_missing')
+  const third = await s.press('three')
+  assert.deepEqual(third.body.attempt.builtOn, { attempt: 2, how: 'summary' })
+  const again = only(await s.desk.claim())
+  assert.deepEqual([buildOf(again).from, buildOf(again).acceptUnchanged], [null, undefined])
+  assert.match(again.prompt, /<earlier-attempt attempt="2">\nWhat that agent reported:\nNothing to change\.[^]*- Met: A client gets one reminder/)
+  await s.desk.report(again, [{ seq: 1, type: 'failed', error: 'x' }])
+  await laptop.claim()
+  assert.deepEqual((await s.press('four', { machine: laptop.machineId, account: laptop.account })).body.attempt.builtOn, { attempt: 2, how: 'summary' })
+})
+
+test('a build that reports the reviewed commit unchanged after changes were requested does not count as done', async () => {
+  const s = await setupBuilds()
+  await s.press('one')
+  await s.desk.report(only(await s.desk.claim()), [{ seq: 1, type: 'done', text: 'Done', evidence: evidence() }])
+  await s.inTx(tx => s.orders.record(tx, s.person.accountId, { review: review(s.id, `${s.id}:1`, 'Send only one.') }))
+  await s.press('two')
+  await s.desk.report(only(await s.desk.claim()), [{ seq: 1, type: 'done', text: 'Done', evidence: evidence() }])
+  assert.deepEqual([(await s.attempt(2)).state, (await s.attempt(2)).reason], ['failed', 'report_unreadable'])
 })

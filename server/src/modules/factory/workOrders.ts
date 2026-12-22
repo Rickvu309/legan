@@ -200,6 +200,7 @@ const inputsOf = (attempt: DataOf<'workAttempts'>) => ({
   target: attempt.target,
   repository: attempt.repository,
   feedback: attempt.feedback,
+  builtOn: attempt.builtOn,
   startedAt: attempt.startedAt,
 })
 
