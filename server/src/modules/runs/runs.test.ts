@@ -415,6 +415,94 @@ test('run again after a lost computer restates the work item, the request and it
   assert.ok((resumed?.prompt.split('---')[1] ?? '').includes('Ghi chú khách hàng'))
 })
 
+const AGENT_SESSION = 'b5a0c2d4-0000-4000-8000-000000000021'
+
+async function withNotes() {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  let write = 0
+  const note = (id: string, text: string) =>
+    s.records.mutate<string>(accountId, 'browser', [{ mutationId: `note-${++write}`, collection: 'documents', id, op: 'put', data: { title: id, body: [{ id: 'b', type: 'p', text }] } }])
+  const send = async (extra: Parameters<Setup['start']>[1]) => {
+    await s.start(accountId, { sessionId: 'ses-notes', ...extra })
+    return taken()
+  }
+  const taken = async () => {
+    const [spec] = await s.claim(token)
+    if (!spec) throw new Error('nothing claimed')
+    return spec
+  }
+  const end = async (spec: RunSpec, events: Array<Record<string, unknown>> = [{ type: 'done', text: 'ok' }], agentSessionId = AGENT_SESSION) => {
+    const res = await s.report(token, spec.id, spec.leaseToken, [{ type: 'started', sessionId: agentSessionId }, ...events].map((event, i) => ({ ...event, seq: i + 1 })))
+    assert.equal(res.status, 200)
+  }
+  await note('brief', 'The code is AMBER.')
+  await note('prices', 'The price is 40.')
+  return { ...s, accountId, token, note, send, taken, end }
+}
+
+test('a document or work item attached to a follow-up reaches the agent, and the ones it already read are not sent twice', async () => {
+  const s = await withNotes()
+  await s.records.mutate<string>(s.accountId, 'browser', [{ mutationId: 'i1', collection: 'issues', id: 'MKT-9', op: 'put', data: { title: 'Venue', description: 'The room holds 60.' } }])
+  await s.end(await s.send({ sources: ['brief'], message: 'Read the brief' }))
+  const next = await s.send({ sources: ['prices', 'MKT-9'], message: 'What does it cost?' })
+  assert.equal(next.resumeSessionId, AGENT_SESSION)
+  assert.match(next.prompt, /The price is 40\.[^]*The room holds 60\.[^]*What does it cost\?$/)
+  assert.ok(!next.prompt.includes('AMBER'))
+  await s.end(next)
+  const plain = await s.send({ message: 'Thanks' })
+  assert.match(plain.prompt, /\n---\n\nThanks$/)
+})
+
+test('a source edited since the agent read it is sent again and marked as changed, also when the edit is undone later', async () => {
+  const s = await withNotes()
+  await s.end(await s.send({ sources: ['brief', 'prices'], message: 'Read these' }))
+  await s.note('brief', 'The code is COBALT.')
+  const edited = await s.send({ message: 'What is the code?' })
+  assert.match(edited.prompt, /- brief \(.*changed since you last read it[^]*COBALT/)
+  assert.ok(!edited.prompt.includes('The price is 40.'))
+  await s.end(edited)
+  await s.note('brief', 'The code is AMBER.')
+  const undone = await s.send({ message: 'And now?' })
+  assert.match(undone.prompt, /changed since you last read it[^]*AMBER/)
+  await s.end(undone)
+  assert.match((await s.send({ message: 'Thanks' })).prompt, /\n---\n\nThanks$/)
+})
+
+test('run again in the agent’s own session names the sources it already read instead of sending their text again', async () => {
+  const s = await withNotes()
+  const first = await s.send({ sources: ['brief'], message: 'Write a plan' })
+  await s.end(first, [{ type: 'text', text: 'Reading.' }, { type: 'failed', error: 'overloaded' }])
+  await s.runs.rerun(s.accountId, first.id as RunId)
+  const again = await s.taken()
+  assert.equal(again.resumeSessionId, AGENT_SESSION)
+  assert.match(again.prompt, /their text is earlier in this conversation:\n- brief\n\nWrite a plan$/)
+  assert.ok(!again.prompt.includes('AMBER'))
+})
+
+test('sources from a run that ended before the agent said anything are sent with the next message', async () => {
+  const s = await withNotes()
+  await s.end(await s.send({ sources: ['brief'], message: 'Read the brief' }), [{ type: 'failed', error: 'rate limited' }])
+  const next = await s.send({ message: 'Try now' })
+  assert.equal(next.resumeSessionId, AGENT_SESSION)
+  assert.match(next.prompt, /AMBER/)
+  assert.ok(!next.prompt.includes('changed since'))
+})
+
+test('a conversation that starts a fresh agent session sends every source of its earlier turns', async () => {
+  const s = await withNotes()
+  await s.end(await s.send({ sources: ['brief'], message: 'Read the brief' }))
+  const second = await s.send({ sources: ['prices'], message: 'Add the price' })
+  s.platform.clock.advance(61_000)
+  await s.runs.sweep()
+  await s.runs.rerun(s.accountId, second.id as RunId)
+  const fresh = await s.taken()
+  assert.equal(fresh.resumeSessionId, undefined)
+  assert.match(fresh.prompt, /AMBER[^]*The price is 40\./)
+  assert.ok(!fresh.prompt.includes('changed since'))
+})
+
 test('run again, an answer and a follow-up go to another computer of the same account when the one asked for was removed, never to another account’s', async () => {
   const s = await setup()
   const accountId = newAccount()

@@ -1,15 +1,19 @@
+import { createHash } from 'node:crypto'
+
 export const QUESTION_PREFIX = 'LEGAN_QUESTION:'
 
 export type PromptIssue = { id: string; title: string; description?: string | null }
 export type PromptDocument = { id: string; title: string; kind: 'document' | 'deck' }
 export type PromptProject = { name: string; client?: string | null; description?: string | null; notes: Array<{ name: string; lines: string[] }> }
-export type PromptSources = { documents: Array<{ title: string; lines: string[] }>; issues: PromptIssue[] }
+export type PromptSources = { documents: Array<{ id: string; title: string; lines: string[] }>; issues: PromptIssue[] }
 
 export type PromptInput = {
   issue: PromptIssue | null
   document: PromptDocument | null
   project: PromptProject | null
   sources: PromptSources
+  attached: readonly string[]
+  held: readonly string[]
   files: string[]
   message: string
   resuming: boolean
@@ -49,26 +53,46 @@ function projectPart(project: PromptProject | null): string | null {
     .join('\n')
 }
 
-function sourcesPart({ documents, issues }: PromptSources): string | null {
+type Source = { id: string; title: string; state: 'new' | 'changed' | 'held'; text: string }
+
+function sourceOf(id: string, title: string, lines: string[], held: readonly string[]): Source {
+  const body = lines.map(line => '  ' + line).join('\n')
+  const version = createHash('sha256').update(`${title}\n${body}`).digest('hex').slice(0, 12)
+  const mark = `(id ${id}, version `
+  const last = held.find(prompt => prompt.includes(mark))
+  const state = !last ? 'new' : last.includes(`${mark}${version})`) ? 'held' : 'changed'
+  const head = `- ${title} ${mark}${version})` + (state === 'changed' ? ', changed since you last read it. Use this text, not the earlier one.' : '')
+  return { id, title, state, text: body ? `${head}\n${body}` : head }
+}
+
+const unread = (sources: Source[]) => sources.filter(s => s.state !== 'held').map(s => s.text)
+
+function sourcesPart({ documents, issues }: PromptSources, attached: readonly string[], held: readonly string[]): string | null {
+  const docs = documents.map(d => sourceOf(d.id, d.title, d.lines, held))
+  const items = issues.map(i => sourceOf(i.id, `${i.id}: ${i.title}`, i.description?.trim() ? [indent(i.description)] : [], held))
+  const again = [...docs, ...items].filter(s => s.state === 'held' && attached.includes(s.id))
   const parts = [
-    documents.length > 0 && 'Documents to use. Their text is below; they are not in this folder.',
-    ...documents.map(d => [`- ${d.title}`, ...d.lines.map(line => '  ' + line)].join('\n')),
-    issues.length > 0 && 'Work items to use:',
-    ...issues.map(i => [`- ${i.id}: ${i.title}`, i.description?.trim() && '  ' + indent(i.description)].filter(Boolean).join('\n')),
+    unread(docs).length > 0 && 'Documents to use. Their text is below; they are not in this folder.',
+    ...unread(docs),
+    unread(items).length > 0 && 'Work items to use:',
+    ...unread(items),
+    again.length > 0 && 'Also use these. They have not changed, and their text is earlier in this conversation:',
+    ...again.map(s => `- ${s.title}`),
   ].filter(Boolean)
   return parts.length ? parts.join('\n') : null
 }
 
 export function buildPrompt(input: PromptInput): string {
+  const sources = sourcesPart(input.sources, input.attached, input.resuming ? input.held : [])
   const head = [...RULES, input.instructions?.trim(), filesLine(input.files, input.resuming && !input.retry), input.retry && RETRY].filter(Boolean).join('\n')
   const request = input.resuming && !input.retry
-    ? [input.message.trim()]
+    ? [sources, input.message.trim()]
     : [
         input.issue && `${input.issue.id}: ${input.issue.title}`,
         input.issue?.description?.trim(),
         input.document && `Document: ${input.document.title} (${input.document.kind === 'deck' ? 'a slide deck' : 'a document'} in Legan, id ${input.document.id})`,
         projectPart(input.project),
-        sourcesPart(input.sources),
+        sources,
         input.message.trim(),
       ]
   return [head, '', '---', '', request.filter(Boolean).join('\n\n')].join('\n')

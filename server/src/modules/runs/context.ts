@@ -100,7 +100,7 @@ export function readContext(records: readonly WorkspaceRecord[], request: Contex
   const sources: PromptSources = { documents: [], issues: [] }
   for (const id of request.sourceIds) {
     const doc = find('documents', id)
-    if (doc) sources.documents.push({ title: str(doc['title']) || id, lines: blockLines(doc['body']) })
+    if (doc) sources.documents.push({ id, title: str(doc['title']) || id, lines: blockLines(doc['body']) })
     const issue = find('issues', id)
     if (issue) sources.issues.push(toIssue(id, issue))
   }
