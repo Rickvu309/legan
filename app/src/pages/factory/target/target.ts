@@ -1,5 +1,6 @@
 import type { AgentAccount, AgentId, Computer, WorkBlock, WorkOrder, WorkTargets } from '../../../../../shared/index.ts'
 import { AGENTS, modelsOf, modelShortName, recordAgents } from '../../../lib/agent/computer.ts'
+import { leganCommand } from '../../../lib/agent/fixes.ts'
 import { whenText } from '../../../lib/when.ts'
 import { repositoryName } from '../kit/repository.ts'
 
@@ -51,21 +52,19 @@ export const STAYS = 'Legan won’t switch to another computer or account by its
 
 const agentName = (n: TargetNames) => AGENTS[n.agent].label
 const wake = (name: string): Fix => ({ text: `Turn on ${name} and check that it’s connected to the internet.` })
-const signIn = (n: TargetNames): Fix => ({ text: `Sign in on ${n.accountComputer} with this command.`, command: `legan account login ${n.agent}` })
-const sandbox = (name: string, os = ''): Fix => /ubuntu|debian/i.test(os)
-  ? { text: `Install bubblewrap on ${name} with this command.`, command: 'sudo apt install bubblewrap' }
-  : { text: `Run this on ${name} to see what stops it.`, command: 'legan status' }
+const signIn = (n: TargetNames): Fix => ({ text: `Sign in on ${n.accountComputer} with this command.`, command: leganCommand(`account login ${n.agent}`, n.os) })
+const sandbox = (name: string): Fix => ({ text: `The page of ${name} in Settings has the steps.`, action: { does: 'open_computers', label: 'How to fix' } })
 
 const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: string; fix: Fix }> = {
   windows: n => ({ says: `${n.computer} runs Windows, and builds need macOS or Linux.`, short: 'Runs Windows, and builds need macOS or Linux.', fix: { text: 'Choose a Mac or a Linux computer.' } }),
   machine_offline: n => ({ says: `${n.computer} ${n.seen ? `has been offline since ${whenText(n.seen)}` : 'is offline'}.`, short: n.seen ? `Offline since ${whenText(n.seen)}.` : 'Offline.', fix: wake(n.computer) }),
   machine_paused: n => ({ says: `${n.computer} is paused, so it takes no new work.`, short: 'Paused, so it takes no new work.', fix: { text: 'Resume it in Settings.', action: { does: 'open_computers', label: 'Open Computers' } } }),
   machine_revoked: n => ({ says: `${n.computer} was removed from Legan.`, short: 'Removed from Legan.', fix: { text: 'Choose another computer, or add it again.', action: { does: 'add_computer', label: 'Add computer' } } }),
-  repo_missing: n => ({ says: `${n.computer} doesn’t have ${n.repository} added.`, short: `Doesn’t have ${n.repository} added.`, fix: { text: `Legan can’t add it from here. On ${n.computer}, run this in the repository’s folder.`, command: 'legan repo add .' } }),
+  repo_missing: n => ({ says: `${n.computer} doesn’t have ${n.repository} added.`, short: `Doesn’t have ${n.repository} added.`, fix: { text: `Legan can’t add it from here. On ${n.computer}, run this in the repository’s folder.`, command: leganCommand('repo add .') } }),
   repo_unclean: n => ({ says: `${n.repository} on ${n.computer} has changes that aren’t committed.`, short: `${n.repository} has changes that aren’t committed.`, fix: { text: `Commit them on ${n.computer}, then build again.` } }),
-  repo_unsupported: n => ({ says: `${n.repository} on ${n.computer} isn’t a repository Legan can build.`, short: `${n.repository} isn’t a repository Legan can build.`, fix: { text: n.detail ?? `Run this on ${n.computer} to see why.`, ...(!n.detail && { command: 'legan repo list' }) } }),
-  repo_problem: n => ({ says: `${n.repository} on ${n.computer} can’t be used. ${n.detail ?? ''}`.trim(), short: `${n.repository} can’t be used. ${n.detail ?? ''}`.trim(), fix: { text: `Fix it on ${n.computer}, then run this in the repository’s folder.`, command: 'legan repo add .' } }),
-  sandbox_unavailable: n => ({ says: `${n.computer} can’t start its sandbox, and Legan never runs Codex without one.`, short: 'Can’t start its sandbox, and Legan never runs Codex without one.', fix: sandbox(n.computer, n.os) }),
+  repo_unsupported: n => ({ says: `${n.repository} on ${n.computer} isn’t a repository Legan can build.`, short: `${n.repository} isn’t a repository Legan can build.`, fix: { text: n.detail ?? `Run this on ${n.computer} to see why.`, ...(!n.detail && { command: leganCommand('repo list') }) } }),
+  repo_problem: n => ({ says: `${n.repository} on ${n.computer} can’t be used. ${n.detail ?? ''}`.trim(), short: `${n.repository} can’t be used. ${n.detail ?? ''}`.trim(), fix: { text: `Fix it on ${n.computer}, then run this in the repository’s folder.`, command: leganCommand('repo add .') } }),
+  sandbox_unavailable: n => ({ says: `${n.computer} can’t start its sandbox, and Legan never runs Codex without one.`, short: 'Can’t start its sandbox, and Legan never runs Codex without one.', fix: sandbox(n.computer) }),
   account_signed_out: n => ({ says: `${agentName(n)} is signed out on ${n.accountComputer}.`, fix: signIn(n) }),
   account_expired: n => ({ says: `The ${agentName(n)} sign-in on ${n.accountComputer} has expired.`, fix: signIn(n) }),
   account_changed: n => ({ says: `A different person signed in to ${agentName(n)} on ${n.accountComputer}.`, fix: { text: 'Connect it again if builds may use the new sign-in.', action: { does: 'connect', label: 'Connect again' } } }),
@@ -76,8 +75,8 @@ const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: st
   proxy_busy: n => ({ says: `${n.accountComputer} is running another build with this account.`, fix: { text: 'Wait for it, then build again.' } }),
   account_paused: n => ({ says: `${n.accountComputer} is paused, so builds can’t use its ${agentName(n)} account.`, fix: { text: 'Resume it in Settings.', action: { does: 'open_computers', label: 'Open Computers' } } }),
   account_windows: n => ({ says: `${n.accountComputer} runs Windows, so builds can’t use its ${agentName(n)} account.`, fix: { text: 'Sign in on a Mac or a Linux computer.' } }),
-  account_sandbox: n => ({ says: `${n.accountComputer} can’t start its sandbox, so builds can’t use its ${agentName(n)} account.`, fix: sandbox(n.accountComputer, n.os) }),
-  proxy_off: n => ({ says: `The proxy on ${n.accountComputer} is off, so only builds on ${n.accountComputer} can use this account.`, fix: { text: `Turn it on with this command on ${n.accountComputer}.`, command: 'legan proxy on' } }),
+  account_sandbox: n => ({ says: `${n.accountComputer} can’t start its sandbox, so builds can’t use its ${agentName(n)} account.`, fix: sandbox(n.accountComputer) }),
+  proxy_off: n => ({ says: `The proxy on ${n.accountComputer} is off, so only builds on ${n.accountComputer} can use this account.`, fix: { text: `Turn it on with this command on ${n.accountComputer}.`, command: leganCommand('proxy on') } }),
   proxy_unreachable: n => ({ says: `${n.computer} couldn’t reach ${n.accountComputer} over Tailscale.`, fix: { text: `Check that both are connected. Run this on ${n.computer}.`, command: 'tailscale status' } }),
   grant_refused: n => ({ says: `${n.accountComputer} refused the build because its one-time permission was used or ran out.`, fix: { text: 'Build again. Legan makes a new permission each time.' } }),
   runner_outdated: n => ({ says: `${n.computer} has an older Legan that can’t build yet.`, short: 'Has an older Legan that can’t build yet.', fix: { text: 'It updates by itself when it isn’t working. Or run the command again.', action: { does: 'open_computers', label: 'Open Computers' } } }),
@@ -87,7 +86,7 @@ const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: st
   no_repository: () => ({ says: 'This work order has no repository.', fix: { text: 'Choose the one the agent should change, under Properties.' } }),
   no_computers: () => ({ says: 'You haven’t added a computer yet.', fix: { text: 'Builds run on a Mac or a Linux computer you own.', action: { does: 'add_computer', label: 'Add computer' } } }),
   no_usable_computer: n => ({ says: n.count === 1 ? 'Your computer can’t build this yet.' : `None of your ${n.count} computers can build this yet.`, fix: { text: 'Each one says what to do.', action: { does: 'choose_computer', label: 'See why' } } }),
-  no_accounts: () => ({ says: 'No Claude Code or Codex account is connected yet.', fix: { text: 'Sign in on one of your computers with this command.', command: 'legan account login claude' } }),
+  no_accounts: () => ({ says: 'No Claude Code or Codex account is connected yet.', fix: { text: 'Sign in on one of your computers with this command.', command: leganCommand('account login claude') } }),
   no_usable_account: () => ({ says: 'None of your accounts can be used yet.', fix: { text: 'Each one says what to do.', action: { does: 'choose_account', label: 'See why' } } }),
   nothing_chosen: () => ({ says: 'Build needs a computer and an account.', fix: { text: '' } }),
   computer_not_chosen: () => ({ says: 'Build needs a computer.', fix: { text: '' } }),

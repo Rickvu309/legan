@@ -23,7 +23,7 @@ test('a stopped build says who stopped it and what is left', () => {
 })
 
 test('a computer or account reason names it and carries its own way out', () => {
-  assert.deepEqual(failureOf(attempt('failed', 'account_expired')), { title: 'The Claude Code sign-in on Workstation has expired', text: 'Sign in on Workstation with this command.', command: 'legan account login claude', about: 'm2', blocks: 'account_expired' })
+  assert.deepEqual(failureOf(attempt('failed', 'account_expired')), { title: 'The Claude Code sign-in on Workstation has expired', text: 'Sign in on Workstation with this command.', command: '~/.legan/bin/legan account login claude', about: 'm2', blocks: 'account_expired' })
   assert.deepEqual(failureOf(attempt('failed', 'machine_paused')), { title: 'Studio Mac is paused, so it takes no new work', text: 'Resume it in Settings.', action: { does: 'open_computers', label: 'Open Computers' }, about: 'm1', blocks: 'machine_paused' })
   assert.equal(failureOf(attempt('failed', 'machine_unsupported'))?.title, 'Studio Mac runs Windows, and builds need macOS or Linux')
   assert.equal(failureOf(attempt('failed', 'tree_too_large'))?.title, 'client-portal is too large to send to Workstation')

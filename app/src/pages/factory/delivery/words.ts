@@ -1,4 +1,5 @@
 import type { AgentRun, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
+import { leganCommand } from '../../../lib/agent/fixes.ts'
 import { repositoryName } from '../kit/repository.ts'
 
 export const isDeliveryStage = (stage: WorkOrder['stage']): boolean => stage === 'accepted' || stage === 'delivering' || stage === 'delivery_failed' || stage === 'delivered'
@@ -40,7 +41,7 @@ const WORDS: Record<string, (place: Place, error: string | null) => FailureWords
   machine_offline: ({ computer }) => ({ title: `Lost contact with ${computer}`, text: 'The accepted work is on that computer. Check that it’s on and connected, then deliver again.', act: 'deliver' }),
   machine_paused: ({ computer }) => ({ title: `${computer} is paused`, text: 'The accepted work is on that computer. Resume it in Settings, Computers, then deliver again.', act: 'deliver' }),
   machine_revoked: ({ computer }) => ({ title: `${computer} was removed`, text: `The accepted work was only on that computer. Build again on another one. ${REVIEWED_AGAIN}`, act: 'build' }),
-  repo_missing: ({ computer, repository }, error) => ({ title: `${computer} can’t use ${repositoryName(repository)}`, text: error || 'Add the repository there again, then deliver again.', command: 'legan repo add <path>', act: 'deliver' }),
+  repo_missing: ({ computer, repository }, error) => ({ title: `${computer} can’t use ${repositoryName(repository)}`, text: joined(error ?? '', 'Run this in the repository’s folder there, then deliver again.'), command: leganCommand('repo add .'), act: 'deliver' }),
   pull_request_closed: (_place, error) => ({ title: `${/^Pull request #\d+/.exec(error ?? '')?.[0] ?? 'The pull request'} was closed on GitHub`, text: `Open it again there, then deliver again. Or build again. ${REVIEWED_AGAIN}`, act: 'either' }),
   branch_moved: () => ({ title: 'Someone changed the branch on GitHub', text: `Legan won’t overwrite it. Remove the branch there, then deliver again. Or build again. ${REVIEWED_AGAIN}`, act: 'either' }),
   commit_missing: ({ computer }) => ({ title: `The accepted commit isn’t on ${computer} any more`, text: `Build again to make it. ${REVIEWED_AGAIN}`, act: 'build' }),

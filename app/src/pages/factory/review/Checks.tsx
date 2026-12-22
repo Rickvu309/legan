@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { WorkAttempt, WorkCheck } from '../../../../../shared/index.ts'
 import { Button, Collapse, Icon } from '../../../design-system/index.ts'
+import { leganCommand } from '../../../lib/agent/fixes.ts'
 import { checksOf } from '../gaps.ts'
 import { VisibleText } from './changes/parts.tsx'
 import { CheckLog } from './CheckLog.tsx'
@@ -41,7 +42,7 @@ export function OpenChecks({ attempt }: { attempt: WorkAttempt }) {
     <section className="fac-rv-checks" aria-label={title}>
       <h2 className="type-section">{title}</h2>
       {checks.length > 0 ? <Rows checks={checks} /> : evidence
-        ? <div className="fac-rv-untested"><p>This repository has no checks on {machine}, so nothing was tested.</p><p>Add one there: <code>legan repo add . --check &quot;npm test&quot;</code></p></div>
+        ? <div className="fac-rv-untested"><p>This repository has no checks on {machine}, so nothing was tested.</p><p>Add one there: <code>{leganCommand('repo add . --check "npm test"')}</code></p></div>
         : <div className="fac-rv-untested"><p>Legan didn’t get the result of this build.</p></div>}
     </section>
   )

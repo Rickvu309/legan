@@ -158,7 +158,7 @@ export const FailedOnTheAccount: Story = {
   play: async ({ canvasElement }) => {
     const one = await card(canvasElement, 1)
     await expect(one.getByText('The Claude Code sign-in on Workstation has expired')).toBeVisible()
-    await expect(one.getByRole('button', { name: 'Copy legan account login claude' })).toBeVisible()
+    await expect(one.getByRole('button', { name: 'Copy ~/.legan/bin/legan account login claude' })).toBeVisible()
     await expect(one.queryByRole('button', { name: 'Try again' })).toBeNull()
   },
 }
@@ -166,7 +166,7 @@ export const FailedAndStillBlocked: Story = {
   ...scene({ stage: 'failed', attempts: [attempt(1, 'failed', { reason: 'account_expired', target: THERE })], accounts: { state: 'expired' } }),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    await waitFor(() => expect(canvas.getAllByRole('button', { name: 'Copy legan account login claude' })).toHaveLength(1))
+    await waitFor(() => expect(canvas.getAllByRole('button', { name: 'Copy ~/.legan/bin/legan account login claude' })).toHaveLength(1))
     await expect((await card(canvasElement, 1)).getByText('The Claude Code sign-in on Workstation has expired')).toBeVisible()
     await expect((await side(canvasElement)).getByRole('button', { name: 'Build again' })).toBeDisabled()
   },

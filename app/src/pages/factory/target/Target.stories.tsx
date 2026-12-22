@@ -153,7 +153,7 @@ export const BlockedAccount: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await expect(await c.findByText('The Codex sign-in on Workstation has expired.')).toBeVisible()
-    await expect(c.getByRole('button', { name: 'Copy legan account login codex' })).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Copy ~/.legan/bin/legan account login codex' })).toBeVisible()
   },
 }
 
