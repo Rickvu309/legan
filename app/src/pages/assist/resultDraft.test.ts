@@ -66,4 +66,6 @@ test('counts finished slides when the server says which are, and slides so far w
   assert.equal(builtSize({ slides: [{}, {}] }, true), '2 slides')
   assert.equal(finishedSlides([{}, {}]).length, 2)
   assert.equal(builtSize({ slides, waiting: true }, false), 'Waiting for a free place')
+  assert.equal(builtSize(null, false), 'Planning the slides', 'before the first slide the card says what is going on')
+  assert.equal(builtSize(null, true), null, 'a change to a deck that exists is not a new plan')
 })

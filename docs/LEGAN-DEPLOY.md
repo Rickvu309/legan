@@ -25,7 +25,7 @@ Install Railway CLI (`railway login`, link project `47929477-d4e1-42a9-98ef-7344
 | `HOST` | Set by `railway config apply` to `0.0.0.0` | no |
 | `FILES_DIR` | Set by `railway config apply` to `/data/files` | no |
 | `LOG_LEVEL` | Set by `railway config apply` to `info` | no |
-| `DECK_ENGINE` | Set by `railway config apply` to `off`; `off` or `on`. `on` gives runs that ask for slides the deck tools; turning it off again keeps every deck readable | no |
+| `DECK_ENGINE` | `on` or `off`, in small letters; any other value stops the server from starting. When it is not set, the server's own default counts: `on`. `railway config apply` sets it to `on`. To go back, set it to `off` on `api` in Railway: the server restarts, new decks come from the old engine, and every deck stays readable. Change it in `.railway/railway.ts` too, or the next apply turns the engine on again | no |
 | `DECKS_WORKING`, `DECKS_AWAKE` | Defaults 4 and 8. How many deck calls run at once, and how many idle deck processes stay ready. Each process holds about 240 MB | no |
 | `DECK_MEMORY_MB` | Default 700. A deck process that passes it is ended, and the deck stays as it was before that call | no |
 | `PORT` | Set by Railway (default 8787) | no |

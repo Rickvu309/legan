@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Block, Slide } from '../../../../shared/index.ts'
-import { coverOf, explains, outcomeOf, previewLines, resultLine, textVersion } from './resultCard.ts'
+import { coverOf, editedFrom, explains, outcomeOf, previewLines, resultLine, textVersion } from './resultCard.ts'
 
 const said = { changes: null, restorer: null }
 const doc = { id: 'doc-a', title: 'Q1 review', kind: 'document' as const }
@@ -72,4 +72,19 @@ test('a restored version is the text it was restored from', () => {
   assert.equal(textVersion([v(1), v(2), v(3, 1)], 'doc-a'), 1)
   assert.equal(textVersion([v(1), v(2), v(3, 1), v(4, 3)], 'doc-a'), 1)
   assert.equal(textVersion([v(1), v(2), v(3, 1), v(4, 2)], 'doc-a'), 2)
+})
+
+test('a person’s own edits lead back to the version Legan made', () => {
+  const v = (n: number, reason = 'agent', restoredFrom: number | null = null) => ({ document: 'deck-a', n, applied: true, reason, restoredFrom })
+  assert.equal(editedFrom([v(1)], 'deck-a'), 1)
+  assert.equal(editedFrom([v(1), v(2, 'saved'), v(3, 'saved')], 'deck-a'), 1)
+  assert.equal(editedFrom([v(1), v(2, 'saved'), v(3)], 'deck-a'), 3)
+  assert.equal(editedFrom([v(1), v(2, 'saved'), v(3), v(4, 'saved')], 'deck-a'), 3)
+  assert.equal(editedFrom([v(1), v(2), v(3, 'restore', 1), v(4, 'saved')], 'deck-a'), 1)
+  assert.equal(editedFrom([v(1), v(2, 'saved'), { ...v(3, 'agent_not_applied'), applied: false }], 'deck-a'), 1)
+  assert.equal(editedFrom([v(1, 'saved')], 'deck-a'), null)
+})
+
+test('an edited deck names the version it shows', () => {
+  assert.deepEqual(resultLine({ ...doc, kind: 'deck', n: 1, created: true, applied: true }, { ...said, edited: 2 }), ['Deck', 'Created', 'Version 1', 'Edited to version 2'])
 })
