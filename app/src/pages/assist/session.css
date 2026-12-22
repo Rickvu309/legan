@@ -63,6 +63,13 @@
 .ses-seg .as-shimmer.is-still.is-stopping { color: var(--muted); }
 .ses-status { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
 .ses-status > .as-shimmer { min-width: 0; }
+.ses-status-count { flex: none; margin-inline-start: var(--space-1); font-size: var(--text-sm); line-height: 20px; font-variant-numeric: tabular-nums; color: var(--caption); }
+.as-ses-col .ses-status-count { font-size: 15px; line-height: 24px; font-weight: 450; }
+:is(.ses-card, .ses-threaded) .ses-status-count { font-size: var(--text-lg); line-height: 24px; }
+.ses-writing { display: flex; height: 168px; padding: var(--space-3) var(--space-4); border-radius: var(--r-card); background: var(--raised); box-shadow: inset 0 0 0 1px var(--rule); contain: layout paint; }
+.ses-writing-clip { display: flex; flex: 1; flex-direction: column; justify-content: flex-end; min-width: 0; overflow: hidden; mask-image: linear-gradient(to bottom, transparent, currentColor var(--space-8)); }
+.ses-writing-text { flex: none; }
+.ses-writing pre { margin: 0; font-family: var(--font-mono); font-size: var(--text-sm); line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--body); }
 .ses-late, .as-worked.is-ending > .as-fold-head { animation-delay: var(--duration-fast); animation-fill-mode: backwards; }
 .ses-seg .as-worked { margin: 0; }
 .ses-reply-box { display: contents; }

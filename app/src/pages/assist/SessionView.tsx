@@ -21,6 +21,8 @@ import { personOf, requestReview, useRunChangeCount } from '../workspace/documen
 import { PromptBubble, Shimmer, ToolsFold, WorkedFor } from './chat.tsx'
 import { SentWith } from './SentWith.tsx'
 import { Markdown } from './Markdown.tsx'
+import { useReveal } from './useReveal.ts'
+import { writingTail } from './writingTail.ts'
 import { useLiveSession } from '../../lib/remote/index.ts'
 import './icons.ts'
 import './session.css'
@@ -166,7 +168,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const shown: Seg[] = asked ? [...segments, { run: asked, activities: [] }] : segments
   return (
     <div className="ses-thread">
-      <p className="sr-only" role="status">{savingStatus}</p>
+      <p className="sr-only" role="status">{savingStatus || (live && last ? writtenLine(session.activities, last.id) : '')}</p>
       {request && <Request {...request} />}
       {made.loose.length > 0 && (
         <div className="ses-seg">
@@ -383,9 +385,11 @@ function RunWork({ items = [], run = null, live = false, stated = false, fresh =
     else if (Array.isArray(prev)) prev.push(a)
     else parts.push([a])
   }
-  const now = active.at(-1)?.action
+  const writing = active.at(-1)
+  const now = writing?.action
   const line: Line | null = reply ? { text: REPLY_STATUS[reply]! } : live && !waiting ? runLine(run!, now, computer, checking) : null
   const shown = stated && line?.state ? null : line
+  const count = now && line?.text === now.label && WRITES.has(now.tool) ? line.detail : null
   return (
     <div ref={exit.box} className="ses-work">
       {fold}
@@ -398,9 +402,36 @@ function RunWork({ items = [], run = null, live = false, stated = false, fresh =
       {live && waiting && <Waiting waiting={waiting} stated={stated} />}
       {live && shown && (
         <div ref={exit.status} className="ses-status">
-          <Shimmer still={!line!.moving} detail={line!.detail} className={run?.state === 'stopping' ? 'is-stopping' : ''}>{line!.text}</Shimmer>
+          <Shimmer still={!line!.moving} detail={count ? null : line!.detail} className={run?.state === 'stopping' ? 'is-stopping' : ''}>{line!.text}</Shimmer>
+          {count && <span className="ses-status-count">{count}</span>}
         </div>
       )}
+      {live && !waiting && run?.state === 'running' && writing?.body !== undefined && <Writing text={writing.body} label={writing.action!.label} />}
+    </div>
+  )
+}
+
+function Typed({ text }: { text: string }) {
+  return <Markdown text={useReveal(text)} breaks />
+}
+
+const WRITES = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
+
+function writtenLine(items: readonly Shown[], runId: string) {
+  const last = items.findLast(a => a.runId === runId && a.action && a.action.state !== 'active' && WRITES.has(a.action.tool))?.action
+  if (!last) return ''
+  return last.state === 'failed' ? `${last.label} didn’t finish` : last.label
+}
+
+const READABLE = /\.(md|markdown|txt)$/i
+
+function Writing({ text, label }: { text: string; label: string }) {
+  const shown = writingTail(useReveal(text))
+  return (
+    <div className="ses-writing" aria-hidden="true" inert>
+      <div className="ses-writing-clip">
+        <div className="ses-writing-text">{READABLE.test(label) ? <Markdown text={shown} /> : <pre>{shown}</pre>}</div>
+      </div>
     </div>
   )
 }
@@ -432,10 +463,10 @@ function Activity({ a, answered = false, className = '', onRetry, onDiscard, sen
         )}
       </div>
     )
-    case 'thought': return <div className={'ses-thought ' + className}><Markdown text={a.body!} breaks /></div>
+    case 'thought': return <div className={'ses-thought ' + className}><Typed text={a.body!} /></div>
     case 'response': return a.signal === 'stop'
       ? <p className={'ses-note ' + className}>{a.body}</p>
-      : <div className={'ses-response ' + className}><Markdown text={a.body!} breaks /></div>
+      : <div className={'ses-response ' + className}><Typed text={a.body!} /></div>
     case 'error': return (
       <Callout tone="error" title={a.title ?? (a.reason === 'sandbox' ? 'Codex can’t write files on this computer' : 'Legan couldn’t finish')} className={'ses-callout ' + className}>
         <p>{a.body}</p>
