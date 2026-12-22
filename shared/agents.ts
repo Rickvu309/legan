@@ -4,7 +4,7 @@ export type AgentId = 'claude' | 'codex'
 
 export type RunState = 'queued' | 'running' | 'stopping' | 'waiting_input' | 'done' | 'failed' | 'stopped' | 'lost'
 
-export type QueuedCause = 'no_computer' | 'all_offline' | 'agent_not_ready' | 'chosen_removed' | 'chosen_offline' | 'chosen_not_ready'
+export type QueuedCause = 'no_computer' | 'all_offline' | 'agent_not_ready' | 'chosen_removed' | 'chosen_offline' | 'chosen_not_ready' | 'still_held'
 
 export type FileTextStatus = 'ok' | 'none' | 'unsupported' | 'failed'
 
@@ -191,6 +191,7 @@ export type AgentRun = {
   events: number
   createdAt: string
   claimedAt: string | null
+  unconfirmed?: true
   lostAt: string | null
   endedAt: string | null
   saving: boolean

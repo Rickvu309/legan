@@ -197,6 +197,16 @@ export const SessionCountingHosted: Story = {
     await canvas.findByText('Now the numbers.')
     await expect(parts.map((el, i) => drawnWith(el) === before[i])).toEqual([true, true, true])
 
+    server!.record({ unconfirmed: true })
+    await waitFor(() => expect(drawnWith(sidebar)).not.toBe(before[0]))
+    const unconfirmed = parts.map(drawnWith)
+    server!.push({ type: 'textDelta', id: 'text-2', text: ' And the total.' })
+    await canvas.findByText('Now the numbers. And the total.')
+    await expect(parts.map((el, i) => drawnWith(el) === unconfirmed[i])).toEqual([true, true, true])
+    server!.record({ unconfirmed: undefined })
+    await waitFor(() => expect(drawnWith(sidebar)).not.toBe(unconfirmed[0]))
+    before.splice(0, before.length, ...parts.map(drawnWith))
+
     server!.record({ requestedModel: 'opus' })
     await waitFor(() => expect(drawnWith(screen)).not.toBe(before[1]))
     await expect(drawnWith(sidebar)).toBe(before[0])
