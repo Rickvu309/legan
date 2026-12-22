@@ -5201,3 +5201,129 @@ test('a removal whose answer is cut off, a move made behind it and text typed me
   next.stop()
   again.client.stop()
 })
+
+async function runTab(docs: Row[] = [{ id: 'd', title: 'Plan', body: ['A'], project: 'p' }]) {
+  const server = strictDocs()
+  const route = saveRoute(server)
+  const slow = slowSaves(route)
+  const sync = slowSync(server)
+  const tab = await savingTab(server, slow.api, sync.fetch, memoryStorage(), docs)
+  const send = () => {
+    const wait = tab.saver.stored('d')
+    const run: { read: Data | null; error: unknown } = { read: null, error: null }
+    const start = () => { run.read = structuredClone(server.records.get('documents/d').data) }
+    if (wait) void wait.then(start, error => { run.error = error })
+    else start()
+    return run
+  }
+  return { server, route, slow, sync, tab, send }
+}
+
+test('Send right after a title change starts the run on the new title when the connection is slow', async () => {
+  const { sync, tab, send } = await runTab()
+  const hold = deferred()
+  sync.gate.before = () => hold.promise
+  tab.edit('d', { title: 'Plan 2' })
+  const run = send()
+  await ticks()
+  assert.equal(run.read, null, 'the run waits for the title')
+  hold.resolve()
+  await settled(tab.client)
+  assert.equal(run.read!['title'], 'Plan 2')
+  assert.equal(tab.saver.stored('d'), null, 'nothing is left to wait for')
+  tab.client.stop()
+})
+
+test('a change no run reads never holds Send', async () => {
+  const { sync, tab } = await runTab()
+  const hold = deferred()
+  sync.gate.hold = hold
+  tab.edit('d', { pinned: true, updatedAt: '2026-12-22T12:00:00.000Z' })
+  assert.equal(tab.saver.stored('d'), null)
+  hold.resolve()
+  await settled(tab.client)
+  tab.client.stop()
+})
+
+test('a project changed during a body save reaches the run even when the body changes again before the save is echoed', async () => {
+  const { slow, tab, send } = await runTab()
+  tab.edit('d', { body: ['B'] })
+  const answer = deferred()
+  slow.gate.after = answer
+  void tab.saver.save('d')
+  await ticks()
+  tab.edit('d', { project: 'p2' })
+  const run = send()
+  tab.edit('d', { body: ['C'] })
+  answer.resolve()
+  await ticks()
+  await settled(tab.client)
+  tab.edit('d', { body: ['D'] })
+  await tab.saver.save('d')
+  await ticks()
+  await settled(tab.client)
+  assert.equal(run.read?.['project'], 'p2')
+  tab.client.stop()
+})
+
+test('a title the server refuses stops the run instead of starting it on the old one', async () => {
+  const { sync, tab, send } = await runTab()
+  sync.gate.refuse = 'too_large'
+  tab.edit('d', { title: 'Refused' })
+  const run = send()
+  await ticks()
+  await settled(tab.client)
+  assert.equal(run.read, null)
+  assert.match(String(run.error), /refused a change/)
+  tab.client.stop()
+})
+
+test('a title refused before Send is pressed stops that Send once, and a title saved since clears it', async () => {
+  const { sync, tab, send } = await runTab()
+  const refuse = async (title: string) => {
+    sync.gate.refuse = 'too_large'
+    tab.edit('d', { title })
+    await settled(tab.client)
+  }
+  await refuse('Refused')
+  const first = send()
+  await ticks()
+  assert.deepEqual([first.read, String(first.error)], [null, 'Error: The server refused a change to this document.'])
+  assert.equal(send().read!['title'], 'Plan', 'the person was told, so trying again goes ahead')
+  await refuse('Refused again')
+  tab.edit('d', { title: 'Short' })
+  await settled(tab.client)
+  assert.equal(send().read!['title'], 'Short')
+  tab.client.stop()
+})
+
+test('Send while the connection is down starts the run after it is back, with the new title', async () => {
+  const { server, sync, tab, send } = await runTab()
+  const hold = deferred()
+  sync.gate.before = () => hold.promise
+  tab.edit('d', { title: 'Typed offline' })
+  const run = send()
+  await ticks()
+  await new Promise(resolve => setTimeout(resolve, 30))
+  assert.deepEqual([run.read, run.error, server.records.get('documents/d').data['title']], [null, null, 'Plan'])
+  hold.resolve()
+  await settled(tab.client)
+  assert.equal(run.read!['title'], 'Typed offline')
+  tab.client.stop()
+})
+
+test('landing waits for the project and work item changes a run reads, and for any template', async () => {
+  const { sync, tab } = await runTab()
+  tab.store.update(() => ({ projects: [{ id: 'p', name: 'Launch', client: 'Acme' }], issues: [{ id: 'LEG-1', title: 'Pricing', status: 'todo' }] }))
+  await settled(tab.client)
+  const hold = deferred()
+  sync.gate.hold = hold
+  tab.store.update(s => ({ projects: s.projects.map(p => ({ ...p, client: 'Bolt' })), issues: s.issues.map(i => ({ ...i, status: 'done' })) }))
+  assert.notEqual(tab.client.landing('projects', 'p'), null)
+  assert.equal(tab.client.landing('projects', 'other'), null)
+  assert.equal(tab.client.landing('issues', 'LEG-1'), null, 'no run reads the status')
+  assert.notEqual(tab.client.landing('projects'), null)
+  hold.resolve()
+  assert.equal(await tab.client.landing('projects', 'p'), true)
+  tab.client.stop()
+})

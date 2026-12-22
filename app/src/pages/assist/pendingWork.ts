@@ -38,3 +38,8 @@ export const stoppedStart = (id: string, at: string) => (state: StartState): Par
 export const unstopStart = (id: string, pending: PendingStart | null | undefined) => (state: StartState): Partial<StartState> => ({ pendingWork: withEntry(state.pendingWork, id, pending), stoppedWork: withEntry(state.stoppedWork, id, null) })
 
 export const clearStart = (id: string) => (state: StartState): Partial<StartState> => ({ pendingWork: withEntry(state.pendingWork, id, null), stoppedWork: withEntry(state.stoppedWork, id, null) })
+
+export const restartStart = (id: string, at: string) => (state: StartState): Partial<StartState> => {
+  const { stopping: _stopping, stoppedAt: _stoppedAt, ...stopped } = state.stoppedWork?.[id] ?? {}
+  return state.stoppedWork?.[id] ? { pendingWork: withEntry(state.pendingWork, id, { ...stopped, at } as PendingStart), stoppedWork: withEntry(state.stoppedWork, id, null) } : {}
+}

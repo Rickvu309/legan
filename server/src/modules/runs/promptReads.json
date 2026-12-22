@@ -1,0 +1,5 @@
+{
+  "documents": ["body", "kind", "title"],
+  "issues": ["description", "project", "title"],
+  "projects": ["client", "description", "files", "name"]
+}
