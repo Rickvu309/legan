@@ -46,6 +46,11 @@ const ROWS = [
     match: p => p === 'server/src/modules/documents/chartValues.json' || p === 'app/src/pages/workspace/documents/chartValues.json',
     selects: { lanes: [...APP_BASE_LANES, 'server', 'site', 'image', 'journeys'], stories: 'affected' },
   },
+  {
+    name: 'prompt reads',
+    match: p => p === 'server/src/modules/runs/promptReads.json' || p === 'server/src/modules/documents/promptReads.json',
+    selects: { lanes: ['static', 'server', 'image', 'journeys'], stories: null },
+  },
   { name: 'server', match: p => p.startsWith('server/'), selects: { lanes: ['server', 'image', 'journeys'], stories: null } },
   { name: 'shared types', match: p => p.startsWith('shared/'), selects: { lanes: ['static', 'cli-unit', 'server', 'image'], stories: null } },
   { name: 'runner', match: p => p.startsWith('runner/'), selects: { lanes: ['server', 'site', 'journeys', 'install', 'windows'], stories: null } },

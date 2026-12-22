@@ -1,6 +1,7 @@
 import { newRequestId, refusedForNow } from './api.ts'
 import type { Data } from './records.ts'
 import { isData, same } from './records.ts'
+import { RUN_READS } from './runReads.ts'
 
 type Content = { body?: unknown; slides?: unknown; title?: unknown }
 
@@ -22,6 +23,7 @@ type KeptStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 
 export type SaverClient = {
   busy(): boolean
+  landing(collection: string, id: string, options?: { parked?: boolean }): Promise<boolean> | null
   idle(): Promise<unknown>
   held(collection: string, id: string): Held | null
   parked(collection: string, id: string): Data
@@ -61,7 +63,6 @@ export type SaverOptions = {
 
 const COLLECTION = 'documents'
 const intentOf = ({ requestId, baseRev, newVersion, ...content }: SaveInput): Content => content
-const READ_BY_RUNS = ['title', 'kind', 'issue', 'project', 'template', 'fields', 'guidelines']
 const UNHELD = ['kept', 'replay']
 export const KEEPALIVE_BYTES = 60_000
 const LEFT_PREFIX = 'legan.drafts.documents.'
@@ -360,29 +361,40 @@ export function createSaver({
   function stored(id: string): Promise<SaveAnswer | null> | null {
     const held = client.held(COLLECTION, id)
     const holds = (sent: { hold: number | null; fields: Data } | null | undefined) => !held || (!!sent && sent.hold === held.hold && same(sent.fields, held.fields))
-    const waiting = Object.entries(client.parked(COLLECTION, id)).filter(([field]) => READ_BY_RUNS.includes(field))
+    const waiting = Object.entries(client.parked(COLLECTION, id)).filter(([field]) => RUN_READS[COLLECTION]!.includes(field))
     const carries = (input: Data) => waiting.every(([field, value]) => same(input[field], value))
+    const leaving = client.landing(COLLECTION, id, { parked: false })
+    const every = client.landing(COLLECTION, id)
+    const landed = async <T>(landing: Promise<boolean> | null, result: T) => {
+      if (landing && !(await landing)) throw Object.assign(new Error('The server refused a change to this document.'), { code: 'change_refused' })
+      return result
+    }
     const before = running.get(id)
-    if (!held && !before) return null
+    if (!held && !before) return leaving && landed(leaving, null)
     const answer = answered.get(id)
-    if (answer && holds(answer) && carries(answer.input)) return null
+    if (answer && holds(answer) && carries(answer.input)) return leaving && landed(leaving, null)
     const refusal = () => (refusedHeld(id) ? refusals.get(id)!['save']!.error : null)
     if (refusal()) return Promise.reject(refusal())
     const sent = asks
     const covers = (ask: Ask) => (ask.n > sent ? !held || !!ask.held : holds(ask.held)) && carries(ask.input)
     const asked = asking.get(id)
     const run = before && (!held || (asked && covers(asked))) ? before : save(id)
-    const landed = run.then(async result => {
-      if (refusal()) throw refusal()
-      if (waiting.length && client.busy()) await client.idle()
-      return result
-    })
     return awaited(id, new Promise<SaveAnswer | null>((resolve, reject) => {
       const hear = (which: string, ask: Ask, result: SaveAnswer) => {
-        if (which === id && (result.status === 'conflict' || covers(ask))) resolve(result)
+        if (which !== id) return
+        if (result.status === 'conflict') resolve(result)
+        else if (covers(ask)) landed(leaving, result).then(resolve, reject)
       }
+      const refused = () => { if (refusal()) reject(refusal()) }
       answers.add(hear)
-      landed.then(resolve, reject).finally(() => answers.delete(hear))
+      listeners.add(refused)
+      run.then(result => {
+        refused()
+        return landed(leaving, result).then(() => landed(every, result))
+      }).then(resolve, reject).finally(() => {
+        answers.delete(hear)
+        listeners.delete(refused)
+      })
     }))
   }
 

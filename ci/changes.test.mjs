@@ -70,6 +70,13 @@ test('the workspace address rule the Worker shares with identity also runs the s
   assertSelects(['server/src/modules/identity/index.ts'], server)
 })
 
+test('the lists of fields a run’s prompt reads also run the static lane, where they are checked against the app', () => {
+  for (const path of ['runs/promptReads.json', 'documents/promptReads.json']) {
+    assertSelects(['server/src/modules/' + path], { lanes: ['static', 'server', 'image', 'journeys'], stories: null })
+  }
+  assertSelects(['server/src/modules/runs/context.ts'], server)
+})
+
 test('the chart value cases the export shares with the app run both the server and the app lanes', () => {
   for (const path of ['server/src/modules/documents/chartValues.json', 'app/src/pages/workspace/documents/chartValues.json']) {
     assertSelects([path], { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'server', 'site', 'image', 'journeys'], stories: 'affected' })
