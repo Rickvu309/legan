@@ -582,6 +582,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (!benign) log('remote.refused', { collection: entry.m.collection, id: entry.m.id, reason: outcome.reason })
   }
 
+  const busy = (): boolean => sending || !pending.every(e => e.parked)
+
   async function flush(): Promise<void> {
     if (sending || stopped || signedOut) return
     const batch: PendingEntry[] = []
@@ -1069,8 +1071,9 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       if (revOf(collection, id) >= rev) return Promise.resolve()
       return new Promise<void>(resolve => revWaiters.add({ collection, id, rev, resolve }))
     },
+    busy,
     idle(): Promise<void> {
-      if (!sending && pending.every(e => e.parked)) return Promise.resolve()
+      if (!busy()) return Promise.resolve()
       return new Promise<void>(resolve => idleWaiters.add(resolve))
     },
   }

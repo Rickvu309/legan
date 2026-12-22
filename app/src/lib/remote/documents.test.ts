@@ -28,6 +28,7 @@ function fakeClient(records: Record<string, Stored>): FakeClient {
     setRev(id: string, n: number) {
       rev = { ...rev, [id]: n }
     },
+    busy: () => false,
     idle: async () => {},
     parked: () => ({}),
     answering: () => false,
@@ -441,4 +442,181 @@ test('a draft kept on hiding the page after the document became a deck gets a re
   await new Promise(resolve => setTimeout(resolve, 0))
   const kept = JSON.parse(storage.getItem('legan.drafts.documents.a1')!).d
   assert.deepEqual({ sent: calls.map(c => 'body' in c), keptSlides: 'slides' in kept.content, sameRequest: kept.requestId === calls[0]?.requestId }, { sent: [true], keptSlides: true, sameRequest: false })
+})
+
+type Asked = { input: SaveInput; answer(result: unknown): void; refuse(error: unknown): void }
+
+function heldAnswers() {
+  const asked: Asked[] = []
+  const api: SaverApi = { documents: { save: (id, input) => new Promise((answer, refuse) => asked.push({ input, answer, refuse })) } }
+  return { asked, api }
+}
+
+const settle = () => new Promise(resolve => setTimeout(resolve, 0))
+const neverEchoed = (client: FakeClient) => { client.reached = () => new Promise(() => {}) }
+const never = { settleWithin: 60_000, wait: () => new Promise(() => {}) }
+
+test('stored answers null at once when the server already has everything', () => {
+  const saver = createSaver({ client: fakeClient({ d: structuredClone(doc) }), api: heldAnswers().api, ...fakeTimers() })
+  assert.equal(saver.stored('d'), null)
+})
+
+test('stored sends the save before it returns, and resolves when the server answers, not when the stream catches up', async () => {
+  const client = fakeClient({ d: structuredClone(doc) })
+  neverEchoed(client)
+  const { asked, api } = heldAnswers()
+  const saver = createSaver({ client, api, ...fakeTimers(), ...never })
+  client.edit('d', { body: ['new text'] })
+  let stored = false
+  const wait = saver.stored('d')!.then(result => { stored = true; return result })
+  assert.deepEqual(asked.map(a => 'body' in a.input && a.input.body), [['new text']], 'the save leaves inside the click')
+  await settle()
+  assert.equal(stored, false, 'the server has not answered')
+  asked[0]!.answer({ status: 'saved', rev: 8, version: { n: 2 } })
+  assert.equal(await within(wait, 200).then(r => (r as SaveAnswer).rev), 8)
+  assert.equal(saver.stored('d'), null, 'the text is on the server although the stream has not shown it')
+  assert.notEqual(client.held('documents', 'd'), null, 'the edit stays held until the stream shows it')
+})
+
+test('stored shares an autosave already on its way with the same text', async () => {
+  const client = fakeClient({ d: structuredClone(doc) })
+  neverEchoed(client)
+  const { asked, api } = heldAnswers()
+  const saver = createSaver({ client, api, ...fakeTimers(), ...never })
+  client.edit('d', { body: ['same'] })
+  void saver.save('d')
+  const wait = saver.stored('d')!
+  asked[0]!.answer({ status: 'saved', rev: 8 })
+  assert.equal((await within(wait, 200) as SaveAnswer).rev, 8)
+  assert.equal(asked.length, 1)
+})
+
+test('stored waits for the newer text when an older save is on its way, and the older text is sent first', async () => {
+  const client = fakeClient({ d: structuredClone(doc) })
+  const { asked, api } = heldAnswers()
+  const saver = createSaver({ client, api, ...fakeTimers() })
+  client.edit('d', { body: ['older'] })
+  void saver.save('d')
+  client.edit('d', { body: ['newer'] })
+  let stored = false
+  const wait = saver.stored('d')!.then(() => { stored = true })
+  await settle()
+  assert.equal(asked.length, 1, 'the newer save waits for the older one')
+  asked[0]!.answer({ status: 'saved', rev: 8 })
+  await settle()
+  await settle()
+  assert.equal(stored, false, 'the older text landing is not enough')
+  assert.deepEqual(asked.map(a => ['body' in a.input && a.input.body, a.input.baseRev]), [[['older'], 7], [['newer'], 8]])
+  asked[1]!.answer({ status: 'saved', rev: 9 })
+  await wait
+})
+
+test('stored waits for a change to the same workspace that is still on its way', async () => {
+  const client = fakeClient({ d: structuredClone(doc) })
+  let quiet: () => void = () => {}
+  client.busy = () => true
+  client.idle = () => new Promise<void>(resolve => { quiet = resolve })
+  const { asked, api } = heldAnswers()
+  const saver = createSaver({ client, api, ...fakeTimers() })
+  client.edit('d', { body: ['b2'] })
+  void saver.stored('d')
+  await settle()
+  assert.equal(asked.length, 0)
+  quiet()
+  await settle()
+  assert.equal(asked.length, 1)
+})
+
+test('stored refuses text the server refused, every time, until the text changes', async () => {
+  const client = fakeClient({ d: structuredClone(doc) })
+  const { asked, api } = heldAnswers()
+  const saver = createSaver({ client, api, ...fakeTimers() })
+  client.edit('d', { body: ['huge'] })
+  const first = saver.stored('d')!
+  asked[0]!.refuse(Object.assign(new Error('This document is too large to save.'), { code: 'too_large', status: 413 }))
+  await assert.rejects(first, /too large/)
+  await assert.rejects(saver.stored('d')!, /too large/)
+  assert.equal(asked.length, 1, 'the same text is not sent again')
+  client.edit('d', { body: ['short'] })
+  const next = saver.stored('d')!
+  asked[1]!.answer({ status: 'saved', rev: 8 })
+  assert.equal((await next)?.status, 'saved')
+})
+
+test('an answer to a save that left without the title typed since does not release the run', async () => {
+  const client = fakeClient({ d: structuredClone(doc) })
+  neverEchoed(client)
+  const { asked, api } = heldAnswers()
+  const saver = createSaver({ client, api, ...fakeTimers(), ...never })
+  client.edit('d', { body: ['b2'] })
+  void saver.save('d')
+  client.parked = () => ({ title: 'New title' })
+  let released = false
+  void saver.stored('d')!.then(() => { released = true })
+  asked[0]!.answer({ status: 'saved', rev: 8 })
+  await settle()
+  assert.equal(released, false)
+})
+
+test('Send between a save’s answer and its echo still waits for a title typed after that save left', async () => {
+  const client = fakeClient({ d: structuredClone(doc) })
+  neverEchoed(client)
+  const { asked, api } = heldAnswers()
+  const saver = createSaver({ client, api, ...fakeTimers(), ...never })
+  client.edit('d', { body: ['b2'] })
+  void saver.save('d')
+  asked[0]!.answer({ status: 'saved', rev: 8 })
+  await settle()
+  assert.equal(saver.stored('d'), null)
+  client.parked = () => ({ title: 'New title' })
+  assert.notEqual(saver.stored('d'), null)
+})
+
+test('a save that carries the new title releases the run on its answer', async () => {
+  const client = fakeClient({ d: structuredClone(doc) })
+  neverEchoed(client)
+  const { asked, api } = heldAnswers()
+  const saver = createSaver({ client, api, ...fakeTimers(), ...never })
+  client.edit('d', { body: ['b2'] })
+  client.parked = () => ({ title: 'New title', updatedAt: '2026-12-22T10:00:00.000Z' })
+  const wait = saver.stored('d')!
+  assert.equal(asked[0]!.input.title, 'New title')
+  asked[0]!.answer({ status: 'saved', rev: 8 })
+  assert.equal((await within(wait, 200) as SaveAnswer).rev, 8)
+})
+
+test('a change the save cannot carry, like a template field or the project, lands before the run is released', async () => {
+  for (const change of [{ fields: { client: 'Acme' } }, { project: 'p2' }, { issue: 'LEG-1' }, { template: 't1' }, { guidelines: ['g1'] }]) {
+    const client = fakeClient({ d: structuredClone(doc) })
+    let parked: Data = change
+    let landed: () => void = () => {}
+    let busy = false
+    client.parked = () => parked
+    client.busy = () => busy
+    client.idle = () => new Promise<void>(resolve => { landed = () => { busy = false; resolve() } })
+    const release = client.release
+    client.release = (...args) => { release(...args); parked = {}; busy = true }
+    const { asked, api } = heldAnswers()
+    const saver = createSaver({ client, api, ...fakeTimers() })
+    client.edit('d', { body: ['b2'] })
+    let released = false
+    const wait = saver.stored('d')!.then(() => { released = true })
+    asked[0]!.answer({ status: 'saved', rev: 8 })
+    await settle()
+    assert.equal(released, false, Object.keys(change)[0])
+    landed()
+    await wait
+  }
+})
+
+test('an older save that turns out to be a conflict stops the run that waited behind it', async () => {
+  const client = fakeClient({ d: structuredClone(doc) })
+  const { asked, api } = heldAnswers()
+  const saver = createSaver({ client, api, ...fakeTimers() })
+  client.edit('d', { body: ['b2'] })
+  void saver.save('d')
+  client.parked = () => ({ title: 'New title' })
+  const wait = saver.stored('d')!
+  asked[0]!.answer({ status: 'conflict', rev: 9, version: { n: 4 } })
+  assert.deepEqual(await wait, { status: 'conflict', rev: 9, version: { n: 4 } })
 })

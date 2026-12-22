@@ -20,7 +20,7 @@ async function commandLineOf(pid) {
 
 export function createRunner({
   home, api, commands = { claude: 'claude', codex: 'codex' }, log = line => console.log(line),
-  killGraceMs = 3000, heartbeatMs = 20000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000],
+  killGraceMs = 3000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000],
   probeEveryMs = 10 * 60 * 1000, version, eventDelayMs = 50, eventBurst = 25, saveDelayMs = 250, transfers = 4,
 } = {}) {
   const state = home.readState()
@@ -109,9 +109,9 @@ export function createRunner({
         if ((batch.at(-1)?.seq ?? 0) > (run.savedSeq ?? 0)) save()
         let answer
         try {
-          answer = await api.events(run.id, run.leaseToken, batch)
+          answer = await api.events(run.id, run.leaseToken, batch, batch.length ? {} : { timeout: beatTimeoutMs })
         } catch (error) {
-          if (error instanceof Unreachable && batch.length) {
+          if (error instanceof Unreachable && (batch.length || run.pending.length)) {
             if (attempt === 0) log(`run ${run.id}: couldn't send events (${error.message}). Trying again.`)
             await pause(retryMs[Math.min(attempt++, retryMs.length - 1)])
             continue
@@ -160,15 +160,21 @@ export function createRunner({
   function claim(command) {
     const spec = command.run ?? {}
     if (typeof spec.id !== 'string' || typeof spec.leaseToken !== 'string') return log('The server sent a run without an id or lease. Ignored.')
-    if (runs.has(spec.id)) return
+    const held = runs.get(spec.id)
+    if (held?.leaseToken === spec.leaseToken) return
+    if (held) {
+      log(`run ${spec.id}: the server gave this run out again under a new lease. Ending the old copy.`)
+      dispatch(held, { type: 'leaseLost' })
+    }
     const run = {
       id: spec.id, leaseToken: spec.leaseToken, folder: spec.folder, agent: spec.agent, model: spec.model ?? null,
       prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [], streams: Array.isArray(spec.streams) ? spec.streams : [],
-      state: 'claimed', seq: 0, pending: [], sent: {}, work: new AbortController(),
+      state: 'claimed', seq: 0, pending: [], sent: {}, work: new AbortController(), after: held && Promise.all([held.after, exited(held.child)]),
     }
     runs.set(run.id, run)
     log(`run ${run.id}: claimed for ${AGENTS[run.agent]?.name ?? run.agent} in tasks/${run.folder}`)
     watch(run)
+    void flush(run, true)
     if (!validFolder(run.folder)) return dispatch(run, { type: 'fail', error: 'The run names a folder the runner cannot use.' })
     run.cwd = join(home.tasks, run.folder)
     const problem = invalidRun(run)
@@ -178,6 +184,11 @@ export function createRunner({
     const busy = [...runs.values()].some(r => r !== run && r.folder === run.folder && UNSETTLED.has(r.state) && r.state !== 'settling')
     if (busy) return dispatch(run, { type: 'fail', error: 'Another run is still working in this session’s folder.', reason: 'folder_busy' })
     dispatch(run, { type: 'prepare' })
+  }
+
+  function exited(child) {
+    if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return null
+    return new Promise(ok => child.once('exit', ok))
   }
 
   function watch(run) {
@@ -190,6 +201,8 @@ export function createRunner({
 
   async function start(run) {
     try {
+      await run.after
+      if (run.state !== 'preparing') return
       await mkdir(run.cwd, { recursive: true })
       const targets = new Map()
       for (const input of run.inputs) {
@@ -368,6 +381,7 @@ export function createRunner({
     let attempt = 0
     while (!lifetime.signal.aborted) {
       let answer
+      const began = Date.now()
       try {
         const running = [...runs.values()].filter(r => UNSETTLED.has(r.state)).map(r => r.id)
         answer = await api.poll({ agents: agents.map(({ windowsSandbox: _sandbox, ...agent }) => agent), running, version }, lifetime.signal)
@@ -375,7 +389,7 @@ export function createRunner({
         if (lifetime.signal.aborted) break
         if (error instanceof Revoked) return revoke()
         if (attempt === 0) log(`Couldn't poll ${api.origin}: ${error.message} Trying again.`)
-        await pause(pollRetryMs[Math.min(attempt++, pollRetryMs.length - 1)])
+        await pause(Math.max(0, pollRetryMs[Math.min(attempt++, pollRetryMs.length - 1)] - (Date.now() - began)))
         continue
       }
       if (attempt > 0) log(`Polling ${api.origin} again.`)

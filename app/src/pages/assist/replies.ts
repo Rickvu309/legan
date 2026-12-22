@@ -69,7 +69,7 @@ function attempt(id: string, requestId: string, text: string, quote: Quote | nul
   setReply(id, () => reply)
   keepUnsent(id, reply)
   if (draftOf(id).trim() === text) saveDraft(replyDraftKey(id), '')
-  return Promise.resolve().then(call).then(
+  return new Promise(resolve => resolve(call?.())).then(
     () => {
       calls.delete(requestId)
       setReply(id, p => p?.requestId === requestId ? { ...p, state: 'sent' } : p)
