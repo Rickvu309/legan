@@ -149,11 +149,23 @@ export function applyEvent<S extends Folding>(session: S, runId: string, event: 
   }
   if (event.type === 'stepDone') {
     const ended: Partial<ActivityAction> = { state: event.ok ? 'done' : 'failed', ...(event.label && { label: event.label }), ...(event.detail && { detail: event.detail }) }
-    return withActivities(session, a => a.id === actionId ? { ...a, action: { ...a.action!, ...ended } } : a)
+    return withActivities(session, a => a.id === actionId ? withoutBody({ ...a, action: { ...a.action!, ...ended } }) : a)
+  }
+  if (event.type === 'writeDelta') {
+    return withActivities(session, a => {
+      if (a.id !== actionId || a.action?.state !== 'active') return a
+      const body = (a.body ?? '') + (event.text ?? '')
+      return { ...a, body, action: { ...a.action, detail: linesOf(body) } }
+    })
+  }
+  if (event.type === 'textDelta') {
+    if (!session.activities.some(a => a.id === actionId)) return addActivity(session, { id: actionId, runId, at: now, type: 'thought', body: event.text ?? '' })
+    return withActivities(session, a => a.id === actionId && a.type === 'thought' ? { ...a, body: (a.body ?? '') + (event.text ?? '') } : a)
   }
   if (event.type === 'text') {
+    if (event.id && session.activities.some(a => a.id === actionId && a.type === 'thought')) return withActivities(session, a => a.id === actionId ? { ...a, body: event.text ?? '' } : a)
     if (!event.text?.trim()) return session
-    return addActivity(session, { id: `${runId}:t${event.seq ?? session.activities.length}`, runId, at: now, type: 'thought', body: event.text })
+    return addActivity(session, { id: event.id ? actionId : `${runId}:t${event.seq ?? session.activities.length}`, runId, at: now, type: 'thought', body: event.text })
   }
   if (event.type === 'plan') return { ...session, plan: event.items?.length ? event.items : null }
   return session
@@ -164,7 +176,7 @@ function transition<S extends Folding>(session: S, run: FoldRun, state: RunState
     return withRun({ ...session, sessionId: event.sessionId || session.sessionId }, run.id, { state, sessionId: event.sessionId!, ...(event.model && { model: event.model }) })
   }
   const settle: ActivityAction['state'] = state === 'done' || state === 'waiting_input' ? 'done' : 'failed'
-  let next = withActivities(session, a => a.runId === run.id && a.action?.state === 'active' ? { ...a, action: { ...a.action, state: settle } } : a)
+  let next = withActivities(session, a => a.runId === run.id && a.action?.state === 'active' ? withoutBody({ ...a, action: { ...a.action, state: settle } }) : a)
   if (state === 'done') {
     next = withRun(next, run.id, { state, endedAt: now, costUsd: event.costUsd!, durationMs: event.durationMs!, tokens: event.tokens })
     return respond(next, run.id, event.text, now)
@@ -194,6 +206,17 @@ function respond<S extends Folding>(session: S, runId: string, text: string | un
 function withRun<S extends { runs: FoldRun[] }>(session: S, runId: string, changes: Partial<SessionRun>): S {
   return { ...session, runs: session.runs.map(r => r.id === runId ? { ...r, ...changes } : r) }
 }
+function linesOf(text: string): string {
+  const n = text.trimEnd() ? text.trimEnd().split('\n').length : 0
+  return n === 1 ? '1 line' : `${n} lines`
+}
+
+function withoutBody(activity: SessionActivity): SessionActivity {
+  const next = { ...activity }
+  delete next.body
+  return next
+}
+
 const withActivities = <S extends Pick<AgentSession, 'activities'>>(session: S, fn: ActivityChange): S => ({ ...session, activities: session.activities.map(fn) })
 
 export const responseOf = (session: Pick<AgentSession, 'activities'>, runId: string): SessionActivity | undefined => session.activities.find(a => a.runId === runId && a.type === 'response' && !a.signal)
