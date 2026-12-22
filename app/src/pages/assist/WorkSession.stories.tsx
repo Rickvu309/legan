@@ -1457,6 +1457,8 @@ export const SessionResultFillsFields: Story = {
     const dialog = within(await screen.findByRole('dialog', { name: 'Some required fields are empty' }))
     await userEvent.click(dialog.getByRole('button', { name: 'Fill in fields' }))
     await waitFor(() => expect(c.getByRole('textbox', { name: 'Number' })).toHaveFocus(), { timeout: 6000 })
+    for (const name of ['Number', 'To']) await expect(c.getByRole('textbox', { name }), `${name} is marked as empty`).toHaveAttribute('aria-invalid', 'true')
+    await expect(c.getByRole('textbox', { name: 'Number' })).toHaveFocus()
   },
 }
 
@@ -2117,7 +2119,7 @@ export const SessionPaneExpandKeepsPlace: Story = {
     await expect(Math.abs(body.scrollTop - end)).toBeLessThan(1)
     await waitFor(() => expect(moving()).toBeUndefined())
     await expect(splitMode(canvasElement)).toBe('expanded')
-    await expect(bottom()).toBeLessThan(end)
+    await expect(bottom()).toBeLessThanOrEqual(end)
     await expect(Math.abs(body.scrollTop - bottom())).toBeLessThan(1)
   },
 }

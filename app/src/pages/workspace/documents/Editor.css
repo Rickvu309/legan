@@ -6,8 +6,8 @@
 .ws-b:is(:empty, :has(> br:only-child))::before { content: attr(data-ph); color: var(--caption); pointer-events: none; }
 .ws-b[data-hint]:focus:is(:empty, :has(> br:only-child))::before { content: attr(data-hint); }
 .ws-b.wx-h { color: var(--heading); }
-.ws-b.wx-h1 { font: var(--weight-semibold) 22px/29.6px var(--font-sans); letter-spacing: -.07px; font-feature-settings: var(--features-prose); }
-.ws-b.wx-h3 { font: var(--weight-semibold) 17px/24px var(--font-sans); letter-spacing: .1px; font-feature-settings: var(--features-prose); }
+.ws-b.wx-h1 { font: var(--doc-h1, var(--weight-semibold) 22px/29.6px var(--font-sans)); letter-spacing: -.07px; font-feature-settings: var(--features-prose); }
+.ws-b.wx-h3 { font: var(--doc-h3, var(--weight-semibold) 17px/24px var(--font-sans)); letter-spacing: .1px; font-feature-settings: var(--features-prose); }
 .ws-b b { font-weight: var(--weight-semibold); }
 .ws-b.wx-h b { font-weight: 700; }
 .ws-b u { text-decoration-line: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; }
@@ -59,7 +59,8 @@
 .ed-table tr:first-child td:last-child { border-top-right-radius: 9px; }
 .ed-table tr:last-child td:first-child { border-bottom-left-radius: 9px; }
 .ed-table tr:last-child td:last-child { border-bottom-right-radius: 9px; }
-.ed-table textarea { display: block; width: 100%; min-width: 90px; padding: 7px 11px; resize: none; overflow: hidden; background: transparent; font: var(--type-reading); letter-spacing: var(--tracking-prose); color: var(--body); }
+.ed-table textarea { display: block; width: 100%; min-width: 90px; padding: 7px 11px; resize: none; overflow: hidden; background: transparent; font: var(--doc-table, var(--type-reading)); letter-spacing: var(--tracking-prose); color: var(--body); }
+.ed-table td[data-number] textarea { text-align: right; font-variant-numeric: tabular-nums; }
 .ed-table textarea::placeholder { color: var(--caption); }
 .ed-table textarea:focus-visible { outline: none; }
 .ed-table-tools { position: absolute; top: calc(100% + 1px); left: 0; display: flex; gap: 2px; opacity: 0; transition: opacity .12s; }
