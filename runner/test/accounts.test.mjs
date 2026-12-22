@@ -4,7 +4,7 @@ import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from '
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
-import { follow, maskEmail, markSignedIn, readAccount, signInRefused, signedInNow } from '../accounts.mjs'
+import { follow, maskEmail, markSignedIn, readAccount, signInRefused, signedInNow, watchAccounts } from '../accounts.mjs'
 import { setup, withEnv } from './harness.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
@@ -140,6 +140,26 @@ test('the runner reports an account, its expiry after a refused run, a new sign-
   plant(ctx, 'claude', { loggedIn: false })
   await ctx.backend.until(() => !reported(ctx, 'claude'), 30000, 'the sign-out')
   assert.equal(await now(ctx, 'claude'), null)
+})
+
+test('an account that looks fine is checked again every minute, so another person is noticed between probes', async t => {
+  const ctx = await setup(t)
+  plant(ctx, 'claude', claude())
+  let time = Date.now()
+  let changes = 0
+  const accounts = watchAccounts({ commands: ctx.commands, home: ctx.home, clock: () => time, onChange: () => { changes += 1 } })
+  assert.equal(accounts.due(), true)
+  await accounts.check()
+  assert.equal(accounts.due(), false)
+  const [before] = accounts.report()
+  time += 59_000
+  assert.equal(accounts.due(), false)
+  plant(ctx, 'claude', claude({ email: 'other@example.com' }))
+  time += 1000
+  assert.equal(accounts.due(), true)
+  await accounts.check()
+  assert.notEqual(accounts.report()[0].fingerprint, before.fingerprint)
+  assert.equal(changes, 2)
 })
 
 test('a refused key says what to replace, stays refused over a restart, and works again after a run that succeeds', async t => {

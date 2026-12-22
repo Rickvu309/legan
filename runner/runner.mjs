@@ -662,7 +662,7 @@ export function createRunner({
       const cut = new AbortController()
       try {
         const running = [...runs.values()].filter(r => UNSETTLED.has(r.state)).map(r => r.id)
-        if (accounts.due()) await accounts.check()
+        if (accounts.due()) void accounts.check()
         const news = facts()
         polling = { sent: JSON.stringify(news), cut }
         answer = await api.poll({ ...news, running, version }, AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
