@@ -293,7 +293,7 @@ export function Inbox({ params }: { params: { id?: string } }) {
           ))}
           {!visible.length && (
             <div className={'in-list-empty' + (kept.length ? '' : ' in-none-yet')} role="status">
-              <EmptyState variant="compact" title={emptyList.title} text={emptyList.text} action={emptyList.action} />
+              <EmptyState illustration={kept.length ? undefined : 'inbox'} variant="compact" title={emptyList.title} text={emptyList.text} action={emptyList.action} />
             </div>
           )}
         </div>

@@ -95,6 +95,10 @@
     "source": "src/pages/assist/work/NewSession.stories.tsx",
     "hash": "33d133fd6710d612"
   },
+  "pages-deck-being-made--planned-held": {
+    "source": "src/pages/assist/work/BuildingDeck.stories.tsx",
+    "hash": "2448a16784b48e6c"
+  },
   "pages-document-history--many-versions": {
     "source": "src/pages/workspace/documents/DocHistory.stories.tsx",
     "hash": "ee0ce2e7471a10ea"
