@@ -52,12 +52,14 @@ export function createRunner({
     saveTimer.unref()
   }
   const known = folder => (state.folders[folder] ??= { files: {} }).files
+  const hashes = folder => (state.folders[folder] ??= { files: {} }).stat ??= {}
 
   function dispatch(run, input) {
     const next = transition(run.state, input)
     if (!next) return false
     if (input.type !== 'acked') log(`run ${run.id}: ${run.state} → ${next.state}`)
     run.state = next.state
+    if (run.early && run.state !== 'uploading') run.work.abort()
     for (const effect of next.effects) {
       if (effect === 'kill') kill(run)
       else if (effect === 'abort') run.work.abort()
@@ -238,7 +240,10 @@ export function createRunner({
     const lines = createInterface({ input: child.stdout })
     lines.on('line', line => {
       for (const event of parse(line)) {
-        if (TERMINAL.has(event.type)) outcome ??= event
+        if (TERMINAL.has(event.type)) {
+          outcome ??= event
+          if (outcome.type === 'done' && !questionOf(outcome.text) && run.agent === 'claude' && run.state === 'running') run.early ??= uploadEarly(run)
+        }
         else emit(run, named(event))
       }
     })
@@ -261,21 +266,48 @@ export function createRunner({
     })
   }
 
+  const sendFile = (run, file) => api.artifact(run.id, run.leaseToken, file.path, file.full, file.sha, AbortSignal.any([run.work.signal, lifetime.signal]))
+
+  async function uploadEarly(run) {
+    const sent = new Map()
+    try {
+      const { changed } = await changedFiles(run.cwd, known(run.folder), hashes(run.folder))
+      await inOrder(changed, transfers, async file => {
+        const { fileId, sha256 } = await sendFile(run, file)
+        sent.set(file.path, { sha: sha256 ?? file.sha, fileId })
+      }, run.work.signal)
+    } catch (error) {
+      if ((error instanceof Revoked || error instanceof LeaseLost) && run.state === 'running') handleError(run, error)
+    }
+    return sent
+  }
+
   async function upload(run) {
     try {
-      const { changed, skipped } = await changedFiles(run.cwd, known(run.folder))
+      const early = await run.early
+      if (run.state !== 'uploading') return
+      const { changed, skipped, cache } = await changedFiles(run.cwd, known(run.folder), hashes(run.folder))
+      state.folders[run.folder].stat = cache
+      let reused = 0
       const files = await inOrder(changed, transfers, async file => {
-        const { fileId } = await retrying(run, () => api.artifact(run.id, run.leaseToken, file.path, file.bytes))
-        if (run.state === 'uploading') run.sent[file.path] = file.sha
-        return fileId
+        const first = early?.get(file.path)
+        if (first?.sha === file.sha) {
+          reused++
+          run.sent[file.path] = file.sha
+          return first.fileId
+        }
+        const sent = await retrying(run, () => sendFile(run, file))
+        if (run.state === 'uploading') run.sent[file.path] = sent.sha256 ?? file.sha
+        return sent.fileId
       }, run.work.signal)
       if (run.state !== 'uploading') return
-      for (const file of changed) log(`run ${run.id}: sent ${file.path} (${file.bytes.length} bytes)`)
+      for (const file of changed) log(`run ${run.id}: sent ${file.path} (${file.size} bytes)`)
       for (const path of skipped) log(`run ${run.id}: ${path} is over 50 MB, so it stays on this computer.`)
+      if (reused) log(`run ${run.id}: ${reused} of ${changed.length} files went up before the agent had closed.`)
       dispatch(run, { type: 'uploaded', event: { ...run.outcome, files } })
     } catch (error) {
       if (error instanceof Revoked || error instanceof LeaseLost) return handleError(run, error)
-      if (run.state === 'uploading') dispatch(run, { type: 'fail', error: `Couldn't send the result files: ${error.message}` })
+      if (run.state === 'uploading' && !lifetime.signal.aborted) dispatch(run, { type: 'fail', error: `Couldn't send the result files: ${error.message}` })
     }
   }
 

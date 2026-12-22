@@ -8,7 +8,7 @@ const RULES = [
   'If you need information you cannot find in these files or on the web, do not guess. End your turn with one line that starts with LEGAN_QUESTION: followed by your question, and stop. The person’s answer comes back in this conversation.',
 ].join('\n')
 
-const none = { issue: null, document: null, project: null, sources: { documents: [], issues: [] }, attached: [], held: [], earlier: [], files: [], resuming: false }
+const none = { issue: null, document: null, project: null, sources: { documents: [], issues: [] }, attached: [], held: [], earlier: [], files: [], earlierFiles: [], resuming: false }
 
 test('a first run carries the rules, the work item, the project, the sources and the files', () => {
   const prompt = buildPrompt({
@@ -20,6 +20,7 @@ test('a first run carries the rules, the work item, the project, the sources and
     held: [],
     earlier: [],
     files: ['inputs/hợp đồng.docx', 'report.md'],
+    earlierFiles: [],
     message: '  Viết bản nháp đầu tiên.  ',
     resuming: false,
   })
