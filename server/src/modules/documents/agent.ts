@@ -53,7 +53,18 @@ const REPORT_RULES = [
   '- Images and horizontal rules are dropped. Write no other copy of the document; only report.md is read.',
 ].join('\n')
 
+const CHECK_FILE = '.legan-check.md'
+
 const UNCHECKED = 'Legan did not finish checking it against your files.'
+
+const CHECK_RULES = [
+  'Check a report before you finish, when you wrote it new or rewrote it as a whole and it draws on files in this folder. Skip the check for an answer, a small change, slides, or a report with no files behind it.',
+  `- First make report.md complete, so that it could go out as it is. Then, before you check anything, write ${CHECK_FILE} with one line: the reply the person should get if the check is cut short, in the language of their request. It says what the report is and that its check against their files did not finish. From then on report.md must stay a complete report. The person never sees ${CHECK_FILE}; do not mention it.`,
+  '- Read the source files and report.md again and compare them. Look for these: a figure, date, name or quote that differs from the files. A conclusion the numbers do not support: recompute each one you derived, and ask what a condition, a balance or a right in the files does to it. Two places that contradict each other. A comparison that leaves out a case the report itself lists. A claim from outside the files with no link to its source. Your own suggestion written as if the files had decided it. A goal, benchmark or reason in the files that would change the reader’s decision and is missing.',
+  '- Correct each mistake in report.md with small edits. An edit may correct, soften or remove a claim, or add something the files say. It never adds a fact the files do not give, not even one you are sure of, such as a date, a figure, a name or a law. Leave the rest as it is and keep to the length asked for. Take two minutes at most.',
+  '- If something seems missing that the files do not give, say so in your reply to the person, not in the report.',
+  '- Then give your normal reply about the report. Mention the check only if it changed or missed something the person should know.',
+].join('\n')
 
 const DECK_FORMAT = [
   'The file is { "slides": [ ... ] }. Each slide has "layout" and may have "id", "title", "body", "notes" (speaker notes) and "source".',
@@ -493,7 +504,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
   const promptRules: AgentWork['promptRules'] = async (accountId, run) => {
     const target = await targetOf(accountId, run)
     if (!target) return null
-    if (!target.doc) return { instructions: [newResultRules(target.issue !== null), await templateChoices(records, accountId)].filter(Boolean).join('\n') }
+    if (!target.doc) return { instructions: [newResultRules(target.issue !== null), await templateChoices(records, accountId)].filter(Boolean).join('\n'), check: run.hasSources ? CHECK_RULES : null }
     const { doc, holder, others, creates } = target
     const name = FILE_FOR[doc.kind]
     const text = 'slides' in doc.content ? deckToJson({ slides: doc.content.slides }) : await writeReport(doc.content.body)
@@ -506,7 +517,8 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     )
     const facts = await templateFacts(records, accountId, doc)
     const instructions = [existingRules(holder, doc.kind, doc.title), facts, creates && createRules(creates, doc), referenceRules(doc, read.given, read.left, others, creates)].filter(Boolean).join('\n')
-    return { instructions, inputs: [{ fileId: file.id, path: name, document: doc.id }, ...read.inputs] }
+    const check = (run.hasSources || read.given.length > 0) && (doc.kind === 'document' || creates === 'document') ? CHECK_RULES : null
+    return { instructions, check, inputs: [{ fileId: file.id, path: name, document: doc.id }, ...read.inputs] }
   }
 
   const outcome: AgentWork['outcome'] = async (accountId, runId) => {
