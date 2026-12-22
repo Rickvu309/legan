@@ -3,7 +3,12 @@ import { Readable } from 'node:stream'
 
 export class Revoked extends Error {}
 export class LeaseLost extends Error {}
-export class Unreachable extends Error {}
+export class Unreachable extends Error {
+  constructor(message, status = null) {
+    super(message)
+    this.status = status
+  }
+}
 export class Refused extends Error {
   constructor(status, code, message) {
     super(message || `The server refused the request (${status}${code ? ` ${code}` : ''}).`)
@@ -13,6 +18,8 @@ export class Refused extends Error {
 }
 
 const POLL_TIMEOUT = 40000
+const BEAT_SLACK = 2000
+const SPACE = 0x20
 const TIMEOUT = 30000
 const UPLOAD_TIMEOUT = 300000
 
@@ -32,6 +39,7 @@ export function checkServer(url) {
 
 export function createApi({ server, token }) {
   const origin = checkServer(server)
+  let quietMs = 0
 
   async function call(method, path, { json, form, timeout = TIMEOUT, signal } = {}) {
     const headers = { accept: 'application/json' }
@@ -46,7 +54,7 @@ export function createApi({ server, token }) {
       throw new Unreachable(`Couldn't reach ${origin}: ${error.cause?.code || error.message}`)
     }
     if (res.status === 401) throw new Revoked('The server no longer accepts this computer’s device token.')
-    if (res.status >= 500) throw new Unreachable(`${origin} answered ${res.status}.`)
+    if (res.status >= 500) throw new Unreachable(`${origin} answered ${res.status}.`, res.status)
     return res
   }
 
@@ -60,6 +68,38 @@ export function createApi({ server, token }) {
 
   const send = async (method, path, options) => body(await call(method, path, options))
 
+  async function poll({ agents, running, version }, signal) {
+    const quiet = new AbortController()
+    let timer
+    const listen = () => {
+      clearTimeout(timer)
+      if (quietMs) timer = setTimeout(() => quiet.abort(), quietMs)
+    }
+    const signals = [quiet.signal, AbortSignal.timeout(POLL_TIMEOUT), signal].filter(Boolean)
+    listen()
+    try {
+      const res = await call('POST', '/api/runner/poll', { json: { agents, running, ...(version && { version }) }, timeout: POLL_TIMEOUT, signal: AbortSignal.any(signals) })
+      if (!res.ok) return await body(res)
+      const beatMs = Number(res.headers.get('x-legan-poll-beat'))
+      if (!(beatMs > 0)) quietMs = 0
+      listen()
+      const chunks = []
+      for await (const chunk of res.body) {
+        chunks.push(chunk)
+        if (beatMs > 0 && chunk.every(byte => byte === SPACE)) quietMs = 2 * beatMs + BEAT_SLACK
+        listen()
+      }
+      return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    } catch (error) {
+      if (signal?.aborted) throw signal.reason
+      if (quiet.signal.aborted) throw new Unreachable(`${origin} went quiet.`)
+      if (error instanceof Revoked || error instanceof Refused || error instanceof Unreachable) throw error
+      throw new Unreachable(`The answer from ${origin} was cut off: ${error.cause?.code || error.message}`)
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
   return {
     origin,
     pair: ({ code, name, os, previousToken }) => send('POST', '/api/runner/pair', { json: { code, name, os, ...(previousToken && { previousToken }) } }),
@@ -68,7 +108,7 @@ export function createApi({ server, token }) {
       const res = await call('DELETE', '/api/runner/me')
       if (!res.ok) await body(res)
     },
-    poll: ({ agents, running, version }, signal) => send('POST', '/api/runner/poll', { json: { agents, running, ...(version && { version }) }, timeout: POLL_TIMEOUT, signal }),
+    poll,
     events: (runId, leaseToken, events, { timeout } = {}) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/events`, { json: { leaseToken, events }, timeout }),
     async input(runId, fileId, signal) {
       const res = await call('GET', `/api/runner/runs/${encodeURIComponent(runId)}/inputs/${encodeURIComponent(fileId)}`, { timeout: UPLOAD_TIMEOUT, signal })
