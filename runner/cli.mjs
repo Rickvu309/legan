@@ -77,7 +77,7 @@ function linked(home, say) {
 async function start(home, log, onRunner) {
   const config = linked(home, log)
   if (!config) return 1
-  const runner = createRunner({ home, api: createApi(config), commands: commands(), version: VERSION, log })
+  const runner = createRunner({ home, api: createApi({ ...config, log }), commands: commands(), version: VERSION, log })
   onRunner?.(runner, config)
   const quit = () => { log('Stopping. Runs cut off now are reported as failed when the runner starts again.'); runner.close().then(() => process.exit(130)) }
   process.once('SIGINT', quit)

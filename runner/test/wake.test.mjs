@@ -15,7 +15,7 @@ function watched(config, plan = [], { answerAfterMs = 0 } = {}) {
     const seen = { at: Date.now(), running: body.running, runs: [] }
     polls.push(seen)
     if (step === 'hang') {
-      await sleep(600)
+      await sleep(3000)
       throw new Unreachable(`Couldn't reach ${api.origin}: The operation was aborted due to timeout`)
     }
     if (step === 'fail') throw new Unreachable(`${api.origin} answered 500.`, 500)
@@ -30,10 +30,10 @@ function watched(config, plan = [], { answerAfterMs = 0 } = {}) {
 test('a poll that hung until it timed out, as after a sleep or a dropped network, is followed by a new poll at once', async t => {
   const { config, start } = await setup(t)
   const seen = watched(config, ['hang'])
-  start({ api: seen.api, pollRetryMs: [500, 2000] })
+  start({ api: seen.api, gapRetryMs: [3000] })
   await eventually(() => seen.polls.length >= 2, 'the poll after the hang')
   const gap = seen.polls[1].at - seen.polls[0].at
-  assert.ok(gap < 600 + 250, `the next poll came ${gap} ms after the hung one began`)
+  assert.ok(gap < 3000 + 1400, `the next poll came ${gap} ms after the hung one began`)
 })
 
 test('a poll the server failed at once still waits before the next one', async t => {

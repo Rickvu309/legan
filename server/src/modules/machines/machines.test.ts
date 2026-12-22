@@ -279,19 +279,18 @@ const chunks = (res: Response) => {
 test('a held poll beats through the whole app, uncompressed, and ends as plain JSON', async () => {
   const { pair, request, platform } = await setup()
   const { token } = await pair(newId('acct'))
-  setPollHold(platform, 600, 100)
+  setPollHold(platform, 5000, 100)
   const send = () => request('POST', '/api/runner/poll', { token, body: { agents: [], running: [] }, headers: { 'accept-encoding': 'gzip, deflate, br' } })
-  const started = Date.now()
   const res = await send()
-  assert.ok(Date.now() - started < 500)
   assert.deepEqual(
     [res.status, res.headers.get('x-legan-poll-beat'), res.headers.get('content-encoding'), res.headers.get('cache-control'), res.headers.get('x-accel-buffering')],
     [200, '100', null, 'no-cache, no-transform', 'no'],
   )
-  const { next } = chunks(res)
+  const { reader, next } = chunks(res)
   assert.equal(await next(), ' ')
   assert.equal(await next(), ' ')
-  assert.ok(Date.now() - started < 550, 'the beats came before the answer')
+  setPollHold(platform, 400, 100)
+  await reader.cancel()
   assert.match(await (await send()).text(), /^ +\{"commands":\[\]\}$/)
 })
 

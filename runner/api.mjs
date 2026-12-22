@@ -20,6 +20,7 @@ export class Refused extends Error {
 const POLL_TIMEOUT = 40000
 const BEAT_SLACK = 2000
 const SPACE = 0x20
+const QUIET_CUTS = 3
 const TIMEOUT = 30000
 const UPLOAD_TIMEOUT = 300000
 
@@ -37,9 +38,10 @@ export function checkServer(url) {
   return parsed.origin
 }
 
-export function createApi({ server, token }) {
+export function createApi({ server, token, log = () => {} }) {
   const origin = checkServer(server)
   let quietMs = 0
+  let unheard = 0
 
   async function call(method, path, { json, form, timeout = TIMEOUT, signal } = {}) {
     const headers = { accept: 'application/json' }
@@ -70,15 +72,19 @@ export function createApi({ server, token }) {
 
   async function poll({ agents, running, version }, signal) {
     const quiet = new AbortController()
+    const patient = unheard >= QUIET_CUTS
+    let heard = false
     let timer
     const listen = () => {
       clearTimeout(timer)
-      if (quietMs) timer = setTimeout(() => quiet.abort(), quietMs)
+      if (quietMs && (heard || !patient)) timer = setTimeout(() => quiet.abort(), quietMs)
     }
     const signals = [quiet.signal, AbortSignal.timeout(POLL_TIMEOUT), signal].filter(Boolean)
     listen()
     try {
       const res = await call('POST', '/api/runner/poll', { json: { agents, running, ...(version && { version }) }, timeout: POLL_TIMEOUT, signal: AbortSignal.any(signals) })
+      heard = true
+      unheard = 0
       if (!res.ok) return await body(res)
       const beatMs = Number(res.headers.get('x-legan-poll-beat'))
       if (!(beatMs > 0)) quietMs = 0
@@ -86,12 +92,17 @@ export function createApi({ server, token }) {
       const chunks = []
       for await (const chunk of res.body) {
         chunks.push(chunk)
-        if (beatMs > 0 && chunk.every(byte => byte === SPACE)) quietMs = 2 * beatMs + BEAT_SLACK
+        if (beatMs > 0 && chunk.every(byte => byte === SPACE)) {
+          const known = quietMs
+          quietMs = 2 * beatMs + BEAT_SLACK
+          if (!known) log(`${origin} sends a sign of life every ${beatMs / 1000} s while a poll waits. A poll that stays silent for ${quietMs / 1000} s is given up.`)
+        }
         listen()
       }
       return JSON.parse(Buffer.concat(chunks).toString('utf8'))
     } catch (error) {
       if (signal?.aborted) throw signal.reason
+      if (!heard) unheard = quiet.signal.aborted ? unheard + 1 : 0
       if (quiet.signal.aborted) throw new Unreachable(`${origin} went quiet.`)
       if (error instanceof Revoked || error instanceof Refused || error instanceof Unreachable) throw error
       throw new Unreachable(`The answer from ${origin} was cut off: ${error.cause?.code || error.message}`)
