@@ -116,8 +116,7 @@
 .ws-thead2, .ws-trow { display: grid; align-items: center; }
 .ws-table.wx-ini { container: initiatives / inline-size; }
 .ws-table.wx-ini :is(.ws-thead2, .ws-trow) {
-  grid-template-columns: minmax(0, 1fr) clamp(112px, 12.5cqi, 140px) clamp(72px, 9cqi, 100px)
-    clamp(80px, 9cqi, 100px) clamp(100px, 12.5cqi, 140px) 98px;
+  grid-template-columns: minmax(0, 1fr) var(--ini-cols,);
 }
 .ws-table.wx-ini .wx-nm b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-table.wx-ini .wx-nm .wx-caret { flex: none; }

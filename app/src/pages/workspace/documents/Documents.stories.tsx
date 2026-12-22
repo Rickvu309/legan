@@ -59,6 +59,17 @@ export const DocumentShare: Story = {
     await expect(share).toHaveFocus()
   },
 }
+export const PinnedFillStrip: Story = {
+  ...page('/documents'), name: 'Pinned documents share the strip in three columns',
+  play: async ({ canvasElement }) => {
+    const cards = await waitFor(() => { const found = [...canvasElement.querySelectorAll<HTMLElement>('.ws-dgrid .doccard')]; expect(found.length).toBeGreaterThan(1); return found })
+    const grid = cards[0]!.parentElement!, style = getComputedStyle(grid)
+    await expect(style.gridTemplateColumns.split(' '), 'three columns').toHaveLength(3)
+    const inside = grid.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+    await expect(cards[0]!.getBoundingClientRect().width, 'a card takes a third of the strip').toBeGreaterThan(inside / 3 - 16)
+  },
+}
+
 export const DocumentHistory: Story = {
   ...page('/document/q1-brief'), name: 'Document history',
   play: async ({ canvasElement }) => {

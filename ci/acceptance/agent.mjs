@@ -124,6 +124,18 @@ function standIn(marker, prompt) {
     }, 1000)
     return
   }
+  if (marker === 'stream') {
+    const lines = Number(process.env.ACCEPTANCE_STREAM_LINES || 60)
+    let sent = 0
+    const timer = setInterval(() => {
+      sent++
+      say(`Line ${sent} sent at ${Date.now()}.`)
+      if (sent < lines) return
+      clearInterval(timer)
+      finish(`Streamed ${lines} lines.`)
+    }, Number(process.env.ACCEPTANCE_STREAM_MS || 50))
+    return
+  }
   if (marker === 'edit-report') {
     say('Reading report.md.')
     setTimeout(() => {

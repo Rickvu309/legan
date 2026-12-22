@@ -2,4 +2,8 @@
 .ws-row:is(:hover, :focus-within, .focused) .wx-pin, .ws-row .wx-pin.is-pinned { opacity: 1; transition-duration: var(--speed-highlight-in); }
 .ws-row .wx-pin.is-pinned { color: var(--accent-dot); }
 @media (hover: none) and (pointer: coarse) { .ws-row .wx-pin { opacity: 1; } }
+@container documents-list (min-width: 665px) {
+  .ws-dgrid.doccard-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); }
+  .ws-dgrid .doccard { width: 100%; }
+}
 .ws-docs > .collapse .ws-dgrid { margin-inline: var(--space-4); }

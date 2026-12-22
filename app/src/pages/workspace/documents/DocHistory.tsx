@@ -13,6 +13,7 @@ import { DeckReading } from './DeckReading.tsx'
 import { restoreVersion } from './deckModel.ts'
 import { versionsOf } from './deckSlides.ts'
 import { changedSentence, foldAutosaves, historyRow, isAutosave, localDeckVersions, localVersions, restoreSentence, versionName, versionTitle } from './historyRows.ts'
+import { numericColumns } from './docxText.ts'
 import { diffSlides } from './runChanges.ts'
 import { dayText, timeText } from './calendar.ts'
 import { restoreServerVersion, useServerVersions, useVersionContent } from './serverVersions.ts'
@@ -66,9 +67,10 @@ function Block({ entry, highlight, number, change, active }: BlockProps) {
   const mark = highlight && entry.kind !== 'same' ? ' is-' + entry.kind : ''
   const props = { className: 'ws-vh-b wx-' + kindOfBlock(b) + mark + (active ? ' is-active' : ''), 'data-change': change }
   if (b.type === 'table') {
+    const numeric = numericColumns(b.rows)
     return (
       <div {...props}>
-        <table className="ws-vh-table"><tbody>{b.rows.map((row, r) => <tr key={r}>{row.map((cell, c) => r ? <td key={c}>{cell}</td> : <th key={c}>{cell}</th>)}</tr>)}</tbody></table>
+        <table className="ws-vh-table"><tbody>{b.rows.map((row, r) => <tr key={r}>{row.map((cell, c) => { const Cell = r ? 'td' : 'th'; return <Cell key={c} data-number={numeric[c] ? '' : undefined}>{cell}</Cell> })}</tr>)}</tbody></table>
       </div>
     )
   }
