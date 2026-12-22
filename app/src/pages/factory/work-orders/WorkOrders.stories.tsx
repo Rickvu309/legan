@@ -73,6 +73,32 @@ export const Draft: Story = {
   },
 }
 
+export const ReadyWhileSaving: Story = {
+  ...order('draft'),
+  name: 'Mark ready right after typing: the press waits for the save, then goes through',
+  play: async ({ canvasElement }) => {
+    standIn.waitMs = 300
+    const canvas = within(canvasElement)
+    await userEvent.type(await field(canvasElement, 'Out of scope'), ' Refunds.')
+    await userEvent.click(canvas.getByRole('button', { name: 'Mark ready' }))
+    await waitFor(() => expect(current().stage).toBe('ready'), { timeout: 5000 })
+    await expect(current().outOfScope).toMatch(/Refunds\.$/)
+  },
+}
+
+export const ReadyNotSaved: Story = {
+  ...order('draft'),
+  name: 'Mark ready when the edits can’t be saved: it stays a draft and says why',
+  play: async ({ canvasElement }) => {
+    standIn.refusesEdits = true
+    const canvas = within(canvasElement)
+    await userEvent.type(await field(canvasElement, 'Out of scope'), ' Refunds.')
+    await userEvent.click(canvas.getByRole('button', { name: 'Mark ready' }))
+    await waitFor(() => expect(screen.getByText(/your last edits aren’t saved/)).toBeVisible())
+    await expect(current().stage).toBe('draft')
+  },
+}
+
 export const DraftWithoutCriteria: Story = {
   ...order('draft', { criteria: [] }),
   play: async ({ canvasElement }) => {
@@ -104,7 +130,7 @@ export const Failed: Story = { ...order('failed') }
 export const Stopped: Story = {
   ...order('failed', {}, 'stopped'),
   play: async ({ canvasElement }) => {
-    await expect(await within(canvasElement).findByText('Stopped')).toBeVisible()
+    for (const word of await within(canvasElement).findAllByText('Stopped')) await expect(word).toBeVisible()
     await expect(within(canvasElement).queryByText('Build failed')).toBeNull()
   },
 }

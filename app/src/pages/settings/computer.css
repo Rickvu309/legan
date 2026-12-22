@@ -75,7 +75,7 @@
 .pc-terminal p { margin: 0 0 var(--space-2); font-size: var(--text-xs); line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
 .setlist-row + .pc-terminal::before { content: ""; position: absolute; inset: 0 var(--space-4) auto; height: 1px; background: var(--hairline); }
 :is(.pc-terminal, .pc-fix) .cblock :is(.cblock-pre, .cblock-code, .cblock-line, .cblock-text) { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.pc-detail .setlist-note > code { white-space: nowrap; }
+.pc-detail .setlist-note > code { overflow-wrap: anywhere; }
 @container settings-section (max-width: 440px) {
   .setlist-head-actions:has(.pc-asof) { flex-basis: 100%; min-height: 0; }
 }

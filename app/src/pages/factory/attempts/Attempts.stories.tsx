@@ -1,0 +1,327 @@
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { getState, patch } from '../../../lib/store.ts'
+import { inFrame, page, pageParameters } from '../../StoryPage.tsx'
+import { standIn } from '../api.ts'
+import { ORDER, THERE, at, attempt, check, evidence, review, show, type Scene } from './samples.ts'
+
+const meta = {
+  title: 'Pages/Work order attempts',
+  id: 'pages-attempts',
+  tags: ['!autodocs'],
+  parameters: pageParameters,
+  beforeEach: () => () => { Object.assign(standIn, { reachable: true, refusesEdits: false, waitMs: 0 }) },
+} satisfies Meta
+
+export default meta
+
+type Story = StoryObj<typeof meta>
+
+const scene = (next: Scene, path = '/work-order/WO-1') => page(path, { setup: () => show(next) })
+const phone = (story: string): Story => inFrame(`pages-attempts--${story}`, 320, 'Attempts on a phone')
+const attempts = () => getState().workAttempts!
+const card = async (canvas: HTMLElement, n: number) => within(await within(canvas).findByRole('article', { name: `Attempt ${n}` }))
+const side = (canvas: HTMLElement) => waitFor(() => {
+  const place = canvas.querySelector<HTMLElement>('.iss-page:not([data-inline]) .iss-side, .iss-page[data-inline] .iss-tools')
+  if (!place) throw new Error('The page has no place for its next step yet.')
+  return within(place)
+})
+
+const asked = 'Some clients have no time zone. Should I use Asia/Ho_Chi_Minh for them, or skip them?'
+const summary = 'Added an hourly job that emails a client three days before an invoice is due. Reminders are claimed in a new table, so a second run sends nothing.'
+const lintLog = 'server/jobs/invoiceReminders.ts:2:10  error  ‘retry’ is never used\n\n1 problem'
+const first = () => attempt(1, 'done', { review: 'rvw-1', evidence: evidence({ checks: [check('Types', 'passed'), check('Lint', 'failed', { durationMs: 4000, log: lintLog })] }) })
+const feedback = [{ attempt: 1, note: 'An invoice paid this morning still got the email.', unmet: ['No email goes out for an invoice that is paid or void.'] }]
+const second = (state: Parameters<typeof attempt>[1], more: Parameters<typeof attempt>[2] = {}) => attempt(2, state, { feedback, builtOn: { attempt: 1, how: 'commit' }, ...more })
+
+export const Ready: Story = {
+  ...scene({ stage: 'ready' }),
+  play: async ({ canvasElement }) => {
+    standIn.waitMs = 150
+    const next = await side(canvasElement)
+    const build = await next.findByRole('button', { name: 'Build' })
+    await waitFor(() => expect(build).toBeEnabled())
+    await expect(within(canvasElement).getByText('Starts attempt 1 on Studio Mac.')).toBeVisible()
+    await userEvent.dblClick(build)
+    await card(canvasElement, 1)
+    await new Promise(resolve => setTimeout(resolve, 400))
+    await expect(attempts()).toHaveLength(1)
+    await expect(attempts()[0]!.state).toBe('queued')
+    await expect(next.getByRole('button', { name: 'Stop' })).toBeVisible()
+  },
+}
+
+export const BuildOffline: Story = {
+  ...scene({ stage: 'ready' }),
+  play: async ({ canvasElement }) => {
+    const next = await side(canvasElement)
+    const build = await next.findByRole('button', { name: 'Build' })
+    await waitFor(() => expect(build).toBeEnabled())
+    standIn.reachable = false
+    await userEvent.click(build)
+    await waitFor(() => expect(screen.getByText(/Legan can’t be reached/)).toBeVisible())
+    await expect(attempts()).toHaveLength(0)
+    standIn.reachable = true
+    await waitFor(() => expect(build).toBeEnabled())
+    await userEvent.click(build)
+    await waitFor(() => expect(attempts()).toHaveLength(1))
+  },
+}
+
+export const Blocked: Story = {
+  ...scene({ stage: 'ready', computers: { status: 'offline' } }),
+  play: async ({ canvasElement }) => {
+    const next = await side(canvasElement)
+    await expect(await within(canvasElement).findByText(/Studio Mac has been offline since/)).toBeVisible()
+    await expect(next.getByRole('button', { name: 'Build' })).toBeDisabled()
+  },
+}
+
+export const Queued: Story = {
+  ...scene({ stage: 'queued', attempts: [attempt(1, 'queued')], steps: { 'run-1': { claimed: null, run: { queuedCause: 'chosen_offline', queuedReason: '“Studio Mac” is offline. Wake it up, or run the command from Settings, Computers on it again, and the work begins.' } } } }),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText('Waiting for a computer')).toBeVisible()
+    await expect(one.getByText(/“Studio Mac” is offline/)).toBeVisible()
+    await userEvent.click((await side(canvasElement)).getByRole('button', { name: 'Stop' }))
+    await waitFor(() => expect(one.getByText('You stopped this build before it started, so nothing was written.')).toBeVisible())
+  },
+}
+export const QueuedOnAPhone: Story = phone('queued')
+
+export const Running: Story = {
+  ...scene({ stage: 'running', attempts: [attempt(1, 'running', { target: THERE, startedAt: at(2, 10) })], steps: { 'run-1': { run: { claimedAt: new Date(Date.now() - 373_000).toISOString() } } } }),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByRole('timer', { name: 'Time worked' })).toHaveTextContent(/^6:1\d$/)
+    await expect(one.getByText(/Studio Mac, Claude Code on Workstation/)).toBeVisible()
+    await waitFor(() => expect(one.getByText(/Ran npm test/)).toBeVisible())
+    await userEvent.click((await side(canvasElement)).getByRole('button', { name: 'Stop' }))
+    await waitFor(() => expect(one.getByText('You stopped this build. What it had written is kept on Studio Mac.')).toBeVisible())
+    await expect(one.queryByText('Building')).toBeNull()
+    await expect(one.queryByRole('button', { name: 'Continue' })).toBeNull()
+  },
+}
+export const RunningOnAPhone: Story = phone('running')
+
+export const Question: Story = {
+  ...scene({ stage: 'needs_input', attempts: [attempt(1, 'waiting_input')], steps: { 'run-1': { end: asked } } }),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await waitFor(() => expect(one.getByText(asked)).toBeVisible())
+    await userEvent.click(one.getByRole('button', { name: 'Reply to this question' }))
+    await expect(one.getByRole('textbox', { name: 'Your answer' })).toHaveFocus()
+    await userEvent.tab()
+    await userEvent.click((await side(canvasElement)).getByRole('button', { name: 'Answer' }))
+    const box = one.getByRole('textbox', { name: 'Your answer' })
+    await expect(box).toHaveFocus()
+    await userEvent.type(box, 'Use the Vietnamese one')
+    standIn.reachable = false
+    await userEvent.click(one.getByRole('button', { name: 'Send answer' }))
+    await expect(await one.findByRole('alert')).toHaveTextContent(/your answer is still here/)
+    await expect(box).toHaveValue('Use the Vietnamese one')
+    standIn.reachable = true
+    await userEvent.click(one.getByRole('button', { name: 'Send answer' }))
+    await waitFor(() => expect(one.getByText('Waiting for a computer')).toBeVisible())
+    await waitFor(() => expect(one.getByText('Use the Vietnamese one')).toBeVisible())
+    await expect(one.queryByRole('textbox', { name: 'Your answer' })).toBeNull()
+    await expect(attempts()).toHaveLength(1)
+    await expect(getState().composerDrafts[`attempt:${ORDER}:1:answer`]).toBeUndefined()
+  },
+}
+export const QuestionOnAPhone: Story = phone('question')
+
+export const Finished: Story = {
+  ...scene({ stage: 'review', attempts: [attempt(1, 'done', { summary })], steps: { 'run-1': { end: summary } } }),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText('Ready for review')).toBeVisible()
+    await waitFor(() => expect(one.getByText(/Worked for 14/)).toBeVisible())
+    await expect(one.getByText('3 files changed')).toBeVisible()
+    await expect(one.getByText('Passed, 48 seconds')).toBeVisible()
+    await userEvent.click(one.getByRole('button', { name: 'See what it was given' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'What attempt 1 was given' }))
+    await waitFor(() => expect(dialog.getByText(/Write the reminder row/)).toBeVisible())
+    await expect(dialog.queryByRole('textbox', { name: /criterion/i })).toBeNull()
+    await userEvent.keyboard('{Escape}')
+    await expect(one.queryByText('Built from an earlier text.')).toBeNull()
+    patch('workOrders', ORDER, { outOfScope: 'Refunds.' })
+    await waitFor(() => expect(one.getByText('Built from an earlier text.')).toBeVisible())
+  },
+}
+export const FinishedOnAPhone: Story = phone('finished')
+
+const failed = (reason: string, error: string, more: Parameters<typeof attempt>[2] = {}) => scene({ stage: 'failed', attempts: [attempt(1, 'failed', { reason, error, ...more })], steps: { 'run-1': { end: error } } })
+
+export const FailedOnTheAccount: Story = {
+  ...failed('account_expired', 'Claude Code said the sign-in is over.', { target: THERE }),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText('The Claude Code sign-in on Workstation has expired')).toBeVisible()
+    await expect(one.getByRole('button', { name: 'Copy ~/.legan/bin/legan account login claude' })).toBeVisible()
+    await expect(one.queryByRole('button', { name: 'Try again' })).toBeNull()
+  },
+}
+export const FailedAndStillBlocked: Story = {
+  ...scene({ stage: 'failed', attempts: [attempt(1, 'failed', { reason: 'account_expired', target: THERE })], accounts: { state: 'expired' } }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await waitFor(() => expect(canvas.getAllByRole('button', { name: 'Copy ~/.legan/bin/legan account login claude' })).toHaveLength(1))
+    await expect((await card(canvasElement, 1)).getByText('The Claude Code sign-in on Workstation has expired')).toBeVisible()
+    await expect((await side(canvasElement)).getByRole('button', { name: 'Build again' })).toBeDisabled()
+  },
+}
+export const FailedOnTheAccountOnAPhone: Story = phone('failed-on-the-account')
+
+export const FailedWithNoChanges: Story = {
+  ...failed('no_changes', 'The agent finished without changing a file.'),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText('The agent finished without changing a file')).toBeVisible()
+    const again = (await side(canvasElement)).getByRole('button', { name: 'Build again' })
+    await waitFor(() => expect(again).toBeEnabled())
+    await userEvent.click(again)
+    await card(canvasElement, 2)
+    await expect(attempts().map(({ n, state }) => [n, state])).toEqual([[1, 'failed'], [2, 'queued']])
+    const show1 = await within(canvasElement).findByRole('button', { name: 'Show attempt 1' })
+    await userEvent.click(show1)
+    await expect(within(canvasElement).getByRole('button', { name: 'Hide attempt 1' })).toHaveFocus()
+    await expect((await card(canvasElement, 1)).getByText('Build failed')).toBeVisible()
+  },
+}
+
+export const FailedForAnUnknownReason: Story = {
+  ...failed('disk_full', 'There is no space left on Studio Mac.'),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText('The build failed')).toBeVisible()
+    await expect(one.getByText('There is no space left on Studio Mac.')).toBeVisible()
+  },
+}
+
+export const Stopped: Story = {
+  ...scene({ stage: 'failed', attempts: [attempt(1, 'stopped')] }),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText('You stopped this build. What it had written is kept on Studio Mac.')).toBeVisible()
+    await expect(within(canvasElement).queryByText('Build failed')).toBeNull()
+  },
+}
+
+export const Lost: Story = {
+  ...scene({ stage: 'failed', attempts: [attempt(1, 'lost')], steps: { 'run-1': { end: 'Legan kept everything it had sent.' } } }),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText('Lost contact with Studio Mac')).toBeVisible()
+    patch('agentRuns', 'run-1', { state: 'running', lostAt: null })
+    patch('agentSessions', `wo-${ORDER}`, session => ({ activities: session.activities.filter(one => one.type !== 'error'), runs: session.runs.map(run => ({ ...run, state: 'running' })) }))
+    patch('workAttempts', `${ORDER}:1`, { state: 'running' })
+    patch('workOrders', ORDER, { stage: 'running' })
+    await waitFor(() => expect(one.getByText('Building')).toBeVisible())
+    await expect(one.queryByText('Lost contact with Studio Mac')).toBeNull()
+    await expect((await side(canvasElement)).getByRole('button', { name: 'Stop' })).toBeVisible()
+  },
+}
+
+export const ChangesRequested: Story = {
+  ...scene({ stage: 'changes_requested', attempts: [first()], reviews: [review(1, 'changes_requested')] }),
+  play: async ({ canvasElement }) => {
+    const next = await side(canvasElement)
+    await waitFor(() => expect(next.getByRole('button', { name: 'Build attempt 2' })).toBeVisible())
+    await expect(within(canvasElement).getByText('The agent gets your note and the criterion you marked not met.')).toBeVisible()
+    const one = await card(canvasElement, 1)
+    await userEvent.click(one.getByRole('button', { name: 'Show log of Lint' }))
+    await waitFor(() => expect(one.getByText(/is never used/)).toBeVisible())
+  },
+}
+
+export const ChangesRequestedWithAnAccountElsewhere: Story = {
+  ...scene({ stage: 'changes_requested', attempts: [{ ...first(), target: THERE }], reviews: [review(1, 'changes_requested')] }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await waitFor(() => expect(canvas.getByText(/files go from Studio Mac to Workstation/)).toBeVisible())
+    await expect(canvas.getByText('The agent gets your note and the criterion you marked not met.')).toBeVisible()
+  },
+}
+
+export const SeveralAttempts: Story = {
+  ...scene({ stage: 'review', attempts: [first(), second('lost', { reason: 'machine_offline' }), attempt(3, 'done', { feedback, builtOn: { attempt: 1, how: 'commit' }, summary })], reviews: [review(1, 'changes_requested')], steps: { 'run-3': { end: summary } } }),
+  play: async ({ canvasElement }) => {
+    const three = await card(canvasElement, 3)
+    await expect(three.getByText('You asked after attempt 1')).toBeVisible()
+    await expect(three.getByText('Built on what attempt 1 changed.')).toBeVisible()
+    const canvas = within(canvasElement)
+    await expect(canvas.getByText(/3 files changed, Lint failed\./)).toBeVisible()
+    const button = canvas.getByRole('button', { name: 'Show attempt 1' })
+    button.focus()
+    await userEvent.keyboard('{Enter}')
+    await expect(canvas.getByRole('button', { name: 'Hide attempt 1' })).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    await expect(canvas.getByRole('button', { name: 'Show attempt 1' })).toHaveFocus()
+  },
+}
+export const SeveralAttemptsOnAPhone: Story = phone('several-attempts')
+
+export const OpenedFromALink: Story = {
+  ...scene({ stage: 'review', attempts: [first(), second('done')], reviews: [review(1, 'changes_requested')] }, '/work-order/WO-1?attempt=1'),
+  play: async ({ canvasElement }) => {
+    await expect((await card(canvasElement, 1)).getByText('Changes requested')).toBeVisible()
+  },
+}
+
+export const ChecksNotRun: Story = {
+  ...scene({
+    stage: 'review', attempts: [attempt(1, 'done', { evidence: evidence({ checks: ['Types', 'Tests'].map(name => check(name, 'not_run', { reason: 'Studio Mac can’t start its sandbox, so nothing the agent wrote was run.' })) }) })],
+  }),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getAllByText('Not run')).toHaveLength(2)
+    await expect(one.getAllByText(/can’t start its sandbox/)).toHaveLength(2)
+    await expect(one.queryByText(/Passed/)).toBeNull()
+  },
+}
+
+export const NoChecks: Story = {
+  ...scene({ stage: 'review', attempts: [attempt(1, 'done', { evidence: evidence({ checks: [] }) })] }),
+  play: async ({ canvasElement }) => {
+    await expect((await card(canvasElement, 1)).getByText('This repository has no checks on Studio Mac, so nothing was tested.')).toBeVisible()
+  },
+}
+
+export const UnchangedAfterAFailedDelivery: Story = {
+  ...scene({ stage: 'review', attempts: [attempt(1, 'done', { review: 'rvw-1' }), attempt(2, 'done', { builtOn: { attempt: 1, how: 'commit' }, evidence: evidence({ files: [], unchanged: true }) })], reviews: [review(1, 'accepted', { note: '' })] }),
+  play: async ({ canvasElement }) => {
+    const two = await card(canvasElement, 2)
+    await expect(two.getByText('The agent found nothing more to change, so this is the same as attempt 1.')).toBeVisible()
+    await expect(two.getByText('Ready for review')).toBeVisible()
+  },
+}
+
+const LONG = 'Máy trạm phòng kế toán của Nguyễn Thị Hồng Hạnh tại Thành phố Hồ Chí Minh'
+const UNBROKEN = 'server/khach_hang_doanh_nghiep_va_ca_nhan_thong_bao_nhac_thanh_toan_truoc_ngay_den_han_ba_ngay_kiem_thu_tich_hop.test.ts'
+const TITLE = 'Gửi một email nhắc thanh toán cho từng khách hàng trước ngày đến hạn ba ngày, kể cả khách hàng có nhiều hóa đơn trong cùng một tuần'
+const STATUSES = ['passed', 'failed', 'timed_out', 'not_run'] as const
+const long = { ...THERE, machineName: LONG, accountMachineName: 'may-tram-ke-toan-truong-chi-nhanh-thanh-pho-ho-chi-minh-so-hai' }
+
+export const WorstCase: Story = {
+  ...scene({
+    stage: 'review', reviews: [review(1, 'changes_requested')],
+    attempts: [
+      attempt(1, 'done', { review: 'rvw-1', target: long, title: TITLE }),
+      attempt(2, 'done', {
+        target: long, title: TITLE, builtOn: { attempt: 1, how: 'summary' }, feedback: [{ attempt: 1, note: `Hóa đơn đã trả sáng nay vẫn nhận email.\n\nXem lại ${UNBROKEN} và thêm kiểm thử cho hóa đơn đã trả và hóa đơn đã hủy.`, unmet: [TITLE, UNBROKEN] }],
+        evidence: evidence({
+          files: Array.from({ length: 130 }, (_, i) => ({ path: `${i}/${UNBROKEN}`, change: 'modified' as const, added: 97, removed: 41 })),
+          checks: Array.from({ length: 10 }, (_, i) => check(i % 3 ? `Kiểm thử tích hợp cho dịch vụ nhắc thanh toán ${i}` : `${UNBROKEN}-${i}`, STATUSES[i % 4]!, { log: `${UNBROKEN} `.repeat(30), ...(i % 4 === 3 && { reason: `${LONG} không khởi động được môi trường cách ly.` }) })),
+        }),
+      }),
+    ],
+    steps: { 'run-2': { steps: [`Wrote ${UNBROKEN}`], end: `${TITLE}\n\n\`${UNBROKEN}\`` } },
+  }),
+  play: async ({ canvasElement }) => {
+    const two = await card(canvasElement, 2)
+    await expect(two.getByText('130 files changed')).toBeVisible()
+    await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(document.documentElement.clientWidth)
+  },
+}
+export const WorstCaseOnAPhone: Story = phone('worst-case')

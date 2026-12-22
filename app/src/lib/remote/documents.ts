@@ -67,6 +67,7 @@ export type SaverOptions = {
   now?: () => number
 }
 
+export const stillChecking = () => Object.assign(new Error('Legan is still checking for changes from before this page opened, so nothing was sent. Try again in a moment.'), { code: 'still_checking' })
 const COLLECTION = 'documents'
 const textOf = (input: SaveInput): Data => ('slides' in input ? { slides: input.slides } : { body: input.body })
 const intentOf = ({ requestId, baseRev, newVersion, ...content }: SaveInput): Content => content
@@ -576,7 +577,7 @@ export function createSaver({
     if (client.held(COLLECTION, id) || client.typing(COLLECTION, id) || touched.has(id)) return null
     const limit = pause(checkWithin)
     const late = limit.promise.then(() => {
-      throw Object.assign(new Error('Legan is still checking for unsaved text in this document, so nothing was sent. Try again in a moment.'), { code: 'drafts_unchecked' })
+      throw stillChecking()
     })
     return Promise.race([draftsWait, late]).finally(() => limit.cancel())
   }

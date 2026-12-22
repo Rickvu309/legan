@@ -1,4 +1,4 @@
-import type { Block, Blueprint, Requirement, SpecRevision, SpecRevisionContent } from '../../../../shared/index.ts'
+import type { Block, Blueprint, Requirement, SpecRevision, SpecRevisionContent, WorkAttempt, WorkCheck, WorkOrder, WorkReview } from '../../../../shared/index.ts'
 import { markOf } from './kit/spec.ts'
 
 const PROJECT = 'invoices'
@@ -53,7 +53,44 @@ const blueprint = (n: number, spec: Pick<Blueprint, 'title' | 'body' | 'requirem
   id: `bpr-${n}`, key: `BP-${n}`, project: PROJECT, ...spec, revision: revisionNow, revisionMark: markOf(spec), approved: { revision: revisionNow, at: at(day, '04:00'), by: ME, requirements: pins }, createdAt: at(day - 1), updatedAt: at(day),
 })
 
+const ORDER_BODY = [
+  text('w1', 'p', 'Add the hourly job that picks invoices due in three days and sends one email for each.'),
+  text('w2', 'li', 'Write the reminder row before the email is sent.'),
+  text('w3', 'li', 'Use the email template that finance approved in December.'),
+]
+
+const order = (n: number, title: string, kept: Partial<WorkOrder> = {}): WorkOrder => ({
+  id: `wor-${n}`, key: `WO-${n}`, project: PROJECT, title, body: ORDER_BODY, outOfScope: 'The page where finance turns reminders off.', criteria: REMINDER_CRITERIA.slice(0, 2), ready: true, repository: 'github.com/kestrel/client-portal', target: null,
+  pins: { blueprint: { id: 'bpr-1', revision: 2 }, requirements: [{ id: 'rqm-1', revision: 2 }], at: at(10) }, stage: 'ready', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null, createdAt: at(10), updatedAt: at(10), ...kept,
+})
+
+const check = (name: string, status: WorkCheck['status'], durationMs: number, log: string | null = null): WorkCheck => ({ name, command: `npm run ${name.toLowerCase()}`, status, exitCode: status === 'passed' ? 0 : 1, durationMs, log })
+
+const LISTED = { checks: [{ name: 'Types', command: 'npm run types' }, { name: 'Tests', command: 'npm run tests' }, { name: 'Lint', command: 'npm run lint' }] }
+const NOT_REDACTED = { redacted: false }
+
+const reminders = order(1, 'Send one reminder three days before the due date', { stage: 'changes_requested', attempts: 1, latestAttempt: 'wor-1:1' })
+
+const firstAttempt: WorkAttempt = {
+  id: 'wor-1:1', order: reminders.id, project: PROJECT, n: 1, run: 'run-wor-1-1', session: 'wo-wor-1', state: 'done', title: reminders.title, outOfScope: reminders.outOfScope, criteria: reminders.criteria, pins: reminders.pins!, repository: reminders.repository!,
+  target: { machine: 'studio', machineName: 'Studio Mac', account: 'claude', accountLabel: 'm…v@kestrel.example', accountMachine: 'studio', accountMachineName: 'Studio Mac', agent: 'claude', model: null }, feedback: [], builtOn: null, ...LISTED,
+  evidence: {
+    repository: reminders.repository!, base: '4f1c9d2aa01', head: 'c70d2e94b1f', branch: 'legan/wo-1-attempt-1', patch: null, patchTruncated: false, ...NOT_REDACTED,
+    files: [{ path: 'server/jobs/invoiceReminders.ts', change: 'added', added: 88, removed: 0 }, { path: 'server/jobs/invoiceReminders.test.ts', change: 'added', added: 51, removed: 0 }, { path: 'server/schedule.ts', change: 'modified', added: 7, removed: 1 }],
+    checks: [check('Types', 'passed', 9000), check('Tests', 'passed', 48_000), check('Lint', 'failed', 4000, 'server/jobs/invoiceReminders.ts:2:10  error  ‘retry’ is never used\n\n1 problem')],
+  },
+  summary: 'Added an hourly job that emails a client three days before an invoice is due. Reminders are claimed in a new table, so a second run sends nothing.', error: null, reason: null, review: 'rvw-1', startedAt: at(11, '02:10'), endedAt: at(11, '02:24'),
+}
+
+const firstReview: WorkReview = {
+  id: 'rvw-1', order: reminders.id, attempt: firstAttempt.id, n: 1, decision: 'changes_requested', findings: ['defect'], note: 'An invoice paid this morning still got the email. Filter on the status, and add a test for it.',
+  criteria: [{ id: 'c1', verdict: 'met' }, { id: 'c2', verdict: 'unmet' }], unproved: [], proposal: null, guidance: null, at: at(11, '02:40'), by: ME,
+}
+
 export const data = () => ({
+  workOrders: [reminders, order(2, 'Let finance turn reminders off for one client')],
+  workAttempts: [firstAttempt],
+  workReviews: [firstReview],
   requirements: [
     requirement(1, REMIND, [6, 9], { revision: 2, revisionMark: markOf(REMIND) }),
     requirement(2, LATE_NOW, [7, 12], { revision: 1, revisionMark: markOf(LATE) }),

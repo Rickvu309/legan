@@ -259,7 +259,7 @@ export function UpdatesTab({ kind, target, record, compose }: UpdatesTabProps) {
         ) : (
           <>
             <BulletEditor key={u.lines[0]!.id} lines={u.lines} autoFocus={!!compose} placeholder={`Write ${kind === 'project' ? 'a project' : 'an initiative'} update…`} onChange={lines => setU({ ...u, lines })} />
-            {pct != null && <div className="ws-since"><span>Progress since {whenText(prev?.date, { day: true }) || record.start || 'the start'}</span><b>{prev?.pct ?? 0}% → {pct}%</b></div>}
+            {pct != null && <div className="ws-since"><span>Progress since {whenText(prev?.date, { day: true, mid: true }) || record.start || 'the start'}</span><b>{prev?.pct ?? 0}% → {pct}%</b></div>}
             {u.links.length > 0 && <div className="ws-upd-chips">{u.links.map(l => <LinkChip key={l.type + l.id} link={l} onRemove={() => setU({ ...u, links: u.links.filter(x => x !== l) })} />)}</div>}
           </>
         )}

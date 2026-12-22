@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { WorkFailure, WorkProxy } from '../../../../shared/index.ts'
 import { HttpError, newId, type AccountId, type Env, type MachineId, type RunId, type Tx } from '../../platform/index.ts'
 import type { AccountNow } from './accounts.ts'
+import { LEGAN } from './availability.ts'
 import { freshness } from './freshness.ts'
 import type { Part, PartContext } from './parts.ts'
 
@@ -141,7 +142,7 @@ export function createGrants({ platform, requireMachine }: PartContext, accountN
       if (found.refusal) return found.refusal
       const here = row.caller_id === row.holder_id
       if (here !== (body.address === null)) return unknown()
-      if (!here && !found.holder.proxy) return refusal('proxy_off', `The proxy is off on ${found.holder.name}. Run legan proxy on there, then run the work order again.`)
+      if (!here && !found.holder.proxy) return refusal('proxy_off', `The proxy is off on ${found.holder.name}. Run ${LEGAN} proxy on there, then run the work order again.`)
       await tx.query('update machines_grants set opened_at = $2, caller_address = $3 where id = $1', [row.id, now, body.address])
       return { value: { proof: row.proof, address: here ? null : found.holder.proxy, computer: found.holder.name } }
     })
@@ -198,7 +199,7 @@ export function createGrants({ platform, requireMachine }: PartContext, accountN
       const found = await standing(tx, parties, 'issue')
       if (found.refusal) return found.refusal
       const here = callerId === account.machine
-      if (!here && !found.holder.proxy) return refusal('proxy_off', `The proxy is off on ${found.holder.name}. Run legan proxy on there, then run the work order again.`)
+      if (!here && !found.holder.proxy) return refusal('proxy_off', `The proxy is off on ${found.holder.name}. Run ${LEGAN} proxy on there, then run the work order again.`)
       await tx.query("update machines_grants set ended_at = $2, ended_reason = 'replaced' where run_id = $1 and ended_at is null", [run, now])
       await tx.query('delete from machines_grants where account_id = $1 and issued_at < $2', [owner, new Date(now.getTime() - KEEP_MS)])
       const token = `lgg_${secret()}`

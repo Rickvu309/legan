@@ -74,7 +74,7 @@ click option ~Inbox failure check
 press ContextMenu
 click menuitem ~Snooze
 click menuitem Tomorrow
-see Snoozed until Tomorrow
+see Snoozed until tomorrow
 server inbox has "snoozed":"20
 see-no Inbox failure check
 reload

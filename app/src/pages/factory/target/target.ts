@@ -1,0 +1,201 @@
+import type { AgentAccount, AgentId, Computer, WorkBlock, WorkOrder, WorkTargets } from '../../../../../shared/index.ts'
+import { AGENTS, modelsOf, modelShortName, recordAgents } from '../../../lib/agent/computer.ts'
+import { leganCommand } from '../../../lib/agent/fixes.ts'
+import { whenText } from '../../../lib/when.ts'
+import { repositoryName } from '../kit/repository.ts'
+
+type ComputerReason = 'windows' | 'machine_offline' | 'machine_paused' | 'machine_revoked' | 'runner_outdated' | 'repo_missing' | 'repo_unclean' | 'repo_unsupported' | 'repo_problem' | 'sandbox_unavailable'
+
+type AccountReason =
+  | 'account_signed_out' | 'account_expired' | 'account_changed' | 'account_disconnected' | 'account_unknown' | 'account_removed' | 'account_paused'
+  | 'account_windows' | 'account_sandbox' | 'agent_missing' | 'agent_outdated' | 'proxy_off' | 'proxy_unreachable' | 'proxy_version' | 'proxy_busy' | 'grant_refused'
+
+type ChoiceReason = 'unchecked' | 'no_repository' | 'no_computers' | 'no_usable_computer' | 'no_accounts' | 'no_usable_account' | 'nothing_chosen' | 'computer_not_chosen' | 'account_not_chosen'
+
+export type TargetReason = ComputerReason | AccountReason | ChoiceReason
+
+export type FixAction = 'connect' | 'add_computer' | 'open_computers' | 'choose_computer' | 'choose_account' | 'retry'
+
+export type Fix = { text: string; command?: string; action?: { does: FixAction; label: string } }
+
+export type Blocked = { reason: TargetReason; says: string; short: string; fix: Fix }
+
+export type TargetNames = {
+  computer: string
+  accountComputer: string
+  agent: AgentId
+  repository: string
+  os?: string | undefined
+  seen?: string | null | undefined
+  detail?: string | undefined
+  count?: number | undefined
+}
+
+export type Choice = { machine: string | null; account: string | null; model: string | null }
+
+export type Facts = { computers: readonly Computer[]; accounts: readonly AgentAccount[]; answer: WorkTargets | null; failed: boolean }
+
+export type ComputerOption = { computer: Computer; blocked: Blocked | null; warning: string | null }
+
+export type AccountOption = { account: AgentAccount; computer: Computer | null; blocked: Blocked | null; warning: string | null }
+
+export type TargetState = {
+  computer: ComputerOption | null
+  account: AccountOption | null
+  blocked: Blocked | null
+  sends: string | null
+  online: string | null
+  warning: string | null
+}
+
+export const STAYS = 'Legan won’t switch to another computer or account by itself.'
+
+const agentName = (n: TargetNames) => AGENTS[n.agent].label
+const wake = (name: string): Fix => ({ text: `Turn on ${name} and check that it’s connected to the internet.` })
+const signIn = (n: TargetNames): Fix => ({ text: `Sign in on ${n.accountComputer} with this command.`, command: leganCommand(`account login ${n.agent}`, n.os) })
+const sandbox = (name: string): Fix => ({ text: `The page of ${name} in Settings has the steps.`, action: { does: 'open_computers', label: 'How to fix' } })
+
+const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: string; fix: Fix }> = {
+  windows: n => ({ says: `${n.computer} runs Windows, and builds need macOS or Linux.`, short: 'Runs Windows, and builds need macOS or Linux.', fix: { text: 'Choose a Mac or a Linux computer.' } }),
+  machine_offline: n => ({ says: `${n.computer} ${n.seen ? `has been offline since ${whenText(n.seen, { mid: true })}` : 'is offline'}.`, short: n.seen ? `Offline since ${whenText(n.seen, { mid: true })}.` : 'Offline.', fix: wake(n.computer) }),
+  machine_paused: n => ({ says: `${n.computer} is paused, so it takes no new work.`, short: 'Paused, so it takes no new work.', fix: { text: 'Resume it in Settings.', action: { does: 'open_computers', label: 'Open Computers' } } }),
+  machine_revoked: n => ({ says: `${n.computer} was removed from Legan.`, short: 'Removed from Legan.', fix: { text: 'Choose another computer, or add it again.', action: { does: 'add_computer', label: 'Add computer' } } }),
+  repo_missing: n => ({ says: `${n.computer} doesn’t have ${n.repository} added.`, short: `Doesn’t have ${n.repository} added.`, fix: { text: `Legan can’t add it from here. On ${n.computer}, run this in the repository’s folder.`, command: leganCommand('repo add .') } }),
+  repo_unclean: n => ({ says: `${n.repository} on ${n.computer} has changes that aren’t committed.`, short: `${n.repository} has changes that aren’t committed.`, fix: { text: `Commit them on ${n.computer}, then build again.` } }),
+  repo_unsupported: n => ({ says: `${n.repository} on ${n.computer} isn’t a repository Legan can build.`, short: `${n.repository} isn’t a repository Legan can build.`, fix: { text: n.detail ?? `Run this on ${n.computer} to see why.`, ...(!n.detail && { command: leganCommand('repo list') }) } }),
+  repo_problem: n => ({ says: `${n.repository} on ${n.computer} can’t be used. ${n.detail ?? ''}`.trim(), short: `${n.repository} can’t be used. ${n.detail ?? ''}`.trim(), fix: { text: `Fix it on ${n.computer}, then run this in the repository’s folder.`, command: leganCommand('repo add .') } }),
+  sandbox_unavailable: n => ({ says: `${n.computer} can’t start its sandbox, and Legan never runs Codex without one.`, short: 'Can’t start its sandbox, and Legan never runs Codex without one.', fix: sandbox(n.computer) }),
+  account_signed_out: n => ({ says: `${agentName(n)} is signed out on ${n.accountComputer}.`, fix: signIn(n) }),
+  account_expired: n => ({ says: `The ${agentName(n)} sign-in on ${n.accountComputer} has expired.`, fix: signIn(n) }),
+  account_changed: n => ({ says: `A different person signed in to ${agentName(n)} on ${n.accountComputer}.`, fix: { text: 'Connect it again if builds may use the new sign-in.', action: { does: 'connect', label: 'Connect again' } } }),
+  account_disconnected: n => ({ says: `${agentName(n)} on ${n.accountComputer} isn’t connected to Legan.`, fix: { text: 'Connect it to use it for builds.', action: { does: 'connect', label: 'Connect account' } } }),
+  account_unknown: n => ({ says: `${n.accountComputer} is offline, so Legan can’t check its ${agentName(n)} sign-in.`, fix: wake(n.accountComputer) }),
+  account_removed: () => ({ says: 'The account you chose is no longer in Legan.', fix: { text: 'Choose another account.', action: { does: 'choose_account', label: 'Choose account' } } }),
+  proxy_version: n => ({ says: `${n.computer} and ${n.accountComputer} have different versions of Legan.`, fix: { text: 'Update the older one, then build again.', action: { does: 'open_computers', label: 'Open Computers' } } }),
+  proxy_busy: n => ({ says: `${n.accountComputer} is running another build with this account.`, fix: { text: 'Wait for it, then build again.' } }),
+  account_paused: n => ({ says: `${n.accountComputer} is paused, so builds can’t use its ${agentName(n)} account.`, fix: { text: 'Resume it in Settings.', action: { does: 'open_computers', label: 'Open Computers' } } }),
+  account_windows: n => ({ says: `${n.accountComputer} runs Windows, so builds can’t use its ${agentName(n)} account.`, fix: { text: 'Sign in on a Mac or a Linux computer.' } }),
+  account_sandbox: n => ({ says: `${n.accountComputer} can’t start its sandbox, so builds can’t use its ${agentName(n)} account.`, fix: sandbox(n.accountComputer) }),
+  proxy_off: n => ({ says: `The proxy on ${n.accountComputer} is off, so only builds on ${n.accountComputer} can use this account.`, fix: { text: `Turn it on with this command on ${n.accountComputer}.`, command: leganCommand('proxy on') } }),
+  proxy_unreachable: n => ({ says: `${n.computer} couldn’t reach ${n.accountComputer} over Tailscale.`, fix: { text: `Check that both are connected. Run this on ${n.computer}.`, command: 'tailscale status' } }),
+  grant_refused: n => ({ says: `${n.accountComputer} refused the build because its one-time permission was used or ran out.`, fix: { text: 'Build again. Legan makes a new permission each time.' } }),
+  runner_outdated: n => ({ says: `${n.computer} has an older Legan that can’t build yet.`, short: 'Has an older Legan that can’t build yet.', fix: { text: 'It updates by itself when it isn’t working. Or run the command again.', action: { does: 'open_computers', label: 'Open Computers' } } }),
+  agent_missing: n => ({ says: `${agentName(n)} isn’t installed on ${n.accountComputer}.`, fix: { text: `Install it on ${n.accountComputer} with this command.`, command: AGENTS[n.agent].install } }),
+  agent_outdated: n => ({ says: `${agentName(n)} on ${n.accountComputer} is too old to build.`, fix: { text: `Update it on ${n.accountComputer} with this command.`, command: `${AGENTS[n.agent].install}@latest` } }),
+  unchecked: () => ({ says: 'Legan couldn’t check your computers.', fix: { text: 'Check your connection, then try again.', action: { does: 'retry', label: 'Try again' } } }),
+  no_repository: () => ({ says: 'This work order has no repository.', fix: { text: 'Choose the one the agent should change, under Properties.' } }),
+  no_computers: () => ({ says: 'You haven’t added a computer yet.', fix: { text: 'Builds run on a Mac or a Linux computer you own.', action: { does: 'add_computer', label: 'Add computer' } } }),
+  no_usable_computer: n => ({ says: n.count === 1 ? 'Your computer can’t build this yet.' : `None of your ${n.count} computers can build this yet.`, fix: { text: 'Each one says what to do.', action: { does: 'choose_computer', label: 'See why' } } }),
+  no_accounts: () => ({ says: 'No Claude Code or Codex account is connected yet.', fix: { text: 'Sign in on one of your computers with this command.', command: leganCommand('account login claude') } }),
+  no_usable_account: () => ({ says: 'None of your accounts can be used yet.', fix: { text: 'Each one says what to do.', action: { does: 'choose_account', label: 'See why' } } }),
+  nothing_chosen: () => ({ says: 'Build needs a computer and an account.', fix: { text: '' } }),
+  computer_not_chosen: () => ({ says: 'Build needs a computer.', fix: { text: '' } }),
+  account_not_chosen: () => ({ says: 'Build needs an account.', fix: { text: '' } }),
+}
+
+const NAMELESS: TargetNames = { computer: 'The computer you chose', accountComputer: 'The account’s computer', agent: 'claude', repository: 'The repository' }
+
+export const explain = (reason: TargetReason, names: Partial<TargetNames> = {}): Blocked => {
+  const { says, short = says, fix } = WORDS[reason]({ ...NAMELESS, ...names })
+  return { reason, says, short, fix }
+}
+
+const ON_COMPUTER: Partial<Record<WorkBlock['reason'], TargetReason>> = { machine_unsupported: 'windows' }
+const ON_ACCOUNT: Partial<Record<WorkBlock['reason'], TargetReason>> = {
+  machine_unsupported: 'account_windows', machine_offline: 'account_unknown', machine_paused: 'account_paused', machine_revoked: 'account_removed', sandbox_unavailable: 'account_sandbox',
+}
+
+const known = (reason: string): reason is TargetReason => Object.hasOwn(WORDS, reason)
+
+export function explainBlock({ reason, about, text, detail }: WorkBlock, names: Partial<TargetNames>): Blocked {
+  const shown = (about === 'computer' ? ON_COMPUTER : ON_ACCOUNT)[reason] ?? (reason === 'repo_missing' && detail ? 'repo_problem' : reason)
+  if (known(shown)) return explain(shown, { ...names, detail })
+  return { reason: 'unchecked', says: text, short: text, fix: { text: '' } }
+}
+
+const planName = (plan: string | null): string => (plan ? plan.charAt(0).toUpperCase() + plan.slice(1) : '')
+
+export const accountName = (a: Pick<AgentAccount, 'agent' | 'plan'>): string => [AGENTS[a.agent].label, planName(a.plan)].filter(Boolean).join(' ')
+
+const usableFirst = <T extends { blocked: Blocked | null }>(list: T[]) => [...list.filter(x => !x.blocked), ...list.filter(x => x.blocked)]
+
+export function computerOptions({ computers, answer }: Facts, repository: string | null): ComputerOption[] {
+  return usableFirst(computers.map(computer => {
+    const found = answer?.computers.find(c => c.id === computer.id)
+    const names = { computer: computer.name, repository: repository ? repositoryName(repository) : 'The repository', os: computer.os, seen: computer.lastSeenAt }
+    return { computer, blocked: found?.block ? explainBlock(found.block, names) : null, warning: found?.warning ?? null }
+  }))
+}
+
+export function accountOptions({ computers, accounts, answer }: Facts, machine: string | null): AccountOption[] {
+  const builder = computers.find(c => c.id === machine)
+  const chosen = answer?.computers.find(c => c.id === machine)
+  const options = accounts.map(account => {
+    const computer = computers.find(c => c.id === account.machine) ?? null
+    if (!computer) return { account, computer, blocked: explain('account_removed'), warning: null }
+    const names = { accountComputer: computer.name, ...(builder && { computer: builder.name }), agent: account.agent, os: computer.os, seen: computer.lastSeenAt }
+    const home = answer?.computers.find(c => c.id === computer.id)
+    const alone = answer?.accounts[account.id]
+    const found = chosen && !chosen.block ? chosen.accounts[account.id] : alone
+    const stranded = !builder && !found?.block && !!home?.block && !computer.proxy
+    return { account, computer, blocked: stranded ? explain('proxy_off', names) : found?.block ? explainBlock(found.block, names) : null, warning: found?.warning ?? null }
+  })
+  return usableFirst(options.sort((a, b) => Number(b.account.machine === machine) - Number(a.account.machine === machine)))
+}
+
+const sendsTo = (computer: Computer, home: Computer | null): string | null => home && home.id !== computer.id
+  ? `The prompt and a copy of the files go from ${computer.name} to ${home.name} over Tailscale, because the account is there.` : null
+
+function onlineChecks(computer: Computer, repository: string | null): string | null {
+  const names = (computer.repos?.find(r => r.key === repository)?.checks ?? []).filter(check => check.online).map(check => check.name)
+  if (!names.length) return null
+  return names.length === 1 ? `The check ${names[0]} uses the internet.` : `${names.length} checks use the internet: ${names.join(', ')}.`
+}
+
+function whatBlocks(facts: Facts, repository: string | null, choice: Choice, computers: ComputerOption[], accounts: AccountOption[]): Blocked | null {
+  const computer = computers.find(c => c.computer.id === choice.machine)
+  const account = accounts.find(a => a.account.id === choice.account)
+  if (!repository) return explain('no_repository')
+  if (facts.failed) return explain('unchecked')
+  if (choice.machine && !computer) return explain('machine_revoked')
+  if (!computers.length) return explain('no_computers')
+  if (computer?.blocked) return computer.blocked
+  if (choice.account && !account) return explain('account_removed')
+  if (account?.blocked) return account.blocked
+  if (computers.every(c => c.blocked)) return explain('no_usable_computer', { count: computers.length })
+  if (!accounts.length) return explain('no_accounts')
+  if (accounts.every(a => a.blocked)) return explain('no_usable_account')
+  if (!computer) return explain(account ? 'computer_not_chosen' : 'nothing_chosen')
+  return account ? null : explain('account_not_chosen')
+}
+
+export function readTarget(facts: Facts, repository: string | null, choice: Choice): TargetState {
+  const computers = computerOptions(facts, repository)
+  const accounts = accountOptions(facts, choice.machine)
+  const computer = computers.find(c => c.computer.id === choice.machine) ?? null
+  const account = accounts.find(a => a.account.id === choice.account) ?? null
+  const blocked = whatBlocks(facts, repository, choice, computers, accounts)
+  return {
+    computer, account, blocked,
+    sends: computer && account && !blocked ? sendsTo(computer.computer, account.computer) : null,
+    online: computer && account && !blocked ? onlineChecks(computer.computer, repository) : null,
+    warning: computer && account && !blocked ? account.warning : null,
+  }
+}
+
+export function onlyTarget(facts: Facts, repository: string | null): WorkOrder['target'] {
+  if (!repository || !facts.answer || facts.failed) return null
+  const [computer, ...computers] = computerOptions(facts, repository).filter(c => !c.blocked)
+  if (!computer || computers.length) return null
+  const [account, ...accounts] = accountOptions(facts, computer.computer.id).filter(a => !a.blocked)
+  return account && !accounts.length ? { machine: computer.computer.id, account: account.account.id, model: null } : null
+}
+
+export type ModelOption = { value: string | null; name: string }
+
+export function modelOptions(option: AccountOption | null): ModelOption[] {
+  if (!option) return []
+  const { agent } = option.account
+  const offered = modelsOf({ agents: recordAgents(option.computer) }, agent).filter(m => m.value !== 'default')
+  return [{ value: null, name: `${AGENTS[agent].label} default` }, ...offered.map(m => ({ value: m.value, name: modelShortName(m.value) ?? m.label }))]
+}

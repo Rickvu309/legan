@@ -1,0 +1,97 @@
+import type { CheckStatus, Criterion, ReviewGap, WorkCheck } from '../../../../../shared/index.ts'
+import { visibleText } from './changes/parse.ts'
+import type { Verdict } from './draft.ts'
+
+export const CHECK: Record<CheckStatus, { word: string; counted: string; icon: string; rank: number }> = {
+  failed: { word: 'Failed', counted: 'failed', icon: 'xCircle', rank: 0 },
+  timed_out: { word: 'Timed out', counted: 'timed out', icon: 'clock', rank: 1 },
+  not_run: { word: 'Not run', counted: 'not run', icon: 'statusBacklog', rank: 2 },
+  passed: { word: 'Passed', counted: 'passed', icon: 'check', rank: 3 },
+}
+
+export const VERDICTS: { id: Verdict; label: string; icon: string }[] = [
+  { id: 'met', label: 'Met', icon: 'check' },
+  { id: 'unmet', label: 'Not met', icon: 'close' },
+  { id: 'unclear', label: 'Unclear', icon: 'help' },
+]
+
+export const plural = (n: number, one: string, many: string): string => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
+
+export const ranked = (checks: readonly WorkCheck[]): WorkCheck[] => checks.toSorted((a, b) => CHECK[a.status].rank - CHECK[b.status].rank)
+
+export const tally = (checks: readonly WorkCheck[]): { status: CheckStatus; words: string }[] => (Object.keys(CHECK) as CheckStatus[]).flatMap(status => {
+  const n = checks.filter(check => check.status === status).length
+  return n ? [{ status, words: `${n} ${CHECK[status].counted}` }] : []
+})
+
+const CHECK_GAP: Record<Exclude<CheckStatus, 'passed'>, string> = { failed: 'failed', timed_out: 'timed out', not_run: 'wasn’t run' }
+
+const NAMED = 5
+const shortName = (path: string): string => (path.length > 120 ? `…${path.slice(-119)}` : path)
+
+export const gapWords = (gap: ReviewGap, criteria: readonly Criterion[]): string => {
+  switch (gap.kind) {
+    case 'redacted': return 'These changes contain what looks like a key, and the pull request would publish it.'
+    case 'evidence': return 'Legan didn’t get the result of this build.'
+    case 'checks': return 'No check ran on this build.'
+    case 'check': return visibleText(`${gap.name} ${CHECK_GAP[gap.status]}.${gap.reason ? ` ${gap.reason}` : ''}`)
+    case 'check_doubt': return visibleText(`${gap.name} passed, but this needs a look. ${gap.reason}`)
+    case 'unseen': return `${gap.files.length === 1 ? 'A changed file has' : `${gap.files.length.toLocaleString('en-US')} changed files have`} no text to show: ${visibleText(gap.files.slice(0, NAMED).map(shortName).join(', '))}${gap.files.length > NAMED ? `, and ${(gap.files.length - NAMED).toLocaleString('en-US')} more` : ''}.`
+    case 'changes': return 'You can’t see all the changes here.'
+    case 'criterion': {
+      const n = criteria.findIndex(item => item.id === gap.id) + 1
+      const which = `criterion${n ? ` ${n}` : ''}`
+      return gap.verdict === null ? `Not judged, ${which}: ${gap.text}` : `You marked ${which} ${gap.verdict === 'unmet' ? 'not met' : 'unclear'}: ${gap.text}`
+    }
+  }
+}
+
+export const evidenceShort = (gaps: readonly ReviewGap[]): string => {
+  const checks = (['failed', 'timed_out', 'not_run'] as const).flatMap(status => {
+    const n = gaps.filter(gap => gap.kind === 'check' && gap.status === status).length
+    return n ? [`${n} ${CHECK[status].counted}`] : []
+  })
+  return [
+    ...(gaps.some(gap => gap.kind === 'redacted') ? ['These changes contain what looks like a key'] : []),
+    ...(gaps.some(gap => gap.kind === 'evidence') ? ['No result of this build'] : []),
+    ...(gaps.some(gap => gap.kind === 'checks') ? ['No check ran'] : []),
+    ...(checks.length ? [`Checks: ${checks.join(', ')}`] : []),
+    ...(gaps.some(gap => gap.kind === 'check_doubt') ? ['A passed check needs a look'] : []),
+    ...gaps.flatMap(gap => (gap.kind === 'unseen' ? [`You can’t see ${gap.files.length === 1 ? visibleText(shortName(gap.files[0]?.split('/').at(-1) ?? '')) : `${gap.files.length.toLocaleString('en-US')} files`} here`] : [])),
+    ...(gaps.some(gap => gap.kind === 'changes') ? ['Not all changes are shown'] : []),
+  ].join('. ')
+}
+
+export const verdictShort = (criteria: readonly Criterion[], verdicts: Readonly<Record<string, Verdict>>): string => {
+  const count = (verdict: Verdict | undefined) => criteria.filter(item => verdicts[item.id] === verdict).length
+  const [unmet, unclear, left] = [count('unmet'), count('unclear'), count(undefined)]
+  if (!unmet && !unclear && !left) return criteria.length === 1 ? 'The criterion is met' : `All ${criteria.length} criteria met`
+  return [...(unmet ? [`${unmet} not met`] : []), ...(unclear ? [`${unclear} unclear`] : []), ...(left ? [`${left} of ${plural(criteria.length, 'criterion', 'criteria')} left to judge`] : [])].join(', ')
+}
+
+export const duration = (ms: number | null): string => {
+  if (ms === null) return ''
+  if (ms < 10_000) return `${(ms / 1000).toFixed(1)} s`
+  if (ms < 60_000) return `${Math.round(ms / 1000)} s`
+  const minutes = Math.floor(ms / 60_000)
+  const seconds = Math.floor((ms - minutes * 60_000) / 1000)
+  return seconds ? `${minutes} min ${seconds} s` : `${minutes} min`
+}
+
+export const resultOf = ({ status, exitCode, durationMs }: WorkCheck): string => {
+  const time = duration(durationMs)
+  if (status === 'timed_out') return time ? `Timed out after ${time}` : 'Timed out'
+  return [CHECK[status].word, ...(status === 'failed' && exitCode !== null ? [`exit code ${exitCode}`] : []), ...(time && status !== 'not_run' ? [time] : [])].join(', ')
+}
+
+export const plainText = (markdown: string): string => markdown
+  .replaceAll('\r\n', '\n').split('\n').map(line => line.replace(/^#{1,6} +/, '').replace(/^( {0,8})[*+] +/, '$1- ')).join('\n')
+  .replaceAll(/\*\*|`/g, '').replace(/\n{2,}/g, '\n').trim()
+
+export const tookText = (startedAt: string, endedAt: string | null): string | null => {
+  const ms = endedAt ? Date.parse(endedAt) - Date.parse(startedAt) : NaN
+  if (!(ms >= 0)) return null
+  return ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000).toLocaleString('en-US')} min`
+}
+
+export const REMOVE_KEY = 'These changes contain what looks like a key. Remove it, and read it from the environment instead.'
