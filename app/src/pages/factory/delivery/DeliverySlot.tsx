@@ -42,7 +42,7 @@ function Failure({ delivery, attempt, onBuildAgain }: { delivery: WorkDelivery; 
       {(command || link || build) && (
         <div className="fac-callout-acts">
           {command && <Button size="sm" icon="copy" aria-label={`Copy command: ${command}`} onClick={() => copyWithToast(command, 'Command copied')}><code className="dlv-command">{command}</code></Button>}
-          {link && <Button size="sm" icon="asOpenOut" href={link.href} target="_blank" rel="noreferrer">{link.label}</Button>}
+          {link && <Button size="sm" icon="openOut" href={link.href} target="_blank" rel="noreferrer">{link.label}</Button>}
           {build && <Button size="sm" onClick={build}>Build again</Button>}
         </div>
       )}

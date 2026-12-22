@@ -65,7 +65,7 @@ export function useDelivery(order: WorkOrder, attempts: readonly WorkAttempt[], 
   if (order.stage === 'delivered') {
     const { pullRequest, endedAt } = delivery ?? {}
     return {
-      primary: pullRequest && <Button icon="asOpenOut" href={pullRequest.url} target="_blank" rel="noreferrer">Open pull request</Button>,
+      primary: pullRequest && <Button icon="openOut" href={pullRequest.url} target="_blank" rel="noreferrer">Open pull request</Button>,
       note: endedAt ? `Delivered ${time(whenText(endedAt))}` : null,
     }
   }

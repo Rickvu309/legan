@@ -9,7 +9,7 @@ a.dlv-title:hover { text-decoration: underline; }
 .dlv-state { flex: none; font: var(--type-caption); color: var(--muted); }
 .dlv-more { margin-top: var(--space-2); font: var(--type-caption); color: var(--caption); text-wrap: pretty; }
 .dlv-says { margin: var(--space-2) 0 0 calc(-1 * var(--space-2)); }
-.dlv-text { max-height: 420px; margin: var(--space-1) 0 var(--space-2) var(--space-2); padding: var(--space-3); overflow: auto; overscroll-behavior: contain; border-radius: var(--r-item); background: var(--panel); font: var(--type-body); font-size: var(--text-sm); color: var(--body); white-space: pre-wrap; overflow-wrap: anywhere; }
+.dlv-text { max-height: 420px; margin: var(--space-1) 0 var(--space-2) var(--space-2); padding: var(--space-3); overflow: auto; overscroll-behavior: contain; border-radius: var(--r-item); background: var(--panel); font-family: var(--font-sans); font-size: var(--text-sm); line-height: 1.6; color: var(--body); white-space: pre-wrap; overflow-wrap: anywhere; }
 .dlv-failed { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2); font-size: var(--text-sm); color: var(--error-text); }
 .dlv-command { font-family: var(--font-mono); }
 .dlv-check { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
