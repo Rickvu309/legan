@@ -37,7 +37,11 @@ const line = (text: string): string => inert(cut(text.replace(/\s+/g, ' ').trim(
 const GAP_CHECK = { failed: 'failed', timed_out: 'timed out', not_run: 'wasn’t run' } as const
 const GAP_VERDICT = { unmet: 'Not met', unclear: 'Unclear' } as const
 
-function gapText(gap: ReviewGap): string {
+type PublicGap = Exclude<ReviewGap, { kind: 'redacted' }>
+
+const isPublic = (gap: ReviewGap): gap is PublicGap => gap.kind !== 'redacted'
+
+function gapText(gap: PublicGap): string {
   switch (gap.kind) {
     case 'evidence': return 'The attempt sent no evidence.'
     case 'checks': return 'No checks were run on this attempt.'
@@ -59,8 +63,9 @@ export function pullRequestTitle(order: { key: string; title: string }): string 
 export function pullRequestBody(facts: PullRequestFacts): string {
   const { order, attempt, head, blueprint, requirements, criteria, verdicts, checks, unproved } = facts
   const verdictOf = new Map(verdicts.map(({ id, verdict }) => [id, VERDICT[verdict]]))
+  const said = unproved.filter(isPublic)
   const evidence = [
-    ...(unproved.length ? ['## Accepted without proof', unproved.map(gap => `- ${gapText(gap)}`).join('\n')] : []),
+    ...(said.length ? ['## Accepted without proof', said.map(gap => `- ${gapText(gap)}`).join('\n')] : []),
     '## Built from',
     [
       `- Work order \`${order.key}\`, attempt ${attempt}`,

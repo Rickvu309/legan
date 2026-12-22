@@ -154,3 +154,18 @@ test('a stopped delivery can be tried again', async () => {
   await t.deliverAs('d2')
   assert.equal((await t.order()).stage, 'delivered')
 })
+
+test('a change that seems to hold a key is delivered only when its review says so, and the public text never points at it', async () => {
+  const redacted = { built: { redacted: true } }
+  const silent = await setupDeliveries(redacted)
+  const { status, body } = await silent.deliver('d1')
+  assert.deepEqual([status, body.error?.code, (await silent.order()).stage], [409, 'not_accepted_redacted', 'accepted'])
+  assert.deepEqual(await silent.desk.claim(), [])
+  assert.equal((await silent.preview()).redacted, true)
+  const named = await setupDeliveries({ ...redacted, unproved: [{ kind: 'redacted' }] })
+  const preview = await named.preview()
+  assert.equal(preview.redacted, true)
+  assert.doesNotMatch(preview.body, /key|secret|without proof/i)
+  assert.equal((await named.deliver('d1')).status, 200)
+  assert.equal((await (await setupDeliveries()).preview()).redacted, false)
+})

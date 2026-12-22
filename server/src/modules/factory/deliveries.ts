@@ -7,7 +7,7 @@ import type { Factory, Lane } from './context.ts'
 import { publicBlocks, pullRequestBody, pullRequestTitle } from './pullRequest.ts'
 import { notFound } from './store.ts'
 
-type Prepared = { attempt: WorkAttempt; review: WorkReview; branch: string; base: string; head: string; title: string; body: string }
+type Prepared = { attempt: WorkAttempt; review: WorkReview; branch: string; base: string; head: string; title: string; body: string; redacted: boolean }
 
 type FactOf = { workReviews: WorkReview; workDeliveries: WorkDelivery }
 
@@ -70,7 +70,7 @@ export function createDeliveries({ requireAccount, platform, records, store, rev
     }
     const [blueprint, requirements, asked] = await Promise.all([traced(pins.blueprint), Promise.all(pins.requirements.map(traced)), documents.markdown(publicBlocks(attempt.body))])
     return {
-      attempt, review, branch: evidence.branch, base: evidence.base, head: evidence.head,
+      attempt, review, redacted: evidence.redacted === true, branch: evidence.branch, base: evidence.base, head: evidence.head,
       title: pullRequestTitle({ key: order.data.key, title: attempt.title }),
       body: pullRequestBody({
         order: { key: order.data.key, asked, outOfScope: attempt.outOfScope }, attempt: attempt.n, head: evidence.head, blueprint, requirements,
@@ -91,6 +91,7 @@ export function createDeliveries({ requireAccount, platform, records, store, rev
 
   const deliver = async (accountId: AccountId, attemptId: string, request: string): Promise<WorkDelivery> => {
     const ready = await prepare(accountId, attemptId)
+    if (ready.redacted && !ready.review.unproved.some(gap => gap.kind === 'redacted')) throw new HttpError(409, 'not_accepted_redacted', `Attempt ${ready.attempt.n} holds what looks like a key, and the review doesn’t say so. Delivering it would publish the key. Review the attempt again first.`)
     return store.once(accountId, `delivery:${request}`, async tx => {
       const order = await orders.lock(tx, accountId, ready.attempt.order)
       const attempt = await attempts.content(accountId, attemptId, tx)
@@ -146,8 +147,8 @@ export function createDeliveries({ requireAccount, platform, records, store, rev
     changed: settle,
     routes(app) {
       app.get('/factory/attempts/:id/pull-request', async c => {
-        const { title, body, branch, head } = await prepare(await requireAccount(c), idOf(c.req.param('id')))
-        return c.json({ pullRequest: { title, body, branch, head } })
+        const { title, body, branch, head, redacted } = await prepare(await requireAccount(c), idOf(c.req.param('id')))
+        return c.json({ pullRequest: { title, body, branch, head, redacted } })
       })
       app.post('/factory/attempts/:id/deliver', async c => {
         const accountId = await requireAccount(c)
