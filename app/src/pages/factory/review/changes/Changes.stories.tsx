@@ -15,7 +15,7 @@ const names = (path: string, before = 'a/' + path, after = 'b/' + path) => `--- 
 
 const sendAt = `${header('src/reminders/sendAt.ts')}index 5b2c1aa..e01f9b2 100644
 ${names('src/reminders/sendAt.ts')}@@ -1,7 +1,9 @@
- import { zoned } from '../time/zoned.ts'
+ import { zoned } from 'portal/time'
  
 -export function sendAt(due: Date) {
 -  return new Date(due.getTime() - 86_400_000)
@@ -243,7 +243,7 @@ export const WholeLine: Story = {
   args: { sample: worst },
   play: async ({ canvasElement }) => {
     await goToFile(canvasElement, 'vendor', /vendor\.min\.js/)
-    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Show whole line, 1,048,576 characters' }))
+    await waitFor(() => userEvent.click(within(canvasElement).getByRole('button', { name: 'Show whole line, 1,048,576 characters' })))
     const dialog = await screen.findByRole('dialog', { name: 'Line 1 of dist/vendor.min.js' })
     await expect(within(dialog).getByRole('region', { name: 'Whole line' }).textContent).toHaveLength(1_048_576)
   },

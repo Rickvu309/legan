@@ -2,6 +2,8 @@ import type { ChangedFile } from '../../../../../../shared/index.ts'
 import type { Patch, PatchFile, PatchHunk } from './parse.ts'
 
 export const LINE_LIMIT = 500
+export const FILE_ROWS = 50_000
+export const ALL_ROWS = 1_000_000
 
 export type ChangeEntry = {
   key: string
@@ -17,6 +19,7 @@ export type ChangeEntry = {
   columns: number
   mixedEndings: boolean
   cut: boolean
+  whole: boolean
 }
 
 type Body = Pick<ChangeEntry, 'shown' | 'notes' | 'hunks' | 'cut'>
@@ -98,6 +101,24 @@ function reported(section: PatchFile): ChangedFile {
   }
 }
 
+type Capped = { hunks: PatchHunk[]; rows: number; hidden: number }
+
+function capped(hunks: PatchHunk[], room: number): Capped {
+  let rows = 0
+  const total = hunks.reduce((sum, hunk) => sum + hunk.lines.length + 1, 0)
+  if (total <= room) return { hunks, rows: total, hidden: 0 }
+  const kept: PatchHunk[] = []
+  for (const hunk of hunks) {
+    if (rows + 1 >= room) break
+    const lines = hunk.lines.length < room - rows ? hunk.lines : hunk.lines.slice(0, room - rows - 1)
+    kept.push(lines === hunk.lines ? hunk : { ...hunk, lines })
+    rows += lines.length + 1
+  }
+  return { hunks: kept, rows, hidden: total - rows }
+}
+
+const count = (n: number) => n.toLocaleString('en-US')
+
 export function buildEntries(files: readonly ChangedFile[], patch: Patch | null): ChangeEntry[] {
   const sections = new Map<string, PatchFile[]>()
   for (const section of patch?.files ?? []) {
@@ -105,25 +126,41 @@ export function buildEntries(files: readonly ChangedFile[], patch: Patch | null)
     if (same) same.push(section)
     else sections.set(section.path, [section])
   }
-  const used = new Map<string, number>()
-  const entry = (file: ChangedFile, unlisted: boolean): ChangeEntry => {
-    const seen = used.get(file.path) ?? 0
-    used.set(file.path, seen + 1)
+  const listed = new Map<string, { file: ChangedFile; times: number }>()
+  for (const file of files) {
+    const known = listed.get(file.path)
+    if (known) known.times++
+    else listed.set(file.path, { file, times: 1 })
+  }
+  let room = ALL_ROWS
+  const entry = (file: ChangedFile, times: number): ChangeEntry => {
     const found = sections.get(file.path) ?? []
     const body: Body = patch ? bodyOf(file, found, patch.cut) : { ...EMPTY, shown: 'waiting', notes: [] }
+    const { hunks, rows, hidden } = capped(body.hunks, Math.min(FILE_ROWS, room))
+    room -= rows
+    const notes = [
+      ...(times ? [] : ['The computer didn’t list this file, but the diff changes it.']),
+      ...(times > 1 ? [`The computer listed this file ${count(times)} times.`] : []),
+      ...(hidden ? [rows ? `Only the first ${count(rows)} rows of this file’s change are shown. ${count(hidden)} more are on the computer.` : `This file’s ${count(hidden)} rows are not shown, because the whole change is too long for this page.`] : []),
+      ...body.notes,
+    ]
+    const unreported = found.some(section => section.binary) && file.added !== null
     return {
-      key: seen ? `${file.path}\n${seen}` : file.path,
+      key: file.path,
       path: file.path,
       from: file.from ?? found.find(section => section.from)?.from ?? null,
       change: file.change,
       added: file.added,
       removed: file.removed,
       ...body,
-      notes: unlisted ? ['The computer didn’t list this file, but the diff changes it.', ...body.notes] : body.notes,
-      ...measure(body.hunks),
+      hunks,
+      shown: !hidden ? body.shown : rows ? 'part' : 'none',
+      notes,
+      ...measure(hunks),
+      whole: body.shown === 'whole' && !hidden && times === 1 && !unreported,
     }
   }
-  const listed = files.map(file => entry(file, false))
-  const extra = [...sections].filter(([path, [section]]) => !used.has(path) && !(section!.cut && !section!.hunks.length))
-  return [...listed, ...extra.map(([, [section]]) => entry(reported(section!), true))]
+  const all = [...listed.values()].map(({ file, times }) => entry(file, times))
+  const extra = [...sections].filter(([path, [section]]) => !listed.has(path) && !(section!.cut && !section!.hunks.length))
+  return [...all, ...extra.map(([, [section]]) => entry(reported(section!), 0))]
 }

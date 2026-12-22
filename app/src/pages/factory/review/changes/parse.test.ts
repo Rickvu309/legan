@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os'
 import { env } from 'node:process'
 import { dirname, join } from 'node:path'
 import type { ChangedFile } from '../../../../../../shared/index.ts'
-import { buildEntries } from './entries.ts'
-import { parsePatch, visibleText, type PatchFile } from './parse.ts'
+import { buildEntries, FILE_ROWS } from './entries.ts'
+import { parsePatch, visibleText, type PatchFile, squeezed } from './parse.ts'
 
 type Repo = { write: (path: string, content: string | Uint8Array) => void; path: (name: string) => string; commit: () => void; diff: (...flags: string[]) => string }
 
@@ -215,4 +215,42 @@ test('random damage never throws', () => {
 test('a truncated patch marks its last file as cut even when the cut falls between lines', () => {
   const { files, cut } = parsePatch(simple('a.txt') + simple('b.txt'), true)
   assert.deepEqual([cut, files.map(file => file.cut)], [true, [false, true]])
+})
+
+test('code pushed away by a long run of spaces is brought back, and a long line is still cut', () => {
+  assert.deepEqual(squeezed(`ok${' '.repeat(300)};evil()`, 500), { parts: ['ok', 300, ';evil()'], more: false })
+  assert.deepEqual(squeezed(`${'\t'.repeat(30)}${'\u00a0'.repeat(40)}x`, 500), { parts: [70, 'x'], more: false })
+  assert.deepEqual(squeezed(`${' '.repeat(12)}return 1${' '.repeat(200)}`, 500).parts.length, 1)
+  assert.equal(squeezed('x'.repeat(600), 500).more, true)
+  assert.deepEqual(squeezed('', 500), { parts: [], more: false })
+  const began = performance.now()
+  squeezed(' '.repeat(2_000_000), 500)
+  squeezed(`${' '.repeat(2_000_000)}x`, 500)
+  assert.ok(performance.now() - began < 1000)
+})
+
+const hunks = (n: number, lines: number) => Array.from({ length: n }, (_, i) => `@@ -${i + 1},0 +${i + 1},${lines} @@\n${'+x\n'.repeat(lines)}`).join('')
+const of = (path: string, body: string) => `diff --git a/${path} b/${path}\nindex 1..2 100644\n--- a/${path}\n+++ b/${path}\n${body}`
+
+test('a file too long to draw shows its start and says what is missing, and empty hunks count as rows', () => {
+  const [long] = buildEntries([{ path: 'long.txt', change: 'modified', added: FILE_ROWS * 2, removed: 0 }], parsePatch(of('long.txt', hunks(1, FILE_ROWS * 2))))
+  assert.deepEqual([long!.lines, long!.shown, long!.whole], [FILE_ROWS - 1, 'part', false])
+  assert.match(long!.notes[0]!, /^Only the first 50,000 rows .* 50,001 more are on the computer\.$/)
+  const [empty] = buildEntries([{ path: 'empty.txt', change: 'modified', added: 0, removed: 0 }], parsePatch(of('empty.txt', hunks(200_000, 0))))
+  assert.ok(empty!.hunks.length <= FILE_ROWS && !empty!.whole)
+})
+
+test('a file listed many times is drawn once, and is not taken as whole', () => {
+  const file = { path: 'a.txt', change: 'modified' as const, added: 1, removed: 0 }
+  const began = performance.now()
+  const entries = buildEntries(Array.from({ length: 10_000 }, () => file), parsePatch(of('a.txt', hunks(1, 1)).repeat(20_000)))
+  assert.ok(performance.now() - began < 5000)
+  assert.deepEqual([entries.length, entries[0]!.whole], [1, false])
+  assert.match(entries[0]!.notes[0]!, /listed this file 10,000 times/)
+})
+
+test('only a file that is listed once and shown to its end is whole', () => {
+  const patch = parsePatch(of('a.txt', hunks(1, 1)) + 'diff --git a/b.sh b/b.sh\nindex 1..2 100644\nBinary files a/b.sh and b/b.sh differ\n')
+  const list = (added: number | null) => buildEntries([{ path: 'a.txt', change: 'modified', added: 1, removed: 0 }, { path: 'b.sh', change: 'modified', added, removed: added }], patch).map(entry => entry.whole)
+  assert.deepEqual([list(null), list(3)], [[true, true], [true, false]])
 })

@@ -18,6 +18,7 @@ export type ChangesState = {
   patch: PatchSource['state']
   retry: (() => void) | null
   cut: boolean
+  whole: boolean
   active: string | null
   request: ChangesRequest | null
   isOpen: (entry: ChangeEntry) => boolean
@@ -56,7 +57,7 @@ export function useChanges({ files, patch: source, truncated }: ChangesInput): C
   const [request, setRequest] = useState<ChangesRequest | null>(null)
 
   const many = entries.length > MANY_FILES
-  const isOpen = useCallback((entry: ChangeEntry) => folds.get(entry.key) ?? !(many || entry.lines > LONG_FILE || entry.change === 'deleted'), [folds, many])
+  const isOpen = useCallback((entry: ChangeEntry) => folds.get(entry.key) ?? !(many || entry.lines + entry.hunks.length > LONG_FILE || entry.change === 'deleted'), [folds, many])
   const toggle = useCallback((key: string) => {
     const entry = entries.find(item => item.key === key)
     if (!entry) return
@@ -76,6 +77,7 @@ export function useChanges({ files, patch: source, truncated }: ChangesInput): C
     patch: source.state === 'ready' && !patch ? 'loading' : source.state,
     retry: source.state === 'failed' ? source.retry : null,
     cut: patch?.cut ?? false,
+    whole: !!patch && !patch.cut && entries.every(entry => entry.whole),
     active, request, isOpen, toggle, setAll, go, setActive,
   }
 }

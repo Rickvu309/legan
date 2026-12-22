@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, 
 import { Button, EmptyState, Icon, useHotkey } from '../../../../design-system/index.ts'
 import { LINE_LIMIT, type ChangeEntry } from './entries.ts'
 import { HUNK_HEAD, CODE_PAD, lastAtOrBefore, layoutChanges, ROW, type EntryLayout } from './layout.ts'
-import { safeEnd, visibleText, type LineKind, type PatchHunk, type PatchLine } from './parse.ts'
+import { safeEnd, squeezed, visibleText, type LineKind, type PatchHunk, type PatchLine } from './parse.ts'
 import { ChangeCounts, FilePath, shortPath, VisibleText, WholeLineDialog, type WholeLine } from './parts.tsx'
 import { LoadingLines, PaneHead, PatchNotice } from './PaneHead.tsx'
 import { useChanges, type ChangesInput } from './useChanges.ts'
@@ -36,13 +36,17 @@ function viewIn(scroller: Element, root: HTMLElement): View {
 }
 
 function CodeText({ text, title, onWhole, children }: { text: string; title: string; onWhole: ShowLine; children?: ReactNode }) {
-  const long = text.length > LINE_LIMIT
+  const { parts, more } = squeezed(text, LINE_LIMIT)
+  const gaps = parts.some(part => typeof part === 'number')
   return (
     <span role="cell" className="diffv-text">
-      <VisibleText text={long ? text.slice(0, safeEnd(text, LINE_LIMIT)) + '…' : text} />
+      {parts.map((part, i) => typeof part === 'number'
+        ? <span key={i} className="fac-cg-hidden-char">{part.toLocaleString('en-US')} spaces</span>
+        : <VisibleText key={i} text={part} />)}
+      {more && '…'}
       {!text && '\u200b'}
       {children}
-      {long && (
+      {(more || gaps) && (
         <Button size="sm" className="fac-cg-whole-open" aria-label={`Show whole line, ${text.length.toLocaleString('en-US')} characters`} onClick={() => onWhole({ title, text })}>
           Show whole line
         </Button>
@@ -104,7 +108,7 @@ function Code({ entry, layout, from, to, onWhole }: { entry: ChangeEntry; layout
   const last = lastAtOrBefore(layout.hunkTops, to)
   const columns = Math.max(entry.columns, ...layout.paths.map(path => Math.min(path.length, LINE_LIMIT)))
   return (
-    <div className="diffv-body fac-cg-code" role="table" tabIndex={0} aria-label={`Changes in ${visibleText(shortPath(entry.path))}`} aria-rowcount={layout.paths.length + entry.hunks.length + entry.lines} style={{ height: layout.code }}>
+    <div className="fac-cg-code" role="table" tabIndex={0} aria-label={`Changes in ${visibleText(shortPath(entry.path))}`} aria-rowcount={layout.paths.length + entry.hunks.length + entry.lines} style={{ height: layout.code }}>
       <div className="fac-cg-sheet" role="presentation" style={{ minWidth: `calc(${columns}ch + 104px)` }}>
         {!!layout.paths.length && from < CODE_PAD + layout.paths.length * ROW && (
           <div role="rowgroup" className="fac-cg-rows fac-cg-path-rows" style={{ top: CODE_PAD }}>
@@ -155,10 +159,12 @@ const File = memo(function File({ id, entry, layout, top, from, to, onToggle, on
 
 export type { PatchSource } from './useChanges.ts'
 
-export type ChangesPaneProps = ChangesInput & { machine: string; branch: string }
+export type ChangesPaneProps = ChangesInput & { machine: string; branch: string; onShown?: (whole: boolean | null) => void }
 
-export function ChangesPane({ machine, branch, ...input }: ChangesPaneProps) {
+export function ChangesPane({ machine, branch, onShown, ...input }: ChangesPaneProps) {
   const state = useChanges(input)
+  const shownWhole = state.patch === 'loading' ? null : state.whole
+  useEffect(() => onShown?.(shownWhole), [onShown, shownWhole])
   const { entries, active, request, isOpen, toggle, go, setActive } = state
   const id = useId()
   const root = useRef<HTMLDivElement>(null)

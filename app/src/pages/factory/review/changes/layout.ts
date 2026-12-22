@@ -53,7 +53,7 @@ export function layoutChanges(entries: readonly ChangeEntry[], isOpen: (entry: C
     const layout = layoutEntry(entry, isOpen(entry), width, narrow)
     tops.push(at)
     at += layout.height + GAP
-    if (layout.open) rows += entry.lines
+    if (layout.open) rows += entry.lines + entry.hunks.length
     return layout
   })
   return { narrow, tops, entries: placed, height: Math.max(0, at - GAP), rows }

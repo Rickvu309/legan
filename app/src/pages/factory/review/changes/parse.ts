@@ -58,6 +58,32 @@ export function visibleParts(text: string): TextPart[] {
 
 export const visibleText = (text: string): string => visibleParts(text).map(part => part.text).join('')
 
+const SPACES = 60
+const isSpace = (code: number) => code === 32 || code === 9 || code === 0xa0 || code === 0x3000 || (code >= 0x2000 && code <= 0x200a) || code === 0x202f || code === 0x205f || code === 0x1680
+
+export function squeezed(text: string, limit: number): { parts: (string | number)[]; more: boolean } {
+  const parts: (string | number)[] = []
+  let from = 0, shown = 0, at = 0
+  while (at < text.length && shown < limit) {
+    let end = at
+    while (end < text.length && isSpace(text.charCodeAt(end))) end++
+    if (end - at >= SPACES && end < text.length) {
+      if (at > from) parts.push(text.slice(from, at))
+      parts.push(end - at)
+      from = end
+      at = end
+      shown += 10
+      continue
+    }
+    const next = Math.min(Math.max(end, at + 1), at + limit - shown)
+    shown += next - at
+    at = next
+  }
+  const last = safeEnd(text, at)
+  if (last > from) parts.push(text.slice(from, last))
+  return { parts, more: last < text.length }
+}
+
 export function safeEnd(text: string, end: number): number {
   if (end >= text.length) return text.length
   const code = text.charCodeAt(end - 1)

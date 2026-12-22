@@ -31,7 +31,7 @@
 .fac-cg-note .ico { color: var(--caption); }
 .fac-cg-note.is-cut { border-top: .5px solid var(--hairline); }
 
-.fac-cg-file .fac-cg-code { container-type: normal; position: relative; padding: 0; overflow-x: auto; overflow-y: hidden; direction: ltr; scrollbar-width: thin; scrollbar-color: var(--control-off) transparent; }
+.fac-cg-file .fac-cg-code { font: 400 12px/20px var(--font-mono); font-variant-ligatures: none; tab-size: 2; container-type: normal; position: relative; padding: 0; overflow-x: auto; overflow-y: hidden; direction: ltr; scrollbar-width: thin; scrollbar-color: var(--control-off) transparent; }
 .fac-cg-sheet { position: relative; height: 100%; }
 .fac-cg-rows { position: absolute; inset-inline-start: 0; min-width: 100%; width: max-content; }
 .fac-cg-rows .diffv-line { height: 20px; grid-template-columns: 44px 44px 16px minmax(max-content, 1fr); }
