@@ -1,19 +1,67 @@
 import { z } from 'zod'
 import { HttpError, type AccountId, type Tx } from '../../platform/index.ts'
-import type { Blueprint, SpecPin } from '../../../../shared/index.ts'
-import { body, recordId, requestId, title } from './content.ts'
+import type { Block, Blueprint, SpecPin } from '../../../../shared/index.ts'
+import { body, criteria, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
+import { markOf } from './revisions.ts'
+import { ORIGIN, notFound, type Draft } from './store.ts'
 
 const links = z.array(recordId).max(50).transform(list => [...new Set(list)])
 const createBody = z.object({ requestId, project: recordId, title, body: body.optional(), requirements: links.optional() })
-const approveBody = z.object({ requestId, rev: z.number().int().min(1) })
+const approveBody = z.object({ requestId, marks: z.record(recordId, z.string().max(64)) })
 
-export function createBlueprints({ requireAccount, platform, store, revisions }: Factory): Lane {
-  const checkLinks = async (tx: Tx, accountId: AccountId, project: string, requirements: readonly string[]) => {
-    for (const id of requirements) {
+const changed = (key: string) => new HttpError(409, 'blueprint_changed', `${key} changed while you were approving. Read it again, then approve.`)
+
+const textIn = (value: unknown): string => (typeof value === 'string' ? value : Array.isArray(value) ? value.map(textIn).join('') : '')
+
+const written = (block: Block): boolean =>
+  !!textIn(['text' in block && block.text, 'rows' in block && block.rows, 'ref' in block && block.ref]).trim()
+
+const idOf = (param: string): string => {
+  const id = recordId.safeParse(param)
+  if (!id.success) throw notFound()
+  return id.data
+}
+
+const samePins = (a: readonly SpecPin[], b: readonly SpecPin[]) => a.length === b.length && a.every((pin, i) => pin.id === b[i]?.id && pin.revision === b[i]?.revision)
+
+export function createBlueprints({ requireAccount, platform, records, store, revisions }: Factory): Lane {
+  const linked = async (tx: Tx, accountId: AccountId, project: string, ids: readonly string[]) => {
+    const found: Draft<'requirements'>[] = []
+    for (const id of ids) {
       const requirement = await store.read(accountId, 'requirements', id, tx)
       if (!requirement || requirement.data.project !== project) throw new HttpError(422, 'requirement_not_found', 'One of the linked requirements is not in this project. Remove the link, then try again.')
+      if (requirement.data.archivedAt) throw new HttpError(422, 'requirement_archived', `${requirement.data.key} is archived. Restore it or remove the link, then try again.`)
+      found.push(requirement)
     }
+    return found
+  }
+
+  const holdEdits = (tx: Tx, accountId: AccountId) => records.mutate(accountId, ORIGIN, [], { tx })
+
+  const approve = async (tx: Tx, accountId: AccountId, id: string, marks: Readonly<Record<string, string>>): Promise<Blueprint> => {
+    await holdEdits(tx, accountId)
+    const { data } = await store.require(accountId, 'blueprints', id, tx)
+    if (marks[id] !== markOf(data)) throw changed(data.key)
+    await store.requireProject(tx, accountId, data.project)
+    if (data.archivedAt) throw new HttpError(422, 'blueprint_archived', `${data.key} is archived. Restore it before you approve it.`)
+    const ids = links.safeParse(data.requirements)
+    if (!ids.success) throw new HttpError(422, 'invalid_links', `The requirements linked to ${data.key} can’t be read. Link them again, then approve.`)
+    if (!ids.data.length) throw new HttpError(422, 'requirement_required', `Link a requirement to ${data.key} first.`)
+    const requirements = await linked(tx, accountId, data.project, ids.data)
+    const text = body.safeParse(data.body ?? [])
+    if (text.success && !text.data.some(written)) throw new HttpError(422, 'body_required', `Write how ${data.key} will be built first.`)
+    const pins: SpecPin[] = []
+    for (const requirement of requirements) {
+      if (marks[requirement.id] !== markOf(requirement.data)) throw changed(requirement.data.key)
+      const listed = criteria.safeParse(requirement.data.criteria ?? [])
+      if (listed.success && !listed.data.length) throw new HttpError(422, 'criteria_required', `${requirement.data.key} has no acceptance criteria yet.`)
+      pins.push({ id: requirement.id, revision: (await revisions.freeze(tx, accountId, 'requirement', requirement.id, { cause: 'approved' })).n })
+    }
+    const revision = await revisions.freeze(tx, accountId, 'blueprint', id, { cause: 'approved', requirements: pins })
+    if (data.approved?.revision === revision.n && samePins(data.approved.requirements, pins)) return { ...data, id }
+    const approved = { revision: revision.n, at: platform.clock.now().toISOString(), by: accountId, requirements: pins }
+    return (await store.patch(tx, accountId, 'blueprints', id, { approved })).data as Blueprint
   }
 
   return {
@@ -23,7 +71,8 @@ export function createBlueprints({ requireAccount, platform, store, revisions }:
         const input = createBody.parse(await c.req.json())
         const blueprint = await store.once(accountId, `blueprint:${input.requestId}`, async tx => {
           const requirements = input.requirements ?? []
-          await checkLinks(tx, accountId, input.project, requirements)
+          await holdEdits(tx, accountId)
+          await linked(tx, accountId, input.project, requirements)
           const { data } = await store.create(tx, accountId, 'blueprint', {
             project: input.project, title: input.title, body: input.body ?? [], requirements, revision: null, revisionMark: null, approved: null,
           })
@@ -34,27 +83,18 @@ export function createBlueprints({ requireAccount, platform, store, revisions }:
 
       app.post('/factory/blueprints/:id/approve', async c => {
         const accountId = await requireAccount(c)
-        const id = c.req.param('id')
+        const id = idOf(c.req.param('id'))
         const input = approveBody.parse(await c.req.json())
-        const blueprint = await store.once(accountId, `approve:${id}:${input.requestId}`, async (tx): Promise<Blueprint> => {
-          const draft = await store.require(accountId, 'blueprints', id, tx)
-          if (draft.rev !== input.rev) throw new HttpError(409, 'blueprint_changed', 'This blueprint changed since you opened it. Read it again, then approve it.')
-          if (!draft.data.requirements.length) throw new HttpError(422, 'requirement_required', 'Link at least one requirement before you approve this blueprint.')
-          await checkLinks(tx, accountId, draft.data.project, draft.data.requirements)
-          const pins: SpecPin[] = []
-          for (const requirement of draft.data.requirements) pins.push({ id: requirement, revision: (await revisions.freeze(tx, accountId, 'requirement', requirement, { cause: 'approved' })).n })
-          const revision = await revisions.freeze(tx, accountId, 'blueprint', id, { cause: 'approved', requirements: pins })
-          const approved = { revision: revision.n, at: platform.clock.now().toISOString(), by: accountId, requirements: pins }
-          return (await store.patch(tx, accountId, 'blueprints', id, { approved })).data as Blueprint
-        })
+        const blueprint = await store.once(accountId, `approve:${id}:${input.requestId}`, tx => approve(tx, accountId, id, input.marks))
         return c.json({ blueprint })
       })
 
       app.get('/factory/revisions/:id/:n', async c => {
         const accountId = await requireAccount(c)
+        const id = idOf(c.req.param('id'))
         const n = Number(c.req.param('n'))
-        const revision = Number.isSafeInteger(n) && n > 0 && n < 1_000_000 ? await revisions.one(accountId, c.req.param('id'), n) : null
-        if (!revision) throw new HttpError(404, 'not_found', 'Nothing is here.')
+        const revision = Number.isSafeInteger(n) && n > 0 && n < 1_000_000 ? await revisions.one(accountId, id, n) : null
+        if (!revision) throw notFound()
         return c.json({ revision })
       })
     },
