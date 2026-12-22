@@ -171,3 +171,69 @@ export const LeganWritesWhileOpen: Story = {
     await expect(shape()).toEqual([['h', 'Summary'], ['p', 'One, longer'], ['p', 'Twxo']])
   },
 }
+
+const SHOPS: Block[] = [{ id: 'shops', type: 'table', rows: [['Shop', 'Growth'], ['Sao Mai', '18%'], ['Bến Lức', '12%']] }]
+const NOTE_ADDED: Block[] = [{ id: 'note', type: 'p', text: 'Checked in May' }, ...SHOPS]
+const REORDERED: Block[] = [{ id: 'note', type: 'p', text: 'Checked in May' }, { id: 'shops', type: 'table', rows: [['Shop', 'Growth'], ['Bến Lức', '12%'], ['Sao Mai', '18%']] }]
+
+function TableArriving() {
+  const [incoming, setIncoming] = useState<Block[]>()
+  return (
+    <div style={{ width: 'min(640px, 90vw)', padding: 40 }}>
+      <Button data-testid="note" onClick={() => setIncoming(NOTE_ADDED)}>Legan adds a note</Button>
+      <Button data-testid="reorder" onClick={() => setIncoming(REORDERED)}>Legan reorders the table</Button>
+      <Editor initial={SHOPS} incoming={incoming} onChange={saved} />
+    </div>
+  )
+}
+
+const linkField = () => screen.findByRole('textbox', { name: 'Link' })
+async function linkOnCell(canvasElement: HTMLElement) {
+  const cell = within(canvasElement).getByRole('textbox', { name: 'Row 2, column 1' })
+  cell.focus()
+  getSelection()!.selectAllChildren(cell)
+  await userEvent.keyboard('{Control>}k{/Control}')
+  await userEvent.type(await linkField(), 'https://example.com/sao-mai')
+}
+
+export const LinkStaysWithItsCell: Story = {
+  name: 'Document editor, a link being typed for a cell never lands on another row',
+  render: () => <TableArriving />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await linkOnCell(canvasElement)
+    c.getByTestId('note').click()
+    await waitFor(() => expect(at(canvasElement, 'note')).toHaveTextContent('Checked in May'))
+    await expect(await linkField()).toHaveValue('https://example.com/sao-mai')
+    c.getByTestId('reorder').click()
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Row 2, column 1' })).toHaveTextContent('Bến Lức'))
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Link' }), 'the link box closes when its table changes').toBeNull())
+    await expect(canvasElement.querySelectorAll('.ed-table a')).toHaveLength(0)
+  },
+}
+
+export const PastedCellsUndoAfterAnArrow: Story = {
+  name: 'Document editor, pasted cells still undo after the cursor moves, and stop after the next change',
+  args: { initial: SHOPS },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const rows = () => { const b = latest()[0]!; return b.type === 'table' ? b.rows : null }
+    const paste = () => {
+      const cell = c.getByRole('textbox', { name: 'Row 2, column 1' })
+      caretAt(cell, 0)
+      const clipboardData = new DataTransfer()
+      clipboardData.setData('text/plain', 'An Phú\t21%\nLong Hải\t9%')
+      cell.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }))
+    }
+    paste()
+    await waitFor(() => expect(rows()).toEqual([['Shop', 'Growth'], ['An Phú', '21%'], ['Long Hải', '9%']]))
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Row 3, column 2' })).toHaveFocus())
+    await userEvent.keyboard('{ArrowLeft}{ArrowUp}{Control>}z{/Control}')
+    await expect(rows()).toEqual([['Shop', 'Growth'], ['Sao Mai', '18%'], ['Bến Lức', '12%']])
+
+    paste()
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Row 3, column 2' })).toHaveFocus())
+    await userEvent.keyboard('!{Control>}z{/Control}')
+    await expect(rows()![1], 'a later change is not thrown away').toEqual(['An Phú', '21%'])
+  },
+}

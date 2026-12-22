@@ -2,7 +2,7 @@ import type { Block, BlockType, TemplateField } from '../../../../../shared/inde
 import { block } from './documentTemplates.ts'
 import { blockRuns, concatRuns, plainRuns, sliceRuns, withRuns, withText } from './richText.ts'
 
-export type DraftBlock = { id: string; type: BlockType; text?: string; html?: string; level?: 1 | 2 | 3; rows?: string[][]; by?: string }
+export type DraftBlock = { id: string; type: BlockType; text?: string; html?: string; level?: 1 | 2 | 3; rows?: string[][]; cellHtml?: (string | null)[][]; by?: string }
 type Texted = DraftBlock & { text: string }
 export type Change = { kind: 'insert' | 'replace' | 'remove'; target?: string; before?: string; after?: string; block: DraftBlock }
 export type DiffLine = { type: 'context' | 'remove' | 'add'; text: string; oldNum?: number; newNum?: number }
@@ -13,7 +13,7 @@ export const cloneBlocks = <B extends DraftBlock>(blocks: B[], freshIds = false)
   ...b, ...(freshIds && { id: block(b.type).id }), ...(b.rows && { rows: b.rows.map(r => [...r]) }),
 }))
 
-const comparable = (blocks: DraftBlock[]) => blocks.map(b => b.type === 'table' ? { type: b.type, rows: b.rows } : { type: b.type, level: b.level, text: b.text, html: b.html })
+const comparable = (blocks: DraftBlock[]) => blocks.map(b => b.type === 'table' ? { type: b.type, rows: b.rows, cellHtml: b.cellHtml } : { type: b.type, level: b.level, text: b.text, html: b.html })
 export const sameBlocks = (a: DraftBlock[], b: DraftBlock[]) => JSON.stringify(comparable(a)) === JSON.stringify(comparable(b))
 
 export function listNumbers(blocks: { type: string }[]) {
