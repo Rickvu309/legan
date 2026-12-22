@@ -1,28 +1,29 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react'
 import type { ClipboardEvent, FormEvent, KeyboardEvent, MouseEvent } from 'react'
 import type { Block, BlockType } from '../../../../../shared/index.ts'
-import { Checkbox, Icon, IconButton, Input, Menu, Popover, StatusIcon, Textarea, copyWithToast } from '../../../design-system/index.ts'
+import { Checkbox, Icon, IconButton, Input, Menu, Popover, StatusIcon, copyWithToast } from '../../../design-system/index.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
 import { uid, useStore } from '../../../lib/store.ts'
 import {
-  ZWSP, blockHtml, blockRuns, concatRuns, hasMark, hasMarkdown, htmlToBlocks, inlineRule, linkAt, markdownToBlocks,
+  ZWSP, blockHtml, blockRuns, concatRuns, hasMark, hasMarkdown, htmlToBlocks, inlineMarkdown, inlineRule, linkAt, markdownToBlocks,
   marksAt, normalizeHref, parseInline, safeHref, setMark, sliceRuns, textOf, toHtml, withRuns, withText,
 } from './richText.ts'
 import { numericColumns } from './docxText.ts'
-import type { MarkKey, Marks, Run } from './richText.ts'
+import type { MarkKey, Marks, PastedBlock, Run, Table } from './richText.ts'
+import { cellAt, cellId, cellRuns, cellsOf, tabbedCells, withBlock, withCell, withColumn, withRow } from './tableCells.ts'
 import { openLink } from './links.ts'
 import { useScrollCue } from './tableScroll.ts'
 import { AskSelection } from './AskSelection.tsx'
 import './editorIcons.ts'
 import './Editor.css'
 
-type EdBlock = { id: string; type: BlockType; text?: string; html?: string; level?: number; done?: boolean; rows?: string[][]; ref?: string; by?: string }
-type Kind = { type: BlockType; level?: number; done?: boolean }
+type EdBlock = { id: string; type: BlockType | 'cell'; text?: string; html?: string; level?: number; done?: boolean; rows?: string[][]; cellHtml?: (string | null)[][]; ref?: string; by?: string }
+type Kind = { type: BlockType | 'cell'; level?: number; done?: boolean }
 type Pos = 'start' | 'end' | number
 type Sel = { start: number; end: number; collapsed: boolean }
 type SlashItem = { id: string; label: string; icon: string; to?: Kind }
 type Slash = { id: string; q: string; i?: number }
-type LinkAt = { id: string; start: number; end: number; href: string; rect: DOMRect }
+type LinkAt = { id: string; text: string; start: number; end: number; href: string; rect: DOMRect }
 type Handlers = {
   input: (b: EdBlock, el: HTMLDivElement, native: InputEvent) => void
   key: (e: KeyboardEvent<HTMLDivElement>, b: EdBlock, el: HTMLDivElement) => void
@@ -180,7 +181,7 @@ const Editable = memo(function Editable({ b, className, ph, hint, label, reg, re
     if (toHtml(parseInline(el.innerHTML)) !== html) el.innerHTML = html ?? ''
   }, [html, plain, b.text])
   return (
-    <div ref={el => { ref.current = el; reg(b.id, el) }} className={'ws-b ' + className} data-ph={ph} data-hint={readOnly ? undefined : hint} data-block={b.id}
+    <div ref={el => { ref.current = el; reg(b.id, el) }} className={'ws-b ' + className} data-ph={ph} data-hint={readOnly ? undefined : hint} data-block={b.type === 'cell' ? undefined : b.id}
       data-changed={changed && outer ? '' : undefined} aria-description={changed ? CHANGED : undefined}
       contentEditable={readOnly ? 'false' : plain ? 'plaintext-only' : 'true'} suppressContentEditableWarning role="textbox"
       aria-multiline={plain ? 'true' : 'false'} aria-label={label} aria-readonly={readOnly || undefined} spellCheck={plain ? false : undefined}
@@ -210,22 +211,36 @@ const CodeBlock = memo(function CodeBlock({ b, reg, readOnly, on, changed }: Cod
   )
 })
 
-type TableBlockProps = { b: EdBlock; on: Handlers; readOnly?: boolean | undefined; changed: boolean }
+const cellBlock = (table: string, row: number, column: number, runs: Run[]): EdBlock => withRuns({ id: cellId(table, row, column), type: 'cell' as const }, runs)
 
-const TableBlock = memo(function TableBlock({ b, on, readOnly, changed }: TableBlockProps) {
-  const set = (r: number, c: number, v: string) => on.replace({ ...b, rows: b.rows!.map((row, i) => (i === r ? row.map((x, j) => (j === c ? v : x)) : row)) })
+function pastedRuns(pasted: PastedBlock[]): Run[] {
+  const lines = pasted.flatMap(p => (p.type === 'table' ? cellsOf(p).map(row => concatRuns(...row.flatMap((cell, i) => (i ? [[{ text: ' ' }], cell] : [cell])))) : [p.type === 'code' ? [{ text: p.text }] : p.runs]))
+  return concatRuns(...lines.flatMap((line, i) => (i ? [[{ text: '\n' }], line] : [line])))
+}
+
+type CellProps = { id: string; html: string; head: boolean; label: string; reg: Register; readOnly?: boolean | undefined; on: Handlers }
+
+const Cell = memo(function Cell({ id, html, head, ...rest }: CellProps) {
+  const b = withRuns({ id, type: 'cell' as const }, parseInline(html))
+  return <Editable {...rest} b={b} className="ed-cell" {...(head && !rest.readOnly ? { ph: 'Column' } : {})} />
+})
+
+type TableBlockProps = { b: EdBlock; reg: Register; on: Handlers; readOnly?: boolean | undefined; changed: boolean }
+
+const TableBlock = memo(function TableBlock({ b, reg, on, readOnly, changed }: TableBlockProps) {
+  const table = b as EdBlock & Table
+  const runs = cellRuns(table)
   const [cue, more] = useScrollCue()
   const numeric = numericColumns(b.rows!)
   return (
     <div data-block={b.id} className="ed-table-wrap ed-node" data-changed={changed ? '' : undefined} aria-description={changed ? CHANGED : undefined}>
       <div className={'ed-table-scroll' + (more ? ' scrolls' : '')} ref={cue}>
-        <table className="ed-table">
+        <table className="ed-table" style={{ minWidth: table.rows[0]!.length * 91 }}>
           <tbody>
             {b.rows!.map((row, r) => (
-              <tr key={r}>{row.map((cell, c) => (
+              <tr key={r}>{row.map((_, c) => (
                 <td key={c} className={r === 0 ? 'wx-head' : undefined} data-number={numeric[c] ? '' : undefined}>
-                  <Textarea bare autoSize rows={1} value={cell} readOnly={readOnly} aria-label={`Row ${r + 1}, column ${c + 1}`}
-                    placeholder={r === 0 && !readOnly ? 'Column' : ''} onChange={e => set(r, c, e.target.value)} />
+                  <Cell id={cellId(b.id, r, c)} html={toHtml(runs(r, c))} head={r === 0} label={`Row ${r + 1}, column ${c + 1}`} reg={reg} readOnly={readOnly} on={on} />
                 </td>
               ))}</tr>
             ))}
@@ -234,8 +249,8 @@ const TableBlock = memo(function TableBlock({ b, on, readOnly, changed }: TableB
       </div>
       {!readOnly && (
         <div className="ed-table-tools">
-          <button onClick={() => on.replace({ ...b, rows: [...b.rows!, b.rows![0]!.map(() => '')] })}>Add row</button>
-          <button onClick={() => on.replace({ ...b, rows: b.rows!.map(r => [...r, '']) })}>Add column</button>
+          <button onClick={() => on.replace(withRow(table))}>Add row</button>
+          <button onClick={() => on.replace(withColumn(table))}>Add column</button>
           <button onClick={() => on.remove(b.id)}>Remove table</button>
         </div>
       )}
@@ -312,7 +327,7 @@ export function Editor({ initial, incoming, onChange, onAskLegan, onAskAbout, on
   const [link, setLink] = useState<LinkAt | null>(null)
   const refs = useRef<Record<string, HTMLElement | null>>({})
   const focusReq = useRef<{ id: string; pos: Pos; end?: number; pending?: string } | null>(null)
-  const lastRule = useRef<{ id: string; before: EdBlock; caret: number; after: number } | null>(null)
+  const lastRule = useRef<{ id: string; before: EdBlock; caret: number; after: number; table?: EdBlock; made?: EdBlock[] } | null>(null)
   const slashList = useRef<HTMLDivElement>(null)
   const issues = useStore(s => s.issues)
   const documents = useStore(s => s.documents)
@@ -338,17 +353,29 @@ export function Editor({ initial, incoming, onChange, onAskLegan, onAskAbout, on
     const next = incoming.length ? incoming : [newBlock()]
     const kept = new Set(next.map(b => b.id))
     const active = Object.keys(refs.current).find(id => refs.current[id] && refs.current[id] === document.activeElement)
-    const sel = active && kept.has(active) ? selectionIn(refs.current[active]) : null
+    const keeps = (id: string) => kept.has(cellAt(id)?.table ?? id)
+    const sel = active && keeps(active) ? selectionIn(refs.current[active]) : null
     lastRule.current = null
     setBlocks(next)
     setSlash(open => (open && kept.has(open.id) ? open : null))
     setPicker(open => (open && kept.has(open.id) ? open : null))
-    setLink(open => (open && kept.has(open.id) ? open : null))
+    const sameTable = (id: string) => JSON.stringify(blocks.find(b => b.id === id)) === JSON.stringify(next.find(b => b.id === id))
+    setLink(open => { const table = open && cellAt(open.id)?.table; return open && (table ? sameTable(table) : keeps(open.id)) ? open : null })
     if (sel && active) focus(active, sel.start, { end: sel.end })
   }, [incoming])
 
   const idx = (id: string) => blocks.findIndex(b => b.id === id)
-  const replace = (id: string, nb: EdBlock) => commit(blocks.map(b => (b.id === id ? nb : b)))
+  const fieldOf = (id: string): EdBlock | undefined => {
+    const at = cellAt(id)
+    if (!at) return blocks.find(b => b.id === id)
+    const table = blocks.find(b => b.id === at.table)
+    return table?.rows?.[at.row]?.[at.column] === undefined ? undefined : cellBlock(at.table, at.row, at.column, cellRuns(table as EdBlock & Table)(at.row, at.column))
+  }
+  const withField = (id: string, nb: EdBlock) => {
+    const at = cellAt(id)
+    return blocks.map(b => (at && b.id === at.table ? withCell(b as EdBlock & Table, at.row, at.column, blockRuns(nb)) : b.id === id ? nb : b))
+  }
+  const replace = (id: string, nb: EdBlock) => commit(withField(id, nb))
   const remove = (id: string) => { const next = blocks.filter(b => b.id !== id); commit(next.length ? next : [newBlock()]) }
 
   const slashItems = slash ? SLASH.filter(s => s.label.toLowerCase().includes(slash.q.toLowerCase())) : []
@@ -427,7 +454,7 @@ export function Editor({ initial, incoming, onChange, onAskLegan, onAskAbout, on
     }
     if (next.type === 'p' && /^\/(?!\s)[^\n]{0,24}$/.test(next.text)) setSlash({ id: b.id, q: next.text.slice(1) })
     else setSlash(null)
-    commit(blocks.map(x => (x.id === b.id ? next : x)))
+    replace(b.id, next)
   }
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>, b: EdBlock, el: HTMLElement) => {
@@ -442,12 +469,14 @@ export function Editor({ initial, incoming, onChange, onAskLegan, onAskAbout, on
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setSlash(null); return }
     }
     const rule = lastRule.current
-    if (!['Shift', 'Meta', 'Control', 'Alt'].includes(e.key)) lastRule.current = null
+    if (!rule?.table && !['Shift', 'Meta', 'Control', 'Alt'].includes(e.key)) lastRule.current = null
     const mod = e.metaKey || e.ctrlKey
-    if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z' && rule?.id === b.id) {
+    if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z' && rule && (rule.table ? rule.made === blocks : rule.id === b.id)) {
       e.preventDefault()
-      replace(b.id, rule.before)
-      focus(b.id, rule.caret)
+      lastRule.current = null
+      if (rule.table) commit(blocks.map(x => (x.id === rule.table!.id ? rule.table! : x)))
+      else replace(b.id, rule.before)
+      focus(rule.before.id, rule.caret)
       return
     }
     const code = b.type === 'code'
@@ -465,9 +494,18 @@ export function Editor({ initial, incoming, onChange, onAskLegan, onAskAbout, on
         if (sel.collapsed && !around) return
         e.preventDefault()
         const [start, end] = sel.collapsed ? around! : [sel.start, sel.end]
-        setLink({ id: b.id, start, end, href: around?.[2] || '', rect: rangeOf(el, start, end).getBoundingClientRect() })
+        setLink({ id: b.id, text: b.text ?? '', start, end, href: around?.[2] || '', rect: rangeOf(el, start, end).getBoundingClientRect() })
         return
       }
+    }
+    if (b.type === 'cell') {
+      if (e.key === 'Enter') { e.preventDefault(); if (!mod) document.execCommand('insertLineBreak') }
+      const step = { ArrowUp: [-1, 0], ArrowLeft: [0, -1], ArrowDown: [1, 0], ArrowRight: [0, 1] }[e.key]
+      if (!step || !sel.collapsed || mod || e.shiftKey || e.altKey || sel.start !== (step[0]! + step[1]! < 0 ? 0 : length)) return
+      const at = cellAt(b.id)!
+      const beside = refs.current[cellId(at.table, at.row + step[0]!, at.column + step[1]!)]
+      if (beside) { e.preventDefault(); placeCaret(beside, step[0]! + step[1]! < 0 ? 'end' : 'start') }
+      return
     }
     const to = blockShortcut(e)
     if (to) { e.preventDefault(); convert(b, to); return }
@@ -545,6 +583,25 @@ export function Editor({ initial, incoming, onChange, onAskLegan, onAskAbout, on
       return
     }
     const html = e.clipboardData.getData('text/html')
+    if (b.type === 'cell') {
+      const blocksIn = html ? htmlToBlocks(html) : []
+      const only = blocksIn.length === 1 ? blocksIn[0]! : null
+      const grid = only?.type === 'table' ? cellsOf(only) : blocksIn.length ? null : tabbedCells(plain)
+      if (grid && (grid.length > 1 || grid[0]!.length > 1)) {
+        const at = cellAt(b.id)!
+        const last = cellId(at.table, at.row + grid.length - 1, at.column + grid.at(-1)!.length - 1)
+        const made = blocks.map(x => (x.id === at.table ? withBlock(x as EdBlock & Table, at.row, at.column, grid) : x))
+        lastRule.current = { id: last, before: b, caret: sel.start, after: -1, table: blocks.find(x => x.id === at.table)!, made }
+        commit(made)
+        focus(last, 'end')
+        return
+      }
+      const added = html ? pastedRuns(blocksIn) : inlineMarkdown(plain)
+      if (!added.length) return
+      replace(b.id, withRuns(b, concatRuns(sliceRuns(runs, 0, sel.start), added, sliceRuns(runs, sel.end))))
+      focus(b.id, sel.start + textOf(added).length)
+      return
+    }
     let pasted = html ? htmlToBlocks(html) : []
     if (!pasted.length) {
       if (!plain) return
@@ -554,7 +611,7 @@ export function Editor({ initial, incoming, onChange, onAskLegan, onAskAbout, on
     }
     const left = sliceRuns(runs, 0, sel.start), right = sliceRuns(runs, sel.end)
     const made = pasted.map((p): EdBlock => {
-      if (p.type === 'table') return { id: uid('b'), type: 'table', rows: p.rows }
+      if (p.type === 'table') return { ...p, id: uid('b') }
       if (p.type === 'code') return newBlock('code', p.text)
       return withRuns(retype(newBlock('p'), p), p.runs)
     })
@@ -577,8 +634,8 @@ export function Editor({ initial, incoming, onChange, onAskLegan, onAskAbout, on
   const applyLink = (href: string | null) => {
     const at = link!
     setLink(null)
-    const b = blocks.find(x => x.id === at.id)
-    if (!b) return
+    const b = fieldOf(at.id)
+    if (!b || (b.text ?? '') !== at.text) return
     replace(b.id, withRuns(b, setMark(blockRuns(b), at.start, at.end, 'href', href ?? undefined)))
     focus(b.id, at.end)
   }
@@ -621,7 +678,7 @@ export function Editor({ initial, incoming, onChange, onAskLegan, onAskAbout, on
     const row = marked ? '' : undefined
     const common = { b, reg, readOnly, on, changed: marked }
     switch (b.type) {
-      case 'table': return <TableBlock key={b.id} b={b} on={on} readOnly={readOnly} changed={marked} />
+      case 'table': return <TableBlock key={b.id} b={b} reg={reg} on={on} readOnly={readOnly} changed={marked} />
       case 'issue': case 'doc': return <LinkBlock key={b.id} b={b} on={on} readOnly={readOnly} changed={marked} />
       case 'code': return <CodeBlock key={b.id} {...common} />
       case 'h': return <Editable key={b.id} {...common} outer label="Heading" ph="Heading"

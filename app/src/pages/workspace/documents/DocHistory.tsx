@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { KeyboardEvent, ReactNode, RefObject } from 'react'
+import type { KeyboardEvent, MouseEvent, ReactNode, RefObject } from 'react'
 import type { Block as DocBlock, Doc, DocumentVersion, Slide } from '../../../../../shared/index.ts'
 import { Avatar, Button, Callout, Dialog, EmptyState, Icon, IconButton, SegmentedControl, Spinner, Toggle, reduced, toast } from '../../../design-system/index.ts'
 import { available } from '../../../lib/available.ts'
@@ -14,6 +14,9 @@ import { restoreVersion } from './deckModel.ts'
 import { versionsOf } from './deckSlides.ts'
 import { changedSentence, foldAutosaves, historyRow, isAutosave, localDeckVersions, localVersions, restoreSentence, versionName, versionTitle } from './historyRows.ts'
 import { numericColumns } from './docxText.ts'
+import { safeHref, toHtml } from './richText.ts'
+import type { Run } from './richText.ts'
+import { cellRuns } from './tableCells.ts'
 import { diffSlides } from './runChanges.ts'
 import { dayText, timeText } from './calendar.ts'
 import { restoreServerVersion, useServerVersions, useVersionContent } from './serverVersions.ts'
@@ -49,6 +52,16 @@ const dayLabel = (date: string | undefined) => {
   return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : short
 }
 
+function RunText({ runs }: { runs: Run[] }) {
+  const open = (e: MouseEvent<HTMLSpanElement>) => {
+    const href = safeHref((e.target as Element).closest('a')?.getAttribute('href'))
+    if (!href) return
+    e.preventDefault()
+    window.open(href.startsWith('#') ? location.pathname + href : href, '_blank', 'noopener,noreferrer')
+  }
+  return <span onClick={open} dangerouslySetInnerHTML={{ __html: toHtml(runs) }} />
+}
+
 type TextProps = { entry: BlockEntry; highlight: boolean }
 
 function Text({ entry, highlight }: TextProps) {
@@ -67,10 +80,10 @@ function Block({ entry, highlight, number, change, active }: BlockProps) {
   const mark = highlight && entry.kind !== 'same' ? ' is-' + entry.kind : ''
   const props = { className: 'ws-vh-b wx-' + kindOfBlock(b) + mark + (active ? ' is-active' : ''), 'data-change': change }
   if (b.type === 'table') {
-    const numeric = numericColumns(b.rows)
+    const numeric = numericColumns(b.rows), runs = cellRuns(b)
     return (
       <div {...props}>
-        <table className="ws-vh-table"><tbody>{b.rows.map((row, r) => <tr key={r}>{row.map((cell, c) => { const Cell = r ? 'td' : 'th'; return <Cell key={c} data-number={numeric[c] ? '' : undefined}>{cell}</Cell> })}</tr>)}</tbody></table>
+        <table className="ws-vh-table"><tbody>{b.rows.map((row, r) => <tr key={r}>{row.map((_, c) => { const Cell = r ? 'td' : 'th'; return <Cell key={c} data-number={numeric[c] ? '' : undefined}><RunText runs={runs(r, c)} /></Cell> })}</tr>)}</tbody></table>
       </div>
     )
   }
