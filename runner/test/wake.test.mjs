@@ -82,10 +82,14 @@ test('a run the server gives out again under a new lease ends the old copy and r
 })
 
 test('a runner whose run went to someone else while it was away sends no files and no done for it, and ends the agent', async t => {
-  const { backend, start, dir } = await setup(t)
-  start({ heartbeatMs: 60000 })
+  const { backend, config, start, dir } = await setup(t)
+  const api = createApi(config)
+  const away = send => (runId, ...rest) => {
+    if (rest[1]?.length) backend.loseLease(runId)
+    return send(runId, ...rest)
+  }
+  start({ api: { ...api, events: away(api.events), artifact: away(api.artifact) }, heartbeatMs: 60000 })
   const run = backend.queueRun({ prompt: 'write a note', folder: 'loser-1' })
-  run.onEvent.push(e => { if (e.type === 'started') backend.loseLease(run.id) })
   await eventually(() => calls(dir).length === 1 && !alive(calls(dir)[0].pid), 'the agent to end')
   await sleep(1000)
   assert.deepEqual(run.uploads, [])
