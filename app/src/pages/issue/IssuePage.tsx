@@ -536,13 +536,13 @@ function withSessions(feed: FeedItem[], sessions: AgentSession[]): FeedItem[] {
 function BuildModel({ runTarget, agent, value, onPick, iconOnly = false }: BuildModelProps) {
   const menu = usePopover()
   const ready = runTarget.agentIds.includes(agent)
-  const model = AGENTS[agent]?.models.find(m => m.value === value) ?? runTarget.model(agent)
-  const offered = ready && AGENTS[agent].models.some(m => m.value === model.value)
+  const model = runTarget.models(agent).find(m => m.value === value) ?? runTarget.model(agent)
+  const offered = ready && runTarget.models(agent).some(m => m.value === model.value)
   const name = !ready ? 'No agent ready' : offered ? model.label : `${AGENTS[agent].label} default`
   const opensDialog = useStore(s => { const { synced, list } = computersOf(s); return synced && !list.length }) && !!actions.addComputer
   const items: MenuItem[] = runTarget.agentIds.length ? runTarget.agentIds.flatMap(id => [
     { header: AGENTS[id].label },
-    ...AGENTS[id].models.map(m => ({
+    ...runTarget.models(id).map(m => ({
       id: `${id}-${m.value}`, label: m.label, iconNode: <ModelLogo model={m.value} agent={id} />, radio: true, checked: offered && agent === id && model.value === m.value,
       onSelect: () => onPick(id, m.value),
     })),

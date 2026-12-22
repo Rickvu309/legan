@@ -20,7 +20,7 @@ import { askedText, promptTitle, withQuote } from './quote.ts'
 import { blankDocument, documentSession, panelWork, suggestionsFor } from './panelContext.ts'
 import { panelHistory } from './panelHistory.ts'
 import { runModel } from './runModel.ts'
-import { AGENTS, workTarget } from '../../lib/agent/computer.ts'
+import { modelsOf, workTarget } from '../../lib/agent/computer.ts'
 import { documentRun } from '../workspace/documents/index.ts'
 import { useReplySources } from './replySources.ts'
 import { documentMark } from '../../lib/documentMark.ts'
@@ -249,7 +249,7 @@ function useRunChoice(session: Session | null, issueId: string | null | undefine
   const pill = ready ? {
     value: choice.model ?? undefined,
     placeholder: 'Default',
-    options: AGENTS[choice.agent].models.map(m => ({ value: m.value, label: m.short, iconNode: <ModelLogo model={m.value} agent={choice.agent} /> })),
+    options: modelsOf(target, choice.agent).map(m => ({ value: m.value, label: m.short, iconNode: <ModelLogo model={m.value} agent={choice.agent} /> })),
     onChange: choose,
   } : undefined
   return { ...choice, ready, pill }

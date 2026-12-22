@@ -29,12 +29,14 @@ export function codexArgs({ model, sessionId, windowsSandbox } = {}) {
 
 export const AGENTS = {
   claude: { name: 'Claude Code', args: claudeArgs, parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', env: { CLAUDE_CODE_SAFE_MODE: process.env.CLAUDE_CODE_SAFE_MODE ?? '1', CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING: process.env.CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING ?? '1' } },
-  codex: { name: 'Codex', args: codexArgs, parser: createCodexParser, defaultModel: null, signInCheck: ['login', 'status'] },
+  codex: { name: 'Codex', args: codexArgs, parser: createCodexParser, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'] },
 }
 
 const SIGNED_OUT = /"loggedIn"\s*:\s*false|not logged in|not signed in/i
 
 const MODEL = /^[a-z0-9][a-z0-9._:-]{0,63}$/i
+const MODEL_LIST_MS = 5000
+const MAX_MODELS = 50
 const SESSION_ID = /^[a-z0-9][a-z0-9-]{7,63}$/i
 
 export function invalidRun(run) {
@@ -68,6 +70,26 @@ export async function probeAgents(commands, scratch) {
     return { id, name, version, model: defaultModel, ...(problem && { problem }), ...(sandbox.windows && { windowsSandbox: sandbox.windows }) }
   }))
   return agents.filter(Boolean)
+}
+
+export async function withModels(commands, agents, scratch, { timeout = MODEL_LIST_MS, signal } = {}) {
+  return Promise.all(agents.map(async ({ models: _old, ...agent }) => {
+    const models = await modelsOf(commands[agent.id], AGENTS[agent.id], scratch, timeout, signal)
+    return { ...agent, ...(models.length && { models }) }
+  }))
+}
+
+async function modelsOf(command, { modelList, signInCheck }, scratch, timeout, signal) {
+  if (!modelList) return []
+  const [list, signIn] = await Promise.all([quiet(command, modelList, scratch, timeout, signal), quiet(command, signInCheck, scratch, timeout, signal)])
+  if (list.failed) return []
+  const withKey = /api key/i.test(signIn.stdout + signIn.stderr)
+  try {
+    const { models } = JSON.parse(list.stdout)
+    return models.filter(m => m?.visibility === 'list' && typeof m.slug === 'string' && MODEL.test(m.slug) && !(withKey && m.supported_in_api === false)).map(m => m.slug).slice(0, MAX_MODELS)
+  } catch {
+    return []
+  }
 }
 
 async function signedOutOf(command, args, scratch) {
@@ -106,11 +128,11 @@ async function windowsSandboxOf(command, scratch) {
   return null
 }
 
-export function quiet(command, args, cwd, timeout = 10000) {
+export function quiet(command, args, cwd, timeout = 10000, signal) {
   return new Promise(ok => {
     const resolved = resolveCommand(command)
     if (!resolved) return ok({ failed: true, stdout: '', stderr: '' })
-    const child = execFile(resolved.file, [...resolved.prefix, ...args], { cwd, timeout, windowsHide: true }, (error, stdout, stderr) => ok({ failed: !!error, stdout: String(stdout), stderr: String(stderr) }))
+    const child = execFile(resolved.file, [...resolved.prefix, ...args], { cwd, timeout, signal, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => ok({ failed: !!error, stdout: String(stdout), stderr: String(stderr) }))
     child.stdin?.end()
   })
 }

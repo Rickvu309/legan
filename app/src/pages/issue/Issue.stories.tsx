@@ -182,9 +182,9 @@ export const BuildModelPicker: Story = {
     const models = await openMenuOf('Build model: Claude Opus')
     expect(models.getByRole('menuitemradio', { name: 'Claude Opus' })).toHaveAttribute('aria-checked', 'true')
     const defaults = { agent: getState().computer.agent, models: getState().computer.models }
-    await userEvent.click(models.getByRole('menuitemradio', { name: 'GPT-5 Codex' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Build model: GPT-5 Codex' })).toBeInTheDocument())
-    expect(drawing(screen.getByRole('button', { name: 'Build model: GPT-5 Codex' }))).not.toBe(claudeMark)
+    await userEvent.click(models.getByRole('menuitemradio', { name: 'GPT-6.3 Astra' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Build model: GPT-6.3 Astra' })).toBeInTheDocument())
+    expect(drawing(screen.getByRole('button', { name: 'Build model: GPT-6.3 Astra' }))).not.toBe(claudeMark)
     expect({ agent: getState().computer.agent, models: getState().computer.models }).toEqual(defaults)
     const actions = await openMenuOf('More build actions')
     expect(actions.queryByRole('menuitemradio')).toBeNull()
@@ -194,7 +194,7 @@ export const BuildModelPicker: Story = {
     navigate('/issue/ADV-82')
     expect(await screen.findByRole('button', { name: 'Build model: Claude Opus' })).toBeInTheDocument()
     navigate('/issue/ADV-1')
-    expect(await screen.findByRole('button', { name: 'Build model: GPT-5 Codex' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Build model: GPT-6.3 Astra' })).toBeInTheDocument()
   },
 }
 

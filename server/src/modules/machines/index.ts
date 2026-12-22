@@ -7,6 +7,7 @@ import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold
 import { COLLECTION, createMirror, SHOWN_FIELDS } from './mirror.ts'
 import { createStore, OFFLINE_AFTER_MS, REVOKED_CHANNEL, type Computer, type ComputerAgent, type ComputerStatus, type PairingCode } from './store.ts'
 import { LATEST_RUNNER_VERSION, type InstallCommands } from './install.ts'
+import { withMinimum } from './minimum.ts'
 
 export type { Computer, ComputerAgent, ComputerStatus, InstallCommands, PairingCode }
 export { LATEST_RUNNER_VERSION }
@@ -66,7 +67,8 @@ const agentSchema = z.object({
   version: text(40),
   model: z.string().max(64).nullable().optional().transform(value => value ?? null),
   problem: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/).optional(),
-})
+  models: z.array(z.string().regex(/^[a-z0-9][a-z0-9._:-]{0,63}$/i)).max(50).optional().catch(undefined),
+}).transform(({ models, ...agent }) => withMinimum({ ...agent, ...(models?.length && { models }) }))
 
 const pollBody = z.object({
   agents: z.array(agentSchema).max(10),

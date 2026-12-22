@@ -7,7 +7,7 @@ import { LatestPill, ReplyPill, stampOf, useFollow } from '../chat.tsx'
 import { AGENT_NAME, isLive, latestRun, runSeconds } from '../../../lib/agent/agentSession.ts'
 import { followUp, markSeen, setSessionModel, stopRun } from '../sessions.ts'
 import { runModel } from '../runModel.ts'
-import { AGENTS, computersOf, modelName, workTarget } from '../../../lib/agent/computer.ts'
+import { computersOf, modelName, modelsOf, workTarget } from '../../../lib/agent/computer.ts'
 import { dayAt, duration, useMinute } from '../time.ts'
 import { SessionActivities, SessionBadge, SessionFiles, SessionPlan, SessionSources, useCheckingOn, useWaiting } from '../SessionView.tsx'
 import { sessionDocumentIds, useSessionDocuments } from '../sessionDocuments.ts'
@@ -213,7 +213,7 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
     }
   }
   const choice = runModel({ target, agentIds, session: session as ModelSession, record: { requestedModel } })
-  const options = AGENTS[choice.agent].models
+  const options = modelsOf(target, choice.agent)
   const model = agentIds.includes(choice.agent) ? {
     value: choice.model ?? undefined,
     placeholder: 'Default',

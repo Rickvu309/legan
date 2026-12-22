@@ -3,7 +3,7 @@ import { basename, join, relative, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
-import { AGENTS, invalidRun, probeAgents, questionOf, quiet } from './agents.mjs'
+import { AGENTS, invalidRun, probeAgents, questionOf, quiet, withModels } from './agents.mjs'
 import { changedFiles, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
 import { alive } from './home.mjs'
 import { WINDOWS, endTree, killTree, launch } from './launch.mjs'
@@ -23,7 +23,7 @@ async function commandLineOf(pid) {
 export function createRunner({
   home, api, commands = { claude: 'claude', codex: 'codex' }, log = line => console.log(line),
   killGraceMs = 3000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, clock = Date.now,
-  probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, compactBytes = 1 << 20, version, saveDelayMs = 250, transfers = 4,
+  probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, modelListMs, compactBytes = 1 << 20, version, saveDelayMs = 250, transfers = 4,
 } = {}) {
   const state = home.readState()
   state.folders ??= {}
@@ -421,8 +421,15 @@ export function createRunner({
   }
 
   async function probe() {
-    learned(await probeAgents(commands, home.tasks))
+    const fresh = await probeAgents(commands, home.tasks)
+    const known = new Map((agents ?? []).map(a => [a.id, a.models]))
+    learned(fresh.map(a => ({ ...a, ...(known.get(a.id) && { models: known.get(a.id) }) })))
     log(`Agents on this computer: ${agents.map(a => `${a.name} ${a.version}${a.problem ? ` (${a.problem} problem)` : ''}`).join(', ') || 'none'}`)
+    learnModels(fresh).catch(error => log(`Couldn't list the models on this computer: ${error.message}`))
+  }
+
+  async function learnModels(probed) {
+    learned(await withModels(commands, probed, home.tasks, { timeout: modelListMs, signal: lifetime.signal }))
   }
 
   function learned(list) {

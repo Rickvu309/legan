@@ -1,5 +1,5 @@
 import { useStore } from '../../lib/store.ts'
-import { modelOf, workTarget } from '../../lib/agent/computer.ts'
+import { modelOf, modelsOf, workTarget } from '../../lib/agent/computer.ts'
 
 type Computer = Parameters<typeof workTarget>[0]
 
@@ -16,5 +16,6 @@ export function useRunTarget() {
     agentIds,
     target,
     model: (id: AgentId) => modelOf(target, id),
+    models: (id: AgentId) => modelsOf(target, id),
   }
 }

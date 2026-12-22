@@ -6,7 +6,7 @@ import { update, useStore } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
 import { MODELS } from '../data.ts'
 import { COMPUTER_LINK } from '../sessions.ts'
-import { AGENTS, AGENT_IDS, chosenComputer, modelName, modelOf, modelShortName, workTarget } from '../../../lib/agent/computer.ts'
+import { AGENTS, AGENT_IDS, chosenComputer, modelName, modelOf, modelShortName, modelsOf, workTarget } from '../../../lib/agent/computer.ts'
 import './ModelChip.css'
 
 type MenuItems = NonNullable<ComponentProps<typeof Menu>['items']>
@@ -38,6 +38,7 @@ type ModelChipProps = {
   agentIds: AgentId[]
   runsWith: AgentId
   runs: ReturnType<typeof modelOf>
+  target: Parameters<typeof modelsOf>[0]
   offered: boolean
   usual: { chip: string; name: string }
   onPick: (agent: AgentId, model: string) => void
@@ -68,7 +69,7 @@ export function DockChip({ label, icon, lead, aria, items, width = 240, search, 
 
 const why = (header: string, action: MenuItem): MenuItem[] => [{ header }, action]
 
-export function ModelChip({ chat, chatModel, existing, issueId, checking, chosen, agentIds, runsWith, runs, offered, usual, onPick, onAdd, measureChecking }: ModelChipProps) {
+export function ModelChip({ chat, chatModel, existing, issueId, checking, chosen, agentIds, runsWith, runs, target, offered, usual, onPick, onAdd, measureChecking }: ModelChipProps) {
   if (chat) return (
     <DockChip lead={<ModelLogo model={chatModel} />} label={modelShortName(chatModel) ?? chatModel!} aria={`Model: ${chatModel}`} width={220}
       items={MODELS.map(m => ({ id: m, label: m, iconNode: <ModelLogo model={m} />, radio: true, checked: m === chatModel, onSelect: () => update({ agentModel: m }) }))} />
@@ -91,7 +92,7 @@ export function ModelChip({ chat, chatModel, existing, issueId, checking, chosen
   )
   const items = agentIds.flatMap(id => [
     { header: AGENTS[id].label },
-    ...AGENTS[id].models.map(m => ({
+    ...modelsOf(target, id).map(m => ({
       id: `${id}-${m.value}`, label: m.label, iconNode: <ModelLogo model={m.value} agent={id} />, radio: true, checked: runsWith === id && runs.value === m.value,
       onSelect: () => onPick(id, m.value),
     })),
@@ -107,12 +108,13 @@ const NO_COMPUTER: Partial<ThisComputer> = {}
 export function modelChoice(computer: Partial<ThisComputer> = NO_COMPUTER, listed: Computer[] | undefined, pick: ModelPick) {
   const { synced, chosen, target, agentIds } = workTarget(computer as ThisComputer, listed)
   const runsWith = [pick?.agent, computer.agent].find((id): id is AgentId => !!id && agentIds.includes(id)) ?? agentIds[0] ?? computer.agent ?? AGENT_IDS[0]!
-  const runs = AGENTS[runsWith].models.find(m => pick?.agent === runsWith && m.value === pick.model) ?? modelOf(target, runsWith)
-  const offered = agentIds.includes(runsWith) && AGENTS[runsWith].models.some(m => m.value === runs.value)
+  const models = modelsOf(target, runsWith)
+  const runs = models.find(m => pick?.agent === runsWith && m.value === pick.model) ?? modelOf(target, runsWith)
+  const offered = agentIds.includes(runsWith) && models.some(m => m.value === runs.value)
   const fallback = modelOf(target, runsWith)
-  const known = AGENTS[runsWith].models.some(m => m.value === fallback.value)
+  const known = models.some(m => m.value === fallback.value)
   const usual = known ? { chip: modelShortName(fallback.value) ?? fallback.label, name: modelName(fallback.value) ?? fallback.label } : { chip: AGENTS[runsWith].label, name: AGENTS[runsWith].label }
-  return { chosen, agentIds, runsWith, runs, offered, usual, checking: synced && !!chosen && !chosen.lastSeenAt, agent: runsWith, model: offered ? runs.value : null }
+  return { chosen, agentIds, runsWith, runs, target, offered, usual, checking: synced && !!chosen && !chosen.lastSeenAt, agent: runsWith, model: offered ? runs.value : null }
 }
 
 export function PickModelChip({ pick, onPick }: { pick: ModelPick; onPick: ModelChipProps['onPick'] }) {
