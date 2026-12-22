@@ -155,7 +155,7 @@ export const ComputerRemoved: Story = {
     await expect(await canvas.findByText('Studio Mac was removed')).toBeVisible()
     await expect(canvas.queryByRole('button', { name: 'Deliver again' })).toBeNull()
     await expect(canvas.getByRole('button', { name: 'Build again' })).toBeVisible()
-    await expect(canvas.getByText('Build needs a computer and an account.'), 'the side column says what the new build needs').toBeVisible()
+    await expect(canvas.getByText('No Claude Code or Codex account is connected yet.'), 'the side column says what the new build needs').toBeVisible()
   },
 }
 
