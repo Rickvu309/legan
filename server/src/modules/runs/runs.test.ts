@@ -629,6 +629,48 @@ test('a follow-up the session’s computer took but never reported on starts fre
   assert.equal(await spare(waiting.id), false)
 })
 
+test('a follow-up on another computer gets the files of earlier turns at their latest version, the run does not claim the person attached them, and staying on a computer sends nothing', async () => {
+  const s = await withNotes()
+  const desk = await s.pair(s.accountId, 'Desk')
+  const put = (name: string, text: string) => s.files.put(s.accountId, { name, body: new TextEncoder().encode(text), source: 'upload', idempotencyKey: `${name}:${text}` })
+  const save = async (spec: RunSpec, token: string, path: string, text: string) => {
+    const form = new FormData()
+    form.set('leaseToken', spec.leaseToken)
+    form.set('path', path)
+    form.set('file', new Blob([text]), path)
+    const res = await s.app.request(`/api/runner/runs/${spec.id}/artifacts`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: form })
+    assert.equal(res.status, 200)
+    return ((await res.json()) as { fileId: string }).fileId
+  }
+  const read = async (spec: RunSpec, token: string) => Object.fromEntries(await Promise.all(spec.inputs.map(async f => {
+    const res = await s.request('GET', `/api/runner/runs/${spec.id}/inputs/${f.fileId}`, { token })
+    return [f.path, res.status === 200 ? await res.text() : res.status] as const
+  })))
+  const data = await put('data.csv', 'a,b')
+  const first = await s.send({ message: 'Write the brief', inputs: [{ fileId: data.id, path: 'inputs/data.csv' }] })
+  await s.end(first, [{ type: 'done', text: 'ok', files: [await save(first, s.token, 'brief.md', 'long')] }])
+  const second = await s.send({ message: 'Longer' })
+  assert.deepEqual(second.inputs, [])
+  await s.end(second, [{ type: 'done', text: 'ok', files: [await save(second, s.token, 'brief.md', 'longer')] }])
+
+  const broken = await s.start(s.accountId, { sessionId: 'ses-notes', message: 'Shorten it', machineId: desk.machineId })
+  const [cut] = await s.claim(desk.token)
+  await s.report(desk.token, broken.id, cut?.leaseToken ?? '', [{ seq: 1, type: 'failed', error: 'no network' }])
+  const extra = await put('extra.csv', 'c')
+  const run = await s.start(s.accountId, { sessionId: 'ses-notes', message: 'Shorten it', machineId: desk.machineId, inputs: [{ fileId: extra.id, path: 'inputs/extra.csv' }] })
+  const [moved] = await s.claim(desk.token)
+  if (!moved) throw new Error('nothing claimed')
+  assert.deepEqual(await read(moved, desk.token), { 'inputs/extra.csv': 'c', 'brief.md': 'longer', 'inputs/data.csv': 'a,b' })
+  assert.match(moved.prompt, /this request are in this folder: inputs\/extra\.csv\.\nFiles from earlier in this conversation are in this folder too: brief\.md, inputs\/data\.csv\.\n/)
+  assert.deepEqual((await s.runs.get(s.accountId, run.id))?.inputs.map(f => f.path), ['inputs/extra.csv'])
+  s.platform.clock.advance(21_000)
+  const [resent] = await s.claim(desk.token)
+  assert.deepEqual(resent?.inputs, moved.inputs)
+  await s.report(desk.token, run.id, resent?.leaseToken ?? '', [{ seq: 1, type: 'started', sessionId: 'b5a0c2d4-0000-4000-8000-000000000041' }, { seq: 2, type: 'done', text: 'ok' }])
+  await s.start(s.accountId, { sessionId: 'ses-notes', message: 'Thanks', machineId: desk.machineId })
+  assert.deepEqual((await s.claim(desk.token))[0]?.inputs, [])
+})
+
 test('a fresh session gets the whole conversation before the run it runs again, also when the person sent the same words before', async () => {
   const s = await withNotes()
   await s.end(await s.send({ message: 'Continue' }), [{ type: 'done', text: 'Part one.' }])

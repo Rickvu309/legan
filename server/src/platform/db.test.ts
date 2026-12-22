@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { once } from 'node:events'
+import { connect, createServer, type AddressInfo, type Socket } from 'node:net'
+import { test, type TestContext } from 'node:test'
+import pg from 'pg'
+import { Secret } from './config.ts'
+import { createDb } from './db.ts'
 import { testPlatform } from './testing/index.ts'
 
 function inbox() {
@@ -64,4 +69,116 @@ test('listen refuses a channel name that is not a plain identifier', async t => 
   const platform = await testPlatform()
   t.after(() => platform.close())
   await assert.rejects(platform.db.listen('x; drop table y', () => {}), /Invalid channel name/)
+})
+
+const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+
+async function until(what: string, ready: () => boolean) {
+  const end = Date.now() + 10_000
+  while (!ready()) {
+    assert.ok(Date.now() < end, `timed out waiting for ${what}`)
+    await pause(5)
+  }
+}
+
+async function listenThroughProxy(t: TestContext, times: { listenCheckMs: number; listenAnswerMs: number }) {
+  const platform = await testPlatform()
+  t.after(() => platform.close())
+  const target = new pg.Client({ connectionString: platform.config.databaseUrl.reveal() })
+  const links: Array<{ near: Socket; silent: boolean; kept: Buffer[]; asked: number }> = []
+  const proxy = createServer(near => {
+    const far = target.host.startsWith('/') ? connect(`${target.host}/.s.PGSQL.${target.port}`) : connect(target.port, target.host)
+    const link = { near, silent: false, kept: [] as Buffer[], asked: 0 }
+    links.push(link)
+    near.on('data', chunk => {
+      if (chunk.includes('listen platform_test_wake')) link.asked++
+      far.write(chunk)
+    })
+    far.on('data', chunk => {
+      if (link.silent) link.kept.push(chunk)
+      else near.write(chunk)
+    })
+    for (const [from, to] of [[near, far], [far, near]] as const) {
+      from.on('error', () => {})
+      from.on('close', () => to.destroy())
+    }
+  })
+  proxy.listen(0, '127.0.0.1')
+  await once(proxy, 'listening')
+  t.after(() => proxy.close())
+  const { port } = proxy.address() as AddressInfo
+  const url = `postgres://${encodeURIComponent(target.user ?? '')}:${encodeURIComponent(target.password ?? '')}@127.0.0.1:${port}/${target.database}`
+  const db = createDb(new Secret(url), platform.log, times)
+  t.after(() => db.close())
+  const box = inbox()
+  const stop = await db.listen('platform_test_wake', box.push)
+  const link = links[0]
+  assert.ok(link)
+  return {
+    box,
+    stop,
+    links,
+    link,
+    send: (payload: string) => platform.db.query('select pg_notify($1, $2)', ['platform_test_wake', payload]),
+    lost: () => platform.logs.filter(l => l['event'] === 'db.listen_lost'),
+  }
+}
+
+test('a listener whose connection goes silent without closing reconnects, says it may have missed some, and hears again', async t => {
+  const { box, links, link, send, lost } = await listenThroughProxy(t, { listenCheckMs: 100, listenAnswerMs: 1000 })
+  await until('three answered checks', () => link.asked >= 4)
+  assert.deepEqual(lost(), [], 'an answered check logs nothing')
+  link.silent = true
+  await send('missed')
+  await until('the reconnect', () => box.got.length > 0)
+  assert.deepEqual(box.got, [null])
+  await send('after')
+  await until('the next notification', () => box.got.length > 1)
+  assert.deepEqual(box.got, [null, 'after'])
+  assert.equal(links.length, 2)
+  assert.equal(lost().length, 1)
+  assert.equal(lost()[0]?.['channel'], 'platform_test_wake')
+  assert.ok(Number(lost()[0]?.['waitedMs']) >= 990)
+})
+
+test('a silent listener has one check in flight, and the answer that arrives after it was given up changes nothing', async t => {
+  const { box, links, link, send, lost } = await listenThroughProxy(t, { listenCheckMs: 50, listenAnswerMs: 1000 })
+  link.silent = true
+  const asked = link.asked
+  await send('late')
+  await until('a check', () => link.asked > asked)
+  await pause(500)
+  assert.equal(link.asked, asked + 1)
+  await until('the reconnect', () => box.got.length > 0)
+  link.silent = false
+  for (const chunk of link.kept) link.near.write(chunk)
+  await pause(500)
+  assert.deepEqual(box.got, [null])
+  assert.equal(link.asked, asked + 1)
+  assert.equal(links.length, 2)
+  assert.equal(lost().length, 1)
+})
+
+test('a connection that dies while its check is in flight reconnects once', async t => {
+  const { box, links, link } = await listenThroughProxy(t, { listenCheckMs: 50, listenAnswerMs: 600 })
+  link.silent = true
+  const asked = link.asked
+  await until('a check', () => link.asked > asked)
+  link.near.destroy()
+  await until('the reconnect', () => box.got.length > 0)
+  await pause(1000)
+  assert.deepEqual(box.got, [null])
+  assert.equal(links.length, 2)
+})
+
+test('a listener stopped while its check is in flight ends at once and never reconnects', async t => {
+  const { box, stop, links, link, lost } = await listenThroughProxy(t, { listenCheckMs: 50, listenAnswerMs: 600 })
+  link.silent = true
+  const asked = link.asked
+  await until('a check', () => link.asked > asked)
+  await stop()
+  await pause(1200)
+  assert.deepEqual(box.got, [])
+  assert.equal(links.length, 1)
+  assert.deepEqual(lost(), [])
 })
