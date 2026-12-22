@@ -32,7 +32,7 @@ export type { Agent, PromptRules, PromptRulesRun, RunEvent, RunFile, RunSettled,
 
 export type SessionView = { id: string; title: string; issueId: string | null; documentId: string | null; documentIds: string[]; projectId: string | null }
 
-type LinkOptions = { tx?: Tx; live?: (documentId: string) => Promise<boolean> }
+type LinkOptions = { tx?: Tx; behind?: boolean; live?: (documentId: string) => Promise<boolean> }
 
 export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
@@ -49,7 +49,7 @@ export type RunsHandle = {
   sweep(): Promise<{ lost: number; shown: number; reasons: number; saving: number; compacted: number }>
   promptRules(provider: PromptRules): void
   session(accountId: AccountId, sessionId: string): Promise<SessionView | null>
-  linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: { tx?: Tx; live?: (documentId: string) => Promise<boolean> }): Promise<void>
+  linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: LinkOptions): Promise<void>
   latestForIssue(accountId: AccountId, issueId: string): Promise<LatestRun | null>
   keepResults(): void
   resultsKept(accountId: AccountId, runId: RunId): Promise<void>
@@ -310,9 +310,11 @@ export const runs: Module<RunsHandle> = {
       for (const id of listed) if (id === documentId || !options.live || (await options.live(id))) documents.push(id)
       if (!documents.includes(documentId)) documents.push(documentId)
       const held = record.data['documents']
-      if (record.data['document'] === documentId && Array.isArray(held) && held.join('\n') === documents.join('\n')) return
+      const current = text(record.data['document'])
+      const document = options.behind && current && documents.includes(current) ? current : documentId
+      if (current === document && Array.isArray(held) && held.join('\n') === documents.join('\n')) return
       const key = createHash('sha256').update(`${sessionId}\n${documentId}\n${record.rev}`).digest('hex').slice(0, 40)
-      await records.mutate(accountId, 'server:runs', [{ mutationId: `runs:document:${key}`, collection: SESSIONS_COLLECTION, id: sessionId, op: 'patch', data: { document: documentId, documents } }], { ...(options.tx && { tx: options.tx }) })
+      await records.mutate(accountId, 'server:runs', [{ mutationId: `runs:document:${key}`, collection: SESSIONS_COLLECTION, id: sessionId, op: 'patch', data: { document, documents } }], { ...(options.tx && { tx: options.tx }) })
     }
 
     const latestForIssue = async (accountId: AccountId, issueId: string): Promise<LatestRun | null> => {
@@ -428,7 +430,7 @@ export const runs: Module<RunsHandle> = {
             const target = path.safeParse(fields.get('path'))
             const leaseToken = fields.get('leaseToken')
             if (typeof leaseToken !== 'string' || !target.success) throw invalidArtifact()
-            return store.artifact(machine, runId, leaseToken, target.data, body, fields.get('sha256') ?? null)
+            return store.artifact(machine, runId, leaseToken, target.data, body, fields.get('sha256') ?? null, fields.get('draft') === '1')
           }))
         })
         app.post('/runner/runs/:id/events', async c => {
