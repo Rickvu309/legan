@@ -193,6 +193,22 @@ export const ReadingRailAtPhoneWidth: Story = {
   },
 }
 
+export const ReadingFactsWrap: Story = {
+  name: 'Reading, the project, date and version start on one edge when they wrap',
+  render: () => <OnPage id="facts-narrow" setup={() => addFieldNotes('facts-narrow', NOTES.slice(0, 2))} />,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.ws-doc-by')).not.toBeNull())
+    await atWidth(canvasElement, 240, async () => {
+      const facts = [...canvasElement.querySelectorAll<HTMLElement>('.ws-doc-by > .ws-doc-meta')]
+      const first = facts[0]!.getBoundingClientRect()
+      const inset = (el: HTMLElement) => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft)
+      const wrapped = facts.filter(el => el.getBoundingClientRect().top > first.top + 4 && el.getBoundingClientRect().left <= first.left + 4)
+      await expect(wrapped.length, 'a fact wraps').toBeGreaterThan(0)
+      for (const el of wrapped) await expect(Math.abs(inset(el) - inset(facts[0]!))).toBeLessThanOrEqual(1)
+    })
+  },
+}
+
 export const ReadingRailWide: Story = {
   name: 'Reading, outline rail stays on a wide page',
   render: () => <OnPage id="rail-wide" setup={() => addFieldNotes('rail-wide', NOTES.slice(0, 2))} />,

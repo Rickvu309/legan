@@ -333,6 +333,16 @@ test('an address with another slug, an old slug or /app becomes the account own 
   clientOf(result).stop()
 })
 
+test('a workspace saved with the old orange loses it, and one with a colour of its own keeps it', async () => {
+  for (const [saved, shown] of [['#E0785A', undefined], ['#407087', '#407087']]) {
+    const server = backend({ records: [{ collection: 'storeValues', id: 'workspace', data: { value: { id: 'w', name: LINH.name, slug: LINH.slug, initials: 'LL', color: saved, description: 'Kept' } }, rev: 1, deleted: false }] })
+    const result = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: () => {}, ...at('/linh-law/projects') })
+    assert.equal(getState().workspace.color, shown)
+    assert.equal(getState().workspace.description, 'Kept')
+    clientOf(result).stop()
+  }
+})
+
 test('the store shows the server workspace name and slug, and a browser write to them is put back', async () => {
   fresh()
   const server = backend()
