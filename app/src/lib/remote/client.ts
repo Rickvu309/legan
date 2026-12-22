@@ -804,7 +804,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
         keeper?.turnedDown(e)
         dropPending(e)
         markDirty(e.key)
-        for (const fn of [...refusedListeners]) fn(e.m)
+        if (!e.again) for (const fn of [...refusedListeners]) fn(e.m)
       }
     } else {
       if (queued()) void flush()

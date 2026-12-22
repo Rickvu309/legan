@@ -622,6 +622,24 @@ test('when the device is full, side notes make room for the changes themselves',
   assert.equal(server.get('issues', 'ISS-1')?.['title'], 'Mine')
 })
 
+test('a refused title is told once: a kept one in the question, one typed on the open page to the title box', async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  const first = await openPage(server, browser, { fates: ['cut'] })
+  first.change('documents', 'd-1', { title: 'Kept' })
+  await turn()
+  first.close()
+  const next = await openPage(server, browser, { status: 413, restore: false })
+  const told: unknown[] = []
+  next.client.onRefused(m => told.push(m.data?.['title']))
+  await next.keep()
+  await turn(30)
+  assert.deepEqual([told, next.questions().map(q => [q.kind, q.mine])], [[], [['refused', { title: 'Kept' }]]])
+  next.change('documents', 'd-1', { title: 'Typed' })
+  await turn(30)
+  assert.deepEqual([told, next.questions().length], [['Typed'], 1])
+})
+
 test('a kept batch the server turns down as a whole is said, not dropped', async () => {
   const server = seeded()
   const browser = makeBrowser()
