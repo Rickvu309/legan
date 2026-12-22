@@ -52,7 +52,17 @@ export type Slide = {
 }
 
 
-export type PaintedSlide = { id: string; title: string; notes: string; html: string; ready?: boolean }
+export type SlideText = { node: string; text: string; title?: boolean; over?: boolean }
+
+export type PaintedChart = { node: string; kind: 'column' | 'bar' | 'line'; categories: string[]; series: { name: string; values: (number | null)[] }[] }
+
+export type PaintedSlide = { id: string; title: string; notes: string; html: string; ready?: boolean; texts?: SlideText[]; charts?: PaintedChart[] }
+
+export type SlideEdit =
+  | { kind: 'text'; node: string; was: string; text: string }
+  | { kind: 'chart'; node: string; categories: string[]; was: PaintedChart['series']; series: PaintedChart['series'] }
+
+export type SlideEditResult = { status: 'saved' | 'changed'; deck: PaintedDeck }
 
 export type PaintedDeck = { rev: number; waiting?: boolean; width: 1920; height: 1080; slides: PaintedSlide[] }
 

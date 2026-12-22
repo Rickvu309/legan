@@ -24,7 +24,7 @@ function decimalMark(digits: string, locale: string) {
 }
 
 export function numberFrom(text: string | number, locale = 'vi-VN') {
-  const digits = String(text).replace(/[\s\u00a0\u202f]/g, '')
+  const digits = String(text).replace(/[\s\u00a0\u202f]/g, '').replace('\u2212', '-')
   if (!/^-?[\d.,]*\d[\d.,]*$/.test(digits)) return null
   const decimal = decimalMark(digits, locale)
   const [whole = '', part = ''] = decimal ? digits.split(decimal) : [digits]

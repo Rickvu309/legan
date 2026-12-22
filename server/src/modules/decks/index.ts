@@ -3,7 +3,7 @@ import type { Context } from 'hono'
 import { HttpError, parseId, type AccountId, type Env, type Module, type RunId, type Tx } from '../../platform/index.ts'
 import { identity } from '../identity/index.ts'
 import { runs, type RunView } from '../runs/index.ts'
-import { createEngine, DeckEngineError, missedPicture, type EngineRequest, type DeckFile, type DeckOutline, type PaintedDeck } from './engine.ts'
+import { createEngine, DeckEngineError, missedPicture, type EngineRequest, type DeckFile, type DeckOutline, type PaintedDeck, type SlideEdit, type EditOutcome } from './engine.ts'
 import { DECK_FONT } from './look.ts'
 import { asksForDeck } from './wants.ts'
 
@@ -19,6 +19,7 @@ export type DecksHandle = {
   check(deck: unknown): Promise<DeckFile | null>
   outline(deck: DeckFile): Promise<DeckOutline>
   paint(key: string, deck: DeckFile): Promise<PaintedDeck>
+  edit(deck: DeckFile, edit: SlideEdit): Promise<EditOutcome>
   file(kind: 'pptx' | 'pdf', deck: DeckFile): Promise<Uint8Array>
   draft(accountId: AccountId, runId: string): Promise<DeckDraft | null>
   kept(tx: Tx, accountId: AccountId, runId: string): Promise<void>
@@ -239,6 +240,7 @@ export const decks: Module<DecksHandle> = {
       check: engine.check,
       outline: engine.outline,
       paint,
+      edit: engine.edit,
       file: engine.file,
       draft,
       async kept(tx, accountId, runId) {
@@ -259,7 +261,7 @@ export const decks: Module<DecksHandle> = {
           c.header('cache-control', 'no-store')
           const [drawn, outline] = await Promise.all([paint(`run:${runId}:${found.rev}`, found.deck), outlineOf(`${runId}:${found.rev}`, found.deck)])
           const ready = new Set(outline.filter(slide => slide.texts.length > 1).map(slide => slide.id))
-          return c.json({ rev: found.rev, waiting: engine.waiting(runId), ...drawn, slides: drawn.slides.map(slide => ({ ...slide, ready: ready.has(slide.id) })) })
+          return c.json({ rev: found.rev, waiting: engine.waiting(runId), ...drawn, slides: drawn.slides.map(({ texts: _texts, charts: _charts, ...slide }) => ({ ...slide, ready: ready.has(slide.id) })) })
         })
       },
     }
