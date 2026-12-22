@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { WorkReview } from '../../../../shared/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { BODY, CRITERIA } from './testing/bench.ts'
-import { evidence, HEAD, REPO, setupBuilds } from './testing/builds.ts'
+import { branchOf, evidence, HEAD, REPO, setupBuilds } from './testing/builds.ts'
 
 const only = (specs: RunSpec[]): RunSpec => {
   const [spec, ...rest] = specs
@@ -25,7 +25,7 @@ test('an attempt records what it was given, tells the agent all of it, and later
   assert.equal(status, 200)
   assert.deepEqual([body.attempt.id, body.attempt.n, body.attempt.state, body.attempt.target.machineName, body.attempt.target.model], [`${s.id}:1`, 1, 'queued', 'Desk', 'haiku'])
   const given = await s.attempt(1)
-  assert.deepEqual([given.title, given.body, given.outOfScope, given.criteria, given.repository, given.pins.blueprint], ['Add the reminder job', BODY, 'The email template.', CRITERIA, REPO, { id: s.blueprint.id, revision: 1 }])
+  assert.deepEqual([given.title, given.body, given.outOfScope, given.criteria, given.repository, given.pins.blueprint, given.checks], ['Add the reminder job', BODY, 'The email template.', CRITERIA, REPO, { id: s.blueprint.id, revision: 1 }, [{ name: 'Tests', command: 'npm test' }]])
   assert.deepEqual([(await s.order()).stage, (await s.order()).attempts, (await s.order()).latestAttempt], ['queued', 1, `${s.id}:1`])
   const changed = await s.sync(s.person, { mutationId: 'edit', collection: 'workOrders', id: s.id, op: 'patch', data: { title: 'Something else', body: [], criteria: [] } })
   assert.equal(changed?.status, 'applied')
@@ -198,7 +198,7 @@ test('after a failed delivery the next attempt keeps the accepted commit and may
   const kept = only(await s.desk.claim())
   assert.deepEqual([buildOf(kept).from, buildOf(kept).acceptUnchanged], [HEAD, true])
   assert.match(kept.prompt, /accepted them, but they could not be delivered/)
-  await s.desk.report(kept, [{ seq: 1, type: 'done', text: 'Nothing to change.', evidence: evidence({ head: 'c'.repeat(40), unchanged: true }) }])
+  await s.desk.report(kept, [{ seq: 1, type: 'done', text: 'Nothing to change.', evidence: evidence({ branch: branchOf(2), head: 'c'.repeat(40), unchanged: true }) }])
   assert.deepEqual([(await s.attempt(2)).state, (await s.attempt(2)).evidence?.unchanged, (await s.order()).stage], ['done', true, 'review'])
 
   await accept(2)
@@ -219,6 +219,27 @@ test('a build that reports nothing changed after changes were requested does not
   await s.desk.report(only(await s.desk.claim()), [{ seq: 1, type: 'done', text: 'Done', evidence: evidence() }])
   await s.inTx(tx => s.orders.record(tx, s.person.accountId, { review: review(s.id, `${s.id}:1`, 'Send only one.') }))
   await s.press('two')
-  await s.desk.report(only(await s.desk.claim()), [{ seq: 1, type: 'done', text: 'Done', evidence: evidence({ unchanged: true }) }])
+  await s.desk.report(only(await s.desk.claim()), [{ seq: 1, type: 'done', text: 'Done', evidence: evidence({ branch: branchOf(2), unchanged: true }) }])
   assert.deepEqual([(await s.attempt(2)).state, (await s.attempt(2)).reason], ['failed', 'report_unreadable'])
+})
+
+const letters = (count: number) => 'ệ'.repeat(count)
+
+test('the longest work order that may start still takes the largest report the server accepts, and a longer one is refused at the start', async () => {
+  const criteria = (count: number) => Array.from({ length: count }, (_, i) => ({ id: `c${i}`, text: letters(1950) }))
+  const s = await setupBuilds({ criteria: criteria(98), outOfScope: letters(7000) })
+  assert.equal((await s.press('go')).status, 200)
+  assert.ok(Buffer.byteLength(JSON.stringify(await s.attempt(1))) > 590_000)
+  const spec = only(await s.desk.claim())
+  const files = Array.from({ length: 1200 }, (_, i) => ({ path: `src/${i}-${letters(43)}.ts`, change: 'modified' as const, added: 1, removed: 1 }))
+  const done = { seq: 1, type: 'done', text: letters(20_000), evidence: evidence({ files }) }
+  while (Buffer.byteLength(JSON.stringify(done)) > 256 * 1024) files.pop()
+  assert.ok(Buffer.byteLength(JSON.stringify(done)) > 255 * 1024)
+  assert.equal(await s.desk.report(spec, [done]), 200)
+  assert.deepEqual([(await s.attempt(1)).state, (await s.attempt(1)).evidence?.files.length, (await s.order()).stage], ['done', files.length, 'review'])
+
+  const longer = await setupBuilds({ criteria: criteria(100), outOfScope: letters(9000) })
+  const refused = await longer.press('go')
+  assert.deepEqual([refused.status, refused.body.error?.code], [422, 'too_much_text'])
+  assert.deepEqual([(await longer.order()).stage, await longer.desk.claim()], ['ready', []])
 })

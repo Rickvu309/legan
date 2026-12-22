@@ -16,14 +16,16 @@ export const HEAD = 'b'.repeat(40)
 const AGENTS = [{ id: 'claude', name: 'Claude Code', version: '2.1.400', model: 'sonnet' }]
 const REPOS = [{ key: REPO, name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [{ name: 'Tests', command: 'npm test' }] }]
 
+export const branchOf = (attempt: number): string => `legan/wo-1-attempt-${attempt}`
+
 export const evidence = (more: Partial<WorkEvidence> = {}): WorkEvidence => ({
-  repository: REPO, base: 'a'.repeat(40), head: HEAD, branch: 'legan/wo-1-attempt-1', files: [{ path: 'src/nhắc việc.ts', change: 'added', added: 12, removed: 0 }], patch: null, patchTruncated: false, redacted: false,
+  repository: REPO, base: 'a'.repeat(40), head: HEAD, branch: branchOf(1), files: [{ path: 'src/nhắc việc.ts', change: 'added', added: 12, removed: 0 }], patch: null, patchTruncated: false, redacted: false,
   checks: [{ name: 'Tests', command: 'npm test', status: 'passed', exitCode: 0, durationMs: 900, log: null }], ...more,
 })
 
 type Handles = { records: WorkspaceHandle; machines: MachinesHandle; runs: RunsHandle; orders: Orders }
 
-export async function setupBuilds() {
+export async function setupBuilds(more: Record<string, unknown> = {}) {
   let handles: Handles | undefined
   const watched: Module<object> = {
     ...factory,
@@ -74,13 +76,13 @@ export async function setupBuilds() {
   const blueprint = await bench.blueprint(person, [requirement.id])
   await bench.approve(person, blueprint.id)
   const made = await call<{ workOrder: WorkOrder }>(person, 'POST', '/factory/work-orders', {
-    requestId: 'w1', project: 'portal', blueprint: blueprint.id, title: 'Add the reminder job', body: BODY, outOfScope: 'The email template.', criteria: CRITERIA, repository: REPO,
+    requestId: 'w1', project: 'portal', blueprint: blueprint.id, title: 'Add the reminder job', body: BODY, outOfScope: 'The email template.', criteria: CRITERIA, repository: REPO, ...more,
   })
   const id = made.body.workOrder.id
   await call(person, 'POST', `/factory/work-orders/${id}/ready`, { requestId: 'ready' })
 
-  const press = async (requestId: string, more: Record<string, unknown> = {}, who: TestSignIn = person) => {
-    const pressed = await call<{ attempt: WorkAttempt }>(who, 'POST', `/factory/work-orders/${id}/attempts`, { requestId, machine: desk.machineId, account: desk.account, model: 'haiku', ...more })
+  const press = async (requestId: string, choice: Record<string, unknown> = {}, who: TestSignIn = person) => {
+    const pressed = await call<{ attempt: WorkAttempt }>(who, 'POST', `/factory/work-orders/${id}/attempts`, { requestId, machine: desk.machineId, account: desk.account, model: 'haiku', ...choice })
     await platform.outbox.drain()
     return pressed
   }

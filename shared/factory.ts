@@ -212,6 +212,7 @@ export type WorkAttempt = {
   pins: WorkPins
   target: WorkTarget
   repository: string
+  checks: { name: string; command: string }[]
   feedback: WorkFeedback[]
   builtOn: WorkBuiltOn | null
   evidence: WorkEvidence | null

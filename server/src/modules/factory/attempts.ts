@@ -9,8 +9,11 @@ import { factIn, feedbackFor, keptGuidance } from './feedback.ts'
 import { MAX_PROMPT_CHARS, buildPrompt, type Earlier } from './prompt.ts'
 
 const MAX_SUMMARY = 20_000
+const MAX_INPUT_BYTES = 600_000
 
 const startBody = z.object({ requestId, machine: recordId, account: recordId, model: z.string().regex(/^[a-z0-9][a-z0-9._:-]{0,63}$/i).nullish() })
+
+const tooLong = (key: string) => new HttpError(422, 'too_much_text', `${key} is too long for one build. Shorten its acceptance criteria and what is out of scope, or split the work order.`)
 
 const attemptId = (order: string, n: number): string => `${order}:${n}`
 
@@ -61,6 +64,8 @@ export function createAttempts({ requireAccount, platform, records, documents, m
     const answer = await machines.target(tx, accountId, { machine: asked.machine, account: asked.account, repository, model })
     if (!answer.target) throw new HttpError(409, answer.block.reason, answer.block.text)
     const { target } = answer
+    const computer = await records.get(accountId, 'computers', target.machine, { tx })
+    const checks = computer?.data?.repos?.find(repo => repo.key === repository)?.checks ?? []
     const feedback = await feedbackFor(records, tx, accountId, id)
     const earlier = await earlierFor(tx, accountId, order, target)
     const from = earlier?.head ?? null
@@ -68,7 +73,7 @@ export function createAttempts({ requireAccount, platform, records, documents, m
       { inputs, feedback, guidance: await keptGuidance(records, tx, accountId, order.project), earlier, questionPrefix: runs.questionPrefix },
       blocks => documents.markdown(blocks),
     )
-    if (prompt.length > MAX_PROMPT_CHARS) throw new HttpError(422, 'too_much_text', `${order.key} and what it is built from are too long for one build. Shorten the text, or split the work order.`)
+    if (prompt.length > MAX_PROMPT_CHARS) throw tooLong(order.key)
     const session = `wo-${id}`
     const run = await runs.start(accountId, {
       sessionId: session, requestId: `attempt:${attemptId(id, n)}`, projectId: order.project, title: `${order.key} ${title}`.slice(0, 200), message: `Attempt ${n}`, prompt,
@@ -76,9 +81,10 @@ export function createAttempts({ requireAccount, platform, records, documents, m
       work: { action: 'build', order: id, key: order.key, attempt: n, title, repository, from, ...(from && earlier?.accepted && { acceptUnchanged: true }), account: target.account, proxy: null },
     }, { tx })
     const attempt: WorkAttempt = {
-      id: attemptId(id, n), order: id, project: order.project, n, session, title, outOfScope, criteria, pins, target, repository, feedback,
+      id: attemptId(id, n), order: id, project: order.project, n, session, title, outOfScope, criteria, pins, target, repository, checks, feedback,
       builtOn: earlier && { attempt: earlier.attempt, how: from ? 'commit' : 'summary' }, review: null, startedAt: run.createdAt, ...outcomeOf(run),
     }
+    if (Buffer.byteLength(JSON.stringify(attempt)) > MAX_INPUT_BYTES) throw tooLong(order.key)
     await tx.query('insert into factory_attempts (account_id, id, body) values ($1, $2, $3)', [accountId, attempt.id, JSON.stringify(body)])
     await orders.record(tx, accountId, { attempt })
     return attempt
