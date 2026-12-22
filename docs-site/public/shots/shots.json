@@ -1,0 +1,14 @@
+{
+  "pages--add-computer-waiting": {
+    "source": "src/pages/settings/AddComputer.stories.tsx",
+    "hash": "f2efa75da34c330f"
+  },
+  "pages--settings-members": {
+    "source": "src/pages/settings/Settings.stories.tsx",
+    "hash": "eb524e8313087195"
+  },
+  "pages--work": {
+    "source": "src/pages/assist/Work.stories.tsx",
+    "hash": "481dcbd800c00b40"
+  }
+}
