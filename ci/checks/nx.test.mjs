@@ -27,6 +27,7 @@ const FIXTURE = {
   'cli/package.json': json({ name: 'cli' }),
   'site/package.json': json({ name: 'site', scripts: { build: 'node scripts/build.mjs' } }),
   '.railway/package.json': json({ name: 'railway' }),
+  'services/nx-cache/package.json': json({ name: 'legan-nx-cache', scripts: { test: "node --test 'src/*.test.mjs'" } }),
   'ci/checks.mjs': '',
 }
 const r = repo(FIXTURE)
