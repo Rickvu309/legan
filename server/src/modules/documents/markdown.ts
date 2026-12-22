@@ -91,7 +91,11 @@ function phrasing(nodes: PhrasingContent[], walk: Walk): Run[] {
       return m
     }
     switch (node.type) {
-      case 'text': pushRun(runs, node.value.replace(/[ \t]*\n[ \t]*/g, ' '), withHtml()); return
+      case 'text': {
+        const text = node.value.replace(/[ \t]*\n[ \t]*/g, ' ')
+        pushRun(runs, runs.at(-1)?.text.endsWith('\n') ? text.trimStart() : text, withHtml())
+        return
+      }
       case 'break': pushRun(runs, '\n', withHtml()); return
       case 'inlineCode': pushRun(runs, node.value, { ...withHtml(), code: 1 }); return
       case 'emphasis': for (const c of node.children) visit(c, { ...marks, i: 1 }); return

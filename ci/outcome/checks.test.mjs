@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { chartLabels, deterministicScore, formatChartValue, runChecks } from './checks.mjs'
+import { chartLabels, deterministicScore, formatChartValue, rulesIn, runChecks } from './checks.mjs'
 import { parseVerdict, CRITERIA } from './rubric.mjs'
 
 const shape = (paragraphs, box = null, placeholder = null) => ({ name: 'Box', placeholder, box, paragraphs })
@@ -69,6 +69,7 @@ test('broken encoding and Vietnamese without diacritics fail', () => {
   fails(report(['TÄƒng trÆ°á»Ÿng']), 'encoding', /mojibake/)
   fails(report(['Tăng'.normalize('NFD')]), 'encoding', /NFC/)
   fails(report(['Doanh thu cua cac khach hang tang trong nam nay'], { lang: 'vi' }), 'vi-diacritics', /no diacritics/)
+  passes(report(['11% doanh thu, 17% doanh thu, 25% doanh thu, 33% doanh thu, 50% doanh thu'], { lang: 'vi' }), 'vi-diacritics')
   passes(report(['Doanh thu của các khách hàng tăng trong năm nay'], { lang: 'vi' }), 'vi-diacritics')
 })
 
@@ -83,6 +84,23 @@ test('work that drops most source facts fails, and the check is absent without f
   fails(report(['Total 431'], { facts }), 'facts', /missing target/)
   passes(report(['431 against 420'], { facts }), 'facts')
   assert.equal(result(report(['431']), 'facts'), undefined)
+})
+
+test('text that runs over a table line fails; text beside it, under it or on a chart axis passes', () => {
+  const on = (yMin, xMin = 700) => deck([{ ...slide(10, 'Decisions'), rules: [{ x: 60, y: 260.8, w: 600 }] }], { pages: [{ n: 10, width: 960, height: 540, lines: [{ text: 'date', xMin, xMax: xMin + 40, yMin, yMax: yMin + 17 }] }] })
+  fails(on(258.2, 400), 'text-on-line', /slide 10.*date/)
+  passes(on(258.2), 'text-on-line')
+  passes(on(270.2, 400), 'text-on-line')
+  passes(on(245, 400), 'text-on-line')
+})
+
+test('a line inside a scaled group is found where the page shows it', () => {
+  const box = (x, y, cx, cy) => `<a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/>`
+  const line = (inner = '') => `<p:sp><p:spPr><a:xfrm>${box(0, 127000, 2540000, 6350)}</a:xfrm><a:solidFill/>${inner}</p:spPr></p:sp>`.replace('<a:solidFill/>', '<a:solidFill><a:srgbClr val="000000"/></a:solidFill>')
+  const [found, ...more] = rulesIn(`<p:grpSp><p:grpSpPr><a:xfrm>${box(1270000, 2540000, 5080000, 2540000)}<a:chOff x="0" y="0"/><a:chExt cx="2540000" cy="1270000"/></a:xfrm></p:grpSpPr>${line()}</p:grpSp>${line()}`)
+  assert.deepEqual([found.x, found.w], [100, 400])
+  assert.ok(Math.abs(found.y - 220.5) < 0.01, String(found.y))
+  assert.equal(more[0].x, 0)
 })
 
 test('chart labels are read the way the number format prints them', () => {

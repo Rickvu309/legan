@@ -398,3 +398,11 @@ test('a job the worker cannot convert is reported as failed, and the next job st
   })
   assert.match(await writeReport([{ type: 'p', id: 'p1', text: 'Next' }]), /Next/)
 })
+
+test('a <br> at the end of a line starts the next line with its first word, not a space', () => {
+  const read = markdownToBlocks('**To:** Ms. Ngọc<br>\n**From:** Your adviser<br>\nDate: 22 December')
+  assert.ok(read.ok)
+  const [block] = read.value
+  assert.ok(block && 'text' in block)
+  assert.equal(block.text, 'To: Ms. Ngọc\nFrom: Your adviser\nDate: 22 December')
+})
