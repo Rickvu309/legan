@@ -8,7 +8,7 @@ import { faults } from './pr-body.mjs'
 import { END, START, blockOf, lineOf, replaceSection, shownPair } from './proof/body.mjs'
 import { AREAS, busyBoxes, compare, decode, describeDifference, encode, groupAreas } from './proof/png.mjs'
 import { areaBox, calloutsOf, cardOf, controlsOf, markAll, markable, markedName, playStill } from './proof/shoot.mjs'
-import { SHEET, cropOf, shapeOf, sheetHtml, sheetPlan } from './proof/sheet.mjs'
+import { SHEET, arrow, cropOf, place, shapeOf, sheetHtml, sheetPlan } from './proof/sheet.mjs'
 import { MAX_MARKS, checkTarget, checkTargets, labelOf, parseMark, parseTarget, slugOf, targetsOf } from './proof/targets.mjs'
 import { TASKS, checkTask, planOf } from './remote/tasks.mjs'
 
@@ -265,6 +265,20 @@ test('each callout has one number at the same spot on both sides, an arrow to it
   assert.equal((html.match(/data-callout="1"/g) ?? []).length, 2, 'number 1 is drawn on both sides')
   const one = { note: 'x & y', boxes: [callouts[0].boxes[1]] }
   assert.match(sheetHtml({ title: '<b>', badge: 'No picture on main', sides: sides.slice(1), callouts: [one], plan: sheetPlan({ viewport: { width: 1440, height: 900 }, sides: sides.slice(1), callouts: [one] }) }), /<h2>&lt;b&gt;<span class="badge">No picture on main<\/span><\/h2>[\s\S]*x &amp; y/)
+})
+
+test('a control that moved gets one number clear of both its boxes, with an arrow to each', () => {
+  const after = { x: 200, y: 100, width: 60, height: 24 }
+  const area = { width: 600, height: 300 }
+  const [alone] = place([after], area)
+  const before = { x: alone.x - 20, y: alone.y - 10, width: 40, height: 20 }
+  const [shared] = place([after], area, { avoid: [before] })
+  const gap = box => Math.hypot(Math.max(box.x - shared.x, 0, shared.x - box.x - box.width), Math.max(box.y - shared.y, 0, shared.y - box.y - box.height))
+  assert.ok(gap(before) >= SHEET.radius && gap(after) >= SHEET.radius, JSON.stringify(shared))
+  for (const box of [before, after]) {
+    const line = arrow(shared, box)
+    assert.ok(Math.hypot(line.to.x - line.from.x, line.to.y - line.from.y) > 4, 'each side keeps a visible arrow')
+  }
 })
 
 test('the block shows the annotated picture above the table', () => {

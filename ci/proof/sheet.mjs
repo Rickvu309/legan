@@ -91,9 +91,9 @@ function candidates(box, reach) {
   return found
 }
 
-export function place(targets, area, { radius = SHEET.radius, reach = SHEET.reach, margin = SHEET.margin, obstacles = [] } = {}) {
+export function place(targets, area, { radius = SHEET.radius, reach = SHEET.reach, margin = SHEET.margin, obstacles = [], avoid = [] } = {}) {
   const placed = []
-  const own = targets.filter(Boolean)
+  const own = [...targets.filter(Boolean), ...avoid]
   const inside = (text, target) => {
     const x = text.x + text.width / 2
     const y = text.y + text.height / 2
@@ -139,7 +139,7 @@ export function sheetPlan({ viewport, sides, callouts, obstacles = [] }) {
   const per = sides.map((_, at) => callouts.map(callout => scaled(relative(callout.boxes[at], crop), shape.scale)))
   const targets = callouts.map((_, index) => per.map(boxes => boxes[index]).findLast(Boolean) ?? null)
   const texts = obstacles.flatMap(list => list.map(box => scaled(relative(box, crop), shape.scale)).filter(Boolean))
-  const circles = place(targets, shape, { obstacles: texts })
+  const circles = place(targets, shape, { obstacles: texts, avoid: per.flat().filter(Boolean) })
   return { viewport, crop, shape, circles, arrows: per.map(boxes => circles.map((circle, index) => circle && boxes[index] ? arrow(circle, boxes[index]) : null)) }
 }
 
