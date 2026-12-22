@@ -96,7 +96,7 @@ export const Offline: Story = {
     await expect(within(card).getByText('Not opened yet')).toBeVisible()
     standIn.reachable = true
     await userEvent.click(within(card).getByRole('button', { name: 'Try again' }))
-    await expect(await within(card).findByRole('region', { name: 'Pull request text' })).toBeVisible()
+    await waitFor(() => expect(within(card).getByRole('region', { name: 'Pull request text' }), 'the text has faded in').toBeVisible())
   },
 }
 
