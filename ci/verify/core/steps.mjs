@@ -15,11 +15,17 @@ export const GRAMMAR = [
   ['width <px>', 'make the window that many pixels wide, from 280 to 2560, for the steps after it; the height stays, and shots after it are that wide'],
   ['offline', "cut the page's network: its requests fail as on a dropped connection and navigator.onLine reads false; server and wait run steps still reach the server, and the drive ends online even when a step fails"],
   ['online', "give the page its network back"],
+  ['slow <ms>', "hold back every answer to the page by that many milliseconds, until online"],
+  ['server-down', 'stop the local server, as when Legan is being updated or is down; requests through the site fail until server-up'],
+  ['server-up', 'start the local server again on the same database'],
+  ['feature <name> on|off', 'turn a feature on or off in the signed-in account, as its settings page does, then reload'],
+  ['edit-elsewhere <collection> <words> : <field> = <text>', 'change that text field of the one live record holding the words, as the same person does on another device'],
   ['clock +<n>m|h|d', "move the page's clock forward by that much from now on, then reload; the server keeps its own time"],
   ['click <role> <name>', 'click the control with that ARIA role and full accessible name; ~name matches part of it'],
   ['fill <role> <name> = <text>', 'replace the value of that field; nothing after = clears it; {bot-token} types the stand-in Telegram bot token'],
   ['type <text>', 'type into the focused field'],
   ['press <keys>', 'press keys such as Enter, Escape, Mod+Enter'],
+  ['twice <step>', 'do a click or press step twice with nothing in between, as an impatient person does'],
   ['upload <file>[, <file>] [to <label>]', 'set files on the last file input on the page, or on the file input with that aria-label'],
   ['find <role> <name>', 'wait until that control is on screen'],
   ['find-no <role> <name>', 'wait until no such control is on screen, and name it when one stays'],
@@ -58,7 +64,7 @@ export const GRAMMAR = [
   ['note <line>', 'add a line to proof.md'],
 ]
 
-export const LOCAL_ONLY = ['sign-in', 'stand-in', 'remote', 'telegram-start', 'telegram', 'email', 'email-reply', 'mail-sent', 'telegram-sent']
+export const LOCAL_ONLY = ['sign-in', 'stand-in', 'remote', 'server-down', 'server-up', 'telegram-start', 'telegram', 'email', 'email-reply', 'mail-sent', 'telegram-sent']
 
 const STAND_IN_SLOT = /\{stand-in:([a-z-]+(?::[a-z]+(?:,[a-z]+)*)?)\} ?/g
 const ONLY = /^\{(real|stand-in)\} /
@@ -146,6 +152,23 @@ const PARSERS = {
     if (rest) refuse(`"online" takes no words; it gives the page its network back`)
     return {}
   },
+  slow: rest => {
+    const ms = /^(\d{2,5})(ms)?$/.exec(rest)?.[1]
+    if (!ms) refuse(`"slow ${rest}" reads as slow <ms>, such as slow 3000`)
+    return { ms: Number(ms) }
+  },
+  'server-down': () => ({}),
+  'server-up': () => ({}),
+  feature: rest => {
+    const found = /^([a-z][a-zA-Z]*) (on|off)$/.exec(rest)
+    if (!found) refuse(`"feature ${rest}" reads as feature <name> on|off, such as feature factory on`)
+    return { name: found[1], on: found[2] === 'on' }
+  },
+  'edit-elsewhere': rest => {
+    const found = /^(\S+) (.+?) : (\w+) = (.*)$/.exec(rest)
+    if (!found) refuse(`"edit-elsewhere ${rest}" reads as edit-elsewhere <collection> <words> : <field> = <text>, such as edit-elsewhere requirements REQ-1 : title = A new title`)
+    return { collection: found[1], words: found[2], field: found[3], text: found[4] }
+  },
   drawn: rest => {
     if (rest) refuse(`"drawn" takes no words; it checks the page that is open`)
     return {}
@@ -166,6 +189,11 @@ const PARSERS = {
     return { ...control('fill', target), text }
   },
   type: rest => ({ text: needs('type', rest, 'type <text>') }),
+  twice: rest => {
+    const inner = parseStep(rest)
+    if (!['click', 'press'].includes(inner.verb)) refuse(`"twice ${rest}" repeats a click or a press step, not ${inner.verb}`)
+    return { inner }
+  },
   press: rest => ({ keys: needs('press', rest, 'press <keys>') }),
   upload: rest => {
     const [, files, label = null] = /^(.+?)(?: to (.+))?$/.exec(needs('upload', rest, 'upload <file>[, <file>] [to <label>]'))

@@ -6,6 +6,7 @@ import { createFilm } from './film.mjs'
 import { createLook } from './look.mjs'
 import { BOX, drawScript, layout, measureScript, notesOf, REMOVE, SCENE, svgOf, widthOfFrom, widthsFor } from './annotate.mjs'
 import { downloadsIn, freshDownload } from './downloads.mjs'
+import { client } from './session.mjs'
 import { serverSnapshot } from './snapshot.mjs'
 import { accountRunner, runnerBack, runnerLose, runnerRoot, runnerUp } from './runners.mjs'
 import { LOCAL_ONLY, nearest } from './steps.mjs'
@@ -218,6 +219,11 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
   }
   const shot = async name => (await capture(name)).shot
   const snapshot = async () => serverSnapshot(site, await page.session(site))
+  const write = async mutation => {
+    const { status, data } = await client(site, await page.session(site)).json('POST', '/sync/mutations', { clientId: 'verify-elsewhere', mutations: [{ mutationId: randomBytes(8).toString('hex'), ...mutation }] })
+    const result = data?.results?.[0]?.status
+    if (status !== 200 || result !== 'applied') throw new Error(`the server answered ${status} ${result ?? ''} to a change of ${mutation.collection}`)
+  }
   const revs = rows => new Map(rows.map(r => [`${r.collection}/${r.id}`, r.rev]))
   const takeBaseline = async () => {
     if (baseline) return
@@ -291,6 +297,23 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
         return { online, picked: `navigator.onLine is ${online}` }
       }
       case 'online': await page.network(true); cut = false; return
+      case 'slow': cut = true; await page.network(true, step.ms); return
+      case 'server-down': return ask('/server/stop', {})
+      case 'server-up': return ask('/server/start', {})
+      case 'feature': {
+        const settings = (await snapshot()).find(row => row.collection === 'storeValues' && row.id === 'settings')
+        const value = settings?.data?.value ?? {}
+        await write({ collection: 'storeValues', id: 'settings', op: 'put', data: { value: { ...value, features: { ...value.features, [step.name]: { ...value.features?.[step.name], enabled: step.on } } } } })
+        await page.cdp.send('Page.reload')
+        await page.quiet(15_000)
+        return
+      }
+      case 'edit-elsewhere': {
+        const found = (await snapshot()).filter(row => row.collection === step.collection && JSON.stringify(row.data).includes(step.words))
+        if (found.length !== 1) throw new Error(`${found.length} live ${step.collection} hold "${step.words}"; edit-elsewhere needs exactly one`)
+        await write({ collection: step.collection, id: found[0].id, op: 'patch', data: { [step.field]: step.text } })
+        return { id: found[0].id }
+      }
       case 'click': await page.pointer(await onScreen(step.role, step.name, timeout, step.scope)); await page.quiet(); return
       case 'find': await onScreen(step.role, step.name, timeout, step.scope); return
       case 'find-no': await absent(step.role, step.name, step.scope); return
@@ -305,6 +328,15 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
       }
       case 'type': await page.cdp.send('Input.insertText', { text: step.text }); return
       case 'press': await page.press(step.keys); await page.quiet(); return
+      case 'twice': {
+        const { inner } = step
+        const id = inner.verb === 'click' && await onScreen(inner.role, inner.name, timeout, inner.scope)
+        const act = () => id ? page.pointer(id) : page.press(inner.keys)
+        await act()
+        await act().catch(error => { if (inner.verb === 'press') throw error })
+        await page.quiet()
+        return
+      }
       case 'upload': await page.setFiles(step.files.map(f => resolve(f)), step.label ? `input[type=file][aria-label=${JSON.stringify(step.label)}]` : undefined); await page.quiet(); return
       case 'see': await waitFor(async () => (await page.text()).includes(step.text), `"${step.text}" on the page`); return
       case 'see-no': await waitFor(async () => !(await page.text()).includes(step.text), `"${step.text}" to leave the page`); return

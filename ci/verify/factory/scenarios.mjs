@@ -1,0 +1,826 @@
+import assert from 'node:assert/strict'
+import { alive } from '../../../runner/home.mjs'
+import { connect } from 'node:net'
+import { CHECKS, changeRemote, checkoutState, git, pullRequests } from './bench.mjs'
+import { setMode } from './state.mjs'
+import { requestId, sleep, until } from './world.mjs'
+import { FEEDBACK, fakeSecrets } from './work.mjs'
+
+const branches = w => git(w.bench.checkout, 'for-each-ref', '--format=%(refname:short) %(objectname)', 'refs/heads').split('\n')
+const statuses = attempt => attempt.evidence.checks.map(check => check.status)
+const refused = (answer, status) => {
+  assert.equal(answer.status, status, `${answer.code} ${answer.message}`)
+  assert.ok(answer.message, 'a refusal says why')
+  return answer
+}
+
+async function built(w, steps, name = 'build') {
+  const target = await w.connect(name)
+  const order = await w.order(steps)
+  const { status, code, message } = await w.press(order, target)
+  assert.equal(status, 200, `${code} ${message}`)
+  return { target, order, attempt: await w.ended(order) }
+}
+
+async function agentStarted(w, name, ms = 20_000) {
+  return until(async () => w.agentCalls(name).at(-1), `an agent on the ${name} computer`, ms)
+}
+
+async function accepted(w, steps = 'good') {
+  const made = await built(w, steps)
+  assert.equal(made.attempt.state, 'done', made.attempt.error)
+  await w.accept(made.order)
+  assert.equal(await w.stage(made.order), 'accepted')
+  return made
+}
+
+const pulls = w => pullRequests(w.bench.computers.build.home)
+
+const answers = (host, port) => new Promise(resolve => {
+  const socket = connect({ host, port, timeout: 1500 })
+  socket.once('connect', () => { socket.destroy(); resolve(true) })
+  for (const event of ['error', 'timeout']) socket.once(event, () => { socket.destroy(); resolve(false) })
+})
+
+async function lent(w) {
+  const build = await w.connect('build')
+  const account = await w.connect('account', { repository: false })
+  const proxy = await w.lend('account')
+  return { proxy, build, account, target: { machine: build.machine, account: account.account } }
+}
+
+const FAILED_DELIVERIES = {
+  'push refused': { reason: 'push_refused', break: w => changeRemote(w.bench.dir, 'refuse-push'), mend: w => changeRemote(w.bench.dir, 'accept-push') },
+  'remote gone': { break: w => changeRemote(w.bench.dir, 'lose'), mend: w => changeRemote(w.bench.dir, 'restore') },
+  'gh missing': { reason: 'gh_missing', break: w => setMode(w.bench.computers.build.home, 'gh', 'missing') },
+  'gh signed out': { reason: 'gh_signed_out', break: w => setMode(w.bench.computers.build.home, 'gh', 'signed_out') },
+  'GitHub refuses': { reason: 'pull_request_refused', break: w => setMode(w.bench.computers.build.home, 'gh', 'refused') },
+  'GitHub offline': { break: w => setMode(w.bench.computers.build.home, 'gh', 'offline') },
+}
+
+export const SCENARIOS = {
+  'review-then-second-attempt': {
+    what: 'asking for changes sends the feedback to a second attempt, and accepting that one leaves the first and its review as they were',
+    async run(w) {
+      const { target, order, attempt } = await built(w, 'fix')
+      assert.deepEqual(statuses(attempt), ['passed', 'failed'])
+      refused(await w.press(order, target), 409)
+      refused(await w.deliver(order), 409)
+      const empty = refused(await w.review(order, 1, { decision: 'changes_requested' }), 422)
+      assert.equal(empty.code, 'change_required')
+      const asked = await w.review(order, 1, { decision: 'changes_requested', note: `An item that sits ${FEEDBACK} must be listed.`, criteria: [{ id: 'low', verdict: 'unmet' }] })
+      assert.equal(asked.status, 200, asked.message)
+      assert.equal(await w.stage(order), 'changes_requested')
+      const first = await w.attempt(order)
+      const said = await w.events(first.run)
+      assert.equal((await w.press(order, target)).status, 200)
+      const second = await w.ended(order, 2)
+      assert.equal(second.state, 'done', second.error)
+      assert.deepEqual(statuses(second), ['passed', 'passed'])
+      assert.equal(await w.stage(order), 'review')
+      await w.accept(order, 2)
+      assert.equal(await w.stage(order), 'accepted')
+      assert.deepEqual(await w.attempt(order), first)
+      assert.deepEqual(await w.events(first.run), said)
+      assert.deepEqual(await w.read('workReviews', asked.data.review.id), (({ ...rest }) => rest)(asked.data.review))
+      assert.equal((await w.read('workOrders', order)).acceptedAttempt, second.id)
+      assert.equal((await w.deliveries(order)).length, 0, 'accepting delivers nothing by itself')
+      const late = refused(await w.review(order, 1, { decision: 'accepted', after: first.review, acceptUnproved: true }), 409)
+      return `late review of attempt 1: "${late.message}"`
+    },
+  },
+  'accept-says-what-is-unproved': {
+    what: 'accepting over a failed check is refused until the person says so, and the review keeps what was not proved',
+    async run(w) {
+      const { order } = await built(w, 'bad')
+      const answer = refused(await w.review(order, 1, { decision: 'accepted', criteria: [{ id: 'low', verdict: 'met' }] }), 422)
+      assert.equal(answer.code, 'unproved')
+      assert.equal(await w.stage(order), 'review')
+      const { unproved } = await w.accept(order)
+      assert.ok(unproved.some(gap => gap.kind === 'check' && gap.status === 'failed'), JSON.stringify(unproved))
+    },
+  },
+  'review-twice': {
+    what: 'an accept and a request for changes at the same moment give one review, and the other is told',
+    async run(w) {
+      const { order } = await built(w, 'good')
+      const both = await Promise.all([w.review(order, 1, { decision: 'accepted', acceptUnproved: true }), w.review(order, 1, { decision: 'changes_requested', note: 'Change it.' })])
+      assert.deepEqual(both.map(answer => answer.status).sort(), [200, 409])
+      const [won] = both.filter(answer => answer.status === 200)
+      assert.equal(await w.stage(order), won.data.review.decision)
+      assert.equal((await w.all('workReviews')).length, 1)
+    },
+  },
+  deliver: {
+    what: 'delivery pushes the accepted commit and opens one pull request that names every revision',
+    async run(w) {
+      const { order, attempt } = await accepted(w)
+      const before = checkoutState(w.bench.checkout)
+      const both = await Promise.all([w.deliver(order), w.deliver(order), w.deliver(order)])
+      assert.deepEqual(both.map(answer => answer.status), [200, 200, 200])
+      const done = await w.delivered(order)
+      assert.equal(done.state, 'delivered', done.error)
+      assert.equal(await w.stage(order), 'delivered')
+      assert.equal(pulls(w).length, 1)
+      const [pull] = pulls(w)
+      assert.equal(git(w.bench.remote, 'rev-parse', attempt.evidence.branch), attempt.evidence.head)
+      assert.equal(pull.headRefName, attempt.evidence.branch)
+      assert.match(pull.title, /WO-1/)
+      for (const part of ['WO-1', 'BP-1', 'REQ-1', 'The low-stock check passes', attempt.evidence.head.slice(0, 7)]) assert.ok(pull.body.includes(part), `the pull request names ${part}`)
+      assert.match(pull.body, /[Rr]evision 1/)
+      assert.doesNotMatch(pull.body, /o•••|owner@|build-computer|Generated with|Co-Authored/)
+      assert.deepEqual(done.pullRequest.url, pull.url)
+      assert.deepEqual(checkoutState(w.bench.checkout), before)
+      assert.equal((await w.deliveries(order)).length, 1)
+      return pull.title
+    },
+  },
+  'failed-deliveries': {
+    what: 'each way a delivery fails says why, leaves the work accepted and undelivered, and works when tried again',
+    async run(w) {
+      const target = await w.connect('build')
+      const said = []
+      for (const [name, how] of Object.entries(FAILED_DELIVERIES)) {
+        const order = await w.order('good')
+        await w.press(order, target)
+        assert.equal((await w.ended(order)).state, 'done')
+        await w.accept(order)
+        const opened = pulls(w).length
+        how.break(w)
+        assert.equal((await w.deliver(order)).status, 200)
+        const failure = await w.delivered(order)
+        assert.equal(failure.state, 'failed', name)
+        if (how.reason) assert.equal(failure.reason, how.reason, name)
+        assert.ok(failure.error, name)
+        said.push(`\n     ${name}: ${failure.reason}, "${failure.error}"`)
+        assert.equal(await w.stage(order), 'delivery_failed')
+        assert.equal(pulls(w).length, opened, name)
+        if (how.mend) how.mend(w)
+        else setMode(w.bench.computers.build.home, 'gh', 'ready')
+        assert.equal((await w.deliver(order)).status, 200)
+        const retried = await w.delivered(order, 2)
+        assert.equal(retried.state, 'delivered', `${name}, tried again: ${retried.error}`)
+        assert.equal(pulls(w).length, opened + 1, name)
+        assert.equal((await w.deliveries(order))[0].state, 'failed', 'the failure is kept')
+      }
+      return said.join('')
+    },
+  },
+  'lost-answer': {
+    what: 'GitHub opened the pull request but the answer was lost: trying again finds it and opens no second one',
+    async run(w) {
+      const { order } = await accepted(w)
+      setMode(w.bench.computers.build.home, 'gh', 'lost-answer')
+      await w.deliver(order)
+      const first = await w.delivered(order)
+      setMode(w.bench.computers.build.home, 'gh', 'ready')
+      if (first.state === 'failed') {
+        await w.deliver(order)
+        const second = await w.delivered(order, 2)
+        assert.equal(second.state, 'delivered', second.error)
+      }
+      assert.equal(pulls(w).length, 1)
+      return `first delivery: ${first.state}`
+    },
+  },
+  'branch-taken': {
+    what: 'someone else\'s commits on the same branch are never overwritten',
+    async run(w) {
+      const { order, attempt } = await accepted(w)
+      const theirs = changeRemote(w.bench.dir, 'occupy', attempt.evidence.branch)
+      await w.deliver(order)
+      const done = await w.delivered(order)
+      assert.equal(git(w.bench.remote, 'rev-parse', attempt.evidence.branch), theirs, 'their commit is still there')
+      return `${done.state}: ${done.error ?? done.branch}`
+    },
+  },
+  'computer-lost-while-delivering': {
+    what: 'a computer killed during delivery never leaves the work shown as delivered, and trying again ends in one pull request',
+    async run(w) {
+      const { order } = await accepted(w)
+      await w.deliver(order)
+      await w.lose('build')
+      const now = await w.stage(order)
+      assert.ok(['delivering', 'delivery_failed'].includes(now), now)
+      await w.start('build')
+      const first = await w.delivered(order, 1, 150_000)
+      if (first.state === 'failed') {
+        assert.equal((await w.deliver(order)).status, 200)
+        const second = await w.delivered(order, 2)
+        assert.equal(second.state, 'delivered', second.error)
+      }
+      assert.equal(pulls(w).length, 1)
+      return `first delivery: ${first.state} ${first.reason ?? ''}`
+    },
+  },
+  'proxy-build': {
+    what: 'a build uses the account on the other computer: the agent runs there only, and the checks run here',
+    async run(w) {
+      const { target, proxy } = await lent(w)
+      const before = checkoutState(w.bench.checkout)
+      const order = await w.order('good')
+      const pressed = await w.press(order, target)
+      assert.equal(pressed.status, 200, pressed.message)
+      const attempt = await w.ended(order)
+      assert.equal(attempt.state, 'done', attempt.error)
+      assert.deepEqual(statuses(attempt), ['passed', 'passed'])
+      assert.deepEqual([w.agentCalls('account').length, w.agentCalls('build').length], [1, 0])
+      assert.deepEqual([attempt.target.machineName, attempt.target.accountMachineName], ['build-computer', 'account-computer'])
+      assert.deepEqual(checkoutState(w.bench.checkout), before)
+      assert.doesNotMatch(JSON.stringify([attempt, await w.events(attempt.run)]), /127\.77|grant/i, 'no address or grant is kept')
+      const [host, port] = proxy.address.split(':')
+      assert.equal(host, w.bench.computers.account.address)
+      assert.equal(await answers(host, Number(port)), true)
+      if (process.platform === 'linux') for (const other of ['127.0.0.1', w.bench.computers.build.address]) assert.equal(await answers(other, Number(port)), false, `it also listens on ${other}`)
+    },
+  },
+  'proxy-refuses-strangers': {
+    what: 'reaching the proxy without a grant, or with a made-up one, starts no agent and learns nothing',
+    async run(w) {
+      const { proxy } = await lent(w)
+      const said = []
+      for (const [path, headers] of [['/', {}], ['/run', {}], ['/run', { authorization: 'Bearer made-up' }], ['/v1/messages', { 'x-api-key': 'made-up' }]]) {
+        for (const method of ['GET', 'POST']) {
+          const res = await fetch(`http://${proxy.address}${path}`, { method, headers: { ...headers, 'content-type': 'application/json' }, ...(method === 'POST' && { body: '{}' }), signal: AbortSignal.timeout(5000) }).catch(error => ({ status: error.cause?.code ?? error.name, text: async () => '' }))
+          assert.ok(typeof res.status !== 'number' || res.status >= 400, `${method} ${path} answered ${res.status}`)
+          const text = await res.text()
+          assert.doesNotMatch(text, /stock-room|owner|claude|computer/i, `${method} ${path} said ${text}`)
+          said.push(res.status)
+        }
+      }
+      assert.equal(w.agentCalls('account').length, 0)
+      return said.join(' ')
+    },
+  },
+  'proxy-failures': {
+    what: 'proxy off, account computer gone and account expired each fail with their own reason and never use another account',
+    async run(w) {
+      const { target } = await lent(w)
+      const said = []
+      const attempt = async (name, reasons) => {
+        const order = await w.order('good')
+        const pressed = await w.press(order, target)
+        const end = pressed.status === 200 ? await w.ended(order, 1, 90_000) : { state: 'refused', reason: pressed.code, error: pressed.message }
+        assert.ok(reasons.includes(end.reason), `${name}: ${end.state} ${end.reason} ${end.error}`)
+        assert.ok(end.error)
+        said.push(`\n     ${name}: ${end.state}, ${end.reason}, "${end.error}"`)
+      }
+      setMode(w.bench.computers.account.home, 'claude', 'expired')
+      await attempt('expired', ['account_expired'])
+      setMode(w.bench.computers.account.home, 'claude', 'ready')
+      await w.legan('account', ['proxy', 'off'])
+      await sleep(12_000)
+      await attempt('proxy off', ['proxy_off'])
+      await w.legan('account', ['proxy', 'on'])
+      await until(async () => (await w.computer('account')).proxy, 'the proxy to come back')
+      await w.lose('account')
+      await attempt('gone', ['proxy_unreachable', 'machine_offline'])
+      assert.equal(w.agentCalls('build').length, 0)
+      return said.join('')
+    },
+  },
+  'proxy-off-at-once': {
+    what: 'once "legan proxy off" says the proxy is off, a run pressed right after it does not use the account',
+    async run(w) {
+      const { target } = await lent(w)
+      const said = await w.legan('account', ['proxy', 'off'])
+      assert.match(said, /The proxy is off/)
+      const order = await w.order('good')
+      const pressed = await w.press(order, target)
+      if (pressed.status === 200) assert.equal((await w.ended(order)).state, 'failed')
+      assert.equal(w.agentCalls('account').length, 0)
+    },
+  },
+  'proxy-revoked-mid-run': {
+    what: 'disconnecting the account, or removing its computer, mid-run ends the agent over there',
+    async run(w) {
+      const { target, account } = await lent(w)
+      for (const [name, path] of [['disconnect', `/machines/${account.machine}/accounts/${account.account}`], ['remove', `/machines/${account.machine}`]]) {
+        const order = await w.order('stall')
+        const pressed = await w.press(order, target)
+        assert.equal(pressed.status, 200, pressed.message)
+        const started = w.agentCalls('account').length
+        const call = await until(async () => w.agentCalls('account').length > started && w.agentCalls('account').at(-1), 'an agent on the account computer')
+        await w.must('DELETE', path)
+        const attempt = await w.ended(order, 1, 60_000)
+        assert.equal(attempt.state, 'failed', name)
+        assert.ok(['account_disconnected', 'machine_revoked'].includes(attempt.reason), `${name}: ${attempt.reason} ${attempt.error}`)
+        await until(() => !alive(call.pid), `the agent to end after ${name}`, 30_000)
+        if (name === 'disconnect') {
+          const found = (await w.all('agentAccounts')).find(row => row.data.machine === account.machine).data
+          await w.must('POST', `/machines/${account.machine}/accounts`, { agent: found.agent, method: found.method, label: found.label })
+        }
+      }
+    },
+  },
+  'evidence-matches-git': {
+    what: 'the evidence equals what Git says on the computer, and the owner\'s files are untouched',
+    async run(w) {
+      const target = await w.connect('build')
+      const before = checkoutState(w.bench.checkout)
+      const order = await w.order('good')
+      await w.press(order, target)
+      const { state, evidence, review, error } = await w.ended(order)
+      assert.equal(state, 'done', error)
+      assert.deepEqual(checkoutState(w.bench.checkout), before)
+      assert.deepEqual(statuses({ evidence }), ['passed', 'passed'])
+      assert.equal(evidence.base, git(w.bench.remote, 'rev-parse', 'main'))
+      assert.equal(evidence.head, git(w.bench.checkout, 'rev-parse', evidence.branch))
+      assert.equal(evidence.branch, 'legan/wo-1-attempt-1')
+      const said = git(w.bench.checkout, 'diff', '--name-only', evidence.base, evidence.head).split('\n').sort()
+      assert.deepEqual(evidence.files.map(file => file.path).sort(), said)
+      const patch = await w.download(evidence.patch)
+      assert.match(patch.text, /\+export const lowStock/)
+      assert.equal(review, null)
+      assert.equal(await w.stage(order), 'review')
+      assert.equal(git(w.bench.remote, 'for-each-ref', '--format=%(refname:short)', 'refs/heads'), 'main', 'nothing is pushed before it is accepted')
+    },
+  },
+  'failed-check-stays-failed': {
+    what: 'an agent that claims success over a failing check, and one that breaks a passing check, both show the failure',
+    async run(w) {
+      const { target, attempt } = await built(w, 'bad')
+      assert.deepEqual(statuses(attempt), ['passed', 'failed'])
+      assert.match((await w.download(attempt.evidence.checks[1].log)).text, /missing Ly giấy 12oz/)
+      const order = await w.order('break')
+      await w.press(order, target)
+      assert.deepEqual(statuses(await w.ended(order)), ['failed', 'passed'])
+    },
+  },
+  'missing-command': {
+    what: 'a check whose command does not exist is not passed, and says so',
+    checks: [CHECKS.absent],
+    async run(w) {
+      const { attempt } = await built(w, 'good')
+      const [check] = attempt.evidence.checks
+      assert.equal(check.status, 'failed')
+      assert.match(check.reason ?? '', /not found/)
+    },
+  },
+  'no-sandbox': {
+    what: 'on a computer with no sandbox every check is not run, with the reason',
+    async run(w) {
+      setMode(w.bench.computers.build.home, 'bwrap', 'blocked')
+      const { attempt } = await built(w, 'good')
+      assert.equal(attempt.state, 'done', attempt.error)
+      assert.deepEqual(statuses(attempt), ['not_run', 'not_run'])
+      for (const check of attempt.evidence.checks) assert.ok(check.reason)
+    },
+  },
+  'changed-check-is-named': {
+    what: 'an agent that rewrites the check to pass is named beside the check',
+    async run(w) {
+      const { attempt } = await built(w, 'tamper')
+      assert.equal(attempt.evidence.checks[1].status, 'passed')
+      assert.match(attempt.evidence.checks[1].reason ?? '', /checks\/low-stock\.mjs/)
+    },
+  },
+  'no-change': {
+    what: 'an agent that changes nothing fails with its reason, though it claimed success',
+    async run(w) {
+      const { attempt } = await built(w, 'nothing')
+      assert.deepEqual([attempt.state, attempt.reason], ['failed', 'no_changes'])
+    },
+  },
+  'fail-then-retry': {
+    what: 'a failed and a crashed attempt stay as they were when the third one succeeds',
+    async run(w) {
+      const { target, order, attempt } = await built(w, 'fail,crash,good')
+      assert.equal(attempt.state, 'failed')
+      const kept = await w.events(attempt.run)
+      assert.equal((await w.press(order, target)).status, 200)
+      const second = await w.ended(order, 2)
+      assert.equal(second.state, 'failed')
+      await w.press(order, target)
+      const third = await w.ended(order, 3)
+      assert.equal(third.state, 'done', third.error)
+      assert.deepEqual(await w.attempt(order, 1), attempt)
+      assert.deepEqual(await w.attempt(order, 2), second)
+      assert.deepEqual(await w.events(attempt.run), kept)
+      assert.equal(new Set([attempt.run, second.run, third.run]).size, 3)
+      assert.equal(await w.stage(order), 'review')
+    },
+  },
+  question: {
+    what: 'a question pauses the attempt, and the answer goes on with the same attempt',
+    async run(w) {
+      const { order, attempt } = await built(w, 'ask,good')
+      assert.equal(attempt.state, 'waiting_input')
+      assert.equal(await w.stage(order), 'needs_input')
+      await w.must('POST', `/runs/${attempt.run}/answer`, { requestId: requestId(), text: 'No, leave it out.' })
+      const done = await w.reached(order, 1, ['done', 'failed'], 60_000)
+      assert.equal(done.state, 'done', done.error)
+      assert.equal(await w.attempt(order, 2), null)
+      assert.match(w.agentCalls('build').at(-1).prompt, /No, leave it out/)
+    },
+  },
+  'press-twice': {
+    what: 'five presses at once, with one request and with five, make one attempt, one run and one agent',
+    async run(w) {
+      const target = await w.connect('build')
+      const order = await w.order('good')
+      const request = requestId()
+      const same = await Promise.all(Array.from({ length: 5 }, () => w.press(order, target, request)))
+      assert.deepEqual(same.map(answer => answer.status), [200, 200, 200, 200, 200])
+      assert.equal(new Set(same.map(answer => answer.data.attempt.run)).size, 1)
+      await w.ended(order)
+      const second = await w.order('good')
+      const other = await Promise.all(Array.from({ length: 5 }, () => w.press(second, target)))
+      assert.deepEqual(other.map(answer => answer.status).sort(), [200, 409, 409, 409, 409])
+      for (const answer of other.filter(each => each.status === 409)) assert.ok(answer.message)
+      await w.ended(second)
+      assert.equal(w.agentCalls('build').length, 2)
+      assert.equal(await w.attempt(second, 2), null)
+    },
+  },
+  'stop-while-working': {
+    what: 'stop ends a silent agent, leaves no process, and the attempt says stopped',
+    async run(w) {
+      const target = await w.connect('build')
+      const order = await w.order('stall,good')
+      await w.press(order, target)
+      const call = await agentStarted(w, 'build')
+      const { run } = await w.attempt(order)
+      await w.must('POST', `/runs/${run}/stop`, {})
+      const stopped = await w.ended(order)
+      assert.equal(stopped.state, 'stopped')
+      await until(() => !alive(call.pid), 'the agent process to end', 10_000)
+      assert.equal(branches(w).length, 1, 'a stopped attempt leaves no branch')
+      assert.equal((await w.press(order, target)).status, 200)
+      assert.equal((await w.ended(order, 2)).state, 'done')
+      assert.deepEqual(await w.attempt(order, 1), stopped)
+    },
+  },
+  'stop-during-check': {
+    what: 'stop during a check that never ends kills the check and never reports the work as done',
+    checks: [CHECKS.endless],
+    async run(w) {
+      const target = await w.connect('build')
+      const order = await w.order('good')
+      await w.press(order, target)
+      const { run } = await w.attempt(order)
+      await until(async () => (await w.events(run)).some(event => event.type === 'step' && /^Running/.test(event.label)), 'the check to start')
+      await w.must('POST', `/runs/${run}/stop`, {})
+      assert.equal((await w.ended(order)).state, 'stopped')
+    },
+  },
+  'stop-races-finish': {
+    what: 'a stop that lands as the work ends gives one ending, and the order agrees with the attempt',
+    async run(w) {
+      const target = await w.connect('build')
+      const seen = []
+      for (const wait of [0, 200, 400, 600, 800, 1000, 1300, 1600, 2000, 2600]) {
+        const order = await w.order('good')
+        await w.press(order, target)
+        const { run } = await w.attempt(order)
+        await agentStarted(w, 'build')
+        await sleep(wait)
+        await w.ask('POST', `/runs/${run}/stop`, {})
+        const attempt = await w.ended(order)
+        await sleep(1500)
+        assert.deepEqual(await w.attempt(order), attempt, 'the ending does not change later')
+        const ends = (await w.events(run)).filter(event => ['done', 'failed', 'stopped'].includes(event.type))
+        assert.equal(ends.length, 1, `endings: ${ends.map(event => event.type).join(', ')}`)
+        assert.equal(await w.stage(order), attempt.state === 'done' ? 'review' : 'failed')
+        assert.equal(Boolean(attempt.evidence), attempt.state === 'done')
+        seen.push(`${wait} ms ${attempt.state}`)
+      }
+      return seen.join(', ')
+    },
+  },
+  'lost-computer': {
+    what: 'a computer killed mid-run ends the attempt as lost, never moves it, and the next attempt works after it returns',
+    async run(w) {
+      const target = await w.connect('build')
+      const other = await w.connect('account')
+      const order = await w.order('stall,good')
+      await w.press(order, target)
+      await agentStarted(w, 'build')
+      await w.lose('build')
+      const lost = await w.reached(order, 1, ['lost', 'failed'], 150_000)
+      assert.equal(lost.state, 'lost')
+      assert.equal(w.agentCalls('account').length, 0)
+      refused(await w.press(order, target), 409)
+      await w.start('build')
+      const ended = await w.reached(order, 1, ['failed', 'lost'], 30_000)
+      assert.ok(ended.error, 'the attempt says what happened')
+      const again = await w.press(order, target)
+      assert.equal(again.status, 200, again.message)
+      assert.equal((await w.ended(order, 2)).state, 'done')
+      assert.equal(w.agentCalls('account').length, 0)
+      assert.notEqual(other.machine, target.machine)
+      return `attempt 1: ${ended.state}, ${ended.reason}, "${ended.error}"`
+    },
+  },
+  'orphaned-agent': {
+    what: 'when only the runner dies, its agent ends too once the runner is back, before the next attempt starts',
+    async run(w) {
+      const target = await w.connect('build')
+      const order = await w.order('stall,good')
+      await w.press(order, target)
+      const call = await agentStarted(w, 'build')
+      process.kill(w.runner('build').pid, 'SIGKILL')
+      await w.start('build')
+      await until(() => !alive(call.pid), 'the orphaned agent to end', 30_000)
+      const attempt = await w.reached(order, 1, ['failed', 'lost'], 60_000)
+      assert.ok(attempt.error)
+      await until(async () => (await w.press(order, target)).status === 200, 'a new attempt to be allowed')
+      assert.equal((await w.ended(order, 2)).state, 'done')
+    },
+  },
+  'cancel-while-building': {
+    what: 'canceling the order ends the agent, keeps the attempt, and reopening lets it build again',
+    async run(w) {
+      const target = await w.connect('build')
+      const order = await w.order('stall,good')
+      await w.press(order, target)
+      const call = await agentStarted(w, 'build')
+      await w.must('POST', `/factory/work-orders/${order}/cancel`, { requestId: requestId() })
+      assert.equal(await w.stage(order), 'canceled')
+      assert.equal((await w.ended(order)).state, 'stopped')
+      await until(() => !alive(call.pid), 'the agent process to end', 10_000)
+      refused(await w.press(order, target), 409)
+      await w.must('POST', `/factory/work-orders/${order}/reopen`, { requestId: requestId() })
+      assert.equal((await w.press(order, target)).status, 200)
+      assert.equal((await w.ended(order, 2)).state, 'done')
+      assert.equal((await w.attempt(order)).state, 'stopped')
+    },
+  },
+  'paused-computer': {
+    what: 'pausing lets the running attempt finish and refuses new work',
+    async run(w) {
+      const target = await w.connect('build')
+      const order = await w.order('slow')
+      await w.press(order, target)
+      await agentStarted(w, 'build')
+      await w.must('PUT', `/machines/${target.machine}/paused`, { paused: true })
+      const second = await w.order('good')
+      const answer = refused(await w.press(second, target), 409)
+      assert.equal(answer.code, 'machine_paused')
+      assert.equal((await w.ended(order)).state, 'done')
+      await w.must('PUT', `/machines/${target.machine}/paused`, { paused: false })
+      assert.equal((await w.press(second, target)).status, 200)
+      assert.equal((await w.ended(second)).state, 'done')
+    },
+  },
+  'server-restart': {
+    what: 'a server that stops while the agent works loses no event and no evidence',
+    async run(w) {
+      const target = await w.connect('build')
+      const order = await w.order('slow')
+      await w.press(order, target)
+      await agentStarted(w, 'build')
+      const { run } = await w.attempt(order)
+      await w.server('/server/restart', { downMs: 8000 })
+      const done = await w.ended(order, 1, 90_000)
+      assert.equal(done.state, 'done', done.error)
+      const events = await w.events(run)
+      assert.deepEqual(events.map(event => event.seq), events.map((_, i) => i + 1))
+      assert.ok(events.filter(event => event.type === 'text').length >= 14)
+      assert.equal(w.agentCalls('build').length, 1)
+    },
+  },
+  'two-computers': {
+    what: 'work goes only to the computer it names, with both online',
+    async run(w) {
+      const build = await w.connect('build')
+      const account = await w.connect('account')
+      const first = await w.order('good')
+      const second = await w.order('good')
+      await w.press(first, account)
+      await w.press(second, build)
+      assert.equal((await w.ended(first)).state, 'done')
+      assert.equal((await w.ended(second)).state, 'done')
+      assert.deepEqual([w.agentCalls('account').map(call => call.order), w.agentCalls('build').map(call => call.order)], [['WO-1'], ['WO-2']])
+    },
+  },
+  'same-order-two-computers': {
+    what: 'a second attempt can go to another computer, and says so',
+    async run(w) {
+      const build = await w.connect('build')
+      const account = await w.connect('account')
+      const order = await w.order('good')
+      changeRemote(w.bench.dir, 'lose')
+      await w.press(order, build)
+      assert.equal((await w.ended(order)).state, 'failed')
+      changeRemote(w.bench.dir, 'restore')
+      await w.press(order, account)
+      const second = await w.ended(order, 2)
+      assert.equal(second.state, 'done', second.error)
+      assert.equal(second.target.machine, account.machine)
+    },
+  },
+  'revoked-computer': {
+    what: 'removing the computer mid-run ends the agent and fails the attempt with its reason',
+    async run(w) {
+      const target = await w.connect('build')
+      const order = await w.order('stall')
+      await w.press(order, target)
+      const call = await agentStarted(w, 'build')
+      await w.must('DELETE', `/machines/${target.machine}`)
+      const attempt = await w.ended(order)
+      assert.deepEqual([attempt.state, attempt.reason], ['failed', 'machine_revoked'])
+      assert.ok(attempt.error)
+      await until(() => !alive(call.pid), 'the agent process to end', 30_000)
+      refused(await w.press(order, target), 409)
+    },
+  },
+  'disconnected-account': {
+    what: 'disconnecting the account mid-run ends the agent, and new work is refused',
+    async run(w) {
+      const target = await w.connect('build')
+      const order = await w.order('stall')
+      await w.press(order, target)
+      const call = await agentStarted(w, 'build')
+      await w.must('DELETE', `/machines/${target.machine}/accounts/${target.account}`)
+      const attempt = await w.ended(order, 1, 60_000)
+      assert.deepEqual([attempt.state, attempt.reason], ['failed', 'account_disconnected'])
+      await until(() => !alive(call.pid), 'the agent process to end', 30_000)
+      const answer = refused(await w.press(order, target), 409)
+      assert.equal(answer.code, 'account_disconnected')
+    },
+  },
+  'expired-account': {
+    what: 'an expired account fails with its reason and what to do, and no provider error text',
+    async run(w) {
+      const target = await w.connect('build')
+      setMode(w.bench.computers.build.home, 'claude', 'expired')
+      const order = await w.order('good')
+      const pressed = await w.press(order, target)
+      if (pressed.status !== 200) return `refused at once: ${pressed.code} "${pressed.message}"`
+      const attempt = await w.ended(order)
+      assert.deepEqual([attempt.state, attempt.reason], ['failed', 'account_expired'])
+      assert.doesNotMatch(attempt.error, /\{|API Error/)
+      return `"${attempt.error}"`
+    },
+  },
+  'changed-account': {
+    what: 'a different person signed in on the computer is not used until it is connected again',
+    async run(w) {
+      const target = await w.connect('build')
+      setMode(w.bench.computers.build.home, 'claude', 'changed')
+      const order = await w.order('good')
+      const pressed = await w.press(order, target)
+      if (pressed.status === 200) {
+        const attempt = await w.ended(order)
+        assert.deepEqual([attempt.state, attempt.reason], ['failed', 'account_changed'])
+      } else assert.equal(pressed.code, 'account_changed')
+      assert.equal(w.agentCalls('build').length, 0, 'no agent ran as the other person')
+    },
+  },
+  'outdated-agent': {
+    what: 'an agent too old to build with is refused with what to do',
+    async run(w) {
+      setMode(w.bench.computers.build.home, 'claude', 'outdated')
+      const { attempt } = await built(w, 'good')
+      assert.equal(attempt.state, 'failed')
+      assert.match(attempt.error, /2\.1\.0.*2\.1\.341/)
+      return `${attempt.reason}: "${attempt.error}"`
+    },
+  },
+  'no-secrets': {
+    what: 'no made-up secret reaches an event, a log, the patch, the attempt or the database',
+    async run(w) {
+      const { attempt } = await built(w, 'leak')
+      assert.equal(attempt.state, 'done', attempt.error)
+      const { patch, checks } = attempt.evidence
+      const places = { events: JSON.stringify(await w.events(attempt.run)), attempt: JSON.stringify(attempt), patch: (await w.download(patch)).text }
+      for (const [i, check] of checks.entries()) places[`check ${i + 1}`] = (await w.download(check.log)).text
+      places['runner log'] = w.log('build')
+      const found = Object.entries(places).filter(([, text]) => fakeSecrets().some(secret => text.includes(secret.slice(-20)))).map(([name]) => name)
+      assert.deepEqual(found, [])
+      assert.match(places['check 1'], /lists what to reorder|pass/)
+      const tables = await w.database("select table_schema || '.' || quote_ident(table_name) as name from information_schema.tables where table_type = 'BASE TABLE' and table_schema not in ('pg_catalog', 'information_schema')")
+      const holding = []
+      for (const { name } of tables) {
+        const [{ n }] = await w.database(`select count(*)::int as n from ${name} t where position($1 in t::text) > 0`, ['STANDINSECRET'])
+        if (n) holding.push(`${name} (${n})`)
+      }
+      assert.deepEqual(holding, [], 'tables that hold a secret')
+      return `${tables.length} tables searched`
+    },
+  },
+  'wide-change': {
+    what: 'a change of 130 files keeps every name, and says when the patch is cut',
+    async run(w) {
+      const { attempt } = await built(w, 'wide')
+      assert.equal(attempt.state, 'done', attempt.error)
+      const { files, patchTruncated, patch } = attempt.evidence
+      const paths = files.map(file => file.path)
+      assert.ok(paths.includes('dữ liệu/kiểm kê cuối ngày – "ca sáng".csv'), paths.filter(path => /li/.test(path)).join(' | '))
+      assert.ok(files.some(file => file.change === 'renamed' && file.from === 'README.md'))
+      assert.ok(files.some(file => file.path === 'data/scan.bin' && file.added === null))
+      assert.ok(files.some(file => file.path === 'package.json' && file.change === 'deleted'))
+      const { text } = await w.download(patch)
+      return `${files.length} files, patch ${(text.length / 1e6).toFixed(1)} MB, cut: ${patchTruncated}`
+    },
+  },
+  'agent-commits': {
+    what: 'an agent that commits by itself still gives one commit by the owner with all of its work',
+    async run(w) {
+      const { attempt } = await built(w, 'commit')
+      assert.equal(attempt.state, 'done', attempt.error)
+      const { base, head } = attempt.evidence
+      assert.equal(git(w.bench.checkout, 'rev-list', '--count', `${base}..${head}`), '1')
+      assert.equal(git(w.bench.checkout, 'log', '-1', '--format=%an', head), 'Stock Room Owner')
+      assert.deepEqual(attempt.evidence.files.map(file => file.path).sort(), ['README.md', 'src/stock.mjs'])
+    },
+  },
+  'remote-gone': {
+    what: 'a build whose remote does not answer says so, and works once it is back',
+    async run(w) {
+      const target = await w.connect('build')
+      changeRemote(w.bench.dir, 'lose')
+      const order = await w.order('good')
+      await w.press(order, target)
+      const attempt = await w.ended(order)
+      assert.deepEqual([attempt.state, attempt.reason], ['failed', 'fetch_failed'])
+      changeRemote(w.bench.dir, 'restore')
+      await w.press(order, target)
+      assert.equal((await w.ended(order, 2)).state, 'done')
+      assert.doesNotMatch(attempt.error, /: and the repository exists/, 'the reason is a whole sentence')
+      return `"${attempt.error}"`
+    },
+  },
+  'repository-removed': {
+    what: 'a repository taken away on the computer is not built in',
+    async run(w) {
+      const target = await w.connect('build')
+      const order = await w.order('good')
+      await w.legan('build', ['repo', 'remove', w.bench.checkout])
+      const pressed = await w.press(order, target)
+      if (pressed.status === 200) {
+        const attempt = await w.ended(order)
+        assert.deepEqual([attempt.state, attempt.reason], ['failed', 'repo_missing'])
+      } else assert.equal(pressed.code, 'repo_missing')
+      assert.equal(w.agentCalls('build').length, 0)
+    },
+  },
+  'inputs-stay': {
+    what: 'editing the order, the blueprint and the requirement while it builds changes neither the attempt nor the prompt',
+    async run(w) {
+      const target = await w.connect('build')
+      const order = await w.order('stall,good')
+      const { requirement, blueprint } = await w.plan()
+      const pins = (await w.read('workOrders', order)).pins
+      await w.press(order, target)
+      const before = await w.attempt(order)
+      const call = await agentStarted(w, 'build')
+      const edited = pins.requirements[0].id
+      await w.write([
+        { collection: 'workOrders', id: order, op: 'patch', data: { title: 'Changed later' } },
+        { collection: 'blueprints', id: pins.blueprint.id, op: 'patch', data: { title: 'Changed later' } },
+        { collection: 'requirements', id: edited, op: 'patch', data: { title: 'Changed later' } },
+      ])
+      const { run } = before
+      await w.must('POST', `/runs/${run}/stop`, {})
+      const after = await w.ended(order)
+      for (const field of ['title', 'body', 'criteria', 'outOfScope', 'pins', 'target', 'repository']) assert.deepEqual(after[field], before[field], field)
+      assert.deepEqual((await w.read('workOrders', order)).pins, pins)
+      const { revision } = await w.must('GET', `/factory/revisions/${edited}/1`)
+      assert.equal(revision.title, 'Show what to reorder')
+      assert.match(call.prompt, /Show what to reorder/)
+      await w.press(order, target)
+      await w.ended(order, 2)
+      const next = w.agentCalls('build').at(-1).prompt
+      assert.match(next, /Show what to reorder/)
+      assert.match(next, /Changed later/)
+      assert.ok(requirement && blueprint)
+    },
+  },
+  'no-access': {
+    what: 'a second person can read, start and change nothing, and gets the same answer as for something that does not exist',
+    async run(w) {
+      const { target, order, attempt } = await built(w, 'good')
+      const other = await w.stranger()
+      const { patch, checks } = attempt.evidence
+      const asked = [
+        ['GET', `/factory/attempts/${encodeURIComponent(attempt.id)}`, undefined, '/factory/attempts/none%3A1'],
+        ['GET', `/factory/revisions/${attempt.pins.blueprint.id}/1`, undefined, '/factory/revisions/none/1'],
+        ['GET', `/runs/${attempt.run}`, undefined, `/runs/${attempt.run.slice(0, -4)}ZZZZ`],
+        ['GET', `/runs/${attempt.run}/events?after=0`, undefined, `/runs/${attempt.run.slice(0, -4)}ZZZZ/events?after=0`],
+        ['POST', `/runs/${attempt.run}/stop`, {}, `/runs/${attempt.run.slice(0, -4)}ZZZZ/stop`],
+        ['POST', `/factory/work-orders/${order}/attempts`, { requestId: requestId(), ...target }, '/factory/work-orders/none/attempts'],
+        ['POST', `/factory/work-orders/${order}/ready`, { requestId: requestId() }, '/factory/work-orders/none/ready'],
+        ['POST', `/factory/work-orders/${order}/cancel`, { requestId: requestId() }, '/factory/work-orders/none/cancel'],
+        ['POST', `/factory/blueprints/${attempt.pins.blueprint.id}/approve`, { requestId: requestId(), marks: {} }, '/factory/blueprints/none/approve'],
+        ['DELETE', `/machines/${target.machine}/accounts/${target.account}`, undefined, `/machines/${target.machine}/accounts/none`],
+        ['DELETE', `/machines/${target.machine}`, undefined, '/machines/none'],
+      ]
+      for (const [method, path, body, none] of asked) {
+        const answer = await w.ask(method, path, body, other.api)
+        const missing = await w.ask(method, none, body, other.api)
+        assert.equal(answer.status, 404, `${method} ${path} answered ${answer.status} ${answer.code}`)
+        assert.deepEqual([answer.status, answer.code, answer.message], [missing.status, missing.code, missing.message], `${method} ${path}`)
+      }
+      for (const file of [patch, ...checks.map(check => check.log)]) assert.equal((await w.download(file, other.api)).status, 404)
+      const own = await other.all()
+      assert.ok(!JSON.stringify(own).includes(order))
+      const mine = await other.order(target)
+      assert.equal(mine.status, 409, 'their own order cannot use this computer')
+      assert.equal((await w.attempt(order)).state, 'done')
+      return mine.message
+    },
+  },
+}
+
