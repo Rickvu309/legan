@@ -47,6 +47,7 @@ const slideBody = slide => slide.shapes
 
 const isRailLabel = text => RAIL_LABEL.test(text.trim()) && text.trim().split(/\s+/).length <= 4 && /\p{L}{2}/u.test(text)
 const RAIL_GAP = 0.35 * 914400
+const PT = 12700
 
 function emptyRails(model) {
   const found = []
@@ -222,6 +223,22 @@ function overlap(model) {
   return verdict(found, 'no text drawn over other text')
 }
 
+const LINE_TOP = 0.08
+const LINE_BOTTOM = 0.88
+
+function textOnLine(model) {
+  const found = []
+  for (const page of model.pages) {
+    const rules = model.slides.find(s => s.n === page.n)?.rules ?? []
+    for (const line of page.lines) {
+      const height = line.yMax - line.yMin
+      const hit = rules.some(r => Math.min(line.xMax, r.x + r.w) - Math.max(line.xMin, r.x) > 4 && r.y > line.yMin + LINE_TOP * height && r.y < line.yMin + LINE_BOTTOM * height)
+      if (hit) found.push(`slide ${page.n}: "${clip(line.text, 40)}" runs over a line`)
+    }
+  }
+  return verdict(found, 'no text runs over a line')
+}
+
 export const MIN_BODY_PT = 10
 
 function smallText(model) {
@@ -248,10 +265,10 @@ function encoding(model) {
 function strippedVietnamese(model) {
   const found = []
   for (const block of model.blocks) {
-    const ws = block.text.match(/\p{L}+/gu) ?? []
+    const ws = [...new Set(block.text.toLowerCase().match(/\p{L}+/gu))]
     if (ws.length < 5) continue
     const marked = ws.filter(w => VI_MARKED.test(w)).length
-    const stripped = ws.filter(w => STRIPPED_VI.has(w.toLowerCase())).length
+    const stripped = ws.filter(w => STRIPPED_VI.has(w)).length
     if (marked / ws.length < 0.1 && stripped / ws.length >= 0.4) found.push(`${block.where}: no diacritics in "${clip(block.text, 50)}"`)
   }
   return verdict(found, 'Vietnamese words carry their diacritics')
@@ -288,6 +305,7 @@ export const CHECKS = [
   { id: 'font-vietnamese', label: 'Fonts cover Vietnamese', weight: 2, run: fontVietnamese },
   { id: 'overflow', label: 'Text stays inside the page', weight: 3, run: overflow },
   { id: 'text-overlap', label: 'No text drawn over other text', weight: 2, run: overlap },
+  { id: 'text-on-line', label: 'No text runs over a table or divider line', weight: 1, applies: deckOnly, run: textOnLine },
   { id: 'small-text', label: `Text at ${MIN_BODY_PT} pt or more`, weight: 1, run: smallText },
   { id: 'encoding', label: 'Clean Unicode (NFC, no mojibake, no U+FFFD)', weight: 3, run: encoding },
   { id: 'vi-diacritics', label: 'Vietnamese words carry diacritics', weight: 3, applies: viOnly, run: strippedVietnamese },
@@ -374,6 +392,30 @@ export function chartLabels(ser) {
   return all(val, /<c:pt idx="(\d+)"[^>]*>\s*<c:v>([^<]*)<\/c:v>/g).map(([, idx, v]) => written.get(idx) || formatChartValue(v, perPoint.get(idx) ?? shared))
 }
 
+const pair = (xml, tag, a, b) => xml.match(new RegExp(`<a:${tag} ${a}="(-?\\d+)" ${b}="(-?\\d+)"`))?.slice(1).map(Number)
+const RULE = { thick: 2.5, wide: 30 }
+
+export function rulesIn(xml) {
+  const rules = []
+  const stack = [{ sx: 1, sy: 1, dx: 0, dy: 0 }]
+  for (const [tag] of xml.matchAll(/<p:grpSp>[\s\S]*?(?:<\/p:grpSpPr>|<p:grpSpPr\/>)|<\/p:grpSp>|<p:(sp|cxnSp)>[\s\S]*?<\/p:\1>/g)) {
+    const on = stack.at(-1)
+    if (tag === '</p:grpSp>') { stack.pop(); continue }
+    const off = pair(tag, 'off', 'x', 'y'), ext = pair(tag, 'ext', 'cx', 'cy')
+    if (tag.startsWith('<p:grpSp>')) {
+      const from = pair(tag, 'chOff', 'x', 'y'), size = pair(tag, 'chExt', 'cx', 'cy')
+      if (!off || !ext || !from || !size?.[0] || !size[1]) { stack.push(on); continue }
+      const sx = ext[0] / size[0], sy = ext[1] / size[1]
+      stack.push({ sx: on.sx * sx, sy: on.sy * sy, dx: on.dx + on.sx * (off[0] - from[0] * sx), dy: on.dy + on.sy * (off[1] - from[1] * sy) })
+      continue
+    }
+    if (!off || !ext || /<a:t>/.test(tag) || !/<p:spPr[\s\S]*<a:solidFill>[\s\S]*<\/p:spPr>/.test(tag)) continue
+    const w = on.sx * ext[0] / PT, h = on.sy * ext[1] / PT
+    if (h <= RULE.thick && w >= RULE.wide) rules.push({ x: (on.dx + on.sx * off[0]) / PT, y: (on.dy + on.sy * off[1]) / PT + h / 2, w })
+  }
+  return rules
+}
+
 async function chartBlocks(zip, part, where) {
   const xml = await zip.read(part)
   if (!xml) return []
@@ -433,7 +475,7 @@ async function extractDeck(zip) {
     const texty = shapes.filter(s => s.paragraphs.join('').trim())
     const titleShape = texty.find(s => /title/i.test(s.placeholder ?? ''))
       ?? texty.filter(s => s.paragraphs.length <= 3 && /\p{L}{3}/u.test(s.paragraphs.join(' '))).sort((a, b) => b.maxSize - a.maxSize || (a.box?.y ?? 0) - (b.box?.y ?? 0))[0]
-    slides.push({ n, title: titleShape ? titleShape.paragraphs.join(' ').trim() : null, shapes: shapes.map(({ maxSize, ...s }) => s), visuals })
+    slides.push({ n, title: titleShape ? titleShape.paragraphs.join(' ').trim() : null, shapes: shapes.map(({ maxSize, ...s }) => s), visuals, rules: rulesIn(xml) })
   }
   const title = decode((await zip.read('docProps/core.xml'))?.match(/<dc:title>([^<]*)<\/dc:title>/)?.[1] ?? '') || null
   return { title, slideSize: size ? { w: +size[1], h: +size[2] } : null, slides, headings: [], blocks, runs }
