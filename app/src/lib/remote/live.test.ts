@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import type { RunState } from '../../../../shared/index.ts'
 import assert from 'node:assert/strict'
-import { createLive } from './live.ts'
+import { createLive, followedRun } from './live.ts'
 import type { Live, LiveFollower, LivePage, LiveRunRecord } from './live.ts'
 import type { FollowOptions, RunEvent } from './follow.ts'
-import { liveView } from './liveView.ts'
+import { foldEvents, liveView } from './liveView.ts'
 import type { LiveActivity, LiveSession } from './liveView.ts'
 
 type TestPage = EventTarget & LivePage & { turn(state: DocumentVisibilityState): void }
@@ -171,4 +171,51 @@ test('polls that bring no new events keep the same snapshot and the same view', 
   assert.equal(live.snapshot(RUN), snap)
   assert.notEqual(view, stored)
   assert.equal(liveView(stored, live.snapshot(RUN)), view)
+})
+
+test('the thread keeps what it shows from the moment the run is done until the stored session has the answer', async () => {
+  const server = feed()
+  const live = createLive({ api: server.api, page: tab() })
+  live.open(RUN)
+  const stored = session()
+  const show = (base: LiveSession, record: LiveRunRecord) => liveView(base, live.snapshot(followedRun(base, [record]))).activities.map(a => a.body)
+  live.observe(RUN, server.add({ type: 'started' }, { type: 'text', text: 'The total is 42.' }), true)
+  await flush()
+  const done: LiveRunRecord = { ...server.add({ type: 'done', text: 'The total is 42.' }), state: 'done' }
+  assert.deepEqual(show(stored, done), ['Sum the budget.', 'The total is 42.'])
+  live.observe(RUN, done, true)
+  await flush()
+  assert.deepEqual(show(stored, done), ['Sum the budget.', 'The total is 42.'])
+  const settled = session('done', [prompt, { id: `${RUN}-end`, runId: RUN, at: at(3), type: 'response', body: 'The total is 42.' }])
+  assert.equal(followedRun(settled, [done]), null)
+  assert.deepEqual(show(settled, done), ['Sum the budget.', 'The total is 42.'])
+})
+
+test('a new event changes only the activity it is about, and every step of the way equals folding all events again', async () => {
+  const server = feed()
+  const live = createLive({ api: server.api, page: tab() })
+  live.open(RUN)
+  const folded = () => liveView(session(), live.snapshot(RUN)).activities.slice(1)
+  const events = [
+    { type: 'started' },
+    { type: 'text', id: 't1', text: 'Reading.' },
+    { type: 'step', id: 's1', tool: 'Read', label: 'Read brief.md', detail: '' },
+    { type: 'stepDone', id: 's1', ok: true },
+    { type: 'step', id: 'w1', tool: 'Write', label: 'Writing brief.md', detail: '' },
+    { type: 'writeDelta', id: 'w1', text: '# Brief' },
+    { type: 'textDelta', id: 't2', text: 'Nearly ' },
+    { type: 'textDelta', id: 't2', text: 'there.' },
+    { type: 'stepDone', id: 'w1', ok: true },
+  ]
+  let before = folded()
+  for (const event of events) {
+    live.observe(RUN, server.add(event), true)
+    await flush()
+    const now = folded()
+    assert.deepEqual(now, foldEvents(RUN, live.snapshot(RUN).events).activities)
+    const touched = event.id ? `${RUN}:${event.id}` : null
+    for (const was of before) if (was.id !== touched) assert.equal(now.find(a => a.id === was.id), was, `${was.id} was rebuilt by ${event.type}`)
+    before = now
+  }
+  assert.equal(before.length, 4)
 })

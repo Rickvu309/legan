@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import { isLive, latestRun } from '../agent/agentSession.ts'
 import { remoteMode } from '../mode.ts'
-import { useStore } from '../store.ts'
+import { getState, subscribe as watchStore, useStore } from '../store.ts'
 import { followRun } from './follow.ts'
 import type { FollowApi, FollowedRun, FollowOptions, Follower, RunEvent } from './follow.ts'
-import { liveView } from './liveView.ts'
-import type { LiveSession, LiveSnapshot } from './liveView.ts'
+import { foldMore, liveView, startFold } from './liveView.ts'
+import type { Folding, LiveSession, LiveSnapshot } from './liveView.ts'
 
 export interface LiveRunRecord extends FollowedRun {
   id: string
@@ -32,7 +32,7 @@ interface Entry {
   refs: number
   record: LiveRunRecord | null
   synced: boolean
-  snap: LiveSnapshot
+  snap: LiveSnapshot & { folded: Folding }
   follower: LiveFollower
 }
 
@@ -56,8 +56,9 @@ export function createLive({ api, follow = followRun, page = globalThis.document
   const tell = (runId: string) => { for (const fn of watchers.get(runId) ?? []) fn() }
 
   function publish(entry: Entry, events: RunEvent[]) {
-    if (events.length === entry.snap.events.length) return
-    entry.snap = { runId: entry.runId, events }
+    const had = entry.snap.events.length
+    if (events.length === had) return
+    entry.snap = { runId: entry.runId, events, folded: foldMore(entry.snap.folded, entry.runId, events.slice(had)) }
     tell(entry.runId)
   }
 
@@ -80,7 +81,7 @@ export function createLive({ api, follow = followRun, page = globalThis.document
       refs: 0,
       record: null,
       synced: false,
-      snap: { runId, events: NOTHING.events },
+      snap: { runId, events: NOTHING.events, folded: startFold(runId) },
       follower: follow({ api, runId, onEvents: events => publish(entry, events) }),
     }
     entry.follower.hold()
@@ -133,14 +134,36 @@ let source: Live | null = null
 export const liveSource = (make: () => Live): Live => (source ??= make())
 export const scriptLive = (options: LiveOptions): void => { source = createLive({ hosted: true, ...options }) }
 
-export function useLive<S extends LiveSession | null | undefined>(live: Live, session: S): S {
+export function followedRun(session: LiveSession | null | undefined, records: readonly { id: string }[] | undefined): string | null {
   const run = session ? latestRun(session) : null
-  const record: LiveRunRecord | null = useStore(s => (live.hosted && isLive(run) ? s.agentRuns?.find(r => r.id === run!.id) ?? null : null))
-  const synced: boolean = useStore(s => s.remote?.status === 'live')
-  const runId = record && isLive(record) ? record.id : null
+  return run && isLive(run) && records?.some(r => r.id === run.id) ? run.id : null
+}
+
+function followStore(live: Live, runId: string): () => void {
+  const close = live.open(runId)
+  let record: LiveRunRecord | null | undefined
+  let synced = false
+  const steer = () => {
+    const s = getState()
+    const nextRecord = s.agentRuns?.find(r => r.id === runId) ?? null
+    const nextSynced = s.remote?.status === 'live'
+    if (nextRecord === record && nextSynced === synced) return
+    record = nextRecord
+    synced = nextSynced
+    live.observe(runId, record, synced)
+  }
+  steer()
+  const unwatch = watchStore(steer)
+  return () => {
+    unwatch()
+    close()
+  }
+}
+
+export function useLive<S extends LiveSession | null | undefined>(live: Live, session: S): S {
+  const runId = useStore(s => (live.hosted ? followedRun(session, s.agentRuns) : null))
   const subscribe = useCallback((fn: () => void) => live.subscribe(runId, fn), [live, runId])
   const snap = useSyncExternalStore(subscribe, () => live.snapshot(runId))
-  useEffect(() => (runId ? live.open(runId) : undefined), [live, runId])
-  useEffect(() => { if (runId) live.observe(runId, record, synced) }, [live, runId, record, synced])
+  useEffect(() => (runId ? followStore(live, runId) : undefined), [live, runId])
   return useMemo(() => liveView(session, snap), [session, snap])
 }

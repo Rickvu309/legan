@@ -17,6 +17,8 @@ import { blockLines } from '../workspace/documents/documentBlocks.ts'
 import { flushOpenEdits } from '../workspace/documents/index.ts'
 import { replyDraftKey, replyInFlight, scriptedRuns, sendReply } from './replies.ts'
 import { saveDraft } from './drafts.ts'
+import { runAfter, saveAll } from './saveBeforeRun.ts'
+import type { SaveDocument } from './saveBeforeRun.ts'
 export { buildInputs, workSources } from './buildInputs.ts'
 import { promptTitle, withQuote } from './quote.ts'
 import { followUpInput } from './followUpInput.ts'
@@ -46,10 +48,6 @@ type HostedRuns = {
   answer(runId: string, input: WithRequestId): Promise<RunReply>
   rerun(runId: string, input: WithRequestId): Promise<RunReply>
 }
-
-type Saved = { status?: string; version?: { n?: number } } | null | undefined
-
-type SaveDocument = (id: string) => Promise<Saved>
 
 type StartInput = {
   requestId: string
@@ -257,21 +255,15 @@ const rethrow = (error: unknown): never => { throw error }
 let scriptedSaves: SaveDocument | null = null
 export const scriptSaves = (fn: SaveDocument | null): void => { scriptedSaves = fn }
 
-const unsaved = (doc: Doc, message: string): Error => Object.assign(new Error(message), { code: 'document_unsaved', documentId: doc.id })
-const named = (doc: Doc): string => `“${doc.title?.trim() || 'Untitled'}”`
-
-export function saveForRun(ids: readonly (string | null | undefined)[]): Promise<void> {
+function saveForRun(ids: readonly (string | null | undefined)[]): Promise<unknown> | null {
   const wanted = [...new Set(ids.filter((id): id is string => Boolean(id)))]
   flushOpenEdits(wanted)
   const docs = wanted.map(id => getState().documents.find(d => d.id === id)).filter((doc): doc is Doc => Boolean(doc))
-  return Promise.all(docs.map(doc => Promise.resolve().then(() => (scriptedSaves ?? flushDocument)(doc.id)).then(
-    result => { if (result?.status === 'conflict') throw unsaved(doc, `Your edits to ${named(doc)} were kept as version ${result.version?.n ?? 'a new version'}.`) },
-    error => { throw error?.network ? error : unsaved(doc, `Your edits to ${named(doc)} weren’t saved.`) },
-  ))).then(() => undefined)
+  return saveAll(docs, scriptedSaves ?? (id => flushDocument(id, { until: 'stored' })))
 }
 
 const documentsOf = (input: RunInput): (string | null | undefined)[] => [input.documentId, ...(input.sources ?? [])]
-const afterSave = <T>(ids: readonly (string | null | undefined)[], call: () => Promise<T>) => (): Promise<T> => saveForRun(ids).then(call)
+const afterSave = <T>(ids: readonly (string | null | undefined)[], call: () => Promise<T>) => runAfter(() => saveForRun(ids), call)
 
 const starts = new Map<string, Promise<RunReply | boolean>>()
 function queue(id: string, input: StartInput): undefined {

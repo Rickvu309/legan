@@ -1,6 +1,7 @@
 import type { Readable } from 'node:stream'
 import type { AccountId, FileId, Module } from '../../platform/index.ts'
 import { identity } from '../identity/index.ts'
+import { PARTIAL_IDLE_MS, sweepPartials } from './partials.ts'
 import { fileRoutes } from './routes.ts'
 import { fileStore, toRef, type FileMeta, type FileRef, type FileText, type PutInput } from './store.ts'
 
@@ -20,6 +21,9 @@ export const files: Module<FilesHandle> = {
   start(platform, use) {
     const accounts = use(identity)
     const store = fileStore(platform)
+    const sweep = () => sweepPartials(platform).catch((error: unknown) => platform.log.warn('files.partials_sweep_failed', { error }))
+    void sweep()
+    platform.every(PARTIAL_IDLE_MS, sweep)
     return {
       put: async (accountId, input) => toRef(await store.put(accountId, input)),
       meta: store.meta,
