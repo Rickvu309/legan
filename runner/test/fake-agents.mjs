@@ -22,7 +22,7 @@ export function fakeClaude(dir) {
   return fakeAgent(dir, 'claude', `const fs = require('node:fs')
 if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
 if (process.argv[2] === 'auth') { console.log(JSON.stringify({ loggedIn: !process.env.LEGAN_FAKE_SIGNED_OUT })); process.exit(process.env.LEGAN_FAKE_SIGNED_OUT ? 1 : 0) }
-fs.appendFileSync(${JSON.stringify(join(dir, 'claude.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid, safeMode: process.env.CLAUDE_CODE_SAFE_MODE ?? null }) + '\\n')
+fs.appendFileSync(${JSON.stringify(join(dir, 'claude.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid, safeMode: process.env.CLAUDE_CODE_SAFE_MODE ?? null, streaming: process.env.CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING ?? null }) + '\\n')
 const out = m => console.log(JSON.stringify(m))
 const resume = process.argv.includes('--resume') ? process.argv[process.argv.indexOf('--resume') + 1] : null
 const init = () => out({ type: 'system', subtype: 'init', session_id: resume ?? 'b5a0c2d4-0000-4000-8000-000000000001', model: 'claude-haiku-5-5' })
@@ -47,6 +47,21 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
     event({ type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'toolu_stream', name: 'Write', input: {} } })
     for (const partial_json of ['{"file_', 'path": ' + JSON.stringify(require('node:path').join(process.cwd(), 'report.md')), ', "content": "# Re']) event({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json } })
     setInterval(() => {}, 1000); return
+  }
+  if (prompt.includes('[streamed]')) {
+    init()
+    const event = e => out({ type: 'stream_event', event: e })
+    const input = { file_path: require('node:path').join(process.cwd(), 'report.md'), content: '# Report\\n' }
+    event({ type: 'message_start', message: {} })
+    event({ type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'toolu_done', name: 'Write', input: {} } })
+    event({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify(input) } })
+    fs.writeFileSync('report.md', input.content)
+    out({ type: 'assistant', message: { model: 'claude-haiku-5-5', content: [{ type: 'tool_use', id: 'toolu_done', name: 'Write', input }] } })
+    out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_done', content: 'ok' }] } })
+    event({ type: 'message_start', message: {} })
+    event({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } })
+    event({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Wrote it.' } })
+    say('Wrote it.'); result('Wrote it.'); return
   }
   if (prompt.includes('[ask]')) {
     fs.writeFileSync('draft.md', '# Draft\\n')
