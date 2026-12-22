@@ -52,6 +52,7 @@ export function createCodexParser({ cwd }) {
       }
       case 'item.completed': {
         if (!item) return []
+        if (item.type === 'reasoning') return item.text?.trim() ? [{ type: 'text', text: clean(item.text) }] : []
         if (item.type === 'agent_message') {
           if (item.phase === 'final_answer') reply = item.text
           return item.text?.trim() ? [{ type: 'text', text: clean(item.text) }] : []

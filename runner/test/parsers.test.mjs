@@ -19,6 +19,17 @@ test('every recorded fixture replays to the same events as the original parsers'
   assert.equal(golden['write-and-read.jsonl'][1].label, 'Wrote note.md')
   assert.deepEqual(golden['codex-answer.jsonl'].at(-1).tokens, { input: 57398, output: 334 })
   assert.equal(golden['codex-write-blocked.jsonl'].at(-1).reason, 'sandbox')
+  assert.deepEqual(golden['codex-reasoning.jsonl'].map(e => e.type), ['started', 'text', 'text', 'text', 'done'])
+  assert.match(golden['codex-reasoning.jsonl'][1].text, /Counting text manually/)
+  assert.deepEqual(golden['codex-document.jsonl'].map(e => e.type), ['started', 'text', 'step', 'stepDone', 'step', 'stepDone', 'text', 'done'])
+})
+
+test('Codex sends reasoning summaries so a long think shows progress', () => {
+  for (const args of [codexArgs({}), codexArgs({ sessionId: '01a27d0b-9e00-7483-9b3b-68167cd22470' })]) {
+    assert.equal(args[args.indexOf('model_reasoning_summary="detailed"') - 1], '-c')
+  }
+  const parse = createCodexParser({ cwd: FIXTURE_CWD })
+  assert.deepEqual(parse(JSON.stringify({ type: 'item.completed', item: { id: 'item_0', type: 'reasoning', text: '' } })), [])
 })
 
 test('a file Claude Code starts writing shows as a step before any of its content has streamed', () => {
