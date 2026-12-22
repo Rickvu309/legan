@@ -34,6 +34,8 @@ import { openLink } from './links.ts'
 import { slideReference, textReference } from './askAbout.ts'
 import { bringIntoView, useRunReview } from './RunReview.tsx'
 import { changesText } from './runChanges.ts'
+import { useServerVersions } from './serverVersions.ts'
+import { localDocumentHeader, newestApplied } from './versionHistory.ts'
 import { markReviewed, useReviewRequest, useRunChanges } from './runReview.ts'
 import './DocumentSurface.css'
 
@@ -353,6 +355,22 @@ function DocMeta({ doc, readOnly, onHistory, onOpenPage }: { doc: Doc; readOnly:
         </Popover>
       )}
     </>
+  )
+}
+
+function DocByline(props: ComponentProps<typeof DocMeta>) {
+  const { doc, onHistory, onOpenPage } = props
+  const project = useStore(s => (doc.project ? s.projects.find(p => p.id === doc.project) : undefined))
+  const synced = useServerVersions(doc.id)
+  const n = available('localDocuments') ? localDocumentHeader(doc)?.n : newestApplied(synced)?.n
+  return (
+    <div className="ws-doc-by">
+      {project && <a className="ws-doc-meta ws-doc-place" href={hrefTo('/project/' + project.id)} onClick={openLink('/project/' + project.id, onOpenPage)}><span>{project.name}</span></a>}
+      <DocMeta {...props} />
+      {!!n && (onHistory
+        ? <a className="ws-doc-meta" href={hrefTo(`/document/${doc.id}?v=history`)} onClick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); onHistory() }}><span className="sr-only">Open history of </span>Version {n}</a>
+        : <span className="ws-doc-meta wx-static">Version {n}</span>)}
+    </div>
   )
 }
 
@@ -797,19 +815,18 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   }
   return children({
     toolbar,
-    bodyClassName: '',
+    bodyClassName: review.active ? 'scroll-fade ws-report-review' : '',
     body: (
       <>
         {doc && <DocRail key={doc.id} ref={outlineRail} blocks={doc.body || []} root={docRoot} />}
-        <div className={'ws-doc' + (review.active ? ' ws-reviewing' : '')} ref={docRoot} onKeyDown={leaveField}>
+        <div className={'ws-doc ws-report' + (review.active ? ' ws-reviewing' : '')} ref={docRoot} onKeyDown={leaveField}>
           <div className="ws-doc-col" ref={reviewCol}>
-            <span className="ws-doc-icon" aria-hidden="true"><Icon name="docRow" size={24} /></span>
             <div className="ws-doc-titlerow">
               <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="ws-doc-title type-title" value={title} placeholder="Untitled" aria-label="Title" readOnly={readOnly || !!review.shows} autoFocus={!id}
                 onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); first.current?.querySelector<HTMLElement>('[contenteditable]')?.focus() } }} />
             </div>
             <div className="ws-doc-metarow">
-              {doc ? <DocMeta doc={doc} readOnly={readOnly} onHistory={canHistory ? openHistory : undefined} onOpenPage={onOpenPage} />
+              {doc ? <DocByline doc={doc} readOnly={readOnly} onHistory={canHistory ? openHistory : undefined} onOpenPage={onOpenPage} />
                 : newDocument && <span className="ws-doc-meta wx-static"><Icon name={newDocument.icon} />{newDocument.label}</span>}
               {claim.editing && onOpenPage && !review.shows && <Button kind="ghost" icon="plus" className="ws-addpage" disabled={lock.locked} onClick={() => editing.addPage(onOpenPage)}>Add page</Button>}
               {review.lead}

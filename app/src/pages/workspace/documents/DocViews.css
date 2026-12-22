@@ -1,6 +1,7 @@
 .ws-doc-panel { container-type: inline-size; }
 .ws-kept { position: sticky; top: calc(var(--control-sm) - var(--panel-gutter) + var(--space-2)); z-index: 3; display: flex; justify-content: center; margin-top: calc(var(--control-sm) - var(--panel-gutter) + var(--space-2)); padding: 0 52px; }
 .ws-kept > .banner { width: calc(min(100%, 800px) + var(--space-3) + var(--space-1-5)); margin-inline: calc(-1 * var(--space-3)) calc(-1 * var(--space-1-5)); }
+@container (min-width: 880px) { .ws-kept:has(~ .ws-report) > .banner { --kept-width: min(800px, 50cqi + 264px); width: calc(var(--kept-width) + var(--space-3) + var(--space-1-5)); margin-inline-end: calc(576px - var(--kept-width) - var(--space-1-5)); } }
 .ws-kept.in-col { display: block; padding: 0; margin: 0 0 var(--space-4); }
 .dk-head:has(> .ws-kept) { position: relative; }
 .ws-kept.in-head { position: absolute; inset: calc(var(--control-sm) - var(--panel-gutter) + var(--space-2)) 0 var(--space-1); container-type: inline-size; align-items: safe flex-end; justify-content: flex-start; margin: 0; padding-inline: inherit; pointer-events: none; }
