@@ -3,6 +3,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { page, pageParameters } from '../StoryPage.tsx'
 import { addDeck, addProjectFiles, addServerDocuments } from './documents/storySetups.ts'
 import { update } from '../../lib/store.ts'
+import { navigate } from '../../lib/router.ts'
 import type { ProjectFile } from '../../../../shared/index.ts'
 import { icons } from '../../design-system/index.ts'
 
@@ -38,6 +39,26 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Initiatives: Story = page('/initiatives')
+export const InitiativesDisplayOptions: Story = {
+  ...page('/initiatives'),
+  name: 'Initiatives, display options',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Display options' }))
+    const display = within(await screen.findByRole('dialog', { name: 'Display options' }))
+    await waitFor(() => expect(display.getByRole('button', { name: /^Ordering:/ })).toBeVisible())
+    await userEvent.click(within(display.getByRole('group', { name: 'Display properties' })).getByRole('button', { name: 'Health' }))
+    await waitFor(() => expect(c.queryByRole('columnheader', { name: 'Health' })).toBeNull())
+    const heads = c.getAllByRole('columnheader').length
+    const row = c.getAllByRole('row').find(r => within(r).queryAllByRole('cell').length)!
+    await expect(within(row).getAllByRole('cell').length).toBe(heads)
+    navigate('/projects')
+    await waitFor(() => expect(c.queryByRole('table', { name: 'Initiatives' })).toBeNull())
+    navigate('/initiatives')
+    await c.findByRole('table', { name: 'Initiatives' })
+    await expect(c.queryByRole('columnheader', { name: 'Health' })).toBeNull()
+  },
+}
 export const InitiativeDetail: Story = { ...page('/initiative/q1-growth'), name: 'Initiative detail' }
 export const Projects: Story = {
   ...page('/projects'), name: 'All projects',

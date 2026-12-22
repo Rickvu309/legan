@@ -31,6 +31,7 @@ export interface CollectionProps {
   actions?: ReactNode
   create?: CollectionCreate
   tabs?: CollectionTab[]
+  tabsAction?: ReactNode
   value?: string
   onChange?: (value: string) => void
   label?: string
@@ -62,7 +63,7 @@ interface TuckedSearch {
 }
 
 export function Collection({
-  as, title, actions, create, tabs, value, onChange, label, search, tools, filters, inspector, footer, resultsRef, className = '',
+  as, title, actions, create, tabs, tabsAction, value, onChange, label, search, tools, filters, inspector, footer, resultsRef, className = '',
   loading = false, contained = false, onMouseLeave, children,
 }: CollectionProps) {
   const id = useId()
@@ -81,6 +82,7 @@ export function Collection({
       ? <span className={'collection-pick' + (fold.compact ? ' is-compact' : '')} hidden={find.open}><Select variant="secondary" size="md" ariaLabel={tabsLabel} value={value} onChange={onChange}
           options={tabs.map(t => ({ value: t.id, label: t.label ?? t.id, icon: t.icon }))} /></span>
       : <Tabs tabs={tabs} value={value} onChange={onChange} label={tabsLabel} panelId={id} />)}
+    {tabs && tabsAction && <span className="collection-tabs-action">{tabsAction}</span>}
     {find.view}
     {tools && <Inline className={'collection-tools' + (fold.compact ? ' is-compact' : '')} gap={1.5}>{tools}</Inline>}
   </>
@@ -119,7 +121,7 @@ function useFold(tabs: CollectionTab[] | undefined, value: string | undefined) {
       else if (seen.key !== key) return setFit('open')
       const style = getComputedStyle(bar)
       const gap = parseFloat(style.columnGap) || 0
-      if (fit !== 'compact') natural.current.others = ([...bar.children] as HTMLElement[]).filter(el => el !== list && el !== pick && !el.hidden)
+      if (fit !== 'compact') natural.current.others = ([...bar.children] as HTMLElement[]).filter(el => el !== list && el !== pick && el.offsetWidth > 0)
         .reduce((sum, el) => sum + el.offsetWidth + gap, 0)
       if (pick && fit === 'folded') natural.current.pick = pick.offsetWidth
       const { tabs: wide, pick: narrow, others } = natural.current

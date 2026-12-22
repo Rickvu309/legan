@@ -88,5 +88,6 @@ export function CommandMenu({ onClose }: { onClose: () => void }) {
     return defer(out)
   }, [issue, review, issues, people, projects, documents, teams, me, features])
 
-  return <Palette open onClose={onClose} items={items} context={issue ? issue.id : undefined} placeholder="Type a command or search…" emptyText="No results" />
+  return <Palette open onClose={onClose} items={items} context={issue ? issue.id : undefined} placeholder="Type a command or search…" emptyText="No results"
+    fallback={hiddenPath('/search') ? undefined : q => ({ label: 'No results', hint: `Go to Search for “${q}”`, icon: 'search', onSelect: () => setTimeout(() => navigate('/search?q=' + encodeURIComponent(q)), 0) })} />
 }

@@ -2,16 +2,16 @@ import { useMemo, useState } from 'react'
 import type { ComponentProps } from 'react'
 import type { Issue, OrgView, Project, SavedView } from '../../../../shared/index.ts'
 import { pageLink } from '../../lib/pageLink.ts'
-import { DataTable, copyWithToast, Button, IconButton, Icon, Avatar, Collection, IssueRow, Row, GroupHead, Collapse, EmptyState, Kbd, Menu, Chip, toast, usePopover, useHotkey, Panel, Crumbs } from '../../design-system/index.ts'
+import { DataTable, copyWithToast, Button, IconButton, Icon, Avatar, Collection, IssueRow, Row, GroupHead, Collapse, EmptyState, Kbd, Menu, Popover, DisplayPopover, Chip, toast, usePopover, useHotkey, Panel, Crumbs } from '../../design-system/index.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
-import { useStore, update } from '../../lib/store.ts'
+import { useStore, update, type AppState } from '../../lib/store.ts'
 import { IssuesPage, MY_TABS } from '../issues-list/IssuesPage.tsx'
 import { openViewDialog } from '../issues-list/ViewDialog.tsx'
 import { useReviewIndex, filterLabel, listedView } from '../issues-list/model.ts'
 import { matchingRows } from './viewRules.ts'
 import { Who, useMe } from './common.tsx'
 import { AgentButton } from '../../shell/AgentButton.tsx'
-import { whenSort } from '../../lib/when.ts'
+import { whenSort, whenText } from '../../lib/when.ts'
 import { available } from '../../lib/available.ts'
 
 type ViewSource = 'savedViews' | 'orgViews'
@@ -34,16 +34,17 @@ export function useViews() {
   const people = useStore(s => s.people)
   const labels = useStore(s => s.labels)
   const projects = useStore(s => s.projects)
+  const teams = useStore(s => s.teams)
   const me = useStore(s => s.session.me)
   return useMemo(() => {
     const normalize = <S extends ViewSource, V extends SavedView | OrgView>(view: StoredView<V>, src: S): Listed<S, V> => ({
       ...view, src, raw: view, favorite: !!view.favorite,
       filters: view.kind === 'projects'
         ? view.filters || []
-        : listedView(view, me)!.spec.map(filter => filterLabel(filter, { people, projects, labels })),
+        : listedView(view, me)!.spec.map(filter => filterLabel(filter, { people, projects, labels, teams })),
     })
     return [...saved.map(v => normalize(v, 'savedViews')), ...seeded.map(v => normalize(v, 'orgViews'))]
-  }, [saved, seeded, projects, labels, people, me])
+  }, [saved, seeded, projects, labels, teams, people, me])
 }
 
 const toggleFav = (v: ListedView) => {
@@ -86,9 +87,12 @@ const viewColumns: ComponentProps<typeof DataTable<ListedView>>['columns'] = [
       </span>
     </span>
   ) },
+  { key: 'updated', label: 'Updated', width: 120, render: (view: ListedView) => <span className="muted">{whenText(view.updated, { day: true })}</span> },
   { key: 'owner', label: 'Owner', width: 200, render: (view: ListedView) => <Who id={view.owner} gap={8} /> },
 ]
 const ALT = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌥' : 'Alt'
+
+const VIEWS_VIEW: NonNullable<AppState['viewsView']> = { ordering: 'updated', dir: 'desc', props: { updated: false, owner: true }, mine: false }
 
 export const newView = (kind?: string) => openViewDialog({ kind: kind || 'issues', choose: true })
 
@@ -96,32 +100,34 @@ export function Views({ query }: { query: { tab?: string | undefined } }) {
   const views = useViews()
   const me = useMe()
   const kind = query.tab === 'projects' ? 'projects' : 'issues'
-  const [mine, setMine] = useState(false)
-  const [order, setOrder] = useState('updated')
+  const saved = useStore(s => s.viewsView)
+  const { ordering, dir, props, mine } = saved ?? VIEWS_VIEW
+  const setView = (changes: Partial<typeof VIEWS_VIEW>) => update(s => ({ viewsView: { ...VIEWS_VIEW, ...s.viewsView, ...changes } }))
   const display = usePopover<HTMLButtonElement>()
   useHotkey('alt+v', () => newView(kind))
 
   const shown = useMemo(() => {
     let list = views.filter(v => v.kind === kind)
     if (mine) list = list.filter(v => v.owner === me.id)
-    const cmp = order === 'name' ? (a: ListedView, b: ListedView) => a.name.localeCompare(b.name) : (a: ListedView, b: ListedView) => whenSort(b.updated) - whenSort(a.updated)
-    return [...list].sort((a, b) => (Number(b.favorite) - Number(a.favorite)) || cmp(a, b))
-  }, [views, kind, mine, order, me])
+    const by = ordering === 'name' ? (a: ListedView, b: ListedView) => a.name.localeCompare(b.name) : (a: ListedView, b: ListedView) => whenSort(a.updated) - whenSort(b.updated)
+    return [...list].sort((a, b) => (Number(b.favorite) - Number(a.favorite)) || (dir === 'desc' ? by(b, a) : by(a, b)))
+  }, [views, kind, mine, ordering, dir, me])
 
   const tabs = [{ id: 'issues', label: 'Issues' }, { id: 'projects', label: 'Projects' }]
   const tools = (
     <>
-      <IconButton ref={display.ref} icon="display" label="Display options" kind="secondary" pressed={display.open || mine} onClick={display.toggle} />
+      <IconButton ref={display.ref} icon="display" label="Display options" kind="secondary" pressed={display.open || !!mine} aria-haspopup="dialog" aria-expanded={display.open} onClick={display.toggle} />
       <AgentButton context={{ kind: 'view' }} />
-      {display.open && <Menu anchor={display.anchor} onClose={display.close} align="end" width={220} items={[
-        { header: 'Show' },
-        { id: 'any', label: 'All views', checked: !mine, onSelect: () => setMine(false) },
-        { id: 'me', label: 'Views I created', checked: mine, onSelect: () => setMine(true) },
-        { separator: true },
-        { header: 'Order by' },
-        { id: 'updated', label: 'Updated', checked: order === 'updated', onSelect: () => setOrder('updated') },
-        { id: 'name', label: 'Name', checked: order === 'name', onSelect: () => setOrder('name') },
-      ]} />}
+      {display.open && <Popover anchor={display.anchor} onClose={display.close} align="end" width={300} label="Display options">
+        <DisplayPopover inline={false} view={null}
+          ordering={ordering} orderingOptions={[{ value: 'name', label: 'Name' }, { value: 'updated', label: 'Updated' }]}
+          onOrderingChange={o => setView({ ordering: o, dir: o === 'name' ? 'asc' : 'desc' })}
+          orderingDirection={dir} onOrderingDirectionChange={d => setView({ dir: d })}
+          toggles={[{ id: 'mine', label: 'Only views I created', checked: !!mine }]} onToggleOption={(_, v) => setView({ mine: !!v })}
+          properties={[{ id: 'updated', label: 'Updated', visible: !!props['updated'] }, { id: 'owner', label: 'Owner', visible: !!props['owner'] }]}
+          onToggleProperty={(id, v) => setView({ props: { ...props, [id]: v } })}
+          onReset={saved && (() => update({ viewsView: undefined }))} />
+      </Popover>}
     </>
   )
 
@@ -129,13 +135,13 @@ export function Views({ query }: { query: { tab?: string | undefined } }) {
     <Collection title="Views" tabs={tabs} value={kind} onChange={tab => navigate(viewsPath(tab))} create={{ label: 'New view', onClick: () => newView(kind) }} tools={tools}>
       {shown.length === 0 && mine && views.some(v => v.kind === kind) ? (
         <EmptyState title={kind === 'projects' ? 'No project views of yours' : 'No issue views of yours'} text="Views you create show up here."
-          action={<Button onClick={() => setMine(false)}>Show all views</Button>} />
+          action={<Button onClick={() => setView({ mine: false })}>Show all views</Button>} />
       ) : shown.length === 0 ? (
         <EmptyState illustration="views" variant="feature" title={kind === 'projects' ? 'No project views yet' : 'No issue views yet'}
           text={kind === 'projects' ? 'Saved project filters show up here.' : 'Saved issue filters show up here.'}
           action={<Button kind="primary" onClick={() => newView(kind)}>Create new view<span className="empty-chord"><Kbd kind="on-accent">{ALT}</Kbd><Kbd kind="on-accent">V</Kbd></span></Button>} />
       ) : (
-        <DataTable label="Saved views" className="org-table org-views" columns={viewColumns}
+        <DataTable label="Saved views" className="org-table org-views" columns={viewColumns.filter(c => c.key === 'name' || props[c.key])}
           rows={shown} rowKey={view => view.src + view.id} onRowClick={open} rowActions={viewActions} />
       )}
     </Collection>
