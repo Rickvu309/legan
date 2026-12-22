@@ -207,7 +207,7 @@ export function RemoteEmail() {
   const view = emailView(current.state)
   const sub = !current.state ? null : view.available ? status(true, 'Ready') : status(false, 'Not available')
   return (
-    <Page crumbs={CRUMB} {...brand('email')} sub={sub}>
+    <Page crumbs={CRUMB} {...brand('email')} docs="email" sub={sub}>
       <Body current={current}>
         {!view.available ? <Unavailable label="Email" /> : <>
           <SettingsSection className="s-section" title="Requests">
@@ -350,7 +350,7 @@ export function RemoteTelegram() {
     : view.step === 'start' ? status(false, `Waiting for Start in @${view.bot.username}`)
     : status(false, 'Not connected')
   return (
-    <Page crumbs={CRUMB} {...brand('telegram')} sub={sub}>
+    <Page crumbs={CRUMB} {...brand('telegram')} docs="telegram" sub={sub}>
       <Body current={current}>
         {!view.available ? <Unavailable label="Telegram" /> : view.step === 'linked' ? <>
           <SettingsSection className="s-section" title="Requests">

@@ -5,4 +5,5 @@ public: [AgentButton.tsx, HelpMenu.tsx, Shell.tsx, actions.ts, home.ts, sidebarI
 dependencies:
   - app/src/design-system#runtime
   - app/src/lib
+  - app/src/lib/docs
 max_public_names: 14
