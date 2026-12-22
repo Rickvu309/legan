@@ -526,7 +526,7 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, sending = fal
   }
   const circle = 'as-circle send pressable' + (swapped ? ' pop' : '')
   const keepFocus = (e: MouseEvent) => e.preventDefault()
-  const thenType = (action: (() => void) | null | undefined) => () => { action?.(); field.current?.focus({ preventScroll: true }) }
+  const thenType = (action: (() => void) | null | undefined) => () => { field.current?.focus({ preventScroll: true }); action?.() }
   return (
     <>
       {uploads?.files.length ? <WorkFiles files={uploads.files} onRemove={uploads.remove}>{chips}</WorkFiles> : selected}
