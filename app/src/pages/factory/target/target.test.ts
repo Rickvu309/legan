@@ -74,3 +74,11 @@ test('a target is filled in only when there is exactly one usable computer and o
   assert.deepEqual(onlyTarget(one, REPO), { machine: 'studio', account: 'a-studio', model: null })
   assert.equal(onlyTarget(one, null), null)
 })
+
+test('a check that uses the internet is named before the build starts', () => {
+  const check = (name: string, online?: boolean) => ({ name, command: name, ...(online !== undefined && { online }) })
+  const withChecks = (checks: ReturnType<typeof check>[]) => readTarget(facts({}, { computers: [computer('studio', 'Studio Mac', { repos: [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github', checks }] }), desk] }), REPO, choose('studio', 'a-studio')).online
+  assert.equal(withChecks([check('npm test'), check('npm run lint', false)]), null)
+  assert.equal(withChecks([check('npm test', true), check('npm run lint', false)]), 'The check npm test uses the internet.')
+  assert.equal(withChecks([check('npm test', true), check('links', true)]), '2 checks use the internet: npm test, links.')
+})

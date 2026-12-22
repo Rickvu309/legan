@@ -289,7 +289,7 @@ export type MachineRepository = {
   name: string
   defaultBranch: string | null
   host: 'github' | 'other'
-  checks: { name: string; command: string }[]
+  checks: { name: string; command: string; online?: boolean }[]
   problem?: string
 }
 

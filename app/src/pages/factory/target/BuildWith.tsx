@@ -120,11 +120,11 @@ function FixLine({ blocked: { fix: { text, command, action } }, onAct }: { block
 }
 
 export function TargetNote({ target }: { target: Target }) {
-  const { choice, act, state: { blocked, sends, warning, account, computer } } = target
+  const { choice, act, state: { blocked, sends, online, warning, account, computer } } = target
   const chosen = !!choice.machine && !!choice.account
   const problem = !!blocked && (!!choice.machine || !!choice.account) && !blocked.reason.endsWith('_not_chosen')
   const machine = computer?.blocked ? choice.machine : account?.account.machine ?? choice.machine
-  const says = blocked?.says ?? ([sends, warning].filter(Boolean).join(' ') || null)
+  const says = blocked?.says ?? ([sends, online, warning].filter(Boolean).join(' ') || null)
   return (
     <span className="ft-why" data-problem={problem || undefined}>
       <span role="status" className="ft-why-says">{problem && <Icon name="alert" />}{says && <span>{says}</span>}</span>

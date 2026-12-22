@@ -42,6 +42,7 @@ export type TargetState = {
   account: AccountOption | null
   blocked: Blocked | null
   sends: string | null
+  online: string | null
   warning: string | null
 }
 
@@ -142,6 +143,12 @@ export function accountOptions({ computers, accounts, answer }: Facts, machine: 
 const sendsTo = (computer: Computer, home: Computer | null): string | null => home && home.id !== computer.id
   ? `The prompt and a copy of the files go from ${computer.name} to ${home.name} over Tailscale, because the account is there.` : null
 
+function onlineChecks(computer: Computer, repository: string | null): string | null {
+  const names = (computer.repos?.find(r => r.key === repository)?.checks ?? []).filter(check => check.online).map(check => check.name)
+  if (!names.length) return null
+  return names.length === 1 ? `The check ${names[0]} uses the internet.` : `${names.length} checks use the internet: ${names.join(', ')}.`
+}
+
 function whatBlocks(facts: Facts, repository: string | null, choice: Choice, computers: ComputerOption[], accounts: AccountOption[]): Blocked | null {
   const computer = computers.find(c => c.computer.id === choice.machine)
   const account = accounts.find(a => a.account.id === choice.account)
@@ -168,6 +175,7 @@ export function readTarget(facts: Facts, repository: string | null, choice: Choi
   return {
     computer, account, blocked,
     sends: computer && account && !blocked ? sendsTo(computer.computer, account.computer) : null,
+    online: computer && account && !blocked ? onlineChecks(computer.computer, repository) : null,
     warning: computer && account && !blocked ? account.warning : null,
   }
 }
