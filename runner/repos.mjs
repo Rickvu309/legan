@@ -2,8 +2,10 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { git, lastLine } from './git.mjs'
+import { git, gitSaid } from './git.mjs'
+import { mayOpen } from './reach.mjs'
 import { redact } from './redact.mjs'
+import { sandboxLines } from './sandbox.mjs'
 
 const URL_REMOTE = /^(?:https?|ssh|git(?:\+ssh)?):\/\/(?:[^@/]*@)?([^/:]+)(?::\d+)?\/(.+)$/i
 const SCP_REMOTE = /^(?:[^@/\s]+@)?([^/:\s]{2,}):(?!\/)(.+)$/
@@ -15,9 +17,16 @@ const MAX_COMMAND = 500
 const REMOTE_MS = 20000
 
 const USAGE = `Usage:
-  legan repo add <folder> [--check "<command>"]... [--name <name>]   let Legan build work in this repository
-  legan repo remove <folder or name>                                 stop letting it
-  legan repo list                                                    what Legan may build in here`
+  legan repo add <folder> [options]     let Legan build work in this repository
+      --check "<command>"               run this after each build, without the internet
+      --online-check "<command>"        run this after each build, with the internet
+      --tools <folder>                  let builds read this folder, for a tool they need
+      --name <name>
+  legan repo remove <folder or name>    stop letting it
+  legan repo list                       what Legan may build in here
+
+A build can read only its own copy of the repository and the tools on this computer.
+Checks run in the order you give them. To change a repository, add it again.`
 
 export function repositoryKey(url) {
   if (typeof url !== 'string') return null
@@ -51,7 +60,7 @@ async function defaultBranchOf(path, remote) {
   const branch = /^ref: refs\/heads\/(\S+)\s+HEAD$/m.exec(ok ? stdout : '')?.[1]
   if (branch) return branch
   if (ok) throw new Error(`The remote ${remote} has no default branch yet. Push a first commit to it.`)
-  throw new Error(`Couldn't reach the remote ${remote}: ${timedOut ? 'it took too long to answer' : missing ? 'Git is not installed' : redact(lastLine(stderr))}`)
+  throw new Error(`Couldn't reach the remote ${remote}: ${timedOut ? 'it took too long to answer' : missing ? 'Git is not installed' : redact(gitSaid(stderr))}`)
 }
 
 export async function unsupported(path, revision, env) {
@@ -102,24 +111,45 @@ export async function reportRepos(home) {
   return Promise.all(home.readRepos().map(async repo => {
     const problem = await problemOf(repo)
     const { key, name, defaultBranch, host, checks } = repo
-    return { key, name, defaultBranch, host, checks: checks.map(check => ({ name: redact(check.name), command: redact(check.command) })), ...(problem && { problem }) }
+    return { key, name, defaultBranch, host, checks: checks.map(check => ({ name: redact(check.name), command: redact(check.command), online: check.online === true })), ...(problem && { problem }) }
   }))
 }
 
-const checkOf = command => ({ name: command.length > 80 ? `${command.slice(0, 79)}…` : command, command })
-const checkLines = checks => checks.map(({ command }) => `  ${command}`)
+const checkOf = ({ command, online }) => ({ name: command.length > 80 ? `${command.slice(0, 79)}…` : command, command, online })
+const checkLines = checks => checks.map(({ command, online }) => `  ${command}${online ? '  (with the internet)' : ''}`)
+const inShell = text => /["$`\\!]/.test(text) ? `'${text.replaceAll("'", `'\\''`)}'` : `"${text}"`
 
-async function add(home, folder, { check = [], name }, print) {
-  const commands = [...new Set(check.map(command => command.trim()))]
+export const allowOnline = (repo, command) => ['legan repo add', repo.key, ...repo.checks.map(check => `${check.online || check.command === command ? '--online-check' : '--check'} ${inShell(check.command)}`)].join(' ')
+
+function toolsOf(folders) {
+  return folders.map(folder => {
+    const open = mayOpen(resolve(folder))
+    if (!open) throw new Error(`Legan can't open ${resolve(folder)} to builds. It must exist, and it can't be your home folder or hold saved sign-ins.`)
+    return open
+  })
+}
+
+async function add(home, target, { asked, name, tools }, print) {
+  const known = home.readRepos()
+  const folder = existsSync(resolve(target)) ? target : known.find(({ key }) => key === target)?.path ?? target
+  const wanted = new Map(asked.map(({ command, online }) => [command.trim(), online]))
+  const commands = [...wanted.keys()]
   if (commands.some(command => !command || command.length > MAX_COMMAND || /[\r\n\0]/.test(command))) throw new Error(`A check is one command on one line, at most ${MAX_COMMAND} characters.`)
   if (commands.length > MAX_CHECKS) throw new Error(`A repository can have at most ${MAX_CHECKS} checks.`)
   const found = await inspect(folder)
-  const repo = { ...found, name: name?.trim().slice(0, 100) || found.key.split('/').at(-1), checks: commands.map(checkOf) }
-  const others = home.readRepos().filter(({ key }) => key !== repo.key)
+  const before = known.find(({ key }) => key === found.key)
+  const opened = tools ? toolsOf(tools) : before?.tools ?? []
+  const repo = {
+    ...found, name: name?.trim().slice(0, 100) || before?.name || found.key.split('/').at(-1),
+    checks: commands.map(command => checkOf({ command, online: wanted.get(command) })), ...(opened.length && { tools: opened }),
+  }
+  const others = known.filter(({ key }) => key !== repo.key)
   home.writeRepos([...others, repo].sort((a, b) => a.key.localeCompare(b.key)))
   print(`Legan may now build work in ${repo.key}, from its ${repo.defaultBranch} branch. Your files in ${repo.path} are never changed.`)
   if (commands.length) for (const line of ['After each build it runs these checks:', ...checkLines(repo.checks)]) print(line)
   else print('It has no checks yet. To have Legan run your tests after each build, add it again with --check "<command>".')
+  if (process.platform === 'darwin' && commands.length) print('On macOS a check can still reach servers that run on this computer.')
+  for (const line of await sandboxLines()) print(line)
   return 0
 }
 
@@ -138,10 +168,11 @@ async function list(home, print) {
   const repos = home.readRepos()
   if (!repos.length) print('Legan can’t build in any repository on this computer. Add one with: legan repo add <folder>')
   const problems = await Promise.all(repos.map(problemOf))
-  for (const [index, { key, path, checks }] of repos.entries()) {
+  for (const [index, { key, path, checks, tools = [] }] of repos.entries()) {
     print(`${key} in ${path.replace(homedir(), '~')}`)
     if (problems[index]) print(`  Not usable: ${problems[index]}`)
     for (const line of checks.length ? checkLines(checks) : ['  no checks']) print(line)
+    if (tools.length) print(`  Builds can also read ${tools.map(folder => folder.replace(homedir(), '~')).join(', ')}`)
   }
   return 0
 }
@@ -149,18 +180,19 @@ async function list(home, print) {
 export async function repo(home, argv, print) {
   let parsed
   try {
-    parsed = parseArgs({ args: argv, allowPositionals: true, options: { check: { type: 'string', multiple: true }, name: { type: 'string' } } })
+    parsed = parseArgs({ args: argv, allowPositionals: true, tokens: true, options: { check: { type: 'string', multiple: true }, 'online-check': { type: 'string', multiple: true }, tools: { type: 'string', multiple: true }, name: { type: 'string' } } })
   } catch {
     print(USAGE)
     return 64
   }
-  const { positionals: [command, target, ...extra], values } = parsed
+  const { positionals: [command, target, ...extra], values, tokens } = parsed
+  const asked = tokens.filter(({ kind, name }) => kind === 'option' && /^(?:online-)?check$/.test(name)).map(({ name, value }) => ({ command: value, online: name === 'online-check' }))
   try {
     if (command === 'list' && !target) return await list(home, print)
     if (command === 'remove' && target && !extra.length) return remove(home, target, print)
     if (command === 'add' && target && !extra.length) {
       if (process.platform === 'win32') throw new Error('Legan builds in repositories on Linux and macOS. On Windows it does document work only.')
-      return await add(home, target, values, print)
+      return await add(home, target, { ...values, asked }, print)
     }
   } catch (error) {
     print(error.message)

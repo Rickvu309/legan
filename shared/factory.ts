@@ -122,6 +122,7 @@ export type WorkEvidence = {
   patch: string | null
   patchTruncated: boolean
   redacted: boolean
+  unchanged?: true
   checks: WorkCheck[]
 }
 
@@ -140,6 +141,7 @@ export type WorkSpec =
     from: string | null
     account: string
     proxy: WorkProxy | null
+    acceptUnchanged?: true
   }
   | {
     action: 'deliver'
@@ -177,6 +179,7 @@ export type WorkFailure =
   | 'proxy_cut'
   | 'tree_too_large'
   | 'repo_missing'
+  | 'fetch_failed'
   | 'repo_unclean'
   | 'repo_unsupported'
   | 'timed_out'
@@ -290,7 +293,7 @@ export type MachineRepository = {
   name: string
   defaultBranch: string | null
   host: 'github' | 'other'
-  checks: { name: string; command: string }[]
+  checks: { name: string; command: string; online?: boolean }[]
   problem?: string
 }
 
