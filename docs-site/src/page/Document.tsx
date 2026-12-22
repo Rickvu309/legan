@@ -1,4 +1,5 @@
 import type { DocumentProps } from './types.ts'
+import { headTags } from '../actions/head.tsx'
 
 export function Document({ title, description, canonical, assets, children }: DocumentProps) {
   return (
@@ -9,6 +10,7 @@ export function Document({ title, description, canonical, assets, children }: Do
         <title>{title}</title>
         <meta name="description" content={description} />
         <link rel="canonical" href={canonical} />
+        {headTags({ title, description, canonical })}
         <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
         <link rel="preload" href={assets.font} as="font" type="font/woff2" crossOrigin="" />
         <script src={assets.themeScript} />

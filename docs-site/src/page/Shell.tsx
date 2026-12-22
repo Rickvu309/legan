@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Icon, LeganLogo } from '../../../app/src/design-system/index.ts'
 import { SearchButton, SearchDialog } from '../search/SearchButton.tsx'
+import { PageActions } from '../actions/PageActions.tsx'
 import type { FolderNode, PageNode, ShellProps, Tab, TreeNode } from './types.ts'
 
 const firstUrl = (tab: Tab) => tab.pages[0]?.url ?? tab.base
@@ -199,6 +200,7 @@ export function Shell({ tabs, page, outline, prev, next, children }: ShellProps)
           <article className="docs-article">
             <header className="docs-page-head">
               <h1 className="docs-title">{page.title}</h1>
+              <PageActions url={page.url} />
               {page.description && <p className="docs-description">{page.description}</p>}
             </header>
             <hr className="docs-rule" />
