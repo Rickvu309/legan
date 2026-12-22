@@ -1,4 +1,4 @@
-import type { Blueprint, Criterion, Requirement, SpecRevisionContent, WorkOrder } from '../../../../shared/index.ts'
+import type { Blueprint, Criterion, Requirement, SlideEdit, SlideEditResult, SpecRevisionContent, WorkOrder } from '../../../../shared/index.ts'
 
 export const FILE_REFUSALS = [
   'file_too_large',
@@ -243,6 +243,7 @@ export function createApi({
       versions: async (documentId: string, options?: ReadOptions) => (await request<{ versions: Fields[] }>('GET', `/documents/${segment(documentId)}/versions`, options)).versions,
       version: async (documentId: string, n: number, options?: ReadOptions) => (await request<{ version: Fields }>('GET', `/documents/${segment(documentId)}/versions/${segment(n)}`, options)).version,
       restore: async (documentId: string, n: number, input: WithRequestId) => request<Fields>('POST', `/documents/${segment(documentId)}/versions/${segment(n)}/restore`, { json: needsRequestId(input) }),
+      editSlide: (documentId: string, edit: SlideEdit, { requestId, keepalive }: { requestId: string, keepalive?: boolean }) => request<SlideEditResult>('POST', `/documents/${segment(documentId)}/slides/edit`, { json: needsRequestId({ requestId, edit }), keepalive }),
       ask: async (documentId: string, input: WithRequestId) => (await request<{ run: Fields }>('POST', `/documents/${segment(documentId)}/ask`, { json: needsRequestId(input) })).run,
       exportUrl: (documentId: string) => `${base}/documents/${segment(documentId)}/export`,
       export: (documentId: string, options?: ReadOptions, query = '') => download(`/documents/${segment(documentId)}/export${query}`, options),

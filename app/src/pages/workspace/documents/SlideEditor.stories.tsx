@@ -1,0 +1,369 @@
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
+import type { AgentSession, PaintedChart, PaintedSlide, SlideEdit } from '../../../../../shared/index.ts'
+import { page, pageParameters } from '../../StoryPage.tsx'
+import { navigate } from '../../../lib/router.ts'
+import { getState, patch, update } from '../../../lib/store.ts'
+import { addPaintedDeck, editableDeck, paintedSample, serve } from '../../../lib/remote/testing/paintedDeck.ts'
+
+export default {
+  title: 'Pages/Slide editing',
+  id: 'pages-slide-editing',
+  tags: ['!autodocs'],
+  parameters: pageParameters,
+} satisfies Meta
+
+type Story = StoryObj
+
+type Sent = { requestId: string; edit: SlideEdit }
+
+type Answer = ReturnType<Parameters<typeof serve>[0][string]>
+
+let desk = editableDeck()
+let sent: Sent[] = []
+let served: ReturnType<typeof serve> | null = null
+let refuse: (() => Answer | null) | null = null
+
+type Setup = { setup?: (id: string) => void; more?: (slide: PaintedSlide, index: number) => Partial<PaintedSlide>; query?: string }
+
+const editPage = (id: string, { setup, more, query = '' }: Setup = {}) => page('/document/' + id + query, {
+  setup: () => { addPaintedDeck(id); setup?.(id) },
+  beforeEach: () => {
+    desk = editableDeck(more)
+    sent = []
+    refuse = null
+    served = serve({
+      [`/documents/${id}/slides`]: () => ({ body: desk.deck() }),
+      [`/documents/${id}/slides/edit`]: body => {
+        const asked = body as Sent
+        sent.push(asked)
+        return refuse?.() ?? { body: desk.save(asked.edit) }
+      },
+      [`/documents/${id}/export`]: () => ({ file: 'Board update.pptx' }),
+    })
+    return () => served?.restore()
+  },
+})
+
+const [, second, third] = paintedSample.slides as [PaintedSlide, PaintedSlide, PaintedSlide]
+const LABEL = 'Revenue, $0.6M under the $14.0M budget'
+
+async function openSlide(root: HTMLElement, slide: PaintedSlide) {
+  const canvas = within(root)
+  await userEvent.click(await canvas.findByRole('option', { name: new RegExp(`: ${slide.title.slice(0, 20)}`) }))
+  await canvas.findByRole('group', { name: 'Edit this slide' })
+  return canvas
+}
+
+const pageOf = (root: HTMLElement) => root.querySelector('.dk-canvas .ps')!.shadowRoot!
+const paintedLine = (root: HTMLElement, words: string) => [...pageOf(root).querySelectorAll<HTMLElement>('[data-line]')].find(line => line.textContent.includes(words))!
+const edges = (el: Element) => { const { left, top, width } = el.getBoundingClientRect(); return [left, top, width].map(Math.round) }
+const slideText = (root: HTMLElement) => pageOf(root).querySelector('.page')!.textContent
+
+export const EditText: Story = {
+  ...editPage('edit-text'),
+  play: async ({ canvasElement }) => {
+    const canvas = await openSlide(canvasElement, second)
+    const text = await canvas.findByRole('button', { name: `Edit text: ${LABEL}` })
+    await expect(getComputedStyle(text).cursor).toBe('text')
+    const line = paintedLine(canvasElement, 'Revenue, $0.6M')
+    const run = getComputedStyle(line.querySelector('span')!)
+    const words = document.createRange()
+    words.selectNodeContents(line.querySelector('span')!)
+    const spot = words.getBoundingClientRect()
+    const was = edges(line)
+    await fireEvent.click(text, { detail: 1, clientX: spot.left + 1, clientY: spot.top + spot.height / 2 })
+    const field = await canvas.findByRole<HTMLTextAreaElement>('textbox', { name: 'Slide text' })
+    await expect(field).toHaveFocus()
+    await expect(field.selectionStart, 'the caret is where the click was').toBe(0)
+    await expect(edges(field), 'the box sits on the text').toEqual(was)
+    const look = getComputedStyle(field)
+    for (const name of ['fontFamily', 'fontSize', 'fontWeight', 'color', 'letterSpacing'] as const) await expect(look[name], name).toBe(run[name])
+    await expect(getComputedStyle(line).visibility).toBe('hidden')
+    await userEvent.tripleClick(field)
+    await userEvent.clear(field)
+    await userEvent.type(field, 'Revenue, under budget{Enter}by $0.6M')
+    await expect(sent).toHaveLength(0)
+    let hold = () => {}
+    refuse = () => ({ body: desk.save(sent[0]!.edit), wait: new Promise<void>(done => { hold = done }) })
+    await userEvent.click(canvas.getByRole('note', { name: 'Slide 2 speaker notes' }))
+    await waitFor(() => expect(sent).toHaveLength(1))
+    await expect(field, 'the new text stays while it saves').toHaveValue('Revenue, under budget\nby $0.6M')
+    await expect(field).toBeVisible()
+    await expect(await canvas.findByText('Saving', undefined, { timeout: 2000 })).toBeVisible()
+    hold()
+    refuse = null
+    await waitFor(() => expect(canvas.queryByRole('textbox', { name: 'Slide text' })).toBeNull())
+    await expect(slideText(canvasElement)).toContain('by $0.6M')
+    await expect(sent[0]!.edit).toMatchObject({ kind: 'text', was: LABEL, text: 'Revenue, under budget\nby $0.6M' })
+    await waitFor(() => expect(screen.getByText('Text saved')).toBeVisible())
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await canvas.findByRole('button', { name: `Edit text: ${LABEL}` })
+    await expect(sent[1]!.edit).toMatchObject({ was: 'Revenue, under budget\nby $0.6M', text: LABEL })
+  },
+}
+
+export const Keyboard: Story = {
+  ...editPage('edit-keyboard'),
+  play: async ({ canvasElement }) => {
+    const canvas = await openSlide(canvasElement, second)
+    const title = await canvas.findByRole('button', { name: `Edit title: ${second.title.slice(0, 79)}…` })
+    for (let step = 0; step < 12 && document.activeElement !== title; step++) await userEvent.tab()
+    await expect(title, 'Tab from the slide list reaches the texts').toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    const field = await canvas.findByRole<HTMLTextAreaElement>('textbox', { name: 'Slide title' })
+    await expect(field, 'Enter opens the text and adds no line to it').toHaveValue(second.title)
+    await userEvent.keyboard('!{Escape}')
+    await waitFor(() => expect(canvas.getByRole('button', { name: /^Edit title: / })).toHaveFocus())
+    await expect(sent).toHaveLength(0)
+    await userEvent.keyboard('{Enter}')
+    await userEvent.keyboard('!{Enter}')
+    await waitFor(() => expect(canvas.getByRole('button', { name: /^Edit title: / })).toHaveFocus())
+    await expect(sent[0]!.edit).toMatchObject({ text: second.title + '!' })
+    await userEvent.tab()
+    await expect(canvas.getByRole('button', { name: 'Edit text: $13.4M' })).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    await userEvent.keyboard('{Backspace}B{Tab}')
+    await expect(canvas.getByRole('button', { name: `Edit text: ${LABEL}` }), 'Tab saves and goes to the next text').toHaveFocus()
+    await waitFor(() => expect(sent[1]?.edit).toMatchObject({ text: '$13.4B' }))
+    await canvas.findByRole('button', { name: 'Edit text: $13.4B' })
+    await expect(canvas.getByRole('button', { name: `Edit text: ${LABEL}` })).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    await userEvent.keyboard(' now{Control>}{Enter}{/Control}')
+    await waitFor(() => expect(canvas.getByRole('button', { name: `Edit text: ${LABEL} now` })).toHaveFocus())
+  },
+}
+
+export const Vietnamese: Story = {
+  ...editPage('edit-vietnamese'),
+  play: async ({ canvasElement }) => {
+    const canvas = await openSlide(canvasElement, second)
+    await userEvent.click(await canvas.findByRole('button', { name: /^Edit title: / }))
+    const field = await canvas.findByRole<HTMLTextAreaElement>('textbox', { name: 'Slide title' })
+    await userEvent.clear(field)
+    await userEvent.type(field, 'Doanh thu ')
+    const compose = async (steps: string[], end: string) => {
+      const before = field.value
+      fireEvent.compositionStart(field)
+      for (const step of steps) {
+        fireEvent.keyDown(field, { key: 'Process', keyCode: 229, isComposing: true })
+        fireEvent.compositionUpdate(field, { data: step })
+        fireEvent.input(field, { target: { value: before + step }, isComposing: true, inputType: 'insertCompositionText', data: step })
+      }
+      for (const key of ['Enter', 'Escape']) {
+        fireEvent.keyDown(field, { key, keyCode: 229, isComposing: true })
+        fireEvent.keyDown(field, { key, keyCode: 229 })
+        fireEvent.keyDown(field, { key, isComposing: true })
+      }
+      desk.change({ kind: 'text', node: second.html.match(/data-node="([^"]+:15)"/)![1]!, was: '', text: 'Someone else wrote here' })
+      patch('documents', 'edit-vietnamese', { design: { format: 'airdesign-1', fold: { n: before.length } } })
+      await waitFor(() => expect(slideText(canvasElement)).toContain('Someone else wrote here'))
+      await expect(canvas.getByRole('textbox', { name: 'Slide title' }), 'the same field stays while letters are composed').toBe(field)
+      await expect(field).toHaveFocus()
+      await expect(field).toHaveValue(before + steps.at(-1))
+      await expect(sent, 'nothing is saved while composing').toHaveLength(0)
+      fireEvent.input(field, { target: { value: before + end } })
+      fireEvent.compositionEnd(field, { data: end })
+    }
+    await compose(['t', 'ta', 'tan', 'tang', 'tăng'], 'tăng')
+    fireEvent.input(field, { target: { value: field.value + ' ' } })
+    await compose(['m', 'ma', 'man', 'manh', 'mạnh'], 'mạnh')
+    await expect(sent).toHaveLength(0)
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(sent).toHaveLength(1))
+    await expect((sent[0]!.edit as { text: string }).text).toBe('Doanh thu tăng mạnh')
+    await canvas.findByRole('button', { name: 'Edit title: Doanh thu tăng mạnh' })
+  },
+}
+
+async function openAndType(root: HTMLElement, text: string) {
+  const canvas = await openSlide(root, second)
+  await userEvent.click(await canvas.findByRole('button', { name: `Edit text: ${LABEL}` }))
+  const field = await canvas.findByRole<HTMLTextAreaElement>('textbox', { name: 'Slide text' })
+  await userEvent.clear(field)
+  await userEvent.type(field, text)
+  return { canvas, field }
+}
+
+export const ChangedMeanwhile: Story = {
+  ...editPage('edit-changed'),
+  play: async ({ canvasElement, parameters }) => {
+    const { canvas, field } = await openAndType(canvasElement, 'Mine')
+    const node = second.html.match(/data-node="([^"]+:15)"/)![1]!
+    desk.change({ kind: 'text', node, was: LABEL, text: 'Theirs' })
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
+    await expect(await canvas.findByRole('alert')).toHaveTextContent('This text changed while you were editing.')
+    await expect(field).toHaveValue('Mine')
+    if (parameters['held']) return
+    await userEvent.click(canvas.getByRole('note', { name: 'Slide 2 speaker notes' }))
+    await expect(sent, 'clicking away never saves over theirs').toHaveLength(1)
+    await userEvent.click(canvas.getByRole('button', { name: 'Use theirs' }))
+    await waitFor(() => expect(canvas.getByRole('button', { name: 'Edit text: Theirs' })).toHaveFocus())
+    await expect(slideText(canvasElement)).toContain('Theirs')
+    await userEvent.keyboard('{Enter}')
+    await userEvent.keyboard(' and mine')
+    desk.change({ kind: 'text', node, was: '', text: 'Theirs again' })
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
+    await userEvent.click(await canvas.findByRole('button', { name: 'Save mine' }))
+    await canvas.findByRole('button', { name: 'Edit text: Theirs and mine' })
+    await expect(sent.at(-1)!.edit).toMatchObject({ was: 'Theirs again', text: 'Theirs and mine' })
+  },
+}
+
+export const ChangedHeld: Story = { ...ChangedMeanwhile, parameters: { held: true } }
+
+export const Refused: Story = {
+  ...editPage('edit-refused'),
+  play: async ({ canvasElement }) => {
+    const { canvas, field } = await openAndType(canvasElement, 'A text that is refused')
+    refuse = () => ({ status: 422, body: { error: { code: 'text_too_long', message: 'Keep this text under 2,000 letters.' } } })
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
+    await expect(await canvas.findByRole('alert')).toHaveTextContent('Keep this text under 2,000 letters.')
+    await expect(field).toHaveValue('A text that is refused')
+    refuse = () => ({ status: 503, body: { error: { code: 'unavailable' } } })
+    await userEvent.click(canvas.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(canvas.getByRole('alert')).toHaveTextContent('Couldn’t save this text. Try again in a moment.'))
+    await expect(sent[1]!.requestId, 'a retry is the same request').toBe(sent[0]!.requestId)
+    refuse = null
+    await userEvent.click(canvas.getByRole('button', { name: 'Try again' }))
+    await canvas.findByRole('button', { name: 'Edit text: A text that is refused' })
+  },
+}
+
+export const TooLong: Story = {
+  ...editPage('edit-long'),
+  play: async ({ canvasElement }) => {
+    const long = 'Revenue was under the budget for the fifth quarter in a row, and the gap is now more than half a million dollars, mostly from two late orders'
+    const { canvas } = await openAndType(canvasElement, long)
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
+    const text = await canvas.findByRole('button', { name: /^Edit text: Revenue was under the budget/ })
+    await expect(text).toHaveAccessibleDescription('Too long for its box')
+    await expect(canvas.getByText('Too long for its box')).toBeVisible()
+    await waitFor(() => expect(screen.getByText('Text saved. It’s too long for its box.')).toBeVisible())
+    await expect(slideText(canvasElement)!.replace(/\s/g, ''), 'nothing is cut').toContain(long.replace(/\s/g, ''))
+  },
+}
+
+const chart: PaintedChart = {
+  node: third.html.match(/data-node="([^"]+:21)"/)![1]!, kind: 'column', categories: ['Q3 2025', 'Q4 2025', 'Q1 2026', 'Q2 2026', 'Q3 2026'],
+  series: [{ name: 'Gross margin', values: [18.4, 18.9, 17.9, 19.6, 20.8] }, { name: 'Tonnes', values: [1250, 1300, null, 2000, 2050] }],
+}
+
+export const ChartNumbers: Story = {
+  ...editPage('edit-chart', { more: (_, i) => (i === 2 ? { charts: [chart], texts: [{ node: third.html.match(/data-node="([^"]+:12)"/)![1]!, text: 'Biên lợi nhuận gộp đạt 20,8%', title: true }] } : {}) }),
+  play: async ({ canvasElement, parameters }) => {
+    const canvas = await openSlide(canvasElement, third)
+    await userEvent.click(await canvas.findByRole('button', { name: 'Edit chart data' }))
+    const panel = within(await canvas.findByRole('region', { name: 'Chart data' }))
+    const first = panel.getByRole('textbox', { name: 'Q3 2025, Gross margin' })
+    await expect(first).toHaveFocus()
+    await expect(first).toHaveValue('18,4')
+    if (parameters['held']) return
+    const put = async (name: string, text: string) => {
+      const field = panel.getByRole('textbox', { name })
+      await userEvent.clear(field)
+      if (text) await userEvent.type(field, text)
+    }
+    await put('Q3 2025, Gross margin', '135,2')
+    await put('Q4 2025, Gross margin', '135.2')
+    await put('Q3 2025, Tonnes', '2.100')
+    await put('Q4 2025, Tonnes', '')
+    await put('Q1 2026, Gross margin', 'about 18')
+    await expect(panel.getByRole('textbox', { name: 'Q1 2026, Gross margin' })).toHaveAttribute('aria-invalid', 'true')
+    await userEvent.click(panel.getByRole('button', { name: 'Save' }))
+    await expect(panel.getByRole('alert')).toHaveTextContent('Every value needs to be a number, or empty.')
+    await expect(sent).toHaveLength(0)
+    await put('Q1 2026, Gross margin', '-17,9')
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
+    await waitFor(() => expect(canvas.getByRole('button', { name: 'Edit chart data' })).toHaveFocus())
+    await expect(sent[0]!.edit).toEqual({
+      kind: 'chart', node: chart.node, categories: chart.categories, was: chart.series,
+      series: [{ name: 'Gross margin', values: [135.2, 135.2, -17.9, 19.6, 20.8] }, { name: 'Tonnes', values: [2100, null, null, 2000, 2050] }],
+    })
+    await waitFor(() => expect(screen.getByText('Chart saved')).toBeVisible())
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(sent[1]?.edit).toMatchObject({ kind: 'chart', series: chart.series }))
+  },
+}
+
+export const ChartNumbersHeld: Story = { ...ChartNumbers, parameters: { held: true } }
+
+export const LeavingSaves: Story = {
+  ...editPage('edit-leaving'),
+  play: async ({ canvasElement }) => {
+    const { canvas } = await openAndType(canvasElement, 'Kept on the way out')
+    const field = canvas.getByRole('textbox', { name: 'Slide text' })
+    refuse = () => ({ status: 503, body: {} })
+    await userEvent.click(canvas.getByRole('option', { name: /^Slide 1: / }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Show' }))
+    await expect(await canvas.findByRole('textbox', { name: 'Slide text' }), 'a failed save brings back the text').toHaveValue('Kept on the way out')
+    await expect(field).not.toBeInTheDocument()
+    refuse = null
+    navigate('/documents')
+    await waitFor(() => expect(sent.at(-1)!.edit).toMatchObject({ text: 'Kept on the way out' }))
+    await waitFor(() => expect(desk.deck().slides[1]!.texts!.some(t => t.text === 'Kept on the way out')).toBe(true))
+  },
+}
+
+export const ViewOnly: Story = {
+  ...editPage('edit-view-only', { setup: id => patch('documents', id, { visibility: 'Workspace', access: [] }) }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await canvas.findByRole('group', { name: /^Slide 1: / })
+    await new Promise(done => setTimeout(done, 300))
+    await expect(canvas.queryByRole('button', { name: /^Edit t/ })).toBeNull()
+  },
+}
+
+const working = (id: string): AgentSession => ({
+  id: 'ses-' + id, title: 'Add a slide on hiring', issue: null, document: id, documents: [id], project: null, creator: getState().session.me,
+  createdAt: new Date().toISOString(), seenAt: new Date().toISOString(), agent: 'claude', sessionId: id, plan: null, folder: 'work-' + id,
+  runs: [{ id: id + '-run', state: 'running', startedAt: new Date().toISOString(), agent: 'claude', model: 'sonnet' }], activities: [],
+})
+
+export const LeganWorking: Story = {
+  ...editPage('edit-working'),
+  play: async ({ canvasElement }) => {
+    const { canvas } = await openAndType(canvasElement, 'Typed before Legan started')
+    update(s => ({ agentSessions: [working('edit-working'), ...s.agentSessions] }))
+    await waitFor(() => expect(canvas.queryByRole('group', { name: 'Edit this slide' }), 'no editing while Legan works').toBeNull())
+    await waitFor(() => expect(sent[0]?.edit).toMatchObject({ text: 'Typed before Legan started' }))
+    await waitFor(() => expect(slideText(canvasElement)).toContain('Typed before Legan started'))
+  },
+}
+
+export const DownloadWaits: Story = {
+  ...editPage('edit-download'),
+  play: async ({ canvasElement }) => {
+    const { canvas } = await openAndType(canvasElement, 'Fixed just in time')
+    let hold = () => {}
+    refuse = () => ({ body: desk.save(sent[0]!.edit), wait: new Promise<void>(done => { hold = done }) })
+    const click = HTMLAnchorElement.prototype.click
+    HTMLAnchorElement.prototype.click = () => {}
+    try {
+      await userEvent.click(canvas.getByRole('button', { name: 'Download' }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Download as PowerPoint' }))
+      await new Promise(done => setTimeout(done, 200))
+      await expect(served!.asked.some(path => path.endsWith('/export')), 'the file waits for the text').toBe(false)
+      hold()
+      await waitFor(() => expect(served!.asked.some(path => path.endsWith('/export'))).toBe(true))
+    } finally {
+      HTMLAnchorElement.prototype.click = click
+    }
+  },
+}
+
+export const OnlyInLayout: Story = {
+  ...editPage('edit-only-layout', { query: '?view=reading' }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await canvas.findByRole('group', { name: /^Slide 2: / })
+    await expect(screen.queryByRole('button', { name: /^Edit t/ })).toBeNull()
+    await userEvent.click(canvas.getByRole('radio', { name: 'Layout' }))
+    await canvas.findByRole('button', { name: /^Edit title: / })
+    await expect(canvasElement.querySelector('.dk-strip .se')).toBeNull()
+    await userEvent.click(canvas.getByRole('button', { name: 'Present' }))
+    const show = await screen.findByRole('dialog', { name: /present/i })
+    await expect(show.querySelector('.se')).toBeNull()
+  },
+}

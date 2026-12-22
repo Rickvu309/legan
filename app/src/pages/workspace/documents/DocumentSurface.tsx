@@ -794,7 +794,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
       toolbar: deckToolbar,
       body: (
         <>
-          {painting ? <PaintedDeckBody painting={painting} selected={slide} onSelect={setSlide} onAsk={askSlide} railRef={setRail} head={deckHead} growing={!stored} />
+          {painting ? <PaintedDeckBody painting={painting} editing={stored && !readOnly && !lock.busy && !painting.deck?.waiting ? stored.id : undefined} selected={slide} onSelect={setSlide} onAsk={askSlide} railRef={setRail} head={deckHead} growing={!stored} />
             : <DeckBody doc={doc!} readOnly={readOnly} selected={slide} onSelect={setSlide} onAsk={askSlide} railRef={setRail} head={deckHead} />}
           {presenter}
           {historyDialog}

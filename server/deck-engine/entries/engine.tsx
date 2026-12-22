@@ -9,6 +9,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { kindIcons } from '../../../packages/render/dist/kind-paint.js'
+import { handWrites } from '../../../packages/doom/dist/model/index.js'
 import { memoryDecks } from '../../../packages/agent/dist/testing/memory-decks.js'
 import { writePptx } from '../../web/src/export/pptx-package.js'
 import { kindXml } from '../../web/src/export/pptx-kinds.js'
@@ -19,7 +20,8 @@ import { pictureLimits, ServerPictures } from '../src/picture/server-pictures.js
 import { loadMeasure } from '../src/platform/bake-measure.js'
 import { servedFontMetrics } from '../src/platform/font-metrics.js'
 import { FontSource } from '../src/platform/font-source.js'
-import type { DeckEngine, DeckEngineOptions, DeckFile, DeckLook, DeckSession } from './engine.js'
+import { canEdit, chartOf, chartProps, chartsOn, handLabels, staysWhenEmpty, inOldStyle, numbersIn, rewritten, textsOn, wordsInChart } from './edits.js'
+import type { ChartSeries, DeckEngine, DeckEngineOptions, DeckFile, DeckLook, DeckSession, EditOutcome, SlideText } from './engine.js'
 
 const PAGE_NUMBER = 'Page number'
 const AUTHOR = { kind: 'person', id: 'legan' } as const
@@ -30,6 +32,7 @@ const PICTURE_WAIT_MS = 30_000
 const PAINTER_MEMORY_MB = 512
 const ORIGINS = { app: 'https://legan.app', site: 'https://legan.app' }
 const MAX_REQUEST_BYTES = 4_000_000
+const MAX_TEXT = 5_000
 
 type Slide = { id: doom.NodeId; name: string; nodes: readonly doom.Resolved[]; background: readonly doom.ResolvedPaint[] }
 
@@ -38,6 +41,8 @@ const landed = (fold: doom.Doom, edit: doom.Edit): doom.Doom => {
   if (doom.isRefusal(next)) throw new Error(`The deck engine refused its own edit: ${JSON.stringify(next)}`)
   return next
 }
+
+const madeByHand = (fold: doom.Doom, writes: readonly object[]): readonly doom.Write[] => [...writes as readonly doom.Write[], ...handWrites(fold, writes as readonly doom.Write[])]
 
 const textOf = (fold: doom.Doom, id: doom.NodeId): string => doom.propOf(fold.nodes.get(id), 'text')?.chars.trim() ?? ''
 
@@ -50,10 +55,14 @@ function layersOf(fold: doom.Doom, parent: doom.NodeId): doom.NodeId[] {
   return (fold.children.get(parent) ?? []).flatMap(id => [id, ...layersOf(fold, id)])
 }
 
-function titleOf(fold: doom.Doom, slide: doom.NodeId): string {
+function titleNode(fold: doom.Doom, slide: doom.NodeId): doom.NodeId | undefined {
   const texts = layersOf(fold, slide).filter(id => textOf(fold, id))
   const styled = (style: string) => texts.find(id => doom.propOf(fold.nodes.get(id), 'text')?.style === style)
-  const found = texts.find(id => doom.propOf(fold.nodes.get(id), 'role') === 'title') ?? styled('title') ?? styled('display') ?? texts[0]
+  return texts.find(id => doom.propOf(fold.nodes.get(id), 'role') === 'title') ?? styled('title') ?? styled('display') ?? texts[0]
+}
+
+function titleOf(fold: doom.Doom, slide: doom.NodeId): string {
+  const found = titleNode(fold, slide)
   return found === undefined ? '' : textOf(fold, found).replace(/\s+/g, ' ')
 }
 
@@ -186,6 +195,8 @@ export function deckTheme(look: DeckLook): doom.Theme {
   return { ...newDeckTheme, colors: { ...newDeckTheme.colors, ...look.colors }, fonts: { heading: look.font, body: look.font }, textStyles: styles } as doom.Theme
 }
 
+const sameSeries = (a: ChartSeries, b: ChartSeries) => JSON.stringify(a.map(({ name, values }) => [name, values])) === JSON.stringify(b.map(({ name, values }) => [name, values]))
+
 export function createDeckEngine({ look }: DeckEngineOptions): DeckEngine {
   const source = new FontSource({ read: async () => undefined, write: async () => undefined } as never, null)
   const served = { family: (name: string) => source.family(name, 'server'), file: (name: string, file: string) => source.file(name, file, 'server') }
@@ -200,11 +211,14 @@ export function createDeckEngine({ look }: DeckEngineOptions): DeckEngine {
   const written = (fold: doom.Doom): DeckFile => ({ format: 'airdesign-1', fold: inHouseFont(doom.foldToJson(fold), look.font) })
   let subsetter: Promise<Awaited<ReturnType<typeof loadSubsetter>>> | undefined
 
-  const resolve = async (fold: doom.Doom): Promise<Slide[]> => {
+  const resolve = async (fold: doom.Doom, seen: (slide: doom.NodeId, measure: doom.Measure) => void = () => {}): Promise<Slide[]> => {
     const slides: Slide[] = []
     for (const { id, name } of doom.slidesOf(fold)) {
       let nodes: readonly doom.Resolved[] = []
-      const measured = await loadMeasure(served as never, fold, measure => { nodes = doom.resolveSlide(fold, id, measure) ?? [] }, () => false)
+      const measured = await loadMeasure(served as never, fold, measure => {
+        nodes = doom.resolveSlide(fold, id, measure) ?? []
+        seen(id, measure)
+      }, () => false)
       if (measured === 'fonts') throw new Error('The fonts of this deck could not be loaded.')
       slides.push({ id, name: name ?? '', nodes, background: doom.slideBackground(fold, id) })
     }
@@ -221,10 +235,11 @@ export function createDeckEngine({ look }: DeckEngineOptions): DeckEngine {
 
   const drawn = async (deck: DeckFile) => {
     const plain = read(deck)
-    const fold = numbered(plain, await resolve(plain))
+    const texts = new Map<doom.NodeId, readonly SlideText[]>()
+    const fold = numbered(plain, await resolve(plain, (id, measure) => texts.set(id, textsOn(plain, id, titleNode(plain, id), measure))))
     const slides = await resolve(fold)
     await Promise.all([...new Set(slides.flatMap(slide => iconsOf(slide.nodes)))].map(loadIcon))
-    return { fold, slides }
+    return { fold, slides, texts }
   }
 
   const fontBytes = async (face: doom.ResolvedFace): Promise<Uint8Array> => {
@@ -234,7 +249,66 @@ export function createDeckEngine({ look }: DeckEngineOptions): DeckEngine {
     return new Uint8Array(bytes)
   }
 
-  return {
+  const redraw = async (deck: DeckFile, target: string, props: object): Promise<EditOutcome> => {
+    let next: DeckFile | null = null
+    const session = engine.session({ id: 'edit', deck, onChange: async changed => { next = changed } })
+    const call = async (name: string, args: object) => {
+      const response = await session.fetch(new Request('https://legan.app/', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-06-18' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+      }))
+      const answer = /^data: (.*)$/m.exec(await response.text())?.[1] ?? '{}'
+      return (JSON.parse(answer) as { result?: { content?: { text?: string }[] } }).result?.content?.[0]?.text ?? ''
+    }
+    const open = /"deck":\s*"([\w-]+)"/.exec(await call('airdesign_get_app_state', {}))?.[1]
+    const run = async (script: string) => {
+      const { ok, note } = JSON.parse(await call('airdesign_execute', { deck: open, script })) as { ok?: boolean; note?: string }
+      return ok === false ? (note ?? 'The chart can’t be drawn with these values.') : null
+    }
+    const { labels, comma } = handLabels(read(deck), target)
+    const values = numbersIn(Object.values(props))
+    const why = await run(`update({ target: ${JSON.stringify(target)}, props: ${JSON.stringify(props)} })`)
+    if (why !== null || next === null) return { status: 'refused', why: why ?? 'The chart can’t be drawn with these values.' }
+    let fold = read(next)
+    const kept = labels.filter(({ node, was }) => doom.propOf(fold.nodes.get(node), 'parent') && doom.propOf(fold.nodes.get(node), 'text')?.chars === was)
+    if (!kept.length) return { status: 'saved', deck: next }
+    const loose = await run(kept.map(({ node }) => `update({ target: ${JSON.stringify(node)}, release: ["text"] })`).join('\n'))
+    if (loose !== null) return { status: 'refused', why: loose }
+    fold = read(next)
+    const writes = kept.flatMap(({ node, was }) => {
+      const text = doom.propOf(fold.nodes.get(node), 'text')
+      return text ? [{ node, prop: 'text', base: fold.rev, value: rewritten(text, inOldStyle(was, text.chars, comma, values)) }] : []
+    })
+    return { status: 'saved', deck: written(landed(fold, { once: randomUUID(), author: AUTHOR, writes: madeByHand(fold, writes) })) }
+  }
+
+  const engine: DeckEngine = {
+    async edit(deck, edit) {
+      const fold = read(deck)
+      const node = edit.node as doom.NodeId
+      if (edit.kind === 'chart') {
+        const chart = chartOf(fold, node)
+        if (chart === null || !sameSeries(chart.series, edit.was) || JSON.stringify(chart.categories) !== JSON.stringify(edit.categories)) return { status: 'changed' }
+        const fits = edit.series.length === chart.series.length && edit.series.every(({ name, values }, at) => name === chart.series[at]!.name && values.length === chart.categories.length && values.every(value => value === null || Number.isFinite(value)))
+        return fits ? redraw(deck, node, chartProps(fold, node, edit.series)) : { status: 'refused', why: 'A chart keeps its series and categories. Only its numbers can change.' }
+      }
+      const text = doom.propOf(fold.nodes.get(node), 'text')
+      if (text === undefined || (text.chars !== edit.was && (text.chars.trim() || edit.was.trim()))) return { status: 'changed' }
+      if (edit.text.length > MAX_TEXT) return { status: 'refused', why: 'This text is too long for a slide.' }
+      const inChart = wordsInChart(fold, node, edit.was, edit.text)
+      if (inChart && inChart.places > 1) return { status: 'refused', why: 'These words stand in more than one place in this chart, so they can’t be changed here. Ask Legan to change them.' }
+      if (inChart && (!canEdit(fold, node) || !edit.text.trim())) return { status: 'refused', why: 'This label comes from the chart’s numbers. Edit the chart’s data instead.' }
+      if (inChart) return redraw(deck, inChart.block, inChart.props)
+      const next = landed(fold, { once: randomUUID(), author: AUTHOR, writes: madeByHand(fold, [{ node, prop: 'text', base: fold.rev, value: rewritten(text, edit.text) }]) })
+      if (!edit.text.trim() && staysWhenEmpty(fold, node)) {
+        const left: string[] = []
+        await resolve(next, (slide, measure) => left.push(...textsOn(next, slide, titleNode(next, slide), measure).map(each => each.node)))
+        if (!left.includes(node)) return { status: 'refused', why: 'This text can’t be empty, because there would be nothing left to click. Type at least one word.' }
+      }
+      return { status: 'saved', deck: written(next) }
+    },
+
     start(name) {
       const fold = doom.applyEdit(doom.emptyDoom, { ...startEdit({ name, theme }), rev: doom.rev(1) })
       if (doom.isRefusal(fold)) throw new Error('The deck engine could not start a deck.')
@@ -323,7 +397,7 @@ export function createDeckEngine({ look }: DeckEngineOptions): DeckEngine {
     },
 
     async paint(deck) {
-      const { fold, slides } = await drawn(deck)
+      const { fold, slides, texts } = await drawn(deck)
       const { size } = doom.deckOf(fold)
       return {
         width: size.w,
@@ -332,6 +406,8 @@ export function createDeckEngine({ look }: DeckEngineOptions): DeckEngine {
           id,
           title: titleOf(fold, id),
           notes: notesOf(fold, id),
+          texts: texts.get(id) ?? [],
+          charts: chartsOn(fold, id),
           html: renderToStaticMarkup(<SlidePaint nodes={nodes} background={background} size={size} width={size.w} iconsReady />)
             .replace(/font-family:&quot;airdesign-face-[^;]*?&quot;/g, `font-family:${look.screenFont}`),
         })),
@@ -359,4 +435,6 @@ export function createDeckEngine({ look }: DeckEngineOptions): DeckEngine {
       })
     },
   }
+
+  return engine
 }
