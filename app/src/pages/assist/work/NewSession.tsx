@@ -18,7 +18,7 @@ import { waitingOf } from '../waiting.ts'
 import { useDraft } from '../drafts.ts'
 import { sendReason } from './sendReason.ts'
 import { useFileDrop } from '../fileDrop.ts'
-import { AGENTS, modelName, modelOf, modelShortName, setComputer, workTarget } from '../../../lib/agent/computer.ts'
+import { AGENTS, modelName, modelOf, modelShortName, modelsOf, setComputer, workTarget } from '../../../lib/agent/computer.ts'
 import { useLocalComputer } from '../../../lib/agent/computerLive.ts'
 import { DockChip, ModelChip } from './ModelChip.tsx'
 import './home.css'
@@ -243,10 +243,11 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   const { tools, chips } = useSources(issueId ? [issueId, ...sources] : sources, onSources, { onFiles: remote ? uploads.add : undefined })
   const choice = runModel({ target, agentIds, pick: agent ? picked : null })
   const runsWith = choice.agent
-  const runs = AGENTS[runsWith].models.find(m => m.value === choice.model) ?? modelOf(target, runsWith)
-  const offered = agentIds.includes(runsWith) && AGENTS[runsWith].models.some(m => m.value === runs.value)
+  const models = modelsOf(target, runsWith)
+  const runs = models.find(m => m.value === choice.model) ?? modelOf(target, runsWith)
+  const offered = agentIds.includes(runsWith) && models.some(m => m.value === runs.value)
   const fallback = modelOf(target, runsWith)
-  const known = AGENTS[runsWith].models.some(m => m.value === fallback.value)
+  const known = models.some(m => m.value === fallback.value)
   const usual = known ? { chip: modelShortName(fallback.value) ?? fallback.label, name: modelName(fallback.value) ?? fallback.label } : { chip: AGENTS[runsWith].label, name: AGENTS[runsWith].label }
   const checking = synced && !!chosen && !chosen.lastSeenAt
   const checkingWidth = useRef(0)
@@ -304,7 +305,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   const why = (header: string, action: MenuItem): MenuItem[] => [{ header }, action]
   const minWidth = checkingWidth.current || undefined
   const modelChip = <ModelChip chat={!remote && !code} chatModel={chatModel} existing={existing} issueId={issue?.id} checking={checking} chosen={chosen} agentIds={agentIds}
-    runsWith={runsWith} runs={runs} offered={offered} usual={usual} onPick={runWith} onAdd={addComputer} measureChecking={measureChecking} />
+    runsWith={runsWith} runs={runs} target={target} offered={offered} usual={usual} onPick={runWith} onAdd={addComputer} measureChecking={measureChecking} />
 
   const issueProject = issue && workspace.projects.find(p => p.id === issue.project)
   const chosenProject = projects.find(p => p.id === project)

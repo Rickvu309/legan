@@ -202,6 +202,7 @@ export type LocalAgentCheck = {
   version: string | null
   state: string
   model?: string | null
+  models?: string[]
 }
 
 export type ThisComputer = {
@@ -228,6 +229,7 @@ export type ComputerAgent = {
   version: string
   model: string | null
   problem?: string
+  models?: string[]
 }
 
 export type Computer = {

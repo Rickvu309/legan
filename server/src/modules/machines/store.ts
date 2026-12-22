@@ -13,7 +13,7 @@ const TOKEN_PREFIX = 'lgn_'
 
 export type ComputerStatus = 'online' | 'offline'
 
-export type ComputerAgent = { id: string; name: string; version: string; model: string | null; problem?: string }
+export type ComputerAgent = { id: string; name: string; version: string; model: string | null; problem?: string; models?: string[] }
 
 export type Computer = {
   id: MachineId

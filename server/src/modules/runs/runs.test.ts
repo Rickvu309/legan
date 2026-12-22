@@ -1919,6 +1919,82 @@ test('a run keeps the model the person picked as requestedModel, even after the 
   assert.equal((await s.runs.get(accountId, picked.id))?.requestedModel, 'sonnet')
 })
 
+const CODEX = { id: 'codex', name: 'Codex', version: '0.177.3', model: null }
+
+test('a Codex run is sent only a model its computer reports, and a saved model it does not have runs on Codex’s own default and says so', async () => {
+  const s = await setup()
+  const offers = { ...CODEX, models: ['gpt-6.3-astra', 'gpt-6.2-sol'] }
+  const ran = async (model: string | null, agent: unknown) => {
+    const accountId = newAccount()
+    const { token } = await s.pair(accountId)
+    const run = await s.start(accountId, { agent: 'codex', model })
+    const [command] = await s.poll(token, [], [agent])
+    assert.ok(command?.type === 'run')
+    await s.report(token, run.id, command.run.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'done', text: 'Xong.' }])
+    const record = await s.record(accountId, 'agentRuns', run.id)
+    return [command.run.model, record?.['model'], record?.['requestedModel']]
+  }
+  assert.deepEqual(await ran('gpt-6.2-sol', offers), ['gpt-6.2-sol', 'gpt-6.2-sol', 'gpt-6.2-sol'])
+  assert.deepEqual(await ran('gpt-5-codex', offers), [null, 'default', 'gpt-5-codex'])
+  assert.deepEqual(await ran('gpt-5-codex-mini', CODEX), [null, 'default', 'gpt-5-codex-mini'], 'an old runner that reports no models')
+  assert.deepEqual(await ran('default', offers), [null, 'default', 'default'])
+  assert.deepEqual(await ran(null, offers), [null, null, null])
+})
+
+test('a run that goes back to the queue forgets that its first computer lacked the model, once one that has it takes the run', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const first = await s.pair(accountId, 'First')
+  const second = await s.pair(accountId, 'Second')
+  const run = await s.start(accountId, { agent: 'codex', model: 'gpt-6.2-sol' })
+  const [lacking] = await s.poll(first.token, [], [CODEX])
+  assert.ok(lacking?.type === 'run')
+  assert.deepEqual([lacking.run.model, (await s.runs.get(accountId, run.id))?.model], [null, 'default'])
+  s.platform.clock.advance(61_000)
+  await s.runs.sweep()
+  const [having] = await s.poll(second.token, [], [{ ...CODEX, models: ['gpt-6.2-sol'] }])
+  assert.ok(having?.type === 'run')
+  assert.deepEqual([having.run.model, (await s.runs.get(accountId, run.id))?.model], ['gpt-6.2-sol', 'gpt-6.2-sol'])
+})
+
+test('a run for a Codex that is too old waits, names the update to install, and starts once it is updated', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token, machineId } = await s.pair(accountId)
+  await s.poll(token, [], [{ ...CODEX, version: '0.78.0' }])
+  const expected = 'Codex 0.78.0 on “Quan laptop” is too old for Legan. Run npm install -g @openai/codex@latest there, and the work begins.'
+  const chosen = await s.start(accountId, { agent: 'codex', machineId })
+  const any = await s.start(accountId, { agent: 'codex' })
+  assert.deepEqual([chosen.queuedCause, chosen.queuedReason], ['chosen_not_ready', expected])
+  assert.deepEqual([any.queuedCause, any.queuedReason], ['agent_not_ready', expected])
+  assert.deepEqual(await s.poll(token, [], [{ ...CODEX, version: '0.78.0' }]), [])
+  assert.equal((await s.poll(token, [], [{ ...CODEX, version: '0.79.0' }])).length, 2)
+})
+
+test('a run already queued when its computer turns out to have an old Codex says so on the next check', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token, machineId } = await s.pair(accountId)
+  await s.poll(token, [], [CODEX])
+  const run = await s.start(accountId, { agent: 'codex', machineId })
+  assert.equal(run.queuedReason, null)
+  assert.deepEqual(await s.poll(token, [], [{ ...CODEX, version: '0.60.1' }]), [])
+  await s.runs.sweep()
+  assert.match((await s.runs.get(accountId, run.id))?.queuedReason ?? '', /^Codex 0\.60\.1 on “Quan laptop” is too old for Legan\. Run npm install/)
+})
+
+test('a model the provider turns down is explained with what to change, whichever runner sent it', async () => {
+  const s = await setup()
+  for (const [error, expected] of [
+    ["The 'gpt-5-codex' model is not supported when using Codex with a ChatGPT account.", 'The ChatGPT account Codex uses on “Quan laptop” can’t run gpt-5-codex. Pick another Codex model, or update Codex there with npm install -g @openai/codex@latest.'],
+    ["The 'gpt-6.3-astra' model requires a newer version of Codex. Please upgrade to the latest app or CLI and try again.", 'Codex on “Quan laptop” is too old to run gpt-6.3-astra. Update it there with npm install -g @openai/codex@latest, then try again.'],
+  ]) {
+    const { accountId, token, spec } = await claimedRun(s)
+    await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'failed', error }])
+    assert.equal((await s.runs.get(accountId, spec.id))?.error, expected)
+  }
+})
+
 test('a computer paired to another account cannot claim, read, report on, fetch from or stop a run that is not its account’s', async () => {
   const s = await setup()
   const owner = newAccount()

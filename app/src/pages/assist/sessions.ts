@@ -6,7 +6,7 @@ import { agentDocument, agentIssue, canAssign } from './access.ts'
 import { addActivity, createSession, folderOf, isLive, latestRun, projectBrief, promptActivity, responseOf, sourcesBrief } from '../../lib/agent/agentSession.ts'
 import { STOP_FAILED, createRunner } from './agentRunner.ts'
 import { transport } from '../../lib/agent/agentTransport.ts'
-import { AGENTS, agentChoice, chosenComputer, computersOf } from '../../lib/agent/computer.ts'
+import { agentChoice, chosenComputer, computersOf } from '../../lib/agent/computer.ts'
 import { clock, updateInbox } from './runs.ts'
 import { nowIso } from '../../lib/feed.ts'
 import { api, flushDocument, newRequestId } from '../../lib/remote/index.ts'
@@ -194,10 +194,8 @@ async function begin(id: string, { ask, attach, agent }: BeginOptions = {}): Pro
   const computer = await computerNow()
   let session = sessionById(getState(), id)
   if (!session) return null
-  const choice = computer && agentChoice(computer, agent ?? session.agent)
-  const spec = choice ? AGENTS[choice.agent] : undefined
-  const model = spec?.models.some(m => m.value === session!.model) ? session.model : choice?.model
-  if (choice) return runner.start(id, { ask, attach, agent: choice.agent, model })
+  const choice = computer && agentChoice(computer, agent ?? session.agent, session.model)
+  if (choice) return runner.start(id, { ask, attach, agent: choice.agent, model: choice.model })
   const at = now()
   if (ask) session = addActivity(session, promptActivity(uid('act'), at, ask, attach))
   const question = computer ? ENABLE : CONNECT

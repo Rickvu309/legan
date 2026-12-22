@@ -466,13 +466,13 @@ export const WorkHomeDestinations: Story = {
 const seen = '2027-01-15T09:12:00.000Z'
 const ready: ComputerAgent[] = [
   { id: 'claude', name: 'Claude Code', version: '2.1.4', model: 'sonnet' },
-  { id: 'codex', name: 'Codex', version: '0.71.0', model: null },
+  { id: 'codex', name: 'Codex', version: '0.177.3', model: null },
 ]
 const STUDIO: Computer = { id: 'mach_studio', name: 'Studio Mac', os: 'macOS 15.2', status: 'online', lastSeenAt: seen, agents: ready, runnerVersion: '0.2.0', updateAvailable: false }
 const THINKPAD: Computer = { id: 'mach_thinkpad', name: 'ThinkPad', os: 'Ubuntu 24.04', status: 'offline', lastSeenAt: seen, agents: ready, runnerVersion: '0.2.0', updateAvailable: false }
 const UBUNTU: Computer = {
   id: 'mach_ubuntu', name: 'ubuntu-2404-110', os: 'Ubuntu 24.04', status: 'online', lastSeenAt: seen, runnerVersion: '0.2.0', updateAvailable: false,
-  agents: [ready[0]!, { id: 'codex', name: 'Codex', version: '0.71.0', model: null, problem: 'signed_out' }],
+  agents: [ready[0]!, { id: 'codex', name: 'Codex', version: '0.177.3', model: null, problem: 'signed_out' }],
 }
 
 export const WorkHomePickForAgentGone: Story = {
@@ -522,6 +522,22 @@ export const WorkHomeOneAgent: Story = {
     await expect(menu.queryByRole('menuitemradio', { name: /GPT/ })).toBeNull()
     await userEvent.click(menu.getByRole('menuitemradio', { name: 'Claude Sonnet' }))
     await expect(c.getByRole('button', { name: 'Model: Claude Sonnet' })).toBeVisible()
+  },
+}
+
+const CODEX_MODELS: Computer = { ...STUDIO, agents: [ready[0]!, { id: 'codex', name: 'Codex', version: '0.177.3', model: null, models: ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6-luna'] }] }
+
+export const WorkHomeCodexModels: Story = {
+  ...page('/workbench', { setup: () => update(s => ({ computers: [CODEX_MODELS], computer: { ...s.computer, agent: 'codex', models: { codex: 'gpt-5-codex' } } })) }),
+  name: 'Work home, Codex offers its default and the models the computer reports',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await userEvent.click(c.getByRole('radio', { name: 'Code' }))
+    await userEvent.click(c.getByRole('button', { name: 'Model: Codex default' }))
+    const menu = within(await screen.findByRole('menu', { name: 'Model' }))
+    await waitFor(() => expect(menu.getByRole('menuitemradio', { name: 'Codex default' })).toHaveAttribute('aria-checked', 'true'))
+    await waitFor(() => expect(menu.getByRole('menuitemradio', { name: 'GPT-6.2 Sol' })).toBeVisible())
+    await expect(menu.queryByRole('menuitemradio', { name: /GPT-5 Codex/ })).toBeNull()
   },
 }
 

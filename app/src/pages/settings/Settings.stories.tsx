@@ -165,11 +165,11 @@ export const SettingsComputerNoWorker: Story = { ...page('/settings/agents/compu
 const seen = '2027-01-15T09:12:00.000Z'
 const STUDIO: Computer = {
   id: 'mach_studio', name: 'Studio Mac', os: 'macOS 15.2', status: 'online', lastSeenAt: seen, runnerVersion: '0.2.0', updateAvailable: false,
-  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.4', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.71.0', model: null }],
+  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.4', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }],
 }
 const THINKPAD: Computer = {
   id: 'mach_thinkpad', name: 'ThinkPad', os: 'Ubuntu 24.04', status: 'offline', lastSeenAt: seen, runnerVersion: '0.1.0', updateAvailable: true,
-  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.4', model: null }, { id: 'codex', name: 'Codex', version: '0.71.0', model: null, problem: 'signed_out' }],
+  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.4', model: null }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null, problem: 'signed_out' }],
 }
 
 export const SettingsComputers: Story = {
@@ -227,6 +227,21 @@ export const SettingsComputersCodexMissing: Story = {
     await expect(c.getByRole('button', { name: /^Claude Code model/ }).closest('[aria-disabled="true"]')).toBeNull()
     await expect(c.getByRole('button', { name: /^Codex model/ })).toBeDisabled()
     await expect(c.getByRole('button', { name: /^Claude Code model/ })).toBeEnabled()
+  },
+}
+export const SettingsComputersCodexOutdated: Story = {
+  ...page('/settings/agents/computer', { setup: () => update({ computers: [{ ...STUDIO, agents: [STUDIO.agents[0]!, { id: 'codex', name: 'Codex', version: '0.78.0', model: null, problem: 'outdated' }] }] }) }),
+  name: 'Computers, Codex is too old',
+  play: async ({ canvasElement }) => {
+    const { c } = await oneSurface(canvasElement)
+    const row = within((await c.findByText('Studio Mac')).closest<HTMLElement>('.setlist-row')!)
+    await expect(row.getByText('Claude Code is ready.')).toBeVisible()
+    await expect(row.getByText(/Codex needs an update\. On that computer, run:/)).toBeVisible()
+    const command = row.getByRole('button', { name: 'Copy npm install -g @openai/codex@latest' })
+    await expect(command).toBeVisible()
+    const words = document.createRange()
+    words.selectNodeContents(row.getByText(/Codex needs an update/).firstChild!)
+    await expect(command.getBoundingClientRect().top).toBeGreaterThanOrEqual(words.getBoundingClientRect().bottom)
   },
 }
 export const SettingsComputersEmpty: Story = {

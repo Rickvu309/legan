@@ -84,7 +84,8 @@ export function SessionBadge({ session: stored }: { session: Session }) {
 export function sessionMenuItems(session: Session) {
   const run = latestRun(session)
   const answer = session.activities.findLast(a => a.type === 'response' && !a.signal)
-  const agent = run && [AGENT_NAME[run.agent], modelName(run.model)].filter(Boolean).join(', ')
+  const model = modelName(run?.model)
+  const agent = run && (model?.startsWith(AGENT_NAME[run.agent]) ? model : [AGENT_NAME[run.agent], model].filter(Boolean).join(', '))
   const items: (MenuItem | '' | null | undefined)[] = [
     agent && { header: agent },
     pendingRerun(session, getState().rerunning?.[session.id]) ? null : isLive(run)

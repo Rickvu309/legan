@@ -163,7 +163,7 @@ export const NewIssueCodeModel: Story = {
     expect(dialog.queryByText(/default/i)).toBeNull()
     await userEvent.click(chip)
     const menu = within(await screen.findByRole('menu'))
-    expect(menu.queryByText(/default/i)).toBeNull()
+    expect(menu.getAllByText(/default/i).map(x => x.textContent)).toEqual(['Codex default'])
     await userEvent.click(menu.getByRole('menuitemradio', { name: 'Claude Sonnet' }))
     expect(await dialog.findByRole('button', { name: 'Model: Claude Sonnet' })).toBeInTheDocument()
     expect(getState().computer.models).toEqual(expect.not.objectContaining({ claude: 'sonnet' }))

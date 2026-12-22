@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { runModel } from './runModel.ts'
+import { AGENTS, modelsOf } from '../../lib/agent/computer.ts'
 import type { AgentId, SessionRun } from '../../../../shared/index.ts'
 
 type Input = Parameters<typeof runModel>[0]
 type Picked = { agent?: AgentId; model?: string }
 type TestSession = { id: string; agent: AgentId; model?: string; activities: never[]; runs: Pick<SessionRun, 'id' | 'agent' | 'startedAt' | 'model'>[] }
 
-const target: Input['target'] = { agent: 'claude', models: { claude: 'sonnet' }, agents: {} }
+const target: Input['target'] = { agent: 'claude', models: { claude: 'sonnet' }, agents: { codex: { version: '0.177.3', state: 'ready', models: ['gpt-6.3-astra', 'gpt-6.2-sol'] } } }
 const both: AgentId[] = ['claude', 'codex']
 const session = (fields: Picked = {}, run: Picked = {}): TestSession => ({ id: 's1', agent: 'claude', runs: [{ id: 'r1', agent: 'claude', startedAt: '2026-12-18T10:00:00Z', ...run }], activities: [], ...fields })
 
@@ -17,7 +18,7 @@ test('with nothing chosen, the computer default model is used', () => {
 
 test('the Work composer pick is the default when the item has no runs', () => {
   assert.deepEqual(runModel({ target, agentIds: both, pick: { agent: 'claude', model: 'haiku' } }), { agent: 'claude', model: 'haiku', from: 'work' })
-  assert.deepEqual(runModel({ target, agentIds: both, pick: { agent: 'codex', model: null } }), { agent: 'codex', model: null, from: 'work' })
+  assert.deepEqual(runModel({ target, agentIds: both, pick: { agent: 'codex', model: null } }), { agent: 'codex', model: 'default', from: 'work' })
 })
 
 test("an issue's runs decide over the Work pick", () => {
@@ -41,12 +42,34 @@ test('a conversation keeps its own model, then its run, then what was asked', ()
 })
 
 test('an agent that is not ready falls back to the ready one', () => {
-  assert.deepEqual(runModel({ target, agentIds: ['codex'], pick: { agent: 'claude', model: 'opus' } }), { agent: 'codex', model: null, from: 'work' })
+  assert.deepEqual(runModel({ target, agentIds: ['codex'], pick: { agent: 'claude', model: 'opus' } }), { agent: 'codex', model: 'default', from: 'work' })
 })
 
 test('a recorded model id matches its own model, longest name first, as the model names do', () => {
   const codex = (s: string) => runModel({ target, agentIds: both, session: { ...session({ agent: 'codex' }, { agent: 'codex', model: s }) } }).model
-  assert.equal(codex('gpt-5-codex-mini-2025-11'), 'gpt-5-codex-mini')
-  assert.equal(codex('gpt-5-codex-2025-11'), 'gpt-5-codex')
+  assert.equal(codex('gpt-6.2-sol-2026-11'), 'gpt-6.2-sol')
+  assert.equal(codex('gpt-6.3-astra'), 'gpt-6.3-astra')
   assert.equal(runModel({ target, agentIds: both, session: session({ model: 'Claude Haiku' }) }).model, 'haiku')
+})
+
+test('Codex offers its own default first, then only the models the computer reports', () => {
+  assert.deepEqual(modelsOf(target, 'codex').map(m => [m.value, m.label]), [['default', 'Codex default'], ['gpt-6.3-astra', 'GPT-6.3 Astra'], ['gpt-6.2-sol', 'GPT-6.2 Sol']])
+  assert.deepEqual(modelsOf({}, 'codex').map(m => m.value), ['default'], 'a runner that reports no models')
+  assert.deepEqual(modelsOf(target, 'claude'), AGENTS.claude.models)
+})
+
+test('a saved Codex model the computer does not offer falls back to Codex’s own default, everywhere a choice is kept', () => {
+  const refused = 'gpt-5-codex'
+  const saved = { ...target, agent: 'codex' as const, models: { codex: refused } }
+  const at = '2026-12-18T11:00:00Z'
+  assert.equal(runModel({ target: saved, agentIds: both }).model, 'default')
+  assert.equal(runModel({ target: saved, agentIds: both, pick: { agent: 'codex', model: refused } }).model, 'default')
+  assert.equal(runModel({ target: saved, agentIds: both, issue: { id: 'ADV-1', build: { agent: 'codex', model: refused, at } } }).model, 'default')
+  assert.equal(runModel({ target: saved, agentIds: both, session: session({ agent: 'codex', model: refused }, { agent: 'codex', model: 'default' }) }).model, 'default')
+})
+
+test('a person who picked Codex default keeps it over the model saved in settings', () => {
+  const saved = { ...target, models: { codex: 'gpt-6.2-sol' } }
+  assert.equal(runModel({ target: saved, agentIds: both, session: session({ agent: 'codex', model: 'default' }, { agent: 'codex' }) }).model, 'default')
+  assert.equal(runModel({ target: saved, agentIds: ['codex'] }).model, 'gpt-6.2-sol')
 })

@@ -1260,7 +1260,7 @@ export const SessionRequestedModel: Story = {
 }
 
 const BOTH_AGENTS: Computer = { id: 'mach-story-both', name: 'Studio Mac', os: 'macOS 15.2', status: 'online', lastSeenAt: '2027-01-15T09:12:00.000Z', runnerVersion: '0.2.0', updateAvailable: false,
-  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.4', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.71.0', model: null }] }
+  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.4', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null, models: ['gpt-6.3-astra', 'gpt-6.2-sol'] }] }
 
 export const SessionRecordedModelId: Story = {
   ...page('/workbench', {
@@ -1268,7 +1268,7 @@ export const SessionRecordedModelId: Story = {
       const to = codeSession()
       update(s => ({
         computers: [BOTH_AGENTS],
-        agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? { ...x, agent: 'codex', model: null as unknown as string, runs: x.runs.map((r): Run => ({ ...r, agent: 'codex', model: 'gpt-5-codex-mini-2025-11' })) } : x),
+        agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? { ...x, agent: 'codex', model: null as unknown as string, runs: x.runs.map((r): Run => ({ ...r, agent: 'codex', model: 'gpt-6.2-sol-2026-11' })) } : x),
       }))
       return to
     },
@@ -1276,7 +1276,28 @@ export const SessionRecordedModelId: Story = {
   name: 'Session names the model its run recorded by full id',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await expect(await c.findByRole('button', { name: 'Model: GPT-5 Codex mini' })).toBeVisible()
+    await expect(await c.findByRole('button', { name: 'Model: GPT-6.2 Sol' })).toBeVisible()
+  },
+}
+
+export const SessionDroppedModel: Story = {
+  ...page('/workbench', {
+    setup: () => {
+      const to = codeSession()
+      update(s => ({
+        computers: [BOTH_AGENTS],
+        agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? { ...x, agent: 'codex', model: 'gpt-5-codex', runs: x.runs.map((r): Run => ({ ...r, agent: 'codex', model: 'default' })) } : x),
+      }))
+      return to
+    },
+  }),
+  name: 'Session saved with a model its computer can’t run shows what ran',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Model: Codex default' }))
+    const menu = within(await screen.findByRole('menu'))
+    await waitFor(() => expect(menu.getByRole('menuitemradio', { name: 'Codex default' })).toHaveAttribute('aria-checked', 'true'))
+    await expect(menu.getAllByRole('menuitemradio').map(x => x.textContent)).toEqual(['Codex default', 'GPT-6.3 Astra', 'GPT-6.2 Sol'])
   },
 }
 
