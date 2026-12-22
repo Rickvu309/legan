@@ -1,5 +1,5 @@
 import { Children, isValidElement, useId, type ReactElement, type ReactNode } from 'react'
-import { Button, Callout as DsCallout, Collapse, InlineCode, Icon } from '../../../app/src/design-system/index.ts'
+import { Button, Callout as DsCallout, Card as DsCard, Cards as DsCards, Collapse, InlineCode, Icon, Step as DsStep, Steps as DsSteps } from '../../../app/src/design-system/index.ts'
 import { slugify } from './remark-outline.mjs'
 import { imageSize } from './image-size.mjs'
 import { useBuild } from '../context.ts'
@@ -19,35 +19,33 @@ export function Callout({ tone = 'neutral', title, children }: { tone?: Tone; ti
 }
 
 export function Steps({ children }: { children?: ReactNode }) {
-  return <ol className="mdx-steps">{children}</ol>
+  return <DsSteps className="mdx-steps">{children}</DsSteps>
 }
 
-export function Step({ title, children }: { title: string; children?: ReactNode }) {
-  return (
-    <li className="mdx-step">
-      <span className="mdx-step-marker" aria-hidden="true" />
-      <p className="mdx-step-title">{title}</p>
-      <div className="mdx-step-body">{children}</div>
-    </li>
-  )
+const LEVELS = [2, 3, 4] as const
+
+export function Step({ title, level, children }: { title: string; level?: number | string; children?: ReactNode }) {
+  const depth = LEVELS.find(value => value === Number(level)) ?? 3
+  return <DsStep title={title} level={depth} className="mdx-step">{children}</DsStep>
 }
 
 export function Cards({ children }: { children?: ReactNode }) {
-  return <div className="mdx-cards">{children}</div>
+  return <DsCards className="mdx-cards">{children}</DsCards>
 }
 
 export function Card({ title, href, icon, children }: { title: string; href: string; icon?: string; children?: ReactNode }) {
   const external = isExternal(href)
+  const heading = (
+    <>
+      {title}
+      <span className="mdx-card-arrow" aria-hidden="true"><Icon name="arrowRight" /></span>
+      {external && <span className="docs-visually-hidden"> (opens in a new tab)</span>}
+    </>
+  )
   return (
-    <a className="mdx-card" href={href} {...(external ? { target: '_blank', rel: 'noreferrer' } : {})}>
-      {icon && <span className="mdx-card-icon" aria-hidden="true"><Icon name={icon} /></span>}
-      <span className="mdx-card-title">
-        {title}
-        <span className="mdx-card-arrow" aria-hidden="true"><Icon name="arrowRight" /></span>
-        {external && <span className="docs-visually-hidden"> (opens in a new tab)</span>}
-      </span>
-      {children && <span className="mdx-card-text">{children}</span>}
-    </a>
+    <DsCard className="mdx-card" title={heading} href={href} icon={icon} {...(external ? { target: '_blank', rel: 'noreferrer' } : {})}>
+      {children}
+    </DsCard>
   )
 }
 

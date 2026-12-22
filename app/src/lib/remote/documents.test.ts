@@ -29,6 +29,7 @@ function fakeClient(records: Record<string, Stored>): FakeClient {
       rev = { ...rev, [id]: n }
     },
     busy: () => false,
+    landing: () => null,
     idle: async () => {},
     parked: () => ({}),
     answering: () => false,
@@ -587,26 +588,42 @@ test('a save that carries the new title releases the run on its answer', async (
 
 test('a change the save cannot carry, like a template field or the project, lands before the run is released', async () => {
   for (const change of [{ fields: { client: 'Acme' } }, { project: 'p2' }, { issue: 'LEG-1' }, { template: 't1' }, { guidelines: ['g1'] }]) {
-    const client = fakeClient({ d: structuredClone(doc) })
-    let parked: Data = change
-    let landed: () => void = () => {}
-    let busy = false
-    client.parked = () => parked
-    client.busy = () => busy
-    client.idle = () => new Promise<void>(resolve => { landed = () => { busy = false; resolve() } })
-    const release = client.release
-    client.release = (...args) => { release(...args); parked = {}; busy = true }
-    const { asked, api } = heldAnswers()
-    const saver = createSaver({ client, api, ...fakeTimers() })
-    client.edit('d', { body: ['b2'] })
-    let released = false
-    const wait = saver.stored('d')!.then(() => { released = true })
-    asked[0]!.answer({ status: 'saved', rev: 8 })
-    await settle()
-    assert.equal(released, false, Object.keys(change)[0])
-    landed()
-    await wait
+    for (const applied of [true, false]) {
+      const client = fakeClient({ d: structuredClone(doc) })
+      let land: (applied: boolean) => void = () => {}
+      const landing = new Promise<boolean>(resolve => { land = resolve })
+      client.parked = () => change
+      client.landing = (_collection, _id, { parked = true } = {}) => (parked ? landing : null)
+      const { asked, api } = heldAnswers()
+      const saver = createSaver({ client, api, ...fakeTimers() })
+      client.edit('d', { body: ['b2'] })
+      let released = false
+      const wait = saver.stored('d')!.then(() => { released = true })
+      asked[0]!.answer({ status: 'saved', rev: 8 })
+      await settle()
+      assert.equal(released, false, Object.keys(change)[0])
+      land(applied)
+      if (applied) await wait
+      else await assert.rejects(wait, /refused a change/)
+    }
   }
+})
+
+test('a run waiting for a parked change hears that a later save of the document was refused', async () => {
+  const client = fakeClient({ d: structuredClone(doc) })
+  client.parked = () => ({ project: 'p2' })
+  client.landing = (_collection, _id, { parked = true } = {}) => (parked ? new Promise(() => {}) : null)
+  const { asked, api } = heldAnswers()
+  const saver = createSaver({ client, api, ...fakeTimers() })
+  client.edit('d', { body: ['b2'] })
+  const wait = saver.stored('d')!
+  asked[0]!.answer({ status: 'saved', rev: 8 })
+  client.edit('d', { body: ['huge'] })
+  await settle()
+  void saver.save('d').catch(() => {})
+  await settle()
+  asked[1]!.refuse(Object.assign(new Error('This document is too large to save.'), { code: 'too_large', status: 413 }))
+  await assert.rejects(wait, /too large/)
 })
 
 test('an older save that turns out to be a conflict stops the run that waited behind it', async () => {

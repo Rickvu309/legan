@@ -20,6 +20,23 @@ export function liftKitItems(tree) {
   visit(tree)
 }
 
+const hasAttribute = (node, name) => (node.attributes ?? []).some(attribute => attribute.name === name)
+
+export function levelSteps(tree) {
+  let depth = 1
+  const visit = node => {
+    if (node.type === 'heading') depth = node.depth
+    if (node.type === 'mdxJsxFlowElement' && node.name === 'Step' && !hasAttribute(node, 'level')) {
+      node.attributes = [...(node.attributes ?? []), { type: 'mdxJsxAttribute', name: 'level', value: String(Math.min(depth + 1, 4)) }]
+    }
+    for (const child of node.children ?? []) visit(child)
+  }
+  visit(tree)
+}
+
 export function remarkKit() {
-  return liftKitItems
+  return tree => {
+    liftKitItems(tree)
+    levelSteps(tree)
+  }
 }
