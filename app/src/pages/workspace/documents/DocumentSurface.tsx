@@ -14,7 +14,7 @@ import { available } from '../../../lib/available.ts'
 import { flushDocument, remote, same } from '../../../lib/remote/index.ts'
 import { holdEdits } from './openEdits.ts'
 import { Editor, newBlock } from './Editor.tsx'
-import { DocLayout, DocRail, rememberPosition, restorePosition } from './DocViews.tsx'
+import { DocRail, rememberPosition, restorePosition } from './DocViews.tsx'
 import { DocHistory } from './DocHistory.tsx'
 import { KeptNote } from './KeptNote.tsx'
 import { exportItems } from './documentMenu.ts'
@@ -108,6 +108,16 @@ const VIEW_LABELS: Record<string, string> = { reading: 'Reading', layout: 'Layou
 const VIEW_ICONS: Record<string, string> = { reading: 'book', layout: 'dkLayoutColumns' }
 
 const VIEWS = ['reading', 'layout']
+type LayoutCode = typeof import('./DocLayout.tsx')
+let layoutCode: LayoutCode | null = null
+
+function useLayoutCode(wanted: boolean) {
+  const [code, setCode] = useState(layoutCode)
+  useEffect(() => {
+    if (wanted && !code) void import('./DocLayout.tsx').then(m => { layoutCode = m; setCode(m) })
+  }, [wanted, code])
+  return code?.DocLayout
+}
 
 export const defaultViewOf = (doc: Pick<Doc, 'kind'> | null | undefined) => (isDeck(doc) ? 'layout' : 'reading')
 
@@ -581,6 +591,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   const { idRef, titleRef, titleField, flush } = editing
   const { title } = editing
   const reviewCol = useRef<HTMLDivElement>(null)
+  const DocLayout = useLayoutCode(!deck)
   const review = useRunReview({
     doc, readOnly, col: reviewCol,
     reviewing: view === 'reading' ? marks.reviewing : null,
@@ -772,7 +783,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
       bodyClassName: 'ws-layout-body',
       body: (
         <>
-          <DocLayout doc={doc} controls={controls} root={docRoot} position={position} print={print} onPrinted={() => setPrint(false)} />
+          {DocLayout && <DocLayout doc={doc} controls={controls} root={docRoot} position={position} print={print} onPrinted={() => setPrint(false)} />}
           {historyDialog}
         </>
       ),
