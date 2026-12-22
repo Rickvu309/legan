@@ -1,8 +1,12 @@
-import { existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { availableParallelism, homedir, loadavg } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { commitOf, pool, replayDocument, runTask, startStack } from './outcome/drive.mjs'
+import { LimitReached, holdLock } from './outcome/ledger.mjs'
+import { runNight, stateIn } from './outcome/night.mjs'
+import * as nights from './outcome/nightly.mjs'
 import { checkFonts } from './outcome/render.mjs'
 import { writeComparison, writeReport } from './outcome/report.mjs'
 import { scoreArtifact } from './outcome/score.mjs'
@@ -11,11 +15,14 @@ import { TASKS } from './outcome/tasks.mjs'
 const ROOT = resolve(import.meta.dirname, '..')
 const HOME_DIR = process.env.LEGAN_OUTCOME_DIR ?? join(homedir(), 'tmp/legan-outcome')
 
+const KEY_FILE = process.env.LEGAN_LINEAR_KEY_FILE ?? join(homedir(), '.config/legan/linear-key')
+
 export const USAGE = `Usage:
   node ci/outcome.mjs run    [--code <checkout>] [--tasks <id,id>] [--kind report|deck] [--agent claude|codex] [--model <m>] [--jobs <n>] [--out <dir>] [--no-judge]
   node ci/outcome.mjs replay [--code <checkout>] [--from <run dir>] [--kind report|deck] [--out <dir>] [--no-judge]
   node ci/outcome.mjs compare <run dir before> <run dir after> [--out <dir>] [--readings <n>]
   node ci/outcome.mjs score  <file.docx|file.pptx>... [--lang vi|en] [--out <dir>] [--no-judge]
+  node ci/outcome.mjs nightly [--now | --dry-run | --install]
   node ci/outcome.mjs tasks
 
 Scores the reports (DOCX) and decks (PPTX) Legan hands over, from 0 to 100.
@@ -28,6 +35,11 @@ replay   puts the documents a past run saved (default: ${join(HOME_DIR, 'baselin
 compare  scores the files of two runs or replays together, and says which differences are larger than the noise.
          Use this, not two separate scores, to decide whether a change helped.
 score    scores files as they are.
+nightly  scores three tasks from this checkout when main changed something that shapes a deliverable since they were
+         last scored, or all seven once a week, and compares them with their last scores. It waits for a quiet
+         machine, runs one task at a time and stops at about $${nights.LIMITS.night} a night or $${nights.LIMITS.week} for the whole weekly run. --dry-run prints
+         the plan, --now does not wait for a quiet machine. --install starts a systemd user timer at 19:00 UTC on a clean clone of main. It comments on ${nights.ISSUE}
+         with the Linear key in ${KEY_FILE}, or leaves the comment in ${join(HOME_DIR, 'nightly/outbox')} without one.
 Output goes to --out (default ${HOME_DIR}/<stamp>-<mode>): report.md with pictures, score.json, the artefacts.
 Every run appends one line to ${join(HOME_DIR, 'history.jsonl')}. --jobs runs tasks side by side (default 3).
 Each score is the median of --readings judge readings (default 3).
@@ -36,7 +48,7 @@ Rendering needs LibreOffice, poppler and Carlito (the stand-in for Calibri); the
 export function parseCli(argv) {
   const [mode, ...rest] = argv
   if (!mode || mode === '--help' || mode === 'help') return { help: true }
-  if (!['run', 'replay', 'compare', 'score', 'tasks'].includes(mode)) return { error: `unknown command ${mode}` }
+  if (!['run', 'replay', 'compare', 'score', 'nightly', 'tasks'].includes(mode)) return { error: `unknown command ${mode}` }
   let parsed
   try {
     parsed = parseArgs({
@@ -57,6 +69,9 @@ export function parseCli(argv) {
         codex: { type: 'string' },
         'judge-model': { type: 'string', default: 'opus' },
         'no-judge': { type: 'boolean', default: false },
+        'dry-run': { type: 'boolean', default: false },
+        now: { type: 'boolean', default: false },
+        install: { type: 'boolean', default: false },
         help: { type: 'boolean', default: false },
       },
     })
@@ -92,6 +107,9 @@ export function parseCli(argv) {
     files: parsed.positionals.map(f => resolve(f)),
     claude: v.claude ?? null,
     codex: v.codex ?? null,
+    dryRun: v['dry-run'],
+    now: v.now,
+    install: v.install,
     judge: !v['no-judge'],
     judgeModel: v['judge-model'],
   }
@@ -108,15 +126,16 @@ function pickTasks(o) {
 
 const taskOf = id => TASKS.find(t => t.id === id) ?? { id, lang: 'en', facts: [], brief: '', steps: [] }
 
-async function scoreAll(o, sets) {
+async function scoreAll(o, sets, { ledger = null, reuse = false } = {}) {
   const lists = sets.map(({ outDir, results }) => results.flatMap(r => r.steps.filter(s => s.file).map(s => ({ outDir, r, s }))))
   const jobs = Array.from({ length: Math.max(...lists.map(l => l.length)) }, (_, i) => lists.map(l => l[i])).flat().filter(Boolean)
   await pool(jobs, o.jobs, async ({ outDir, r, s }) => {
     try {
-      s.score = await scoreArtifact({ file: s.file, kind: s.kind, task: taskOf(r.task), outDir: join(outDir, r.task, `${r.steps.indexOf(s) + 1}-${s.kind}`), judge: o.judge, judgeModel: o.judgeModel, readings: o.readings })
+      s.score = await scoreArtifact({ file: s.file, kind: s.kind, task: taskOf(r.task), outDir: join(outDir, r.task, `${r.steps.indexOf(s) + 1}-${s.kind}`), judge: o.judge, judgeModel: o.judgeModel, readings: o.readings, ledger, reuse })
       say(`${r.task} ${s.kind}: ${Math.round(s.score.score)}`)
     } catch (error) {
       s.problem = `scoring failed: ${error.message}`
+      s.unscored = error instanceof LimitReached || /^judge/.test(error.message)
       say(`${r.task} ${s.kind}: ${s.problem}`)
     }
   })
@@ -204,12 +223,129 @@ async function compare(o) {
   const [before, after] = o.files.map(loadRun)
   const outDir = o.out ?? join(HOME_DIR, `${stamp()}-compare`)
   await scoreAll(o, [{ outDir: join(outDir, 'before'), results: before.results }, { outDir: join(outDir, 'after'), results: after.results }])
-  const origin = r => (r.meta.mode === 'replay' ? r.meta.from : r.dir)
+  const origin = r => (r.meta.mode === 'replay' && existsSync(r.meta.from) ? realpathSync(r.meta.from) : r.dir)
   const name = r => `${r.meta.mode} of ${r.meta.commit}, started ${r.meta.startedAt}`
   const meta = { before: name(before), after: name(after), judge: o.judge ? o.judgeModel : null, readings: o.judge ? o.readings : 1, sameDocuments: origin(before) === origin(after) }
   const { file, text } = writeComparison(outDir, meta, before.results, after.results)
   console.log(`\n${text}\n\nReport: ${file}`)
   return 0
+}
+
+function install() {
+  const checkout = join(HOME_DIR, 'nightly/main')
+  mkdirSync(join(HOME_DIR, 'nightly'), { recursive: true })
+  if (!existsSync(join(checkout, '.git'))) must('git', ['clone', '--quiet', gitIn(ROOT, ['remote', 'get-url', 'origin']), checkout], ROOT)
+  const dir = join(homedir(), '.config/systemd/user')
+  mkdirSync(dir, { recursive: true })
+  const { service, timer } = nights.units({ node: process.execPath, checkout, path: process.env.PATH, home: homedir() })
+  writeFileSync(join(dir, 'legan-outcome.service'), service)
+  writeFileSync(join(dir, 'legan-outcome.timer'), timer)
+  must('systemctl', ['--user', 'daemon-reload'], ROOT)
+  must('systemctl', ['--user', 'enable', '--now', 'legan-outcome.timer'], ROOT)
+  console.log('legan-outcome.timer runs at 19:00 UTC. Log: journalctl --user -u legan-outcome')
+  return 0
+}
+
+function must(command, args, cwd) {
+  if (spawnSync(command, args, { cwd, stdio: 'inherit' }).status !== 0) throw new Error(`${command} ${args[0]} failed`)
+}
+
+function gitIn(cwd, args) {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8' })
+  if (r.status !== 0) throw new Error(`git ${args[0]} failed: ${r.stderr.trim()}`)
+  return r.stdout.trim()
+}
+
+function firstState() {
+  const base = join(HOME_DIR, 'baseline')
+  if (!existsSync(join(base, 'score.json'))) return { last: {}, rows: [] }
+  const { meta, tasks } = JSON.parse(readFileSync(join(base, 'score.json'), 'utf8'))
+  const last = Object.fromEntries(tasks.map(t => [t.task, { dir: realpathSync(base), commit: meta.commit, at: meta.startedAt, model: t.steps[0].model }]))
+  return { last, weekAt: meta.startedAt, rows: [] }
+}
+
+const load = () => loadavg()[1] / availableParallelism()
+
+async function quiet(ms) {
+  for (const end = Date.now() + ms; ; await new Promise(r => setTimeout(r, 5 * 60_000))) {
+    if (load() < nights.BUSY) return true
+    if (Date.now() >= end) return false
+  }
+}
+
+async function doTasks(o, session, ledger) {
+  const tasks = TASKS.filter(t => session.tasks.includes(t.id))
+  const doneIn = t => {
+    const path = join(session.dir, t.id, 'run.json')
+    const run = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null
+    return run?.steps.length === t.steps.length && run.steps.every(s => s.file || s.problem) ? run : null
+  }
+  if (tasks.every(doneIn)) return tasks.map(doneIn)
+  if (commitOf(o.code) !== session.commit) return tasks.map(t => doneIn(t) ?? { task: t.id, lang: t.lang, steps: t.steps.map(s => ({ kind: s.kind, title: s.title, unscored: true, problem: 'not run: main moved on after the run stopped' })) })
+  const stack = await startStack({ code: o.code, claude: o.claude, say })
+  try {
+    const results = []
+    for (const t of tasks) results.push(doneIn(t) ?? await runTask(stack, t, { outDir: session.dir, model: nights.MODEL, agent: 'claude', timeoutMs: 30 * 60_000, ledger, before: results.flatMap(r => r.steps).filter(s => s.file).length, say }))
+    return results
+  } finally {
+    await stack.stop()
+  }
+}
+
+async function judgeNight(o, changes, session, results, ledger, state) {
+  const { at, kind, commit, dir } = session
+  const fits = r => r.steps.every(s => !s.unscored)
+  const last = results.filter(fits).map(r => r.task).filter(id => state.last[id]?.model === nights.MODEL && existsSync(join(state.last[id].dir, 'score.json')))
+  const before = last.flatMap(id => loadRun(state.last[id].dir).results.filter(t => t.task === id))
+  const judge = { ...o, jobs: 2, judgeModel: nights.MODEL }
+  await scoreAll(judge, [{ outDir: dir, results }, { outDir: join(dir, 'last'), results: before }], { ledger, reuse: true })
+  const scored = results.filter(fits).map(r => r.task)
+  const missing = results.filter(r => !fits(r)).map(r => r.task)
+  const notes = [state.week ? `Scored ${state.week.of - state.week.left.length + scored.length} of ${state.week.of} tasks this week, ${scored.length} of them tonight` : `Scored ${scored.length} of ${results.length} tasks`, `Spent $${ledger.spent().toFixed(2)} at list price ($${ledger.spent('agent').toFixed(2)} agent, $${ledger.spent('judge').toFixed(2)} judge) of a $${ledger.limit} limit`, ...(missing.length ? [`Not scored: ${missing.join(', ')} (${[...new Set(results.flatMap(r => r.steps).filter(s => s.unscored).map(s => s.problem))].join('; ')})`] : [])]
+  finishReport(judge, dir, { mode: kind, code: o.code, commit, agent: 'claude', model: nights.MODEL, judge: nights.MODEL, startedAt: at, notes }, results, Date.parse(at))
+  const from = last.map(id => state.last[id].commit).sort((a, b) => (changes(b)?.length ?? Infinity) - (changes(a)?.length ?? Infinity) || 0)[0]
+  const compared = last.length ? writeComparison(join(dir, 'compare'), { before: `last scores, from ${from}`, after: `main at ${commit}`, judge: nights.MODEL, readings: o.readings, sameDocuments: false, notes }, before, results.filter(r => last.includes(r.task))) : null
+  if (compared) console.log(compared.text)
+  const dropped = compared ? nights.droppedTotals(compared.result).length > 0 : false
+  const tasks = scored.join(', ') || 'none'
+  const commits = dropped ? changes(from) : []
+  return {
+    scored,
+    row: nights.rowOf({ at, kind, commit, comparison: compared?.result, tasks, spent: ledger.spent(), dropped, note: scored.length ? null : 'nothing scored' }),
+    notices: dropped ? [nights.noticeOf.drop(session, { comparison: compared.result, from, to: commit, model: nights.MODEL, commits })] : [],
+  }
+}
+
+async function nightly(o) {
+  const dir = join(HOME_DIR, 'nightly')
+  mkdirSync(dir, { recursive: true })
+  const store = stateIn(dir, firstState)
+  const changes = from => nights.changesSince(o.code, from)
+  const changed = from => changes(from)?.length !== 0
+  const all = TASKS.map(t => t.id)
+  if (o.dryRun) {
+    const plan = nights.plan(store.read(), { now: Date.now(), all, changed })
+    say(`${plan.kind}: ${plan.reason}${plan.tasks.length ? ` (${plan.tasks.join(', ')})` : ''}`)
+    return 0
+  }
+  const release = await holdLock(realpathSync(dir))
+  if (!release) {
+    say('another nightly run is still going')
+    return 0
+  }
+  try {
+    const key = existsSync(KEY_FILE) ? readFileSync(KEY_FILE, 'utf8').trim() : null
+    await runNight({
+      dir, store, all, changed, say, commit: commitOf(o.code),
+      ready: async () => o.now || quiet(4 * 3600_000),
+      work: (session, ledger) => doTasks(o, session, ledger),
+      judge: (session, results, ledger, state) => judgeNight(o, changes, session, results, ledger, state),
+      send: key ? notice => nights.post(notice, { key }) : null,
+    })
+    return 0
+  } finally {
+    release()
+  }
 }
 
 async function score(o) {
@@ -244,10 +380,12 @@ export async function main(argv) {
     for (const t of TASKS) console.log(`${t.id.padEnd(28)} ${t.lang}  ${t.steps.map(s => s.kind).join(' + ')}`)
     return 0
   }
+  if (o.install) return install()
   await checkFonts()
   if (o.mode === 'run') return run(o)
   if (o.mode === 'compare') return compare(o)
   if (o.mode === 'replay') return replay(o)
+  if (o.mode === 'nightly') return nightly(o)
   return score(o)
 }
 
