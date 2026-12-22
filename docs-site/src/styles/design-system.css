@@ -1,0 +1,14 @@
+@import "../../../app/src/design-system/tokens/tokens.css";
+@import "../../../app/src/design-system/fonts/inter.css";
+@import "../../../app/src/design-system/foundations/base.css";
+@import "../../../app/src/design-system/foundations/typography.css";
+@import "../../../app/src/design-system/foundations/motion.css";
+@import "../../../app/src/design-system/foundations/utilities.css";
+@import "../../../app/src/design-system/foundations/press.css";
+@import "../../../app/src/design-system/foundations/interaction.css";
+@import "../../../app/src/design-system/components/primitives/Stack/Stack.css";
+@import "../../../app/src/design-system/components/actions/Button/Button.css";
+@import "../../../app/src/design-system/components/navigation/Tabs/Tabs.css";
+@import "../../../app/src/design-system/components/data-display/Kbd/Kbd.css";
+@import "../../../app/src/design-system/components/data-display/CodeBlock/CodeBlock.css";
+@import "../../../app/src/design-system/components/feedback/Callout/Callout.css";

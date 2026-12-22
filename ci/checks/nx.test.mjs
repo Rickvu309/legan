@@ -26,6 +26,7 @@ const FIXTURE = {
   'runner/package.json': json({ name: 'runner', scripts: { test: 'node --test' } }),
   'cli/package.json': json({ name: 'cli' }),
   'site/package.json': json({ name: 'site', scripts: { build: 'node scripts/build.mjs' } }),
+  'docs-site/package.json': json({ name: 'legan-docs', scripts: { build: 'node scripts/build.mjs' } }),
   '.railway/package.json': json({ name: 'railway' }),
   'services/nx-cache/package.json': json({ name: 'legan-nx-cache', scripts: { test: "node --test 'src/*.test.mjs'" } }),
   'ci/checks.mjs': '',

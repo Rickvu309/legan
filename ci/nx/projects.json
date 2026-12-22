@@ -127,6 +127,20 @@
       }
     },
     {
+      "name": "docs",
+      "root": "docs-site",
+      "tags": [],
+      "implicitDependencies": ["app"],
+      "targets": {
+        "build": {
+          "command": "node ci/nx/task.mjs docs-site bun run build",
+          "cache": false,
+          "inputs": ["toolchain", "{workspaceRoot}/docs-site/**/*", "{workspaceRoot}/app/src/design-system/**/*", "appInstalled"],
+          "outputs": []
+        }
+      }
+    },
+    {
       "name": "railway",
       "root": ".railway",
       "tags": [],
