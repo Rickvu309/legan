@@ -8,20 +8,22 @@ const RULES = [
   'If you need information you cannot find in these files or on the web, do not guess. End your turn with one line that starts with LEGAN_QUESTION: followed by your question, and stop. The person’s answer comes back in this conversation.',
 ].join('\n')
 
-const none = { issue: null, document: null, project: null, sources: { documents: [], issues: [] }, files: [], resuming: false }
+const none = { issue: null, document: null, project: null, sources: { documents: [], issues: [] }, attached: [], held: [], files: [], resuming: false }
 
 test('a first run carries the rules, the work item, the project, the sources and the files', () => {
   const prompt = buildPrompt({
     issue: { id: 'MKT-1', title: 'Viết thư chào mừng', description: 'Gửi cho 248 người.\nNgắn gọn.' },
     document: { id: 'q1-brief', title: 'Q1 launch brief', kind: 'document' },
     project: { name: 'Q1 launch', client: 'Kestrel Co', description: 'Ra mắt quý 1.', notes: [{ name: 'brand.pdf', lines: ['Giọng thân thiện.'] }] },
-    sources: { documents: [{ title: 'Ghi chú', lines: ['# Tiêu đề', '- ý một'] }], issues: [{ id: 'MKT-2', title: 'Danh sách', description: 'Hai dòng\nđây' }] },
+    sources: { documents: [{ id: 'notes', title: 'Ghi chú', lines: ['# Tiêu đề', '- ý một'] }], issues: [{ id: 'MKT-2', title: 'Danh sách', description: 'Hai dòng\nđây' }] },
+    attached: ['notes', 'MKT-2'],
+    held: [],
     files: ['inputs/hợp đồng.docx', 'report.md'],
     message: '  Viết bản nháp đầu tiên.  ',
     resuming: false,
   })
   assert.equal(
-    prompt,
+    prompt.replace(/version [0-9a-f]{12}\)/g, 'version V)'),
     `${RULES}
 The files for this request are in this folder: inputs/hợp đồng.docx, report.md.
 
@@ -41,11 +43,11 @@ Project documents you may use. Their text is below; the files are not in this fo
   Giọng thân thiện.
 
 Documents to use. Their text is below; they are not in this folder.
-- Ghi chú
+- Ghi chú (id notes, version V)
   # Tiêu đề
   - ý một
 Work items to use:
-- MKT-2: Danh sách
+- MKT-2: Danh sách (id MKT-2, version V)
   Hai dòng
   đây
 
@@ -67,6 +69,15 @@ test('a resumed run sends only the message and any new files, since the agent al
 
 test('a resumed run keeps the rules a later module adds, since the document it hands over may have changed since the last turn', () => {
   assert.equal(buildPrompt({ ...none, files: ['report.md'], message: 'Thêm một dòng', resuming: true, instructions: 'The document is report.md.' }), `${RULES}\nThe document is report.md.\nThe files for this request are in this folder: report.md.\n\n---\n\nThêm một dòng`)
+})
+
+const notes = (lines: string[]) => ({ documents: [{ id: 'notes', title: 'Notes', lines }], issues: [] })
+
+test('a document cut down to the start of what the agent read counts as changed, not as already read', () => {
+  const first = buildPrompt({ ...none, sources: notes(['Launch in March.', 'Budget: 40.']), message: 'Go' })
+  const next = buildPrompt({ ...none, sources: notes(['Launch in March.']), held: [first], message: 'Go on', resuming: true })
+  assert.match(next, /changed since you last read it/)
+  assert.ok(!next.includes('Budget'))
 })
 
 test('a deck is named as a slide deck', () => {

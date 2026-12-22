@@ -471,6 +471,15 @@ function textLine(line: TextLine): string {
   return where ? `[${where}] ${line.text}` : line.text
 }
 
+async function promptsRead(tx: Tx, accountId: AccountId, sessionId: string, agentSessionId: string): Promise<string[]> {
+  const { rows } = await tx.query<{ prompt: string }>(
+    `select prompt from runs_runs r where account_id = $1 and session_id = $2 and agent_session_id = $3
+       and exists (select 1 from runs_events e where e.run_id = r.id and e.type not in ('started', 'failed', 'stopped')) order by n desc`,
+    [accountId, sessionId, agentSessionId],
+  )
+  return rows.map(row => row.prompt)
+}
+
 export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { provider: PromptRules | null; keeper: boolean }): Store {
   const { db, clock } = platform
   const logFor = (row: Pick<RunRow, 'id' | 'account_id' | 'claimed_by'>): Log =>
@@ -603,14 +612,20 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
 
-  async function readRecords(accountId: AccountId, input: QueueInput): Promise<WorkspaceRecord[]> {
+  async function sessionSources(accountId: AccountId, input: QueueInput): Promise<string[]> {
+    const { rows } = await db.query<{ sources: string[] }>('select sources from runs_runs where account_id = $1 and session_id = $2 order by n', [accountId, input.sessionId])
+    const earlier = rows.flatMap(row => row.sources).filter(id => id !== input.issueId && id !== input.documentId)
+    return [...new Set([...earlier, ...input.sources])]
+  }
+
+  async function readRecords(accountId: AccountId, input: QueueInput, sourceIds: string[]): Promise<WorkspaceRecord[]> {
     const get = (collection: string, id: string | null) => (id ? records.get(accountId, collection, id) : Promise.resolve(null))
     const issue = await get('issues', input.issueId)
     const projectId = (typeof issue?.data?.['project'] === 'string' ? issue.data['project'] : null) || input.projectId
     const found = await Promise.all([
       get('documents', input.documentId),
       get('projects', projectId),
-      ...input.sources.flatMap(id => [get('documents', id), get('issues', id)]),
+      ...sourceIds.flatMap(id => [get('documents', id), get('issues', id)]),
     ])
     return [issue, ...found].filter((r): r is WorkspaceRecord => r !== null)
   }
@@ -639,9 +654,10 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
   async function queue(accountId: AccountId, input: QueueInput): Promise<RunView> {
-    const [read, computers] = await Promise.all([readRecords(accountId, input), machines.list(accountId)])
+    const sourceIds = await sessionSources(accountId, input)
+    const [read, computers] = await Promise.all([readRecords(accountId, input, sourceIds), machines.list(accountId)])
     const target = targetOf(computers, input.machineId)
-    const context = readContext(read, { issueId: input.issueId, documentId: input.documentId, projectId: input.projectId, sourceIds: input.sources })
+    const context = readContext(read, { issueId: input.issueId, documentId: input.documentId, projectId: input.projectId, sourceIds })
     const id = newId('run', clock.now().getTime())
     const added = rules.provider ? await rules.provider(accountId, { runId: id, sessionId: input.sessionId, requestId: input.requestId, issueId: input.issueId, documentId: input.documentId }) : null
     const fresh = added?.inputs ?? []
@@ -669,6 +685,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         document: context.document,
         project: context.project,
         sources: context.sources,
+        attached: input.sources,
+        held: resume ? await promptsRead(tx, accountId, input.sessionId, resume) : [],
         files: (resume && !input.retry ? explicit : inputs).map(f => f.path),
         message: input.message,
         resuming: resume !== null,
