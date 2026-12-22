@@ -309,7 +309,12 @@ export function onConflict(collection: string, fn: Parameters<Client['onConflict
 
 export const saveDocument = (id: string, options?: Parameters<Saver['save']>[1]) => (saver ? saver.save(id, options) : Promise.resolve(null))
 
-export const flushDocument = (id: string) => (saver ? saver.flush(id) : Promise.resolve(null))
+export function flushDocument(id: string): ReturnType<Saver['flush']>
+export function flushDocument(id: string, until: { until: 'stored' }): ReturnType<Saver['stored']>
+export function flushDocument(id: string, until?: { until: 'stored' }) {
+  if (until) return saver?.stored(id) ?? null
+  return saver ? saver.flush(id) : Promise.resolve(null)
+}
 
 export function onDocumentSave(fn: (event: SaveEvent) => void) {
   saveListeners.add(fn)
