@@ -16,6 +16,8 @@ const LABEL: Partial<Record<string, (name: string) => string>> = {
   agent_not_ready: name => `Waiting for ${name} to be ready`,
   chosen_removed: () => 'Waiting for another computer',
   chosen_offline: () => 'Waiting for its computer to come online',
+  all_paused: () => 'Waiting for a paused computer',
+  chosen_paused: () => 'Waiting for its computer to resume',
   chosen_not_ready: name => `Waiting for ${name} on its computer`,
 }
 

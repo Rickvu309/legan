@@ -1,6 +1,8 @@
-import { mkdir, writeFile } from 'node:fs/promises'
+import { existsSync, readFileSync } from 'node:fs'
+import { mkdir } from 'node:fs/promises'
 import { extname, join, resolve } from 'node:path'
 import { deterministicScore, extract, plainText, runChecks } from './checks.mjs'
+import { writeWhole } from './ledger.mjs'
 import { render } from './render.mjs'
 import { judgeArtifact } from './rubric.mjs'
 
@@ -9,9 +11,11 @@ const VI = /[\u0102\u0103\u0110\u0111\u01A0\u01A1\u01AF\u01B0\u1EA0-\u1EF9]/g
 const guessLang = text => (text.match(VI)?.length ?? 0) > text.length / 200 ? 'vi' : 'en'
 const kindOf = file => extname(file).toLowerCase() === '.pptx' ? 'deck' : 'report'
 
-export async function scoreArtifact({ file, kind = kindOf(file), task = null, outDir, judge = true, judgeModel = 'opus', readings = 3, lang = task?.lang }) {
+export async function scoreArtifact({ file, kind = kindOf(file), task = null, outDir, judge = true, judgeModel = 'opus', readings = 3, ledger = null, reuse = false, lang = task?.lang }) {
   const started = Date.now()
   const absolute = resolve(file)
+  const kept = join(outDir, 'score.json')
+  if (reuse && existsSync(kept)) return JSON.parse(readFileSync(kept, 'utf8'))
   await mkdir(outDir, { recursive: true })
   const rendered = await render(absolute, outDir)
   const rough = await extract(absolute, { kind, lang: lang ?? 'en', pages: rendered.layout })
@@ -19,7 +23,7 @@ export async function scoreArtifact({ file, kind = kindOf(file), task = null, ou
   const checks = runChecks(model)
   const deterministic = deterministicScore(checks)
   const checked = Date.now()
-  const rubric = judge ? await judgeArtifact({ pages: rendered.pages, kind, lang: model.lang, task, text: plainText(model), model: judgeModel, readings }) : null
+  const rubric = judge ? await judgeArtifact({ pages: rendered.pages, kind, lang: model.lang, task, text: plainText(model), model: judgeModel, readings, ledger }) : null
   const blend = r => Math.round(10 * (0.4 * deterministic + 0.6 * r)) / 10
   const score = rubric ? blend(rubric.score) : deterministic
   const result = {
@@ -28,6 +32,6 @@ export async function scoreArtifact({ file, kind = kindOf(file), task = null, ou
     checks, deterministic, rubric, score, readings: rubric ? rubric.readings.map(blend) : [score],
     ms: { ...rendered.ms, checks: checked - started - rendered.ms.pdf - rendered.ms.png, judge: Date.now() - checked, total: Date.now() - started },
   }
-  await writeFile(join(outDir, 'score.json'), JSON.stringify(result, null, 2))
+  writeWhole(kept, JSON.stringify(result, null, 2))
   return result
 }

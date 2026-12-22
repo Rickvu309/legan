@@ -197,6 +197,7 @@ export const runs: Module<RunsHandle> = {
     const rules: { provider: PromptRules | null; tools: ToolsProvider | null; keeper: boolean } = { provider: null, tools: null, keeper: false }
     const store = createStore(platform, records, computers, stored, wake, rules)
     computers.onPoll(poll => store.onPoll(poll))
+    computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
 
     let sweeps = 0
     const sweepOnce = async () => {

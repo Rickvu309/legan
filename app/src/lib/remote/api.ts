@@ -1,4 +1,4 @@
-import type { Blueprint, Criterion, GuidanceNote, Requirement, SpecProposal, SpecRevisionContent, WorkOrder, WorkReview } from '../../../../shared/index.ts'
+import type { Blueprint, Criterion, GuidanceNote, Requirement, SpecProposal, SpecRevisionContent, WorkOrder, WorkReview, WorkTargets } from '../../../../shared/index.ts'
 
 export const FILE_REFUSALS = [
   'file_too_large',
@@ -228,6 +228,7 @@ export function createApi({
       remove: async (machineId: string) => {
         await request('DELETE', `/machines/${segment(machineId)}`)
       },
+      targets: (repository: string | null, options?: ReadOptions) => request<WorkTargets>('GET', `/machines/targets${repository ? `?repository=${encodeURIComponent(repository)}` : ''}`, options),
     },
     runs: {
       start: async (input: WithRequestId) => (await request<{ run: Fields }>('POST', '/runs', { json: needsRequestId(input) })).run,

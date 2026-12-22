@@ -1,0 +1,56 @@
+import { z } from 'zod'
+import type { MachineProxy, MachineRepository } from '../../../../shared/index.ts'
+import { withMinimum } from './minimum.ts'
+
+export const MAX_REPOS = 100
+const MAX_CHECKS = 20
+
+const text = (max: number) => z.string().trim().min(1).max(max)
+
+const agentSchema = z.object({
+  id: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
+  name: text(80),
+  version: text(40),
+  model: z.string().max(64).nullable().optional().transform(value => value ?? null),
+  problem: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/).optional(),
+  models: z.array(z.string().regex(/^[a-z0-9][a-z0-9._:-]{0,63}$/i)).max(50).optional().catch(undefined),
+}).transform(({ models, ...agent }) => withMinimum({ ...agent, ...(models?.length && { models }) }))
+
+const repoKey = z.string().max(200).regex(/^[a-z0-9][a-z0-9.-]*(:\d{1,5})?(\/[\w~-][\w.~-]*)+$/i)
+
+const repoSchema = z.object({
+  key: repoKey,
+  name: text(100),
+  defaultBranch: z.string().max(200).regex(/^[^\s\p{Cc}]+$/u).nullable().optional().transform(value => value ?? null),
+  host: z.enum(['github', 'other']).catch('other'),
+  checks: z.array(z.object({ name: text(80), command: text(500) })).max(MAX_CHECKS).optional().transform(value => value ?? []),
+  problem: z.string().optional().transform(value => value?.trim().slice(0, 300)),
+}).transform(({ problem, ...repo }): MachineRepository => ({ ...repo, ...(problem && { problem }) }))
+
+function readableRepos(value: unknown): MachineRepository[] | null {
+  if (!Array.isArray(value)) return null
+  const found = new Map<string, MachineRepository>()
+  for (const item of value.slice(0, MAX_REPOS)) {
+    const repo = repoSchema.safeParse(item)
+    if (repo.success && !found.has(repo.data.key)) found.set(repo.data.key, repo.data)
+  }
+  return [...found.values()]
+}
+
+const TAILNET = /^(100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}|\[fd7a:115c:a1e0:[0-9a-f:]{1,40}\]):\d{1,5}$/i
+
+const proxySchema: z.ZodType<MachineProxy | null> = z
+  .object({ address: z.string().regex(TAILNET), name: text(253).nullable().catch(null) })
+  .nullable()
+  .catch(null)
+
+export const pollBody = z.object({
+  agents: z.array(agentSchema).max(10),
+  running: z.array(z.string().max(64)).max(200),
+  version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/).optional(),
+  repos: z.unknown().optional().transform(readableRepos),
+  commands: z.boolean().nullable().optional().catch(null).transform(value => value ?? null),
+  proxy: z.unknown().optional().transform(value => proxySchema.parse(value ?? null)),
+})
+
+export type Report = z.output<typeof pollBody>
