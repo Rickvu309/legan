@@ -165,6 +165,7 @@ test('Claude Code never gets a shell, and Codex stays in its workspace-write san
   const claude = claudeArgs({ model: 'haiku', sessionId: 'session-42' })
   assert.ok(claude.includes('--include-partial-messages'))
   assert.doesNotMatch(claude[claude.indexOf('--tools') + 1], /Bash/)
+  assert.equal(claude[claude.indexOf('--setting-sources') + 1], 'user')
   assert.deepEqual(claude.slice(claude.indexOf('--resume'), claude.indexOf('--resume') + 2), ['--resume', 'session-42'])
   const codex = codexArgs({})
   assert.equal(codex[codex.indexOf('--sandbox') + 1], 'workspace-write')

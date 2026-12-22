@@ -14,7 +14,7 @@ export function inside(base, path, platform = process.platform) {
   if (typeof path !== 'string' || !path || isAbsolute(path) || path.includes('\0')) return null
   if (platform === 'win32' && WINDOWS_UNSAFE.test(path)) return null
   const rel = normalize(path)
-  if (rel.startsWith('..') || isAbsolute(rel) || rel === '.') return null
+  if (isAbsolute(rel) || rel.split(sep).some(part => part.startsWith('.'))) return null
   const full = join(base, rel)
   return relative(base, full).startsWith('..') ? null : full
 }
