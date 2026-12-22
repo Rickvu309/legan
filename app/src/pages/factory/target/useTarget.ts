@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { AgentAccount, Computer, WorkOrder } from '../../../../../shared/index.ts'
-import { api, remote } from '../../../lib/remote/index.ts'
+import { remote } from '../../../lib/remote/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
+import { serverCalls } from '../api.ts'
 import { editRecord } from '../kit/useEdits.ts'
 import { createAsks } from './asks.ts'
 import { standIn } from './standIn.ts'
@@ -13,7 +14,7 @@ const NOTHING: Choice = { machine: null, account: null, model: null }
 const NO_COMPUTERS: readonly Computer[] = []
 const NO_ACCOUNTS: readonly AgentAccount[] = []
 
-const asks = createAsks(repository => remote() ? api().machines.targets(repository) : standIn.answer(repository))
+const asks = createAsks(repository => remote() ? serverCalls().targets(repository) : standIn.answer(repository))
 
 type TargetFacts = Facts & { checking: boolean; retry: () => void }
 

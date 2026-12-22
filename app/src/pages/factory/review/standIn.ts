@@ -1,10 +1,8 @@
 import type { GuidanceNote, SpecProposal, WorkReview } from '../../../../../shared/index.ts'
-import type { api } from '../../../lib/remote/index.ts'
 import { getState, insert, patch, uid } from '../../../lib/store.ts'
+import type { ReviewRequest } from '../calls.ts'
 import { freeze, missing, refusal } from '../demoStore.ts'
 import { gapsOf } from '../gaps.ts'
-
-type ReviewRequest = Parameters<ReturnType<typeof api>['factory']['reviewAttempt']>[1]
 
 const texts = new Map<string, string | null>()
 

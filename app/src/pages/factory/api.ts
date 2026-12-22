@@ -3,12 +3,13 @@ import { ApiError, api, remote } from '../../lib/remote/index.ts'
 import { getState, insert, patch, uid } from '../../lib/store.ts'
 import { attemptContent, startAttempt } from './attempts/standIn.ts'
 import { deliver, pullRequestText, refresh } from './delivery/standIn.ts'
+import { createCalls } from './calls.ts'
 import { freeze, missing, refusal } from './demoStore.ts'
 import type { DraftCollection } from './kit/kinds.ts'
 import { markOf } from './kit/spec.ts'
 import { decideGuidance, decideProposal, reviewAttempt } from './review/standIn.ts'
 
-type FactoryApi = ReturnType<typeof api>['factory']
+type FactoryApi = ReturnType<typeof createCalls>
 
 export const standIn = { reachable: true, refusesEdits: false, waitMs: 0 }
 
@@ -111,7 +112,11 @@ const standIns = {
   refreshDelivery: (id, { requestId }) => once(requestId, () => refresh(id)),
 } satisfies Partial<FactoryApi>
 
-export const factoryApi = (): Pick<FactoryApi, keyof typeof standIns> => remote() ? api().factory : standIns
+let calls: FactoryApi | null = null
+
+export const serverCalls = (): FactoryApi => (calls ??= createCalls(api().request))
+
+export const factoryApi = (): Pick<FactoryApi, keyof typeof standIns> => remote() ? serverCalls() : standIns
 
 const ARRIVES_WITHIN_MS = 4000
 

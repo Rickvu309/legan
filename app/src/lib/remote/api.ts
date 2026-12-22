@@ -1,4 +1,4 @@
-import type { AgentAccount, Blueprint, Criterion, CriterionVerdict, GuidanceNote, Requirement, SlideEdit, SlideEditResult, SpecProposal, SpecRevisionContent, WorkAttempt, WorkAttemptContent, WorkDelivery, WorkOrder, WorkReview, WorkTargets } from '../../../../shared/index.ts'
+import type { AgentAccount, SlideEdit, SlideEditResult } from '../../../../shared/index.ts'
 
 export const FILE_REFUSALS = [
   'file_too_large',
@@ -95,17 +95,6 @@ export interface RequestOptions {
 
 export interface ReadOptions {
   signal?: AbortSignal | undefined
-}
-
-export type ReviewRequest = WithRequestId & {
-  after: string | null
-  decision: WorkReview['decision']
-  acceptUnproved: boolean
-  changesShown: boolean
-  note: string
-  criteria: CriterionVerdict[]
-  change?: Pick<SpecProposal, 'kind' | 'of' | 'title' | 'body' | 'criteria' | 'why'>
-  lesson?: string
 }
 
 export interface UploadOptions {
@@ -245,7 +234,6 @@ export function createApi({
       disconnectAccount: async (machineId: string, accountId: string) => {
         await request('DELETE', `/machines/${segment(machineId)}/accounts/${segment(accountId)}`)
       },
-      targets: (repository: string | null, options?: ReadOptions) => request<WorkTargets>('GET', `/machines/targets${repository ? `?repository=${encodeURIComponent(repository)}` : ''}`, options),
     },
     runs: {
       start: async (input: WithRequestId) => (await request<{ run: Fields }>('POST', '/runs', { json: needsRequestId(input) })).run,
@@ -264,23 +252,6 @@ export function createApi({
       ask: async (documentId: string, input: WithRequestId) => (await request<{ run: Fields }>('POST', `/documents/${segment(documentId)}/ask`, { json: needsRequestId(input) })).run,
       exportUrl: (documentId: string) => `${base}/documents/${segment(documentId)}/export`,
       export: (documentId: string, options?: ReadOptions, query = '') => download(`/documents/${segment(documentId)}/export${query}`, options),
-    },
-    factory: {
-      createRequirement: async (input: WithRequestId) => (await request<{ requirement: Requirement }>('POST', '/factory/requirements', { json: needsRequestId(input) })).requirement,
-      createBlueprint: async (input: WithRequestId) => (await request<{ blueprint: Blueprint }>('POST', '/factory/blueprints', { json: needsRequestId(input) })).blueprint,
-      approveBlueprint: async (id: string, input: WithRequestId) => (await request<{ blueprint: Blueprint }>('POST', `/factory/blueprints/${segment(id)}/approve`, { json: needsRequestId(input) })).blueprint,
-      revision: async (id: string, n: number, options?: ReadOptions) => (await request<{ revision: SpecRevisionContent }>('GET', `/factory/revisions/${segment(id)}/${segment(n)}`, options)).revision,
-      createWorkOrder: async (input: WithRequestId) => (await request<{ workOrder: WorkOrder }>('POST', '/factory/work-orders', { json: needsRequestId(input) })).workOrder,
-      changeWorkOrder: async (id: string, change: 'ready' | 'draft' | 'cancel' | 'reopen', input: WithRequestId) => (await request<{ workOrder: WorkOrder }>('POST', `/factory/work-orders/${segment(id)}/${change}`, { json: needsRequestId(input) })).workOrder,
-      moveWorkOrder: async (id: string, input: WithRequestId & { revision: number, criteria?: Criterion[] }) => (await request<{ workOrder: WorkOrder }>('POST', `/factory/work-orders/${segment(id)}/pins`, { json: needsRequestId(input) })).workOrder,
-      reviewAttempt: async (id: string, input: ReviewRequest) => (await request<{ review: WorkReview }>('POST', `/factory/attempts/${segment(id)}/review`, { json: needsRequestId(input) })).review,
-      decideProposal: async (id: string, decision: 'accept' | 'dismiss', input: WithRequestId & { mark?: string }) => (await request<{ proposal: SpecProposal }>('POST', `/factory/proposals/${segment(id)}/${decision}`, { json: needsRequestId(input) })).proposal,
-      decideGuidance: async (id: string, decision: 'keep' | 'dismiss', input: WithRequestId) => (await request<{ note: GuidanceNote }>('POST', `/factory/guidance/${segment(id)}/${decision}`, { json: needsRequestId(input) })).note,
-      startAttempt: async (id: string, input: WithRequestId & { machine: string, account: string, model: string | null }) => (await request<{ attempt: WorkAttempt }>('POST', `/factory/work-orders/${segment(id)}/attempts`, { json: needsRequestId(input) })).attempt,
-      attempt: async (id: string, options?: ReadOptions) => (await request<{ attempt: WorkAttemptContent }>('GET', `/factory/attempts/${segment(id)}`, options)).attempt,
-      pullRequestText: async (attemptId: string, options?: ReadOptions) => (await request<{ pullRequest: { title: string; body: string; branch: string; head: string; redacted: boolean } }>('GET', `/factory/attempts/${segment(attemptId)}/pull-request`, options)).pullRequest,
-      deliverAttempt: async (attemptId: string, input: WithRequestId) => (await request<{ delivery: WorkDelivery }>('POST', `/factory/attempts/${segment(attemptId)}/deliver`, { json: needsRequestId(input) })).delivery,
-      refreshDelivery: async (deliveryId: string, input: WithRequestId) => (await request<{ run: string }>('POST', `/factory/deliveries/${segment(deliveryId)}/refresh`, { json: needsRequestId(input) })).run,
     },
     channels: {
       state: (options?: ReadOptions) => request<Fields>('GET', '/channels', options),
