@@ -11,7 +11,9 @@ const FILES: Record<string, { kind: ResultItem['kind']; said: string }> = {
 }
 const RESULT_FILE = / (report\.md|deck\.json)$/
 
-export const plainLabel = (label: string): string => label.replace(RESULT_FILE, (_, file: string) => ' ' + FILES[file]!.said)
+const FOLDERS = /(^|\s)(?!\S*:\/\/)(?:[^\s/]*\/)+([^\s/]+\.\w{1,8})(?=\s|$)/g
+
+export const plainLabel = (label: string): string => label.startsWith('Used ') ? 'Took a step' : label.replace(RESULT_FILE, (_, file: string) => ' ' + FILES[file]!.said).replace(FOLDERS, '$1$2')
 
 export function draftOf(steps: readonly Step[], run: string | undefined, held: ResultDraft | null): ResultDraft | null {
   const mine = held && held.run === run ? held : null

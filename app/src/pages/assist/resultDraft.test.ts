@@ -27,7 +27,14 @@ test('other files are not the result', () => {
 test('says the document or the deck instead of its file', () => {
   assert.equal(plainLabel('Writing report.md'), 'Writing the document')
   assert.equal(plainLabel('Wrote deck.json'), 'Wrote the deck')
-  assert.equal(plainLabel('Read notes/report.md'), 'Read notes/report.md')
+  assert.equal(plainLabel('Read notes/report.md'), 'Read report.md')
+})
+
+test('names a file without its folders, and a tool as a step', () => {
+  assert.equal(plainLabel('Read inputs/2026/lease.pdf'), 'Read lease.pdf')
+  assert.equal(plainLabel('Used Bash'), 'Took a step')
+  assert.equal(plainLabel('Read https://example.com/a/b.html'), 'Read https://example.com/a/b.html')
+  assert.equal(plainLabel('Compared profit/loss by 24/12'), 'Compared profit/loss by 24/12')
 })
 
 test('names and sizes what is written so far, and reads slide titles from unfinished deck text', () => {

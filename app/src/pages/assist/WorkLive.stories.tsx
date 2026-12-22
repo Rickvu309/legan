@@ -132,7 +132,7 @@ export const SessionToolsHosted: Story = {
     server!.push({ type: 'started' }, { type: 'step', id: 's1', tool: 'Read', label: 'Read budget.xlsx', detail: '' }, { type: 'stepDone', id: 's1', ok: true })
     await canvas.findByRole('button', { name: 'Read 1 file' })
     server!.push({ type: 'step', id: 's2', tool: 'Bash', label: 'Add up the rows', detail: '' }, { type: 'stepDone', id: 's2', ok: true })
-    await canvas.findByRole('button', { name: 'Read 1 file, ran 1 command' })
+    await canvas.findByRole('button', { name: 'Read 1 file, took 1 step' })
   },
 }
 

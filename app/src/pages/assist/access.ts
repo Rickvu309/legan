@@ -24,3 +24,7 @@ export function agentDocument(s: AssignState & Pick<AppState, 'projects'>, doc: 
   const team = documentTeam(doc, s.projects)
   return !!documentRole(doc, s.session.me) && canAssign(s, team)
 }
+
+type Readable = Parameters<typeof documentRole>[0]
+
+export const readableDocuments = <D extends Readable>(documents: readonly D[], me: string | null | undefined): D[] => documents.filter(doc => documentRole(doc, me))

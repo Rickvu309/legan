@@ -1423,6 +1423,14 @@ export const SessionResultChangedElsewhere = docStory('Session result stops show
   await waitFor(() => expect(first.querySelector('.ses-doc-page')).toBeVisible())
 })
 
+export const SessionResultAccessRemoved = docStory('Session result goes away once the person can’t open the document', {}, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await expect(await c.findByRole('article', { name: /^Land rights memo.*Updated.*Version 2/ })).toBeVisible()
+  update(s => ({ documents: s.documents.map((d): Doc => (d.id === 'doc-run-1' ? { ...d, owner: someoneElse()!.id, access: [], visibility: 'Only you' } : d)) }))
+  await waitFor(() => expect(c.queryByRole('article', { name: /^Land rights memo/ })).toBeNull())
+  await expect(canvasElement.querySelector('.ses-doc-page')).toBeNull()
+})
+
 export const SessionResultAskAgainRefused: Story = {
   ...page('/workbench', { setup: () => docSession() }),
   name: 'Session result says why Ask again was refused',

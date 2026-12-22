@@ -1,3 +1,5 @@
+import { computerSaid } from '../computerWords.ts'
+
 type SendComputer = { id: string; name: string; status: string }
 type SendWork = {
   busy?: boolean
@@ -23,7 +25,8 @@ export function sendReason({ busy = false, waiting = null, issue = null, remote 
   if (!chosen) return { text: 'Add a computer so Legan can start.', action: 'add', blocked: true }
   if (chosen.status !== 'online') {
     const other = computers.some(c => c.id !== chosen.id && c.status === 'online')
-    return { text: other ? `“${chosen.name}” is offline. Choose another computer.` : `“${chosen.name}” is offline. Wake it, or start Legan on it again.`, action: other ? 'choose' : 'computers', blocked: true }
+    const said = computerSaid(chosen, computers)
+    return { text: other ? `“${said}” is offline. Choose another computer.` : `${computers.length > 1 ? `“${said}”` : said} is offline. Wake it, or start Legan on it again.`, action: other ? 'choose' : 'computers', blocked: true }
   }
   if (!remote) return null
   const failed = files.filter(f => f.state === 'failed').length
