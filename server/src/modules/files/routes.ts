@@ -9,6 +9,7 @@ import { asciiName } from './text.ts'
 const MULTIPART_OVERHEAD = 64 * 1024
 
 const tooLarge = () => new HttpError(413, 'file_too_large', 'The file is larger than 50 MB.')
+const invalid = () => new HttpError(400, 'multipart_invalid', 'The upload is not valid multipart/form-data.')
 const notFound = () => new HttpError(404, 'file_not_found', 'This file does not exist.')
 
 function disposition(name: string): string {
@@ -25,48 +26,51 @@ function receive(c: Context<Env>, accountId: AccountId, store: FileFunctions): P
   const body = c.req.raw.body
   if (!body) throw new HttpError(400, 'file_missing', 'Attach one file.')
 
-  return new Promise<FileRef>((resolve, reject) => {
+  return new Promise<FileRef>(resolve => {
     const input = Readable.fromWeb(body as WebReadableStream<Uint8Array>)
     let parser: BusboyInstance
     try {
       parser = new Busboy({ headers: { 'content-type': type }, defCharset: 'utf8', limits: { files: 1, fileSize: MAX_FILE_BYTES, fields: 20, fieldSize: 4096, parts: 40 } })
     } catch {
-      throw new HttpError(400, 'multipart_invalid', 'The upload is not valid multipart/form-data.')
+      throw invalid()
     }
+    let file: Readable | null = null
     let upload: Promise<FileMeta> | null = null
     let extra = false
-    const fail = (error: unknown) => {
+    let failed = false
+    const refuse = async (reason: Error): Promise<never> => {
+      const meta = await upload?.catch(() => null)
+      if (meta && idempotencyKey === undefined) await store.remove(accountId, meta.id)
+      throw reason
+    }
+    const fail = (error: Error) => {
+      if (failed) return
+      failed = true
       input.unpipe(parser)
       input.destroy()
-      reject(error)
+      file?.destroy(error)
+      resolve(refuse(error))
     }
     parser.on('file', (_field, stream, filename) => {
       if (upload) {
         stream.resume()
         return
       }
-      stream.on('limit', () => {
-        stream.destroy(tooLarge())
-        fail(tooLarge())
-      })
+      file = stream
+      stream.on('error', fail)
+      stream.on('limit', () => fail(tooLarge()))
       upload = store.put(accountId, { name: filename ?? '', body: stream, source: 'upload', ...(idempotencyKey === undefined ? {} : { idempotencyKey }) })
       upload.catch(fail)
     })
     parser.on('filesLimit', () => {
       extra = true
     })
-    parser.on('error', () => fail(new HttpError(400, 'multipart_invalid', 'The upload is not valid multipart/form-data.')))
+    parser.on('error', () => fail(invalid()))
     parser.on('finish', () => {
       if (!upload) return fail(new HttpError(400, 'file_missing', 'Attach one file.'))
-      upload
-        .then(async meta => {
-          if (!extra) return toRef(meta)
-          if (idempotencyKey === undefined) await store.remove(accountId, meta.id)
-          throw new HttpError(400, 'too_many_files', 'Send one file per upload.')
-        })
-        .then(resolve, fail)
+      upload.then(meta => (extra ? fail(new HttpError(400, 'too_many_files', 'Send one file per upload.')) : resolve(toRef(meta))), fail)
     })
-    input.on('error', fail)
+    input.on('error', () => fail(invalid()))
     input.pipe(parser)
   })
 }
