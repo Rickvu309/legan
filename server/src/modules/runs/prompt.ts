@@ -18,6 +18,7 @@ export type PromptInput = {
   held: readonly string[]
   earlier: readonly PromptMessage[]
   files: string[]
+  earlierFiles: string[]
   message: string
   resuming: boolean
   retry?: boolean
@@ -36,12 +37,15 @@ const indent = (text: string) => text.trim().replace(/\n/g, '\n  ')
 
 const TEXT_COPY = /\.(docx|pptx|xlsx|pdf)\.txt$/i
 
-function filesLine(files: string[], resuming: boolean): string | null {
-  const copies = files.filter(f => TEXT_COPY.test(f) && files.includes(f.slice(0, -4)))
-  const listed = `The files for this request are in this folder: ${files.join(', ')}.`
-  if (copies.length) return `${listed}\nEach file ending in .txt next to a Word, PowerPoint, Excel or PDF file of the same name holds the text Legan read from it, with its page, slide or sheet row in brackets. Read that copy, not the original.`
-  if (files.length) return listed
-  return resuming ? null : 'The person gave you no files for this request.'
+const COPIES = 'Each file ending in .txt next to a Word, PowerPoint, Excel or PDF file of the same name holds the text Legan read from it, with its page, slide or sheet row in brackets. Read that copy, not the original.'
+
+function filesLine(files: string[], earlier: string[], resuming: boolean): string {
+  const all = new Set([...files, ...earlier])
+  return [
+    files.length ? `The files for this request are in this folder: ${files.join(', ')}.` : !resuming && 'The person gave you no files for this request.',
+    earlier.length > 0 && `Files from earlier in this conversation are in this folder too: ${earlier.join(', ')}.`,
+    [...all].some(f => TEXT_COPY.test(f) && all.has(f.slice(0, -4))) && COPIES,
+  ].filter(Boolean).join('\n')
 }
 
 type Piece = { id: string; title: string; state: 'new' | 'changed' | 'held'; label: string; body: string }
@@ -114,7 +118,7 @@ function earlierPart(messages: readonly PromptMessage[]): string | null {
 export function buildPrompt(input: PromptInput): string {
   const { work, project, sources } = contextParts(input)
   const followUp = input.resuming && !input.retry
-  const head = [...RULES, input.instructions?.trim(), filesLine(input.files, followUp), input.retry && RETRY].filter(Boolean).join('\n')
+  const head = [...RULES, input.instructions?.trim(), filesLine(input.files, input.earlierFiles, followUp), input.retry && RETRY].filter(Boolean).join('\n')
   const request = [
     work,
     !followUp && input.document && `Document: ${input.document.title} (${input.document.kind === 'deck' ? 'a slide deck' : 'a document'} in Legan, id ${input.document.id})`,
