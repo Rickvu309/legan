@@ -1,12 +1,12 @@
 import { startDemo } from '../areas.ts'
 import { demoRows } from '../demoRows.ts'
-import { useLayoutEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import { resetAuth } from '../auth/Auth.tsx'
 import { App } from '../App.tsx'
 import { reset, startFresh, update } from '../lib/store.ts'
 import { navigate } from '../lib/router.ts'
 import { initialPage } from '../lib/pageLink.ts'
-import type { StoryContext } from '@storybook/react-vite'
+import type { Decorator, StoryContext } from '@storybook/react-vite'
 
 startDemo(demoRows)
 
@@ -69,6 +69,26 @@ export const page = (path: string, { now, beforeEach, ...opts }: PageStoryOption
 export const inFrame = (id: string, width: number | string, title: string) => ({
   render: () => <iframe title={title} src={'iframe.html?id=' + id + '&viewMode=story'} style={{ display: 'block', width, height: 700, border: 0 }} />,
 })
+
+function Pressed({ names, children }: { names: readonly RegExp[]; children: ReactNode }) {
+  useEffect(() => {
+    let next = 0
+    const press = () => {
+      const name = names[next]
+      const target = name && [...document.querySelectorAll<HTMLElement>('button, [role=menuitem], [role=option]')].find(el => name.test(el.getAttribute('aria-label') ?? el.textContent.trim()))
+      if (!target) return
+      next++
+      target.click()
+    }
+    const watch = new MutationObserver(press)
+    watch.observe(document.body, { childList: true, subtree: true })
+    press()
+    return () => watch.disconnect()
+  }, [names])
+  return children
+}
+
+export const pressing = (...names: RegExp[]): Decorator => Story => <Pressed names={names}><Story /></Pressed>
 
 const until = async <T,>(check: () => T, what: string, timeout = 8000): Promise<NonNullable<T>> => {
   const end = Date.now() + timeout
