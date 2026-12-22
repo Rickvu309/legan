@@ -1,0 +1,94 @@
+---
+title: Email
+description: Send or forward a request to Legan by email and get the result back in the same thread.
+icon: mail
+---
+
+Send work to Legan from any mail app. Write to `task@in.legan.app` from an address Legan knows, and the email becomes an issue in Triage. When the work is done, Legan answers in the same thread with the result attached.
+
+## Find your address
+
+Open **Settings**, then **Integrations**, then **Email**. The **Address** row shows where to send requests. Select the copy button to copy it.
+
+Everyone sends to the same address. Legan tells requests apart by who sent them, so only mail from your **Allowed senders** becomes your work.
+
+<Screenshot story="pages-remote-email--held-mail" alt="The Email settings page with the address, allowed senders and held mail" />
+
+## Choose who may send
+
+The address you sign in to Legan with is allowed from the start. To send from another address, such as a work account, add it.
+
+<Steps>
+<Step title="Add the address">
+On the **Email** page, select **Add** next to **Allowed senders**. Type the address and select **Add sender**.
+</Step>
+<Step title="Confirm it with one email">
+The new address shows **Waiting for the email from this address** and a confirmation address to send to. From the new address, send one email to that confirmation address. It can be empty.
+</Step>
+<Step title="Send work from it">
+Once Legan receives that email, the sender shows **Allowed**. Mail from it now becomes work.
+</Step>
+</Steps>
+
+You have one day to send the confirmation email. If the time runs out, select **Get new address** and send it again.
+
+To stop taking mail from an address, open its menu and select **Remove sender**.
+
+## Send a request
+
+Write to `task@in.legan.app` as you would to a colleague, or forward an email that holds the request.
+
+- The **subject** becomes the issue’s title. With no subject, the first sentence of the body does.
+- The **body** is the request. Say what you want back and in what form, for example "a one-page memo as a Word file".
+- **Attachments** are saved on the issue, and the agent can read them. Legan keeps up to 20 attachments from one email.
+
+An email can be up to 20 MB in total. A larger email is refused, and your mail app shows a message that says so. Send smaller files, or upload them in the Legan app.
+
+The new issue lands in your team's Triage. Your computer starts on it once it is online.
+
+## Get the result
+
+When the work finishes, Legan replies in the same email thread.
+
+| What happened | What the reply says |
+| --- | --- |
+| The work is done | Legan's answer, with the files it made attached. A document or deck comes as a Word or PowerPoint file. |
+| Legan needs more detail | Its question. Reply to the email with your answer. |
+| The work could not finish | What went wrong. Reply to try again. |
+| The work was stopped | That it stopped. Reply to start it again. |
+
+Every reply ends with a link that opens the issue in Legan. If a file is too large to attach, the reply names it, and you can download it from the issue.
+
+If your request cannot start yet, for example because no computer is online, Legan tells you once and starts the work by itself when it can.
+
+## Continue the thread
+
+Reply to any email from Legan to add to that issue. Your reply, and any files you attach, go to the same issue, and the agent picks up where it left off.
+
+If Legan is still working when you reply, your message is saved on the issue, and Legan tells you so. Reply again after the current work finishes for Legan to act on it.
+
+To start a separate piece of work, send a new email instead of a reply.
+
+## Mail that does not become work
+
+Legan holds some mail back instead of making an issue:
+
+- Mail from an address that is not on your **Allowed senders** list.
+- Mail Legan could not confirm came from the address it shows.
+- Mail that is too large or could not be read.
+
+Held mail from the last 30 days is listed under **Held mail** on the **Email** page, with the reason. If it came from someone you know, select **Allow this sender**.
+
+Out-of-office replies and other automatic mail are ignored, and Legan never answers them. When an unknown address writes to `task@in.legan.app`, Legan answers it at most once a day to say the address must be added first.
+
+<Callout tone="neutral" title="Your agent still runs on your computer">
+Email only carries the request and the result. The work itself runs with Claude Code or Codex on your own computer. See [What runs where](/your-computer/what-runs-where).
+</Callout>
+
+## See also
+
+<Cards>
+<Card title="Telegram" href="/channels/telegram" icon="send">Send requests from your own Telegram bot.</Card>
+<Card title="Install the runner" href="/your-computer/install" icon="computer">Connect the computer that does the work.</Card>
+<Card title="Troubleshooting" href="/your-computer/troubleshooting" icon="alertCircle">What to do when a request does not start.</Card>
+</Cards>

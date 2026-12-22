@@ -2,12 +2,12 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { buildSite } from '../scripts/build.mjs'
+import { buildSite, KIT_URL } from '../scripts/build.mjs'
 
 const dist = join(import.meta.dirname, '../dist')
 
 test('the build renders every page as a full document', async () => {
-  const { tree } = await buildSite({ quiet: true })
+  const { tree } = await buildSite({ quiet: true, kit: true })
   for (const url of ['/', '/learn', '/use-cases', '/resources/support']) assert.ok(tree.pages.some(page => page.url === url), url)
   for (const page of tree.pages) {
     const html = readFileSync(join(dist, page.url, 'index.html'), 'utf8')
@@ -21,8 +21,44 @@ test('the build renders every page as a full document', async () => {
   assert.ok(existsSync(join(dist, '404.html')))
   assert.ok(existsSync(join(dist, 'favicon.svg')))
   const home = readFileSync(join(dist, 'index.html'), 'utf8')
-  for (const part of ['class="callout', 'class="docs-steps"', 'class="docs-cards"', '<kbd', 'role="tablist"', 'class="docs-accordion"', 'class="cblock', '<table>', 'id="start-here"', 'On this page']) {
-    assert.ok(home.includes(part), part)
-  }
-  assert.ok(home.includes('<kbd class="kbd "><!-- -->⌘') || home.includes('>⌘</kbd>'), 'the ⌘ key prints as written')
+  for (const part of ['id="start-here"', 'On this page', 'class="mdx-steps"', 'class="mdx-cards"']) assert.ok(home.includes(part), part)
+  const site = tree.pages.map(page => readFileSync(join(dist, page.url, 'index.html'), 'utf8')).join('\n')
+  assert.ok(site.includes('<kbd class="kbd "><!-- -->⌘') || site.includes('>⌘</kbd>'), 'the ⌘ key prints as written')
+})
+
+test('the kitchen sink renders every content kit part', () => {
+  const html = readFileSync(join(dist, KIT_URL, 'index.html'), 'utf8')
+  for (const tone of ['neutral', 'accent', 'pending', 'error']) assert.ok(html.includes(`callout tone-${tone}`), tone)
+  assert.equal(html.match(/<li class="mdx-step">/g)?.length, 3)
+  assert.equal(html.match(/<a class="mdx-card"/g)?.length, 4)
+  assert.ok(html.includes('<a class="mdx-card" href="https://docs.anthropic.com/en/docs/claude-code" target="_blank" rel="noreferrer">'))
+  assert.equal(html.match(/role="tablist"/g)?.length, 2)
+  assert.equal(html.match(/role="tabpanel"/g)?.length, 6)
+  assert.equal(html.match(/data-value="Windows" id="[^"]+" aria-labelledby/g)?.length, 2, 'tab panels sit right under their group')
+  assert.equal(html.match(/data-mdx-accordion/g)?.length, 2)
+  assert.ok(/<div class="collapse" inert="">/.test(html), 'accordions start closed')
+  assert.ok(html.includes('<source srcSet="/shots/kit--sample-window-dark.webp" media="(prefers-color-scheme: dark)" data-theme-source="true"/>'))
+  assert.ok(html.includes('width="960" height="600" loading="lazy" decoding="async"'))
+  assert.ok(html.includes('aria-label="Enlarge screenshot: A sample Legan window with a sidebar and a document"'))
+  assert.ok(html.includes('<span class="cblock-lang">TypeScript</span>'))
+  const pres = html.match(/<pre\b[^>]*>/g) ?? []
+  assert.equal(pres.length, 6)
+  for (const pre of pres) assert.match(pre, /tabindex="0" role="group" aria-label="Code(, [^"]+)?"/, pre)
+  assert.ok(html.includes('aria-label="Code, Bash"'))
+  assert.ok(html.includes('aria-label="Code, TypeScript, runner/config.ts"'))
+  assert.ok(html.includes('<span class="cblock-file">runner/config.ts</span>'))
+  assert.equal(html.match(/cblock-line is-highlighted/g)?.length, 3)
+  assert.ok(/<span class="sh-keyword">export<\/span>/.test(html), 'code is highlighted at build time')
+  assert.ok(!/\sstyle="[^"]*--sh-/.test(html), 'token colours come from classes, not inline styles')
+  assert.ok(html.includes('class="mdx-link-external"'))
+  assert.ok(html.includes('(opens in a new tab)'))
+  assert.ok(html.includes('<div class="mdx-table" role="group" aria-label="Table" tabindex="0"><table>'))
+  assert.ok(html.includes('<kbd class="kbd mdx-kbd">⌘</kbd>'))
+  assert.ok(!/<script\b(?![^>]*\ssrc=)[^>]*>|<style\b/i.test(html), 'no inline script or style element')
+})
+
+test('a production build has no kitchen sink', async () => {
+  await buildSite({ quiet: true })
+  assert.ok(!existsSync(join(dist, KIT_URL)))
+  assert.ok(!existsSync(join(dist, 'shots/kit--sample-window-light.webp')))
 })

@@ -1,0 +1,127 @@
+---
+title: Content kit
+description: Every MDX component the docs pages may use, rendered for review.
+---
+
+This page shows each part a docs page may use. Text can be **bold**, link to [another page](/), link out to [Anthropic](https://www.anthropic.com), and show `inline code` people type.
+
+## Callouts
+
+<Callout tone="neutral" title="Note">
+Your computer must stay on while a run works. You can close the app.
+</Callout>
+
+<Callout tone="accent">
+Press <Kbd>⌘</Kbd> <Kbd>K</Kbd> to search the docs from any page.
+</Callout>
+
+<Callout tone="pending" title="Caution">
+Changing the folder moves where new files go. Old files stay where they are.
+</Callout>
+
+<Callout tone="error" title="This deletes the workspace">
+Every work item, document and file in it is removed. You cannot undo this.
+</Callout>
+
+## Steps
+
+<Steps>
+<Step title="Install the runner">
+Open **Settings**, then **Computers**, and copy the install command.
+
+```bash
+curl -fsSL https://legan.app/install.sh | sh
+```
+</Step>
+<Step title="Connect your computer">
+Paste the code the app shows. The computer appears as **Online**.
+</Step>
+<Step title="Send your first request">
+Type what you need in the composer and press <Kbd>Enter</Kbd>.
+</Step>
+</Steps>
+
+## Cards
+
+<Cards>
+<Card title="Quickstart" href="/" icon="book">Send your first request and get a document back.</Card>
+<Card title="Connect your computer" href="/" icon="link">Install the runner and pair it with your workspace.</Card>
+<Card title="Keyboard shortcuts" href="/" icon="sparkle">Every shortcut in the app, by screen.</Card>
+<Card title="Claude Code" href="https://docs.anthropic.com/en/docs/claude-code" icon="info">Anthropic's coding agent, which Legan can run for you.</Card>
+</Cards>
+
+## Tabs
+
+<Tabs items={["macOS", "Windows", "Linux"]}>
+<Tab value="macOS">
+Open **Terminal** and run:
+
+```bash
+curl -fsSL https://legan.app/install.sh | sh
+```
+</Tab>
+<Tab value="Windows">
+Open **PowerShell** and run:
+
+```powershell
+irm https://legan.app/install.ps1 | iex
+```
+</Tab>
+<Tab value="Linux">
+Open a terminal and run the same command as on macOS.
+</Tab>
+</Tabs>
+
+The next group shares its choice with the first one.
+
+<Tabs items={["macOS", "Windows", "Linux"]}>
+<Tab value="macOS">The app lives in **Applications**.</Tab>
+<Tab value="Windows">The app lives in the **Start** menu.</Tab>
+<Tab value="Linux">The app lives where your launcher puts it.</Tab>
+</Tabs>
+
+## Accordion
+
+<Accordion title="Does Legan see my files?">
+Only the files you attach or the folder you name in a request. Runs happen on your own computer.
+</Accordion>
+
+<Accordion title="What happens when my computer is off?">
+Requests wait in **Work** until the computer is back online.
+</Accordion>
+
+## Screenshot
+
+<Screenshot story="kit--sample-window" alt="A sample Legan window with a sidebar and a document" />
+
+## Code
+
+```ts title="runner/config.ts" {2,4-5}
+export const config = {
+  machine: 'studio-mac',
+  agents: ['claude-code', 'codex'],
+  workspace: process.env.LEGAN_WORKSPACE ?? 'default',
+  retries: 3,
+}
+```
+
+```json
+{ "name": "legan", "version": "1.4.0", "private": true }
+```
+
+```text
+Plain text keeps its spacing    and has no colors.
+```
+
+## Table
+
+| Channel | Where you send work | What you get back |
+| --- | --- | --- |
+| App | The composer on **Work** | A work item with the run and its documents |
+| Email | Your workspace address | A reply with the documents attached |
+| Telegram | The Legan bot | A message with a link to the work item |
+| A long cell | This cell has enough words in it to wrap onto a second line on a narrow screen | `legan run --machine studio-mac --agent claude-code` |
+
+## Keys
+
+Search with <Kbd>⌘</Kbd> <Kbd>K</Kbd>, send with <Kbd>⌘</Kbd> <Kbd>Enter</Kbd>, close with <Kbd>Esc</Kbd>.

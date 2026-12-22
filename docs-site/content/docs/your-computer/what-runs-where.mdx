@@ -1,0 +1,74 @@
+---
+title: What runs where
+description: What stays on your computer, what Legan's server receives, and what goes to Anthropic or OpenAI when Legan does your work.
+icon: shield
+---
+
+Legan splits the work between three places. The agent runs on your computer. Legan's server keeps your workspace and passes work to your computer. The AI model is run by Anthropic or OpenAI, under your own plan. This page lists exactly what each one sees.
+
+## The parts
+
+| Part | Where it runs | What it does |
+| --- | --- | --- |
+| **The runner** | Your computer | Takes work from Legan, starts the agent, and sends the result back |
+| **Claude Code or Codex** | Your computer | Does the work in the task's folder, using its model |
+| **The model** | Anthropic or OpenAI | Reads what the agent sends it and writes the answer |
+| **Legan's server** | Legan | Keeps your issues, documents and files, and hands work to your computer |
+
+## What stays on your computer
+
+- **The rest of your files.** The runner only sends files from the task's own folder in `.legan/tasks`. It does not upload anything else.
+- **Your Claude Code or Codex sign-in.** The agent keeps its own sign-in. The runner only asks the agent whether it is signed in, and Legan never sees your password, key or plan details.
+- **The agent's session history.** Claude Code and Codex keep their own history on your computer, in their own folders.
+- **Hidden files and very large files in the task folder.** Files and folders whose names start with a dot, and files over 50 MB, are not uploaded. Nor is anything past the first 200 files or more than four folders deep.
+- **The runner's log**, `.legan/runner.log`.
+
+## What Legan's server receives
+
+From the runner:
+
+| When | What is sent |
+| --- | --- |
+| You add the computer | The computer's name, its system (such as macOS 15.2), and the one-time code from the app |
+| While the runner is on | Which agents are installed, their versions, whether each is signed in and ready, and the runner's version |
+| While the agent works | What the agent writes in reply, its plan, a line for each step, and the text of files as it writes them |
+| A step reads or writes a file | The file's name. For a file outside the task folder, only its name, not its folder |
+| A step searches or opens the web | The search words, or the address of the page |
+| The work ends | Every new or changed file in the task folder, the final answer or the question for you, and the cost, time or token count the agent reports |
+
+These make up what you see live on the issue in Legan, and the files you review and export.
+
+Legan's server also keeps what you send it directly: your requests, the files you upload or attach, and the emails and Telegram messages you send to Legan. When work starts, the server sends the request and its files to your computer, into the task folder.
+
+## What goes to Anthropic or OpenAI
+
+Claude Code and Codex talk to their own model. They send it your request, the files they read, and the web pages they open, as they always do when you use them yourself. This goes from your computer straight to Anthropic or OpenAI, under your own account and their terms. It does not pass through Legan's server.
+
+## How the agent is limited
+
+The runner starts the agent inside the task's folder.
+
+- **Claude Code** gets only tools to read, write and search files, to search the web and open pages, and to keep a to-do list. It has no shell, so it cannot run commands, and it gets no MCP servers.
+- **Codex** runs in its `workspace-write` sandbox, which lets it change files in the task folder and blocks changes to your other files.
+
+The runner runs as your own user, never as administrator, so it can only reach what your own account can. See [Claude Code and Codex](/your-computer/claude-code-and-codex) for more.
+
+## Channels
+
+- **Email.** Mail to `task@in.legan.app` reaches Legan's server, which keeps the message and its attachments on the issue. Legan replies from its own address.
+- **Telegram.** Messages to your bot go through Telegram to Legan's server. The server keeps your bot's token encrypted, and uses it only to receive messages to the bot, download the files you send it, and answer you.
+
+## Updates
+
+The runner checks Legan for a new version every six hours and installs it when it is not working. The download is checked against what Legan expects before it runs.
+
+<Callout tone="neutral" title="Remove everything at any time">
+Remove a computer on the **Computers** page, then run `legan uninstall` on it. Your task folders stay on your computer until you delete them. See [Install the runner](/your-computer/install#remove-a-computer).
+</Callout>
+
+## See also
+
+<Cards>
+<Card title="Install the runner" href="/your-computer/install" icon="computer">What the install puts on your computer.</Card>
+<Card title="Claude Code and Codex" href="/your-computer/claude-code-and-codex" icon="bot">Which agent runs, and what it may use.</Card>
+</Cards>
