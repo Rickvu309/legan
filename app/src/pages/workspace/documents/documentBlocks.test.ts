@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { demoDocs, docTemplates } from './documentTemplates.ts'
 import { applyChanges, blockLines, diffHunks, leganChanges, lineDiff, sameBlocks } from './documentBlocks.ts'
-import { documentContent, types } from './documentPages.ts'
+import { documentContent } from './documentPages.ts'
+import { houseLook, pageSetup } from './pageLook.ts'
 import { toHtml } from './richText.ts'
 import type { DraftBlock } from './documentBlocks.ts'
 import type { Block, DocumentTemplate } from '../../../../../shared/index.ts'
@@ -59,7 +60,7 @@ test('Layout and Word get heading levels, quotes, callouts, code and marks as th
   ] as Block[] }
   const { blocks } = documentContent(doc, { workspace: { name: 'W' }, issues: [], documents: [] })
   assert.deepEqual(blocks.map(b => b.type), ['title', 'h1', 'h', 'h3', 'p', 'quote', 'callout', 'code', 'p'])
-  assert.ok(blocks.every(b => types[b.type]))
+  assert.ok(blocks.every(b => pageSetup(houseLook).types[b.type]))
   assert.equal(toHtml(blocks[4]!.runs!), 'Ship <b>today</b>')
   assert.deepEqual(blockLines(doc.body.slice(4, 7)), ['> Q', 'C', 'a', '  b'])
 })

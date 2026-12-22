@@ -5,7 +5,6 @@ import { copyWithToast, toast } from '../../../design-system/index.ts'
 import { getState } from '../../../lib/store.ts'
 import { available } from '../../../lib/available.ts'
 import { api, flushDocument, remote } from '../../../lib/remote/index.ts'
-import { documentContent } from './documentPages.ts'
 import { fileTitle, saveFile } from './saveFile.ts'
 import { isDeck } from './deckModel.ts'
 import { templateOf } from './documentWork.ts'
@@ -34,7 +33,10 @@ export async function downloadDocument(id: string, { onFill }: { onFill?: (() =>
   if (templateOf(doc, state)) return exportTemplated(id, { onFill })
   const deck = isDeck(doc)
   try {
-    if (available('localDocuments')) return await (await import('./documentWord.ts')).saveWord(documentContent(doc, state))
+    if (available('localDocuments')) {
+      const [{ saveWord }, { documentContent }] = await Promise.all([import('./documentWord.ts'), import('./documentPages.ts')])
+      return await saveWord(documentContent(doc, state))
+    }
     await flushDocument(id)
     await Promise.race([remote()?.idle(), new Promise(resolve => setTimeout(resolve, 5000))])
     const file = await api().documents.export(id)

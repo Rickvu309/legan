@@ -77,8 +77,8 @@ test('the lists of fields a run’s prompt reads also run the static lane, where
   assertSelects(['server/src/modules/runs/context.ts'], server)
 })
 
-test('the chart value cases the export shares with the app run both the server and the app lanes', () => {
-  for (const path of ['server/src/modules/documents/chartValues.json', 'app/src/pages/workspace/documents/chartValues.json']) {
+test('the chart values and page text rules the export shares with the app run both the server and the app lanes', () => {
+  for (const path of ['chartValues.json', 'docxText.ts'].flatMap(f => ['server/src/modules/documents/' + f, 'app/src/pages/workspace/documents/' + f])) {
     assertSelects([path], { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'server', 'site', 'image', 'journeys'], stories: 'affected' })
   }
   assertSelects(['server/src/modules/documents/chartValues.ts'], server)
