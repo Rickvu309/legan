@@ -196,6 +196,15 @@ export const FailedForAnUnknownReason: Story = {
     const one = await card(canvasElement, 1)
     await expect(one.getByText('The build failed')).toBeVisible()
     await expect(one.getByText('There is no space left on Studio Mac.')).toBeVisible()
+    const again = (await side(canvasElement)).getByRole('button', { name: 'Build again' })
+    await waitFor(() => expect(again).toBeEnabled())
+    await userEvent.click(again)
+    await card(canvasElement, 2)
+    const show1 = await within(canvasElement).findByRole('button', { name: 'Show attempt 1' })
+    await expect(show1.closest('.fac-at-line')).toHaveTextContent('Attempt 1 Build failed. There is no space left on Studio Mac.')
+    await userEvent.click(show1)
+    await expect((await card(canvasElement, 1)).getByText('There is no space left on Studio Mac')).toBeVisible()
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Hide attempt 1' }))
   },
 }
 
