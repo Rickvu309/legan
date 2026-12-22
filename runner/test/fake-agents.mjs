@@ -128,14 +128,17 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
     if (editing) setTimeout(() => out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'd1', content: 'ok' }] } }), 900)
     if (prompt.includes('[then-deck]')) setTimeout(() => { fs.writeFileSync('report.md', '# Corrected\\n'); write('c2', '.legan-check-deck.md', 'The slides are ready, but their check did not finish.\\n', 2); say('Checking slides.') }, 300)
     if (prompt.includes('[then-deck]') || editing) return setInterval(() => {}, 1000)
-    setTimeout(() => {
+    const copied = () => { if (deck) return true; try { return fs.readFileSync('.legan-draft.md', 'utf8') === '# Draft\\n' } catch { return false } }
+    const checked = () => {
+      if (!copied() || (prompt.includes('[hold]') && !fs.existsSync('.go'))) return setTimeout(checked, 20)
       fs.writeFileSync('report.md', '# Dra')
       say('Correcting.')
       if (prompt.includes('[crash]')) process.exit(1)
       if (!prompt.includes('[finish]')) return setInterval(() => {}, 1000)
       fs.writeFileSync('report.md', '# Checked\\n'); result('Here is the report.')
       if (prompt.includes('[linger]')) setTimeout(() => process.exit(0), 900)
-    }, 400)
+    }
+    setTimeout(checked, 400)
     if (prompt.includes('[linger]')) setInterval(() => {}, 1000)
     return
   }
