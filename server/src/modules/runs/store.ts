@@ -223,7 +223,7 @@ function view(row: RunRow): RunView {
     agent: row.agent,
     model: row.agent_model ?? row.model,
     requestedModel: row.model,
-    machineId: row.claimed_by,
+    machineId: row.state === 'queued' ? null : row.claimed_by,
     requestedMachineId: row.machine_id,
     message: row.message,
     sources: row.sources ?? [],
@@ -244,7 +244,7 @@ function view(row: RunRow): RunView {
     agentDurationMs: row.duration_ms === null ? null : Number(row.duration_ms),
     lastSeq: row.last_seq,
     createdAt: row.created_at.toISOString(),
-    claimedAt: iso(row.claimed_at),
+    claimedAt: row.state === 'queued' ? null : iso(row.claimed_at),
     lostAt: lostAt(row),
     endedAt: iso(row.ended_at),
     saving: row.saving_since !== null,
@@ -884,8 +884,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       if (usable.length) {
         const queued = await tx.query<RunRow>(
           `select ${COLUMNS} from runs_runs where account_id = $1 and state = 'queued' and agent = any($2) and (machine_id is null or machine_id = $3)
-           order by n limit $4 for update skip locked`,
-          [poll.accountId, usable, poll.machineId, CLAIM_BATCH],
+             and not (id = any($5)) order by n limit $4 for update skip locked`,
+          [poll.accountId, usable, poll.machineId, CLAIM_BATCH, poll.running],
         )
         for (const row of queued.rows) {
           const next = lease()
@@ -941,6 +941,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const fresh = events.filter(e => e.seq > row.last_seq).map(e => inLeganWords(e, named))
       if (fresh.length && fresh[0]?.seq !== row.last_seq + 1) throw new HttpError(422, 'events_gap', `The next event must have seq ${row.last_seq + 1}.`)
       if (FINAL.has(row.state)) {
+        if (row.state === 'stopped' && row.last_seq === 0) return { stop: true }
         if (fresh.length) throw leaseLost()
         return {}
       }
@@ -949,6 +950,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       if (row.state === 'lost') {
         Object.assign(row, { state: row.lost_while ?? 'running', lost_while: null })
         log.info('runs.back', { state: row.state })
+      } else if (row.state === 'queued') {
+        Object.assign(row, { state: 'running', queued_reason: null, queued_cause: null })
+        log.info('runs.back', { state: row.state, queued: true })
       }
       const files = new Map<string, RunFile>()
       if (fresh.some(e => e.type === 'done')) {
@@ -979,7 +983,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       if (ended && row.state === 'done') row.cost_usd = await ownCost(tx, row)
       if (ended && row.state === 'done' && rules.keeper && row.result_files.length) row.saving_since = now
       if (ended) await settle(tx, row)
-      else if (before === 'lost') {
+      else if (before === 'lost' || before === 'queued') {
         await show(tx, row, true)
         await notice(tx, row, `inbox-back-${row.rev}`)
       } else if (significant) await show(tx, row, true)
@@ -1097,7 +1101,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       `select ${COLUMNS} from runs_runs where state in ('running', 'stopping') and lease_expires_at <= $1 order by lease_expires_at limit 1 for update skip locked`,
       [clock.now()],
       async (tx, row) => {
-        if (!row.confirmed_at) return requeue(tx, row)
+        if (!row.confirmed_at && row.last_seq === 0) return requeue(tx, row)
         Object.assign(row, { lost_while: row.state, state: 'lost' })
         await show(tx, row, true)
         await notice(tx, row, `inbox-lost-${row.rev}`)
@@ -1113,7 +1117,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       await settle(tx, row)
       return
     }
-    Object.assign(row, { state: 'queued', claimed_by: null, claimed_at: null, lease_hash: null, lease_expires_at: null })
+    Object.assign(row, { state: 'queued', lease_expires_at: null })
     await show(tx, row, true)
     await notice(tx, row, `inbox-requeued-${row.rev}`)
     await wake.notify(tx, row.account_id)
