@@ -1,0 +1,84 @@
+import { useEffect, useRef, useState } from 'react'
+import type { AgentRun, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
+import { Button, Tooltip, toast } from '../../../design-system/index.ts'
+import { newRequestId } from '../../../lib/remote/index.ts'
+import { useTime } from '../../../lib/presentation.ts'
+import { useStore } from '../../../lib/store.ts'
+import { whenText } from '../../../lib/when.ts'
+import { repositoryName } from '../kit/repository.ts'
+import type { Step } from '../work-orders/slots.ts'
+import { refusalOf } from '../work-orders/useOrderAction.ts'
+import { deliveryApi, stopDelivery } from './api.ts'
+import { failureWords, isDeliveryStage, waitingWords } from './words.ts'
+
+export type Delivering = { attempt: WorkAttempt; delivery: WorkDelivery | null; run: AgentRun | null }
+
+export function useDelivering(order: WorkOrder, attempts: readonly WorkAttempt[]): Delivering | null {
+  const attempt = attempts.find(one => one.id === order.acceptedAttempt)
+  const delivery = useStore(s => s.workDeliveries?.find(one => one.id === order.latestDelivery)) ?? null
+  const run = useStore(s => s.agentRuns?.find(one => one.id === delivery?.run)) ?? null
+  if (!attempt || !isDeliveryStage(order.stage)) return null
+  return delivery?.attempt === attempt.id ? { attempt, delivery, run } : { attempt, delivery: null, run: null }
+}
+
+const ARRIVES_WITHIN_MS = 4000
+
+export function useAsk(done: unknown) {
+  const [busy, setBusy] = useState(false)
+  const request = useRef<string | null>(null)
+  useEffect(() => setBusy(false), [done])
+  const ask = async <T,>(prefix: string, send: (input: { requestId: string }) => Promise<T>): Promise<T | null> => {
+    if (busy) return null
+    setBusy(true)
+    request.current ??= newRequestId(prefix)
+    try {
+      const answer = await send({ requestId: request.current })
+      request.current = null
+      setTimeout(() => setBusy(false), ARRIVES_WITHIN_MS)
+      return answer
+    } catch (error) {
+      setBusy(false)
+      toast(refusalOf(error), { tone: 'error' })
+      return null
+    }
+  }
+  return { busy, ask }
+}
+
+export const midSentence = (when: string): string => when.replace(/^(?:Today|Yesterday)/, day => day.toLowerCase())
+
+export function useDelivery(order: WorkOrder, attempts: readonly WorkAttempt[], saving: boolean): Step | null {
+  const time = useTime()
+  const found = useDelivering(order, attempts)
+  const { busy, ask } = useAsk(order.stage)
+  const stopping = useAsk(order.stage)
+  if (!found) return null
+  const { attempt, delivery, run } = found
+  const { machineName } = attempt.target
+  const deliver = (words: string) => (
+    <Tooltip label={saving ? 'Saving your edits first' : ''}>
+      <span><Button kind="primary" loading={busy} disabled={saving} onClick={() => void ask('deliver', input => deliveryApi().deliverAttempt(attempt.id, input))}>{words}</Button></span>
+    </Tooltip>
+  )
+  if (order.stage === 'accepted') {
+    return { primary: deliver('Deliver'), note: `Opens a pull request in ${repositoryName(attempt.repository)} from attempt ${attempt.n}. Legan doesn’t merge it.` }
+  }
+  if (order.stage === 'delivery_failed') {
+    const { act } = failureWords(delivery ?? { reason: null, error: null }, { computer: machineName, os: '', repository: attempt.repository })
+    return { primary: act === 'deliver' || act === 'either' ? deliver('Deliver again') : null, note: null }
+  }
+  if (order.stage === 'delivered') {
+    const { pullRequest, endedAt } = delivery ?? {}
+    return {
+      primary: pullRequest && <Button icon="openOut" href={pullRequest.url} target="_blank" rel="noreferrer">Open pull request</Button>,
+      note: endedAt ? `Delivered ${time(midSentence(whenText(endedAt)))}` : null,
+    }
+  }
+  const waiting = waitingWords(run, machineName, 'The delivery starts when it’s back.')
+  return {
+    primary: waiting
+      ? <Button loading={stopping.busy} onClick={() => void stopping.ask('stop', () => stopDelivery(run!.id))}>Stop delivery</Button>
+      : <Button kind="primary" loading>Delivering</Button>,
+    note: <span role="status">{waiting ?? `Pushing the branch from ${machineName} and opening the pull request.`}</span>,
+  }
+}

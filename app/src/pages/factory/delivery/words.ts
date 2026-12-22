@@ -1,0 +1,55 @@
+import type { AgentRun, WorkAttempt, WorkDelivery, WorkEvidence, WorkOrder } from '../../../../../shared/index.ts'
+import { repositoryName } from '../kit/repository.ts'
+
+export const isDeliveryStage = (stage: WorkOrder['stage']): boolean => stage === 'accepted' || stage === 'delivering' || stage === 'delivery_failed' || stage === 'delivered'
+
+export const holdsKey = ({ evidence }: Pick<WorkAttempt, 'evidence'>): boolean => (evidence as (WorkEvidence & { redacted?: boolean }) | null)?.redacted === true
+
+type Waiting = Pick<AgentRun, 'state' | 'queuedCause' | 'queuedReason'>
+
+export function waitingWords(run: Waiting | null, computer: string, then: string): string | null {
+  if (run?.state !== 'queued') return null
+  if (run.queuedCause === 'chosen_offline') return `${computer} is offline. ${then}`
+  return run.queuedReason ?? `Waiting for ${computer}.`
+}
+
+export type Place = { computer: string; os: string; repository: string }
+
+export type Act = 'deliver' | 'build' | 'either' | 'none'
+
+export type FailureWords = { title: string; text: string; command?: string; link?: { label: string; href: string }; act: Act }
+
+type Failure = Pick<WorkDelivery, 'reason' | 'error'>
+
+const REVIEWED_AGAIN = 'The new build needs its own review.'
+
+const after = (error: string | null, start: string): string => (error?.startsWith(start) ? error.slice(start.length).trim() : error ?? '')
+
+const sentence = (text: string): string => (text && !/[.!?…]$/.test(text) ? `${text}.` : text)
+
+const joined = (...parts: string[]): string => parts.filter(Boolean).map(sentence).join(' ')
+
+const WORDS: Record<string, (place: Place, error: string | null) => FailureWords> = {
+  gh_missing: ({ computer, os }) => ({
+    title: `GitHub’s command line isn’t on ${computer}`, text: 'Install it there and sign in, then deliver again.', act: 'deliver',
+    ...(/mac|darwin/i.test(os) ? { command: 'brew install gh' } : { link: { label: 'How to install gh', href: 'https://github.com/cli/cli#installation' } }),
+  }),
+  gh_signed_out: ({ computer }) => ({ title: `GitHub’s command line is signed out on ${computer}`, text: 'The branch is safe on that computer. Sign in there, then deliver again.', command: 'gh auth login', act: 'deliver' }),
+  push_refused: ({ computer, repository }, error) => ({ title: 'GitHub refused the branch', text: joined(after(error, 'GitHub refused the push.'), `Check that ${computer} can push to ${repositoryName(repository)}, then deliver again.`), act: 'deliver' }),
+  pull_request_refused: (_place, error) => ({ title: 'GitHub refused the pull request', text: sentence(after(error, 'GitHub refused the pull request.')) || 'GitHub gave no reason. Deliver again.', act: 'deliver' }),
+  machine_offline: ({ computer }) => ({ title: `Lost contact with ${computer}`, text: 'The accepted work is on that computer. Check that it’s on and connected, then deliver again.', act: 'deliver' }),
+  machine_paused: ({ computer }) => ({ title: `${computer} is paused`, text: 'The accepted work is on that computer. Resume it in Settings, Computers, then deliver again.', act: 'deliver' }),
+  machine_revoked: ({ computer }) => ({ title: `${computer} was removed`, text: `The accepted work was only on that computer. Build again on another one. ${REVIEWED_AGAIN}`, act: 'build' }),
+  repo_missing: ({ computer, repository }, error) => ({ title: `${computer} can’t use ${repositoryName(repository)}`, text: error || 'Add the repository there again, then deliver again.', command: 'legan repo add <path>', act: 'deliver' }),
+  pull_request_closed: (_place, error) => ({ title: `${/^Pull request #\d+/.exec(error ?? '')?.[0] ?? 'The pull request'} was closed on GitHub`, text: `Open it again there, then deliver again. Or build again. ${REVIEWED_AGAIN}`, act: 'either' }),
+  branch_moved: () => ({ title: 'Someone changed the branch on GitHub', text: `Legan won’t overwrite it. Look at the branch there, then build again. ${REVIEWED_AGAIN}`, act: 'either' }),
+  commit_missing: ({ computer }) => ({ title: `The accepted commit isn’t on ${computer} any more`, text: `Build again to make it. ${REVIEWED_AGAIN}`, act: 'build' }),
+  not_github: ({ computer, repository }) => ({ title: `${repositoryName(repository)} isn’t on GitHub`, text: `Legan opens pull requests on GitHub only. The branch is on ${computer}.`, act: 'none' }),
+  github_unreachable: ({ computer }) => ({ title: `${computer} can’t reach GitHub`, text: 'Check its connection, then deliver again.', act: 'deliver' }),
+  stopped: () => ({ title: 'The delivery was stopped', text: 'Deliver again, and Legan picks up what is already on GitHub.', act: 'deliver' }),
+}
+
+export function failureWords({ reason, error }: Failure, place: Place): FailureWords {
+  const known = reason && Object.hasOwn(WORDS, reason) ? WORDS[reason] : undefined
+  return known?.(place, error) ?? { title: 'Delivery didn’t finish', text: error || 'Legan has no reason for it. Deliver again.', act: 'deliver' }
+}
