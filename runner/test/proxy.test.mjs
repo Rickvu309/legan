@@ -263,6 +263,42 @@ test('turning the proxy off ends a live run and says so', POSIX, async t => {
   assert.equal(alive(seen[0].pid), false)
 })
 
+test('once "legan proxy off" has spoken, the live run is over and no new one starts', POSIX, async t => {
+  const { run, seen, home, host } = await setup(t, { host: { tickMs: 60_000, switchMs: 50 } })
+  const running = run('[wait][ignore-term]')
+  running.catch(() => {})
+  await eventually(() => seen.length === 2, 'the agent to start')
+  const said = []
+  assert.equal(await proxyCommand(home, ['off'], line => said.push(line), { address: async () => null }), 0)
+  assert.match(said[0], /The proxy is off[\s\S]*has ended/)
+  assert.deepEqual([alive(seen[0].pid), alive(seen[1].grandchild), host.working(), host.reported()], [false, false, 0, null])
+  await assert.rejects(running, refused('proxy_off', /turned off/))
+})
+
+test('a request that arrives before the listener has closed is refused as soon as the switch is off', POSIX, async t => {
+  const { run, home, calls } = await setup(t, { host: { tickMs: 60_000, switchMs: 60_000 } })
+  proxySwitch(home).turn(false)
+  await assert.rejects(run('Build'), refused('proxy_off', /turned off/))
+  assert.deepEqual(calls.map(c => c.name), ['open'])
+})
+
+test('a lent run counts as work from the moment it is welcome until its folder is gone', POSIX, async t => {
+  let redeemed
+  const { run, host, seen, dir } = await setup(t, { legan: { redeem: () => new Promise(ok => { redeemed = () => ok({ agent: 'claude', proof: PROOF }) }) } })
+  assert.equal(host.working(), 0)
+  const stop = new AbortController()
+  const running = run('[wait]', { signal: stop.signal })
+  running.catch(() => {})
+  await eventually(() => redeemed, 'the grant to be used')
+  assert.equal(host.working(), 1)
+  redeemed()
+  await eventually(() => seen.length === 2, 'the agent to start')
+  assert.equal(host.working(), 1)
+  stop.abort()
+  await eventually(() => host.working() === 0, 'the run to be over')
+  assert.deepEqual([alive(seen[0].pid), readdirSync(join(dir, 'scratch'))], [false, []])
+})
+
 test('no proxy, no answer and no Tailscale each have their own reason', POSIX, async t => {
   const { run, grants } = await setup(t)
   const at = address => ({ api: { grants: { ...grants, open: async () => ({ proof: PROOF, address, computer: 'Mac mini' }) } } })
@@ -270,7 +306,7 @@ test('no proxy, no answer and no Tailscale each have their own reason', POSIX, a
   await new Promise(ok => free.listen(0, '127.0.0.1', ok))
   const { port } = free.address()
   await new Promise(ok => free.close(ok))
-  await assert.rejects(run('x', {}, at(`127.0.0.1:${port}`)), refused('proxy_off', /proxy is off on Mac mini/))
+  await assert.rejects(run('x', {}, at(`127.0.0.1:${port}`)), refused('proxy_unreachable', /isn’t running on Mac mini[\s\S]*legan start/))
   const mute = tcp(() => {})
   mute.listen(0, '127.0.0.1')
   t.after(() => mute.close())
@@ -660,6 +696,11 @@ test('legan proxy on, off and status say what is true', POSIX, async t => {
   proxySwitch(home).live({ pid: process.pid, address: '100.64.1.2:47810' })
   assert.equal(await cmd('status'), 0)
   assert.match(said.at(-1), /on at 100\.64\.1\.2:47810/)
+  assert.equal(await cmd('off'), 1)
+  assert.match(said.at(-1), /still ending/)
+  assert.equal(await cmd('status'), 0)
+  assert.match(said.at(-1), /turning off/)
+  proxySwitch(home).live(null)
   assert.equal(await cmd('off'), 0)
   assert.equal(await cmd('status'), 0)
   assert.match(said.at(-1), /The proxy is off/)

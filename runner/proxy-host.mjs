@@ -27,11 +27,13 @@ const SESSION_MS = 3 * 60 * 60_000
 const MAX_TRIES = 10
 const TRIES_MS = 10 * 60_000
 
+const TURNED_OFF = 'The proxy was turned off on the computer with the account. Run legan proxy on there, then run the work order again.'
+
 const bad = message => new ProxyFailure('proxy_cut', message)
 
 export function createProxyHost({
   home, api, signedIn, commands, log: write = () => {}, onChange = () => {}, onEnded = () => {},
-  address: findAddress = tailscaleAddress, allowed = onTailnet, port = PROXY_PORT, maxSessions = 4, tickMs = 10_000, killGraceMs = 3000, times = TIMES, scratch = tmpdir(), sessionMs = SESSION_MS, gitMs,
+  address: findAddress = tailscaleAddress, allowed = onTailnet, port = PROXY_PORT, maxSessions = 4, tickMs = 10_000, switchMs = 500, killGraceMs = 3000, times = TIMES, scratch = tmpdir(), sessionMs = SESSION_MS, gitMs,
 }) {
   const log = line => write(plain(line, 2000))
   const turned = proxySwitch(home)
@@ -44,6 +46,8 @@ export function createProxyHost({
   let bound = null
   let said = ''
   let timer = null
+  let watching = null
+  let joining = 0
   let ticking = null
   let closing = null
   let closed = false
@@ -76,6 +80,7 @@ export function createProxyHost({
     if (req.headers['x-legan-proxy'] !== String(PROXY_VERSION)) return refuse(socket, 426, 'proxy_version', 'The two computers run different versions of Legan’s runner. Update both, then run it again.')
     const grant = GRANT.exec(req.headers.authorization ?? '')?.[1]
     if (!grant) return refuse(socket, 401, 'grant_refused', 'This request has no permission from Legan.')
+    if (!turned.on()) return refuse(socket, 403, 'proxy_off', TURNED_OFF)
     if (tooManyTries(from)) return refuse(socket, 429, 'grant_refused', 'Too many requests without permission came from this computer. Wait ten minutes, then run it again.')
     const waiting = [...asking.values()].reduce((sum, n) => sum + n, 0)
     if (waiting >= MAX_ASKING || (asking.get(from) ?? 0) >= MAX_ASKING_EACH) return refuse(socket, 503, 'proxy_busy', 'The computer with the account is checking other requests. Run it again in a minute.')
@@ -84,8 +89,11 @@ export function createProxyHost({
     const session = randomUUID()
     count(asking, from, 1)
     let allowedRun = null
+    let welcomed = false
     try {
       await askLegan(() => api.grants.check({ grant, session, address: from }), undefined, true)
+      joining++
+      welcomed = true
       allowedRun = await askLegan(async () => api.grants.redeem({ grant, session, address: from, signedIn: await signedIn() }), undefined, true)
     } catch (error) {
       if (error.reason === 'grant_refused' && !error.unheard) missed(from)
@@ -93,10 +101,13 @@ export function createProxyHost({
       return refuse(socket, 403, error.reason ?? 'grant_refused', error.reason ? error.message : 'The computer with the account couldn’t check this request.')
     } finally {
       count(asking, from, -1)
+      if (welcomed) joining--
     }
     const gone = closed || !server || socket.destroyed
-    if (gone || sessions.size >= maxSessions) {
+    const off = !turned.on()
+    if (gone || off || sessions.size >= maxSessions) {
       if (gone) socket.destroy()
+      else if (off) refuse(socket, 403, 'proxy_off', TURNED_OFF)
       else full()
       return api.grants.finish({ session }).catch(() => {})
     }
@@ -275,13 +286,13 @@ export function createProxyHost({
     const old = server
     server = null
     bound = null
-    turned.live(null)
     old?.close()
     await Promise.all([...sessions].map(async ([session, { stop, done }]) => {
       stop(await reasonFrom(session) ?? why)
       await done
     }))
     old?.closeAllConnections()
+    turned.live(null)
   }
 
   async function tick() {
@@ -292,7 +303,7 @@ export function createProxyHost({
       if (on && !at) say('proxy: waiting for Tailscale. It isn’t running or signed in on this computer.')
       return
     }
-    await shut(on ? cut('Tailscale on the computer with the account went down or changed its address.') : new ProxyFailure('proxy_off', 'The proxy was turned off on the computer with the account.'))
+    await shut(on ? cut('Tailscale on the computer with the account went down or changed its address.') : new ProxyFailure('proxy_off', TURNED_OFF))
     if (at && !closed) await open(at)
     if (bound) {
       turned.live({ pid: process.pid, address: withPort(bound.host, bound.port) })
@@ -326,13 +337,16 @@ export function createProxyHost({
       await check()
       timer = setInterval(check, tickMs)
       timer.unref()
+      watching = setInterval(() => { if (bound && !turned.on()) check() }, switchMs)
+      watching.unref()
     },
     check,
     reported: () => (bound ? { address: withPort(bound.host, bound.port), name: null } : null),
-    working: () => sessions.size,
+    working: () => sessions.size + joining,
     close() {
       closed = true
       clearInterval(timer)
+      clearInterval(watching)
       closing ??= Promise.resolve(ticking).then(() => shut(cut('The runner on the computer with the account was stopped.')))
       return closing
     },
