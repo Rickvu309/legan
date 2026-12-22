@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { explain, FOOTER, issueOf, skeleton, storyIdOf, storyIds } from './body.mjs'
-import { faults } from '../pr-body.mjs'
+import { explain, issueOf, skeleton, storyIdOf, storyIds } from './body.mjs'
+import { aiCredits, faults } from '../pr-body.mjs'
 
 const repository = 'Rickvu309/legan'
 const picture = side => `![${side}](https://github.com/${repository}/releases/download/proof/pr-1-${side}-a1b2c3d4e5.png)`
@@ -45,14 +45,15 @@ test('a changed story comes first, then the story named like the changed file, t
   assert.deepEqual(storyIds(root, ['app/src/docs/Docs.jsx', 'app/src/docs/Pins.stories.jsx'], 2), ['pages-pins--default', 'pages-docs--default'])
 })
 
-test('an unfilled skeleton fails the pr-body check on every TODO line, and the lead, sections, issue and footer are in place', () => {
+test('an unfilled skeleton fails the pr-body check on every TODO line, has the lead, sections and issue, and credits no AI tool', () => {
   const body = skeleton({ branch: 'me/leg-121-x', paths: ['ci/dev/body.mjs'] })
   const found = faults({ body, paths: ['ci/dev/body.mjs'], repository })
   assert.ok(body.startsWith('**Now:** '))
   assert.match(body, /\n## Before \/ after\n/)
   assert.match(body, /\nNo visible change: TODO/)
   assert.match(body, /\nPart of LEG-121\.\n/)
-  assert.ok(body.trimEnd().endsWith(FOOTER))
+  assert.ok(body.trimEnd().endsWith('Part of LEG-121.'))
+  assert.deepEqual(aiCredits(body), [])
   assert.equal(found.length, 5)
   assert.ok(found.every(fault => /placeholder: TODO/.test(fault)))
 })
@@ -66,7 +67,7 @@ test('a filled skeleton passes, so the skeleton itself carries no fault of its o
 
 test('a branch a person sees gets the proof command with the story, needs pictures, and passes once they are pasted', () => {
   const paths = ['app/src/pages/list/List.jsx']
-  const body = skeleton({ branch: 'me/x', paths, stories: ['pages-list--default', 'pages-list--empty'], footer: false })
+  const body = skeleton({ branch: 'me/x', paths, stories: ['pages-list--default', 'pages-list--empty'] })
   assert.match(body, /`node ci\/proof\.mjs --ci --story pages-list--default`/)
   assert.match(body, /`pages-list--empty`/)
   assert.doesNotMatch(body, /Part of|Generated with/)
