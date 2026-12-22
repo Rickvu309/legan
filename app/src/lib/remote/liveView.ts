@@ -2,7 +2,7 @@ import type { AgentSession, PlanItem, SessionActivity } from '../../../../shared
 import { applyEvent, isLive, latestRun } from '../agent/agentSession.ts'
 import type { RunEvent } from './follow.ts'
 
-type Folding = Parameters<typeof applyEvent>[0]
+export type Folding = Parameters<typeof applyEvent>[0]
 
 type AgentEvent = Parameters<typeof applyEvent>[2]
 
@@ -13,6 +13,7 @@ export type LiveSession = Pick<AgentSession, 'runs' | 'activities'> & Partial<Ag
 export interface LiveSnapshot {
   runId: string | null
   events: readonly RunEvent[]
+  folded?: Folding
 }
 
 export interface FoldedEvents {
@@ -20,10 +21,14 @@ export interface FoldedEvents {
   plan: PlanItem[] | null | undefined
 }
 
+export const startFold = (runId: string): Folding => ({ sessionId: null, activities: [], plan: undefined, runs: [{ id: runId, state: 'running' }] })
+
+export const foldMore = (folded: Folding, runId: string, events: readonly RunEvent[]): Folding =>
+  events.reduce((next, event) => applyEvent(next, runId, event as RunEvent & AgentEvent, event.at), folded)
+
 export function foldEvents(runId: string, events: readonly RunEvent[]): FoldedEvents {
-  let scratch: Folding = { sessionId: null, activities: [], plan: undefined, runs: [{ id: runId, state: 'running' }] }
-  for (const event of events) scratch = applyEvent(scratch, runId, event as RunEvent & AgentEvent, event.at)
-  return { activities: scratch.activities, plan: scratch.plan }
+  const { activities, plan } = foldMore(startFold(runId), runId, events)
+  return { activities, plan }
 }
 
 const STEP_RANK: Record<string, number> = { active: 0, done: 1, failed: 1 }
@@ -45,7 +50,7 @@ export function liveView(session: LiveSession | null | undefined, live: LiveSnap
 function fold(session: LiveSession, live: LiveSnapshot): LiveSession {
   const run = latestRun(session)
   if (!run || run.id !== live.runId || !isLive(run)) return session
-  const folded = foldEvents(run.id, live.events)
+  const folded = live.folded ?? foldEvents(run.id, live.events)
   const byId = new Map(folded.activities.map(a => [a.id, a]))
   const stored = session.activities.filter(a => a.runId === run.id && a.type !== 'prompt')
   if (stored.some(a => behind(a, byId.get(a.id)))) return session

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { isValidElement, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ComponentProps, ReactElement, ReactNode } from 'react'
 import {
   ActivityItem, Avatar, Badge, Button, Callout, Composer, DURATION, Dialog, Icon, IconButton, Menu, ResourceLink, StatusIcon, copyWithToast, exitGhost, openDialog, toast, usePopover,
@@ -12,7 +12,7 @@ import { agentDocument, agentIssue } from './access.ts'
 import { AGENT_NAME, DOING, STATE_LABEL, isLive, latestRun, runSeconds, sessionState, stateLine, thread } from '../../lib/agent/agentSession.ts'
 import { COMPUTERS_LABEL, computersOf, modelName } from '../../lib/agent/computer.ts'
 import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.ts'
-import { checkingOn, computerList, waitingForComputer, waitingOf } from './waiting.ts'
+import { checkingOn, computerList, runFacts, waitingForComputer, waitingOf } from './waiting.ts'
 import { pendingRerun, withRerun } from './rerun.ts'
 import { useDraft } from './drafts.ts'
 import { REPLY_REASON, discardReply, focusReply, holdReplyBox, keyOf, replyDraftKey, retryReply, unsentReply, usePendingReply, useReplySending, withReply } from './replies.ts'
@@ -68,7 +68,7 @@ export function useSessionOrPending(id: string | null | undefined): Session | nu
 }
 
 export function useWaiting(session: Pick<Session, 'runs'>) {
-  const agentRuns = useStore(s => s.agentRuns)
+  const agentRuns = useStore(runFacts)
   return waitingOf(latestRun(session), agentRuns)
 }
 
@@ -154,12 +154,12 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const fresh = (key: string) => known.current!.activities.has(key) ? '' : 'arrived'
   const late = (key: string) => fresh(key) && !seenLive.current.has(key) ? 'arrived ses-late' : fresh(key)
   const openRun = openDocument && segments.findLast(({ run }) => run && made.byRun.get(run.id)?.some(item => item.id === openDocument))?.run?.id
-  const retry = () => {
-    if (retryReply(session.id)) return
-    const saved = unsentReply(session.id)
-    if (saved) followUp(session.id, saved.text, { quote: saved.quote })
-  }
-  const discard = () => discardReply(session.id)
+  const retry = useCallback(() => {
+    if (retryReply(stored.id)) return
+    const saved = unsentReply(stored.id)
+    if (saved) followUp(stored.id, saved.text, { quote: saved.quote })
+  }, [stored.id])
+  const discard = useCallback(() => discardReply(stored.id), [stored.id])
   const refused = useStore(s => s.refusedRuns?.[session.id] ?? null)
   const machineOf = useRunMachines()
   const back = useComputerBack(last)
@@ -204,7 +204,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
           <div key={again ? 'again:' + shown[i - 1]!.run?.id : key ?? keyOf(run!)} className="ses-seg">
             {again && <p className="ses-rerun">{tried}Ran again at {timeOf(again)}{machineOf(run!) ? ` on ${machineOf(run!)}` : ''}{tried && '.'}</p>}
             {run && !prompts.length && !again && <SentWith session={session} run={run} />}
-            {prompts.map((a, n) => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} onRetry={retry} onDiscard={discard} sent={run && n === prompts.length - 1 ? { session, run } : null} />)}
+            {prompts.map((a, n) => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} onRetry={retry} onDiscard={discard} sentSession={stored} sentRun={run && n === prompts.length - 1 ? run : null} />)}
             {!run
               ? activities[0]!.reply !== 'failed' && <RunWork items={[]} live reply={activities[0]!.reply} />
               : running
@@ -247,7 +247,7 @@ function Request({ text, via, icon, files }: NonNullable<ReturnType<typeof useRe
   )
 }
 
-const stepOf = (a: Shown) => ({ id: a.id, title: a.action!.label, detail: a.action!.detail, status: a.action!.state === 'failed' ? 'error' : 'done' })
+const stepOf = (a: Shown) => ({ id: a.id, tool: a.action!.tool, title: a.action!.label, detail: a.action!.detail, status: a.action!.state === 'failed' ? 'error' : 'done' })
 
 function Waiting({ waiting, stated }: { waiting: Waiting; stated: boolean }) {
   return (
@@ -334,7 +334,7 @@ function useRunComputer(run: Run | undefined) {
 }
 
 export function useCheckingOn(run: Run | null | undefined) {
-  const agentRuns = useStore(s => s.agentRuns)
+  const agentRuns = useStore(runFacts)
   const computers = useStore(computerList)
   return checkingOn(run, agentRuns, computers)
 }
@@ -362,7 +362,20 @@ function useStatusExit(live: boolean) {
   return { box, status }
 }
 
-function RunWork({ items = [], run = null, live = false, stated = false, fresh = () => '', waiting = null, computer = null, checking = null, reply = null, fold = null, after = [] }: {
+const same = (a: unknown, b: unknown): boolean => Object.is(a, b)
+  || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => same(x, b[i])))
+  || (isValidElement<object>(a) && isValidElement<object>(b) && a.type === b.type && a.key === b.key && sameProps(a.props, b.props))
+
+function sameProps(a: object, b: object): boolean {
+  const keys = Object.keys(a) as (keyof typeof a)[]
+  return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && same(a[key], b[key]))
+}
+
+const Tools = memo(function Tools({ items, flat, className }: { items: readonly Shown[]; flat: boolean; className: string }) {
+  return <ToolsFold steps={items.map(stepOf)} flat={flat} className={className} />
+}, sameProps)
+
+const RunWork = memo(function RunWork({ items = [], run = null, live = false, stated = false, fresh = () => '', waiting = null, computer = null, checking = null, reply = null, fold = null, after = [] }: {
   items?: Shown[]
   run?: Run | null
   live?: boolean
@@ -395,7 +408,7 @@ function RunWork({ items = [], run = null, live = false, stated = false, fresh =
       {fold}
       {[
         ...parts.map(p => Array.isArray(p)
-          ? <ToolsFold key={p[0]!.id} steps={p.map(stepOf)} flat={!live} className={fresh(p[0]!.id)} />
+          ? <Tools key={p[0]!.id} items={p} flat={!live} className={fresh(p[0]!.id)} />
           : <Activity key={keyOf(p)} a={p} className={fresh(keyOf(p))} />),
         ...after,
       ]}
@@ -409,7 +422,7 @@ function RunWork({ items = [], run = null, live = false, stated = false, fresh =
       {live && !waiting && run?.state === 'running' && writing?.body !== undefined && <Writing text={writing.body} label={writing.action!.label} />}
     </div>
   )
-}
+}, sameProps)
 
 function Typed({ text }: { text: string }) {
   return <Markdown text={useReveal(text)} breaks />
@@ -436,20 +449,21 @@ function Writing({ text, label }: { text: string; label: string }) {
   )
 }
 
-function Activity({ a, answered = false, className = '', onRetry, onDiscard, sent = null, onReply }: {
+const Activity = memo(function Activity({ a, answered = false, className = '', onRetry, onDiscard, sentSession, sentRun = null, onReply }: {
   a: LooseShown
   answered?: boolean
   className?: string
   onRetry?: () => void
   onDiscard?: () => void
-  sent?: { session: Session; run: Run } | null
+  sentSession?: Session
+  sentRun?: Run | null
   onReply?: ((a: LooseShown) => void) | null | undefined
 }) {
   switch (a.type) {
     case 'prompt': return (
       <div className={'ses-prompt ' + className}>
         <PromptBubble text={a.body!} files={a.files} connection={a.connection} mark={a.reply === 'failed' && <Icon name="alertCircle" size={16} className="ses-prompt-alert" />} />
-        {sent && <SentWith session={sent.session} run={sent.run} />}
+        {sentSession && sentRun && <SentWith session={sentSession} run={sentRun} />}
         {a.reply && (
           <div className="ses-prompt-row ses-prompt-note" aria-live="polite">
             {a.reply === 'failed' && (
@@ -487,7 +501,7 @@ function Activity({ a, answered = false, className = '', onRetry, onDiscard, sen
       )
     default: return null
   }
-}
+})
 
 const sizes = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 })
 const fileSize = (bytes: unknown) => typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes <= 0 ? undefined : bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${sizes.format(bytes / 1024)} KB` : `${sizes.format(bytes / 1048576)} MB`
@@ -534,15 +548,15 @@ export function SessionSources({ session }: { session: Session }) {
 function useRunDocuments(session: Session): Made {
   const docs = useSessionDocuments(session)
   const versions = useStore(s => s.documentVersions)
+  const all = useMemo(() => runDocuments(docs, versions), [docs, versions])
   return useMemo(() => {
     const ran = new Set(session.runs.map(r => r.id))
-    const all = runDocuments(docs, versions)
     const byRun = new Map<string, TurnItem[]>([...all].filter(([run]) => ran.has(run)))
     const placed = new Set([...byRun.values()].flat().map(x => x.id))
     const rest = unversionedDocuments(docs.filter(d => !placed.has(d.id)), session)
     for (const [run, items] of rest.byRun) byRun.set(run, [...(byRun.get(run) ?? []), ...items])
     return { byRun, loose: rest.loose }
-  }, [docs, versions, session.runs, session.activities])
+  }, [docs, all, session.runs, session.activities])
 }
 
 const KIND: Record<string, { label: string; icon: string }> = { document: { label: 'Document', icon: 'docRow' }, deck: { label: 'Deck', icon: 'deck' } }
