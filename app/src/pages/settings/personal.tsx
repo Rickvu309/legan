@@ -212,7 +212,7 @@ export function Workspace({ openDelete }: { openDelete: boolean }) {
     <Page title="Workspace">
       <SettingsSection>
         <SettingsCard>
-          <SettingsRow label="Logo" description="Recommended size is 256x256px" control={<WorkspaceAvatar size={32} label={ws.initials} />} />
+          <SettingsRow label="Logo" description="Recommended size is 256x256px" control={<WorkspaceAvatar size={32} label={ws.initials} color={ws.color} />} />
           <SettingsRow label="Name" control={
             <TextField value={ws.name} label="Workspace name" normalize={v => v.trim()} validate={v => !v ? 'Enter a workspace name' : ''}
               onCommit={renameWorkspace} />
