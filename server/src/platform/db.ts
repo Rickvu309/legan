@@ -37,11 +37,13 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
   pool.on('error', error => log.warn('db.idle_client_error', { error: error.message }))
 
   const listeners = new Set<() => Promise<void>>()
+  let closed = false
   const checkMs = options.listenCheckMs ?? LISTEN_CHECK_MS
   const answerMs = options.listenAnswerMs ?? LISTEN_ANSWER_MS
 
   async function listen(channel: string, onNotify: (payload: string | null) => void): Promise<() => Promise<void>> {
     if (!/^[a-z_][a-z0-9_]{0,62}$/.test(channel)) throw new Error(`Invalid channel name ${JSON.stringify(channel)}`)
+    if (closed) throw new Error('The database is closed.')
     let client: pg.Client | null = null
     let stopped = false
     let retry: NodeJS.Timeout | undefined
@@ -116,7 +118,6 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
       schedule(250)
     }
 
-    await connect()
     const stop = async () => {
       stopped = true
       clearTimeout(retry)
@@ -128,6 +129,12 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
       await current?.end().catch(() => {})
     }
     listeners.add(stop)
+    try {
+      await connect()
+    } catch (error) {
+      listeners.delete(stop)
+      throw error
+    }
     return stop
   }
 
@@ -174,6 +181,7 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
       }
     },
     async close() {
+      closed = true
       await Promise.all([...listeners].map(stop => stop()))
       await pool.end()
     },
