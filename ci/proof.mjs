@@ -74,6 +74,7 @@ export function markdown(pairs, alone, urls) {
   const marked = pairs.filter(pair => !pair.identical)
   return [
     ...tableOf(marked, urls),
+    ...(marked.length && alone.length ? [''] : []),
     ...alone.map(file => `![${labelOf(file)}](${urls.get(file)})`),
     ...(marked.length ? ['', 'Compared by `node ci/proof.mjs`, each pair pixel for pixel:', '', ...marked.map(noteOf)] : []),
   ].join('\n')
@@ -228,7 +229,7 @@ export async function onPictures(tokens, io, { pr, run, mark = markOnThisCompute
   const compared = pairs.map(pair => {
     const difference = compare(readFileSync(pair.before), readFileSync(pair.after))
     return {
-      label: labelOf(pair.after), before: pair.before, after: pair.after, sized: difference.sized, identical: difference.identical, difference: describeDifference(difference),
+      label: labelOf(pair.after), before: resolve(pair.before), after: resolve(pair.after), sized: difference.sized, identical: difference.identical, difference: describeDifference(difference),
       ...(!difference.identical && difference.areas.length ? { areas: difference.areas } : {}),
       ...(pair.marks.length ? { marks: pair.marks } : {}),
     }

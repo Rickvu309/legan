@@ -130,6 +130,25 @@ test('outside CI a heavy check needs a stated reason, and refuses at once with t
   assert.deepEqual(slots(dir), [])
 })
 
+test('a caller that can only run here states its own reason, and still takes a slot and is logged', async t => {
+  const dir = slotDir(t)
+  const env = envFor(dir)
+  delete env.LEGAN_LOCAL
+  const code = `import(${JSON.stringify(script)}).then(m => m.heavySlot('node ci/proof.mjs', { reason: 'draws pictures only this machine has' })).then(release => { console.log('ran'); release(); process.exit(0) })`
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', code], { env, encoding: 'utf8' })
+  assert.equal(run.status, 0, run.stderr)
+  assert.match(run.stdout, /ran/)
+  const [line] = readFileSync(join(dir, 'runs.jsonl'), 'utf8').trim().split('\n').map(text => JSON.parse(text))
+  assert.equal(line.label, 'node ci/proof.mjs')
+  assert.equal(line.reason, 'draws pictures only this machine has')
+  const holder = holdSlot(t, envFor(dir), 'npm run test:stories')
+  await holder.held
+  const busy = spawnSync(process.execPath, ['--input-type=module', '-e', code], { env, encoding: 'utf8' })
+  assert.equal(busy.status, REFUSED, 'a full machine refuses it like any heavy check')
+  assert.doesNotMatch(busy.stdout, /ran/)
+  await holder.stop()
+})
+
 test('a reason that repeats a test is refused and points at remote --repeat', t => {
   const dir = slotDir(t)
   for (const reason of ['repeat a flaky film test that CI cannot loop', 'run the documents story 20 times']) {

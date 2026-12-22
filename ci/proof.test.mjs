@@ -2,11 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { parseArgs } from 'node:util'
 import { faults } from './pr-body.mjs'
 import { encode } from './proof/png.mjs'
-import { markedName } from './proof/shoot.mjs'
+import { markAll } from './proof/shoot.mjs'
 import { assetName, folderOf, markdown, onPictures, picturesOf, publish } from './proof.mjs'
 
 const repository = 'Rickvu309/legan'
@@ -90,7 +90,7 @@ test('pairs print as a Before | After table, lone images below it, then each mar
   assert.equal(text, [
     '| Before | After |', '| --- | --- |', '| ![Before: board-branch](u1) | ![After: board-branch](u2) |',
     '', 'Marked on the after picture of board-branch, numbered as listed under it:', '', '![Marked: board-branch](u3)', '', '1. Changed, 4x4 picture px (ring on area 1)',
-    '![menu](u4)',
+    '', '![menu](u4)',
     '', 'Compared by `node ci/proof.mjs`, each pair pixel for pixel:', '', `- board-branch: ${pair.difference}. The marked picture under the table rings and numbers what to look at on the after picture.`,
   ].join('\n'))
   assert.equal(markdown([], ['/x/a.png'], new Map([['/x/a.png', 'u1']])), '![a](u1)')
@@ -132,18 +132,16 @@ test('pictures you took are compared, the pair that differs is marked and publis
   const { png, done } = pictures()
   const { io, run, calls, out, err } = machine()
   const seen = []
-  const mark = async (pairs, folder) => {
-    for (const pair of pairs) {
-      seen.push({ label: pair.label, areas: pair.areas.length, marks: pair.marks })
-      pair.marked = markedName(pair.after)
-      pair.notes = ['1. Bold now (ring on area 1)']
-      writeFileSync(join(folder, pair.marked), 'marked')
-    }
+  const draw = async (page, after, items, file) => {
+    seen.push({ after, items: items.map(item => `${item.target.role} ${item.target.name}: ${item.note}`) })
+    writeFileSync(file, 'marked')
   }
+  const mark = (pairs, folder) => markAll(pairs, folder, { open: async () => ({ close: async () => {} }), draw })
   try {
-    const tokens = argv('--before', png('main.png'), '--after', png('branch.png', (x, y) => x < 2 && y < 2), '--mark', 'area 1 = Bold now', '--before', png('same-main.png'), '--after', png('same-branch.png'), '--pr', '9')
+    const branch = png('branch.png', (x, y) => x < 2 && y < 2)
+    const tokens = argv('--before', png('main.png'), '--after', relative(process.cwd(), branch), '--mark', 'area 1 = Bold now', '--before', png('same-main.png'), '--after', png('same-branch.png'), '--pr', '9')
     assert.equal(await onPictures(tokens, io, { pr: '9', run, mark }), 0, err.join('\n'))
-    assert.deepEqual(seen, [{ label: 'branch', areas: 1, marks: [{ role: 'area', name: '1', note: 'Bold now' }] }])
+    assert.deepEqual(seen, [{ after: branch, items: ['area 1: Bold now'] }], 'a picture named by a relative path is found from where proof was run')
     const uploaded = calls.filter(args => args[1] === 'upload').flatMap(args => args.slice(3).map(path => path.split('/').pop()))
     assert.deepEqual(uploaded.map(name => name.replace(/-[0-9a-f]{10}\.png$/, '')), ['pr-9-main', 'pr-9-branch', 'pr-9-branch-marked'])
     assert.ok(out.includes('pair    same-branch: identical, pixel for pixel; left out'))

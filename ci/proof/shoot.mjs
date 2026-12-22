@@ -223,12 +223,14 @@ export async function markPicture(page, after, items, file) {
 
 export const markable = pair => Boolean(pair.after && !pair.markedError && (pair.areas?.length || (!pair.before && pair.controls?.length)))
 
-export async function markAll(pairs, out, { open = () => openBrowser({ width: 1440, height: HEIGHT, scale: SCALE }), draw = markPicture } = {}) {
+export const MARKING = { label: 'node ci/proof.mjs', reason: 'draws the marked copy of pictures that exist only on this machine' }
+
+export async function markAll(pairs, out, { open = () => openBrowser({ width: 1440, height: HEIGHT, scale: SCALE, slot: MARKING }), draw = markPicture } = {}) {
   let page
   try {
     page = await open()
   } catch (error) {
-    for (const pair of pairs) pair.markedError = `no browser to draw it in: ${error.message.split('\n')[0]}`
+    for (const pair of pairs) pair.markedError = `no browser to draw it in: ${error.message.trim().split('\n').join('; ')}`
     return pairs
   }
   try {

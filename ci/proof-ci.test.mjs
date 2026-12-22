@@ -253,7 +253,7 @@ test('markAll numbers the areas first, then the named controls, and keeps the no
   assert.match(pairs[1].markedError, /mark area 3 = Bold now: the pair has 1 changed area/)
   const lost = [{ before: 'before-01-x.png', after: 'after-01-x.png', areas: [area] }]
   await markAll(lost, dir, { open: async () => { throw new Error('Chrome is not installed\nmore') } })
-  assert.equal(lost[0].markedError, 'no browser to draw it in: Chrome is not installed')
+  assert.equal(lost[0].markedError, 'no browser to draw it in: Chrome is not installed; more', 'every line of the reason stays, such as how to install Chrome')
 })
 
 test('a story is shot at rest unless the target asks for its played state', () => {
