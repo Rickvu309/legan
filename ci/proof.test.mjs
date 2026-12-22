@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util'
 import { faults } from './pr-body.mjs'
 import { encode } from './proof/png.mjs'
 import { markAll } from './proof/shoot.mjs'
-import { assetName, folderOf, markdown, onPictures, picturesOf, publish } from './proof.mjs'
+import { assetName, folderOf, markdown, notMarked, onPictures, picturesOf, publish } from './proof.mjs'
 
 const repository = 'Rickvu309/legan'
 
@@ -156,6 +156,13 @@ test('pictures you took are compared, the pair that differs is marked and publis
   }
 })
 
+test('CI pictures are published only when every pair that differs has its marked copy', () => {
+  const pair = { label: 'story pages--inbox, light, 1440px', before: 'before-01.png', after: 'after-01.png', identical: false, difference: '1.00% of pixels differ' }
+  assert.deepEqual(notMarked([{ ...pair, marked: 'after-01-marked.png' }, { ...pair, identical: true }, { ...pair, before: null }]), [], 'a marked pair, an identical one and an after picture alone pass')
+  assert.deepEqual(notMarked([{ ...pair, markedError: 'mark button Send: the after picture shows no button named "Send"' }]), ['Not marked: story pages--inbox, light, 1440px: mark button Send: the after picture shows no button named "Send".'])
+  assert.deepEqual(notMarked([{ ...pair, label: 'drive, inbox', difference: 'a different size: 800x600 before, 820x600 after' }]), ['Not marked: drive, inbox: a different size: 800x600 before, 820x600 after.'])
+})
+
 test('pictures you took are refused when they cannot be marked, before anything is published', async () => {
   const { dir, png, done } = pictures()
   try {
@@ -177,6 +184,13 @@ test('pictures you took are refused when they cannot be marked, before anything 
     assert.equal(await onPictures(argv('--before', png('main.png'), '--after', png('b.png', x => x < 1)), broken.io, { pr: '9', run: broken.run, mark: failing }), 1)
     assert.match(broken.err.join('\n'), /Could not mark b: no browser to draw it in: Chrome is not installed/)
     assert.equal(broken.calls.length, 0)
+    const twin = machine()
+    assert.equal(await onPictures(argv('--before', png('main.png'), '--after', png('b.png', x => x < 1), '--before', png('main.png'), '--after', join(dir, 'b.png')), twin.io, { pr: '9', run: twin.run }), 2)
+    assert.match(twin.err.join('\n'), /Two after pictures are named b\.png, so their marked copies and published names would clash/)
+    const odd = machine()
+    writeFileSync(join(dir, 'text.png'), 'not a picture')
+    assert.equal(await onPictures(argv('--before', png('main.png'), '--after', join(dir, 'text.png')), odd.io, { pr: '9', run: odd.run }), 2)
+    assert.match(odd.err.join('\n'), /main\.png and .*text\.png could not be compared: not a PNG file\. Save both as plain 8-bit RGB or RGBA PNG/)
     const same = machine()
     assert.equal(await onPictures(argv('--before', png('main.png'), '--after', png('again.png')), same.io, { pr: '9', run: same.run, mark: async () => assert.fail('nothing to mark') }), 0)
     assert.match(same.out.at(-1), /Every pair is identical, pixel for pixel, so nothing is published/)

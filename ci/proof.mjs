@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
 import { runRemote } from './dev/remote.mjs'
 import { repositoryOf } from './pr-body.mjs'
-import { blockOf, lineOf, noteOf, replaceSection, tableOf } from './proof/body.mjs'
+import { blockOf, lineOf, noteOf, replaceSection, shownPair, tableOf } from './proof/body.mjs'
 import { compare, describeDifference } from './proof/png.mjs'
 import { checkTargets, marksOf, parseMark, targetsOf } from './proof/targets.mjs'
 
@@ -100,6 +100,8 @@ and writes "No visible change:" with the measured reason when every pair is iden
 A story is a Storybook story id, shot at rest; a story identical at rest is shot again after its play. :played
 shoots after the play only. If a play stops, the page is shot where it stopped and the stop is named. A route is a path of the demo app. A drive runs verify steps on a stack of each side.`
 
+export const notMarked = pairs => pairs.filter(pair => pair.before && pair.after && !pair.identical && !pair.marked).map(pair => `Not marked: ${pair.label}: ${pair.markedError ?? pair.difference}.`)
+
 export async function onCi(values, io, tokens = []) {
   let targets
   try {
@@ -145,7 +147,13 @@ export async function onCi(values, io, tokens = []) {
   const folderPath = join(manifestFile, '..')
   const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'))
   for (const pair of manifest.pairs) io.out(`pair    ${lineOf(pair)}`)
-  const pictures = manifest.pairs.filter(pair => !pair.identical).flatMap(pair => [pair.before, pair.after, pair.marked].filter(Boolean))
+  const unmarked = notMarked(manifest.pairs)
+  if (unmarked.length) {
+    for (const line of unmarked) io.err(line)
+    io.err(`Nothing is published${pr ? ` and #${pr} is unchanged` : ''}: the pr-body check refuses a pair that differs with no marked picture. Fix the --mark, or shoot both sides at one size, and run it again.`)
+    return 1
+  }
+  const pictures = manifest.pairs.filter(shownPair).flatMap(pair => [pair.before, pair.after, pair.marked].filter(Boolean))
   const urls = new Map()
   try {
     if (pictures.length) {
@@ -203,6 +211,14 @@ export function picturesOf(tokens) {
   return { pairs, alone }
 }
 
+function compareFiles(before, after) {
+  try {
+    return compare(readFileSync(before), readFileSync(after))
+  } catch (error) {
+    throw new Error(`${before} and ${after} could not be compared: ${error.message}. Save both as plain 8-bit RGB or RGBA PNG, as a browser screenshot is.`)
+  }
+}
+
 const markOnThisComputer = async (pairs, out) => (await import('./proof/shoot.mjs')).markAll(pairs, out)
 
 export async function onPictures(tokens, io, { pr, run, mark = markOnThisComputer }) {
@@ -222,18 +238,23 @@ export async function onPictures(tokens, io, { pr, run, mark = markOnThisCompute
     ...[pair.before, pair.after].filter(file => existsSync(file) && extname(file).toLowerCase() !== '.png').map(file => `${file} is not a PNG. A pair is compared pixel for pixel, so take both pictures as PNG.`),
     ...[pair.marks.length ? marksOf(pair.marks, 'picture').problem : null].filter(Boolean),
   ])
+  const names = pairs.map(pair => basename(pair.after))
+  problems.push(...names.filter((name, at) => names.indexOf(name) !== at).map(name => `Two after pictures are named ${name}, so their marked copies and published names would clash. Rename one.`))
   if (problems.length) {
     io.err(problems.join('\n'))
     return 2
   }
-  const compared = pairs.map(pair => {
-    const difference = compare(readFileSync(pair.before), readFileSync(pair.after))
-    return {
+  let compared
+  try {
+    compared = pairs.map(pair => ({ pair, difference: compareFiles(pair.before, pair.after) })).map(({ pair, difference }) => ({
       label: labelOf(pair.after), before: resolve(pair.before), after: resolve(pair.after), sized: difference.sized, identical: difference.identical, difference: describeDifference(difference),
       ...(!difference.identical && difference.areas.length ? { areas: difference.areas } : {}),
       ...(pair.marks.length ? { marks: pair.marks } : {}),
-    }
-  })
+    }))
+  } catch (error) {
+    io.err(error.message)
+    return 2
+  }
   const odd = compared.filter(pair => !pair.sized)
   if (odd.length) {
     for (const pair of odd) io.err(`${pair.label}: ${pair.difference}. Only a pair of the same size can be marked where it differs: take both at the same window size, or publish the after picture alone with node ci/proof.mjs ${pair.after}`)

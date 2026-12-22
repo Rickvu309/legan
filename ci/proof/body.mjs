@@ -8,6 +8,8 @@ const cell = text => String(text).replace(/[\\|]/g, '\\$&').replace(/\s+/g, ' ')
 const stopped = (pair, side) => pair[`${side}Play`] ? `${side}: the play stopped at ${pair[`${side}Play`]}` : ''
 const stops = pair => ['before', 'after'].map(side => stopped(pair, side)).filter(Boolean)
 
+export const shownPair = pair => !pair.identical || stops(pair).length > 0
+
 export function lineOf(pair) {
   const what = `${pair.restIdentical ? 'identical at rest; after the play, ' : ''}${pair.difference ?? [pair.beforeError, pair.afterError].filter(Boolean).join('; ')}`
   return [`${pair.label}: ${what}`, ...stops(pair), ...(pair.marked ? [`marked in ${pair.marked}`] : []), ...(pair.markedError ? [`could not mark it: ${pair.markedError}`] : [])].join('; ')
@@ -17,7 +19,7 @@ export function tableOf(pairs, urls) {
   const rows = []
   const alone = []
   for (const pair of pairs) {
-    if (pair.identical) continue
+    if (!shownPair(pair)) continue
     const after = urls.get(pair.after)
     const before = urls.get(pair.before)
     const caption = side => pair[`${side}Play`] ? ` The play stopped at ${cell(pair[`${side}Play`])}` : ''

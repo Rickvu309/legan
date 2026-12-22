@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { faults } from './pr-body.mjs'
-import { END, START, blockOf, lineOf, replaceSection } from './proof/body.mjs'
+import { END, START, blockOf, lineOf, replaceSection, shownPair } from './proof/body.mjs'
 import { AREAS, busyBoxes, compare, decode, describeDifference, encode, groupAreas } from './proof/png.mjs'
 import { areaItems, markAll, markable, markedName, playStill } from './proof/shoot.mjs'
 import { MAX_MARKS, checkTarget, checkTargets, labelOf, parseMark, parseTarget, slugOf, targetsOf } from './proof/targets.mjs'
@@ -274,6 +274,9 @@ test('a play that stops on one side keeps that side\'s picture and says where it
   assert.ok(block.includes('Before: the play stopped at Unable to find role="menu" | name /Sort\\d/; the picture shows the page where it stopped.'))
   const same = { ...stuck, identical: true, difference: 'identical, pixel for pixel' }
   assert.doesNotMatch(blockOf(manifest([same]), urls), /No visible change/, 'a stopped play is never reported as no visible change')
+  assert.ok(blockOf(manifest([same]), urls).includes(`| ![Before: ${stuck.label}](${url('pr-9-before-1.png')}) The play stopped at`), 'and its pair still shows where the play stopped')
+  assert.equal(shownPair(same), true)
+  assert.equal(shownPair({ ...same, beforePlay: undefined }), false)
 })
 
 test('a story identical at rest is shot again after its play, and the played pair replaces it only when it differs', async () => {
