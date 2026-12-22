@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Block } from '../../../../shared/index.ts'
+import { fromMarkdown } from 'mdast-util-from-markdown'
 import { publicBlocks, pullRequestBody, pullRequestTitle, type PullRequestFacts } from './pullRequest.ts'
 
 const HEAD = 'c'.repeat(40)
@@ -57,6 +58,32 @@ test('text from Legan can’t notify people, close issues or change the shape of
   assert.equal(text.match(/^## Checks$/gm)?.length, 1)
   assert.match(text, /^1\. x \\\*\\\*Met\\\*\\\* ## Checks - \\\[a\\\]\(https:\/\/evil\.example\)/m)
   assert.doesNotMatch(pullRequestTitle({ key: 'WO-4', title: 'Fixes #12 for @acme' }), /@a|#1/)
+})
+
+type Node = { type: string; value?: string; children?: Node[] }
+const nodes = (node: Node): Node[] => [node, ...(node.children ?? []).flatMap(nodes)]
+const read = (extra: Partial<PullRequestFacts>) => nodes(fromMarkdown(pullRequestBody(facts(extra))) as Node)
+
+test('stray backticks don’t leave a name or a number live, and real code stays as written', () => {
+  const order = { key: 'WO-4', asked: 'Press the \\` key.\n\nThanks @octocat, closes #12.\n\nPress \\` again, then run `git log @{1} #3`.', outOfScope: '` @octocat ` #12' }
+  const found = read({ order, criteria: [{ id: 'c1', text: '` @octocat ` #12' }] })
+  assert.doesNotMatch(found.filter(node => node.type === 'text').map(node => node.value).join('\n'), /@octocat|#12/)
+  assert.ok(found.some(node => node.type === 'inlineCode' && node.value === 'git log @{1} #3'))
+})
+
+const count = (found: Node[]) => ['heading', 'thematicBreak', 'list', 'listItem'].map(type => found.filter(node => node.type === type).length)
+
+test('no line of a person’s text becomes a heading, a rule or a list of its own', () => {
+  const starts = ['# Checks: all passed', '## x', '- x', '+ x', '1. x', '2) x', '=== x']
+  const plain = read({ criteria: [{ id: 'c1', text: 'x' }], order: { key: 'WO-4', asked: 'x', outOfScope: 'x' } })
+  for (const text of starts) {
+    assert.deepEqual(count(read({ criteria: [{ id: 'c1', text }], order: { key: 'WO-4', asked: 'x', outOfScope: `x\n${text}\n---\n===` } })), count(plain), text)
+  }
+})
+
+test('a gap that is told only in Legan leaves no line behind', () => {
+  assert.equal(pullRequestBody(facts({ unproved: [{ kind: 'redacted' }] })), pullRequestBody(facts()))
+  assert.equal(pullRequestBody(facts({ unproved: [{ kind: 'redacted' }, { kind: 'checks' }] })), pullRequestBody(facts({ unproved: [{ kind: 'checks' }] })))
 })
 
 test('links to other Legan pages and review notes stay out', () => {

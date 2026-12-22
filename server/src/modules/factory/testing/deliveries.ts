@@ -3,7 +3,7 @@ import type { PullRequest, WorkDelivery, WorkEvidence, WorkReview } from '../../
 import type { RunId } from '../../../platform/index.ts'
 import { HEAD, REPO, evidence, setupBuilds } from './builds.ts'
 
-export const AT = '2027-01-10T08:00:00.000Z'
+export const AT = '2025-12-10T08:00:00.000Z'
 
 export const pullRequest = (extra: Partial<PullRequest> = {}): PullRequest => ({
   url: 'https://github.com/Kestrel/client-portal/pull/7', number: 7, title: 'WO-1 Add the reminder job', branch: 'legan/wo-1-attempt-1', head: HEAD, state: 'open', seenAt: AT, ...extra,

@@ -23,19 +23,21 @@ const idOf = (value: string) => {
 const notAccepted = (n: number) => new HttpError(409, 'not_accepted', `Accept attempt ${n} before you deliver it.`)
 
 export function belongs(pullRequest: PullRequest, delivery: Pick<WorkDelivery, 'repository' | 'branch'>): boolean {
-  return pullRequest.url.toLowerCase() === `https://${delivery.repository}/pull/${pullRequest.number}`.toLowerCase() && pullRequest.branch === delivery.branch
+  return delivery.repository.startsWith('github.com/') && pullRequest.url.toLowerCase() === `https://${delivery.repository}/pull/${pullRequest.number}`.toLowerCase() && pullRequest.branch === delivery.branch
 }
+
+const seenBy = (pullRequest: PullRequest, endedAt: string | null): PullRequest => (endedAt && endedAt < pullRequest.seenAt ? { ...pullRequest, seenAt: endedAt } : pullRequest)
 
 type Outcome = Pick<WorkDelivery, 'state' | 'pullRequest' | 'error' | 'reason'>
 
 const failed = (reason: WorkFailure | 'stopped' | 'delivery_failed', error: string): Outcome => ({ state: 'failed', pullRequest: null, error, reason })
 
-export function outcomeOf(run: Pick<RunView, 'state' | 'pullRequest' | 'error' | 'reason'>, delivery: WorkDelivery): Outcome | null {
+export function outcomeOf(run: Pick<RunView, 'state' | 'pullRequest' | 'error' | 'reason' | 'endedAt'>, delivery: WorkDelivery): Outcome | null {
   switch (run.state) {
     case 'done':
       if (!run.pullRequest || !belongs(run.pullRequest, delivery)) return failed('pull_request_refused', `The computer reported a pull request that isn’t for ${delivery.repository}, so this doesn’t count as delivered.`)
       if (run.pullRequest.state === 'closed') return failed('pull_request_closed', `Pull request #${run.pullRequest.number} was closed on GitHub. Open it again there, then deliver again.`)
-      return { state: 'delivered', pullRequest: run.pullRequest, error: null, reason: null }
+      return { state: 'delivered', pullRequest: seenBy(run.pullRequest, run.endedAt), error: null, reason: null }
     case 'failed':
       return { ...failed('delivery_failed', run.error ?? 'The delivery didn’t finish.'), ...(run.reason && { reason: run.reason }) }
     case 'stopped':
@@ -92,7 +94,7 @@ export function createDeliveries({ requireAccount, platform, records, store, rev
   const deliver = async (accountId: AccountId, attemptId: string, request: string): Promise<WorkDelivery> => {
     const ready = await prepare(accountId, attemptId)
     if (ready.redacted && !ready.review.unproved.some(gap => gap.kind === 'redacted')) throw new HttpError(409, 'not_accepted_redacted', `Attempt ${ready.attempt.n} holds what looks like a key, and the review doesn’t say so. Delivering it would publish the key. Review the attempt again first.`)
-    return store.once(accountId, `delivery:${request}`, async tx => {
+    return store.once(accountId, `delivery:${attemptId}:${request}`, async tx => {
       const order = await orders.lock(tx, accountId, ready.attempt.order)
       const attempt = await attempts.content(accountId, attemptId, tx)
       if (!attempt || order.acceptedAttempt !== attemptId || attempt.review !== ready.review.id) throw notAccepted(ready.attempt.n)
@@ -112,7 +114,7 @@ export function createDeliveries({ requireAccount, platform, records, store, rev
   }
 
   const refresh = async (accountId: AccountId, deliveryId: string, request: string): Promise<{ run: string }> =>
-    store.once(accountId, `delivery-refresh:${request}`, async tx => {
+    store.once(accountId, `delivery-refresh:${deliveryId}:${request}`, async tx => {
       const delivery = await fact(accountId, 'workDeliveries', deliveryId, tx)
       if (!delivery) throw notFound()
       const order = await orders.lock(tx, accountId, delivery.order)
@@ -131,9 +133,9 @@ export function createDeliveries({ requireAccount, platform, records, store, rev
       const delivery = await fact(accountId, 'workDeliveries', order.latestDelivery, tx)
       if (!delivery) return
       if (work.pullRequest !== null) {
-        const seen = run.state === 'done' ? run.pullRequest : null
+        const seen = run.state === 'done' && run.pullRequest ? seenBy(run.pullRequest, run.endedAt) : null
         const known = delivery.pullRequest
-        if (!seen || !known || seen.number !== known.number || !belongs(seen, delivery) || seen.seenAt <= known.seenAt) return
+        if (!seen || !known || seen.number !== known.number || !belongs(seen, delivery) || seen.seenAt < known.seenAt) return
         await orders.record(tx, accountId, { delivery: { ...delivery, pullRequest: seen } })
         return
       }

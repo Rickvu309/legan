@@ -30,9 +30,12 @@ const cut = (text: string, max: number): string => {
 const inert = (text: string): string => text.replace(/@(?=[A-Za-z0-9])/g, `@${JOINER}`).replace(/#(?=\d)/g, `#${JOINER}`).replace(/\bGH-(?=\d)/gi, match => `${match}${JOINER}`)
 
 const outsideCode = (markdown: string, change: (text: string) => string): string =>
-  markdown.split(/((`+)(?!`)[\s\S]*?(?<!`)\2(?!`))/).filter((_, i) => i % 3 !== 2).map((part, i) => (i % 2 ? part : change(part))).join('')
+  markdown.split(/((?<![\\`])(`+)(?!`)[\s\S]*?(?<!`)\2(?!`))/).filter((_, i) => i % 3 !== 2).map((part, i) => (i % 2 ? part : change(part))).join('')
 
-const line = (text: string): string => inert(cut(text.replace(/\s+/g, ' ').trim(), MAX_LINE).replace(/[\\`*_{}[\]<>|~!]/g, '\\$&'))
+const plain = (text: string): string =>
+  inert(text.replace(/[\\`*_{}[\]<>|~!]/g, '\\$&').replace(/^([^\S\n]*)([#+=-])/gm, '$1\\$2').replace(/^([^\S\n]*\d+)([.)])/gm, '$1\\$2'))
+
+const line = (text: string): string => plain(cut(text.replace(/\s+/g, ' ').trim(), MAX_LINE))
 
 const GAP_CHECK = { failed: 'failed', timed_out: 'timed out', not_run: 'wasn’t run' } as const
 const GAP_VERDICT = { unmet: 'Not met', unclear: 'Unclear' } as const
@@ -79,7 +82,7 @@ export function pullRequestBody(facts: PullRequestFacts): string {
     checks.length ? checks.map(({ name, status }) => `- ${line(name)}: **${CHECK[status]}**`).join('\n') : 'No check is set up for this repository.',
   ].join('\n\n')
   const asked = outsideCode(order.asked.trim(), inert)
-  const scope = order.outOfScope.trim() && `**Out of scope:** ${inert(order.outOfScope.trim().replace(/[\\`*_{}[\]<>|~!#]/g, '\\$&'))}`
+  const scope = order.outOfScope.trim() && `**Out of scope:** ${plain(order.outOfScope.trim())}`
   const request = [asked, scope].filter(Boolean).join('\n\n')
   const room = MAX_BODY - evidence.length
   const shown = request.length <= room ? request : `${order.key} is too long to repeat here. Its full text is in Legan.`

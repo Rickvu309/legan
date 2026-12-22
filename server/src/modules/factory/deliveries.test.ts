@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PullRequest, WorkDelivery } from '../../../../shared/index.ts'
-import { outcomeOf } from './deliveries.ts'
+import { belongs, outcomeOf } from './deliveries.ts'
 import { HEAD, REPO } from './testing/builds.ts'
 import { pullRequest, setupDeliveries } from './testing/deliveries.ts'
 
@@ -119,8 +119,8 @@ test('a late or repeated message about the same run changes nothing', async () =
   await t.platform.outbox.drain()
   assert.deepEqual(await t.delivery(), settled)
   const delivered = { ...settled, state: 'delivered' } as WorkDelivery
-  assert.equal(outcomeOf({ state: 'lost', pullRequest: null, error: null, reason: null }, { ...delivered, state: 'failed' }), null)
-  assert.equal(outcomeOf({ state: 'running', pullRequest: null, error: null, reason: null }, delivered), null)
+  assert.equal(outcomeOf({ state: 'lost', pullRequest: null, error: null, reason: null, endedAt: null }, { ...delivered, state: 'failed' }), null)
+  assert.equal(outcomeOf({ state: 'running', pullRequest: null, error: null, reason: null, endedAt: null }, delivered), null)
 })
 
 test('checking the pull request shows what GitHub says now and never undoes the delivery', async () => {
@@ -130,9 +130,9 @@ test('checking the pull request shows what GitHub says now and never undoes the 
   await t.desk.report(await t.claimed(), done())
   const answers: [Record<string, unknown>, string][] = [
     [{ type: 'failed', error: 'offline', reason: 'github_unreachable' }, 'open'],
-    [{ type: 'done', text: '', pullRequest: pullRequest({ state: 'merged', seenAt: '2027-01-11T08:00:00.000Z' }) }, 'merged'],
+    [{ type: 'done', text: '', pullRequest: pullRequest({ state: 'merged', seenAt: '2025-12-11T08:00:00.000Z' }) }, 'merged'],
     [{ type: 'done', text: '', pullRequest: pullRequest({ state: 'open' }) }, 'merged'],
-    [{ type: 'done', text: '', pullRequest: pullRequest({ number: 9, url: 'https://github.com/kestrel/client-portal/pull/9', state: 'closed', seenAt: '2027-01-12T08:00:00.000Z' }) }, 'merged'],
+    [{ type: 'done', text: '', pullRequest: pullRequest({ number: 9, url: 'https://github.com/kestrel/client-portal/pull/9', state: 'closed', seenAt: '2025-12-12T08:00:00.000Z' }) }, 'merged'],
   ]
   for (const [i, [event, state]] of answers.entries()) {
     assert.equal((await t.refresh(delivery.id, `r${i}`)).status, 200)
@@ -168,4 +168,29 @@ test('a change that seems to hold a key is delivered only when its review says s
   assert.doesNotMatch(preview.body, /key|secret|without proof/i)
   assert.equal((await named.deliver('d1')).status, 200)
   assert.equal((await (await setupDeliveries()).preview()).redacted, false)
+})
+
+test('a computer whose clock runs ahead can’t hide what GitHub says later', async () => {
+  const t = await setupDeliveries()
+  const { id } = await t.deliverAs('d1', { seenAt: '2099-01-01T00:00:00.000Z' })
+  const first = await t.delivery()
+  assert.equal(first?.pullRequest?.seenAt, first?.endedAt)
+  assert.equal((await t.refresh(id, 'r1')).status, 200)
+  await t.desk.report(await t.claimed(), done({ state: 'closed', seenAt: t.platform.clock.now().toISOString() }))
+  assert.equal((await t.delivery())?.pullRequest?.state, 'closed')
+})
+
+test('a request id used for one delivery never answers for another', async () => {
+  const t = await setupDeliveries()
+  const first = await t.deliverAs('same')
+  const other = await t.call(t.person, 'POST', `/factory/attempts/${t.id}:2/deliver`, { requestId: 'same' })
+  assert.equal(other.status, 404)
+  assert.equal((await t.refresh(first.id, 'same')).status, 200)
+  assert.equal((await t.refresh('dlv_other', 'same')).status, 404)
+})
+
+const at = (host: string) => belongs(pullRequest({ url: `https://${host}/kestrel/client-portal/pull/7` }), { repository: `${host}/kestrel/client-portal`, branch: 'legan/wo-1-attempt-1' })
+
+test('only a pull request on GitHub itself belongs to a delivery', () => {
+  assert.deepEqual(['github.com', 'github.com.example', 'gitlab.com', 'xgithub.com'].map(at), [true, false, false, false])
 })
