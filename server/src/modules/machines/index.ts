@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type RunId } from '../../platform/index.ts'
 import { identity } from '../identity/index.ts'
 import { workspace } from '../workspace/index.ts'
+import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
 import { COLLECTION, createMirror, SHOWN_FIELDS } from './mirror.ts'
 import { createStore, OFFLINE_AFTER_MS, REVOKED_CHANNEL, type Computer, type ComputerAgent, type ComputerStatus, type PairingCode } from './store.ts'
 import { LATEST_RUNNER_VERSION, type InstallCommands } from './install.ts'
@@ -46,12 +47,13 @@ export type MachinesHandle = {
 }
 
 const POLL_HOLD_MS = 25_000
+const POLL_BEAT_MS = 3_000
 const SWEEP_EVERY_MS = 5_000
 
-const holds = new WeakMap<Platform, number>()
+const holds = new WeakMap<Platform, { holdMs: number; beatMs: number }>()
 
-export function setPollHold(platform: Platform, ms: number): void {
-  holds.set(platform, ms)
+export function setPollHold(platform: Platform, holdMs: number, beatMs = POLL_BEAT_MS): void {
+  holds.set(platform, { holdMs, beatMs })
 }
 
 const text = (max: number) => z.string().trim().min(1).max(max)
@@ -136,20 +138,32 @@ export const machines: Module<MachinesHandle> = {
       const revoked = new AbortController()
       const set = held.get(machineId) ?? new Set()
       held.set(machineId, set.add(revoked))
-      const signal = AbortSignal.any([AbortSignal.timeout(holds.get(platform) ?? POLL_HOLD_MS), c.req.raw.signal, platform.shutdown, revoked.signal])
-      try {
-        const commands = handler
-          ? await handler({ machineId, accountId, agents: body.agents, running, signal })
-          : await new Promise<RunnerCommand[]>(resolve => {
-              if (signal.aborted) resolve([])
-              else signal.addEventListener('abort', () => resolve([]), { once: true })
-            })
-        if (revoked.signal.aborted) throw unauthorized()
-        return c.json({ commands })
-      } finally {
-        set.delete(revoked)
-        if (!set.size) held.delete(machineId)
+      const left = new AbortController()
+      const { holdMs, beatMs } = holds.get(platform) ?? { holdMs: POLL_HOLD_MS, beatMs: POLL_BEAT_MS }
+      const signal = AbortSignal.any([AbortSignal.timeout(holdMs), c.req.raw.signal, platform.shutdown, revoked.signal, left.signal])
+      const wait = async (): Promise<RunnerCommand[]> => {
+        try {
+          if (handler) return await handler({ machineId, accountId, agents: body.agents, running, signal })
+          if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))
+          return []
+        } finally {
+          set.delete(revoked)
+          if (!set.size) held.delete(machineId)
+        }
       }
+      const waiting = wait()
+      const soon = await within(waiting, beatMs)
+      if (soon && revoked.signal.aborted) throw unauthorized()
+      c.header(POLL_BEAT_HEADER, String(beatMs))
+      if (soon) return c.json({ commands: soon.value })
+      const answer = waiting.then(
+        commands => ({ commands: revoked.signal.aborted ? [] : commands }),
+        error => {
+          c.get('log').error('machines.poll_failed', { machineId, error })
+          throw error
+        },
+      )
+      return c.body(beatUntil(answer, beatMs, () => left.abort()), 200, POLL_STREAM_HEADERS)
     }
 
     return {
