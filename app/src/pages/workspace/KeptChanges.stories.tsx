@@ -64,7 +64,7 @@ export const Reviewing: Story = {
     await userEvent.click(await page(canvasElement).findByRole('button', { name: 'Review' }))
     const dialog = within(await page(canvasElement).findByRole('dialog', { name: 'Changes that weren’t saved' }))
     await waitFor(() => expect(dialog.getByText('Now Canceled. Yours was Done.')).toBeVisible())
-    await expect(dialog.getAllByRole('button', { name: 'Use mine' })).toHaveLength(2)
+    await expect(dialog.getAllByRole('button', { name: /^Use mine/ }).map(button => button.getAttribute('aria-label'))).toEqual(['Use mine: Title of ADV-12', 'Use mine: Status of “Collect the bank statements”'])
   },
 }
 
@@ -73,8 +73,8 @@ export const AnsweringEachCloses: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click(await page(canvasElement).findByRole('button', { name: 'Review' }))
     const dialog = within(await page(canvasElement).findByRole('dialog', { name: 'Changes that weren’t saved' }))
-    await userEvent.click(dialog.getByRole('button', { name: 'Use mine' }))
-    await userEvent.click(dialog.getByRole('button', { name: 'Dismiss' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Use mine: Title of ADV-12' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Dismiss: “Year-end review”' }))
     await waitFor(() => expect(page(canvasElement).queryByRole('dialog')).toBeNull())
     await expect(getState().askedChanges).toEqual([])
   },
