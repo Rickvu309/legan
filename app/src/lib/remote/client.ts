@@ -1,6 +1,7 @@
 import type { SyncedKey } from '../../../../shared/index.ts'
 import type { Derived } from './keys.ts'
 import { RUN_READS } from './runReads.ts'
+import type { Edit, Keeper, Queue } from './kept.ts'
 import { DERIVED, MIRRORS, STRICT, SYNCED } from './keys.ts'
 import type { Change, Data, ServerRecord } from './records.ts'
 import { assemble, backfill, changes, keyOf, project, rk, same } from './records.ts'
@@ -47,6 +48,7 @@ export type ClientOptions = {
   log?: (event: string, fields: Data) => void
   snapshot?: PrefetchedSnapshot | null
   cache?: SnapshotStore | null
+  before?: (() => Promise<unknown>) | null
   now?: () => number
   every?: (fn: () => void, ms: number) => () => void
   visible?: (fn: () => void) => () => void
@@ -72,7 +74,7 @@ export type HeldCopy = { hold: number; fields: Data; baseRev: number; data: Data
 
 type Intent = Record<string, { from: unknown; to: unknown }>
 
-type PendingEntry = { m: Mutation; rk: string; key: SyncedKey; quiet: boolean; sent: boolean; parked: boolean; tries: number; rebuild?: Intent }
+export type PendingEntry = { m: Mutation; rk: string; key: SyncedKey; quiet: boolean; sent: boolean; parked: boolean; tries: number; rebuild?: Intent; again?: boolean }
 
 type HeldEntry = { collection: string; id: string; fields: Data; hold: number; base: Data; madeOn: number; unchecked?: boolean; restored?: boolean; passed?: boolean }
 
@@ -88,7 +90,7 @@ type DerivedInput = Parameters<Derived['value']>[0]
 
 type Ended = MutationAnswer | typeof STOPPED | typeof SIGNED_OUT
 
-type EnqueueOptions = { quiet?: boolean; baseRev?: number; prior?: Data | undefined }
+export type EnqueueOptions = { quiet?: boolean; baseRev?: number; prior?: Data | undefined }
 
 const BATCH = 100
 const REBUILDS = 3
@@ -129,7 +131,7 @@ function onVisible(fn: () => void): () => void {
   return () => page.removeEventListener('visibilitychange', check)
 }
 
-export function createClient({ store, fetch, EventSource, base = '/api', defaults = () => ({}), sleep, random = Math.random, log = () => {}, snapshot = null, cache = null, now = Date.now, every = everyInterval, visible = onVisible, later = laterTimer }: ClientOptions) {
+export function createClient({ store, fetch, EventSource, base = '/api', defaults = () => ({}), sleep, random = Math.random, log = () => {}, snapshot = null, cache = null, before = null, now = Date.now, every = everyInterval, visible = onVisible, later = laterTimer }: ClientOptions) {
   const server = new Map<string, ServerRecord>()
   const pending: PendingEntry[] = []
   const pendingByRk = new Map<string, PendingEntry[]>()
@@ -154,6 +156,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   let holds = 0
   const heldListeners = new Set<(collection: string, id: string, edited: boolean) => void>()
   const queueListeners = new Set<() => void>()
+  const edits: Edit[] = []
+  let keeper: Keeper | null = null
   let cursor = 0
   let status: SyncStatus = 'starting'
   let transport: SyncStatus = 'starting'
@@ -608,6 +612,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
           const k = rk(raw.collection, raw.id)
           keep(k, raw.collection, raw.id, fields, base, pins.get(k)?.armed ? pins.get(k) : null)
         }
+        if (before && raw.op === 'patch') edits.push({ k: rk(raw.collection, raw.id), data: raw.data, at: now() })
         if (change) {
           const prior = change.op === 'put' && STRICT[change.collection] ? (previous ??= project(key, shadow[key])).get(rk(change.collection, change.id))?.data : undefined
           enqueue(key, change, { prior })
@@ -676,6 +681,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
 
   function settle(entry: PendingEntry, result: MutationResult) {
     const outcome = result.status === 'duplicate' ? result.first : result
+    if (entry.again) return keeper!.settle(entry, outcome)
     if (entry.rebuild && outcome.status === 'conflict' && outcome.record && !outcome.record.deleted && entry.tries < REBUILDS) {
       setServer(outcome.record)
       markDirty(entry.key)
@@ -719,6 +725,10 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   }
 
   function landing(collection: string, id: string | null = null, { parked = true }: { parked?: boolean } = {}): Promise<boolean> | null {
+    if (before) return before().then(() => {
+      before = null
+      return landing(collection, id, { parked }) ?? true
+    })
     const refused = [...unsaved].filter(([, r]) => r.collection === collection && (id === null || r.id === id))
     for (const [k] of refused) unsaved.delete(k)
     if (refused.length) return Promise.resolve(false)
@@ -740,14 +750,15 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     for (const e of [...pending]) {
       if (batch.length >= BATCH) break
       if (waiting.has(e.rk)) continue
-      if (e.rebuild) waiting.add(e.rk)
-      if (e.sent || e.parked) continue
+      if (e.rebuild || e.again) waiting.add(e.rk)
+      if (e.sent || e.parked || keeper?.waits(e)) continue
       if (e.rebuild && pendingByRk.get(e.rk)?.[0] !== e) continue
       if (e.rebuild && !rebuilt(e)) {
         waiting.delete(e.rk)
         cannotRebuild(e)
         continue
       }
+      if (e.again) keeper!.ready(e)
       batch.push(e)
     }
     if (!batch.length) {
@@ -790,6 +801,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (!res.ok) {
       log('remote.batch_refused', { status: res.status })
       for (const e of batch) {
+        keeper?.turnedDown(e)
         dropPending(e)
         markDirty(e.key)
         for (const fn of [...refusedListeners]) fn(e.m)
@@ -819,8 +831,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const waiting = new Set<string>()
     for (const e of pending) {
       if (waiting.has(e.rk)) continue
-      if (e.rebuild) waiting.add(e.rk)
-      if (e.sent || e.parked) continue
+      if (e.rebuild || e.again) waiting.add(e.rk)
+      if (e.sent || e.parked || keeper?.waits(e)) continue
       if (e.rebuild && pendingByRk.get(e.rk)?.[0] !== e) continue
       return true
     }
@@ -1124,9 +1136,16 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     return true
   }
 
+  const onQueue = (fn: () => void) => {
+    queueListeners.add(fn)
+    return () => queueListeners.delete(fn)
+  }
+
   return {
     start,
+    keep: (make: (queue: Queue) => Keeper) => (keeper = make({ server, pending, pendingByRk, pendingIds, edits, now, index, addPending, dropPending, remember, markDirty, setServer, enqueue, flush: () => void flush(), landed: () => { saveCache(); wake() }, onQueue, keyOf, rk, same })),
     stop() {
+      keeper?.stop()
       stopped = true
       for (const end of [...asking]) end(STOPPED)
       clearTimeout(derivedTimer)
@@ -1149,10 +1168,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     get unreachable() {
       return unreachable
     },
-    onQueue(fn: () => void) {
-      queueListeners.add(fn)
-      return () => queueListeners.delete(fn)
-    },
+    onQueue,
     onStatus(fn: (status: SyncStatus) => void) {
       statusListeners.add(fn)
       return () => statusListeners.delete(fn)
@@ -1169,6 +1185,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       }
     },
     unresolvedConflicts: () => [...unresolved],
+    answerKept: (id: string, use: boolean, record?: string) => keeper?.answer(id, use, record),
     revOf,
     held(collection: string, id: string): HeldCopy | null {
       const k = rk(collection, id)

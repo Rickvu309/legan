@@ -107,3 +107,9 @@ test('a run that has left says so, and one with nothing to wait for leaves at on
   assert.equal(trip.left, true)
   assert.equal(await sent, 'run')
 })
+
+test('a page still checking for older changes says so instead of blaming the document', async () => {
+  const checking = Object.assign(new Error('Legan is still checking.'), { code: 'still_checking' })
+  await assert.rejects(saveAll([DOC], () => Promise.reject(checking))!, checking)
+  await assert.rejects(saveAll([DOC], () => Promise.reject(new Error('no')))!, { code: 'document_unsaved' })
+})
