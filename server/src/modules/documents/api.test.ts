@@ -72,8 +72,8 @@ async function setup() {
   }
   const runner = (token: string) => {
     const auth = { authorization: `Bearer ${token}` }
-    const claim = async (): Promise<RunSpec> => {
-      const res = await app.request('/api/runner/poll', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ agents: [CLAUDE], running: [] }) })
+    const claim = async (runnerVersion?: string): Promise<RunSpec> => {
+      const res = await app.request('/api/runner/poll', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ agents: [CLAUDE], running: [], ...(runnerVersion && { version: runnerVersion }) }) })
       const commands = ((await res.json()) as { commands: RunnerCommand[] }).commands
       const run = commands.flatMap(c => (c.type === 'run' ? [c.run] : []))[0]
       if (!run) throw new Error('nothing to claim')
@@ -614,6 +614,29 @@ test('the file a person downloads names its project, and the file handed to a re
   const handed = await everyPart((await s.documents.exportFor(browser.accountId, 'doc-1'))?.bytes ?? new Uint8Array())
   assert.match(handed, /Nội dung\./)
   assert.doesNotMatch(handed, /Chim Ưng/)
+})
+
+test('a run is asked to check its report only when files are behind it, also when the only one is a companion document', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  const file = await s.files.put(browser.accountId, { name: 'so-lieu.csv', body: new TextEncoder().encode('thang,so\n1,10\n'), source: 'upload' })
+  const asksForCheck = async (start: () => Promise<unknown>, result: Record<string, string> = {}) => {
+    await start()
+    const spec = await runner.claim('0.2.14')
+    await runner.finish(spec, result)
+    return spec.prompt.includes('write .legan-check.md with one line')
+  }
+  const work = (sessionId: string, inputs: { fileId: typeof file.id; path: string }[] = []) => () => s.runs.start(browser.accountId, { sessionId, agent: 'claude', message: 'Viết báo cáo', inputs })
+  assert.equal(await asksForCheck(work('ses-files', [{ fileId: file.id, path: 'so-lieu.csv' }])), true)
+  assert.equal(await asksForCheck(work('ses-files')), true, 'files from earlier in the conversation')
+  assert.equal(await asksForCheck(work('ses-none')), false)
+
+  await s.sync(browser, [{ mutationId: 'i-1', collection: 'issues', id: 'MKT-7', op: 'put', data: { title: 'Soạn báo cáo', team: 'mkt' } }])
+  const onIssue = () => s.runs.start(browser.accountId, { sessionId: 'ses-pair', issueId: 'MKT-7', agent: 'claude', message: 'Viết' })
+  assert.equal(await asksForCheck(onIssue, { 'report.md': '# Báo cáo\n\nNội dung.\n' }), false)
+  assert.equal(await asksForCheck(onIssue, { 'deck.json': JSON.stringify({ slides: [{ layout: 'section', title: 'Kế hoạch' }] }) }), false)
+  assert.equal(await asksForCheck(onIssue), true, 'the slide deck is a companion the run gets under reference/')
 })
 
 const NOT_CHECKED = 'Legan did not finish checking it against your files.'
