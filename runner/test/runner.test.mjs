@@ -486,6 +486,52 @@ test('Claude Code starts without the person’s own setup, asked through its env
   assert.ok(!call.args.includes('--safe-mode'), 'Claude Code before 2.1.169 refuses the flag')
 })
 
+const DECK_TOOLS = { path: '/api/decks/tools', token: 'deck_only-this-run', allow: ['mcp__legan__airdesign_execute'] }
+
+test('a deck run reaches Legan’s deck tools and nothing of the person’s own setup, and its token stays off the command line, the log and the disk', async t => {
+  const { backend, start, dir, home } = await setup(t)
+  const { lines } = start()
+  const run = backend.queueRun({ prompt: 'make slides', folder: 'deck-1', tools: DECK_TOOLS })
+  await backend.settled(run.id)
+  const [call] = calls(dir)
+  const after = flag => call.args[call.args.indexOf(flag) + 1]
+  assert.deepEqual([call.safeMode, call.noMemory], [null, '1'])
+  assert.deepEqual(call.tools, { url: `${backend.url}/api/decks/tools`, token: DECK_TOOLS.token })
+  assert.deepEqual(Object.keys(JSON.parse(after('--mcp-config')).mcpServers), ['legan'])
+  assert.deepEqual(JSON.parse(after('--settings')), { disableAllHooks: true })
+  for (const flag of ['--strict-mcp-config', '--disable-slash-commands']) assert.ok(call.args.includes(flag), flag)
+  assert.ok(after('--allowedTools').split(' ').includes('mcp__legan__airdesign_execute'))
+  assert.ok(!after('--allowedTools').includes('*'))
+  assert.ok(!call.args.join(' ').includes(DECK_TOOLS.token))
+  assert.ok(!lines.join('\n').includes(DECK_TOOLS.token))
+  const files = readdirSync(home.home, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name))
+  assert.ok(files.length > 0)
+  assert.deepEqual(files.filter(file => readFileSync(file, 'utf8').includes(DECK_TOOLS.token)), [])
+})
+
+test('a computer whose owner turned on safe mode starts as if no deck tools were given', async t => {
+  const { backend, start, dir } = await setup(t)
+  process.env.CLAUDE_CODE_SAFE_MODE = '1'
+  t.after(() => { delete process.env.CLAUDE_CODE_SAFE_MODE })
+  start()
+  const run = backend.queueRun({ prompt: 'make slides', folder: 'deck-safe', tools: DECK_TOOLS })
+  await backend.settled(run.id)
+  const [call] = calls(dir)
+  assert.deepEqual([run.status, call.safeMode, call.tools.token], ['done', '1', null])
+  assert.ok(!call.args.includes('--mcp-config'))
+})
+
+test('Codex, and tools this runner does not know, start as if no tools were given', async t => {
+  const { backend, start, dir } = await setup(t)
+  start()
+  const codex = backend.queueRun({ prompt: 'make slides', folder: 'deck-2', agent: 'codex', tools: DECK_TOOLS })
+  const strange = backend.queueRun({ prompt: 'make slides', folder: 'deck-3', tools: { ...DECK_TOOLS, allow: ['Bash'] } })
+  await Promise.all([backend.settled(codex.id), backend.settled(strange.id)])
+  const [call] = calls(dir)
+  assert.deepEqual([codex.status, strange.status, call.safeMode, call.tools.token], ['done', 'done', '1', null])
+  assert.ok(!call.args.includes('--mcp-config'))
+})
+
 test('a Claude Code that refuses options newer than 2.1.168 still finishes a run', async t => {
   const { backend, start, dir, commands } = await setup(t)
   start({ commands: { ...commands, claude: fakeOldClaude(dir) } })

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import type { Blueprint, Requirement, SpecRevisionContent, WorkOrder } from '../../../../shared/index.ts'
 import { testApp } from '../../platform/testing/index.ts'
+import { decks } from '../decks/index.ts'
 import { documents } from '../documents/index.ts'
 import { files } from '../files/index.ts'
 import { identity, testSignIn, type TestSignIn } from '../identity/index.ts'
@@ -18,7 +19,7 @@ const BODY = [{ id: 'b1', type: 'p', text: 'Nhắc khách hàng trước hạn n
 const CRITERIA = [{ id: 'c1', text: 'A client gets one reminder three days before the deadline.' }]
 
 async function setup() {
-  const { app, platform } = await testApp([identity, workspace, files, machines, runs, documents, factory])
+  const { app, platform } = await testApp([identity, workspace, files, machines, runs, decks, documents, factory])
   closers.push(() => platform.close())
   const call = async <T>(who: TestSignIn, method: string, path: string, body?: unknown) => {
     const res = await app.request(`/api${path}`, { method, headers: who.headers, ...(body !== undefined && { body: JSON.stringify(body) }) })

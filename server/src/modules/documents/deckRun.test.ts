@@ -1,0 +1,417 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { after, test } from 'node:test'
+import JSZip from 'jszip'
+import type { Module, RunId } from '../../platform/index.ts'
+import { testApp } from '../../platform/testing/index.ts'
+import { decks } from '../decks/index.ts'
+import { files } from '../files/index.ts'
+import { identity, testSignIn } from '../identity/index.ts'
+import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
+import { runs, type RunsHandle, type RunView } from '../runs/index.ts'
+import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
+import { documents } from './index.ts'
+
+const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }
+const CODEX = { id: 'codex', name: 'Codex', version: '1.0.0', model: null }
+
+type Painted = { rev: number; width: number; slides: { id: string; title: string; html: string }[] }
+type Tools = NonNullable<RunSpec['tools']>
+
+const toolsOf = (spec: RunSpec): Tools => {
+  assert.ok(spec.tools, 'the run was given no deck tools')
+  return spec.tools
+}
+
+async function setup(engine: { on?: boolean } = {}) {
+  let h: { records: WorkspaceHandle; machines: MachinesHandle; runs: RunsHandle } | undefined
+  const probe: Module = {
+    name: 'probe',
+    migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
+    start(_platform, use) {
+      h = { records: use(workspace), machines: use(machines), runs: use(runs) }
+      return {}
+    },
+  }
+  const { app, platform } = await testApp([identity, workspace, files, machines, runs, decks, documents, probe], { decks: engine })
+  if (!h) throw new Error('the modules did not start')
+  setPollHold(platform, 0)
+  const handles = h
+  const browser = await testSignIn(app, platform)
+  const { code } = await handles.machines.createPairingCode(browser.accountId)
+  const paired = await app.request('/api/runner/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'Laptop', os: 'Ubuntu 24.04' }) })
+  const auth = { authorization: `Bearer ${((await paired.json()) as { token: string }).token}`, 'content-type': 'application/json' }
+
+  const get = (path: string) => app.request(path, { headers: browser.headers })
+  const post = async <T>(path: string, body: unknown): Promise<T> => {
+    const res = await app.request(path, { method: 'POST', headers: browser.headers, body: JSON.stringify(body) })
+    assert.equal(res.status, 200, await res.clone().text())
+    return (await res.json()) as T
+  }
+  let asked = 0
+  let newest: string | null = null
+  const start = async (message: string, more: Record<string, unknown> = {}) => {
+    const { run } = await post<{ run: RunView }>('/api/runs', { requestId: `ask-${++asked}`, sessionId: 'ses-deck', message, agent: 'claude', ...more })
+    newest = run.id
+    return run
+  }
+  const claim = async ({ version = LATEST_RUNNER_VERSION, agents = [CLAUDE, CODEX] }: { version?: string; agents?: unknown[] } = {}): Promise<RunSpec> => {
+    const res = await app.request('/api/runner/poll', { method: 'POST', headers: auth, body: JSON.stringify({ agents, running: [], version }) })
+    const given = ((await res.json()) as { commands: RunnerCommand[] }).commands.flatMap(c => (c.type === 'run' ? [c.run] : []))
+    const run = given.find(({ id }) => id === newest) ?? given[0]
+    if (!run) throw new Error('nothing to claim')
+    return run
+  }
+  const report = async (spec: RunSpec, event: Record<string, unknown>) => {
+    const res = await app.request(`/api/runner/runs/${spec.id}/events`, { method: 'POST', headers: auth, body: JSON.stringify({ leaseToken: spec.leaseToken, events: [{ seq: 1, ...event }] }) })
+    assert.equal(res.status, 200, await res.clone().text())
+    await platform.outbox.drain()
+  }
+  const finish = (spec: RunSpec) => report(spec, { type: 'done', text: 'Xong.', files: [] })
+  const send = (token: string, name: string, args: Record<string, unknown>, headers: Record<string, string> = {}) =>
+    app.request('/api/decks/tools', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-06-18', ...headers },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+    })
+  const call = async (tools: Tools, name: string, args: Record<string, unknown> = {}) => {
+    const res = await send(tools.token, name, args)
+    const text = await res.text()
+    assert.equal(res.status, 200, text)
+    const reply = JSON.parse(text.startsWith('{') ? text : (/^data: (.*)$/m.exec(text)?.[1] ?? '{}')) as { result?: { isError?: boolean; content: { text?: string }[] } }
+    assert.ok(reply.result && !reply.result.isError, text)
+    return reply.result.content.map(c => c.text ?? '').join('\n')
+  }
+  const title = async (tools: Tools, text: string) => {
+    const deck = /"deck":\s*"([^"]+)"/.exec(await call(tools, 'airdesign_get_app_state'))?.[1]
+    return call(tools, 'airdesign_execute', { deck, script: `update({ target: "s:4", text: ${JSON.stringify(text)} })` })
+  }
+  const documentOf = async (runId: string) => (await handles.records.list(browser.accountId, 'documents')).find(d => d.id === `deck-${runId}`)
+  const painted = async (path: string) => {
+    const res = await get(path)
+    assert.equal(res.status, 200, await res.clone().text())
+    return (await res.json()) as Painted
+  }
+  return { ...handles, app, platform, browser, get, post, start, claim, report, finish, send, call, title, documentOf, painted, close: () => platform.close() }
+}
+
+const s = await setup()
+after(() => s.close())
+
+const ended = async (spec: RunSpec) => s.report(spec, { type: 'stopped' })
+
+test('a run that asks for slides builds them live, and they become a deck with history, slides and both exports', async () => {
+  const run = await s.start('Làm bộ slide về kết quả quý 1')
+  const spec = await s.claim()
+  assert.match(spec.prompt, /never write the slides to a file/)
+  const tools = toolsOf(spec)
+  assert.equal((await s.get(`/api/decks/runs/${run.id}`)).status, 404)
+  await s.title(tools, 'Doanh thu quý 1 vượt kế hoạch 2,6%')
+  const live = await s.painted(`/api/decks/runs/${run.id}`)
+  assert.equal(live.slides[0]?.title, 'Doanh thu quý 1 vượt kế hoạch 2,6%')
+
+  await s.finish(spec)
+  const doc = await s.documentOf(run.id)
+  assert.equal(doc?.data?.['title'], 'Doanh thu quý 1 vượt kế hoạch 2,6%')
+  assert.equal(doc?.data?.['slides'], undefined)
+  const now = await s.painted(`/api/documents/${doc?.id}/slides`)
+  assert.match(now.slides[0]?.html ?? '', /Doanh thu quý 1 vượt/)
+  assert.match(now.slides[0]?.html ?? '', /Calibri/)
+
+  const pptx = await s.get(`/api/documents/${doc?.id}/export`)
+  assert.match(pptx.headers.get('content-disposition') ?? '', /\.pptx/)
+  const slide = await (await JSZip.loadAsync(await pptx.arrayBuffer())).file('ppt/slides/slide1.xml')?.async('string')
+  assert.match(slide ?? '', /Doanh thu quý 1 vượt/)
+  assert.deepEqual([...new Set([...(slide ?? '').matchAll(/latin typeface="([^"]+)"/g)].map(m => m[1]))], ['Calibri'])
+  const pdf = await s.get(`/api/documents/${doc?.id}/export?format=pdf`)
+  assert.equal(pdf.headers.get('content-type'), 'application/pdf')
+  assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString(), '%PDF-')
+})
+
+test('a follow-up changes the same deck as its next version, and the first one can be read and restored', async () => {
+  const first = await s.start('Make slides about Q1', { sessionId: 'ses-follow' })
+  const spec = await s.claim()
+  await s.title(toolsOf(spec), 'Q1 beat the target')
+  await s.finish(spec)
+  const id = `deck-${first.id}`
+
+  await s.start('Change the title', { sessionId: 'ses-follow' })
+  const next = await s.claim()
+  assert.match(next.prompt, /The deck “Q1 beat the target” is open/)
+  assert.ok(!next.inputs.some(input => input.path === 'deck.json'))
+  await s.title(toolsOf(next), 'Q1 beat the target by 2.6%')
+  await s.finish(next)
+
+  assert.equal((await s.painted(`/api/documents/${id}/slides`)).slides[0]?.title, 'Q1 beat the target by 2.6%')
+  assert.equal((await s.painted(`/api/documents/${id}/versions/1/slides`)).slides[0]?.title, 'Q1 beat the target')
+  await s.post(`/api/documents/${id}/versions/1/restore`, { requestId: 'restore-1' })
+  assert.equal((await s.painted(`/api/documents/${id}/slides`)).slides[0]?.title, 'Q1 beat the target')
+})
+
+test('when the deck changed while Legan worked, both sides are kept and nothing is overwritten', async () => {
+  const first = await s.start('Make slides about costs', { sessionId: 'ses-both' })
+  const spec = await s.claim()
+  await s.title(toolsOf(spec), 'Costs, version one')
+  await s.finish(spec)
+  await s.start('Rename it', { sessionId: 'ses-both' })
+  const second = await s.claim()
+  await s.title(toolsOf(second), 'Costs, version two')
+  await s.finish(second)
+
+  await s.start('Rename it again', { sessionId: 'ses-both' })
+  const third = await s.claim()
+  await s.title(toolsOf(third), 'Costs, from Legan')
+  const id = `deck-${first.id}`
+  await s.post(`/api/documents/${id}/versions/1/restore`, { requestId: 'restore-both' })
+  await s.finish(third)
+
+  assert.equal((await s.painted(`/api/documents/${id}/slides`)).slides[0]?.title, 'Costs, version one')
+  const { versions } = (await (await s.get(`/api/documents/${id}/versions`)).json()) as { versions: { n: number; reason: string }[] }
+  assert.equal(versions[0]?.reason, 'agent_not_applied')
+  assert.equal((await s.painted(`/api/documents/${id}/versions/${versions[0]?.n}/slides`)).slides[0]?.title, 'Costs, from Legan')
+})
+
+test('the deck token opens only its own run’s deck, and nothing once the run has ended, is stopped or is given out again', async () => {
+  const run = await s.start('Make slides', { sessionId: 'ses-token' })
+  const spec = await s.claim()
+  const tools = toolsOf(spec)
+  assert.notEqual(tools.token, spec.leaseToken)
+  assert.ok(!spec.prompt.includes(tools.token))
+  const status = async (token: string, headers?: Record<string, string>) => (await s.send(token, 'airdesign_get_app_state', {}, headers)).status
+
+  assert.equal(await status(tools.token), 200)
+  assert.equal(await status(spec.leaseToken), 401)
+  assert.equal(await status(tools.token, { origin: 'https://elsewhere.example' }), 401)
+  assert.equal((await s.app.request('/api/runner/me', { headers: { authorization: `Bearer ${tools.token}` } })).status, 401)
+  const steal = await s.app.request(`/api/runner/runs/${run.id}/events`, { method: 'POST', headers: { authorization: `Bearer ${tools.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ leaseToken: tools.token, events: [] }) })
+  assert.equal(steal.status, 401)
+  assert.equal((await s.app.request(`/api/decks/runs/${run.id}`, { headers: { authorization: `Bearer ${tools.token}` } })).status, 401)
+
+  s.platform.clock.advance(1000)
+  const again = toolsOf(await s.claim())
+  assert.notEqual(again.token, tools.token)
+  assert.equal(await status(tools.token), 401)
+  assert.equal(await status(again.token), 200)
+
+  await s.runs.stop(s.browser.accountId, run.id as RunId)
+  assert.equal(await status(again.token), 401)
+})
+
+test('another account cannot see a run’s slides', async () => {
+  const run = await s.start('Make slides', { sessionId: 'ses-private' })
+  const spec = await s.claim()
+  await s.title(toolsOf(spec), 'Private numbers')
+  const other = await testSignIn(s.app, s.platform)
+  assert.equal((await s.app.request(`/api/decks/runs/${run.id}`, { headers: other.headers })).status, 404)
+  await s.finish(spec)
+  assert.equal((await s.app.request(`/api/documents/deck-${run.id}/slides`, { headers: other.headers })).status, 404)
+})
+
+test('work without slides, Codex and computers that are not up to date get no deck tools, and can still make a deck the old way', async () => {
+  const cases: [string, Record<string, unknown>, Parameters<typeof s.claim>[0]][] = [
+    ['Write a report on Q1', {}, {}],
+    ['Make slides about Q1', { agent: 'codex' }, {}],
+    ['Make slides about Q1', {}, { version: '0.2.14' }],
+    ['Make slides about Q1', {}, { agents: [{ ...CLAUDE, version: '2.1.100' }] }],
+  ]
+  for (const [i, [message, more, how]] of cases.entries()) {
+    await s.start(message, { sessionId: `ses-plain-${i}`, ...more })
+    const spec = await s.claim(how)
+    assert.equal(spec.tools, undefined, `case ${i}`)
+    assert.match(spec.prompt, /save them as deck\.json/)
+    await ended(spec)
+  }
+})
+
+test('a deck that was never touched makes no document', async () => {
+  const run = await s.start('Should this be slides?', { sessionId: 'ses-none' })
+  const spec = await s.claim()
+  await s.call(toolsOf(spec), 'airdesign_get_app_state')
+  await s.finish(spec)
+  assert.equal(await s.documentOf(run.id), undefined)
+})
+
+test('slides that a failed run had begun are where the next run in that conversation starts', async () => {
+  await s.start('Make slides', { sessionId: 'ses-resume' })
+  const spec = await s.claim()
+  await s.title(toolsOf(spec), 'Half of the work')
+  await s.report(spec, { type: 'failed', error: 'The connection dropped.' })
+  const next = await s.start('Make the slides, please go on', { sessionId: 'ses-resume' })
+  const again = await s.claim()
+  assert.match(await s.call(toolsOf(again), 'airdesign_get_app_state'), /deck/)
+  await s.call(toolsOf(again), 'airdesign_execute', { deck: /"deck":\s*"([^"]+)"/.exec(await s.call(toolsOf(again), 'airdesign_get_app_state'))?.[1], script: 'insert({ kind: "slide" })' })
+  assert.equal((await s.painted(`/api/decks/runs/${next.id}`)).slides[0]?.title, 'Half of the work')
+  await ended(again)
+})
+
+test('a deck being built survives a deploy: the new server takes over with the same token and the slides made so far', async () => {
+  const run = await s.start('Make slides', { sessionId: 'ses-deploy' })
+  const spec = await s.claim()
+  const tools = toolsOf(spec)
+  await s.title(tools, 'Made before the deploy')
+
+  const next = await testApp([identity, workspace, files, machines, runs, decks, documents], { database: s.platform.database })
+  try {
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const res = await next.app.request('/api/decks/tools', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${tools.token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-06-18' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+      })
+      assert.equal(res.status, 200)
+      return res.text()
+    }
+    const deck = /deck\\":\s*\\"([\w-]+)/.exec(await call('airdesign_get_app_state', {}))?.[1]
+    assert.doesNotMatch(await call('airdesign_execute', { deck, script: 'const s = insert({ kind: "slide" }); insert({ parent: s, kind: "text", textStyle: "title", text: "Made after it", box: { x: 120, y: 80, w: 1600, h: 80 } })' }), /"isError":true/)
+    const live = (await (await next.app.request(`/api/decks/runs/${run.id}`, { headers: s.browser.headers })).json()) as Painted
+    assert.deepEqual(live.slides.map(slide => slide.title), ['Made before the deploy', 'Made after it'])
+  } finally {
+    await next.platform.close()
+  }
+})
+
+test('with the deck engine off, a run that asks for slides gets no deck tools', async () => {
+  const off = await setup({ on: false })
+  try {
+    await off.start('Make slides')
+    const spec = await off.claim()
+    assert.equal(spec.tools, undefined)
+    assert.match(spec.prompt, /save them as deck\.json/)
+    assert.doesNotMatch(spec.prompt, /airdesign/)
+  } finally {
+    await off.close()
+  }
+})
+
+const addSlide = (title: string) => `const s = insert({ kind: "slide" }); insert({ parent: s, kind: "text", textStyle: "title", text: ${JSON.stringify(title)}, box: { x: 120, y: 80, w: 1600, h: 80 } })`
+
+async function secondServer() {
+  const next = await testApp([identity, workspace, files, machines, runs, decks, documents], { database: s.platform.database })
+  const execute = async (tools: Tools, script: string, app = next.app) => {
+    const ask = (name: string, args: Record<string, unknown>) => app.request('/api/decks/tools', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${tools.token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-06-18' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+    })
+    const deck = /deck\\":\s*\\"([\w-]+)/.exec(await (await ask('airdesign_get_app_state', {})).text())?.[1]
+    return (await ask('airdesign_execute', { deck, script })).text()
+  }
+  return { ...next, execute }
+}
+
+const liveTitles = async (runId: string) => (await s.painted(`/api/decks/runs/${runId}`)).slides.map(slide => slide.title)
+
+test('two servers during a deploy never write an older copy of a deck over a newer one', async () => {
+  const run = await s.start('Make slides', { sessionId: 'ses-overlap' })
+  const spec = await s.claim()
+  const tools = toolsOf(spec)
+  await s.title(tools, 'From the old server')
+  const next = await secondServer()
+  try {
+    assert.doesNotMatch(await next.execute(tools, addSlide('From the new server')), /"isError":true/)
+    assert.doesNotMatch(await next.execute(tools, addSlide('Old server again'), s.app), /"isError":true/)
+    assert.deepEqual(await liveTitles(run.id), ['From the old server', 'From the new server', 'Old server again'])
+
+    const [one, two] = await Promise.all([next.execute(tools, addSlide('Same moment, new')), next.execute(tools, addSlide('Same moment, old'), s.app)])
+    const kept = (await liveTitles(run.id)).slice(3)
+    for (const [answer, title] of [[one, 'Same moment, new'], [two, 'Same moment, old']] as const) assert.equal(kept.includes(title), !answer.includes('"isError":true'), `${title}: the answer and the deck agree`)
+  } finally {
+    await next.platform.close()
+    await ended(spec)
+  }
+})
+
+test('a change still being made when the person presses Stop, or the run is given out again, is not saved', async () => {
+  for (const how of ['stop', 'again'] as const) {
+    const run = await s.start('Make slides', { sessionId: `ses-late-${how}` })
+    const spec = await s.claim()
+    const tools = toolsOf(spec)
+    await s.title(tools, 'Before')
+    const deck = /"deck":\s*"([^"]+)"/.exec(await s.call(tools, 'airdesign_get_app_state'))?.[1]
+    const late = s.send(tools.token, 'airdesign_execute', { deck, script: `let n = 0; for (let i = 0; i < 2e7; i++) n += i; ${addSlide('Too late')}` })
+    await new Promise(resolve => setTimeout(resolve, 100))
+    const queued = s.send(tools.token, 'airdesign_execute', { deck, script: addSlide('Queued') })
+    await new Promise(resolve => setTimeout(resolve, 30))
+    let last = spec
+    if (how === 'stop') await s.runs.stop(s.browser.accountId, run.id as RunId)
+    else {
+      s.platform.clock.advance(1000)
+      last = await s.claim()
+    }
+    assert.deepEqual([(await late).status, (await queued).status], [401, 401], how)
+    assert.deepEqual(await liveTitles(run.id), ['Before'], how)
+    await ended(last)
+  }
+})
+
+test('a change that reaches its save while a Stop is being stored waits for it, and is not saved', async () => {
+  const run = await s.start('Make slides', { sessionId: 'ses-save-stop' })
+  const spec = await s.claim()
+  const tools = toolsOf(spec)
+  await s.title(tools, 'Before')
+  const deck = /"deck":\s*"([^"]+)"/.exec(await s.call(tools, 'airdesign_get_app_state'))?.[1]
+  const release = Promise.withResolvers<void>()
+  const held = Promise.withResolvers<void>()
+  const holding = s.platform.db.tx(async tx => {
+    assert.equal(await s.runs.holdRunning(tx, s.browser.accountId, run.id as RunId), true)
+    held.resolve()
+    await release.promise
+  })
+  await held.promise
+  const stop = s.runs.stop(s.browser.accountId, run.id as RunId)
+  await new Promise(resolve => setTimeout(resolve, 200))
+  const late = s.send(tools.token, 'airdesign_execute', { deck, script: addSlide('Too late') })
+  await new Promise(resolve => setTimeout(resolve, 1500))
+  release.resolve()
+  await Promise.all([holding, stop])
+  assert.equal((await late).status, 401)
+  assert.deepEqual(await liveTitles(run.id), ['Before'])
+  await ended(spec)
+})
+
+test('turning the engine off closes the tokens that are already out', async () => {
+  await s.start('Make slides', { sessionId: 'ses-switch' })
+  const spec = await s.claim()
+  const { token } = toolsOf(spec)
+  assert.equal((await s.send(token, 'airdesign_get_app_state', {})).status, 200)
+  const engine = s.platform.config.decks as { on: boolean }
+  engine.on = false
+  try {
+    assert.equal((await s.send(token, 'airdesign_get_app_state', {})).status, 401)
+  } finally {
+    engine.on = true
+  }
+  await ended(spec)
+})
+
+test('a request over the limit is refused while it is still coming in', async () => {
+  await s.start('Make slides', { sessionId: 'ses-large' })
+  const spec = await s.claim()
+  let sent = 0
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      sent += 1_000_000
+      controller.enqueue(new Uint8Array(1_000_000).fill(32))
+      if (sent >= 60_000_000) controller.close()
+    },
+  })
+  const res = await s.app.request('/api/decks/tools', { method: 'POST', headers: { authorization: `Bearer ${toolsOf(spec).token}`, 'content-type': 'application/json' }, body, duplex: 'half' } as RequestInit)
+  assert.equal(res.status, 413)
+  assert.ok(sent < 8_000_000, `${sent} bytes were read`)
+  await ended(spec)
+})
+
+test('the agent can look at a slide through the server', async () => {
+  await s.start('Make slides', { sessionId: 'ses-look' })
+  const spec = await s.claim()
+  const tools = toolsOf(spec)
+  const missed = () => s.platform.logs.filter(entry => entry['event'] === 'decks.no_picture')
+  const deck = /"deck":\s*"([^"]+)"/.exec(await s.call(tools, 'airdesign_get_app_state'))?.[1]
+  const seen = await (await s.send(tools.token, 'airdesign_execute', { deck, script: 'screenshot({ target: "s:3" })' })).text()
+  assert.match(seen, /"type":"image"/)
+  assert.deepEqual(missed(), [])
+  await ended(spec)
+})

@@ -32,7 +32,7 @@ if (process.argv.includes('--version')) gate('claude-version')
 if (process.argv[2] === 'auth') gate('claude-sign-in')
 if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
 if (process.argv[2] === 'auth') { console.log(JSON.stringify({ loggedIn: !process.env.LEGAN_FAKE_SIGNED_OUT })); process.exit(process.env.LEGAN_FAKE_SIGNED_OUT ? 1 : 0) }
-fs.appendFileSync(${JSON.stringify(join(dir, 'claude.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid, safeMode: process.env.CLAUDE_CODE_SAFE_MODE ?? null, streaming: process.env.CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING ?? null }) + '\\n')
+fs.appendFileSync(${JSON.stringify(join(dir, 'claude.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid, safeMode: process.env.CLAUDE_CODE_SAFE_MODE ?? null, streaming: process.env.CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING ?? null, noMemory: process.env.CLAUDE_CODE_DISABLE_CLAUDE_MDS ?? null, tools: { url: process.env.LEGAN_TOOLS_URL ?? null, token: process.env.LEGAN_TOOLS_TOKEN ?? null } }) + '\\n')
 const out = m => console.log(JSON.stringify(m))
 const resume = process.argv.includes('--resume') ? process.argv[process.argv.indexOf('--resume') + 1] : null
 const init = () => out({ type: 'system', subtype: 'init', session_id: resume ?? 'b5a0c2d4-0000-4000-8000-000000000001', model: 'claude-haiku-5-5' })

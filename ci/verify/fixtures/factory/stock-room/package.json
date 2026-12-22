@@ -1,0 +1,10 @@
+{
+  "name": "stock-room",
+  "version": "1.4.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "low-stock": "node checks/low-stock.mjs"
+  }
+}

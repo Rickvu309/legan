@@ -6,7 +6,9 @@ import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { adoptSlot, stopWhenIdle } from '../../../app/scripts/heavy-slot.mjs'
-import { agentCalls, agentCommand, mailbox, SECRETS } from '../../acceptance/local.mjs'
+import { agentCalls, mailbox, SECRETS } from '../../acceptance/local.mjs'
+import { changeRemote, makeBench } from '../factory/bench.mjs'
+import { setMode, TOOLS } from '../factory/state.mjs'
 import { startLegan } from './legan.mjs'
 import { assetsFrom, buildFailure } from './site.mjs'
 import { head, repo, scratchDir, scratchRoot, statePath, evidenceDir, touch } from './runs.mjs'
@@ -133,7 +135,9 @@ async function main() {
   const source = options.ref ? { root: code, worker: (await import(pathToFileURL(join(code, 'site/worker/index.js')).href)).default } : {}
   const { telegram, site, server } = await startLegan({ ...source, work, stops, assets: assetsFrom(dist), sitePort: options.port, say })
   const mail = mailbox(server.mailLog)
-  const agent = agentCommand(work, options.claude ?? '')
+  const bench = makeBench(join(work, 'bench'))
+  const computer = bench.computers.build
+  const calls = join(work, 'agent-calls.jsonl')
   const newBot = () => ({ token: `7${randomInt(1_000_000_000)}:${randomBytes(27).toString('base64url')}`, user: 700_000_000 + randomInt(1_000_000) })
   let bot = { token: SECRETS.botToken, user: newBot().user }
   let updateId = 880_000
@@ -141,7 +145,7 @@ async function main() {
   const runnerCli = (args, logName) => {
     const log = createWriteStream(join(work, logName), { flags: 'a' })
     const child = spawn(process.execPath, [join(code, 'runner/cli.mjs'), ...args], {
-      env: { ...cleanEnv(), LEGAN_HOME: join(work, 'runner-home'), LEGAN_CLAUDE: agent.path, LEGAN_CODEX: join(work, 'no-codex'), ACCEPTANCE_AGENT_CALLS: agent.calls, ACCEPTANCE_REAL_CLAUDE: options.claude ?? '', ACCEPTANCE_REAL_MODEL: options.claude ? options.model ?? 'haiku' : '' },
+      env: { ...cleanEnv(), ...computer.env, LEGAN_HOME: join(work, 'runner-home'), ACCEPTANCE_AGENT_CALLS: calls, ACCEPTANCE_REAL_CLAUDE: options.claude ?? '', ACCEPTANCE_REAL_MODEL: options.claude ? options.model ?? 'haiku' : '' },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     child.stdout.pipe(log, { end: false })
@@ -185,7 +189,7 @@ async function main() {
     'POST /runner/stop': async () => {
       const live = runners.filter(alive)
       for (const child of live) child.kill('SIGKILL')
-      const agents = agentCalls(agent.calls).filter(call => !call.ended).map(call => call.pid)
+      const agents = agentCalls(calls).filter(call => !call.ended).map(call => call.pid)
       for (const pid of agents) {
         try {
           process.kill(pid, 'SIGKILL')
@@ -200,6 +204,11 @@ async function main() {
       const started = runnerCli(['start'], 'runner.log')
       return { started: true, pid: started.pid }
     },
+    'POST /stand-in': async ({ tool, mode }) => {
+      setMode(computer.home, tool, mode)
+      return { tool, mode, what: TOOLS[tool][mode] }
+    },
+    'POST /remote': async ({ action, branch }) => ({ action, head: changeRemote(bench.dir, action, branch) }),
     'GET /telegram': async () => ({ bot: SECRETS.botName, user: bot.user, sent: telegram.calls.filter(c => c.method.startsWith('send')).map(c => ({ at: new Date(c.at).toISOString(), method: c.method, chat: c.body.chat_id, text: String(c.body.text ?? c.body.caption ?? c.body.filename ?? '').slice(0, 200) })) }),
     'POST /telegram/token': async () => {
       bot = newBot()
