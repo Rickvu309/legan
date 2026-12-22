@@ -63,11 +63,11 @@ test('the owner allows the internet per check and names extra tool folders, and 
   assert.ok(!JSON.stringify(reported).includes(dir), 'no folder of the owner is reported')
 
   const line = allowOnline(saved, 'npm test')
-  assert.equal(line, `legan repo add ${key} --online-check "npm ci" --online-check "npm test"`)
+  assert.equal(line, `~/.legan/bin/legan repo add ${key} --online-check "npm ci" --online-check "npm test"`)
   assert.equal((await repo('add', key, '--online-check', 'npm ci', '--online-check', 'npm test')).code, 0, 'the printed command works from any folder')
   const [again] = home.readRepos()
   assert.deepEqual([again.name, again.tools.length, again.checks.every(({ online }) => online)], ['Shop', 1, true])
-  assert.equal(allowOnline({ key, checks: [{ command: `echo "it's $HOME"`, online: false }] }, ''), `legan repo add ${key} --check 'echo "it'\\''s $HOME"'`)
+  assert.equal(allowOnline({ key, checks: [{ command: `echo "it's $HOME"`, online: false }] }, ''), `~/.legan/bin/legan repo add ${key} --check 'echo "it'\\''s $HOME"'`)
   assert.equal((await repo('add', folder, '--tools', homedir())).code, 1)
   assert.equal((await repo('add', folder, '--tools', join(dir, 'nowhere'))).code, 1)
 })
