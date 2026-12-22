@@ -346,9 +346,14 @@ export const ComputerWithoutFactory: Story = {
   },
 }
 
+const expectedErrors = () => {
+  const before = console.error
+  console.error = () => {}
+  return () => { console.error = before }
+}
 const unreadable = { repos: { length: Symbol('broken') } as never }
 export const ComputersOneUnreadable: Story = {
-  ...page(HOME, { setup: () => update({ computers: [{ ...STUDIO, ...unreadable }, { ...LINUX, agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.4', model: null, problem: 'constructor' }] }] }) }),
+  ...page(HOME, { setup: () => update({ computers: [{ ...STUDIO, ...unreadable }, { ...LINUX, agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.4', model: null, problem: 'constructor' }] }] }), beforeEach: expectedErrors }),
   name: 'Computers, one reports something Legan can’t read',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
