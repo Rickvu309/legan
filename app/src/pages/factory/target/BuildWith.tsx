@@ -7,6 +7,7 @@ import './target.css'
 type Entries = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, readonly unknown[]>
 
 const SEARCH_FROM = 9
+const CANT_CHECK = 'Can’t run your checks there. It can still edit files.'
 
 const copyCommand = (command: string) => copyWithToast(command, 'Command copied')
 
@@ -28,7 +29,7 @@ const grouped = <T extends { blocked: Blocked | null }>(all: T[], entry: (option
 function computerEntries(target: Target): Entries {
   const entry = ({ computer: c, blocked, warning }: ComputerOption) => ({
     id: c.id, searchText: c.name, icon: 'computer', radio: true, checked: target.choice.machine === c.id,
-    label: <Two name={c.name} line={blocked?.short ?? warning ?? c.os} blocked={!!blocked} />,
+    label: <Two name={c.name} line={blocked?.short ?? (c.commands === false ? CANT_CHECK : warning) ?? c.os} blocked={!!blocked} />,
     ...(blocked ? { submenu: fixEntries(target, blocked, c.id), submenuWidth: 280 } : { onSelect: () => target.pick({ machine: c.id }) }),
   })
   return [...grouped(computerOptions(target.facts, target.repository), entry), { separator: true }, { id: 'add', label: 'Add computer…', icon: 'computerAdd', onSelect: () => target.act('add_computer') }]
@@ -129,6 +130,7 @@ export function TargetNote({ target }: { target: Target }) {
     <span className="ft-why" data-problem={problem || undefined}>
       <span role="status" className="ft-why-says">{problem && <Icon name="alert" />}{says && <span>{says}</span>}</span>
       {blocked && <FixLine blocked={blocked} onAct={() => blocked.fix.action && act(blocked.fix.action.does, machine)} />}
+      {!blocked && computer?.computer.commands === false && <Button size="sm" onClick={() => act('open_computers', choice.machine)}>How to fix</Button>}
       {problem && chosen && <span>{STAYS}</span>}
     </span>
   )

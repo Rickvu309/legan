@@ -159,7 +159,15 @@ export const BlockedAccount: Story = {
 
 export const EditsOnly: Story = {
   name: 'A computer that can’t run checks',
-  args: { scene: { ...both, order: order(chosen), warning: 'Studio Mac can’t run commands, so the agent only edits files and your checks will show as not run.' } },
+  args: { scene: { ...both, computers: [{ ...STUDIO, commands: false }, WORKSTATION], order: order(chosen), warning: 'Studio Mac can’t run commands, so the agent only edits files and your checks will show as not run.' } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByRole('button', { name: 'Build' })).toBeEnabled())
+    await expect(c.getByRole('button', { name: 'How to fix' })).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: /Computer/ }))
+    const menu = within(await screen.findByRole('menu', { name: 'Computer' }))
+    await waitFor(() => expect(menu.getByText('Can’t run your checks there. It can still edit files.')).toBeVisible())
+  },
 }
 
 export const Removed: Story = {

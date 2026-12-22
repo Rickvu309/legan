@@ -3,11 +3,11 @@ import { AGENTS, modelsOf, modelShortName, recordAgents } from '../../../lib/age
 import { whenText } from '../../../lib/when.ts'
 import { repositoryName } from '../kit/repository.ts'
 
-type ComputerReason = 'windows' | 'machine_offline' | 'machine_paused' | 'machine_revoked' | 'runner_outdated' | 'repo_missing' | 'repo_unclean' | 'repo_problem' | 'sandbox_unavailable'
+type ComputerReason = 'windows' | 'machine_offline' | 'machine_paused' | 'machine_revoked' | 'runner_outdated' | 'repo_missing' | 'repo_unclean' | 'repo_unsupported' | 'repo_problem' | 'sandbox_unavailable'
 
 type AccountReason =
   | 'account_signed_out' | 'account_expired' | 'account_changed' | 'account_disconnected' | 'account_unknown' | 'account_removed' | 'account_paused'
-  | 'account_windows' | 'account_sandbox' | 'agent_missing' | 'agent_outdated' | 'proxy_off' | 'proxy_unreachable' | 'grant_refused'
+  | 'account_windows' | 'account_sandbox' | 'agent_missing' | 'agent_outdated' | 'proxy_off' | 'proxy_unreachable' | 'proxy_version' | 'proxy_busy' | 'grant_refused'
 
 type ChoiceReason = 'unchecked' | 'no_repository' | 'no_computers' | 'no_usable_computer' | 'no_accounts' | 'no_usable_account' | 'nothing_chosen' | 'computer_not_chosen' | 'account_not_chosen'
 
@@ -63,6 +63,7 @@ const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: st
   machine_revoked: n => ({ says: `${n.computer} was removed from Legan.`, short: 'Removed from Legan.', fix: { text: 'Choose another computer, or add it again.', action: { does: 'add_computer', label: 'Add computer' } } }),
   repo_missing: n => ({ says: `${n.computer} doesn’t have ${n.repository} added.`, short: `Doesn’t have ${n.repository} added.`, fix: { text: `Legan can’t add it from here. On ${n.computer}, run this in the repository’s folder.`, command: 'legan repo add .' } }),
   repo_unclean: n => ({ says: `${n.repository} on ${n.computer} has changes that aren’t committed.`, short: `${n.repository} has changes that aren’t committed.`, fix: { text: `Commit them on ${n.computer}, then build again.` } }),
+  repo_unsupported: n => ({ says: `${n.repository} on ${n.computer} isn’t a repository Legan can build.`, short: `${n.repository} isn’t a repository Legan can build.`, fix: { text: n.detail ?? `Run this on ${n.computer} to see why.`, ...(!n.detail && { command: 'legan repo list' }) } }),
   repo_problem: n => ({ says: `${n.repository} on ${n.computer} can’t be used. ${n.detail ?? ''}`.trim(), short: `${n.repository} can’t be used. ${n.detail ?? ''}`.trim(), fix: { text: `Fix it on ${n.computer}, then run this in the repository’s folder.`, command: 'legan repo add .' } }),
   sandbox_unavailable: n => ({ says: `${n.computer} can’t start its sandbox, and Legan never runs Codex without one.`, short: 'Can’t start its sandbox, and Legan never runs Codex without one.', fix: sandbox(n.computer, n.os) }),
   account_signed_out: n => ({ says: `${agentName(n)} is signed out on ${n.accountComputer}.`, fix: signIn(n) }),
@@ -71,6 +72,8 @@ const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: st
   account_disconnected: n => ({ says: `${agentName(n)} on ${n.accountComputer} isn’t connected to Legan.`, fix: { text: 'Connect it to use it for builds.', action: { does: 'connect', label: 'Connect account' } } }),
   account_unknown: n => ({ says: `${n.accountComputer} is offline, so Legan can’t check its ${agentName(n)} sign-in.`, fix: wake(n.accountComputer) }),
   account_removed: () => ({ says: 'The account you chose is no longer in Legan.', fix: { text: 'Choose another account.', action: { does: 'choose_account', label: 'Choose account' } } }),
+  proxy_version: n => ({ says: `${n.computer} and ${n.accountComputer} have different versions of Legan.`, fix: { text: 'Update the older one, then build again.', action: { does: 'open_computers', label: 'Open Computers' } } }),
+  proxy_busy: n => ({ says: `${n.accountComputer} is running another build with this account.`, fix: { text: 'Wait for it, then build again.' } }),
   account_paused: n => ({ says: `${n.accountComputer} is paused, so builds can’t use its ${agentName(n)} account.`, fix: { text: 'Resume it in Settings.', action: { does: 'open_computers', label: 'Open Computers' } } }),
   account_windows: n => ({ says: `${n.accountComputer} runs Windows, so builds can’t use its ${agentName(n)} account.`, fix: { text: 'Sign in on a Mac or a Linux computer.' } }),
   account_sandbox: n => ({ says: `${n.accountComputer} can’t start its sandbox, so builds can’t use its ${agentName(n)} account.`, fix: sandbox(n.accountComputer, n.os) }),
