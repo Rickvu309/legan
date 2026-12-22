@@ -8,6 +8,7 @@ import type { DocumentBody } from './model.ts'
 import { assertPackage, count, part, unzip } from './ooxml.testkit.ts'
 
 const AT = new Date('2026-12-16T09:00:00Z')
+const twips = (mm: number) => Math.round(mm * 1440 / 25.4)
 
 const BODY: DocumentBody = [
   { id: 'b1', type: 'h', level: 1, text: 'Tóm tắt' },
@@ -110,7 +111,7 @@ test('a document exports as a Word file with real headings, lists, tables and li
     if (level !== null) assert.match(style, new RegExp(`<w:outlineLvl w:val="${level}"/>`))
   }
   const defaults = /<w:docDefaults>[\s\S]*?<\/w:docDefaults>/.exec(styles)?.[0] ?? ''
-  assert.match(defaults, /<w:rFonts w:ascii="Arial" w:cs="Arial" w:eastAsia="Arial" w:hAnsi="Arial"\/>/)
+  assert.match(defaults, /<w:rFonts w:ascii="Calibri" w:cs="Calibri" w:eastAsia="Calibri" w:hAnsi="Calibri"\/>/)
   assert.match(defaults, /<w:lang w:val="vi-VN"\/>/)
   assert.match(defaults, /w:lineRule="auto"/)
 
@@ -165,15 +166,89 @@ test('control characters and unsafe link targets never reach the file', async ()
   assert.doesNotMatch(part(parts, 'word/_rels/document.xml.rels'), /javascript/)
 })
 
-test('a body that opens with the title as a heading shows the title once', async () => {
+const styled = (xml: string) => paragraphs(xml).filter(p => textOf(p)).map(p => [styleOf(p), textOf(p)])
+
+test('a body that opens with the title as a heading shows the title once, as the title', async () => {
   const { xml } = await exported('Báo cáo quý 1', [{ id: 'e', type: 'p', text: '' }, { id: 'h', type: 'h', level: 1, text: 'Báo cáo Quý 1' }, { id: 'p', type: 'p', text: 'Nội dung.' }])
-  const ps = paragraphs(xml).filter(p => textOf(p))
-  assert.deepEqual(ps.map(p => [styleOf(p), textOf(p)]), [['Heading1', 'Báo cáo Quý 1'], [null, 'Nội dung.']])
+  assert.deepEqual(styled(xml), [['Title', 'Báo cáo quý 1'], [null, 'Nội dung.']])
   const other = await exported('Báo cáo quý 1', [{ id: 'h', type: 'h', level: 1, text: 'Tóm tắt' }])
-  assert.deepEqual(paragraphs(other.xml).filter(p => textOf(p)).map(p => [styleOf(p), textOf(p)]), [['Title', 'Báo cáo quý 1'], ['Heading1', 'Tóm tắt']])
+  assert.deepEqual(styled(other.xml), [['Title', 'Báo cáo quý 1'], ['Heading1', 'Tóm tắt']])
 })
 
-const twips = (mm: number) => Math.round(mm * 1440 / 25.4)
+const LONG_REPORT: DocumentBody = [
+  { id: 'h1', type: 'h', level: 1, text: 'Tóm tắt' },
+  { id: 'p1', type: 'p', text: 'Doanh thu tăng đều. '.repeat(110) },
+  { id: 'h2', type: 'h', level: 1, text: 'Kết quả' },
+  { id: 'p2', type: 'p', text: 'Doanh thu tăng đều. '.repeat(110) },
+]
+const headerFiles = (parts: Awaited<ReturnType<typeof unzip>>) => [...parts.keys()].filter(k => /^word\/header\d*\.xml$/.test(k))
+
+test('a long report opens with a cover that carries no page number, and names itself on every later page', async () => {
+  const { xml, parts } = await exported('Báo cáo quý 1', LONG_REPORT)
+  assert.equal(count(xml, /<w:sectPr/), 2)
+  assert.deepEqual(styled(xml).slice(0, 3), [['Title', 'Báo cáo quý 1'], [null, 'Tháng 12 năm 2026'], ['Heading1', 'Tóm tắt']])
+  assert.doesNotMatch(/<w:sectPr[\s\S]*?<\/w:sectPr>/.exec(xml)?.[0] ?? '', /(header|footer)Reference/)
+  const [header] = headerFiles(parts)
+  assert.match(part(parts, header ?? ''), /Báo cáo quý 1/)
+  const english = await exported('Q1 review', [{ id: 'h1', type: 'h', text: 'Summary' }, { id: 'p1', type: 'p', text: 'Ms. Ngọc met Mr. Hiếu about the Thảo Điền plot and agreed to sell. '.repeat(70) }, { id: 'h2', type: 'h', text: 'Next' }])
+  assert.deepEqual(styled(english.xml)[1], [null, 'December 2026'])
+})
+
+test('a short note and every template stay without a cover', async () => {
+  const note = await exported('Ghi chú', [{ id: 'h', type: 'h', text: 'Việc cần làm' }, { id: 'h2', type: 'h', text: 'Hạn' }, { id: 'p', type: 'p', text: 'Gửi trước thứ Sáu.' }])
+  assert.equal(count(note.xml, /<w:sectPr/), 1)
+  assert.deepEqual(headerFiles(note.parts), [])
+  for (const layout of ['cong-van', 'legal-memo', 'consulting-memo', 'dt-custom']) {
+    const { xml } = await templated('Báo cáo quý 1', LONG_REPORT, { layout, format: pageFormat(CONG_VAN_FORMAT), guidelines: [], fields: {} })
+    assert.equal(count(xml, /<w:sectPr/), 1, layout)
+  }
+})
+
+test('a table right-aligns its number columns and sets the total row bold', async () => {
+  const { xml } = await exported('Bảng', [{ id: 't', type: 'table', rows: [['Tháng', 'Hoàn vốn', 'Ghi chú'], ['1', '7,0 lần', '3 cửa hàng mở'], ['Cộng', '193 tỷ', '']] }])
+  const cells = [...xml.matchAll(/<w:tc>[\s\S]*?<\/w:tc>/g)].map(m => m[0])
+  assert.deepEqual(cells.map(c => /<w:jc w:val="right"\/>/.test(c)), [false, true, false, false, true, false, false, true, false])
+  assert.deepEqual(cells.map(c => /<w:b\/>/.test(c)), [true, true, true, false, false, false, true, true, true])
+  const step = await exported('Bảng', [{ id: 't', type: 'table', rows: [['Cách tính', 'Giá'], ['Theo thư chào', '315'], ['Cộng thêm đầu tư', '394']] }])
+  assert.equal(count(step.xml, /<w:b\/>/), 2)
+})
+
+const regionRow = (label: string) => [label, '36', '186,9', '25,5%', '2,6%', '4.786', '37', '14,4%', '47%']
+
+const monthRows = (n: number) => [['Tháng', 'Số'], ...Array.from({ length: n }, (_, i) => [`T${i}`, String(i)])]
+
+const keptIn = async (n: number) => count((await exported('Bảng', [{ id: 't', type: 'table', rows: monthRows(n) }])).xml, /<w:keepNext\/>/)
+
+test('no style or paragraph leaves its line height without a rule, which LibreOffice reads as a fixed height that crowds Vietnamese marks', async () => {
+  const { xml, styles } = await templated('Ghi nhớ', BODY, { layout: 'legal-memo', format: pageFormat(MEMO_FORMAT), guidelines: [], fields: {} })
+  const spacings = (xml + styles).match(/<w:spacing [^>]*w:line="[^>]*>/g) ?? []
+  assert.ok(spacings.length > 5)
+  assert.deepEqual(spacings.filter(s => !s.includes('w:lineRule="auto"')), [])
+})
+
+test('a short table stays on one page, and a long one may break after any row but its header', async () => {
+  assert.equal(await keptIn(3), 6)
+  assert.equal(await keptIn(40), 2)
+})
+
+test('a wide table keeps every number on one line and fills the page width', async () => {
+  const { xml } = await exported('Bảng', [{ id: 't', type: 'table', rows: [['Khu vực', 'Cửa hàng', 'Doanh thu (tỷ đồng)', 'Biên gộp', 'Hao hụt', 'Hao hụt (triệu đồng)', 'Ngày tồn kho', 'Nhân sự/ doanh thu', 'Nghỉ việc'], regionRow('Quận 1 - Quận 3'), regionRow('Bình Dương')] }])
+  const widths = [...xml.matchAll(/<w:gridCol w:w="(\d+)"/g)].map(m => Number(m[1]))
+  const total = widths.reduce((a, b) => a + b, 0)
+  assert.equal(widths.length, 9)
+  assert.ok(widths.every(w => w >= 700), String(widths))
+  assert.ok(total <= twips(160) && total > twips(160) - 10, String(total))
+})
+
+test('Vietnamese spacing: no space before punctuation or %, and a number never parts from its unit; code stays as typed', async () => {
+  const { xml } = await exported('Số liệu', [
+    { id: 'a', type: 'p', text: 'Đạt 431,1 triệu đồng , tăng 34 % .' },
+    { id: 'b', type: 'code', text: 'a , b % c' },
+    { id: 'c', type: 'p', text: 'Chạy a :b và .env' },
+  ])
+  assert.deepEqual(paragraphs(xml).map(textOf).filter(Boolean), ['Số liệu', 'Đạt 431,1\u00a0triệu đồng, tăng 34%.', 'a , b % c', 'Chạy a :b và .env'])
+})
+
 const pgMar = (xml: string) => Object.fromEntries([...(/<w:pgMar [^>]*>/.exec(xml)?.[0] ?? '').matchAll(/w:(\w+)="(\d+)"/g)].map(([, k, v]) => [k, Number(v)]))
 const allText = (xml: string) => [...xml.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g)].map(m => m[1]).join('')
 
@@ -205,7 +280,7 @@ test('a legal memo exports with its template’s page, font, header block and fi
 })
 
 test('a công văn exports with the Nghị định 30 header, a long date, the signature block and no page number on page one', async () => {
-  const { xml, parts } = await templated('Công văn gia hạn', [{ id: 'p', type: 'p', text: 'Công ty kính đề nghị Quý Sở xem xét.' }], {
+  const { xml, parts, styles } = await templated('Công văn gia hạn', [{ id: 'p', type: 'p', text: 'Công ty kính đề nghị Quý Sở xem xét.' }], {
     layout: 'cong-van', format: pageFormat(CONG_VAN_FORMAT), guidelines: [],
     fields: { org: 'Công ty Hưng Thịnh', number: '126/2026/CV-HT', place: 'Hà Nội', date: '16/12/2026', subject: 'V/v gia hạn', recipient: 'Sở Tài chính Hà Nội', signerTitle: 'Tổng Giám đốc', signer: 'Lê Nam', cc: 'Như trên;\nLưu: VT.' },
   })
@@ -215,6 +290,8 @@ test('a công văn exports with the Nghị định 30 header, a long date, the s
   for (const piece of ['CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM', 'Độc lập - Tự do - Hạnh phúc', 'Số: 126/2026/CV-HT', 'Hà Nội, ngày 16 tháng 12 năm 2026', 'Kính gửi: Sở Tài chính Hà Nội', 'Nơi nhận:', '- Lưu: VT.', 'Lê Nam']) assert.ok(text.includes(piece), piece)
   assert.match(xml, /<w:titlePg\/>/)
   assert.match(xml, /<w:ind w:firstLine="567"\/>/)
+  assert.match(styles, /<w:docDefaults>[\s\S]*?w:ascii="Times New Roman"[\s\S]*?<w:sz w:val="28"\/>[\s\S]*?<\/w:docDefaults>/)
+  assert.doesNotMatch(xml + styles, /Calibri|0E4A2E|EEF2EA/)
   assert.ok([...parts.keys()].some(k => /^word\/header\d*\.xml$/.test(k)))
 })
 

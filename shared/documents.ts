@@ -168,14 +168,17 @@ export type HouseLook = {
   paper: 'A4'
   width: 210
   height: 297
-  margins: { top: 25.4; bottom: 25.4; left: 25.4; right: 25.4; header: 12.7; footer: 12.7 }
-  font: 'Arial'
+  margins: { top: 25; bottom: 25; left: 25; right: 25; header: 12.7; footer: 12.7 }
+  font: 'Calibri'
+  headingColors: ['0E4A2E', '0E4A2E', '173117']
+  colors: { body: '2F2F31'; title: '173117'; caption: '5C5C5E'; rule: 'CCD3CE'; tableHead: { fill: 'EEF2EA'; text: '173117' }; link: '0E4A2E'; accent: '0E4A2E'; panel: 'F7F7F4' }
   size: 11
-  line: 1.15
-  after: 8
-  title: 21
-  headings: [16, 14, 12]
-  pageNumber: { place: 'footer'; firstPage: true; size: 9; color: '62666D' }
+  line: 1.2
+  after: 6
+  title: 26
+  headings: [18, 14, 12]
+  cover: { fromWords: 800; fromHeadings: 2 }
+  pageNumber: { place: 'footer'; firstPage: true; size: 9; color: '5C5C5E' }
 }
 
 type A4 = { paper: 'A4'; width: 210; height: 297 }
