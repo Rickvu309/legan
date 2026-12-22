@@ -17,7 +17,7 @@ const AGENTS = [{ id: 'claude', name: 'Claude Code', version: '2.1.400', model: 
 const REPOS = [{ key: REPO, name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [{ name: 'Tests', command: 'npm test' }] }]
 
 export const evidence = (more: Partial<WorkEvidence> = {}): WorkEvidence => ({
-  repository: REPO, base: 'a'.repeat(40), head: HEAD, branch: 'legan/wo-1-attempt-1', files: [{ path: 'src/nhắc việc.ts', change: 'added', added: 12, removed: 0 }], patch: null, patchTruncated: false,
+  repository: REPO, base: 'a'.repeat(40), head: HEAD, branch: 'legan/wo-1-attempt-1', files: [{ path: 'src/nhắc việc.ts', change: 'added', added: 12, removed: 0 }], patch: null, patchTruncated: false, redacted: false,
   checks: [{ name: 'Tests', command: 'npm test', status: 'passed', exitCode: 0, durationMs: 900, log: null }], ...more,
 })
 

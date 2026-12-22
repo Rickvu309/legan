@@ -198,7 +198,7 @@ test('after a failed delivery the next attempt keeps the accepted commit and may
   const kept = only(await s.desk.claim())
   assert.deepEqual([buildOf(kept).from, buildOf(kept).acceptUnchanged], [HEAD, true])
   assert.match(kept.prompt, /accepted them, but they could not be delivered/)
-  await s.desk.report(kept, [{ seq: 1, type: 'done', text: 'Nothing to change.', evidence: evidence() }])
+  await s.desk.report(kept, [{ seq: 1, type: 'done', text: 'Nothing to change.', evidence: evidence({ head: 'c'.repeat(40), unchanged: true }) }])
   assert.deepEqual([(await s.attempt(2)).state, (await s.attempt(2)).evidence?.unchanged, (await s.order()).stage], ['done', true, 'review'])
 
   await accept(2)
@@ -213,12 +213,12 @@ test('after a failed delivery the next attempt keeps the accepted commit and may
   assert.deepEqual((await s.press('four', { machine: laptop.machineId, account: laptop.account })).body.attempt.builtOn, { attempt: 2, how: 'summary' })
 })
 
-test('a build that reports the reviewed commit unchanged after changes were requested does not count as done', async () => {
+test('a build that reports nothing changed after changes were requested does not count as done', async () => {
   const s = await setupBuilds()
   await s.press('one')
   await s.desk.report(only(await s.desk.claim()), [{ seq: 1, type: 'done', text: 'Done', evidence: evidence() }])
   await s.inTx(tx => s.orders.record(tx, s.person.accountId, { review: review(s.id, `${s.id}:1`, 'Send only one.') }))
   await s.press('two')
-  await s.desk.report(only(await s.desk.claim()), [{ seq: 1, type: 'done', text: 'Done', evidence: evidence() }])
+  await s.desk.report(only(await s.desk.claim()), [{ seq: 1, type: 'done', text: 'Done', evidence: evidence({ unchanged: true }) }])
   assert.deepEqual([(await s.attempt(2)).state, (await s.attempt(2)).reason], ['failed', 'report_unreadable'])
 })
