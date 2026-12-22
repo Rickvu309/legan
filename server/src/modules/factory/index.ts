@@ -47,6 +47,7 @@ export const factory: Module<FactoryHandle> = {
       revisions,
       orders: createOrders({ platform, records, store, revisions }),
     }
+    context.runs.workGrants(context.machines.grants)
     const lanes = [createRequirements, createBlueprints, createWorkOrders, createAttempts, createReviews, createDeliveries].map(create => create(context))
     return {
       routes(app) {

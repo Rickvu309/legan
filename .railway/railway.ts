@@ -46,6 +46,7 @@ export default defineRailway(() => {
         'api/DECKS_WORKING',
         'api/DECKS_AWAKE',
         'api/DECK_MEMORY_MB',
+        'api/LEGAN_LOOPBACK_PROXIES',
       ],
     },
     resources: [db, files, api],

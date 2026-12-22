@@ -6,6 +6,7 @@ import { identity } from '../identity/index.ts'
 import { workspace, type WorkspaceRecord } from '../workspace/index.ts'
 import { createAccounts, type AccountNow } from './accounts.ts'
 import { targetFor, workTargets } from './availability.ts'
+import { createGrants, type Grants } from './grants.ts'
 import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
 import { isBehind, LATEST_RUNNER_VERSION } from './install.ts'
 import { COLLECTION, createMirror, SHOWN_FIELDS } from './mirror.ts'
@@ -56,6 +57,7 @@ export type MachinesHandle = {
   target(tx: Tx, accountId: AccountId, ask: TargetAsk): Promise<TargetAnswer>
   onChange(handler: ChangeHandler): void
   account(tx: Tx, owner: AccountId, id: string): Promise<AccountNow | null>
+  grants: Grants
   sweep(): Promise<number>
 }
 
@@ -99,7 +101,8 @@ export const machines: Module<MachinesHandle> = {
       computer: (accountId, machineId) => store.get(accountId, machineId),
     }
     const signIns = createAccounts(context)
-    const parts: Part[] = [signIns.part]
+    const permits = createGrants(context, signIns.now)
+    const parts: Part[] = [signIns.part, permits.part]
     const sweep = async () => (await mirror.sweep()) + (await signIns.sweep())
     const store = createStore(
       platform,
@@ -154,7 +157,7 @@ export const machines: Module<MachinesHandle> = {
 
     async function poll(c: Context<Env>) {
       const { machineId, accountId } = await requireMachine(c)
-      const body = pollBody.parse(await c.req.json())
+      const body = pollBody(platform.config.loopbackProxies).parse(await c.req.json())
       if (!(await store.heartbeat(machineId, body))) throw unauthorized()
       listen()
       const running = body.running.flatMap(id => parseId('run', id) ?? [])
@@ -201,6 +204,7 @@ export const machines: Module<MachinesHandle> = {
       get: (accountId, machineId) => store.get(accountId, machineId),
       createPairingCode: accountId => store.createPairingCode(accountId),
       account: signIns.now,
+      grants: permits.grants,
       sweep,
       setPaused: (accountId, machineId, paused) => store.setPaused(accountId, machineId, paused),
       mayClaim: (tx, machineId) => store.mayClaim(tx, machineId),
