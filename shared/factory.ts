@@ -23,13 +23,13 @@ type FactoryRecord = {
 export type Requirement = FactoryRecord & {
   criteria: Criterion[]
   revision: number | null
-  revisionHash: string | null
+  revisionMark: string | null
 }
 
 export type Blueprint = FactoryRecord & {
   requirements: string[]
   revision: number | null
-  revisionHash: string | null
+  revisionMark: string | null
   approved: ApprovedRevision | null
 }
 
@@ -41,14 +41,15 @@ export type SpecRevision = {
   project: string
   n: number
   title: string
-  body: Block[]
   criteria: Criterion[]
   requirements: SpecPin[]
-  hash: string
+  mark: string
   at: string
   by: string
   cause: 'approved' | 'pinned' | 'proposal'
 }
+
+export type SpecRevisionContent = SpecRevision & { body: Block[] }
 
 export type WorkOrderStage =
   | 'draft'
@@ -132,6 +133,7 @@ export type WorkSpec =
     order: string
     key: string
     attempt: number
+    title: string
     repository: string
     from: string | null
     account: string
@@ -148,21 +150,34 @@ export type WorkSpec =
     head: string
     title: string
     body: string
+    pullRequest: number | null
   }
 
-export type WorkProxy = { machine: string; address: string; grant: string; expiresAt: string }
+export type WorkProxy = { machine: string; address: string | null; grant: string }
 
 export type WorkFailure =
   | 'proxy_unreachable'
   | 'proxy_off'
   | 'grant_refused'
   | 'account_expired'
+  | 'account_signed_out'
   | 'account_changed'
   | 'account_disconnected'
   | 'machine_revoked'
   | 'machine_offline'
+  | 'machine_paused'
+  | 'machine_unsupported'
+  | 'runner_outdated'
+  | 'agent_missing'
+  | 'agent_outdated'
+  | 'proxy_version'
+  | 'proxy_busy'
+  | 'proxy_cut'
+  | 'tree_too_large'
   | 'repo_missing'
   | 'repo_unclean'
+  | 'repo_unsupported'
+  | 'timed_out'
   | 'sandbox_unavailable'
   | 'no_changes'
   | 'patch_refused'
@@ -170,6 +185,11 @@ export type WorkFailure =
   | 'gh_missing'
   | 'gh_signed_out'
   | 'pull_request_refused'
+  | 'pull_request_closed'
+  | 'branch_moved'
+  | 'commit_missing'
+  | 'not_github'
+  | 'github_unreachable'
 
 export type WorkAttempt = {
   id: string
@@ -180,7 +200,6 @@ export type WorkAttempt = {
   session: string
   state: RunState
   title: string
-  body: Block[]
   outOfScope: string
   criteria: Criterion[]
   pins: WorkPins
@@ -195,6 +214,8 @@ export type WorkAttempt = {
   startedAt: string
   endedAt: string | null
 }
+
+export type WorkAttemptContent = WorkAttempt & { body: Block[] }
 
 export type CriterionVerdict = { id: string; verdict: 'met' | 'unmet' | 'unclear'; note?: string }
 
@@ -292,7 +313,7 @@ export type AgentAccount = {
   plan: string | null
   label: string
   state: AgentAccountState
-  connectedAt: string
+  connectedAt: string | null
   checkedAt: string | null
   expiresAt: string | null
 }

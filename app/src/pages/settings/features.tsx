@@ -96,6 +96,15 @@ export const FEATURES: Record<FeatureId, Feature> = {
       ] },
     ],
   },
+  factory: {
+    title: 'Software factory', sub: 'Turn requirements into blueprints, work orders and pull requests, built on your own computers.',
+    open: { label: 'Open projects', to: '/projects' },
+    sections: [
+      { rows: [
+        { key: 'enabled', label: 'Enable the software factory', help: 'Show Requirements, Blueprints and Work orders on every project.', type: 'toggle', value: false },
+      ] },
+    ],
+  },
 }
 
 export function FeaturePage({ id }: { id: FeatureId }) {

@@ -1,0 +1,109 @@
+import { HttpError, newId, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
+import type { DataOf } from '../../../../shared/index.ts'
+import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
+
+export type DraftKind = 'requirement' | 'blueprint' | 'workOrder'
+export type DraftCollection = 'requirements' | 'blueprints' | 'workOrders'
+
+const KINDS = {
+  requirement: { collection: 'requirements', prefix: 'rqm', key: 'REQ' },
+  blueprint: { collection: 'blueprints', prefix: 'bpr', key: 'BP' },
+  workOrder: { collection: 'workOrders', prefix: 'wor', key: 'WO' },
+} as const
+
+export type CollectionOf<K extends DraftKind> = (typeof KINDS)[K]['collection']
+
+export type Draft<C extends DraftCollection> = { id: string; rev: number; data: DataOf<C> }
+
+type OwnFields = 'id' | 'key' | 'createdAt' | 'updatedAt'
+
+export type NewDraft<C extends DraftCollection> = Omit<DataOf<C>, OwnFields>
+
+export type FactoryStore = {
+  once<T>(accountId: AccountId, key: string, make: (tx: Tx) => Promise<T>): Promise<T>
+  requireProject(tx: Tx, accountId: AccountId, project: string): Promise<void>
+  create<K extends DraftKind>(tx: Tx, accountId: AccountId, kind: K, data: NewDraft<CollectionOf<K>>): Promise<Draft<CollectionOf<K>>>
+  read<C extends DraftCollection>(accountId: AccountId, collection: C, id: string, tx?: Tx): Promise<Draft<C> | null>
+  require<C extends DraftCollection>(accountId: AccountId, collection: C, id: string, tx?: Tx): Promise<Draft<C>>
+  patch<C extends DraftCollection>(tx: Tx, accountId: AccountId, collection: C, id: string, data: Partial<DataOf<C>>): Promise<Draft<C>>
+  put<C extends string>(tx: Tx, accountId: AccountId, collection: C, id: string, data: DataOf<C>): Promise<void>
+}
+
+export const ORIGIN = 'server:factory'
+
+export const notFound = (): HttpError => new HttpError(404, 'not_found', 'Nothing is here.')
+
+const live = <C extends DraftCollection>(record: WorkspaceRecord<C> | null): Draft<C> | null =>
+  record?.data && !record.deleted ? { id: record.id, rev: record.rev, data: record.data } : null
+
+const remembered = async <T>(q: Queryable, accountId: AccountId, key: string): Promise<{ response: T } | null> =>
+  (await q.query<{ response: T }>('select response from factory_requests where account_id = $1 and key = $2', [accountId, key])).rows[0] ?? null
+
+export function createStore(platform: Platform, records: WorkspaceHandle): FactoryStore {
+  const { db, clock } = platform
+
+  const write = async <C extends string>(tx: Tx, accountId: AccountId, collection: C, id: string, op: 'put' | 'patch', data: DataOf<C> | Partial<DataOf<C>>) => {
+    const [result] = await records.mutate<string>(accountId, ORIGIN, [{ mutationId: `factory:${newId('req', clock.now().getTime())}`, collection, id, op, data: data as Record<string, unknown> }], { tx })
+    if (result?.status === 'applied') return result.record as WorkspaceRecord<C>
+    if (result?.status === 'refused' && result.reason === 'too_large') throw new HttpError(413, 'too_large', 'This is too large to save. Split it in two.')
+    if (result?.status === 'refused' && (result.reason === 'not_found' || result.reason === 'deleted')) throw notFound()
+    throw new Error(`The factory could not write ${collection}: ${result?.status ?? 'no result'}`)
+  }
+
+  const store: FactoryStore = {
+    async once(accountId, key, make) {
+      const first = await remembered<Awaited<ReturnType<typeof make>>>(db, accountId, key)
+      if (first) return first.response
+      return db.tx(async tx => {
+        await tx.query(`select pg_advisory_xact_lock(hashtextextended('factory:' || $1, 0))`, [accountId])
+        const again = await remembered<Awaited<ReturnType<typeof make>>>(tx, accountId, key)
+        if (again) return again.response
+        const response = await make(tx)
+        await tx.query('insert into factory_requests (account_id, key, response, created_at) values ($1, $2, $3, $4)', [accountId, key, JSON.stringify(response), clock.now()])
+        return response
+      })
+    },
+
+    async requireProject(tx, accountId, project) {
+      const record = await records.get(accountId, 'projects', project, { tx })
+      if (!record?.data || record.deleted) throw new HttpError(404, 'project_not_found', 'This project was deleted or never existed.')
+    },
+
+    async create(tx, accountId, kind, data) {
+      const { collection, prefix, key } = KINDS[kind]
+      await store.requireProject(tx, accountId, data.project)
+      const { rows } = await tx.query<{ n: number }>(
+        `insert into factory_counters (account_id, kind, n) values ($1, $2, 1)
+         on conflict (account_id, kind) do update set n = factory_counters.n + 1 returning n`,
+        [accountId, kind],
+      )
+      const now = clock.now()
+      const id = newId(prefix, now.getTime())
+      const at = now.toISOString()
+      const record = await write(tx, accountId, collection, id, 'put', { ...data, id, key: `${key}-${rows[0]?.n ?? 1}`, createdAt: at, updatedAt: at } as unknown as DataOf<CollectionOf<typeof kind>>)
+      return { id, rev: record.rev, data: record.data } as unknown as Draft<CollectionOf<typeof kind>>
+    },
+
+    async read(accountId, collection, id, tx) {
+      return live(await records.get(accountId, collection, id, tx ? { tx } : {}))
+    },
+
+    async require(accountId, collection, id, tx) {
+      const draft = await store.read(accountId, collection, id, tx)
+      if (!draft) throw notFound()
+      return draft
+    },
+
+    async patch(tx, accountId, collection, id, data) {
+      const record = await write(tx, accountId, collection, id, 'patch', data)
+      const draft = live(record)
+      if (!draft) throw notFound()
+      return draft
+    },
+
+    async put(tx, accountId, collection, id, data) {
+      await write(tx, accountId, collection, id, 'put', data)
+    },
+  }
+  return store
+}
