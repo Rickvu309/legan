@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { hostname, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { addRun, applyEvent, createSession, responseOf, sessionState } from '../src/lib/agent/agentSession.ts'
@@ -221,7 +221,7 @@ test('the worker runs a task, streams its events, serves its files and stops a r
     defaultAgent: 'codex',
     worker: 'dev',
   })
-  assert.equal(computer.name, hostname())
+  assert.equal(computer.name, 'Office desktop')
   assert.equal((await post('/runs', { taskId: '../escape', prompt: 'x' })).status, 400)
   assert.equal((await post('/runs', { taskId: 'task-a', prompt: 'x', agent: 'toString' })).status, 400)
   assert.equal((await fetch(base + '/probe', { headers: { origin: 'https://evil.example' } })).status, 403)

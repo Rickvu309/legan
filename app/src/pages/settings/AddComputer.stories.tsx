@@ -33,7 +33,7 @@ const ready: ComputerAgent[] = [
 ]
 const STUDIO: Computer = { id: 'mach_studio', name: 'Studio Mac', os: 'macOS 15.2', status: 'online', lastSeenAt: seen, agents: ready, runnerVersion: '0.2.0', updateAvailable: false }
 const THINKPAD: Computer = { id: 'mach_thinkpad', name: 'ThinkPad', os: 'Ubuntu 24.04', status: 'offline', lastSeenAt: seen, agents: ready, runnerVersion: '0.2.0', updateAvailable: false }
-const UBUNTU: Computer = { id: 'mach_ubuntu', name: 'ubuntu-2404-110', os: 'Ubuntu 24.04', status: 'online', lastSeenAt: seen, runnerVersion: '0.2.0', updateAvailable: false, agents: ready }
+const UBUNTU: Computer = { id: 'mach_ubuntu', name: 'Office desktop', os: 'Ubuntu 24.04', status: 'online', lastSeenAt: seen, runnerVersion: '0.2.0', updateAvailable: false, agents: ready }
 const CHECKING: Computer = { ...UBUNTU, status: 'offline', lastSeenAt: null, agents: [], runnerVersion: null }
 const SIGNED_OUT: Computer = { ...UBUNTU, agents: [ready[0]!, { ...ready[1]!, problem: 'signed_out' }] }
 const MISSING: Computer = { ...UBUNTU, agents: [ready[0]!] }
@@ -139,7 +139,7 @@ export const AddComputerChecking: Story = {
   decorators: [opened(CHECKING), ...pairing(), onMac],
   play: async () => {
     const { dialog } = await openDialog()
-    await waitFor(() => expect(dialog.getByText('ubuntu-2404-110')).toBeVisible())
+    await waitFor(() => expect(dialog.getByText('Office desktop')).toBeVisible())
     await waitFor(() => expect(dialog.getByText('Connected')).toBeVisible())
     await waitFor(() => expect(dialog.getByText('Checking Claude Code and Codex on that computer…')).toBeVisible())
     await expect(dialog.queryByText('Waiting for your computer…')).toBeNull()
@@ -179,7 +179,7 @@ export const AddComputerReady: Story = {
     await expect(dialog.queryByText(/Expires in/)).toBeNull()
     await expect(dialog.queryByText(UPDATES)).toBeNull()
     const edge = (el: HTMLElement) => Math.round(el.getBoundingClientRect().left)
-    await expect(edge(dialog.getByText('Claude Code is ready.'))).toBe(edge(dialog.getByText('ubuntu-2404-110')))
+    await expect(edge(dialog.getByText('Claude Code is ready.'))).toBe(edge(dialog.getByText('Office desktop')))
     await expect(getState().computer.machine).toBe('mach_ubuntu')
   },
 }
