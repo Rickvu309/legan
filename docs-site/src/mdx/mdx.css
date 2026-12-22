@@ -40,6 +40,7 @@
 .mdx-code .cblock-lang { order: -1; padding: 1px 6px; border-radius: 4px; background: var(--row-highlight); color: var(--muted); font: var(--weight-medium) var(--text-2xs)/14px var(--font-sans); letter-spacing: .01em; }
 .mdx-code .cblock-pre { padding: 12px 0; font: 400 13px/1.65 var(--font-mono); }
 .mdx-code .cblock-pre:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 0 0 10px 10px; }
+.mdx-code:not(.has-head) .cblock-pre:focus-visible { border-radius: 10px; }
 .mdx-code .cblock-line { padding: 0 16px; border-left: 2px solid transparent; }
 .mdx-code .cblock-line.is-highlighted { background: var(--code-highlight); border-left-color: var(--code-highlight-edge); }
 .mdx-code .btn.cblock-copy { top: 6px; right: 6px; }

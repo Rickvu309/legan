@@ -175,7 +175,7 @@ function Pre({ children, 'data-language': language, 'data-label': label, 'data-f
       <Button type="button" kind="ghost" size="sm" icon="copy" className="cblock-copy" aria-label="Copy code">
         <span aria-live="polite">Copy</span>
       </Button>
-      <pre className="cblock-pre" tabIndex={0}>
+      <pre className="cblock-pre" tabIndex={0} role="group" aria-label={['Code', label, filename].filter(Boolean).join(', ')}>
         <code className="cblock-code">{lines}</code>
       </pre>
     </figure>
@@ -184,7 +184,7 @@ function Pre({ children, 'data-language': language, 'data-label': label, 'data-f
 
 function Table({ children }: { children?: ReactNode }) {
   return (
-    <div className="mdx-table" role="region" aria-label="Table" tabIndex={0}>
+    <div className="mdx-table" role="group" aria-label="Table" tabIndex={0}>
       <table>{children}</table>
     </div>
   )
