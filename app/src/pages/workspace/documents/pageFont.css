@@ -1,0 +1,28 @@
+@font-face {
+  font-family: "Legan Page";
+  src: url("./fonts/LeganPage-Regular.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+}
+@font-face {
+  font-family: "Legan Page";
+  src: url("./fonts/LeganPage-Bold.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 700;
+  font-display: block;
+}
+@font-face {
+  font-family: "Legan Page";
+  src: url("./fonts/LeganPage-Italic.woff2") format("woff2");
+  font-style: italic;
+  font-weight: 400;
+  font-display: block;
+}
+@font-face {
+  font-family: "Legan Page";
+  src: url("./fonts/LeganPage-BoldItalic.woff2") format("woff2");
+  font-style: italic;
+  font-weight: 700;
+  font-display: block;
+}
