@@ -147,7 +147,7 @@ export const IssueFromChannels: Story = {
     expect(within(created).getByText('Ana Ruiz')).toBeInTheDocument()
     expect(within(created).getByText('launch-notes.pdf')).toBeInTheDocument()
 
-    const docLink = (await screen.findAllByRole('button', { name: new RegExp('^' + TITLE) })).find(button => button.closest('li.ses-card'))
+    const docLink = (await screen.findAllByRole('article', { name: new RegExp('^' + TITLE) })).find(item => item.closest('li.ses-card'))
     const card = docLink!.closest<HTMLElement>('li.ses-card')!
     expect(within(card).getByText(/The brief is ready/)).toBeInTheDocument()
     expect(within(card).getByText(/Added a/)).toBeInTheDocument()
@@ -214,7 +214,7 @@ const REPORTED_HAIKU = 'claude-haiku-4-5-20251001'
 type RunEnd = { state: RunState; last: Pick<SessionActivity, 'type' | 'body' | 'signal' | 'title'> | null }
 const RUN_ENDS = {
   running: { state: 'running', last: null },
-  waiting_input: { state: 'waiting_input', last: { type: 'elicitation', body: 'Which date should the launch email use?' } },
+  waiting_input: { state: 'waiting_input', last: { type: 'elicitation', body: 'Which date should the alert email use?' } },
   stopped: { state: 'stopped', last: { type: 'response', signal: 'stop', body: 'You stopped this run.' } },
   failed: { state: 'failed', last: { type: 'error', title: 'Legan couldn’t finish', body: 'The agent exited.' } },
   lost: { state: 'lost', last: null },
@@ -224,11 +224,11 @@ const serverSends = (state: RunEndState, startedAt: string) => {
   const { last }: RunEnd = RUN_ENDS[state]
   const run: SessionRun = { id: 'run-story-haiku', state, agent: 'claude', model: REPORTED_HAIKU, startedAt, ...(state !== 'running' && { endedAt: startedAt }) }
   const activities: SessionActivity[] = [
-    { id: 'run-story-haiku-ask', runId: run.id, at: startedAt, type: 'prompt', body: 'Draft the launch email.' },
+    { id: 'run-story-haiku-ask', runId: run.id, at: startedAt, type: 'prompt', body: 'Draft the alert email.' },
     ...(last ? [{ id: 'run-story-haiku-end', runId: run.id, at: startedAt, ...last }] : []),
   ]
   update(s => ({ agentSessions: [
-    { id: 'ses-story-haiku', issue: 'ADV-1', title: 'Draft the launch email', agent: 'claude', createdAt: startedAt, sessionId: null, plan: null, runs: [run], activities } as AgentSession,
+    { id: 'ses-story-haiku', issue: 'ADV-1', title: 'Draft the alert email', agent: 'claude', createdAt: startedAt, sessionId: null, plan: null, runs: [run], activities } as AgentSession,
     ...s.agentSessions.filter(x => x.id !== 'ses-story-haiku'),
   ] }))
 }

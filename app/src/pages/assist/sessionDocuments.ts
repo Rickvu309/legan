@@ -1,5 +1,6 @@
 import { useRef } from 'react'
 import { useStore } from '../../lib/store.ts'
+import { readableDocuments } from './access.ts'
 import type { Doc } from '../../../../shared/index.ts'
 
 type SessionDocs = { documents?: readonly string[] | undefined; document?: string | null | undefined }
@@ -121,7 +122,7 @@ const sameDocs = (a: readonly ShownDoc[], b: readonly ShownDoc[]): boolean => a.
 export function useSessionDocuments(session: SessionDocs | null | undefined): Doc[] {
   const last = useRef<Doc[]>([])
   return useStore(s => {
-    const next = sessionDocuments(session, s.documents)
+    const next = readableDocuments(sessionDocuments(session, s.documents), s.session.me)
     if (sameDocs(next, last.current)) return last.current
     last.current = next
     return next

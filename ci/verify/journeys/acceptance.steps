@@ -68,11 +68,11 @@ wait run settled done
 server new documents has Summary
 {real} server new documents has 420
 {real} server new documents has March
-find button ~Created Version 1
+find article ~Document Created Version 1
 shot c-report-card
 note VII.d: open the report, edit it by hand, ask Legan to edit, restore the hand-edited version, export Word
 note The report and deck edits ask for a "Monday checklist" title because a real first draft can already hold any usual heading such as "Next steps", and restore is only checked if the added title is new
-click button ~Created Version 1
+in article ~Document Created Version 1: click button ~Open
 url /document/
 drawn
 see Summary
@@ -131,9 +131,9 @@ click menuitemradio Claude Haiku
 find button Build model: Claude Haiku
 click button Build
 wait run settled done
-find button ~Deck Created Version 1
+find article ~Deck Created Version 1
 shot e-deck-card
-click button ~Deck Created Version 1
+in article ~Deck Created Version 1: click button ~Open
 url /document/
 drawn
 find option ~Slide 2,

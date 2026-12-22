@@ -19,7 +19,7 @@ type Story = StoryObj
 const PAGE = 'outline-page'
 const PANE = 'outline-pane'
 const PAGE_HEADINGS = ['Where the kiosk stands', 'What changed in December', 'What the regulars told us']
-const PANE_HEADINGS = ['Launch dates', 'Who signs off', 'Open risks']
+const PANE_HEADINGS = ['Filing dates', 'Who signs off', 'Open risks']
 const LINE = 'Morning sales held at 410 cups a day through November, with the queue peaking at 7:40 on most weekdays.'
 
 function addDocument(id: string, title: string, headings: string[]) {
@@ -44,7 +44,7 @@ function PageAndPane() {
   useState(() => {
     reset()
     update(s => ({ session: { ...s.session, signedIn: true } }))
-    addDocument(PANE, 'Launch plan', PANE_HEADINGS)
+    addDocument(PANE, 'Filing plan', PANE_HEADINGS)
     addDocument(PAGE, 'Riverside kiosk field notes', PAGE_HEADINGS)
   })
   return (

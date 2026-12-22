@@ -127,14 +127,14 @@ const ms = (text: string) => parseFloat(text) * (text.endsWith('ms') ? 1 : 1000)
 export const WorkReorderGlides: Story = {
   ...page('/workbench/email', {
     setup: () => update(s => ({
-      projects: [...s.projects, project({ id: 'launch-notes', name: 'Launch notes', team: 'mkt', status: 'active' })],
+      projects: [...s.projects, project({ id: 'launch-notes', name: 'Client notes', team: 'mkt', status: 'active' })],
       agentSessions: s.agentSessions.map(x => x.id === 'brief' ? { ...x, project: 'launch-notes' } : x),
     })),
   }),
   name: 'Work, a group that moves to the top glides there',
   play: async ({ canvasElement }) => {
     const nav = await sidebar(canvasElement)
-    const notes = await nav.findByRole('group', { name: 'Launch notes' })
+    const notes = await nav.findByRole('group', { name: 'Client notes' })
     await expect(nav.getAllByRole('group')[0]).not.toBe(notes)
     const row = within(notes).getByRole('link', { name: /^Tighten the tax alert brief/ }).closest<HTMLElement>('.wsess-item')!
     const calls: Call[] = []
@@ -218,7 +218,7 @@ const endedAs = (id: string, title: string, change: (run: SessionRun, ask: Sessi
   return { ...email, id, title, parent: null, project: null, doneAt: null, pinned: false, ...change(run, ask) }
 }
 const BROKEN: [string, string, Parameters<typeof endedAs>[2]][] = [
-  ['ended-failed', 'Rebuild the settings page', (run, ask) => ({ runs: [run], activities: [ask, { id: 'f-end', runId: run.id, at: run.endedAt!, type: 'error', body: 'The settings page could not be built.' }] })],
+  ['ended-failed', 'Rebuild the fee model', (run, ask) => ({ runs: [run], activities: [ask, { id: 'f-end', runId: run.id, at: run.endedAt!, type: 'error', body: 'The land certificate could not be read.' }] })],
   ['ended-lost', 'Sort the vendor invoices', (run, ask) => ({ runs: [{ ...run, state: 'lost' }], activities: [ask] })],
   ['ended-cut', 'Check the renewal dates', (run, ask) => ({ runs: [{ ...run, interrupted: true }], activities: [ask, { id: 'c-end', runId: run.id, at: run.endedAt!, type: 'response', body: 'Part of it.', signal: 'stop' }] })],
 ]
@@ -253,14 +253,14 @@ export const WorkEndedRunsShowEndedMarks: Story = {
   play: async ({ canvasElement }) => {
     const nav = await sidebar(canvasElement)
     const markOf = async (title: string) => (await nav.findByRole('link', { name: new RegExp('^' + title) })).closest('.wsess-item')!.querySelector('.wsess-item-lead')!.firstElementChild!
-    const ended = { 'Rebuild the settings page': 'wsess-dot is-failed', 'Sort the vendor invoices': 'wsess-dot is-failed', 'Check the renewal dates': 'wsess-item-kind' }
+    const ended = { 'Rebuild the fee model': 'wsess-dot is-failed', 'Sort the vendor invoices': 'wsess-dot is-failed', 'Check the renewal dates': 'wsess-item-kind' }
     for (const [title, mark] of Object.entries(ended)) {
       const shown = await markOf(title)
       await expect(shown.getAttribute('class')!.replace(' fade-in', '')).toBe(mark)
       await expect(shown.getAnimations({ subtree: true })).toEqual([])
     }
     await expect(nav.getByRole('link', { name: /^Sort the vendor invoices/ })).toHaveAccessibleName(/Lost contact/)
-    await expect(nav.getByRole('link', { name: /^Rebuild the settings page/ })).toHaveAccessibleName(/Failed/)
+    await expect(nav.getByRole('link', { name: /^Rebuild the fee model/ })).toHaveAccessibleName(/Failed/)
     await expect(canvasElement.querySelector('.wsess-lost')).toBeNull()
     await expect((await markOf('Check the 248 active recipients')).getAttribute('class')).toMatch(/wsess-spinner/)
   },
@@ -452,18 +452,14 @@ const noChats = () => update({ agentSessions: [], runs: [] })
 
 export const WorkSidebarEmpty: Story = { ...page('/workbench', { setup: noChats }), name: 'Work sidebar empty' }
 
-export const WorkSidebarEmptyOffersNewChat: Story = {
+export const WorkSidebarEmptySaysWhatComes: Story = {
   ...page('/workbench/gone', { setup: noChats }),
-  name: 'Work, an empty sidebar says what comes and offers New chat; find and archive keep their words',
+  name: 'Work, an empty sidebar says what comes, with no second New chat button; find and archive keep their words',
   play: async ({ canvasElement }) => {
     const nav = await sidebar(canvasElement)
     await expect(await nav.findByText('No chats yet')).toBeVisible()
     await expect(nav.getByText('Chats you start with Legan show up here.')).toBeVisible()
-    const start = nav.getByRole('button', { name: 'New chat' })
-    await expect(getRoute().path).not.toBe('/workbench')
-    await userEvent.click(start)
-    await waitFor(() => expect(getRoute().path).toBe('/workbench'))
-    await waitFor(() => expect(canvasElement.querySelector('.composer-input')).toHaveFocus())
+    await expect(nav.queryByRole('button', { name: 'New chat' })).toBeNull()
     const head = within(canvasElement.querySelector<HTMLElement>('.as-work-head')!)
     await userEvent.click(head.getByRole('button', { name: /^Find chat/ }))
     await userEvent.type(head.getByRole('textbox', { name: 'Find chat' }), 'brief')
@@ -475,18 +471,6 @@ export const WorkSidebarEmptyOffersNewChat: Story = {
     const archive = within(await within(canvasElement).findByRole('navigation', { name: 'Archive' }))
     await expect(archive.getByText('Nothing archived')).toBeVisible()
     await expect(archive.queryByRole('button', { name: 'New chat' })).toBeNull()
-  },
-}
-
-export const WorkSidebarEmptyNewChatAtHome: Story = {
-  ...page('/workbench', { setup: noChats }),
-  name: 'Work, New chat in an empty sidebar on Work home puts the cursor in the composer',
-  play: async ({ canvasElement }) => {
-    const nav = await sidebar(canvasElement)
-    const start = await nav.findByRole('button', { name: 'New chat' })
-    await userEvent.click(start)
-    await expect(getRoute().path).toBe('/workbench')
-    await waitFor(() => expect(canvasElement.querySelector('.composer-input')).toHaveFocus())
   },
 }
 

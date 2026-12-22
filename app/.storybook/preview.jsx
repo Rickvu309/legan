@@ -7,9 +7,10 @@ import { CURRENT_STORY_WAS_SET, GLOBALS_UPDATED, SET_GLOBALS } from 'storybook/i
 import './preview.css'
 import { DesignSystemProvider, OverlayHost } from '../src/design-system'
 import { PartDocs } from './PartDocs.jsx'
+import { demo as rows } from '../src/data/demo.ts'
 import { seed } from '../src/data/seed.ts'
 
-const demo = seed()
+const demo = { ...seed(), ...rows.seeded.data() }
 const themes = { light: create(settings.light), dark: create(settings.dark) }
 
 if (window.frameElement?.id === 'storybook-preview-iframe') {

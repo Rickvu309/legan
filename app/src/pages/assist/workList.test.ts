@@ -3,7 +3,7 @@ import test from 'node:test'
 import { addActivity, addRun, applyEvent, createSession, isUnread } from '../../lib/agent/agentSession.ts'
 import { MARK, chatCount, holdOrder, projectLabel, projectNames, sessionName, visibleIds, workList } from './workList.ts'
 import { withQuote } from './quote.ts'
-import { data } from './data.ts'
+import { data } from './demo.ts'
 import type { AgentSession, SessionActivity, SessionRun } from '../../../../shared/index.ts'
 
 const NOW = '2026-12-16T09:00:00.000Z'

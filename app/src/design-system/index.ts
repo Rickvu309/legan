@@ -39,6 +39,9 @@ export { Composer } from './components/forms/Composer/Composer.tsx'
 
 export { Tabs } from './components/navigation/Tabs/Tabs.tsx'
 export { SegmentedControl } from './components/navigation/SegmentedControl/SegmentedControl.tsx'
+export { PageOutline } from './components/navigation/PageOutline/PageOutline.tsx'
+export { PagerLinks } from './components/navigation/PagerLinks/PagerLinks.tsx'
+export { Cards, Card } from './components/navigation/Cards/Cards.tsx'
 
 export { Kbd } from './components/data-display/Kbd/Kbd.tsx'
 export { Chip, LabelChip } from './components/data-display/Chip/Chip.tsx'
@@ -53,6 +56,7 @@ export { RelationChip, RELATION_TYPES } from './components/data-display/Relation
 export { MentionChip } from './components/data-display/MentionChip/MentionChip.tsx'
 export { ResourceLink } from './components/data-display/ResourceLink/ResourceLink.tsx'
 export { CodeBlock, InlineCode } from './components/data-display/CodeBlock/CodeBlock.tsx'
+export { Steps, Step } from './components/data-display/Steps/Steps.tsx'
 
 export { Collapse } from './components/disclosure/Collapse/Collapse.tsx'
 export { EmptyState, EmptyChord } from './components/feedback/EmptyState/EmptyState.tsx'
