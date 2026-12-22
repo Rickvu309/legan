@@ -15,7 +15,7 @@ import { todayISO } from '../../lib/issueFields.ts'
 import { PickButton } from './kit/pick.tsx'
 import { DescriptionEditor, Editable, IconTile, InspectorCard, LatestCard, MoreButton, PropRow } from './DetailParts.tsx'
 import { UpdatesTab } from './Updates.tsx'
-import { ProjectResources } from './ProjectResources.tsx'
+import { ProjectEngagement } from './ProjectEngagement.tsx'
 import './ProjectPage.css'
 import { useProjectIssues } from './ProjectIssues.tsx'
 import { deleteProject, projectMoreMenu, projectPickers, setProject, teamIcon, toggleFavorite, toggleSubscribed } from './projectActions.tsx'
@@ -352,7 +352,7 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
       <Editable className="ws-psub type-reading" value={p.summary || ''} label="Summary" placeholder="Add a short summary…" onChange={v => set({ summary: v })} />
       {shown !== 'details' && chips}
 
-      <ProjectResources p={p} who={who} set={set} />
+      <ProjectEngagement p={p} who={who} set={set} />
 
       {latest
         ? <div className="ws-pupdate"><LatestCard u={latest} onOpen={() => go('activity')} /></div>
