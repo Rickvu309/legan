@@ -5,9 +5,10 @@ import { tmpdir } from 'node:os'
 import { basename, delimiter, extname, join, resolve, sep } from 'node:path'
 import { waitForPreview } from '../../app/scripts/story-probe.mjs'
 import { openBrowser } from '../verify/core/browser.mjs'
-import { BOX, layout, measureScript, notesOf, svgOf, widthOfFrom, widthsFor } from '../verify/core/annotate.mjs'
-import { busyBoxes, compare, decode, describeDifference } from './png.mjs'
+import { BOX } from '../verify/core/annotate.mjs'
+import { areaText, busyBoxes, compare, decode, describeDifference } from './png.mjs'
 import { lineOf } from './body.mjs'
+import { SHEET, sheetPlan, sheetHtml } from './sheet.mjs'
 import { AREA, HEIGHT, labelOf, shotName, slugOf } from './targets.mjs'
 
 const SCALE = 2
@@ -103,6 +104,7 @@ async function shootPages(targets, sides, out) {
     for (const { target, at } of targets) {
       const slug = slugOf(target, at)
       const files = {}
+      const found = {}
       for (const side of ['before', 'after']) {
         files[side] = join(out, `${side}-${slug}.png`)
         try {
@@ -111,11 +113,17 @@ async function shootPages(targets, sides, out) {
         } catch (error) {
           files[side] = null
           files[`${side}Error`] = error.message.split('\n')[0]
+          continue
+        }
+        try {
+          found[side] = await controlBoxes(page, target)
+        } catch (error) {
+          files.markedError = error.message.split('\n')[0]
         }
       }
-      if (files.after) {
+      if (files.after && !files.markedError) {
         try {
-          const controls = await findControls(page, target)
+          const controls = controlsOf(target, found)
           if (controls.length) files.controls = controls
         } catch (error) {
           files.markedError = error.message.split('\n')[0]
@@ -169,79 +177,115 @@ async function shootDrives(targets, base, out) {
 }
 
 const MIN_AREA = 16
+const SIDES = { before: { label: 'BEFORE (main)', missing: 'not on main' }, after: { label: 'AFTER (this PR)', missing: 'gone in this PR' } }
 
 export const markedName = after => `${basename(after, extname(after))}-marked.png`
 
-export function areaItems(areas, scale, marks = []) {
-  const notes = marks.filter(mark => mark.role === AREA)
-  const stray = notes.find(mark => Number(mark.name) > areas.length)
-  if (stray) throw new Error(`mark area ${stray.name} = ${stray.note}: the pair has ${areas.length} changed area${areas.length === 1 ? '' : 's'}, numbered in its line`)
-  return areas.map((area, i) => {
-    const width = (area.right - area.left + 1) / scale
-    const height = (area.bottom - area.top + 1) / scale
-    const shown = { width: Math.max(width, MIN_AREA), height: Math.max(height, MIN_AREA) }
-    const box = { x: area.left / scale - (shown.width - width) / 2, y: area.top / scale - (shown.height - height) / 2, ...shown }
-    const note = notes.find(mark => Number(mark.name) === i + 1)?.note ?? `Changed, ${area.right - area.left + 1}x${area.bottom - area.top + 1} picture px`
-    return { kind: 'mark', box, target: { role: AREA, name: String(i + 1) }, note }
+const controlName = mark => `${mark.role} named "${mark.name.replace(/^~/, '').trim()}"`
+
+export async function controlBoxes(page, target) {
+  const boxes = []
+  for (const mark of (target.marks ?? []).filter(mark => mark.role !== AREA)) {
+    const [node] = await page.nodesNamed(mark.role, mark.name)
+    const box = node ? await page.onNode(node.backendDOMNodeId, BOX) : null
+    const inside = box && box.x + box.width > 0 && box.y + box.height > 0 && box.x < target.width && box.y < HEIGHT
+    boxes.push(inside ? box : null)
+  }
+  return boxes
+}
+
+export function controlsOf(target, found) {
+  return (target.marks ?? []).filter(mark => mark.role !== AREA).map((mark, at) => {
+    const boxes = [found.before?.[at] ?? null, found.after?.[at] ?? null]
+    if (!boxes.some(Boolean)) throw new Error(`mark ${mark.role} ${mark.name}: neither picture shows a ${controlName(mark)} inside the ${target.width}x${HEIGHT} window`)
+    return { role: mark.role, name: mark.name, boxes }
   })
 }
 
-export async function findControls(page, target) {
-  const found = []
-  for (const mark of (target.marks ?? []).filter(mark => mark.role !== AREA)) {
-    const [node] = await page.nodesNamed(mark.role, mark.name)
-    if (!node) throw new Error(`mark ${mark.role} ${mark.name}: the after picture shows no ${mark.role} named "${mark.name.replace(/^~/, '').trim()}"`)
-    const box = await page.onNode(node.backendDOMNodeId, BOX)
-    if (box.x + box.width <= 0 || box.y + box.height <= 0 || box.x >= target.width || box.y >= HEIGHT) throw new Error(`mark ${mark.role} ${mark.name}: it is outside the ${target.width}x${HEIGHT} window the after picture shows`)
-    found.push({ kind: 'mark', box, target: { role: mark.role, name: mark.name }, note: mark.note })
-  }
-  return found
+export function areaBox(area, scale) {
+  const width = (area.right - area.left + 1) / scale
+  const height = (area.bottom - area.top + 1) / scale
+  const shown = { width: Math.max(width, MIN_AREA), height: Math.max(height, MIN_AREA) }
+  return { x: area.left / scale - (shown.width - width) / 2, y: area.top / scale - (shown.height - height) / 2, ...shown }
+}
+
+export function unnoted(pair) {
+  const areas = pair.areas ?? []
+  const listed = areas.length ? ` The run numbers ${areas.length === 1 ? 'one changed area' : `${areas.length} changed areas`}, in picture pixels: ${areas.map((area, i) => `${i + 1}. ${areaText(area)}`).join('; ')}.` : ''
+  return `no --mark says what changed, and each number on the annotated picture needs your note.${listed} Add --mark 'area <n> = <what changed there>' for each area to show, or --mark '<role> <name> = <note>' for a control, after the target.`
+}
+
+export function calloutsOf(pair, scale) {
+  const areas = pair.areas ?? []
+  const callouts = (pair.marks ?? []).map(mark => {
+    if (mark.role === AREA) {
+      const area = areas[Number(mark.name) - 1]
+      if (!area) throw new Error(`mark area ${mark.name} = ${mark.note}: the pair has ${areas.length} changed area${areas.length === 1 ? '' : 's'}, numbered in its line`)
+      const box = areaBox(area, scale)
+      return { note: mark.note, boxes: pair.before ? [box, box] : [box] }
+    }
+    const control = (pair.controls ?? []).find(found => found.role === mark.role && found.name === mark.name)
+    if (!control) throw new Error(`mark ${mark.role} ${mark.name}: neither picture shows a ${controlName(mark)}`)
+    return { note: mark.note, boxes: pair.before ? control.boxes : control.boxes.slice(1) }
+  })
+  if (!callouts.length) throw new Error(unnoted(pair))
+  return callouts
 }
 
 export function scaleOf(picture) {
   return picture.width % SCALE || picture.height % SCALE ? 1 : SCALE
 }
 
-export async function markPicture(page, after, items, file) {
-  const png = readFileSync(after)
-  const picture = decode(png)
-  const scale = scaleOf(picture)
-  const viewport = { width: picture.width / scale, height: picture.height / scale }
-  await page.cdp.send('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: scale, mobile: false })
+export function cardOf(pair, out) {
+  const files = [pair.before, pair.after].filter(Boolean).map(file => readFileSync(resolve(out, file)))
+  const pictures = files.map(decode)
+  const scale = scaleOf(pictures.at(-1))
+  const viewport = { width: pictures.at(-1).width / scale, height: pictures.at(-1).height / scale }
+  const callouts = calloutsOf(pair, scale)
+  const sides = (pair.before ? ['before', 'after'] : ['after']).map((side, at) => ({ ...SIDES[side], src: `data:image/png;base64,${files[at].toString('base64')}` }))
+  const obstacles = pictures.map(picture => busyBoxes(picture).map(box => ({ x: box.x / scale, y: box.y / scale, width: box.width / scale, height: box.height / scale })))
+  const plan = sheetPlan({ viewport, sides, callouts, obstacles })
+  return { title: pair.label, badge: pair.before ? null : 'No picture on main', reason: pair.before ? null : pair.beforeError ?? null, sides, callouts, plan }
+}
+
+export async function drawSheet(page, card, file) {
+  const metrics = height => page.cdp.send('Emulation.setDeviceMetricsOverride', { width: SHEET.width, height, deviceScaleFactor: SCALE, mobile: false })
+  await metrics(1000)
   await page.go('about:blank')
-  const notes = items.map(item => item.note)
-  const { words } = widthsFor(notes, [])
-  const widths = await page.js(measureScript([...words, ' ']))
-  const obstacles = busyBoxes(picture).map(b => ({ x: b.x / scale, y: b.y / scale, width: b.width / scale, height: b.height / scale }))
-  const plan = layout({ viewport, obstacles, items, widthOf: widthOfFrom(widthsFor(notes, widths)) })
-  const html = `<!doctype html><html><body style="margin:0;overflow:hidden"><img alt="" src="data:image/png;base64,${png.toString('base64')}" style="display:block;width:${viewport.width}px;height:${viewport.height}px">${svgOf(plan, viewport)}</body></html>`
-  await page.js(`document.open(); document.write(${JSON.stringify(html)}); document.close(); true`)
-  await page.js('new Promise(ok => { const img = document.images[0]; if (img.complete) ok(true); else img.onload = () => ok(true) }).then(() => document.fonts.ready).then(() => true)')
+  await page.js(`document.open(); document.write(${JSON.stringify(sheetHtml(card))}); document.close(); true`)
+  const height = await page.js('Promise.all([...document.images].map(img => img.decode())).then(() => document.fonts.ready).then(() => Math.ceil(document.querySelector("main").getBoundingClientRect().height))')
+  await metrics(height)
   await page.screenshot(file)
-  return plan
 }
 
 export const markable = pair => Boolean(pair.after && !pair.markedError && (pair.areas?.length || (!pair.before && pair.controls?.length)))
 
-export const MARKING = { label: 'node ci/proof.mjs', reason: 'draws the marked copy of pictures that exist only on this machine' }
+export const MARKING = { label: 'node ci/proof.mjs', reason: 'draws the annotated before and after of pictures that exist only on this machine' }
 
-export async function markAll(pairs, out, { open = () => openBrowser({ width: 1440, height: HEIGHT, scale: SCALE, slot: MARKING }), draw = markPicture } = {}) {
+export async function markAll(pairs, out, { open = () => openBrowser({ width: SHEET.width, height: 1000, scale: SCALE, slot: MARKING }), draw = drawSheet } = {}) {
+  const cards = pairs.map(pair => {
+    try {
+      return cardOf(pair, out)
+    } catch (error) {
+      pair.markedError = error.message.split('\n')[0]
+      return null
+    }
+  })
+  if (!cards.some(Boolean)) return pairs
   let page
   try {
     page = await open()
   } catch (error) {
-    for (const pair of pairs) pair.markedError = `no browser to draw it in: ${error.message.trim().split('\n').join('; ')}`
+    for (const [at, pair] of pairs.entries()) if (cards[at]) pair.markedError = `no browser to draw it in: ${error.message.trim().split('\n').join('; ')}`
     return pairs
   }
   try {
-    for (const pair of pairs) {
+    for (const [at, pair] of pairs.entries()) {
+      if (!cards[at]) continue
       const file = markedName(pair.after)
       try {
-        const after = resolve(out, pair.after)
-        const items = [...areaItems(pair.areas ?? [], scaleOf(decode(readFileSync(after))), pair.marks), ...(pair.controls ?? [])]
-        await draw(page, after, items, join(out, file))
+        await draw(page, cards[at], join(out, file))
         pair.marked = file
-        pair.notes = notesOf(items).trim().split('\n')
       } catch (error) {
         pair.markedError = error.message.split('\n')[0]
       }

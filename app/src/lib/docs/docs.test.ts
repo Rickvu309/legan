@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
-import { DOCS, DOCS_ORIGIN, docsUrl } from './docs.ts'
+import { DOCS, DOCS_ORIGIN } from './docs.ts'
 
 const root = join(import.meta.dirname, '..', '..', '..', '..')
 const content = join(root, 'docs-site', 'content')
@@ -23,12 +23,6 @@ const pathOf = (href: string) => href.slice(DOCS_ORIGIN.length) || '/'
 
 const siteLinks = () => ['header', 'footer'].flatMap(name =>
   [...readFileSync(join(root, 'site', 'src', 'partials', name + '.html'), 'utf8').matchAll(/href="(https:\/\/docs\.legan\.app[^"]*)"/g)].map(m => m[1]!))
-
-test('docs urls are built from one origin', () => {
-  assert.equal(docsUrl('home'), DOCS_ORIGIN)
-  assert.equal(docsUrl('email'), DOCS_ORIGIN + '/channels/email')
-  for (const path of Object.values(DOCS)) assert.match(path, /^\/([a-z0-9-]+(\/[a-z0-9-]+)*)?$/)
-})
 
 test('legan.app links to the docs through paths in the shared list', () => {
   const links = siteLinks()

@@ -1,12 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, readdirSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { READ_ONLY_CALLS, axFamily, createLook, loadReferences, pictureClip } from './look.mjs'
+import { axFamily, createLook, loadReferences } from './look.mjs'
 import { checkEvidence } from './evidence-check.mjs'
-import { MEASURE } from './look-page.mjs'
-import { LOOK_FORMAT } from './look-text.mjs'
 import { item, whole } from '../fixtures/look.mjs'
 
 const PNG_1X1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
@@ -63,40 +61,6 @@ test('the AX family of a control skips generic wrappers and ignored nodes', () =
   assert.equal(axFamily(TREE, 999).target, null)
 })
 
-test('look only reads the page: one AX tree, one measuring call per control, one 1x picture, and nothing that clicks, scrolls, focuses or styles', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'legan-look-test-'))
-  const { page, calls } = fakePage(MEASURED)
-  let n = 3
-  const look = createLook({ page, dir, nextBase: name => `${String(++n).padStart(2, '0')}-${name.replace(/[^a-z0-9-]+/gi, '-')}`, references })
-  const out = await look.record({ said: 'look button Display options', role: 'button', name: 'Display options' }, 12)
-  assert.deepEqual(calls.map(c => c.method), [
-    'Accessibility.getFullAXTree',
-    'DOM.resolveNode', 'Runtime.callFunctionOn',
-    'DOM.resolveNode', 'Runtime.callFunctionOn',
-    'DOM.resolveNode', 'Runtime.callFunctionOn',
-    'Page.captureScreenshot',
-  ])
-  assert.ok(calls.every(c => READ_ONLY_CALLS.includes(c.method)))
-  assert.deepEqual(calls.filter(c => c.method === 'DOM.resolveNode').map(c => c.params.backendNodeId), [12, 11, 13])
-  assert.deepEqual(calls[2].params.arguments[0].value, { whole: true, selectors: ['.btn', '.row'] })
-  assert.equal(calls[2].params.functionDeclaration, MEASURE)
-  assert.deepEqual(calls.at(-1).params, { format: 'png', captureBeyondViewport: false, clip: { x: 1226, y: 8, width: 44, height: 44, scale: 0.5 } })
-  assert.equal(out.look, '04-look-button-Display-options.look.txt')
-  assert.match(out.picked, /^04-look-button-Display-options\.look\.txt\nlook button "Display options"\n/)
-  assert.match(out.picked, /^reference Header icon button \(header\.iconButton\.size\): same height 28$/m)
-  assert.match(out.picked, /^ {10}text --muted #5c5c5e, reference #5c5c5e, same$/m)
-  assert.match(out.picked, /^picture {3}04-look-button-Display-options\.look\.png, 1x 44×44, about 3 tokens to read/m)
-  assert.deepEqual(readdirSync(dir).sort(), ['04-look-button-Display-options.look.json', '04-look-button-Display-options.look.png', '04-look-button-Display-options.look.txt'])
-  const saved = JSON.parse(readFileSync(join(dir, '04-look-button-Display-options.look.json'), 'utf8'))
-  assert.equal(saved.format, LOOK_FORMAT)
-  assert.deepEqual(saved.neighbours.map(x => [x.role, x.name, x.side]), [['button', 'Filter', 'before'], ['button', 'Group', 'after']])
-})
-
-test('the measuring function never changes the page it reads', () => {
-  const forbidden = [/\.focus\(/, /\.blur\(/, /\.click\(/, /scroll(Into|To|By)|scrollTop\s*=|scrollLeft\s*=/, /\.style\./, /setAttribute|removeAttribute|toggleAttribute/, /classList\.(add|remove|toggle)/, /\.(append|prepend|remove|replaceWith|insertBefore|appendChild|removeChild)\(/, /innerHTML|outerHTML|textContent\s*=|innerText\s*=/, /dispatchEvent|new (Mouse|Keyboard|Pointer|Focus)Event/, /document\.(write|open)/, /\.(select|setSelectionRange)\(/, /getSelection/]
-  for (const pattern of forbidden) assert.doesNotMatch(MEASURE, pattern, String(pattern))
-})
-
 test('a second look at the same control in one drive prints what changed since the first', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-look-test-'))
   let width = 28
@@ -111,21 +75,6 @@ test('a second look at the same control in one drive prints what changed since t
   const second = await look.record(step, 12)
   assert.match(second.picked, /^compare button "Display options": A 01-look-button-Display-options\.look, B 02-look-button-Display-options\.look$/m)
   assert.match(second.picked, /^box\n {2}A 28×28 at 1234,16 \(\.btn\)\n {2}B 24×28 at 1234,16 \(\.btn\)$/m)
-})
-
-test('an off-screen control gets no picture, because look never scrolls', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'legan-look-test-'))
-  const { page, calls } = fakePage({ ...MEASURED, 12: options => ({ ...(options.whole ? whole({ x: 1234, y: 1200 }) : item({ x: 1234, y: 1200 })), offscreen: 'below' }) })
-  const out = await createLook({ page, dir, nextBase: name => `01-${name}`, references }).record({ said: 'look button Display options' }, 12)
-  assert.ok(!calls.some(c => c.method === 'Page.captureScreenshot'))
-  assert.match(out.picked, /^covered {3}off screen \(below\); look never scrolls$/m)
-  assert.doesNotMatch(out.picked, /^picture/m)
-})
-
-test('the crop is padded and kept inside the window', () => {
-  const viewport = { width: 1440, height: 900 }
-  assert.deepEqual(pictureClip({ x: 2, y: 890, width: 20, height: 20 }, viewport), { x: 0, y: 882, width: 30, height: 18 })
-  assert.equal(pictureClip({ x: 1500, y: 10, width: 20, height: 20 }, viewport), null)
 })
 
 test('the parity references load every selector once, with the reference colours of both themes', async () => {

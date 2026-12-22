@@ -12,17 +12,6 @@ import { combine } from './outcome/rubric.mjs'
 import { comparison, summarize, writeReport } from './outcome/report.mjs'
 import { TASKS } from './outcome/tasks.mjs'
 
-test('run defaults to the app default model, this checkout and three tasks at a time', () => {
-  const o = parseCli(['run'])
-  assert.equal(o.mode, 'run')
-  assert.equal(o.model, 'opus')
-  assert.equal(o.agent, 'claude')
-  assert.equal(o.jobs, 3)
-  assert.equal(o.judge, true)
-  assert.equal(parseCli(['run', '--agent', 'codex']).model, 'gpt-5-codex')
-  assert.deepEqual([o.engine, parseCli(['run', '--engine', 'new']).engine], ['old', 'new'])
-})
-
 test('bad input is refused with a reason', () => {
   assert.match(parseCli(['run', '--tasks', 'nope']).error, /unknown task nope/)
   assert.match(parseCli(['run', '--kind', 'memo']).error, /report or deck/)

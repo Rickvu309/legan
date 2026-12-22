@@ -63,7 +63,7 @@ export function images(text, repository) {
 const PROOF_FILE = /^[A-Za-z0-9._-]+-[0-9a-f]{10}\.(png|jpe?g|gif|webp)$/
 const HASHED = /^(.+)-([0-9a-f]{10})\.(png|jpe?g|gif|webp)$/
 const shown = /!\[[^\]]*\]\(([^)]*)\)|<img\b[^>]*\bsrc=["']([^"']+)["']/gi
-const MARK_HOW = 'Publish the pair with node ci/proof.mjs: --ci --story <story id> [--route <path>] --pr <n> takes both on CI, and --before <main.png> --after <branch.png> takes two PNG pictures of the same size. Either one draws a marked copy of the after picture with each changed area ringed and numbered, and prints it under the table. Add --mark \'<role> <name> = <note>\' after a CI target, or --mark \'area <n> = <note>\', to say what to look at.'
+const MARK_HOW = 'Publish the pair with node ci/proof.mjs: --ci --story <story id> --mark \'<role> <name> = <note>\' [--route <path> --mark …] --pr <n> takes both on CI, and --before <main.png> --after <branch.png> --mark \'area <n> = <note>\' takes two PNG pictures of the same size. Either one draws an annotated picture, the before and the after cropped to what each --mark names with a red number at the same spot on both and your notes under them, and prints it above the table.'
 const picture = /!\[[^\]]*\]\(([^)]*)\)/g
 const proofRoot = repository => new RegExp(`^https://github\\.com/${escaped(repository)}/releases/download/proof(-\\d+)?/`, 'i')
 const addressOf = inside => inside.trim().replace(/\s+"[^"]*"$/, '')
@@ -86,8 +86,8 @@ export function unmarkedPairs(lines, repository) {
     if (pictures.length < 2) continue
     const before = named(pictures[0])
     const after = named(pictures.at(-1))
-    if (!before || !after) found.push(`Line ${number} shows a before and an after that node ci/proof.mjs did not publish, so nothing marks where they differ. ${MARK_HOW}`)
-    else if (before.hash !== after.hash && !stems.has(`${after.stem}-marked`)) found.push(`Line ${number} shows a before and an after with no marked picture of where they differ. ${MARK_HOW}`)
+    if (!before || !after) found.push(`Line ${number} shows a before and an after that node ci/proof.mjs did not publish, so nothing annotates what changed. ${MARK_HOW}`)
+    else if (before.hash !== after.hash && !stems.has(`${after.stem}-marked`)) found.push(`Line ${number} shows a before and an after with no annotated picture of what changed. ${MARK_HOW}`)
   }
   return found
 }
@@ -191,9 +191,9 @@ export function faults({ body, paths = [], repository, template = readFileSync(T
   if (pair === undefined) {
     found.push('The body has no ## Before / after section. Show what a person sees on main and on this branch, or write the line "No visible change: <what changed instead>" under it.')
   } else if (shown.length && !said && pictures === 0) {
-    found.push(`This changes what a person sees (${named}), and ## Before / after has no screenshots. Let CI take both and fill the section: node ci/proof.mjs --ci --story <story id> [--route <path>] --pr <n>. It writes the "No visible change:" line itself when every pair is identical. With pictures you already took on main and on this branch, run node ci/proof.mjs --before <main.png> --after <branch.png> and paste what it prints.`)
+    found.push(`This changes what a person sees (${named}), and ## Before / after has no screenshots. Let CI take both and fill the section: node ci/proof.mjs --ci --story <story id> --mark '<role> <name> = <what changed>' [--route <path> --mark …] --pr <n>. It writes the "No visible change:" line itself when every pair is identical. With pictures you already took on main and on this branch, run node ci/proof.mjs --before <main.png> --after <branch.png> --mark 'area <n> = <what changed>' and paste what it prints.`)
   } else if (shown.length && !said && pictures === 1) {
-    found.push(`This changes what a person sees (${named}), and ## Before / after has one screenshot. Let CI take the same state on main and on this branch: node ci/proof.mjs --ci --story <story id> [--route <path>] --pr <n>, or with your own pair, node ci/proof.mjs --before <main.png> --after <branch.png>.`)
+    found.push(`This changes what a person sees (${named}), and ## Before / after has one screenshot. Let CI take the same state on main and on this branch: node ci/proof.mjs --ci --story <story id> --mark '<role> <name> = <what changed>' [--route <path> --mark …] --pr <n>, or with your own pair, node ci/proof.mjs --before <main.png> --after <branch.png> --mark 'area <n> = <what changed>'.`)
   } else if (!said && pictures === 0 && (!pair || /^No visible change:/im.test(pair))) {
     found.push(`## Before / after says too little. Write the line "No visible change: <what changed instead>", with a reason of at least ${MIN_REASON} characters.`)
   }

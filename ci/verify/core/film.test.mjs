@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { CUT_MS, durationMs, easingKey, labelOf, sampleTimes, spanOf, unionBox } from './film.mjs'
-import { composeStrip, crop, layout, STRIP } from './strip.mjs'
+import { crop } from './strip.mjs'
 
 test('an easing matches whether the page or the step writes it as a keyword or with other spacing', () => {
   assert.equal(easingKey('ease-out'), easingKey('cubic-bezier(0, 0, 0.58, 1)'))
@@ -48,32 +48,6 @@ const solid = (width, height, [r, g, b]) => {
 }
 
 const at = (image, x, y) => [...image.data.subarray((y * image.width + x) * 4, (y * image.width + x) * 4 + 3)]
-
-test('a narrow clip lays its frames in one row, each with its label drawn under it and never over it', () => {
-  const frames = ['before', '0ms', '30ms', 'after'].map((label, i) => ({ label, image: solid(100, 40, [i * 60, 0, 0]) }))
-  const strip = composeStrip(frames)
-  const plan = layout({ count: 4, width: 100, height: 40 })
-  assert.equal(plan.columns, 4)
-  assert.equal(plan.rows, 1)
-  assert.equal(strip.width, plan.width)
-  const left = STRIP.gap + Math.floor((plan.pitch - 100) / 2)
-  assert.deepEqual(at(strip, left + 50, STRIP.gap + 20), [0, 0, 0])
-  const second = STRIP.gap + plan.pitch + STRIP.gap + Math.floor((plan.pitch - 100) / 2)
-  assert.deepEqual(at(strip, second + 50, STRIP.gap + 20), [60, 0, 0])
-  const below = []
-  for (let y = STRIP.gap + 41; y < strip.height; y++) for (let x = 0; x < plan.pitch; x++) below.push(at(strip, STRIP.gap + x, y).join())
-  assert.ok(below.includes('72,72,72'), 'the label is drawn in the margin under the frame')
-})
-
-test('a wide clip becomes a grid of four columns, shrunk to fit 2400px', () => {
-  const plan = layout({ count: 10, width: 1440, height: 900 })
-  assert.equal(plan.columns, 4)
-  assert.equal(plan.rows, 3)
-  assert.ok(plan.width <= STRIP.maxWidth, `${plan.width}`)
-  assert.equal(plan.factor, 3)
-  const mid = layout({ count: 10, width: 320, height: 100 })
-  assert.deepEqual([mid.columns, mid.rows, mid.factor], [4, 3, 1])
-})
 
 test('crop keeps the pixels inside the box and stays inside the picture', () => {
   const image = solid(10, 10, [9, 9, 9])

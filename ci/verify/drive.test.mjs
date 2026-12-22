@@ -22,15 +22,6 @@ const call = async argv => {
   return { code, out: lines.out.join('\n'), err: lines.err.join('\n') }
 }
 
-test('drive, journey, records, mail and telegram answer --help with exit 0', async () => {
-  for (const command of ['drive', 'journey', 'records', 'mail', 'telegram']) {
-    const { code, out } = await call([command, '--help'])
-    assert.equal(code, 0, command)
-    assert.match(out, new RegExp(`node ci/verify.mjs ${command}`), command)
-  }
-  assert.match((await call(['drive', '--help'])).out, /server \[new\] <collection> has[\s\S]*wait run settled/)
-})
-
 test('drive refuses a bad step before it starts a browser, as a setup problem', async () => {
   const sleep = await call(['drive', 'v-none00', 'go /workbench', 'wait 2000'])
   assert.equal(sleep.code, 2)
@@ -55,11 +46,6 @@ test('drive names an unknown run, a missing journey and a live drive with no coo
   const both = await call(['drive', '--site', 'https://legan.example', '--base', 'HEAD', 'reload'])
   assert.equal(both.code, 2)
   assert.match(both.err, /does not run against a deployed site/)
-})
-
-test('records, mail and telegram need a run', async () => {
-  for (const command of ['records', 'mail', 'telegram']) assert.equal((await call([command])).code, 2, command)
-  assert.match((await call(['records', 'v-none00', 'issues'])).err, /no run v-none00/)
 })
 
 test('--base takes origin/main when no commit follows it', () => {

@@ -26,7 +26,7 @@ export function DraftCard({ draft, documents = [], writing = false, saving = nul
   const built = draft?.steps !== undefined
   const deck = useRunDeck(built ? draft.run : null, draft?.steps ?? 0)
   const slides = deck ? finishedSlides(deck.slides) : []
-  const size = !draft ? null : built ? deck && builtSize(deck, known != null) : writing ? draftSize(draft) : 'Draft'
+  const size = !draft ? null : built ? builtSize(deck, known != null) : writing ? draftSize(draft) : 'Draft'
   const line = draft ? [KIND[draft.kind].label, saving ?? size].filter((x): x is string => Boolean(x)) : []
   return (
     <div className={'ses-doc is-card' + (saving ? ' is-saving' : ' is-writing')}>

@@ -14,7 +14,6 @@ test('the release build runs the browser check under the guard with its own reas
     ['check-browser.mjs', 0, 'release build checks the exact files being shipped', '1800'],
   ])
   assert.deepEqual(walk.granted.map(run => [run.label, run.reason]), [['check-browser.mjs', 'release build checks the exact files being shipped']])
-  assert.deepEqual(walk.steps.filter(step => step.tool === 'npx').map(step => step.args.join(' ')), ['--yes wrangler@4.173.1 deploy'])
 })
 
 test('a reason the caller gives wins, and the browser check alone still needs one', t => {

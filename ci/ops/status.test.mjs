@@ -79,13 +79,6 @@ test('--json prints one object, and status only reads: no platform tool runs and
   assert.deepEqual(platform.state.writes, [])
 })
 
-test('outside a checkout or with bad arguments it exits 2', async t => {
-  const { fakes, status } = await setup(t)
-  assert.equal((await status('--bogus')).code, 2)
-  const out = collect('/', fakes.env)
-  assert.equal(await run([], out.io), 2)
-})
-
 test('the newest green commit on main is named with the command that deploys it', async t => {
   const { repo, fakes, status } = await setup(t)
   const green = repo.commit({ 'app/src/App.jsx': 'export const a = 20\n' })

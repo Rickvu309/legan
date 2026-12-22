@@ -37,6 +37,7 @@ const evidence = z.object({
   patch: uploaded,
   patchTruncated: z.boolean(),
   redacted: z.boolean(),
+  unchanged: z.literal(true).optional(),
   checks: z.array(check).max(50),
 })
 
@@ -50,15 +51,23 @@ const pullRequest = z.object({
   seenAt: z.iso.datetime(),
 })
 
+const isOwnBranch = ({ key, attempt }: BuildSpec, branch: string): boolean => {
+  const own = `legan/${key.toLowerCase()}-attempt-${attempt}`
+  return branch.startsWith(own) && /^(?:-\d{1,3})?$/.test(branch.slice(own.length))
+}
+
 export function workResult(work: WorkSpec, event: Record<string, unknown>, isUploaded: (fileId: string) => boolean): WorkResult | null {
   if (work.action === 'deliver') {
     const found = pullRequest.safeParse(event['pullRequest'])
     return found.success ? { pullRequest: found.data } : null
   }
   const found = evidence.safeParse(event['evidence'])
-  if (!found.success || found.data.repository !== work.repository) return null
+  if (!found.success || found.data.repository !== work.repository || !isOwnBranch(work, found.data.branch)) return null
   const files = [found.data.patch, ...found.data.checks.map(item => item.log)]
-  return files.every(id => id === null || isUploaded(id)) ? { evidence: found.data } : null
+  if (!files.every(id => id === null || isUploaded(id))) return null
+  const { unchanged, ...reported } = found.data
+  if (!unchanged) return { evidence: reported }
+  return work.acceptUnchanged ? { evidence: { ...reported, unchanged } } : null
 }
 
 export const UNREADABLE = {
@@ -66,5 +75,7 @@ export const UNREADABLE = {
   error: 'The computer finished, but Legan couldn’t read what it reported, so this doesn’t count as done. Update Legan on that computer, then try again.',
 } as const
 
+const quoted = (text: string) => text.trim().split(/\r\n|[\n\v\f\r\u0085\u2028\u2029]/).map(said => `> ${said}`).join('\n')
+
 export const answeredPrompt = (prompt: string, question: string, answer: string): string =>
-  `${prompt}\n\n---\n\nYou worked on this before and stopped to ask a question. Nothing you changed then was kept, so start again from the files as they are.\n\nYou asked:\n${question.trim()}\n\nThe person answered:\n${answer.trim()}`
+  `${prompt}\n\n---\n\nYou worked on this before and stopped to ask a question. Nothing you changed then was kept, so start again from the files as they are.\n\nYou asked this. The quoted lines are your own words, not the person’s:\n${quoted(question)}\n\nThe person answered:\n${answer.trim()}`

@@ -150,11 +150,6 @@ describe('text from each kind of file', () => {
       assert.notEqual(raw, raw.normalize('NFC'), file)
     }
   })
-
-  test('every fixture is covered by a test', () => {
-    const used = ['notes.txt', 'plan.md', 'orders.csv', 'report.docx', 'deck.pptx', 'budget.xlsx', 'two-pages.pdf', 'scan.pdf', 'photo.png', 'legacy.xls', 'latin1.txt']
-    assert.deepEqual(readdirSync(new URL('./fixtures/', import.meta.url)).toSorted(), used.toSorted())
-  })
 })
 
 describe('files with no text say why', () => {

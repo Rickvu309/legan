@@ -23,7 +23,7 @@ export default defineRailway(() => {
       HOST: '0.0.0.0',
       FILES_DIR: '/data/files',
       LOG_LEVEL: 'info',
-      DECK_ENGINE: 'off',
+      DECK_ENGINE: 'on',
       RAILWAY_RUN_UID: '0',
     },
   })
