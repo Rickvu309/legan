@@ -39,8 +39,14 @@ export function createRunner({
   const line = record => JSON.stringify(record) + '\n'
   const metaOf = r => ({ id: r.id, leaseToken: r.leaseToken, folder: r.folder, agent: r.agent, state: r.state, seq: r.seq, ...(r.pid && { pid: r.pid, command: r.command }) })
 
+  let snapshotted = null
+
   function snapshot() {
-    home.writeState({ folders: state.folders, ...(agents && { agents }) })
+    const next = { folders: state.folders, ...(agents && { agents }) }
+    const text = JSON.stringify(next)
+    if (text === snapshotted) return
+    home.writeState(next)
+    snapshotted = text
   }
 
   function save(run, meta = false) {
@@ -145,7 +151,6 @@ export function createRunner({
         const last = batch.at(-1)?.seq ?? 0
         run.pending = run.pending.filter(e => e.seq > last)
         run.acked = Math.max(run.acked, last)
-        saveSoon()
         if (answer?.stop) dispatch(run, { type: 'stop' })
         if (run.state === 'settling' && !run.pending.length) dispatch(run, { type: 'acked' })
       }
