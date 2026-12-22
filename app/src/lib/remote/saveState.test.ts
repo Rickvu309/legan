@@ -50,6 +50,7 @@ function fakeClient(): FakeClient {
     onStatus: (fn: (status: string) => void) => (statusFns.add(fn), () => statusFns.delete(fn)),
     onQueue: (fn: () => void) => (queueFns.add(fn), () => queueFns.delete(fn)),
     onHeld: (fn: (collection: string, id: string) => void) => (heldFns.add(fn), () => heldFns.delete(fn)),
+    busy: () => false,
     idle: async () => {},
     parked: () => ({}),
     answering: () => false,
