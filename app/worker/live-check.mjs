@@ -171,7 +171,7 @@ try {
   console.log('  claude processes in the issue folder before Stop:', before.length, 'after:', after.length)
   if (!before.length || after.length) throw new Error('Stop did not end the Claude Code process')
   await b.shot('9-stopped')
-  const menu = await b.evaluate(`document.querySelector('.ses-card [aria-label="Session options"]').click(); new Promise(ok => setTimeout(() => ok(document.querySelector('[role=menu]')?.textContent ?? ''), 300))`)
+  const menu = await b.evaluate(`document.querySelector('.ses-card [aria-label="More for this chat"]').click(); new Promise(ok => setTimeout(() => ok(document.querySelector('[role=menu]')?.textContent ?? ''), 300))`)
   if (!menu.includes('Run again')) throw new Error('No Run again after Stop')
   await b.shot('10-session-menu')
   await b.press('Escape', 'Escape')

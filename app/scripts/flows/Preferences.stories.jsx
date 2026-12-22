@@ -53,7 +53,7 @@ export const WorkAndInitiatives = {
     await expect(c.queryByRole('link', { name: 'Initiatives' })).toBeNull()
     await expect(c.queryByRole('link', { name: 'Work' })).toBeNull()
     navigate('/workbench/email')
-    await waitFor(() => expect(c.getByRole('button', { name: 'Session details' })).toHaveAttribute('aria-expanded', 'false'))
+    await waitFor(() => expect(c.getByRole('button', { name: 'Documents and details' })).toHaveAttribute('aria-expanded', 'false'))
   },
 }
 

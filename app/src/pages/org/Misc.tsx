@@ -47,7 +47,7 @@ const GROUPS: ShortcutGroup[] = [
   { title: 'Projects', items: [['New project', 'N then P']] },
   { title: 'Documents', items: [['New document', 'N then D']] },
   { title: 'Work', when: s => s.settings.features?.work?.enabled !== false, items: [
-    ['New session, in Work', 'C'], ['Send a message to Legan', '↵'], ['New line in a message', '⇧ ↵'],
+    ['New chat, in Work', 'C'], ['Send a message to Legan', '↵'], ['New line in a message', '⇧ ↵'],
   ] },
   { title: 'Reviews', when: at('/reviews'), items: [
     ['Open review', '↵'], ['Edit draft', 'E'], ['Ask for changes', 'R'],

@@ -46,7 +46,7 @@ export type Bots = {
 
 const context = (accountId: AccountId) => `channels.telegram.token:${accountId}`
 
-export const unavailable = (): HttpError => new HttpError(404, 'channel_unavailable', 'Telegram is not available on this Legan server yet.')
+export const unavailable = (): HttpError => new HttpError(404, 'channel_unavailable', 'Telegram isn’t available yet.')
 
 function fromTelegram(error: unknown): HttpError {
   if (error instanceof TelegramError && (error.status === 401 || error.status === 404)) {

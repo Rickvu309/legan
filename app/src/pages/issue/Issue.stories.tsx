@@ -215,7 +215,7 @@ type RunEnd = { state: RunState; last: Pick<SessionActivity, 'type' | 'body' | '
 const RUN_ENDS = {
   running: { state: 'running', last: null },
   waiting_input: { state: 'waiting_input', last: { type: 'elicitation', body: 'Which date should the alert email use?' } },
-  stopped: { state: 'stopped', last: { type: 'response', signal: 'stop', body: 'You stopped this run.' } },
+  stopped: { state: 'stopped', last: { type: 'response', signal: 'stop', body: 'You stopped Legan.' } },
   failed: { state: 'failed', last: { type: 'error', title: 'Legan couldn’t finish', body: 'The agent exited.' } },
   lost: { state: 'lost', last: null },
 } satisfies Record<string, RunEnd>
@@ -427,15 +427,15 @@ export const AgentOpensIssueSession: Story = {
 
 export const BuildOpensIssueSession: Story = {
   ...page('/issue/ADV-1', { setup: withIssueSession }),
-  name: 'Open session in place of Build',
+  name: 'Open chat in place of Build',
   play: async () => {
     expect(screen.queryByRole('button', { name: 'Build' })).toBeNull()
-    await userEvent.click(await screen.findByRole('button', { name: 'Open session' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Open chat' }))
     await expectSessionPanel()
   },
 }
 
-export const BuildOpensIssueSessionDark: Story = { ...page('/issue/ADV-1', { setup: withIssueSession }), name: 'Open session in place of Build, dark', globals: { theme: 'dark' } }
+export const BuildOpensIssueSessionDark: Story = { ...page('/issue/ADV-1', { setup: withIssueSession }), name: 'Open chat in place of Build, dark', globals: { theme: 'dark' } }
 
 export const AgentWithoutSession: Story = {
   ...page('/issue/ADV-1'),

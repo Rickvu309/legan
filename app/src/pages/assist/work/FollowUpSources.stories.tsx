@@ -209,7 +209,7 @@ export const FollowUpSourcesDeckMark = followStory('Follow-up sources, a deck we
 }, () => { followSession()(); return '/workbench/' + ID })
 
 export const FollowUpSourcesSessionMarks = followStory('Follow-up sources, a session lists a report and a deck by kind', '/workbench', async ({ canvasElement }) => {
-  await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Session details' }))
+  await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Chat details' }))
   const sources = within(await screen.findByRole('region', { name: 'Sources' }))
   await expect(drawing((await sources.findByText('Land rights memo')).closest('.reslink'))).toBe(registered('docRow'))
   await expect(drawing(sources.getByText('Land review deck').closest('.reslink'))).toBe(registered('deck'))

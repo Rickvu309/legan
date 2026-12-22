@@ -53,8 +53,8 @@ export const WorkSessionShowsIssueAnswer = {
   ...issueSession('ADV-84'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.click(await c.findByRole('button', { name: 'Session details' }))
-    const details = within(await c.findByRole('complementary', { name: 'Session details' }))
+    await userEvent.click(await c.findByRole('button', { name: 'Chat details' }))
+    const details = within(await c.findByRole('complementary', { name: 'Chat details' }))
     await waitFor(() => expect(details.getByText('Done')).toBeVisible(), { timeout: 9000 })
     await expect(details.getByRole('button', { name: /^draft\.md/ })).toBeVisible()
     const answer = canvasElement.querySelector('.as-ses-col .ses-response').textContent
@@ -118,11 +118,11 @@ export const SessionHeaderMenu = {
   ...page('/workbench/email'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.click(await c.findByRole('button', { name: 'Session options' }))
+    await userEvent.click(await c.findByRole('button', { name: 'Chat options' }))
     const rename = await screen.findByRole('menuitem', { name: /^Rename…/ })
     await waitFor(() => expect(rename).toBeVisible())
     await userEvent.click(screen.getByRole('menuitem', { name: 'Mark as unread' }))
-    await userEvent.click(c.getByRole('button', { name: 'Session options' }))
+    await userEvent.click(c.getByRole('button', { name: 'Chat options' }))
     const read = await screen.findByRole('menuitem', { name: 'Mark as read' })
     await waitFor(() => expect(read).toBeVisible())
     await userEvent.click(screen.getByRole('menuitem', { name: /^Rename…/ }))
@@ -255,7 +255,7 @@ export const CodeUsesSelectedDocument = {
     await userEvent.click(dialog.getByRole('button', { name: 'Send' }))
     await waitFor(() => expect(screen.getByText('plan.txt')).toBeVisible())
     await waitFor(() => expect(screen.getByText('Google Drive')).toBeVisible())
-    await userEvent.click(await screen.findByRole('button', { name: 'Session details' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Chat details' }))
     const sources = within(await screen.findByRole('region', { name: 'Sources' }))
     await userEvent.click(sources.getByRole('button', { name: /^House style guide/ }))
     await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/document/brand-voice'))

@@ -105,7 +105,7 @@ export function SessionMenu({ session }: { session: Session }) {
   const menu = usePopover<HTMLButtonElement>()
   return (
     <>
-      <IconButton ref={menu.ref} icon="more" size="sm" label="Session options" pressed={menu.open} onClick={menu.toggle} />
+      <IconButton ref={menu.ref} icon="more" size="sm" label="More for this chat" pressed={menu.open} onClick={menu.toggle} />
       {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} align="end" width={200} items={sessionMenuItems(session)} />}
     </>
   )
@@ -345,7 +345,7 @@ function endLine(run: Run, last: Shown | undefined) {
   if (run.state === 'waiting_input') return 'Legan needs your input.'
   if (run.state === 'lost') return `${title ?? STATE_LABEL.lost}.`
   if (run.state === 'failed') return `${title ?? 'Legan couldn’t finish'}.`
-  if (run.state === 'stopped') return run.interrupted === true ? 'Legan stopped before finishing.' : 'You stopped this run.'
+  if (run.state === 'stopped') return run.interrupted === true ? 'Legan stopped before finishing.' : 'You stopped Legan.'
   return 'Legan finished.'
 }
 
@@ -362,7 +362,7 @@ function RunEnd({ kind, run, a, onAgain, refused, className = '' }: { kind: EndK
       ) : kind === 'failed' ? (
         <Activity a={{ type: 'error', ...a, body: a?.body ?? run.error, retry: undefined }} />
       ) : (
-        <p className="ses-note">{kind === 'interrupted' ? 'Stopped before finishing.' : 'You stopped this run.'}</p>
+        <p className="ses-note">{kind === 'interrupted' ? 'Stopped before finishing.' : 'You stopped Legan.'}</p>
       )}
       {(onAgain || kind === 'lost') && (
         <div className="ses-end-actions">

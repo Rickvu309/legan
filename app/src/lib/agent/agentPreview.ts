@@ -133,7 +133,7 @@ export const preview: Engine = {
       if (run!.ended) run!.listeners.delete(listener)
     }
     if (!run) {
-      setTimeout(() => onEvent({ type: 'failed', error: 'This preview run is no longer available.' }))
+      setTimeout(() => onEvent({ type: 'failed', error: 'This preview is no longer available.' }))
       return () => {}
     }
     run.listeners.add(listener)
@@ -151,7 +151,7 @@ export const preview: Engine = {
   },
   async readFile(taskId, name) {
     const file = folders.get(taskId)?.get(name)
-    if (!file) throw new Error('This file is no longer in the session folder.')
+    if (!file) throw new Error('This file is no longer available.')
     return file.text
   },
 }
