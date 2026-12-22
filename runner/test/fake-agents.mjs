@@ -1,5 +1,6 @@
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { newer } from '../update.mjs'
 
 export const FIXTURE_CWD = '/home/user/.legan/tasks/task-fixture'
 const WINDOWS = process.platform === 'win32'
@@ -205,12 +206,13 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
 `)
 }
 
-const OLD_OPTIONS = ['--output-format', '--verbose', '--include-partial-messages', '--permission-mode', '--tools', '--strict-mcp-config', '--setting-sources', '--allowedTools', '--model', '--resume']
+const OLD_OPTIONS = ['--output-format', '--verbose', '--include-partial-messages', '--permission-mode', '--tools', '--strict-mcp-config', '--setting-sources', '--allowedTools', '--model', '--resume', '--settings', '--mcp-config']
 
-export function fakeOldClaude(dir) {
+export function fakeOldClaude(dir, version = '2.1.168') {
+  const options = [...OLD_OPTIONS, ...(newer('2.0.60', version) ? [] : ['--disable-slash-commands'])]
   const claude = fakeClaude(dir)
-  return fakeAgent(dir, 'old-claude', `if (process.argv.includes('--version')) { console.log('2.1.168 (Claude Code)'); process.exit(0) }
-const unknown = process.argv.slice(2).find(a => a.startsWith('--') && !${JSON.stringify(OLD_OPTIONS)}.includes(a))
+  return fakeAgent(dir, 'old-claude', `if (process.argv.includes('--version')) { console.log('${version} (Claude Code)'); process.exit(0) }
+const unknown = process.argv.slice(2).find(a => a.startsWith('--') && !${JSON.stringify(options)}.includes(a))
 if (unknown) { console.error("error: unknown option '" + unknown + "'"); process.exit(1) }
 require(${JSON.stringify(WINDOWS ? join(dir, 'claude.js') : claude)})
 `)

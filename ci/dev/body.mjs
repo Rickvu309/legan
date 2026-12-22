@@ -74,7 +74,7 @@ export function skeleton({ branch, paths, stories = [] }) {
   const shown = [...new Set(paths.filter(seen))]
   const pair = shown.length
     ? [
-        `TODO This branch changes what a person sees (${listed(shown, 3)}). Before you land, take both pictures on CI and put the table it prints here in place of this line: \`node ci/proof.mjs --ci --story ${stories[0] ?? '<story id>'}\`${stories.length > 1 ? ` (other stories next to these files: ${stories.slice(1).map(id => `\`${id}\``).join(', ')})` : ''}, with \`--route <path>\` for an app screen. It needs no PR number. Then say in one sentence what to look at.`,
+        `TODO This branch changes what a person sees (${listed(shown, 3)}). Before you land, take both pictures on CI and put what it prints here in place of this line: \`node ci/proof.mjs --ci --story ${stories[0] ?? '<story id>'} --mark '<role> <name> = <what changed>'\`${stories.length > 1 ? ` (other stories next to these files: ${stories.slice(1).map(id => `\`${id}\``).join(', ')})` : ''}, with \`--route <path>\` for an app screen. Each \`--mark\` is one numbered note on the annotated picture, and a pair that differs needs one. It needs no PR number. Then say in one sentence what to look at.`,
       ]
     : ['No visible change: TODO what changed instead, in one sentence.']
   return [

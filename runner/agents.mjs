@@ -6,17 +6,25 @@ import { join } from 'node:path'
 import { resolveCommand } from './launch.mjs'
 import { SANDBOX_OUTPUT, createCodexParser } from './codex-json.mjs'
 import { createStreamParser } from './stream-json.mjs'
+import { newer } from './update.mjs'
 
 const TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite']
 
 const DECK_SERVER = JSON.stringify({ mcpServers: { legan: { type: 'http', url: '${LEGAN_TOOLS_URL}', headers: { Authorization: 'Bearer ${LEGAN_TOOLS_TOKEN}' } } } })
 const OWN_SETUP_OFF = JSON.stringify({ disableAllHooks: true })
 
-export function claudeArgs({ model = 'sonnet', sessionId, tools } = {}) {
+const SAFE_MODE_SINCE = '2.1.169'
+const SKILLS_SWITCH_SINCE = '2.0.60'
+const before = (version, since) => !!version && newer(since, version)
+
+const switchesOff = version => before(version, SAFE_MODE_SINCE) && (!process.env.CLAUDE_CODE_SAFE_MODE || ownSafeMode())
+
+export function claudeArgs({ model = 'sonnet', sessionId, tools, version } = {}) {
   return [
     '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-mode', 'acceptEdits',
     '--tools', TOOLS.join(','), '--strict-mcp-config', '--setting-sources', 'user', '--allowedTools', [...TOOLS, ...(tools?.allow ?? [])].join(' '),
-    ...(tools ? ['--mcp-config', DECK_SERVER, '--settings', OWN_SETUP_OFF, '--disable-slash-commands'] : []),
+    ...(tools ? ['--mcp-config', DECK_SERVER] : []),
+    ...(tools || switchesOff(version) ? ['--settings', OWN_SETUP_OFF, ...(before(version, SKILLS_SWITCH_SINCE) ? [] : ['--disable-slash-commands'])] : []),
     '--model', model, ...(sessionId ? ['--resume', sessionId] : []),
   ]
 }
@@ -31,8 +39,14 @@ export function codexArgs({ model, sessionId, windowsSandbox } = {}) {
     : ['exec', ...shared, '--sandbox', 'workspace-write', '-']
 }
 
+const claudeEnv = version => ({
+  CLAUDE_CODE_SAFE_MODE: process.env.CLAUDE_CODE_SAFE_MODE ?? '1',
+  CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING: process.env.CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING ?? '1',
+  ...(switchesOff(version) && { CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1' }),
+})
+
 export const AGENTS = {
-  claude: { name: 'Claude Code', args: claudeArgs, parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', env: { CLAUDE_CODE_SAFE_MODE: process.env.CLAUDE_CODE_SAFE_MODE ?? '1', CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING: process.env.CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING ?? '1' } },
+  claude: { name: 'Claude Code', args: claudeArgs, parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv },
   codex: { name: 'Codex', args: codexArgs, parser: createCodexParser, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'] },
 }
 

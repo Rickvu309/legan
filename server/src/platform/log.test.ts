@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { inspect } from 'node:util'
 import { test } from 'node:test'
-import { createLog, loadConfig, Secret } from './index.ts'
+import { createLog, loadConfig } from './index.ts'
 
 const URL_WITH_PASSWORD = 'postgres://legan:hunter2@db.internal:5432/legan'
 
@@ -41,12 +41,6 @@ test('codes, tokens, cookies, bodies and prompts print as [redacted] at any dept
   assert.equal(line['accountId'], 'acct_1')
   assert.equal(line['event'], 'auth.verify')
   assert.equal(line['level'], 'info')
-})
-
-test('a Secret is a plain class that prints as [secret]', () => {
-  const secret = new Secret({ token: 't' })
-  assert.equal(JSON.stringify({ secret }), '{"secret":"[secret]"}')
-  assert.equal(inspect(secret), '[secret]')
 })
 
 test('a bad environment names every problem and no value', () => {

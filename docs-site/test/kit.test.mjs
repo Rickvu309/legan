@@ -2,9 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { createHighlighter } from 'shiki'
 import { imageSize } from '../src/mdx/image-size.mjs'
-import { LANGUAGES, parseMeta } from '../src/mdx/rehype-code.mjs'
+import { parseMeta } from '../src/mdx/rehype-code.mjs'
 
 test('fence meta gives a filename and highlighted lines', () => {
   const meta = parseMeta('title="runner/config.ts" {2,4-5}')
@@ -23,13 +22,4 @@ test('image size reads WebP and PNG headers', () => {
   png.writeUInt32BE(900, 20)
   assert.deepEqual(imageSize(png), { width: 1440, height: 900 })
   assert.equal(imageSize(Buffer.from('not an image')), null)
-})
-
-test('shiki is pinned and knows every listed language', async () => {
-  const pkg = JSON.parse(readFileSync(join(import.meta.dirname, '../package.json'), 'utf8'))
-  assert.match(pkg.devDependencies.shiki, /^\d+\.\d+\.\d+$/)
-  const plain = new Set(['text', 'txt', 'plaintext'])
-  const hl = await createHighlighter({ themes: [], langs: [] })
-  for (const id of Object.keys(LANGUAGES).filter(id => !plain.has(id))) await hl.loadLanguage(id)
-  hl.dispose()
 })

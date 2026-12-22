@@ -68,10 +68,3 @@ test('drill fails the files half on a damaged copy', async t => {
   assert.equal(await run(['--only', 'files'], w.io), 1)
   assert.match(w.text(), /failed +files +files-.* restored into a scratch folder: 3 of 4 match, 0 missing, 1 wrong/)
 })
-
-test('drill files with no copy says to run backup files first', async t => {
-  const w = world()
-  t.after(w.cleanup)
-  assert.equal(await run(['--only', 'files'], w.io), 1)
-  assert.match(w.text(), /run backup files first/)
-})

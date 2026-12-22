@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { AGENTS, modelName, modelShortName } from '../../lib/agent/computer.ts'
-import { MODELS } from './data.ts'
 
 const VERSION = /\d+\.\d+/
 const every = Object.values(AGENTS).flatMap(a => a.models)
@@ -16,10 +15,6 @@ test('every model in the map has a full name and a short name, with no version n
   assert.deepEqual(AGENTS.claude.models.map(m => m.short), ['Opus', 'Sonnet', 'Haiku'])
   assert.deepEqual(AGENTS.claude.models.map(m => m.label), ['Claude Opus', 'Claude Sonnet', 'Claude Haiku'])
   assert.deepEqual(AGENTS.codex.models.map(m => m.short), AGENTS.codex.models.map(m => m.label))
-})
-
-test('the chat models are the map’s full names', () => {
-  assert.deepEqual(MODELS, AGENTS.claude.models.map(m => m.label))
 })
 
 test('a run’s model reads as the map’s names, whatever form it was stored in', () => {

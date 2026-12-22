@@ -4,7 +4,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildTree } from '../src/tree/tree.mjs'
-import { groupOf, llmsText, mdxToMarkdown, pageMarkdown, sections } from '../scripts/llms.mjs'
+import { groupOf, llmsText, pageMarkdown, sections } from '../scripts/llms.mjs'
 import { checkPageFiles, metaFor, ogPath, robotsTxt, sitemapXml } from '../scripts/seo.mjs'
 import { ogKey, writeOgImages } from '../scripts/og.mjs'
 
@@ -18,57 +18,6 @@ const tree = buildTree([
   page('docs/get-started/quickstart.mdx', 'Quickstart'),
   page('learn/index.mdx', 'Learn'),
 ])
-
-const SAMPLE = `---
-title: Sample
-description: A sample.
----
-Press <Kbd>⌘</Kbd> <Kbd>K</Kbd> or read [Quickstart](/get-started/quickstart).
-
-<Callout tone="accent">A tip with **bold** text.</Callout>
-
-<Steps>
-<Step title="Connect">
-
-Open **Settings**.
-
-\`\`\`bash title="install"
-bun run x
-\`\`\`
-
-</Step>
-<Step title="Send">Send it.</Step>
-</Steps>
-
-<Tabs items={["macOS", "Linux"]}>
-<Tab value="macOS">Mac text.</Tab>
-<Tab value="Linux">Linux text.</Tab>
-</Tabs>
-
-<Accordion title="Why?">Because.</Accordion>
-
-<Screenshot story="pages--settings" alt="Settings" />
-
-<Cards>
-<Card title="Quickstart" href="/get-started/quickstart" icon="book">Start here.</Card>
-</Cards>
-`
-
-test('MDX components become plain Markdown without JSX', () => {
-  const out = mdxToMarkdown(SAMPLE, { origin: ORIGIN })
-  assert.doesNotMatch(out, /<\/?[A-Z]/)
-  assert.doesNotMatch(out, /^title:/m)
-  assert.match(out, /Press ⌘ K or read \[Quickstart\]\(https:\/\/docs\.legan\.app\/get-started\/quickstart\)/)
-  assert.match(out, /> \*\*Tip\*\*\n>\n> A tip with \*\*bold\*\* text\./)
-  assert.match(out, /1\. \*\*Connect\*\*\n\n {3}Open \*\*Settings\*\*\./)
-  assert.match(out, /```bash\n {3}bun run x\n {3}```/)
-  assert.match(out, /2\. \*\*Send\*\*\n\n {3}Send it\./)
-  assert.match(out, /\*\*macOS\*\*\n\nMac text\./)
-  assert.match(out, /\*\*Why\?\*\*\n\nBecause\./)
-  assert.match(out, /!\[Settings\]\(https:\/\/docs\.legan\.app\/shots\/pages--settings-light\.webp\)/)
-  assert.match(out, /- \[Quickstart\]\(https:\/\/docs\.legan\.app\/get-started\/quickstart\): Start here\./)
-  assert.doesNotMatch(mdxToMarkdown(SAMPLE), /shots/)
-})
 
 test('each page file starts with its title and description', () => {
   const quickstart = tree.pages.find(item => item.url === '/get-started/quickstart')

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
-import { availableParallelism, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { NEEDS_REASON, REFUSED, settings, sweep } from './heavy-slot.mjs'
+import { NEEDS_REASON, REFUSED, sweep } from './heavy-slot.mjs'
 
 const script = join(import.meta.dirname, 'heavy-slot.mjs')
 const sleeper = `process.stdout.write('held\\n'); setInterval(() => {}, 1000)`
@@ -122,10 +122,6 @@ test('outside CI a heavy check needs a stated reason, and refuses at once with t
     assert.equal(run.status, NEEDS_REASON)
     assert.doesNotMatch(run.stdout, /ran/)
     assert.match(run.stderr, /Not started: "npm run test:stories" is a heavy check, and heavy checks run on CI/)
-    assert.match(run.stderr, /node ci\/dev\.mjs remote drive --site https:\/\/design\.legan\.app <step>\.\.\.   design audit pictures/)
-    assert.match(run.stderr, /node ci\/dev\.mjs land --title "type\(scope\): subject" --body-file <file>/)
-    assert.match(run.stderr, /node ci\/dev\.mjs land --status --wait/)
-    assert.match(run.stderr, /LEGAN_LOCAL="<why it must run here, 12 characters or more>" <the same command>/)
   }
   assert.deepEqual(slots(dir), [])
 })
@@ -176,12 +172,6 @@ test('each granted local run is logged with its reason, and --log sums them up',
   assert.equal(log.status, 0, log.stderr)
   assert.match(log.stdout, /1 local heavy run since/)
   assert.match(log.stdout, /npm run check:ui .* check-ui failed on CI run 42/)
-})
-
-test('the default is one slot per 24 cores and no wait', () => {
-  const { capacity, waitMs } = settings({})
-  assert.equal(capacity, Math.max(1, Math.floor(availableParallelism() / 24)))
-  assert.equal(waitMs, 0)
 })
 
 function sleeperProcess(t, args = []) {

@@ -29,6 +29,11 @@ test('two failures stay a failure, with the first failure shown', async () => {
   assert.equal(run.calls(), 2)
 })
 
+test('a first attempt left to another lane never hides a failure the second attempt found', async () => {
+  const run = counted([{ owned: 'play failed' }, { ok: false, error: 'image-alt' }])
+  assert.deepEqual(await onceMore(run.attempt, r => r.owned || !r.ok, on), { result: { ok: false, error: 'image-alt' }, shaky: null })
+})
+
 test('outside the ci workflow nothing runs twice', async () => {
   const run = counted([{ ok: false }, { ok: true }])
   assert.deepEqual(await onceMore(run.attempt, failed, {}), { result: { ok: false }, shaky: null })
