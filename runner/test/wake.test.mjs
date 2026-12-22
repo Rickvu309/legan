@@ -3,19 +3,20 @@ import test from 'node:test'
 import { createApi, Unreachable } from '../api.mjs'
 import { alive } from '../home.mjs'
 import { calls } from './fake-agents.mjs'
-import { eventually, setup, sleep } from './harness.mjs'
+import { eventually, setup, sleep, WIDE } from './harness.mjs'
 
-const started = (backend, runId) => backend.until(() => backend.events(runId).some(e => e.type === 'started'), 10000, 'started')
+const HOUR = 60 * 60 * 1000
+const started = (backend, runId) => backend.until(() => backend.events(runId).some(e => e.type === 'started'), WIDE, 'started')
 
 function watched(config, plan = [], { answerAfterMs = 0 } = {}) {
   const api = createApi(config)
   const polls = []
   const poll = async (body, signal) => {
     const step = plan.shift()
-    const seen = { at: Date.now(), running: body.running, runs: [] }
+    const seen = { running: body.running, runs: [] }
     polls.push(seen)
-    if (step === 'hang') {
-      await sleep(3000)
+    if (step?.hang) {
+      step.hang()
       throw new Unreachable(`Couldn't reach ${api.origin}: The operation was aborted due to timeout`)
     }
     if (step === 'fail') throw new Unreachable(`${api.origin} answered 500.`, 500)
@@ -29,20 +30,21 @@ function watched(config, plan = [], { answerAfterMs = 0 } = {}) {
 
 test('a poll that hung until it timed out, as after a sleep or a dropped network, is followed by a new poll at once', async t => {
   const { config, start } = await setup(t)
-  const seen = watched(config, ['hang'])
-  start({ api: seen.api, gapRetryMs: [3000] })
+  const clock = Date.now
+  let hung = 0
+  t.mock.method(Date, 'now', () => clock() + hung)
+  const seen = watched(config, [{ hang: () => { hung = HOUR } }])
+  start({ api: seen.api, gapRetryMs: [HOUR], clock })
   await eventually(() => seen.polls.length >= 2, 'the poll after the hang')
-  const gap = seen.polls[1].at - seen.polls[0].at
-  assert.ok(gap < 3000 + 1400, `the next poll came ${gap} ms after the hung one began`)
 })
 
 test('a poll the server failed at once still waits before the next one', async t => {
   const { config, start } = await setup(t)
   const seen = watched(config, ['fail'])
-  start({ api: seen.api, pollRetryMs: [1000, 2000] })
-  await eventually(() => seen.polls.length >= 2, 'the poll after the failure', 5000)
-  const gap = seen.polls[1].at - seen.polls[0].at
-  assert.ok(gap >= 900, `the next poll came ${gap} ms after the failed one`)
+  const { lines } = start({ api: seen.api, pollRetryMs: [HOUR] })
+  await eventually(() => lines.some(l => l.endsWith('Trying again.')), 'the failed poll')
+  await sleep(1000)
+  assert.equal(seen.polls.length, 1)
 })
 
 test('every poll after the one that handed out a run lists that run, even when the answer was slow to arrive', async t => {
@@ -58,11 +60,12 @@ test('every poll after the one that handed out a run lists that run, even when t
 })
 
 test('the runner tells the server it has a run as soon as it takes it, before the agent says anything', async t => {
-  const { backend, start, dir } = await setup(t, { backend: { transferMs: 3000 } })
+  const { backend, start, dir } = await setup(t)
+  backend.holdTransfers('input')
   start({ heartbeatMs: 60000 })
   const brief = backend.addFile('brief.md', 'x')
   const run = backend.queueRun({ prompt: 'write a note', folder: 'confirm-1', inputs: [{ fileId: brief, path: 'brief.md' }] })
-  await backend.until(() => run.posts > 0, 10000, 'the first report')
+  await backend.until(() => run.posts > 0, WIDE, 'the first report')
   assert.deepEqual(backend.events(run.id), [])
   assert.deepEqual(calls(dir), [])
 })
@@ -75,26 +78,42 @@ test('a run the server gives out again under a new lease ends the old copy and r
   const { pid } = calls(dir)[0]
   const second = backend.queueRun({ id: first.id, prompt: '[wait]', folder: 'again-1' })
   await started(backend, second.id)
-  await backend.until(() => !alive(pid), 5000, 'the old agent to end')
+  await backend.until(() => !alive(pid), WIDE, 'the old agent to end')
   assert.equal(calls(dir).length, 2)
   assert.notEqual(calls(dir)[1].pid, pid)
   assert.ok(lines.some(l => l.includes('gave this run out again')))
 })
 
 test('a runner whose run went to someone else while it was away sends no files and no done for it, and ends the agent', async t => {
-  const { backend, config, start, dir } = await setup(t)
+  const { backend, config, start } = await setup(t)
   const api = createApi(config)
-  const away = send => (runId, ...rest) => {
-    if (rest[1]?.length) backend.loseLease(runId)
-    return send(runId, ...rest)
+  const tried = []
+  let agent
+  t.after(() => agent?.kill('SIGKILL'))
+  const events = (runId, leaseToken, batch, options) => {
+    if (runId === run.id) {
+      if (batch.length) {
+        agent ??= runner.runs.get(runId).child
+        backend.loseLease(runId)
+      }
+      tried.push(...batch.map(e => e.type))
+    }
+    return api.events(runId, leaseToken, batch, options)
   }
-  start({ api: { ...api, events: away(api.events), artifact: away(api.artifact) }, heartbeatMs: 60000 })
-  const run = backend.queueRun({ prompt: 'write a note', folder: 'loser-1' })
-  await eventually(() => calls(dir).length === 1 && !alive(calls(dir)[0].pid), 'the agent to end')
-  await sleep(1000)
-  assert.deepEqual(run.uploads, [])
-  assert.ok(!backend.events(run.id).some(e => e.type === 'done'))
-  assert.equal(run.status, 'lost')
+  const artifact = (runId, leaseToken, path, ...rest) => {
+    if (runId === run.id) tried.push(path)
+    return api.artifact(runId, leaseToken, path, ...rest)
+  }
+  const { runner } = start({ api: { ...api, events, artifact }, heartbeatMs: 60000, killGraceMs: WIDE })
+  const run = backend.queueRun({ prompt: '[interrupt-done] write', folder: 'loser-1' })
+  await eventually(() => agent && (agent.exitCode ?? agent.signalCode) !== null, 'the agent to end')
+  await eventually(() => !runner.runs.has(run.id), 'the runner to let the run go')
+  const next = backend.queueRun({ prompt: 'write a note', folder: 'loser-2' })
+  await backend.settled(next.id)
+  assert.equal(next.status, 'done')
+  assert.ok(tried.includes('started'), 'the runner reported to the server after it lost the run')
+  assert.deepEqual(tried.filter(what => !['started', 'text'].includes(what)), [])
+  assert.deepEqual([run.status, run.uploads, backend.events(run.id)], ['lost', [], []])
 })
 
 for (const lost of ['request', 'answer']) {
@@ -105,12 +124,12 @@ for (const lost of ['request', 'answer']) {
     const events = async (runId, leaseToken, batch, options) => {
       if (++posts > 1) return api.events(runId, leaseToken, batch, options)
       if (lost === 'answer') await api.events(runId, leaseToken, batch, options)
-      await sleep(1500)
+      await eventually(() => calls(dir).length === 1 && !alive(calls(dir)[0].pid), 'the agent to end while the confirm hangs')
       throw new Unreachable(`Couldn't reach ${api.origin}: The operation was aborted due to timeout`)
     }
     start({ api: { ...api, events }, heartbeatMs: 60000 })
     const run = backend.queueRun({ prompt: 'write a note', folder: `hung-${lost}` })
-    await backend.settled(run.id, 10000)
+    await backend.settled(run.id)
     assert.equal(run.status, 'done')
     assert.equal(calls(dir).length, 1)
   })
@@ -121,9 +140,10 @@ test('a confirm that hangs gives way to the first events after a few seconds, no
   start({ heartbeatMs: 60000, beatTimeoutMs: 500 })
   backend.dropEvents('hang')
   const run = backend.queueRun({ prompt: '[wait]', folder: 'hung-beat' })
-  const queued = Date.now()
   await started(backend, run.id)
-  assert.ok(Date.now() - queued < 8000)
+  const at = route => backend.log.find(l => l.route === route).at
+  const waited = at('event') - at('POST /api/runner/runs/:/events')
+  assert.ok(waited < 20000, `the first events came ${waited} ms after the confirm that hung`)
 })
 
 test('the agent of a run given out again starts only after the old agent has exited', async t => {

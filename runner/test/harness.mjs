@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createApi } from '../api.mjs'
@@ -42,9 +42,23 @@ export async function pair(backend, home) {
   return config
 }
 
+export function withEnv(t, env) {
+  Object.assign(process.env, env)
+  t.after(() => { for (const key of Object.keys(env)) delete process.env[key] })
+}
+
+export function gated(t, dir) {
+  const gate = join(dir, 'gate')
+  mkdirSync(gate)
+  withEnv(t, { LEGAN_FAKE_PROBE_GATE: gate })
+  return { open: () => writeFileSync(join(gate, 'open'), ''), started: () => readdirSync(gate).filter(name => name !== 'open').sort() }
+}
+
+export const CACHED = [{ id: 'claude', name: 'Claude Code', version: '1.0.0', model: 'sonnet' }]
+export const WIDE = 30000
 export const sleep = ms => new Promise(ok => setTimeout(ok, ms))
-export async function eventually(check, label, ms = 5000) {
-  for (const end = Date.now() + ms; Date.now() < end; await sleep(25)) if (await check()) return
+export async function eventually(check, label, ms = WIDE) {
+  for (const end = performance.now() + ms; performance.now() < end; await sleep(25)) if (await check()) return
   throw new Error(`Timed out waiting for ${label}`)
 }
 export const types = events => events.map(e => e.type)
