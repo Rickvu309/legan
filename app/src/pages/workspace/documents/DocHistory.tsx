@@ -76,7 +76,7 @@ function Block({ entry, highlight, number, change, active }: BlockProps) {
     return <div {...props}><span className="ws-vh-link"><Icon name={b.type === 'issue' ? 'issue' : 'docRow'} />{b.ref}</span></div>
   }
   const text = <Text entry={entry} highlight={highlight} />
-  if (b.type === 'h') return <div {...props}><h2 className="type-editor-heading">{text}</h2></div>
+  if (b.type === 'h') return <div {...props}><h2 className={(b.level || 2) === 2 ? 'type-editor-heading' : undefined}>{text}</h2></div>
   const lead = b.type === 'li' ? <span className="ws-vh-dot" /> : b.type === 'ol' ? <span className="ws-vh-num">{number}.</span>
     : b.type === 'check' ? <span className={'ws-vh-check' + (b.done ? ' done' : '')}>{b.done && <Icon name="check" />}</span> : null
   return <div {...props}><p className={'type-reading' + (lead ? ' ws-vh-item' : '')}>{lead}<span>{text}</span></p></div>

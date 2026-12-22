@@ -41,8 +41,8 @@
 .ws-vh-b.wx-h3 { margin-top: 24px; }
 .ws-vh-b.wx-h3 + .ws-vh-b { margin-top: 6px; }
 .ws-vh-title + .ws-vh-b { margin-top: 0; }
-.ws-vh-b.wx-h1 h2 { font-size: 22px; line-height: 29.6px; letter-spacing: -.07px; }
-.ws-vh-b.wx-h3 h2 { font-size: 17px; line-height: 24px; letter-spacing: .1px; }
+.ws-vh-b.wx-h1 h2 { font: var(--weight-semibold) 22px/29.6px var(--font-sans); letter-spacing: -.07px; font-feature-settings: var(--features-prose); }
+.ws-vh-b.wx-h3 h2 { font: var(--weight-semibold) 17px/24px var(--font-sans); letter-spacing: .1px; font-feature-settings: var(--features-prose); }
 .ws-vh-b.wx-quote p { padding-left: 16px; box-shadow: inset 4px 0 var(--field); }
 .ws-vh-b.wx-callout:not(.is-added, .is-removed) p { padding: 10px 16px; border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--accent) 5%, transparent); }
 .ws-vh-b.wx-code p { padding: 10px 16px; border: 1px solid var(--separator); border-radius: 10px; font: var(--weight-normal) 12px/20px var(--font-mono); }
