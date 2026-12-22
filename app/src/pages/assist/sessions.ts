@@ -1,6 +1,7 @@
 import type { ActivityItem, AgentId, AgentSession, Issue, LocalAgentCheck, NotificationSettings, ThisComputer } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
-import { getState, patch, update, uid } from '../../lib/store.ts'
+import { getState, patch, subscribe, update, uid } from '../../lib/store.ts'
+import { getRoute, navigate } from '../../lib/router.ts'
 import { statusLabel, toast } from '../../design-system/index.ts'
 import { agentDocument, agentIssue, canAssign } from './access.ts'
 import { addActivity, createSession, folderOf, isLive, latestRun, projectBrief, promptActivity, responseOf, sourcesBrief } from '../../lib/agent/agentSession.ts'
@@ -12,8 +13,9 @@ import { nowIso } from '../../lib/feed.ts'
 import { api, flushDocument, newRequestId, remote } from '../../lib/remote/index.ts'
 import type { createApi } from '../../lib/remote/index.ts'
 import { actions } from '../../shell/actions.ts'
-import { clearStart, pendingOf, pendingStarts, setStart, stopStart, stoppedStart, restartStart, unstopStart } from './pendingWork.ts'
+import { clearStart, forgetKept, keptStart, keptStarts, pendingOf, pendingStarts, setStart, startKey, stopStart, stoppedStart, restartStart, unstopStart } from './pendingWork.ts'
 import { blockLines } from '../workspace/documents/documentBlocks.ts'
+import type { Start } from './pendingWork.ts'
 import { flushOpenEdits } from '../workspace/documents/index.ts'
 import { replyDraftKey, replyInFlight, scriptedRuns, sendReply } from './replies.ts'
 import { saveDraft } from './drafts.ts'
@@ -38,7 +40,7 @@ type Attach = NonNullable<Parameters<typeof promptActivity>[3]>
 
 type BeginOptions = { ask?: string | undefined; attach?: Attach; agent?: AgentId | undefined }
 
-type Failure = { network?: boolean; code?: string; message?: string } | null | undefined
+type Failure = { network?: boolean; code?: string; message?: string; status?: number } | null | undefined
 
 type RunReply = { id?: string; state?: string }
 
@@ -234,7 +236,7 @@ function unsent(id: string, error: Failure): false {
   return false
 }
 
-function send<T, F>(id: string, call: () => Promise<T>, failed: (error: Failure) => F): Promise<T | true | F>
+function send<T, F>(id: string, call: () => Promise<T>, failed: (error: Failure) => F): Promise<T | true | Awaited<F>>
 function send<T>(id: string, call: () => Promise<T>): Promise<T | true | false>
 function send<T>(id: string, call: () => Promise<T>, failed: (error: Failure) => unknown = error => unsent(id, error)): Promise<unknown> {
   return call().then(
@@ -264,12 +266,30 @@ function saveForRun(ask: RunAsk, session: AgentSession | null): Promise<unknown>
 
 const afterSave = <T>(ask: RunAsk, session: AgentSession | null, call: () => Promise<T>, trip?: Trip) => runAfter(() => saveForRun(ask, session), call, trip)
 
+type SentFile = { fileId: string; name?: string }
+
+async function namingFiles(error: Failure, input: StartInput): Promise<Failure> {
+  if (error?.code !== 'file_not_found') return error
+  const files = (input.files ?? []) as SentFile[]
+  const gone = await Promise.all(files.map(file => fileGone(file.fileId)))
+  const names = files.flatMap((file, i) => (gone[i] && file.name ? [`“${file.name}”`] : []))
+  const which = names.length ? new Intl.ListFormat('en', { type: 'conjunction' }).format(names) : 'A file you attached'
+  return { ...error, message: `${which} ${names.length > 1 ? 'are' : 'is'} no longer in Legan, so this wasn’t sent. Start a new chat and attach ${names.length > 1 ? 'them' : 'it'} again.` }
+}
+
+let scriptedGone: ((fileId: string) => Promise<boolean>) | null = null
+export const scriptFiles = (fn: typeof scriptedGone): void => { scriptedGone = fn }
+const fileGone = (fileId: string): Promise<boolean> => scriptedGone?.(fileId) ?? api().files.text(fileId).then(() => false, (error: Failure) => error?.status === 404)
+
 const starts = new Map<string, Promise<RunReply | boolean>>()
 const trips = new Map<string, Trip>()
 function queue(id: string, input: StartInput): Promise<RunReply | boolean> {
   const trip = newTrip()
   trips.set(id, trip)
-  const started = send(id, afterSave(input, sessionById(getState(), id) ?? null, () => hostedRuns()!.start(input), trip), error => (trip.cancelled ? false : unsent(id, error)))
+  const at = getState().pendingWork?.[id]?.at
+  if (at) saveDraft(startKey(id), keptStart(input, at))
+  const started = send(id, afterSave(input, sessionById(getState(), id) ?? null, () => hostedRuns()!.start(input), trip), async error => (trip.cancelled ? false : unsent(id, await namingFiles(error, input))))
+  void started.then(sent => { if (sent) update(forgetKept(id)) })
   starts.set(id, started)
   return started
 }
@@ -279,9 +299,13 @@ const heldBack = (id: string): PendingStart | null => {
   return stopped?.stoppedAt && trips.get(id)?.cancelled ? stopped : null
 }
 
+const unsentStart = (id: string): boolean => !!getState().pendingWork?.[id]?.error || !!heldBack(id) || !!pendingOf(getState(), id)?.unsent
+
 export function retryStart(id: string, message?: string): Promise<RunReply | boolean> | undefined {
   const stopped = heldBack(id)
   if (stopped) update(restartStart(id, now()))
+  const kept = pendingOf(getState(), id)
+  if (kept?.unsent) setPending(id, () => ({ input: kept.input, at: kept.at, error: null }))
   const pending = getState().pendingWork?.[id]
   if (!pending) return
   const input = message && message !== inputOf(pending).message ? { ...inputOf(pending), message, requestId: newRequestId() } : inputOf(pending)
@@ -292,15 +316,22 @@ export function retryStart(id: string, message?: string): Promise<RunReply | boo
 export { pendingOf, pendingStarts }
 export { runModel } from './runModel.ts'
 
-export function pendingSession(id: string, pending: PendingStart) {
-  const { at, error, sent = false, stopping, stoppedAt } = pending
+export function discardStart(id: string): void {
+  if (getRoute().path === '/workbench/' + id) navigate('/workbench', { replace: true })
+  clearPending(id)
+}
+
+const NOT_SENT = 'This page closed before Legan got your message.'
+
+export function pendingSession(id: string, pending: Start) {
+  const { at, error, sent = false, stopping, stoppedAt, unsent } = pending
   const input = inputOf(pending)
   const runId = id + '-start'
   const request = input.requestId ? { requestId: input.requestId } : {}
   const asked = input.message ? [{ id: id + '-ask', ...request, runId, at, type: 'prompt', body: input.message }] : []
-  const failed = error ? [{ id: id + '-error', at, type: 'error', title: 'Legan couldn’t start', body: error, retry: () => retryStart(id) }] : []
+  const failed = error || unsent ? [{ id: id + '-error', runId, at, type: 'error', title: error ? 'Legan couldn’t start' : 'Not sent', body: error ?? NOT_SENT, discard: () => discardStart(id) }] : []
   const stopped = stoppedAt ? [{ id: id + '-end', runId, at: stoppedAt, type: 'response', signal: 'stop', body: 'You stopped Legan.' }] : []
-  const state = stoppedAt ? 'stopped' : stopping ? 'stopping' : error ? 'failed' : 'queued'
+  const state = stoppedAt ? 'stopped' : stopping ? 'stopping' : error || unsent ? 'failed' : 'queued'
   return {
     id, title: input.title, issue: input.issueId, document: input.documentId, project: input.projectId, agent: input.agent,
     sources: input.sources ?? [], createdAt: at, plan: null, activities: [...asked, ...failed, ...stopped],
@@ -318,6 +349,14 @@ export function clearPending(id: string): void {
 }
 
 export const caughtUp = (session: Pick<AgentSession, 'runs'>, pending: PendingStart | null | undefined): boolean => !(pending && inputOf(pending).requestId) || session.runs.some(r => r.requestId === inputOf(pending!).requestId)
+
+subscribe(() => {
+  const state = getState()
+  for (const [id, kept] of Object.entries(keptStarts(state))) {
+    const session = sessionById(state, id)
+    if (session && caughtUp(session, kept)) update(forgetKept(id))
+  }
+})
 
 function startRemote({ issue, ask, project, document, agent, model, sources, files }: RemoteStart): string | null {
   const s = getState()
@@ -400,7 +439,7 @@ function clearDraftIf(id: string, text: string): void {
 export function followUp(id: string, text: string, { documentId, quote = null, sources = [], files = [] }: FollowUpOptions = {}): boolean {
   const session = sessionById(getState(), id)
   const ask = text.trim()
-  if (!session && hostedRuns() && (getState().pendingWork?.[id]?.error || heldBack(id)) && ask) {
+  if (!session && hostedRuns() && unsentStart(id) && ask) {
     retryStart(id, ask)!.then(sent => { if (sent) clearDraftIf(id, ask) })
     return true
   }
@@ -417,7 +456,7 @@ const refuse = (id: string, reason: string | null): void => update(s => ({ refus
 export function runAgain(id: string) {
   const runs = hostedRuns()
   if (!runs) return begin(id)
-  if (getState().pendingWork?.[id]?.error || heldBack(id)) return retryStart(id)
+  if (unsentStart(id)) return retryStart(id)
   const session = sessionById(getState(), id)!
   const run = latestRun(session)
   if (!run || isLive(run) || getState().rerunning?.[id]?.from === run.id) return

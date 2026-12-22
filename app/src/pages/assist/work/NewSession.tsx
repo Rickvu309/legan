@@ -285,7 +285,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
     if (blocked) return
     if (remote) {
       if (!canStartWork()) return
-      const id = startWork({ prompt: t, issue: issue?.id, project: workProject, agent: runsWith, model: offered ? runs.value : null, sources, files: uploads.ready.map(f => ({ fileId: f.fileId })) })
+      const id = startWork({ prompt: t, issue: issue?.id, project: workProject, agent: runsWith, model: offered ? runs.value : null, sources, files: uploads.ready.map(f => ({ fileId: f.fileId, name: f.name })) })
       if (!id) return toast('Legan doesn’t have access here')
       uploads.clear()
       setText('')
