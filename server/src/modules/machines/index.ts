@@ -19,7 +19,7 @@ export type RunSpec = {
   prompt: string
   resumeSessionId?: string
   folder: string
-  inputs: Array<{ fileId: FileId; path: string }>
+  inputs: Array<{ fileId: FileId; path: string; sha256?: string; size?: number }>
 }
 
 export type RunnerCommand = { type: 'run'; run: RunSpec } | { type: 'stop'; runId: RunId }

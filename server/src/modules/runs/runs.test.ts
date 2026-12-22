@@ -665,7 +665,7 @@ test('the runner downloads only its run’s inputs, and a result file uploads on
   const run = await s.start(accountId, { issueId: 'MKT-7', inputs: [{ fileId: brief.id, path: 'inputs/brief.md' }] })
   const [spec] = await s.claim(token)
   if (!spec) throw new Error('nothing claimed')
-  assert.deepEqual(spec.inputs, [{ fileId: brief.id, path: 'inputs/brief.md' }])
+  assert.deepEqual(spec.inputs, [{ fileId: brief.id, path: 'inputs/brief.md', sha256: brief.sha256, size: brief.size }])
   const got = await s.request('GET', `/api/runner/runs/${run.id}/inputs/${brief.id}`, { token })
   assert.equal(got.status, 200)
   assert.equal(await got.text(), 'thuê văn phòng')
@@ -723,6 +723,10 @@ test('a Word, PowerPoint, Excel or PDF input comes with the text Legan read from
   const [second] = await s.claim(token, [spec.id])
   assert.equal(second?.id, again.id)
   assert.equal(second?.inputs.find(i => i.path === 'inputs/report.docx.txt')?.fileId, spec.inputs.find(i => i.path === 'inputs/report.docx.txt')?.fileId)
+  for (const input of spec.inputs) {
+    const meta = await s.files.meta(accountId, input.fileId)
+    assert.deepEqual([input.path, input.sha256, input.size], [input.path, meta?.sha256, meta?.size])
+  }
 })
 
 test('each run view carries the sources that run was started with, not the conversation’s', async () => {
@@ -742,7 +746,7 @@ test('each run view carries the sources that run was started with, not the conve
   assert.deepEqual((await s.runs.get(accountId, second.id))?.sources, ['doc-2'])
 })
 
-test('each input records whether Legan could read its text when the run was sent, and the runner gets only file ids and paths', async () => {
+test('each input records whether Legan could read its text when the run was sent, and the runner gets only file ids, paths and the bytes’ sha and size', async () => {
   const s = await setup()
   const accountId = newAccount()
   const { token } = await s.pair(accountId)
@@ -760,7 +764,7 @@ test('each input records whether Legan could read its text when the run was sent
   assert.deepEqual(run.inputs.map(i => [i.path, i.text]), expected)
   assert.deepEqual((await s.runs.get(accountId, run.id))?.inputs.map(i => [i.path, i.text]), expected)
   const [spec] = await s.claim(token)
-  assert.deepEqual(spec?.inputs.map(i => Object.keys(i).toSorted()), expected.map(() => ['fileId', 'path']))
+  assert.deepEqual(spec?.inputs.map(i => Object.keys(i).toSorted()), expected.map(() => ['fileId', 'path', 'sha256', 'size']))
 })
 
 const shape = (record: Record<string, unknown> | null | undefined) => [record?.['sources'], record?.['inputs']]
@@ -812,12 +816,12 @@ test('the prompt rules provider learns the run id before the run is saved, and t
   const seen: PromptRulesRun[] = []
   s.runs.promptRules(async (_accountId, run) => {
     seen.push(run)
-    return run.issueId ? { instructions: 'The document is report.md.', inputs: [{ fileId: doc.id, path: 'report.md' }] } : null
+    return run.issueId ? { instructions: 'The document is report.md.', inputs: [{ fileId: doc.id, path: 'report.md', sha256: 'f'.repeat(64), size: 1 }] } : null
   })
   const run = await s.start(accountId, { requestId: 'req-rules', sessionId: 'ses-rules', issueId: 'MKT-1' })
   assert.deepEqual(seen, [{ runId: run.id, sessionId: 'ses-rules', requestId: 'req-rules', issueId: 'MKT-1', documentId: null }])
   const [spec] = await s.claim(token)
-  assert.deepEqual(spec?.inputs.map(i => [i.path, i.fileId]), [['report.md', doc.id]])
+  assert.deepEqual(spec?.inputs.map(i => [i.path, i.fileId, i.sha256, i.size]), [['report.md', doc.id, doc.sha256, doc.size]])
   const head = spec?.prompt.split('---')[0] ?? ''
   assert.match(head, /The document is report\.md\.\nThe files for this request are in this folder: report\.md\./)
 

@@ -1,3 +1,5 @@
+import { Readable } from 'node:stream'
+
 export class Revoked extends Error {}
 export class LeaseLost extends Error {}
 export class Unreachable extends Error {}
@@ -67,10 +69,10 @@ export function createApi({ server, token }) {
     },
     poll: ({ agents, running, version }, signal) => send('POST', '/api/runner/poll', { json: { agents, running, ...(version && { version }) }, timeout: POLL_TIMEOUT, signal }),
     events: (runId, leaseToken, events) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/events`, { json: { leaseToken, events } }),
-    async input(runId, fileId) {
-      const res = await call('GET', `/api/runner/runs/${encodeURIComponent(runId)}/inputs/${encodeURIComponent(fileId)}`, { timeout: UPLOAD_TIMEOUT })
+    async input(runId, fileId, signal) {
+      const res = await call('GET', `/api/runner/runs/${encodeURIComponent(runId)}/inputs/${encodeURIComponent(fileId)}`, { timeout: UPLOAD_TIMEOUT, signal })
       if (!res.ok) await body(res)
-      return Buffer.from(await res.arrayBuffer())
+      return res.body ?? Readable.from([])
     },
     artifact(runId, leaseToken, path, bytes) {
       const form = new FormData()
