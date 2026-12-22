@@ -21,6 +21,8 @@ export const SCALE = 2
 export const QUALITY = 82
 export const MIN_QUALITY = 60
 export const MAX_BYTES = 150 * 1024
+export const STORYBOOK = join(APP, 'storybook-live')
+export const BUILD_ENV = { VITE_LEGAN_LIVE_FEATURES: '1' }
 
 const STORY_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*--[a-z0-9]+(?:-[a-z0-9]+)*$/
 const SCREENSHOT = /<Screenshot\b[^>]*?\bstory\s*=\s*(?:"([^"]*)"|'([^']*)'|\{\s*["']([^"']*)["']\s*\})/g
@@ -141,8 +143,8 @@ function buildStorybook(root, { rebuild }) {
   }
   const bin = join(APP, 'node_modules', '.bin', 'storybook')
   if (!existsSync(bin)) throw new Error('Storybook is not installed. Run: bun install --frozen-lockfile --cwd app')
-  console.log(`Building Storybook into ${relative(REPO, root)}`)
-  const run = spawnSync(bin, ['build', '-o', root, '--quiet'], { cwd: APP, stdio: 'inherit' })
+  console.log(`Building Storybook with only the live app's features into ${relative(REPO, root)}`)
+  const run = spawnSync(bin, ['build', '-o', root, '--quiet'], { cwd: APP, stdio: 'inherit', env: { ...process.env, ...BUILD_ENV } })
   if (run.status !== 0) throw new Error('Storybook build failed')
 }
 
@@ -232,10 +234,15 @@ async function launch() {
 
 function frameOf() {
   const root = document.getElementById('storybook-root')
-  const box = root.getBoundingClientRect()
-  const width = Math.max(1, Math.round(Math.min(box.width || innerWidth, document.documentElement.scrollWidth)))
-  const height = Math.max(1, Math.round(Math.min(Math.max(box.height, root.scrollHeight), document.documentElement.scrollHeight)))
-  return { x: Math.max(0, Math.round(box.left)), y: Math.max(0, Math.round(box.top)), width, height }
+  const page = { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight }
+  const boxes = [...root.children].map(child => child.getBoundingClientRect()).filter(box => box.width && box.height)
+  if (!boxes.length) return { x: 0, y: 0, width: innerWidth, height: innerHeight }
+  const pad = 24
+  const left = Math.max(0, Math.min(...boxes.map(box => box.left)) - pad)
+  const top = Math.max(0, Math.min(...boxes.map(box => box.top)) - pad)
+  const right = Math.min(page.width, Math.max(...boxes.map(box => box.right)) + pad)
+  const bottom = Math.min(page.height, Math.max(...boxes.map(box => box.bottom)) + pad)
+  return { x: Math.round(left), y: Math.round(top), width: Math.max(1, Math.round(right - left)), height: Math.max(1, Math.round(bottom - top)) }
 }
 
 async function capture(tab, origin, entry, theme) {
@@ -284,7 +291,7 @@ export async function main(argv = process.argv.slice(2)) {
     options: {
       all: { type: 'boolean', default: false },
       rebuild: { type: 'boolean', default: false },
-      storybook: { type: 'string', default: join(APP, 'storybook-static') },
+      storybook: { type: 'string', default: STORYBOOK },
       help: { type: 'boolean', short: 'h', default: false },
     },
   })
