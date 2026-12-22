@@ -1,0 +1,56 @@
+import { useId, useMemo, useState } from 'react'
+import { Button, Icon, LeganLogo } from '../../../design-system/index.ts'
+import { useStore } from '../../../lib/store.ts'
+import { ago } from '../../../lib/triage.ts'
+import { recentResults } from '../recentResults.ts'
+import { KIND } from '../resultCard.ts'
+
+const STARTS = [
+  { icon: 'docRow', label: 'Write a report from my files', prompt: 'Write a report from the files I attach. It is for ' },
+  { icon: 'deck', label: 'Turn a report into a deck', prompt: 'Turn the report I attach into a deck of about eight slides. The audience is ' },
+  { icon: 'search', label: 'Review a contract', prompt: 'Review the contract I attach. List the clauses that put my client at risk, and suggest new wording for each. My client is ' },
+]
+
+const GREETED = 'legan.work.greeted'
+
+function firstVisit(): boolean {
+  try {
+    if (localStorage.getItem(GREETED)) return false
+    localStorage.setItem(GREETED, '1')
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function HomeHeading() {
+  const [first] = useState(firstVisit)
+  return (
+    <header className={'as-greeting' + (first ? ' arrived' : '')}>
+      <LeganLogo size={48} />
+      <h1>What do you need done?</h1>
+    </header>
+  )
+}
+
+export function HomeShelf({ onStart }: { onStart: (prompt: string) => void }) {
+  const heading = useId()
+  const sessions = useStore(s => s.agentSessions)
+  const documents = useStore(s => s.documents)
+  const fresh = useStore(s => !s.agentSessions.length && !s.runs?.length)
+  const me = useStore(s => s.session.me)
+  const results = useMemo(() => recentResults(sessions, documents, me), [sessions, documents, me])
+  if (!results.length && !fresh) return null
+  return (
+    <section className="as-shelf" aria-labelledby={heading}>
+      <h2 id={heading} className="as-shelf-title">{fresh ? 'Start with' : 'Recent results'}</h2>
+      {fresh
+        ? STARTS.map(start => <Button key={start.label} kind="ghost" className="as-shelf-row" onClick={() => onStart(start.prompt)}><span className="as-shelf-icon"><Icon name={start.icon} /></span><span className="as-shelf-name">{start.label}</span></Button>)
+        : results.map(result => (
+          <Button key={result.id} kind="ghost" className="as-shelf-row" to={`/workbench/${result.session}`}>
+            <span className="as-shelf-icon"><Icon name={KIND[result.kind].icon} /></span><span className="as-shelf-name">{result.title}</span><span className="as-shelf-meta">{KIND[result.kind].label}, {ago(result.at)}</span>
+          </Button>
+        ))}
+    </section>
+  )
+}

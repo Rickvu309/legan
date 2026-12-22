@@ -13,23 +13,23 @@ test('counts steps per tool in first-use order', () => {
   assert.equal(line(steps), 'Searched 2 times, read 1 file, edited 3 files, wrote 1 file, 1 failed')
 })
 
-test('uses the singular for one and names commands and pages', () => {
-  assert.equal(line([step('Bash')]), 'Ran 1 command')
-  assert.equal(line([step('WebFetch'), step('WebSearch'), step('Bash'), step('Bash')]), 'Looked up 2 pages, ran 2 commands')
+test('uses the singular for one and counts commands as steps', () => {
+  assert.equal(line([step('Bash')]), 'Took 1 step')
+  assert.equal(line([step('WebFetch'), step('WebSearch'), step('Bash'), step('Bash')]), 'Looked up 2 pages, took 2 steps')
 })
 
 test('reads the Codex step kinds', () => {
-  assert.equal(line([step('command_execution'), step('file_change'), step('web_search')]), 'Ran 1 command, edited 1 file, looked up 1 page')
+  assert.equal(line([step('command_execution'), step('file_change'), step('web_search')]), 'Took 1 step, edited 1 file, looked up 1 page')
 })
 
-test('steps with no known tool fall back to used tools', () => {
-  assert.equal(line([{ title: 'Searched your work' }, { title: 'Looked at issues' }]), 'Used 2 tools')
-  assert.equal(line([{ title: 'One' }]), 'Used 1 tool')
-  assert.equal(line([step('Read'), step('mcp_tool_call')]), 'Read 1 file, used 1 tool')
+test('steps with no known tool count as steps', () => {
+  assert.equal(line([{ title: 'Searched your work' }, { title: 'Looked at issues' }]), 'Took 2 steps')
+  assert.equal(line([{ title: 'One' }]), 'Took 1 step')
+  assert.equal(line([step('Read'), step('mcp_tool_call')]), 'Read 1 file, took 1 step')
 })
 
 test('counts every failed step', () => {
-  assert.equal(line([step('Bash', 'error'), step('Bash', 'error')]), 'Ran 2 commands, 2 failed')
+  assert.equal(line([step('Bash', 'error'), step('Bash', 'error')]), 'Took 2 steps, 2 failed')
 })
 
 test('lists failed steps first and keeps the order within each group', () => {

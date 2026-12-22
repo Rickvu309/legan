@@ -80,7 +80,7 @@ export function ModelChip({ chat, chatModel, existing, issueId, checking, chosen
   )
   if (checking) return (
     <DockChip chipRef={measureChecking} lead={<span className="as-model-spin" aria-hidden="true"><WorkSpinner label="" /></span>} label="Checking agents…" aria="Model: checking agents"
-      items={why(`Checking Claude Code and Codex on “${chosen!.name}”…`, { id: 'settings', label: 'Computer settings…', icon: 'computer', onSelect: () => navigate(COMPUTER_LINK) })} />
+      items={why('Checking what is ready on your computer…', { id: 'settings', label: 'Computer settings…', icon: 'computer', onSelect: () => navigate(COMPUTER_LINK) })} />
   )
   if (!chosen) return (
     <DockChip lead={<ModelLogo model={usual.name} agent={runsWith} />} label={usual.chip} aria={`Model: ${usual.name}`}
@@ -88,7 +88,7 @@ export function ModelChip({ chat, chatModel, existing, issueId, checking, chosen
   )
   if (!agentIds.length) return (
     <DockChip icon="asModel" label="No agent ready" aria="Model: no agent ready"
-      items={why(`No agent is ready on “${chosen.name}”.`, { id: 'setup', label: 'Set up an agent…', icon: 'computer', onSelect: onAdd })} />
+      items={why('Legan can’t work on this computer yet.', { id: 'setup', label: 'Set up an agent…', icon: 'computer', onSelect: onAdd })} />
   )
   const items = agentIds.flatMap(id => [
     { header: AGENTS[id].label },
