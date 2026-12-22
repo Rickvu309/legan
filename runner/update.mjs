@@ -120,7 +120,7 @@ export function createUpdater({
     let waitingFor = ''
     const idle = setInterval(() => {
       if (!staged) return
-      const working = [...runner.runs.values()].filter(run => run.state !== 'settling').map(run => `${run.id} (${run.state})`).join(', ')
+      const working = runner.busy().join(', ')
       if (working) {
         if (working !== waitingFor) log(`The update waits for ${working}.`)
         waitingFor = working

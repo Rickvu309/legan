@@ -1,0 +1,227 @@
+import { spawn } from 'node:child_process'
+import { tmpdir } from 'node:os'
+import { builtHere } from './git.mjs'
+import { WINDOWS, killTree, resolveCommand } from './launch.mjs'
+import { redact } from './redact.mjs'
+import { repositoryKey } from './repos.mjs'
+
+const TIMEOUT_MS = 2 * 60 * 1000
+const MAX_OUTPUT = 4 * 1024 * 1024
+const REPOSITORY = /^github\.com\/([a-z0-9][a-z0-9-]*\/[a-z0-9._-]+)$/i
+const BRANCH = /^legan\/[a-z0-9](?:[a-z0-9_-]|\.(?!\.|$|lock$))*$/i
+const COMMIT = /^[a-f0-9]{40}$/
+const FIELDS = 'number,url,title,state,headRefName,headRefOid,isCrossRepository'
+const INHERITED = new Set(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_NAMESPACE', 'GH_REPO', 'GH_HOST'])
+const QUIETLY = { LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', SSH_ASKPASS_REQUIRE: 'never', GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1' }
+
+const SIGNED_OUT = /HTTP 401|bad credentials|gh auth login/i
+const OFFLINE = /could not resolve host|failed to connect|couldn't connect|connection (?:refused|reset|timed out|closed)|network is unreachable|operation timed out|no such host|i\/o timeout|tls handshake timeout|dial tcp|error connecting to|HTTP 50[234]|returned error: 50[234]|early eof|unexpected disconnect/i
+const NO_SIGN_IN = /could not read (?:username|password)|authentication failed|permission denied \(publickey|terminal prompts disabled/i
+
+class Failed extends Error {
+  constructor(reason, message) {
+    super(message)
+    this.reason = reason
+  }
+}
+class Stopped extends Error {}
+
+export function planDelivery({ head, remoteHead, pullRequests }) {
+  const byState = state => pullRequests.find(pr => pr.state === state)
+  const found = byState('open') ?? byState('merged')
+  if (found) return { step: 'link', pullRequest: found, grown: found.head !== head }
+  if (byState('closed')) return { step: 'closed', pullRequest: byState('closed') }
+  if (!remoteHead) return { step: 'push' }
+  return remoteHead === head ? { step: 'open' } : { step: 'moved' }
+}
+
+export function detailOf(stderr) {
+  const lines = redact(stderr).split('\n').map(l => l.trim()).filter(Boolean)
+  const remote = lines.filter(l => l.startsWith('remote:')).map(l => l.slice(7).trim()).filter(Boolean)
+  const said = remote.length ? remote.slice(0, 2).join(' ') : lines.filter(l => !/^(?:hint:|To |Done$|error: failed to push)/.test(l)).at(-1) ?? ''
+  return said.slice(0, 300)
+}
+
+const withDetail = (message, stderr) => [message, detailOf(stderr)].filter(Boolean).join(' ')
+
+function exec(command, args, { cwd, input = '', signal, timeoutMs }) {
+  return new Promise((ok, no) => {
+    if (signal?.aborted) return no(new Stopped())
+    const resolved = resolveCommand(command)
+    if (!resolved) return ok({ missing: true, code: null, stdout: '', stderr: '' })
+    const env = { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !INHERITED.has(key))), ...QUIETLY }
+    const child = spawn(resolved.file, [...resolved.prefix, ...args], { cwd, env, shell: false, windowsHide: true, detached: !WINDOWS })
+    const out = { stdout: '', stderr: '' }
+    let timedOut = false
+    const end = () => {
+      if (!child.pid) return
+      if (WINDOWS) return void killTree(child.pid)
+      try { process.kill(-child.pid, 'SIGKILL') } catch {}
+    }
+    const timer = setTimeout(() => { timedOut = true; end() }, timeoutMs)
+    signal?.addEventListener('abort', end, { once: true })
+    const finish = result => {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', end)
+      if (signal?.aborted) no(new Stopped())
+      else ok({ code: null, ...out, timedOut, ...result })
+    }
+    for (const name of ['stdout', 'stderr']) {
+      child[name].setEncoding('utf8').on('data', text => { if (out[name].length < MAX_OUTPUT) out[name] += text })
+    }
+    child.once('error', error => finish({ missing: error.code === 'ENOENT', stderr: error.message }))
+    child.once('close', code => finish({ code }))
+    child.stdin.on('error', () => {})
+    child.stdin.end(input)
+  })
+}
+
+function pullRequestOf(raw, name) {
+  const number = Number(raw?.number)
+  const state = String(raw?.state).toLowerCase()
+  const url = String(raw?.url)
+  const named = url.toLowerCase() === `https://github.com/${name}/pull/${number}`.toLowerCase()
+  if (!Number.isSafeInteger(number) || number < 1 || !named || !['open', 'merged', 'closed'].includes(state) || !COMMIT.test(raw.headRefOid)) {
+    throw new Failed('pull_request_refused', `GitHub's answer about the pull request on ${name} wasn't one Legan could read. Try again.`)
+  }
+  return { url, number, title: String(raw.title), branch: String(raw.headRefName), head: raw.headRefOid, state, seenAt: new Date().toISOString() }
+}
+
+function connect({ repo, name, commands, signal, timeoutMs }) {
+  const git = commands.git ?? 'git'
+  const gh = commands.gh ?? 'gh'
+  const remote = repo?.remote ?? 'origin'
+  const helper = `credential.https://github.com.helper=!'${gh.replaceAll("'", `'\\''`)}' auth git-credential`
+
+  async function runGit(args) {
+    const result = await exec(git, ['-c', 'core.hooksPath=/dev/null', '-c', helper, ...args], { cwd: repo.path, signal, timeoutMs })
+    if (result.missing) throw new Failed('repo_missing', `Legan couldn't use git in the folder for ${name} on this computer. Check that git is installed and the folder is still there, then try again.`)
+    return result
+  }
+
+  function gitFailure({ stderr, timedOut }, doing) {
+    if (timedOut || OFFLINE.test(stderr)) return new Failed('github_unreachable', `This computer couldn't reach GitHub ${doing}. Check its connection, then try again.`)
+    if (NO_SIGN_IN.test(stderr)) return new Failed('push_refused', `git on this computer isn't signed in to an account that can use ${name}. Sign in there, then try again.`)
+    return new Failed('push_refused', withDetail(`GitHub refused ${doing}.`, stderr))
+  }
+
+  async function runGh(args, { input, failing = `GitHub couldn't answer about ${name}.` } = {}) {
+    const result = await exec(gh, args, { cwd: tmpdir(), input, signal, timeoutMs })
+    if (result.code === 0) return result.stdout
+    if (result.missing) throw new Failed('gh_missing', 'The GitHub command line tool, gh, is not installed on this computer. Install it from cli.github.com and run "gh auth login", then try again.')
+    if (result.code === 4 || SIGNED_OUT.test(result.stderr)) throw new Failed('gh_signed_out', 'gh is signed out of GitHub on this computer. Run "gh auth login" there, then try again.')
+    if (result.timedOut || OFFLINE.test(result.stderr)) throw new Failed('github_unreachable', "This computer couldn't reach GitHub. Check its connection, then try again.")
+    if (/could not resolve to a repository/i.test(result.stderr)) throw new Failed('pull_request_refused', `The account signed in to gh on this computer can't see ${name}. Sign in with one that can, then try again.`)
+    throw new Failed('pull_request_refused', withDetail(failing, result.stderr))
+  }
+
+  async function askGh(args) {
+    const text = await runGh(args)
+    try {
+      return JSON.parse(text)
+    } catch {
+      throw new Failed('pull_request_refused', 'gh gave an answer Legan could not read. Update gh on this computer, then try again.')
+    }
+  }
+
+  return {
+    async checkRemote() {
+      const named = [await runGit(['config', '--get-all', `remote.${remote}.url`]), await runGit(['config', '--get-all', `remote.${remote}.pushurl`])]
+      const urls = named.flatMap(({ stdout }) => stdout.split('\n').filter(Boolean))
+      if (!urls.length) throw new Failed('repo_missing', `The folder for ${name} on this computer has no git remote named ${remote}. Add the repository again with "legan repo add".`)
+      if (urls.some(url => repositoryKey(url) !== `github.com/${name}`.toLowerCase())) throw new Failed('repo_missing', `The folder for ${name} on this computer now points at another repository, so nothing was pushed. Point ${remote} back at ${name}, then try again.`)
+    },
+    async checkCommit(head) {
+      const built = await builtHere(repo.path, head, { signal })
+      if (signal?.aborted) throw new Stopped()
+      if (!built) throw new Failed('commit_missing', `The accepted commit ${head.slice(0, 7)} is no longer in ${name} on this computer. Build the work order again to deliver it.`)
+    },
+    async defaultBranch() {
+      const seen = await askGh(['repo', 'view', `github.com/${name}`, '--json', 'nameWithOwner,defaultBranchRef'])
+      if (String(seen.nameWithOwner).toLowerCase() !== name.toLowerCase()) throw new Failed('repo_missing', `${name} is now ${seen.nameWithOwner} on GitHub. Update the git remote on this computer and add the repository again with "legan repo add".`)
+      if (!seen.defaultBranchRef?.name) throw new Failed('pull_request_refused', `${name} has no branch on GitHub yet, so there is nothing to open a pull request against.`)
+      return seen.defaultBranchRef.name
+    },
+    async remoteHead(branch) {
+      const result = await runGit(['ls-remote', '--heads', remote, `refs/heads/${branch}`])
+      if (result.code !== 0) throw gitFailure(result, 'to read its branches')
+      return result.stdout.split('\n').map(l => l.split('\t')).find(([, ref]) => ref === `refs/heads/${branch}`)?.[0] ?? null
+    },
+    async pullRequests(branch) {
+      const list = await askGh(['pr', 'list', '-R', `github.com/${name}`, '--head', branch, '--state', 'all', '--json', FIELDS])
+      return list.filter(pr => pr.headRefName === branch && !pr.isCrossRepository).map(pr => pullRequestOf(pr, name))
+    },
+    pullRequest: async number => pullRequestOf(await askGh(['pr', 'view', String(number), '-R', `github.com/${name}`, '--json', FIELDS]), name),
+    async contains(pullRequest, head) {
+      const fetched = await runGit(['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-auto-maintenance', '--no-recurse-submodules', remote, `refs/pull/${pullRequest.number}/head`])
+      if (fetched.code !== 0) throw gitFailure(fetched, 'to read the pull request')
+      return (await runGit(['merge-base', '--is-ancestor', head, pullRequest.head])).code === 0
+    },
+    async push(head, branch) {
+      const result = await runGit(['push', '--porcelain', '--no-verify', '--no-follow-tags', '--recurse-submodules=no', remote, `${head}:refs/heads/${branch}`])
+      if (result.code === 0) return
+      if (/\[rejected\]/.test(result.stdout + result.stderr)) throw moved(branch)
+      const refusal = result.stdout.split('\n').find(l => l.includes('[remote rejected]'))?.split('\t').at(-1) ?? ''
+      throw gitFailure({ ...result, stderr: `${refusal}\n${result.stderr}` }, 'the push')
+    },
+    open: ({ branch, base, title, body }) => runGh(['pr', 'create', '-R', `github.com/${name}`, '--head', branch, '--base', base, `--title=${title}`, '--body-file', '-'], { input: body, failing: 'GitHub refused the pull request.' }),
+  }
+}
+
+const moved = branch => new Failed('branch_moved', `The branch ${branch} on GitHub has commits that were not accepted here, so Legan left it alone. Remove that branch on GitHub, then try again.`)
+
+const SAID = { open: 'is open', merged: 'is merged', closed: 'is closed' }
+const done = (pullRequest, text = `Pull request #${pullRequest.number} ${SAID[pullRequest.state]}.`) => ({ type: 'done', text, pullRequest })
+
+async function deliverWork(work, { repo, commands, signal, onStep, timeoutMs }) {
+  const [, name] = REPOSITORY.exec(work.repository) ?? []
+  if (!name) throw new Failed('not_github', `Legan opens pull requests on GitHub only, and this work order uses ${work.repository}.`)
+  if (!repo?.path || repo.key.toLowerCase() !== work.repository.toLowerCase()) throw new Failed('repo_missing', `${name} isn't added on this computer. Run "legan repo add" in its folder, then try again.`)
+  const github = connect({ repo, name, commands, signal, timeoutMs })
+
+  if (work.pullRequest) {
+    onStep('Reading the pull request')
+    return done(await github.pullRequest(work.pullRequest))
+  }
+
+  if (!COMMIT.test(work.head) || !BRANCH.test(work.branch)) throw new Failed('commit_missing', 'The accepted attempt has no commit to deliver. Build the work order again.')
+  if (work.head === work.base) throw new Failed('no_changes', 'The accepted attempt changed nothing, so there is nothing to deliver.')
+
+  onStep('Checking the repository')
+  await github.checkRemote()
+  await github.checkCommit(work.head)
+  const base = await github.defaultBranch()
+  if (work.branch === base) throw new Failed('push_refused', `${work.branch} is the default branch of ${name}. Legan never pushes to it.`)
+
+  async function look() {
+    const pullRequests = await github.pullRequests(work.branch)
+    const plan = planDelivery({ head: work.head, remoteHead: await github.remoteHead(work.branch), pullRequests })
+    if (plan.step === 'link' && plan.grown && !await github.contains(plan.pullRequest, work.head)) throw moved(work.branch)
+    if (plan.step === 'moved') throw moved(work.branch)
+    if (plan.step === 'closed') throw new Failed('pull_request_closed', `Pull request #${plan.pullRequest.number} for this attempt was closed on GitHub. Reopen it there, then try again.`)
+    return plan
+  }
+
+  const plan = await look()
+  if (plan.step === 'link') return done(plan.pullRequest)
+  if (plan.step === 'push') {
+    onStep(`Pushing ${work.branch}`)
+    await github.push(work.head, work.branch)
+  }
+  onStep('Opening the pull request')
+  const refused = await github.open({ ...work, base }).then(() => null, error => error)
+  if (refused instanceof Stopped) throw refused
+  const after = await look().catch(error => { throw refused ?? error })
+  if (after.step === 'link') return done(after.pullRequest)
+  throw refused ?? new Failed('pull_request_refused', "GitHub took the pull request but doesn't list it yet. Try again, and Legan will link it.")
+}
+
+export async function deliver(work, { repo = null, commands = {}, signal, onStep = () => {}, timeoutMs = TIMEOUT_MS } = {}) {
+  try {
+    return await deliverWork(work, { repo, commands, signal, onStep, timeoutMs })
+  } catch (error) {
+    if (error instanceof Stopped) return { type: 'stopped' }
+    if (error instanceof Failed) return { type: 'failed', error: error.message, reason: error.reason }
+    return { type: 'failed', error: redact(`Legan couldn't deliver this work: ${error.message}`), reason: 'pull_request_refused' }
+  }
+}

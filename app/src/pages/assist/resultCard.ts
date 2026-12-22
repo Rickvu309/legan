@@ -16,7 +16,7 @@ export type ResultItem = {
 
 export type Outcome = 'linked' | 'created' | 'updated' | 'kept' | 'restored' | 'used'
 
-type Said = { changes: number | null; restorer: string | null }
+type Said = { changes: number | null; restorer: string | null; edited?: number | null }
 
 type OutcomeRow = {
   words: (item: ResultItem, said: Said) => (string | false | undefined)[]
@@ -46,7 +46,7 @@ export function outcomeOf(item: ResultItem): Outcome {
 }
 
 export function resultLine(item: ResultItem, said: Said): string[] {
-  return [KIND[item.kind].label, ...OUTCOME[outcomeOf(item)].words(item, said), item.unchecked && 'Check not finished'].filter((x): x is string => Boolean(x))
+  return [KIND[item.kind].label, ...OUTCOME[outcomeOf(item)].words(item, said), said.edited != null && `Edited to version ${said.edited}`, item.unchecked && 'Check not finished'].filter((x): x is string => Boolean(x))
 }
 
 export const explains = (item: ResultItem): string | null => OUTCOME[outcomeOf(item)].explains && item.why ? item.why : null
@@ -87,12 +87,24 @@ export function coverOf(doc: Pick<Doc, 'slides'>): Cover | null {
 
 type Made = { document?: string | undefined; n?: number | undefined; applied?: boolean | undefined; reason?: string | undefined; restoredFrom?: number | null | undefined }
 
-export function textVersion(versions: readonly Made[] | null | undefined, id: string): number | null {
-  const mine = (versions ?? []).filter(v => v.document === id && v.n != null)
-  let at = mine.filter(v => v.applied !== false).reduce<Made | undefined>((a, b) => (a && a.n! > b.n! ? a : b), undefined)
-  while (at?.reason === 'restore' && at.restoredFrom != null && at.restoredFrom < at.n!) {
+type Numbered = Made & { n: number }
+
+function textAt(mine: readonly Numbered[], before = Infinity): Numbered | undefined {
+  let at = mine.filter(v => v.applied !== false && v.n < before).reduce<Numbered | undefined>((a, b) => (a && a.n > b.n ? a : b), undefined)
+  while (at?.reason === 'restore' && at.restoredFrom != null && at.restoredFrom < at.n) {
     const from: number = at.restoredFrom
     at = mine.find(v => v.n === from) ?? { n: from }
   }
+  return at
+}
+
+const versionsOf = (versions: readonly Made[] | null | undefined, id: string) => (versions ?? []).filter((v): v is Numbered => v.document === id && v.n != null)
+
+export const textVersion = (versions: readonly Made[] | null | undefined, id: string): number | null => textAt(versionsOf(versions, id))?.n ?? null
+
+export function editedFrom(versions: readonly Made[] | null | undefined, id: string): number | null {
+  const mine = versionsOf(versions, id)
+  let at = textAt(mine)
+  while (at?.reason === 'saved') at = textAt(mine, at.n)
   return at?.n ?? null
 }

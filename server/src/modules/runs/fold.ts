@@ -7,7 +7,7 @@ export type Activity = {
   at: string
   type: 'prompt' | 'thought' | 'action' | 'elicitation' | 'response' | 'error'
   body?: string
-  action?: { tool: string; label: string; detail: string; state: 'active' | 'done' | 'failed' }
+  action?: { tool: string; label: string; detail: string; state: 'active' | 'done' | 'failed'; folded?: { tools: Record<string, number>; failed: number } }
   signal?: 'stop' | 'lost'
   title?: string
   computer?: string

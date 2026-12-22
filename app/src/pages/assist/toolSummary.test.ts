@@ -37,3 +37,8 @@ test('lists failed steps first and keeps the order within each group', () => {
   assert.deepEqual(orderSteps(steps).map(s => s.id), ['b', 'd', 'a', 'c'])
   assert.deepEqual(orderSteps<{ id: string; status?: string }>([{ id: 'a' }]).map(s => s.id), ['a'])
 })
+
+test('steps folded into one line still count as what they were, with the ones that failed', () => {
+  const earlier = { tool: '', status: 'done', title: '1,803 earlier steps', folded: { tools: { Read: 1800, Bash: 3 }, failed: 2 } }
+  assert.equal(line([earlier, step('Read'), step('Edit'), step('Read', 'error')]), 'Read 1802 files, took 3 steps, edited 1 file, 3 failed')
+})
