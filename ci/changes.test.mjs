@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { PAGES_STORIES, changes } from './changes.mjs'
+import { PAGES_STORIES, changes, staticRoots } from './changes.mjs'
 import { LANE } from './journeys-lane.mjs'
 
 const everything = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'server', 'site', 'image', 'journeys', 'nx-audit'], stories: 'all' }
@@ -156,6 +156,21 @@ test('the nx-cache service runs only the static lane, and nx-audit when its test
     for (const lane of ['site', 'server', 'image', 'journeys', 'install', 'windows']) assert.ok(!changes([path]).lanes.includes(lane), `${path} ${lane}`)
   }
   assert.ok(assertSelects(['services/other/index.mjs'], everything).includes('matches no row'), 'a service with no row of its own runs everything until it gets one')
+})
+
+test('the static rows come from the registry: every apps/, packages/ or services/ project tagged lane:static, and nothing else', () => {
+  const registry = JSON.parse(readFileSync(join(import.meta.dirname, 'nx/projects.json'), 'utf8'))
+  assert.deepEqual(staticRoots(registry.projects), ['services/nx-cache'])
+  const project = (root, tags) => ({ name: root, root, tags, implicitDependencies: [], targets: {} })
+  assert.deepEqual(staticRoots([
+    project('packages/demo', ['lane:static']),
+    project('apps/web', ['lane:static', 'kind:app']),
+    project('packages/plain', []),
+    project('services/untagged'),
+    project('app', ['lane:static']),
+    project('services/deep/nested', ['lane:static']),
+  ]), ['packages/demo', 'apps/web'])
+  assert.match(assertSelects(['services/nx-cache/src/worker.mjs', 'nx.json'], everything), /nx\.json/)
 })
 
 test('the remote workflow runs the static lane, where ci/remote.test.mjs reads it', () => {

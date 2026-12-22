@@ -7,13 +7,26 @@ const requireApp = createRequire(join(import.meta.dirname, '../app/package.json'
 const { parseSync } = requireApp('oxc-parser')
 const YAML = requireApp('yaml')
 
-export const REACHES = {
-  app: ['shared'],
-  server: ['shared'],
-  site: ['app', 'runner', 'server'],
-  ci: ['app', 'runner', 'site', 'services'],
-  '.agents': ['ci'],
+const REGISTRY = 'ci/nx/projects.json'
+const OUTSIDE_PROJECTS = { '.agents': ['ci'] }
+
+export const readProjects = root => existsSync(join(root, REGISTRY)) ? JSON.parse(readFileSync(join(root, REGISTRY), 'utf8')).projects : null
+
+export function reachesOf(projects) {
+  const rootOf = new Map(projects.map(p => [p.name, p.root]))
+  return {
+    ...Object.fromEntries(projects.map(p => [p.root, (p.implicitDependencies ?? []).map(dep => rootOf.get(dep)).filter(Boolean)])),
+    ...OUTSIDE_PROJECTS,
+  }
 }
+
+export function partsOf(projects) {
+  const roots = projects.map(p => p.root).sort((a, b) => b.length - a.length)
+  return path => roots.find(r => path.startsWith(r + '/')) ?? (path.includes('/') ? path.slice(0, path.indexOf('/')) : '.')
+}
+
+const OWN_PROJECTS = readProjects(resolve(import.meta.dirname, '..')) ?? []
+export const REACHES = reachesOf(OWN_PROJECTS)
 const SOURCE = /\.(js|jsx|mjs|cjs|ts|tsx|mts|cts)$/
 const COPIED = ['cli/templates/']
 const SUFFIXES = ['', '.js', '.jsx', '.mjs', '.ts', '.tsx', '/index.js', '/index.jsx', '/index.ts', '/index.tsx']
@@ -22,7 +35,6 @@ const SERVER_CALL = /['"`]\/api(?=[/'"`?])|\bfetch\(/g
 const MODE_CALL = /\bremoteMode\(/g
 const TEST_SIDE = /\.(test|spec|stories)\.[cm]?[jt]sx?$|(^|\/)testing\//
 
-const partOf = path => path.includes('/') ? path.slice(0, path.indexOf('/')) : '.'
 const readYaml = path => existsSync(path) ? YAML.parse(readFileSync(path, 'utf8')) ?? {} : {}
 const literal = text => /^(['"`])([^'"`$]*)\1$/.exec(text.trim())?.[2]
 
@@ -46,7 +58,9 @@ function packsOf(root, files) {
   return path => packs.find(p => p.dir === '.' || path.startsWith(p.dir + '/'))
 }
 
-export function findSeams({ root, files }) {
+export function findSeams({ root, files, projects = readProjects(root) ?? OWN_PROJECTS }) {
+  const reaches = reachesOf(projects)
+  const partOf = partsOf(projects)
   const known = new Set(files)
   const packOf = packsOf(root, files)
   const { include = [], exclude = [] } = readYaml(join(root, 'packwerk.yml'))
@@ -66,9 +80,9 @@ export function findSeams({ root, files }) {
       const to = target(file, value)
       if (!to) continue
       const into = partOf(to)
-      const allowed = REACHES[from] ?? []
+      const allowed = reaches[from] ?? []
       if (into !== from && !allowed.includes(into)) {
-        found.push({ rule: 'part', file, line: lineAt(start), message: `${from}/ may not import ${into}/ (${to}); ${from}/ may use ${allowed.length ? allowed.map(p => p + '/').join(', ') : 'only its own files'}, as REACHES in ci/seams.mjs says` })
+        found.push({ rule: 'part', file, line: lineAt(start), message: `${from}/ may not import ${into}/ (${to}); ${from}/ may use ${allowed.length ? allowed.map(p => p + '/').join(', ') : 'only its own files'}, as ${Object.hasOwn(OUTSIDE_PROJECTS, from) ? 'OUTSIDE_PROJECTS in ci/seams.mjs' : 'implicitDependencies in ci/nx/projects.json'} says` })
         continue
       }
       const pack = packOf(to)

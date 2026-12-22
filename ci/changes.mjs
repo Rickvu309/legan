@@ -1,3 +1,6 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
 const APP_BASE_LANES = ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit']
 const BROWSER_LANES = [...APP_BASE_LANES, 'cli']
 export const LANES = [...BROWSER_LANES, 'server', 'site', 'image', 'journeys', 'nx-audit']
@@ -11,6 +14,12 @@ const appAffected = { lanes: [...BROWSER_LANES, 'site', 'journeys'], stories: 'a
 const nothing = { lanes: [], stories: null }
 const nxAudit = { lanes: ['nx-audit'], stories: null }
 
+const REGISTRY = join(import.meta.dirname, 'nx/projects.json')
+const NEW_PACKAGE = /^(apps|packages|services)\/[^/]+$/
+export const staticRoots = projects => projects.filter(p => NEW_PACKAGE.test(p.root) && (p.tags ?? []).includes('lane:static')).map(p => p.root)
+const STATIC_ROOTS = staticRoots(existsSync(REGISTRY) ? JSON.parse(readFileSync(REGISTRY, 'utf8')).projects : [])
+const inStaticRoot = p => STATIC_ROOTS.some(root => p.startsWith(root + '/'))
+
 const CACHED_CHECK_CONFIGS = new Set([
   'nx.json',
   'ci/nx.mjs',
@@ -23,7 +32,7 @@ const CACHED_CHECK_CONFIGS = new Set([
 ])
 export const readsOfCachedChecks = p => !p.endsWith('.md') && (CACHED_CHECK_CONFIGS.has(p) || p.startsWith('ci/nx/')
   || /(^|\/)(package\.json|bun\.lock)$/.test(p) || /^(app|server)\/scripts\//.test(p) || p.startsWith('cli/')
-  || /^(app|services\/nx-cache)\/.*\.test\.[^/]+$/.test(p) || p.startsWith('runner/test/'))
+  || /^app\/.*\.test\.[^/]+$/.test(p) || (inStaticRoot(p) && /\.test\.[^/]+$/.test(p)) || p.startsWith('runner/test/'))
 
 const ROWS = [
   {
@@ -43,7 +52,7 @@ const ROWS = [
   { name: 'remote workflow', match: p => p === '.github/workflows/remote.yml', selects: { lanes: ['static'], stories: null } },
   { name: 'railway', match: p => p.startsWith('.railway/'), selects: { lanes: ['image'], stories: null } },
   { name: 'site', match: p => p.startsWith('site/'), selects: { lanes: ['site', 'journeys'], stories: null } },
-  { name: 'nx cache service', match: p => p.startsWith('services/nx-cache/'), selects: { lanes: ['static'], stories: null } },
+  ...STATIC_ROOTS.map(root => ({ name: `${root} package`, match: p => p.startsWith(root + '/'), selects: { lanes: ['static'], stories: null } })),
   { name: 'app package file', match: p => p === 'app/package.json' || p === 'app/bun.lock', selects: appEverything },
   { name: 'package file', match: p => /(^|\/)(package\.json|bun\.lock)$/.test(p), selects: everything },
   {

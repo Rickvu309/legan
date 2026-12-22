@@ -86,6 +86,28 @@ test('a testing interface opens only to tests, stories and testing/ files', () =
   assert.deepEqual(scan({ 'site/rule.test.mjs': "import { rule } from '../server/src/modules/t/rule.ts'\n" }), ['site/rule.test.mjs:1 privacy'])
 })
 
+test('each registered project is its own part, so two sibling services reach each other only through implicitDependencies', () => {
+  const registry = deps => JSON.stringify({ cacheEpoch: 1, projects: [
+    { name: 'a', root: 'services/a', implicitDependencies: deps, targets: {} },
+    { name: 'b', root: 'services/b', implicitDependencies: [], targets: {} },
+  ] })
+  const files = {
+    'services/b/src/index.ts': 'export const b = 1\n',
+    'services/a/src/index.ts': "import { b } from '../../b/src/index.ts'\nexport const a = b\n",
+    'services/b/src/back.ts': "import { a } from '../../a/src/index.ts'\n",
+    'services/a/src/own.ts': "import { a } from './index.ts'\n",
+  }
+  assert.deepEqual(scan({ ...files, 'ci/nx/projects.json': registry([]) }), ['services/a/src/index.ts:1 part', 'services/b/src/back.ts:1 part'])
+  assert.deepEqual(scan({ ...files, 'ci/nx/projects.json': registry(['b']) }), ['services/b/src/back.ts:1 part'])
+})
+
+test('without a registry of its own a scan uses the repo registry, where ci reaches the nx-cache service and nothing else does', () => {
+  const worker = { 'services/nx-cache/src/worker.mjs': 'export default {}\n' }
+  assert.deepEqual(scan({ ...worker, 'ci/cache.mjs': "import w from '../services/nx-cache/src/worker.mjs'\n" }), [])
+  assert.deepEqual(scan({ ...worker, 'services/other/x.mjs': "import w from '../nx-cache/src/worker.mjs'\n" }), ['services/other/x.mjs:1 part'])
+  assert.deepEqual(scan({ ...worker, 'site/w.mjs': "import w from '../services/nx-cache/src/worker.mjs'\n" }), ['site/w.mjs:1 part'])
+})
+
 const PLANTED = {
   part: ['runner/up.mjs', "import { m } from '../server/src/modules/m/index.ts'\n"],
   privacy: ['site/worker.js', "import rules from '../server/src/modules/m/rules.json' with { type: 'json' }\n"],

@@ -4,12 +4,14 @@
     {
       "name": "shared",
       "root": "shared",
+      "tags": [],
       "implicitDependencies": [],
       "targets": {}
     },
     {
       "name": "app",
       "root": "app",
+      "tags": [],
       "implicitDependencies": ["shared"],
       "targets": {
         "tokens": {
@@ -59,6 +61,7 @@
     {
       "name": "server",
       "root": "server",
+      "tags": [],
       "implicitDependencies": ["shared"],
       "targets": {
         "typecheck": {
@@ -84,6 +87,7 @@
     {
       "name": "runner",
       "root": "runner",
+      "tags": [],
       "implicitDependencies": [],
       "targets": {
         "test": {
@@ -97,6 +101,7 @@
     {
       "name": "cli",
       "root": "cli",
+      "tags": [],
       "implicitDependencies": ["app"],
       "targets": {
         "test": {
@@ -110,6 +115,7 @@
     {
       "name": "site",
       "root": "site",
+      "tags": [],
       "implicitDependencies": ["app", "runner", "server"],
       "targets": {
         "build": {
@@ -123,6 +129,7 @@
     {
       "name": "railway",
       "root": ".railway",
+      "tags": [],
       "implicitDependencies": [],
       "targets": {
         "typecheck": {
@@ -136,6 +143,7 @@
     {
       "name": "nx-cache",
       "root": "services/nx-cache",
+      "tags": ["lane:static"],
       "implicitDependencies": [],
       "targets": {
         "test": {
@@ -149,7 +157,8 @@
     {
       "name": "ci",
       "root": "ci",
-      "implicitDependencies": ["app", "runner", "site"],
+      "tags": [],
+      "implicitDependencies": ["app", "runner", "site", "nx-cache"],
       "targets": {
         "boundaries": {
           "command": "node ci/nx/task.mjs . node ci/nx/boundaries.mjs",
