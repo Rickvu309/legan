@@ -1,6 +1,7 @@
 import type { AgentAccount, AgentId, Computer, WorkBlock, WorkOrder, WorkTargets } from '../../../../../shared/index.ts'
 import { AGENTS, modelsOf, modelShortName, recordAgents } from '../../../lib/agent/computer.ts'
 import { whenText } from '../../../lib/when.ts'
+import { repositoryName } from '../kit/repository.ts'
 
 type ComputerReason = 'windows' | 'machine_offline' | 'machine_paused' | 'machine_revoked' | 'runner_outdated' | 'repo_missing' | 'repo_unclean' | 'repo_problem' | 'sandbox_unavailable'
 
@@ -102,15 +103,13 @@ const ON_ACCOUNT: Partial<Record<WorkBlock['reason'], TargetReason>> = {
   machine_unsupported: 'account_windows', machine_offline: 'account_unknown', machine_paused: 'account_paused', machine_revoked: 'account_removed', sandbox_unavailable: 'account_sandbox',
 }
 
-const known = (reason: string): reason is TargetReason => reason in WORDS
+const known = (reason: string): reason is TargetReason => Object.hasOwn(WORDS, reason)
 
 export function explainBlock({ reason, about, text, detail }: WorkBlock, names: Partial<TargetNames>): Blocked {
   const shown = (about === 'computer' ? ON_COMPUTER : ON_ACCOUNT)[reason] ?? (reason === 'repo_missing' && detail ? 'repo_problem' : reason)
   if (known(shown)) return explain(shown, { ...names, detail })
   return { reason: 'unchecked', says: text, short: text, fix: { text: '' } }
 }
-
-export const repositoryName = (key: string | null): string => key?.split('/').slice(1).join('/') || 'The repository'
 
 export const accountName = (a: Pick<AgentAccount, 'agent' | 'plan'>): string => [AGENTS[a.agent].label, a.plan].filter(Boolean).join(' ')
 
@@ -119,7 +118,7 @@ const usableFirst = <T extends { blocked: Blocked | null }>(list: T[]) => [...li
 export function computerOptions({ computers, answer }: Facts, repository: string | null): ComputerOption[] {
   return usableFirst(computers.map(computer => {
     const found = answer?.computers.find(c => c.id === computer.id)
-    const names = { computer: computer.name, repository: repositoryName(repository), os: computer.os, seen: computer.lastSeenAt }
+    const names = { computer: computer.name, repository: repository ? repositoryName(repository) : 'The repository', os: computer.os, seen: computer.lastSeenAt }
     return { computer, blocked: found?.block ? explainBlock(found.block, names) : null, warning: found?.warning ?? null }
   }))
 }

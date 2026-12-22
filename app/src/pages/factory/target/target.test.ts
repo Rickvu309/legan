@@ -82,3 +82,9 @@ test('a check that uses the internet is named before the build starts', () => {
   assert.equal(withChecks([check('npm test', true), check('npm run lint', false)]), 'The check npm test uses the internet.')
   assert.equal(withChecks([check('npm test', true), check('links', true)]), '2 checks use the internet: npm test, links.')
 })
+
+test('a look-alike host is always shown, only github.com itself is left out', () => {
+  const missing = (repository: string) => computerOptions(facts({ repository }), repository).find(o => o.blocked)?.blocked?.says
+  assert.equal(missing('github.com/acme/app'), 'Workstation doesn’t have acme/app added.')
+  assert.equal(missing('github.com.evil.example/acme/app'), 'Workstation doesn’t have github.com.evil.example/acme/app added.')
+})
