@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentAccount, Computer } from '../../../../shared/index.ts'
-import { computerLine, computerMark, givenName, problemsFirst, repositoryName } from './computerFacts.ts'
+import { computerLine, checkWords, computerMark, givenName, problemsFirst, repositoryName } from './computerFacts.ts'
 
 const claude = { id: 'claude', name: 'Claude Code', version: '2.1.4', model: null }
 const codex = { id: 'codex', name: 'Codex', version: '0.177.3', model: null }
@@ -55,4 +55,9 @@ test('a repository is named by its address, and a name of its own is kept beside
 
 test('a repository with a problem comes first and the rest keep their order', () => {
   assert.deepEqual(problemsFirst([repo('github.com/a/a'), repo('github.com/a/b'), repo('github.com/a/c', 'Gone.')]).map(r => r.key), ['github.com/a/c', 'github.com/a/a', 'github.com/a/b'])
+})
+
+test('a check that may use the internet says so', () => {
+  assert.equal(checkWords([]), 'No checks yet, so a review shows none.')
+  assert.equal(checkWords([{ name: 'npm test', command: 'npm test', online: false }, { name: 'npm run links', command: 'npm run links', online: true }]), 'Checks: npm test, npm run links (uses the internet)')
 })

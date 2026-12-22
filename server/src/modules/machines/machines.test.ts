@@ -561,6 +561,8 @@ test('a poll keeps the repositories, whether commands can run, and the proxy, an
   assert.deepEqual(await details({}), [null, null, null])
   assert.deepEqual(await details({ repos: [], commands: false, proxy: null }), [[], false, null])
   assert.deepEqual(await details({ repos: [REPO], commands: true, proxy }), [[REPO], true, proxy])
+  const checks = [{ name: 'Tests', command: 'npm test', online: false }, { name: 'Links', command: 'npm run links', online: true }, { name: 'Lint', command: 'npm run lint', online: 'yes' }]
+  assert.deepEqual((await details({ repos: [{ ...REPO, checks }] }))[0], [{ ...REPO, checks: [checks[0], checks[1], { name: 'Lint', command: 'npm run lint' }] }])
   assert.deepEqual(await details({}), [null, null, null])
 })
 

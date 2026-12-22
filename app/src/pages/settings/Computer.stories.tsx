@@ -26,7 +26,7 @@ const PATH = '/settings/computer/' + ID
 const HOME = '/settings/agents/computer'
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60000).toISOString()
 const repo = (name: string, changes: Partial<MachineRepository> = {}): MachineRepository => ({
-  key: `github.com/${name}`, name: name.split('/').at(-1)!, defaultBranch: 'main', host: 'github', checks: [{ name: 'npm test', command: 'npm test' }, { name: 'npm run lint', command: 'npm run lint' }], ...changes,
+  key: `github.com/${name}`, name: name.split('/').at(-1)!, defaultBranch: 'main', host: 'github', checks: [{ name: 'npm test', command: 'npm test' }, { name: 'npm run lint', command: 'npm run lint', online: false }], ...changes,
 })
 const STUDIO: Computer = {
   id: ID, name: 'Studio Mac', os: 'macOS 16.2', status: 'online', lastSeenAt: ago(1), detailsOld: false, pausedAt: null,
@@ -319,6 +319,8 @@ export const ComputersList: Story = {
     await expect(rowOf(may, 'Run commands for work orders')).toHaveTextContent('Allowed')
     await expect(rowOf(may, 'Run commands for documents and chats')).toHaveTextContent('Blocked')
     await expect(rowOf(may, 'Change your own working folder')).toHaveTextContent('Blocked')
+    await expect(rowOf(may, 'Read files outside the repository during a build')).toHaveTextContent('Blocked')
+    await expect(rowOf(may, 'Use the internet during a build')).toHaveTextContent('Only checks you allowed on that computer')
     await expect(c.queryByText('Not allowed in the beta')).toBeNull()
     await userEvent.click(c.getByRole('link', { name: /^Studio Mac/ }))
     await waitFor(() => expect(getRoute().path).toBe(PATH))

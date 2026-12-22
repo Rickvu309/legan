@@ -11,7 +11,7 @@ import { Badge, Button, CodeBlock, EmptyState, Icon, ModelLogo, SettingsCard, Se
 import { Page, confirmDialog } from './kit.tsx'
 import { useDates } from './channels.ts'
 import { DetailSection, State, readiness, type DetailProps } from './computerList.tsx'
-import { AGENT_PROBLEM, COMPUTERS_PATH, givenName, isWindows, problemOf, problemsFirst, repositoryName } from './computerFacts.ts'
+import { AGENT_PROBLEM, COMPUTERS_PATH, checkWords, givenName, isWindows, problemOf, problemsFirst, repositoryName } from './computerFacts.ts'
 import { failureOf } from './remoteChannels.ts'
 
 const NONE: Computer[] = []
@@ -156,7 +156,6 @@ function Terminal({ children, code }: { children: ReactNode; code: string }) {
 
 function RepositoryRow({ repo }: { repo: MachineRepository }) {
   const given = givenName(repo)
-  const checks = repo.checks.length ? `Checks: ${repo.checks.map(check => check.name).join(', ')}` : 'No checks yet, so a review shows none.'
   return (
     <SettingsRow className="pc-detail" icon={<Icon name="folder" size={DETAIL_ICON} />} label={repositoryName(repo)}
       description={<>
@@ -164,7 +163,7 @@ function RepositoryRow({ repo }: { repo: MachineRepository }) {
         {repo.problem
           ? <><span className="pc-problem">{repo.problem}</span> Fix it on that computer, or run <code>legan repo remove</code> there. </>
           : repo.defaultBranch && `Branch ${repo.defaultBranch}. `}
-        {checks}
+        {checkWords(repo.checks)}
       </>} />
   )
 }

@@ -18,12 +18,15 @@ const agentSchema = z.object({
 
 const repoKey = z.string().max(200).regex(/^[a-z0-9][a-z0-9.-]*(:\d{1,5})?(\/[\w~-][\w.~-]*)+$/i)
 
+const checkSchema = z.object({ name: text(80), command: text(500), online: z.boolean().optional().catch(undefined) })
+  .transform(({ online, ...check }) => ({ ...check, ...(online !== undefined && { online }) }))
+
 const repoSchema = z.object({
   key: repoKey,
   name: text(100),
   defaultBranch: z.string().max(200).regex(/^[^\s\p{Cc}]+$/u).nullable().optional().transform(value => value ?? null),
   host: z.enum(['github', 'other']).catch('other'),
-  checks: z.array(z.object({ name: text(80), command: text(500) })).max(MAX_CHECKS).optional().transform(value => value ?? []),
+  checks: z.array(checkSchema).max(MAX_CHECKS).optional().transform(value => value ?? []),
   problem: z.string().optional().transform(value => value?.trim().slice(0, 300)),
 }).transform(({ problem, ...repo }): MachineRepository => ({ ...repo, ...(problem && { problem }) }))
 

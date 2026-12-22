@@ -56,6 +56,10 @@ export function computerLine(computer: Computer, { seen, builds, accounts = [] }
 
 export const repositoryName = (repo: Pick<MachineRepository, 'key'>): string => repo.key.replace(/^github\.com\//, '')
 
+export const checkWords = (checks: MachineRepository['checks']): string => checks.length
+  ? `Checks: ${checks.map(check => check.online ? `${check.name} (uses the internet)` : check.name).join(', ')}`
+  : 'No checks yet, so a review shows none.'
+
 export const givenName = (repo: Pick<MachineRepository, 'key' | 'name'>): string | null =>
   repo.name === repositoryName(repo) || repo.key.endsWith('/' + repo.name) ? null : repo.name
 
