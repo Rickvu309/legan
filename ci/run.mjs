@@ -481,7 +481,7 @@ for (const name of order) {
     : ''
   if (!failures.length) {
     console.log(`pass  ${tag}  ${elapsed}${breakdown}`)
-    if (STORYBOOK.includes(name)) for (const r of results) for (const line of r.output.split('\n').filter(l => / ran \d+ of \d+ entries\./.test(l))) console.log('      ' + line)
+    if (STORYBOOK.includes(name)) for (const r of results) for (const line of r.output.split('\n').filter(l => / ran \d+ of \d+ entries\.| to the stories lane, /.test(l))) console.log('      ' + line)
     continue
   }
   console.log(`fail  ${tag}  ${elapsed}  ${failures.map(f => f.cmd).join('; ')}`)

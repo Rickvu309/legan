@@ -122,6 +122,12 @@ test('reads semantic tokens with reverse value lookup, semantic icons and routes
   assert.ok(routes.some(r => r.path === '/issues' && r.area === 'issues-list'))
 })
 
+test('parity --check lists only that check, and an unknown check is refused', () => {
+  const heights = json(repo, 'parity', '--check', 'height')
+  assert.ok(heights.length > 3 && heights.every(r => r.check === 'height'))
+  fails(repo, /Unknown check/, 'parity', '--check', 'color')
+})
+
 test('provides 10 golden recipes using only real design system exports', async () => {
   const list = json(repo, 'recipe')
   assert.equal(list.length, 10)

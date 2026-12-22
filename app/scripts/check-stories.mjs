@@ -608,7 +608,7 @@ for (const [type, group, label] of [['story', stories, 'stories'], ['docs', docs
   if (group.length) console.log(`\n${group.length - count}/${group.length} ${label} passed (${theme})`)
 }
 if (a11y) {
-  console.log(`a11y: left ${leftToStories.size} ${leftToStories.size === 1 ? 'entry' : 'entries'} to the stories lane, which reports their render, play and console failures${leftToStories.size ? ': ' + [...leftToStories].join(', ') : ''}.`)
+  if (leftToStories.size) console.log(`a11y: left ${leftToStories.size} ${leftToStories.size === 1 ? 'entry' : 'entries'} to the stories lane, which reports their render, play and console failures${leftToStories.size ? ': ' + [...leftToStories].join(', ') : ''}.`)
   const line = `a11y: read ${reread.size} ${reread.size === 1 ? 'entry' : 'entries'} again after the page changed during the check${reread.size ? ': ' + [...reread].map(([entry, changed]) => entry + ' (' + changed + ')').join('; ') : ''}.`
   console.log(line)
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n${line}\n`)

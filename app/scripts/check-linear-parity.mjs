@@ -385,7 +385,7 @@ for (const r of rows) console.log(line(r))
 if (process.env.VERBOSE) for (const r of results.filter(r => r.info)) console.log(`  ${r.id.padEnd(32)} ${JSON.stringify(r.info)}`)
 const failed = results.filter(r => r.problems.length)
 console.log(`\n${results.length - failed.length}/${results.length} stories passed`)
-console.log(`Left ${leftToStories.size} ${leftToStories.size === 1 ? 'story' : 'stories'} to the stories lane, which reports their render, play and console failures${leftToStories.size ? ': ' + [...leftToStories].join(', ') : ''}.`)
+if (leftToStories.size) console.log(`Left ${leftToStories.size} ${leftToStories.size === 1 ? 'story' : 'stories'} to the stories lane, which reports their render, play and console failures${leftToStories.size ? ': ' + [...leftToStories].join(', ') : ''}.`)
 for (const f of failed) {
   console.error('')
   for (const [k, msg] of f.problems.slice(0, 12)) console.error(`  ${f.id} [${k}] ${msg}`)
