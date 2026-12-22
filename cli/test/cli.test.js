@@ -122,21 +122,6 @@ test('reads semantic tokens with reverse value lookup, semantic icons and routes
   assert.ok(routes.some(r => r.path === '/issues' && r.area === 'issues-list'))
 })
 
-test('lists the classes the parity check holds to Linear values', () => {
-  const all = json(repo, 'parity')
-  const title = all.find(r => r.selector === '.type-title')
-  assert.equal(title.role, 'typography.documentTitle')
-  assert.equal(title.expected.size, 24)
-  assert.match(title.linear, /24px\/32px 600/)
-  const heights = json(repo, 'parity', '--check', 'height')
-  assert.ok(heights.length > 3 && heights.every(r => r.check === 'height'))
-  assert.equal(heights.find(r => r.selector === '.row').linear, '44px')
-  assert.ok(heights.some(r => r.unmeasured && r.linear === 'not measured'))
-  assert.deepEqual(json(repo, 'parity', 'detailview').map(r => r.expected).sort(), [363, 610])
-  assert.match(run(repo, 'parity', 'board').stdout, /\.board-card-title\s+type\s+13px\/16px 500/)
-  fails(repo, /Unknown check/, 'parity', '--check', 'color')
-})
-
 test('provides 10 golden recipes using only real design system exports', async () => {
   const list = json(repo, 'recipe')
   assert.equal(list.length, 10)

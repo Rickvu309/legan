@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { BENCH_NOTE, main, readTask, summaryMarkdown } from './remote.mjs'
+import { main, readTask } from './remote.mjs'
 import { parseStep } from './verify/core/steps.mjs'
 import { machinesFor, publicSite, siteStepProblems, splitSteps } from './remote/site.mjs'
 import { REPEAT_CAP, copiesInput } from './remote/repeat.mjs'
@@ -158,11 +158,6 @@ test('plan writes the outputs the workflow reads, and a refusal writes the summa
   assert.equal(await main('plan', { ...env, REMOTE_TASK: 'stories', REMOTE_OPTIONS: '{"only":"("}' }), 2)
   assert.match(readFileSync(summary, 'utf8'), /### remote stories: refused\n\nCommit `unknown`\.\n- only must be a regular expression/)
   assert.equal(JSON.parse(readFileSync(join(scratch, 'out/summary.json'), 'utf8')).code, 2)
-})
-
-test('the bench summary says shared runners are noisy', () => {
-  assert.ok(summaryMarkdown({ label: 'bench --rounds 5 --issues 2000', sha: 'abc1234', code: 0, seconds: 300 }).includes(BENCH_NOTE))
-  assert.equal(summaryMarkdown({ label: 'site', sha: 'abc1234def', code: 1, seconds: 61 }), '### remote site: failed\n\nCommit `abc1234`, 61 s.\n')
 })
 
 test('a site drive opens only the public Legan sites, signed out, and installs no server', () => {

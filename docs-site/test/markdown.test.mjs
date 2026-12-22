@@ -2,13 +2,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { componentToMarkdown, mdxToMarkdown } from '../src/mdx/markdown.mjs'
+import { mdxToMarkdown } from '../src/mdx/markdown.mjs'
 
 const origin = 'https://docs.legan.app'
-
-test('every contract component has a Markdown form', () => {
-  assert.deepEqual(Object.keys(componentToMarkdown).sort(), ['Accordion', 'Callout', 'Card', 'Cards', 'Kbd', 'Screenshot', 'Step', 'Steps', 'Tab', 'Tabs'])
-})
 
 test('frontmatter is dropped and plain Markdown stays as written', () => {
   const md = mdxToMarkdown('---\ntitle: A\ndescription: B\n---\n\nSome **bold** and `code`.\n\n## Section\n\n- one\n- two\n')

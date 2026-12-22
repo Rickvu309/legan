@@ -14,9 +14,6 @@ import { findSeams } from './seams.mjs'
 import { CACHE_HIT_STATUSES, INSTALL_LOCK, INSTALLATION, LOCK_STAMP, MODES, REFUSED_COMMANDS, REMOTE_CACHE_ENV, RUNTIME_MODES, STRIPPED_ENV, TELEMETRY, batchPlan, ensureNx, installedFingerprint, isCacheHit, lockfileHash, nxEnv, packwerkVersion, planBatches, recordTelemetry, refusal, runNx, runNxBatch, staleLock, taskOutcomes, utcDate, withInstallLock } from './nx.mjs'
 import { closedEnv, exitCodeOf, PASSED_ENV, taskDirectory } from './nx/task.mjs'
 import { PACKWERK_BINARIES, packwerkBinary } from './nx/boundaries.mjs'
-import { judgeServerFiles } from './ops/release/image.mjs'
-import { partsAt } from './ops/release/state.mjs'
-import { runnerFiles } from '../runner/install/build.mjs'
 import { readShaky, rerunFailures, rerunStateFile } from './shaky.mjs'
 import { noteShaky } from '../app/scripts/retry-once.mjs'
 import nxCacheWorker from '../services/nx-cache/src/worker.mjs'
@@ -31,46 +28,6 @@ const TEST_IDS = ['app:test-contracts', 'runner:test', 'cli:test', 'nx-cache:tes
 const CACHED_IDS = [...CHECK_IDS, ...TEST_IDS]
 const STATIC_IDS = ['app:tokens', 'app:icons', 'app:lint', 'app:typecheck', 'app:harness', 'app:ds-audit', 'ci:boundaries']
 const SERVER_IDS = ['server:typecheck', 'server:lint', 'ci:boundaries']
-const PR2_FILES = [
-  'nx.json',
-  '.github/workflows/ci.yml',
-  '.github/workflows/nx-fresh.yml',
-  ...['projects.json', 'plugin.cjs', 'boundaries.mjs', 'audit.mjs', 'audit.test.mjs'].map(file => `ci/nx/${file}`),
-  ...['nx', 'run', 'changes', 'tests'].map(stem => `ci/${stem}.mjs`),
-  ...['nx', 'changes', 'quick'].map(stem => `ci/${stem}.test.mjs`),
-]
-const PR1_FILES = [
-  '.gitignore',
-  'nx.json',
-  ...['package.json', 'bun.lock', 'projects.json', 'plugin.cjs', 'task.mjs'].map(file => `ci/nx/${file}`),
-  ...['nx', 'checks/nx'].flatMap(stem => [`ci/${stem}.mjs`, `ci/${stem}.test.mjs`]),
-  ...['changes', 'tests'].map(stem => `ci/${stem}.test.mjs`),
-]
-const PR3_FILES = [
-  'ci/nx/projects.json',
-  'ci/nx/audit.test.mjs',
-  ...['run', 'shaky', 'changes'].map(stem => `ci/${stem}.mjs`),
-  ...['nx', 'changes', 'shaky'].map(stem => `ci/${stem}.test.mjs`),
-]
-const PR4_FILES = [
-  ...['package.json', 'wrangler.jsonc', 'src/worker.mjs', 'src/worker.test.mjs'].map(file => `services/nx-cache/${file}`),
-  '.github/workflows/ci.yml',
-  'ci/nx/projects.json',
-  'ci/nx/audit.test.mjs',
-  ...['nx', 'run', 'changes', 'seams', 'checks/lanes'].map(stem => `ci/${stem}.mjs`),
-  ...['nx', 'changes', 'checks/lanes', 'checks/nx'].map(stem => `ci/${stem}.test.mjs`),
-]
-const PR5_FILES = [
-  ...['projects.json', 'plugin.cjs'].map(file => `ci/nx/${file}`),
-  ...['run', 'changes', 'seams', 'checks/nx', 'checks/seams'].map(stem => `ci/${stem}.mjs`),
-  ...['nx', 'changes', 'seams', 'checks/nx'].map(stem => `ci/${stem}.test.mjs`),
-]
-const PR_FILES = [...PR1_FILES, ...PR2_FILES, ...PR3_FILES, ...PR4_FILES, ...PR5_FILES]
-const PRODUCT_FILES = [
-  ...['app', 'server', 'site', '.railway'].flatMap(dir => [`${dir}/package.json`, `${dir}/bun.lock`]),
-  ...['Dockerfile', '.dockerignore'].map(file => `server/${file}`),
-  ...['runner', 'cli'].map(dir => `${dir}/package.json`),
-]
 const mode = (...args) => spawnSync(process.execPath, [join(root, 'ci/nx.mjs'), ...args], { cwd: root, encoding: 'utf8' })
 const scratch = t => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-nx-test-'))
@@ -320,39 +277,6 @@ test('live: Nx 24 sees exactly the 10 registry projects, infers no package scrip
   assert.ok(readdirSync(join(isolatedDir, 'workspace-data')).some(f => f.endsWith('.db')), 'Nx kept its database in the isolated folder, not in ~/.nx')
 })
 
-test('the PR 1 to PR 5 diffs deploy nothing: neither the site nor the backend, and no runner, product manifest or lockfile changes', t => {
-  for (const file of PR_FILES) {
-    assert.ok(!PRODUCT_FILES.includes(file), file)
-    assert.ok(!['app/', 'server/', 'site/', 'runner/', '.railway/', 'shared/', 'cli/'].some(dir => file.startsWith(dir)), file)
-  }
-  const runnerShips = new Set(runnerFiles().map(name => `runner/${name}`))
-  assert.deepEqual(PR_FILES.filter(file => runnerShips.has(file)), [])
-  const dockerignore = readFileSync(join(root, 'server/.dockerignore'), 'utf8')
-  assert.deepEqual(judgeServerFiles(PR_FILES, dockerignore).runtime, [])
-  const dir = scratch(t)
-  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8' }).trim()
-  git('init', '-q', '-b', 'main')
-  write(dir, 'server/.dockerignore', dockerignore)
-  write(dir, 'server/src/main.ts', '')
-  write(dir, 'app/src/App.tsx', '')
-  write(dir, 'site/src/worker.ts', '')
-  git('add', '-A')
-  git('commit', '-q', '-m', 'live')
-  const live = git('rev-parse', 'HEAD')
-  for (const file of PR_FILES) write(dir, file, `${file}\n`)
-  git('add', '-A')
-  git('commit', '-q', '-m', 'nx')
-  const target = git('rev-parse', 'HEAD')
-  git('update-ref', 'refs/remotes/origin/main', target)
-  const parts = partsAt(dir, { site: { commit: live }, backend: { commit: live } }, target)
-  for (const part of ['site', 'backend']) {
-    assert.equal(parts[part].needs, false, part)
-    assert.deepEqual(parts[part].touched, [], part)
-    assert.equal(parts[part].runnerChanged, false, part)
-  }
-  assert.deepEqual(parts.backend.judged.runtime, [])
-})
-
 test('onboarding: a packages/demo project registered with lane:static and a cached test is picked up by changes, test lanes, seams and ci/run.mjs static, with no edit to run.mjs, changes.mjs, seams.mjs or ci.yml', { timeout: 120_000 }, async t => {
   const dir = scratch(t)
   const RUN_FILES = ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'shaky.mjs', 'seams.mjs', 'nx/task.mjs']
@@ -381,7 +305,7 @@ test('onboarding: a packages/demo project registered with lane:static and a cach
   const { changes: repoChanges } = await import('./changes.mjs')
   assert.match(repoChanges(['packages/demo/src/demo.mjs']).reason, /matches no row/, 'without the registry entry the repo runs everything for it')
   assert.deepEqual(scratchChanges(['packages/demo/src/demo.mjs']), { lanes: ['static'], stories: null, reason: null })
-  for (const path of ['packages/demo/src/demo.test.mjs', 'packages/demo/package.json', 'packages/demo/bun.lock']) assert.deepEqual(scratchChanges([path]), { lanes: ['static', 'nx-audit'], stories: null, reason: null }, path)
+  for (const path of ['packages/demo/src/demo.test.mjs', 'packages/demo/package.json', 'packages/demo/bun.lock']) assert.deepEqual(scratchChanges([path]), { lanes: ['static'], stories: null, reason: null }, path)
 
   const files = ['ci/peek.mjs', 'packages/demo/package.json', 'packages/demo/src/demo.mjs', 'packages/demo/src/demo.test.mjs']
   assert.deepEqual(testLanes(dir, packageDirs(files)).find(lane => lane.name === 'packages/demo/package.json test')?.globs, ['packages/demo/src/*.test.mjs'])
@@ -736,7 +660,7 @@ test('CI hands the remote cache token only to the ci/run.mjs step of the jobs th
     assert.match(jobs[name], /^ {10}NX_SELF_HOSTED_REMOTE_CACHE_SERVER: https:\/\/nx-cache\.legan\.app$/m, name)
     assert.match(jobs[name], /^ {10}NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: \$\{\{ github\.event_name == 'push' && secrets\.NX_CACHE_MAIN_TOKEN \|\| github\.event_name != 'push' && secrets\.NX_CACHE_PR_TOKEN \|\| '' \}\}$/m, name)
   }
-  for (const name of ['nx-audit', 'changes', 'comments', 'ci']) assert.ok(!jobs[name].includes('NX_SELF_HOSTED'), `${name} runs Nx live or not at all, so it gets no cache token`)
+  for (const name of ['changes', 'comments', 'ci']) assert.ok(!jobs[name].includes('NX_SELF_HOSTED'), `${name} runs Nx live or not at all, so it gets no cache token`)
   for (const [name, body] of Object.entries(jobs)) {
     if (body.includes('nx.mjs') || body.includes('ci/run.mjs')) assert.match(body, /^ {4}timeout-minutes: \d+$/m, name)
   }

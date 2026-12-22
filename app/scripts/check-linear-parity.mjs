@@ -322,10 +322,12 @@ const stories = shard
   ? selected.sort((a, b) => a.id < b.id ? -1 : 1).filter((_, i) => i % shard[1] === shard[0] - 1)
   : selected
 const results = []
+const leftToStories = new Set()
 
 async function checkStory(tab, s) {
-  const { result: r, shaky } = await onceMore(() => probeStory(tab, s), r => r.problems.length)
-  if (shaky) noteShaky({ lane: 'parity', name: s.id, files: [join('app', s.importPath)], error: shaky.problems.map(([k, msg]) => `[${k}] ${msg}`).join('\n') })
+  const { result: r, shaky } = await onceMore(() => probeStory(tab, s), r => r.problems.length || r.owned)
+  if (r.owned) leftToStories.add(s.id)
+  if (shaky && !shaky.owned) noteShaky({ lane: 'parity', name: s.id, files: [join('app', s.importPath)], error: shaky.problems.map(([k, msg]) => `[${k}] ${msg}`).join('\n') })
   results[stories.indexOf(s)] = r
   if (r.problems.length) await saveFailure(tab, s.id)
   process.stdout.write(r.problems.length ? 'x' : '.')
@@ -336,10 +338,8 @@ async function probeStory(tab, s) {
   const r = { id: s.id, section: sectionOf(s), problems: [] }
   await tab.page('Page.navigate', { url: `${origin}/iframe.html?id=${encodeURIComponent(s.id)}&viewMode=story` })
   const res = await waitForPreview(tab.evaluate, s, { timeout: T.storyTimeoutMs })
-  if (res.error) r.problems.push(['render', res.error])
-  if (res.play) r.problems.push(['play', res.play])
-  if (res.timeout) r.problems.push(['render', 'storyRendered never fired'])
-  if (r.section === 'Pages' && !res.error) {
+  if (res.error || res.play || res.timeout) return { ...r, owned: true }
+  if (r.section === 'Pages') {
     try {
       const unsettled = await tab.evaluate(`(${settleVisuals})()`)
       if (unsettled) throw new Error(unsettled)
@@ -351,9 +351,8 @@ async function probeStory(tab, s) {
       }
       r.info = p.info
       for (const k of ['frame', 'rhythm', 'brand', 'integrity']) for (const msg of p[k]) r.problems.push([k, msg])
-    } catch (e) { r.problems.push(['parity', 'probe failed: ' + e.message.split('\n')[0]]) }
+    } catch (e) { r.problems.push(['probe', 'failed: ' + e.message.split('\n')[0]]) }
   }
-  for (const e of new Set(tab.takeErrors())) r.problems.push(['console', e])
   return r
 }
 
@@ -382,10 +381,10 @@ try {
 }
 results.splice(0, results.length, ...results.filter(Boolean))
 
-const kinds = ['render', 'play', 'console', 'frame', 'rhythm', 'brand', 'integrity']
+const kinds = ['probe', 'frame', 'rhythm', 'brand', 'integrity']
 const rows = [...SECTIONS, ...new Set(results.map(r => r.section).filter(s => !SECTIONS.includes(s)))].map(sec => {
   const rs = results.filter(r => r.section === sec)
-  const count = k => rs.reduce((n, r) => n + r.problems.filter(p => p[0] === k || (k === 'render' && p[0] === 'parity')).length, 0)
+  const count = k => rs.reduce((n, r) => n + r.problems.filter(p => p[0] === k).length, 0)
   return [sec, `${rs.filter(r => !r.problems.length).length}/${rs.length}`, ...kinds.map(k => sec !== 'Pages' && ['frame', 'rhythm', 'brand', 'integrity'].includes(k) ? '-' : String(count(k)))]
 }).filter(r => r[1] !== '0/0')
 const head = ['Section', 'Passed', ...kinds]
@@ -397,6 +396,7 @@ for (const r of rows) console.log(line(r))
 if (process.env.VERBOSE) for (const r of results.filter(r => r.info)) console.log(`  ${r.id.padEnd(32)} ${JSON.stringify(r.info)}`)
 const failed = results.filter(r => r.problems.length)
 console.log(`\n${results.length - failed.length}/${results.length} stories passed`)
+console.log(`Left ${leftToStories.size} ${leftToStories.size === 1 ? 'story' : 'stories'} to the stories lane, which reports their render, play and console failures${leftToStories.size ? ': ' + [...leftToStories].join(', ') : ''}.`)
 for (const f of failed) {
   console.error('')
   for (const [k, msg] of f.problems.slice(0, 12)) console.error(`  ${f.id} [${k}] ${msg}`)

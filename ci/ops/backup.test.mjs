@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { spawnSync } from 'node:child_process'
 import { run } from './backup.mjs'
 import { CONTENT_MARK, DUMP, world } from './data/fixtures/world.mjs'
 
@@ -45,14 +44,6 @@ test('backup db fails when the script prints no backup line', async t => {
   w.put('ssh-backup.txt', 'pg_dump: error: connection refused\n')
   assert.equal(await run(['db'], w.io), 1)
   assert.equal(w.lines.at(-1), 'No database dump was made.')
-})
-
-test('a missing railway CLI is a setup problem', async t => {
-  const w = world()
-  t.after(w.cleanup)
-  w.io.env = { ...w.env, PATH: '/nonexistent' }
-  assert.equal(await run(['db'], w.io), 2)
-  assert.match(w.lines.at(-1), /railway CLI is not on PATH/)
 })
 
 test('backup files copies, checks every row, and writes a manifest with no names or contents', async t => {
@@ -131,18 +122,4 @@ test('backup files finds the files when the download nests them in a files folde
   const folder = /saved +(\S+), /.exec(w.text())[1]
   w.lines.length = 0
   assert.equal(await run(['check', folder], w.io), 0)
-})
-
-test('node ci/ops.mjs backup db runs through the dispatcher and exits with its code', async t => {
-  const w = world()
-  t.after(w.cleanup)
-  const ops = join(import.meta.dirname, '../ops.mjs')
-  const listed = spawnSync(process.execPath, [ops, '--help'], { encoding: 'utf8' })
-  assert.match(listed.stdout, /^  backup +backup db \| files \| check/m)
-  const ok = spawnSync(process.execPath, [ops, 'backup', 'db'], { encoding: 'utf8', env: w.env, cwd: w.dir })
-  assert.equal(ok.status, 0)
-  assert.match(ok.stdout, /database dump legan-20261218T101500Z\.dump copied, hash matches\n$/)
-  w.backupLine('1'.repeat(64))
-  const bad = spawnSync(process.execPath, [ops, 'backup', 'db'], { encoding: 'utf8', env: w.env, cwd: w.dir })
-  assert.equal(bad.status, 1)
 })

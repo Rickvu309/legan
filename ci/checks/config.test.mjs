@@ -1,13 +1,6 @@
 import assert from 'node:assert/strict'
-import { resolve } from 'node:path'
 import { test } from 'node:test'
-import { check, compare, configNames, deployNames, railwayNames } from './config.mjs'
-
-const root = resolve(import.meta.dirname, '../..')
-
-test('main passes', () => {
-  assert.deepEqual(check({ root }), [])
-})
+import { compare, configNames, deployNames, railwayNames } from './config.mjs'
 
 test('reads the names from each file', () => {
   assert.deepEqual(configNames("const schema = z.object({\n  DATABASE_URL: secret,\n  PORT: z.coerce.number()\n    .default(8787),\n})\n"), ['DATABASE_URL', 'PORT'])

@@ -22,7 +22,7 @@ const MODES = [
   'quick', 'changed', 'preflight', 'all', 'static', 'ui',
   'stories', 'stories:all', 'stories:pages', 'a11y', 'parity',
   'cli-unit', 'cli:unit', 'cli:stories', 'cli',
-  'server', 'site', 'docs', 'image', 'journeys', 'install', 'windows', 'storybook', 'nx-audit',
+  'server', 'site', 'docs', 'image', 'journeys', 'install', 'windows', 'storybook',
 ]
 const OWN_PACKAGE = { server: 'server', 'server:static': 'server', site: 'site', docs: 'docs-site', image: '.railway', install: 'runner', windows: 'runner' }
 const PARALLEL_LANES = new Set(['static', 'server:static'])
@@ -227,7 +227,6 @@ if (preflight) {
     lanes.includes('journeys') && 'journeys',
     lanes.includes('install') && 'install',
     lanes.includes('windows') && 'windows',
-    lanes.includes('nx-audit') && 'nx-audit',
   ].filter(Boolean)
 } else if (mode === 'cli:stories') {
   order = ['cli:stories']
@@ -236,7 +235,7 @@ if (preflight) {
   const runs = new Set([...lanes, build && 'storybook', (mode === 'changed' || mode === 'all') && 'comments'])
   order = [
     'comments', 'static', 'ui', 'cli-unit', 'cli', 'server', 'site', 'docs',
-    'image', 'journeys', 'install', 'windows', 'nx-audit', 'storybook', 'stories', 'a11y', 'parity',
+    'image', 'journeys', 'install', 'windows', 'storybook', 'stories', 'a11y', 'parity',
   ].filter(name => runs.has(name))
 }
 
@@ -261,11 +260,11 @@ const hasRunner = existsSync(join(root, 'runner/package.json'))
 const hasDocker = spawnSync('docker', ['version'], { stdio: 'ignore' }).status === 0
 ensureInstalled([
   order.some(name => !OWN_PACKAGE[name] || name === 'site' || name === 'docs') && 'app',
-  (order.includes('server') || order.includes('server:static') || order.includes('site') || order.includes('journeys') || order.includes('nx-audit')) && 'server',
+  (order.includes('server') || order.includes('server:static') || order.includes('site') || order.includes('journeys')) && 'server',
   order.includes('server') && existsSync(join(root, 'runner/bun.lock')) && 'runner',
   order.includes('site') && existsSync(join(root, 'site/bun.lock')) && 'site',
   order.includes('docs') && existsSync(join(root, 'docs-site/bun.lock')) && 'docs-site',
-  (order.includes('image') || order.includes('nx-audit')) && '.railway',
+  order.includes('image') && '.railway',
 ].filter(Boolean))
 if (!preflight && noBuild && lanes.some(l => STORYBOOK.includes(l)) && !existsSync(join(app, 'storybook-static/index.json'))) {
   console.log('No Storybook build at app/storybook-static. Run node ci/run.mjs storybook first.')
@@ -341,7 +340,6 @@ const STEPS = {
   stories: [inApp('stories', `node scripts/check-stories.mjs storybook-static --narrow${only ? ' --only "$LEGAN_ONLY"' : stories === 'pages' ? ` --only '${PAGES_STORIES}'` : ''}${shard ? ` --shard ${shard}` : ''}`)],
   a11y: [inApp('check:a11y', `bun run --silent check:a11y${shard || only ? ' --' : ''}${shard ? ` --shard ${shard}` : ''}${only ? ' --only "$LEGAN_ONLY"' : ''}`)],
   parity: [inApp('check:parity', `bun run --silent check:parity${shard ? ` -- --shard ${shard}` : ''}`)],
-  'nx-audit': [atRoot('nx:audit', 'node ci/nx.mjs audit')],
 }
 const shakyFile = process.env.CI && process.env.GITHUB_WORKFLOW === 'ci' ? join(root, SHAKY_DIR, 'shaky.jsonl') : null
 const REMOTE_CACHE = /^NX_SELF_HOSTED_REMOTE_CACHE_/
