@@ -1,11 +1,12 @@
 import { Worker } from 'node:worker_threads'
-import type { Extracted, FileKind } from './text.ts'
+import type { Extracted, FileKind, TextStatus } from './text.ts'
 
 export const EXTRACT_LIMITS = { ms: 30_000, heapMb: 512, concurrent: 2 }
 
 const IDLE_MS = 30_000
 const READABLE = new Set<FileKind>(['txt', 'md', 'csv', 'docx', 'pptx', 'xlsx', 'pdf'])
 const UNSUPPORTED = new Set<FileKind>(['doc', 'xls', 'ppt', 'other'])
+const STATUSES: ReadonlySet<unknown> = new Set<TextStatus>(['ok', 'none', 'unsupported', 'failed'])
 
 export function needsBytes(kind: FileKind): boolean {
   return READABLE.has(kind)
@@ -22,6 +23,13 @@ type PoolWorker = {
 const idle: PoolWorker[] = []
 const queue: QueuedExtract[] = []
 let totalWorkers = 0
+
+function isExtracted(message: unknown): message is Extracted {
+  return typeof message === 'object' && message !== null
+    && 'status' in message && STATUSES.has(message.status)
+    && 'lines' in message && Array.isArray(message.lines)
+    && 'truncated' in message && typeof message.truncated === 'boolean'
+}
 
 function destroyWorker(entry: PoolWorker) {
   if (entry.dead) return
@@ -61,7 +69,9 @@ function spawnWorker(): PoolWorker {
   })
   totalWorkers++
   const entry: PoolWorker = { worker, idleTimer: undefined, active: null, dead: false }
-  worker.on('message', (result: Extracted) => finishJob(entry, result, true))
+  worker.on('message', (message: unknown) => {
+    if (isExtracted(message)) finishJob(entry, message, true)
+  })
   worker.on('error', error => {
     if (entry.active) finishJob(entry, { status: 'failed', lines: [], truncated: false, reason: error.message.slice(0, 200) }, false)
     else destroyWorker(entry)
