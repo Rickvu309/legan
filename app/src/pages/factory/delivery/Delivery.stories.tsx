@@ -41,7 +41,7 @@ const setup = ({ stage, delivery = null, run, title = TITLE, repository = REPOSI
     id: 'wor-1', key: 'WO-1', project: 'invoices', title, body: [{ id: 'b1', type: 'p', text: 'Add the hourly job.' }], outOfScope: 'The email template.', criteria, ready: true, repository, target: null, pins, stage, attempts: 2,
     latestAttempt: attempt.id, acceptedAttempt: attempt.id, latestDelivery: delivery ? 'dlv-1' : null, createdAt: ago(1000), updatedAt: ago(60),
   }
-  const review: WorkReview = { id: 'rev-1', order: order.id, attempt: attempt.id, n: 2, decision: 'accepted', findings: [], note: '', criteria: [], unproved: [], proposal: null, guidance: null, at: ago(65), by: 'mv' }
+  const review = { id: 'rev-1', order: order.id, attempt: attempt.id, n: 2, decision: 'accepted', findings: [], note: '', criteria: [], unproved: [], proposal: null, guidance: null, at: ago(65), by: 'mv' } as WorkReview
   const made: WorkDelivery = { id: 'dlv-1', order: order.id, attempt: attempt.id, n: 1, run: 'run-d', state: 'queued', repository, branch, head: HEAD, pullRequest: null, error: null, reason: null, startedAt: ago(10), endedAt: null, ...delivery }
   const revision = (kind: SpecRevision['kind'], of: string, key: string, name: string): SpecRevision => ({ id: `${of}:2`, kind, of, key, project: 'invoices', n: 2, title: name, criteria: [], requirements: [], mark: 'm', at: ago(950), by: 'mv', cause: 'approved' })
   update(s => ({

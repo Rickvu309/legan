@@ -1,5 +1,5 @@
 import { Fragment, useId, useState, type ReactNode } from 'react'
-import type { MachineRepository, PullRequest, SpecPin, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
+import type { Computer, MachineRepository, PullRequest, SpecPin, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
 import { Button, Callout, Collapse, Icon, Tooltip, copyWithToast, useDelayedPending } from '../../../design-system/index.ts'
 import { useTime } from '../../../lib/presentation.ts'
 import { hrefTo } from '../../../lib/router.ts'
@@ -53,7 +53,7 @@ function Failure({ delivery, attempt, onBuildAgain }: { delivery: WorkDelivery; 
 const STATE: Record<PullRequest['state'], string> = { open: 'Open', merged: 'Merged', closed: 'Closed' }
 
 function Card({ order, attempt, delivery }: { order: WorkOrder; attempt: WorkAttempt; delivery: WorkDelivery | null }) {
-  const computer: { repos?: MachineRepository[] | null } | undefined = useStore(s => s.computers?.find(one => one.id === attempt.target.machine))
+  const computer: (Pick<Computer, 'name'> & { repos?: MachineRepository[] | null }) | undefined = useStore(s => s.computers?.find(one => one.id === attempt.target.machine))
   const target = computer?.repos?.find(one => one.key === attempt.repository)?.defaultBranch
   const pullRequest = delivery?.pullRequest ?? null
   const branch = delivery?.branch ?? attempt.evidence?.branch
