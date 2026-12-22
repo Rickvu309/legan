@@ -104,7 +104,7 @@ function DemoEmail() {
     ? <><span className="s-live" />Connected</>
     : <><span className="s-live off" />Not connected</>
   return (
-    <Page crumbs={CRUMB} {...brand('email')} sub={status}>
+    <Page crumbs={CRUMB} {...brand('email')} docs="email" sub={status}>
       {!connected && (
         <SettingsSection className="s-section">
           <SettingsCard flush>
@@ -194,7 +194,7 @@ function DemoTelegram() {
     : ch.status === 'connecting' ? <><span className="s-live off" />Waiting for code</>
     : <><span className="s-live off" />Not connected</>
   return (
-    <Page crumbs={CRUMB} {...brand('telegram')} sub={status}>
+    <Page crumbs={CRUMB} {...brand('telegram')} docs="telegram" sub={status}>
       {ch.status === 'not_connected' && (
         <SettingsSection className="s-section">
           <SettingsCard flush>
