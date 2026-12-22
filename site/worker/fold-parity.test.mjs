@@ -11,7 +11,7 @@ function events(...list) {
 }
 
 const stored = list => list.map(({ seq, type, at: when, ...data }) => ({ seq, type, at: when, data }))
-const shape = activities => activities.map(a => [a.id, a.type, a.action?.state ?? null])
+const shape = activities => activities.map(a => [a.id, a.type, a.action?.state ?? null, a.action?.detail ?? null, a.type === 'thought' || (a.type === 'response' && !a.signal) ? a.body : null])
 const serverFold = (list, state = 'running') => foldRun(RUN, state, null, stored(list)).activities
 
 const started = { type: 'started', sessionId: 'agent-session-1', model: 'model-a' }
@@ -45,6 +45,17 @@ const FIXTURES = {
     { type: 'question', text: 'Which file should I use?' },
   ),
   'the run that answers the question': events(started, { type: 'text', text: 'Using budget.xlsx.' }, { type: 'done', text: 'Done with budget.xlsx.' }),
+  'a reply and a file streamed as they are written': events(
+    started,
+    { type: 'textDelta', id: 'text-1', text: 'Writing the ' },
+    { type: 'step', id: 'w1', tool: 'Write', label: 'Writing brief.md', detail: '' },
+    { type: 'writeDelta', id: 'w1', text: '# Brief\n' },
+    { type: 'text', id: 'text-1', text: 'Writing the brief.' },
+    { type: 'stepDone', id: 'w1', ok: true, label: 'Wrote brief.md', detail: '1 line' },
+    { type: 'textDelta', id: 'text-2', text: 'Done' },
+    { type: 'text', id: 'text-2', text: 'Done.' },
+    { type: 'done', text: 'Done.' },
+  ),
   'a stop': events(started, { type: 'text', text: 'Starting.' }, { type: 'step', id: 's1', tool: 'Bash', label: 'Build', detail: '' }, { type: 'stopped' }),
   'a failure': events(
     started,
