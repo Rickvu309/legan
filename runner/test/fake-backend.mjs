@@ -93,7 +93,7 @@ export async function fakeBackend({ holdMs = 25000, leaseMs = 60000, transferMs 
       if (drop === 'before') return req.socket.destroy()
       if (drop === 'hang') return
       if (leaseToken !== run.leaseToken || run.status === 'lost' || Date.now() > run.leaseUntil) {
-        if (run.status === 'running' || run.status === 'stopping') run.status = 'lost'
+        if (leaseToken === run.leaseToken && (run.status === 'running' || run.status === 'stopping')) run.status = 'lost'
         run.refused++
         changed()
         return send(res, 409, error('lease_lost', 'This run’s lease is gone.'))
