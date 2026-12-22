@@ -160,11 +160,11 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
     const text = (await res.text()).trim()
     return { status: res.status, data: text ? JSON.parse(text) : null }
   }
-  const claim = async name => {
+  const claim = async (name, order, running = []) => {
     const { agents, repos } = await computer(name)
     return until(async () => {
-      const { data } = await asComputer(name, '/poll', { agents, repos, commands: true, running: [], version: '0.2.99' })
-      return data?.commands?.find(command => command.type === 'run')?.run
+      const { data } = await asComputer(name, '/poll', { agents, repos, commands: true, running, version: '0.2.99' })
+      return data?.commands?.find(command => command.type === 'run' && command.run.work?.order === order)?.run
     }, `work for the ${name} computer`)
   }
   const events = async run => {

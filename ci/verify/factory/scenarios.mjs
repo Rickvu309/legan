@@ -48,7 +48,7 @@ const knock = (address, { from, grant }) => new Promise((resolve, reject) => {
   const req = request({ host, port, localAddress: from, agent: false, path: '/run', timeout: 20_000, headers: { connection: 'Upgrade', upgrade: 'legan-proxy', 'x-legan-proxy': '1', ...(grant && { authorization: `Bearer ${grant}` }) } })
   req.on('error', reject).on('timeout', () => req.destroy(new Error('the proxy did not answer')))
   req.on('response', res => { res.resume(); resolve({ status: res.statusCode }) })
-  req.on('upgrade', (res, socket) => { socket.destroy(); resolve({ status: 101, proof: res.headers['x-legan-proof'] }) })
+  req.on('upgrade', (res, socket) => resolve({ status: 101, proof: res.headers['x-legan-proof'], close: () => socket.destroy() }))
   req.end()
 })
 
@@ -250,11 +250,14 @@ export const SCENARIOS = {
       const { target, proxy } = await lent(w)
       const mine = w.bench.computers.build.address
       await w.lose('build')
+      const held = []
       const grantFor = async () => {
         const order = await w.order('good')
         const pressed = await w.press(order, target)
         assert.equal(pressed.status, 200, pressed.message)
-        return (await w.claim('build')).work.proxy.grant
+        const run = await w.claim('build', order, held)
+        held.push(run.id)
+        return run.work.proxy.grant
       }
       const open = grant => w.asComputer('build', '/grants/open', { grant, address: mine })
       const no = async (name, knocked) => assert.ok((await knocked).status >= 400, `${name} was let in`)
@@ -269,16 +272,18 @@ export const SCENARIOS = {
       assert.ok((await w.asComputer('build', '/grants/redeem', { grant, session: '00000000-0000-4000-8000-000000000000', address: mine, signedIn: [] })).status >= 400, 'the build computer redeemed its own permission')
       const right = await knock(proxy.address, { from: mine, grant })
       assert.deepEqual([right.status, right.proof], [101, data.proof])
+      await no('a permission in use', knock(proxy.address, { from: mine, grant }))
+      right.close()
+      await sleep(1000)
       await no('a used permission', knock(proxy.address, { from: mine, grant }))
       const late = await grantFor()
       await open(late)
-      const changed = await w.database("update machines_grants set opened_at = opened_at - interval '3 minutes' where redeemed_at is null returning id")
+      const changed = await w.database("update machines_grants set opened_at = opened_at - interval '3 minutes' where redeemed_at is null and run_id = $1 returning id", [held.at(-1)])
       assert.equal(changed.length, 1)
       await no('a permission older than two minutes', knock(proxy.address, { from: mine, grant: late }))
       const canceled = await grantFor()
       await open(canceled)
-      const live = (await w.all('workAttempts')).filter(row => row.data.state === 'running' || row.data.state === 'queued').at(-1).data
-      await w.must('POST', `/runs/${live.run}/stop`, {})
+      await w.must('POST', `/runs/${held.at(-1)}/stop`, {})
       await no('a permission of a stopped run', knock(proxy.address, { from: mine, grant: canceled }))
       assert.equal(w.agentCalls('account').length, 0)
     },
