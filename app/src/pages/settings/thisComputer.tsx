@@ -168,6 +168,7 @@ export function Permissions({ builds }: { builds: boolean }) {
         <SettingsRow label="Search the web" description="For research, sources and citations"><Val strong>Allowed</Val></SettingsRow>
         {builds && <SettingsRow label="Run commands for work orders" description="Only inside a copy of a repository you added, in a sandbox"><Val strong>Allowed</Val></SettingsRow>}
         <SettingsRow label="Run commands for documents and chats" description="Legan doesn’t need them there"><Val strong>Blocked</Val></SettingsRow>
+        {builds && <SettingsRow label="Read your other files during a build" description="Commands and checks can read most files, except known keys and sign-ins. Your checks can also use the internet."><Val strong>Allowed</Val></SettingsRow>}
         {builds && <SettingsRow label="Change your own working folder" description="A build works in its own copy and its own branch"><Val strong>Blocked</Val></SettingsRow>}
         <SettingsRow label="Open files outside the issue’s folder" description={builds ? 'Documents and chats never read the rest of your computer.' : 'Legan never reads the rest of your computer.'}><Val strong>Blocked</Val></SettingsRow>
       </SettingsCard>
