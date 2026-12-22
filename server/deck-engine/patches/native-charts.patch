@@ -1,0 +1,732 @@
+diff --git a/apps/web/src/export/pptx-chart.ts b/apps/web/src/export/pptx-chart.ts
+new file mode 100644
+index 0000000..94f31e7
+--- /dev/null
++++ b/apps/web/src/export/pptx-chart.ts
+@@ -0,0 +1,633 @@
++import * as doom from "@airdesign/doom"
++import { strToU8, zipSync } from "fflate"
++import { colorXml, esc, paintXml, strokeXml, xfrmXml } from "@/export/pptx-draw"
++import type { SlideKit } from "@/export/pptx-slide"
++
++export type ChartPart = { readonly xml: string; readonly workbook: Uint8Array }
++
++type Resolved = doom.Resolved
++type Origin = doom.Props["origin"]
++type Spot = doom.Props["plot"]["x"]
++type Value = number | null
++type Series = { readonly name: string; readonly values: readonly Value[] }
++type Layer = {
++  readonly node: Resolved
++  readonly role: string
++  readonly text: string
++  readonly x: Spot
++  readonly y: Spot
++  readonly align: string
++}
++type Area = { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
++type Figure = {
++  readonly lead: string
++  readonly tail: string
++  readonly digits: number
++  readonly grouped: boolean
++  readonly step: number
++  readonly comma: boolean
++}
++type Label = { readonly figure: Figure | undefined; readonly format: string; readonly look: string; readonly spot: string; readonly shift?: number }
++type Track = Series & {
++  readonly looks: readonly (string | undefined)[]
++  readonly labels: readonly (Label | undefined)[]
++}
++type Axis = { readonly min?: number; readonly max?: number; readonly step?: number; readonly format?: string }
++type Drawing = {
++  readonly kind: "column" | "bar" | "line"
++  readonly stacked: boolean
++  readonly categories: readonly string[]
++  readonly tracks: readonly Track[]
++  readonly totals?: Track
++  readonly area: Area
++  readonly gapWidth: number
++  readonly overlap: number
++  readonly value: Axis
++  readonly every: number
++  readonly names: string | undefined
++  readonly ticks: string | undefined
++  readonly baseline: string
++  readonly gridline: string | undefined
++}
++type Read = { readonly drawing: Drawing; readonly used: ReadonlySet<Resolved> }
++
++const ns = "http://schemas.openxmlformats.org"
++const head = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n`
++const relationships = `${ns}/officeDocument/2006/relationships`
++const autoHeadroom = 1.05
++const near = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b))
++const isRow = (row: unknown): row is readonly [string, unknown] => Array.isArray(row) && typeof row[0] === "string"
++const isValue = (value: unknown): value is Value => value === null || typeof value === "number"
++const listOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : [])
++const wordsOf = (value: unknown) => listOf(value).filter((each) => typeof each === "string")
++const seriesOf = (value: unknown): readonly Series[] =>
++  listOf(value)
++    .filter(isRow)
++    .map(([name, values]) => ({ name, values: listOf(values).filter(isValue) }))
++
++function commonest<T>(all: readonly T[], keyOf: (each: T) => string): T | undefined {
++  const count = (each: T) => all.filter((other) => keyOf(other) === keyOf(each)).length
++  return all.toSorted((a, b) => count(b) - count(a))[0]
++}
++
++const quoted = (words: string) => (words === "" ? "" : `"${words.replaceAll('"', '"\\""')}"`)
++
++const writings = ["en", "vi"] as const
++
++function figureOf(text: string, value: number): Figure | undefined {
++  const size = Math.abs(value)
++  for (const step of [0, 1, 2, 3, 4])
++    for (const writing of writings)
++      for (const digits of [0, 1, 2, 3, 4, 5, 6])
++        for (const grouped of [true, false]) {
++          const figure = (size / 1000 ** step).toLocaleString(writing, {
++            minimumFractionDigits: digits,
++            maximumFractionDigits: digits,
++            useGrouping: grouped ? "always" : false,
++          })
++          const at = text.lastIndexOf(figure)
++          const [before, after] = [text.slice(0, at), text.slice(at + figure.length)]
++          if (at < 0 || /\d[.,]?$/.test(before) || /^[.,]?\d/.test(after) || before.endsWith("−") !== value < 0) continue
++          return { lead: before.replace(/−$/, ""), tail: after, digits, grouped, step, comma: writing === "vi" }
++        }
++  return undefined
++}
++
++function formatOf({ lead, tail, digits, grouped, step }: Figure): string {
++  const code = `${grouped ? "#,##0" : "0"}${digits === 0 ? "" : `.${"0".repeat(digits)}`}${",".repeat(step)}${quoted(tail)}`
++  return `${quoted(lead)}${code};${quoted(lead)}"−"${code}`
++}
++
++function commaText({ lead, tail, digits, grouped, step }: Figure, value: Value): string {
++  if (value === null) return ""
++  const figure = (Math.abs(value) / 1000 ** step).toLocaleString("vi", {
++    minimumFractionDigits: digits,
++    maximumFractionDigits: digits,
++    useGrouping: grouped ? "always" : false,
++  })
++  return `${lead}${value < 0 ? "−" : ""}${figure}${tail}`
++}
++
++function commaFormula({ lead, tail, digits, grouped, step }: Figure, cell: string): string {
++  const words = (text: string) => (text === "" ? "" : `"${text.replaceAll('"', '""')}"`)
++  const all = `ROUND(ABS(${cell})${digits === 0 ? "" : `*${10 ** digits}`}${step === 0 ? "" : `/${1000 ** step}`},0)`
++  const whole = digits === 0 ? all : `INT(${all}/${10 ** digits})`
++  const threes = (count: number) =>
++    Array.from({ length: count }, (_, at) => `&"."&LEFT(RIGHT(${whole},${3 * (count - at)}),3)`).join("")
++  const split = (count: number): string =>
++    count === 4
++      ? `INT(${whole}/${1000 ** 3})${threes(3)}`
++      : `IF(${whole}<${1000 ** count},${count === 1 ? whole : `INT(${whole}/${1000 ** (count - 1)})${threes(count - 1)}`},${split(count + 1)})`
++  const parts = [
++    words(lead),
++    `IF(${cell}<0,"−","")`,
++    grouped ? split(1) : whole,
++    digits === 0 ? "" : `","&RIGHT("${"0".repeat(digits)}"&${all},${digits})`,
++    words(tail),
++  ]
++  return `IF(${cell}="","",${parts.filter((part) => part !== "").join("&")})`
++}
++
++function lookOf(node: Resolved, alpha: number, kit: SlideKit, wrap: "none" | "square" = "none"): string {
++  const run = node.text?.lines.at(-1)?.runs.at(-1)
++  if (run === undefined) return ""
++  const face = esc(run.font)
++  return (
++    `<c:txPr><a:bodyPr rot="0" vert="horz" wrap="${wrap}"/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="${Math.round(kit.points(run.size) * 100)}" b="${run.bold ? 1 : 0}" i="${run.italic ? 1 : 0}">` +
++    `<a:solidFill>${colorXml(run.color, alpha * node.opacity)}</a:solidFill><a:latin typeface="${face}"/><a:ea typeface="${face}"/><a:cs typeface="${face}"/>` +
++    `</a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>`
++  )
++}
++
++function markLook(node: Resolved, alpha: number, kit: SlideKit): string {
++  const own = alpha * node.opacity
++  const path = node.geometry?.kind === "path"
++  const fill = path ? "" : paintXml(node.fills[0], own, () => "<a:noFill/>")
++  return `<c:spPr>${fill}${strokeXml(node.strokes[0], node.stroke, own, kit.emu, {}, path)}</c:spPr>`
++}
++
++function ruleLook(node: Resolved, alpha: number, kit: SlideKit): string {
++  const fill = paintXml(node.fills[0], alpha * node.opacity, () => "<a:noFill/>")
++  return `<c:spPr><a:ln w="${Math.max(1, kit.emu(Math.min(node.box.w, node.box.h)))}">${fill}</a:ln></c:spPr>`
++}
++
++function layersOf(plot: Resolved, kit: SlideKit): readonly Layer[] {
++  return plot.children.map((node) => {
++    const source = kit.view.nodes.get(node.id as doom.NodeId)
++    const place = doom.propOf(source, "plot")
++    return {
++      node,
++      role: (doom.propOf(source, "name") ?? "").replace(/^Zoomed (.)/, (_, first: string) => first.toUpperCase()),
++      text: doom.propOf(source, "text")?.chars ?? "",
++      x: place?.x,
++      y: place?.y,
++      align: place?.align ?? "",
++    }
++  })
++}
++
++const middle = (place: Spot) =>
++  typeof place === "number" ? place : Array.isArray(place) ? (place[0] + place[1]) / 2 : Number.NaN
++
++function stackOrder(parts: readonly Series[], focus: unknown): readonly Series[] {
++  const names = parts.map(({ name }) => name)
++  const listed = (typeof focus === "string" ? [focus] : wordsOf(focus)).filter((each) => names.includes(each))
++  const claimed = listed.length === 0 ? names.slice(0, 1) : listed
++  const rank = (name: string) =>
++    claimed.includes(name) ? claimed.indexOf(name) : claimed.length + Number(name === "Other")
++  return parts.toSorted((a, b) => rank(a.name) - rank(b.name))
++}
++
++function readBars(
++  { block, props }: Origin,
++  plot: Resolved,
++  layout: Extract<doom.Layout, { mode: "plot" }>,
++  alpha: number,
++  kit: SlideKit,
++): Read | undefined {
++  const vertical = layout.x.kind === "band"
++  const [band, scale] = vertical ? [layout.x, layout.y] : [layout.y, layout.x]
++  if (band.kind !== "band" || scale.kind !== "linear") return undefined
++  const layers = layersOf(plot, kit)
++  const along = (layer: Layer) => (vertical ? layer.x : layer.y)
++  const up = (layer: Layer) => (vertical ? layer.y : layer.x)
++  const across = (box: Resolved["box"]) => (vertical ? box.w : box.h)
++  const names = layers.filter(({ role }) => role.startsWith("Name: "))
++  const marks = layers.filter(({ role }) => /^(Column|Bar|Segment|Reference): /.test(role))
++  const base = layers.find(({ role }) => role === "Zero line")
++  const single = block !== "stacked-column" && props.variant !== "grouped" && props.variant !== "stacked"
++  const stacked = block === "stacked-column" || props.variant === "stacked"
++  if (base === undefined || names.length !== band.count || props.variant === "100%") return undefined
++
++  const rows = [...listOf(props.rows).filter(isRow)]
++  const picked = names.map(({ text }, i): Value | undefined => {
++    const drawn = marks.find((mark) => Math.round(middle(along(mark))) === i)
++    const ends = drawn === undefined ? undefined : up(drawn)
++    const at = rows.findIndex(([name, value]) => name === text && (Array.isArray(ends) ? value === ends[1] : !value))
++    const [row] = at < 0 ? [] : rows.splice(at, 1)
++    return row !== undefined && isValue(row[1]) ? row[1] : undefined
++  })
++  const heading = [props.subtitle, props.title].find((each) => typeof each === "string" && each.trim() !== "")
++  const series = single
++    ? [{ name: typeof heading === "string" ? heading : "Value", values: picked.filter((value) => value !== undefined) }]
++    : block === "stacked-column"
++      ? stackOrder(seriesOf(props.parts), props.focus)
++      : seriesOf(props.series)
++  const categories = names.map(({ text }) => text)
++  const given = single ? categories : wordsOf(block === "stacked-column" ? props.periods : props.categories)
++  if (given.some((name, i) => name !== categories[i]) || series.some(({ values }) => values.length !== band.count))
++    return undefined
++
++  const pieces = categories.flatMap((_, i) => {
++    let running = 0
++    return series.flatMap(({ values }, s) => {
++      const value = values[i] ?? 0
++      const from = stacked ? running : 0
++      running += value
++      return value === 0 ? [] : [{ i, s, from, to: from + value }]
++    })
++  })
++  const drawn = pieces.map((piece, at) => ({ ...piece, layer: marks[at] }))
++  const matched = drawn.flatMap(({ layer, ...piece }) => {
++    const ends = layer === undefined ? undefined : up(layer)
++    if (layer === undefined || !Array.isArray(ends) || layer.node.fills.length > 1) return []
++    const same = Math.round(middle(along(layer))) === piece.i && near(ends[0], piece.from) && near(ends[1], piece.to)
++    return same && layer.node.fills[0]?.kind !== "image" ? [{ ...piece, layer, node: layer.node }] : []
++  })
++  if (matched.length === 0 || matched.length !== marks.length || matched.length !== pieces.length) return undefined
++
++  const offsets = series.map((_, s) => {
++    const own = matched.find((mark) => mark.s === s)
++    return own === undefined ? Number.NaN : middle(along(own.layer)) - own.i
++  })
++  const used = new Set<Resolved>([base.node, ...matched.map(({ node }) => node)])
++  const labels = series.map((): (Label | undefined)[] => categories.map(() => undefined))
++  for (const layer of layers.filter(({ role }) => /^(Value|Series): /.test(role))) {
++    const i = Math.round(middle(along(layer)))
++    const s = stacked
++      ? (matched.find((mark) => mark.i === i && near(middle(up(mark.layer)), middle(up(layer))))?.s ?? -1)
++      : offsets.findIndex((offset) => Math.abs(offset - (middle(along(layer)) - i)) < 1e-6)
++    const value = series[s]?.values[i]
++    if (value === null || value === undefined) continue
++    const figure = figureOf(layer.text, value)
++    if (figure === undefined && layer.role.startsWith("Value: ")) return undefined
++    if (figure === undefined || labels[s]?.[i] !== undefined) continue
++    labels[s]![i] = { figure, format: formatOf(figure), look: lookOf(layer.node, alpha, kit), spot: stacked ? "ctr" : "outEnd" }
++    used.add(layer.node)
++  }
++
++  const sums = categories.map((_, i) => series.reduce((sum, { values }) => sum + (values[i] ?? 0), 0))
++  const totals = layers.filter(({ role }) => vertical && role.startsWith("Total: "))
++  const totalLabels = sums.map((sum, i): Label | undefined => {
++    const layer = totals.find((each) => middle(along(each)) === i)
++    const figure = layer === undefined ? undefined : figureOf(layer.text, sum)
++    return layer === undefined || figure === undefined
++      ? undefined
++      : { figure, format: formatOf(figure), look: lookOf(layer.node, alpha, kit), spot: "t" }
++  })
++  if (totalLabels.filter((label) => label !== undefined).length !== totals.length) return undefined
++  for (const { node } of totals) used.add(node)
++
++  const reach = (piece: { from: number; to: number }) => Math.abs(piece.to - piece.from)
++  const longest = matched.reduce((best, each) => (reach(each) > reach(best) ? each : best))
++  const { box } = longest.node
++  const unit = (vertical ? box.h : box.w) / reach(longest)
++  const lowest = Math.min(longest.from, longest.to)
++  const low = vertical ? box.y + box.h + (lowest - scale.min) * unit : box.x - (lowest - scale.min) * unit
++  const nameLooks = names.map(({ node }) => lookOf(node, alpha, kit, "square"))
++  const clear = names.every(({ node }) => (vertical ? node.box.y >= low - 1 : node.box.x + node.box.w <= low + 1))
++  const native = clear && new Set(nameLooks).size === 1
++  if (native) for (const { node } of names) used.add(node)
++  const loose = layers.some(
++    ({ node, role }) => !used.has(node) && !(scale.min === 0 ? /^(Value: |Series: |Change)/ : /^Series: /).test(role),
++  )
++  const whole = vertical ? low : plot.box.w - low
++  const room = loose ? whole : Math.min(whole, (scale.max - scale.min) * unit * autoHeadroom)
++  const area: Area = vertical
++    ? { x: base.node.box.x, y: low - room, w: base.node.box.w, h: room }
++    : { x: low, y: base.node.box.y, w: room, h: base.node.box.h }
++  const width = across(box)
++  const slot = across(base.node.box) / band.count
++  const [from = 0, to] = offsets.flatMap((offset, s) => (Number.isNaN(offset) ? [] : [s]))
++  const pitch = stacked || to === undefined ? width : ((offsets[to]! - offsets[from]!) / (to - from)) * slot
++  const cluster = stacked ? width : width + (series.length - 1) * pitch
++  return {
++    used,
++    drawing: {
++      kind: vertical ? "column" : "bar",
++      stacked,
++      categories,
++      tracks: series.map((each, s) => ({
++        ...each,
++        looks: categories.map((_, i) => {
++          const mark = matched.find((piece) => piece.s === s && piece.i === i)
++          return mark === undefined ? undefined : markLook(mark.node, alpha, kit)
++        }),
++        labels: labels[s]!,
++      })),
++      ...(totals.length === 0 ? {} : { totals: { name: "Total", values: sums, looks: [], labels: totalLabels } }),
++      area,
++      gapWidth: ((slot - cluster) / width) * 100,
++      overlap: stacked ? 100 : (1 - pitch / width) * 100,
++      value: {
++        ...(scale.min < 0 && !loose ? {} : { min: scale.min }),
++        ...(loose ? { max: scale.min + room / unit } : {}),
++      },
++      every: 1,
++      names: native ? nameLooks[0] : undefined,
++      ticks: undefined,
++      baseline: ruleLook(base.node, alpha, kit),
++      gridline: undefined,
++    },
++  }
++}
++
++function readLines(
++  { props }: Origin,
++  plot: Resolved,
++  layout: Extract<doom.Layout, { mode: "plot" }>,
++  alpha: number,
++  kit: SlideKit,
++): Read | undefined {
++  const scale = layout.y
++  const layers = layersOf(plot, kit)
++  const at = (role: string) => layers.filter((layer) => layer.role.startsWith(role))
++  const categories = wordsOf(props.periods)
++  const series = seriesOf(props.series)
++  const [base] = layers.filter(({ role }) => role === "Zero line" || role === "Axis line")
++  const lines = at("Series: ")
++  const box = lines[0]?.node.box
++  if (scale.kind !== "linear" || base === undefined || box === undefined) return undefined
++  if (lines.length !== series.length || series.some(({ values }) => values.length !== categories.length))
++    return undefined
++
++  const heights = (node: Resolved) =>
++    node.geometry?.kind !== "path"
++      ? []
++      : doom.pathSegments(node.geometry.d).flatMap((segment) => (segment.kind === "close" ? [] : [segment.to]))
++  const last = categories.length - 1
++  const tracks = series.map(({ values }) => {
++    const points = values.flatMap((value, i) =>
++      value === null ? [] : [{ x: (i / last) * box.w, y: ((scale.max - value) / (scale.max - scale.min)) * box.h }],
++    )
++    return lines.find(({ node }) => {
++      const spots = heights(node)
++      return points.every(({ x, y }) => spots.some((spot) => Math.abs(spot.x - x) < 0.5 && Math.abs(spot.y - y) < 0.5))
++    })
++  })
++  if (new Set(tracks).size !== series.length || tracks.includes(undefined)) return undefined
++
++  const used = new Set<Resolved>([base.node, ...lines.map(({ node }) => node)])
++  const labels = series.map((): (Label | undefined)[] => categories.map(() => undefined))
++  for (const layer of layers.filter(({ role }) => /^(Label|Point value): /.test(role))) {
++    const point = layer.role.startsWith("Point")
++    const s = series.findIndex(({ name, values }) => {
++      const i = point ? middle(layer.x) : values.findLastIndex((value) => value !== null)
++      return (
++        values[i] === middle(layer.y) &&
++        (point ? layer.role.startsWith(`Point value: ${name} `) : layer.text.endsWith(name))
++      )
++    })
++    const values = series[s]?.values ?? []
++    const i = point ? middle(layer.x) : values.findLastIndex((value) => value !== null)
++    const figure = figureOf(
++      layer.text.slice(0, point ? undefined : -(series[s]?.name.length ?? 0)),
++      values[i] ?? Number.NaN,
++    )
++    if (s < 0 || figure === undefined) return undefined
++    if (!point && (i !== last || (layer.node.text?.lines.length ?? 0) > 1)) continue
++    const named = point ? figure : { ...figure, tail: figure.tail + series[s]!.name }
++    labels[s]![i] = {
++      figure: named,
++      format: formatOf(named),
++      look: lookOf(layer.node, alpha, kit),
++      spot: !point ? "r" : layer.align.startsWith("top") ? "b" : "t",
++      shift:
++        ((!point ? 0 : /left$/.test(layer.align) ? 1 : /right$/.test(layer.align) ? -1 : 0) * layer.node.box.w) /
++        2 /
++        plot.box.w,
++    }
++    used.add(layer.node)
++  }
++
++  const periods = at("Period: ")
++  const shown = periods.map(({ x }) => middle(x))
++  if (periods.some(({ text }, i) => text !== categories[shown[i]!])) return undefined
++  const every = (shown[1] ?? 1) - (shown[0] ?? 0)
++  const looks = new Set(periods.map(({ node }) => lookOf(node, alpha, kit)))
++  const regular = shown.length === Math.floor(last / every) + 1 && shown.every((spot, i) => spot === i * every)
++  const native = regular && looks.size === 1
++  if (native) for (const { node } of periods) used.add(node)
++
++  const ticks = at("Tick ")
++  const rules = at("Gridline ")
++  const [low, next] = ticks.map(({ y }) => middle(y))
++  const formats = ticks.map(({ text, y }) => {
++    const figure = figureOf(text, middle(y))
++    return figure === undefined ? undefined : formatOf(figure)
++  })
++  if (low === undefined || next === undefined || new Set(formats).size !== 1 || formats[0] === undefined)
++    return undefined
++  for (const { node } of [...ticks, ...rules]) used.add(node)
++  const bound = layers.some(({ node, y }) => !used.has(node) && y !== undefined && y !== "start" && y !== scale.min)
++  const room = bound ? box.y : 0
++  return {
++    used,
++    drawing: {
++      kind: "line",
++      stacked: false,
++      categories,
++      tracks: series.map((each, s) => ({
++        ...each,
++        looks: [markLook(tracks[s]!.node, alpha, kit)],
++        labels: labels[s]!,
++      })),
++      area: { x: base.node.box.x, y: box.y - room, w: base.node.box.w, h: box.h + room },
++      gapWidth: 0,
++      overlap: 0,
++      value: {
++        ...(scale.min < 0 && !bound ? {} : { min: scale.min }),
++        ...(bound || middle(ticks.at(-1)?.y) !== scale.max
++          ? { max: scale.max + (room / box.h) * (scale.max - scale.min) }
++          : {}),
++        step: next - low,
++        format: formats[0],
++      },
++      every,
++      names: native ? looks.values().next().value : undefined,
++      ticks: lookOf(ticks[0]!.node, alpha, kit),
++      baseline: ruleLook(base.node, alpha, kit),
++      gridline: rules[0] === undefined ? undefined : ruleLook(rules[0].node, alpha, kit),
++    },
++  }
++}
++
++const letter = (column: number): string =>
++  column < 26 ? String.fromCharCode(65 + column) : letter(Math.floor(column / 26) - 1) + letter(column % 26)
++const sheet = "Sheet1"
++
++function workbookOf({ categories, tracks, totals }: Drawing): Uint8Array {
++  const words = (cell: string, text: string) => `<c r="${cell}" t="inlineStr"><is><t>${esc(text)}</t></is></c>`
++  const all = totals === undefined ? tracks : [...tracks, totals]
++  const top = all.map(({ name }, s) => words(`${letter(s + 1)}1`, name)).join("")
++  const told = all.flatMap((track, s) => (inCommas(track) ? [{ track, value: letter(s + 1), column: letter(all.length + s + 1) }] : []))
++  const rows = categories.map((name, i) => {
++    const row = i + 2
++    const texts = told.map(({ track, value, column }) => {
++      const figure = track.labels[i]?.figure
++      return figure === undefined
++        ? ""
++        : `<c r="${column}${row}" t="str"><f>${esc(commaFormula(figure, `${value}${row}`))}</f><v>${esc(commaText(figure, track.values[i] ?? null))}</v></c>`
++    })
++    const cells = all.map((track, s) => {
++      const value = track.values[i]
++      if (value === null || value === undefined) return ""
++      const sum = track === totals ? `<f>SUM(B${row}:${letter(tracks.length)}${row})</f>` : ""
++      return `<c r="${letter(s + 1)}${row}">${sum}<v>${value}</v></c>`
++    })
++    return `<row r="${row}">${words(`A${row}`, name)}${cells.join("")}${texts.join("")}</row>`
++  })
++  const main = `${ns}/spreadsheetml/2006/main`
++  const office = "application/vnd.openxmlformats-officedocument.spreadsheetml"
++  const relation = (id: string, type: string, target: string) =>
++    `${head}<Relationships xmlns="${ns}/package/2006/relationships"><Relationship Id="${id}" Type="${relationships}/${type}" Target="${target}"/></Relationships>`
++  const files = {
++    "[Content_Types].xml":
++      `${head}<Types xmlns="${ns}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>` +
++      `<Override PartName="/xl/workbook.xml" ContentType="${office}.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${office}.worksheet+xml"/></Types>`,
++    "_rels/.rels": relation("rId1", "officeDocument", "xl/workbook.xml"),
++    "xl/workbook.xml": `${head}<workbook xmlns="${main}" xmlns:r="${relationships}"><sheets><sheet name="${sheet}" sheetId="1" r:id="rId1"/></sheets></workbook>`,
++    "xl/_rels/workbook.xml.rels": relation("rId1", "worksheet", "worksheets/sheet1.xml"),
++    "xl/worksheets/sheet1.xml": `${head}<worksheet xmlns="${main}"><sheetData><row r="1">${top}</row>${rows.join("")}</sheetData></worksheet>`,
++  }
++  return zipSync(Object.fromEntries(Object.entries(files).map(([path, xml]) => [path, strToU8(xml)])))
++}
++
++const shows = (value: 0 | 1) =>
++  `<c:showLegendKey val="0"/><c:showVal val="${value}"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/>`
++const inCommas = (track: Track) => track.labels.some((label) => label?.figure?.comma === true)
++
++const labelXml = ({ format, look, spot }: Label) =>
++  `<c:numFmt formatCode="${esc(format)}" sourceLinked="0"/><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>${look}<c:dLblPos val="${spot}"/>${shows(1)}`
++
++const c15 = "http://schemas.microsoft.com/office/drawing/2012/chart"
++const labelGuid = (at: number) => `{7C1E9A52-3B64-4D0F-8E21-${at.toString(16).toUpperCase().padStart(12, "0")}}`
++
++function toldXml({ look, spot }: Label, text: string, at: number): string {
++  const [, attributes = "", inner = ""] = /<a:defRPr([^>]*)>([\s\S]*)<\/a:defRPr>/.exec(look) ?? []
++  const run = (tag: string) => `<a:${tag} lang="vi-VN"${attributes}>${inner}</a:${tag}>`
++  return (
++    `<c:tx><c:rich><a:bodyPr rot="0" vert="horz" wrap="none"/><a:lstStyle/><a:p><a:fld id="${labelGuid(at)}" type="CELLRANGE">${run("rPr")}<a:pPr/><a:t>${esc(text)}</a:t></a:fld>${run("endParaRPr")}</a:p></c:rich></c:tx>` +
++    `<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr><c:dLblPos val="${spot}"/>${shows(0)}` +
++    `<c:extLst><c:ext uri="{CE6537A1-D6FC-4f65-9D91-7224C49458BB}" xmlns:c15="${c15}"><c15:dlblFieldTable/><c15:showDataLabelsRange val="1"/></c:ext></c:extLst>`
++  )
++}
++
++function rangeXml({ labels, values }: Track, column: string): string {
++  const texts = labels.map((label, i) =>
++    label?.figure === undefined ? "" : `<c:pt idx="${i}"><c:v>${esc(commaText(label.figure, values[i] ?? null))}</c:v></c:pt>`,
++  )
++  return (
++    `<c:extLst><c:ext uri="{02D57815-91ED-43cb-92C2-25804820EDAC}" xmlns:c15="${c15}"><c15:datalabelsRange><c15:f>${sheet}!$${column}$2:$${column}$${labels.length + 1}</c15:f>` +
++    `<c15:dlblRangeCache><c:ptCount val="${labels.length}"/>${texts.join("")}</c15:dlblRangeCache></c15:datalabelsRange></c:ext></c:extLst>`
++  )
++}
++
++function labelsXml(track: Track): string {
++  const { labels, values } = track
++  const told = inCommas(track)
++  const known = labels.filter((label) => label !== undefined)
++  const common = known.length * 2 > labels.length ? commonest(known, (label) => labelXml(label)) : undefined
++  const own = labels.map((label, i) => {
++    if (values[i] === null || (label === undefined && common === undefined)) return ""
++    if (label === undefined) return `<c:dLbl><c:idx val="${i}"/><c:delete val="1"/></c:dLbl>`
++    const { shift = 0 } = label
++    if (!told && shift === 0 && common !== undefined && labelXml(label) === labelXml(common)) return ""
++    const aside = `<c:layout><c:manualLayout><c:x val="${shift.toFixed(5)}"/><c:y val="0"/></c:manualLayout></c:layout>`
++    if (told && label.figure !== undefined)
++      return `<c:dLbl><c:idx val="${i}"/>${shift === 0 ? "" : aside}${toldXml(label, commaText(label.figure, values[i] ?? null), i)}</c:dLbl>`
++    return `<c:dLbl><c:idx val="${i}"/>${shift === 0 ? "" : aside}${labelXml(label)}</c:dLbl>`
++  })
++  return `<c:dLbls>${own.join("")}${told || common === undefined ? shows(0) : labelXml(common)}</c:dLbls>`
++}
++
++function seriesXml(track: Track, at: number, drawing: Drawing, line: boolean): string {
++  const { categories } = drawing
++  const column = letter(at + 1)
++  const end = categories.length + 1
++  const point = (value: string | number, i: number) => `<c:pt idx="${i}"><c:v>${esc(String(value))}</c:v></c:pt>`
++  const looks = track.looks.filter((look) => look !== undefined)
++  const opaque = looks.filter((look) => !look.includes("<a:alpha"))
++  const common =
++    commonest(opaque.length === 0 ? looks : opaque, (look) => look) ?? `<c:spPr><a:ln><a:noFill/></a:ln></c:spPr>`
++  const apart = track.looks.map((look, i) =>
++    look === undefined || look === common || line
++      ? ""
++      : `<c:dPt><c:idx val="${i}"/><c:invertIfNegative val="0"/><c:bubble3D val="0"/>${look}</c:dPt>`,
++  )
++  const values = track.values.map((value, i) => (value === null ? "" : point(value, i))).join("")
++  return (
++    `<c:ser><c:idx val="${at}"/><c:order val="${at}"/><c:tx><c:strRef><c:f>${sheet}!$${column}$1</c:f><c:strCache><c:ptCount val="1"/>${point(track.name, 0)}</c:strCache></c:strRef></c:tx>` +
++    `${common}${line ? `<c:marker><c:symbol val="none"/></c:marker>` : `<c:invertIfNegative val="0"/>`}${apart.join("")}${labelsXml(track)}` +
++    `<c:cat><c:strRef><c:f>${sheet}!$A$2:$A$${end}</c:f><c:strCache><c:ptCount val="${categories.length}"/>${categories.map(point).join("")}</c:strCache></c:strRef></c:cat>` +
++    `<c:val><c:numRef><c:f>${sheet}!$${column}$2:$${column}$${end}</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="${categories.length}"/>${values}</c:numCache></c:numRef></c:val>` +
++    `${line ? `<c:smooth val="0"/>` : ""}${inCommas(track) ? rangeXml(track, letter(drawing.tracks.length + (drawing.totals === undefined ? 0 : 1) + at + 1)) : ""}</c:ser>`
++  )
++}
++
++const commaDecimal = (node: Resolved): boolean =>
++  node.text?.lines.some((line) => line.runs.some((run) => /\d,\d{1,2}(?!\d)|\d\.\d{3}(?!\d)/.test(run.text))) === true ||
++  node.children.some(commaDecimal)
++
++function chartSpaceXml(drawing: Drawing, frame: { readonly w: number; readonly h: number }, lang: string): string {
++  const { kind, stacked, tracks, totals, area, value, names, ticks } = drawing
++  const axes = `<c:axId val="1"/><c:axId val="2"/>`
++  const lines = (all: readonly Track[], from: number) =>
++    `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${all.map((track, at) => seriesXml(track, from + at, drawing, true)).join("")}<c:marker val="1"/>${axes}</c:lineChart>`
++  const bars = () =>
++    `<c:barChart><c:barDir val="${kind === "bar" ? "bar" : "col"}"/><c:grouping val="${stacked ? "stacked" : "clustered"}"/><c:varyColors val="0"/>` +
++    `${tracks.map((track, at) => seriesXml(track, at, drawing, false)).join("")}<c:gapWidth val="${Math.max(0, Math.min(500, Math.round(drawing.gapWidth)))}"/><c:overlap val="${Math.max(-100, Math.min(100, Math.round(drawing.overlap)))}"/>${axes}</c:barChart>`
++  const plot =
++    kind === "line" ? lines(tracks, 0) : bars() + (totals === undefined ? "" : lines([totals], tracks.length))
++  const share = (tag: string, part: number) => `<c:${tag} val="${Math.max(0, Math.min(1, part)).toFixed(5)}"/>`
++  const layout =
++    `<c:layout><c:manualLayout><c:layoutTarget val="inner"/><c:xMode val="edge"/><c:yMode val="edge"/>` +
++    `${share("x", area.x / frame.w)}${share("y", area.y / frame.h)}${share("w", area.w / frame.w)}${share("h", area.h / frame.h)}</c:manualLayout></c:layout>`
++  const flat = kind === "bar"
++  const limit = (tag: "max" | "min") => (value[tag] === undefined ? "" : `<c:${tag} val="${value[tag]}"/>`)
++  const still = `<c:majorTickMark val="none"/><c:minorTickMark val="none"/>`
++  const categoryAxis =
++    `<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="${flat ? "maxMin" : "minMax"}"/></c:scaling><c:delete val="0"/><c:axPos val="${flat ? "l" : "b"}"/>` +
++    `<c:numFmt formatCode="General" sourceLinked="0"/>${still}<c:tickLblPos val="${names === undefined ? "none" : "low"}"/>${drawing.baseline}${names ?? ""}<c:crossAx val="2"/><c:crosses val="autoZero"/>` +
++    `<c:auto val="0"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:tickLblSkip val="${drawing.every}"/><c:noMultiLvlLbl val="1"/></c:catAx>`
++  const valueAxis =
++    `<c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/>${limit("max")}${limit("min")}</c:scaling><c:delete val="0"/><c:axPos val="${flat ? "t" : "l"}"/>` +
++    `${drawing.gridline === undefined ? "" : `<c:majorGridlines>${drawing.gridline}</c:majorGridlines>`}<c:numFmt formatCode="${esc(value.format ?? "General")}" sourceLinked="0"/>${still}<c:tickLblPos val="${ticks === undefined ? "none" : "nextTo"}"/>` +
++    `<c:spPr><a:ln><a:noFill/></a:ln></c:spPr>${ticks ?? ""}<c:crossAx val="1"/><c:crosses val="autoZero"/><c:crossBetween val="${kind === "line" ? "midCat" : "between"}"/>${value.step === undefined ? "" : `<c:majorUnit val="${value.step}"/>`}</c:valAx>`
++  return (
++    `${head}<c:chartSpace xmlns:c="${ns}/drawingml/2006/chart" xmlns:a="${ns}/drawingml/2006/main" xmlns:r="${relationships}"><c:date1904 val="0"/><c:lang val="${lang}"/><c:roundedCorners val="0"/>` +
++    `<c:chart><c:autoTitleDeleted val="1"/><c:plotArea>${layout}${plot}${categoryAxis}${valueAxis}<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr></c:plotArea><c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>` +
++    `<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr><c:externalData r:id="rId1"><c:autoUpdate val="0"/></c:externalData></c:chartSpace>`
++  )
++}
++
++function upright(node: Resolved, kit: SlideKit): boolean {
++  let at: doom.NodeId | undefined = node.id as doom.NodeId
++  while (at !== undefined) {
++    const row: doom.Node | undefined = kit.view.nodes.get(at)
++    const box = doom.propOf(row, "box")
++    if (box !== undefined && (box.rotation !== 0 || box.flipH || box.flipV)) return false
++    at = doom.propOf(row, "parent")?.id
++  }
++  return true
++}
++
++export function chartLayers(block: Resolved, alpha: number, kit: SlideKit): readonly (Resolved | string)[] | undefined {
++  const source = kit.view.nodes.get(block.id as doom.NodeId)
++  const origin = doom.propOf(source, "origin")
++  if (origin === undefined || !/^(column|bar|line|stacked-column)$/.test(origin.block)) return undefined
++  const layoutOf = (node: Resolved) => doom.propOf(kit.view.nodes.get(node.id as doom.NodeId), "layout")
++  const plot = block.children.find((child) => layoutOf(child)?.mode === "plot")
++  const layout = plot === undefined ? undefined : layoutOf(plot)
++  if (plot === undefined || layout?.mode !== "plot" || !upright(plot, kit)) return undefined
++  const read = (origin.block === "line" ? readLines : readBars)(origin, plot, layout, alpha * plot.opacity, kit)
++  if (read === undefined) return undefined
++  const { x, y } = block.box.fit?.origin ?? { x: 0, y: 0 }
++  const moved = (node: Resolved, dx: number, dy: number): Resolved => ({
++    ...node,
++    box: { ...node.box, x: node.box.x + dx, y: node.box.y + dy },
++  })
++  return block.children.flatMap((child) => {
++    const placed = moved(child, block.box.x - x, block.box.y - y)
++    if (child !== plot) return [placed]
++    const part = kit.chart({ xml: chartSpaceXml(read.drawing, plot.box, commaDecimal(plot) ? "vi-VN" : "en-US"), workbook: workbookOf(read.drawing) })
++    const chart =
++      `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${kit.nextId()}" name="${esc(doom.propOf(source, "name") ?? "Chart")}"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>${xfrmXml(placed.box, kit.emu, "p:xfrm")}` +
++      `<a:graphic><a:graphicData uri="${ns}/drawingml/2006/chart"><c:chart xmlns:c="${ns}/drawingml/2006/chart" r:id="${part}"/></a:graphicData></a:graphic></p:graphicFrame>`
++    const rest = plot.children.filter((node) => !read.used.has(node))
++    return [
++      chart,
++      ...rest.map((node) => moved({ ...node, opacity: node.opacity * plot.opacity }, placed.box.x, placed.box.y)),
++    ]
++  })
++}
+diff --git a/apps/web/src/export/pptx-package.ts b/apps/web/src/export/pptx-package.ts
+index 0373051..156b612 100644
+--- a/apps/web/src/export/pptx-package.ts
++++ b/apps/web/src/export/pptx-package.ts
+@@ -1,5 +1,6 @@
+ import * as doom from "@airdesign/doom"
+ import { zipSync, type Zippable } from "fflate"
++import type { ChartPart } from "@/export/pptx-chart"
+ import { esc, paintXml } from "@/export/pptx-draw"
+ import { assetKey, blipXml, nodeXml, type Embedded, type Picture, type SlideKit } from "@/export/pptx-slide"
+ 
+@@ -198,6 +199,7 @@ export function writePptx(deck: PptxDeck): Uint8Array {
+     files[`ppt/${path}`] = bytes
+     return path
+   }
++  let charts = 0
+   const slideIndex = new Map(slides.map((slide, at) => [slide.id as string, at]))
+   const withNotes = slides.map((slide) => doom.propOf(view.nodes.get(slide.id), "notes")?.chars.trim() ?? "")
+   const anyNotes = withNotes.some((chars) => chars !== "")
+@@ -213,6 +215,15 @@ export function writePptx(deck: PptxDeck): Uint8Array {
+       const svg = found.svg === undefined ? undefined : add(rel("image"), `../${mediaPath(found.svg, "svg")}`)
+       return { embed, ...(svg === undefined ? {} : { svg }), picture: found }
+     }
++    const chart = ({ xml, workbook }: ChartPart): string => {
++      charts += 1
++      files[`ppt/charts/chart${charts}.xml`] = xml
++      files[`ppt/charts/_rels/chart${charts}.xml.rels`] = relsXml([
++        { id: "rId1", type: rel("package"), target: `../embeddings/chart${charts}.xlsx` },
++      ])
++      files[`ppt/embeddings/chart${charts}.xlsx`] = workbook
++      return add(rel("chart"), `../charts/chart${charts}.xml`)
++    }
+     const link = (target: string): string => {
+       const address = doom.readLinkAddress(target)
+       if (address !== undefined) return `<a:hlinkClick r:id="${add(rel("hyperlink"), address, true)}"/>`
+@@ -231,6 +242,7 @@ export function writePptx(deck: PptxDeck): Uint8Array {
+       tileScale: scale / emuPerPixel,
+       plate,
+       picture,
++      chart,
+       nextId: () => (shapeId += 1),
+     }
+     const fullSlide = { x: 0, y: 0, w: size.w, h: size.h, rotation: 0, flipH: false, flipV: false }
+@@ -338,6 +350,10 @@ export function writePptx(deck: PptxDeck): Uint8Array {
+     ...withNotes.flatMap((chars, at) =>
+       chars === "" ? [] : [[`/ppt/notesSlides/notesSlide${at + 1}.xml`, `${presentationml}.notesSlide+xml`] as const],
+     ),
++    ...Array.from(
++      { length: charts },
++      (_, at) => [`/ppt/charts/chart${at + 1}.xml`, `${office}.drawingml.chart+xml`] as const,
++    ),
+     ["/ppt/slideMasters/slideMaster1.xml", `${presentationml}.slideMaster+xml`],
+     ["/ppt/slideLayouts/slideLayout1.xml", `${presentationml}.slideLayout+xml`],
+     ["/ppt/theme/theme1.xml", `${office}.theme+xml`],
+@@ -360,6 +376,7 @@ export function writePptx(deck: PptxDeck): Uint8Array {
+     ["jpeg", "image/jpeg"],
+     ["gif", "image/gif"],
+     ["svg", "image/svg+xml"],
++    ["xlsx", `${office}.spreadsheetml.sheet`],
+   ]
+   const types =
+     `${head}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
+diff --git a/apps/web/src/export/pptx-slide.ts b/apps/web/src/export/pptx-slide.ts
+index ae6c363..541c1f2 100644
+--- a/apps/web/src/export/pptx-slide.ts
++++ b/apps/web/src/export/pptx-slide.ts
+@@ -1,4 +1,5 @@
+ import * as doom from "@airdesign/doom"
++import { chartLayers, type ChartPart } from "@/export/pptx-chart"
+ import {
+   customXml,
+   effectsXml,
+@@ -30,6 +31,7 @@ export type SlideKit = TextKit & {
+   readonly tileScale: number
+   readonly plate: string | undefined
+   readonly picture: (key: string) => Embedded | undefined
++  readonly chart: (part: ChartPart) => string
+   readonly nextId: () => number
+ }
+ 
+@@ -427,6 +429,12 @@ export function nodeXml(node: Resolved, alpha: number, kit: SlideKit): string {
+   if (node.type !== "frame" || node.children.length === 0) return shapeXml(node, opacity, kit)
+   const { box } = node
+   const painted = node.fills.length > 0 || node.strokes.length > 0 || node.effects.length > 0
++  const charted = chartLayers(node, opacity, kit)
++  if (charted !== undefined)
++    return (
++      (painted ? shapeXml(node, opacity, kit) : "") +
++      charted.map((layer) => (typeof layer === "string" ? layer : nodeXml(layer, opacity, kit))).join("")
++    )
+   const origin = box.fit?.origin ?? { x: 0, y: 0 }
+   const backing = painted
+     ? shapeXml({ ...node, box: { ...box, x: origin.x, y: origin.y, rotation: 0 } }, opacity, kit)
