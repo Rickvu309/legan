@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { after, test } from 'node:test'
-import { bannedProblems, check, nxJsonProblems, packwerkProblems, registryProblems, runtimeProblems, shippingProblems, targetProblems } from './nx.mjs'
+import { bannedProblems, check, nxJsonProblems, packwerkProblems, registryProblems, runtimeProblems, shippingProblems, tagProblems, targetProblems, unregisteredProblems } from './nx.mjs'
 import { repo } from './fixtures/repo.mjs'
 
 const real = resolve(import.meta.dirname, '../..')
@@ -98,7 +98,7 @@ test('a project.json anywhere, a root package.json or a missing /.nx/ ignore fai
   assert.deepEqual(check(r), [])
 })
 
-test('the registry needs unique names and roots, real folders, known acyclic dependencies and every REACHES edge', () => {
+test('the registry needs unique names and roots, real folders, a targets object and known acyclic dependencies', () => {
   const opts = { root: r.root, namedInputs: nxJson().namedInputs }
   const mutate = change => {
     const reg = registry()
@@ -113,12 +113,41 @@ test('the registry needs unique names and roots, real folders, known acyclic dep
   has(mutate(reg => { reg.projects.push({ name: 'twin', root: 'app', implicitDependencies: [], targets: {} }) }), 'the root app is used twice')
   has(mutate(reg => { reg.projects.push({ name: 'ghost', root: 'nowhere', implicitDependencies: [], targets: {} }) }), 'root nowhere is not a folder in the repo')
   has(mutate(reg => { reg.projects.push({ name: 'up', root: '../outside', implicitDependencies: [], targets: {} }) }), 'root ../outside is not a folder in the repo')
+  has(mutate(reg => { delete reg.projects.find(p => p.name === 'shared').targets }), 'shared: targets must be an object')
+  has(mutate(reg => { reg.projects.find(p => p.name === 'shared').targets = [] }), 'shared: targets must be an object')
   has(mutate(reg => { reg.projects.find(p => p.name === 'cli').implicitDependencies.push('nope') }), 'cli: depends on nope, which is no project')
   has(mutate(reg => { reg.projects.find(p => p.name === 'runner').implicitDependencies.push('runner') }), 'runner: depends on itself')
   has(mutate(reg => { reg.projects.find(p => p.name === 'shared').implicitDependencies.push('ci') }), 'implicitDependencies loop')
-  has(mutate(reg => { reg.projects.find(p => p.name === 'site').implicitDependencies = ['app', 'runner'] }), 'site/ may import server/ (REACHES in ci/seams.mjs), so implicitDependencies must list server')
-  has(mutate(reg => { reg.projects.find(p => p.name === 'app').implicitDependencies = [] }), 'app/ may import shared/')
-  assert.deepEqual(registryProblems(registry(), { ...opts, reaches: { nothere: ['app'], app: ['nothere'] } }), [])
+})
+
+test('tags are kind:value words, and lane:static goes only on an apps/, packages/ or services/ package with a cached target', () => {
+  const cached = { test: { cache: true } }
+  const project = (root, tags, targets = cached) => ({ name: 'p', root, tags, targets })
+  assert.deepEqual(tagProblems(project('packages/demo', ['lane:static', 'kind:lib'])), [])
+  assert.deepEqual(tagProblems({ name: 'p', root: 'app', targets: {} }), [])
+  assert.deepEqual(tagProblems(project('app', [])), [])
+  has(tagProblems(project('packages/demo', 'lane:static')), 'p: tags must be a list')
+  for (const tag of ['Lane:Static', 'static', 'lane:', ':static', 'lane:static:x', 'lane static', 3]) has(tagProblems(project('packages/demo', [tag])), `tag ${JSON.stringify(tag)} must be kind:value`)
+  has(tagProblems(project('app', ['lane:static'])), 'only a package under apps/, packages/ or services/ may be tagged lane:static; app has its own lane')
+  has(tagProblems(project('packages/a/b', ['lane:static'])), 'only a package under apps/, packages/ or services/')
+  has(tagProblems(project('packages/demo', ['lane:static'], { build: { cache: false } })), 'tagged lane:static but has no cached target')
+  const tagged = (name, tags) => {
+    const reg = registry()
+    reg.projects.find(p => p.name === name).tags = tags
+    return registryProblems(reg, { root: r.root, namedInputs: nxJson().namedInputs })
+  }
+  assert.deepEqual(tagged('nx-cache', ['lane:static']), [])
+  has(tagged('nx-cache', ['Lane:Static']), 'nx-cache: tag "Lane:Static" must be kind:value')
+  has(tagged('cli', ['lane:static']), 'cli: only a package under apps/, packages/ or services/ may be tagged lane:static')
+})
+
+test('every package under apps/, packages/ or services/ has a project in the registry', () => {
+  const reg = { projects: [{ root: 'services/nx-cache' }, { root: 'app' }] }
+  assert.deepEqual(unregisteredProblems(['services/nx-cache/package.json', 'app/package.json', 'apps/web/sub/package.json', 'tools/x/package.json', 'packages/package.json', 'ci/nx/package.json'], reg), [])
+  assert.deepEqual(unregisteredProblems(['packages/demo/package.json', 'apps/web/package.json', 'services/billing/src/a.ts'], reg).map(p => p.split(' ')[0]), ['packages/demo/package.json', 'apps/web/package.json'])
+  has(problemsWith('packages/demo/package.json', json({ name: 'demo' })), 'packages/demo/package.json is a package with no project in ci/nx/projects.json')
+  has(problemsWith('services/billing/package.json', json({ name: 'billing' })), 'services/billing/package.json is a package with no project')
+  assert.deepEqual(check(r), [])
 })
 
 test('a target declares cache, inputs and outputs, and runs a plain command through the closed launcher', () => {
