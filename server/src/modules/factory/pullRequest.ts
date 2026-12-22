@@ -1,9 +1,16 @@
 import type { Block, CheckStatus, Criterion, CriterionVerdict, WorkCheck } from '../../../../shared/index.ts'
 
+export type ReviewGap =
+  | { kind: 'evidence' }
+  | { kind: 'checks' }
+  | { kind: 'check'; name: string; status: 'failed' | 'timed_out' | 'not_run'; reason?: string }
+  | { kind: 'changes' }
+  | { kind: 'criterion'; id: string; text: string; verdict: 'unmet' | 'unclear' | null }
+
 export type TracedRevision = { key: string; revision: number; title: string }
 
 export type PullRequestFacts = {
-  order: { key: string; title: string; asked: string; outOfScope: string }
+  order: { key: string; asked: string; outOfScope: string }
   attempt: number
   head: string
   blueprint: TracedRevision
@@ -11,6 +18,7 @@ export type PullRequestFacts = {
   criteria: Criterion[]
   verdicts: CriterionVerdict[]
   checks: Pick<WorkCheck, 'name' | 'status'>[]
+  unproved: ReviewGap[]
 }
 
 const MAX_BODY = 60_000
@@ -33,6 +41,19 @@ const outsideCode = (markdown: string, change: (text: string) => string): string
 
 const line = (text: string): string => inert(cut(text.replace(/\s+/g, ' ').trim(), MAX_LINE).replace(/[\\`*_{}[\]<>|~!]/g, '\\$&'))
 
+const GAP_CHECK = { failed: 'failed', timed_out: 'timed out', not_run: 'wasn’t run' } as const
+const GAP_VERDICT = { unmet: 'Not met', unclear: 'Unclear' } as const
+
+function gapText(gap: ReviewGap): string {
+  switch (gap.kind) {
+    case 'evidence': return 'The attempt sent no evidence.'
+    case 'checks': return 'No checks were run on this attempt.'
+    case 'check': return `The check ${line(gap.name)} ${GAP_CHECK[gap.status]}.`
+    case 'changes': return 'Part of the diff was missing when this was reviewed.'
+    case 'criterion': return `${gap.verdict ? GAP_VERDICT[gap.verdict] : 'Not judged'}: ${line(gap.text)}`
+  }
+}
+
 const traced = (name: string, { key, revision, title }: TracedRevision): string => `- ${name} \`${key}\`, revision ${revision}: ${line(title)}`
 
 export const publicBlocks = (body: readonly Block[]): Block[] => body.filter(block => block.type !== 'issue' && block.type !== 'doc')
@@ -43,9 +64,10 @@ export function pullRequestTitle(order: { key: string; title: string }): string 
 }
 
 export function pullRequestBody(facts: PullRequestFacts): string {
-  const { order, attempt, head, blueprint, requirements, criteria, verdicts, checks } = facts
+  const { order, attempt, head, blueprint, requirements, criteria, verdicts, checks, unproved } = facts
   const verdictOf = new Map(verdicts.map(({ id, verdict }) => [id, VERDICT[verdict]]))
   const evidence = [
+    ...(unproved.length ? ['## Accepted without proof', unproved.map(gap => `- ${gapText(gap)}`).join('\n')] : []),
     '## Built from',
     [
       `- Work order \`${order.key}\`, attempt ${attempt}`,
@@ -54,7 +76,7 @@ export function pullRequestBody(facts: PullRequestFacts): string {
       `- Accepted commit ${head}`,
     ].join('\n'),
     '## Acceptance criteria',
-    criteria.length ? criteria.map(({ id, text }, i) => `${i + 1}. ${line(text)} **${verdictOf.get(id) ?? 'Not reviewed'}**`).join('\n') : 'The work order has no criteria.',
+    criteria.length ? criteria.map(({ id, text }, i) => `${i + 1}. ${line(text)} **${verdictOf.get(id) ?? 'Not judged'}**`).join('\n') : 'The work order has no criteria.',
     '## Checks',
     checks.length ? checks.map(({ name, status }) => `- ${line(name)}: **${CHECK[status]}**`).join('\n') : 'No check is set up for this repository.',
   ].join('\n\n')

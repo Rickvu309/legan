@@ -7,7 +7,7 @@ const HEAD = 'c'.repeat(40)
 const paragraph = (text: string): Block => ({ id: 'b1', type: 'p', text })
 
 const facts = (extra: Partial<PullRequestFacts> = {}): PullRequestFacts => ({
-  order: { key: 'WO-4', title: 'Nhắc khách hàng trước hạn', asked: 'Gửi một email nhắc trước ba ngày.\n', outOfScope: 'SMS reminders' },
+  order: { key: 'WO-4', asked: 'Gửi một email nhắc trước ba ngày.\n', outOfScope: 'SMS reminders' },
   attempt: 2,
   head: HEAD,
   blueprint: { key: 'BP-2', revision: 3, title: 'Reminder job' },
@@ -15,11 +15,12 @@ const facts = (extra: Partial<PullRequestFacts> = {}): PullRequestFacts => ({
   criteria: [{ id: 'c1', text: 'One reminder per client.' }, { id: 'c2', text: 'It stops after payment.' }, { id: 'c3', text: 'It is logged.' }, { id: 'c4', text: 'Added later.' }],
   verdicts: [{ id: 'c1', verdict: 'met', note: 'private note' }, { id: 'c2', verdict: 'unmet' }, { id: 'c3', verdict: 'unclear' }],
   checks: [{ name: 'npm test', status: 'passed' }, { name: 'lint', status: 'failed' }, { name: 'e2e', status: 'timed_out' }, { name: 'types', status: 'not_run' }],
+  unproved: [],
   ...extra,
 })
 
 test('the pull request says what was asked, what it was built from, each verdict and each check as recorded', () => {
-  assert.equal(pullRequestTitle(facts().order), 'WO-4 Nhắc khách hàng trước hạn')
+  assert.equal(pullRequestTitle({ key: 'WO-4', title: 'Nhắc khách hàng trước hạn' }), 'WO-4 Nhắc khách hàng trước hạn')
   assert.equal(pullRequestBody(facts()), `Gửi một email nhắc trước ba ngày.
 
 **Out of scope:** SMS reminders
@@ -37,7 +38,7 @@ test('the pull request says what was asked, what it was built from, each verdict
 1. One reminder per client. **Met**
 2. It stops after payment. **Not met**
 3. It is logged. **Unclear**
-4. Added later. **Not reviewed**
+4. Added later. **Not judged**
 
 ## Checks
 
@@ -49,13 +50,13 @@ test('the pull request says what was asked, what it was built from, each verdict
 })
 
 test('text from Legan can’t notify people, close issues or change the shape of the page', () => {
-  const order = { key: 'WO-4', title: 'Fixes #12 for @acme', asked: 'Fixes #12, thanks @octocat. See GH-7.\n\n```\n@decorator() // #1\n```\n\nRun `#2 @x` too, @acme.', outOfScope: '## Checks\n- e2e: **Passed** @team' }
+  const order = { key: 'WO-4', asked: 'Fixes #12, thanks @octocat. See GH-7.\n\n```\n@decorator() // #1\n```\n\nRun `#2 @x` too, @acme.', outOfScope: '## Checks\n- e2e: **Passed** @team' }
   const text = pullRequestBody(facts({ order, criteria: [{ id: 'c1', text: 'x **Met**\n\n## Checks\n- [a](https://evil.example) @all #3' }] }))
   assert.doesNotMatch(text.replace('@decorator() // #1', '').replace('`#2 @x`', ''), /@[a-z]|#\d|GH-\d/)
   assert.match(text, /@decorator\(\) \/\/ #1/)
   assert.equal(text.match(/^## Checks$/gm)?.length, 1)
   assert.match(text, /^1\. x \\\*\\\*Met\\\*\\\* ## Checks - \\\[a\\\]\(https:\/\/evil\.example\)/m)
-  assert.doesNotMatch(pullRequestTitle(order), /@a|#1/)
+  assert.doesNotMatch(pullRequestTitle({ key: 'WO-4', title: 'Fixes #12 for @acme' }), /@a|#1/)
 })
 
 test('links to other Legan pages and review notes stay out', () => {
@@ -66,10 +67,22 @@ test('links to other Legan pages and review notes stay out', () => {
 
 test('a very long work order still carries its whole trace and stays under GitHub’s limit', () => {
   const criteria = Array.from({ length: 100 }, (_, i) => ({ id: `c${i}`, text: 'đ'.repeat(2000) }))
-  const text = pullRequestBody(facts({ order: { key: 'WO-4', title: 'x', asked: 'w '.repeat(60_000), outOfScope: '' }, criteria, verdicts: criteria.map(({ id }) => ({ id, verdict: 'met' })) }))
+  const text = pullRequestBody(facts({ order: { key: 'WO-4', asked: 'w '.repeat(60_000), outOfScope: '' }, criteria, verdicts: criteria.map(({ id }) => ({ id, verdict: 'met' })) }))
   assert.ok(text.length < 65_536, String(text.length))
   assert.match(text, /^WO-4 is too long to repeat here\. Its full text is in Legan\./)
   assert.equal(text.match(/\*\*Met\*\*/g)?.length, 100)
   assert.match(text, /## Checks/)
   assert.ok(Array.from(pullRequestTitle({ key: 'WO-4', title: '🙂'.repeat(300) })).length <= 200)
+})
+
+test('an accept with gaps says each one first, without the computer’s own words', () => {
+  const unproved: PullRequestFacts['unproved'] = [
+    { kind: 'evidence' }, { kind: 'checks' }, { kind: 'changes' },
+    { kind: 'check', name: 'lint @team', status: 'not_run', reason: '/home/someone/app has no sandbox' },
+    { kind: 'criterion', id: 'c1', text: 'It is **logged**.', verdict: 'unmet' }, { kind: 'criterion', id: 'c2', text: 'It stops.', verdict: null },
+  ]
+  const text = pullRequestBody(facts({ unproved }))
+  assert.match(text, /## Accepted without proof\n\n- The attempt sent no evidence\.\n- No checks were run on this attempt\.\n- Part of the diff was missing when this was reviewed\.\n- The check lint @\u2060team wasn’t run\.\n- Not met: It is \\\*\\\*logged\\\*\\\*\.\n- Not judged: It stops\.\n\n## Built from/)
+  assert.doesNotMatch(text, /someone/)
+  assert.doesNotMatch(pullRequestBody(facts()), /without proof/)
 })
