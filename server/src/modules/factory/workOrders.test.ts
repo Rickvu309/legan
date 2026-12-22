@@ -15,7 +15,7 @@ const attemptOf = ({ order, n, title, outOfScope, criteria, pins, repository }: 
 })
 
 const reviewOf = (attempt: WorkAttempt, decision: WorkReview['decision']): WorkReview => ({
-  id: `rev-${attempt.n}`, order: attempt.order, attempt: attempt.id, n: attempt.n, decision, findings: [], note: '', criteria: [], proposal: null, guidance: null, at: AT, by: 'me',
+  id: `rev-${attempt.n}`, order: attempt.order, attempt: attempt.id, n: attempt.n, decision, findings: [], note: '', criteria: [], unproved: [], proposal: null, guidance: null, at: AT, by: 'me',
 })
 
 const deliveryOf = (attempt: WorkAttempt, n: number, state: WorkDelivery['state']): WorkDelivery => ({

@@ -10,6 +10,7 @@ import { identity } from '../identity/index.ts'
 import { machines } from '../machines/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { inputPath, type RunFile } from './context.ts'
+import { QUESTION_PREFIX } from './prompt.ts'
 import {
   createStore,
   RUNS_COLLECTION,
@@ -28,6 +29,8 @@ import {
   type ToolsProvider,
   type WorkAttemptRef,
   type WorkGrants,
+  type WorkRunChanged,
+  WORK_TOPIC,
 } from './store.ts'
 import { createWake } from './wake.ts'
 
@@ -49,6 +52,8 @@ export type RunsHandle = {
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
   buildOf(tx: Tx, accountId: AccountId, attempt: WorkAttemptRef): Promise<RunView | null>
   workGrants(grants: WorkGrants): void
+  onWorkChange(handler: (accountId: AccountId, run: RunView) => Promise<void>): void
+  questionPrefix: string
   get(accountId: AccountId, runId: RunId): Promise<RunView | null>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
   events(accountId: AccountId, runId: RunId, after?: number, wait?: AbortSignal): Promise<EventPage | null>
@@ -361,6 +366,13 @@ export const runs: Module<RunsHandle> = {
       workGrants(grants) {
         rules.grants = grants
       },
+      onWorkChange(handler) {
+        platform.outbox.on<WorkRunChanged>(WORK_TOPIC, async ({ payload }) => {
+          const run = await store.find(payload.accountId, payload.runId)
+          if (run) await handler(payload.accountId, run)
+        })
+      },
+      questionPrefix: QUESTION_PREFIX,
       sweep,
       session,
       linkDocument,
