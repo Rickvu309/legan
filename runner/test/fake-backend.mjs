@@ -170,6 +170,11 @@ export async function fakeBackend({ holdMs = 25000, leaseMs = 60000, transferMs 
       files.set(fileId, { name, bytes: Buffer.from(content) })
       return fileId
     },
+    input(fileId, path) {
+      const { bytes } = files.get(fileId)
+      return { fileId, path, sha256: createHash('sha256').update(bytes).digest('hex'), size: bytes.length }
+    },
+    downloads: () => log.filter(l => l.route === 'GET /api/runner/runs/:/inputs/:').length,
     queueRun(spec) {
       const run = {
         id: spec.id ?? id('run'), leaseToken: randomBytes(16).toString('hex'), status: 'queued',

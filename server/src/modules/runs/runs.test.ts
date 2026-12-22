@@ -665,7 +665,7 @@ test('the runner downloads only its run’s inputs, and a result file uploads on
   const run = await s.start(accountId, { issueId: 'MKT-7', inputs: [{ fileId: brief.id, path: 'inputs/brief.md' }] })
   const [spec] = await s.claim(token)
   if (!spec) throw new Error('nothing claimed')
-  assert.deepEqual(spec.inputs, [{ fileId: brief.id, path: 'inputs/brief.md' }])
+  assert.deepEqual(spec.inputs, [{ fileId: brief.id, path: 'inputs/brief.md', sha256: brief.sha256, size: brief.size }])
   const got = await s.request('GET', `/api/runner/runs/${run.id}/inputs/${brief.id}`, { token })
   assert.equal(got.status, 200)
   assert.equal(await got.text(), 'thuê văn phòng')
@@ -723,6 +723,10 @@ test('a Word, PowerPoint, Excel or PDF input comes with the text Legan read from
   const [second] = await s.claim(token, [spec.id])
   assert.equal(second?.id, again.id)
   assert.equal(second?.inputs.find(i => i.path === 'inputs/report.docx.txt')?.fileId, spec.inputs.find(i => i.path === 'inputs/report.docx.txt')?.fileId)
+  for (const input of spec.inputs) {
+    const meta = await s.files.meta(accountId, input.fileId)
+    assert.deepEqual([input.path, input.sha256, input.size], [input.path, meta?.sha256, meta?.size])
+  }
 })
 
 test('each run view carries the sources that run was started with, not the conversation’s', async () => {
@@ -742,7 +746,7 @@ test('each run view carries the sources that run was started with, not the conve
   assert.deepEqual((await s.runs.get(accountId, second.id))?.sources, ['doc-2'])
 })
 
-test('each input records whether Legan could read its text when the run was sent, and the runner gets only file ids and paths', async () => {
+test('each input records whether Legan could read its text when the run was sent, and the runner gets only file ids, paths and the bytes’ sha and size', async () => {
   const s = await setup()
   const accountId = newAccount()
   const { token } = await s.pair(accountId)
@@ -760,7 +764,7 @@ test('each input records whether Legan could read its text when the run was sent
   assert.deepEqual(run.inputs.map(i => [i.path, i.text]), expected)
   assert.deepEqual((await s.runs.get(accountId, run.id))?.inputs.map(i => [i.path, i.text]), expected)
   const [spec] = await s.claim(token)
-  assert.deepEqual(spec?.inputs.map(i => Object.keys(i).toSorted()), expected.map(() => ['fileId', 'path']))
+  assert.deepEqual(spec?.inputs.map(i => Object.keys(i).toSorted()), expected.map(() => ['fileId', 'path', 'sha256', 'size']))
 })
 
 const shape = (record: Record<string, unknown> | null | undefined) => [record?.['sources'], record?.['inputs']]
@@ -812,12 +816,12 @@ test('the prompt rules provider learns the run id before the run is saved, and t
   const seen: PromptRulesRun[] = []
   s.runs.promptRules(async (_accountId, run) => {
     seen.push(run)
-    return run.issueId ? { instructions: 'The document is report.md.', inputs: [{ fileId: doc.id, path: 'report.md' }] } : null
+    return run.issueId ? { instructions: 'The document is report.md.', inputs: [{ fileId: doc.id, path: 'report.md', sha256: 'f'.repeat(64), size: 1 }] } : null
   })
   const run = await s.start(accountId, { requestId: 'req-rules', sessionId: 'ses-rules', issueId: 'MKT-1' })
   assert.deepEqual(seen, [{ runId: run.id, sessionId: 'ses-rules', requestId: 'req-rules', issueId: 'MKT-1', documentId: null }])
   const [spec] = await s.claim(token)
-  assert.deepEqual(spec?.inputs.map(i => [i.path, i.fileId]), [['report.md', doc.id]])
+  assert.deepEqual(spec?.inputs.map(i => [i.path, i.fileId, i.sha256, i.size]), [['report.md', doc.id, doc.sha256, doc.size]])
   const head = spec?.prompt.split('---')[0] ?? ''
   assert.match(head, /The document is report\.md\.\nThe files for this request are in this folder: report\.md\./)
 
@@ -1326,4 +1330,76 @@ test('oversized or non-integer events cursor falls back to 0 instead of failing 
     const body = (await res.json()) as { events: Array<{ seq: number }> }
     assert.equal(body.events.length, 1, cursor)
   }
+})
+
+async function followedRun(s: Setup) {
+  const browser = await testSignIn(s.app, s.platform)
+  const { token } = await s.pair(browser.accountId)
+  const run = await s.start(browser.accountId)
+  const [spec] = await s.claim(token)
+  if (!spec) throw new Error('nothing claimed')
+  await s.report(token, run.id, spec.leaseToken, [{ seq: 1, type: 'started' }])
+  const follow = async (from: number, headers = browser.headers) => {
+    const at = performance.now()
+    const res = await s.app.request(`/api/runs/${run.id}/events?after=${from}&wait=1`, { headers })
+    return { status: res.status, body: (await res.json()) as { events: Array<{ seq: number; type: string }>; lastSeq: number; live: boolean }, ms: performance.now() - at, end: performance.now() }
+  }
+  return { browser, token, run, spec, follow }
+}
+
+test('a following page holds until the next event and has it within 150 ms of the runner sending it, with no record show in between', async () => {
+  const s = await setup()
+  const { token, run, spec, follow } = await followedRun(s)
+  const lags: number[] = []
+  for (let seq = 2; seq <= 6; seq++) {
+    const waiting = follow(seq - 1)
+    await new Promise(resolve => setTimeout(resolve, 50))
+    const sent = performance.now()
+    assert.equal((await s.report(token, run.id, spec.leaseToken, [{ seq, type: 'text', text: `part ${seq}` }])).status, 200)
+    const got = await waiting
+    assert.equal(got.status, 200)
+    assert.deepEqual(got.body.events.map(e => [e.seq, e.type]), [[seq, 'text']])
+    assert.equal(got.body.live, true)
+    lags.push(got.end - sent)
+  }
+  assert.ok(lags.toSorted((a, b) => a - b)[2]! < 150, `median lag ${lags.join(', ')} ms`)
+})
+
+test('a following page answers at once when events are already there or the run has ended, and says the run is no longer live', async () => {
+  const s = await setup()
+  const { token, run, spec, follow } = await followedRun(s)
+  const ready = await follow(0)
+  assert.deepEqual([ready.body.events.length, ready.body.live], [1, true])
+  assert.ok(ready.ms < 2000)
+  await s.report(token, run.id, spec.leaseToken, [{ seq: 2, type: 'done', text: 'Xong.', files: [] }])
+  const ended = await follow(2)
+  assert.deepEqual([ended.body.events.length, ended.body.lastSeq, ended.body.live], [0, 2, false])
+  assert.ok(ended.ms < 2000, `${ended.ms} ms`)
+})
+
+test('a following page wakes only for its own run and gives back an empty live page when the hold runs out', async () => {
+  const s = await setup()
+  const { browser, token, run, spec } = await followedRun(s)
+  const other = await s.start(browser.accountId)
+  const [next] = await s.claim(token, [run.id])
+  if (next?.id !== other.id) throw new Error('the second run was not claimed')
+  const at = performance.now()
+  const waiting = s.runs.events(browser.accountId, run.id, 1, AbortSignal.timeout(400)).then(page => ({ page, ms: performance.now() - at }))
+  await new Promise(resolve => setTimeout(resolve, 50))
+  assert.equal((await s.report(token, other.id, next.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'text', text: 'khác' }])).status, 200)
+  await s.report(token, run.id, spec.leaseToken, [])
+  const got = await waiting
+  assert.deepEqual([got.page?.events.length, got.page?.live], [0, true])
+  assert.ok(got.ms >= 350, `${got.ms} ms`)
+})
+
+test('a following page for a run of another account is refused at once and never held open', async () => {
+  const s = await setup()
+  const { run, follow } = await followedRun(s)
+  const stranger = await testSignIn(s.app, s.platform)
+  const refused = await follow(1, stranger.headers)
+  assert.equal(refused.status, 404)
+  assert.ok(refused.ms < 2000, `${refused.ms} ms`)
+  const controller = new AbortController()
+  assert.equal(await s.runs.events(stranger.accountId, run.id, 1, controller.signal), null)
 })

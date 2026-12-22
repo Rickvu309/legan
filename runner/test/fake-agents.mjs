@@ -22,7 +22,7 @@ export function fakeClaude(dir) {
   return fakeAgent(dir, 'claude', `const fs = require('node:fs')
 if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
 if (process.argv[2] === 'auth') { console.log(JSON.stringify({ loggedIn: !process.env.LEGAN_FAKE_SIGNED_OUT })); process.exit(process.env.LEGAN_FAKE_SIGNED_OUT ? 1 : 0) }
-fs.appendFileSync(${JSON.stringify(join(dir, 'claude.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid }) + '\\n')
+fs.appendFileSync(${JSON.stringify(join(dir, 'claude.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid, safeMode: process.env.CLAUDE_CODE_SAFE_MODE ?? null }) + '\\n')
 const out = m => console.log(JSON.stringify(m))
 const resume = process.argv.includes('--resume') ? process.argv[process.argv.indexOf('--resume') + 1] : null
 const init = () => out({ type: 'system', subtype: 'init', session_id: resume ?? 'b5a0c2d4-0000-4000-8000-000000000001', model: 'claude-haiku-5-5' })
@@ -68,6 +68,17 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
   fs.writeFileSync('note.md', '# Ghi chú\\n')
   process.stdout.write(${JSON.stringify(fixture('write-and-read'))}.split(${JSON.stringify(FIXTURE_CWD)}).join(JSON.stringify(process.cwd()).slice(1, -1)))
 })
+`)
+}
+
+const OLD_OPTIONS = ['--output-format', '--verbose', '--include-partial-messages', '--permission-mode', '--tools', '--strict-mcp-config', '--allowedTools', '--model', '--resume']
+
+export function fakeOldClaude(dir) {
+  const claude = fakeClaude(dir)
+  return fakeAgent(dir, 'old-claude', `if (process.argv.includes('--version')) { console.log('2.1.168 (Claude Code)'); process.exit(0) }
+const unknown = process.argv.slice(2).find(a => a.startsWith('--') && !${JSON.stringify(OLD_OPTIONS)}.includes(a))
+if (unknown) { console.error("error: unknown option '" + unknown + "'"); process.exit(1) }
+require(${JSON.stringify(WINDOWS ? join(dir, 'claude.js') : claude)})
 `)
 }
 

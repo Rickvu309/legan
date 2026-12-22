@@ -1,6 +1,9 @@
-import { createHash } from 'node:crypto'
-import { readdir, readFile, stat } from 'node:fs/promises'
-import { isAbsolute, join, normalize, relative, sep } from 'node:path'
+import { createHash, randomBytes } from 'node:crypto'
+import { createReadStream, createWriteStream } from 'node:fs'
+import { mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join, normalize, relative, sep } from 'node:path'
+import { Readable, Transform } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 
 const FOLDER = /^[a-z0-9][a-z0-9._-]{0,127}$/i
 export const validFolder = folder => typeof folder === 'string' && FOLDER.test(folder) && !folder.includes('..')
@@ -17,6 +20,39 @@ export function inside(base, path, platform = process.platform) {
 }
 
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
+
+const SHA = /^[a-f0-9]{64}$/
+export const promised = input => SHA.test(input?.sha256) && Number.isSafeInteger(input?.size) && input.size >= 0 ? { sha: input.sha256, size: input.size } : null
+
+export async function holds(path, { sha, size }) {
+  const found = await stat(path).catch(() => null)
+  if (!found?.isFile() || found.size !== size) return false
+  const hash = createHash('sha256')
+  try {
+    for await (const chunk of createReadStream(path)) hash.update(chunk)
+  } catch {
+    return false
+  }
+  return hash.digest('hex') === sha
+}
+
+export async function writeInput(body, target, expected) {
+  await mkdir(dirname(target), { recursive: true })
+  const part = join(dirname(target), `.legan-${randomBytes(6).toString('hex')}`)
+  const hash = createHash('sha256')
+  let size = 0
+  const count = new Transform({ transform(chunk, _encoding, done) { hash.update(chunk); size += chunk.length; done(null, chunk) } })
+  try {
+    await pipeline(body instanceof Readable ? body : Readable.fromWeb(body), count, createWriteStream(part))
+    const sha = hash.digest('hex')
+    if (expected && (sha !== expected.sha || size !== expected.size)) throw new Error(`${basename(target)} came down different from the file the server named.`)
+    await rename(part, target)
+    return { sha, size }
+  } catch (error) {
+    await rm(part, { force: true })
+    throw error
+  }
+}
 
 export const MAX_FILE = 50 * 1024 * 1024
 const MAX_FILES = 200

@@ -57,6 +57,7 @@ export type RunView = {
 }
 
 export type RunEvent = { seq: number; type: string; at: string } & Record<string, unknown>
+export type EventPage = { events: RunEvent[]; lastSeq: number; more: boolean; live: boolean }
 
 export type StartInput = {
   sessionId: string
@@ -136,6 +137,8 @@ const SAVING_GIVE_UP_MS = 5 * 60_000
 const STOP_RESEND_MS = 10_000
 const CLAIM_BATCH = 5
 const EVENTS_PAGE = 500
+const EVENTS_CHANNEL = 'runs_events'
+const UNHEARD_WAIT_MS = 1000
 const ORIGIN = 'server:runs'
 const LIVE: readonly RunState[] = ['queued', 'running', 'stopping']
 const FINAL = new Set<RunState>(['done', 'failed', 'stopped', 'waiting_input'])
@@ -368,7 +371,7 @@ function spec(row: RunRow, leaseToken: string): RunSpec {
     prompt: row.prompt,
     ...(row.resume_session_id && { resumeSessionId: row.resume_session_id }),
     folder: row.folder,
-    inputs: row.inputs.map(({ fileId, path }) => ({ fileId, path })),
+    inputs: row.inputs.map(({ fileId, path, sha256: sha, size }) => ({ fileId, path, ...(sha && size !== undefined && { sha256: sha, size }) })),
   }
 }
 
@@ -410,6 +413,13 @@ function apply(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>, n
   }
 }
 
+function heardOrDone(heard: Promise<void>, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve()
+  const { promise: ended, resolve } = Promise.withResolvers<void>()
+  signal.addEventListener('abort', () => resolve(), { once: true })
+  return Promise.race([heard, ended])
+}
+
 async function byRequest(tx: Tx, accountId: AccountId, requestId: string | null) {
   if (!requestId) return null
   return one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and request_id = $2`, [accountId, requestId])
@@ -446,7 +456,7 @@ export type Store = {
   report(machine: Machine, runId: RunId, leaseToken: string, events: IncomingEvent[]): Promise<{ stop?: true }>
   inputFile(machine: Machine, runId: RunId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable }>
   artifact(machine: Machine, runId: RunId, leaseToken: string, path: string, bytes: Uint8Array): Promise<{ fileId: FileId }>
-  eventPage(accountId: AccountId, runId: RunId, after: number): Promise<{ events: RunEvent[]; lastSeq: number; more: boolean } | null>
+  eventPage(accountId: AccountId, runId: RunId, after: number, wait?: AbortSignal): Promise<EventPage | null>
   sweepLeases(): Promise<number>
   sweepCounters(): Promise<number>
   sweepReasons(): Promise<number>
@@ -611,18 +621,19 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const sent: RunFile[] = []
     for (const input of inputs) {
       const copy = input.path.endsWith('.txt') && taken.has(input.path.slice(0, -4))
-      const meta = copy ? null : await stored.meta(accountId, input.fileId)
-      const { text: _was, ...file } = input
-      sent.push(meta ? { ...file, text: meta.text.status } : file)
+      const meta = await stored.meta(accountId, input.fileId)
+      const { text: _was, sha256: _sha, size: _size, ...file } = input
+      const bytes = meta ? { sha256: meta.sha256, size: meta.size } : {}
+      sent.push(meta && !copy ? { ...file, ...bytes, text: meta.text.status } : { ...file, ...bytes })
       const path = `${input.path}.txt`
-      if (taken.has(path)) continue
+      if (copy || taken.has(path)) continue
       if (!meta || !READ_AS_TEXT.has(meta.kind) || meta.text.status !== 'ok') continue
       const text = await stored.text(accountId, input.fileId)
       if (!text || text.status !== 'ok') continue
       const body = new TextEncoder().encode(text.lines.map(textLine).join('\n') + '\n')
       const ref = await stored.put(accountId, { name: `${meta.name}.txt`, body, source: 'export', idempotencyKey: `runs:text:${input.fileId}` })
       taken.add(path)
-      added.push({ fileId: ref.id, path })
+      added.push({ fileId: ref.id, path, sha256: ref.sha256, size: ref.size })
     }
     return [...sent, ...added]
   }
@@ -825,9 +836,10 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       }
       if (fresh.length) {
         await tx.query(
-          `insert into runs_events (run_id, seq, type, data, created_at)
-           select $1, e.seq, e.type, e.data, $5 from unnest($2::int[], $3::text[], $4::jsonb[]) as e(seq, type, data) on conflict do nothing`,
-          [row.id, fresh.map(e => e.seq), fresh.map(e => e.type), fresh.map(({ seq: _seq, type: _type, at: _at, ...data }) => JSON.stringify(data)), now],
+          `with added as (insert into runs_events (run_id, seq, type, data, created_at)
+           select $1, e.seq, e.type, e.data, $5 from unnest($2::int[], $3::text[], $4::jsonb[]) as e(seq, type, data) on conflict do nothing)
+           select pg_notify($6, $1)`,
+          [row.id, fresh.map(e => e.seq), fresh.map(e => e.type), fresh.map(({ seq: _seq, type: _type, at: _at, ...data }) => JSON.stringify(data)), now, EVENTS_CHANNEL],
         )
         row.last_seq = fresh.at(-1)?.seq ?? row.last_seq
       }
@@ -876,12 +888,61 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return { fileId: ref.id }
   }
 
-  async function eventPage(accountId: AccountId, runId: RunId, after: number): Promise<{ events: RunEvent[]; lastSeq: number; more: boolean } | null> {
-    const row = await find(accountId, runId)
-    if (!row) return null
-    const list = await readEvents(db, runId, after, EVENTS_PAGE + 1)
-    const page = list.slice(0, EVENTS_PAGE)
-    return { events: page.map(e => ({ ...e.data, seq: e.seq, type: e.type, at: e.at })), lastSeq: row.last_seq, more: list.length > EVENTS_PAGE }
+  const tails = new Map<string, Set<() => void>>()
+  let tailing: Promise<boolean> | null = null
+
+  function hearAll() {
+    for (const set of tails.values()) for (const hear of set) hear()
+  }
+
+  function tailReady(): Promise<boolean> {
+    tailing ??= db
+      .listen(EVENTS_CHANNEL, payload => {
+        if (payload === null) return hearAll()
+        for (const hear of tails.get(payload) ?? []) hear()
+      })
+      .then(
+        () => true,
+        error => {
+          tailing = null
+          platform.log.warn('runs.events_listen_failed', { error })
+          return false
+        },
+      )
+    return tailing
+  }
+
+  function tail(runId: RunId): { heard: Promise<void>; off(): void } {
+    const { promise: heard, resolve: hear } = Promise.withResolvers<void>()
+    const set = tails.get(runId) ?? new Set()
+    tails.set(runId, set.add(hear))
+    return {
+      heard,
+      off() {
+        set.delete(hear)
+        if (!set.size && tails.get(runId) === set) tails.delete(runId)
+      },
+    }
+  }
+
+  async function eventPage(accountId: AccountId, runId: RunId, after: number, wait?: AbortSignal): Promise<EventPage | null> {
+    const listener = wait ? tail(runId) : null
+    try {
+      const heard = listener ? await tailReady() : false
+      let row = await find(accountId, runId)
+      if (!row) return null
+      let list = await readEvents(db, runId, after, EVENTS_PAGE + 1)
+      if (listener && wait && !list.length && !FINAL.has(row.state) && !wait.aborted) {
+        await heardOrDone(listener.heard, heard ? wait : AbortSignal.any([wait, AbortSignal.timeout(UNHEARD_WAIT_MS)]))
+        row = await find(accountId, runId)
+        if (!row) return null
+        list = await readEvents(db, runId, after, EVENTS_PAGE + 1)
+      }
+      const page = list.slice(0, EVENTS_PAGE)
+      return { events: page.map(e => ({ ...e.data, seq: e.seq, type: e.type, at: e.at })), lastSeq: row.last_seq, more: list.length > EVENTS_PAGE, live: !FINAL.has(row.state) }
+    } finally {
+      listener?.off()
+    }
   }
 
   async function sweepOne(sql: string, params: unknown[], act: (tx: Tx, row: RunRow) => Promise<void>): Promise<number> {

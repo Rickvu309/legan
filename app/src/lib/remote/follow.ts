@@ -9,10 +9,16 @@ export interface RunEvent {
 export interface RunEventsPage {
   events?: RunEvent[]
   lastSeq?: unknown
+  live?: unknown
+}
+
+export interface FollowReadOptions {
+  wait?: boolean
+  signal?: AbortSignal
 }
 
 export interface FollowApi {
-  runs: { events(runId: string, after: number): Promise<RunEventsPage> }
+  runs: { events(runId: string, after: number, options?: FollowReadOptions): Promise<RunEventsPage> }
 }
 
 export interface FollowedRun {
@@ -47,6 +53,13 @@ export function followRun({ api, runId, onEvents = () => {}, sleep, onError = ()
   let stopped = false
   let held = false
   let failures = 0
+  let tailing = false
+  let controller: AbortController | null = null
+
+  function cut() {
+    controller?.abort()
+    controller = null
+  }
 
   function take(page: RunEvent[]): boolean {
     let added = false
@@ -63,11 +76,14 @@ export function followRun({ api, runId, onEvents = () => {}, sleep, onError = ()
     if (fetching || stopped || held) return
     fetching = true
     try {
-      while (!stopped && !held && have < wanted) {
+      while (!stopped && !held && (tailing || have < wanted)) {
         let page: RunEventsPage
+        const asked = new AbortController()
+        controller = asked
         try {
-          page = await api.runs.events(runId, have)
+          page = await api.runs.events(runId, have, { wait: true, signal: asked.signal })
         } catch (error) {
+          if (asked.signal.aborted) continue
           const status = (error as { status?: unknown } | null | undefined)?.status
           if (status === 401 || status === 404) {
             onError(error)
@@ -78,14 +94,22 @@ export function followRun({ api, runId, onEvents = () => {}, sleep, onError = ()
           await wait(Math.min(MAX_BACKOFF, 500 * 2 ** failures++))
           continue
         }
+        if (asked.signal.aborted) continue
+        if (!page || typeof page !== 'object') {
+          onError(new Error('The events page was empty.'))
+          await wait(Math.min(MAX_BACKOFF, 500 * 2 ** failures++))
+          continue
+        }
         failures = 0
         const sorted = [...(page.events ?? [])].sort((a, b) => a.seq - b.seq)
         const added = take(sorted)
         if (typeof page.lastSeq === 'number' && page.lastSeq > wanted) wanted = page.lastSeq
-        if (!added) break
-        if (!stopped && !held) onEvents([...events])
+        tailing = page.live === true
+        if (added && !stopped && !held) onEvents([...events])
+        if (!added && !tailing) break
       }
     } finally {
+      controller = null
       fetching = false
     }
   }
@@ -100,6 +124,7 @@ export function followRun({ api, runId, onEvents = () => {}, sleep, onError = ()
     },
     hold() {
       held = true
+      cut()
     },
     resume() {
       if (!held) return
@@ -113,6 +138,7 @@ export function followRun({ api, runId, onEvents = () => {}, sleep, onError = ()
     },
     stop() {
       stopped = true
+      cut()
     },
     idle: async () => {
       while (fetching) await new Promise(resolve => setTimeout(resolve, 5))
