@@ -326,7 +326,7 @@ const STEPS = {
     atRoot('bundle:budget', 'node app/scripts/check-bundle.mjs site/dist/assets/app'),
     testsIn('.', atRoot('dev:stack', `node --test ${DEV_TESTS}`)),
   ],
-  docs: [atRoot('docs:check', 'bun --cwd docs-site run check')],
+  docs: [atRoot('docs:check', 'bun run --cwd docs-site check')],
   image: [
     cached('railway:typecheck', atRoot('railway:typecheck', 'bun --cwd .railway run --silent typecheck')),
     atRoot('image:check', 'node ci/image.mjs'),
