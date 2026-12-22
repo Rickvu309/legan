@@ -612,6 +612,27 @@ export const SCENARIOS = {
       assert.equal((await w.ended(second)).state, 'done')
     },
   },
+  'switched-off': {
+    what: 'turning the factory off refuses new work, and a build that runs finishes and keeps its result',
+    async run(w) {
+      const turn = enabled => w.write([{ collection: 'storeValues', id: 'settings', op: 'put', data: { value: { features: { factory: { enabled } } } } }])
+      const target = await w.connect('build')
+      const order = await w.order('slow')
+      await w.press(order, target)
+      await agentStarted(w, 'build')
+      await turn(false)
+      const done = await w.ended(order)
+      assert.equal(done.state, 'done', done.error)
+      assert.ok(done.evidence?.head)
+      const { data: found } = (await w.all('agentAccounts')).find(row => row.id === target.account)
+      const asks = [w.press(order, target), w.review(order, 1, { decision: 'accepted' }), w.ask('POST', '/factory/requirements', { requestId: 'off', project: await w.project(), title: 'New' }), w.ask('POST', `/machines/${target.machine}/accounts`, { agent: found.agent, method: found.method, label: found.label, person: found.person })]
+      for (const answer of await Promise.all(asks)) assert.deepEqual([answer.status, answer.code], [403, 'factory_off'])
+      assert.equal(w.agentCalls('build').length, 1)
+      await turn(true)
+      await w.accept(order)
+      assert.equal(await w.stage(order), 'accepted')
+    },
+  },
   'server-restart': {
     what: 'a server that stops while the agent works loses no event and no evidence',
     async run(w) {

@@ -21,6 +21,7 @@ export const CRITERIA = [{ id: 'c1', text: 'A client gets one reminder three day
 export async function setup(module: Module<object> = factory) {
   const { app, platform } = await testApp([identity, workspace, files, machines, runs, decks, documents, module])
   closers.push(() => platform.close())
+  let turns = 0
   const call = async <T>(who: TestSignIn, method: string, path: string, body?: unknown) => {
     const res = await app.request(`/api${path}`, { method, headers: who.headers, ...(body !== undefined && { body: JSON.stringify(body) }) })
     return { status: res.status, body: (await res.json()) as T & { error?: { code: string } } }
@@ -29,8 +30,14 @@ export async function setup(module: Module<object> = factory) {
     (await call<{ results: MutationResult[] }>(who, 'POST', '/sync/mutations', { mutations: [mutation] })).body.results[0]
   const record = async (who: TestSignIn, collection: string, id: string) =>
     (await call<Snapshot>(who, 'GET', '/sync/snapshot')).body.records.find(r => r.collection === collection && r.id === id)
+  const turn = async (who: TestSignIn, on: boolean) => {
+    turns++
+    const result = await sync(who, { mutationId: `switch-${turns}`, collection: 'storeValues', id: 'settings', op: 'put', data: { value: { features: { factory: { enabled: on } } } } })
+    if (result?.status !== 'applied') throw new Error('The switch was not saved.')
+  }
   const person = async (email: string, project = 'portal') => {
     const who = await testSignIn(app, platform, email)
+    await turn(who, true)
     await sync(who, { mutationId: `project-${project}`, collection: 'projects', id: project, op: 'put', data: { id: project, name: 'Client portal' } })
     return who
   }
@@ -47,5 +54,6 @@ export async function setup(module: Module<object> = factory) {
   const approve = async (who: TestSignIn, id: string, requestId = 'a1', seen?: Record<string, string>) =>
     call<{ blueprint: Blueprint }>(who, 'POST', `/factory/blueprints/${id}/approve`, { requestId, marks: seen ?? (await marks(who, id)) })
   const request = (path: string, init: RequestInit) => app.request(path, init)
-  return { platform, request, call, sync, record, person, requirement, blueprint, marks, approve }
+  const routes = app.routes.map(({ method, path }) => ({ method, path }))
+  return { platform, routes, turn, request, call, sync, record, person, requirement, blueprint, marks, approve }
 }

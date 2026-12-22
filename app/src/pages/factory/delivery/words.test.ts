@@ -6,7 +6,7 @@ const place: Place = { computer: 'Studio Mac', os: 'macOS 15.2', repository: 'gi
 
 const REASONS = [
   'gh_missing', 'gh_signed_out', 'push_refused', 'pull_request_refused', 'machine_offline', 'machine_paused', 'machine_revoked', 'repo_missing', 'pull_request_closed',
-  'branch_moved', 'commit_missing', 'not_github', 'github_unreachable', 'stopped', 'delivery_failed', 'runner_restarted', 'constructor', null,
+  'branch_moved', 'commit_missing', 'not_github', 'github_unreachable', 'factory_off', 'stopped', 'delivery_failed', 'runner_restarted', 'constructor', null,
 ]
 
 test('every failure says what happened and what to do, with or without the server’s sentence', () => {

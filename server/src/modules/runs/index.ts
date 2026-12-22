@@ -223,7 +223,7 @@ export const runs: Module<RunsHandle> = {
       const lost = await store.sweepLeases()
       const shown = await store.sweepCounters()
       const fifth = sweeps++ % REASONS_EVERY === 0
-      const reasons = fifth ? await store.sweepReasons() : 0
+      const reasons = fifth ? (await store.sweepSwitchedOff()) + (await store.sweepReasons()) : 0
       const saving = fifth ? await store.sweepSaving() : 0
       const compacted = fifth ? await store.sweepStreamed() : 0
       return { lost, shown, reasons, saving, compacted }

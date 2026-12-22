@@ -47,6 +47,7 @@ const WORDS: Record<string, (place: Place, error: string | null) => FailureWords
   commit_missing: ({ computer }) => ({ title: `The accepted commit isn’t on ${computer} any more`, text: `Build again to make it. ${REVIEWED_AGAIN}`, act: 'build' }),
   not_github: ({ computer, repository }) => ({ title: `${repositoryName(repository)} isn’t on GitHub`, text: `Legan opens pull requests on GitHub only. The branch is on ${computer}.`, act: 'none' }),
   github_unreachable: ({ computer }) => ({ title: `${computer} can’t reach GitHub`, text: 'Check its connection, then deliver again.', act: 'deliver' }),
+  factory_off: () => ({ title: 'The software factory was turned off', text: 'This delivery hadn’t started. Deliver again when you’re ready.', act: 'deliver' }),
   stopped: () => ({ title: 'The delivery was stopped', text: 'Deliver again, and Legan picks up what is already on GitHub.', act: 'deliver' }),
 }
 
