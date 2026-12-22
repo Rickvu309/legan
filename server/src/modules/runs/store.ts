@@ -6,7 +6,8 @@ import type { Computer, MachinesHandle, PollRequest, RunnerCommand, RunSpec } fr
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import type { AgentRun, Stored } from '../../../../shared/index.ts'
 import { readContext, type RunFile } from './context.ts'
-import { foldRun, inLeganWords, withRunActivities, type Activity, type LostContact, type PlanItem, type StoredEvent } from './fold.ts'
+import { compactEvents } from './compact.ts'
+import { foldMore, inLeganWords, shownFold, startFold, withRunActivities, type Activity, type LostContact, type PlanItem, type RunFold, type StoredEvent } from './fold.ts'
 import { buildPrompt, type PromptMessage } from './prompt.ts'
 import { shortReason } from './reason.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
@@ -120,6 +121,7 @@ type RunRow = {
   ended_at: Date | null
   saving_since: Date | null
   not_kept_at: Date | null
+  streamed: boolean
 }
 
 export const RUNS_COLLECTION = 'agentRuns'
@@ -139,6 +141,8 @@ const CLAIM_BATCH = 5
 const MOVED_FILES = 200
 const EVENTS_PAGE = 500
 const EVENTS_CHANNEL = 'runs_events'
+const FOLDS_KEPT = 200
+const DELTAS = new Set(['textDelta', 'writeDelta'])
 const UNHEARD_WAIT_MS = 1000
 const ORIGIN = 'server:runs'
 const LIVE: readonly RunState[] = ['queued', 'running', 'stopping']
@@ -335,11 +339,11 @@ function sessionRun(row: RunRow): SessionRun {
 
 const COLUMNS = `id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, agent, model, message, prompt, inputs, resume_session_id, folder,
   machine_id, claimed_by, state, lost_while, stop_requested_at, stop_sent_at, lease_hash, lease_expires_at, last_seq, agent_session_id, agent_model,
-  question, result_text, error, reason, result_files, cost_usd, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at`
+  question, result_text, error, reason, result_files, cost_usd, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, streamed`
 
 const MUTABLE = [
   'machine_id', 'claimed_by', 'state', 'lost_while', 'stop_requested_at', 'stop_sent_at', 'lease_hash', 'lease_expires_at', 'last_seq', 'agent_session_id', 'agent_model',
-  'question', 'result_text', 'error', 'reason', 'result_files', 'cost_usd', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since', 'not_kept_at',
+  'question', 'result_text', 'error', 'reason', 'result_files', 'cost_usd', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since', 'not_kept_at', 'streamed',
 ] as const
 
 function toEvent(row: { seq: number; type: string; data: Record<string, unknown>; created_at: Date }): StoredEvent {
@@ -465,6 +469,7 @@ export type Store = {
   sweepCounters(): Promise<number>
   sweepReasons(): Promise<number>
   sweepSaving(): Promise<number>
+  sweepStreamed(): Promise<number>
   kept(accountId: AccountId, runId: RunId): Promise<void>
 }
 
@@ -557,8 +562,40 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return at ? { at, computer: await computerName(row) } : null
   }
 
+  const folds = new Map<RunId, RunFold>()
+
+  function keepFold(runId: RunId, fold: RunFold) {
+    folds.delete(runId)
+    folds.set(runId, fold)
+    const oldest = folds.size > FOLDS_KEPT ? folds.keys().next().value : undefined
+    if (oldest) folds.delete(oldest)
+  }
+
+  function followFold(runId: RunId, events: readonly StoredEvent[]) {
+    const first = events[0]?.seq
+    const fold = folds.get(runId) ?? (first === 1 ? startFold(runId) : null)
+    if (!fold || first !== fold.seq + 1) return
+    foldMore(fold, events)
+    keepFold(runId, fold)
+  }
+
+  async function foldedRun(tx: Tx, row: RunRow): Promise<RunFold> {
+    let fold = folds.get(row.id) ?? startFold(row.id)
+    folds.delete(row.id)
+    if (fold.seq < row.last_seq) {
+      let events = await readEvents(tx, row.id, fold.seq)
+      if (fold.seq > 0 && events.length !== row.last_seq - fold.seq) {
+        fold = startFold(row.id)
+        events = await readEvents(tx, row.id, 0)
+      }
+      foldMore(fold, events)
+    }
+    tx.afterCommit(() => keepFold(row.id, fold))
+    return fold
+  }
+
   async function showSession(tx: Tx, row: RunRow, rev: number) {
-    const folded = foldRun(row.id, row.state, iso(row.ended_at), await readEvents(tx, row.id, 0), await lostContact(row))
+    const folded = shownFold(await foldedRun(tx, row), row.state, iso(row.ended_at), await lostContact(row))
     const { rows } = await tx.query<{ activities: Activity[]; runs: SessionRun[]; plan: PlanItem[] | null; agent_session_id: string | null }>(
       'select activities, runs, plan, agent_session_id from runs_sessions where account_id = $1 and session_id = $2 for update',
       [row.account_id, row.session_id],
@@ -926,6 +963,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           [row.id, fresh.map(e => e.seq), fresh.map(e => e.type), fresh.map(({ seq: _seq, type: _type, at: _at, ...data }) => JSON.stringify(data)), now, EVENTS_CHANNEL],
         )
         row.last_seq = fresh.at(-1)?.seq ?? row.last_seq
+        row.streamed ||= fresh.some(e => DELTAS.has(e.type))
+        const at = now.toISOString()
+        tx.afterCommit(() => followFold(row.id, fresh.map(({ seq, type, at: _at, ...data }) => ({ seq, type, at, data }))))
       }
       if (!ended) row.lease_expires_at = new Date(now.getTime() + LEASE_MS)
       if (ended && row.state === 'done') row.cost_usd = await ownCost(tx, row)
@@ -1090,6 +1130,26 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     )
   }
 
+  async function sweepStreamed(): Promise<number> {
+    return sweepOne(
+      `select ${COLUMNS} from runs_runs where streamed and state in ('done', 'failed', 'stopped', 'waiting_input') order by ended_at limit 1 for update skip locked`,
+      [],
+      async (tx, row) => {
+        const { drop, merge } = compactEvents(await readEvents(tx, row.id, 0))
+        if (merge.length) {
+          await tx.query(
+            `update runs_events e set type = m.type, data = m.data from unnest($2::int[], $3::text[], $4::jsonb[]) as m(seq, type, data) where e.run_id = $1 and e.seq = m.seq`,
+            [row.id, merge.map(e => e.seq), merge.map(e => e.type), merge.map(e => JSON.stringify(e.data))],
+          )
+        }
+        if (drop.length) await tx.query('delete from runs_events where run_id = $1 and seq = any($2::int[])', [row.id, drop])
+        await tx.query('update runs_runs set streamed = false where id = $1', [row.id])
+        tx.afterCommit(() => void folds.delete(row.id))
+        logFor(row).info('runs.compacted', { events: row.last_seq, dropped: drop.length, merged: merge.length })
+      },
+    )
+  }
+
   async function sweepReasons(): Promise<number> {
     const { rows } = await db.query<{ account_id: AccountId }>(`select distinct account_id from runs_runs where state = 'queued'`)
     let count = 0
@@ -1137,6 +1197,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     sweepCounters,
     sweepReasons,
     sweepSaving,
+    sweepStreamed,
     kept,
   }
 }
