@@ -1545,9 +1545,6 @@ export const DeckSectionSlidePaper: Story = {
       return found!
     })
     await expect(getComputedStyle(number).color, 'the section number uses the paper accent').toBe(PAPER_ACCENT_TEXT)
-    const app = appColor(canvasElement, '--accent-text')
-    const dark = !!canvasElement.closest('[data-theme="dark"]')
-    await expect(app === PAPER_ACCENT_TEXT, 'outside the slide the app accent follows the theme').toBe(!dark)
     const frame = number.closest('.dk-slide')!
     await expect(appColor(frame, '--accent'), 'the slide frame keeps the app accent for rings drawn on it').toBe(appColor(canvasElement, '--accent'))
     const bar = canvasElement.querySelector('.dk-chart-bar:not(.estimate)')

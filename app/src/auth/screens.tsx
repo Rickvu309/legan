@@ -26,13 +26,23 @@ type AuthPageProps = { step: Step; home?: string | undefined; aside?: ReactNode;
 export function AuthPage({ step, home, aside, children }: AuthPageProps) {
   const logo = <LeganLogo size={48} />
   return (
-    <main className="auth">
-      <div className="auth-col" key={step} data-step={step}>
-        {home ? <a className="auth-home" href={home} aria-label="Legan home">{logo}</a> : logo}
-        {children}
+    <div className="auth">
+      <div className="auth-field" aria-hidden="true">
+        <div className="auth-ring" />
+        <p className="auth-tagline"><span>Leave the legwork</span> <span>to Legan.</span></p>
+        <div className="auth-sea">
+          <svg viewBox="0 0 1000 130" preserveAspectRatio="none" focusable="false"><path d="M0 130V102C70 92 128 62 205 34 270 11 330 2 392 4c86 3 160 34 250 62 70 22 128 34 206 35 52 1 104 1 152 1v28z" /></svg>
+        </div>
+        <span className="auth-lockup"><LeganLogo size={32} />Legan</span>
       </div>
+      <main className="auth-main">
+        <div className="auth-col" key={step} data-step={step}>
+          {home ? <a className="auth-home" href={home} aria-label="Legan home">{logo}</a> : logo}
+          {children}
+        </div>
+      </main>
       {aside}
-    </main>
+    </div>
   )
 }
 

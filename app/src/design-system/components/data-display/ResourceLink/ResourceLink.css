@@ -8,7 +8,7 @@ a.reslink-main:active, button.reslink-main:active { background: var(--press); }
 .reslink-title { font-weight: var(--weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .reslink-sub { color: var(--caption); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex-shrink: 2; }
 .reslink-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; margin-left: var(--space-0-5); }
-.reslink-dot.is-accent { background: var(--accent); }
+.reslink-dot.is-accent { background: var(--accent-dot); }
 .reslink-dot.is-review { background: var(--review); }
 .reslink-dot.is-pending { background: var(--pending); }
 .reslink-dot.is-error { background: var(--error); }
