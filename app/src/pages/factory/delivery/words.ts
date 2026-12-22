@@ -1,5 +1,5 @@
 import type { AgentRun, WorkAttempt, WorkDelivery, WorkEvidence, WorkOrder } from '../../../../../shared/index.ts'
-import { repositoryName } from '../work-orders/repositories.ts'
+import { repositoryName } from '../kit/repository.ts'
 
 export const isDeliveryStage = (stage: WorkOrder['stage']): boolean => stage === 'accepted' || stage === 'delivering' || stage === 'delivery_failed' || stage === 'delivered'
 

@@ -53,3 +53,8 @@ test('a delivery that waits says for what, and one that runs says nothing', () =
   assert.equal(waitingWords({ ...run, queuedCause: null, queuedReason: null }, 'Studio Mac', 'x'), 'Waiting for Studio Mac.')
   assert.equal(waitingWords({ ...run, state: 'running' }, 'Studio Mac', 'x'), null)
 })
+
+test('a repository that is not on GitHub is named with its host', () => {
+  const { title } = failureWords({ reason: 'not_github', error: null }, { ...place, repository: 'github.com.example/kestrel/client-portal' })
+  assert.equal(title, 'github.com.example/kestrel/client-portal isn’t on GitHub')
+})
