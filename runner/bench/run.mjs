@@ -1,0 +1,137 @@
+#!/usr/bin/env node
+import { fork } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { loadavg, tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { parseArgs } from 'node:util'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { benchBackend } from './backend.mjs'
+import { score, summarize, table } from './score.mjs'
+import { TIMELINES, inCwd, readTimeline, timelinePath } from './timeline.mjs'
+
+const HERE = import.meta.dirname
+const FOLDER = 'task-fixture'
+const ENDED = new Set(['done', 'failed', 'stopped', 'question'])
+
+export async function eventLinesOf(runnerDir, timeline, cwd) {
+  const { AGENTS } = await import(pathToFileURL(join(runnerDir, 'agents.mjs')).href)
+  const parse = AGENTS[timeline.agent].parser({ cwd })
+  const lines = []
+  timeline.lines.forEach(({ line }, i) => {
+    for (const event of parse(inCwd(line, cwd))) if (!ENDED.has(event.type)) lines.push(i)
+  })
+  return lines
+}
+
+function bins(dir, env) {
+  const make = agent => {
+    const file = join(dir, `fake-${agent}`)
+    const vars = Object.entries({ ...env, LEGAN_BENCH_AGENT: agent }).map(([k, v]) => `${k}=${JSON.stringify(String(v))}`).join(' ')
+    writeFileSync(file, `#!/bin/sh\n${vars} exec ${JSON.stringify(process.execPath)} ${JSON.stringify(join(HERE, 'fake-agent.mjs'))} "$@"\n`)
+    chmodSync(file, 0o755)
+    return file
+  }
+  return { claude: make('claude'), codex: make('codex') }
+}
+
+const extraInputs = (count, mb) => Array.from({ length: count }, (_, i) => ({ path: `inputs/data-${i + 1}.bin`, bytes: randomBytes(Math.round(mb * 1024 * 1024)) }))
+
+export async function benchOnce({ runnerDir, timelineName = 'document', speed = 1, inputs = 3, inputMb = 1, keep = false }) {
+  const timelineFile = existsSync(timelineName) ? resolve(timelineName) : timelinePath(timelineName)
+  const timeline = readTimeline(timelineFile)
+  const scratch = mkdtempSync(join(tmpdir(), 'legan-bench-'))
+  const home = join(scratch, 'home')
+  const agentLog = join(scratch, 'agent.json')
+  const backend = await benchBackend()
+  let child
+  try {
+    const { legan } = await import(pathToFileURL(join(runnerDir, 'home.mjs')).href)
+    legan(home).writeConfig({ server: backend.url, machineId: backend.machineId, name: 'bench', token: backend.token })
+    const fakes = bins(scratch, { LEGAN_BENCH_TIMELINE: timelineFile, LEGAN_BENCH_SPEED: speed, LEGAN_BENCH_PROBE: join(TIMELINES, 'probe.json'), LEGAN_BENCH_LOG: agentLog })
+    const cwd = join(home, 'tasks', FOLDER)
+    const eventLines = await eventLinesOf(runnerDir, timeline, cwd)
+
+    child = fork(join(HERE, 'runner-child.mjs'), [resolve(runnerDir), home, fakes.claude, fakes.codex], { stdio: ['ignore', 'ignore', 'pipe', 'ipc'] })
+    let stderr = ''
+    child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-4000) })
+    const message = type => new Promise((ok, no) => {
+      const on = m => { if (m.type === type) { child.off('message', on); ok(m) } }
+      child.on('message', on)
+      child.once('exit', code => no(new Error(`The runner exited (${code}) before "${type}": ${stderr}`)))
+    })
+    const { startAt: runnerStartAt } = await message('ready')
+    await backend.until(() => backend.machine.polls.length && backend.machine.agents.length, 30000, 'the first poll with agents')
+
+    child.send({ type: 'mark', name: 'queue' })
+    const files = [...Object.entries(timeline.inputs ?? {}).map(([path, text]) => ({ path, bytes: Buffer.from(text) })), ...extraInputs(inputs, inputMb)]
+    const resume = timeline.args?.includes('resumed-session-id')
+    const run = backend.queueRun({ prompt: timeline.prompt, agent: timeline.agent, folder: FOLDER, inputs: files, model: timeline.model, resumeSessionId: resume ? 'bench-resumed-session' : null })
+    await backend.until(() => ENDED.has(run.status), timeline.exitMs / speed + 60000, `run ${run.id} to end`)
+    await sleep(400)
+    const report = message('report')
+    child.send({ type: 'report' })
+    const { writes, marks, cpu: end, logs } = await report
+    const start = marks.queue
+    const agent = JSON.parse(readFileSync(agentLog, 'utf8'))
+    const result = score({
+      runnerStartAt, queuedAt: run.queuedAt, claimAt: run.claimAt, requests: backend.requests, events: backend.events(run.id), eventLines,
+      agent, writes, cpu: { user: end.user - start.user, system: end.system - start.system }, uploads: run.uploads, expectedFiles: timeline.files ?? {}, status: run.status,
+    })
+    return { ...result, logs: keep ? logs : undefined }
+  } finally {
+    if (child && child.exitCode === null) {
+      const exited = new Promise(ok => child.once('exit', ok))
+      child.send({ type: 'close' })
+      await Promise.race([exited, sleep(10000, null, { ref: false })])
+      if (child.exitCode === null) child.kill('SIGKILL')
+    }
+    await backend.close()
+    if (!keep) rmSync(scratch, { recursive: true, force: true })
+  }
+}
+
+export async function bench({ sides, runs, ...options }, progress = () => {}) {
+  const names = Object.keys(sides)
+  const results = Object.fromEntries(names.map(n => [n, []]))
+  for (let i = 0; i < runs; i++) {
+    for (const name of i % 2 ? names.toReversed() : names) {
+      const result = await benchOnce({ ...options, runnerDir: sides[name] })
+      results[name].push(result)
+      progress(name, i, result)
+    }
+  }
+  return results
+}
+
+if (import.meta.main) {
+  const { values } = parseArgs({
+    options: {
+      runner: { type: 'string', default: resolve(HERE, '..') },
+      before: { type: 'string' },
+      after: { type: 'string' },
+      timeline: { type: 'string', default: 'document' },
+      speed: { type: 'string', default: '1' },
+      runs: { type: 'string' },
+      inputs: { type: 'string', default: '3' },
+      'input-mb': { type: 'string', default: '1' },
+      json: { type: 'boolean', default: false },
+      keep: { type: 'boolean', default: false },
+    },
+  })
+  const paired = values.before || values.after
+  if (paired && !(values.before && values.after)) throw new Error('Give both --before <runner dir> and --after <runner dir>.')
+  const sides = paired ? { before: resolve(values.before), after: resolve(values.after) } : { runner: resolve(values.runner) }
+  const runs = Number(values.runs ?? (paired ? 5 : 1))
+  const options = { sides, runs, timelineName: values.timeline, speed: Number(values.speed), inputs: Number(values.inputs), inputMb: Number(values['input-mb']), keep: values.keep }
+  const load = loadavg()[0].toFixed(1)
+  const results = await bench(options, (name, i, r) => process.stderr.write(`run ${i + 1}/${runs} ${name}: ${r.status}, first step ${Math.round(r.firstStep ?? -1)} ms, done ${Math.round(r.sendToDone ?? -1)} ms\n`))
+  const summary = Object.fromEntries(Object.entries(results).map(([n, r]) => [n, summarize(r)]))
+  const meta = { timeline: values.timeline, speed: options.speed, runs, inputs: `${options.inputs} × ${options.inputMb} MB`, loadAtStart: Number(load), node: process.version, sides }
+  if (values.json) console.log(JSON.stringify({ meta, summary, runs: results }, null, 2))
+  else {
+    console.log(`timeline ${meta.timeline} at ${meta.speed}x, ${runs} run(s) per side${paired ? ' alternating' : ''}, inputs ${meta.inputs}, load ${load}`)
+    console.log(table(summary))
+  }
+}
