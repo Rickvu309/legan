@@ -1,0 +1,92 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { parseCli } from './outcome.mjs'
+import { readingSd, realDifference } from './outcome/noise.mjs'
+import { checkFonts } from './outcome/render.mjs'
+import { combine } from './outcome/rubric.mjs'
+import { comparison, summarize, writeReport } from './outcome/report.mjs'
+import { TASKS } from './outcome/tasks.mjs'
+
+test('run defaults to the app default model, this checkout and three tasks at a time', () => {
+  const o = parseCli(['run'])
+  assert.equal(o.mode, 'run')
+  assert.equal(o.model, 'opus')
+  assert.equal(o.agent, 'claude')
+  assert.equal(o.jobs, 3)
+  assert.equal(o.judge, true)
+  assert.equal(parseCli(['run', '--agent', 'codex']).model, 'gpt-5-codex')
+})
+
+test('bad input is refused with a reason', () => {
+  assert.match(parseCli(['run', '--tasks', 'nope']).error, /unknown task nope/)
+  assert.match(parseCli(['run', '--kind', 'memo']).error, /report or deck/)
+  assert.match(parseCli(['run', '--jobs', '0']).error, /whole number/)
+  assert.match(parseCli(['score']).error, /at least one file/)
+  assert.match(parseCli(['launch']).error, /unknown command/)
+  assert.equal(parseCli([]).help, true)
+})
+
+test('the task set covers both languages and both artefacts, with organic requests', () => {
+  assert.ok(TASKS.length >= 6 && TASKS.length <= 8)
+  assert.ok(TASKS.some(t => t.lang === 'vi') && TASKS.some(t => t.lang === 'en'))
+  assert.ok(TASKS.some(t => t.steps.some(s => s.fromReport)))
+  assert.equal(new Set(TASKS.map(t => t.id)).size, TASKS.length)
+  for (const t of TASKS) {
+    for (const s of t.steps) assert.doesNotMatch(s.message, /\b(eval\w*|tests?|judge\w*|rubric|scor\w*|benchmark|candidate|report\.md|deck\.json)\b/i, `${t.id}: ${s.message}`)
+  }
+})
+
+const artefact = (kind, deterministic, rubric) => ({ kind, state: 'done', score: { score: 0.4 * deterministic + 0.6 * rubric, deterministic, rubric: { score: rubric, criteria: [] }, checks: [], pages: [] } })
+
+test('a missing artefact counts as zero in the overall score', () => {
+  const s = summarize([{ task: 'a', lang: 'en', steps: [artefact('deck', 100, 50), { kind: 'report', state: 'failed', problem: 'run ended failed' }] }])
+  assert.equal(s.overall, 35)
+  assert.equal(s.deck, 70)
+  assert.equal(s.report, 0)
+  assert.equal(s.delivered, 1)
+  assert.equal(s.asked, 2)
+})
+
+test('the report names the score, each artefact and its failed checks, and history gains one line', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'outcome-report-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const deck = artefact('deck', 50, 60)
+  deck.score.checks = [{ id: 'units', label: 'numbers carry a space before the unit', pass: false, detail: 'slide 4: 131million', weight: 2 }]
+  const { summary } = writeReport(join(dir, 'out'), { mode: 'run', commit: 'abc', code: '/x', startedAt: 'now' }, [{ task: 'board', lang: 'en', steps: [deck] }], { history: join(dir, 'history.jsonl') })
+  const md = readFileSync(join(dir, 'out', 'report.md'), 'utf8')
+  assert.match(md, /# Legan deliverable score: 56 \/ 100 \(readings 56 to 56\)/)
+  assert.match(md, /\| board \| en \| deck \| 56 \| – \| 50 \| 60 \| units \|/)
+  assert.match(md, /\*\*fail\*\* numbers carry a space before the unit: slide 4: 131million/)
+  assert.equal(summary.overall, 56)
+  assert.equal(readFileSync(join(dir, 'history.jsonl'), 'utf8').trim().split('\n').length, 1)
+})
+
+test('the score is the median reading and keeps every reading', () => {
+  const r = combine([{ score: 50, criteria: ['a'] }, { score: 80, criteria: ['b'] }, { score: 60, criteria: ['c'] }])
+  assert.equal(r.score, 60)
+  assert.deepEqual(r.criteria, ['c'])
+  assert.deepEqual(r.readings, [50, 80, 60])
+})
+
+test('noisier readings and fewer artefacts need a larger difference', () => {
+  const noisy = readingSd([[60, 70, 80], [50, 60, 70]])
+  assert.equal(noisy, 10)
+  assert.ok(realDifference(noisy) > realDifference(readingSd([[60, 60, 60]])))
+  assert.ok(realDifference(noisy, { artefacts: 8 }) < realDifference(noisy))
+})
+
+test('a comparison calls a large change real and a small one noise', () => {
+  const set = (...values) => values.map((v, i) => ({ task: `t${i}`, steps: [{ kind: 'deck', score: { score: v, readings: [v - 2, v, v + 2] } }] }))
+  const { rows, totals } = comparison(set(60, 60), set(61, 85), { sameDocuments: true })
+  assert.deepEqual(rows.map(r => r.real), [false, true])
+  assert.equal(totals[0].difference, 13)
+  assert.equal(totals[0].real, true)
+})
+
+test('rendering stops with a plain message when Calibri has no stand-in', async () => {
+  await assert.rejects(checkFonts(async () => 'DejaVu Sans'), /Calibri would be drawn in DejaVu Sans.*Install Carlito/)
+  await checkFonts(async font => (font === 'Calibri' ? 'Carlito' : 'Liberation Sans'))
+})
