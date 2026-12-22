@@ -1,4 +1,4 @@
-import type { CSSProperties, MouseEvent, ReactNode, Ref } from 'react'
+import type { MouseEvent, ReactNode, Ref } from 'react'
 import { Badge } from '../../components/data-display/Badge/Badge.tsx'
 import { WorkspaceAvatar } from '../../components/data-display/Avatar/Avatar.tsx'
 import { Icon } from '../../icons/Icon.tsx'
@@ -37,7 +37,6 @@ export interface RailProps {
   onNavigate?: (id: string, event: MouseEvent<HTMLElement>) => void
 }
 
-type WorkspaceStyle = CSSProperties & { '--ws-color': string }
 
 export function Rail({ label = 'Main', workspace, items, footer = [], current, onNavigate }: RailProps) {
   function destination(item: RailItem) {
@@ -56,14 +55,13 @@ export function Rail({ label = 'Main', workspace, items, footer = [], current, o
     )
   }
 
-  const workspaceStyle: WorkspaceStyle | undefined = workspace?.color ? { '--ws-color': workspace.color } : undefined
   return (
     <nav className="rail" aria-label={label}>
       {workspace && (
         <Tooltip label={workspace.name} side="right">
-          <button type="button" className="rail-ws" ref={workspace.ref} style={workspaceStyle}
+          <button type="button" className="rail-ws" ref={workspace.ref}
             aria-haspopup="menu" aria-expanded={workspace.expanded} onClick={workspace.onClick}>
-            <WorkspaceAvatar label={workspace.initials} />
+            <WorkspaceAvatar label={workspace.initials} color={workspace.color} />
             <Icon name="chevronDown" size={10} />
             <span className="sr-only"> Workspace menu{workspace.name && ' for ' + workspace.name}</span>
           </button>

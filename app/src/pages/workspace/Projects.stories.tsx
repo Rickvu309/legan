@@ -80,6 +80,12 @@ export const ProjectSections: Story = {
     const list = within(c.getByRole('region', { name: 'Milestones' }))
     await expect(list.getByRole('button', { name: 'Add milestone' })).toBeInTheDocument()
     await expect(list.getByText('Research and brief')).toBeVisible()
+    const probe = document.createElement('i')
+    probe.style.color = 'var(--accent-dot)'
+    canvasElement.append(probe)
+    const green = getComputedStyle(probe).color
+    probe.remove()
+    await expect(getComputedStyle(canvasElement.querySelector('.ws-diamond.is-done')!).fill, 'a done milestone reads as green').toBe(green)
     await userEvent.click(milestones)
     await expect(milestones).toHaveAttribute('aria-expanded', 'false')
     await expect(list.queryByText('Research and brief')).toBeNull()
