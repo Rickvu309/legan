@@ -9,6 +9,7 @@ import { alive } from './home.mjs'
 import { WINDOWS, endTree, killTree, launch } from './launch.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
 
+const ENDS = new Set(['question', 'failed', 'stopped'])
 const TERMINAL = new Set(['done', 'failed'])
 const BATCH = 100
 
@@ -80,7 +81,7 @@ export function createRunner({
 
   function queue(run, event) {
     run.seq += 1
-    run.pending.push({ seq: run.seq, ...event })
+    run.pending.push({ seq: run.seq, ...event, ...(ENDS.has(event.type) && run.spent) })
   }
 
   function emit(run, event) {
@@ -254,6 +255,7 @@ export function createRunner({
     lines.on('line', line => {
       for (const event of parse(line)) {
         if (TERMINAL.has(event.type)) {
+          if (!outcome && event.costUsd !== undefined) run.spent = { costUsd: event.costUsd, ...(event.type === 'done' && { finished: true }) }
           outcome ??= event
           if (outcome.type === 'done' && !questionOf(outcome.text) && run.agent === 'claude' && run.state === 'running') run.early ??= uploadEarly(run)
         }
@@ -325,7 +327,7 @@ export function createRunner({
   }
 
   function kill(run) {
-    endTree(run.child, killGraceMs)
+    endTree(run.child, killGraceMs, AGENTS[run.agent]?.stopSignal)
   }
 
   async function killOrphan(pid, command) {

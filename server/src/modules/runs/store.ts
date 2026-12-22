@@ -407,14 +407,15 @@ function apply(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>, n
       return end('done')
     }
     case 'question':
-      row.question = str(event['text'], 10_000) ?? ''
+      Object.assign(row, { question: str(event['text'], 10_000) ?? '', cost_usd: num(event['costUsd']) })
       return end('waiting_input')
     case 'failed': {
       const reason = str(event['reason'], 32)
-      Object.assign(row, { error: str(event['error'], 10_000) || 'The run failed.', reason: reason && REASON.test(reason) ? reason : null })
+      Object.assign(row, { error: str(event['error'], 10_000) || 'The run failed.', reason: reason && REASON.test(reason) ? reason : null, cost_usd: num(event['costUsd']) })
       return end('failed')
     }
     case 'stopped':
+      row.cost_usd = num(event['costUsd'])
       return end('stopped')
     default:
       return { ended: false, significant: false }
@@ -506,8 +507,8 @@ async function earlierFiles(q: Queryable, run: { accountId: AccountId; sessionId
 
 async function movedFiles(q: Queryable, row: RunRow): Promise<RunFile[]> {
   const last = await one(q, `select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 and n < (select n from runs_runs where id = $3)
-    and claimed_by is not null and agent_session_id is not null order by n desc limit 1`, [row.account_id, row.session_id, row.id])
-  if (!last || last.claimed_by === row.claimed_by) return []
+    and claimed_by is not null and (agent_session_id is not null or state in ('done', 'waiting_input')) order by n desc limit 1`, [row.account_id, row.session_id, row.id])
+  if (last?.claimed_by === row.claimed_by) return []
   return earlierFiles(q, { accountId: row.account_id, sessionId: row.session_id, before: row.id, inputs: row.inputs })
 }
 
@@ -527,7 +528,7 @@ const dropFreshPrompt = (tx: Tx, row: RunRow) => tx.query('update runs_runs set 
 async function ownCost(tx: Tx, row: RunRow): Promise<number | null> {
   if (row.cost_usd === null || !row.agent_session_id) return row.cost_usd
   const { rows } = await tx.query<{ total: number }>(
-    `select (e.data->>'costUsd')::float8 as total from runs_runs r join runs_events e on e.run_id = r.id and e.type = 'done' and jsonb_typeof(e.data->'costUsd') = 'number'
+    `select (e.data->>'costUsd')::float8 as total from runs_runs r join runs_events e on e.run_id = r.id and (e.type = 'done' or e.data->>'finished' = 'true') and jsonb_typeof(e.data->'costUsd') = 'number'
      where r.account_id = $1 and r.session_id = $2 and r.agent_session_id = $3 and r.id <> $4 order by r.n desc limit 1`,
     [row.account_id, row.session_id, row.agent_session_id, row.id],
   )
@@ -980,7 +981,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         tx.afterCommit(() => followFold(row.id, fresh.map(({ seq, type, at: _at, ...data }) => ({ seq, type, at, data }))))
       }
       if (!ended) row.lease_expires_at = new Date(now.getTime() + LEASE_MS)
-      if (ended && row.state === 'done') row.cost_usd = await ownCost(tx, row)
+      if (ended) row.cost_usd = await ownCost(tx, row)
       if (ended && row.state === 'done' && rules.keeper && row.result_files.length) row.saving_since = now
       if (ended) await settle(tx, row)
       else if (before === 'lost' || before === 'queued') {
