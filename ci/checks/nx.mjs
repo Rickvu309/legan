@@ -2,10 +2,9 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { basename, isAbsolute, join, normalize } from 'node:path'
 import { RUNTIME_MODES } from '../nx.mjs'
-import { REACHES } from '../seams.mjs'
 
-export const summary = 'Nx stays inert and safe: no daemon, no cloud, no inferred package scripts, one project registry, no cache on live targets'
-export const fix = 'keep nx.json at the settings this check names, define projects only in ci/nx/projects.json (never a project.json or a root package.json), give every target an explicit cache, inputs, outputs and a plain node ci/nx/task.mjs <dir> <command>, keep build, deploy, checks, server:test, site:build and ci:checks uncached, keep Nx out of ci/ops, site/scripts, runner/install and the server image, and keep ts-packwerk at one version in app and server.'
+export const summary = 'Nx stays inert and safe: no daemon, no cloud, no inferred package scripts, one project registry that holds every package, no cache on live targets'
+export const fix = 'keep nx.json at the settings this check names, define projects only in ci/nx/projects.json (never a project.json or a root package.json) and register every apps/, packages/ and services/ package there, tagging lane:static the ones the static lane runs, give every target an explicit cache, inputs, outputs and a plain node ci/nx/task.mjs <dir> <command>, keep build, deploy, checks, server:test, site:build and ci:checks uncached, keep Nx out of ci/ops, site/scripts, runner/install and the server image, and keep ts-packwerk at one version in app and server.'
 
 export const NX_DIR = 'ci/nx'
 export const REGISTRY = 'ci/nx/projects.json'
@@ -28,6 +27,8 @@ const TASK_COMMAND = /^node ci\/nx\/task\.mjs (\S+) (\S.*)$/
 const SHELL_SYNTAX = /[`'"$&|;<>()\\*?{}!#~]/
 const RUNTIME_COMMAND = /^node ci\/nx\.mjs (\S+)(?: (\S+))?$/
 const PINNED = /^\d+\.\d+\.\d+$/
+const TAG = /^[a-z0-9-]+:[a-z0-9-]+$/
+export const PACKAGE_ROOT = /^(apps|packages|services)\/[^/]+$/
 
 const readJson = (root, file) => JSON.parse(readFileSync(join(root, file), 'utf8'))
 const isDirectory = path => {
@@ -115,7 +116,7 @@ export function targetProblems(id, target, { root, namedInputs }) {
   return problems
 }
 
-export function registryProblems(registry, { root, namedInputs = {}, reaches = REACHES }) {
+export function registryProblems(registry, { root, namedInputs = {} }) {
   const problems = []
   if (!Number.isInteger(registry.cacheEpoch) || registry.cacheEpoch < 1) problems.push(`${REGISTRY}: cacheEpoch must be a whole number from 1; raise it to retire every cached result`)
   const projects = Array.isArray(registry.projects) ? registry.projects : []
@@ -129,26 +130,42 @@ export function registryProblems(registry, { root, namedInputs = {}, reaches = R
     if (roots.has(p.root)) problems.push(`${REGISTRY}: the root ${p.root} is used twice`)
     roots.add(p.root)
     if (!p.root || !insideRepo(p.root) || !isDirectory(join(root, p.root))) problems.push(`${REGISTRY} ${p.name}: root ${p.root} is not a folder in the repo`)
+    if (!p.targets || typeof p.targets !== 'object' || Array.isArray(p.targets)) problems.push(`${REGISTRY} ${p.name}: targets must be an object, {} when it has none`)
+    problems.push(...tagProblems(p))
   }
   for (const p of projects) {
     for (const dep of p.implicitDependencies ?? []) {
       if (dep === p.name) problems.push(`${REGISTRY} ${p.name}: depends on itself`)
       else if (!names.has(dep)) problems.push(`${REGISTRY} ${p.name}: depends on ${dep}, which is no project`)
     }
-    for (const [target, spec] of Object.entries(p.targets ?? {})) problems.push(...targetProblems(`${p.name}:${target}`, spec, { root, namedInputs }))
+    if (p.targets && typeof p.targets === 'object' && !Array.isArray(p.targets)) {
+      for (const [target, spec] of Object.entries(p.targets)) problems.push(...targetProblems(`${p.name}:${target}`, spec, { root, namedInputs }))
+    }
   }
   const cycle = dependencyCycle(projects)
   if (cycle) problems.push(`${REGISTRY}: implicitDependencies loop: ${cycle.join(' -> ')}`)
-  const byRoot = new Map(projects.map(p => [p.root, p]))
-  for (const [folder, reached] of Object.entries(reaches)) {
-    const from = byRoot.get(folder)
-    if (!from) continue
-    for (const to of reached) {
-      const into = byRoot.get(to)
-      if (into && !(from.implicitDependencies ?? []).includes(into.name)) problems.push(`${REGISTRY} ${from.name}: ${folder}/ may import ${to}/ (REACHES in ci/seams.mjs), so implicitDependencies must list ${into.name}`)
-    }
+  return problems
+}
+
+export function tagProblems(project) {
+  const where = `${REGISTRY} ${project.name}`
+  if (project.tags === undefined) return []
+  if (!Array.isArray(project.tags)) return [`${where}: tags must be a list`]
+  const problems = project.tags.filter(tag => typeof tag !== 'string' || !TAG.test(tag)).map(tag => `${where}: tag ${JSON.stringify(tag)} must be kind:value in lowercase letters, digits and dashes, such as lane:static`)
+  if (project.tags.includes('lane:static')) {
+    if (!PACKAGE_ROOT.test(project.root ?? '')) problems.push(`${where}: only a package under apps/, packages/ or services/ may be tagged lane:static; ${project.root} has its own lane`)
+    if (!Object.values(project.targets ?? {}).some(target => target.cache === true)) problems.push(`${where}: tagged lane:static but has no cached target, so the static lane would run nothing for it`)
   }
   return problems
+}
+
+export function unregisteredProblems(files, registry) {
+  const roots = new Set((registry.projects ?? []).map(p => p.root))
+  return files
+    .filter(file => basename(file) === 'package.json' && PACKAGE_ROOT.test(file.slice(0, -'/package.json'.length)))
+    .map(file => file.slice(0, -'/package.json'.length))
+    .filter(dir => !roots.has(dir))
+    .map(dir => `${dir}/package.json is a package with no project in ${REGISTRY}; register ${dir} there with its tags, implicitDependencies and targets, so lanes, boundaries and the cache see it`)
 }
 
 export function packwerkProblems(app, server) {
@@ -227,6 +244,7 @@ export function check({ root }) {
     ...nxJsonProblems(nx),
     ...Object.entries(namedInputs).flatMap(([name, inputs]) => (Array.isArray(inputs) ? inputs : []).flatMap(input => runtimeProblems(input, `nx.json namedInputs.${name}`, root))),
     ...registryProblems(registry, { root, namedInputs }),
+    ...unregisteredProblems(files, registry),
     ...layoutProblems(files, root),
     ...toolsProblems(root),
     ...packwerkProblems(pkg('app/package.json'), pkg('server/package.json')),

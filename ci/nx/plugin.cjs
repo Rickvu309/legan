@@ -16,8 +16,8 @@ const toProject = project => ({
   name: project.name,
   root: project.root,
   implicitDependencies: project.implicitDependencies,
-  tags: [],
-  targets: Object.fromEntries(Object.entries(project.targets).map(([name, spec]) => [name, toTarget(spec)])),
+  tags: project.tags ?? [],
+  targets: Object.fromEntries(Object.entries(project.targets ?? {}).map(([name, spec]) => [name, toTarget(spec)])),
 })
 
 const toResult = ({ task, status, code, terminalOutput }) => ({

@@ -8,7 +8,9 @@ import { delimiter, dirname, join, resolve } from 'node:path'
 import { Readable } from 'node:stream'
 import { pathToFileURL } from 'node:url'
 import test from 'node:test'
-import { NEVER_CACHED_IDS } from './checks/nx.mjs'
+import { NEVER_CACHED_IDS, tagProblems, unregisteredProblems } from './checks/nx.mjs'
+import { lanes as testLanes, packageDirs } from './checks/lanes.mjs'
+import { findSeams } from './seams.mjs'
 import { CACHE_HIT_STATUSES, INSTALL_LOCK, INSTALLATION, LOCK_STAMP, MODES, REFUSED_COMMANDS, REMOTE_CACHE_ENV, RUNTIME_MODES, STRIPPED_ENV, TELEMETRY, batchPlan, ensureNx, installedFingerprint, isCacheHit, lockfileHash, nxEnv, packwerkVersion, planBatches, recordTelemetry, refusal, runNx, runNxBatch, staleLock, taskOutcomes, utcDate, withInstallLock } from './nx.mjs'
 import { closedEnv, exitCodeOf, PASSED_ENV, taskDirectory } from './nx/task.mjs'
 import { PACKWERK_BINARIES, packwerkBinary } from './nx/boundaries.mjs'
@@ -58,7 +60,12 @@ const PR4_FILES = [
   ...['nx', 'run', 'changes', 'seams', 'checks/lanes'].map(stem => `ci/${stem}.mjs`),
   ...['nx', 'changes', 'checks/lanes', 'checks/nx'].map(stem => `ci/${stem}.test.mjs`),
 ]
-const PR_FILES = [...PR1_FILES, ...PR2_FILES, ...PR3_FILES, ...PR4_FILES]
+const PR5_FILES = [
+  ...['projects.json', 'plugin.cjs'].map(file => `ci/nx/${file}`),
+  ...['run', 'changes', 'seams', 'checks/nx', 'checks/seams'].map(stem => `ci/${stem}.mjs`),
+  ...['nx', 'changes', 'seams', 'checks/nx'].map(stem => `ci/${stem}.test.mjs`),
+]
+const PR_FILES = [...PR1_FILES, ...PR2_FILES, ...PR3_FILES, ...PR4_FILES, ...PR5_FILES]
 const PRODUCT_FILES = [
   ...['app', 'server', 'site', '.railway'].flatMap(dir => [`${dir}/package.json`, `${dir}/bun.lock`]),
   ...['Dockerfile', '.dockerignore'].map(file => `server/${file}`),
@@ -227,6 +234,8 @@ test('the plugin builds every registry project at its root, caching exactly the 
   assert.equal(file, 'ci/nx/projects.json')
   assert.deepEqual(Object.values(projects).map(p => p.name).sort(), EXPECTED_PROJECTS)
   assert.equal(projects['.railway'].name, 'railway')
+  for (const spec of registry.projects) assert.deepEqual(projects[spec.root].tags, spec.tags ?? [], `${spec.name} carries its registry tags`)
+  assert.deepEqual(Object.values(projects).filter(p => p.tags.includes('lane:static')).map(p => p.name), ['nx-cache'])
   for (const project of Object.values(projects)) {
     for (const [name, target] of Object.entries(project.targets)) {
       assert.equal(target.executor, 'nx:run-commands', `${project.name}:${name}`)
@@ -290,6 +299,7 @@ test('live: Nx 24 sees exactly the 9 registry projects, infers no package script
   for (const spec of registry.projects) {
     const project = graph.nodes[spec.name].data
     assert.equal(project.root, spec.root, spec.name)
+    assert.deepEqual(project.tags, spec.tags ?? [], spec.name)
     assert.deepEqual(Object.keys(project.targets).sort(), Object.keys(spec.targets).sort(), `${spec.name} has a target its registry entry does not, so Nx inferred it`)
     for (const [name, target] of Object.entries(project.targets)) assert.equal(target.cache, CACHED_IDS.includes(`${spec.name}:${name}`), `${spec.name}:${name}`)
     assert.deepEqual(graph.dependencies[spec.name].map(d => d.target).sort(), [...spec.implicitDependencies].sort(), `${spec.name} depends on exactly its registry entry`)
@@ -310,7 +320,7 @@ test('live: Nx 24 sees exactly the 9 registry projects, infers no package script
   assert.ok(readdirSync(join(isolatedDir, 'workspace-data')).some(f => f.endsWith('.db')), 'Nx kept its database in the isolated folder, not in ~/.nx')
 })
 
-test('the PR 1 to PR 4 diffs deploy nothing: neither the site nor the backend, and no runner, product manifest or lockfile changes', t => {
+test('the PR 1 to PR 5 diffs deploy nothing: neither the site nor the backend, and no runner, product manifest or lockfile changes', t => {
   for (const file of PR_FILES) {
     assert.ok(!PRODUCT_FILES.includes(file), file)
     assert.ok(!['app/', 'server/', 'site/', 'runner/', '.railway/', 'shared/', 'cli/'].some(dir => file.startsWith(dir)), file)
@@ -341,6 +351,51 @@ test('the PR 1 to PR 4 diffs deploy nothing: neither the site nor the backend, a
     assert.equal(parts[part].runnerChanged, false, part)
   }
   assert.deepEqual(parts.backend.judged.runtime, [])
+})
+
+test('onboarding: a packages/demo project registered with lane:static and a cached test is picked up by changes, test lanes, seams and ci/run.mjs static, with no edit to run.mjs, changes.mjs, seams.mjs or ci.yml', { timeout: 120_000 }, async t => {
+  const dir = scratch(t)
+  const RUN_FILES = ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'shaky.mjs', 'seams.mjs', 'nx/task.mjs']
+  for (const file of RUN_FILES) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
+  for (const folder of ['remote', 'proof']) cpSync(join(import.meta.dirname, folder), join(dir, 'ci', folder), { recursive: true })
+  for (const file of ['heavy-slot.mjs', 'retry-once.mjs']) cpSync(join(root, 'app/scripts', file), join(dir, 'app/scripts', file))
+  symlinkSync(join(root, 'app/node_modules'), join(dir, 'app/node_modules'))
+  write(dir, '.github/workflows/ci.yml', readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8'))
+  const demo = {
+    name: 'demo',
+    root: 'packages/demo',
+    tags: ['lane:static'],
+    implicitDependencies: [],
+    targets: { test: { command: 'node ci/nx/task.mjs packages/demo node --test src/demo.test.mjs', cache: true, inputs: ['toolchain', '{workspaceRoot}/packages/demo/**/*'], outputs: [] } },
+  }
+  const registered = { ...registry, projects: [...registry.projects, demo] }
+  write(dir, 'ci/nx/projects.json', JSON.stringify(registered, null, 2) + '\n')
+  write(dir, 'packages/demo/package.json', JSON.stringify({ name: 'demo', private: true, type: 'module', scripts: { test: "node --test 'src/*.test.mjs'" } }) + '\n')
+  write(dir, 'packages/demo/src/demo.mjs', 'export const demo = 1\n')
+  write(dir, 'packages/demo/src/demo.test.mjs', "import { writeFileSync } from 'node:fs'\nimport test from 'node:test'\nimport { demo } from './demo.mjs'\ntest('demo', () => writeFileSync(new URL('../ran', import.meta.url), String(demo)))\n")
+  write(dir, 'ci/peek.mjs', "import { demo } from '../packages/demo/src/demo.mjs'\nexport const peek = demo\n")
+  for (const file of [...RUN_FILES.map(f => `ci/${f}`), '.github/workflows/ci.yml']) assert.equal(readFileSync(join(dir, file), 'utf8'), readFileSync(join(root, file), 'utf8'), `${file} is the repo's own, unedited`)
+
+  const { changes: scratchChanges } = await import(pathToFileURL(join(dir, 'ci/changes.mjs')))
+  const { changes: repoChanges } = await import('./changes.mjs')
+  assert.match(repoChanges(['packages/demo/src/demo.mjs']).reason, /matches no row/, 'without the registry entry the repo runs everything for it')
+  assert.deepEqual(scratchChanges(['packages/demo/src/demo.mjs']), { lanes: ['static'], stories: null, reason: null })
+  for (const path of ['packages/demo/src/demo.test.mjs', 'packages/demo/package.json', 'packages/demo/bun.lock']) assert.deepEqual(scratchChanges([path]), { lanes: ['static', 'nx-audit'], stories: null, reason: null }, path)
+
+  const files = ['ci/peek.mjs', 'packages/demo/package.json', 'packages/demo/src/demo.mjs', 'packages/demo/src/demo.test.mjs']
+  assert.deepEqual(testLanes(dir, packageDirs(files)).find(lane => lane.name === 'packages/demo/package.json test')?.globs, ['packages/demo/src/*.test.mjs'])
+  assert.deepEqual(findSeams({ root: dir, files }).map(f => `${f.file}:${f.line} ${f.rule}`), ['ci/peek.mjs:1 part'], 'ci does not list demo, so it may not import it')
+  const ciReaches = { ...registered, projects: registered.projects.map(p => p.name === 'ci' ? { ...p, implicitDependencies: [...p.implicitDependencies, 'demo'] } : p) }
+  assert.deepEqual(findSeams({ root: dir, files, projects: ciReaches.projects }), [])
+  assert.deepEqual(tagProblems(demo), [])
+  assert.deepEqual(unregisteredProblems(files, registered), [])
+  assert.equal(unregisteredProblems(files, registry).length, 1, 'the nx check fails until the package is registered')
+
+  const summary = join(dir, 'summary.md')
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_') && !name.startsWith('NX_') && !['CI', 'GITHUB_WORKFLOW'].includes(name)))
+  const ran = spawnSync(process.execPath, [join(dir, 'ci/run.mjs'), 'static'], { cwd: dir, encoding: 'utf8', env: { ...env, GITHUB_STEP_SUMMARY: summary, LEGAN_CI_TESTS: JSON.stringify({ tests: [], why: [] }) } })
+  assert.match(readFileSync(summary, 'utf8'), /^\| `static \/ demo:test` \| pass \| /m, ran.stdout + ran.stderr)
+  assert.equal(readFileSync(join(dir, 'packages/demo/ran'), 'utf8'), '1', 'the static lane ran the demo test through the registry command')
 })
 
 test('ci:boundaries runs the ts-packwerk of app when app is installed, else the one of server, from one registry command', t => {

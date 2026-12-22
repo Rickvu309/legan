@@ -275,6 +275,11 @@ const inApp = (name, cmd) => ({ name, cmd, cwd: app })
 const atRoot = (name, cmd) => ({ name, cmd, cwd: root })
 const testsIn = (dir, step) => ({ ...step, tests: dir })
 const cached = (id, step) => ({ ...step, nx: id })
+const REGISTRY = join(root, 'ci/nx/projects.json')
+const tagged = tag => existsSync(REGISTRY) ? JSON.parse(readFileSync(REGISTRY, 'utf8')).projects.filter(p => (p.tags ?? []).includes(tag)) : []
+const taggedSteps = tag => tagged(tag).flatMap(p => Object.entries(p.targets ?? {})
+  .filter(([, spec]) => spec.cache === true)
+  .map(([target, spec]) => cached(`${p.name}:${target}`, atRoot(`${p.name}:${target}`, spec.command))))
 const serverStatic = [
   cached('server:typecheck', atRoot('server:typecheck', 'bun --cwd server run --silent typecheck')),
   cached('server:lint', atRoot('server:lint', 'bun --cwd server run --silent lint')),
@@ -291,7 +296,7 @@ const STEPS = {
     cached('app:lint', inApp('lint', 'bun run --silent lint')),
     cached('app:typecheck', inApp('typecheck', 'bun run --silent typecheck')),
     cached('app:test-contracts', inApp('test:contracts', 'bun run --silent test:contracts')),
-    cached('nx-cache:test', atRoot('nx-cache:test', 'bun --cwd services/nx-cache run test')),
+    ...taggedSteps('lane:static'),
     ...(ciTests.tests === 'all' || ciTests.tests.length ? [atRoot('ci:tests', `node --test ${ciTests.tests === 'all' ? TEST_GLOBS.join(' ') : ciTests.tests.join(' ')}`)] : []),
   ],
   ui: only
@@ -394,7 +399,10 @@ async function runCached(steps, { stepEnv = env, live = Boolean(fresh) } = {}) {
   let error = null
   try {
     nx ??= await import('./nx.mjs')
-    tasks = await nx.runNxBatch(root, claimed.map(step => step.nx), { fresh: live, env: { ...stepEnv, ...remoteCache } })
+    const batches = nx.planBatches(nx.readRegistry(root), claimed.map(step => step.nx))
+    for (const batch of batches) {
+      tasks.push(...await nx.runNxBatch(root, batch, { fresh: live, env: { ...stepEnv, ...remoteCache } }))
+    }
   } catch (e) {
     error = e
   }
