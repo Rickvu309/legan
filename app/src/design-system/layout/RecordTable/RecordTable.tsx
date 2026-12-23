@@ -19,9 +19,9 @@ export { CellText, RECORD_ROW_HEIGHT }
 export type { CellTextProps, RecordTableColumn, RecordTableLayout, RecordTableMove }
 export type { RecordTableMenu } from './record/columns.ts'
 
-export interface RecordTableProps<T extends object> extends Omit<DataTableProps<T>, 'columns' | 'onSort' | 'stackOnNarrow'> {
+export interface RecordTableProps<T extends object> extends Omit<DataTableProps<T>, 'columns' | 'stackOnNarrow'> {
   columns: RecordTableColumn<T>[]
-  onSort?: (sort: DataTableSort | null) => void
+  onSortClear?: () => void
   layout?: RecordTableLayout
   onLayoutChange?: (layout: RecordTableLayout) => void
   fill?: boolean
@@ -46,7 +46,7 @@ const NO_ROWS: never[] = []
 const NO_LAYOUT: RecordTableLayout = {}
 
 export function RecordTable<T extends object>({
-  label, columns, rows = NO_ROWS, groups, rowKey = 'id', sort, onSort, onRowClick, rowActions, selectedIds, empty = 'No results', className = '', minWidth, showActions = true,
+  label, columns, rows = NO_ROWS, groups, rowKey = 'id', sort, onSort, onSortClear, onRowClick, rowActions, selectedIds, empty = 'No results', className = '', minWidth, showActions = true,
   layout = NO_LAYOUT, onLayoutChange, fill = false, onSelect, openId, depth, footer, onRowMove, canRowMove,
 }: RecordTableProps<T>) {
   const root = useRef<HTMLDivElement>(null)
@@ -198,7 +198,7 @@ export function RecordTable<T extends object>({
       <div ref={scroller} className="rt-scroll" onScroll={onScroll}>
         <div ref={table} role="table" aria-label={label} aria-rowcount={placedRows.ariaCount} className="rt-table" style={style} onKeyDown={rowKeys} onPointerDown={press}>
           <RecordHead columns={columns} placed={placed} table={table} scroller={scroller} tableWidth={tableWidth} actions={actions} layout={layout} onLayoutChange={onLayoutChange}
-            sort={sort} onSort={onSort} touch={touch} onNews={setNews} onLeaveDown={() => { if (stop != null) focusRow(stop) }}
+            sort={sort} onSort={onSort} onSortClear={onSortClear} touch={touch} onNews={setNews} onLeaveDown={() => { if (stop != null) focusRow(stop) }}
             picked={onSelect && list.length ? { all: chosen === list.length, some: chosen > 0, onAll: () => choose(new Set(chosen === list.length ? [] : list.map(item => item.key))) } : null} />
           {sections.length === 0 && <div role="rowgroup"><div role="row" aria-rowindex={2} className="rt-empty"><div role="cell">{empty}</div></div></div>}
           <RecordRows placed={placedRows} scroller={scroller} fill={fill} rowHeight={rowHeight} reveal={reveal} onDrawn={settleFocus} columns={placed} handlers={handlers}
