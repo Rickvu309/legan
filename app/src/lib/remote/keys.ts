@@ -73,6 +73,13 @@ export const SYNCED: SyncedKinds = {
   guidanceNotes: 'records',
   workDeliveries: 'records',
   agentAccounts: 'records',
+  factoryPhases: 'records',
+  factoryComments: 'records',
+  factorySuggestions: 'records',
+  testCases: 'records',
+  testRuns: 'records',
+  feedback: 'records',
+  feedbackThemes: 'records',
 }
 
 export type Mirror<K extends keyof SyncedValues> = { collection: string; id: string; fields: readonly (keyof SyncedValues[K] & string)[] }
