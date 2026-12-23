@@ -1,5 +1,6 @@
 .fac-set.setlist-page { box-sizing: border-box; width: 720px; padding: var(--space-12) 0; }
 .fac-set :is(.setlist-desc, .setlist-page-desc) { overflow-wrap: anywhere; }
+.fac-set .setlist-page-title { font-weight: var(--weight-semibold); }
 .fac-set .fac-set-wrap { min-width: 0; overflow-wrap: anywhere; }
 .fac-set .setlist-label { line-height: 18px; }
 .fac-set .setlist-control { flex-shrink: 1; max-width: 50%; text-align: end; }

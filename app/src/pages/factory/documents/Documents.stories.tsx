@@ -82,6 +82,29 @@ export const AddInside: Story = {
   },
 }
 
+export const Upload: Story = {
+  ...page('/factory/invoices/documents'),
+  name: 'A file added here belongs to the project, and a wrong kind says so',
+  play: async ({ canvasElement }) => {
+    const c = await main(canvasElement)
+    await userEvent.upload(await c.findByLabelText('Upload files'), [new File(['name,price'], 'prices.csv', { type: 'text/csv' }), new File(['x'], 'setup.exe')], { applyAccept: false })
+    await waitFor(() => expect(c.getByRole('alert')).toHaveTextContent('setup.exeThis file type isn’t supported'))
+    await waitFor(() => expect(getState().projects.find(one => one.id === 'invoices')?.files?.some(one => one.name === 'prices.csv')).toBe(true), { timeout: 4000 })
+  },
+}
+
+export const OneBar: Story = {
+  ...page(LIST + '/q1-brief'),
+  name: 'Agent sits in the first bar, as on every Factory page',
+  play: async ({ canvasElement }) => {
+    const c = await main(canvasElement)
+    const agent = await c.findByRole('button', { name: 'Agent' })
+    await expect(agent.closest('.panel-head')).not.toBeNull()
+    await userEvent.click(c.getByRole('button', { name: 'Share' }))
+    await waitFor(() => expect(screen.getByRole('dialog', { name: /Share/ })).toBeVisible())
+  },
+}
+
 export const Empty: Story = {
   ...page(LIST, { setup: () => update(s => ({ documents: [], projects: s.projects.map(one => ({ ...one, resources: [], files: [] })) })) }),
   play: async ({ canvasElement }) => { await expect(await within(canvasElement).findByText('No documents yet')).toBeVisible() },

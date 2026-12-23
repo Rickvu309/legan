@@ -57,7 +57,10 @@ type PromptExtras = {
   clear: () => void
 }
 
+type ProjectFiles = { upload: (project: string, files: Iterable<File>) => void; dismiss: (id: string) => void; resume: () => void }
+
 type Actions = {
+  projectFiles: ProjectFiles | null
   newIssue: ((options?: NewIssueOptions) => void) | null
   newProject: ((options?: { team?: string; initiative?: string; onCreated?: (id: string) => void }) => void) | null
   newDocument: (() => void) | null
@@ -79,7 +82,7 @@ type Actions = {
   FeedingChannels: ComponentType<{ teamId: string; children: (channels: unknown) => ReactNode }> | null
   ModelChip: ComponentType<Record<string, unknown>> | null
   modelChoice: ((computer: ThisComputer | undefined, listed: Computer[] | undefined, pick: unknown) => unknown) | null
-  PromptExtras: ComponentType<{ draft: string; children: (extras: PromptExtras) => ReactNode }> | null
+  PromptExtras: ComponentType<{ draft: string; project: string; children: (extras: PromptExtras) => ReactNode }> | null
   BuildSends: ComponentType<{ issueId: string }> | null
   SessionBody: ComponentType<{ session: AgentSession; skipFirstPrompt?: boolean; hideEnding?: boolean; onReply?: () => void }> | null
   IssueForm?: ComponentType<Record<string, unknown>> | null
@@ -89,6 +92,7 @@ type Actions = {
 }
 
 export const actions: Actions = {
+  projectFiles: null,
   newIssue: null,
   newProject: null,
   newDocument: null,

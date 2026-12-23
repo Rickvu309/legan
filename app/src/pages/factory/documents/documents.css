@@ -19,3 +19,17 @@
 @media (max-width: 480px) {
   .fac-doc-new { display: none; }
 }
+
+.fac-doc-list { min-height: 100%; }
+.fac-doc-list[data-over] { background: var(--accent-tint); }
+.fac-doc-drop { display: flex; align-items: center; gap: var(--space-3); margin: var(--space-5) clamp(var(--space-3), 4cqi, var(--space-5)); padding: var(--space-4); border: 1px dashed var(--field); border-radius: var(--r-card); font-size: var(--text-sm); color: var(--muted); }
+.fac-doc-drop > .ico, .fac-doc-drop > .btn { flex: none; }
+.fac-doc-drop p { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; text-wrap: pretty; }
+.fac-doc-upload { display: flex; align-items: center; gap: var(--space-2); min-height: 40px; padding-inline: var(--space-5); font-size: var(--text-sm); }
+.fac-doc-upload-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); color: var(--heading); }
+.fac-doc-upload-note { flex: 1 1 auto; color: var(--muted); }
+.fac-doc-upload-note.is-error { color: var(--error-text); }
+@media (max-width: 480px) {
+  .fac-doc-drop { flex-wrap: wrap; }
+  .fac-doc-drop p { flex-basis: calc(100% - 40px); }
+}

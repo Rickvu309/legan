@@ -150,3 +150,5 @@
 [data-fit~=tight] .dk-save-controls { margin-inline-end: 0; }
 [data-fit~=tight] .dk-save-controls .btn.secondary { margin: 0; }
 .ws-doc-format { position: sticky; top: 0; z-index: var(--z-sticky); background: var(--panel); }
+.ws-doc-onebar.ds-tools { flex: 1 1 240px; flex-wrap: nowrap; min-width: 0; min-height: 0; padding: 0; }
+.ws-doc-onebar .dk-save-state { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

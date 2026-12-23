@@ -100,7 +100,7 @@ function Ask({ project, facts }: { project: string; facts: HomeFacts }) {
   if (!PromptExtras) return null
   return (
     <div className="fac-ask" ref={box}>
-      <PromptExtras draft={draft}>{({ tools, attachments, uploading, sent, clear }) => (
+      <PromptExtras draft={draft} project={project}>{({ tools, attachments, uploading, sent, clear }) => (
         <Composer label="Ask Legan about this project" placeholder="Describe a change, or ask about this project" rows={2} value={text} onChange={setText} enterSends submitLabel="Start chat"
           submitting={uploading} attachments={attachments} footerRight={tools}
           onSubmit={() => {

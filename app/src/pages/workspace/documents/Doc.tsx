@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
 import type { Block, DeletedDocument, Doc } from '../../../../../shared/index.ts'
 import { ActionMenu, copyWithToast, Button, EmptyState, Icon, IconButton, toast, useHotkey, usePopover, Panel, Crumbs, WorkspaceAvatar } from '../../../design-system/index.ts'
 import { getRoute, navigate, onRoute } from '../../../lib/router.ts'
@@ -158,6 +158,7 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
   }
   const [comparing, setComparing] = useState<string | null>(null)
   const actionItems = useDocumentActions(() => ({ doc: getState().documents.find(d => d.id === idRef.current), anchor: more.current }), undefined, {
+    ...(home && id && !isDeck(doc) && { address: pathOf(id) }),
     comparing,
     flush,
     place: changes => ensureAndPatch(changes),
@@ -219,11 +220,15 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
     return [{ id: 'outline', label: 'Outline', icon: 'edBullets', submenu, submenuWidth: 264, submenuSearch: submenu.length > 10 }, { separator: true }]
   }
 
+  const oneBar = !!home && !!doc && !deck
+  const shareMenu = share.open && doc && <SharePopover id={id!} anchor={share.anchor} onClose={share.close} />
   const titleNode = (
     <Crumbs items={crumbs} after={
       <span className="ws-crumb-acts">
         <IconButton icon="star" label={doc?.starred ? 'Remove from favorites' : 'Favorite document'} keys="⌥ F" pressed={!!doc?.starred} disabled={!doc} onClick={() => patch('documents', id!, { starred: !doc!.starred })} />
         <ActionMenu ref={more} label="Document options" size="md" align="start" width={224} items={() => [...outlineItems(), ...moreItems]} />
+        {oneBar && !readOnly && <IconButton ref={share.ref as RefObject<HTMLButtonElement | null>} icon="building" label="Share" aria-haspopup="dialog" aria-expanded={share.open} onClick={share.toggle} />}
+        {oneBar && shareMenu}
         {actionItems.reminder}
       </span>
     } />
@@ -231,7 +236,7 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
   const actionsRight = (
     <>
       {doc && !readOnly && <Button ref={share.ref} kind="ghost" icon="building" className="ws-share-btn" aria-haspopup="dialog" aria-expanded={share.open} onClick={share.toggle}>Share</Button>}
-      {share.open && doc && <SharePopover id={id!} anchor={share.anchor} onClose={share.close} />}
+      {shareMenu}
       <IconButton icon="link" label="Copy link" disabled={!doc} onClick={() => copyWithToast(docUrl(id!), 'Link copied')} />
       {available('members') && <IconButton icon="bell" label={doc?.unsubscribed ? 'Subscribe to notifications' : 'Unsubscribe from notifications'} disabled={!doc}
         onClick={() => { patch('documents', id!, { unsubscribed: !doc!.unsubscribed }); toast(doc!.unsubscribed ? 'Subscribed' : 'Unsubscribed') }} />}
@@ -249,7 +254,7 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
     <DocumentSurface ref={surface} id={id} view={view} onViewChange={setView} history={!!history} onHistoryChange={setHistory}
       onAskLegan={askLegan} onAskAbout={actions.askLegan ? askAbout : undefined} onOpenPage={open} home={home} controls={formatBar && setBar} onComparing={setComparing} newDocument={newDocument}>
       {({ toolbar, body, bodyClassName }) => (
-        <Panel className="ws-doc-panel" title={titleNode} actions={actionsRight} toolbar={toolbar} bodyClassName={bodyClassName}>{formatBar && !deck && !readOnly && !history && view !== 'layout' && <div className="ws-doc-format">{formatBar(bar)}</div>}{keptNote}{body}</Panel>
+        <Panel className="ws-doc-panel" title={titleNode} actions={oneBar ? <div className="ds-tools ws-doc-onebar">{toolbar}</div> : actionsRight} toolbar={oneBar ? null : toolbar} bodyClassName={bodyClassName}>{formatBar && !deck && !readOnly && !history && view !== 'layout' && <div className="ws-doc-format">{formatBar(bar)}</div>}{keptNote}{body}</Panel>
       )}
     </DocumentSurface>
   )

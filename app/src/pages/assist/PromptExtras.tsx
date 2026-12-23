@@ -15,11 +15,11 @@ type Extras = {
 
 const idsIn = (kept: string): string[] => kept.split(' ').filter(Boolean)
 
-export function PromptExtras({ draft, children }: { draft: string; children: (extras: Extras) => ReactNode }) {
+export function PromptExtras({ draft, project, children }: { draft: string; project: string; children: (extras: Extras) => ReactNode }) {
   const [kept, keep] = useDraft(`${draft}:sources`)
   const uploads = useKeptUploads(draft)
   const ids = idsIn(kept)
-  const { tools, chips } = useSources(ids, next => keep(next.join(' ')), { onFiles: available('localRunner') ? undefined : uploads.add })
+  const { tools, chips } = useSources(ids, next => keep(next.join(' ')), { onFiles: available('localRunner') ? undefined : uploads.add, project })
   return children({
     tools,
     attachments: <WorkFiles files={uploads.files} onRemove={uploads.remove}>{chips || undefined}</WorkFiles>,
