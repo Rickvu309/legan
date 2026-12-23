@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import type { Block } from '../../../../../shared/index.ts'
 import {
-  Button, Callout, Crumbs, EmptyState, Icon, IconButton, Menu, Panel, PropertyList, Textarea, copyWithToast, toast, useHotkey, usePopover,
+  Button, Callout, Crumbs, EmptyState, IconButton, Menu, Panel, PropertyList, Textarea, copyWithToast, toast, useHotkey, usePopover,
 } from '../../../design-system/index.ts'
 import { pageLink } from '../../../lib/pageLink.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
