@@ -60,7 +60,7 @@ export function RecordTable<T extends object>({
   const { range, reveal } = useRowWindow(scroller, fill, list.length, placedRows.headed)
   const interactive = !!(onRowClick || rowActions || onSelect)
   const actions = !!rowActions && showActions
-  const tracks = tracksOf(placed, actions)
+  const tracks = tracksOf(placed, tableWidth, actions)
   const stop = active != null && at.has(active) ? active : openId != null && at.has(openId) ? openId : list[0]?.key ?? null
   const chosen = list.filter(item => selected.has(item.key)).length
 

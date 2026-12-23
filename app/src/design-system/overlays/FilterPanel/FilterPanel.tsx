@@ -72,6 +72,7 @@ interface OptionGroup {
 const TITLE = 'Display and filters'
 const SEARCH_FROM = 9
 const PER_ROW = 5
+const LONG_LIST = 60
 const GAP = 4
 const EDGE = 8
 const LEAST_ROOM = 320
@@ -204,11 +205,11 @@ interface OptionButtonProps {
 }
 
 function OptionButton({ item, option, many, on, tabStop, next, parent, onPick }: OptionButtonProps) {
-  const count = option.count
+  const count = option.count?.toLocaleString('en')
   return (
     <button type="button" role={many ? 'checkbox' : 'radio'} aria-checked={on} className="fpanel-item fpanel-option" data-item={item} data-next={next || undefined}
       tabIndex={tabStop ? 0 : -1} aria-label={(parent ? parent + ': ' : '') + option.label + (count == null ? '' : ', ' + count)}
-      onClick={event => { event.currentTarget.focus({ preventScroll: true }); onPick() }}>
+      onClick={event => { if (event.detail) event.currentTarget.focus({ preventScroll: true }); onPick() }}>
       <span className="fpanel-slot">
         <span className={many ? 'fpanel-box' : 'fpanel-check'} data-on={on || undefined}>{on && <Icon name="check" size={many ? 11 : 14} />}</span>
       </span>
@@ -377,7 +378,7 @@ export function FilterPanel({ anchor, onClose, view, display = [], filters = [],
         <div ref={body} className="fpanel-body scroll-fade">
           <div key={levelId ?? 'top'} {...move}>
             {level ? options.length > 0 && (
-              <div role={isChecks(level) ? 'group' : 'radiogroup'} aria-label={level.label} className="fpanel-list">
+              <div role={isChecks(level) ? 'group' : 'radiogroup'} aria-label={level.label} className="fpanel-list" data-long={options.length > LONG_LIST || undefined}>
                 {options.map(option => optionButton(level, option))}
               </div>
             ) : searching ? (

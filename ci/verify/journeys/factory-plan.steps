@@ -228,7 +228,11 @@ note 1.5: a double press on Create makes one record
 go /projects
 drawn
 click cell Stock room
-click tab Requirements
+click tab Factory
+url /factory/
+drawn
+click link Requirements
+drawn
 click button New requirement
 fill textbox Requirement title = Pressed twice
 slow 800

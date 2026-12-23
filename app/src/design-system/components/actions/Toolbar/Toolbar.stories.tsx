@@ -142,7 +142,7 @@ export const Folding: Story = {
 }
 
 export const FoldedMenuWithTable: Story = {
-  render: () => <Sheet width={400}><Formatting /></Sheet>,
+  render: () => <Sheet width={270}><Formatting /></Sheet>,
   play: async () => {
     shown('More tools')!.focus()
     await userEvent.keyboard('{Enter}')
@@ -181,7 +181,7 @@ export const Keyboard: Story = {
     await userEvent.keyboard('{ArrowDown}')
     await waitFor(() => expect(screen.getByRole('menuitemradio', { name: 'Heading 2' })).toBeVisible())
     await userEvent.keyboard('{ArrowDown}{Enter}')
-    await waitFor(() => expect(shown('Text style: Heading 3')).toHaveFocus())
+    await waitFor(() => expect(shown('Text style: Text')).toHaveFocus())
 
     shown('Checklist')!.focus()
     await resize(480)
@@ -262,7 +262,7 @@ const Lists = () => <ToolbarGroup label="Lists"><ListTools /></ToolbarGroup>
 
 export const WrappedControls: Story = {
   render: () => (
-    <Sheet width={150}>
+    <Sheet width={130}>
       <Toolbar label="Comment formatting">
         <ToolbarGroup label="Text" keep><ToolbarButton icon="bold" label="Bold" /><ToolbarButton icon="italic" label="Italic" /></ToolbarGroup>
         <Lists />

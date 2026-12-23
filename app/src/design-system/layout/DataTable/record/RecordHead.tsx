@@ -4,9 +4,13 @@ import { ActionMenu } from '../../../overlays/ActionMenu/ActionMenu.tsx'
 import type { MenuItem } from '../../../overlays/Menu/Menu.tsx'
 import { Checkbox } from '../../../components/forms/Checkbox/Checkbox.tsx'
 import { clampSize, sizeFromKey } from '../../../hooks/useStoredSize.ts'
+import { registerIcons } from '../../../icons/Icon.tsx'
 import { SortButton, type DataTableSort } from '../DataTable.tsx'
 import { OWN_WIDTHS_FROM, WIDEST, moveColumn, orderColumns, tracksOf, type ColumnSpot, type PlacedColumn, type RecordTableColumn, type RecordTableLayout } from './columns.ts'
-import './icons.ts'
+import { useLatest } from './rows.ts'
+import { recordIcons } from './record-icons.ts'
+
+registerIcons(recordIcons)
 
 export interface RecordHeadProps<T> {
   columns: RecordTableColumn<T>[]
@@ -49,7 +53,7 @@ export function RecordHead<T>({ columns, placed, table, scroller, tableWidth, ac
   const row = useRef<HTMLDivElement>(null)
   const drop = useRef<HTMLDivElement>(null)
   const resizing = useRef<Resizing | null>(null)
-  const pressed = useRef<{ key: string, x: number } | null>(null)
+  const pressed = useRef<{ key: string, x: number, node: HTMLElement } | null>(null)
   const lifting = useRef<Lifting | null>(null)
   const dragged = useRef(false)
   const wanted = useRef<string | null>(null)
@@ -80,7 +84,7 @@ export function RecordHead<T>({ columns, placed, table, scroller, tableWidth, ac
   })
 
   const paint = (live?: Record<string, number>) => {
-    const tracks = tracksOf(placed, actions, live)
+    const tracks = tracksOf(placed, tableWidth, actions, live)
     table.current?.style.setProperty('--rt-columns', tracks.columns)
     table.current?.style.setProperty('--rt-width', tracks.width)
   }
@@ -160,43 +164,11 @@ export function RecordHead<T>({ columns, placed, table, scroller, tableWidth, ac
     drop.current.hidden = still
     now.frame = requestAnimationFrame(drawDrag)
   }
-  const endDrag = (keep: boolean) => {
-    pressed.current = null
-    const now = lifting.current
-    if (!now) return
-    lifting.current = null
-    cancelAnimationFrame(now.frame)
-    window.removeEventListener('keydown', escape, true)
-    now.node.style.transform = ''
-    delete now.node.dataset['lifted']
-    if (drop.current) drop.current.hidden = true
-    if (keep && now.spot) move(now.key, now.spot)
-    setTimeout(() => { dragged.current = false })
-  }
-  const latestEnd = useRef(endDrag)
-  latestEnd.current = endDrag
-  const [escape] = useState(() => (event: globalThis.KeyboardEvent) => {
-    if (event.key !== 'Escape') return
-    event.preventDefault()
-    event.stopPropagation()
-    latestEnd.current(false)
-  })
-  useLayoutEffect(() => () => {
-    if (lifting.current) cancelAnimationFrame(lifting.current.frame)
-    window.removeEventListener('keydown', escape, true)
-  }, [escape])
-
-  const headDown = (event: PointerEvent<HTMLElement>, item: PlacedColumn<T>) => {
-    if (event.button !== 0 || event.pointerType === 'touch' || item.fixed || !onLayoutChange || movable.length < 2) return
-    if ((event.target as Element).closest('.rt-options, .popover')) return
-    pressed.current = { key: item.column.key, x: event.clientX }
-  }
-  const headMove = (event: PointerEvent<HTMLElement>) => {
+  const lift = (event: globalThis.PointerEvent) => {
     if (lifting.current) { lifting.current.pointer = event.clientX; return }
     const start = pressed.current
-    if (!start || !(event.buttons & 1)) { pressed.current = null; return }
-    if (Math.abs(event.clientX - start.x) < LIFT) return
-    const node = event.currentTarget
+    if (!start || Math.abs(event.clientX - start.x) < LIFT) return
+    const { key, node } = start
     node.setPointerCapture(event.pointerId)
     node.dataset['lifted'] = ''
     dragged.current = true
@@ -204,9 +176,51 @@ export function RecordHead<T>({ columns, placed, table, scroller, tableWidth, ac
       const head = headOf(item.column.key)
       return head ? [{ key: item.column.key, left: head.offsetLeft, right: head.offsetLeft + head.offsetWidth }] : []
     })
-    lifting.current = { key: start.key, node, x: start.x, pointer: event.clientX, scrolled: scroller.current?.scrollLeft ?? 0, others, frame: 0, spot: null }
-    window.addEventListener('keydown', escape, true)
+    lifting.current = { key, node, x: start.x, pointer: event.clientX, scrolled: scroller.current?.scrollLeft ?? 0, others, frame: 0, spot: null }
     drawDrag()
+  }
+  const drag = useLatest({ lift, end: (keep: boolean) => {
+    const now = lifting.current
+    pressed.current = null
+    lifting.current = null
+    listen(false)
+    if (!now) return
+    cancelAnimationFrame(now.frame)
+    now.node.style.transform = ''
+    delete now.node.dataset['lifted']
+    if (drop.current) drop.current.hidden = true
+    if (keep && now.spot) move(now.key, now.spot)
+    setTimeout(() => { dragged.current = false })
+  } })
+  const [listen] = useState(() => {
+    const onMove = (event: globalThis.PointerEvent) => drag.current.lift(event)
+    const onUp = () => drag.current.end(true)
+    const onCancel = () => drag.current.end(false)
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || !lifting.current) return
+      event.preventDefault()
+      event.stopPropagation()
+      drag.current.end(false)
+    }
+    return (on: boolean) => {
+      const bind = on ? window.addEventListener : window.removeEventListener
+      bind('pointermove', onMove as EventListener)
+      bind('pointerup', onUp)
+      bind('pointercancel', onCancel)
+      bind('keydown', onKey as EventListener, true)
+    }
+  })
+  useLayoutEffect(() => () => {
+    if (lifting.current) cancelAnimationFrame(lifting.current.frame)
+    listen(false)
+  }, [listen])
+
+  const headDown = (event: PointerEvent<HTMLElement>, item: PlacedColumn<T>) => {
+    if (event.button !== 0 || event.pointerType === 'touch' || item.fixed || !onLayoutChange || movable.length < 2) return
+    const target = event.target as Element
+    if (!event.currentTarget.contains(target) || target.closest('.rt-options')) return
+    pressed.current = { key: item.column.key, x: event.clientX, node: event.currentTarget }
+    listen(true)
   }
 
   const menuOf = (item: PlacedColumn<T>): MenuItem[] => {
@@ -255,9 +269,9 @@ export function RecordHead<T>({ columns, placed, table, scroller, tableWidth, ac
             <ContextMenu key={key} as="div" role="columnheader" aria-label={item.name} aria-sort={direction} data-column={key}
               className={'rt-head' + (at ? '' : ' rt-first') + (align === 'right' ? ' right' : '') + (items.length ? ' has-options' : '')}
               items={() => menuOf(item)} onKeyDown={event => headKey(event, key)}
-              onPointerDown={event => headDown(event, item)} onPointerMove={headMove} onPointerUp={() => endDrag(true)} onPointerCancel={() => endDrag(false)}
+              onPointerDown={event => headDown(event, item)}
               onClickCapture={event => { if (dragged.current) { event.preventDefault(); event.stopPropagation() } }}>
-              {!at && picked && <Checkbox checked={picked.all} indeterminate={picked.some && !picked.all} label={picked.all ? 'Clear selection' : 'Select all'} className="rt-check" onChange={picked.onAll} />}
+              {!at && picked && <span className="rt-check"><Checkbox checked={picked.all} indeterminate={picked.some && !picked.all} label={picked.all ? 'Clear selection' : 'Select all'} onChange={picked.onAll} /></span>}
               {sorts
                 ? <SortButton columnKey={key} sort={sort} onSort={onSort!} tabIndex={tabIndex} data-main="" onFocus={() => setStop(key)}>{label}</SortButton>
                 : <span className="rt-label">{label}</span>}

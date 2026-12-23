@@ -1,8 +1,9 @@
 import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { CSSProperties, FocusEvent, KeyboardEvent, MouseEvent, ReactNode } from 'react'
+import type { CSSProperties, FocusEvent, KeyboardEvent, MouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../../icons/Icon.tsx'
 import { IconButton } from '../../components/actions/IconButton/IconButton.tsx'
+import { Input } from '../../components/forms/Input/Input.tsx'
 import { Menu, type MenuItem } from '../../overlays/Menu/Menu.tsx'
 import type { PopoverAnchor } from '../../overlays/Popover/Popover.tsx'
 import { Tooltip } from '../../overlays/Tooltip/Tooltip.tsx'
@@ -10,35 +11,11 @@ import { useDesignSystem } from '../../provider/DesignSystemProvider.tsx'
 import { loadStored, saveStored } from '../../hooks/stored.ts'
 import { useCut } from '../../hooks/useCut.ts'
 import { flyFrom, type FlyOrigin } from '../../hooks/useFlip.ts'
-import { describeMove, flattenTree, holdersOf, indexTree, plain, sectionKey, staysPut, stepMove, type TreeNode, type TreeStep } from './treeModel.ts'
-import { useTreeDrag, type TreeDragSource } from './useTreeDrag.ts'
+import { describeMove, flattenTree, holdersOf, indexTree, plain, sectionKey, staysPut, stepMove, type TreeCount, type TreeItem, type TreeMove, type TreeNode, type TreeSection, type TreeStep } from './tree/model.ts'
+import { useTreeDrag, type TreeDragSource } from './tree/drag.ts'
 import './Tree.css'
 
-export interface TreeItem {
-  id: string
-  label: string
-  to?: string
-  icon?: string
-  count?: number
-  countLabel?: string
-  unread?: boolean
-  children?: TreeItem[]
-}
-
-export interface TreeSection {
-  id: string
-  label?: string
-  items: TreeItem[]
-  addLabel?: string
-  empty?: ReactNode
-}
-
-export interface TreeMove {
-  id: string
-  section: string
-  parent: string | null
-  before: string | null
-}
+export type { TreeCount, TreeItem, TreeMove, TreeSection }
 
 export interface TreeProps {
   id: string
@@ -81,6 +58,9 @@ const MOVES: { step: TreeStep, label: string, shortcut: string }[] = [
 ]
 const TYPING = 600
 
+const countsOf = ({ counts, count = 0, countLabel = '' }: TreeItem): TreeCount[] =>
+  [...count > 0 ? [{ icon: '', count, label: countLabel }] : [], ...(counts ?? []).filter(({ count }) => count > 0)]
+
 function TreeRename({ label, onDone, onRefused }: { label: string, onDone: (value: string | null, refocus: boolean) => void, onRefused: () => void }) {
   const ref = useRef<HTMLInputElement>(null)
   const done = useRef(false)
@@ -96,7 +76,8 @@ function TreeRename({ label, onDone, onRefused }: { label: string, onDone: (valu
     onDone(value, refocus)
   }
   return (
-    <input ref={ref} className="tree-rename" aria-label={'Rename ' + label} aria-invalid={refused || undefined} defaultValue={label} placeholder="Enter a name"
+    <span className="tree-rename">
+      <Input bare ref={ref} aria-label={'Rename ' + label} invalid={refused} defaultValue={label} placeholder="Enter a name"
       autoComplete="off" spellCheck={false} onChange={() => setRefused(false)}
       onBlur={e => finish(e.target.value.trim() || null, false)}
       onKeyDown={e => {
@@ -113,6 +94,7 @@ function TreeRename({ label, onDone, onRefused }: { label: string, onDone: (valu
           onRefused()
         }
       }} />
+    </span>
   )
 }
 
@@ -121,12 +103,15 @@ const TreeRow = memo(function TreeRow({
 }: TreeRowProps) {
   const { routeHref } = useDesignSystem()
   const [labelRef, cut] = useCut<HTMLSpanElement>()
-  const count = item?.count || 0
+  const counts = item ? countsOf(item) : []
+  const tally = counts.map(({ count, label }) => `${count} ${label}`.trim()).join(', ')
   const unread = item?.unread || unreadInside
-  const name = [label, count > 0 && `${count} ${item!.countLabel ?? ''}`.trim(), item?.unread && 'unread', !item?.unread && unreadInside && 'unread inside'].filter(Boolean).join(', ')
+  const name = [label, tally, item?.unread && 'unread', !item?.unread && unreadInside && 'unread inside'].filter(Boolean).join(', ')
   const reach = tabbable ? 0 : -1
-  const actions = (addLabel ? 1 : 0) + (item && hasMenu ? 1 : 0)
+  const hasActions = !!addLabel || (!!item && hasMenu)
   const classes = ['tree-row', !item && 'tree-section', (selected || holds) && 'is-current', lifted && 'is-lifted', menuOpen && 'is-open', renaming && 'is-renaming'].filter(Boolean).join(' ')
+  const about = counts.some(({ label }) => label) ? tally : ''
+  const tip = cut && about ? <span className="tree-tip"><span>{label}</span><span>{about}</span></span> : cut ? label : about
   const inside = item ? <>
     <span className="tree-icon">{open === undefined && item.icon && <Icon name={item.icon} size={14} />}</span>
     {renaming ? <TreeRename label={label} onDone={(value, refocus) => onRenamed(item.id, value, refocus)} onRefused={onRefused} />
@@ -136,26 +121,26 @@ const TreeRow = memo(function TreeRow({
     {open !== undefined && <Icon name="caretDown" className={'chev' + (open ? '' : ' shut')} />}
   </>
   return (
-    <Tooltip label={cut && !renaming ? label : ''} side="right">
+    <Tooltip label={renaming ? '' : tip} side="right">
       <div role="treeitem" className={classes} data-row={rowKey} tabIndex={reach} aria-label={name} aria-level={level} aria-posinset={position} aria-setsize={size}
         aria-expanded={open} aria-selected={item ? selected : undefined} aria-describedby={emptyId}
-        style={{ '--depth': depth, '--actions': actions } as CSSProperties}>
+        style={{ '--depth': depth } as CSSProperties}>
         {item?.to && !renaming ? <a className="tree-link" href={routeHref(item.to)} tabIndex={-1} draggable={false}>{inside}</a> : <span className="tree-link">{inside}</span>}
         {item && open !== undefined && (
           <button type="button" className="tree-caret" data-act="toggle" tabIndex={-1} aria-label={(open ? 'Collapse ' : 'Expand ') + label}>
             <Icon name="caretDown" className={'chev' + (open ? '' : ' shut')} />
           </button>
         )}
-        {!renaming && actions > 0 && (
-          <span className="tree-actions">
+        {!renaming && hasActions && (
+          <span className="tree-actions" onFocus={event => event.stopPropagation()}>
             {addLabel && <IconButton icon="plus" size="sm" data-act="add" tabIndex={reach} label={addLabel} tooltip={!item && addLabel} />}
             {item && hasMenu && <IconButton icon="more" size="sm" data-act="menu" tabIndex={reach} label={'Actions for ' + label} tooltip={false} aria-haspopup="menu" aria-expanded={menuOpen} />}
           </span>
         )}
-        {!renaming && (count > 0 || unread) && (
+        {!renaming && (counts.length > 0 || unread) && (
           <span className="tree-trail" aria-hidden="true">
             {unread && <span className="tree-unread" />}
-            {count > 0 && <span className="tree-count">{count > 999 ? '999+' : count}</span>}
+            {counts.map(({ icon, count, label }) => <span key={label} className="tree-count">{icon && <Icon name={icon} size={12} />}{count > 999 ? '999+' : count}</span>)}
           </span>
         )}
       </div>
@@ -390,7 +375,7 @@ function StoredTree({ id, label, sections, selected = null, onOpen, onAdd, menu,
   return (
     <div ref={root} className={'tree' + (hasLead ? ' has-lead' : '') + (onMove ? ' can-move' : '')}>
       <div role="tree" aria-label={label} className="tree-rows" onClick={onClick} onMouseDown={onMouseDown} onContextMenu={onContextMenu}
-        onFocus={onFocus} onBlur={() => { focused.current = null }} onKeyDown={onKeyDown} onPointerDown={press}>
+        onFocusCapture={onFocus} onBlurCapture={() => { focused.current = null }} onKeyDown={onKeyDown} onPointerDown={press}>
         {nodes.flatMap(node => {
           const empty = !node.item && node.open ? empties.get(node.section) : undefined
           const emptyId = empty ? uid + node.section : undefined
