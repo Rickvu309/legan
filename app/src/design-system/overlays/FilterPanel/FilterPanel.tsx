@@ -72,6 +72,7 @@ interface OptionGroup {
 const TITLE = 'Display and filters'
 const SEARCH_FROM = 9
 const PER_ROW = 5
+const LONG_LIST = 60
 const GAP = 4
 const EDGE = 8
 const LEAST_ROOM = 320
@@ -377,7 +378,7 @@ export function FilterPanel({ anchor, onClose, view, display = [], filters = [],
         <div ref={body} className="fpanel-body scroll-fade">
           <div key={levelId ?? 'top'} {...move}>
             {level ? options.length > 0 && (
-              <div role={isChecks(level) ? 'group' : 'radiogroup'} aria-label={level.label} className="fpanel-list">
+              <div role={isChecks(level) ? 'group' : 'radiogroup'} aria-label={level.label} className="fpanel-list" data-long={options.length > LONG_LIST || undefined}>
                 {options.map(option => optionButton(level, option))}
               </div>
             ) : searching ? (

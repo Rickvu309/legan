@@ -26,7 +26,7 @@ interface WorkOrder {
 
 const STATES: Record<State, { label: string, tone: Tone, icon: string }> = {
   backlog: { label: 'Backlog', tone: 'neutral', icon: 'clock' },
-  ready: { label: 'Ready', tone: 'info', icon: 'caretRight' },
+  ready: { label: 'Ready', tone: 'info', icon: 'statusTodo' },
   building: { label: 'In progress', tone: 'progress', icon: 'statusInProgress' },
   review: { label: 'In review', tone: 'review', icon: 'statusInReview' },
   blocked: { label: 'Blocked', tone: 'danger', icon: 'xCircle' },
@@ -355,9 +355,10 @@ export const LongWords: Story = {
   render: args => <Screen width={640} height={380}><WorkOrders {...args} /></Screen>,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.hover(c.getByText(/^Donaudampf/))
+    const user = userEvent.setup()
+    await user.hover(c.getByText(/^Donaudampf/))
     await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(/gesellschafter$/))
-    await userEvent.hover(c.getByText('X'))
+    await user.hover(c.getByText('X'))
     await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
   },
 }

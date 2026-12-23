@@ -4,6 +4,7 @@ import { expect, fireEvent, fn, screen, userEvent, waitFor, within } from 'story
 import { Frame } from '../../templates/Frame/Frame.tsx'
 import { Panel } from '../Panel/Panel.tsx'
 import { Sidebar } from '../Sidebar/Sidebar.tsx'
+import { SidebarItem } from '../Sidebar/SidebarItem.tsx'
 import { Tree, type TreeItem, type TreeMove, type TreeProps, type TreeSection } from './Tree.tsx'
 
 const doc = (id: string, label: string, more: Partial<TreeItem> = {}): TreeItem => ({ id, label, icon: 'docRow', ...more })
@@ -206,7 +207,7 @@ export const Rename: Story = {
     await userEvent.keyboard('{F2}Paying today{Enter}')
     await expect(args.onRename).toHaveBeenLastCalledWith('today', 'Paying today')
     await waitFor(() => expect(row()).toHaveFocus())
-    await userEvent.keyboard('{F2}How clients pay{/}')
+    await userEvent.keyboard('{F2}How clients pay now')
     await userEvent.click(rowNamed(tree, 'Technical limits'))
     await expect(args.onRename).toHaveBeenCalledTimes(2)
     await waitFor(() => expect(within(tree).queryByRole('textbox')).toBeNull())
@@ -285,6 +286,26 @@ export const Drag: Story = {
   },
 }
 
+export const WithSidebarItems: Story = {
+  args: { id: 'story-tree-beside', selected: 'one', onOpen: fn(), sections: [{ id: 'pages', items: [doc('one', 'Invoices', { count: 3, countLabel: 'suggestions' }), doc('two', 'Client sign in')] }] },
+  render: args => (
+    <div style={{ width: 220 }}>
+      <SidebarItem icon="docRow" current count={3} countLabel="suggestions" onClick={() => {}}>Invoices</SidebarItem>
+      <SidebarItem icon="docRow" onClick={() => {}}>Client sign in</SidebarItem>
+      <Tree {...args} />
+    </div>
+  ),
+  parameters: { layout: 'padded', docs: { description: { story: 'A plain list has no section label. Its rows are the same as SidebarItem, so both can share a sidebar.' } } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const item = c.getByRole('button', { name: 'Invoices 3 suggestions' }), row = rowNamed(canvasElement, 'Invoices, 3 suggestions')
+    const at = (el: HTMLElement, text: string) => { const r = within(el).getByText(text).getBoundingClientRect(), box = el.getBoundingClientRect(); return [r.left - box.left, r.top - box.top].map(Math.round) }
+    await expect(row.getBoundingClientRect().height).toBe(item.getBoundingClientRect().height)
+    await expect(at(row, 'Invoices')).toEqual(at(item, 'Invoices'))
+    await expect(at(row, '3')).toEqual(at(item, '3'))
+  },
+}
+
 export const Collapsed: Story = {
   args: { id: 'story-tree-collapsed', selected: 'today' },
   loaders: [() => { localStorage.setItem('legan.tree.story-tree-collapsed', JSON.stringify(['invoices', 'section:overview'])); return {} }],
@@ -326,10 +347,10 @@ export const LongText: Story = {
     ] }),
     doc('l7', 'Q'),
   ] }] },
-  render: args => <Demo {...args} width={320} height={400} />,
+  render: args => <div style={{ width: 320, padding: '0 var(--space-3)', background: 'var(--shell)' }}><Tree {...args} onAdd={() => {}} menu={() => [{ label: 'Rename', icon: 'pencil' }]} /></div>,
   loaders: [() => start('story-tree-long')],
   play: async ({ canvasElement }) => {
-    const tree = within(canvasElement).getAllByRole('tree')[0]!
+    const tree = within(canvasElement).getByRole('tree')
     await expect(tree.scrollWidth).toBeLessThanOrEqual(tree.clientWidth)
     rowNamed(tree, /^Q$/).focus()
     await userEvent.keyboard('{ArrowUp}{ArrowUp}{Home}{ArrowDown}')
