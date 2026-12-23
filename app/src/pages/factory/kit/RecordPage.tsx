@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import type { Block } from '../../../../../shared/index.ts'
 import { Button, Crumbs, EmptyState, Panel, Textarea, toast } from '../../../design-system/index.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
