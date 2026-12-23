@@ -180,6 +180,18 @@ export function nested(rows: readonly OrderRow[]): { rows: OrderRow[]; depth: Ma
   return { rows: list, depth }
 }
 
+export const foldId = (row: string): string => `under:${row}`
+
+export function unfolded(rows: readonly OrderRow[], closed: readonly string[]): OrderRow[] {
+  const here = new Map(rows.map(one => [one.id, one]))
+  const shut = new Set(closed)
+  const hidden = (row: OrderRow, seen: ReadonlySet<string> = new Set()): boolean => {
+    const above = row.parent && !seen.has(row.id) ? here.get(row.parent.id) : undefined
+    return !!above && above !== row && (shut.has(foldId(above.id)) || hidden(above, new Set([...seen, row.id])))
+  }
+  return rows.filter(row => !hidden(row))
+}
+
 export function arrange(rows: readonly OrderRow[], view: WorkOrdersView, search: string, facts: OrderFacts): Arranged {
   const narrowed = !!search.trim() || view.filters.some(one => one.values.length)
   const shown = sorted(rows.filter(matcher(view.filters, search, facts)).filter(row => view.children || !row.parent), view, facts)

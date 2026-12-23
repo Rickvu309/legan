@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkOrdersView } from '../../../../../shared/index.ts'
-import { arrange, countsOf, nested, placeBefore, stepOver, type OrderFacts } from './arrange.ts'
+import { arrange, foldId, unfolded, countsOf, nested, placeBefore, stepOver, type OrderFacts } from './arrange.ts'
 import type { OrderRow } from './row.ts'
 
 const row = (n: number, extra: Partial<OrderRow> = {}, order?: number): OrderRow => ({
@@ -99,4 +99,12 @@ test('a step moves a row past its neighbour in the group, also when other groups
 test('canceled work doesn’t count against a phase', () => {
   const [group] = arrange([row(1, { stage: 'delivered' }), row(2, { stage: 'canceled' }), row(3)], view({ group: 'none' }), '', facts).groups
   assert.deepEqual([group!.done, group!.counted, group!.rows.length], [1, 2, 3])
+})
+
+test('folding a parent hides everything below it, and a loop of parents hides nothing', () => {
+  const under = (id: string) => ({ parent: { id, key: '', name: '' } })
+  const rows = [row(1), row(2, under('w1')), row(3, under('w2')), row(4)]
+  assert.deepEqual(unfolded(rows, [foldId('w1')]).map(one => one.id), ['w1', 'w4'])
+  assert.deepEqual(unfolded(rows, [foldId('w2')]).map(one => one.id), ['w1', 'w2', 'w4'])
+  assert.equal(unfolded([row(1, under('w2')), row(2, under('w1'))], []).length, 2)
 })

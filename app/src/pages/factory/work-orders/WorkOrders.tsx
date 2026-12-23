@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react'
-import { Button, Crumbs, EmptyState, Panel } from '../../../design-system/index.ts'
+import { Button, Crumbs, EmptyState, Panel, Tooltip } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { AgentButton } from '../../../shell/AgentButton.tsx'
 import type { ModulePageProps } from '../frame/modules.ts'
 import { listPath, recordPath } from '../kit/kinds.ts'
 import { useRecords } from '../kit/useEdits.ts'
-import { arrange, type OrderGroup } from './arrange.ts'
+import { arrange, unfolded, type OrderGroup } from './arrange.ts'
 import { openNewWorkOrder } from './NewWorkOrder.tsx'
 import { OrdersBoard } from './OrdersBoard.tsx'
 import { OrderSheet } from './OrderSheet.tsx'
@@ -31,7 +31,7 @@ export function WorkOrders({ project, record }: ModulePageProps) {
   const [search, setSearch] = useState('')
   const buildable = useRecords('blueprints', project.id).some(one => one.approved)
   const arranged = useMemo(() => arrange(rows, view, search, facts), [rows, view, search, facts])
-  const keys = useMemo(() => arranged.groups.flatMap(group => view.closed.includes(group.id) ? [] : group.rows.map(row => row.key)), [arranged, view.closed])
+  const keys = useMemo(() => arranged.groups.flatMap(group => view.closed.includes(group.id) ? [] : (view.show === 'table' ? unfolded(group.rows, view.closed) : group.rows).map(row => row.key)), [arranged, view.closed, view.show])
   const order = useStore(s => record ? s.workOrders?.find(one => one.key === record) ?? null : null)
   const add = (group: OrderGroup) => openNewWorkOrder({ project: project.id, ...group.links })
   const Show = SHOWS[view.show]
@@ -39,7 +39,7 @@ export function WorkOrders({ project, record }: ModulePageProps) {
   return (
     <Panel className="fac-module" bodyClassName="wo-body" title={<Crumbs items={order ? [{ label: 'Work orders', to: list }, { label: order.key }] : [{ label: 'Work orders' }]} />} actions={(
       <>
-        {!order && <Button className="fac-create" icon="plus" aria-label="New work order" onClick={() => openNewWorkOrder({ project: project.id })}><span className="fac-create-label">New work order</span></Button>}
+        {!order && <Tooltip label="New work order" keys="N then W"><Button className="fac-create" icon="plus" aria-label="New work order" onClick={() => openNewWorkOrder({ project: project.id })}><span className="fac-create-label">New work order</span></Button></Tooltip>}
         <AgentButton context={{ type: 'project', id: project.id }} />
       </>
     )}>

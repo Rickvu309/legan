@@ -5,7 +5,7 @@ import { useStore } from '../../../lib/store.ts'
 import { StageMark } from '../kit/marks.tsx'
 import type { StageGroup } from '../kit/stages.ts'
 import { phaseState, spanText } from '../phases/phases.ts'
-import { nested, slotsOf, stepOver, type OrderGroup } from './arrange.ts'
+import { foldId, nested, slotsOf, stepOver, unfolded, type OrderGroup } from './arrange.ts'
 import { dropOn, editOrder } from './changes.ts'
 import { assigneeItems, labelItems, phaseItems, priorityItems, stageItems, typeItems, type MenuItem } from './menus.tsx'
 import { orderCount } from './orders-bulk.ts'
@@ -35,8 +35,7 @@ const NONE: DataTableKey[] = []
 
 export function OrdersTable({ project, rows, arranged, facts, view, set, openId, onOpen, onAdd, onClear }: OrdersViewProps) {
   const me = useStore(s => s.session.me)
-  const columns = useOrderColumns(project, facts, view.group)
-  const [selected, setSelected] = useState<DataTableKey[]>(NONE)
+    const [selected, setSelected] = useState<DataTableKey[]>(NONE)
   const [news, setNews] = useState('')
   const { groups, count } = arranged
   const depths = useMemo(() => new Map(groups.flatMap(group => [...nested(group.rows).depth])), [groups])
@@ -46,13 +45,27 @@ export function OrdersTable({ project, rows, arranged, facts, view, set, openId,
   }, [selected, groups])
   const pickedIds = useMemo(() => picked.map(row => row.id), [picked])
   const { closed } = view
+  const folds = useMemo(() => {
+    const count = new Map<string, number>()
+    for (const { rows: own } of groups) {
+      const here = new Set(own.map(row => row.id))
+      for (const { parent, id } of own) if (parent && parent.id !== id && here.has(parent.id)) count.set(parent.id, (count.get(parent.id) ?? 0) + 1)
+    }
+    const shut = new Set(closed)
+    return {
+      count: (id: string) => count.get(id) ?? 0,
+      open: (id: string) => !shut.has(foldId(id)),
+      toggle: (id: string) => set({ closed: shut.has(foldId(id)) ? closed.filter(one => one !== foldId(id)) : [...closed, foldId(id)] }),
+    }
+  }, [groups, closed, set])
+  const columns = useOrderColumns(project, facts, view.group, folds)
 
   const sections = useMemo(() => groups.map((group): DataTableGroup<OrderRow> => {
     const { id, by, label, phase, done, counted } = group
-    if (by === 'none') return { id, rows: group.rows }
+    if (by === 'none') return { id, rows: unfolded(group.rows, closed) }
     const open = !closed.includes(id)
     return {
-      id, rows: group.rows, keepEmpty: true, label, glyph: <Glyph group={group} />, open,
+      id, rows: unfolded(group.rows, closed), keepEmpty: true, label, glyph: <Glyph group={group} />, open,
       onToggle: () => set({ closed: open ? [...closed, id] : closed.filter(one => one !== id) }),
       ...(phase && { meta: spanText(phase) }),
       ...(phase && phaseState(phase, facts.phases, facts.today) === 'current' && { badge: <Tag>Current</Tag> }),
@@ -117,7 +130,7 @@ export function OrdersTable({ project, rows, arranged, facts, view, set, openId,
   }
 
   return (
-    <div className="ot" onKeyDown={onKeyDown}>
+    <div className="ot" data-picking={picked.length > 0 || undefined} onKeyDown={onKeyDown}>
       <RecordTable fill label="Work orders" columns={columns} groups={sections} layout={view.columns} onLayoutChange={layout => set({ columns: layout })}
         sort={sort} onSort={onSort} onRowClick={row => onOpen(row.key)} rowActions={rowActions} selectedIds={pickedIds} onSelect={setSelected} openId={openId}
         depth={row => depths.get(row.id) ?? 0} empty={<OrdersNothing onClear={onClear} />}

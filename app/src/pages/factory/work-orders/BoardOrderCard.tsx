@@ -1,0 +1,84 @@
+import { memo, type ReactNode } from 'react'
+import type { Label, WorkOrderGrouping } from '../../../../../shared/index.ts'
+import { BoardCard, Chip, ContextMenu, IconButton, PriorityIcon, priorityLabel, ProgressRing, Tag, Tooltip } from '../../../design-system/index.ts'
+import { StageMark } from '../kit/marks.tsx'
+import type { MenuItem } from './menus.tsx'
+import { typeLabel, type OrderRow } from './row.ts'
+import { settled } from './rows.ts'
+import './orders-icons.ts'
+
+const PULL_TONES = { open: 'progress', merged: 'review', closed: 'neutral' } as const
+const PULL_ICONS = { open: 'woPullOpen', merged: 'woPullMerged', closed: 'woPullClosed' } as const
+const MOST_LABELS = 2
+
+export const blockersOf = (row: OrderRow): string => row.waitsFor.length && !settled(row) ? row.waitsFor.map(one => one.key).join(', ') : ''
+
+export const StageTag = ({ row }: { row: OrderRow }) => (
+  <Tag tone={row.tone} iconNode={<StageMark stage={row.stage} latestAttempt={row.state} />}>
+    {row.short === row.words ? row.words : <><span aria-hidden="true">{row.short}</span><span className="sr-only">{row.words}</span></>}
+  </Tag>
+)
+
+export function BlockedTag({ row, short = false }: { row: OrderRow; short?: boolean }) {
+  const keys = blockersOf(row)
+  if (!keys) return null
+  return (
+    <Tooltip label={row.waitsFor.map(one => `${one.key} ${one.name}`).join(', ')}>
+      <Tag className="wob-blocked-by" tone="danger" icon="woBlocked">{short ? 'Blocked' : `Blocked by ${keys}`}</Tag>
+    </Tooltip>
+  )
+}
+
+export const PullTag = ({ row: { pull } }: { row: OrderRow }) => pull && (
+  <Tooltip label={`Pull request ${pull.number}, ${pull.state}`}>
+    <a className="wob-card-pull" href={pull.url} target="_blank" rel="noreferrer" aria-label={`Pull request ${pull.number}, ${pull.state}`}>
+      <Tag tone={PULL_TONES[pull.state]} icon={PULL_ICONS[pull.state]}>#{pull.number}</Tag>
+    </a>
+  </Tooltip>
+)
+
+type CardProps = {
+  row: OrderRow
+  by: WorkOrderGrouping
+  group: string
+  labels: ReadonlyMap<string, Label>
+  open: boolean
+  held: boolean
+  at: number
+  of: number
+  menu: (row: OrderRow) => MenuItem[]
+  onOpen: (key: string) => void
+}
+
+function chipsOf({ row, by, group, labels }: Pick<CardProps, 'row' | 'by' | 'group' | 'labels'>): ReactNode[] {
+  const own = row.labels.flatMap(id => { const one = labels.get(id); return one && !(by === 'label' && id === group) ? [one] : [] })
+  return [
+    by !== 'stage' && <StageTag key="stage" row={row} />,
+    by !== 'priority' && row.priority !== 'none' && (
+      <Tooltip key="priority" label={`${priorityLabel(row.priority)} priority`}><span className="wob-priority" role="img" aria-label={`${priorityLabel(row.priority)} priority`}><PriorityIcon priority={row.priority} /></span></Tooltip>
+    ),
+    row.type !== 'build' && <Tag key="type">{typeLabel(row.type)}</Tag>,
+    ...own.slice(0, MOST_LABELS).map(one => <Chip key={one.id} dot={one.color}><span>{one.name}</span></Chip>),
+    own.length > MOST_LABELS && <Tooltip key="more" label={own.slice(MOST_LABELS).map(one => one.name).join(', ')}><span className="wob-more-labels">+{own.length - MOST_LABELS}<span className="sr-only"> more labels</span></span></Tooltip>,
+    row.children.total > 0 && <Tooltip key="children" label={`${row.children.done} of ${row.children.total} child work orders delivered`}><ProgressRing done={row.children.done} total={row.children.total} size="sm" pill /></Tooltip>,
+    row.pull && <PullTag key="pull" row={row} />,
+    blockersOf(row) && <BlockedTag key="blocked" row={row} />,
+  ].filter(Boolean)
+}
+
+export const BoardOrderCard = memo(function BoardOrderCard({ row, by, group, labels, open, held, at, of, menu, onOpen }: CardProps) {
+  const chips = chipsOf({ row, by, group, labels })
+  return (
+    <ContextMenu className="wob-card" role="listitem" data-card={row.id} data-in={group} data-grab="" data-held={held || undefined} items={() => menu(row)} width={240} aria-setsize={of} aria-posinset={at}>
+      {(show, isOpen) => (
+        <>
+          <BoardCard id={row.key} title={row.name || 'Untitled'} wrap selected={open} onClick={() => onOpen(row.key)}
+            {...(by !== 'assignee' && row.assignee && { assignee: row.assignee })} chips={chips.length ? chips : null} />
+          <span className="wob-card-more" data-beside={by !== 'assignee' && row.assignee ? '' : undefined}>
+            <IconButton size="sm" icon="more" label={`Options for ${row.key}`} tooltip={false} aria-haspopup="menu" aria-expanded={isOpen} onClick={show} />
+          </span>
+        </>
+      )}
+    </ContextMenu>
+  )
+})

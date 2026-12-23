@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import type { PullRequest, WorkOrderGrouping, WorkOrderSort } from '../../../../../shared/index.ts'
-import { Avatar, CellText, Icon, PriorityIcon, Tag, Tooltip, priorityLabel, type RecordTableColumn } from '../../../design-system/index.ts'
+import { Avatar, Button, CellText, Icon, PriorityIcon, Tag, Tooltip, priorityLabel, type RecordTableColumn } from '../../../design-system/index.ts'
 import { useStore } from '../../../lib/store.ts'
 import { dayText } from '../kit/kinds.ts'
 import { StageMark } from '../kit/marks.tsx'
@@ -48,11 +48,25 @@ const PullMark = ({ pull }: { pull: PullRequest }) => <Icon name={PULLS[pull.sta
 
 const Quiet = ({ icon, children }: { icon?: string; children: string }) => <span className="ot-quiet">{icon && <Icon name={icon} />}<span className={icon ? 'sr-only' : ''}>{children}</span></span>
 
-function NameCell({ row }: { row: OrderRow }) {
+export type Folds = { count: (id: string) => number; open: (id: string) => boolean; toggle: (id: string) => void }
+
+function Fold({ id, folds }: { id: string; folds: Folds }) {
+  const count = folds.count(id)
+  if (!count) return null
+  const open = folds.open(id)
+  return (
+    <Tooltip label={open ? 'Hide child work orders' : 'Show child work orders'}>
+      <Button size="sm" kind="ghost" className="ot-fold" aria-expanded={open} aria-label={`${count} child work ${count === 1 ? 'order' : 'orders'}`} onClick={() => folds.toggle(id)}><Icon name="caretDown" />{count}</Button>
+    </Tooltip>
+  )
+}
+
+function NameCell({ row, folds }: { row: OrderRow; folds: Folds }) {
   const blockers = row.waitsFor.map(one => `${one.key} ${one.name}`)
   return (
     <CellText trail={(
       <span className="ot-trail">
+        <Fold id={row.id} folds={folds} />
         {blockers.length > 0 && <Tooltip label={<>Blocked by {blockers.join(', ')}</>}><span className="ot-blocked"><Icon name="woBlocked" size={14} /><span className="sr-only">Blocked by {blockers.join(', ')}</span></span></Tooltip>}
         {row.pull && <Tooltip label={`Pull request ${pullWords(row.pull)}`}><span className="ot-mark"><PullMark pull={row.pull} /><span className="sr-only">Pull request {pullWords(row.pull)}</span></span></Tooltip>}
         {row.key}
@@ -83,7 +97,7 @@ function LabelsCell({ ids, facts }: { ids: readonly string[]; facts: OrderFacts 
   )
 }
 
-export function useOrderColumns(project: string, facts: OrderFacts, group: WorkOrderGrouping): RecordTableColumn<OrderRow>[] {
+export function useOrderColumns(project: string, facts: OrderFacts, group: WorkOrderGrouping, folds: Folds): RecordTableColumn<OrderRow>[] {
   const me = useStore(s => s.session.me)
   const blueprints = useRecords('blueprints', project)
   return useMemo(() => {
@@ -91,8 +105,8 @@ export function useOrderColumns(project: string, facts: OrderFacts, group: WorkO
     const names = new Map(people.map(one => [one.id, one.name]))
     const phaseNames = new Map(phases.map(one => [one.id, one.name]))
     const columns: RecordTableColumn<OrderRow>[] = [
-      { key: 'name', label: 'Name', sortable: true, minWidth: 160, render: row => <NameCell row={row} /> },
-      { key: 'stage', label: 'Stage', sortable: true, width: 'clamp(124px, 39cqi, 140px)', minWidth: 112, render: row => <StageCell row={row} />, menu: row => menu('Stage', 0, () => stageItems(row)) },
+      { key: 'name', label: 'Name', sortable: true, minWidth: 160, render: row => <NameCell row={row} folds={folds} /> },
+      { key: 'stage', label: 'Stage', sortable: true, width: 'clamp(118px, 36cqi, 140px)', minWidth: 112, render: row => <StageCell row={row} />, menu: row => menu('Stage', 0, () => stageItems(row)) },
       {
         key: 'priority', label: 'Priority', sortable: true, width: 80, minWidth: 72, foldBelow: 480,
         render: row => <span className="ot-priority"><PriorityIcon priority={row.priority} /><span className="ot-word">{priorityLabel(row.priority)}</span></span>,
@@ -122,5 +136,5 @@ export function useOrderColumns(project: string, facts: OrderFacts, group: WorkO
       { key: 'updated', label: 'Updated', sortable: true, width: 88, foldBelow: 920, render: row => <span className="ot-quiet">{dayText(row.updated)}</span> },
     ]
     return columns.filter(one => one.key !== columnOf(group))
-  }, [project, facts, group, me, blueprints])
+  }, [project, facts, group, me, blueprints, folds])
 }

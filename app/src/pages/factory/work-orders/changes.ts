@@ -46,12 +46,20 @@ export function stageChanges({ stage, order }: Pick<OrderRow, 'stage' | 'order'>
 
 const ONLY_BY_ITSELF: Record<string, (key: string) => string> = {
   'Needs you': key => `${key} moves here by itself when it needs you.`,
-  Working: key => `Open ${key} and press Build to start it.`,
   Delivered: key => `${key} moves here when its pull request is delivered.`,
+}
+
+const TO_WORKING: Partial<Record<WorkOrder['stage'], (key: string) => string>> = {
+  draft: key => `Mark ${key} ready, then build it.`,
+  review: key => `Review ${key} first. It can be built again when you ask for changes.`,
+  accepted: key => `${key} is accepted. Open it to deliver it.`,
+  delivered: key => `${key} is already delivered.`,
+  canceled: key => `Reopen ${key} first.`,
 }
 
 function stageDrop(row: OrderRow, to: string): Drop {
   const { key, stage, order } = row
+  if (to === 'Working') return { refused: TO_WORKING[stage]?.(key) ?? `Open ${key} and press Build to start it.` }
   const byItself = ONLY_BY_ITSELF[to]
   if (byItself) return { refused: byItself(key) }
   if (to === 'Canceled') {

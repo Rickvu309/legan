@@ -32,7 +32,7 @@ export function OrdersFilters({ anchor, onClose, project, rows, facts, views: { 
   }
   const named = ({ id, key, title }: { id: string; key: string; title: string }): FilterPanelOption => ({ id, label: `${key} ${title}` })
   const filters = [
-    filter('stage', 'Stage', 'dashedCircle', STAGES.map(id => ({ id, label: stageOf(id).words, iconNode: <StageMark stage={id} /> }))),
+    filter('stage', 'Stage', 'dashedCircle', STAGES.map(id => ({ id, label: stageOf(id).short ?? stageOf(id).words, iconNode: <StageMark stage={id} /> }))),
     filter('assignee', 'Assignee', 'person2', [{ id: 'none', label: 'No assignee', icon: 'person' }, ...facts.people.map(({ id, name }) => ({ id, label: name, iconNode: <Avatar id={id} size={18} /> }))]),
     filter('phase', 'Phase', 'calendar', [...MOVING_PHASES, ...facts.phases.map(({ id, name }) => ({ id, label: name })), { id: 'none', label: 'No phase' }].map(one => ({ ...one, icon: 'calendar' }))),
     filter('relation', 'Relation', 'hierarchy', [...RELATIONS]),
