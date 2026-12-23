@@ -534,3 +534,21 @@ test('each film check fails on the wrong fixture with the element, the property,
     assert.match(done.text, failure)
   }
 })
+
+test('a tab left for another is hidden from its page, keeps its text and is not loaded again', async t => {
+  const { openBrowser } = await import('./browser.mjs')
+  const page = await openBrowser()
+  t.after(page.close)
+  await page.go(`data:text/html,${encodeURIComponent('<title>One</title><input aria-label="Note"><script>seen = []; document.addEventListener("visibilitychange", () => seen.push(document.visibilityState))</script>')}`)
+  const loads = page.log.loads
+  await page.js(`document.querySelector('input').value = 'kept'`)
+  await page.tab('B')
+  assert.equal(await page.js('document.title + document.visibilityState'), 'visible')
+  await page.tab('A')
+  assert.deepEqual(await page.js('seen'), ['hidden', 'visible'])
+  assert.equal(await page.js(`document.querySelector('input').value`), 'kept')
+  assert.equal(page.log.loads, loads)
+  await assert.rejects(page.closeTab('A'), /is the one in use/)
+  await page.closeTab('B')
+  await assert.rejects(page.closeTab('B'), /no tab B is open/)
+})

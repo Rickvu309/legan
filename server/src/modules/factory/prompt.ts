@@ -1,4 +1,4 @@
-import type { Block, Criterion, CriterionVerdict, GuidanceNote, SpecRevisionContent, WorkFeedback } from '../../../../shared/index.ts'
+import type { Block, Criterion, CriterionVerdict, GuidanceNote, SpecRevisionContent, WorkAnswer, WorkFeedback } from '../../../../shared/index.ts'
 import { keepQuotesClosed } from './customerWords.ts'
 import type { AttemptInputs } from './workOrders.ts'
 
@@ -9,6 +9,7 @@ export type Earlier = { attempt: number; accepted: boolean; summary: string | nu
 export type BuildPrompt = {
   inputs: Pick<AttemptInputs, 'n' | 'title' | 'body' | 'outOfScope' | 'criteria' | 'blueprint' | 'requirements'> & { order: Pick<AttemptInputs['order'], 'key'> }
   feedback: readonly WorkFeedback[]
+  answers: readonly WorkAnswer[]
   guidance: readonly Pick<GuidanceNote, 'text'>[]
   earlier: Earlier | null
   questionPrefix: string
@@ -16,7 +17,7 @@ export type BuildPrompt = {
 
 type Markdown = (body: Block[]) => Promise<string>
 
-const TAG = /<(?=\/?(?:work-order|not-included|acceptance-criteria|blueprint|requirement|feedback|notes|earlier-attempt|project-records|record)\b)/gi
+const TAG = /<(?=\/?(?:work-order|not-included|acceptance-criteria|blueprint|requirement|feedback|notes|earlier-attempt|earlier-question|earlier-answer|project-records|record)\b)/gi
 
 const attribute = (value: string) => value.replace(/[&"<>\n]/g, ' ')
 
@@ -59,10 +60,11 @@ function filesNow(earlier: Earlier | null): string {
     : `This folder already holds the changes of attempt ${attempt}. Keep what is right and correct the rest.`
 }
 
-function startingFrom(n: number, feedback: readonly WorkFeedback[], earlier: Earlier | null): string {
+function startingFrom(n: number, feedback: readonly WorkFeedback[], answers: readonly WorkAnswer[], earlier: Earlier | null): string {
   if (n === 1) return ''
   const asked = feedback.length ? 'The person reviewed earlier attempts and asked for the changes under feedback. Meet the newest feedback first, and make sure what was already met still is.' : ''
-  return [`This is attempt ${n}.`, filesNow(earlier), asked].filter(Boolean).join(' ')
+  const said = answers.length ? 'In earlier attempts an agent asked the person questions. Each earlier-question holds what that agent asked, and the earlier-answer after it holds what the person decided. Those decisions still hold, unless the work order or newer feedback says otherwise. Don’t ask the same again.' : ''
+  return [`This is attempt ${n}.`, filesNow(earlier), said, asked].filter(Boolean).join(' ')
 }
 
 const VERDICTS: Record<CriterionVerdict['verdict'], string> = { met: 'Met', unmet: 'Not met', unclear: 'Not clear' }
@@ -83,7 +85,7 @@ function inTheirLanguage(words: string): string {
 const feedbackText = ({ note, unmet }: WorkFeedback) =>
   [note.trim(), unmet.length ? `Not met yet:\n${listed(unmet)}` : ''].filter(Boolean).join('\n\n')
 
-export async function buildPrompt({ inputs, feedback, guidance, earlier, questionPrefix }: BuildPrompt, toMarkdown: Markdown): Promise<string> {
+export async function buildPrompt({ inputs, feedback, answers, guidance, earlier, questionPrefix }: BuildPrompt, toMarkdown: Markdown): Promise<string> {
   const markdown: Markdown = blocks => toMarkdown(keepQuotesClosed(blocks))
   const { order, n, title, body, outOfScope, criteria, blueprint, requirements } = inputs
   const spec = async (tag: string, { key, n: revision, title: name, body: text, criteria: own }: SpecRevisionContent) =>
@@ -92,7 +94,7 @@ export async function buildPrompt({ inputs, feedback, guidance, earlier, questio
   const ownWords = await markdown(body.filter(block => block.type !== 'quote'))
   const parts = [
     rules(questionPrefix),
-    startingFrom(n, feedback, earlier),
+    startingFrom(n, feedback, answers, earlier),
     section('work-order', { key: order.key, title }, `${title}\n\n${words}`),
     section('acceptance-criteria', {}, numbered(criteria.map(item => item.text))),
     outOfScope.trim() && section('not-included', {}, outOfScope),
@@ -100,6 +102,7 @@ export async function buildPrompt({ inputs, feedback, guidance, earlier, questio
     ...(await Promise.all(requirements.map(item => spec('requirement', item)))),
     guidance.length && section('notes', { from: 'earlier reviews in this project, as advice and not as requirements' }, listed(guidance.map(note => note.text))),
     earlier && !earlier.head && section('earlier-attempt', { attempt: earlier.attempt }, reportOf(earlier)),
+    ...answers.flatMap(({ attempt, question, answer }) => [section('earlier-question', { attempt }, question), section('earlier-answer', { attempt }, answer)]),
     ...feedback.map(item => section('feedback', { attempt: item.attempt }, feedbackText(item))),
     inTheirLanguage(feedback.findLast(item => item.note.trim())?.note ?? `${title}. ${ownWords}`),
   ]

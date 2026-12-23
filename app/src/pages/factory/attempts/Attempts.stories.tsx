@@ -149,6 +149,18 @@ export const Finished: Story = {
 }
 export const FinishedOnAPhone: Story = phone('finished')
 
+export const GivenAfterAReview: Story = {
+  ...scene({ stage: 'review', attempts: [attempt(2, 'done', { summary, answers: [{ attempt: 1, question: 'Which email template?', answer: 'Use the Vietnamese one' }], feedback: [{ attempt: 1, note: 'Send only one reminder.', unmet: [] }] })], steps: { 'run-2': { end: summary } } }),
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await card(canvasElement, 2)).getByRole('button', { name: 'See what it was given' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'What attempt 2 was given' }))
+    const said = within(await dialog.findByRole('region', { name: 'What you said before' }))
+    await waitFor(() => expect(said.getByText('Use the Vietnamese one')).toBeVisible())
+    await expect(said.getByText('The agent asked in attempt 1: Which email template?')).toBeVisible()
+    await expect(said.getByText('Send only one reminder.')).toBeVisible()
+  },
+}
+
 const failed = (reason: string, error: string, more: Parameters<typeof attempt>[2] = {}) => scene({ stage: 'failed', attempts: [attempt(1, 'failed', { reason, error, ...more })], steps: { 'run-1': { end: error } } })
 
 export const FailedOnTheAccount: Story = {

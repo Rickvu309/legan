@@ -60,7 +60,10 @@ export const ListKeepsItsView: Story = {
   name: 'The list keeps its grouping, order and closed groups',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    await userEvent.click(await canvas.findByRole('button', { name: 'Name' }))
+    await userEvent.click(await canvas.findByRole('button', { name: 'Display and filters' }))
+    await userEvent.click(await screen.findByRole('button', { name: /^Sort by/ }))
+    await userEvent.click(await screen.findByRole('radio', { name: 'Name' }))
+    await userEvent.keyboard('{Escape}{Escape}')
     await userEvent.click(canvas.getByRole('button', { name: /Show which clients pay late/ }))
     await waitFor(() => expect(getState().factoryViews?.testCases?.['invoices']).toMatchObject({ group: 'requirement', sort: 'name', direction: 'asc', closed: ['rqm-2'] }))
     await expect(canvas.queryByRole('row', { name: /The list starts with/ })).toBeNull()
@@ -263,11 +266,11 @@ export const AFixWaitsForItsMerge: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     const sheet = within(await canvas.findByRole('region', { name: /^TC-2 / }))
-    await expect(sheet.getByText('Fix in pull request #121')).toBeVisible()
+    await expect(sheet.getByText('Fix in pull request #124')).toBeVisible()
     await expect(sheet.queryByText('Ready to test again')).toBeNull()
     await expect(sheet.getByRole('button', { name: /^Passed/ })).toBeEnabled()
     await userEvent.keyboard('{Escape}')
-    await expect(await canvas.findByRole('row', { name: /An invoice paid this morning.*Fix in #121/ })).toBeVisible()
+    await expect(await canvas.findByRole('row', { name: /An invoice paid this morning.*Fix in #124/ })).toBeVisible()
   },
 }
 

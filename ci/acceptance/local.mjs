@@ -94,6 +94,7 @@ export const SECRETS = {
   email: randomBytes(24).toString('hex'),
   botToken: `7${randomBytes(4).readUInt32BE() % 1_000_000_000}:${randomBytes(27).toString('base64url')}`,
   tokenKey: randomBytes(32).toString('base64'),
+  edge: randomBytes(24).toString('hex'),
   botName: 'LeganAcceptanceBot',
 }
 

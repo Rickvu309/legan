@@ -1,4 +1,4 @@
-import type { Block, Blueprint, Criterion, TestCase, TestResult, TestRun } from '../../../../shared/index.ts'
+import type { Block, Blueprint, Criterion, TestCase, TestResult, TestRun, WorkDelivery, WorkOrder } from '../../../../shared/index.ts'
 
 type Facts = {
   result: Pick<TestResult, 'note' | 'step' | 'files' | 'tested'>
@@ -21,6 +21,15 @@ const lines = (text: string): string[] => text.split(/\r?\n/).map(line => line.t
 
 export const blueprintsFor = <B extends Pick<Blueprint, 'approved' | 'archivedAt'>>(requirement: string, blueprints: readonly B[]): B[] =>
   blueprints.filter(one => !one.archivedAt && !!one.approved?.requirements.some(pin => pin.id === requirement))
+
+type Built = Pick<WorkOrder, 'id' | 'stage' | 'latestDelivery' | 'pins'>
+
+export function unmergedFor(requirement: string, orders: readonly Built[], deliveries: readonly Pick<WorkDelivery, 'id' | 'pullRequest'>[]): string[] {
+  const open = new Set(deliveries.filter(one => one.pullRequest?.state === 'open').map(one => one.id))
+  return orders
+    .filter(one => one.stage === 'delivered' && !!one.latestDelivery && open.has(one.latestDelivery) && !!one.pins?.requirements.some(pin => pin.id === requirement))
+    .map(one => one.id)
+}
 
 export function fixOf({ result, testCase, run, criteria }: Facts): Fix {
   const { note, step, files, tested } = result

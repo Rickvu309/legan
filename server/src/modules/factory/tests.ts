@@ -3,7 +3,7 @@ import { HttpError, type AccountId, type Tx } from '../../platform/index.ts'
 import type { TestCase, TestResult, TestRun, WorkOrder } from '../../../../shared/index.ts'
 import { body, labels, links, longText, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
-import { blueprintsFor, fixOf } from './fix.ts'
+import { blueprintsFor, fixOf, unmergedFor } from './fix.ts'
 import { notFound, within } from './store.ts'
 import { createWorkOrderIn } from './workOrders.ts'
 
@@ -77,9 +77,11 @@ export function createTests(factory: Factory): Lane {
           const [run] = await inProject(tx, accountId, 'testRuns', result.project, [result.run], 'The test run')
           const requirement = one!.data.requirement ? await store.read(accountId, 'requirements', one!.data.requirement, tx) : null
           const words = fixOf({ result, testCase: one!.data as TestCase, run: run!.data as TestRun, criteria: requirement?.data.criteria ?? [] })
-          const known = (await records.list(accountId, 'blueprints', { tx })).flatMap(({ id: of, data, deleted }) => data && !deleted && data.project === result.project ? [{ ...data, id: of }] : [])
-          const [blueprint, another] = requirement ? blueprintsFor(requirement.id, known) : []
-          return link(await createWorkOrderIn(factory, tx, accountId, { ...words, type: 'fix', project: result.project, repository: input.repository, blueprint: another ? null : blueprint?.id }))
+          const known = async <C extends 'blueprints' | 'workOrders' | 'workDeliveries'>(collection: C) =>
+            (await records.list(accountId, collection, { tx })).flatMap(({ id: of, data, deleted }) => (data && !deleted ? [{ ...data, id: of }] : []))
+          const [blueprint, another] = requirement ? blueprintsFor(requirement.id, (await known('blueprints')).filter(each => each.project === result.project)) : []
+          const blockedBy = requirement ? unmergedFor(requirement.id, (await known('workOrders')).filter(each => each.project === result.project), await known('workDeliveries')) : []
+          return link(await createWorkOrderIn(factory, tx, accountId, { ...words, type: 'fix', project: result.project, repository: input.repository, blueprint: another ? null : blueprint?.id, blockedBy }))
         })
         return c.json(made)
       })

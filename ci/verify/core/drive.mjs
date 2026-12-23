@@ -32,7 +32,7 @@ export function localTarget(run, { fresh = false, keepAccount = true } = {}) {
   }
   if (!ownsPid(state.pid, run)) throw Object.assign(new Error(`run ${run} is not up; node ci/verify.mjs doctor ${run} says why`), { code: 2 })
   return {
-    run, live: false, site: state.site, control: state.control, commit: state.commit ?? null, root: evidenceDir(run),
+    run, live: false, site: state.site, task: state.task ?? null, control: state.control, commit: state.commit ?? null, root: evidenceDir(run),
     account: fresh ? {} : readAccount(run),
     save: keepAccount ? next => saveAccount(run, next) : () => {},
   }
@@ -58,7 +58,7 @@ export async function withDriver(target, { dir, timeout = 8000, note, open = ope
   let driver = null
   try {
     if (account.session) await page.setSession(target.site, account.session)
-    driver = createDriver({ page, site: target.site, dir, downloads: downloadsFor(target, dir), account, control: target.control, live: target.live, scratch: target.run ? scratchDir(target.run) : null, agent: target.agent ?? null, cookieFile: target.cookieFile ?? null, saveAccount: target.save, timeout, note: note ?? (line => appendFileSync(join(dir, '..', 'proof.md'), `- ${line}\n`)) })
+    driver = createDriver({ page, site: target.site, task: target.task ?? null, dir, downloads: downloadsFor(target, dir), account, control: target.control, live: target.live, scratch: target.run ? scratchDir(target.run) : null, agent: target.agent ?? null, cookieFile: target.cookieFile ?? null, saveAccount: target.save, timeout, note: note ?? (line => appendFileSync(join(dir, '..', 'proof.md'), `- ${line}\n`)) })
     return await use({ page, driver })
   } finally {
     await driver?.restore().catch(() => {})
