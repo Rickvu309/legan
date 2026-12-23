@@ -16,7 +16,7 @@ import { PlaceTag, TypeTag } from './marks.tsx'
 import { labelItems, sourceItems, statusItems, themeItems, typeItems } from './menus.tsx'
 import { PLACE, type Item, type ThemeRow } from './model.ts'
 import { whoOf } from './Quote.tsx'
-import { ConnectedWork, FactRow, Labels, PickRow } from './SheetParts.tsx'
+import { ArchivedNote, ConnectedWork, FactRow, Labels, PickRow } from './SheetParts.tsx'
 import { markedLines, oneLine, pickedQuote, wordsOf } from './words.ts'
 
 type Props = { item: Item; themes: readonly ThemeRow[]; sources: readonly string[]; onTheme: (anchor: HTMLElement) => void; onDismiss: () => void }
@@ -33,7 +33,8 @@ export function FeedbackRecord({ item: saved, themes, sources, onTheme, onDismis
         <Title label="Feedback title" value={item.title} onChange={title => edits.edit({ title })} />
         <SaveNote edits={edits} />
         <SaveProblem edits={edits} recordKey={item.key} />
-        {place === 'new' && (
+        <ArchivedNote kind="feedback" record={item} />
+        {place === 'new' && !item.archivedAt && (
           <div className="fb-next">
             <Tooltip label="Add to a theme" keys="T"><Button ref={themeButton} kind="primary" size="sm" aria-haspopup="menu" aria-keyshortcuts="T" onClick={() => onTheme(themeButton.current!)}>Add to a theme</Button></Tooltip>
             <Tooltip label="Dismiss" keys="D"><Button size="sm" aria-keyshortcuts="D" onClick={onDismiss}>Dismiss</Button></Tooltip>

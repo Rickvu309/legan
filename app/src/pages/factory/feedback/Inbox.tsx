@@ -4,14 +4,14 @@ import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { dayText, listPath, recordPath } from '../kit/kinds.ts'
 import { useRecords } from '../kit/useEdits.ts'
-import { currentItems, deleteItems, setItem } from './actions.ts'
+import { currentItems, archiveItems, setItem } from './actions.ts'
 import { openAddFeedback } from './AddFeedback.tsx'
 import { arrange, checksFor, groupsOf, shownColumns, type Grouping } from './arrange.ts'
 import { ListTools, NoMatches, type ListProps } from './ListTools.tsx'
 import { FeedbackRecord } from './FeedbackRecord.tsx'
 import { PlaceTag, TypeTag } from './marks.tsx'
 import { placeIcon, themeItems, typeItems } from './menus.tsx'
-import { ITEM_FACETS, ITEM_SORTS, NOTHING, PLACE, PLACES, TYPE, TYPES, counted, itemText, type Item, type Place } from './model.ts'
+import { ITEM_FACETS, ITEM_SORTS, NOTHING, PLACE, PLACES, TYPE, TYPES, counted, itemText, joinItems, type Item, type Place } from './model.ts'
 import { SheetActions } from './SheetParts.tsx'
 import { useItems, useThemes, useView } from './useFeedback.ts'
 import { useTriage } from './useTriage.ts'
@@ -46,7 +46,8 @@ export function Inbox({ project: { id: project }, open }: ListProps) {
   const groups = useMemo(() => groupsOf(rows, view, ITEM_FACETS, names, set), [rows, view, names, set])
   const flat = useMemo(() => groups ? groups.flatMap(group => group.rows) : rows, [groups, rows])
   const at = flat.findIndex(item => item.key === open)
-  const current = items.find(item => item.key === open) ?? null
+  const archived = useStore(s => s.feedback?.find(item => item.key === open && item.archivedAt))
+  const current = items.find(item => item.key === open) ?? (archived ? joinItems([archived], records)[0]! : null)
   const triage = useTriage({ rows: flat, open: current, selected, clear: () => setSelected([]) })
   const around = { previous: flat[at - 1]?.key ?? null, next: at < 0 ? flat[0]?.key ?? null : flat[at + 1]?.key ?? null }
   const go = (key: string | null) => key && navigate(recordPath('feedback', key), { replace: true })
@@ -82,7 +83,7 @@ export function Inbox({ project: { id: project }, open }: ListProps) {
         { id: 'theme', label: 'Add to a theme…', icon: 'views', shortcut: 'T', onSelect: () => triage.pickTheme(document.querySelector<HTMLElement>('.fb-main') ?? undefined, [current.id]) },
         { id: 'dismiss', label: 'Dismiss', icon: 'close', shortcut: 'D', onSelect: () => triage.dismiss([current.id]) },
         { separator: true },
-        { id: 'delete', label: 'Delete', icon: 'trash', danger: true, onSelect: () => { deleteItems([current]); navigate(listPath('feedback', project)) } },
+        { id: 'archive', label: 'Archive', icon: 'folder', onSelect: () => { archiveItems([current]); navigate(listPath('feedback', project)) } },
       ]} />}>
       <ListTools what="feedback" search={search} onSearch={setSearch} filtering={filtering} filter={filter} add={<Button kind="primary" size="sm" icon="plus" onClick={add}>Add feedback</Button>} />
       {items.length ? (
@@ -94,7 +95,7 @@ export function Inbox({ project: { id: project }, open }: ListProps) {
             { id: 'theme', label: 'Add to a theme…', icon: 'views', shortcut: 'T', onSelect: () => triage.pickTheme(undefined, [item.id]) },
             { id: 'dismiss', label: 'Dismiss', icon: 'close', shortcut: 'D', onSelect: () => triage.dismiss([item.id]) },
             { separator: true },
-            { id: 'delete', label: 'Delete', icon: 'trash', danger: true, onSelect: () => deleteItems([item]) },
+            { id: 'archive', label: 'Archive', icon: 'folder', onSelect: () => archiveItems([item]) },
           ]}
           empty={<NoMatches onClear={clear} />} footer={rows.length === items.length ? counted(items.length, 'piece of feedback', 'pieces of feedback') : `${rows.length} of ${items.length}`} />
       ) : (
@@ -105,7 +106,7 @@ export function Inbox({ project: { id: project }, open }: ListProps) {
       <SelectionBar count={selected.length} onClear={() => setSelected([])} actions={[
         { id: 'theme', label: 'Add to a theme', icon: 'views', shortcut: 'T', onClick: event => triage.pickTheme(event.currentTarget, selected) },
         { id: 'dismiss', label: 'Dismiss', icon: 'close', shortcut: 'D', onClick: () => triage.dismiss(selected) },
-        { id: 'delete', label: 'Delete', icon: 'trash', danger: true, onClick: () => { deleteItems(currentItems(selected)); setSelected([]) } },
+        { id: 'archive', label: 'Archive', icon: 'folder', onClick: () => { archiveItems(currentItems(selected)); setSelected([]) } },
       ]} />
       {triage.picking && (
         <Menu anchor={triage.picking.anchor} onClose={triage.stopPicking} label="Theme" width={320} search placeholder="Find or name a theme…"

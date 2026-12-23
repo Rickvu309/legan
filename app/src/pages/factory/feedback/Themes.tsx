@@ -9,13 +9,13 @@ import { useStore } from '../../../lib/store.ts'
 import { dayText, listPath, recordPath } from '../kit/kinds.ts'
 import { StageMark, stageOf } from '../kit/marks.tsx'
 import { editRecord, useRecords } from '../kit/useEdits.ts'
-import { deleteTheme, setThemeStatus } from './actions.ts'
+import { archiveTheme, setThemeStatus } from './actions.ts'
 import { arrange, checksFor, groupsOf, shownColumns, type Grouping } from './arrange.ts'
 import { ListTools, NoMatches, type ListProps } from './ListTools.tsx'
 import { openMakeWork, openNewTheme } from './MakeWork.tsx'
 import { PlaceTag, TypeTag } from './marks.tsx'
 import { personItems, placeIcon, priorityItems, statusItems, typeItems, type MenuItem } from './menus.tsx'
-import { PLACE, STATUSES, THEME_FACETS, THEME_SORTS, TYPE, TYPES, counted, themeText, type ThemeRow } from './model.ts'
+import { PLACE, STATUSES, THEME_FACETS, THEME_SORTS, TYPE, TYPES, counted, joinThemes, themeText, type ThemeRow } from './model.ts'
 import { SheetActions } from './SheetParts.tsx'
 import { ThemeRecord } from './ThemeRecord.tsx'
 import { useThemes, useView } from './useFeedback.ts'
@@ -49,7 +49,9 @@ export function Themes({ project: { id: project }, open }: ListProps) {
     ? { ...group, addLabel: 'New theme…', onAdd: () => openNewTheme({ project, status: group.id as FeedbackStatus }) } : group) ?? null, [rows, view, names, set, project])
   const flat = useMemo(() => groups ? groups.flatMap(group => group.rows) : rows, [groups, rows])
   const at = flat.findIndex(theme => theme.key === open)
-  const current = themes.find(theme => theme.key === open) ?? null
+  const archived = useStore(s => s.feedbackThemes?.find(theme => theme.key === open && theme.archivedAt))
+  const feedback = useRecords('feedback', project)
+  const current = themes.find(theme => theme.key === open) ?? (archived ? joinThemes([archived], feedback)[0]! : null)
   const around = { previous: flat[at - 1]?.key ?? null, next: at < 0 ? flat[0]?.key ?? null : flat[at + 1]?.key ?? null }
   const go = (key: string | null) => key && navigate(recordPath('theme', key), { replace: true })
   useHotkey('j', () => go(around.next), { enabled: !!current })
@@ -93,7 +95,7 @@ export function Themes({ project: { id: project }, open }: ListProps) {
     { id: 'order', label: 'New work order…', icon: 'facWorkOrders', onSelect: () => openMakeWork({ project, from: { kind: 'theme', id: theme.id, key: theme.key }, title: theme.title, make: 'workOrder', quotes: theme.said }) },
     { id: 'requirement', label: 'New requirement…', icon: 'facRequirements', onSelect: () => openMakeWork({ project, from: { kind: 'theme', id: theme.id, key: theme.key }, title: theme.title, make: 'requirement', quotes: theme.said }) },
     { separator: true },
-    { id: 'delete', label: 'Delete', icon: 'trash', danger: true, onSelect: () => { deleteTheme(theme); if (current?.id === theme.id) navigate(listPath('theme', project)) } },
+    { id: 'archive', label: 'Archive', icon: 'folder', onSelect: () => { archiveTheme(theme); if (current?.id === theme.id) navigate(listPath('theme', project)) } },
   ]
 
   return (

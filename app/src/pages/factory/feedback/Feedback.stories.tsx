@@ -144,6 +144,18 @@ export const InboxStrange: Story = {
   },
 }
 
+export const ItemArchived: Story = {
+  ...page('/feedback/FB-6', { now, setup: () => patch('feedback', saved('FB-6')!.id, { archivedAt: '2027-01-12T03:00:00.000Z' }) }),
+  name: 'Feedback, archived and restored',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('FB-6 is archived')).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: 'Restore' }))
+    await waitFor(() => expect(saved('FB-6')?.archivedAt).toBeNull())
+    await waitFor(() => expect(canvas.queryByText('FB-6 is archived')).toBeNull())
+  },
+}
+
 export const ItemComment: Story = {
   ...page('/feedback/FB-6', { now }),
   name: 'Feedback, a comment and a reply',

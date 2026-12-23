@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { Feedback, FeedbackTheme } from '../../../../../shared/index.ts'
-import { ActionMenu, IconButton, LabelChip, Menu, PropertyRow, copyWithToast, usePopover } from '../../../design-system/index.ts'
+import { ActionMenu, Button, Callout, IconButton, LabelChip, Menu, PropertyRow, copyWithToast, usePopover } from '../../../design-system/index.ts'
 import { pageLink } from '../../../lib/pageLink.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
@@ -24,6 +24,16 @@ export function SheetActions({ kind, recordKey, around, what, menu }: SheetActio
       <IconButton icon="link" label="Copy link" onClick={() => void copyWithToast(pageLink(recordPath(kind, recordKey)), 'Link copied')} />
       <ActionMenu size="md" label={`More for ${recordKey}`} items={menu} />
     </>
+  )
+}
+
+export function ArchivedNote({ kind, record }: { kind: 'feedback' | 'theme'; record: Feedback | FeedbackTheme }) {
+  if (!record.archivedAt) return null
+  return (
+    <Callout size="sm" title={`${record.key} is archived`}>
+      <p>It’s hidden from the list. Everything in it is kept.</p>
+      <Button size="sm" onClick={() => editRecord(kind === 'theme' ? 'feedbackThemes' : 'feedback', record.id, { archivedAt: null })}>Restore</Button>
+    </Callout>
   )
 }
 

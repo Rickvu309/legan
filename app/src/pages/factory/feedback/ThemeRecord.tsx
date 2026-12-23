@@ -15,7 +15,7 @@ import { PlaceTag, TypeTag } from './marks.tsx'
 import { labelItems, personItems, priorityItems, statusItems, typeItems } from './menus.tsx'
 import { counted, saidBy, type ThemeRow } from './model.ts'
 import { Quote } from './Quote.tsx'
-import { ConnectedWork, Labels, PickRow } from './SheetParts.tsx'
+import { ArchivedNote, ConnectedWork, Labels, PickRow } from './SheetParts.tsx'
 
 export function ThemeRecord({ theme: saved }: { theme: ThemeRow }) {
   const edits = useEdits('feedbackThemes', saved)
@@ -33,12 +33,13 @@ export function ThemeRecord({ theme: saved }: { theme: ThemeRow }) {
         <p className="fb-sum">{saidBy(saved)}</p>
         <SaveNote edits={edits} />
         <SaveProblem edits={edits} recordKey={theme.key} />
+        <ArchivedNote kind="theme" record={theme} />
         {back > 0 && (
           <Callout tone="pending" size="sm" icon="alert" title={`${counted(back, 'quote')} came in after this was done`}>
             <Button size="sm" onClick={() => setThemeStatus([theme], 'new')}>Reopen theme</Button>
           </Callout>
         )}
-        {!planned && said.length > 0 && (theme.status === 'new' || theme.status === 'planned') && <div className="fb-next"><Button kind="primary" size="sm" onClick={make}>Draft a work order</Button></div>}
+        {!theme.archivedAt && !planned && said.length > 0 && (theme.status === 'new' || theme.status === 'planned') && <div className="fb-next"><Button kind="primary" size="sm" onClick={make}>Draft a work order</Button></div>}
         <RecordBody key={theme.id} id={theme.id} value={theme.body} placeholder="What is the problem, and for whom?" onChange={body => edits.edit({ body })} />
         <Section title="Quotes" count={said.length}>
           {said.length ? (

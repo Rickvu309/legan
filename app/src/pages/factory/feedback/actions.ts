@@ -54,9 +54,9 @@ export const setThemeStatus = (themes: readonly FeedbackTheme[], status: Feedbac
 
 export const setItem = (item: Feedback, fields: Partial<Feedback>, message: string): void => change('feedback', [item], fields, message)
 
-export const deleteItems = (items: readonly Feedback[]): void => change('feedback', items, { archivedAt: new Date().toISOString() }, `${nameOf(items)} deleted`)
+export const archiveItems = (items: readonly Feedback[]): void => change('feedback', items, { archivedAt: new Date().toISOString() }, `${nameOf(items)} archived`)
 
-export const deleteTheme = (theme: FeedbackTheme): void => change('feedbackThemes', [theme], { archivedAt: new Date().toISOString() }, `${theme.key} deleted`)
+export const archiveTheme = (theme: FeedbackTheme): void => change('feedbackThemes', [theme], { archivedAt: new Date().toISOString() }, `${theme.key} archived`)
 
 export const problemOf = (error: unknown, kept: string): string =>
   error instanceof ApiError && !error.network && error.status < 500 ? error.message : `Legan can’t be reached. ${kept}`
