@@ -1,4 +1,4 @@
-import type { Computer, MachineRepository } from '../../../../../shared/index.ts'
+import type { AgentAccount, Computer, MachineRepository } from '../../../../../shared/index.ts'
 import { AGENTS } from '../../../lib/agent/computer.ts'
 import { leganCommand } from '../../../lib/agent/fixes.ts'
 import { repositoryName } from '../kit/repository.ts'
@@ -67,12 +67,26 @@ function computerRow({ facts, choice, state: { computer } }: Asked): ReadyRow {
   return row('computer', 'fix', value, fixOf(blocked, verb, choice.machine))
 }
 
-function accountRow({ facts, choice, state: { account, computer } }: Asked): ReadyRow {
+const ITS_COMPUTER: ReadonlySet<TargetReason> = new Set(['account_unknown', 'account_paused', 'account_windows'])
+
+const IN_STATE: Record<AgentAccount['state'], TargetReason | null> = { ready: null, unknown: null, signed_out: 'account_signed_out', expired: 'account_expired', changed: 'account_changed', disconnected: 'account_disconnected' }
+
+function accountBlock({ state: { account, computer } }: Asked): Blocked | null {
+  if (!account?.computer) return explain('account_removed')
+  const { blocked, computer: home, account: { agent, state } } = account
+  if (!blocked || !computer?.blocked || home.id !== computer.computer.id || !ITS_COMPUTER.has(blocked.reason)) return blocked
+  const reason = IN_STATE[state]
+  return reason && explain(reason, { accountComputer: home.name, agent, os: home.os })
+}
+
+function accountRow(asked: Asked): ReadyRow {
+  const { facts, choice, state: { account, computer } } = asked
   if (!facts.accounts.length) return row('account', 'fix', 'None connected', fixOf(explain('no_accounts'), 'Sign in', null))
   if (!choice.account) return row('account', 'fix', 'Not chosen', { verb: 'Choose', does: 'choose_account' })
-  const blocked = account ? account.blocked : explain('account_removed')
+  const blocked = accountBlock(asked)
   const agent = AGENTS[account?.account.agent ?? 'claude'].label
   const home = account?.computer
+  if (!blocked && computer?.blocked && account?.account.state === 'unknown') return row('account', 'waiting', `Waiting for ${home?.name}`)
   if (!blocked || SANDBOX.has(blocked.reason)) return row('account', 'good', `${agent} signed in${home && home.id !== computer?.computer.id ? ` on ${home.name}` : ''}`)
   const [value, verb] = ON_ACCOUNT[blocked.reason]?.(agent, home?.name ?? 'Its computer') ?? [blocked.short, 'How to fix']
   return row('account', 'fix', value, blocked.reason === 'account_removed' ? { verb, does: 'choose_account' } : fixOf(blocked, verb, account?.account.machine ?? null))

@@ -19,7 +19,8 @@
 }
 .ft-how .dialog-body { display: flex; flex-direction: column; gap: var(--space-3); }
 .ft-how .dialog-body > p { line-height: 20px; }
-.ft-how pre, .ft-how code { white-space: pre-wrap; overflow-wrap: anywhere; }
-@media (pointer: coarse) {
+.ft-how .cblock-code { min-width: 0; }
+.ft-how .cblock-line { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (pointer: coarse), (width < 768px) {
   .ft-ready .setlist-control > .btn { min-height: var(--control-touch); }
 }

@@ -43,6 +43,14 @@ test('what the server refuses is on the row that names it', () => {
   assert.deepEqual(read({ block: 'repo_missing', computer: { repos: [] } }).fixes, ['repository'])
   assert.deepEqual(read({ block: 'account_signed_out', about: 'account' }).fixes, ['account'])
   assert.deepEqual(read({ block: 'sandbox_unavailable', about: 'account' }).fixes, ['sandbox'])
+  const paused = (state: AgentAccount['state']) => {
+    const both = { block: { reason: 'machine_paused' as const, text: 'No.' }, warning: null }
+    const mine = { block: { ...both.block, about: 'account' as const }, warning: null }
+    return read({ computer: { pausedAt: 'x' }, facts: { accounts: [account({ state })], answer: { repository: REPO, computers: [{ id: 'm1', block: { ...both.block, about: 'computer' }, warning: null, accounts: { a1: mine } }], accounts: { a1: mine } } } })
+  }
+  assert.deepEqual([paused('ready').fixes, paused('ready').states['account']], [['computer'], 'good'], 'one paused computer is one thing to fix')
+  assert.deepEqual([paused('signed_out').fixes, paused('signed_out').value('account')], [['computer', 'account'], 'Claude Code signed out'])
+  assert.equal(paused('unknown').states['account'], 'waiting')
   const two = read({ block: 'machine_paused', computer: { repos: [] } })
   assert.deepEqual([two.fixes, two.says], [['computer', 'repository'], 'Two things to fix.'])
 })
