@@ -13,6 +13,7 @@ import { listAround } from './fromList.ts'
 import { KINDS, listPath, recordPath, type DraftCollection, type RecordKind } from './kinds.ts'
 import { SaveNote, SaveProblem } from './SaveNote.tsx'
 import { editRecord, type Edits } from './useEdits.ts'
+import { nowISO } from './clock.ts'
 import './kit.css'
 
 type MenuItems = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, unknown[]>
@@ -166,7 +167,7 @@ export function Title({ label, value, onChange, selected = false, className = 'i
 
 export function archiveRecord(kind: RecordKind, record: { id: string; key: string; project: string }): void {
   const collection: DraftCollection = KINDS[kind].collection
-  editRecord(collection, record.id, { archivedAt: new Date().toISOString() })
+  editRecord(collection, record.id, { archivedAt: nowISO() })
   navigate(listPath(kind, record.project))
   toast(`${record.key} archived`, { action: 'Undo', onAction: () => editRecord(collection, record.id, { archivedAt: null }) })
 }

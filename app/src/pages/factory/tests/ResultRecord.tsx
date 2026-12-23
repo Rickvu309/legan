@@ -3,7 +3,6 @@ import type { TestCase, TestResult, TestRun, TestStatus } from '../../../../../s
 import { Avatar, Button, Callout, Kbd, Menu, Textarea, Tooltip, toast, useHotkey, usePopover } from '../../../design-system/index.ts'
 import { useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
-import { whenText } from '../../../lib/when.ts'
 import { StageMark, stageOf } from '../kit/marks.tsx'
 import { RecordBody, RefRow, Section } from '../kit/RecordPage.tsx'
 import { useRecords } from '../kit/useEdits.ts'
@@ -18,6 +17,7 @@ import { Proves } from './Proves.tsx'
 import { draftKey, record, useResultDraft, type ResultDraft } from './recording.ts'
 import { StepsList } from './CaseSteps.tsx'
 import { fixResult, useOrders, useTester } from './store.ts'
+import { whenText } from '../kit/clock.ts'
 
 type ResultRecordProps = { run: TestRun; testCase: TestCase; result: TestResult | null; again: boolean }
 

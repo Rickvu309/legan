@@ -9,6 +9,7 @@ import { factoryApi } from '../api.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { useRecords } from '../kit/useEdits.ts'
 import { casesIn, latestIds, readyAgain, resultIn, resultsOf, type Orders, type Results } from './model.ts'
+import { nowISO } from '../kit/clock.ts'
 
 const NONE: never[] = []
 
@@ -36,7 +37,7 @@ export function useReadyAgain(project: string): number {
 export type Outcome = { status: TestStatus; step?: string | null; note?: string; files?: TestFile[] }
 
 export function recordResult(run: TestRun, testCase: TestCase, { status, step = null, note = '', files = [] }: Outcome): TestResult {
-  const now = new Date().toISOString()
+  const now = nowISO()
   const result: TestResult = {
     id: uid('tsr'), project: run.project, run: run.id, case: testCase.id, status, step, note: note.trim(), files,
     tested: { title: testCase.title, preconditions: testCase.preconditions, steps: testCase.steps }, after: latestIds((getState().testResults ?? []).filter(one => one.case === testCase.id)), recordedAt: now, ...(!remote() && { at: now, by: getState().session.me }),

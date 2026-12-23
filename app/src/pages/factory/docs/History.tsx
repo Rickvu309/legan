@@ -2,11 +2,11 @@ import type { Blueprint, Requirement } from '../../../../../shared/index.ts'
 import { ActivityItem, ActivityTimeline, Icon, PaneSection, Row } from '../../../design-system/index.ts'
 import { useDisplayPeople, useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
-import { whenText } from '../../../lib/when.ts'
 import { entriesOf, openRevisions } from '../blueprints/Revisions.tsx'
 import { SpecMark } from '../kit/marks.tsx'
 import { specState } from '../kit/spec.ts'
 import { whatChanged } from './revisionWords.ts'
+import { whenText } from '../kit/clock.ts'
 
 const NONE: never[] = []
 

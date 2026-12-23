@@ -2,6 +2,7 @@ import type { AgentRun, WorkAttempt, WorkAttemptContent, WorkOrder } from '../..
 import { promptActivity } from '../../../lib/agent/agentSession.ts'
 import { ApiError } from '../../../lib/remote/index.ts'
 import { getState, insert, patch, uid, update } from '../../../lib/store.ts'
+import { nowISO } from '../kit/clock.ts'
 
 type Target = NonNullable<WorkOrder['target']>
 
@@ -13,7 +14,7 @@ const bodies = new Map<string, WorkAttemptContent['body']>()
 const queuedRun = (work: NonNullable<AgentRun['work']>, session: string, { agent, model, machine }: WorkAttempt['target']): AgentRun => ({
   id: uid('run'), session, requestId: null, issue: null, document: null, state: 'queued', agent, model, requestedModel: model, machine: null, requestedMachine: machine,
   queuedReason: 'This is a demo, so no computer takes the build.', queuedCause: null, stopRequested: false, interrupted: false, lostWhile: null, sources: [], agentSessionId: null, question: null, text: null, error: null, reason: null,
-  files: [], costUsd: null, durationMs: null, agentDurationMs: null, events: 0, createdAt: new Date().toISOString(), claimedAt: null, lostAt: null, endedAt: null, saving: false, notKept: false, work,
+  files: [], costUsd: null, durationMs: null, agentDurationMs: null, events: 0, createdAt: nowISO(), claimedAt: null, lostAt: null, endedAt: null, saving: false, notKept: false, work,
 })
 
 const MAY_START: ReadonlySet<WorkOrder['stage']> = new Set(['ready', 'failed', 'changes_requested', 'delivery_failed'])
@@ -59,7 +60,7 @@ const attemptOf = (run: string): WorkAttempt => {
 
 export function stopRun(id: string): void {
   const attempt = attemptOf(id)
-  const endedAt = new Date().toISOString()
+  const endedAt = nowISO()
   patch('agentRuns', id, { state: 'stopped', stopRequested: true, queuedReason: null, endedAt })
   patch('agentSessions', attempt.session, session => ({ runs: session.runs.map(run => run.id === id ? { ...run, state: 'stopped', endedAt } : run) }))
   patch('workAttempts', attempt.id, { state: 'stopped', endedAt })

@@ -1,16 +1,15 @@
 import type { FactoryComment, FactoryCommentMessage, FactoryLink } from '../../../../../shared/index.ts'
 import { getState, insert, patch, remove, uid } from '../../../lib/store.ts'
 import { dayText } from './kinds.ts'
+import { now as clockNow, nowISO } from './clock.ts'
 
-const now = () => new Date().toISOString()
-
-const message = (text: string): FactoryCommentMessage => ({ id: uid('msg'), by: getState().session.me, text: text.trim(), at: now() })
+const message = (text: string): FactoryCommentMessage => ({ id: uid('msg'), by: getState().session.me, text: text.trim(), at: nowISO() })
 
 const current = (id: string) => getState().factoryComments?.find(one => one.id === id)
 
 export function startThread({ on, project, quote = null, text }: { on: FactoryLink; project: string; quote?: FactoryComment['quote']; text: string }): string {
   const id = uid('cmt')
-  insert('factoryComments', { id, project, on, quote, messages: [message(text)], resolvedAt: null, resolvedBy: null, createdAt: now() })
+  insert('factoryComments', { id, project, on, quote, messages: [message(text)], resolvedAt: null, resolvedBy: null, createdAt: nowISO() })
   return id
 }
 
@@ -21,7 +20,7 @@ export function reply(id: string, text: string): void {
 
 export function editMessage(id: string, messageId: string, text: string): void {
   const thread = current(id)
-  if (thread) patch('factoryComments', id, { messages: thread.messages.map(one => one.id === messageId ? { ...one, text: text.trim(), editedAt: now() } : one) })
+  if (thread) patch('factoryComments', id, { messages: thread.messages.map(one => one.id === messageId ? { ...one, text: text.trim(), editedAt: nowISO() } : one) })
 }
 
 export function deleteMessage(id: string, messageId: string): () => void {
@@ -41,12 +40,12 @@ export function deleteMessage(id: string, messageId: string): () => void {
 }
 
 export const resolveThread = (id: string, resolved: boolean): void =>
-  patch('factoryComments', id, { resolvedAt: resolved ? now() : null, resolvedBy: resolved ? getState().session.me : null })
+  patch('factoryComments', id, { resolvedAt: resolved ? nowISO() : null, resolvedBy: resolved ? getState().session.me : null })
 
 export const threadsOn = (comments: readonly FactoryComment[] | undefined, on: FactoryLink): FactoryComment[] =>
   (comments ?? []).filter(one => one.on.kind === on.kind && one.on.id === on.id).toSorted((a, b) => a.createdAt.localeCompare(b.createdAt))
 
-export function shortTime(iso: string, at: Date = new Date()): string {
+export function shortTime(iso: string, at: Date = clockNow()): string {
   const minutes = Math.floor((at.getTime() - Date.parse(iso)) / 60_000)
   if (!(minutes >= 0) || minutes >= 24 * 60) return dayText(iso, at)
   return minutes < 1 ? 'now' : minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h`
