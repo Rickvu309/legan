@@ -32,7 +32,7 @@ export const Table: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await expect(await c.findByRole('rowgroup', { name: 'Phase 2: Client portal' })).toHaveTextContent('Current')
-    await expect(c.getByText('22 work orders')).toBeVisible()
+    await expect(c.getByText('23 work orders')).toBeVisible()
   },
 }
 
@@ -90,10 +90,10 @@ export const NothingFound: Story = {
   name: 'Nothing matches, then cleared',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.type(await c.findByRole('textbox', { name: 'Search work orders' }), 'WO-3')
-    await expect(await c.findByText('No work orders match your search or filters')).toBeVisible()
-    await userEvent.click(c.getByRole('button', { name: 'Clear filters' }))
-    await expect(await c.findByText('22 work orders')).toBeVisible()
+    await userEvent.type(await c.findByRole('searchbox', { name: 'Search work orders' }), 'WO-3')
+    await expect(await c.findByText('No work orders match')).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Clear search and filters' }))
+    await expect(await c.findByText('23 work orders')).toBeVisible()
   },
 }
 

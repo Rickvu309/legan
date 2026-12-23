@@ -1,12 +1,12 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Board, Button } from '../../../design-system/index.ts'
+import { Board, Button, NothingFound } from '../../../design-system/index.ts'
 import { phaseState } from '../phases/phases.ts'
 import { BoardBar } from './BoardBar.tsx'
 import { BoardGlyph } from './BoardGlyph.tsx'
 import { BoardLane, ScrollY } from './BoardLane.tsx'
 import { useCards } from './dragCards.ts'
-import { OrdersNothing } from './OrdersNothing.tsx'
 import type { OrdersViewProps } from './view.ts'
+import { ORDERS } from './orders-bulk.ts'
 import './orders-board.css'
 
 const ScrollX = '.board'
@@ -14,7 +14,7 @@ const SCROLL = { x: ScrollX, y: ScrollY }
 
 export function OrdersBoard(props: OrdersViewProps) {
   const { arranged: { groups, count, narrowed }, onClear } = props
-  return count === 0 && narrowed ? <OrdersNothing onClear={onClear} /> : <Lanes {...props} groups={groups} />
+  return count === 0 && narrowed ? <NothingFound noun={ORDERS} onClear={onClear} /> : <Lanes {...props} groups={groups} />
 }
 
 function Lanes({ project, facts, view, set, openId, onOpen, onAdd, groups }: OrdersViewProps & { groups: OrdersViewProps['arranged']['groups'] }) {

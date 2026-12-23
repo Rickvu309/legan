@@ -1,5 +1,5 @@
 import type { WorkOrder } from '../../../../../shared/index.ts'
-import { confirmDialog, toast } from '../../../design-system/index.ts'
+import { confirmDialog, listCount, toast, type ListNoun } from '../../../design-system/index.ts'
 import { newRequestId } from '../../../lib/remote/index.ts'
 import { factoryApi } from '../api.ts'
 import { recordSaved } from '../kit/useEdits.ts'
@@ -9,7 +9,9 @@ import { refusalOf } from './useOrderAction.ts'
 
 export type Plain = Partial<Pick<WorkOrder, 'priority' | 'assignee' | 'phase' | 'labels' | 'type'>>
 
-export const orderCount = (n: number): string => n === 1 ? '1 work order' : `${n} work orders`
+export const ORDERS: ListNoun = { one: 'work order', many: 'work orders' }
+
+export const orderCount = (n: number): string => listCount(n, n, ORDERS)
 
 const plainOf = ({ priority, assignee, phase, labels, type }: OrderRow): Required<Plain> => ({ priority, assignee, phase, labels: [...labels], type })
 

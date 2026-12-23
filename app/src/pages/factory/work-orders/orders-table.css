@@ -35,21 +35,10 @@
 @container record-table (max-width: 480px) { .ot-share { margin-inline-start: var(--space-1); } .ot-share > span:first-child { display: none; } }
 @container record-table (max-width: 600px) { .ot-share-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 
-.ob { flex: none; display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-2) var(--space-3); }
-.ob-search { position: relative; display: flex; flex: 0 1 320px; min-width: 88px; }
-.ob-search > .ico { position: absolute; z-index: 1; left: var(--space-2-5); top: 50%; translate: 0 -50%; color: var(--muted); pointer-events: none; }
-.ob-search > .input { height: var(--control-md); padding-inline: var(--space-8) var(--space-7); }
-.ob-search .icon-btn { position: absolute; right: 2px; top: 50%; translate: 0 -50%; }
-.ob-space { flex: 1 0 0; }
 .ob-view { display: inline-flex; align-items: center; gap: var(--space-0-5); min-width: 0; }
 .ob-view-name { max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
 .ob-bookmark { position: relative; display: inline-flex; }
 .ob-changed { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .ob-bookmark > .ob-changed { position: absolute; top: 0; right: 0; background: var(--caption); pointer-events: none; }
 .ob-bookmark > .ob-changed[data-on] { background: var(--accent); }
-@media (max-width: 480px) {
-  .ob { gap: var(--space-1-5); padding-inline: var(--space-2); }
-  .ob-search { flex: 1 1 88px; }
-  .ob-space { display: none; }
-}
 @container record-table (max-width: 480px) { .ot .list-meta { display: none; } }
