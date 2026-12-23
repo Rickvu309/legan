@@ -37,6 +37,7 @@ export async function play(seed: number, log: (line: string) => void = () => {})
   const tabs = [await browser.open(), await browser.open(), ...(roll.chance(0.5) ? [await browser.open()] : [])]
   await browser.clock.run(9000)
   let typed = 0
+  let cutOff = false
   const live = () => tabs.filter(page => !page.closed && !page.frozen && page.started)
   const slidesOnTheirWay = async (page: Page) => {
     await browser.clock.run(200)
@@ -44,11 +45,37 @@ export async function play(seed: number, log: (line: string) => void = () => {})
   }
   for (let step = 0; step < 8 + roll.below(14); step++) {
     await browser.clock.run(roll.pick([0, 5, 30, 120, 400, 1500, 4000]))
+    if (roll.chance(0.12)) {
+      const leading = tabs.some(page => !page.closed && !page.frozen && page.leaving)
+      if ((!browser.cookie || browser.over) && !leading && browser.clock.now - browser.overSince > 5000) {
+        log(`${browser.clock.now} signs in again`)
+        browser.signInAgain(roll.chance(0.3) ? 'acct_2' : 'acct_1')
+      }
+      const opened = await browser.open()
+      tabs.push(opened)
+      say(opened, 'opens')
+    }
+    if (roll.chance(0.08) && live().length) {
+      const old = roll.pick(live())
+      say(old, 'reloads')
+      if (old.leaving) cutOff = true
+      old.close()
+      await slidesOnTheirWay(old)
+      const opened = await browser.open()
+      tabs.push(opened)
+      say(opened, 'comes up instead')
+    }
     const page = roll.pick(tabs)
     if (page.closed || !page.started) continue
     if (page.frozen) {
       say(page, 'wakes')
       page.freeze(false)
+      continue
+    }
+    if (page.leaving && roll.chance(0.12)) {
+      say(page, 'sleeps while it is leaving')
+      page.freeze(true, roll.chance(0.5))
+      await slidesOnTheirWay(page)
       continue
     }
     if (page.leaving) {
@@ -71,7 +98,7 @@ export async function play(seed: number, log: (line: string) => void = () => {})
       say(page, 'sleeps')
       page.freeze(true, roll.chance(0.5))
       await slidesOnTheirWay(page)
-    } else if (live().length > 1) {
+    } else if (live().length > 1 && roll.chance(0.5)) {
       say(page, 'closes')
       page.close()
       await slidesOnTheirWay(page)
@@ -80,7 +107,7 @@ export async function play(seed: number, log: (line: string) => void = () => {})
   calm = true
   for (const page of tabs) if (page.frozen && !page.closed) page.freeze(false)
   await browser.clock.run(40_000)
-  for (let turn = 0; turn < 6 && live().length; turn++) {
+  for (let turn = 0; turn < 9 && live().length; turn++) {
     const page = live()[0]!
     if (!page.leaving) {
       say(page, 'logs out at the end')
@@ -97,8 +124,14 @@ export async function play(seed: number, log: (line: string) => void = () => {})
   for (const page of live()) wrong.push(`${page.id} never got out: ${JSON.stringify(page.leaving)}`)
   await browser.signInPage()
   await browser.clock.run(3000)
-  for (const token of browser.lost()) wrong.push(`lost ${token}`)
-  if (browser.over) wrong.push(...browser.left().map(key => `stays: ${key}`))
+  const nothingToDoWithLeaving = browser.typed.filter(({ kind, token, window, at }) => {
+    if (kind === 'slide') return cutOff || browser.refused.has(token) || at - window.openedAt < 5000
+    return kind === 'title' && browser.typed.some(later => later.kind === 'title' && later.at >= at && later.window !== window)
+  }).map(({ token }) => token)
+  for (const token of browser.lost()) if (!nothingToDoWithLeaving.includes(token)) wrong.push(`lost ${token}`)
+  for (const id of browser.endedNew) wrong.push(`${id} ended a session that began after its own logout`)
+  const nobodyWasAsked = [...browser.storage].filter(([key, text]) => key.startsWith('legan.drafts.') && browser.typed.some(({ token }) => text.includes(token) && !browser.allowed.has(token) && !browser.saved(token))).map(([key]) => key)
+  if (browser.over && !cutOff) wrong.push(...browser.left().filter(key => !nobodyWasAsked.includes(key)).map(key => `stays: ${key}`))
   return wrong
 }
 

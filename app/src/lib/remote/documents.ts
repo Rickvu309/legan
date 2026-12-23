@@ -503,9 +503,9 @@ export function createSaver({
     else wrote.delete(id)
   }
 
-  function hide() {
+  function hide(refused = false) {
     let budget = keepaliveBytes
-    const ids = new Set([...timers.keys(), ...running.keys(), ...stuck.keys()])
+    const ids = new Set([...timers.keys(), ...running.keys(), ...stuck.keys(), ...(refused ? refusals.keys() : [])])
     const out: Promise<unknown>[] = []
     for (const id of ids) {
       const answer = answered.get(id)
@@ -519,11 +519,11 @@ export function createSaver({
       if (!draft) continue
       const { requestId: ask, baseRev, ...content } = draft
       const unanswered = asking.get(id)?.input
-      const refused = refusedAlready(id, content, baseRev)
+      const turnedDown = refusedAlready(id, content, baseRev)
       keepDraft(id, held, draft)
       if (undoneWhileOut(id, held)) void client.moveOnNow(COLLECTION, id)
       const replay = unanswered && Object.entries(textOf(unanswered)).every(([f, value]) => same(value, content[f as 'slides' | 'body']))
-      if ((unanswered && !replay) || client.answering(COLLECTION, id) || refused) continue
+      if ((unanswered && !replay) || client.answering(COLLECTION, id) || turnedDown) continue
       const input = replay && unanswered ? unanswered : draft
       const from = replay ? asking.get(id)?.held : held
       cancel(id)

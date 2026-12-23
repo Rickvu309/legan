@@ -15,7 +15,7 @@ import type { TabChannel, TabLocks, Tabs } from './tabs.ts'
 import type { Handover } from './takeover.ts'
 import type { DraftStore } from './drafts.ts'
 import { lastSeq, snapshotCache } from './cache.ts'
-import { LEFT_MARK, clearSnapshots, isLeft, markLeft, unlessLeft } from './device.ts'
+import { LEADS_FOR_MS, LEFT_MARK, clearSnapshots, isLeft, leadOf, markLeft, startUnmarked, unlessLeft } from './device.ts'
 import { browserStorage, flushDrafts, keepDrafts, storedDrafts } from './drafts.ts'
 import { createLive, liveSource, useLive } from './live.ts'
 import type { LiveSession } from './liveView.ts'
@@ -84,6 +84,8 @@ const TAKE_OVER_WITHIN_MS = 1500
 const LOGOUT = '/logout'
 const CLEAR_WITHIN_MS = 500
 const SESSION_WITHIN_MS = 5000
+const COVERED_WITHIN_MS = 13_000
+const FREE_WITHIN_MS = 2000
 const leavePart = () => import('./leave.ts')
 
 function openHandover(): Promise<Handover> | null {
@@ -120,6 +122,8 @@ function counted<T>(item: Pick<Unsaved, 'collection' | 'id'>, answer: Promise<T>
 let signingOut: Promise<void> | null = null
 let heardSignedOut: (() => void) | null = null
 let sessionOver: ((path: string) => void) | null = null
+
+const COVER = { state: 'saving' as const, reachable: true, left: [] }
 
 const openChannel = (name: string): TabChannel | null => (typeof BroadcastChannel === 'function' ? new BroadcastChannel(name) : null)
 
@@ -220,7 +224,7 @@ export async function startRemote({
   const answer = (await res.json()) as SessionAnswer
   const { account } = answer
   pageAccount = account.id
-  markLeft(storage, account.id, false)
+  const goingOn = !(await startUnmarked(storage, account.id, locks))
   const left = () => isLeft(storage, account.id)
   const kept = storage && unlessLeft(storage, account.id)
   if (!answer.workspace) {
@@ -237,7 +241,7 @@ export async function startRemote({
   const session = getState().session
   const start = freshState(info)
   workspace = { ...start.workspace, name: answer.workspace.name, slug: answer.workspace.slug }
-  update({ ...start, workspace, session: { ...session, signedIn: true, newAccount: false } })
+  update({ ...start, workspace, session: { ...session, signedIn: true, newAccount: false }, ...(goingOn && { leaving: COVER }) })
   const drafts: DraftStore = { getState, update: next => update(next as Patch), subscribe }
   let running = false
   const askThere = (ask: (there: Handover) => Promise<unknown>) => handover && Promise.race([handover.then(ask).catch(() => {}), pause(TAKE_OVER_WITHIN_MS)])
@@ -302,17 +306,39 @@ export async function startRemote({
   let tabs: Tabs | null = null
   let wiped = false
   const cleared = () => (copy ? Promise.race([copy.clear().catch(() => {}), pause(CLEAR_WITHIN_MS)]) : null)
-  const goTo = (path: string, copyGone = false) => {
+  const goTo = (path: string) => {
     if (heardSignedOut) return heardSignedOut()
     if (leaving) return
     leaving = true
-    started.stop()
     const go = () => leave(path)
-    if (path === LOGOUT) return go()
-    const done = left() ? Promise.all([leavePart().then(m => { wiped = true; saver?.stop(); m.forgetHere(storage, account.id) }).catch(() => {}), copyGone ? null : cleared()]) : cleared()
+    if (path === LOGOUT) {
+      started.stop()
+      return go()
+    }
+    leaveField()
+    cover(true)
+    if (left()) return void forgetOrKeep().then(cleared).then(go)
+    void saver?.hide()
+    started.stop()
+    const done = cleared()
     if (done) void done.then(go)
     else go()
   }
+  let coveredFromStart = goingOn
+  const unasked = (m: typeof import('./leave.ts')) => !coveredFromStart && !tabs?.agreed() && !agreed && mine(m, !flushDrafts()).length > 0
+  const forgetOrKeep = () => leavePart().then(async m => {
+    if (unasked(m)) await locks?.request(leadOf(account.id), { mode: 'shared', signal: AbortSignal.timeout(FREE_WITHIN_MS) }, () => {}).catch(() => {})
+    if (unasked(m)) {
+      markLeft(storage, account.id, false)
+      void saver?.hide()
+      return started.stop()
+    }
+    if (await askServer() !== 'over' || !left()) return started.stop()
+    started.stop()
+    wiped = true
+    saver?.stop()
+    m.forgetHere(storage, account.id)
+  }).catch(() => started.stop())
   sessionOver = goTo
   const goToLogin = () => goTo(LOGIN)
   started.onStatus(status => {
@@ -320,15 +346,15 @@ export async function startRemote({
     if (status === 'stopped') tabs?.stop()
   })
 
-  const out = async () => {
+  const out = async (late = false) => {
     if (wiped) return
     wiped = true
     tabs?.over()
     started.stop()
     saver?.stop()
-    await Promise.all([clear(m => m.forgetDrafts(storage, account.id)), askThere(there => there.forget(account.id, storage))])
+    await Promise.all([late ? Promise.all([leavePart().then(m => m.forgetDrafts(storage, account.id)), cleared()]).catch(() => {}) : clear(m => m.forgetDrafts(storage, account.id)), askThere(there => there.forget(account.id, storage))])
     heardSignedOut = null
-    goTo(LOGOUT)
+    goTo(late ? LOGIN : LOGOUT)
   }
   const resume = (unmark: boolean) => {
     if (unmark) markLeft(storage, account.id, false)
@@ -337,7 +363,9 @@ export async function startRemote({
     keeper?.save()
   }
   globalThis.addEventListener?.('storage', event => {
-    if (event.key === LEFT_MARK + account.id && event.newValue === null && !wiped && !leaving) resume(false)
+    if (event.key !== LEFT_MARK + account.id || wiped || leaving) return
+    if (event.newValue === null) resume(false)
+    else if (left()) tabs?.coverSelf()
   })
   const saveAll = () => {
     keeper?.save()
@@ -356,22 +384,46 @@ export async function startRemote({
     return () => offs.forEach(off => off?.())
   }
   const commit = () => { leaveField(); void saver?.flushAll() }
-  const cover = (on: boolean) => { if (on ? !getState().leaving : !pressed) update({ leaving: on ? { state: 'saving', reachable: true, left: [] } : null }) }
-  const opensTabs = (m: typeof import('./leave.ts')) => (tabs ??= m.createTabs({
-    account: account.id,
-    tab,
-    channel: channel(`legan.tabs.${account.id}`),
-    locks,
-    commit,
-    ready: () => { restoreEdits(); return Promise.all([keep(), started.whenChecked()]).then(saveAll) },
-    left: () => mine(m, !flushDrafts()),
-    watch: heardFrom,
-    cover,
-    isLeft: left,
-    session: () => fetch(`${base}/auth/session`, { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(SESSION_WITHIN_MS) }).then(res => (res.status === 401 ? 'over' : res.status === 200 ? 'alive' : 'unknown'), () => 'unknown'),
-    ended: elsewhere => goTo(LOGIN, elsewhere),
-    resume,
-  }))
+  const cover = (on: boolean) => {
+    if (!on && leaving) return
+    if (!on) coveredFromStart = false
+    if (on ? !getState().leaving : !pressed) update({ leaving: on ? COVER : null })
+  }
+  let part: typeof import('./leave.ts') | null = null
+  const opensTabs = (m: typeof import('./leave.ts')) => {
+    if (tabs) return tabs
+    part = m
+    tabs = m.createTabs({
+      account: account.id,
+      tab,
+      channel: channel(`legan.tabs.${account.id}`),
+      locks,
+      commit,
+      ready: () => { restoreEdits(); return Promise.all([keep(), started.whenChecked()]).then(saveAll) },
+      left: () => mine(m, !flushDrafts()),
+      watch: heardFrom,
+      cover,
+      session: askServer,
+      ended: goToLogin,
+      resume,
+    })
+    if (goingOn || left()) tabs.coverSelf()
+    return tabs
+  }
+  const askServer = (): Promise<'over' | 'alive' | 'unknown'> => fetch(`${base}/auth/session`, { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(SESSION_WITHIN_MS) }).then(res => (res.status === 401 ? 'over' : res.status === 200 ? 'alive' : 'unknown'), () => 'unknown')
+  const outUnlessLate = async (gone: boolean): Promise<boolean> => {
+    if (halted !== null || (tabs!.leads() && (!marked || left()))) {
+      await out(gone || (halted !== null && Date.now() - halted > LEADS_FOR_MS))
+      return true
+    }
+    heardSignedOut = null
+    if (await askServer() !== 'over') return false
+    goTo(LOGIN)
+    return true
+  }
+  let agreed = false
+  let marked = false
+  let halted: number | null = null
   let pressed = false
   let leaver: Promise<Leaver> | null = null
   const toLeave = () => (leaver ??= leavePart().then(m => ({ m, tabs: opensTabs(m) })).then(({ m, tabs }) => m.createLeave({
@@ -395,17 +447,26 @@ export async function startRemote({
     stayed: tabs.stay,
     show: leaving => update({ leaving }),
     end: async () => {
+      if (!tabs.leads()) return outUnlessLate(true)
+      agreed = true
+      halted = null
       markLeft(storage, account.id, true)
+      marked = left()
       void copy?.clear().catch(() => {})
       const ended = await m.endSession({
         ask: signal => fetch(`${base}/auth/sign-out`, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: '{}', signal }),
         hold: until => { signingOut = until },
         onSignedOut: fn => { heardSignedOut = fn },
-        out,
+        out: outUnlessLate,
         failed: onSignOutFailed,
         alone: tabs.alone,
       })
-      if (ended !== true) resume(true)
+      if (ended === true) return true
+      agreed = false
+      const led = tabs.leads()
+      halted = ended === 'unreachable' && led ? Date.now() : null
+      resume(led)
+      if (!led) void pause(0).then(() => { if (left()) tabs.coverSelf() })
       return ended
     },
   })))
@@ -466,19 +527,28 @@ export async function startRemote({
   const restoreLater = () => setTimeout(restoreEdits, RESTORE_AFTER_MS)
   const drawn = () => {
     void keep()
+    if (goingOn) void pause(COVERED_WITHIN_MS).then(() => {
+      if (tabs || leaving) return
+      resume(true)
+      cover(false)
+    })
     void toLeave().catch(() => { leaver = null })
     void leavePart().then(m => m.sweepDrafts(storage, account.id, locks as LockManager | null, indexedDB)).catch(() => {})
     restoreLater()
   }
   if (globalThis.document?.readyState === 'complete') drawn()
   else globalThis.addEventListener?.('load', drawn, { once: true })
-  const hidden = () => {
+  const hidden = (closing = false) => {
     if (wiped || signingOut) return
+    if (closing && left() && part && unasked(part)) {
+      markLeft(storage, account.id, false)
+      flushDrafts()
+    }
     keeper?.save()
-    void saver!.hide()
+    void saver!.hide(closing && leaving)
   }
   globalThis.document?.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') hidden() })
-  globalThis.addEventListener?.('pagehide', hidden)
+  globalThis.addEventListener?.('pagehide', () => hidden(true))
   return { state: 'signed-in', client }
 }
 

@@ -100,7 +100,7 @@ test('while one tab logs out the other is covered, and a refused logout uncovers
   browser.net = path => (path === '/auth/sign-out' ? { before: 2000, fail: 'refused' } : null)
   void a.logOut()
   await browser.clock.run(500)
-  assert.deepEqual([b.leaving, browser.storage.get('legan.left.acct_1')], [{ state: 'saving', reachable: true, left: [] }, '1'])
+  assert.deepEqual([b.leaving, browser.storage.has('legan.left.acct_1')], [{ state: 'saving', reachable: true, left: [] }, true])
   await browser.clock.run(3000)
   assert.deepEqual([a.leaving, b.leaving, a.closed, b.closed, browser.storage.has('legan.left.acct_1')], [null, null, false, false, false])
   assert.ok(b.type('message', 'typed after'))
@@ -175,7 +175,7 @@ test('a sleeping tab that hears of the logout does not hold up the next start', 
   void a.logOut()
   await browser.clock.run(3000)
   assert.equal(a.path, '/logout')
-  Object.assign(browser, { cookie: true, over: false })
+  browser.signInAgain()
   const next = await browser.open()
   await browser.clock.run(1000)
   assert.ok(next.started)
@@ -188,7 +188,7 @@ test('a tab that wakes up after the same person signed in again keeps the text o
   void a.logOut()
   await browser.clock.run(3000)
   assert.equal(a.path, '/logout')
-  Object.assign(browser, { cookie: true, over: false })
+  browser.signInAgain()
   const again = await browser.open()
   await browser.clock.run(3000)
   again.type('message', 'typed later')
@@ -211,4 +211,238 @@ test('with everything saved, a second tab does not slow the logout down', async 
   }
   const [one, two] = [await took(1), await took(2)]
   assert.ok(one < 50 && two < 70, `${one} ms and ${two} ms`)
+})
+
+const slowSignOut = (ms: number): Browser['net'] => path => (path === '/auth/sign-out' ? { before: ms } : null)
+
+test('a tab that starts while another one logs out is covered until the logout is over', async () => {
+  for (const at of [0, 20, 100, 1000]) {
+    const browser = new Browser()
+    const a = await browser.open()
+    await browser.clock.run(3000)
+    browser.net = slowSignOut(2500)
+    void a.logOut()
+    await browser.clock.run(100 + at)
+    const late = await browser.open()
+    await browser.clock.run(400)
+    assert.deepEqual([late.leaving, browser.storage.has('legan.left.acct_1')], [{ state: 'saving', reachable: true, left: [] }, true], `opened after ${at} ms`)
+    assert.equal(late.type('message', 'typed late'), false)
+    await browser.clock.run(4000)
+    assert.deepEqual([a.path, late.path, browser.left()], ['/logout', '/login', DEVICE], `opened after ${at} ms`)
+  }
+})
+
+test('a tab that starts at any moment around a logout never loses what is typed in it', async () => {
+  for (let at = 0; at <= 260; at += 20) {
+    const browser = new Browser()
+    const a = await browser.open()
+    await browser.clock.run(3000)
+    browser.net = slowSignOut(120)
+    let late: Page | null = null
+    const opening = browser.clock.at(at, () => { void browser.open().then(page => { late = page }) })
+    await browser.clock.run(60)
+    void a.logOut()
+    let typed = false
+    for (let i = 0; i < 80 && !typed; i++) {
+      await browser.clock.run(4)
+      typed = !!(late as Page | null)?.type('message', 'typed late')
+    }
+    opening()
+    await browser.clock.run(16_000)
+    assert.deepEqual(browser.lost(), [], `opened at ${at} ms`)
+    if (!typed) assert.deepEqual(browser.left(), DEVICE, `opened at ${at} ms`)
+  }
+})
+
+test('a tab that starts beside a logout that is refused, or whose tab closes, comes up as usual', async () => {
+  for (const closes of [false, true]) {
+    const browser = new Browser()
+    const a = await browser.open()
+    await browser.clock.run(3000)
+    browser.net = path => (path === '/auth/sign-out' ? { before: 1500, fail: 'refused' } : null)
+    void a.logOut()
+    await browser.clock.run(200)
+    const late = await browser.open()
+    await browser.clock.run(400)
+    assert.ok(late.leaving)
+    if (closes) a.close(false)
+    await browser.clock.run(2000)
+    assert.deepEqual([late.leaving, late.closed, browser.storage.has('legan.left.acct_1')], [null, false, false])
+    assert.ok(late.type('message', 'typed after'))
+    await browser.clock.run(500)
+    assert.ok(browser.kept('typed after'))
+  }
+})
+
+test('a start without the mark asks for no lock, and one with an old mark is not covered', async () => {
+  const browser = new Browser()
+  let asked = 0
+  const query = browser.locks.of.bind(browser.locks)
+  browser.locks.of = page => { const locks = query(page); return { ...locks, query: async () => { if (!page.started) asked++; return locks.query() } } }
+  await browser.open()
+  await browser.clock.run(2000)
+  assert.equal(asked, 0)
+  browser.storage.set('legan.left.acct_1', '1')
+  const page = await browser.open()
+  await browser.clock.run(2000)
+  assert.deepEqual([page.started, page.leaving, browser.storage.has('legan.left.acct_1')], [true, null, false])
+})
+
+test('a tab can log out within the limit although the tab that logs out first has fallen asleep', async () => {
+  for (const hears of [false, true]) {
+    const browser = new Browser()
+    const a = await browser.open()
+    await browser.clock.run(3000)
+    browser.net = (path, _method, page) => (path === '/auth/sign-out' && page === a ? { before: 90_000 } : null)
+    void a.logOut()
+    await browser.clock.run(200)
+    a.freeze(true, hears)
+    const b = await browser.open()
+    await browser.clock.run(13_000)
+    assert.deepEqual([b.started, b.leaving], [true, null])
+    void b.logOut()
+    await browser.clock.run(16_000)
+    assert.deepEqual([b.path, browser.sessionsEnded, browser.left()], ['/logout', 1, DEVICE])
+  }
+})
+
+test('a tab that is already waiting for the lead takes it over after the limit', async () => {
+  const { browser, a, b } = await twoTabs()
+  browser.net = (path, _method, page) => (path === '/auth/sign-out' && page === a ? { before: 90_000 } : null)
+  void a.logOut()
+  void b.logOut()
+  await browser.clock.run(100)
+  a.freeze(true)
+  await browser.clock.run(16_000)
+  assert.deepEqual([b.path, browser.sessionsEnded], ['/logout', 1])
+})
+
+test('a tab that slept through its own logout never ends the session of someone who signed in since, nor wipes their text', async () => {
+  for (const [name, before] of [['before it asked', null], ['while it was asked', 90_000], ['after it was answered', 5]] as const) {
+    for (const next of ['acct_1', 'acct_2']) for (const hears of [false, true]) {
+      const browser = new Browser()
+      const a = await browser.open()
+      const other = before === null ? await browser.open() : null
+      await browser.clock.run(3000)
+      browser.net = (path, _method, page) => (path === '/auth/sign-out' && page === a ? { before: before ?? 5, after: 50 } : null)
+      void a.logOut()
+      if (other) {
+        for (let i = 0; i < 200 && !browser.locks.held.some(lock => lock.name === 'legan.leaving.acct_1'); i++) await browser.clock.run(1)
+        assert.equal(browser.sessionsEnded, 0)
+      } else await browser.clock.run(200, () => browser.over)
+      a.freeze(true, hears)
+      await browser.clock.run(20_000)
+      const b = other && !other.closed ? other : await browser.open()
+      await browser.clock.run(14_000)
+      if (!b.closed) {
+        void b.logOut()
+        await browser.clock.run(16_000)
+      }
+      assert.ok(browser.over, name)
+      const ended = browser.sessionsEnded
+      browser.signInAgain(next)
+      const again = await browser.open()
+      await browser.clock.run(3000)
+      assert.ok(again.type('message', 'typed since'), name)
+      await browser.clock.run(500)
+      a.freeze(false)
+      await browser.clock.run(16_000)
+      assert.deepEqual([browser.sessionsEnded, browser.cookie, browser.over, again.closed, again.leaving], [ended, true, false, false, null], `${name}, ${next}, hears ${hears}: the new session`)
+      assert.ok(browser.kept('typed since'), `${name}, ${next}, hears ${hears}: the new text`)
+      if (!hears) assert.ok(browser.copies.has(next), `${name}, ${next}, hears ${hears}: the new workspace copy`)
+    }
+  }
+})
+
+test('a sign-out the server refuses because someone else is signed in now wipes only the own text, and leaves their session alone', async () => {
+  const browser = new Browser()
+  const a = await browser.open()
+  await browser.clock.run(3000)
+  a.type('message', 'mine')
+  await browser.clock.run(500)
+  browser.storage.set('legan.drafts.acct_2', JSON.stringify({ composerDrafts: { work: 'theirs' } }))
+  browser.account = 'acct_2'
+  void a.logOut()
+  await browser.clock.run(500)
+  a.lose()
+  await browser.clock.run(2000)
+  assert.deepEqual([a.path, browser.sessionsEnded, browser.over, browser.cookie], ['/login', 0, false, true])
+  assert.deepEqual([browser.left(), browser.storage.has('legan.drafts.acct_2')], [DEVICE, true])
+})
+
+test('a tab that starts covered never stays covered, also when another start has taken the mark away', async () => {
+  const browser = new Browser()
+  const a = await browser.open()
+  await browser.clock.run(3000)
+  browser.net = slowSignOut(60_000)
+  void a.logOut()
+  await browser.clock.run(200)
+  const late = await browser.open()
+  await browser.clock.run(40, () => !!late.leaving)
+  assert.ok(late.leaving)
+  a.close(false)
+  browser.storage.delete('legan.left.acct_1')
+  await browser.clock.run(1000)
+  assert.deepEqual([late.leaving, late.closed], [null, false])
+})
+
+test('a question that stayed open while the tab was in the background for minutes still logs out', async () => {
+  const browser = new Browser()
+  const a = await browser.open()
+  await browser.clock.run(3000)
+  a.type('message', 'typed')
+  void a.logOut()
+  await browser.clock.run(1000)
+  a.freeze(true)
+  await browser.clock.run(600_000)
+  a.freeze(false)
+  await browser.clock.run(100)
+  a.lose()
+  await browser.clock.run(1000)
+  assert.deepEqual([a.path, browser.left()], ['/logout', DEVICE])
+})
+
+test('text of a tab nobody asked stays under its own account: the next person never sees it, and its owner gets it back', async () => {
+  const browser = new Browser()
+  const a = await browser.open()
+  const b = await browser.open()
+  await browser.clock.run(3000)
+  browser.net = path => (path === '/auth/sign-out' ? { before: 300, after: 400 } : path.endsWith('/save') ? { before: 340 } : null)
+  browser.locks.held = browser.locks.held.filter(lock => lock.page !== b)
+  b.mute()
+  assert.ok(b.type('message', 'typed unasked'))
+  assert.ok(b.type('document', 'unasked text'))
+  void a.logOut()
+  await browser.clock.run(16_000)
+  assert.deepEqual([a.closed, b.path?.split('?')[0]], [true, '/login'])
+  assert.deepEqual([browser.left().sort(), browser.lost()], [['legan.drafts.acct_1', 'legan.drafts.documents.acct_1'], []])
+  browser.signInAgain('acct_2')
+  const next = await browser.open()
+  await browser.clock.run(3000)
+  assert.equal(next.shows('typed unasked'), false)
+  void next.logOut()
+  await browser.clock.run(3000)
+  assert.ok(browser.kept('typed unasked'))
+  browser.signInAgain('acct_1')
+  const owner = await browser.open()
+  await browser.clock.run(3000)
+  assert.ok(owner.shows('typed unasked'))
+})
+
+test('a tab that is on its way to the sign-in page stays covered, whatever another tab says', async () => {
+  const { browser, a, b } = await twoTabs()
+  const third = await browser.open()
+  await browser.clock.run(2000)
+  browser.net = (path, _method, page) => (path === '/auth/session' && page === b ? { before: 5, after: 300 } : null)
+  void a.logOut()
+  await browser.clock.run(3000, () => a.closed)
+  await browser.clock.run(450)
+  assert.ok(!b.closed && b.leaving)
+  third.say({ type: 'closing', run: 'x', round: 1 })
+  third.say({ type: 'open' })
+  await browser.clock.run(20)
+  assert.ok(!b.closed && b.leaving)
+  assert.equal(b.type('message', 'typed too late'), false)
+  await browser.clock.run(3000)
+  assert.equal(b.path, '/login')
 })

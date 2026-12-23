@@ -136,7 +136,8 @@ test('forgetting removes the drafts of the named account and the lists that belo
   const others = { 'legan.drafts.acct_10': '{}', 'legan.drafts.changes.acct_10.t': '{}', 'legan.drafts.documents.acct_10': '{}', 'legan.sidebar.width': '240' }
   const storage = memoryStorage({ ...others, 'legan.drafts.acct_1': '{}', 'legan.drafts.changes.acct_1.t': '{}', 'legan.drafts.documents.acct_1': '{}', 'legan.drafts.back': '[]', 'legan.drafts.sent': '[]' })
   forgetDrafts(storage, 'acct_1')
-  assert.deepEqual(storage.dump(), { ...others, 'legan.left.acct_1': '1' })
+  const { 'legan.left.acct_1': mark, ...rest } = storage.dump()
+  assert.deepEqual([rest, Date.now() - Number(mark) < 1000], [others, true])
 })
 
 test('typing fast writes storage once, 300ms after the last batch starts', () => {

@@ -6,7 +6,7 @@ import { setImmediate } from 'node:timers'
 type Work = () => void
 type Listener = (event: Record<string, unknown>) => void
 type Json = Record<string, unknown>
-type Typed = { token: string; kind: Kind; window: Page; committed: boolean }
+type Typed = { token: string; kind: Kind; window: Page; committed: boolean; at: number }
 type Answer = { status: number; body?: unknown } | 'cut'
 
 export type Kind = 'document' | 'title' | 'message' | 'slide'
@@ -161,10 +161,18 @@ export class Browser {
   }
   saved = (token: string) => this.written.some(text => text.includes(token))
   left(): string[] {
-    return [...[...this.storage.keys()].filter(key => key.startsWith('legan.drafts.')), ...[...this.copies.keys()].filter(key => key === ACCOUNT).map(() => 'workspace copy')]
+    return [...[...this.storage.keys()].filter(key => key.startsWith('legan.drafts.') && key.includes(ACCOUNT)), ...[...this.copies.keys()].filter(key => key === ACCOUNT).map(() => 'workspace copy')]
   }
+  signedInAt = 0
+  account = ACCOUNT
+  signInAgain(account = ACCOUNT) {
+    this.account = account
+    this.signedInAt = this.clock.now
+    Object.assign(this, { cookie: true, over: false })
+  }
+  kept = (token: string) => [...this.storage].some(([key, text]) => key.startsWith('legan.drafts.') && text.includes(token))
   lost(): string[] {
-    return this.typed.filter(({ token }) => !this.saved(token) && !this.allowed.has(token)).map(({ token }) => token)
+    return this.typed.filter(({ token }) => !this.saved(token) && !this.allowed.has(token) && !this.kept(token)).map(({ token }) => token)
   }
   private change(id: string, mutationId: unknown) {
     const { data, rev } = this.documents.get(id)!
@@ -176,10 +184,18 @@ export class Browser {
     this.streams.add(tell)
     for (const change of this.changed.slice(after)) tell(change)
   }
-  answer(path: string, method: string, body: Json): Exclude<Answer, 'cut'> {
+  endedNew: string[] = []
+  overSince = Infinity
+  refused = new Set<string>()
+  answer(path: string, method: string, body: Json, page: Page): Exclude<Answer, 'cut'> {
+    if (path.endsWith('/slides/edit') && ((this.typed.find(({ token }) => token === body['requestId'])?.at ?? 0) >= this.overSince || page.account !== this.account)) this.refused.add(String(body['requestId']))
     if (!this.cookie || this.over) return { status: 401, body: {} }
-    if (path === '/auth/session') return { status: 200, body: { account: { id: ACCOUNT, email: 'linh@example.com' }, workspace: { slug: 'linh-law', name: 'Linh Law' } } }
+    if (page.account && page.account !== this.account) return path === '/auth/sign-out' ? { status: 409, body: { error: { code: 'another_account' } } } : { status: 401, body: {} }
+    page.account = this.account
+    if (path === '/auth/session') return { status: 200, body: { account: { id: this.account, email: 'linh@example.com' }, workspace: { slug: 'linh-law', name: 'Linh Law' } } }
     if (path === '/auth/sign-out') {
+      this.overSince = this.clock.now
+      if (page.pressedAt < this.signedInAt) this.endedNew.push(page.id)
       this.over = true
       this.sessionsEnded++
       return { status: 204 }
@@ -227,6 +243,7 @@ export class Page {
   kind: 'app' | 'login'
   id = `p${++nextPage}`
   closed = false
+  openedAt: number
   frozen = false
   path: string | null = null
   readonly field = new Field()
@@ -239,9 +256,11 @@ export class Page {
   constructor(browser: Browser, kind: 'app' | 'login') {
     this.browser = browser
     this.kind = kind
+    this.openedAt = browser.clock.now
     browser.pages.push(this)
   }
   hears = false
+  private stale: Map<string, string> | null = null
   soon(work: Work, ms = 1, asleep = false): () => void {
     let off = false
     const go = () => {
@@ -265,9 +284,9 @@ export class Page {
     const localStorage = {
       get length() { return storage.size },
       key: (i: number) => [...storage.keys()][i] ?? null,
-      getItem: (key: string) => storage.get(key) ?? null,
-      setItem: (key: string, value: string) => { const old = storage.get(key) ?? null; storage.set(key, String(value)); told(key, old, String(value)) },
-      removeItem: (key: string) => { const old = storage.get(key) ?? null; storage.delete(key); told(key, old, null) },
+      getItem: (key: string) => (key.startsWith('legan.left.') ? this.stale ?? storage : storage).get(key) ?? null,
+      setItem: (key: string, value: string) => { this.stale?.set(key, String(value)); const old = storage.get(key) ?? null; storage.set(key, String(value)); told(key, old, String(value)) },
+      removeItem: (key: string) => { this.stale?.delete(key); const old = storage.get(key) ?? null; storage.delete(key); told(key, old, null) },
     }
     const timers = new Map<number, Work>()
     let n = 0
@@ -349,6 +368,7 @@ export class Page {
     const how = browser.net(path, method, this) ?? {}
     return new Promise((resolve, reject) => {
       init.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+      const session = browser.signedInAt
       const reply = (answer: Answer, ms: number) => this.soon(() => {
         if (answer === 'cut') return reject(new TypeError('Failed to fetch'))
         resolve({ status: answer.status, ok: answer.status < 300, headers: new Headers(), json: async () => structuredClone(answer.body ?? {}) })
@@ -358,7 +378,7 @@ export class Page {
       browser.clock.at(before, () => {
         if (init.signal?.aborted || (this.closed && !init.keepalive && !this.sentBeforeClose(before))) return
         if (fail === 'refused') return void reply({ status: 503, body: {} }, after)
-        const answer = browser.answer(path, method, JSON.parse(String(init.body ?? '{}')) as Json)
+        const answer = session !== browser.signedInAt ? { status: path === '/auth/sign-out' ? 204 : 401, body: {} } : browser.answer(path, method, JSON.parse(String(init.body ?? '{}')) as Json, this)
         reply(fail === 'answer lost' ? 'cut' : answer, after)
       })
     })
@@ -383,10 +403,11 @@ export class Page {
     this.store.startStore([])
     void this.remote.startRemote().then(() => { this.started = true })
   }
+  shows(token: string): boolean { return !this.closed && JSON.stringify(this.store.getState().composerDrafts).includes(token) }
   get leaving() { return this.closed ? null : this.store.getState().leaving ?? null }
   type(kind: Kind, token: string): boolean {
-    if (this.closed || this.frozen || !this.started || this.leaving) return false
-    const entry: Typed = { token, kind, window: this, committed: false }
+    if (this.closed || this.frozen || !this.started || this.leaving || !this.store.getState().documents?.length) return false
+    const entry: Typed = { token, kind, window: this, committed: false, at: this.browser.clock.now }
     this.browser.typed.push(entry)
     const commit = (work: Work) => () => {
       if (entry.committed || this.closed) return
@@ -414,7 +435,10 @@ export class Page {
     this.field.leave?.()
     this.field.leave = null
   }
+  pressedAt = 0
+  account = ''
   logOut(): Promise<boolean> {
+    this.pressedAt = this.browser.clock.now
     this.leaveField()
     for (const token of this.unsentSlides) this.sendSlide(token)
     return this.remote.signOut()
@@ -425,14 +449,17 @@ export class Page {
     const allow = (typed: Typed[]) => { for (const { token, kind } of typed) if (named.has('tabs/other') || named.has(placeOf(token, kind))) this.browser.allowed.add(token) }
     const before = this.browser.typed.length
     allow(this.browser.typed)
-    this.browser.clock.at(100, () => allow(this.browser.typed.slice(before)))
+    this.browser.clock.at(1000, () => allow(this.browser.typed.slice(before)))
     void this.remote.signOut('lose')
   }
   freeze(frozen: boolean, hears = false) {
     this.hears = hears
+    if (frozen && !this.frozen) this.stale = new Map(this.browser.storage)
     if (frozen && !this.frozen) this.hide()
     this.frozen = frozen
-    if (!frozen) for (const work of this.waiting.splice(0)) work()
+    if (frozen) return
+    for (const work of this.waiting.splice(0)) work()
+    this.soon(() => { this.stale = null }, 5)
   }
   hide() {
     this.leaveField()
@@ -452,10 +479,18 @@ export class Page {
     this.browser.locks.drop(this)
     this.browser.nextTransaction()
   }
+  mute() { this.channels.clear() }
+  say(message: Json): string {
+    for (const other of this.browser.pages) if (other !== this) for (const channel of other.channels) other.soon(() => channel.onmessage?.({ data: { ...message, from: this.id } }))
+    return this.id
+  }
   private leave(path: string) {
     if (this.path) return
     this.path = path
-    if (path === '/logout') this.browser.cookie = false
+    if (path === '/logout') {
+      if (this.browser.cookie && this.pressedAt < this.browser.signedInAt) this.browser.endedNew.push(this.id)
+      this.browser.cookie = false
+    }
     this.close()
     void this.browser.signInPage()
   }
