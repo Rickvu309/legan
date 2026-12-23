@@ -65,10 +65,10 @@ const changeWorkspaceBody = z
 type SlugRefusal = { status: 400 | 409; code: SlugProblem | 'slug_taken'; slug: string; suggestion: string | null }
 type WorkspaceRefusal = { status: 409; code: 'workspace_exists' | 'workspace_missing' }
 
-const slugMessages: Record<SlugRefusal['code'], (slug: string) => string> = {
+const slugMessages: Record<SlugRefusal['code'], (address: string) => string> = {
   slug_invalid: () => 'Use 3 to 32 lowercase letters, numbers or hyphens, starting and ending with a letter or number.',
-  slug_reserved: slug => `legan.app/${slug} is reserved.`,
-  slug_taken: slug => `legan.app/${slug} is taken.`,
+  slug_reserved: address => `${address} is reserved.`,
+  slug_taken: address => `${address} is taken.`,
 }
 
 const workspaceMessages: Record<WorkspaceRefusal['code'], string> = {
@@ -178,7 +178,8 @@ function refuse(c: Context<Env>, refusal: SlugRefusal | WorkspaceRefusal) {
     return c.json(body, refusal.status)
   }
   const { code, slug, suggestion } = refusal as SlugRefusal
-  const message = slugMessages[code](slug) + (suggestion ? ` Try legan.app/${suggestion}.` : '')
+  const { host } = new URL(c.get('pageOrigin'))
+  const message = slugMessages[code](`${host}/${slug}`) + (suggestion ? ` Try ${host}/${suggestion}.` : '')
   return c.json({ error: { code, message, suggestion } }, refusal.status)
 }
 
@@ -198,7 +199,7 @@ export async function testSignIn(app: Hono<Env>, testPlatform: TestPlatform, add
 }
 
 function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono<Env>): void } {
-  const { db, clock, log, mail, config } = platform
+  const { db, clock, log, mail } = platform
   type CachedSession = { accountId: AccountId; expiresAt: number; extendedAt: number; cachedAt: number }
   const sessionCache = new Map<string, CachedSession>()
 
@@ -253,7 +254,7 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
     }
 
     try {
-      await mail.send({ ...signInMail(address, code, `${config.siteOrigin}/login#token=${token}`), idempotencyKey: signInId })
+      await mail.send({ ...signInMail(address, code, `${c.get('pageOrigin')}/login#token=${token}`), idempotencyKey: signInId })
     } catch (error) {
       await db.query(`delete from identity_sign_ins where id = $1`, [signInId])
       log.error('identity.mail_failed', { signInId, error })
