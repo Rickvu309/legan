@@ -84,7 +84,7 @@ export function Inbox({ project: { id: project }, open }: ListProps) {
         { separator: true },
         { id: 'delete', label: 'Delete', icon: 'trash', danger: true, onSelect: () => { deleteItems([current]); navigate(listPath('feedback', project)) } },
       ]} />}>
-      <ListTools project={project} list="inbox" what="feedback" search={search} onSearch={setSearch} filtering={filtering} filter={filter} add={<Button kind="primary" size="sm" icon="plus" onClick={add}>Add feedback</Button>} />
+      <ListTools what="feedback" search={search} onSearch={setSearch} filtering={filtering} filter={filter} add={<Button kind="primary" size="sm" icon="plus" onClick={add}>Add feedback</Button>} />
       {items.length ? (
         <RecordTable fill className="fb-table" label="Feedback" columns={columns} rows={rows} groups={groups} rowKey="id" openId={current?.id ?? null}
           layout={view.columns} onLayoutChange={next => set({ columns: next })} sort={{ key: view.sort, dir: view.direction }} onSort={({ key, dir }) => set({ sort: key, direction: dir })}

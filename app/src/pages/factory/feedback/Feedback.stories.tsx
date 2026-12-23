@@ -162,8 +162,6 @@ export const Themes: Story = {
   play: async ({ canvasElement }) => {
     const row = await rowOf(canvasElement, 'THM-1')
     await expect(within(row).getByText('WO-1 Changes requested')).toBeInTheDocument()
-    await userEvent.click(within(canvasElement).getByRole('radio', { name: 'Inbox' }))
-    await waitFor(() => expect(getRoute().path).toBe(INBOX))
   },
 }
 

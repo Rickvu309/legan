@@ -1,13 +1,6 @@
 .fb-body { display: flex; overflow: hidden; }
-.sheet-list:has(> .fb-tools) { container: fb-list / inline-size; }
 .fb-tools { display: flex; align-items: center; flex: none; gap: var(--space-2); padding: var(--space-2) var(--space-3); }
 .fb-tools .fb-search { flex: 0 1 340px; min-width: 0; }
-@container fb-list (max-width: 560px) {
-  .fb-tools { flex-wrap: wrap; }
-  .fb-tools .fb-search { flex: 1 0 100%; order: 1; }
-  .fb-tools .spacer { order: -1; }
-  .fb-tools .segmented { order: -2; }
-}
 .fb-table .type-id { color: var(--caption); }
 .fb-add { color: var(--caption); opacity: 0; }
 .fb-table [data-row]:is(:hover, :focus-within) .fb-add { opacity: 1; }

@@ -47,8 +47,8 @@ export function CommentThread({ comment, state, onQuote }: CommentThreadProps) {
     <div className="fac-thread" data-resolved={!!resolvedAt || undefined}>
       <div className="fac-thread-top">
         {quote && (onQuote
-          ? <Button size="sm" kind="ghost" className="fac-thread-quote" onClick={onQuote}>{quote.text}</Button>
-          : <blockquote className="fac-thread-quote">{quote.text}</blockquote>)}
+          ? <Button size="sm" kind="ghost" className="fac-thread-quote" onClick={onQuote}><span className="fac-thread-words">{quote.text}</span></Button>
+          : <blockquote className="fac-thread-quote"><span className="fac-thread-words">{quote.text}</span></blockquote>)}
         {state === 'older' && <span className="fac-thread-older">Points at older text</span>}
       </div>
       <ol className="fac-thread-list">
@@ -80,9 +80,8 @@ function Message({ thread, message, end }: { thread: string; message: FactoryCom
     <li className="fac-message">
       <div className="fac-message-head">
         <Avatar id={agent ? 'legan' : by} size={18} />
-        <span className="fac-message-name">{agent ? 'Legan' : name ?? 'Someone who left'}</span>
-        <time dateTime={at} className="fac-message-time">{time(whenText(at))}{editedAt && ', edited'}</time>
-        <span className="spacer" />
+        <span className="fac-message-who"><span className="fac-message-name">{agent ? 'Legan' : name ?? 'Someone who left'}</span>
+        <time dateTime={at} className="fac-message-time">{time(whenText(at))}{editedAt && ', edited'}</time></span>
         {end}
         {by === me && !agent && <ActionMenu label="Comment options" items={[{ id: 'edit', label: 'Edit', icon: 'pencil', onSelect: () => setEditing(true) }, { id: 'delete', label: 'Delete', icon: 'trash', danger: true, onSelect: drop }]} />}
       </div>

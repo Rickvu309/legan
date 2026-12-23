@@ -1,13 +1,15 @@
 .fac-thread { display: grid; gap: var(--space-3); min-width: 0; }
 .fac-thread-top { display: grid; justify-items: start; gap: var(--space-1); min-width: 0; }
 .fac-thread-top:empty { display: none; }
-.fac-thread-quote { display: -webkit-box; max-width: 100%; height: auto; margin: 0; padding: 0 0 0 var(--space-2); overflow: hidden; border-radius: 0; box-shadow: inset 2px 0 0 var(--rule); font: var(--type-caption); color: var(--muted); text-align: start; white-space: normal; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.fac-thread .fac-thread-quote { display: block; max-width: 100%; height: auto; margin: 0; padding: var(--space-0-5) var(--space-2); border-radius: 0; box-shadow: inset 2px 0 0 var(--rule); font: var(--type-caption); color: var(--muted); text-align: start; white-space: normal; }
+.fac-thread-words { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .fac-thread-older { padding-inline-start: var(--space-2); font: var(--type-caption); color: var(--warning-text); }
 .fac-thread-list { display: grid; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
 .fac-thread[data-resolved] .fac-message-text { color: var(--muted); }
 .fac-message { min-width: 0; }
 .fac-message-head { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-sm); font-size: var(--text-sm); }
-.fac-message-name { overflow: hidden; font-weight: var(--weight-medium); color: var(--heading); text-overflow: ellipsis; white-space: nowrap; }
+.fac-message-who { display: flex; flex: 1; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); min-width: 0; }
+.fac-message-name { max-width: 100%; overflow: hidden; font-weight: var(--weight-medium); color: var(--heading); text-overflow: ellipsis; white-space: nowrap; }
 .fac-message-time { flex: none; font: var(--type-caption); color: var(--caption); }
 .fac-message-text { margin: var(--space-1) 0 0; color: var(--body); white-space: pre-wrap; overflow-wrap: anywhere; text-wrap: pretty; }
 .fac-thread-card { position: relative; z-index: 1; margin-block: var(--space-2); padding: var(--space-3) var(--space-4); border-radius: var(--r-card); background: var(--raised); box-shadow: 0 0 0 1px var(--separator), var(--shadow-control); }
