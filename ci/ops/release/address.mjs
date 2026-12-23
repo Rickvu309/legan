@@ -4,6 +4,7 @@ import { ask, sleep } from './platform.mjs'
 export const MOVE = 'TASK_MOVE'
 export const NEVER_REDIRECT = ['/api', '/api/health', '/install.sh', '/install.ps1', '/runner/manifest.json', '/version.json']
 export const OLD_LINK = '/previous-release/issues?from=old-link'
+export const FACTORY_LINK = '/previous-release/factory?from=old-link'
 const FOREIGN = 'https://smoke.invalid'
 const FRESH = { cache: 'no-store', headers: { connection: 'close' } }
 
@@ -38,6 +39,7 @@ function names(root, commit, word, path) {
 }
 
 export const siteCanMove = (root, commit) => names(root, commit, MOVE, 'site/worker/*.js')
+export const siteCanSplit = (root, commit) => names(root, commit, "'split'", 'site/worker/*.js')
 export const backendKnowsTask = (root, commit) => names(root, commit, 'TASK_ORIGIN', 'server/src/platform/config.ts')
 
 export async function pageProblem(origin, task, options) {
@@ -55,9 +57,10 @@ export async function readTask({ root, site, live }) {
   return { task, move: task ? await readMove(site, task) : { state: 'never', detail: '' } }
 }
 
-export const VALUES = { on: 'on', off: 'back' }
+export const VALUES = { on: 'on', split: 'split', off: 'back' }
 const SAYS = {
   on: 'the move is on',
+  split: 'the split is on: the Factory is at the old address and everything else at the new one',
   back: 'the move is off again (back): it was on before',
   never: 'the move was never on',
 }
@@ -71,23 +74,42 @@ export function keptProblem(res, other) {
   return res.headers.has('x-frame-options') ? '/kept has an x-frame-options header, which blocks the other address' : null
 }
 
+const ANSWERS = {
+  never: { '/login': 'stays', [OLD_LINK]: 'stays', [FACTORY_LINK]: 'stays', '/kept': 'is missing' },
+  back: { '/login': 'stays', [OLD_LINK]: 'stays', [FACTORY_LINK]: 'stays', '/kept': 'answers' },
+  on: { '/login': 'moves', [OLD_LINK]: 'moves', [FACTORY_LINK]: 'moves', '/kept': 'answers' },
+  split: { '/login': 'stays', [OLD_LINK]: 'moves', [FACTORY_LINK]: 'stays', '/kept': 'answers' },
+}
+const THERE = 'the Factory at the new address'
+const KNOWN = ['stays', 'moves', 'answers', 'is missing']
+
+const pageSays = (res, other, path) => {
+  if (isPage(res)) return 'stays'
+  return other && res.status === 302 && res.location === other + path ? 'moves' : answerOf(res)
+}
+
 async function lookOnce(site, task, timeout) {
-  const [kept, ...pages] = await Promise.all(['/kept', '/login', OLD_LINK].map(path => ask(site, path, { timeout, init: FRESH })))
-  const says = pages.map((res, i) => {
-    if (isPage(res)) return 'stay'
-    const path = ['/login', OLD_LINK][i]
-    return task && res.status === 302 && res.location === task + path ? 'move' : `${path} ${answerOf(res)}`
-  })
-  if (task) says.push(kept.status === 404 ? 'no /kept' : keptProblem(kept, task) ?? '/kept')
-  return says
+  const look = (origin, path) => ask(origin, path, { timeout, init: FRESH })
+  const pages = ['/login', OLD_LINK, FACTORY_LINK]
+  const [kept, there, ...answers] = await Promise.all([look(site, '/kept'), task && look(task, FACTORY_LINK), ...pages.map(path => look(site, path))])
+  const says = pages.map((path, i) => [path, pageSays(answers[i], task, path)])
+  if (task) says.push(['/kept', kept.status === 404 ? 'is missing' : keptProblem(kept, task) ?? 'answers'])
+  if (there?.status) says.push([THERE, pageSays(there, site, FACTORY_LINK)])
+  return says.map(pair => pair.join(' '))
 }
 
 function stateOf(says, task) {
-  const has = say => says.includes(say)
-  if ((has('stay') && has('move')) || (has('/kept') && has('no /kept')) || (has('move') && has('no /kept'))) return 'changing'
-  if (says.some(say => !['stay', 'move', '/kept', 'no /kept'].includes(say))) return 'unknown'
-  if (has('move')) return 'on'
-  return !task || has('no /kept') ? 'never' : 'back'
+  const of = name => says.filter(say => say.startsWith(name + ' ')).map(say => say.slice(name.length + 1))
+  const seen = Object.fromEntries([...Object.keys(ANSWERS.on), THERE].map(name => [name, of(name)]))
+  const mixed = Object.values(seen).some(answers => answers.filter(answer => KNOWN.includes(answer)).length > 1)
+  const odd = Object.keys(ANSWERS.on).some(name => seen[name].some(answer => !KNOWN.includes(answer)))
+  if (odd && !mixed) return 'unknown'
+  const states = task ? Object.keys(ANSWERS) : ['never']
+  const state = states.find(one => Object.entries(ANSWERS[one]).every(([name, answer]) => seen[name].every(said => said === answer)))
+  if (!state || mixed) return 'changing'
+  const there = seen[THERE][0]
+  if (state === 'split' && there && !KNOWN.includes(there)) return 'unknown'
+  return KNOWN.includes(there) && (there === 'moves') !== (state === 'split') ? 'changing' : state
 }
 
 const count = (counts, keys) => {

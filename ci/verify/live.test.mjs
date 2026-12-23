@@ -208,6 +208,9 @@ test('the walk goes where people are: legan.app before the move, the new address
   assert.match(addressOf('auto', { move: changing, task }).problem, /changing/)
   assert.deepEqual(addressOf('task.legan.app', { move: off, task }), { site: task })
   assert.match(addressOf('legan.app', { move: on, task }).problem, /walk that address/)
+  const split = { state: 'split', detail: '' }
+  assert.deepEqual(addressOf('auto', { move: split, task }), { site: task })
+  assert.match(addressOf('legan.app', { move: split, task }).problem, /serves the Factory alone/)
   assert.match(addressOf('https://evil.example', { move: on, task }).problem, /--address is auto or legan\.app or task\.legan\.app/)
 })
 
@@ -216,4 +219,6 @@ test('the signed-in link is opened at legan.app and must land at the address peo
   assert.deepEqual(at('on'), ['open /legancicheck/issues?from=old-link', 'url https://task.legan.app/legancicheck/issues', 'drawn'])
   assert.equal(at('back')[1], 'url https://legan.app/legancicheck/issues')
   assert.equal(parseSteps(at('on')).length, 3)
+  assert.deepEqual(at('split'), [...at('on'), 'open /legancicheck', 'url https://legan.app/legancicheck/factory', 'drawn'])
+  assert.equal(parseSteps(at('split')).length, 6)
 })

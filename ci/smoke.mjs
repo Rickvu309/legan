@@ -1,8 +1,8 @@
 import { parseArgs } from 'node:util'
-import { NEVER_REDIRECT, OLD_LINK, answerOf, hostOf, isRedirect, isSettled, isUsed, keptProblem, moveLine, pageProblem, readMove, readSaves, refusedLine } from './ops/release/address.mjs'
+import { FACTORY_LINK, NEVER_REDIRECT, OLD_LINK, answerOf, hostOf, isRedirect, isSettled, isUsed, keptProblem, moveLine, pageProblem, readMove, readSaves, refusedLine } from './ops/release/address.mjs'
 import { ask } from './ops/release/platform.mjs'
 
-const USAGE = 'Usage: node ci/smoke.mjs <site origin> [--task <second site origin>] [--move on|back|never] [--backend <direct backend origin>] [--version <expected version>] [--site-version <expected site commit>] [--timeout <ms>]'
+const USAGE = 'Usage: node ci/smoke.mjs <site origin> [--task <second site origin>] [--move on|split|back|never] [--backend <direct backend origin>] [--version <expected version>] [--site-version <expected site commit>] [--timeout <ms>]'
 const PROBE_ORIGIN = 'https://smoke.invalid'
 
 export async function smoke({ site, origin = site, task = null, move = null, needTask = false, backend, version, siteVersion, timeout = 15_000 }) {
@@ -80,7 +80,7 @@ export async function smoke({ site, origin = site, task = null, move = null, nee
     const found = await readMove(site, task, { timeout })
     await check('move', async () => {
       if (!isSettled(found.state) || (move && found.state !== move)) throw new Error(`${moveLine(found)}${move && found.state !== move ? `, expected ${move}` : ''}`)
-      return `${moveLine(found)}: ${hostOf(site)}/login and ${OLD_LINK} ${found.state === 'on' ? `go to ${hostOf(task)}` : 'stay'}`
+      return `${moveLine(found)}: ${found.state === 'split' ? `${OLD_LINK} goes to ${hostOf(task)}, ${FACTORY_LINK} to ${hostOf(site)}, and /login stays` : `${hostOf(site)}/login and ${OLD_LINK} ${found.state === 'on' ? `go to ${hostOf(task)}` : 'stay'}`}`
     })
     const from = results.length
     await check('task page', async () => {
@@ -132,7 +132,7 @@ async function main() {
     console.error(USAGE)
     process.exit(2)
   }
-  const results = await smoke({ site: new URL(site).origin, task: task && new URL(task).origin, move, needTask: move === 'on', backend: parsed.values.backend, version: parsed.values.version, siteVersion: parsed.values['site-version'], timeout })
+  const results = await smoke({ site: new URL(site).origin, task: task && new URL(task).origin, move, needTask: ['on', 'split'].includes(move), backend: parsed.values.backend, version: parsed.values.version, siteVersion: parsed.values['site-version'], timeout })
   for (const result of results) console.log(smokeLine(result))
   const failed = results.filter(result => !result.ok).length
   console.log(failed ? `${failed} of ${results.length} checks failed.` : `All ${results.length} checks passed.`)

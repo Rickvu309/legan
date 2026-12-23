@@ -213,14 +213,16 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
       return res.end()
     }
     if (state.mixed && state.next && state.answers >= mixedAnswers) Object.assign(state, { mixed: false, move: state.next, next: null })
-    const on = state.mixed ? ++state.answers % 2 === 0 : state.move === 'on'
+    const now = !state.mixed ? state.move : ++state.answers % 2 === 0 ? state.next ?? 'on' : state.next ? state.move : 'never'
     if (path === '/kept') {
-      const used = state.mixed ? on : state.move !== 'never'
+      const used = now !== 'never'
       res.writeHead(used ? 200 : 404, { 'content-type': 'text/html', ...(used ? { 'content-security-policy': `default-src 'none'; frame-ancestors ${state.framedBy ?? (second ? origins.site : origins.task)}` } : {}) })
       return res.end()
     }
-    if (!second && on && !/^\/($|api|install|runner)/.test(path)) {
-      res.writeHead(302, { location: origins.task + req.url })
+    const inFactory = /^\/[^/]+\/factory(\/|$)/.test(path)
+    const moves = second ? now === 'split' && inFactory : now === 'on' || (now === 'split' && !inFactory && path !== '/login')
+    if (moves && !/^\/($|api|install|runner)/.test(path)) {
+      res.writeHead(302, { location: (second ? origins.site : origins.task) + req.url })
       return res.end()
     }
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
@@ -244,7 +246,7 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
 export const wranglerAt = ({ backend, task }) => JSON.stringify({ routes: task ? [{ pattern: new URL(task).host, custom_domain: true }] : [], vars: { BACKEND_ORIGIN: backend, ...(task ? { TASK_ORIGIN: task } : {}) } })
 export const MOVED = platform => ({
   'site/wrangler.jsonc': wranglerAt(platform),
-  'site/worker/addresses.js': 'export const on = env => env.TASK_MOVE\n',
+  'site/worker/addresses.js': "export const split = env => env.TASK_MOVE === 'split'\n",
   'server/src/platform/config.ts': 'export const names = ["TASK_ORIGIN"]\n',
 })
 

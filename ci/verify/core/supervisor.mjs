@@ -189,9 +189,9 @@ async function main() {
         await db.end()
       }
     },
-    'POST /move': async ({ on }) => {
+    'POST /move': async ({ to }) => {
       if (!site.move) return { error: 'this stack has one address; start it with node ci/verify.mjs stack up --two-addresses' }
-      return { move: site.move(on) }
+      return { move: site.move(to) }
     },
     'POST /runner': async ({ code, name }) => {
       for (const tool of ['claude', 'gh']) setMode(computer.home, tool, 'ready')

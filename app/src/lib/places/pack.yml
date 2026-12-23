@@ -1,0 +1,6 @@
+metadata:
+  purpose: Which app each page belongs to and the address each app lives at, read by the site Worker, the router and the pages.
+layer: platform
+public: [places.ts]
+dependencies: []
+max_public_names: 7

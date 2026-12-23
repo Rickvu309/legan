@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { basePath } from './address.ts'
+import { otherAddress, readPlaces } from './places/places.ts'
 import { subscribe } from './store.ts'
 
 export { match } from './routeMatch.ts'
@@ -24,7 +25,11 @@ const listeners = new Set<() => void>()
 const changed = () => { current = read(); listeners.forEach(l => l()) }
 
 function follow(): void {
-  if (byPath() && location.hash.startsWith('#/')) history.replaceState(history.state, '', hrefTo(location.hash.slice(1)))
+  if (byPath() && location.hash.startsWith('#/')) {
+    const to = location.hash.slice(1)
+    if (otherAddress(to)) return location.replace(hrefTo(to))
+    history.replaceState(history.state, '', hrefTo(to))
+  }
   changed()
 }
 if (typeof addEventListener === 'function') addEventListener('hashchange', follow)
@@ -42,6 +47,7 @@ function followLink(e: MouseEvent): void {
 
 export function routeByPath(slug: Slug): void {
   workspaceSlug = slug
+  readPlaces()
   let shown = slug()
   addEventListener('popstate', follow)
   addEventListener('click', followLink)
@@ -62,7 +68,7 @@ export function onRoute(fn: () => void): () => boolean {
   return () => listeners.delete(fn)
 }
 
-export const hrefTo = (to: string): string => (byPath() ? base() + to : '#' + to)
+export const hrefTo = (to: string): string => (byPath() ? (otherAddress(to) ?? '') + base() + to : '#' + to)
 
 export function navigate(to: string, { replace = false }: { replace?: boolean } = {}): void {
   if (!byPath()) {
@@ -74,6 +80,7 @@ export function navigate(to: string, { replace = false }: { replace?: boolean } 
   }
   const target = new URL(hrefTo(to), location.href).href
   if (target === location.href) return
+  if (otherAddress(to)) return replace ? location.replace(target) : location.assign(target)
   history[replace ? 'replaceState' : 'pushState'](null, '', target)
   changed()
 }

@@ -2,9 +2,10 @@ import { useMemo, useRef, useState } from 'react'
 import type { DecideAsk, DecideResult, FactorySuggestion } from '../../../../../shared/index.ts'
 import { Button, Icon, IconButton, openDialog, toast } from '../../../design-system/index.ts'
 import { ApiError, newRequestId } from '../../../lib/remote/index.ts'
+import { otherAddress } from '../../../lib/places/places.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
-import { KINDS, recordPath } from '../kit/kinds.ts'
+import { KINDS, listPath, recordPath } from '../kit/kinds.ts'
 import { decide, undo } from './decide.ts'
 import { NewRecordDialog } from './NewRecordDialog.tsx'
 import { ICON } from './recordIcon.ts'
@@ -95,6 +96,7 @@ export function SuggestionBox({ session }: { session: string }) {
   }, [all, session, requirements, blueprints, workOrders])
   const total = rows.reduce((n, row) => n + row.count, 0)
   if (!rows.length) return note && <p className="fac-sug-note" role="status">{note}</p>
+  const away = awayFrom(rows[0]!.suggestion)
   const every = rows.map(row => ({ suggestion: row.suggestion.id }))
   const scope = `all ${counted(total, 'suggestion', 'suggestions')} in this chat`
   return (
@@ -103,8 +105,9 @@ export function SuggestionBox({ session }: { session: string }) {
         <Button kind="ghost" size="sm" className="fac-sug-fold" aria-expanded={!folded} onClick={() => setFolded(now => !now)}>
           <Icon name="chevronDown" size={12} />{counted(total, 'suggestion', 'suggestions')} in this chat
         </Button>
-        <Button kind="ghost" size="sm" disabled={busy} aria-label={`Reject ${scope}`} onClick={() => void press('reject', every)}>Reject all</Button>
-        {rows.some(fits) && <Button size="sm" disabled={busy} aria-label={`Accept ${scope}`} onClick={() => void press('accept', every)}>Accept all</Button>}
+        {away && <Button size="sm" to={away}>Open in the Factory</Button>}
+        {!away && <Button kind="ghost" size="sm" disabled={busy} aria-label={`Reject ${scope}`} onClick={() => void press('reject', every)}>Reject all</Button>}
+        {!away && rows.some(fits) && <Button size="sm" disabled={busy} aria-label={`Accept ${scope}`} onClick={() => void press('accept', every)}>Accept all</Button>}
       </header>
       {!folded && <ul className="fac-sug-rows">{rows.map(row => <Row key={row.suggestion.id} row={row} busy={busy} press={press} />)}</ul>}
       {note && <p className="fac-sug-note" role="status">{note}</p>}
@@ -112,12 +115,19 @@ export function SuggestionBox({ session }: { session: string }) {
   )
 }
 
+function awayFrom({ kind, project }: FactorySuggestion): string | null {
+  const list = listPath(kind, project)
+  return otherAddress(list) ? list : null
+}
+
 function Row({ row, busy, press }: { row: RowData; busy: boolean; press: (decision: Decision, items: DecideAsk[]) => Promise<void> }) {
   const { suggestion, title, key, count, stale } = row
   const { kind, id } = suggestion
   const one = [{ suggestion: id }]
   const what = key ? `${counted(count, 'change', 'changes')} to ${title}` : `new ${KINDS[kind].name.toLowerCase()} ${title}`
-  const open = () => key ? navigate(recordPath(kind, key)) : openDialog(close => <NewRecordDialog suggestion={suggestion} close={close} decide={decision => { close(); void press(decision, one) }} />)
+  const away = awayFrom(suggestion)
+  const to = key ? recordPath(kind, key) : away
+  const open = () => to ? navigate(to) : openDialog(close => <NewRecordDialog suggestion={suggestion} close={close} decide={decision => { close(); void press(decision, one) }} />)
   return (
     <li className="fac-sug-row">
       <Button kind="ghost" className="fac-sug-open" onClick={open} title={title}>
@@ -125,10 +135,10 @@ function Row({ row, busy, press }: { row: RowData; busy: boolean; press: (decisi
         <span className="fac-sug-title">{title}</span>
         <span className="fac-sug-count">{!key ? <>New<span className="sr-only"> {KINDS[kind].name.toLowerCase()}</span></> : stale === count ? 'Outdated' : stale ? `${stale} of ${count} outdated` : <>{count}<span className="sr-only"> {plural.select(count) === 'one' ? 'change' : 'changes'}</span></>}</span>
       </Button>
-      <span className="fac-sug-acts">
+      {!away && <span className="fac-sug-acts">
         <IconButton size="sm" icon="close" label={`Reject ${what}`} disabled={busy} onClick={() => void press('reject', one)} />
         {fits(row) && <IconButton size="sm" icon="check" label={`Accept ${what}`} disabled={busy} onClick={() => void press('accept', one)} />}
-      </span>
+      </span>}
     </li>
   )
 }

@@ -37,7 +37,7 @@ const shiftedClock = ms => `(() => {
   globalThis.Date = Shifted
 })()`
 
-export const APP_READY = '!!document.querySelector("#root .rail-ws")'
+export const APP_READY = '!!document.querySelector("#root .rail-ws, [data-look=factory] #root main")'
 const UNSENT_TEXT = `location.pathname === '/version.json' ? JSON.stringify(Object.entries(localStorage).filter(([key]) => key.startsWith('legan.drafts.'))) : ''`
 const WORKSPACE_COPY = `(async () => {
   if (location.pathname !== '/version.json') return ''
@@ -373,7 +373,7 @@ export function createDriver({ page, site: home, task = null, dir, downloads, ac
         return
       }
       case 'address': site = address(step.at); return
-      case 'move': address('new'); return ask('/move', { on: step.on })
+      case 'move': address('new'); return ask('/move', { to: step.to })
       case 'sign-in-here': {
         const who = step.email ?? mine('sign-in-here')
         const before = await page.js('location.origin')

@@ -1,6 +1,8 @@
 import type { ComponentType } from 'react'
 import { useHotkey } from '../../design-system/index.ts'
 import { factoryOn } from '../../lib/available.ts'
+import { otherAddress } from '../../lib/places/places.ts'
+import { navigate } from '../../lib/router.ts'
 import { useStore } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { AttemptLine, AttemptsSlot } from './attempts/Attempts.tsx'
@@ -16,7 +18,8 @@ import { DeliverySlot } from './delivery/DeliverySlot.tsx'
 import { useDelivery } from './delivery/useDelivery.tsx'
 import { openAddFeedback } from './feedback/AddFeedback.tsx'
 import { CustomerVoice } from './feedback/CustomerVoice.tsx'
-import { compose, dialogs, projectHere } from './kit/compose.ts'
+import { compose, dialogs, projectHere, type ComposeLinks } from './kit/compose.ts'
+import { listPath, type RecordKind } from './kit/kinds.ts'
 import { stageOf } from './kit/marks.tsx'
 import { useEditSaving } from './kit/useEdits.ts'
 import { openNewRequirement } from './requirements/NewRequirement.tsx'
@@ -47,15 +50,21 @@ export const routes: Route[] = [
 ]
 
 actions.finding = finding(MODULES, (stage, latest) => stageOf(stage, latest).words)
-compose.requirement = openNewRequirement
-compose.blueprint = openNewBlueprint
-compose.workOrder = openNewWorkOrder
-compose.testCase = openNewTestCase
-compose.testRun = openNewTestRun
-compose.feedback = links => {
+const inTheFactory = (kind: RecordKind, open: (links?: ComposeLinks) => void) => (links?: ComposeLinks): void => {
+  const project = links?.project ?? projectHere()
+  const list = project ? listPath(kind, project) : '/factory'
+  if (otherAddress(list)) navigate(list)
+  else open(links)
+}
+compose.requirement = inTheFactory('requirement', openNewRequirement)
+compose.blueprint = inTheFactory('blueprint', openNewBlueprint)
+compose.workOrder = inTheFactory('workOrder', openNewWorkOrder)
+compose.testCase = inTheFactory('testCase', openNewTestCase)
+compose.testRun = inTheFactory('testRun', openNewTestRun)
+compose.feedback = inTheFactory('feedback', links => {
   const project = links?.project ?? projectHere()
   if (project) openAddFeedback(project)
-}
+})
 dialogs.revisions = (record, initial) => openRevisions(record, { initial })
 slots.TargetSlot = TargetSlot
 slots.AttemptsSlot = AttemptsSlot
