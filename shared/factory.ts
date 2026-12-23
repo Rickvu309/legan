@@ -1,6 +1,7 @@
 import type { AgentId, RunState } from './agents.ts'
 import type { Block } from './documents.ts'
 import type { PriorityId } from './org.ts'
+import type { IssueFile } from './work.ts'
 
 export type SpecKind = 'requirement' | 'blueprint'
 
@@ -416,13 +417,17 @@ export type Feedback = FactoryRecord & {
   from: string
   receivedAt: string
   theme: string | null
+  quote?: string | null
   labels: string[]
-  files: string[]
+  files: IssueFile[]
+  requirements?: string[]
+  workOrders?: string[]
 }
 
 export type FeedbackTheme = FactoryRecord & {
   type: FeedbackType
   status: FeedbackStatus
+  statusAt?: string
   priority: PriorityId
   assignee: string | null
   labels: string[]

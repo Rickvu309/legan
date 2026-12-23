@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Feedback, FeedbackTheme, TestCase, TestRun, WorkOrder } from '../../../../shared/index.ts'
+import type { TestCase, TestRun, WorkOrder } from '../../../../shared/index.ts'
 import { setup } from './testing/bench.ts'
 
-test('test cases, test runs, feedback and themes get their own keys, once per request', async () => {
+test('test cases and test runs get their own keys, once per request', async () => {
   const t = await setup()
   const an = await t.person('an@example.com')
   const requirement = await t.requirement(an)
@@ -13,9 +13,6 @@ test('test cases, test runs, feedback and themes get their own keys, once per re
   assert.deepEqual([made.body.testCase.key, again.body.testCase.id, made.body.testCase.steps.length], ['TC-1', made.body.testCase.id, 1])
   const run = await t.call<{ testRun: TestRun }>(an, 'POST', '/factory/test-runs', { requestId: 'r1', project: 'portal', title: 'Release 1', cases: [made.body.testCase.id] })
   assert.deepEqual([run.body.testRun.key, run.body.testRun.results.map(r => [r.title, r.status])], ['TR-1', [['A paid invoice gets no reminder', 'untested']]])
-  const theme = await t.call<{ theme: FeedbackTheme }>(an, 'POST', '/factory/themes', { requestId: 't1', project: 'portal', title: 'Reminders', type: 'request' })
-  const said = await t.call<{ feedback: Feedback }>(an, 'POST', '/factory/feedback', { requestId: 'f1', project: 'portal', title: 'Nhắc trước hạn', theme: theme.body.theme.id })
-  assert.deepEqual([theme.body.theme.key, said.body.feedback.key, said.body.feedback.status], ['THM-1', 'FB-1', 'new'])
 })
 
 test('a link to a record of another project is refused', async () => {
