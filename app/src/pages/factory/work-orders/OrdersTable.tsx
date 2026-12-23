@@ -7,7 +7,7 @@ import type { StageGroup } from '../kit/stages.ts'
 import { phaseState, spanText } from '../phases/phases.ts'
 import { foldId, nested, slotsOf, stepOver, unfolded, type OrderGroup } from './arrange.ts'
 import { dropOn, editOrder } from './changes.ts'
-import { assigneeItems, labelItems, phaseItems, priorityItems, stageItems, typeItems, type MenuItem } from './menus.tsx'
+import { assigneeItems, labelItems, orderMenu, phaseItems, priorityItems, stageItems, typeItems, type MenuItem } from './menus.tsx'
 import { orderCount } from './orders-bulk.ts'
 import { SORTS, useOrderColumns } from './OrdersColumns.tsx'
 import { OrdersNothing } from './OrdersNothing.tsx'
@@ -112,7 +112,7 @@ export function OrdersTable({ project, rows, arranged, facts, view, set, openId,
   const rowActions = (row: OrderRow): MenuItem[] => {
     const moves = movesOf(row)
     const { id, pull } = row
-    return [
+    return orderMenu(row.order, [
       { id: 'open', label: 'Open', icon: 'expand', onSelect: () => onOpen(row.key) },
       ...(pull ? [{ id: 'pull', label: `Open pull request #${pull.number}`, icon: 'openOut', onSelect: () => { window.open(pull.url, '_blank', 'noopener') } }] : []),
       { separator: true },
@@ -126,7 +126,7 @@ export function OrdersTable({ project, rows, arranged, facts, view, set, openId,
       { id: 'up', label: 'Move up', icon: 'chevronUp', shortcut: ['⌥', '↑'], disabled: !stepped(row, -1), onSelect: () => step(row, -1) },
       { id: 'down', label: 'Move down', icon: 'chevronDown', shortcut: ['⌥', '↓'], disabled: !stepped(row, 1), onSelect: () => step(row, 1) },
       ...(moves.length ? [{ id: 'move', label: 'Move to', icon: 'arrowRight', submenu: moves, submenuSearch: moves.length > 8 }] : []),
-    ]
+    ])
   }
 
   return (
