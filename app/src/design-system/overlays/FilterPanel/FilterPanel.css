@@ -41,7 +41,7 @@
 .fpanel-check { display: inline-flex; }
 .fpanel-item .fpanel-check .ico { color: var(--heading); }
 .fpanel-item[data-next] { background: var(--hover-raised); }
-[data-focus=key] .fpanel-item:focus-visible { background: var(--hover-raised); outline-offset: -1px; }
+[data-focus=key] .fpanel-item:focus-visible { background: var(--hover-raised); outline-offset: var(--focus-offset, -1px); }
 .fpanel-item:active { background: var(--press); }
 .fpanel-empty { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); padding: var(--space-5) var(--space-4); color: var(--muted); text-align: center; overflow-wrap: anywhere; }
 .fpanel-empty p { max-width: 100%; }

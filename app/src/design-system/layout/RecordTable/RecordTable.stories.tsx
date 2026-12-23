@@ -573,3 +573,16 @@ export const InThePage: Story = {
   args: { fill: false, grouped: false },
   render: args => <Screen height={440}><WorkOrders {...args} /></Screen>,
 }
+
+export const Ruled: Story = {
+  args: { ruled: true, rowActions: actionsOf, openId: 'WO-7', footer: '9 work orders' },
+  parameters: { docs: { description: { story: 'A ruled table draws its frame and a line under every row, and a row fills the whole width.' } } },
+  play: async ({ canvasElement }) => {
+    const table = within(canvasElement).getByRole('table')
+    const row = rowNamed(canvasElement, /WO-7/)
+    await expect(getComputedStyle(table.parentElement!).borderTopWidth).toBe('1px')
+    await expect(getComputedStyle(row).borderBottomWidth).toBe('1px')
+    await expect(getComputedStyle(row, '::before').insetInlineStart).toBe('0px')
+    await expect(row.getBoundingClientRect().height).toBe(39)
+  },
+}

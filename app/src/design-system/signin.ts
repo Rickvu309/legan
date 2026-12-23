@@ -24,5 +24,4 @@ export { Spinner } from './components/feedback/Spinner/Spinner.tsx'
 export { SettingsCard, SettingsRow } from './layout/SettingsList/SettingsList.tsx'
 export { LeganLogo } from './components/brand/LeganLogo/LeganLogo.tsx'
 
-import './components/feedback/EmptyState/EmptyState.css'
 import './foundations/press.css'

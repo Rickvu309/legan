@@ -40,7 +40,7 @@ export function ProjectSearch({ found, onClose }: { found: Finding; onClose: () 
       const matches = searchProject(found, words, kind)
       const hits = matches.slice(0, DRAWN).map(({ record, line }): CommandItem => ({
         id: record.to, group: 'Matches', label: record.title, keywords: [words], icon: record.icon, onSelect: open(record),
-        content: <span className="cmdm-label"><Marked text={record.title} words={words} /><Text tone="muted">{about(record)}</Text>{line && <small><Marked text={line} words={words} /></small>}</span>,
+        content: <span className="cmdm-label has-lines"><Marked text={record.title} words={words} /><Text tone="muted">{about(record)}</Text>{line && <small><Marked text={line} words={words} /></small>}</span>,
       }))
       const all: CommandItem[] = results && (hits.length || more) ? [{
         id: 'results', group: 'Search', keywords: [words], icon: 'search', onSelect: () => { remember(); navigate(results(words, kind)) },

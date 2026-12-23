@@ -10,7 +10,7 @@ a.proplist-row { text-decoration: none; }
 .proplist-row.interactive:hover, .proplist-row.interactive[aria-expanded=true] { background: var(--hover-row); transition-duration: var(--speed-highlight-in); }
 .proplist-row.interactive:active { background: var(--hover-control); }
 .proplist-row:disabled { opacity: .5; }
-[data-focus=key] .proplist-row.interactive:focus-visible { outline-offset: 0; background: var(--hover-row); }
+[data-focus=key] .proplist-row.interactive:focus-visible { outline-offset: var(--focus-offset, 0); background: var(--hover-row); }
 
 .proplist-icon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex: none; color: var(--muted); }
 .proplist-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -196,7 +196,7 @@ export function RecordTable<T extends object>({
   const gutter = placedRows.headed || !!onSelect
 
   return (
-    <div ref={root} className={['rtable', fill && 'fill', gutter && 'has-gutter', chosen > 0 && 'selecting', isPhone(tableWidth) && 'narrow', movable && 'can-move', lifted && 'moving', className].filter(Boolean).join(' ')} style={sizes}
+    <div ref={root} className={['rtable', ruled && 'ruled', fill && 'fill', gutter && 'has-gutter', chosen > 0 && 'selecting', isPhone(tableWidth) && 'narrow', movable && 'can-move', lifted && 'moving', className].filter(Boolean).join(' ')} style={sizes}
       onFocus={() => { held.current = true }}
       onBlur={event => { if (!event.relatedTarget && event.target.isConnected && document.hasFocus()) held.current = false; else if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && !event.relatedTarget.closest('.popover')) held.current = false }}>
       <div ref={scroller} className="rt-scroll" onScroll={onScroll}>

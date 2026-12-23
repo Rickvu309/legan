@@ -14,10 +14,10 @@
 .segmented-fill { display: flex; width: 100%; align-self: stretch; }
 .segmented-fill .segment { flex: 1 1 0; min-width: 0; }
 .segment-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.segmented-inset { gap: 0; padding: var(--space-0-5); border-radius: var(--r-pill); background: var(--shell); box-shadow: inset 0 0 0 .5px var(--hairline); }
-.segmented-inset .segment, .segmented-inset .segment[aria-checked=true] { height: var(--control-sm); padding: 0 var(--space-3); color: var(--muted); }
+.segmented-inset { gap: 0; padding: var(--space-0-5); border-radius: var(--r-pill); background: var(--segment-track, var(--shell)); box-shadow: var(--segment-edge, inset 0 0 0 .5px var(--hairline)); }
+.segmented-inset .segment, .segmented-inset .segment[aria-checked=true] { height: var(--segment-height, var(--control-sm)); padding: 0 var(--space-3); color: var(--muted); }
 .segmented-inset .segment[aria-checked=true] { color: var(--heading); }
 .segmented-inset .segment:not([aria-checked=true]):hover { background: transparent; color: var(--body); }
-.segmented-inset .segment-thumb { top: var(--space-0-5); box-shadow: 0 0 0 .5px var(--hairline), var(--shadow-control); }
+.segmented-inset .segment-thumb { top: var(--space-0-5); background: var(--segment-thumb, var(--raised)); box-shadow: var(--segment-thumb-edge, 0 0 0 .5px var(--hairline), var(--shadow-control)); }
 .segmented-inset .segment:focus-visible { z-index: 2; }
 .segmented-icons .segment, .segmented-icons .segment[aria-checked=true] { width: 28px; padding: 0; }
