@@ -76,7 +76,7 @@ function TreeRename({ label, onDone, onRefused }: { label: string, onDone: (valu
     onDone(value, refocus)
   }
   return (
-    <span className="tree-rename">
+    <span className="tree-rename" data-refused={refused || undefined}>
       <Input bare ref={ref} aria-label={'Rename ' + label} invalid={refused} defaultValue={label} placeholder="Enter a name"
       autoComplete="off" spellCheck={false} onChange={() => setRefused(false)}
       onBlur={e => finish(e.target.value.trim() || null, false)}
@@ -141,7 +141,7 @@ const TreeRow = memo(function TreeRow({
         {!renaming && (counts.length > 0 || unread) && (
           <span className="tree-trail" aria-hidden="true">
             {unread && <span className="tree-unread" />}
-            {counts.map(({ icon, count, label }) => <span key={label} className="tree-count">{icon && <Icon name={icon} size={12} />}{count > 999 ? '999+' : count}</span>)}
+            {counts.map(({ icon, count, label }) => <span key={label} className="tree-count" data-count={count > 999 ? '999+' : count}>{icon && <Icon name={icon} size={12} />}</span>)}
           </span>
         )}
       </div>
