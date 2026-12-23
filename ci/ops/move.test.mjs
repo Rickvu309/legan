@@ -7,12 +7,13 @@ import { run as rollbackRun } from './rollback.mjs'
 import { run as statusRun } from './status.mjs'
 
 const NOW = Date.UTC(2026, 11, 23, 12, 0, 0)
+const BACKEND_TIME = Date.UTC(2026, 11, 23, 11, 59, 7)
 const FAST = ['--wait', '60', '--settle-answers', '3', '--settle-gap', '0.02']
 const settleClock = () => {
   let at = 0
   return { now: () => at, pause: async () => { at += 1000 } }
 }
-const CHANGES = c => (c.name === 'npx' && c.args.at(-1) !== 'whoami') || (c.name === 'bun' && c.args[0] !== '--version') || (c.name === 'railway' && ['up', 'variable'].includes(c.args[0])) || (c.name === 'railway' && c.args[0] === 'api' && c.args[1].includes('deploymentRollback'))
+const CHANGES = c => (c.name === 'npx' && c.args.at(-1) !== 'whoami' && !c.args.includes('list')) || (c.name === 'bun' && c.args[0] !== '--version') || (c.name === 'railway' && ['up', 'variable'].includes(c.args[0])) || (c.name === 'railway' && c.args[0] === 'api' && c.args[1].includes('deploymentRollback'))
 
 async function setup(t, { tools = {}, platform: options = {}, live = true } = {}) {
   const platform = await startPlatform(options)
@@ -22,6 +23,7 @@ async function setup(t, { tools = {}, platform: options = {}, live = true } = {}
   const at = live ? moved : before
   platform.seed(live ? [before, moved] : [before])
   platform.state.site = { commit: at, dirty: false }
+  platform.state.date = BACKEND_TIME
   platform.state.siteHistory = live ? [{ commit: before, replaced: '2026-12-22T09:00:00.000Z' }] : []
   const fakes = fakeTools(platform, tools)
   t.after(async () => { await platform.close(); repo.remove(); fakes.remove() })
@@ -114,6 +116,8 @@ describe('ops move', { concurrency: 4 }, () => {
     assert.equal(split.code, 0, split.text)
     assert.equal(platform.state.move, 'split')
     assert.match(split.text, /^The move is split\. It took \d+s\.$/m)
+    assert.deepEqual(changes(), ['npx --yes wrangler@4.173.1 secret put SPLIT_SINCE', 'npx --yes wrangler@4.173.1 secret put TASK_MOVE'])
+    assert.equal(platform.state.secrets.SPLIT_SINCE, String(BACKEND_TIME))
     const shown = await move()
     assert.equal(shown.code, 0, shown.text)
     assert.match(shown.text, /^the split is on: the Factory and the task app each have their own address, and the old one offers both$/m)
@@ -123,6 +127,48 @@ describe('ops move', { concurrency: 4 }, () => {
     assert.equal(platform.state.move, 'on')
     assert.doesNotMatch(back.text, /^refuse/m)
     assert.match(back.text, /^The move is on after \d+s, but the smoke check failed\./m)
+  })
+
+  test('the split starts at the time of the backend, whatever this computer says, and doing it again keeps that time until the move is on in between', async t => {
+    const { platform, move } = await setup(t)
+    platform.state.move = 'on'
+    const first = await move('split')
+    assert.equal(first.code, 0, first.text)
+    assert.match(first.text, /^Plan: first SPLIT_SINCE=\d+, 2026-12-23T11:59:07\.000Z by the backend's clock\. .* so everyone signs in once more\.$/m)
+    platform.state.date = BACKEND_TIME + 60_000
+    const again = await move('split')
+    assert.equal(again.code, 0, again.text)
+    assert.match(again.text, /^note {4}the split is already on, so it keeps its time/m)
+    assert.equal(platform.state.secrets.SPLIT_SINCE, String(BACKEND_TIME))
+    await move('on')
+    assert.equal(platform.state.secrets.SPLIT_SINCE, String(BACKEND_TIME))
+    await move('split')
+    assert.equal(platform.state.secrets.SPLIT_SINCE, String(BACKEND_TIME + 60_000))
+    platform.state.mixed = true
+    const unsettled = await move('split')
+    assert.equal(unsettled.code, 1)
+    assert.match(unsettled.text, /^refuse {2}the move is changing: .* Wait until node ci\/ops\.mjs move names one state/m)
+    platform.state.mixed = false
+    delete platform.state.secrets.SPLIT_SINCE
+    await move('split')
+    assert.equal(platform.state.secrets.SPLIT_SINCE, String(BACKEND_TIME + 60_000), 'a split without a time gets one')
+  })
+
+  test('split is refused while the live backend or Worker does not know who counts, or the backend does not say its time', async t => {
+    const { platform, repo, move, changes } = await setup(t)
+    platform.state.move = 'on'
+    const live = { ...platform.state.site }
+    const backend = platform.state.backend
+    const older = repo.commit({ 'server/src/modules/identity/signInRule.ts': 'export {}\n' })
+    platform.state.backend = older
+    assert.match((await move('split')).text, /^refuse {2}the backend at \w{7} does not know that only a sign-in at .* counts in the split: deploy the backend first$/m)
+    platform.state.backend = backend
+    platform.state.site = { commit: repo.commit({ 'site/worker/addresses.js': "export const split = env => env.TASK_MOVE && env.FACTORY_ORIGIN\n" }), dirty: false }
+    assert.match((await move('split')).text, /^refuse {2}the Worker at the live commit \w{7} does not tell the server when the split began, .*: deploy the site first$/m)
+    platform.state.site = live
+    platform.state.date = null
+    assert.match((await move('split')).text, /^refuse {2}the backend did not say what time it is/m)
+    assert.deepEqual(changes(), [])
   })
 
   test('off goes through when the new address and saving are broken, and is refused only without a Wrangler sign-in', async t => {
@@ -261,6 +307,38 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
     const newer = repo.commit({ 'server/src/platform/config.ts': 'export const names = ["TASK_ORIGIN", "FACTORY_ORIGIN"]\n' })
     platform.seed([old, newer])
     assert.match((await call(rollbackRun, '--to', old, '--backend', '--dry-run', ...ROLLBACK)).text, /^refuse {2}the backend at \w{7} does not know FACTORY_ORIGIN, .*move on first/m)
+  })
+
+  test('a split that is on is not touched while Wrangler does not list the secrets', async t => {
+    const { platform, call } = await setup(t, { tools: { secretListFails: true } })
+    platform.state.move = 'split'
+    platform.state.secrets.SPLIT_SINCE = '1'
+    const refused = await call(run, ...FAST, 'split')
+    assert.equal(refused.code, 1)
+    assert.match(refused.text, /^refuse {2}Wrangler did not list the secrets/m)
+    assert.equal(platform.state.secrets.SPLIT_SINCE, '1')
+  })
+
+  test('once a split has been on, a rollback to a Worker that does not tell the server where people sign in needs its own flag, and a backend rollback waits for the move', async t => {
+    const { platform, repo, call } = await setup(t)
+    const old = repo.commit({ 'site/worker/addresses.js': "export const split = env => env.TASK_MOVE === 'split'\n", 'server/src/modules/identity/signInRule.ts': 'export {}\n' })
+    const live = repo.commit(MOVED(platform))
+    platform.state.site = { commit: live, dirty: false }
+    platform.seed([old, live])
+    platform.state.move = 'on'
+    const back = (...flags) => call(rollbackRun, '--to', old, '--site', '--dry-run', ...flags, ...ROLLBACK)
+    assert.equal((await back()).code, 0)
+    platform.state.secrets.SPLIT_SINCE = String(BACKEND_TIME)
+    const refused = await back()
+    assert.equal(refused.code, 1)
+    assert.match(refused.text, /^refuse {2}a split has been on, .* count nobody as signed in until a newer Worker is live\. Pass --sign-everyone-out if you accept that$/m)
+    assert.equal((await back('--sign-everyone-out')).code, 0)
+    const backend = () => call(rollbackRun, '--to', old, '--backend', '--dry-run', ...ROLLBACK)
+    assert.doesNotMatch((await backend()).text, /old sign-ins would count again/)
+    platform.state.move = 'split'
+    assert.match((await backend()).text, /^refuse {2}the backend at \w{7} does not know .*, so old sign-ins would count again\. Run node ci\/ops\.mjs move on first, then this again$/m)
+    platform.state.factoryUp = false
+    assert.match((await backend()).text, /so old sign-ins would count again/, 'also while the state cannot be read')
   })
 
   test('a backend rollback while the new address is used redeploys with TASK_ORIGIN in the same step; with the flag Railway restores the old variables and the loss is named', async t => {

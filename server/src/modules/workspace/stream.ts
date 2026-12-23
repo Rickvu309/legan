@@ -14,7 +14,7 @@ export function changeStream(
   ws: Pick<WorkspaceHandle, 'changesSince' | 'subscribe'>,
   accountId: AccountId,
   after: number,
-  signals: { shutdown: AbortSignal; request?: AbortSignal },
+  signals: { shutdown: AbortSignal; request?: AbortSignal; closed?: () => void },
   log: Log,
 ): ReadableStream<Uint8Array> {
   let cursor = after
@@ -35,6 +35,7 @@ export function changeStream(
         if (closed) return
         closed = true
         clearInterval(heartbeat)
+        signals.closed?.()
         unsubscribe?.()
         signals.shutdown.removeEventListener('abort', close)
         signals.request?.removeEventListener('abort', close)

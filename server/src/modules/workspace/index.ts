@@ -82,7 +82,7 @@ export const workspace: Module<WorkspaceHandle> = {
   name: 'workspace',
   migrations: new URL('./migrations/', import.meta.url),
   start(platform, use) {
-    const { requireAccount } = use(identity)
+    const signedIn = use(identity)
     const rules = new Map<string, Policy>([
       [ISSUES_COLLECTION, { owner: 'workspace' }],
       [ACTIVITY_COLLECTION, { owner: 'workspace' }],
@@ -126,6 +126,6 @@ export const workspace: Module<WorkspaceHandle> = {
         return own(accountId, origin, noticeAdded(write), options)
       },
     }
-    return { ...handle, routes: app => workspaceRoutes(app, handle, platform, requireAccount) }
+    return { ...handle, routes: app => workspaceRoutes(app, handle, platform, signedIn) }
   },
 }

@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { after, test } from 'node:test'
 import { serve } from '@hono/node-server'
 import { createApp, migrate, type Module } from '../../platform/index.ts'
-import { testPlatform, TEST_SITE_ORIGIN } from '../../platform/testing/index.ts'
+import { testPlatform, TEST_SITE_ORIGIN, TEST_TASK_ORIGIN } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type Change, type MutationResult, type WorkspaceHandle } from './index.ts'
 
@@ -338,3 +338,77 @@ async function waitFor(check: () => boolean, ms = 5000) {
   }
 }
 
+
+test('a live connection from before the switch ends, at the next request or the next beat, and one from after it stays', async t => {
+  const edgeSecret = 'edge-secret-0123456789-abcdefghijkl'
+  const jobs: Array<() => unknown> = []
+  const shared = { ...(await testPlatform({ edgeSecret, taskOrigin: TEST_TASK_ORIGIN })), every: (_ms: number, job: () => unknown) => void jobs.push(job) }
+  t.after(() => shared.close())
+  await migrate(shared.db, [identity, workspace])
+  const switched = createApp([identity, workspace], shared)
+  const ask = async (path: string, said: string, cookie = '', body?: unknown) =>
+    switched.request(path, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { 'x-legan-edge': edgeSecret, 'x-legan-origin': TEST_SITE_ORIGIN, 'x-legan-sign-in': said, origin: TEST_SITE_ORIGIN, 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    })
+  const signIn = async (said: string) => {
+    shared.clock.advance(61_000)
+    await ask('/api/auth/start', said, '', { email: 'ada@example.com' })
+    const code = shared.mail.sent.at(-1)?.text.match(/^(\d{6})$/m)?.[1]
+    const res = await ask('/api/auth/verify', said, '', { email: 'ada@example.com', code })
+    return (res.headers.get('set-cookie') ?? '').split(';')[0] ?? ''
+  }
+  const listen = async (said: string, cookie: string) => {
+    const res = await ask('/api/sync/stream?after=0', said, cookie)
+    assert.equal(res.status, 200)
+    const stream = reader(res.body as ReadableStream<Uint8Array>)
+    await stream.until(() => stream.events.some(event => event.event === 'ready'))
+    return stream
+  }
+  const beat = async () => {
+    for (const job of jobs) await job()
+  }
+  const asksOnBeat = async () => {
+    const { query } = shared.db
+    let asked = 0
+    shared.db.query = (sql, params) => {
+      asked++
+      return query(sql, params)
+    }
+    await beat()
+    shared.db.query = query
+    return asked
+  }
+
+  const old = await signIn('anywhere')
+  const byRequest = await listen('anywhere', old)
+  await beat()
+  assert.equal(byRequest.ended(), false)
+  shared.clock.advance(1000)
+  const since = shared.clock.now().getTime()
+  const split = `site;since=${since}`
+  const fresh = await signIn(split)
+  await byRequest.until(byRequest.ended)
+  assert.equal((await ask('/api/sync/stream?after=0', split, old)).status, 401)
+  const stays = await listen(split, fresh)
+  await beat()
+  await ask('/api/auth/session', split, fresh)
+  assert.equal(stays.ended(), false)
+
+  const back = await listen('anywhere', old)
+  await beat()
+  assert.equal(back.ended(), false)
+  shared.clock.advance(1000)
+  const elsewhere = createApp([identity, workspace], { ...shared, every: () => {} })
+  await elsewhere.request('/api/auth/handover/begin', { headers: { 'x-legan-edge': edgeSecret, 'x-legan-sign-in': `site;since=${shared.clock.now().getTime()}` } })
+  assert.equal(back.ended(), false)
+  await beat()
+  await Promise.all([back, stays].map(stream => stream.until(stream.ended)))
+
+  assert.equal(await asksOnBeat(), 0, 'nothing is open')
+  const left = await listen('anywhere', old)
+  assert.equal(await asksOnBeat(), 1)
+  await left.cancel()
+  assert.equal(await asksOnBeat(), 0, 'a closed connection is forgotten')
+})

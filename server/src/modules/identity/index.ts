@@ -3,8 +3,9 @@ import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import { HttpError, newId, type AccountId, type Env, type ErrorBody, type MailMessage, type Module, type Platform, type Queryable } from '../../platform/index.ts'
 import { checkSlug, numbered, RESERVED, slugFromName, slugFromText, type SlugProblem } from './address.ts'
-import { handoverRoutes } from './handover.ts'
-import { clearSession, endLinkedSessions, newToken, openSession, readSessionToken, SESSION_TTL, setSessionCookie, sha256 } from './session.ts'
+import { createHandover, onward } from './handover.ts'
+import { clearSession, endLinkedSessions, endUncounted, extendSessions, newToken, openSession, readSessionToken, setSessionCookie, sha256 } from './session.ts'
+import { createSignInRule, type Connection, type SignInMade } from './signInRule.ts'
 
 export type Workspace = { slug: string; name: string }
 
@@ -16,6 +17,7 @@ export type TestSignIn = { accountId: AccountId; cookie: string; headers: Record
 
 export type IdentityHandle = {
   requireAccount(c: Context<Env>): Promise<AccountId>
+  connection(c: Context<Env>): Promise<Connection>
   testSignIn(app: Hono<Env>, platform: TestPlatform, email?: string): Promise<TestSignIn>
   account(accountId: AccountId): Promise<Account | null>
   accountByEmail(email: string): Promise<Account | null>
@@ -29,6 +31,7 @@ const SESSION_EXTEND_AFTER = HOUR
 const SESSION_CACHE_MS = 5_000
 const MAX_SESSION_CACHE = 10_000
 const MAX_CODE_TRIES = 5
+const MAX_NEXT = 2_000
 const PAGE_ACCOUNT_HEADER = 'x-legan-account'
 const PAGE_ACCOUNT_QUERY = 'account'
 const EMAIL_LIMITS = [
@@ -46,7 +49,7 @@ const email = z
   .transform(value => value.trim().normalize('NFC').toLowerCase())
   .pipe(z.email().max(254))
 
-const startBody = z.object({ email })
+const startBody = z.object({ email, app: z.string().max(40).optional().catch(undefined), next: z.string().max(MAX_NEXT).optional().catch(undefined) })
 const workspaceName = z
   .string()
   .max(1000)
@@ -84,7 +87,7 @@ const invalidCode = () => new HttpError(400, 'auth_code_invalid', 'That code or 
 const tooManyTries = () => new HttpError(400, 'auth_too_many_tries', 'Too many wrong codes. Ask for a new code.')
 const unauthenticated = () => new HttpError(401, 'unauthenticated', 'Sign in to continue.')
 
-type SignInRow = { id: string; code_hash: Buffer; tries: number; expires_at: Date; closed_at: Date | null; closed_reason: string | null }
+type SignInRow = { id: string; code_hash: Buffer; tries: number; expires_at: Date; closed_at: Date | null; closed_reason: string | null; app: string | null; next: string | null }
 
 function retryAfter(times: Date[], limits: typeof EMAIL_LIMITS, now: number): number {
   let wait = 0
@@ -189,13 +192,19 @@ export async function testSignIn(app: Hono<Env>, testPlatform: TestPlatform, add
 
 function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono<Env>): void } {
   const { db, clock, log, mail } = platform
-  type CachedSession = { accountId: AccountId; expiresAt: number; extendedAt: number; cachedAt: number }
+  const rules = createSignInRule(platform)
+  type CachedSession = SignInMade & { accountId: AccountId; expiresAt: number; extendedAt: number; cachedAt: number }
   const sessionCache = new Map<string, CachedSession>()
 
   const rememberSession = (key: string, entry: CachedSession) => {
     if (sessionCache.size >= MAX_SESSION_CACHE && !sessionCache.has(key)) sessionCache.clear()
     sessionCache.set(key, entry)
   }
+
+  const forget = (tokenHashes: Buffer[]) => {
+    for (const hash of tokenHashes) sessionCache.delete(hash.toString('hex'))
+  }
+  const handover = createHandover(platform, rules, forget)
 
   const dropAccountSessions = (accountId: AccountId) => {
     for (const [key, entry] of sessionCache) {
@@ -210,7 +219,9 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
   }
 
   async function start(c: Context<Env>) {
-    const { email: address } = startBody.parse(await c.req.json())
+    await refuseElsewhere(c)
+    const { email: address, app, next } = startBody.parse(await c.req.json())
+    const goal = handover.goal(app, next)
     const now = clock.now()
     const ip = c.req.header('x-legan-client-ip')?.trim()
     const clientHash = ip ? sha256(`client:${ip}`) : null
@@ -232,8 +243,8 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
       }
       if (seconds > 0) return seconds
       await tx.query(
-        `insert into identity_sign_ins (id, email, client_hash, code_hash, token_hash, created_at, expires_at) values ($1, $2, $3, $4, $5, $6, $7)`,
-        [signInId, address, clientHash, codeHash(signInId, code), sha256(token), now, new Date(now.getTime() + SIGN_IN_TTL)],
+        `insert into identity_sign_ins (id, email, client_hash, code_hash, token_hash, created_at, expires_at, app, next) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [signInId, address, clientHash, codeHash(signInId, code), sha256(token), now, new Date(now.getTime() + SIGN_IN_TTL), goal?.app ?? null, goal?.next ?? null],
       )
       return 0
     })
@@ -255,7 +266,16 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
     return c.body(null, 204)
   }
 
+  async function refuseElsewhere(c: Context<Env>) {
+    const rule = await rules.of(c)
+    if (rule === 'nobody') throw new HttpError(503, 'sign_in_unavailable', 'Signing in is not possible right now. Try again in a minute.')
+    if (rule !== 'anywhere' && handover.reachedAt(c) !== platform.config.siteOrigin) throw new HttpError(403, 'sign_in_elsewhere', `Sign in at ${new URL(platform.config.siteOrigin).host}.`)
+    return rule
+  }
+
   async function verify(c: Context<Env>) {
+    const rule = await refuseElsewhere(c)
+    const held = rule === 'anywhere' ? null : readSessionToken(c)
     const body = verifyBody.parse(await c.req.json())
     const now = clock.now()
     const outcome = await db.tx(async tx => {
@@ -281,16 +301,19 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
       await tx.query(`insert into identity_accounts (id, email, created_at) values ($1, $2, $3) on conflict (email) do nothing`, [newId('acct', now.getTime()), row.email, now])
       const account = (await tx.query<{ id: AccountId; email: string }>(`select id, email from identity_accounts where email = $1`, [row.email])).rows[0]
       if (!account) throw new Error('The account was not saved.')
-      const token = await openSession(tx, account.id, now)
-      return { account, token, signInId: row.id }
+      const ended = held ? await endLinkedSessions(tx, sha256(held), null) : []
+      const token = await openSession(tx, account.id, now, { signedInAt: now, signedInOrigin: handover.reachedAt(c) })
+      return { account, token, ended, signInId: row.id, goal: handover.goal(row.app ?? undefined, row.next ?? undefined) }
     })
     if ('error' in outcome) {
       log.info('identity.verify_refused', { reason: outcome.error, method: 'token' in body ? 'link' : 'code' })
       throw outcome.error === 'tries' ? tooManyTries() : invalidCode()
     }
+    forget(outcome.ended)
     setSessionCookie(c, outcome.token)
     log.info('identity.signed_in', { accountId: outcome.account.id, signInId: outcome.signInId, method: 'token' in body ? 'link' : 'code' })
-    return c.json(sessionBody((await accountById(outcome.account.id)) ?? { ...outcome.account, workspace: null }))
+    const answer = sessionBody((await accountById(outcome.account.id)) ?? { ...outcome.account, workspace: null })
+    return c.json(outcome.goal ? { ...answer, onward: onward(outcome.goal) } : answer)
   }
 
   async function requireAccount(c: Context<Env>): Promise<AccountId> {
@@ -300,25 +323,28 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
     const nowMs = now.getTime()
     const hash = sha256(token)
     const key = hash.toString('hex')
+    const rule = await rules.of(c)
     const cached = sessionCache.get(key)
     if (cached && nowMs >= cached.cachedAt && nowMs - cached.cachedAt < SESSION_CACHE_MS && nowMs < cached.expiresAt && nowMs - cached.extendedAt < SESSION_EXTEND_AFTER) {
+      if (!rules.counts(rule, cached)) throw unauthenticated()
       return matchPage(c, cached.accountId)
     }
-    const row = (await db.query<{ account_id: AccountId; expires_at: Date; extended_at: Date }>(`select account_id, expires_at, extended_at from identity_sessions where token_hash = $1 and expires_at > $2`, [hash, now])).rows[0]
+    const row = (await db.query<MadeRow & { account_id: AccountId; expires_at: Date; extended_at: Date }>(`select account_id, expires_at, extended_at, coalesce(signed_in_at, created_at) as signed_in_at, signed_in_origin from identity_sessions where token_hash = $1 and expires_at > $2`, [hash, now])).rows[0]
     if (!row) {
       sessionCache.delete(key)
       throw unauthenticated()
     }
+    const made = { signedInAt: row.signed_in_at, signedInOrigin: row.signed_in_origin }
+    if (!rules.counts(rule, made)) throw unauthenticated()
     matchPage(c, row.account_id)
     let expiresAt = row.expires_at.getTime()
     let extendedAt = row.extended_at.getTime()
     if (nowMs - extendedAt >= SESSION_EXTEND_AFTER) {
-      expiresAt = nowMs + SESSION_TTL
+      expiresAt = await extendSessions(db, hash, now)
       extendedAt = nowMs
-      await db.query(`update identity_sessions set expires_at = $2, extended_at = $3 where token_hash = $1`, [hash, new Date(expiresAt), now])
       setSessionCookie(c, token)
     }
-    rememberSession(key, { accountId: row.account_id, expiresAt, extendedAt, cachedAt: nowMs })
+    rememberSession(key, { ...made, accountId: row.account_id, expiresAt, extendedAt, cachedAt: nowMs })
     return row.account_id
   }
 
@@ -330,8 +356,8 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
     const hash = sha256(token)
     const key = hash.toString('hex')
     const row = (
-      await db.query<AccountRow & { expires_at: Date; extended_at: Date }>(
-        `select a.id, a.email, w.slug, w.name, s.expires_at, s.extended_at
+      await db.query<AccountRow & MadeRow & { expires_at: Date; extended_at: Date }>(
+        `select a.id, a.email, w.slug, w.name, s.expires_at, s.extended_at, coalesce(s.signed_in_at, s.created_at) as signed_in_at, s.signed_in_origin
          from identity_sessions s
          join identity_accounts a on a.id = s.account_id
          left join identity_workspaces w on w.account_id = a.id
@@ -343,16 +369,17 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
       sessionCache.delete(key)
       throw unauthenticated()
     }
+    const made = { signedInAt: row.signed_in_at, signedInOrigin: row.signed_in_origin }
+    if (!rules.counts(await rules.of(c), made)) throw unauthenticated()
     matchPage(c, row.id)
     let expiresAt = row.expires_at.getTime()
     let extendedAt = row.extended_at.getTime()
     if (nowMs - extendedAt >= SESSION_EXTEND_AFTER) {
-      expiresAt = nowMs + SESSION_TTL
+      expiresAt = await extendSessions(db, hash, now)
       extendedAt = nowMs
-      await db.query(`update identity_sessions set expires_at = $2, extended_at = $3 where token_hash = $1`, [hash, new Date(expiresAt), now])
       setSessionCookie(c, token)
     }
-    rememberSession(key, { accountId: row.id, expiresAt, extendedAt, cachedAt: nowMs })
+    rememberSession(key, { ...made, accountId: row.id, expiresAt, extendedAt, cachedAt: nowMs })
     const account = toAccount(row)
     if (!account) throw unauthenticated()
     return c.json(sessionBody(account))
@@ -420,16 +447,23 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
     if (token) {
       const hash = sha256(token)
       const named = c.req.header(PAGE_ACCOUNT_HEADER)
-      const ended = await db.tx(tx => endLinkedSessions(tx, hash, named ?? null))
+      const rule = await rules.of(c)
+      const ended = await db.tx(async tx => {
+        const held = (await tx.query<MadeRow & { account_id: AccountId }>(`select account_id, coalesce(signed_in_at, created_at) as signed_in_at, signed_in_origin from identity_sessions where token_hash = $1`, [hash])).rows[0]
+        const linked = await endLinkedSessions(tx, hash, named ?? null)
+        if (!linked.length || !held || typeof rule !== 'object' || !rules.counts(rule, { signedInAt: held.signed_in_at, signedInOrigin: held.signed_in_origin })) return linked
+        return [...linked, ...(await endUncounted(tx, held.account_id, platform.config.siteOrigin, rule.since))]
+      })
       if (!ended.length && named !== undefined && (await db.query(`select 1 from identity_sessions where token_hash = $1 and expires_at > $2`, [hash, clock.now()])).rowCount) {
         throw new HttpError(409, 'another_account', 'Someone else is signed in here now, so nobody was signed out.')
       }
-      for (const gone of [hash, ...ended]) sessionCache.delete(gone.toString('hex'))
+      forget([hash, ...ended])
     }
     clearSession(c, clock.now())
     return c.body(null, 204)
   }
 
+  type MadeRow = { signed_in_at: Date; signed_in_origin: string | null }
   type AccountRow = { id: AccountId; email: string; slug: string | null; name: string | null }
   const accountSelect = `select a.id, a.email, w.slug, w.name from identity_accounts a left join identity_workspaces w on w.account_id = a.id`
   const toAccount = (row: AccountRow | undefined): Account | null =>
@@ -447,6 +481,7 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
 
   return {
     requireAccount,
+    connection: rules.connection,
     testSignIn,
     account: accountById,
     accountByEmail: accountWithEmail,
@@ -457,7 +492,7 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
       app.get('/auth/session', c => session(c))
       app.post('/auth/workspace', c => createWorkspace(c))
       app.patch('/auth/workspace', c => changeWorkspace(c))
-      handoverRoutes(app, platform)
+      handover.routes(app)
     },
   }
 }

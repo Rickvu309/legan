@@ -7,11 +7,12 @@ import { backendDeployments, isAncestor, pastOf, served, servedCommits } from '.
 import { addressesAt, backendKnows, hostOf, isSplit, isUsed, moveLine, pageProblem, readTask, siteCanSplit } from './release/address.mjs'
 import { DEFAULT_SITE, MINUTE, RAILWAY, RAILWAY_TARGET, ask, logFolder, readLive, runProgram, signedIn, siteConfig } from './release/platform.mjs'
 import { backupProblem, schemaSince } from './release/schema.mjs'
+import { serverKnowsRule, siteSaysRule, splitSeen } from './release/sign-in.mjs'
 import { ciState, gitIn, repositoryRoot, resolveCommit } from './release/state.mjs'
 import { backendSaves, releaseSteps, smokeCommand, smokeLive } from './release/steps.mjs'
 
 export const summary = 'Put an earlier commit back live: the site, the backend or both, in the reverse of the deploy order, then run the smoke check. --dry-run prints the plan.'
-const USAGE = 'Usage: node ci/ops.mjs rollback --to <sha> | --previous [--site] [--backend] [--dry-run] [--backup-taken <dump name>] [--lose-new-address] [--site-url <origin>] [--wait <seconds>] [--poll <seconds>]'
+const USAGE = 'Usage: node ci/ops.mjs rollback --to <sha> | --previous [--site] [--backend] [--dry-run] [--backup-taken <dump name>] [--lose-new-address] [--sign-everyone-out] [--site-url <origin>] [--wait <seconds>] [--poll <seconds>]'
 const PARTS = ['site', 'backend']
 const ROLLBACK = 'mutation($id: String!) { deploymentRollback(id: $id) }'
 const DEPLOYMENT = 'query($id: String!) { deployment(id: $id) { id status canRollback projectId } }'
@@ -75,7 +76,7 @@ export async function run(argv, io, { now = Date.now } = {}) {
     ({ values } = parseArgs({
       args: argv,
       options: {
-        to: { type: 'string' }, previous: { type: 'boolean' }, site: { type: 'boolean' }, backend: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'backup-taken': { type: 'string' }, 'lose-new-address': { type: 'boolean' },
+        to: { type: 'string' }, previous: { type: 'boolean' }, site: { type: 'boolean' }, backend: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'backup-taken': { type: 'string' }, 'lose-new-address': { type: 'boolean' }, 'sign-everyone-out': { type: 'boolean' },
         'site-url': { type: 'string', default: DEFAULT_SITE }, wait: { type: 'string', default: '600' }, poll: { type: 'string', default: '5' },
       },
     }))
@@ -158,6 +159,13 @@ export async function run(argv, io, { now = Date.now } = {}) {
     else io.out(`note    ${lost}. Nobody is sent there now, but people who used it lose the sign-in and unsent text they have there`)
   } else if (factory && split && plans.site?.target && !siteCanSplit(root, plans.site.target)) {
     refusals.push(`the Worker at ${short(plans.site.target)} does not know the split, so every address would serve the whole app and logging out would end only one sign-in. Run node ci/ops.mjs move on first, then this again`)
+  }
+  if (task && plans.site?.target && !siteSaysRule(root, plans.site.target) && siteSaysRule(root, plans.site.live) && !values['sign-everyone-out']) {
+    const seen = await splitSeen({ root, env, wrangler: config.wrangler })
+    if (seen !== false) refusals.push(`${seen ? 'a split has been on' : 'whether a split has been on is unknown'}, and the Worker at ${short(plans.site.target)} does not tell the server where signing in happens, so the server would count nobody as signed in until a newer Worker is live. Pass --sign-everyone-out if you accept that`)
+  }
+  if (task && split && plans.backend?.target && !serverKnowsRule(root, plans.backend.target) && serverKnowsRule(root, plans.backend.live)) {
+    refusals.push(`the backend at ${short(plans.backend.target)} does not know that only a sign-in at ${hostOf(siteUrl)} counts in the split, so old sign-ins would count again. Run node ci/ops.mjs move on first, then this again`)
   }
   if (task && plans.backend?.target && !backendKnows(root, plans.backend.target, 'TASK_ORIGIN')) {
     const lost = `the backend at ${short(plans.backend.target)} does not know TASK_ORIGIN, so nobody could save at ${hostOf(task)}`

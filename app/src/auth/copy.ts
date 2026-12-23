@@ -16,6 +16,8 @@ export const COPY = {
   slugShape: 'Use 3 to 32 lowercase letters, numbers or hyphens, starting and ending with a letter or number.',
   slugOther: 'Choose another address.',
   sessionExpired: 'Your sign-in expired. Enter your email to get a new code.',
+  againTitle: 'Not signed in yet',
+  againLead: 'Signing in to this part of Legan didn’t work.',
   linkUsed: 'That sign-in link is used or has expired. Enter your email to get a new one.',
 }
 

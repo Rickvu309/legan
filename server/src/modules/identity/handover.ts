@@ -2,12 +2,14 @@ import type { Context, Hono } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
 import { newId, type AccountId, type Env, type Platform } from '../../platform/index.ts'
 import { checkSlug } from './address.ts'
-import { asToken, lockSessions, newToken, openSession, readSessionToken, readSignedOut, setSessionCookie, setSignedOut, sha256 } from './session.ts'
+import { asToken, endLinkedSessions, endUncounted, lockSessions, newToken, openSession, readSessionToken, readSignedOut, setSessionCookie, setSignedOut, sha256 } from './session.ts'
+import type { SignInMade, SignInRules } from './signInRule.ts'
 
 const HANDOVER_COOKIE = 'legan_handover'
 const HANDOVER_COOKIE_SECONDS = 120
 const HANDOVER_TTL = 60_000
-const LIMIT = { window: 60_000, max: 5 }
+const MAX_ROUNDS = 3
+const LIMIT = { window: 60_000, max: 20 }
 const ROUTE = '/auth/handover'
 const WAITING_PAGE = '<!doctype html><title>Legan</title>'
 
@@ -23,44 +25,60 @@ const fromElsewhere = (c: Context<Env>) => c.req.header('sec-fetch-site') === 'c
 
 const navigates = (c: Context<Env>) => c.req.method === 'GET' && [undefined, 'document'].includes(c.req.header('sec-fetch-dest'))
 
-export function handoverRoutes(app: Hono<Env>, { config, db, clock, log }: Platform): void {
-  const trusted = [...new Set([config.siteOrigin, config.taskOrigin])]
-  const trustedOrigin = (origin: string | undefined) => trusted.find(known => known === origin) ?? null
-  const reachedAt = (c: Context<Env>) => (config.edgeSecret ? trustedOrigin(c.req.header('x-legan-origin')) : null)
+const withNext = (path: string, next: string | null) => (next ? `${path}${path.includes('?') ? '&' : '?'}next=${encodeURIComponent(next)}` : path)
 
-  const splitIsOn = (c: Context<Env>) => config.edgeSecret !== null && /^site(;|$)/.test(c.req.header('x-legan-sign-in') ?? '')
+export type Goal = { app: string; next: string | null }
 
-  const askedBy = (c: Context<Env>) => {
-    const asker = trustedOrigin(c.req.query('to'))
-    return asker === reachedAt(c) ? null : asker
+export const onward = ({ app, next }: Goal): string => withNext(`/login?open&app=${app}`, next)
+
+type Round = { secret: string; round: number }
+
+function readRound(c: Context<Env>): Round | null {
+  const [secret, round] = getCookie(c, HANDOVER_COOKIE, 'host')?.split('.') ?? []
+  const known = asToken(secret)
+  return known && /^[1-9]\d?$/.test(round ?? '') ? { secret: known, round: Number(round) } : null
+}
+
+export function createHandover({ config, db, clock, log }: Platform, rules: SignInRules, forget: (tokenHashes: Buffer[]) => void) {
+  const hub = config.siteOrigin
+  const apps = new Map(config.ownOrigins.filter(origin => origin !== hub).map(origin => [new URL(origin).hostname.split('.')[0] ?? '', origin]))
+  const nameOf = (origin: string | null) => [...apps].find(([, known]) => known === origin)?.[0] ?? null
+
+  function reachedAt(c: Context<Env>): string | null {
+    const named = config.edgeSecret ? c.req.header('x-legan-origin') : undefined
+    return named !== undefined && (named === hub || nameOf(named)) ? named : null
   }
 
-  function toLogin(c: Context<Env>, origin: string | null) {
-    const next = safeNext(c.req.query('next'), origin ?? config.siteOrigin)
-    return c.redirect(`${origin ?? ''}/login?here${next ? `&next=${encodeURIComponent(next)}` : ''}`)
+  function goal(app: string | undefined, next: string | undefined): Goal | null {
+    const origin = app === undefined ? undefined : apps.get(app)
+    return app !== undefined && origin ? { app, next: safeNext(next, origin) } : null
   }
 
-  function handoverUrl(c: Context<Env>, origin: string, step: 'issue' | 'finish', query: Record<string, string>): string {
-    const url = new URL(`/api${ROUTE}/${step}`, origin)
-    for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value)
-    const next = safeNext(c.req.query('next'), origin)
-    if (next) url.searchParams.set('next', next)
-    return url.toString()
+  const goalOf = (c: Context<Env>) => goal(c.req.query('app'), c.req.query('next'))
+
+  function toFallback(c: Context<Env>, origin: string | null) {
+    return c.redirect((origin ?? '') + withNext('/login?here', safeNext(c.req.query('next'), origin ?? hub)))
   }
 
-  async function signedIn(c: Context<Env>): Promise<boolean> {
+  async function signedIn(c: Context<Env>): Promise<Buffer | null> {
     const token = readSessionToken(c)
-    if (!token) return false
-    return (await db.query(`select 1 from identity_sessions where token_hash = $1 and expires_at > $2`, [sha256(token), clock.now()])).rows.length > 0
+    if (!token) return null
+    const hash = sha256(token)
+    const row = (await db.query<{ signed_in_at: Date; signed_in_origin: string | null }>(`select coalesce(signed_in_at, created_at) as signed_in_at, signed_in_origin from identity_sessions where token_hash = $1 and expires_at > $2`, [hash, clock.now()])).rows[0]
+    return row && rules.counts(await rules.of(c), { signedInAt: row.signed_in_at, signedInOrigin: row.signed_in_origin }) ? hash : null
   }
 
   async function begin(c: Context<Env>) {
     const here = reachedAt(c)
-    const other = trusted.find(origin => origin !== here)
-    if (!here || !other || !navigates(c) || getCookie(c, HANDOVER_COOKIE, 'host') !== undefined || (await signedIn(c))) return toLogin(c, here)
-    const secret = newToken()
-    setCookie(c, HANDOVER_COOKIE, secret, { prefix: 'host', httpOnly: true, secure: true, sameSite: 'Lax', path: '/', maxAge: HANDOVER_COOKIE_SECONDS })
-    const issueUrl = handoverUrl(c, other, 'issue', { to: here, challenge: sha256(secret).toString('base64url') })
+    const app = nameOf(here)
+    if (!here || !app || !navigates(c)) return toFallback(c, here)
+    const next = safeNext(c.req.query('next'), here)
+    if (await signedIn(c)) return c.redirect(here + (next ?? '/'))
+    const held = readRound(c)
+    if (held && held.round >= MAX_ROUNDS) return toFallback(c, here)
+    const { secret, round } = held ?? { secret: newToken(), round: 0 }
+    setCookie(c, HANDOVER_COOKIE, `${secret}.${round + 1}`, { prefix: 'host', httpOnly: true, secure: true, sameSite: 'Lax', path: '/', maxAge: HANDOVER_COOKIE_SECONDS })
+    const issueUrl = hub + withNext(`/api${ROUTE}/issue?app=${app}&challenge=${sha256(secret).toString('base64url')}`, next)
     if (!fromElsewhere(c)) return c.redirect(issueUrl)
     c.header('content-security-policy', "default-src 'none'; frame-ancestors 'none'")
     c.header('refresh', `0; url=${issueUrl}`)
@@ -69,17 +87,17 @@ export function handoverRoutes(app: Hono<Env>, { config, db, clock, log }: Platf
 
   async function issue(c: Context<Env>) {
     const here = reachedAt(c)
-    const to = askedBy(c)
-    if (!here || !to) return toLogin(c, here)
+    const asked = goalOf(c)
+    const to = asked && apps.get(asked.app)
+    if (here !== hub || !to) return toFallback(c, here)
     const challenge = asToken(c.req.query('challenge'))
-    const session = readSessionToken(c)
-    if (!challenge || !session || !navigates(c) || fromElsewhere(c)) return toLogin(c, to)
+    if (!challenge || !navigates(c) || fromElsewhere(c)) return toFallback(c, to)
+    const source = await signedIn(c)
     const now = clock.now()
-    const source = sha256(session)
     const token = newToken()
-    const issued = await db.tx(async tx => {
-      const owner = (await tx.query<{ account_id: AccountId }>(`select account_id from identity_sessions where token_hash = $1`, [source])).rows[0]
-      if (!owner) return false
+    const outcome = await db.tx(async tx => {
+      const owner = source && (await tx.query<{ account_id: AccountId }>(`select s.account_id from identity_sessions s join identity_workspaces w on w.account_id = s.account_id where s.token_hash = $1`, [source])).rows[0]
+      if (!owner) return 'signed_out'
       await lockSessions(tx, owner.account_id)
       const made = await tx.query(
         `insert into identity_handovers (token_hash, account_id, source_hash, target, challenge, created_at, expires_at)
@@ -88,72 +106,83 @@ export function handoverRoutes(app: Hono<Env>, { config, db, clock, log }: Platf
            and (select count(*) from identity_handovers where source_hash = $2 and created_at > $7) < $8`,
         [sha256(token), source, to, Buffer.from(challenge, 'base64url'), now, new Date(now.getTime() + HANDOVER_TTL), new Date(now.getTime() - LIMIT.window), LIMIT.max],
       )
-      return made.rowCount === 1
+      return made.rowCount === 1 ? 'issued' : 'limited'
     })
-    log.info(issued ? 'identity.handover_issued' : 'identity.handover_not_issued')
-    return issued ? c.redirect(handoverUrl(c, to, 'finish', { token })) : toLogin(c, to)
+    log.info(`identity.handover_${outcome}`)
+    if (outcome === 'signed_out') return c.redirect(hub + withNext(`/login?app=${asked.app}`, asked.next))
+    return outcome === 'issued' ? c.redirect(to + withNext(`/api${ROUTE}/finish?token=${token}`, asked.next)) : toFallback(c, to)
   }
 
-  async function redeem(tokenHash: Buffer, challenge: Buffer | null, here: string | null, signedOutAt: Date | null, now: Date): Promise<string | null> {
+  type Redeemed = { session: string } | { older: Buffer[] } | null
+  async function redeem(tokenHash: Buffer, challenge: Buffer | null, here: string | null, signedOutAt: Date | null, since: Date, now: Date): Promise<Redeemed> {
     return db.tx(async tx => {
       const owner = (await tx.query<{ account_id: AccountId }>(`select account_id from identity_handovers where token_hash = $1`, [tokenHash])).rows[0]
       if (!owner) return null
       await lockSessions(tx, owner.account_id)
-      const used = (
-        await tx.query<{ source_hash: Buffer }>(
+      const source = (
+        await tx.query<{ source_hash: Buffer; signed_in_at: Date; signed_in_origin: string | null; older: boolean }>(
           `update identity_handovers h set used_at = $2 from identity_sessions s
            where h.token_hash = $1 and h.used_at is null and h.expires_at > $2 and h.target = $3 and h.challenge = $4
              and s.token_hash = h.source_hash and s.expires_at > $2
-             and ($5::timestamptz is null or coalesce(s.signed_in_at, s.created_at) > $5)
-           returning h.source_hash`,
+           returning h.source_hash, coalesce(s.signed_in_at, s.created_at) as signed_in_at, s.signed_in_origin,
+             coalesce(coalesce(s.signed_in_at, s.created_at) <= $5::timestamptz, false) as older`,
           [tokenHash, now, here, challenge, signedOutAt],
         )
       ).rows[0]
-      if (!used) {
+      if (!source) {
         await tx.query(`update identity_handovers set used_at = $2 where token_hash = $1 and used_at is null`, [tokenHash, now])
         return null
       }
-      const source = (
-        await tx.query<{ link_id: string; signed_in_at: Date }>(`update identity_sessions set link_id = coalesce(link_id, $2) where token_hash = $1 returning link_id, coalesce(signed_in_at, created_at) as signed_in_at`, [
-          used.source_hash,
-          newId('link', now.getTime()),
-        ])
-      ).rows[0]
-      return source ? openSession(tx, owner.account_id, now, { linkId: source.link_id, signedInAt: source.signed_in_at }) : null
+      if (source.older) return { older: [...(await endLinkedSessions(tx, source.source_hash, null)), ...(await endUncounted(tx, owner.account_id, hub, since))] }
+      const linked = (await tx.query<{ link_id: string }>(`update identity_sessions set link_id = coalesce(link_id, $2) where token_hash = $1 returning link_id`, [source.source_hash, newId('link', now.getTime())])).rows[0]
+      if (!linked) return null
+      const made: SignInMade = { signedInAt: source.signed_in_at, signedInOrigin: source.signed_in_origin }
+      return { session: await openSession(tx, owner.account_id, now, made, linked.link_id) }
     })
   }
 
   async function finish(c: Context<Env>) {
+    const rule = await rules.of(c)
+    if (typeof rule !== 'object') return toFallback(c, reachedAt(c))
     const here = reachedAt(c)
+    const next = here && safeNext(c.req.query('next'), here)
     const token = asToken(c.req.query('token'))
-    const secret = fromElsewhere(c) ? null : asToken(getCookie(c, HANDOVER_COOKIE, 'host'))
-    const standing = !fromElsewhere(c) && (await signedIn(c))
+    const held = fromElsewhere(c) ? null : readRound(c)
+    const standing = !fromElsewhere(c) && (await signedIn(c)) !== null
     const now = clock.now()
-    const signedOut = readSignedOut(c, now)
-    if (signedOut === 'broken') setSignedOut(c, now)
-    const allowed = secret && !standing && signedOut !== 'broken'
-    const session = token && (await redeem(sha256(token), allowed ? sha256(secret) : null, here, signedOut === 'broken' ? null : signedOut, now))
-    log.info(session ? 'identity.handover_finished' : 'identity.handover_refused')
-    if (!here || (!session && !standing)) return toLogin(c, here)
-    if (session) setSessionCookie(c, session)
-    const next = safeNext(c.req.query('next'), here)
-    if (!next) return toLogin(c, here)
-    return c.redirect(here + (next.includes('#') ? next : next + '#'))
+    const mark = readSignedOut(c, now)
+    if (mark === 'broken') setSignedOut(c, now)
+    const made = token && (await redeem(sha256(token), held && !standing ? sha256(held.secret) : null, here, mark === 'broken' ? now : mark, rule.since, now))
+    if (made && 'older' in made) {
+      forget(made.older)
+      log.info('identity.handover_older')
+      return c.redirect((here ?? '') + withNext('/login', next))
+    }
+    log.info(made ? 'identity.handover_finished' : 'identity.handover_refused')
+    if (!here || (!made && !standing)) return toFallback(c, here)
+    if (made) setSessionCookie(c, made.session)
+    return c.redirect(here + (next ?? '/'))
   }
 
   const step = (answer: (c: Context<Env>) => Promise<Response>, back = reachedAt) => async (c: Context<Env>) => {
     c.header('cache-control', 'no-store')
     c.header('referrer-policy', 'no-referrer')
-    if (!splitIsOn(c)) return toLogin(c, reachedAt(c))
     try {
+      if (typeof (await rules.of(c)) !== 'object') return toFallback(c, reachedAt(c))
       return await answer(c)
     } catch (error) {
       log.error('identity.handover_failed', { error })
-      return toLogin(c, back(c))
+      return toFallback(c, back(c))
     }
   }
 
-  app.get(`${ROUTE}/begin`, step(begin))
-  app.get(`${ROUTE}/issue`, step(issue, c => askedBy(c) ?? reachedAt(c)))
-  app.get(`${ROUTE}/finish`, step(finish))
+  return {
+    reachedAt,
+    goal,
+    routes(app: Hono<Env>) {
+      app.get(`${ROUTE}/begin`, step(begin))
+      app.get(`${ROUTE}/issue`, step(issue, c => apps.get(goalOf(c)?.app ?? '') ?? reachedAt(c)))
+      app.get(`${ROUTE}/finish`, step(finish))
+    },
+  }
 }

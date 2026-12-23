@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import type { CodeProps, EmailProps, LinkProps, Step, WorkspaceProps } from './live.ts'
+import type { AgainProps, CodeProps, EmailProps, LinkProps, Step, WorkspaceProps } from './live.ts'
 import { Button, Field, Inline, Input, LeganLogo, PrefixInput, Stack, Text } from '../design-system/signin.ts'
 import { COPY } from './copy.ts'
 import { shownHost } from '../lib/mode.ts'
@@ -133,6 +133,17 @@ export function LinkStep({ focus = 0 }: LinkProps) {
     <>
       <Head title="Signing you in…" focus={focus} />
       <Text as="p" size="md" tone="muted" role="status" className="auth-lead">Checking the link from your email.</Text>
+    </>
+  )
+}
+
+export function AgainStep({ onRetry }: AgainProps) {
+  return (
+    <>
+      <Head title={COPY.againTitle} lead={COPY.againLead} />
+      <Stack gap={3} fullWidth>
+        <Button kind="primary" size="lg" onClick={onRetry}>Try again</Button>
+      </Stack>
     </>
   )
 }

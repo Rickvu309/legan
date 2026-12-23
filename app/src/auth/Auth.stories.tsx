@@ -19,8 +19,8 @@ export default {
 type Story = StoryObj
 
 const noop = () => {}
-const handlers = { onEmailChange: noop, onSubmit: noop, onCodeChange: noop, onResend: noop, onChangeEmail: noop, onNameChange: noop, onSlugChange: noop }
-const defaults: Record<Step, Partial<StepProps[Step]>> = { email: {}, code: { email: 'linh@tranadvisory.example' }, workspace: { address: 'tran-advisory' }, link: {} }
+const handlers = { onEmailChange: noop, onSubmit: noop, onCodeChange: noop, onResend: noop, onChangeEmail: noop, onNameChange: noop, onSlugChange: noop, onRetry: noop }
+const defaults: Record<Step, Partial<StepProps[Step]>> = { email: {}, code: { email: 'linh@tranadvisory.example' }, workspace: { address: 'tran-advisory' }, link: {}, again: {} }
 const dark = { globals: { theme: 'dark' } }
 const screen = (step: Step, props: Partial<StepProps[Step]>, name: string): Story => ({ name, render: () => <AuthFlow step={step} home="/" props={{ ...handlers, ...defaults[step], ...props }} /> })
 
@@ -98,6 +98,8 @@ export const LogInWorkspaceAddressShapeDark = { ...LogInWorkspaceAddressShape, .
 export const LogInWorkspaceAddressEdited = screen('workspace', { name: 'Kestrel Co', address: 'kestrel-co', editing: true, slug: 'kestrel-co-hanoi' }, 'Workspace address edited')
 export const LogInWorkspaceAddressEditedDark = { ...LogInWorkspaceAddressEdited, ...dark, name: 'Workspace address edited, dark' }
 export const LogInLink = screen('link', {}, 'Link')
+export const LogInAgain = screen('again', {}, 'Not signed in at an app')
+export const LogInAgainDark = { ...LogInAgain, ...dark, name: 'Not signed in at an app, dark' }
 export const LogInLinkDark = { ...LogInLink, ...dark, name: 'Link, dark' }
 
 function DemoPage({ path }: { path: string }) {

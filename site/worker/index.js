@@ -7,7 +7,6 @@ import { APP_HEADERS, LOGIN_HEADERS, appHeadersFraming, keptHeaders } from './he
 
 const CANONICAL_HOST = 'legan.app'
 const SESSION_COOKIE = '__Host-legan_session'
-const HANDOVER_COOKIE = '__Host-legan_handover'
 const SIGNED_OUT_COOKIE = '__Host-legan_signed_out'
 const HANDOVER = '/api/auth/handover/'
 const LOOKUP_TIMEOUT_MS = 1500
@@ -80,11 +79,9 @@ const hasCookie = (request, name) => (request.headers.get('cookie') || '').split
 
 const hasSession = request => hasCookie(request, SESSION_COOKIE)
 
-const handoverPossible = at => Boolean(at.hub)
+const withNext = (path, next) => (next ? `${path}${path.includes('?') ? '&' : '?'}next=${encodeURIComponent(next)}` : path)
 
-function canAskOther(request, url, at) {
-  return handoverPossible(at) && request.method === 'GET' && !url.searchParams.has('mail') && !url.searchParams.has('here') && !hasCookie(request, HANDOVER_COOKIE)
-}
+const signInRule = (at, env) => (at.hub ? `site;since=${env.SPLIT_SINCE ?? ''}` : 'anywhere')
 
 function backendHeaders(from, request, env, url) {
   const headers = new Headers(from)
@@ -96,7 +93,7 @@ function backendHeaders(from, request, env, url) {
   headers.set('x-forwarded-host', url.host)
   headers.set('x-forwarded-proto', url.protocol.replace(':', ''))
   headers.set('x-legan-origin', url.origin)
-  headers.set('x-legan-sign-in', handoverPossible(addressOf(url, env)) ? 'site' : 'anywhere')
+  headers.set('x-legan-sign-in', signInRule(addressOf(url, env), env))
   return headers
 }
 
@@ -134,7 +131,9 @@ function atItsAddress(serve) {
   return (request, env, url, at, kind) => {
     if (at.app === 'factory' && isWorkspaceRoot(url.pathname)) return redirect(url, homeOf(at, url.pathname.split('/')[1]) + url.search)
     const origin = elsewhere(at, url.origin, url.pathname)
-    return origin ? moveTo(origin, url, kind) : serve(request, env, url, at, kind)
+    if (origin) return moveTo(origin, url, kind)
+    if (at.app && !hasSession(request)) return redirect(url, withNext('/login', safeNext(url.pathname + url.search, url.origin)))
+    return serve(request, env, url, at, kind)
   }
 }
 
@@ -200,7 +199,25 @@ async function landing(request, env, url, at) {
   return withHeaders(await env.ASSETS.fetch(new URL('/', url)), PRIVATE_PAGE)
 }
 
+async function appLogin(request, env, url, at, kind) {
+  const params = url.searchParams
+  const asked = safeNext(params.get('next'), url.origin)
+  if (params.has('mail')) return redirect(new URL(at.hub), '/login?mail')
+  const origin = asked && elsewhere(at, url.origin, new URL(asked, url).pathname)
+  if (origin) return moveTo(origin, url, kind)
+  const session = await lookup(request, env, url)
+  if (session?.workspace) return redirect(url, asked ? outOfApp(asked, session.workspace.slug) : homeOf(at, session.workspace.slug))
+  if (request.method === 'GET' && !params.has('here')) return redirect(url, withNext(HANDOVER + 'begin', asked))
+  return loginPage(env, url, AGAIN)
+}
+
 async function login(request, env, url, at, kind) {
+  if (at.app) return appLogin(request, env, url, at, kind)
+  const place = at.places && Object.hasOwn(at.places, url.searchParams.get('app')) ? at.places[url.searchParams.get('app')] : null
+  if (place) {
+    if (url.searchParams.has('open') || (await lookup(request, env, url))?.workspace) return redirect(new URL(place), withNext('/login', safeNext(url.searchParams.get('next'), place)))
+    return loginPage(env, url)
+  }
   const asked = safeNext(url.searchParams.get('next'), url.origin)
   const origin = asked && elsewhere(at, url.origin, new URL(asked, url).pathname)
   if (origin) return moveTo(origin, url, kind)
@@ -209,10 +226,15 @@ async function login(request, env, url, at, kind) {
     const next = asked ? outOfApp(asked, session.workspace.slug) : homeOf(at, session.workspace.slug)
     return redirect(url, next.includes('#') ? next : next + '#')
   }
-  if (!session && canAskOther(request, url, at)) return redirect(url, HANDOVER + 'begin' + (asked ? '?next=' + encodeURIComponent(asked) : ''))
+  return loginPage(env, url)
+}
+
+const AGAIN = '<meta name="legan-sign-in" content="again">\n'
+
+async function loginPage(env, url, tag = '') {
   const page = await env.ASSETS.fetch(new URL(APP_ASSETS + 'login', url))
   if (!page.ok) return withHeaders(page, { 'cache-control': 'no-store' })
-  return withPreloads(page, { ...LOGIN_HEADERS, vary: 'cookie', 'cache-control': 'private, no-store' })
+  return withPreloads(page, { ...LOGIN_HEADERS, vary: 'cookie', 'cache-control': 'private, no-store' }, '/', tag)
 }
 
 const outOfApp = (path, slug) => path.replace(/^\/app(?=[/?#]|$)/, '/' + slug)
@@ -363,10 +385,9 @@ async function download(request, env, url) {
 }
 
 async function handover(request, env, url) {
-  const answer = handoverPossible(addressOf(url, env)) ? await proxy(request, env, url, AbortSignal.timeout(LOOKUP_TIMEOUT_MS)).catch(() => null) : null
+  const answer = addressOf(url, env).hub ? await proxy(request, env, url, AbortSignal.timeout(LOOKUP_TIMEOUT_MS)).catch(() => null) : null
   if (answer && answer.status < 400) return answer
-  const next = safeNext(url.searchParams.get('next'), url.origin)
-  return redirect(url, '/login?here' + (next ? '&next=' + encodeURIComponent(next) : ''))
+  return redirect(url, withNext('/login?here', safeNext(url.searchParams.get('next'), url.origin)))
 }
 
 async function proxy(request, env, url, signal) {

@@ -4,6 +4,7 @@ import { smoke, smokeLine } from '../smoke.mjs'
 import { MOVE, VALUES, addressesAt, hostOf, isSettled, moveLine, readMove, settleMove, siteCanMove, siteCanSplit } from './release/address.mjs'
 import { DEFAULT_SITE, MINUTE, logFolder, readLive, signedIn, siteConfig } from './release/platform.mjs'
 import { SETTLE } from './release/settle.mjs'
+import { SINCE, serverKnowsRule, serverTime, siteSaysRule, splitSeen } from './release/sign-in.mjs'
 import { gitIn, repositoryRoot } from './release/state.mjs'
 import { releaseSteps, smokeLive } from './release/steps.mjs'
 
@@ -64,19 +65,29 @@ export async function run(argv, io) {
 
   const { task, factory } = addressesAt(root, live.site.commit)
   const refusals = []
-  const { state } = task ? await readMove(siteUrl, task, { factory }) : { state: 'never' }
+  const { state, detail } = task ? await readMove(siteUrl, task, { factory }) : { state: 'never' }
   const forward = want === 'split' || (want === 'on' && state !== 'split')
   if (forward) {
     if (!task) refusals.push(live.site.commit ? `the live site ${live.site.commit.slice(0, 7)} has no second address: deploy the site first` : `the live site's commit is unknown: ${live.site.problem}`)
     else if (!siteCanMove(root, live.site.commit)) refusals.push(`the Worker at the live commit ${live.site.commit.slice(0, 7)} does not know ${MOVE}: deploy the site first`)
     else if (want === 'split' && !siteCanSplit(root, live.site.commit)) refusals.push(`the Worker at the live commit ${live.site.commit.slice(0, 7)} does not know the split: deploy the site first`)
     else if (want === 'split' && !factory) refusals.push(`the live site ${live.site.commit.slice(0, 7)} has no address for the Factory: deploy the site first`)
+    else if (want === 'split' && !siteSaysRule(root, live.site.commit)) refusals.push(`the Worker at the live commit ${live.site.commit.slice(0, 7)} does not tell the server when the split began, so nobody would be signed in: deploy the site first`)
+    else if (want === 'split' && !serverKnowsRule(root, live.backend.commit)) refusals.push(`the backend at ${live.backend.commit?.slice(0, 7) ?? 'an unknown commit'} does not know that only a sign-in at ${hostOf(siteUrl)} counts in the split: deploy the backend first`)
+    else if (want === 'split' && !isSettled(state)) refusals.push(`${moveLine({ state, detail })}. A split now could start at a new time and sign everyone out again. Wait until node ci/ops.mjs move names one state, or run node ci/ops.mjs move on first`)
     else if (want === 'split' && ['never', 'back'].includes(state)) refusals.push(`the split comes after the move, and ${moveLine({ state })}: run node ci/ops.mjs move on first`)
     else for (const result of await smoke({ site: siteUrl, task, factory, needTask: true, needFactory: want === 'split', backend: config.backend, version: live.backend.commit, siteVersion: live.site.commit })) if (!result.ok && result.name !== 'move') refusals.push(`${result.name}: ${result.detail}`)
   }
   const signed = await signedIn('wrangler', { root, env: io.env, wrangler: config.wrangler })
+  const seen = want === 'split' && state === 'split' && !signed ? await splitSeen({ root, env: io.env, wrangler: config.wrangler }) : false
+  if (seen === null) refusals.push(`Wrangler did not list the secrets, so whether the split already has its time is unknown, and a new one would sign everyone out again`)
+  const keepsTime = seen === true
+  const since = want === 'split' && seen === false ? await serverTime(config.backend) : null
+  if (want === 'split' && seen === false && since === null) refusals.push(`the backend did not say what time it is, and the split starts at the backend's time`)
   const value = VALUES[want]
   const shown = `printf ${value} | npx --yes ${config.wrangler} secret put ${MOVE}, in site/`
+  if (since !== null) io.out(`Plan: first ${SINCE}=${since}, ${new Date(since).toISOString()} by the backend's clock. Only a sign-in at ${hostOf(siteUrl)} after that counts, so everyone signs in once more.`)
+  if (keepsTime) io.out(`note    the split is already on, so it keeps its time and nobody has to sign in again`)
   io.out(`Plan: ${shown}. Same code and files, no build. Then wait for ${answers} answers in a row ${gapMs / 1000}s apart and run the smoke check.`)
   for (const line of [...(signed ? [signed] : []), ...refusals]) io.out(`refuse  ${line}`)
   if (signed || refusals.length) {
@@ -92,6 +103,10 @@ export async function run(argv, io) {
   const took = () => `${Math.round((Date.now() - start) / 1000)}s`
   const logs = logFolder()
   const { step } = releaseSteps({ io, env: io.env, root, logs, waitMs, pollMs: gapMs })
+  if (since !== null && !(await step('split-since', 'npx', ['--yes', config.wrangler, 'secret', 'put', SINCE], { cwd: join(root, 'site'), timeout: 5 * MINUTE, input: String(since), shown: `printf ${since} | npx --yes ${config.wrangler} secret put ${SINCE}, in site/` }))) {
+    io.out(`Not changed, as far as Wrangler says. See the state with node ci/ops.mjs move`)
+    return 1
+  }
   if (!(await step('move', 'npx', ['--yes', config.wrangler, 'secret', 'put', MOVE], { cwd: join(root, 'site'), timeout: 5 * MINUTE, input: value, shown }))) {
     io.out(`Not changed, as far as Wrangler says. See the state with node ci/ops.mjs move`)
     return 1
