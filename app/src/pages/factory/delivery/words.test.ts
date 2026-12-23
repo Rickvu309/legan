@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { failureWords, isDeliveryStage, waitingWords, type Place } from './words.ts'
+import { failureWords, isDeliveryStage, openedOf, waitingWords, type Place } from './words.ts'
 
 const place: Place = { computer: 'Studio Mac', os: 'macOS 15.2', repository: 'github.com/kestrel/client-portal' }
 
 const REASONS = [
   'gh_missing', 'gh_signed_out', 'push_refused', 'pull_request_refused', 'machine_offline', 'machine_paused', 'machine_revoked', 'repo_missing', 'pull_request_closed',
-  'branch_moved', 'commit_missing', 'not_github', 'github_unreachable', 'stopped', 'delivery_failed', 'runner_restarted', 'constructor', null,
+  'branch_moved', 'commit_missing', 'not_github', 'github_unreachable', 'factory_off', 'stopped', 'delivery_failed', 'runner_restarted', 'constructor', null,
 ]
 
 test('every failure says what happened and what to do, with or without the server’s sentence', () => {
@@ -23,7 +23,7 @@ test('GitHub’s own words are kept, once', () => {
   assert.equal(failureWords({ reason: 'push_refused', error: 'GitHub refused the push. Changes must be signed' }, place).text, 'Changes must be signed. Check that Studio Mac can push to kestrel/client-portal, then deliver again.')
   assert.equal(failureWords({ reason: 'pull_request_refused', error: 'GitHub refused the pull request. Not accessible' }, place).text, 'Not accessible.')
   assert.equal(failureWords({ reason: 'pull_request_closed', error: 'Pull request #128 for this attempt was closed on GitHub.' }, place).title, 'Pull request #128 was closed on GitHub')
-  assert.equal(failureWords({ reason: 'runner_restarted', error: 'The computer restarted.' }, place).text, 'The computer restarted.')
+  assert.match(failureWords({ reason: 'delivery_failed', error: 'The disk is full.' }, place).text, /^The disk is full\. Legan/)
 })
 
 test('work that only a new build can deliver says it is reviewed again', () => {
@@ -57,4 +57,23 @@ test('a delivery that waits says for what, and one that runs says nothing', () =
 test('a repository that is not on GitHub is named with its host', () => {
   const { title } = failureWords({ reason: 'not_github', error: null }, { ...place, repository: 'github.com.example/kestrel/client-portal' })
   assert.equal(title, 'github.com.example/kestrel/client-portal isn’t on GitHub')
+})
+
+test('after a cut-off the page says it doesn’t know, until a later try has looked on GitHub', () => {
+  const after = (...reasons: (string | null)[]) => openedOf(reasons.map((reason, i) => ({ n: i + 1, state: 'failed' as const, reason })).toReversed())
+  assert.equal(after(), 'no')
+  assert.equal(after('gh_signed_out'), 'no')
+  for (const reason of ['runner_restarted', 'machine_offline', 'stopped', 'github_unreachable', 'machine_revoked', 'delivery_failed', null]) assert.equal(after(reason), 'unknown', String(reason))
+  assert.equal(after('runner_restarted', 'gh_signed_out'), 'unknown')
+  assert.equal(after('runner_restarted', 'push_refused'), 'no')
+  assert.equal(after('pull_request_closed'), 'closed')
+  assert.equal(openedOf([{ n: 2, state: 'delivering', reason: null }, { n: 1, state: 'failed', reason: 'stopped' }]), 'unknown')
+})
+
+test('a delivery that was cut off says what is not known and what to do', () => {
+  for (const reason of ['runner_restarted', 'machine_offline', 'stopped', 'github_unreachable', 'delivery_failed']) {
+    const { text, act } = failureWords({ reason, error: null }, place)
+    assert.match(text, /doesn’t know whether the pull request was opened\. Deliver again looks on GitHub first/, reason)
+    assert.equal(act, 'deliver')
+  }
 })

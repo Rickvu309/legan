@@ -42,7 +42,7 @@ export function outcomeOf(run: Pick<RunView, 'state' | 'pullRequest' | 'error' |
     case 'failed':
       return { ...failed('delivery_failed', run.error ?? 'The delivery didn’t finish.'), ...(run.reason && { reason: run.reason }) }
     case 'stopped':
-      return failed('stopped', 'The delivery was stopped. Deliver again, and Legan picks up what is already on GitHub.')
+      return { ...failed('stopped', run.error ?? 'The delivery was stopped. Deliver again, and Legan picks up what is already on GitHub.'), ...(run.reason && { reason: run.reason }) }
     case 'lost':
       return LIVE.has(delivery.state) ? failed('machine_offline', 'Legan lost contact with the computer during the delivery. Deliver again, and Legan picks up what is already on GitHub.') : null
     default:

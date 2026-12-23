@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import type { WorkReview } from '../../../../shared/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { BODY, CRITERIA } from './testing/bench.ts'
+import { branchFor } from './attempts.ts'
 import { branchOf, evidence, HEAD, REPO, setupBuilds } from './testing/builds.ts'
 
 const only = (specs: RunSpec[]): RunSpec => {
@@ -32,11 +33,26 @@ test('an attempt records what it was given, tells the agent all of it, and later
   assert.deepEqual(await s.attempt(1), given)
   const spec = only(await s.desk.claim())
   const { proxy, ...work } = buildOf(spec)
-  assert.deepEqual(work, { action: 'build', order: s.id, key: 'WO-1', attempt: 1, title: 'Add the reminder job', repository: REPO, from: null, account: s.desk.account })
+  assert.deepEqual(work, { action: 'build', order: s.id, key: 'WO-1', attempt: 1, title: 'Add the reminder job', repository: REPO, branch: branchFor('WO-1', 1, s.id), from: null, account: s.desk.account })
   assert.deepEqual([proxy?.machine, proxy?.address], [s.desk.machineId, null])
   for (const part of ['Add the reminder job', 'Nhắc khách hàng trước hạn nộp hồ sơ.', '1. A client gets one reminder three days before the deadline.', 'The email template.', '<blueprint key="BP-1" revision="1" title="Reminder job">', '<requirement key="REQ-1" revision="1" title="Remind clients">']) {
     assert.ok(spec.prompt.includes(part), part)
   }
+})
+
+test('the branch the server names is the same every time, differs per work order, and says nothing about the workspace', () => {
+  assert.equal(branchFor('WO-1', 2, 'wor_01MAG7SHFYB379VBMBQ4PSRD41'), 'legan/wo-1-attempt-2-1f523d')
+  assert.notEqual(branchFor('WO-1', 1, 'wor_a'), branchFor('WO-1', 1, 'wor_b'))
+})
+
+test('the commit a build makes from the title can’t close an issue or notify anyone, and the attempt keeps the title as written', async () => {
+  const s = await setupBuilds()
+  const title = 'Add the job, fixes #12 for @octocat'
+  await s.sync(s.person, { mutationId: 'title', collection: 'workOrders', id: s.id, op: 'patch', data: { title } })
+  assert.equal((await s.press('go')).status, 200)
+  const { work } = only(await s.desk.claim())
+  assert.equal(work?.action === 'build' && work.title, 'Add the job, fixes #\u206012 for @\u2060octocat')
+  assert.equal((await s.attempt(1)).title, title)
 })
 
 test('the attempt and the work order follow the run live, through a question and its answer, to finished and not accepted', async () => {

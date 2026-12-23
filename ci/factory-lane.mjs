@@ -4,7 +4,7 @@ export const FACTORY = {
     'two-computers', 'same-order-two-computers', 'expired-account', 'changed-account', 'outdated-agent', 'no-secrets', 'wide-change', 'agent-commits', 'remote-gone', 'repository-removed', 'inputs-stay', 'no-access',
   ],
   stop: [
-    'lost-computer', 'stop-races-finish', 'stop-while-working', 'stop-during-check', 'cancel-while-building', 'orphaned-agent', 'revoked-computer', 'disconnected-account', 'paused-computer', 'server-restart',
+    'lost-computer', 'stop-races-finish', 'stop-while-working', 'stop-during-check', 'cancel-while-building', 'orphaned-agent', 'revoked-computer', 'disconnected-account', 'paused-computer', 'switched-off', 'server-restart',
   ],
   deliver: [
     'failed-deliveries', 'proxy-failures', 'proxy-permission', 'proxy-revoked-mid-run', 'proxy-build', 'proxy-off-at-once', 'deliver', 'lost-answer', 'branch-taken', 'computer-lost-while-delivering',

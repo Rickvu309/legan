@@ -15,6 +15,12 @@ import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessi
 import { checkingOn, computerList, runFacts, waitingForComputer, waitingOf, withConfirmation } from './waiting.ts'
 import { pendingRerun, withRerun } from './rerun.ts'
 import { useDraft } from './drafts.ts'
+import { keepExtras, useKeptExtras } from './keptExtras.ts'
+import { useReplySources } from './replySources.ts'
+import { useSources } from './Sources.tsx'
+import { QuoteChip } from './QuotedText.tsx'
+import { WorkFiles } from './workFiles.tsx'
+import { failedFiles } from './work/sendReason.ts'
 import { REPLY_REASON, discardReply, focusReply, holdReplyBox, keyOf, replyDraftKey, retryReply, unsentReply, usePendingReply, useReplySending, withReply } from './replies.ts'
 import { runDocuments, sessionDocumentIds, unversionedDocuments, useSessionDocuments } from './sessionDocuments.ts'
 import { ResultCard } from './ResultCard.tsx'
@@ -168,8 +174,8 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const retry = useCallback(() => {
     if (retryReply(stored.id)) return
     const saved = unsentReply(stored.id)
-    if (saved) followUp(stored.id, saved.text, { quote: saved.quote })
-  }, [stored.id])
+    if (saved && !followUp(stored.id, saved.text, { quote: saved.quote, requestId: saved.requestId, ...saved.with }) && live) toast('Legan is still working. Send this once it’s done.')
+  }, [stored.id, live])
   const discard = useCallback(() => discardReply(stored.id), [stored.id])
   const refused = useStore(s => s.refusedRuns?.[session.id] ?? null)
   const machineOf = useRunMachines()
@@ -390,7 +396,7 @@ function RunEnd({ kind, run, a, onAgain, refused, className = '' }: { kind: EndK
   )
 }
 
-const REPLY_STATUS: Partial<Record<string, string>> = { sending: 'Sending…', sent: 'Sending…' }
+const REPLY_STATUS: Partial<Record<string, string>> = { sending: 'Sending…', sent: 'Sending…', stopping: stateLine('stopping'), elsewhere: 'Sending in another tab…' }
 
 function useRunComputer(run: Run | undefined) {
   return useStore(s => {
@@ -564,7 +570,7 @@ const Activity = memo(function Activity({ a, answered = false, className = '', o
           <div className="ses-prompt-row ses-prompt-note" aria-live="polite">
             {a.reply === 'failed' && (
               <>
-                <span>{a.note || a.reason ? `Not sent. ${a.note ?? REPLY_REASON[a.reason as keyof typeof REPLY_REASON]}` : 'Not sent.'}</span>
+                <span>{a.reason === 'unsure' ? REPLY_REASON.unsure : a.note || a.reason ? `Not sent. ${a.note ?? REPLY_REASON[a.reason as keyof typeof REPLY_REASON]}` : 'Not sent.'}</span>
                 <Button size="sm" variant="ghost" onClick={onRetry}>Try again</Button>
                 <Button size="sm" variant="ghost" onClick={onDiscard}>Discard</Button>
               </>
@@ -736,15 +742,27 @@ export function SessionReply({ session, placeholder = 'Reply to Legan…' }: { s
   const sending = useReplySending(session)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => holdReplyBox(session.id, box), [session.id])
+  const draft = replyDraftKey(session.id)
+  const attach = useReplySources(session)
+  const { sources = [], onSourcesChange = () => {}, uploads } = attach.pill
+  const { chips } = useSources(sources, onSourcesChange)
+  const { quote } = useKeptExtras(draft) as { quote: { label: string; text: string; documentId?: string } | null }
+  const reason = failedFiles(uploads?.files ?? []) ?? (uploads?.uploading ? 'Your files are still uploading.' : null)
   const send = (body?: string) => {
-    followUp(session.id, body ?? text)
+    if (reason) return
+    const asked = quote && { label: quote.label, text: quote.text }
+    if (!followUp(session.id, body ?? text, { documentId: quote?.documentId, quote: asked, ...attach.sent() })) return
+    attach.clear()
+    if (asked) keepExtras(draft, { quote: null })
   }
   return (
     <div ref={box} className="ses-reply-box">
-      <Composer variant="reply" className="ses-reply" value={text} onChange={setText} onSubmit={send} submitLabel="Reply" submitting={sending}
+      {quote && <QuoteChip quote={quote} onRemove={() => keepExtras(draft, { quote: null })} />}
+      {(uploads?.files.length || chips) ? <WorkFiles files={uploads?.files ?? []} onRemove={key => uploads?.remove(key)}>{chips}</WorkFiles> : null}
+      <Composer variant="reply" className="ses-reply" value={text} onChange={setText} onSubmit={send} submitLabel="Reply" submitting={sending || !!reason} submitReason={text.trim() ? reason ?? undefined : undefined}
         leading={<Avatar id={me} size={18} />}
         placeholder={placeholder} disabled={live}
-        footerRight={live && <Button size="sm" icon="asStop" onClick={() => stopWork(session.id)}>Stop</Button>} />
+        footerRight={(live || sending) && <Button size="sm" icon="asStop" onClick={() => stopWork(session.id)}>Stop</Button>} />
     </div>
   )
 }

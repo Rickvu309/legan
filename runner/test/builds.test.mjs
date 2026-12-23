@@ -3,6 +3,7 @@ import { chmodSync, existsSync, readFileSync, readdirSync, rmSync, utimesSync, w
 import { join } from 'node:path'
 import test from 'node:test'
 import { buildArgs, buildEnv, buildProblem, personalGrants } from '../agents.mjs'
+import { branchOf } from '../git.mjs'
 import { alive } from '../home.mjs'
 import { repo } from '../repos.mjs'
 import { linuxFix } from '../sandbox.mjs'
@@ -67,6 +68,30 @@ test('the same attempt given out twice never moves the first one’s branch or f
   assert.equal(run(b.folder, 'rev-parse', 'legan/wo-1-attempt-1'), first.head)
   assert.equal(second.branch, 'legan/wo-1-attempt-1-2')
   assert.equal(readdirSync(b.home.work).length, 2)
+})
+
+test('a build uses the branch the server names, so two workspaces with the same work order number never meet', UNIX, async t => {
+  const b = await builder(t)
+  const names = ['legan/wo-1-attempt-1-7f3a2c', 'legan/wo-1-attempt-1-0b91de']
+  const built = []
+  for (const [i, branch] of names.entries()) built.push((await b.last(b.order(FIX, { order: `wo${i}`, branch }, { folder: `wo-${i}` }))).evidence)
+  assert.deepEqual(built.map(evidence => evidence.branch), names)
+  for (const { branch, head } of built) assert.equal(run(b.folder, 'rev-parse', branch), head)
+  const again = (await b.last(b.order("fs.writeFileSync('other.js', 'x\\n'); done('Other.')", { order: 'wo0', branch: names[0] }, { folder: 'wo-0' }))).evidence
+  assert.equal(again.branch, `${names[0]}-2`)
+  assert.equal(run(b.folder, 'rev-parse', names[0]), built[0].head, 'a name that is taken is never moved')
+  const next = (await b.last(b.order("fs.writeFileSync('more.js', 'x\\n'); done('More.')", { order: 'wo0', attempt: 2, from: built[0].head, branch: 'legan/wo-1-attempt-2-7f3a2c' }, { folder: 'wo-0' }))).evidence
+  assert.deepEqual([next.branch, run(b.folder, 'rev-parse', `${next.head}^`)], ['legan/wo-1-attempt-2-7f3a2c', next.base])
+})
+
+test('a name that isn’t this attempt’s own branch, or no name at all, falls back to the old one', () => {
+  const own = 'legan/wo-1-attempt-1'
+  const wrong = [
+    undefined, null, '', 7, ['legan/wo-1-attempt-1-7f3a2c'], 'main', 'HEAD', '-f', '--force', 'refs/heads/main', 'legan/../main', 'legan/a/b', 'legan/x.lock', 'legan/wo-2-attempt-1-7f3a2c', 'legan/wo-1-attempt-2-7f3a2c',
+    `${own}-7f3a2c/x`, `${own}-7f3a2c.lock`, `${own}-..`, `${own}-7f 3a`, `${own}-7f3a2c\n`, `${own}-7f3a:main`, `+${own}-7f3a2c`, `${own}-2`, `${own}-${'a'.repeat(90)}`,
+  ]
+  for (const branch of wrong) assert.equal(branchOf({ key: 'WO-1', attempt: 1, branch }), own, String(branch))
+  assert.equal(branchOf({ key: 'WO-1', attempt: 1, branch: `${own}-7f3a2c` }), `${own}-7f3a2c`)
 })
 
 test('an agent that changes nothing, or only commits nothing new, ends as no_changes', UNIX, async t => {

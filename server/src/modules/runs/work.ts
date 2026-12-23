@@ -51,10 +51,8 @@ const pullRequest = z.object({
   seenAt: z.iso.datetime(),
 })
 
-const isOwnBranch = ({ key, attempt }: BuildSpec, branch: string): boolean => {
-  const own = `legan/${key.toLowerCase()}-attempt-${attempt}`
-  return branch.startsWith(own) && /^(?:-\d{1,3})?$/.test(branch.slice(own.length))
-}
+const isOwnBranch = ({ key, attempt, branch: named }: BuildSpec, branch: string): boolean =>
+  [named, `legan/${key.toLowerCase()}-attempt-${attempt}`].some(own => own !== undefined && branch.startsWith(own) && /^(?:-\d{1,3})?$/.test(branch.slice(own.length)))
 
 export function workResult(work: WorkSpec, event: Record<string, unknown>, isUploaded: (fileId: string) => boolean): WorkResult | null {
   if (work.action === 'deliver') {

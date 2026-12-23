@@ -21,13 +21,18 @@ export async function until(look, what, ms = 30_000) {
   }
 }
 
-export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS.failing] }) {
+export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS.failing], factory = true }) {
   const cli = join(state.source ?? repo, 'runner/cli.mjs')
   const bench = makeBench(dir)
   const person = await signInLocal(state)
   const api = client(state.site, person.token)
   const runners = new Map()
   const made = {}
+  const turnOn = async who => {
+    const { status, data } = await who.json('POST', '/sync/mutations', { clientId: 'factory-world', mutations: [{ mutationId: requestId(), collection: 'storeValues', id: 'settings', op: 'put', data: { value: { features: { factory: { enabled: true } } } } }] })
+    if (status !== 200 || data?.results?.[0]?.status !== 'applied') throw new Error(`the factory switch answered ${status} ${data?.results?.[0]?.status ?? ''}`)
+  }
+  if (factory) await turnOn(api)
 
   const ask = async (method, path, body, who = api) => {
     const { status, data } = await who.json(method, path, method === 'GET' ? undefined : body ?? {})
@@ -131,7 +136,7 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
     made.plan ??= await plan()
     const { workOrder } = await must('POST', '/factory/work-orders', {
       requestId: requestId(), project: made.plan.project, blueprint: made.plan.blueprint, title, body: [paragraph(`[stand-in:work:${steps}] Add lowStock(items) to src/stock.mjs and a test for it.`)],
-      outOfScope: 'No change to the CSV format.', criteria: [{ id: 'low', text: 'The low-stock check passes' }], repository,
+      outOfScope: 'No change to the CSV format. @octocat asked for it in https://github.com/acme/stock-room/issues/12, so this fixes #12.', criteria: [{ id: 'low', text: 'The low-stock check passes' }], repository,
     })
     await must('POST', `/factory/work-orders/${workOrder.id}/ready`, { requestId: requestId() })
     return workOrder.id
@@ -202,6 +207,7 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
   const stranger = async () => {
     const someone = await signInLocal(state)
     const theirs = client(state.site, someone.token)
+    await turnOn(theirs)
     const theirAsk = async (path, body) => {
       const answer = await ask('POST', path, body, theirs)
       if (answer.status !== 200) throw new Error(`${path} answered ${answer.status} ${answer.code}`)

@@ -40,6 +40,7 @@ async function bench(t: TestContext) {
     return { status: res.status, body: (await res.json()) as unknown }
   }
   const device = async (path: string, token: string | null, body: unknown) => (await send('POST', path, token ? { authorization: `Bearer ${token}` } : {}, body)).body
+  await send('POST', '/sync/mutations', person.headers, { mutations: [{ mutationId: 'switch', collection: 'storeValues', id: 'settings', op: 'put', data: { value: { features: { factory: { enabled: true } } } } }] })
   const { code } = await h.machines.createPairingCode(person.accountId)
   const { token, machineId } = (await device('/runner/pair', null, { code, name: 'Desk', os: 'Linux' })) as { token: string; machineId: MachineId }
   const claim = async () => ((await device('/runner/poll', token, READY)) as { commands: Array<{ run?: RunSpec }> }).commands.flatMap(c => c.run ?? [])

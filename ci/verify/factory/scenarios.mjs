@@ -150,6 +150,7 @@ export const SCENARIOS = {
       assert.equal(git(w.bench.remote, 'rev-parse', attempt.evidence.branch), attempt.evidence.head)
       assert.equal(pull.headRefName, attempt.evidence.branch)
       assert.match(pull.title, /WO-1/)
+      assert.deepEqual(pull.acts, [], 'nothing a person wrote notifies anyone or closes an issue on GitHub')
       for (const part of ['WO-1', 'BP-1', 'REQ-1', 'The low-stock check passes', attempt.evidence.head.slice(0, 7)]) assert.ok(pull.body.includes(part), `the pull request names ${part}`)
       assert.match(pull.body, /[Rr]evision 1/)
       assert.doesNotMatch(pull.body, /o•••|owner@|build-computer|Generated with|Co-Authored/)
@@ -375,7 +376,7 @@ export const SCENARIOS = {
       assert.deepEqual(statuses({ evidence }), ['passed', 'passed'])
       assert.equal(evidence.base, git(w.bench.remote, 'rev-parse', 'main'))
       assert.equal(evidence.head, git(w.bench.checkout, 'rev-parse', evidence.branch))
-      assert.equal(evidence.branch, 'legan/wo-1-attempt-1')
+      assert.match(evidence.branch, /^legan\/wo-1-attempt-1-[0-9a-f]{6}$/)
       const said = git(w.bench.checkout, 'diff', '--name-only', evidence.base, evidence.head).split('\n').sort()
       assert.deepEqual(evidence.files.map(file => file.path).sort(), said)
       const patch = await w.download(evidence.patch)
@@ -610,6 +611,27 @@ export const SCENARIOS = {
       await w.must('PUT', `/machines/${target.machine}/paused`, { paused: false })
       assert.equal((await w.press(second, target)).status, 200)
       assert.equal((await w.ended(second)).state, 'done')
+    },
+  },
+  'switched-off': {
+    what: 'turning the factory off refuses new work, and a build that runs finishes and keeps its result',
+    async run(w) {
+      const turn = enabled => w.write([{ collection: 'storeValues', id: 'settings', op: 'put', data: { value: { features: { factory: { enabled } } } } }])
+      const target = await w.connect('build')
+      const order = await w.order('slow')
+      await w.press(order, target)
+      await agentStarted(w, 'build')
+      await turn(false)
+      const done = await w.ended(order)
+      assert.equal(done.state, 'done', done.error)
+      assert.ok(done.evidence?.head)
+      const { data: found } = (await w.all('agentAccounts')).find(row => row.id === target.account)
+      const asks = [w.press(order, target), w.review(order, 1, { decision: 'accepted' }), w.ask('POST', '/factory/requirements', { requestId: 'off', project: await w.project(), title: 'New' }), w.ask('POST', `/machines/${target.machine}/accounts`, { agent: found.agent, method: found.method, label: found.label, person: found.person })]
+      for (const answer of await Promise.all(asks)) assert.deepEqual([answer.status, answer.code], [403, 'factory_off'])
+      assert.equal(w.agentCalls('build').length, 1)
+      await turn(true)
+      await w.accept(order)
+      assert.equal(await w.stage(order), 'accepted')
     },
   },
   'server-restart': {

@@ -27,6 +27,7 @@ async function setup(t: TestContext) {
     migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
     start(_platform, use) {
       handles = { computers: use(machines), records: use(workspace) }
+      handles.computers.workSwitch(async () => null)
       return {}
     },
   }

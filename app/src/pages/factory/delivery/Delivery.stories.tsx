@@ -135,6 +135,20 @@ export const SignedOut: Story = {
   },
 }
 
+export const CutOff: Story = {
+  ...failed('runner_restarted', '“Studio Mac” restarted while Legan was working, so this did not finish.'),
+  name: 'Delivery failed: cut off, so the page doesn’t claim that nothing was opened',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('Studio Mac restarted during the delivery')).toBeVisible()
+    await expect(canvas.getByText(/Legan doesn’t know whether the pull request was opened\./)).toBeVisible()
+    const card = await section(canvasElement)
+    await expect(within(card).getByText('Not known')).toBeVisible()
+    await expect(within(card).queryByText('Not opened yet')).toBeNull()
+    await expect(canvas.getByRole('button', { name: 'Deliver again' })).toBeEnabled()
+  },
+}
+
 export const Refused: Story = { ...failed('push_refused', 'GitHub refused the push. Changes must be made through a pull request with signed commits'), name: 'Delivery failed: GitHub refused the branch' }
 
 export const Moved: Story = {

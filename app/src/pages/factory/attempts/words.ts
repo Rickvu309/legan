@@ -32,6 +32,7 @@ export function gist(attempt: WorkAttempt): string {
     const reason = reasonOf(attempt)
     return reason && (/[!?…]$/.test(reason) ? reason : `${reason}.`)
   }
+  if (attempt.state === 'stopped' && attempt.reason === 'factory_off') return 'The software factory was turned off.'
   if (!attempt.evidence) return ''
   const checks = checkRows(attempt)
   const open = checks.flatMap(({ name, status }) => status === 'passed' ? [] : [`${name} ${NOT_PASSED[status]}`])

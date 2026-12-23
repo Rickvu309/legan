@@ -1,0 +1,93 @@
+---
+title: Software factory
+description: Go from what your software should do to an open pull request, with an agent building on your own computer and you deciding.
+icon: automations
+---
+
+The software factory takes a piece of software work from an idea to a pull request. You write down what it should do and how it will be built. An agent builds it on your own computer. You check the result and decide. Every step names the exact text it came from.
+
+## Turn it on
+
+<Steps>
+<Step title="Open Settings">
+Open **Settings**, then **Software factory**.
+</Step>
+<Step title="Turn on the switch">
+Turn on **Enable the software factory**. Every project now has the tabs **Requirements**, **Blueprints** and **Work orders**.
+</Step>
+</Steps>
+
+Turning it off hides the tabs again. Nothing you wrote is deleted.
+
+## The pieces
+
+| Piece | What it says | Its key |
+| --- | --- | --- |
+| **Requirement** | What the software should do, and how you will know it works | `REQ-1` |
+| **Blueprint** | How one or more requirements will be built. You approve it before work starts | `BP-1` |
+| **Work order** | One piece of a blueprint that an agent can build and you can check | `WO-1` |
+| **Attempt** | One build of a work order, with its files, checks and your review | Attempt 1 |
+
+They live in a project, in their own tabs next to **Issues**.
+
+```text
+ Requirement ──▶ Blueprint ──▶ Work order ──▶ Attempt ──▶ Pull request
+ you write       you approve   you mark       an agent     you deliver
+                               ready          builds, you
+                                              review
+```
+
+## From start to finish
+
+<Steps>
+<Step title="Write a requirement">
+Say what the software should do, and list what a person can check when it's built. See [Write a requirement](/software-factory/write-a-requirement).
+</Step>
+<Step title="Approve a blueprint">
+Say how it will be built, then select **Approve**. That keeps one exact revision. See [Write and approve a blueprint](/software-factory/write-a-blueprint).
+</Step>
+<Step title="Make a work order">
+Cut out one piece the agent can build. See [Make a work order](/software-factory/make-a-work-order).
+</Step>
+<Step title="Build it">
+Select **Build**. The agent works in its own copy of your repository, on a computer you chose. See [Build a work order](/software-factory/build-a-work-order).
+</Step>
+<Step title="Review it">
+Read the changes and the checks. Accept the work, or ask for changes and build again. See [Review and accept](/software-factory/review-and-accept).
+</Step>
+<Step title="Deliver it">
+Select **Deliver** to open a pull request on GitHub. See [Deliver the pull request](/software-factory/deliver-a-pull-request).
+</Step>
+</Steps>
+
+## Revisions keep the past in place
+
+Approving a blueprint freezes its text and its requirements as a numbered revision. A work order is built from that revision. When you edit a requirement or a blueprint later, the page says **Edited since revision 1**, and work orders keep using the approved text until you approve again.
+
+## Finished, accepted and delivered
+
+These are three different things, and Legan never mixes them up.
+
+| Legan says | It means |
+| --- | --- |
+| **Ready for review** | The agent finished. Nobody has checked the work yet |
+| **Accepted, not delivered** | You accepted the work. It's still only on your computer |
+| **Delivered** | The pull request is open on GitHub |
+
+Delivered doesn't mean merged. Legan never merges a pull request and never deploys anything.
+
+## What you need
+
+- A Mac or a Linux computer with [the runner](/your-computer/install). Windows computers write documents, but they can't build work orders.
+- Claude Code or Codex, signed in on that computer with your own plan.
+- A Git repository on that computer. To deliver, it has to be on GitHub.
+
+[Get a computer ready](/software-factory/get-a-computer-ready) takes you through it once.
+
+## See also
+
+<Cards>
+<Card title="Write a requirement" href="/software-factory/write-a-requirement" icon="docRow">Start here.</Card>
+<Card title="Get a computer ready" href="/software-factory/get-a-computer-ready" icon="computer">Add a repository, its checks and an account.</Card>
+<Card title="What a build can do" href="/software-factory/what-a-build-can-do" icon="shield">What an agent can reach on your computer.</Card>
+</Cards>

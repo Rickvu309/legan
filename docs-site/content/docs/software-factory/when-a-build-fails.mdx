@@ -1,0 +1,83 @@
+---
+title: When a build fails
+description: Find the message on your work order, what it means, and the one thing to do next.
+icon: alertCircle
+---
+
+When a build can't start or doesn't finish, the work order says why and names the computer or the account. Find the message below. A failed build changes nothing in your own files, and **Build again** starts a new attempt.
+
+If the runner itself is the problem, see [Troubleshooting](/your-computer/troubleshooting).
+
+## The computer
+
+| What it says | What to do |
+| --- | --- |
+| Lost contact with the computer | Check that it's on and online. If it comes back, a running build goes on by itself |
+| It's offline | Turn it on and check its connection |
+| It's paused, so it takes no new work | Open its page in **Settings**, **Computers**, and turn on **Take new work** |
+| It was removed from Legan | Choose another computer, or add it again |
+| It runs Windows | Choose a Mac or a Linux computer |
+| It has an older Legan that can't build yet | Wait. It updates by itself when it isn't working. Or run the command from **Add computer** again |
+| It can't start its sandbox, and Legan never runs Codex without one | Follow the steps on its page in **Settings**, **Computers**, or build with Claude Code |
+
+## The repository
+
+| What it says | What to do |
+| --- | --- |
+| The computer doesn't have the repository added | Run `~/.legan/bin/legan repo add .` in its folder on that computer |
+| It isn't a repository Legan can build | Read the reason on the page. Legan can't build repositories with submodules or Git LFS, or partial clones |
+| The repository can't be used | Run `~/.legan/bin/legan repo list` on that computer to see why |
+| Legan couldn't get the latest version of the branch | Check that `git fetch` works in the folder without asking for a password |
+
+## The account
+
+| What it says | What to do |
+| --- | --- |
+| Claude Code is signed out, or its sign-in has expired | Run `~/.legan/bin/legan account login claude` on that computer, or `codex` for Codex |
+| A different person signed in | If that's you, select **Connect again** |
+| It isn't connected to Legan | Select **Connect account** |
+| It isn't installed, or it's too old to build | Run the command the page shows, on that computer |
+
+## With an account on another computer
+
+| What it says | What to do |
+| --- | --- |
+| The proxy is off | Run `~/.legan/bin/legan proxy on` on the computer with the account |
+| One computer couldn't reach the other over Tailscale | Check that both are on and signed in to Tailscale. `tailscale status` shows it |
+| The connection between them broke | Check that both are online, then build again |
+| The one-time permission was used or ran out | Build again. Legan makes a new one each time |
+| They have different versions of Legan | Update the older one, then build again |
+| It's running another build with this account | Wait for it to finish |
+| The repository is too large to send | Build on the computer with the account, or connect an account on the one with the code |
+
+## The work itself
+
+| What it says | What to do |
+| --- | --- |
+| The agent finished without changing a file | Say more clearly in the work order what should change |
+| The build ran out of time | Split the work order into smaller ones |
+| The changes didn't apply | Build again. Your files are untouched |
+
+## A check didn't pass
+
+That isn't a failed build. The work is saved and ready for you to review.
+
+<Accordion title="A check failed, but it passes when I run it myself">
+Checks run in a clean copy, without the internet and without your secrets. Open the log in the review. If the check needs the internet, the review shows the exact command that allows it. If a tool wasn't found, open its folder with `--tools`. See [Get a computer ready](/software-factory/get-a-computer-ready#checks-that-need-the-internet).
+</Accordion>
+
+<Accordion title="Every check says Not run">
+The computer can't start its sandbox. Run `~/.legan/bin/legan status` on it and follow what it prints. See [Set up the safety sandbox](/software-factory/get-a-computer-ready#set-up-the-safety-sandbox).
+</Accordion>
+
+<Accordion title="A check timed out">
+Each check may take 15 minutes. Give Legan a shorter one, such as the tests for the part you are changing.
+</Accordion>
+
+## See also
+
+<Cards>
+<Card title="Get a computer ready" href="/software-factory/get-a-computer-ready" icon="computer">Repositories, the sandbox and accounts.</Card>
+<Card title="Deliver the pull request" href="/software-factory/deliver-a-pull-request#when-it-doesnt-work" icon="link">When delivery fails.</Card>
+<Card title="Troubleshooting" href="/your-computer/troubleshooting" icon="alertCircle">When the runner or the computer is the problem.</Card>
+</Cards>

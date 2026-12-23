@@ -1,4 +1,5 @@
 import type { Block, CheckStatus, Criterion, CriterionVerdict, ReviewGap, WorkCheck } from '../../../../shared/index.ts'
+import { quiet, quietMarkdown } from './githubText.ts'
 
 export type TracedRevision = { key: string; revision: number; title: string }
 
@@ -17,7 +18,6 @@ export type PullRequestFacts = {
 const MAX_BODY = 60_000
 const MAX_TITLE = 200
 const MAX_LINE = 300
-const JOINER = '\u2060'
 
 const VERDICT: Record<CriterionVerdict['verdict'], string> = { met: 'Met', unmet: 'Not met', unclear: 'Unclear' }
 const CHECK: Record<CheckStatus, string> = { passed: 'Passed', failed: 'Failed', timed_out: 'Timed out', not_run: 'Not run' }
@@ -27,13 +27,8 @@ const cut = (text: string, max: number): string => {
   return letters.length > max ? `${letters.slice(0, max - 1).join('')}…` : text
 }
 
-const inert = (text: string): string => text.replace(/@(?=[A-Za-z0-9])/g, `@${JOINER}`).replace(/#(?=\d)/g, `#${JOINER}`).replace(/\bGH-(?=\d)/gi, match => `${match}${JOINER}`)
-
-const outsideCode = (markdown: string, change: (text: string) => string): string =>
-  markdown.split(/((?<![\\`])(`+)(?!`)[\s\S]*?(?<!`)\2(?!`))/).filter((_, i) => i % 3 !== 2).map((part, i) => (i % 2 ? part : change(part))).join('')
-
 const plain = (text: string): string =>
-  inert(text.replace(/[\\`*_{}[\]<>|~!]/g, '\\$&').replace(/^([^\S\n]*)([#+=-])/gm, '$1\\$2').replace(/^([^\S\n]*\d+)([.)])/gm, '$1\\$2'))
+  quiet(text.replace(/[\\`*_{}[\]<>|~!]/g, '\\$&').replace(/^([^\S\n]*)([#+=-])/gm, '$1\\$2').replace(/^([^\S\n]*\d+)([.)])/gm, '$1\\$2'))
 
 const line = (text: string): string => plain(cut(text.replace(/\s+/g, ' ').trim(), MAX_LINE))
 
@@ -62,7 +57,7 @@ export const publicBlocks = (body: readonly Block[]): Block[] => body.filter(blo
 
 export function pullRequestTitle(order: { key: string; title: string }): string {
   const title = `${order.key} ${order.title.replace(/\s+/g, ' ').trim()}`
-  return inert(cut(title, MAX_TITLE))
+  return quiet(cut(title, MAX_TITLE))
 }
 
 export function pullRequestBody(facts: PullRequestFacts): string {
@@ -83,7 +78,7 @@ export function pullRequestBody(facts: PullRequestFacts): string {
     '## Checks',
     checks.length ? checks.map(({ name, status }) => `- ${line(name)}: **${CHECK[status]}**`).join('\n') : 'No check is set up for this repository.',
   ].join('\n\n')
-  const asked = outsideCode(order.asked.trim(), inert)
+  const asked = quietMarkdown(order.asked.trim())
   const scope = order.outOfScope.trim() && `**Out of scope:** ${plain(order.outOfScope.trim())}`
   const request = [asked, scope].filter(Boolean).join('\n\n')
   const room = MAX_BODY - evidence.length

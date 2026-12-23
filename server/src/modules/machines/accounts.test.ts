@@ -28,6 +28,7 @@ async function setup(t: TestContext) {
     start(platform, use) {
       handle = use(machines)
       records = use(workspace)
+      handle.workSwitch(async () => null)
       platform.outbox.on('machines.account.ended', async message => void ended.push(message.payload))
       return {}
     },
