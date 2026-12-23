@@ -22,7 +22,7 @@ import { extrasKey, extrasOf, keepExtras } from './keptExtras.ts'
 import { putBackOnce, storedDraft } from './putBackOnce.ts'
 import { fileGone } from './sentFiles.ts'
 import { flushOpenEdits } from '../workspace/documents/index.ts'
-import { arrived, forgetReply, haltReply, keepStops, keptReplies, keptStops, replyDraftKey, replyInFlight, scriptedRuns, sendReply, unhaltReply } from './replies.ts'
+import { arrived, forgetReply, haltReply, keepStops, keptReplies, keptStops, replyDraftKey, replyInFlight, scriptedRuns, sendReply, stillStopped, unhaltReply } from './replies.ts'
 import { saveDraft } from './drafts.ts'
 import { both, landAll, newTrip, readByRun, runAfter, saveAll } from './saveBeforeRun.ts'
 import type { SaveDocument, Trip } from './saveBeforeRun.ts'
@@ -535,8 +535,9 @@ function tendStops(): void {
     const runOf = (stop: string) => session?.runs.find(run => run.requestId === stop || run.id === session.activities.find(a => a.requestId === stop)?.runId)
     const come = stops.filter(runOf)
     if (!come.length) continue
+    const wanted = come.filter(stop => stillStopped(id, stop))
     keepStops(id, stops.filter(stop => !come.includes(stop)))
-    for (const run of come.map(runOf)) {
+    for (const run of wanted.map(runOf)) {
       if (isLive(run) && run!.state !== 'stopping') void send(id, () => hostedRuns()!.stop(run!.id), stopFailure).catch(() => {})
     }
   }

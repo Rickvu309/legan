@@ -6,7 +6,10 @@ import { demoComputer } from '../../../lib/agent/computer.ts'
 import { api } from '../../../lib/remote/index.ts'
 import { followUp, scriptFiles, scriptSaves } from '../sessions.ts'
 import { scriptLocks } from '../sendLock.ts'
-import { scriptRuns } from '../replies.ts'
+import { replyDraftKey, scriptRuns } from '../replies.ts'
+import { saveDraft } from '../drafts.ts'
+import { keepExtras } from '../keptExtras.ts'
+import { putBackFiles } from '../keptUploads.ts'
 import { forgetProgress } from '../keptUploads.ts'
 import { page, pageParameters } from '../../StoryPage.tsx'
 
@@ -28,21 +31,21 @@ const now = () => new Date().toISOString()
 
 let server: { starts: Input[]; stops: string[]; answer: () => Promise<unknown>; saves: (() => void)[]; uploads: (() => void)[]; refusing: boolean }
 
-function openChat() {
+function openChat(issue: string | null = null) {
   update(s => ({
     session: { ...s.session, signedIn: true },
     computer: { ...demoComputer(), ...s.computer, status: 'online' as const },
     documents: [{ id: DOC, title: 'Stock note', team: null, owner: s.session.me, body: [{ id: 'b1', type: 'p', text: 'Shelf seven.' }] } as unknown as Doc, ...s.documents],
     agentSessions: [{
-      id: ID, issue: null, document: DOC, documents: [DOC], project: null, title: 'Count the weekly stock', creator: s.session.me, createdAt: now(), seenAt: now(), agent: 'claude', sessionId: ID, plan: null,
+      id: ID, issue, document: DOC, documents: [DOC], project: null, title: 'Count the weekly stock', creator: s.session.me, createdAt: now(), seenAt: now(), agent: 'claude', sessionId: ID, plan: null,
       runs: [{ id: ID + '-r1', state: 'done', startedAt: now(), endedAt: now(), agent: 'claude', model: 'sonnet' }],
       activities: [{ id: ID + '-ask', runId: ID + '-r1', at: now(), type: 'prompt', body: 'Count the weekly stock.' }, { id: ID + '-end', runId: ID + '-r1', at: now(), type: 'response', body: 'Shelf seven is empty.' }],
     } satisfies AgentSession, ...s.agentSessions],
   }))
 }
 
-const replyStory = (name: string, play: Story['play']): Story => ({
-  ...page('/workbench', { setup: () => { openChat(); return '/workbench/' + ID } }),
+const replyStory = (name: string, play: Story['play'], to = '/workbench/' + ID): Story => ({
+  ...page('/workbench', { setup: () => { openChat(to.startsWith('/issue/') ? to.slice(7) : null); return to } }),
   name,
   beforeEach: () => {
     server = { starts: [], stops: [], answer: async () => ({ id: ID + '-r2', state: 'queued' }), saves: [], uploads: [], refusing: false }
@@ -255,3 +258,58 @@ export const UnsentReplyFailedTwins = replyStory('Unsent reply with two failed f
   await waitFor(() => expect([...chips(canvasElement)].filter(el => el.textContent.includes('twin.csv'))).toHaveLength(2))
   await expect([...chips(canvasElement)].filter(el => el.textContent.includes('twin.csv') && el.textContent.includes('The file is empty.'))).toHaveLength(1)
 })
+
+export const UnsentReplyAgainFromOtherTab = replyStory('Unsent reply stopped here and sent again from another tab keeps running', async ({ canvasElement }) => {
+  let drop = () => {}
+  server.answer = () => new Promise((_, reject) => { drop = () => reject(Object.assign(new Error('Legan can’t be reached.'), { network: true })) })
+  await sendWaiting(canvasElement)
+  server.saves[0]!()
+  await waitFor(() => expect(server.starts).toHaveLength(1))
+  await userEvent.click(chat(canvasElement).getByRole('button', { name: 'Stop responding' }))
+  const { requestId } = server.starts[0]!
+  const stored = (stops: string[]) => localStorage.setItem('legan.drafts.story', JSON.stringify({ composerDrafts: stops.length ? { [`session:${ID}:stop:unsent`]: JSON.stringify(stops) } : {} }))
+  try {
+    stored([requestId])
+    drop()
+    await within(canvasElement).findByText('Legan may already have this. If so, it’s stopped as soon as it shows up.')
+    await new Promise(resolve => setTimeout(resolve, 700))
+    stored([])
+    update(s => ({ agentSessions: s.agentSessions.map(x => (x.id === ID ? { ...x, runs: [...x.runs, { id: ID + '-r2', requestId, state: 'running' as const, startedAt: now(), agent: 'claude' as const }] } : x)) }))
+    await waitFor(() => expect(within(canvasElement).queryByText(/Legan may already have this/)).toBeNull())
+    await expect(server.stops).toEqual([])
+  } finally {
+    localStorage.removeItem('legan.drafts.story')
+  }
+})
+
+const keepReply = () => {
+  const draft = replyDraftKey(ID)
+  saveDraft(draft, ASK)
+  keepExtras(draft, { sources: [DOC], quote: { label: 'Shelves', text: 'Shelf seven.' } })
+  putBackFiles(draft, [{ fileId: 'file-stock.csv', name: 'stock.csv', size: 4, text: 'ok', lineCount: 1, truncated: false }])
+}
+const itemBox = async (canvasElement: HTMLElement) => waitFor(() => {
+  const found = [...canvasElement.querySelectorAll<HTMLTextAreaElement>('.ses-reply-box textarea')].find(el => el.value === ASK)
+  if (!found) throw new Error('no reply box holds the text')
+  return found
+})
+
+export const UnsentReplyOnItemStill = replyStory('Unsent reply on the work item shows what is kept with it, still', async ({ canvasElement }) => {
+  await within(canvasElement).findAllByText('Shelf seven is empty.')
+  keepReply()
+  ;(await itemBox(canvasElement)).scrollIntoView({ block: 'center' })
+}, '/issue/ADV-1')
+
+export const UnsentReplyOnItem = replyStory('Unsent reply sent from the work item takes its file, source and quote along', async ({ canvasElement }) => {
+  await within(canvasElement).findAllByText('Shelf seven is empty.')
+  keepReply()
+  const field = await itemBox(canvasElement)
+  const reply = within(field.closest<HTMLElement>('.ses-reply-box')!)
+  for (const name of ['stock.csv', 'Stock note', 'Shelves']) await waitFor(() => expect(reply.getByText(name)).toBeVisible())
+  await userEvent.click(reply.getByRole('button', { name: 'Reply' }))
+  await waitFor(() => expect(server.saves.length).toBeGreaterThan(0))
+  server.saves.forEach(save => save())
+  await waitFor(() => expect(server.starts).toHaveLength(1))
+  await expect(server.starts[0]).toMatchObject({ files: [{ fileId: 'file-stock.csv' }], message: '> **Shelves**\n> Shelf seven.\n\n' + ASK })
+  await waitFor(() => expect(reply.queryByText('stock.csv')).toBeNull())
+}, '/issue/ADV-1')

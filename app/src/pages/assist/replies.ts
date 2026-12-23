@@ -9,6 +9,7 @@ import type { AppState } from '../../lib/store.ts'
 import { elsewhereNow } from './pendingWork.ts'
 import { holdWhileSending } from './sendLock.ts'
 import { extrasOf, keepExtras } from './keptExtras.ts'
+import { storedDraft } from './putBackOnce.ts'
 import { newTrip } from './saveBeforeRun.ts'
 import type { Trip } from './saveBeforeRun.ts'
 
@@ -95,6 +96,32 @@ export function keepStops(id: string, stops: readonly string[]): void {
   if (stops.length || stopsOf(id).length) saveDraft(stopsKey(id), stops.length ? JSON.stringify(stops.slice(-MOST_STOPS)) : '')
 }
 
+const STORED_AFTER_MS = 500
+const unstored = new Set<string>()
+const storedStops = (id: string): string[] | null => {
+  try {
+    return readStops(storedDraft(stopsKey(id)) ?? undefined)
+  } catch {
+    return null
+  }
+}
+
+function addStop(id: string, requestId: string): void {
+  unstored.add(requestId)
+  keepStops(id, [...stopsOf(id), requestId])
+  setTimeout(() => { if (storedStops(id)?.includes(requestId)) unstored.delete(requestId) }, STORED_AFTER_MS)
+}
+
+function forgetStop(id: string, requestId: string): void {
+  const stops = [...new Set([...stopsOf(id), ...(storedStops(id) ?? [])])]
+  if (!stops.includes(requestId)) return
+  unstored.delete(requestId)
+  keepStops(id, stops)
+  keepStops(id, stops.filter(stop => stop !== requestId))
+}
+
+export const stillStopped = (id: string, requestId: string): boolean => unstored.has(requestId) || (storedStops(id)?.includes(requestId) ?? true)
+
 const STOPS = /^session:([^:]+):stop:unsent$/
 export const keptStops = ({ composerDrafts }: Partial<Pick<AppState, 'composerDrafts'>>): [string, string[]][] => Object.entries(composerDrafts ?? {}).flatMap(([key, saved]) => {
   const id = STOPS.exec(key)?.[1]
@@ -110,7 +137,7 @@ function attempt(id: string, { requestId, text, quote = null, with: carried }: A
   const call = calls.get(requestId)
   const reply: Reply = { requestId, text, quote, at: getState().pendingReplies?.[id]?.at ?? new Date().toISOString(), state: 'sending', ...(carried && { with: carried }) }
   const trip = newTrip()
-  keepStops(id, stopsOf(id).filter(stop => stop !== requestId))
+  forgetStop(id, requestId)
   dropQuote(id, quote)
   setReply(id, () => reply)
   keepUnsent(id, reply)
@@ -126,7 +153,7 @@ function attempt(id: string, { requestId, text, quote = null, with: carried }: A
     (error: Failure): Outcome => {
       const stopped = trip.cancelled || getState().pendingReplies?.[id]?.state === 'stopping'
       const unsure = stopped && trip.left && (!error?.status || error.status >= 500)
-      if (unsure) keepStops(id, [...stopsOf(id), requestId])
+      if (unsure) addStop(id, requestId)
       const reason = unsure ? 'unsure' : stopped ? 'stopped' : offline() || error?.network ? 'offline' : 'problem'
       const note = !stopped && (error?.code === 'document_unsaved' || error?.code === 'file_not_found') ? error.message : null
       mine(p => ({ ...p, state: 'failed', reason, note }))
