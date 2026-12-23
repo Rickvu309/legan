@@ -11,6 +11,7 @@ import type { RecordKind } from '../kit/kinds.ts'
 import { openNewRequirement } from '../requirements/NewRequirement.tsx'
 import { Requirements } from '../requirements/Requirements.tsx'
 import { RequirementsAside } from '../requirements/RequirementsAside.tsx'
+import { Settings } from '../settings/Settings.tsx'
 import { openNewWorkOrder } from '../work-orders/NewWorkOrder.tsx'
 import { useNeedsYou } from '../work-orders/useNeedsYou.ts'
 import { WorkOrders } from '../work-orders/WorkOrders.tsx'
@@ -51,4 +52,5 @@ export const MODULES: readonly FactoryModule[] = [
     id: 'work-orders', label: 'Work orders', icon: 'facWorkOrders', key: 'g w', group: 'work', Page: WorkOrders, useCount: useNeedsYou, countLabel: 'need you',
     create: { label: 'New work order', shortcut: 'n w', run: project => openNewWorkOrder({ project }) },
   },
+  { id: 'settings', label: 'Settings', icon: 'railSettings', key: 'g s', group: 'setup', Page: Settings },
 ]
