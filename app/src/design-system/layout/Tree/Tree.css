@@ -20,6 +20,7 @@
 
 .tree-trail { position: relative; display: inline-flex; flex: none; align-items: center; gap: var(--space-1-5); margin-right: 9px; }
 .tree-count { display: inline-flex; align-items: center; gap: 3px; color: var(--muted); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; }
+.tree-count::after { content: attr(data-count); }
 .tree-row.is-current .tree-count { display: inline-flex; align-items: center; gap: 3px; color: var(--heading); }
 .tree-unread { width: 6px; height: 6px; border-radius: 50%; background: var(--accent-dot); }
 .tree-row:not(.tree-section).has-trail .tree-link { padding-right: var(--space-0-5); }
@@ -35,7 +36,7 @@
 .tree-empty { height: var(--control-md); padding: 0 9px 0 calc(var(--space-2) + var(--tree-lead)); display: flex; align-items: center; font-size: var(--text-sm); color: var(--caption); }
 
 .tree-rename { display: flex; flex: 1; min-width: 0; border-radius: 1px; color: var(--heading); background: var(--raised); box-shadow: 0 0 0 3px var(--raised), 0 0 0 4px var(--accent); }
-.tree-rename:has([aria-invalid=true]) { box-shadow: 0 0 0 3px var(--raised), 0 0 0 4px var(--error); }
+.tree-rename[data-refused] { box-shadow: 0 0 0 3px var(--raised), 0 0 0 4px var(--error); }
 .tree-rename > input { flex: 1; width: 100%; height: 20px; line-height: 1.4; }
 .tree-rename > input::placeholder { color: var(--caption); }
 

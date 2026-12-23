@@ -89,7 +89,8 @@ export function SidePane({ id, title, onClose, actions, children, initial = WIDT
 
   useLayoutEffect(() => {
     const node = pane.current!, around = row.current!
-    return () => { if (node.contains(document.activeElement)) giveBack(opener.current, around) }
+    around.setAttribute('data-side-pane-row', '')
+    return () => { around.removeAttribute('data-side-pane-row'); if (node.contains(document.activeElement)) giveBack(opener.current, around) }
   }, [])
 
   useLayoutEffect(() => {

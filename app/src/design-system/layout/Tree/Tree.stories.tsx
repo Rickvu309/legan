@@ -113,6 +113,7 @@ export const Playground: Story = {}
 
 const rowNamed = (root: HTMLElement, name: string | RegExp) => within(root).getByRole('treeitem', { name })
 const order = (root: HTMLElement) => within(root).getAllByRole('treeitem').map(row => row.getAttribute('aria-level') + ' ' + row.dataset['row'])
+const countIn = (row: HTMLElement) => row.querySelector<HTMLElement>('.tree-count, .count')!
 const ghost = () => document.querySelector('.tree-ghost')
 const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
 
@@ -305,10 +306,10 @@ export const WithSidebarItems: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const item = c.getByRole('button', { name: 'Invoices 3 suggestions' }), row = rowNamed(canvasElement, 'Invoices, 3 suggestions')
-    const at = (el: HTMLElement, text: string) => { const r = within(el).getByText(text).getBoundingClientRect(), box = el.getBoundingClientRect(); return [r.left - box.left, r.top - box.top].map(Math.round) }
+    const at = (el: HTMLElement, part: HTMLElement) => { const r = part.getBoundingClientRect(), box = el.getBoundingClientRect(); return [r.left - box.left, r.top - box.top].map(Math.round) }
     await expect(row.getBoundingClientRect().height).toBe(item.getBoundingClientRect().height)
-    await expect(at(row, 'Invoices')).toEqual(at(item, 'Invoices'))
-    await expect(at(row, '3')).toEqual(at(item, '3'))
+    await expect(at(row, within(row).getByText('Invoices'))).toEqual(at(item, within(item).getByText('Invoices')))
+    await expect(at(row, countIn(row))).toEqual(at(item, countIn(item)))
   },
 }
 
@@ -341,7 +342,7 @@ export const Counts: Story = {
     await expect(row).toHaveFocus()
     await waitFor(() => expect(screen.getByRole('tooltip')).toBeVisible())
     await expect(screen.getByRole('tooltip')).toHaveTextContent('3 suggestions, 2 comments')
-    await expect(within(row).getByText('3')).toBeVisible()
+    await expect(countIn(row)).toBeVisible()
   },
 }
 
