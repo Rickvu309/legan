@@ -1,6 +1,7 @@
 import type { Block, Blueprint, Requirement, SpecRevision, SpecRevisionContent, WorkAttempt, WorkCheck, WorkOrder, WorkReview } from '../../../../shared/index.ts'
 import { demoOrders } from './demoOrders.ts'
 import { comments, inTree, newBlueprints, newRequirements, suggestions } from './demoSpecs.ts'
+import { tests } from './demoTests.ts'
 import { markOf } from './kit/spec.ts'
 
 const PROJECT = 'invoices'
@@ -91,28 +92,32 @@ const firstReview: WorkReview = {
 
 const more = demoOrders()
 
-export const data = () => ({
-  ...more,
-  workOrders: [reminders, order(2, 'Let finance turn reminders off for one client'), ...more.workOrders],
-  workAttempts: [firstAttempt, ...more.workAttempts],
-  workReviews: [firstReview, ...more.workReviews],
-  requirements: [...inTree([
-    requirement(1, REMIND, [6, 9], { revision: 2, revisionMark: markOf(REMIND) }),
-    requirement(2, LATE_NOW, [7, 12], { revision: 1, revisionMark: markOf(LATE) }),
-    requirement(3, EXPORT, [12, 12]),
-  ]), ...newRequirements()],
-  blueprints: [...inTree([
-    blueprint(1, JOB, 2, [{ id: 'rqm-1', revision: 2 }], 9),
-    blueprint(2, REPORT, 1, [{ id: 'rqm-2', revision: 1 }], 10),
-  ]), ...newBlueprints()],
-  factoryComments: comments(),
-  factorySuggestions: suggestions(),
-  factoryRevisions: [
-    revision('requirement', { id: 'rqm-1', key: 'REQ-1' }, 1, { ...REMIND_FIRST, requirements: [] }, markOf(REMIND_FIRST), 8),
-    revision('requirement', { id: 'rqm-1', key: 'REQ-1' }, 2, { ...REMIND, requirements: [] }, markOf(REMIND), 9),
-    revision('requirement', { id: 'rqm-2', key: 'REQ-2' }, 1, { ...LATE, requirements: [] }, markOf(LATE), 10),
-    revision('blueprint', { id: 'bpr-1', key: 'BP-1' }, 1, { ...JOB, criteria: [], requirements: [{ id: 'rqm-1', revision: 1 }] }, 'before', 8),
-    revision('blueprint', { id: 'bpr-1', key: 'BP-1' }, 2, { ...JOB, criteria: [], requirements: [{ id: 'rqm-1', revision: 2 }] }, markOf(JOB), 9),
-    revision('blueprint', { id: 'bpr-2', key: 'BP-2' }, 1, { ...REPORT, criteria: [], requirements: [{ id: 'rqm-2', revision: 1 }] }, markOf(REPORT), 10),
-  ],
-})
+export const data = () => {
+  const tested = tests()
+  return {
+    ...more,
+    ...tested,
+    workOrders: [reminders, order(2, 'Let finance turn reminders off for one client'), ...more.workOrders, ...tested.workOrders],
+    workAttempts: [firstAttempt, ...more.workAttempts],
+    workReviews: [firstReview, ...more.workReviews],
+    requirements: [...inTree([
+      requirement(1, REMIND, [6, 9], { revision: 2, revisionMark: markOf(REMIND) }),
+      requirement(2, LATE_NOW, [7, 12], { revision: 1, revisionMark: markOf(LATE) }),
+      requirement(3, EXPORT, [12, 12]),
+    ]), ...newRequirements()],
+    blueprints: [...inTree([
+      blueprint(1, JOB, 2, [{ id: 'rqm-1', revision: 2 }], 9),
+      blueprint(2, REPORT, 1, [{ id: 'rqm-2', revision: 1 }], 10),
+    ]), ...newBlueprints()],
+    factoryComments: comments(),
+    factorySuggestions: suggestions(),
+    factoryRevisions: [
+      revision('requirement', { id: 'rqm-1', key: 'REQ-1' }, 1, { ...REMIND_FIRST, requirements: [] }, markOf(REMIND_FIRST), 8),
+      revision('requirement', { id: 'rqm-1', key: 'REQ-1' }, 2, { ...REMIND, requirements: [] }, markOf(REMIND), 9),
+      revision('requirement', { id: 'rqm-2', key: 'REQ-2' }, 1, { ...LATE, requirements: [] }, markOf(LATE), 10),
+      revision('blueprint', { id: 'bpr-1', key: 'BP-1' }, 1, { ...JOB, criteria: [], requirements: [{ id: 'rqm-1', revision: 1 }] }, 'before', 8),
+      revision('blueprint', { id: 'bpr-1', key: 'BP-1' }, 2, { ...JOB, criteria: [], requirements: [{ id: 'rqm-1', revision: 2 }] }, markOf(JOB), 9),
+      revision('blueprint', { id: 'bpr-2', key: 'BP-2' }, 1, { ...REPORT, criteria: [], requirements: [{ id: 'rqm-2', revision: 1 }] }, markOf(REPORT), 10),
+    ],
+  }
+}

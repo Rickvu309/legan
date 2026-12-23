@@ -1,13 +1,19 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AgentChat, AgentSession, Blueprint, FactorySuggestion, Requirement, TestRun, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
+import type { AgentChat, AgentSession, Blueprint, FactorySuggestion, Requirement, TestResult, TestRun, TestStatus, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
 import { data } from '../demo.ts'
 import { buildingNow, leftOff, needsYou, starters, summary, tracks, waitingIn, type HomeFacts } from './home.ts'
 
-const demo = data()
+const all = data()
+const only = <T extends { key: string }>(list: readonly T[], ...keys: string[]): T[] => keys.map(key => list.find(one => one.key === key)!)
+const demo = {
+  ...all,
+  requirements: only(all.requirements, 'REQ-1', 'REQ-2', 'REQ-3'), blueprints: only(all.blueprints, 'BP-1', 'BP-2'),
+  workOrders: only(all.workOrders, 'WO-1', 'WO-2'), workAttempts: all.workAttempts.filter(one => one.order === 'wor-1'),
+}
 const facts = (changes: Partial<HomeFacts> = {}): HomeFacts => ({
   project: 'invoices', requirements: demo.requirements, blueprints: demo.blueprints, orders: demo.workOrders, attempts: demo.workAttempts, deliveries: [], revisions: demo.factoryRevisions,
-  proposals: [], suggestions: [], testRuns: [], sessions: [], chats: [], documents: [], ...changes,
+  proposals: [], suggestions: [], testRuns: [], testResults: [], sessions: [], chats: [], documents: [], ...changes,
 })
 const order = demo.workOrders[1]!
 
@@ -29,11 +35,13 @@ test('open suggestions count once per record, and suggested records lead to thei
   assert.deepEqual(rows.map(row => [row.to, row.step]), [['/requirement/REQ-1', 'Look at 1 suggestion'], ['/factory/invoices/requirements', 'Accept or reject']])
 })
 
-test('only the newest result of a test case counts as failed', () => {
-  const result = (status: 'passed' | 'failed') => ({ case: 'c', title: 'Reminder', status, note: '', files: [], workOrder: null, by: null, at: null })
-  const run = (n: number, status: 'passed' | 'failed'): TestRun => ({ id: `t${n}`, key: `TR-${n}`, project: 'invoices', title: `Run ${n}`, body: [], createdAt: `2027-01-0${n}T00:00:00Z`, results: [result(status)], attempt: null, completedAt: null })
-  assert.deepEqual(needsYou(facts({ orders: [], blueprints: [], testRuns: [run(1, 'failed'), run(2, 'passed')] })), [])
-  assert.deepEqual(needsYou(facts({ orders: [], blueprints: [], testRuns: [run(1, 'passed'), run(2, 'failed')] })).map(one => [one.key, one.step]), [['TR-2', 'Look at 1 failed test']])
+test('only the newest result of a test case counts as failed, and one with a fix doesn’t', () => {
+  const run = (n: number): TestRun => ({ id: `t${n}`, key: `TR-${n}`, project: 'invoices', title: `Run ${n}`, body: [], createdAt: `2027-01-0${n}T00:00:00Z`, cases: ['c'], attempt: null, completedAt: null })
+  const result = (n: number, status: TestStatus, more: Partial<TestResult> = {}): TestResult => ({ id: `r${n}`, project: 'invoices', run: `t${n}`, case: 'c', status, step: null, note: '', files: [], tested: { title: 'Reminder', preconditions: '', steps: [] }, recordedAt: `2027-01-0${n}T00:00:00Z`, at: `2027-01-0${n}T00:00:00Z`, ...more })
+  const waiting = (...testResults: TestResult[]) => needsYou(facts({ orders: [], blueprints: [], testRuns: [run(1), run(2)], testResults })).map(one => [one.key, one.step])
+  assert.deepEqual(waiting(result(1, 'failed'), result(2, 'passed')), [])
+  assert.deepEqual(waiting(result(1, 'passed'), result(2, 'failed')), [['TR-2', 'Look at 1 failed test']])
+  assert.deepEqual(waiting(result(2, 'failed', { workOrder: 'w1' })), [])
 })
 
 test('a running build names its computer and is not also waiting', () => {

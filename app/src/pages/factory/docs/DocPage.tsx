@@ -163,7 +163,7 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary, note
           <div className="doc-scroll">
             <div ref={column} className="doc-column">
               {reviewing ? <ReviewText review={review} value={content}>{head}</ReviewText> : <>
-                <Title className="doc-title" label={`${name} title`} value={record.title} selected={selectTitle} onChange={title => edits.edit({ title })} />
+                <Title className="doc-title type-title" label={`${name} title`} value={record.title} selected={selectTitle} onChange={title => edits.edit({ title })} />
                 {head}
                 <RecordBody id={id} value={record.body} placeholder={placeholder} controls={setBar} onChange={body => edits.edit({ body })} />
                 {kind === 'requirement' && <Criteria value={record.criteria ?? NONE} onChange={criteria => edits.edit({ criteria } as never)} />}

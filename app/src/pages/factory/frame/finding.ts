@@ -44,7 +44,7 @@ type AnyRecord = DraftOf<DraftCollection>
 function wordsOf(one: AnyRecord, state: AppState, stageWords: StageWords): string {
   if ('stage' in one) return stageWords(one.stage, state.workAttempts?.find(attempt => attempt.id === one.latestAttempt)?.state)
   if ('revisionMark' in one) return specState(one, state.factoryRevisions).words
-  if ('results' in one) return one.completedAt ? 'Completed' : 'In progress'
+  if ('cases' in one) return one.completedAt ? 'Completed' : 'In progress'
   return 'status' in one ? FEEDBACK_WORDS[one.status] : ''
 }
 

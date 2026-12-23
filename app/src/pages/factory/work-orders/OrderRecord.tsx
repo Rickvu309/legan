@@ -75,7 +75,7 @@ export function OrderRecord({ order: saved, open }: { order: WorkOrder; open: nu
   return (
     <div ref={ref} className="wo-record fac-page" data-inline={inline || undefined} data-closed={closed || undefined}>
       <div className="wo-main">
-        <Title label="Work order title" className="wo-title" value={order.title} onChange={title => edits.edit({ title })} />
+        <Title label="Work order title" className="wo-title type-title" value={order.title} onChange={title => edits.edit({ title })} />
         {inline && <>{next}{pull}<OrderFirst {...properties} /></>}
         <div className="wo-callouts">
           <SaveProblem edits={edits} recordKey={key} />

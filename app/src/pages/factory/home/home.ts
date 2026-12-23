@@ -1,9 +1,10 @@
-import type { AgentChat, AgentSession, Blueprint, Doc, FactoryRecordKind, FactorySuggestion, PullRequest, Requirement, RunState, SpecProposal, SpecRevision, TestRun, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
+import type { AgentChat, AgentSession, Blueprint, Doc, FactoryRecordKind, FactorySuggestion, PullRequest, Requirement, RunState, SpecProposal, SpecRevision, TestResult, TestRun, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
 import { sessionMark, sessionState, STATE_LABEL } from '../../../lib/agent/agentSession.ts'
 import { blueprintState, type BlueprintState } from '../blueprints/state.ts'
 import type { ModuleId } from '../frame/paths.ts'
 import type { Visit } from '../frame/recent.ts'
 import { byKey, KINDS, listPath, recordPath } from '../kit/kinds.ts'
+import { lastOf, resultsOf, whenOf } from '../tests/model.ts'
 
 export type HomeFacts = {
   project: string
@@ -16,6 +17,7 @@ export type HomeFacts = {
   proposals: readonly SpecProposal[]
   suggestions: readonly FactorySuggestion[]
   testRuns: readonly TestRun[]
+  testResults: readonly TestResult[]
   sessions: readonly AgentSession[]
   chats: readonly AgentChat[]
   documents: readonly Doc[]
@@ -91,14 +93,15 @@ const waitingProposals = (facts: HomeFacts): HomeRow[] => facts.proposals.filter
   return order && record ? [{ id: one.id, module: 'work-orders', to: `${recordPath('workOrder', order.key)}/review`, title: record.title, key: record.key, mark: { of: 'icon', icon: 'edit' }, step: 'Decide on the change', at: one.at }] : []
 })
 
-function failedTests({ testRuns }: HomeFacts): HomeRow[] {
-  const runs = testRuns.toSorted((a, b) => changedAt(b).localeCompare(changedAt(a)))
-  const seen = new Set<string>()
-  return runs.flatMap((run): HomeRow[] => {
-    const settled = run.results.filter(one => one.status !== 'untested' && !seen.has(one.case))
-    settled.forEach(one => seen.add(one.case))
-    const failed = settled.filter(one => one.status === 'failed' && !one.workOrder).length
-    return failed ? [{ id: run.id, module: 'tests', to: recordPath('testRun', run.key), title: run.title, key: run.key, mark: { of: 'session', status: 'failed' }, step: `Look at ${many(failed, 'failed test', 'failed tests')}`, at: changedAt(run) }] : []
+function failedTests({ testRuns, testResults }: HomeFacts): HomeRow[] {
+  const results = resultsOf(testResults)
+  const failed = [...new Set(testResults.map(one => one.case))].flatMap(id => {
+    const last = lastOf(results, id)
+    return last?.status === 'failed' && !last.workOrder ? [last] : []
+  })
+  return testRuns.flatMap((run): HomeRow[] => {
+    const here = failed.filter(one => one.run === run.id)
+    return here.length ? [{ id: run.id, module: 'tests', to: recordPath('testRun', run.key), title: run.title, key: run.key, mark: { of: 'session', status: 'failed' }, step: `Look at ${many(here.length, 'failed test', 'failed tests')}`, at: here.map(whenOf).toSorted().at(-1)! }] : []
   })
 }
 
