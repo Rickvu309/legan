@@ -17,3 +17,9 @@
 @media (max-width: 480px) {
   .ft-ready .setlist-control { flex-direction: column; align-items: flex-end; gap: var(--space-1); }
 }
+.ft-how .dialog-body { display: flex; flex-direction: column; gap: var(--space-3); }
+.ft-how .dialog-body > p { line-height: 20px; }
+.ft-how pre, .ft-how code { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (pointer: coarse) {
+  .ft-ready .setlist-control > .btn { min-height: var(--control-touch); }
+}
