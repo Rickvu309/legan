@@ -72,6 +72,7 @@ type LiveDeck = { doc: Doc; deck: PaintedDeck; session: Pick<AgentSession, 'id' 
 
 type Props = {
   id: string | null | undefined
+  controls?: ComponentProps<typeof Editor>['controls']
   view?: string | undefined
   onViewChange?: ((view: string) => void) | undefined
   history?: boolean | undefined
@@ -656,7 +657,7 @@ export function DocumentSurface(props: Props) {
   return <Surface key={shown.current.key} {...props} />
 }
 
-function Surface({ id, view: asked, onViewChange, history = false, onHistoryChange, mode = 'edit', ask = true, onAskLegan, onAskAbout, onOpenPage, onComparing, newDocument, home, onPrint, stopInReply = false, liveDeck = null, ref, children = ArrangeSurface }: Props) {
+function Surface({ id, view: asked, onViewChange, history = false, onHistoryChange, mode = 'edit', ask = true, onAskLegan, onAskAbout, onOpenPage, onComparing, newDocument, home, controls: formatControls, onPrint, stopInReply = false, liveDeck = null, ref, children = ArrangeSurface }: Props) {
   const stored = useStore(s => (id ? s.documents.find(d => d.id === id) : undefined))
   const doc = stored ?? liveDeck?.doc
   const painting = usePaintedDeck(doc, liveDeck?.deck)
@@ -921,7 +922,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
             {template && <TemplateFields doc={doc!} template={template} readOnly={readOnly} flagged={flagged} />}
             <div className="ws-doc-body" ref={first} onPointerDownCapture={() => restoreAfter('press', id, pressed)} onFocusCapture={() => restoreAfter('focus', id, pressed)}>
               <Editor key={(doc?.restoredAt || 0) + (review.shows ? ':kept' : '')} initial={(review.shows as Block[] | null) ?? doc?.body ?? []} incoming={(review.shows ? undefined : editing.incoming) as Block[] | undefined} pressed={pressed} onChange={onBody} onAskLegan={askLegan} onAskAbout={askText} onOpenPage={onOpenPage} readOnly={readOnly || !!review.shows}
-                changed={view === 'reading' ? review.marked ?? marks.marked : undefined} marksArrived={marks.arrived} />
+                changed={view === 'reading' ? review.marked ?? marks.marked : undefined} marksArrived={marks.arrived} controls={formatControls} />
             </div>
             {review.layer}
           </div>

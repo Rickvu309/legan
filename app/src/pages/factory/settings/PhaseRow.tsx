@@ -58,7 +58,7 @@ function PhaseDate({ phase, field, today, onDate }: DateProps) {
   return (
     <>
       <Button ref={pop.ref} kind="ghost" className="fac-set-field fac-set-date" data-empty={!day || undefined} aria-haspopup="dialog" aria-expanded={pop.open}
-        aria-label={`${label} of ${phase.name}: ${day ? dayText(day) : 'none'}`} onClick={pop.toggle}>
+        aria-label={day ? `${label} of ${phase.name}: ${dayText(day)}` : `Set ${label.toLowerCase()} of ${phase.name}`} onClick={pop.toggle}>
         {day ? dayText(day, today) : field === 'start' ? 'Set start' : 'Set end'}
       </Button>
       {pop.open && <DatePopover anchor={pop.anchor} onClose={pop.close} label={`${label} of ${phase.name}`} weekStart={weekStart} today={today}

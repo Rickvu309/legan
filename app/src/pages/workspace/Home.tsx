@@ -88,8 +88,8 @@ export function WorkspaceHome({ query }: { query: { tab?: string } }) {
     : ws.description && <p className="home-description">{ws.description}</p>
   return (
     <HomePage tab={query.tab === 'documents' ? 'documents' : 'overview'} options={options} description={description}>
-      {factory && <FactoryProjects />}
       <ProjectUpdates />
+      {factory && <FactoryProjects />}
     </HomePage>
   )
 }

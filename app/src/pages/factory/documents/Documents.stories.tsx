@@ -54,6 +54,21 @@ export const NewDocument: Story = {
   },
 }
 
+export const FormatBar: Story = {
+  ...page(LIST + '/q1-brief'),
+  name: 'The bar turns the line at the cursor into a heading',
+  play: async ({ canvasElement }) => {
+    const bar = within(await within(canvasElement).findByRole('toolbar', { name: 'Formatting' }))
+    const line = canvasElement.querySelector<HTMLElement>('main [contenteditable=true]')!
+    await userEvent.click(line)
+    await waitFor(() => expect(bar.getByRole('button', { name: 'Bulleted list' })).toBeEnabled())
+    await userEvent.click(bar.getByRole('button', { name: 'Bulleted list' }))
+    await waitFor(() => expect(bar.getByRole('button', { name: 'Bulleted list' })).toHaveAttribute('aria-pressed', 'true'))
+    await userEvent.click(bar.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(bar.getByRole('button', { name: 'Bulleted list' })).toHaveAttribute('aria-pressed', 'false'))
+  },
+}
+
 export const AddInside: Story = {
   ...page(LIST + '/q1-brief'),
   name: 'Add inside makes a page of that document',

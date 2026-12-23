@@ -51,7 +51,8 @@ export const FactoryRequirements: Story = {
   name: 'Requirements',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    await expect(await canvas.findByText('Remind clients before an invoice is due')).toBeVisible()
+    const list = within(await canvas.findByRole('main'))
+    await expect(await list.findByText('Remind clients before an invoice is due')).toBeVisible()
     await expect(canvas.getByText('Edited since revision 1')).toBeVisible()
     await userEvent.keyboard('jj{Enter}')
     await expect(await titleOf(canvasElement)).toHaveValue('Show which clients pay late')
@@ -105,7 +106,7 @@ export const FactoryNewRequirement: Story = {
     await userEvent.keyboard('{Enter}In Vietnamese')
     await userEvent.click(dialog.getByRole('button', { name: 'Create requirement' }))
     await waitFor(() => expect(screen.getByText('REQ-4 created')).toBeVisible())
-    await expect(await within(canvasElement).findByText('Nhắc khách hàng')).toBeVisible()
+    await expect(await within(await within(canvasElement).findByRole('main')).findByText('Nhắc khách hàng')).toBeVisible()
     const made = saved('REQ-4')!
     await expect(made.criteria.map(c => c.text)).toEqual(['One email per client', 'Nothing on a holiday', 'In Vietnamese'])
     await expect(made.body.map(b => b.type)).toEqual(['p', 'li'])

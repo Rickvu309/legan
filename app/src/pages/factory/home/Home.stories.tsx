@@ -34,8 +34,8 @@ export const Track: Story = {
   name: 'Each requirement shows its way to a pull request',
   play: async ({ canvasElement }) => {
     const row = within(await within(canvasElement).findByRole('row', { name: /REQ-1/ }))
-    await expect(row.getByRole('link', { name: 'Blueprint Send reminders from an hourly job: Approved' })).toBeVisible()
-    await userEvent.click(row.getByRole('link', { name: /^Work order Send one reminder/ }))
+    await expect(row.getByRole('link', { name: 'Approved, Send reminders from an hourly job' })).toBeVisible()
+    await userEvent.click(row.getByRole('link', { name: /^0 of 2 delivered, Send one reminder/ }))
     await waitFor(() => expect(getRoute().path).toBe('/work-order/WO-1'))
   },
 }

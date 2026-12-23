@@ -4,6 +4,7 @@ import { Button, Crumbs, EmptyState, Panel, useHotkey } from '../../../design-sy
 import { navigate, useRoute } from '../../../lib/router.ts'
 import { getState, uid, useStore } from '../../../lib/store.ts'
 import { DocPage, documentRole, placement } from '../../workspace/documents/index.ts'
+import { FormatBar } from '../docs/FormatBar.tsx'
 import type { ModulePageProps } from '../frame/modules.ts'
 import { DocumentList } from './DocumentList.tsx'
 import { belongsTo, documentsPath } from './model.ts'
@@ -34,5 +35,5 @@ function OpenDocument({ project, id }: { project: Project; id: string }) {
       </Panel>
     )
   }
-  return <DocPage key={documentId} documentId={documentId} params={{ id }} query={query} home={home} />
+  return <DocPage key={documentId} documentId={documentId} params={{ id }} query={query} home={home} formatBar={bar => <FormatBar bar={bar} />} />
 }

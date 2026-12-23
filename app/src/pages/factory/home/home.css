@@ -28,7 +28,7 @@
 .fac-track-cell a { display: inline-flex; align-items: center; gap: var(--space-1-5); max-width: 100%; min-height: 32px; padding-inline: var(--space-2); margin-inline-start: calc(-1 * var(--space-2)); border-radius: var(--r-item); font-size: var(--text-sm); color: var(--muted); }
 .fac-track-cell.first a { margin-inline-start: 0; font-size: var(--text-md); font-weight: var(--weight-medium); color: var(--heading); }
 .fac-track-cell a:hover { background: var(--hover-row); color: var(--heading); }
-.fac-track-cell a > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fac-track-cell .fac-track-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fac-track-column { display: none; }
 .fac-track-none { display: block; width: 16px; height: 1px; background: var(--separator); }
 .fac-tracks-more { margin-top: var(--space-1); }
@@ -40,7 +40,7 @@
   .fac-track-cell:not(.first) a { margin-inline-start: 0; }
   .fac-track-cell[data-empty] { display: none; }
   .fac-track-column { display: inline; color: var(--caption); }
-  .fac-track-cell.first a > span:last-child { white-space: normal; overflow-wrap: anywhere; }
+  .fac-track-cell.first .fac-track-text { white-space: normal; overflow-wrap: anywhere; }
   .fac-home-title { white-space: normal; overflow-wrap: anywhere; }
   .fac-home-row:has(.fac-home-step) { flex-wrap: wrap; row-gap: 0; }
   .fac-home-row:has(.fac-home-step) .fac-home-title { flex: 1 1 calc(100% - 28px - var(--space-2) - 60px); }

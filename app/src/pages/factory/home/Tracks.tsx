@@ -27,22 +27,27 @@ function TrackRow({ track: { requirement, blueprint, orders, pull } }: { track: 
   const stage = orders && stageOf(orders.lead.stage, orders.latest)
   return (
     <div role="row" className="fac-track">
-      <Cell to={recordPath('requirement', requirement.key)} mark={null} name={`${requirement.key} ${requirement.title}`} first>{requirement.title || 'Untitled'}</Cell>
-      <Cell to={blueprint && recordPath('blueprint', blueprint.record.key)} column="Blueprint" name={blueprint ? `Blueprint ${blueprint.record.title}: ${blueprint.state.words}` : 'No blueprint yet'}
+      <Cell to={recordPath('requirement', requirement.key)} about={requirement.key} first>{requirement.title || 'Untitled'}</Cell>
+      <Cell to={blueprint && recordPath('blueprint', blueprint.record.key)} column="Blueprint" none="No blueprint yet" about={blueprint?.record.title}
         mark={blueprint && <SpecMark state={blueprint.state.state} />}>{blueprint ? blueprint.state.state === 'edited' ? 'Edited' : blueprint.state.words : null}</Cell>
-      <Cell to={orders && recordPath('workOrder', orders.lead.key)} column="Work orders" name={orders ? `Work order ${orders.lead.title}: ${stage!.words}` : 'No work orders yet'}
+      <Cell to={orders && recordPath('workOrder', orders.lead.key)} column="Work orders" none="No work orders yet" about={orders && (orders.all > 1 ? `${orders.lead.title}: ${stage!.words}` : orders.lead.title)}
         mark={orders && <StageMark stage={orders.lead.stage} latestAttempt={orders.latest} />}>{orders ? orders.all > 1 ? `${orders.delivered} of ${orders.all} delivered` : stage!.words : null}</Cell>
-      <Cell to={pull?.request.url ?? null} out column="Pull request" name={pull ? `Pull request ${pull.request.number}, ${pull.request.state}` : 'No pull request yet'}
+      <Cell to={pull?.request.url ?? null} out column="Pull request" none="No pull request yet" about={pull?.request.title}
         mark={pull && <Icon name="railReviews" />}>{pull ? `#${pull.request.number} ${pull.request.state}` : null}</Cell>
     </div>
   )
 }
 
-function Cell({ to, name, mark, column, out = false, first = false, children }: { to: string | null; name: string; column?: string; mark: ReactNode; out?: boolean; first?: boolean; children: ReactNode }) {
+type CellProps = { to: string | null; about?: string | null | undefined; none?: string; mark?: ReactNode; column?: string; out?: boolean; first?: boolean; children: ReactNode }
+
+function Cell({ to, about, none, mark, column, out = false, first = false, children }: CellProps) {
   return (
     <span role="cell" className={first ? 'fac-track-cell first' : 'fac-track-cell'} data-empty={to === null || undefined}>
-      {to === null ? <><i className="fac-track-none" aria-hidden="true" /><span className="sr-only">{name}</span></>
-        : <a href={out ? to : hrefTo(to)} aria-label={name} title={name} {...(out && { target: '_blank', rel: 'noreferrer' })}>{mark}{column && <span className="fac-track-column">{column}</span>}<span>{children}</span></a>}
+      {to === null ? <><i className="fac-track-none" aria-hidden="true" /><span className="sr-only">{none}</span></> : (
+        <a href={out ? to : hrefTo(to)} title={about ?? undefined} {...(out && { target: '_blank', rel: 'noreferrer' })}>
+          {mark}{column && <span className="fac-track-column">{column}</span>}<span className="fac-track-text">{children}</span>{about && <span className="sr-only">, {about}</span>}
+        </a>
+      )}
     </span>
   )
 }

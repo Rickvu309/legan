@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import type { Block, DeletedDocument, Doc } from '../../../../../shared/index.ts'
 import { ActionMenu, copyWithToast, Button, EmptyState, Icon, IconButton, toast, useHotkey, usePopover, Panel, Crumbs, WorkspaceAvatar } from '../../../design-system/index.ts'
 import { getRoute, navigate, onRoute } from '../../../lib/router.ts'
@@ -43,11 +43,14 @@ type DocQuery = {
   team?: string | undefined
 }
 
+type Bar = Parameters<NonNullable<ComponentProps<typeof DocumentSurface>['controls']>>[0]
+
 type Props = {
   params: { id?: string | undefined }
   query: DocQuery
   documentId: string
   home?: DocumentHome | undefined
+  formatBar?: ((bar: Bar) => ReactNode) | undefined
 }
 
 onDocumentSave(e => {
@@ -76,7 +79,8 @@ onRoute(() => {
   lastRoute = raw
 })
 
-export function DocPage({ params, query, documentId, home }: Props) {
+export function DocPage({ params, query, documentId, home, formatBar }: Props) {
+  const [bar, setBar] = useState<Bar>(null)
   const pathOf = (docId: string) => documentPath(home, docId)
   const open = (to: string) => navigate(pathInHome(home, to))
   const isNew = !params.id || params.id === 'new'
@@ -243,9 +247,9 @@ export function DocPage({ params, query, documentId, home }: Props) {
 
   return (
     <DocumentSurface ref={surface} id={id} view={view} onViewChange={setView} history={!!history} onHistoryChange={setHistory}
-      onAskLegan={askLegan} onAskAbout={actions.askLegan ? askAbout : undefined} onOpenPage={open} home={home} onComparing={setComparing} newDocument={newDocument}>
+      onAskLegan={askLegan} onAskAbout={actions.askLegan ? askAbout : undefined} onOpenPage={open} home={home} controls={formatBar && setBar} onComparing={setComparing} newDocument={newDocument}>
       {({ toolbar, body, bodyClassName }) => (
-        <Panel className="ws-doc-panel" title={titleNode} actions={actionsRight} toolbar={toolbar} bodyClassName={bodyClassName}>{keptNote}{body}</Panel>
+        <Panel className="ws-doc-panel" title={titleNode} actions={actionsRight} toolbar={toolbar} bodyClassName={bodyClassName}>{formatBar && !deck && !readOnly && !history && view !== 'layout' && <div className="ws-doc-format">{formatBar(bar)}</div>}{keptNote}{body}</Panel>
       )}
     </DocumentSurface>
   )

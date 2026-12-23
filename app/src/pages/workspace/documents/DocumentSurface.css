@@ -149,3 +149,4 @@
 [data-fit~=tight] .ds-changes { margin-inline-start: 0; }
 [data-fit~=tight] .dk-save-controls { margin-inline-end: 0; }
 [data-fit~=tight] .dk-save-controls .btn.secondary { margin: 0; }
+.ws-doc-format { position: sticky; top: 0; z-index: var(--z-sticky); background: var(--panel); }
