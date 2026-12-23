@@ -8,8 +8,19 @@ export type DocContent = { title: string; body: Block[]; criteria: Criterion[] }
 
 type Content = { title?: string | undefined; body?: unknown; criteria?: unknown; requirements?: unknown }
 
-export const markOf = (data: Content): string =>
-  contentMark({ title: (data.title ?? '').trim(), body: data.body ?? [], criteria: data.criteria ?? [], requirements: data.requirements ?? [] })
+type Marked = { title: string; criteria: unknown; requirements: unknown; mark: string }
+
+const marks = new WeakMap<object, Marked>()
+
+export function markOf({ title: named, body, criteria, requirements }: Content): string {
+  const title = (named ?? '').trim()
+  const text = typeof body === 'object' && body !== null ? body : null
+  const known = text && marks.get(text)
+  if (known && known.title === title && known.criteria === criteria && known.requirements === requirements) return known.mark
+  const mark = contentMark({ title, body: body ?? [], criteria: criteria ?? [], requirements: requirements ?? [] })
+  if (text) marks.set(text, { title, criteria, requirements, mark })
+  return mark
+}
 
 export type SpecState = { state: 'draft' | 'approved' | 'frozen' | 'edited'; revision: number | null; words: string; short: string }
 

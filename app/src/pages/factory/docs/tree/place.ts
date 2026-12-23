@@ -1,3 +1,4 @@
+import { byId } from '../../kit/byId.ts'
 import { byPlace } from '../../kit/fields.ts'
 
 export type Placed = { id: string; key: string; section: string; parent?: string | null; order?: number; archivedAt?: string | null }
@@ -54,6 +55,11 @@ export function placeInSections<T extends Placed>(records: readonly T[], section
 export function treeOrder(sections: readonly { items: readonly { id: string; children?: readonly Branch[] }[] }[]): string[] {
   const ids = (items: readonly { id: string; children?: readonly Branch[] }[]): string[] => items.flatMap(item => [item.id, ...ids(item.children ?? [])])
   return sections.flatMap(section => ids(section.items))
+}
+
+export function inTreeOrder<T extends { id: string }>(sections: Parameters<typeof treeOrder>[0], records: readonly T[]): T[] {
+  const known = byId(records)
+  return treeOrder(sections).flatMap(id => known.get(id) ?? [])
 }
 
 function orderBetween(before: Placed | undefined, after: Placed | undefined): number | null {

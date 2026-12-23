@@ -8,6 +8,7 @@ import { MODULES } from '../frame/modules.ts'
 import type { ModuleId } from '../frame/paths.ts'
 import { SpecMark, StageMark, stageOf } from '../kit/marks.tsx'
 import { useRecords } from '../kit/useEdits.ts'
+import { latestState } from './latestState.ts'
 import type { Relation, RelationGroup } from './Relations.tsx'
 import { byUrgency } from './urgency.ts'
 
@@ -22,7 +23,7 @@ const FEEDBACK = { new: 'New', planned: 'Planned', done: 'Done', dismissed: 'Dis
 function useWorkOrders(project: string, belongs: (pins: { blueprint: { id: string }; requirements: { id: string }[] }) => boolean): Relation[] {
   const attempts = useStore(s => s.workAttempts) ?? NONE
   return useRecords('workOrders', project).filter(order => order.pins && belongs(order.pins)).map(order => {
-    const latest = attempts.find(one => one.id === order.latestAttempt)?.state
+    const latest = latestState(order, attempts)
     const { words, group } = stageOf(order.stage, latest)
     const relation: Relation = { id: order.id, kind: 'workOrder', key: order.key, title: order.title, mark: <StageMark stage={order.stage} latestAttempt={latest} />, words, group }
     return { group, at: order.updatedAt ?? order.createdAt, relation }

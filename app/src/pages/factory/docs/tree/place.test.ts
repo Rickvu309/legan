@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { endOrder, holdersOf, moved, placeInSections, treeOrder, type Branch, type Move, type Placed } from './place.ts'
+import { endOrder, holdersOf, inTreeOrder, moved, placeInSections, treeOrder, type Branch, type Move, type Placed } from './place.ts'
 
 const SECTIONS = ['overview', 'features']
 
@@ -98,4 +98,14 @@ test('a new record goes to the end of its place', () => {
 test('the documents above one are named from the top, and a circle ends', () => {
   const records = [one(1), one(2, { parent: 'r1' }), one(3, { parent: 'r2' }), one(4, { parent: 'r4' })]
   assert.deepEqual([holdersOf(records, 'r3').map(r => r.id), holdersOf(records, 'r1'), holdersOf(records, 'r4')], [['r1', 'r2'], [], []])
+})
+
+test('records follow the tree as a search for each would find them, without the ones that are archived or gone', () => {
+  const records = [one(3), one(1), one(4, { parent: 'r1' }), one(2, { archivedAt: '2027-01-10' }), one(5, { section: 'overview' })]
+  const sections = placeInSections(records, SECTIONS)
+  const searched = (list: Placed[]) => treeOrder(sections).flatMap(id => list.filter(record => record.id === id))
+  assert.deepEqual(inTreeOrder(sections, records), searched(records))
+  assert.deepEqual(inTreeOrder(sections, records).map(record => record.id), ['r5', 'r1', 'r4', 'r3'])
+  const without = records.filter(record => record.id !== 'r1')
+  assert.deepEqual(inTreeOrder(sections, without), searched(without))
 })
