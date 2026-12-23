@@ -71,6 +71,8 @@ subscribe(() => {
   if (expired.length) update(s => ({ deletedDocuments: s.deletedDocuments.filter(row => !expired.includes(row)) }))
 })
 
+const NARROW_BAR = 480
+
 let cameFrom: string | null = null
 let lastRoute = getRoute().raw
 onRoute(() => {
@@ -209,6 +211,13 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
     { id: 'ask', label: 'Ask Legan to draft', icon: 'vessel', onSelect: () => askLegan() },
   ]
 
+  const viewItems = () => {
+    const width = more.current?.closest('.panel')?.clientWidth ?? Infinity
+    if (!oneBar || width > NARROW_BAR) return []
+    const other = view === 'layout' ? { id: 'reading', label: 'Reading view' } : { id: 'layout', label: 'Layout view' }
+    return [{ ...other, icon: other.id === 'layout' ? 'dkLayoutColumns' : 'docRow', onSelect: () => setView(other.id) }, { separator: true }]
+  }
+
   const outlineItems = () => {
     const outline = surface.current?.outline()
     if (!outline) return []
@@ -220,14 +229,14 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
     return [{ id: 'outline', label: 'Outline', icon: 'edBullets', submenu, submenuWidth: 264, submenuSearch: submenu.length > 10 }, { separator: true }]
   }
 
-  const oneBar = !!home && !!doc && !deck
-  const shareMenu = share.open && doc && <SharePopover id={id!} anchor={share.anchor} onClose={share.close} />
+  const oneBar = !!home && !deck
+  const shareMenu = share.open && doc && <SharePopover id={id!} anchor={share.ref.current?.offsetParent ? share.anchor : more.current} onClose={share.close} />
   const titleNode = (
     <Crumbs items={crumbs} after={
       <span className="ws-crumb-acts">
         <IconButton icon="star" label={doc?.starred ? 'Remove from favorites' : 'Favorite document'} keys="⌥ F" pressed={!!doc?.starred} disabled={!doc} onClick={() => patch('documents', id!, { starred: !doc!.starred })} />
-        <ActionMenu ref={more} label="Document options" size="md" align="start" width={224} items={() => [...outlineItems(), ...moreItems]} />
-        {oneBar && !readOnly && <IconButton ref={share.ref as RefObject<HTMLButtonElement | null>} icon="building" label="Share" aria-haspopup="dialog" aria-expanded={share.open} onClick={share.toggle} />}
+        <ActionMenu ref={more} label="Document options" size="md" align="start" width={224} items={() => [...viewItems(), ...outlineItems(), ...moreItems]} />
+        {oneBar && doc && !readOnly && <IconButton ref={share.ref as RefObject<HTMLButtonElement | null>} icon="building" label="Share" aria-haspopup="dialog" aria-expanded={share.open} onClick={share.toggle} />}
         {oneBar && shareMenu}
         {actionItems.reminder}
       </span>
@@ -254,7 +263,7 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
     <DocumentSurface ref={surface} id={id} view={view} onViewChange={setView} history={!!history} onHistoryChange={setHistory}
       onAskLegan={askLegan} onAskAbout={actions.askLegan ? askAbout : undefined} onOpenPage={open} home={home} controls={formatBar && setBar} onComparing={setComparing} newDocument={newDocument}>
       {({ toolbar, body, bodyClassName }) => (
-        <Panel className="ws-doc-panel" title={titleNode} actions={oneBar ? <div className="ds-tools ws-doc-onebar">{toolbar}</div> : actionsRight} toolbar={oneBar ? null : toolbar} bodyClassName={bodyClassName}>{formatBar && !deck && !readOnly && !history && view !== 'layout' && <div className="ws-doc-format">{formatBar(bar)}</div>}{keptNote}{body}</Panel>
+        <Panel className={'ws-doc-panel' + (oneBar ? ' has-one-bar' : '')} title={titleNode} actions={oneBar ? <div className="ds-tools ws-doc-onebar">{toolbar}</div> : actionsRight} toolbar={oneBar ? null : toolbar} bodyClassName={bodyClassName}>{formatBar && !deck && !readOnly && !history && view !== 'layout' && <div className="ws-doc-format">{formatBar(bar)}</div>}{keptNote}{body}</Panel>
       )}
     </DocumentSurface>
   )
