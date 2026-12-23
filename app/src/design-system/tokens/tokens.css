@@ -34,6 +34,7 @@
   --tracking-id: -.02em;
   --tracking-subheading: .1px;
   --tracking-code: -.1px;
+  --row-caption: var(--caption);
 
   --space-0: 0px;
   --space-0-5: 2px;

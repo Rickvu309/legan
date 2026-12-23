@@ -1,0 +1,64 @@
+:root[data-look="factory"] {
+  --nav-pitch: 32px;
+  --nav-gap: calc(var(--nav-pitch) - var(--control-md));
+  --nav-icon: 15px;
+  --nav-count-weight: var(--weight-regular);
+  --row-caption: var(--muted);
+  --page-margin: 0;
+  --page-radius: 0;
+  --page-edge: none;
+  --panel-rule: 1px;
+  --panel-title-weight: var(--weight-regular);
+  --crumb-gap: var(--space-2);
+  --crumb-ink: var(--caption);
+  --crumb-mark: 0;
+  --crumb-separator: "/";
+  --side-head: var(--panel-header-height);
+  --side-head-gap: var(--space-1);
+  --side-head-inset: 0;
+  --side-gutter: var(--space-2);
+  --side-edge: 1px solid var(--rule);
+  --side-scrollbar: auto;
+  --side-motion: none;
+  --side-fill: 100%;
+  --side-toggle-pull: 0;
+  --side-toggle-gap: 0;
+  --side-peek-surface: var(--shell);
+  --side-peek-edge: 0;
+  --side-peek-radius: 0;
+  --side-peek-overflow: hidden;
+  --side-grip: var(--field);
+  --side-grip-inset: 0;
+  --side-grip-left: 2px;
+  --side-grip-width: 3px;
+  --side-grip-mask: none;
+  --tree-section-gap: var(--space-2);
+  --tree-section-first: 0;
+  --tree-section-ink: var(--caption);
+  --tree-section-leading: 1.34;
+  --tree-count-inset: 2px var(--space-1);
+  --tree-count-surface: var(--panel);
+  --tree-into: 2px;
+  --keys-then: absolute;
+  --keys-then-clip: inset(50%);
+  --menu-key: 20px;
+  --menu-key-inset: var(--space-1);
+  --menu-key-edge: inset 0 0 0 1px var(--rule);
+  --segment-track: none;
+  --segment-edge: none;
+  --segment-thumb: var(--current);
+  --segment-thumb-edge: none;
+  --composer-radius: var(--r-item);
+  --composer-surface: var(--panel);
+  --composer-edge: inset 0 0 0 1px var(--field);
+  --composer-edge-focus: inset 0 0 0 1px var(--accent-text);
+  --composer-type: var(--weight-regular) var(--text-sm)/1 var(--font-sans);
+}
+@media (width < 768px) {
+  :root[data-look="factory"] {
+    --nav-pitch: var(--control-touch);
+    --tree-action: var(--control-touch);
+    --tree-add: none;
+    --segment-height: var(--control-touch);
+  }
+}

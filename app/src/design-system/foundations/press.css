@@ -1,3 +1,5 @@
 @media (prefers-reduced-motion: no-preference) {
   :is(.btn, .icon-btn, .tab, button.chip, .pressable):enabled:active { transform: scale(.96); }
 }
+:where(.icon-btn.sm, .composer-send, .reslink-remove) { position: var(--touch-anchor, static); }
+:where(.icon-btn.sm, .composer-send, .reslink-remove)::after { content: var(--touch-target, none); position: absolute; inset: -8px; }

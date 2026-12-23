@@ -24,7 +24,7 @@
 .dtable-row.selected { background: var(--selected); }
 .dtable-row.selected:hover { background: color-mix(in srgb, var(--selected), var(--ink) 3%); }
 .dtable-row.interactive { cursor: default; }
-[data-focus=key] .dtable-row:focus-visible { outline-offset: -1px; }
+[data-focus=key] .dtable-row:focus-visible { outline-offset: var(--focus-offset, -1px); }
 
 .dtable-empty > td { height: 120px; padding: 0 var(--space-7); text-align: center; font-size: var(--text-sm); color: var(--caption); }
 [data-input=key] .dtable-dir { transition: none; }

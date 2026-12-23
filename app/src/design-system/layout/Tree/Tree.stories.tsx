@@ -114,6 +114,15 @@ export const Playground: Story = {}
 const rowNamed = (root: HTMLElement, name: string | RegExp) => within(root).getByRole('treeitem', { name })
 const order = (root: HTMLElement) => within(root).getAllByRole('treeitem').map(row => row.getAttribute('aria-level') + ' ' + row.dataset['row'])
 const countIn = (row: HTMLElement) => row.querySelector<HTMLElement>('.tree-count, .count')!
+const partOf = (row: HTMLElement, part: string) => row.querySelector<HTMLElement>(part)!
+const tokenColor = (root: HTMLElement, name: string) => {
+  const probe = document.createElement('i')
+  probe.style.color = `var(${name})`
+  root.append(probe)
+  const { color } = getComputedStyle(probe)
+  probe.remove()
+  return color
+}
 const ghost = () => document.querySelector('.tree-ghost')
 const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
 
@@ -477,5 +486,32 @@ export const Empty: Story = {
   loaders: [() => start('story-tree-empty')],
   play: async ({ canvasElement }) => {
     await expect(rowNamed(canvasElement, 'Features')).toHaveAccessibleDescription('No features')
+  },
+}
+
+export const ItemStatus: Story = {
+  args: { id: 'story-tree-status', selected: 'signed', sections: [{ id: 'plans', label: 'Plans', items: [
+    doc('signed', 'Client sign in', { status: { icon: 'check', tone: 'success', label: 'Approved', attention: false } }),
+    doc('changed', 'Reminder schedule', { count: 2, countLabel: 'open comments', status: { icon: 'alert', tone: 'warning', label: 'Changed since approval', attention: true } }),
+    doc('waiting', 'Payment plans', { count: 1, countLabel: 'suggestion', status: { icon: 'clock', tone: 'info', label: 'Needs a decision', attention: true, priority: true } }),
+    doc('plain', 'Invoices', { count: 3, countLabel: 'suggestions' }),
+  ] }] },
+  loaders: [() => start('story-tree-status')],
+  parameters: { docs: { description: { story: 'A status puts a small mark on the icon in its own color. A row that needs attention shows its count in the accent color, and one that needs a decision shows a warning instead of the count.' } } },
+  play: async ({ canvasElement }) => {
+    const tree = within(canvasElement).getByRole('tree')
+    const row = (name: RegExp) => rowNamed(tree, name)
+    const ink = (name: RegExp, part: string) => getComputedStyle(partOf(row(name), part)).color
+    const token = (name: string) => tokenColor(tree, name)
+    await expect(ink(/^Client sign in/, '.tree-state .ico')).toBe(token('--tone-success-text'))
+    await expect(ink(/^Reminder schedule/, '.tree-state .ico')).toBe(token('--tone-warning-text'))
+    await expect(ink(/^Payment plans/, '.tree-state .ico')).toBe(token('--tone-info-text'))
+    await expect(ink(/^Reminder schedule/, '.tree-count')).toBe(token('--accent-text'))
+    await expect(ink(/^Payment plans/, '.tree-status .ico')).toBe(token('--accent-text'))
+    await expect(ink(/^Invoices/, '.tree-count')).not.toBe(token('--accent-text'))
+    const icon = partOf(row(/^Client sign in/), '.tree-icon').getBoundingClientRect()
+    const mark = partOf(row(/^Client sign in/), '.tree-state').getBoundingClientRect()
+    await expect(mark.right).toBeGreaterThan(icon.right)
+    await expect(mark.bottom).toBeGreaterThan(icon.bottom)
   },
 }

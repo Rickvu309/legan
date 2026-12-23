@@ -159,3 +159,28 @@ export const CountAtRest: Story = {
     </Stack>
   ),
 }
+
+export const DisabledWithReason: Story = {
+  args: { icon: 'trash', label: 'Delete', disabledReason: 'Only the owner can delete this' },
+  parameters: { docs: { description: { story: 'It stays in reach of the pointer and the keyboard, so the reason can be read.' } } },
+  render: args => <IconButton {...args} />,
+  play: async ({ canvasElement, args }) => {
+    const button = within(canvasElement).getByRole('button', { name: 'Delete' })
+    await expect(button).toHaveAttribute('aria-description', 'Only the owner can delete this')
+    await expect(getComputedStyle(button)).toMatchObject({ opacity: '0.62', pointerEvents: 'auto', cursor: 'help' })
+    await userEvent.click(button)
+    await expect(args.onClick).not.toHaveBeenCalled()
+  },
+}
+
+export const PressedSecondary: Story = {
+  args: { icon: 'filter', label: 'Filter', kind: 'secondary', pressed: true },
+  parameters: { docs: { description: { story: 'A pressed secondary button keeps its own surface and gets a stronger edge, on every page.' } } },
+  render: args => <Inline gap={1}><IconButton {...args} /><IconButton {...args} label="Sort" icon="display" pressed={false} /></Inline>,
+  play: async ({ canvasElement }) => {
+    const style = (name: string) => getComputedStyle(within(canvasElement).getByRole('button', { name }))
+    await waitFor(() => expect(style('Filter').boxShadow).toMatch(/0px 0px 0px 1px inset$/))
+    await expect(style('Filter').backgroundColor).toBe(style('Sort').backgroundColor)
+    await expect(style('Filter').color).not.toBe(style('Sort').color)
+  },
+}

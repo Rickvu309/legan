@@ -1,9 +1,12 @@
 .icon-btn { display: inline-flex; align-items: center; justify-content: center; width: var(--control-md); height: var(--control-md); border-radius: var(--r-pill); color: var(--muted); flex: none; transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out), transform var(--duration-medium) var(--ease-out); }
 .icon-btn.inherit { color: inherit; }
 .icon-btn:disabled { opacity: .45; pointer-events: none; cursor: default; }
+.icon-btn[aria-disabled=true][aria-description] { opacity: .62; cursor: help; }
 .icon-btn:hover { color: var(--heading); background: var(--hover-control); transition-duration: var(--speed-highlight-in), var(--speed-highlight-in), var(--duration-medium); }
-.icon-btn.secondary { background: var(--raised); box-shadow: 0 0 0 .5px var(--hairline), var(--shadow-control); }
+.icon-btn.secondary { background: var(--raised); box-shadow: var(--control-edge, 0 0 0 .5px var(--hairline)), var(--shadow-control); }
 .icon-btn.secondary:hover { background: var(--hover-raised); }
+.icon-btn.secondary[aria-pressed=true] { background: var(--control-on, var(--raised)); color: var(--heading); box-shadow: var(--control-edge, inset 0 0 0 1px var(--field)); }
+.icon-btn.secondary[aria-pressed=true]:hover { background: var(--control-on-hover, var(--raised)); }
 .icon-btn.tinted { background: var(--panel); box-shadow: 0 0 0 .5px var(--hairline); }
 .icon-btn.tinted:hover { background: color-mix(in srgb, var(--panel), var(--ink) 6%); }
 .icon-btn.xs { width: var(--space-5); height: var(--space-5); }
