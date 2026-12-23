@@ -69,6 +69,8 @@ export function StepsEditor({ value, onChange }: { value: readonly TestStep[]; o
     }
   }
   return (
+    <div className="tst-steps-box">
+    {rows.length > 1 && <StepsHead />}
     <ol ref={list} className="tst-steps">
       {rows.map((step, i) => {
         const last = i === rows.length - 1
@@ -98,14 +100,19 @@ export function StepsEditor({ value, onChange }: { value: readonly TestStep[]; o
         )
       })}
     </ol>
+    </div>
   )
 }
+
+const StepsHead = () => <div className="tst-steps-head" aria-hidden="true"><span>What to do</span><span>What should happen</span></div>
 
 type StepsListProps = { steps: readonly TestStep[]; failed?: string | null; onFail?: ((id: string | null) => void) | undefined }
 
 export function StepsList({ steps, failed = null, onFail }: StepsListProps) {
   if (!steps.length) return <p className="tst-none">No steps written.</p>
   return (
+    <div className="tst-steps-box">
+    <StepsHead />
     <ol className="tst-steps">
       {steps.map((step, i) => (
         <li key={step.id} className="tst-step" data-failed={step.id === failed || undefined}>
@@ -114,11 +121,16 @@ export function StepsList({ steps, failed = null, onFail }: StepsListProps) {
             <p className="tst-action">{step.action}</p>
             {step.expected && <p className="tst-expected"><span>Expected</span><span>{step.expected}</span></p>}
           </div>
-          {onFail
-            ? <Tag as="button" className="tst-failhere" tone={step.id === failed ? 'danger' : 'neutral'} aria-pressed={step.id === failed} aria-label={`Step ${i + 1} failed`} onClick={() => onFail(step.id === failed ? null : step.id)}>{step.id === failed ? 'Failed here' : 'It failed here'}</Tag>
-            : step.id === failed && <Tag tone="danger" icon="tstFailed">Failed here</Tag>}
+          {(onFail || step.id === failed) && (
+            <span className="tst-step-end">
+              {onFail
+                ? <Tag as="button" tone={step.id === failed ? 'danger' : 'neutral'} aria-pressed={step.id === failed} aria-label={`Step ${i + 1} failed`} onClick={() => onFail(step.id === failed ? null : step.id)}>{step.id === failed ? 'Failed here' : 'It failed here'}</Tag>
+                : <Tag tone="danger" icon="tstFailed">Failed here</Tag>}
+            </span>
+          )}
         </li>
       ))}
     </ol>
+    </div>
   )
 }

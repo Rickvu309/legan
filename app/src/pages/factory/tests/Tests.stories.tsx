@@ -1,0 +1,238 @@
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import type { TestRun } from '../../../../../shared/index.ts'
+import { getState, patch, update } from '../../../lib/store.ts'
+import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
+import { Criteria } from '../kit/Criteria.tsx'
+import { CriterionTests, useCoverage } from './Coverage.tsx'
+import { resultIn, resultsOf } from './model.ts'
+
+const meta = {
+  title: 'Pages/Factory tests',
+  id: 'pages-factory-tests',
+  tags: ['!autodocs'],
+  parameters: pageParameters,
+} satisfies Meta
+
+export default meta
+
+type Story = StoryObj<typeof meta>
+
+const CASES = '/factory/invoices/tests'
+const RUNS = '/factory/invoices/tests/runs'
+const LONG = 'Gửi một email nhắc thanh toán cho từng khách hàng trước ngày đến hạn ba ngày, kể cả khách hàng có nhiều hóa đơn trong cùng một tuần và khách hàng dùng tiếng Anh'
+const ONE_WORD = 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft'
+
+const now = (run: string, testCase: string) => resultIn(resultsOf(getState().testResults ?? []), run, testCase)
+const phone = (story: string): Story => {
+  const id = 'pages-factory-tests--' + story
+  return { ...inFrame(id, 390, 'Tests on a phone'), play: async ({ canvasElement }) => { await frameReady(canvasElement, id, (found: Document) => found.querySelector('.tst-body')) } }
+}
+
+export const Cases: Story = {
+  ...page(CASES),
+  play: async ({ canvasElement }) => {
+    const table = within(await within(canvasElement).findByRole('table', { name: 'Test cases' }))
+    await expect(table.getByRole('row', { name: /An invoice paid this morning.*Ready to test again/ })).toBeVisible()
+    await expect(within(canvasElement).getByText('6 test cases')).toBeVisible()
+  },
+}
+
+export const CasesOnAPhone: Story = { ...phone('cases') }
+
+export const NoCases: Story = {
+  ...page(CASES, { setup: () => update({ testCases: [], testRuns: [], testResults: [] }) }),
+  play: async ({ canvasElement }) => { await expect(await within(canvasElement).findByText('No test cases yet')).toBeVisible() },
+}
+
+export const SearchWithoutAccents: Story = {
+  ...page(CASES),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.type(await canvas.findByRole('searchbox', { name: 'Search test cases' }), 'tieng viet')
+    await expect(await canvas.findByText('1 of 6 test cases')).toBeVisible()
+  },
+}
+
+export const CaseOverTheList: Story = {
+  ...page('/test-case/TC-2'),
+  play: async ({ canvasElement }) => {
+    const sheet = within(await within(canvasElement).findByRole('region', { name: /^TC-2 / }))
+    await expect(sheet.getByRole('button', { name: 'Test again' })).toBeVisible()
+    await expect(sheet.getByRole('textbox', { name: 'Expected result of step 2' })).toHaveValue('No email goes out for this invoice.')
+    await expect(within(sheet.getByRole('region', { name: 'Results' })).getAllByRole('link')).toHaveLength(2)
+  },
+}
+
+export const CaseOnAPhone: Story = { ...phone('case-over-the-list') }
+
+export const WriteSteps: Story = {
+  ...page('/test-case/TC-3'),
+  name: 'Enter goes from what to do, to what should happen, to a new step',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(await canvas.findByRole('textbox', { name: 'Add a step' }))
+    await userEvent.keyboard('Look in the outbox.{Enter}It is empty.{Enter}Ask finance.')
+    await waitFor(() => expect(getState().testCases?.find(one => one.key === 'TC-3')?.steps.slice(1).map(one => [one.action, one.expected])).toEqual([['Look in the outbox.', 'It is empty.'], ['Ask finance.', '']]), { timeout: 4000 })
+  },
+}
+
+export const NewCase: Story = {
+  ...page(CASES),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'New test case' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'New test case' }))
+    await userEvent.type(dialog.getByRole('textbox', { name: 'Test case title' }), 'A client on hold gets no reminder')
+    await userEvent.click(dialog.getByRole('button', { name: 'Create test case' }))
+    await waitFor(() => expect(getState().testCases?.at(-1)?.key).toBe('TC-7'))
+  },
+}
+
+export const Runs: Story = {
+  ...page(RUNS),
+  play: async ({ canvasElement }) => { await expect(await within(canvasElement).findByText('2 of 5 done')).toBeVisible() },
+}
+
+export const RunsOnAPhone: Story = { ...phone('runs') }
+
+export const NewRunNeedsACase: Story = {
+  ...page(RUNS),
+  name: 'A new run asks for at least one test case',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'New test run' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'New test run' }))
+    await userEvent.type(dialog.getByRole('textbox', { name: 'Test run title' }), 'Release 2')
+    await userEvent.click(dialog.getByRole('button', { name: 'Create test run' }))
+    await expect(await dialog.findByText('Choose at least one test case.')).toBeVisible()
+    await userEvent.click(dialog.getByRole('checkbox', { name: 'Select all 6' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(getState().testRuns?.at(-1)?.cases).toHaveLength(6))
+  },
+}
+
+export const Run: Story = {
+  ...page('/test-run/TR-2'),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByRole('button', { name: /Continue testing/ })).toBeVisible()
+    await expect(canvas.getByRole('row', { name: /An invoice paid this morning.*WO-3 Delivered/ })).toBeVisible()
+  },
+}
+
+export const RunOnAPhone: Story = { ...phone('run') }
+
+export const RecordByKeyboard: Story = {
+  ...page('/test-run/TR-2'),
+  name: 'T opens the next test case, 1 passes it and goes on to the one after',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await canvas.findByRole('button', { name: /Continue testing/ })
+    await userEvent.keyboard('t')
+    await canvas.findByRole('region', { name: /^TC-3 / })
+    await userEvent.keyboard('1')
+    await canvas.findByRole('region', { name: /^TC-4 / })
+    await expect(now('trn-2', 'tcs-3')?.status).toBe('passed')
+    await userEvent.keyboard('1')
+    await canvas.findByRole('region', { name: /^TC-5 / })
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await canvas.findByRole('region', { name: /^TC-4 / })
+    await expect(now('trn-2', 'tcs-4')).toBeNull()
+  },
+}
+
+export const AFailureNeedsAReason: Story = {
+  ...page('/test-run/TR-2?case=TC-3'),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await canvas.findByRole('region', { name: /^TC-3 / })
+    await userEvent.keyboard('2')
+    await userEvent.click(await canvas.findByRole('button', { name: 'Save as failed' }))
+    await expect(await canvas.findByRole('alert')).toBeVisible()
+    await expect(canvas.getByRole('textbox', { name: 'What happened instead?' })).toHaveFocus()
+    await expect(now('trn-2', 'tcs-3')).toBeNull()
+  },
+}
+
+export const FromAFailureToAFix: Story = {
+  ...page('/test-run/TR-2?case=TC-3'),
+  name: 'A failure makes a work order of type fix, linked both ways',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await canvas.findByRole('region', { name: /^TC-3 / })
+    await userEvent.keyboard('2')
+    await userEvent.type(await canvas.findByRole('textbox', { name: 'What happened instead?' }), 'The email went out.')
+    await userEvent.click(canvas.getByRole('button', { name: 'Step 1 failed' }))
+    await userEvent.click(canvas.getByRole('button', { name: 'Save and create a fix' }))
+    await waitFor(() => expect(now('trn-2', 'tcs-3')?.workOrder).toBeTruthy())
+    const order = getState().workOrders?.find(one => one.id === now('trn-2', 'tcs-3')?.workOrder)
+    await expect([order?.type, order?.pins, order?.stage]).toEqual(['fix', null, 'draft'])
+    await expect(JSON.stringify(order?.body)).toContain('The email went out.')
+  },
+}
+
+export const ReadyToTestAgain: Story = {
+  ...page('/test-run/TR-2?case=TC-2'),
+  name: 'A delivered fix says ready to test again and leaves the result failed',
+  play: async ({ canvasElement }) => {
+    const sheet = within(await within(canvasElement).findByRole('region', { name: /^TC-2 / }))
+    await expect(sheet.getByText('Ready to test again')).toBeVisible()
+    await expect(sheet.getByRole('button', { name: /^Failed/ })).toHaveAttribute('aria-pressed', 'true')
+    await expect(sheet.getByRole('button', { name: 'Open reminder-for-paid-invoice.svg' })).toBeVisible()
+  },
+}
+
+export const ResultOnAPhone: Story = { ...phone('ready-to-test-again') }
+
+export const EndedRun: Story = {
+  ...page('/test-run/TR-1?case=TC-5'),
+  name: 'An ended run shows results and offers no buttons to change them',
+  play: async ({ canvasElement }) => {
+    const sheet = within(await within(canvasElement).findByRole('region', { name: /^TC-5 / }))
+    await expect(sheet.getByText('Blocked')).toBeVisible()
+    await expect(sheet.queryByRole('group', { name: 'Result' })).toBeNull()
+  },
+}
+
+export const EndWithUntestedCases: Story = {
+  ...page('/test-run/TR-2'),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Test run options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'End run…' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'End TR-2?' }))
+    await waitFor(() => expect(dialog.getByText(/3 test cases have no result/)).toBeVisible())
+    await userEvent.click(dialog.getByRole('button', { name: 'End run' }))
+    await waitFor(() => expect(getState().testRuns?.find(one => one.key === 'TR-2')?.completedAt).toBeTruthy(), { timeout: 4000 })
+  },
+}
+
+export const LongText: Story = {
+  ...page('/test-run/TR-2?case=TC-3', { setup: () => {
+    const steps = [{ id: 's1', action: `${LONG} ${ONE_WORD}`, expected: LONG }, { id: 's2', action: ONE_WORD, expected: ONE_WORD }]
+    patch('testCases', 'tcs-3', { title: `${LONG} ${ONE_WORD}`, preconditions: `${LONG}\n${ONE_WORD}`, steps })
+    patch('testRuns', 'trn-2', { title: `${LONG} ${ONE_WORD}` } satisfies Partial<TestRun>)
+    update(s => ({ testResults: [...s.testResults!, { ...s.testResults![0]!, id: 'long', run: 'trn-2', case: 'tcs-3', status: 'failed', step: 's1', note: `${LONG}\n${ONE_WORD}`, files: [{ fileId: 'file_gone', name: `${ONE_WORD}.log`, size: 2_400_000 }], at: '2027-01-13T09:00:00.000Z' }] }))
+  } }),
+  play: async ({ canvasElement }) => {
+    const sheet = await within(canvasElement).findByRole('region', { name: /^TC-3 / })
+    await expect(sheet.scrollWidth).toBeLessThanOrEqual(sheet.clientWidth)
+  },
+}
+
+export const LongTextOnAPhone: Story = { ...phone('long-text') }
+
+function Covered() {
+  const requirement = getState().requirements!.find(one => one.key === 'REQ-1')!
+  const coverage = useCoverage(requirement)
+  return <div style={{ maxWidth: 720, padding: 'var(--space-8)' }}><Criteria value={requirement.criteria} end={one => <CriterionTests requirement={requirement} criterion={one.id} coverage={coverage.get(one.id)} />} /></div>
+}
+
+export const Coverage: Story = {
+  parameters: { layout: 'fullscreen' },
+  render: () => <Covered />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(canvas.getByRole('button', { name: '2 tests, failed' })).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: '2 tests, failed' }))
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: /An invoice paid this morning/ })).toBeVisible())
+  },
+}

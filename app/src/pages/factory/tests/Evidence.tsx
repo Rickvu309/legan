@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { TestFile } from '../../../../../shared/index.ts'
 import { Button, Dialog, Icon, IconButton, ProgressRing, Spinner, openDialog, toast } from '../../../design-system/index.ts'
-import { downloadFile } from '../../../lib/files/FileView.tsx'
+import { FileRow, downloadFile } from '../../../lib/files/FileView.tsx'
 import { formatSize } from '../../../lib/files/files.ts'
 import { api } from '../../../lib/remote/index.ts'
 import { MAX_FILES, fileSrc, isPicture, videoType, type EvidenceControl } from './evidence.ts'
@@ -21,6 +21,7 @@ function Picture({ file }: { file: TestFile }) {
   const src = fileSrc(file)
   if (!src || lost) return <OtherFile file={file} lost />
   return (
+    // oxlint-disable-next-line outtrue/no-rebuilt-primitives
     <button type="button" className="tst-picture" aria-label={`Open ${file.name}`} onClick={() => openDialog(close => <Viewer file={file} src={src} close={close} />)}>
       <img src={src} alt="" loading="lazy" onError={() => setLost(true)} />
     </button>
@@ -60,6 +61,7 @@ function Video({ file }: { file: TestFile }) {
   if (state === 'lost') return <OtherFile file={file} lost />
   if (src) return <video className="tst-video" src={src} controls autoPlay playsInline aria-label={file.name} onError={() => setState('lost')} />
   return (
+    // oxlint-disable-next-line outtrue/no-rebuilt-primitives
     <button type="button" className="tst-picture tst-still" aria-label={`Play ${file.name}`} aria-busy={state === 'loading' || undefined} onClick={() => void play()}>
       <span className="tst-play">{state === 'loading' ? <Spinner size="sm" /> : <Icon name="tstPlay" />}</span>
       <span className="tst-still-name">{file.name}<span>{formatSize(file.size)}</span></span>
@@ -67,13 +69,12 @@ function Video({ file }: { file: TestFile }) {
   )
 }
 
-function OtherFile({ file, lost = false }: { file: TestFile; lost?: boolean }) {
-  return (
-    <button type="button" className="tst-other" aria-label={`Download ${file.name}`} onClick={() => downloadFile(file)}>
-      <Icon name="file" /><span className="tst-other-name">{file.name}</span><span className="tst-other-note">{lost ? 'Can’t be shown here' : formatSize(file.size)}</span>
-    </button>
-  )
-}
+const OtherFile = ({ file, lost = false }: { file: TestFile; lost?: boolean }) => (
+  <div className="tst-other">
+    <FileRow file={file} onOpen={() => downloadFile(file)} />
+    {lost && <p className="tst-hint">This can’t be shown here. Open it to download it.</p>}
+  </div>
+)
 
 export function EvidencePicker({ evidence }: { evidence: EvidenceControl }) {
   const input = useRef<HTMLInputElement>(null)

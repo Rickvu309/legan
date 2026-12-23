@@ -23,7 +23,7 @@ const RUN: Record<RunState, Look> = {
 
 export const ResultTag = ({ status }: { status: TestStatus }) => <Tag tone={RESULT[status].tone} icon={RESULT[status].icon}>{RESULT[status].label}</Tag>
 
-export const AgainTag = () => <Tag tone="review" icon="tstAgain">Ready to test again</Tag>
+export const AgainTag = () => <Tag tone="review" icon="tstAgain"><span className="tst-long">Ready to test again</span><span className="tst-short">Test again</span></Tag>
 
 export const RunTag = ({ state }: { state: RunState }) => <Tag tone={RUN[state].tone} icon={RUN[state].icon}>{RUN[state].label}</Tag>
 

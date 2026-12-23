@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react'
 import type { Project, TestCase, TestResult, TestStatus } from '../../../../../shared/index.ts'
-import { Button, CellText, EmptyState, IconButton, RecordTable, SelectionBar, Sheet, copyWithToast, toast, useHotkey, type RecordTableColumn } from '../../../design-system/index.ts'
+import { ActionMenu, Button, CellText, EmptyState, RecordTable, SelectionBar, Sheet, copyWithToast, toast, useHotkey, type RecordTableColumn } from '../../../design-system/index.ts'
 import { pageLink } from '../../../lib/pageLink.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { dayText, listPath, recordPath } from '../kit/kinds.ts'
+import { archiveRecord } from '../kit/RecordPage.tsx'
 import { editRecord, useRecords } from '../kit/useEdits.ts'
 import { CaseRecord } from './CaseRecord.tsx'
-import { ListTools } from './ListTools.tsx'
+import { ListTools, Pager } from './ListTools.tsx'
 import { AgainTag, RESULT, ResultTag } from './marks.tsx'
 import { lastOf, readyAgain } from './model.ts'
 import { openNewTestCase } from './NewTestCase.tsx'
@@ -50,16 +51,16 @@ export function TestCases({ project, open }: { project: Project; open: string | 
   const shown = rows
     .filter(row => (!view.search.trim() || matches(view.search, row.title, row.key, row.requirementTitle, row.criterionText)) && passes('last', [row.state]) && passes('requirement', [row.requirement]) && passes('labels', row.labels.length ? row.labels : ['none']))
     .toSorted((a, b) => (SORTS[view.sort.key] ?? SORTS['key']!)(a, b) * (view.sort.dir === 'desc' ? -1 : 1))
-  const columns = useMemo((): RecordTableColumn<Row>[] => [
-    { key: 'name', label: 'Name', width: 380, minWidth: 220, sortable: true, render: row => <CellText trail={row.key}>{row.title}</CellText> },
+  const columns = useMemo(() => ([
+    { key: 'name', label: 'Name', minWidth: 220, sortable: true, render: row => <CellText trail={row.key}>{row.title}</CellText> },
     { key: 'requirement', label: 'Requirement', width: 200, sortable: true, foldBelow: 760, render: row => row.requirementTitle ? <CellText>{row.requirementTitle}</CellText> : <span className="tst-dim">None</span>,
       menu: row => ({ label: 'Requirement', search: true, items: requirementItems(requirements, row.requirement, link => editRecord('testCases', row.id, link)) }) },
-    { key: 'criterion', label: 'Criterion', width: 220, sortable: true, foldBelow: 980, render: row => row.criterionText ? <CellText>{row.criterionText}</CellText> : <span className="tst-dim">{row.requirement ? 'All of it' : ''}</span>,
+    { key: 'criterion', label: 'Criterion', width: 240, sortable: true, foldBelow: 900, render: row => row.criterionText ? <CellText>{row.criterionText}</CellText> : <span className="tst-dim">{row.requirement ? 'All of it' : ''}</span>,
       menu: row => row.requirement ? { label: 'Criterion', items: criterionItems(requirements.find(one => one.id === row.requirement), row.criterion, criterion => editRecord('testCases', row.id, { criterion })) } : null },
-    { key: 'labels', label: 'Labels', width: 150, foldBelow: 1120, render: row => <Labels ids={row.labels} /> },
-    { key: 'last', label: 'Last result', width: 170, sortable: true, foldBelow: 480, render: row => row.again ? <AgainTag /> : row.last ? <ResultTag status={row.last.status} /> : <span className="tst-dim">Never tested</span> },
+    { key: 'labels', label: 'Labels', width: 170, foldBelow: 1040, render: row => <Labels ids={row.labels} /> },
+    { key: 'last', label: 'Last result', width: 170, sortable: true, render: row => row.again ? <AgainTag /> : row.last ? <ResultTag status={row.last.status} /> : <span className="tst-dim">Never tested</span> },
     { key: 'updated', label: 'Updated', width: 96, sortable: true, foldBelow: 860, render: row => <span className="tst-dim">{dayText(row.updatedAt ?? row.createdAt)}</span> },
-  ], [requirements])
+  ] satisfies RecordTableColumn<Row>[] as RecordTableColumn<Row>[]).filter(column => column.key !== 'requirement' || view.group !== 'requirement'), [requirements, view.group])
 
   const groups = view.group === 'requirement'
     ? [...requirements.map(one => ({ id: one.id, label: one.title })), { id: 'none', label: NO_REQUIREMENT }].map(group => ({ ...group, rows: shown.filter(row => (row.requirementTitle ? row.requirement : 'none') === group.id) }))
@@ -118,10 +119,13 @@ export function TestCases({ project, open }: { project: Project; open: string | 
     <Sheet id="factory-tests" label={opened ? `${opened.key} ${opened.title}` : 'Test case'} onClose={back}
       record={opened ? <CaseRecord key={opened.id} testCase={opened} /> : null}
       head={<span className="type-id">{opened?.key}</span>}
-      actions={opened && at >= 0 && <>
-        <span className="tst-at">{at + 1} of {inOrder.length}</span>
-        <IconButton icon="chevronUp" label="Previous test case" keys="K" disabled={at <= 0} onClick={() => step(-1)} />
-        <IconButton icon="chevronDown" label="Next test case" keys="J" disabled={at >= inOrder.length - 1} onClick={() => step(1)} />
+      actions={opened && <>
+        {at >= 0 && <Pager at={at} of={inOrder.length} onStep={step} />}
+        <ActionMenu label="Test case options" items={[
+          { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(pageLink(recordPath('testCase', opened.key)), 'Link copied') },
+          { id: 'run', label: 'Start a test run', icon: 'tstRuns', onSelect: () => openNewTestRun({ project: project.id, cases: [opened.id] }) },
+          ...(opened.archivedAt ? [] : [{ separator: true }, { id: 'archive', label: 'Archive', icon: 'folder', onSelect: () => archiveRecord('testCase', opened) }]),
+        ]} />
       </>}>
       {list}
     </Sheet>

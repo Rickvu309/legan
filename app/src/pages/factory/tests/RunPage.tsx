@@ -11,7 +11,7 @@ import { StageMark, stageOf } from '../kit/marks.tsx'
 import { Title, archiveRecord } from '../kit/RecordPage.tsx'
 import { SaveNote, SaveProblem } from '../kit/SaveNote.tsx'
 import { editRecord, useEdits } from '../kit/useEdits.ts'
-import { ListTools } from './ListTools.tsx'
+import { ListTools, Pager } from './ListTools.tsx'
 import { AgainTag, CountsBar, RESULT, ResultTag, RunTag, countsText, doneText } from './marks.tsx'
 import { STATUSES, casesIn, countsOf, csvOf, nextToTest, readyAgain, resultIn, runState, totalOf } from './model.ts'
 import { openAddCases, openNewTestRun } from './NewTestRun.tsx'
@@ -65,9 +65,9 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
     const testCase = cases.get(id)
     if (!testCase) return []
     const result = resultIn(results, run.id, id)
-    const again = readyAgain(result, orders)
+    const again = running && readyAgain(result, orders)
     return [{ id, testCase, result, again, state: again ? 'again' : result?.status ?? 'untested', by: people.find(one => one.id === result?.by)?.name ?? '', at: result ? time(whenText(result.at)) : '', fix: result?.workOrder ? orders.get(result.workOrder) ?? null : null }]
-  }), [run, results, cases, orders, people, time])
+  }), [run, running, results, cases, orders, people, time])
   const shown = rows.filter(row => (!view.search.trim() || matches(view.search, row.testCase.title, row.testCase.key, row.result?.note)) && passes('state', [row.state]) && passes('by', [row.result?.by]))
   const sorted = SORTS[view.sort.key] ? shown.toSorted((a, b) => SORTS[view.sort.key]!(a, b) * (view.sort.dir === 'desc' ? -1 : 1)) : shown
   const groups = view.group === 'state' ? ORDER.map(one => ({ id: one, label: stateLabel(one), rows: sorted.filter(row => row.state === one) })).filter(group => group.rows.length) : null
@@ -93,12 +93,12 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
       navigate(runPath(run, row.testCase))
     }
     return [
-      { key: 'name', label: 'Name', width: 400, minWidth: 220, sortable: true, render: row => <CellText trail={row.testCase.key}>{row.testCase.title}</CellText> },
+      { key: 'name', label: 'Name', minWidth: 220, sortable: true, render: row => <CellText trail={row.testCase.key}>{row.testCase.title}</CellText> },
       { key: 'state', label: 'Result', width: 180, sortable: true, render: row => row.again ? <AgainTag /> : <ResultTag status={row.state as TestStatus} />,
         ...(running && { menu: (row: Row) => ({ label: 'Result', items: STATUSES.filter(status => status !== 'untested' || row.result).map(status => ({ id: status, label: status === 'untested' ? 'Clear result' : RESULT[status].label, icon: RESULT[status].icon, checked: row.result?.status === status, radio: true, onSelect: () => pick(row, status) })) }) }) },
-      { key: 'by', label: 'Tested by', width: 150, sortable: true, foldBelow: 760, render: row => row.by ? <CellText>{row.by}</CellText> : null },
-      { key: 'at', label: 'When', width: 150, sortable: true, foldBelow: 900, render: row => <span className="tst-dim">{row.at}</span> },
-      { key: 'fix', label: 'Fix', width: 190, foldBelow: 640, render: row => row.fix && <span className="tst-fix"><StageMark stage={row.fix.stage} /><CellText>{`${row.fix.key} ${stageOf(row.fix.stage).words}`}</CellText></span> },
+      { key: 'by', label: 'Tested by', width: 130, sortable: true, foldBelow: 780, render: row => row.by ? <CellText>{row.by}</CellText> : null },
+      { key: 'at', label: 'When', width: 150, sortable: true, foldBelow: 960, render: row => <span className="tst-dim">{row.at}</span> },
+      { key: 'fix', label: 'Fix', width: 170, foldBelow: 700, render: row => row.fix && <span className="tst-fix"><StageMark stage={row.fix.stage} /><CellText>{`${row.fix.key} ${stageOf(row.fix.stage).words}`}</CellText></span> },
     ]
   }, [run, orders, running])
 
@@ -118,16 +118,11 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
     <Sheet id="factory-run" label={current ? `${current.testCase.key} ${current.testCase.title}` : 'Result'} onClose={back}
       record={current ? <ResultRecord key={current.id} run={run} testCase={current.testCase} result={current.result} again={current.again} /> : null}
       head={current && <a className="type-id tst-key" href={hrefTo(recordPath('testCase', current.testCase.key))}>{current.testCase.key}</a>}
-      actions={current && at >= 0 && <>
-        <span className="tst-at">{at + 1} of {inOrder.length}</span>
-        <IconButton icon="chevronUp" label="Previous test case" keys="K" disabled={at <= 0} onClick={() => step(-1)} />
-        <IconButton icon="chevronDown" label="Next test case" keys="J" disabled={at >= inOrder.length - 1} onClick={() => step(1)} />
-      </>}>
+      actions={current && at >= 0 && <Pager at={at} of={inOrder.length} onStep={step} />}>
       <header className="tst-run">
         <div className="tst-run-top">
           <div className="tst-run-title"><Title label="Test run title" value={run.title} onChange={title => edits.edit({ title })} /></div>
           <div className="tst-run-acts">
-            <SaveNote edits={edits} />
             {next && <Button kind="primary" kbd="T" onClick={goNext}>{counts.untested === total ? 'Start testing' : counts.untested ? 'Continue testing' : 'Test again'}</Button>}
             {running && !next && total > 0 && <Button kind="primary" onClick={() => void end()}>End run</Button>}
             {!running && counts.passed < total && <Button onClick={again}>Test the rest again</Button>}
@@ -142,6 +137,7 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
             {STATUSES.map(status => <li key={status} data-status={status} data-zero={!counts[status] || undefined}><Icon name={RESULT[status].icon} />{counts[status]} {RESULT[status].label.toLowerCase()}</li>)}
           </ul>
           {run.completedAt && <span className="tst-dim">Ended {time(whenText(run.completedAt, { mid: true }))}{run.completedBy && nameOf(run.completedBy) ? ` by ${nameOf(run.completedBy)}` : ''}</span>}
+          <SaveNote edits={edits} />
         </div>
         <SaveProblem edits={edits} recordKey={run.key} />
         {run.archivedAt && <Callout size="sm" title={`${run.key} is archived`}><p>It’s hidden from the list. Its results are kept.</p><Button size="sm" onClick={() => editRecord('testRuns', run.id, { archivedAt: null })}>Restore</Button></Callout>}

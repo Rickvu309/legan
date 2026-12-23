@@ -27,7 +27,7 @@ const SORTS: Record<string, (a: Row, b: Row) => number> = {
 }
 
 const COLUMNS: RecordTableColumn<Row>[] = [
-  { key: 'name', label: 'Name', width: 360, minWidth: 200, sortable: true, render: row => <CellText trail={row.key}>{row.title}</CellText> },
+  { key: 'name', label: 'Name', minWidth: 200, sortable: true, render: row => <CellText trail={row.key}>{row.title}</CellText> },
   { key: 'state', label: 'Status', width: 170, sortable: true, foldBelow: 620, render: row => row.again > 0 ? <AgainTag /> : <RunTag state={row.state} /> },
   { key: 'results', label: 'Results', width: 230, sortable: true, render: row => <span className="tst-progress"><CountsBar counts={row.counts} /><span>{doneText(row.counts)}</span></span> },
   { key: 'created', label: 'Started', width: 96, sortable: true, foldBelow: 760, render: row => <span className="tst-dim">{dayText(row.createdAt)}</span> },

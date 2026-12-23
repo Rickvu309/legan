@@ -1,11 +1,9 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
 import type { TestCase, TestResult, TestRun, TestStatus } from '../../../../../shared/index.ts'
-import { ActivityItem, ActivityTimeline, Avatar, Button, Callout, Icon, Kbd, Menu, Textarea, Tooltip, toast, useHotkey, usePopover } from '../../../design-system/index.ts'
+import { ActivityItem, ActivityTimeline, Avatar, Button, Callout, Kbd, Menu, Textarea, Tooltip, toast, useHotkey, usePopover } from '../../../design-system/index.ts'
 import { useDisplayPeople, useTime } from '../../../lib/presentation.ts'
-import { hrefTo } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { whenText } from '../../../lib/when.ts'
-import { recordPath } from '../kit/kinds.ts'
 import { StageMark, stageOf } from '../kit/marks.tsx'
 import { RecordBody, RefRow, Section } from '../kit/RecordPage.tsx'
 import { useRecords } from '../kit/useEdits.ts'
@@ -15,8 +13,9 @@ import { EvidenceFiles, EvidencePicker } from './Evidence.tsx'
 import { RESULT, ResultTag } from './marks.tsx'
 import { STATUSES, changedSince } from './model.ts'
 import { criterionText } from './pickers.tsx'
+import { Proves } from './Proves.tsx'
 import { draftKey, record, useResultDraft } from './recording.ts'
-import { StepsList } from './Steps.tsx'
+import { StepsList } from './CaseSteps.tsx'
 import { fixResult, useOrders, useResults } from './store.ts'
 
 const NONE: never[] = []
@@ -46,11 +45,11 @@ export function ResultRecord({ run, testCase, result, again }: ResultRecordProps
   }
   return (
     <div className="tst-record">
-      <div className="tst-main">
+      <div className="tst-main tst-single">
         <h1 className="tst-title">{testCase.title}</h1>
-        {requirement && <a className="tst-proves" href={hrefTo(recordPath('requirement', requirement.key))}><Icon name="facRequirements" /><span>{requirement.title}</span>{criterion && <span className="tst-proves-criterion">{criterion}</span>}</a>}
+        {requirement && <Proves requirement={requirement} criterion={criterion} />}
         {again && <Callout size="sm" icon="tstAgain" title="Ready to test again"><p>The fix is delivered. This result stays failed until someone tests it.</p></Callout>}
-        {running && <ResultButtons now={form?.status ?? result?.status ?? 'untested'} onPress={press} />}
+        {running && <ResultButtons now={form?.status ?? result?.status ?? 'untested'} clear={!!result} onPress={press} />}
         {result && !form && (
           <div className="tst-who">
             {!running && <ResultTag status={result.status} />}
@@ -77,7 +76,7 @@ export function ResultRecord({ run, testCase, result, again }: ResultRecordProps
   )
 }
 
-function ResultButtons({ now, onPress }: { now: TestStatus; onPress: (status: TestStatus) => void }) {
+function ResultButtons({ now, clear, onPress }: { now: TestStatus; clear: boolean; onPress: (status: TestStatus) => void }) {
   useHotkey(STATUSES.map(status => RESULT[status].key), e => {
     const status = STATUSES.find(one => RESULT[one].key === e.key)
     if (status) onPress(status)
@@ -87,7 +86,7 @@ function ResultButtons({ now, onPress }: { now: TestStatus; onPress: (status: Te
       {STATUSES.map(status => {
         const { label, icon, key } = RESULT[status]
         const on = now === status
-        if (status === 'untested') return !on && <Button key={status} kind="ghost" aria-keyshortcuts={key} onClick={() => onPress(status)}>Clear<Kbd>{key}</Kbd></Button>
+        if (status === 'untested') return clear && <Button key={status} kind="ghost" aria-keyshortcuts={key} onClick={() => onPress(status)}>Clear<Kbd>{key}</Kbd></Button>
         return <Tooltip key={status} label={status === 'passed' ? 'Saves at once, then opens the next test case' : ''}><Button icon={icon} className="tst-result" data-status={status} aria-pressed={on} aria-keyshortcuts={key} onClick={() => onPress(status)}>{label}<Kbd>{key}</Kbd></Button></Tooltip>
       })}
     </div>

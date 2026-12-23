@@ -7,7 +7,7 @@ import { projectHere } from '../kit/compose.ts'
 import { ComposerChip, NewRecord, openComposer, useNewRecord } from '../kit/NewRecord.tsx'
 import { useRecords } from '../kit/useEdits.ts'
 import { criterionItems, criterionText, requirementItems, useLabelItems } from './pickers.tsx'
-import { StepsEditor } from './Steps.tsx'
+import { StepsEditor } from './CaseSteps.tsx'
 import './tests.css'
 
 type Extra = { preconditions: string; steps: TestStep[]; requirement: string | null; criterion: string | null; labels: string[] }
@@ -37,7 +37,7 @@ function NewTestCase({ project, chosen, close }: { project: string | null; chose
     <NewRecord form={form} placeholder="Why this is worth testing" chips={<>
       <ComposerChip icon="facRequirements" label={requirement?.title ?? 'Requirement'} on={!!requirement} menuLabel="Requirement" search width={340} items={requirementItems(requirements, extra.requirement, link => setExtra(link))} />
       {!!requirement?.criteria.length && <ComposerChip icon="check" label={criterion ?? 'Criterion'} on={!!criterion} menuLabel="Criterion" width={380} items={criterionItems(requirement, extra.criterion, id => setExtra({ criterion: id }))} />}
-      <ComposerChip icon="label" label={labels.join(', ') || 'Labels'} on={labels.length > 0} menuLabel="Labels" search items={useLabelItems(extra.labels, next => setExtra({ labels: next }))} />
+      <ComposerChip icon="tag" label={labels.join(', ') || 'Labels'} on={labels.length > 0} menuLabel="Labels" search items={useLabelItems(extra.labels, next => setExtra({ labels: next }))} />
     </>}>
       <h2 className="tst-field">Steps</h2>
       <StepsEditor value={extra.steps} onChange={steps => setExtra({ steps })} />
