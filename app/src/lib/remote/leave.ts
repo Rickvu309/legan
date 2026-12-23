@@ -1,6 +1,7 @@
 import type { AppState } from '../store.ts'
 import type { Client } from './client.ts'
 import type { Saver } from './documents.ts'
+import { LEFT_MARK, PREFIX, endDrafts } from './drafts.ts'
 
 type Leaving = NonNullable<AppState['leaving']>
 
@@ -197,4 +198,36 @@ export async function endSession({ ask, hold, onSignedOut, out, failed }: EndOpt
   if (!answer) return 'unreachable'
   failed()
   return false
+}
+
+type ForgetStorage = Pick<Storage, 'length' | 'key' | 'getItem' | 'setItem' | 'removeItem'>
+
+const keysOf = (storage: ForgetStorage): string[] => Array.from({ length: storage.length }, (_, i) => storage.key(i) ?? '')
+
+function wipe(storage: ForgetStorage, account: string) {
+  const own = [PREFIX + account, `${PREFIX}documents.${account}`]
+  for (const key of keysOf(storage)) if (own.includes(key) || key.startsWith(`${PREFIX}changes.${account}.`)) storage.removeItem(key)
+}
+
+export function forgetDrafts(storage: ForgetStorage | null | undefined, account: string) {
+  endDrafts()
+  try {
+    if (!storage) return
+    storage.setItem(LEFT_MARK + account, '1')
+    for (const list of ['back', 'sent']) storage.removeItem(PREFIX + list)
+  } catch {}
+  try {
+    if (storage) wipe(storage, account)
+  } catch {}
+}
+
+export async function sweepDrafts(storage: ForgetStorage | null | undefined, except: string | null = null, locks: Pick<LockManager, 'query'> | null | undefined = globalThis.navigator?.locks) {
+  if (!storage || !locks?.query) return
+  for (const key of keysOf(storage)) {
+    const account = key.slice(LEFT_MARK.length)
+    if (!key.startsWith(LEFT_MARK) || account === except) continue
+    const { held = [] } = await locks.query()
+    if (held.some(lock => lock.name?.startsWith(`${PREFIX}changes.${account}.`)) || storage.getItem(LEFT_MARK + account) === null) continue
+    wipe(storage, account)
+  }
 }

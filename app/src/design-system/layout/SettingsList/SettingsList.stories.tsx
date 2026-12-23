@@ -76,7 +76,7 @@ function Workspace({ onRename, label, description, locked, disabled, danger, htm
           <SettingsRow label={label} description={description} htmlFor={locked ? undefined : nameId} locked={locked} disabled={disabled} danger={danger}
             control={<div style={{ width: 256 }}><PrefixInput id={nameId} disabled={disabled} value={name} onChange={v => { setName(v); onRename(v) }} /></div>} />
           <SettingsRow label="URL" htmlFor={localId + '-url'}
-            control={<div style={{ width: 256 }}><PrefixInput id={localId + '-url'} prefix="legan.app/" value={slug} onChange={setSlug} /></div>} />
+            control={<div style={{ width: 256 }}><PrefixInput id={localId + '-url'} prefix="task.legan.app/" value={slug} onChange={setSlug} /></div>} />
         </SettingsCard>
       </SettingsSection>
       <SettingsSection title="Time & region">
@@ -103,7 +103,7 @@ export const Playground: StoryObj<WorkspaceArgs> = {
   render: args => <Workspace {...args} />,
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
-    await expect(c.getByText('legan.app/')).toBeVisible()
+    await expect(c.getByText('task.legan.app/')).toBeVisible()
     const name = c.getByLabelText('Name')
     await userEvent.clear(name)
     await userEvent.type(name, 'Legan')
