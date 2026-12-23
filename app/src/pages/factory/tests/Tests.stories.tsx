@@ -55,6 +55,18 @@ export const SearchWithoutAccents: Story = {
   },
 }
 
+export const ListKeepsItsView: Story = {
+  ...page(CASES),
+  name: 'The list keeps its grouping, order and closed groups',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(await canvas.findByRole('button', { name: 'Name' }))
+    await userEvent.click(canvas.getByRole('button', { name: /Show which clients pay late/ }))
+    await waitFor(() => expect(getState().factoryViews?.testCases?.['invoices']).toMatchObject({ group: 'requirement', sort: 'name', direction: 'asc', closed: ['rqm-2'] }))
+    await expect(canvas.queryByRole('row', { name: /The list starts with/ })).toBeNull()
+  },
+}
+
 export const CaseOverTheList: Story = {
   ...page('/test-case/TC-2'),
   play: async ({ canvasElement }) => {

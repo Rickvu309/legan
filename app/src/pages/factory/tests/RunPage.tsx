@@ -17,7 +17,7 @@ import { openAddCases, openNewTestRun } from './NewTestRun.tsx'
 import { record, startDraft } from './recording.ts'
 import { ResultRecord } from './ResultRecord.tsx'
 import { runPath, useCases, useOrders, useResults, useTester } from './store.ts'
-import { byText, matches, useView } from './view.ts'
+import { byText, matches, useRunView } from './view.ts'
 import { nowISO, whenText } from '../kit/clock.ts'
 
 type Row = { id: string; testCase: TestCase; result: TestResult | null; again: boolean; state: TestStatus | 'again'; by: string; at: string; fix: WorkOrder | null }
@@ -55,7 +55,7 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
   const people = useDisplayPeople()
   const tester = useTester()
   const time = useTime()
-  const control = useView(`${run.id}:results`, { group: 'none', sort: { key: 'order', dir: 'asc' } })
+  const control = useRunView(run.id, { group: 'none', sort: { key: 'order', dir: 'asc' } })
   const { view, set, filter, passes } = control
   const counts = countsOf(run, results)
   const total = totalOf(counts)
