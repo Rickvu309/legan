@@ -22,6 +22,7 @@ export const MAX_MAIN_WAITS = 2
 const MAIN_WAIT_MS = 60 * 60 * 1000
 const MAIN_POLL_MS = 60000
 const RERUN_GRACE_MS = 10 * 60 * 1000
+const UPDATE_APPLY_MS = 10 * 60 * 1000
 const MAIN_RUNS = 'repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=100'
 
 class Stop extends Error {
@@ -329,6 +330,7 @@ async function follow(io, { git, gh }, number, first) {
   let mainWaits = 0
   let rerunUntil = 0
   let unstarted = { head: null, since: 0 }
+  let applying = { head: null, since: 0 }
   const knob = io.env.LEGAN_LAND_POLL_MS
   const mainPause = pacer({ near: MAIN_POLL_MS, late: MAIN_POLL_MS, knob })
   const mainLimit = Number(io.env.LEGAN_LAND_MAIN_WAIT_MS ?? MAIN_WAIT_MS)
@@ -372,6 +374,12 @@ async function follow(io, { git, gh }, number, first) {
       if (!ownUpdate(head)) return { code: 1, line: `#${number}'s head is ${head.slice(0, 7)}, not ${trusted.slice(0, 7)}, the commit land checked or made by updating the branch, so land does not merge it. Look at ${head.slice(0, 7)}; to land it as it is, run node ci/dev.mjs land --follow --pr ${number}.` }
       trusted = head
       asked = null
+    }
+    if (applying.head === head) {
+      if (Date.now() - applying.since >= UPDATE_APPLY_MS) return { code: 1, line: `GitHub accepted the update of #${number}, but its head is still ${head.slice(0, 7)} after ${Math.round(UPDATE_APPLY_MS / 60000)} min, so land does not merge the head it updated from. Run node ci/dev.mjs land --follow --pr ${number} again.` }
+      say(`wait    GitHub is still updating the branch from ${head.slice(0, 7)}`)
+      await wait()
+      continue
     }
     const checks = checksOf(pull.statusCheckRollup)
     if (checks.some(c => c.state === 'fail')) {
@@ -431,6 +439,7 @@ async function follow(io, { git, gh }, number, first) {
         if (updated.limited) continue
         if (!updated.ok) throw new Stop(1, `GitHub could not update the branch: ${firstLine(updated.stderr)}. Rebase on origin/main, push with git push --force-with-lease, and land again.`)
         refreshes += 1
+        applying = { head, since: Date.now() }
         await wait()
         continue
       }

@@ -390,6 +390,37 @@ test('after its one update, land merges the green head even when main gains anot
   assert.equal(r.lines.at(-1), 'Merged #7.')
 })
 
+test('when GitHub applies the accepted update a few reads later, land waits for it and never merges the head it updated from', async () => {
+  const s = setup(HOME)
+  onGitHub(s)
+  const pending = join(s.dir, 'pending')
+  const count = join(s.dir, 'count')
+  const view = join(s.dir, 'view.mjs')
+  const update = join(s.dir, 'update.sh')
+  const late = join(s.dir, 'late.sh')
+  writeFileSync(late, `if [ -f ${pending} ]; then
+  n=$(($(cat ${count} 2>/dev/null || echo 0) + 1))
+  echo $n > ${count}
+  if [ $n -ge 3 ]; then rm ${pending}; sh ${update} ${s.remote} '' >/dev/null; fi
+fi
+node ${view} ${s.remote} ${join(s.dir, 'merged')}
+`)
+  const rules = JSON.parse(readFileSync(s.rulesFile, 'utf8')).map(rule =>
+    rule.args === 'pr view 7' ? { ...rule, run: `sh ${late}` }
+      : rule.args.endsWith('/update-branch') ? { ...rule, run: `touch ${pending}` }
+        : rule)
+  writeFileSync(s.rulesFile, JSON.stringify(rules))
+  const first = s.git('rev-parse', 'HEAD')
+  mainGains(s, 'app/src/pages/work/Work.jsx', 'perf(app): drop the workspace constant (#125)')
+  const r = await s.land([], {}, { follow: true })
+  assert.equal(r.code, 0, r.text)
+  assert.ok(r.lines.includes(`wait    GitHub is still updating the branch from ${first.slice(0, 7)}`), r.text)
+  const head = s.remoteHead('feat/land')
+  assert.notEqual(head, first)
+  assert.equal(s.ghCalls().filter(c => c.includes('PUT')).length, 1)
+  assert.deepEqual(mergeCall(s), ['pr', 'merge', '7', '--squash', '--match-head-commit', head])
+})
+
 test('land never updates the branch while checks are pending, and updates once the run is green', async () => {
   const s = setup(HOME)
   rollupsThenGreen(s, [running, running, ciQueued])
