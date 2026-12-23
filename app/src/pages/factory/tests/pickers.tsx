@@ -33,14 +33,19 @@ export function useLabelItems(now: readonly string[], change: (labels: string[])
 
 export const Labels = ({ ids }: { ids: readonly string[] }) => <span className="tst-labels">{ids.map(id => <LabelChip key={id} id={id} />)}</span>
 
-type MenuRowProps = { icon: ComponentProps<typeof PropertyRow>['icon']; label: string; items: Items; search?: boolean; width?: number; placeholder?: string; children?: ReactNode; tip?: string | undefined }
+type MenuRowProps = { icon?: ComponentProps<typeof PropertyRow>['icon']; label: string; items: Items; search?: boolean; width?: number; placeholder?: string; children?: ReactNode; tip?: string | undefined; named?: boolean }
 
-export function MenuRow({ icon, label, items, search = false, width = 300, placeholder, children, tip }: MenuRowProps) {
+export function MenuRow({ icon, label, items, search = false, width = 300, placeholder, children, tip, named = false }: MenuRowProps) {
   const menu = usePopover<HTMLElement>()
-  return (
+  const row = (
     <>
       <PropertyRow ref={menu.ref} {...(icon && { icon })} label={label} placeholder={placeholder} {...(tip && { tip })} aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle}>{children}</PropertyRow>
       {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} label={label} items={items} search={search} width={width} />}
     </>
   )
+  return named ? <NamedRow label={label}>{row}</NamedRow> : row
 }
+
+export const NamedRow = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div className="tst-prop"><span className="tst-prop-name" aria-hidden="true">{label}</span>{children}</div>
+)
