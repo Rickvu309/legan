@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkOrdersView } from '../../../../../shared/index.ts'
-import { arrange, foldId, unfolded, countsOf, nested, placeBefore, stepOver, type OrderFacts } from './arrange.ts'
+import { arrange, foldId, unfolded, countsOf, nested, placeBefore, siblingBefore, stepOver, type OrderFacts } from './arrange.ts'
 import type { OrderRow } from './row.ts'
 
 const row = (n: number, extra: Partial<OrderRow> = {}, order?: number): OrderRow => ({
@@ -107,4 +107,17 @@ test('folding a parent hides everything below it, and a loop of parents hides no
   assert.deepEqual(unfolded(rows, [foldId('w1')]).map(one => one.id), ['w1', 'w4'])
   assert.deepEqual(unfolded(rows, [foldId('w2')]).map(one => one.id), ['w1', 'w2', 'w4'])
   assert.equal(unfolded([row(1, under('w2')), row(2, under('w1'))], []).length, 2)
+})
+
+test('a dropped row lands beside its own kind: after another parent’s children, and never outside its own parent', () => {
+  const under = (id: string) => ({ parent: { id, key: '', name: '' } })
+  const rows = [row(1), row(2, under('w1')), row(3, under('w1')), row(4), row(5)]
+  assert.equal(siblingBefore(rows, rows[4]!, 'w4'), 'w4')
+  assert.equal(siblingBefore(rows, rows[4]!, 'w3'), 'w4')
+  assert.equal(siblingBefore(rows, rows[3]!, null), null)
+  assert.equal(siblingBefore(rows, rows[2]!, 'w2'), 'w2')
+  assert.equal(siblingBefore(rows, rows[1]!, 'w4'), 'w4')
+  assert.equal(siblingBefore(rows, rows[1]!, 'w5'), undefined)
+  assert.equal(siblingBefore(rows, rows[1]!, 'w1'), undefined)
+  assert.equal(siblingBefore(rows, row(9), 'w2'), 'w4')
 })

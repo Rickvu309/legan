@@ -1,12 +1,13 @@
 import { useMemo, useState, type KeyboardEvent } from 'react'
 import type { WorkOrderSort } from '../../../../../shared/index.ts'
-import { Avatar, Icon, listCount, NothingFound, PriorityIcon, ProgressRing, RecordTable, Tag, toast, type DataTableGroup, type DataTableKey, type DataTableSort } from '../../../design-system/index.ts'
+import { Avatar, Icon, listCount, NothingFound, PriorityIcon, ProgressRing, RecordTable, Tag, toast, type DataTableGroup, type DataTableKey, type DataTableSort, type RecordTableMove } from '../../../design-system/index.ts'
 import { useStore } from '../../../lib/store.ts'
 import { StageMark } from '../kit/marks.tsx'
 import type { StageGroup } from '../kit/stages.ts'
 import { phaseState, spanText } from '../phases/phases.ts'
-import { foldId, nested, slotsOf, stepOver, unfolded, type OrderGroup } from './arrange.ts'
+import { foldId, nested, siblingBefore, slotsOf, stepOver, unfolded, type OrderGroup } from './arrange.ts'
 import { dropOn, editOrder } from './changes.ts'
+import { move as moveRow, reorder, verdictOf } from './dragMoves.ts'
 import { assigneeItems, labelItems, orderMenu, phaseItems, priorityItems, stageItems, typeItems, type MenuItem } from './menus.tsx'
 import { ORDERS } from './orders-bulk.ts'
 import { SORTS, useOrderColumns } from './OrdersColumns.tsx'
@@ -75,13 +76,14 @@ export function OrdersTable({ project, rows, arranged, facts, view, set, openId,
   }), [groups, closed, facts.phases, facts.today, set, onAdd])
 
   const sort: DataTableSort | null = SORTS.includes(view.sort) ? { key: view.sort, dir: view.direction } : null
-  const onSort = (next: DataTableSort | null) => set(next ? { sort: next.key as WorkOrderSort, direction: next.dir } : { sort: 'manual', direction: 'asc' })
+  const useManual = () => set({ sort: 'manual', direction: 'asc' })
+  const onSort = ({ key, dir }: DataTableSort) => set({ sort: key as WorkOrderSort, direction: dir })
 
   const groupOf = (row: OrderRow) => groups.find(group => group.rows.some(one => one.id === row.id))
   const stepped = (row: OrderRow, by: 1 | -1) => view.sort === 'manual' ? stepOver(rows, groupOf(row)?.rows ?? [], row.id, by) : null
   const step = (row: OrderRow, by: 1 | -1) => {
     if (view.sort !== 'manual') {
-      toast('Rows move only in manual order', { tone: 'error', replaceKey: 'orders-manual', action: 'Use manual', onAction: () => set({ sort: 'manual', direction: 'asc' }) })
+      toast('Rows move only in manual order', { tone: 'error', replaceKey: 'orders-manual', action: 'Use manual', onAction: useManual })
       return
     }
     const result = stepped(row, by)
@@ -96,6 +98,29 @@ export function OrdersTable({ project, rows, arranged, facts, view, set, openId,
     if (!row) return
     event.preventDefault()
     step(row, event.key === 'ArrowUp' ? -1 : 1)
+  }
+
+  const landing = ({ id, group, before }: RecordTableMove) => {
+    const row = rows.find(one => one.id === id)
+    const from = row && groupOf(row)
+    const to = groups.find(one => one.id === group)
+    return row && from && to ? { row, from, to, before: siblingBefore(to.rows, row, before === null ? null : String(before)) } : null
+  }
+  const canRowMove = (move: RecordTableMove): true | string => {
+    const at = landing(move)
+    if (!at) return 'This row is gone.'
+    const verdict = verdictOf(at.row, at.from, at.to, view.sort === 'manual')
+    if (verdict.kind === 'refused') return verdict.words
+    if (verdict.kind === 'open') return true
+    if (view.sort !== 'manual') return 'Rows move only in manual order'
+    return at.before === undefined ? `${at.row.key} stays under ${at.row.parent?.key}, its parent` : true
+  }
+  const onRowMove = (move: RecordTableMove) => {
+    const at = landing(move)
+    if (!at) return
+    const mover = { manual: view.sort === 'manual', say: setNews, useManual }
+    if (at.from !== at.to) moveRow(at.row, at.from, at.to, view.sort === 'manual' ? at.before : undefined, mover)
+    else if (at.before !== undefined) reorder(at.row, { ...at.to, rows }, at.before, mover)
   }
 
   const movesOf = (row: OrderRow): MenuItem[] => {
@@ -130,7 +155,7 @@ export function OrdersTable({ project, rows, arranged, facts, view, set, openId,
   return (
     <div className="ot" data-picking={picked.length > 0 || undefined} onKeyDown={onKeyDown}>
       <RecordTable fill label="Work orders" columns={columns} groups={sections} layout={view.columns} onLayoutChange={layout => set({ columns: layout })}
-        sort={sort} onSort={onSort} onRowClick={row => onOpen(row.key)} rowActions={rowActions} selectedIds={pickedIds} onSelect={setSelected} openId={openId}
+        sort={sort} onSort={onSort} onSortClear={useManual} onRowMove={onRowMove} canRowMove={canRowMove} onRowClick={row => onOpen(row.key)} rowActions={rowActions} selectedIds={pickedIds} onSelect={setSelected} openId={openId}
         depth={row => depths.get(row.id) ?? 0} empty={<NothingFound noun={ORDERS} onClear={onClear} />}
         footer={listCount(count, rows.length, ORDERS)} />
       <OrdersSelection project={project} rows={picked} facts={facts} onClear={() => setSelected(NONE)} />

@@ -8,7 +8,7 @@ export type Verdict = { kind: 'home' | 'open'; line: boolean } | { kind: 'refuse
 
 export type Landing = 'now' | 'soon' | 'home'
 
-type Column = Pick<OrderGroup, 'id' | 'by' | 'value' | 'label' | 'rows'>
+type Column = Pick<OrderGroup, 'id' | 'by' | 'value' | 'label'> & { rows: readonly OrderRow[] }
 
 const ASKS_SERVER: ReadonlySet<OrderGroup['by']> = new Set(['stage', 'blueprint'])
 
