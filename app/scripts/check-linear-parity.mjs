@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import { appendFileSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { extname, join, resolve, sep } from 'node:path'
@@ -18,6 +19,7 @@ const shard = shardArg?.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number)
 if (shardArg !== undefined && !(shard && shard[0] >= 1 && shard[0] <= shard[1])) throw new Error('Expected --shard k/n with 1 <= k <= n, got ' + shardArg)
 if (!/^[1-9]\d*$/.test(concurrencyArg)) throw new Error('Expected --concurrency N with N >= 1, got ' + concurrencyArg)
 const concurrency = Number(concurrencyArg)
+const CLEAN_EVERY = 25
 const root = resolve(positionals[0] || 'storybook-static')
 const spec = JSON.parse(await readFile(new URL('./linear-spec.json', import.meta.url), 'utf8'))
 const T = spec.thresholds
@@ -361,9 +363,20 @@ try {
   const tabs = []
   for (let i = 0; i < Math.max(1, Math.min(concurrency, pooled.length)); i++) tabs.push(await openTab())
   let next = 0
+  let cleaned = 0
   await Promise.all(tabs.map(async tab => {
-    while (next < pooled.length) await checkStory(tab, pooled[next++])
+    for (let opened = 1; next < pooled.length; opened++) {
+      await checkStory(tab, pooled[next++])
+      if (opened % CLEAN_EVERY) continue
+      await tab.page('HeapProfiler.collectGarbage')
+      cleaned++
+    }
   }))
+  if (cleaned) {
+    const line = `parity: asked the browser ${cleaned} times to clear the pages its tabs had left, after every ${CLEAN_EVERY} stories in a tab. Left to itself it keeps hundreds of them, runs out of memory, and then a story that holds still looks like one that keeps changing.`
+    console.log('\n' + line)
+    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n${line}\n`)
+  }
   for (const s of stories.filter(s => SEQUENTIAL.has(s.id))) await checkStory(tabs[0], s)
 } finally {
   await shutdown()
