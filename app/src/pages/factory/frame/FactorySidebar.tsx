@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import type { Project } from '../../../../../shared/index.ts'
-import { Icon, IconButton, Sidebar, SidebarItem, Tooltip } from '../../../design-system/index.ts'
+import { Icon, IconButton, Sidebar, SidebarItem, Tooltip, useHotkey } from '../../../design-system/index.ts'
 import { actions } from '../../../shell/actions.ts'
 import { SIDEBARS } from '../../../shell/home.ts'
 import { thingsIn, waitingIn, type HomeRow } from '../home/home.ts'
@@ -14,6 +14,9 @@ import { ProjectSwitcher } from './ProjectSwitcher.tsx'
 import './frame.css'
 
 const FIRST_ROWS = ['[role=treeitem]:not(.tree-section)', 'a.nav-item', 'button']
+
+const SECOND_LEVEL = '.fac-back, .fac-find, .fac-scroll'
+const TOP_ROW = '.nav-item, [role=treeitem][aria-level="1"]:not([aria-expanded=true])'
 
 type SidebarProps = {
   project: Project
@@ -51,6 +54,18 @@ export function FactorySidebar({ project, module, current, waiting, running, mai
     setView(PLAIN_VIEW)
     opener.current?.focus()
   }
+  useHotkey('escape', () => {
+    if (!document.activeElement?.closest(SECOND_LEVEL)) return
+    if (filtering) closeFilter()
+    else onMain()
+  }, { enabled: drilled, fallback: true })
+  const leaveByArrow = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== 'ArrowLeft' || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !drilled || filtering) return
+    if (!(event.target as HTMLElement).matches(TOP_ROW)) return
+    event.preventDefault()
+    event.stopPropagation()
+    onMain()
+  }
   useEffect(() => {
     setView(PLAIN_VIEW)
     setFiltering(false)
@@ -73,7 +88,7 @@ export function FactorySidebar({ project, module, current, waiting, running, mai
       </div>
       {drilled && active && <ModuleMenu modules={modules} current={active} running={running} waiting={thingsIn(waiting)} onNeeds={() => document.querySelector<HTMLElement>('.fac-needs')?.click()} onOpen={onOpen} onBack={onMain} />}
       {specs && filtering && <SpecFilter view={view} onChange={setView} onClose={closeFilter} />}
-      <div ref={list} className="fac-scroll scroll-fade" key={drilled ? module : 'main'}>
+      <div ref={list} className="fac-scroll scroll-fade" key={drilled ? module : 'main'} onKeyDownCapture={leaveByArrow}>
         {specs && changed ? <FoundSpecs kind={specs} project={project.id} current={current} view={view} onClear={() => setView({ ...view, title: '' })} /> : Aside ? <Aside project={project} current={current} /> : (
           <nav aria-label={project.name}>
             <div className="fac-nav">{modules.filter(one => one.group === 'start').map(link)}</div>

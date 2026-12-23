@@ -3,6 +3,7 @@ import { Button, Collection, EmptyState, Icon, IconButton, Input } from '../../d
 import { getRoute, hrefTo, navigate } from '../../lib/router.ts'
 import { useStore } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
+import { askInAgents } from './AgentPanel.tsx'
 import { highlightParts } from './match.ts'
 import { searchElsewhere, searchProject, several, type ProjectHit } from './records.ts'
 
@@ -93,7 +94,10 @@ export function ProjectResults({ project, query }: { project: string; query: { q
       <div className="as-s-body">
         {!rows.length && (term
           ? <EmptyState variant="inline" title={`Nothing matches “${term}”`} text={inAll ? undefined : 'Check the spelling or try fewer words.'}
-              action={inAll ? <Button size="sm" onClick={() => show(term, ALL)}>{`Show ${inAll} of every kind`}</Button> : undefined} />
+              action={<>
+                {inAll > 0 && <Button size="sm" onClick={() => show(term, ALL)}>{`Show ${inAll} of every kind`}</Button>}
+                <Button size="sm" onClick={() => askInAgents(term)}>Ask Legan about it</Button>
+              </>} />
           : <EmptyState variant="inline" title="Nothing to search yet" text="Requirements, blueprints, work orders, tests and feedback show here." />)}
         {rows.length > 0 && (
           <div id={id} role="listbox" aria-label={term ? 'Search results' : 'Recently updated'}>

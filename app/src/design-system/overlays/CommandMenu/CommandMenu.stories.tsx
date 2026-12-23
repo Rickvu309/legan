@@ -151,6 +151,20 @@ export const NestedQueryIsReported: Story = {
   },
 }
 
+export const FillAndRun: Story = {
+  name: 'An item that fills the search also runs, and the menu stays open',
+  render: ({ onSelect, ...args }) => <CommandMenu {...args} items={[{ id: 'wider', label: 'Search everywhere', fillSearch: 'search', onSelect: () => onSelect('wider') }]} />,
+  play: async ({ canvasElement, args }) => {
+    const input = within(canvasElement).getByRole('combobox')
+    await userEvent.click(input)
+    await userEvent.keyboard('{Enter}')
+    await expect(args.onSelect).toHaveBeenCalledWith('wider')
+    await expect(args.onClose).not.toHaveBeenCalled()
+    await expect(input).toHaveValue('search')
+    await expect(input).toHaveFocus()
+  },
+}
+
 export const EmptySearch: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)

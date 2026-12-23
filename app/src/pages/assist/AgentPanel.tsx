@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { ActionMenu, Callout, DURATION, EASE, Input, Button, Dialog, Icon, IconButton, Menu, ModelLogo, ResourceLink, Tooltip, openDialog, reduced, toast, usePopover, useToastClearance } from '../../design-system/index.ts'
+import { ActionMenu, Callout, DURATION, EASE, Input, Button, Dialog, Icon, IconButton, Menu, ModelLogo, ResourceLink, Tooltip, openDialog, reduced, toast, useEdgeResize, usePopover, useToastClearance } from '../../design-system/index.ts'
 import { getState, patch, remove, uid, update, useStore } from '../../lib/store.ts'
 import { getRoute, match, navigate } from '../../lib/router.ts'
 import { agentDocument, canAssign } from './access.ts'
@@ -178,6 +178,49 @@ function useDock(open: boolean) {
   }, [open])
 }
 
+const DOCKED_FROM = 900
+const DOCK = { initial: 320, min: 320, max: 560 }
+const RECORD_MIN = 480
+
+function useDockRoom() {
+  const [room, setRoom] = useState<number | null>(null)
+  useLayoutEffect(() => {
+    let watched: Element | null = null
+    const measure = () => {
+      const page = document.querySelector('main.panel')
+      if (page !== watched) {
+        observer.disconnect()
+        if (page) observer.observe(page)
+        watched = page
+      }
+      setRoom(page && innerWidth >= DOCKED_FROM ? Math.floor(innerWidth - page.getBoundingClientRect().left - RECORD_MIN) : null)
+    }
+    const observer = new ResizeObserver(measure)
+    measure()
+    window.addEventListener('resize', measure)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [])
+  return room
+}
+
+function DockEdge() {
+  const room = useDockRoom()
+  const { size, handle } = useEdgeResize({
+    storageKey: 'legan.pane.factory-agent', ...DOCK, max: Math.min(DOCK.max, room ?? DOCK.max), edge: 'left', label: 'agent panel', controls: 'legan-agent',
+  })
+  const width = room === null ? null : size
+  useLayoutEffect(() => {
+    if (width === null) return undefined
+    const { style } = document.documentElement
+    style.setProperty('--agent-width', `${width}px`)
+    return () => { style.removeProperty('--agent-width') }
+  }, [width])
+  return room !== null && room > DOCK.min ? <div {...handle} /> : null
+}
+
 function usePageInert(open: boolean, phone: string) {
   useLayoutEffect(() => {
     if (!open) return undefined
@@ -267,6 +310,7 @@ export function AgentPanel({ path }: { path: string }) {
   const style: CSSProperties & { '--ap-origin': string | undefined } = { '--ap-origin': motion.origin }
   return (
     <div className="ap-motion" data-enter={motion.enter || undefined} data-leaving={leaving || undefined} data-instant={motion.instant || undefined} inert={leaving || undefined} style={style}>
+      {docked && <DockEdge />}
       <PanelBody key={shown.key} st={shown} />
     </div>
   )
@@ -349,22 +393,40 @@ export function ProjectChat({ project, onOpen, ...chat }: ProjectChatProps) {
 
 const newChatDraft = (project: string | null | undefined): DraftKey => `factory-chat:${project}`
 
+let focusNewChat = false
+
+const focusEnd = (field: HTMLTextAreaElement) => {
+  field.focus({ preventScroll: true })
+  field.setSelectionRange(field.value.length, field.value.length)
+}
+
+export function askInAgents(words: string) {
+  const place = actions.factoryAgent?.place(getRoute().path, getState())
+  if (!place) return actions.askLegan?.(words)
+  const key = newChatDraft(place.project)
+  const unsent = getState().composerDrafts?.[key]?.trimEnd()
+  saveDraft(key, unsent && unsent !== words ? `${unsent}\n${words}` : words)
+  closeAgentPanel()
+  const field = document.querySelector<HTMLTextAreaElement>('.ap-page[data-new] textarea')
+  if (field) focusEnd(field)
+  else focusNewChat = true
+  navigate(place.chats)
+  return true
+}
+
 function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null) => void }) {
   const issue = useStore(s => s.issues.find(i => i.id === st.issue)) || null
   const onScreen = useStore(s => st.document && s.documents.find(d => d.id === st.document)) || null
   const runs = useStore(s => s.runs)
   const chatId = useRef<string | null | undefined>(st.chatId)
   const chat = runs.find(r => r.id === chatId.current)
-  const [draft, setDraft] = useState({ text: onOpen ? getState().composerDrafts?.[newChatDraft(st.project)] ?? '' : '', sources: st.sources || [] })
+  const [draft, setDraft] = useState({ text: '', sources: st.sources || [] })
+  const [newChat, setNewChat] = useDraft(newChatDraft(st.project))
   const [sessionId, setSessionId] = useState(st.session ?? null)
   const [reply, setReply] = useDraft(replyDraftKey(sessionId!))
-  const text = chat ? chat.draft || '' : sessionId ? reply : draft.text
+  const text = chat ? chat.draft || '' : sessionId ? reply : onOpen ? newChat : draft.text
   const sources = chat?.sources || draft.sources
-  const setText = (text: string) => chat ? patchRun(chat.id, { draft: text }) : sessionId ? setReply(text) : writeDraft(text)
-  const writeDraft = (text: string) => {
-    setDraft(d => ({ ...d, text }))
-    if (onOpen) saveDraft(newChatDraft(st.project), text)
-  }
+  const setText = (text: string) => chat ? patchRun(chat.id, { draft: text }) : sessionId ? setReply(text) : onOpen ? setNewChat(text) : setDraft(d => ({ ...d, text }))
   const setSources = (sources: string[]) => chat ? patchRun(chat.id, { sources }) : setDraft(d => ({ ...d, sources }))
   const [dropped, setDropped] = useState(false)
   const [toldHeld, setToldHeld] = useState(false)
@@ -486,7 +548,11 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
     }
   }, [st.prompt, conv.send])
   useLayoutEffect(() => {
-    if (onOpen) return undefined
+    if (onOpen) {
+      if (focusNewChat && input.current) focusEnd(input.current)
+      focusNewChat = false
+      return undefined
+    }
     const trigger = agentTrigger() ?? document.querySelector<HTMLElement>('.as-agent-trigger')
     input.current?.focus({ preventScroll: true })
     const key = (e: KeyboardEvent) => {
