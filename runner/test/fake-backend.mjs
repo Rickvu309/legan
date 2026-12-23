@@ -16,6 +16,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
   const log = []
   const listeners = new Set()
   const answers = { hold: null }
+  const redirect = { now: null, sent: [] }
   const grants = { asked: [], refuse: {}, answer: () => ({}) }
   const transfers = { input: { now: 0, peak: 0, held: null }, artifact: { now: 0, peak: 0, held: null } }
   const busy = async (kind, work) => {
@@ -48,6 +49,14 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
     const route = `${req.method} /${parts.map((p, i) => (i === 3 && parts[2] === 'runs') || (i === 5 && parts[4] === 'inputs') ? ':' : p).join('/')}`
     const raw = await read(req)
     const json = () => { try { return JSON.parse(raw.toString('utf8')) } catch { return {} } }
+
+    if (redirect.now?.only.test(route)) {
+      const { status, to } = redirect.now
+      redirect.sent.push(route)
+      changed()
+      res.writeHead(status, { location: to + req.url })
+      return res.end()
+    }
 
     if (route === 'POST /api/runner/pair') {
       const { code, name, os, previousToken } = json()
@@ -221,7 +230,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
   }
 
   return {
-    url, log, answers, grants, machines, runs, files, transfers,
+    url, log, answers, redirect, grants, machines, runs, files, transfers,
     pairingCode() {
       const code = randomBytes(4).toString('hex').toUpperCase()
       codes.set(code, { used: false })

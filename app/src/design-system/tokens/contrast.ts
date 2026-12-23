@@ -3,6 +3,9 @@ import { isHexColor } from './palette.ts'
 export const MIN_TEXT_CONTRAST = 4.5
 const surfaces = ['--panel', '--raised', '--shell', '--selected', '--accent-tint', '--row-highlight', '--hover-raised']
 const navigation = [...surfaces, '--current', '--group-surface']
+export const TONES = ['neutral', 'info', 'progress', 'review', 'success', 'warning', 'danger'] as const
+export type Tone = typeof TONES[number]
+
 export const textSurfaces: Record<string, string[]> = {
   '--heading': navigation,
   '--body': navigation,
@@ -14,6 +17,13 @@ export const textSurfaces: Record<string, string[]> = {
   '--on-fill': ['--destructive', '--destructive-hover', '--external-avatar'],
   '--on-signal': ['--pending', '--review', '--error'],
   '--warning-text': ['--warning-tint', '--panel'],
+  '--tone-neutral-text': ['--tone-neutral-tint', ...surfaces],
+  '--tone-info-text': ['--tone-info-tint', ...surfaces],
+  '--tone-progress-text': ['--tone-progress-tint', ...surfaces],
+  '--tone-review-text': ['--tone-review-tint', ...surfaces],
+  '--tone-success-text': ['--tone-success-tint', ...surfaces],
+  '--tone-warning-text': ['--tone-warning-tint', ...surfaces],
+  '--tone-danger-text': ['--tone-danger-tint', ...surfaces],
 }
 
 const longHex = (value: string | null | undefined) => /^#[0-9a-f]{3}$/i.test(value ?? '') && value ? '#' + [...value.slice(1)].map(digit => digit + digit).join('') : value

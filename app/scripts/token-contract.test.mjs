@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { colorForeground, contrastRatio, MIN_TEXT_CONTRAST } from '../src/design-system/tokens/contrast.ts'
 import { LABEL_COLORS, AVATAR_COLORS } from '../src/design-system/tokens/palette.ts'
-import { checkContrast, checkMotionMirror, checkThemes, inspectTokens, readThemes } from './token-contract.mjs'
+import { checkContrast, checkMotionMirror, checkThemes, inspectTokens, readThemes, unusedTokens } from './token-contract.mjs'
 
 const themes = `
 :root { --scale: 8px; --edge: var(--scale); }
@@ -75,5 +75,12 @@ test('the JS motion mirror holds the same durations and curves as tokens.css', a
     'motion.js has --duration-shift = 200ms, tokens.css has 220ms',
     'motion.js names --duration-drawer, which tokens.css does not define',
     'motion.js has --ease-list-shift = cubic-bezier(.28, .5, .04, 1), tokens.css has cubic-bezier(.28, .48, .04, 1)',
+  ])
+})
+
+test('a token nothing uses is named, and one used by another token or by a computed name is not', () => {
+  const css = ':root { --ink: #000; --mark: var(--ink); --dead: 1px; --dead-end: 2px; --space-9: 36px; }'
+  assert.deepEqual(unusedTokens([css], [css, 'a { color: var(--mark); width: var(--dead-end) }'], ['--space-']), [
+    '--dead is defined and never used; delete it, or use it outside the docs and stories',
   ])
 })
