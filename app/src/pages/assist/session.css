@@ -64,7 +64,7 @@
 .ses-status { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
 .ses-status > .as-shimmer { min-width: 0; }
 .ses-status-count { flex: none; margin-inline-start: var(--space-1); font-size: var(--text-sm); line-height: 20px; font-variant-numeric: tabular-nums; color: var(--caption); }
-.as-ses-col .ses-status-count { font-size: 15px; line-height: 24px; font-weight: 450; }
+.as-ses-col .ses-status-count { font-size: var(--text-lg); line-height: 24px; font-weight: var(--weight-normal); }
 :is(.ses-card, .ses-threaded) .ses-status-count { font-size: var(--text-lg); line-height: 24px; }
 .ses-writing { display: flex; height: 168px; padding: var(--space-3) var(--space-4); border-radius: var(--r-card); background: var(--raised); box-shadow: inset 0 0 0 1px var(--rule); contain: layout paint; }
 .ses-writing-clip { display: flex; flex: 1; flex-direction: column; justify-content: flex-end; min-width: 0; overflow: hidden; mask-image: linear-gradient(to bottom, transparent, currentColor var(--space-8)); }
@@ -101,8 +101,8 @@
 .as-md :is(th, td) { padding: var(--space-1-5) var(--space-3); border: 1px solid var(--hairline); text-align: left; vertical-align: top; }
 .as-md th { font-weight: var(--weight-medium); color: var(--heading); background: var(--row-highlight); }
 .as-ses-col .ses-thread { padding: 12px 0 20px; }
-.as-ses-col :is(.ses-response, .ses-thought) .as-md { font-size: 15px; line-height: 24px; font-weight: 450; letter-spacing: -.1px; }
-.as-ses-col .ses-seg .as-shimmer { font-size: 15px; line-height: 24px; }
+.as-ses-col :is(.ses-response, .ses-thought) .as-md { font-size: var(--text-lg); line-height: 24px; font-weight: var(--weight-normal); letter-spacing: -.1px; }
+.as-ses-col .ses-seg .as-shimmer { font-size: var(--text-lg); line-height: 24px; }
 .as-ses-col > .ses-files { padding-bottom: var(--space-6); animation: enter var(--duration-slow) var(--ease-quart-out); }
 .as-ses-side { display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-4); }
 :is(.ses-card, .ses-threaded) .ses-body { padding-top: var(--space-1); }

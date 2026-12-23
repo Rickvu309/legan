@@ -95,7 +95,7 @@ const sizes: MeasurementRow[] = [
 ]
 const radii: NamedToken[] = [
   ['--r-xs', 'Extra small'], ['--r-sm', 'Small'], ['--r-md', 'Medium'], ['--r-item', 'Item'],
-  ['--r-card', 'Card'], ['--r-panel', 'Panel'], ['--r-menu', 'Menu'], ['--r-dialog', 'Dialog'], ['--r-pill', 'Pill'],
+  ['--r-card', 'Card'], ['--r-panel', 'Panel, menu, dialog'], ['--r-composer', 'Composer'], ['--r-composer-dialog', 'Composer in a dialog'], ['--r-pill', 'Pill'],
 ]
 const shadows: NamedToken[] = [
   ['--shadow-knob', 'Switch'], ['--shadow-control', 'Control'],

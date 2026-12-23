@@ -37,7 +37,7 @@
   overscroll-behavior: contain;
   padding: var(--space-4);
   background: var(--raised);
-  border-radius: var(--r-menu);
+  border-radius: var(--r-panel);
   box-shadow: var(--shadow-menu);
   transform-origin: top right;
   animation: pop var(--duration-base) var(--ease-out);

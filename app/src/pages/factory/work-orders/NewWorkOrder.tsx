@@ -11,8 +11,8 @@ import { ComposerChip, NewRecord, openComposer, useNewRecord } from '../kit/NewR
 import { repositoryName } from '../kit/repository.ts'
 import { useRecords } from '../kit/useEdits.ts'
 import { phasesOf, phaseState } from '../phases/phases.ts'
-import { onlyTarget } from '../target/target.ts'
-import { useTargetFacts } from '../target/useTarget.ts'
+import { usualTarget } from '../target/target.ts'
+import { useLastTarget, useTargetFacts } from '../target/useTarget.ts'
 import { ComposeMore, ComposePlan, type Plan } from './ComposePlan.tsx'
 import { fitting, planned } from './fitting.ts'
 import { blueprintItems } from './menus.tsx'
@@ -86,8 +86,9 @@ function NewWorkOrder({ project, blueprint: linked, links, close }: { project: s
     if (lone && !extra.repository) preset({ repository: lone })
   }, [lone])
   const { checking, ...ready } = useTargetFacts(extra.repository)
-  const only = checking ? null : onlyTarget(ready, extra.repository)
-  useEffect(() => { preset({ target: only }) }, [only && `${only.machine} ${only.account}`])
+  const last = useLastTarget(extra.repository, null)
+  const usual = checking ? null : usualTarget(ready, extra.repository, last)
+  useEffect(() => { preset({ target: usual }) }, [usual && `${usual.machine} ${usual.account}`])
   const computer = extra.target && ready.computers.find(one => one.id === extra.target?.machine)
   const gone = !!extra.blueprint && !blueprint
   useLayoutEffect(() => {
@@ -107,9 +108,9 @@ function NewWorkOrder({ project, blueprint: linked, links, close }: { project: s
       <ComposerChip icon="folder" label={extra.repository ? repositoryName(extra.repository) : 'Repository'} on={!!extra.repository} menuLabel="Repository" search={repositories.length > 8} width={320}
         items={repositoryItems(repositories, extra.repository, repository => setExtra({ repository }))} />
       <ComposeMore {...plan} orders={orders} />
-      {only && (
+      {usual && (
         <ComposerChip icon="computer" label={computer ? computer.name : 'Computer'} on={!!computer} menuLabel="Builds on" width={260} items={[
-          { id: 'only', label: ready.computers.find(one => one.id === only.machine)?.name, icon: 'computer', radio: true, checked: !!computer, onSelect: () => setExtra({ target: only }) },
+          { id: 'usual', label: ready.computers.find(one => one.id === usual.machine)?.name, icon: 'computer', radio: true, checked: !!computer, onSelect: () => setExtra({ target: usual }) },
           { id: 'later', label: 'Choose later', radio: true, checked: !computer, onSelect: () => setExtra({ target: null }) },
         ]} />
       )}

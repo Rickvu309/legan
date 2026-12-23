@@ -1,4 +1,4 @@
-import type { AgentAccount, AgentId, Computer, WorkBlock, WorkOrder, WorkTargets } from '../../../../../shared/index.ts'
+import type { AgentAccount, AgentId, Computer, WorkAttempt, WorkBlock, WorkOrder, WorkTargets } from '../../../../../shared/index.ts'
 import { AGENTS, modelsOf, modelShortName, recordAgents } from '../../../lib/agent/computer.ts'
 import { leganCommand } from '../../../lib/agent/fixes.ts'
 import { whenText } from '../../../lib/when.ts'
@@ -16,7 +16,9 @@ export type TargetReason = ComputerReason | AccountReason | ChoiceReason
 
 export type FixAction = 'connect' | 'add_computer' | 'open_computers' | 'choose_computer' | 'choose_account' | 'retry'
 
-export type Fix = { text: string; command?: string; action?: { does: FixAction; label: string } }
+type Act = { does: FixAction; label: string }
+
+export type Fix = { text: string; command?: string; action?: Act; also?: Act }
 
 export type Blocked = { reason: TargetReason; says: string; short: string; fix: Fix }
 
@@ -53,6 +55,7 @@ export const STAYS = 'Legan won’t switch to another computer or account by its
 const agentName = (n: TargetNames) => AGENTS[n.agent].label
 const wake = (name: string): Fix => ({ text: `Turn on ${name} and check that it’s connected to the internet.` })
 const signIn = (n: TargetNames): Fix => ({ text: `Sign in on ${n.accountComputer} with this command.`, command: leganCommand(`account login ${n.agent}`, n.os) })
+const CHOOSE = { computer: { does: 'choose_computer', label: 'Choose computer' }, account: { does: 'choose_account', label: 'Choose account' } } as const
 const sandbox = (name: string): Fix => ({ text: `The page of ${name} in Settings has the steps.`, action: { does: 'open_computers', label: 'How to fix' } })
 
 const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: string; fix: Fix }> = {
@@ -70,7 +73,7 @@ const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: st
   account_changed: n => ({ says: `A different person signed in to ${agentName(n)} on ${n.accountComputer}.`, fix: { text: 'Connect it again if builds may use the new sign-in.', action: { does: 'connect', label: 'Connect again' } } }),
   account_disconnected: n => ({ says: `${agentName(n)} on ${n.accountComputer} isn’t connected to Legan.`, fix: { text: 'Connect it to use it for builds.', action: { does: 'connect', label: 'Connect account' } } }),
   account_unknown: n => ({ says: `${n.accountComputer} is offline, so Legan can’t check its ${agentName(n)} sign-in.`, fix: wake(n.accountComputer) }),
-  account_removed: () => ({ says: 'The account you chose is no longer in Legan.', fix: { text: 'Choose another account.', action: { does: 'choose_account', label: 'Choose account' } } }),
+  account_removed: () => ({ says: 'The account you chose is no longer in Legan.', fix: { text: 'Choose another account.', action: CHOOSE.account } }),
   proxy_version: n => ({ says: `${n.computer} and ${n.accountComputer} have different versions of Legan.`, fix: { text: 'Update the older one, then build again.', action: { does: 'open_computers', label: 'Open Computers' } } }),
   proxy_busy: n => ({ says: `${n.accountComputer} is running another build with this account.`, fix: { text: 'Wait for it, then build again.' } }),
   account_paused: n => ({ says: `${n.accountComputer} is paused, so builds can’t use its ${agentName(n)} account.`, fix: { text: 'Resume it in Settings.', action: { does: 'open_computers', label: 'Open Computers' } } }),
@@ -88,9 +91,9 @@ const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: st
   no_usable_computer: n => ({ says: n.count === 1 ? 'Your computer can’t build this yet.' : `None of your ${n.count} computers can build this yet.`, fix: { text: 'Each one says what to do.', action: { does: 'choose_computer', label: 'See why' } } }),
   no_accounts: () => ({ says: 'No Claude Code or Codex account is connected yet.', fix: { text: 'Sign in on one of your computers with this command.', command: leganCommand('account login claude') } }),
   no_usable_account: () => ({ says: 'None of your accounts can be used yet.', fix: { text: 'Each one says what to do.', action: { does: 'choose_account', label: 'See why' } } }),
-  nothing_chosen: () => ({ says: 'Build needs a computer and an account.', fix: { text: '' } }),
-  computer_not_chosen: () => ({ says: 'Build needs a computer.', fix: { text: '' } }),
-  account_not_chosen: () => ({ says: 'Build needs an account.', fix: { text: '' } }),
+  nothing_chosen: () => ({ says: 'Build needs a computer and an account.', fix: { text: '', action: CHOOSE.computer, also: CHOOSE.account } }),
+  computer_not_chosen: () => ({ says: 'Build needs a computer.', fix: { text: '', action: CHOOSE.computer } }),
+  account_not_chosen: () => ({ says: 'Build needs an account.', fix: { text: '', action: CHOOSE.account } }),
 }
 
 const NAMELESS: TargetNames = { computer: 'The computer you chose', accountComputer: 'The account’s computer', agent: 'claude', repository: 'The repository' }
@@ -183,12 +186,40 @@ export function readTarget(facts: Facts, repository: string | null, choice: Choi
   }
 }
 
-export function onlyTarget(facts: Facts, repository: string | null): WorkOrder['target'] {
-  if (!repository || !facts.answer || facts.failed) return null
-  const [computer, ...computers] = computerOptions(facts, repository).filter(c => !c.blocked)
-  if (!computer || computers.length) return null
-  const [account, ...accounts] = accountOptions(facts, computer.computer.id).filter(a => !a.blocked)
-  return account && !accounts.length ? { machine: computer.computer.id, account: account.account.id, model: null } : null
+type Built = Pick<WorkAttempt, 'order' | 'repository' | 'target' | 'startedAt'>
+type Kept = Pick<WorkOrder, 'id' | 'repository' | 'target' | 'createdAt' | 'updatedAt'>
+
+export function lastTarget(repository: string | null, order: string | null, attempts: readonly Built[], orders: readonly Kept[]): Choice | null {
+  if (!repository) return null
+  const built = attempts.filter(one => one.repository === repository).toSorted((a, b) => Number(b.order === order) - Number(a.order === order) || b.startedAt.localeCompare(a.startedAt))[0]
+  if (built) return { machine: built.target.machine, account: built.target.account, model: built.target.model }
+  const at = ({ createdAt, updatedAt }: Kept) => updatedAt ?? createdAt
+  return orders.filter(one => one.repository === repository && one.target && one.id !== order).toSorted((a, b) => at(b).localeCompare(at(a)))[0]?.target ?? null
+}
+
+function loneOf<T extends { blocked: Blocked | null }>(options: readonly T[]): T | null {
+  const usable = options.filter(o => !o.blocked)
+  const [one, ...more] = usable.length ? usable : options
+  return one && !more.length ? one : null
+}
+
+export function filledIn(facts: Facts, repository: string | null, choice: Choice): Choice {
+  const machine = choice.machine ?? loneOf(computerOptions(facts, repository))?.computer.id ?? null
+  const account = choice.account ?? loneOf(accountOptions(facts, machine))?.account.id ?? null
+  return { machine, account, model: choice.account ? choice.model : null }
+}
+
+export function usualChoice(facts: Facts, repository: string | null, last: Choice | null): Choice {
+  const machine = facts.computers.find(c => c.id === last?.machine)?.id ?? null
+  const account = facts.accounts.find(a => a.id === last?.account)?.id ?? null
+  return filledIn(facts, repository, { machine, account, model: last?.model ?? null })
+}
+
+export function usualTarget(facts: Facts, repository: string | null, last: Choice | null): WorkOrder['target'] {
+  if (!facts.answer) return null
+  const choice = usualChoice(facts, repository, last)
+  const { machine, account, model } = choice
+  return machine && account && !readTarget(facts, repository, choice).blocked ? { machine, account, model } : null
 }
 
 export type ModelOption = { value: string | null; name: string }

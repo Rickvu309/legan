@@ -20,12 +20,15 @@ export async function listed<C extends Facts>(records: Reader, tx: Tx, accountId
   return (await records.list(accountId, collection, { tx })).flatMap(record => (record.data && !record.deleted ? [{ ...record.data, id: record.id } as unknown as FactOf[C]] : []))
 }
 
+export const NOT_CLEAR = 'Not clear if this is met: '
+export const REVIEWER = 'Reviewer: '
+
 const unmetOf = (asked: readonly Criterion[], review: Pick<WorkReview, 'criteria'>): string[] => {
   const texts = new Map(asked.map(item => [item.id, item.text]))
   return review.criteria.flatMap(({ id, verdict: judged, note }) => {
     if (judged === 'met' || (judged === 'unclear' && !note)) return []
-    const line = `${judged === 'unclear' ? 'Not clear if this is met: ' : ''}${texts.get(id) ?? id}`
-    return [note ? `${line}\nReviewer: ${note}` : line]
+    const line = `${judged === 'unclear' ? NOT_CLEAR : ''}${texts.get(id) ?? id}`
+    return [note ? `${line}\n${REVIEWER}${note}` : line]
   })
 }
 

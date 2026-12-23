@@ -1,5 +1,5 @@
 .dpop { display: flex; flex-direction: column; width: 100%; min-width: 0; font-size: var(--text-sm); color: var(--body); }
-.dpop-inline { width: min(300px, 100%); background: var(--raised); border-radius: var(--r-menu); box-shadow: var(--shadow-menu); }
+.dpop-inline { width: min(300px, 100%); background: var(--raised); border-radius: var(--r-panel); box-shadow: var(--shadow-menu); }
 .dpop-section { display: flex; flex-direction: column; padding: var(--space-2) var(--space-4); }
 .dpop-section + .dpop-section { border-top: 1px solid var(--separator); }
 .dpop-layout { display: flex; gap: var(--space-1-5); margin: var(--space-2) calc(-1 * var(--space-1-5)) var(--space-4); }
