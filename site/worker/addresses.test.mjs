@@ -16,6 +16,7 @@ const FROM_APP = { referer: SITE + '/', 'sec-fetch-site': 'same-origin', 'sec-fe
 const CLEARED = '__Host-legan_session=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax'
 const markAt = time => `__Host-legan_signed_out=${time}; Max-Age=34560000; Path=/; HttpOnly; Secure; SameSite=Lax`
 const SERVER_TIME = 1700000000123
+const NOBODY = '__Secure-legan_family=none; Max-Age=34560000; Domain=legan.app; Path=/; HttpOnly; Secure; SameSite=Lax'
 const REDIRECTS = [301, 302, 303, 307, 308]
 const SHELL = '<!doctype html><html lang="en"><head><script src="/assets/app/recover.js"></script><script type="module" crossorigin src="/assets/app/index-CQYqdrw0.js"></script></head><body><div id="root"></div></body></html>'
 const LOGIN = SHELL.replace('id="root"', 'id="root" data-login')
@@ -54,6 +55,7 @@ beforeEach(() => {
     if (down === 'refused') throw new TypeError('fetch failed')
     if (down === 'slow') return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason)))
     if (down === 'old') return new Response(null, { status: 204 })
+    if (down === 'split') return new Response(null, { status: 204, headers: [['set-cookie', NOBODY], ['set-cookie', markAt(SERVER_TIME)], ['set-cookie', CLEARED], ['set-cookie', 'other=1']] })
     if (down === 'page') return new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } })
     if (down === 'garbage') return new Response('{', { status: 200 })
     if (down === 302) return new Response(null, { status: 302, headers: { location: 'https://evil.example/' } })
@@ -711,6 +713,15 @@ test('split: a page of an app without a session cookie never draws the empty app
     assert.equal(res.headers.get('location'), own + loginFor(page))
   }
   for (const state of ['on', 'back', undefined]) assert.equal((await ask(TASK + '/acme/issue/LEG-1', { env: settings(state) })).status, 200)
+})
+
+test('a confirmed logout passes on what the server says about whose browser it is, and nothing else it did not ask for', async () => {
+  down = 'split'
+  for (const own of ALL) {
+    const res = await ask(own + '/logout', { cookie: 'site-token', headers: FROM_APP, env: settings('split') })
+    assert.equal(res.status, 302)
+    assert.deepEqual(res.headers.getSetCookie(), [NOBODY, markAt(SERVER_TIME), CLEARED])
+  }
 })
 
 test('a confirmed logout leaves the time the server gave it at each address, and the time of the Worker only when the server confirms without one', async () => {

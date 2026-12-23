@@ -162,7 +162,7 @@ export async function run(argv, io, { now = Date.now } = {}) {
   }
   if (task && plans.site?.target && !siteSaysRule(root, plans.site.target) && siteSaysRule(root, plans.site.live) && !values['sign-everyone-out']) {
     const seen = await splitSeen({ root, env, wrangler: config.wrangler })
-    if (seen !== false) refusals.push(`${seen ? 'a split has been on' : 'whether a split has been on is unknown'}, and the Worker at ${short(plans.site.target)} does not tell the server where signing in happens, so the server would count nobody as signed in until a newer Worker is live. Pass --sign-everyone-out if you accept that`)
+    if (seen !== false) refusals.push(`${seen ? 'a split has been on, or was begun and did not start' : 'whether a split has been on is unknown'}, and the Worker at ${short(plans.site.target)} does not tell the server where signing in happens, so the server would count nobody as signed in until a newer Worker is live. Pass --sign-everyone-out if you accept that`)
   }
   if (task && split && plans.backend?.target && !serverKnowsRule(root, plans.backend.target) && serverKnowsRule(root, plans.backend.live)) {
     refusals.push(`the backend at ${short(plans.backend.target)} does not know that only a sign-in at ${hostOf(siteUrl)} counts in the split, so old sign-ins would count again. Run node ci/ops.mjs move on first, then this again`)

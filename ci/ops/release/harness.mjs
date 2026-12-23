@@ -34,7 +34,7 @@ async function main() {
       return finish(0)
     }
     if (args.includes('secret')) {
-      if (config.secretFails) return finish(1)
+      if (config.secretFails || config.secretFailsFor === args.at(-1)) return finish(1)
       await control('/move', { name: args.at(-1), value: readFileSync(0, 'utf8') })
       return finish(0)
     }

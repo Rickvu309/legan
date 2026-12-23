@@ -15,6 +15,7 @@ const NAVIGATES = { 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document', 
 const MARK = '__Host-legan_signed_out'
 const SESSION = '__Host-legan_session'
 const ROUND = '__Host-legan_handover'
+const FAMILY = '__Secure-legan_family'
 const APPS = [['task', TASK, '/acme/inbox?a=b#c'], ['factory', FACTORY, '/acme/factory/p1?a=b#c']] as const
 const NEXT = APPS[0][2]
 const ALL = [HUB, TASK, FACTORY]
@@ -35,10 +36,11 @@ async function setup(t: test.TestContext) {
 
   function browser() {
     const jars = new Map<string, Map<string, string>>()
+    const shared = new Map<string, string>()
     const jar = (origin: string) => jars.get(origin) ?? jars.set(origin, new Map()).get(origin)!
     const ask = (address: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}) => {
       const url = new URL(address)
-      const cookie = [...jar(url.origin)].map(([name, value]) => `${name}=${value}`).join('; ')
+      const cookie = [...jar(url.origin), ...shared].map(([name, value]) => `${name}=${value}`).join('; ')
       return app.request(url.pathname + url.search, {
         ...init,
         headers: { 'x-legan-edge': EDGE, 'x-legan-origin': url.origin, ...(state.said === undefined ? {} : { 'x-legan-sign-in': state.said }), ...(cookie ? { cookie } : {}), ...init.headers },
@@ -48,6 +50,11 @@ async function setup(t: test.TestContext) {
       for (const line of res.headers.getSetCookie()) {
         const [, name, value] = line.match(/^([^=]+)=([^;]*)/) ?? []
         assert.ok(name && value !== undefined)
+        if (/Domain=legan\.test;/i.test(line)) {
+          shared.set(name, value)
+          continue
+        }
+        assert.ok(!/Domain=/i.test(line))
         if (/Max-Age=0/.test(line)) jar(origin).delete(name)
         else jar(origin).set(name, value)
       }
@@ -64,6 +71,7 @@ async function setup(t: test.TestContext) {
     }
     return {
       jar,
+      shared,
       ask,
       take,
       send,
@@ -125,6 +133,7 @@ test('signed in at legan.app, a person is signed in at every app without typing'
     const last = await person.visit(finish.href)
     assert.equal(last.to.href, origin + next)
     const session = last.res.headers.getSetCookie().find(line => line.startsWith(SESSION))
+    assert.ok(!last.res.headers.getSetCookie().some(line => line.startsWith(FAMILY)))
     for (const part of ['HttpOnly', 'Secure', 'SameSite=Lax', 'Path=/', 'Max-Age=34560000']) assert.ok(session?.includes(part), part)
   }
   for (const origin of ALL) assert.equal(await person.who(origin), 'ada@example.com')
@@ -946,4 +955,197 @@ test('a hand-over and an extension at the same moment leave one end', async t =>
     await Promise.all([person.ask(finish.href, { headers: NAVIGATES }), person.ask(HUB + '/api/auth/session'), person.ask(HUB + '/api/auth/session')])
     await familyOf(stage, 2)
   }
+})
+
+const other = async (stage: Awaited<ReturnType<typeof setup>>, email: string) => {
+  const person = stage.browser()
+  await person.signIn(HUB, email)
+  for (const [, origin, next] of APPS) await person.follow(begin(origin, next))
+  return person
+}
+
+test('the family cookie goes to every name under legan.app, opens nothing by itself, and the database holds only its hash', async t => {
+  const stage = await setup(t)
+  const { platform, browser, state } = stage
+  const person = browser()
+  const signedIn = await person.signIn(HUB, 'ada@example.com')
+  const line = signedIn.headers.getSetCookie().find(cookie => cookie.startsWith(FAMILY)) ?? ''
+  assert.match(line, /^__Secure-legan_family=[A-Za-z0-9_-]{43};/)
+  for (const part of ['Domain=legan.test', 'HttpOnly', 'Secure', 'SameSite=Lax', 'Path=/', 'Max-Age=34560000']) assert.ok(line.includes(part), part)
+  const tag = person.shared.get(FAMILY) ?? ''
+  const issued = await person.send((await person.visit(begin(TASK))).to.href, { headers: NAVIGATES })
+  assert.ok(issued.headers.getSetCookie().includes(line), 'the hand-over writes the same tag again')
+  await person.follow(begin(TASK))
+  const stored = JSON.stringify((await platform.db.query(`select encode(token_hash, 'hex') as a, encode(family_mark, 'hex') as b, link_id, account_id from identity_sessions`)).rows)
+  const token = person.jar(HUB).get(SESSION) ?? ''
+  for (const secret of [tag, token]) {
+    assert.ok(!stored.includes(secret) && !stored.includes(Buffer.from(secret, 'base64url').toString('hex')))
+    assert.ok(!JSON.stringify(platform.logs).includes(secret))
+  }
+  assert.notEqual(tag, token)
+  const thief = browser()
+  thief.shared.set(FAMILY, tag)
+  for (const origin of ALL) {
+    assert.equal(await thief.who(origin), null)
+    thief.jar(origin).set(SESSION, tag)
+    assert.equal(await thief.who(origin), null)
+    thief.jar(origin).clear()
+  }
+  assert.equal((await thief.follow(begin(TASK))).end, hubLogin())
+  state.said = 'anywhere'
+  const plain = await browser().signIn(TASK, 'ben@example.com')
+  assert.ok(!plain.headers.getSetCookie().some(cookie => cookie.startsWith(FAMILY)), 'only in the split')
+})
+
+test('signing in as someone else gives them their own account at every address, however they get there', async t => {
+  const stage = await setup(t)
+  for (const cleared of ['the site data of legan.app', 'its own cookie only', 'nothing']) {
+    const shared = await other(stage, `ada-${cleared.length}@example.com`)
+    if (cleared !== 'nothing') shared.jar(HUB).clear()
+    if (cleared === 'the site data of legan.app') shared.shared.clear()
+    const email = `ben-${cleared.length}@example.com`
+    await shared.signIn(HUB, email)
+    for (const [, origin, next] of APPS) {
+      assert.equal(await shared.who(origin), null, `${cleared}, typed ${origin}`)
+      assert.equal((await shared.follow(begin(origin, next))).end, origin + next)
+      assert.equal(await shared.who(origin), email)
+    }
+    assert.equal((await shared.signOut(HUB)).status, 204)
+    for (const origin of ALL) assert.equal(await shared.who(origin), null, `${cleared}, after the logout`)
+  }
+})
+
+test('a family cookie that is wrong signs out here and asks legan.app, and never signs anyone in', async t => {
+  const stage = await setup(t)
+  const ada = await other(stage, 'ada@example.com')
+  const ben = await other(stage, 'ben@example.com')
+  const right = ada.shared.get(FAMILY) ?? ''
+  const ended = await other(stage, 'cy@example.com')
+  const old = ended.shared.get(FAMILY) ?? ''
+  await ended.signOut(HUB)
+  const wrong = { 'of someone else': ben.shared.get(FAMILY), 'an old one': old, garbage: 'x', 'garbage that looks right': 'x'.repeat(43), 'of nobody': 'none', empty: '', missing: undefined }
+  for (const [what, value] of Object.entries(wrong)) {
+    if (value === undefined) ada.shared.delete(FAMILY)
+    else ada.shared.set(FAMILY, value)
+    for (const [, origin, next] of APPS) {
+      assert.equal(await ada.who(origin), null, `${what}, ${origin}`)
+      assert.equal((await ada.post(origin, '/api/auth/workspace', { name: 'Another' })).status, 401)
+      ada.jar(origin).delete(ROUND)
+      assert.equal((await ada.follow(begin(origin, next))).end, origin + next, `${what}: the next opening puts it right`)
+      assert.equal(await ada.who(origin), 'ada@example.com')
+      assert.equal(ada.shared.get(FAMILY), right)
+      if (value === undefined) ada.shared.delete(FAMILY)
+      else ada.shared.set(FAMILY, value)
+    }
+    ada.shared.set(FAMILY, right)
+  }
+  assert.equal(await ben.who(TASK), 'ben@example.com')
+})
+
+test('two family cookies at once, as another page under legan.app can plant one, count when one of them is right', async t => {
+  const stage = await setup(t)
+  const ada = await other(stage, 'ada@example.com')
+  const right = ada.shared.get(FAMILY) ?? ''
+  for (const [first, second, who] of [['x'.repeat(43), right, 'ada@example.com'], [right, 'none', 'ada@example.com'], ['x'.repeat(43), 'none', null]] as const) {
+    const cookie = `${SESSION}=${ada.jar(TASK).get(SESSION)}; ${FAMILY}=${first}; ${FAMILY}=${second}`
+    const res = await ada.ask(TASK + '/api/auth/session', { headers: { cookie } })
+    assert.equal(res.status, who ? 200 : 401)
+  }
+})
+
+test('two sign-ins at legan.app at the same moment leave the browser with one person everywhere', async t => {
+  const stage = await setup(t)
+  const { browser, later, mailTo } = stage
+  for (const last of ['ada', 'ben']) {
+    const person = browser()
+    later(3601)
+    const proofs = []
+    for (const name of ['ada', 'ben']) {
+      const email = `${name}@example.com`
+      await person.post(HUB, '/api/auth/start', { email })
+      proofs.push({ name, body: { email, code: mailTo(email)?.text.match(/^(\d{6})$/m)?.[1] } })
+    }
+    const answers = await Promise.all(proofs.map(async ({ name, body }) => ({ name, res: await person.ask(HUB + '/api/auth/verify', { method: 'POST', headers: { origin: HUB, 'content-type': 'application/json' }, body: JSON.stringify(body) }) })))
+    for (const { name, res } of answers.toSorted((a, b) => Number(a.name === last) - Number(b.name === last))) {
+      assert.equal(res.status, 200, name)
+      person.take(HUB, res)
+    }
+    await person.post(HUB, '/api/auth/workspace', { name: `Studio of ${last}` })
+    assert.equal(await person.who(HUB), `${last}@example.com`)
+    for (const [, origin, next] of APPS) {
+      assert.equal((await person.follow(begin(origin, next))).end, origin + next)
+      assert.equal(await person.who(origin), `${last}@example.com`)
+    }
+  }
+})
+
+test('the answer to a logout that arrives after a new sign-in signs out, and never brings the first person back', async t => {
+  const stage = await setup(t)
+  for (const from of ALL) {
+    const shared = await other(stage, 'ada@example.com')
+    const answer = await shared.ask(from + '/api/auth/sign-out', { method: 'POST', headers: { origin: from, 'content-type': 'application/json' }, body: '{}' })
+    assert.equal(answer.status, 204)
+    await shared.signIn(HUB, 'ben@example.com')
+    shared.take(from, answer)
+    for (const origin of ALL) assert.notEqual(await shared.who(origin), 'ada@example.com', `${from}, ${origin}`)
+    for (const [, origin, next] of APPS) {
+      const { end } = await shared.follow(begin(origin, next))
+      assert.ok([origin + next, HUB].some(place => end.startsWith(place)), end)
+      assert.notEqual(await shared.who(origin), 'ada@example.com')
+    }
+  }
+})
+
+for (const delay of [0.5, 10, 59]) {
+  test(`a hand-over that comes back ${delay} s late, after legan.app forgot the first person, leaves the second one in their own account`, async t => {
+    const { later, waiting } = await setup(t)
+    const { person, finish } = await waiting()
+    person.jar(HUB).clear()
+    person.shared.clear()
+    later(delay)
+    await person.signIn(HUB, 'ben@example.com', { wait: 0 })
+    await person.visit(finish.href)
+    assert.equal(await person.who(TASK), null)
+    assert.equal((await person.follow(begin(TASK))).end, TASK + NEXT)
+    assert.equal(await person.who(TASK), 'ben@example.com')
+  })
+}
+
+test('outside the split sessions count without the family cookie, and going back to on needs none', async t => {
+  const stage = await setup(t)
+  const { state } = stage
+  const old = await oldSession(stage, TASK)
+  state.said = split(stage.platform.clock.now().getTime())
+  const person = await other(stage, 'ben@example.com')
+  state.said = 'anywhere'
+  for (const value of [undefined, 'none', 'x'.repeat(43)]) {
+    for (const who of [person, old]) {
+      if (value === undefined) who.shared.delete(FAMILY)
+      else who.shared.set(FAMILY, value)
+    }
+    assert.equal(await old.who(TASK), 'ada@example.com')
+    for (const origin of ALL) assert.equal(await person.who(origin), 'ben@example.com')
+  }
+  assert.ok(!(await person.signOut(TASK)).headers.getSetCookie().some(line => line.startsWith(FAMILY)))
+})
+
+test('a logout that is refused leaves the family cookie, and a confirmed one says nobody', async t => {
+  const stage = await setup(t)
+  const ada = await other(stage, 'ada@example.com')
+  const tag = ada.shared.get(FAMILY)
+  assert.equal((await ada.signOut(TASK, 'acct_01JF8Q0000000000000000000Z')).status, 409)
+  assert.equal(ada.shared.get(FAMILY), tag)
+  assert.equal((await ada.signOut(TASK)).status, 204)
+  assert.equal(ada.shared.get(FAMILY), 'none')
+})
+
+test('a family from before the cookie existed gets it with the next opening', async t => {
+  const stage = await setup(t)
+  const { platform } = stage
+  const ada = await other(stage, 'ada@example.com')
+  await platform.db.query(`update identity_sessions set family_mark = null`)
+  ada.shared.clear()
+  assert.equal(await ada.who(TASK), null)
+  assert.equal((await ada.follow(begin(TASK))).end, TASK + NEXT)
+  for (const origin of ALL) assert.equal(await ada.who(origin), 'ada@example.com')
 })

@@ -7,6 +7,8 @@ import { heavySlot } from '../../../app/scripts/heavy-slot.mjs'
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 export const SESSION_COOKIE = '__Host-legan_session'
+const FAMILY_COOKIE = '__Secure-legan_family'
+const SIGNED_OUT_COOKIE = '__Host-legan_signed_out'
 
 const KEYS = {
   Enter: { code: 'Enter', keyCode: 13, text: '\r' },
@@ -324,9 +326,12 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
 
   const session = async origin => {
     const { cookies } = await cdp.send('Network.getCookies', { urls: [`${origin}/`] })
-    return cookies.find(c => c.name === SESSION_COOKIE)?.value ?? null
+    const held = name => cookies.find(c => c.name === name)?.value
+    const family = held(FAMILY_COOKIE)
+    return held(SESSION_COOKIE) ? held(SESSION_COOKIE) + (family ? `; ${FAMILY_COOKIE}=${family}` : '') : null
   }
 
+  const signedOutAt = async origin => Number((await cdp.send('Network.getCookies', { urls: [`${origin}/`] })).cookies.find(c => c.name === SIGNED_OUT_COOKIE)?.value) || null
   const clearSession = origin => cdp.send('Network.deleteCookies', { name: SESSION_COOKIE, url: `${origin}/` })
 
   const close = async () => {
@@ -336,6 +341,6 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
 
   return {
     cdp, get log() { return now.log }, tab, closeTab, peek, downloads, js, go, quiet, find, nodesNamed, pointer, onNode, press, text, ariaSnapshot, screenshot,
-    boxOf, setFiles, allowDownloads, setSession, session, clearSession, close, sleep, resize, network,
+    boxOf, setFiles, allowDownloads, setSession, session, signedOutAt, clearSession, close, sleep, resize, network,
   }
 }

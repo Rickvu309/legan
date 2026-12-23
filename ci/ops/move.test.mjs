@@ -166,6 +166,16 @@ describe('ops move', { concurrency: 4 }, () => {
     }
   })
 
+  test('when only the time of the split could be stored, it says that nothing started and can be run again', async t => {
+    const { platform, move } = await setup(t, { tools: { secretFailsFor: 'TASK_MOVE' } })
+    platform.state.move = 'on'
+    const { code, text } = await move('split')
+    assert.equal(code, 1)
+    assert.match(text, /^The split did not start: only its time was stored, which does nothing by itself\. Nobody has to sign in again\. Run node ci\/ops\.mjs move split again; it stores a new time$/m)
+    assert.equal(platform.state.move, 'on')
+    assert.equal(platform.state.secrets.SPLIT_SINCE, String(BACKEND_TIME))
+  })
+
   test('split is refused while the live backend or Worker does not know who counts, or the backend does not say its time', async t => {
     const { platform, repo, move, changes } = await setup(t)
     platform.state.move = 'on'
@@ -343,7 +353,7 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
     platform.state.secrets.SPLIT_SINCE = String(BACKEND_TIME)
     const refused = await back()
     assert.equal(refused.code, 1)
-    assert.match(refused.text, /^refuse {2}a split has been on, .* count nobody as signed in until a newer Worker is live\. Pass --sign-everyone-out if you accept that$/m)
+    assert.match(refused.text, /^refuse {2}a split has been on, or was begun and did not start, and .* count nobody as signed in until a newer Worker is live\. Pass --sign-everyone-out if you accept that$/m)
     assert.equal((await back('--sign-everyone-out')).code, 0)
     const backend = () => call(rollbackRun, '--to', old, '--backend', '--dry-run', ...ROLLBACK)
     assert.doesNotMatch((await backend()).text, /old sign-ins would count again/)

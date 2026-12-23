@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { Readable } from 'node:stream'
 import { chromeForCheck, chromeStopper } from '../../app/scripts/chrome.mjs'
 import worker from '../worker/index.js'
+import { nodeHeaders } from './node-headers.mjs'
 
 const site = join(dirname(fileURLToPath(import.meta.url)), '..')
 const dist = join(site, 'dist')
@@ -67,7 +68,7 @@ const server = createServer(async (req, res) => {
   const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : Buffer.concat(chunks)
   const request = new Request(new URL(req.url, `http://${req.headers.host}`), { method: req.method, headers: req.headers, body })
   const response = await worker.fetch(request, { ASSETS, BACKEND_ORIGIN: backendOrigin, ...move })
-  res.writeHead(response.status, Object.fromEntries(response.headers))
+  res.writeHead(response.status, nodeHeaders(response))
   if (response.body) Readable.fromWeb(response.body).pipe(res)
   else res.end()
 })

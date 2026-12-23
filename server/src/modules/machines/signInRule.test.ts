@@ -93,10 +93,22 @@ test('a device token sent with a session cookie is refused as it always was, nev
   assert.deepEqual([...new Set(mixed.map(({ path, status }) => `${path.includes('/api/runner') ? 'runner' : 'none'} ${status}`))].toSorted(), ['none 404', 'runner 403'])
   for (const said of states()) {
     state.said = said
-    for (const cookie of [ada.cookie, ben.cookie, `${SESSION}=${'x'.repeat(43)}`]) assert.deepEqual(await answers(token, cookie), mixed, String(said))
+    for (const cookie of [ada.cookie, ben.cookie, `${SESSION}=${'x'.repeat(43)}`, '__Secure-legan_family=none', `${ada.cookie}; __Secure-legan_family=${'x'.repeat(43)}`]) assert.deepEqual(await answers(token, cookie), mixed, String(said))
     assert.deepEqual(await answers(token), before, String(said))
   }
   assert.equal((await ask('GET', '/api/machines', { cookie: ada.cookie, origin: TEST_TASK_ORIGIN })).status, 401)
+})
+
+test('a computer is never asked whose browser it is: without a family cookie it gets every answer it got before', async t => {
+  const { platform, state, ask, signIn, pair, answers } = await setup(t)
+  state.said = `site;since=${platform.clock.now().getTime()}`
+  const ada = await signIn('ada@example.com')
+  assert.equal((await ask('POST', '/api/auth/workspace', { cookie: ada.cookie, body: { name: 'Studio' } })).status, 201)
+  const token = await pair(ada.cookie)
+  const before = await answers(token)
+  assert.equal(before.filter(answer => answer.status === 200).length, 9)
+  await signIn('ben@example.com', TEST_SITE_ORIGIN, ada.cookie)
+  assert.deepEqual(await answers(token), before)
 })
 
 test('ending the sessions of an account neither ends nor refuses its computers', async t => {

@@ -3,8 +3,8 @@ import { createServer, request as httpRequest } from 'node:http'
 import { connect } from 'node:net'
 import { Readable } from 'node:stream'
 import siteWorker from '../site/worker/index.js'
+import { nodeHeaders } from '../site/scripts/node-headers.mjs'
 
-const UNZIPPED = ['content-encoding', 'content-length']
 
 function forward(req, res, origin) {
   const target = new URL(origin)
@@ -48,7 +48,7 @@ export async function serveWorker(env, { port = 0, passThrough = null, headers: 
       const hasBody = req.method !== 'GET' && req.method !== 'HEAD'
       const request = new Request(new URL(req.url, `http://${req.headers.host}`), { method: req.method, headers, body: hasBody ? Readable.toWeb(req) : null, duplex: 'half' })
       const response = await worker.fetch(request, env)
-      res.writeHead(response.status, adjust(Object.fromEntries([...response.headers].filter(([name]) => !UNZIPPED.includes(name)))))
+      res.writeHead(response.status, adjust(nodeHeaders(response)))
       if (response.body) for await (const chunk of response.body) res.write(chunk)
       res.end()
     } catch (error) {

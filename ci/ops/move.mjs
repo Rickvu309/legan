@@ -108,7 +108,7 @@ export async function run(argv, io) {
     return 1
   }
   if (!(await step('move', 'npx', ['--yes', config.wrangler, 'secret', 'put', MOVE], { cwd: join(root, 'site'), timeout: 5 * MINUTE, input: value, shown }))) {
-    io.out(`Not changed, as far as Wrangler says. See the state with node ci/ops.mjs move`)
+    io.out(since === null ? 'Not changed, as far as Wrangler says. See the state with node ci/ops.mjs move' : `The split did not start: only its time was stored, which does nothing by itself. Nobody has to sign in again. Run node ci/ops.mjs move split again; it stores a new time`)
     return 1
   }
   io.out(`ok      Cloudflare took ${MOVE}=${value} after ${took()}`)
