@@ -108,7 +108,7 @@ const TreeRow = memo(function TreeRow({
   const unread = item?.unread || unreadInside
   const name = [label, tally, item?.unread && 'unread', !item?.unread && unreadInside && 'unread inside'].filter(Boolean).join(', ')
   const reach = tabbable ? 0 : -1
-  const actions = (addLabel ? 1 : 0) + (item && hasMenu ? 1 : 0)
+  const hasActions = !!addLabel || (!!item && hasMenu)
   const classes = ['tree-row', !item && 'tree-section', (selected || holds) && 'is-current', lifted && 'is-lifted', menuOpen && 'is-open', renaming && 'is-renaming'].filter(Boolean).join(' ')
   const about = counts.some(({ label }) => label) ? tally : ''
   const tip = cut && about ? <span className="tree-tip"><span>{label}</span><span>{about}</span></span> : cut ? label : about
@@ -124,14 +124,14 @@ const TreeRow = memo(function TreeRow({
     <Tooltip label={renaming ? '' : tip} side="right">
       <div role="treeitem" className={classes} data-row={rowKey} tabIndex={reach} aria-label={name} aria-level={level} aria-posinset={position} aria-setsize={size}
         aria-expanded={open} aria-selected={item ? selected : undefined} aria-describedby={emptyId}
-        style={{ '--depth': depth, '--actions': actions } as CSSProperties}>
+        style={{ '--depth': depth } as CSSProperties}>
         {item?.to && !renaming ? <a className="tree-link" href={routeHref(item.to)} tabIndex={-1} draggable={false}>{inside}</a> : <span className="tree-link">{inside}</span>}
         {item && open !== undefined && (
           <button type="button" className="tree-caret" data-act="toggle" tabIndex={-1} aria-label={(open ? 'Collapse ' : 'Expand ') + label}>
             <Icon name="caretDown" className={'chev' + (open ? '' : ' shut')} />
           </button>
         )}
-        {!renaming && actions > 0 && (
+        {!renaming && hasActions && (
           <span className="tree-actions" onFocus={event => event.stopPropagation()}>
             {addLabel && <IconButton icon="plus" size="sm" data-act="add" tabIndex={reach} label={addLabel} tooltip={!item && addLabel} />}
             {item && hasMenu && <IconButton icon="more" size="sm" data-act="menu" tabIndex={reach} label={'Actions for ' + label} tooltip={false} aria-haspopup="menu" aria-expanded={menuOpen} />}
