@@ -258,7 +258,7 @@ const costs = counts => ({ stories: counts.stories + A11Y_COST * counts.a11y, pa
 const toImportPath = p => './' + p.slice('app/'.length)
 const every = reason => ({ all: true, reason })
 
-const INLINE_NAME = /^\s*(?:export\s+(?:const|let)\s+([A-Z][\w$]*)\b.*?\b(?:name|storyName)\s*:|([A-Z][\w$]*)\.storyName\s*=)\s*(['"`])(.*?)\3/gm
+const INLINE_NAME = /^\s*(?:export\s+(?:const|let)\s+([A-Z][\w$]*)\b.*?\b(?:name|storyName)\s*:|([A-Z][\w$]*)\.storyName\s*=)\s*(['"`])((?:\\.|(?!\3)[^\\])*)\3/gm
 
 export function storyIds(text, path) {
   if (path.endsWith('.mdx')) return { meta: text.match(/<Meta\b[^>]*>/)?.[0] ?? '', exports: [] }

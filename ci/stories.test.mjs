@@ -135,6 +135,7 @@ test('story ids read from a story file and an MDX page', () => {
   assert.equal(sameIds(inline('Before'), inline('After'), 'a.stories.tsx'), false)
   assert.equal(sameIds(inline('Same'), inline('Same').replace('null', 'undefined'), 'a.stories.tsx'), true)
   assert.equal(sameIds(inline('Same'), inline('Same').replace("'Shown'", "'Other'"), 'a.stories.tsx'), false)
+  assert.equal(sameIds(inline("Owner\\'s inbox"), inline("Owner\\'s calendar"), 'a.stories.tsx'), false)
 })
 
 test('a file only the app entry loads, a test, Markdown or a file outside app/ runs no story', () => {
