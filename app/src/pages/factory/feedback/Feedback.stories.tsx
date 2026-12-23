@@ -175,9 +175,10 @@ export const Themes: Story = {
   play: async ({ canvasElement }) => {
     const row = await rowOf(canvasElement, 'THM-1')
     await expect(within(row).getByText('WO-1 Changes requested')).toBeInTheDocument()
-    await userEvent.click(within(canvasElement).getByRole('link', { name: /^Inbox/ }))
+    const lists = () => within(within(canvasElement).getByRole('navigation', { name: 'Feedback' }))
+    await userEvent.click(lists().getByRole('link', { name: /^Inbox/ }))
     await waitFor(() => expect(getRoute().path).toBe(INBOX))
-    await userEvent.click(within(canvasElement).getByRole('link', { name: 'Themes' }))
+    await userEvent.click(lists().getByRole('link', { name: 'Themes' }))
     await waitFor(() => expect(getRoute().path).toBe(THEMES))
   },
 }
