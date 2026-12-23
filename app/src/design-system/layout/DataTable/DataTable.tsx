@@ -1,4 +1,4 @@
-import type { CSSProperties, ElementType, KeyboardEvent, MouseEvent, ReactNode } from 'react'
+import type { ComponentPropsWithRef, CSSProperties, ElementType, KeyboardEvent, MouseEvent, ReactNode } from 'react'
 import { isSurfaceClick } from '../../foundations/interaction.ts'
 import { Icon } from '../../icons/Icon.tsx'
 import { IconButton } from '../../components/actions/IconButton/IconButton.tsx'
@@ -60,19 +60,31 @@ export interface DataTableProps<T extends object> {
 
 type TableStyle = CSSProperties & { '--table-min': string | undefined }
 
-export function ColumnHeader({ as: Tag = 'th', columnKey, sort, onSort, children, className = '' }: ColumnHeaderProps) {
+export interface SortButtonProps extends Omit<ComponentPropsWithRef<'button'>, 'onClick'> {
+  columnKey: string
+  sort?: DataTableSort | null
+  onSort: (sort: DataTableSort) => void
+}
+
+export function SortButton({ columnKey, sort, onSort, children, ...rest }: SortButtonProps) {
   const active = sort?.key === columnKey
   const ascending = active && sort.dir === 'asc'
-  const direction = active ? (ascending ? 'ascending' : 'descending') : undefined
+  return (
+    <button type="button" {...rest} className={'dtable-sort' + (active ? ' active' : '')}
+      onClick={() => onSort({ key: columnKey, dir: ascending ? 'desc' : 'asc' })}>
+      <span>{children}</span>
+      <Icon name="caretDown" className="dtable-dir" style={ascending ? { transform: 'rotate(180deg)' } : undefined} />
+    </button>
+  )
+}
+
+export function ColumnHeader({ as: Tag = 'th', columnKey, sort, onSort, children, className = '' }: ColumnHeaderProps) {
+  const direction = sort?.key === columnKey ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined
   return (
     <Tag scope={Tag === 'th' ? 'col' : undefined} role={Tag === 'th' ? undefined : 'columnheader'}
       className={'dtable-th ' + className} aria-sort={direction}>
       {onSort
-        ? <button type="button" className={'dtable-sort' + (active ? ' active' : '')}
-            onClick={() => onSort({ key: columnKey, dir: ascending ? 'desc' : 'asc' })}>
-            <span>{children}</span>
-            <Icon name="caretDown" className="dtable-dir" style={ascending ? { transform: 'rotate(180deg)' } : undefined} />
-          </button>
+        ? <SortButton columnKey={columnKey} sort={sort} onSort={onSort}>{children}</SortButton>
         : <span className="dtable-label">{children}</span>}
     </Tag>
   )

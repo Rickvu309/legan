@@ -1,4 +1,4 @@
-export type FileKind = 'txt' | 'md' | 'csv' | 'docx' | 'pptx' | 'xlsx' | 'pdf' | 'doc' | 'xls' | 'ppt' | 'img' | 'other'
+export type FileKind = 'txt' | 'md' | 'csv' | 'docx' | 'pptx' | 'xlsx' | 'pdf' | 'doc' | 'xls' | 'ppt' | 'img' | 'video' | 'other'
 export type TextStatus = 'ok' | 'none' | 'unsupported' | 'failed'
 export type TextLine = { text: string; page?: number; slide?: number; sheet?: string; row?: number }
 export type Extracted = { status: TextStatus; lines: TextLine[]; truncated: boolean; reason?: string }
@@ -19,6 +19,7 @@ const CONTENT_TYPES: Record<FileKind, string> = {
   xls: 'application/vnd.ms-excel',
   ppt: 'application/vnd.ms-powerpoint',
   img: 'application/octet-stream',
+  video: 'application/octet-stream',
   other: 'application/octet-stream',
 }
 
@@ -30,6 +31,14 @@ function imageType(head: Uint8Array): string | null {
   if (startsWith(head, [0x47, 0x49, 0x46, 0x38])) return 'gif'
   if (startsWith(head, [0x52, 0x49, 0x46, 0x46]) && startsWith(head, [0x57, 0x45, 0x42, 0x50], 8)) return 'webp'
   return null
+}
+
+const MOVIE_BRANDS = ['isom', 'iso2', 'iso4', 'iso5', 'iso6', 'mp41', 'mp42', 'avc1', 'dash', 'M4V ', 'M4VH', 'M4VP', 'MSNV', 'qt  ']
+
+function videoType(head: Uint8Array): string | null {
+  const latin = Buffer.from(head.subarray(0, 64)).toString('latin1')
+  if (latin.slice(4, 8) === 'ftyp' && MOVIE_BRANDS.includes(latin.slice(8, 12))) return latin.slice(8, 12) === 'qt  ' ? 'video/quicktime' : 'video/mp4'
+  return startsWith(head, [0x1a, 0x45, 0xdf, 0xa3]) && latin.includes('webm') ? 'video/webm' : null
 }
 
 function looksLikeText(head: Uint8Array): boolean {
@@ -49,6 +58,8 @@ export function detect(head: Uint8Array, name: string): { kind: FileKind; conten
   if (pdfAt >= 0) return of('pdf')
   const image = imageType(head)
   if (image) return { kind: 'img', contentType: IMAGE_TYPES[image] ?? 'application/octet-stream' }
+  const video = videoType(head)
+  if (video) return { kind: 'video', contentType: video }
   if (startsWith(head, [0x50, 0x4b, 0x03, 0x04])) {
     if (ext === 'docx' || ext === 'pptx' || ext === 'xlsx') return of(ext)
     return of('other')

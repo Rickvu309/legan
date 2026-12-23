@@ -23,6 +23,7 @@ export type PromptInput = {
   resuming: boolean
   retry?: boolean
   instructions?: string | null
+  context?: string | null
 }
 
 const RULES = [
@@ -126,6 +127,7 @@ export function buildPrompt(input: PromptInput): string {
     !followUp && input.document && `Document: ${input.document.title} (${input.document.kind === 'deck' ? 'a slide deck' : 'a document'} in Legan, id ${input.document.id})`,
     project,
     sources,
+    input.context && !(followUp && input.held.some(prompt => prompt.includes(input.context ?? ''))) && input.context,
     !input.resuming && earlierPart(input.earlier),
     input.message.trim(),
   ]

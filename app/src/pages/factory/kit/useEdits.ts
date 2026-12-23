@@ -6,6 +6,7 @@ import { standIn } from '../api.ts'
 import { createEdits, editKey, type EditView, type Fields } from './edits.ts'
 import { byKey, type DraftCollection, type DraftOf } from './kinds.ts'
 import { tooLong } from './limits.ts'
+import { nowISO } from './clock.ts'
 
 const CANNOT_SAVE = new Set(['starting', 'offline', 'signed-out', 'stopped'])
 
@@ -18,7 +19,7 @@ const edits = createEdits({
   },
   write: (collection, id, fields) => {
     if (!remote() && standIn.refusesEdits) return
-    patch(collection, id, { ...fields, updatedAt: new Date().toISOString() })
+    patch(collection, id, { ...fields, updatedAt: nowISO() })
   },
   settled: () => remote()?.idle() ?? new Promise(resolve => setTimeout(resolve, standIn.waitMs)),
   reachable: () => currentSaveState().online && !CANNOT_SAVE.has(remote()?.status ?? 'live') && standIn.reachable,

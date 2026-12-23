@@ -42,3 +42,7 @@ test('steps folded into one line still count as what they were, with the ones th
   const earlier = { tool: '', status: 'done', title: '1,803 earlier steps', folded: { tools: { Read: 1800, Bash: 3 }, failed: 2 } }
   assert.equal(line([earlier, step('Read'), step('Edit'), step('Read', 'error')]), 'Read 1802 files, took 3 steps, edited 1 file, 3 failed')
 })
+
+test('records read and suggestions made are counted as what they are', () => {
+  assert.equal(line([step('mcp__legan__read_record'), step('mcp__legan__read_record'), step('mcp__legan__suggest_text'), step('mcp__legan__find_records')]), 'Read 2 records, made 1 suggestion, searched 1 time')
+})

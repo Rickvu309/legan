@@ -1,5 +1,5 @@
 import type { AgentAccount, Computer, WorkAvailability, WorkBlock, WorkTargets } from '../../../../../shared/index.ts'
-import { getState } from '../../../lib/store.ts'
+import { fleet } from '../kit/fleet.ts'
 
 const FINE: WorkAvailability = { block: null, warning: null }
 const no = (reason: WorkBlock['reason'], about: WorkBlock['about']): WorkAvailability => ({ block: { reason, about, text: 'This can’t be used yet.' }, warning: null })
@@ -21,7 +21,7 @@ function accountIs(account: AgentAccount, home: Computer): WorkAvailability {
 }
 
 async function answer(repository: string | null): Promise<WorkTargets> {
-  const { computers = [], agentAccounts = [] } = getState()
+  const { computers, accounts: agentAccounts } = fleet()
   const homes = agentAccounts.flatMap(account => {
     const home = computers.find(c => c.id === account.machine)
     return home ? [{ account, home }] : []

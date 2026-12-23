@@ -9,12 +9,27 @@ export const journeysDir = join(import.meta.dirname, '..', 'journeys')
 
 export const GRAMMAR = [
   ['sign-in [email]', 'a new account through /login: email, the code from the captured mail, and a workspace name'],
-  ['open <path>', 'a path on the site, such as /login or /<slug>/workbench'],
+  ['open <path>', 'a path on the site, such as /login or /<slug>/workbench, or {link}, the link that copy-link, mail-link or telegram-link kept'],
+  ['tab <name>', 'work in that browser tab from now on, and open it when it is new; the tab before it goes to the background, hidden from its page; the drive starts in tab A, and every tab shares one signed-in browser'],
+  ['close-tab <name>', 'close that tab, as a person does; it must not be the tab in use'],
+  ['still-open', 'the page in this tab is the one the drive last opened there: it was not loaded again and the browser did not leave it'],
+  ['address old|new', 'on a stack with two addresses, use that one from now on for open, go, sign-in and the server steps; the drive starts at the old one'],
+  ['move on|off', 'on a stack with two addresses, turn the move to the new address on, or off as node ci/ops.mjs move off does, while everything keeps running; a journey with this step gets such a stack'],
+  ['sign-in-here [email]', 'sign in again to that account, or to the last signed-in one, on the login page that is open, with the code from a new mail, stay where that leads and use the address of that page from now on'],
+  ['session-expires', 'the browser loses its session at the address in use, as when it ran out; nothing else that it stores changes'],
+  ['kept-page held|answers', 'on a stack with two addresses, hold back every answer of /kept, or let it answer again, for text that comes along late'],
+  ['mail-later [email]', 'let the limits on sign-in mail to that address, or to the signed-in one, pass, as an hour later'],
+  ['signed-out old|new', 'the browser holds no session for that address, and the server refuses the last one it held there'],
+  ['unsent old|new has [no] <words>', 'the unsent text that this browser stores for that address, of any account, holds the words or does not'],
+  ['workspace-copy old|new has [no] <words>', 'the same for the copy of the workspace that this browser stores for that address'],
+  ['copy-link', 'copy the address of the page into {link}, as a person who sends it to someone'],
+  ['mail-link <subject> at old|new', 'wait until a new mail to the signed-in address has those words in its subject and links only to that address of Legan, and copy its link into {link}'],
+  ['telegram-link <words> at old|new', 'the same for a new bot message holding the words'],
   ['go <route>', 'a route in the workspace, such as /workbench or /settings/agents'],
   ['reload', 'reload the page'],
   ['width <px>', 'make the window that many pixels wide, from 280 to 2560, for the steps after it; the height stays, and shots after it are that wide'],
   ['offline', "cut the page's network: its requests fail as on a dropped connection and navigator.onLine reads false; server and wait run steps still reach the server, and the drive ends online even when a step fails"],
-  ['online', "give the page its network back"],
+  ['online', "give the page its network back; server steps after it wait up to 45 seconds, because the app waits up to 37 between two tries"],
   ['slow <ms>', "hold back every answer to the page by that many milliseconds, until online"],
   ['server-down', 'stop the local server, as when Legan is being updated or is down; requests through the site fail until server-up'],
   ['server-up', 'start the local server again on the same database'],
@@ -22,7 +37,7 @@ export const GRAMMAR = [
   ['edit-elsewhere <collection> <words> : <field> = <text>', 'change that text field of the one live record holding the words, as the same person does on another device'],
   ['clock +<n>m|h|d', "move the page's clock forward by that much from now on, then reload; the server keeps its own time"],
   ['click <role> <name>', 'click the control with that ARIA role and full accessible name; ~name matches part of it'],
-  ['fill <role> <name> = <text>', 'replace the value of that field; nothing after = clears it; {bot-token} types the stand-in Telegram bot token'],
+  ['fill <role> <name> = <text>', 'replace the value of that field; nothing after = clears it; {bot-token} types the stand-in Telegram bot token and {email} the signed-in address'],
   ['type <text>', 'type into the focused field'],
   ['press <keys>', 'press keys such as Enter, Escape, Mod+Enter'],
   ['twice <step>', 'do a click or press step twice with nothing in between, as an impatient person does'],
@@ -31,10 +46,11 @@ export const GRAMMAR = [
   ['find-no <role> <name>', 'wait until no such control is on screen, and name it when one stays'],
   ['in <role> <name>: <step>', 'run a click, find, find-no, fill, value, mark, point or arrow step inside that region only, such as in complementary Agent: click button Reply'],
   ['see <text>', 'wait until the page text holds it'],
+  ['see-once <text>', 'wait until the page text holds it exactly once'],
   ['see-no <text>', 'wait until the page text no longer holds it; see no <text> is the same'],
-  ['url <text>', 'wait until the address holds it'],
-  ['value <role> <name> = <text>', 'wait until that field holds exactly the text, which see cannot read; != waits until it does not'],
-  ['server [new] <collection> has [no] <words>', "wait until the server copy has a live record in that collection holding the words, or none, and print how many match and one id; new looks only at records made or changed since the drive's first page; {today} is the browser's date, such as 2026-12-18"],
+  ['url <text>', 'wait until the address holds it; {old} and {new} are the two addresses of the stack, and {path} is the path of {link}'],
+  ['value <role> <name> = <text>', 'wait until that field holds exactly the text, which see cannot read; != waits until it does not; \\n in the text is a new line'],
+  ['server [new] <collection> has [no|once] <words>', "wait until the server copy has a live record in that collection holding the words, or none, or exactly one, and print how many match and one id; new looks only at records made or changed since the drive's first page; {today} is the browser's date, such as 2026-12-18"],
   ['drawn', 'wait until the main region shows content, and fail on the app\'s not-found page or on any uncaught error or console error since the page loaded'],
   ['wait run settled', 'wait until a run made since the drive began or the last wait run settled, or one whose state changed since then, is done, failed, stopped, lost or waiting for an answer; fail when no step started one'],
   ['wait run settled <state>', 'the same, and fail when that run ended in another state; <state> is done, failed, stopped, lost or waiting_input'],
@@ -53,6 +69,8 @@ export const GRAMMAR = [
   ['connect-computer [name]', 'read the code from the open Add computer dialog and pair the real runner with it; on a deployed site, a throwaway runner that runner down removes'],
   ['stop-computer', 'kill the runner and its agent at once, as when a computer is lost mid-run; on a live site without connect-computer it acts on the one throwaway runner paired to the account'],
   ['start-computer', 'start that same runner again, as when the lost computer comes back'],
+  ['same-computer', 'the computer from connect-computer still runs in the same process, with the same saved server address and identity, so nobody connected it again'],
+  ['agent-finish', 'tell an agent that works until told, from {stand-in:until-told}, to finish'],
   ['connect-second-computer [name]', 'pair a second computer with the code in the open Add computer dialog; it has its own Claude Code sign-in and no repository'],
   ['second-computer stop|start|proxy-on|proxy-off|sign-in', 'kill the second computer, start it again, or run legan proxy on, legan proxy off or legan account login claude on it'],
   ['agents-ran <n> here, <n> there', 'wait until the coding stand-in was started exactly that many times on the connected computer and on the second one, since the first page of this drive'],
@@ -69,7 +87,7 @@ export const GRAMMAR = [
   ['note <line>', 'add a line to proof.md'],
 ]
 
-export const LOCAL_ONLY = ['sign-in', 'connect-second-computer', 'second-computer', 'agents-ran', 'pull-requests', 'stand-in', 'remote', 'repository', 'server-down', 'server-up', 'telegram-start', 'telegram', 'email', 'email-reply', 'mail-sent', 'telegram-sent']
+export const LOCAL_ONLY = ['sign-in', 'address', 'move', 'sign-in-here', 'mail-later', 'mail-link', 'telegram-link', 'same-computer', 'agent-finish', 'signed-out', 'unsent', 'workspace-copy', 'session-expires', 'kept-page', 'connect-second-computer', 'second-computer', 'agents-ran', 'pull-requests', 'stand-in', 'remote', 'repository', 'server-down', 'server-up', 'telegram-start', 'telegram', 'email', 'email-reply', 'mail-sent', 'telegram-sent']
 
 const STAND_IN_SLOT = /\{stand-in:([a-z-]+(?::[a-z]+(?:,[a-z]+)*)?)\} ?/g
 const ONLY = /^\{(real|stand-in)\} /
@@ -131,16 +149,55 @@ const shotOf = rest => {
   return { name, targets }
 }
 
+const bare = verb => rest => {
+  if (rest) refuse(`"${verb}" takes no words`)
+  return {}
+}
+
+const oneOf = (verb, words) => rest => {
+  if (!words.includes(rest)) refuse(`"${verb} ${rest}" reads as ${verb} ${words.join(' or ')}`)
+  return rest
+}
+
+const linkAt = verb => rest => {
+  const found = /^(.+) at (old|new)$/.exec(rest)
+  if (!found) refuse(`"${verb} ${rest}" reads as ${verb} <words> at old|new, such as ${verb} Sign in at new`)
+  return { words: found[1], at: found[2] }
+}
+
+const storedAt = verb => rest => {
+  const found = /^(old|new) has (no )?(.+)$/.exec(rest)
+  if (!found) refuse(`"${verb} ${rest}" reads as ${verb} old|new has [no] <words>, such as ${verb} old has no Oat milk`)
+  return { at: found[1], absent: Boolean(found[2]), words: found[3] }
+}
+
 const PARSERS = {
   'sign-in': rest => ({ email: rest || null }),
   open: rest => {
-    if (!rest.startsWith('/')) refuse(`"open ${rest}" needs a path that starts with /`)
+    if (rest !== '{link}' && !rest.startsWith('/')) refuse(`"open ${rest}" needs a path that starts with /, or {link}`)
     return { path: rest }
   },
   go: rest => {
     if (!rest.startsWith('/')) refuse(`"go ${rest}" needs a route that starts with /, such as go /workbench`)
     return { route: rest }
   },
+  tab: rest => ({ name: needs('tab', rest, 'tab <name>') }),
+  'close-tab': rest => ({ name: needs('close-tab', rest, 'close-tab <name>') }),
+  'still-open': bare('still-open'),
+  'session-expires': bare('session-expires'),
+  'kept-page': rest => ({ held: oneOf('kept-page', ['held', 'answers'])(rest) === 'held' }),
+  address: rest => ({ at: oneOf('address', ['old', 'new'])(rest) }),
+  move: rest => ({ on: oneOf('move', ['on', 'off'])(rest) === 'on' }),
+  'sign-in-here': rest => ({ email: rest || null }),
+  'mail-later': rest => ({ email: rest || null }),
+  'signed-out': rest => ({ at: oneOf('signed-out', ['old', 'new'])(rest) }),
+  unsent: storedAt('unsent'),
+  'workspace-copy': storedAt('workspace-copy'),
+  'copy-link': bare('copy-link'),
+  'mail-link': linkAt('mail-link'),
+  'telegram-link': linkAt('telegram-link'),
+  'same-computer': bare('same-computer'),
+  'agent-finish': bare('agent-finish'),
   reload: () => ({}),
   width: rest => {
     const found = /^(\d+)(px)?$/.exec(rest)
@@ -208,17 +265,18 @@ const PARSERS = {
     const text = needs('see', rest, 'see <text>')
     return text.startsWith('no ') ? { verb: 'see-no', text: text.slice(3).trim() } : { text }
   },
+  'see-once': rest => ({ text: needs('see-once', rest, 'see-once <text>') }),
   'see-no': rest => ({ text: needs('see-no', rest, 'see-no <text>') }),
   url: rest => ({ text: needs('url', rest, 'url <text>') }),
   value: rest => {
     const found = /^(.+?) (!?=)(?: (.*))?$/.exec(rest)
     if (!found) refuse(`"value ${rest}" reads as value <role> <name> = <text>, or != <text>`)
-    return { ...control('value', found[1]), absent: found[2] === '!=', text: found[3] ?? '' }
+    return { ...control('value', found[1]), absent: found[2] === '!=', text: (found[3] ?? '').replaceAll('\\n', '\n') }
   },
   server: rest => {
-    const found = /^(new )?(\S+) has (no )?(.+)$/.exec(rest)
-    if (!found) refuse(`"server ${rest}" reads as server [new] <collection> has [no] <words>, such as server issues has Stock note`)
-    return { collection: found[2], fresh: Boolean(found[1]), absent: Boolean(found[3]), words: found[4].trim() }
+    const found = /^(new )?(\S+) has (no |once )?(.+)$/.exec(rest)
+    if (!found) refuse(`"server ${rest}" reads as server [new] <collection> has [no|once] <words>, such as server issues has Stock note`)
+    return { collection: found[2], fresh: Boolean(found[1]), absent: found[3] === 'no ', ...(found[3] === 'once ' && { once: true }), words: found[4].trim() }
   },
   wait: rest => {
     if (rest === 'run settled') return { verb: 'wait-run' }
@@ -336,6 +394,8 @@ export function parseSteps(texts) {
   if (!steps.length) refuse(`name at least one step\n${stepHelp()}`)
   return steps
 }
+
+export const needsTwoAddresses = steps => steps.some(step => step.verb === 'move')
 
 export const readSteps = file => readFileSync(file, 'utf8').split('\n').map(l => l.trim()).filter(Boolean)
 

@@ -1,5 +1,6 @@
 import type { FactoryRecordKind, SyncedRecords } from '../../../../../shared/index.ts'
 import { modulePath, type ModuleId } from '../frame/paths.ts'
+import { now as clockNow } from './clock.ts'
 
 export type RecordKind = FactoryRecordKind
 
@@ -28,7 +29,7 @@ const MONTH_DAY_YEAR = new Intl.DateTimeFormat('en-US', { month: 'short', day: '
 
 const CLEAR_WITHOUT_YEAR_MS = 300 * 86_400_000
 
-export function dayText(iso: string | null | undefined, now: Date = new Date()): string {
+export function dayText(iso: string | null | undefined, now: Date = clockNow()): string {
   const at = new Date(iso ?? NaN)
   if (Number.isNaN(at.getTime())) return ''
   return (Math.abs(now.getTime() - at.getTime()) < CLEAR_WITHOUT_YEAR_MS ? MONTH_DAY : MONTH_DAY_YEAR).format(at)

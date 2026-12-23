@@ -13,6 +13,9 @@ import { newer } from './update.mjs'
 
 const TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite']
 
+const CLOSED_TOOLS = ['Read', 'Glob', 'Grep', 'TodoWrite']
+const CLOSED_SETTINGS = JSON.stringify({ disableAllHooks: true, permissions: { blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true, denyInsteadOfPrompting: true } })
+
 const DECK_SERVER = JSON.stringify({ mcpServers: { legan: { type: 'http', url: '${LEGAN_TOOLS_URL}', headers: { Authorization: 'Bearer ${LEGAN_TOOLS_TOKEN}' } } } })
 const OWN_SETUP_OFF = JSON.stringify({ disableAllHooks: true })
 
@@ -22,24 +25,29 @@ const before = (version, since) => !!version && newer(since, version)
 
 const switchesOff = version => before(version, SAFE_MODE_SINCE) && (!process.env.CLAUDE_CODE_SAFE_MODE || ownSafeMode())
 
-export function claudeArgs({ model = 'sonnet', sessionId, tools, version } = {}) {
+export function claudeArgs({ model = 'sonnet', sessionId, tools, version, closed = false } = {}) {
+  const own = closed ? CLOSED_TOOLS : TOOLS
+  const settings = closed ? CLOSED_SETTINGS : OWN_SETUP_OFF
   return [
     '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-mode', 'acceptEdits',
-    '--tools', TOOLS.join(','), '--strict-mcp-config', '--setting-sources', 'user', '--allowedTools', [...TOOLS, ...(tools?.allow ?? [])].join(' '),
+    '--tools', own.join(','), '--strict-mcp-config', '--setting-sources', 'user', '--allowedTools', [...own, ...(tools?.allow ?? [])].join(' '),
     ...(tools ? ['--mcp-config', DECK_SERVER] : []),
-    ...(tools || switchesOff(version) ? ['--settings', OWN_SETUP_OFF, ...(before(version, SKILLS_SWITCH_SINCE) ? [] : ['--disable-slash-commands'])] : []),
+    ...(tools || closed || switchesOff(version) ? ['--settings', settings, ...(before(version, SKILLS_SWITCH_SINCE) ? [] : ['--disable-slash-commands'])] : []),
     '--model', model, ...(sessionId ? ['--resume', sessionId] : []),
   ]
 }
 
-export function codexArgs({ model, sessionId, windowsSandbox } = {}) {
+const CODEX_CLOSED = ['--ignore-user-config', '--ignore-rules', ...['web_search="disabled"', 'sandbox_workspace_write.network_access=false', 'features.apps=false', 'features.browser_use=false', 'features.browser_use_external=false'].flatMap(setting => ['-c', setting])]
+
+export function codexArgs({ model, sessionId, windowsSandbox, closed = false } = {}) {
+  const sandbox = closed ? 'read-only' : 'workspace-write'
   const shared = [
     '--json', '--skip-git-repo-check', '-c', 'approval_policy="never"', '-c', 'model_reasoning_summary="detailed"',
-    ...(windowsSandbox ? ['-c', `windows.sandbox=${windowsSandbox}`] : []), ...(model ? ['-m', model] : []),
+    ...(windowsSandbox ? ['-c', `windows.sandbox=${windowsSandbox}`] : []), ...(closed ? CODEX_CLOSED : []), ...(model ? ['-m', model] : []),
   ]
   return sessionId
-    ? ['exec', 'resume', ...shared, '-c', 'sandbox_mode="workspace-write"', sessionId, '-']
-    : ['exec', ...shared, '--sandbox', 'workspace-write', '-']
+    ? ['exec', 'resume', ...shared, '-c', `sandbox_mode="${sandbox}"`, sessionId, '-']
+    : ['exec', ...shared, '--sandbox', sandbox, '-']
 }
 
 const claudeEnv = version => ({

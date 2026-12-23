@@ -14,6 +14,7 @@ import { logOut, openSwitchWorkspace, workspaceMenu } from './WorkspaceMenu.tsx'
 import { Initiatives } from './Initiatives.tsx'
 import { Projects, openNewProject } from './Projects.tsx'
 import { InitiativePage } from './Detail.tsx'
+import { dismissUpload, resumeUploads, uploadFiles } from './projectFiles.ts'
 import { ProjectPage } from './ProjectPage.tsx'
 
 type RouteProps = { params: { id?: string }; query: Record<string, string>; path: string }
@@ -30,6 +31,7 @@ function TeamProjects({ params, path, query }: RouteProps) {
   return <Projects key={team.id} path={path} query={query} team={team} />
 }
 
+actions.projectFiles = { upload: uploadFiles, dismiss: dismissUpload, resume: resumeUploads }
 actions.workspaceMenu = workspaceMenu
 actions.newProject = (options = {}) => {
   const [, area, id] = getRoute().path.split('/')

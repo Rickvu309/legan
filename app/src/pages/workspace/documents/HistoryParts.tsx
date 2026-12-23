@@ -10,7 +10,7 @@ import type { Run } from './richText.ts'
 import { cellRuns } from './tableCells.ts'
 import './DocHistory.css'
 
-function RunText({ runs }: { runs: Run[] }) {
+export function RunText({ runs }: { runs: Run[] }) {
   const open = (e: MouseEvent<HTMLSpanElement>) => {
     const href = safeHref((e.target as Element).closest('a')?.getAttribute('href'))
     if (!href) return

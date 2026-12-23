@@ -1,6 +1,6 @@
 import type { AgentRun, WorkAttempt } from '../../../../../shared/index.ts'
 import { AGENT_NAME } from '../../../lib/agent/agentSession.ts'
-import { whenText } from '../../../lib/when.ts'
+import { now as clockNow, whenText } from '../kit/clock.ts'
 
 type Attempt = Pick<WorkAttempt, 'state' | 'startedAt' | 'endedAt' | 'target'>
 type Run = Pick<AgentRun, 'state' | 'claimedAt' | 'lostAt' | 'endedAt'>
@@ -42,7 +42,7 @@ const LIVE: ReadonlySet<WorkAttempt['state']> = new Set(['queued', 'running', 's
 
 export const isLive = (state: WorkAttempt['state']): boolean => LIVE.has(state)
 
-export function timeLine(attempt: Attempt, runs: readonly Run[], now: Date = new Date()): string {
+export function timeLine(attempt: Attempt, runs: readonly Run[], now: Date = clockNow()): string {
   const place = placeOf(attempt.target)
   if (isLive(attempt.state)) return place
   const worked = workedMs(runs, now.getTime()) ?? (attempt.endedAt && !runs.length ? Date.parse(attempt.endedAt) - Date.parse(attempt.startedAt) : null)

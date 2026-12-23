@@ -1,0 +1,87 @@
+---
+title: Test the work
+description: Write test cases, go through them in a test run, and turn a failure into a work order.
+icon: checkCircle
+---
+
+A test case says what to do and what should happen, so anyone can check it the same way. A test run is one session of testing, such as before a release.
+
+People do these tests. Legan doesn't run them, and only you record a result. The commands Legan runs after a build are **checks**, which belong to the repository. See [Get a computer ready](/software-factory/get-a-computer-ready#add-a-repository).
+
+## Write a test case
+
+<Steps>
+<Step title="Start from a criterion">
+Open a requirement and select **Add test** beside a criterion. The test case is linked to it. You can also open **Tests** and select **New test case**, or press <Kbd>N</Kbd> then <Kbd>T</Kbd>.
+</Step>
+<Step title="Write the steps">
+Write what to do, press <Kbd>Enter</Kbd>, then write what should happen. <Kbd>Enter</Kbd> again starts the next step. You can paste a list of steps.
+</Step>
+<Step title="Say what a tester needs">
+**Before you start** is for accounts, data and settings.
+</Step>
+<Step title="Create it">
+Select **Create test case**. It gets a key, such as `TC-1`.
+</Step>
+</Steps>
+
+**Test cases** lists them under their requirement, with the last result of each.
+
+## Run the tests
+
+<Steps>
+<Step title="Start a run">
+Open **Tests**, then **Test runs**, and select **New test run**. Name what you are testing, tick the test cases and select **Create test run**. It gets a key, such as `TR-1`.
+</Step>
+<Step title="Select Start testing">
+Each test case opens over the list with its steps. <Kbd>T</Kbd> does the same.
+</Step>
+<Step title="Record what happened">
+Select a result, or press its number. **Passed** is saved at once and the next test case opens. The others ask for a reason first.
+</Step>
+</Steps>
+
+<Screenshot story="pages-factory-tests--run" alt="A test run in progress, with the result of each test case and one that is ready to test again" />
+
+| Result | Key | Use it when |
+| --- | --- | --- |
+| **Passed** | <Kbd>1</Kbd> | Everything happened as written |
+| **Failed** | <Kbd>2</Kbd> | Something else happened. Mark the step that failed, if you know which |
+| **Blocked** | <Kbd>3</Kbd> | Something stopped you from testing |
+| **Skipped** | <Kbd>4</Kbd> | You left it out on purpose |
+
+Select **Add evidence** to attach up to 10 pictures, videos or logs, or paste them. **Clear** removes a result.
+
+When you are done, select **End run**. Results can't change after that, but you can reopen the run from its **⋯** menu. The same menu has **Export as CSV**. **Test the rest again** starts a new run with the test cases that didn't pass.
+
+A result keeps the text that was tested. If the test case was edited since, the result says so and lets you read both.
+
+## From a failure to a fix
+
+When you record a failure, select **Save and create a fix**. Legan drafts a work order with the steps, your reason and the names of the evidence files. On a failure you already saved, select **Create work order**, or **Link existing** if somebody is on it.
+
+The fix is built from the blueprint of the requirement that the test case checks:
+
+| Approved blueprints for that requirement | What Legan does |
+| --- | --- |
+| One | It takes that one |
+| More than one | The work order offers those. Select **Pick an approved blueprint** |
+| None | The work order says **Approve a blueprint for REQ-1** and links to the requirement |
+
+If the test case has no requirement, pick the blueprint yourself. From there, the fix is an ordinary work order. You mark it ready, build, review and deliver it like any other.
+
+## Test it again
+
+When the fix is delivered, the test case shows **Ready to test again**, and **Tests** in the sidebar counts it. The result stays failed until someone tests it. Open the run and select **Test again**.
+
+<Callout tone="pending" title="Delivered isn't merged">
+Legan shows **Ready to test again** as soon as the pull request is open. Merge it and update the place where you test first, or the same failure comes back.
+</Callout>
+
+## See also
+
+<Cards>
+<Card title="Write a requirement" href="/software-factory/write-a-requirement" icon="docRow">Criteria that a test can check.</Card>
+<Card title="Make a work order" href="/software-factory/make-a-work-order" icon="folder">What the fix needs before a build.</Card>
+<Card title="Review and accept" href="/software-factory/review-and-accept" icon="railReviews">Judge one attempt before it's delivered.</Card>
+</Cards>
