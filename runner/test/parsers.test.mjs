@@ -179,3 +179,20 @@ test('the last LEGAN_QUESTION line is the question', () => {
   assert.equal(questionOf('I read it.\nLEGAN_QUESTION: Năm nào?\n'), 'Năm nào?')
   assert.equal(questionOf('  LEGAN_QUESTION:   '), null)
 })
+
+test('a suggestion shows while it is being written, then says what was suggested, and a failed one is not shown as done', () => {
+  const parse = createStreamParser({ cwd: '/work' })
+  const lines = [
+    { type: 'stream_event', event: { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 's1', name: 'mcp__legan__suggest_text' } } },
+    { type: 'assistant', message: { content: [{ type: 'tool_use', id: 's1', name: 'mcp__legan__suggest_text', input: { key: 'REQ-1', text: 'secret text' } }] } },
+    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 's1' }] } },
+    { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'r1', name: 'mcp__legan__read_record', input: { key: 'BP-2' } }] } },
+    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'r1', is_error: true }] } },
+  ].flatMap(line => parse(JSON.stringify(line)))
+  assert.deepEqual(lines, [
+    { type: 'step', id: 's1', tool: 'mcp__legan__suggest_text', label: 'Writing a suggestion', detail: '' },
+    { type: 'stepDone', id: 's1', ok: true, label: 'Suggested changes to REQ-1', detail: '' },
+    { type: 'step', id: 'r1', tool: 'mcp__legan__read_record', label: 'Read BP-2', detail: '' },
+    { type: 'stepDone', id: 'r1', ok: false },
+  ])
+})

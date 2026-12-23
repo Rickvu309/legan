@@ -1,21 +1,27 @@
 import { z } from 'zod'
+import type { AccountId, Tx } from '../../platform/index.ts'
+import type { Block, Criterion, Requirement, RequirementSection } from '../../../../shared/index.ts'
 import { body, criteria, place, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 
 const createBody = z.object({ requestId, project: recordId, title, body: body.optional(), criteria: criteria.optional(), section: z.enum(['overview', 'features']).optional(), ...place })
 
-export function createRequirements({ requireAccount, store }: Factory): Lane {
+type NewRequirement = { project: string; title: string; body?: Block[] | undefined; criteria?: Criterion[] | undefined; section?: RequirementSection | undefined; parent?: string | null | undefined; order?: number | undefined }
+
+export async function createRequirementIn({ store }: Pick<Factory, 'store'>, tx: Tx, accountId: AccountId, { body: text, criteria: listed, section, parent, order, ...input }: NewRequirement): Promise<Requirement> {
+  return (await store.create(tx, accountId, 'requirement', { ...input, body: text ?? [], criteria: listed ?? [], revision: null, revisionMark: null, section: section ?? 'features', parent: parent ?? null, ...(order !== undefined && { order }) })).data as Requirement
+}
+
+export function createRequirements(factory: Factory): Lane {
+  const { requireAccount, store } = factory
   return {
     routes(app) {
       app.post('/factory/requirements', async c => {
         const accountId = await requireAccount(c)
         const input = createBody.parse(await c.req.json())
-        const requirement = await store.once(accountId, `requirement:${input.requestId}`, async tx => {
-          const { data } = await store.create(tx, accountId, 'requirement', {
-            project: input.project, title: input.title, body: input.body ?? [], criteria: input.criteria ?? [], revision: null, revisionMark: null,
-            section: input.section ?? 'features', parent: input.parent ?? null, ...(input.order !== undefined && { order: input.order }),
-          })
-          return data
+        const requirement = await store.once(accountId, `requirement:${input.requestId}`, tx => {
+          const { requestId: _request, ...fields } = input
+          return createRequirementIn(factory, tx, accountId, fields)
         })
         return c.json({ requirement })
       })

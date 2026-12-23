@@ -10,7 +10,7 @@ import { workspace } from '../workspace/index.ts'
 import { SETTLED_TOPIC, createAgentWork, type AgentOutcome } from './agent.ts'
 import { contentDisposition, createExporter } from './exporting.ts'
 import type { ExportedFile } from './files.ts'
-import { writeReport } from './convert.ts'
+import { ConvertError, readReport, writeReport } from './convert.ts'
 import type { DocumentBody } from './model.ts'
 import { createSlideEdits, slideEditBody } from './slideEdits.ts'
 import { DOCUMENTS_COLLECTION, createStore, notFound } from './store.ts'
@@ -23,6 +23,7 @@ export type DocumentsHandle = {
   exportFor(accountId: AccountId, documentId: string, version?: number | null): Promise<ExportedFile | null>
   agentOutcome(accountId: AccountId, runId: string): Promise<AgentOutcome | null>
   markdown(body: Block[]): Promise<string>
+  blocks(markdown: string, previous: Block[]): Promise<{ ok: true; body: Block[] } | { ok: false; problems: string[] }>
 }
 
 const MAX_SAVE_BODY = 2_000_000
@@ -60,6 +61,18 @@ function versionParam(c: Context<Env>): number {
   return n
 }
 
+const blocks: DocumentsHandle['blocks'] = async (markdown, previous) => {
+  try {
+    const read = await readReport(markdown, previous as DocumentBody, null)
+    if (!read.ok) return { ok: false, problems: read.problems.map(item => item.message) }
+    const known = new Map(previous.map(block => [block.id, block]))
+    return { ok: true, body: read.value.map(block => known.get(block.id) ?? (block as Block)) }
+  } catch (error) {
+    if (error instanceof ConvertError) return { ok: false, problems: ['The text is too long or too complex to read. Make it shorter or simpler.'] }
+    throw error
+  }
+}
+
 export const documents: Module<DocumentsHandle> = {
   name: 'documents',
   migrations: new URL('./migrations/', import.meta.url),
@@ -80,7 +93,7 @@ export const documents: Module<DocumentsHandle> = {
     agentRuns.promptRules(work.promptRules)
     agentRuns.keepResults()
 
-    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null) => exportFor(accountId, documentId, { version }), agentOutcome: (accountId, runId) => work.outcome(accountId, runId), markdown: body => writeReport(body as DocumentBody) }
+    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null) => exportFor(accountId, documentId, { version }), agentOutcome: (accountId, runId) => work.outcome(accountId, runId), markdown: body => writeReport(body as DocumentBody), blocks }
 
     return {
       ...handle,
