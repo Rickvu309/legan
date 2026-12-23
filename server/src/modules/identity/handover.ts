@@ -1,8 +1,8 @@
 import type { Context, Hono } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
-import { newId, type AccountId, type Env, type Platform } from '../../platform/index.ts'
+import type { AccountId, Env, Platform } from '../../platform/index.ts'
 import { checkSlug } from './address.ts'
-import { asToken, endLinkedSessions, endUncounted, lockSessions, newToken, openSession, readSessionToken, readSignedOut, setSessionCookie, setSignedOut, sha256 } from './session.ts'
+import { asToken, endLinkedSessions, endUncounted, joinFamily, lockSessions, newToken, openSession, readSessionToken, readSignedOut, setSessionCookie, setSignedOut, sha256 } from './session.ts'
 import type { SignInMade, SignInRules } from './signInRule.ts'
 
 const HANDOVER_COOKIE = 'legan_handover'
@@ -134,10 +134,10 @@ export function createHandover({ config, db, clock, log }: Platform, rules: Sign
         return null
       }
       if (source.older) return { older: [...(await endLinkedSessions(tx, source.source_hash, null)), ...(await endUncounted(tx, owner.account_id, hub, since))] }
-      const linked = (await tx.query<{ link_id: string }>(`update identity_sessions set link_id = coalesce(link_id, $2) where token_hash = $1 returning link_id`, [source.source_hash, newId('link', now.getTime())])).rows[0]
-      if (!linked) return null
+      const family = await joinFamily(tx, source.source_hash, now)
+      if (!family) return null
       const made: SignInMade = { signedInAt: source.signed_in_at, signedInOrigin: source.signed_in_origin }
-      return { session: await openSession(tx, owner.account_id, now, made, linked.link_id) }
+      return { session: await openSession(tx, owner.account_id, now, made, family) }
     })
   }
 

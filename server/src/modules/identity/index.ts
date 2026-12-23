@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { HttpError, newId, type AccountId, type Env, type ErrorBody, type MailMessage, type Module, type Platform, type Queryable } from '../../platform/index.ts'
 import { checkSlug, numbered, RESERVED, slugFromName, slugFromText, type SlugProblem } from './address.ts'
 import { createHandover, onward } from './handover.ts'
-import { clearSession, endLinkedSessions, endUncounted, extendSessions, newToken, openSession, readSessionToken, setSessionCookie, sha256 } from './session.ts'
+import { clearSession, endLinkedSessions, endExpiredFamilies, endUncounted, extendFamily, newFamily, newToken, openSession, readSessionToken, setSessionCookie, sha256 } from './session.ts'
 import { createSignInRule, type Connection, type SignInMade } from './signInRule.ts'
 
 export type Workspace = { slug: string; name: string }
@@ -214,7 +214,7 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
 
   async function cleanUp(now: Date) {
     await db.query(`delete from identity_sign_ins where id in (select id from identity_sign_ins where created_at < $1 limit 500)`, [new Date(now.getTime() - DAY)])
-    await db.query(`delete from identity_sessions where token_hash in (select token_hash from identity_sessions where expires_at <= $1 limit 500)`, [now])
+    await endExpiredFamilies(db, now)
     await db.query(`delete from identity_handovers where token_hash in (select token_hash from identity_handovers where expires_at <= $1 limit 500)`, [now])
   }
 
@@ -302,7 +302,7 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
       const account = (await tx.query<{ id: AccountId; email: string }>(`select id, email from identity_accounts where email = $1`, [row.email])).rows[0]
       if (!account) throw new Error('The account was not saved.')
       const ended = held ? await endLinkedSessions(tx, sha256(held), null) : []
-      const token = await openSession(tx, account.id, now, { signedInAt: now, signedInOrigin: handover.reachedAt(c) })
+      const token = await openSession(tx, account.id, now, { signedInAt: now, signedInOrigin: handover.reachedAt(c) }, newFamily(now))
       return { account, token, ended, signInId: row.id, goal: handover.goal(row.app ?? undefined, row.next ?? undefined) }
     })
     if ('error' in outcome) {
@@ -340,7 +340,7 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
     let expiresAt = row.expires_at.getTime()
     let extendedAt = row.extended_at.getTime()
     if (nowMs - extendedAt >= SESSION_EXTEND_AFTER) {
-      expiresAt = await extendSessions(db, hash, now)
+      expiresAt = await extendFamily(db, row.account_id, hash, now)
       extendedAt = nowMs
       setSessionCookie(c, token)
     }
@@ -375,7 +375,7 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
     let expiresAt = row.expires_at.getTime()
     let extendedAt = row.extended_at.getTime()
     if (nowMs - extendedAt >= SESSION_EXTEND_AFTER) {
-      expiresAt = await extendSessions(db, hash, now)
+      expiresAt = await extendFamily(db, row.id, hash, now)
       extendedAt = nowMs
       setSessionCookie(c, token)
     }

@@ -810,3 +810,87 @@ test('in the split an app address gives out a session in one way only, and that 
   assert.equal(rows.rows[0]?.n, 3)
   assert.equal((await browser().post(HUB, '/api/auth/verify', { token })).status, 200)
 })
+
+const familyOf = async (stage: Awaited<ReturnType<typeof setup>>, size: number) => {
+  const rows = await stage.sessions()
+  assert.equal(rows.length, size)
+  assert.equal(new Set(rows.map(row => row.expires_at.getTime())).size, Math.min(size, 1), 'a family ends together')
+  const extended = await stage.platform.db.query<{ n: number }>(`select count(distinct extended_at)::int as n from identity_sessions`)
+  assert.equal(extended.rows[0]?.n, Math.min(size, 1))
+  return rows[0]?.expires_at.getTime() ?? null
+}
+
+test('every session of a family has the same end, from the sign-in to the last day', async t => {
+  const stage = await setup(t)
+  const { platform, browser } = stage
+  const day = (n: number) => platform.clock.advance(n * DAY)
+  const now = () => platform.clock.now().getTime()
+  const person = browser()
+  await person.signIn(HUB, 'ada@example.com')
+  let end = await familyOf(stage, 1)
+  day(4)
+  await person.visit((await person.visit((await person.visit(begin(TASK))).to.href)).to.href)
+  assert.equal(await familyOf(stage, 2), end)
+  assert.equal(await person.who(TASK), 'ada@example.com')
+  assert.equal(await familyOf(stage, 2), (end = now() + 30 * DAY))
+  day(9)
+  const finish = (await person.visit((await person.visit(begin(FACTORY, APPS[1][2]))).to.href)).to
+  assert.equal(await familyOf(stage, 2), end)
+  await person.visit(finish.href)
+  assert.equal(await familyOf(stage, 3), end)
+  assert.equal(await person.who(FACTORY), 'ada@example.com')
+  assert.equal(await familyOf(stage, 3), (end = now() + 30 * DAY))
+  for (let used = 0; used < 3; used++) {
+    day(20)
+    assert.equal(await person.who(TASK), 'ada@example.com')
+    assert.equal(await familyOf(stage, 3), (end = now() + 30 * DAY))
+  }
+  stage.later(1800)
+  assert.equal(await person.who(FACTORY), 'ada@example.com')
+  assert.equal(await familyOf(stage, 3), end)
+  platform.clock.set(new Date(end - 1))
+  await browser().post(HUB, '/api/auth/start', { email: 'cleaner@example.com' })
+  assert.equal(await familyOf(stage, 3), end)
+  platform.clock.set(new Date(end))
+  for (const origin of ALL) assert.equal(await person.who(origin), null)
+  stage.later(3600)
+  await browser().post(HUB, '/api/auth/start', { email: 'cleaner@example.com' })
+  assert.equal(await familyOf(stage, 0), null)
+})
+
+for (const used of [true, false]) {
+  test(`an app opened first on day 29 ends with the sign-in it came from, ${used ? 'and using it moves both' : 'also when nobody uses it again'}, so the next person never lands in it`, async t => {
+    const stage = await setup(t)
+    const { platform, browser } = stage
+    const [, , factoryPage] = APPS[1]
+    const shared = browser()
+    await shared.signIn(HUB, 'ada@example.com')
+    await shared.follow(begin(TASK))
+    platform.clock.advance(29 * DAY)
+    assert.equal((await shared.follow(begin(FACTORY, factoryPage))).end, FACTORY + factoryPage)
+    if (used) assert.equal(await shared.who(FACTORY), 'ada@example.com')
+    platform.clock.advance(6 * DAY)
+    const [hub, factory] = [await shared.who(HUB), await shared.who(FACTORY)]
+    assert.deepEqual([hub, factory], used ? ['ada@example.com', 'ada@example.com'] : [null, null])
+    await shared.signIn(HUB, 'ben@example.com')
+    assert.notEqual(await shared.who(FACTORY), 'ada@example.com')
+    assert.equal((await shared.follow(begin(FACTORY, factoryPage))).end, FACTORY + factoryPage)
+    for (const origin of [HUB, FACTORY]) assert.equal(await shared.who(origin), 'ben@example.com')
+  })
+}
+
+test('a hand-over and an extension at the same moment leave one end', async t => {
+  const stage = await setup(t)
+  const { platform, browser } = stage
+  for (let round = 0; round < 8; round++) {
+    const person = browser()
+    await platform.db.query(`delete from identity_sessions`)
+    await person.signIn(HUB, `ada-${round}@example.com`, { wait: 3601 })
+    stage.later(3601)
+    const issue = (await person.visit(begin(TASK))).to
+    platform.clock.advance(0)
+    const finish = (await person.visit(issue.href)).to
+    await Promise.all([person.ask(finish.href, { headers: NAVIGATES }), person.ask(HUB + '/api/auth/session'), person.ask(HUB + '/api/auth/session')])
+    await familyOf(stage, 2)
+  }
+})
