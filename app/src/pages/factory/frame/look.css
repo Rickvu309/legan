@@ -1,4 +1,3 @@
-:root[data-look="factory"] body { letter-spacing: var(--tracking-ui); }
 :root[data-look="factory"][data-focus="key"] :focus-visible:not(input, textarea, select, [contenteditable]) { outline: 3px solid var(--focus-ring); outline-offset: -2px; }
 :root[data-look="factory"] .btn:not(.sm) { font-size: var(--text-sm); }
 :root[data-look="factory"] :is(.btn, .icon-btn).secondary { box-shadow: inset 0 0 0 1px var(--rule); }
@@ -50,7 +49,8 @@
 :root[data-look="factory"] .ap-motion { transform: none; transition: opacity var(--duration-medium) var(--ease-out); }
 :root[data-look="factory"] .ap-motion[data-instant] { transition: none; }
 
-:root[data-look="factory"] .type-reading { letter-spacing: normal; }
+:root[data-look="factory"] :is(.ws-report, .ws-vh-doc) { --tracking-prose: 0em; }
+:root[data-look="factory"] .ws-b.wx-h3 { letter-spacing: normal; }
 :root[data-look="factory"] del { --caption: var(--muted); }
 
 @media (width >= 900px) {
