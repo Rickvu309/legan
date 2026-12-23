@@ -1,4 +1,5 @@
 import { checkTargets } from '../proof/targets.mjs'
+import { GROUPS } from '../journeys-lane.mjs'
 import { publicSite, siteRefusal } from './site.mjs'
 
 export const WORKFLOW = 'remote.yml'
@@ -86,7 +87,7 @@ export function checkTask({ task, options = {}, journeys = [] }) {
     })
   }
   if (task === 'journey') {
-    if (!journeys.includes(options.journey)) problems.push(`journey must be one of ${journeys.join(', ')}.`)
+    if (!journeys.includes(options.journey) && !Object.hasOwn(GROUPS, options.journey ?? '')) problems.push(`journey must be one of ${journeys.join(', ')}, or a group of them: ${Object.keys(GROUPS).join(', ')}.`)
     else clean.journey = options.journey
   }
   if (task === 'drive') {

@@ -5,7 +5,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import {
-  INERT, MAX_SHARDS, PRODUCT_ALIASES, RUNS_EVERY_STORY, PER_SHARD, STORY_GLOBS, buildGraph, estimate, globRegExp, plan, scan, selectStories, shardsFor,
+  INERT, MAX_SHARDS, PRODUCT_ALIASES, RUNS_EVERY_STORY, PER_SHARD, STORY_GLOBS, buildGraph, estimate, globRegExp, plan, scan, sameIds, selectStories, shardsFor, storyIds,
 } from './stories.mjs'
 
 const repo = resolve(import.meta.dirname, '..')
@@ -105,6 +105,37 @@ test('a story file change runs that file and every docs page, since docs link to
   const got = pick(['app/src/design-system/Chip.stories.tsx'])
   assert.deepEqual([got.files, got.docs], [['./src/design-system/Chip.stories.tsx'], true])
   assert.deepEqual(pick(['app/src/Intro.mdx']).files, ['./src/Intro.mdx'])
+})
+
+test('a page story file change that keeps its title, story ids and names runs that file and its own docs, not every docs page', () => {
+  const page = 'app/src/pages/Page.stories.tsx'
+  const was = "import { Page } from './Page.jsx'\nexport default { title: 'Pages/Workspace' }\nexport const Home = {}\nexport const Inbox = {}"
+  const pickFrom = (before, paths = [page]) => withTree({}, root => selectStories(paths, root, undefined, before))
+  const kept = pickFrom(() => was.replace('Home = {}', 'Home = { args: { tone: 1 } }'))
+  assert.deepEqual([kept.all, kept.files, kept.docs], [false, ['./src/pages/Page.stories.tsx'], false])
+  for (const before of [
+    () => was.replace('Pages/Workspace', 'Pages/Home'),
+    () => was + '\nexport const Removed = {}',
+    () => was.replace('export const Inbox = {}', ''),
+    () => was.replace('Home = {}', "Home = {\n  name: 'Start',\n}"),
+    () => was.replace("title: 'Pages/Workspace'", "title: 'Pages/Workspace',\n  tags: ['!autodocs']"),
+    () => null,
+    () => undefined,
+  ]) assert.equal(pickFrom(before).docs, true, String(before))
+  assert.equal(pickFrom(() => was.replace('Default = {}', 'Default = { args: {} }'), ['app/src/design-system/Chip.stories.tsx']).docs, true)
+  assert.equal(pickFrom(() => was, ['app/src/design-system/Chip.jsx']).docs, true)
+  assert.equal(pick([page]).docs, true)
+})
+
+test('story ids read from a story file and an MDX page', () => {
+  assert.deepEqual(storyIds("export default { title: 'Pages/X', tags: ['a'] }\nexport const One = {}\nexport function Two() {}\nconst Three = {}", 'a.stories.tsx'), { meta: "Pages/X\nexport default { title: 'Pages/X', tags: ['a'] }", exports: ['One', 'Two'] })
+  assert.equal(sameIds('<Meta title="A" />\n# A', '<Meta title="A" />\n# B', 'a.mdx'), true)
+  assert.equal(sameIds('<Meta title="A" />', '<Meta title="B" />', 'a.mdx'), false)
+  const inline = name => `export default { title: 'Pages/X' }\nexport const Demo = { name: '${name}', render: () => null }\nDemo.storyName = 'Shown'`
+  assert.equal(sameIds(inline('Before'), inline('After'), 'a.stories.tsx'), false)
+  assert.equal(sameIds(inline('Same'), inline('Same').replace('null', 'undefined'), 'a.stories.tsx'), true)
+  assert.equal(sameIds(inline('Same'), inline('Same').replace("'Shown'", "'Other'"), 'a.stories.tsx'), false)
+  assert.equal(sameIds(inline("Owner\\'s inbox"), inline("Owner\\'s calendar"), 'a.stories.tsx'), false)
 })
 
 test('a file only the app entry loads, a test, Markdown or a file outside app/ runs no story', () => {
@@ -216,18 +247,17 @@ test('shards follow the estimated story checks, and lanes with nothing to check 
   assert.equal(shardsFor('stories', 1), 1)
   assert.equal(shardsFor('stories', PER_SHARD.stories), 1)
   assert.equal(shardsFor('stories', PER_SHARD.stories + 1), 2)
-  assert.equal(shardsFor('parity', 147), 2)
-  assert.equal(shardsFor('a11y', 100), 2)
-  for (const [lane, full] of [['stories', 724], ['a11y', 290], ['parity', 211]]) assert.equal(shardsFor(lane, full), MAX_SHARDS[lane], lane)
+  assert.equal(shardsFor('parity', PER_SHARD.parity + 1), 2)
+  for (const lane of ['stories', 'parity']) assert.equal(shardsFor(lane, PER_SHARD[lane] * MAX_SHARDS[lane]), MAX_SHARDS[lane], lane)
   assert.equal(shardsFor('stories', 10_000), MAX_SHARDS.stories)
   assert.equal(shardsFor('parity', 10_000), MAX_SHARDS.parity)
   withTree({}, root => {
     assert.deepEqual(estimate(root, ['app/src/design-system/Button.stories.tsx'], false), { stories: 3, a11y: 1, parity: 0 })
     assert.deepEqual(estimate(root, ['app/src/pages/Page.stories.tsx'], false), { stories: 3, a11y: 2, parity: 2 })
     assert.deepEqual(plan({ all: true }, root), MAX_SHARDS)
-    assert.deepEqual(plan({ all: false, files: ['./src/design-system/Chip.stories.tsx'], docs: false }, root), { stories: 1, a11y: 0, parity: 0 })
-    assert.deepEqual(plan({ all: false, files: [], docs: false }, root), { stories: 0, a11y: 0, parity: 0 })
-    assert.deepEqual(plan({ all: false, files: [], docs: true }, root), { stories: 1, a11y: 1, parity: 0 })
+    assert.deepEqual(plan({ all: false, files: ['./src/design-system/Chip.stories.tsx'], docs: false }, root), { stories: 1, parity: 0 })
+    assert.deepEqual(plan({ all: false, files: [], docs: false }, root), { stories: 0, parity: 0 })
+    assert.deepEqual(plan({ all: false, files: [], docs: true }, root), { stories: 1, parity: 0 })
   })
 })
 
@@ -297,14 +327,14 @@ test('run.mjs changed --json drops a story lane with nothing to check and sizes 
     git('checkout', '-q', '--', '.')
     writeFileSync(join(root, 'app/src/design-system/Chip.jsx'), 'export function Chip() { return 1 }')
     const chip = run()
-    assert.deepEqual(chip.lanes, ['static', 'ui', 'stories', 'a11y', 'cli-unit', 'cli', 'site', 'docs', 'journeys'])
-    assert.deepEqual(chip.shards, { stories: [1], a11y: [1], parity: [1] })
+    assert.deepEqual(chip.lanes, ['static', 'ui', 'stories', 'cli-unit', 'cli', 'site', 'docs', 'journeys'])
+    assert.deepEqual(chip.shards, { stories: [1], parity: [1] })
     assert.deepEqual(chip.selection.files, ['./src/design-system/Chip.stories.tsx'])
 
     git('checkout', '-q', '--', '.')
     writeFileSync(join(root, 'app/src/design-system/tokens.css'), ':root { --ink: #111 }')
     const tokens = run()
-    assert.deepEqual(tokens.shards, { stories: [1, 2, 3, 4, 5, 6], a11y: [1, 2, 3, 4, 5], parity: [1, 2, 3] })
+    assert.deepEqual(tokens.shards, Object.fromEntries(Object.entries(MAX_SHARDS).map(([lane, n]) => [lane, Array.from({ length: n }, (_, i) => i + 1)])))
     assert.ok(tokens.lanes.includes('parity'))
     assert.match(tokens.selection.reason, /tokens\.css changed and every story loads it/)
   } finally {
