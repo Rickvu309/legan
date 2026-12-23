@@ -249,12 +249,6 @@ function StoredTree({ id, label, sections, selected = null, onOpen, onAdd, menu,
     drop: (next, from) => apply(next, { ...from, at: performance.now() }),
   }
   const { drag, ghost, line, press } = useTreeDrag(root, source)
-  const dragging = !!drag
-  useLayoutEffect(() => {
-    if (!dragging) return
-    document.documentElement.dataset['treeDrag'] = 'move'
-    return () => { delete document.documentElement.dataset['treeDrag'] }
-  }, [dragging])
 
   const live = useRef({ onRename, setRenaming, say, index })
   live.current = { onRename, setRenaming, say, index }
