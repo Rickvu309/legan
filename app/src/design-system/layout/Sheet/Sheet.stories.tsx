@@ -83,18 +83,19 @@ function Record({ title }: { title: string }) {
 }
 
 interface DemoProps extends Partial<SheetProps> {
+  height?: number
   width?: number
   start?: string | null
   title?: string
   agent?: boolean
 }
 
-function Demo({ width, start = 'WO-13', title, agent, onClose, ...props }: DemoProps) {
+function Demo({ width, height, start = 'WO-13', title, agent, onClose, ...props }: DemoProps) {
   const [at, setAt] = useState(start)
   const order = ORDERS.find(o => o.id === at)
   const name = order && (title ?? order.name)
   return (
-    <div style={{ display: 'flex', height: '100dvh', maxWidth: '100%', width: width ?? '100%', background: 'var(--panel)' }}>
+    <div style={{ display: 'flex', height: height ?? '100dvh', maxWidth: '100%', width: width ?? '100%', background: 'var(--panel)' }}>
       <Sheet id="story" onClose={() => { setAt(null); onClose?.() }} label={order ? order.id + ' ' + name : ''} record={order ? <Record key={order.id} title={name!} /> : null}
         head={order?.id}
         actions={<>
@@ -192,6 +193,7 @@ export const ReversesMidway: Story = {
 }
 
 export const SwapsRecords: Story = {
+  render: ({ onClose }) => <Demo height={560} onClose={onClose} />,
   play: async ({ canvasElement }) => {
     const face = sheet(canvasElement)
     face.scrollTop = 200

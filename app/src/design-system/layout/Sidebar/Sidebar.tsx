@@ -158,10 +158,14 @@ function ResizableSidebar({ id, label, children, initial = SIDEBAR_SIZE.initial,
   )
 }
 
+const place = () => location.pathname + location.hash.split('?')[0]
+
 function Peek({ width, label, className, compact, hasRail, onClose, children }: PeekProps) {
   const exit = useExit([[null, [{ opacity: 1 }, { opacity: 0 }]], ['.side-peek', [{ transform: 'translateX(0)' }, { transform: 'translateX(-12px)' }]]], 160) satisfies RefObject<HTMLDivElement | null>
   const ref = useRef<HTMLElement>(null)
   useLayer(ref, { modal: compact, onDismiss: onClose })
+  const [openedAt] = useState(place)
+  useEffect(() => { if (place() !== openedAt) onClose() })
   return createPortal(
     <div ref={exit} className="side-peek-scrim" style={{ left: hasRail ? 'var(--rail-width)' : 0 }}
       onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>

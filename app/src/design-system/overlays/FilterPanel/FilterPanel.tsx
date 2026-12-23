@@ -172,11 +172,11 @@ function RowButton({ row, filter, tabStop, next, onOpen }: PanelRowProps) {
   return (
     <div className="fpanel-row" data-on={on || undefined}>
       <button type="button" className="fpanel-item" data-item={'row:' + row.id} data-drill data-next={next || undefined} tabIndex={tabStop ? 0 : -1}
-        aria-label={[row.label, value, direction && (direction === 'desc' ? 'descending' : 'ascending')].filter(Boolean).join(', ')}
         aria-keyshortcuts={on ? 'Delete' : undefined} onClick={onOpen}>
         <span className="fpanel-slot">{row.icon && <Icon name={row.icon} />}</span>
-        <span className="fpanel-label">{row.label}</span>
+        <span className="fpanel-label">{row.label}</span>{' '}
         <span className="fpanel-value">{value}</span>
+        {direction && <span className="sr-only"> {direction === 'desc' ? 'descending' : 'ascending'}</span>}
         {direction && <Icon name="orderDirection" size={12} className={'fpanel-direction' + (direction === 'desc' ? ' is-desc' : '')} />}
         <Icon name="caretRight" className="fpanel-caret" />
       </button>
@@ -208,13 +208,13 @@ function OptionButton({ item, option, many, on, tabStop, next, parent, onPick }:
   const count = option.count?.toLocaleString('en')
   return (
     <button type="button" role={many ? 'checkbox' : 'radio'} aria-checked={on} className="fpanel-item fpanel-option" data-item={item} data-next={next || undefined}
-      tabIndex={tabStop ? 0 : -1} aria-label={(parent ? parent + ': ' : '') + option.label + (count == null ? '' : ', ' + count)}
+      tabIndex={tabStop ? 0 : -1}
       onClick={event => { if (event.detail) event.currentTarget.focus({ preventScroll: true }); onPick() }}>
       <span className="fpanel-slot">
         <span className={many ? 'fpanel-box' : 'fpanel-check'} data-on={on || undefined}>{on && <Icon name="check" size={many ? 11 : 14} />}</span>
       </span>
-      {option.iconNode ?? (option.icon && <Icon name={option.icon} />)}
-      <span className="fpanel-label">{parent && <span className="fpanel-parent">{parent}: </span>}{option.label}</span>
+      {option.iconNode ? <span className="fpanel-node" aria-hidden="true">{option.iconNode}</span> : option.icon && <Icon name={option.icon} />}
+      <span className="fpanel-label">{parent && <span className="fpanel-parent">{parent}: </span>}{option.label}</span>{' '}
       {count != null && <span className="fpanel-count">{count}</span>}
     </button>
   )
