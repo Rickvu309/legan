@@ -214,7 +214,7 @@ function OptionButton({ item, option, many, on, tabStop, next, parent, onPick }:
         <span className={many ? 'fpanel-box' : 'fpanel-check'} data-on={on || undefined}>{on && <Icon name="check" size={many ? 11 : 14} />}</span>
       </span>
       {option.iconNode ? <span className="fpanel-node" aria-hidden="true">{option.iconNode}</span> : option.icon && <Icon name={option.icon} />}
-      <span className="fpanel-label">{parent && <span className="fpanel-parent">{parent}: </span>}{option.label}</span>{' '}
+      <span className="fpanel-label">{parent && <><span className="fpanel-parent">{parent}:</span>{' '}</>}{option.label}</span>{' '}
       {count != null && <span className="fpanel-count">{count}</span>}
     </button>
   )
