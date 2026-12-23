@@ -31,7 +31,11 @@ fill textbox Project name = Stock room
 click button Create project
 url /project/
 drawn
-click tab Requirements
+click tab Factory
+url /factory/
+drawn
+click link Requirements
+drawn
 click button New requirement
 fill textbox Requirement title = Show what to reorder
 fill textbox Add a criterion = Items at or below their threshold are listed
