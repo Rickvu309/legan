@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactElement, type ReactNode } from 'react'
+import { Fragment, type ReactElement, type ReactNode } from 'react'
 import { Checkbox, CodeBlock } from '../../design-system/index.ts'
 import { hrefTo } from '../../lib/router.ts'
 
@@ -108,16 +108,6 @@ function list(items: Item[], nested = false): ReactElement {
   )
 }
 
-function MarkdownImage({ src, alt }: { src: string; alt: string }) {
-  const [ratio, setRatio] = useState<string | null>(null)
-  const [broken, setBroken] = useState(false)
-  if (broken) return <span className="as-md-img broken" role="img" aria-label={alt}>{alt}</span>
-  return (
-    <img className={'as-md-img' + (ratio ? ' loaded' : '')} src={src} alt={alt} loading="lazy" style={ratio ? { aspectRatio: ratio } : undefined}
-      onLoad={e => setRatio(`${e.currentTarget.naturalWidth} / ${e.currentTarget.naturalHeight}`)} onError={() => setBroken(true)} />
-  )
-}
-
 const INLINE = /!\[([^\]]*)\]\(([^)\s]+)\)|`([^`]+)`|\*\*(.+?)\*\*|__(.+?)__|\*([^*\s](?:[^*]*[^*\s])?)\*|(?<![\w])_([^_\s](?:[^_]*[^_\s])?)_(?![\w])|\[([^\]]+)\]\(([^)\s]+)\)/
 
 function inline(text: string): ReactNode[] {
@@ -129,7 +119,7 @@ function inline(text: string): ReactNode[] {
     if (m.index) out.push(rest.slice(0, m.index))
     const [whole, alt, src, code, bold, bold2, em, em2, label, href] = m
     const key = out.length
-    if (src != null) out.push(/^https:\/\//i.test(src) ? <MarkdownImage key={key} src={src} alt={alt!} /> : alt)
+    if (src != null) out.push(/^https:\/\//i.test(src) ? <a key={key} href={src} target="_blank" rel="noreferrer">{alt || 'Picture'}</a> : alt)
     else if (code != null) out.push(<code key={key} className="cblock-inline">{code}</code>)
     else if (bold ?? bold2) out.push(<strong key={key}>{inline((bold ?? bold2)!)}</strong>)
     else if (em ?? em2) out.push(<em key={key}>{inline((em ?? em2)!)}</em>)

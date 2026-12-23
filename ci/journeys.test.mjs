@@ -19,21 +19,31 @@ test('every journey runs in the lane, or is the start of one that does', () => {
   assert.ok(LANE.includes('pages-draw'))
 })
 
-test('the lane stops its stack even when a journey fails, and exits 1', async () => {
+test('the lane gives each journey that moves its own stack, stops every stack even when a journey fails, and exits 1', async () => {
   const { lines, io } = capture()
   const downs = []
+  const ups = []
+  const ran = {}
+  const moves = LANE.filter(name => name.startsWith('move-')).map(name => [name])
+  assert.ok(moves.length)
   const code = await runLane({
     io,
-    up: async () => ({ run: 'v-fake01', evidence: '/e/v-fake01' }),
+    up: async ({ build, twoAddresses }) => {
+      ups.push([build, twoAddresses])
+      return { run: `v-fake0${ups.length}`, evidence: `/e/v-fake0${ups.length}` }
+    },
     down: async run => downs.push(run),
     driveSteps: async ([run, , name], sink) => {
+      (ran[run] ??= []).push(name)
       sink.out('ok   sign-in')
       if (name === 'pages-draw') sink.out('FAIL drawn\n     the main region is blank')
       return name === 'pages-draw' ? 1 : 0
     },
   })
   assert.equal(code, 1)
-  assert.deepEqual(downs, ['v-fake01'])
+  assert.deepEqual(ups, [[true, false], ...moves.map(() => [false, true])])
+  assert.deepEqual(downs, Object.keys(ran))
+  assert.deepEqual(Object.values(ran).slice(1), moves)
   assert.match(lines.join('\n'), new RegExp(`the main region is blank\\n\\s*FAIL pages-draw in \\d+ s[\\s\\S]*1 of ${LANE.length} journeys failed: pages-draw`))
 })
 
