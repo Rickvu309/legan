@@ -6,6 +6,7 @@ import { useRecords } from '../kit/useEdits.ts'
 import { todayISO } from './today.ts'
 import { PhaseRow, type PhaseField } from './PhaseRow.tsx'
 import { byOrder, currentPhase, dateProblem, daysText, deliveredCounts, isPast, moveAfter, nameTaken, nextPhase, overlapOf, phaseDates, reordered, scheduleText } from './phases.ts'
+import { nowISO } from '../kit/clock.ts'
 
 const NONE: never[] = []
 const WEEKS = [1, 2, 4, 6]
@@ -89,7 +90,7 @@ export function Phases({ project }: { project: Project }) {
 
   const archive = (phase: FactoryPhase) => {
     const at = shown.findIndex(one => one.id === phase.id)
-    change(new Map([[phase.id, { archivedAt: new Date().toISOString() }]]), 'Phase archived')
+    change(new Map([[phase.id, { archivedAt: nowISO() }]]), 'Phase archived')
     focusOn((shown[at + 1] ?? shown[at - 1])?.id)
   }
 

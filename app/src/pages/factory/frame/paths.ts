@@ -5,10 +5,12 @@ export const modulePath = (project: string, module: ModuleId = 'home', section =
 
 export const spoken = (keys: string): string => keys.toUpperCase().replace(' ', ' then ')
 
-type Makes<C> = { id: ModuleId; create?: C }
+type Makes<C, S> = { id: ModuleId; create?: C; sections?: Record<string, S> }
 
-export const createIn = <C>(modules: readonly Makes<C>[], open: ModuleId): C | undefined =>
-  (modules.find(one => one.id === open && one.create) ?? modules.find(one => one.id === 'requirements'))?.create
+export function createIn<C, S>(modules: readonly Makes<C, S>[], open: ModuleId, section: string | null = null): C | S | undefined {
+  const module = modules.find(one => one.id === open)
+  return (section && module?.sections?.[section]) || module?.create || modules.find(one => one.id === 'requirements')?.create
+}
 
 const CLOSED: ReadonlySet<string> = new Set(['completed', 'canceled'])
 

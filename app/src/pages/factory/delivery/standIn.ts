@@ -2,6 +2,7 @@ import type { PullRequest, WorkAttempt, WorkDelivery } from '../../../../../shar
 import { getState, insert, patch, uid } from '../../../lib/store.ts'
 import { missing } from '../demoStore.ts'
 import { holdsKey } from './words.ts'
+import { nowISO } from '../kit/clock.ts'
 
 const WORKS_MS = 1200
 
@@ -21,7 +22,7 @@ function textOf(attempt: WorkAttempt): string {
 }
 
 function finish(delivery: WorkDelivery, attempt: WorkAttempt): void {
-  const at = new Date().toISOString()
+  const at = nowISO()
   const pullRequest: PullRequest = { url: `https://${delivery.repository}/pull/128`, number: 128, title: titleOf(attempt), branch: delivery.branch, head: delivery.head, state: 'open', seenAt: at }
   patch('workDeliveries', delivery.id, { state: 'delivered', pullRequest, endedAt: at })
   patch('workOrders', delivery.order, { stage: 'delivered' })
@@ -39,7 +40,7 @@ export function deliver(id: string): WorkDelivery {
   const { workDeliveries = [] } = getState()
   const delivery: WorkDelivery = {
     id: uid('dlv'), order: attempt.order, attempt: id, n: workDeliveries.filter(one => one.order === attempt.order).length + 1, run: uid('run'), state: 'queued', repository: attempt.repository,
-    branch: attempt.evidence?.branch ?? '', head: attempt.evidence?.head ?? '', pullRequest: null, error: null, reason: null, startedAt: new Date().toISOString(), endedAt: null,
+    branch: attempt.evidence?.branch ?? '', head: attempt.evidence?.head ?? '', pullRequest: null, error: null, reason: null, startedAt: nowISO(), endedAt: null,
   }
   insert('workDeliveries', delivery)
   patch('workOrders', attempt.order, { stage: 'delivering', latestDelivery: delivery.id })
@@ -49,6 +50,6 @@ export function deliver(id: string): WorkDelivery {
 
 export function refresh(id: string): string {
   const { pullRequest } = found(getState().workDeliveries?.find(one => one.id === id))
-  if (pullRequest) patch('workDeliveries', id, { pullRequest: { ...pullRequest, seenAt: new Date().toISOString() } })
+  if (pullRequest) patch('workDeliveries', id, { pullRequest: { ...pullRequest, seenAt: nowISO() } })
   return ''
 }

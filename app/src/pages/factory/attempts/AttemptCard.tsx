@@ -16,6 +16,7 @@ import { hasSteps, questionOf, sessionOf } from './runs.ts'
 import { clock, isLive, isTicking, timeLine, workedMs } from './times.ts'
 import { focusAnswer, useContent, useReviewOf, useRuns, useStop } from './useAttempt.ts'
 import { stateOf } from './words.ts'
+import { nowMs } from '../kit/clock.ts'
 import './attempts.css'
 
 type CardProps = { order: WorkOrder; attempts: readonly WorkAttempt[]; attempt: WorkAttempt; latest?: boolean; seek?: boolean; actions?: ReactNode }
@@ -66,10 +67,10 @@ function Bar({ attempt, runs }: { attempt: WorkAttempt; runs: readonly AgentRun[
 }
 
 function Elapsed({ runs, ticking }: { runs: readonly AgentRun[]; ticking: boolean }) {
-  const [now, setNow] = useState(() => Date.now())
+  const [now, setNow] = useState(() => nowMs())
   useEffect(() => {
     if (!ticking) return
-    const timer = setInterval(() => setNow(Date.now()), 1000)
+    const timer = setInterval(() => setNow(nowMs()), 1000)
     return () => clearInterval(timer)
   }, [ticking])
   const worked = workedMs(runs, now)

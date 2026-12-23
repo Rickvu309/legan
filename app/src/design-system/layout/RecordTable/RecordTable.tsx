@@ -1,21 +1,27 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { Menu } from '../../overlays/Menu/Menu.tsx'
 import { hasOpenLayer } from '../../overlays/layers.ts'
 import { useBoxWidth } from '../../hooks/useBoxWidth.ts'
-import { GroupHead } from '../List/GroupHead.tsx'
-import type { DataTableKey, DataTableProps } from '../DataTable/DataTable.tsx'
+import { useHotkey } from '../../hooks/useHotkey.ts'
+import type { DataTableKey, DataTableProps, DataTableSort } from '../DataTable/DataTable.tsx'
 import { isPhone, placeColumns, tracksOf, type RecordTableColumn, type RecordTableLayout } from './record/columns.ts'
-import { HEAD, ROW, TALL_ROW, rowsIn, useLatest, usePlacedRows, useRowWindow } from './record/rows.ts'
+import { GROUP, HEAD, PHONE_ROW_HEIGHT, RECORD_ROW_HEIGHT, TOUCH_ROW_HEIGHT, useLatest, usePlacedRows } from './record/rows.ts'
+import { useRowDrag, type RowDragSource } from './record/rowDrag.ts'
+import type { RecordTableMove } from './record/moves.ts'
+import { useTouch } from './record/touch.ts'
 import { RecordHead } from './record/RecordHead.tsx'
-import { CellText, RecordRow, type CellTextProps, type RowHandlers } from './record/RecordRow.tsx'
+import { RecordRows } from './record/RecordRows.tsx'
+import { CellText, type CellTextProps, type RowHandlers } from './record/RecordRow.tsx'
 import './RecordTable.css'
 
-export { CellText }
-export type { CellTextProps, RecordTableColumn, RecordTableLayout }
+export { CellText, RECORD_ROW_HEIGHT }
+export type { CellTextProps, RecordTableColumn, RecordTableLayout, RecordTableMove }
 export type { RecordTableMenu } from './record/columns.ts'
 
-export interface RecordTableProps<T extends object> extends Omit<DataTableProps<T>, 'columns' | 'stackOnNarrow'> {
+export interface RecordTableProps<T extends object> extends Omit<DataTableProps<T>, 'columns' | 'onSort' | 'stackOnNarrow'> {
   columns: RecordTableColumn<T>[]
+  onSort?: (sort: DataTableSort | null) => void
   layout?: RecordTableLayout
   onLayoutChange?: (layout: RecordTableLayout) => void
   fill?: boolean
@@ -23,6 +29,8 @@ export interface RecordTableProps<T extends object> extends Omit<DataTableProps<
   openId?: DataTableKey | null
   depth?: (row: T) => number
   footer?: ReactNode
+  onRowMove?: (move: RecordTableMove) => void
+  canRowMove?: (move: RecordTableMove) => true | string
 }
 
 interface Picking {
@@ -31,21 +39,22 @@ interface Picking {
   anchor: HTMLElement
 }
 
-type TableStyle = CSSProperties & { '--rt-columns': string, '--rt-width': string, '--rt-floor': string | undefined }
-type RootStyle = CSSProperties & { '--rt-head': string, '--rt-row': string, '--rt-view': string | undefined }
+type TableStyle = CSSProperties & { '--rt-columns': string, '--rt-width': string, '--rt-floor': string | undefined, '--rt-view': string | undefined }
+type RootStyle = CSSProperties & { '--rt-head': string, '--rt-group': string, '--rt-row': string }
 
 const NO_ROWS: never[] = []
 const NO_LAYOUT: RecordTableLayout = {}
-const DEEPEST = 6
 
 export function RecordTable<T extends object>({
   label, columns, rows = NO_ROWS, groups, rowKey = 'id', sort, onSort, onRowClick, rowActions, selectedIds, empty = 'No results', className = '', minWidth, showActions = true,
-  layout = NO_LAYOUT, onLayoutChange, fill = false, onSelect, openId, depth, footer,
+  layout = NO_LAYOUT, onLayoutChange, fill = false, onSelect, openId, depth, footer, onRowMove, canRowMove,
 }: RecordTableProps<T>) {
   const root = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const table = useRef<HTMLDivElement>(null)
   const tableWidth = useBoxWidth(scroller)
+  const touch = useTouch()
+  const [news, setNews] = useState('')
   const [active, setActive] = useState<DataTableKey | null>(null)
   const [picking, setPicking] = useState<Picking | null>(null)
   const wanted = useRef<{ key: DataTableKey, column: string | null } | null>(null)
@@ -53,12 +62,12 @@ export function RecordTable<T extends object>({
   const from = useRef<DataTableKey | null>(null)
 
   const placed = useMemo(() => placeColumns(columns, layout, tableWidth), [columns, layout, tableWidth])
-  const rowHeight = isPhone(tableWidth) ? TALL_ROW : ROW
-  const sizes: RootStyle = { '--rt-head': HEAD + 'px', '--rt-row': rowHeight + 'px', '--rt-view': tableWidth == null ? undefined : tableWidth + 'px' }
+  const rowHeight = isPhone(tableWidth) ? PHONE_ROW_HEIGHT : touch ? TOUCH_ROW_HEIGHT : RECORD_ROW_HEIGHT
+  const sizes: RootStyle = { '--rt-head': HEAD + 'px', '--rt-group': GROUP + 'px', '--rt-row': rowHeight + 'px' }
   const placedRows = usePlacedRows(rows, groups, rowKey, rowHeight)
   const { sections, list, at } = placedRows
+  const reveal = useRef<((top: number) => void) | null>(null)
   const selected = useMemo(() => new Set(selectedIds), [selectedIds])
-  const { range, reveal } = useRowWindow(scroller, fill, list.length, placedRows.headed, rowHeight)
   const interactive = !!(onRowClick || rowActions || onSelect)
   const actions = !!rowActions && showActions
   const tracks = tracksOf(placed, tableWidth, actions)
@@ -71,9 +80,10 @@ export function RecordTable<T extends object>({
     if (spot == null) return
     wanted.current = { key, column }
     setActive(key)
-    reveal(list[spot]!.top)
+    reveal.current?.(list[spot]!.top)
+    if (key === active) settleFocus()
   }
-  useLayoutEffect(() => {
+  const settleFocus = () => {
     const lost = held.current && active != null && at.has(active) && document.activeElement === document.body && !picking
     const want = wanted.current ?? (lost ? { key: active, column: null } : null)
     wanted.current = null
@@ -82,7 +92,7 @@ export function RecordTable<T extends object>({
     const target = want.column == null ? null : node?.querySelector<HTMLElement>(`[data-column="${CSS.escape(want.column)}"]`)
     ;(target ?? node)?.focus({ preventScroll: true })
     if (!fill) node?.scrollIntoView({ block: 'nearest' })
-  })
+  }
 
   const choose = (next: Set<DataTableKey>) => onSelect?.([...next])
   const toggle = (key: DataTableKey, ranged: boolean) => {
@@ -128,10 +138,14 @@ export function RecordTable<T extends object>({
     toggle(item.key, event.shiftKey)
   }
 
-  const fromPage = useLatest((event: globalThis.KeyboardEvent) => {
-    if (event.defaultPrevented || event.target !== document.body || !interactive || hasOpenLayer() || !['j', 'k', 'ArrowDown', 'ArrowUp'].includes(event.key)) return
+  const enter = (event: globalThis.KeyboardEvent) => {
     if (active != null) step(event, active)
     else if (stop != null) { event.preventDefault(); focusRow(stop) }
+  }
+  useHotkey(['j', 'k'], enter, { within: root, enabled: interactive && list.length > 0 })
+  const fromPage = useLatest((event: globalThis.KeyboardEvent) => {
+    if (event.defaultPrevented || event.target !== document.body || !interactive || hasOpenLayer() || !['ArrowDown', 'ArrowUp'].includes(event.key)) return
+    enter(event)
   })
   useEffect(() => {
     const listen = (event: globalThis.KeyboardEvent) => fromPage.current(event)
@@ -160,40 +174,46 @@ export function RecordTable<T extends object>({
     onScroll()
   }, [tracks.columns, tableWidth, onScroll])
 
+  const movable = !!onRowMove && (!sort || !!groups)
+  const nameOf = (id: DataTableKey) => (list[at.get(id) ?? -1]?.row as { name?: string } | undefined)?.name ?? String(id)
+  const source = useLatest<RowDragSource<T>>({
+    placed: placedRows, rowHeight, fill, sorted: !!sort, allows: canRowMove, refuse: setNews,
+    drop: move => {
+      const group = groups?.find(each => each.id === move.group)?.label
+      setNews(nameOf(move.id) + (typeof group === 'string' ? ' moved to ' + group : ' moved'))
+      onRowMove?.(move)
+    },
+  })
+  const { lifted, press, ghost, reason, line } = useRowDrag(table, scroller, movable, source)
+
   const pickedRow = picking && list[at.get(picking.key) ?? -1]
   const menu = pickedRow && placed.find(item => item.column.key === picking.column)?.column.menu?.(pickedRow.row)
-  const style: TableStyle = { '--rt-columns': tracks.columns, '--rt-width': tracks.width, '--rt-floor': typeof minWidth === 'number' ? minWidth + 'px' : minWidth }
+  const style: TableStyle = { '--rt-columns': tracks.columns, '--rt-width': tracks.width, '--rt-view': tableWidth == null ? undefined : tableWidth + 'px', '--rt-floor': typeof minWidth === 'number' ? minWidth + 'px' : minWidth }
   const gutter = placedRows.headed || !!onSelect
 
   return (
-    <div ref={root} className={['rtable', fill && 'fill', gutter && 'has-gutter', chosen > 0 && 'selecting', className].filter(Boolean).join(' ')} style={sizes}
+    <div ref={root} className={['rtable', fill && 'fill', gutter && 'has-gutter', chosen > 0 && 'selecting', isPhone(tableWidth) && 'narrow', movable && 'can-move', lifted && 'moving', className].filter(Boolean).join(' ')} style={sizes}
       onFocus={() => { held.current = true }}
       onBlur={event => { if (!event.relatedTarget && event.target.isConnected && document.hasFocus()) held.current = false; else if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && !event.relatedTarget.closest('.popover')) held.current = false }}>
       <div ref={scroller} className="rt-scroll" onScroll={onScroll}>
-        <div ref={table} role="table" aria-label={label} aria-rowcount={placedRows.ariaCount} className="rt-table" style={style} onKeyDown={rowKeys}>
+        <div ref={table} role="table" aria-label={label} aria-rowcount={placedRows.ariaCount} className="rt-table" style={style} onKeyDown={rowKeys} onPointerDown={press}>
           <RecordHead columns={columns} placed={placed} table={table} scroller={scroller} tableWidth={tableWidth} actions={actions} layout={layout} onLayoutChange={onLayoutChange}
-            sort={sort} onSort={onSort} onLeaveDown={() => { if (stop != null) focusRow(stop) }}
+            sort={sort} onSort={onSort} touch={touch} onNews={setNews} onLeaveDown={() => { if (stop != null) focusRow(stop) }}
             picked={onSelect && list.length ? { all: chosen === list.length, some: chosen > 0, onAll: () => choose(new Set(chosen === list.length ? [] : list.map(item => item.key))) } : null} />
           {sections.length === 0 && <div role="rowgroup"><div role="row" aria-rowindex={2} className="rt-empty"><div role="cell">{empty}</div></div></div>}
-          {sections.map(section => {
-            const { id, rows: items, keepEmpty: _, ...head } = section.group
-            return (
-              <div key={id} role="rowgroup" aria-label={typeof head.label === 'string' ? head.label : undefined} className="rt-section" style={{ height: section.height }}>
-                {section.headed && (
-                  <div role="row" aria-rowindex={section.ariaIndex} className="rt-group"><div role="rowheader" className="rt-grouphead"><GroupHead count={items.length} {...head} /></div></div>
-                )}
-                {rowsIn(section, range, stop, rowHeight).map(item => (
-                  <RecordRow key={item.key} item={item} top={item.top - section.top} columns={placed} handlers={handlers} interactive={interactive} selectable={!!onSelect} actions={actions}
-                    stop={item.key === stop} selected={selected.has(item.key)} open={item.key === openId} depth={Math.min(DEEPEST, depth?.(item.row) ?? 0)}
-                    picking={picking?.key === item.key ? picking.column : null} />
-                ))}
-              </div>
-            )
-          })}
+          <RecordRows placed={placedRows} scroller={scroller} fill={fill} rowHeight={rowHeight} reveal={reveal} onDrawn={settleFocus} columns={placed} handlers={handlers}
+            interactive={interactive} selectable={!!onSelect} actions={actions} stop={stop} lifted={lifted?.key ?? null} selected={selected} openId={openId} depth={depth} picking={picking} />
+          <div ref={line} className="rt-line" aria-hidden="true" hidden />
         </div>
       </div>
+      <div className="sr-only" role="status">{news}</div>
       {footer != null && <div className="rt-footer">{footer}</div>}
       {menu && <Menu anchor={picking.anchor} onClose={() => setPicking(null)} label={menu.label} items={menu.items} {...(menu.search && { search: true })} {...(menu.placeholder && { placeholder: menu.placeholder })} />}
+      {lifted && createPortal(
+        <div ref={ghost} className="rt-ghost" aria-hidden="true">
+          <div className="rt-ghost-row">{placed[0]?.column.render?.(lifted.row, lifted.index) ?? nameOf(lifted.key)}</div>
+          <div ref={reason} className="rt-reason" hidden />
+        </div>, document.body)}
     </div>
   )
 }

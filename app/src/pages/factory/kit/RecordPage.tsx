@@ -5,6 +5,7 @@ import { hrefTo, navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { Editor } from '../../workspace/documents/index.ts'
 import '../../issue/issue.css'
+import { nowISO } from './clock.ts'
 import { KINDS, listPath, recordPath, type DraftCollection, type RecordKind } from './kinds.ts'
 import { editRecord } from './useEdits.ts'
 import './kit.css'
@@ -53,7 +54,7 @@ export function Title({ label, value, onChange, selected = false, className = 'i
 
 export function archiveRecord(kind: RecordKind, record: { id: string; key: string; project: string }): void {
   const collection: DraftCollection = KINDS[kind].collection
-  editRecord(collection, record.id, { archivedAt: new Date().toISOString() })
+  editRecord(collection, record.id, { archivedAt: nowISO() })
   navigate(listPath(kind, record.project))
   toast(`${record.key} archived`, { action: 'Undo', onAction: () => editRecord(collection, record.id, { archivedAt: null }) })
 }

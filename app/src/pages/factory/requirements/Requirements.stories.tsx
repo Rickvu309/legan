@@ -302,7 +302,8 @@ export const FactoryRequirementMenu: Story = {
     await titleOf(canvasElement)
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Requirement options' }))
     const items = within(await screen.findByRole('menu')).getAllByRole('menuitem').map(item => item.textContent ?? '')
-    await expect(items.slice(0, 2).map(text => text.replace(/[^\w ].*/, '').trim())).toEqual(['Copy link', 'Copy ID'])
+    await expect(items[0]).toMatch(/^Copy link/)
+    await expect(items[1]).toMatch(/^Copy ID/)
     await expect(items.at(-1)).toBe('Archive')
   },
 }

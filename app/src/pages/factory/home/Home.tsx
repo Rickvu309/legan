@@ -9,7 +9,7 @@ import { actions } from '../../../shell/actions.ts'
 import { ModulePanel } from '../frame/ModulePanel.tsx'
 import { visits } from '../frame/recent.ts'
 import { StageMark } from '../kit/marks.tsx'
-import { buildingNow, leftOff, needsYou, starters, summary, tracks, type HomeFacts, type HomeMark, type HomeRow } from './home.ts'
+import { buildingNow, leftOff, needsYou, starters, summary, thingsIn, tracks, type HomeFacts, type HomeMark, type HomeRow } from './home.ts'
 import { useFacts } from './useFacts.ts'
 import { Tracks } from './Tracks.tsx'
 import './home.css'
@@ -37,7 +37,7 @@ export function Home({ project }: { project: Project }) {
       <div className="fac-home" ref={list}>
         <header className="fac-home-head">
           <h1>What’s next for <span>{project.name}?</span></h1>
-          <p>{facts.requirements.length ? summary(waiting.length, building.length) : 'Say what it should do. Legan drafts it, and you decide what stays.'}</p>
+          <p>{facts.requirements.length ? summary(thingsIn(waiting), building.length) : 'Say what it should do. Legan drafts it, and you decide what stays.'}</p>
         </header>
         {!talking && <Ask project={project.id} facts={facts} />}
         {!!waiting.length && <Section title="Needs you"><Rows rows={waiting} project={project.id} strong /></Section>}
@@ -108,7 +108,7 @@ function Ask({ project, facts }: { project: string; facts: HomeFacts }) {
             setText('')
             clear()
           }}
-          footerLeft={ModelChip && <ModelChip pick={pick} onPick={(agent: string, model: string) => update(s => ({ workView: { ...s.workView, runWith: { agent, model } } }) as Partial<typeof s>)} />} />
+          footerLeft={ModelChip && <ModelChip pick={pick} only="claude" onPick={(agent: string, model: string) => update(s => ({ workView: { ...s.workView, runWith: { agent, model } } }) as Partial<typeof s>)} />} />
       )}</PromptExtras>
       {!text && (
         <div className="fac-ask-starts" role="group" aria-label="Ideas">

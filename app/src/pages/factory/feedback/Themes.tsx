@@ -1,25 +1,30 @@
 import { useMemo, useState } from 'react'
 import type { FeedbackStatus, PriorityId } from '../../../../../shared/index.ts'
 import {
-  Avatar, Button, CellText, EmptyState, FilterPanel, LabelChip, PRIORITIES, PriorityIcon, RecordTable, Sheet, priorityLabel, useHotkey, usePopover, type FilterPanelChecks, type RecordTableColumn,
+  Avatar, Button, CellText, EmptyState, FilterPanel, ListTools, NothingFound, LabelChip, listCount, PRIORITIES, PriorityIcon, RecordTable, Sheet, priorityLabel, useHotkey, type FilterPanelChecks, type ListNoun, type RecordTableColumn,
 } from '../../../design-system/index.ts'
 import { useDisplayPeople } from '../../../lib/presentation.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { dayText, listPath, recordPath } from '../kit/kinds.ts'
-import { StageMark, stageOf } from '../kit/marks.tsx'
+import { recordMenu } from '../kit/recordMenu.ts'
 import { editRecord, useRecords } from '../kit/useEdits.ts'
-import { archiveTheme, setThemeStatus } from './actions.ts'
+import { archiveThemes, setThemeStatus } from './actions.ts'
 import { arrange, checksFor, groupsOf, shownColumns, type Grouping } from './arrange.ts'
-import { ListTools, NoMatches, type ListProps } from './ListTools.tsx'
+import type { ListProps } from './FeedbackPage.tsx'
 import { openMakeWork, openNewTheme } from './MakeWork.tsx'
 import { PlaceTag, TypeTag } from './marks.tsx'
 import { personItems, placeIcon, priorityItems, statusItems, typeItems, type MenuItem } from './menus.tsx'
 import { PLACE, STATUSES, THEME_FACETS, THEME_SORTS, TYPE, TYPES, counted, joinThemes, themeText, type ThemeRow } from './model.ts'
+import { StepCell } from './ThemeNext.tsx'
 import { SheetActions } from './SheetParts.tsx'
+import { ThemesSelection } from './ThemesSelection.tsx'
 import { ThemeRecord } from './ThemeRecord.tsx'
 import { focusTable } from './useTriage.ts'
+import { useProgress } from './useProgress.ts'
 import { useThemes, useView } from './useFeedback.ts'
+
+const THEMES: ListNoun = { one: 'theme', many: 'themes' }
 
 const COLUMNS = [['said', 'Quotes'], ['type', 'Type'], ['priority', 'Priority'], ['status', 'Status'], ['work', 'Work'], ['assignee', 'Assignee'], ['labels', 'Labels'], ['updated', 'Changed']] as const
 
@@ -31,12 +36,12 @@ const optionsOf = (pairs: readonly (readonly [string, string])[]) => pairs.map((
 
 export function Themes({ project: { id: project }, open }: ListProps) {
   const themes = useThemes(project)
-  const orders = useRecords('workOrders', project)
+  const progress = useProgress(project)
   const labels = useStore(s => s.labels)
   const people = useDisplayPeople()
   const { view, set } = useView('feedbackThemes', project)
   const [search, setSearch] = useState('')
-  const filter = usePopover<HTMLButtonElement>()
+  const [selected, setSelected] = useState<string[]>([])
 
   const { rows, filtering } = useMemo(() => arrange(themes, { search, view, textOf: themeText, facets: THEME_FACETS, orders: THEME_SORTS }), [themes, search, view])
   const names = useMemo((): Record<string, Grouping> => ({
@@ -69,14 +74,7 @@ export function Themes({ project: { id: project }, open }: ListProps) {
       menu: theme => ({ label: 'Priority', items: priorityItems(theme.priority, priority => editRecord('feedbackThemes', theme.id, { priority })) }),
     },
     { key: 'status', label: 'Status', width: 130, foldBelow: 800, render: theme => <PlaceTag place={theme.status} />, menu: theme => ({ label: 'Status', items: statusItems(theme.status, status => setThemeStatus([theme], status)) }) },
-    {
-      key: 'work', label: 'Work', width: 176, foldBelow: 560, render: theme => {
-        const linked = orders.filter(order => theme.workOrders.includes(order.id))
-        const [first] = linked
-        if (!first) return <span className="fb-nowork">No work order</span>
-        return <span className="fb-inline"><StageMark stage={first.stage} /><span className="fb-cut">{linked.length > 1 ? counted(linked.length, 'work order') : `${first.key} ${stageOf(first.stage).words}`}</span></span>
-      },
-    },
+    { key: 'work', label: 'Work', width: 196, foldBelow: 560, render: theme => <StepCell step={progress(theme).step} /> },
     {
       key: 'assignee', label: 'Assignee', width: 150, foldBelow: 1000, render: theme => {
         const person = people.find(one => one.id === theme.assignee)
@@ -86,7 +84,7 @@ export function Themes({ project: { id: project }, open }: ListProps) {
     },
     ...(labelled ? [{ key: 'labels', label: 'Labels', width: 160, foldBelow: 1100, render: theme => <span className="fb-cell-labels">{theme.labels.map(id => <LabelChip key={id} id={id} />)}</span> } satisfies RecordTableColumn<ThemeRow>] : []),
     { key: 'updated', label: 'Changed', sortable: true, width: 96, foldBelow: 1000, align: 'right', render: theme => <span className="fb-date">{dayText(theme.updatedAt ?? theme.createdAt)}</span> },
-  ], [orders, people, labelled])
+  ], [progress, people, labelled])
 
   const facet = (id: string, label: string): FilterPanelChecks => checksFor(id, label, themes, view, THEME_FACETS, names[id]!, set)
   const clear = () => {
@@ -94,37 +92,45 @@ export function Themes({ project: { id: project }, open }: ListProps) {
     set({ filters: {} })
   }
   const add = () => openNewTheme({ project })
-  const actionsOf = (theme: ThemeRow): MenuItem[] => [
-    { id: 'order', label: 'New work order…', icon: 'facWorkOrders', onSelect: () => openMakeWork({ project, from: { kind: 'theme', id: theme.id, key: theme.key }, title: theme.title, make: 'workOrder', quotes: theme.said }) },
-    { id: 'requirement', label: 'New requirement…', icon: 'facRequirements', onSelect: () => openMakeWork({ project, from: { kind: 'theme', id: theme.id, key: theme.key }, title: theme.title, make: 'requirement', quotes: theme.said }) },
-    { separator: true },
-    { id: 'archive', label: 'Archive', icon: 'folder', onSelect: () => { archiveTheme(theme); if (current?.id === theme.id) navigate(listPath('theme', project)) } },
-  ]
+  const menuOf = (theme: ThemeRow, isOpen = false): MenuItem[] => {
+    const make = (what: 'requirement' | 'workOrder') => () => openMakeWork({ project, from: { kind: 'theme', id: theme.id, key: theme.key }, title: theme.title, make: what, quotes: theme.said })
+    return recordMenu({
+      kind: 'theme', record: theme, open: isOpen,
+      own: [
+        { id: 'requirement', label: 'New requirement…', icon: 'facRequirements', onSelect: make('requirement') },
+        { id: 'order', label: 'New work order…', icon: 'facWorkOrders', onSelect: make('workOrder') },
+      ],
+      archive: theme.archivedAt ? null : () => {
+        archiveThemes([theme])
+        if (isOpen) navigate(listPath('theme', project))
+      },
+    })
+  }
 
   return (
     <Sheet id="feedback" label={current ? `${current.key} ${current.title}` : ''} onClose={() => navigate(listPath('theme', project))} head={current && <span className="type-id">{current.key}</span>}
-      record={current && <ThemeRecord key={current.id} theme={current} />} actions={current && <SheetActions kind="theme" recordKey={current.key} around={around} what="theme" menu={actionsOf(current)} />}>
-      <ListTools what="themes" search={search} onSearch={setSearch} filtering={filtering} filter={filter} />
-      {themes.length ? (
-        <RecordTable fill className="fb-table" label="Themes" columns={columns} rows={rows} groups={groups} rowKey="id" openId={current?.id ?? null}
-          layout={view.columns} onLayoutChange={next => set({ columns: next })} sort={{ key: view.sort, dir: view.direction }} onSort={({ key, dir }) => set({ sort: key, direction: dir })}
-          onRowClick={theme => navigate(recordPath('theme', theme.key), { replace: !!current })} rowActions={actionsOf}
-          empty={<NoMatches onClear={clear} />} footer={rows.length === themes.length ? counted(themes.length, 'theme') : `${rows.length} of ${themes.length}`} />
-      ) : (
-        <EmptyState variant="compact" illustration="inbox" title="No themes yet" text="A theme gathers feedback about the same problem, so you see how many people have it.">
-          <Button kind="primary" onClick={add}>New theme</Button>
-        </EmptyState>
-      )}
-      {filter.open && (
-        <FilterPanel anchor={filter.anchor} onClose={filter.close}
+      record={current && <ThemeRecord key={current.id} theme={current} />} actions={current && <SheetActions kind="theme" recordKey={current.key} around={around} what="theme" menu={menuOf(current, true)} />}>
+      <ListTools noun={THEMES} search={search} onSearch={setSearch} filtersOn={filtering} panel={at => (
+        <FilterPanel {...at}
           display={[
             { id: 'group', label: 'Group by', options: optionsOf(GROUPINGS), value: view.group, onChange: group => set({ group, closed: [] }) },
             { id: 'sort', label: 'Sort by', options: optionsOf(SORTS), value: view.sort, onChange: sort => set({ sort }), direction: view.direction, onDirectionChange: direction => set({ direction }) },
             shownColumns(COLUMNS, view, set),
           ]}
           filters={[facet('status', 'Status'), facet('type', 'Type'), facet('priority', 'Priority'), facet('assignee', 'Assignee'), facet('label', 'Label')]}
-          {...(filtering > 0 && { onClear: clear })} onReset={() => set({ group: 'status', sort: 'said', direction: 'desc', columns: { hidden: ['status'] }, closed: [] })} />
+          {...(filtering > 0 && { onClear: () => set({ filters: {} }) })} onReset={() => set({ group: 'status', sort: 'said', direction: 'desc', columns: { hidden: ['status'] }, closed: [] })} />
+      )} />
+      {themes.length ? (
+        <RecordTable fill className="fb-table" label="Themes" columns={columns} rows={rows} groups={groups} rowKey="id" openId={current?.id ?? null}
+          layout={view.columns} onLayoutChange={next => set({ columns: next })} sort={{ key: view.sort, dir: view.direction }} onSort={next => set({ sort: next?.key ?? 'said', direction: next?.dir ?? 'desc' })}
+          selectedIds={selected} onSelect={ids => setSelected(ids.map(String))} onRowClick={theme => navigate(recordPath('theme', theme.key), { replace: !!current })} rowActions={theme => menuOf(theme)}
+          empty={<NothingFound noun={THEMES} onClear={clear} />} footer={listCount(rows.length, themes.length, THEMES)} />
+      ) : (
+        <EmptyState variant="compact" illustration="inbox" title="No themes yet" text="A theme gathers feedback about the same problem, so you see how many people have it.">
+          <Button kind="primary" onClick={add}>New theme</Button>
+        </EmptyState>
       )}
+      <ThemesSelection themes={themes.filter(theme => selected.includes(theme.id))} people={people} onClear={() => setSelected([])} />
     </Sheet>
   )
 }

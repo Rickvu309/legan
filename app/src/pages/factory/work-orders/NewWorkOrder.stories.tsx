@@ -61,6 +61,19 @@ export const DefaultsKeepNoDraft: Story = {
   },
 }
 
+export const TitleFromTheBlueprint: Story = {
+  ...page(LIST),
+  name: 'Starts with the blueprint’s title, and typing replaces it',
+  play: async ({ canvasElement }) => {
+    const dialog = await openWith(canvasElement, { blueprint: 'bpr-2' })
+    const title = dialog.getByRole('textbox', { name: 'Work order title' })
+    await expect(title).toHaveValue(getState().blueprints!.find(one => one.id === 'bpr-2')!.title)
+    await expect(title).toHaveFocus()
+    await userEvent.keyboard('Cache the report')
+    await expect(title).toHaveValue('Cache the report')
+  },
+}
+
 export const Linked: Story = {
   ...page(LIST),
   name: 'Opened from a group or a parent, every value shows',
@@ -95,7 +108,7 @@ export const WithoutBlueprint: Story = {
     const dialog = await open(canvasElement)
     await userEvent.type(dialog.getByRole('textbox', { name: 'Work order title' }), 'Say when an invoice was opened')
     await userEvent.keyboard('{Control>}{Enter}{/Control}')
-    await waitFor(() => expect(screen.getByText('WO-24 created')).toBeVisible())
+    await waitFor(() => expect(screen.getByText(`${newest().key} created`)).toBeVisible())
     await expect(newest()).toMatchObject({ title: 'Say when an invoice was opened', pins: null, stage: 'draft', phase: 'phs-2', assignee: 'mv' })
     await expect(newest()).not.toHaveProperty('type')
     await expect(newest()).not.toHaveProperty('priority')
@@ -133,7 +146,7 @@ export const OneComputer: Story = {
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Choose later' }))
     await userEvent.type(dialog.getByRole('textbox', { name: 'Work order title' }), 'Say when an invoice was opened')
     await userEvent.click(dialog.getByRole('button', { name: 'Create work order' }))
-    await waitFor(() => expect(screen.getByText('WO-24 created')).toBeVisible())
+    await waitFor(() => expect(screen.getByText(`${newest().key} created`)).toBeVisible())
     await expect(newest().target).toBeNull()
   },
 }

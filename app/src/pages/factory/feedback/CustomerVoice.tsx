@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import type { Feedback, FeedbackTheme } from '../../../../../shared/index.ts'
 import { hrefTo } from '../../../lib/router.ts'
+import { useStore } from '../../../lib/store.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { useRecords } from '../kit/useEdits.ts'
 import { newestFirst, saidBy } from './model.ts'
@@ -15,13 +16,15 @@ export type Voice = { kind: 'theme' | 'feedback'; record: FeedbackTheme | Feedba
 export function useCustomerVoice(kind: WorkKind, id: string, project: string): Voice[] {
   const themes = useThemes(project)
   const feedback = useRecords('feedback', project)
+  const orders = useStore(s => s.workOrders)
   return useMemo(() => {
-    const has = (record: FeedbackTheme | Feedback) => (kind === 'requirement' ? record.requirements : record.workOrders)?.includes(id)
+    const asked = new Set(kind === 'workOrder' ? orders?.find(one => one.id === id)?.pins?.requirements.map(pin => pin.id) : [id])
+    const has = (record: FeedbackTheme | Feedback) => (kind === 'workOrder' && record.workOrders?.includes(id)) || record.requirements?.some(one => asked.has(one))
     return [
       ...themes.filter(has).map((record): Voice => ({ kind: 'theme', record, said: record.said, words: saidBy(record) })),
       ...feedback.filter(has).toSorted(newestFirst).map((record): Voice => ({ kind: 'feedback', record, said: [record], words: '' })),
     ]
-  }, [themes, feedback, kind, id])
+  }, [themes, feedback, orders, kind, id])
 }
 
 const SHOWN = 2

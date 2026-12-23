@@ -25,8 +25,8 @@ export function DocumentsAside({ project, current }: { project: Project; current
       onAdd={({ parent }) => navigate(documentsPath(project.id, 'new') + (parent ? `?inside=${encodeURIComponent(parent)}` : ''))}
       renaming={renaming} onRenamingChange={setRenaming} onRename={(id, title) => patch('documents', id, { title })}
       menu={({ id }) => [
-        ...(canEdit(id) ? [{ id: 'rename', label: 'Rename', icon: 'edit', shortcut: 'F2', onSelect: () => setRenaming(id) }] : []),
         { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(pageLink(documentsPath(project.id, id)), 'Link copied') },
+        ...(canEdit(id) ? [{ id: 'rename', label: 'Rename', icon: 'edit', shortcut: 'F2', onSelect: () => setRenaming(id) }] : []),
       ]}
       canMove={canMove} onMove={({ id, parent }) => patch('documents', id, { parent: parent ?? undefined })} />
   )

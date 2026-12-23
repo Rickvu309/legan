@@ -9,7 +9,7 @@ import type { PopoverAnchor } from '../../overlays/Popover/Popover.tsx'
 import { Tooltip } from '../../overlays/Tooltip/Tooltip.tsx'
 import { useDesignSystem } from '../../provider/DesignSystemProvider.tsx'
 import { loadStored, saveStored } from '../../hooks/stored.ts'
-import { useCut } from '../../hooks/useCut.ts'
+import { isCut } from '../../hooks/useCut.ts'
 import { flyFrom, type FlyOrigin } from '../../hooks/useFlip.ts'
 import { describeMove, flattenTree, holdersOf, indexTree, plain, sectionKey, staysPut, stepMove, type TreeCount, type TreeItem, type TreeMove, type TreeNode, type TreeSection, type TreeStep } from './tree/model.ts'
 import { useTreeDrag, type TreeDragSource } from './tree/drag.ts'
@@ -76,7 +76,7 @@ function TreeRename({ label, onDone, onRefused }: { label: string, onDone: (valu
     onDone(value, refocus)
   }
   return (
-    <span className="tree-rename">
+    <span className="tree-rename" data-refused={refused || undefined}>
       <Input bare ref={ref} aria-label={'Rename ' + label} invalid={refused} defaultValue={label} placeholder="Enter a name"
       autoComplete="off" spellCheck={false} onChange={() => setRefused(false)}
       onBlur={e => finish(e.target.value.trim() || null, false)}
@@ -102,16 +102,20 @@ const TreeRow = memo(function TreeRow({
   rowKey, label, item, depth, level, position, size, open, unreadInside, tabbable, selected, holds, lifted, menuOpen, renaming, addLabel, hasMenu, emptyId, onRenamed, onRefused,
 }: TreeRowProps) {
   const { routeHref } = useDesignSystem()
-  const [labelRef, cut] = useCut<HTMLSpanElement>()
+  const labelRef = useRef<HTMLSpanElement>(null)
   const counts = item ? countsOf(item) : []
   const tally = counts.map(({ count, label }) => `${count} ${label}`.trim()).join(', ')
   const unread = item?.unread || unreadInside
   const name = [label, tally, item?.unread && 'unread', !item?.unread && unreadInside && 'unread inside'].filter(Boolean).join(', ')
   const reach = tabbable ? 0 : -1
   const hasActions = !!addLabel || (!!item && hasMenu)
-  const classes = ['tree-row', !item && 'tree-section', (selected || holds) && 'is-current', lifted && 'is-lifted', menuOpen && 'is-open', renaming && 'is-renaming'].filter(Boolean).join(' ')
+  const classes = ['tree-row', !item && 'tree-section', (selected || holds) && 'is-current', lifted && 'is-lifted', menuOpen && 'is-open', renaming && 'is-renaming',
+    !renaming && hasActions && 'has-actions', !renaming && !!item && hasMenu && 'has-menu', !renaming && (counts.length > 0 || unread) && 'has-trail'].filter(Boolean).join(' ')
   const about = counts.some(({ label }) => label) ? tally : ''
-  const tip = cut && about ? <span className="tree-tip"><span>{label}</span><span>{about}</span></span> : cut ? label : about
+  const tip = () => {
+    const cut = !!labelRef.current && isCut(labelRef.current)
+    return cut && about ? <span className="tree-tip"><span>{label}</span><span>{about}</span></span> : cut ? label : about
+  }
   const inside = item ? <>
     <span className="tree-icon">{open === undefined && item.icon && <Icon name={item.icon} size={14} />}</span>
     {renaming ? <TreeRename label={label} onDone={(value, refocus) => onRenamed(item.id, value, refocus)} onRefused={onRefused} />
@@ -140,7 +144,7 @@ const TreeRow = memo(function TreeRow({
         {!renaming && (counts.length > 0 || unread) && (
           <span className="tree-trail" aria-hidden="true">
             {unread && <span className="tree-unread" />}
-            {counts.map(({ icon, count, label }) => <span key={label} className="tree-count">{icon && <Icon name={icon} size={12} />}{count > 999 ? '999+' : count}</span>)}
+            {counts.map(({ icon, count, label }) => <span key={label} className="tree-count" data-count={count > 999 ? '999+' : count}>{icon && <Icon name={icon} size={12} />}</span>)}
           </span>
         )}
       </div>
@@ -321,12 +325,11 @@ function StoredTree({ id, label, sections, selected = null, onOpen, onAdd, menu,
       if (node.item && onMove) run(() => move(node.id, STEPS[key]!))
       return
     }
-    if (event.altKey || (onButton && (key === 'Enter' || key === ' '))) return
+    if (event.metaKey || event.ctrlKey || event.altKey || (onButton && (key === 'Enter' || key === ' '))) return
     if (onButton && key === 'Escape') return run(() => el.focus())
     if (key === 'Enter' || (key === ' ' && Date.now() - typed.current.time > TYPING)) {
-      return run(() => el.querySelector('.tree-link')!.dispatchEvent(new globalThis.MouseEvent('click', { bubbles: true, cancelable: true, view: window, metaKey: event.metaKey, ctrlKey: event.ctrlKey, shiftKey: event.shiftKey })))
+      return run(() => el.querySelector('.tree-link')!.dispatchEvent(new globalThis.MouseEvent('click', { bubbles: true, cancelable: true, view: window, shiftKey: event.shiftKey })))
     }
-    if (event.metaKey || event.ctrlKey) return
     if (key === 'F2') return node.item && onRename ? run(() => setRenaming(node.id)) : undefined
     if (key === 'ArrowDown') return run(() => focusRow(nodes[at + 1]?.rowKey))
     if (key === 'ArrowUp') return run(() => focusRow(nodes[at - 1]?.rowKey))

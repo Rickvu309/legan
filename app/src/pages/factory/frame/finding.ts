@@ -11,7 +11,7 @@ import { createIn, isOpen, modulePath, spoken, type ModuleId } from './paths.ts'
 type Finder = NonNullable<typeof actions.finding>
 type Finding = NonNullable<ReturnType<Finder>>
 type Found = Finding['records'][number]
-type Listed = Pick<FactoryModule, 'id' | 'label' | 'icon' | 'key' | 'create'>
+type Listed = Pick<FactoryModule, 'id' | 'label' | 'icon' | 'key' | 'create' | 'sections'>
 type StageWords = (stage: WorkOrderStage, latestAttempt?: RunState) => string
 
 const KIND_IDS = Object.keys(KINDS) as RecordKind[]
@@ -28,15 +28,15 @@ const LIST_KEYS: Finding['shortcuts'] = [
   { label: 'Toggle left sidebar', keys: '[' },
 ]
 
-type Place = { project: AppState['projects'][number]; module: ModuleId | null }
+type Place = { project: AppState['projects'][number]; module: ModuleId | null; section: string | null }
 
 function placeOf(state: AppState, path: string): Place | null {
-  const [, area, id, module] = path.split('/')
+  const [, area, id, module, section = null] = path.split('/')
   const kind = KIND_IDS.find(one => KINDS[one].path === area)
   const projectId = kind ? state[KINDS[kind].collection]?.find(one => one.key === id)?.project : area === 'factory' || area === 'project' ? id : null
   const project = state.projects.find(one => one.id === projectId)
   if (!project) return null
-  return { project, module: kind ? KINDS[kind].module : area === 'factory' ? (module as ModuleId | undefined) ?? 'home' : null }
+  return { project, module: kind ? KINDS[kind].module : area === 'factory' ? (module as ModuleId | undefined) ?? 'home' : null, section: kind ? KINDS[kind].section ?? null : section }
 }
 
 type AnyRecord = DraftOf<DraftCollection>
@@ -72,13 +72,14 @@ function recordsOf(state: AppState, modules: readonly Listed[], stageWords: Stag
   })
 }
 
-function commandsOf(state: AppState, modules: readonly Listed[], { project, module }: Place): Finding['commands'] {
+function commandsOf(state: AppState, modules: readonly Listed[], { project, module, section }: Place): Finding['commands'] {
   if (!module) return [{ id: 'factory-open', group: 'Projects', label: `Open ${project.name} in the Factory`, icon: 'project', onSelect: () => navigate(modulePath(project.id)) }]
-  const made = createIn(modules, module)
+  const made = createIn(modules, module, section)
   const others = state.projects.filter(one => one.id !== project.id && isOpen(one))
   return [
     ...modules.map(one => ({ id: `factory-${one.id}`, label: `Go to ${one.label}`, icon: one.icon, shortcut: spoken(one.key), onSelect: () => navigate(modulePath(project.id, one.id)) })),
     ...modules.flatMap(({ id, icon, create }) => create ? [{ id: `factory-new-${id}`, label: create.label, icon, shortcut: create === made ? 'C' : spoken(create.shortcut), onSelect: () => create.run(project.id) }] : []),
+    ...modules.flatMap(({ id, icon, sections = {} }) => Object.entries(sections).map(([name, create]) => ({ id: `factory-new-${id}-${name}`, label: create.label, icon, ...(create === made && { shortcut: 'C' }), onSelect: () => create.run(project.id) }))),
     ...(others.length ? [{
       id: 'factory-switch', label: 'Switch project…', icon: 'projects', placeholder: 'Search projects…',
       children: others.map(one => ({ id: one.id, label: one.name, icon: 'project', onSelect: () => navigate(modulePath(one.id, module)) })),

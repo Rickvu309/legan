@@ -35,8 +35,9 @@ const fs = require('node:fs')
 if (!process.argv.includes('--max-budget-usd')) fs.appendFileSync('${dir}/uncapped', 'x\\n')
 process.stdin.resume().on('end', () => setTimeout(() => {
   fs.appendFileSync('${dir}/calls', '0.5\\n')
-  const n = fs.readFileSync('${dir}/calls', 'utf8').trim().split('\\n').length
-  console.log(JSON.stringify({ result: n <= 3 ? 'not a verdict' : ${JSON.stringify(good)}, total_cost_usd: 0.5 }))
+  const again = fs.existsSync('asked')
+  fs.writeFileSync('asked', '')
+  console.log(JSON.stringify({ result: again ? ${JSON.stringify(good)} : 'not a verdict', total_cost_usd: 0.5 }))
 }, 30))
 `, { mode: 0o755 })
   process.env.OUTCOME_JUDGE_CLAUDE = claude

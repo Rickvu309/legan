@@ -2,12 +2,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ActivityItem, Button } from '../../../design-system/index.ts'
 import { useTime } from '../../../lib/presentation.ts'
 import { useRoute } from '../../../lib/router.ts'
-import { whenText } from '../../../lib/when.ts'
 import { StageMark } from '../kit/marks.tsx'
 import type { AttemptProps, SlotProps } from '../work-orders/slots.ts'
 import { AttemptCard } from './AttemptCard.tsx'
 import { useReviewOf } from './useAttempt.ts'
 import { gist, stateOf } from './words.ts'
+import { whenText } from '../kit/clock.ts'
 
 export function AttemptsSlot({ order, attempts, open }: SlotProps & { open: number | null }) {
   const latest = attempts.find(one => one.id === order.latestAttempt)

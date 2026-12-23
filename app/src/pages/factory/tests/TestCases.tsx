@@ -17,6 +17,7 @@ import { openNewTestRun } from './NewTestRun.tsx'
 import { Labels, criterionItems, criterionText, requirementItems } from './pickers.tsx'
 import { useOrders, useResults } from './store.ts'
 import { byText, matches, useListView, type First } from './view.ts'
+import { nowISO } from '../kit/clock.ts'
 
 type Row = TestCase & { requirementTitle: string; criterionText: string; last: TestResult | null; again: boolean; state: TestStatus | 'again' }
 
@@ -88,7 +89,7 @@ export function TestCases({ project, open }: { project: Project; open: string | 
   const chosen = shown.filter(row => picked.includes(row.id))
   const archive = () => {
     const ids = chosen.map(row => row.id)
-    for (const id of ids) editRecord('testCases', id, { archivedAt: new Date().toISOString() })
+    for (const id of ids) editRecord('testCases', id, { archivedAt: nowISO() })
     setPicked([])
     toast(ids.length === 1 ? '1 test case archived' : `${ids.length} test cases archived`, { action: 'Undo', onAction: () => { for (const id of ids) editRecord('testCases', id, { archivedAt: null }) } })
   }
@@ -110,7 +111,7 @@ export function TestCases({ project, open }: { project: Project; open: string | 
           filter('requirement', 'Requirement', [...requirements.map(one => ({ id: one.id, label: one.title })), { id: 'none', label: NO_REQUIREMENT }], 'facRequirements'),
           filter('labels', 'Labels', [...labels.map(one => ({ id: one.id, label: one.name, iconNode: <span className="tst-dot" style={{ background: one.color }} /> })), { id: 'none', label: 'No label' }], 'tag'),
         ]} />
-      <RecordTable<Row> fill label="Test cases" columns={columns} rows={shown} groups={filled ?? null} sort={view.sort} onSort={sort => set({ sort })} layout={view.layout} onLayoutChange={layout => set({ layout })}
+      <RecordTable<Row> fill label="Test cases" columns={columns} rows={shown} groups={filled ?? null} sort={view.sort} onSort={sort => set({ sort: sort ?? FIRST.sort })} layout={view.layout} onLayoutChange={layout => set({ layout })}
         openId={opened?.id ?? null} selectedIds={picked} onSelect={ids => setPicked(ids.map(String))} onRowClick={row => navigate(recordPath('testCase', row.key), { replace: !!open })}
         rowActions={row => menuOf(row)}
         empty={<NothingFound noun={CASES} onClear={control.clear} />}

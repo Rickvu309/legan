@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useMemo, useState, type ReactNode } from 'react'
-import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
-import { CellText, RecordTable, type RecordTableColumn, type RecordTableLayout, type RecordTableProps } from './RecordTable.tsx'
+import { expect, fireEvent, fn, screen, userEvent, waitFor, within } from 'storybook/test'
+import { CellText, RecordTable, type RecordTableColumn, type RecordTableLayout, type RecordTableMove, type RecordTableProps } from './RecordTable.tsx'
 import type { DataTableGroup, DataTableKey, DataTableSort } from '../DataTable/DataTable.tsx'
 import { Icon } from '../../icons/Icon.tsx'
 import { Avatar, usePerson } from '../../components/data-display/Avatar/Avatar.tsx'
@@ -92,6 +92,14 @@ function sorted(orders: WorkOrder[], sort: DataTableSort | null) {
   return [...orders].sort((a, b) => { const x = valueOf(a, sort.key), y = valueOf(b, sort.key); return (x < y ? -1 : x > y ? 1 : 0) * dir })
 }
 
+function moved(orders: WorkOrder[], { id, group, before }: RecordTableMove) {
+  const order = orders.find(each => each.id === id)
+  if (!order) return orders
+  const rest = orders.filter(each => each.id !== id)
+  const spot = before == null ? rest.length : rest.findIndex(each => each.id === before)
+  return [...rest.slice(0, spot), { ...order, phase: PHASES.find(phase => phase.id === group)?.id ?? order.phase }, ...rest.slice(spot)]
+}
+
 type Args = Partial<RecordTableProps<WorkOrder>> & { orders?: WorkOrder[], grouped?: boolean, byState?: boolean, more?: boolean, onAdd?: (phase: string) => void }
 
 function WorkOrders({ orders: initial = ORDERS, grouped = true, byState = false, more = false, onAdd, ...args }: Args) {
@@ -116,6 +124,7 @@ function WorkOrders({ orders: initial = ORDERS, grouped = true, byState = false,
       sort={sort} onSort={next => { setSort(next); args.onSort?.(next) }}
       layout={layout} {...(args.onLayoutChange && { onLayoutChange: next => { setLayout(next); args.onLayoutChange?.(next) } })}
       selectedIds={selected} {...(args.onSelect && { onSelect: ids => { setSelected(ids); args.onSelect?.(ids) } })}
+      {...(args.onRowMove && { onRowMove: move => { setOrders(list => moved(list, move)); args.onRowMove?.(move) } })}
       openId={openId} {...(args.onRowClick && { onRowClick: (order, event) => { setOpenId(order.id); args.onRowClick?.(order, event) } })} />
   )
 }
@@ -141,7 +150,7 @@ const meta = {
     groups: { table: { type: { summary: 'DataTableGroup[]' } }, control: false, description: 'Sections: id, label, rows, glyph, meta, badge, open, onToggle, onAdd.' },
     rowKey: { table: { type: { summary: 'string | ((row, index) => string | number)' } }, control: false, description: 'Field or function that gives each row a stable key. Default "id".' },
     sort: { table: { type: { summary: '{ key, dir } | null' } }, control: 'object', description: 'The current sort: key and dir.' },
-    onSort: { table: { type: { summary: '(sort: { key, dir }) => void' } }, description: 'A click on a head, or a sort item in its menu.' },
+    onSort: { table: { type: { summary: '(sort: { key, dir } | null) => void' } }, description: 'A press on a head goes up, down, then null for the order of the rows. The head menu sets a direction, and choosing the one that is on gives null.' },
     layout: { table: { type: { summary: '{ order, hidden, widths }' } }, control: 'object', description: 'What the person changed: order, hidden and widths. Save it as it is.' },
     onLayoutChange: { table: { type: { summary: '(layout) => void' } }, description: 'Turns on resize, move and hide in the head.' },
     fill: { control: 'boolean', description: 'Fills its parent and scrolls by itself, with a sticky head, group heads and first column, and virtual rows.' },
@@ -150,6 +159,8 @@ const meta = {
     openId: { table: { type: { summary: 'string | number | null' } }, control: 'text', description: 'The row whose record is open beside or over the table.' },
     onRowClick: { table: { type: { summary: '(row, event) => void' } }, description: 'Click or Enter on a row.' },
     rowActions: { table: { type: { summary: '(row) => MenuItem[]' } }, control: false, description: 'Menu items for a row, by its button, right click or Shift+F10.' },
+    onRowMove: { table: { type: { summary: '({ id, group, before }) => void' } }, description: 'Turns on dragging a row. before is the row it goes in front of, or null for last. While a sort is on a row can only go to another group.' },
+    canRowMove: { table: { type: { summary: '({ id, group, before }) => true | string' } }, control: false, description: 'A string refuses the move and is shown beside the pointer.' },
     showActions: { control: 'boolean', description: 'Show the row menu button. On by default when there are row actions.' },
     depth: { table: { type: { summary: '(row) => number' } }, control: false, description: 'How deep a row is nested. Each level indents the name.' },
     footer: { table: { type: { summary: 'ReactNode' } }, control: 'text', description: 'A quiet line under the rows, such as a count.' },
@@ -167,6 +178,21 @@ export default meta
 type Story = StoryObj<Args>
 
 const rowNamed = (canvas: HTMLElement, name: RegExp) => within(canvas).getByRole('row', { name })
+
+const pointer = (x: number, y: number) => ({ clientX: x, clientY: y, pointerId: 1, isPrimary: true, button: 0, buttons: 1 })
+const center = (node: Element) => {
+  const box = node.getBoundingClientRect()
+  return { x: box.left + box.width / 2, y: box.top + box.height / 2 }
+}
+const frames = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+
+const withPointer = (kind: 'mouse' | 'touch') => () => {
+  const real = window.matchMedia
+  window.matchMedia = query => query === '(hover: none)'
+    ? Object.assign(new EventTarget(), { matches: kind === 'touch', media: query }) as MediaQueryList
+    : real.call(window, query)
+  return () => { window.matchMedia = real }
+}
 
 export const Playground: Story = { args: { more: true, rowActions: actionsOf } }
 
@@ -240,6 +266,8 @@ export const Keyboard: Story = {
     await expect(row(/WO-6/)).toHaveFocus()
     await userEvent.keyboard('k')
     await expect(row(/WO-4 /)).toHaveFocus()
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter', metaKey: true })
+    await expect(args.onRowClick).not.toHaveBeenCalled()
     await userEvent.keyboard('x')
     await expect(args.onSelect).toHaveBeenLastCalledWith(['WO-4'])
     await userEvent.keyboard('{Shift>}{ArrowDown}{/Shift}')
@@ -268,7 +296,144 @@ export const Keyboard: Story = {
   },
 }
 
+async function lift(node: Element, to: { x: number, y: number }) {
+  const from = center(node)
+  await fireEvent.pointerDown(node, pointer(from.x, from.y))
+  await fireEvent.pointerMove(node, pointer(from.x, from.y + 6))
+  await fireEvent.pointerMove(node, pointer(to.x, to.y))
+  await frames()
+}
+const letGo = (to: { x: number, y: number }) => fireEvent.pointerUp(window, { ...pointer(to.x, to.y), buttons: 0 })
+
+export const MovingRows: Story = {
+  args: { onRowMove: fn() },
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    const above = (name: RegExp) => {
+      const { x, y } = center(rowNamed(canvasElement, name))
+      return { x, y: y - 14 }
+    }
+    let to = above(/WO-4 /)
+    await lift(c.getByText('Match the reminder time to the help page'), to)
+    await letGo(to)
+    await expect(args.onRowMove).toHaveBeenLastCalledWith({ id: 'WO-13', group: 'p2', before: 'WO-4' })
+    await expect(args.onRowClick).not.toHaveBeenCalled()
+    await expect(within(c.getByRole('rowgroup', { name: 'Phase 2' })).getAllByRole('row')[1]).toHaveTextContent('WO-13')
+    await expect(c.getByRole('status')).toHaveTextContent('Match the reminder time to the help page moved to Phase 2')
+
+    await userEvent.click(c.getByRole('button', { name: /^Phase 1/ }))
+    to = center(c.getByRole('button', { name: /^Phase 1/ }))
+    await lift(c.getByText('Say why a payment did not go through'), to)
+    await letGo(to)
+    await expect(args.onRowMove).toHaveBeenLastCalledWith({ id: 'WO-7', group: 'p1', before: null })
+
+    const calls = 2
+    await lift(c.getByText('Count reminder emails per client'), above(/WO-14/))
+    await userEvent.keyboard('{Escape}')
+    await letGo(above(/WO-14/))
+    await lift(within(rowNamed(canvasElement, /WO-6 /)).getByRole('button', { name: 'Status Ready' }), above(/WO-14/))
+    await letGo(above(/WO-14/))
+    await expect(args.onRowMove).toHaveBeenCalledTimes(calls)
+
+    await userEvent.click(c.getByText('Count reminder emails per client'))
+    await expect(args.onRowClick).toHaveBeenCalledTimes(1)
+  },
+}
+
+export const MovingWhileSorted: Story = {
+  beforeEach: withPointer('mouse'),
+  args: { onRowMove: fn() },
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Name' }))
+    const other = center(rowNamed(canvasElement, /WO-11/))
+    await lift(c.getByText('Match the reminder time to the help page'), other)
+    await letGo(other)
+    await expect(args.onRowMove).toHaveBeenLastCalledWith({ id: 'WO-13', group: 'p1', before: null })
+    const same = center(rowNamed(canvasElement, /WO-4 /))
+    await lift(c.getByText('Count reminder emails per client'), same)
+    await letGo(same)
+    await expect(args.onRowMove).toHaveBeenCalledTimes(1)
+  },
+}
+
+export const RefusedMove: Story = {
+  args: { onRowMove: fn(), canRowMove: move => move.group !== 'p1' || 'Phase 1 is closed. Reopen it to add work.' },
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    const to = center(rowNamed(canvasElement, /WO-11/))
+    await lift(c.getByText('Match the reminder time to the help page'), to)
+    await waitFor(() => expect(screen.getByText('Phase 1 is closed. Reopen it to add work.')).toBeVisible())
+    await letGo(to)
+    await expect(args.onRowMove).not.toHaveBeenCalled()
+    await expect(c.getByRole('status')).toHaveTextContent('Phase 1 is closed')
+  },
+}
+
+export const ThirdPressClearsTheSort: Story = {
+  beforeEach: withPointer('mouse'),
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    const head = c.getByRole('columnheader', { name: 'Status' })
+    const button = c.getByRole('button', { name: 'Status' })
+    await userEvent.click(button)
+    await userEvent.click(button)
+    await expect(args.onSort).toHaveBeenLastCalledWith({ key: 'state', dir: 'desc' })
+    await userEvent.click(button)
+    await expect(args.onSort).toHaveBeenLastCalledWith(null)
+    await expect(head).not.toHaveAttribute('aria-sort')
+    const choose = async () => {
+      button.focus()
+      await userEvent.keyboard('{Shift>}{F10}{/Shift}')
+      await waitFor(() => expect(screen.getByRole('menuitemradio', { name: 'Sort descending' })).toBeVisible())
+      await userEvent.click(screen.getByRole('menuitemradio', { name: 'Sort descending' }))
+    }
+    await choose()
+    await expect(head).toHaveAttribute('aria-sort', 'descending')
+    await choose()
+    await expect(head).not.toHaveAttribute('aria-sort')
+  },
+}
+
+export const TouchHeads: Story = {
+  beforeEach: withPointer('touch'),
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    const head = c.getByRole('columnheader', { name: 'Status' })
+    const button = c.getByRole('button', { name: 'Status' })
+    await expect(button).toHaveAttribute('aria-haspopup', 'menu')
+    await expect(c.queryByRole('button', { name: 'Options for Status' })).toBeNull()
+    const choose = async () => {
+      await userEvent.click(button)
+      await waitFor(() => expect(screen.getByRole('menuitemradio', { name: 'Sort ascending' })).toBeVisible())
+      await expect(screen.getByRole('menuitem', { name: 'Hide' })).toBeVisible()
+      await userEvent.click(screen.getByRole('menuitemradio', { name: 'Sort ascending' }))
+    }
+    await choose()
+    await expect(args.onSort).toHaveBeenLastCalledWith({ key: 'state', dir: 'asc' })
+    await expect(head).toHaveAttribute('aria-sort', 'ascending')
+    await choose()
+    await expect(args.onSort).toHaveBeenLastCalledWith(null)
+    await expect(head).not.toHaveAttribute('aria-sort')
+  },
+}
+
+export const KeysAfterADialog: Story = {
+  render: args => <><button type="button">New work order</button><Screen><WorkOrders {...args} /></Screen></>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    c.getByRole('button', { name: 'New work order' }).focus()
+    await userEvent.keyboard('{ArrowDown}')
+    await expect(c.getByRole('button', { name: 'New work order' })).toHaveFocus()
+    await userEvent.keyboard('j')
+    const row = rowNamed(canvasElement, /WO-14/)
+    await expect(row).toHaveFocus()
+    await expect(getComputedStyle(row, '::after').borderTopColor).not.toBe('rgba(0, 0, 0, 0)')
+  },
+}
+
 export const ColumnsFromTheHead: Story = {
+  beforeEach: withPointer('mouse'),
   args: { more: true },
   render: args => <Screen width={1100}><WorkOrders {...args} /></Screen>,
   play: async ({ canvasElement, args }) => {
@@ -313,6 +478,10 @@ const reachesTheEnd = (count: number): NonNullable<Story['play']> => async ({ ca
   const c = within(canvasElement)
   await expect(c.getByRole('table')).toHaveAttribute('aria-rowcount', String(count + 4))
   await expect(c.getAllByRole('row').length).toBeLessThan(60)
+  const box = c.getByRole('table').parentElement!
+  box.scrollTop = box.scrollHeight / 2
+  const middle = center(box)
+  await waitFor(() => expect(c.getAllByRole('row').some(row => Math.abs(center(row).y - middle.y) < row.offsetHeight)).toBe(true))
   await userEvent.keyboard('j{End}')
   const last = c.getAllByRole('row').find(row => row === document.activeElement)!
   await expect(last).toHaveAttribute('aria-rowindex', String(count + 4))
@@ -323,7 +492,7 @@ const reachesTheEnd = (count: number): NonNullable<Story['play']> => async ({ ca
   await waitFor(() => expect(c.getByRole('row', { name: /WO-1 / })).toHaveFocus())
 }
 
-export const FiveHundredRows: Story = { args: { orders: FIVE_HUNDRED }, play: reachesTheEnd(500) }
+export const FiveHundredRows: Story = { args: { orders: FIVE_HUNDRED, onRowMove: fn() }, play: reachesTheEnd(500) }
 export const FiveThousandRows: Story = { args: { orders: FIVE_THOUSAND, rowActions: actionsOf, more: true }, play: reachesTheEnd(5000) }
 
 export const SidewaysScroll: Story = {
@@ -347,7 +516,7 @@ export const ChildRows: Story = {
 
 export const Phone: Story = {
   args: { more: true, rowActions: actionsOf, layout: { widths: { name: 700 } } },
-  render: args => <Screen width={320}><WorkOrders {...args} /></Screen>,
+  render: args => <div style={{ maxWidth: 320 }}><Screen><WorkOrders {...args} /></Screen></div>,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const box = c.getByRole('table').parentElement!

@@ -3,8 +3,11 @@ import type { Requirement } from '../../../../../shared/index.ts'
 import { Button, Callout, Icon, PropertyRow, PropertySection } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
+import { blueprintState } from '../blueprints/state.ts'
+import { useRequirements } from '../blueprints/useRequirements.ts'
 import { DocPage } from '../docs/DocPage.tsx'
 import { History } from '../docs/History.tsx'
+import { blueprintStep } from '../docs/nextStep.ts'
 import { SECTIONS } from '../docs/tree/sections.ts'
 import { useRequirementRelations } from '../docs/useRelations.tsx'
 import { compose, dialogs } from '../kit/compose.ts'
@@ -34,6 +37,7 @@ function Page({ requirement: saved, asked, isNew }: { requirement: Requirement; 
   const project = useStore(s => s.projects.find(p => p.id === requirement.project))
   const revisions = useStore(s => s.factoryRevisions) ?? NONE
   const blueprints = useRecords('blueprints', requirement.project).filter(b => b.requirements.includes(id))
+  const requirements = useRequirements(requirement.project)
   const attempts = useStore(s => s.workAttempts) ?? NONE
   const proposals = useStore(s => s.specProposals) ?? NONE
   const allOrders = useStore(s => s.workOrders) ?? NONE
@@ -49,6 +53,7 @@ function Page({ requirement: saved, asked, isNew }: { requirement: Requirement; 
     return kept != null && kept !== mark
   })
   const newBlueprint = compose.blueprint && project ? () => compose.blueprint!({ project: project.id, requirements: [id] }) : null
+  const next = blueprintStep(blueprints.map(b => ({ key: b.key, title: b.title, createdAt: b.createdAt, state: blueprintState(b, requirements, revisions).state })))
   const seeRevisions = dialogs.revisions && requirement.revision ? () => dialogs.revisions!(requirement) : null
   useEffect(() => {
     if (!asked) return
@@ -60,8 +65,12 @@ function Page({ requirement: saved, asked, isNew }: { requirement: Requirement; 
   return (
     <DocPage kind="requirement" record={requirement} edits={edits} isNew={isNew} placeholder="What should it do, for whom, and why?" relations={relations}
       history={<History record={requirement} events={eventsOf(saved, { revisions, workOrders: allOrders, proposals, attempts })} />}
-      primary={newBlueprint && <Button icon="plus" onClick={newBlueprint}>New blueprint</Button>}
-      menu={dialogs.revisions ? [{ id: 'revisions', label: 'See revisions', icon: 'clock', disabled: !seeRevisions, onSelect: () => seeRevisions?.() }] : []}
+      primary={next ? <Button icon="arrowRight" to={recordPath('blueprint', next.key)}>{`Open ${next.key}`}</Button> : newBlueprint && <Button icon="plus" onClick={newBlueprint}>New blueprint</Button>}
+      note={next?.words}
+      menu={[
+        ...(dialogs.revisions ? [{ id: 'revisions', label: 'See revisions', icon: 'clock', disabled: !seeRevisions, onSelect: () => seeRevisions?.() }] : []),
+        ...(next && newBlueprint ? [{ id: 'blueprint', label: 'New blueprint', icon: 'plus', onSelect: newBlueprint }] : []),
+      ]}
       callout={older.length > 0 && (
         <Callout tone="pending" size="sm" icon="pencil" title={only ? `${only.key} was approved with revision ${only.revision}` : `${listed.format(pins)} were approved with earlier text`}>
           <p>Your later edits aren’t part of {only ? 'it' : 'them'}. Work orders keep using {only ? `revision ${only.revision}` : 'the approved revisions'} until you approve <Keys keys={pins} /> again.</p>

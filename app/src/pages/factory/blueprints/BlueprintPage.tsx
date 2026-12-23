@@ -5,6 +5,7 @@ import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { DocPage } from '../docs/DocPage.tsx'
 import { History } from '../docs/History.tsx'
+import { orderStep } from '../docs/nextStep.ts'
 import { SECTIONS } from '../docs/tree/sections.ts'
 import { useBlueprintRelations } from '../docs/useRelations.tsx'
 import { compose } from '../kit/compose.ts'
@@ -41,6 +42,7 @@ function Page({ blueprint: saved, asked, isNew }: { blueprint: Blueprint; asked:
   const relations = useBlueprintRelations(blueprint, state.linked)
   const newWorkOrder = compose.workOrder && project && !blueprint.archivedAt ? () => compose.workOrder!({ project: project.id, blueprint: id }) : null
   const { approving, approve } = useApprove(blueprint, () => Promise.all([edits.saved(), ...state.linked.map(one => recordSaved('requirements', one.id))]), newWorkOrder)
+  const orders = orderStep((relations.find(group => group.label === 'Work orders')?.rows ?? []).flatMap(({ key: order, group }) => (group ? [{ key: order, group }] : [])))
   const blocked = project ? state.blocked : 'Its project was deleted.'
   const using = workOrders.filter(o => o.pins?.blueprint.revision === approved?.revision && !OVER.has(o.stage)).length
   const seeRevisions = blueprint.revision ? () => openRevisions(blueprint) : null
@@ -58,13 +60,15 @@ function Page({ blueprint: saved, asked, isNew }: { blueprint: Blueprint; asked:
     <DocPage kind="blueprint" record={blueprint} edits={edits} isNew={isNew} placeholder="How will it be built? Name the parts, the data and the choices you made." relations={relations}
       history={<History record={blueprint} events={eventsOf(saved, { revisions, workOrders: allOrders })} />}
       primary={blueprint.archivedAt ? null
+        : state.state === 'approved' && orders.open ? <Button kind="primary" icon="arrowRight" to={recordPath('workOrder', orders.open)}>{`Open ${orders.open}`}</Button>
         : state.state === 'approved' ? newWorkOrder && <Button kind="primary" icon="plus" onClick={newWorkOrder}>New work order</Button>
           : approved && newWorkOrder && !blocked && !approving
             ? <SplitButton onClick={run} menuLabel="More actions" menuItems={[{ id: 'work-order', label: 'New work order', icon: 'plus', onSelect: newWorkOrder }]}>{label}</SplitButton>
             : <Button kind="primary" loading={approving} disabled={!!blocked} onClick={run}>{label}</Button>}
-      note={noteOf(blueprint, state, blocked, using)}
+      note={noteOf(blueprint, state, blocked, using) + (state.state === 'approved' && orders.words ? `. ${orders.words}.` : '')}
       menu={[
         { id: 'revisions', label: 'See revisions', icon: 'clock', disabled: !seeRevisions, onSelect: () => seeRevisions?.() },
+        ...(state.state === 'approved' && orders.open && newWorkOrder ? [{ id: 'work-order', label: 'New work order', icon: 'plus', onSelect: newWorkOrder }] : []),
         ...(state.state === 'edited' && newWorkOrder ? [{ id: 'work-order', label: `New work order from revision ${approved!.revision}`, icon: 'plus', onSelect: newWorkOrder }] : []),
       ]}
       callout={state.state === 'edited' && (

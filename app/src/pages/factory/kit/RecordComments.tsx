@@ -4,8 +4,8 @@ import { ActionMenu, ActivityTimeline, Avatar, Button, Composer, IconButton, Too
 import { saveDraft } from '../../../lib/drafts.ts'
 import { useDisplayPeople, useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
-import { whenText } from '../../../lib/when.ts'
 import { deleteMessage, editMessage, reply, resolveThread, shortTime, startThread, threadsOn } from './comments.ts'
+import { whenText } from './clock.ts'
 import './comments.css'
 
 type CommentComposerProps = { onSend: (text: string) => void; onCancel?: () => void; placeholder?: string; autoFocus?: boolean; draftKey?: string; initial?: string; sendLabel?: string }

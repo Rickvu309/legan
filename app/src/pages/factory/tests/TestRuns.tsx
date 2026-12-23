@@ -12,6 +12,7 @@ import { casesIn, countsOf, doneOf, readyAgain, resultIn, runState, totalOf, typ
 import { openNewTestRun } from './NewTestRun.tsx'
 import { useOrders, useResults } from './store.ts'
 import { byText, matches, useListView, type First } from './view.ts'
+import { nowISO } from '../kit/clock.ts'
 
 type Row = TestRun & { counts: Counts; state: RunState; again: number }
 
@@ -62,7 +63,7 @@ export function TestRuns({ project }: { project: Project }) {
         display={[{ id: 'sort', label: 'Sort by', icon: 'sortArrows', value: view.sort.key, direction: view.sort.dir, onDirectionChange: dir => set({ sort: { ...view.sort, dir } }), onChange: key => set({ sort: { ...view.sort, key } }),
           options: [{ id: 'created', label: 'Started' }, { id: 'name', label: 'Name' }, { id: 'state', label: 'Status' }, { id: 'results', label: 'Progress' }, { id: 'ended', label: 'Ended' }] }]}
         filters={[filter('state', 'Status', STATES.map(one => ({ ...one, count: rows.filter(row => row.state === one.id).length })), 'facTests')]} />
-      <RecordTable<Row> fill label="Test runs" columns={COLUMNS} rows={shown} sort={view.sort} onSort={sort => set({ sort })} layout={view.layout} onLayoutChange={layout => set({ layout })}
+      <RecordTable<Row> fill label="Test runs" columns={COLUMNS} rows={shown} sort={view.sort} onSort={sort => set({ sort: sort ?? FIRST.sort })} layout={view.layout} onLayoutChange={layout => set({ layout })}
         onRowClick={row => navigate(recordPath('testRun', row.key))}
         rowActions={row => recordMenu({ kind: 'testRun', record: row, archive: () => archiveRecord('testRun', row) })}
         empty={<NothingFound noun={RUNS} onClear={control.clear} />}

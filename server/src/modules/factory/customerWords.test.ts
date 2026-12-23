@@ -58,3 +58,10 @@ test('a customer’s words in a pull request stay a quote, and close or notify n
     assert.doesNotMatch(page, /#12|@octocat/)
   }
 })
+
+test('the feedback a quote came from is a link in Legan, and plain text in a pull request', async () => {
+  const markdown = await realMarkdown()
+  const body = quotedBody([], [{ key: 'FB-7', title: 'Slow', body: [{ id: 'w1', type: 'p', text: 'It is slow.' }] }], 'FB-7')
+  assert.match(await markdown(body), /^\[FB-7\]\(#\/feedback\/FB-7\)$/m)
+  assert.match(await markdown(publicBlocks(body)), /^FB-7$/m)
+})

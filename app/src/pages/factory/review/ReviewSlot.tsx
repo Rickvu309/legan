@@ -1,11 +1,11 @@
 import type { WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
 import { Button, Icon } from '../../../design-system/index.ts'
-import { whenText } from '../../../lib/when.ts'
 import type { AttemptProps, Step } from '../work-orders/slots.ts'
 import { FollowUps } from './FollowUps.tsx'
 import { reviewPath } from './paths.ts'
 import { useReviews } from './useReview.ts'
 import { gapWords, plural } from './words.ts'
+import { whenText } from '../kit/clock.ts'
 import './review.css'
 
 export function useReviewStep(order: WorkOrder, attempts: readonly WorkAttempt[]): Step | null {

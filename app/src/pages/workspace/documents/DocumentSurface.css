@@ -163,3 +163,4 @@
   .ws-doc-panel.has-one-bar > .panel-head:has(.dl-slot) { flex-wrap: wrap; height: auto; }
   .ws-doc-onebar.ds-tools:has(.dl-slot) { flex: 1 0 100%; }
 }
+.ws-doc-panel.has-one-bar .ws-report { --type-title: var(--weight-semibold) var(--text-2xl)/calc(32 / 24) var(--font-sans); }

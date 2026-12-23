@@ -1,4 +1,5 @@
 import type { Criterion, FactoryPhase, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage, WorkPins, WorkReview } from '../../../../shared/index.ts'
+import { DEMO_TARGET } from './kit/fleet.ts'
 
 const PROJECT = 'invoices'
 const REPOSITORY = 'github.com/kestrel/client-portal'
@@ -63,7 +64,7 @@ const CHECKS = ['Types', 'Tests', 'Lint'].map(name => ({ name, command: `npm run
 function orderOf({ n, stage, title, what, criteria, day, pins = JOB, phase, priority, assignee, labels, type = 'build', parent = null, blockedBy = [] }: Story): WorkOrder {
   return {
     id: `wor-${n}`, key: `WO-${n}`, project: PROJECT, title, body: [{ id: 'w1', type: 'p', text: what }], outOfScope: '', criteria: criteria.map((text, i): Criterion => ({ id: `d${i + 1}`, text })),
-    ready: stage !== 'draft', repository: pins ? REPOSITORY : null, target: null, pins, stage, attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null,
+    ready: stage !== 'draft', repository: pins ? REPOSITORY : null, target: pins ? DEMO_TARGET : null, pins, stage, attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null,
     phase, priority, assignee, labels, type, parent, blockedBy, createdAt: at(day - 1), updatedAt: at(day, '06:00'), ...(stage === 'canceled' && { canceledAt: at(day, '06:00') }),
   }
 }
@@ -74,7 +75,7 @@ function attemptOf(order: WorkOrder, { day, path = 'server/jobs/reminders.ts' }:
   return {
     id: `${order.id}:${n}`, order: order.id, project: PROJECT, n, run: `run-${order.id}-${n}`, session: `wo-${order.id}`, state, title: order.title, outOfScope: order.outOfScope, criteria: order.criteria, pins: order.pins ?? JOB, repository: REPOSITORY,
     target: { machine: 'studio', machineName: 'Studio Mac', account: 'claude', accountLabel: 'm…v@kestrel.example', accountMachine: 'studio', accountMachineName: 'Studio Mac', agent: 'claude', model: null },
-    checks: CHECKS, feedback: n > 1 ? [{ attempt: n - 1, note: noteOf(order), unmet: order.criteria.slice(0, 1).map(one => one.id) }] : [], builtOn: n > 1 ? { attempt: n - 1, how: 'commit' } : null,
+    checks: CHECKS, feedback: n > 1 ? [{ attempt: n - 1, note: noteOf(order), unmet: order.criteria.slice(0, 1).map(one => one.text) }] : [], builtOn: n > 1 ? { attempt: n - 1, how: 'commit' } : null,
     evidence: done ? {
       repository: REPOSITORY, base: '4f1c9d2aa01', head: `${n}a7${order.id.slice(4)}d2e94b1f`, branch: `legan/${order.key.toLowerCase()}-attempt-${n}`, patch: null, patchTruncated: false, redacted: false,
       files: [{ path, change: 'added', added: 64, removed: 0 }], checks: CHECKS.map((one, i) => ({ ...one, status: 'passed', exitCode: 0, durationMs: 6000 + i * 14_000, log: null })),

@@ -191,18 +191,32 @@ export const BlueprintWorstCaseNarrow: Story = { ...inFrame('pages-factory--blue
 export const BlueprintNotFound: Story = { ...page('/blueprint/BP-9', { now }), name: 'Blueprint, not found' }
 
 export const NewBlueprintComposer: Story = {
-  ...page('/requirement/REQ-1', { now }),
-  name: 'New blueprint from a requirement',
+  ...page('/requirement/REQ-10', { now }),
+  name: 'New blueprint from a requirement, which then opens it',
   play: async ({ canvasElement }) => {
     await userEvent.click(await primary(canvasElement, 'New blueprint'))
     const dialog = within(await screen.findByRole('dialog', { name: 'New blueprint' }))
-    await seen(() => dialog.getByRole('button', { name: 'Requirements: REQ-1' }))
-    await userEvent.type(dialog.getByRole('textbox', { name: 'Blueprint title' }), 'Send reminders by text message')
-    await userEvent.keyboard('{Meta>}{Enter}{/Meta}')
-    await userEvent.click(await screen.findByRole('button', { name: 'View' }))
+    await seen(() => dialog.getByRole('button', { name: 'Requirements: REQ-10' }))
+    const title = dialog.getByRole<HTMLInputElement>('textbox', { name: 'Blueprint title' })
+    await waitFor(() => expect(title).toHaveFocus())
+    await expect(title).toHaveValue('Pay part of an invoice')
+    await expect([title.selectionStart, title.selectionEnd], 'typing replaces it').toEqual([0, 'Pay part of an invoice'.length])
+    await userEvent.keyboard('Take a payment in parts{Meta>}{Enter}{/Meta}')
+    const open = await within(canvasElement).findByRole('link', { name: /^Open BP-\d+$/ })
+    await userEvent.click(open)
+    await expect(await within(canvasElement).findByRole('textbox', { name: 'Blueprint title' })).toHaveValue('Take a payment in parts')
+  },
+}
+
+export const BlueprintLeadsToItsWork: Story = {
+  ...page('/blueprint/BP-1', { now }),
+  name: 'Blueprint, the next step is the work order that needs you',
+  play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    await expect(await canvas.findByRole('textbox', { name: 'Blueprint title' })).toHaveValue('Send reminders by text message')
-    await userEvent.click(canvas.getByRole('link', { name: /REQ-1/ }))
-    await waitFor(() => expect(canvas.getAllByText(/Send reminders by text message/)[0]).toBeVisible())
+    await expect(await canvas.findByText(/\d+ work orders, \d+ needs? you\.$/)).toBeVisible()
+    await expect(canvas.getByRole('link', { name: /^Open WO-\d+$/ })).toHaveAttribute('href', expect.stringContaining('/work-order/WO-'))
+    await userEvent.click(canvas.getByRole('button', { name: 'Blueprint options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'New work order' }))
+    await seen(() => screen.getByRole('dialog', { name: 'New work order' }))
   },
 }

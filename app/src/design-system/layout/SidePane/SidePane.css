@@ -1,4 +1,4 @@
-:where(:has(> .side-pane)) { position: relative; }
+:where([data-side-pane-row]) { position: relative; }
 .side-pane { position: relative; flex: none; display: flex; min-height: 0; width: 340px; border-left: .5px solid var(--rule); background: var(--panel); outline: none; }
 [data-focus=key] .side-pane:focus-visible { outline: none; }
 .side-pane:is([data-place=cover], [data-place=fill]) { position: absolute; inset: 0 0 0 auto; z-index: 3; width: min(100%, 420px); }

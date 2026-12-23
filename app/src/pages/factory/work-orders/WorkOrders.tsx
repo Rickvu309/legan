@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react'
-import { Button, Crumbs, EmptyState, Panel, Tooltip } from '../../../design-system/index.ts'
+import { Button, Crumbs, EmptyState, Panel } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { AgentButton } from '../../../shell/AgentButton.tsx'
+import { CreateButton } from '../frame/ModulePanel.tsx'
 import type { ModulePageProps } from '../frame/modules.ts'
 import { listPath, recordPath } from '../kit/kinds.ts'
+import { RecordCrumb } from '../kit/RecordCrumb.tsx'
 import { useRecords } from '../kit/useEdits.ts'
 import { arrange, unfolded, type OrderGroup } from './arrange.ts'
 import { openNewWorkOrder } from './NewWorkOrder.tsx'
@@ -16,7 +18,6 @@ import { OrdersToolbar } from './OrdersToolbar.tsx'
 import { useOrderRows } from './rows.ts'
 import { useOrderFacts } from './useOrderFacts.ts'
 import { useOrdersView } from './view.ts'
-import '../frame/frame.css'
 import './work-orders.css'
 
 const SHOWS = { table: OrdersTable, board: OrdersBoard, roadmap: OrdersRoadmap }
@@ -37,9 +38,9 @@ export function WorkOrders({ project, record }: ModulePageProps) {
   const Show = SHOWS[view.show]
   const list = listPath('workOrder', project.id)
   return (
-    <Panel className="fac-module" bodyClassName="wo-body" title={<Crumbs items={order ? [{ label: 'Work orders', to: list }, { label: order.key }] : [{ label: 'Work orders' }]} />} actions={(
+    <Panel className="fac-module" bodyClassName="wo-body" title={<Crumbs items={order ? [{ label: 'Work orders', to: list }, { label: <RecordCrumb record={order} /> }] : [{ label: 'Work orders' }]} />} actions={(
       <>
-        {!order && <Tooltip label="New work order" keys="N then W"><Button className="fac-create" icon="plus" aria-label="New work order" onClick={() => openNewWorkOrder({ project: project.id })}><span className="fac-create-label">New work order</span></Button></Tooltip>}
+        {!order && <CreateButton project={project.id} module="work-orders" />}
         <AgentButton context={{ type: 'project', id: project.id }} />
       </>
     )}>

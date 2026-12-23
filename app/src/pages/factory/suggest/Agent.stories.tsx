@@ -113,7 +113,7 @@ export const AcceptOne: Story = story('Accepting one record leaves the others', 
   await expect(requirement().criteria.at(-1)?.text).toBe('No reminder goes out for an invoice that is paid.')
   await expect(await waiting.findByText('3 suggestions in this chat')).toBeVisible()
   await waitFor(() => expect(screen.getByText('4 changes accepted')).toBeVisible())
-  await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+  await userEvent.click(within(document.querySelector<HTMLElement>('.toasts')!).getByRole('button', { name: 'Undo' }))
   await waitFor(async () => expect((await box()).getByText('7 suggestions in this chat')).toBeVisible())
   await expect(requirement().title).toBe('Remind clients before an invoice is due')
 })
