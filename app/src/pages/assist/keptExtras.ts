@@ -1,13 +1,14 @@
 import { useMemo } from 'react'
 import type { AppState } from '../../lib/store.ts'
 import { getState } from '../../lib/store.ts'
+import type { DraftKey } from './drafts.ts'
 import { saveDraft, useDraft } from './drafts.ts'
 
 type Quote = NonNullable<NonNullable<AppState['agentPanel']>['quote']>
 
 type Extras = { sources: string[]; quote: Quote | null }
 
-export const extrasKey = (draft: string): string => `${draft}:extras:unsent`
+export const extrasKey = (draft: DraftKey): DraftKey => `${draft}:extras:unsent`
 
 function read(saved: string): Extras {
   try {
@@ -18,15 +19,15 @@ function read(saved: string): Extras {
   }
 }
 
-export const extrasOf = (draft: string, saved = getState().composerDrafts?.[extrasKey(draft)] ?? ''): Extras => read(saved)
+export const extrasOf = (draft: DraftKey, saved = getState().composerDrafts?.[extrasKey(draft)] ?? ''): Extras => read(saved)
 
-export function keepExtras(draft: string, next: Partial<Extras>): void {
+export function keepExtras(draft: DraftKey, next: Partial<Extras>): void {
   const extras = { ...extrasOf(draft), ...next }
   const saved = extras.sources.length || extras.quote ? JSON.stringify(extras) : ''
   if (saved !== (getState().composerDrafts?.[extrasKey(draft)] ?? '')) saveDraft(extrasKey(draft), saved)
 }
 
-export function useKeptExtras(draft: string): Extras {
+export function useKeptExtras(draft: DraftKey): Extras {
   const [saved] = useDraft(extrasKey(draft))
   return useMemo(() => read(saved), [saved])
 }

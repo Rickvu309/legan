@@ -125,6 +125,31 @@ test('an unsent message is never the draft that is pushed out, however many othe
   assert.deepEqual([kept[2], kept.at(-1)], ['comment:ENG-10', 'comment:ENG-59'])
 })
 
+test('text that another page writes over from an old copy is stored again, but not what was cleared or written long ago', t => {
+  const storage = memoryStorage()
+  const store = memoryStore({ issueDrafts: {}, composerDrafts: {} })
+  const heard = new Map<string, (event: Event) => void>()
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 })
+  keepDrafts({ store, storage, account: 'acct_1', delay: 0, timers: { set: fn => { queueMicrotask(fn); return null }, clear() {} }, page: { addEventListener: (type, fn) => { heard.set(type, fn) } } })
+  const over = async (key = 'legan.drafts.acct_1') => {
+    storage.setItem('legan.drafts.acct_1', '{"composerDrafts":{"comment:other":"theirs"}}')
+    heard.get('storage')!({ key } as StorageEvent)
+    await Promise.resolve()
+    return Object.keys(saved(storage).composerDrafts)
+  }
+  const type = async (id: string, text: string) => { store.update(s => ({ composerDrafts: { ...s.composerDrafts, [id]: text } })); await Promise.resolve() }
+  return (async () => {
+    await type('work', 'typed')
+    assert.deepEqual(await over('legan.drafts.acct_2'), ['comment:other'])
+    assert.deepEqual(await over(), ['comment:other', 'work'])
+    await type('work', '')
+    assert.deepEqual(await over(), ['comment:other'])
+    await type('work', 'typed again')
+    t.mock.timers.setTime(9000)
+    assert.deepEqual(await over(), ['comment:other'])
+  })()
+})
+
 test('with no storage, drafts stay in memory only', () => {
   const store = memoryStore({ issueDrafts: {}, composerDrafts: { work: 'Keep me' } })
   const stop = keepDrafts({ store, storage: null, account: 'acct_1' })

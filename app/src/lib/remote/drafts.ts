@@ -1,4 +1,5 @@
-import { PREFIX } from './device.ts'
+import { ONE_WRITER, PREFIX } from './device.ts'
+import type { TabLocks } from './tabs.ts'
 import type { Data } from './records.ts'
 import { isData } from './records.ts'
 
@@ -20,13 +21,14 @@ export type DraftTimers = { set(fn: () => void, ms: number): unknown; clear(id: 
 
 export type DraftPage = {
   document?: { visibilityState: string } | undefined
-  addEventListener?(type: string, listener: () => void): void
-  removeEventListener?(type: string, listener: () => void): void
+  addEventListener?(type: string, listener: (event: Event) => void): void
+  removeEventListener?(type: string, listener: (event: Event) => void): void
 }
 
 export const TAKEN_PREFIX = 'legan.taken.'
 export const LIMIT = 50
 export const UNSENT = /^start:|:unsent$/
+export const OF_FACTORY = /^(?:factory(?:-chat)?|attempt):/
 
 function newest(map: Data): Data {
   const entries = Object.entries(map)
@@ -39,6 +41,9 @@ export const VALID: Record<Slice, (v: unknown) => boolean> = {
   composerDrafts: v => typeof v === 'string' && v.trim() !== '',
 }
 const SLICES = Object.keys(VALID) as Slice[]
+const JUST_WRITTEN_MS = 2000
+const ALONE_WITHIN_MS = 1000
+const soon = () => new Promise<void>(resolve => { setTimeout(resolve) })
 
 export function read(storage: DraftStorage, key: string): Stored {
   let saved: unknown = null
@@ -77,10 +82,11 @@ export type KeepDraftsOptions = {
   account: string | null | undefined
   delay?: number
   timers?: DraftTimers
+  locks?: TabLocks | null
   page?: DraftPage
 }
 
-export function keepDrafts({ store, storage, account, delay = 300, timers = TIMERS, page = globalThis }: KeepDraftsOptions): () => void {
+export function keepDrafts({ store, storage, account, delay = 300, timers = TIMERS, locks = null, page = globalThis }: KeepDraftsOptions): () => void {
   if (!storage || !account) return () => {}
   const key = PREFIX + account
   const saved = read(storage, key)
@@ -88,6 +94,7 @@ export function keepDrafts({ store, storage, account, delay = 300, timers = TIME
   store.update(Object.fromEntries(SLICES.map(slice => [slice, { ...saved[slice], ...current[slice] }])))
   const last = Object.fromEntries(SLICES.map(slice => [slice, store.getState()[slice] ?? {}])) as Record<Slice, Data>
   const dirty = Object.fromEntries(SLICES.map(slice => [slice, new Set<string>()])) as Record<Slice, Set<string>>
+  const written = new Map<string, { slice: Slice; id: string; at: number }>()
   let timer: unknown = null
   const flush = () => {
     if (timer !== null) timers.clear(timer)
@@ -104,8 +111,29 @@ export function keepDrafts({ store, storage, account, delay = 300, timers = TIME
       stored[slice] = newest(next)
     }
     if (!write(storage, key, stored)) return false
-    for (const slice of changed) dirty[slice].clear()
+    for (const slice of changed) {
+      for (const id of dirty[slice]) written.set(`${slice}\n${id}`, { slice, id, at: Date.now() })
+      dirty[slice].clear()
+    }
     return true
+  }
+  const flushAlone = () => {
+    timer = null
+    if (!locks) return void flush()
+    void locks.request(ONE_WRITER, { signal: AbortSignal.timeout(ALONE_WITHIN_MS) }, async () => {
+      await soon()
+      flush()
+      await soon()
+    }).catch(flush)
+  }
+  const onWritten = (event: Event) => {
+    if ((event as StorageEvent).key !== key) return
+    const stored = read(storage, key)
+    for (const [name, { slice, id, at }] of written) {
+      if (Date.now() - at > JUST_WRITTEN_MS) written.delete(name)
+      else if (VALID[slice](last[slice][id]) && stored[slice]?.[id] === undefined) dirty[slice].add(id)
+    }
+    if (timer === null && SLICES.some(slice => dirty[slice].size)) timer = timers.set(flushAlone, delay)
   }
   const unsubscribe = store.subscribe(() => {
     const now = store.getState()
@@ -123,18 +151,20 @@ export function keepDrafts({ store, storage, account, delay = 300, timers = TIME
       last[slice] = after
     }
     if (!any || timer !== null) return
-    timer = timers.set(flush, delay)
+    timer = timers.set(flushAlone, delay)
     if (!SLICES.some(slice => dirty[slice].size)) timer = null
   })
   const onHidden = () => { if (page.document?.visibilityState !== 'visible') flush() }
   page.addEventListener?.('pagehide', flush)
   page.addEventListener?.('visibilitychange', onHidden)
+  page.addEventListener?.('storage', onWritten)
   const end = () => {
     if (timer !== null) timers.clear(timer)
     timer = null
     unsubscribe()
     page.removeEventListener?.('pagehide', flush)
     page.removeEventListener?.('visibilitychange', onHidden)
+    page.removeEventListener?.('storage', onWritten)
     keepers.delete(end)
     flushers.delete(flush)
   }

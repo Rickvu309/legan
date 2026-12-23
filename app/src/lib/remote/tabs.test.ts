@@ -446,3 +446,34 @@ test('a tab that is on its way to the sign-in page stays covered, whatever anoth
   await browser.clock.run(3000)
   assert.equal(b.path, '/login')
 })
+
+test('a Task tab counts a Factory draft from before the split only while it is still there', async () => {
+  for (const taken of [false, true]) {
+    const browser = new Browser()
+    browser.tags = { 'legan-places': 'factory=https://factory.legan.test task=https://legan.test' }
+    browser.storage.set('legan.drafts.acct_1', JSON.stringify({ composerDrafts: { 'factory:comment:x': 'typed before the split' } }))
+    const page = await browser.open()
+    await browser.clock.run(3000)
+    assert.ok(page.shows('typed before the split'))
+    if (taken) browser.storage.delete('legan.drafts.acct_1')
+    void page.logOut()
+    await browser.clock.run(1500)
+    if (taken) {
+      assert.equal(page.path, '/logout')
+      continue
+    }
+    assert.deepEqual([page.leaving?.state, page.leaving?.left.map(item => item.id)], ['asking', ['factory:comment:x']])
+    page.lose()
+    await browser.clock.run(1500)
+    assert.deepEqual([page.path, browser.left()], ['/logout', DEVICE])
+  }
+})
+
+test('a signed-in start deletes the workspace copies of everyone else, and keeps its own', async () => {
+  const browser = new Browser()
+  for (const key of ['acct_2', 'acct_3']) browser.copies.set(key, { seq: 1, records: [] })
+  const page = await browser.open()
+  await browser.clock.run(3000)
+  assert.ok(page.started)
+  assert.deepEqual([...browser.copies.keys()].sort(), ['\u0000last', 'acct_1'])
+})
