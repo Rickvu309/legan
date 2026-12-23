@@ -108,7 +108,7 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
   const end = async () => {
     const left = counts.untested
     const sure = await confirmDialog({
-      title: `End ${run.key}?`, confirm: 'End run',
+      title: `End ${run.title}?`, confirm: 'End run',
       body: <><p>{countsText(counts)}.</p><p>{left ? `${left === 1 ? '1 test case has' : `${left} test cases have`} no result and will stay untested. ` : ''}Results can’t change after a run ends. You can reopen it from its menu.</p></>,
     })
     if (sure) editRecord('testRuns', run.id, { completedAt: new Date().toISOString(), completedBy: getState().session.me })
