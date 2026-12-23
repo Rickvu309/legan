@@ -8,7 +8,7 @@ import { RoadmapControls } from './RoadmapControls.tsx'
 import { RoadmapHead, RoadmapRow, type Side } from './RoadmapRow.tsx'
 import { isLate, layRows, phaseOf, ROW, type Road, type RoadItem } from './roadmapRows.ts'
 import { BAR_INSET, dayNumber, isDated, monthsIn, scaleOf, spanOf, ticksIn } from './roadmapScale.ts'
-import type { OrdersViewProps } from './viewProps.ts'
+import type { OrdersViewProps } from './view.ts'
 
 const NAMES = 298
 const HEAD = 64

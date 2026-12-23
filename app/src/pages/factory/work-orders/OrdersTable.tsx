@@ -14,7 +14,7 @@ import { OrdersNothing } from './OrdersNothing.tsx'
 import { OrdersPhaseEdit } from './OrdersPhaseEdit.tsx'
 import { OrdersSelection } from './OrdersSelection.tsx'
 import type { OrderRow } from './row.ts'
-import type { OrdersViewProps } from './viewProps.ts'
+import type { OrdersViewProps } from './view.ts'
 import './orders-table.css'
 
 const GROUP_STAGE = { 'Needs you': 'needs_input', Working: 'queued', Ready: 'ready', Draft: 'draft', Delivered: 'delivered', Canceled: 'canceled' } as const satisfies Record<StageGroup, string>

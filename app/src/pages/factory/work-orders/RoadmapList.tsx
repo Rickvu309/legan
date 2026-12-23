@@ -6,7 +6,7 @@ import type { OrderGroup } from './arrange.ts'
 import { BlockedTag } from './BoardOrderCard.tsx'
 import { useCards } from './dragCards.ts'
 import { isLate } from './roadmapRows.ts'
-import type { OrdersViewProps } from './viewProps.ts'
+import type { OrdersViewProps } from './view.ts'
 
 const SCROLL = { x: '.wor-list', y: '.wor-list' }
 

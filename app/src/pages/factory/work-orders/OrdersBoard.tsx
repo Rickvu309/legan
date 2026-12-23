@@ -6,7 +6,7 @@ import { BoardGlyph } from './BoardGlyph.tsx'
 import { BoardLane, ScrollY } from './BoardLane.tsx'
 import { useCards } from './dragCards.ts'
 import { OrdersNothing } from './OrdersNothing.tsx'
-import type { OrdersViewProps } from './viewProps.ts'
+import type { OrdersViewProps } from './view.ts'
 import './orders-board.css'
 
 const ScrollX = '.board'

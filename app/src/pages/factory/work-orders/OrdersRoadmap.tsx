@@ -6,7 +6,7 @@ import { OrdersNothing } from './OrdersNothing.tsx'
 import { RoadmapList } from './RoadmapList.tsx'
 import { RoadmapTimeline } from './RoadmapTimeline.tsx'
 import { phaseGroups } from './roadmapRows.ts'
-import type { OrdersViewProps } from './viewProps.ts'
+import type { OrdersViewProps } from './view.ts'
 import './orders-board.css'
 import './orders-roadmap.css'
 

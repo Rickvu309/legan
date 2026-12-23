@@ -1,6 +1,8 @@
 import { useMemo } from 'react'
 import type { KeptViews, WorkOrdersView } from '../../../../../shared/index.ts'
 import { getState, uid, update, useStore } from '../../../lib/store.ts'
+import type { Arranged, OrderFacts, OrderGroup } from './arrange.ts'
+import type { OrderRow } from './row.ts'
 
 export const DEFAULT_VIEW: WorkOrdersView = {
   show: 'table', group: 'phase', sort: 'manual', direction: 'asc', children: true,
@@ -51,3 +53,16 @@ export function useOrdersView(project: string) {
 }
 
 export type OrdersView = ReturnType<typeof useOrdersView>
+
+export type OrdersViewProps = {
+  project: string
+  rows: readonly OrderRow[]
+  arranged: Arranged
+  facts: OrderFacts
+  view: WorkOrdersView
+  set: (change: Partial<WorkOrdersView>) => void
+  openId: string | null
+  onOpen: (key: string) => void
+  onAdd: (group: OrderGroup) => void
+  onClear: () => void
+}

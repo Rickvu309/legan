@@ -7,7 +7,7 @@ import { useDrag, type DragSource } from './drag.ts'
 import { move, neighborOf, reorder, step, verdictOf, type Mover } from './dragMoves.ts'
 import type { MenuItem } from './menus.tsx'
 import type { OrderRow } from './row.ts'
-import type { OrdersViewProps } from './viewProps.ts'
+import type { OrdersViewProps } from './view.ts'
 
 const OPENERS = ':is(.board-card-open, .wob-road-open)'
 
