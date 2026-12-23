@@ -56,16 +56,16 @@ export function Inbox({ project: { id: project }, open }: ListProps) {
 
   const columns = useMemo((): RecordTableColumn<Item>[] => [
     { key: 'title', label: 'Feedback', sortable: true, minWidth: 180, render: item => <CellText trail={<span className="type-id">{item.key}</span>}>{item.title}</CellText> },
-    { key: 'from', label: 'From', sortable: true, width: 200, foldBelow: 560, render: item => <CellText>{item.from}</CellText> },
-    { key: 'source', label: 'Source', sortable: true, width: 110, foldBelow: 900, render: item => <CellText>{item.source}</CellText> },
-    { key: 'type', label: 'Type', sortable: true, width: 104, foldBelow: 700, render: item => <TypeTag type={item.type} />, menu: item => ({ label: 'Type', items: typeItems(item.type, type => setItem(item, { type }, `${item.key}: type changed`)) }) },
+    { key: 'from', label: 'From', sortable: true, width: 170, foldBelow: 560, render: item => <CellText>{item.from}</CellText> },
+    { key: 'source', label: 'Source', sortable: true, width: 100, foldBelow: 1000, render: item => <CellText>{item.source}</CellText> },
+    { key: 'type', label: 'Type', sortable: true, width: 100, foldBelow: 900, render: item => <TypeTag type={item.type} />, menu: item => ({ label: 'Type', items: typeItems(item.type, type => setItem(item, { type }, `${item.key}: type changed`)) }) },
     { key: 'status', label: 'Status', width: 130, foldBelow: 800, render: item => <PlaceTag place={item.place} /> },
     {
-      key: 'theme', label: 'Theme', sortable: true, width: 220, foldBelow: 640, render: item => item.of ? <CellText>{item.of.title}</CellText> : <span className="fb-add">Add to a theme</span>,
+      key: 'theme', label: 'Theme', sortable: true, width: 200, foldBelow: 640, render: item => item.of ? <CellText>{item.of.title}</CellText> : <span className="fb-add">Add to a theme</span>,
       menu: item => ({ label: 'Theme', search: true, placeholder: 'Find or name a theme…', items: themeItems({ project, themes: records, items: () => currentItems([item.id]) }) }),
     },
-    { key: 'labels', label: 'Labels', width: 160, foldBelow: 1040, render: item => <span className="fb-cell-labels">{item.labels.map(id => <LabelChip key={id} id={id} />)}</span> },
-    { key: 'received', label: 'Received', sortable: true, width: 96, foldBelow: 480, align: 'right', render: item => <span className="fb-date">{dayText(item.receivedAt)}</span> },
+    { key: 'labels', label: 'Labels', width: 150, foldBelow: 1140, render: item => <span className="fb-cell-labels">{item.labels.map(id => <LabelChip key={id} id={id} />)}</span> },
+    { key: 'received', label: 'Received', sortable: true, width: 104, foldBelow: 480, align: 'right', render: item => <span className="fb-date">{dayText(item.receivedAt)}</span> },
   ], [project, records])
 
   const facet = (id: string, label: string): FilterPanelChecks => checksFor(id, label, items, view, ITEM_FACETS, names[id]!, set)
@@ -84,7 +84,7 @@ export function Inbox({ project: { id: project }, open }: ListProps) {
         { separator: true },
         { id: 'delete', label: 'Delete', icon: 'trash', danger: true, onSelect: () => { deleteItems([current]); navigate(listPath('feedback', project)) } },
       ]} />}>
-      <ListTools what="feedback" search={search} onSearch={setSearch} filtering={filtering} filter={filter} add={<Button kind="primary" size="sm" icon="plus" onClick={add}>Add feedback</Button>} />
+      <ListTools project={project} list="inbox" what="feedback" search={search} onSearch={setSearch} filtering={filtering} filter={filter} add={<Button kind="primary" size="sm" icon="plus" onClick={add}>Add feedback</Button>} />
       {items.length ? (
         <RecordTable fill className="fb-table" label="Feedback" columns={columns} rows={rows} groups={groups} rowKey="id" openId={current?.id ?? null}
           layout={view.columns} onLayoutChange={next => set({ columns: next })} sort={{ key: view.sort, dir: view.direction }} onSort={({ key, dir }) => set({ sort: key, direction: dir })}

@@ -1,5 +1,5 @@
 import type { Feedback, FeedbackStatus, FeedbackTheme, FeedbackType, FeedbackView, PriorityId } from '../../../../../shared/index.ts'
-import type { Tone } from '../../../design-system/components/data-display/Tag/Tag.tsx'
+import type { Tone } from '../../../design-system/index.ts'
 import { quoteOf } from './words.ts'
 
 export type Place = 'new' | 'themed' | 'planned' | 'done' | 'dismissed'
@@ -7,7 +7,7 @@ export type Place = 'new' | 'themed' | 'planned' | 'done' | 'dismissed'
 export const PLACES: readonly Place[] = ['new', 'themed', 'planned', 'done', 'dismissed']
 
 export const PLACE: Record<Place, { words: string; tone: Tone; icon: string }> = {
-  new: { words: 'New', tone: 'warning', icon: 'inbox' },
+  new: { words: 'New', tone: 'warning', icon: 'facFeedback' },
   themed: { words: 'In a theme', tone: 'neutral', icon: 'views' },
   planned: { words: 'Planned', tone: 'info', icon: 'calendar' },
   done: { words: 'Done', tone: 'success', icon: 'checkCircle' },

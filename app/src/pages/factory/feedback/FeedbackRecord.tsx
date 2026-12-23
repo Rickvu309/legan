@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { IssueFile } from '../../../../../shared/index.ts'
-import { ActivityItem, Avatar, Button, IconButton, Input, Kbd, PropertyList, Tooltip } from '../../../design-system/index.ts'
+import { ActivityItem, Avatar, Button, IconButton, Input, PropertyList, Tooltip } from '../../../design-system/index.ts'
 import { FileRow, openFilePreview } from '../../../lib/files/FileView.tsx'
 import { ACCEPT } from '../../../lib/files/files.ts'
 import { useTime } from '../../../lib/presentation.ts'
@@ -35,8 +35,8 @@ export function FeedbackRecord({ item: saved, themes, sources, onTheme, onDismis
         <SaveProblem edits={edits} recordKey={item.key} />
         {place === 'new' && (
           <div className="fb-next">
-            <Button ref={themeButton} kind="primary" size="sm" aria-haspopup="menu" onClick={() => onTheme(themeButton.current!)}>Add to a theme <Kbd>T</Kbd></Button>
-            <Button size="sm" onClick={onDismiss}>Dismiss <Kbd>D</Kbd></Button>
+            <Tooltip label="Add to a theme" keys="T"><Button ref={themeButton} kind="primary" size="sm" aria-haspopup="menu" aria-keyshortcuts="T" onClick={() => onTheme(themeButton.current!)}>Add to a theme</Button></Tooltip>
+            <Tooltip label="Dismiss" keys="D"><Button size="sm" aria-keyshortcuts="D" onClick={onDismiss}>Dismiss</Button></Tooltip>
           </div>
         )}
         <Words item={item} />
@@ -148,7 +148,7 @@ function Activity({ item }: { item: Item }) {
   const events = useMemo((): RecordEvent[] => {
     const came = `came in${source && ` by ${source.toLowerCase()}`}`
     return [
-      { id: 'received', at: receivedAt, node: <ActivityItem icon="inbox" action={from ? `Feedback from ${from} ${came}` : `Feedback ${came}`} time={time(whenText(receivedAt))} /> },
+      { id: 'received', at: receivedAt, node: <ActivityItem icon="facFeedback" action={from ? `Feedback from ${from} ${came}` : `Feedback ${came}`} time={time(whenText(receivedAt))} /> },
       ...(createdAt.slice(0, 16) !== receivedAt.slice(0, 16) ? [{ id: 'added', at: createdAt, node: <ActivityItem icon="plus" action="Added to Legan" time={time(whenText(createdAt))} /> }] : []),
     ]
   }, [receivedAt, createdAt, from, source, time])

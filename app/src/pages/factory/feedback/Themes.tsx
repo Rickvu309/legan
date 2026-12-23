@@ -99,7 +99,7 @@ export function Themes({ project: { id: project }, open }: ListProps) {
   return (
     <Sheet id="feedback" label={current ? `${current.key} ${current.title}` : ''} onClose={() => navigate(listPath('theme', project))} head={current && <span className="type-id">{current.key}</span>}
       record={current && <ThemeRecord key={current.id} theme={current} />} actions={current && <SheetActions kind="theme" recordKey={current.key} around={around} what="theme" menu={actionsOf(current)} />}>
-      <ListTools what="themes" search={search} onSearch={setSearch} filtering={filtering} filter={filter} add={<Button kind="primary" size="sm" icon="plus" onClick={add}>New theme</Button>} />
+      <ListTools project={project} list="themes" what="themes" search={search} onSearch={setSearch} filtering={filtering} filter={filter} add={<Button kind="primary" size="sm" icon="plus" onClick={add}>New theme</Button>} />
       {themes.length ? (
         <RecordTable fill className="fb-table" label="Themes" columns={columns} rows={rows} groups={groups} rowKey="id" openId={current?.id ?? null}
           layout={view.columns} onLayoutChange={next => set({ columns: next })} sort={{ key: view.sort, dir: view.direction }} onSort={({ key, dir }) => set({ sort: key, direction: dir })}

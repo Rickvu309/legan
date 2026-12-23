@@ -10,4 +10,4 @@
 .fac-message-name { overflow: hidden; font-weight: var(--weight-medium); color: var(--heading); text-overflow: ellipsis; white-space: nowrap; }
 .fac-message-time { flex: none; font: var(--type-caption); color: var(--caption); }
 .fac-message-text { margin: var(--space-1) 0 0; color: var(--body); white-space: pre-wrap; overflow-wrap: anywhere; text-wrap: pretty; }
-.fac-thread-card { margin-block: var(--space-2); padding: var(--space-3) var(--space-4); border-radius: var(--r-card); background: var(--raised); box-shadow: 0 0 0 1px var(--separator), var(--shadow-control); }
+.fac-thread-card { position: relative; z-index: 1; margin-block: var(--space-2); padding: var(--space-3) var(--space-4); border-radius: var(--r-card); background: var(--raised); box-shadow: 0 0 0 1px var(--separator), var(--shadow-control); }

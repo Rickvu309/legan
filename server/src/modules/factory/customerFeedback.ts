@@ -35,32 +35,32 @@ export function createCustomerFeedback({ platform, records, requireAccount, stor
   const inProject = createInProject(store)
   const now = () => platform.clock.now().toISOString()
 
-  const add = async (tx: Tx, accountId: AccountId, project: string, theme: string | null, item: Said): Promise<Feedback> =>
+  const add = async (tx: Tx, accountId: AccountId, project: string, themeId: string | null, item: Said): Promise<Feedback> =>
     (await store.create(tx, accountId, 'feedback', {
       project, title: item.title, body: blocksOfWords(item.text ?? ''), type: item.type ?? 'other', status: 'new', source: item.source ?? '', from: item.from ?? '',
-      receivedAt: item.receivedAt ?? now(), theme, quote: null, labels: item.labels ?? [], files: item.files ?? [], requirements: [], workOrders: [],
+      receivedAt: item.receivedAt ?? now(), theme: themeId, quote: null, labels: item.labels ?? [], files: item.files ?? [], requirements: [], workOrders: [],
     })).data as Feedback
 
   return {
     routes(app) {
       app.post('/factory/feedback', async c => {
         const accountId = await requireAccount(c)
-        const { requestId: request, project, theme, ...item } = one.parse(await c.req.json())
+        const { requestId: request, project, theme: themeId, ...item } = one.parse(await c.req.json())
         const feedback = await store.once(accountId, `feedback:${request}`, async tx => {
-          await inProject(tx, accountId, 'feedbackThemes', project, [theme], 'The theme')
-          return add(tx, accountId, project, theme ?? null, item)
+          await inProject(tx, accountId, 'feedbackThemes', project, [themeId], 'The theme')
+          return add(tx, accountId, project, themeId ?? null, item)
         })
         return c.json({ feedback })
       })
 
       app.post('/factory/feedback/many', async c => {
         const accountId = await requireAccount(c)
-        const { requestId: request, project, theme, items } = many.parse(await c.req.json())
+        const { requestId: request, project, theme: themeId, items } = many.parse(await c.req.json())
         const feedback = await store.once(accountId, `feedback-many:${request}`, async tx => {
-          await inProject(tx, accountId, 'feedbackThemes', project, [theme], 'The theme')
+          await inProject(tx, accountId, 'feedbackThemes', project, [themeId], 'The theme')
           const made: Pick<Feedback, 'id' | 'key'>[] = []
           for (const item of items) {
-            const { id, key } = await add(tx, accountId, project, theme ?? null, item)
+            const { id, key } = await add(tx, accountId, project, themeId ?? null, item)
             made.push({ id, key })
           }
           return made
@@ -110,9 +110,9 @@ export function createCustomerFeedback({ platform, records, requireAccount, stor
     },
   }
 
-  async function membersOf(tx: Tx, accountId: AccountId, theme: string): Promise<Feedback[]> {
+  async function membersOf(tx: Tx, accountId: AccountId, themeId: string): Promise<Feedback[]> {
     const all = await records.list(accountId, 'feedback', { tx })
-    return all.flatMap(({ data, deleted }) => (data && !deleted ? [data as Feedback] : [])).filter(item => item.theme === theme && item.status !== 'dismissed' && !item.archivedAt)
+    return all.flatMap(({ data, deleted }) => (data && !deleted ? [data as Feedback] : [])).filter(item => item.theme === themeId && item.status !== 'dismissed' && !item.archivedAt)
       .toSorted((a, b) => b.receivedAt.localeCompare(a.receivedAt))
   }
 }

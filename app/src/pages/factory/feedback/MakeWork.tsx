@@ -68,7 +68,7 @@ export function openMakeWork({ project, from, title, make, quotes }: MakeWork): 
       await Promise.all([recordSaved(from.kind === 'theme' ? 'feedbackThemes' : 'feedback', from.id), ...quotes.map(one => recordSaved('feedback', one.id))])
       const made = await factoryApi().workFromFeedback({ requestId, project, from: { kind: from.kind, id: from.id }, make, title: words })
       await arrived(make === 'requirement' ? 'requirements' : 'workOrders', made.id)
-      toast(`${made.key} drafted`, { action: 'Open', onAction: () => navigate(recordPath(make, made.key)) })
+      toast(`${made.key} drafted`, { action: 'Open', onAction: () => navigate(recordPath(make, made.key)), replaceKey: 'feedback' })
     }}>
       {quotes.length > 0 && (
         <div>

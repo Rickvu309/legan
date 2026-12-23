@@ -52,8 +52,8 @@ test('a theme makes a work order with the customers’ words as quotes, linked, 
   await feedback(t, an, 1, { theme: made.id, text: 'I missed it.\nTwice.', receivedAt: '2027-01-02T00:00:00.000Z' })
   const picked = await feedback(t, an, 2, { theme: made.id, text: 'Long story. Remind me first.', receivedAt: '2027-01-03T00:00:00.000Z' })
   await t.sync(an, { mutationId: 'q', collection: 'feedback', id: picked.id, op: 'patch', data: { quote: 'Remind me first.' } })
-  const false_ = await feedback(t, an, 3, { theme: made.id, text: 'Real words.', receivedAt: '2027-01-01T00:00:00.000Z' })
-  await t.sync(an, { mutationId: 'q3', collection: 'feedback', id: false_.id, op: 'patch', data: { quote: 'Words nobody said.' } })
+  const unsaid = await feedback(t, an, 3, { theme: made.id, text: 'Real words.', receivedAt: '2027-01-01T00:00:00.000Z' })
+  await t.sync(an, { mutationId: 'q3', collection: 'feedback', id: unsaid.id, op: 'patch', data: { quote: 'Words nobody said.' } })
   const input = { requestId: 'w1', project: 'portal', from: { kind: 'theme', id: made.id }, make: 'workOrder', title: 'Remind clients first' }
   const { workOrder } = (await t.call<{ workOrder: WorkOrder }>(an, 'POST', '/factory/feedback/work', input)).body
   assert.deepEqual([workOrder.key, workOrder.stage, workOrder.type, workOrder.pins], ['WO-1', 'draft', 'fix', null])

@@ -75,14 +75,14 @@ function AddFeedback({ project, first, close }: { project: string; first: Mode; 
         const made = await factoryApi().createFeedback({ requestId: requestFor(input), ...input })
         await arrived('feedback', made.id)
         setWords('')
-        toast(`${made.key} added`, { action: 'Open', onAction: () => navigate(recordPath('feedback', made.key)) })
+        toast(`${made.key} added`, { action: 'Open', onAction: () => navigate(recordPath('feedback', made.key)), replaceKey: 'feedback' })
       } else {
         const input = { project, items: good.map(({ item: { receivedAt, ...item } }) => ({ ...item, ...(receivedAt && { receivedAt }) })) }
         const made = await factoryApi().addManyFeedback({ requestId: requestFor(input), ...input })
         const last = made.at(-1)
         if (last) await arrived('feedback', last.id)
         setPasted('')
-        toast(`${counted(made.length, 'piece', 'pieces')} of feedback added`)
+        toast(`${counted(made.length, 'piece', 'pieces')} of feedback added`, { replaceKey: 'feedback' })
       }
       close()
     } catch (error) {
