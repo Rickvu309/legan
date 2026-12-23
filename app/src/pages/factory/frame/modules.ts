@@ -4,6 +4,7 @@ import { openNewBlueprint } from '../blueprints/NewBlueprint.tsx'
 import { BlueprintsAside } from '../blueprints/BlueprintsAside.tsx'
 import { Blueprints } from '../blueprints/Blueprints.tsx'
 import { Home } from '../home/Home.tsx'
+import type { RecordKind } from '../kit/kinds.ts'
 import { openNewRequirement } from '../requirements/NewRequirement.tsx'
 import { Requirements } from '../requirements/Requirements.tsx'
 import { RequirementsAside } from '../requirements/RequirementsAside.tsx'
@@ -13,13 +14,15 @@ import { WorkOrders } from '../work-orders/WorkOrders.tsx'
 import type { ModuleId } from './paths.ts'
 import './icons.ts'
 
+export type ModulePageProps = { project: Project; section: string | null; kind: RecordKind | null; record: string | null }
+
 export type FactoryModule = {
   id: ModuleId
   label: string
   icon: string
   key: string
   group: 'start' | 'work' | 'setup'
-  Page: ComponentType<{ project: Project; section: string | null }>
+  Page: ComponentType<ModulePageProps>
   Aside?: ComponentType<{ project: Project; current: string | null }>
   useCount?: (project: string) => number
   countLabel?: string
