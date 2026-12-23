@@ -1,0 +1,62 @@
+sign-in
+move off
+note The move goes on, work goes on at the new address, then the move goes back
+go /issues
+drawn
+click button New issue
+find dialog New issue
+fill textbox Issue title = Order paper cups
+click button Create issue
+find-no dialog New issue
+click button Order paper cups
+url /issue/
+drawn
+copy-link
+move on
+reload
+url {new}/login
+mail-later
+sign-in-here
+url {new}{path}
+drawn
+fill textbox Title = Order more paper cups
+press Enter
+server issues has Order more paper cups
+fill textbox Leave a comment… = Ask about the large size
+unsent new has Ask about the large size
+move off
+address old
+open {link}
+url {old}{path}
+drawn
+value textbox Title = Order more paper cups
+value textbox Leave a comment… = Ask about the large size
+unsent new has no Ask about the large size
+shot moved-back
+fill textbox Title = Order the last paper cups
+press Enter
+server issues has Order the last paper cups
+note The move goes on again, and the text comes along once more, late this time and without a reload
+move on
+still-open
+kept-page held
+tab B
+open {link}
+url {new}{path}
+drawn
+value textbox Leave a comment… = 
+kept-page answers
+value textbox Title = Order the last paper cups
+value textbox Leave a comment… = Ask about the large size
+still-open
+unsent old has no Ask about the large size
+note Logging out in a tab left open at the old address ends both sign-ins
+tab A
+still-open
+click button ~Workspace menu
+click menuitem ~Log out
+find alertdialog ~yet
+click button ~Log out and lose
+url {new}/login
+signed-out old
+signed-out new

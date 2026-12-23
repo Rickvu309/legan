@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 
 const calls = process.env.ACCEPTANCE_AGENT_CALLS
 const realClaude = process.env.ACCEPTANCE_REAL_CLAUDE || ''
@@ -122,6 +122,18 @@ function standIn(marker, prompt) {
       write('w1', 'result.md', `# Result\n\nFinished after ${ticks} steps.\n`)
       finish(`Finished after ${ticks} steps.`)
     }, 1000)
+    return
+  }
+  if (marker === 'until-told') {
+    const told = join(dirname(calls), 'agent-finish')
+    say('Working until told to finish.')
+    const timer = setInterval(() => {
+      if (!existsSync(told)) return
+      clearInterval(timer)
+      rmSync(told, { force: true })
+      write('u1', 'result.md', '# Result\n\nFinished when told.\n')
+      finish('Finished when told.')
+    }, 100)
     return
   }
   if (marker === 'stream') {

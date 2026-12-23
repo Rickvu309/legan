@@ -1,0 +1,79 @@
+sign-in
+move off
+note A tab at the old address holds a change and document text that Legan has not saved, because its network is down
+go /issues
+drawn
+click button New issue
+find dialog New issue
+fill textbox Issue title = Clean the grinder
+click button Create issue
+find-no dialog New issue
+click button Clean the grinder
+url /issue/
+drawn
+copy-link
+tab B
+go /document/new
+drawn
+fill textbox Title = Opening checklist
+press Enter
+type Turn on the lights.
+server documents has Turn on the lights.
+offline
+press Enter
+type Warm up the grinder.
+tab A
+unsent old has Warm up the grinder.
+offline
+fill textbox Title = Clean both grinders
+press Enter
+unsent old has Clean both grinders
+note The new address starts while both tabs are open, and leaves that work to them
+move on
+tab C
+address new
+open /login
+mail-later
+sign-in-here
+go /documents
+drawn
+click link Opening checklist
+url /document/
+drawn
+see Turn on the lights.
+see-no Warm up the grinder.
+unsent old has Warm up the grinder.
+unsent old has Clean both grinders
+note Back on the network, each tab sends its own work, once
+tab B
+still-open
+online
+server documents has Warm up the grinder.
+unsent old has no Warm up the grinder.
+tab A
+still-open
+online
+server issues has once Clean both grinders
+unsent old has no Clean both grinders
+tab C
+reload
+drawn
+see-once Warm up the grinder.
+note Text in a tab that is closed before it was saved comes along at the next start
+tab B
+still-open
+server-down
+press Enter
+type Fill the water tank.
+tab C
+unsent old has Fill the water tank.
+close-tab A
+close-tab B
+server-up
+server documents has no Fill the water tank.
+reload
+drawn
+see-once Fill the water tank.
+server documents has Fill the water tank.
+unsent old has no Fill the water tank.
+shot document-with-all-lines
