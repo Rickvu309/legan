@@ -1,0 +1,128 @@
+sign-in
+feature factory on
+note a new project's Factory opens on Home, and C makes a requirement there
+go /projects
+drawn
+click button New project
+fill textbox Project name = Stock room
+click button Create project
+url /project/
+drawn
+click tab Factory
+url /factory/
+drawn
+see What’s next for
+find button Draft the first requirements
+shot a-home-new
+press c
+find dialog New requirement
+fill textbox Requirement title = Show what to reorder
+fill textbox Add a criterion = Items at their threshold are listed
+click button Create requirement
+find-no dialog New requirement
+server requirements has "key":"REQ-1"
+find region From requirement to pull request
+shot a-home-one-requirement
+note documents: a file and a new document belong to the project and are there after a reload
+in complementary Factory: click link Documents
+url /documents
+drawn
+see No documents yet
+upload ci/verify/fixtures/import.csv to Upload files
+see import.csv
+server projects has import.csv
+press c
+url /documents/new
+fill textbox Title = Kiểm kê cuối ngày
+url /documents/doc-
+server documents has Kiểm kê cuối ngày
+reload
+drawn
+value textbox Title = Kiểm kê cuối ngày
+find toolbar Formatting
+shot b-document
+note settings: a phase is saved by the server under the name the person gave it
+click button Documents, back to the main menu
+in complementary Factory: click link Settings
+url /settings
+drawn
+click button Add phase
+type First count
+press Enter
+server factoryPhases has "name":"First count"
+reload
+drawn
+find button First count, rename
+see First count is the current phase.
+shot c-settings
+note tests: a case checks a criterion, and a failed result shows up on Home
+in complementary Factory: click link Tests
+url /tests
+drawn
+press c
+find dialog New test case
+fill textbox Test case title = An item at its threshold is listed
+click button Requirement
+click menuitemradio ~Show what to reorder
+fill textbox Add a step = Open the stock list
+click button Create test case
+find-no dialog New test case
+server testCases has "key":"TC-1"
+click link Test runs
+url /tests/runs
+drawn
+press c
+find dialog New test run
+fill textbox Test run title = Before the first count
+click checkbox ~An item at its threshold is listed
+click button ~Create test run
+url /test-run/TR-1
+drawn
+click button ~Start testing
+in group Result: click button ~Failed
+fill textbox What happened? = The coffee cups are missing
+click button Save as failed
+server testResults has "status":"failed"
+shot d-failed
+note feedback: what a customer said becomes a theme
+go /test-run/TR-1
+drawn
+click button Tests, back to the main menu
+in complementary Factory: click link Home
+drawn
+see Look at 1 failed test
+shot e-home-failed
+in complementary Factory: click link ~Feedback
+url /feedback
+drawn
+press c
+find dialog New feedback
+fill textbox What did they say? = I only see that the cups ran out when a customer asks for one.
+fill textbox From = lan@quan.example
+click button Create feedback
+server feedback has "key":"FB-1"
+click link Themes
+url /feedback/themes
+drawn
+press c
+find dialog New theme
+fill textbox What do people keep asking for? = Know before it runs out
+click button Create theme
+url /theme/THM-1
+drawn
+server feedbackThemes has "key":"THM-1"
+shot f-theme
+note finding: a key typed without its dash opens the record from anywhere
+press Mod+k
+type req1
+see REQ-1
+press Enter
+url /requirement/REQ-1
+drawn
+note a phone: the page fills the screen, and the main menu is one step back in the drawer
+width 390
+go /factory
+url /factory/
+drawn
+see What’s next for
+shot g-home-phone
