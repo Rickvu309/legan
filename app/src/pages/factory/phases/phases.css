@@ -1,0 +1,14 @@
+.ph-name-field.input { background: none; box-shadow: none; font-size: var(--text-sm); font-weight: var(--weight-medium); text-overflow: ellipsis; }
+.ph-name-field.input:hover { box-shadow: inset 0 0 0 1px var(--field); }
+.ph-name-field.input:focus { box-shadow: inset 0 0 0 1px var(--accent); }
+.ph-name-field.input[aria-invalid=true] { box-shadow: inset 0 0 0 1px var(--error); }
+.ph-days { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-1); font-size: var(--text-xs); color: var(--muted); }
+.ph-day.btn { font-weight: var(--weight-normal); font-variant-numeric: tabular-nums; color: var(--body); }
+.ph-day.btn:is(:hover, [aria-expanded=true]) { box-shadow: inset 0 0 0 1px var(--field); }
+.ph-day.btn[data-empty] { color: var(--caption); }
+.ph-day.btn[data-invalid] { box-shadow: inset 0 0 0 1px var(--error); }
+.ph-length { margin-inline-start: var(--space-2); white-space: nowrap; }
+.ph-note, .ph-problem { margin: var(--space-0-5) var(--space-2) 0; font-size: var(--text-xs); line-height: 16px; color: var(--muted); text-wrap: pretty; overflow-wrap: anywhere; }
+.ph-problem { color: var(--error-text); }
+:is(.ph-note, .ph-problem):empty { display: none; }
+.ph-pop { padding: var(--space-2); }

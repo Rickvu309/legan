@@ -21,11 +21,7 @@ const scene = (next: Scene, path = '/work-order/WO-1') => page(path, { setup: ()
 const phone = (story: string): Story => inFrame(`pages-attempts--${story}`, 320, 'Attempts on a phone')
 const attempts = () => getState().workAttempts!
 const card = async (canvas: HTMLElement, n: number) => within(await within(canvas).findByRole('article', { name: `Attempt ${n}` }))
-const side = (canvas: HTMLElement) => waitFor(() => {
-  const place = canvas.querySelector<HTMLElement>('.iss-page:not([data-inline]) .iss-side, .iss-page[data-inline] .iss-tools')
-  if (!place) throw new Error('The page has no place for its next step yet.')
-  return within(place)
-})
+const side = async (canvas: HTMLElement) => within(await within(canvas).findByRole('region', { name: 'Next step' }))
 
 const asked = 'Some clients have no time zone. Should I use Asia/Ho_Chi_Minh for them, or skip them?'
 const summary = 'Added an hourly job that emails a client three days before an invoice is due. Reminders are claimed in a new table, so a second run sends nothing.'

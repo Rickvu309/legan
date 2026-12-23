@@ -63,7 +63,7 @@ test('each witness is a Pages story, and a template witness is one the cli lane 
       assert.ok(cliStories.includes(witness.split('--')[0].replace('pages-feature-', "'")), selector + ' witness ' + witness + ' is not a template the cli lane creates')
       continue
     }
-    assert.match(witness, /^pages--[a-z0-9-]+$/, selector)
+    assert.match(witness, /^pages(-[a-z0-9-]+)?--[a-z0-9-]+$/, selector)
     if (index) assert.equal(index[witness]?.title.split('/')[0], 'Pages', selector + ' witness ' + witness + ' is not a Pages story in storybook-static')
   }
 })
