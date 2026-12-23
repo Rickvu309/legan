@@ -367,7 +367,7 @@ jobs:
           retention-days: 7
 
   journeys:
-    name: journeys (${{ matrix.journey }})
+    name: journeys (${{ matrix.group }})
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'journeys')
     runs-on: ubuntu-24.04
@@ -377,7 +377,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        journey: ${{ fromJSON(needs.changes.outputs.lanes).journeys }}
+        group: ${{ fromJSON(needs.changes.outputs.lanes).journeys }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: ./.github/actions/setup-app
@@ -386,15 +386,15 @@ jobs:
           playwright-version: ${{ env.PLAYWRIGHT }}
           cache-scope: app-server
       - run: bun install --frozen-lockfile --cwd server
-      - run: node ci/run.mjs journeys --only "$JOURNEY"
+      - run: node ci/run.mjs journeys --only "$GROUP"
         env:
-          JOURNEY: ${{ matrix.journey }}
+          GROUP: ${{ matrix.group }}
       - if: failure()
         run: node ci/verify.mjs evidence verify-out --check --copy-to verify-evidence || true
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: journeys-${{ matrix.journey }}-evidence
+          name: journeys-${{ matrix.group }}-evidence
           path: verify-evidence
           retention-days: 7
           if-no-files-found: ignore

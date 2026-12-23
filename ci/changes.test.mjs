@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PAGES_STORIES, changes, staticRoots } from './changes.mjs'
 import { FACTORY } from './factory-lane.mjs'
-import { LANE } from './journeys-lane.mjs'
+import { GROUPS } from './journeys-lane.mjs'
 
 const everything = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'server', 'site', 'docs', 'image', 'journeys', 'factory'], stories: 'all' }
 const appEverything = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'site', 'journeys'], stories: 'all' }
@@ -21,7 +21,7 @@ const docsSite = { lanes: ['docs'], stories: null }
 const withDocs = ({ lanes, stories }) => ({ lanes: lanes.flatMap(lane => lane === 'site' ? ['site', 'docs'] : [lane]), stories })
 const standIns = { lanes: ['static', 'journeys', 'factory'], stories: null }
 const cli = { lanes: ['cli-unit', 'cli'], stories: null }
-const J = `${JSON.stringify(LANE)},"factory":${JSON.stringify(Object.keys(FACTORY))}`
+const J = `${JSON.stringify(Object.keys(GROUPS))},"factory":${JSON.stringify(Object.keys(FACTORY))}`
 const staticOnly = { lanes: ['static'], stories: null }
 const smoke = { lanes: ['static', 'image'], stories: null }
 const packs = { lanes: ['static', 'cli-unit'], stories: null }

@@ -12,7 +12,7 @@ import { heavySlot } from '../app/scripts/heavy-slot.mjs'
 import { DEV_TESTS, TEST_GLOBS, selectTests } from './tests.mjs'
 import { serverTestPath, storyPattern } from './remote/tasks.mjs'
 import { FACTORY } from './factory-lane.mjs'
-import { LANE as JOURNEYS } from './journeys-lane.mjs'
+import { GROUPS as JOURNEY_GROUPS, runnable as journeyRuns } from './journeys-lane.mjs'
 import { UI_TEST_FILES, noUiTest, uiTestsNamed } from './remote/ui-tests.mjs'
 import { noteShaky } from '../app/scripts/retry-once.mjs'
 import { SHAKY_DIR, readShaky, rerunFailures, shakyAnnotation } from './shaky.mjs'
@@ -31,7 +31,7 @@ const LIGHT_LANES = new Set(['comments', 'static', 'cli-unit', 'server:static'])
 const STORYBOOK = ['stories', 'a11y', 'parity']
 
 function usage() {
-  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--only <story id pattern>|<journey>|<factory group>|<ui test name pattern>] [--no-build] [--full] [--install] [--fresh] | server [<server test file>...]`)
+  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--only <story id pattern>|<journey or journey group>|<factory group>|<ui test name pattern>] [--no-build] [--full] [--install] [--fresh] | server [<server test file>...]`)
   process.exit(2)
 }
 
@@ -58,7 +58,7 @@ const [k, n] = shard?.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number) ?? []
 if (!MODES.includes(mode)) usage()
 const serverTests = extra.map(serverTestPath)
 if (extra.length && (mode !== 'server' || serverTests.some(path => !path))) usage()
-const onlyFits = mode === 'journeys' ? JOURNEYS.includes(only) : mode === 'factory' ? Object.hasOwn(FACTORY, only ?? '') : ['stories', 'stories:all', 'a11y', 'parity', 'ui'].includes(mode) && storyPattern(only)
+const onlyFits = mode === 'journeys' ? journeyRuns(only) : mode === 'factory' ? Object.hasOwn(FACTORY, only ?? '') : ['stories', 'stories:all', 'a11y', 'parity', 'ui'].includes(mode) && storyPattern(only)
 if (only !== undefined && !onlyFits) usage()
 if (mode === 'ui' && only !== undefined && !uiTestsNamed(only).length) {
   console.error(noUiTest(only))
@@ -198,7 +198,7 @@ if (json) {
   }
   const matrix = n => Array.from({ length: Math.max(1, n) }, (_, i) => i + 1)
   console.log(JSON.stringify(planned
-    ? { lanes, stories, shards: Object.fromEntries(Object.entries(shards).map(([lane, n]) => [lane, matrix(n)])), journeys: JOURNEYS, factory: Object.keys(FACTORY), selection: picked ?? null, tests: ciTests }
+    ? { lanes, stories, shards: Object.fromEntries(Object.entries(shards).map(([lane, n]) => [lane, matrix(n)])), journeys: Object.keys(JOURNEY_GROUPS), factory: Object.keys(FACTORY), selection: picked ?? null, tests: ciTests }
     : { lanes, stories }))
   process.exit(0)
 }
@@ -279,6 +279,7 @@ const inApp = (name, cmd) => ({ name, cmd, cwd: app })
 const atRoot = (name, cmd) => ({ name, cmd, cwd: root })
 const testsIn = (dir, step) => ({ ...step, tests: dir })
 const cached = (id, step) => ({ ...step, nx: id })
+const atOnce = (...chains) => ({ chains })
 const REGISTRY = join(root, 'ci/nx/projects.json')
 const tagged = tag => existsSync(REGISTRY) ? JSON.parse(readFileSync(REGISTRY, 'utf8')).projects.filter(p => (p.tags ?? []).includes(tag)) : []
 const taggedSteps = tag => tagged(tag).flatMap(p => Object.entries(p.targets ?? {})
@@ -323,9 +324,10 @@ const STEPS = {
   ],
   site: [
     atRoot('runner:release-check', 'node runner/install/release-check.mjs'),
-    atRoot('site:check', 'bun --cwd site run check'),
-    atRoot('bundle:budget', 'node app/scripts/check-bundle.mjs site/dist/assets/app'),
-    testsIn('.', atRoot('dev:stack', `node --test ${DEV_TESTS}`)),
+    atOnce(
+      [atRoot('site:check', 'bun --cwd site run check'), atRoot('bundle:budget', 'node app/scripts/check-bundle.mjs site/dist/assets/app')],
+      [testsIn('.', atRoot('dev:stack', `node --test ${DEV_TESTS}`))],
+    ),
   ],
   docs: [atRoot('docs:check', 'bun run --cwd docs-site check')],
   image: [
@@ -429,7 +431,8 @@ async function runSteps(lane, steps) {
   for (let i = 0; i < steps.length;) {
     const group = []
     while (i < steps.length && batched.includes(steps[i])) group.push(steps[i++])
-    const done = group.length ? await runCached(group) : await runTests(lane, steps[i++])
+    const step = group.length ? null : steps[i++]
+    const done = group.length ? await runCached(group) : step.chains ? (await Promise.all(step.chains.map(chain => runSteps(lane, chain)))).flat() : await runTests(lane, step)
     results.push(...done)
     if (done.some(result => !result.ok)) break
   }
