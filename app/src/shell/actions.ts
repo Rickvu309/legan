@@ -26,7 +26,21 @@ type StartWorkOptions = {
   sources?: string[]
 }
 
+type RecordLink = { title: string; icon: string; to: string }
+
+type AgentPlace = { project: string; record: string | null; title: string; icon: string; to: string; chat: string | null; starts: readonly { icon: string; label: string; prompt: string }[] }
+
+type FactoryAgent = {
+  place: (path: string, state: AppState) => AgentPlace | null
+  find: (project: string, words: string, state: AppState) => readonly { key: string; title: string; icon: string }[]
+  link: (key: string, state: AppState) => RecordLink | null
+  mentioned: (text: string, state: AppState) => string[]
+  saved: (record: string) => Promise<unknown> | null
+  Suggestions: ComponentType<{ session: string }>
+}
+
 type Actions = {
+  factoryAgent: FactoryAgent | null
   newIssue: ((options?: NewIssueOptions) => void) | null
   newProject: ((options?: { team?: string; initiative?: string }) => void) | null
   newDocument: (() => void) | null
@@ -56,6 +70,7 @@ type Actions = {
 }
 
 export const actions: Actions = {
+  factoryAgent: null,
   newIssue: null,
   newProject: null,
   newDocument: null,
