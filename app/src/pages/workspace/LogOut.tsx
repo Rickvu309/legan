@@ -3,29 +3,17 @@ import { Button, Dialog, Spinner, openDialog } from '../../design-system/index.t
 import { signOut } from '../../lib/remote/index.ts'
 import { getState, useStore } from '../../lib/store.ts'
 import type { AppState } from '../../lib/store.ts'
+import { unsentName } from './unsentNames.ts'
 import './LogOut.css'
 
 type Leaving = NonNullable<AppState['leaving']>
 type Unsaved = Leaving['left'][number]
 
 const SHOWN = 5
-const quoted = (text: unknown) => `“${String(text ?? '').trim() || 'Untitled'}”`
-
-function nameOf({ collection, id }: Unsaved): string | null {
-  const { documents, issues, projects } = getState()
-  if (collection === 'documents') return quoted(documents.find(d => d.id === id)?.title)
-  if (collection === 'issues') return `${id} ${issues.find(i => i.id === id)?.title ?? ''}`.trim()
-  if (collection === 'projects') return quoted(projects.find(p => p.id === id)?.name)
-  if (collection === 'messages') return 'A message to Legan'
-  if (collection === 'unsent') return /^comment:/.test(id) ? `A comment on ${id.slice(8)}` : /^reply:/.test(id) ? 'A reply to a comment' : /^(work$|session:|attempt:)/.test(id) ? 'A message to Legan' : 'A review'
-  if (collection === 'stops') return 'A stop for a run'
-  if (collection === 'tabs') return 'Changes in another tab'
-  return null
-}
-
 function namesOf(left: Unsaved[]): string[] {
-  const named = left.flatMap(item => nameOf(item) ?? [])
-  const other = left.some(item => nameOf(item) === null)
+  const names = left.map(item => unsentName(item, getState()))
+  const named = names.flatMap(name => name ?? [])
+  const other = names.includes(null)
   const all = [...named, ...(other ? ['Other changes'] : [])]
   return all.length > SHOWN ? [...all.slice(0, SHOWN - 1), `${all.length - SHOWN + 1} more`] : all
 }

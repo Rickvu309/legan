@@ -241,9 +241,11 @@ test('whatever was written or attached and not sent is asked about, once for eac
     'session:ses-2': 'typed with sources',
     'session:ses-5': 'only typed',
     'comment:ENG-1': 'a comment',
+    'factory:p-1': 'typed with a source',
+    'factory:p-1:sources': 'd-1 d-2',
     'reply:c-1': '  ',
     'factory:new:requirement:any': '{"title":"started"}',
-  }, issueDrafts: { leg: { title: 'started' } } }), ['unsent/work stuck', 'unsent/session:ses-1 stuck', 'unsent/session:ses-2 stuck', 'unsent/session:ses-5 stuck', 'unsent/comment:ENG-1 stuck'])
+  }, issueDrafts: { leg: { title: 'started' } } }), ['unsent/work stuck', 'unsent/session:ses-1 stuck', 'unsent/session:ses-2 stuck', 'unsent/session:ses-5 stuck', 'unsent/comment:ENG-1 stuck', 'unsent/factory:p-1 stuck'])
 })
 
 test('a stop that is still owed is waited for, and so is one on its way to the server', () => {
