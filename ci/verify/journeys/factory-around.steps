@@ -119,6 +119,17 @@ see REQ-1
 press Enter
 url /requirement/REQ-1
 drawn
+note agents: the page has its own address and keeps an unsent question
+in complementary Factory: click link ~Agents
+url /agents
+drawn
+fill textbox Ask Legan, @ to mention a record = What is left to do?
+go /factory
+drawn
+in complementary Factory: click link ~Agents
+drawn
+value textbox Ask Legan, @ to mention a record = What is left to do?
+shot h-agents
 note a phone: the page fills the screen, and the main menu is one step back in the drawer
 width 390
 go /factory

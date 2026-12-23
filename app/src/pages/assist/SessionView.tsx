@@ -91,17 +91,17 @@ export function SessionBadge({ session: stored }: { session: Session }) {
     : <Badge tone={TONE[sessionState(session)]} className="ses-badge">{STATE_LABEL[sessionState(session)]}</Badge>
 }
 
-export function sessionMenuItems(session: Session) {
+export function sessionMenuItems(session: Session, inWork = true) {
   const run = latestRun(session)
   const answer = session.activities.findLast(a => a.type === 'response' && !a.signal)
   const model = modelName(run?.model)
   const agent = run && (model?.startsWith(AGENT_NAME[run.agent]) ? model : [AGENT_NAME[run.agent], model].filter(Boolean).join(', '))
-  const items: (MenuItem | '' | null | undefined)[] = [
+  const items: (MenuItem | '' | false | null | undefined)[] = [
     agent && { header: agent },
     pendingRerun(session, getState().rerunning?.[session.id]) ? null : isLive(run)
       ? { id: 'stop', label: 'Stop', icon: 'asStop', onSelect: () => stopWork(session.id) }
       : { id: 'again', label: 'Run again', icon: 'asUp', onSelect: () => runAgain(session.id) },
-    { id: 'work', label: 'Open in Work', icon: 'openOut', onSelect: () => navigate('/workbench/' + session.id) },
+    inWork && { id: 'work', label: 'Open in Work', icon: 'openOut', onSelect: () => navigate('/workbench/' + session.id) },
     { separator: true },
     { id: 'copy', label: 'Copy response', icon: 'copy', disabled: !answer, onSelect: () => copyWithToast(answer!.body!, 'Response copied') },
   ]

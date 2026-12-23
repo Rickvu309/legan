@@ -2,6 +2,7 @@ import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } 
 import type { CSSProperties, FocusEvent, KeyboardEvent, MouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../../icons/Icon.tsx'
+import { isShortcutKey } from '../../hooks/useHotkey.ts'
 import { IconButton } from '../../components/actions/IconButton/IconButton.tsx'
 import { Input } from '../../components/forms/Input/Input.tsx'
 import { Menu, type MenuItem } from '../../overlays/Menu/Menu.tsx'
@@ -104,20 +105,27 @@ const TreeRow = memo(function TreeRow({
   const { routeHref } = useDesignSystem()
   const labelRef = useRef<HTMLSpanElement>(null)
   const counts = item ? countsOf(item) : []
-  const tally = counts.map(({ count, label }) => `${count} ${label}`.trim()).join(', ')
+  const status = item?.status
+  const decision = status?.priority
+  const visible = status ? counts.slice(0, decision ? 0 : 1) : counts
   const unread = item?.unread || unreadInside
+  const trail = !!(visible.length || unread || decision)
+  const tally = [item?.status?.label, ...counts.map(({ count, label }) => `${count} ${label}`.trim())].filter(Boolean).join(', ')
   const name = [label, tally, item?.unread && 'unread', !item?.unread && unreadInside && 'unread inside'].filter(Boolean).join(', ')
   const reach = tabbable ? 0 : -1
   const hasActions = !!addLabel || (!!item && hasMenu)
   const classes = ['tree-row', !item && 'tree-section', (selected || holds) && 'is-current', lifted && 'is-lifted', menuOpen && 'is-open', renaming && 'is-renaming',
-    !renaming && hasActions && 'has-actions', !renaming && !!item && hasMenu && 'has-menu', !renaming && (counts.length > 0 || unread) && 'has-trail'].filter(Boolean).join(' ')
-  const about = counts.some(({ label }) => label) ? tally : ''
+    !renaming && hasActions && 'has-actions', !renaming && !!item && hasMenu && 'has-menu', !renaming && trail && 'has-trail'].filter(Boolean).join(' ')
+  const about = status || counts.some(({ label }) => label) ? tally : ''
   const tip = () => {
     const cut = !!labelRef.current && isCut(labelRef.current)
-    return cut && about ? <span className="tree-tip"><span>{label}</span><span>{about}</span></span> : cut ? label : about
+    return (cut || status) && about ? <span className="tree-tip"><span>{label}</span><span>{about}</span></span> : cut ? label : about
   }
   const inside = item ? <>
-    <span className="tree-icon">{open === undefined && item.icon && <Icon name={item.icon} size={14} />}</span>
+    <span className="tree-icon" aria-hidden="true">
+      {(open === undefined || status) && item.icon && <Icon name={item.icon} size={14} />}
+      {status?.icon && <span className="tree-state" data-tone={status.tone}><Icon name={status.icon} size={10} /></span>}
+    </span>
     {renaming ? <TreeRename label={label} onDone={(value, refocus) => onRenamed(item.id, value, refocus)} onRefused={onRefused} />
       : <span ref={labelRef} className="tree-label">{label}</span>}
   </> : <>
@@ -126,7 +134,7 @@ const TreeRow = memo(function TreeRow({
   </>
   return (
     <Tooltip label={renaming ? '' : tip} side="right">
-      <div role="treeitem" className={classes} data-row={rowKey} tabIndex={reach} aria-label={name} aria-level={level} aria-posinset={position} aria-setsize={size}
+      <div role="treeitem" className={classes} data-row={rowKey} data-state={status ? true : undefined} tabIndex={reach} aria-label={name} aria-level={level} aria-posinset={position} aria-setsize={size}
         aria-expanded={open} aria-selected={item ? selected : undefined} aria-describedby={emptyId}
         style={{ '--depth': depth } as CSSProperties}>
         {item?.to && !renaming ? <a className="tree-link" href={routeHref(item.to)} tabIndex={-1} draggable={false}>{inside}</a> : <span className="tree-link">{inside}</span>}
@@ -141,10 +149,11 @@ const TreeRow = memo(function TreeRow({
             {item && hasMenu && <IconButton icon="more" size="sm" data-act="menu" tabIndex={reach} label={'Actions for ' + label} tooltip={false} aria-haspopup="menu" aria-expanded={menuOpen} />}
           </span>
         )}
-        {!renaming && (counts.length > 0 || unread) && (
-          <span className="tree-trail" aria-hidden="true">
+        {!renaming && trail && (
+          <span className="tree-trail" aria-hidden="true" data-attention={status?.attention || undefined}>
+            {decision && <span className="tree-status" data-attention><Icon name="alert" size={13} /></span>}
             {unread && <span className="tree-unread" />}
-            {counts.map(({ icon, count, label }) => <span key={label} className="tree-count" data-count={count > 999 ? '999+' : count}>{icon && <Icon name={icon} size={12} />}</span>)}
+            {visible.map(({ icon, count, label }) => <span key={label} className="tree-count" data-count={count > 999 ? '999+' : count}>{icon && <Icon name={icon} size={12} />}</span>)}
           </span>
         )}
       </div>
@@ -346,7 +355,9 @@ function StoredTree({ id, label, sections, selected = null, onOpen, onAdd, menu,
     })
     if (key.length !== 1) return
     const time = Date.now()
-    const text = (time - typed.current.time <= TYPING ? typed.current.text : '') + plain(key)
+    const typing = time - typed.current.time <= TYPING ? typed.current.text : ''
+    if (!typing && isShortcutKey(key)) return
+    const text = typing + plain(key)
     const from = text.length > 1 ? at : at + 1
     const match = [...nodes.slice(from), ...nodes.slice(0, from)].find(node => plain(node.label).startsWith(text))
     if (!match) return

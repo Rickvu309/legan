@@ -23,4 +23,3 @@ css/no-layout-transition | src/design-system/components/navigation/SegmentedCont
 css/no-layout-transition | src/design-system/layout/Sidebar/Sidebar.css | transition: margin-left var(--duration-spring) var(--ease-spring), width var(--duration-spring) var(--ease-spring)
 css/shimmer-owner | src/pages/assist/assist.css | background-clip: text with an animation
 css/shimmer-owner | src/pages/assist/session.css | background-clip: text with an animation
-js/motion-token-only | src/design-system/layout/Sidebar/Sidebar.tsx | useExit(160)

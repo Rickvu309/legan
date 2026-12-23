@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent, type RefObject } from '
 import type { DataTableKey } from '../../DataTable/DataTable.tsx'
 import { dropAt, type RecordTableMove, type RowDrop } from './moves.ts'
 import { edgePull, startPointerDrag, type Point } from './pointer.ts'
-import { GROUP, HEAD, type PlacedRow, type PlacedRows } from './rows.ts'
+import type { PlacedRow, PlacedRows } from './rows.ts'
 
 export interface RowDragSource<T> {
   placed: PlacedRows<T>
@@ -78,8 +78,8 @@ export function useRowDrag<T>(table: RefObject<HTMLElement | null>, scroller: Re
       drop = null
       refused = null
       if (at.x < view.left || at.x > view.right) return
-      const top = view.top + (fill ? HEAD + (placed.headed && box.scrollTop > 0 ? GROUP : 0) : 0)
-      const y = Math.max(top, Math.min(view.bottom - 1, at.y)) - table.current!.getBoundingClientRect().top - HEAD
+      const top = view.top + (fill ? placed.headHeight + (placed.headed && box.scrollTop > 0 ? placed.groupHeight : 0) : 0)
+      const y = Math.max(top, Math.min(view.bottom - 1, at.y)) - table.current!.getBoundingClientRect().top - placed.headHeight
       const found = dropAt(placed.sections, start.key, y, sorted, rowHeight)
       const answer = found && ask(found.move)
       if (typeof answer === 'string') refused = answer
@@ -94,7 +94,7 @@ export function useRowDrag<T>(table: RefObject<HTMLElement | null>, scroller: Re
       }
       if (line.current) {
         line.current.hidden = drop?.line == null
-        if (drop?.line != null) line.current.style.transform = `translateY(${HEAD + drop.line - 1}px)`
+        if (drop?.line != null) line.current.style.transform = `translateY(${source.current.placed.headHeight + drop.line - 1}px)`
       }
       if (reason.current && reason.current.textContent !== (refused ?? '')) {
         reason.current.textContent = refused ?? ''
@@ -113,7 +113,7 @@ export function useRowDrag<T>(table: RefObject<HTMLElement | null>, scroller: Re
         if (!source.current.placed.at.has(start.key)) { stop.current?.(); return }
         const { fill, placed } = source.current
         const view = outer === document.scrollingElement ? { top: 0, bottom: innerHeight } : outer.getBoundingClientRect()
-        const pull = edgePull(at.y, view.top + (fill ? HEAD + (placed.headed ? GROUP : 0) : 0), view.bottom)
+        const pull = edgePull(at.y, view.top + (fill ? placed.headHeight + (placed.headed ? placed.groupHeight : 0) : 0), view.bottom)
         if (pull) outer.scrollTop += pull
         find(at)
         draw(at)

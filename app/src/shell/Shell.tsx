@@ -10,7 +10,7 @@ import './home.css'
 import { actions } from './actions.ts'
 import { HelpMenu } from './HelpMenu.tsx'
 import { featurePages, sidebarItems } from './sidebarItems.ts'
-import { HOME_SIDEBAR } from './home.ts'
+import { SIDEBARS } from './home.ts'
 import { inTriage, showsTriage } from '../lib/triage.ts'
 import { hiddenPath } from '../lib/available.ts'
 
@@ -211,7 +211,7 @@ export function HomeSidebar() {
   const nav = (key: string) => inFolder.has(key) ? null : link(key)
   const toggleTeam = (id: string, expanded: boolean) => setTeamOpen(o => { const next = { ...o, [id]: !expanded }; saveTeams(next); return next })
   return (
-    <Sidebar id={HOME_SIDEBAR} label={label('Home')} navigation>
+    <Sidebar id={SIDEBARS.home.id} label={label('Home')} navigation>
       <div className="side-head">
         <Text className="side-title" tone="inherit" truncate>{useStore(s => s.workspace?.name) || label('Home')}</Text>
         <IconButton ref={menu.ref} icon="more" label={label('Sidebar options')} tooltip={false} aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle} />

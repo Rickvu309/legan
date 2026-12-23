@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { carry } from '../../site/scripts/carry.mjs'
 import { backendDeployments, isAncestor, pastOf, served, servedCommits } from './release/history.mjs'
-import { backendKnowsTask, hostOf, isUsed, moveLine, pageProblem, readTask, taskAt } from './release/address.mjs'
+import { addressesAt, backendKnows, hostOf, isSplit, isUsed, moveLine, pageProblem, readTask, siteCanSplit } from './release/address.mjs'
 import { DEFAULT_SITE, MINUTE, RAILWAY, RAILWAY_TARGET, ask, logFolder, readLive, runProgram, signedIn, siteConfig } from './release/platform.mjs'
 import { backupProblem, schemaSince } from './release/schema.mjs'
 import { ciState, gitIn, repositoryRoot, resolveCommit } from './release/state.mjs'
@@ -139,22 +139,36 @@ export async function run(argv, io, { now = Date.now } = {}) {
     return 0
   }
 
-  const { task, move } = await readTask({ root, site: siteUrl, live })
-  const taskAfter = plans.site?.target ? taskAt(root, plans.site.target) : task
+  const { task, factory, move } = await readTask({ root, site: siteUrl, live })
+  const { task: taskAfter, factory: factoryAfter } = plans.site?.target ? addressesAt(root, plans.site.target) : { task, factory }
+  const split = isSplit(move.state)
   if (task) io.out(`note    ${moveLine(move)}`)
   const used = Boolean(task) && isUsed(move.state)
   const lose = values['lose-new-address'] === true
   const accept = 'Pass --lose-new-address if you accept that'
   if (task && taskAfter !== task) {
     const lost = `site/wrangler.jsonc at ${short(plans.site.target)} lacks ${hostOf(task)}, and a deploy replaces the Worker's whole list of addresses, so ${hostOf(task)} would disappear`
-    if (['on', 'changing'].includes(move.state)) refusals.push(`${lost} while people are sent there. Run node ci/ops.mjs move off first, then this again`)
+    if (['on', 'split', 'changing'].includes(move.state)) refusals.push(`${lost} while people are sent there. Run node ci/ops.mjs move off first, then this again`)
     else if (used && !lose) refusals.push(`${lost}, with the sign-ins and unsent text people have there. ${accept}`)
     else io.out(`note    ${lost}`)
   }
-  if (task && plans.backend?.target && !backendKnowsTask(root, plans.backend.target)) {
+  else if (factory && factoryAfter !== factory) {
+    const lost = `site/wrangler.jsonc at ${short(plans.site.target)} lacks ${hostOf(factory)}, and a deploy replaces the Worker's whole list of addresses, so ${hostOf(factory)} would disappear`
+    if (split) refusals.push(`${lost} while the Factory is served there. Run node ci/ops.mjs move on first, then this again`)
+    else io.out(`note    ${lost}. Nobody is sent there now, but people who used it lose the sign-in and unsent text they have there`)
+  } else if (factory && split && plans.site?.target && !siteCanSplit(root, plans.site.target)) {
+    refusals.push(`the Worker at ${short(plans.site.target)} does not know the split, so every address would serve the whole app and logging out would end only one sign-in. Run node ci/ops.mjs move on first, then this again`)
+  }
+  if (task && plans.backend?.target && !backendKnows(root, plans.backend.target, 'TASK_ORIGIN')) {
     const lost = `the backend at ${short(plans.backend.target)} does not know TASK_ORIGIN, so nobody could save at ${hostOf(task)}`
     if (used && !lose) refusals.push(`${lost}. ${accept}`)
     else io.out(`note    ${lost}`)
+  }
+
+  if (factory && plans.backend?.target && !backendKnows(root, plans.backend.target, 'FACTORY_ORIGIN')) {
+    const lost = `the backend at ${short(plans.backend.target)} does not know FACTORY_ORIGIN, so nobody could save at ${hostOf(factory)}`
+    if (split) refusals.push(`${lost}. Run node ci/ops.mjs move on first, then this again`)
+    else io.out(`note    ${lost}. Nobody is sent there before the split`)
   }
 
   const targets = [...new Set(parts.map(name => plans[name].target))]
@@ -167,6 +181,7 @@ export async function run(argv, io, { now = Date.now } = {}) {
   const backend = plans.backend?.target ? plans.backend : null
   let mechanism = null
   const keepsTask = used && !lose
+  const origins = [...(keepsTask ? [`TASK_ORIGIN=${task}`] : []), ...(keepsTask && split && factory ? [`FACTORY_ORIGIN=${factory}`] : [])]
   if (backend) {
     const schema = schemaSince(root, backend.target, backend.live)
     for (const m of schema.filter(m => m.unsafe.length)) {
@@ -219,7 +234,7 @@ export async function run(argv, io, { now = Date.now } = {}) {
         : 'npm ci --prefix app, npm ci --prefix site, npm --prefix site run build, in the worktree',
       `carry the live release's files and history into the build with site/scripts/carry.mjs from this checkout`,
       'npx --yes <wrangler pinned in that commit> deploy, in the worktree',
-      `wait until ${siteUrl}/version.json answers commit ${short(sha)} and ${siteUrl}/ loads${taskAfter && used ? `, and ${hostOf(taskAfter)} too` : ''}`,
+      `wait until ${siteUrl}/version.json answers commit ${short(sha)} and ${siteUrl}/ loads${taskAfter && used ? `, and ${hostOf(taskAfter)} too` : ''}${factoryAfter && split ? `, and ${hostOf(factoryAfter)} too` : ''}`,
       ...(runnerChanged ? [`wait until ${siteUrl}/runner/manifest.json answers the version in runner/package.json at ${short(sha)}`] : []),
     ],
     backend: sha => mechanism.kind === 'railway'
@@ -228,7 +243,7 @@ export async function run(argv, io, { now = Date.now } = {}) {
           `${mechanism.why}, so redeploy ${short(sha)} as deploy does`,
           `git worktree add --detach ${workdir(sha)} ${sha}`,
           `railway variable set LEGAN_VERSION=${sha} ${RAILWAY_TARGET.join(' ')} --skip-deploys`,
-          ...(keepsTask ? [`railway variable set TASK_ORIGIN=${task} ${RAILWAY_TARGET.join(' ')} --skip-deploys`] : []),
+          ...origins.map(variable => `railway variable set ${variable} ${RAILWAY_TARGET.join(' ')} --skip-deploys`),
           `railway up server --path-as-root ${RAILWAY_TARGET.join(' ')} --detach --message ${sha}, in the worktree`,
           `wait until ${siteUrl}/api/health answers version ${short(sha)}`,
         ],
@@ -240,8 +255,8 @@ export async function run(argv, io, { now = Date.now } = {}) {
     : ''
   io.out(`Plan: ${order.join(', then ')}${reason}.`)
   for (const name of order) for (const line of steps[name](plans[name].target)) io.out(`  ${name.padEnd(7)}  ${line}`)
-  if (plans.backend?.target) io.out(`  saves    check that the backend accepts changes from ${[siteUrl, ...(taskAfter ? [taskAfter] : [])].map(hostOf).join(' and ')}`)
-  io.out(`  smoke    ${smokeCommand({ siteUrl, task: taskAfter, backend: config.backend })}`)
+  if (plans.backend?.target) io.out(`  saves    check that the backend accepts changes from ${[siteUrl, taskAfter, factoryAfter].filter(Boolean).map(hostOf).join(' and ')}`)
+  io.out(`  smoke    ${smokeCommand({ siteUrl, task: taskAfter, factory: factoryAfter, backend: config.backend })}`)
   if (order.includes('site') || mechanism?.kind === 'redeploy') io.out('  cleanup  git worktree remove, for each worktree it made, also when a step fails')
   for (const line of setup) io.out(`refuse  ${line}`)
   for (const line of refusals) io.out(`refuse  ${line}`)
@@ -294,11 +309,16 @@ export async function run(argv, io, { now = Date.now } = {}) {
       if (!(await waitFor(`the site serves ${short(sha)} and its page loads`, async () => {
         const { site } = await readLive(siteUrl)
         if (site.commit !== sha || site.dirty || (await pageProblem(siteUrl, false))) return false
-        return !(taskAfter && used) || !(await pageProblem(taskAfter, true))
+        if (taskAfter && used && (await pageProblem(taskAfter, true))) return false
+        return !(factoryAfter && split) || !(await pageProblem(factoryAfter, true))
       }))) return false
       return !runnerVersion || waitFor(`the site serves runner ${runnerVersion}`, async () => (await ask(siteUrl, '/runner/manifest.json')).json?.version === runnerVersion)
     },
     backend: async sha => {
+      const setOrigins = async dir => {
+        for (const variable of origins) if (!(await step(`backend-${variable.split('=')[0].toLowerCase()}`, 'railway', ['variable', 'set', variable, ...RAILWAY_TARGET, '--skip-deploys'], { cwd: dir, timeout: 2 * MINUTE }))) return false
+        return true
+      }
       const healthy = () => waitFor(`the backend answers ${short(sha)}`, async () => (await readLive(siteUrl)).backend.commit === sha)
       if (mechanism.kind === 'railway') {
         io.out(`run     railway api deploymentRollback --var id=${mechanism.id}`)
@@ -313,7 +333,7 @@ export async function run(argv, io, { now = Date.now } = {}) {
       const dir = await checkout(sha)
       if (!dir) return false
       return (await step('backend-version', 'railway', ['variable', 'set', `LEGAN_VERSION=${sha}`, ...RAILWAY_TARGET, '--skip-deploys'], { cwd: dir, timeout: 2 * MINUTE })) &&
-        (!keepsTask || (await step('backend-task-origin', 'railway', ['variable', 'set', `TASK_ORIGIN=${task}`, ...RAILWAY_TARGET, '--skip-deploys'], { cwd: dir, timeout: 2 * MINUTE }))) &&
+        (await setOrigins(dir)) &&
         (await step('backend-up', 'railway', ['up', 'server', '--path-as-root', ...RAILWAY_TARGET, '--detach', '--message', sha], { cwd: dir, timeout: 15 * MINUTE })) &&
         healthy()
     },

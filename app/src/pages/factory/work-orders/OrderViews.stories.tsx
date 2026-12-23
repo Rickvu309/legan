@@ -4,6 +4,7 @@ import type { WorkOrdersView } from '../../../../../shared/index.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { demoOrders } from '../demoOrders.ts'
+import { smallProject } from '../home/storyRecords.ts'
 import { DEFAULT_VIEW } from './view.ts'
 
 const meta = { title: 'Pages/Work order views', id: 'pages-work-order-views', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
@@ -97,6 +98,35 @@ export const NothingFound: Story = {
     await expect(await c.findByText('No work orders match')).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'Clear search and filters' }))
     await expect(await c.findByText(COUNT)).toBeVisible()
+  },
+}
+
+const fewer = () => {
+  smallProject()
+  update({ factoryViews: { workOrders: { invoices: { now: { ...DEFAULT_VIEW, filters: [{ field: 'assignee', values: [getState().workOrders![0]!.assignee ?? 'none'] }] } } } } })
+}
+
+export const SaysWhatIsFiltered: Story = {
+  ...page('/factory/invoices/work-orders', { setup: fewer }),
+  name: 'A filtered list says how many it shows and by what, and Clear brings all back',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.type(await c.findByRole('searchbox', { name: 'Search work orders' }), 'zzz')
+    const summary = await c.findByRole('group', { name: 'Filtered' })
+    await waitFor(() => expect(summary).toHaveTextContent(/^0 of 2, filtered by “zzz”, /))
+    const save = c.getByRole('button', { name: 'Export as CSV' })
+    await expect(save).toHaveAttribute('aria-disabled', 'true')
+    save.focus()
+    await userEvent.hover(save)
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(save.getAttribute('aria-description')!))
+    await userEvent.unhover(save)
+    save.blur()
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    await userEvent.pointer([{ keys: '[TouchA]', target: save }])
+    await waitFor(() => expect(screen.getByRole('tooltip'), 'a tap says it too').toHaveTextContent(save.getAttribute('aria-description')!))
+    await userEvent.click(within(summary).getByRole('button', { name: 'Clear' }))
+    await expect(await c.findByText('2 work orders')).toBeVisible()
+    await expect(c.queryByRole('group', { name: 'Filtered' })).toBeNull()
   },
 }
 

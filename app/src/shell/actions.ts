@@ -17,6 +17,8 @@ type FoundRecord = {
   to: string
   icon: string
   words: () => string
+  lines: () => string[]
+  when: () => string
   project: string
   place: string
   done: boolean
@@ -27,6 +29,9 @@ type FoundRecord = {
 
 type Finding = {
   project: string | null
+  recent: string[]
+  inside: boolean
+  results: ((words: string, kind: string | null) => string) | null
   records: FoundRecord[]
   commands: NonNullable<ComponentProps<typeof CommandMenu>['items']>
   shortcuts: { label: string; keys: string }[]
@@ -61,7 +66,7 @@ type ProjectFiles = { upload: (project: string, files: Iterable<File>) => void; 
 
 type RecordLink = { title: string; icon: string; to: string }
 
-type AgentPlace = { project: string; record: string | null; title: string; icon: string; to: string; chat: string | null; starts: readonly { icon: string; label: string; prompt: string }[] }
+type AgentPlace = { project: string; record: string | null; title: string; icon: string; to: string; chat: string | null; chats: string; starts: readonly { icon: string; label: string; prompt: string }[] }
 
 type FactoryAgent = {
   place: (path: string, state: AppState) => AgentPlace | null
@@ -79,6 +84,7 @@ type Actions = {
   newProject: ((options?: { team?: string; initiative?: string; onCreated?: (id: string) => void }) => void) | null
   newDocument: (() => void) | null
   workspaceMenu: PopoverMenu | null
+  switchWorkspace: (() => void) | null
   homeMenu: PopoverMenu | null
   teamMenu: PopoverMenu | null
   moreMenu: PopoverMenu | null
@@ -86,6 +92,8 @@ type Actions = {
   shortcuts: (() => void) | null
   finding: ((state: AppState, path: string) => Finding | null) | null
   NotFound: ComponentType<{ path: string }> | null
+  ProjectResults: ComponentType<{ project: string; query: { q?: string; type?: string } }> | null
+  ProjectChat: ComponentType<{ project: string; session?: string; chatId?: string; onOpen: (id: string | null) => void }> | null
   startWork: ((options: StartWorkOptions) => unknown) | null
   stopWork: ((sessionId: string) => unknown) | null
   canStartWork: (() => boolean) | null
@@ -112,6 +120,7 @@ export const actions: Actions = {
   newProject: null,
   newDocument: null,
   workspaceMenu: null,
+  switchWorkspace: null,
   homeMenu: null,
   teamMenu: null,
   moreMenu: null,
@@ -119,6 +128,8 @@ export const actions: Actions = {
   shortcuts: null,
   finding: null,
   NotFound: null,
+  ProjectResults: null,
+  ProjectChat: null,
   startWork: null,
   stopWork: null,
   canStartWork: null,

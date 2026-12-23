@@ -70,7 +70,7 @@ export const Blocked: Story = {
   play: async ({ canvasElement }) => {
     const next = await side(canvasElement)
     await expect(await within(canvasElement).findByText(/Studio Mac has been offline since/)).toBeVisible()
-    await expect(next.getByRole('button', { name: 'Build' })).toBeDisabled()
+    await expect(next.getByRole('button', { name: 'Build' })).toHaveAttribute('aria-disabled', 'true')
   },
 }
 
@@ -178,7 +178,7 @@ export const FailedAndStillBlocked: Story = {
     const canvas = within(canvasElement)
     await waitFor(() => expect(canvas.getAllByRole('button', { name: 'Copy ~/.legan/bin/legan account login claude' })).toHaveLength(1))
     await expect((await card(canvasElement, 1)).getByText('The Claude Code sign-in on Workstation has expired')).toBeVisible()
-    await expect((await side(canvasElement)).getByRole('button', { name: 'Build again' })).toBeDisabled()
+    await expect((await side(canvasElement)).getByRole('button', { name: 'Build again' })).toHaveAttribute('aria-disabled', 'true')
   },
 }
 export const FailedOnTheAccountOnAPhone: Story = phone('failed-on-the-account')

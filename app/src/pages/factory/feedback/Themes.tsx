@@ -3,6 +3,8 @@ import type { FeedbackStatus, PriorityId } from '../../../../../shared/index.ts'
 import {
   Avatar, Button, CellText, EmptyState, FilterPanel, ListTools, NothingFound, LabelChip, listCount, PRIORITIES, PriorityIcon, RecordTable, Sheet, priorityLabel, useHotkey, type FilterPanelChecks, type ListNoun, type RecordTableColumn,
 } from '../../../design-system/index.ts'
+import { CreateButton } from '../frame/ModulePanel.tsx'
+import { Filtered } from '../kit/Filtered.tsx'
 import { useDisplayPeople } from '../../../lib/presentation.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
@@ -105,21 +107,24 @@ export function Themes({ project: { id: project }, open }: ListProps) {
     })
   }
 
+  const facets = [facet('status', 'Status'), facet('type', 'Type'), facet('priority', 'Priority'), facet('assignee', 'Assignee'), facet('label', 'Label')]
+
   return (
     <Sheet id="feedback" label={current ? `${current.key} ${current.title}` : ''} onClose={() => navigate(listPath('theme', project))} head={current && <span className="type-id">{current.key}</span>}
       record={current && <ThemeRecord key={current.id} theme={current} />} actions={current && <SheetActions kind="theme" recordKey={current.key} around={around} what="theme" menu={menuOf(current, true)} />}>
-      <ListTools noun={THEMES} search={search} onSearch={setSearch} filtersOn={filtering} panel={at => (
+      <ListTools noun={THEMES} search={search} onSearch={setSearch} filtersOn={filtering} end={themes.length > 0 && <CreateButton project={project} module="feedback" section="themes" />} panel={at => (
         <FilterPanel {...at}
           display={[
             { id: 'group', label: 'Group by', options: optionsOf(GROUPINGS), value: view.group, onChange: group => set({ group, closed: [] }) },
             { id: 'sort', label: 'Sort by', options: optionsOf(SORTS), value: view.sort, onChange: sort => set({ sort }), direction: view.direction, onDirectionChange: direction => set({ direction }) },
             shownColumns(COLUMNS, view, set),
           ]}
-          filters={[facet('status', 'Status'), facet('type', 'Type'), facet('priority', 'Priority'), facet('assignee', 'Assignee'), facet('label', 'Label')]}
+          filters={facets}
           {...(filtering > 0 && { onClear: () => set({ filters: {} }) })} onReset={() => set({ group: 'status', sort: 'said', direction: 'desc', columns: { hidden: ['status'] }, closed: [] })} />
       )} />
+      <Filtered count={rows.length} total={themes.length} search={search} filters={facets} onClear={clear} />
       {themes.length ? (
-        <RecordTable fill className="fb-table" label="Themes" columns={columns} rows={rows} groups={groups} rowKey="id" openId={current?.id ?? null}
+        <RecordTable ruled fill className="fb-table" label="Themes" columns={columns} rows={rows} groups={groups} rowKey="id" openId={current?.id ?? null}
           layout={view.columns} onLayoutChange={next => set({ columns: next })} sort={{ key: view.sort, dir: view.direction }} onSort={({ key, dir }) => set({ sort: key, direction: dir })} onSortClear={() => set({ sort: 'said', direction: 'desc' })}
           selectedIds={selected} onSelect={ids => setSelected(ids.map(String))} onRowClick={theme => navigate(recordPath('theme', theme.key), { replace: !!current })} rowActions={theme => menuOf(theme)}
           empty={<NothingFound noun={THEMES} onClear={clear} />} footer={listCount(rows.length, themes.length, THEMES)} />

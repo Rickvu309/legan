@@ -1,7 +1,8 @@
 import type { WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
 import { Button } from '../../../design-system/index.ts'
+import { ReasonButton } from '../kit/ReasonButton.tsx'
 import type { Edits } from '../kit/useEdits.ts'
-import { missingParts } from './missing.ts'
+import { missingOf, missingParts } from './missing.ts'
 import { buildAnyway } from './OrderBlocked.tsx'
 import { OrderMissing } from './OrderMissing.tsx'
 import type { OrderRow } from './row.ts'
@@ -25,7 +26,7 @@ function ownStep(order: WorkOrder, { busy, change }: ReturnType<typeof useOrderA
   const missing = missingParts(order)
   return {
     note: missing.length ? <OrderMissing order={order} parts={missing} edit={edit} /> : 'Says the text is finished. Nothing is built until you press Build.',
-    primary: <Button kind="primary" loading={busy} disabled={missing.length > 0} onClick={() => void change('ready')}>Mark ready</Button>,
+    primary: <ReasonButton kind="primary" loading={busy} reason={missingOf(order)} onClick={() => void change('ready')}>Mark ready</ReasonButton>,
   }
 }
 

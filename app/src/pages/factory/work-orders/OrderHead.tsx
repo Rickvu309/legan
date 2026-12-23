@@ -22,8 +22,8 @@ export function OrderActions({ order, keys, onStep }: { order: WorkOrder; keys: 
   const change = (to: StageChange) => () => changeStage(order, to)
   return (
     <>
-      {many && <IconButton icon="chevronUp" label="Previous work order" keys="K" disabled={at === 0} onClick={() => step(-1)} />}
-      {many && <IconButton icon="chevronDown" label="Next work order" keys="J" disabled={at === keys.length - 1} onClick={() => step(1)} />}
+      {many && <IconButton icon="chevronUp" label="Previous work order" keys="K" disabledReason={at === 0 ? 'This is the first work order.' : undefined} onClick={() => step(-1)} />}
+      {many && <IconButton icon="chevronDown" label="Next work order" keys="J" disabledReason={at === keys.length - 1 ? 'This is the last work order.' : undefined} onClick={() => step(1)} />}
       <IconButton icon="link" label="Copy link" keys="Mod Shift ," onClick={() => copyRecordLink('workOrder', key)} />
       <ActionMenu label="Work order options" size="md" width={237} items={orderMenu(order, [
         ...(stage === 'ready' ? [{ id: 'draft', label: 'Move back to draft', icon: 'back', onSelect: change('draft') }] : []),

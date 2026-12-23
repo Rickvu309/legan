@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { run as deployRun } from './deploy.mjs'
 import { run } from './move.mjs'
-import { MOVED, collect, fakeTools, makeRepo, startPlatform } from './release/harness.mjs'
+import { MOVED, collect, fakeTools, makeRepo, startPlatform, wranglerAt } from './release/harness.mjs'
 import { run as rollbackRun } from './rollback.mjs'
 import { run as statusRun } from './status.mjs'
 
@@ -91,6 +91,40 @@ describe('ops move', { concurrency: 4 }, () => {
     assert.deepEqual(changes(), [])
   })
 
+  test('split follows on, says so, and on goes back from it even when the smoke check fails', async t => {
+    const { platform, repo, move, changes } = await setup(t)
+    for (const state of ['never', 'back']) {
+      platform.state.move = state
+      assert.match((await move('split')).text, /^refuse {2}the split comes after the move, and the move .*: run node ci\/ops\.mjs move on first$/m)
+    }
+    platform.state.move = 'on'
+    const live = platform.state.site
+    platform.state.site = { commit: repo.commit({ 'site/worker/addresses.js': 'export const on = env => env.TASK_MOVE\n' }), dirty: false }
+    assert.match((await move('split')).text, /^refuse {2}the Worker at the live commit \w{7} does not know the split: deploy the site first$/m)
+    assert.deepEqual(changes(), [])
+    platform.state.site = live
+    platform.state.accepts = [platform.site, platform.task]
+    assert.match((await move('split')).text, new RegExp(`^refuse {2}factory saves: .*nobody can save there\\. Set FACTORY_ORIGIN=${platform.factory} on the backend$`, 'm'))
+    platform.state.accepts = null
+    platform.state.factoryUp = false
+    assert.match((await move('split')).text, /^refuse {2}factory page: .*no answer/m)
+    platform.state.factoryUp = true
+    assert.deepEqual(changes(), [])
+    const split = await move('split')
+    assert.equal(split.code, 0, split.text)
+    assert.equal(platform.state.move, 'split')
+    assert.match(split.text, /^The move is split\. It took \d+s\.$/m)
+    const shown = await move()
+    assert.equal(shown.code, 0, shown.text)
+    assert.match(shown.text, /^the split is on: the Factory and the task app each have their own address, and the old one offers both$/m)
+    platform.state.factoryUp = false
+    platform.state.taskUp = false
+    const back = await move('on')
+    assert.equal(platform.state.move, 'on')
+    assert.doesNotMatch(back.text, /^refuse/m)
+    assert.match(back.text, /^The move is on after \d+s, but the smoke check failed\./m)
+  })
+
   test('off goes through when the new address and saving are broken, and is refused only without a Wrangler sign-in', async t => {
     const { platform, fakes, move, changes } = await setup(t, { tools: { wrangler: false } })
     Object.assign(platform.state, { move: 'on', taskUp: false, accepts: [platform.site] })
@@ -133,7 +167,12 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
 
   test('a deploy settles both addresses, and an old commit or a dead page at the new one is named', async t => {
     const { platform, repo, call, host } = await setup(t)
-    platform.state.move = 'on'
+    for (const [i, state] of ['split', 'on'].entries()) {
+      platform.state.move = state
+      repo.commit({ 'app/src/App.jsx': `export const b = ${i}\n` })
+      const { code, text } = await call(deployRun, ...DEPLOY)
+      assert.equal(code, 0, text)
+    }
     repo.commit({ 'app/src/App.jsx': 'export const a = 2\n' })
     const good = await call(deployRun, ...DEPLOY)
     assert.equal(good.code, 0, good.text)
@@ -145,6 +184,7 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
     assert.match(bad.text, new RegExp(`^failed {2}${host} did not settle`, 'm'))
     assert.match(bad.text, /^Next, unless you can fix the cause at once: node ci\/ops\.mjs rollback --previous --site$/m)
     const status = await call(statusRun)
+    assert.match(status.text, /^factory {6}127\.0\.0\.1:\d+ serves \w{7}, nobody is sent there before the split$/m)
     assert.equal(status.code, 1)
     assert.match(status.text, new RegExp(`^new address  ${host} is wrong: the site did not answer`, 'm'))
   })
@@ -177,6 +217,50 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
     const off = await call(rollbackRun, '--to', before, ...ROLLBACK)
     assert.equal(off.code, 0, off.text)
     assert.match(off.text, /^note {4}site\/wrangler\.jsonc at \w{7} lacks/m)
+  })
+
+  test('a site rollback to a Worker that does not know the split is refused until the move is on again, and one that knows it goes through', async t => {
+    const { platform, repo, call } = await setup(t)
+    const old = repo.commit({ 'site/worker/addresses.js': 'export const on = env => env.TASK_MOVE\n' })
+    const knows = repo.commit({ 'site/worker/addresses.js': 'export const split = env => env.FACTORY_ORIGIN\n' })
+    const live = repo.commit({ 'app/src/App.jsx': 'export const a = 2\n' })
+    platform.state.site = { commit: live, dirty: false }
+    const refusal = /^refuse {2}the Worker at \w{7} does not know the split, .*Run node ci\/ops\.mjs move on first, then this again$/m
+    for (const [state, to, refused] of [['split', old, true], ['split', knows, false], ['on', old, false], ['back', old, false]]) {
+      platform.state.move = state
+      const { code, text } = await call(rollbackRun, '--to', to, '--site', '--dry-run', ...ROLLBACK)
+      assert.equal(code, refused ? 1 : 0, text)
+      assert.equal(refusal.test(text), refused, text)
+    }
+  })
+
+  test('a site rollback that would remove the Factory’s address is refused while the Factory is served there, and only noted otherwise', async t => {
+    const { platform, repo, call } = await setup(t)
+    const old = repo.commit({ 'site/wrangler.jsonc': wranglerAt({ backend: platform.backend, task: platform.task }) })
+    repo.commit(MOVED(platform))
+    platform.state.site = { commit: repo.commit({ 'app/src/App.jsx': 'export const a = 2\n' }), dirty: false }
+    platform.state.move = 'split'
+    const refused = await call(rollbackRun, '--to', old, '--site', '--dry-run', ...ROLLBACK)
+    assert.equal(refused.code, 1)
+    assert.match(refused.text, /^refuse {2}site\/wrangler\.jsonc at \w{7} lacks 127\.0\.0\.1:\d+, .*while the Factory is served there\. Run node ci\/ops\.mjs move on first, then this again$/m)
+    platform.state.move = 'on'
+    const noted = await call(rollbackRun, '--to', old, '--site', '--dry-run', ...ROLLBACK)
+    assert.equal(noted.code, 0, noted.text)
+    assert.match(noted.text, /^note {4}site\/wrangler\.jsonc at \w{7} lacks .*Nobody is sent there now/m)
+  })
+
+  test('a backend rollback in the split keeps both address variables, and one that does not know the third is refused', async t => {
+    const { platform, repo, moved, call, changes } = await setup(t)
+    const bad = repo.commit({ 'server/src/main.ts': 'export const s = 9\n' })
+    platform.seed([moved, bad])
+    Object.assign(platform.state, { move: 'split', accepts: [platform.site] })
+    const done = await call(rollbackRun, '--to', moved, '--backend', ...ROLLBACK)
+    assert.equal(done.code, 0, done.text)
+    for (const variable of [`TASK_ORIGIN=${platform.task}`, `FACTORY_ORIGIN=${platform.factory}`]) assert.ok(changes().some(line => line.startsWith(`railway variable set ${variable} `)), variable)
+    const old = repo.commit({ 'server/src/platform/config.ts': 'export const names = ["TASK_ORIGIN"]\n' })
+    const newer = repo.commit({ 'server/src/platform/config.ts': 'export const names = ["TASK_ORIGIN", "FACTORY_ORIGIN"]\n' })
+    platform.seed([old, newer])
+    assert.match((await call(rollbackRun, '--to', old, '--backend', '--dry-run', ...ROLLBACK)).text, /^refuse {2}the backend at \w{7} does not know FACTORY_ORIGIN, .*move on first/m)
   })
 
   test('a backend rollback while the new address is used redeploys with TASK_ORIGIN in the same step; with the flag Railway restores the old variables and the loss is named', async t => {

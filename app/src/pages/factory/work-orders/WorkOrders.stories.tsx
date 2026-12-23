@@ -103,7 +103,7 @@ export const DraftWithoutCriteria: Story = {
   ...order('draft', { criteria: [] }),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    await expect(await canvas.findByRole('button', { name: 'Mark ready' })).toBeDisabled()
+    await expect(await canvas.findByRole('button', { name: 'Mark ready' })).toHaveAttribute('aria-disabled', 'true')
     await userEvent.click(canvas.getByRole('button', { name: 'Add an acceptance criterion' }))
     await expect(await field(canvasElement, 'Add a criterion')).toHaveFocus()
   },

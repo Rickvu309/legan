@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { parseArgs } from 'node:util'
-import { answerOf, hostOf, isSettled, moveLine, readMove, taskIn } from '../ops/release/address.mjs'
+import { FACTORY_LINK, addressesIn, answerOf, hostOf, isSettled, moveLine, readMove, servedAt } from '../ops/release/address.mjs'
 import { ask as look, DEFAULT_SITE } from '../ops/release/platform.mjs'
 import { openBrowser } from './core/browser.mjs'
 import { driveSteps, liveTarget, newDriveDir } from './core/drive.mjs'
@@ -17,7 +17,7 @@ import { run as drive } from './drive.mjs'
 export const summary = 'follow old links and walk the live app signed in as the CI check account and say pass or fail, or mint that account\'s session'
 
 export const LIVE_SITE = DEFAULT_SITE
-export const TASK_SITE = taskIn(readFileSync(join(repo, 'site', 'wrangler.jsonc'), 'utf8'))
+export const { task: TASK_SITE, factory: FACTORY_SITE } = addressesIn(readFileSync(join(repo, 'site', 'wrangler.jsonc'), 'utf8'))
 export const WORKSPACE_NAME = 'Legan CI check'
 export const WORKSPACE_SLUGS = ['legancicheck', 'legan-ci-check']
 const ADDRESSES = WORKSPACE_SLUGS.map(slug => `/${slug}`).join(' or ')
@@ -111,45 +111,62 @@ export function summaryMarkdown({ verdict, target, line, failing = [], passed = 
   ].join('\n')
 }
 
+const sentToTask = state => ['on', 'split'].includes(state)
+
 export function addressOf(asked, { move, task = TASK_SITE }) {
   const known = [LIVE_SITE, ...(task ? [task] : [])]
   if (asked && asked !== 'auto') {
     const site = known.find(origin => asked === origin || asked === hostOf(origin))
     if (!site) return { problem: `--address is auto or ${known.map(hostOf).join(' or ')}` }
+    if (site === LIVE_SITE && move.state === 'split') return { problem: `the split is on, so ${hostOf(site)} only offers the apps: walk ${hostOf(task)}, and the check opens the Factory too` }
     if (site === LIVE_SITE && move.state === 'on') return { problem: `the move is on, so ${hostOf(site)} sends the app to ${hostOf(task)}: walk that address` }
     return { site }
   }
-  if (move.state === 'on') return { site: task }
+  if (sentToTask(move.state)) return { site: task }
   return isSettled(move.state) ? { site: LIVE_SITE } : { problem: `${moveLine(move)}. Try again, or name the address with --address` }
 }
 
-export async function followLinks({ site, task, move, both = move === 'on' }) {
+const NEW_LINKS = [`/${WORKSPACE_SLUGS[0]}/issues?from=old-link`, `/${WORKSPACE_SLUGS[0]}/settings/agents`]
+
+export async function followLinks({ site, task, factory = null, move, both = sentToTask(move) }) {
   const steps = []
   const expect = (step, error) => steps.push({ step, ok: !error, ...(error ? { error } : {}) })
-  const isPage = res => res.status === 200 && res.type.includes('text/html')
-  for (const path of [`/${WORKSPACE_SLUGS[0]}/issues?from=old-link`, `/${WORKSPACE_SLUGS[0]}/settings/agents`, '/login']) {
-    const res = await look(site, path)
-    if (move === 'on') {
-      const right = res.status === 302 && res.location === task + path
-      expect(`signed out: ${hostOf(site)}${path} goes to the same page at ${hostOf(task)}`, right ? null : `it answered ${answerOf(res)}`)
-      if (!right) continue
-      const there = await look(task, path)
-      expect(`signed out: ${hostOf(task)}${path} is a page`, isPage(there) ? null : `it answered ${answerOf(there)}`)
-    } else expect(`signed out: ${hostOf(site)}${path} stays`, isPage(res) ? null : `it answered ${answerOf(res)}`)
+  const stays = async (origin, path, words) => {
+    const res = await look(origin, path)
+    expect(`signed out: ${hostOf(origin)}${path} ${words}`, servedAt(origin, res) ? null : `it answered ${answerOf(res)}`)
   }
-  for (const origin of both ? [site, task] : [site]) for (const path of ['/install.sh', '/api/health']) {
+  const goes = async (from, to, path) => {
+    const res = await look(from, path)
+    const right = res.status === 302 && res.location === to + path
+    expect(`signed out: ${hostOf(from)}${path} goes to the same page at ${hostOf(to)}`, right ? null : `it answered ${answerOf(res)}`)
+    return right
+  }
+  const follow = async (from, to, path) => { if (await goes(from, to, path)) await stays(to, path, 'is a page') }
+  for (const path of [...NEW_LINKS, '/login']) {
+    if (move === 'on' || (move === 'split' && path !== '/login')) await follow(site, task, path)
+    else await stays(site, path, 'stays')
+  }
+  if (move === 'split') {
+    await follow(site, factory, FACTORY_LINK)
+    await goes(task, factory, FACTORY_LINK)
+    await goes(factory, task, NEW_LINKS[0])
+  }
+  for (const origin of [site, ...(both ? [task] : []), ...(move === 'split' ? [factory] : [])]) for (const path of ['/install.sh', '/api/health']) {
     const res = await look(origin, path)
     expect(`${hostOf(origin)}${path} answers 200 without a redirect`, res.status === 200 ? null : `it answered ${answerOf(res)}`)
   }
   return steps
 }
 
-export const signedLinkSteps = ({ site, task, move, slug }) => {
+export const signedLinkSteps = ({ site, task, factory, move, slug }) => {
   const path = `/${slug}/issues`
-  return [`open ${path}?from=old-link`, `url ${move === 'on' ? task : site}${path}`, 'drawn']
+  return [
+    `open ${path}?from=old-link`, `url ${sentToTask(move) ? task : site}${path}`, 'drawn',
+    ...(move === 'split' ? [`open /${slug}/factory`, `url ${factory}/${slug}/factory`, 'drawn', `open /${slug}`, `url ${site}/${slug}`, 'find link ~Task', 'find link ~Factory'] : []),
+  ]
 }
 
-async function followSigned({ site, task, move, token, slug }) {
+async function followSigned({ site, task, factory, move, token, slug }) {
   const keep = mkdtempSync(join(tmpdir(), 'legan-live-session-'))
   const file = join(keep, 'session')
   try {
@@ -159,11 +176,11 @@ async function followSigned({ site, task, move, token, slug }) {
     const open = async () => {
       const page = await openBrowser()
       return { ...page, setSession: async (origin, value) => {
-        for (const at of move === 'on' ? [origin, task] : [origin]) await page.setSession(at, value)
+        for (const at of [origin, ...(sentToTask(move) ? [task] : []), ...(move === 'split' ? [factory] : [])]) await page.setSession(at, value)
       } }
     }
     try {
-      const { results } = await driveSteps(target, parseSteps(signedLinkSteps({ site, task, move, slug })), { dir, timeout: 15_000, open })
+      const { results } = await driveSteps(target, parseSteps(signedLinkSteps({ site, task, factory, move, slug })), { dir, timeout: 15_000, open })
       return results.map(result => ({ step: `signed in: ${result.step}`, ok: result.ok, ...(result.ok ? {} : { error: result.error, near: result.near }) }))
     } finally {
       rmSync(dir, { recursive: true, force: true })
@@ -173,13 +190,13 @@ async function followSigned({ site, task, move, token, slug }) {
   }
 }
 
-const moveNow = () => TASK_SITE ? readMove(LIVE_SITE, TASK_SITE) : { state: 'never', detail: '' }
+const moveNow = () => TASK_SITE ? readMove(LIVE_SITE, TASK_SITE, { factory: FACTORY_SITE }) : { state: 'never', detail: '' }
 
 async function links(values, io) {
   const move = await moveNow()
   const done = (verdict, code, line, result) => report({ io, values, out: null, target: 'links', verdict, code, line, result })
   if (!isSettled(move.state)) return done('failed', 1, `${moveLine(move)}.`)
-  const steps = await followLinks({ site: LIVE_SITE, task: TASK_SITE, move: move.state })
+  const steps = await followLinks({ site: LIVE_SITE, task: TASK_SITE, factory: FACTORY_SITE, move: move.state })
   const passed = steps.every(step => step.ok)
   return done(passed ? 'passed' : 'failed', passed ? 0 : 1, `${moveLine(move)}, ${passed ? 'and every old link ends where it should, signed out' : 'and an old link or a file that must stay is wrong'}.`, { steps })
 }
@@ -269,7 +286,7 @@ async function check(values, io) {
     const account = await checkAccount(client(site, token))
     if (!account.ok) return done(account.code === 2 ? 'refused' : 'failed', account.code, account.line)
     if (!values.stack && isSettled(move.state)) {
-      const from = { site: LIVE_SITE, task: TASK_SITE, move: move.state }
+      const from = { site: LIVE_SITE, task: TASK_SITE, factory: FACTORY_SITE, move: move.state }
       followed = [...await followLinks({ ...from, both: site === TASK_SITE }), ...await followSigned({ ...from, token, slug: account.slug })]
     }
     if (!values.stack && !isSettled(move.state)) followed = [{ step: 'every answer agrees on the move', ok: false, error: moveLine(move) }]

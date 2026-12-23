@@ -1,11 +1,13 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { useRef } from 'react'
 import { DesignSystemProvider, Frame, OverlayHost } from '../../../design-system/index.ts'
-import { getRoute, hrefTo, navigate, useRoute } from '../../../lib/router.ts'
+import { getRoute, hrefTo } from '../../../lib/router.ts'
 import { getState, reset, update, useStore } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
-import { smallProject } from '../home/storyRecords.ts'
-import { Factory } from './Factory.tsx'
+import { NO_RECORDS, smallProject } from '../home/storyRecords.ts'
+import { FactorySidebar } from './FactorySidebar.tsx'
+import { MODULES } from './modules.ts'
 
 const meta = { title: 'Pages/Factory frame', id: 'pages-factory-frame', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
@@ -20,7 +22,7 @@ export const Home: Story = {
   play: async ({ canvasElement }) => {
     const side = await sidebar(canvasElement)
     await expect(side.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page')
-    await expect(side.getByRole('link', { name: /^Work orders \d+ need you$/ })).toBeVisible()
+    await expect(side.getByRole('link', { name: /^Work orders 1 needs you$/ })).toBeVisible()
     await userEvent.keyboard('gb')
     await expect(await side.findByRole('button', { name: 'Blueprints, back to the main menu' })).toBeVisible()
     await userEvent.keyboard('gw')
@@ -44,6 +46,157 @@ export const RecordKeepsTheSidebar: Story = {
   },
 }
 
+export const FirstRow: Story = {
+  ...page('/factory/invoices/work-orders', { setup: smallProject }),
+  name: 'Going into a module puts focus on its first row, also when its record is already open',
+  play: async ({ canvasElement }) => {
+    const side = await sidebar(canvasElement)
+    await userEvent.keyboard('gr')
+    const first = async () => (await side.findAllByRole('treeitem')).find(one => !one.classList.contains('tree-section'))!
+    await waitFor(async () => expect(await first()).toHaveFocus())
+    const opened = getRoute().path
+    await userEvent.click(side.getByRole('button', { name: 'Requirements, back to the main menu' }))
+    await waitFor(() => expect(side.getByRole('link', { name: /^Requirements/ })).toHaveFocus())
+    await userEvent.keyboard('gr')
+    await waitFor(async () => expect(await first()).toHaveFocus())
+    await expect(getRoute().path).toBe(opened)
+    await userEvent.keyboard('gs')
+    await waitFor(() => expect(getRoute().path, 'a shortcut wins over the row that starts with S').toBe('/factory/invoices/settings'))
+  },
+}
+
+export const SwitchModule: Story = {
+  ...page('/requirement/REQ-1', { setup: smallProject }),
+  name: 'The module’s name opens every other module, Settings and the task app',
+  play: async ({ canvasElement }) => {
+    const side = await sidebar(canvasElement)
+    await expect(side.queryByRole('link', { name: 'Task app' }), 'only pinned in the main list').toBeNull()
+    await userEvent.click(side.getByRole('button', { name: 'Requirements, switch module' }))
+    const menu = within(await screen.findByRole('menu', { name: 'Switch module' }))
+    await expect(menu.getAllByRole('menuitem')).toHaveLength(11)
+    await userEvent.click(menu.getByRole('menuitem', { name: /^Work orders/ }))
+    await waitFor(() => expect(getRoute().path).toBe('/factory/invoices/work-orders'))
+  },
+}
+
+export const NeedsYou: Story = {
+  ...page('/factory/invoices/documents', { setup: smallProject }),
+  name: 'Needs you opens over the page, is walked with the arrows, and gives focus back',
+  play: async ({ canvasElement }) => {
+    const side = await sidebar(canvasElement)
+    await userEvent.keyboard('gn')
+    const list = within(await screen.findByRole('dialog', { name: 'Needs you' }))
+    const rows = list.getAllByRole('link')
+    await expect(rows.map(one => one.textContent)).toEqual(['Send one reminder three days before the due dateWork orders / WO-1 / Build it again', 'Late payment reportBlueprints / BP-2 / Approve revision 2', 'All on Home'])
+    await waitFor(() => expect(rows[0]).toHaveFocus())
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}')
+    await expect(rows[2]).toHaveFocus()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(side.getByRole('button', { name: /^Needs you/ })).toHaveFocus())
+    await expect(getRoute().path, 'the page stays').toBe('/factory/invoices/documents')
+    await userEvent.keyboard('gn')
+    await userEvent.click(await screen.findByRole('link', { name: 'All on Home' }))
+    await waitFor(() => expect(within(canvasElement).getByRole('heading', { name: 'Needs you' })).toHaveFocus())
+  },
+}
+
+export const NothingNeedsYou: Story = {
+  ...page('/factory/invoices/work-orders', { setup: () => update(NO_RECORDS) }),
+  name: 'With nothing to do, Needs you says so and has no number',
+  play: async ({ canvasElement }) => {
+    const side = await sidebar(canvasElement)
+    await userEvent.click(side.getByRole('button', { name: 'Needs you' }))
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Nothing needs you right now' })).toHaveFocus())
+  },
+}
+
+const LONG = 'Nhắc khách hàng thanh toán hóa đơn trước ngày đến hạn cho toàn bộ chi nhánh miền Trung và Tây Nguyên'
+
+export const LongProjectName: Story = {
+  ...page('/factory/invoices', { setup: () => {
+    smallProject()
+    update(s => ({ projects: s.projects.map(one => one.id === 'invoices' ? { ...one, name: LONG } : one) }))
+  } }),
+  name: 'A long project name is cut before the bell and shown whole in the list',
+  play: async ({ canvasElement }) => {
+    const side = await sidebar(canvasElement)
+    const name = side.getByRole('button', { name: `Project: ${LONG}` })
+    await expect(name.getBoundingClientRect().right).toBeLessThanOrEqual(side.getByRole('button', { name: /^Notifications/ }).getBoundingClientRect().left)
+    await userEvent.click(name)
+    await waitFor(() => expect(screen.getByRole('menuitemradio', { name: LONG })).toBeVisible())
+  },
+}
+
+export const FindAProject: Story = {
+  ...page('/factory/invoices/tests', { setup: smallProject }),
+  name: 'A project is found by typing, and Enter opens it in the same module',
+  play: async ({ canvasElement }) => {
+    const side = await sidebar(canvasElement)
+    await userEvent.click(side.getByRole('button', { name: /^Project: / }))
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Find a project…' })).toHaveFocus())
+    await userEvent.keyboard('house{Enter}')
+    await waitFor(() => expect(getRoute().path).toMatch(/^\/factory\/(?!invoices).+\/tests$/))
+  },
+}
+
+const EXTRA = ['Payment policies', 'Email templates', 'Portal design', 'Client interviews', 'Release checks', 'Integrations']
+
+export const FourteenModules: Story = {
+  render: () => <Fourteen />,
+  beforeEach: () => {
+    reset()
+    smallProject()
+    document.documentElement.dataset['look'] = 'factory'
+    return () => { delete document.documentElement.dataset['look'] }
+  },
+  name: 'With fourteen modules only the list scrolls, and Settings and the person stay in view',
+  play: async ({ canvasElement }) => {
+    const side = await sidebar(canvasElement)
+    const list = canvasElement.querySelector('.fac-scroll')!
+    await expect(list.scrollHeight).toBeGreaterThan(list.clientHeight)
+    for (const name of ['Settings', 'Task app']) await expect(side.getByRole('link', { name }).getBoundingClientRect().bottom).toBeLessThanOrEqual(520)
+    await expect(side.getByRole('button', { name: /^Account: / }).getBoundingClientRect().bottom).toBeLessThanOrEqual(520)
+    await expect(side.getByRole('link', { name: 'Integrations' })).toBeInTheDocument()
+  },
+}
+
+function Fourteen() {
+  const project = useStore(s => s.projects.find(one => one.id === 'invoices'))!
+  const work = MODULES.find(one => one.id === 'feedback')!
+  const modules = [...MODULES, ...EXTRA.map(label => ({ ...work, id: label as typeof work.id, label }))]
+  const entering = useRef(null)
+  return (
+    <DesignSystemProvider people={[]} agent={getState().agent} routeHref={hrefTo}>
+      <OverlayHost>
+        <div style={{ height: 520 }}>
+          <Frame><FactorySidebar project={project} module="work-orders" current={null} waiting={[]} running={0} main={false} entering={entering} onMain={() => {}} onOpen={() => {}} onLink={() => {}} modules={modules} /></Frame>
+        </div>
+      </OverlayHost>
+    </DesignSystemProvider>
+  )
+}
+
+export const KeepsItsPlace: Story = {
+  ...page('/requirement/REQ-1', { setup: () => {
+    smallProject()
+    update(s => ({ requirements: s.requirements!.map(one => one.key === 'REQ-1' ? { ...one, body: Array.from({ length: 60 }, (_, n) => ({ id: `long${n}`, type: 'p' as const, text: `Line ${n + 1} of a long requirement.` })) } : one) }))
+  } }),
+  name: 'A document is where you left it after a look at another module and Back',
+  play: async ({ canvasElement }) => {
+    await sidebar(canvasElement)
+    const text = () => canvasElement.querySelector('.doc-scroll')!
+    await waitFor(() => expect(text().scrollHeight).toBeGreaterThan(text().clientHeight + 400))
+    text().scrollTop = 400
+    await waitFor(() => expect(text().scrollTop).toBe(400))
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+    await userEvent.keyboard('gw')
+    await waitFor(() => expect(getRoute().path).toBe('/factory/invoices/work-orders'))
+    history.back()
+    await waitFor(() => expect(getRoute().path).toBe('/requirement/REQ-1'))
+    await waitFor(() => expect(text().scrollTop).toBe(400))
+  },
+}
+
 export const OldTabLink: Story = {
   ...page('/project/invoices?tab=work-orders'),
   name: 'An old project tab link opens the Factory',
@@ -59,6 +212,36 @@ export const AnotherProject: Story = {
     const others = (await screen.findAllByRole('menuitemradio')).filter(one => one.getAttribute('aria-checked') !== 'true')
     await userEvent.click(others[0]!)
     await waitFor(() => expect(getRoute().path).toMatch(/^\/factory\/(?!invoices).+\/requirements$/))
+  },
+}
+
+export const LostProject: Story = {
+  ...page('/factory/no-such-project', { setup: smallProject }),
+  name: 'A project that is gone leads back into the Factory',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('Project not found')).toBeVisible()
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Back to the Factory' }))
+    await waitFor(() => expect(getRoute().path).toMatch(/^\/factory\/[^/]+$/))
+    await expect(await sidebar(canvasElement)).toBeTruthy()
+  },
+}
+
+export const Unread: Story = {
+  ...page('/factory/invoices', { setup: () => {
+    note()
+    update(s => ({ inbox: [{ ...s.inbox[0]!, id: 'older', line: 'Attempt 1 has started', session: 'wo-wor-1', kind: 'agent', read: true }, ...s.inbox] }))
+  } }),
+  name: 'The bell shows all news or only what is unread',
+  play: async ({ canvasElement }) => {
+    const side = await sidebar(canvasElement)
+    await userEvent.click(side.getByRole('button', { name: 'Notifications, 1 unread' }))
+    const panel = within(await screen.findByRole('dialog', { name: 'Notifications' }))
+    await userEvent.click(panel.getByRole('tab', { name: 'Unread' }))
+    await waitFor(() => expect(panel.getByRole('tab', { name: 'Unread' })).toHaveAttribute('aria-selected', 'true'))
+    await userEvent.click(panel.getByRole('button', { name: 'Mark all as read' }))
+    await expect(await panel.findByText('Nothing unread')).toBeVisible()
+    await userEvent.click(panel.getByRole('tab', { name: 'All' }))
+    await expect((await panel.findAllByRole('link')).length).toBeGreaterThan(0)
   },
 }
 
@@ -86,45 +269,72 @@ export const OnAPhone: Story = {
   },
 }
 
-function Alone() {
-  const people = useStore(s => s.people)
-  const agent = useStore(s => s.agent)
-  const { path, query } = useRoute()
-  const [, , project = '', module = ''] = path.split('/')
-  return (
-    <DesignSystemProvider people={people} agent={agent} routeHref={hrefTo}>
-      <OverlayHost><Frame><Factory path={path} query={query} params={{ project, ...(module && { module }) }} /></Frame></OverlayHost>
-    </DesignSystemProvider>
-  )
-}
-
-const signIn = () => {
-  reset()
+const note = () => {
   smallProject()
-  navigate('/factory/invoices', { replace: true })
-  note()
+  update(s => ({ inbox: [{ id: 'build', issue: null, who: 'legan', kind: 'agent', line: 'Attempt 1 is ready for review', time: '2027-01-11T02:24:00.000Z', read: false, archived: false, snoozed: null, session: 'wo-wor-1' }, ...s.inbox] }))
 }
 
-const note = () => update(s => ({ inbox: [{ id: 'build', issue: null, who: 'legan', kind: 'agent', line: 'Attempt 1 is ready for review', time: '2027-01-11T02:24:00.000Z', read: false, archived: false, snoozed: null, session: 'wo-wor-1' }, ...s.inbox] }))
-
-export const WithoutTheRail: Story = {
-  render: () => <Alone />,
-  beforeEach: signIn,
-  name: 'Without the rail it has its own account menu and notifications',
+export const NotificationsAndAccount: Story = {
+  ...page('/factory/invoices', { setup: note }),
+  name: 'Notifications, account and help are in the sidebar',
   play: async ({ canvasElement }) => {
     const side = await sidebar(canvasElement)
     await expect(side.getByRole('button', { name: /^Account: / })).toBeVisible()
+    await expect(side.getByRole('button', { name: 'Help' })).toBeVisible()
     await userEvent.click(side.getByRole('button', { name: 'Notifications, 1 unread' }))
-    await userEvent.click(await screen.findByRole('link', { name: /Attempt 1 is ready for review/ }))
+    const news = await screen.findByRole('link', { name: /Attempt 1 is ready for review/ })
+    await waitFor(() => expect(news, 'ready for the keyboard').toHaveFocus())
+    await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(getRoute().path).toBe('/work-order/WO-1'))
     await expect(getState().inbox.find(one => one.id === 'build')?.read).toBe(true)
   },
 }
 
-export const WithTheRail: Story = {
+export const OneSidebar: Story = {
   ...page('/factory/invoices', { setup: smallProject }),
-  name: 'Beside the rail it shows no second account menu',
-  play: async ({ canvasElement }) => { await expect((await sidebar(canvasElement)).queryByRole('button', { name: /^Account: / })).toBeNull() },
+  name: 'There is one sidebar, and Task app leaves the Factory and its look',
+  play: async ({ canvasElement }) => {
+    const side = await sidebar(canvasElement)
+    await expect(canvasElement.querySelector('.rail'), 'no icon strip').toBeNull()
+    await expect(document.documentElement.dataset['look']).toBe('factory')
+    await userEvent.click(side.getByRole('link', { name: 'Task app' }))
+    await waitFor(() => expect(canvasElement.querySelector('.rail')).not.toBeNull())
+    await expect(document.documentElement.dataset['look'], 'the look stays behind').toBeUndefined()
+  },
+}
+
+export const Collapsed: Story = {
+  ...page('/factory/invoices/work-orders', { setup: smallProject }),
+  beforeEach: () => { localStorage.removeItem('legan.sidebar.factory.hidden') },
+  name: 'Collapsed, the page takes the whole window and focus is on the button that brings the sidebar back',
+  play: async ({ canvasElement }) => {
+    const side = await sidebar(canvasElement)
+    side.getByRole('link', { name: /^Work orders/ }).focus()
+    await userEvent.keyboard('{Control>}.{/Control}')
+    const toggle = await within(canvasElement).findByRole('button', { name: 'Expand navigation sidebar' })
+    await expect(toggle).toHaveFocus()
+    await waitFor(() => expect(canvasElement.querySelector('main.panel')!.getBoundingClientRect().left).toBeLessThanOrEqual(1))
+    await userEvent.click(toggle)
+    await expect(await within(canvasElement).findByRole('button', { name: 'Collapse navigation sidebar' })).toHaveFocus()
+    await waitFor(() => expect(canvasElement.querySelector('main.panel')!.getBoundingClientRect().left).toBeGreaterThan(199))
+  },
+}
+
+export const AgentBesideThePage: Story = {
+  ...page('/requirement/REQ-1', { setup: smallProject }),
+  name: 'The agent takes its room from the page, never from the sidebar, and closing it returns to its button',
+  play: async ({ canvasElement }) => {
+    await sidebar(canvasElement)
+    const edges = () => ['.side', 'main.panel'].map(one => Math.round(canvasElement.querySelector(one)!.getBoundingClientRect().right))
+    const [sideBefore, pageBefore] = edges()
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Agent' }))
+    const panel = await screen.findByRole('complementary', { name: 'Agent' })
+    await waitFor(() => expect(edges()).toEqual([sideBefore, pageBefore! - 320]))
+    await expect(Math.round(panel.getBoundingClientRect().left)).toBe(pageBefore! - 320)
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(within(canvasElement).getByRole('button', { name: 'Agent' })).toHaveFocus())
+    await expect(edges()).toEqual([sideBefore, pageBefore])
+  },
 }
 
 export const Start: Story = {

@@ -40,3 +40,40 @@ export function findRecords(found: Finding | null | undefined, q: string): { rec
     return score ? [{ record, score: score + (record.project === found.project ? HERE : 0), whole: score === WHOLE_KEY }] : []
   }).sort((a, b) => b.score - a.score || Date.parse(b.record.updated) - Date.parse(a.record.updated))
 }
+
+export const several = (kind: string): string => kind === 'Feedback' ? kind : `${kind}s`
+
+export type ProjectHit = { record: FoundRecord; line: string | null }
+
+const TEXT_FROM = 2
+const TEXT_UNDER = 100
+const AROUND = 28
+
+function around(line: string, at: number, length: number): string {
+  const from = Math.max(0, at - AROUND)
+  return (from ? '…' : '') + line.slice(from, at + length + 2 * AROUND).trim() + (at + length + 2 * AROUND < line.length ? '…' : '')
+}
+
+const closeness = (title: string, words: string): number => title === words ? 3 : title.startsWith(words) ? 2 : title.includes(words) ? 1 : 0
+
+export function searchProject(found: Finding, q: string, kind: string | null = null, most = TEXT_UNDER): ProjectHit[] {
+  const words = folded(q.trim())
+  if (!words) return []
+  const fits = ({ record, whole = false }: { record: FoundRecord; whole?: boolean }) => (whole || !found.project || record.project === found.project) && (!kind || record.kind === kind)
+  const named = findRecords(found, q).filter(fits)
+  const hits: ProjectHit[] = named
+    .toSorted((a, b) => Number(b.whole) - Number(a.whole) || closeness(folded(b.record.title), words) - closeness(folded(a.record.title), words))
+    .map(({ record }) => ({ record, line: null }))
+  if (words.length < TEXT_FROM || hits.length >= most) return hits
+  const shown = new Set(hits.map(one => one.record.id))
+  for (const record of found.records) {
+    if (shown.has(record.id) || !fits({ record })) continue
+    const line = record.lines().find(one => folded(one).includes(words))
+    if (line) hits.push({ record, line: around(line, folded(line).indexOf(words), words.length) })
+    if (hits.length >= most) break
+  }
+  return hits
+}
+
+export const searchElsewhere = (found: Finding, q: string): ProjectHit[] =>
+  findRecords(found, q).filter(({ record, whole }) => !whole && record.project !== found.project).map(({ record }) => ({ record, line: null }))

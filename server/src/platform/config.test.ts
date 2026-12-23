@@ -36,6 +36,7 @@ test('loopback proxy addresses are off by default and refused anywhere but a loc
   assert.equal(loadConfig({ ...base, SITE_ORIGIN: 'http://localhost:5173', LEGAN_LOOPBACK_PROXIES: 'on' }).loopbackProxies, true)
   assert.throws(() => loadConfig({ ...base, SITE_ORIGIN: 'http://localhost:5173', TASK_ORIGIN: 'https://task.legan.app', LEGAN_LOOPBACK_PROXIES: 'on' }), /LEGAN_LOOPBACK_PROXIES: works only when TASK_ORIGIN is localhost/)
   assert.equal(loadConfig({ ...base, SITE_ORIGIN: 'http://localhost:5173', TASK_ORIGIN: 'http://127.0.0.1:5174', LEGAN_LOOPBACK_PROXIES: 'on' }).loopbackProxies, true)
+  assert.throws(() => loadConfig({ ...base, SITE_ORIGIN: 'http://localhost:5173', FACTORY_ORIGIN: 'https://factory.legan.app', LEGAN_LOOPBACK_PROXIES: 'on' }), /works only when FACTORY_ORIGIN is localhost/)
 })
 
 test('the task address is the site address until TASK_ORIGIN names another, by the same rules', () => {
@@ -46,8 +47,14 @@ test('the task address is the site address until TASK_ORIGIN names another, by t
   assert.throws(() => loadConfig({ ...base, TASK_ORIGIN: 'task.legan.app' }), /TASK_ORIGIN/)
 })
 
+test('the own addresses are the ones that are set, each once', () => {
+  assert.deepEqual(loadConfig(base).ownOrigins, ['https://legan.app'])
+  assert.deepEqual(loadConfig({ ...base, TASK_ORIGIN: 'https://legan.app', FACTORY_ORIGIN: '' }).ownOrigins, ['https://legan.app'])
+  assert.deepEqual(loadConfig({ ...base, TASK_ORIGIN: 'https://task.legan.app', FACTORY_ORIGIN: 'https://Factory.legan.app/x' }).ownOrigins, ['https://legan.app', 'https://task.legan.app', 'https://factory.legan.app'])
+})
+
 test('an address without http or https is refused, because its origin reads as null and would let any sandboxed page in', () => {
-  for (const name of ['SITE_ORIGIN', 'TASK_ORIGIN']) {
+  for (const name of ['SITE_ORIGIN', 'TASK_ORIGIN', 'FACTORY_ORIGIN']) {
     for (const value of ['legan.app:443', 'data:text/html,x', 'ftp://legan.app']) assert.throws(() => loadConfig({ ...base, [name]: value }), new RegExp(name), `${name}=${value}`)
   }
 })

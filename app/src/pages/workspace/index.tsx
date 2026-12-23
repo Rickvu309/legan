@@ -33,6 +33,7 @@ function TeamProjects({ params, path, query }: RouteProps) {
 
 actions.projectFiles = { upload: uploadFiles, dismiss: dismissUpload, resume: resumeUploads }
 actions.workspaceMenu = workspaceMenu
+actions.switchWorkspace = openSwitchWorkspace
 actions.newProject = (options = {}) => {
   const [, area, id] = getRoute().path.split('/')
   openNewProject({ team: area === 'team' ? id : undefined, initiative: area === 'initiative' ? id : undefined, ...options })

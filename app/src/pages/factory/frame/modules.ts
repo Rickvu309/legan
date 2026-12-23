@@ -1,5 +1,8 @@
 import type { ComponentType } from 'react'
 import type { Project } from '../../../../../shared/index.ts'
+import { Agents } from '../agents/Agents.tsx'
+import { AgentsAside } from '../agents/AgentsAside.tsx'
+import { newChat } from '../agents/newChat.ts'
 import { openNewBlueprint } from '../blueprints/NewBlueprint.tsx'
 import { BlueprintsAside } from '../blueprints/BlueprintsAside.tsx'
 import { Blueprints } from '../blueprints/Blueprints.tsx'
@@ -11,6 +14,7 @@ import { FeedbackAside } from '../feedback/FeedbackAside.tsx'
 import { FeedbackPage } from '../feedback/FeedbackPage.tsx'
 import { Home } from '../home/Home.tsx'
 import type { RecordKind } from '../kit/kinds.ts'
+import type { DocKind } from '../kit/spec.ts'
 import { openNewRequirement } from '../requirements/NewRequirement.tsx'
 import { Requirements } from '../requirements/Requirements.tsx'
 import { RequirementsAside } from '../requirements/RequirementsAside.tsx'
@@ -33,26 +37,31 @@ export type FactoryModule = {
   label: string
   icon: string
   key: string
-  group: 'start' | 'work' | 'setup'
+  group: 'top' | 'start' | 'work' | 'setup'
   Page: ComponentType<ModulePageProps>
   Aside?: ComponentType<{ project: Project; current: string | null }>
   create?: { label: string; shortcut: string; run: (project: string) => void }
   sections?: Record<string, { label: string; run: (project: string) => void }>
   listsInPage?: boolean
+  specs?: DocKind
 }
 
 export const MODULES: readonly FactoryModule[] = [
-  { id: 'home', label: 'Home', icon: 'home', key: 'g h', group: 'start', Page: Home },
+  { id: 'home', label: 'Home', icon: 'home', key: 'g h', group: 'top', Page: Home },
+  {
+    id: 'agents', label: 'Agents', icon: 'chat', key: 'g a', group: 'top', Page: Agents, Aside: AgentsAside,
+    create: { label: 'New chat', shortcut: 'n a', run: newChat },
+  },
   {
     id: 'documents', label: 'Documents', icon: 'documents', key: 'g d', group: 'start', Page: Documents, Aside: DocumentsAside, listsInPage: true,
     create: { label: 'New document', shortcut: 'n d', run: project => navigate(documentsPath(project, 'new')) },
   },
   {
-    id: 'requirements', label: 'Requirements', icon: 'facRequirements', key: 'g r', group: 'work', Page: Requirements, Aside: RequirementsAside,
+    id: 'requirements', label: 'Requirements', icon: 'facRequirements', key: 'g r', group: 'work', Page: Requirements, Aside: RequirementsAside, specs: 'requirement',
     create: { label: 'New requirement', shortcut: 'n r', run: project => openNewRequirement({ project }) },
   },
   {
-    id: 'blueprints', label: 'Blueprints', icon: 'facBlueprints', key: 'g b', group: 'work', Page: Blueprints, Aside: BlueprintsAside,
+    id: 'blueprints', label: 'Blueprints', icon: 'facBlueprints', key: 'g b', group: 'work', Page: Blueprints, Aside: BlueprintsAside, specs: 'blueprint',
     create: { label: 'New blueprint', shortcut: 'n b', run: project => openNewBlueprint({ project }) },
   },
   {
@@ -69,5 +78,5 @@ export const MODULES: readonly FactoryModule[] = [
     create: { label: 'New feedback', shortcut: 'n f', run: project => openAddFeedback(project) },
     sections: { themes: { label: 'New theme', run: project => openNewTheme({ project }) } },
   },
-  { id: 'settings', label: 'Settings', icon: 'railSettings', key: 'g s', group: 'setup', Page: Settings },
+  { id: 'settings', label: 'Settings', icon: 'gear', key: 'g s', group: 'setup', Page: Settings },
 ]

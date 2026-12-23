@@ -1,1 +1,16 @@
-export const LANE = ['pages-draw', 'documents', 'hidden-pages', 'due-date', 'project-update', 'inbox', 'view-filters', 'fresh-workspace', 'sign-in', 'display-options', 'live-thread', 'acceptance', 'acceptance-channels', 'composer-files', 'factory-plan', 'factory-build', 'factory-deliver', 'factory-around', 'move-keeps-work', 'move-and-back', 'move-two-accounts', 'move-open-tab', 'move-mail-and-links']
+export const GROUPS = {
+  'group-1': ['acceptance'],
+  'group-2': ['factory-deliver', 'sign-in'],
+  'group-3': ['factory-plan', 'project-update', 'due-date'],
+  'group-4': ['display-options', 'documents'],
+  'group-5': ['pages-draw', 'factory-build', 'live-thread'],
+  'group-6': ['hidden-pages', 'inbox', 'fresh-workspace', 'composer-files'],
+  'group-7': ['move-keeps-work', 'factory-around', 'move-two-accounts', 'move-split', 'view-filters'],
+  'group-8': ['move-open-tab', 'move-and-back', 'move-mail-and-links', 'acceptance-channels'],
+}
+
+export const LANE = Object.values(GROUPS).flat()
+
+export const journeysOf = names => names.flatMap(name => GROUPS[name] ?? [name])
+
+export const runnable = name => LANE.includes(name) || Object.hasOwn(GROUPS, name)

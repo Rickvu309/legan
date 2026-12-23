@@ -105,6 +105,14 @@ test('without a run id in the answer it finds the run by the request id in its n
   assert.match(listed[1], /event=workflow_dispatch&branch=remote%2Ffeat%2Fremote%2Fsite/)
 })
 
+test('a journey or journey group gets its own scratch branch, so several run side by side', async () => {
+  const s = setup([DISPATCH(null), { args: 'api repos/{owner}/{repo}/actions/workflows/remote.yml/runs', runsFor: 77 }, RUN(77, 'completed', 'success'), NO_FILES])
+  const r = await s.remote(['journey', 'group-3', '--no-wait'])
+  assert.equal(r.code, 0, r.text)
+  const listed = s.ghCalls().find(c => c[1]?.includes('/runs?'))
+  assert.match(listed[1], /event=workflow_dispatch&branch=remote%2Ffeat%2Fremote%2Fjourney-group-3/)
+})
+
 test('findRun matches the request id as a whole word', () => {
   const runs = [{ id: 1, display_title: 'remote site r-abc12345x' }, { id: 2, display_title: 'remote site r-abc12345' }]
   assert.equal(findRun(runs, 'r-abc12345').id, 2)

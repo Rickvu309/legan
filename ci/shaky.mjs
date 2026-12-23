@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { parseArgs, stripVTControlCharacters } from 'node:util'
-import { MAX_SHARDS } from './stories.mjs'
+import { STORY_LANES } from './stories.mjs'
 
 export const SHAKY_DIR = 'ci-shaky'
 export const RUN_FILE = 'shaky-run.json'
@@ -11,7 +11,7 @@ export const ARTIFACT = 'shaky'
 export const ISSUE_TITLE = 'Shaky tests and stories'
 export const WINDOW_DAYS = 30
 const DAY = 24 * 60 * 60 * 1000
-export const STORY_LANES = Object.keys(MAX_SHARDS)
+export { STORY_LANES }
 export const MAX_FRESH = 8
 export const READ_BUDGET_MS = 60 * 1000
 

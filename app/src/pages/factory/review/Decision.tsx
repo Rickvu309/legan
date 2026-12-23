@@ -1,5 +1,6 @@
 import { useEffect, useRef, type KeyboardEvent } from 'react'
 import { Button, Field, Icon, IconButton, Textarea } from '../../../design-system/index.ts'
+import { ReasonButton } from '../kit/ReasonButton.tsx'
 import { StageMark } from '../kit/marks.tsx'
 import { useChoices } from './SpecChange.tsx'
 import { reviewPath } from './paths.ts'
@@ -63,7 +64,7 @@ function RequestStep({ review }: { review: ReviewState }) {
       </div>
       <Problem text={problem} />
       {!ready && !problem && <p className="fac-rv-hint">Say what should change, or mark a criterion not met.</p>}
-      <div className="fac-rv-acts"><Button type="button" onClick={close}>Back</Button><Button type="submit" kind="primary" kbd="Mod Enter" disabled={!ready} loading={press.busy}>Request changes</Button></div>
+      <div className="fac-rv-acts"><Button type="button" onClick={close}>Back</Button><ReasonButton type="submit" kind="primary" kbd="Mod Enter" reason={ready ? null : 'Say what should change first.'} loading={press.busy}>Request changes</ReasonButton></div>
     </form>
   )
 }

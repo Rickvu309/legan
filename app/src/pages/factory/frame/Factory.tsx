@@ -1,6 +1,8 @@
 import { useEffect, type ComponentType } from 'react'
 import { factoryOn } from '../../../lib/available.ts'
 import { useStore } from '../../../lib/store.ts'
+import { actions } from '../../../shell/actions.ts'
+import { FACTORY_START } from './paths.ts'
 import { BlueprintPage } from '../blueprints/BlueprintPage.tsx'
 import { KINDS, type RecordKind } from '../kit/kinds.ts'
 import { RecordNotFound } from '../kit/RecordPage.tsx'
@@ -49,10 +51,15 @@ export function Factory(props: RouteProps) {
   if (!on && !kind) return <Notice title="The software factory is off" text="Turn it on for this workspace, then open the project again." action="Open Settings" to="/settings/factory" />
   const Alone = route?.Page ?? route?.WithoutProject
   if (!project && Alone) return <Alone {...props} />
-  if (!project) return <Notice title="Project not found" text="It may have been deleted." action="Back to projects" to="/projects" />
+  if (!project) return <Notice title="Project not found" text="It may have been deleted." action="Back to the Factory" to={FACTORY_START} />
+  if (params['module'] === 'search' && !section && actions.ProjectResults) return (
+    <FactoryFrame project={project} module="search" current={null}>
+      <actions.ProjectResults key={project.id} project={project.id} query={props.query} />
+    </FactoryFrame>
+  )
   if (!module) return <Notice title="Page not found" text="This page was moved or never existed." action={`Back to ${project.name}`} to={`/factory/${project.id}`} />
   return (
-    <FactoryFrame project={project} module={module.id} section={kind ? KINDS[kind].section ?? null : section} current={key ?? (id === 'documents' ? section : null)}>
+    <FactoryFrame project={project} module={module.id} section={kind ? KINDS[kind].section ?? null : section} current={key ?? (id === 'documents' || id === 'agents' ? section : null)}>
       {route?.Page ? <route.Page {...props} /> : <module.Page key={project.id} project={project} section={section} kind={kind} record={key} />}
     </FactoryFrame>
   )

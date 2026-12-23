@@ -14,6 +14,7 @@ export interface TreeItem {
   count?: number
   countLabel?: string
   counts?: TreeCount[]
+  status?: { icon: string; tone?: 'success' | 'warning' | 'info'; label: string; attention: boolean; priority?: boolean }
   unread?: boolean
   children?: TreeItem[]
 }

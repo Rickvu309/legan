@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
+import { FACTORY_PAGES } from '../src/lib/places/places.ts'
 import { readPackRoutes, readPageRoutes, routePreloads, specificity } from './page-routes.mjs'
 
 const APP = fileURLToPath(new URL('..', import.meta.url))
@@ -50,4 +51,11 @@ test('a page entry written in TypeScript is read the same way, through satisfies
   const route = [{ path: '/x', area: 'home', layout: 'home' }]
   assert.deepEqual(readPackRoutes('index.tsx', "import type { Route } from '../../lib/router.ts'\nexport const routes = [{ path: '/x', area: 'home', layout: 'home', Component: X }] satisfies Route[]", null), route)
   assert.deepEqual(readPackRoutes('index.tsx', "export const routes = [{ path: '/x', area: 'home', layout: 'home', Component: X }] as const", null), route)
+})
+
+test('the Factory’s list of first segments is exactly the routes in the Factory’s frame', () => {
+  const first = route => route.path.split('/')[1]
+  const routes = readPageRoutes(APP)
+  assert.deepEqual([...new Set(routes.filter(route => route.layout === 'factory').map(first))].sort(), [...FACTORY_PAGES].sort())
+  assert.deepEqual(routes.filter(route => route.layout !== 'factory' && FACTORY_PAGES.has(first(route))), [])
 })

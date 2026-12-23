@@ -104,10 +104,10 @@ kbd { font-family: inherit; }
 .as-attached .ico { flex: none; }
 .as-bubble { max-width: 70%; padding: 8px 12px; border-radius: var(--r-panel); background: var(--pressed); font-size: var(--text-lg); line-height: 24px; font-weight: var(--weight-normal); color: var(--body); white-space: pre-wrap; overflow-wrap: anywhere; }
 .as-msg.agent { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
-.as-prose p { white-space: pre-wrap; font-size: var(--text-lg); line-height: 24px; font-weight: var(--weight-normal); letter-spacing: -.1px; color: var(--body); overflow-wrap: anywhere; }
+.as-prose p { white-space: pre-wrap; font-size: var(--text-lg); line-height: 24px; font-weight: var(--weight-normal); letter-spacing: var(--tracking-prose); color: var(--body); overflow-wrap: anywhere; }
 .as-prose p + p { margin-top: 16px; }
 .as-prose b { font-weight: var(--weight-semibold); color: var(--heading); }
-.as-prose .as-md { font-size: var(--text-lg); line-height: 24px; font-weight: var(--weight-normal); letter-spacing: -.1px; }
+.as-prose .as-md { font-size: var(--text-lg); line-height: 24px; font-weight: var(--weight-normal); letter-spacing: var(--tracking-prose); }
 .as-prose .as-md > :last-child { margin-bottom: 0; }
 .as-note { display: flex; flex-direction: column; gap: 16px; }
 .as-msg-acts { user-select: none; display: flex; gap: 2px; opacity: 0; transition: opacity var(--duration-base); }
@@ -147,7 +147,7 @@ kbd { font-family: inherit; }
 .as-reply { display: flex; flex-direction: column; gap: 6px; padding: 8px 8px 8px 10px; border-radius: 20px; background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline), var(--shadow-control); cursor: text; transition: box-shadow var(--duration-base) var(--ease-out); }
 .as-reply:focus-within { box-shadow: inset 0 0 0 1px var(--field), var(--shadow-menu); }
 [data-input=key] .as-reply { transition-duration: 0s; }
-.as-reply textarea { display: block; width: calc(100% + 12px); max-height: min(240px, 40vh); min-height: 28px; margin: 0 -6px; padding: 2px 12px; resize: none; overflow-y: auto; font-size: var(--text-lg); line-height: 24px; font-weight: var(--weight-normal); letter-spacing: -.1px; color: var(--body); caret-color: var(--accent); }
+.as-reply textarea { display: block; width: calc(100% + 12px); max-height: min(240px, 40vh); min-height: 28px; margin: 0 -6px; padding: 2px 12px; resize: none; overflow-y: auto; font-size: var(--text-lg); line-height: 24px; font-weight: var(--weight-normal); letter-spacing: var(--tracking-prose); color: var(--body); caret-color: var(--accent); }
 .as-reply textarea::placeholder { color: var(--caption); }
 .as-reply textarea:focus-visible { outline: none; }
 .as-reply-foot { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-height: 28px; cursor: text; }

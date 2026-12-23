@@ -1,7 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { LANE, runLane } from './journeys.mjs'
+import { GROUPS, LANE, runLane } from './journeys.mjs'
+import { journeysOf, runnable } from './journeys-lane.mjs'
 import { journeyNames, journeysDir, readSteps } from './verify/core/steps.mjs'
 
 const capture = () => {
@@ -50,4 +53,51 @@ test('the lane gives each journey that moves its own stack, stops every stack ev
 test('a stack that does not come up is a setup problem, and an unknown journey is refused', async () => {
   assert.equal(await runLane({ io: capture().io, up: async () => { throw new Error('no build') } }), 2)
   assert.equal(await runLane({ io: capture().io, journeys: ['nope'] }), 2)
+})
+
+const SECONDS = {
+  'acceptance': 148, 'factory-deliver': 130, 'factory-plan': 80, 'display-options': 69, 'documents': 56, 'pages-draw': 51,
+  'factory-build': 41, 'hidden-pages': 41, 'move-keeps-work': 39, 'inbox': 38, 'factory-around': 37, 'move-open-tab': 32,
+  'move-two-accounts': 27, 'move-split': 30, 'project-update': 25, 'move-and-back': 25, 'live-thread': 22, 'move-mail-and-links': 22,
+  'fresh-workspace': 20, 'acceptance-channels': 20, 'composer-files': 18, 'due-date': 14, 'view-filters': 11, 'sign-in': 6,
+}
+
+test('the lane is 7 or 8 groups that hold each journey once, and no group takes longer than the acceptance journey alone', () => {
+  const groups = Object.entries(GROUPS)
+  assert.ok(groups.length >= 7 && groups.length <= 8, `${groups.length} groups`)
+  assert.equal(new Set(LANE).size, LANE.length)
+  assert.deepEqual(Object.keys(SECONDS).sort(), [...LANE].sort(), 'give each journey in the lane its median CI time in SECONDS here')
+  for (const [group, names] of groups) {
+    assert.ok(!journeyNames().includes(group), `${group} is a journey name`)
+    const total = names.reduce((sum, name) => sum + SECONDS[name], 0)
+    assert.ok(total <= SECONDS.acceptance, `${group} takes ${total} s, longer than acceptance alone`)
+  }
+  assert.deepEqual(journeysOf(['group-2', 'inbox']), [...GROUPS['group-2'], 'inbox'])
+  assert.ok(runnable('group-1') && runnable('inbox') && !runnable('nope') && !runnable('constructor'))
+})
+
+test('a group runs its journeys on one stack and writes each journey name into its drive folder', async () => {
+  const evidence = mkdtempSync(join(tmpdir(), 'legan-journeys-test-'))
+  try {
+    const { lines, io } = capture()
+    const ran = []
+    const code = await runLane({
+      io,
+      journeys: ['group-3'],
+      up: async () => ({ run: 'v-fake01', evidence }),
+      down: async () => {},
+      driveSteps: async ([, , name], sink) => {
+        ran.push(name)
+        mkdirSync(join(evidence, `0${ran.length}-drive`))
+        sink.out(name === 'project-update' ? 'FAIL saved\n     nothing saved' : 'ok   sign-in')
+        return name === 'project-update' ? 1 : 0
+      },
+    })
+    assert.equal(code, 1)
+    assert.deepEqual(ran, GROUPS['group-3'])
+    assert.deepEqual(ran.map((_, i) => readFileSync(join(evidence, `0${i + 1}-drive`, 'journey.txt'), 'utf8')), ran.map(name => `${name} ${name === 'project-update' ? 'failed' : 'passed'}\n`))
+    assert.match(lines.join('\n'), /FAIL project-update in \d+ s[\s\S]*1 of 3 journeys failed: project-update/)
+  } finally {
+    rmSync(evidence, { recursive: true, force: true })
+  }
 })

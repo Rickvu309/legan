@@ -12,7 +12,7 @@ import { heavySlot } from '../app/scripts/heavy-slot.mjs'
 import { DEV_TESTS, TEST_GLOBS, selectTests } from './tests.mjs'
 import { serverTestPath, storyPattern } from './remote/tasks.mjs'
 import { FACTORY } from './factory-lane.mjs'
-import { LANE as JOURNEYS } from './journeys-lane.mjs'
+import { GROUPS as JOURNEY_GROUPS, runnable as journeyRuns } from './journeys-lane.mjs'
 import { UI_TEST_FILES, noUiTest, uiTestsNamed } from './remote/ui-tests.mjs'
 import { noteShaky } from '../app/scripts/retry-once.mjs'
 import { SHAKY_DIR, readShaky, rerunFailures, shakyAnnotation } from './shaky.mjs'
@@ -31,7 +31,7 @@ const LIGHT_LANES = new Set(['comments', 'static', 'cli-unit', 'server:static'])
 const STORYBOOK = ['stories', 'a11y', 'parity']
 
 function usage() {
-  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--only <story id pattern>|<journey>|<factory group>|<ui test name pattern>] [--no-build] [--full] [--install] [--fresh] | server [<server test file>...]`)
+  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--only <story id pattern>|<journey or journey group>|<factory group>|<ui test name pattern>] [--no-build] [--full] [--install] [--fresh] | server [<server test file>...]`)
   process.exit(2)
 }
 
@@ -58,7 +58,7 @@ const [k, n] = shard?.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number) ?? []
 if (!MODES.includes(mode)) usage()
 const serverTests = extra.map(serverTestPath)
 if (extra.length && (mode !== 'server' || serverTests.some(path => !path))) usage()
-const onlyFits = mode === 'journeys' ? JOURNEYS.includes(only) : mode === 'factory' ? Object.hasOwn(FACTORY, only ?? '') : ['stories', 'stories:all', 'a11y', 'parity', 'ui'].includes(mode) && storyPattern(only)
+const onlyFits = mode === 'journeys' ? journeyRuns(only) : mode === 'factory' ? Object.hasOwn(FACTORY, only ?? '') : ['stories', 'stories:all', 'a11y', 'parity', 'ui'].includes(mode) && storyPattern(only)
 if (only !== undefined && !onlyFits) usage()
 if (mode === 'ui' && only !== undefined && !uiTestsNamed(only).length) {
   console.error(noUiTest(only))
@@ -153,7 +153,7 @@ if (mode === 'quick') {
   quick()
 }
 
-let selection, header, picked
+let selection, header, picked, baseText
 let ciTests = process.env.LEGAN_CI_TESTS ? JSON.parse(process.env.LEGAN_CI_TESTS) : { tests: 'all', why: [] }
 if (mode === 'changed' || mode === 'preflight') {
   let paths = null
@@ -161,6 +161,13 @@ if (mode === 'changed' || mode === 'preflight') {
   try {
     const diff = changedPaths()
     paths = diff.paths
+    baseText = path => {
+      try {
+        return git('ls-tree', '--name-only', diff.base, '--', path).trim() ? git('show', `${diff.base}:${path}`) : null
+      } catch {
+        return undefined
+      }
+    }
     ciTests = selectTests(root, paths, diff.reshaped)
     selection = changes(paths)
     header = `${paths.length} changed path${paths.length === 1 ? '' : 's'} since ${diff.base.slice(0, 7)}`
@@ -170,7 +177,7 @@ if (mode === 'changed' || mode === 'preflight') {
     selection.reason += ` (${line})`
   }
   if (selection.stories === 'all') picked = { all: true, reason: selection.reason ?? storiesReason(paths) }
-  if (selection.stories === 'affected') picked = selectStories(paths, root)
+  if (selection.stories === 'affected') picked = selectStories(paths, root, undefined, baseText)
 } else if (mode === 'all') {
   ciTests = { tests: 'all', why: [] }
   selection = { lanes: LANES, stories: 'all' }
@@ -185,7 +192,7 @@ if (mode === 'changed' || mode === 'preflight') {
   selection = { lanes: mode === 'storybook' ? [] : [mode], stories: null }
 }
 const planned = mode === 'changed' || mode === 'preflight' || mode === 'all'
-const shards = picked ? (picked.all ? MAX_SHARDS : plan(picked, root)) : { stories: 0, a11y: 0, parity: 0 }
+const shards = picked ? (picked.all ? MAX_SHARDS : plan(picked, root)) : { stories: 0, parity: 0 }
 if (picked && !picked.all) {
   selection = { ...selection, lanes: selection.lanes.filter(lane => !(lane in shards) || shards[lane] > 0) }
 }
@@ -198,7 +205,7 @@ if (json) {
   }
   const matrix = n => Array.from({ length: Math.max(1, n) }, (_, i) => i + 1)
   console.log(JSON.stringify(planned
-    ? { lanes, stories, shards: Object.fromEntries(Object.entries(shards).map(([lane, n]) => [lane, matrix(n)])), journeys: JOURNEYS, factory: Object.keys(FACTORY), selection: picked ?? null, tests: ciTests }
+    ? { lanes, stories, shards: Object.fromEntries(Object.entries(shards).map(([lane, n]) => [lane, matrix(n)])), journeys: Object.keys(JOURNEY_GROUPS), factory: Object.keys(FACTORY), selection: picked ?? null, tests: ciTests }
     : { lanes, stories }))
   process.exit(0)
 }
@@ -218,7 +225,6 @@ if (preflight) {
     lanes.includes('ui') && 'ui',
     lanes.some(l => STORYBOOK.includes(l)) && 'storybook',
     lanes.includes('stories') && `stories:${stories}`,
-    lanes.includes('a11y') && 'a11y',
     lanes.includes('parity') && 'parity',
     lanes.includes('cli') && 'cli:stories',
     lanes.includes('server') && 'server (full tests)',
@@ -279,6 +285,7 @@ const inApp = (name, cmd) => ({ name, cmd, cwd: app })
 const atRoot = (name, cmd) => ({ name, cmd, cwd: root })
 const testsIn = (dir, step) => ({ ...step, tests: dir })
 const cached = (id, step) => ({ ...step, nx: id })
+const atOnce = (...chains) => ({ chains })
 const REGISTRY = join(root, 'ci/nx/projects.json')
 const tagged = tag => existsSync(REGISTRY) ? JSON.parse(readFileSync(REGISTRY, 'utf8')).projects.filter(p => (p.tags ?? []).includes(tag)) : []
 const taggedSteps = tag => tagged(tag).flatMap(p => Object.entries(p.targets ?? {})
@@ -323,9 +330,10 @@ const STEPS = {
   ],
   site: [
     atRoot('runner:release-check', 'node runner/install/release-check.mjs'),
-    atRoot('site:check', 'bun --cwd site run check'),
-    atRoot('bundle:budget', 'node app/scripts/check-bundle.mjs site/dist/assets/app'),
-    testsIn('.', atRoot('dev:stack', `node --test ${DEV_TESTS}`)),
+    atOnce(
+      [atRoot('site:check', 'bun --cwd site run check'), atRoot('bundle:budget', 'node app/scripts/check-bundle.mjs site/dist/assets/app')],
+      [testsIn('.', atRoot('dev:stack', `node --test ${DEV_TESTS}`))],
+    ),
   ],
   docs: [atRoot('docs:check', 'bun run --cwd docs-site check')],
   image: [
@@ -340,7 +348,7 @@ const STEPS = {
     atRoot('windows:check', 'node runner/install/check-windows.mjs'),
   ],
   storybook: [inApp('storybook:build', 'LEGAN_CHECK_FLOWS=1 storybook build -o storybook-static --quiet')],
-  stories: [inApp('stories', `node scripts/check-stories.mjs storybook-static --narrow${only ? ' --only "$LEGAN_ONLY"' : stories === 'pages' ? ` --only '${PAGES_STORIES}'` : ''}${shard ? ` --shard ${shard}` : ''}`)],
+  stories: [inApp('stories', `node scripts/check-stories.mjs storybook-static --narrow --with-a11y${only ? ' --only "$LEGAN_ONLY"' : stories === 'pages' ? ` --only '${PAGES_STORIES}'` : ''}${shard ? ` --shard ${shard}` : ''}`)],
   a11y: [inApp('check:a11y', `bun run --silent check:a11y${shard || only ? ' --' : ''}${shard ? ` --shard ${shard}` : ''}${only ? ' --only "$LEGAN_ONLY"' : ''}`)],
   parity: [inApp('check:parity', `bun run --silent check:parity${shard ? ` -- --shard ${shard}` : ''}`)],
 }
@@ -429,7 +437,8 @@ async function runSteps(lane, steps) {
   for (let i = 0; i < steps.length;) {
     const group = []
     while (i < steps.length && batched.includes(steps[i])) group.push(steps[i++])
-    const done = group.length ? await runCached(group) : await runTests(lane, steps[i++])
+    const step = group.length ? null : steps[i++]
+    const done = group.length ? await runCached(group) : step.chains ? (await Promise.all(step.chains.map(chain => runSteps(lane, chain)))).flat() : await runTests(lane, step)
     results.push(...done)
     if (done.some(result => !result.ok)) break
   }
@@ -523,7 +532,7 @@ if (preflight && ciOnly.length) {
 
 const skipped = LANES.flatMap(l => {
   if (!lanes.includes(l)) return [l === 'stories' ? 'stories:all' : l]
-  if (l === 'a11y' || l === 'parity') return shard ? [`${l} other shards`] : []
+  if (l === 'parity') return shard ? [`${l} other shards`] : []
   if (l === 'journeys') return only ? ['other journeys'] : []
   if (l === 'factory') return only ? ['other factory groups'] : []
   if (l !== 'stories') return []

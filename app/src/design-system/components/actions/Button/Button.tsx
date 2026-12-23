@@ -17,6 +17,7 @@ export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLElement>, 'ty
   children?: ReactNode
   loading?: boolean
   disabled?: boolean
+  disabledReason?: string | null | undefined
   href?: string
   to?: string
   type?: 'button' | 'submit' | 'reset'
@@ -27,19 +28,20 @@ export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLElement>, 'ty
 }
 
 export const Button = forwardRef(function Button({
-  kind = 'secondary', variant, size = 'md', icon, kbd, children, loading = false, disabled, href: hrefProp, to, type = 'button', className = '', ...props
+  kind = 'secondary', variant, size = 'md', icon, kbd, children, loading = false, disabledReason, disabled, href: hrefProp, to, type = 'button', className = '', ...props
 }: ButtonProps, ref: ForwardedRef<HTMLElement>) {
   const { routeHref } = useDesignSystem()
   const emphasis = variant ?? kind
   const href = hrefProp ?? (to != null ? routeHref(to) : undefined)
   const Tag = href != null ? 'a' : 'button'
-  const blocked = disabled || loading
+  const reason = !loading && disabledReason
+  const blocked = disabled || loading || !!reason
   const control = Tag === 'a'
     ? { href: blocked ? undefined : href, 'aria-disabled': blocked || undefined, role: blocked ? 'link' : undefined }
-    : { type, disabled: blocked }
+    : reason ? { type: 'button' as const, 'aria-disabled': true, 'aria-description': reason } : { type, disabled: blocked }
   return (
     <Tag {...control} ref={ref as ForwardedRef<HTMLAnchorElement & HTMLButtonElement>} className={`btn ${emphasis} ${size} ${className}`}
-      aria-busy={loading || undefined} {...props} onClick={blocked ? undefined : props.onClick}>
+      aria-busy={loading || undefined} {...props} onClick={reason ? e => { e.preventDefault(); e.stopPropagation() } : blocked ? undefined : props.onClick}>
       {loading ? <Spinner size="sm" tone="inherit" /> : icon && <Icon name={icon} />}
       {children}
       {kbd && <Keys keys={kbd} kind={['primary', 'danger'].includes(emphasis) ? 'on-accent' : ''} />}

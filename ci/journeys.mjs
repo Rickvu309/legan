@@ -1,27 +1,36 @@
+import { existsSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { stackDown, stackUp } from './verify/core/stack-control.mjs'
 import { forAgent, journeyNames, journeysDir, needsTwoAddresses, parseSteps, readSteps } from './verify/core/steps.mjs'
 import { run as drive } from './verify/drive.mjs'
-import { LANE } from './journeys-lane.mjs'
+import { GROUPS, LANE, journeysOf } from './journeys-lane.mjs'
 
-export { LANE }
+export { GROUPS, LANE }
 
 const seconds = since => `${((Date.now() - since) / 1000).toFixed(0)} s`
+const drives = dir => existsSync(dir) ? readdirSync(dir).filter(name => /^\d+-drive$/.test(name)) : []
 
-export async function runLane({ io, journeys = LANE, up = stackUp, down = stackDown, driveSteps = drive, build = true }) {
+function nameDrive(evidence, before, name, passed) {
+  for (const folder of drives(evidence).filter(folder => !before.includes(folder))) writeFileSync(join(evidence, folder, 'journey.txt'), `${name} ${passed ? 'passed' : 'failed'}\n`)
+}
+
+export async function runLane({ io, journeys: asked = LANE, up = stackUp, down = stackDown, driveSteps = drive, build = true }) {
   const started = Date.now()
-  const driveOne = async (run, name) => {
+  const journeys = journeysOf(asked)
+  const driveOne = async ({ run, evidence }, name) => {
     const at = Date.now()
+    const before = drives(evidence)
     const lines = []
     const code = await driveSteps([run, '--steps', name], { out: line => lines.push(line), err: line => lines.push(line), env: process.env, cwd: process.cwd() })
     if (code !== 0) for (const line of lines.filter(l => !l.startsWith('ok '))) io.out(`  ${line.replaceAll('\n', '\n  ')}`)
+    nameDrive(evidence, before, name, code === 0)
     io.out(`${code === 0 ? 'pass' : 'FAIL'} ${name} in ${seconds(at)} (${lines.filter(l => l.startsWith('ok ')).length} steps passed)`)
     return code === 0
   }
   const unknown = journeys.filter(name => !journeyNames().includes(name))
   if (unknown.length) {
-    io.err(`no journey ${unknown.join(', ')} in ci/verify/journeys/`)
+    io.err(`no journey or group ${unknown.join(', ')}; the journeys are in ci/verify/journeys/ and the groups are ${Object.keys(GROUPS).join(', ')} in ci/journeys-lane.mjs`)
     return 2
   }
   const alone = journeys.filter(name => needsTwoAddresses(parseSteps(forAgent(readSteps(join(journeysDir, `${name}.steps`)), false))))
@@ -40,7 +49,7 @@ export async function runLane({ io, journeys = LANE, up = stackUp, down = stackD
     evidence.push(stack.evidence)
     io.out(`stack ${stack.run}${twoAddresses ? ' with two addresses' : ''} up in ${seconds(at)}`)
     try {
-      for (const name of names) if (!(await driveOne(stack.run, name))) failed.push(name)
+      for (const name of names) if (!(await driveOne(stack, name))) failed.push(name)
     } finally {
       await down(stack.run).catch(error => io.err(`stack down ${stack.run} failed: ${error.message}`))
     }

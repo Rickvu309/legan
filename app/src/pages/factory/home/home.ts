@@ -2,8 +2,9 @@ import type { AgentChat, AgentSession, Blueprint, Doc, FactoryRecordKind, Feedba
 import { changesOf } from '../kit/change.ts'
 import { sessionMark, sessionState, STATE_LABEL } from '../../../lib/agent/agentSession.ts'
 import { blueprintState, type BlueprintState } from '../blueprints/state.ts'
-import type { ModuleId } from '../frame/paths.ts'
+import { agentPath, type ModuleId } from '../frame/paths.ts'
 import type { Visit } from '../frame/recent.ts'
+import { byId } from '../kit/byId.ts'
 import { byKey, KINDS, listPath, recordPath } from '../kit/kinds.ts'
 import { joinItems } from '../feedback/model.ts'
 import { casesIn, lastOf, readyAgain, resultIn, resultsOf, whenOf } from '../tests/model.ts'
@@ -33,7 +34,7 @@ export type HomeMark =
   | { of: 'session'; status: string }
   | { of: 'icon'; icon: string }
 
-export type HomeRow = { id: string; count?: number; module: ModuleId; chat?: { session: string } | { chatId: string }; to: string; title: string; key: string | null; mark: HomeMark; step: string; at: string }
+export type HomeRow = { id: string; count?: number; module: ModuleId; to: string; title: string; key: string | null; mark: HomeMark; step: string; at: string }
 
 const STEPS: Partial<Record<WorkOrderStage, string>> = {
   needs_input: 'Answer the agent',
@@ -44,6 +45,8 @@ const STEPS: Partial<Record<WorkOrderStage, string>> = {
   delivery_failed: 'Deliver it again',
 }
 
+export const asksYou = (stage: WorkOrderStage): boolean => stage in STEPS
+
 const BUILDING: ReadonlySet<WorkOrderStage> = new Set(['queued', 'running', 'delivering'])
 
 const newest = (a: { at: string }, b: { at: string }): number => b.at.localeCompare(a.at)
@@ -52,7 +55,7 @@ const changedAt = (one: { createdAt: string; updatedAt?: string }): string => on
 
 const many = (count: number, one: string, more: string): string => `${count} ${count === 1 ? one : more}`
 
-const latestAttempt = ({ attempts }: HomeFacts, order: WorkOrder): WorkAttempt | undefined => attempts.find(one => one.id === order.latestAttempt)
+const latestAttempt = ({ attempts }: HomeFacts, order: WorkOrder): WorkAttempt | undefined => order.latestAttempt ? byId(attempts).get(order.latestAttempt) : undefined
 
 const orderRow = (facts: HomeFacts, order: WorkOrder, step: string): HomeRow => ({
   id: order.id, module: 'work-orders', to: recordPath('workOrder', order.key), title: order.title, key: order.key, step, at: changedAt(order),
@@ -129,23 +132,23 @@ function newFeedback({ project, feedback, themes }: HomeFacts): HomeRow[] {
   return items.length ? [{ id: 'new-feedback', count: items.length, module: 'feedback', to: listPath('feedback', project), title: many(items.length, 'new piece of feedback', 'new pieces of feedback'), key: null, mark: { of: 'icon', icon: 'facFeedback' }, step: 'Read and sort', at: items.map(one => one.receivedAt).toSorted().at(-1)! }] : []
 }
 
-function talks({ sessions, attempts }: HomeFacts): AgentSession[] {
+export function talks({ sessions, attempts }: HomeFacts): AgentSession[] {
   const builds = new Set(attempts.map(one => one.session))
   return sessions.filter(one => !builds.has(one.id) && !one.archivedAt)
 }
 
 const chatAt = (session: AgentSession): string => session.activities.at(-1)?.at ?? session.createdAt
 
-const chatRow = (session: AgentSession, step: string): HomeRow => ({
-  id: session.id, module: 'home', chat: { session: session.id }, to: `/workbench/${session.id}`, title: session.title || 'Untitled chat', key: null, mark: { of: 'session', status: sessionMark(session) }, step, at: chatAt(session),
+export const chatRow = ({ project }: Pick<HomeFacts, 'project'>, session: AgentSession, step: string): HomeRow => ({
+  id: session.id, module: 'agents', to: agentPath(project, session.id), title: session.title || 'Untitled chat', key: null, mark: { of: 'session', status: sessionMark(session) }, step, at: chatAt(session),
 })
 
 const STATED: ReadonlySet<string> = new Set(['pending', 'active', 'stopping', 'error', 'lost', 'stale', 'waiting'])
 
-const stateText = (state: ReturnType<typeof sessionState>): string => STATED.has(state) ? STATE_LABEL[state] : ''
+export const stateText = (state: ReturnType<typeof sessionState>): string => STATED.has(state) ? STATE_LABEL[state] : ''
 
-const answerRow = (chat: AgentChat): HomeRow => ({
-  id: chat.id, module: 'home', chat: { chatId: chat.id }, to: `/workbench/${chat.id}`, title: chat.title || 'Untitled chat', key: null, mark: { of: 'session', status: chat.busy ? 'running' : 'done' },
+export const answerRow = ({ project }: Pick<HomeFacts, 'project'>, chat: AgentChat): HomeRow => ({
+  id: chat.id, module: 'agents', to: agentPath(project, chat.id), title: chat.title || 'Untitled chat', key: null, mark: { of: 'session', status: chat.busy ? 'running' : 'done' },
   step: chat.busy ? STATE_LABEL.active : '', at: chat.updatedAt ?? chat.createdAt,
 })
 
@@ -159,7 +162,7 @@ export const thingsIn = (rows: readonly HomeRow[]): number => rows.reduce((sum, 
 
 export const needsYou = (facts: HomeFacts): HomeRow[] => [
   ...waitingOrders(facts),
-  ...talks(facts).filter(one => sessionState(one) === 'awaitingInput').map(one => chatRow(one, 'Answer Legan')),
+  ...talks(facts).filter(one => sessionState(one) === 'awaitingInput').map(one => chatRow(facts, one, 'Answer Legan')),
   ...waitingBlueprints(facts),
   ...waitingSuggestions(facts),
   ...waitingProposals(facts),
@@ -200,8 +203,8 @@ const CHATS_FIRST = 3
 
 export function leftOff(facts: HomeFacts, visits: readonly Visit[], shown: ReadonlySet<string>, limit = 5): HomeRow[] {
   const chats = [
-    ...talks(facts).map(one => chatRow(one, stateText(sessionState(one)))),
-    ...facts.chats.filter(one => !one.archivedAt && one.messages.length > 0).map(answerRow),
+    ...talks(facts).map(one => chatRow(facts, one, stateText(sessionState(one)))),
+    ...facts.chats.filter(one => !one.archivedAt && one.messages.length > 0).map(one => answerRow(facts, one)),
   ].filter(one => !shown.has(one.id)).toSorted(newest).slice(0, CHATS_FIRST)
   const opened = visits.flatMap(visit => visitRow(facts, visit)).filter(one => !shown.has(one.id)).toSorted(newest)
   return [...chats, ...opened].slice(0, limit)
@@ -217,11 +220,27 @@ export type Track = {
 
 const RANK: readonly WorkOrderStage[] = ['needs_input', 'failed', 'delivery_failed', 'review', 'changes_requested', 'accepted', 'delivering', 'running', 'queued', 'ready', 'draft', 'delivered', 'canceled']
 
+function groupedBy<T>(list: readonly T[], keysOf: (one: T) => readonly string[]): Map<string, T[]> {
+  const groups = new Map<string, T[]>()
+  for (const one of list) for (const key of new Set(keysOf(one))) {
+    const group = groups.get(key)
+    if (group) group.push(one)
+    else groups.set(key, [one])
+  }
+  return groups
+}
+
 export function tracks(facts: HomeFacts): Track[] {
+  const blueprintsOf = groupedBy(facts.blueprints, one => one.requirements)
+  const ordersOf = groupedBy(facts.orders.filter(one => one.stage !== 'canceled'), one => one.pins?.requirements.map(pin => pin.id) ?? [])
+  const deliveries = byId(facts.deliveries)
   return facts.requirements.map((requirement): Track => {
-    const blueprints = facts.blueprints.filter(one => one.requirements.includes(requirement.id)).toSorted((a, b) => Number(!!b.approved) - Number(!!a.approved) || byKey(a, b))
-    const orders = facts.orders.filter(one => one.stage !== 'canceled' && one.pins?.requirements.some(pin => pin.id === requirement.id)).toSorted((a, b) => RANK.indexOf(a.stage) - RANK.indexOf(b.stage) || byKey(a, b))
-    const pulls = facts.deliveries.filter(one => one.pullRequest && orders.some(order => order.latestDelivery === one.id)).toSorted((a, b) => b.startedAt.localeCompare(a.startedAt))
+    const blueprints = (blueprintsOf.get(requirement.id) ?? []).toSorted((a, b) => Number(!!b.approved) - Number(!!a.approved) || byKey(a, b))
+    const orders = (ordersOf.get(requirement.id) ?? []).toSorted((a, b) => RANK.indexOf(a.stage) - RANK.indexOf(b.stage) || byKey(a, b))
+    const pulls = orders.flatMap(order => {
+      const one = order.latestDelivery ? deliveries.get(order.latestDelivery) : undefined
+      return one?.pullRequest ? [one] : []
+    }).toSorted((a, b) => b.startedAt.localeCompare(a.startedAt))
     const [blueprint] = blueprints
     const [lead] = orders
     return {

@@ -70,6 +70,11 @@ if (typeof window !== 'undefined') window.addEventListener('keydown', e => {
   if (!modal && !typing && /^[a-z]$/.test(k)) { pending = k; pendingAt = Date.now() } else pending = null
 })
 
+export function isShortcutKey(key: string): boolean {
+  const next = pending && Date.now() - pendingAt < 1200 ? pending + ' ' + key : null
+  return [...handlers].some(h => h.keys.some(keys => keys === key || keys === next || keys.startsWith(key + ' ')))
+}
+
 export function useHotkey(keys: string | string[], run: HotkeyRun, opts: HotkeyOptions = {}): void {
   const ref = useRef(run)
   ref.current = run

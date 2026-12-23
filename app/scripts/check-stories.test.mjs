@@ -81,3 +81,15 @@ test('--concurrency keeps the selection and rejects anything but a positive whol
   const results = await Promise.all(invalid.map(n => run(build, '--concurrency', n)))
   for (const [i, r] of results.entries()) assert.notEqual(r.status, 0, '--concurrency ' + invalid[i])
 })
+
+test('--with-a11y shards every entry once and marks exactly the --a11y entries for the axe checks', async () => {
+  for (const env of [{}, { LEGAN_A11Y_CHECKS: '1' }]) {
+    const listed = (...args) => check([build, ...args, '--list'], env)
+    const [plain, alone, ...shards] = await Promise.all([listed(), listed('--a11y'), ...[1, 2, 3, 4, 5].map(k => listed('--with-a11y', '--shard', `${k}/5`))])
+    const lines = shards.flatMap(s => s.ids)
+    assert.deepEqual(new Set(lines.map(line => line.split(' ')[0])), new Set(plain.ids))
+    assert.equal(lines.length, plain.ids.length)
+    assert.deepEqual(new Set(lines.filter(line => line.endsWith(' a11y')).map(line => line.split(' ')[0])), new Set(alone.ids))
+  }
+  assert.ok((await check([build, '--a11y', '--with-a11y', '--list'])).status !== 0)
+})

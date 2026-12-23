@@ -1,3 +1,4 @@
 .app { display: flex; min-width: 0; height: 100%; background: var(--shell); }
 .app.is-narrow > .panel { margin: 0; border-radius: 0; box-shadow: none; }
+:root[data-look="factory"] .app > .panel { margin: 0; border-radius: 0; box-shadow: none; }
 .app.is-narrow > .panel > .panel-head:has(.side-toggle.compact) { padding-left: var(--space-2); }

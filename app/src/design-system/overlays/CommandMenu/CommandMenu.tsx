@@ -28,6 +28,7 @@ export interface CommandItem {
   onSelect?: () => void
   children?: CommandItem[]
   placeholder?: string
+  fillSearch?: string
 }
 
 interface CommandGroup {
@@ -110,6 +111,11 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
   const run = (it: CommandItem | undefined) => {
     if (!it) return
     if (it.children?.length) return push(it)
+    if (it.fillSearch) {
+      search(it.fillSearch)
+      input.current?.focus()
+      return
+    }
     it.onSelect?.()
     onClose?.()
   }

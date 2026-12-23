@@ -9,7 +9,8 @@ import { dueChoices } from '../../lib/issueFields.ts'
 import { dueISO, setStatus, setAssignee, setDue } from '../issue/lib.ts'
 import { documentRole } from '../workspace/documents/documentState.ts'
 import { contextIssue } from './AgentPanel.tsx'
-import { findRecords } from './records.ts'
+import { ProjectSearch } from './ProjectSearch.tsx'
+import { findRecords, type Finding } from './records.ts'
 
 type CommandItem = NonNullable<ComponentProps<typeof Palette>['items']>[number]
 
@@ -35,6 +36,11 @@ const mark = (on: boolean) => (on ? '  ✓' : '')
 const defer = (list: CommandItem[]): CommandItem[] => list.map(it => ({ ...it, onSelect: it.onSelect && (() => setTimeout(it.onSelect!, 0)), children: it.children && defer(it.children) }))
 
 export function CommandMenu({ onClose }: { onClose: () => void }) {
+  const [found] = useState(() => actions.finding?.(getState(), getRoute().path) ?? null)
+  return found?.inside ? <ProjectSearch found={found} onClose={onClose} /> : <WorkspaceMenu found={found} onClose={onClose} />
+}
+
+function WorkspaceMenu({ found, onClose }: { found: Finding | null; onClose: () => void }) {
   const issues = useStore(s => s.issues)
   const people = useStore(s => s.people)
   const projects = useStore(s => s.projects)
@@ -43,7 +49,6 @@ export function CommandMenu({ onClose }: { onClose: () => void }) {
   const teams = useStore(s => s.teams)
   const features = useStore((s): Partial<Record<string, { enabled?: boolean; [key: string]: unknown }>> | undefined => s.settings.features)
   const [query, setQuery] = useState('')
-  const [found] = useState(() => actions.finding?.(getState(), getRoute().path) ?? null)
   const [issueId] = useState(() => contextIssue(null, true))
   const issue = issues.find(i => i.id === issueId) || null
   const review = useStore(s => issue && s.reviews?.find(r => r.issue === issue.id)) || null
@@ -105,7 +110,7 @@ export function CommandMenu({ onClose }: { onClose: () => void }) {
       id: 'factory-more', group: 'Search', label: `Search the Factory for “${query.trim()}”`, icon: 'search', onSelect: () => navigate(`/search?${new URLSearchParams({ q: query.trim(), type: 'factory' })}`),
     })
     if (hits[0]?.whole) return defer([...records, ...found.commands, ...others])
-    return defer(found.project ? [...found.commands, ...records, ...others] : [...others, ...found.commands, ...records])
+    return defer([...others, ...found.commands, ...records])
   }, [commands, found, query])
 
   return <Palette open onClose={onClose} items={items} onQueryChange={setQuery} context={issue ? issue.id : undefined} placeholder="Type a command or search…" emptyText="No results"

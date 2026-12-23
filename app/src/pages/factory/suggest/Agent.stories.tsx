@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentSession, Block, FactorySuggestion, SessionActivity, SuggestedChange } from '../../../../../shared/index.ts'
 import { STORY_NOW, atClock } from '../../../design-system/testing/clock.ts'
+import { placesTag, readPlaces } from '../../../lib/places/places.ts'
 import { navigate } from '../../../lib/router.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
 import { page, pageParameters } from '../../StoryPage.tsx'
@@ -55,7 +56,7 @@ const orders = () => ['Pick the invoices that are due in three days', 'Send one 
   record: { title, body: [para('a', 'Add the query and its test. Send nothing yet.')], criteria: [{ id: 'c1', text: 'An invoice due in three days is picked once.' }], blueprint: 'bpr-1', outOfScope: 'The email template.', blockedBy: i ? [`sug-order-${i - 1}`] : [] },
 }))
 
-type Setup = { state?: RunState; activities?: SessionActivity[]; ask?: string; suggestions?: () => FactorySuggestion[]; run?: Partial<AgentSession['runs'][number]>; path?: string; also?: () => void }
+type Setup = { state?: RunState; activities?: SessionActivity[]; ask?: string; suggestions?: () => FactorySuggestion[]; run?: Partial<AgentSession['runs'][number]>; path?: string; also?: () => void; beforeEach?: () => () => void }
 
 const chat = ({ state = 'done', activities = [], ask = 'Draft this requirement. Use what finance told us in December.', suggestions = () => [], run = {}, path = PATH, also }: Setup) => () => {
   const session: AgentSession = {
@@ -71,7 +72,7 @@ const chat = ({ state = 'done', activities = [], ask = 'Draft this requirement. 
 const panel = async () => within(await screen.findByRole('complementary', { name: 'Agent' }))
 const box = async () => within(await (await panel()).findByRole('region', { name: 'Suggestions in this chat' }))
 
-const story = (name: string, setup: Setup, play: Story['play']): Story => ({ ...page(setup.path ?? PATH, { now, setup: chat(setup) }), name, ...(play && { play }) })
+const story = (name: string, setup: Setup, play: Story['play']): Story => ({ ...page(setup.path ?? PATH, { now, setup: chat(setup), ...(setup.beforeEach && { beforeEach: setup.beforeEach }) }), name, ...(play && { play }) })
 
 const ANSWER = 'I suggested a clearer first paragraph for this requirement, a rule for paid invoices and a criterion you can check. It doesn’t say if a client can turn reminders off. Decide that before BP-1 is approved again.'
 
@@ -102,6 +103,23 @@ export const Suggesting: Story = story('Suggestions wait above the composer', { 
   await expect(waiting.getAllByRole('listitem')).toHaveLength(4)
   await expect(await (await panel()).findByRole('link', { name: 'Send reminders from an hourly job' })).toBeVisible()
   await expect(requirement().title).toBe('Remind clients before an invoice is due')
+})
+
+function inTheTaskApp() {
+  document.head.insertAdjacentHTML('beforeend', placesTag({ factory: 'https://legan.app', task: location.origin }))
+  const tag = document.head.lastElementChild!
+  readPlaces()
+  return () => {
+    tag.remove()
+    readPlaces()
+  }
+}
+
+export const SuggestingInTaskApp: Story = story('In the task app, suggestions are read there and decided in the Factory', { activities: [...WORKED, ended({ body: ANSWER })], suggestions: () => [toRequirement(), ...orders()], beforeEach: inTheTaskApp }, async () => {
+  const waiting = await box()
+  await expect(waiting.getByText('7 suggestions in this chat')).toBeVisible()
+  await expect(waiting.getByRole('link', { name: 'Open in the Factory' })).toBeVisible()
+  await expect(waiting.queryByRole('button', { name: /^(Accept|Reject)/ })).toBeNull()
 })
 
 export const SuggestingDark: Story = { ...Suggesting, name: 'Suggestions wait above the composer, dark', globals: { theme: 'dark' } }

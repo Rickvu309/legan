@@ -157,7 +157,7 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
       {total === 0 ? (
         <EmptyState variant="compact" title="No test cases in this run" text="Add the test cases you want to check in this session."><Button kind="primary" onClick={() => openAddCases(run, ids)}>Add test cases</Button></EmptyState>
       ) : <>
-        <TestTools noun={CASES} control={control}
+        <TestTools noun={CASES} control={control} count={shown.length} total={rows.length}
           display={[
             { id: 'group', label: 'Group by', icon: 'rows', value: view.group, onChange: group => set({ group }), options: [{ id: 'none', label: 'None' }, { id: 'state', label: 'Result' }] },
             { id: 'sort', label: 'Sort by', icon: 'sortArrows', value: view.sort.key, direction: view.sort.dir, onDirectionChange: dir => set({ sort: { ...view.sort, dir } }), onChange: key => set({ sort: { ...view.sort, key } }),
@@ -167,7 +167,7 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
             filter('state', 'Result', ORDER.map(one => ({ id: one, label: stateLabel(one), count: rows.filter(row => row.state === one).length })), 'facTests'),
             filter('by', 'Tested by', people.filter(one => rows.some(row => row.result && tester(row.result).id === one.id)).map(one => ({ id: one.id, label: one.name })), 'person'),
           ]} />
-        <RecordTable<Row> fill label="Results" columns={columns} rows={sorted} groups={groups} sort={view.sort} onSort={sort => set({ sort })} onSortClear={() => set({ sort: FIRST.sort })} layout={view.layout} onLayoutChange={layout => set({ layout })}
+        <RecordTable<Row> ruled fill label="Results" columns={columns} rows={sorted} groups={groups} sort={view.sort} onSort={sort => set({ sort })} onSortClear={() => set({ sort: FIRST.sort })} layout={view.layout} onLayoutChange={layout => set({ layout })}
           openId={current?.id ?? null} onRowClick={row => go(row, !!current)}
           empty={<NothingFound noun={CASES} onClear={control.clear} />}
           footer={listCount(shown.length, rows.length, CASES)} />

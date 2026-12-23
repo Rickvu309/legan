@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import type { Project, TestRun } from '../../../../../shared/index.ts'
 import { Button, CellText, EmptyState, NothingFound, RecordTable, listCount, type RecordTableColumn } from '../../../design-system/index.ts'
+import { CreateButton } from '../frame/ModulePanel.tsx'
 import { navigate } from '../../../lib/router.ts'
 import { dayText, recordPath } from '../kit/kinds.ts'
 import { recordMenu } from '../kit/recordMenu.ts'
@@ -58,11 +59,11 @@ export function TestRuns({ project }: { project: Project }) {
   }
   return (
     <>
-      <TestTools noun={RUNS} control={control}
+      <TestTools noun={RUNS} control={control} count={shown.length} total={rows.length} create={<CreateButton project={project.id} module="tests" section="runs" />}
         display={[{ id: 'sort', label: 'Sort by', icon: 'sortArrows', value: view.sort.key, direction: view.sort.dir, onDirectionChange: dir => set({ sort: { ...view.sort, dir } }), onChange: key => set({ sort: { ...view.sort, key } }),
           options: [{ id: 'created', label: 'Started' }, { id: 'name', label: 'Name' }, { id: 'state', label: 'Status' }, { id: 'results', label: 'Progress' }, { id: 'ended', label: 'Ended' }] }]}
         filters={[filter('state', 'Status', STATES.map(one => ({ ...one, count: rows.filter(row => row.state === one.id).length })), 'facTests')]} />
-      <RecordTable<Row> fill label="Test runs" columns={COLUMNS} rows={shown} sort={view.sort} onSort={sort => set({ sort })} onSortClear={() => set({ sort: FIRST.sort })} layout={view.layout} onLayoutChange={layout => set({ layout })}
+      <RecordTable<Row> ruled fill label="Test runs" columns={COLUMNS} rows={shown} sort={view.sort} onSort={sort => set({ sort })} onSortClear={() => set({ sort: FIRST.sort })} layout={view.layout} onLayoutChange={layout => set({ layout })}
         onRowClick={row => navigate(recordPath('testRun', row.key))}
         rowActions={row => recordMenu({ kind: 'testRun', record: row, archive: () => archiveRecord('testRun', row) })}
         empty={<NothingFound noun={RUNS} onClear={control.clear} />}

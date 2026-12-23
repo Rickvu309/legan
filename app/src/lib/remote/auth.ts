@@ -65,5 +65,6 @@ export function createAuthApi({ fetch: fetchImpl = (url, init) => globalThis.fet
     start: (email: string) => call('POST', '/auth/start', { email }),
     verify: (proof: { token: string } | { email: string; code: string }) => call('POST', '/auth/verify', proof),
     workspace: (details: { name: string; slug?: string }) => call('POST', '/auth/workspace', details),
+    factory: () => call('GET', '/factory'),
   }
 }

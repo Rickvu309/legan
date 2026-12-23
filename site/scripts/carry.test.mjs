@@ -86,7 +86,7 @@ const moved = (live, reach = true) => {
       if (!reach) throw new TypeError('fetch failed')
       return serve(new URL(url.pathname, 'https://legan.app'), init)
     }
-    return ['/login', '/previous-release'].includes(url.pathname) ? new Response(null, { status: 302, headers: { location: TASK + url.pathname } }) : serve(input, init)
+    return ['/login', '/previous-release/issues'].includes(url.pathname) ? new Response(null, { status: 302, headers: { location: TASK + url.pathname } }) : serve(input, init)
   }
 }
 

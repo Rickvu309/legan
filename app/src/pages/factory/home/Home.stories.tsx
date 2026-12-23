@@ -66,8 +66,7 @@ export const Send: Story = {
     await expect(await box(canvasElement)).toHaveValue('')
     const last = within(await within(canvasElement).findByRole('region', { name: 'Where you left off' }))
     await userEvent.click(last.getByRole('link', { name: /Which requirements have no blueprint/ }))
-    await waitFor(() => expect(within(canvasElement).getByRole('complementary', { name: 'Agent' })).toBeVisible())
-    await expect(getRoute().path).toBe(HOME)
+    await waitFor(() => expect(getRoute().path).toBe(`${HOME}/agents/${getState().agentSessions[0]!.id}`))
   },
 }
 
