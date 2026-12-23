@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react'
 import type { AgentSettings, FeatureSettings, ProjectStatus } from '../../../../shared/index.ts'
 import { useStore } from '../../lib/store.ts'
-import { available } from '../../lib/available.ts'
+import { available, factoryOn } from '../../lib/available.ts'
 import { navigate } from '../../lib/router.ts'
 import { Button, Icon, Select, Toggle, SettingsSection, SettingsCard, SettingsRow } from '../../design-system/index.ts'
 import { PROJECT_STATUS, ProjectStatusIcon } from '../workspace/common.tsx'
@@ -101,7 +101,7 @@ export const FEATURES: Record<FeatureId, Feature> = {
     open: { label: 'Open projects', to: '/projects' },
     sections: [
       { rows: [
-        { key: 'enabled', label: 'Enable the software factory', help: 'Show Requirements, Blueprints and Work orders on every project.', type: 'toggle', value: false },
+        { key: 'enabled', label: 'Enable the software factory', help: 'Show Requirements, Blueprints and Work orders on every project.', type: 'toggle', value: factoryOn({ settings: {} }) },
       ] },
     ],
   },

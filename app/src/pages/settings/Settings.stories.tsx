@@ -4,6 +4,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { api } from '../../lib/remote/index.ts'
 import { demoState } from '../../lib/agent/computer.ts'
+import { factoryOn } from '../../lib/available.ts'
 import { getState, update } from '../../lib/store.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { Input } from '../../design-system/index.ts'
@@ -96,6 +97,24 @@ export const SettingsSearch: Story = {
     await userEvent.click(nav.getByRole('link', { name: 'Billing email' }))
     await expect(await c.findByRole('heading', { level: 1, name: 'Billing' })).toBeVisible()
     await expect(c.getByRole('textbox', { name: 'Search settings' })).toHaveValue('')
+  },
+}
+export const SettingsFactory: Story = {
+  ...page('/settings/members'),
+  name: 'Software factory, found by search and turned off and on',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.type(await c.findByRole('textbox', { name: 'Search settings' }), 'blueprint')
+    const nav = within(c.getByRole('navigation', { name: 'Settings sections' }))
+    await userEvent.click(nav.getByRole('link', { name: 'Software factory' }))
+    await expect(await c.findByRole('heading', { level: 1, name: 'Software factory' })).toBeVisible()
+    await expect(nav.getByRole('link', { name: 'Software factory' })).toHaveAttribute('aria-current', 'page')
+    const toggle = c.getByRole('switch', { name: 'Enable the software factory' })
+    await expect(toggle).toBeChecked()
+    await userEvent.click(toggle)
+    await waitFor(() => expect(factoryOn(getState())).toBe(false))
+    await userEvent.click(toggle)
+    await waitFor(() => expect(factoryOn(getState())).toBe(true))
   },
 }
 export const SettingsTeams: Story = { ...page('/settings/teams'), name: 'Teams' }

@@ -1,5 +1,22 @@
 sign-in
-feature factory on
+note 1.0: the factory is off until the person turns it on in Settings
+go /projects
+drawn
+click button New project
+fill textbox Project name = Before the switch
+click button Create project
+url /project/
+drawn
+find-no tab Requirements
+go /settings
+click link Software factory
+url /settings/factory
+drawn
+click switch Enable the software factory
+server storeValues has "factory":{"enabled":true}
+shot a-switch
+reload
+drawn
 note 1.1: a person writes a requirement, links a blueprint to it and approves it
 go /projects
 drawn
