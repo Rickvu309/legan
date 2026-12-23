@@ -80,7 +80,7 @@ url /test-run/TR-1
 drawn
 click button ~Start testing
 in group Result: click button ~Failed
-fill textbox What happened? = The coffee cups are missing
+fill textbox What happened instead? = The coffee cups are missing
 click button Save as failed
 server testResults has "status":"failed"
 shot d-failed
