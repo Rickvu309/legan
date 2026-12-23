@@ -3,6 +3,7 @@ import type { FormEvent, ReactNode } from 'react'
 import type { CodeProps, EmailProps, LinkProps, Step, WorkspaceProps } from './live.ts'
 import { Button, Field, Inline, Input, LeganLogo, PrefixInput, Stack, Text } from '../design-system/signin.ts'
 import { COPY } from './copy.ts'
+import { shownHost } from '../lib/mode.ts'
 import './auth.css'
 
 function useFocus(focus: number | undefined, select?: boolean) {
@@ -111,13 +112,13 @@ export function WorkspaceStep({
     <>
       <Head title="Create your workspace" lead="Your projects, documents and drafts live here." />
       <Stack as="form" gap={4} fullWidth noValidate onSubmit={submitWith(busy, onSubmit)}>
-        <Field label="Workspace name" error={nameError} description={editing ? undefined : `legan.app/${address}`}>
+        <Field label="Workspace name" error={nameError} description={editing ? undefined : `${shownHost()}/${address}`}>
           <Input size="lg" ref={editing ? undefined : ref} id="workspace-name" name="workspace" autoComplete="organization"
             maxLength={64} placeholder="Company or practice" value={name} onChange={e => onNameChange(e.target.value)} />
         </Field>
         {editing && (
           <Field label="Workspace address" error={slugError} description={COPY.slugHint}>
-            <PrefixInput size="lg" ref={ref} id="workspace-slug" name="slug" prefix="legan.app/" autoComplete="off"
+            <PrefixInput size="lg" ref={ref} id="workspace-slug" name="slug" prefix={`${shownHost()}/`} autoComplete="off"
               autoCapitalize="off" spellCheck={false} maxLength={32} value={slug} onChange={value => onSlugChange(value)} />
           </Field>
         )}

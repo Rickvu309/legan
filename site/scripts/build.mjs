@@ -150,6 +150,10 @@ const primaryFont = readdirSync(appOut).find(name => /^InterVariable-primary-[\w
 if (!primaryFont) throw new Error('The app build wrote no primary InterVariable font')
 const fontPreload = `<link rel="preload" href="/assets/app/${primaryFont}" as="font" type="font/woff2" crossorigin>`
 copyFileSync(join(src, 'recover.js'), join(appOut, 'recover.js'))
+const keptScript = readFileSync(join(src, 'kept.js'))
+const keptName = `kept-page-${hashOf(keptScript)}.js`
+writeFileSync(join(appOut, keptName), keptScript)
+writeFileSync(join(appOut, 'kept.html'), readFileSync(join(src, 'kept.html'), 'utf8').replace('/kept.js', `/${keptName}`))
 const recoverScript = '<script src="/assets/app/recover.js"></script>'
 for (const page of ['index.html', 'login.html']) {
   const file = join(appOut, page)

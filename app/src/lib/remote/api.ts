@@ -48,7 +48,7 @@ interface MaybeRefusal {
 export const refusedForNow = (error: unknown): boolean => {
   if (!error || typeof error !== 'object') return false
   const { code, status } = error as MaybeRefusal
-  return code === 'network' || (typeof status === 'number' && (status >= 500 || status === 408 || status === 429))
+  return code === 'network' || code === 'origin_refused' || (typeof status === 'number' && (status >= 500 || status === 408 || status === 429))
 }
 
 const ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz'
