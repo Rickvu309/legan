@@ -24,21 +24,28 @@ function valueOf(ask: Ask, field: string, value: unknown): string {
 
 const pair = (ask: Ask, field: string) => ({ mine: valueOf(ask, field, ask.mine[field]), theirs: valueOf(ask, field, ask.theirs?.[field]) })
 
-function sentence(ask: Ask): string {
-  if (ask.kind === 'taken') return `${quoted(ask.mine['title'] ?? ask.mine['name'])} wasn’t saved, because ${ask.record} was taken before it reached Legan.`
-  if (ask.kind === 'gone') return `${nameOf(ask)} was deleted before your change to it was saved.`
-  if (ask.kind === 'refused') return `Your change to ${nameOf(ask)} wasn’t saved.`
-  if (ask.kind === 'old') return `Your change to ${nameOf(ask)} is over a week old and wasn’t sent.`
-  const field = fieldsOf(ask)[0]
-  if (!field) return `${nameOf(ask)} changed before your change to it was saved.`
-  const { mine, theirs } = pair(ask, field)
-  return `${field === 'status' ? `${nameOf(ask)} is now ${theirs}` : `The ${field} is now ${theirs}`}. You had changed it to ${mine} before the page reloaded.`
+const NOT_SAVED: Record<string, Record<string, (id: string) => string>> = {
+  issues: { title: id => `Title of ${id} wasn’t saved`, status: id => `Status of ${id} wasn’t saved` },
+  projects: { name: () => 'Project name wasn’t saved', status: () => 'Project status wasn’t saved' },
+  documents: { title: () => 'Document title wasn’t saved' },
+}
+const NOT_CREATED: Record<string, string> = { issues: 'New issue wasn’t saved', projects: 'New project wasn’t saved', documents: 'New document wasn’t saved' }
+
+function notice(asks: Ask[]): string {
+  const [ask] = asks
+  if (!ask || asks.length > 1) return `${asks.length} changes weren’t saved`
+  if (ask.kind === 'taken') return NOT_CREATED[ask.collection] ?? 'Your change wasn’t saved'
+  const [field, ...others] = fieldsOf(ask)
+  if (others.length) return 'Your changes weren’t saved'
+  return NOT_SAVED[ask.collection]?.[field ?? '']?.(ask.record) ?? 'Your change wasn’t saved'
 }
 
 const newer = (ask: Ask) => ask.kind === 'changed' || ask.kind === 'old'
 
 function details(ask: Ask): string {
-  if (!newer(ask)) return sentence(ask)
+  if (ask.kind === 'taken') return ask.collection === 'issues' ? `Another issue already uses ${ask.record}.` : 'Another item already uses its address.'
+  if (ask.kind === 'gone') return 'Deleted before your change was saved.'
+  if (ask.kind === 'refused') return 'Legan couldn’t save this. Make the change again.'
   return fieldsOf(ask).map(field => {
     const { mine, theirs } = pair(ask, field)
     return `Now ${theirs}. Yours was ${mine}.`
@@ -90,7 +97,7 @@ export function KeptChanges() {
   const seen = useRef(0)
   useEffect(() => {
     if (asks.length > seen.current) {
-      toast(asks.length === 1 ? sentence(asks[0]!) : `${asks.length} changes from before the page reloaded weren’t saved.`, { tone: 'error', replaceKey: 'kept-changes', duration: Infinity, action: 'Review', onAction: () => openDialog(close => <Review close={close} />) })
+      toast(notice(asks), { tone: 'error', replaceKey: 'kept-changes', duration: Infinity, action: 'Review', onAction: () => openDialog(close => <Review close={close} />) })
     }
     seen.current = asks.length
   }, [asks])
