@@ -2,9 +2,10 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { STORY_NOW, atClock } from '../../../design-system/testing/clock.ts'
 import { getRoute } from '../../../lib/router.ts'
-import { getState, patch, update } from '../../../lib/store.ts'
+import { getState, patch, reset, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { standIn } from '../api.ts'
+import { CustomerVoice } from './CustomerVoice.tsx'
 import { blocksOfWords } from './words.ts'
 
 const meta = {
@@ -270,5 +271,19 @@ export const Search: Story = {
     await userEvent.type(field, ' zz')
     await userEvent.click(await canvas.findByRole('button', { name: 'Clear search and filters' }))
     await expect(await canvas.findByText('10 pieces of feedback')).toBeVisible()
+  },
+}
+
+export const Voice: Story = {
+  render: () => <main style={{ maxWidth: 640, padding: 'var(--space-6)' }}><CustomerVoice kind="workOrder" id="wor-1" project="invoices" /></main>,
+  beforeEach: async context => {
+    reset()
+    return now(context)
+  },
+  name: 'What customers said, beside a work order',
+  play: async ({ canvasElement }) => {
+    const voice = within(await within(canvasElement).findByRole('region', { name: 'From customers' }))
+    await expect(voice.getByRole('link', { name: /Clients want a reminder/ })).toHaveTextContent('2 quotes from 2 people')
+    await expect(voice.getByText('An email three days before would have saved me twice this quarter.')).toBeVisible()
   },
 }
