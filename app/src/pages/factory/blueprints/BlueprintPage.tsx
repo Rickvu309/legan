@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import type { Blueprint } from '../../../../../shared/index.ts'
 import { Button, Callout, Icon, Menu, PropertyRow, PropertySection, SplitButton, toast, usePopover } from '../../../design-system/index.ts'
-import { hrefTo, navigate } from '../../../lib/router.ts'
+import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { DocPage } from '../docs/DocPage.tsx'
 import { History } from '../docs/History.tsx'
@@ -10,7 +10,7 @@ import { useBlueprintRelations } from '../docs/useRelations.tsx'
 import { compose } from '../kit/compose.ts'
 import { blueprintSection } from '../kit/fields.ts'
 import { dayText, recordPath } from '../kit/kinds.ts'
-import { SpecMark, StageMark, stageOf } from '../kit/marks.tsx'
+import { SpecMark } from '../kit/marks.tsx'
 import { RecordNotFound, RefRow, Section, archiveRecord } from '../kit/RecordPage.tsx'
 import { recordSaved, useEdits, useRecords, type Edits } from '../kit/useEdits.ts'
 import { useApprove } from './approve.ts'
@@ -35,7 +35,6 @@ function Page({ blueprint: saved, asked, isNew }: { blueprint: Blueprint; asked:
   const project = useStore(s => s.projects.find(p => p.id === blueprint.project))
   const requirements = useRequirements(blueprint.project)
   const revisions = useStore(s => s.factoryRevisions) ?? NONE
-  const attempts = useStore(s => s.workAttempts) ?? NONE
   const workOrders = useRecords('workOrders', blueprint.project).filter(o => o.pins?.blueprint.id === id)
   const state = blueprintState(blueprint, requirements, revisions)
   const allOrders = useStore(s => s.workOrders) ?? NONE
@@ -79,14 +78,6 @@ function Page({ blueprint: saved, asked, isNew }: { blueprint: Blueprint; asked:
         <PropertySection title="Properties">
           <PropertyRow icon={<SpecMark state={state.state} />} label="State" {...(seeRevisions && { onClick: seeRevisions })}>{state.words}</PropertyRow>
           <PropertyRow icon="folder" label="Section" className="doc-only-beside">{SECTIONS.blueprint.find(one => one.id === blueprintSection(blueprint))?.label}</PropertyRow>
-        </PropertySection>
-      )}
-      more={workOrders.length > 0 && (
-        <PropertySection title="Work orders">
-          {workOrders.map(o => {
-            const latest = attempts.find(a => a.id === o.latestAttempt)?.state
-            return <PropertyRow key={o.id} icon={<StageMark stage={o.stage} latestAttempt={latest} />} label={stageOf(o.stage, latest).words} href={hrefTo(recordPath('workOrder', o.key))}>{o.title}</PropertyRow>
-          })}
         </PropertySection>
       )}
       after={<>
