@@ -4,7 +4,7 @@ import { smoke, smokeLine } from '../smoke.mjs'
 import { MOVE, VALUES, addressesAt, hostOf, isSettled, moveLine, readMove, settleMove, siteCanMove, siteCanSplit } from './release/address.mjs'
 import { DEFAULT_SITE, MINUTE, logFolder, readLive, signedIn, siteConfig } from './release/platform.mjs'
 import { SETTLE } from './release/settle.mjs'
-import { SINCE, serverKnowsRule, serverTime, siteSaysRule, splitSeen } from './release/sign-in.mjs'
+import { SINCE, serverKnowsFamily, serverKnowsRule, serverTime, siteKnowsFamily, siteSaysRule, splitSeen } from './release/sign-in.mjs'
 import { gitIn, repositoryRoot } from './release/state.mjs'
 import { releaseSteps, smokeLive } from './release/steps.mjs'
 
@@ -74,6 +74,8 @@ export async function run(argv, io) {
     else if (want === 'split' && !factory) refusals.push(`the live site ${live.site.commit.slice(0, 7)} has no address for the Factory: deploy the site first`)
     else if (want === 'split' && !siteSaysRule(root, live.site.commit)) refusals.push(`the Worker at the live commit ${live.site.commit.slice(0, 7)} does not tell the server when the split began, so nobody would be signed in: deploy the site first`)
     else if (want === 'split' && !serverKnowsRule(root, live.backend.commit)) refusals.push(`the backend at ${live.backend.commit?.slice(0, 7) ?? 'an unknown commit'} does not know that only a sign-in at ${hostOf(siteUrl)} counts in the split: deploy the backend first`)
+    else if (want === 'split' && !serverKnowsFamily(root, live.backend.commit)) refusals.push(`the backend at ${live.backend.commit?.slice(0, 7) ?? 'an unknown commit'} does not know whose browser it is in the split, so whoever signs in now would have to sign in again after the next deploy: deploy the backend first`)
+    else if (want === 'split' && !siteKnowsFamily(root, live.site.commit)) refusals.push(`the Worker at the live commit ${live.site.commit.slice(0, 7)} does not pass on at a logout whose browser it is: deploy the site first`)
     else if (want === 'split' && !isSettled(state)) refusals.push(`${moveLine({ state, detail })}. A split now could start at a new time and sign everyone out again. Wait until node ci/ops.mjs move names one state, or run node ci/ops.mjs move on first`)
     else if (want === 'split' && ['never', 'back'].includes(state)) refusals.push(`the split comes after the move, and ${moveLine({ state })}: run node ci/ops.mjs move on first`)
     else for (const result of await smoke({ site: siteUrl, task, factory, needTask: true, needFactory: want === 'split', backend: config.backend, version: live.backend.commit, siteVersion: live.site.commit })) if (!result.ok && result.name !== 'move') refusals.push(`${result.name}: ${result.detail}`)

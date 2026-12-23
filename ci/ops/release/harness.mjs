@@ -268,8 +268,9 @@ export const wranglerAt = ({ backend, task, factory }) => JSON.stringify({
 export const MOVED = platform => ({
   'site/wrangler.jsonc': wranglerAt(platform),
   'site/worker/addresses.js': 'export const split = env => env.TASK_MOVE && env.FACTORY_ORIGIN && env.SPLIT_SINCE\n',
+  'site/worker/index.js': "export const FAMILY_COOKIE = 'family'\n",
   'server/src/platform/config.ts': 'export const names = ["TASK_ORIGIN", "FACTORY_ORIGIN"]\n',
-  'server/src/modules/identity/signInRule.ts': "export const HEADER = 'x-legan-sign-in'\n",
+  'server/src/modules/identity/signInRule.ts': "export const HEADER = 'x-legan-sign-in'\nexport const EVENT = 'identity.family_unclear'\n",
 })
 
 export function makeRepo({ backendOrigin }) {
