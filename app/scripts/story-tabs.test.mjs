@@ -1,0 +1,34 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { CLEAR_EVERY, checkInTabs } from './story-tabs.mjs'
+
+async function run(count, tabs = ['a', 'b']) {
+  const log = Object.fromEntries(tabs.map(tab => [tab, []]))
+  const said = []
+  const real = console.log
+  console.log = line => said.push(line)
+  try {
+    await checkInTabs({
+      lane: 'a11y', tabs, entries: Array.from({ length: count }, (_, i) => i),
+      check: async (tab, entry) => { await new Promise(ok => setImmediate(ok)); log[tab].push(entry) },
+      send: async (tab, method) => { await new Promise(ok => setImmediate(ok)); log[tab].push(method) },
+    })
+  } finally { console.log = real }
+  return { log, said: said.join('\n') }
+}
+
+test('every entry is checked once, and a tab clears its pages after every so many of its own entries', async () => {
+  const { log, said } = await run(120)
+  const entries = Object.values(log).flat().filter(one => typeof one === 'number')
+  assert.deepEqual(entries.toSorted((a, b) => a - b), Array.from({ length: 120 }, (_, i) => i))
+  for (const seen of Object.values(log)) {
+    seen.forEach((one, i) => assert.equal(one === 'HeapProfiler.collectGarbage', i % (CLEAR_EVERY + 1) === CLEAR_EVERY))
+  }
+  assert.match(said, /a11y: asked the browser 4 times/)
+})
+
+test('a short list clears nothing and says nothing', async () => {
+  const { log, said } = await run(CLEAR_EVERY * 2 - 2)
+  assert.ok(Object.values(log).flat().every(one => typeof one === 'number'))
+  assert.equal(said, '')
+})
