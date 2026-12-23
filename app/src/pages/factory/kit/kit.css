@@ -10,32 +10,11 @@
 .fac-good { color: var(--review); }
 .fac-edited { color: var(--pending); }
 
-.fac-list { container: fac-list / inline-size; padding-block: var(--space-1); }
-.fac-row { padding-inline: clamp(var(--space-3), 4cqi, var(--space-9)) var(--space-5); }
-.fac-key { flex: none; min-width: 54px; color: var(--muted); }
-.fac-row-end { display: inline-flex; align-items: center; flex: none; gap: var(--space-4); }
-.fac-chips { display: inline-flex; gap: var(--space-1); }
-.fac-words { min-width: 148px; font: var(--type-caption); color: var(--muted); text-align: end; white-space: nowrap; }
-.row .fac-date { width: auto; min-width: 44px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-@container fac-list (max-width: 760px) {
-  .fac-chips { display: none; }
-}
-@container fac-list (max-width: 640px) {
-  .row .fac-date { display: none; }
-  .fac-words { min-width: 0; max-width: 34cqi; overflow: hidden; text-overflow: ellipsis; }
-  .fac-key { min-width: 46px; }
-}
-.fac-short { display: none; }
-@container fac-list (max-width: 480px) {
-  .fac-short { display: inline; }
-  .fac-short + .fac-full { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .fac-words { max-width: none; }
 }
 
 .fac-save { display: inline-flex; align-items: center; gap: var(--space-2); flex: none; margin-inline-end: var(--space-2); font: var(--type-caption); color: var(--caption); white-space: nowrap; }
 .fac-save > [role=status] { padding-top: 1px; line-height: var(--control-sm); }
 .fac-save[data-stuck] { color: var(--error-text); }
-.fac-page .iss-main > .callout { margin-top: var(--space-4); }
 .fac-page .callout-text > .btn, .fac-callout-acts { margin-top: var(--space-2); }
 .fac-whole { white-space: nowrap; }
 .fac-callout-acts { display: flex; flex-wrap: wrap; gap: var(--space-1-5); }
@@ -63,8 +42,6 @@
 .fac-page .iss-inline .proplist-chevron { opacity: 1; }
 .fac-next { margin-bottom: var(--space-6); }
 .fac-page .fac-note { margin-top: var(--space-2); font: var(--type-caption); color: var(--caption); text-wrap: pretty; }
-.fac-inline-more { margin-top: var(--space-8); padding-top: var(--space-5); border-top: 1px solid var(--rule); }
-.fac-inline-more > .fac-side-only, .fac-inline-more:not(:has(> :not(.fac-side-only))) { display: none; }
 
 .fac-refs { margin: var(--space-1) calc(-1 * var(--space-2)) 0; }
 .fac-ref { display: flex; align-items: center; gap: var(--space-2); min-height: 36px; padding: var(--space-1) var(--space-2); border-radius: var(--r-item); font-size: var(--text-sm); }

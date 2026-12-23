@@ -295,6 +295,18 @@ export const FactoryRequirementManyOrders: Story = {
   },
 }
 
+export const FactoryRequirementMenu: Story = {
+  ...page('/requirement/REQ-1', { now }),
+  name: 'Requirement, its menu starts with the link and ends with Archive',
+  play: async ({ canvasElement }) => {
+    await titleOf(canvasElement)
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Requirement options' }))
+    const items = within(await screen.findByRole('menu')).getAllByRole('menuitem').map(item => item.textContent ?? '')
+    await expect(items.slice(0, 2).map(text => text.replace(/[^\w ].*/, '').trim())).toEqual(['Copy link', 'Copy ID'])
+    await expect(items.at(-1)).toBe('Archive')
+  },
+}
+
 export const FactoryRequirementFormatted: Story = {
   ...page('/requirement/REQ-1', { now }),
   name: 'Requirement, the bar turns a line into a heading and back',
