@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
@@ -7,6 +7,7 @@ import { Button, OverlayHost } from '../../../design-system/index.ts'
 import { actions } from '../../../shell/actions.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { DocPage, DocumentSurface } from './index.ts'
+import { Editor } from './Editor.tsx'
 import { withVersion } from './deckSlides.ts'
 import { addCongVan, addDeck } from './storySetups.ts'
 import { requestReview } from './runReview.ts'
@@ -585,6 +586,68 @@ export const ServerUpdate: Story = {
     await expect(line).toHaveFocus()
     await expect(getSelection()!.toString()).toBe('payments')
     await expect(Math.abs(scroller.scrollTop - top)).toBeLessThanOrEqual(1)
+  },
+}
+
+export const UpdateDuringPress: Story = {
+  ...page('/document/field-notes', { setup: () => { addFieldNotes('field-notes', [['Stock', 'Shelf seven.']]); return '/document/field-notes' } }),
+  name: 'Text that arrives while the person presses is there before the caret is placed',
+  play: async ({ canvasElement }) => {
+    const line = await within(canvasElement).findByText('Shelf seven.', { selector: '[contenteditable]' })
+    const arrive = () => update(s => ({ documents: s.documents.map(d => (d.id === 'field-notes' ? { ...d, body: d.body!.map(b => ('text' in b && b.text === 'Shelf seven.' ? { ...b, text: 'Shelf seven. Restored.' } : b)) } : d)) }))
+    line.addEventListener('pointerdown', arrive, { once: true })
+    line.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    await new Promise<void>(resolve => queueMicrotask(() => queueMicrotask(() => queueMicrotask(resolve))))
+    await expect(canvasElement.querySelector('.ws-doc-body')!.textContent).toContain('Shelf seven. Restored.')
+  },
+}
+
+export const UpdateKeepsCaretInLink: Story = {
+  ...page('/document/field-notes', { setup: () => { addFieldNotes('field-notes', [['Stock', 'See the price list today.']]); return '/document/field-notes' } }),
+  name: 'Text that arrives before a pressed link leaves the caret at the pressed word',
+  play: async ({ canvasElement }) => {
+    const html = 'See the <a href="https://example.com">price list</a> today.'
+    const write = (text: string, inner: string) => update(s => ({ documents: s.documents.map(d => (d.id === 'field-notes' ? { ...d, body: d.body!.map(b => (b.type === 'p' ? { ...b, text, html: inner } : b)) as Block[] } : d)) }))
+    await within(canvasElement).findByText('See the price list today.')
+    write('See the price list today.', html)
+    await waitFor(() => expect(canvasElement.querySelector('.ws-doc-body a')).toBeVisible())
+    const link = canvasElement.querySelector<HTMLElement>('.ws-doc-body a')!
+    link.closest<HTMLElement>('[contenteditable]')!.focus()
+    getSelection()!.collapse(link.firstChild, 'price '.length)
+    write('Unsaved words first. See the price list today. More.', `Unsaved words first. ${html} More.`)
+    await within(canvasElement).findByText(/^Unsaved words first\./)
+    const caret = getSelection()!
+    const field = canvasElement.querySelector<HTMLElement>('.ws-doc-body a')!.closest<HTMLElement>('[contenteditable]')!
+    await expect(field).toHaveFocus()
+    const range = document.createRange()
+    range.selectNodeContents(field)
+    range.setEnd(caret.focusNode!, caret.focusOffset)
+    await expect(range.toString()).toBe('Unsaved words first. See the price ')
+  },
+}
+
+function PressedLine() {
+  const [incoming, setIncoming] = useState<Block[]>()
+  const pressed = useRef(true)
+  return <>
+    <Editor initial={[{ id: 'tea', type: 'p', text: 'tea tea tea.' }, { id: 'next', type: 'p', text: 'Next line.' }]} incoming={incoming} pressed={pressed} />
+    <Button onMouseDown={e => e.preventDefault()} onClick={() => setIncoming([{ id: 'tea', type: 'p', text: 'tea tea tea tea.' }, { id: 'next', type: 'p', text: 'Next line.' }])}>Bring back</Button>
+  </>
+}
+
+export const UncertainPressGoesToEnd: Story = {
+  name: 'A press whose place is not certain goes to the end of that line, and letters stay in the text',
+  render: () => <PressedLine />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const field = (await c.findByText('tea tea tea.')).closest<HTMLElement>('[contenteditable]')!
+    field.focus()
+    getSelection()!.collapse(field.firstChild, 4)
+    await userEvent.click(c.getByRole('button', { name: 'Bring back' }))
+    await waitFor(() => expect(field).toHaveTextContent('tea tea tea tea.'))
+    await expect(field).toHaveFocus()
+    await userEvent.keyboard('cups')
+    await expect(field).toHaveTextContent('tea tea tea tea.cups')
   },
 }
 
