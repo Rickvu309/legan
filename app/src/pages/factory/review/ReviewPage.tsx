@@ -107,7 +107,7 @@ function Review({ order, attempt, attempts }: { order: WorkOrder; attempt: WorkA
   return (
     <Panel className="fac-review" bodyClassName="fac-rv-body" bodyRef={body} actions={<AttemptMenu order={order} attempt={attempt} attempts={evident} />}
       title={<Crumbs items={[
-        ...(narrow ? [] : [{ label: <span className="iss-crumb-team"><Icon name="project" className="iss-proj" /><span className="iss-crumb-team-name">{project?.name ?? 'Projects'}</span></span>, to: project ? listPath('workOrder', project.id) : '/projects' }]),
+        ...(narrow ? [] : [{ label: project ? 'Work orders' : 'Projects', to: project ? listPath('workOrder', project.id) : '/projects' }]),
         { label: order.key, to: orderPath(order.key) },
         { label: <span className="iss-crumb-record">{phone ? 'Review' : `Review of attempt ${attempt.n}`}</span> },
       ]} />}>

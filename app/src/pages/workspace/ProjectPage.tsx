@@ -8,7 +8,6 @@ import { available, factoryOn } from '../../lib/available.ts'
 import { actions } from '../../shell/actions.ts'
 import { AgentButton } from '../../shell/AgentButton.tsx'
 import { pageLink } from '../../lib/pageLink.ts'
-import { FACTORY_TABS, type FactoryTab } from '../factory/tabs.ts'
 import { Insights } from '../issues-list/SidePanels.tsx'
 import { useProjects, PRIORITY_ICON, PRIORITY_LABEL, PRIORITY_MENU, STATUS_MENU, DateButton, ProjectStatusIcon, StoryDatePopover, pctOf, projectColor, projectStatus } from './common.tsx'
 import { TODAY_SHORT, dayOf, dv, shortDate, toIso } from './kit/dates.ts'
@@ -22,11 +21,12 @@ import { useProjectIssues } from './ProjectIssues.tsx'
 import { deleteProject, projectMoreMenu, projectPickers, setProject, teamIcon, toggleFavorite, toggleSubscribed } from './projectActions.tsx'
 
 type Row = ReturnType<typeof useProjects>[number]
-type Tab = 'overview' | 'activity' | 'issues' | FactoryTab['id']
+type Tab = 'overview' | 'activity' | 'issues'
 type Side = 'insights' | 'details'
 type CutRef = ReturnType<typeof useCut<HTMLSpanElement>>[0]
 
 const ACTIVITY_TABS: (string | undefined)[] = ['activity', 'updates']
+const FACTORY_LINKS: (string | undefined)[] = ['requirements', 'blueprints', 'work-orders']
 
 function PillTip({ name, children }: { name?: string | undefined; children: (ref: CutRef) => ReactNode }) {
   const [ref, cut] = useCut<HTMLSpanElement>()
@@ -38,8 +38,10 @@ type ProjectPageProps = { params: { id: string }; query: { tab?: string | undefi
 export function ProjectPage({ params, query }: ProjectPageProps) {
   const p = useProjects().find(x => x.id === params.id)
   const factory = useStore(factoryOn)
+  const moved = factory && p && FACTORY_LINKS.includes(query.tab) ? `/factory/${p.id}/${query.tab}` : null
+  useEffect(() => { if (moved) navigate(moved, { replace: true }) }, [moved])
   if (!p) return <Panel title={<Crumbs items={[{ label: 'Projects', to: '/projects' }, { label: 'Not found' }]} />}><EmptyState title="Project not found" text="It may have been deleted." action={<Button kind="primary" onClick={() => navigate('/projects')}>Back to projects</Button>} /></Panel>
-  const tab = factory && FACTORY_TABS.some(t => t.id === query.tab) ? query.tab as FactoryTab['id'] : query.tab === 'issues' ? 'issues' : ACTIVITY_TABS.includes(query.tab) ? 'activity' : 'overview'
+  const tab = query.tab === 'issues' ? 'issues' : ACTIVITY_TABS.includes(query.tab) ? 'activity' : 'overview'
   const compose = query.compose === 'comment' ? 'comment' : query.compose ? 'update' : null
   return <ProjectBody key={p.id} p={p} tab={tab} compose={compose} />
 }
@@ -237,7 +239,7 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
   const setDate = (field: 'start' | 'target', v: string) => set({ [field]: v }, field === 'target'
     ? (v ? `${who} set the target to ${v}` : `${who} cleared the target`)
     : (v ? `${who} set the start date to ${v}` : `${who} cleared the start date`))
-  const go = (t: string, write?: string) => navigate('/project/' + p.id + (t === 'overview' ? '' : '?tab=' + t + (write ? '&compose=' + write : '')))
+  const go = (t: string, write?: string) => navigate(t === 'factory' ? '/factory/' + p.id : '/project/' + p.id + (t === 'overview' ? '' : '?tab=' + t + (write ? '&compose=' + write : '')))
   const del = () => { deleteProject(p.id, { onRestore: () => navigate('/project/' + p.id) }); navigate('/projects') }
   const link = pageLink()
   const overview = tab === 'overview'
@@ -270,16 +272,14 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
       {available('members') && <IconButton icon="bell" label={p.unsubscribed ? 'Subscribe to notifications' : 'Unsubscribe from notifications'} onClick={() => toggleSubscribed(p)} />}
     </>
   )
-  const tabs = [{ id: 'overview', label: 'Overview' }, { id: 'activity', label: 'Activity' }, { id: 'issues', label: 'Issues' }, ...(factory ? FACTORY_TABS : [])]
-  const made = FACTORY_TABS.find(t => t.id === tab)
+  const tabs = [{ id: 'overview', label: 'Overview' }, { id: 'activity', label: 'Activity' }, { id: 'issues', label: 'Issues' }, ...(factory ? [{ id: 'factory', label: 'Factory' }] : [])]
   const toolbar = (
     <>
       <Tabs className="ws-ptabs scroll-fade-x" tabs={tabs} value={tab} onChange={t => go(t)} />
       <div className="panel-tool-group">
         {tab === 'issues' && issueList.tools}
-        {made && <Button icon="plus" className="ws-new" onClick={() => made.action.run(p)}><span className="ws-new-label">{made.action.label}</span></Button>}
-        {!made && <IconButton icon="insights" kind="secondary" label={shown === 'insights' ? 'Close project insights' : 'Open project insights'} pressed={shown === 'insights'} onClick={() => toggleSide('insights')} />}
-        {!made && <IconButton icon="details" kind="secondary" label={shown === 'details' ? 'Close project details' : 'Open project details'} pressed={shown === 'details'} onClick={() => toggleSide('details')} />}
+        <IconButton icon="insights" kind="secondary" label={shown === 'insights' ? 'Close project insights' : 'Open project insights'} pressed={shown === 'insights'} onClick={() => toggleSide('insights')} />
+        <IconButton icon="details" kind="secondary" label={shown === 'details' ? 'Close project details' : 'Open project details'} pressed={shown === 'details'} onClick={() => toggleSide('details')} />
         <AgentButton className="ws-agent" context={{ type: 'project', id: p.id }} />
       </div>
     </>
@@ -356,7 +356,7 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
     </aside>
   )
 
-  const content = made ? <made.Body project={p} /> : tab === 'activity' ? (
+  const content = tab === 'activity' ? (
     <UpdatesTab key={p.id} kind="project" target={p.id} record={p} compose={compose} />
   ) : tab === 'issues' ? (
     <div className={'ws-pissues-tab' + (issueList.board ? ' wx-board' : '')}>{issueList.strip}{issueList.body}{issueList.overlays}</div>
@@ -402,8 +402,8 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
     <Panel className={'ws-detail-panel' + (tab === 'issues' ? '' : ' ws-one-line')} data-drawer={agentOpen || undefined} title={title} actions={actionsRight} toolbar={toolbar}>
       <div className={'ws-pdetail' + (shown ? '' : ' wx-full') + ' wx-' + tab}>
         {content}
-        {!made && shown === 'details' && details}
-        {!made && shown === 'insights' && <Insights issues={tab === 'issues' ? issueList.issues : issueList.all} state={issueList.ctx} onClose={() => setSide(null)} />}
+        {shown === 'details' && details}
+        {shown === 'insights' && <Insights issues={tab === 'issues' ? issueList.issues : issueList.all} state={issueList.ctx} onClose={() => setSide(null)} />}
       </div>
     </Panel>
   )
