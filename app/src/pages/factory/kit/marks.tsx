@@ -2,11 +2,12 @@ import type { ReactNode } from 'react'
 import type { RunState, WorkOrderStage } from '../../../../../shared/index.ts'
 import { Icon, StatusIcon, WorkSessionMark, WorkSpinner } from '../../../design-system/index.ts'
 import type { SpecState } from './spec.ts'
+import { STAGE_GROUPS, type StageGroup } from './stages.ts'
 import './kit.css'
 
-export const STAGE_GROUPS = ['Needs you', 'Working', 'Ready', 'Draft', 'Delivered', 'Canceled'] as const
+export { STAGE_GROUPS }
 
-type Stage = { words: string; short?: string; group: typeof STAGE_GROUPS[number]; mark: ReactNode }
+type Stage = { words: string; short?: string; group: StageGroup; mark: ReactNode }
 
 const failed = <WorkSessionMark status="failed" />
 const working = <WorkSpinner label={null} />

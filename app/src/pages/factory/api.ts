@@ -7,6 +7,7 @@ import { createCalls } from './calls.ts'
 import { freeze, missing, refusal } from './demoStore.ts'
 import type { DraftCollection } from './kit/kinds.ts'
 import { markOf } from './kit/spec.ts'
+import { linkProblem } from './work-orders/relations.ts'
 import { decideGuidance, decideProposal, reviewAttempt } from './review/standIn.ts'
 
 type FactoryApi = ReturnType<typeof createCalls>
@@ -109,6 +110,11 @@ const standIns = {
     ...(change === 'reopen' && { stage: orderById(id).ready ? 'ready' : 'draft' }),
   })),
   moveWorkOrder: (id, { requestId, blueprint, criteria }) => once(requestId, () => changed(id, { pins: approvedPins(blueprint ?? orderById(id).pins?.blueprint.id), ...(criteria && { criteria }) })),
+  linkWorkOrder: (id, { requestId, parent, blockedBy }) => once(requestId, () => {
+    const problem = linkProblem(getState().workOrders ?? [], orderById(id), { ...(parent !== undefined && { parent }), ...(blockedBy && { blockedBy }) })
+    if (problem) throw refusal(422, 'link_loop', problem)
+    return changed(id, { ...(parent !== undefined && { parent }), ...(blockedBy && { blockedBy: [...blockedBy] }) })
+  }),
   createTestCase: ({ requestId, ...input }) => once(requestId, () => made('testCases', 'tcs', 'TC', { preconditions: '', steps: [], requirement: null, criterion: null, labels: [], ...input }) as TestCase),
   createTestRun: ({ requestId, cases, ...input }) => once(requestId, () => made('testRuns', 'trn', 'TR', {
     attempt: null, completedAt: null, ...input,
