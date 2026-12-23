@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { getState } from '../../../lib/store.ts'
+import { getState, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { standIn } from '../api.ts'
 import { attempt, evidence, textOnly, LONG_CRITERIA, manyFiles, PASSED, review, showReview } from './fixtures.ts'
@@ -35,6 +35,13 @@ const worst = () => {
   return path
 }
 
+const noneRan = () => {
+  const reason = 'Studio Mac can’t start its sandbox, so nothing the agent wrote was run.'
+  const path = showReview({ attempts: [attempt(1, { evidence: textOnly({ checks: PASSED.map(item => ({ ...item, status: 'not_run', exitCode: null, durationMs: null, log: null, reason })) }) })] })
+  update({ computers: [{ id: 'm1', name: 'Studio Mac', os: 'macOS 16.2', status: 'online', lastSeenAt: null, runnerVersion: '0.3.0', updateAvailable: false, repos: [], proxy: null, agents: [] }] })
+  return path
+}
+
 const parts = async (canvasElement: HTMLElement) => {
   const c = within(canvasElement)
   const decision = within(await c.findByRole('region', { name: 'Decision' }))
@@ -46,12 +53,12 @@ const judge = (c: ReturnType<typeof within>, n: number, verdict: string) => user
 export const Ordinary: Story = { ...story(() => showReview({ attempts: [attempt(1)] })), name: 'A failed check and one that didn’t run' }
 
 export const ChecksDidNotRun: Story = {
-  ...story(() => showReview({ attempts: [attempt(1, { target: { ...attempt(1).target, machine: 'studio' }, evidence: textOnly({ checks: PASSED.map(item => ({ ...item, status: 'not_run', exitCode: null, durationMs: null, log: null, reason: 'Studio Mac can’t start its sandbox, so nothing the agent wrote was run.' })) }) })] })),
+  ...story(noneRan),
   name: 'No check ran, with a way to the computer',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const checks = within(await c.findByRole('region', { name: 'Checks that didn’t run' }))
-    await expect(checks.getByRole('link', { name: 'Open Studio Mac' })).toHaveAttribute('href', expect.stringMatching(/\/settings\/agents\/computer$/))
+    await expect(checks.getByRole('link', { name: 'Open Studio Mac' })).toHaveAttribute('href', expect.stringMatching(/\/settings\/computer\/m1$/))
   },
 }
 
