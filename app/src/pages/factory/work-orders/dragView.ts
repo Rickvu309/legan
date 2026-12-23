@@ -3,6 +3,7 @@ import { DURATION, EASE, reduced } from '../../../design-system/index.ts'
 export type Point = { x: number; y: number }
 
 const WIDEST = 320
+const EDGE = 8
 
 const px = ({ x, y }: Point): string => `translate3d(${x}px, ${y}px, 0)`
 
@@ -36,6 +37,7 @@ export function makeGhost(source: HTMLElement, from: DOMRect): Ghost {
   el.style.transform = px(at)
   document.body.append(el)
   const height = el.offsetHeight
+  const width = el.offsetWidth
   const remove = () => {
     flight?.cancel()
     el.remove()
@@ -44,14 +46,14 @@ export function makeGhost(source: HTMLElement, from: DOMRect): Ghost {
     el,
     remove,
     to: next => {
-      at = next
+      at = { x: Math.min(next.x, innerWidth - width - EDGE), y: next.y }
       el.style.transform = px(at)
       el.toggleAttribute('data-note-up', at.y + height + 72 > innerHeight)
     },
     note: words => {
       if (words) note.textContent = words
       note.hidden = !words
-      if (words) note.style.translate = `${Math.min(0, innerWidth - 8 - note.offsetWidth - at.x)}px`
+      if (words) note.style.translate = `${Math.min(0, innerWidth - EDGE - note.offsetWidth - at.x)}px`
     },
     land: (target, done) => {
       note.hidden = true
