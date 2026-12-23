@@ -549,8 +549,10 @@ function apply(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>, n
 }
 
 function readable(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>): IncomingEvent {
-  if (!row.work || event.type !== 'done' || workResult(row.work, event, id => files.has(id))) return event
-  return { seq: event.seq, type: 'failed', ...UNREADABLE, ...(num(event['costUsd']) !== null && { costUsd: event['costUsd'] }) }
+  const unreadable = row.work && event.type === 'done' && !workResult(row.work, event, id => files.has(id))
+  const cost = num(event['costUsd']) !== null && { costUsd: event['costUsd'] }
+  if (row.stop_requested_at && (unreadable || event.type === 'failed' || event.type === 'question')) return { seq: event.seq, type: 'stopped', ...cost }
+  return unreadable ? { seq: event.seq, type: 'failed', ...UNREADABLE, ...cost } : event
 }
 
 function heardOrDone(heard: Promise<void>, signal: AbortSignal): Promise<void> {
@@ -1160,7 +1162,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const stopping = await tx.query<{ id: RunId }>(
         `update runs_runs set stop_sent_at = $4 where id in (
            select id from runs_runs where account_id = $1 and claimed_by = $2 and id = any($3)
-             and (state = 'stopping' or (state = 'failed' and work is not null and lease_hash is null))
+             and (state = 'stopping' or (state in ('failed', 'stopped') and work is not null and lease_hash is null))
              and (stop_sent_at is null or stop_sent_at <= $5) for update skip locked) returning id`,
         [poll.accountId, poll.machineId, poll.running, now, new Date(now.getTime() - STOP_RESEND_MS)],
       )
@@ -1452,6 +1454,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
 
   async function endWithoutRunner(tx: Tx, row: RunRow, { reason, error }: { reason: string; error: string }) {
     const now = clock.now()
+    if (row.stop_requested_at) {
+      Object.assign(row, { state: 'stopped', lost_while: null, lease_hash: null, lease_expires_at: null, ended_at: now })
+      await dropFreshPrompt(tx, row)
+      return settle(tx, row)
+    }
     const seq = row.last_seq + 1
     await tx.query(
       `with added as (insert into runs_events (run_id, seq, type, data, created_at) values ($1, $2, 'failed', $3, $4)) select pg_notify($5, $1)`,
@@ -1485,13 +1492,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       if (row.state === 'queued') {
         if (row.work) await endWithoutRunner(tx, row, ended)
       } else if (change === 'revoked' && (row.state !== 'lost' || row.work)) {
-        const stopping = row.state === 'stopping' || row.lost_while === 'stopping'
         const untouched = !row.confirmed_at && row.last_seq === 0 && !row.draft
-        if (stopping) {
-          Object.assign(row, { state: 'stopped', lost_while: null, lease_hash: null, lease_expires_at: null, ended_at: clock.now() })
-          await dropFreshPrompt(tx, row)
-          await settle(tx, row)
-        } else if (untouched && !row.work) await requeue(tx, row)
+        if (untouched && !row.work && !row.stop_requested_at) await requeue(tx, row)
         else await endWithoutRunner(tx, row, ended)
       }
     }
