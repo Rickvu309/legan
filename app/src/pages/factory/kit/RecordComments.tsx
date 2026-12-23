@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { FactoryComment, FactoryCommentMessage, FactoryLink } from '../../../../../shared/index.ts'
-import { ActionMenu, ActivityTimeline, Avatar, Button, Composer, IconButton, toast } from '../../../design-system/index.ts'
+import { ActionMenu, ActivityTimeline, Avatar, Button, Composer, IconButton, Tooltip, toast } from '../../../design-system/index.ts'
 import { saveDraft } from '../../../lib/drafts.ts'
 import { useDisplayPeople, useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
 import { whenText } from '../../../lib/when.ts'
-import { deleteMessage, editMessage, reply, resolveThread, startThread, threadsOn } from './comments.ts'
+import { deleteMessage, editMessage, reply, resolveThread, shortTime, startThread, threadsOn } from './comments.ts'
 import './comments.css'
 
 type CommentComposerProps = { onSend: (text: string) => void; onCancel?: () => void; placeholder?: string; autoFocus?: boolean; draftKey?: string; initial?: string; sendLabel?: string }
@@ -81,7 +81,7 @@ function Message({ thread, message, end }: { thread: string; message: FactoryCom
       <div className="fac-message-head">
         <Avatar id={agent ? 'legan' : by} size={18} />
         <span className="fac-message-who"><span className="fac-message-name">{agent ? 'Legan' : name ?? 'Someone who left'}</span>
-        <time dateTime={at} className="fac-message-time">{time(whenText(at))}{editedAt && ', edited'}</time></span>
+        <Tooltip label={time(whenText(at))}><time dateTime={at} className="fac-message-time">{shortTime(at)}{editedAt && ', edited'}</time></Tooltip></span>
         {end}
         {by === me && !agent && <ActionMenu label="Comment options" items={[{ id: 'edit', label: 'Edit', icon: 'pencil', onSelect: () => setEditing(true) }, { id: 'delete', label: 'Delete', icon: 'trash', danger: true, onSelect: drop }]} />}
       </div>
