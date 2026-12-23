@@ -63,7 +63,7 @@ export function inspectModule(source, file = '') {
           if (specifier.imported) bindings.push({ path: literal(node.source), name: specifier.imported.name ?? specifier.imported.value })
         }
       }
-      if (node.type === 'ExportNamedDeclaration') {
+      if (node.type === 'ExportNamedDeclaration' && node.exportKind !== 'type') {
         reexports.push({ path: literal(node.source), names: node.specifiers.map(s => s.exported.name ?? s.exported.value) })
       }
     }
