@@ -1,3 +1,4 @@
+export { ChangedText } from "./ChangedText.tsx"
 export { DocPage } from "./Doc.tsx"
 export { DocumentPinPicker } from "./DocumentPins.tsx"
 export { DocumentSurface } from "./DocumentSurface.tsx"
