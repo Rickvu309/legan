@@ -1,0 +1,60 @@
+---
+title: Review and accept
+description: Read the changes and the checks, judge each criterion, then accept the work or ask for changes.
+icon: railReviews
+---
+
+A finished build isn't accepted work. You decide that, after you have seen the changes and what was checked. Legan shows what is proved and says plainly what isn't.
+
+## Open the review
+
+On the work order, select **Review attempt 1**.
+
+<Screenshot story="pages-factory-review--ordinary" alt="A review with a failed check and the acceptance criteria on the left, and the changed files on the right" />
+
+| Part | What it tells you |
+| --- | --- |
+| **What the agent says it did** | The agent's own words. Nobody has checked them |
+| **Checks that didn't pass** | Each check that failed, timed out or didn't run. Open one to read its log |
+| **Acceptance criteria** | The list you judge |
+| **Built from** | The blueprint and requirement revisions, the repository and the branch |
+| The changed files | Every line that was added or removed |
+
+## Judge the criteria
+
+Mark each criterion **Met**, **Not met** or **Unclear**. With the keyboard, <Kbd>J</Kbd> and <Kbd>K</Kbd> move, <Kbd>1</Kbd>, <Kbd>2</Kbd> and <Kbd>3</Kbd> mark, and <Kbd>M</Kbd> adds a note.
+
+A passed check doesn't judge a criterion for you. Legan also points out when the agent changed a file that a check runs, because then the check may no longer test the same thing.
+
+## Ask for changes
+
+<Steps>
+<Step title="Select Request changes">
+Say what should change. The agent also gets the criteria you marked **Not met**.
+</Step>
+<Step title="Add more if it helps">
+**Keep a lesson** saves a short rule for later work orders in this project. **Change the requirement or blueprint** suggests new text for one of them. Neither takes effect until you confirm it on the work order.
+</Step>
+<Step title="Select Request changes again">
+The work order shows **Changes requested**. Select **Build attempt 2** when you are ready.
+</Step>
+</Steps>
+
+## Accept it
+
+Select **Accept**. If anything isn't proved, such as a check that didn't pass or a criterion you didn't judge, Legan lists it and asks once more. You can say why that's fine, then select **Accept anyway**. The list and your reason stay with the attempt.
+
+The work order now shows **Accepted, not delivered**. Until you deliver it, you can still open the review and select **Request changes**.
+
+You can review only the newest finished attempt. Earlier ones stay readable.
+
+## If Legan finds something like a key
+
+Legan looks for text that has the shape of a password, key or token. If the changes hold some, the review says **These changes contain what looks like a key** and hides that text on the page. Ask the agent to remove it. The hidden text is still in the commit, so a pull request would publish it.
+
+## See also
+
+<Cards>
+<Card title="Deliver the pull request" href="/software-factory/deliver-a-pull-request" icon="link">Send the accepted work to GitHub.</Card>
+<Card title="Build a work order" href="/software-factory/build-a-work-order" icon="bot">What the next attempt gets.</Card>
+</Cards>

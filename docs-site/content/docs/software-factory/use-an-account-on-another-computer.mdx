@@ -1,0 +1,67 @@
+---
+title: Use an account on another computer
+description: Build on one of your computers with the Claude Code or Codex account signed in on another, over Tailscale.
+icon: link
+---
+
+You may have your code on one computer and your Claude Code or Codex sign-in on another. Legan can build on the first with the account on the second. The sign-in never leaves its computer.
+
+Both computers must be yours and connected to your Legan account. Nobody else can use the account.
+
+## Before you start
+
+- Both computers run macOS or Linux, with [the runner](/your-computer/install) on them.
+- Both are signed in to the same [Tailscale](https://tailscale.com) network and can reach each other.
+- The account is [connected in Legan](/software-factory/get-a-computer-ready#connect-an-account).
+
+## Turn it on
+
+<Steps>
+<Step title="Open a terminal on the computer with the account">
+Not the one with your code.
+</Step>
+<Step title="Turn on the proxy">
+```bash
+~/.legan/bin/legan proxy on
+```
+
+Legan says that the proxy is on. If Tailscale isn't running, it says so, and the proxy stays off.
+</Step>
+<Step title="Choose the account">
+On the work order, under **Build with**, choose the computer that has the code, then the account on the other one. The line under **Build** says where the files go.
+</Step>
+</Steps>
+
+In **Settings**, **Computers**, the computer's page shows **Shared** under **Use its accounts from your other computers**.
+
+## What happens in a build
+
+1. Legan gives this one build a permission that works once.
+2. The computer with the code sends the request and a copy of the files at that commit to the other one, over Tailscale.
+3. The computer with the account asks Legan whether the permission is good. Then it runs the agent in a temporary folder.
+4. The changes come back. Your checks run on the computer with the code.
+5. The temporary folder is deleted.
+
+The proxy listens only on that computer's Tailscale address, so it can't be reached from the internet or from your local network. Reaching it isn't enough either: without a permission from Legan, it refuses.
+
+## Check it or turn it off
+
+| Command | What it does |
+| --- | --- |
+| `~/.legan/bin/legan proxy status` | Says whether the proxy is on, and what it is waiting for |
+| `~/.legan/bin/legan proxy off` | Turns it off and ends a build that is using an account there |
+
+Removing the computer or disconnecting the account in Legan also ends such a build.
+
+## Limits
+
+- Up to four builds can use the accounts on one computer at the same time.
+- A repository with more than 100,000 files, or larger than 1 GB or 200 MB compressed, can't be sent. Build on the computer that has the account instead.
+- Both runners need to work together. They update by themselves when they aren't working.
+
+## See also
+
+<Cards>
+<Card title="Get a computer ready" href="/software-factory/get-a-computer-ready" icon="computer">Add the repository and connect the account.</Card>
+<Card title="When a build fails" href="/software-factory/when-a-build-fails#with-an-account-on-another-computer" icon="alertCircle">When the two computers can't work together.</Card>
+</Cards>

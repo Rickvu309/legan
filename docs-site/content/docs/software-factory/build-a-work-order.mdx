@@ -1,0 +1,69 @@
+---
+title: Build a work order
+description: Start a build, watch it, answer the agent, stop it, and try again.
+icon: bot
+---
+
+A build is one try at a work order. Legan calls it an attempt. The agent works in its own copy of your repository, so you can keep working in yours.
+
+## Start it
+
+<Steps>
+<Step title="Check Build with">
+At the side of the work order, **Build with** shows the computer, the account and the model. Select one to change it. Choices that can't be used say why.
+</Step>
+<Step title="Select Build">
+The line under the button says where the attempt starts. If something is missing, the line says what, and how to fix it.
+</Step>
+</Steps>
+
+Legan uses exactly the computer and the account you chose. If one of them can't be used, the build stops with the reason. It never moves to another computer or account by itself.
+
+## Watch it
+
+<Screenshot story="pages-attempts--running" alt="A build that is running, with its steps as they happen and a Stop button" />
+
+The attempt shows what the agent does as it works. You can leave the page. The build goes on, and the **Work orders** tab shows where each one is.
+
+| Legan says | What is happening |
+| --- | --- |
+| **Waiting for a computer** | The computer is busy or not online yet |
+| **Building** | The agent is working, or the checks are running |
+| **Needs your input** | The agent has a question |
+| **Ready for review** | The agent finished, and the result is saved |
+
+When the agent finishes, Legan saves its changes as one commit on a new branch, such as `legan/wo-1-attempt-1`. Then it runs your checks. The branch stays on your computer until you deliver it.
+
+## Answer a question
+
+If the agent can't go on without you, the work order shows **Needs your input** with its question. Write your answer and select **Send answer**. The agent goes on with it. It's told to ask before it edits, because changes made before a question aren't kept.
+
+## Stop it
+
+Select **Stop**. What the agent had written is kept in the build's folder on that computer for seven days, but it isn't saved as a result you can review.
+
+## Try again
+
+Each new build is a new attempt. The earlier ones stay on the page with their files, checks and reviews.
+
+| After this | The button says | What the agent gets |
+| --- | --- | --- |
+| A failed or stopped build | **Build again** | The same work order. Edit the text first if it needs to change |
+| You asked for changes | **Build attempt 2** | Your note, the criteria you marked not met, and the files of the attempt you reviewed |
+
+An attempt after a review goes on from the files you reviewed, if they are still on the chosen computer. On another computer it starts from the default branch again, and it still gets your note.
+
+To see the exact text an attempt was built from, select **See what it was given**.
+
+## Limits
+
+- The agent may work for 60 minutes in one build. Split a work order that needs longer.
+- Each check may take 15 minutes.
+- One work order has one build at a time.
+
+## See also
+
+<Cards>
+<Card title="Review and accept" href="/software-factory/review-and-accept" icon="railReviews">Check the result and decide.</Card>
+<Card title="When a build fails" href="/software-factory/when-a-build-fails" icon="alertCircle">Find the message you see, and its fix.</Card>
+</Cards>
