@@ -4,9 +4,9 @@ import { Menu } from '../../overlays/Menu/Menu.tsx'
 import { hasOpenLayer } from '../../overlays/layers.ts'
 import { useBoxWidth } from '../../hooks/useBoxWidth.ts'
 import { useHotkey } from '../../hooks/useHotkey.ts'
-import type { DataTableKey, DataTableProps, DataTableSort } from '../DataTable/DataTable.tsx'
+import type { DataTableKey, DataTableProps } from '../DataTable/DataTable.tsx'
 import { isPhone, placeColumns, tracksOf, type RecordTableColumn, type RecordTableLayout } from './record/columns.ts'
-import { GROUP, HEAD, PHONE_ROW_HEIGHT, RECORD_ROW_HEIGHT, TOUCH_ROW_HEIGHT, useLatest, usePlacedRows } from './record/rows.ts'
+import { PHONE_ROW_HEIGHT, RECORD_ROW_HEIGHT, TOUCH_ROW_HEIGHT, useLatest, usePlacedRows } from './record/rows.ts'
 import { useRowDrag, type RowDragSource } from './record/rowDrag.ts'
 import type { RecordTableMove } from './record/moves.ts'
 import { useTouch } from './record/touch.ts'
@@ -24,6 +24,7 @@ export interface RecordTableProps<T extends object> extends Omit<DataTableProps<
   onSortClear?: () => void
   layout?: RecordTableLayout
   onLayoutChange?: (layout: RecordTableLayout) => void
+  ruled?: boolean
   fill?: boolean
   onSelect?: (ids: DataTableKey[]) => void
   openId?: DataTableKey | null
@@ -47,7 +48,7 @@ const NO_LAYOUT: RecordTableLayout = {}
 
 export function RecordTable<T extends object>({
   label, columns, rows = NO_ROWS, groups, rowKey = 'id', sort, onSort, onSortClear, onRowClick, rowActions, selectedIds, empty = 'No results', className = '', minWidth, showActions = true,
-  layout = NO_LAYOUT, onLayoutChange, fill = false, onSelect, openId, depth, footer, onRowMove, canRowMove,
+  layout = NO_LAYOUT, onLayoutChange, ruled = false, fill = false, onSelect, openId, depth, footer, onRowMove, canRowMove,
 }: RecordTableProps<T>) {
   const root = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
@@ -62,9 +63,9 @@ export function RecordTable<T extends object>({
   const from = useRef<DataTableKey | null>(null)
 
   const placed = useMemo(() => placeColumns(columns, layout, tableWidth), [columns, layout, tableWidth])
-  const rowHeight = isPhone(tableWidth) ? PHONE_ROW_HEIGHT : touch ? TOUCH_ROW_HEIGHT : RECORD_ROW_HEIGHT
-  const sizes: RootStyle = { '--rt-head': HEAD + 'px', '--rt-group': GROUP + 'px', '--rt-row': rowHeight + 'px' }
-  const placedRows = usePlacedRows(rows, groups, rowKey, rowHeight)
+  const rowHeight = isPhone(tableWidth) ? PHONE_ROW_HEIGHT : touch ? TOUCH_ROW_HEIGHT : ruled ? 39 : RECORD_ROW_HEIGHT
+  const placedRows = usePlacedRows(rows, groups, rowKey, rowHeight, ruled)
+  const sizes: RootStyle = { '--rt-head': placedRows.headHeight + 'px', '--rt-group': placedRows.groupHeight + 'px', '--rt-row': rowHeight + 'px' }
   const { sections, list, at } = placedRows
   const reveal = useRef<((top: number) => void) | null>(null)
   const selected = useMemo(() => new Set(selectedIds), [selectedIds])
@@ -201,7 +202,7 @@ export function RecordTable<T extends object>({
             sort={sort} onSort={onSort} onSortClear={onSortClear} touch={touch} onNews={setNews} onLeaveDown={() => { if (stop != null) focusRow(stop) }}
             picked={onSelect && list.length ? { all: chosen === list.length, some: chosen > 0, onAll: () => choose(new Set(chosen === list.length ? [] : list.map(item => item.key))) } : null} />
           {sections.length === 0 && <div role="rowgroup"><div role="row" aria-rowindex={2} className="rt-empty"><div role="cell">{empty}</div></div></div>}
-          <RecordRows placed={placedRows} scroller={scroller} fill={fill} rowHeight={rowHeight} reveal={reveal} onDrawn={settleFocus} columns={placed} handlers={handlers}
+          <RecordRows ruled={ruled} placed={placedRows} scroller={scroller} fill={fill} rowHeight={rowHeight} reveal={reveal} onDrawn={settleFocus} columns={placed} handlers={handlers}
             interactive={interactive} selectable={!!onSelect} actions={actions} stop={stop} lifted={lifted?.key ?? null} selected={selected} openId={openId} depth={depth} picking={picking} />
           <div ref={line} className="rt-line" aria-hidden="true" hidden />
         </div>

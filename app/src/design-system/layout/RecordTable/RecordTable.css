@@ -1,4 +1,4 @@
-.rtable { --rt-surface: var(--panel); --rt-lead: var(--space-5); --rt-tint: transparent; --rt-depth: 0; position: relative; isolation: isolate; display: flex; flex-direction: column; width: 100%; min-width: 0; font-size: var(--text-sm); }
+.rtable { --rt-action-width: 32px; --rt-surface: var(--panel); --rt-lead: var(--space-5); --rt-tint: transparent; --rt-depth: 0; container: record-table / inline-size; position: relative; isolation: isolate; display: flex; flex-direction: column; width: 100%; min-width: 0; font-size: var(--text-sm); }
 .rtable.has-gutter { --rt-lead: 43px; }
 .rtable.fill { flex: 1 1 0; height: 100%; min-height: 0; }
 .rt-scroll { position: relative; flex: 0 1 auto; min-width: 0; min-height: 0; overflow: auto hidden; overscroll-behavior-x: contain; }

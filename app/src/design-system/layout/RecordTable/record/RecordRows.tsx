@@ -8,6 +8,7 @@ import { rowsIn, useRowWindow, type PlacedRows } from './rows.ts'
 export interface RecordRowsProps<T> {
   placed: PlacedRows<T>
   scroller: RefObject<HTMLElement | null>
+  ruled: boolean
   fill: boolean
   rowHeight: number
   reveal: RefObject<((top: number) => void) | null>
@@ -27,16 +28,16 @@ export interface RecordRowsProps<T> {
 
 const DEEPEST = 6
 
-export function RecordRows<T extends object>({ placed, scroller, fill, rowHeight, reveal, onDrawn, columns, handlers, interactive, selectable, actions, stop, lifted, selected, openId, depth, picking }: RecordRowsProps<T>) {
+export function RecordRows<T extends object>({ placed, scroller, ruled, fill, rowHeight, reveal, onDrawn, columns, handlers, interactive, selectable, actions, stop, lifted, selected, openId, depth, picking }: RecordRowsProps<T>) {
   const { sections, list, at, headed } = placed
-  const view = useRowWindow(scroller, fill, list.length, headed, rowHeight)
+  const view = useRowWindow(scroller, fill, list.length, headed, rowHeight, placed.headHeight, placed.groupHeight)
   const pinned = [stop, lifted].flatMap(key => key == null ? [] : list[at.get(key) ?? -1] ?? [])
   const heads = useMemo(() => sections.map(section => {
     const { id: _id, rows, keepEmpty: _keepEmpty, ...head } = section.group
     return section.headed && (
-      <div key="head" role="row" aria-rowindex={section.ariaIndex} className="rt-group"><div role="rowheader" className="rt-grouphead"><GroupHead count={rows.length} {...head} /></div></div>
+      <div key="head" role="row" aria-rowindex={section.ariaIndex} className="rt-group"><div role="rowheader" className="rt-grouphead"><GroupHead chevron={ruled} count={rows.length} {...head} /></div></div>
     )
-  }), [sections])
+  }), [sections, ruled])
   useLayoutEffect(() => {
     reveal.current = view.reveal
     onDrawn()
