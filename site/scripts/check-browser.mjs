@@ -461,7 +461,7 @@ async function checkSignIn() {
     await cdp.evaluate(submit('workspace-name'))
     await until(step, `/Enter a name/.test(${text('workspace-name-error')})`)
     await cdp.evaluate(typeInto('workspace-name', 'Taken Co'))
-    await until(step, `${text('workspace-name-hint')} === 'legan.app/taken-co'`)
+    await until(step, `${text('workspace-name-hint')} === location.host + '/taken-co'`)
     await cdp.evaluate(submit('workspace-name'))
     await until(step, `document.getElementById('workspace-slug')?.value === 'taken-co-2' && document.activeElement?.id === 'workspace-slug'`)
     if (!/taken-co is taken/.test(await cdp.evaluate(text('workspace-slug-error')))) fail(step, 'a taken address is not named')
@@ -644,7 +644,7 @@ async function checkDeploySkew() {
     const back = Date.now() + 8000
     missing = path => path === entry && Date.now() < back
     await cdp.open(origin + '/login', { width: 1440, height: 900 })
-    await until(where, `${panel('updating')}.startsWith('Updating Legan…')`, 5000)
+    if (!/^Updating Legan…/.test(await cdp.evaluate(panel('updating')))) fail(where, 'did not say it is updating while it waits')
     if (await until(where, `${signIn} && performance.getEntriesByType('navigation')[0].type === 'reload'`, 25000)) {
       const loads = pages() - before
       if (loads < 3 || loads > 7) fail(where, `loaded the page ${loads} times, not a few spaced reloads`)
@@ -773,6 +773,23 @@ async function checkMove() {
       await endsAt(where, `${end}/login`, visible('email'))
       if (ended() !== before + 2) fail(where, `ended ${ended() - before} sessions instead of both`)
     }
+
+    where = 'text typed at the old address'
+    move.TASK_MOVE = 'on'
+    const mine = `legan.drafts.acct_${email.split('@')[0]}`
+    const drafts = (name, text) => `localStorage.setItem(${JSON.stringify(name)}, ${JSON.stringify(JSON.stringify({ composerDrafts: { work: text } }))})`
+    await visit(oldOrigin + '/kept')
+    await leave(`${drafts(mine, 'typed before the move')}, ${drafts('legan.drafts.acct_other', 'theirs')}`)
+    await signInAt(where, taskOrigin, email, slug)
+    await visit(`${taskOrigin}/${slug}/workbench`)
+    await until(where, `[...document.querySelectorAll('textarea')].some(box => box.value === 'typed before the move')`, 10000)
+    await visit(oldOrigin + '/kept')
+    const left = await cdp.evaluate(`Object.keys(localStorage).filter(name => name.startsWith('legan.drafts.')).join()`)
+    if (left !== 'legan.drafts.acct_other') fail(where, `the old address still holds ${left || 'nothing, not even the text of another account'}`)
+    await visit(`${taskOrigin}/${slug}`)
+    await until(where, appAt(slug))
+    await leave(`location.href = '/logout'`)
+    await endsAt(where, `${taskOrigin}/login`, visible('email'))
 
     where = 'a sign-in link sent before the move'
     move.TASK_MOVE = 'on'

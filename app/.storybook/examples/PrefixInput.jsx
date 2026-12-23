@@ -6,7 +6,7 @@ export default function WorkspaceAddress() {
   return (
     <Field label="Workspace URL" description="Use lowercase letters, digits and hyphens."
       error={!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) && 'Enter a valid workspace name.'}>
-      <PrefixInput prefix="legan.app/" value={slug} onChange={setSlug} clearable />
+      <PrefixInput prefix="task.legan.app/" value={slug} onChange={setSlug} clearable />
     </Field>
   )
 }
