@@ -1,0 +1,42 @@
+import type { actions } from '../../shell/actions.ts'
+import { norm } from './snippet.ts'
+
+export type Finding = NonNullable<ReturnType<NonNullable<typeof actions.finding>>>
+
+export type FoundRecord = Finding['records'][number]
+
+export const tokens = (q: unknown): string[] => norm(q).split(/[^a-z0-9-]+/).filter(Boolean)
+
+const FOLDED = new Map<string, string>()
+export function folded(text: string): string {
+  const known = FOLDED.get(text)
+  if (known !== undefined) return known
+  if (FOLDED.size > 20000) FOLDED.clear()
+  const value = norm(text)
+  FOLDED.set(text, value)
+  return value
+}
+
+const squeezed = (text: string): string => folded(text).replace(/[^a-z0-9]/g, '')
+
+const WHOLE_KEY = 1000
+const HERE = 100
+
+function recordScore(record: FoundRecord, toks: readonly string[], typed: string): number {
+  const key = squeezed(record.key)
+  if (key === typed) return WHOLE_KEY
+  const title = folded(record.title)
+  const about = folded(`${record.kind} ${record.key} ${record.place}`)
+  if (toks.every(t => title.includes(t) || about.includes(t))) return toks.reduce((sum, t) => sum + (title.includes(t) ? 3 : 1), 0)
+  return /^[a-z]+\d+$/.test(typed) && key.startsWith(typed) ? 1 : 0
+}
+
+export function findRecords(found: Finding | null | undefined, q: string): { record: FoundRecord; score: number; whole: boolean }[] {
+  const toks = tokens(q)
+  if (!found || !toks.length) return []
+  const typed = squeezed(q)
+  return found.records.flatMap(record => {
+    const score = recordScore(record, toks, typed)
+    return score ? [{ record, score: score + (record.project === found.project ? HERE : 0), whole: score === WHOLE_KEY }] : []
+  }).sort((a, b) => b.score - a.score || Date.parse(b.record.updated) - Date.parse(a.record.updated))
+}

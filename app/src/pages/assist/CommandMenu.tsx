@@ -1,14 +1,15 @@
 import { useMemo, useState, type ComponentProps } from 'react'
-import { Avatar, CommandMenu as Palette, Icon, LeganLogo, STATUSES, StatusIcon, toast } from '../../design-system/index.ts'
+import { Avatar, CommandMenu as Palette, Icon, LeganLogo, STATUSES, StatusIcon, Text, toast } from '../../design-system/index.ts'
 import { actions } from '../../shell/actions.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { openNewChat } from './work/newChat.ts'
-import { useStore } from '../../lib/store.ts'
+import { getState, useStore } from '../../lib/store.ts'
 import { hiddenPath } from '../../lib/available.ts'
 import { dueChoices } from '../../lib/issueFields.ts'
 import { dueISO, setStatus, setAssignee, setDue } from '../issue/lib.ts'
 import { documentRole } from '../workspace/documents/documentState.ts'
 import { contextIssue } from './AgentPanel.tsx'
+import { findRecords } from './records.ts'
 
 type CommandItem = NonNullable<ComponentProps<typeof Palette>['items']>[number]
 
@@ -29,6 +30,7 @@ const GO: [string, string, string, string?][] = [
   ['Go to Settings', 'railSettings', '/settings', 'G then S'],
   ['Go to Legan agent profile', 'agent', '/agent'],
 ]
+const RECORDS_SHOWN = 8
 const mark = (on: boolean) => (on ? '  ✓' : '')
 const defer = (list: CommandItem[]): CommandItem[] => list.map(it => ({ ...it, onSelect: it.onSelect && (() => setTimeout(it.onSelect!, 0)), children: it.children && defer(it.children) }))
 
@@ -40,11 +42,13 @@ export function CommandMenu({ onClose }: { onClose: () => void }) {
   const me = useStore(s => s.session.me)
   const teams = useStore(s => s.teams)
   const features = useStore((s): Partial<Record<string, { enabled?: boolean; [key: string]: unknown }>> | undefined => s.settings.features)
+  const [query, setQuery] = useState('')
+  const [found] = useState(() => actions.finding?.(getState(), getRoute().path) ?? null)
   const [issueId] = useState(() => contextIssue(null, true))
   const issue = issues.find(i => i.id === issueId) || null
   const review = useStore(s => issue && s.reviews?.find(r => r.issue === issue.id)) || null
 
-  const items = useMemo(() => {
+  const commands = useMemo(() => {
     const out: CommandItem[] = []
     if (issue) {
       const g = `${issue.id} ${issue.title}`
@@ -85,9 +89,25 @@ export function CommandMenu({ onClose }: { onClose: () => void }) {
     for (const team of teams.filter(t => t.joined && !t.archived)) {
       out.push({ id: 'home-' + team.id, group: 'Navigation', label: 'Go to ' + team.name + ' home', icon: team.icon, onSelect: () => navigate('/team/' + team.id) })
     }
-    return defer(out)
+    return out
   }, [issue, review, issues, people, projects, documents, teams, me, features])
 
-  return <Palette open onClose={onClose} items={items} context={issue ? issue.id : undefined} placeholder="Type a command or search…" emptyText="No results"
+  const items = useMemo(() => {
+    if (!found) return defer(commands)
+    const taken = new Set(found.commands.map(it => it.shortcut).filter(Boolean))
+    const others = commands.map(it => it.shortcut && taken.has(it.shortcut) ? { ...it, shortcut: undefined } : it)
+    const hits = findRecords(found, query)
+    const records: CommandItem[] = hits.slice(0, RECORDS_SHOWN).map(({ record }) => ({
+      id: record.to, group: record.place, label: record.title, keywords: [query.trim()], icon: record.icon, onSelect: () => navigate(record.to),
+      content: <span className="cmdm-label">{record.title} <Text tone="muted">{[record.key, record.kind, record.words()].filter(Boolean).join(', ')}</Text></span>,
+    }))
+    if (hits.length > RECORDS_SHOWN) records.push({
+      id: 'factory-more', group: 'Search', label: `Search the Factory for “${query.trim()}”`, icon: 'search', onSelect: () => navigate(`/search?${new URLSearchParams({ q: query.trim(), type: 'factory' })}`),
+    })
+    if (hits[0]?.whole) return defer([...records, ...found.commands, ...others])
+    return defer(found.project ? [...found.commands, ...records, ...others] : [...others, ...found.commands, ...records])
+  }, [commands, found, query])
+
+  return <Palette open onClose={onClose} items={items} onQueryChange={setQuery} context={issue ? issue.id : undefined} placeholder="Type a command or search…" emptyText="No results"
     fallback={hiddenPath('/search') ? undefined : q => ({ label: 'No results', hint: `Go to Search for “${q}”`, icon: 'search', onSelect: () => setTimeout(() => navigate('/search?q=' + encodeURIComponent(q)), 0) })} />
 }

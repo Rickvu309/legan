@@ -1,6 +1,6 @@
 import type { ComponentProps, ComponentType, ReactNode } from 'react'
 import type { AgentSession, Computer, Doc, Issue, Team, ThisComputer } from '../../../shared/index.ts'
-import type { Menu, usePopover } from '../design-system/index.ts'
+import type { CommandMenu, Menu, usePopover } from '../design-system/index.ts'
 import type { AppState } from '../lib/store.ts'
 
 type AgentContext = NonNullable<AppState['workDraft']>
@@ -8,6 +8,29 @@ type AgentContext = NonNullable<AppState['workDraft']>
 type Popover = ReturnType<typeof usePopover>
 
 type MenuItems = ComponentProps<typeof Menu>['items']
+
+type FoundRecord = {
+  id: string
+  kind: string
+  key: string
+  title: string
+  to: string
+  icon: string
+  words: () => string
+  project: string
+  place: string
+  done: boolean
+  lead: string | null
+  created: string
+  updated: string
+}
+
+type Finding = {
+  project: string | null
+  records: FoundRecord[]
+  commands: NonNullable<ComponentProps<typeof CommandMenu>['items']>
+  shortcuts: { label: string; keys: string }[]
+}
 
 type PopoverMenu = (popover: Popover) => ReactNode
 
@@ -36,6 +59,7 @@ type Actions = {
   moreMenu: PopoverMenu | null
   commandMenu: (() => void) | null
   shortcuts: (() => void) | null
+  finding: ((state: AppState, path: string) => Finding | null) | null
   NotFound: ComponentType<{ path: string }> | null
   startWork: ((options: StartWorkOptions) => unknown) | null
   stopWork: ((sessionId: string) => unknown) | null
@@ -65,6 +89,7 @@ export const actions: Actions = {
   moreMenu: null,
   commandMenu: null,
   shortcuts: null,
+  finding: null,
   NotFound: null,
   startWork: null,
   stopWork: null,

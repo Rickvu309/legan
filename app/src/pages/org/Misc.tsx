@@ -2,7 +2,8 @@ import type { CSSProperties, ReactNode } from 'react'
 import { ShortcutSheet, CommandMenu, openDialog, Avatar, Button, EmptyState, Panel, Crumbs, Icon } from '../../design-system/index.ts'
 import { openContact } from '../../shell/HelpMenu.tsx'
 import { favoriteEntries } from '../../shell/Shell.tsx'
-import { navigate } from '../../lib/router.ts'
+import { getRoute, navigate } from '../../lib/router.ts'
+import { actions } from '../../shell/actions.ts'
 import { getState, useStore } from '../../lib/store.ts'
 import type { AppState } from '../../lib/store.ts'
 import { documentRole } from '../workspace/documents/documentState.ts'
@@ -55,9 +56,17 @@ const GROUPS: ShortcutGroup[] = [
   ] },
 ]
 
-const shortcutGroups = (s: AppState) => GROUPS.filter(group => !group.when || group.when(s)).map(({ title, items }) => ({
-  title, items: items.filter(([, , when]) => !when || when(s)).map(([label, keys]) => ({ label, keys })),
-}))
+const OTHER_PAGES = new Set(['Work', 'Reviews'])
+
+function shortcutGroups(s: AppState) {
+  const found = actions.finding?.(s, getRoute().path)
+  const factory = found ? [{ title: 'Factory', items: found.shortcuts }] : []
+  const taken = new Set(found?.project ? found.shortcuts.map(one => one.keys) : [])
+  const groups = GROUPS.filter(group => !group.when || group.when(s)).map(({ title, items }) => ({
+    title, items: items.filter(([, keys, when]) => (!when || when(s)) && (OTHER_PAGES.has(title) || !taken.has(keys))).map(([label, keys]) => ({ label, keys })),
+  })).filter(group => group.items.length)
+  return found?.project ? [...factory, ...groups] : [...groups, ...factory]
+}
 
 let closeShortcuts: (() => void) | null = null
 export function showShortcuts() {

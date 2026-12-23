@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { AppState } from '../../../lib/store.ts'
+import { finding } from './finding.ts'
+
+const at = '2027-01-10T08:00:00.000Z'
+const spec = { project: 'a', body: [], criteria: [], requirements: [], revision: null, revisionMark: null, createdAt: at }
+const state = {
+  projects: [{ id: 'a', name: 'Client portal', status: 'active' }, { id: 'b', name: 'Payroll', status: 'active' }, { id: 'c', name: 'Old site', status: 'completed' }],
+  settings: {},
+  requirements: [{ ...spec, id: 'r1', key: 'REQ-1', title: 'Nhắc hạn thanh toán' }, { ...spec, id: 'r2', key: 'REQ-2', title: 'Gone', archivedAt: at }, { ...spec, id: 'r3', key: 'REQ-3', title: 'Orphan', project: 'deleted' }],
+  workOrders: [{ ...spec, id: 'w1', key: 'WO-1', title: ' ', stage: 'failed', latestAttempt: 't1', assignee: 'mv' }],
+  workAttempts: [{ id: 't1', state: 'lost' }],
+  testCases: [{ ...spec, id: 'c1', key: 'TC-1', title: 'No page for this yet' }],
+} as unknown as AppState
+const ran: string[] = []
+const modules = [
+  { id: 'home' as const, label: 'Home', icon: 'home', key: 'g h' },
+  { id: 'requirements' as const, label: 'Requirements', icon: 'facRequirements', key: 'g r', create: { label: 'New requirement', shortcut: 'n r', run: (project: string) => { ran.push(project) } } },
+  { id: 'work-orders' as const, label: 'Work orders', icon: 'facWorkOrders', key: 'g w' },
+]
+const find = finding(modules, (stage, latest) => `${stage}, ${latest}`)
+
+test('records of registered modules are found with their state, without archived ones or ones whose project is gone', () => {
+  assert.deepEqual(find(state, '/inbox')!.records.map(one => [one.key, one.kind, one.title, one.words(), one.place, one.to, one.lead]), [
+    ['REQ-1', 'Requirement', 'Nhắc hạn thanh toán', 'Draft', 'Client portal', '/requirement/REQ-1', null],
+    ['WO-1', 'Work order', 'Untitled work order', 'failed, lost', 'Client portal', '/work-order/WO-1', 'mv'],
+  ])
+})
+
+test('inside the Factory every module, each create action and the other open projects are commands', () => {
+  for (const path of ['/factory/a', '/factory/a/requirements', '/requirement/REQ-1', '/work-order/WO-1/review']) {
+    const found = find(state, path)!
+    assert.equal(found.project, 'a')
+    assert.deepEqual(found.commands.map(one => [one.label, one.shortcut]), [
+      ['Go to Home', 'G then H'], ['Go to Requirements', 'G then R'], ['Go to Work orders', 'G then W'], ['New requirement', 'N then R'], ['Switch project…', undefined],
+    ])
+    assert.deepEqual(found.commands.at(-1)!.children!.map(one => one.label), ['Payroll'])
+  }
+  find(state, '/factory/a')!.commands[3]!.onSelect!()
+  assert.deepEqual(ran, ['a'])
+})
+
+test('a project page offers its Factory, and other pages offer nothing', () => {
+  const page = find(state, '/project/b')!
+  assert.equal(page.project, null)
+  assert.deepEqual(page.commands.map(one => one.label), ['Open Payroll in the Factory'])
+  assert.deepEqual(find(state, '/issues')!.commands, [])
+})
+
+test('nothing is found while the factory is off', () => {
+  assert.equal(find({ ...state, settings: { features: { factory: { enabled: false } } } } as unknown as AppState, '/factory/a'), null)
+})

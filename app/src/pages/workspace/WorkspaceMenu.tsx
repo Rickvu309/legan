@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import type { AppState } from '../../lib/store.ts'
 import { Input, Button, Icon, Menu, WorkspaceAvatar, openDialog, toast, type usePopover } from '../../design-system/index.ts'
-import { navigate } from '../../lib/router.ts'
+import { getRoute, navigate } from '../../lib/router.ts'
+import { actions } from '../../shell/actions.ts'
 import { available } from '../../lib/available.ts'
 import { useNavigationLabel } from '../../lib/presentation.ts'
 import { changeWorkspace, getState, update, useStore } from '../../lib/store.ts'
@@ -83,8 +84,9 @@ function WorkspaceMenu({ popover }: { popover: Popover }) {
   const workspace = useStore(s => s.workspace)
   const cur = useStore(s => s.session.workspace)
   const list = workspaces.map(w => w.id === cur ? workspace : w)
+  const inFactory = !!actions.finding?.(getState(), getRoute().path)?.project
   const items = [
-    { id: 'pref', label: 'Preferences…', shortcut: 'G then S', onSelect: () => navigate('/settings/preferences') },
+    { id: 'pref', label: 'Preferences…', ...(!inFactory && { shortcut: 'G then S' }), onSelect: () => navigate('/settings/preferences') },
     { separator: true },
     { id: 'ws', label: 'Workspace settings', shortcut: 'G then K', onSelect: () => navigate('/settings/workspace') },
     { id: 'members', label: available('members') ? 'Invite and manage members' : 'Members', onSelect: () => navigate('/settings/members') },

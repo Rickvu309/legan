@@ -2,15 +2,19 @@ import type { ComponentType } from 'react'
 import { useHotkey } from '../../design-system/index.ts'
 import { factoryOn } from '../../lib/available.ts'
 import { useStore } from '../../lib/store.ts'
+import { actions } from '../../shell/actions.ts'
 import { AttemptLine, AttemptsSlot } from './attempts/Attempts.tsx'
 import { useBuild } from './attempts/useBuild.tsx'
 import { openNewBlueprint } from './blueprints/NewBlueprint.tsx'
 import { openRevisions } from './blueprints/Revisions.tsx'
 import { Factory, type RouteProps } from './frame/Factory.tsx'
+import { finding } from './frame/finding.ts'
+import { MODULES } from './frame/modules.ts'
 import { Start } from './frame/Start.tsx'
 import { DeliverySlot } from './delivery/DeliverySlot.tsx'
 import { useDelivery } from './delivery/useDelivery.tsx'
 import { compose, dialogs } from './kit/compose.ts'
+import { stageOf } from './kit/marks.tsx'
 import { useEditSaving } from './kit/useEdits.ts'
 import { openNewRequirement } from './requirements/NewRequirement.tsx'
 import { ReviewSlot, useReviewStep } from './review/ReviewSlot.tsx'
@@ -31,6 +35,7 @@ export const routes: Route[] = [
   { path: '/work-order/:id/review', area: 'home', layout: 'rail', Component: Factory },
 ]
 
+actions.finding = finding(MODULES, (stage, latest) => stageOf(stage, latest).words)
 compose.requirement = openNewRequirement
 compose.blueprint = openNewBlueprint
 compose.workOrder = openNewWorkOrder

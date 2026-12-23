@@ -1,0 +1,102 @@
+import type { FeedbackStatus, RunState, WorkOrderStage } from '../../../../../shared/index.ts'
+import { factoryOn } from '../../../lib/available.ts'
+import { navigate } from '../../../lib/router.ts'
+import type { AppState } from '../../../lib/store.ts'
+import type { actions } from '../../../shell/actions.ts'
+import { KINDS, recordPath, type DraftCollection, type DraftOf, type RecordKind } from '../kit/kinds.ts'
+import { specState } from '../kit/spec.ts'
+import type { FactoryModule } from './modules.ts'
+import { isOpen, modulePath, type ModuleId } from './paths.ts'
+
+type Finder = NonNullable<typeof actions.finding>
+type Finding = NonNullable<ReturnType<Finder>>
+type Found = Finding['records'][number]
+type Listed = Pick<FactoryModule, 'id' | 'label' | 'icon' | 'key' | 'create'>
+type StageWords = (stage: WorkOrderStage, latestAttempt?: RunState) => string
+
+const KIND_IDS = Object.keys(KINDS) as RecordKind[]
+const ENDED = new Set(['delivered', 'canceled', 'done', 'dismissed'])
+const FEEDBACK_WORDS: Record<FeedbackStatus, string> = { new: 'New', planned: 'Planned', done: 'Done', dismissed: 'Dismissed' }
+
+const spoken = (keys: string): string => keys.toUpperCase().replace(' ', ' then ')
+
+const LIST_KEYS: Finding['shortcuts'] = [
+  { label: 'Next in the list', keys: 'J' },
+  { label: 'Previous in the list', keys: 'K' },
+  { label: 'Open', keys: '↵' },
+  { label: 'Back to the list', keys: 'Esc' },
+  { label: 'Open command menu', keys: '⌘ K' },
+  { label: 'Toggle left sidebar', keys: '[' },
+]
+
+type Place = { project: AppState['projects'][number]; module: ModuleId | null }
+
+function placeOf(state: AppState, path: string): Place | null {
+  const [, area, id, module] = path.split('/')
+  const kind = KIND_IDS.find(one => KINDS[one].path === area)
+  const projectId = kind ? state[KINDS[kind].collection]?.find(one => one.key === id)?.project : area === 'factory' || area === 'project' ? id : null
+  const project = state.projects.find(one => one.id === projectId)
+  if (!project) return null
+  return { project, module: kind ? KINDS[kind].module : area === 'factory' ? (module as ModuleId | undefined) ?? 'home' : null }
+}
+
+type AnyRecord = DraftOf<DraftCollection>
+
+function wordsOf(one: AnyRecord, state: AppState, stageWords: StageWords): string {
+  if ('stage' in one) return stageWords(one.stage, state.workAttempts?.find(attempt => attempt.id === one.latestAttempt)?.state)
+  if ('revisionMark' in one) return specState(one, state.factoryRevisions).words
+  if ('results' in one) return one.completedAt ? 'Completed' : 'In progress'
+  return 'status' in one ? FEEDBACK_WORDS[one.status] : ''
+}
+
+function recordsOf(state: AppState, modules: readonly Listed[], stageWords: StageWords): Found[] {
+  const places = new Map(state.projects.map(one => [one.id, one.name]))
+  return KIND_IDS.flatMap(kind => {
+    const module = modules.find(one => one.id === KINDS[kind].module)
+    if (!module) return []
+    const records: readonly AnyRecord[] = state[KINDS[kind].collection] ?? []
+    return records.filter(one => !one.archivedAt && places.has(one.project)).map(one => ({
+      id: one.id,
+      kind: KINDS[kind].name,
+      key: one.key,
+      title: one.title.trim() || `Untitled ${KINDS[kind].name.toLowerCase()}`,
+      to: recordPath(kind, one.key),
+      icon: module.icon,
+      words: () => wordsOf(one, state, stageWords),
+      project: one.project,
+      place: places.get(one.project)!,
+      done: ENDED.has('stage' in one ? one.stage : 'status' in one ? one.status : ''),
+      lead: 'assignee' in one ? one.assignee ?? null : null,
+      created: one.createdAt,
+      updated: one.updatedAt ?? one.createdAt,
+    }))
+  })
+}
+
+function commandsOf(state: AppState, modules: readonly Listed[], { project, module }: Place): Finding['commands'] {
+  if (!module) return [{ id: 'factory-open', group: 'Projects', label: `Open ${project.name} in the Factory`, icon: 'project', onSelect: () => navigate(modulePath(project.id)) }]
+  const others = state.projects.filter(one => one.id !== project.id && isOpen(one))
+  return [
+    ...modules.map(one => ({ id: `factory-${one.id}`, label: `Go to ${one.label}`, icon: one.icon, shortcut: spoken(one.key), onSelect: () => navigate(modulePath(project.id, one.id)) })),
+    ...modules.flatMap(({ id, icon, create }) => create ? [{ id: `factory-new-${id}`, label: create.label, icon, shortcut: spoken(create.shortcut), onSelect: () => create.run(project.id) }] : []),
+    ...(others.length ? [{
+      id: 'factory-switch', label: 'Switch project…', icon: 'projects', placeholder: 'Search projects…',
+      children: others.map(one => ({ id: one.id, label: one.name, icon: 'project', onSelect: () => navigate(modulePath(one.id, module)) })),
+    }] : []),
+  ].map(command => ({ ...command, group: 'Factory' }))
+}
+
+export const finding = (modules: readonly Listed[], stageWords: StageWords): Finder => (state, path) => {
+  if (!factoryOn(state)) return null
+  const place = placeOf(state, path)
+  return {
+    project: place?.module ? place.project.id : null,
+    records: recordsOf(state, modules, stageWords),
+    commands: place ? commandsOf(state, modules, place) : [],
+    shortcuts: [
+      ...modules.map(one => ({ label: `Go to ${one.label.toLowerCase()}`, keys: spoken(one.key) })),
+      ...modules.flatMap(({ create }) => create ? [{ label: create.label, keys: spoken(create.shortcut) }] : []),
+      ...LIST_KEYS,
+    ],
+  }
+}

@@ -8,6 +8,7 @@ import { available, hiddenPath } from '../../lib/available.ts'
 import { sessionDocumentIds } from './sessionDocuments.ts'
 import { askedText } from './quote.ts'
 import { matchedLine, norm, plainLine } from './snippet.ts'
+import { findRecords, folded, tokens, type Finding, type FoundRecord } from './records.ts'
 type Entry = {
   type: string
   id: string
@@ -28,11 +29,12 @@ type Entry = {
   state?: string
   context?: string | undefined
   excerpt?: boolean
+  record?: FoundRecord
 }
 
 type Filter = { key: string; operator?: string; val: unknown }
 
-type SearchOptions = { type?: string; done?: boolean; filters?: Filter[]; order?: string }
+type SearchOptions = { found?: Finding | null | undefined; type?: string; done?: boolean; filters?: Filter[]; order?: string }
 
 type Part = { t: string; hit?: boolean | undefined }
 
@@ -45,8 +47,6 @@ type Chat = { project?: string | null; issue?: string | null }
 type AnswerContext = { sources?: string[]; issue?: string | null | undefined; project?: string | null | undefined }
 
 type Answer = { text: string; cites: ChatCite[]; task?: string }
-
-export const tokens = (q: unknown): string[] => norm(q).split(/[^a-z0-9-]+/).filter(Boolean)
 
 const teamName = (state: Pick<AppState, 'teams'>, id: string | null | undefined): string => state.teams.find(t => t.id === id)?.name || ''
 const personName = (state: Pick<AppState, 'agent' | 'people'>, id: string | null | undefined): string => (id === 'legan' ? state.agent.name : state.people.find(p => p.id === id)?.name) || ''
@@ -203,17 +203,19 @@ export function passesFilters(value: Record<string, unknown>, filters: readonly 
 
 const later = (key: 'updated' | 'created') => (a: Entry, b: Entry): number => (a[key] ?? Infinity) - (b[key] ?? Infinity)
 
-const FOLDED = new Map<string, string>()
-function folded(text: string): string {
-  const known = FOLDED.get(text)
-  if (known !== undefined) return known
-  if (FOLDED.size > 20000) FOLDED.clear()
-  const value = norm(text)
-  FOLDED.set(text, value)
-  return value
-}
+const RECORD_TYPE = 'factory'
 
-export function searchAll(state: AppState, q: string, { type = 'all', done = true, filters = [], order = 'relevance' }: SearchOptions = {}) {
+export const searchTypes = (found: Finding | null | undefined) => found ? [...TYPES, { id: RECORD_TYPE, label: 'Factory', noun: 'Factory records', kind: 'Factory' }] : TYPES
+
+const since = (stamp: string): number => Math.max(0, Math.round(((available('demoCalendar') ? DEMO_NOW : Date.now()) - Date.parse(stamp)) / 60000))
+
+const recordEntry = (state: AppState, record: FoundRecord): Entry => ({
+  type: RECORD_TYPE, id: `${record.kind}:${record.id}`, to: record.to, title: record.title, code: record.key, hay: [], record,
+  team: state.projects.find(p => p.id === record.project)?.team, done: record.done, lead: record.lead, context: record.place,
+  updated: since(record.updated), created: since(record.created),
+})
+
+export function searchAll(state: AppState, q: string, { found, type = 'all', done = true, filters = [], order = 'relevance' }: SearchOptions = {}) {
   const toks = tokens(q)
   if (!toks.length) return []
   const hits = []
@@ -227,6 +229,10 @@ export function searchAll(state: AppState, q: string, { type = 'all', done = tru
     const named = folded(e.hay.filter(Boolean).join(' '))
     const match = toks.every(t => named.includes(t)) ? undefined : matchedLine(e.lines, toks)
     hits.push({ ...e, match, ...(match && e.excerpt && { context: undefined }), score: toks.reduce((s, t) => s + (title.includes(t) ? 3 : 1), 0) })
+  }
+  for (const { record, score } of type === 'all' || type === RECORD_TYPE ? findRecords(found, q) : []) {
+    const e = recordEntry(state, record)
+    if ((done || !e.done) && passesFilters(e, filters)) hits.push({ ...e, match: undefined, score })
   }
   if (order === 'updated') return hits.sort(later('updated'))
   if (order === 'created') return hits.sort(later('created'))
