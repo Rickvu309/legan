@@ -49,12 +49,13 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
   const targetNote = blocked || sends || warning ? <TargetNote target={target} /> : null
   const build = (label: string): Step => {
     const button = <ReasonButton kind={mayBuild ? 'primary' : 'secondary'} loading={busy} reason={!mayBuild ? NOT_OPEN : target.ready ? null : blocked?.says ?? 'Legan is still checking your computers.'} onClick={start}>{label}</ReasonButton>
-    return step(mayBuild ? (
-    <>
-      {!blocked && <span className="fac-at-starts">{buildNote(n, latest, computer?.computer.name ?? 'your computer', stage === 'changes_requested' ? review : null)}</span>}
-      {targetNote}
-    </>
-    ) : NOT_OPEN, <>{button}<CheckSetup order={order} target={target} mayBuild={mayBuild} build={button} /></>)
+    const note = (
+      <>
+        {!blocked && <span className="fac-at-starts">{buildNote(n, latest, computer?.computer.name ?? 'your computer', stage === 'changes_requested' ? review : null)}</span>}
+        {targetNote}
+      </>
+    )
+    return step(mayBuild ? note : NOT_OPEN, <>{button}<CheckSetup order={order} target={target} mayBuild={mayBuild} build={button} /></>)
   }
   const stopButton = <Button loading={stopping} onClick={() => { if (settled()) stop() }}>{latest?.state === 'stopping' ? 'Stopping' : 'Stop'}</Button>
   const name = latest?.target.machineName ?? 'your computer'
