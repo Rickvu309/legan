@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { env } from 'node:process'
+import { env, threadCpuUsage } from 'node:process'
 import { dirname, join } from 'node:path'
 import type { ChangedFile } from '../../../../../../shared/index.ts'
 import { buildEntries, FILE_ROWS } from './entries.ts'
@@ -175,27 +175,45 @@ test('names from Object.prototype are ordinary paths', () => {
   assert.deepEqual(entries.map(entry => entry.shown), ['whole', 'whole'])
 })
 
+const STEP = 8
+const MOST = 30
+const TICK_MS = 5
+const ROUNDS = 3
+
+const cpuMs = (work: () => unknown): number => {
+  const began = threadCpuUsage()
+  work()
+  const { user, system } = threadCpuUsage(began)
+  return (user + system) / 1000
+}
+
+function growsLinearly(name: string, full: number, make: (size: number) => string, work: (text: string) => unknown) {
+  for (const size of [full / STEP ** 2, full / STEP, full]) {
+    const [less, more] = [make(Math.floor(size / STEP)), make(Math.floor(size))]
+    let small = Infinity, large = Infinity, round = 0
+    const times = () => Math.round(large / Math.max(small, TICK_MS))
+    do {
+      large = Math.min(large, cpuMs(() => work(more)))
+      for (let again = 0; again < 3; again++) small = Math.min(small, cpuMs(() => work(less)))
+    } while (times() > MOST && times() < 2 * MOST && ++round < ROUNDS)
+    assert.ok(times() <= MOST, `${name}: ${STEP} times the text took ${times()} times the work, at ${more.length} characters`)
+  }
+}
+
 test('hostile input finishes in linear time', () => {
-  const many = 400_000
-  const attacks: Record<string, string> = {
-    'only newlines': '\n'.repeat(many * 4),
-    'only headers': 'diff --git a/x b/x\n'.repeat(many),
-    'only hunks': simple('a', '@@ -1,9999999999 +1,9999999999 @@\n'.repeat(many)),
-    'header of spaces': 'diff --git ' + ' b/'.repeat(many * 2) + '\n',
-    'open quote': 'diff --git "' + '\\303'.repeat(many) + '\n' + '--- "' + '\\'.repeat(many) + '\n',
-    'quotes': 'diff --git ' + '" "'.repeat(many) + '\n',
-    'at signs': simple('a', '@@ -' + '1'.repeat(many * 4) + '\n' + '@'.repeat(many * 4) + '\n'),
-    'one long line': simple('a', '@@ -0,0 +1 @@\n+' + 'x'.repeat(many * 10) + '\n'),
-    'no newline markers': simple('a', '@@ -1 +1 @@\n-a\n+b\n' + '\\ No newline at end of file\n'.repeat(many)),
-    'bidi': simple('a', '@@ -0,0 +1 @@\n+' + '\u202E'.repeat(many) + '\n'),
+  const attacks: Record<string, (many: number) => string> = {
+    'only newlines': many => '\n'.repeat(many * 4),
+    'only headers': many => 'diff --git a/x b/x\n'.repeat(many),
+    'only hunks': many => simple('a', '@@ -1,9999999999 +1,9999999999 @@\n'.repeat(many)),
+    'header of spaces': many => 'diff --git ' + ' b/'.repeat(many * 2) + '\n',
+    'open quote': many => 'diff --git "' + '\\303'.repeat(many) + '\n' + '--- "' + '\\'.repeat(many) + '\n',
+    'quotes': many => 'diff --git ' + '" "'.repeat(many) + '\n',
+    'at signs': many => simple('a', '@@ -' + '1'.repeat(many * 4) + '\n' + '@'.repeat(many * 4) + '\n'),
+    'one long line': many => simple('a', '@@ -0,0 +1 @@\n+' + 'x'.repeat(many * 10) + '\n'),
+    'no newline markers': many => simple('a', '@@ -1 +1 @@\n-a\n+b\n' + '\\ No newline at end of file\n'.repeat(many)),
+    'bidi': many => simple('a', '@@ -0,0 +1 @@\n+' + '\u202E'.repeat(many) + '\n'),
   }
-  for (const [name, text] of Object.entries(attacks)) {
-    const start = performance.now()
-    const patch = parsePatch(text)
-    buildEntries([changed('a')], patch)
-    const took = performance.now() - start
-    assert.ok(took < 5_000, `${name} took ${Math.round(took)} ms for ${text.length} characters`)
-  }
+  for (const [name, make] of Object.entries(attacks)) growsLinearly(name, 400_000, make, text => buildEntries([changed('a')], parsePatch(text)))
 })
 
 test('random damage never throws', () => {
@@ -223,10 +241,10 @@ test('code pushed away by a long run of spaces is brought back, and a long line 
   assert.deepEqual(squeezed(`${' '.repeat(12)}return 1${' '.repeat(200)}`, 500).parts.length, 1)
   assert.equal(squeezed('x'.repeat(600), 500).more, true)
   assert.deepEqual(squeezed('', 500), { parts: [], more: false })
-  const began = performance.now()
-  squeezed(' '.repeat(2_000_000), 500)
-  squeezed(`${' '.repeat(2_000_000)}x`, 500)
-  assert.ok(performance.now() - began < 1000)
+  assert.ok(cpuMs(() => {
+    squeezed(' '.repeat(2_000_000), 500)
+    squeezed(`${' '.repeat(2_000_000)}x`, 500)
+  }) < 1000)
 })
 
 const hunks = (n: number, lines: number) => Array.from({ length: n }, (_, i) => `@@ -${i + 1},0 +${i + 1},${lines} @@\n${'+x\n'.repeat(lines)}`).join('')
