@@ -351,7 +351,7 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
     if (nowMs - extendedAt >= SESSION_EXTEND_AFTER) {
       expiresAt = await extendFamily(db, row.account_id, hash, now)
       extendedAt = nowMs
-      setSessionCookie(c, token)
+      if (rule === 'anywhere') setSessionCookie(c, token)
     }
     rememberSession(key, { ...made, accountId: row.account_id, expiresAt, extendedAt, cachedAt: nowMs })
     return row.account_id
@@ -379,14 +379,15 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
       throw unauthenticated()
     }
     const made = madeOf(row)
-    if (!rules.counts(await rules.of(c), made)) throw turnedAway(key)
+    const rule = await rules.of(c)
+    if (!rules.counts(rule, made)) throw turnedAway(key)
     matchPage(c, row.id)
     let expiresAt = row.expires_at.getTime()
     let extendedAt = row.extended_at.getTime()
     if (nowMs - extendedAt >= SESSION_EXTEND_AFTER) {
       expiresAt = await extendFamily(db, row.id, hash, now)
       extendedAt = nowMs
-      setSessionCookie(c, token)
+      if (rule === 'anywhere') setSessionCookie(c, token)
     }
     rememberSession(key, { ...made, accountId: row.id, expiresAt, extendedAt, cachedAt: nowMs })
     const account = toAccount(row)

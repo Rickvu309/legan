@@ -1173,13 +1173,15 @@ test('the family tag is its own value: never what the database looks a session u
   }
 })
 
-test('only a sign-in and a logout write the marker, and each of those answers writes the session cookie too', async t => {
+test('in the split only a sign-in and a logout write the marker, and only they and the end of a hand-over write a session cookie', async t => {
   const stage = await setup(t)
   const { platform } = stage
   const person = stage.browser()
   const writes: string[] = []
+  const sessionWrites: string[] = []
   const note = (what: string, res: Response) => {
     const names = res.headers.getSetCookie().map(line => line.split('=')[0])
+    if (names.includes(SESSION)) sessionWrites.push(what)
     if (names.includes(FAMILY)) {
       writes.push(what)
       assert.ok(names.includes(SESSION), what)
@@ -1190,7 +1192,7 @@ test('only a sign-in and a logout write the marker, and each of those answers wr
     let at = begin(origin, next)
     while (new URL(at).pathname.startsWith(ROUTE)) {
       const { res, to } = await person.visit(at)
-      note(at, res)
+      note(new URL(at).pathname.split('/').at(-1) ?? '', res)
       at = to.href
     }
   }
@@ -1200,10 +1202,12 @@ test('only a sign-in and a logout write the marker, and each of those answers wr
     note(`${origin} session`, res)
     platform.clock.advance(2 * 3600 * SECOND)
   }
+  platform.clock.advance(2 * 3600 * SECOND)
   note('a new name', await person.send(HUB + '/api/auth/workspace', { method: 'PATCH', headers: { origin: HUB, 'content-type': 'application/json' }, body: '{"name":"Another studio"}' }))
   note('a refused logout', await person.signOut(TASK, 'acct_01JF8Q0000000000000000000Z'))
   note('logout', await person.signOut(TASK))
   assert.deepEqual(writes, ['sign-in', 'logout'])
+  assert.deepEqual(sessionWrites, ['sign-in', 'finish', 'finish', 'logout'])
 })
 
 test('the tag of a browser and the hash on its family stay the same through a month of use, until a real sign-in or a logout', async t => {
@@ -1225,15 +1229,15 @@ test('the tag of a browser and the hash on its family stay the same through a mo
   await same('the first workspace')
   assert.equal((await person.send(HUB + '/api/auth/workspace', { method: 'PATCH', headers: { origin: HUB, 'content-type': 'application/json' }, body: '{"name":"Another studio"}' })).status, 200)
   await same('a new name for it')
-  let written = 0
+  let moved = 0
   for (const [, origin] of APPS) person.jar(origin).set(MARK, String(START.getTime()))
   for (let day = 1; day <= 31; day++) {
     platform.clock.advance(DAY)
     const [, origin, next] = APPS[day % 2]!
     if (day % 3 === 0) {
-      const answer = await person.send(HUB + '/api/auth/session')
-      assert.equal(answer.status, 200)
-      written += answer.headers.getSetCookie().filter(line => line.startsWith(SESSION)).length
+      const end = Math.max(...(await stage.sessions()).map(row => row.expires_at.getTime()))
+      assert.equal((await person.send(HUB + '/api/auth/session')).status, 200)
+      moved += Number(Math.max(...(await stage.sessions()).map(row => row.expires_at.getTime())) > end)
       await same(`day ${day}, a visit to legan.app`)
     }
     if (day % 5 === 0) person.jar(origin).delete(SESSION)
@@ -1246,7 +1250,7 @@ test('the tag of a browser and the hash on its family stay the same through a mo
     assert.equal(await person.who(origin), 'ada@example.com')
     await same(`day ${day}, used`)
   }
-  assert.ok(written > 3, 'the visits did extend the family')
+  assert.ok(moved > 3, 'the visits did extend the family')
   await person.signIn(HUB, 'ada@example.com')
   assert.notEqual(person.shared.get(FAMILY), tag, 'a real sign-in starts a new family')
   await person.signOut(HUB)
@@ -1346,6 +1350,11 @@ test('answers of three people in any order never leave two of them in one browse
         const origin = ALL[random(ALL.length)]!
         waiting.push({ origin, res: await person.ask(origin + '/api/auth/sign-out', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{}' }) })
         walk.push(`logout ${origin}`)
+      } else if (what < 7) {
+        const origin = ALL[random(ALL.length)]!
+        await stage.platform.db.query(`update identity_sessions set extended_at = extended_at - interval '2 hours'`)
+        waiting.push({ origin, res: await person.ask(origin + '/api/auth/session') })
+        walk.push(`extension ${origin}`)
       } else if (waiting.length) {
         const { origin, res } = waiting.splice(random(waiting.length), 1)[0]!
         person.take(origin, res)
@@ -1388,4 +1397,37 @@ test('two different markers in one request count nobody at any address, and a si
   assert.equal(res.status, 200)
   assert.equal((await stage.sessions()).length, 1)
   for (const tag of tags) assert.ok(!JSON.stringify(platform.logs).includes(tag))
+})
+
+test('a late answer to a request that extended the first person leaves the one who signed in since signed in everywhere', async t => {
+  const stage = await setup(t)
+  const { platform } = stage
+  await withWorkspaces(stage, ['ben'])
+  for (const [method, path, body] of [['GET', '/api/auth/session', undefined], ['PATCH', '/api/auth/workspace', '{"name":"Another studio"}']] as const) {
+    for (const at of ALL) {
+      const person = await other(stage, 'ada@example.com')
+      platform.clock.advance(2 * 3600 * SECOND)
+      const before = (await stage.sessions()).map(row => row.expires_at.getTime())
+      const late = await person.ask(at + path, { method, headers: { origin: at, 'content-type': 'application/json' }, ...(body ? { body } : {}) })
+      assert.equal(late.status, 200)
+      assert.ok(Math.max(...(await stage.sessions()).map(row => row.expires_at.getTime())) > Math.max(...before), 'the family did move')
+      await person.signIn(HUB, 'ben@example.com')
+      for (const [, origin, next] of APPS) await person.follow(begin(origin, next))
+      person.take(at, late)
+      assert.deepEqual(await peopleAt(person), ALL.map(() => 'ben@example.com'), `${method} ${at}${path}`)
+    }
+  }
+})
+
+test('outside the split an extension still sends the session cookie again, for 400 days', async t => {
+  const stage = await setup(t)
+  for (const origin of ALL) {
+    const person = await oldSession(stage, origin, `${new URL(origin).hostname}@example.com`)
+    const token = person.jar(origin).get(SESSION)
+    stage.platform.clock.advance(2 * 3600 * SECOND)
+    const lines = (await person.send(origin + '/api/auth/session')).headers.getSetCookie()
+    assert.equal(lines.length, 1)
+    assert.ok(lines[0]?.startsWith(`${SESSION}=${token}; Max-Age=34560000;`), lines[0])
+    assert.deepEqual((await person.send(origin + '/api/auth/session')).headers.getSetCookie(), [])
+  }
 })
