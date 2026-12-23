@@ -295,8 +295,8 @@ test('a workspace that already uses a factory address moves to a free one and ke
   for (const slug of ['requirement', 'blueprint', 'work-order']) assert.equal((await change(held.headers, { slug })).status, 400, slug)
 })
 
-test('a workspace named factory, task or tasks keeps its account, name and work and moves to a free address, twice over', async () => {
-  const held = { factory: await signIn(), task: await signIn(), tasks: await signIn() }
+test('a workspace named factory, kept, task or tasks keeps its account, name and work and moves to a free address, twice over', async () => {
+  const held = { factory: await signIn(), kept: await signIn(), task: await signIn(), tasks: await signIn() }
   for (const [slug, person] of Object.entries(held)) {
     assert.equal((await create(person.headers, { name: `Held ${slug}` })).status, 201)
     await platform.db.query(`update identity_workspaces set slug = $2 where account_id = $1`, [person.accountId, slug])
@@ -311,7 +311,7 @@ test('a workspace named factory, task or tasks keeps its account, name and work 
     assert.deepEqual([answer.account.id, answer.workspace], [person.accountId, { slug: `${slug}2`, name: `Held ${slug}` }])
     assert.equal((await change(person.headers, { slug })).status, 400, slug)
   }
-  assert.deepEqual(await holders(['factory', 'task', 'tasks']), [])
+  assert.deepEqual(await holders(['factory', 'kept', 'task', 'tasks']), [])
 })
 
 test('a refused name shows the address the page is open on', async t => {

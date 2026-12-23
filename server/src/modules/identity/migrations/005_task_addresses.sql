@@ -1,1 +1,1 @@
-select identity_release_reserved(array['factory', 'task', 'tasks']);
+select identity_release_reserved(array['factory', 'kept', 'task', 'tasks']);
