@@ -4,6 +4,8 @@ import { Button, toast } from '../../../design-system/index.ts'
 import { ReasonButton } from '../kit/ReasonButton.tsx'
 import { factoryApi } from '../api.ts'
 import { TargetNote } from '../target/BuildWith.tsx'
+import { NOT_OPEN, useMayBuild } from '../target/mayBuild.ts'
+import { CheckSetup } from '../target/ReadyDialog.tsx'
 import { useTarget } from '../target/useTarget.ts'
 import type { Before, Step } from '../work-orders/slots.ts'
 import { refusalOf } from '../work-orders/useOrderAction.ts'
@@ -22,12 +24,13 @@ function useSettled(stage: WorkOrderStage): () => boolean {
 
 const step = (note: ReactNode, primary: ReactNode): Step => ({ note, primary })
 
-export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], saved: () => Promise<void>, before: Before = go => go()): Step | null {
+export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], saved: () => Promise<void>, before: Before = go => go(), picks = true): Step | null {
   const { stage } = order
   const latest = attempts.find(one => one.id === order.latestAttempt) ?? null
   const review = useReviewOf(latest)
   const runs = useRuns(latest)
-  const target = useTarget(order)
+  const target = useTarget(order, picks)
+  const mayBuild = useMayBuild()
   const { stopping, stop } = useStop(latest, runs)
   const { busy, send } = useSend(`${stage}:${order.attempts}`)
   const settled = useSettled(stage)
@@ -35,6 +38,7 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
   const n = order.attempts + 1
 
   const start = () => {
+    if (!mayBuild) return void toast(NOT_OPEN, { tone: 'error' })
     if (blocked && blocked.reason !== 'no_repository') {
       const { action } = blocked.fix
       return action ? target.act(action.does, target.about, action.at) : target.open(machine ? 'account' : 'computer')
@@ -43,13 +47,16 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
     before(() => send(`build:${order.id}:${n}`, requestId => saved().then(() => factoryApi().startAttempt(order.id, { requestId, machine, account, model })), error => toast(refusalOf(error), { tone: 'error' })))
   }
   const targetNote = blocked || sends || warning ? <TargetNote target={target} /> : null
-  const build = (label: string): Step => step(
-    <>
-      {!blocked && <span className="fac-at-starts">{buildNote(n, latest, computer?.computer.name ?? 'your computer', stage === 'changes_requested' ? review : null)}</span>}
-      {targetNote}
-    </>,
-    <ReasonButton kind="primary" loading={busy} reason={target.ready ? null : blocked?.says ?? 'Legan is still checking your computers.'} onClick={start}>{label}</ReasonButton>,
-  )
+  const build = (label: string): Step => {
+    const button = <ReasonButton kind={mayBuild ? 'primary' : 'secondary'} loading={busy} reason={!mayBuild ? NOT_OPEN : target.ready ? null : blocked?.says ?? 'Legan is still checking your computers.'} onClick={start}>{label}</ReasonButton>
+    const note = (
+      <>
+        {!blocked && <span className="fac-at-starts">{buildNote(n, latest, computer?.computer.name ?? 'your computer', stage === 'changes_requested' ? review : null)}</span>}
+        {targetNote}
+      </>
+    )
+    return step(mayBuild ? note : NOT_OPEN, <>{button}<CheckSetup order={order} target={target} mayBuild={mayBuild} build={button} /></>)
+  }
   const stopButton = <Button loading={stopping} onClick={() => { if (settled()) stop() }}>{latest?.state === 'stopping' ? 'Stopping' : 'Stop'}</Button>
   const name = latest?.target.machineName ?? 'your computer'
 

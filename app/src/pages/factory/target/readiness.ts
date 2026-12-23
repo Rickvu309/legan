@@ -1,0 +1,150 @@
+import type { AgentAccount, Computer, MachineRepository } from '../../../../../shared/index.ts'
+import { AGENTS } from '../../../lib/agent/computer.ts'
+import { leganCommand } from '../../../lib/agent/fixes.ts'
+import { repositoryName } from '../kit/repository.ts'
+import { checksOf } from '../settings/places.ts'
+import { explain, type Blocked, type Choice, type Facts, type FixAction, type TargetReason, type TargetState } from './target.ts'
+
+export type RowId = 'computer' | 'account' | 'repository' | 'checks' | 'github' | 'sandbox'
+
+export type RowState = 'good' | 'fix' | 'advice' | 'unknown' | 'waiting'
+
+export type RowFix = { verb: string; text?: string; command?: string; does?: FixAction | 'resume'; machine?: string | null; at?: string | undefined }
+
+export type ReadyRow = { id: RowId; label: string; state: RowState; value: string; fix?: RowFix }
+
+type Asked = { facts: Facts; repository: string | null; choice: Choice; state: TargetState }
+
+export type Readiness = { rows: ReadyRow[]; says: string; note: string | null }
+
+const LABELS: Record<RowId, string> = { computer: 'Computer', account: 'Agent account', repository: 'Repository', checks: 'Checks', github: 'GitHub CLI', sandbox: 'Safety sandbox' }
+
+const row = (id: RowId, state: RowState, value: string, fix?: RowFix): ReadyRow => ({ id, label: LABELS[id], state, value, ...(fix && { fix }) })
+
+const ON_COMPUTER: Partial<Record<TargetReason, (name: string) => [string, string]>> = {
+  windows: name => [`${name} runs Windows`, 'Choose another'],
+  machine_offline: name => [`${name} is offline`, 'Reconnect'],
+  machine_paused: name => [`${name} is paused`, 'Resume'],
+  machine_revoked: () => ['Removed from Legan', 'Choose another'],
+  runner_outdated: name => [`${name} needs an update`, 'Update'],
+}
+
+const ON_ACCOUNT: Partial<Record<TargetReason, (agent: string, home: string) => [string, string]>> = {
+  account_signed_out: agent => [`${agent} signed out`, 'Sign in'],
+  account_expired: agent => [`${agent} sign-in expired`, 'Sign in'],
+  account_changed: agent => [`Another person signed in to ${agent}`, 'Connect again'],
+  account_disconnected: agent => [`${agent} isn’t connected`, 'Connect'],
+  account_unknown: (_, home) => [`${home} is offline`, 'Reconnect'],
+  account_paused: (_, home) => [`${home} is paused`, 'Resume'],
+  account_removed: () => ['Removed from Legan', 'Choose another'],
+  account_windows: (_, home) => [`${home} runs Windows`, 'Choose another'],
+  agent_missing: agent => [`${agent} isn’t installed`, 'Install'],
+  agent_outdated: agent => [`${agent} is too old`, 'Update'],
+  proxy_off: (_, home) => [`${home} doesn’t share it`, 'Share it'],
+}
+
+const RESUMES: ReadonlySet<TargetReason> = new Set(['machine_paused', 'account_paused'])
+const CHOOSES: ReadonlySet<TargetReason> = new Set(['windows', 'machine_revoked'])
+
+const fixOf = ({ reason, says, fix: { text, command, action } }: Blocked, verb: string, machine: string | null): RowFix => {
+  if (RESUMES.has(reason)) return { verb, does: 'resume', machine }
+  if (CHOOSES.has(reason)) return { verb, does: 'choose_computer' }
+  if (reason === 'account_windows') return { verb, does: 'choose_account' }
+  if (command || !action) return { verb, text: `${says} ${text}`.trim(), ...(command && { command }), machine }
+  return { verb, does: action.does, machine, at: action.at }
+}
+
+const REPOSITORY: ReadonlySet<TargetReason> = new Set(['repo_missing', 'repo_problem', 'repo_unclean', 'repo_unsupported'])
+const SANDBOX: ReadonlySet<TargetReason> = new Set(['sandbox_unavailable', 'account_sandbox'])
+
+function computerRow({ facts, choice, state: { computer } }: Asked): ReadyRow {
+  if (!facts.computers.length) return row('computer', 'fix', 'None connected', { verb: 'Add computer', does: 'add_computer' })
+  if (!choice.machine) return row('computer', 'fix', 'Not chosen', { verb: 'Choose', does: 'choose_computer' })
+  const blocked = computer ? computer.blocked : explain('machine_revoked')
+  const name = computer?.computer.name ?? ''
+  if (!blocked || REPOSITORY.has(blocked.reason) || SANDBOX.has(blocked.reason)) return row('computer', 'good', `${name} is online`)
+  const [value, verb] = ON_COMPUTER[blocked.reason]?.(name) ?? [blocked.short, 'How to fix']
+  return row('computer', 'fix', value, fixOf(blocked, verb, choice.machine))
+}
+
+const ITS_COMPUTER: ReadonlySet<TargetReason> = new Set(['account_unknown', 'account_paused', 'account_windows'])
+
+const IN_STATE: Record<AgentAccount['state'], TargetReason | null> = { ready: null, unknown: null, signed_out: 'account_signed_out', expired: 'account_expired', changed: 'account_changed', disconnected: 'account_disconnected' }
+
+function accountBlock({ state: { account, computer } }: Asked): Blocked | null {
+  if (!account?.computer) return explain('account_removed')
+  const { blocked, computer: home, account: { agent, state } } = account
+  if (!blocked || !computer?.blocked || home.id !== computer.computer.id || !ITS_COMPUTER.has(blocked.reason)) return blocked
+  const reason = IN_STATE[state]
+  return reason && explain(reason, { accountComputer: home.name, agent, os: home.os })
+}
+
+function accountRow(asked: Asked): ReadyRow {
+  const { facts, choice, state: { account, computer } } = asked
+  if (!facts.accounts.length) return row('account', 'fix', 'None connected', fixOf(explain('no_accounts'), 'Sign in', null))
+  if (!choice.account) return row('account', 'fix', 'Not chosen', { verb: 'Choose', does: 'choose_account' })
+  const blocked = accountBlock(asked)
+  const agent = AGENTS[account?.account.agent ?? 'claude'].label
+  const home = account?.computer
+  if (!blocked && computer?.blocked && account?.account.state === 'unknown') return row('account', 'waiting', `Waiting for ${home?.name}`)
+  if (!blocked || SANDBOX.has(blocked.reason)) return row('account', 'good', `${agent} signed in${home && home.id !== computer?.computer.id ? ` on ${home.name}` : ''}`)
+  const [value, verb] = ON_ACCOUNT[blocked.reason]?.(agent, home?.name ?? 'Its computer') ?? [blocked.short, 'How to fix']
+  return row('account', 'fix', value, blocked.reason === 'account_removed' ? { verb, does: 'choose_account' } : fixOf(blocked, verb, account?.account.machine ?? null))
+}
+
+function repositoryRow({ repository, state: { computer } }: Asked, held: MachineRepository | undefined): ReadyRow {
+  if (!repository) return row('repository', 'fix', 'None chosen', { verb: 'Choose', text: explain('no_repository').fix.text })
+  if (!computer) return row('repository', 'waiting', 'Waiting for a computer')
+  const { name, os, repos, id } = computer.computer
+  const names = { computer: name, repository: repositoryName(repository), os }
+  if (!repos) return row('repository', 'waiting', 'Waiting for the update')
+  if (computer.blocked && REPOSITORY.has(computer.blocked.reason)) return row('repository', 'fix', computer.blocked.reason === 'repo_missing' ? `Not on ${name}` : `${names.repository} can’t be used`, fixOf(computer.blocked, computer.blocked.reason === 'repo_missing' ? 'Add repository' : 'How to fix', id))
+  if (!held) return row('repository', 'fix', `Not on ${name}`, fixOf(explain('repo_missing', names), 'Add repository', id))
+  if (held.problem) return row('repository', 'fix', `${names.repository} can’t be used`, fixOf(explain('repo_problem', { ...names, detail: held.problem }), 'How to fix', id))
+  return row('repository', 'good', names.repository)
+}
+
+function checksRow(computer: Computer | undefined, held: MachineRepository | undefined): ReadyRow {
+  if (!held || !computer) return row('checks', 'waiting', 'Waiting for a repository')
+  if (held.checks.length) return row('checks', 'good', checksOf(held))
+  return row('checks', 'advice', 'None set', {
+    verb: 'Set checks', text: `Run this in the folder of ${repositoryName(held.key)} on ${computer.name}, with your own commands. Each build runs them before the review.`,
+    command: leganCommand('repo add . --check "npm test"', computer.os), machine: computer.id,
+  })
+}
+
+function sandboxRow({ state: { computer, account } }: Asked): ReadyRow[] {
+  const stops = [computer?.blocked, account?.blocked].find(one => one && SANDBOX.has(one.reason))
+  const at = stops && stops === account?.blocked ? account.computer : computer?.computer
+  if (!at || (!stops && at.commands !== false)) return []
+  return [row('sandbox', stops ? 'fix' : 'advice', `Can’t start on ${at.name}`, { verb: 'Repair', does: 'open_computers', machine: at.id, at: 'commands' })]
+}
+
+const WAITING = (ids: readonly RowId[], value: string, state: RowState = 'waiting'): ReadyRow[] => ids.map(id => row(id, state, value))
+const FIVE: readonly RowId[] = ['computer', 'account', 'repository', 'checks', 'github']
+const COUNT = ['', 'One thing', 'Two things', 'Three things', 'Four things', 'Five things', 'Six things']
+
+function summary(rows: readonly ReadyRow[], mayBuild: boolean): string {
+  const fixes = rows.filter(one => one.state === 'fix').length
+  if (fixes) return `${COUNT[fixes]} to fix.`
+  if (!mayBuild) return 'Your setup is ready.'
+  const without = rows.flatMap(one => one.state !== 'advice' ? [] : one.id === 'sandbox' ? ['Checks won’t run until the sandbox works.'] : one.id === 'checks' ? ['The review will show no checks.'] : [])
+  if (without.length) return ['You can build.', ...without].join(' ')
+  return rows.length === 5 && rows.every(one => one.state === 'good') ? 'All five checks passed.' : 'You can build.'
+}
+
+export function readinessOf(asked: Asked, mayBuild = true): Readiness {
+  const { facts, repository, state: { computer } } = asked
+  const none = !facts.computers.length
+  if (facts.failed && !none) return { rows: WAITING(FIVE, 'Not known', 'unknown'), says: explain('unchecked').says, note: null }
+  if (none) return { rows: [computerRow(asked), ...WAITING(FIVE.slice(1), 'Waiting for a computer')], says: 'Connect a computer to start.', note: null }
+  if (!facts.answer) return { rows: WAITING(FIVE, 'Checking'), says: 'Checking your computers…', note: null }
+  const held = computer?.computer.repos?.find(one => one.key === repository)
+  const elsewhere = held?.host === 'other'
+  const rows = [
+    computerRow(asked), accountRow(asked), repositoryRow(asked, held), checksRow(computer?.computer, held),
+    ...(elsewhere ? [] : [computer ? row('github', 'unknown', 'Not known') : row('github', 'waiting', 'Waiting for a computer')]),
+    ...sandboxRow(asked),
+  ]
+  return { rows, says: summary(rows, mayBuild), note: rows.some(one => one.id === 'github' && one.state === 'unknown') ? 'This version of Legan doesn’t report GitHub sign-in.' : null }
+}

@@ -81,10 +81,11 @@ export function Computers() {
   const computer = useStore(s => s.computer)
   const builds = useStore(factoryOn)
   const chosen = chosenComputer(computer, list)
-  const { sub, add } = use(ComputersPlace)
+  const { sub, add, ready } = use(ComputersPlace)
+  const none = list.length === 0
   return (
-    <Page title="Computers" docs="connectComputer" sub={sub?.list ?? 'Legan does your work on these computers, with Claude Code or Codex.'} actions={<Button kind={add ?? 'secondary'} icon="plus" onClick={() => openAddComputer()}>Add computer</Button>}>
-      {list.length === 0 ? (
+    <Page title="Computers" docs="connectComputer" sub={sub?.list ?? 'Legan does your work on these computers, with Claude Code or Codex.'} actions={!(none && ready) && <Button kind={add ?? 'secondary'} icon="plus" onClick={() => openAddComputer()}>Add computer</Button>}>
+      {none ? !ready && (
         <SettingsSection className="s-section">
           <ComputerList empty="No computer yet" />
         </SettingsSection>
@@ -99,7 +100,8 @@ export function Computers() {
           </SettingsCard>
         </SettingsSection>
       )}
-      <Defaults off={list.length === 0} list={list} />
+      {ready?.(null)}
+      {!(none && ready) && <Defaults off={none} list={list} />}
       <Permissions builds={builds} />
     </Page>
   )

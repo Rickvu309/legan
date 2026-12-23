@@ -25,13 +25,13 @@ type Place = { id: string; name: string }
 export type RepositoryLine = { key: string; name: string; orders: number; places: Place[]; where: string; missing: boolean; problems: { computer: string; text: string }[] }
 type Holder = Pick<Computer, 'id' | 'name'> & { repos?: MachineRepository[] | null | undefined }
 
-const namesOf = (repo: MachineRepository): string => repo.checks.map(check => check.name).join(', ')
+export const checksOf = (repo: Pick<MachineRepository, 'checks'>): string => repo.checks.map(check => check.name).join(', ')
 
 function whereText(held: readonly { name: string; repo: MachineRepository }[], reported: boolean): string {
   if (!held.length) return reported ? 'On none of your computers, so its work orders can’t build.' : 'No computer has reported it yet.'
-  const first = namesOf(held[0]!.repo)
-  if (held.every(({ repo }) => namesOf(repo) === first)) return `On ${held.map(({ name }) => name).join(', ')}. ${first ? `Checks: ${first}` : 'No checks yet, so a review shows none'}.`
-  return held.map(({ name, repo }) => `On ${name}, ${repo.checks.length ? `checks: ${namesOf(repo)}` : 'no checks'}.`).join(' ')
+  const first = checksOf(held[0]!.repo)
+  if (held.every(({ repo }) => checksOf(repo) === first)) return `On ${held.map(({ name }) => name).join(', ')}. ${first ? `Checks: ${first}` : 'No checks yet, so a review shows none'}.`
+  return held.map(({ name, repo }) => `On ${name}, ${repo.checks.length ? `checks: ${checksOf(repo)}` : 'no checks'}.`).join(' ')
 }
 
 export function repositoryLines(computers: readonly Holder[], orders: readonly { repository: string | null; project: string; archivedAt?: string | null }[], project: string): RepositoryLine[] {

@@ -97,9 +97,11 @@
 }
 @media (pointer: coarse) {
   .btn.fac-set-field, .icon-btn.fac-set-grip { min-height: var(--control-touch); }
-  .fac-computers .s-page .setlist-page-actions .btn { height: var(--control-touch); }
 }
 
 .fac-computers { container: settings / inline-size; }
 .fac-computers [data-pointed] { border-radius: var(--r-md); outline: 2px solid var(--accent); outline-offset: -2px; }
 .fac-computers h1[data-pointed] { width: fit-content; outline-offset: 4px; }
+@media (pointer: coarse), (width < 768px) {
+  .fac-computers .s-page .setlist-page-actions .btn { height: var(--control-touch); }
+}

@@ -7,6 +7,7 @@ import { actions } from '../../../shell/actions.ts'
 import { serverCalls } from '../api.ts'
 import { computersPath } from '../frame/paths.ts'
 import { useFleet } from '../kit/fleet.ts'
+import { recordPath } from '../kit/kinds.ts'
 import { editRecord } from '../kit/useEdits.ts'
 import { createAsks } from './asks.ts'
 import { standIn } from './standIn.ts'
@@ -67,9 +68,11 @@ export type Target = {
   open: (what: Opened) => void
   pick: (next: Partial<Choice>) => void
   act: (does: FixAction, machine?: string | null, at?: string) => void
+  retry: () => void
+  checking: boolean
 }
 
-export function useTarget(order: Pick<WorkOrder, 'id' | 'project' | 'repository' | 'target'>): Target {
+export function useTarget(order: Pick<WorkOrder, 'id' | 'key' | 'project' | 'repository' | 'target'>, picks = true): Target {
   const { checking, retry, ...facts } = useTargetFacts(order.repository)
   const view = useSyncExternalStore(watch, () => views.get(order.id) ?? CLOSED)
   const last = useLastTarget(order.repository, order.id)
@@ -93,6 +96,7 @@ export function useTarget(order: Pick<WorkOrder, 'id' | 'project' | 'repository'
   }
 
   const act = (does: FixAction, machine: string | null = choice.machine, at = 'title') => {
+    if (!picks && (does === 'choose_computer' || does === 'choose_account')) return navigate(recordPath('workOrder', order.key))
     if (does === 'choose_computer') return open('computer')
     if (does === 'choose_account') return open('account')
     if (does === 'add_computer') return actions.addComputer?.()
@@ -103,5 +107,5 @@ export function useTarget(order: Pick<WorkOrder, 'id' | 'project' | 'repository'
   }
 
   const about = state.computer?.blocked ? choice.machine : state.account?.account.machine ?? choice.machine
-  return { facts, repository: order.repository, choice, state, about, ready: !checking && !!facts.answer && !state.blocked, opened: view.opened, open, pick, act }
+  return { facts, repository: order.repository, choice, state, about, ready: !checking && !!facts.answer && !state.blocked, opened: view.opened, open, pick, act, retry, checking }
 }
