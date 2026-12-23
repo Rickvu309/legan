@@ -71,9 +71,12 @@ type StartInput = {
   machineId: string
   sources?: string[]
   files?: unknown[]
+  factory?: FactoryPlace
 }
 
-type RemoteStart = { issue: Issue | null | undefined; ask: string | undefined; project: string | null; document: string | null; agent: AgentId | undefined; model: string | null; sources: string[]; files: unknown[] }
+type FactoryPlace = { record: string | null }
+
+type RemoteStart = { factory: FactoryPlace | null; issue: Issue | null | undefined; ask: string | undefined; project: string | null; document: string | null; agent: AgentId | undefined; model: string | null; sources: string[]; files: unknown[] }
 
 type WorkStart = {
   issue?: string | null | undefined
@@ -86,13 +89,14 @@ type WorkStart = {
   files?: unknown[] | undefined
   connection?: string | null | undefined
   parent?: string | null | undefined
+  factory?: FactoryPlace | null | undefined
 }
 
 type Quote = NonNullable<AppState['pendingReplies']>[string]['quote']
 
-type FollowUpOptions = { documentId?: string | null | undefined; quote?: Quote; sources?: string[] | undefined; files?: unknown[] | undefined; requestId?: string | undefined }
+type FollowUpOptions = { documentId?: string | null | undefined; quote?: Quote; sources?: string[] | undefined; files?: unknown[] | undefined; requestId?: string | undefined; factory?: FactoryPlace | null | undefined }
 
-type Added = { requestId?: string | undefined; sources?: string[] | undefined; files?: unknown[] | undefined }
+type Added = { factory?: FactoryPlace | null | undefined; requestId?: string | undefined; sources?: string[] | undefined; files?: unknown[] | undefined }
 
 const read = (): Sessions => getState().agentSessions
 const write = (fn: (list: Sessions) => Sessions): void => update(s => ({ agentSessions: fn(s.agentSessions) }))
@@ -260,15 +264,16 @@ const rethrow = (error: unknown): never => { throw error }
 let scriptedSaves: SaveDocument | null = null
 export const scriptSaves = (fn: SaveDocument | null): void => { scriptedSaves = fn }
 
-type RunAsk = Parameters<typeof readByRun>[1]
+type RunAsk = Parameters<typeof readByRun>[1] & { factory?: FactoryPlace | null | undefined }
 
 function saveForRun(ask: RunAsk, session: AgentSession | null): Promise<unknown> | null {
   flushOpenEdits(readByRun(getState(), ask, session).documents.map(d => d.id))
   const { documents, changes } = readByRun(getState(), ask, session)
-  return both(
+  const { record } = ask.factory ?? {}
+  return both(record ? actions.factoryAgent?.saved(record) ?? null : null, both(
     saveAll(documents, scriptedSaves ?? (id => flushDocument(id, { until: 'stored' }))),
     landAll(changes, (collection, id) => remote()?.landing(collection, id)),
-  )
+  ))
 }
 
 const afterSave = <T>(ask: RunAsk, session: AgentSession | null, call: () => Promise<T>, trip?: Trip) => runAfter(() => saveForRun(ask, session), call, trip)
@@ -570,7 +575,7 @@ function tend(): void {
 subscribe(tend)
 tend()
 
-function startRemote({ issue, ask, project, document, agent, model, sources, files }: RemoteStart): string | null {
+function startRemote({ issue, ask, project, document, agent, model, sources, files, factory }: RemoteStart): string | null {
   const s = getState()
   const computer = workComputer(s)
   if (computer?.status !== 'online') return null
@@ -587,6 +592,7 @@ function startRemote({ issue, ask, project, document, agent, model, sources, fil
     projectId: issue ? issue.project ?? null : project ?? null, title, message: ask ?? null,
     agent: agent ?? s.computer?.agent ?? 'claude', model: model ?? null, machineId: computer.id, sources,
     ...(files.length > 0 && { files }),
+    ...(factory && { factory }),
   }
   setPending(id, () => ({ input, at: now(), error: null }))
   if (issue) delegate(issue, id)
@@ -610,7 +616,7 @@ function followUpRemote(session: AgentSession, text: string, documentId: string 
   const computer = computersOf(s).list.find(c => c.id === ranOn && c.status === 'online') ?? workComputer(s)
   if (!text && !session.issue && !documentId) return false
   if (computer?.status !== 'online') return canStartWork()
-  const input = followUpInput({ session, run, requestId: added.requestId ?? newRequestId(), documentId, message: text ? withQuote(quote, text) : null, machineId: computer.id, sources: added.sources, files: added.files as Parameters<typeof followUpInput>[0]['files'] })
+  const input = followUpInput({ session, run, requestId: added.requestId ?? newRequestId(), documentId, message: text ? withQuote(quote, text) : null, machineId: computer.id, sources: added.sources, files: added.files as Parameters<typeof followUpInput>[0]['files'], factory: added.factory })
   const files = (added.files ?? []) as SentFile[]
   const carried = { documentId, sources: added.sources, files: files.map(({ fileId, name }) => ({ fileId, ...(name && { name }) })) }
   if (text) sendReply(session.id, { requestId: input.requestId, text, quote, with: carried }, trip => afterSave(input, session, () => runs.start(input), trip)().catch(async (error: Failure) => { throw await namingFiles(error, files, sendAgain) }))
@@ -618,14 +624,14 @@ function followUpRemote(session: AgentSession, text: string, documentId: string 
   return true
 }
 
-export function startWork({ issue: issueId = null, prompt, project = null, document = null, agent, model = null, sources = [], files = [], connection = null, parent = null }: WorkStart = {}): string | null {
+export function startWork({ issue: issueId = null, prompt, project = null, document = null, agent, model = null, sources = [], files = [], connection = null, parent = null, factory = null }: WorkStart = {}): string | null {
   const s = getState()
   const issue = issueId ? s.issues.find(i => i.id === issueId) : null
   if (issueId && (!issue || !agentIssue(s, issue))) return null
   const team = issue?.team ?? s.projects.find(p => p.id === project)?.team
   if (!canAssign(s, team)) return null
   const ask = prompt?.trim() || undefined
-  if (!available('localRunner')) return issue || ask ? startRemote({ issue, ask, project, document, agent, model, sources, files }) : null
+  if (!available('localRunner')) return issue || ask ? startRemote({ issue, ask, project, document, agent, model, sources, files, factory }) : null
   let session = issue && sessionOfIssue(s, issue.id)
   if (!session) {
     if (!issue && !ask) return null
@@ -650,7 +656,7 @@ function clearDraftIf(id: string, text: string): void {
   if ((getState().composerDrafts?.[key] ?? '').trim() === text) saveDraft(key, '')
 }
 
-export function followUp(id: string, text: string, { documentId, quote = null, sources = [], files = [], requestId }: FollowUpOptions = {}): boolean {
+export function followUp(id: string, text: string, { documentId, quote = null, sources = [], files = [], requestId, factory = null }: FollowUpOptions = {}): boolean {
   const session = sessionById(getState(), id)
   const ask = text.trim()
   if (!session && hostedRuns() && unsentStart(id) && ask) {
@@ -666,7 +672,7 @@ export function followUp(id: string, text: string, { documentId, quote = null, s
     return true
   }
   if (!session || !ask) return false
-  if (hostedRuns()) return followUpRemote(session, ask, documentId === undefined ? session.document ?? null : documentId, quote, { sources, files, requestId })
+  if (hostedRuns()) return followUpRemote(session, ask, documentId === undefined ? session.document ?? null : documentId, quote, { sources, files, requestId, factory })
   if (isLive(latestRun(session))) return false
   Promise.resolve(begin(id, { ask: withQuote(quote, ask) })).then(() => clearDraftIf(id, ask), () => {})
   return true

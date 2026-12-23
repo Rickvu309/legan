@@ -1,0 +1,120 @@
+import { useMemo, useRef, useState } from 'react'
+import type { DecideAsk, DecideResult, FactorySuggestion } from '../../../../../shared/index.ts'
+import { Button, Icon, IconButton, openDialog, toast } from '../../../design-system/index.ts'
+import { ApiError, newRequestId } from '../../../lib/remote/index.ts'
+import { navigate } from '../../../lib/router.ts'
+import { useStore } from '../../../lib/store.ts'
+import { KINDS, recordPath } from '../kit/kinds.ts'
+import { decide } from './decide.ts'
+import { NewRecordDialog } from './NewRecordDialog.tsx'
+import { ICON } from './recordIcon.ts'
+import { openChanges } from './rows.ts'
+import { COLLECTION, openCount } from './useSuggestions.ts'
+import './suggest.css'
+
+type Decision = 'accept' | 'reject'
+type RowData = { suggestion: FactorySuggestion; title: string; key: string | null; count: number; stale: number }
+
+const fits = ({ count, stale }: RowData) => stale < count
+
+const NONE: FactorySuggestion[] = []
+const plural = new Intl.PluralRules('en')
+const counted = (n: number, one: string, other: string) => `${n} ${plural.select(n) === 'one' ? one : other}`
+
+function noteOf(results: readonly DecideResult[]): string | null {
+  const blocked = results.find(result => result.outcome === 'blocked' && result.message)
+  if (blocked) return blocked.message
+  const stale = results.filter(result => result.outcome === 'stale').length
+  return stale ? `${counted(stale, 'change wasn’t', 'changes weren’t')} accepted, because you edited that text since.` : null
+}
+
+function useDecide() {
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+  const held = useRef<{ ask: string; requestId: string } | null>(null)
+  const press = async (decision: Decision, items: DecideAsk[]) => {
+    if (busy) return
+    const ask = JSON.stringify([decision, items])
+    const requestId = held.current?.ask === ask ? held.current.requestId : newRequestId()
+    held.current = { ask, requestId }
+    setBusy(true)
+    setNote(null)
+    try {
+      const results = await decide(decision, items, requestId)
+      held.current = null
+      setNote(noteOf(results))
+      const made = results.filter(result => !result.change && result.outcome === 'accepted' && result.record)
+      const [first] = made
+      if (first?.record && made.length === 1) {
+        const { kind, key } = first.record
+        toast(`${key} created`, { action: 'Open', onAction: () => navigate(recordPath(kind, key)) })
+      } else if (made.length) toast(`${made.length} records created`)
+    } catch (error) {
+      const network = error instanceof ApiError && error.network
+      if (!network) held.current = null
+      setNote(network ? 'You’re offline, so nothing changed. Try again when you’re back.' : error instanceof ApiError && error.message ? error.message : 'That didn’t work. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return { busy, note, press }
+}
+
+export function SuggestionBox({ session }: { session: string }) {
+  const all = useStore(s => s.factorySuggestions) ?? NONE
+  const requirements = useStore(s => s.requirements)
+  const blueprints = useStore(s => s.blueprints)
+  const workOrders = useStore(s => s.workOrders)
+  const [folded, setFolded] = useState(false)
+  const { busy, note, press } = useDecide()
+  const rows = useMemo(() => {
+    const records = { requirements, blueprints, workOrders }
+    return all.filter(item => item.session === session && item.state === 'open').toSorted((a, b) => a.at.localeCompare(b.at)).map((suggestion): RowData => {
+      const record = suggestion.of ? records[COLLECTION[suggestion.kind]]?.find(one => one.id === suggestion.of) : null
+      const text = record && { title: record.title, body: record.body ?? [], criteria: 'criteria' in record ? record.criteria ?? [] : [] }
+      return {
+        suggestion, count: openCount(suggestion), key: record?.key ?? null,
+        title: (record ? record.title : suggestion.record?.title)?.trim() || KINDS[suggestion.kind].name,
+        stale: text ? openChanges(text, [suggestion]).filter(item => item.fit === 'stale').length : 0,
+      }
+    })
+  }, [all, session, requirements, blueprints, workOrders])
+  const total = rows.reduce((n, row) => n + row.count, 0)
+  if (!rows.length) return note && <p className="fac-sug-note" role="status">{note}</p>
+  const every = rows.map(row => ({ suggestion: row.suggestion.id }))
+  const scope = `all ${counted(total, 'suggestion', 'suggestions')} in this chat`
+  return (
+    <section className="fac-sug" aria-label="Suggestions in this chat">
+      <header className="fac-sug-head">
+        <Button kind="ghost" size="sm" className="fac-sug-fold" aria-expanded={!folded} onClick={() => setFolded(now => !now)}>
+          <Icon name="chevronDown" size={12} />{counted(total, 'suggestion', 'suggestions')} in this chat
+        </Button>
+        <Button kind="ghost" size="sm" disabled={busy} aria-label={`Reject ${scope}`} onClick={() => void press('reject', every)}>Reject all</Button>
+        {rows.some(fits) && <Button size="sm" disabled={busy} aria-label={`Accept ${scope}`} onClick={() => void press('accept', every)}>Accept all</Button>}
+      </header>
+      {!folded && <ul className="fac-sug-rows">{rows.map(row => <Row key={row.suggestion.id} row={row} busy={busy} press={press} />)}</ul>}
+      {note && <p className="fac-sug-note" role="status">{note}</p>}
+    </section>
+  )
+}
+
+function Row({ row, busy, press }: { row: RowData; busy: boolean; press: (decision: Decision, items: DecideAsk[]) => Promise<void> }) {
+  const { suggestion, title, key, count, stale } = row
+  const { kind, id } = suggestion
+  const one = [{ suggestion: id }]
+  const what = key ? `${counted(count, 'change', 'changes')} to ${title}` : `new ${KINDS[kind].name.toLowerCase()} ${title}`
+  const open = () => key ? navigate(recordPath(kind, key)) : openDialog(close => <NewRecordDialog suggestion={suggestion} close={close} decide={decision => { close(); void press(decision, one) }} />)
+  return (
+    <li className="fac-sug-row">
+      <button type="button" className="fac-sug-open" onClick={open} aria-label={`Open ${what}`} title={title}>
+        <Icon name={ICON[kind]} size={14} />
+        <span className="fac-sug-title">{title}</span>
+        <span className="fac-sug-count">{!key ? 'New' : stale === count ? 'Outdated' : stale ? `${stale} of ${count} outdated` : count}</span>
+      </button>
+      <span className="fac-sug-acts">
+        <IconButton size="sm" icon="close" label={`Reject ${what}`} disabled={busy} onClick={() => void press('reject', one)} />
+        {fits(row) && <IconButton size="sm" icon="check" label={`Accept ${what}`} disabled={busy} onClick={() => void press('accept', one)} />}
+      </span>
+    </li>
+  )
+}

@@ -16,7 +16,7 @@ export async function setupAgent() {
       requestId: `run-${n}`, sessionId: 'chat', message: 'Draft this', agent: 'claude', model: 'haiku', machineId: desk.machineId, projectId: 'portal', factory: { record: t.requirement.id }, ...more,
     })
     assert.equal(started.status, 200, JSON.stringify(started.body))
-    const [spec] = await desk.claim([], '0.2.25')
+    const [spec] = await desk.claim([], '0.2.26')
     assert.ok(spec)
     return spec
   }

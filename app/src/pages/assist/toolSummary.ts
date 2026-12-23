@@ -1,8 +1,10 @@
-type Kind = 'read' | 'edit' | 'write' | 'search' | 'web' | 'other'
+type Kind = 'record' | 'suggest' | 'read' | 'edit' | 'write' | 'search' | 'web' | 'other'
 type Folded = { tools: Record<string, number>; failed: number }
 type Step = { tool?: string | null; status?: string; title?: string; folded?: Folded | undefined }
 
 const KINDS: Record<Kind, readonly [string, string]> = {
+  record: ['read', 'record'],
+  suggest: ['made', 'suggestion'],
   read: ['read', 'file'],
   edit: ['edited', 'file'],
   write: ['wrote', 'file'],
@@ -12,6 +14,10 @@ const KINDS: Record<Kind, readonly [string, string]> = {
 }
 
 const KIND_OF: Partial<Record<string, Kind>> = {
+  mcp__legan__read_record: 'record',
+  mcp__legan__suggest_text: 'suggest',
+  mcp__legan__suggest_record: 'suggest',
+  mcp__legan__find_records: 'search',
   Read: 'read',
   Edit: 'edit',
   MultiEdit: 'edit',

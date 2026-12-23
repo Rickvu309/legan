@@ -236,7 +236,7 @@ const ACCOUNT_ENDED: Record<AccountEnded['state'], (name: string) => string> = {
 function reasonChange(computers: readonly Computer[], row: RunRow) {
   const target = targetOf(computers, row.machine_id)
   const moved = target.moved || (row.machine_id === null && row.queued_cause === 'chosen_removed')
-  const waiting = row.work ? waitingForWork(computers.find(c => c.id === row.machine_id)) : waitingFor(computers, row.agent, target.machineId, moved)
+  const waiting = row.work ? waitingForWork(computers.find(c => c.id === row.machine_id)) : waitingForRun(computers, row, target.machineId, moved)
   if (!target.moved && !waiting && row.queued_cause === 'still_held') return null
   if (!target.moved && (waiting?.text ?? null) === row.queued_reason && (waiting?.cause ?? null) === row.queued_cause) return null
   return { target, waiting }
@@ -253,6 +253,14 @@ function waitingForWork(computer: Builder | undefined): Waiting | null {
 }
 
 const offline = (name: string): Waiting => ({ cause: 'chosen_offline', text: `“${name}” is offline. Wake it up, or run the command from Settings, Computers on it again, and the work begins.` })
+
+function waitingForRun(computers: readonly Computer[], run: Pick<RunRow, 'agent' | 'factory'>, machineId: MachineId | null, moved: boolean): Waiting | null {
+  const able = run.factory ? computers.filter(c => closesRuns(c.runnerVersion ?? null)) : computers
+  const waiting = waitingFor(computers, run.agent, machineId, moved)
+  if (waiting || !run.factory || !waitingFor(able, run.agent, machineId)) return waiting
+  const name = computers.find(c => c.id === machineId)?.name
+  return { cause: 'chosen_not_ready', text: `Legan on ${name ? `“${name}”` : 'your computer'} is too old for the Factory. It updates itself when it is idle, and the work begins.` }
+}
 
 export function waitingFor(computers: readonly Computer[], agent: Agent, machineId: MachineId | null, moved = false): Waiting | null {
   const name = AGENT_NAMES[agent]
@@ -478,12 +486,16 @@ const droppedModel = (row: RunRow, agents: readonly ComputerAgent[]): string | n
   row.model !== null && sentModel(row, agents) === null ? OWN_DEFAULT : null
 
 const CHECKS_FROM = [0, 2, 14]
+const CLOSES_FROM = [0, 2, 26]
 
-function keepsDrafts(version: string | null): boolean {
+function isAtLeast(version: string | null, least: readonly number[]): boolean {
   const parts = version?.split('.').map(Number) ?? []
-  const at = CHECKS_FROM.findIndex((from, i) => parts[i] !== from)
-  return parts.length === CHECKS_FROM.length && (at < 0 || (parts[at] ?? 0) > (CHECKS_FROM[at] ?? 0))
+  const at = least.findIndex((from, i) => parts[i] !== from)
+  return parts.length === least.length && (at < 0 || (parts[at] ?? 0) > (least[at] ?? 0))
 }
+
+const keepsDrafts = (version: string | null): boolean => isAtLeast(version, CHECKS_FROM)
+const closesRuns = (version: string | null): boolean => isAtLeast(version, CLOSES_FROM)
 
 function promptOf(row: RunRow, version: string | null, tools: RunTools | null): string {
   const rules = [row.check_rules, tools && row.slides_check].filter(Boolean).join('\n')
@@ -504,6 +516,7 @@ function spec(row: RunRow, leaseToken: string, moved: readonly RunFile[], agents
     inputs: [...row.inputs, ...moved].map(({ fileId, path, sha256: sha, size }) => ({ fileId, path, ...(sha && size !== undefined && { sha256: sha, size }) })),
     streams: ['textDelta', 'writeDelta'],
     ...(tools && { tools }),
+    ...(row.factory && { closed: true as const }),
     ...(row.work && { work: row.work.action === 'build' ? { ...row.work, proxy } : row.work }),
   }
 }
@@ -554,10 +567,19 @@ function apply(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>, n
   }
 }
 
+const CHOICES = 4
+
+function withChoices(event: IncomingEvent): IncomingEvent {
+  const [text = '', ...choices] = (str(event['text'], 10_000) ?? '').split('||').map(part => part.trim())
+  const listed = [...new Set(choices.filter(Boolean).map(choice => choice.slice(0, 200)))].slice(0, CHOICES)
+  return { ...event, text, ...(listed.length > 1 && { choices: listed }) }
+}
+
 function readable(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>): IncomingEvent {
   const unreadable = row.work && event.type === 'done' && !workResult(row.work, event, id => files.has(id))
   const cost = num(event['costUsd']) !== null && { costUsd: event['costUsd'] }
   if (row.stop_requested_at && (unreadable || event.type === 'failed' || event.type === 'question')) return { seq: event.seq, type: 'stopped', ...cost }
+  if (row.factory && event.type === 'question') return withChoices(event)
   return unreadable ? { seq: event.seq, type: 'failed', ...UNREADABLE, ...cost } : event
 }
 
@@ -1012,7 +1034,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const prompt = await promptFor(resume)
       const freshPrompt = resume ? await promptFor(null) : null
       const now = clock.now()
-      const waiting = waitingFor(computers, input.agent, target.machineId, target.moved)
+      const waiting = waitingForRun(computers, { agent: input.agent, factory }, target.machineId, target.moved)
       const inserted = await one(
         tx,
         `insert into runs_runs (id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, agent, model, message, prompt, inputs,
@@ -1215,6 +1237,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         )
         for (const row of queued.rows) {
           if (await stoppedBySwitch(tx, row)) continue
+          if (row.factory && !closesRuns(poll.version)) continue
           const grant = await grantFor(tx, row, poll.machineId)
           if (grant && 'reason' in grant) {
             await endWithoutRunner(tx, row, grant)

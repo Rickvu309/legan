@@ -13,6 +13,7 @@ type PanelWork<F> = {
   files?: readonly (F | null | undefined)[] | null
   agent?: AgentId | undefined
   model?: string | null
+  factory?: { record: string | null } | null
 }
 type DocumentSession = { archivedAt?: string | null; document?: string | null; documents?: readonly string[]; activities?: readonly { at?: string }[]; createdAt?: string }
 
@@ -64,9 +65,10 @@ export const suggestionsFor = (context: Context): readonly Suggestion[] => {
   return (kind === null ? undefined : SUGGESTIONS[kind]) ?? []
 }
 
-export function panelWork<F extends PanelFile>({ prompt, issue = null, document = null, project = null, sources = [], files = [], agent, model = null }: PanelWork<F>) {
+export function panelWork<F extends PanelFile>({ prompt, issue = null, document = null, project = null, sources = [], files = [], agent, model = null, factory = null }: PanelWork<F>) {
   return {
     prompt,
+    ...(factory && { factory }),
     ...(agent && { agent, model: model ?? null }),
     issue: issue ?? null,
     project: project ?? null,

@@ -25,6 +25,8 @@ import { documentRun } from '../workspace/documents/index.ts'
 import { useReplySources } from './replySources.ts'
 import { keepExtras, useKeptExtras } from './keptExtras.ts'
 import { documentMark } from '../../lib/documentMark.ts'
+import { RecordLinks } from './RecordText.tsx'
+import { actions } from '../../shell/actions.ts'
 import type { AppState } from '../../lib/store.ts'
 import type { AgentChat, ThisComputer } from '../../../../shared/index.ts'
 
@@ -67,6 +69,8 @@ export function openAgentPanel(prompt?: string, context?: Context) {
   }
   if (open && !prompt) return closeAgentPanel()
   const state = getState()
+  const place = actions.factoryAgent?.place(getRoute().path, state)
+  if (place) return openInFactory(place, prompt, context)
   const doc = context?.type === 'document' ? state.documents.find(d => d.id === context.id) : undefined
   const owner = doc?.issue && state.issues.find(i => i.id === doc.issue)
   const issue = doc ? (owner && canAgentRead(owner) ? owner.id : null) : context?.type || context?.team ? null : contextIssue(context, true)
@@ -91,6 +95,25 @@ export function openAgentPanel(prompt?: string, context?: Context) {
   })
   return true
 }
+
+type Place = NonNullable<ReturnType<NonNullable<typeof actions.factoryAgent>['place']>>
+
+function openInFactory(place: Place, prompt: string | undefined, context: Context | undefined) {
+  const state = getState()
+  if (!canAssign(state, state.projects.find(p => p.id === place.project)?.team)) {
+    toast(state.settings.agent.enabled ? 'Legan doesn’t have access here' : 'Legan is paused')
+    return
+  }
+  const quote = context?.quote ?? null
+  showChat({
+    session: prompt ? undefined : place.chat ?? undefined, prompt, send: context?.type === 'compose', issue: null, project: place.project,
+    sources: context?.sources ?? [], files: context?.files, quote, quoteKey: quote ? uid('quote') : undefined,
+  })
+  return true
+}
+
+const inFactory = (path: string) => !!actions.factoryAgent?.place(path, getState())
+const follows = (from: string, to: string) => inFactory(from) && inFactory(to) && !matchMedia('(max-width: 480px)').matches
 
 function showChat(chat: PanelChat) {
   update({ agentPanel: { key: uid('panel'), path: getRoute().path, ...chat } })
@@ -211,20 +234,23 @@ export function AgentPanel({ path }: { path: string }) {
   if (leaving && !motion.closing) setMotion(m => ({ ...m, closing: true, instant: fromKeyboard() }))
   if (!leaving && motion.closing) setMotion(m => ({ ...m, closing: false }))
   useEffect(() => {
-    if (st && st.path !== path) closeAgentPanel()
+    if (!st || st.path === path) return
+    if (follows(st.path, path)) update({ agentPanel: { ...st, path } })
+    else closeAgentPanel()
   }, [st, path])
   useEffect(() => {
     if (!leaving) return undefined
     const timer = setTimeout(() => setShown(null), motion.instant || reduced() ? 0 : DURATION.base)
     return () => clearTimeout(timer)
   }, [leaving, motion.instant])
-  usePageRoom(!!shown && !leaving && shown.path === path, motion.instant)
-  usePageInert(!!shown && !leaving && shown.path === path)
-  if (shown?.path !== path) return null
+  const here = !!shown && (shown.path === path || follows(shown.path, path))
+  usePageRoom(here && !leaving, motion.instant)
+  usePageInert(here && !leaving)
+  if (!shown || !here) return null
   const style: CSSProperties & { '--ap-origin': string | undefined } = { '--ap-origin': motion.origin }
   return (
     <div className="ap-motion" data-enter={motion.enter || undefined} data-leaving={leaving || undefined} data-instant={motion.instant || undefined} inert={leaving || undefined} style={style}>
-      <PanelBody key={shown!.key} st={shown!} />
+      <PanelBody key={shown.key} st={shown} />
     </div>
   )
 }
@@ -311,8 +337,12 @@ function PanelBody({ st }: { st: PanelState }) {
   const setSources = (sources: string[]) => chat ? patchRun(chat.id, { sources }) : setDraft(d => ({ ...d, sources }))
   const [dropped, setDropped] = useState(false)
   const [toldHeld, setToldHeld] = useState(false)
+  const factory = actions.factoryAgent
+  const placed = useStore(s => JSON.stringify(factory?.place(st.path, s) ?? null))
+  const place = useMemo(() => JSON.parse(placed) as Place | null, [placed])
   const pageProject = useStore(s => !st.issue && !st.document && st.project ? s.projects.find(p => p.id === st.project) : null) || null
   const item = dropped ? null
+    : place ? { id: place.record ?? place.project, title: place.title, icon: place.icon }
     : onScreen ? { id: onScreen.id, title: onScreen.title?.trim() || 'Untitled', icon: documentMark(onScreen) }
     : issue ? { id: issue.id, title: issue.id + ' ' + issue.title, icon: 'issues' }
     : pageProject ? { id: pageProject.id, title: pageProject.name, icon: 'project' } : null
@@ -411,7 +441,7 @@ function PanelBody({ st }: { st: PanelState }) {
   useEffect(() => {
     if (st.prompt && !sent.current) {
       sent.current = true
-      if (!remote && !sessionId) conv.send(st.prompt, context)
+      if (!remote && !sessionId && !place) conv.send(st.prompt, context)
       else {
         setText(st.prompt)
         if (st.send) startSession(st.prompt)
@@ -433,19 +463,22 @@ function PanelBody({ st }: { st: PanelState }) {
     }
   }, [])
 
+  const about = place && { record: dropped ? null : place.record }
+  const mentioned = (q: string) => factory?.mentioned(q, getState()) ?? []
   const startSession = (q: string): void | ReturnType<typeof toast> => {
     if (session) {
-      if (followUp(session.id, q, { quote: asked, ...attach.sent() })) { attach.clear(); if (asked) setQuote(null) }
+      const sent = attach.sent()
+      if (followUp(session.id, q, { quote: asked, ...sent, ...(about && { factory: about, sources: [...'sources' in sent ? sent.sources ?? [] : [], ...mentioned(q)] }) })) { attach.clear(); if (asked) setQuote(null) }
       return
     }
     if (!canStartWork()) return
-    const id = startWork(panelWork({ prompt: withQuote(asked, q), agent: runChoice.ready ? runChoice.agent : undefined, model: runChoice.model, issue: context.issue ?? null, project: context.project ?? null, document: dropped ? null : st.document ?? null, sources, files: context.files as Parameters<typeof panelWork>[0]['files'] }))
+    const id = startWork(panelWork({ prompt: withQuote(asked, q), agent: runChoice.ready ? runChoice.agent : undefined, model: runChoice.model, issue: context.issue ?? null, project: context.project ?? null, document: dropped ? null : st.document ?? null, factory: about, sources: about ? [...sources, ...mentioned(q)] : sources, files: context.files as Parameters<typeof panelWork>[0]['files'] }))
     if (!id) return toast('Legan doesn’t have access here')
     setText('')
     if (asked) setQuote(null)
     setSessionId(id)
   }
-  const suggestions = dropped ? [] : suggestionsFor({ issue: context.issue, document: st.document, documentKind: onScreen?.kind === 'deck' ? 'deck' : onScreen?.template ? 'template' : blankDocument(onScreen) ? 'blank' : 'document', project: context.project })
+  const suggestions = dropped ? [] : place ? place.starts : suggestionsFor({ issue: context.issue, document: st.document, documentKind: onScreen?.kind === 'deck' ? 'deck' : onScreen?.template ? 'template' : blankDocument(onScreen) ? 'blank' : 'document', project: context.project })
   const suggest = (prompt: string) => {
     flushSync(() => setText(prompt))
     const field = input.current
@@ -457,7 +490,7 @@ function PanelBody({ st }: { st: PanelState }) {
     const q = text.trim()
     if (!q) return
     if (!session && holder) return setToldHeld(true)
-    if (remote || session) return startSession(q)
+    if (remote || session || place) return startSession(q)
     if (conv.busy) return
     setText('')
     if (asked) setQuote(null)
@@ -487,17 +520,21 @@ function PanelBody({ st }: { st: PanelState }) {
             ))}
           </div>
         )}
+        {!started && place && runChoice.agent === 'codex' && <p className="ap-hint">Codex can answer here, but only Claude Code can suggest changes.</p>}
         {!started && suggestions.length === 0 && <p className="ap-hint">Ask about anything in this workspace.</p>}
         {session && (
+          <RecordLinks value={place && factory ? factory.link : null}>
           <div className="ap-session">
-            <SessionActivities session={session} onReply={a => { setQuote({ label: promptTitle(a.body), text: a.body! }); input.current?.focus({ preventScroll: true }) }} />
+            <SessionActivities session={session} onChoose={choice => { followUp(session.id, choice, { factory: about }) }} onReply={a => { setQuote({ label: promptTitle(a.body), text: a.body! }); input.current?.focus({ preventScroll: true }) }} />
             <SessionFiles session={session} />
           </div>
+          </RecordLinks>
         )}
         {chat && <Thread messages={messages} stream={conv.stream} onTask={(t, i) => { if (startTask(t, i, chat)) closeAgentPanel() }} onEdit={m => { setText(m.text); input.current?.focus() }} onReply={() => input.current?.focus()} />}
       </div>
       <div ref={foot} className="ap-foot" onKeyDownCapture={e => removeQuoteOnBackspace(e, { quote, value: text, onRemove: () => setQuote(null) })}>
-        {!started && item && (
+        {session && factory && <factory.Suggestions session={session.id} />}
+        {(!started || place) && item && (
           <div className="as-sources" role="group" aria-label="Context">
             <ResourceLink key={item.id} title={item.title} icon={item.icon} onRemove={() => { setDropped(true); input.current?.focus({ preventScroll: true }) }} />
           </div>
@@ -511,7 +548,8 @@ function PanelBody({ st }: { st: PanelState }) {
         <QuoteChip quote={quote} onRemove={() => { setQuote(null); input.current?.focus({ preventScroll: true }) }} />
         <ReplyPill inputRef={input} value={text} onChange={setText} onSend={send}
           onStop={session ? () => stopRun(session.id) : conv.stop} busy={session ? live : conv.busy} sending={sending} stopping={!!session && latestRun(session)?.state === 'stopping'}
-          placeholder={session ? 'Reply to Legan…' : 'Ask Legan…'}
+          placeholder={place ? 'Ask Legan, @ to mention a record' : session ? 'Reply to Legan…' : 'Ask Legan…'}
+          mentions={place && factory ? words => factory.find(place.project, words, getState()) : null}
           {...(session ? attach.pill : { sources, onSourcesChange: setSources })}
           model={remote || session ? runChoice.pill : { value: model, options: MODELS.map(m => ({ value: m, label: m.replace(/^Claude /, ''), iconNode: <ModelLogo model={m} /> })), onChange: (m: string) => { update({ agentModel: m }); if (chat) patchRun(chat.id, { model: m }) } }} />
       </div>

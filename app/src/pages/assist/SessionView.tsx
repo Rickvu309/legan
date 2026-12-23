@@ -1,4 +1,4 @@
-import { isValidElement, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { isValidElement, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ComponentProps, ReactElement, ReactNode } from 'react'
 import {
   ActivityItem, Avatar, Badge, Button, Callout, Composer, DURATION, Dialog, Icon, IconButton, Menu, ResourceLink, StatusIcon, copyWithToast, exitGhost, openDialog, toast, usePopover,
@@ -30,6 +30,7 @@ import type { ResultDraft } from './resultDraft.ts'
 import { PromptBubble, Shimmer, ToolsFold, WorkedFor } from './chat.tsx'
 import { SentWith } from './SentWith.tsx'
 import { Markdown } from './Markdown.tsx'
+import { QuietSteps, RecordLinks } from './RecordText.tsx'
 import { useReveal } from './useReveal.ts'
 import { writingTail } from './writingTail.ts'
 import { useLiveSession } from '../../lib/remote/index.ts'
@@ -137,7 +138,7 @@ export function SessionPlan({ plan }: { plan: PlanItem[] | null | undefined }) {
 const PLAN_STATUS: Partial<Record<string, ComponentProps<typeof StatusIcon>['status']>> = { pending: 'todo', inProgress: 'in-progress', completed: 'done', canceled: 'canceled' }
 
 const ENDED: ReadonlySet<string> = new Set(['response', 'error', 'elicitation'])
-export function SessionActivities({ session: stored, stated = false, skipFirstPrompt = false, hideEnding = false, showRequest = false, openDocument = null, onOpenDocument = id => navigate('/document/' + id), onReply = null }: {
+export function SessionActivities({ session: stored, stated = false, skipFirstPrompt = false, hideEnding = false, showRequest = false, onChoose = null, openDocument = null, onOpenDocument = id => navigate('/document/' + id), onReply = null }: {
   session: Session
   stated?: boolean
   skipFirstPrompt?: boolean
@@ -146,6 +147,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   openDocument?: string | null | undefined
   onOpenDocument?: (id: string) => void
   onReply?: ((a: LooseShown) => void) | null
+  onChoose?: ((choice: string) => void) | null
 }) {
   const followed = useLiveSession(stored)
   const facts = useStore(runFacts)
@@ -209,7 +211,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
             again={n === 0 && run === last && run.state === 'done' && !asked ? () => runAgain(session.id) : null} refused={n === 0 && run === last && run.state === 'done' ? refused : null} className={draft?.run === run!.id ? '' : landed(run!.id + ':' + item.id)} />),
           ...(isSaving(run, made) ? [<SavingTurn key="doc:saving" run={run} draft={draft?.run === run!.id ? draft : null} documents={sessionDocumentIds(session)} />] : []),
           ...(isNotKept(run, made) ? [<NotKeptTurn key="doc:saving" />] : []),
-          ...ended.map(a => <Activity key={keyOf(a)} a={a} answered={a !== session.activities.at(-1)} className={late(keyOf(a))} onReply={onReply} />),
+          ...ended.map(a => <Activity key={keyOf(a)} a={a} answered={a !== session.activities.at(-1)} className={late(keyOf(a))} onReply={onReply} onChoose={onChoose} />),
           ...kind && !hideEnding ? [<RunEnd key="end" kind={kind} run={run!} a={endNote} className={endNote ? late(keyOf(endNote)) : ''}
             onAgain={run === last && !asked && (run.state !== 'lost' || back) ? () => runAgain(session.id) : null} refused={run === last ? refused : null} />] : [],
         ]
@@ -469,7 +471,8 @@ function sameProps(a: object, b: object): boolean {
 }
 
 const Tools = memo(function Tools({ items, flat, className }: { items: readonly Shown[]; flat: boolean; className: string }) {
-  return <ToolsFold steps={items.map(stepOf)} flat={flat} className={className} />
+  const records = useContext(RecordLinks)
+  return records ? <QuietSteps steps={items.map(stepOf)} className={className} /> : <ToolsFold steps={items.map(stepOf)} flat={flat} className={className} />
 }, sameProps)
 
 const RunWork = memo(function RunWork({ items = [], run = null, live = false, stated = false, fresh = () => '', waiting = null, computer = null, checking = null, reply = null, fold = null, after = [], draft = null, documents = [] }: {
@@ -538,6 +541,8 @@ function writtenLine(items: readonly Shown[], runId: string) {
   return last.state === 'failed' ? `${label} didn’t finish` : label
 }
 
+const YOU_DECIDE = 'You decide'
+
 const READABLE = /\.(md|markdown|txt)$/i
 
 function Writing({ text, label }: { text: string; label: string }) {
@@ -551,7 +556,7 @@ function Writing({ text, label }: { text: string; label: string }) {
   )
 }
 
-const Activity = memo(function Activity({ a, answered = false, className = '', onRetry, onDiscard, sentSession, sentRun = null, onReply }: {
+const Activity = memo(function Activity({ a, answered = false, className = '', onRetry, onDiscard, sentSession, sentRun = null, onReply, onChoose }: {
   a: LooseShown
   answered?: boolean
   className?: string
@@ -560,6 +565,7 @@ const Activity = memo(function Activity({ a, answered = false, className = '', o
   sentSession?: Session
   sentRun?: Run | null
   onReply?: ((a: LooseShown) => void) | null | undefined
+  onChoose?: ((choice: string) => void) | null | undefined
 }) {
   switch (a.type) {
     case 'prompt': return (
@@ -594,9 +600,14 @@ const Activity = memo(function Activity({ a, answered = false, className = '', o
       : (
         <Callout tone="pending" icon="agent" title="Legan needs your input" className={'ses-callout ' + className}>
           <p>{a.body}</p>
+          {onChoose && a.choices && (
+            <div className="ses-choices" role="group" aria-label="Answers">
+              {[...a.choices, YOU_DECIDE].map(choice => <Button key={choice} size="sm" className="ses-choice" onClick={() => onChoose(choice)}>{choice}</Button>)}
+            </div>
+          )}
           <div className="ses-callout-actions">
             {a.link && <Button size="sm" kind="primary" onClick={() => navigate(a.link!.to)}>{a.link.label}</Button>}
-            {onReply && <Button size="sm" aria-label="Reply to this question" onClick={() => onReply(a)}>Reply</Button>}
+            {onReply && !(onChoose && a.choices) && <Button size="sm" aria-label="Reply to this question" onClick={() => onReply(a)}>Reply</Button>}
           </div>
         </Callout>
       )
