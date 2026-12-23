@@ -13,7 +13,7 @@ A build is one try at a work order. Legan calls it an attempt. The agent works i
 At the side of the work order, **Build with** shows the computer, the account and the model. Select one to change it. Choices that can't be used say why.
 </Step>
 <Step title="Select Build">
-The line under the button says where the attempt starts. If something is missing, the line says what, and how to fix it.
+The line under the button says where the attempt starts. If something is missing, the line says what, and how to fix it. If the work order waits for another one that isn't delivered yet, Legan asks once more before it starts.
 </Step>
 </Steps>
 
@@ -23,7 +23,7 @@ Legan uses exactly the computer and the account you chose. If one of them can't 
 
 <Screenshot story="pages-attempts--running" alt="A build that is running, with its steps as they happen and a Stop button" />
 
-The attempt shows what the agent does as it works. You can leave the page. The build goes on, and **Work orders** in the sidebar shows where each one is.
+The attempt shows what the agent does as it works. You can leave the page. The build goes on, and **Work orders** shows where each one is. **Home** lists the ones that need you.
 
 | Legan says | What is happening |
 | --- | --- |
@@ -32,11 +32,13 @@ The attempt shows what the agent does as it works. You can leave the page. The b
 | **Needs your input** | The agent has a question |
 | **Ready for review** | The agent finished, and the result is saved |
 
+Lists use shorter words for some of these: **Waiting**, **Needs you** and **Review**.
+
 When the agent finishes, Legan saves its changes as one commit on a new branch, such as `legan/wo-1-attempt-1`. Then it runs your checks. The branch stays on your computer until you deliver it.
 
 ## Answer a question
 
-If the agent can't go on without you, the work order shows **Needs your input** with its question. Write your answer and select **Send answer**. The agent goes on with it. It's told to ask before it edits, because changes made before a question aren't kept.
+If the agent can't go on without you, the work order shows **Needs your input** with its question. Select **Answer**, write your answer and select **Send answer**. The agent goes on with it. It's told to ask before it edits, because changes made before a question aren't kept.
 
 ## Stop it
 

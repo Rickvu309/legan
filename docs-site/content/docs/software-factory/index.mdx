@@ -4,7 +4,7 @@ description: Go from what your software should do to an open pull request, with 
 icon: automations
 ---
 
-The software factory takes a piece of software work from an idea to a pull request. You write down what it should do and how it will be built. An agent builds it on your own computer. You check the result and decide. Every step names the exact text it came from.
+The software factory takes a piece of software work from an idea to a pull request. You write down what it should do and how it will be built. An agent builds it on your own computer. You check the result and decide. Every step names the exact text it came from. Around that, you keep what customers say and test what was built.
 
 ## Turn it on
 
@@ -27,6 +27,11 @@ Turning it off hides the tab again. Nothing you wrote is deleted.
 | **Blueprint** | How one or more requirements will be built. You approve it before work starts | `BP-1` |
 | **Work order** | One piece of a blueprint that an agent can build and you can check | `WO-1` |
 | **Attempt** | One build of a work order, with its files, checks and your review | Attempt 1 |
+| **Phase** | A stretch of time with the work orders planned for it | Its name |
+| **Test case** | What to do and what should happen, so a person can check it | `TC-1` |
+| **Test run** | One session of testing, with a result for each test case | `TR-1` |
+| **Feedback** | Something a customer said | `FB-1` |
+| **Theme** | Feedback about the same problem, gathered in one place | `THM-1` |
 
 They live in a project, under **Factory**.
 
@@ -36,6 +41,8 @@ They live in a project, under **Factory**.
                                ready          builds, you
                                               review
 ```
+
+Two more paths lead back to the start. A theme can become a requirement or a work order, and a failed test can become a work order.
 
 ## From start to finish
 
@@ -58,7 +65,12 @@ Read the changes and the checks. Accept the work, or ask for changes and build a
 <Step title="Deliver it">
 Select **Deliver** to open a pull request on GitHub. See [Deliver the pull request](/software-factory/deliver-a-pull-request).
 </Step>
+<Step title="Test it">
+After you merge it, go through the test cases and record what happened. See [Test the work](/software-factory/test-the-work).
+</Step>
 </Steps>
+
+You don't have to write it all yourself. The agent can draft requirements, blueprints and work orders, and you accept or reject each change. See [Work with the agent](/software-factory/work-with-the-agent).
 
 ## Revisions keep the past in place
 
@@ -74,7 +86,7 @@ These are three different things, and Legan never mixes them up.
 | **Accepted, not delivered** | You accepted the work. It's still only on your computer |
 | **Delivered** | The pull request is open on GitHub |
 
-Delivered doesn't mean merged. Legan never merges a pull request and never deploys anything.
+Delivered doesn't mean merged, and it doesn't mean tested. Legan never merges a pull request and never deploys anything.
 
 ## What you need
 
@@ -87,7 +99,8 @@ Delivered doesn't mean merged. Legan never merges a pull request and never deplo
 ## See also
 
 <Cards>
+<Card title="Find your way in the Factory" href="/software-factory/find-your-way" icon="home">Home, the sidebar and the keys.</Card>
 <Card title="Write a requirement" href="/software-factory/write-a-requirement" icon="docRow">Start here.</Card>
 <Card title="Get a computer ready" href="/software-factory/get-a-computer-ready" icon="computer">Add a repository, its checks and an account.</Card>
-<Card title="What a build can do" href="/software-factory/what-a-build-can-do" icon="shield">What an agent can reach on your computer.</Card>
+<Card title="Collect feedback" href="/software-factory/collect-feedback" icon="railInbox">Let customers' words lead to the next requirement.</Card>
 </Cards>
