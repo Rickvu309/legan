@@ -1,4 +1,5 @@
 import type { Block, Blueprint, Requirement, SpecRevision, SpecRevisionContent, WorkAttempt, WorkCheck, WorkOrder, WorkReview } from '../../../../shared/index.ts'
+import { demoOrders } from './demoOrders.ts'
 import { markOf } from './kit/spec.ts'
 
 const PROJECT = 'invoices'
@@ -87,10 +88,13 @@ const firstReview: WorkReview = {
   criteria: [{ id: 'c1', verdict: 'met' }, { id: 'c2', verdict: 'unmet' }], unproved: [], proposal: null, guidance: null, at: at(11, '02:40'), by: ME,
 }
 
+const more = demoOrders()
+
 export const data = () => ({
-  workOrders: [reminders, order(2, 'Let finance turn reminders off for one client')],
-  workAttempts: [firstAttempt],
-  workReviews: [firstReview],
+  ...more,
+  workOrders: [reminders, order(2, 'Let finance turn reminders off for one client'), ...more.workOrders],
+  workAttempts: [firstAttempt, ...more.workAttempts],
+  workReviews: [firstReview, ...more.workReviews],
   requirements: [
     requirement(1, REMIND, [6, 9], { revision: 2, revisionMark: markOf(REMIND) }),
     requirement(2, LATE_NOW, [7, 12], { revision: 1, revisionMark: markOf(LATE) }),

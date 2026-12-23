@@ -17,7 +17,7 @@ export const Home: Story = {
   play: async ({ canvasElement }) => {
     const side = await sidebar(canvasElement)
     await expect(side.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page')
-    await expect(side.getByRole('link', { name: 'Work orders 1 need you' })).toBeVisible()
+    await expect(side.getByRole('link', { name: /^Work orders \d+ need you$/ })).toBeVisible()
     await userEvent.keyboard('gb')
     await waitFor(() => expect(getRoute().path).toBe('/factory/invoices/blueprints'))
     await expect(side.getByRole('link', { name: 'Blueprints' })).toHaveAttribute('aria-current', 'page')
