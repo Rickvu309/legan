@@ -10,8 +10,8 @@
 .tone-error .banner-icon { color: var(--error); }
 .banner-text { flex: 1; min-width: 0; }
 .banner-text b, .banner-text strong { font-weight: var(--weight-semibold); color: var(--heading); }
-.banner-action { flex: none; height: 24px; padding: 0 var(--space-2); border-radius: var(--r-pill); font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--heading); white-space: nowrap; transition: background .12s, transform .16s var(--ease-out); }
-.banner-action:hover { background: var(--hover-control); }
+.banner-action { flex: none; height: 24px; padding: 0 var(--space-2); border-radius: var(--r-pill); font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--heading); white-space: nowrap; transition: background var(--speed-highlight-out) var(--ease-quad-out), transform var(--duration-base) var(--ease-out); }
+.banner-action:hover { background: var(--hover-control); transition-duration: var(--speed-highlight-in), var(--duration-base); }
 .banner-action:active { transform: scale(.97); }
 .banner-dismiss { flex: none; }
 .banner.compact { justify-content: center; gap: var(--space-2); min-height: 32px; padding: var(--space-1) var(--space-3); border-radius: 0; background: none; box-shadow: none; font-size: var(--text-xs); line-height: 16px; color: var(--muted); }

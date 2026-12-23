@@ -85,7 +85,7 @@
 .il-sep { height: .5px; background: var(--separator); margin: 8px 0; }
 .il-boardwrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .il-board { flex: 1; min-height: 0; }
-.il-drop { flex: none; display: flex; max-width: 100%; scroll-snap-align: start; border-radius: var(--r-card); transition: box-shadow .12s; }
+.il-drop { flex: none; display: flex; max-width: 100%; scroll-snap-align: start; border-radius: var(--r-card); transition: box-shadow var(--duration-fast) var(--ease-out); }
 .il-drop > .board-col { flex: 1; }
 .il-drop.over > .board-col { background: var(--current); }
 .il-drop.over { box-shadow: 0 0 0 1px var(--selected-edge); }

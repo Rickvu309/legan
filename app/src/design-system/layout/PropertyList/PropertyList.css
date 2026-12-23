@@ -6,8 +6,8 @@
 
 .proplist-row { position: relative; display: flex; align-items: center; gap: var(--space-1-5); width: fit-content; max-width: 100%; min-width: 0; height: var(--control-md); padding: 0 var(--space-2-5) 0 var(--space-1-5); border-radius: var(--r-pill); font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--body); text-align: left; }
 a.proplist-row { text-decoration: none; }
-.proplist-row.interactive { cursor: default; transition: background .12s ease; }
-.proplist-row.interactive:hover, .proplist-row.interactive[aria-expanded=true] { background: var(--hover-row); }
+.proplist-row.interactive { cursor: default; transition: background var(--speed-highlight-out) var(--ease-quad-out); }
+.proplist-row.interactive:hover, .proplist-row.interactive[aria-expanded=true] { background: var(--hover-row); transition-duration: var(--speed-highlight-in); }
 .proplist-row.interactive:active { background: var(--hover-control); }
 .proplist-row:disabled { opacity: .5; }
 [data-focus=key] .proplist-row.interactive:focus-visible { outline-offset: 0; background: var(--hover-row); }
@@ -16,6 +16,6 @@ a.proplist-row { text-decoration: none; }
 .proplist-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .proplist-value.placeholder { color: var(--muted); }
 .proplist-trailing { display: inline-flex; align-items: center; gap: var(--space-1-5); flex: none; color: var(--caption); font-weight: var(--weight-regular); font-size: var(--text-xs); }
-.proplist-chevron { flex: none; color: var(--status); opacity: 0; transition: opacity .12s ease; }
+.proplist-chevron { flex: none; color: var(--status); opacity: 0; transition: opacity var(--duration-fast) var(--ease-quad-out); }
 .proplist-row.interactive:hover .proplist-chevron, .proplist-row.interactive:focus-visible .proplist-chevron { opacity: 1; }
 .proplist-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

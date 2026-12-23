@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type MouseEvent, type Ref } from 'react'
 import type { Issue, Label } from '../../../../shared/index.ts'
 import {
-  Avatar, Board as BoardRow, BoardCard, BoardColumn, BoardHiddenRail, Chip, Icon, Menu, PriorityIcon, priorityLabel, ProgressRing, StatusIcon, statusLabel,
+  Avatar, Board as BoardRow, BoardCard, BoardColumn, BoardHiddenRail, Chip, DURATION, EASE, Icon, Menu, PriorityIcon, priorityLabel, ProgressRing, StatusIcon, statusLabel,
 } from '../../design-system/index.ts'
 import { useStore } from '../../lib/store.ts'
 import { NeedsInput, useNeedsInput } from './Parts.tsx'
@@ -127,7 +127,7 @@ export function Board({ groups, grouping, props, cols, onCols, onOpen, onContext
       const b = el.getBoundingClientRect()
       const dx = a.left - b.left, dy = a.top - b.top
       if (Math.abs(dx) + Math.abs(dy) < 1) return
-      el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.77, 0, .175, 1)' })
+      el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: DURATION.slow, easing: EASE.inOut })
     })
   })
   const id = (g: Group) => columnId(grouping, g)
