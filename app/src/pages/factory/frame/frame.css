@@ -1,6 +1,10 @@
-.fac-frame { display: contents; }
 .fac-switch { flex: 1; min-width: 0; margin-inline-start: calc(-1 * var(--space-2)); color: var(--heading); font-weight: var(--weight-medium); }
 .fac-switch .chev { color: var(--caption); }
 .fac-back { width: 100%; margin-bottom: var(--space-2); }
 .fac-nav + .fac-nav { margin-top: var(--space-4); }
 .fac-aside-empty { padding: var(--space-1) var(--space-2); font: var(--type-caption); color: var(--caption); text-wrap: pretty; }
+.fac-module { container: fac-module / inline-size; }
+@container fac-module (max-width: 480px) {
+  .fac-module > .panel-head :is(.fac-create, .as-agent-trigger) { width: var(--control-md); padding: 0; }
+  .fac-module > .panel-head :is(.fac-create-label, .agent-label) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
