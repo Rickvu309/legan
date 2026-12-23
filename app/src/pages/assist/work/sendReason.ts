@@ -16,6 +16,11 @@ type SendReason = { text: string; action?: 'add' | 'choose' | 'computers'; block
 const count = (n: number) => n === 1 ? '1 file' : `${n} files`
 const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
 
+export function failedFiles(files: readonly { state: string }[]): string | null {
+  const failed = files.filter(f => f.state === 'failed').length
+  return failed ? `${count(failed)} couldn’t upload. Remove ${failed === 1 ? 'it' : 'them'} to send.` : null
+}
+
 export function sendReason({ busy = false, waiting = null, issue = null, remote = false, code = false, chosen = null, computers = [], files = [] }: SendWork): SendReason | null {
   if (busy) {
     const text = waiting ? `${issue!.id} is ${lower(waiting.label)}. Open it to see what it needs.` : `Legan is working on ${issue!.id}. Open it to follow along.`
@@ -29,8 +34,8 @@ export function sendReason({ busy = false, waiting = null, issue = null, remote 
     return { text: other ? `“${said}” is offline. Choose another computer.` : `${computers.length > 1 ? `“${said}”` : said} is offline. Wake it, or start Legan on it again.`, action: other ? 'choose' : 'computers', blocked: true }
   }
   if (!remote) return null
-  const failed = files.filter(f => f.state === 'failed').length
-  if (failed) return { text: `${count(failed)} couldn’t upload. Remove ${failed === 1 ? 'it' : 'them'} to send.`, blocked: true }
+  const text = failedFiles(files)
+  if (text) return { text, blocked: true }
   const uploading = files.filter(f => f.state === 'uploading').length
   if (uploading) return { text: `Uploading ${count(uploading)}…`, blocked: true }
   return null

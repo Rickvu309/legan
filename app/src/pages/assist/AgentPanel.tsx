@@ -23,6 +23,7 @@ import { runModel } from './runModel.ts'
 import { modelsOf, workTarget } from '../../lib/agent/computer.ts'
 import { documentRun } from '../workspace/documents/index.ts'
 import { useReplySources } from './replySources.ts'
+import { keepExtras, useKeptExtras } from './keptExtras.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 import type { AppState } from '../../lib/store.ts'
 import type { AgentChat, ThisComputer } from '../../../../shared/index.ts'
@@ -339,9 +340,13 @@ function PanelBody({ st }: { st: PanelState }) {
   }, (live: string, busy: boolean) => patchRun(chatId.current!, { live, busy }))
   const input = useRef<HTMLTextAreaElement>(null)
   const foot = useRef<HTMLDivElement>(null)
-  const quote = st.quote ?? null
+  const kept = useKeptExtras(replyDraftKey(sessionId ?? ''))
+  const quote = st.quote ?? (sessionId ? kept.quote : null)
   const asked = quote && { label: quote.label, text: quote.text }
-  const setQuote = (next: Quote | null) => update(s => ({ agentPanel: s.agentPanel && { ...s.agentPanel, quote: next } }))
+  const setQuote = (next: Quote | null) => {
+    update(s => ({ agentPanel: s.agentPanel && { ...s.agentPanel, quote: next } }))
+    if (sessionId) keepExtras(replyDraftKey(sessionId), { quote: next })
+  }
   const quoteKey = useRef(st.quoteKey)
   useEffect(() => {
     if (st.quoteKey === quoteKey.current) return

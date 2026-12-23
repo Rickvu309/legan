@@ -26,6 +26,7 @@ import { replyDraftKey, usePendingReply, useReplySending } from '../replies.ts'
 import { promptTitle } from '../quote.ts'
 import { QuoteChip, removeQuoteOnBackspace } from '../QuotedText.tsx'
 import { useReplySources } from '../replySources.ts'
+import { keepExtras, useKeptExtras } from '../keptExtras.ts'
 import './session-page.css'
 import { documentMark } from '../../../lib/documentMark.ts'
 
@@ -161,11 +162,11 @@ function usePane(session: Session, docs: Doc[]) {
   }
 }
 
-function useQuoteBack(session: Session, setQuote: Dispatch<SetStateAction<Quote | null>>) {
+function useQuoteBack(session: Session, quote: Quote | null, setQuote: (next: Quote | null) => void) {
   const pending = usePendingReply(session)
   const failed = pending?.state === 'failed' && pending.quote ? pending : null
   useEffect(() => {
-    if (failed) setQuote(current => current ?? failed.quote!)
+    if (failed && !quote) setQuote(failed.quote!)
   }, [failed?.requestId]) // eslint-disable-line react-hooks/exhaustive-deps
 }
 
@@ -179,8 +180,9 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
   const [text, setText] = useDraft(replyDraftKey(session.id))
   const sending = useReplySending(session)
   const attach = useReplySources(session)
-  const [quote, setQuote] = useState<Quote | null>(null)
-  useQuoteBack(session, setQuote)
+  const { quote } = useKeptExtras(replyDraftKey(session.id)) as { quote: Quote | null }
+  const setQuote = (next: Quote | null) => keepExtras(replyDraftKey(session.id), { quote: next })
+  useQuoteBack(session, quote, setQuote)
   const computer = useStore(s => s.computer) ?? NO_COMPUTER
   const listed = useStore(s => s.computers)
   const { target, agentIds } = useMemo(() => workTarget(computer as ThisComputer, listed), [computer, listed])

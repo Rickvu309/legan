@@ -8,6 +8,7 @@ import { clock } from './runs.ts'
 import { canStartWork, startWork } from './sessions.ts'
 import { useSources } from './Sources.tsx'
 import { WorkFiles } from './workFiles.tsx'
+import { failedFiles } from './work/sendReason.ts'
 import { orderSteps, toolSummary } from './toolSummary.ts'
 import { duration, stampOf, useMinute } from './time.ts'
 import { Markdown } from './Markdown.tsx'
@@ -476,7 +477,7 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
   )
 }
 
-export function ReplyPill({ value, onChange, onSend, onStop, busy, sending = false, stopping = false, placeholder = 'Reply…', label = placeholder.replace('…', ''), inputRef, sources = [], onSourcesChange, uploads, model }: {
+export function ReplyPill({ value, onChange, onSend, onStop, busy: working, sending = false, stopping = false, placeholder = 'Reply…', label = placeholder.replace('…', ''), inputRef, sources = [], onSourcesChange, uploads, model }: {
   value: string
   onChange: (value: string) => void
   onSend: () => void
@@ -494,7 +495,10 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, sending = fal
 }) {
   const picker = useSources(sources, onSourcesChange ?? (() => {}), { onFiles: uploads?.add })
   const { tools, selected, chips }: Partial<typeof picker> = onSourcesChange ? picker : {}
-  const ready = value.trim().length > 0 && !uploads?.uploading
+  const busy = working || sending
+  const stuck = failedFiles(uploads?.files ?? [])
+  const typed = value.trim().length > 0
+  const ready = typed && !uploads?.uploading && !stuck
   const field = useRef<HTMLTextAreaElement | null>(null)
   const setField = useCallback((node: HTMLTextAreaElement | null) => {
     field.current = node
@@ -508,7 +512,7 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, sending = fal
   }
   const [held, setHeld] = useState(false)
   const heldId = useId()
-  if (held && (!busy || !ready)) setHeld(false)
+  if (held && (busy ? !ready : !stuck || !typed)) setHeld(false)
   const [shownBusy, setShownBusy] = useState(busy)
   const [swapped, setSwapped] = useState(false)
   const [pressedStop, setPressedStop] = useState(false)
@@ -536,13 +540,14 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, sending = fal
           onKeyDown={e => {
             if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
             e.preventDefault()
-            if (busy) { if (ready) setHeld(true) }
-            else if (!sending && !uploads?.uploading) onSend()
+            if (busy ? ready : stuck && typed) setHeld(true)
+            else if (!busy && !stuck && !uploads?.uploading) onSend()
           }} />
         <div className="as-reply-foot">
           <div className="as-reply-held" id={heldId} role="status">
-            {held && <>
-              <span className="fade-in">Legan is still working.</span>
+            {held && !busy && <span className="fade-in">{stuck}</span>}
+            {held && busy && <>
+              <span className="fade-in">{working ? 'Legan is still working.' : 'Your last message is still sending.'}</span>
               <Button size="sm" variant="ghost" className="fade-in" aria-label="Stop Legan" onMouseDown={keepFocus} onClick={thenType(stop)}>Stop</Button>
             </>}
           </div>
@@ -553,7 +558,7 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, sending = fal
           {tools}
           {busy
             ? <Tooltip label={stopLabel}><button key="stop" type="button" className={circle} aria-label={stopLabel} aria-disabled={halting || undefined} onMouseDown={keepFocus} onClick={thenType(stop)}><Icon name="asStop" /></button></Tooltip>
-            : <Tooltip label="Send" keys="↵"><button key="send" type="button" className={circle + (ready && !sending ? ' ready' : '')} aria-label="Send" disabled={!ready} aria-disabled={sending || undefined} onMouseDown={keepFocus} onClick={thenType(sending ? null : onSend)}><Icon name="asUp" /></button></Tooltip>}
+            : <Tooltip label={stuck ?? 'Send'} {...(!stuck && { keys: '↵' })}><button key="send" type="button" className={circle + (ready ? ' ready' : '')} aria-label="Send" disabled={!ready && !(stuck && typed)} aria-disabled={stuck ? true : undefined} onMouseDown={keepFocus} onClick={thenType(stuck ? () => setHeld(true) : onSend)}><Icon name="asUp" /></button></Tooltip>}
         </div>
       </div>
     </>
