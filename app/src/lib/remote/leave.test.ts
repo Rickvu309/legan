@@ -1,0 +1,205 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { AppState } from '../store.ts'
+import { ASK_AFTER_MS, createLeave, unsavedIn } from './leave.ts'
+import type { Ended, Unsaved } from './leave.ts'
+
+const item = (id: string, stuck = false): Unsaved => ({ collection: 'documents', id, stuck })
+const turn = async () => { for (let i = 0; i < 5; i++) await Promise.resolve() }
+
+function setUp({ left = [], online = true, ends = true as Ended, back = Promise.resolve() }: { left?: Unsaved[]; online?: boolean; ends?: Ended; back?: Promise<unknown> } = {}) {
+  const world = { left, online, ends, flushed: 0, ended: 0, back }
+  const timers: { fn: () => void; at: number }[] = []
+  const watchers = new Set<() => void>()
+  const shown: (string | null)[] = []
+  let clock = 0
+  const leave = createLeave({
+    flush: () => { world.flushed++; return world.back },
+    unsaved: () => world.left,
+    online: () => world.online,
+    watch: fn => { watchers.add(fn); return () => watchers.delete(fn) },
+    show: next => {
+      shown.push(next && `${next.state} ${next.left.length}${next.reachable ? '' : ' unreachable'}`)
+      for (const fn of Array.from(watchers)) fn()
+    },
+    end: async () => { world.ended++; return world.ends },
+    later: (fn, ms) => { const timer = { fn, at: clock + ms }; timers.push(timer); return () => { const at = timers.indexOf(timer); if (at >= 0) timers.splice(at, 1) } },
+  })
+  const pass = async (ms: number) => {
+    await turn()
+    clock += ms
+    for (const timer of timers.filter(t => t.at <= clock)) { timers.splice(timers.indexOf(timer), 1); timer.fn() }
+    await turn()
+  }
+  const change = async (next: Partial<typeof world>) => { Object.assign(world, next); for (const fn of Array.from(watchers)) fn(); await turn() }
+  return { leave, world, shown, pass, change, watchers }
+}
+
+test('with everything saved, logging out goes on at once and asks nothing', async () => {
+  const { leave, world, shown, pass } = setUp()
+  const done = leave.press()
+  await pass(100)
+  assert.deepEqual([await done, world.flushed, world.ended, shown], [true, 1, 1, ['saving 0']])
+})
+
+test('it waits for what is on its way, and logs out by itself once that is saved', async () => {
+  const { leave, world, shown, pass, change } = setUp({ left: [item('a'), item('b')] })
+  const done = leave.press()
+  await pass(1000)
+  assert.deepEqual([world.ended, shown], [0, ['saving 2']])
+  await change({ left: [item('b')] })
+  await change({ left: [] })
+  await pass(100)
+  assert.deepEqual([await done, world.ended, shown], [true, 1, ['saving 2', 'saving 1', 'saving 0']])
+})
+
+test('after five seconds it asks, never ends on its own with something unsaved, and still logs out once it is saved', async () => {
+  const { leave, world, shown, pass, change } = setUp({ left: [item('a')] })
+  const done = leave.press()
+  await pass(ASK_AFTER_MS - 1)
+  assert.equal(shown.at(-1), 'saving 1')
+  await pass(1)
+  assert.equal(shown.at(-1), 'asking 1')
+  await pass(600_000)
+  assert.equal(world.ended, 0)
+  await change({ left: [] })
+  await pass(100)
+  assert.deepEqual([await done, world.ended], [true, 1])
+})
+
+test('what cannot be saved by waiting is asked about at once', async () => {
+  const { leave, shown, change } = setUp({ left: [item('a', true)] })
+  void leave.press()
+  await turn()
+  assert.deepEqual(shown, ['asking 1'])
+  await change({ left: [item('a', true), item('b')] })
+  assert.equal(shown.at(-1), 'saving 2')
+})
+
+test('staying ends nothing and forgets the press, and losing them ends once', async () => {
+  const first = setUp({ left: [item('a')] })
+  const stayed = first.leave.press()
+  void first.leave.stay()
+  await first.pass(ASK_AFTER_MS * 2)
+  await first.change({ left: [] })
+  await first.pass(100)
+  assert.deepEqual([await stayed, first.world.ended, first.shown, first.watchers.size], [false, 0, [null], 0])
+  const second = setUp({ left: [item('a')] })
+  const lost = second.leave.press()
+  void second.leave.lose()
+  void second.leave.lose()
+  assert.equal(await lost, true)
+  assert.equal(second.world.ended, 1)
+})
+
+test('when nothing gets through it still asks after five seconds, and goes on by itself once it is saved', async () => {
+  const { leave, world, shown, pass, change } = setUp({ left: [item('a')], online: false })
+  const done = leave.press()
+  await pass(ASK_AFTER_MS)
+  assert.deepEqual([shown, world.ended], [['saving 1 unreachable', 'asking 1 unreachable'], 0])
+  await change({ online: true })
+  assert.equal(shown.at(-1), 'asking 1')
+  await change({ left: [] })
+  await pass(100)
+  assert.equal(await done, true)
+})
+
+test('losing them really tries to sign out, and only an unreachable server keeps the person and everything unsaved', async () => {
+  const { leave, world, shown, pass, change } = setUp({ left: [item('a')], online: false, ends: 'unreachable' })
+  const done = leave.press()
+  await pass(ASK_AFTER_MS)
+  void leave.lose()
+  await pass(0)
+  assert.deepEqual([world.ended, shown.at(-1)], [1, 'offline 1 unreachable'])
+  await change({ left: [] })
+  await pass(ASK_AFTER_MS)
+  assert.deepEqual([world.ended, shown.at(-1)], [1, 'offline 1 unreachable'])
+  void leave.stay()
+  assert.deepEqual([await done, shown.at(-1)], [false, null])
+  await change({ ends: true, online: true })
+  assert.equal(await leave.press(), true)
+})
+
+test('a change heard while the state is still being written is looked at afterwards, not inside it', async () => {
+  const { leave, world, watchers, pass } = setUp({ left: [item('a')] })
+  void leave.press()
+  await pass(200)
+  let depth = 0
+  let deepest = 0
+  Object.defineProperty(world, 'left', { get: () => { deepest = Math.max(deepest, depth); return [item('a'), item('b')] } })
+  depth++
+  for (const fn of Array.from(watchers)) fn()
+  depth--
+  await turn()
+  assert.equal(deepest, 0)
+})
+
+test('a gap between two saves of one edit is not taken for everything saved', async () => {
+  const { leave, world, pass, change } = setUp({ left: [item('a')] })
+  void leave.press()
+  await turn()
+  await change({ left: [] })
+  await change({ left: [item('a')] })
+  await pass(100)
+  assert.equal(world.ended, 0)
+})
+
+test('right after a reload it first brings back what the last page left on the device', async () => {
+  const back = Promise.withResolvers<void>()
+  const { leave, world, shown, pass } = setUp({ back: back.promise })
+  void leave.press()
+  await pass(200)
+  assert.deepEqual([world.ended, shown], [0, ['saving 1']])
+  world.left = [item('from the last page')]
+  back.resolve()
+  await pass(100)
+  assert.deepEqual([world.ended, shown.at(-1)], [0, 'saving 1'])
+  await pass(ASK_AFTER_MS)
+  assert.equal(shown.at(-1), 'asking 1')
+})
+
+test('when the server cannot end the session, the person is back on the page', async () => {
+  const { leave, shown, pass } = setUp({ ends: false })
+  const done = leave.press()
+  await pass(100)
+  assert.deepEqual([await done, shown.at(-1)], [false, null])
+})
+
+test('unsaved work is counted once for each record, with unsent messages, open questions, drafts and another tab', () => {
+  const state = {
+    askedChanges: [{ id: 'q', collection: 'issues', record: 'ENG-1', kind: 'changed', mine: {}, theirs: null }],
+    composerDrafts: { 'comment:ENG-1': 'a draft', 'start:ses-1': 'on its way', 'start:ses-2': 'failed', 'start:ses-3': 'sent already', 'start:ses-4': 'after a reload', 'session:ses-5:unsent': 'reply', 'session:ses-6:files:unsent': '[]', 'session:ses-7': 'typed' },
+    pendingWork: { 'ses-1': {}, 'ses-2': { error: 'no' }, 'ses-3': { sent: true } },
+    pendingReplies: { 'ses-5': { requestId: 'r', text: 'reply', at: '', state: 'sending' } },
+  } as unknown as AppState
+  const client = { waiting: () => [{ collection: 'documents', id: 'd' }, { collection: 'documents', id: 'd' }, { collection: 'issues', id: 'ENG-1' }] }
+  const saver = { unsavedIds: () => new Set(['d', 'e']), state: (id: string) => ({ state: id === 'e' ? 'refused' as const : 'saving' as const, error: null }) }
+  assert.deepEqual(unsavedIn(state, client, saver, true).map(x => `${x.collection}/${x.id}${x.stuck ? ' stuck' : ''}`), ['documents/d', 'issues/ENG-1 stuck', 'documents/e stuck', 'messages/ses-1', 'messages/ses-2 stuck', 'messages/ses-4 stuck', 'messages/ses-5', 'unsent/comment:ENG-1 stuck', 'unsent/session:ses-7 stuck', 'tabs/other stuck'])
+})
+
+const NOTHING = { waiting: () => [] }
+const countedIn = (state: object, sent?: readonly Unsaved[]) => unsavedIn(state as AppState, NOTHING, null, false, sent).map(x => `${x.collection}/${x.id}${x.stuck ? ' stuck' : ''}`)
+
+test('whatever was written or attached and not sent is asked about, once for each message, and a record only started is not', () => {
+  const file = (state: string) => JSON.stringify([{ key: 'k', name: 'lease.pdf', state }])
+  assert.deepEqual(countedIn({ composerDrafts: {
+    'work:files:unsent': file('ready'),
+    'session:ses-1:files:unsent': file('uploading'),
+    'session:ses-1:extras:unsent': JSON.stringify({ sources: [], quote: { text: 'the fee', label: 'Lease' } }),
+    'session:ses-2:extras:unsent': JSON.stringify({ sources: ['d-1'], quote: null }),
+    'session:ses-3:files:unsent': file('failed'),
+    'session:ses-4:files:unsent': 'not a list',
+    'session:ses-2': 'typed with sources',
+    'session:ses-5': 'only typed',
+    'comment:ENG-1': 'a comment',
+    'reply:c-1': '  ',
+    'factory:new:requirement:any': '{"title":"started"}',
+  }, issueDrafts: { leg: { title: 'started' } } }), ['unsent/work stuck', 'unsent/session:ses-1 stuck', 'unsent/session:ses-2 stuck', 'unsent/session:ses-5 stuck', 'unsent/comment:ENG-1 stuck'])
+})
+
+test('a stop that is still owed is waited for, and so is one on its way to the server', () => {
+  const composerDrafts = { 'session:ses-1:stop:unsent': JSON.stringify(['req-1']), 'session:ses-2:stop:unsent': '[]' }
+  assert.deepEqual(countedIn({ composerDrafts }), ['stops/ses-1'])
+  assert.deepEqual(countedIn({}, [{ collection: 'stops', id: 'run-1', stuck: false }, { collection: 'stops', id: 'run-2', stuck: true }, { collection: 'documents', id: 'd', stuck: false }]), ['stops/run-1', 'stops/run-2 stuck', 'documents/d'])
+  assert.deepEqual(countedIn({ composerDrafts: { 'session:ses-1:unsent': '{}' }, pendingReplies: { 'ses-1': { state: 'stopping' } } }), ['messages/ses-1'])
+})

@@ -6,15 +6,16 @@ type Patch = Partial<AppState>
 import { LOGIN, loginAddress, workspaceAddress } from '../address.ts'
 import { createClient } from './client.ts'
 import type { Client, PrefetchedSnapshot, StreamSourceClass, SyncResponse } from './client.ts'
-import { createApi } from './api.ts'
+import { createApi, refusedForNow } from './api.ts'
 import { createSaver, stillChecking } from './documents.ts'
 import type { SaveEvent, Saver } from './documents.ts'
 import type { Keeper } from './kept.ts'
+import type { Unsaved, createLeave } from './leave.ts'
 import { clearSnapshots, lastSeq, snapshotCache } from './cache.ts'
-import { browserStorage, forgetDrafts, keepDrafts } from './drafts.ts'
+import { browserStorage, flushDrafts, forgetDrafts, keepDrafts, storedDrafts } from './drafts.ts'
 import { createLive, liveSource, useLive } from './live.ts'
 import type { LiveSession } from './liveView.ts'
-import { createSaveState, showSaveState } from './saveState.ts'
+import { createSaveState, currentSaveState, showSaveState } from './saveState.ts'
 
 export { remoteMode } from '../mode.ts'
 export { ApiError, createApi, newRequestId } from './api.ts'
@@ -83,7 +84,27 @@ const hear = (event: SaveEvent) => {
   if (saveListeners.size) for (const fn of saveListeners) fn(event)
   else if (event.status !== 'saved') unheard.push(event)
 }
-let signOutNow = async (): Promise<boolean> => false
+type Leaver = ReturnType<typeof createLeave>
+
+const sent = new Set<Unsaved>()
+const sentWatchers = new Set<() => void>()
+function counted<T>(item: Pick<Unsaved, 'collection' | 'id'>, answer: Promise<T>, done: (answer: { value: T } | { error: unknown }) => boolean): Promise<T> {
+  const out = { ...item, stuck: false }
+  const settle = (value: { value: T } | { error: unknown }) => {
+    if (done(value)) sent.delete(out)
+    else out.stuck = true
+    for (const fn of sentWatchers) fn()
+  }
+  sent.add(out)
+  answer.then(value => settle({ value }), (error: unknown) => settle({ error }))
+  return answer
+}
+
+let signingOut: Promise<void> | null = null
+let heardSignedOut: (() => void) | null = null
+const held = <R>(send: (url: string, init: RequestInit) => Promise<R>) => (url: string, init: RequestInit): Promise<R> => (signingOut ? signingOut.then(() => send(url, init)) : send(url, init))
+
+let signOutNow = async (_step: 'press' | 'stay' | 'lose'): Promise<boolean> => false
 const OLD_DEFAULT_COLOR = '#E0785A'
 let workspace: Workspace | null = null
 let saveNow = async (_changes: WorkspaceChanges): Promise<SaveWorkspaceAnswer> => ({ ok: false, code: 'signed_out', message: '' })
@@ -135,6 +156,8 @@ export async function startRemote({
   pause = ms => new Promise(resolve => setTimeout(resolve, ms)),
 }: StartOptions = {}): Promise<StartAnswer> {
   pageAccount = null
+  signingOut = null
+  heardSignedOut = null
   fetch = naming(fetch)
   EventSource = namingStream(EventSource)
   const forget = () => {
@@ -225,7 +248,7 @@ export async function startRemote({
   }).catch(() => {}))
   const started = createClient({
     store: { getState, update, subscribe },
-    fetch,
+    fetch: held(fetch as never) as typeof fetch,
     EventSource,
     base,
     defaults: () => freshState(info),
@@ -236,6 +259,7 @@ export async function startRemote({
   })
   let leaving = false
   const goToLogin = () => {
+    if (heardSignedOut) return heardSignedOut()
     if (leaving) return
     leaving = true
     started.stop()
@@ -243,31 +267,62 @@ export async function startRemote({
   }
   started.onStatus(status => status === 'signed-out' && goToLogin())
 
-  let signingOut = false
-  signOutNow = async () => {
-    if (signingOut || leaving) return false
-    signingOut = true
-    await Promise.race([Promise.all([saver?.flushAll(), started.idle()]), new Promise(resolve => setTimeout(resolve, 2000))])
-    const out = await fetch(`${base}/auth/sign-out`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      credentials: 'same-origin',
-      body: '{}',
-    }).catch(() => null)
-    signingOut = false
-    if (out && (out.ok || out.status === 401)) {
-      started.stop()
-      await forget()
-      goToLogin()
-      return true
-    }
-    onSignOutFailed()
-    return false
+  let wiped = false
+  const out = async () => {
+    if (wiped) return
+    wiped = true
+    started.stop()
+    saver?.stop()
+    await forget()
+    heardSignedOut = null
+    goToLogin()
+  }
+  let leaver: Promise<Leaver> | null = null
+  const toLeave = () => (leaver ??= import('./leave.ts').then(m => m.createLeave({
+    flush: () => {
+      for (const item of sent) if (item.stuck) sent.delete(item)
+      restoreEdits()
+      return Promise.all([keep(), started.whenChecked()]).then(() => pause(0)).then(() => {
+        keeper?.save()
+        void saver?.flushAll()
+      })
+    },
+    unsaved: () => {
+      flushDrafts()
+      const state = getState()
+      const typed = { ...storedDrafts(storage, account.id), ...state.composerDrafts }
+      return m.unsavedIn({ ...state, composerDrafts: typed }, started, saver, !!keeper?.elsewhere(), [...sent, ...(saver?.leftIds() ?? []).map(id => ({ collection: 'documents', id, stuck: true }))])
+    },
+    online: () => currentSaveState().online,
+    watch: fn => {
+      sentWatchers.add(fn)
+      globalThis.addEventListener?.('storage', fn)
+      const offs = [() => sentWatchers.delete(fn), () => globalThis.removeEventListener?.('storage', fn), subscribe(fn), started.onQueue(fn), saver?.onChange(fn)]
+      return () => offs.forEach(off => off?.())
+    },
+    show: leaving => update({ leaving }),
+    end: () => m.endSession({
+      ask: signal => fetch(`${base}/auth/sign-out`, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: '{}', signal }),
+      hold: until => { signingOut = until },
+      onSignedOut: fn => { heardSignedOut = fn },
+      out,
+      failed: onSignOutFailed,
+    }),
+  })))
+  signOutNow = async step => {
+    if (leaving) return false
+    if (step === 'press') void saver?.flushAll()
+    if (step === 'stay' && !signingOut) heardSignedOut = null
+    return toLeave().then(leaver => leaver[step](), () => {
+      leaver = null
+      onSignOutFailed()
+      return false
+    })
   }
   subscribe(() => {
     if (getState().session.signedIn) return
     update(s => ({ session: { ...s.session, signedIn: true } }))
-    void signOutNow()
+    void signOutNow('press')
   })
 
   for (let attempt = 0; ; attempt++) {
@@ -302,11 +357,13 @@ export async function startRemote({
   const restoreLater = () => setTimeout(restoreEdits, RESTORE_AFTER_MS)
   const drawn = () => {
     void keep()
+    void toLeave().catch(() => { leaver = null })
     restoreLater()
   }
   if (globalThis.document?.readyState === 'complete') drawn()
   else globalThis.addEventListener?.('load', drawn, { once: true })
   const hidden = () => {
+    if (wiped || signingOut) return
     keeper?.save()
     void saver!.hide()
   }
@@ -315,7 +372,7 @@ export async function startRemote({
   return { state: 'signed-in', client }
 }
 
-export const signOut = () => signOutNow()
+export const signOut = (step: 'press' | 'stay' | 'lose' = 'press') => signOutNow(step)
 
 export const currentWorkspace = () => (workspace ? { slug: workspace.slug, name: workspace.name } : null)
 
@@ -324,11 +381,19 @@ export const saveWorkspace = (changes: WorkspaceChanges) => saveNow(changes)
 export const remote = () => client
 
 let shared: ReturnType<typeof createApi> | null = null
-export const api = () => (shared ??= createApi({
-  fetch: naming((url, init) => globalThis.fetch(url, init)),
-  XMLHttpRequest: namingUpload(globalThis.XMLHttpRequest),
-  onSignedOut: () => location.replace(loginAddress(location)),
-}))
+function createSharedApi() {
+  const made = createApi({
+    fetch: held(naming((url, init) => globalThis.fetch(url, init))),
+    XMLHttpRequest: namingUpload(globalThis.XMLHttpRequest),
+    onSignedOut: () => (heardSignedOut ? heardSignedOut() : location.replace(loginAddress(location))),
+  })
+  const { stop } = made.runs
+  const { editSlide } = made.documents
+  made.runs.stop = runId => counted({ collection: 'stops', id: runId }, stop(runId), answer => 'value' in answer || !refusedForNow(answer.error))
+  made.documents.editSlide = (id, edit, options) => counted({ collection: 'documents', id }, editSlide(id, edit, options), answer => 'value' in answer && answer.value.status === 'saved')
+  return made
+}
+export const api = () => (shared ??= createSharedApi())
 
 export const useLiveSession = <S extends LiveSession | null | undefined>(session: S) => useLive(liveSource(() => createLive({ api: api() })), session)
 

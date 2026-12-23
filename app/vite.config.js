@@ -30,7 +30,7 @@ const product = {
     outDir: 'dist/product', assetsDir: '',
     rolldownOptions: {
       input: { index: fileURLToPath(new URL('index.html', import.meta.url)), login: fileURLToPath(new URL('login.html', import.meta.url)) },
-      output: { codeSplitting: { groups: [{ name: 'react', test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ }, { name: 'remote', test: /[\\/]src[\\/]lib[\\/]remote[\\/](?!auth|kept)/, includeDependenciesRecursively: false }] } },
+      output: { codeSplitting: { groups: [{ name: 'react', test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ }, { name: 'remote', test: /[\\/]src[\\/]lib[\\/]remote[\\/](?!auth|kept|leave)/, includeDependenciesRecursively: false }] } },
     },
     assetsInlineLimit: 0, chunkSizeWarningLimit: 100000, sourcemap: false },
   server,
