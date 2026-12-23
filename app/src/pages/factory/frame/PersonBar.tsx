@@ -24,7 +24,7 @@ export function PersonBar() {
         onClick={event => {
           event.stopPropagation()
           account.toggle()
-        }}><Avatar id={me} size={23} /><Text tone="inherit" truncate title={name}>{name}</Text></Button>
+        }}><span className="fac-me-mark" aria-hidden="true"><Avatar id={me} size={23} /></span><Text tone="inherit" truncate title={name}>{name}</Text></Button>
       <IconButton ref={help.ref} icon="help" label="Help" aria-haspopup="menu" aria-expanded={help.open} onClick={help.toggle} />
       {account.open && actions.workspaceMenu?.(account)}
       {help.open && <HelpMenu anchor={help.anchor} onClose={help.close} />}

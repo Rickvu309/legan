@@ -3,7 +3,7 @@ import type { Project } from '../../../../../shared/index.ts'
 import { IconButton, Menu, Sidebar, SidebarItem, Tooltip, useHotkey, usePopover } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { actions } from '../../../shell/actions.ts'
-import { FACTORY, FACTORY_SIDEBAR_SIZE } from '../../../shell/home.ts'
+import { SIDEBARS } from '../../../shell/home.ts'
 import { needsYou, waitingIn } from '../home/home.ts'
 import { useFacts } from '../home/useFacts.ts'
 import { MODULES, type FactoryModule } from './modules.ts'
@@ -26,7 +26,7 @@ export function FactoryFrame({ project, module, section = null, current, childre
   useLayoutEffect(() => { if (isAway) nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus() }, [isAway])
   return (
     <>
-      <Sidebar id={FACTORY} label="Factory" navigation toggle {...FACTORY_SIDEBAR_SIZE}>
+      <Sidebar {...SIDEBARS.factory} label="Factory" navigation toggle>
         <div className="side-head">
           <ProjectSwitcher project={project} module={module} />
           <CreateMenu project={project.id} />

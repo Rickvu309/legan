@@ -3,7 +3,6 @@
   --text-sm: 13px;
   --text-xs: 11px;
   --tracking-ui: -.006em;
-  --tracking-prose: 0em;
   --weight-normal: var(--weight-regular);
   --weight-semibold: var(--weight-medium);
   --type-title: var(--weight-medium) 24.7px/1.3 var(--font-sans);

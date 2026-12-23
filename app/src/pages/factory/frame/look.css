@@ -33,6 +33,7 @@
 :root[data-look="factory"] :is(.fac-switch, .fac-me) { color: var(--heading); }
 :root[data-look="factory"] .side-head .fac-switch { margin-bottom: 0; }
 :root[data-look="factory"] .fac-switch[aria-expanded="true"] { background: var(--current); }
+.fac-me-mark { display: inline-flex; }
 .fac-me .avatar { background: var(--current) !important; color: var(--muted) !important; }
 .fac-switch .chev { flex: none; color: var(--caption); }
 :root[data-look="factory"] .fac-search { flex: none; padding-inline: 7px var(--space-1); margin-bottom: var(--space-2); border: 1px solid var(--field); background: var(--panel); color: var(--caption); }
@@ -48,6 +49,9 @@
 :root[data-look="factory"] .ap-head { height: var(--panel-header-height); }
 :root[data-look="factory"] .ap-motion { transform: none; transition: opacity var(--duration-medium) var(--ease-out); }
 :root[data-look="factory"] .ap-motion[data-instant] { transition: none; }
+
+:root[data-look="factory"] .type-reading { letter-spacing: normal; }
+:root[data-look="factory"] del { --caption: var(--muted); }
 
 @media (width >= 900px) {
   :root[data-look="factory"][data-agent-docked] .app { padding-inline-end: var(--agent-width); }

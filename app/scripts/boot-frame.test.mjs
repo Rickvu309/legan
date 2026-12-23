@@ -5,8 +5,9 @@ import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { bundleBoot, BOOT_SCRIPT } from './boot-frame.mjs'
 import { FRAME_WIDE_FROM, SIDEBAR_SIZE, sidebarHiddenKey, sidebarKey } from '../src/design-system/frameSizes.ts'
-import { FACTORY, FACTORY_SIDEBAR_SIZE, HOME_SIDEBAR } from '../src/shell/home.ts'
+import { SIDEBARS } from '../src/shell/home.ts'
 
+const { home: { id: HOME_SIDEBAR }, factory } = SIDEBARS
 const appDir = fileURLToPath(new URL('..', import.meta.url))
 const code = await bundleBoot(appDir)
 
@@ -44,12 +45,12 @@ test('pages whose sidebar the page draws, bare pages and unknown addresses get n
 
 test('a Factory address has the Factory look and its own sidebar width before the first paint', () => {
   const side = (stored, innerWidth) => boot('/acme/factory/invoices', stored, { innerWidth }).side
-  assert.deepEqual(boot('/acme/requirement/REQ-1'), { side: FACTORY_SIDEBAR_SIZE.initial + 'px', framed: false, look: FACTORY })
-  assert.equal(side({}, 1152), FACTORY_SIDEBAR_SIZE.narrowInitial + 'px')
+  assert.deepEqual(boot('/acme/requirement/REQ-1'), { side: factory.initial + 'px', framed: false, look: factory.id })
+  assert.equal(side({}, 1152), factory.narrowInitial + 'px')
   assert.equal(side({}, 820), '0px')
-  assert.equal(side({ [sidebarKey(FACTORY)]: '340' }, 1152), '340px')
-  assert.equal(side({ [sidebarKey(FACTORY)]: 'null' }, 1440), FACTORY_SIDEBAR_SIZE.initial + 'px')
-  assert.equal(side({ [sidebarHiddenKey(FACTORY)]: 'true' }, 1440), '0px')
+  assert.equal(side({ [sidebarKey(factory.id)]: '340' }, 1152), '340px')
+  assert.equal(side({ [sidebarKey(factory.id)]: 'null' }, 1440), factory.initial + 'px')
+  assert.equal(side({ [sidebarHiddenKey(factory.id)]: 'true' }, 1440), '0px')
 })
 
 test('storage that throws or holds junk leaves the default width', () => {
