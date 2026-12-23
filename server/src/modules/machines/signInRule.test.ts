@@ -29,7 +29,7 @@ async function setup(t: test.TestContext) {
     const res = await post('/api/auth/verify', { email, code })
     assert.equal(res.status, 200)
     const { account } = (await res.json()) as { account: { id: AccountId } }
-    return { accountId: account.id, cookie: res.headers.getSetCookie().find(line => line.startsWith(SESSION))?.split(';')[0] ?? '' }
+    return { accountId: account.id, cookie: res.headers.getSetCookie().map(line => line.split(';')[0]).join('; ') }
   }
   const pair = async (cookie: string) => {
     const made = await ask('POST', '/api/machines/pairing', { cookie, body: {} })

@@ -19,13 +19,22 @@ export const setFamilyTag = (c: Context<Env>, signInOrigin: string, rootToken: s
 
 export const setNobody = (c: Context<Env>, signInOrigin: string): void => setTag(c, signInOrigin, NOBODY)
 
-export function readFamilyMarks(c: Context<Env>): string[] {
+function readTags(c: Context<Env>): string[] {
   const name = `__Secure-${FAMILY_COOKIE}=`
-  return (c.req.header('cookie') ?? '')
+  const values = (c.req.header('cookie') ?? '')
     .split(';')
     .map(part => part.trim())
     .filter(part => part.startsWith(name))
-    .map(part => asToken(part.slice(name.length)))
-    .filter(tag => tag !== null)
-    .map(tag => sha256(tag).toString('hex'))
+    .map(part => part.slice(name.length))
+  return [...new Set(values)]
 }
+
+const markOf = (tag: string): string | null => (asToken(tag) ? sha256(tag).toString('hex') : null)
+
+export function readFamilyMark(c: Context<Env>): { mark: string | null; unclear: boolean } {
+  const tags = readTags(c)
+  const [tag] = tags
+  return { mark: tags.length === 1 && tag !== undefined ? markOf(tag) : null, unclear: tags.length > 1 }
+}
+
+export const readEveryFamilyMark = (c: Context<Env>): string[] => readTags(c).map(markOf).filter(mark => mark !== null)

@@ -339,6 +339,8 @@ async function waitFor(check: () => boolean, ms = 5000) {
 }
 
 
+const cookies = (res: Response) => res.headers.getSetCookie().map(line => line.split(';')[0] ?? '')
+
 test('a live connection from before the switch ends, at the next request or the next beat, and one from after it stays', async t => {
   const edgeSecret = 'edge-secret-0123456789-abcdefghijkl'
   const jobs: Array<() => unknown> = []
@@ -357,7 +359,7 @@ test('a live connection from before the switch ends, at the next request or the 
     await ask('/api/auth/start', said, '', { email: 'ada@example.com' })
     const code = shared.mail.sent.at(-1)?.text.match(/^(\d{6})$/m)?.[1]
     const res = await ask('/api/auth/verify', said, '', { email: 'ada@example.com', code })
-    return (res.headers.get('set-cookie') ?? '').split(';')[0] ?? ''
+    return cookies(res).join('; ')
   }
   const listen = async (said: string, cookie: string) => {
     const res = await ask('/api/sync/stream?after=0', said, cookie)
@@ -413,8 +415,6 @@ test('a live connection from before the switch ends, at the next request or the 
   assert.equal(await asksOnBeat(), 0, 'a closed connection is forgotten')
 })
 
-const cookies = (res: Response) => res.headers.getSetCookie().map(line => line.split(';')[0] ?? '')
-
 test('a live connection ends when its browser belongs to someone else now, at the next request or the next beat', async t => {
   const edgeSecret = 'edge-secret-0123456789-abcdefghijkl'
   const jobs: Array<() => unknown> = []
@@ -438,13 +438,13 @@ test('a live connection ends when its browser belongs to someone else now, at th
     await ask(TEST_SITE_ORIGIN, '/api/auth/start', held, { email })
     const code = shared.mail.sent.at(-1)?.text.match(/^(\d{6})$/m)?.[1]
     const [session = '', family = ''] = cookies(await ask(TEST_SITE_ORIGIN, '/api/auth/verify', held, { email, code }, at))
-    await ask(TEST_SITE_ORIGIN, '/api/auth/workspace', session, { name: email.split('@')[0] })
+    await ask(TEST_SITE_ORIGIN, '/api/auth/workspace', `${session}; ${family}`, { name: email.split('@')[0] })
     return { session, family }
   }
   const handOver = async ({ session, family }: { session: string; family: string }) => {
     const begun = await ask(TEST_TASK_ORIGIN, '/api/auth/handover/begin')
     const [round = ''] = cookies(begun)
-    const issued = await ask(TEST_SITE_ORIGIN, new URL(begun.headers.get('location') ?? '').href.replace(TEST_SITE_ORIGIN, ''), session)
+    const issued = await ask(TEST_SITE_ORIGIN, new URL(begun.headers.get('location') ?? '').href.replace(TEST_SITE_ORIGIN, ''), `${session}; ${family}`)
     const finished = await ask(TEST_TASK_ORIGIN, (issued.headers.get('location') ?? '').replace(TEST_TASK_ORIGIN, ''), `${round}; ${family}`)
     return cookies(finished).find(cookie => cookie.startsWith('__Host-legan_session=')) ?? ''
   }

@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { HttpError, newId, type AccountId, type Env, type ErrorBody, type MailMessage, type Module, type Platform, type Queryable } from '../../platform/index.ts'
 import { checkSlug, numbered, RESERVED, slugFromName, slugFromText, type SlugProblem } from './address.ts'
 import { createHandover, onward } from './handover.ts'
-import { readFamilyMarks, setFamilyTag, setNobody } from './familyTag.ts'
+import { readEveryFamilyMark, setFamilyTag, setNobody } from './familyTag.ts'
 import { newToken, sha256 } from './secrets.ts'
 import { clearSession, endExpiredFamilies, endLinkedSessions, endMarkedFamilies, endUncounted, extendFamily, openSession, readSessionToken, setSessionCookie } from './session.ts'
 import { createSignInRule, MADE, madeOf, type Connection, type MadeRow, type SignInMade } from './signInRule.ts'
@@ -309,7 +309,7 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
       const account = (await tx.query<{ id: AccountId; email: string }>(`select id, email from identity_accounts where email = $1`, [row.email])).rows[0]
       if (!account) throw new Error('The account was not saved.')
       const ended = held ? await endLinkedSessions(tx, sha256(held), null) : []
-      if (rule !== 'anywhere') ended.push(...(await endMarkedFamilies(tx, readFamilyMarks(c))))
+      if (rule !== 'anywhere') ended.push(...(await endMarkedFamilies(tx, readEveryFamilyMark(c))))
       const token = await openSession(tx, account.id, now, { signedInAt: now, signedInOrigin: handover.reachedAt(c) })
       return { account, token, ended, signInId: row.id, goal: handover.goal(row.app ?? undefined, row.next ?? undefined) }
     })

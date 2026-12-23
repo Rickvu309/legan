@@ -1,10 +1,10 @@
 import type { Context } from 'hono'
 import type { Env, Platform } from '../../platform/index.ts'
-import { readFamilyMarks } from './familyTag.ts'
+import { readFamilyMark } from './familyTag.ts'
 import { liveSessions, readSessionToken } from './session.ts'
 import { sha256 } from './secrets.ts'
 
-export type SignInRule = 'anywhere' | 'nobody' | { since: Date; family: 'any' | string[] }
+export type SignInRule = 'anywhere' | 'nobody' | { since: Date; family: string | null }
 export type SignInMade = { signedInAt: Date; signedInOrigin: string | null; mark: string | null }
 
 export type MadeRow = { signed_in_at: Date; signed_in_origin: string | null; family_mark: Buffer | null }
@@ -17,7 +17,7 @@ const HEADER = 'x-legan-sign-in'
 const CLOCKS_APART_MS = 5_000
 const BEAT_MS = 15_000
 
-export function createSignInRule({ config, db, clock, every }: Platform) {
+export function createSignInRule({ config, db, clock, log, every }: Platform) {
   const open = new Set<{ since: number; openedAt: number; session: string | null; end: AbortController }>()
   const recorded = new Set<number>()
 
@@ -42,7 +42,9 @@ export function createSignInRule({ config, db, clock, every }: Platform) {
       recorded.add(since)
     }
     endOpenedBefore(since)
-    return { since: new Date(since), family: c.req.header('x-legan-origin') === config.siteOrigin ? 'any' : readFamilyMarks(c) }
+    const { mark, unclear } = readFamilyMark(c)
+    if (unclear) log.warn('identity.family_unclear')
+    return { since: new Date(since), family: mark }
   }
 
   const rules = new WeakMap<Request, Promise<SignInRule>>()
@@ -56,7 +58,7 @@ export function createSignInRule({ config, db, clock, every }: Platform) {
 
   const counts = (rule: SignInRule, made: SignInMade): boolean => {
     if (typeof rule === 'string') return rule === 'anywhere'
-    return made.signedInOrigin === config.siteOrigin && made.signedInAt > rule.since && (rule.family === 'any' || (made.mark !== null && rule.family.includes(made.mark)))
+    return made.signedInOrigin === config.siteOrigin && made.signedInAt > rule.since && made.mark !== null && made.mark === rule.family
   }
 
   function endConnections(tokenHashes: Iterable<string>) {

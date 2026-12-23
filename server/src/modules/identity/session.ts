@@ -116,14 +116,6 @@ export async function endMarkedFamilies(tx: Queryable, marks: string[]): Promise
   return ended
 }
 
-export async function markFamily(tx: Queryable, rootToken: string): Promise<void> {
-  await tx.query(
-    `update identity_sessions set family_mark = $2
-     where (token_hash = $1 or link_id = (select link_id from identity_sessions where token_hash = $1)) and family_mark is distinct from $2`,
-    [sha256(rootToken), familyMark(rootToken)],
-  )
-}
-
 export async function liveSessions(db: Queryable, tokenHashes: string[], now: Date): Promise<Set<string>> {
   const rows = await db.query<{ token_hash: Buffer }>(`select token_hash from identity_sessions where token_hash = any($1) and expires_at > $2`, [tokenHashes.map(hash => Buffer.from(hash, 'hex')), now])
   return new Set(rows.rows.map(row => row.token_hash.toString('hex')))

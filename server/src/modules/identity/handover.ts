@@ -2,9 +2,8 @@ import type { Context, Hono } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
 import type { AccountId, Env, Platform } from '../../platform/index.ts'
 import { checkSlug } from './address.ts'
-import { setFamilyTag } from './familyTag.ts'
 import { asToken, newToken, sha256 } from './secrets.ts'
-import { endLinkedSessions, endUncounted, joinFamily, lockSessions, markFamily, openSession, readSessionToken, readSignedOut, setSessionCookie, setSignedOut } from './session.ts'
+import { endLinkedSessions, endUncounted, joinFamily, lockSessions, openSession, readSessionToken, readSignedOut, setSessionCookie, setSignedOut } from './session.ts'
 import { MADE, madeOf, type MadeRow, type SignInRules } from './signInRule.ts'
 
 const HANDOVER_COOKIE = 'legan_handover'
@@ -66,11 +65,12 @@ export function createHandover({ config, db, clock, log }: Platform, rules: Sign
     return c.redirect((origin ?? '') + withNext('/login?here', safeNext(c.req.query('next'), origin ?? hub)))
   }
 
-  async function signedIn(c: Context<Env>): Promise<string | null> {
+  async function signedIn(c: Context<Env>): Promise<Buffer | null> {
     const token = readSessionToken(c)
     if (!token) return null
-    const row = (await db.query<MadeRow>(`select ${MADE} from identity_sessions s where s.token_hash = $1 and s.expires_at > $2`, [sha256(token), clock.now()])).rows[0]
-    return row && rules.counts(await rules.of(c), madeOf(row)) ? token : null
+    const hash = sha256(token)
+    const row = (await db.query<MadeRow>(`select ${MADE} from identity_sessions s where s.token_hash = $1 and s.expires_at > $2`, [hash, clock.now()])).rows[0]
+    return row && rules.counts(await rules.of(c), madeOf(row)) ? hash : null
   }
 
   async function begin(c: Context<Env>) {
@@ -97,15 +97,13 @@ export function createHandover({ config, db, clock, log }: Platform, rules: Sign
     if (here !== hub || !to) return toFallback(c, here)
     const challenge = asToken(c.req.query('challenge'))
     if (!challenge || !navigates(c) || fromElsewhere(c)) return toFallback(c, to)
-    const root = await signedIn(c)
-    const source = root && sha256(root)
+    const source = await signedIn(c)
     const now = clock.now()
     const token = newToken()
     const outcome = await db.tx(async tx => {
-      const owner = root && source && (await tx.query<{ account_id: AccountId }>(`select s.account_id from identity_sessions s join identity_workspaces w on w.account_id = s.account_id where s.token_hash = $1`, [source])).rows[0]
+      const owner = source && (await tx.query<{ account_id: AccountId }>(`select s.account_id from identity_sessions s join identity_workspaces w on w.account_id = s.account_id where s.token_hash = $1`, [source])).rows[0]
       if (!owner) return 'signed_out'
       await lockSessions(tx, owner.account_id)
-      await markFamily(tx, root)
       const made = await tx.query(
         `insert into identity_handovers (token_hash, account_id, source_hash, target, challenge, created_at, expires_at)
          select $1, account_id, token_hash, $3, $4, $5, $6 from identity_sessions
@@ -117,7 +115,6 @@ export function createHandover({ config, db, clock, log }: Platform, rules: Sign
     })
     log.info(`identity.handover_${outcome}`)
     if (outcome === 'signed_out') return c.redirect(hub + withNext(`/login?app=${asked.app}`, asked.next))
-    if (root) setFamilyTag(c, hub, root)
     return outcome === 'issued' ? c.redirect(to + withNext(`/api${ROUTE}/finish?token=${token}`, asked.next)) : toFallback(c, to)
   }
 
