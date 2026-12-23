@@ -32,8 +32,8 @@ function Group({ title, rows, current, timed = false }: { title: string; rows: r
       <h3>{title}</h3>
       {rows.map(row => (
         <Tooltip key={row.id} label={[row.title, row.step].filter(Boolean).join('. ')} side="right">
-          <SidebarItem icon={<Mark mark={row.mark} />} to={row.to} current={row.id === current} aria-label={[row.title, row.step].filter(Boolean).join(', ')}
-            end={timed && <span className="fac-chat-at" aria-hidden="true">{ago(row.at)}</span>}>{row.title}</SidebarItem>
+          <SidebarItem icon={<Mark mark={row.mark} />} to={row.to} current={row.id === current}
+            end={<>{row.step && <span className="sr-only">, {row.step}</span>}{timed && <span className="fac-chat-at">{ago(row.at)}</span>}</>}>{row.title}</SidebarItem>
         </Tooltip>
       ))}
     </section>
