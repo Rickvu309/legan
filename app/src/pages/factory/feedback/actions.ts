@@ -12,12 +12,20 @@ type Undo = () => void
 const undos: Undo[] = []
 const MOST_UNDOS = 50
 
-function done(message: string, undo: Undo): void {
+let goBack: ((ids: readonly string[]) => void) | null = null
+
+export function onUndone(run: (ids: readonly string[]) => void): () => void {
+  goBack = run
+  return () => { if (goBack === run) goBack = null }
+}
+
+function done(message: string, records: readonly { id: string }[], undo: Undo): void {
   const once = () => {
     const at = undos.indexOf(once)
     if (at < 0) return
     undos.splice(at, 1)
     undo()
+    goBack?.(records.map(record => record.id))
   }
   undos.push(once)
   if (undos.length > MOST_UNDOS) undos.shift()
@@ -41,7 +49,7 @@ function change<T extends Feedback | FeedbackTheme>(collection: Changing, record
   if (!records.length) return
   const before = records.map(record => ({ id: record.id, fields: Object.fromEntries(Object.keys(fields).map(field => [field, record[field as keyof T] ?? null])) }))
   for (const { id } of records) editRecord(collection, id, fields)
-  done(message, () => { for (const one of before) editRecord(collection, one.id, one.fields) })
+  done(message, records, () => { for (const one of before) editRecord(collection, one.id, one.fields) })
 }
 
 export const putInTheme = (items: readonly Feedback[], theme: Pick<FeedbackTheme, 'id' | 'key' | 'status'>): void =>
@@ -69,7 +77,7 @@ export async function newThemeWith(project: string, title: string, items: readon
     await arrived('feedbackThemes', theme.id)
     const back = items.filter(item => item.status === 'dismissed')
     for (const item of back) editRecord('feedback', item.id, { status: 'new' })
-    done(`${theme.key} made${items.length ? ` with ${counted(items.length, 'quote')}` : ''}`, () => {
+    done(`${theme.key} made${items.length ? ` with ${counted(items.length, 'quote')}` : ''}`, items, () => {
       for (const item of items) editRecord('feedback', item.id, { theme: item.theme, status: item.status })
       editRecord('feedbackThemes', theme.id, { archivedAt: new Date().toISOString() })
     })

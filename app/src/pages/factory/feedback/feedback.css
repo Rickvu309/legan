@@ -1,6 +1,5 @@
 .fb-body { display: flex; overflow: hidden; }
 .fb-tools { display: flex; align-items: center; flex: none; gap: var(--space-2); padding: var(--space-2) var(--space-3); }
-.fb-tools .fb-search { flex: 0 1 340px; min-width: 0; }
 .fb-table .type-id { color: var(--caption); }
 .fb-add { color: var(--caption); opacity: 0; }
 .fb-table [data-row]:is(:hover, :focus-within) .fb-add { opacity: 1; }

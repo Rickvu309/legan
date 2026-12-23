@@ -88,6 +88,7 @@ export const Triage: Story = {
     await waitFor(() => expect(saved('FB-8')?.status).toBe('new'))
     await userEvent.keyboard('{Control>}z{/Control}')
     await waitFor(() => expect(saved('FB-9')?.theme).toBeNull())
+    await waitFor(async () => expect(await rowOf(canvasElement, 'FB-9')).toHaveFocus())
   },
 }
 
@@ -113,6 +114,9 @@ export const Item: Story = {
     const canvas = within(canvasElement)
     await userEvent.click(await canvas.findByRole('button', { name: 'Dismiss' }))
     await waitFor(() => expect(getRoute().path).toBe('/feedback/FB-8'))
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(getRoute().path).toBe('/feedback/FB-9'))
+    await expect(saved('FB-9')?.status).toBe('new')
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(getRoute().path).toBe(INBOX))
   },

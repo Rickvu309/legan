@@ -62,12 +62,12 @@ export function Inbox({ project: { id: project }, open }: ListProps) {
       <CellText trail={<span className="type-id">{item.key}</span>}>{item.title}</CellText>
       <span className="fb-under" aria-hidden="true">{[item.from, dayText(item.receivedAt)].filter(Boolean).join(', ')}</span>
     </> },
-    { key: 'from', label: 'From', sortable: true, width: 212, foldBelow: 560, render: item => <CellText>{item.from}</CellText> },
+    { key: 'from', label: 'From', sortable: true, width: 220, foldBelow: 560, render: item => <CellText>{item.from}</CellText> },
     { key: 'source', label: 'Source', sortable: true, width: 100, foldBelow: 1000, render: item => <CellText>{item.source}</CellText> },
     { key: 'type', label: 'Type', sortable: true, width: 100, foldBelow: 900, render: item => <TypeTag type={item.type} />, menu: item => ({ label: 'Type', items: typeItems(item.type, type => setItem(item, { type }, `${item.key} has a new type`)) }) },
     { key: 'status', label: 'Status', width: 130, foldBelow: 800, render: item => <PlaceTag place={item.place} /> },
     {
-      key: 'theme', label: 'Theme', sortable: true, width: 180, foldBelow: 640, render: item => item.of ? <CellText>{item.of.title}</CellText> : <span className="fb-add">Add to a theme</span>,
+      key: 'theme', label: 'Theme', sortable: true, width: 168, foldBelow: 640, render: item => item.of ? <CellText>{item.of.title}</CellText> : <span className="fb-add">Add to a theme</span>,
       menu: item => ({ label: 'Theme', search: true, placeholder: 'Find or name a theme…', items: themeItems({ project, themes: records, items: () => currentItems([item.id]) }) }),
     },
     ...(labelled ? [{ key: 'labels', label: 'Labels', width: 150, foldBelow: 1140, render: item => <span className="fb-cell-labels">{item.labels.map(id => <LabelChip key={id} id={id} />)}</span> } satisfies RecordTableColumn<Item>] : []),

@@ -79,3 +79,11 @@
 .fac-ni-fields .fac-criteria { margin-top: var(--space-2); }
 .fac-ni-fields .fac-head { font: var(--type-caption); color: var(--caption); }
 .fac-ni-error { margin-top: var(--space-2); padding-inline: var(--space-5); font-size: var(--text-sm); color: var(--error-text); overflow-wrap: anywhere; }
+
+.fac-find { position: relative; display: flex; flex: 0 1 320px; min-width: 88px; }
+.fac-find > .ico { position: absolute; z-index: 1; left: var(--space-2-5); top: 50%; translate: 0 -50%; color: var(--muted); pointer-events: none; }
+.fac-find > .input { height: var(--control-md); padding-inline: var(--space-8) var(--space-7); }
+.fac-find .icon-btn { position: absolute; right: 2px; top: 50%; translate: 0 -50%; }
+@media (max-width: 640px) {
+  .fac-find { flex: 1 1 88px; }
+}

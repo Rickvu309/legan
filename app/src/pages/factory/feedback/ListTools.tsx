@@ -1,6 +1,7 @@
 import type { Ref } from 'react'
 import type { Project } from '../../../../../shared/index.ts'
-import { Button, IconButton, Input } from '../../../design-system/index.ts'
+import { Button, IconButton } from '../../../design-system/index.ts'
+import { SearchField } from '../kit/SearchField.tsx'
 
 export type ListProps = { project: Project; open: string | null }
 
@@ -9,7 +10,7 @@ type ListToolsProps = { search: string; onSearch: (text: string) => void; what: 
 export function ListTools({ search, onSearch, what, filtering, filter }: ListToolsProps) {
   return (
     <div className="fb-tools">
-      <Input type="search" className="fb-search" placeholder={`Search ${what}`} aria-label={`Search ${what}`} value={search} onChange={event => onSearch(event.target.value)} />
+      <SearchField label={`Search ${what}`} value={search} onChange={onSearch} />
       <IconButton ref={filter.ref} icon="filter" kind="secondary" label={filtering ? `Display and filters, ${filtering} on` : 'Display and filters'} pressed={filter.open || filtering > 0} aria-haspopup="dialog" aria-expanded={filter.open} onClick={filter.toggle} />
     </div>
   )
