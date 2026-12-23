@@ -237,6 +237,24 @@ test('sign-out ends the session at once and clears the cookie', async t => {
   assert.equal((await app.request('/api/notes', { headers })).status, 401)
 })
 
+test('a sign-out from a page of another person is refused, and the session goes on', async t => {
+  const { app, platform } = await setup(t)
+  const a = await testSignIn(app, platform)
+  const b = await testSignIn(app, platform)
+  const out = (headers: Record<string, string>) => app.request('/api/auth/sign-out', { method: 'POST', headers })
+  const open = async () => (await app.request('/api/auth/session', { headers: b.headers })).status
+  const refused = await out({ ...b.headers, 'x-legan-account': a.accountId })
+  assert.equal(refused.status, 409)
+  assert.equal(refused.headers.get('set-cookie'), null)
+  assert.equal(await errorCode(refused), 'another_account')
+  assert.equal(await open(), 200)
+  assert.equal((await out({ ...b.headers, 'x-legan-account': b.accountId })).status, 204)
+  assert.equal(await open(), 401)
+  const late = await out({ ...b.headers, 'x-legan-account': a.accountId })
+  assert.equal(late.status, 204)
+  assert.match(late.headers.get('set-cookie') ?? '', /^__Host-legan_session=;.*Max-Age=0/)
+})
+
 test('the sign-in link opens the address that asked for it, and never one that is not ours', async t => {
   const { app, platform } = await testApp([identity], { taskOrigin: TEST_TASK_ORIGIN })
   t.after(() => platform.close())
