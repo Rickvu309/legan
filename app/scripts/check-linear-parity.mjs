@@ -179,7 +179,7 @@ const parity = `(story => {
   out.info.look = LOOK.source
 
   const rail = [...document.querySelectorAll('.rail')].find(visible)
-  if (rail && !T.railWidth) out.frame.push('the task app\'s icon strip is on a ' + LOOK.source + ' page')
+  if (rail && !T.railWidth) out.frame.push('the icon strip of the task app is on a ' + LOOK.source + ' page')
   else if (rail) { const w = rail.getBoundingClientRect().width; out.info.rail = px(w); if (w < T.railWidth.min || w > T.railWidth.max) out.frame.push('rail width ' + px(w) + 'px, want ' + T.railWidth.min + '-' + T.railWidth.max) }
   for (const p of [...document.querySelectorAll('.panel')].filter(visible)) {
     const r = parseFloat(getComputedStyle(p).borderTopLeftRadius); out.info.panelRadius = r
