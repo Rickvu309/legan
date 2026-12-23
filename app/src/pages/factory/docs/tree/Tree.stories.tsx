@@ -45,7 +45,7 @@ export const AddRefused: Story = {
   play: async ({ canvasElement }) => {
     const tree = await treeIn(canvasElement)
     await userEvent.click(await tree.findByRole('button', { name: 'Add a feature' }))
-    await expect(await screen.findByText(/^Nothing was created\./)).toBeVisible()
+    await expect(await screen.findByText('Nothing was created')).toBeVisible()
     await expect(made()).toHaveLength(0)
     standIn.reachable = true
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
@@ -90,7 +90,7 @@ export const ArchiveParent: Story = {
     parent.focus()
     await userEvent.keyboard('{Shift>}{F10}{/Shift}')
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Archive' }))
-    await expect(await screen.findByText('REQ-7 archived, 2 moved up')).toBeVisible()
+    await expect(await screen.findByText('Archived, 2 moved up')).toBeVisible()
     await waitFor(() => expect(tree.queryByRole('treeitem', { name: 'Reminders' })).toBeNull())
     await expect(tree.getByRole('treeitem', { name: /^Turn reminders off/ })).toHaveAttribute('aria-level', '2')
     await userEvent.click(screen.getByRole('button', { name: 'Restore REQ-7' }))

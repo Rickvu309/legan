@@ -44,8 +44,8 @@ export async function addSpec(place: AddSpec): Promise<void> {
     await new Promise(resolve => setTimeout(resolve, DOUBLE_PRESS_MS))
   } catch (error) {
     refused.set(spot, input)
-    const why = error instanceof ApiError && !error.network && error.status < 500 ? error.message : 'Legan can’t be reached.'
-    toast(`Nothing was created. ${why}`, { tone: 'error', action: 'Try again', onAction: () => void addSpec(place), replaceKey: `add:${list}` })
+    const why = error instanceof ApiError && !error.network && error.status < 500 ? ` ${error.message}` : ''
+    toast(`Nothing was created${why && `.${why}`}`, { tone: 'error', action: 'Try again', onAction: () => void addSpec(place), replaceKey: `add:${list}` })
   } finally {
     working.delete(list)
   }

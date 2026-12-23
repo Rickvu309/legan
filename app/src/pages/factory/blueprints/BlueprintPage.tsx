@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import type { Blueprint } from '../../../../../shared/index.ts'
 import { Button, Callout, Icon, Menu, PropertyRow, PropertySection, SplitButton, toast, usePopover } from '../../../design-system/index.ts'
-import { navigate } from '../../../lib/router.ts'
+import { hrefTo, navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { DocPage } from '../docs/DocPage.tsx'
 import { History } from '../docs/History.tsx'
@@ -85,7 +85,7 @@ function Page({ blueprint: saved, asked, isNew }: { blueprint: Blueprint; asked:
         <PropertySection title="Work orders">
           {workOrders.map(o => {
             const latest = attempts.find(a => a.id === o.latestAttempt)?.state
-            return <PropertyRow key={o.id} icon={<StageMark stage={o.stage} latestAttempt={latest} />} label={stageOf(o.stage, latest).words} onClick={() => navigate(recordPath('workOrder', o.key))}>{o.title}</PropertyRow>
+            return <PropertyRow key={o.id} icon={<StageMark stage={o.stage} latestAttempt={latest} />} label={stageOf(o.stage, latest).words} href={hrefTo(recordPath('workOrder', o.key))}>{o.title}</PropertyRow>
           })}
         </PropertySection>
       )}

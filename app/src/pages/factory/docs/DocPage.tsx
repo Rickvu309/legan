@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import type { Block, Criterion } from '../../../../../shared/index.ts'
 import {
-  Button, Callout, Crumbs, IconButton, Menu, Panel, PropertyList, SidePane, copyWithToast, useHotkey, usePopover,
+  Button, Callout, Crumbs, IconButton, Menu, Panel, PropertyList, SidePane, ToolbarSelect, copyWithToast, useHotkey, usePopover,
 } from '../../../design-system/index.ts'
 import { pageLink } from '../../../lib/pageLink.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
+import { actions } from '../../../shell/actions.ts'
 import { AgentButton } from '../../../shell/AgentButton.tsx'
 import '../../issue/issue.css'
 import { CommentLayer } from '../comments/CommentLayer.tsx'
@@ -16,6 +17,10 @@ import { KINDS, recordPath } from '../kit/kinds.ts'
 import { RecordBody, Title } from '../kit/RecordPage.tsx'
 import { SaveNote, SaveProblem } from '../kit/SaveNote.tsx'
 import { editRecord, type Edits } from '../kit/useEdits.ts'
+import { useSuggestions } from '../suggest/index.ts'
+import { ReviewBar, ReviewOffer } from './changes/ReviewBar.tsx'
+import { ReviewText } from './changes/ReviewText.tsx'
+import { useReview } from './changes/useReview.ts'
 import type { DocKind } from './content.ts'
 import { FormatBar, type Bar } from './FormatBar.tsx'
 import { Relations, type RelationGroup } from './Relations.tsx'
@@ -49,6 +54,10 @@ type DocPageProps = {
   history: ReactNode
 }
 
+type Mode = 'edit' | 'review'
+
+const MODES = [{ value: 'review', label: 'Reviewing', icon: 'edit' }, { value: 'edit', label: 'Editing', icon: 'pencil' }]
+
 const NONE: Criterion[] = []
 
 export function DocPage({ kind, record, edits, isNew, placeholder, primary, note, callout, properties, more, menu = [], after, relations, history }: DocPageProps) {
@@ -61,6 +70,10 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary, note
   const [bar, setBar] = useState<Bar>(null)
   const [pane, setPane] = useState<PaneId | null>(null)
   const content = useMemo(() => ({ title: record.title, body: record.body, criteria: record.criteria ?? NONE }), [record.title, record.body, record.criteria])
+  const { changes } = useSuggestions(kind, id)
+  const review = useReview({ kind, id, recordKey: key, value: content, changes, edits })
+  const [mode, setMode] = useState<Mode>(() => changes.length ? 'review' : 'edit')
+  const reviewing = mode === 'review' && changes.length > 0
   const on = useMemo(() => ({ kind, id }), [kind, id])
   const comments = useDocComments(on, content)
   const [thread, setThread] = useState<string | null>(null)
@@ -109,7 +122,7 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary, note
         after={<IconButton ref={options.ref} icon="more" label={`${name} options`} pressed={options.open} onClick={options.toggle} />} />
     )} actions={<>
       <SaveNote edits={edits} />
-      {beside && !showsDetails && primary}
+      {room !== 'small' && !showsDetails && primary}
       <div className="doc-panes" role="group" aria-label="Beside the text">
         {paneButton('relations', 'docRelations', 'Relations')}
         {paneButton('comments', 'chat', comments.open ? `Comments, ${comments.open} open` : 'Comments', comments.open)}
@@ -127,13 +140,13 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary, note
           ...(menu.length ? [{ separator: true }, ...menu] : []),
         ]} />
       )}
-      <FormatBar bar={bar} />
+      <FormatBar bar={bar} end={changes.length > 0 && <ToolbarSelect shrink label="Mode" value={mode} options={MODES} onChange={value => setMode(value as Mode)} />} />
       <div ref={row} className="doc-row" data-room={room ?? undefined}>
         <div className="doc-main">
           <div className="doc-scroll">
             <div ref={column} className="doc-column">
-              <Title label={`${name} title`} value={record.title} selected={selectTitle} onChange={title => edits.edit({ title })} />
-              {!beside && (primary || note) && <div className="doc-next">{primary}{note && <p className="fac-note">{note}</p>}</div>}
+              {!reviewing && <Title label={`${name} title`} value={record.title} selected={selectTitle} onChange={title => edits.edit({ title })} />}
+              {!beside && ((room === 'small' && primary) || note) && <div className="doc-next">{room === 'small' && primary}{note && <p className="fac-note">{note}</p>}</div>}
               {!beside && <PropertyList className="iss-inline">{properties}</PropertyList>}
               <SaveProblem edits={edits} recordKey={key} />
               {record.archivedAt && (
@@ -144,12 +157,16 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary, note
               )}
               {!project && <Callout tone="pending" size="sm" icon="alert" title="This project was deleted"><p>{key} is kept, and you can still read, edit and copy it. Nothing new can start from it.</p></Callout>}
               {callout}
-              <RecordBody id={id} value={record.body} placeholder={placeholder} controls={setBar} onChange={body => edits.edit({ body })} />
-              {kind === 'requirement' && <Criteria value={record.criteria ?? NONE} onChange={criteria => edits.edit({ criteria } as never)} />}
+              {reviewing ? <ReviewText review={review} value={content} /> : <>
+                <RecordBody id={id} value={record.body} placeholder={placeholder} controls={setBar} onChange={body => edits.edit({ body })} />
+                {kind === 'requirement' && <Criteria value={record.criteria ?? NONE} onChange={criteria => edits.edit({ criteria } as never)} />}
+              </>}
               {after}
-              <CommentLayer on={on} project={record.project} content={content} column={column} comments={comments} active={thread} onActive={setThread} paneOpen={pane === 'comments'} />
+              <CommentLayer on={on} project={record.project} content={content} column={column} comments={comments} active={thread} onActive={setThread} paneOpen={pane === 'comments'} readOnly={reviewing}
+                onAsk={({ text }) => void actions.askLegan?.(undefined, { type: 'project', id: record.project, quote: { label: record.title, text } })} />
             </div>
           </div>
+          {mode === 'review' ? <ReviewBar review={review} /> : changes.length > 0 && <ReviewOffer count={changes.length} onReview={() => setMode('review')} />}
         </div>
         {showsDetails && (
           <aside className="doc-details" aria-label={`${name} details`}>

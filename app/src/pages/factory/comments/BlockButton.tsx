@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useState, type RefObject } from 'react'
 import { IconButton } from '../../../design-system/index.ts'
-import { boxOf, fieldOf, isBox } from './passage.ts'
+import { boxesOf, fieldOf, isBox } from './passage.ts'
 
 type BlockButtonProps = { column: () => HTMLElement | null; layer: RefObject<HTMLElement | null>; left: number; roomy: boolean; taken: (middle: number) => boolean; geometry: object; onStart: (id: string) => void }
 
@@ -40,7 +40,7 @@ export function BlockButton({ column, layer, left, roomy, taken, geometry, onSta
     const field = el && near ? fieldOf(el, near) : null
     const words = field?.querySelector('textarea')?.value ?? field?.textContent ?? ''
     if (!el || !base || !near || !field || !words.replace(/[\s\u200b]/g, '')) return setPlace(null)
-    const box = isBox(field) ? boxOf(el, near) : null
+    const box = isBox(field) && !field.querySelector('p.fac-crit-text') ? boxesOf(field)[0] : null
     const range = document.createRange()
     range.selectNodeContents(field)
     const line = box ?? range.getClientRects()[0] ?? field.getBoundingClientRect()

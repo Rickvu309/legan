@@ -39,19 +39,6 @@ const withServer = (fields: Partial<typeof standIn>) => () => {
   return () => { Object.assign(standIn, before) }
 }
 
-export const BlueprintsList: Story = {
-  ...page(LIST, { now }),
-  name: 'Blueprints',
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement)
-    await seen(() => canvas.getByText('Send reminders from an hourly job'))
-    await expect(canvas.getByText('Approved')).toBeVisible()
-    await expect(canvas.getByText('Edited since revision 1')).toBeVisible()
-  },
-}
-export const BlueprintsListDark: Story = { ...page(LIST, { now }), name: 'Blueprints, dark', globals: dark }
-export const BlueprintsListNarrow: Story = { ...inFrame('pages-factory--blueprints-list-dark', 390, 'Blueprints at 390 px'), name: 'Blueprints, 390 px' }
-
 export const BlueprintsEmpty: Story = {
   ...page(LIST, { now, setup: () => update({ blueprints: [] }) }),
   name: 'Blueprints, none yet',

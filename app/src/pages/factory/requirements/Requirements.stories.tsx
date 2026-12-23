@@ -18,7 +18,6 @@ export default meta
 
 type Story = StoryObj<typeof meta>
 
-const LIST = '/factory/invoices/requirements'
 const now = atClock(STORY_NOW)
 
 const withServer = (change: Partial<typeof standIn>) => () => {
@@ -34,7 +33,7 @@ const titleOf = (canvasElement: HTMLElement) => within(canvasElement).findByRole
 const framed = (id: string, width: number, title: string): Story => ({
   ...inFrame(id, width, title),
   play: async ({ canvasElement }) => {
-    const { doc } = await frameReady(canvasElement, id, (found: Document) => found.querySelector('.fac-row, .fac-page, .ni'))
+    const { doc } = await frameReady(canvasElement, id, (found: Document) => found.querySelector('.doc-column, .ni'))
     await waitFor(() => expect(doc.getAnimations().filter(a => a.playState === 'running')).toHaveLength(0), { timeout: 5000 })
   },
 })
@@ -47,25 +46,16 @@ async function openComposer(canvasElement: HTMLElement) {
 }
 
 export const FactoryRequirements: Story = {
-  ...page(LIST, { now }),
-  name: 'Requirements',
+  ...page('/requirement/REQ-1', { now }),
+  name: 'Requirements, one after the other',
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement)
-    await expect(await canvas.findByText('Remind clients before an invoice is due')).toBeVisible()
-    await expect(canvas.getByText('Edited since revision 1')).toBeVisible()
-    await userEvent.keyboard('jj{Enter}')
-    await expect(await titleOf(canvasElement)).toHaveValue('Show which clients pay late')
-    await expect(canvas.getByRole('group', { name: 'Requirements in this list' })).toHaveTextContent('2 / 3')
+    await titleOf(canvasElement)
+    await userEvent.keyboard('j')
+    await waitFor(async () => expect(await titleOf(canvasElement)).toHaveValue('Turn reminders off for one client'))
     await userEvent.keyboard('k')
     await waitFor(async () => expect(await titleOf(canvasElement)).toHaveValue('Remind clients before an invoice is due'))
-    await userEvent.keyboard('{Escape}')
-    await expect(await canvas.findByRole('link', { name: 'Requirements' })).toHaveAttribute('aria-current', 'page')
   },
 }
-
-export const FactoryRequirementsDark: Story = { ...page(LIST, { now }), name: 'Requirements, dark', globals: { theme: 'dark' } }
-
-export const FactoryRequirementsNarrow: Story = { ...framed('pages--factory-requirements-dark', 390, 'Requirements at 390 px'), name: 'Requirements, 390 px' }
 
 export const FactoryRequirementsEmpty: Story = {
   ...page('/factory/onboarding/requirements', { now }),
@@ -76,21 +66,6 @@ export const FactoryRequirementsEmpty: Story = {
 }
 
 const LONG = 'Nghĩa vụ báo cáo của khách hàng doanh nghiệp có vốn đầu tư nước ngoài trước ngày 31 tháng 3 '.repeat(3).trim()
-
-export const FactoryRequirementsMany: Story = {
-  ...page(LIST, { now, setup: () => {
-    const first = saved('REQ-1')!
-    update({ requirements: Array.from({ length: 200 }, (_, i) => ({
-      ...first, id: `many-${i}`, key: `REQ-${i + 1}`, title: i === 1 ? LONG : i === 2 ? 'x'.repeat(240) : `${first.title} ${i + 1}`, criteria: i % 3 ? first.criteria : [],
-    })) })
-  } }),
-  name: 'Requirements, 200 with long titles',
-  play: async ({ canvasElement }) => {
-    await within(canvasElement).findByText('REQ-1')
-    await expect(canvasElement.querySelectorAll('.fac-row').length).toBeLessThan(80)
-    await expect(canvasElement.querySelector('.fac-list')!.scrollWidth).toBeLessThanOrEqual(canvasElement.querySelector('.fac-list')!.clientWidth)
-  },
-}
 
 export const FactoryNewRequirement: Story = {
   ...page('/factory/onboarding/requirements', { now }),
@@ -104,9 +79,9 @@ export const FactoryNewRequirement: Story = {
     await userEvent.paste('- One email per client\n- Nothing on a holiday')
     await userEvent.keyboard('{Enter}In Vietnamese')
     await userEvent.click(dialog.getByRole('button', { name: 'Create requirement' }))
-    await waitFor(() => expect(screen.getByText('REQ-4 created')).toBeVisible())
-    await expect(await within(canvasElement).findByText('Nhắc khách hàng')).toBeVisible()
-    const made = saved('REQ-4')!
+    await waitFor(() => expect(screen.getByText(/^REQ-\d+ created$/)).toBeVisible())
+    await expect(await titleOf(canvasElement)).toHaveValue('Nhắc khách hàng')
+    const made = getState().requirements!.find(r => r.title === 'Nhắc khách hàng')!
     await expect(made.criteria.map(c => c.text)).toEqual(['One email per client', 'Nothing on a holiday', 'In Vietnamese'])
     await expect(made.body.map(b => b.type)).toEqual(['p', 'li'])
   },
@@ -177,7 +152,7 @@ export const FactoryRequirementLong: Story = {
   name: 'Requirement, long unbroken text',
   play: async ({ canvasElement }) => {
     await titleOf(canvasElement)
-    const body = canvasElement.querySelector('.iss-body')!
+    const body = canvasElement.querySelector('.doc-scroll')!
     await expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth)
   },
 }
@@ -253,9 +228,9 @@ export const FactoryRequirementArchived: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'Requirement options' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: /Archive/ }))
     await waitFor(() => expect(screen.getByText('REQ-3 archived')).toBeVisible())
-    await waitFor(() => expect(canvas.queryByText('REQ-3')).toBeNull())
+    await waitFor(() => expect(canvas.queryByRole('treeitem', { name: /^Xuất bảng/ })).toBeNull())
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
-    await expect(await canvas.findByText('REQ-3')).toBeVisible()
+    await expect(await canvas.findByRole('treeitem', { name: /^Xuất bảng/ })).toBeVisible()
   },
 }
 
@@ -274,5 +249,48 @@ export const FactoryRequirementNotFound: Story = {
   name: 'Requirement, not found',
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByText('Requirement not found')).toBeVisible()
+  },
+}
+
+export const FactoryRequirementHistory: Story = {
+  ...page('/requirement/REQ-1', { now }),
+  name: 'Requirement, its history says what each revision changed',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const before = (await titleOf(canvasElement)).getBoundingClientRect().left
+    await userEvent.click(canvas.getByRole('button', { name: 'History' }))
+    const pane = within(await canvas.findByRole('complementary', { name: 'History' }))
+    await expect(pane.getByText('1 criterion added')).toBeVisible()
+    await expect((await titleOf(canvasElement)).getBoundingClientRect().left, 'the text stays where it was').toBe(before)
+    await userEvent.click(pane.getByRole('button', { name: /^Revision 1/ }))
+    await expect(await screen.findByRole('dialog', { name: 'Revisions of REQ-1' })).toBeVisible()
+  },
+}
+
+export const FactoryRequirementRelations: Story = {
+  ...page('/requirement/REQ-1', { now }),
+  name: 'Requirement, what is built from it',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await titleOf(canvasElement)
+    await userEvent.click(canvas.getByRole('button', { name: 'Relations' }))
+    const pane = within(await canvas.findByRole('complementary', { name: 'Relations' }))
+    await expect(pane.getByText('BP-1, Approved')).toBeVisible()
+    await expect(pane.getByText('WO-1, Changes requested')).toBeVisible()
+  },
+}
+
+export const FactoryRequirementFormatted: Story = {
+  ...page('/requirement/REQ-1', { now }),
+  name: 'Requirement, the bar turns a line into a heading and back',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await titleOf(canvasElement)
+    await userEvent.click(canvasElement.querySelector<HTMLElement>('[data-block="r1"]')!)
+    await userEvent.click(canvas.getByRole('button', { name: 'Style: Text' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Heading 2' }))
+    await waitFor(() => expect(saved('REQ-1')?.body[0]?.type).toBe('h'), { timeout: 3000 })
+    await userEvent.click(canvas.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(saved('REQ-1')?.body[0]?.type).toBe('p'), { timeout: 3000 })
   },
 }

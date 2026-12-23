@@ -101,3 +101,14 @@
   .ws-vh-bar label { display: none; }
   .ws-vh-top { flex-wrap: wrap; }
 }
+[data-change][data-state] { position: relative; --changed: color-mix(in srgb, var(--accent) 12%, transparent); --changed-ink: var(--accent-text); --dropped: color-mix(in srgb, var(--heading) 4%, transparent); }
+[data-change][data-active] { --changed: color-mix(in srgb, var(--accent) 24%, transparent); --changed-ink: var(--heading); --dropped: color-mix(in srgb, var(--heading) 9%, transparent); }
+[data-change][data-state]:not([data-active]) { cursor: pointer; }
+[data-change][data-state]::after { content: ''; position: absolute; inset-block: 0; inset-inline-start: calc(-1 * var(--space-3)); width: 2px; border-radius: 1px; background: color-mix(in srgb, var(--accent) 40%, transparent); pointer-events: none; }
+[data-change][data-active]::after { background: var(--accent); }
+[data-change][data-state] :is(ins, del) { padding-block: 2px; border-radius: 3px; text-decoration: none; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+[data-change][data-state] ins { background: var(--changed); color: var(--changed-ink); }
+[data-change][data-state] del { background: var(--dropped); color: var(--caption); text-decoration: line-through; }
+[data-change][data-state] :is(ins, del) :is(b, a, code) { color: inherit; }
+[data-change]:is([data-state=added], [data-state=removed]) .ws-b > :is(ins, del), .ws-b[data-change]:is([data-state=added], [data-state=removed]) > :is(ins, del) { display: block; min-height: 1lh; margin-inline: calc(-1 * var(--space-1)); padding: 0 var(--space-1); }
+[data-change][data-state] del + ins { margin-inline-start: 2px; }

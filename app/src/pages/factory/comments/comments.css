@@ -1,9 +1,10 @@
-.cmt-layer { --cmt-tint: color-mix(in srgb, var(--pending) 22%, transparent); --cmt-line: color-mix(in srgb, var(--pending) 70%, transparent); position: absolute; inset: 0; z-index: 2; pointer-events: none; }
-.cmt-layer > :not(.cmt-box) { position: absolute; pointer-events: auto; }
+.cmt-layer { position: absolute; inset: 0; pointer-events: none; }
+.doc-column:has(> .cmt-layer) { isolation: isolate; }
+.cmt-layer :is(.cmt-tile, .cmt-start, .cmt-bar, .cmt-stand) { position: absolute; pointer-events: auto; }
 ::highlight(cmt) { background-color: color-mix(in srgb, var(--pending) 22%, transparent); text-decoration: underline 1.5px color-mix(in srgb, var(--pending) 70%, transparent); }
-::highlight(cmt-active) { background-color: color-mix(in srgb, var(--pending) 42%, transparent); text-decoration: underline 2px var(--pending); }
-.cmt-box { position: absolute; border-radius: var(--r-xs); background: color-mix(in srgb, var(--pending) 16%, transparent); box-shadow: inset 0 -1.5px 0 var(--cmt-line); }
-.cmt-box[data-active] { background: color-mix(in srgb, var(--pending) 30%, transparent); box-shadow: inset 0 -2px 0 var(--pending); }
+::highlight(cmt-active) { background-color: color-mix(in srgb, var(--pending) 38%, transparent); text-decoration: underline 2px var(--pending); }
+.cmt-box { position: absolute; z-index: -1; border-radius: var(--r-xs); background: color-mix(in srgb, var(--pending) 22%, transparent); box-shadow: inset 0 -1.5px 0 color-mix(in srgb, var(--pending) 70%, transparent); }
+.cmt-box[data-active] { background: color-mix(in srgb, var(--pending) 38%, transparent); box-shadow: inset 0 -2px 0 var(--pending); }
 
 .btn.cmt-tile { min-width: var(--control-sm); padding: 0 var(--space-1-5); border-radius: var(--r-md); background: var(--pressed); font-size: var(--text-2xs); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; color: var(--muted); }
 .btn.cmt-tile:hover { background: var(--current); color: var(--heading); }
@@ -13,15 +14,17 @@
 .cmt-start::before { content: ""; position: absolute; inset: -6px 0 -6px -40px; z-index: -1; }
 @media (hover: none) { .cmt-tile::after { content: ""; position: absolute; inset: -8px -4px; } .cmt-start::before { inset: -8px -4px; } }
 
-.cmt-bar { z-index: 3; display: flex; gap: var(--space-0-5); padding: var(--space-1); border-radius: var(--r-item); background: var(--raised); box-shadow: var(--shadow-menu); white-space: nowrap; }
+.cmt-tile, .cmt-start { z-index: 2; }
+.cmt-bar { z-index: 5; display: flex; gap: var(--space-0-5); padding: var(--space-1); border-radius: var(--r-item); background: var(--raised); box-shadow: var(--shadow-menu); white-space: nowrap; }
 
-.cmt-stand { z-index: 1; scroll-margin: var(--space-4); }
-.cmt-stand[data-active], .cmt-stand.is-drop { z-index: 2; }
+.cmt-stand { z-index: 3; scroll-margin: var(--space-4); }
+.cmt-stand[data-active], .cmt-stand.is-drop { z-index: 4; }
 .cmt-stand.is-drop { display: grid; gap: var(--space-2); }
 .cmt-card { display: grid; min-width: 0; padding: var(--space-2) var(--space-3) var(--space-3); border: 1px solid transparent; border-radius: var(--r-card); background: var(--raised); box-shadow: 0 0 0 1px var(--separator), var(--shadow-control); scroll-margin: var(--space-4); overflow-wrap: anywhere; }
 .cmt-card[data-folded] { cursor: default; }
 .cmt-card[data-folded]:hover { box-shadow: 0 0 0 1px var(--field), var(--shadow-control); }
-.cmt-card[data-active] { box-shadow: 0 0 0 1px var(--pending), var(--shadow-bar); }
+.cmt-card[data-active] { box-shadow: 0 0 0 1px var(--field), var(--shadow-float); }
+.cmt-list .cmt-card[data-active] { box-shadow: 0 0 0 1.5px var(--pending); }
 .cmt-stand .cmt-card[data-active] { max-height: min(70vh, 520px); overflow-y: auto; overscroll-behavior: contain; }
 [data-focus=key] .cmt-card:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .cmt-card:focus { outline: none; }
@@ -34,7 +37,9 @@
 .cmt-card .composer.reply .composer-card { padding: var(--space-1-5) var(--space-1-5) var(--space-1-5) var(--space-3); border-radius: var(--r-item); box-shadow: inset 0 0 0 1px var(--field); }
 .cmt-card .composer.reply .composer-card:focus-within { box-shadow: inset 0 0 0 1px var(--accent-text); }
 .cmt-card .composer.reply .composer-input, .cmt-list-foot .composer.reply .composer-input { font-size: var(--text-md); }
-.cmt-draft { padding: var(--space-2); }
+.cmt-card.cmt-draft { padding: var(--space-1); }
+.cmt-card.cmt-draft:focus-within { box-shadow: 0 0 0 1px var(--accent-text), var(--shadow-float); }
+.cmt-draft .composer.reply .composer-card, .cmt-draft .composer.reply .composer-card:focus-within { box-shadow: none; }
 
 .cmt-list { flex: 1 0 auto; display: flex; flex-direction: column; min-width: 0; }
 .cmt-list-head { position: sticky; top: 0; z-index: 2; padding: var(--space-2) var(--space-3); background: var(--panel); }

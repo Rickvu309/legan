@@ -8,11 +8,34 @@ export const fieldOf = (column: HTMLElement, id: string): HTMLElement | null =>
 
 export const isBox = (el: HTMLElement) => !!el.dataset['criterion'] || el.matches('.ed-node, .wx-code')
 
-export function boxOf(column: HTMLElement, id: string): DOMRect | null {
-  const el = fieldOf(column, id)
-  if (!el) return null
-  const within = el.dataset['criterion'] ? el.querySelector('textarea, p') : el.closest('.ed-code')
-  return (within ?? el).getBoundingClientRect()
+const TYPE = ['font', 'letterSpacing', 'fontFeatureSettings', 'fontVariationSettings', 'textIndent', 'textTransform', 'tabSize', 'padding', 'overflowWrap', 'wordBreak'] as const
+const written = new Map<string, DOMRect[]>()
+const KEPT = 400
+
+function linesIn(field: HTMLTextAreaElement): DOMRect[] {
+  const style = getComputedStyle(field), from = field.getBoundingClientRect()
+  const key = [field.clientWidth, style.font, style.letterSpacing, field.value].join('|')
+  let lines = written.get(key)
+  if (!lines) {
+    const twin = document.createElement('div')
+    for (const name of TYPE) twin.style[name] = style[name]
+    Object.assign(twin.style, { position: 'fixed', top: '0', left: '0', boxSizing: 'border-box', width: `${field.clientWidth}px`, whiteSpace: 'pre-wrap', visibility: 'hidden' })
+    twin.textContent = field.value
+    document.body.append(twin)
+    const range = document.createRange()
+    range.selectNodeContents(twin)
+    lines = [...range.getClientRects()].filter(rect => rect.width > 0)
+    twin.remove()
+    if (written.size >= KEPT) written.clear()
+    if (document.fonts.status === 'loaded') written.set(key, lines)
+  }
+  return lines.map(({ x, y, width, height }) => new DOMRect(from.x + x, from.y + y, width, height))
+}
+
+export function boxesOf(el: HTMLElement): DOMRect[] {
+  const field = el.dataset['criterion'] ? el.querySelector('textarea') : null
+  const lines = field ? linesIn(field) : []
+  return lines.length ? lines : [(field ?? el.closest('.ed-code') ?? el).getBoundingClientRect()]
 }
 
 function pointAt(el: HTMLElement, offset: number): [Node, number] {
@@ -44,14 +67,14 @@ export function passageOf(column: HTMLElement, at: readonly Span[]): Passage {
   for (const { block, start, end } of at) {
     const el = fieldOf(column, block)
     if (!el) continue
-    if (isBox(el)) {
-      const box = boxOf(column, block)
-      if (box) boxes.push(box)
+    const words = el.querySelector<HTMLElement>('p.fac-crit-text')
+    if (isBox(el) && !words) {
+      boxes.push(...boxesOf(el))
       continue
     }
     const range = document.createRange()
-    range.setStart(...pointAt(el, start))
-    range.setEnd(...pointAt(el, end))
+    range.setStart(...pointAt(words ?? el, start))
+    range.setEnd(...pointAt(words ?? el, end))
     ranges.push(range)
   }
   return { ranges, boxes }

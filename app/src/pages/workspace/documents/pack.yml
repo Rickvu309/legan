@@ -7,6 +7,7 @@ public:
   stories: [storySetups.ts]
 door:
   index.ts:
+    ChangedText.tsx: [ChangedText]
     Doc.tsx: [DocPage]
     DocumentSurface.tsx: [DocumentSurface]
     DocumentPins.tsx: [DocumentPinPicker]
@@ -32,4 +33,4 @@ dependencies:
   - app/src/lib/remote
   - app/src/shell
   - app/src/pages/workspace/kit
-max_public_names: 38
+max_public_names: 39

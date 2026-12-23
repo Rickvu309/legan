@@ -10,7 +10,7 @@ export function archiveSpec(kind: DocKind, { id, key, project }: Spec, { open, n
   save(new Date().toISOString())
   const to = next ? recordPath(kind, next) : listPath(kind, project)
   if (open) navigate(to)
-  toast(inside ? `${key} archived, ${inside} moved up` : `${key} archived`, {
+  toast(inside ? `Archived, ${inside} moved up` : `${key} archived`, {
     action: `Restore ${key}`,
     onAction: () => {
       save(null)
