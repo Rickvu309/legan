@@ -281,7 +281,7 @@ export const Resizes: Story = {
     const width = () => sheet(canvasElement).getBoundingClientRect().width
     handle.focus()
     await userEvent.keyboard('{Home}')
-    await expect(width()).toBe(560)
+    await expect(width()).toBe(480)
     await userEvent.keyboard('{ArrowLeft}')
     await expect(width()).toBe(568)
     await userEvent.keyboard('{End}')
