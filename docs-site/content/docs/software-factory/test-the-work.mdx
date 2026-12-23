@@ -60,7 +60,15 @@ A result keeps the text that was tested. If the test case was edited since, the 
 
 When you record a failure, select **Save and create a fix**. Legan drafts a work order with the steps, your reason and the names of the evidence files. On a failure you already saved, select **Create work order**, or **Link existing** if somebody is on it.
 
-The fix is an ordinary work order. It needs an approved blueprint and a repository before you can mark it ready. Then you build, review and deliver it like any other.
+The fix is built from the blueprint of the requirement that the test case checks:
+
+| Approved blueprints for that requirement | What Legan does |
+| --- | --- |
+| One | It takes that one |
+| More than one | The work order offers those. Select **Pick an approved blueprint** |
+| None | The work order says **Approve a blueprint for REQ-1** and links to the requirement |
+
+If the test case has no requirement, pick the blueprint yourself. From there, the fix is an ordinary work order. You mark it ready, build, review and deliver it like any other.
 
 ## Test it again
 

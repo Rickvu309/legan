@@ -39,24 +39,29 @@ If only part of a message matters, select those words and then **Quote this part
 
 ## Read a theme
 
-**Themes** shows how many quotes each theme has. Open one to read them, describe the problem, and set its priority and assignee.
+**Themes** shows how many quotes each theme has, and how far the work on it is. Open one to read them, describe the problem, and set its priority and assignee.
 
 Feedback in a theme follows it. When the theme is **Planned** or **Done**, so is all the feedback in it.
 
 ## Turn it into work
 
-A theme can start a requirement or a work order. You give it a title, and Legan puts your description and the customers' quotes in its text. The theme stays linked to it and becomes **Planned**.
+Open the theme and select **Write a requirement**. The title is filled in, and Legan puts your description and the customers' quotes in the text. The theme becomes **Planned** and stays linked to the requirement.
 
-| Start with | When |
+After that, the theme leads to the next thing to do. The line beside the button says how far the work is.
+
+| What exists | The button opens |
 | --- | --- |
-| A requirement | People ask for something new. Say what it should do, then plan it in a blueprint |
-| A work order | An approved blueprint already covers it, such as a bug in something you built |
+| A requirement | The requirement, so you can plan it in a blueprint |
+| A blueprint | The blueprint, to approve it or to cut it into work orders |
+| Work orders | The one that needs you most |
 
-A new work order is a draft. It needs an approved blueprint, a criterion and a repository before you can mark it ready. You can also link a requirement or a work order you already have. The work order then shows the quotes to whoever opens it.
+If an approved blueprint already covers the problem, such as a bug in something you built, you can skip the requirement. Open the theme's **⋯** menu and select **New work order…**. It starts as a draft, and you pick the blueprint there.
+
+To use a requirement or a work order you already have, select **Add work**, then **Link a requirement** or **Link a work order**. The work shows the quotes to whoever opens it.
 
 ## Close it
 
-Delivering the work doesn't close the theme. When customers have the change, set the theme's status to **Done**. If more feedback comes in after that, the theme says how many quotes are new and offers **Reopen theme**.
+Delivering the work doesn't close the theme. When everything is delivered, the theme offers **Mark as done**. Delivered means that the pull request is open, so wait until customers have the change. If more feedback comes in after that, the theme says how many quotes are new and offers **Reopen theme**.
 
 Legan doesn't write to the customers. That stays with you.
 

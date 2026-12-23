@@ -10,10 +10,10 @@ A work order is one piece of a blueprint that an agent can build and you can che
 
 <Steps>
 <Step title="Start from the blueprint">
-Open the approved blueprint and select **New work order**. You can also start from **Work orders** in the sidebar, or press <Kbd>N</Kbd> then <Kbd>W</Kbd>. Then choose the blueprint yourself, now or later.
+Open the approved blueprint and select **New work order**. If it has open work orders already, **New work order** is in its **⋯** menu. You can also start from **Work orders** in the sidebar, or press <Kbd>N</Kbd> then <Kbd>W</Kbd>. Then choose the blueprint yourself, now or later.
 </Step>
 <Step title="Say what to build">
-Give it a title and write what the agent should build.
+Write what the agent should build. The blueprint's title is filled in. Change it to name this piece only.
 </Step>
 <Step title="Keep the criteria it covers">
 The criteria of the blueprint's requirements are filled in, each marked with its requirement. Remove the ones this work order won't cover, and add your own.
@@ -38,7 +38,11 @@ Use **Out of scope** to say what the agent should leave alone. It's the simplest
 
 ## Mark it ready
 
-Select **Mark ready** when the text is finished. Nothing is built until you select **Build**. The work order needs an approved blueprint, text, at least one criterion and a repository first. To go on writing, open the **⋯** menu and select **Move back to draft**.
+Select **Mark ready** when the text is finished. Nothing is built until you select **Build**.
+
+A work order needs an approved blueprint, text, at least one criterion and a repository first. Until it has them, **Before it's ready** lists everything that is missing. Select a line to fill it in: it opens the choices, or puts the cursor in the right place.
+
+To go on writing after you marked it ready, open the **⋯** menu and select **Move back to draft**.
 
 ## Plan the work
 
@@ -48,11 +52,11 @@ Select **Mark ready** when the text is finished. Nothing is built until you sele
 
 | View | Use it to |
 | --- | --- |
-| **Table** | Compare many, change a value in its row, or tick several and change them together |
+| **Table** | Compare many, change a value in its row, or tick several and change them together. <Kbd>X</Kbd> ticks the row you are on |
 | **Board** | Drag a card to another phase, or to another person or priority when you group by those |
 | **Roadmap** | See the phases on a calendar. Work orders without a dated phase wait under **Not on the timeline** |
 
-**Display and filters** sets the grouping, the order, the columns and the filters. To keep a set of them, select **Saved views**, then **Save view…**.
+**Display and filters** (<Kbd>F</Kbd>) sets the grouping, the order, the columns and the filters. <Kbd>/</Kbd> goes to the search. To keep a set of them, select **Saved views**, then **Save view…**.
 
 The stage follows what happened to the work, so you can't drag a card to any stage you like. On a board grouped by stage, you can mark a draft ready, move it back, cancel it or reopen it. A build, a review and a delivery move the card by themselves.
 
