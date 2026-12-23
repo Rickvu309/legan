@@ -46,7 +46,7 @@ export function ThemeRecord({ theme: saved }: { theme: ThemeRow }) {
             <ul className="fb-quotes">
               {said.map(item => (
                 <li key={item.id} className="fb-quote-row">
-                  <a className="fb-quote-link" href={hrefTo(recordPath('feedback', item.key))} aria-label={`${item.key}, ${item.title}`}><Quote item={item} /></a>
+                  <a className="fb-quote-link" href={hrefTo(recordPath('feedback', item.key))}><Quote item={item} /></a>
                   <IconButton size="sm" icon="close" label={`Take ${item.key} out of this theme`} onClick={() => takeOut([item])} />
                 </li>
               ))}
