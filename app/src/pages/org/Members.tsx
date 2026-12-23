@@ -385,7 +385,7 @@ function Invite({ close, teamId }: { close: () => void; teamId?: string | undefi
         <label className="olabel" htmlFor="invite-email">Email</label>
         <div className="oemail" style={error ? { boxShadow: 'inset 0 0 0 2px var(--error)' } : undefined}>
           {chips.map(c => (
-            <Chip key={c} style={{ height: 22 }}><span title={c}>{c}</span><button aria-label={`Remove ${c}`} onClick={() => setChips(chips.filter(x => x !== c))}><Icon name="close" size={10} /></button></Chip>
+            <Chip key={c} style={{ height: 22 }}><span title={c}>{c}</span><IconButton size="xs" aria-label={`Remove ${c}`} onClick={() => setChips(chips.filter(x => x !== c))}><Icon name="close" size={10} /></IconButton></Chip>
           ))}
           <Input bare id="invite-email" ref={focus} value={text} onChange={e => { setText(e.target.value); setError('') }} onKeyDown={onKey} onBlur={() => { if (text.trim()) commit() }}
             placeholder={chips.length ? '' : 'name@company.com'} aria-label="Email addresses" aria-invalid={!!error} aria-describedby={error ? 'invite-error' : undefined} style={{ paddingLeft: 'var(--space-1-5)' }} />

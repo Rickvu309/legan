@@ -69,8 +69,7 @@
 .ws-linkblock a { display: flex; gap: 8px; align-items: center; flex: 1; min-width: 0; }
 .ws-linkblock a span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ws-linkblock .wx-id { color: var(--muted); }
-.ws-linkblock button { color: var(--caption); border-radius: var(--r-md); width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; }
-.ws-linkblock button:hover { background: var(--hover-control); }
+.ws-linkblock .icon-btn { width: 22px; height: 22px; }
 
 .ws-editor-tail { height: 14px; cursor: text; }
 .ed-link form { display: flex; align-items: center; gap: 4px; height: 40px; padding: 0 6px 0 12px; }

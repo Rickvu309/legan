@@ -691,7 +691,7 @@ function FileChip({ f, onRemove }: { f: ChipFile; onRemove?: ((key: string) => v
     <span className={'ni-file' + (file?.state === 'failed' ? ' failed' : '')}>
       {file?.state === 'uploading' ? <ProgressRing size="sm" value={file.progress} label="" /> : <Icon name="attach" />}{n}
       {file?.state === 'failed' && <span className="ni-file-error">{file.error}</span>}
-      {onRemove && <button aria-label={'Remove ' + n} onClick={() => onRemove(file?.key ?? n)}><Icon name="close" /></button>}
+      {onRemove && <IconButton size="xs" icon="close" aria-label={'Remove ' + n} onClick={() => onRemove(file?.key ?? n)} />}
     </span>
   )
 }
