@@ -11,8 +11,10 @@ import { createSaver, stillChecking } from './documents.ts'
 import type { SaveEvent, Saver } from './documents.ts'
 import type { Keeper } from './kept.ts'
 import type { Unsaved, createLeave } from './leave.ts'
+import type { Handover } from './takeover.ts'
+import type { DraftStore } from './drafts.ts'
 import { clearSnapshots, lastSeq, snapshotCache } from './cache.ts'
-import { browserStorage, flushDrafts, forgetDrafts, keepDrafts, storedDrafts } from './drafts.ts'
+import { browserStorage, flushDrafts, keepDrafts, LEFT_MARK, storedDrafts } from './drafts.ts'
 import { createLive, liveSource, useLive } from './live.ts'
 import type { LiveSession } from './liveView.ts'
 import { createSaveState, currentSaveState, showSaveState } from './saveState.ts'
@@ -66,6 +68,7 @@ interface StartOptions {
   onSignOutFailed?: () => void
   indexedDB?: IDBFactory | null | undefined
   storage?: PageStorage | null
+  handover?: Promise<Handover> | null
   pause?: (ms: number) => Promise<unknown>
 }
 
@@ -73,6 +76,14 @@ let client: Client | null = null
 let saver: Saver | null = null
 const KEPT_PREFIX = 'legan.drafts.changes.'
 const KEPT_WITHIN_MS = 2000
+const TAKE_OVER_WITHIN_MS = 1500
+const LOGOUT = '/logout'
+const leavePart = () => import('./leave.ts')
+
+function openHandover(): Promise<Handover> | null {
+  const other = globalThis.document?.querySelector?.<HTMLMetaElement>('meta[name="legan-other-address"]')?.content
+  return other ? import('./takeover.ts').then(m => m.handover(m.openKept(other).ask)) : null
+}
 const hasKept = (storage: PageStorage | null, account: string) => Array.from({ length: storage?.length ?? 0 }, (_, i) => storage!.key(i)).some(key => key?.startsWith(`${KEPT_PREFIX}${account}.`))
 const saveListeners = new Set<(event: SaveEvent) => void>()
 const RESTORE_AFTER_MS = 1000
@@ -153,6 +164,7 @@ export async function startRemote({
   onSignOutFailed = () => {},
   indexedDB = globalThis.indexedDB,
   storage = browserStorage(),
+  handover = openHandover(),
   pause = ms => new Promise(resolve => setTimeout(resolve, ms)),
 }: StartOptions = {}): Promise<StartAnswer> {
   pageAccount = null
@@ -160,10 +172,9 @@ export async function startRemote({
   heardSignedOut = null
   fetch = naming(fetch)
   EventSource = namingStream(EventSource)
-  const forget = () => {
-    forgetDrafts(storage)
-    return clearSnapshots(indexedDB).catch(() => {})
-  }
+  let opened: Handover | null = null
+  handover?.then(there => { opened = there }, () => {})
+  const clear = (drafts: (part: typeof import('./leave.ts')) => unknown) => Promise.all([leavePart().then(drafts), clearSnapshots(indexedDB)]).catch(() => {})
   const askSession = () => fetch(`${base}/auth/session`, { credentials: 'same-origin', cache: 'no-store' })
   const asked = askSession()
   const askSnapshot = (seq: number) => fetch(`${base}/sync/snapshot`, seq > 0 ? { credentials: 'same-origin', headers: { 'if-none-match': `W/"${seq}"` } } : { credentials: 'same-origin' })
@@ -182,7 +193,7 @@ export async function startRemote({
   }
   if (!res) return { state: 'unavailable', status: 0 }
   if (res.status === 401) {
-    void forget()
+    await clear(m => m.sweepDrafts(storage))
     leave(loginAddress(here()))
     return { state: 'signed-out' }
   }
@@ -190,6 +201,7 @@ export async function startRemote({
   const answer = (await res.json()) as SessionAnswer
   const { account } = answer
   pageAccount = account.id
+  storage?.removeItem(LEFT_MARK + account.id)
   if (!answer.workspace) {
     leave(loginAddress(here()))
     return { state: 'signed-out' }
@@ -205,7 +217,13 @@ export async function startRemote({
   const start = freshState(info)
   workspace = { ...start.workspace, name: answer.workspace.name, slug: answer.workspace.slug }
   update({ ...start, workspace, session: { ...session, signedIn: true, newAccount: false } })
-  keepDrafts({ store: { getState, update: drafts => update(drafts as Patch), subscribe }, storage, account: account.id })
+  const drafts: DraftStore = { getState, update: next => update(next as Patch), subscribe }
+  let running = false
+  const askThere = (ask: (there: Handover) => Promise<unknown>) => handover && Promise.race([handover.then(ask).catch(() => {}), pause(TAKE_OVER_WITHIN_MS)])
+  const bring = () => askThere(there => there.bring({ account: account.id, storage: storage!, running: () => (running ? drafts : null) }))
+  if (handover && storage) await bring()
+  running = true
+  keepDrafts({ store: drafts, storage, account: account.id })
   subscribe(() => {
     const shown = getState().workspace
     if (!shown || (shown.name === workspace!.name && shown.slug === workspace!.slug && shown.color !== OLD_DEFAULT_COLOR)) return
@@ -258,13 +276,14 @@ export async function startRemote({
     log: (event, fields) => console.warn(event, fields),
   })
   let leaving = false
-  const goToLogin = () => {
+  const goTo = (path: string) => {
     if (heardSignedOut) return heardSignedOut()
     if (leaving) return
     leaving = true
     started.stop()
-    leave(LOGIN)
+    leave(path)
   }
+  const goToLogin = () => goTo(LOGIN)
   started.onStatus(status => status === 'signed-out' && goToLogin())
 
   let wiped = false
@@ -273,16 +292,16 @@ export async function startRemote({
     wiped = true
     started.stop()
     saver?.stop()
-    await forget()
+    await Promise.all([clear(m => m.forgetDrafts(storage, account.id)), askThere(there => there.forget(account.id, storage))])
     heardSignedOut = null
-    goToLogin()
+    goTo(LOGOUT)
   }
   let leaver: Promise<Leaver> | null = null
-  const toLeave = () => (leaver ??= import('./leave.ts').then(m => m.createLeave({
+  const toLeave = () => (leaver ??= leavePart().then(m => m.createLeave({
     flush: () => {
       for (const item of sent) if (item.stuck) sent.delete(item)
       restoreEdits()
-      return Promise.all([keep(), started.whenChecked()]).then(() => pause(0)).then(() => {
+      return Promise.all([keep(), started.whenChecked(), bring()]).then(() => pause(0)).then(() => {
         keeper?.save()
         void saver?.flushAll()
       })
@@ -291,7 +310,7 @@ export async function startRemote({
       flushDrafts()
       const state = getState()
       const typed = { ...storedDrafts(storage, account.id), ...state.composerDrafts }
-      return m.unsavedIn({ ...state, composerDrafts: typed }, started, saver, !!keeper?.elsewhere(), [...sent, ...(saver?.leftIds() ?? []).map(id => ({ collection: 'documents', id, stuck: true }))])
+      return m.unsavedIn({ ...state, composerDrafts: typed }, started, saver, !!keeper?.elsewhere(), [...sent, ...(opened?.left() ?? []), ...(saver?.leftIds() ?? []).map(id => ({ collection: 'documents', id, stuck: true }))])
     },
     online: () => currentSaveState().online,
     watch: fn => {
@@ -358,6 +377,7 @@ export async function startRemote({
   const drawn = () => {
     void keep()
     void toLeave().catch(() => { leaver = null })
+    void leavePart().then(m => m.sweepDrafts(storage, account.id)).catch(() => {})
     restoreLater()
   }
   if (globalThis.document?.readyState === 'complete') drawn()

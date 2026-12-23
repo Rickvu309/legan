@@ -73,9 +73,9 @@ const textOf = (input: SaveInput): Data => ('slides' in input ? { slides: input.
 const intentOf = ({ requestId, baseRev, newVersion, ...content }: SaveInput): Content => content
 const UNHELD = ['kept', 'replay']
 export const KEEPALIVE_BYTES = 60_000
-const LEFT_PREFIX = 'legan.drafts.documents.'
-const ASIDE = '\n'
-const MOST_ASIDE = 10
+export const LEFT_PREFIX = 'legan.drafts.documents.'
+export const ASIDE = '\n'
+export const MOST_ASIDE = 10
 
 function leftBehind(storage: KeptStorage | null, account: string | null) {
   const key = LEFT_PREFIX + account

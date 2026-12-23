@@ -5072,6 +5072,19 @@ test('when the first status listener stops the client on signed-out, the next li
   assert.deepEqual(heard, ['signed-out', 'stopped'])
 })
 
+test('a change refused because of the address it came from stays and is sent again, and any other refusal drops it', async () => {
+  for (const [code, kept] of [['origin_refused', true], ['forbidden', false]] as const) {
+    await swallowed(async () => {
+      const { server, tab, script, edit } = await unreadTab()
+      script.fn = ({ n }) => (n === 1 ? { status: 403, ok: false, json: async () => ({ error: { code } }) } : null)
+      edit('e', { title: 'Other 2' })
+      await waitFor(() => tab.client.pendingCount() === 0)
+      assert.equal(server.records.get('documents/e').data.title === 'Other 2', kept, code)
+      tab.client.stop()
+    })
+  }
+})
+
 test('a status listener that throws when a post fails before its status arrives does not leave the client unable to send', async () => {
   await swallowed(async () => {
     const { server, tab, script, edit } = await unreadTab()

@@ -54,7 +54,7 @@ export type KeptOptions = {
 export type Keeper = ReturnType<typeof keepChanges>
 
 export const KEPT_PREFIX = 'legan.drafts.changes.'
-const FORMAT = 1
+export const FORMAT = 1
 export const OLD_MS = 7 * 24 * 60 * 60 * 1000
 const REFITS = 20
 const HISTORY = 5
@@ -113,7 +113,7 @@ function renamed(kept: Kept, from: string, to: string): Kept {
   return { ...kept, record: kept.record === from ? to : kept.record, data }
 }
 
-function isKept(value: unknown): value is Kept {
+export function isKept(value: unknown): value is Kept {
   return isData(value) && typeof value['id'] === 'string' && typeof value['record'] === 'string' && typeof value['collection'] === 'string' && Number.isSafeInteger(value['turn']) && typeof value['at'] === 'number' && (value['op'] === 'put' || value['op'] === 'patch') && isData(value['data']) && isData(value['from'])
 }
 

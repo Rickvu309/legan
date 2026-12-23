@@ -6,6 +6,7 @@ import { available } from '../../lib/available.ts'
 import { stamped, whenText } from '../../lib/when.ts'
 import { parseCsv, guessAll, mapRows, importedIssues, needsOwner } from './importRows.ts'
 import { navigate } from '../../lib/router.ts'
+import { shownHost } from '../../lib/mode.ts'
 import { Select, SettingsSection, SettingsCard, SettingsRow, PrefixInput, Button, Icon, EmptyState, Dialog, openDialog, toast } from '../../design-system/index.ts'
 import { Page, Bar, MetaGap, download, csvCell, nameOf, logAudit, me } from './kit.tsx'
 
@@ -144,7 +145,7 @@ function WorkspaceImport({ close }: { close: () => void }) {
       footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" onClick={go}>Send request</Button></>}>
       <div className="dialog-body" style={{ paddingTop: 0 }}>
         <div className="fl">Workspace URL</div>
-        <PrefixInput prefix="legan.app/" autoFocus value={url} aria-label="Workspace URL" error={!!err}
+        <PrefixInput prefix={`${shownHost()}/`} autoFocus value={url} aria-label="Workspace URL" error={!!err}
           onChange={v => { setUrl(v); setErr('') }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); go() } }} spellCheck={false} />
         {err ? <div className="s-err" style={{ padding: '8px 0 0' }}>{err}</div> : <div className="help">An admin of that workspace approves the move. Imported items stay private until shared.</div>}
       </div>
