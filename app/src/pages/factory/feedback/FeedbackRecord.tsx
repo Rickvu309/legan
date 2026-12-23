@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { IssueFile } from '../../../../../shared/index.ts'
-import { ActivityItem, Avatar, Button, IconButton, Input, PropertyList, Tooltip } from '../../../design-system/index.ts'
+import { ActionMenu, ActivityItem, Avatar, Button, IconButton, Input, PropertyList, Tooltip } from '../../../design-system/index.ts'
 import { FileRow, openFilePreview } from '../../../lib/files/FileView.tsx'
 import { ACCEPT } from '../../../lib/files/files.ts'
 import { useTime } from '../../../lib/presentation.ts'
@@ -16,7 +16,7 @@ import { PlaceTag, TypeTag } from './marks.tsx'
 import { labelItems, sourceItems, statusItems, themeItems, typeItems } from './menus.tsx'
 import { PLACE, type Item, type ThemeRow } from './model.ts'
 import { whoOf } from './Quote.tsx'
-import { ArchivedNote, ConnectedWork, FactRow, Labels, PickRow } from './SheetParts.tsx'
+import { AddWork, ArchivedNote, ConnectedWork, FactRow, Labels, PickRow, ThemeWork } from './SheetParts.tsx'
 import { markedLines, oneLine, pickedQuote, wordsOf } from './words.ts'
 
 type Props = { item: Item; themes: readonly ThemeRow[]; sources: readonly string[]; onTheme: (anchor: HTMLElement) => void; onDismiss: () => void }
@@ -42,11 +42,14 @@ export function FeedbackRecord({ item: saved, themes, sources, onTheme, onDismis
         )}
         <Words item={item} />
         {of && (
-          <Section title="Theme">
+          <Section title="Theme" action={<ActionMenu label="Theme options" width={320} search placeholder="Find or name a theme…" items={themeItems({ project: item.project, themes, items: () => [item] })('')} />}>
             <div className="fac-refs"><RefRow kind="theme" record={of} end={PLACE[of.status].words} /></div>
+            <ThemeWork theme={of} />
           </Section>
         )}
-        <Files item={item} />
+        <Files item={item}>
+          <AddWork from={{ kind: 'feedback', record: item }} quotes={[item]} />
+        </Files>
         <ConnectedWork from={{ kind: 'feedback', record: item }} quotes={[item]} />
         <Activity item={item} />
       </div>
@@ -55,8 +58,8 @@ export function FeedbackRecord({ item: saved, themes, sources, onTheme, onDismis
           {of && place !== 'dismissed'
             ? <Tooltip label={`Follows ${of.key}`}><div><FactRow label="Status"><PlaceTag place={place} /></FactRow></div></Tooltip>
             : <PickRow label="Status" items={statusItems(item.status, status => setItemStatus([item], status))}><PlaceTag place={place} /></PickRow>}
-          <PickRow label="Theme" search="Find or name a theme…" placeholder="Add to a theme" items={themeItems({ project: item.project, themes, items: () => [item] })}>{of?.title}</PickRow>
-          <PickRow label="Type" items={typeItems(item.type, type => setItem(item, { type }, `${item.key}: type changed`))}><TypeTag type={item.type} /></PickRow>
+          {!of && <PickRow label="Theme" search="Find or name a theme…" placeholder="Add to a theme" items={themeItems({ project: item.project, themes, items: () => [item] })}>{''}</PickRow>}
+          <PickRow label="Type" items={typeItems(item.type, type => setItem(item, { type }, `${item.key} has a new type`))}><TypeTag type={item.type} /></PickRow>
           <FromRow key={item.id} value={item.from} onChange={from => edits.edit({ from })} />
           <PickRow label="Source" search="Find or type a source…" placeholder="Add source" items={sourceItems(sources, item.source, source => edits.edit({ source }))}>{item.source}</PickRow>
           <PickRow label="Labels" search="Find or name a label…" placeholder="Add labels" checkboxes items={labelItems(labels, item.labels, next => editRecord('feedback', item.id, { labels: next }))}>{item.labels.length ? <Labels ids={item.labels} /> : ''}</PickRow>
@@ -119,7 +122,7 @@ function Words({ item }: { item: Item }) {
   )
 }
 
-function Files({ item }: { item: Item }) {
+function Files({ item, children }: { item: Item; children: ReactNode }) {
   const input = useRef<HTMLInputElement>(null)
   const latest = useRef(item.files)
   latest.current = item.files
@@ -128,18 +131,26 @@ function Files({ item }: { item: Item }) {
     editRecord('feedback', item.id, { files })
   }
   const uploads = useUploads({ onReady: file => save([...latest.current, file]) })
+  const add = () => input.current?.click()
+  const any = item.files.length + uploads.files.length > 0
   return (
-    <Section title="Files" count={item.files.length} action={<IconButton size="sm" icon="plus" label="Add files" onClick={() => input.current?.click()} />}>
+    <>
       <input ref={input} type="file" multiple hidden accept={ACCEPT} aria-label="Files" onChange={event => { uploads.add([...event.target.files ?? []]); event.target.value = '' }} />
-      {item.files.length + uploads.files.length > 0 ? (
+      {any && (
+        <Section title="Files" count={item.files.length} action={<IconButton size="sm" icon="plus" label="Add files" onClick={add} />}>
         <div className="fb-files">
           {item.files.map(file => <FileRow key={file.fileId} file={file} onOpen={() => openFilePreview(file)} onRemove={() => save(item.files.filter(one => one.fileId !== file.fileId))} removeLabel="Remove file" />)}
           {uploads.files.map(file => (
             <p key={file.key} className="fb-quiet">{file.name}: {file.error ?? 'Uploading…'} {file.error && <Button size="sm" kind="ghost" onClick={() => uploads.remove(file.key)}>Clear</Button>}</p>
           ))}
         </div>
-      ) : <p className="fb-quiet">No files.</p>}
-    </Section>
+        </Section>
+      )}
+      <div className="fb-more">
+        {!any && <Button size="sm" kind="ghost" icon="attach" onClick={add}>Add files</Button>}
+        {children}
+      </div>
+    </>
   )
 }
 

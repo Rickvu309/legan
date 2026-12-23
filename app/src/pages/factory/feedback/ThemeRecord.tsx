@@ -15,7 +15,7 @@ import { PlaceTag, TypeTag } from './marks.tsx'
 import { labelItems, personItems, priorityItems, statusItems, typeItems } from './menus.tsx'
 import { counted, saidBy, type ThemeRow } from './model.ts'
 import { Quote } from './Quote.tsx'
-import { ArchivedNote, ConnectedWork, Labels, PickRow } from './SheetParts.tsx'
+import { AddWork, ArchivedNote, ConnectedWork, Labels, PickRow } from './SheetParts.tsx'
 
 export function ThemeRecord({ theme: saved }: { theme: ThemeRow }) {
   const edits = useEdits('feedbackThemes', saved)
@@ -54,6 +54,7 @@ export function ThemeRecord({ theme: saved }: { theme: ThemeRow }) {
           ) : <p className="fb-quiet">Add feedback to this theme from the inbox.</p>}
         </Section>
         <ConnectedWork from={{ kind: 'theme', record: theme }} quotes={said} />
+        <div className="fb-more"><AddWork from={{ kind: 'theme', record: theme }} quotes={said} /></div>
         <Activity theme={saved} />
       </div>
       <aside className="fb-side" aria-label="Theme details">

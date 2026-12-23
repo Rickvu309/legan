@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { Feedback, FeedbackTheme } from '../../../../../shared/index.ts'
+import type { Feedback, FeedbackTheme, WorkOrder } from '../../../../../shared/index.ts'
 import { ActionMenu, Button, Callout, IconButton, LabelChip, Menu, PropertyRow, copyWithToast, usePopover } from '../../../design-system/index.ts'
 import { pageLink } from '../../../lib/pageLink.ts'
 import { navigate } from '../../../lib/router.ts'
@@ -58,10 +58,9 @@ export const Labels = ({ ids }: { ids: readonly string[] }) => ids.length ? <spa
 
 type WorkProps = { from: { kind: 'feedback'; record: Feedback } | { kind: 'theme'; record: FeedbackTheme }; quotes: readonly Feedback[] }
 
-export function ConnectedWork({ from: { kind, record }, quotes }: WorkProps) {
+function useWork({ from: { kind, record }, quotes }: WorkProps) {
   const requirements = useRecords('requirements', record.project)
   const orders = useRecords('workOrders', record.project)
-  const attempts = useStore(s => s.workAttempts)
   const collection = kind === 'theme' ? 'feedbackThemes' : 'feedback'
   const linked = { requirements: record.requirements ?? [], workOrders: record.workOrders ?? [] }
   const link = (field: 'requirements' | 'workOrders', id: string) => editRecord(collection, record.id, { [field]: linked[field].includes(id) ? linked[field].filter(one => one !== id) : [...linked[field], id] })
@@ -71,26 +70,55 @@ export function ConnectedWork({ from: { kind, record }, quotes }: WorkProps) {
   const shownRequirements = requirements.filter(one => linked.requirements.includes(one.id))
   const shownOrders = orders.filter(one => linked.workOrders.includes(one.id))
   const count = shownRequirements.length + shownOrders.length
-  return (
-    <Section title="Work" count={count} action={(
-      <ActionMenu icon="plus" label="Add work" width={240} items={[
+  const items: MenuItem[] = [
         { id: 'order', label: 'New work order…', icon: 'facWorkOrders', onSelect: make('workOrder') },
         { id: 'requirement', label: 'New requirement…', icon: 'facRequirements', onSelect: make('requirement') },
         { separator: true },
         { id: 'link-order', label: 'Link a work order', icon: 'link', disabled: !orders.length, submenu: pick('workOrders', orders), submenuSearch: true, submenuWidth: 340 },
         { id: 'link-requirement', label: 'Link a requirement', icon: 'link', disabled: !requirements.length, submenu: pick('requirements', requirements), submenuSearch: true, submenuWidth: 340 },
-      ]} />
-    )}>
-      {count ? (
-        <div className="fac-refs">
-          {shownRequirements.map(one => <Linked key={one.id} name={one.key} onUnlink={() => link('requirements', one.id)}><RefRow kind="requirement" record={one} end="Requirement" /></Linked>)}
-          {shownOrders.map(one => {
-            const latest = attempts?.find(attempt => attempt.id === one.latestAttempt)?.state
-            return <Linked key={one.id} name={one.key} onUnlink={() => link('workOrders', one.id)}><RefRow kind="workOrder" record={one} mark={<StageMark stage={one.stage} latestAttempt={latest} />} end={stageOf(one.stage, latest).words} /></Linked>
-          })}
-        </div>
-      ) : <p className="fb-quiet">Nothing is planned for this yet.</p>}
+  ]
+  return { items, count, requirements: shownRequirements, orders: shownOrders, link }
+}
+
+export function ConnectedWork(props: WorkProps) {
+  const { items, count, requirements, orders, link } = useWork(props)
+  if (!count) return null
+  return (
+    <Section title="Work" count={count} action={<ActionMenu icon="plus" label="Add work" width={240} items={items} />}>
+      <div className="fac-refs">
+        {requirements.map(one => <Linked key={one.id} name={one.key} onUnlink={() => link('requirements', one.id)}><RefRow kind="requirement" record={one} end="Requirement" /></Linked>)}
+        {orders.map(one => <Linked key={one.id} name={one.key} onUnlink={() => link('workOrders', one.id)}><OrderRow order={one} /></Linked>)}
+      </div>
     </Section>
+  )
+}
+
+export function AddWork(props: WorkProps) {
+  const { items, count } = useWork(props)
+  const menu = usePopover<HTMLButtonElement>()
+  if (count) return null
+  return (
+    <>
+      <Button ref={menu.ref} size="sm" kind="ghost" icon="plus" aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle}>Add work</Button>
+      {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} label="Add work" width={240} items={items} />}
+    </>
+  )
+}
+
+function OrderRow({ order }: { order: WorkOrder }) {
+  const latest = useStore(s => s.workAttempts)?.find(attempt => attempt.id === order.latestAttempt)?.state
+  return <RefRow kind="workOrder" record={order} mark={<StageMark stage={order.stage} latestAttempt={latest} />} end={stageOf(order.stage, latest).words} />
+}
+
+export function ThemeWork({ theme }: { theme: FeedbackTheme }) {
+  const requirements = useRecords('requirements', theme.project).filter(one => theme.requirements.includes(one.id))
+  const orders = useRecords('workOrders', theme.project).filter(one => theme.workOrders.includes(one.id))
+  if (!requirements.length && !orders.length) return null
+  return (
+    <div className="fb-through">
+      {requirements.map(one => <RefRow key={one.id} kind="requirement" record={one} end="Requirement" />)}
+      {orders.map(one => <OrderRow key={one.id} order={one} />)}
+    </div>
   )
 }
 

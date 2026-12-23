@@ -75,14 +75,14 @@ function AddFeedback({ project, first, close }: { project: string; first: Mode; 
         const made = await factoryApi().createFeedback({ requestId: requestFor(input), ...input })
         await arrived('feedback', made.id)
         setWords('')
-        toast(`${made.key} added`, { action: 'Open', onAction: () => navigate(recordPath('feedback', made.key)), replaceKey: 'feedback' })
+        toast(`${made.key} created`, { action: 'Open', onAction: () => navigate(recordPath('feedback', made.key)), replaceKey: 'feedback' })
       } else {
         const input = { project, items: good.map(({ item: { receivedAt, ...item } }) => ({ ...item, ...(receivedAt && { receivedAt }) })) }
         const made = await factoryApi().addManyFeedback({ requestId: requestFor(input), ...input })
         const last = made.at(-1)
         if (last) await arrived('feedback', last.id)
         setPasted('')
-        toast(`${counted(made.length, 'piece', 'pieces')} of feedback added`, { replaceKey: 'feedback' })
+        toast(`${counted(made.length, 'piece', 'pieces')} of feedback created`, { replaceKey: 'feedback' })
       }
       close()
     } catch (error) {
@@ -99,13 +99,13 @@ function AddFeedback({ project, first, close }: { project: string; first: Mode; 
   }
 
   return (
-    <Dialog title="Add feedback" width={672} className="fb-add-dialog" onClose={close} initialFocus={text} onKeyDown={event => {
+    <Dialog title="New feedback" width={672} className="fb-add-dialog" onClose={close} initialFocus={text} onKeyDown={event => {
       if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.nativeEvent.isComposing) return
       event.preventDefault()
       void send()
     }} footer={<>
       <Button kind="ghost" onClick={close}>Cancel</Button>
-      <Button kind="primary" loading={busy} onClick={() => void send()}>{mode === 'many' && good.length ? `Add ${good.length}` : 'Add feedback'}</Button>
+      <Button kind="primary" loading={busy} onClick={() => void send()}>{mode === 'many' && good.length ? `Add ${good.length}` : 'Create feedback'}</Button>
     </>}>
       <div className="dialog-body fb-dialog">
         <SegmentedControl label="How many" options={MODES} value={mode} onChange={id => { setMode(id as Mode); setProblem('') }} />

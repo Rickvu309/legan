@@ -174,6 +174,10 @@ export const Themes: Story = {
   play: async ({ canvasElement }) => {
     const row = await rowOf(canvasElement, 'THM-1')
     await expect(within(row).getByText('WO-1 Changes requested')).toBeInTheDocument()
+    await userEvent.click(within(canvasElement).getByRole('link', { name: /^Inbox/ }))
+    await waitFor(() => expect(getRoute().path).toBe(INBOX))
+    await userEvent.click(within(canvasElement).getByRole('link', { name: 'Themes' }))
+    await waitFor(() => expect(getRoute().path).toBe(THEMES))
   },
 }
 
@@ -220,8 +224,8 @@ export const ThemeDark: Story = { ...page('/theme/THM-1', { now }), name: 'Theme
 const CSV = 'email,feedback,type,date\nlan@example.com,"The export stops, again",bug,2027-01-10\nbo@example.com,,bug,\nmy@example.com,Đăng nhập chậm,request,2027-01-11'
 
 async function openAdd(canvasElement: HTMLElement) {
-  await userEvent.click((await within(canvasElement).findAllByRole('button', { name: 'Add feedback' }))[0]!)
-  return within(await screen.findByRole('dialog', { name: 'Add feedback' }))
+  await userEvent.click((await within(canvasElement).findAllByRole('button', { name: 'New feedback' }))[0]!)
+  return within(await screen.findByRole('dialog', { name: 'New feedback' }))
 }
 
 export const AddMany: Story = {
@@ -249,7 +253,7 @@ export const AddRefused: Story = {
   play: async ({ canvasElement }) => {
     const dialog = await openAdd(canvasElement)
     await userEvent.type(dialog.getByRole('textbox', { name: /What did they say/ }), 'It is slow')
-    await userEvent.click(dialog.getByRole('button', { name: 'Add feedback' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Create feedback' }))
     await expect(await dialog.findByText(/Your text is kept here/)).toBeVisible()
     await expect(dialog.getByRole('textbox', { name: /What did they say/ })).toHaveValue('It is slow')
   },

@@ -59,17 +59,18 @@ export function Themes({ project: { id: project }, open }: ListProps) {
   useHotkey('k', () => go(around.previous), { enabled: !!current })
   useHotkey('j|k|arrowdown|arrowup', focusTable, { enabled: !current })
 
+  const labelled = themes.some(theme => theme.labels.length)
   const columns = useMemo((): RecordTableColumn<ThemeRow>[] => [
     { key: 'title', label: 'Theme', sortable: true, minWidth: 180, render: theme => <CellText trail={<span className="type-id">{theme.key}</span>}>{theme.title}</CellText> },
-    { key: 'said', label: 'Quotes', sortable: true, width: 92, align: 'right', render: theme => <span className="fb-count" data-none={!theme.said.length || undefined}>{theme.said.length}</span> },
-    { key: 'type', label: 'Type', sortable: true, width: 104, foldBelow: 620, render: theme => <TypeTag type={theme.type} />, menu: theme => ({ label: 'Type', items: typeItems(theme.type, type => editRecord('feedbackThemes', theme.id, { type })) }) },
+    { key: 'said', label: 'Quotes', sortable: true, width: 84, align: 'right', render: theme => <span className="fb-count" data-none={!theme.said.length || undefined}>{theme.said.length}</span> },
+    { key: 'type', label: 'Type', sortable: true, width: 100, foldBelow: 620, render: theme => <TypeTag type={theme.type} />, menu: theme => ({ label: 'Type', items: typeItems(theme.type, type => editRecord('feedbackThemes', theme.id, { type })) }) },
     {
-      key: 'priority', label: 'Priority', sortable: true, width: 120, foldBelow: 740, render: theme => <span className="fb-inline"><PriorityIcon priority={theme.priority} />{theme.priority !== 'none' && priorityLabel(theme.priority)}</span>,
+      key: 'priority', label: 'Priority', sortable: true, width: 108, foldBelow: 900, render: theme => <span className="fb-inline"><PriorityIcon priority={theme.priority} />{theme.priority !== 'none' && priorityLabel(theme.priority)}</span>,
       menu: theme => ({ label: 'Priority', items: priorityItems(theme.priority, priority => editRecord('feedbackThemes', theme.id, { priority })) }),
     },
     { key: 'status', label: 'Status', width: 130, foldBelow: 800, render: theme => <PlaceTag place={theme.status} />, menu: theme => ({ label: 'Status', items: statusItems(theme.status, status => setThemeStatus([theme], status)) }) },
     {
-      key: 'work', label: 'Work', width: 190, foldBelow: 560, render: theme => {
+      key: 'work', label: 'Work', width: 176, foldBelow: 560, render: theme => {
         const linked = orders.filter(order => theme.workOrders.includes(order.id))
         const [first] = linked
         if (!first) return <span className="fb-nowork">No work order</span>
@@ -77,15 +78,15 @@ export function Themes({ project: { id: project }, open }: ListProps) {
       },
     },
     {
-      key: 'assignee', label: 'Assignee', width: 150, foldBelow: 900, render: theme => {
+      key: 'assignee', label: 'Assignee', width: 150, foldBelow: 1000, render: theme => {
         const person = people.find(one => one.id === theme.assignee)
         return person ? <span className="fb-inline"><Avatar person={person} size={18} /><span className="fb-cut">{person.name}</span></span> : null
       },
       menu: theme => ({ label: 'Assignee', search: true, placeholder: 'Find a person…', items: personItems(people, theme.assignee, assignee => editRecord('feedbackThemes', theme.id, { assignee })) }),
     },
-    { key: 'labels', label: 'Labels', width: 160, foldBelow: 1100, render: theme => <span className="fb-cell-labels">{theme.labels.map(id => <LabelChip key={id} id={id} />)}</span> },
+    ...(labelled ? [{ key: 'labels', label: 'Labels', width: 160, foldBelow: 1100, render: theme => <span className="fb-cell-labels">{theme.labels.map(id => <LabelChip key={id} id={id} />)}</span> } satisfies RecordTableColumn<ThemeRow>] : []),
     { key: 'updated', label: 'Changed', sortable: true, width: 96, foldBelow: 1000, align: 'right', render: theme => <span className="fb-date">{dayText(theme.updatedAt ?? theme.createdAt)}</span> },
-  ], [orders, people])
+  ], [orders, people, labelled])
 
   const facet = (id: string, label: string): FilterPanelChecks => checksFor(id, label, themes, view, THEME_FACETS, names[id]!, set)
   const clear = () => {
@@ -103,7 +104,7 @@ export function Themes({ project: { id: project }, open }: ListProps) {
   return (
     <Sheet id="feedback" label={current ? `${current.key} ${current.title}` : ''} onClose={() => navigate(listPath('theme', project))} head={current && <span className="type-id">{current.key}</span>}
       record={current && <ThemeRecord key={current.id} theme={current} />} actions={current && <SheetActions kind="theme" recordKey={current.key} around={around} what="theme" menu={actionsOf(current)} />}>
-      <ListTools what="themes" search={search} onSearch={setSearch} filtering={filtering} filter={filter} add={<Button kind="primary" size="sm" icon="plus" onClick={add}>New theme</Button>} />
+      <ListTools what="themes" search={search} onSearch={setSearch} filtering={filtering} filter={filter} />
       {themes.length ? (
         <RecordTable fill className="fb-table" label="Themes" columns={columns} rows={rows} groups={groups} rowKey="id" openId={current?.id ?? null}
           layout={view.columns} onLayoutChange={next => set({ columns: next })} sort={{ key: view.sort, dir: view.direction }} onSort={({ key, dir }) => set({ sort: key, direction: dir })}

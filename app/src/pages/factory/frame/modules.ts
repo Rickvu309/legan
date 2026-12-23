@@ -49,6 +49,6 @@ export const MODULES: readonly FactoryModule[] = [
   },
   {
     id: 'feedback', label: 'Feedback', icon: 'facFeedback', key: 'g f', group: 'work', Page: FeedbackPage, Aside: FeedbackAside, useCount: useNewCount, countLabel: 'new',
-    create: { label: 'Add feedback', shortcut: 'n f', run: project => openAddFeedback(project) },
+    create: { label: 'New feedback', shortcut: 'n f', run: project => openAddFeedback(project) },
   },
 ]

@@ -4,7 +4,7 @@ import { ApiError, newRequestId } from '../../../lib/remote/index.ts'
 import { getState } from '../../../lib/store.ts'
 import { arrived, factoryApi } from '../api.ts'
 import { editRecord } from '../kit/useEdits.ts'
-import { PLACE, counted } from './model.ts'
+import { counted } from './model.ts'
 import { oneLine } from './words.ts'
 
 type Undo = () => void
@@ -33,6 +33,8 @@ export function undoLast(): void {
 
 const nameOf = (items: readonly { key: string }[]): string => items.length === 1 ? items[0]!.key : `${items.length} pieces`
 
+const SET_TO: Record<FeedbackStatus, string> = { new: 'moved to New', planned: 'planned', done: 'done', dismissed: 'dismissed' }
+
 type Changing = 'feedback' | 'feedbackThemes'
 
 function change<T extends Feedback | FeedbackTheme>(collection: Changing, records: readonly T[], fields: Partial<T>, message: string): void {
@@ -47,10 +49,10 @@ export const putInTheme = (items: readonly Feedback[], theme: Pick<FeedbackTheme
 
 export const takeOut = (items: readonly Feedback[]): void => change('feedback', items, { theme: null, status: 'new' }, `${nameOf(items)} moved back to New`)
 
-export const setItemStatus = (items: readonly Feedback[], status: FeedbackStatus): void => change('feedback', items, { status }, `${nameOf(items)}: ${PLACE[status].words}`)
+export const setItemStatus = (items: readonly Feedback[], status: FeedbackStatus): void => change('feedback', items, { status }, `${nameOf(items)} ${SET_TO[status]}`)
 
 export const setThemeStatus = (themes: readonly FeedbackTheme[], status: FeedbackStatus): void =>
-  change('feedbackThemes', themes, { status, statusAt: new Date().toISOString() }, `${nameOf(themes)}: ${PLACE[status].words}`)
+  change('feedbackThemes', themes, { status, statusAt: new Date().toISOString() }, `${nameOf(themes)} ${SET_TO[status]}`)
 
 export const setItem = (item: Feedback, fields: Partial<Feedback>, message: string): void => change('feedback', [item], fields, message)
 
