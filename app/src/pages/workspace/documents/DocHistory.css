@@ -106,7 +106,7 @@
 [data-change][data-state]:not([data-active]) { cursor: pointer; }
 [data-change][data-state]::after { content: ''; position: absolute; inset-block: 0; inset-inline-start: calc(-1 * var(--space-3)); width: 2px; border-radius: 1px; background: color-mix(in srgb, var(--accent) 40%, transparent); pointer-events: none; }
 [data-change][data-active]::after { background: var(--accent); }
-[data-change][data-state] :is(ins, del) { padding-block: 2px; border-radius: 3px; text-decoration: none; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+[data-change][data-state] :is(ins, del) { padding-block: 2px; border-radius: var(--r-xs); text-decoration: none; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 [data-change][data-state] ins { background: var(--changed); color: var(--changed-ink); }
 [data-change][data-state] del { background: var(--dropped); color: var(--caption); text-decoration: line-through; }
 [data-change][data-state] :is(ins, del) :is(b, a, code) { color: inherit; }
