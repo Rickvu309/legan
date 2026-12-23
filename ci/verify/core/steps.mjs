@@ -53,7 +53,12 @@ export const GRAMMAR = [
   ['connect-computer [name]', 'read the code from the open Add computer dialog and pair the real runner with it; on a deployed site, a throwaway runner that runner down removes'],
   ['stop-computer', 'kill the runner and its agent at once, as when a computer is lost mid-run; on a live site without connect-computer it acts on the one throwaway runner paired to the account'],
   ['start-computer', 'start that same runner again, as when the lost computer comes back'],
-  ['stand-in <tool> <mode>', `change what a stand-in on the connected computer answers from now on: ${Object.entries(TOOLS).map(([tool, modes]) => `${tool} ${Object.keys(modes).join('|')}`).join(', ')}`],
+  ['connect-second-computer [name]', 'pair a second computer with the code in the open Add computer dialog; it has its own Claude Code sign-in and no repository'],
+  ['second-computer stop|start|proxy-on|proxy-off|sign-in', 'kill the second computer, start it again, or run legan proxy on, legan proxy off or legan account login claude on it'],
+  ['agents-ran <n> here, <n> there', 'wait until the coding stand-in was started exactly that many times on the connected computer and on the second one, since the first page of this drive'],
+  ['pull-requests <n> [with <words>]', 'wait until GitHub holds exactly that many pull requests, and one of them has the words in its title or text'],
+  ['stand-in <tool> <mode> [there]', `change what a stand-in on the connected computer, or there on the second one, answers from now on: ${Object.entries(TOOLS).map(([tool, modes]) => `${tool} ${Object.keys(modes).join('|')}`).join(', ')}`],
+  ['repository add|remove', 'on the connected computer, let Legan build in the stock-room repository with its two checks, or stop letting it'],
   ['remote <action> [<branch>]', `change the stock-room repository's remote: ${Object.keys(REMOTE).join(', ')}`],
   ['telegram-start <name>', 'send /start with the code from the link with that name, as the Telegram user'],
   ['telegram <text>', 'send a Telegram message to the connected bot as the Telegram user'],
@@ -64,7 +69,7 @@ export const GRAMMAR = [
   ['note <line>', 'add a line to proof.md'],
 ]
 
-export const LOCAL_ONLY = ['sign-in', 'stand-in', 'remote', 'server-down', 'server-up', 'telegram-start', 'telegram', 'email', 'email-reply', 'mail-sent', 'telegram-sent']
+export const LOCAL_ONLY = ['sign-in', 'connect-second-computer', 'second-computer', 'agents-ran', 'pull-requests', 'stand-in', 'remote', 'repository', 'server-down', 'server-up', 'telegram-start', 'telegram', 'email', 'email-reply', 'mail-sent', 'telegram-sent']
 
 const STAND_IN_SLOT = /\{stand-in:([a-z-]+(?::[a-z]+(?:,[a-z]+)*)?)\} ?/g
 const ONLY = /^\{(real|stand-in)\} /
@@ -271,9 +276,28 @@ const PARSERS = {
     return { model: found[1], file: found[2]?.trim() ?? null }
   },
   'stand-in': rest => {
-    const [tool, mode, ...more] = rest.split(' ')
-    if (more.length || !Object.hasOwn(TOOLS, tool) || !Object.hasOwn(TOOLS[tool], mode ?? '')) refuse(`"stand-in ${rest}" reads as stand-in <tool> <mode>, such as stand-in gh signed_out`)
-    return { tool, mode }
+    const [tool, mode, there, ...more] = rest.split(' ')
+    if (more.length || (there !== undefined && there !== 'there') || !Object.hasOwn(TOOLS, tool) || !Object.hasOwn(TOOLS[tool], mode ?? '')) refuse(`"stand-in ${rest}" reads as stand-in <tool> <mode>, such as stand-in gh signed_out`)
+    return { tool, mode, ...(there && { second: true }) }
+  },
+  'connect-second-computer': rest => ({ name: rest || 'Second computer' }),
+  'second-computer': rest => {
+    if (!['stop', 'start', 'proxy-on', 'proxy-off', 'sign-in'].includes(rest)) refuse(`"second-computer ${rest}" reads as second-computer stop, start, proxy-on, proxy-off or sign-in`)
+    return { action: rest }
+  },
+  'agents-ran': rest => {
+    const found = /^(\d+) here, (\d+) there$/.exec(rest)
+    if (!found) refuse(`"agents-ran ${rest}" reads as agents-ran <n> here, <n> there`)
+    return { here: Number(found[1]), there: Number(found[2]) }
+  },
+  'pull-requests': rest => {
+    const found = /^(\d+)(?: with (.+))?$/.exec(rest)
+    if (!found) refuse(`"pull-requests ${rest}" reads as pull-requests <n> [with <words>], such as pull-requests 1 with REQ-1`)
+    return { n: Number(found[1]), words: found[2] ?? null }
+  },
+  repository: rest => {
+    if (!['add', 'remove'].includes(rest)) refuse(`"repository ${rest}" reads as repository add or repository remove`)
+    return { action: rest }
   },
   remote: rest => {
     const [action, branch = null, ...more] = rest.split(' ')

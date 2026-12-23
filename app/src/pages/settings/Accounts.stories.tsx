@@ -84,8 +84,8 @@ export const SignedOutAndExpired: Story = {
   ...shown([{ ...CLAUDE, state: 'signed_out' }, { ...CODEX, state: 'expired' }]),
   name: 'Signed out, and expired',
   play: async ({ canvasElement }) => {
-    await expect(rowOf(canvasElement, /^Claude Code/).getByRole('button', { name: 'Copy legan account login claude' })).toBeVisible()
-    await expect(rowOf(canvasElement, /^Codex/).getByRole('button', { name: 'Copy legan account login codex' })).toBeVisible()
+    await expect(rowOf(canvasElement, /^Claude Code/).getByRole('button', { name: 'Copy ~/.legan/bin/legan account login claude' })).toBeVisible()
+    await expect(rowOf(canvasElement, /^Codex/).getByRole('button', { name: 'Copy ~/.legan/bin/legan account login codex' })).toBeVisible()
     await expect(within(canvasElement).queryByText('Connected')).toBeNull()
     await stacked(canvasElement)
   },
@@ -110,8 +110,8 @@ export const NoAccounts: Story = {
   play: async ({ canvasElement }) => {
     const row = rowOf(canvasElement, /^No account found$/)
     await expect(row.getByText('Sign in on Studio Mac, and it shows here within a minute.')).toBeVisible()
-    await expect(row.getByRole('button', { name: 'Copy legan account login claude' })).toBeVisible()
-    await expect(row.queryByRole('button', { name: 'Copy legan account login codex' })).toBeNull()
+    await expect(row.getByRole('button', { name: 'Copy ~/.legan/bin/legan account login claude' })).toBeVisible()
+    await expect(row.queryByRole('button', { name: 'Copy ~/.legan/bin/legan account login codex' })).toBeNull()
     await expect(row.getByRole('link', { name: 'How to install Codex' })).toBeVisible()
   },
 }

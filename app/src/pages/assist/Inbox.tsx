@@ -158,7 +158,7 @@ export function Inbox({ params }: { params: { id?: string } }) {
     const until = wakeTime(choice)
     updateInbox(l => l.map(x => ids.has(x.id) ? { ...x, snoozed: until, read: false } : x))
     if (isOpen(th) && !view.showSnoozed) go(next)
-    toast('Snoozed until ' + whenText(until), { action: 'Undo', onAction: () => updateInbox(l => l.map(x => ids.has(x.id) ? { ...x, snoozed: before.get(x.id)!.snoozed ?? null, read: before.get(x.id)!.read } : x)) })
+    toast('Snoozed until ' + whenText(until, { mid: true }), { action: 'Undo', onAction: () => updateInbox(l => l.map(x => ids.has(x.id) ? { ...x, snoozed: before.get(x.id)!.snoozed ?? null, read: before.get(x.id)!.read } : x)) })
   }
   const toggleRead = (th = selected) => {
     if (!th) return

@@ -1,0 +1,18 @@
+.ft-why, .ft-fix { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1-5); min-width: 0; }
+.ft-fix:empty { display: none; }
+.ft-why { overflow-wrap: anywhere; }
+.ft-why-says { display: flex; gap: var(--space-1-5); }
+.ft-why[data-problem] .ft-why-says { color: var(--error-text); }
+.ft-why-says .ico { flex: none; margin-top: 1px; }
+.ft-alert { flex: none; color: var(--error-text); }
+.ft-command.btn { max-width: 100%; height: auto; min-height: var(--control-sm); white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.ft-command code, .ft-menu code { font-family: var(--font-mono); font-size: var(--text-xs); }
+
+.ft-two { display: flex; flex-direction: column; flex: 1; gap: 1px; min-width: 0; overflow-wrap: anywhere; }
+.ft-two > span { color: var(--heading); font-weight: var(--weight-medium); }
+.ft-two small { font: var(--type-caption); color: var(--muted); text-wrap: pretty; }
+.ft-two[data-blocked] > span { color: var(--muted); }
+
+.ft-menu .menu-item { height: auto; min-height: var(--menu-item-height); padding-block: var(--space-1-5); white-space: normal; }
+.ft-menu .menu-item:has(.ft-two) { align-items: flex-start; }
+.ft-menu .menu-item:has(.ft-two) .trail { height: 18px; }

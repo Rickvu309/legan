@@ -180,7 +180,7 @@ export function DocumentPane({ docs, building = null, tab, onTab, expanded, onEx
   )
   const actions = (
     <span className="dp-acts">
-      {doc && saved && <IconButton icon="asOpenOut" label="Open as page" onClick={() => navigate('/document/' + doc.id)} />}
+      {doc && saved && <IconButton icon="openOut" label="Open as page" onClick={() => navigate('/document/' + doc.id)} />}
       {doc && saved && <ActionMenu label="Document options" size="md" align="end" width={232} items={menu} />}
       {!narrow && <IconButton icon={expanded ? 'collapse' : 'expand'} label={expanded ? 'Collapse pane' : 'Expand pane'} keys={expanded ? 'Esc' : undefined} onClick={() => onExpand(!expanded)} />}
       {!narrow && <IconButton icon="close" label="Close pane" keys={expanded ? undefined : 'Esc'} onClick={onClose} />}

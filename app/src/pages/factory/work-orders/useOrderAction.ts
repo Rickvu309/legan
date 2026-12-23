@@ -10,7 +10,7 @@ export const refusalOf = (error: unknown): string => error instanceof ApiError &
 
 const ARRIVES_WITHIN_MS = 4000
 
-export function useOrderAction(order: WorkOrder) {
+export function useOrderAction(order: WorkOrder, saved: () => Promise<void>) {
   const [busy, setBusy] = useState(false)
   const { stage } = order
   useEffect(() => setBusy(false), [stage])
@@ -23,6 +23,7 @@ export function useOrderAction(order: WorkOrder) {
     if (busy) return
     setBusy(true)
     try {
+      if (to === 'ready') await saved()
       await factoryApi().changeWorkOrder(order.id, to, { requestId: newRequestId(to) })
     } catch (error) {
       setBusy(false)

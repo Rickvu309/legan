@@ -85,7 +85,7 @@ export const EventsAndComments: Story = {
         </ul>
         <blockquote>Keep it under 150 words.</blockquote>
       </ActivityItem>
-      <ActivityItem actor="legan" action="replied" time="Jan 4">
+      <ActivityItem label="Reply from Legan" actor="legan" action="replied" time="Jan 4">
         <p>Updated the subject to <code>Tax alert: Jan 15</code> and linked the brief. Revision 3 is ready for review.</p>
       </ActivityItem>
       <ActivityItem actor="mv" action="approved the draft" time="Jan 5" />
@@ -94,6 +94,7 @@ export const EventsAndComments: Story = {
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
     await expect(c.getByRole('article', { name: 'Comment by Lan Nguyễn' })).toBeInTheDocument()
+    await expect(c.getByRole('article', { name: 'Reply from Legan' })).toBeInTheDocument()
     await userEvent.click(c.getByRole('button', { name: 'Unsubscribe' }))
     await expect(args.onUnsubscribe).toHaveBeenCalled()
     await expect(c.getByRole('button', { name: 'Subscribe' })).toBeVisible()

@@ -16,9 +16,14 @@ function dayPart(at: Date, now: Date): string {
 }
 const clock = (at: Date): string => `${at.getHours() % 12 || 12}:${String(at.getMinutes()).padStart(2, '0')} ${at.getHours() < 12 ? 'AM' : 'PM'}`
 
-type WhenOptions = { day?: boolean; short?: boolean; now?: Date }
+type WhenOptions = { day?: boolean; short?: boolean; mid?: boolean; now?: Date }
 
-export function whenText(value: unknown, { day = false, short = false, now = new Date() }: WhenOptions = {}): string {
+export function whenText(value: unknown, { mid = false, ...options }: WhenOptions = {}): string {
+  const text = startingText(value, options)
+  return mid ? text.replace(/^(?:Today|Yesterday|Tomorrow)/, day => day.toLowerCase()) : text
+}
+
+function startingText(value: unknown, { day = false, short = false, now = new Date() }: WhenOptions): string {
   const text = value == null ? '' : String(value)
   if (!ISO.test(text)) return day ? text.replace(/, \d{1,2}:\d\d\s?[AP]M$/i, '') : text
   const at = new Date(text)

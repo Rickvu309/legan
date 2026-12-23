@@ -24,5 +24,4 @@ registerIcons({
   asBranch: '<svg viewBox="0 0 14 14"><circle cx="4" cy="3.2" r="1.4" stroke="currentColor" stroke-width="1.2" fill="none"/><circle cx="4" cy="10.8" r="1.4" stroke="currentColor" stroke-width="1.2" fill="none"/><circle cx="10.2" cy="5" r="1.4" stroke="currentColor" stroke-width="1.2" fill="none"/><path d="M4 4.6v4.8M10.2 6.4c0 2-2 2.6-6.2 3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" fill="none"/></svg>',
   asEnv: '<svg viewBox="0 0 14 14"><path d="M7 1.8a5.2 5.2 0 1 1 0 10.4A5.2 5.2 0 0 1 7 1.8z" stroke="currentColor" stroke-width="1.25" stroke-dasharray="1.6 1.7" fill="none"/></svg>',
   asSideRight: '<svg viewBox="0 0 14 14"><rect x="1.8" y="2.4" width="10.4" height="9.2" rx="2" stroke="currentColor" stroke-width="1.2" fill="none"/><path d="M8.6 2.6v8.8" stroke="currentColor" stroke-width="1.2" fill="none"/></svg>',
-  asOpenOut: '<svg viewBox="0 0 14 14"><path d="M5.4 3.2H3.6c-.6 0-1 .4-1 1v6.2c0 .6.4 1 1 1h6.2c.6 0 1-.4 1-1V8.6M8 2.6h3.4V6M11.2 2.8 6.6 7.4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
 })

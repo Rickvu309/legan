@@ -94,7 +94,7 @@ export function sessionMenuItems(session: Session) {
     pendingRerun(session, getState().rerunning?.[session.id]) ? null : isLive(run)
       ? { id: 'stop', label: 'Stop', icon: 'asStop', onSelect: () => stopWork(session.id) }
       : { id: 'again', label: 'Run again', icon: 'asUp', onSelect: () => runAgain(session.id) },
-    { id: 'work', label: 'Open in Work', icon: 'asOpenOut', onSelect: () => navigate('/workbench/' + session.id) },
+    { id: 'work', label: 'Open in Work', icon: 'openOut', onSelect: () => navigate('/workbench/' + session.id) },
     { separator: true },
     { id: 'copy', label: 'Copy response', icon: 'copy', disabled: !answer, onSelect: () => copyWithToast(answer!.body!, 'Response copied') },
   ]
@@ -131,10 +131,11 @@ export function SessionPlan({ plan }: { plan: PlanItem[] | null | undefined }) {
 const PLAN_STATUS: Partial<Record<string, ComponentProps<typeof StatusIcon>['status']>> = { pending: 'todo', inProgress: 'in-progress', completed: 'done', canceled: 'canceled' }
 
 const ENDED: ReadonlySet<string> = new Set(['response', 'error', 'elicitation'])
-export function SessionActivities({ session: stored, stated = false, skipFirstPrompt = false, showRequest = false, openDocument = null, onOpenDocument = id => navigate('/document/' + id), onReply = null }: {
+export function SessionActivities({ session: stored, stated = false, skipFirstPrompt = false, hideEnding = false, showRequest = false, openDocument = null, onOpenDocument = id => navigate('/document/' + id), onReply = null }: {
   session: Session
   stated?: boolean
   skipFirstPrompt?: boolean
+  hideEnding?: boolean
   showRequest?: boolean
   openDocument?: string | null | undefined
   onOpenDocument?: (id: string) => void
@@ -203,7 +204,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
           ...(isSaving(run, made) ? [<SavingTurn key="doc:saving" run={run} draft={draft?.run === run!.id ? draft : null} documents={sessionDocumentIds(session)} />] : []),
           ...(isNotKept(run, made) ? [<NotKeptTurn key="doc:saving" />] : []),
           ...ended.map(a => <Activity key={keyOf(a)} a={a} answered={a !== session.activities.at(-1)} className={late(keyOf(a))} onReply={onReply} />),
-          ...kind ? [<RunEnd key="end" kind={kind} run={run!} a={endNote} className={endNote ? late(keyOf(endNote)) : ''}
+          ...kind && !hideEnding ? [<RunEnd key="end" kind={kind} run={run!} a={endNote} className={endNote ? late(keyOf(endNote)) : ''}
             onAgain={run === last && !asked && (run.state !== 'lost' || back) ? () => runAgain(session.id) : null} refused={run === last ? refused : null} />] : [],
         ]
         const again = rerunOf(i) && (run!.claimedAt ?? run!.startedAt)
@@ -779,11 +780,11 @@ export function SessionState({ session: stored }: { session: Session }) {
   return <span className="ses-state" data-state={state}>{DOING[state]}</span>
 }
 
-export function SessionBody({ session, skipFirstPrompt = false }: { session: Session; skipFirstPrompt?: boolean }) {
+export function SessionBody({ session, skipFirstPrompt = false, hideEnding = false, onReply = () => focusReply(session.id) }: { session: Session; skipFirstPrompt?: boolean; hideEnding?: boolean; onReply?: () => void }) {
   return (
     <div className="ses-body" data-session={session.id}>
       <SessionPlan plan={session.plan} />
-      <SessionActivities session={session} stated skipFirstPrompt={skipFirstPrompt} onReply={() => focusReply(session.id)} />
+      <SessionActivities session={session} stated skipFirstPrompt={skipFirstPrompt} hideEnding={hideEnding} onReply={onReply} />
       <SessionFiles session={session} />
     </div>
   )

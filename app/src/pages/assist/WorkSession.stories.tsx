@@ -17,7 +17,7 @@ import { addCongVan, addServerDocuments } from '../workspace/documents/storySetu
 import { requestReview } from '../workspace/documents/index.ts'
 import { replyDraftKey, scriptRuns, sendReply } from './replies.ts'
 import { saveDraft } from './drafts.ts'
-import { SessionActivities } from './SessionView.tsx'
+import { SessionActivities, SessionBody } from './SessionView.tsx'
 import { openAgentPanel } from './AgentPanel.tsx'
 import { applyEvent } from '../../lib/agent/agentSession.ts'
 import { expectMotion, expectNoReplay } from '../../design-system/testing/motion.ts'
@@ -743,6 +743,38 @@ export const SessionQuestionNoReplyBox: Story = {
   play: async ({ canvasElement }) => {
     const card = await questionCard(canvasElement, 'Should the risks sit under Findings, or in a section of their own?')
     expect(within(card).queryByRole('button', { name: 'Reply to this question' })).toBeNull()
+  },
+}
+
+function HostedBodies() {
+  const [answered, setAnswered] = useState(0)
+  const [sessions] = useState(() => {
+    reset()
+    return [{ asking: true }, { failed: true }, { stopped: true }].map((state, i) => {
+      codeSession({ runs: 2, ...state })
+      return { ...getState().agentSessions.find(s => s.id === 'story-theme')!, id: `story-hosted-${i}` }
+    })
+  })
+  return (
+    <div style={{ padding: 24 }}>
+      {sessions.map(session => <SessionBody key={session.id} session={session} hideEnding onReply={() => setAnswered(n => n + 1)} />)}
+      <p>Asked to answer {answered} times</p>
+    </div>
+  )
+}
+
+export const SessionBodyInAnotherCard: Story = {
+  render: () => <HostedBodies />,
+  name: 'Session body in a card that says how it ended',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const card = await questionCard(canvasElement, 'Should the risks sit under Findings, or in a section of their own?')
+    await userEvent.click(within(card).getByRole('button', { name: 'Reply to this question' }))
+    await expect(c.getByText('Asked to answer 1 times')).toBeVisible()
+    for (const ended of ['story-hosted-1', 'story-hosted-2']) await expect(within(canvasElement.querySelector<HTMLElement>(`[data-session="${ended}"]`)!).getAllByRole('button', { name: /^(Worked for|Stopped after)/ })).toHaveLength(2)
+    await expect(c.queryByText('The land certificate could not be read.')).toBeNull()
+    await expect(c.queryByText('Stopped before finishing.')).toBeNull()
+    await expect(c.queryByRole('button', { name: END_ACTION })).toBeNull()
   },
 }
 

@@ -7,8 +7,9 @@ import { LOGIN, loginAddress, workspaceAddress } from '../address.ts'
 import { createClient } from './client.ts'
 import type { Client, PrefetchedSnapshot, StreamSourceClass, SyncResponse } from './client.ts'
 import { createApi } from './api.ts'
-import { createSaver } from './documents.ts'
+import { createSaver, stillChecking } from './documents.ts'
 import type { SaveEvent, Saver } from './documents.ts'
+import type { Keeper } from './kept.ts'
 import { clearSnapshots, lastSeq, snapshotCache } from './cache.ts'
 import { browserStorage, forgetDrafts, keepDrafts } from './drafts.ts'
 import { createLive, liveSource, useLive } from './live.ts'
@@ -69,6 +70,9 @@ interface StartOptions {
 
 let client: Client | null = null
 let saver: Saver | null = null
+const KEPT_PREFIX = 'legan.drafts.changes.'
+const KEPT_WITHIN_MS = 2000
+const hasKept = (storage: PageStorage | null, account: string) => Array.from({ length: storage?.length ?? 0 }, (_, i) => storage!.key(i)).some(key => key?.startsWith(`${KEPT_PREFIX}${account}.`))
 const saveListeners = new Set<(event: SaveEvent) => void>()
 const RESTORE_AFTER_MS = 1000
 let restoreEdits = () => {}
@@ -213,6 +217,12 @@ export async function startRemote({
     return { ok: true, workspace: { slug: next.slug, name: next.name } }
   }
 
+  let keeper: Keeper | null = null
+  let keeping: Promise<unknown> | null = null
+  const keep = () => (keeping ??= !storage ? Promise.resolve() : import('./kept.ts').then(m => {
+    keeper = started.keep(queue => m.keepChanges(queue, { storage, account: account.id, locks: globalThis.navigator?.locks, tell: askedChanges => update({ askedChanges }) }))
+    return keeper.taken
+  }).catch(() => {}))
   const started = createClient({
     store: { getState, update, subscribe },
     fetch,
@@ -221,6 +231,7 @@ export async function startRemote({
     defaults: () => freshState(info),
     snapshot,
     cache: snapshotCache(account.id, indexedDB),
+    before: hasKept(storage, account.id) ? () => Promise.race([keep(), pause(KEPT_WITHIN_MS).then(() => { throw stillChecking() })]) : null,
     log: (event, fields) => console.warn(event, fields),
   })
   let leaving = false
@@ -289,9 +300,16 @@ export async function startRemote({
     void restoring.restore().catch(() => {})
   }
   const restoreLater = () => setTimeout(restoreEdits, RESTORE_AFTER_MS)
-  if (globalThis.document?.readyState === 'complete') restoreLater()
-  else globalThis.addEventListener?.('load', restoreLater, { once: true })
-  const hidden = () => void saver!.hide()
+  const drawn = () => {
+    void keep()
+    restoreLater()
+  }
+  if (globalThis.document?.readyState === 'complete') drawn()
+  else globalThis.addEventListener?.('load', drawn, { once: true })
+  const hidden = () => {
+    keeper?.save()
+    void saver!.hide()
+  }
   globalThis.document?.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') hidden() })
   globalThis.addEventListener?.('pagehide', hidden)
   return { state: 'signed-in', client }

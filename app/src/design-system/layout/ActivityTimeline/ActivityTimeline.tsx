@@ -15,6 +15,7 @@ export interface ActivityTimelineProps {
 }
 
 export interface ActivityItemProps {
+  label?: string
   actor?: string
   actorName?: string
   icon?: string | ReactElement
@@ -41,7 +42,7 @@ export function ActivityTimeline({ title = 'Activity', actions, children, footer
   )
 }
 
-export function ActivityItem({ actor, actorName, icon, action, time, children, reactions, actions, footer, className = '' }: ActivityItemProps) {
+export function ActivityItem({ label, actor, actorName, icon, action, time, children, reactions, actions, footer, className = '' }: ActivityItemProps) {
   const person = usePerson(actor)
   const name = actorName ?? person?.name
   const [nameRef, nameCut] = useCut<HTMLSpanElement>()
@@ -61,7 +62,7 @@ export function ActivityItem({ actor, actorName, icon, action, time, children, r
   }
   return (
     <li className={'actfeed-comment ' + className}>
-      <article className="actfeed-card" aria-label={name ? 'Comment by ' + name : 'Comment'}>
+      <article className="actfeed-card" aria-label={label ?? (name ? 'Comment by ' + name : 'Comment')}>
         <header className="actfeed-card-head">
           {lead}
           {(name || action || time) && <span className="actfeed-card-main">

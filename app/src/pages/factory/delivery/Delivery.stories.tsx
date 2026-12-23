@@ -1,0 +1,209 @@
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import type { AgentRun, Computer, PullRequest, SpecRevision, WorkAttempt, WorkDelivery, WorkOrder, WorkReview } from '../../../../../shared/index.ts'
+import { update } from '../../../lib/store.ts'
+import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
+import { standIn } from '../api.ts'
+
+const meta = {
+  title: 'Pages/Factory delivery',
+  id: 'pages-factory-delivery',
+  tags: ['!autodocs'],
+  parameters: pageParameters,
+} satisfies Meta
+
+export default meta
+
+type Story = StoryObj<typeof meta>
+
+const HEAD = 'c70d2e94b1f0c70d2e94b1f0c70d2e94b1f0c70d'
+const REPOSITORY = 'github.com/kestrel/client-portal'
+const TITLE = 'Send the reminder email three days before the due date'
+const LONG_TITLE = 'Gửi thư nhắc khách hàng trước hạn thanh toán ba ngày cho mọi hóa đơn còn nợ của Công ty_Cổ_phần_Dịch_vụ_Tài_chính_Kế_toán_Đông_Nam_Á_chưa_đối_chiếu'
+const ago = (minutes: number): string => new Date(Date.now() - minutes * 60_000).toISOString()
+
+const pullRequest = (extra: Partial<PullRequest> = {}): PullRequest => ({
+  url: `https://${REPOSITORY}/pull/128`, number: 128, title: `WO-1 ${TITLE}`, branch: 'legan/wo-1-attempt-2', head: HEAD, state: 'open', seenAt: ago(5), ...extra,
+})
+
+type Case = { stage: WorkOrder['stage']; delivery?: Partial<WorkDelivery> | null; run?: Partial<AgentRun>; title?: string; repository?: string; branch?: string; computer?: string; os?: string; redacted?: boolean }
+
+const setup = ({ stage, delivery = null, run, title = TITLE, repository = REPOSITORY, branch = 'legan/wo-1-attempt-2', computer = 'Studio Mac', os = 'macOS 15.2', redacted = false }: Case) => () => {
+  Object.assign(standIn, { reachable: true, refusesEdits: false, waitMs: 0 })
+  const pins = { blueprint: { id: 'bpr-1', revision: 2 }, requirements: [{ id: 'rqm-1', revision: 2 }], at: ago(900) }
+  const criteria = [{ id: 'c1', text: 'A client gets one email three days before the due date.' }, { id: 'c2', text: 'Running the job twice on the same day sends nothing new.' }]
+  const attempt: WorkAttempt = {
+    id: 'wor-1:2', order: 'wor-1', project: 'invoices', n: 2, run: 'run-b', session: 'wo-wor-1', state: 'done', title, outOfScope: '', criteria, pins, repository, checks: [], builtOn: null, feedback: [], summary: 'Added the job.', error: null, reason: null, review: 'rev-1', startedAt: ago(90), endedAt: ago(70),
+    target: { machine: 'mach-studio', machineName: computer, account: 'acc-1', accountLabel: 'Claude Code Max', accountMachine: 'mach-studio', accountMachineName: computer, agent: 'claude', model: 'sonnet' },
+    evidence: { repository, base: 'a'.repeat(40), head: HEAD, branch, files: [], patch: null, patchTruncated: false, checks: [{ name: 'Tests', command: 'npm test', status: 'passed', exitCode: 0, durationMs: 900, log: null }, { name: 'Lint', command: 'npm run lint', status: 'not_run', exitCode: null, durationMs: null, log: null }], redacted },
+  }
+  const order: WorkOrder = {
+    id: 'wor-1', key: 'WO-1', project: 'invoices', title, body: [{ id: 'b1', type: 'p', text: 'Add the hourly job.' }], outOfScope: 'The email template.', criteria, ready: true, repository, target: null, pins, stage, attempts: 2,
+    latestAttempt: attempt.id, acceptedAttempt: attempt.id, latestDelivery: delivery ? 'dlv-1' : null, createdAt: ago(1000), updatedAt: ago(60),
+  }
+  const review = { id: 'rev-1', order: order.id, attempt: attempt.id, n: 2, decision: 'accepted', findings: [], note: '', criteria: [], unproved: [], proposal: null, guidance: null, at: ago(65), by: 'mv' } as WorkReview
+  const made: WorkDelivery = { id: 'dlv-1', order: order.id, attempt: attempt.id, n: 1, run: 'run-d', state: 'queued', repository, branch, head: HEAD, pullRequest: null, error: null, reason: null, startedAt: ago(10), endedAt: null, ...delivery }
+  const revision = (kind: SpecRevision['kind'], of: string, key: string, name: string): SpecRevision => ({ id: `${of}:2`, kind, of, key, project: 'invoices', n: 2, title: name, criteria: [], requirements: [], mark: 'm', at: ago(950), by: 'mv', cause: 'approved' })
+  update(s => ({
+    workOrders: [order], workAttempts: [attempt], workReviews: [review], workDeliveries: delivery ? [made] : [],
+    factoryRevisions: [revision('requirement', 'rqm-1', 'REQ-1', 'Remind clients before an invoice is due'), revision('blueprint', 'bpr-1', 'BP-1', 'Send reminders from an hourly job')],
+    computers: [{ id: 'mach-studio', name: computer, os, status: 'online', lastSeenAt: ago(0), agents: [], runnerVersion: '0.2.18', updateAvailable: false, repos: [{ key: repository, name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [] }] } as Computer],
+    agentRuns: run ? [...(s.agentRuns ?? []), { id: 'run-d', session: 'wo-wor-1', state: 'running', queuedReason: null, error: null, ...run } as AgentRun] : s.agentRuns ?? [],
+  }))
+}
+
+const at = (options: Case) => page('/work-order/WO-1', { setup: setup(options) })
+const section = (canvas: HTMLElement) => within(canvas).findByRole('region', { name: 'Pull request' })
+
+const delivered = (extra: Partial<PullRequest> = {}): Case => ({ stage: 'delivered', delivery: { state: 'delivered', pullRequest: pullRequest(extra), endedAt: ago(5) } })
+
+export const Accepted: Story = {
+  ...at({ stage: 'accepted' }),
+  name: 'Accepted: the pull request can be read before it is opened, and Deliver opens one',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const card = await section(canvasElement)
+    await expect(within(card).getByText('Not opened yet')).toBeVisible()
+    await expect(within(card).queryByRole('link', { name: /#128/ })).toBeNull()
+    await userEvent.click(within(card).getByRole('button', { name: 'What it says' }))
+    await expect(await within(card).findByRole('region', { name: 'Pull request text' })).toHaveTextContent('Lint: **Not run**')
+    await expect(canvas.getByText('Opens a pull request in kestrel/client-portal from attempt 2. Legan doesn’t merge it.')).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: 'Deliver' }))
+    await waitFor(() => expect(canvas.getByRole('button', { name: /Delivering$/ })).toBeDisabled())
+    await expect(await canvas.findByRole('link', { name: 'Open pull request' }, { timeout: 5000 })).toHaveAttribute('href', `https://${REPOSITORY}/pull/128`)
+    await expect(within(card).getByText('Open')).toBeVisible()
+  },
+}
+
+export const HoldsKey: Story = {
+  ...at({ stage: 'accepted', redacted: true }),
+  name: 'Accepted with what looks like a key: the page says what delivering would publish',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('These changes contain what looks like a key')).toBeVisible()
+  },
+}
+
+export const Offline: Story = {
+  ...page('/work-order/WO-1', { setup: () => { setup({ stage: 'accepted' })(); standIn.reachable = false } }),
+  name: 'Accepted while offline: nothing is delivered, and both actions can be tried again',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const card = await section(canvasElement)
+    await userEvent.click(within(card).getByRole('button', { name: 'What it says' }))
+    await expect(await within(card).findByRole('alert')).toHaveTextContent(/can’t be reached/)
+    await userEvent.click(canvas.getByRole('button', { name: 'Deliver' }))
+    await waitFor(() => expect(canvas.getByRole('button', { name: 'Deliver' })).toBeEnabled())
+    await expect(within(card).getByText('Not opened yet')).toBeVisible()
+    standIn.reachable = true
+    await userEvent.click(within(card).getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(within(card).getByRole('region', { name: 'Pull request text' }), 'the text has faded in').toBeVisible())
+  },
+}
+
+export const Delivering: Story = {
+  ...at({ stage: 'delivering', delivery: {}, run: { state: 'running' } }),
+  name: 'Delivering',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('Pushing the branch from Studio Mac and opening the pull request.')).toBeVisible()
+  },
+}
+
+export const DeliveringWaits: Story = {
+  ...at({ stage: 'delivering', delivery: {}, run: { state: 'queued', queuedCause: 'chosen_offline', queuedReason: '“Studio Mac” is offline. Wake it up, and the work begins.' } }),
+  name: 'Delivering, waiting for a computer that is offline, can be stopped',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('Studio Mac is offline. The delivery starts when it’s back.')).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'Stop delivery' })).toBeEnabled()
+  },
+}
+
+const failed = (reason: string, error: string, extra: Partial<Case> = {}) => at({ stage: 'delivery_failed', delivery: { state: 'failed', reason, error, endedAt: ago(2) }, ...extra })
+
+export const SignedOut: Story = {
+  ...failed('gh_signed_out', 'gh is signed out of GitHub on this computer.'),
+  name: 'Delivery failed: signed out, and delivering again works',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('GitHub’s command line is signed out on Studio Mac')).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'Copy gh auth login' })).toBeVisible()
+    await expect(canvas.queryByRole('button', { name: 'Build again' }), 'nothing to build again for').toBeNull()
+    await expect(canvas.queryByText('No Claude Code or Codex account is connected yet.'), 'no advice about a build').toBeNull()
+    await userEvent.click(canvas.getByRole('button', { name: 'Deliver again' }))
+    await expect(await canvas.findByRole('link', { name: 'Open pull request' }, { timeout: 5000 })).toBeVisible()
+    await expect(canvas.queryByText('GitHub’s command line is signed out on Studio Mac')).toBeNull()
+  },
+}
+
+export const Refused: Story = { ...failed('push_refused', 'GitHub refused the push. Changes must be made through a pull request with signed commits'), name: 'Delivery failed: GitHub refused the branch' }
+
+export const Moved: Story = {
+  ...failed('branch_moved', 'The branch has other commits.'),
+  name: 'Delivery failed: someone changed the branch, so deliver again after removing it, or build again',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText(/The new build needs its own review\./)).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'Deliver again' })).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'Build again' })).toBeVisible()
+  },
+}
+
+export const ComputerRemoved: Story = {
+  ...failed('machine_revoked', '“Studio Mac” is no longer linked to Legan.'),
+  name: 'Delivery failed: the computer was removed, so delivering again is not offered',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('Studio Mac was removed')).toBeVisible()
+    await expect(canvas.queryByRole('button', { name: 'Deliver again' })).toBeNull()
+    await expect(canvas.getByText('No Claude Code or Codex account is connected yet.')).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: 'Build again' }))
+    await waitFor(() => expect(screen.getByRole('menu')).toBeVisible())
+  },
+}
+
+export const Delivered: Story = {
+  ...at(delivered()),
+  name: 'Delivered: the link, the state GitHub gave, and the whole trace',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const card = await section(canvasElement)
+    await expect(within(card).getAllByRole('link').map(link => link.textContent)).toEqual([`WO-1 ${TITLE} #128`, 'REQ-1 revision 2', 'BP-1 revision 2', 'WO-1', 'Attempt 2', '#128'])
+    await expect(card).not.toHaveTextContent(/merged|deployed|live/i)
+    await expect(canvas.queryByRole('button', { name: /^Deliver/ })).toBeNull()
+    await userEvent.click(within(card).getByRole('button', { name: 'Check GitHub' }))
+    await waitFor(() => expect(within(card).getByText(/Seen just now/)).toBeInTheDocument())
+  },
+}
+
+export const Merged: Story = {
+  ...at(delivered({ state: 'merged', head: 'd'.repeat(40) })),
+  name: 'Delivered, then merged on GitHub with commits added by a person',
+  play: async ({ canvasElement }) => {
+    const card = await section(canvasElement)
+    await expect(within(card).getByText('Merged')).toBeVisible()
+    await expect(within(card).getByText('It has commits that were added after you accepted the work.')).toBeVisible()
+    await expect(within(card).queryByRole('button', { name: 'Check GitHub' })).toBeNull()
+  },
+}
+
+const LONG: Partial<Case> = {
+  title: LONG_TITLE, repository: 'github.com/kestrel-financial-services-holdings/cong-thong-tin-khach-hang-doanh-nghiep-dong-nam-a', branch: 'legan/wo-1048576-attempt-2-with-a-suffix-that-never-breaks',
+  computer: 'Máy tính của Nguyễn Thị Phương Thảo Trần-Hoàng ở văn phòng', os: 'Ubuntu 24.04',
+}
+
+export const WorstCase: Story = { ...failed('gh_missing', 'The GitHub command line tool, gh, is not installed on this computer.', LONG), name: 'Delivery failed with long Vietnamese names' }
+
+const narrow = (id: string, name: string): Story => ({
+  ...inFrame(`pages-factory-delivery--${id}`, 320, name),
+  name,
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, `pages-factory-delivery--${id}`, found => found.querySelector('.dlv-card'))
+    const card = doc.querySelector('.dlv-card')!
+    await expect(card.scrollWidth, 'nothing in the card is cut').toBeLessThanOrEqual(card.clientWidth)
+    await expect(card.getBoundingClientRect().right, 'the card stays on screen').toBeLessThanOrEqual(320)
+    const title = card.querySelector('.dlv-words')!.getBoundingClientRect()
+    await expect(title.width, 'the title has the whole width of the card').toBeGreaterThan(card.clientWidth - 40)
+  },
+})
+export const WorstCaseAt320 = narrow('worst-case', 'Long names at 320 px')
+export const DeliveredAt320 = narrow('delivered', 'Delivered at 320 px')
