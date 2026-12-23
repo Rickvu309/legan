@@ -102,3 +102,27 @@ export function moved(records: readonly Placed[], { id, section, parent, before 
   }
   return [...patches].map(([key, fields]) => ({ id: key, fields }))
 }
+
+export type Spot = Move & { after: string | null }
+
+export function placeOf(sections: readonly PlacedSection[], id: string): Spot | null {
+  const find = (items: readonly Branch[], section: string, parent: string | null): Spot | null => {
+    const at = items.findIndex(item => item.id === id)
+    if (at >= 0) return { id, section, parent, before: items[at + 1]?.id ?? null, after: items[at - 1]?.id ?? null }
+    for (const item of items) {
+      const found = find(item.children, section, item.id)
+      if (found) return found
+    }
+    return null
+  }
+  for (const section of sections) {
+    const found = find(section.items, section.id, null)
+    if (found) return found
+  }
+  return null
+}
+
+export function patched<T extends Placed>(records: readonly T[], patches: readonly PlacePatch[]): T[] {
+  const fields = new Map(patches.map(patch => [patch.id, patch.fields]))
+  return records.map(record => ({ ...record, ...fields.get(record.id) }))
+}

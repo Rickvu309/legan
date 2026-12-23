@@ -1,6 +1,8 @@
+import { useRef } from 'react'
 import type { CSSProperties, ElementType, HTMLAttributes, ReactNode, Ref } from 'react'
 import { useDesignSystem } from '../../provider/DesignSystemProvider.tsx'
 import { SidebarToggle } from '../Sidebar/Sidebar.tsx'
+import { isCut } from '../../hooks/useCut.ts'
 import { Tooltip } from '../../overlays/Tooltip/Tooltip.tsx'
 import './Panel.css'
 
@@ -45,17 +47,25 @@ export function Panel({ as: Tag = 'main', title, actions: right, toolbar, childr
   )
 }
 
-export function Crumbs({ items, after }: CrumbsProps) {
+function CrumbLabel({ item: { label, to, tooltip }, current }: { item: Crumb; current: boolean }) {
   const { routeHref } = useDesignSystem()
+  const ref = useRef<HTMLElement>(null)
+  const tip = () => tooltip || (typeof label === 'string' && ref.current && isCut(ref.current) ? label : '')
+  return (
+    <Tooltip label={tip}>
+      {to ? <a ref={ref as Ref<HTMLAnchorElement>} className="crumb-label" href={routeHref(to)}>{label}</a>
+        : <span ref={ref} className="crumb-label" aria-current={current ? 'page' : undefined}>{label}</span>}
+    </Tooltip>
+  )
+}
+
+export function Crumbs({ items, after }: CrumbsProps) {
   return (
     <div className="crumb">
       {items.map((it, i) => (
         <span key={i} className={'crumb-item' + (i < items.length - 1 ? ' crumb-parent' : '')}>
           {i > 0 && <span className="sep" aria-hidden="true">›</span>}
-          <Tooltip label={it.tooltip || ''}>
-            {it.to ? <a className="crumb-label" href={routeHref(it.to)}>{it.label}</a>
-              : <span className="crumb-label" aria-current={i === items.length - 1 ? 'page' : undefined}>{it.label}</span>}
-          </Tooltip>
+          <CrumbLabel item={it} current={i === items.length - 1} />
         </span>
       ))}
       {after}

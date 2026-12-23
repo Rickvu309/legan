@@ -190,7 +190,12 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
     ? { label: <span className="ws-crumb"><Icon name={place.icon} size={16} className={place.kind === 'project' ? 'ws-pjicon' : ''} /><span className="ws-crumb-name">{place.label}</span></span>, to: place.to }
     : { label: <span className="ws-crumb"><WorkspaceAvatar size={16} label={workspace.initials} color={workspace.color} /><span className="ws-crumb-name">{workspace.name}</span></span>, to: '/workspace' }
   const docLabel = <span className="ws-crumb"><Icon name={docIcon} size={16} /><span className="ws-crumb-title" title={name}>{name}</span></span>
-  const crumbs: Crumb[] = [
+  const oneBar = !!home && !deck
+  const crumbs: Crumb[] = oneBar ? [
+    { label: 'Documents', to: home.list },
+    ...(shownParent ? [{ label: shownParent.title, to: pathOf(shownParent.id) }] : []),
+    { label: name },
+  ] : [
     home ? { label: <span className="ws-crumb"><span className="ws-crumb-name">Documents</span></span>, to: home.list } : placeCrumb,
     ...(shownParent ? [{ label: <span className="ws-crumb"><Icon name="docRow" size={16} /><span className="ws-crumb-name">{shownParent.title}</span></span>, to: pathOf(shownParent.id) }] : []),
     { label: docLabel },
@@ -229,7 +234,6 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
     return [{ id: 'outline', label: 'Outline', icon: 'edBullets', submenu, submenuWidth: 264, submenuSearch: submenu.length > 10 }, { separator: true }]
   }
 
-  const oneBar = !!home && !deck
   const shareMenu = share.open && doc && <SharePopover id={id!} anchor={share.ref.current?.offsetParent ? share.anchor : more.current} onClose={share.close} />
   const titleNode = (
     <Crumbs items={crumbs} after={

@@ -19,6 +19,8 @@
   --control-touch: 42px;
   --panel-header-height: calc(48px * var(--density));
   --panel-title-inset: var(--space-2);
+  --crumb-parent-width: 96px;
+  --crumb-parent-min: auto;
   --nav-pitch: 32px;
   --drawer-width: 330px;
   --agent-width: 320px;

@@ -58,7 +58,6 @@
 .crumb-label > .fac-crumb:only-child { display: inline-flex; align-items: baseline; vertical-align: top; gap: var(--space-2); min-width: 0; max-width: 100%; }
 .fac-crumb-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .fac-crumb-key { flex: none; font-weight: var(--weight-normal); color: var(--caption); }
-.crumb:has(.fac-crumb) > .crumb-parent { flex-shrink: 0; }
 @container fac-module (max-width: 560px) {
   .fac-crumb-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .fac-crumb-key { color: inherit; font-weight: inherit; }

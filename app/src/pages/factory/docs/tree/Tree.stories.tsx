@@ -6,6 +6,7 @@ import { getState, update } from '../../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../../StoryPage.tsx'
 import { smallProject } from '../../home/storyRecords.ts'
 import { standIn } from '../../api.ts'
+import { dragInto } from './storyDrag.ts'
 
 const meta = { title: 'Pages/Factory document tree', id: 'pages-factory-tree', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
@@ -78,6 +79,58 @@ export const KeyboardMove: Story = {
     await userEvent.keyboard('{Alt>}{ArrowUp}{/Alt}')
     await waitFor(() => expect(names(tree).slice(0, 4)).toEqual(['Overview', 'Who uses the portal', 'Why clients pay late', 'What good looks like']))
     await waitFor(() => expect(tree.getByRole('treeitem', { name: /^Who uses the portal/ })).toHaveFocus())
+  },
+}
+
+const inToast = () => within(document.querySelector<HTMLElement>('.toasts')!)
+const rowOf = (tree: ReturnType<typeof within>, name: RegExp) => tree.findByRole('treeitem', { name })
+
+export const DragUndo: Story = {
+  ...page('/requirement/REQ-1', { now }),
+  name: 'A dragged requirement says where it went, and Undo puts it back in its old place',
+  play: async ({ canvasElement }) => {
+    const tree = await treeIn(canvasElement)
+    const row = await rowOf(tree, /^Pay part of an invoice/)
+    const before = names(tree)
+    await dragInto(row, await rowOf(tree, /^What good looks like/))
+    await waitFor(() => expect(inToast().getByText('Moved into What good looks like')).toBeVisible())
+    await waitFor(() => expect(names(tree)).not.toEqual(before))
+    inToast().getByRole('button', { name: 'Undo' }).focus()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(names(tree)).toEqual(before))
+    await expect(tree.getByRole('treeitem', { name: /^Pay part of an invoice/ })).toHaveAttribute('aria-level', '3')
+  },
+}
+
+export const DragBlueprintUndo: Story = {
+  ...page('/blueprint/BP-1', { now }),
+  name: 'A dragged blueprint has the same Undo',
+  play: async ({ canvasElement }) => {
+    localStorage.removeItem('legan.tree.factory.invoices.blueprint')
+    const tree = await treeIn(canvasElement, 'Blueprints')
+    const row = await rowOf(tree, /^Send reminders from an hourly job/)
+    const before = names(tree)
+    await dragInto(row, await rowOf(tree, /^Reminder ledger/))
+    await waitFor(() => expect(inToast().getByText('Moved into Reminder ledger')).toBeVisible())
+    await userEvent.click(inToast().getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(names(tree)).toEqual(before))
+  },
+}
+
+export const DragRefused: Story = {
+  ...page('/requirement/REQ-1', { now, beforeEach: () => {
+    standIn.refusesEdits = true
+    return () => { standIn.refusesEdits = false }
+  } }),
+  name: 'A move that can’t be saved says so and leaves the tree as it was',
+  play: async ({ canvasElement }) => {
+    const tree = await treeIn(canvasElement)
+    const row = await rowOf(tree, /^Pay part of an invoice/)
+    const before = names(tree)
+    await dragInto(row, await rowOf(tree, /^What good looks like/))
+    await waitFor(() => expect(inToast().getByText('Couldn’t move it. Try again.')).toBeVisible())
+    await expect(names(tree)).toEqual(before)
+    await expect(inToast().queryByRole('button', { name: 'Undo' })).toBeNull()
   },
 }
 

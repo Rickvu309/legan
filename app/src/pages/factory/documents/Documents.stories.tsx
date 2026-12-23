@@ -3,6 +3,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { Block } from '../../../../../shared/index.ts'
 import { getRoute, navigate } from '../../../lib/router.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
+import { dragInto } from '../docs/tree/storyDrag.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 
 const meta = { title: 'Pages/Factory documents', id: 'pages-factory-documents', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
@@ -83,6 +84,24 @@ export const AddInside: Story = {
   },
 }
 
+export const DragUndo: Story = {
+  ...page(LIST + '/q1-brief'),
+  name: 'A dragged document says where it went, and Undo takes it out again',
+  play: async ({ canvasElement }) => {
+    const side = await sidebar(canvasElement)
+    const row = await side.findByRole('treeitem', { name: 'Alert review notes' })
+    const names = () => side.getAllByRole('treeitem').map((one: HTMLElement) => one.getAttribute('aria-label'))
+    const before = names()
+    await dragInto(row, side.getByRole('treeitem', { name: 'Tax alert brief' }))
+    const toasts = within(document.querySelector<HTMLElement>('.toasts')!)
+    await waitFor(() => expect(toasts.getByText('Moved into Tax alert brief')).toBeVisible())
+    await waitFor(() => expect(getState().documents.find(one => one.id === 'review-notes')?.parent).toBe('q1-brief'))
+    await userEvent.click(toasts.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(names()).toEqual(before))
+    await expect(getState().documents.find(one => one.id === 'review-notes')?.parent).toBeUndefined()
+  },
+}
+
 export const Upload: Story = {
   ...page('/factory/invoices/documents'),
   name: 'A file added here belongs to the project, and a wrong kind says so',
@@ -110,8 +129,8 @@ export const PageOnAPhone: Story = {
   ...inFrame('pages-factory-documents--saved-page', 390, 'A document at 390 px'),
   name: 'On a phone the views are in the menu and the title is readable',
   play: async ({ canvasElement }) => {
-    const { doc } = await frameReady(canvasElement, 'pages-factory-documents--saved-page', (found: Document) => found.querySelector('.ws-crumb-title'))
-    const title = doc.querySelector<HTMLElement>('.ws-crumb-title')!
+    const { doc } = await frameReady(canvasElement, 'pages-factory-documents--saved-page', (found: Document) => found.querySelector('.crumb [aria-current=page]'))
+    const title = doc.querySelector<HTMLElement>('.crumb [aria-current=page]')!
     await waitFor(() => expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth))
     await userEvent.click(within(doc.body).getByRole('button', { name: 'Document options' }))
     await userEvent.click(await within(doc.body).findByRole('menuitem', { name: 'Layout view' }))
