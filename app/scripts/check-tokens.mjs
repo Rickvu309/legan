@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { checkContrast, checkThemes, inspectTokens } from './token-contract.mjs'
+import { DURATION, EASE } from '../src/design-system/foundations/motion.ts'
+import { checkContrast, checkThemes, inspectTokens, unusedTokens } from './token-contract.mjs'
 
 const root = fileURLToPath(new URL('../src', import.meta.url))
 const walk = dir => readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)])
@@ -23,6 +24,12 @@ for (const f of files) {
 
 const themeCSS = readFileSync(join(root, 'design-system/tokens/tokens.css'), 'utf8')
 const { problems, roleCount } = checkThemes(themeCSS)
+const tokenDir = join(root, 'design-system/tokens')
+const site = fileURLToPath(new URL('../../site/src', import.meta.url))
+const kebab = key => key.replace(/[A-Z]/g, c => '-' + c.toLowerCase())
+const product = [...files, ...walk(site).filter(f => /\.(css|html|[jt]s)$/.test(f))].filter(f => !/\.(stories|test)\.|\/design-system\/docs\//.test(f)).map(f => readFileSync(f, 'utf8'))
+const spoken = [...Object.keys(DURATION).map(key => '--duration-' + kebab(key)), ...Object.keys(EASE).map(key => '--ease-' + kebab(key))]
+problems.push(...unusedTokens(readdirSync(tokenDir).filter(f => f.endsWith('.css')).map(f => readFileSync(join(tokenDir, f), 'utf8')), [...product, ...spoken], ['--space-']))
 const contrast = checkContrast(themeCSS)
 const controls = ['--shell', '--panel', '--raised', '--selected', '--current', '--group-surface', '--row-highlight', '--on-fill']
 const controlContrast = checkContrast(themeCSS, {
