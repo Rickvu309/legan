@@ -60,7 +60,7 @@ export const FactoryRequirements: Story = {
     await userEvent.keyboard('k')
     await waitFor(async () => expect(await titleOf(canvasElement)).toHaveValue('Remind clients before an invoice is due'))
     await userEvent.keyboard('{Escape}')
-    await expect(await canvas.findByRole('link', { name: 'Requirements' })).toHaveAttribute('aria-current', 'page')
+    await expect(await canvas.findByRole('button', { name: 'Requirements, back to the main menu' })).toBeVisible()
   },
 }
 
