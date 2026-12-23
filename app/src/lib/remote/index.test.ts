@@ -371,6 +371,27 @@ test('drafts typed before a reload come back for the same account, and Log out r
   assert.deepEqual(left, [LOGOUT])
 })
 
+test('on a full device a draft on a deleted record makes room first, and only then is it said that new text isn’t kept', async t => {
+  fresh()
+  const storage = memoryStorage({ 'legan.drafts.acct_1': JSON.stringify({ composerDrafts: { 'comment:GONE-1': 'x'.repeat(100), work: 'y'.repeat(100) } }) })
+  const set = storage.setItem.bind(storage)
+  storage.setItem = (key: string, value: string) => {
+    if (key === 'legan.drafts.acct_1' && value.length > 320) throw Object.assign(new Error('full'), { name: 'QuotaExceededError' })
+    return set(key, value)
+  }
+  const server = backend()
+  let told = 0
+  const started = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: () => {}, storage, onStorageFull: () => { told++ } })
+  t.after(() => clientOf(started).stop())
+  const type = async (key: string, text: string) => {
+    update(s => ({ composerDrafts: { ...s.composerDrafts, [key]: text } }))
+    await new Promise(resolve => setTimeout(resolve, 350))
+    return [Object.keys(JSON.parse(String(storage.getItem('legan.drafts.acct_1'))).composerDrafts), told]
+  }
+  assert.deepEqual(await type('reply:c', 'z'.repeat(100)), [['work', 'reply:c'], 0])
+  assert.deepEqual(await type('attempt:a:answer', 'z'.repeat(100)), [['work', 'reply:c'], 1])
+})
+
 function at(path: string) {
   const url = new URL(path, 'https://legan.app')
   const where = { pathname: url.pathname, search: url.search, hash: url.hash }
@@ -515,8 +536,23 @@ test('a write the server answers 401 for, as it does when the browser session be
   const result = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: path => left.push(path) })
   update(s => ({ projects: [...s.projects, { id: 'p-stale', name: 'Stale' } as Project] }))
   await settled()
-  assert.deepEqual(left, [LOGIN])
+  assert.deepEqual(left, ['/login?next=%2Flinh-law'])
   assert.equal(clientOf(result).status, 'stopped')
+})
+
+for (const loggedOut of [false, true]) test(`a page that notices that its session ${loggedOut ? 'was logged out leaves for the plain sign-in page, so the next person is not led to it' : 'ended leads back to where it was after signing in'}`, async () => {
+  fresh()
+  const server = backend({ mutations: 401 })
+  const left: string[] = []
+  const storage = memoryStorage()
+  const fetch: typeof server.fetch = (url, init) => {
+    if (loggedOut && String(url).endsWith('/sync/mutations')) storage.setItem('legan.left.acct_1', '1')
+    return server.fetch(url, init)
+  }
+  await startRemote({ fetch, EventSource: server.EventSource, leave: path => left.push(path), storage, here: at('/linh-law/issue/ENG-1?tab=a').here })
+  update(s => ({ projects: [...s.projects, { id: 'p-stale', name: 'Stale' } as Project] }))
+  await new Promise(resolve => setTimeout(resolve, 700))
+  assert.deepEqual(left, [loggedOut ? LOGIN : '/login?next=%2Flinh-law%2Fissue%2FENG-1%3Ftab%3Da'])
 })
 
 const TYPED = ['typed before the reload']
@@ -628,6 +664,27 @@ test('a stop still on its way is answered before Log out ends the session, and o
   await stopping
   assert.equal(await second, true)
   assert.equal(ended(), true)
+})
+
+test('a stop from before the app started again is not in its question, however late it is answered', async t => {
+  fresh()
+  let answer = (_status: number) => {}
+  t.mock.method(globalThis, 'fetch', () => new Promise(resolve => { answer = status => resolve(response(status, { run: {} })) }))
+  const start = async () => {
+    const server = backend()
+    const started = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: () => {} })
+    t.after(() => clientOf(started).stop())
+  }
+  await start()
+  const late = api().runs.stop('run-1').catch(() => {})
+  await start()
+  const done = signOut()
+  await new Promise(resolve => setTimeout(resolve, 200))
+  const asked = getState().leaving?.left ?? []
+  answer(503)
+  await late
+  if (asked.length) void signOut('lose')
+  assert.deepEqual([asked, await done], [[], true])
 })
 
 type Stored = Map<string, unknown>

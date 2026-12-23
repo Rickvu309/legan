@@ -184,7 +184,7 @@ test('text that comes along never pushes out what is here', async () => {
   const old = storageOf(drafts({ ...many('old', 30), 'start:s': '{}' }))
   const here = storageOf(drafts(many('new', 30)))
   await take(here, keptPage(old))
-  assert.deepEqual([Object.keys(texts(here)).length, Object.keys(texts(old)).length], [51, 10])
+  assert.deepEqual([Object.keys(texts(here)).length, Object.keys(texts(old)).length], [61, 0])
 })
 
 test('text typed after it was handed over stays, and replaces what came first at the next start', async () => {
@@ -948,23 +948,6 @@ test('logging out of one app never costs the other app’s text at legan.app, wh
     assert.deepEqual(Object.keys(textsAt(OLD)), [left], `${mine} logged out`)
     if (left === 'comment:ENG-1') assert.notEqual(boxes[OLD]!.getItem(`legan.drafts.documents.${ME}`), null)
   }
-})
-
-test('text that found no room comes over as soon as there is some', async () => {
-  const { boxes, textsAt, type, there } = addresses()
-  type(NEW, 'factory:comment:late', 'Waits')
-  const many = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`factory:comment:${i}`, 'text']))
-  const { store, stop } = running(boxes, FACTORY, many)
-  const other = there(FACTORY, 'split')
-  const bring = () => other.bring({ account: ME, storage: boxes[FACTORY]!, running: () => store })
-  await bring()
-  assert.deepEqual([textsAt(NEW)['factory:comment:late'], other.freed(store.getState())], ['Waits', false])
-  const { 'factory:comment:0': _sent, ...rest } = store.getState().composerDrafts
-  store.update({ composerDrafts: rest })
-  assert.equal(other.freed(store.getState()), true)
-  await bring()
-  stop()
-  assert.deepEqual([store.getState().composerDrafts['factory:comment:late'], textsAt(NEW), other.freed(store.getState())], ['Waits', {}, false])
 })
 
 test('text a page reads only when it opens never comes into a running app, where the page would write over it', async () => {

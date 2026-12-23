@@ -26,15 +26,7 @@ export type DraftPage = {
 }
 
 export const TAKEN_PREFIX = 'legan.taken.'
-export const LIMIT = 50
-export const UNSENT = /^start:|:unsent$/
 export const OF_FACTORY = /^(?:factory(?:-chat)?|attempt):/
-
-function newest(map: Data): Data {
-  const entries = Object.entries(map)
-  let extra = entries.filter(([id]) => !UNSENT.test(id)).length - LIMIT
-  return Object.fromEntries(entries.filter(([id]) => UNSENT.test(id) || extra-- <= 0))
-}
 
 export const VALID: Record<Slice, (v: unknown) => boolean> = {
   issueDrafts: v => isData(v) && typeof v['title'] === 'string' && typeof v['description'] === 'string' && Array.isArray(v['links']) && Array.isArray(v['subs']),
@@ -59,12 +51,26 @@ export function read(storage: DraftStorage, key: string): Stored {
   }))
 }
 
-export function write(storage: DraftStorage, key: string, stored: Stored): boolean {
+const COMMENTED: Record<string, string> = { requirement: 'requirements', blueprint: 'blueprints', workOrder: 'workOrders', testCase: 'testCases', testRun: 'testRuns', feedback: 'feedback', theme: 'feedbackThemes' }
+
+export function draftedOn(key: string): [collection: string, id: string] | null {
+  const [first, second = '', third = '', id = ''] = key.split(':')
+  if (first === 'comment' && second) return ['issues', second]
+  if (first !== 'factory' || !id) return null
+  if (second === 'edit') return Object.values(COMMENTED).includes(third) ? [third, id] : null
+  const collection = second === 'comment' ? COMMENTED[third] : undefined
+  return collection ? [collection, id] : null
+}
+
+const isFull = (error: unknown): boolean => /quota/i.test(String((error as { name?: unknown } | null)?.name))
+
+export function write(storage: DraftStorage, key: string, stored: Stored, full: () => void = () => {}): boolean {
   try {
     if (SLICES.some(slice => Object.keys(stored[slice] ?? {}).length)) storage.setItem(key, JSON.stringify(stored))
     else storage.removeItem(key)
     return true
-  } catch {
+  } catch (error) {
+    if (isFull(error)) full()
     return false
   }
 }
@@ -83,9 +89,11 @@ export type KeepDraftsOptions = {
   timers?: DraftTimers
   locks?: TabLocks | null
   page?: DraftPage
+  useless?: (key: string) => boolean
+  onFull?: () => void
 }
 
-export function keepDrafts({ store, storage, account, delay = 300, timers = TIMERS, locks = null, page = globalThis }: KeepDraftsOptions): () => void {
+export function keepDrafts({ store, storage, account, delay = 300, timers = TIMERS, locks = null, page = globalThis, useless = () => false, onFull = () => {} }: KeepDraftsOptions): () => void {
   if (!storage || !account) return () => {}
   const key = PREFIX + account
   const saved = read(storage, key)
@@ -94,7 +102,14 @@ export function keepDrafts({ store, storage, account, delay = 300, timers = TIME
   const last = Object.fromEntries(SLICES.map(slice => [slice, store.getState()[slice] ?? {}])) as Record<Slice, Data>
   const dirty = Object.fromEntries(SLICES.map(slice => [slice, new Set<string>()])) as Record<Slice, Set<string>>
   let timer: unknown = null
+  let told = false
+  const withoutUseless = (stored: Stored) => {
+    const drafts = Object.entries(stored.composerDrafts ?? {})
+    const useful = drafts.filter(([id]) => !useless(id))
+    return useful.length < drafts.length && write(storage, key, { ...stored, composerDrafts: Object.fromEntries(useful) })
+  }
   const flush = () => {
+    let full = false
     if (timer !== null) timers.clear(timer)
     timer = null
     const changed = SLICES.filter(slice => dirty[slice].size)
@@ -106,9 +121,14 @@ export function keepDrafts({ store, storage, account, delay = 300, timers = TIME
         delete next[id]
         if (VALID[slice](last[slice][id])) next[id] = last[slice][id]
       }
-      stored[slice] = newest(next)
+      stored[slice] = next
     }
-    if (!write(storage, key, stored)) return false
+    if (!write(storage, key, stored, () => { full = true }) && !(full && withoutUseless(stored))) {
+      if (full && !told) onFull()
+      told = full
+      return false
+    }
+    told = false
     for (const slice of changed) dirty[slice].clear()
     return true
   }

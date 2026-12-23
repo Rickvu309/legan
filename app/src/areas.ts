@@ -16,7 +16,9 @@ export function startDemo({ base, added }: DemoRows): void {
   startStore([...base, ...areas, ...added])
 }
 
-const signOutFailed = () => toast('Couldn’t sign out. Check your connection, then try again.')
+const signOutFailed = () => toast('Couldn’t sign out. Check your connection, then try again.', { tone: 'error' })
+
+const storageFull = () => toast('Storage is full. New text isn’t kept.', { tone: 'error' })
 
 const demo = import.meta.env.VITE_LEGAN_REMOTE === '1' ? null : import('./demoRows.ts')
 if (!demo) startStore(areas)
@@ -26,7 +28,7 @@ export const ready: Promise<{ state: string; status?: number }> = demo
     if (!demoStarted) startDemo(demoRows)
     return { state: 'demo' }
   })
-  : startRemote({ onSignOutFailed: signOutFailed }).then(started => {
+  : startRemote({ onSignOutFailed: signOutFailed, onStorageFull: storageFull }).then(started => {
     if (started.state === 'signed-in') routeByPath(() => currentWorkspace()!.slug)
     return started
   }).catch(error => {

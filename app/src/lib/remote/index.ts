@@ -17,7 +17,7 @@ import type { Handover } from './takeover.ts'
 import type { DraftStore } from './drafts.ts'
 import { lastSeq, snapshotCache } from './cache.ts'
 import { LEADS_FOR_MS, LEFT_MARK, NEW_TAB, clearSnapshots, isLeft, leadOf, markLeft, startUnmarked, unlessLeft } from './device.ts'
-import { OF_FACTORY, browserStorage, flushDrafts, keepDrafts, storedDrafts } from './drafts.ts'
+import { OF_FACTORY, browserStorage, draftedOn, flushDrafts, keepDrafts, storedDrafts } from './drafts.ts'
 import { createLive, liveSource, useLive } from './live.ts'
 import type { LiveSession } from './liveView.ts'
 import { createSaveState, currentSaveState, showSaveState } from './saveState.ts'
@@ -69,6 +69,7 @@ interface StartOptions {
   here?: () => Where
   replaceAddress?: (path: string) => void
   onSignOutFailed?: () => void
+  onStorageFull?: () => void
   indexedDB?: IDBFactory | null | undefined
   storage?: PageStorage | null
   handover?: Promise<Handover> | null
@@ -187,6 +188,7 @@ export async function startRemote({
   here = () => location,
   replaceAddress = path => history.replaceState(history.state, '', path),
   onSignOutFailed = () => {},
+  onStorageFull = () => {},
   indexedDB = globalThis.indexedDB,
   storage = browserStorage(),
   handover = openHandover(),
@@ -199,6 +201,7 @@ export async function startRemote({
   signingOut = null
   heardSignedOut = null
   sessionOver = null
+  sent.clear()
   fetch = naming(fetch)
   EventSource = namingStream(EventSource)
   let opened: Handover | null = null
@@ -256,7 +259,11 @@ export async function startRemote({
   const bring = () => askThere(there => there.bring({ account: account.id, storage: kept!, running: () => (running ? drafts : null) }))
   if (handover && storage) await bring()
   running = true
-  keepDrafts({ store: drafts, storage: kept, account: account.id, locks })
+  const useless = (key: string) => {
+    const on = draftedOn(key)
+    return !!on && !!client?.gone(...on)
+  }
+  keepDrafts({ store: drafts, storage: kept, account: account.id, locks, useless, onFull: onStorageFull })
   const land = () => opened?.landed(drafts)
   land()
   subscribe(() => {
@@ -325,6 +332,7 @@ export async function startRemote({
     if (leaving) return
     leaving = true
     const go = () => leave(path)
+    if (path !== LOGOUT && (left() || halted !== null)) path = LOGIN
     if (path === LOGOUT) {
       started.stop()
       return go()
@@ -354,7 +362,7 @@ export async function startRemote({
     m.forgetHere(storage, account.id)
   }).catch(() => started.stop())
   sessionOver = goTo
-  const goToLogin = () => goTo(LOGIN)
+  const goToLogin = () => goTo(loginAddress(here()))
   started.onStatus(status => {
     if (status === 'signed-out') goToLogin()
     if (status === 'stopped') tabs?.stop()
