@@ -1,5 +1,5 @@
-import { useMemo, type KeyboardEvent } from 'react'
-import { EmptyState, IconButton, Input, SidebarItem, Tabs } from '../../../../design-system/index.ts'
+import { useMemo, useState, type KeyboardEvent } from 'react'
+import { Button, EmptyState, IconButton, Input, SidebarItem, Tabs } from '../../../../design-system/index.ts'
 import { useRecords } from '../../kit/useEdits.ts'
 import { recordPath } from '../../kit/kinds.ts'
 import type { DocKind } from '../../kit/spec.ts'
@@ -10,6 +10,8 @@ import { COLLECTION } from './sections.ts'
 export type SpecView = { order: 'tree' | 'name' | 'recent'; title: string }
 
 export const PLAIN_VIEW: SpecView = { order: 'tree', title: '' }
+
+const DRAWN = 50
 
 const ORDERS = [{ id: 'tree', label: 'Tree' }, { id: 'name', label: 'A–Z' }, { id: 'recent', label: 'Recent' }]
 
@@ -53,10 +55,13 @@ export function FoundSpecs({ kind, project, current, view, onClear }: { kind: Do
     if (view.order === 'recent') return kept.toSorted((a, b) => (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt))
     return kept.toSorted((a, b) => a.title.localeCompare(b.title))
   }, [records, view])
+  const [all, setAll] = useState(false)
+  const drawn = all ? found : found.slice(0, DRAWN)
   return (
     <nav aria-label="Found" onKeyDown={stepRows}>
       <Filtered count={found.length} total={records.length} search={view.title} onClear={onClear} />
-      {found.map(one => <SidebarItem key={one.id} icon={ICON[kind]} to={recordPath(kind, one.key)} current={one.key === current}>{one.title || one.key}</SidebarItem>)}
+      {drawn.map(one => <SidebarItem key={one.id} icon={ICON[kind]} to={recordPath(kind, one.key)} current={one.key === current}>{one.title || one.key}</SidebarItem>)}
+      {found.length > drawn.length && <Button kind="ghost" size="sm" onClick={() => setAll(true)}>Show all {found.length.toLocaleString('en-US')}</Button>}
       {!found.length && <div role="status"><EmptyState variant="inline" title="No titles match" /></div>}
     </nav>
   )

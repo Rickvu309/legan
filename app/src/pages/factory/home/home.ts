@@ -4,6 +4,7 @@ import { sessionMark, sessionState, STATE_LABEL } from '../../../lib/agent/agent
 import { blueprintState, type BlueprintState } from '../blueprints/state.ts'
 import { agentPath, type ModuleId } from '../frame/paths.ts'
 import type { Visit } from '../frame/recent.ts'
+import { byId } from '../kit/byId.ts'
 import { byKey, KINDS, listPath, recordPath } from '../kit/kinds.ts'
 import { joinItems } from '../feedback/model.ts'
 import { casesIn, lastOf, readyAgain, resultIn, resultsOf, whenOf } from '../tests/model.ts'
@@ -54,7 +55,7 @@ const changedAt = (one: { createdAt: string; updatedAt?: string }): string => on
 
 const many = (count: number, one: string, more: string): string => `${count} ${count === 1 ? one : more}`
 
-const latestAttempt = ({ attempts }: HomeFacts, order: WorkOrder): WorkAttempt | undefined => attempts.find(one => one.id === order.latestAttempt)
+const latestAttempt = ({ attempts }: HomeFacts, order: WorkOrder): WorkAttempt | undefined => order.latestAttempt ? byId(attempts).get(order.latestAttempt) : undefined
 
 const orderRow = (facts: HomeFacts, order: WorkOrder, step: string): HomeRow => ({
   id: order.id, module: 'work-orders', to: recordPath('workOrder', order.key), title: order.title, key: order.key, step, at: changedAt(order),
@@ -219,11 +220,27 @@ export type Track = {
 
 const RANK: readonly WorkOrderStage[] = ['needs_input', 'failed', 'delivery_failed', 'review', 'changes_requested', 'accepted', 'delivering', 'running', 'queued', 'ready', 'draft', 'delivered', 'canceled']
 
+function groupedBy<T>(list: readonly T[], keysOf: (one: T) => readonly string[]): Map<string, T[]> {
+  const groups = new Map<string, T[]>()
+  for (const one of list) for (const key of new Set(keysOf(one))) {
+    const group = groups.get(key)
+    if (group) group.push(one)
+    else groups.set(key, [one])
+  }
+  return groups
+}
+
 export function tracks(facts: HomeFacts): Track[] {
+  const blueprintsOf = groupedBy(facts.blueprints, one => one.requirements)
+  const ordersOf = groupedBy(facts.orders.filter(one => one.stage !== 'canceled'), one => one.pins?.requirements.map(pin => pin.id) ?? [])
+  const deliveries = byId(facts.deliveries)
   return facts.requirements.map((requirement): Track => {
-    const blueprints = facts.blueprints.filter(one => one.requirements.includes(requirement.id)).toSorted((a, b) => Number(!!b.approved) - Number(!!a.approved) || byKey(a, b))
-    const orders = facts.orders.filter(one => one.stage !== 'canceled' && one.pins?.requirements.some(pin => pin.id === requirement.id)).toSorted((a, b) => RANK.indexOf(a.stage) - RANK.indexOf(b.stage) || byKey(a, b))
-    const pulls = facts.deliveries.filter(one => one.pullRequest && orders.some(order => order.latestDelivery === one.id)).toSorted((a, b) => b.startedAt.localeCompare(a.startedAt))
+    const blueprints = (blueprintsOf.get(requirement.id) ?? []).toSorted((a, b) => Number(!!b.approved) - Number(!!a.approved) || byKey(a, b))
+    const orders = (ordersOf.get(requirement.id) ?? []).toSorted((a, b) => RANK.indexOf(a.stage) - RANK.indexOf(b.stage) || byKey(a, b))
+    const pulls = orders.flatMap(order => {
+      const one = order.latestDelivery ? deliveries.get(order.latestDelivery) : undefined
+      return one?.pullRequest ? [one] : []
+    }).toSorted((a, b) => b.startedAt.localeCompare(a.startedAt))
     const [blueprint] = blueprints
     const [lead] = orders
     return {

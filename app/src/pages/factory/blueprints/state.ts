@@ -1,4 +1,5 @@
 import type { Block, Blueprint, Requirement, SpecRevision } from '../../../../../shared/index.ts'
+import { byId } from '../kit/byId.ts'
 import { markOf, specState } from '../kit/spec.ts'
 
 export const MAX_LINKS = 50
@@ -31,13 +32,13 @@ const written = (block: Block): boolean =>
 const linksOf = (blueprint: Blueprint): string[] => (Array.isArray(blueprint.requirements) ? [...new Set(blueprint.requirements)] : [])
 
 function link(blueprint: Blueprint, id: string, requirements: readonly Requirement[], revisions: readonly Kept[]): LinkedRequirement {
-  const record = requirements.find(r => r.id === id) ?? null
+  const record = byId(requirements).get(id) ?? null
   const { approved } = blueprint
   const revision = approved?.requirements.find(pin => pin.id === id)?.revision ?? null
   if (!record) return { id, record, revision, changed: revision !== null, words: 'Not found' }
   if (record.archivedAt) return { id, record, revision, changed: false, words: 'Archived' }
   if (revision !== null) {
-    const changed = revisions.find(r => r.id === `${id}:${revision}`)?.mark !== markOf(record)
+    const changed = byId(revisions).get(`${id}:${revision}`)?.mark !== markOf(record)
     return { id, record, revision, changed, words: changed ? `Edited since revision ${revision}` : `Revision ${revision}` }
   }
   return { id, record, revision, changed: false, words: approved ? `Added since revision ${approved.revision}` : specState(record, revisions).words }

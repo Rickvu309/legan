@@ -1,5 +1,6 @@
 import type { AgentSession, WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
 import { sessionState } from '../../../lib/agent/agentSession.ts'
+import { byId } from '../kit/byId.ts'
 import { agentPath } from '../frame/paths.ts'
 import { answerRow, buildingNow, chatRow, needsYou, stateText, talks, type HomeFacts, type HomeRow } from '../home/home.ts'
 
@@ -13,7 +14,7 @@ const newest = (a: HomeRow, b: HomeRow): number => b.at.localeCompare(a.at)
 
 export function agentLists(facts: HomeFacts): AgentLists {
   const sessionOf = new Map(facts.orders.flatMap(order => {
-    const attempt = facts.attempts.find(one => one.id === order.latestAttempt)
+    const attempt = order.latestAttempt && byId(facts.attempts).get(order.latestAttempt)
     return attempt ? [[order.id, attempt.session] as const] : []
   }))
   const builds = (rows: readonly HomeRow[]) => rows.flatMap(row => {
