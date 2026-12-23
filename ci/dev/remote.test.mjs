@@ -30,7 +30,7 @@ if (rule.runsFor) {
   process.stdout.write(JSON.stringify({ workflow_runs: [{ id: 99, display_title: 'remote site r-other' }, { id: rule.runsFor, display_title: 'remote site ' + request }] }))
 }
 if (rule.stdoutFile) process.stdout.write(fs.readFileSync(rule.stdoutFile, 'utf8'))
-process.stdout.write(rule.stdout ?? '')
+process.stdout.write((rule.stdout ?? '').replace(/RESET_IN_(\\d+)/, (_, seconds) => Math.ceil(Date.now() / 1000) + Number(seconds)))
 process.stderr.write(rule.stderr ?? '')
 process.exit(rule.status ?? 0)
 `
@@ -268,7 +268,7 @@ const LIMITED = (args, seconds) => ({
   args,
   once: true,
   status: 1,
-  stdout: `HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: ${Math.ceil(Date.now() / 1000) + seconds}\r\nX-Ratelimit-Resource: core\r\n\r\n{"message":"API rate limit exceeded"}`,
+  stdout: `HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: RESET_IN_${seconds}\r\nX-Ratelimit-Resource: core\r\n\r\n{"message":"API rate limit exceeded"}`,
   stderr: 'gh: API rate limit exceeded. (HTTP 403)\n',
 })
 
