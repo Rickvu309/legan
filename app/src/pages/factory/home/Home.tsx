@@ -108,7 +108,7 @@ function Ask({ project, facts }: { project: string; facts: HomeFacts }) {
             setText('')
             clear()
           }}
-          footerLeft={ModelChip && <ModelChip pick={pick} onPick={(agent: string, model: string) => update(s => ({ workView: { ...s.workView, runWith: { agent, model } } }) as Partial<typeof s>)} />} />
+          footerLeft={ModelChip && <ModelChip pick={pick} only="claude" onPick={(agent: string, model: string) => update(s => ({ workView: { ...s.workView, runWith: { agent, model } } }) as Partial<typeof s>)} />} />
       )}</PromptExtras>
       {!text && (
         <div className="fac-ask-starts" role="group" aria-label="Ideas">

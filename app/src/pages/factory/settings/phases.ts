@@ -1,4 +1,5 @@
 import type { FactoryPhase, WorkOrder } from '../../../../../shared/index.ts'
+import { FIRST_WEEKS } from '../phases/phases.ts'
 
 export type PhaseDates = Pick<FactoryPhase, 'start' | 'end'>
 export type PhaseDraft = PhaseDates & Pick<FactoryPhase, 'name' | 'order'>
@@ -6,7 +7,6 @@ export type PhaseMove = { id: string; name: string; from: PhaseDates; to: PhaseD
 type Dated = FactoryPhase & { start: string; end: string }
 
 const DAY = 86_400_000
-const DEFAULT_DAYS = 28
 const NUMBERED = /^Phase (\d+)$/i
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
@@ -34,7 +34,7 @@ export function nextPhase(phases: readonly FactoryPhase[], today: string, days?:
   const last = phases.filter(one => !one.archivedAt).filter(isDated).toSorted((a, b) => a.end.localeCompare(b.end)).at(-1)
   const after = last && addDays(last.end, 1)
   const start = after && after > today ? after : today
-  const length = days ?? (last ? lengthOf(last) : DEFAULT_DAYS)
+  const length = days ?? (last ? lengthOf(last) : FIRST_WEEKS * 7)
   const numbers = phases.map(one => Number(NUMBERED.exec(one.name.trim())?.[1] ?? 0))
   return {
     name: `Phase ${Math.max(phases.length, ...numbers) + 1}`,

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AgentChat, AgentSession, Blueprint, FactorySuggestion, Feedback, Requirement, TestResult, TestRun, TestStatus, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
+import type { AgentChat, AgentSession, Blueprint, FactorySuggestion, Feedback, FeedbackTheme, Requirement, TestResult, TestRun, TestStatus, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
 import { data } from '../demo.ts'
 import { buildingNow, leftOff, needsYou, starters, summary, thingsIn, tracks, waitingIn, type HomeFacts } from './home.ts'
 
@@ -13,7 +13,7 @@ const demo = {
 }
 const facts = (changes: Partial<HomeFacts> = {}): HomeFacts => ({
   project: 'invoices', requirements: demo.requirements, blueprints: demo.blueprints, orders: demo.workOrders, attempts: demo.workAttempts, deliveries: [], revisions: demo.factoryRevisions,
-  proposals: [], suggestions: [], testRuns: [], testResults: [], feedback: [], themes: [], sessions: [], chats: [], documents: [], ...changes,
+  proposals: [], suggestions: [], testCases: [], testRuns: [], testResults: [], feedback: [], themes: [], sessions: [], chats: [], documents: [], ...changes,
 })
 const order = demo.workOrders[1]!
 
@@ -112,4 +112,10 @@ test('new feedback and tests to run again are one row each and count for all the
   assert.deepEqual(rows.map(one => [one.title, one.to, one.count]), [['2 new pieces of feedback', '/factory/invoices/feedback', 2], ['2 test cases are ready to test again', '/test-run/TR-9', 2]])
   assert.deepEqual(waitingIn(rows), { feedback: 2, tests: 2 })
   assert.equal(thingsIn(rows), 4)
+})
+
+test('test cases, feedback and themes are among what was opened last', () => {
+  const theme = { id: 'thm', key: 'THM-1', project: 'invoices', title: 'Paid late', body: [], type: 'bug', status: 'new', priority: 'none', assignee: null, labels: [], requirements: [], workOrders: [], createdAt: '2027-01-02T00:00:00Z' } satisfies FeedbackTheme
+  const found = leftOff(facts({ themes: [theme] }), [{ kind: 'theme', id: 'thm', at: '2027-01-13T00:00:00Z' }], new Set())
+  assert.deepEqual(found.map(one => [one.title, one.to]), [['Paid late', '/theme/THM-1']])
 })

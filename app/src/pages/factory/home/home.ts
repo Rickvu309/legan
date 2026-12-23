@@ -1,4 +1,4 @@
-import type { AgentChat, AgentSession, Blueprint, Doc, FactoryRecordKind, Feedback, FeedbackTheme, FactorySuggestion, PullRequest, Requirement, RunState, SpecProposal, SpecRevision, TestResult, TestRun, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
+import type { AgentChat, AgentSession, Blueprint, Doc, FactoryRecordKind, Feedback, FeedbackTheme, FactorySuggestion, PullRequest, Requirement, RunState, SpecProposal, SpecRevision, TestCase, TestResult, TestRun, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
 import { sessionMark, sessionState, STATE_LABEL } from '../../../lib/agent/agentSession.ts'
 import { blueprintState, type BlueprintState } from '../blueprints/state.ts'
 import type { ModuleId } from '../frame/paths.ts'
@@ -17,6 +17,7 @@ export type HomeFacts = {
   revisions: readonly SpecRevision[]
   proposals: readonly SpecProposal[]
   suggestions: readonly FactorySuggestion[]
+  testCases: readonly TestCase[]
   testRuns: readonly TestRun[]
   testResults: readonly TestResult[]
   feedback: readonly Feedback[]
@@ -175,7 +176,7 @@ export const buildingNow = (facts: HomeFacts): HomeRow[] => facts.orders.filter(
 type Known = { id: string; key: string; title: string }
 
 function recordOf(facts: HomeFacts, kind: FactoryRecordKind, id: string): Known | undefined {
-  const lists: Partial<Record<FactoryRecordKind, readonly Known[]>> = { requirement: facts.requirements, blueprint: facts.blueprints, workOrder: facts.orders, testRun: facts.testRuns }
+  const lists: Partial<Record<FactoryRecordKind, readonly Known[]>> = { requirement: facts.requirements, blueprint: facts.blueprints, workOrder: facts.orders, testCase: facts.testCases, testRun: facts.testRuns, feedback: facts.feedback, theme: facts.themes }
   return lists[kind]?.find(one => one.id === id)
 }
 
