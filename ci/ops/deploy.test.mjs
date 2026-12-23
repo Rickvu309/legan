@@ -59,7 +59,7 @@ test('a deploy puts both parts live in order, smoke-checks both commits, and a s
   assert.match(text, new RegExp(`^ok {6}the backend answers ${sha.slice(0, 7)} after \\d+s$`, 'm'))
   assert.match(text, new RegExp(`^ok {6}the site settled on ${sha.slice(0, 7)} after \\d+s: 3 answers in a row over \\d+s, 2 new hashed files answered 200 each time; first new answer after \\d+s; saw 0 old answers, 0 after the first new one, 0 missing file answers$`, 'm'))
   assert.deepEqual([...new Set(platform.state.fileRequests)].sort(), [`/assets/app/App-${sha.slice(0, 8)}.js`, `/assets/app/App-${sha.slice(8, 16)}.css`].sort())
-  assert.match(text, /^All 6 checks passed\.$/m)
+  assert.match(text, /^All 8 checks passed\.$/m)
   assert.match(text, new RegExp(`^Deployed backend and site at ${sha.slice(0, 7)}\\.$`, 'm'))
   assert.deepEqual(platform.state.site, { commit: sha, dirty: false })
   assert.equal(platform.state.backend, sha)
@@ -105,7 +105,7 @@ test('only the part with changes is deployed, and the smoke check uses the commi
   assert.equal(fakes.calls().some(c => c.name === 'bun' || c.name === 'npm' || c.name === 'npx'), false)
   assert.equal(platform.state.backend, sha)
   assert.deepEqual(platform.state.site, { commit: repo.first, dirty: false })
-  assert.match(text, /^All 6 checks passed\.$/m)
+  assert.match(text, /^All 8 checks passed\.$/m)
 })
 
 test('--site and --backend limit what is deployed', async t => {

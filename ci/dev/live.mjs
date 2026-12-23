@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util'
 import { failuresOf } from './land.mjs'
 import { conditionalReader, knobOf, limitGuard, pacer, splitResponse } from './poll.mjs'
 
-export const summary = 'Walk legan.app signed in as the CI check account on a GitHub runner, and print pass or fail with the failing lines and pictures'
+export const summary = 'Follow old links and walk the live app signed in as the CI check account on a GitHub runner, and print pass or fail with the failing lines and pictures'
 
 export const WORKFLOW = 'live.yml'
 const FIND_MS = 15000
@@ -15,15 +15,17 @@ const FIND_TRIES = 20
 const SETTLE_TRIES = 10
 
 export const USAGE = `Usage:
-  node ci/dev.mjs live [--stack [--ref <branch>]] [--no-wait] [--json]
+  node ci/dev.mjs live [--address auto|legan.app|task.legan.app] [--stack [--ref <branch>]] [--no-wait] [--json]
 
-Starts .github/workflows/${WORKFLOW} on main, which runs node ci/verify.mjs live check on a GitHub runner: it walks
-https://legan.app with the steps in ci/verify/live/check.steps, signed in as the account whose workspace is
+Starts .github/workflows/${WORKFLOW} on main, which runs node ci/verify.mjs live check on a GitHub runner: it follows
+old links from https://legan.app, then walks the live app with the steps in ci/verify/live/check.steps, signed in as the account whose workspace is
 "Legan CI check" at /legancicheck, from the LEGAN_LIVE_SESSION secret of the live-check environment. It reads pages,
 and creates and deletes one plain issue in that workspace. It pairs no computer and starts no agent.
 It waits, prints the failing lines, downloads summary.json and the checked evidence with its pictures into
 .legan/live/<run id>/, and prints the verdict. Run it after each deploy. No browser starts on this machine.
 
+  --address     where to walk: auto (the default) is the address people use now, legan.app before the move and
+                task.legan.app after it; name task.legan.app to walk it before the move
   --stack       walk a fresh local stack on the runner the same way, with a new account and no secret
   --ref         with --stack, the branch whose code runs (main when not given)
   --no-wait     print the run URL and return
@@ -81,8 +83,8 @@ export function verdictOf(run, record) {
   return { done: true, code: 1, line: `Red: live ${record.target} ended ${String(run.conclusion).replace('_', ' ')} before it wrote a verdict.` }
 }
 
-async function dispatch(t, { ref, target, request }, poll) {
-  const r = await t.gh.once('api', '-X', 'POST', `repos/{owner}/{repo}/actions/workflows/${WORKFLOW}/dispatches`, '-f', `ref=${ref}`, '-f', `inputs[target]=${target}`, '-f', `inputs[request]=${request}`, '-i').catch(error => {
+async function dispatch(t, { ref, target, request, address }, poll) {
+  const r = await t.gh.once('api', '-X', 'POST', `repos/{owner}/{repo}/actions/workflows/${WORKFLOW}/dispatches`, '-f', `ref=${ref}`, '-f', `inputs[target]=${target}`, '-f', `inputs[request]=${request}`, ...(address ? ['-f', `inputs[address]=${address}`] : []), '-i').catch(error => {
     if (error instanceof LimitStop) throw unsure(request, firstLine(error.message))
     throw error
   })
@@ -192,8 +194,11 @@ function report(io, values, result) {
   io.out(result.verdict)
 }
 
+export const ADDRESSES = ['auto', 'legan.app', 'task.legan.app']
+
 export function targetOf(values) {
   if (values.ref !== undefined && !values.stack) throw new Stop(2, `--ref goes with --stack: the site check runs only from main.\n${USAGE}`)
+  if (values.address !== undefined && (values.stack || !ADDRESSES.includes(values.address))) throw new Stop(2, `--address is ${ADDRESSES.join(', ')}, and does not go with --stack.`)
   if (values.ref !== undefined && !/^[A-Za-z0-9._/-]{1,200}$/.test(values.ref)) throw new Stop(2, '--ref names a branch.')
   return { target: values.stack ? 'stack' : 'site', ref: values.ref ?? 'main' }
 }
@@ -201,7 +206,7 @@ export function targetOf(values) {
 export async function run(argv, io) {
   let parsed
   try {
-    parsed = parseArgs({ args: argv, allowPositionals: false, options: { stack: { type: 'boolean' }, ref: { type: 'string' }, 'no-wait': { type: 'boolean' }, json: { type: 'boolean' }, help: { type: 'boolean' } } })
+    parsed = parseArgs({ args: argv, allowPositionals: false, options: { address: { type: 'string' }, stack: { type: 'boolean' }, ref: { type: 'string' }, 'no-wait': { type: 'boolean' }, json: { type: 'boolean' }, help: { type: 'boolean' } } })
   } catch (error) {
     io.err(`${error.message}\n${USAGE}`)
     return 2
@@ -217,7 +222,7 @@ export async function run(argv, io) {
     const request = `l-${randomBytes(4).toString('hex')}`
     const poll = Math.min(knobOf(io.env.LEGAN_LIVE_POLL_MS) ?? FIND_MS, FIND_MS)
     if (!values.json) io.out(`live    ${target} from ${ref}`)
-    const found = await dispatch(t, { ref, target, request }, poll)
+    const found = await dispatch(t, { ref, target, request, address: values.address }, poll)
     const url = found.url ?? (await readRun(t, found.id)).html_url
     const record = { id: found.id, url, target, ref, request }
     if (values['no-wait']) {

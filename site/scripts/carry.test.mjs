@@ -77,6 +77,43 @@ test('a new release gets every hashed file the live release can ask for, and kee
   assert.deepEqual(Object.keys(record).sort(), hashedFiles(next))
 })
 
+const TASK = 'https://task.legan.app'
+const moved = (live, reach = true) => {
+  const serve = throughWorker(live)
+  return async (input, init) => {
+    const url = new URL(input)
+    if (url.origin === TASK) {
+      if (!reach) throw new TypeError('fetch failed')
+      return serve(new URL(url.pathname, 'https://legan.app'), init)
+    }
+    return ['/login', '/previous-release'].includes(url.pathname) ? new Response(null, { status: 302, headers: { location: TASK + url.pathname } }) : serve(input, init)
+  }
+}
+
+test('a release after the move still gets every file, although legan.app sends its app pages to the new address', async () => {
+  const live = folder(release('a'))
+  const next = folder(release('b'))
+  await carry({ from: 'https://legan.app', task: TASK, dist: next, now: NOW, fetch: moved(live) })
+  for (const path of hashedFiles(live)) assert.ok(existsSync(join(next, path)), path)
+})
+
+test('the new address is never asked before the move, and one that does not answer is reported and keeps the rest', async () => {
+  const live = folder(release('a'))
+  const first = folder(release('b'))
+  const serve = throughWorker(live)
+  await carry({ from: 'https://legan.app', task: TASK, dist: first, now: NOW, fetch: input => {
+    assert.equal(new URL(input).origin, 'https://legan.app')
+    return serve(input)
+  } })
+  for (const path of hashedFiles(live)) assert.ok(existsSync(join(first, path)), path)
+  const next = folder(release('b'))
+  const said = []
+  const { history } = await carry({ from: 'https://legan.app', task: TASK, dist: next, now: NOW, fetch: moved(live, false), say: line => said.push(line) })
+  assert.match(said[0], /^Could not read the live release's \/login at https:\/\/task\.legan\.app/)
+  assert.equal(history[0].commit, 'a'.repeat(40))
+  assert.ok(existsSync(join(next, 'landing.a1111111.js')))
+})
+
 test('files carried less than a day ago stay, older ones the live pages no longer reach go', async () => {
   const fresh = new Date(NOW - KEEP_MS + 60000).toISOString()
   const stale = new Date(NOW - KEEP_MS - 60000).toISOString()

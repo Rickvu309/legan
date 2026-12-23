@@ -117,3 +117,31 @@ test('a site that never answers the new commit says so', async t => {
   assert.deepEqual(out.lines.slice(1), ['  old answers     c6178af x4, never the new commit'])
   assert.deepEqual(site.state.files, [])
 })
+
+test('a second address opens at its own /login, and landing files, which it does not serve, are not its sample', async t => {
+  let ready = false
+  const asked = []
+  const server = createServer((req, res) => {
+    asked.push(req.url)
+    if (!ready) return req.socket.destroy()
+    if (req.url === '/version.json') {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      return res.end(JSON.stringify({ commit: NEW, dirty: false, files: { ...FILES, '/landing.dddddddd.js': FILES[GROUP] } }))
+    }
+    if (req.url === '/') {
+      res.writeHead(302, { location: '/login' })
+      return res.end()
+    }
+    res.writeHead(req.url.startsWith('/landing') ? 404 : 200, { 'content-type': 'text/html' })
+    res.end()
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => new Promise(resolve => server.close(resolve)))
+  let at = 0
+  const out = collect()
+  const result = await settleSite({ io: out.io, siteUrl: `http://127.0.0.1:${server.address().port}`, name: 'the new address', task: true, sha: NEW, waitMs: 60_000, answers: 3, gapMs: 1000, files: 6, now: () => at, pause: async ms => { at += ms; ready = at >= 4000 } })
+  assert.equal(result.ok, true, out.lines.join('\n'))
+  assert.equal(result.rounds, 7)
+  assert.ok(!asked.some(path => path.startsWith('/landing')))
+})

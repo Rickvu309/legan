@@ -1,9 +1,11 @@
 import { parseArgs } from 'node:util'
+import { NEVER_REDIRECT, OLD_LINK, answerOf, hostOf, isRedirect, isSettled, isUsed, keptProblem, moveLine, pageProblem, readMove, readSaves, refusedLine } from './ops/release/address.mjs'
+import { ask } from './ops/release/platform.mjs'
 
-const USAGE = 'Usage: node ci/smoke.mjs <site origin> [--backend <direct backend origin>] [--version <expected version>] [--site-version <expected site commit>] [--timeout <ms>]'
+const USAGE = 'Usage: node ci/smoke.mjs <site origin> [--task <second site origin>] [--move on|back|never] [--backend <direct backend origin>] [--version <expected version>] [--site-version <expected site commit>] [--timeout <ms>]'
 const PROBE_ORIGIN = 'https://smoke.invalid'
 
-export async function smoke({ site, backend, version, siteVersion, timeout = 15_000 }) {
+export async function smoke({ site, origin = site, task = null, move = null, needTask = false, backend, version, siteVersion, timeout = 15_000 }) {
   const results = []
   const check = async (name, run) => {
     try {
@@ -29,6 +31,25 @@ export async function smoke({ site, backend, version, siteVersion, timeout = 15_
   }
   const describe = res => (res.json?.error?.code ? `${res.status} ${res.json.error.code}` : String(res.status))
   const probe = { method: 'POST', headers: { origin: PROBE_ORIGIN, 'content-type': 'application/json' }, body: '{}' }
+  const stamped = async base => {
+    const res = await request(base, '/version.json')
+    if (res.status !== 200 || typeof res.json?.commit !== 'string') throw new Error(`expected 200 with a commit from ${base}/version.json, got ${describe(res)}`)
+    if (res.json.commit !== siteVersion) throw new Error(`expected site commit ${siteVersion}, got ${res.json.commit}`)
+    if (res.json.dirty) throw new Error(`the site was built from ${res.json.commit} with uncommitted changes`)
+    return `the Worker serves commit ${res.json.commit}`
+  }
+  const saves = async (base, from) => {
+    const found = await readSaves(base, { origin: from, timeout })
+    if (found.saves === 'refused') throw new Error(refusedLine(base, base === task))
+    if (found.saves === 'unknown') throw new Error(`whether ${hostOf(base)} can save is unknown: ${found.detail}`)
+    return `the backend accepts changes from ${hostOf(from)}`
+  }
+  const stays = async base => {
+    const answers = await Promise.all(NEVER_REDIRECT.map(async path => [path, await ask(base, path, { timeout })]))
+    const moved = answers.filter(([, res]) => isRedirect(res.status))
+    if (moved.length) throw new Error(`${moved.map(([path, res]) => `${hostOf(base)}${path} answered ${answerOf(res)}`).join('; ')}. These paths must never redirect: a redirect on /api disconnects every connected computer for good`)
+    return `${NEVER_REDIRECT.join(' ')} answer without a redirect`
+  }
   const health = async base => {
     const res = await request(base, '/api/health')
     if (res.json?.error?.code === 'backend_unavailable') throw new Error('the Worker has no BACKEND_ORIGIN, so it answered 503 backend_unavailable')
@@ -44,13 +65,7 @@ export async function smoke({ site, backend, version, siteVersion, timeout = 15_
     return '200 text/html'
   })
   if (siteVersion) {
-    await check('site version', async () => {
-      const res = await request(site, '/version.json')
-      if (res.status !== 200 || typeof res.json?.commit !== 'string') throw new Error(`expected 200 with a commit from ${site}/version.json, got ${describe(res)}`)
-      if (res.json.commit !== siteVersion) throw new Error(`expected site commit ${siteVersion}, got ${res.json.commit}`)
-      if (res.json.dirty) throw new Error(`the site was built from ${res.json.commit} with uncommitted changes`)
-      return `the Worker serves commit ${res.json.commit}`
-    })
+    await check('site version', () => stamped(site))
   }
   await check('site health', () => health(site))
   await check('site edge secret', async () => {
@@ -59,6 +74,35 @@ export async function smoke({ site, backend, version, siteVersion, timeout = 15_
     if (res.status === 404 && res.json?.error?.code === 'not_found') throw new Error("the backend refused the Worker's request: EDGE_SECRET on the Worker does not match EDGE_SECRET on the backend")
     throw new Error(`expected 403 origin_refused, got ${describe(res)}`)
   })
+  await check('site saves', () => saves(site, origin))
+  await check('site redirects', () => stays(site))
+  if (task) {
+    const found = await readMove(site, task, { timeout })
+    await check('move', async () => {
+      if (!isSettled(found.state) || (move && found.state !== move)) throw new Error(`${moveLine(found)}${move && found.state !== move ? `, expected ${move}` : ''}`)
+      return `${moveLine(found)}: ${hostOf(site)}/login and ${OLD_LINK} ${found.state === 'on' ? `go to ${hostOf(task)}` : 'stay'}`
+    })
+    const from = results.length
+    await check('task page', async () => {
+      const problem = await pageProblem(task, true, { timeout })
+      if (problem) throw new Error(`${hostOf(task)}${problem.path} answered ${answerOf(problem.res)}: expected / to go to its own /login, and /login to be a page`)
+      return '/ goes to /login, 200 text/html'
+    })
+    if (siteVersion) await check('task version', () => stamped(task))
+    await check('task health', () => health(task))
+    await check('task saves', () => saves(task, task))
+    await check('kept page', async () => {
+      const used = isUsed(found.state)
+      for (const [base, other] of [[site, task], [task, site]]) {
+        const res = await ask(base, '/kept', { timeout })
+        const problem = used ? keptProblem(res, other) : res.status === 404 ? null : `/kept answered ${answerOf(res)}, expected 404 before the move`
+        if (problem) throw new Error(`${hostOf(base)}: ${problem}`)
+      }
+      return used ? 'each address lets only the other one frame it' : '404 at both addresses before the move'
+    })
+    if (!needTask && found.state === 'never') for (const result of results.slice(from)) if (!result.ok) Object.assign(result, { ok: true, note: true, detail: `${result.detail}. Nobody is sent to ${hostOf(task)} before the move` })
+    await check('task redirects', () => stays(task))
+  }
   if (backend) {
     await check('backend health', () => health(backend))
     await check('backend refuses', async () => {
@@ -71,21 +115,25 @@ export async function smoke({ site, backend, version, siteVersion, timeout = 15_
   return results
 }
 
+export const smokeLine = ({ name, ok, note, detail }) => `${note ? 'note' : ok ? 'pass' : 'fail'}  ${name.padEnd(16)}  ${detail}`
+
 async function main() {
   let parsed
   try {
-    parsed = parseArgs({ options: { backend: { type: 'string' }, version: { type: 'string' }, 'site-version': { type: 'string' }, timeout: { type: 'string' } }, allowPositionals: true })
+    parsed = parseArgs({ options: { task: { type: 'string' }, move: { type: 'string' }, backend: { type: 'string' }, version: { type: 'string' }, 'site-version': { type: 'string' }, timeout: { type: 'string' } }, allowPositionals: true })
   } catch {
     parsed = null
   }
   const site = parsed?.positionals.length === 1 ? parsed.positionals[0] : null
   const timeout = parsed?.values.timeout === undefined ? 15_000 : Number(parsed.values.timeout)
-  if (!site || !URL.canParse(site) || (parsed.values.backend && !URL.canParse(parsed.values.backend)) || !(timeout > 0)) {
+  const task = parsed?.values.task ?? null
+  const move = parsed?.values.move ?? null
+  if (!site || !URL.canParse(site) || (task && !URL.canParse(task)) || (move && (!task || !isSettled(move))) || (parsed.values.backend && !URL.canParse(parsed.values.backend)) || !(timeout > 0)) {
     console.error(USAGE)
     process.exit(2)
   }
-  const results = await smoke({ site, backend: parsed.values.backend, version: parsed.values.version, siteVersion: parsed.values['site-version'], timeout })
-  for (const { name, ok, detail } of results) console.log(`${ok ? 'pass' : 'fail'}  ${name.padEnd(16)}  ${detail}`)
+  const results = await smoke({ site: new URL(site).origin, task: task && new URL(task).origin, move, needTask: move === 'on', backend: parsed.values.backend, version: parsed.values.version, siteVersion: parsed.values['site-version'], timeout })
+  for (const result of results) console.log(smokeLine(result))
   const failed = results.filter(result => !result.ok).length
   console.log(failed ? `${failed} of ${results.length} checks failed.` : `All ${results.length} checks passed.`)
   process.exit(failed ? 1 : 0)

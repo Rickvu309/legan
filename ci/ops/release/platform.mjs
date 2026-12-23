@@ -16,11 +16,15 @@ export function siteConfig(root) {
   return { wrangler, backend }
 }
 
-export function runProgram(command, args, { cwd, env, timeout, log }) {
+export function runProgram(command, args, { cwd, env, timeout, log, input }) {
   return new Promise(resolve => {
     const fd = log ? openSync(log, 'a', 0o600) : 'ignore'
     let stdout = ''
-    const child = spawn(command, args, { cwd, env, stdio: ['ignore', log ? fd : 'pipe', log ? fd : 'pipe'] })
+    const child = spawn(command, args, { cwd, env, stdio: [input === undefined ? 'ignore' : 'pipe', log ? fd : 'pipe', log ? fd : 'pipe'] })
+    if (input !== undefined) {
+      child.stdin.on('error', () => {})
+      child.stdin.end(input)
+    }
     if (!log) child.stdout.on('data', chunk => { stdout += chunk })
     const timer = setTimeout(() => child.kill('SIGKILL'), timeout)
     const done = result => {
@@ -63,15 +67,16 @@ export async function signedIn(tool, { root, env, wrangler }) {
   return null
 }
 
-export async function ask(base, path, timeout = 15_000) {
+export async function ask(base, path, { timeout = 15_000, init = {} } = {}) {
   try {
-    const res = await fetch(new URL(path, base), { redirect: 'manual', signal: AbortSignal.timeout(timeout) })
+    const res = await fetch(new URL(path, base), { redirect: 'manual', signal: AbortSignal.timeout(timeout), ...init })
     const text = await res.text()
     let json = null
     try {
       json = JSON.parse(text)
     } catch {}
-    return { status: res.status, type: res.headers.get('content-type') ?? '', json }
+    const to = res.headers.get('location')
+    return { status: res.status, type: res.headers.get('content-type') ?? '', json, headers: res.headers, location: to && URL.canParse(to, base) ? new URL(to, base).href : null }
   } catch (error) {
     return { status: 0, type: '', json: null, failure: error.cause?.code ?? error.name }
   }
@@ -87,11 +92,6 @@ export async function readLive(site) {
       ? { commit: health.json.version }
       : { commit: null, problem: health.status ? `/api/health answered ${health.status}` : `the site did not answer (${health.failure})` },
   }
-}
-
-export async function pageLoads(site) {
-  const res = await ask(site, '/')
-  return res.status === 200 && res.type.includes('text/html')
 }
 
 export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))

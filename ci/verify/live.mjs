@@ -4,14 +4,20 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { parseArgs } from 'node:util'
+import { answerOf, hostOf, isSettled, moveLine, readMove, taskIn } from '../ops/release/address.mjs'
+import { ask as look, DEFAULT_SITE } from '../ops/release/platform.mjs'
+import { openBrowser } from './core/browser.mjs'
+import { driveSteps, liveTarget, newDriveDir } from './core/drive.mjs'
 import { client, SESSION_COOKIE, signInLocal, writeSessionFile } from './core/session.mjs'
 import { stackDown, stackUp } from './core/stack-control.mjs'
 import { readState, repo } from './core/runs.mjs'
+import { parseSteps } from './core/steps.mjs'
 import { run as drive } from './drive.mjs'
 
-export const summary = 'walk legan.app signed in as the CI check account and say pass or fail, or mint that account\'s session'
+export const summary = 'follow old links and walk the live app signed in as the CI check account and say pass or fail, or mint that account\'s session'
 
-export const LIVE_SITE = 'https://legan.app'
+export const LIVE_SITE = DEFAULT_SITE
+export const TASK_SITE = taskIn(readFileSync(join(repo, 'site', 'wrangler.jsonc'), 'utf8'))
 export const WORKSPACE_NAME = 'Legan CI check'
 export const WORKSPACE_SLUGS = ['legancicheck', 'legan-ci-check']
 const ADDRESSES = WORKSPACE_SLUGS.map(slug => `/${slug}`).join(' or ')
@@ -20,23 +26,29 @@ export const STEPS = join(import.meta.dirname, 'live', 'check.steps')
 export const SKIPPED = `skipped: ${SECRET} is not set, so nothing was checked. The lead mints it once with node ci/verify.mjs live mint and stores it as the ${SECRET} secret of the live-check environment.`
 
 export const USAGE = `Usage:
-  node ci/verify.mjs live check [--stack] [--out <dir>] [--json]
+  node ci/verify.mjs live check [--address auto|legan.app|task.legan.app] [--out <dir>] [--json]
+  node ci/verify.mjs live check --stack [--out <dir>] [--json]
+  node ci/verify.mjs live links [--json]
   node ci/verify.mjs live mint --site <origin> --email <address> --out <file>
 
-check walks ${LIVE_SITE} with the steps in ci/verify/live/check.steps, signed in with the session in the
+check first follows old links from ${LIVE_SITE}, as links does, then walks the live app with the steps in ci/verify/live/check.steps, signed in with the session in the
 ${SECRET} environment variable, and prints pass or fail with the failing lines. It drives only a session whose
 workspace is "${WORKSPACE_NAME}" at ${ADDRESSES}, and refuses any other. Without ${SECRET} it prints why it
-skipped and exits 0. --stack starts a fresh local stack instead, signs in a new account there with the workspace
+skipped and exits 0. --address says where to walk: auto, the default, asks ${LIVE_SITE} whether it sends people on
+to the new address and walks the one people use now. Name the new address to walk it before the move. --stack starts a fresh local stack instead, signs in a new account there with the workspace
 "${WORKSPACE_NAME}", and walks it the same way, so the check is proven with no secret. --out names the folder for
 summary.json and the evidence that passes node ci/verify.mjs evidence --check; nothing else is copied there.
 The .github/workflows/live.yml workflow runs it; node ci/dev.mjs live starts that workflow.
+
+links needs no secret: signed out, it follows old links from ${LIVE_SITE} and checks that they end on the same page,
+and that install.sh and /api/health answer 200 without a redirect. In check the session follows one too, in a browser.
 
 mint is for the lead, once, and again only when a check says the session expired. It sends the sign-in code to
 <address>, asks for the code on the terminal, creates the workspace "${WORKSPACE_NAME}" when the account has none,
 refuses unless its address is ${ADDRESSES}, and writes the session to <file> with mode 600.
 Neither command prints the session.`
 
-const OPTIONS = { stack: { type: 'boolean' }, out: { type: 'string' }, json: { type: 'boolean' }, site: { type: 'string' }, email: { type: 'string' }, help: { type: 'boolean' } }
+const OPTIONS = { address: { type: 'string' }, stack: { type: 'boolean' }, out: { type: 'string' }, json: { type: 'boolean' }, site: { type: 'string' }, email: { type: 'string' }, help: { type: 'boolean' } }
 
 export function sessionFromEnv(value) {
   const text = String(value ?? '').trim()
@@ -99,6 +111,79 @@ export function summaryMarkdown({ verdict, target, line, failing = [], passed = 
   ].join('\n')
 }
 
+export function addressOf(asked, { move, task = TASK_SITE }) {
+  const known = [LIVE_SITE, ...(task ? [task] : [])]
+  if (asked && asked !== 'auto') {
+    const site = known.find(origin => asked === origin || asked === hostOf(origin))
+    if (!site) return { problem: `--address is auto or ${known.map(hostOf).join(' or ')}` }
+    if (site === LIVE_SITE && move.state === 'on') return { problem: `the move is on, so ${hostOf(site)} sends the app to ${hostOf(task)}: walk that address` }
+    return { site }
+  }
+  if (move.state === 'on') return { site: task }
+  return isSettled(move.state) ? { site: LIVE_SITE } : { problem: `${moveLine(move)}. Try again, or name the address with --address` }
+}
+
+export async function followLinks({ site, task, move, both = move === 'on' }) {
+  const steps = []
+  const expect = (step, error) => steps.push({ step, ok: !error, ...(error ? { error } : {}) })
+  const isPage = res => res.status === 200 && res.type.includes('text/html')
+  for (const path of [`/${WORKSPACE_SLUGS[0]}/issues?from=old-link`, `/${WORKSPACE_SLUGS[0]}/settings/agents`, '/login']) {
+    const res = await look(site, path)
+    if (move === 'on') {
+      const right = res.status === 302 && res.location === task + path
+      expect(`signed out: ${hostOf(site)}${path} goes to the same page at ${hostOf(task)}`, right ? null : `it answered ${answerOf(res)}`)
+      if (!right) continue
+      const there = await look(task, path)
+      expect(`signed out: ${hostOf(task)}${path} is a page`, isPage(there) ? null : `it answered ${answerOf(there)}`)
+    } else expect(`signed out: ${hostOf(site)}${path} stays`, isPage(res) ? null : `it answered ${answerOf(res)}`)
+  }
+  for (const origin of both ? [site, task] : [site]) for (const path of ['/install.sh', '/api/health']) {
+    const res = await look(origin, path)
+    expect(`${hostOf(origin)}${path} answers 200 without a redirect`, res.status === 200 ? null : `it answered ${answerOf(res)}`)
+  }
+  return steps
+}
+
+export const signedLinkSteps = ({ site, task, move, slug }) => {
+  const path = `/${slug}/issues`
+  return [`open ${path}?from=old-link`, `url ${move === 'on' ? task : site}${path}`, 'drawn']
+}
+
+async function followSigned({ site, task, move, token, slug }) {
+  const keep = mkdtempSync(join(tmpdir(), 'legan-live-session-'))
+  const file = join(keep, 'session')
+  try {
+    writeSessionFile(file, token)
+    const target = liveTarget({ site, cookieFile: file, slug })
+    const dir = newDriveDir(target.root)
+    const open = async () => {
+      const page = await openBrowser()
+      return { ...page, setSession: async (origin, value) => {
+        for (const at of move === 'on' ? [origin, task] : [origin]) await page.setSession(at, value)
+      } }
+    }
+    try {
+      const { results } = await driveSteps(target, parseSteps(signedLinkSteps({ site, task, move, slug })), { dir, timeout: 15_000, open })
+      return results.map(result => ({ step: `signed in: ${result.step}`, ok: result.ok, ...(result.ok ? {} : { error: result.error, near: result.near }) }))
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  } finally {
+    rmSync(keep, { recursive: true, force: true })
+  }
+}
+
+const moveNow = () => TASK_SITE ? readMove(LIVE_SITE, TASK_SITE) : { state: 'never', detail: '' }
+
+async function links(values, io) {
+  const move = await moveNow()
+  const done = (verdict, code, line, result) => report({ io, values, out: null, target: 'links', verdict, code, line, result })
+  if (!isSettled(move.state)) return done('failed', 1, `${moveLine(move)}.`)
+  const steps = await followLinks({ site: LIVE_SITE, task: TASK_SITE, move: move.state })
+  const passed = steps.every(step => step.ok)
+  return done(passed ? 'passed' : 'failed', passed ? 0 : 1, `${moveLine(move)}, ${passed ? 'and every old link ends where it should, signed out' : 'and an old link or a file that must stay is wrong'}.`, { steps })
+}
+
 async function walk({ site, token, slug, out, io }) {
   const keep = mkdtempSync(join(tmpdir(), 'legan-live-session-'))
   const file = join(keep, 'session')
@@ -155,10 +240,12 @@ function report({ io, values, out, target, verdict, code, line, result = null })
 async function check(values, io) {
   const out = values.out ? resolve(io.cwd, values.out) : null
   const target = values.stack ? 'stack' : 'site'
-  const done = (verdict, code, line, result) => report({ io, values, out, target, verdict, code, line, result })
+  let followed = []
+  const done = (verdict, code, line, result) => report({ io, values, out, target, verdict, code, line, result: followed.length ? { ...result, steps: [...followed, ...(result?.steps ?? [])] } : result })
   let token
   let site = LIVE_SITE
   let started = null
+  let move = null
   try {
     if (values.stack) {
       started = await stackUp({ build: true })
@@ -174,14 +261,24 @@ async function check(values, io) {
       }
       delete process.env[SECRET]
       if (!token) return done('skipped', 0, SKIPPED)
+      move = await moveNow()
+      const chosen = addressOf(values.address, { move })
+      if (chosen.problem) return done('refused', 2, chosen.problem)
+      site = chosen.site
     }
     const account = await checkAccount(client(site, token))
     if (!account.ok) return done(account.code === 2 ? 'refused' : 'failed', account.code, account.line)
+    if (!values.stack && isSettled(move.state)) {
+      const from = { site: LIVE_SITE, task: TASK_SITE, move: move.state }
+      followed = [...await followLinks({ ...from, both: site === TASK_SITE }), ...await followSigned({ ...from, token, slug: account.slug })]
+    }
+    if (!values.stack && !isSettled(move.state)) followed = [{ step: 'every answer agrees on the move', ok: false, error: moveLine(move) }]
+    const linked = followed.every(step => step.ok)
     const result = await walk({ site, token, slug: account.slug, out, io })
     if (result.leaked) return done('failed', 1, `${result.leaked} evidence file${result.leaked === 1 ? '' : 's'} held the session, so the folder was deleted and nothing is uploaded`, result)
     if (result.refused) return done('failed', 1, `the evidence check refused the folder, so it is not uploaded: ${result.refused.split('\n').at(-1)}`, result)
-    const passed = result.code === 0
-    return done(passed ? 'passed' : 'failed', result.code, `${passed ? 'Every step passed' : 'A step failed'} on ${values.stack ? 'a local stack' : site} in the workspace /${account.slug}.`, result)
+    const passed = result.code === 0 && linked
+    return done(passed ? 'passed' : 'failed', result.code || (linked ? 0 : 1), `${passed ? 'Every step passed' : 'A step failed'} on ${values.stack ? 'a local stack' : site} in the workspace /${account.slug}.`, result)
   } catch (error) {
     return done('failed', 1, error.message)
   } finally {
@@ -224,7 +321,8 @@ export async function run(argv, io) {
     io.out(USAGE)
     return 0
   }
-  if (action === 'check' && !extra.length && !values.site && !values.email) return check(values, io)
+  if (action === 'check' && !extra.length && !values.site && !values.email && !(values.stack && values.address)) return check(values, io)
+  if (action === 'links' && !extra.length && Object.keys(values).every(name => name === 'json')) return links(values, io)
   if (action === 'mint' && !extra.length && values.site && values.email && values.out && !values.stack) {
     let site
     try {

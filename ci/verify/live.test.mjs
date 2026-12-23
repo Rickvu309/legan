@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { findRun, run as liveDev, targetOf, verdictOf } from '../dev/live.mjs'
 import { LOCAL_ONLY, parseSteps, readSteps } from './core/steps.mjs'
-import { checkAccount, filesHolding, mint, run, SECRET, sessionFromEnv, siteOf, STEPS, summaryMarkdown, WORKSPACE_NAME, WORKSPACE_SLUGS } from './live.mjs'
+import { addressOf, checkAccount, filesHolding, signedLinkSteps, mint, run, SECRET, sessionFromEnv, siteOf, STEPS, summaryMarkdown, WORKSPACE_NAME, WORKSPACE_SLUGS } from './live.mjs'
 
 const [WORKSPACE_SLUG, HYPHEN_SLUG] = WORKSPACE_SLUGS
 
@@ -198,4 +198,22 @@ test('the launcher runs the site check only from main', async () => {
   const { lines, io } = ioOf()
   assert.equal(await liveDev(['--ref', 'x'], io), 2)
   assert.match(lines.join('\n'), /only from main/)
+})
+
+test('the walk goes where people are: legan.app before the move, the new address after it, and never guesses while it changes', () => {
+  const task = 'https://task.legan.app'
+  const [on, off, changing] = ['on', 'back', 'changing'].map(state => ({ state, detail: '' }))
+  assert.deepEqual(addressOf(undefined, { move: off, task }), { site: 'https://legan.app' })
+  assert.deepEqual(addressOf('auto', { move: on, task }), { site: task })
+  assert.match(addressOf('auto', { move: changing, task }).problem, /changing/)
+  assert.deepEqual(addressOf('task.legan.app', { move: off, task }), { site: task })
+  assert.match(addressOf('legan.app', { move: on, task }).problem, /walk that address/)
+  assert.match(addressOf('https://evil.example', { move: on, task }).problem, /--address is auto or legan\.app or task\.legan\.app/)
+})
+
+test('the signed-in link is opened at legan.app and must land at the address people use', () => {
+  const at = move => signedLinkSteps({ site: 'https://legan.app', task: 'https://task.legan.app', move, slug: WORKSPACE_SLUG })
+  assert.deepEqual(at('on'), ['open /legancicheck/issues?from=old-link', 'url https://task.legan.app/legancicheck/issues', 'drawn'])
+  assert.equal(at('back')[1], 'url https://legan.app/legancicheck/issues')
+  assert.equal(parseSteps(at('on')).length, 3)
 })

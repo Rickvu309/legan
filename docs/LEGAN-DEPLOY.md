@@ -1,6 +1,6 @@
 # Deploying the Legan backend
 
-Use `node ci/ops.mjs status`, `deploy`, `restart`, `rollback`, `backup`, and `drill` from a clean checkout of `main`. Never paste secrets into commands, files, PRs, or chat.
+Use `node ci/ops.mjs status`, `deploy`, `move`, `restart`, `rollback`, `backup`, and `drill` from a clean checkout of `main`. Never paste secrets into commands, files, PRs, or chat.
 
 ## External infrastructure
 
@@ -9,7 +9,7 @@ Use `node ci/ops.mjs status`, `deploy`, `restart`, `rollback`, `backup`, and `dr
 | Railway project | `legan`, id `47929477-d4e1-42a9-98ef-73442ccab8e7`, environment `production` (Hobby plan: no automatic Railway backups; run `node ci/ops.mjs backup`) |
 | Services | `api` (`server/Dockerfile`, volume `api-files` at `/data`), `postgres` (Postgres 18, private network) |
 | Backend origin | `https://api-production-cd61333c.up.railway.app` (`asia-southeast1`), configured in `site/wrangler.jsonc` |
-| Cloudflare Worker | `legan-web` on `legan.app`; Email Routing catch-all on `in.legan.app` forwards to Worker (`wrangler.jsonc` intentionally omits `addresses`) |
+| Cloudflare Worker | `legan-web` on `legan.app` and `task.legan.app`: one Worker, one backend, one database (see Move to task.legan.app); Email Routing catch-all on `in.legan.app` forwards to Worker (`wrangler.jsonc` intentionally omits `addresses`) |
 | Docs Worker | `legan-docs` on `docs.legan.app` (custom domain), static assets from `docs-site/dist`, configured in `docs-site/wrangler.jsonc` |
 
 ## Tools
@@ -46,6 +46,26 @@ Install Railway CLI (`railway login`, link project `47929477-d4e1-42a9-98ef-7344
 
 Run `node ci/ops.mjs deploy` from a clean checkout of `main` (or `git switch --detach <commit>` followed by `node ci/ops.mjs deploy --commit <commit>` for a specific commit). Deploy settling waits across 24 checks / 2 minutes because Cloudflare edge PoPs serve old and new Worker assets briefly during rollout (`site/scripts/carry.mjs` preserves prior hashed assets). Add-only migrations stay safe across rolling deploys.
 
+The tools look at both addresses and name the one that is wrong. The new address counts only once the live site's commit has it in `site/wrangler.jsonc`. After every backend deploy, a change with the real `Origin` must be accepted at each address, or the deploy stops and names the rollback to run.
+
+## Move to task.legan.app
+
+`TASK_MOVE` says whether `legan.app` sends people to `task.legan.app`. It is a secret on the Worker, not a variable in `site/wrangler.jsonc`, so a later deploy or rollback never changes it. It has three states: never set, `on`, and `back`, which `node ci/ops.mjs move off` writes so that the app can fetch text left at the new address. `node ci/ops.mjs move` says which state is live, or that it is changing.
+
+1. Deploy before the move: `node ci/ops.mjs deploy`. The first deploy creates the domain and its certificate. The deploy waits up to 10 minutes for it, then goes on without it. A computer that asked for the address too early can remember "not found" for 30 minutes.
+2. Check the new address: `node ci/ops.mjs move`. A note that nobody can save at `task.legan.app` is expected here.
+3. Set `TASK_ORIGIN` to `https://task.legan.app` on the backend (see Variables). The backend restarts.
+4. Check saving: `node ci/ops.mjs move` must show `pass  task saves`. Then run `node ci/dev.mjs live --address task.legan.app`, which walks the new address signed in.
+5. Turn it on: `node ci/ops.mjs move on`. It refuses unless the new address opens and saves, waits until every answer agrees, and runs the smoke check.
+6. Check: `node ci/dev.mjs live`. It follows old links from `legan.app`, signed out and signed in, then walks the address people use now.
+
+To go back: `node ci/ops.mjs move off`. It needs only a Wrangler sign-in: no build, no pull request, no green `main`. Cloudflare takes the change in seconds, and the command then watches for 2 minutes. People already at `task.legan.app` can keep working there.
+
+Two traps:
+
+- A site deploy replaces the Worker's whole list of addresses. A rollback to a commit whose `site/wrangler.jsonc` lacks `task.legan.app` removes that address, so `rollback` refuses it while the move is on: run `node ci/ops.mjs move off` first. After that it still needs `--lose-new-address`, because people have sign-ins and unsent text there.
+- A backend rollback through Railway also restores that deployment's variables. If it ran before step 3, `TASK_ORIGIN` is gone and nobody can save at `task.legan.app`. Once the move has been on, `rollback` therefore redeploys the old commit with `TASK_ORIGIN` set, which takes a few minutes longer. It refuses a commit that doesn't know `TASK_ORIGIN`. `--lose-new-address` skips both protections. Afterwards `rollback` checks saving and says to set `TASK_ORIGIN` again if it is missing.
+
 ## Deploy the docs
 
 The docs at `docs.legan.app` deploy on their own; the backend deploy does not touch them. From a clean checkout of `main`, run `bun install --frozen-lockfile --cwd app`, then in `docs-site/` run `bun install` and `bun run deploy`. It builds and checks the site, carries the hashed files the live docs still use (`docs-site/scripts/carry.mjs`, so pages open during the rollout keep loading), then runs `npx --yes wrangler@4.173.1 deploy`. Check with `curl -I https://docs.legan.app/` (200 with the security headers) and `curl -H 'Accept: text/markdown' https://docs.legan.app/` (Markdown). To roll back, run `npx --yes wrangler@4.173.1 rollback` in `docs-site/`. Add a renamed page's old URL to `docs-site/worker/redirects.js`.
@@ -67,7 +87,7 @@ Overwrites the live database with the dump:
 3. Stop the backend: `railway down --service api --yes`.
 4. Restore (`pg_restore --clean --if-exists --single-transaction`):
    `railway ssh --service postgres -- "echo $(base64 -w0 .railway/pg-restore.sh) | base64 -d | sh -s -- /legan-backups/<name>.dump railway"`
-5. Restore the target service build (`node ci/ops.mjs rollback --to <commit>`, or `node ci/ops.mjs deploy` for current `main`), then run `node ci/smoke.mjs https://legan.app`.
+5. Restore the target service build (`node ci/ops.mjs rollback --to <commit>`, or `node ci/ops.mjs deploy` for current `main`), then run `node ci/smoke.mjs https://legan.app --task https://task.legan.app`.
 
 ## Drill log
 

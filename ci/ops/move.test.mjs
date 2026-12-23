@@ -1,0 +1,203 @@
+import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+import { run as deployRun } from './deploy.mjs'
+import { run } from './move.mjs'
+import { MOVED, collect, fakeTools, makeRepo, startPlatform } from './release/harness.mjs'
+import { run as rollbackRun } from './rollback.mjs'
+import { run as statusRun } from './status.mjs'
+
+const NOW = Date.UTC(2026, 11, 23, 12, 0, 0)
+const FAST = ['--wait', '5', '--settle-answers', '3', '--settle-gap', '0.02']
+const CHANGES = c => (c.name === 'npx' && c.args.at(-1) !== 'whoami') || (c.name === 'bun' && c.args[0] !== '--version') || (c.name === 'railway' && ['up', 'variable'].includes(c.args[0])) || (c.name === 'railway' && c.args[0] === 'api' && c.args[1].includes('deploymentRollback'))
+
+async function setup(t, { tools = {}, platform: options = {}, live = true } = {}) {
+  const platform = await startPlatform(options)
+  const repo = makeRepo({ backendOrigin: platform.backend })
+  const before = repo.first
+  const moved = repo.commit(MOVED(platform), 'two addresses')
+  const at = live ? moved : before
+  platform.seed(live ? [before, moved] : [before])
+  platform.state.site = { commit: at, dirty: false }
+  platform.state.siteHistory = live ? [{ commit: before, replaced: '2026-12-22T09:00:00.000Z' }] : []
+  const fakes = fakeTools(platform, tools)
+  t.after(async () => { await platform.close(); repo.remove(); fakes.remove() })
+  const call = async (command, ...args) => {
+    const out = collect(repo.work, fakes.env)
+    const code = await command(['--site-url', platform.site, ...args], out.io, { now: () => NOW })
+    return { code, text: out.text() }
+  }
+  const changes = () => fakes.calls().filter(CHANGES).map(c => [c.name, ...c.args].join(' '))
+  return { platform, repo, fakes, before, moved, call, changes, move: (...args) => call(run, ...(args.length ? FAST : []), ...args), host: new URL(platform.task).host }
+}
+
+describe('ops move', { concurrency: 4 }, () => {
+  test('on sets the secret on the Worker, waits until every answer agrees, checks both addresses and says how long it took; off goes back', async t => {
+    const { platform, move, changes, host } = await setup(t)
+    const on = await move('on')
+    assert.equal(on.code, 0, on.text)
+    assert.deepEqual(changes(), ['npx --yes wrangler@4.173.1 secret put TASK_MOVE'])
+    assert.equal(platform.state.move, 'on')
+    assert.match(on.text, /^ok {6}every answer from 127\.0\.0\.1:\d+ says on, 3 looks in a row, \d+s after the change; the first after \d+s; other states: (never|changing) x\d+/m)
+    assert.match(on.text, /^The move is on\. It took \d+s\.$/m)
+    const state = await move()
+    assert.equal(state.code, 0, state.text)
+    assert.match(state.text, /^the move is on$/m)
+    assert.match(state.text, new RegExp(`^pass  task saves {8}the backend accepts changes from ${host}$`, 'm'))
+    const off = await move('off')
+    assert.equal(off.code, 0, off.text)
+    assert.equal(platform.state.move, 'back')
+    assert.match((await move()).text, /^the move is off again \(back\): it was on before$/m)
+    assert.match(off.text, /^The move is off\. It took \d+s\.$/m)
+  })
+
+  test('a mixed state is called changing, never on or off', async t => {
+    const { platform, move, call } = await setup(t)
+    platform.state.mixed = true
+    const { code, text } = await move()
+    assert.equal(code, 1)
+    assert.match(text, /^the move is changing: the answers disagree \(.+\)$/m)
+    assert.doesNotMatch(text, /^the move (is (on|off)|was)/m)
+    const status = await call(statusRun)
+    assert.equal(status.code, 1)
+    assert.match(status.text, /^new address .*the move is changing/m)
+  })
+
+  test('on refuses while the new address does not answer, cannot save, redirects the api, or the live site is too old', async t => {
+    const { platform, move, changes, before } = await setup(t)
+    platform.state.taskUp = false
+    assert.match((await move('on')).text, /^refuse {2}task page: .*no answer/m)
+    platform.state.taskUp = true
+    platform.state.accepts = [platform.site]
+    const refused = await move('on')
+    assert.equal(refused.code, 1)
+    assert.match(refused.text, new RegExp(`^refuse {2}task saves: .*nobody can save there\\. Set TASK_ORIGIN=${platform.task} on the backend$`, 'm'))
+    platform.state.accepts = null
+    platform.state.redirects = ['/api']
+    assert.match((await move('on')).text, /^refuse {2}site redirects: .*\/api answered 302/m)
+    platform.state.redirects = []
+    platform.state.site = { commit: before, dirty: false }
+    assert.match((await move('on')).text, /^refuse {2}the live site \w{7} has no second address: deploy the site first$/m)
+    assert.deepEqual(changes(), [])
+  })
+
+  test('on refuses a live Worker that does not know TASK_MOVE', async t => {
+    const { platform, repo, move, changes } = await setup(t)
+    platform.state.site = { commit: repo.commit({ 'site/worker/addresses.js': 'export {}\n' }), dirty: false }
+    assert.match((await move('on')).text, /^refuse {2}the Worker at the live commit \w{7} does not know TASK_MOVE: deploy the site first$/m)
+    assert.deepEqual(changes(), [])
+  })
+
+  test('off goes through when the new address and saving are broken, and is refused only without a Wrangler sign-in', async t => {
+    const { platform, fakes, move, changes } = await setup(t, { tools: { wrangler: false } })
+    Object.assign(platform.state, { move: 'on', taskUp: false, accepts: [platform.site] })
+    const signedOut = await move('off')
+    assert.equal(signedOut.code, 2)
+    assert.match(signedOut.text, /^refuse {2}wrangler is not signed in/m)
+    assert.deepEqual(changes(), [])
+    fakes.set({ wrangler: true })
+    const { code, text } = await move('off')
+    assert.equal(code, 1)
+    assert.match(text, /^The move is off after \d+s, but the smoke check failed\.$/m)
+    assert.equal(platform.state.move, 'back')
+  })
+
+  test('a change that never settles fails and says how to go back, and a dry run changes nothing', async t => {
+    const { move, changes, platform } = await setup(t, { platform: { moveDelayMs: 60_000 } })
+    const dry = await move('on', '--dry-run')
+    assert.equal(dry.code, 0, dry.text)
+    assert.deepEqual(changes(), [])
+    const { code, text } = await move('on', '--wait', '0.3')
+    assert.equal(code, 1)
+    assert.match(text, /^failed .*did not agree on "on" within 0s/m)
+    assert.match(text, /Go back with node ci\/ops\.mjs move off$/m)
+    platform.state.mixed = false
+  })
+})
+
+describe('releases with two addresses', { concurrency: 4 }, () => {
+  const DEPLOY = ['--poll', '0.02', ...FAST]
+  const ROLLBACK = ['--poll', '0.02', '--wait', '5']
+
+  test('the first deploy waits for the new address with a limit, then goes on without it', async t => {
+    const { platform, call, host } = await setup(t, { live: false })
+    platform.state.taskUp = false
+    const { code, text } = await call(deployRun, ...DEPLOY, '--wait', '1')
+    assert.equal(code, 0, text)
+    assert.match(text, new RegExp(`^note {4}${host} did not settle on \\w{7} within 1s`, 'm'))
+    assert.match(text, /^note {4}smoke task page: .*Nobody is sent to .* before the move$/m)
+    assert.match(text, /^Deployed backend and site at/m)
+  })
+
+  test('a deploy settles both addresses, and an old commit or a dead page at the new one is named', async t => {
+    const { platform, repo, call, host } = await setup(t)
+    platform.state.move = 'on'
+    repo.commit({ 'app/src/App.jsx': 'export const a = 2\n' })
+    const good = await call(deployRun, ...DEPLOY)
+    assert.equal(good.code, 0, good.text)
+    assert.match(good.text, new RegExp(`^ok {6}${host} settled on \\w{7}`, 'm'))
+    repo.commit({ 'app/src/App.jsx': 'export const a = 3\n' })
+    platform.state.taskUp = false
+    const bad = await call(deployRun, ...DEPLOY, '--wait', '0.5')
+    assert.equal(bad.code, 1)
+    assert.match(bad.text, new RegExp(`^failed {2}${host} did not settle`, 'm'))
+    assert.match(bad.text, /^Next, unless you can fix the cause at once: node ci\/ops\.mjs rollback --previous --site$/m)
+    const status = await call(statusRun)
+    assert.equal(status.code, 1)
+    assert.match(status.text, new RegExp(`^new address  ${host} is wrong: the site did not answer`, 'm'))
+  })
+
+  test('a backend that refuses every save from the real site fails the deploy before the site goes out, and names the rollback', async t => {
+    const { platform, repo, call, changes } = await setup(t)
+    repo.commit({ 'server/src/main.ts': 'export const s = 2\n', 'app/src/App.jsx': 'export const a = 2\n' })
+    platform.state.accepts = []
+    const { code, text } = await call(deployRun, ...DEPLOY)
+    assert.equal(code, 1)
+    assert.match(text, /^failed {2}the backend refuses every change from 127\.0\.0\.1:\d+, so nobody can save there$/m)
+    assert.match(text, /^Next, unless you can fix the cause at once: node ci\/ops\.mjs rollback --previous --backend$/m)
+    assert.equal(changes().some(line => line.startsWith('bun')), false)
+  })
+
+  test('a site rollback that would remove the new address is refused while the move is on, needs a flag once it was on, and is only noted before the move', async t => {
+    const { platform, call, changes, before } = await setup(t)
+    platform.state.move = 'on'
+    const { code, text } = await call(rollbackRun, '--to', before, ...ROLLBACK)
+    assert.equal(code, 1)
+    assert.match(text, /^refuse {2}site\/wrangler\.jsonc at \w{7} lacks 127\.0\.0\.1:\d+, .*Run node ci\/ops\.mjs move off first, then this again$/m)
+    assert.match(text, /^refuse {2}the backend at \w{7} does not know TASK_ORIGIN, .*\. Pass --lose-new-address if you accept that$/m)
+    assert.deepEqual(changes(), [])
+    platform.state.move = 'back'
+    const back = await call(rollbackRun, '--to', before, ...ROLLBACK)
+    assert.equal(back.code, 1)
+    assert.match(back.text, /^refuse {2}site\/wrangler\.jsonc at .*unsent text people have there\. Pass --lose-new-address/m)
+    assert.equal((await call(rollbackRun, '--to', before, '--lose-new-address', '--dry-run', ...ROLLBACK)).code, 0)
+    platform.state.move = 'never'
+    const off = await call(rollbackRun, '--to', before, ...ROLLBACK)
+    assert.equal(off.code, 0, off.text)
+    assert.match(off.text, /^note {4}site\/wrangler\.jsonc at \w{7} lacks/m)
+  })
+
+  test('a backend rollback while the new address is used redeploys with TASK_ORIGIN in the same step; with the flag Railway restores the old variables and the loss is named', async t => {
+    for (const state of ['on', 'back']) {
+      const { platform, repo, moved, call, changes } = await setup(t)
+      const bad = repo.commit({ 'server/src/main.ts': 'export const s = 9\n' })
+      platform.seed([moved, bad])
+      Object.assign(platform.state, { move: state, accepts: [platform.site] })
+      const kept = await call(rollbackRun, '--to', moved, '--backend', ...ROLLBACK)
+      assert.equal(kept.code, 0, kept.text)
+      assert.ok(changes().some(line => line.startsWith(`railway variable set TASK_ORIGIN=${platform.task} `) && line.endsWith('--skip-deploys')))
+      assert.equal(changes().some(line => line.includes('deploymentRollback')), false)
+      platform.seed([moved, bad])
+      platform.state.accepts = [platform.site]
+      const lost = await call(rollbackRun, '--to', moved, '--backend', '--lose-new-address', ...ROLLBACK)
+      assert.equal(lost.code, 1)
+      assert.match(lost.text, new RegExp(`^failed {2}.*nobody can save there\\. Set TASK_ORIGIN=${platform.task} on the backend$`, 'm'))
+    }
+  })
+
+  test('status before the first deploy never looks up the new address', async t => {
+    const { platform, call } = await setup(t, { live: false })
+    platform.state.taskUp = false
+    const { text } = await call(statusRun)
+    assert.doesNotMatch(text, /new address/)
+  })
+})

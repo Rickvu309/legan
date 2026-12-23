@@ -1,11 +1,12 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
+import { hostOf, isUsed, taskAt } from './release/address.mjs'
 import { DEFAULT_SITE, MINUTE, RAILWAY_TARGET, ask, logFolder, readLive, signedIn, siteConfig } from './release/platform.mjs'
 import { backupProblem } from './release/schema.mjs'
 import { deployLine, describePart, gitIn, readState, repositoryRoot } from './release/state.mjs'
 import { SETTLE, settleSite } from './release/settle.mjs'
-import { releaseSteps, smokeLive } from './release/steps.mjs'
+import { backendSaves, releaseSteps, smokeCommand, smokeLive } from './release/steps.mjs'
 
 export const summary = 'Put origin/main live: the site, the backend or both, in the safe order, then run the smoke check. --dry-run prints the plan.'
 const USAGE = 'Usage: node ci/ops.mjs deploy [--commit <sha>] [--site] [--backend] [--dry-run] [--backup-taken <dump name>] [--site-url <origin>] [--wait <seconds>] [--poll <seconds>] [--settle-answers <n>] [--settle-gap <seconds>] [--settle-files <n>]'
@@ -77,6 +78,7 @@ export async function run(argv, io, { now = Date.now } = {}) {
   io.out(`${values.commit ? 'commit      ' : 'origin/main '} ${sha.slice(0, 7)}, ${state.ci.text}`)
   io.out(`site         ${describePart(state.site)}`)
   io.out(`backend      ${describePart(state.backend)}`)
+  if (state.task.line) io.out(`new address  ${state.task.line}`)
   for (const line of judgedLines(state.backend.judged)) io.out(line)
 
   const asked = values.site || values.backend ? ['site', 'backend'].filter(part => values[part]) : ['site', 'backend']
@@ -126,21 +128,24 @@ export async function run(argv, io, { now = Date.now } = {}) {
     if (problem) setup.push(problem)
   }
 
+  const task = parts.includes('site') ? taskAt(root, sha) : state.task.origin
+  const taskNeeded = isUsed(state.task.move.state)
   const steps = {
     backend: [
       `railway variable set LEGAN_VERSION=${sha} ${RAILWAY_TARGET.join(' ')} --skip-deploys`,
       `railway up server --path-as-root ${RAILWAY_TARGET.join(' ')} --detach --message ${sha}`,
-      `wait until ${siteUrl}/api/health answers version ${sha.slice(0, 7)}`,
+      `wait until ${siteUrl}/api/health answers version ${sha.slice(0, 7)}, then check that the backend accepts changes from ${[siteUrl, ...(task ? [task] : [])].map(hostOf).join(' and ')}`,
     ],
     site: [
       'bun install --frozen-lockfile --cwd app', 'bun install --frozen-lockfile --cwd site', 'bun --cwd site run deploy',
       `wait until ${siteUrl}/version.json answers commit ${sha.slice(0, 7)}, ${siteUrl}/ loads and ${settle.files} new hashed files answer 200, on ${settle.answers} checks in a row ${settle.gapMs / 1000}s apart`,
+      ...(task ? [`at the same time wait the same way for ${task}/version.json, ${task}/ and ${task}/login, for at most ${waitMs / 1000}s${taskNeeded ? '' : '; nobody is sent there yet, so the deploy goes on without it'}`] : []),
       ...(runnerVersion ? [`wait until ${siteUrl}/runner/manifest.json answers version ${runnerVersion} from runner/package.json`] : []),
     ],
   }
   io.out(`Plan: ${order.join(', then ')}${parts.length === 2 ? (runnerFirst ? ' (the runner changed, so the Worker goes first)' : ' (the runner did not change, so the backend goes first)') : ''}.`)
   for (const part of order) for (const step of steps[part]) io.out(`  ${part.padEnd(7)}  ${step}`)
-  io.out(`  smoke    node ci/smoke.mjs ${siteUrl} --backend ${config.backend} --version <backend commit> --site-version <site commit>`)
+  io.out(`  smoke    ${smokeCommand({ siteUrl, task, backend: config.backend })}`)
   for (const line of setup) io.out(`refuse  ${line}`)
   for (const line of refusals) io.out(`refuse  ${line}`)
   if (setup.length || refusals.length) {
@@ -154,28 +159,40 @@ export async function run(argv, io, { now = Date.now } = {}) {
 
   const logs = logFolder()
   const { step, carried, waitFor } = releaseSteps({ io, env, root, logs, waitMs, pollMs })
+  const settleBoth = async () => {
+    const [main, second] = await Promise.all([
+      settleSite({ io, siteUrl, sha, waitMs, ...settle }),
+      task && settleSite({ io, siteUrl: task, name: hostOf(task), task: true, needed: taskNeeded, sha, waitMs, ...settle }),
+    ])
+    return main.ok && (!second || second.ok || !taskNeeded)
+  }
+  const back = part => `Next, unless you can fix the cause at once: node ci/ops.mjs rollback --previous${part ? ` --${part}` : ''}`
   const deploy = {
     backend: async () =>
       (await step('backend-version', 'railway', ['variable', 'set', `LEGAN_VERSION=${sha}`, ...RAILWAY_TARGET, '--skip-deploys'], { timeout: 2 * MINUTE })) &&
       (await step('backend-up', 'railway', ['up', 'server', '--path-as-root', ...RAILWAY_TARGET, '--detach', '--message', sha], { timeout: 15 * MINUTE })) &&
-      (await waitFor(`the backend answers ${sha.slice(0, 7)}`, async () => (await readLive(siteUrl)).backend.commit === sha)),
+      (await waitFor(`the backend answers ${sha.slice(0, 7)}`, async () => (await readLive(siteUrl)).backend.commit === sha)) &&
+      (await backendSaves({ io, root, siteUrl })),
     site: async () =>
       (await step('app-install', 'bun', ['install', '--frozen-lockfile', '--cwd', 'app'], { timeout: 15 * MINUTE })) &&
       (await step('site-install', 'bun', ['install', '--frozen-lockfile', '--cwd', 'site'], { timeout: 15 * MINUTE })) &&
       (await step('site-deploy', 'bun', ['--cwd', 'site', 'run', 'deploy'], { timeout: 30 * MINUTE })) &&
       carried(join(logs, 'site-deploy.log')) &&
-      (await settleSite({ io, siteUrl, sha, waitMs, ...settle })).ok &&
+      (await settleBoth()) &&
       (!runnerVersion || (await waitFor(`the site serves runner ${runnerVersion}`, async () => (await ask(siteUrl, '/runner/manifest.json')).json?.version === runnerVersion))),
   }
   for (const part of order) {
     if (!(await deploy[part]())) {
       io.out(`Deploy failed at the ${part}. Logs are in ${logs}.`)
+      const live = await readLive(siteUrl)
+      if (live[part].commit === sha) io.out(back(part))
       return 1
     }
   }
 
-  const { failed } = await smokeLive({ io, siteUrl, backend: config.backend, fallback: sha })
+  const { failed, refused } = await smokeLive({ io, root, siteUrl, backend: config.backend, fallback: sha })
   io.out(`Logs are in ${logs}.`)
   io.out(failed ? `Deployed ${order.join(' and ')} at ${sha.slice(0, 7)}, but the smoke check failed.` : `Deployed ${order.join(' and ')} at ${sha.slice(0, 7)}.`)
+  if (refused) io.out(back(order.length === 1 ? order[0] : null))
   return failed ? 1 : 0
 }

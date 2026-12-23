@@ -28,6 +28,11 @@ async function main() {
     return finish(0)
   }
   if (name === 'npx') {
+    if (args.includes('secret')) {
+      if (config.secretFails) return finish(1)
+      await control('/move', { name: args.at(-1), value: readFileSync(0, 'utf8') })
+      return finish(0)
+    }
     if (args.at(-1) === 'deploy') {
       if (config.wranglerDeployFails) return finish(1)
       const version = JSON.parse(readFileSync('dist/version.json', 'utf8'))
@@ -63,7 +68,7 @@ async function main() {
   if (name === 'railway') {
     if (args[0] === 'whoami') return finish(config.railway ? 0 : 1)
     if (args[0] === 'variable') {
-      await control('/variable', { value: args[2].split('=')[1] })
+      await control('/variable', { name: args[2].split('=')[0], value: args[2].slice(args[2].indexOf('=') + 1) })
       return finish(0)
     }
     if (args[0] === 'up') {
@@ -112,8 +117,8 @@ const body = req => new Promise(resolve => {
   req.on('end', () => resolve(text ? JSON.parse(text) : {}))
 })
 
-export async function startPlatform({ site = null, backend = null, upDelayMs = 50, restartDownMs = 300, restartVersion = null, staleEvery = 0 } = {}) {
-  const state = { site, backend, siteHistory: [], siteFiles: {}, fileRequests: [], previousSite: null, versionAnswers: 0, deployments: [], runner: null, pending: null, downUntil: 0, controls: [], writes: [] }
+export async function startPlatform({ site = null, backend = null, upDelayMs = 50, restartDownMs = 300, restartVersion = null, staleEvery = 0, moveDelayMs = 50 } = {}) {
+  const state = { site, backend, siteHistory: [], siteFiles: {}, fileRequests: [], previousSite: null, versionAnswers: 0, deployments: [], runner: null, pending: null, downUntil: 0, move: 'never', mixed: false, answers: 0, taskUp: true, accepts: null, redirects: [], controls: [], writes: [] }
   let clock = Date.UTC(2026, 11, 18, 8, 0, 0)
   const timers = new Set()
   const later = (fn, ms) => timers.add(setTimeout(fn, ms))
@@ -134,13 +139,28 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
   }
   const healthy = () => state.backend && Date.now() >= state.downUntil
   const health = res => healthy() ? send(res, 200, { ok: true, version: state.backend, db: 'ok' }) : send(res, 503, { error: { code: 'unavailable' } })
-  const siteServer = await listen(async (req, res) => {
+  const origins = {}
+  const moveTo = json => {
+    if (json.name !== 'TASK_MOVE') return
+    state.mixed = true
+    later(() => {
+      state.mixed = false
+      state.move = json.value
+    }, moveDelayMs)
+  }
+  const serve = second => async (req, res) => {
     const path = new URL(req.url, 'http://site').pathname
+    if (second && !state.taskUp) return req.socket.destroy()
+    if (state.redirects.includes(path)) {
+      res.writeHead(302, { location: origins.task + req.url })
+      return res.end()
+    }
     if (path.startsWith('/__control/')) {
       const what = path.slice('/__control/'.length)
       const json = await body(req)
       if (what !== 'deployments' && what !== 'deployment') state.controls.push(what)
-      if (what === 'variable') state.pending = json.value
+      if (what === 'variable' && json.name === 'LEGAN_VERSION') state.pending = json.value
+      if (what === 'variable' && json.name === 'TASK_ORIGIN') state.accepts = [origins.site, json.value]
       if (what === 'up') later(() => {
         state.backend = state.pending
         addDeployment(state.pending, { message: json.message })
@@ -168,6 +188,7 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
         state.previousSite = state.site
         state.site = { commit: json.commit, dirty: json.dirty }
       }
+      if (what === 'move') moveTo(json)
       if (what === 'restart') later(() => {
         state.downUntil = Date.now() + restartDownMs
         if (restartVersion) later(() => { state.backend = restartVersion }, restartDownMs / 2)
@@ -185,20 +206,48 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
     }
     if (path === '/api/health') return health(res)
     if (path === '/runner/manifest.json') return state.runner ? send(res, 200, { version: state.runner }) : send(res, 404, {})
-    if (path === '/api/edge-probe') return send(res, 403, { error: { code: 'origin_refused' } })
+    if (path === '/api/edge-probe') {
+      const accepted = state.accepts ?? [origins.site, origins.task]
+      return accepted.includes(req.headers.origin) ? send(res, 404, { error: { code: 'not_found' } }) : send(res, 403, { error: { code: 'origin_refused' } })
+    }
+    if (second && path === '/') {
+      res.writeHead(302, { location: '/login' })
+      return res.end()
+    }
+    const on = state.mixed ? ++state.answers % 2 === 0 : state.move === 'on'
+    if (path === '/kept') {
+      const used = state.mixed ? on : state.move !== 'never'
+      res.writeHead(used ? 200 : 404, { 'content-type': 'text/html', ...(used ? { 'content-security-policy': `default-src 'none'; frame-ancestors ${state.framedBy ?? (second ? origins.site : origins.task)}` } : {}) })
+      return res.end()
+    }
+    if (!second && on && !/^\/($|api|install|runner)/.test(path)) {
+      res.writeHead(302, { location: origins.task + req.url })
+      return res.end()
+    }
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
     res.end('<!doctype html><title>Legan</title>')
-  })
+  }
+  const siteServer = await listen(serve(false))
+  const taskServer = await listen(serve(true))
+  origins.site = siteServer.origin
+  origins.task = taskServer.origin
   const backendServer = await listen((req, res) => {
     const path = new URL(req.url, 'http://backend').pathname
     if (path === '/api/health') return health(res)
     send(res, 404, { error: { code: 'not_found' } })
   })
-  return { state, seed, site: siteServer.origin, backend: backendServer.origin, close: () => {
+  return { state, seed, site: siteServer.origin, task: taskServer.origin, backend: backendServer.origin, close: () => {
     for (const timer of timers) clearTimeout(timer)
-    return Promise.all([siteServer.close(), backendServer.close()])
+    return Promise.all([siteServer.close(), taskServer.close(), backendServer.close()])
   } }
 }
+
+export const wranglerAt = ({ backend, task }) => JSON.stringify({ routes: task ? [{ pattern: new URL(task).host, custom_domain: true }] : [], vars: { BACKEND_ORIGIN: backend, ...(task ? { TASK_ORIGIN: task } : {}) } })
+export const MOVED = platform => ({
+  'site/wrangler.jsonc': wranglerAt(platform),
+  'site/worker/addresses.js': 'export const on = env => env.TASK_MOVE\n',
+  'server/src/platform/config.ts': 'export const names = ["TASK_ORIGIN"]\n',
+})
 
 export function makeRepo({ backendOrigin }) {
   const dir = mkdtempSync(join(tmpdir(), 'legan-ops-repo-'))
@@ -224,7 +273,7 @@ export function makeRepo({ backendOrigin }) {
     'app/bun.lock': '{}\n',
     'site/bun.lock': '{}\n',
     'site/package.json': JSON.stringify({ scripts: { deploy: 'bun run check && npx --yes wrangler@4.173.1 deploy' } }),
-    'site/wrangler.jsonc': JSON.stringify({ vars: { BACKEND_ORIGIN: backendOrigin } }),
+    'site/wrangler.jsonc': wranglerAt({ backend: backendOrigin }),
     'server/src/main.ts': 'export {}\n',
     'server/.dockerignore': readFileSync(join(import.meta.dirname, '../../../server/.dockerignore'), 'utf8'),
     'server/src/modules/files/migrations/001_files.sql': 'create table files (id text);\n',
