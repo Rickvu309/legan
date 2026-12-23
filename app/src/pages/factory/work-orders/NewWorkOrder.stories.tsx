@@ -61,6 +61,19 @@ export const DefaultsKeepNoDraft: Story = {
   },
 }
 
+export const TitleFromTheBlueprint: Story = {
+  ...page(LIST),
+  name: 'Starts with the blueprint’s title, and typing replaces it',
+  play: async ({ canvasElement }) => {
+    const dialog = await openWith(canvasElement, { blueprint: 'bpr-2' })
+    const title = dialog.getByRole('textbox', { name: 'Work order title' })
+    await expect(title).toHaveValue(getState().blueprints!.find(one => one.id === 'bpr-2')!.title)
+    await expect(title).toHaveFocus()
+    await userEvent.keyboard('Cache the report')
+    await expect(title).toHaveValue('Cache the report')
+  },
+}
+
 export const Linked: Story = {
   ...page(LIST),
   name: 'Opened from a group or a parent, every value shows',
