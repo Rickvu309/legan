@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { useRef } from 'react'
 import { DesignSystemProvider, Frame, OverlayHost } from '../../../design-system/index.ts'
-import { getRoute, hrefTo } from '../../../lib/router.ts'
+import { getRoute, hrefTo, navigate } from '../../../lib/router.ts'
 import { getState, reset, update, useStore } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { access } from '../api.ts'
@@ -410,3 +410,54 @@ export const CMakesARequirement = makes('/factory/invoices', 'New requirement', 
 export const CMakesATestRun = makes('/factory/invoices/tests/runs', 'New test run', 'C on Test runs makes a test run')
 export const CMakesATheme = makes('/factory/invoices/feedback/themes', 'New theme', 'C on Themes makes a theme')
 export const CInSettings = makes('/factory/invoices/settings', 'New requirement', 'C in Settings makes a requirement, not an issue')
+
+const rulesOf = (list: CSSRuleList): CSSRule[] => [...list].flatMap(rule => rule instanceof CSSStyleRule || !('cssRules' in rule) ? [rule] : rulesOf(rule.cssRules as CSSRuleList))
+const pinHover = () => {
+  const sheet = document.createElement('style')
+  sheet.textContent = [...document.styleSheets].flatMap(one => rulesOf(one.cssRules)).filter(rule => rule.cssText.includes(':hover')).map(rule => rule.cssText.replaceAll(':hover', '[data-hovered]')).join('\n')
+  document.head.append(sheet)
+  return () => {
+    sheet.remove()
+    for (const el of document.querySelectorAll('[data-hovered]')) el.removeAttribute('data-hovered')
+  }
+}
+const painted = (row: HTMLElement) => {
+  const pen = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d')!
+  const layers = [getComputedStyle(row, '::before').backgroundColor]
+  for (let el: HTMLElement | null = row; el; el = el.parentElement) layers.push(getComputedStyle(el).backgroundColor)
+  for (const color of layers.reverse()) {
+    pen.fillStyle = color
+    pen.fillRect(0, 0, 1, 1)
+  }
+  return pen.getImageData(0, 0, 1, 1).data[0]!
+}
+const twoGreys = async (hovered: HTMLElement, selected: HTMLElement) => {
+  const rest = painted(hovered)
+  hovered.setAttribute('data-hovered', '')
+  await waitFor(() => expect(hovered.getAnimations({ subtree: true })).toHaveLength(0))
+  const hover = painted(hovered)
+  const current = painted(selected)
+  await expect(Math.abs(hover - rest), 'a hovered row leaves the sidebar').toBeGreaterThanOrEqual(6)
+  await expect(Math.abs(current - hover), 'a hovered row is not the selected one').toBeGreaterThanOrEqual(6)
+}
+
+export const HoverIsNotSelected: Story = {
+  ...page('/factory/invoices/work-orders', { setup: smallProject }),
+  name: 'A hovered row does not look like the selected one',
+  play: async ({ canvasElement }) => {
+    const side = await sidebar(canvasElement)
+    const unpin = pinHover()
+    try {
+      await twoGreys(await side.findByRole('link', { name: /^Blueprints/ }), side.getByRole('link', { name: /^Work orders/ }))
+      navigate('/requirement/REQ-1')
+      const rows = await side.findAllByRole('treeitem')
+      await waitFor(() => expect(side.getByRole('treeitem', { selected: true })).toBeVisible())
+      const selected = side.getByRole('treeitem', { selected: true })
+      await twoGreys(rows.find(one => one !== selected && !one.classList.contains('tree-section'))!, selected)
+    } finally {
+      unpin()
+    }
+  },
+}
+
+export const HoverIsNotSelectedDark: Story = { ...HoverIsNotSelected, name: 'A hovered row does not look like the selected one, dark', globals: { theme: 'dark' } }
