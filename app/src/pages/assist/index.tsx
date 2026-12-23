@@ -12,6 +12,7 @@ import { Workbench } from './Workbench.tsx'
 import { Agent } from './Agent.tsx'
 import { Search } from './Search.tsx'
 import { AgentPanel, ProjectChat, openAgentPanel } from './AgentPanel.tsx'
+import { ProjectResults } from './ProjectResults.tsx'
 import { CommandMenu } from './CommandMenu.tsx'
 import { PickModelChip, modelChoice } from './work/ModelChip.tsx'
 import { PromptExtras } from './PromptExtras.tsx'
@@ -34,6 +35,7 @@ actions.canMakeDeckFrom = canMakeDeckFrom
 actions.makeDeckFrom = makeDeckFrom as NonNullable<typeof actions.makeDeckFrom>
 actions.askLegan = openAgentPanel
 actions.ProjectChat = ProjectChat
+actions.ProjectResults = ProjectResults
 actions.ModelChip = PickModelChip as NonNullable<typeof actions.ModelChip>
 actions.modelChoice = modelChoice as NonNullable<typeof actions.modelChoice>
 actions.PromptExtras = PromptExtras

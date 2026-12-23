@@ -4,6 +4,7 @@ import { getRoute } from '../../../lib/router.ts'
 import { update } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
+import { smallProject } from '../home/storyRecords.ts'
 
 const meta = { title: 'Pages/Factory finding', id: 'pages-factory-finding', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
@@ -31,14 +32,78 @@ export const ByKey: Story = {
   },
 }
 
+const inProject = async () => {
+  await waitFor(() => expect(actions.commandMenu).not.toBeNull())
+  actions.commandMenu!()
+  return within(await screen.findByRole('dialog', { name: 'Search this project' }))
+}
+
 export const OneMeaningPerKey: Story = {
   ...page('/factory/invoices'),
   name: 'Inside the Factory each shortcut shows once',
   play: async () => {
-    const menu = await palette()
+    const menu = await inProject()
     await expect(menu.getByRole('option', { name: /^Go to Requirements/ })).toHaveTextContent('GthenR')
     const shown = menu.getAllByRole('option').map(one => one.querySelector('.cmdm-keys')?.textContent).filter(Boolean)
     await expect(shown.filter((keys, i) => shown.indexOf(keys) !== i)).toEqual([])
+  },
+}
+
+export const RecentlyUpdated: Story = {
+  ...page('/factory/invoices', { setup: () => {
+    localStorage.removeItem('legan.factory.recent.invoices')
+    smallProject()
+  } }),
+  name: 'Search starts with what was updated last, and a kind narrows it',
+  play: async () => {
+    const menu = await inProject()
+    await waitFor(() => expect(menu.getByRole('group', { name: 'Recently updated' })).toBeVisible())
+    await userEvent.click(menu.getByRole('tab', { name: 'Blueprints' }))
+    await waitFor(() => expect(menu.getAllByRole('option').map(one => one.textContent)).toHaveLength(2))
+  },
+}
+
+export const EveryResult: Story = {
+  ...page('/factory/invoices', { setup: smallProject }),
+  name: 'Every result opens inside the Factory, narrowed by kind, and a result opens its record',
+  play: async ({ canvasElement }) => {
+    const menu = await inProject()
+    await userEvent.type(menu.getByRole('combobox'), 'invoice')
+    await userEvent.click(await menu.findByRole('option', { name: 'See all results for “invoice”' }))
+    await waitFor(() => expect(getRoute().path).toBe('/factory/invoices/search'))
+    const canvas = within(canvasElement)
+    const field = await canvas.findByRole('combobox', { name: 'Search Invoice follow-ups' })
+    await expect(field).toHaveValue('invoice')
+    await expect(canvas.getByRole('complementary', { name: 'Factory' })).toBeVisible()
+    await userEvent.click(canvas.getByRole('tab', { name: /^Requirements/ }))
+    await waitFor(() => expect(getRoute().query['type']).toBe('Requirement'))
+    field.focus()
+    await userEvent.keyboard('{ArrowDown}{Enter}')
+    await waitFor(() => expect(getRoute().path).toMatch(/^\/requirement\/REQ-/))
+  },
+}
+
+export const Results: Story = { ...page('/factory/invoices/search?q=remind', { setup: smallProject }), name: 'Factory results' }
+
+export const ResultsOnAPhone: Story = {
+  ...inFrame('pages-factory-finding--results', 390, 'Factory results at 390 px'),
+  name: 'Factory results fit a phone',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-finding--results', (found: Document) => found.querySelector('.as-s-row'))
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
+  },
+}
+
+export const WithoutAProject: Story = {
+  ...page('/factory/no-such-project', { setup: smallProject }),
+  name: 'On a Factory page without a project, search stays in the Factory',
+  play: async () => {
+    await waitFor(() => expect(actions.commandMenu).not.toBeNull())
+    actions.commandMenu!()
+    const menu = within(await screen.findByRole('dialog', { name: 'Search the Factory' }))
+    await expect(menu.queryByRole('option', { name: /^Go to / })).toBeNull()
+    await userEvent.click(menu.getByRole('option', { name: 'Open Invoice follow-ups' }))
+    await waitFor(() => expect(getRoute().path).toBe('/factory/invoices'))
   },
 }
 

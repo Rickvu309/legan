@@ -1,5 +1,5 @@
-import { useMemo } from 'react'
-import { Avatar, Button, EmptyState, IconButton, Popover, Text, usePerson, usePopover } from '../../../design-system/index.ts'
+import { useMemo, useState } from 'react'
+import { Avatar, Button, EmptyState, IconButton, Popover, Tabs, Text, usePerson, usePopover } from '../../../design-system/index.ts'
 import { whenText } from '../../../lib/when.ts'
 import { threads, unreadCount } from '../../../lib/inbox.ts'
 import { hrefTo } from '../../../lib/router.ts'
@@ -52,6 +52,8 @@ export function Notifications({ project }: { project: string }) {
   const panel = usePopover<HTMLButtonElement>()
   const notes = useNotes(project)
   const unread = unreadCount(notes.map(one => one.note))
+  const [shown, setShown] = useState('all')
+  const listed = threads(notes.map(one => one.note)).filter(({ latest }) => shown === 'all' || !latest.read)
   const read = (ids: ReadonlySet<string>) => update(s => {
     const inbox = s.inbox.map(one => ids.has(one.id) ? { ...one, read: true } : one)
     return { inbox, inboxUnread: unreadCount(inbox) }
@@ -65,9 +67,10 @@ export function Notifications({ project }: { project: string }) {
             <h2>Notifications</h2>
             {unread > 0 && <Button kind="ghost" size="sm" onClick={() => read(new Set(notes.map(one => one.note.id)))}>Mark all as read</Button>}
           </header>
-          {notes.length ? (
+          {notes.length > 0 && <Tabs variant="line" label="Show" tabs={[{ id: 'all', label: 'All' }, { id: 'unread', label: 'Unread' }]} value={shown} onChange={setShown} />}
+          {listed.length ? (
             <ul ref={firstStop} onKeyDown={stepThrough}>
-              {threads(notes.map(one => one.note)).slice(0, SHOWN).map(({ latest }) => (
+              {listed.slice(0, SHOWN).map(({ latest }) => (
                 <li key={latest.id}>
                   <a href={hrefTo(notes.find(one => one.note === latest)!.to)} data-unread={!latest.read || undefined} onClick={() => { read(new Set([latest.id])); panel.close() }}>
                     <Avatar id={latest.who} size={18} />
@@ -77,7 +80,7 @@ export function Notifications({ project }: { project: string }) {
                 </li>
               ))}
             </ul>
-          ) : <div ref={firstStop} role="status" tabIndex={0} aria-label="No notifications"><EmptyState variant="compact" title="No notifications" text="Legan tells you here when a build finishes or needs an answer." /></div>}
+          ) : <div ref={firstStop} role="status" tabIndex={0} aria-label={notes.length ? 'Nothing unread' : 'No notifications'}>{notes.length ? <EmptyState variant="compact" title="Nothing unread" /> : <EmptyState variant="compact" title="No notifications" text="Legan tells you here when a build finishes or needs an answer." />}</div>}
         </Popover>
       )}
     </>

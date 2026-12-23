@@ -5,6 +5,7 @@
     "frame": {"sidebar": {"width": 300, "headerHeight": 45.6, "navItem": {"height": 30.4, "pitch": 32}}},
     "agent": {"width": 320, "headerHeight": 45.6},
     "header": {"panelHeaderHeight": 45.6},
+    "list": {"tableGroup": {"height": 44}},
     "board": {"card": {"idFont": {"size": 11, "letterSpacing": 0}}},
     "detail": {"issue": {"titleTop": 105.6, "propertyRow": {"height": 30.4}}},
     "typography": {
@@ -23,6 +24,7 @@
   },
   "thresholds": {"railWidth": null, "panelRadius": {"min": 0, "max": 0}},
   "roles": [
+    {"selector": ".rt-group .group-head", "check": "height", "role": "list.tableGroup.height", "scope": "page", "part": "Group row of a ruled table, as tall as its rows on a touch screen", "use": "RecordTable with ruled", "witness": "pages-work-order-views--table"},
     {"selector": ".side .fac-switch > .txt-trunc", "check": "type", "role": "typography.projectName", "scope": "page", "part": "Project name", "use": "SidebarItem with the fac-switch class", "witness": "pages-factory-frame--home"},
     {"selector": ".side .nav-item", "check": "height", "role": "frame.sidebar.navItem.height", "scope": "page", "part": "Sidebar row", "use": "SidebarItem", "witness": "pages-factory-frame--home"},
     {"selector": ".side .nav-item > .txt-trunc", "check": "type", "role": "typography.navigation", "scope": "page", "part": "Sidebar row label", "use": "SidebarItem", "witness": "pages-factory-frame--home"},

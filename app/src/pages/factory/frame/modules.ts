@@ -14,6 +14,7 @@ import { FeedbackAside } from '../feedback/FeedbackAside.tsx'
 import { FeedbackPage } from '../feedback/FeedbackPage.tsx'
 import { Home } from '../home/Home.tsx'
 import type { RecordKind } from '../kit/kinds.ts'
+import type { DocKind } from '../kit/spec.ts'
 import { openNewRequirement } from '../requirements/NewRequirement.tsx'
 import { Requirements } from '../requirements/Requirements.tsx'
 import { RequirementsAside } from '../requirements/RequirementsAside.tsx'
@@ -42,6 +43,7 @@ export type FactoryModule = {
   create?: { label: string; shortcut: string; run: (project: string) => void }
   sections?: Record<string, { label: string; run: (project: string) => void }>
   listsInPage?: boolean
+  specs?: DocKind
 }
 
 export const MODULES: readonly FactoryModule[] = [
@@ -55,11 +57,11 @@ export const MODULES: readonly FactoryModule[] = [
     create: { label: 'New document', shortcut: 'n d', run: project => navigate(documentsPath(project, 'new')) },
   },
   {
-    id: 'requirements', label: 'Requirements', icon: 'facRequirements', key: 'g r', group: 'work', Page: Requirements, Aside: RequirementsAside,
+    id: 'requirements', label: 'Requirements', icon: 'facRequirements', key: 'g r', group: 'work', Page: Requirements, Aside: RequirementsAside, specs: 'requirement',
     create: { label: 'New requirement', shortcut: 'n r', run: project => openNewRequirement({ project }) },
   },
   {
-    id: 'blueprints', label: 'Blueprints', icon: 'facBlueprints', key: 'g b', group: 'work', Page: Blueprints, Aside: BlueprintsAside,
+    id: 'blueprints', label: 'Blueprints', icon: 'facBlueprints', key: 'g b', group: 'work', Page: Blueprints, Aside: BlueprintsAside, specs: 'blueprint',
     create: { label: 'New blueprint', shortcut: 'n b', run: project => openNewBlueprint({ project }) },
   },
   {

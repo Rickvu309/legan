@@ -3,6 +3,7 @@ import type { Block, Criterion } from '../../../../../shared/index.ts'
 import {
   Button, Callout, Crumbs, IconButton, Menu, Panel, PropertyList, SidePane, ToolbarSelect, useHotkey, usePopover,
 } from '../../../design-system/index.ts'
+import { FACTORY_START } from '../frame/paths.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
@@ -127,7 +128,7 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary, note
     <Panel className="doc-page" bodyClassName="doc-body" title={(
       <Crumbs
         items={[
-          project ? { label: plural, ...(drawer && { to: listPath(kind, project.id) }) } : { label: 'Projects', to: '/projects' },
+          project ? { label: plural, ...(drawer && { to: listPath(kind, project.id) }) } : { label: 'Factory', to: FACTORY_START },
           ...(above.length ? [{ label: '…', tooltip: above.map(one => one.title).join(' › ') }] : []),
           ...(parent ? [{ label: parent.title, to: recordPath(kind, parent.key) }] : []),
           { label: <span className="doc-crumb"><span className="doc-crumb-title" title={record.title}>{record.title}</span><span className="doc-crumb-key">{key}</span></span> },

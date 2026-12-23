@@ -44,6 +44,8 @@ const STEPS: Partial<Record<WorkOrderStage, string>> = {
   delivery_failed: 'Deliver it again',
 }
 
+export const asksYou = (stage: WorkOrderStage): boolean => stage in STEPS
+
 const BUILDING: ReadonlySet<WorkOrderStage> = new Set(['queued', 'running', 'delivering'])
 
 const newest = (a: { at: string }, b: { at: string }): number => b.at.localeCompare(a.at)

@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import type { PullRequest, WorkOrderGrouping, WorkOrderSort } from '../../../../../shared/index.ts'
 import { Avatar, Button, CellText, Icon, PriorityIcon, Tag, Tooltip, priorityLabel, type RecordTableColumn } from '../../../design-system/index.ts'
+import { asksYou } from '../home/home.ts'
 import { useStore } from '../../../lib/store.ts'
 import { dayText } from '../kit/kinds.ts'
 import { StageMark } from '../kit/marks.tsx'
@@ -67,6 +68,7 @@ function NameCell({ row, folds }: { row: OrderRow; folds: Folds }) {
   return (
     <CellText trail={(
       <span className="ot-trail">
+        {asksYou(row.stage) && <Tooltip label={`${row.key} needs you. ${row.words}.`}><span className="fac-decision"><Icon name="alert" size={13} /><span className="sr-only">Needs you</span></span></Tooltip>}
         <Fold id={row.id} folds={folds} />
         {blockers.length > 0 && <Tooltip label={<>Blocked by {blockers.join(', ')}</>}><span className="ot-blocked"><Icon name="woBlocked" size={14} /><span className="sr-only">Blocked by {blockers.join(', ')}</span></span></Tooltip>}
         {row.pull && <Tooltip label={`Pull request ${pullWords(row.pull)}`}><span className="ot-mark"><PullMark pull={row.pull} /><span className="sr-only">Pull request {pullWords(row.pull)}</span></span></Tooltip>}
@@ -107,14 +109,14 @@ export function useOrderColumns(project: string, facts: OrderFacts, group: WorkO
     const phaseNames = new Map(phases.map(one => [one.id, one.name]))
     const columns: RecordTableColumn<OrderRow>[] = [
       { key: 'name', label: 'Name', sortable: true, minWidth: 160, render: row => <NameCell row={row} folds={folds} /> },
-      { key: 'stage', label: 'Stage', sortable: true, width: 'clamp(118px, 36cqi, 140px)', minWidth: 112, render: row => <StageCell row={row} />, menu: row => menu('Stage', 0, () => stageItems(row)) },
+      { key: 'stage', label: 'Stage', sortable: true, width: 'var(--ot-stage, clamp(118px, 36cqi, 140px))', minWidth: 104, foldBelow: 330, render: row => <StageCell row={row} />, menu: row => menu('Stage', 0, () => stageItems(row)) },
       {
-        key: 'priority', label: 'Priority', sortable: true, width: 80, minWidth: 72, foldBelow: 480,
+        key: 'priority', label: 'Priority', sortable: true, width: 80, minWidth: 72, foldBelow: 812,
         render: row => <span className="ot-priority"><PriorityIcon priority={row.priority} /><span className="ot-word">{priorityLabel(row.priority)}</span></span>,
         menu: row => menu('Priority', 0, () => priorityItems(row.priority, priority => editOrder(row.id, { priority }))),
       },
       {
-        key: 'assignee', label: 'Assignee', sortable: true, width: 150, minWidth: 92, foldBelow: 600,
+        key: 'assignee', label: 'Assignee', sortable: true, width: 142, minWidth: 92, foldBelow: 724,
         render: row => row.assignee && names.has(row.assignee) ? <><Avatar id={row.assignee} size={20} /><CellText>{names.get(row.assignee)}</CellText></> : <Quiet icon="person">No assignee</Quiet>,
         menu: row => menu('Assignee', people.length, () => assigneeItems(people, me, row.assignee, assignee => editOrder(row.id, { assignee }))),
       },

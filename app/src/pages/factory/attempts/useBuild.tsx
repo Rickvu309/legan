@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import type { WorkAttempt, WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
 import { Button, toast } from '../../../design-system/index.ts'
+import { ReasonButton } from '../kit/ReasonButton.tsx'
 import { factoryApi } from '../api.ts'
 import { TargetNote } from '../target/BuildWith.tsx'
 import { useTarget } from '../target/useTarget.ts'
@@ -47,7 +48,7 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
       {!blocked && <span className="fac-at-starts">{buildNote(n, latest, computer?.computer.name ?? 'your computer', stage === 'changes_requested' ? review : null)}</span>}
       {targetNote}
     </>,
-    <Button kind="primary" loading={busy} disabled={!target.ready} onClick={start}>{label}</Button>,
+    <ReasonButton kind="primary" loading={busy} reason={target.ready ? null : blocked?.says ?? 'Legan is still checking your computers.'} onClick={start}>{label}</ReasonButton>,
   )
   const stopButton = <Button loading={stopping} onClick={() => { if (settled()) stop() }}>{latest?.state === 'stopping' ? 'Stopping' : 'Stop'}</Button>
   const name = latest?.target.machineName ?? 'your computer'

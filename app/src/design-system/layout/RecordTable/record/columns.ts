@@ -112,7 +112,7 @@ export interface Tracks {
 
 export function tracksOf<T>(placed: PlacedColumn<T>[], tableWidth: number | null, actions: boolean, live: Record<string, number> = {}): Tracks {
   const px = (item: PlacedColumn<T>) => live[item.column.key] == null ? null : live[item.column.key] + 'px'
-  const tail = !actions ? '8px' : isPhone(tableWidth) ? '32px' : '44px'
+  const tail = !actions ? '8px' : isPhone(tableWidth) ? 'var(--rt-action-width)' : '44px'
   const flexible = placed.some(item => px(item) == null && item.track.startsWith('minmax'))
   return {
     columns: [...placed.map(item => px(item) ?? item.track), flexible ? '0px' : 'minmax(0px, 1fr)', tail].join(' '),

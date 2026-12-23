@@ -9,9 +9,9 @@ export function RoadmapControls({ zoom, onZoom, onStep, onToday, onAddPhase }: C
   const less = nextZoom(zoom, -1), more = nextZoom(zoom, 1)
   return (
     <div className="wor-controls" role="group" aria-label="Timeline">
-      <IconButton size="sm" icon="woMinus" label="Zoom out" disabled={less === zoom} onClick={() => onZoom(less)} />
+      <IconButton size="sm" icon="woMinus" label="Zoom out" disabledReason={less === zoom ? 'This is the smallest size.' : undefined} onClick={() => onZoom(less)} />
       <Button size="sm" kind="ghost" className="wor-percent" aria-label={`Zoom ${Math.round(zoom * 100)}%. Set to 100%`} onClick={() => onZoom(1)}>{Math.round(zoom * 100)}%</Button>
-      <IconButton size="sm" icon="plus" label="Zoom in" disabled={more === zoom} onClick={() => onZoom(more)} />
+      <IconButton size="sm" icon="plus" label="Zoom in" disabledReason={more === zoom ? 'This is the largest size.' : undefined} onClick={() => onZoom(more)} />
       <span className="wor-gap" />
       <IconButton size="sm" icon="arrowLeft" label="Earlier" onClick={() => onStep(-1)} />
       <Button size="sm" kind="ghost" onClick={onToday}>Today</Button>

@@ -4,6 +4,7 @@ import { STORY_NOW, atClock } from '../../../../design-system/testing/clock.ts'
 import { getRoute } from '../../../../lib/router.ts'
 import { getState, update } from '../../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../../StoryPage.tsx'
+import { smallProject } from '../../home/storyRecords.ts'
 import { standIn } from '../../api.ts'
 
 const meta = { title: 'Pages/Factory document tree', id: 'pages-factory-tree', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
@@ -26,9 +27,9 @@ export const AddInside: Story = {
   name: 'Adding inside a requirement opens one new requirement there',
   play: async ({ canvasElement }) => {
     const tree = await treeIn(canvasElement)
-    await userEvent.hover(await tree.findByRole('treeitem', { name: 'Payments' }))
+    await userEvent.hover(await tree.findByRole('treeitem', { name: /^Payments/ }))
     await userEvent.dblClick(canvasElement.querySelector<HTMLElement>('[aria-label="Add inside Payments"]')!)
-    const row = await tree.findByRole('treeitem', { name: 'Untitled requirement' })
+    const row = await tree.findByRole('treeitem', { name: /^Untitled requirement/ })
     await waitFor(() => expect(row).toHaveAttribute('aria-selected', 'true'))
     await expect(row).toHaveAttribute('aria-level', '3')
     await expect(made(), 'a double press makes one').toHaveLength(1)
@@ -49,7 +50,7 @@ export const AddRefused: Story = {
     await expect(made()).toHaveLength(0)
     standIn.reachable = true
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
-    await expect(await tree.findByRole('treeitem', { name: 'Untitled requirement' })).toBeVisible()
+    await expect(await tree.findByRole('treeitem', { name: /^Untitled requirement/ })).toBeVisible()
     await expect(made()).toHaveLength(1)
   },
 }
@@ -72,11 +73,11 @@ export const KeyboardMove: Story = {
   name: 'Alt and an arrow move a requirement and keep the focus on it',
   play: async ({ canvasElement }) => {
     const tree = await treeIn(canvasElement)
-    const row = await tree.findByRole('treeitem', { name: 'Who uses the portal' })
+    const row = await tree.findByRole('treeitem', { name: /^Who uses the portal/ })
     row.focus()
     await userEvent.keyboard('{Alt>}{ArrowUp}{/Alt}')
     await waitFor(() => expect(names(tree).slice(0, 4)).toEqual(['Overview', 'Who uses the portal', 'Why clients pay late', 'What good looks like']))
-    await waitFor(() => expect(tree.getByRole('treeitem', { name: 'Who uses the portal' })).toHaveFocus())
+    await waitFor(() => expect(tree.getByRole('treeitem', { name: /^Who uses the portal/ })).toHaveFocus())
   },
 }
 
@@ -85,13 +86,13 @@ export const ArchiveParent: Story = {
   name: 'Archiving a parent keeps what is inside, and it can come back',
   play: async ({ canvasElement }) => {
     const tree = await treeIn(canvasElement)
-    const parent = await tree.findByRole('treeitem', { name: 'Reminders' })
+    const parent = await tree.findByRole('treeitem', { name: /^Reminders/ })
     const before = names(tree)
     parent.focus()
     await userEvent.keyboard('{Shift>}{F10}{/Shift}')
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Archive' }))
     await waitFor(() => expect(screen.getByText('Archived, 2 moved up')).toBeVisible())
-    await waitFor(() => expect(tree.queryByRole('treeitem', { name: 'Reminders' })).toBeNull())
+    await waitFor(() => expect(tree.queryByRole('treeitem', { name: /^Reminders/ })).toBeNull())
     await expect(tree.getByRole('treeitem', { name: /^Turn reminders off/ })).toHaveAttribute('aria-level', '2')
     await userEvent.click(screen.getByRole('button', { name: 'Restore REQ-7' }))
     await waitFor(() => expect(names(tree)).toEqual(before))
@@ -103,8 +104,42 @@ export const Counts: Story = {
   name: 'A row says how many suggestions and comments are open',
   play: async ({ canvasElement }) => {
     const tree = await treeIn(canvasElement)
-    await expect(await tree.findByRole('treeitem', { name: 'Remind clients before an invoice is due, 3 comments' })).toBeVisible()
-    await expect(tree.getByRole('treeitem', { name: 'Turn reminders off for one client, 7 suggestions' })).toBeVisible()
+    await expect(await tree.findByRole('treeitem', { name: 'Remind clients before an invoice is due, Revision 2, 3 comments' })).toBeVisible()
+    await expect(tree.getByRole('treeitem', { name: 'Turn reminders off for one client, Draft, 7 suggestions' })).toBeVisible()
+  },
+}
+
+export const Attention: Story = {
+  ...page('/blueprint/BP-1', { setup: () => {
+    smallProject()
+    update(s => ({ blueprints: s.blueprints!.map(one => one.key === 'BP-2' ? { ...one, approved: null } : one) }))
+  } }),
+  name: 'A blueprint that waits for a person says so, and one that is approved shows only its state',
+  play: async ({ canvasElement }) => {
+    const tree = await treeIn(canvasElement, 'Blueprints')
+    const waits = await tree.findByRole('treeitem', { name: /, Waiting for your approval$/ })
+    await expect(waits.querySelector('.tree-status')).toBeVisible()
+    const approved = tree.getByRole('treeitem', { name: /, Approved/ })
+    await expect(approved.querySelector('.tree-state')).toBeVisible()
+    await expect(approved.querySelector('.tree-status')).toBeNull()
+  },
+}
+
+export const FilterByTitle: Story = {
+  ...page('/requirement/REQ-1', { setup: smallProject }),
+  name: 'The list in the sidebar is filtered by title, walked with the arrows, and Escape brings the tree back',
+  play: async ({ canvasElement }) => {
+    const side = within(await within(canvasElement).findByRole('complementary', { name: 'Factory' }))
+    const total = side.getAllByRole('treeitem').filter(one => !one.classList.contains('tree-section')).length
+    await userEvent.click(side.getByRole('button', { name: 'View and filter' }))
+    await waitFor(() => expect(side.getByRole('textbox', { name: 'Filter by title' })).toHaveFocus())
+    await userEvent.keyboard('remind')
+    await expect(await side.findByRole('group', { name: 'Filtered' })).toHaveTextContent(`1 of ${total}, filtered by “remind”`)
+    await userEvent.keyboard('{ArrowDown}')
+    await expect(side.getByRole('link', { name: /^Remind clients/ })).toHaveFocus()
+    await userEvent.keyboard('{ArrowUp}{Escape}')
+    await waitFor(() => expect(side.getByRole('button', { name: 'View and filter' })).toHaveFocus())
+    await expect(side.getByRole('tree', { name: 'Requirements' })).toBeVisible()
   },
 }
 

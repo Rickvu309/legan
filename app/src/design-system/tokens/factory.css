@@ -30,6 +30,7 @@
   --pressed: var(--current);
   --body: var(--ink);
   --selected: var(--accent-tint);
+  --scrim: rgba(0, 0, 0, .48);
   --shadow-control: 0 0 transparent;
   --shadow-menu: 0 0 0 1px var(--rule), 0 2px 6px var(--hairline);
   --speed-highlight-out: 100ms;

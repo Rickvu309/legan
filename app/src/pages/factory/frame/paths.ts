@@ -1,11 +1,17 @@
-export type ModuleId = 'home' | 'agents' | 'documents' | 'requirements' | 'blueprints' | 'work-orders' | 'tests' | 'feedback' | 'settings'
+export type ModuleId = 'home' | 'agents' | 'documents' | 'requirements' | 'blueprints' | 'work-orders' | 'tests' | 'feedback' | 'settings' | 'search'
 
 export const TASK_APP = '/workspace'
+export const FACTORY_START = '/factory'
 
 export const modulePath = (project: string, module: ModuleId = 'home', section = ''): string =>
   `/factory/${project}${module === 'home' ? '' : `/${module}`}${section && `/${section}`}`
 
 export const agentPath = (project: string, chat = ''): string => modulePath(project, 'agents', chat && encodeURIComponent(chat))
+
+export const resultsPath = (project: string, words = '', kind: string | null = null): string => {
+  const query = new URLSearchParams({ ...(words && { q: words }), ...(kind && { type: kind }) }).toString()
+  return modulePath(project, 'search') + (query && `?${query}`)
+}
 
 export const spoken = (keys: string): string => keys.toUpperCase().replace(' ', ' then ')
 

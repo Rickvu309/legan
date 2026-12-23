@@ -6,6 +6,7 @@ import { focusMovedByKey } from '../modality.ts'
 import './Tooltip.css'
 
 export interface TooltipProps {
+  tap?: boolean
   label?: ReactNode | (() => ReactNode)
   keys?: string | string[]
   children?: ReactNode
@@ -43,7 +44,7 @@ const SLOP = 10
 const afterTouch = () => Date.now() - touchedAt < 1000
 const clamp = (v: number, max: number) => Math.max(8, Math.min(v, max - 8))
 
-export function Tooltip({ label, keys, children, side = 'bottom', align = 'center' }: TooltipProps) {
+export function Tooltip({ tap, label, keys, children, side = 'bottom', align = 'center' }: TooltipProps) {
   const [tip, setTip] = useState<Tip | null>(null)
   const [pos, setPos] = useState<TipPosition | null>(null)
   const id = useId()
@@ -138,7 +139,7 @@ export function Tooltip({ label, keys, children, side = 'bottom', align = 'cente
       e.preventDefault()
       e.stopPropagation()
     }
-    const scroll = (e: Event) => { if (tip.touch || (e.target as Node).contains?.(tip.target)) hide() }
+    const scroll = (e: Event) => { if ((!tap && tip.touch) || (e.target as Node).contains?.(tip.target)) hide() }
     const touch = (e: PointerEvent) => { if (e.pointerType === 'touch') hide() }
     window.addEventListener('keydown', key, true)
     window.addEventListener('scroll', scroll, true)
@@ -150,7 +151,7 @@ export function Tooltip({ label, keys, children, side = 'bottom', align = 'cente
       window.removeEventListener('resize', hide)
       window.removeEventListener('pointerdown', touch, true)
     }
-  }, [tip, side, align])
+  }, [tip, side, align, tap])
 
   if (label === false) return children
   const child = tip && isValidElement<{ 'aria-describedby'?: string }>(children)
@@ -162,7 +163,14 @@ export function Tooltip({ label, keys, children, side = 'bottom', align = 'cente
       onFocus={e => { if (focusMovedByKey()) show(e.target, true) }}
       onMouseLeave={() => { if (!afterTouch()) hide() }} onMouseDown={() => { if (!afterTouch()) hide() }}
       onBlur={() => { if (!tip?.touch) hide() }}
-      onPointerDown={pressStart} onPointerMove={pressMove} onPointerUp={release} onPointerCancel={cancelPress}
+      onPointerDown={pressStart} onPointerMove={pressMove} onPointerUp={e => {
+        const held = press.current
+        if (tap && held && !held.shown && e.pointerType === 'touch') {
+          const { target } = held
+          setTip({ target, rect: target.getBoundingClientRect(), instant: true, touch: true, text: read() })
+        }
+        release()
+      }} onPointerCancel={cancelPress}
       onContextMenu={e => { const menu = e.nativeEvent; setTimeout(() => { if (menu.defaultPrevented) cancelPress() }) }}>
       {child}
       {tip && createPortal(

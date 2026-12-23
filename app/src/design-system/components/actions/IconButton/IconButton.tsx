@@ -8,6 +8,7 @@ export type IconButtonKind = 'ghost' | 'secondary' | 'tinted'
 export type IconButtonSize = 'xs' | 'sm' | 'md' | 'lg'
 
 export interface IconButtonProps extends ComponentPropsWithoutRef<'button'> {
+  disabledReason?: string | undefined
   icon?: string
   label?: string
   keys?: ShortcutKeys
@@ -25,13 +26,13 @@ export interface IconButtonProps extends ComponentPropsWithoutRef<'button'> {
   children?: ReactNode
 }
 
-export const IconButton = forwardRef(function IconButton({ icon, label, keys, kind = 'ghost', variant, size = 'md', tone, pressed, count = 0, countLabel = 'active', tooltip, align, side, className = '', children, ...rest }: IconButtonProps, ref: ForwardedRef<HTMLButtonElement>) {
+export const IconButton = forwardRef(function IconButton({ disabledReason, icon, label, keys, kind = 'ghost', variant, size = 'md', tone, pressed, count = 0, countLabel = 'active', tooltip, align, side, className = '', children, ...rest }: IconButtonProps, ref: ForwardedRef<HTMLButtonElement>) {
   const name = label && count > 0 ? `${label}, ${count} ${countLabel}` : label
   const b = (
-    <button type="button" ref={ref} className={`icon-btn ${variant ?? kind} ${size} ${tone === 'inherit' ? 'inherit ' : ''}${count > 0 ? 'has-count ' : ''}${className}`} aria-label={name} aria-pressed={pressed} {...rest}>
+    <button type="button" ref={ref} className={`icon-btn ${variant ?? kind} ${size} ${tone === 'inherit' ? 'inherit ' : ''}${count > 0 ? 'has-count ' : ''}${className}`} aria-label={name} aria-pressed={pressed} {...rest} {...(disabledReason && { disabled: false, 'aria-disabled': true, 'aria-description': disabledReason, onClick: (event: React.MouseEvent) => { event.preventDefault(); event.stopPropagation() } })}>
       {icon && <Icon name={icon} />}{children}
       {count > 0 && <span className="icon-btn-count" aria-hidden="true">{count > 99 ? '99+' : count}</span>}
     </button>
   )
-  return label ? <Tooltip label={tooltip ?? label} keys={keys} align={align} side={side}>{b}</Tooltip> : b
+  return label ? <Tooltip tap={!!disabledReason} label={disabledReason ?? tooltip ?? label} keys={keys} align={align} side={side}>{b}</Tooltip> : b
 })
