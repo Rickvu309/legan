@@ -11,6 +11,7 @@ import { AgentButton } from '../../../shell/AgentButton.tsx'
 import '../../issue/issue.css'
 import { CommentLayer } from '../comments/CommentLayer.tsx'
 import { CommentsList } from '../comments/CommentsList.tsx'
+import { scrollToThread } from '../comments/passage.ts'
 import { useDocComments } from '../comments/useDocComments.ts'
 import { Criteria } from '../kit/Criteria.tsx'
 import { KINDS, listPath, recordPath } from '../kit/kinds.ts'
@@ -178,7 +179,7 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary, note
         {pane && (
           <SidePane id="factory" initial={300} title={{ relations: 'Relations', comments: 'Comments', history: 'History' }[pane]} onClose={close}>
             {pane === 'relations' && <Relations groups={relations} empty={`Blueprints, work orders and tests that use ${key} show up here.`} />}
-            {pane === 'comments' && <CommentsList comments={comments} content={content} active={thread} onActive={setThread} onQuote={one => setThread(one.comment.id)} />}
+            {pane === 'comments' && <CommentsList comments={comments} content={content} active={thread} onActive={setThread} onQuote={one => { setThread(one.comment.id); scrollToThread(column.current, one) }} />}
             {pane === 'history' && history}
           </SidePane>
         )}

@@ -10,6 +10,8 @@ type Piece = { id: string; text: string; whole: boolean; from: number }
 type Flat = { pieces: Piece[]; text: string; at: { piece: number; offset: number }[] }
 
 const SURE_LENGTH = 12
+const EDGE_LENGTH = 4
+const KEPT = 0.6
 
 const bare = (text: string) => text.replaceAll('\u200b', '')
 const flat = (text: string) => text.replace(/[\n\u200b]/g, '')
@@ -45,6 +47,23 @@ function occurrences(text: string, words: string, from: number, to: number): num
 
 const nearest = (found: readonly number[], to: number) => found.reduce((best, i) => Math.abs(i - to) < Math.abs(best - to) ? i : best)
 
+function reworded(text: string, words: string): { from: number; length: number } | null {
+  if (words.length < SURE_LENGTH) return null
+  let best = { from: 0, length: 0, kept: 0 }
+  for (const from of occurrences(text, words.slice(0, EDGE_LENGTH), 0, text.length)) {
+    let head = EDGE_LENGTH
+    while (head < words.length && text[from + head] === words[head]) head++
+    for (const last of occurrences(text, words.slice(-EDGE_LENGTH), from + EDGE_LENGTH, text.length)) {
+      const to = last + EDGE_LENGTH
+      let tail = EDGE_LENGTH
+      while (tail < words.length - head && to - tail - 1 >= from + head && text[to - tail - 1] === words[words.length - tail - 1]) tail++
+      const length = to - from
+      if (length <= 2 * words.length && head + tail > best.kept) best = { from, length, kept: head + tail }
+    }
+  }
+  return best.kept >= KEPT * words.length ? best : null
+}
+
 function spansOf({ pieces, at }: Flat, from: number, length: number): Span[] {
   const spans: Span[] = []
   for (const { piece, offset } of at.slice(from, from + length)) {
@@ -73,8 +92,10 @@ export function place(quote: Quote, content: Pick<DocContent, 'body' | 'criteria
     if (inside.length) return spansOf(doc, nearest(inside, wanted), words.length)
   }
   if (home?.whole) return [{ block: home.id, start: 0, end: home.text.length }]
+  const near = home && reworded(flat(home.text), words)
   if (words.length < SURE_LENGTH) return null
   const found = occurrences(doc.text, words, 0, doc.text.length)
+  if (!found.length && near) return spansOf(doc, home.from + near.from, near.length)
   if (!found.length || (!home && found.length > 1)) return null
   return spansOf(doc, nearest(found, wanted), words.length)
 }
@@ -83,7 +104,7 @@ export function isEdited(quote: Quote, content: Pick<DocContent, 'body' | 'crite
   const criterion = criterionOf(quote, content)
   if (criterion) return criterion.text !== quote.text
   const block = content.body.find(one => one.id === quote.block)
-  if (block?.type !== 'table' && block?.type !== 'code') return false
+  if (block?.type !== 'table' && block?.type !== 'code') return !flatten(content.body).text.includes(flat(quote.text))
   return !flat(plainText(block)).includes(flat(quote.text)) && !flat(quote.text).startsWith(flat(plainText(block)))
 }
 

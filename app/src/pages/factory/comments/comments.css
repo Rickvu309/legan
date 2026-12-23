@@ -14,7 +14,7 @@
 .btn.cmt-tile[data-active] { background: var(--tone-warning-tint); color: var(--tone-warning-text); }
 .icon-btn.cmt-start { color: var(--caption); }
 .icon-btn.cmt-start:hover { color: var(--heading); }
-.cmt-start::before { content: ""; position: absolute; inset: -6px 0 -6px -40px; z-index: -1; }
+.cmt-start::before { content: ""; position: absolute; inset: -6px 0 -6px -8px; z-index: -1; }
 @media (hover: none) { .cmt-tile::after { content: ""; position: absolute; inset: -8px -4px; } .cmt-start::before { inset: -8px -4px; } }
 
 .cmt-tile, .cmt-start { z-index: 2; }

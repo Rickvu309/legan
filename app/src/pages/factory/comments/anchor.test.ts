@@ -36,6 +36,13 @@ test('words that are gone, short, or found twice without their block point at ol
   assert.equal(place({ block: 'a', text: 'finance stops chasing', start: 0 }, doc([p('b', 'finance stops chasing'), p('c', 'finance stops chasing')])), null)
 })
 
+test('a comment stays on its passage when a few letters in it change', () => {
+  const quote = { block: 'a', text: 'finance stops chasing by hand', start: 3 }
+  const fixed = doc([p('a', 'So finance stops chasing people by hand.')])
+  assert.deepEqual([place(quote, fixed), isEdited(quote, fixed)], [[{ block: 'a', start: 3, end: 39 }], true])
+  assert.equal(place(quote, doc([p('a', 'So finance writes one email a week by hand.')])), null)
+})
+
 test('a criterion keeps its thread when its words change, and loses it when it is removed', () => {
   const quote = { block: 'c1', text: 'One email', start: 0 }
   const changed = doc([p('a', 'x')], [{ id: 'c1', text: 'One short email' }])

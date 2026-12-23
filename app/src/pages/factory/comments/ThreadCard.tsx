@@ -27,7 +27,7 @@ export function ThreadCard({ placed, active, onActive, onQuote, label, className
     if (getSelection()?.isCollapsed !== false) onActive(id)
   }
   const replies = messages.length - 1
-  const note = [label, edited && at && 'Edited since'].filter(Boolean).join(' · ')
+  const note = [label, edited && at && label ? 'edited since' : 'Edited since'].filter(Boolean).join(', ')
   return (
     <article ref={card} className={'cmt-card ' + className} style={style} data-thread={id} data-active={active || undefined} data-folded={!active || undefined}
       tabIndex={-1} aria-label={quote ? `Comment on “${quote.text}”` : 'Comment on the whole document'} onClick={press}>

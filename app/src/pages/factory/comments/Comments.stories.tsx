@@ -66,6 +66,20 @@ export const Passage: Story = {
   },
 }
 
+export const TextStaysWithinReach: Story = {
+  ...page(PATH, { now }),
+  name: 'The comment button beside a paragraph never lies over the text',
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('textbox', { name: 'Requirement title' })
+    const block = canvasElement.querySelector<HTMLElement>('[data-block="r1"]')!
+    await userEvent.hover(block)
+    const button = await within(canvasElement).findByRole('button', { name: 'Comment on this block' })
+    const { left, right, top } = block.getBoundingClientRect()
+    for (const x of [left + 4, (left + right) / 2, right - 4]) await expect(block.contains(document.elementFromPoint(x, top + 12))).toBe(true)
+    await expect(button.getBoundingClientRect().left).toBeGreaterThanOrEqual(right)
+  },
+}
+
 export const PassageDark: Story = { ...Passage, name: 'Comment on a passage, dark', globals: { theme: 'dark' } }
 
 export const PassageByKeyboard: Story = {
@@ -100,7 +114,7 @@ export const CriterionComment: Story = {
     await userEvent.keyboard('{End} First English')
     await waitFor(() => expect(requirement().criteria[2]?.text).toMatch(/First English$/), { timeout: 3000 })
     const pane = await openPane(canvasElement)
-    await expect(pane.getByText('Criterion 3 · Edited since')).toBeVisible()
+    await expect(pane.getByText('Criterion 3, edited since')).toBeVisible()
     await expect(canvasElement.querySelector(`[data-tile~="${id}"]`)).toBeVisible()
   },
 }
@@ -162,7 +176,7 @@ export const Offline: Story = {
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Comment' }))
     await expect(await field(canvasElement)).toHaveValue('Or a whole company?')
     await userEvent.type(await field(canvasElement), '{Enter}')
-    await expect(await screen.findByText('Or a whole company?')).toBeVisible()
+    await waitFor(() => expect(screen.getByText('Or a whole company?')).toBeVisible())
   },
 }
 

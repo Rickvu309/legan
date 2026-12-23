@@ -45,7 +45,7 @@ export const AddRefused: Story = {
   play: async ({ canvasElement }) => {
     const tree = await treeIn(canvasElement)
     await userEvent.click(await tree.findByRole('button', { name: 'Add a feature' }))
-    await expect(await screen.findByText('Nothing was created')).toBeVisible()
+    await waitFor(() => expect(screen.getByText('Nothing was created')).toBeVisible())
     await expect(made()).toHaveLength(0)
     standIn.reachable = true
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }))

@@ -34,4 +34,5 @@
 }
 @container doc-page (max-width: 330px) {
   .doc-page .crumb-item { display: none; }
+  .doc-page .fac-save:not([data-stuck]) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }

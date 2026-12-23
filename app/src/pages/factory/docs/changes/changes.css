@@ -24,7 +24,6 @@
 .doc-review .fac-crit[data-change]:hover { background: none; }
 
 .doc-dock { container: doc-dock / inline-size; position: absolute; inset-inline: 0; inset-block-end: max(var(--space-4), env(safe-area-inset-bottom)); z-index: var(--z-sticky); display: flex; justify-content: center; padding-inline: var(--space-3); pointer-events: none; }
-.doc-has-bar .doc-column { padding-bottom: calc(var(--space-12) + 72px); }
 .doc-bar { display: flex; align-items: center; gap: var(--space-0-5); height: 40px; padding: var(--space-1-5); border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--shadow-command); white-space: nowrap; pointer-events: auto; }
 .doc-bar > i { flex: none; width: 1px; height: var(--space-5); margin-inline: var(--space-1-5); background: var(--separator); }
 .doc-bar-at { min-width: 44px; font-size: var(--text-sm); color: var(--muted); text-align: center; font-variant-numeric: tabular-nums; }
@@ -36,6 +35,9 @@
   .doc-bar-all { display: none; }
   .icon-btn.doc-bar-more { display: inline-flex; }
 }
+@container doc-dock (max-width: 360px) {
+  .doc-bar > i { display: none; }
+}
 @container doc-page (max-width: 560px) {
   .doc-gutter { display: none; }
 }
@@ -45,3 +47,9 @@
 }
 .doc-review > .callout { margin-top: var(--space-4); }
 .doc-review .fac-crit-text { margin-inline-end: calc(var(--control-sm) + var(--space-2)); }
+@container doc-dock (max-width: 290px) {
+  .doc-bar { gap: 0; }
+  .doc-bar .icon-btn { width: 30px; min-width: 0; }
+  .doc-bar-at { min-width: 30px; font-size: var(--text-xs); }
+  .doc-bar .btn { min-width: 0; padding-inline: var(--space-2); }
+}

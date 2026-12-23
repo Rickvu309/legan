@@ -124,9 +124,9 @@ export function useReview({ kind, id, recordKey, value, changes, edits }: Review
   const undo = (before: DocContent, after: DocContent) => {
     const parts = written(before, after, same)
     const now = latest.current.id === id && here.current ? latest.current.value : savedContent(kind, id)
-    if (!now || written(after, now, same).some(part => parts.includes(part))) return void toast('The text changed since, so it’s kept', { tone: 'error' })
+    if (!now || written(after, now, same).some(part => parts.includes(part))) return void toast('The text changed since, so it’s kept', { tone: 'error', replaceKey: 'review' })
     edits.edit(partsOf(before, parts))
-    toast('Text put back')
+    toast('Text put back', { replaceKey: 'review' })
   }
 
   const run = async (decision: Decision, asked: readonly OpenChange[]) => {
@@ -148,8 +148,8 @@ export function useReview({ kind, id, recordKey, value, changes, edits }: Review
       const undoable = decision === 'accept' && answer.done > 0 && after && written(before, after, same).length > 0
       const words = answer.done > 1 ? `${answer.words} in ${recordKey}` : answer.words
       if (undoable) toast(words, { action: 'Undo', onAction: () => undo(before, after), replaceKey: 'review' })
-      else if (answer.failed) toast(words, { tone: 'error' })
-      else if (decision === 'accept' || asked.length > 1) toast(words)
+      else if (answer.failed) toast(words, { tone: 'error', replaceKey: 'review' })
+      else if (decision === 'accept' || asked.length > 1) toast(words, { replaceKey: 'review' })
       if (!here.current || latest.current.id !== id) return
       const { fitting: left } = latest.current
       const { id: to, at } = placeIn(left.map(one => one.change.id), place)
@@ -159,7 +159,7 @@ export function useReview({ kind, id, recordKey, value, changes, edits }: Review
       if (answer.done) setJump({ id: act === 'stale' ? null : to, focus: act })
     } catch (error) {
       if (!(error instanceof ApiError && error.network)) requests.current.delete(press)
-      toast(errorWords(error), { tone: 'error' })
+      toast(errorWords(error), { tone: 'error', replaceKey: 'review' })
     } finally {
       working.current = false
       if (here.current) setBusy(false)

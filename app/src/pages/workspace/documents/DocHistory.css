@@ -113,3 +113,5 @@
 [data-change]:is([data-state=added], [data-state=removed]) .ws-b > :is(ins, del), .ws-b[data-change]:is([data-state=added], [data-state=removed]) > :is(ins, del) { display: block; min-height: 1lh; margin-inline: calc(-1 * var(--space-1)); padding: 0 var(--space-1); }
 [data-change][data-state] del + ins { margin-inline-start: 2px; }
 .ws-editor-tail[aria-hidden] { cursor: auto; }
+.ed-code[data-change] { overflow: visible; }
+[data-change][data-state] .wx-done { opacity: 1; }
