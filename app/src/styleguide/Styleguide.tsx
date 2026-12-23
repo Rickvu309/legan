@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import {
-  DesignSystemProvider, FormDialog, Frame, IssueRow, Panel, Sidebar, useDesignSystem, useHotkey,
+  DesignSystemProvider, FormDialog, Frame, IssueRow, Panel, Sidebar, SidebarItem, useDesignSystem, useHotkey,
   ActivityItem, ActivityTimeline, ApprovalCard, Avatar, AvatarStack, Badge, Banner, Board, BoardCard, BoardColumn, BoardHiddenRail,
   Button, ButtonGroup, Callout, Checkbox, Chip, CodeBlock, ColorField, LABEL_COLORS, isHexColor, Collapse, CommandMenu, Composer, ContextMenu, DataTable, DatePicker,
   DiffView, DisplayPopover, Divider, DocumentCard, DocumentCardGrid, EmptyChord, EmptyState, Field, FilterBar, GroupHead, HealthBadge, HoverCard, Icon, IconButton,
@@ -181,7 +181,7 @@ export function Styleguide() {
           <div key={gid}>
             <div className="sg-group">{glabel}</div>
             {items.map(([id, label]) => (
-              <button key={id} className="nav-item" aria-current={current === id ? 'page' : undefined} onClick={() => go(id)}>{label}</button>
+              <SidebarItem key={id} current={current === id} onClick={() => go(id)}>{label}</SidebarItem>
             ))}
           </div>
         ))}

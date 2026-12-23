@@ -1,4 +1,4 @@
-import type { AriaAttributes, MouseEventHandler, ReactNode, Ref } from 'react'
+import type { AriaAttributes, MouseEventHandler, ReactElement, ReactNode, Ref } from 'react'
 import { Keys } from '../../components/data-display/Kbd/Kbd.tsx'
 import { Text } from '../../components/primitives/Text/Text.tsx'
 import { Icon } from '../../icons/Icon.tsx'
@@ -6,7 +6,7 @@ import { useDesignSystem } from '../../provider/DesignSystemProvider.tsx'
 import './Sidebar.css'
 
 export interface SidebarItemProps extends Pick<AriaAttributes, 'aria-haspopup' | 'aria-expanded' | 'aria-label'> {
-  icon?: string
+  icon?: string | ReactElement
   children: string
   to?: string
   onClick?: MouseEventHandler<HTMLElement>
@@ -23,7 +23,7 @@ export function SidebarItem({ icon, children, to, onClick, current, count, count
   const { routeHref } = useDesignSystem()
   const inside = (
     <>
-      {icon && <Icon name={icon} />}
+      {typeof icon === 'string' ? <Icon name={icon} /> : icon}
       <Text tone="inherit" truncate title={children}>{children}</Text>
       {!!count && <span className="count">{count}{countLabel && <span className="sr-only"> {countLabel}</span>}</span>}
       {keys && <Keys keys={keys} />}

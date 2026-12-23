@@ -61,7 +61,6 @@
     "src/pages/workspace/Projects.tsx": 2,
     "src/pages/workspace/Updates.tsx": 1,
     "src/pages/workspace/WorkspaceMenu.tsx": 1,
-    "src/shell/Shell.tsx": 6,
-    "src/styleguide/Styleguide.tsx": 3
+    "src/styleguide/Styleguide.tsx": 2
   }
 }
