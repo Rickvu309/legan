@@ -12,7 +12,8 @@ const FINISHED = ['success', 'failure', 'timed_out']
 const RED = ['failure', 'timed_out']
 const POLL_MS = 30 * 1000
 const LIMIT_MS = 50 * 60 * 1000
-const STORY_LINE = /^\s+([a-z0-9]+(?:-[a-z0-9]+)*--[a-z0-9]+(?:-[a-z0-9]+)*)(?: \[[\w-]+\])?(?: failed)?: /
+const STORY_LINE = /^\s+([a-z0-9]+(?:-[a-z0-9]+)*--[a-z0-9]+(?:-[a-z0-9]+)*)(?::\s| \[[\w-]+\][\s:])/
+const PASS_COUNT = /\d+\/\d+ (?:stories|documentation pages|entries) passed/
 const LANE_STEP = 'node ci/remote.mjs run'
 
 const json = (api, ...args) => JSON.parse(api(...args))
@@ -119,7 +120,8 @@ export function failingStories(api, jobs) {
   for (const job of jobs) {
     const task = laneOf(job.name)
     if (!STORY_TASKS.includes(task) || ids[task] === null) continue
-    const found = job.conclusion === 'failure' ? storiesIn(api(`repos/{owner}/{repo}/actions/jobs/${job.id}/logs`)) : []
+    const log = job.conclusion === 'failure' ? String(api(`repos/{owner}/{repo}/actions/jobs/${job.id}/logs`)) : ''
+    const found = PASS_COUNT.test(log) ? storiesIn(log) : []
     ids[task] = found.length ? new Set([...(ids[task] ?? []), ...found]) : null
   }
   return ids
@@ -253,14 +255,14 @@ export function render({ scope, commits, lanes, skipped = [], found, note = null
   const failing = entry => entry?.lanes?.filter(lane => RED.includes(lane.conclusion)).map(lane => lane.label) ?? []
   const culpritEntry = found.culprit ? found.tested.find(entry => entry.sha === found.culprit) : null
   const headline = found.culprit
-    ? `Culprit: ${name(found.from)}, "${commits[found.from].commit?.message?.split('\n')[0] ?? ''}". It fails ${failing(culpritEntry).join(', ') || lanes.map(l => l.label).join(', ')} while ${found.from ? name(found.from - 1) : 'the last green commit'} before it passes.`
+    ? `${skipped.length ? `Culprit for ${lanes.map(l => l.label).join(', ')} only` : 'Culprit'}: ${name(found.from)}, "${commits[found.from].commit?.message?.split('\n')[0] ?? ''}". It fails ${failing(culpritEntry).join(', ') || lanes.map(l => l.label).join(', ')} while ${found.from ? name(found.from - 1) : 'the last green commit'} before it passes.`
     : found.from <= found.to ? `No single commit named. The break is in ${found.from === found.to ? name(found.from) : `${name(found.from)} to ${name(found.to)}`}; read its runs below.` : 'No commit failed again on its own run, so the break may be shaky.'
   const rows = found.tested.map(entry => `| ${name(entry.at)} | ${entry.verdict} | ${entry.lanes.length ? entry.lanes.map(linkOf).join(' ') : 'the red run on main'} |`)
   return [
     ...head,
     headline,
     ...(found.shaky.length ? ['', `These failed and a later commit passed, so they may be shaky: ${found.shaky.map(short).join(', ')}.`] : []),
-    ...(skipped.length ? ['', `Not run on single commits: ${skipped.join(', ')}.`] : []),
+    ...(skipped.length ? ['', `Not run on single commits: ${skipped.join(', ')}${found.culprit ? ', so their break may be anywhere in the range, even before the culprit above' : ''}.`] : []),
     '',
     `| Commit | Result | ${lanes.map(l => l.label).join(' ')} |`,
     '| --- | --- | --- |',
@@ -294,7 +296,7 @@ export async function find(api, { run: id, issue = null, out = console.log, ...r
   if (!lanes.length) return { body: post(render({ scope, note: `The failed jobs (${skipped.join(', ')}) cannot run on single commits, so the break is somewhere in ${range}.` })) }
   out(`Searching ${range} with ${lanes.map(l => l.label).join(', ')}.`)
   const found = await search(api, { commits, lanes, scope, out, ...rest })
-  return { culprit: found.culprit, found, body: post(render({ scope, commits, lanes, skipped, found })) }
+  return { culprit: skipped.length ? null : found.culprit, found, body: post(render({ scope, commits, lanes, skipped, found })) }
 }
 
 export async function between(api, { good, bad, lanes, scope, out = console.log, ...rest }) {

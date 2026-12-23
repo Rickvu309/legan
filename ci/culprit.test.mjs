@@ -111,6 +111,7 @@ test('failed jobs map to remote lanes, and story jobs with no named story and jo
 
 const STORY_LOG = [
   '2026-12-23T06:57:00.0000000Z fail  stories    419.1s  node scripts/check-stories.mjs storybook-static --narrow --with-a11y --shard 2/10',
+  '2026-12-23T06:57:00.0000000Z     862/876 stories passed (light)',
   '2026-12-23T06:57:00.0000000Z     a11y: left 1 entry to the stories lane, which reports their render, play and console failures: pages--c.',
   ...Array.from({ length: 12 }, (_, k) => `2026-12-23T06:57:00.0000000Z       pages-many--story-${k}: timed out`),
   '2026-12-23T06:57:00.0000000Z       pages--a [a11y]: Elements must only use supported ARIA attributes',
@@ -119,8 +120,9 @@ const STORY_LOG = [
 
 test('failing story ids come from the whole job log, and a story lane with a job that names none is not probed', () => {
   assert.deepEqual(storiesIn(STORY_LOG), [...Array.from({ length: 12 }, (_, k) => `pages-many--story-${k}`), 'pages--a', 'pages--b'])
-  assert.deepEqual(storiesIn('      pages--work-home [probe] failed: Still changing after 5000ms'), ['pages--work-home'])
-  const logs = { 1: '      pages--b: timed out', 2: '      pages--a [a11y]: bad', 3: 'Error: No matching entries in storybook-static' }
+  assert.deepEqual(storiesIn('      pages--work-home [probe] failed: Still changing after 5000ms\n      pages--issue [rhythm] h1 clips the issue ID'), ['pages--work-home', 'pages--issue'])
+  const passed = '    40/42 stories passed (light)\n'
+  const logs = { 1: `${passed}      pages--b: timed out`, 2: `${passed}      pages--a [a11y]: bad`, 3: 'Error: No matching entries in storybook-static', 5: '      pages--d: timed out' }
   const api = route => logs[route.split('/').at(-2)]
   const stories = failingStories(api, [
     { id: 1, name: 'stories (2/10)', conclusion: 'failure' },
@@ -129,6 +131,7 @@ test('failing story ids come from the whole job log, and a story lane with a job
     { id: 4, name: 'static', conclusion: 'failure' },
   ])
   assert.deepEqual(stories, { stories: new Set(['pages--b', 'pages--a']), parity: null })
+  assert.deepEqual(failingStories(api, [{ id: 5, name: 'parity (2/7)', conclusion: 'failure' }]), { parity: null })
   assert.deepEqual(lanesOf(['stories (2/10)', 'stories (5/10)', 'parity (1/7)', 'static'], stories), {
     lanes: [
       { task: 'stories', options: { only: '^(?:pages--a|pages--b)$' }, label: 'stories' },
@@ -272,8 +275,10 @@ test('a red main run with one merge since green names it with no runs, and with 
     return routes(...args)
   }
   const result = await find(api, { run: 3, out: quiet, wait: async () => {} })
-  assert.equal(result.culprit, sha(2))
+  assert.equal(result.culprit, null)
+  assert.equal(result.found.culprit, sha(2))
   assert.equal(gh.made('POST').filter(c => c.route.endsWith('dispatches')).length, 2)
-  assert.match(result.body, /Not run on single commits: comments\./)
+  assert.match(result.body, /^Culprit search for run 3\n\nCulprit for static only: 2222222 \(#102\)/)
+  assert.match(result.body, /Not run on single commits: comments, so their break may be anywhere in the range, even before the culprit above\./)
   assert.match(result.body, /\| 3333333 \(#103\) \| fail \| the red run on main \|/)
 })
