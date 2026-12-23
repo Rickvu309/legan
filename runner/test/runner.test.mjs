@@ -509,6 +509,20 @@ test('a deck run reaches Legan’s deck tools and nothing of the person’s own 
   assert.deepEqual(files.filter(file => readFileSync(file, 'utf8').includes(DECK_TOOLS.token)), [])
 })
 
+test('a run the server marks as closed starts closed, and one it doesn’t mark keeps its tools', async t => {
+  const { backend, start, dir } = await setup(t)
+  start()
+  const closed = backend.queueRun({ prompt: 'draft this', folder: 'closed-1', closed: true, tools: DECK_TOOLS })
+  await backend.settled(closed.id)
+  const open = backend.queueRun({ prompt: 'write a report', folder: 'open-1' })
+  await backend.settled(open.id)
+  const toolsOf = call => call.args[call.args.indexOf('--tools') + 1].split(',')
+  const [first, second] = calls(dir).map(toolsOf)
+  assert.deepEqual(first, ['Read', 'Glob', 'Grep', 'TodoWrite'])
+  assert.ok(second.includes('WebFetch'))
+  assert.deepEqual([...backend.machines.values()].map(machine => machine.closes), [true])
+})
+
 test('a computer whose owner turned on safe mode starts as if no deck tools were given', async t => {
   const { backend, start, dir } = await setup(t)
   process.env.CLAUDE_CODE_SAFE_MODE = '1'
