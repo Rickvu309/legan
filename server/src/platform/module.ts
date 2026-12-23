@@ -21,7 +21,7 @@ export type Platform = {
   every: Every
 }
 
-export type Env = { Variables: { requestId: RequestId; log: Log } }
+export type Env = { Variables: { requestId: RequestId; log: Log; pageOrigin: string } }
 
 export type ModuleHandle = {
   routes?(app: Hono<Env>): void

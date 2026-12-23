@@ -23,6 +23,7 @@ export { memoryMail, type MemoryMail } from '../mail.ts'
 export { assertLinearWork } from './work.ts'
 
 export const TEST_SITE_ORIGIN = 'https://legan.test'
+export const TEST_TASK_ORIGIN = 'https://task.legan.test'
 export const TEST_CONNECT_MS = 30_000
 
 export const NO_MIGRATIONS: URL = new URL('../fixtures/no-migrations/', import.meta.url)
@@ -188,7 +189,7 @@ function release() {
   }, 100)
 }
 
-export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; edgeSecret?: string; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']> }
+export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; edgeSecret?: string; taskOrigin?: string; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']> }
 
 async function openPlatform(options: TestPlatformOptions, template?: string): Promise<TestPlatform> {
   open++
@@ -217,6 +218,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     port: 0,
     host: '127.0.0.1',
     siteOrigin: TEST_SITE_ORIGIN,
+    taskOrigin: options.taskOrigin ?? TEST_SITE_ORIGIN,
     filesDir: mkdtempSync(join(tmpdir(), 'legan-files-')),
     logLevel: 'debug',
     edgeSecret: options.edgeSecret ? new Secret(options.edgeSecret) : null,

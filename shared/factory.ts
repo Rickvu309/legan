@@ -1,5 +1,6 @@
 import type { AgentId, RunState } from './agents.ts'
 import type { Block } from './documents.ts'
+import type { PriorityId } from './org.ts'
 
 export type SpecKind = 'requirement' | 'blueprint'
 
@@ -20,13 +21,19 @@ type FactoryRecord = {
   archivedAt?: string | null
 }
 
-export type Requirement = FactoryRecord & {
+export type RequirementSection = 'overview' | 'features'
+
+export type BlueprintSection = 'containers' | 'components' | 'features'
+
+type TreePlace<S extends string> = { section?: S; parent?: string | null; order?: number }
+
+export type Requirement = FactoryRecord & TreePlace<RequirementSection> & {
   criteria: Criterion[]
   revision: number | null
   revisionMark: string | null
 }
 
-export type Blueprint = FactoryRecord & {
+export type Blueprint = FactoryRecord & TreePlace<BlueprintSection> & {
   requirements: string[]
   revision: number | null
   revisionMark: string | null
@@ -79,7 +86,20 @@ export type WorkTarget = {
   model: string | null
 }
 
-export type WorkOrder = FactoryRecord & {
+export type WorkOrderType = 'build' | 'fix' | 'requirements' | 'blueprint' | 'other'
+
+type Planning = {
+  priority?: PriorityId
+  assignee?: string | null
+  phase?: string | null
+  labels?: string[]
+  type?: WorkOrderType
+  parent?: string | null
+  blockedBy?: string[]
+  order?: number
+}
+
+export type WorkOrder = FactoryRecord & Planning & {
   outOfScope: string
   criteria: Criterion[]
   ready: boolean
@@ -340,4 +360,124 @@ export type AgentAccount = {
   connectedAt: string | null
   checkedAt: string | null
   expiresAt: string | null
+}
+
+export type FactoryRecordKind = SpecKind | 'workOrder' | 'testCase' | 'testRun' | 'feedback' | 'theme'
+
+export type FactoryLink = { kind: FactoryRecordKind; id: string }
+
+export type FactoryPhase = {
+  id: string
+  project: string
+  name: string
+  start: string | null
+  end: string | null
+  order: number
+  archivedAt?: string | null
+}
+
+export type TestStep = { id: string; action: string; expected: string }
+
+export type TestCase = FactoryRecord & {
+  preconditions: string
+  steps: TestStep[]
+  requirement: string | null
+  criterion: string | null
+  labels: string[]
+}
+
+export type TestStatus = 'untested' | 'passed' | 'failed' | 'blocked' | 'skipped'
+
+export type TestResult = {
+  case: string
+  title: string
+  status: TestStatus
+  note: string
+  files: string[]
+  workOrder: string | null
+  by: string | null
+  at: string | null
+}
+
+export type TestRun = FactoryRecord & {
+  results: TestResult[]
+  attempt: string | null
+  completedAt: string | null
+}
+
+export type FeedbackStatus = 'new' | 'planned' | 'done' | 'dismissed'
+
+export type FeedbackType = 'bug' | 'request' | 'question' | 'praise' | 'other'
+
+export type Feedback = FactoryRecord & {
+  type: FeedbackType
+  status: FeedbackStatus
+  source: string
+  from: string
+  receivedAt: string
+  theme: string | null
+  labels: string[]
+  files: string[]
+}
+
+export type FeedbackTheme = FactoryRecord & {
+  type: FeedbackType
+  status: FeedbackStatus
+  priority: PriorityId
+  assignee: string | null
+  labels: string[]
+  requirements: string[]
+  workOrders: string[]
+}
+
+export type FactoryCommentMessage = { id: string; by: string; text: string; at: string; editedAt?: string | null; agent?: true }
+
+export type FactoryComment = {
+  id: string
+  project: string
+  on: FactoryLink
+  quote: { block: string; text: string; start: number } | null
+  messages: FactoryCommentMessage[]
+  resolvedAt: string | null
+  resolvedBy: string | null
+  createdAt: string
+}
+
+export type FactoryKind = 'requirement' | 'blueprint' | 'workOrder'
+
+export type SuggestionState = 'open' | 'accepted' | 'rejected' | 'withdrawn'
+
+export type SuggestedChange = { id: string; state: SuggestionState; decidedAt: string | null } & (
+  | { part: 'title'; before: string; after: string }
+  | { part: 'body'; before: Block | null; after: Block | null; follows: string | null }
+  | { part: 'criteria'; before: Criterion | null; after: Criterion | null; follows: string | null }
+)
+
+export type SuggestedRecord = {
+  title: string
+  body: Block[]
+  criteria: Criterion[]
+  section?: string
+  parent?: string | null
+  requirements?: string[]
+  blueprint?: string
+  outOfScope?: string
+  blockedBy?: string[]
+}
+
+export type FactorySuggestion = {
+  id: string
+  project: string
+  session: string
+  run: string
+  kind: FactoryKind
+  of: string | null
+  why: string
+  state: SuggestionState
+  changes: SuggestedChange[]
+  record: SuggestedRecord | null
+  made: string | null
+  at: string
+  updatedAt: string
+  decidedAt: string | null
 }

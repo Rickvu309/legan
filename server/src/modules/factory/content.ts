@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { Block, Criterion } from '../../../../shared/index.ts'
+import type { Block, Criterion, PriorityId } from '../../../../shared/index.ts'
 
 const MAX_BODY_BYTES = 400_000
 
@@ -18,3 +18,7 @@ export const criteria: z.ZodType<Criterion[]> = z
   .max(100)
   .transform(list => list.filter(item => item.text))
   .refine(list => new Set(list.map(item => item.id)).size === list.length, 'Two criteria have the same id.')
+export const labels: z.ZodType<string[]> = z.array(z.string().trim().min(1).max(80)).max(50).transform(list => [...new Set(list)])
+export const links: z.ZodType<string[]> = z.array(recordId).max(200).transform(list => [...new Set(list)])
+export const place = { parent: recordId.nullish(), order: z.number().finite().optional() }
+export const priority: z.ZodType<PriorityId> = z.enum(['none', 'urgent', 'high', 'medium', 'low'])

@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import { z } from 'zod'
 import { createApp, createDb, HttpError, Secret, type Module } from './index.ts'
-import { TEST_SITE_ORIGIN, testApp } from './testing/index.ts'
+import { TEST_SITE_ORIGIN, TEST_TASK_ORIGIN, testApp } from './testing/index.ts'
 
 const notes: Module = {
   name: 'notes',
@@ -109,6 +109,92 @@ test('with an edge secret set, only requests that carry it are served, and healt
   await assertError(await app.request('/api/notes', json({ title: 'x' }, { 'x-legan-edge': `${secret}x` })), 404, 'not_found')
   assert.equal((await app.request('/api/notes', json({ title: 'x' }, { 'x-legan-edge': secret }))).status, 201)
   assert.equal((await app.request('/api/health')).status, 200)
+})
+
+const EDGE = 'edge-secret-0123456789-abcdefghijkl'
+const through = (origin: string, headers: Record<string, string> = {}) =>
+  ({ 'x-legan-edge': EDGE, 'x-legan-origin': origin, 'x-forwarded-host': 'legan-api.up.railway.app', 'x-forwarded-proto': 'https', ...headers })
+
+async function twoAddresses(t: test.TestContext, edgeSecret?: string) {
+  const { app, platform } = await testApp([notes], { taskOrigin: TEST_TASK_ORIGIN, ...(edgeSecret ? { edgeSecret } : {}) })
+  t.after(() => platform.close())
+  return app
+}
+
+test('with a task address set, a change is taken from exactly the two addresses', async t => {
+  const app = await twoAddresses(t)
+  for (const origin of [TEST_SITE_ORIGIN, TEST_TASK_ORIGIN]) assert.equal((await app.request('/api/notes', json({ title: 'x' }, { origin }))).status, 201, origin)
+  for (const origin of [
+    'null', '', '*', 'https://evil.example', 'https://www.legan.test', 'https://docs.legan.test', 'https://a.task.legan.test', 'https://task.legan.test.evil.example',
+    'https://eviltask.legan.test', 'https://TASK.legan.test', 'https://task.legan.test:443', 'https://task.legan.test:8443', 'https://task.legan.test.', 'https://task.legan.test/',
+    'http://task.legan.test', 'http://legan.test', 'https://legan.test@evil.example', `${TEST_SITE_ORIGIN}, ${TEST_TASK_ORIGIN}`, `${TEST_SITE_ORIGIN} ${TEST_TASK_ORIGIN}`,
+  ]) await assertError(await app.request('/api/notes', json({ title: 'x' }, { origin })), 403, 'origin_refused')
+  await assertError(await app.request('/api/notes', { method: 'POST', headers: { cookie: 'a=b', 'content-type': 'application/json' }, body: '{"title":"x"}' }), 403, 'origin_refused')
+})
+
+test('with one address set, the task address is a stranger', async t => {
+  const { app } = await setup(t)
+  await assertError(await app.request('/api/notes', json({ title: 'x' }, { origin: TEST_TASK_ORIGIN })), 403, 'origin_refused')
+})
+
+test('behind the edge, a page changes things only through its own address', async t => {
+  const app = await twoAddresses(t, EDGE)
+  const asked = (origin: string, headers: Record<string, string>) => app.request('/api/notes', json({ title: 'x' }, { origin, ...headers }))
+  for (const origin of [TEST_SITE_ORIGIN, TEST_TASK_ORIGIN]) assert.equal((await asked(origin, through(origin))).status, 201, origin)
+  await assertError(await asked(TEST_SITE_ORIGIN, through(TEST_TASK_ORIGIN)), 403, 'origin_refused')
+  await assertError(await asked(TEST_TASK_ORIGIN, through(TEST_SITE_ORIGIN)), 403, 'origin_refused')
+  await assertError(await asked('https://evil.example', through('https://evil.example')), 403, 'origin_refused')
+})
+
+test('behind the edge, a Worker that names no address, or one the server does not know, leaves the exact list in charge', async t => {
+  const app = await twoAddresses(t, EDGE)
+  const unknown: Record<string, string>[] = [{}, { 'x-legan-origin': '' }, { 'x-legan-origin': 'https://preview.example' }, { 'x-legan-origin': 'https://TASK.legan.test' }]
+  for (const named of unknown) {
+    const headers = { 'x-legan-edge': EDGE, 'x-forwarded-host': 'legan-api.up.railway.app', ...named }
+    for (const origin of [TEST_SITE_ORIGIN, TEST_TASK_ORIGIN]) assert.equal((await app.request('/api/notes', json({ title: 'x' }, { origin, ...headers }))).status, 201, origin)
+    for (const origin of ['https://evil.example', 'https://preview.example', 'null']) await assertError(await app.request('/api/notes', json({ title: 'x' }, { origin, ...headers })), 403, 'origin_refused')
+  }
+})
+
+test('a new Worker with a server that knows one address keeps the site working', async t => {
+  const { app, platform } = await testApp([notes], { edgeSecret: EDGE })
+  t.after(() => platform.close())
+  assert.equal((await app.request('/api/notes', json({ title: 'x' }, through(TEST_SITE_ORIGIN)))).status, 201)
+  await assertError(await app.request('/api/notes', json({ title: 'x' }, { origin: TEST_TASK_ORIGIN, ...through(TEST_TASK_ORIGIN) })), 403, 'origin_refused')
+})
+
+test('without an edge secret, a visitor cannot steer the check with the address header', async t => {
+  const app = await twoAddresses(t)
+  assert.equal((await app.request('/api/notes', json({ title: 'x' }, { 'x-legan-origin': TEST_TASK_ORIGIN }))).status, 201)
+  await assertError(await app.request('/api/notes', json({ title: 'x' }, { origin: 'https://evil.example', 'x-legan-origin': 'https://evil.example' })), 403, 'origin_refused')
+})
+
+test('the smoke probe can tell without a session whether an address is accepted', async t => {
+  const app = await twoAddresses(t, EDGE)
+  const probe = (origin: string, via: string) => app.request('/api/edge-probe', { method: 'POST', headers: { origin, 'content-type': 'application/json', ...through(via) }, body: '{}' })
+  await assertError(await probe(TEST_SITE_ORIGIN, TEST_SITE_ORIGIN), 404, 'not_found')
+  await assertError(await probe(TEST_TASK_ORIGIN, TEST_TASK_ORIGIN), 404, 'not_found')
+  await assertError(await probe(TEST_TASK_ORIGIN, TEST_SITE_ORIGIN), 403, 'origin_refused')
+  await assertError(await probe('https://evil.example', TEST_SITE_ORIGIN), 403, 'origin_refused')
+})
+
+test('a forged address header without the edge secret reach nothing, so the origin check can trust them', async t => {
+  const app = await twoAddresses(t, EDGE)
+  for (const secret of ['', 'wrong']) {
+    const forged = through(TEST_TASK_ORIGIN, { 'x-legan-edge': secret })
+    await assertError(await app.request('/api/notes', json({ title: 'x' }, { origin: TEST_TASK_ORIGIN, ...forged })), 404, 'not_found')
+    await assertError(await app.request('/api/notes', json({ title: 'x' }, { origin: 'https://evil.example', ...forged })), 404, 'not_found')
+  }
+})
+
+test('no page of another site may read an answer or send a header of its own', async t => {
+  const app = await twoAddresses(t)
+  for (const origin of ['https://evil.example', TEST_SITE_ORIGIN, TEST_TASK_ORIGIN]) {
+    const asked = await app.request('/api/notes', { method: 'OPTIONS', headers: { origin, 'access-control-request-method': 'POST', 'access-control-request-headers': 'authorization' } })
+    assert.equal(asked.status, 404)
+    const read = await app.request('/api/notes/large', { headers: { origin } })
+    for (const answer of [asked, read]) assert.deepEqual([...answer.headers.keys()].filter(name => name.startsWith('access-control-')), [])
+  }
 })
 
 test('health reports the database, and 503 when it cannot be reached', async t => {

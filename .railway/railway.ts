@@ -20,6 +20,7 @@ export default defineRailway(() => {
     env: {
       DATABASE_URL: db.env.DATABASE_URL,
       SITE_ORIGIN: 'https://legan.app',
+      TASK_ORIGIN: 'https://task.legan.app',
       HOST: '0.0.0.0',
       FILES_DIR: '/data/files',
       LOG_LEVEL: 'info',

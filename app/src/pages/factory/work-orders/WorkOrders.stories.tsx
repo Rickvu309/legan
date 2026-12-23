@@ -18,7 +18,7 @@ export default meta
 
 type Story = StoryObj<typeof meta>
 
-const LIST = '/project/invoices?tab=work-orders'
+const LIST = '/factory/invoices/work-orders'
 const LONG = 'Gửi một email nhắc thanh toán cho từng khách hàng trước ngày đến hạn ba ngày, kể cả khách hàng có nhiều hóa đơn trong cùng một tuần và khách hàng dùng tiếng Anh'
 
 const order = (stage: WorkOrderStage, ...rest: [extra?: Parameters<typeof addOrder>[1], state?: Parameters<typeof addOrder>[2]]) => page('/work-order/WO-1', { setup: () => { startOver(); addOrder(stage, ...rest) } })

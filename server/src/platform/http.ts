@@ -5,7 +5,7 @@ import { constants as zlibConstants, createBrotliCompress } from 'node:zlib'
 import { Hono, type Context, type MiddlewareHandler } from 'hono'
 import { COMPRESSIBLE_CONTENT_TYPE_REGEX, compress } from 'hono/compress'
 import { ZodError } from 'zod'
-import type { Secret } from './config.ts'
+import type { Config, Secret } from './config.ts'
 import { newId } from './ids.ts'
 import { startModules, type Env, type Module, type Platform } from './module.ts'
 
@@ -26,12 +26,17 @@ export class HttpError extends Error {
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 const BODY_TYPES = new Set(['application/json', 'multipart/form-data'])
 
-function browserMutationGuard(siteOrigin: string): MiddlewareHandler<Env> {
+function browserMutationGuard({ siteOrigin, taskOrigin, edgeSecret }: Config): MiddlewareHandler<Env> {
+  const ours = new Set([siteOrigin, taskOrigin])
   return async (c, next) => {
-    if (!MUTATING.has(c.req.method) || /^Bearer\s+\S/i.test(c.req.header('authorization') ?? '')) return next()
     const origin = c.req.header('origin')
+    const named = edgeSecret ? c.req.header('x-legan-origin') : undefined
+    const spokenFor = named !== undefined && ours.has(named) ? named : null
+    const listed = origin !== undefined && ours.has(origin) ? origin : null
+    c.set('pageOrigin', spokenFor ?? listed ?? taskOrigin)
+    if (!MUTATING.has(c.req.method) || /^Bearer\s+\S/i.test(c.req.header('authorization') ?? '')) return next()
     if (origin === undefined && c.req.header('cookie') === undefined) return next()
-    if (origin !== siteOrigin) throw new HttpError(403, 'origin_refused', 'This request must come from the Legan site.')
+    if (!listed || (spokenFor && listed !== spokenFor)) throw new HttpError(403, 'origin_refused', 'This request must come from the Legan site.')
     const type = (c.req.header('content-type') ?? '').split(';')[0]?.trim().toLowerCase() ?? ''
     if (!BODY_TYPES.has(type)) throw new HttpError(415, 'unsupported_content_type', 'Send the request as JSON, or as multipart for an upload.')
     return next()
@@ -140,7 +145,7 @@ export function createApp(modules: readonly Module[], platform: Platform): Hono<
     log.info('http.request', { method: c.req.method, path: c.req.path, status: c.res.status, ms: Math.round(performance.now() - start) })
   })
   app.use(edgeGuard(platform.config.edgeSecret))
-  app.use(browserMutationGuard(platform.config.siteOrigin))
+  app.use(browserMutationGuard(platform.config))
   app.use(responseCompression())
 
   const api = new Hono<Env>()

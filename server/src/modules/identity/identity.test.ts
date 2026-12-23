@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Hono } from 'hono'
 import { HttpError, type Env, type Module } from '../../platform/index.ts'
-import { NO_MIGRATIONS, TEST_SITE_ORIGIN, testApp, type TestPlatform } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, TEST_SITE_ORIGIN, TEST_TASK_ORIGIN, testApp, type TestPlatform } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from './index.ts'
 
 const MINUTE = 60_000
@@ -235,6 +235,60 @@ test('sign-out ends the session at once and clears the cookie', async t => {
   assert.equal(after.status, 401)
   assert.equal(await errorCode(after), 'unauthenticated')
   assert.equal((await app.request('/api/notes', { headers })).status, 401)
+})
+
+test('the sign-in link opens the address that asked for it, and never one that is not ours', async t => {
+  const { app, platform } = await testApp([identity], { taskOrigin: TEST_TASK_ORIGIN })
+  t.after(() => platform.close())
+  const linkFor = async (email: string, headers: Record<string, string>) => {
+    assert.equal((await app.request('/api/auth/start', { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ email }) })).status, 204)
+    const { message } = lastMail(platform, email)
+    const [link] = message.text.match(/https?:\/\/\S+/) ?? []
+    assert.ok(link && message.html?.includes(`href="${link}"`))
+    return link.split('/login#token=')[0]
+  }
+  assert.equal(await linkFor('a@example.com', { origin: TEST_SITE_ORIGIN }), TEST_SITE_ORIGIN)
+  assert.equal(await linkFor('b@example.com', { origin: TEST_TASK_ORIGIN }), TEST_TASK_ORIGIN)
+  assert.equal(await linkFor('c@example.com', {}), TEST_TASK_ORIGIN)
+  assert.equal(await linkFor('d@example.com', { origin: 'https://evil.example', authorization: 'Bearer x', host: 'evil.example', 'x-forwarded-host': 'evil.example', 'x-legan-origin': 'https://evil.example' }), TEST_TASK_ORIGIN)
+  assert.equal(await linkFor('e@example.com', { origin: TEST_TASK_ORIGIN, 'x-legan-origin': TEST_SITE_ORIGIN }), TEST_TASK_ORIGIN)
+})
+
+test('behind the edge, the sign-in link opens the address the Worker names, and an older Worker still gets a right one', async t => {
+  const edgeSecret = 'edge-secret-0123456789-abcdefghijkl'
+  const { app, platform } = await testApp([identity], { taskOrigin: TEST_TASK_ORIGIN, edgeSecret })
+  t.after(() => platform.close())
+  const linkFor = async (email: string, headers: Record<string, string>) => {
+    assert.equal((await start(app, email, { 'x-legan-edge': edgeSecret, 'x-forwarded-host': 'legan-api.up.railway.app', ...headers })).status, 204)
+    return lastMail(platform, email).message.text.match(/(https?:\/\/\S+)\/login#token=/)?.[1]
+  }
+  for (const [i, origin] of [TEST_SITE_ORIGIN, TEST_TASK_ORIGIN].entries()) {
+    assert.equal(await linkFor(`named-${i}@example.com`, { origin, 'x-legan-origin': origin }), origin)
+    assert.equal(await linkFor(`older-${i}@example.com`, { origin }), origin)
+    assert.equal(await linkFor(`unknown-${i}@example.com`, { origin, 'x-legan-origin': 'https://evil.example' }), origin)
+  }
+})
+
+test('behind the edge, the Worker can sign a person out at either address, and a page at one cannot do it at the other', async t => {
+  const edgeSecret = 'edge-secret-0123456789-abcdefghijkl'
+  const { app, platform } = await testApp([identity], { taskOrigin: TEST_TASK_ORIGIN, edgeSecret })
+  t.after(() => platform.close())
+  const from = (origin: string, host = origin) => ({ origin, 'content-type': 'application/json', 'x-legan-edge': edgeSecret, 'x-legan-origin': host, 'x-forwarded-host': 'legan-api.up.railway.app' })
+  for (const [i, origin] of [TEST_SITE_ORIGIN, TEST_TASK_ORIGIN].entries()) {
+    const email = `out-${i}@example.com`
+    const ask = (path: string, body: unknown) => app.request(path, { method: 'POST', headers: from(origin), body: JSON.stringify(body) })
+    await ask('/api/auth/start', { email })
+    const cookie = cookieOf(await ask('/api/auth/verify', { email, code: lastMail(platform, email).code }))
+    const open = async () => (await app.request('/api/auth/session', { headers: { ...from(origin), cookie } })).status
+    const other = origin === TEST_SITE_ORIGIN ? TEST_TASK_ORIGIN : TEST_SITE_ORIGIN
+    assert.equal((await app.request('/api/auth/sign-out', { method: 'POST', headers: { ...from(other, origin), cookie } })).status, 403)
+    assert.equal(await open(), 200)
+    const out = await app.request('/api/auth/sign-out', { method: 'POST', headers: { ...from(origin), cookie } })
+    assert.equal(out.status, 204)
+    assert.match(out.headers.get('set-cookie') ?? '', /^__Host-legan_session=;.*Max-Age=0/)
+    assert.equal(await open(), 401)
+    assert.equal((await app.request('/api/auth/sign-out', { method: 'POST', headers: { ...from(origin), cookie } })).status, 204)
+  }
 })
 
 test('the session slides: it is extended at most once an hour and lasts 30 days from last use', async t => {
