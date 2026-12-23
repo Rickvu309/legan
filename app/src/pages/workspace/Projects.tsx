@@ -43,9 +43,9 @@ type ProjectForm = {
   color: string | null
 }
 type MilestoneDraft = { name: string; date: string }
-type NewProjectProps = { close: () => void; teamId?: string | undefined; initiative?: string | null | undefined }
+type NewProjectProps = { close: () => void; teamId?: string | undefined; initiative?: string | null | undefined; onCreated?: ((id: string) => void) | undefined }
 
-function NewProject({ close, teamId, initiative }: NewProjectProps) {
+function NewProject({ close, teamId, initiative, onCreated }: NewProjectProps) {
   const people = useDisplayPeople()
   const teams = useStore(s => s.teams).filter(availableTeam)
   const documents = useStore(s => s.documents)
@@ -79,7 +79,8 @@ function NewProject({ close, teamId, initiative }: NewProjectProps) {
     if (f.initiative) patch('initiatives', f.initiative, current => ({ projects: [...(current.projects || []), id] }))
     close()
     toast('Project created')
-    navigate('/project/' + id)
+    if (onCreated) onCreated(id)
+    else navigate('/project/' + id)
   }
   const draftWithLegan = () => {
     close()
@@ -180,8 +181,8 @@ function IconTileSmall({ color, colorId, onColor }: IconTileSmallProps) {
     </>
   )
 }
-export const openNewProject = ({ team, initiative }: { team?: string | undefined; initiative?: string | null | undefined } = {}) =>
-  openDialog(close => <NewProject close={close} teamId={team} initiative={initiative} />)
+export const openNewProject = ({ team, initiative, onCreated }: { team?: string | undefined; initiative?: string | null | undefined; onCreated?: (id: string) => void } = {}) =>
+  openDialog(close => <NewProject close={close} teamId={team} initiative={initiative} onCreated={onCreated} />)
 
 const PROPS = [
   { id: 'summary', label: 'Summary' }, { id: 'priority', label: 'Priority' }, { id: 'status', label: 'Status' }, { id: 'health', label: 'Health' },

@@ -1,0 +1,47 @@
+.fac-home { container: fac-home / inline-size; box-sizing: border-box; width: 100%; max-width: calc(720px + 2 * var(--space-6)); margin-inline: auto; padding: clamp(var(--space-6), 7vh, 72px) var(--space-6) var(--space-12); }
+.fac-home-head { text-align: center; }
+.fac-home-head h1 { font: var(--type-title); font-variation-settings: var(--optical-title); letter-spacing: var(--tracking-prose); color: var(--heading); overflow-wrap: anywhere; text-wrap: balance; }
+.fac-home-head p { margin-top: var(--space-2); font-size: var(--text-md); color: var(--muted); text-wrap: pretty; }
+
+.fac-ask { margin-top: var(--space-6); }
+.fac-ask-starts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-1-5); margin-top: var(--space-3); }
+
+.fac-home-part { margin-top: var(--space-8); }
+.fac-home-part > h2 { padding-inline: var(--space-2); font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--muted); }
+.fac-home-rows { margin: var(--space-1) 0 0; padding: 0; list-style: none; }
+.fac-home-row { display: flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: var(--space-1-5) var(--space-2); border-radius: var(--r-item); font-size: var(--text-md); }
+.fac-home-row:hover { background: var(--hover-row); }
+.fac-home-row .ico { flex: none; color: var(--muted); }
+.fac-home-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); color: var(--heading); }
+.fac-home-key { flex: none; color: var(--caption); }
+.fac-home-step { flex: none; margin-inline-start: auto; padding-inline-start: var(--space-3); font-size: var(--text-sm); color: var(--muted); }
+.fac-home-step.strong { font-weight: var(--weight-medium); color: var(--heading); }
+.fac-home-at { flex: none; min-width: 64px; font: var(--type-caption); color: var(--caption); text-align: end; font-variant-numeric: tabular-nums; }
+.fac-home-title + .fac-home-at, .fac-home-key + .fac-home-at { margin-inline-start: auto; }
+
+.fac-tracks { margin-top: var(--space-1); }
+.fac-track { display: grid; grid-template-columns: minmax(0, 1fr) 108px 156px 112px; align-items: center; min-height: 40px; }
+.fac-track:not(.fac-track-head) + .fac-track { border-top: 1px solid var(--rule); }
+.fac-track-head { min-height: 28px; padding-inline: var(--space-2) 0; font: var(--type-caption); color: var(--caption); border-bottom: 1px solid var(--rule); }
+.fac-track-cell { min-width: 0; }
+.fac-track-cell a { display: inline-flex; align-items: center; gap: var(--space-1-5); max-width: 100%; min-height: 32px; padding-inline: var(--space-2); margin-inline-start: calc(-1 * var(--space-2)); border-radius: var(--r-item); font-size: var(--text-sm); color: var(--muted); }
+.fac-track-cell.first a { margin-inline-start: 0; font-size: var(--text-md); font-weight: var(--weight-medium); color: var(--heading); }
+.fac-track-cell a:hover { background: var(--hover-row); color: var(--heading); }
+.fac-track-cell a > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fac-track-column { display: none; }
+.fac-track-none { display: block; width: 16px; height: 1px; background: var(--separator); }
+.fac-tracks-more { margin-top: var(--space-1); }
+
+@container fac-home (max-width: 600px) {
+  .fac-track.fac-track-head { display: none; }
+  .fac-track { display: flex; flex-wrap: wrap; column-gap: var(--space-3); padding-block: var(--space-1-5); }
+  .fac-track-cell.first { flex: 1 0 100%; }
+  .fac-track-cell:not(.first) a { margin-inline-start: 0; }
+  .fac-track-cell[data-empty] { display: none; }
+  .fac-track-column { display: inline; color: var(--caption); }
+  .fac-track-cell.first a > span:last-child { white-space: normal; overflow-wrap: anywhere; }
+  .fac-home-title { white-space: normal; overflow-wrap: anywhere; }
+  .fac-home-row:has(.fac-home-step) { flex-wrap: wrap; row-gap: 0; }
+  .fac-home-row:has(.fac-home-step) .fac-home-title { flex: 1 1 calc(100% - 28px - var(--space-2) - 60px); }
+  .fac-home-step { margin-inline-start: 0; padding-inline-start: calc(var(--space-4) + var(--space-2)); flex: 1; }
+}

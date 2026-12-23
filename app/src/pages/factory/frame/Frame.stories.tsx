@@ -1,8 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { getRoute } from '../../../lib/router.ts'
-import { update } from '../../../lib/store.ts'
+import { DesignSystemProvider, Frame, OverlayHost } from '../../../design-system/index.ts'
+import { getRoute, hrefTo, navigate, useRoute } from '../../../lib/router.ts'
+import { getState, reset, update, useStore } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
+import { Factory } from './Factory.tsx'
 
 const meta = { title: 'Pages/Factory frame', id: 'pages-factory-frame', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
@@ -71,4 +73,44 @@ export const OnAPhone: Story = {
     await userEvent.click(doc.querySelector<HTMLElement>('.side-toggle')!)
     await waitFor(() => expect(doc.querySelector('.side-peek .fac-switch')).not.toBeNull())
   },
+}
+
+function Alone() {
+  const people = useStore(s => s.people)
+  const agent = useStore(s => s.agent)
+  const { path, query } = useRoute()
+  const [, , project = '', module = ''] = path.split('/')
+  return (
+    <DesignSystemProvider people={people} agent={agent} routeHref={hrefTo}>
+      <OverlayHost><Frame><Factory path={path} query={query} params={{ project, ...(module && { module }) }} /></Frame></OverlayHost>
+    </DesignSystemProvider>
+  )
+}
+
+const signIn = () => {
+  reset()
+  navigate('/factory/invoices', { replace: true })
+  note()
+}
+
+const note = () => update(s => ({ inbox: [{ id: 'build', issue: null, who: 'legan', kind: 'agent', line: 'Attempt 1 is ready for review', time: '2027-01-11T02:24:00.000Z', read: false, archived: false, snoozed: null, session: 'wo-wor-1' }, ...s.inbox] }))
+
+export const WithoutTheRail: Story = {
+  render: () => <Alone />,
+  beforeEach: signIn,
+  name: 'Without the rail it has its own account menu and notifications',
+  play: async ({ canvasElement }) => {
+    const side = await sidebar(canvasElement)
+    await expect(side.getByRole('button', { name: /^Account: / })).toBeVisible()
+    await userEvent.click(side.getByRole('button', { name: 'Notifications, 1 unread' }))
+    await userEvent.click(await screen.findByRole('link', { name: /Attempt 1 is ready for review/ }))
+    await waitFor(() => expect(getRoute().path).toBe('/work-order/WO-1'))
+    await expect(getState().inbox.find(one => one.id === 'build')?.read).toBe(true)
+  },
+}
+
+export const WithTheRail: Story = {
+  ...page('/factory/invoices'),
+  name: 'Beside the rail it shows no second account menu',
+  play: async ({ canvasElement }) => { await expect((await sidebar(canvasElement)).queryByRole('button', { name: /^Account: / })).toBeNull() },
 }

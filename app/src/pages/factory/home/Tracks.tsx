@@ -1,0 +1,48 @@
+import { useState, type ReactNode } from 'react'
+import { Button, Icon } from '../../../design-system/index.ts'
+import { hrefTo } from '../../../lib/router.ts'
+import { SpecMark, StageMark, stageOf } from '../kit/marks.tsx'
+import { recordPath } from '../kit/kinds.ts'
+import type { Track } from './home.ts'
+
+const SHOWN = 6
+
+export function Tracks({ tracks }: { tracks: readonly Track[] }) {
+  const [all, setAll] = useState(false)
+  const shown = all ? tracks : tracks.slice(0, SHOWN)
+  return (
+    <>
+      <div className="fac-tracks" role="table" aria-label="From requirement to pull request">
+        <div role="row" className="fac-track fac-track-head">
+          {['Requirement', 'Blueprint', 'Work orders', 'Pull request'].map(name => <span key={name} role="columnheader">{name}</span>)}
+        </div>
+        {shown.map(one => <TrackRow key={one.requirement.id} track={one} />)}
+      </div>
+      {tracks.length > SHOWN && <Button kind="ghost" size="sm" className="fac-tracks-more" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${tracks.length}`}</Button>}
+    </>
+  )
+}
+
+function TrackRow({ track: { requirement, blueprint, orders, pull } }: { track: Track }) {
+  const stage = orders && stageOf(orders.lead.stage, orders.latest)
+  return (
+    <div role="row" className="fac-track">
+      <Cell to={recordPath('requirement', requirement.key)} mark={null} name={`${requirement.key} ${requirement.title}`} first>{requirement.title || 'Untitled'}</Cell>
+      <Cell to={blueprint && recordPath('blueprint', blueprint.record.key)} column="Blueprint" name={blueprint ? `Blueprint ${blueprint.record.title}: ${blueprint.state.words}` : 'No blueprint yet'}
+        mark={blueprint && <SpecMark state={blueprint.state.state} />}>{blueprint ? blueprint.state.state === 'edited' ? 'Edited' : blueprint.state.words : null}</Cell>
+      <Cell to={orders && recordPath('workOrder', orders.lead.key)} column="Work orders" name={orders ? `Work order ${orders.lead.title}: ${stage!.words}` : 'No work orders yet'}
+        mark={orders && <StageMark stage={orders.lead.stage} latestAttempt={orders.latest} />}>{orders ? orders.all > 1 ? `${orders.delivered} of ${orders.all} delivered` : stage!.words : null}</Cell>
+      <Cell to={pull?.request.url ?? null} out column="Pull request" name={pull ? `Pull request ${pull.request.number}, ${pull.request.state}` : 'No pull request yet'}
+        mark={pull && <Icon name="railReviews" />}>{pull ? `#${pull.request.number} ${pull.request.state}` : null}</Cell>
+    </div>
+  )
+}
+
+function Cell({ to, name, mark, column, out = false, first = false, children }: { to: string | null; name: string; column?: string; mark: ReactNode; out?: boolean; first?: boolean; children: ReactNode }) {
+  return (
+    <span role="cell" className={first ? 'fac-track-cell first' : 'fac-track-cell'} data-empty={to === null || undefined}>
+      {to === null ? <><i className="fac-track-none" aria-hidden="true" /><span className="sr-only">{name}</span></>
+        : <a href={out ? to : hrefTo(to)} aria-label={name} title={name} {...(out && { target: '_blank', rel: 'noreferrer' })}>{mark}{column && <span className="fac-track-column">{column}</span>}<span>{children}</span></a>}
+    </span>
+  )
+}

@@ -28,7 +28,7 @@ type StartWorkOptions = {
 
 type Actions = {
   newIssue: ((options?: NewIssueOptions) => void) | null
-  newProject: ((options?: { team?: string; initiative?: string }) => void) | null
+  newProject: ((options?: { team?: string; initiative?: string; onCreated?: (id: string) => void }) => void) | null
   newDocument: (() => void) | null
   workspaceMenu: PopoverMenu | null
   homeMenu: PopoverMenu | null

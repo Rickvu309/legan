@@ -1,4 +1,4 @@
-import type { ComponentType } from 'react'
+import { useEffect, type ComponentType } from 'react'
 import { Button, Crumbs, EmptyState, Panel } from '../../../design-system/index.ts'
 import { factoryOn } from '../../../lib/available.ts'
 import { navigate } from '../../../lib/router.ts'
@@ -11,6 +11,7 @@ import { ReviewPage } from '../review/ReviewPage.tsx'
 import { WorkOrderPage } from '../work-orders/WorkOrderPage.tsx'
 import { FactoryFrame } from './FactoryFrame.tsx'
 import { MODULES } from './modules.ts'
+import { visited } from './recent.ts'
 
 export type RouteProps = { params: Record<string, string>; query: Record<string, string>; path: string }
 
@@ -34,6 +35,8 @@ export function Factory(props: RouteProps) {
   const on = useStore(factoryOn)
   const id = kind ? KINDS[kind].module : params['module'] ?? 'home'
   const module = MODULES.find(one => one.id === id)
+  const recordId = useStore(s => kind ? s[KINDS[kind].collection]?.find(one => one.key === key)?.id : undefined)
+  useEffect(() => { if (kind && recordId && projectId) visited(projectId, { kind, id: recordId }) }, [kind, recordId, projectId])
   if (kind && !projectId) return <RecordNotFound kind={kind} id={key ?? ''} />
   if (!on && !kind) return <Notice title="The software factory is off" text="Turn it on for this workspace, then open the project again." action="Open Settings" to="/settings/factory" />
   if (!project && route?.Page) return <route.Page {...props} />
