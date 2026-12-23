@@ -644,7 +644,7 @@ async function checkDeploySkew() {
     const back = Date.now() + 8000
     missing = path => path === entry && Date.now() < back
     await cdp.open(origin + '/login', { width: 1440, height: 900 })
-    if (!/^Updating Legan…/.test(await cdp.evaluate(panel('updating')))) fail(where, 'did not say it is updating while it waits')
+    await until(where, `${panel('updating')}.startsWith('Updating Legan…')`, back - Date.now())
     if (await until(where, `${signIn} && performance.getEntriesByType('navigation')[0].type === 'reload'`, 25000)) {
       const loads = pages() - before
       if (loads < 3 || loads > 7) fail(where, `loaded the page ${loads} times, not a few spaced reloads`)
@@ -682,7 +682,7 @@ async function checkDeploySkew() {
     await fresh()
     missing = path => path === appEntry
     await cdp.open(workspacePage, { width: 1440, height: 900 })
-    if (await until(where, recoverShown('updating'), 5000) && !/^Updating Legan…/.test(await cdp.evaluate(panel('updating')))) fail(where, 'did not say it is updating')
+    await until(where, `${panel('updating')}.startsWith('Updating Legan…') && ${recoverShown('updating')}`)
 
     where = 'a workspace page that loses the network, with the start-up shell drawn'
     await fresh()
