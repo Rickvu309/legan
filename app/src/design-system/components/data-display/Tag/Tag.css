@@ -11,3 +11,5 @@
 button.tag { transition: background var(--speed-highlight-out) var(--ease-quad-out); }
 button.tag:is(:hover, [aria-expanded=true]) { background: color-mix(in srgb, var(--tag-tint), var(--tag-text) 9%); transition-duration: var(--speed-highlight-in); }
 button.tag:active { background: color-mix(in srgb, var(--tag-tint), var(--tag-text) 15%); }
+.tag > .ico svg [fill]:not([fill=none]) { fill: currentColor; }
+.tag > .ico svg [stroke]:not([stroke=none]) { stroke: currentColor; }

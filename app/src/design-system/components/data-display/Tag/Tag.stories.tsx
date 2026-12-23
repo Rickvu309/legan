@@ -34,7 +34,7 @@ export const Tones: Story = {
   render: () => (
     <Row>
       <Tag icon="clock">Draft</Tag>
-      <Tag tone="info" icon="caretRight">Ready</Tag>
+      <Tag tone="info" icon="statusTodo">Ready</Tag>
       <Tag tone="progress" icon="statusInProgress">Building</Tag>
       <Tag tone="review" icon="statusInReview">In review</Tag>
       <Tag tone="success" icon="checkCircle">Delivered</Tag>
