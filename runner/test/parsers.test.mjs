@@ -174,6 +174,25 @@ test('Claude Code never gets a shell, and Codex stays in its workspace-write san
   for (const args of [claude, codex, resume]) assert.ok(!args.some(a => /danger|bypass/.test(a)))
 })
 
+test('a closed run has no way out: no web, no shell, no files outside its folder, and nothing of the person’s own setup', () => {
+  const tools = { allow: ['mcp__legan__read_record'] }
+  for (const sessionId of [undefined, 'session-42']) {
+    const args = claudeArgs({ sessionId, tools, closed: true, version: '2.1.347' })
+    const after = flag => args[args.indexOf(flag) + 1]
+    assert.deepEqual(after('--tools').split(','), ['Read', 'Glob', 'Grep', 'TodoWrite'])
+    assert.deepEqual(after('--allowedTools').split(' '), ['Read', 'Glob', 'Grep', 'TodoWrite', 'mcp__legan__read_record'])
+    assert.ok(args.includes('--strict-mcp-config') && args.includes('--disable-slash-commands'))
+    const settings = JSON.parse(after('--settings'))
+    assert.deepEqual([settings.disableAllHooks, settings.permissions.blockReadsOutsideWorkingDirectories], [true, true])
+  }
+  for (const sessionId of [undefined, '01a27d0b-9e00-7483-9b3b-68167cd22470']) {
+    const args = codexArgs({ sessionId, closed: true })
+    for (const wanted of ['--ignore-user-config', '--ignore-rules', 'web_search="disabled"', 'features.apps=false', 'features.browser_use=false']) assert.ok(args.includes(wanted), wanted)
+    assert.ok(args.includes('read-only') || args.includes('sandbox_mode="read-only"'))
+    assert.ok(!args.join(' ').includes('"workspace-write"'))
+  }
+})
+
 test('the last LEGAN_QUESTION line is the question', () => {
   assert.equal(questionOf('Done.'), null)
   assert.equal(questionOf('I read it.\nLEGAN_QUESTION: Năm nào?\n'), 'Năm nào?')

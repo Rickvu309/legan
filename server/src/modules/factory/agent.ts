@@ -11,7 +11,6 @@ import { createSwitch, requireOn } from './switch.ts'
 import { answerCall, readCall, toolNames, type ToolCall, type ToolDesk } from './agentTools.ts'
 
 const TOOLS_PATH = '/api/factory/tools'
-const RUNNER_FROM = [0, 2, 21]
 const CLAUDE_FROM = [2, 1, 168]
 const MAX_REQUEST_BYTES = 1_000_000
 
@@ -180,7 +179,7 @@ export function createAgentLane(factory: Factory): Lane {
 
   runs.tools(async (tx, run) => {
     if (!run.factory || !run.projectId || (await off(tx, run.accountId))) return null
-    if (run.agent !== 'claude' || !atLeast(run.runnerVersion, RUNNER_FROM) || !atLeast(run.agentVersion, CLAUDE_FROM)) return null
+    if (run.agent !== 'claude' || !atLeast(run.agentVersion, CLAUDE_FROM)) return null
     const token = `fact_${randomBytes(32).toString('base64url')}`
     await tx.query(
       `insert into factory_agent_runs (run_id, account_id, session_id, project, token_hash, created_at) values ($1, $2, $3, $4, $5, $6)
