@@ -110,7 +110,7 @@ export function useTreeDrag(root: RefObject<HTMLElement | null>, source: RefObje
         }
       }
       ghost.current?.toggleAttribute('data-denied', !drop)
-      document.documentElement.dataset['treeDrag'] = drop ? 'move' : 'denied'
+      if (active.current) document.documentElement.dataset['treeDrag'] = drop ? 'move' : 'denied'
     }
     const tick = () => {
       frame = requestAnimationFrame(tick)
@@ -137,6 +137,7 @@ export function useTreeDrag(root: RefObject<HTMLElement | null>, source: RefObje
       cancelAnimationFrame(frame)
       drop = null
       mark()
+      delete document.documentElement.dataset['treeDrag']
       if (active.current) {
         const swallow = (click: Event) => { click.preventDefault(); click.stopPropagation() }
         window.addEventListener('click', swallow, true)
