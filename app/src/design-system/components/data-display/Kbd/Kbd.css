@@ -2,5 +2,5 @@
 .kbd.on-accent { color: inherit; box-shadow: inset 0 0 0 .5px color-mix(in srgb, currentColor 40%, transparent); }
 .kbd.plain { box-shadow: none; background: var(--hover-row); }
 .keys { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; }
-.keys-then { font: var(--weight-normal) var(--text-xs)/1.1 var(--font-sans); color: var(--muted); padding: 0 1px; }
+.keys-then { font: var(--weight-normal) var(--text-xs)/1.1 var(--font-sans); color: var(--muted); padding: 0 1px; position: var(--keys-then, static); clip-path: var(--keys-then-clip, none); }
 .keys:has(> .kbd.on-accent) > .keys-then { color: inherit; }

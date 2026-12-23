@@ -21,7 +21,6 @@
   --panel-title-inset: var(--space-2);
   --crumb-parent-width: 96px;
   --crumb-parent-min: auto;
-  --nav-pitch: 32px;
   --drawer-width: 330px;
   --agent-width: 320px;
   --r-item: var(--r-md);
@@ -40,7 +39,17 @@
   --speed-highlight-out: 100ms;
   --send-off: .45;
   --status-danger: var(--error-text);
+  --body-weight: var(--weight-regular);
+  --btn-text: var(--text-sm);
+  --control-edge: inset 0 0 0 1px var(--rule);
+  --control-on: var(--pressed);
+  --control-on-hover: var(--hover-raised);
+  --avatar-radius: var(--r-md);
+  --unavailable: .62;
+  --unavailable-cursor: help;
   --focus-ring: color-mix(in srgb, var(--accent-dot) 50%, transparent);
+  --focus-outline: 3px solid var(--focus-ring);
+  --focus-offset: -2px;
 }
 :root[data-look="factory"] {
   color-scheme: light;
@@ -75,6 +84,8 @@
 @media (width < 768px) {
   :root[data-look="factory"] {
     --control-md: var(--control-touch);
+    --touch-anchor: relative;
+    --touch-target: "";
     --menu-item-height: var(--control-touch);
     --panel-header-height: 48px;
     --drawer-width: 80vw;

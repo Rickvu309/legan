@@ -256,7 +256,19 @@ export const ThemeCameBack: Story = {
   },
 }
 
-export const ThemeNarrow: Story = { ...framed('pages-factory-feedback--theme-dark', 'Theme at 390 px'), name: 'Theme, 390 px' }
+export const ThemeNarrow: Story = {
+  ...framed('pages-factory-feedback--theme-dark', 'Theme at 390 px'),
+  name: 'Theme, 390 px',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-feedback--theme-dark', (found: Document) => found.querySelector('.fb-quote-row'))
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(390)
+    const close = within(doc.body).getByRole('button', { name: 'Take FB-1 out of this theme' }).getBoundingClientRect()
+    const card = doc.querySelector('.fb-quote-row:has([aria-label="Take FB-1 out of this theme"]) .fb-quote-link')!.getBoundingClientRect()
+    await expect(close.right).toBeLessThan(card.right)
+    await expect(close.top).toBeGreaterThan(card.top)
+    await expect(close.bottom).toBeLessThan(card.top + card.height / 2 + 4)
+  },
+}
 
 export const ThemeDark: Story = { ...page('/theme/THM-1', { now }), name: 'Theme, dark', globals: { theme: 'dark' } }
 

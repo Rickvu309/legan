@@ -2,6 +2,7 @@
 .split-btn.secondary { box-shadow: 0 0 0 .5px var(--hairline), var(--shadow-control); }
 .split-btn:is(.primary, .danger) { box-shadow: var(--shadow-control); }
 .split-btn > .btn.btn { box-shadow: none; }
+.split-btn > .btn.secondary.secondary { box-shadow: var(--control-edge, none); }
 .split-btn > .btn.split-btn-main { border-radius: var(--r-pill) 0 0 var(--r-pill); padding-right: var(--space-2-5); }
 .split-btn.sm > .btn.split-btn-main { padding-right: var(--space-2); }
 .split-btn.lg > .btn.split-btn-main { padding-right: var(--space-3); }

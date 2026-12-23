@@ -7,7 +7,7 @@
 .toggle.sm::before { content: ""; position: absolute; inset: -5px -1px; }
 .toggle.lg { --toggle-width: 30px; --toggle-height: var(--space-5); --toggle-knob: 14px; --toggle-inset: 3px; }
 .toggle:disabled { opacity: .5; cursor: default; }
-[data-focus=key] .toggle:focus-visible { outline-offset: 3px; }
+[data-focus=key] .toggle:focus-visible { outline-offset: var(--focus-offset, 3px); }
 @media (forced-colors: active) {
   .toggle { outline: 1px solid ButtonText; outline-offset: -1px; }
   .toggle::after { forced-color-adjust: none; background: ButtonText; }
