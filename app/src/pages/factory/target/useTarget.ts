@@ -7,9 +7,10 @@ import { serverCalls } from '../api.ts'
 import { useFleet } from '../kit/fleet.ts'
 import { editRecord } from '../kit/useEdits.ts'
 import { createAsks } from './asks.ts'
-import { lastTarget, rememberTarget } from './lastTarget.ts'
 import { standIn } from './standIn.ts'
-import { filledIn, readTarget, usualChoice, type Choice, type Facts, type FixAction, type TargetState } from './target.ts'
+import { readTarget, type Choice, type Facts, type FixAction, type TargetState } from './target.ts'
+
+const NOTHING: Choice = { machine: null, account: null, model: null }
 
 const asks = createAsks(repository => remote() ? serverCalls().targets(repository) : standIn.answer(repository))
 
@@ -63,7 +64,7 @@ export function useTarget(order: Pick<WorkOrder, 'id' | 'repository' | 'target'>
   const { checking, retry, ...facts } = useTargetFacts(order.repository)
   const view = useSyncExternalStore(watch, () => views.get(order.id) ?? CLOSED)
   useEffect(() => () => setView(order.id, null), [order.id])
-  const choice = view.draft ?? order.target ?? usualChoice(facts, order.repository, lastTarget(order.repository))
+  const choice = view.draft ?? order.target ?? NOTHING
   const state = readTarget(facts, order.repository, choice)
   const open = (opened: Opened) => setView(order.id, { draft: views.get(order.id)?.draft ?? null, opened })
 
@@ -71,10 +72,8 @@ export function useTarget(order: Pick<WorkOrder, 'id' | 'repository' | 'target'>
     const agentOf = (id: string | null) => facts.accounts.find(a => a.id === id)?.agent
     const now = { ...choice, ...next }
     if (agentOf(now.account) !== agentOf(choice.account)) now.model = null
-    const full = filledIn(facts, order.repository, now)
-    rememberTarget(order.repository, full)
-    const { machine, account, model } = full
-    if (!machine || !account) return setView(order.id, { draft: full, opened: null })
+    const { machine, account, model } = now
+    if (!machine || !account) return setView(order.id, { draft: now, opened: null })
     setView(order.id, null)
     editRecord('workOrders', order.id, { target: { machine, account, model } })
   }

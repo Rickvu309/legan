@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
-import { Button, Callout, Crumbs, EmptyState, Icon, Menu, Panel, SegmentedControl, usePopover, useToastClearance } from '../../../design-system/index.ts'
+import { Button, Callout, Crumbs, EmptyState, Icon, Menu, Panel, SegmentedControl, usePopover } from '../../../design-system/index.ts'
 import { AGENT_NAME } from '../../../lib/agent/agentSession.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
@@ -90,8 +90,6 @@ function Review({ order, attempt, attempts }: { order: WorkOrder; attempt: WorkA
   const reviews = useReviews(order.id)
   const project = useStore(s => s.projects.find(item => item.id === order.project))
   const body = useRef<HTMLDivElement>(null)
-  const bar = useRef<HTMLElement>(null)
-  useToastClearance(bar)
   const { root, writing, setWriting, set, draft } = review
   const [width, setWidth] = useState(TWO_PANES)
   const narrow = width < TWO_PANES
@@ -125,7 +123,7 @@ function Review({ order, attempt, attempts }: { order: WorkOrder; attempt: WorkA
             <BuiltFrom attempt={attempt} />
             <History title="Earlier reviews" order={order} attempts={attempts} reviews={reviews} shown={review.decided?.id ?? null} />
           </div>
-          <section ref={bar} className="fac-rv-bar" aria-label="Decision"><Decision review={review} leave={leave} /></section>
+          <section className="fac-rv-bar" aria-label="Decision"><Decision review={review} leave={leave} /></section>
         </div>
         <div className="fac-rv-right">
           {writing
