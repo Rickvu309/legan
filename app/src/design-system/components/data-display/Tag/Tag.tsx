@@ -16,7 +16,7 @@ export interface TagProps extends HTMLAttributes<HTMLElement> {
 
 export const Tag = forwardRef(function Tag({ tone = 'neutral', icon, iconNode, as: Root = 'span', children, className = '', ...rest }: TagProps, ref: ForwardedRef<HTMLElement>) {
   return (
-    <Root type={Root === 'button' ? 'button' : undefined} ref={ref} className={`tag tone-${tone} ${className}`} {...rest}>
+    <Root type={Root === 'button' ? 'button' : undefined} ref={ref} className={`tag tone-${tone} ${iconNode || icon ? 'has-icon ' : ''}${className}`} {...rest}>
       {iconNode ?? (icon && <Icon name={icon} size={12} />)}
       <span className="tag-label">{children}</span>
     </Root>

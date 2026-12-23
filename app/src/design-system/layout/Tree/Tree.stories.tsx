@@ -113,6 +113,7 @@ export const Playground: Story = {}
 
 const rowNamed = (root: HTMLElement, name: string | RegExp) => within(root).getByRole('treeitem', { name })
 const order = (root: HTMLElement) => within(root).getAllByRole('treeitem').map(row => row.getAttribute('aria-level') + ' ' + row.dataset['row'])
+const countIn = (row: HTMLElement) => row.querySelector<HTMLElement>('.tree-count, .count')!
 const ghost = () => document.querySelector('.tree-ghost')
 const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
 
@@ -153,6 +154,11 @@ export const Keyboard: Story = {
     await expect(within(tree).getAllByRole('treeitem').filter(row => row.tabIndex === 0)).toHaveLength(1)
     rowNamed(tree, 'Product overview').focus()
     await userEvent.keyboard('{ArrowDown}')
+    const passed = fn((event: KeyboardEvent) => event.defaultPrevented)
+    document.addEventListener('keydown', passed, { once: true })
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter', ctrlKey: true })
+    await expect(passed).toHaveReturnedWith(false)
+    await expect(args.onOpen).not.toHaveBeenCalled()
     await expect(rowNamed(tree, 'Problem to solve')).toHaveFocus()
     await userEvent.keyboard('{ArrowLeft}{ArrowLeft}')
     await expect(rowNamed(tree, 'Product overview')).toHaveAttribute('aria-expanded', 'false')
@@ -276,6 +282,11 @@ export const Drag: Story = {
     await expect(ghost()).toBeInTheDocument()
     await userEvent.keyboard('{Escape}')
     await expect(ghost()).toBeNull()
+    await expect(document.documentElement).not.toHaveAttribute('data-tree-drag')
+    const point = { pointerId: 2, isPrimary: true, button: 0, pointerType: 'mouse', clientX: 60, clientY: 60 }
+    fireEvent.pointerDown(within(row(/^Client sign in/)).getByText('Client sign in'), point)
+    fireEvent.pointerUp(row(/^Client sign in/), point)
+    await expect(document.documentElement).not.toHaveAttribute('data-tree-drag')
     fireEvent.pointerUp(tree, { pointerId: 1 })
     await expect(args.onMove).toHaveBeenCalledTimes(calls + 1)
     await expect(args.onOpen).not.toHaveBeenCalled()
@@ -300,10 +311,10 @@ export const WithSidebarItems: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const item = c.getByRole('button', { name: 'Invoices 3 suggestions' }), row = rowNamed(canvasElement, 'Invoices, 3 suggestions')
-    const at = (el: HTMLElement, text: string) => { const r = within(el).getByText(text).getBoundingClientRect(), box = el.getBoundingClientRect(); return [r.left - box.left, r.top - box.top].map(Math.round) }
+    const at = (el: HTMLElement, part: HTMLElement) => { const r = part.getBoundingClientRect(), box = el.getBoundingClientRect(); return [r.left - box.left, r.top - box.top].map(Math.round) }
     await expect(row.getBoundingClientRect().height).toBe(item.getBoundingClientRect().height)
-    await expect(at(row, 'Invoices')).toEqual(at(item, 'Invoices'))
-    await expect(at(row, '3')).toEqual(at(item, '3'))
+    await expect(at(row, within(row).getByText('Invoices'))).toEqual(at(item, within(item).getByText('Invoices')))
+    await expect(at(row, countIn(row))).toEqual(at(item, countIn(item)))
   },
 }
 
@@ -336,7 +347,7 @@ export const Counts: Story = {
     await expect(row).toHaveFocus()
     await waitFor(() => expect(screen.getByRole('tooltip')).toBeVisible())
     await expect(screen.getByRole('tooltip')).toHaveTextContent('3 suggestions, 2 comments')
-    await expect(within(row).getByText('3')).toBeVisible()
+    await expect(countIn(row)).toBeVisible()
   },
 }
 

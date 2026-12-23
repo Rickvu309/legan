@@ -1,13 +1,13 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react'
-import { createPortal } from 'react-dom'
 import { ContextMenu } from '../../../overlays/ContextMenu/ContextMenu.tsx'
 import { ActionMenu } from '../../../overlays/ActionMenu/ActionMenu.tsx'
 import type { MenuItem } from '../../../overlays/Menu/Menu.tsx'
 import { Checkbox } from '../../../components/forms/Checkbox/Checkbox.tsx'
 import { clampSize, sizeFromKey } from '../../../hooks/useStoredSize.ts'
-import { registerIcons } from '../../../icons/Icon.tsx'
+import { Icon, registerIcons } from '../../../icons/Icon.tsx'
 import { SortButton, type DataTableSort } from '../../DataTable/DataTable.tsx'
 import { OWN_WIDTHS_FROM, WIDEST, moveColumn, orderColumns, tracksOf, type ColumnSpot, type PlacedColumn, type RecordTableColumn, type RecordTableLayout } from './columns.ts'
+import { edgePull, startPointerDrag, type Point } from './pointer.ts'
 import { useLatest } from './rows.ts'
 import { recordIcons } from './record-icons.ts'
 
@@ -23,9 +23,11 @@ export interface RecordHeadProps<T> {
   layout: RecordTableLayout
   onLayoutChange: ((layout: RecordTableLayout) => void) | undefined
   sort: DataTableSort | null | undefined
-  onSort: ((sort: DataTableSort) => void) | undefined
+  onSort: ((sort: DataTableSort | null) => void) | undefined
   picked: { all: boolean, some: boolean, onAll: () => void } | null
   onLeaveDown: () => void
+  onNews: (news: string) => void
+  touch: boolean
 }
 
 interface Resizing {
@@ -36,30 +38,16 @@ interface Resizing {
   live: Record<string, number>
 }
 
-interface Lifting {
-  key: string
-  node: HTMLElement
-  x: number
-  pointer: number
-  scrolled: number
-  others: { key: string, left: number, right: number }[]
-  frame: number
-  spot: ColumnSpot | null
-}
-
 const LIFT = 5
-const EDGE = 40
 
-export function RecordHead<T>({ columns, placed, table, scroller, tableWidth, actions, layout, onLayoutChange, sort, onSort, picked, onLeaveDown }: RecordHeadProps<T>) {
+export function RecordHead<T>({ columns, placed, table, scroller, tableWidth, actions, layout, onLayoutChange, sort, onSort, picked, onLeaveDown, onNews, touch }: RecordHeadProps<T>) {
   const row = useRef<HTMLDivElement>(null)
   const drop = useRef<HTMLDivElement>(null)
   const resizing = useRef<Resizing | null>(null)
-  const pressed = useRef<{ key: string, x: number, node: HTMLElement } | null>(null)
-  const lifting = useRef<Lifting | null>(null)
-  const dragged = useRef(false)
+  const stopDrag = useRef<(() => void) | null>(null)
   const wanted = useRef<string | null>(null)
+  const [opened, setOpened] = useState<string | null>(null)
   const [stop, setStop] = useState<string | null>(null)
-  const [news, setNews] = useState('')
   const canResize = !!onLayoutChange && (tableWidth == null || tableWidth >= OWN_WIDTHS_FROM)
   const movable = onLayoutChange ? placed.filter(item => !item.fixed) : []
   const sortable = (item: PlacedColumn<T>) => !!onSort && !!item.column.sortable
@@ -109,6 +97,7 @@ export function RecordHead<T>({ columns, placed, table, scroller, tableWidth, ac
     event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
     event.currentTarget.dataset['dragging'] = ''
+    event.currentTarget.parentElement!.dataset['resizing'] = ''
     const live = measured(item.column.key)
     resizing.current = { key: item.column.key, x: event.clientX, from: live[item.column.key]!, floor: item.floor, live }
   }
@@ -125,6 +114,7 @@ export function RecordHead<T>({ columns, placed, table, scroller, tableWidth, ac
     if (!now) return
     resizing.current = null
     delete event.currentTarget.dataset['dragging']
+    delete event.currentTarget.parentElement!.dataset['resizing']
     paint()
     if (keep && now.live[now.key] !== now.from) saveWidths(now.live)
   }
@@ -141,94 +131,69 @@ export function RecordHead<T>({ columns, placed, table, scroller, tableWidth, ac
     const order = moveColumn(orderColumns(columns, layout.order), key, to)
     onLayoutChange?.({ ...layout, order })
     const shown = order.filter(each => placed.some(item => item.column.key === each))
-    setNews(`${placed.find(item => item.column.key === key)?.name} is column ${shown.indexOf(key) + 1} of ${shown.length}`)
+    onNews(`${placed.find(item => item.column.key === key)?.name} is column ${shown.indexOf(key) + 1} of ${shown.length}`)
   }
 
-  const drawDrag = () => {
-    const now = lifting.current
-    const box = scroller.current
-    if (!now || !box || !drop.current) return
-    const frame = box.getBoundingClientRect()
-    const pull = now.pointer > frame.right - EDGE ? now.pointer - frame.right + EDGE : now.pointer < frame.left + EDGE ? now.pointer - frame.left - EDGE : 0
-    if (pull) box.scrollLeft += Math.max(-12, Math.min(12, pull / 3))
-    const shift = box.scrollLeft - now.scrolled
-    now.node.style.transform = `translateX(${now.pointer - now.x + shift}px)`
-    const at = now.pointer - frame.left + box.scrollLeft
-    const next = now.others.find(other => at < (other.left + other.right) / 2)
-    const last = now.others.at(-1)
-    now.spot = next ? { key: next.key, side: 'before' } : last ? { key: last.key, side: 'after' } : null
-    const line = next ? next.left : last?.right ?? 0
-    const own = now.node.offsetLeft
-    const still = Math.abs(line - own) < 2 || Math.abs(line - own - now.node.offsetWidth) < 2
-    if (still) now.spot = null
-    drop.current.style.transform = `translateX(${line - 1}px)`
-    drop.current.hidden = still
-    now.frame = requestAnimationFrame(drawDrag)
-  }
-  const lift = (event: globalThis.PointerEvent) => {
-    if (lifting.current) { lifting.current.pointer = event.clientX; return }
-    const start = pressed.current
-    if (!start || Math.abs(event.clientX - start.x) < LIFT) return
-    const { key, node } = start
-    node.setPointerCapture(event.pointerId)
-    node.dataset['lifted'] = ''
-    dragged.current = true
-    const others = movable.flatMap(item => {
-      const head = headOf(item.column.key)
-      return head ? [{ key: item.column.key, left: head.offsetLeft, right: head.offsetLeft + head.offsetWidth }] : []
-    })
-    lifting.current = { key, node, x: start.x, pointer: event.clientX, scrolled: scroller.current?.scrollLeft ?? 0, others, frame: 0, spot: null }
-    drawDrag()
-  }
-  const drag = useLatest({ lift, end: (keep: boolean) => {
-    const now = lifting.current
-    pressed.current = null
-    lifting.current = null
-    listen(false)
-    if (!now) return
-    cancelAnimationFrame(now.frame)
-    now.node.style.transform = ''
-    delete now.node.dataset['lifted']
-    if (drop.current) drop.current.hidden = true
-    if (keep && now.spot) move(now.key, now.spot)
-    setTimeout(() => { dragged.current = false })
-  } })
-  const [listen] = useState(() => {
-    const onMove = (event: globalThis.PointerEvent) => drag.current.lift(event)
-    const onUp = () => drag.current.end(true)
-    const onCancel = () => drag.current.end(false)
-    const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== 'Escape' || !lifting.current) return
-      event.preventDefault()
-      event.stopPropagation()
-      drag.current.end(false)
-    }
-    return (on: boolean) => {
-      const bind = on ? window.addEventListener : window.removeEventListener
-      bind('pointermove', onMove as EventListener)
-      bind('pointerup', onUp)
-      bind('pointercancel', onCancel)
-      bind('keydown', onKey as EventListener, true)
-    }
-  })
-  useLayoutEffect(() => () => {
-    if (lifting.current) cancelAnimationFrame(lifting.current.frame)
-    listen(false)
-  }, [listen])
-
+  const moveRef = useLatest(move)
+  useLayoutEffect(() => () => stopDrag.current?.(), [])
   const headDown = (event: PointerEvent<HTMLElement>, item: PlacedColumn<T>) => {
-    if (event.button !== 0 || event.pointerType === 'touch' || item.fixed || !onLayoutChange || movable.length < 2) return
+    const node = event.currentTarget
     const target = event.target as Element
-    if (!event.currentTarget.contains(target) || target.closest('.rt-options')) return
-    pressed.current = { key: item.column.key, x: event.clientX, node: event.currentTarget }
-    listen(true)
+    const box = scroller.current
+    if (event.button !== 0 || event.pointerType === 'touch' || item.fixed || movable.length < 2 || !box || !node.contains(target) || target.closest('.rt-options')) return
+    const { key } = item.column
+    const from = event.clientX
+    let scrolled = 0
+    let others: { key: string, left: number, right: number }[] = []
+    let spot: ColumnSpot | null = null
+    const frame = ({ x }: Point) => {
+      const view = box.getBoundingClientRect()
+      const pull = edgePull(x, view.left, view.right)
+      if (pull) box.scrollLeft += pull
+      node.style.transform = `translateX(${x - from + box.scrollLeft - scrolled}px)`
+      const at = x - view.left + box.scrollLeft
+      const next = others.find(other => at < (other.left + other.right) / 2)
+      const last = others.at(-1)
+      const line = next ? next.left : last?.right ?? 0
+      const own = node.offsetLeft
+      const still = Math.abs(line - own) < 2 || Math.abs(line - own - node.offsetWidth) < 2
+      spot = still ? null : next ? { key: next.key, side: 'before' } : last ? { key: last.key, side: 'after' } : null
+      if (!drop.current) return
+      drop.current.style.transform = `translateX(${line - 1}px)`
+      drop.current.hidden = still
+    }
+    stopDrag.current = startPointerDrag(event, {
+      holder: node,
+      slop: moved => Math.abs(moved.x) >= LIFT,
+      begin: () => {
+        node.dataset['lifted'] = ''
+        if (drop.current) drop.current.style.height = box.clientHeight + 'px'
+        scrolled = box.scrollLeft
+        others = movable.flatMap(({ column }) => {
+          const head = headOf(column.key)
+          return head ? [{ key: column.key, left: head.offsetLeft, right: head.offsetLeft + head.offsetWidth }] : []
+        })
+      },
+      frame,
+      end: at => {
+        if (at) frame(at)
+        stopDrag.current = null
+        node.style.transform = ''
+        delete node.dataset['lifted']
+        if (drop.current) drop.current.hidden = true
+        if (at && spot) moveRef.current(key, spot)
+      },
+    })
   }
 
   const menuOf = (item: PlacedColumn<T>): MenuItem[] => {
     const { key } = item.column
     const items: MenuItem[] = []
     if (sortable(item)) {
-      const by = (dir: 'asc' | 'desc') => ({ radio: true, checked: sort?.key === key && sort.dir === dir, onSelect: () => onSort?.({ key, dir }) })
+      const by = (dir: 'asc' | 'desc') => {
+        const on = sort?.key === key && sort.dir === dir
+        return { radio: true, checked: on, onSelect: () => onSort?.(on ? null : { key, dir }) }
+      }
       items.push({ id: 'asc', icon: 'sortUp', label: 'Sort ascending', ...by('asc') }, { id: 'desc', icon: 'sortDown', label: 'Sort descending', ...by('desc') })
     }
     if (!onLayoutChange || item.fixed) return items
@@ -243,7 +208,7 @@ export function RecordHead<T>({ columns, placed, table, scroller, tableWidth, ac
       { id: 'hide', icon: 'columnHide', label: 'Hide', onSelect: () => {
         wanted.current = placed[placed.indexOf(item) + 1]?.column.key ?? placed[placed.indexOf(item) - 1]?.column.key ?? null
         onLayoutChange({ ...layout, hidden: [...(layout.hidden ?? []).filter(each => each !== key), key] })
-        setNews(item.name + ' is hidden')
+        onNews(item.name + ' is hidden')
       } },
     )
     return items
@@ -270,15 +235,21 @@ export function RecordHead<T>({ columns, placed, table, scroller, tableWidth, ac
             <ContextMenu key={key} as="div" role="columnheader" aria-label={item.name} aria-sort={direction} data-column={key}
               className={'rt-head' + (at ? '' : ' rt-first') + (align === 'right' ? ' right' : '') + (items.length ? ' has-options' : '')}
               items={() => menuOf(item)} onKeyDown={event => headKey(event, key)}
-              onPointerDown={event => headDown(event, item)}
-              onClickCapture={event => { if (dragged.current) { event.preventDefault(); event.stopPropagation() } }}>
+              onPointerDown={event => headDown(event, item)}>
               {!at && picked && <span className="rt-check"><Checkbox checked={picked.all} indeterminate={picked.some && !picked.all} label={picked.all ? 'Clear selection' : 'Select all'} onChange={picked.onAll} /></span>}
-              {sorts
-                ? <SortButton columnKey={key} sort={sort} onSort={onSort!} tabIndex={tabIndex} data-main="" onFocus={() => setStop(key)}>{label}</SortButton>
+              {touch && items.length
+                ? <ActionMenu label={'Options for ' + item.name} items={items} align={align === 'right' ? 'end' : 'start'}>
+                    <button type="button" className={'dtable-sort rt-tap' + (direction ? ' active' : '')} tabIndex={tabIndex} data-main="" onFocus={() => setStop(key)}>
+                      <span>{label}</span>
+                      {direction && <Icon name="caretDown" className="dtable-dir" style={direction === 'ascending' ? { transform: 'rotate(180deg)' } : undefined} />}
+                    </button>
+                  </ActionMenu>
+                : sorts
+                ? <SortButton columnKey={key} sort={sort} onSort={next => onSort!(sort?.key === key && sort.dir === 'desc' ? null : next)} tabIndex={tabIndex} data-main="" onFocus={() => setStop(key)}>{label}</SortButton>
                 : <span className="rt-label">{label}</span>}
-              {items.length > 0 && (
-                <span className="rt-options">
-                  <ActionMenu label={'Options for ' + item.name} items={items} align={align === 'right' ? 'start' : 'end'} tabIndex={sorts ? -1 : tabIndex} data-main={sorts ? undefined : ''} />
+              {!touch && items.length > 0 && (
+                <span className={'rt-options' + (opened === key ? ' is-open' : '')}>
+                  <ActionMenu label={'Options for ' + item.name} items={items} align={align === 'right' ? 'start' : 'end'} tabIndex={sorts ? -1 : tabIndex} data-main={sorts ? undefined : ''} onOpenChange={open => setOpened(open ? key : null)} />
                 </span>
               )}
               {canResize && (
@@ -294,7 +265,6 @@ export function RecordHead<T>({ columns, placed, table, scroller, tableWidth, ac
         {actions && <div role="columnheader" className="rt-actions"><span className="sr-only">Actions</span></div>}
       </div>
       <div ref={drop} className="rt-drop" aria-hidden="true" hidden />
-      {createPortal(<div className="sr-only" role="status">{news}</div>, document.body)}
     </div>
   )
 }

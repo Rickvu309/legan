@@ -26,7 +26,7 @@ function textWidth(el: HTMLElement, scale: number) {
   return range.getBoundingClientRect().width / scale
 }
 
-function isCut(el: HTMLElement) {
+export function isCut(el: HTMLElement) {
   const style = getComputedStyle(el)
   const scale = scaleOf(el, style)
   return textWidth(el, scale) - room(el, style, scale) > LAYOUT_UNIT || el.scrollWidth - el.clientWidth > 1
