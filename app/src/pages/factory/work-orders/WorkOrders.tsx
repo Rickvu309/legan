@@ -46,7 +46,7 @@ export function WorkOrders({ project, record }: ModulePageProps) {
         {rows.length ? (
           <div className="wo-list">
             <OrdersToolbar project={project.id} rows={rows} arranged={arranged} facts={facts} views={views} search={search} onSearch={setSearch} />
-            <Show project={project.id} rows={rows} arranged={arranged} facts={facts} view={view} set={set} openId={order?.id ?? null} onOpen={openOrder} onAdd={add} />
+            <Show project={project.id} rows={rows} arranged={arranged} facts={facts} view={view} set={set} openId={order?.id ?? null} onOpen={openOrder} onAdd={add} onClear={() => { setSearch(''); set({ filters: [] }) }} />
           </div>
         ) : (
           <EmptyState variant="compact" illustration="issues" title="No work orders yet" text="A work order is one piece of work that an agent can build and you can check.">

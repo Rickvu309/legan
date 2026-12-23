@@ -12,4 +12,5 @@ export type OrdersViewProps = {
   openId: string | null
   onOpen: (key: string) => void
   onAdd: (group: OrderGroup) => void
+  onClear: () => void
 }
