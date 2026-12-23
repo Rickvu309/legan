@@ -9,7 +9,7 @@ export type RowId = 'computer' | 'account' | 'repository' | 'checks' | 'github' 
 
 export type RowState = 'good' | 'fix' | 'advice' | 'unknown' | 'waiting'
 
-export type RowFix = { verb: string; text?: string; command?: string; does?: FixAction | 'resume'; machine?: string | null; at?: string | undefined }
+export type RowFix = { verb: string; text?: string; command?: string; does?: FixAction | 'resume'; machine?: string | null; at?: string | undefined; later?: boolean }
 
 export type ReadyRow = { id: RowId; label: string; state: RowState; value: string; fix?: RowFix }
 
@@ -43,6 +43,9 @@ const ON_ACCOUNT: Partial<Record<TargetReason, (agent: string, home: string) => 
   proxy_off: (_, home) => [`${home} doesn’t share it`, 'Share it'],
 }
 
+const LATER = 'Legan looks again every 10 minutes.'
+const LOOKED_AT_LATER: ReadonlySet<TargetReason> = new Set(['agent_missing', 'agent_outdated'])
+
 const RESUMES: ReadonlySet<TargetReason> = new Set(['machine_paused', 'account_paused'])
 const CHOOSES: ReadonlySet<TargetReason> = new Set(['windows', 'machine_revoked'])
 
@@ -50,6 +53,7 @@ const fixOf = ({ reason, says, fix: { text, command, action } }: Blocked, verb: 
   if (RESUMES.has(reason)) return { verb, does: 'resume', machine }
   if (CHOOSES.has(reason)) return { verb, does: 'choose_computer' }
   if (reason === 'account_windows') return { verb, does: 'choose_account' }
+  if (LOOKED_AT_LATER.has(reason)) return { verb, text: `${says} ${text} ${LATER}`, ...(command && { command }), machine, later: true }
   if (command || !action) return { verb, text: `${says} ${text}`.trim(), ...(command && { command }), machine }
   return { verb, does: action.does, machine, at: action.at }
 }
@@ -118,10 +122,9 @@ function gitHubRow(computer: Computer | undefined): ReadyRow {
   const state = computer.github?.state
   if (state === 'signed_in') return row('github', 'good', 'Signed in')
   if (!state) return row('github', 'unknown', 'Not known')
-  const after = 'Legan looks again every 10 minutes.'
   return state === 'signed_out'
-    ? row('github', 'advice', 'Not signed in', { verb: 'Sign in', text: `Opening a pull request needs this. Run it on ${computer.name}. ${after}`, command: 'gh auth login', machine: computer.id })
-    : row('github', 'advice', 'Not found', { verb: 'How to add it', text: `Opening a pull request needs the GitHub CLI. Install it on ${computer.name} from cli.github.com, then sign in with this command. ${after}`, command: 'gh auth login', machine: computer.id })
+    ? row('github', 'advice', 'Not signed in', { verb: 'Sign in', text: `Opening a pull request needs this. Run it on ${computer.name}. ${LATER}`, command: 'gh auth login', machine: computer.id, later: true })
+    : row('github', 'advice', 'Not found', { verb: 'How to add it', text: `Opening a pull request needs the GitHub CLI. Install it on ${computer.name} from cli.github.com, then sign in with this command. ${LATER}`, command: 'gh auth login', machine: computer.id, later: true })
 }
 
 const GITHUB_NOTE: Partial<Record<string, string>> = { 'Not known': 'This computer doesn’t report its GitHub sign-in.', 'Not found': 'Legan can’t find the GitHub CLI on this computer.' }

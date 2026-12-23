@@ -230,7 +230,11 @@ export const ReadyGitHub: Story = {
     await waitFor(() => expect(ready(canvasElement).getByText('Legan can’t find the GitHub CLI on this computer.')).toBeVisible())
     update({ computers: [studio({ github: { host: 'github.com', state: 'signed_out' } })] })
     await userEvent.click(await ready(canvasElement).findByRole('button', { name: 'Sign in, GitHub CLI' }))
-    await expect(within(await screen.findByRole('dialog', { name: 'Sign in' })).getByText(/gh auth login/)).toBeInTheDocument()
+    const how = within(await screen.findByRole('dialog', { name: 'Sign in' }))
+    await expect(how.getByText(/gh auth login/)).toBeInTheDocument()
+    await expect(how.queryByRole('button', { name: 'Check again' }), 'nothing makes the computer look sooner').toBeNull()
+    await userEvent.click(how.getByRole('button', { name: 'Done' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await waitFor(() => expect(ready(canvasElement).getByText(/^You can build\./)).toBeInTheDocument())
   },
 }
