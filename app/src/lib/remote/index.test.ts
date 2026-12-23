@@ -43,6 +43,7 @@ globalThis.XMLHttpRequest ??= class implements Partial<FakeUpload> {
 
 const { getState, startStore, update } = await import('../store.ts')
 const { LOGIN } = await import('../address.ts')
+const LOGOUT = '/logout'
 const { api, currentWorkspace, flushDocument, onDocumentSave, saveWorkspace, signOut, startRemote } = await import('./index.ts')
 
 const response = (status: number, body: unknown = {}): SyncResponse => ({ status, ok: status >= 200 && status < 300, json: async () => body })
@@ -142,6 +143,8 @@ function fresh() {
   return getState()
 }
 
+const namesIn = (storage: { length: number; key(i: number): string | null }) => Array.from({ length: storage.length }, (_, i) => storage.key(i)).sort()
+
 test('a signed-out visitor goes to the sign-in page and the store is never filled', async () => {
   const before = fresh()
   const server = backend({ session: 401 })
@@ -228,7 +231,7 @@ test('Log out in the app ends the server session, then goes to the sign-in page'
   assert.equal(getState().session.signedIn, true, 'the demo sign-in screen never draws')
   for (let i = 0; i < 200 && !left.length; i++) await new Promise(resolve => setTimeout(resolve, 20))
   assert.ok(server.calls.some(c => c.url === '/api/auth/sign-out' && c.method === 'POST'))
-  assert.deepEqual(left, [LOGIN])
+  assert.deepEqual(left, [LOGOUT])
   assert.equal(clientOf(result).status, 'stopped')
   assert.ok(server.sources.every(s => s.closed))
 })
@@ -257,6 +260,80 @@ function memoryStorage(entries: Record<string, string> = {}) {
   }
 }
 
+const TEXT = { 'legan.drafts.acct_1': JSON.stringify({ composerDrafts: { work: 'typed' } }), 'legan.drafts.acct_2': JSON.stringify({ composerDrafts: { work: 'theirs' } }) }
+
+test('a 401 at start keeps unsent text, and deletes that of an account that logged out here', async () => {
+  const storage = memoryStorage({ ...TEXT, 'legan.drafts.changes.acct_1.t': '{}', 'legan.drafts.changes.acct_10.t': '{}' })
+  const start = () => {
+    fresh()
+    const server = backend({ session: 401 })
+    return startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: () => {}, storage })
+  }
+  await start()
+  assert.equal(storage.length, 4)
+  storage.setItem('legan.left.acct_1', '1')
+  await start()
+  assert.deepEqual(namesIn(storage), ['legan.drafts.acct_2', 'legan.drafts.changes.acct_10.t', 'legan.left.acct_1'])
+})
+
+const { handover: handoverFrom } = await import('./takeover.ts')
+function otherAddress(drafts: { place: string; value: string }[], { silent = false } = {}) {
+  const asked: { type: string; places?: string[] | undefined }[] = []
+  const ask = (question: { type: string; places?: string[] }) => {
+    asked.push(question)
+    if (silent) return new Promise((_, reject) => setTimeout(() => reject(new Error('no answer')), 2000))
+    return Promise.resolve(question.type === 'list' ? { drafts, blank: false } : { gone: question.places ?? [] })
+  }
+  return { asked, handover: Promise.resolve(handoverFrom(ask)) }
+}
+const draftAt = (key: string, text: string) => ({ place: JSON.stringify(['drafts', 'composerDrafts', key]), value: JSON.stringify(text) })
+
+test('text from the other address is in the app before it draws, and signing in clears the logout mark', async t => {
+  fresh()
+  const server = backend()
+  const storage = memoryStorage({ 'legan.left.acct_1': '1' })
+  const { handover, asked } = otherAddress([draftAt('comment:ENG-1', 'typed there')])
+  const started = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: () => {}, storage, handover })
+  t.after(() => clientOf(started).stop())
+  assert.deepEqual(getState().composerDrafts, { 'comment:ENG-1': 'typed there' })
+  assert.deepEqual(asked.map(({ type }) => type), ['list', 'confirm'])
+  assert.equal(storage.getItem('legan.left.acct_1'), null)
+})
+
+test('an address that never answers holds up neither the start nor logging out', async t => {
+  fresh()
+  const server = backend()
+  const storage = memoryStorage({ ...TEXT })
+  const left: string[] = []
+  const { handover, asked } = otherAddress([], { silent: true })
+  const began = Date.now()
+  const started = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: path => left.push(path), storage, handover })
+  t.after(() => clientOf(started).stop())
+  assert.ok(Date.now() - began < 2500)
+  const done = signOut()
+  await new Promise(resolve => setTimeout(resolve, 1700))
+  void signOut('lose')
+  assert.equal(await done, true)
+  assert.ok(Date.now() - began < 7000)
+  assert.deepEqual([left, asked.at(-1)?.type, storage.getItem('legan.drafts.acct_1')], [[LOGOUT], 'forget', null])
+  assert.notEqual(storage.getItem('legan.drafts.acct_2'), null)
+})
+
+test('text still at the other address counts in the question before logging out', async t => {
+  fresh()
+  const server = backend()
+  const { handover, asked } = otherAddress([draftAt('session:s:unsent', '{}')])
+  const storage = memoryStorage({ 'legan.drafts.acct_1': JSON.stringify({ composerDrafts: { 'session:s:unsent': '{"requestId":"r","text":"here"}' } }) })
+  const started = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: () => {}, storage, handover })
+  t.after(() => clientOf(started).stop())
+  const done = signOut()
+  await new Promise(resolve => setTimeout(resolve, 100))
+  assert.deepEqual(getState().leaving?.left.map(({ collection }) => collection).sort(), ['messages', 'other-address'])
+  assert.ok(!asked.some(({ type }) => type === 'forget'))
+  void signOut('stay')
+  assert.equal(await done, false)
+})
+
 test('drafts typed before a reload come back for the same account, and Log out removes them', async () => {
   fresh()
   const storage = memoryStorage({ 'legan.drafts.acct_1': JSON.stringify({ composerDrafts: { 'comment:ENG-1': 'Ship it' } }) })
@@ -276,7 +353,7 @@ test('drafts typed before a reload come back for the same account, and Log out r
   assert.equal(storage.getItem('legan.drafts.acct_1'), null)
   await new Promise(resolve => setTimeout(resolve, 350))
   assert.equal(storage.getItem('legan.drafts.acct_1'), null)
-  assert.deepEqual(left, [LOGIN])
+  assert.deepEqual(left, [LOGOUT])
 })
 
 function at(path: string) {
@@ -471,7 +548,7 @@ test('Log out and lose them leaves no text on the device and sends none later, a
   await new Promise(resolve => setTimeout(resolve, 1300))
   assert.ok(hides.length > 0 && savesAtLeaving > 0)
   assert.equal(storage.getItem('legan.drafts.documents.acct_1'), null)
-  assert.equal(storage.length, 0)
+  assert.deepEqual(namesIn(storage), ['legan.left.acct_1'])
   assert.equal(saves.length, savesAtLeaving)
 })
 
@@ -610,7 +687,7 @@ test('when only document saves cannot get through, losing the text still logs ou
   assert.deepEqual([getState().leaving?.state, getState().leaving?.reachable, page.names()], ['saving', false, ['documents/d']])
   void signOut('lose')
   assert.equal(await done, true)
-  assert.deepEqual([page.left, page.storage.length], [[LOGIN], 0])
+  assert.deepEqual([page.left, namesIn(page.storage)], [[LOGOUT], ['legan.left.acct_1']])
 })
 
 test('when the sign-out itself cannot reach the server, the person stays with everything, and saving goes on', async t => {
@@ -651,7 +728,7 @@ test('a save refused as signed out while Log out is still being answered wipes n
   answers[0]?.(response(204))
   assert.equal(await done, true)
   await soon(700)
-  assert.deepEqual([page.left, page.storage.length, page.rows.size, saves.length], [[LOGIN], 0, 0, 1])
+  assert.deepEqual([page.left, namesIn(page.storage), page.rows.size, saves.length], [[LOGOUT], ['legan.left.acct_1'], 0, 1])
 })
 
 test('a document edited while Log out is waiting joins the list and is saved', async t => {
@@ -738,7 +815,7 @@ test('when the answer to the sign-out is lost, hearing later that the session is
     over = true
     update(s => ({ documents: s.documents.map(d => (d.id === 'e' ? { ...d, title: 'renamed' } : d)) }))
     await soon()
-    assert.deepEqual([page.left, page.storage.length > 0], [[LOGIN], ok])
+    assert.deepEqual([page.left, page.storage.getItem('legan.drafts.acct_1') !== null], [[ok ? LOGIN : LOGOUT], ok])
     if (ok) assert.equal(await done, false)
   }
 })
