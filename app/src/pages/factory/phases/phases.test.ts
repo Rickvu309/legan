@@ -1,13 +1,25 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { lengthText, nextPhase, orderAt, overlapOf, phaseState } from './phases.ts'
+import { lengthText, nextPhase, overlapOf, phaseState } from './phases.ts'
 
 const phase = (name: string, start: string | null, end: string | null, order = 1) => ({ id: name, project: 'x', name, start, end, order })
 
 test('a phase is current on its first and its last day', () => {
-  const at = (day: string) => phaseState({ start: '2027-01-04', end: '2027-01-17' }, day)
-  assert.deepEqual(['2027-01-03', '2027-01-04', '2027-01-17', '2027-01-18'].map(at), ['planned', 'current', 'current', 'done'])
-  assert.equal(phaseState({ start: null, end: '2027-01-17' }, '2027-01-04'), 'undated')
+  const one = phase('One', '2027-01-04', '2027-01-17')
+  assert.deepEqual(['2027-01-03', '2027-01-04', '2027-01-17', '2027-01-18'].map(day => phaseState(one, [one], day)), ['planned', 'current', 'current', 'done'])
+})
+
+test('only the first of the phases that run today is current, and the next takes over when it ends', () => {
+  const all = [phase('One', '2027-01-04', '2027-01-17'), phase('Two', '2027-01-11', '2027-01-24', 2), phase('Three', '2027-01-12', null, 3)]
+  const on = (day: string) => all.map(one => phaseState(one, all, day))
+  assert.deepEqual(on('2027-01-13'), ['current', 'planned', 'planned'])
+  assert.deepEqual(on('2027-01-18'), ['done', 'current', 'planned'])
+  assert.deepEqual(on('2027-01-25'), ['done', 'done', 'current'])
+})
+
+test('a phase without a start has no dates until its end is past', () => {
+  const one = phase('One', null, '2027-01-17')
+  assert.deepEqual(['2027-01-17', '2027-01-18'].map(day => phaseState(one, [one], day)), ['undated', 'done'])
 })
 
 test('the next phase starts the day after the last one, as long, with a free name', () => {
@@ -29,9 +41,4 @@ test('two phases on the same days warn once, and a phase without dates never doe
 
 test('a length is in weeks when it is whole weeks', () => {
   assert.deepEqual([['2027-01-04', '2027-01-17'], ['2027-01-04', '2027-01-10'], ['2027-01-04', '2027-01-04'], ['2027-03-07', '2027-03-20'], ['2027-01-04', '2027-01-01']].map(([start, end]) => lengthText({ start: start!, end: end! })), ['2 weeks', '1 week', '1 day', '2 weeks', ''])
-})
-
-test('a moved phase gets an order between its new neighbours', () => {
-  const all = [phase('a', null, null, 1), phase('b', null, null, 2), phase('c', null, null, 3)]
-  assert.deepEqual([orderAt(all, 'c', 0), orderAt(all, 'c', 1), orderAt(all, 'a', 2)], [0, 1.5, 4])
 })

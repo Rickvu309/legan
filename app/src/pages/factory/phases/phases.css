@@ -1,14 +1,3 @@
-.ph-list { margin: 0; padding: 0; list-style: none; }
-.ph-row { position: relative; display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-3) var(--space-3) var(--space-3) var(--space-1); background: var(--raised); }
-.ph-row + .ph-row { border-top: 1px solid var(--hairline); }
-.ph-list[data-dragging] { cursor: grabbing; user-select: none; }
-.ph-row[data-lifted] { z-index: 1; border-top-color: transparent; border-radius: var(--r-item); box-shadow: 0 0 0 1px var(--hairline), var(--shadow-float); }
-@media (prefers-reduced-motion: no-preference) {
-  .ph-list[data-dragging] .ph-row:not([data-lifted]) { transition: transform var(--duration-base) var(--ease-list-shift); }
-}
-.ph-grip { flex: none; width: var(--space-5); height: var(--control-md); cursor: grab; touch-action: none; color: var(--caption); background: radial-gradient(circle, currentColor 1px, transparent 1.5px) center / 5px 5px space; background-clip: content-box; padding: 6px 5px; }
-.ph-list[data-dragging] .ph-grip { cursor: grabbing; }
-.ph-main { flex: 1; min-width: 0; }
 .ph-name-field.input { background: none; box-shadow: none; font-size: var(--text-sm); font-weight: var(--weight-medium); text-overflow: ellipsis; }
 .ph-name-field.input:hover { box-shadow: inset 0 0 0 1px var(--field); }
 .ph-name-field.input:focus { box-shadow: inset 0 0 0 1px var(--accent); }
@@ -22,11 +11,4 @@
 .ph-note, .ph-problem { margin: var(--space-0-5) var(--space-2) 0; font-size: var(--text-xs); line-height: 16px; color: var(--muted); text-wrap: pretty; overflow-wrap: anywhere; }
 .ph-problem { color: var(--error-text); }
 :is(.ph-note, .ph-problem):empty { display: none; }
-.ph-side { display: flex; flex-direction: column; align-items: flex-end; flex: none; gap: var(--space-1-5); padding-top: var(--space-1); }
-.ph-count { font-size: var(--text-xs); line-height: 16px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-@container settings-card (max-width: 440px) {
-  .ph-row { flex-wrap: wrap; }
-  .ph-main { flex-basis: calc(100% - 92px); }
-  .ph-side { flex-direction: row; align-items: center; order: 1; flex-basis: 100%; padding: 0 0 0 calc(var(--space-5) + var(--space-3) + var(--space-2)); }
-}
 .ph-pop { padding: var(--space-2); }

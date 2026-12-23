@@ -15,7 +15,7 @@ const dayOf = (iso: string): Date => {
 }
 
 export const phasesOf = (all: readonly FactoryPhase[], project: string): FactoryPhase[] =>
-  all.filter(one => one.project === project && !one.archivedAt).toSorted((a, b) => a.order - b.order)
+  all.filter(one => one.project === project && !one.archivedAt).toSorted((a, b) => a.order - b.order || (a.start ?? '9').localeCompare(b.start ?? '9') || a.id.localeCompare(b.id))
 
 const isoDay = (date: Date): string => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 
@@ -26,10 +26,12 @@ export function usePhases(project: string): FactoryPhase[] {
   return useMemo(() => phasesOf(all, project), [all, project])
 }
 
-export function phaseState({ start, end }: Pick<FactoryPhase, 'start' | 'end'>, today: string = todayISO()): PhaseState {
-  if (!start || !end) return 'undated'
-  if (end < today) return 'done'
-  return start > today ? 'planned' : 'current'
+const isOpen = ({ start, end }: Pick<FactoryPhase, 'start' | 'end'>, today: string): boolean => !!start && start <= today && (!end || end >= today)
+
+export function phaseState(phase: FactoryPhase, phases: readonly FactoryPhase[], today: string = todayISO()): PhaseState {
+  if (phase.end && phase.end < today) return 'done'
+  if (!phase.start) return 'undated'
+  return isOpen(phase, today) && phases.find(one => isOpen(one, today))?.id === phase.id ? 'current' : 'planned'
 }
 
 export const dateText = (iso: string): string => dayText(dayOf(iso).toISOString(), dayOf(todayISO()))
@@ -81,15 +83,3 @@ export function overlapOf(phases: readonly FactoryPhase[], phase: FactoryPhase):
 
 export const nameTaken = (phases: readonly FactoryPhase[], id: string, name: string): boolean =>
   phases.some(one => one.id !== id && one.name.trim().toLocaleLowerCase() === name.trim().toLocaleLowerCase())
-
-export function orderAt(phases: readonly FactoryPhase[], id: string, to: number): number {
-  const others = phases.filter(one => one.id !== id)
-  const above = others[to - 1]?.order, below = others[to]?.order
-  if (above === undefined) return (below ?? 1) - 1
-  return below === undefined ? above + 1 : (above + below) / 2
-}
-
-export function deletePhase({ id }: FactoryPhase): () => void {
-  editPhase(id, { archivedAt: new Date().toISOString() })
-  return () => editPhase(id, { archivedAt: null })
-}
