@@ -29,7 +29,7 @@ const ASK = 'Put the prices next to each item.'
 const STOPPED = 'Not sent. You stopped it.'
 const now = () => new Date().toISOString()
 
-let server: { starts: Input[]; stops: string[]; answer: () => Promise<unknown>; saves: (() => void)[]; uploads: (() => void)[]; refusing: boolean }
+let server: { starts: Input[]; stops: string[]; answer: () => Promise<unknown>; saves: (() => void)[]; uploads: (() => void)[]; refusing: boolean; stopFails: boolean }
 
 function openChat(issue: string | null = null) {
   update(s => ({
@@ -48,13 +48,14 @@ const replyStory = (name: string, play: Story['play'], to = '/workbench/' + ID):
   ...page('/workbench', { setup: () => { openChat(to.startsWith('/issue/') ? to.slice(7) : null); return to } }),
   name,
   beforeEach: () => {
-    server = { starts: [], stops: [], answer: async () => ({ id: ID + '-r2', state: 'queued' }), saves: [], uploads: [], refusing: false }
+    server = { starts: [], stops: [], answer: async () => ({ id: ID + '-r2', state: 'queued' }), saves: [], uploads: [], refusing: false, stopFails: false }
+    localStorage.removeItem('legan.drafts.sent')
     scriptLocks(null)
     scriptFiles(async fileId => fileId === 'file-prices.txt')
     scriptSaves(() => new Promise(resolve => { server.saves.push(() => resolve({ status: 'saved' })) }))
     scriptRuns({
       start: (input: Input) => { server.starts.push(input); return server.answer() },
-      stop: async (id: string) => { server.stops.push(id); return { id, state: 'stopped' } },
+      stop: async (id: string) => { server.stops.push(id); if (server.stopFails) throw new Error('down'); return { id, state: 'stopped' } },
     } as unknown as Scripted)
     const files = api().files
     const upload = files.upload
@@ -259,27 +260,42 @@ export const UnsentReplyFailedTwins = replyStory('Unsent reply with two failed f
   await expect([...chips(canvasElement)].filter(el => el.textContent.includes('twin.csv') && el.textContent.includes('The file is empty.'))).toHaveLength(1)
 })
 
-export const UnsentReplyAgainFromOtherTab = replyStory('Unsent reply stopped here and sent again from another tab keeps running', async ({ canvasElement }) => {
+async function stopThenArrive(canvasElement: HTMLElement, between: (requestId: string) => void) {
   let drop = () => {}
   server.answer = () => new Promise((_, reject) => { drop = () => reject(Object.assign(new Error('Legan can’t be reached.'), { network: true })) })
   await sendWaiting(canvasElement)
   server.saves[0]!()
   await waitFor(() => expect(server.starts).toHaveLength(1))
   await userEvent.click(chat(canvasElement).getByRole('button', { name: 'Stop responding' }))
+  drop()
+  await within(canvasElement).findByText('Legan may already have this. If so, it’s stopped as soon as it shows up.')
   const { requestId } = server.starts[0]!
-  const stored = (stops: string[]) => localStorage.setItem('legan.drafts.story', JSON.stringify({ composerDrafts: stops.length ? { [`session:${ID}:stop:unsent`]: JSON.stringify(stops) } : {} }))
-  try {
-    stored([requestId])
-    drop()
-    await within(canvasElement).findByText('Legan may already have this. If so, it’s stopped as soon as it shows up.')
-    await new Promise(resolve => setTimeout(resolve, 700))
-    stored([])
-    update(s => ({ agentSessions: s.agentSessions.map(x => (x.id === ID ? { ...x, runs: [...x.runs, { id: ID + '-r2', requestId, state: 'running' as const, startedAt: now(), agent: 'claude' as const }] } : x)) }))
-    await waitFor(() => expect(within(canvasElement).queryByText(/Legan may already have this/)).toBeNull())
-    await expect(server.stops).toEqual([])
-  } finally {
-    localStorage.removeItem('legan.drafts.story')
-  }
+  between(requestId)
+  update(s => ({ agentSessions: s.agentSessions.map(x => (x.id === ID ? { ...x, runs: [...x.runs, { id: ID + '-r2', requestId, state: 'running' as const, startedAt: now(), agent: 'claude' as const }] } : x)) }))
+  await waitFor(() => expect(within(canvasElement).queryByText(/Legan may already have this/)).toBeNull())
+}
+
+export const UnsentReplyAgainFromOtherTab = replyStory('Unsent reply stopped here and sent again from another tab keeps running', async ({ canvasElement }) => {
+  await stopThenArrive(canvasElement, requestId => localStorage.setItem('legan.drafts.sent', JSON.stringify([requestId])))
+  await expect(server.stops).toEqual([])
+  await waitFor(() => expect(getState().composerDrafts[`session:${ID}:stop:unsent`]).toBeUndefined())
+})
+
+export const UnsentReplySeenByOtherTab = replyStory('Unsent reply stopped here is still stopped when another tab only saw its run', async ({ canvasElement }) => {
+  await stopThenArrive(canvasElement, () => localStorage.setItem('legan.drafts.story', JSON.stringify({ composerDrafts: {} })))
+  localStorage.removeItem('legan.drafts.story')
+  await waitFor(() => expect(server.stops).toEqual([ID + '-r2']))
+})
+
+export const UnsentReplyStopFails = replyStory('Unsent reply whose stop fails is still owed its stop, and gets it once back online', async ({ canvasElement }) => {
+  server.stopFails = true
+  await stopThenArrive(canvasElement, () => {})
+  await waitFor(() => expect(server.stops).toHaveLength(1))
+  await waitFor(() => expect(getState().composerDrafts[`session:${ID}:stop:unsent`]).toContain(server.starts[0]!.requestId))
+  server.stopFails = false
+  window.dispatchEvent(new Event('online'))
+  await waitFor(() => expect(server.stops).toHaveLength(2))
+  await waitFor(() => expect(getState().composerDrafts[`session:${ID}:stop:unsent`]).toBeUndefined())
 })
 
 const keepReply = () => {

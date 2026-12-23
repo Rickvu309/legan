@@ -9,7 +9,7 @@ import type { AppState } from '../../lib/store.ts'
 import { elsewhereNow } from './pendingWork.ts'
 import { holdWhileSending } from './sendLock.ts'
 import { extrasOf, keepExtras } from './keptExtras.ts'
-import { storedDraft } from './putBackOnce.ts'
+import { markSent, unmarkSent } from './sentAgain.ts'
 import { newTrip } from './saveBeforeRun.ts'
 import type { Trip } from './saveBeforeRun.ts'
 
@@ -92,35 +92,19 @@ const readStops = (saved: string | undefined): string[] => {
   }
 }
 const stopsOf = (id: string): string[] => readStops(getState().composerDrafts?.[stopsKey(id)])
-export function keepStops(id: string, stops: readonly string[]): void {
+function keepStops(id: string, stops: readonly string[]): void {
   if (stops.length || stopsOf(id).length) saveDraft(stopsKey(id), stops.length ? JSON.stringify(stops.slice(-MOST_STOPS)) : '')
 }
 
-const STORED_AFTER_MS = 500
-const unstored = new Set<string>()
-const storedStops = (id: string): string[] | null => {
-  try {
-    return readStops(storedDraft(stopsKey(id)) ?? undefined)
-  } catch {
-    return null
-  }
-}
-
 function addStop(id: string, requestId: string): void {
-  unstored.add(requestId)
-  keepStops(id, [...stopsOf(id), requestId])
-  setTimeout(() => { if (storedStops(id)?.includes(requestId)) unstored.delete(requestId) }, STORED_AFTER_MS)
+  unmarkSent(requestId)
+  keepStops(id, [...stopsOf(id).filter(stop => stop !== requestId), requestId])
 }
 
-function forgetStop(id: string, requestId: string): void {
-  const stops = [...new Set([...stopsOf(id), ...(storedStops(id) ?? [])])]
-  if (!stops.includes(requestId)) return
-  unstored.delete(requestId)
-  keepStops(id, stops)
-  keepStops(id, stops.filter(stop => stop !== requestId))
+export function dropStop(id: string, requestId: string): void {
+  const stops = stopsOf(id)
+  if (stops.includes(requestId)) keepStops(id, stops.filter(stop => stop !== requestId))
 }
-
-export const stillStopped = (id: string, requestId: string): boolean => unstored.has(requestId) || (storedStops(id)?.includes(requestId) ?? true)
 
 const STOPS = /^session:([^:]+):stop:unsent$/
 export const keptStops = ({ composerDrafts }: Partial<Pick<AppState, 'composerDrafts'>>): [string, string[]][] => Object.entries(composerDrafts ?? {}).flatMap(([key, saved]) => {
@@ -137,7 +121,8 @@ function attempt(id: string, { requestId, text, quote = null, with: carried }: A
   const call = calls.get(requestId)
   const reply: Reply = { requestId, text, quote, at: getState().pendingReplies?.[id]?.at ?? new Date().toISOString(), state: 'sending', ...(carried && { with: carried }) }
   const trip = newTrip()
-  forgetStop(id, requestId)
+  markSent(requestId)
+  dropStop(id, requestId)
   dropQuote(id, quote)
   setReply(id, () => reply)
   keepUnsent(id, reply)
