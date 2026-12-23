@@ -26,9 +26,9 @@
 .dpick-day { width: 100%; }
 .dpick-wd { display: flex; align-items: center; justify-content: center; height: 24px; font-size: var(--text-2xs); color: var(--caption); }
 .dpick-wd.is-weekend { background: var(--panel); }
-.dpick-day { position: relative; display: flex; align-items: center; justify-content: center; height: 30px; font-size: var(--text-xs); font-variant-numeric: tabular-nums; color: var(--body); border-radius: var(--r-md); transition: background .12s, color .12s; }
+.dpick-day { position: relative; display: flex; align-items: center; justify-content: center; height: 30px; font-size: var(--text-xs); font-variant-numeric: tabular-nums; color: var(--body); border-radius: var(--r-md); transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
 .dpick-day.is-weekend { background: var(--panel); border-radius: 0; }
-.dpick-day:hover:not(:disabled) { background: var(--hover-control); border-radius: var(--r-md); }
+.dpick-day:hover:not(:disabled) { background: var(--hover-control); border-radius: var(--r-md); transition-duration: var(--speed-highlight-in); }
 .dpick-day.is-outside { color: var(--caption); }
 .dpick-day.is-today { color: var(--accent-text); font-weight: var(--weight-semibold); }
 .dpick-day.is-today::after { content: ""; position: absolute; bottom: 4px; left: 50%; width: 3px; height: 3px; margin-left: -1.5px; border-radius: 50%; background: currentColor; }

@@ -5,6 +5,7 @@ import { Menu, type MenuItem, type MenuProps } from '../../../overlays/Menu/Menu
 import { usePopover } from '../../../overlays/Popover/Popover.tsx'
 import { Tooltip } from '../../../overlays/Tooltip/Tooltip.tsx'
 import { useFlip } from '../../../hooks/useFlip.ts'
+import { DURATION } from '../../../foundations/motion.ts'
 import './FilterBar.css'
 
 const NEXT_OPERATOR: Partial<Record<string, string>> = { 'is': 'is not', 'is not': 'is', 'includes': 'does not include', 'does not include': 'includes' }
@@ -93,7 +94,7 @@ export interface FilterBarProps {
 export function FilterBar({ filters = [], availableFilters = [], onAdd, onText, onEdit, onRemove, onToggleOperator, onClear, className = '' }: FilterBarProps) {
   const p = usePopover<HTMLButtonElement>()
   const barRef = useRef<HTMLDivElement>(null)
-  useFlip(barRef, [filters.map(f => f.id).join(',')], { duration: 200 })
+  useFlip(barRef, [filters.map(f => f.id).join(',')], { duration: DURATION.medium })
   return (
     <div ref={barRef} className={'fbar ' + className} role="toolbar" aria-label="Filters">
       <Tooltip label={filters.length ? 'Add filter' : null}>

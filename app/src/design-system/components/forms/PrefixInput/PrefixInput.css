@@ -12,6 +12,6 @@
 .pinput-field { flex: 1; min-width: 0; height: 100%; background: none; border: 0; outline: none; padding: 0; font: inherit; color: inherit; }
 .pinput-field::placeholder { color: var(--caption); }
 .pinput-field:disabled { cursor: default; }
-.pinput-clear { flex: none; display: flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin: 0 -4px 0 var(--space-1); border-radius: 50%; color: var(--caption); transition: background .12s, color .12s; }
-.pinput-clear:hover { background: var(--hover-control); color: var(--heading); }
+.pinput-clear { flex: none; display: flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin: 0 -4px 0 var(--space-1); border-radius: 50%; color: var(--caption); transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
+.pinput-clear:hover { background: var(--hover-control); color: var(--heading); transition-duration: var(--speed-highlight-in); }
 .pinput-error { display: block; margin-top: var(--space-1-5); font-size: var(--text-xs); color: var(--error-text); }

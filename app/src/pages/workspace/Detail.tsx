@@ -48,7 +48,7 @@ function ProgressCard({ c, label }: { c: ProjectCounts; label: string }) {
         <div className="wx-c2" style={{ left: `max(${d}%, 84px)` }}><span><i className="wx-dot wx-prog" />In progress</span><b>{c.active}</b></div>
         <div className="wx-c3" style={{ left: `min(max(${a}%, 170px), calc(100% - 88px))` }}><span><i className="wx-dot wx-todo" />Not started</span><b>{c.todo}</b></div>
       </div>
-      <div className="ws-bar" role="img" aria-label={`${c.done} completed, ${c.active} in progress, ${c.todo} not started`}><i className="wx-prog" style={{ width: a + '%' }} /><i className="wx-done" style={{ width: d + '%' }} /></div>
+      <div className="ws-bar" role="img" aria-label={`${c.done} completed, ${c.active} in progress, ${c.todo} not started`}><i className="wx-prog" style={{ transform: `translateX(${a - 100}%)` }} /><i className="wx-done" style={{ transform: `translateX(${d - 100}%)` }} /></div>
     </div>
   )
 }
