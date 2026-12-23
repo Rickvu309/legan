@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import type { FactoryPhase } from '../../../../../shared/index.ts'
+import { todayISO } from '../../../lib/issueFields.ts'
 import { getState, insert, patch, uid, useStore } from '../../../lib/store.ts'
-import { addDays, isoDay, todayISO } from '../../../lib/today.ts'
 import { dayText } from '../kit/kinds.ts'
 
 export type PhaseState = 'done' | 'current' | 'planned' | 'undated'
@@ -16,6 +16,10 @@ const dayOf = (iso: string): Date => {
 
 export const phasesOf = (all: readonly FactoryPhase[], project: string): FactoryPhase[] =>
   all.filter(one => one.project === project && !one.archivedAt).toSorted((a, b) => a.order - b.order)
+
+const isoDay = (date: Date): string => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+
+const addDays = (date: Date, n: number): Date => new Date(date.getFullYear(), date.getMonth(), date.getDate() + n)
 
 export function usePhases(project: string): FactoryPhase[] {
   const all = useStore(s => s.factoryPhases) ?? NONE

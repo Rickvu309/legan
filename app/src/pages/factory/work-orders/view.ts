@@ -17,8 +17,8 @@ function keep(project: string, change: (now: Kept) => Kept): void {
   update(s => ({ factoryViews: { ...s.factoryViews, workOrders: { ...s.factoryViews?.workOrders, [project]: change(s.factoryViews?.workOrders?.[project] ?? NONE) } } }))
 }
 
-const compared = ({ closed: _, filters, ...rest }: WorkOrdersView): string =>
-  JSON.stringify([Object.entries(rest).toSorted(([a], [b]) => a.localeCompare(b)), filters.filter(one => one.values.length)])
+const compared = ({ filters, ...rest }: WorkOrdersView): string =>
+  JSON.stringify([Object.entries({ ...rest, closed: [] }).toSorted(([a], [b]) => a.localeCompare(b)), filters.filter(one => one.values.length)])
 
 export const sameView = (a: WorkOrdersView, b: WorkOrdersView): boolean => compared(a) === compared(b)
 
@@ -33,7 +33,7 @@ export function useOrdersView(project: string) {
       view, saved, using,
       changed: !sameView(view, base),
       set: (change: Partial<WorkOrdersView>) => keep(project, now => ({ ...now, now: { ...view, ...now.now, ...change } })),
-      reset: () => keep(project, ({ now: _, ...rest }) => rest),
+      reset: () => keep(project, ({ using: own, saved: all }) => ({ ...(own !== undefined && { using: own }), ...(all && { saved: all }) })),
       open: (id: string | null) => keep(project, ({ saved: own }) => ({ ...(own && { saved: own }), using: id })),
       save: (name: string) => {
         const id = uid('fvw')

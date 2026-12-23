@@ -1,3 +1,6 @@
+.wo-body { display: flex; min-height: 0; overflow: hidden; }
+.wo-list { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; height: 100%; }
+.wo-dot { width: 8px; height: 8px; border-radius: 50%; }
 .wo-stage { display: contents; }
 .iss-inline .proplist-row:has(.wo-stage) { order: -1; }
 .wo-from { flex: none; align-self: center; color: var(--caption); }

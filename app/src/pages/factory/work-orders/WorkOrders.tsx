@@ -1,45 +1,60 @@
-import type { Project } from '../../../../../shared/index.ts'
-import { Button, EmptyState } from '../../../design-system/index.ts'
+import { useMemo, useState } from 'react'
+import { Button, Crumbs, EmptyState, Panel } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
-import { ModulePanel } from '../frame/ModulePanel.tsx'
-import { dayText, listPath } from '../kit/kinds.ts'
-import { STAGE_GROUPS, StageMark, stageOf } from '../kit/marks.tsx'
-import { RecordList } from '../kit/RecordList.tsx'
+import { AgentButton } from '../../../shell/AgentButton.tsx'
+import type { ModulePageProps } from '../frame/modules.ts'
+import { listPath, recordPath } from '../kit/kinds.ts'
 import { useRecords } from '../kit/useEdits.ts'
+import { arrange, type OrderGroup } from './arrange.ts'
 import { openNewWorkOrder } from './NewWorkOrder.tsx'
+import { OrdersBoard } from './OrdersBoard.tsx'
+import { OrderSheet } from './OrderSheet.tsx'
+import { OrdersRoadmap } from './OrdersRoadmap.tsx'
+import { OrdersTable } from './OrdersTable.tsx'
+import { OrdersToolbar } from './OrdersToolbar.tsx'
+import { useOrderRows } from './rows.ts'
+import { useOrderFacts } from './useOrderFacts.ts'
+import { useOrdersView } from './view.ts'
+import './work-orders.css'
 
-const NONE: never[] = []
+const SHOWS = { table: OrdersTable, board: OrdersBoard, roadmap: OrdersRoadmap }
 
-export function WorkOrders({ project }: { project: Project }) {
-  const orders = useRecords('workOrders', project.id)
-  const attempts = useStore(s => s.workAttempts) ?? NONE
-  const revisions = useStore(s => s.factoryRevisions) ?? NONE
+const openOrder = (key: string) => navigate(recordPath('workOrder', key))
+
+export function WorkOrders({ project, record }: ModulePageProps) {
+  const rows = useOrderRows(project.id)
+  const facts = useOrderFacts(project.id)
+  const views = useOrdersView(project.id)
+  const { view, set } = views
+  const [search, setSearch] = useState('')
   const buildable = useRecords('blueprints', project.id).some(one => one.approved)
-  const rows = orders.map(order => {
-    const latest = attempts.find(one => one.id === order.latestAttempt)?.state
-    const { words, short, group } = stageOf(order.stage, latest)
-    const from = revisions.find(one => one.of === order.pins?.blueprint.id)?.key
-    return {
-      group,
-      row: {
-        key: order.key, title: order.title, words, ...(short && { short }), mark: <StageMark stage={order.stage} latestAttempt={latest} />, date: dayText(order.updatedAt ?? order.createdAt),
-        chips: [...(from ? [from] : []), ...(order.attempts > 1 ? [`Attempt ${order.attempts}`] : [])],
-      },
-    }
-  })
-  const groups = STAGE_GROUPS.map(name => ({ id: name, label: name, rows: rows.filter(one => one.group === name).map(one => one.row) }))
+  const arranged = useMemo(() => arrange(rows, view, search, facts), [rows, view, search, facts])
+  const keys = useMemo(() => arranged.groups.flatMap(group => view.closed.includes(group.id) ? [] : group.rows.map(row => row.key)), [arranged, view.closed])
+  const order = useStore(s => record ? s.workOrders?.find(one => one.key === record) ?? null : null)
+  const add = (group: OrderGroup) => openNewWorkOrder({ project: project.id, ...group.links })
+  const Show = SHOWS[view.show]
+  const list = listPath('workOrder', project.id)
   return (
-    <ModulePanel project={project} module="work-orders">
-    <RecordList kind="workOrder" groups={groups} empty={buildable ? (
-      <EmptyState variant="compact" illustration="issues" title="No work orders yet" text="A work order is one piece of a blueprint that an agent can build and you can check.">
-        <Button kind="primary" onClick={() => openNewWorkOrder({ project: project.id })}>New work order</Button>
-      </EmptyState>
-    ) : (
-      <EmptyState variant="compact" illustration="issues" title="No work orders yet" text="Approve a blueprint first. A work order is built from an approved revision.">
-        <Button kind="primary" onClick={() => navigate(listPath('blueprint', project.id))}>See blueprints</Button>
-      </EmptyState>
-    )} />
-    </ModulePanel>
+    <Panel bodyClassName="wo-body" title={<Crumbs items={order ? [{ label: 'Work orders', to: list }, { label: order.key }] : [{ label: 'Work orders' }]} />} actions={(
+      <>
+        <Button size="sm" icon="plus" onClick={() => openNewWorkOrder({ project: project.id })}>New work order</Button>
+        <AgentButton context={{ type: 'project', id: project.id }} />
+      </>
+    )}>
+      <OrderSheet order={order} keys={keys} onOpen={openOrder} onClose={() => navigate(list)}>
+        {rows.length ? (
+          <div className="wo-list">
+            <OrdersToolbar project={project.id} rows={rows} arranged={arranged} facts={facts} views={views} search={search} onSearch={setSearch} />
+            <Show project={project.id} rows={rows} arranged={arranged} facts={facts} view={view} set={set} openId={order?.id ?? null} onOpen={openOrder} onAdd={add} />
+          </div>
+        ) : (
+          <EmptyState variant="compact" illustration="issues" title="No work orders yet" text="A work order is one piece of work that an agent can build and you can check.">
+            <Button kind="primary" onClick={() => openNewWorkOrder({ project: project.id })}>New work order</Button>
+            {!buildable && <Button onClick={() => navigate(listPath('blueprint', project.id))}>See blueprints</Button>}
+          </EmptyState>
+        )}
+      </OrderSheet>
+    </Panel>
   )
 }

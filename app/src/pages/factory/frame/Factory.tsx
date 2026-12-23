@@ -8,7 +8,6 @@ import { KINDS, type RecordKind } from '../kit/kinds.ts'
 import { RecordNotFound } from '../kit/RecordPage.tsx'
 import { RequirementPage } from '../requirements/RequirementPage.tsx'
 import { ReviewPage } from '../review/ReviewPage.tsx'
-import { WorkOrderPage } from '../work-orders/WorkOrderPage.tsx'
 import { FactoryFrame } from './FactoryFrame.tsx'
 import { MODULES } from './modules.ts'
 
@@ -19,7 +18,7 @@ type RecordRoute = { kind: RecordKind; Page?: ComponentType<RouteProps> }
 const RECORDS: Record<string, RecordRoute> = {
   requirement: { kind: 'requirement', Page: RequirementPage },
   blueprint: { kind: 'blueprint', Page: BlueprintPage },
-  'work-order': { kind: 'workOrder', Page: WorkOrderPage },
+  'work-order': { kind: 'workOrder' },
   review: { kind: 'workOrder', Page: ReviewPage },
 }
 
