@@ -21,7 +21,7 @@
 .sg-list { padding: 4px 0; }
 
 .sg-pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; margin-top: 16px; }
-.sg-page { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 16px 40px 16px 16px; border-radius: var(--r-card); background: var(--raised); box-shadow: inset 0 0 0 .7px var(--rule); transition: box-shadow .12s ease, transform .16s var(--ease-out); }
+.sg-page { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 16px 40px 16px 16px; border-radius: var(--r-card); background: var(--raised); box-shadow: inset 0 0 0 .7px var(--rule); transition: box-shadow var(--duration-fast) var(--ease-out), transform var(--duration-base) var(--ease-out); }
 .sg-page:hover { box-shadow: inset 0 0 0 .7px var(--field), var(--shadow-control); }
 .sg-page:active { transform: scale(.98); }
 .sg-page b { font-size: var(--text-sm); font-weight: var(--weight-semibold); }

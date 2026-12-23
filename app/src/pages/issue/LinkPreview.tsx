@@ -1,8 +1,8 @@
 import { createPortal } from 'react-dom'
-import { Button, useExit, useLayer, LeganLogo } from '../../design-system/index.ts'
+import { Button, DURATION, useExit, useLayer, LeganLogo } from '../../design-system/index.ts'
 import type { IssueFilePreview } from '../../../../shared/index.ts'
 export function LinkPreview({ file, onClose }: { file: IssueFilePreview; onClose: () => void }) {
-  const exitRef = useExit<HTMLDivElement>([[null, [{ opacity: 1 }, { opacity: 0 }]]], 150)
+  const exitRef = useExit<HTMLDivElement>([[null, [{ opacity: 1 }, { opacity: 0 }]]], DURATION.base)
   useLayer(exitRef, { modal: true, onDismiss: onClose })
 
   const download = () => {
@@ -16,7 +16,7 @@ export function LinkPreview({ file, onClose }: { file: IssueFilePreview; onClose
   }
 
   return createPortal(
-    <div ref={exitRef} tabIndex={-1} className="fp" role="dialog" aria-modal="true" aria-label={file.name} onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
+    <div ref={exitRef} tabIndex={-1} className="fp fade-in" role="dialog" aria-modal="true" aria-label={file.name} onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
       <div className="fp-bar">
         <span className="fp-name">{file.name}</span>
         <span className="spacer" />

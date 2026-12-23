@@ -149,7 +149,7 @@ function NavSearch({ value, onChange, onEnter }: { value: string; onChange: (val
             if (value) onChange(''); else input.current!.blur()
           } else if (e.key === 'Enter' && onEnter()) { onChange(''); input.current!.blur() }
         }} />
-      {value && <button type="button" className="clear" aria-label="Clear search" onClick={() => { onChange(''); input.current!.focus() }}><Icon name="close" size={12} /></button>}
+      {value && <IconButton size="xs" aria-label="Clear search" onClick={() => { onChange(''); input.current!.focus() }}><Icon name="close" size={12} /></IconButton>}
     </label>
   )
 }

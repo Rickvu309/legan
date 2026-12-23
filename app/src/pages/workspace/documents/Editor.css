@@ -61,7 +61,7 @@
 .ed-table tr:last-child td:last-child { border-bottom-right-radius: 9px; }
 .ed-table .ed-cell { padding: 7px 11px; overflow-wrap: anywhere; font: var(--doc-table, var(--type-reading)); letter-spacing: var(--tracking-prose); color: var(--body); }
 .ed-table td[data-number] .ed-cell { text-align: right; font-variant-numeric: tabular-nums; }
-.ed-table-tools { position: absolute; top: calc(100% + 1px); left: 0; display: flex; gap: 2px; opacity: 0; transition: opacity .12s; }
+.ed-table-tools { position: absolute; top: calc(100% + 1px); left: 0; display: flex; gap: 2px; opacity: 0; transition: opacity var(--duration-fast) var(--ease-quad-out); }
 .ed-table-wrap:hover .ed-table-tools, .ed-table-wrap:focus-within .ed-table-tools { opacity: 1; }
 .ed-table-tools button { height: 20px; padding: 0 6px; border-radius: var(--r-md); font-size: var(--text-xs); color: var(--muted); }
 .ed-table-tools button:hover { background: var(--hover-control); color: var(--heading); }
@@ -69,8 +69,7 @@
 .ws-linkblock a { display: flex; gap: 8px; align-items: center; flex: 1; min-width: 0; }
 .ws-linkblock a span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ws-linkblock .wx-id { color: var(--muted); }
-.ws-linkblock button { color: var(--caption); border-radius: var(--r-md); width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; }
-.ws-linkblock button:hover { background: var(--hover-control); }
+.ws-linkblock .icon-btn { width: 22px; height: 22px; }
 
 .ws-editor-tail { height: 14px; cursor: text; }
 .ed-link form { display: flex; align-items: center; gap: 4px; height: 40px; padding: 0 6px 0 12px; }

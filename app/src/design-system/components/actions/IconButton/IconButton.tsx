@@ -5,7 +5,7 @@ import type { ShortcutKeys } from '../../data-display/Kbd/Kbd.tsx'
 import './IconButton.css'
 
 export type IconButtonKind = 'ghost' | 'secondary' | 'tinted'
-export type IconButtonSize = 'sm' | 'md' | 'lg'
+export type IconButtonSize = 'xs' | 'sm' | 'md' | 'lg'
 
 export interface IconButtonProps extends ComponentPropsWithoutRef<'button'> {
   icon?: string
