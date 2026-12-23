@@ -1,10 +1,10 @@
 import { useMemo } from 'react'
 import type { Project } from '../../../../../shared/index.ts'
 import { Badge, Button, Icon, SettingsCard, SettingsPage, SettingsRow, SettingsSection } from '../../../design-system/index.ts'
-import { computersOf } from '../../../lib/agent/computer.ts'
 import { hrefTo } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { ModulePanel } from '../frame/ModulePanel.tsx'
+import { useFleet } from '../kit/fleet.ts'
 import { Phases } from './Phases.tsx'
 import { computerState, labelUses, repositoryLines, type RepositoryLine } from './places.ts'
 import './icons.ts'
@@ -47,12 +47,10 @@ function Labels({ project }: { project: string }) {
 }
 
 function Places({ project }: { project: string }) {
-  const listed = useStore(s => s.computers)
-  const computer = useStore(s => s.computer)
+  const { computers: list, demo } = useFleet()
   const orders = useStore(s => s.workOrders) ?? NONE
-  const { synced, list } = useMemo(() => computersOf({ computers: listed, computer }), [listed, computer])
   const lines = useMemo(() => repositoryLines(list, orders, project), [list, orders, project])
-  const pageOf = (id: string) => hrefTo(synced ? computerPath(id) : COMPUTERS)
+  const pageOf = (id: string) => hrefTo(demo ? COMPUTERS : computerPath(id))
   return (
     <>
       <SettingsSection title="Repositories" description="Where work orders build, and the checks that run with each attempt.">

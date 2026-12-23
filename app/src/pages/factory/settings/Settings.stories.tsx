@@ -3,6 +3,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { Computer, FactoryPhase, MachineRepository } from '../../../../../shared/index.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
+import { NO_RECORDS } from '../home/storyRecords.ts'
 
 const meta = { title: 'Pages/Factory settings', id: 'pages-factory-settings', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
@@ -113,7 +114,7 @@ export const ArchiveAndRestore: Story = {
 }
 
 export const Empty: Story = {
-  ...page(PATH, { setup: () => update({ factoryPhases: [], computers: [], workOrders: [] }) }),
+  ...page(PATH, { setup: () => update({ ...NO_RECORDS, computers: [] }) }),
   name: 'Nothing set up yet',
   play: async ({ canvasElement }) => {
     for (const text of ['No phases yet', 'No labels used here yet', 'No repositories yet', 'No computers yet']) await expect(await within(canvasElement).findByText(text)).toBeVisible()

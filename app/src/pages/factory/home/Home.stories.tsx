@@ -3,6 +3,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getRoute } from '../../../lib/router.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
+import { NO_RECORDS, smallProject } from './storyRecords.ts'
 
 const meta = { title: 'Pages/Factory home', id: 'pages-factory-home', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
@@ -17,7 +18,7 @@ const UNBROKEN = 'Danh_sách_không_có_khoảng_trắng_nào_cả_để_ngắt_
 const box = (root: HTMLElement) => within(root).findByRole<HTMLTextAreaElement>('textbox', { name: 'Ask Legan about this project' })
 
 export const NeedsYou: Story = {
-  ...page(HOME),
+  ...page(HOME, { setup: smallProject }),
   name: 'What needs you says the next step',
   play: async ({ canvasElement }) => {
     const part = within(await within(canvasElement).findByRole('region', { name: 'Needs you' }))
@@ -27,10 +28,10 @@ export const NeedsYou: Story = {
   },
 }
 
-export const Dark: Story = { ...page(HOME), globals: { theme: 'dark' } }
+export const Dark: Story = { ...page(HOME, { setup: smallProject }), globals: { theme: 'dark' } }
 
 export const Track: Story = {
-  ...page(HOME),
+  ...page(HOME, { setup: smallProject }),
   name: 'Each requirement shows its way to a pull request',
   play: async ({ canvasElement }) => {
     const row = within(await within(canvasElement).findByRole('row', { name: /REQ-1/ }))
@@ -41,7 +42,7 @@ export const Track: Story = {
 }
 
 export const IdeaFillsTheBox: Story = {
-  ...page(HOME),
+  ...page(HOME, { setup: smallProject }),
   name: 'An idea fills the box and does not send it',
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: /^Write criteria for Xuất bảng/ }))
@@ -53,13 +54,13 @@ export const IdeaFillsTheBox: Story = {
 }
 
 export const Send: Story = {
-  ...page(HOME),
+  ...page(HOME, { setup: smallProject }),
   name: 'Sending starts a chat about this project',
   play: async ({ canvasElement }) => {
     const input = await box(canvasElement)
     await userEvent.type(input, 'Which requirements have no blueprint?{Enter}')
     await waitFor(() => expect(within(canvasElement).getByRole('complementary', { name: 'Agent' })).toBeVisible())
-    await waitFor(() => expect(getState().runs[0]).toMatchObject({ project: 'invoices', prompt: 'Which requirements have no blueprint?' }))
+    await waitFor(() => expect(getState().agentSessions[0]).toMatchObject({ project: 'invoices', title: 'Which requirements have no blueprint?' }))
     await expect(within(canvasElement).queryByRole('textbox', { name: 'Ask Legan about this project' }), 'one box at a time').toBeNull()
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Close agent' }))
     await expect(await box(canvasElement)).toHaveValue('')
@@ -71,7 +72,7 @@ export const Send: Story = {
 }
 
 export const AgentIsTheBox: Story = {
-  ...page(HOME),
+  ...page(HOME, { setup: smallProject }),
   name: 'On Home the Agent button goes to the box',
   play: async ({ canvasElement }) => {
     const input = await box(canvasElement)
@@ -82,7 +83,7 @@ export const AgentIsTheBox: Story = {
 }
 
 export const AddADocument: Story = {
-  ...page(HOME),
+  ...page(HOME, { setup: smallProject }),
   name: 'A document goes along with the question',
   play: async ({ canvasElement }) => {
     await box(canvasElement)
@@ -90,12 +91,12 @@ export const AddADocument: Story = {
     await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Invoice reminder guide' }))
     await userEvent.keyboard('{Escape}')
     await userEvent.type(await box(canvasElement), 'What does it say?{Enter}')
-    await waitFor(() => expect(getState().runs[0]?.sources).toHaveLength(1))
+    await waitFor(() => expect(getState().agentSessions[0]?.sources).toHaveLength(1))
   },
 }
 
 export const Empty: Story = {
-  ...page(HOME, { setup: () => update({ requirements: [], blueprints: [], workOrders: [], workAttempts: [], agentSessions: [] }) }),
+  ...page(HOME, { setup: () => update(NO_RECORDS) }),
   name: 'A new project starts with the box',
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByRole('button', { name: 'Draft the first requirements' })).toBeVisible()
