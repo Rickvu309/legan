@@ -11,12 +11,13 @@ const READS_ONLY = new Set(['app/scripts/heavy-slot.mjs'])
 export const startsChrome = text => text.includes('--user-data-dir')
 export const usesStopper = text => /\bchromeStopper\s*\(/.test(text)
 
+export const launchers = root => execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z', '*.mjs', '*.js', '*.ts'], { cwd: root, encoding: 'utf8' }).split('\0')
+  .filter(f => f && !/(^|\/)node_modules\//.test(f) && !/\.(ui-)?test\.m?[jt]s$/.test(f) && f !== OWNER && !f.startsWith('ci/checks/') && !READS_ONLY.has(f) && existsSync(join(root, f)))
+  .map(file => ({ file, text: readFileSync(join(root, file), 'utf8') }))
+  .filter(({ text }) => startsChrome(text))
+
 export function check({ root }) {
-  return execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z', '*.mjs', '*.js', '*.ts'], { cwd: root, encoding: 'utf8' }).split('\0')
-    .filter(f => f && !/(^|\/)node_modules\//.test(f) && !/\.(ui-)?test\.m?[jt]s$/.test(f) && f !== OWNER && !READS_ONLY.has(f) && existsSync(join(root, f)))
-    .filter(file => {
-      const text = readFileSync(join(root, file), 'utf8')
-      return startsChrome(text) && !usesStopper(text)
-    })
-    .map(file => `${file} starts Chrome with --user-data-dir and does not close it with chromeStopper.`)
+  return launchers(root)
+    .filter(({ text }) => !usesStopper(text))
+    .map(({ file }) => `${file} starts Chrome with --user-data-dir and does not close it with chromeStopper.`)
 }

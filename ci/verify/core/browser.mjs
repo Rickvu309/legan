@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { chromeStopper, findChrome } from '../../../app/scripts/chrome.mjs'
+import { CHROME_ARGS, chromeStopper, findChrome } from '../../../app/scripts/chrome.mjs'
 import { heavySlot } from '../../../app/scripts/heavy-slot.mjs'
 import { cookiesOf, FAMILY_COOKIE, SESSION_COOKIE } from './session.mjs'
 
@@ -30,7 +30,7 @@ const MODIFIERS = { Alt: 1, Control: 2, Ctrl: 2, Meta: 4, Shift: 8, Mod: process
 function startChrome({ width, height }) {
   const profile = mkdtempSync(join(tmpdir(), 'verify-legan-chrome-'))
   const child = spawn(findChrome(), [
-    '--headless=new', '--no-sandbox', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
+    ...CHROME_ARGS, '--headless=new', `--user-data-dir=${profile}`,
     `--window-size=${width},${height}`, '--hide-scrollbars', '--force-prefers-reduced-motion', 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] })
   const stop = chromeStopper(child, profile)

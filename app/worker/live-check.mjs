@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readlinkSync, writeFileSync } from 
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { chromeStopper } from '../scripts/chrome.mjs'
+import { CHROME_ARGS, chromeStopper, findChrome } from '../scripts/chrome.mjs'
 import { heavySlot } from '../scripts/heavy-slot.mjs'
 
 const options = { port: { type: 'string', default: '5173' }, out: { type: 'string', default: '/tmp/legan-session-shots' } }
@@ -13,17 +13,10 @@ const TITLE = 'Viết tóm tắt 5 dòng về Nghị định 13/2023, lưu vào 
 const FILE = 'tom-tat.md'
 mkdirSync(values.out, { recursive: true })
 
-function findChrome() {
-  if (process.env.CHROME) return process.env.CHROME
-  const dir = join(homedir(), '.cache/ms-playwright')
-  const shell = readdirSync(dir).filter(d => d.startsWith('chromium_headless_shell-')).sort().reverse()[0]
-  return join(dir, shell, 'chrome-headless-shell-linux64/chrome-headless-shell')
-}
-
 async function browser() {
   await heavySlot('node app/worker/live-check.mjs')
   const profile = `/tmp/legan-live-check-${process.pid}`
-  const chrome = spawn(findChrome(), ['--no-sandbox', '--disable-gpu', '--remote-debugging-port=0', '--hide-scrollbars', '--window-size=1440,900', '--user-data-dir=' + profile, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] })
+  const chrome = spawn(findChrome(), [...CHROME_ARGS, '--disable-gpu', '--hide-scrollbars', '--window-size=1440,900', '--user-data-dir=' + profile, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] })
   const stop = chromeStopper(chrome, profile)
   const ws = await new Promise((ok, no) => {
     let log = ''
