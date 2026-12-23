@@ -1,0 +1,88 @@
+import { z } from 'zod'
+import { HttpError, type AccountId, type Tx } from '../../platform/index.ts'
+import type { TestCase, TestResult, TestRun, WorkOrder } from '../../../../shared/index.ts'
+import { body, labels, links, longText, recordId, requestId, title } from './content.ts'
+import type { Factory, Lane } from './context.ts'
+import { fixOf } from './fix.ts'
+import { notFound, within } from './store.ts'
+
+const start = { requestId, project: recordId, title, body: body.optional() }
+const steps = z.array(z.object({ id: recordId, action: longText, expected: longText })).max(200)
+
+const testCase = z.object({ ...start, preconditions: longText.optional(), steps: steps.optional(), requirement: recordId.nullish(), criterion: recordId.nullish(), labels: labels.optional() })
+const testRun = z.object({ ...start, cases: links, attempt: recordId.nullish() })
+const fix = z.object({ requestId, repository: z.string().trim().min(1).max(300).nullish(), workOrder: recordId.nullish() })
+const recorded = z.object({
+  project: recordId, run: recordId, case: recordId, status: z.string(), step: z.string().nullish(), note: longText,
+  files: z.array(z.object({ name: z.string().max(1000) })).max(50),
+  tested: z.object({ title: z.string().max(1000), preconditions: longText, steps }), workOrder: recordId.nullish(),
+})
+
+export function createTests({ records, requireAccount, store }: Factory): Lane {
+  const inProject = within(store)
+
+  const resultOf = async (tx: Tx, accountId: AccountId, id: string): Promise<TestResult> => {
+    const found = await records.get(accountId, 'testResults', id, { tx })
+    if (!found?.data || found.deleted) throw notFound()
+    if (!recorded.safeParse(found.data).success) throw new HttpError(422, 'result_unreadable', 'This result can’t be read. Record it again, then make the work order.')
+    return { ...found.data, id }
+  }
+
+  return {
+    routes(app) {
+      app.post('/factory/test-cases', async c => {
+        const accountId = await requireAccount(c)
+        const input = testCase.parse(await c.req.json())
+        const made = await store.once(accountId, `test-case:${input.requestId}`, async tx => {
+          await inProject(tx, accountId, 'requirements', input.project, [input.requirement], 'The requirement')
+          return (await store.create(tx, accountId, 'testCase', {
+            project: input.project, title: input.title, body: input.body ?? [], preconditions: input.preconditions ?? '', steps: input.steps ?? [],
+            requirement: input.requirement ?? null, criterion: input.requirement ? input.criterion ?? null : null, labels: input.labels ?? [],
+          })).data
+        })
+        return c.json({ testCase: made })
+      })
+
+      app.post('/factory/test-runs', async c => {
+        const accountId = await requireAccount(c)
+        const input = testRun.parse(await c.req.json())
+        const made = await store.once(accountId, `test-run:${input.requestId}`, async tx => {
+          await inProject(tx, accountId, 'testCases', input.project, input.cases, 'One of the test cases')
+          return (await store.create(tx, accountId, 'testRun', { project: input.project, title: input.title, body: input.body ?? [], cases: input.cases, attempt: input.attempt ?? null, completedAt: null })).data
+        })
+        return c.json({ testRun: made })
+      })
+
+      app.post('/factory/test-results/:id/fix', async c => {
+        const accountId = await requireAccount(c)
+        const id = c.req.param('id')
+        const input = fix.parse(await c.req.json())
+        const made = await store.once(accountId, `test-fix:${id}:${input.requestId}`, async tx => {
+          const result = await resultOf(tx, accountId, id)
+          const linked = result.workOrder ? await store.read(accountId, 'workOrders', result.workOrder, tx) : null
+          if (linked) return { workOrder: linked.data as WorkOrder, testResult: result }
+          if (result.status !== 'failed') throw new HttpError(422, 'result_not_failed', 'Only a failed result needs a fix.')
+          const link = async (workOrder: WorkOrder) => {
+            const testResult: TestResult = { ...result, workOrder: workOrder.id }
+            await store.put(tx, accountId, 'testResults', id, testResult)
+            return { workOrder, testResult }
+          }
+          if (input.workOrder) {
+            const [chosen] = await inProject(tx, accountId, 'workOrders', result.project, [input.workOrder], 'The work order')
+            return link(chosen!.data as WorkOrder)
+          }
+          const [one] = await inProject(tx, accountId, 'testCases', result.project, [result.case], 'The test case')
+          const [run] = await inProject(tx, accountId, 'testRuns', result.project, [result.run], 'The test run')
+          const requirement = one!.data.requirement ? await store.read(accountId, 'requirements', one!.data.requirement, tx) : null
+          const words = fixOf({ result, testCase: one!.data as TestCase, run: run!.data as TestRun, criteria: requirement?.data.criteria ?? [] })
+          const { data } = await store.create(tx, accountId, 'workOrder', {
+            ...words, type: 'fix', project: result.project, outOfScope: '', ready: false, repository: input.repository ?? null, target: null, pins: null,
+            stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null,
+          })
+          return link(data as WorkOrder)
+        })
+        return c.json(made)
+      })
+    },
+  }
+}

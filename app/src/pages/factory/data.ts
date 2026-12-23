@@ -14,6 +14,7 @@ export const fresh = () => ({
   factorySuggestions: [],
   testCases: [],
   testRuns: [],
+  testResults: [],
   feedback: [],
   feedbackThemes: [],
 })

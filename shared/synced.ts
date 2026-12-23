@@ -1,7 +1,7 @@
 import type { AgentChat, AgentProfile, AgentRun, AgentSession, Automation, AutomationRun, Channels, ChannelMessage, Computer, ComputerSettings, ThisComputer } from './agents.ts'
 import type { DeckTemplate, DeletedDocument, Doc, DocumentGuideline, DocumentTemplate, DocumentVersion, DocumentViewChoice, HomeDocumentView, LibraryItem } from './documents.ts'
 import type {
-  AgentAccount, Blueprint, FactoryComment, FactoryPhase, FactorySuggestion, Feedback, FeedbackTheme, GuidanceNote, Requirement, SpecProposal, SpecRevision, TestCase, TestRun, WorkAttempt, WorkDelivery, WorkOrder, WorkReview,
+  AgentAccount, Blueprint, FactoryComment, FactoryPhase, FactorySuggestion, Feedback, FeedbackTheme, GuidanceNote, Requirement, SpecProposal, SpecRevision, TestCase, TestResult, TestRun, WorkAttempt, WorkDelivery, WorkOrder, WorkReview,
 } from './factory.ts'
 import type { AccessRequest, Favorite, Initiative, Invite, Label, LabelGroup, LabelMeta, OrgPerson, OrgView, Person, Project, Sidebar, Team, Workspace } from './org.ts'
 import type { AuditEntry, Connection, DeviceSession, ImportJob, Invoice, Settings } from './settings.ts'
@@ -54,6 +54,7 @@ export type SyncedRecords = {
   factorySuggestions: FactorySuggestion
   testCases: TestCase
   testRuns: TestRun
+  testResults: TestResult
   feedback: Feedback
   feedbackThemes: FeedbackTheme
 }
@@ -104,7 +105,7 @@ export type SyncedState = { [K in keyof SyncedRecords]: SyncedRecords[K][] } & {
 
 export type FactoryKey =
   | 'requirements' | 'blueprints' | 'factoryRevisions' | 'workOrders' | 'workAttempts' | 'workReviews' | 'specProposals' | 'guidanceNotes' | 'workDeliveries' | 'agentAccounts'
-  | 'factoryPhases' | 'factoryComments' | 'factorySuggestions' | 'testCases' | 'testRuns' | 'feedback' | 'feedbackThemes'
+  | 'factoryPhases' | 'factoryComments' | 'factorySuggestions' | 'testCases' | 'testRuns' | 'testResults' | 'feedback' | 'feedbackThemes'
 
 export type UnseededKey = 'agentModel' | 'documentView' | 'projectsView' | 'initiativesView' | 'viewsView' | 'agentRuns' | 'computers' | 'documentVersions' | FactoryKey
 

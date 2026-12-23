@@ -388,19 +388,27 @@ export type TestCase = FactoryRecord & {
 
 export type TestStatus = 'untested' | 'passed' | 'failed' | 'blocked' | 'skipped'
 
+export type TestFile = { fileId: string; name: string; size: number }
+
+export type TestedText = { title: string; preconditions: string; steps: TestStep[] }
+
 export type TestResult = {
+  id: string
+  project: string
+  run: string
   case: string
-  title: string
   status: TestStatus
+  step: string | null
   note: string
-  files: string[]
-  workOrder: string | null
-  by: string | null
-  at: string | null
+  files: TestFile[]
+  tested: TestedText
+  workOrder?: string | null
+  by: string
+  at: string
 }
 
 export type TestRun = FactoryRecord & {
-  results: TestResult[]
+  cases: string[]
   attempt: string | null
   completedAt: string | null
 }

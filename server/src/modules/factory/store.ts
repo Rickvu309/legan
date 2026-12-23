@@ -45,6 +45,17 @@ const live = <C extends DraftCollection>(record: WorkspaceRecord<C> | null): Dra
 const remembered = async <T>(q: Queryable, accountId: AccountId, key: string): Promise<{ response: T } | null> =>
   (await q.query<{ response: T }>('select response from factory_requests where account_id = $1 and key = $2', [accountId, key])).rows[0] ?? null
 
+export const within = (store: Pick<FactoryStore, 'read'>) => async <C extends DraftCollection>(tx: Tx, accountId: AccountId, collection: C, project: string, ids: readonly (string | null | undefined)[], what: string): Promise<Draft<C>[]> => {
+  const found: Draft<C>[] = []
+  for (const id of ids) {
+    if (!id) continue
+    const record = await store.read(accountId, collection, id, tx)
+    if (!record || record.data.project !== project) throw new HttpError(422, 'link_not_found', `${what} is not in this project. Choose another one.`)
+    found.push(record)
+  }
+  return found
+}
+
 export function createStore(platform: Platform, records: WorkspaceHandle): FactoryStore {
   const { db, clock } = platform
   const off = createSwitch(records)

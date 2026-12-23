@@ -78,6 +78,7 @@ export const SYNCED: SyncedKinds = {
   factorySuggestions: 'records',
   testCases: 'records',
   testRuns: 'records',
+  testResults: 'records',
   feedback: 'records',
   feedbackThemes: 'records',
 }
