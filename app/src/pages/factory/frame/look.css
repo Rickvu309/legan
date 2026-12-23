@@ -18,7 +18,7 @@
 :root[data-look="factory"] .side-inner { height: 100%; }
 :root[data-look="factory"] .side-head { gap: var(--space-1); padding: 0; }
 :root[data-look="factory"] .side-toggle { margin: 0; }
-:root[data-look="factory"] .side-resize::after { inset-block: 0; background: var(--field); mask-image: none; }
+:root[data-look="factory"] .side-resize::after { inset-block: 0; left: 2px; width: 3px; background: var(--field); mask-image: none; }
 
 :root[data-look="factory"] :is(.nav-item, .tree-row):is(:hover, [aria-current], .is-current, .is-open) { --caption: var(--muted); }
 :root[data-look="factory"] :is(.nav-item, .tree-row) { margin-bottom: calc(var(--nav-pitch) - var(--control-md)); color: var(--nav); font-weight: var(--weight-regular); }
@@ -33,6 +33,7 @@
 :root[data-look="factory"] :is(.fac-switch, .fac-me) { color: var(--heading); }
 :root[data-look="factory"] .side-head .fac-switch { margin-bottom: 0; }
 :root[data-look="factory"] .fac-switch[aria-expanded="true"] { background: var(--current); }
+.fac-me .avatar { background: var(--current) !important; color: var(--muted) !important; }
 .fac-switch .chev { flex: none; color: var(--caption); }
 :root[data-look="factory"] .fac-search { flex: none; padding-inline: 7px var(--space-1); margin-bottom: var(--space-2); border: 1px solid var(--field); background: var(--panel); color: var(--caption); }
 .fac-search .kbd { font-size: var(--text-xs); }
