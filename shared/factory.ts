@@ -143,6 +143,7 @@ export type WorkSpec =
     account: string
     proxy: WorkProxy | null
     acceptUnchanged?: true
+    branch?: string
   }
   | {
     action: 'deliver'
@@ -161,6 +162,7 @@ export type WorkSpec =
 export type WorkProxy = { machine: string; address: string | null; grant: string }
 
 export type WorkFailure =
+  | 'factory_off'
   | 'proxy_unreachable'
   | 'proxy_off'
   | 'grant_refused'

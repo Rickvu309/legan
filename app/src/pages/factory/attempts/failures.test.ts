@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkAttempt } from '../../../../../shared/index.ts'
-import { failureOf, stoppedLine } from './failures.ts'
+import { failureOf, reasonOf, stoppedLine } from './failures.ts'
 
 const target = { machine: 'm1', machineName: 'Studio Mac', accountMachine: 'm2', accountMachineName: 'Workstation', agent: 'claude' } as WorkAttempt['target']
 const attempt = (state: WorkAttempt['state'], reason: string | null, error: string | null = null) => ({ state, reason, error, target, repository: 'github.com/kestrel/client-portal' })
@@ -20,6 +20,7 @@ test('a stopped build says who stopped it and what is left', () => {
   assert.equal(stoppedLine(attempt('stopped', null), { began: false, byYou: true }), 'You stopped this build before it started, so nothing was written.')
   assert.doesNotMatch(stoppedLine(attempt('stopped', null), { began: true, byYou: false })!, /You stopped/)
   assert.equal(stoppedLine(attempt('failed', null), { began: true, byYou: true }), null)
+  assert.match(stoppedLine(attempt('stopped', 'factory_off'), { began: false, byYou: false })!, /because the software factory was turned off/)
 })
 
 test('a computer or account reason names it and carries its own way out', () => {
@@ -41,4 +42,22 @@ test('a removed computer that only held the account is not mistaken for the one 
   assert.deepEqual([removed?.title, removed?.text], ['A computer this build used was removed from Legan', 'The computer with the account was removed from Legan.'])
   const same = { ...attempt('failed', 'machine_revoked'), target: { ...target, accountMachine: 'm1', accountMachineName: 'Studio Mac' } }
   assert.equal(failureOf(same)?.title, 'Studio Mac was removed from Legan')
+})
+
+test('a build that never got the code says so, and which computer to look at', () => {
+  const away = failureOf(attempt('failed', 'fetch_failed', "This computer couldn't get the latest main branch."))!
+  assert.equal(away.title, 'Studio Mac couldn’t get the latest code of client-portal')
+  assert.match(away.text, /^Git on Studio Mac can’t reach the remote.*git fetch/)
+  const gone = 'github.com/kestrel/client-portal no longer has a branch named main. Add the repository again.'
+  assert.equal(failureOf(attempt('failed', 'fetch_failed', gone))?.text, gone)
+  assert.equal(failureOf(attempt('failed', 'commit_missing'))?.title, 'The attempt this one builds on isn’t on Studio Mac any more')
+})
+
+test('one line gives the reason itself, never that a failed build failed', () => {
+  assert.equal(reasonOf(attempt('failed', 'timed_out')), 'The build ran out of time')
+  assert.equal(reasonOf(attempt('failed', null, 'Claude Code 2.1 can’t open github.com/kestrel. Try again.\nStack')), 'Claude Code 2.1 can’t open github.com/kestrel')
+  assert.equal(reasonOf(attempt('failed', 'something_new', 'exit code 1\nmore')), 'exit code 1')
+  assert.equal(reasonOf(attempt('failed', null, 'é'.repeat(400))), `${'é'.repeat(160)}…`)
+  assert.equal(reasonOf(attempt('failed', null)), '')
+  assert.equal(reasonOf(attempt('done', null)), '')
 })

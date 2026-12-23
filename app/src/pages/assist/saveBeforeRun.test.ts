@@ -95,7 +95,7 @@ test('a run stopped while it waits never leaves, even once the save lands', asyn
   let starts = 0
   const sent = runAfter(() => saving, async () => { starts++ }, trip)()
   assert.equal(trip.left, false)
-  trip.cancelled = true
+  trip.cancel()
   answer({ status: 'saved' })
   await assert.rejects(sent)
   assert.deepEqual([starts, trip.left], [0, false])
@@ -106,4 +106,10 @@ test('a run that has left says so, and one with nothing to wait for leaves at on
   const sent = runAfter(() => null, async () => 'run', trip)()
   assert.equal(trip.left, true)
   assert.equal(await sent, 'run')
+})
+
+test('a page still checking for older changes says so instead of blaming the document', async () => {
+  const checking = Object.assign(new Error('Legan is still checking.'), { code: 'still_checking' })
+  await assert.rejects(saveAll([DOC], () => Promise.reject(checking))!, checking)
+  await assert.rejects(saveAll([DOC], () => Promise.reject(new Error('no')))!, { code: 'document_unsaved' })
 })

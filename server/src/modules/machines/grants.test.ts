@@ -32,6 +32,7 @@ async function setup(t: TestContext, options: TestPlatformOptions = {}) {
     start(_platform, use) {
       handle = use(machines)
       records = use(workspace)
+      handle.workSwitch(async () => null)
       return {}
     },
   }

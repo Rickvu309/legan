@@ -14,6 +14,7 @@ import { proxySwitch } from './proxy-switch.mjs'
 import { isTree, receiveTree } from './proxy-tree.mjs'
 import { LIMITS, PROTOCOL, PROXY_VERSION, ProxyFailure, TIMES, createWire, cut, plain, readJson } from './proxy-wire.mjs'
 import { onTailnet, plainAddress, tailscaleAddress, withPort } from './tailscale.mjs'
+import { ANYWHERE } from './command.mjs'
 
 export const PROXY_PORT = 47810
 const PREFIX = 'legan-proxy-'
@@ -27,7 +28,7 @@ const SESSION_MS = 3 * 60 * 60_000
 const MAX_TRIES = 10
 const TRIES_MS = 10 * 60_000
 
-const TURNED_OFF = 'The proxy was turned off on the computer with the account. Run legan proxy on there, then run the work order again.'
+const TURNED_OFF = `The proxy was turned off on the computer with the account. Run ${ANYWHERE} proxy on there, then run the work order again.`
 
 const bad = message => new ProxyFailure('proxy_cut', message)
 

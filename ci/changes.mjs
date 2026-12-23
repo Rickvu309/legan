@@ -3,7 +3,7 @@ import { join } from 'node:path'
 
 const APP_BASE_LANES = ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit']
 const BROWSER_LANES = [...APP_BASE_LANES, 'cli']
-export const LANES = [...BROWSER_LANES, 'server', 'site', 'docs', 'image', 'journeys']
+export const LANES = [...BROWSER_LANES, 'server', 'site', 'docs', 'image', 'journeys', 'factory']
 export const OPT_IN_LANES = ['install', 'windows']
 const ALL_LANES = [...LANES, ...OPT_IN_LANES]
 export const PAGES_STORIES = '^(pages|checks)-|--docs$'
@@ -33,11 +33,13 @@ const ROWS = [
   {
     name: 'prompt reads',
     match: p => p === 'server/src/modules/runs/promptReads.json' || p === 'server/src/modules/documents/promptReads.json',
-    selects: { lanes: ['static', 'server', 'image', 'journeys'], stories: null },
+    selects: { lanes: ['static', 'server', 'image', 'journeys', 'factory'], stories: null },
   },
+  { name: 'factory server', match: p => /^server\/src\/modules\/(factory|runs|machines)\//.test(p), selects: { lanes: ['server', 'image', 'journeys', 'factory'], stories: null } },
   { name: 'server', match: p => p.startsWith('server/'), selects: { lanes: ['server', 'image', 'journeys'], stories: null } },
+  { name: 'factory types', match: p => p === 'shared/factory.ts', selects: { lanes: ['static', 'cli-unit', 'server', 'image', 'factory'], stories: null } },
   { name: 'shared types', match: p => p.startsWith('shared/'), selects: { lanes: ['static', 'cli-unit', 'server', 'image'], stories: null } },
-  { name: 'runner', match: p => p.startsWith('runner/'), selects: { lanes: ['server', 'site', 'journeys', 'install', 'windows'], stories: null } },
+  { name: 'runner', match: p => p.startsWith('runner/'), selects: { lanes: ['server', 'site', 'journeys', 'factory', 'install', 'windows'], stories: null } },
   { name: 'ci workflow', match: p => p === '.github/workflows/ci.yml', selects: { lanes: ALL_LANES, stories: 'all' } },
   { name: 'remote workflow', match: p => p === '.github/workflows/remote.yml', selects: { lanes: ['static'], stories: null } },
   { name: 'railway', match: p => p.startsWith('.railway/'), selects: { lanes: ['image'], stories: null } },
@@ -54,7 +56,7 @@ const ROWS = [
   {
     name: 'ci acceptance stand-ins',
     match: p => p.startsWith('ci/acceptance/'),
-    selects: { lanes: ['static', 'journeys'], stories: null },
+    selects: { lanes: ['static', 'journeys', 'factory'], stories: null },
   },
   {
     name: 'ci smoke',

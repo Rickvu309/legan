@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createApi } from '../api.mjs'
-import { CACHED, eventually, gated, setup, sleep } from './harness.mjs'
+import { CACHED, eventually, gated, rememberAccounts, setup, sleep } from './harness.mjs'
 
 const beating = { backend: { beatMs: 100, holdMs: 3000 } }
 
 test('a poll whose server beats and then goes quiet is given up after two missed beats, and a run sent meanwhile starts at once', async t => {
-  const { backend, start } = await setup(t, beating)
+  const ctx = await setup(t, beating)
+  const { backend, start } = ctx
+  await rememberAccounts(ctx)
   backend.pollModes.push(null, 'quiet')
   start({ pollRetryMs: [60000], gapRetryMs: [50] })
   await eventually(() => backend.pollTimes.length === 2, 'the quiet poll')
@@ -17,7 +19,9 @@ test('a poll whose server beats and then goes quiet is given up after two missed
 })
 
 test('once a server is known to beat, a poll it never answers is given up as soon', async t => {
-  const { backend, start } = await setup(t, beating)
+  const ctx = await setup(t, beating)
+  const { backend, start } = ctx
+  await rememberAccounts(ctx)
   backend.pollModes.push(null, 'silent')
   start({ gapRetryMs: [50] })
   await eventually(() => backend.pollTimes.length === 3, 'the poll after the silent one')

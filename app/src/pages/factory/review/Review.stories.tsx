@@ -53,6 +53,19 @@ export const NoResult: Story = { ...story(() => showReview({ attempts: [attempt(
 
 export const NoChecks: Story = { ...story(() => showReview({ attempts: [attempt(1, { evidence: evidence({ checks: [] }) })] })), name: 'No checks in the repository' }
 
+const LONG_COMMAND = 'npm run test:all -- --reporter=dot --workspace=client-portal --shard=1/4 --retries=2 --timeout=60000'
+
+export const LongCheck: Story = {
+  ...story(() => showReview({ attempts: [attempt(1, { evidence: evidence({ checks: [{ name: `${LONG_COMMAND.slice(0, 79)}…`, command: LONG_COMMAND, status: 'failed', exitCode: 1, durationMs: 4_000, log: null }] }) })] })),
+  name: 'A long command shows once',
+  play: async ({ canvasElement }) => {
+    const { c } = await parts(canvasElement)
+    const checks = c.getByRole('region', { name: 'Checks that didn’t pass' })
+    await expect(checks.textContent!.split('npm run test:all')).toHaveLength(2)
+    await expect(within(checks).getByText(LONG_COMMAND)).toBeVisible()
+  },
+}
+
 export const Key: Story = {
   ...story(() => showReview({ attempts: [attempt(1, { evidence: textOnly({ redacted: true }) })] })),
   name: 'The changes hold what looks like a key',

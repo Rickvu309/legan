@@ -13,7 +13,7 @@ const named = (doc: Named): string => `“${doc.title?.trim() || 'Untitled'}”`
 export function saveAll(docs: readonly Named[], save: SaveDocument): Promise<unknown> | null {
   const saves = docs.flatMap(doc => save(doc.id)?.then(
     result => { if (result?.status === 'conflict') throw unsaved(doc, `Your edits to ${named(doc)} were kept as version ${result.version?.n ?? 'a new version'}.`) },
-    error => { throw error?.network ? error : unsaved(doc, `Your edits to ${named(doc)} weren’t saved.`) },
+    error => { throw error?.network || error?.code === 'still_checking' ? error : unsaved(doc, `Your edits to ${named(doc)} weren’t saved.`) },
   ) ?? [])
   return saves.length ? Promise.all(saves) : null
 }
@@ -52,15 +52,22 @@ export function landAll(changes: readonly Change[], landing: (collection: string
 
 export const both = (a: Promise<unknown> | null, b: Promise<unknown> | null): Promise<unknown> | null => a && b ? Promise.all([a, b]) : a ?? b
 
-export type Trip = { left: boolean; cancelled: boolean }
+export type Trip = { left: boolean; cancelled: boolean; cancel: () => void; stopped: Promise<never> }
 
-export const newTrip = (): Trip => ({ left: false, cancelled: false })
+export function newTrip(): Trip {
+  let stop!: (reason: Error) => void
+  const stopped = new Promise<never>((_, reject) => { stop = reject })
+  stopped.catch(() => {})
+  const trip: Trip = { left: false, cancelled: false, stopped, cancel: () => { trip.cancelled = true; stop(new Error('Stopped before it was sent.')) } }
+  return trip
+}
 
 export const runAfter = <T>(saving: () => Promise<unknown> | null, call: () => Promise<T>, trip: Trip = newTrip()) => (): Promise<T> => {
   const leave = () => {
-    if (trip.cancelled) throw new Error('Stopped before it was sent.')
+    if (trip.cancelled) return trip.stopped
     trip.left = true
     return call()
   }
-  return saving()?.then(leave) ?? leave()
+  const saves = saving()
+  return saves ? Promise.race([saves.then(leave), trip.stopped]) : leave()
 }

@@ -3,7 +3,8 @@ import { readFileSync, readdirSync } from 'node:fs'
 import test from 'node:test'
 import { getState, update } from '../../lib/store.ts'
 import { saveDraft } from '../../lib/drafts.ts'
-import { discardReply, keyOf, replyDraftKey, replyInFlight, replyWaiting, retryReply, sendReply, unsentReply, withReply } from './replies.ts'
+import { runAfter } from './saveBeforeRun.ts'
+import { discardReply, haltReply, keyOf, replyDraftKey, replyInFlight, replyWaiting, retryReply, sendReply, unsentReply, withReply } from './replies.ts'
 
 const ID = 'ses_reply'
 const KEY = replyDraftKey(ID)
@@ -226,4 +227,31 @@ test('every run start, answer and rerun waits for its documents to save', () => 
     const line = text.slice(text.lastIndexOf('\n', m.index), m.index)
     assert.match(line, /\bafterSave\(.*\(\) => $/, `a run request that doesn’t wait for the save: ${line.trim()}`)
   }
+})
+
+test('a reply stopped before it leaves is kept as stopped, and Try again sends it once as the same request', async () => {
+  reset('Keep Jan 15')
+  const seen: string[] = []
+  let save: (() => void) | undefined
+  const asked = { requestId: 'req_s1', text: 'Keep Jan 15', with: { files: [{ fileId: 'f1', name: 'stock.csv' }] } }
+  const done = sendReply(ID, asked, trip => runAfter(() => new Promise<void>(ok => { save = ok }), async () => { seen.push('req_s1') }, trip)())
+  assert.deepEqual(await haltReply(ID), { sent: false })
+  assert.equal(await done, false)
+  save!()
+  await new Promise(ok => setTimeout(ok, 5))
+  assert.deepEqual(seen, [])
+  assert.deepEqual([reply()!.state, reply()!.reason], ['failed', 'stopped'])
+  update({ pendingReplies: {} })
+  const saved = unsentReply(ID)!
+  assert.deepEqual([saved.reason, saved.requestId, saved.with], ['stopped', 'req_s1', asked.with])
+})
+
+test('stopping a reply that has left waits for the run it started', async () => {
+  reset('Keep Jan 15')
+  let answer: ((run: unknown) => void) | undefined
+  void sendReply(ID, { requestId: 'req_s2', text: 'Keep Jan 15' }, trip => { trip.left = true; return new Promise(ok => { answer = ok }) })
+  const halted = haltReply(ID)
+  assert.equal(reply()!.state, 'stopping')
+  answer!({ id: 'run_9' })
+  assert.deepEqual(await halted, { sent: true, run: { id: 'run_9' } })
 })

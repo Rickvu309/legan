@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { watchAccounts } from '../accounts.mjs'
 import { createApi } from '../api.mjs'
 import { legan } from '../home.mjs'
 import { createRunner } from '../runner.mjs'
@@ -62,3 +63,5 @@ export async function eventually(check, label, ms = WIDE) {
   throw new Error(`Timed out waiting for ${label}`)
 }
 export const types = events => events.map(e => e.type)
+
+export const rememberAccounts = ({ commands, home }) => watchAccounts({ commands, home }).check()

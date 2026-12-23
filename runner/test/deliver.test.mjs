@@ -92,6 +92,25 @@ test('a closed pull request is not replaced, and a fork with the same branch nam
   assert.equal(hub.read().created.length, 1)
 })
 
+test('a merged or closed pull request of other work under the same branch name doesn’t stand in the way', only, async t => {
+  const hub = fakeGitHub(t)
+  const other = hub.commit('Another workspace', hub.base)
+  hub.git('push', '-q', 'origin', `${other}:refs/heads/${hub.branch}`, `${other}:refs/pull/1/head`)
+  const old = state => ({ prs: [{ number: 1, url: 'https://github.com/Acme/app/pull/1', title: 'Theirs', state, headRefName: hub.branch, headRefOid: other, isCrossRepository: false }] })
+  hub.set(() => old('OPEN'))
+  await refused(hub, 'branch_moved')
+  hub.set(() => old('MERGED'))
+  await refused(hub, 'branch_moved')
+  assert.equal(hub.remote(`refs/heads/${hub.branch}`), other)
+  hub.git('push', '-q', 'origin', `:refs/heads/${hub.branch}`)
+  for (const [i, state] of ['MERGED', 'CLOSED'].entries()) {
+    hub.set(() => old(state))
+    const event = await send(hub)
+    assert.deepEqual([event.type, event.pullRequest?.number], ['done', 2], `${i} ${event.error}`)
+    hub.git('push', '-q', 'origin', `:refs/heads/${hub.branch}`)
+  }
+})
+
 test('reading a pull request reports what GitHub says and changes nothing', only, async t => {
   const hub = fakeGitHub(t)
   await send(hub)

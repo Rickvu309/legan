@@ -1,0 +1,248 @@
+import assert from 'node:assert/strict'
+import { execFileSync, spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { test, type TestContext } from 'node:test'
+import { serve } from '@hono/node-server'
+import type { AgentAccount, WorkSpec } from '../../../../shared/index.ts'
+import { type AccountId, type MachineId, type Module } from '../../platform/index.ts'
+import { testApp } from '../../platform/testing/index.ts'
+import { decks } from '../decks/index.ts'
+import { documents } from '../documents/index.ts'
+import { files } from '../files/index.ts'
+import { identity, testSignIn } from '../identity/index.ts'
+import { machines, type MachinesHandle } from '../machines/index.ts'
+import { runs, type RunView, type RunsHandle } from '../runs/index.ts'
+import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
+import { factory } from './index.ts'
+
+const CLI = new URL('../../../../runner/cli.mjs', import.meta.url).pathname
+const REMOTE = 'https://github.com/acme/app.git'
+const KEY = 'github.com/acme/app'
+
+const CLAUDE = `const fs = require('node:fs')
+const path = require('node:path')
+if (process.argv.includes('--version')) { console.log('2.1.400 (Claude Code)'); process.exit(0) }
+const who = path.join(__dirname, 'signed-in.json')
+if (process.argv[2] === 'auth') { const status = fs.readFileSync(who, 'utf8'); console.log(status); process.exit(JSON.parse(status).loggedIn ? 0 : 1) }
+let prompt = ''
+process.stdin.on('data', d => prompt += d).on('end', () => {
+  fs.writeFileSync(path.join(__dirname, 'pid'), String(process.pid))
+  const out = m => console.log(JSON.stringify(m))
+  out({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'haiku' })
+  if (prompt.includes('[wait]')) return setInterval(() => {}, 1000)
+  fs.writeFileSync('src/sum.js', 'export const sum = (a, b) => a + b\\n')
+  out({ type: 'assistant', message: { model: 'haiku', content: [{ type: 'text', text: 'Fixing the sum.' }] } })
+  out({ type: 'result', subtype: 'success', is_error: false, result: 'Fixed the sum.', total_cost_usd: 0.001 })
+})`
+
+function program(file: string, script: string) {
+  writeFileSync(file, `#!${process.execPath}\n${script}`)
+  chmodSync(file, 0o755)
+  return file
+}
+
+async function until<T>(check: () => Promise<T | null | undefined | false> | T | null | undefined | false, label: string, output: () => string, ms = 30_000): Promise<T> {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 100))) {
+    const found = await check()
+    if (found) return found
+  }
+  throw new Error(`Timed out waiting for ${label}\n${output()}`)
+}
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+const git = (cwd: string, env: Record<string, string>, ...args: string[]) => execFileSync('git', args, { cwd, env: { PATH: process.env['PATH'] ?? '', ...env }, encoding: 'utf8' }).trim()
+
+function repository(dir: string, home: string) {
+  const [folder, bare] = [join(dir, 'app'), join(dir, 'app.git')]
+  const env = { HOME: home }
+  mkdirSync(join(folder, 'src'), { recursive: true })
+  writeFileSync(join(home, '.gitconfig'), `[user]\n\tname = Tuấn Đỗ\n\temail = tuan@kestrel.example\n[init]\n\tdefaultBranch = main\n[url "${bare}"]\n\tinsteadOf = ${REMOTE}\n`)
+  writeFileSync(join(folder, 'src/sum.js'), 'export const sum = (a, b) => a - b\n')
+  git(dir, env, 'init', '-q', '--bare', bare)
+  git(folder, env, 'init', '-q')
+  git(folder, env, 'add', '-A')
+  git(folder, env, 'commit', '-qm', 'First')
+  git(folder, env, 'remote', 'add', 'origin', REMOTE)
+  git(folder, env, 'push', '-q', '-u', 'origin', 'main')
+  git(folder, env, 'remote', 'set-head', 'origin', 'main')
+  return folder
+}
+
+async function setup(t: TestContext) {
+  let handles: { computers: MachinesHandle; runner: RunsHandle; records: WorkspaceHandle } | undefined
+  const probe: Module = {
+    name: 'probe',
+    migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
+    start(_platform, use) {
+      use(factory)
+      handles = { computers: use(machines), runner: use(runs), records: use(workspace) }
+      return {}
+    },
+  }
+  const { app, platform } = await testApp([identity, workspace, files, machines, runs, decks, documents, factory, probe], { loopbackProxies: true, start: new Date() })
+  const ticking = setInterval(() => platform.clock.advance(100), 100)
+  const server = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' })
+  await once(server, 'listening')
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const dir = mkdtempSync(join(tmpdir(), 'legan-two-computers-'))
+  const children: Array<ReturnType<typeof spawn>> = []
+  let output = ''
+  t.after(async () => {
+    clearInterval(ticking)
+    for (const child of children) child.kill('SIGKILL')
+    await platform.close()
+    if ('closeAllConnections' in server) server.closeAllConnections()
+    await new Promise(resolve => server.close(resolve))
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  })
+  if (!handles) throw new Error('the modules did not start')
+  const { computers, runner, records } = handles
+  const owner = await testSignIn(app, platform)
+  const switched = await app.request('/api/sync/mutations', { method: 'POST', headers: { ...owner.headers, 'content-type': 'application/json' }, body: JSON.stringify({ mutations: [{ mutationId: 'switch', collection: 'storeValues', id: 'settings', op: 'put', data: { value: { features: { factory: { enabled: true } } } } }] }) })
+  assert.equal(switched.status, 200)
+
+  function computer(name: string, address: string, claude: string | null) {
+    const root = join(dir, name)
+    mkdirSync(join(root, 'tmp'), { recursive: true })
+    const tailscale = program(join(root, 'tailscale'), `const fs = require('node:fs')\nif (fs.existsSync(${JSON.stringify(join(root, 'tailscale-down'))})) process.exit(1)\nconsole.log(${JSON.stringify(JSON.stringify({ BackendState: 'Running', Self: { TailscaleIPs: [address] } }))})`)
+    const env = { PATH: process.env['PATH'] ?? '', HOME: root, TMPDIR: join(root, 'tmp'), LEGAN_HOME: join(root, 'home'), LEGAN_TAILSCALE: tailscale, LEGAN_CLAUDE: claude ?? join(root, 'no-claude'), LEGAN_CODEX: join(root, 'no-codex') }
+    const start = (...args: string[]) => {
+      const child = spawn(process.execPath, [CLI, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+      children.push(child)
+      let said = ''
+      for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { said += chunk; output += `[${name}] ${chunk}` })
+      return { child, said: () => said, exited: new Promise<number | null>(resolve => child.on('close', resolve)) }
+    }
+    const cli = async (...args: string[]) => {
+      const { said, exited } = start(...args)
+      assert.equal(await exited, 0, said())
+      return said()
+    }
+    return { name, root, env, start, cli }
+  }
+
+  const tools = join(dir, 'account-tools')
+  mkdirSync(tools)
+  const signedIn = (status: object) => writeFileSync(join(tools, 'signed-in.json'), JSON.stringify(status))
+  const person = { loggedIn: true, authMethod: 'claude.ai', email: 'minh.tran@example.com', orgId: 'org-1', subscriptionType: 'max' }
+  signedIn(person)
+  const laptop = computer('laptop', '127.77.0.2', null)
+  const mac = computer('mac', '127.77.0.3', program(join(tools, 'claude'), CLAUDE))
+  const folder = repository(dir, laptop.root)
+  const machineOf: Record<string, MachineId> = {}
+  for (const one of [laptop, mac]) {
+    const { code } = await computers.createPairingCode(owner.accountId)
+    await one.cli('pair', code, '--server', url, '--name', one.name)
+    machineOf[one.name] = (JSON.parse(readFileSync(join(one.env.LEGAN_HOME, 'runner.json'), 'utf8')) as { machineId: MachineId }).machineId
+  }
+  await laptop.cli('repo', 'add', folder, '--check', 'grep "a + b" src/sum.js')
+  const macRunner = mac.start('start')
+  laptop.start('start')
+  const id = (name: string) => machineOf[name] as MachineId
+  const get = (name: string) => computers.get(owner.accountId, id(name))
+  await until(async () => (await get('laptop'))?.repos?.length, 'the laptop to report its repository', () => output)
+  assert.match(await mac.cli('proxy', 'on'), /The proxy is on at 127\.77\.0\.3:\d+/)
+  await until(async () => (await get('mac'))?.proxy, 'the proxy to be reported', () => output)
+  const accountsOf = async (accountId: AccountId) => (await records.snapshot(accountId)).records.filter(r => r.collection === 'agentAccounts').map(r => ({ ...(r.data as Omit<AgentAccount, 'id'>), id: r.id }))
+  const found = await until(async () => (await accountsOf(owner.accountId)).find(a => a.machine === id('mac')), 'the account to be found', () => output)
+  const connect = async () => {
+    const connected = await app.request(`/api/machines/${id('mac')}/accounts`, { method: 'POST', headers: { ...owner.headers, 'content-type': 'application/json' }, body: JSON.stringify({ agent: found.agent, method: found.method, label: found.label, person: found.person }) })
+    assert.equal(connected.status, 200)
+  }
+  await connect()
+  let attempt = 0
+  const build = (prompt: string): Promise<RunView> => {
+    attempt++
+    const work: WorkSpec = { action: 'build', order: 'wor_1', key: 'WO-1', attempt, title: 'Fix the sum', repository: KEY, from: null, account: found.id, proxy: null }
+    return runner.start(owner.accountId, { sessionId: 'wo-wor_1', requestId: `attempt-${attempt}`, title: 'WO-1 Fix the sum', message: `Attempt ${attempt}`, prompt, agent: 'claude', model: 'haiku', machineId: id('laptop'), work })
+  }
+  const now = (run: RunView) => runner.get(owner.accountId, run.id)
+  const ended = (run: RunView) => until(async () => { const view = await now(run); return view && ['done', 'failed', 'stopped'].includes(view.state) ? view : null }, 'the run to end', () => output)
+  const agentStarted = async () => {
+    rmSync(join(tools, 'pid'), { force: true })
+    return Number(await until(() => existsSync(join(tools, 'pid')) && readFileSync(join(tools, 'pid'), 'utf8'), 'the agent to start', () => output))
+  }
+  const agentGone = (pid: number) => until(() => !alive(pid), 'the agent to end', () => output)
+  return { app, owner, computers, runner, laptop, mac, macRunner, folder, id, get, build, ended, agentStarted, agentGone, signedIn, person, connect, account: found.id, output: () => output }
+}
+
+const POSIX = { skip: process.platform === 'win32', timeout: 150_000 }
+
+test('a computer without Claude Code builds a work order with the account on another computer', POSIX, async t => {
+  const s = await setup(t)
+  const done = await s.ended(await s.build('Fix the sum.'))
+  assert.equal(done.state, 'done', `${done.error}\n${s.output()}`)
+  const evidence = done.evidence
+  assert.ok(evidence)
+  assert.deepEqual(evidence.files, [{ path: 'src/sum.js', change: 'modified', added: 1, removed: 1 }])
+  assert.equal(git(s.folder, { HOME: s.laptop.root }, 'show', `${evidence.branch}:src/sum.js`), 'export const sum = (a, b) => a + b')
+  assert.equal(git(s.folder, { HOME: s.laptop.root }, 'status', '--porcelain'), '')
+  assert.deepEqual(readdirSync(join(s.mac.root, 'tmp')), [])
+  assert.equal(existsSync(join(s.mac.root, 'home/work')) && readdirSync(join(s.mac.root, 'home/work')).length > 0, false)
+  assert.equal(s.output().includes('lgg_'), false)
+})
+
+test('a run that is stopped, or loses its account or a computer, ends on both sides and says why', POSIX, async t => {
+  const s = await setup(t)
+  const stopped = await s.build('[wait]')
+  let pid = await s.agentStarted()
+  await s.runner.stop(s.owner.accountId, stopped.id)
+  assert.equal((await s.ended(stopped)).state, 'stopped')
+  await s.agentGone(pid)
+
+  s.signedIn({ ...s.person, email: 'lan.pham@example.com' })
+  const swapped = await s.ended(await s.build('Fix the sum.'))
+  assert.deepEqual([swapped.state, swapped.reason], ['failed', 'account_changed'], swapped.error ?? '')
+  assert.match(swapped.error ?? '', /Someone else is signed in to Claude Code on mac/)
+  s.signedIn(s.person)
+
+  const cutOff = await s.build('[wait]')
+  pid = await s.agentStarted()
+  const disconnected = await s.app.request(`/api/machines/${s.id('mac')}/accounts/${s.account}`, { method: 'DELETE', headers: s.owner.headers })
+  assert.equal(disconnected.status, 204)
+  const lost = await s.ended(cutOff)
+  assert.deepEqual([lost.state, lost.reason], ['failed', 'account_disconnected'], lost.error ?? '')
+  await s.agentGone(pid)
+
+  const refused = await s.ended(await s.build('Fix the sum.'))
+  assert.deepEqual([refused.state, refused.reason], ['failed', 'account_disconnected'])
+
+  await s.connect()
+  const orphaned = await s.build('[wait]')
+  pid = await s.agentStarted()
+  const removed = await s.app.request(`/api/machines/${s.id('mac')}`, { method: 'DELETE', headers: s.owner.headers })
+  assert.equal(removed.status, 204)
+  const gone = await s.ended(orphaned)
+  assert.deepEqual([gone.state, gone.reason], ['failed', 'machine_revoked'], gone.error ?? '')
+  await s.agentGone(pid)
+})
+
+test('a proxy that is off, or a computer that vanishes, fails with its own reason and never falls back', POSIX, async t => {
+  const s = await setup(t)
+  const held = await s.build('[wait]')
+  const pid = await s.agentStarted()
+  s.macRunner.child.kill('SIGKILL')
+  const vanished = await s.ended(held)
+  assert.deepEqual([vanished.state, vanished.reason], ['failed', 'proxy_cut'], vanished.error ?? '')
+  const again = s.mac.start('start')
+  await s.agentGone(pid)
+  await until(async () => /proxy: on/.test(again.said()), 'the proxy to come back', s.output)
+  assert.match(await s.mac.cli('proxy', 'off'), /The proxy is off/)
+  await until(async () => !(await s.get('mac'))?.proxy, 'the proxy to be gone', s.output)
+  const refused = await s.ended(await s.build('Fix the sum.'))
+  assert.deepEqual([refused.state, refused.reason], ['failed', 'proxy_off'], refused.error ?? '')
+  assert.match(refused.error ?? '', /Run \S*legan proxy on there/)
+})

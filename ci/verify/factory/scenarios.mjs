@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { alive } from '../../../runner/home.mjs'
+import { request } from 'node:http'
 import { connect } from 'node:net'
 import { CHECKS, changeRemote, checkoutState, git, pullRequests } from './bench.mjs'
 import { setMode } from './state.mjs'
@@ -40,6 +41,15 @@ const answers = (host, port) => new Promise(resolve => {
   const socket = connect({ host, port, timeout: 1500 })
   socket.once('connect', () => { socket.destroy(); resolve(true) })
   for (const event of ['error', 'timeout']) socket.once(event, () => { socket.destroy(); resolve(false) })
+})
+
+const knock = (address, { from, grant }) => new Promise((resolve, reject) => {
+  const [host, port] = address.split(':')
+  const req = request({ host, port, localAddress: from, agent: false, path: '/run', timeout: 20_000, headers: { connection: 'Upgrade', upgrade: 'legan-proxy', 'x-legan-proxy': '1', ...(grant && { authorization: `Bearer ${grant}` }) } })
+  req.on('error', reject).on('timeout', () => req.destroy(new Error('the proxy did not answer')))
+  req.on('response', res => { res.resume(); resolve({ status: res.statusCode }) })
+  req.on('upgrade', (res, socket) => resolve({ status: 101, proof: res.headers['x-legan-proof'], close: () => socket.destroy() }))
+  req.end()
 })
 
 async function lent(w) {
@@ -100,6 +110,20 @@ export const SCENARIOS = {
       assert.ok(unproved.some(gap => gap.kind === 'check' && gap.status === 'failed'), JSON.stringify(unproved))
     },
   },
+  'accept-unseen-changes': {
+    what: 'accepting changes the person was not shown is refused until they say so, though every check passed',
+    async run(w) {
+      const { order, attempt } = await built(w, 'good')
+      assert.deepEqual(statuses(attempt), ['passed', 'passed'])
+      const met = { decision: 'accepted', criteria: [{ id: 'low', verdict: 'met' }] }
+      const unseen = refused(await w.review(order, 1, { ...met, changesShown: false }), 422)
+      assert.equal(unseen.code, 'unproved')
+      assert.equal(await w.stage(order), 'review')
+      const seen = await w.review(order, 1, met)
+      assert.equal(seen.status, 200, seen.message)
+      assert.deepEqual(seen.data.review.unproved, [])
+    },
+  },
   'review-twice': {
     what: 'an accept and a request for changes at the same moment give one review, and the other is told',
     async run(w) {
@@ -126,6 +150,7 @@ export const SCENARIOS = {
       assert.equal(git(w.bench.remote, 'rev-parse', attempt.evidence.branch), attempt.evidence.head)
       assert.equal(pull.headRefName, attempt.evidence.branch)
       assert.match(pull.title, /WO-1/)
+      assert.deepEqual(pull.acts, [], 'nothing a person wrote notifies anyone or closes an issue on GitHub')
       for (const part of ['WO-1', 'BP-1', 'REQ-1', 'The low-stock check passes', attempt.evidence.head.slice(0, 7)]) assert.ok(pull.body.includes(part), `the pull request names ${part}`)
       assert.match(pull.body, /[Rr]evision 1/)
       assert.doesNotMatch(pull.body, /o•••|owner@|build-computer|Generated with|Co-Authored/)
@@ -234,22 +259,48 @@ export const SCENARIOS = {
       if (process.platform === 'linux') for (const other of ['127.0.0.1', w.bench.computers.build.address]) assert.equal(await answers(other, Number(port)), false, `it also listens on ${other}`)
     },
   },
-  'proxy-refuses-strangers': {
-    what: 'reaching the proxy without a grant, or with a made-up one, starts no agent and learns nothing',
+  'proxy-permission': {
+    what: 'reaching the proxy gives nothing: only the right computer opens it, once, in time, with a permission it opened first',
     async run(w) {
-      const { proxy } = await lent(w)
-      const said = []
-      for (const [path, headers] of [['/', {}], ['/run', {}], ['/run', { authorization: 'Bearer made-up' }], ['/v1/messages', { 'x-api-key': 'made-up' }]]) {
-        for (const method of ['GET', 'POST']) {
-          const res = await fetch(`http://${proxy.address}${path}`, { method, headers: { ...headers, 'content-type': 'application/json' }, ...(method === 'POST' && { body: '{}' }), signal: AbortSignal.timeout(5000) }).catch(error => ({ status: error.cause?.code ?? error.name, text: async () => '' }))
-          assert.ok(typeof res.status !== 'number' || res.status >= 400, `${method} ${path} answered ${res.status}`)
-          const text = await res.text()
-          assert.doesNotMatch(text, /stock-room|owner|claude|computer/i, `${method} ${path} said ${text}`)
-          said.push(res.status)
-        }
+      const { target, proxy } = await lent(w)
+      const mine = w.bench.computers.build.address
+      await w.lose('build')
+      const held = []
+      const grantFor = async () => {
+        const order = await w.order('good')
+        const pressed = await w.press(order, target)
+        assert.equal(pressed.status, 200, pressed.message)
+        const run = await w.claim('build', order, held)
+        held.push(run.id)
+        return run.work.proxy.grant
       }
+      const open = grant => w.asComputer('build', '/grants/open', { grant, address: mine })
+      const no = async (name, knocked) => assert.ok((await knocked).status >= 400, `${name} was let in`)
+      assert.equal((await fetch(`http://${proxy.address}/`)).status, 404)
+      await no('a request with no permission', knock(proxy.address, { from: mine }))
+      const grant = await grantFor()
+      await no('a made-up permission', knock(proxy.address, { from: mine, grant: `${grant.slice(0, -4)}AAAA` }))
+      await no('a permission nobody opened', knock(proxy.address, { from: mine, grant }))
+      const { status, data } = await open(grant)
+      assert.equal(status, 200)
+      if (process.platform === 'linux') await no('a stolen permission from another address', knock(proxy.address, { from: '127.0.0.9', grant }))
+      assert.ok((await w.asComputer('build', '/grants/redeem', { grant, session: '00000000-0000-4000-8000-000000000000', address: mine, signedIn: [] })).status >= 400, 'the build computer redeemed its own permission')
+      const right = await knock(proxy.address, { from: mine, grant })
+      assert.deepEqual([right.status, right.proof], [101, data.proof])
+      await no('a permission in use', knock(proxy.address, { from: mine, grant }))
+      right.close()
+      await sleep(1000)
+      await no('a used permission', knock(proxy.address, { from: mine, grant }))
+      const late = await grantFor()
+      await open(late)
+      const changed = await w.database("update machines_grants set opened_at = opened_at - interval '3 minutes' where redeemed_at is null and run_id = $1 returning id", [held.at(-1)])
+      assert.equal(changed.length, 1)
+      await no('a permission older than two minutes', knock(proxy.address, { from: mine, grant: late }))
+      const canceled = await grantFor()
+      await open(canceled)
+      await w.must('POST', `/runs/${held.at(-1)}/stop`, {})
+      await no('a permission of a stopped run', knock(proxy.address, { from: mine, grant: canceled }))
       assert.equal(w.agentCalls('account').length, 0)
-      return said.join(' ')
     },
   },
   'proxy-failures': {
@@ -307,8 +358,7 @@ export const SCENARIOS = {
         assert.ok(['account_disconnected', 'machine_revoked'].includes(attempt.reason), `${name}: ${attempt.reason} ${attempt.error}`)
         await until(() => !alive(call.pid), `the agent to end after ${name}`, 30_000)
         if (name === 'disconnect') {
-          const found = (await w.all('agentAccounts')).find(row => row.data.machine === account.machine).data
-          await w.must('POST', `/machines/${account.machine}/accounts`, { agent: found.agent, method: found.method, label: found.label })
+          await w.connectAccount('account', account.machine)
         }
       }
     },
@@ -326,7 +376,7 @@ export const SCENARIOS = {
       assert.deepEqual(statuses({ evidence }), ['passed', 'passed'])
       assert.equal(evidence.base, git(w.bench.remote, 'rev-parse', 'main'))
       assert.equal(evidence.head, git(w.bench.checkout, 'rev-parse', evidence.branch))
-      assert.equal(evidence.branch, 'legan/wo-1-attempt-1')
+      assert.match(evidence.branch, /^legan\/wo-1-attempt-1-[0-9a-f]{6}$/)
       const said = git(w.bench.checkout, 'diff', '--name-only', evidence.base, evidence.head).split('\n').sort()
       assert.deepEqual(evidence.files.map(file => file.path).sort(), said)
       const patch = await w.download(evidence.patch)
@@ -502,7 +552,7 @@ export const SCENARIOS = {
       assert.equal(w.agentCalls('account').length, 0)
       refused(await w.press(order, target), 409)
       await w.start('build')
-      const ended = await w.reached(order, 1, ['failed', 'lost'], 30_000)
+      const ended = await w.reached(order, 1, ['failed'], 30_000)
       assert.ok(ended.error, 'the attempt says what happened')
       const again = await w.press(order, target)
       assert.equal(again.status, 200, again.message)
@@ -561,6 +611,27 @@ export const SCENARIOS = {
       await w.must('PUT', `/machines/${target.machine}/paused`, { paused: false })
       assert.equal((await w.press(second, target)).status, 200)
       assert.equal((await w.ended(second)).state, 'done')
+    },
+  },
+  'switched-off': {
+    what: 'turning the factory off refuses new work, and a build that runs finishes and keeps its result',
+    async run(w) {
+      const turn = enabled => w.write([{ collection: 'storeValues', id: 'settings', op: 'put', data: { value: { features: { factory: { enabled } } } } }])
+      const target = await w.connect('build')
+      const order = await w.order('slow')
+      await w.press(order, target)
+      await agentStarted(w, 'build')
+      await turn(false)
+      const done = await w.ended(order)
+      assert.equal(done.state, 'done', done.error)
+      assert.ok(done.evidence?.head)
+      const { data: found } = (await w.all('agentAccounts')).find(row => row.id === target.account)
+      const asks = [w.press(order, target), w.review(order, 1, { decision: 'accepted' }), w.ask('POST', '/factory/requirements', { requestId: 'off', project: await w.project(), title: 'New' }), w.ask('POST', `/machines/${target.machine}/accounts`, { agent: found.agent, method: found.method, label: found.label, person: found.person })]
+      for (const answer of await Promise.all(asks)) assert.deepEqual([answer.status, answer.code], [403, 'factory_off'])
+      assert.equal(w.agentCalls('build').length, 1)
+      await turn(true)
+      await w.accept(order)
+      assert.equal(await w.stage(order), 'accepted')
     },
   },
   'server-restart': {

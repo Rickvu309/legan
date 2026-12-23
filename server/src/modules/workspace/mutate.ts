@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import type { AccountId, Clock, Db, Queryable, Tx } from '../../platform/index.ts'
 import type { Mutation, MutationResult, Origin, Outcome, Policy, RefusalReason, WorkspaceRecord } from './index.ts'
 import { LIMITS } from './limits.ts'
+import { SETTINGS_RECORD } from './work.ts'
 
 export const CHANNEL = 'workspace_changes'
 
@@ -27,6 +28,7 @@ const REFUSALS: Record<RefusalReason, string> = {
   not_found: 'No record has this id.',
   deleted: 'This record was deleted.',
   server_owned: 'Only the server may change this record or field.',
+  switched_off: 'This feature is turned off in Settings, so nothing in it can change.',
 }
 
 type Row = { data: Record<string, unknown> | null; rev: string; deleted: boolean }
@@ -120,6 +122,7 @@ type BatchEntry =
   | { kind: 'refused'; outcome: Outcome }
 
 const recordKey = (collection: string, id: string) => `${collection}\0${id}`
+const SETTINGS_KEY = recordKey(SETTINGS_RECORD.collection, SETTINGS_RECORD.id)
 
 function validate(m: Mutation): RefusalReason | null {
   if (m.op !== 'put' && m.op !== 'patch' && m.op !== 'delete') return 'invalid_mutation'
@@ -191,6 +194,8 @@ export async function applyBatch(
     }
     if (validate(m) === null) recordKeys.set(recordKey(m.collection, m.id), { collection: m.collection, id: m.id })
   }
+
+  if (origin === 'browser' && mutations.some(m => rules.get(m.collection)?.openWhile)) recordKeys.set(SETTINGS_KEY, SETTINGS_RECORD)
 
   const recordMap = new Map<string, Row>()
   if (recordKeys.size > 0) {
@@ -270,7 +275,9 @@ export async function applyBatch(
 
     const key = recordKey(m.collection, m.id)
     const current = recordMap.get(key) ?? null
-    const decision = decide(m, origin, current, rules.get(m.collection))
+    const policy = rules.get(m.collection)
+    const closed = origin === 'browser' && policy?.openWhile && !policy.openWhile(recordMap.get(SETTINGS_KEY)?.data?.['value'])
+    const decision = closed ? { outcome: refused('switched_off') } : decide(m, origin, current, policy)
     if ('outcome' in decision) {
       const outcome = decision.outcome
       if (outcome.status === 'conflict') inBatch.set(m.mutationId, { kind: 'conflict', collection: m.collection, id: m.id })

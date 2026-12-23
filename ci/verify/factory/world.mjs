@@ -21,13 +21,18 @@ export async function until(look, what, ms = 30_000) {
   }
 }
 
-export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS.failing] }) {
+export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS.failing], factory = true }) {
   const cli = join(state.source ?? repo, 'runner/cli.mjs')
   const bench = makeBench(dir)
   const person = await signInLocal(state)
   const api = client(state.site, person.token)
   const runners = new Map()
   const made = {}
+  const turnOn = async who => {
+    const { status, data } = await who.json('POST', '/sync/mutations', { clientId: 'factory-world', mutations: [{ mutationId: requestId(), collection: 'storeValues', id: 'settings', op: 'put', data: { value: { features: { factory: { enabled: true } } } } }] })
+    if (status !== 200 || data?.results?.[0]?.status !== 'applied') throw new Error(`the factory switch answered ${status} ${data?.results?.[0]?.status ?? ''}`)
+  }
+  if (factory) await turnOn(api)
 
   const ask = async (method, path, body, who = api) => {
     const { status, data } = await who.json(method, path, method === 'GET' ? undefined : body ?? {})
@@ -82,6 +87,11 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
     throw new Error(`the ${name} computer kept running`)
   }
 
+  const connectAccount = async (name, machine) => {
+    const { data: { agent, method, label, person: who = null } } = await until(async () => (await all('agentAccounts')).find(row => row.data.machine === machine), `the ${name} computer to report its account`)
+    return (await must('POST', `/machines/${machine}/accounts`, { agent, method, label, person: who })).account.id
+  }
+
   const connect = async (name, { repository = true, commands = checks } = {}) => {
     const { code } = await must('POST', '/machines/pairing', {})
     await legan(name, ['pair', code, '--server', state.site, '--name', `${name}-computer`])
@@ -91,9 +101,7 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
       const found = await computer(name)
       return found && (!repository || found.repos?.length) && found
     }, `the ${name} computer to report its repository`)
-    const { data: found } = await until(async () => (await all('agentAccounts')).find(row => row.data.machine === id), `the ${name} computer to report its account`)
-    const { account } = await must('POST', `/machines/${id}/accounts`, { agent: found.agent, method: found.method, label: found.label })
-    return { machine: id, account: account.id }
+    return { machine: id, account: await connectAccount(name, id) }
   }
 
   const project = async () => {
@@ -128,7 +136,7 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
     made.plan ??= await plan()
     const { workOrder } = await must('POST', '/factory/work-orders', {
       requestId: requestId(), project: made.plan.project, blueprint: made.plan.blueprint, title, body: [paragraph(`[stand-in:work:${steps}] Add lowStock(items) to src/stock.mjs and a test for it.`)],
-      outOfScope: 'No change to the CSV format.', criteria: [{ id: 'low', text: 'The low-stock check passes' }], repository,
+      outOfScope: 'No change to the CSV format. @octocat asked for it in https://github.com/acme/stock-room/issues/12, so this fixes #12.', criteria: [{ id: 'low', text: 'The low-stock check passes' }], repository,
     })
     await must('POST', `/factory/work-orders/${workOrder.id}/ready`, { requestId: requestId() })
     return workOrder.id
@@ -141,7 +149,7 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
     return now && states.includes(now.state) && now
   }, `attempt ${n} to be ${states.join(' or ')}`, ms)
   const ended = (id, n = 1, ms = 60_000) => reached(id, n, [...ENDED], ms)
-  const review = (id, n, input) => ask('POST', `/factory/attempts/${encodeURIComponent(`${id}:${n}`)}/review`, { requestId: requestId(), after: null, ...input })
+  const review = (id, n, input) => ask('POST', `/factory/attempts/${encodeURIComponent(`${id}:${n}`)}/review`, { requestId: requestId(), after: null, changesShown: true, ...input })
   const accept = async (id, n = 1) => {
     const answer = await review(id, n, { decision: 'accepted', criteria: [{ id: 'low', verdict: 'met' }], acceptUnproved: true })
     if (answer.status !== 200) throw new Error(`accept answered ${answer.status} ${answer.code} ${answer.message}`)
@@ -153,6 +161,19 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
   const lend = async name => {
     await legan(name, ['proxy', 'on'])
     return until(async () => (await computer(name))?.proxy, `the ${name} computer to report its proxy`)
+  }
+  const asComputer = async (name, path, body) => {
+    const { token } = JSON.parse(readFileSync(join(bench.computers[name].env.LEGAN_HOME, 'runner.json'), 'utf8'))
+    const res = await fetch(`${state.site}/api/runner${path}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(40_000) })
+    const text = (await res.text()).trim()
+    return { status: res.status, data: text ? JSON.parse(text) : null }
+  }
+  const claim = async (name, order, running = []) => {
+    const { agents, repos } = await computer(name)
+    return until(async () => {
+      const { data } = await asComputer(name, '/poll', { agents, repos, commands: true, running, version: '0.2.99' })
+      return data?.commands?.find(command => command.type === 'run' && command.run.work?.order === order)?.run
+    }, `work for the ${name} computer`)
   }
   const events = async run => {
     const found = []
@@ -186,6 +207,7 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
   const stranger = async () => {
     const someone = await signInLocal(state)
     const theirs = client(state.site, someone.token)
+    await turnOn(theirs)
     const theirAsk = async (path, body) => {
       const answer = await ask('POST', path, body, theirs)
       if (answer.status !== 200) throw new Error(`${path} answered ${answer.status} ${answer.code}`)
@@ -211,7 +233,7 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
   }
 
   return {
-    stranger, state, bench, person, api, ask, must, all, read, write, legan, computer, connect, start, lose, project, plan, approve, order, press, review, accept, deliver, deliveries, delivered, lend, attempt, reached, ended, events, download, database, agentCalls, server,
+    stranger, state, bench, person, api, ask, must, all, read, write, legan, computer, connect, start, lose, project, plan, approve, order, connectAccount, press, review, accept, deliver, deliveries, delivered, lend, asComputer, claim, attempt, reached, ended, events, download, database, agentCalls, server,
     runner: name => runners.get(name),
     stage: async id => (await read('workOrders', id))?.stage,
     log: name => readFileSync(join(bench.computers[name].home, 'runner.log'), 'utf8'),

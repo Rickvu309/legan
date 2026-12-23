@@ -11,7 +11,7 @@ import { revisionPath } from '../work-orders/links.ts'
 import { refusalOf } from '../work-orders/useOrderAction.ts'
 import { factoryApi } from '../api.ts'
 import { useAsk, useDelivering } from './useDelivery.tsx'
-import { failureWords, holdsKey, waitingWords } from './words.ts'
+import { failureWords, holdsKey, openedOf, waitingWords, type Opened } from './words.ts'
 import './delivery.css'
 
 type SlotProps = { order: WorkOrder; attempts: readonly WorkAttempt[]; onBuildAgain?: () => void }
@@ -55,12 +55,15 @@ function Failure({ delivery, attempt, onBuildAgain }: { delivery: WorkDelivery; 
   )
 }
 
+const OPENED: Record<Opened, string> = { no: 'Not opened yet', unknown: 'Not known', closed: 'Closed' }
+
 const STATE: Record<PullRequest['state'], string> = { open: 'Open', merged: 'Merged', closed: 'Closed' }
 
 function Card({ order, attempt, delivery }: { order: WorkOrder; attempt: WorkAttempt; delivery: WorkDelivery | null }) {
   const computer: (Pick<Computer, 'name'> & { repos?: MachineRepository[] | null }) | undefined = useStore(s => s.computers?.find(one => one.id === attempt.target.machine))
   const target = computer?.repos?.find(one => one.key === attempt.repository)?.defaultBranch
   const pullRequest = delivery?.pullRequest ?? null
+  const tries = useStore(s => s.workDeliveries)?.filter(one => one.attempt === attempt.id) ?? []
   const branch = delivery?.branch ?? attempt.evidence?.branch
   const title = pullRequest?.title ?? `${order.key} ${attempt.title}`
   return (
@@ -72,7 +75,7 @@ function Card({ order, attempt, delivery }: { order: WorkOrder; attempt: WorkAtt
             : <span className="dlv-title">{title}</span>}
           {branch && <span className="type-id dlv-branch"><span>{branch}</span>{target && <><Icon name="arrowRight" /><span className="sr-only">into</span><span>{target}</span></>}</span>}
         </div>
-        {pullRequest ? <Seen pullRequest={pullRequest} /> : <span className="dlv-state">Not opened yet</span>}
+        {pullRequest ? <Seen pullRequest={pullRequest} /> : <span className="dlv-state">{OPENED[openedOf(tries)]}</span>}
       </div>
       {pullRequest && delivery && pullRequest.head !== delivery.head && <p className="dlv-more">It has commits that were added after you accepted the work.</p>}
       <WhatItSays attempt={attempt.id} />

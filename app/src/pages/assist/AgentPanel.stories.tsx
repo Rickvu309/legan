@@ -411,7 +411,7 @@ export const AgentPanelRemoveContext: Story = {
 }
 
 export const AgentPanelLongContext: Story = {
-  ...page(PATH, { setup: () => { update(s => ({ issues: s.issues.map(i => i.id === ISSUE ? { ...i, title: 'Rà soát hợp đồng thuê văn phòng Sông Hồng Tower và đề xuất mức trần điều chỉnh giá thuê hằng năm cho hội đồng quản trị' } : i) })); return openWith(PATH, { issue: ISSUE })() } }),
+  ...page(PATH, { setup: () => { update(s => ({ issues: s.issues.map(i => i.id === ISSUE ? { ...i, title: 'Rà soát hợp đồng thuê văn phòng Lá Cọ Tower và đề xuất mức trần điều chỉnh giá thuê hằng năm cho hội đồng quản trị' } : i) })); return openWith(PATH, { issue: ISSUE })() } }),
   name: 'Agent panel cuts a long non-Latin item name in its chip',
   play: async () => {
     const root = await panel()

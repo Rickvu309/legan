@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
-import { builtHere } from './git.mjs'
+import { builtHere, isBuildBranch } from './git.mjs'
 import { WINDOWS, killTree, resolveCommand } from './launch.mjs'
 import { redact } from './redact.mjs'
 import { repositoryKey } from './repos.mjs'
@@ -8,7 +8,6 @@ import { repositoryKey } from './repos.mjs'
 const TIMEOUT_MS = 2 * 60 * 1000
 const MAX_OUTPUT = 4 * 1024 * 1024
 const REPOSITORY = /^github\.com\/([a-z0-9][a-z0-9-]*\/[a-z0-9._-]+)$/i
-const BRANCH = /^legan\/[a-z0-9](?:[a-z0-9_-]|\.(?!\.|$|lock$))*$/i
 const COMMIT = /^[a-f0-9]{40}$/
 const FIELDS = 'number,url,title,state,headRefName,headRefOid,isCrossRepository'
 const INHERITED = new Set(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_NAMESPACE', 'GH_REPO', 'GH_HOST'])
@@ -128,7 +127,7 @@ function connect({ repo, name, commands, signal, timeoutMs }) {
     async checkRemote() {
       const named = [await runGit(['config', '--get-all', `remote.${remote}.url`]), await runGit(['config', '--get-all', `remote.${remote}.pushurl`])]
       const urls = named.flatMap(({ stdout }) => stdout.split('\n').filter(Boolean))
-      if (!urls.length) throw new Failed('repo_missing', `The folder for ${name} on this computer has no git remote named ${remote}. Add the repository again with "legan repo add".`)
+      if (!urls.length) throw new Failed('repo_missing', `The folder for ${name} on this computer has no git remote named ${remote}.`)
       if (urls.some(url => repositoryKey(url) !== `github.com/${name}`.toLowerCase())) throw new Failed('repo_missing', `The folder for ${name} on this computer now points at another repository, so nothing was pushed. Point ${remote} back at ${name}, then try again.`)
     },
     async checkCommit(head) {
@@ -138,7 +137,7 @@ function connect({ repo, name, commands, signal, timeoutMs }) {
     },
     async defaultBranch() {
       const seen = await askGh(['repo', 'view', `github.com/${name}`, '--json', 'nameWithOwner,defaultBranchRef'])
-      if (String(seen.nameWithOwner).toLowerCase() !== name.toLowerCase()) throw new Failed('repo_missing', `${name} is now ${seen.nameWithOwner} on GitHub. Update the git remote on this computer and add the repository again with "legan repo add".`)
+      if (String(seen.nameWithOwner).toLowerCase() !== name.toLowerCase()) throw new Failed('repo_missing', `${name} is now ${seen.nameWithOwner} on GitHub. Update the git remote on this computer, then add the repository again.`)
       if (!seen.defaultBranchRef?.name) throw new Failed('pull_request_refused', `${name} has no branch on GitHub yet, so there is nothing to open a pull request against.`)
       return seen.defaultBranchRef.name
     },
@@ -176,7 +175,7 @@ const done = (pullRequest, text = `Pull request #${pullRequest.number} ${SAID[pu
 async function deliverWork(work, { repo, commands, signal, onStep, timeoutMs }) {
   const [, name] = REPOSITORY.exec(work.repository) ?? []
   if (!name) throw new Failed('not_github', `Legan opens pull requests on GitHub only, and this work order uses ${work.repository}.`)
-  if (!repo?.path || repo.key.toLowerCase() !== work.repository.toLowerCase()) throw new Failed('repo_missing', `${name} isn't added on this computer. Run "legan repo add" in its folder, then try again.`)
+  if (!repo?.path || repo.key.toLowerCase() !== work.repository.toLowerCase()) throw new Failed('repo_missing', `${name} isn't added on this computer.`)
   const github = connect({ repo, name, commands, signal, timeoutMs })
 
   if (work.pullRequest) {
@@ -184,7 +183,7 @@ async function deliverWork(work, { repo, commands, signal, onStep, timeoutMs }) 
     return done(await github.pullRequest(work.pullRequest))
   }
 
-  if (!COMMIT.test(work.head) || !BRANCH.test(work.branch)) throw new Failed('commit_missing', 'The accepted attempt has no commit to deliver. Build the work order again.')
+  if (!COMMIT.test(work.head) || !isBuildBranch(work.branch)) throw new Failed('commit_missing', 'The accepted attempt has no commit to deliver. Build the work order again.')
   if (work.head === work.base) throw new Failed('no_changes', 'The accepted attempt changed nothing, so there is nothing to deliver.')
 
   onStep('Checking the repository')
@@ -194,7 +193,8 @@ async function deliverWork(work, { repo, commands, signal, onStep, timeoutMs }) 
   if (work.branch === base) throw new Failed('push_refused', `${work.branch} is the default branch of ${name}. Legan never pushes to it.`)
 
   async function look() {
-    const pullRequests = await github.pullRequests(work.branch)
+    const pullRequests = []
+    for (const pr of await github.pullRequests(work.branch)) if (pr.state === 'open' || pr.head === work.head || await github.contains(pr, work.head)) pullRequests.push(pr)
     const plan = planDelivery({ head: work.head, remoteHead: await github.remoteHead(work.branch), pullRequests })
     if (plan.step === 'link' && plan.grown && !await github.contains(plan.pullRequest, work.head)) throw moved(work.branch)
     if (plan.step === 'moved') throw moved(work.branch)

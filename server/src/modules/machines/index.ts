@@ -10,7 +10,7 @@ import { createGrants, type Grants } from './grants.ts'
 import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
 import { isBehind, LATEST_RUNNER_VERSION } from './install.ts'
 import { COLLECTION, createMirror, SHOWN_FIELDS } from './mirror.ts'
-import type { ChangeHandler, MachineChange, MachineRef, Part, PartContext } from './parts.ts'
+import { neverOn, type ChangeHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
 import { pollBody, text } from './poll.ts'
 import { createStore, REVOKED_CHANNEL, type Computer, type ComputerAgent, type PairingCode } from './store.ts'
 
@@ -56,6 +56,8 @@ export type MachinesHandle = {
   mayClaim(tx: Tx, machineId: MachineId): Promise<boolean>
   target(tx: Tx, accountId: AccountId, ask: TargetAsk): Promise<TargetAnswer>
   onChange(handler: ChangeHandler): void
+  workSwitch(read: WorkSwitch): void
+  switchedOff: WorkSwitch
   account(tx: Tx, owner: AccountId, id: string): Promise<AccountNow | null>
   grants: Grants
   sweep(): Promise<number>
@@ -93,7 +95,9 @@ export const machines: Module<MachinesHandle> = {
     records.policy('agentAccounts', { owner: 'machines', serverOwned: true })
     const mirror = createMirror(platform, records)
     const changeHandlers: ChangeHandler[] = []
+    let switchedOff = neverOn
     const context: PartContext = {
+      switchedOff: (tx, accountId) => switchedOff(tx, accountId),
       platform,
       records,
       requireAccount: accounts.requireAccount,
@@ -216,6 +220,10 @@ export const machines: Module<MachinesHandle> = {
         return targetFor(ask, computers, now ? accountOf(now) : null)
       },
       onChange: changed => void changeHandlers.push(changed),
+      workSwitch(read) {
+        switchedOff = read
+      },
+      switchedOff: context.switchedOff,
       revoke: (accountId, machineId) => store.revoke(accountId, machineId, () => endHeld(machineId)),
       routes(app) {
         app.post('/machines/pairing', async c => c.json(await store.createPairingCode(await accounts.requireAccount(c))))

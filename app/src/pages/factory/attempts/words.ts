@@ -1,6 +1,6 @@
 import type { WorkAttempt, WorkOrderStage, WorkReview } from '../../../../../shared/index.ts'
 import { checkRows, filesOf } from './checks.ts'
-import { failureOf } from './failures.ts'
+import { reasonOf } from './failures.ts'
 
 type State = { words: string; stage: WorkOrderStage }
 
@@ -28,8 +28,11 @@ const NOT_PASSED = { failed: 'failed', timed_out: 'timed out', not_run: 'not run
 
 export function gist(attempt: WorkAttempt): string {
   if (attempt.state === 'lost') return ''
-  const failure = failureOf(attempt)
-  if (failure) return `${failure.title}.`
+  if (attempt.state === 'failed') {
+    const reason = reasonOf(attempt)
+    return reason && (/[!?…]$/.test(reason) ? reason : `${reason}.`)
+  }
+  if (attempt.state === 'stopped' && attempt.reason === 'factory_off') return 'The software factory was turned off.'
   if (!attempt.evidence) return ''
   const checks = checkRows(attempt)
   const open = checks.flatMap(({ name, status }) => status === 'passed' ? [] : [`${name} ${NOT_PASSED[status]}`])

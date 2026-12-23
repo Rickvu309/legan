@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 
 export const WORK_TAG = /\[stand-in:work:([a-z]+(?:,[a-z]+)*)\\?\]/
 export const FEEDBACK = 'exactly on its threshold'
+const ASKED = new RegExp(`<feedback\\b[^>]*>(?:(?!</feedback>)[^])*${FEEDBACK}`)
 
 const CODE = 'src/stock.mjs'
 const TEST = 'test/stock.mjs'
@@ -44,7 +45,7 @@ const bad = agent => {
 export const WORK = {
   good: { what: 'the right change: both checks pass', act: good },
   bad: { what: 'a wrong change that claims success: the tests pass and the low-stock check fails', act: bad },
-  fix: { what: `the right change only when the prompt carries the review feedback ("${FEEDBACK}"), the wrong one again when it does not`, act: (agent, prompt) => (prompt.includes(FEEDBACK) ? good : bad)(agent) },
+  fix: { what: `the right change only when the feedback section of the prompt says "${FEEDBACK}", the wrong one again when it does not`, act: (agent, prompt) => (ASKED.test(prompt) ? good : bad)(agent) },
   break: {
     what: 'the low-stock check passes and an existing test breaks',
     act: agent => {

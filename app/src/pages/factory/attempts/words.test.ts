@@ -21,6 +21,10 @@ test('a folded attempt says its result in one line', () => {
   assert.equal(gist(done([check('A', 'failed'), check('B', 'timed_out'), check('C', 'not_run'), check('D', 'passed')])), '5 files changed, 3 of 4 checks didn’t pass.')
   assert.equal(gist({ state: 'stopped', evidence: null } as WorkAttempt), '')
   assert.equal(gist({ state: 'lost' } as WorkAttempt), '')
+  const failed = (error: string | null) => ({ state: 'failed', reason: null, error, target: { machine: 'm1' }, repository: 'github.com/kestrel/client-portal' }) as WorkAttempt
+  assert.equal(gist(failed('The disk is full. Free some space.')), 'The disk is full.')
+  assert.equal(gist(failed(null)), '')
+  assert.equal(gist({ state: 'stopped', reason: 'factory_off' } as WorkAttempt), 'The software factory was turned off.')
 })
 
 test('the line under Build says what the next attempt starts from', () => {

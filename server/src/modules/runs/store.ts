@@ -549,8 +549,10 @@ function apply(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>, n
 }
 
 function readable(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>): IncomingEvent {
-  if (!row.work || event.type !== 'done' || workResult(row.work, event, id => files.has(id))) return event
-  return { seq: event.seq, type: 'failed', ...UNREADABLE, ...(num(event['costUsd']) !== null && { costUsd: event['costUsd'] }) }
+  const unreadable = row.work && event.type === 'done' && !workResult(row.work, event, id => files.has(id))
+  const cost = num(event['costUsd']) !== null && { costUsd: event['costUsd'] }
+  if (row.stop_requested_at && (unreadable || event.type === 'failed' || event.type === 'question')) return { seq: event.seq, type: 'stopped', ...cost }
+  return unreadable ? { seq: event.seq, type: 'failed', ...UNREADABLE, ...cost } : event
 }
 
 function heardOrDone(heard: Promise<void>, signal: AbortSignal): Promise<void> {
@@ -637,6 +639,7 @@ export type Store = {
   sweepLeases(): Promise<number>
   sweepCounters(): Promise<number>
   sweepReasons(): Promise<number>
+  sweepSwitchedOff(): Promise<number>
   sweepSaving(): Promise<number>
   sweepStreamed(): Promise<number>
   repairSessions(): Promise<number>
@@ -1020,6 +1023,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     await lockSession(tx, accountId, input.sessionId)
     const repeat = await byRequest(tx, accountId, input.requestId)
     if (repeat) return view(repeat)
+    const off = await machines.switchedOff(tx, accountId)
+    if (off) throw new HttpError(403, off.reason, off.error)
     const shown = await records.get(accountId, 'computers', input.machineId, { tx })
     const computer = shown && !shown.deleted ? shown.data : null
     if (!open || !computer) {
@@ -1140,6 +1145,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           await settle(tx, row)
           continue
         }
+        if (await stoppedBySwitch(tx, row)) continue
         const grant = await grantFor(tx, row, poll.machineId)
         if (grant && 'reason' in grant) {
           await endWithoutRunner(tx, row, grant)
@@ -1156,7 +1162,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const stopping = await tx.query<{ id: RunId }>(
         `update runs_runs set stop_sent_at = $4 where id in (
            select id from runs_runs where account_id = $1 and claimed_by = $2 and id = any($3)
-             and (state = 'stopping' or (state = 'failed' and work is not null and lease_hash is null))
+             and (state = 'stopping' or (state in ('failed', 'stopped') and work is not null and lease_hash is null))
              and (stop_sent_at is null or stop_sent_at <= $5) for update skip locked) returning id`,
         [poll.accountId, poll.machineId, poll.running, now, new Date(now.getTime() - STOP_RESEND_MS)],
       )
@@ -1186,6 +1192,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           [poll.accountId, usable, poll.machineId, CLAIM_BATCH, poll.running, builder?.data ? canBuild(builder.data) : false],
         )
         for (const row of queued.rows) {
+          if (await stoppedBySwitch(tx, row)) continue
           const grant = await grantFor(tx, row, poll.machineId)
           if (grant && 'reason' in grant) {
             await endWithoutRunner(tx, row, grant)
@@ -1447,6 +1454,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
 
   async function endWithoutRunner(tx: Tx, row: RunRow, { reason, error }: { reason: string; error: string }) {
     const now = clock.now()
+    if (row.stop_requested_at) {
+      Object.assign(row, { state: 'stopped', lost_while: null, lease_hash: null, lease_expires_at: null, ended_at: now })
+      await dropFreshPrompt(tx, row)
+      return settle(tx, row)
+    }
     const seq = row.last_seq + 1
     await tx.query(
       `with added as (insert into runs_events (run_id, seq, type, data, created_at) values ($1, $2, 'failed', $3, $4)) select pg_notify($5, $1)`,
@@ -1456,6 +1468,15 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     Object.assign(row, { last_seq: seq, lease_hash: null, lost_while: null, queued_reason: null, queued_cause: null, held_since: null })
     await dropFreshPrompt(tx, row)
     await settle(tx, row)
+  }
+
+  async function stoppedBySwitch(tx: Tx, row: RunRow): Promise<boolean> {
+    const off = row.work && (await machines.switchedOff(tx, row.account_id))
+    if (!off) return false
+    Object.assign(row, { state: 'stopped', ended_at: clock.now(), reason: off.reason, error: off.error, lease_hash: null, lease_expires_at: null, held_since: null, queued_reason: null, queued_cause: null })
+    await dropFreshPrompt(tx, row)
+    await settle(tx, row)
+    return true
   }
 
   async function computerChanged(tx: Tx, machine: MachineRef, change: MachineChange) {
@@ -1471,13 +1492,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       if (row.state === 'queued') {
         if (row.work) await endWithoutRunner(tx, row, ended)
       } else if (change === 'revoked' && (row.state !== 'lost' || row.work)) {
-        const stopping = row.state === 'stopping' || row.lost_while === 'stopping'
         const untouched = !row.confirmed_at && row.last_seq === 0 && !row.draft
-        if (stopping) {
-          Object.assign(row, { state: 'stopped', lost_while: null, lease_hash: null, lease_expires_at: null, ended_at: clock.now() })
-          await dropFreshPrompt(tx, row)
-          await settle(tx, row)
-        } else if (untouched && !row.work) await requeue(tx, row)
+        if (untouched && !row.work && !row.stop_requested_at) await requeue(tx, row)
         else await endWithoutRunner(tx, row, ended)
       }
     }
@@ -1576,6 +1592,21 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     )
   }
 
+  async function sweepSwitchedOff(): Promise<number> {
+    const { rows } = await db.query<{ account_id: AccountId }>(`select distinct account_id from runs_runs where state = 'queued' and work is not null`)
+    let count = 0
+    for (const { account_id: accountId } of rows) {
+      count += await db.tx(async tx => {
+        if (!(await machines.switchedOff(tx, accountId))) return 0
+        const queued = await tx.query<RunRow>(`select ${COLUMNS} from runs_runs where account_id = $1 and state = 'queued' and work is not null order by n for update skip locked`, [accountId])
+        let stopped = 0
+        for (const row of queued.rows) if (await stoppedBySwitch(tx, row)) stopped++
+        return stopped
+      })
+    }
+    return count
+  }
+
   async function sweepReasons(): Promise<number> {
     const { rows } = await db.query<{ account_id: AccountId }>(`select distinct account_id from runs_runs where state = 'queued'`)
     let count = 0
@@ -1632,6 +1663,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     sweepLeases,
     sweepCounters,
     sweepReasons,
+    sweepSwitchedOff,
     sweepSaving,
     sweepStreamed,
     repairSessions,

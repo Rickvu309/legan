@@ -11,6 +11,7 @@ import { packDependencies, quickPlan } from './quick.mjs'
 import { heavySlot } from '../app/scripts/heavy-slot.mjs'
 import { DEV_TESTS, TEST_GLOBS, selectTests } from './tests.mjs'
 import { serverTestPath, storyPattern } from './remote/tasks.mjs'
+import { FACTORY } from './factory-lane.mjs'
 import { LANE as JOURNEYS } from './journeys-lane.mjs'
 import { UI_TEST_FILES, noUiTest, uiTestsNamed } from './remote/ui-tests.mjs'
 import { noteShaky } from '../app/scripts/retry-once.mjs'
@@ -22,7 +23,7 @@ const MODES = [
   'quick', 'changed', 'preflight', 'all', 'static', 'ui',
   'stories', 'stories:all', 'stories:pages', 'a11y', 'parity',
   'cli-unit', 'cli:unit', 'cli:stories', 'cli',
-  'server', 'site', 'docs', 'image', 'journeys', 'install', 'windows', 'storybook',
+  'server', 'site', 'docs', 'image', 'journeys', 'factory', 'install', 'windows', 'storybook',
 ]
 const OWN_PACKAGE = { server: 'server', 'server:static': 'server', site: 'site', docs: 'docs-site', image: '.railway', install: 'runner', windows: 'runner' }
 const PARALLEL_LANES = new Set(['static', 'server:static'])
@@ -30,7 +31,7 @@ const LIGHT_LANES = new Set(['comments', 'static', 'cli-unit', 'server:static'])
 const STORYBOOK = ['stories', 'a11y', 'parity']
 
 function usage() {
-  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--only <story id pattern>|<journey>|<ui test name pattern>] [--no-build] [--full] [--install] [--fresh] | server [<server test file>...]`)
+  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--only <story id pattern>|<journey>|<factory group>|<ui test name pattern>] [--no-build] [--full] [--install] [--fresh] | server [<server test file>...]`)
   process.exit(2)
 }
 
@@ -57,7 +58,7 @@ const [k, n] = shard?.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number) ?? []
 if (!MODES.includes(mode)) usage()
 const serverTests = extra.map(serverTestPath)
 if (extra.length && (mode !== 'server' || serverTests.some(path => !path))) usage()
-const onlyFits = mode === 'journeys' ? JOURNEYS.includes(only) : ['stories', 'stories:all', 'a11y', 'parity', 'ui'].includes(mode) && storyPattern(only)
+const onlyFits = mode === 'journeys' ? JOURNEYS.includes(only) : mode === 'factory' ? Object.hasOwn(FACTORY, only ?? '') : ['stories', 'stories:all', 'a11y', 'parity', 'ui'].includes(mode) && storyPattern(only)
 if (only !== undefined && !onlyFits) usage()
 if (mode === 'ui' && only !== undefined && !uiTestsNamed(only).length) {
   console.error(noUiTest(only))
@@ -197,7 +198,7 @@ if (json) {
   }
   const matrix = n => Array.from({ length: Math.max(1, n) }, (_, i) => i + 1)
   console.log(JSON.stringify(planned
-    ? { lanes, stories, shards: Object.fromEntries(Object.entries(shards).map(([lane, n]) => [lane, matrix(n)])), journeys: JOURNEYS, selection: picked ?? null, tests: ciTests }
+    ? { lanes, stories, shards: Object.fromEntries(Object.entries(shards).map(([lane, n]) => [lane, matrix(n)])), journeys: JOURNEYS, factory: Object.keys(FACTORY), selection: picked ?? null, tests: ciTests }
     : { lanes, stories }))
   process.exit(0)
 }
@@ -225,6 +226,7 @@ if (preflight) {
     lanes.includes('docs') && 'docs',
     lanes.includes('image') && 'image',
     lanes.includes('journeys') && 'journeys',
+    lanes.includes('factory') && 'factory',
     lanes.includes('install') && 'install',
     lanes.includes('windows') && 'windows',
   ].filter(Boolean)
@@ -235,12 +237,12 @@ if (preflight) {
   const runs = new Set([...lanes, build && 'storybook', (mode === 'changed' || mode === 'all') && 'comments'])
   order = [
     'comments', 'static', 'ui', 'cli-unit', 'cli', 'server', 'site', 'docs',
-    'image', 'journeys', 'install', 'windows', 'storybook', 'stories', 'a11y', 'parity',
+    'image', 'journeys', 'factory', 'install', 'windows', 'storybook', 'stories', 'a11y', 'parity',
   ].filter(name => runs.has(name))
 }
 
 const sharded = `${only ? ` --only ${only}` : ''}${shard ? ` ${shard}` : ''}`
-const label = lane => lane === 'stories' ? `stories:${stories}${sharded}` : STORYBOOK.includes(lane) || lane === 'journeys' || (lane === 'ui' && only) ? lane + sharded : lane
+const label = lane => lane === 'stories' ? `stories:${stories}${sharded}` : STORYBOOK.includes(lane) || lane === 'journeys' || lane === 'factory' || (lane === 'ui' && only) ? lane + sharded : lane
 if (header) console.log(header)
 if (reason) console.log(`Runs everything: ${reason}`)
 if (picked && lanes.some(l => STORYBOOK.includes(l))) console.log(describe(picked))
@@ -260,7 +262,7 @@ const hasRunner = existsSync(join(root, 'runner/package.json'))
 const hasDocker = spawnSync('docker', ['version'], { stdio: 'ignore' }).status === 0
 ensureInstalled([
   order.some(name => !OWN_PACKAGE[name] || name === 'site' || name === 'docs') && 'app',
-  (order.includes('server') || order.includes('server:static') || order.includes('site') || order.includes('journeys')) && 'server',
+  (order.includes('server') || order.includes('server:static') || order.includes('site') || order.includes('journeys') || order.includes('factory')) && 'server',
   order.includes('server') && existsSync(join(root, 'runner/bun.lock')) && 'runner',
   order.includes('site') && existsSync(join(root, 'site/bun.lock')) && 'site',
   order.includes('docs') && existsSync(join(root, 'docs-site/bun.lock')) && 'docs-site',
@@ -331,6 +333,7 @@ const STEPS = {
     atRoot('image:check', 'node ci/image.mjs'),
   ],
   journeys: [atRoot('journeys', `node ci/journeys.mjs${only ? ' "$LEGAN_ONLY"' : ''}`)],
+  factory: [atRoot('factory', `node ci/factory.mjs${only ? ' "$LEGAN_ONLY"' : ''}`)],
   install: [atRoot('install:check', 'node runner/install/check.mjs')],
   windows: [
     atRoot('runner:test', 'bun --cwd runner run test'),
@@ -522,6 +525,7 @@ const skipped = LANES.flatMap(l => {
   if (!lanes.includes(l)) return [l === 'stories' ? 'stories:all' : l]
   if (l === 'a11y' || l === 'parity') return shard ? [`${l} other shards`] : []
   if (l === 'journeys') return only ? ['other journeys'] : []
+  if (l === 'factory') return only ? ['other factory groups'] : []
   if (l !== 'stories') return []
   if (stories === 'affected') return ['stories no changed file reaches']
   return stories === 'pages' ? ['stories:all'] : shard ? ['stories:all other shards'] : []

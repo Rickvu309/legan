@@ -97,7 +97,8 @@ export const FollowUpSourcesWork = followStory('Follow-up sources, Work thread',
   await addBoth(pill)
   await userEvent.type(box, ASK + '{Enter}')
   await sentWithBoth()
-  await waitFor(() => expect(c.queryByText('Send dates.csv')).toBeNull())
+  await waitFor(() => expect(c.queryByRole('group', { name: /files/ })).toBeNull())
+  await waitFor(() => expect(c.getByText('Send dates.csv', { selector: '.as-bubble *' })).toBeVisible())
 }, () => { followSession()(); return '/workbench/' + ID })
 
 export const FollowUpSourcesPanel = followStory('Follow-up sources, agent panel', '/workbench', async () => {

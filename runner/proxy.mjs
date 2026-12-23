@@ -7,6 +7,7 @@ import { proxySwitch } from './proxy-switch.mjs'
 import { packTree, patchInto } from './proxy-tree.mjs'
 import { LIMITS, PROTOCOL, PROXY_VERSION, ProxyFailure, TIMES, createWire, cut, readJson, told } from './proxy-wire.mjs'
 import { onTailnet, splitAddress, tailnetOf, tailscaleAddress } from './tailscale.mjs'
+import { ANYWHERE, leganHere } from './command.mjs'
 
 export { createProxyHost } from './proxy-host.mjs'
 
@@ -140,7 +141,7 @@ function connect({ at, own, proof, computer, grant, signal, connectMs }) {
     req.on('error', done(error => {
       if (signal?.aborted) no(signal.reason)
       else if (error instanceof ProxyFailure) no(error)
-      else if (error.code === 'ECONNREFUSED') no(new ProxyFailure('proxy_unreachable', `Legan isn’t running on ${computer}, or its proxy has just been turned off. Run legan start there, check it with legan proxy status, then run it again.`))
+      else if (error.code === 'ECONNREFUSED') no(new ProxyFailure('proxy_unreachable', `Legan isn’t running on ${computer}, or its proxy has just been turned off. Run ${ANYWHERE} start there, check it with ${ANYWHERE} proxy status, then run it again.`))
       else if (error.code === 'ECONNRESET') no(cut(`${computer} closed the connection before the run started.`))
       else no(unreachable())
     }))
@@ -169,35 +170,35 @@ export async function proxyCommand(home, [action], print, { address, waitMs = 15
     turned.turn(false)
     for (const end = Date.now() + waitMs; turned.listening() && Date.now() < end;) await sleep(100)
     print(turned.listening()
-      ? 'The proxy takes no new runs, but one that was using an account on this computer is still ending. Check it with: legan proxy status'
+      ? `The proxy takes no new runs, but one that was using an account on this computer is still ending. Check it with: ${leganHere()} proxy status`
       : 'The proxy is off. Your other computers can’t use the accounts on this one, and any run that was using them has ended.')
     return turned.listening() ? 1 : 0
   }
   if (action === 'on') {
     if (!paired) {
-      print('This computer is not connected to Legan yet. Copy a command from Legan (Settings, Computers) and run it, then run legan proxy on.')
+      print(`This computer is not connected to Legan yet. Copy a command from Legan (Settings, Computers) and run it, then run ${leganHere()} proxy on.`)
       return 1
     }
     if (!await address()) {
-      print('The proxy needs Tailscale, and Tailscale isn’t running or signed in on this computer. Start it, then run legan proxy on again. The proxy stays off.')
+      print(`The proxy needs Tailscale, and Tailscale isn’t running or signed in on this computer. Start it, then run ${leganHere()} proxy on again. The proxy stays off.`)
       return 1
     }
     turned.turn(true)
     for (const end = Date.now() + waitMs; !turned.listening() && Date.now() < end;) await sleep(250)
     print(turned.listening()
       ? `The proxy is on at ${turned.listening()}. Only your own computers can use it, and only for a run that Legan allowed. Your sign-ins stay on this computer.`
-      : 'The proxy is turned on. It starts with the runner, which isn’t running now. Start it with: legan start')
+      : `The proxy is turned on. It starts with the runner, which isn’t running now. Start it with: ${leganHere()} start`)
     return 0
   }
   if (action === 'status') {
     const listening = turned.listening()
     if (!turned.on() && listening) print('The proxy is turning off. A run that was using an account on this computer is still ending.')
-    else if (!turned.on()) print('The proxy is off. To let your other computers use the accounts on this one, run: legan proxy on')
+    else if (!turned.on()) print(`The proxy is off. To let your other computers use the accounts on this one, run: ${leganHere()} proxy on`)
     else if (listening) print(`The proxy is on at ${listening}.`)
     else if (!await address()) print('The proxy is turned on, but it is waiting for Tailscale, which isn’t running or signed in on this computer.')
-    else print('The proxy is turned on, but the runner isn’t running. Start it with: legan start')
+    else print(`The proxy is turned on, but the runner isn’t running. Start it with: ${leganHere()} start`)
     return turned.on() && !listening ? 1 : 0
   }
-  print('Usage: legan proxy on|off|status')
+  print(`Usage: ${leganHere()} proxy on|off|status`)
   return 64
 }
