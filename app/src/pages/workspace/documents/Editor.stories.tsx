@@ -246,7 +246,7 @@ function WithControls(props: ComponentProps<typeof Editor>) {
   return (
     <div style={{ width: 'min(640px, 90vw)', padding: 40 }}>
       <Inline onMouseDown={hold}>
-        <Button aria-pressed={controls?.view.marks.includes('b')} onClick={() => controls?.run.mark('b')}>Bold</Button>
+        <Button disabled={!controls} aria-pressed={controls?.view.marks.includes('b')} onClick={() => controls?.run.mark('b')}>Bold</Button>
         <Button aria-pressed={controls?.view.kind === 'h2'} onClick={() => controls?.run.turn('h2')}>Heading</Button>
         <Button disabled={!controls?.view.canUndo} onClick={() => controls?.run.undo()}>Undo</Button>
         <Button disabled={!controls?.view.canRedo} onClick={() => controls?.run.redo()}>Redo</Button>
@@ -269,8 +269,9 @@ export const DrivenByABar: Story = {
     range.setEnd(line().firstChild!, 7)
     getSelection()!.removeAllRanges()
     getSelection()!.addRange(range)
+    await waitFor(() => expect(c.getByRole('button', { name: 'Bold' })).toBeEnabled())
     await userEvent.click(c.getByRole('button', { name: 'Bold' }))
-    await expect(line().innerHTML).toBe('<b>Clients</b> pay late')
+    await waitFor(() => expect(line().innerHTML, 'the bar makes the selected word bold').toBe('<b>Clients</b> pay late'))
     await waitFor(() => expect(c.getByRole('button', { name: 'Bold' })).toHaveAttribute('aria-pressed', 'true'))
     await userEvent.click(c.getByRole('button', { name: 'Heading' }))
     await expect(shape()).toEqual([['h', 'Clients pay late']])
@@ -280,6 +281,6 @@ export const DrivenByABar: Story = {
     await expect(line().innerHTML).toBe('Clients pay late')
     await expect(c.getByRole('button', { name: 'Undo' })).toBeDisabled()
     await userEvent.click(c.getByRole('button', { name: 'Redo' }))
-    await expect(line().innerHTML).toBe('<b>Clients</b> pay late')
+    await expect(line().innerHTML, 'redo brings the bold word back').toBe('<b>Clients</b> pay late')
   },
 }

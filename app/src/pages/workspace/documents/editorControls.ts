@@ -37,14 +37,20 @@ export const textKind = (kind: TextKind): { type: BlockType; level?: number } =>
 export function useReportedControls(report: ((controls: EditorControls | null) => void) | undefined, source: Source, changed: unknown): void {
   const latest = useRef(source)
   const told = useRef('')
-  const [run] = useState((): Commands => ({
-    mark: key => latest.current.mark(key),
-    turn: kind => latest.current.turn(kind),
-    link: () => latest.current.link(),
-    table: () => latest.current.table(),
-    undo: () => latest.current.undo(),
-    redo: () => latest.current.redo(),
-  }))
+  const [run] = useState((): Commands => {
+    const now = () => {
+      latest.current.picked()
+      return latest.current
+    }
+    return {
+      mark: key => now().mark(key),
+      turn: kind => now().turn(kind),
+      link: () => now().link(),
+      table: () => now().table(),
+      undo: () => now().undo(),
+      redo: () => now().redo(),
+    }
+  })
   useLayoutEffect(() => { latest.current = source })
   useEffect(() => {
     if (!report) return undefined
