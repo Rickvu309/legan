@@ -5,7 +5,7 @@ import type { DocumentBody, Result, Slide } from './model.ts'
 import type { DocxTemplate } from './docxLayout.ts'
 
 export type ConvertJob =
-  | { op: 'readReport'; text: string; previous: DocumentBody; by: string }
+  | { op: 'readReport'; text: string; previous: DocumentBody; by: string | null }
   | { op: 'writeReport'; body: DocumentBody }
   | { op: 'docx'; title: string; project?: string | null; body: DocumentBody; template: DocxTemplate | null; at: string }
   | { op: 'pptx'; title: string; slides: Slide[]; at: string }
@@ -133,7 +133,7 @@ async function convert(job: ConvertJob): Promise<ConvertReply> {
   return reply
 }
 
-export async function readReport(text: string, previous: DocumentBody, by: string): Promise<Result<DocumentBody>> {
+export async function readReport(text: string, previous: DocumentBody, by: string | null): Promise<Result<DocumentBody>> {
   const reply = await convert({ op: 'readReport', text, previous, by })
   if (reply.op !== 'readReport') throw new ConvertError('unexpected_reply')
   return reply.result

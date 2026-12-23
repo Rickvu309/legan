@@ -5,6 +5,7 @@ import { identity } from '../identity/index.ts'
 import { machines } from '../machines/index.ts'
 import { runs } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
+import { createAgentLane } from './agent.ts'
 import { createAttemptReader, createAttempts } from './attempts.ts'
 import { createBlueprints } from './blueprints.ts'
 import type { Factory, Lane } from './context.ts'
@@ -14,6 +15,7 @@ import { createRequirements } from './requirements.ts'
 import { createReviews } from './reviews.ts'
 import { createRevisions } from './revisions.ts'
 import { createStore } from './store.ts'
+import { createSuggestionLane } from './suggestions.ts'
 import { createSwitch, factoryOn } from './switch.ts'
 import { createOrders, createWorkOrders } from './workOrders.ts'
 
@@ -57,7 +59,7 @@ export const factory: Module<FactoryHandle> = {
     }
     context.machines.workSwitch(createSwitch(records))
     context.runs.workGrants(context.machines.grants)
-    const lanes = [createRequirements, createBlueprints, createWorkOrders, createRecords, createAttempts, createReviews, createDeliveries].map((create): Lane => create(context))
+    const lanes = [createRequirements, createBlueprints, createWorkOrders, createRecords, createAttempts, createReviews, createDeliveries, createSuggestionLane, createAgentLane].map((create): Lane => create(context))
     context.runs.onWorkChange(async (accountId, run) => {
       for (const lane of lanes) await lane.changed?.(accountId, run)
     })

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RunId } from '../../platform/index.ts'
-import { setPollHold, type RunnerCommand } from '../machines/index.ts'
+import { LATEST_RUNNER_VERSION, setPollHold, type RunnerCommand } from '../machines/index.ts'
 import type { StartInput } from './index.ts'
+import { closesRuns } from './store.ts'
 import { CLAUDE, newAccount, setup } from './testing/setup.ts'
 
 const HOLD_MS = 12_000
@@ -142,4 +143,9 @@ test('two computers of one account wake for each other’s runs and take only th
   const theirs = await s.start({ machineId: desk.machineId })
   assert.deepEqual((await s.poll([CLAUDE], [], desk.token)).map(run => run.id), [theirs.id])
   assert.deepEqual(await again, [])
+})
+
+test('the runner this server gives out can close a Factory run, so none waits for a version that doesn’t exist', () => {
+  assert.ok(closesRuns(LATEST_RUNNER_VERSION))
+  for (const version of [null, '0.2.27', '0.1.99', 'x']) assert.equal(closesRuns(version), false)
 })
