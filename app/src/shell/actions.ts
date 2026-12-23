@@ -77,6 +77,15 @@ type FactoryAgent = {
   Suggestions: ComponentType<{ session: string }>
 }
 
+export type ComputersAt = {
+  list: string
+  one: (id: string) => string
+  sub?: { list: string; one: string }
+  add?: 'primary' | 'secondary'
+  may?: readonly { label: string; description: string; allowed: boolean }[]
+  show?: string | undefined
+}
+
 type Actions = {
   projectFiles: ProjectFiles | null
   factoryAgent: FactoryAgent | null
@@ -101,6 +110,7 @@ type Actions = {
   makeDeckFrom: ((doc: Doc, work: unknown) => unknown) | null
   askLegan: ((prompt?: string, context?: AgentContext) => unknown) | null
   addComputer: (() => void) | null
+  Computers: ComponentType<{ at: ComputersAt; id: string | null }> | null
   FeedingChannels: ComponentType<{ teamId: string; children: (channels: unknown) => ReactNode }> | null
   ModelChip: ComponentType<Record<string, unknown>> | null
   modelChoice: ((computer: ThisComputer | undefined, listed: Computer[] | undefined, pick: unknown) => unknown) | null
@@ -137,6 +147,7 @@ export const actions: Actions = {
   makeDeckFrom: null,
   askLegan: null,
   addComputer: null,
+  Computers: null,
   FeedingChannels: null,
   ModelChip: null,
   modelChoice: null,

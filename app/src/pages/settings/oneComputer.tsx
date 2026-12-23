@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { use, useEffect, useRef, useState } from 'react'
 import type { ComponentType, ReactNode } from 'react'
 import type { AgentId, Computer, MachineRepository } from '../../../../shared/index.ts'
 import { useStore } from '../../lib/store.ts'
@@ -14,14 +14,13 @@ import { useDates } from './channels.ts'
 import { DetailSection, State, readiness, type DetailProps } from './computerList.tsx'
 import { installedView } from './accountStates.ts'
 import { ComputerAccounts } from './accounts.tsx'
-import { COMPUTERS_PATH, checkWords, givenName, isWindows, problemOf, problemWords, problemsFirst, repositoryName } from './computerFacts.ts'
+import { ComputersPlace, checkWords, givenName, isWindows, problemOf, problemWords, problemsFirst, repositoryName } from './computerFacts.ts'
 import { Readable } from './readable.tsx'
 import { failureOf } from './remoteChannels.ts'
 
 const NONE: Computer[] = []
 const SHOWN_REPOS = 10
 const SANDBOX_HELP = 'https://code.claude.com/docs/en/sandbox-troubleshooting'
-const crumbs = { to: COMPUTERS_PATH, label: 'Computers' }
 
 type Wanted = { paused: boolean; saved: boolean }
 
@@ -59,7 +58,7 @@ function Use({ computer }: { computer: Computer }) {
   return (
     <SettingsSection className="s-section" aria-label="New work">
       <SettingsCard flush>
-        <SettingsRow label="Take new work" description={paused ? 'Paused. Running work finishes. Nothing new starts here.' : online ? 'Work you start can run here.' : 'Work you start can run here once it’s online.'}>
+        <SettingsRow data-part="take" label="Take new work" description={paused ? 'Paused. Running work finishes. Nothing new starts here.' : online ? 'Work you start can run here.' : 'Work you start can run here once it’s online.'}>
           <Toggle size="lg" checked={!paused} label="Take new work" onChange={on => setPaused(!on)} />
         </SettingsRow>
         {list.length > 1 && (
@@ -68,7 +67,7 @@ function Use({ computer }: { computer: Computer }) {
           </SettingsRow>
         )}
         {computer.updateAvailable && (
-          <SettingsRow label="Update available"
+          <SettingsRow data-part="update" label="Update available"
             description={`${computer.runnerVersion ? `This computer has runner ${computer.runnerVersion}. ` : ''}It updates by itself when it’s online and not working. To update now, run the command from Add computer on it.`} />
         )}
       </SettingsCard>
@@ -125,7 +124,7 @@ function Commands({ computer }: { computer: Computer }) {
   const icon = <Icon name="shield" size={DETAIL_ICON} />
   if (computer.commands === false) return (
     <>
-      <SettingsRow className="pc-detail" icon={icon} label="Run commands"
+      <SettingsRow className="pc-detail" data-part="commands" icon={icon} label="Run commands"
         description="This computer can edit files but can’t run commands. Checks are reported as not run, and Codex can’t build here.">
         <State tone={online ? 'pending' : 'neutral'}>Can’t run commands</State>
       </SettingsRow>
@@ -133,12 +132,12 @@ function Commands({ computer }: { computer: Computer }) {
     </>
   )
   if (computer.commands === null || computer.commands === undefined) return (
-    <SettingsRow className="pc-detail" icon={icon} label="Run commands" description="Legan checks this when it starts on that computer.">
+    <SettingsRow className="pc-detail" data-part="commands" icon={icon} label="Run commands" description="Legan checks this when it starts on that computer.">
       <State tone="neutral">Not known yet</State>
     </SettingsRow>
   )
   return (
-    <SettingsRow className="pc-detail" icon={icon} label="Run commands" description="Agents and checks run commands in a safety sandbox.">
+    <SettingsRow className="pc-detail" data-part="commands" icon={icon} label="Run commands" description="Agents and checks run commands in a safety sandbox.">
       <State tone={online ? 'review' : 'neutral'}>{online ? 'Ready' : 'Was ready'}</State>
     </SettingsRow>
   )
@@ -163,7 +162,7 @@ function Terminal({ children, code }: { children: ReactNode; code: string }) {
 function RepositoryRow({ repo }: { repo: MachineRepository }) {
   const given = givenName(repo)
   return (
-    <SettingsRow className="pc-detail" icon={<Icon name="folder" size={DETAIL_ICON} />} label={repositoryName(repo)}
+    <SettingsRow className="pc-detail" data-part={`repository:${repo.key}`} icon={<Icon name="folder" size={DETAIL_ICON} />} label={repositoryName(repo)}
       description={<>
         {given && <>Named “{given}”. </>}
         {repo.problem
@@ -175,14 +174,15 @@ function RepositoryRow({ repo }: { repo: MachineRepository }) {
 }
 
 function Repositories({ computer }: DetailProps) {
-  const [all, setAll] = useState(false)
+  const { show } = use(ComputersPlace)
   const repos = problemsFirst(computer.repos ?? [])
+  const [all, setAll] = useState(() => repos.findIndex(repo => `repository:${repo.key}` === show) >= SHOWN_REPOS)
   const hidden = repos.length - SHOWN_REPOS
   return (
     <DetailSection computer={computer} title="Repositories" description="Work orders build only in repositories you added on this computer. Legan can’t add one from here.">
       <SettingsCard flush>
         {isWindows(computer) ? <SettingsRow label="Building isn’t available on Windows yet" description="This computer still writes documents. Use a Mac or a Linux computer for work orders." />
-          : !computer.repos ? <SettingsRow label="Update Legan on this computer" description="Legan on that computer needs an update before it can build. Run the command from Add computer on it to update now." />
+          : !computer.repos ? <SettingsRow data-part="update" label="Update Legan on this computer" description="Legan on that computer needs an update before it can build. Run the command from Add computer on it to update now." />
             : <>
               {(all ? repos : repos.slice(0, SHOWN_REPOS)).map(repo => <RepositoryRow key={repo.key} repo={repo} />)}
               {hidden > 0 && <SettingsRow compact className="pc-more" aria-expanded={all} label={all ? 'Show fewer repositories' : `Show ${hidden} more ${hidden === 1 ? 'repository' : 'repositories'}`} onClick={() => setAll(!all)} />}
@@ -229,7 +229,7 @@ const Unreadable = () => (
   </SettingsSection>
 )
 
-function removeComputer(computer: Computer, builds: boolean, leaving: (going: boolean) => void): void {
+function removeComputer(computer: Computer, builds: boolean, list: string, leaving: (going: boolean) => void): void {
   confirmDialog({
     title: `Remove “${computer.name}”?`, danger: true, confirm: 'Remove computer',
     body: builds
@@ -246,7 +246,7 @@ function removeComputer(computer: Computer, builds: boolean, leaving: (going: bo
           throw new Error(`Couldn’t remove this computer. ${failureOf(error)!.message}`, { cause: error })
         }
       }
-      navigate(COMPUTERS_PATH, { replace: true })
+      navigate(list, { replace: true })
       toast(`“${computer.name}” removed`)
     },
   })
@@ -267,28 +267,30 @@ function Freshness({ computer }: { computer: Computer }) {
 export function ComputerPage({ id, builds }: { id: string; builds: boolean }) {
   const computer = useStore(s => s.computers?.find(c => c.id === id))
   const name = computer?.name
+  const { list, sub } = use(ComputersPlace)
+  const crumbs = { to: list, label: 'Computers' }
   const known = useRef<string | null>(null)
   const leaving = useRef(false)
   useEffect(() => {
     if (name !== undefined) { known.current = name; return }
     if (known.current === null || leaving.current) return
-    navigate(COMPUTERS_PATH, { replace: true })
+    navigate(list, { replace: true })
     toast(`“${known.current}” was removed`)
-  }, [name])
+  }, [name, list])
   if (!computer) return (
     <Page crumbs={crumbs}>
       <EmptyState title="Computer not found" text="It may have been removed from Legan." />
     </Page>
   )
   return (
-    <Page title={computer.name} crumbs={crumbs} sub={<Freshness computer={computer} />}>
+    <Page title={computer.name} crumbs={crumbs} sub={<>{sub && `${sub.one} `}<Freshness computer={computer} /></>}>
       <Use computer={computer} />
       {computer.lastSeenAt ? <Readable computer={computer} instead={<Unreadable />}><CanRun computer={computer} builds={builds} /></Readable> : <NothingYet />}
       {computer.lastSeenAt && builds && BUILD_SECTIONS.map((Section, i) => <Readable key={i} computer={computer} instead={<Unreadable />}><Section computer={computer} /></Readable>)}
       <SettingsSection className="s-section" aria-label="Remove computer">
         <SettingsCard flush>
           <SettingsRow label="Remove computer" description="Stops its work and signs it out.">
-            <Button kind="danger" onClick={() => removeComputer(computer, builds, going => { leaving.current = going })}>Remove</Button>
+            <Button kind="danger" onClick={() => removeComputer(computer, builds, list, going => { leaving.current = going })}>Remove</Button>
           </SettingsRow>
         </SettingsCard>
       </SettingsSection>

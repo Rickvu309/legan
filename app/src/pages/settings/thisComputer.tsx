@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { use, useState } from 'react'
 import type { ComponentProps } from 'react'
 import type { AgentId, ThisComputer } from '../../../../shared/index.ts'
 import { useStore } from '../../lib/store.ts'
@@ -13,6 +13,7 @@ import {
 } from '../../lib/agent/computer.ts'
 import { AGENT_STATE, agentIssue } from '../../lib/agent/fixes.ts'
 import { recheckLocal, useEngineKind, useLocalComputer } from '../../lib/agent/computerLive.ts'
+import { ComputersPlace } from './computerFacts.ts'
 import './computer.css'
 
 type EngineKind = ReturnType<typeof useEngineKind>
@@ -162,6 +163,14 @@ function Agents({ c }: { c: ThisComputer }) {
 }
 
 export function Permissions({ builds }: { builds: boolean }) {
+  const { may } = use(ComputersPlace)
+  if (may) return (
+    <SettingsSection className="s-section" title="What Legan may do">
+      <SettingsCard flush>
+        {may.map(({ label, description, allowed }) => <SettingsRow key={label} label={label} description={description}><Val strong>{allowed ? 'Allowed' : 'Blocked'}</Val></SettingsRow>)}
+      </SettingsCard>
+    </SettingsSection>
+  )
   return (
     <SettingsSection className="s-section" title="What Legan may do">
       <SettingsCard flush>

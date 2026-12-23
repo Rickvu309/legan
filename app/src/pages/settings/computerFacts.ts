@@ -1,8 +1,12 @@
+import { createContext } from 'react'
+import type { ComputersAt } from '../../shell/actions.ts'
 import type { AgentAccount, Computer, MachineRepository } from '../../../../shared/index.ts'
 import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.ts'
 
 export const COMPUTERS_PATH = '/settings/agents/computer'
 export const computerPath = (id: string): string => `/settings/computer/${encodeURIComponent(id)}`
+
+export const ComputersPlace = createContext<ComputersAt>({ list: COMPUTERS_PATH, one: computerPath })
 
 const AGENT_PROBLEM: Record<string, string> = { signed_out: 'Not signed in', sandbox: 'Can’t start', missing: 'Not installed', outdated: 'Needs an update' }
 
