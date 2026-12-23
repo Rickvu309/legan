@@ -213,7 +213,7 @@ export const BlueprintLeadsToItsWork: Story = {
   name: 'Blueprint, the next step is the work order that needs you',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    await expect(await canvas.findByText(/^\d+ work orders, \d+ needs? you$/)).toBeVisible()
+    await expect(await canvas.findByText(/\d+ work orders, \d+ needs? you\.$/)).toBeVisible()
     await expect(canvas.getByRole('link', { name: /^Open WO-\d+$/ })).toHaveAttribute('href', expect.stringContaining('/work-order/WO-'))
     await userEvent.click(canvas.getByRole('button', { name: 'Blueprint options' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'New work order' }))
