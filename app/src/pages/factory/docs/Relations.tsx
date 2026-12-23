@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react'
 import { EmptyState, PaneSection, PropertyRow, PropertySection, Row } from '../../../design-system/index.ts'
 import { hrefTo } from '../../../lib/router.ts'
+import type { StageGroup } from '../kit/stages.ts'
 import { recordPath, type RecordKind } from '../kit/kinds.ts'
 
-export type Relation = { id: string; kind: RecordKind; key: string; title: string; mark: ReactNode; words: string }
+export type Relation = { id: string; kind: RecordKind; key: string; title: string; mark: ReactNode; words: string; group?: StageGroup }
 
 export type RelationGroup = { label: string; icon: string; rows: Relation[]; beside?: true; content?: ReactNode }
 
