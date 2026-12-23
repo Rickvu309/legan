@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import { appendFileSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { extname, join, resolve, sep } from 'node:path'
@@ -371,7 +372,11 @@ try {
       cleaned++
     }
   }))
-  if (cleaned) console.log(`\nparity: asked the browser ${cleaned} times to clear the pages its tabs had left, after every ${CLEAN_EVERY} stories in a tab. Left to itself it keeps hundreds of them, runs out of memory, and then a story that holds still looks like one that keeps changing.`)
+  if (cleaned) {
+    const line = `parity: asked the browser ${cleaned} times to clear the pages its tabs had left, after every ${CLEAN_EVERY} stories in a tab. Left to itself it keeps hundreds of them, runs out of memory, and then a story that holds still looks like one that keeps changing.`
+    console.log('\n' + line)
+    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n${line}\n`)
+  }
   for (const s of stories.filter(s => SEQUENTIAL.has(s.id))) await checkStory(tabs[0], s)
 } finally {
   await shutdown()
