@@ -276,9 +276,9 @@ export const Search: Story = {
 
 export const Voice: Story = {
   render: () => <main style={{ maxWidth: 640, padding: 'var(--space-6)' }}><CustomerVoice kind="workOrder" id="wor-1" project="invoices" /></main>,
-  beforeEach: async context => {
+  beforeEach: () => {
     reset()
-    return now(context)
+    return now()
   },
   name: 'What customers said, beside a work order',
   play: async ({ canvasElement }) => {
