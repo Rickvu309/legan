@@ -1,4 +1,4 @@
-import type { Blueprint, Feedback, FeedbackTheme, Requirement, TestCase, TestRun, WorkOrder } from '../../../../shared/index.ts'
+import type { Blueprint, FactoryKind, FactorySuggestion, Feedback, FeedbackTheme, Requirement, TestCase, TestRun, WorkOrder } from '../../../../shared/index.ts'
 import { ApiError, api, remote } from '../../lib/remote/index.ts'
 import { getState, insert, patch, uid } from '../../lib/store.ts'
 import { attemptContent, startAttempt } from './attempts/standIn.ts'
@@ -8,6 +8,7 @@ import { freeze, missing, refusal } from './demoStore.ts'
 import type { DraftCollection } from './kit/kinds.ts'
 import { markOf } from './kit/spec.ts'
 import { decideGuidance, decideProposal, reviewAttempt } from './review/standIn.ts'
+import { decideSuggestions } from './suggest/standIn.ts'
 
 type FactoryApi = ReturnType<typeof createCalls>
 
@@ -56,6 +57,29 @@ const CHANGES = {
   cancel: { stage: 'canceled' },
   reopen: { canceledAt: null },
 } satisfies Record<string, Partial<WorkOrder>>
+
+function createSuggested(kind: FactoryKind, { project, record }: FactorySuggestion): { id: string; key: string } {
+  const at = new Date().toISOString()
+  const { title = '', body = [], criteria = [], requirements = [], blueprint, outOfScope = '' } = record ?? {}
+  const base = { project, title, body, createdAt: at, updatedAt: at }
+  const spec = { ...base, section: 'features' as const, revision: null, revisionMark: null }
+  if (kind === 'requirement') {
+    const made = { ...spec, id: uid('rqm'), key: nextKey('REQ', getState().requirements), criteria }
+    insert('requirements', made)
+    return made
+  }
+  if (kind === 'blueprint') {
+    const made = { ...spec, id: uid('bpr'), key: nextKey('BP', getState().blueprints), requirements, approved: null }
+    insert('blueprints', made)
+    return made
+  }
+  const made = {
+    ...base, id: uid('wor'), key: nextKey('WO', getState().workOrders), criteria, outOfScope, ready: false, repository: null, target: null, pins: approvedPins(blueprint),
+    stage: 'draft' as const, attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null,
+  }
+  insert('workOrders', made)
+  return made
+}
 
 const standIns = {
   createBlueprint: ({ requestId, project, title, body, requirements, section, parent, order }) => once(requestId, () => {
@@ -120,6 +144,7 @@ const standIns = {
   attempt: id => once(uid('read'), () => attemptContent(id)),
   reviewAttempt: (id, input) => once(input.requestId, () => reviewAttempt(id, input)),
   decideProposal: (id, decision, { requestId }) => once(requestId, () => decideProposal(id, decision)),
+  decideSuggestions: ({ requestId, decision, items }) => once(requestId, () => decideSuggestions(decision, items, createSuggested)),
   decideGuidance: (id, decision, { requestId }) => once(requestId, () => decideGuidance(id, decision)),
   pullRequestText: id => once(uid('read'), () => pullRequestText(id)),
   deliverAttempt: (id, { requestId }) => once(requestId, () => deliver(id)),

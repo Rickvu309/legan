@@ -1,5 +1,5 @@
 import type {
-  Blueprint, Criterion, CriterionVerdict, Feedback, FeedbackTheme, GuidanceNote, Requirement, SpecProposal, SpecRevisionContent, TestCase, TestRun, WorkAttempt, WorkAttemptContent, WorkDelivery, WorkOrder, WorkReview, WorkTargets,
+  Blueprint, Criterion, CriterionVerdict, DecideAsk, DecideResult, Feedback, FeedbackTheme, GuidanceNote, Requirement, SpecProposal, SpecRevisionContent, TestCase, TestRun, WorkAttempt, WorkAttemptContent, WorkDelivery, WorkOrder, WorkReview, WorkTargets,
 } from '../../../../shared/index.ts'
 import type { api } from '../../lib/remote/index.ts'
 
@@ -41,6 +41,7 @@ export const createCalls = (request: Request) => ({
   createTheme: async (input: WithRequestId) => (await request<{ theme: FeedbackTheme }>('POST', '/factory/themes', { json: kept(input) })).theme,
   reviewAttempt: async (id: string, input: ReviewRequest) => (await request<{ review: WorkReview }>('POST', `/factory/attempts/${at(id)}/review`, { json: kept(input) })).review,
   decideProposal: async (id: string, decision: 'accept' | 'dismiss', input: WithRequestId & { mark?: string }) => (await request<{ proposal: SpecProposal }>('POST', `/factory/proposals/${at(id)}/${decision}`, { json: kept(input) })).proposal,
+  decideSuggestions: async (input: { requestId: string; decision: 'accept' | 'reject'; items: DecideAsk[] }) => (await request<{ results: DecideResult[] }>('POST', '/factory/suggestions/decide', { json: kept(input) })).results,
   decideGuidance: async (id: string, decision: 'keep' | 'dismiss', input: WithRequestId) => (await request<{ note: GuidanceNote }>('POST', `/factory/guidance/${at(id)}/${decision}`, { json: kept(input) })).note,
   startAttempt: async (id: string, input: WithRequestId & { machine: string, account: string, model: string | null }) => (await request<{ attempt: WorkAttempt }>('POST', `/factory/work-orders/${at(id)}/attempts`, { json: kept(input) })).attempt,
   attempt: async (id: string, options?: ReadOptions) => (await request<{ attempt: WorkAttemptContent }>('GET', `/factory/attempts/${at(id)}`, options)).attempt,

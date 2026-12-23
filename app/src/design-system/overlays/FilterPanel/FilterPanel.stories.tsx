@@ -160,10 +160,11 @@ export const SortDirection: Story = {
     await openPanel(canvasElement)
     await drill(/^Sort/)
     const list = inPanel().getByRole('radiogroup', { name: 'Sort' })
+    await waitFor(() => expect(document.getAnimations().filter(a => a.playState === 'running')).toHaveLength(0))
     const before = within(list).getByRole('radio', { name: 'Updated' }).getBoundingClientRect().top
     await userEvent.click(within(list).getByRole('radio', { name: 'Updated' }))
     await userEvent.click(inPanel().getByRole('radio', { name: 'Descending' }))
-    await expect(within(list).getByRole('radio', { name: 'Updated' }).getBoundingClientRect().top).toBe(before)
+    await expect(within(list).getByRole('radio', { name: 'Updated' }).getBoundingClientRect().top).toBeCloseTo(before, 0)
     await userEvent.click(inPanel().getByRole('button', { name: /back to/ }))
     await expect(inPanel().getByRole('button', { name: 'Sort, Updated, descending' })).toHaveFocus()
   },

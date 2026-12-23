@@ -54,6 +54,8 @@ export function placeRows<T>(groups: DataTableGroup<T>[], keyOf: (row: T, index:
     sections.push({ group, headed, top: start, height: top - start, ariaIndex: headIndex, rows })
     for (const row of rows) list.push(row)
   }
+  const last = sections.at(-1)
+  if (last?.headed && last.rows.length) { last.height -= GAP; top -= GAP }
   return { sections, list, at: new Map(list.map((row, index) => [row.key, index])), headed: sections.some(s => s.headed), height: top, ariaCount: ariaIndex - 1 }
 }
 
@@ -91,7 +93,7 @@ export function useRowWindow(scroller: RefObject<HTMLElement | null>, fill: bool
     const box = scroller.current
     if (!box || !fill) return
     const above = top - (headed ? GROUP : 0)
-    const below = top + ROW + HEAD + GAP - box.clientHeight
+    const below = top + ROW + HEAD - box.clientHeight
     if (box.scrollTop > above) box.scrollTop = above
     else if (box.scrollTop < below) box.scrollTop = below
     update()
@@ -124,7 +126,7 @@ export function usePlacedRows<T extends object>(rows: T[], groups: DataTableGrou
   const read = useLatest(rowKey)
   return useMemo(() => {
     const keyOf = (row: T, index: number): DataTableKey => {
-      const by = read.current
+      const by = field ?? read.current
       return typeof by === 'function' ? by(row, index) : (row as Record<string, DataTableKey | undefined>)[by] ?? index
     }
     return placeRows(groups || [{ id: 'all', rows }], keyOf)

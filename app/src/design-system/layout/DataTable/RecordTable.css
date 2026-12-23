@@ -1,4 +1,4 @@
-.rtable { --rt-surface: var(--panel); --rt-lead: var(--space-5); --rt-tint: transparent; position: relative; isolation: isolate; display: flex; flex-direction: column; width: 100%; min-width: 0; font-size: var(--text-sm); }
+.rtable { --rt-surface: var(--panel); --rt-lead: var(--space-5); --rt-tint: transparent; --rt-depth: 0; position: relative; isolation: isolate; display: flex; flex-direction: column; width: 100%; min-width: 0; font-size: var(--text-sm); }
 .rtable.has-gutter { --rt-lead: 43px; }
 .rtable.fill { flex: 1 1 0; height: 100%; min-height: 0; }
 .rt-scroll { container: record-table / inline-size; position: relative; flex: 0 1 auto; min-width: 0; min-height: 0; overflow: auto hidden; overscroll-behavior-x: contain; }
@@ -23,7 +23,7 @@
 [data-focus=key] .rt-options:has(:focus-visible) { opacity: 1; }
 @media (hover: hover) { .rt-head:hover .rt-options { opacity: 1; } }
 @media (hover: none) { .rt-options:not(:focus-within, :has([aria-expanded=true])) { pointer-events: none; } }
-[data-dragging] ~ .rt-options, .rt-head[data-lifted] .rt-options { opacity: 0; }
+.rt-head:is([data-lifted], :has(> [data-dragging])) > .rt-options { opacity: 0; }
 
 .rt-edge { position: absolute; z-index: 2; top: 0; bottom: 0; right: -5px; width: 9px; cursor: col-resize; touch-action: none; }
 .rt-headrow > :nth-last-child(1) .rt-edge { right: 0; }
@@ -33,7 +33,7 @@
 [data-focus=key] .rt-edge:focus-visible::after { left: 3px; top: 0; bottom: 0; width: 3px; border-radius: var(--r-pill); background: var(--accent); opacity: 1; }
 @media (hover: hover) {
   .rt-headrow:hover .rt-edge::after { opacity: 1; }
-  .rt-headrow .rt-edge:hover::after { top: 0; bottom: 0; background: var(--muted); }
+  .rt-headrow .rt-edge:not([data-dragging]):hover::after { top: 0; bottom: 0; background: var(--muted); }
 }
 .rt-head[data-lifted] { z-index: 3; margin-block: 4px; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--shadow-menu); color: var(--heading); cursor: grabbing; }
 .rt-head[data-lifted] .rt-edge { display: none; }
@@ -44,12 +44,13 @@
 .rt-group { position: relative; z-index: 3; height: 38px; background: var(--rt-surface); }
 .fill .rt-group { position: sticky; top: var(--rt-head); }
 .rt-grouphead { position: sticky; left: 0; width: 100cqi; }
+.rt-grouphead .list-disclosure > .ico { color: var(--muted); }
 .rt-row { position: absolute; left: 0; right: 0; height: var(--rt-row); outline: none; }
 .rt-row::before { content: ""; position: absolute; inset: 0 var(--space-2); border-radius: var(--r-item); background: var(--rt-tint); transition: background var(--speed-highlight-out) var(--ease-quad-out); }
 .rt-row:is([data-open], [data-selected], .is-open), .rt-row:has([aria-expanded=true]) { transition-duration: var(--speed-highlight-in); }
 .rt-row.is-open, .rt-row:has([aria-expanded=true]) { --rt-tint: var(--hover-row); }
 .rt-row[data-selected] { --rt-tint: var(--selected); }
-.rt-row[data-open] { --rt-tint: var(--current); }
+.rt-row[data-open] { --rt-tint: var(--hover-control); }
 .rt-row[data-open][data-selected] { --rt-tint: color-mix(in srgb, var(--selected), var(--ink) 9%); }
 @media (hover: hover) {
   .rt-row:hover::before { transition-duration: var(--speed-highlight-in); }
@@ -62,31 +63,33 @@
 
 .rt-cell { position: relative; display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: 0 var(--space-3); color: var(--heading); white-space: nowrap; }
 .rt-cell.right { justify-content: flex-end; font-variant-numeric: tabular-nums; }
-.rt-cell.rt-first { gap: var(--space-3); padding-left: calc(var(--rt-lead) + var(--rt-depth, 0) * var(--space-6)); }
+.rt-cell.rt-first { gap: var(--space-3); padding-left: calc(var(--rt-lead) + var(--rt-depth) * var(--space-6)); }
 .rt-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.rt-first > .rt-text { flex: 0 1 auto; font-weight: var(--weight-medium); }
-.rt-trail { flex: none; margin-left: auto; font-size: var(--text-xs); color: var(--caption); font-variant-numeric: tabular-nums; }
+.rt-first .rt-text { flex: 0 1 auto; font-weight: var(--weight-medium); }
+.rt-trail { flex: none; margin-left: auto; font-size: var(--text-xs); font-feature-settings: var(--features-id); letter-spacing: var(--tracking-id); color: var(--caption); font-variant-numeric: tabular-nums; }
 .rt-pick { position: relative; display: flex; align-items: center; gap: var(--space-2); width: calc(100% + 2 * var(--space-2)); height: 32px; min-width: 0; margin: 0 calc(-1 * var(--space-2)); padding: 0 var(--space-2); overflow: hidden; border-radius: var(--r-md); text-align: left; transition: background var(--speed-highlight-out) var(--ease-quad-out); }
 .rt-pick::before { content: ""; position: absolute; inset: -6px 0; }
+.rtable .rt-row .rt-pick .tag > .ico { color: inherit; }
 .right > .rt-pick { justify-content: flex-end; }
 .rt-pick[aria-expanded=true] { background: var(--hover-control); transition-duration: var(--speed-highlight-in); }
 .rt-pick:active { background: var(--press); }
 [data-focus=key] .rt-pick:focus-visible { outline-offset: -1px; }
-@media (hover: hover) { .rt-pick:hover { background: var(--hover-control); transition-duration: var(--speed-highlight-in); } .rt-pick:active:hover { background: var(--press); } }
+@media (hover: hover) { .rt-pick:not([aria-expanded=true]):hover { background: var(--hover-row); transition-duration: var(--speed-highlight-in); } .rt-pick:not([aria-expanded=true]):active:hover { background: var(--press); } }
 .rt-actions { grid-column: -2 / -1; }
 .rt-cell.rt-actions { justify-content: center; padding: 0 var(--space-3) 0 0; }
-.rt-more { opacity: 0; }
-.rt-row:is(:focus-within, .is-open) .rt-more { opacity: 1; }
-@media (hover: hover) { .rt-row:hover .rt-more { opacity: 1; } }
-@media (hover: none) { .rt-more { opacity: 1; } }
+.rt-cell.rt-actions { opacity: 0; }
+.rt-row:is(:focus-within, .is-open) > .rt-actions { opacity: 1; }
+@media (hover: hover) { .rt-row:hover > .rt-actions { opacity: 1; } }
+@media (hover: none) { .rt-cell.rt-actions { opacity: 1; } }
 
-.rtable .rt-check { position: absolute; left: 19px; top: 50%; margin-top: -7px; opacity: 0; }
-.rt-check::before { content: ""; position: absolute; inset: -15px -10px -15px -19px; }
-.rt-head .rt-check::before { inset-block: -11px; }
-.rtable.selecting .rt-check, .rtable .rt-check[aria-checked=true] { opacity: 1; }
-[data-focus=key] .rtable .rt-row:focus-visible .rt-check, [data-focus=key] .rtable .rt-check:focus-visible { opacity: 1; }
-@media (hover: hover) { .rtable :is(.rt-row, .rt-head):hover .rt-check { opacity: 1; } }
-@media (hover: none) { .rtable .rt-check { opacity: 1; } }
+.rt-check { position: absolute; left: 19px; top: 50%; display: flex; margin-top: -7px; opacity: 0; }
+.rt-check > .checkbox { position: relative; }
+.rt-check > .checkbox::before { content: ""; position: absolute; inset: -15px -10px -15px -19px; }
+.rt-head > .rt-check > .checkbox::before { inset-block: -11px; }
+.selecting .rt-check { opacity: 1; }
+[data-focus=key] .rt-row:focus-visible .rt-check, [data-focus=key] .rt-check:has(:focus-visible) { opacity: 1; }
+@media (hover: hover) { :is(.rt-row, .rt-head):hover > .rt-check, .rt-row:hover .rt-check { opacity: 1; } }
+@media (hover: none) { .rt-check { opacity: 1; } }
 
 .rtable:not([data-loose]) .rt-first { position: sticky; left: 0; z-index: 1; }
 .rtable[data-across]:not([data-loose]) .rt-first { background: var(--rt-surface); }
@@ -100,6 +103,9 @@
 .has-gutter > .rt-footer { padding-left: var(--rt-lead); }
 
 @container record-table (max-width: 480px) {
-  .rt-cell.rt-first { padding-left: calc(var(--rt-lead) + min(var(--rt-depth, 0), 3) * var(--space-3)); }
+  .rt-cell.rt-first { padding-left: calc(var(--rt-lead) + min(var(--rt-depth), 3) * var(--space-3)); padding-right: var(--space-2); }
+  .rt-first .rt-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+  .rt-first > .rt-trail { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .rt-cell.rt-actions { padding: 0; }
 }
 @media (pointer: coarse) { .rt-pick { height: 40px; } }

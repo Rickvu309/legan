@@ -230,22 +230,31 @@ const LIVE: ReadonlySet<RunState> = new Set(['queued', 'running', 'waiting_input
 const actionBody = z.object({ requestId })
 const pinsBody = z.object({ requestId, blueprint: recordId.optional(), revision: z.number().int().min(1), criteria: criteria.optional() })
 
+const approvedPins = ({ id, data: { key, approved } }: Draft<'blueprints'>, at: string): WorkPins => {
+  if (!approved) throw new HttpError(422, 'blueprint_not_approved', `Approve ${key} before you make a work order from it.`)
+  return { blueprint: { id, revision: approved.revision }, requirements: approved.requirements, at }
+}
+
+async function pinsOf({ store, platform }: Pick<Factory, 'store' | 'platform'>, tx: Tx, accountId: AccountId, project: string, id: string): Promise<WorkPins> {
+  const blueprint = await store.read(accountId, 'blueprints', id, tx)
+  if (!blueprint || blueprint.data.project !== project) throw new HttpError(422, 'blueprint_not_found', 'The blueprint is not in this project. Choose another one.')
+  if (blueprint.data.archivedAt) throw new HttpError(422, 'blueprint_archived', `${blueprint.data.key} is archived. Choose another blueprint.`)
+  return approvedPins(blueprint, platform.clock.now().toISOString())
+}
+
+export async function createWorkOrderIn(factory: Pick<Factory, 'store' | 'platform'>, tx: Tx, accountId: AccountId, { blueprint, body: text, outOfScope, criteria: listed, repository: chosen, ...planning }: Omit<z.infer<typeof createBody>, 'requestId'>): Promise<WorkOrder> {
+  const pins = blueprint ? await pinsOf(factory, tx, accountId, planning.project, blueprint) : null
+  const { data } = await factory.store.create(tx, accountId, 'workOrder', {
+    ...planning, body: text ?? [], outOfScope: outOfScope ?? '', criteria: listed ?? [], ready: false,
+    repository: chosen ?? null, target: null, pins, stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null,
+  })
+  return data as WorkOrder
+}
+
 export function createWorkOrders(factory: Factory): Lane {
   const { requireAccount, platform, store } = factory
   const { read, lock, settle } = createFacts(factory)
   const now = () => platform.clock.now().toISOString()
-
-  const approvedPins = ({ id, data: { key, approved } }: Draft<'blueprints'>): WorkPins => {
-    if (!approved) throw new HttpError(422, 'blueprint_not_approved', `Approve ${key} before you make a work order from it.`)
-    return { blueprint: { id, revision: approved.revision }, requirements: approved.requirements, at: now() }
-  }
-
-  const pinsOf = async (tx: Tx, accountId: AccountId, project: string, id: string): Promise<WorkPins> => {
-    const blueprint = await store.read(accountId, 'blueprints', id, tx)
-    if (!blueprint || blueprint.data.project !== project) throw new HttpError(422, 'blueprint_not_found', 'The blueprint is not in this project. Choose another one.')
-    if (blueprint.data.archivedAt) throw new HttpError(422, 'blueprint_archived', `${blueprint.data.key} is archived. Choose another blueprint.`)
-    return approvedPins(blueprint)
-  }
 
   const stopBuild = async (accountId: AccountId, order: WorkOrder): Promise<void> => {
     const attempt = await platform.db.tx(tx => read(tx, accountId, 'workAttempts', order.latestAttempt))
@@ -276,15 +285,8 @@ export function createWorkOrders(factory: Factory): Lane {
     routes(app) {
       app.post('/factory/work-orders', async c => {
         const accountId = await requireAccount(c)
-        const { requestId: request, project, blueprint, title, body, outOfScope, criteria, repository, ...planning } = createBody.parse(await c.req.json())
-        const workOrder = await store.once(accountId, `work-order:${request}`, async tx => {
-          const pins = blueprint ? await pinsOf(tx, accountId, project, blueprint) : null
-          const { data } = await store.create(tx, accountId, 'workOrder', {
-            ...planning, project, title, body: body ?? [], outOfScope: outOfScope ?? '', criteria: criteria ?? [], ready: false,
-            repository: repository ?? null, target: null, pins, stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null,
-          })
-          return data
-        })
+        const { requestId: request, ...input } = createBody.parse(await c.req.json())
+        const workOrder = await store.once(accountId, `work-order:${request}`, tx => createWorkOrderIn(factory, tx, accountId, input))
         return c.json({ workOrder })
       })
 
@@ -298,7 +300,7 @@ export function createWorkOrders(factory: Factory): Lane {
           const source = input.blueprint ?? order.pins?.blueprint.id
           if (!source) throw new HttpError(422, 'pins_required', `${order.key} has no blueprint yet. Pick an approved one first.`)
           if (source !== order.pins?.blueprint.id && order.attempts) throw new HttpError(409, 'work_order_started', `${order.key} was already built from its blueprint. Make a new work order for another one.`)
-          const pins = await pinsOf(tx, accountId, order.project, source)
+          const pins = await pinsOf(factory, tx, accountId, order.project, source)
           if (pins.blueprint.revision !== input.revision) throw new HttpError(409, 'revision_changed', `Revision ${pins.blueprint.revision} was approved meanwhile. Read what changed, then try again.`)
           if (order.pins && source === order.pins.blueprint.id && pins.blueprint.revision === order.pins.blueprint.revision) return order
           return settle(tx, accountId, order, { pins, ...(input.criteria && { criteria: input.criteria }) })

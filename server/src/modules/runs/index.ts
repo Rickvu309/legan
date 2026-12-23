@@ -161,6 +161,7 @@ const startBody = z.object({
   machineId: machineId.nullish(),
   sources: z.array(recordId).max(50).optional(),
   files: z.array(z.object({ fileId })).max(50).optional(),
+  factory: z.object({ record: recordId.nullable() }).nullish(),
 })
 const answerBody = z.object({ requestId, text: z.string().trim().min(1).max(100_000) })
 const rerunBody = z.object({ requestId, agent: agent.optional(), model: model.nullish() })
@@ -207,7 +208,7 @@ export const runs: Module<RunsHandle> = {
     records.policy(RUNS_COLLECTION, { owner: 'runs', serverOwned: true })
     records.policy(SESSIONS_COLLECTION, { owner: 'runs', serverOwnedFields: SESSION_SERVER_FIELDS })
     const wake = createWake(platform.db, platform.log)
-    const rules: { provider: PromptRules | null; tools: ToolsProvider | null; slidesReady: SlidesReady | null; keeper: boolean; grants: WorkGrants | null } = { provider: null, tools: null, slidesReady: null, keeper: false, grants: null }
+    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; slidesReady: SlidesReady | null; keeper: boolean; grants: WorkGrants | null } = { providers: [], tools: [], slidesReady: null, keeper: false, grants: null }
     const store = createStore(platform, records, computers, stored, wake, rules)
     computers.onPoll(poll => store.onPoll(poll))
     computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
@@ -276,6 +277,7 @@ export const runs: Module<RunsHandle> = {
         inputs,
         retry: false,
         previous: null,
+        factory: input.factory ?? null,
       })
     }
 
@@ -300,6 +302,7 @@ export const runs: Module<RunsHandle> = {
         inputs: [],
         retry: false,
         previous: run.id,
+        factory: run.factory,
       })
     }
 
@@ -327,6 +330,7 @@ export const runs: Module<RunsHandle> = {
         inputs: run.inputs,
         retry: run.state !== 'done',
         previous: run.id,
+        factory: run.factory,
       })
     }
 
@@ -392,12 +396,10 @@ export const runs: Module<RunsHandle> = {
       },
       resultsKept: (accountId, runId) => store.kept(accountId, runId),
       promptRules(provider) {
-        if (rules.provider) throw new Error('runs already has a prompt rules provider')
-        rules.provider = provider
+        rules.providers.push(provider)
       },
       tools(provider) {
-        if (rules.tools) throw new Error('runs already has a tools provider')
-        rules.tools = provider
+        rules.tools.push(provider)
       },
       slidesReady(listener) {
         if (rules.slidesReady) throw new Error('runs already has a slides listener')
@@ -431,6 +433,7 @@ export const runs: Module<RunsHandle> = {
             machineId: body.machineId ?? null,
             sources: body.sources ?? [],
             inputs,
+            factory: body.factory ?? null,
           })
           return c.json({ run })
         })

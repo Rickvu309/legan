@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { HttpError, type AccountId, type Tx } from '../../platform/index.ts'
-import type { Block, Blueprint, SpecPin } from '../../../../shared/index.ts'
+import type { Block, Blueprint, BlueprintSection, SpecPin } from '../../../../shared/index.ts'
 import { body, criteria, place, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { markOf } from './revisions.ts'
@@ -25,18 +25,27 @@ const idOf = (param: string): string => {
 
 const samePins = (a: readonly SpecPin[], b: readonly SpecPin[]) => a.length === b.length && a.every((pin, i) => pin.id === b[i]?.id && pin.revision === b[i]?.revision)
 
-export function createBlueprints({ requireAccount, platform, records, store, revisions }: Factory): Lane {
-  const linked = async (tx: Tx, accountId: AccountId, project: string, ids: readonly string[]) => {
-    const found: Draft<'requirements'>[] = []
-    for (const id of ids) {
-      const requirement = await store.read(accountId, 'requirements', id, tx)
-      if (!requirement || requirement.data.project !== project) throw new HttpError(422, 'requirement_not_found', 'One of the linked requirements is not in this project. Remove the link, then try again.')
-      if (requirement.data.archivedAt) throw new HttpError(422, 'requirement_archived', `${requirement.data.key} is archived. Restore it or remove the link, then try again.`)
-      found.push(requirement)
-    }
-    return found
+async function linked({ store }: Pick<Factory, 'store'>, tx: Tx, accountId: AccountId, project: string, ids: readonly string[]) {
+  const found: Draft<'requirements'>[] = []
+  for (const id of ids) {
+    const requirement = await store.read(accountId, 'requirements', id, tx)
+    if (!requirement || requirement.data.project !== project) throw new HttpError(422, 'requirement_not_found', 'One of the linked requirements is not in this project. Remove the link, then try again.')
+    if (requirement.data.archivedAt) throw new HttpError(422, 'requirement_archived', `${requirement.data.key} is archived. Restore it or remove the link, then try again.`)
+    found.push(requirement)
   }
+  return found
+}
 
+type NewBlueprint = { project: string; title: string; body?: Block[] | undefined; requirements?: string[] | undefined; section?: BlueprintSection | undefined; parent?: string | null | undefined; order?: number | undefined }
+
+export async function createBlueprintIn(factory: Pick<Factory, 'store' | 'records'>, tx: Tx, accountId: AccountId, { body: text, requirements = [], section, parent, order, ...input }: NewBlueprint): Promise<Blueprint> {
+  await factory.records.mutate(accountId, ORIGIN, [], { tx })
+  await linked(factory, tx, accountId, input.project, requirements)
+  return (await factory.store.create(tx, accountId, 'blueprint', { ...input, body: text ?? [], requirements, revision: null, revisionMark: null, approved: null, section: section ?? 'features', parent: parent ?? null, ...(order !== undefined && { order }) })).data as Blueprint
+}
+
+export function createBlueprints(factory: Factory): Lane {
+  const { requireAccount, platform, records, store, revisions } = factory
   const holdEdits = (tx: Tx, accountId: AccountId) => records.mutate(accountId, ORIGIN, [], { tx })
 
   const approve = async (tx: Tx, accountId: AccountId, id: string, marks: Readonly<Record<string, string>>): Promise<Blueprint> => {
@@ -48,7 +57,7 @@ export function createBlueprints({ requireAccount, platform, records, store, rev
     const ids = links.safeParse(data.requirements)
     if (!ids.success) throw new HttpError(422, 'invalid_links', `The requirements linked to ${data.key} can’t be read. Link them again, then approve.`)
     if (!ids.data.length) throw new HttpError(422, 'requirement_required', `Link a requirement to ${data.key} first.`)
-    const requirements = await linked(tx, accountId, data.project, ids.data)
+    const requirements = await linked(factory, tx, accountId, data.project, ids.data)
     const text = body.safeParse(data.body ?? [])
     if (text.success && !text.data.some(written)) throw new HttpError(422, 'body_required', `Write how ${data.key} will be built first.`)
     const pins: SpecPin[] = []
@@ -69,15 +78,9 @@ export function createBlueprints({ requireAccount, platform, records, store, rev
       app.post('/factory/blueprints', async c => {
         const accountId = await requireAccount(c)
         const input = createBody.parse(await c.req.json())
-        const blueprint = await store.once(accountId, `blueprint:${input.requestId}`, async tx => {
-          const requirements = input.requirements ?? []
-          await holdEdits(tx, accountId)
-          await linked(tx, accountId, input.project, requirements)
-          const { data } = await store.create(tx, accountId, 'blueprint', {
-            project: input.project, title: input.title, body: input.body ?? [], requirements, revision: null, revisionMark: null, approved: null,
-            section: input.section ?? 'features', parent: input.parent ?? null, ...(input.order !== undefined && { order: input.order }),
-          })
-          return data
+        const blueprint = await store.once(accountId, `blueprint:${input.requestId}`, tx => {
+          const { requestId: _request, ...fields } = input
+          return createBlueprintIn(factory, tx, accountId, fields)
         })
         return c.json({ blueprint })
       })
