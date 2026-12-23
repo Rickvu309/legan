@@ -48,11 +48,11 @@
 .fac-following-next { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); color: var(--muted); }
 .fac-following-next > div { flex: 1 1 220px; min-width: 0; text-wrap: pretty; }
 
-:root[data-look="factory"] .ap.ap-page { position: static; z-index: auto; flex: 1; width: 100%; min-width: 0; height: 100%; border: 0; }
+.ap.ap-page { position: static; z-index: auto; flex: 1; width: 100%; min-width: 0; height: 100%; border: 0; }
 .ap-page > .ap-head { padding-inline: var(--panel-title-inset) var(--panel-gutter); }
 .ap-page > :is(.ap-body, .ap-foot) { padding-inline: max(var(--space-4), (100% - 720px) / 2); }
 .ap-page > .ap-body { scrollbar-gutter: stable both-edges; }
 
 .ap-ask { flex: none; margin-top: clamp(var(--space-6), 13vh, 128px); padding: 0 var(--space-4) var(--space-5); font: var(--type-title); font-variation-settings: var(--optical-title); letter-spacing: var(--tracking-title); color: var(--heading); text-align: center; }
-.ap-page[data-new] > .ap-foot { padding-bottom: var(--space-3); }
+@media (width >= 768px) { .ap-page[data-new] > .ap-foot { padding-bottom: var(--space-3); } }
 .ap-page[data-new] > .ap-body { flex: 1; justify-content: flex-start; padding-top: 0; }
