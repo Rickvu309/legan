@@ -367,9 +367,8 @@ export const ManyItems: Story = {
   })) }] },
   loaders: [() => start('story-tree-many')],
   play: async ({ canvasElement }) => {
-    const tree = within(canvasElement).getByRole('tree')
     const seen = (row: Element) => { const r = row.getBoundingClientRect(), s = row.closest('.side')!.getBoundingClientRect(); return r.top >= s.top && r.bottom <= s.bottom }
-    const row = within(tree).getAllByRole('treeitem').find(each => each.dataset['row'] === 'WO-388')!
+    const row = within(canvasElement).getByText('Work order 388').closest<HTMLElement>('[role=treeitem]')!
     await expect(seen(row)).toBe(true)
     row.focus()
     await userEvent.keyboard('{Home}')
