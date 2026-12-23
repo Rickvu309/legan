@@ -9,6 +9,7 @@
 .nav-item .ico { color: var(--muted); width: 14px !important; }
 .nav-item:is(:hover, [aria-current=page]) .ico { color: var(--heading); }
 .nav-item .count { margin-left: auto; color: var(--muted); font-size: var(--text-sm); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; }
+.nav-item > .keys { margin-inline-start: auto; }
 .side-section { display: flex; align-items: center; gap: var(--space-1-5); height: var(--control-md); padding: 0 var(--space-1); margin: var(--space-4) 0 var(--space-0-5) 5px; font-size: var(--text-xs); color: var(--muted); border-radius: var(--r-item); width: calc(100% - 5px); transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
 .side-section:hover { color: var(--heading); transition-duration: var(--speed-highlight-in); }
 .side-section .ico { color: var(--caption); transition: color var(--speed-highlight-out) var(--ease-quad-out), transform var(--duration-shift) var(--ease-out); }
