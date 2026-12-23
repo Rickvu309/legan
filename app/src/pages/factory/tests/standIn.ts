@@ -1,7 +1,7 @@
 import type { WorkOrder } from '../../../../../shared/index.ts'
 import { getState, patch } from '../../../lib/store.ts'
 import { missing, refusal } from '../demoStore.ts'
-import { blueprintsFor, fixOf } from '../fix.ts'
+import { blueprintsFor, fixOf, unmergedFor } from '../fix.ts'
 
 type Asked = { repository?: string | null; workOrder?: string }
 
@@ -14,8 +14,9 @@ export function fixTestResult(id: string, { repository, workOrder }: Asked, make
   if (result.status !== 'failed') throw refusal(422, 'result_not_failed', 'Only a failed result needs a fix.')
   const criteria = state.requirements?.find(one => one.id === testCase.requirement)?.criteria ?? []
   const [blueprint, another] = testCase.requirement ? blueprintsFor(testCase.requirement, state.blueprints ?? []) : []
+  const blockedBy = testCase.requirement ? unmergedFor(testCase.requirement, state.workOrders ?? [], state.workDeliveries ?? []) : []
   const linked = state.workOrders?.find(one => one.id === (result.workOrder ?? workOrder)) ?? make({
-    ...fixOf({ result, testCase, run, criteria }), type: 'fix', project: result.project, outOfScope: '', ready: false, repository: repository ?? null, target: null,
+    ...fixOf({ result, testCase, run, criteria }), type: 'fix', blockedBy, project: result.project, outOfScope: '', ready: false, repository: repository ?? null, target: null,
     stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null,
   }, another ? null : blueprint?.id ?? null)
   patch('testResults', id, { workOrder: linked.id })

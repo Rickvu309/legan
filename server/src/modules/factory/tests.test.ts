@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { TestCase, TestResult, TestRun, WorkOrder } from '../../../../shared/index.ts'
+import type { PullRequest, TestCase, TestResult, TestRun, WorkAttempt, WorkDelivery, WorkOrder, WorkReview } from '../../../../shared/index.ts'
 import { setup } from './testing/bench.ts'
+import { setupOrders } from './testing/orders.ts'
 
 const STEPS = [{ id: 's1', action: 'Pay the invoice.', expected: 'It shows as paid.' }, { id: 's2', action: 'Run the job.', expected: 'No email goes out.' }]
 
@@ -110,4 +111,75 @@ test('only a failed result gets a fix, an existing work order can be linked inst
   assert.equal(linked.body.testResult.workOrder, made.body.workOrder.id)
   const byHand = await t.sync(an, { mutationId: 'hand', collection: 'testResults', id: 'two', op: 'patch', data: { workOrder: 'other' } })
   assert.equal(byHand?.status, 'refused')
+})
+
+const AT = '2027-01-10T08:00:00.000Z'
+
+async function delivered() {
+  const t = await setupOrders()
+  const an = await t.person('an@example.com')
+  const { requirement, blueprint } = await t.workOrder(an)
+  const repository = 'github.com/kestrel/client-portal'
+  const save = (fact: Parameters<typeof t.orders.record>[2]) => t.inTx(tx => t.orders.record(tx, an.accountId, fact))
+  const deliver = async (n: number, state: PullRequest['state'], of = blueprint.id): Promise<string> => {
+    const { body: { workOrder: { id } } } = await t.call<{ workOrder: WorkOrder }>(an, 'POST', '/factory/work-orders', {
+      requestId: `order-${n}`, project: 'portal', blueprint: of, title: `Part ${n}`, body: [{ id: 'b1', type: 'p', text: 'Build it.' }], criteria: [{ id: 'c1', text: 'It works.' }], repository,
+    })
+    await t.act(an, id, 'ready')
+    const { order, title, outOfScope, criteria, pins } = await t.inTx(tx => t.orders.startAttempt(tx, an.accountId, id))
+    const attempt: WorkAttempt = {
+      id: `att-${n}`, order: order.id, project: order.project, n: 1, run: `run-${n}`, session: `wo-${id}`, state: 'done', title, outOfScope, criteria, pins, repository,
+      target: { machine: 'm1', machineName: 'Studio', account: 'a1', accountLabel: 'Claude', accountMachine: 'm1', accountMachineName: 'Studio', agent: 'claude', model: null },
+      checks: [], feedback: [], builtOn: null, evidence: null, summary: null, error: null, reason: null, review: null, startedAt: AT, endedAt: AT,
+    }
+    const review: WorkReview = { id: `rev-${n}`, order: id, attempt: attempt.id, n: 1, decision: 'accepted', findings: [], note: '', criteria: [], unproved: [], proposal: null, guidance: null, at: AT, by: 'me' }
+    const delivery: WorkDelivery = {
+      id: `del-${n}`, order: id, attempt: attempt.id, n: 1, run: `run-d${n}`, state: 'delivered', repository, branch: `legan/${n}`, head: 'abc', error: null, reason: null, startedAt: AT, endedAt: AT,
+      pullRequest: { url: `https://${repository}/pull/${n}`, number: n, title: '', branch: `legan/${n}`, head: 'abc', state, seenAt: AT },
+    }
+    await save({ attempt })
+    await save({ review })
+    assert.equal((await save({ delivery })).stage, 'delivered')
+    return id
+  }
+  const fix = async (): Promise<WorkOrder> => {
+    const { body: { testCase } } = await t.call<{ testCase: TestCase }>(an, 'POST', '/factory/test-cases', { requestId: 'case', project: 'portal', title: 'It works', requirement: requirement.id })
+    const { body: { testRun } } = await t.call<{ testRun: TestRun }>(an, 'POST', '/factory/test-runs', { requestId: 'run', project: 'portal', title: 'Release 1', cases: [testCase.id] })
+    const tested = { title: testCase.title, preconditions: '', steps: [] }
+    await t.sync(an, { mutationId: 'failed', collection: 'testResults', id: 'failed', op: 'put', data: { id: 'failed', project: 'portal', run: testRun.id, case: testCase.id, status: 'failed', step: null, note: 'It fails.', files: [], tested, recordedAt: AT } })
+    return (await t.call<{ workOrder: WorkOrder }>(an, 'POST', '/factory/test-results/failed/fix', { requestId: 'fix', repository })).body.workOrder
+  }
+  return { t, an, deliver, fix }
+}
+
+test('a fix waits for the delivered work it fixes while that pull request is open, and can still be marked ready', async () => {
+  const { t, an, deliver, fix } = await delivered()
+  const open = await deliver(57, 'open')
+  const made = await fix()
+  assert.deepEqual(made.blockedBy, [open])
+  assert.equal((await t.act(an, made.id, 'ready')).body.workOrder.stage, 'ready')
+})
+
+test('a fix waits for every open pull request of its requirement, and for none that is merged or closed or that builds something else', async () => {
+  const { t, an, deliver, fix } = await delivered()
+  const first = await deliver(57, 'open')
+  await deliver(58, 'merged')
+  await deliver(59, 'closed')
+  const second = await deliver(60, 'open')
+  const other = await t.requirement(an, { requestId: 'other', title: 'Something else' })
+  const elsewhere = await t.blueprint(an, [other.id], { requestId: 'other-blueprint', title: 'Another job' })
+  await t.approve(an, elsewhere.id, 'other-approved')
+  await deliver(61, 'open', elsewhere.id)
+  assert.deepEqual((await fix()).blockedBy?.toSorted(), [first, second].toSorted())
+})
+
+test('a fix waits for nothing when the work it fixes is merged', async () => {
+  const { deliver, fix } = await delivered()
+  await deliver(57, 'merged')
+  assert.deepEqual((await fix()).blockedBy, [])
+})
+
+test('a fix waits for nothing when nothing was delivered for its requirement', async () => {
+  const { fix } = await delivered()
+  assert.deepEqual((await fix()).blockedBy, [])
 })
