@@ -24,7 +24,7 @@ export function FactoryFrame({ project, module, current, children }: FrameProps)
   useLayoutEffect(() => { if (isAway) nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus() }, [isAway])
   return (
     <>
-      <Sidebar id="factory" label="Factory" navigation>
+      <Sidebar id="factory" label="Factory" navigation initial={280}>
         <div className="side-head">
           <ProjectSwitcher project={project} module={module} />
           <CreateMenu project={project.id} />
