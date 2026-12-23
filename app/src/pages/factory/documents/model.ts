@@ -74,3 +74,17 @@ export function canNest(project: Holder, { id, parent }: Nesting, documents: rea
   if (parent === null) return belongsTo(project, documents.map(doc => doc.id === id ? { ...doc, parent: '' } : doc))(id)
   return documents.some(doc => doc.id === parent)
 }
+
+export type SavingClient = {
+  onRefused(fn: (change: { collection: string; id: string }) => void): () => void
+  idle(): Promise<void>
+  copy(collection: string, id: string): { data: Record<string, unknown> | null } | null
+}
+
+export async function nestingSaved(client: SavingClient, id: string, parent: string | null): Promise<boolean> {
+  let refused = false
+  const off = client.onRefused(change => { if (change.collection === 'documents' && change.id === id) refused = true })
+  await client.idle()
+  off()
+  return !refused || (client.copy('documents', id)?.data?.['parent'] ?? null) === parent
+}

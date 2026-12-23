@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { endOrder, holdersOf, inTreeOrder, moved, placeInSections, treeOrder, type Branch, type Move, type Placed } from './place.ts'
+import { endOrder, holdersOf, inTreeOrder, moved, patched, placeInSections, placeOf, treeOrder, type Branch, type Move, type Placed } from './place.ts'
 
 const SECTIONS = ['overview', 'features']
 
@@ -108,4 +108,17 @@ test('records follow the tree as a search for each would find them, without the 
   assert.deepEqual(inTreeOrder(sections, records).map(record => record.id), ['r5', 'r1', 'r4', 'r3'])
   const without = records.filter(record => record.id !== 'r1')
   assert.deepEqual(inTreeOrder(sections, without), searched(without))
+})
+
+test('moving a record back to the place it had gives the same tree, with or without orders', () => {
+  for (const order of [true, false]) {
+    const plain = (n: number, more: Partial<Placed> = {}) => one(n, { ...more, ...(!order && { order: undefined }) })
+    const records = [plain(1, { section: 'overview' }), plain(2), plain(3, { parent: 'r2' }), plain(4, { parent: 'r2' }), plain(5)]
+    for (const move of [{ id: 'r3', section: 'overview', parent: 'r1', before: null }, { id: 'r2', section: 'overview', parent: null, before: 'r1' }, { id: 'r4', section: 'features', parent: 'r2', before: 'r3' }, { id: 'r5', section: 'features', parent: 'r4', before: null }]) {
+      const from = placeOf(placeInSections(records, SECTIONS), move.id)!
+      const there = patched(records, moved(records, move))
+      assert.notDeepEqual(shown(there), shown(records))
+      assert.deepEqual(shown(patched(there, moved(there, from))), shown(records))
+    }
+  }
 })

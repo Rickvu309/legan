@@ -7,7 +7,8 @@ import { editRecord } from '../../kit/useEdits.ts'
 import type { DocKind } from '../../kit/spec.ts'
 import { addSpec } from './addSpec.ts'
 import { archiveSpec } from './archiveSpec.ts'
-import { moved, treeOrder, type Branch } from './place.ts'
+import { moveSpec } from './moveSpec.ts'
+import { treeOrder, type Branch } from './place.ts'
 import { COLLECTION, SECTIONS, type Spec } from './sections.ts'
 import { useCounts, type SpecCounts } from './useCounts.ts'
 import { useSpecs } from './useSpecs.ts'
@@ -56,7 +57,7 @@ export function SpecTree({ kind, project, current = null }: SpecTreeProps) {
     <Tree id={`factory.${project}.${kind}`} label={KINDS[kind].plural} sections={drawn} selected={records.find(one => one.key === current)?.id ?? null}
       onAdd={({ section, parent }) => void addSpec({ kind, project, section, parent })}
       onRename={rename} renaming={renaming} onRenamingChange={setRenaming}
-      onMove={move => { for (const { id, fields } of moved(records, move)) editRecord(COLLECTION[kind], id, fields) }}
+      onMove={move => moveSpec(kind, records, move)}
       menu={({ id }) => {
         const record = records.find(one => one.id === id)
         const section = sections.find(one => treeOrder([one]).includes(id))
