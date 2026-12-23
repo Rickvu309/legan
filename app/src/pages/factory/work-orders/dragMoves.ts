@@ -1,7 +1,7 @@
 import { toast } from '../../../design-system/index.ts'
 import type { OrderGroup } from './arrange.ts'
 import { placeBefore } from './arrange.ts'
-import { dropOn, editOrder } from './changes.ts'
+import { dropOn, editOrder, type Places } from './changes.ts'
 import type { OrderRow } from './row.ts'
 
 export type Verdict = { kind: 'home' | 'open'; line: boolean } | { kind: 'refused'; line: false; words: string }
@@ -31,14 +31,9 @@ export function neighborOf(rows: readonly OrderRow[], id: string, by: 1 | -1): s
   return by < 0 ? rows[at - 1]!.id : rows[at + 2]?.id ?? null
 }
 
-function place(rows: readonly OrderRow[], row: OrderRow, before: string | null): void {
-  for (const [id, order] of placeBefore(rows.some(one => one.id === row.id) ? rows : [...rows, row], row.id, before)) editOrder(id, { order })
-}
-
 export type Mover = {
   manual: boolean
   say: (words: string) => void
-  expect: (id: string, group: string) => void
   useManual: () => void
 }
 
@@ -48,29 +43,31 @@ export function reorder(row: OrderRow, { rows, label }: Column, before: string |
     return 'home'
   }
   if (inPlace(rows, row.id, before)) return 'home'
-  place(rows, row, before)
+  for (const [id, order] of placeBefore(rows, row.id, before)) editOrder(id, { order })
   const next = rows.find(one => one.id === before)
   say(next ? `${row.key} is now before ${next.key}` : `${row.key} is now last in ${label}`)
   return 'now'
 }
 
-export function move(row: OrderRow, from: Column, to: Column, before: string | null | undefined, { say, expect }: Mover): Landing {
+function placesOf(row: OrderRow, from: Column, to: Column, before: string | null): Places {
+  const places = placeBefore([...to.rows, row], row.id, before)
+  const next = from.rows[from.rows.findIndex(one => one.id === row.id) + 1]?.id ?? null
+  const back = row.order.order === undefined ? placeBefore(from.rows, row.id, next) : new Map([[row.id, row.order.order]])
+  for (const { id, order } of to.rows) if (places.has(id) && order.order !== undefined) back.set(id, order.order)
+  return { to: places, back }
+}
+
+export function move(row: OrderRow, from: Column, to: Column, before: string | null | undefined, { say }: Mover): Landing {
   const drop = dropOn(row, from, to)
   if (!drop) return 'home'
   if ('refused' in drop) {
     say(drop.refused)
     return 'home'
   }
-  drop.do()
-  if (to.by === 'stage' && to.value === 'Canceled') return 'home'
-  if (ASKS_SERVER.has(to.by)) {
-    say(`Moving ${row.key} to ${to.label}`)
-    expect(row.id, to.id)
-    return 'soon'
-  }
-  if (before !== undefined) place(to.rows, row, before)
-  say(`${row.key} moved to ${to.label}`)
-  return 'now'
+  const asks = ASKS_SERVER.has(to.by)
+  drop.do(asks || before === undefined ? undefined : placesOf(row, from, to, before))
+  if (!asks) return 'now'
+  return to.by === 'stage' && to.value === 'Canceled' ? 'home' : 'soon'
 }
 
 export function step(row: OrderRow, groups: readonly OrderGroup[], from: OrderGroup, by: 1 | -1, mover: Mover): void {

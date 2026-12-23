@@ -13,7 +13,7 @@ import type { MenuItem } from './menus.tsx'
 import type { OrderRow } from './row.ts'
 
 const GAP = 8
-const GUESS = 108
+const GUESS = 102
 const FEW = 24
 const OVER = 500
 const CHUNK = 2

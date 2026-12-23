@@ -104,9 +104,9 @@ export function OrdersTable({ project, rows, arranged, facts, view, set, openId,
     const from = groupOf(row)
     if (!from || view.group === 'none') return []
     return slotsOf(view.group, facts).filter(one => one.id !== from.id).flatMap(slot => {
-      const drop = dropOn(row, from, { by: view.group, value: slot.value })
+      const drop = dropOn(row, from, { by: view.group, value: slot.value, label: slot.label })
       if (!drop) return []
-      return [{ id: slot.id, label: slot.label, onSelect: 'do' in drop ? drop.do : () => { toast(drop.refused, { tone: 'error' }) } }]
+      return [{ id: slot.id, label: slot.label, onSelect: 'do' in drop ? () => drop.do() : () => { toast(drop.refused, { tone: 'error' }) } }]
     })
   }
   const rowActions = (row: OrderRow): MenuItem[] => {

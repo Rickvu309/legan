@@ -1,5 +1,5 @@
 import { memo, type CSSProperties } from 'react'
-import { ActionMenu, Button, ContextMenu, Icon, Tag } from '../../../design-system/index.ts'
+import { ActionMenu, Button, ContextMenu, Icon, Tag, Tooltip } from '../../../design-system/index.ts'
 import { StageMark } from '../kit/marks.tsx'
 import { spanText } from '../phases/phases.ts'
 import type { OrderGroup } from './arrange.ts'
@@ -52,6 +52,7 @@ export const RoadmapRow = memo(function RoadmapRow({ row, group, top, at, of, sp
       )}
       {span && (
         <div className="wor-bar" data-grab="bar" aria-hidden={named || undefined} style={{ ...span, ...tone }} onClick={event => { if (!(event.target as Element).closest('button')) onOpen(row.key) }}>
+          {named && <Tooltip label={`${row.key} ${name}`}><span className="wor-bar-hit" /></Tooltip>}
           <span className={'wor-bar-in' + (row.tone === 'success' ? '' : ' fac-toned')}>
             <StageMark stage={row.stage} latestAttempt={row.state} />
             {named ? <span className="wor-bar-words">{row.short}</span> : <>{opener}<span className="wor-key">{row.key}</span></>}

@@ -11,13 +11,38 @@ import { refusalOf } from './useOrderAction.ts'
 
 export type StageChange = 'ready' | 'draft' | 'cancel' | 'reopen'
 
-export type Drop = { do: () => void } | { refused: string }
+export type Places = { to: ReadonlyMap<string, number>; back: ReadonlyMap<string, number> }
+
+export type Drop = { do: (places?: Places) => void } | { refused: string }
 
 type Editable = Partial<Pick<WorkOrder, 'priority' | 'assignee' | 'phase' | 'labels' | 'type' | 'order'>>
 
 const BUILDING: ReadonlySet<WorkOrder['stage']> = new Set(['queued', 'running', 'needs_input'])
 
 export const editOrder = (id: string, fields: Editable): void => editRecord('workOrders', id, fields)
+
+const MOVED = 'orders-move'
+const LONGEST = 18
+
+const shortly = (name: string): string => name.length <= LONGEST ? name : `${name.slice(0, LONGEST).replace(/[\s:,.–-]+\S*$/, '')}…`
+
+const movedTo = ({ key }: Pick<OrderRow, 'key'>, label: string): string => `${key} moved to ${shortly(label)}`
+
+const EMPTY = { priority: 'none', assignee: null, phase: null, labels: [], type: 'build' } as const
+
+export function moveOrder(row: Pick<OrderRow, 'id' | 'key' | 'order'>, label: string, fields: Omit<Editable, 'order'>, places?: Places): void {
+  const was = Object.fromEntries(Object.keys(fields).map(field => [field, row.order[field as keyof typeof EMPTY] ?? EMPTY[field as keyof typeof EMPTY]]))
+  const put = (orders: ReadonlyMap<string, number> | undefined) => { for (const [id, order] of orders ?? []) editOrder(id, { order }) }
+  editOrder(row.id, fields)
+  put(places?.to)
+  toast(movedTo(row, label), {
+    replaceKey: MOVED, action: 'Undo',
+    onAction: () => {
+      editOrder(row.id, was)
+      put(places?.back)
+    },
+  })
+}
 
 const say = (error: unknown): void => { toast(refusalOf(error), { tone: 'error' }) }
 
@@ -26,13 +51,21 @@ async function send(id: string, change: StageChange): Promise<void> {
   await factoryApi().changeWorkOrder(id, change, { requestId: newRequestId(change) })
 }
 
+const DONE: Record<StageChange, (key: string) => string> = {
+  ready: key => `${key} is ready`,
+  draft: key => `${key} is back in draft`,
+  cancel: key => `${key} canceled`,
+  reopen: key => `${key} reopened`,
+}
+
 export function changeStage({ id, key, stage }: Pick<OrderRow, 'id' | 'key' | 'stage'>, change: StageChange): void {
-  if (change !== 'cancel') return void send(id, change).catch(say)
+  const done = () => { toast(DONE[change](key), { replaceKey: MOVED }) }
+  if (change !== 'cancel') return void send(id, change).then(done).catch(say)
   void confirmDialog({
     title: `Cancel ${key}?`,
     body: BUILDING.has(stage) ? 'The build that is running stops. The work order stays in the list with its attempts and reviews.' : 'It stays in the list with its attempts and reviews. You can reopen it later.',
     confirm: 'Cancel work order', cancel: 'Keep it', danger: true,
-    onConfirm: () => send(id, 'cancel').catch(error => { throw new Error(refusalOf(error), { cause: error }) }),
+    onConfirm: () => send(id, 'cancel').then(done).catch(error => { throw new Error(refusalOf(error), { cause: error }) }),
   })
 }
 
@@ -77,27 +110,30 @@ function stageDrop(row: OrderRow, to: string): Drop {
   return stage === 'ready' && !order.attempts ? { do: () => changeStage(row, 'draft') } : { refused: `${key} was already built, so it can’t go back to draft.` }
 }
 
-export function dropOn(row: OrderRow, from: Pick<OrderGroup, 'by' | 'value'>, to: Pick<OrderGroup, 'by' | 'value'>): Drop | null {
+export function dropOn(row: OrderRow, from: Pick<OrderGroup, 'by' | 'value'>, to: Pick<OrderGroup, 'by' | 'value' | 'label'>): Drop | null {
   if (from.value === to.value) return null
-  const { value } = to
+  const { value, label } = to
+  const moving = (fields: Omit<Editable, 'order'>): Drop => ({ do: places => moveOrder(row, label, fields, places) })
   switch (to.by) {
     case 'none': return null
     case 'stage': return stageDrop(row, value ?? '')
-    case 'phase': return { do: () => editOrder(row.id, { phase: value }) }
-    case 'assignee': return { do: () => editOrder(row.id, { assignee: value }) }
-    case 'priority': return { do: () => editOrder(row.id, { priority: (value ?? 'none') as OrderRow['priority'] }) }
-    case 'label': return { do: () => editOrder(row.id, { labels: [...row.labels.filter(id => id !== from.value && id !== value), ...(value ? [value] : [])] }) }
+    case 'phase': return moving({ phase: value })
+    case 'assignee': return moving({ assignee: value })
+    case 'priority': return moving({ priority: (value ?? 'none') as OrderRow['priority'] })
+    case 'label': return moving({ labels: [...row.labels.filter(id => id !== from.value && id !== value), ...(value ? [value] : [])] })
     case 'blueprint': {
       if (!value) return { refused: `${row.key} needs a blueprint, so it can’t be taken off.` }
       if (row.order.attempts) return { refused: `${row.key} was already built from its blueprint. Make a new work order for another one.` }
       const approved = getState().blueprints?.find(one => one.id === value)?.approved
-      return approved ? { do: () => pickBlueprint(row.id, value, approved.revision) } : { refused: 'Approve that blueprint first.' }
+      return approved ? { do: () => void pinBlueprint(row.id, value, approved.revision).then(() => { toast(movedTo(row, label), { replaceKey: MOVED }) }).catch(say) } : { refused: 'Approve that blueprint first.' }
     }
   }
 }
 
+const pinBlueprint = (id: string, blueprint: string, revision: number) => factoryApi().moveWorkOrder(id, { requestId: newRequestId('pins'), blueprint, revision })
+
 export function pickBlueprint(id: string, blueprint: string, revision: number): void {
-  void factoryApi().moveWorkOrder(id, { requestId: newRequestId('pins'), blueprint, revision }).catch(say)
+  void pinBlueprint(id, blueprint, revision).catch(say)
 }
 
 const CANT_REACH = new Set(['starting', 'offline', 'signed-out', 'stopped'])

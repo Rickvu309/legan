@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type RefObject } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type RefObject } from 'react'
 import { useHotkey } from '../../../design-system/index.ts'
 import { useStore } from '../../../lib/store.ts'
 import type { OrderGroup } from './arrange.ts'
@@ -17,28 +17,30 @@ type Options = Pick<OrdersViewProps, 'project' | 'facts' | 'view' | 'set' | 'ope
   walk: 'columns' | 'rows'
   scroll: { x: string; y: string }
   zoneAt?: DragSource['zoneAt']
+  landsAt?: DragSource['landsAt']
+  reveal?: DragSource['reveal']
   closed?: readonly string[]
 }
 
-export function useCards({ root, groups, walk, scroll, zoneAt, closed, project, facts, view, set, openId, onOpen }: Options) {
+export function useCards({ root, groups, walk, scroll, zoneAt, landsAt, reveal, closed, project, facts, view, set, openId, onOpen }: Options) {
   const me = useStore(s => s.session.me)
   const [said, setSaid] = useState('')
   const [active, setActive] = useState<string | null>(null)
   const wanted = useRef(false)
   const had = useRef<string | null>(null)
-  const coming = useRef<{ id: string; group: string } | null>(null)
   const homes = useMemo(() => new Map(groups.flatMap(group => group.rows.map(row => [row.id, { row, group }] as const))), [groups])
   const manual = view.sort === 'manual'
   const mover: Mover = {
     manual,
     say: words => setSaid(now => now === words ? `${words}\u00a0` : words),
-    expect: (id, group) => { coming.current = { id, group } },
     useManual: () => set({ sort: 'manual', direction: 'asc' }),
   }
 
   const source = useRef<DragSource>(null!)
   source.current = {
     ...(zoneAt && { zoneAt }),
+    ...(landsAt && { landsAt }),
+    ...(reveal && { reveal }),
     groupOf: id => homes.get(id)?.group.id ?? null,
     verdicts: id => {
       const at = homes.get(id)
@@ -77,13 +79,6 @@ export function useCards({ root, groups, walk, scroll, zoneAt, closed, project, 
     if (!active) return
     if (wanted.current || (had.current === active && document.activeElement === document.body)) focusOn(active)
   })
-
-  useEffect(() => {
-    const at = coming.current && homes.get(coming.current.id)
-    if (!at || at.group.id !== coming.current!.group) return
-    coming.current = null
-    setSaid(`${at.row.key} is now in ${at.group.label}`)
-  }, [homes])
 
   const lists = groups.map(group => closed?.includes(group.id) ? [] : group.rows)
   const beside = (id: string, by: 1 | -1): string | undefined => {

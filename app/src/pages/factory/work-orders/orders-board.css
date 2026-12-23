@@ -19,14 +19,18 @@
 .btn.wob-plain.wob-lane-add { display: flex; flex: none; align-items: center; gap: var(--space-1-5); min-height: var(--control-md); padding: 0 var(--space-2); border-radius: var(--r-item); font-size: var(--text-sm); --plain-ink: var(--muted); --plain-hover: var(--hover-control); }
 
 .wob-card { display: block; position: relative; flex: none; border-radius: var(--r-item); user-select: none; -webkit-touch-callout: none; }
-.wob-card > .board-card { content-visibility: visible; gap: var(--space-1-5); padding: var(--space-2-5) var(--space-3); }
+.wob-card > .board-card { content-visibility: visible; gap: var(--space-1); padding: var(--space-2) var(--space-3); }
 .wob-card > .board-card.interactive { cursor: grab; }
 .wob-card .board-card-open { cursor: inherit; }
 [data-focus=key] .wob-card .board-card-open:focus-visible { outline: none; }
 [data-focus=key] .wob-card:has(.board-card-open:focus-visible) > .board-card { outline: 1px solid var(--accent); outline-offset: 1px; }
 .wob-card .board-card-title { min-height: 18px; }
-.wob-card .board-card-chips { gap: var(--space-1) var(--space-1-5); }
-.wob-card .chip { height: 22px; max-width: 150px; }
+.wob-card .board-card-chips { flex-wrap: nowrap; flex-direction: column; align-items: flex-start; gap: var(--space-1); }
+.wob-facts { display: flex; align-items: center; gap: var(--space-1-5); width: 100%; min-width: 0; }
+.wob-facts > * { flex: none; }
+.wob-facts > .tag { flex: 0 1 auto; min-width: 0; }
+.wob-facts > .pring { margin-inline-end: var(--space-0-5); }
+.wob-labels { display: inline-flex; align-items: center; gap: 3px; height: 22px; font-size: var(--text-xs); color: var(--caption); }
 .wob-card[data-held] > .board-card { opacity: .35; }
 .wob-card[data-held] > .wob-card-more { visibility: hidden; }
 .wob-card-more { position: absolute; top: 6px; right: 7px; opacity: 0; }
@@ -35,7 +39,6 @@
 @media (hover: hover) { .wob-card:hover > .wob-card-more { opacity: 1; } }
 @media (hover: none) { .wob-card-more { opacity: 1; } }
 .wob-priority { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 22px; color: var(--muted); }
-.wob-more-labels { font-size: var(--text-xs); color: var(--caption); }
 .wob-card-pull { display: inline-flex; border-radius: var(--r-md); }
 @media (hover: hover) { .wob-card-pull:hover .tag { text-decoration: underline; text-underline-offset: 2px; } }
 
@@ -50,9 +53,11 @@
 .wob-ghost-face { border-radius: var(--r-item); }
 .wob-ghost-face > .board-card { box-shadow: var(--shadow-menu); background: var(--raised); }
 .wob-ghost-face > .wob-card-more { display: none; }
-.wob-ghost-note { position: absolute; top: calc(100% + var(--space-2)); left: 0; width: max-content; max-width: 288px; padding: var(--space-2) var(--space-2-5); border-radius: var(--r-item); background: var(--ink); color: var(--raised); font-size: var(--text-xs); line-height: 1.4; box-shadow: var(--shadow-menu); }
+.wob-ghost-note { position: absolute; top: calc(100% + var(--space-2)); left: 0; width: max-content; max-width: min(360px, calc(100vw - 16px)); padding: var(--space-2) var(--space-2-5); border-radius: var(--r-item); background: var(--ink); color: var(--raised); font-size: var(--text-xs); line-height: 1.4; box-shadow: var(--shadow-menu); }
 .wob-ghost[data-note-up] > .wob-ghost-note { top: auto; bottom: calc(100% + var(--space-2)); }
-.wob-dropline { position: fixed; z-index: var(--z-toast); top: 0; left: 0; height: 2px; border-radius: 1px; background: var(--accent-dot); pointer-events: none; }
+.wob-landing { position: fixed; z-index: calc(var(--z-toast) - 1); top: 0; left: 0; border: 1.5px dashed var(--accent-dot); border-radius: var(--r-md); background: color-mix(in srgb, var(--accent-dot) 16%, var(--panel)); pointer-events: none; }
+.wob-landing[hidden] { display: none; }
+.wob-dropline { position: fixed; z-index: calc(var(--z-toast) - 1); top: 0; left: 0; height: 2px; border-radius: 1px; background: var(--accent-dot); pointer-events: none; }
 .wob-ghost [hidden], .wob-dropline[hidden] { display: none; }
 
 .wob-bar { display: none; position: absolute; z-index: 2; opacity: 0; transition: opacity var(--duration-medium) var(--ease-quad-out); }

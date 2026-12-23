@@ -118,8 +118,23 @@ export const BoardMove: Story = {
     const card = await c.findByRole('button', { name: /^WO-9 / })
     card.focus()
     await userEvent.keyboard(']')
-    await expect(await c.findByText('WO-9 moved to Phase 3: Reports for finance')).toBeInTheDocument()
+    await expect(await screen.findByText('WO-9 moved to Phase 3: Reports…')).toBeVisible()
     await waitFor(() => expect(within(c.getByRole('list', { name: 'Phase 3: Reports for finance work orders' })).getByRole('button', { name: /^WO-9 / })).toHaveFocus())
+  },
+}
+
+export const BoardUndo: Story = {
+  ...showing({ show: 'board' }),
+  name: 'Undo puts a moved card back',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const { phase, order } = orderOf('WO-9')
+    ;(await c.findByRole('button', { name: /^WO-9 / })).focus()
+    await userEvent.keyboard(']')
+    await waitFor(() => expect(orderOf('WO-9').phase).toBe('phs-3'))
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(within(c.getByRole('list', { name: 'Phase 2: Client portal work orders' })).getByRole('button', { name: /^WO-9 / })).toBeVisible())
+    await waitFor(() => expect([orderOf('WO-9').phase, orderOf('WO-9').order]).toEqual([phase, order]))
   },
 }
 

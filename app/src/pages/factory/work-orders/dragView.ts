@@ -69,6 +69,26 @@ export function makeGhost(source: HTMLElement, from: DOMRect): Ghost {
   }
 }
 
+export type Landing = { left: number; top: number; width: number; height: number }
+
+export type Outline = { show: (at: Landing | null) => void; remove: () => void }
+
+export function makeOutline(): Outline {
+  const el = box('wob-landing')
+  el.hidden = true
+  document.body.append(el)
+  return {
+    remove: () => el.remove(),
+    show: at => {
+      el.hidden = !at
+      if (!at) return
+      el.style.width = `${at.width}px`
+      el.style.height = `${at.height}px`
+      el.style.transform = px({ x: at.left, y: at.top })
+    },
+  }
+}
+
 export type Line = { show: (at: { left: number; top: number; width: number } | null) => void; remove: () => void }
 
 export function makeLine(): Line {

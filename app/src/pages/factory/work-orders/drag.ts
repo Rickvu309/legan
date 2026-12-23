@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import type { Landing, Verdict } from './dragMoves.ts'
-import { makeGhost, makeLine, swallowClick, type Ghost, type Line, type Point } from './dragView.ts'
+import { makeGhost, makeLine, makeOutline, swallowClick, type Ghost, type Landing as Place, type Line, type Outline, type Point } from './dragView.ts'
 
 const SLOP = 4
 const TOUCH_SLOP = 8
@@ -14,6 +14,8 @@ export type DragSource = {
   verdicts: (id: string) => ReadonlyMap<string, Verdict> | null
   groupOf: (id: string) => string | null
   zoneAt?: (x: number, zone: string, home: string) => string | null
+  landsAt?: (zone: string, line: number | null, y: number) => Place | null
+  reveal?: (zone: string) => void
   drop: (id: string, zone: string, before: string | null | undefined) => Landing
 }
 
@@ -104,7 +106,7 @@ export function useDrag(root: RefObject<HTMLElement | null>, source: RefObject<D
     const at = { ...start }
     let hold: ReturnType<typeof setTimeout> | undefined
     let frame = 0, last = 0
-    let ghost: Ghost | null = null, line: Line | null = null
+    let ghost: Ghost | null = null, line: Line | null = null, outline: Outline | null = null
     let marked: Element[] = []
     let spot = NOWHERE
     let verdicts: ReadonlyMap<string, Verdict> = new Map()
@@ -123,7 +125,11 @@ export function useDrag(root: RefObject<HTMLElement | null>, source: RefObject<D
       marked = over
       line?.show(spot.line)
       const verdict = spot.zone === null ? undefined : verdicts.get(spot.zone)
-      ghost?.note(verdict?.kind === 'refused' ? verdict.words : verdict?.kind === 'open' && spot.tab ? `Move to ${spot.tab}` : null)
+      const opens = verdict?.kind === 'open'
+      const name = spot.tab ? `Move to ${spot.tab}` : (over.find(one => one instanceof HTMLElement && one.dataset['name']) as HTMLElement | undefined)?.dataset['name']
+      ghost?.note(verdict?.kind === 'refused' ? verdict.words : opens && name ? name : null)
+      outline?.show(opens && !spot.tab ? source.current.landsAt?.(spot.zone!, spot.line?.top ?? null, at.y) ?? null : null)
+      if (opens && !spot.tab) source.current.reveal?.(spot.zone!)
     }
     const scrolls = (seconds: number) => {
       const across = root.current!.querySelector(scroll.x)
@@ -132,11 +138,15 @@ export function useDrag(root: RefObject<HTMLElement | null>, source: RefObject<D
       const nudge = (el: Element | null | undefined, axis: 'x' | 'y') => {
         if (!el) return
         const rect = el.getBoundingClientRect()
-        const { scrollPaddingLeft, scrollPaddingTop } = getComputedStyle(el)
+        const { scrollPaddingLeft, scrollPaddingTop, scrollPaddingBottom } = getComputedStyle(el)
         const kept = parseFloat(scrollPaddingLeft) || 0
         if (axis === 'x' && kept > EDGE && at.x < rect.left + kept) return
-        const by = axis === 'x' ? pull(at.x, rect.left + kept, rect.right) : pull(at.y, rect.top + (parseFloat(scrollPaddingTop) || 0), rect.bottom)
-        if (by) el[axis === 'x' ? 'scrollLeft' : 'scrollTop'] += Math.sign(by) * Math.ceil(Math.abs(by) * FASTEST * seconds)
+        const by = axis === 'x' ? pull(at.x, rect.left + kept, rect.right) : pull(at.y, rect.top + (parseFloat(scrollPaddingTop) || 0), rect.bottom - (parseFloat(scrollPaddingBottom) || 0))
+        if (!by) return
+        const tab = axis === 'y' && spot.tab ? el.querySelector('[data-tab]') : null
+        const was = tab?.getBoundingClientRect().top
+        el[axis === 'x' ? 'scrollLeft' : 'scrollTop'] += Math.sign(by) * Math.ceil(Math.abs(by) * FASTEST * seconds)
+        if (tab && was !== undefined) el.scrollTop -= Math.max(0, was - tab.getBoundingClientRect().top)
       }
       nudge(across, 'x')
       nudge(down, 'y')
@@ -158,6 +168,7 @@ export function useDrag(root: RefObject<HTMLElement | null>, source: RefObject<D
       active.current = true
       ghost = makeGhost(partOf(card, 'name'), from)
       line = makeLine()
+      if (source.current.landsAt) outline = makeOutline()
       follow()
       try { card.setPointerCapture(pointerId) } catch {}
       document.documentElement.dataset['woDrag'] = ''
@@ -174,6 +185,7 @@ export function useDrag(root: RefObject<HTMLElement | null>, source: RefObject<D
       }
       active.current = false
       line?.remove()
+      outline?.remove()
       delete document.documentElement.dataset['woDrag']
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)

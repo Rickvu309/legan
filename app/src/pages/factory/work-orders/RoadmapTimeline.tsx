@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Button, IconButton, reduced } from '../../../design-system/index.ts'
-import { addPhase, phaseState } from '../phases/phases.ts'
+import { addPhase, phaseState, spanText } from '../phases/phases.ts'
 import type { OrderGroup } from './arrange.ts'
 import { useCards } from './dragCards.ts'
 import { RoadmapControls } from './RoadmapControls.tsx'
@@ -11,12 +11,13 @@ import { BAR_INSET, dayNumber, isDated, monthsIn, scaleOf, spanOf, ticksIn } fro
 import type { OrdersViewProps } from './view.ts'
 
 const NAMES = 298
+const PAGE = 852
 const HEAD = 64
 const NEAR = 600
 const STEP = 200
 const SCROLL = { x: '.wor-scroll', y: '.wor-scroll' }
 
-type Seen = { top: number; bottom: number; left: number; right: number; sides: string }
+type Seen = { top: number; bottom: number; left: number; right: number; sides: string; hidden: string }
 
 const SIDES: Record<string, Side> = { b: 'before', a: 'after', i: null }
 
@@ -24,7 +25,7 @@ export function RoadmapTimeline({ project, facts, view, set, openId, onOpen, onA
   const root = useRef<HTMLDivElement>(null)
   const [split, setSplit] = useState(true)
   const [zoom, setZoom] = useState(1)
-  const names = split ? NAMES : 0
+  const names = split ? Math.round(Math.min(460, Math.max(240, NAMES + (room - PAGE) * .36))) : 0
   const { closed } = view
   const dated = useMemo(() => groups.filter(phaseOf), [groups])
   const loose = useMemo(() => groups.filter(group => !phaseOf(group)), [groups])
@@ -44,13 +45,34 @@ export function RoadmapTimeline({ project, facts, view, set, openId, onOpen, onA
     const over = (id: string) => { const span = spans.get(id); return !!span && at >= span.left && at < span.left + span.width }
     return over(home) ? null : dated.find(group => over(group.id))?.id ?? null
   }
-  const cards = useCards({ root, groups, walk: 'rows', scroll: SCROLL, zoneAt, closed, project, facts, view, set, openId, onOpen })
+  const landsAt = (zone: string, line: number | null, y: number) => {
+    const span = spans.get(zone)
+    const part = root.current!.querySelector(`.wor-part[data-drop="${CSS.escape(zone)}"]`)?.getBoundingClientRect()
+    if (!span || !part) return null
+    const box = scroller().getBoundingClientRect()
+    const free = part.bottom - ROW / 2
+    const middle = line === null || line > part.bottom - ROW ? free : line
+    const seen = middle > box.top + HEAD && middle < box.bottom - ROW
+    const left = Math.max(box.left + names, box.left + span.left - scroller().scrollLeft)
+    const right = Math.min(box.right, box.left + span.left + span.width - scroller().scrollLeft)
+    return right - left < 8 ? null : { left, width: right - left, top: (seen ? middle : y) - 12, height: 24 }
+  }
+  const reveal = (zone: string) => {
+    const span = spans.get(zone), el = scroller()
+    if (!span) return
+    const from = span.left - names - el.scrollLeft
+    const shown = Math.min(from + span.width, el.clientWidth - names) - Math.max(0, from)
+    if (shown >= Math.min(span.width, 240)) return
+    const way = from - 24
+    el.scrollLeft += reduced() ? way : Math.sign(way) * Math.max(1, Math.abs(way) * .18)
+  }
+  const cards = useCards({ root, groups, walk: 'rows', scroll: SCROLL, zoneAt, landsAt, reveal, closed, project, facts, view, set, openId, onOpen })
   const { held, menu, said, active } = cards
   const carried = held?.carried ? held.verdicts : null
 
   const scroller = () => root.current!.querySelector<HTMLElement>('.wor-scroll')!
   const middle = useRef<number | null>(null)
-  const [seen, setSeen] = useState<Seen>({ top: 0, bottom: 1200, left: 0, right: 2400, sides: '' })
+  const [seen, setSeen] = useState<Seen>({ top: 0, bottom: 1200, left: 0, right: 2400, sides: '', hidden: '' })
   const look = useRef(() => {})
   look.current = () => {
     const el = scroller()
@@ -62,7 +84,10 @@ export function RoadmapTimeline({ project, facts, view, set, openId, onOpen, onA
       const from = span.left - names - el.scrollLeft
       return from + span.width < 24 ? 'b' : from > view - 24 ? 'a' : 'i'
     }).join('')
-    const next = { top: low, bottom: low + el.clientHeight + NEAR * 2, left, right: left + el.clientWidth + NEAR * 2, sides }
+    const right = left + el.clientWidth + NEAR * 2
+    const free = el.clientWidth - (root.current!.querySelector<HTMLElement>('.wor-controls')?.offsetWidth ?? 0) - 16
+    const hidden = monthsIn(scale, left, right).filter(month => names + month.left - el.scrollLeft + month.label.length * 8 + 16 > free).map(month => month.day).join(' ')
+    const next = { top: low, bottom: low + el.clientHeight + NEAR * 2, left, right, sides, hidden }
     setSeen(now => Object.keys(next).every(key => now[key as keyof Seen] === next[key as keyof Seen]) ? now : next)
   }
   useLayoutEffect(() => {
@@ -109,7 +134,7 @@ export function RoadmapTimeline({ project, facts, view, set, openId, onOpen, onA
         {road.parts.map(({ group, top, height }) => {
           const span = spans.get(group.id)
           return (
-            <div key={group.id} className="wor-part" data-drop={group.id} data-verdict={carried?.get(group.id)?.kind} style={{ top, height }}>
+            <div key={group.id} className="wor-part" data-drop={group.id} data-name={[group.label, group.phase && (spanText(group.phase) || 'No dates')].filter(Boolean).join(', ')} data-verdict={carried?.get(group.id)?.kind} style={{ top, height }}>
               {span && <span className="wor-band" data-now={isCurrent(group) || undefined} style={span} />}
             </div>
           )
@@ -130,17 +155,18 @@ export function RoadmapTimeline({ project, facts, view, set, openId, onOpen, onA
   const today = names + scale.x(dayNumber(facts.today)) + scale.dayWidth / 2
   const months = monthsIn(scale, seen.left, seen.right)
   const ticks = ticksIn(scale, seen.left, seen.right)
+  const hidden = new Set(seen.hidden.split(' ').map(Number))
   const monday = ticks.find(tick => tick.monday)
   const weeks = { '--week': `${scale.dayWidth * 7}px`, '--monday': `${names + (monday?.left ?? 0)}px` }
 
   return (
-    <div ref={root} className="wor-view" style={{ '--names': `${names}px`, '--room': `${room}px`, '--row': `${ROW}px` } as object} data-split={split || undefined} onPointerDown={cards.onPointerDown} onKeyDown={cards.onKeyDown} onFocus={cards.onFocus}>
+    <div ref={root} className="wor-view" style={{ '--names': `${names}px`, '--name-cell': `${names || NAMES}px`, '--room': `${room}px`, '--row': `${ROW}px` } as object} data-split={split || undefined} onPointerDown={cards.onPointerDown} onKeyDown={cards.onKeyDown} onFocus={cards.onFocus}>
       <div className="wor-scroll">
         <div className="wor-canvas" style={{ width: names + scale.width, ...weeks }}>
           <div className="wor-scale" style={{ height: HEAD }}>
             {split && <div className="wor-corner"><span>Name</span></div>}
             <div className="wor-days" aria-hidden="true">
-              {months.map(month => <div key={month.day} className="wor-month" style={{ left: names + month.left, width: month.width }}><span>{month.label}</span></div>)}
+              {months.map(month => <div key={month.day} className="wor-month" data-hidden={hidden.has(month.day) || undefined} style={{ left: names + month.left, width: month.width }}><span>{month.label}</span></div>)}
               <span className="wor-now" style={{ left: today }} />
               {ticks.map(tick => <span key={tick.day} className="wor-day" data-today={tick.day === dayNumber(facts.today) || undefined} style={{ left: names + tick.left, width: scale.dayWidth }}>{tick.label}</span>)}
             </div>
