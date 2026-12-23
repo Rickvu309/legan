@@ -32,7 +32,7 @@ export type WorkspaceRecord<C extends string = string> = {
   deleted: boolean
 }
 
-export type RefusalReason = 'invalid_mutation' | 'invalid_collection' | 'invalid_id' | 'too_large' | 'not_found' | 'deleted' | 'server_owned'
+export type RefusalReason = 'invalid_mutation' | 'invalid_collection' | 'invalid_id' | 'too_large' | 'not_found' | 'deleted' | 'server_owned' | 'switched_off'
 
 export type Outcome =
   | { status: 'applied'; seq: number; record: WorkspaceRecord }
@@ -57,7 +57,7 @@ export type Snapshot = { seq: number; records: WorkspaceRecord[] }
 
 export type ChangesSince = { resync: false; seq: number; changes: Change[]; more: boolean } | { resync: true }
 
-export type Policy = { owner: string; serverOwned?: boolean; serverCreated?: boolean; strictFields?: readonly string[]; serverOwnedFields?: readonly string[] }
+export type Policy = { owner: string; serverOwned?: boolean; serverCreated?: boolean; strictFields?: readonly string[]; serverOwnedFields?: readonly string[]; openWhile?: (settings: unknown) => boolean }
 
 type Options = { tx?: Tx }
 
@@ -105,7 +105,7 @@ export const workspace: Module<WorkspaceHandle> = {
       listenerCount: subscriptions.count,
       policy(collection, policy) {
         if (rules.has(collection)) throw new Error(`The workspace collection ${collection} already has a policy.`)
-        rules.set(collection, { owner: policy.owner, serverOwned: policy.serverOwned === true, serverCreated: policy.serverCreated === true, strictFields: [...(policy.strictFields ?? [])], serverOwnedFields: [...(policy.serverOwnedFields ?? [])] })
+        rules.set(collection, { owner: policy.owner, serverOwned: policy.serverOwned === true, serverCreated: policy.serverCreated === true, strictFields: [...(policy.strictFields ?? [])], serverOwnedFields: [...(policy.serverOwnedFields ?? [])], ...(policy.openWhile && { openWhile: policy.openWhile }) })
       },
       async issue(accountId, id, options = {}) {
         const record = await readOne(options.tx ?? platform.db, accountId, ISSUES_COLLECTION, id)

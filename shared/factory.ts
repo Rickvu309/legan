@@ -161,6 +161,7 @@ export type WorkSpec =
 export type WorkProxy = { machine: string; address: string | null; grant: string }
 
 export type WorkFailure =
+  | 'factory_off'
   | 'proxy_unreachable'
   | 'proxy_off'
   | 'grant_refused'

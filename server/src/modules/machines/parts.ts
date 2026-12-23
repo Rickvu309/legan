@@ -14,7 +14,12 @@ export type Part = {
   routes?(app: Hono<Env>): void
 }
 
+export type WorkSwitch = (tx: Tx, accountId: AccountId) => Promise<{ reason: string; error: string } | null>
+
+export const neverOn: WorkSwitch = async () => ({ reason: 'factory_off', error: 'Nothing here can build work orders.' })
+
 export type PartContext = {
+  switchedOff: WorkSwitch
   platform: Platform
   records: WorkspaceHandle
   requireAccount(c: Context<Env>): Promise<AccountId>

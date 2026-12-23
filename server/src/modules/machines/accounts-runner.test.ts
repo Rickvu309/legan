@@ -22,6 +22,7 @@ test('the real runner and server carry an account from found to connected, chang
     migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
     start(_platform, use) {
       started = { machines: use(machines), records: use(workspace) }
+      started.machines.workSwitch(async () => null)
       return {}
     },
   }

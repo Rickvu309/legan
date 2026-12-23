@@ -29,6 +29,7 @@ export async function setup(options: TestPlatformOptions = {}) {
     migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
     start(platform, use) {
       handles = { machines: use(machines), records: use(workspace), runs: use(runs), files: use(files) }
+      handles.machines.workSwitch(async () => null)
       for (const topic of SETTLED_TOPICS) platform.outbox.on(topic, async message => void settled.push(message))
       for (const topic of WAITING_TOPICS) platform.outbox.on<RunWaiting>(topic, async message => void waiting.push(message.payload))
       return {}
