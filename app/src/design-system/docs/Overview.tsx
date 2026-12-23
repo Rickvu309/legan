@@ -48,7 +48,7 @@ const layerOptions = [{ value: 'all', label: 'All layers' }, ...layers]
 const views: { id: OverviewView, label: string }[] = [{ id: 'components', label: 'Components' }, { id: 'foundations', label: 'Foundations' }, { id: 'pages', label: 'Pages' }]
 const foundations: [token: string, name: string][] = [
   ['color', 'Color'], ['typography', 'Typography'], ['layout', 'Spacing'],
-  ['radius-and-elevation', 'Radius and elevation'], ['motion', 'Motion'], ['motion-lab', 'Motion lab'], ['escape-order', 'Escape order'], ['icons', 'Icons'],
+  ['radius-and-elevation', 'Radius and elevation'], ['motion', 'Motion'], ['motion-lab', 'Motion lab'], ['escape-order', 'Escape order'], ['list-keys', 'List keys'], ['icons', 'Icons'],
 ]
 const pageIcons: Record<string, string> = {
   Workspace: 'home', Issues: 'issues', Documents: 'documents', Projects: 'projects', 'People and teams': 'members',
