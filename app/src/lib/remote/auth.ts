@@ -29,6 +29,14 @@ interface AuthApiOptions {
   base?: string
 }
 
+async function finishLogout(): Promise<void> {
+  try {
+    const kept = globalThis.localStorage
+    if (!Array.from({ length: kept.length }, (_, i) => kept.key(i) ?? '').some(key => key.startsWith('legan.left.') && kept.getItem(key) !== 'done')) return
+    await (await import('./device.ts')).sweepLeft(kept)
+  } catch {}
+}
+
 export function createAuthApi({ fetch: fetchImpl = (url, init) => globalThis.fetch(url, init), base = '/api' }: AuthApiOptions = {}) {
   async function call(method: string, path: string, body?: unknown): Promise<AuthAnswer> {
     const init: AuthRequest = { method, headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store' }
@@ -49,7 +57,11 @@ export function createAuthApi({ fetch: fetchImpl = (url, init) => globalThis.fet
     return { ok: false, status: response.status, code: error?.code || 'unknown', retryAfter, message: error?.message || '', suggestion: error?.suggestion || null }
   }
   return {
-    session: () => call('GET', '/auth/session'),
+    async session() {
+      const answer = await call('GET', '/auth/session')
+      if (answer.status === 401) void finishLogout()
+      return answer
+    },
     start: (email: string) => call('POST', '/auth/start', { email }),
     verify: (proof: { token: string } | { email: string; code: string }) => call('POST', '/auth/verify', proof),
     workspace: (details: { name: string; slug?: string }) => call('POST', '/auth/workspace', details),
