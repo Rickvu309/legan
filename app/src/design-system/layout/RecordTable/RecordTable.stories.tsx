@@ -266,6 +266,8 @@ export const Keyboard: Story = {
     await expect(row(/WO-6/)).toHaveFocus()
     await userEvent.keyboard('k')
     await expect(row(/WO-4 /)).toHaveFocus()
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter', metaKey: true })
+    await expect(args.onRowClick).not.toHaveBeenCalled()
     await userEvent.keyboard('x')
     await expect(args.onSelect).toHaveBeenLastCalledWith(['WO-4'])
     await userEvent.keyboard('{Shift>}{ArrowDown}{/Shift}')
