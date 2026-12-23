@@ -233,14 +233,14 @@ const pinsBody = z.object({ requestId, blueprint: recordId.optional(), revision:
 
 type OrderLinks = { parent?: string | null | undefined; blockedBy?: readonly string[] | undefined }
 
-async function requireLinked({ store }: Factory, tx: Tx, accountId: AccountId, project: string, ids: readonly string[]): Promise<void> {
+async function requireLinked({ store }: Pick<Factory, 'store'>, tx: Tx, accountId: AccountId, project: string, ids: readonly string[]): Promise<void> {
   for (const id of ids) {
     const one = await store.read(accountId, 'workOrders', id, tx)
     if (!one || one.data.project !== project) throw new HttpError(422, 'link_not_found', 'That work order is not in this project. Choose another one.')
   }
 }
 
-async function reaches({ store }: Factory, tx: Tx, accountId: AccountId, from: readonly string[], to: string, next: (one: WorkOrder) => readonly string[]): Promise<boolean> {
+async function reaches({ store }: Pick<Factory, 'store'>, tx: Tx, accountId: AccountId, from: readonly string[], to: string, next: (one: WorkOrder) => readonly string[]): Promise<boolean> {
   const seen = new Set<string>()
   const waiting = [...from]
   for (let id = waiting.pop(); id !== undefined; id = waiting.pop()) {
