@@ -4,7 +4,7 @@ import type { Block, BlockType, ChartPoint, Slide } from '../../../../../shared/
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, reset, update, useStore } from '../../../lib/store.ts'
-import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
+import { frameReady, inFrame, page, pageParameters, pressing } from '../../StoryPage.tsx'
 import { DeckSaveControl } from './DeckDoc.tsx'
 import { DeckReading } from './DeckReading.tsx'
 import { SlideView } from './SlideView.tsx'
@@ -165,6 +165,13 @@ export const TemplatedDocumentMissingFields: Story = {
     await userEvent.click(d.getByRole('button', { name: 'Fill in fields' }))
     await waitFor(() => expect(c.getByRole('textbox', { name: 'Number' })).toHaveFocus())
     await expect(c.getByRole('textbox', { name: 'Number' })).toHaveAttribute('aria-invalid', 'true')
+  },
+}
+export const TemplatedDocumentMissingFieldsOpen: Story = {
+  ...page('/document/cong-van-gia-han', { setup: () => addCongVan({ missing: true }) }), name: 'Templated document, missing fields, dialog open',
+  decorators: [pressing(/^Document options$/, /^Download$/, /^Download as Word$/)],
+  play: async () => {
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Some required fields are empty' })).toBeVisible())
   },
 }
 const saveState = (el: HTMLElement) => el.querySelector('.dk-save-state')

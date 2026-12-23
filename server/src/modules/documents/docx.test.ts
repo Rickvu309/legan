@@ -375,12 +375,12 @@ test('a legal memo exports with its template’s page, font, header block and fi
 test('a công văn exports with the Nghị định 30 header, a long date, the signature block and no page number on page one', async () => {
   const { xml, parts, styles } = await templated('Công văn gia hạn', [{ id: 'p', type: 'p', text: 'Công ty kính đề nghị Quý Sở xem xét.' }], {
     layout: 'cong-van', format: pageFormat(CONG_VAN_FORMAT), guidelines: [],
-    fields: { org: 'Công ty Hưng Thịnh', number: '126/2026/CV-HT', place: 'Hà Nội', date: '16/12/2026', subject: 'V/v gia hạn', recipient: 'Sở Tài chính Hà Nội', signerTitle: 'Tổng Giám đốc', signer: 'Lê Nam', cc: 'Như trên;\nLưu: VT.' },
+    fields: { org: 'Công ty Mây Đồng', number: '126/2026/CV-MĐ', place: 'Hà Nội', date: '16/12/2026', subject: 'V/v gia hạn', recipient: 'Sở Tài chính Hà Nội', signerTitle: 'Tổng Giám đốc', signer: 'Lê Nam', cc: 'Như trên;\nLưu: VT.' },
   })
   const m = pgMar(xml)
   assert.deepEqual([m['top'], m['bottom'], m['left'], m['right']], [20, 20, 30, 15].map(twips))
   const text = allText(xml)
-  for (const piece of ['CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM', 'Độc lập - Tự do - Hạnh phúc', 'Số: 126/2026/CV-HT', 'Hà Nội, ngày 16 tháng 12 năm 2026', 'Kính gửi: Sở Tài chính Hà Nội', 'Nơi nhận:', '- Lưu: VT.', 'Lê Nam']) assert.ok(text.includes(piece), piece)
+  for (const piece of ['CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM', 'Độc lập - Tự do - Hạnh phúc', 'Số: 126/2026/CV-MĐ', 'Hà Nội, ngày 16 tháng 12 năm 2026', 'Kính gửi: Sở Tài chính Hà Nội', 'Nơi nhận:', '- Lưu: VT.', 'Lê Nam']) assert.ok(text.includes(piece), piece)
   assert.match(xml, /<w:titlePg\/>/)
   assert.match(xml, /<w:ind w:firstLine="567"\/>/)
   assert.match(styles, /<w:docDefaults>[\s\S]*?w:ascii="Times New Roman"[\s\S]*?<w:sz w:val="28"\/>[\s\S]*?<\/w:docDefaults>/)
