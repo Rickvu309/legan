@@ -9,6 +9,13 @@ export const fresh = () => ({
   guidanceNotes: [],
   workDeliveries: [],
   agentAccounts: [],
+  factoryPhases: [],
+  factoryComments: [],
+  factorySuggestions: [],
+  testCases: [],
+  testRuns: [],
+  feedback: [],
+  feedbackThemes: [],
 })
 
 export const data = fresh

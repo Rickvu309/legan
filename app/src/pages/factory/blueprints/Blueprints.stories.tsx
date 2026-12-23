@@ -17,7 +17,7 @@ export default meta
 
 type Story = StoryObj<typeof meta>
 
-const LIST = '/project/invoices?tab=blueprints'
+const LIST = '/factory/invoices/blueprints'
 const now = atClock(STORY_NOW)
 const dark = { theme: 'dark' }
 
@@ -61,7 +61,7 @@ export const BlueprintsEmpty: Story = {
 }
 
 export const BlueprintsBeforeRequirements: Story = {
-  ...page('/project/onboarding?tab=blueprints', { now }),
+  ...page('/factory/onboarding/blueprints', { now }),
   name: 'Blueprints, no requirement yet',
   play: async ({ canvasElement }) => {
     await userEvent.click((await within(canvasElement).findAllByRole('button', { name: 'New requirement' }))[0]!)

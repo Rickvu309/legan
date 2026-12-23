@@ -1,4 +1,4 @@
-import type { Blueprint, Requirement, WorkOrder } from '../../../../shared/index.ts'
+import type { Blueprint, Feedback, FeedbackTheme, Requirement, TestCase, TestRun, WorkOrder } from '../../../../shared/index.ts'
 import { ApiError, api, remote } from '../../lib/remote/index.ts'
 import { getState, insert, patch, uid } from '../../lib/store.ts'
 import { attemptContent, startAttempt } from './attempts/standIn.ts'
@@ -43,6 +43,13 @@ function approvedPins(id: unknown): NonNullable<WorkOrder['pins']> {
   return { blueprint: { id: String(id), revision: approved.revision }, requirements: approved.requirements, at: new Date().toISOString() }
 }
 
+function made(collection: 'testCases' | 'testRuns' | 'feedback' | 'feedbackThemes', prefix: string, key: string, fields: Record<string, unknown>): unknown {
+  const at = new Date().toISOString()
+  const record = { body: [], ...fields, id: uid(prefix), key: nextKey(key, getState()[collection]), createdAt: at, updatedAt: at }
+  insert(collection, record as never)
+  return record
+}
+
 const CHANGES = {
   ready: { ready: true, stage: 'ready' },
   draft: { ready: false, stage: 'draft' },
@@ -51,11 +58,11 @@ const CHANGES = {
 } satisfies Record<string, Partial<WorkOrder>>
 
 const standIns = {
-  createBlueprint: ({ requestId, project, title, body, requirements }) => once(requestId, () => {
+  createBlueprint: ({ requestId, project, title, body, requirements, section, parent, order }) => once(requestId, () => {
     const at = new Date().toISOString()
     const blueprint = {
       id: uid('bpr'), key: nextKey('BP', getState().blueprints), project, title, body: body ?? [], requirements: requirements ?? [],
-      revision: null, revisionMark: null, approved: null, createdAt: at, updatedAt: at,
+      section: section ?? 'features', parent: parent ?? null, order, revision: null, revisionMark: null, approved: null, createdAt: at, updatedAt: at,
     } as Blueprint
     insert('blueprints', blueprint)
     return blueprint
@@ -78,20 +85,20 @@ const standIns = {
     if (!standIn.reachable || !kept) throw refusal(standIn.reachable ? 404 : 0, standIn.reachable ? 'not_found' : 'network', 'Nothing is here.')
     return { body: [], ...kept }
   },
-  createRequirement: ({ requestId, project, title, body, criteria }) => once(requestId, () => {
+  createRequirement: ({ requestId, project, title, body, criteria, section, parent, order }) => once(requestId, () => {
     const at = new Date().toISOString()
     const requirement = {
       id: uid('rqm'), key: nextKey('REQ', getState().requirements), project, title, body: body ?? [], criteria: criteria ?? [],
-      revision: null, revisionMark: null, createdAt: at, updatedAt: at,
+      section: section ?? 'features', parent: parent ?? null, order, revision: null, revisionMark: null, createdAt: at, updatedAt: at,
     } as Requirement
     insert('requirements', requirement)
     return requirement
   }),
-  createWorkOrder: ({ requestId, project, blueprint, title, body, criteria, repository }) => once(requestId, () => {
+  createWorkOrder: ({ requestId, project, blueprint, title, body, outOfScope, criteria, repository, ...planning }) => once(requestId, () => {
     const at = new Date().toISOString()
     const order = {
-      id: uid('wor'), key: nextKey('WO', getState().workOrders), project, title, body: body ?? [], outOfScope: '', criteria: criteria ?? [], ready: false, repository: repository ?? null, target: null,
-      pins: approvedPins(blueprint), stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null, createdAt: at, updatedAt: at,
+      ...planning, id: uid('wor'), key: nextKey('WO', getState().workOrders), project, title, body: body ?? [], outOfScope: outOfScope ?? '', criteria: criteria ?? [], ready: false, repository: repository ?? null, target: null,
+      pins: blueprint ? approvedPins(blueprint) : null, stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null, createdAt: at, updatedAt: at,
     } as WorkOrder
     insert('workOrders', order)
     return order
@@ -101,7 +108,14 @@ const standIns = {
     ...(change === 'cancel' && { canceledAt: new Date().toISOString() }),
     ...(change === 'reopen' && { stage: orderById(id).ready ? 'ready' : 'draft' }),
   })),
-  moveWorkOrder: (id, { requestId, criteria }) => once(requestId, () => changed(id, { pins: approvedPins(orderById(id).pins?.blueprint.id), ...(criteria && { criteria }) })),
+  moveWorkOrder: (id, { requestId, blueprint, criteria }) => once(requestId, () => changed(id, { pins: approvedPins(blueprint ?? orderById(id).pins?.blueprint.id), ...(criteria && { criteria }) })),
+  createTestCase: ({ requestId, ...input }) => once(requestId, () => made('testCases', 'tcs', 'TC', { preconditions: '', steps: [], requirement: null, criterion: null, labels: [], ...input }) as TestCase),
+  createTestRun: ({ requestId, cases, ...input }) => once(requestId, () => made('testRuns', 'trn', 'TR', {
+    attempt: null, completedAt: null, ...input,
+    results: (cases as string[]).map(id => ({ case: id, title: getState().testCases?.find(one => one.id === id)?.title ?? '', status: 'untested', note: '', files: [], workOrder: null, by: null, at: null })),
+  }) as TestRun),
+  createFeedback: ({ requestId, ...input }) => once(requestId, () => made('feedback', 'fbk', 'FB', { type: 'other', status: 'new', source: '', from: '', receivedAt: new Date().toISOString(), theme: null, labels: [], files: [], ...input }) as Feedback),
+  createTheme: ({ requestId, ...input }) => once(requestId, () => made('feedbackThemes', 'thm', 'THM', { type: 'other', status: 'new', priority: 'none', assignee: null, labels: [], requirements: [], workOrders: [], ...input }) as FeedbackTheme),
   startAttempt: (id, { requestId, machine, account, model }) => once(requestId, () => startAttempt(orderById(id), { machine, account, model })),
   attempt: id => once(uid('read'), () => attemptContent(id)),
   reviewAttempt: (id, input) => once(input.requestId, () => reviewAttempt(id, input)),
