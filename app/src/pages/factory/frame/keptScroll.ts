@@ -2,7 +2,8 @@ import { useLayoutEffect, useRef } from 'react'
 
 type Place = { top: number; left: number }
 
-const FRAMES = 40
+const FRAMES = 60
+const SETTLED = 12
 const kept = new Map<string, Map<string, Place>>()
 
 const page = () => document.querySelector('main.panel')
@@ -17,12 +18,13 @@ export function useKeptScroll(place: string, enabled = true) {
     const wanted = new Map(enabled ? kept.get(place) : null)
     const save = ({ target: box }: Event) => {
       if (!(box instanceof HTMLElement) || !page()?.contains(box)) return
-      known.current.add(box)
       const name = nameOf(box)
       if (wanted.has(name)) return
+      known.current.add(box)
       const places = kept.get(place) ?? new Map<string, Place>()
       kept.set(place, places.set(name, { top: box.scrollTop, left: box.scrollLeft }))
     }
+    const held = new Map<string, number>()
     let frames = 0
     let frame = 0
     const restore = () => {
@@ -32,7 +34,10 @@ export function useKeptScroll(place: string, enabled = true) {
         if (!box) continue
         if (known.current.has(box)) { wanted.delete(name); continue }
         if (box.scrollHeight - box.clientHeight < top) continue
-        box.scrollTo({ top, left, behavior: 'instant' })
+        const still = Math.abs(box.scrollTop - top) < 1 && Math.abs(box.scrollLeft - left) < 1
+        if (!still) box.scrollTo({ top, left, behavior: 'instant' })
+        held.set(name, still ? (held.get(name) ?? 0) + 1 : 0)
+        if (held.get(name)! < SETTLED) continue
         known.current.add(box)
         wanted.delete(name)
       }
@@ -45,11 +50,13 @@ export function useKeptScroll(place: string, enabled = true) {
     document.addEventListener('scroll', save, true)
     window.addEventListener('wheel', stop, { passive: true, capture: true })
     window.addEventListener('pointerdown', stop, true)
+    window.addEventListener('keydown', stop, true)
     return () => {
       stop()
       document.removeEventListener('scroll', save, true)
       window.removeEventListener('wheel', stop, true)
       window.removeEventListener('pointerdown', stop, true)
+      window.removeEventListener('keydown', stop, true)
     }
   }, [place, enabled])
 }

@@ -29,6 +29,7 @@
     {"selector": ".side .tree-row:not(.tree-section)", "check": "height", "role": "frame.sidebar.navItem.height", "scope": "page", "part": "Sidebar tree row", "use": "Tree", "witness": "pages-factory-frame--record-keeps-the-sidebar"},
     {"selector": ".side", "check": "width", "role": "frame.sidebar.width", "scope": "page", "part": "Sidebar", "use": "Sidebar with FACTORY_SIDEBAR_SIZE", "witness": "pages-factory-frame--home"},
     {"selector": ".side-head", "check": "height", "role": "frame.sidebar.headerHeight", "scope": "page", "part": "Sidebar top row", "use": "--panel-header-height", "witness": "pages-factory-frame--home"},
+    {"selector": ".ap.ap-page", "check": "width", "unmeasured": "on the Agents page the chat fills the page, so its width follows the window", "scope": "page", "part": "Chat on the Agents page", "use": "ProjectChat", "witness": "pages-factory-agents--overview"},
     {"selector": ".ap", "check": "width", "role": "agent.width", "scope": "page", "part": "Agent panel", "use": "--agent-width", "witness": "pages-factory-agent--starts"},
     {"selector": ".ap-head", "check": "height", "role": "agent.headerHeight", "scope": "page", "part": "Agent panel top row", "use": "--panel-header-height", "witness": "pages-factory-agent--starts"}
   ]

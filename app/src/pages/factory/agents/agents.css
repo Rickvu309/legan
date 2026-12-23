@@ -1,0 +1,14 @@
+.fac-agents-body { display: flex; overflow: hidden; }
+.fac-agents-body > .empty { flex: 1; }
+.fac-chats { margin-top: var(--space-2); }
+.fac-chats h3 { padding: var(--space-1-5) var(--space-2); font: var(--type-caption); color: var(--caption); }
+.fac-chats .fac-mark { flex: none; }
+.fac-chat-at { flex: none; margin-inline-start: auto; font: var(--type-caption); color: var(--caption); font-variant-numeric: tabular-nums; }
+.fac-following-col { width: min(100%, 720px); margin-inline: auto; padding: var(--space-6) var(--space-5) var(--space-12); }
+.fac-following-next { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); color: var(--muted); }
+.fac-following-next > div { flex: 1 1 220px; min-width: 0; text-wrap: pretty; }
+
+:root[data-look="factory"] .ap.ap-page { position: static; z-index: auto; flex: 1; width: 100%; min-width: 0; height: 100%; border: 0; }
+.ap-page > .ap-head { padding-inline: var(--panel-title-inset) var(--panel-gutter); }
+.ap-page > :is(.ap-body, .ap-foot) { padding-inline: max(var(--space-4), (100% - 720px) / 2); }
+.ap-page > .ap-body { scrollbar-gutter: stable both-edges; }

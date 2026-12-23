@@ -5,7 +5,7 @@ const pick = <T extends { key: string }>(list: readonly T[], ...keys: string[]):
 
 export const NO_RECORDS = {
   requirements: [], blueprints: [], workOrders: [], workAttempts: [], workReviews: [], workDeliveries: [], specProposals: [], factorySuggestions: [], factoryComments: [],
-  testCases: [], testRuns: [], testResults: [], feedback: [], feedbackThemes: [], factoryPhases: [], agentSessions: [], runs: [],
+  testCases: [], testRuns: [], testResults: [], feedback: [], feedbackThemes: [], factoryPhases: [], agentSessions: [], agentRuns: [], runs: [],
 } satisfies Partial<AppState>
 
 export function smallProject() {

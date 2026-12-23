@@ -1,5 +1,8 @@
 import type { ComponentType } from 'react'
 import type { Project } from '../../../../../shared/index.ts'
+import { Agents } from '../agents/Agents.tsx'
+import { AgentsAside } from '../agents/AgentsAside.tsx'
+import { newChat } from '../agents/newChat.ts'
 import { openNewBlueprint } from '../blueprints/NewBlueprint.tsx'
 import { BlueprintsAside } from '../blueprints/BlueprintsAside.tsx'
 import { Blueprints } from '../blueprints/Blueprints.tsx'
@@ -33,7 +36,7 @@ export type FactoryModule = {
   label: string
   icon: string
   key: string
-  group: 'start' | 'work' | 'setup'
+  group: 'top' | 'start' | 'work' | 'setup'
   Page: ComponentType<ModulePageProps>
   Aside?: ComponentType<{ project: Project; current: string | null }>
   create?: { label: string; shortcut: string; run: (project: string) => void }
@@ -42,7 +45,11 @@ export type FactoryModule = {
 }
 
 export const MODULES: readonly FactoryModule[] = [
-  { id: 'home', label: 'Home', icon: 'home', key: 'g h', group: 'start', Page: Home },
+  { id: 'home', label: 'Home', icon: 'home', key: 'g h', group: 'top', Page: Home },
+  {
+    id: 'agents', label: 'Agents', icon: 'chat', key: 'g a', group: 'top', Page: Agents, Aside: AgentsAside,
+    create: { label: 'New chat', shortcut: 'n a', run: newChat },
+  },
   {
     id: 'documents', label: 'Documents', icon: 'documents', key: 'g d', group: 'start', Page: Documents, Aside: DocumentsAside, listsInPage: true,
     create: { label: 'New document', shortcut: 'n d', run: project => navigate(documentsPath(project, 'new')) },

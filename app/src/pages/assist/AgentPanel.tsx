@@ -104,6 +104,10 @@ function openInFactory(place: Place, prompt: string | undefined, context: Contex
     toast(state.settings.agent.enabled ? 'Legan doesn’t have access here' : 'Legan is paused')
     return
   }
+  if (onChats(getRoute().path)) {
+    document.querySelector<HTMLElement>('.ap-page textarea')?.focus()
+    return true
+  }
   const quote = context?.quote ?? null
   showChat({
     session: prompt ? undefined : place.chat ?? undefined, prompt, send: context?.type === 'compose', issue: null, project: place.project,
@@ -114,7 +118,8 @@ function openInFactory(place: Place, prompt: string | undefined, context: Contex
 
 const inFactory = (path: string) => !!actions.factoryAgent?.place(path, getState())
 const FACTORY_PHONE = '(width < 768px)'
-const follows = (from: string, to: string) => inFactory(from) && inFactory(to) && !matchMedia(FACTORY_PHONE).matches
+const onChats = (path: string) => { const chats = actions.factoryAgent?.place(path, getState())?.chats; return !!chats && (path === chats || path.startsWith(chats + '/')) }
+const follows = (from: string, to: string) => inFactory(from) && inFactory(to) && !onChats(to) && !matchMedia(FACTORY_PHONE).matches
 
 function showChat(chat: PanelChat) {
   update({ agentPanel: { key: uid('panel'), path: getRoute().path, ...chat } })
@@ -334,18 +339,31 @@ function useDrawerPosition() {
   return box
 }
 
-function PanelBody({ st }: { st: PanelState }) {
+type ProjectChatProps = { project: string; session?: string; chatId?: string; onOpen: (id: string | null) => void }
+
+export function ProjectChat({ project, onOpen, ...chat }: ProjectChatProps) {
+  const [st] = useState<PanelState>(() => ({ key: uid('chat'), path: getRoute().path, project, ...chat }))
+  return <PanelBody st={st} onOpen={onOpen} />
+}
+
+const newChatDraft = (project: string | null | undefined) => `factory-chat:${project}`
+
+function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null) => void }) {
   const issue = useStore(s => s.issues.find(i => i.id === st.issue)) || null
   const onScreen = useStore(s => st.document && s.documents.find(d => d.id === st.document)) || null
   const runs = useStore(s => s.runs)
   const chatId = useRef<string | null | undefined>(st.chatId)
   const chat = runs.find(r => r.id === chatId.current)
-  const [draft, setDraft] = useState({ text: '', sources: st.sources || [] })
+  const [draft, setDraft] = useState({ text: onOpen ? getState().composerDrafts?.[newChatDraft(st.project)] ?? '' : '', sources: st.sources || [] })
   const [sessionId, setSessionId] = useState(st.session ?? null)
   const [reply, setReply] = useDraft(replyDraftKey(sessionId!))
   const text = chat ? chat.draft || '' : sessionId ? reply : draft.text
   const sources = chat?.sources || draft.sources
-  const setText = (text: string) => chat ? patchRun(chat.id, { draft: text }) : sessionId ? setReply(text) : setDraft(d => ({ ...d, text }))
+  const setText = (text: string) => chat ? patchRun(chat.id, { draft: text }) : sessionId ? setReply(text) : writeDraft(text)
+  const writeDraft = (text: string) => {
+    setDraft(d => ({ ...d, text }))
+    if (onOpen) saveDraft(newChatDraft(st.project), text)
+  }
   const setSources = (sources: string[]) => chat ? patchRun(chat.id, { sources }) : setDraft(d => ({ ...d, sources }))
   const [dropped, setDropped] = useState(false)
   const [toldHeld, setToldHeld] = useState(false)
@@ -385,10 +403,12 @@ function PanelBody({ st }: { st: PanelState }) {
   const input = useRef<HTMLTextAreaElement>(null)
   const foot = useRef<HTMLDivElement>(null)
   const kept = useKeptExtras(replyDraftKey(sessionId ?? ''))
-  const quote = st.quote ?? (sessionId ? kept.quote : null)
+  const [pageQuote, setPageQuote] = useState<Quote | null>(null)
+  const quote = st.quote ?? pageQuote ?? (sessionId ? kept.quote : null)
   const asked = quote && { label: quote.label, text: quote.text }
   const setQuote = (next: Quote | null) => {
-    update(s => ({ agentPanel: s.agentPanel && { ...s.agentPanel, quote: next } }))
+    if (onOpen) setPageQuote(next)
+    else update(s => ({ agentPanel: s.agentPanel && { ...s.agentPanel, quote: next } }))
     if (sessionId) keepExtras(replyDraftKey(sessionId), { quote: next })
   }
   const quoteKey = useRef(st.quoteKey)
@@ -403,13 +423,15 @@ function PanelBody({ st }: { st: PanelState }) {
   const started = !!chat || !!session
   const title = session ? sessionName(session as Parameters<typeof sessionName>[0], issue) : chat?.title || st.title || 'New chat'
   const shown = session ?? chat
-  const workPath = shown ? '/workbench/' + shown.id : '/workbench'
+  const inWork = place ? { label: 'Open in Agents', icon: 'chat', path: place.chats } : { label: 'Open in Work', icon: 'railWorkbench', path: '/workbench' }
+  const workPath = shown ? inWork.path + '/' + shown.id : inWork.path
   const rename = () => openDialog(close => <RenameChat title={title} onSave={(title: string) => chat ? patchRun(chat.id, { title }) : update(s => ({ agentPanel: s.agentPanel && { ...s.agentPanel, title } }))} close={close} />)
-  const del = () => { remove('runs', chat!.id); closeAgentPanel(); toast('Chat deleted') }
+  const del = () => { remove('runs', chat!.id); if (onOpen) onOpen(null); else closeAgentPanel(); toast('Chat deleted') }
   const openInWork = (e: ReactMouseEvent<HTMLElement>) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
     e.preventDefault()
-    if (!shown) {
+    if (!shown && place) saveDraft(newChatDraft(place.project), text)
+    else if (!shown) {
       update({ workDraft: context as Context })
       if (text.trim()) saveDraft('work', text)
     }
@@ -441,10 +463,10 @@ function PanelBody({ st }: { st: PanelState }) {
     { id: 'delete', label: 'Delete', icon: 'trash', shortcut: '⌘ ⌫', danger: true, onSelect: del },
   ]
   const draftItems: MenuItem[] = [
-    { id: 'rename', label: 'Rename…', icon: 'edit', onSelect: rename },
+    ...(onOpen ? [] : [{ id: 'rename', label: 'Rename…', icon: 'edit', onSelect: rename }]),
     { id: 'clear', label: 'Clear draft', icon: 'close', disabled: !text.trim(), onSelect: () => { setText(''); input.current?.focus({ preventScroll: true }) } },
   ]
-  const optionItems = () => session ? sessionMenuItems(session) : chat ? chatItems : draftItems
+  const optionItems = () => session ? sessionMenuItems(session, !place) : chat ? chatItems : draftItems
   const onCardKey = (e: ReactKeyboardEvent<HTMLElement>) => {
     if (!chat || e.defaultPrevented || (e.target as HTMLElement).tagName === 'INPUT' || (e.target as HTMLElement).tagName === 'TEXTAREA') return
     if (e.shiftKey && e.key.toLowerCase() === 'r') { e.preventDefault(); rename() }
@@ -463,6 +485,7 @@ function PanelBody({ st }: { st: PanelState }) {
     }
   }, [st.prompt, conv.send])
   useLayoutEffect(() => {
+    if (onOpen) return undefined
     const trigger = agentTrigger() ?? document.querySelector<HTMLElement>('.as-agent-trigger')
     input.current?.focus({ preventScroll: true })
     const key = (e: KeyboardEvent) => {
@@ -490,7 +513,8 @@ function PanelBody({ st }: { st: PanelState }) {
     if (!id) return toast('Legan doesn’t have access here')
     setText('')
     if (asked) setQuote(null)
-    setSessionId(id)
+    if (onOpen) onOpen(id)
+    else setSessionId(id)
   }
   const suggestions = dropped ? [] : place ? place.starts : suggestionsFor({ issue: context.issue, document: st.document, documentKind: onScreen?.kind === 'deck' ? 'deck' : onScreen?.template ? 'template' : blankDocument(onScreen) ? 'blank' : 'document', project: context.project })
   const suggest = (prompt: string) => {
@@ -511,19 +535,21 @@ function PanelBody({ st }: { st: PanelState }) {
     conv.send(withQuote(asked, q), context)
   }
 
+  const Shell = onOpen ? 'section' : 'aside'
   const asideStyle: CSSProperties & { '--ap-top': string; '--ap-inset': string } = { '--ap-top': box.top + 'px', '--ap-inset': box.right + 'px' }
   return (
-    <aside id="legan-agent" className="ap" style={asideStyle} aria-label="Agent" tabIndex={-1} onKeyDown={onCardKey}>
+    <Shell {...(onOpen ? { className: 'ap ap-page', 'aria-label': 'Chat', 'data-chat': shown?.id, 'data-new': !shown || undefined } : { id: 'legan-agent', className: 'ap', style: asideStyle, 'aria-label': 'Agent', tabIndex: -1 })} onKeyDown={onCardKey}>
       <header className="ap-head">
-        {started || historyItems.length > 1 ? (
+        {!onOpen && (started || historyItems.length > 1) ? (
           <Button kind="ghost" className="ap-current" ref={historyMenu.ref} title={title} aria-label={title + ', chat history'}
             aria-haspopup="menu" aria-expanded={historyMenu.open} onClick={historyMenu.toggle}>
             <span className="ap-title">{title}</span><Icon name="chevronDown" />
           </Button>
         ) : <h2 className="ap-current ap-title" title={title}>{title}</h2>}
+        {onOpen && started && <IconButton icon="plus" label="New chat" keys="C" onClick={() => onOpen(null)} />}
         <ActionMenu label="Chat options" size="md" align="end" width={229} items={optionItems} />
-        <Tooltip label="Open in Work"><Button kind="ghost" icon="railWorkbench" className="ap-open" to={workPath} aria-label="Open in Work" onClick={openInWork} /></Tooltip>
-        <IconButton {...(place ? { icon: 'sidebar', className: 'ap-dock' } : { icon: 'close' })} label="Close agent" keys="Esc" onClick={closeAgentPanel} />
+        {!onOpen && <Tooltip label={inWork.label}><Button kind="ghost" icon={inWork.icon} className="ap-open" to={workPath} aria-label={inWork.label} onClick={openInWork} /></Tooltip>}
+        {!onOpen && <IconButton {...(place ? { icon: 'sidebar', className: 'ap-dock' } : { icon: 'close' })} label="Close agent" keys="Esc" onClick={closeAgentPanel} />}
       </header>
       {historyMenu.open && <Menu anchor={historyMenu.anchor} onClose={historyMenu.close} align="start" width={300} room="calc(min(388px, 100vw - 16px) - 2 * var(--space-2-5))" label="Chat history" search={historyItems.length > 10} placeholder="Find a chat…" items={historyItems} />}
       <div ref={session ? follow.ref : undefined} className="ap-body">
@@ -572,6 +598,6 @@ function PanelBody({ st }: { st: PanelState }) {
           {...(session ? attach.pill : { sources, onSourcesChange: setSources })}
           model={remote || session || place ? runChoice.pill : { value: model, options: MODELS.map(m => ({ value: m, label: m.replace(/^Claude /, ''), iconNode: <ModelLogo model={m} /> })), onChange: (m: string) => { update({ agentModel: m }); if (chat) patchRun(chat.id, { model: m }) } }} />
       </div>
-    </aside>
+    </Shell>
   )
 }

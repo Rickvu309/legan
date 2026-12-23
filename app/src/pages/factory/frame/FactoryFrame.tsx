@@ -2,10 +2,12 @@ import { useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Project } from '../../../../../shared/index.ts'
 import { useHotkey } from '../../../design-system/index.ts'
 import { navigate, useRoute } from '../../../lib/router.ts'
-import { needsYou, waitingIn } from '../home/home.ts'
+import { agentLists } from '../agents/agents.ts'
+import { needsYou } from '../home/home.ts'
 import { useFacts } from '../home/useFacts.ts'
 import { FactorySidebar } from './FactorySidebar.tsx'
 import { useKeptScroll } from './keptScroll.ts'
+import { NeedsYouKey } from './NeedsYou.tsx'
 import { MODULES, type FactoryModule } from './modules.ts'
 import { createIn, modulePath, type ModuleId } from './paths.ts'
 
@@ -13,7 +15,7 @@ type FrameProps = { project: Project; module: ModuleId; section?: string | null;
 
 export function FactoryFrame({ project, module, section = null, current, children }: FrameProps) {
   const facts = useFacts(project.id)
-  const waiting = useMemo(() => waitingIn(needsYou(facts)), [facts])
+  const { waiting, running } = useMemo(() => ({ waiting: needsYou(facts), running: agentLists(facts).running }), [facts])
   const { path, raw } = useRoute()
   const here = `${project.id} ${module} ${current}`
   const [away, setAway] = useState<string | null>(null)
@@ -29,8 +31,9 @@ export function FactoryFrame({ project, module, section = null, current, childre
   }
   return (
     <>
-      <FactorySidebar project={project} module={module} current={current} waiting={waiting} main={away === here} entering={entering} onMain={() => setAway(here)} onOpen={open} onLink={enter} />
+      <FactorySidebar project={project} module={module} current={current} waiting={waiting} running={running} main={away === here} entering={entering} onMain={() => setAway(here)} onOpen={open} onLink={enter} />
       {MODULES.map(item => <ModuleKey key={item.id} item={item} project={project.id} onOpen={open} />)}
+      <NeedsYouKey project={project.id} />
       <CreateKey module={module} section={section} project={project.id} />
       {children}
     </>

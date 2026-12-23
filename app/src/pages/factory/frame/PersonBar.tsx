@@ -1,4 +1,4 @@
-import { useMemo, type KeyboardEvent } from 'react'
+import { useMemo } from 'react'
 import { Avatar, Button, EmptyState, IconButton, Popover, Text, usePerson, usePopover } from '../../../design-system/index.ts'
 import { whenText } from '../../../lib/when.ts'
 import { threads, unreadCount } from '../../../lib/inbox.ts'
@@ -7,6 +7,8 @@ import { update, useStore, type AppState } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
 import { HelpMenu } from '../../../shell/HelpMenu.tsx'
 import { recordPath } from '../kit/kinds.ts'
+import { firstStop, stepThrough } from './listKeys.ts'
+import { agentPath } from './paths.ts'
 
 type Note = AppState['inbox'][number]
 
@@ -42,18 +44,8 @@ function useNotes(project: string): { note: Note; to: string }[] {
     const order = attempt && orders.find(one => one.id === attempt.order)
     if (order) return [{ note, to: recordPath('workOrder', order.key) }]
     const session = sessions.find(one => one.id === note.session)
-    return session?.project === project ? [{ note, to: `/workbench/${session.id}` }] : []
+    return session?.project === project ? [{ note, to: agentPath(project, session.id) }] : []
   }), [inbox, attempts, orders, sessions, project])
-}
-
-const firstStop = (list: HTMLElement | null) => (list?.querySelector('a') ?? list)?.focus({ preventScroll: true })
-
-function stepThrough(event: KeyboardEvent<HTMLUListElement>) {
-  const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
-  if (!step) return
-  event.preventDefault()
-  const links = [...event.currentTarget.querySelectorAll('a')]
-  links[Math.min(links.length - 1, Math.max(0, links.indexOf(event.target as HTMLAnchorElement) + step))]?.focus()
 }
 
 export function Notifications({ project }: { project: string }) {
