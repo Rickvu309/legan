@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       request: { type: string, default: '' }
-      sides: { type: string, default: '["af1f24ee6","b8b34bf70"]' }
+      sides: { type: string, default: '["af1f24ee6"]' }
 permissions:
   contents: read
 jobs:
@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         side: ${{ fromJSON(inputs.sides) }}
-        copy: [1, 2, 3, 4, 5]
+        copy: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: { fetch-depth: 0 }
@@ -27,9 +27,12 @@ jobs:
           SIDE: ${{ matrix.side }}
         run: |
           cp runner/test/repeat-check.mjs "$RUNNER_TEMP/r.mjs"
+          cp runner/test/lock.mjs runner/test/patch.mjs "$RUNNER_TEMP/"
           rm -rf runner && git checkout "$SIDE" -- runner
           cp "$RUNNER_TEMP/r.mjs" runner/test/repeat-check.mjs
+          node "$RUNNER_TEMP/lock.mjs"
+          node "$RUNNER_TEMP/patch.mjs"
           cd runner
           for n in 1 2 3 4; do node --test --test-timeout=60000 --test-reporter=tap test/repeat-check.mjs > "../out-$n.txt" 2>&1 & done
           wait
-          grep -hE "STUCK|^# (pass|fail) " ../out-*.txt
+          grep -hE "STUCK|LOCK|^# (pass|fail) " ../out-*.txt
