@@ -40,7 +40,7 @@ If someone adds commits to the pull request, the work order says that it has com
 
 - It never pushes to your default branch.
 - It never overwrites a branch that someone else changed.
-- It never opens a second pull request for the same attempt. If a delivery is cut off, **Deliver again** picks up what is already on GitHub.
+- It never opens a second pull request for the same attempt. If a delivery is cut off, the work order says Legan doesn't know whether the pull request was opened. **Deliver again** looks on GitHub first, and never opens a second one.
 
 ## When it doesn't work
 
@@ -57,6 +57,7 @@ The work order says why, and what to do. Your accepted work stays on the compute
 | The accepted commit isn't on the computer any more | Build again. The new build needs its own review |
 | The computer was removed | Build again on another computer, and review that build |
 | Lost contact with the computer | Check that it's on and connected, then deliver again |
+| The delivery was stopped, or the computer restarted during it | Deliver again. It looks on GitHub first, and never opens a second pull request |
 | The repository isn't on GitHub | Push the branch yourself. The page names it and the computer it's on |
 
 ## See also
