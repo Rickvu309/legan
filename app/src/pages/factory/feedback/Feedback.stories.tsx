@@ -116,7 +116,7 @@ export const Item: Story = {
     await waitFor(() => expect(getRoute().path).toBe('/feedback/FB-8'))
     await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(getRoute().path).toBe('/feedback/FB-9'))
-    await expect(saved('FB-9')?.status).toBe('new')
+    await waitFor(() => expect(saved('FB-9')?.status).toBe('new'))
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(getRoute().path).toBe(INBOX))
   },
@@ -220,10 +220,10 @@ export const Theme: Story = {
     const canvas = within(canvasElement)
     await userEvent.click(await canvas.findByRole('button', { name: 'Draft a work order' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Create work order' }))
-    await expect(await canvas.findByText('WO-3')).toBeVisible()
-    const order = getState().workOrders?.find(one => one.key === 'WO-3')
+    await waitFor(() => expect(savedTheme('THM-2')?.workOrders).toHaveLength(1))
+    const order = getState().workOrders?.find(one => one.id === savedTheme('THM-2')?.workOrders[0])
+    await expect(await canvas.findByText(order!.key)).toBeVisible()
     await expect(order?.body.filter(block => block.type === 'quote').map(block => 'text' in block && block.text)).toEqual(['My colleague paid it again.'])
-    await expect(savedTheme('THM-2')?.workOrders).toEqual([order?.id])
     await expect(savedTheme('THM-2')?.status).toBe('planned')
   },
 }
