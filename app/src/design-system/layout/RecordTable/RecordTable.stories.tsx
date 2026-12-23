@@ -186,6 +186,14 @@ const center = (node: Element) => {
 }
 const frames = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
 
+const withPointer = (kind: 'mouse' | 'touch') => () => {
+  const real = window.matchMedia
+  window.matchMedia = query => query === '(hover: none)'
+    ? Object.assign(new EventTarget(), { matches: kind === 'touch', media: query }) as MediaQueryList
+    : real.call(window, query)
+  return () => { window.matchMedia = real }
+}
+
 export const Playground: Story = { args: { more: true, rowActions: actionsOf } }
 
 export const GroupedByPhase: Story = {
@@ -331,6 +339,7 @@ export const MovingRows: Story = {
 }
 
 export const MovingWhileSorted: Story = {
+  beforeEach: withPointer('mouse'),
   args: { onRowMove: fn() },
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
@@ -360,6 +369,7 @@ export const RefusedMove: Story = {
 }
 
 export const ThirdPressClearsTheSort: Story = {
+  beforeEach: withPointer('mouse'),
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
     const head = c.getByRole('columnheader', { name: 'Status' })
@@ -383,6 +393,29 @@ export const ThirdPressClearsTheSort: Story = {
   },
 }
 
+export const TouchHeads: Story = {
+  beforeEach: withPointer('touch'),
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    const head = c.getByRole('columnheader', { name: 'Status' })
+    const button = c.getByRole('button', { name: 'Status' })
+    await expect(button).toHaveAttribute('aria-haspopup', 'menu')
+    await expect(c.queryByRole('button', { name: 'Options for Status' })).toBeNull()
+    const choose = async () => {
+      await userEvent.click(button)
+      await waitFor(() => expect(screen.getByRole('menuitemradio', { name: 'Sort ascending' })).toBeVisible())
+      await expect(screen.getByRole('menuitem', { name: 'Hide' })).toBeVisible()
+      await userEvent.click(screen.getByRole('menuitemradio', { name: 'Sort ascending' }))
+    }
+    await choose()
+    await expect(args.onSort).toHaveBeenLastCalledWith({ key: 'state', dir: 'asc' })
+    await expect(head).toHaveAttribute('aria-sort', 'ascending')
+    await choose()
+    await expect(args.onSort).toHaveBeenLastCalledWith(null)
+    await expect(head).not.toHaveAttribute('aria-sort')
+  },
+}
+
 export const KeysAfterADialog: Story = {
   render: args => <><button type="button">New work order</button><Screen><WorkOrders {...args} /></Screen></>,
   play: async ({ canvasElement }) => {
@@ -398,6 +431,7 @@ export const KeysAfterADialog: Story = {
 }
 
 export const ColumnsFromTheHead: Story = {
+  beforeEach: withPointer('mouse'),
   args: { more: true },
   render: args => <Screen width={1100}><WorkOrders {...args} /></Screen>,
   play: async ({ canvasElement, args }) => {
