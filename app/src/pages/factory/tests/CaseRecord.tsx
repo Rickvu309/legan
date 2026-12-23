@@ -2,14 +2,15 @@ import type { TestCase, TestResult, TestRun } from '../../../../../shared/index.
 import { Button, Callout, PropertyList, PropertyRow, PropertySection, Textarea } from '../../../design-system/index.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
+import { useFreshPulls } from '../delivery/useFreshPulls.ts'
 import { dayText } from '../kit/kinds.ts'
 import { useCopyKeys } from '../kit/recordMenu.ts'
 import { RecordBody, Section, Title } from '../kit/RecordPage.tsx'
 import { SaveNote, SaveProblem } from '../kit/SaveNote.tsx'
 import { editRecord, useEdits, useRecords } from '../kit/useEdits.ts'
 import { CaseActivity } from './CaseActivity.tsx'
-import { AgainTag, ResultTag } from './marks.tsx'
-import { lastOf, readyAgain, resultIn, type Orders, whenOf } from './model.ts'
+import { Awaiting, ResultTag, Standing } from './marks.tsx'
+import { lastOf, readyAgain, resultIn, type Orders, waitingFor, whenOf } from './model.ts'
 import { openNewTestRun } from './NewTestRun.tsx'
 import { Labels, MenuRow, NamedRow, criterionItems, criterionText, requirementItems, useLabelItems } from './pickers.tsx'
 import { StepsEditor } from './CaseSteps.tsx'
@@ -29,6 +30,8 @@ export function CaseRecord({ testCase: saved }: { testCase: TestCase }) {
   const orders = useOrders()
   const last = lastOf(results, testCase.id)
   const again = readyAgain(last, orders)
+  const waiting = waitingFor(last, orders)
+  useFreshPulls(last?.status === 'failed' && last.workOrder ? [last.workOrder] : NONE)
   const fix = last?.workOrder ? orders.get(last.workOrder) : null
   const inRuns = runs.filter(run => run.project === testCase.project && !run.archivedAt && (run.cases.includes(testCase.id) || results.run(run.id).has(testCase.id))).toReversed()
   const openRun = inRuns.find(run => !run.completedAt)
@@ -50,7 +53,8 @@ export function CaseRecord({ testCase: saved }: { testCase: TestCase }) {
         {testCase.archivedAt && (
           <Callout size="sm" title={`${testCase.key} is archived`}><p>It’s hidden from the list. Its results are kept.</p><Button size="sm" onClick={() => editRecord('testCases', testCase.id, { archivedAt: null })}>Restore</Button></Callout>
         )}
-        {again && fix && <Callout size="sm" icon="tstAgain" title="Ready to test again"><p>{fix.key} is delivered. The last result stays failed until someone tests it.</p></Callout>}
+        {again && fix && <Callout size="sm" icon="tstAgain" title="Ready to test again"><p>{fix.key} is merged. The last result stays failed until someone tests it.</p></Callout>}
+        {waiting && <Awaiting pull={waiting} />}
         <RecordBody id={testCase.id} value={testCase.body} placeholder="Why this is worth testing" onChange={body => edit({ body })} />
         <Section title="Before you start">
           <Textarea bare autoSize rows={1} className="tst-before" aria-label="Before you start" placeholder="Accounts, data and settings a tester needs" value={testCase.preconditions} onChange={e => edit({ preconditions: e.target.value })} />
@@ -62,7 +66,7 @@ export function CaseRecord({ testCase: saved }: { testCase: TestCase }) {
         <div className="tst-next">{test}<SaveNote edits={edits} /></div>
         <PropertyList>
           <PropertySection>
-            <NamedRow label="Last result"><PropertyRow label="Last result">{again ? <AgainTag /> : last ? <ResultTag status={last.status} /> : 'Never tested'}</PropertyRow></NamedRow>
+            <NamedRow label="Last result"><PropertyRow label="Last result"><Standing result={last} again={again} waiting={waiting} never="Never tested" /></PropertyRow></NamedRow>
             <MenuRow named {...(!testCase.labels.length && { icon: 'tag' })} label="Labels" placeholder="Add labels" search items={labelItems}>{testCase.labels.length ? <Labels ids={testCase.labels} /> : null}</MenuRow>
           </PropertySection>
         </PropertyList>

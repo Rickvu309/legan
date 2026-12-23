@@ -1,4 +1,4 @@
-import type { Block, TestCase, TestFile, TestResult, TestRun, TestStatus, WorkOrder } from '../../../../shared/index.ts'
+import type { Block, TestCase, TestFile, TestResult, TestRun, TestStatus, WorkDelivery, WorkOrder } from '../../../../shared/index.ts'
 
 const PROJECT = 'invoices'
 const at = (day: number, time = '03:00') => `2027-01-${String(day).padStart(2, '0')}T${time}:00.000Z`
@@ -42,7 +42,13 @@ const FIX: WorkOrder = {
   id: 'wor-25', key: 'WO-25', project: PROJECT, title: 'Fix: An invoice paid this morning gets no reminder', type: 'fix', priority: 'high',
   body: [text('f1', 'TC-2 failed in TR-1 Reminder emails, first pass at step 2.'), text('f2', 'The client had paid at 7:12 and still got the email at 8:00.')],
   outOfScope: '', criteria: [{ id: 'c1', text: 'No email goes out for an invoice that is paid or void.' }], ready: true, repository: 'github.com/kestrel/client-portal', target: null,
-  pins: { blueprint: { id: 'bpr-1', revision: 2 }, requirements: [{ id: 'rqm-1', revision: 2 }], at: at(11) }, stage: 'delivered', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null, createdAt: at(11), updatedAt: at(13),
+  pins: { blueprint: { id: 'bpr-1', revision: 2 }, requirements: [{ id: 'rqm-1', revision: 2 }], at: at(11) }, stage: 'delivered', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: 'dlv-wor-25-1', createdAt: at(11), updatedAt: at(13),
+}
+
+const DELIVERY: WorkDelivery = {
+  id: 'dlv-wor-25-1', order: FIX.id, attempt: 'wor-25:1', n: 1, run: 'run-wor-25-deliver-1', state: 'delivered', repository: FIX.repository!, branch: 'legan/wo-25-attempt-1', head: '9d1c44e0b72',
+  pullRequest: { url: 'https://github.com/kestrel/client-portal/pull/121', number: 121, title: `${FIX.key} ${FIX.title}`, branch: 'legan/wo-25-attempt-1', head: '9d1c44e0b72', state: 'merged', seenAt: at(13, '01:40') },
+  error: null, reason: null, startedAt: at(12, '08:00'), endedAt: at(12, '08:02'),
 }
 
 export const tests = () => {
@@ -59,5 +65,6 @@ export const tests = () => {
       result(2, 1, 'passed', at(13, '02:05'), { by: 'hp' }), result(2, 2, 'failed', at(13, '02:12'), { step: 's2', note: 'Same as in TR-1. The fix wasn’t on staging yet.', files: [PICTURE], workOrder: FIX.id }),
     ],
     workOrders: [FIX],
+    workDeliveries: [DELIVERY],
   }
 }

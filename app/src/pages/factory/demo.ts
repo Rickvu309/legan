@@ -103,6 +103,7 @@ export const data = () => {
     workOrders: [reminders, order(2, 'Let finance turn reminders off for one client'), ...more.workOrders, ...tested.workOrders],
     workAttempts: [firstAttempt, ...more.workAttempts],
     workReviews: [firstReview, ...more.workReviews],
+    workDeliveries: [...more.workDeliveries, ...tested.workDeliveries],
     requirements: [...inTree([
       requirement(1, REMIND, [6, 9], { revision: 2, revisionMark: markOf(REMIND) }),
       requirement(2, LATE_NOW, [7, 12], { revision: 1, revisionMark: markOf(LATE) }),

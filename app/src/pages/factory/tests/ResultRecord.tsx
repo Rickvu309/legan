@@ -1,8 +1,9 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
-import type { TestCase, TestResult, TestRun, TestStatus } from '../../../../../shared/index.ts'
+import type { PullRequest, TestCase, TestResult, TestRun, TestStatus } from '../../../../../shared/index.ts'
 import { Avatar, Button, Callout, Kbd, Menu, Textarea, Tooltip, toast, useHotkey, usePopover } from '../../../design-system/index.ts'
 import { useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
+import { useFreshPulls } from '../delivery/useFreshPulls.ts'
 import { StageMark, stageOf } from '../kit/marks.tsx'
 import { RecordBody, RefRow, Section } from '../kit/RecordPage.tsx'
 import { useRecords } from '../kit/useEdits.ts'
@@ -10,7 +11,7 @@ import { useRepositories } from '../work-orders/repositories.ts'
 import { CaseActivity } from './CaseActivity.tsx'
 import { useEvidence } from './evidence.ts'
 import { EvidenceFiles, EvidencePicker } from './Evidence.tsx'
-import { RESULT, ResultTag } from './marks.tsx'
+import { Awaiting, RESULT, ResultTag } from './marks.tsx'
 import { STATUSES, changedSince, whenOf } from './model.ts'
 import { criterionText } from './pickers.tsx'
 import { Proves } from './Proves.tsx'
@@ -19,13 +20,16 @@ import { StepsList } from './CaseSteps.tsx'
 import { fixResult, useOrders, useTester } from './store.ts'
 import { whenText } from '../kit/clock.ts'
 
-type ResultRecordProps = { run: TestRun; testCase: TestCase; result: TestResult | null; again: boolean }
+const NONE: never[] = []
 
-export function ResultRecord({ run, testCase, result, again }: ResultRecordProps) {
+type ResultRecordProps = { run: TestRun; testCase: TestCase; result: TestResult | null; again: boolean; waiting: PullRequest | null }
+
+export function ResultRecord({ run, testCase, result, again, waiting }: ResultRecordProps) {
   const running = !run.completedAt && !run.archivedAt
   const orders = useOrders()
   const tester = useTester()
   const time = useTime()
+  useFreshPulls(result?.status === 'failed' && result.workOrder ? [result.workOrder] : NONE)
   const requirement = useStore(s => s.requirements?.find(one => one.id === testCase.requirement))
   const criterion = criterionText(requirement?.criteria ?? [], testCase.criterion)
   const [draft, setDraft] = useResultDraft(run.id, testCase.id)
@@ -49,7 +53,8 @@ export function ResultRecord({ run, testCase, result, again }: ResultRecordProps
       <div className="tst-main tst-single">
         <h1 className="tst-title">{testCase.title}</h1>
         {requirement && <Proves requirement={requirement} criterion={criterion} />}
-        {again && <Callout size="sm" icon="tstAgain" title="Ready to test again"><p>The fix is delivered. This result stays failed until someone tests it.</p></Callout>}
+        {again && <Callout size="sm" icon="tstAgain" title="Ready to test again"><p>The fix is merged. This result stays failed until someone tests it.</p></Callout>}
+        {waiting && <Awaiting pull={waiting} />}
         {running && <ResultButtons now={form?.status ?? result?.status ?? 'untested'} clear={!!result} onPress={press} />}
         {kept && <p className="tst-hint tst-kept">What you wrote for {RESULT[kept.status].label.toLowerCase()} isn’t saved yet. Press {RESULT[kept.status].label} to go on.</p>}
         {result && !form && (

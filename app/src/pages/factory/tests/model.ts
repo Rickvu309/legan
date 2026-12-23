@@ -1,4 +1,5 @@
-import type { Requirement, TestCase, TestResult, TestRun, TestStatus, WorkOrder } from '../../../../../shared/index.ts'
+import type { PullRequest, Requirement, TestCase, TestResult, TestRun, TestStatus, WorkOrder } from '../../../../../shared/index.ts'
+import type { Change } from '../kit/change.ts'
 
 export const STATUSES = ['passed', 'failed', 'blocked', 'skipped', 'untested'] as const satisfies readonly TestStatus[]
 
@@ -87,10 +88,17 @@ export function runState(run: TestRun, counts: Counts): RunState {
   return counts.passed && counts.passed === totalOf(counts) ? 'passed' : 'ended'
 }
 
-export type Orders = ReadonlyMap<string, WorkOrder>
+export type Fix = WorkOrder & { change: Change }
+
+export type Orders = ReadonlyMap<string, Fix>
 
 export const readyAgain = (result: TestResult | null, orders: Orders): boolean =>
-  result?.status === 'failed' && !!result.workOrder && orders.get(result.workOrder)?.stage === 'delivered'
+  result?.status === 'failed' && !!result.workOrder && orders.get(result.workOrder)?.change.state === 'merged'
+
+export function waitingFor(result: TestResult | null, orders: Orders): PullRequest | null {
+  const change = result?.status === 'failed' && result.workOrder ? orders.get(result.workOrder)?.change : undefined
+  return change?.state === 'open' ? change.pull : null
+}
 
 export function nextToTest(run: TestRun, results: Results, orders: Orders, after?: string): string | null {
   const cases = casesIn(run, results)

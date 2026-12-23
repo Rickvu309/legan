@@ -105,10 +105,11 @@ test('records opened just now do not push the chats out', () => {
 
 test('new feedback and tests to run again are one row each and count for all they stand for', () => {
   const item = (id: string, changes: Partial<Feedback> = {}): Feedback => ({ id, key: id, project: 'invoices', title: id, body: [], type: 'bug', status: 'new', source: '', from: '', receivedAt: '2027-01-12T00:00:00Z', theme: null, labels: [], files: [], createdAt: '2027-01-12T00:00:00Z', ...changes })
-  const fix: WorkOrder = { ...order, id: 'fix', stage: 'delivered' }
+  const fix: WorkOrder = { ...order, id: 'fix', stage: 'delivered', latestDelivery: 'fixed' }
+  const merged = { id: 'fixed', order: 'fix', startedAt: '2027-01-12T00:00:00Z', pullRequest: { url: '', number: 57, title: '', branch: '', head: '', state: 'merged', seenAt: '2027-01-12T00:00:00Z' } } as WorkDelivery
   const run: TestRun = { id: 'run', key: 'TR-9', project: 'invoices', title: 'Run', body: [], createdAt: '2027-01-11T00:00:00Z', cases: ['c1', 'c2'], attempt: null, completedAt: null }
   const failed = (id: string): TestResult => ({ id: `${id}-result`, project: 'invoices', run: 'run', case: id, status: 'failed', step: null, note: '', files: [], workOrder: 'fix', tested: { title: '', preconditions: '', steps: [] }, after: [], recordedAt: '2027-01-11T01:00:00Z' })
-  const rows = needsYou(facts({ orders: [fix], blueprints: [], testRuns: [run], testResults: [failed('c1'), failed('c2')], feedback: [item('a'), item('b'), item('c', { status: 'dismissed' })] }))
+  const rows = needsYou(facts({ orders: [fix], deliveries: [merged], blueprints: [], testRuns: [run], testResults: [failed('c1'), failed('c2')], feedback: [item('a'), item('b'), item('c', { status: 'dismissed' })] }))
   assert.deepEqual(rows.map(one => [one.title, one.to, one.count]), [['2 new pieces of feedback', '/factory/invoices/feedback', 2], ['2 test cases are ready to test again', '/test-run/TR-9', 2]])
   assert.deepEqual(waitingIn(rows), { feedback: 2, tests: 2 })
   assert.equal(thingsIn(rows), 4)

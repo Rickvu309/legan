@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { TestCase, TestResult, TestRun, TestStatus, WorkOrder } from '../../../../../shared/index.ts'
-import { changedSince, countsOf, coverageOf, csvOf, lastOf, latestIds, nextToTest, readyAgain, resultIn, resultsOf, runState } from './model.ts'
+import type { TestCase, TestResult, TestRun, TestStatus } from '../../../../../shared/index.ts'
+import { changedSince, countsOf, coverageOf, csvOf, lastOf, latestIds, nextToTest, readyAgain, resultIn, resultsOf, runState, waitingFor, type Fix, type Orders } from './model.ts'
 import { movedStep, pastedSteps, withLastEmpty } from './steps.ts'
 
 const at = (minute: number) => `2027-01-10T08:${String(minute).padStart(2, '0')}:00.000Z`
 const testCase = (id: string, extra: Partial<TestCase> = {}): TestCase => ({ id, key: id.toUpperCase(), project: 'p', title: `Case ${id}`, body: [], preconditions: '', steps: [], requirement: 'r', criterion: 'c1', labels: [], createdAt: at(0), ...extra })
 const run = (id: string, cases: string[], extra: Partial<TestRun> = {}): TestRun => ({ id, key: id, project: 'p', title: id, body: [], cases, attempt: null, completedAt: null, createdAt: at(0), ...extra })
 const result = (of: string, id: string, status: TestStatus, minute: number, extra: Partial<TestResult> = {}): TestResult => ({ id: `${of}:${id}:${minute}`, project: 'p', run: of, case: id, status, step: null, note: '', files: [], tested: { title: `Case ${id}`, preconditions: '', steps: [] }, by: 'me', recordedAt: at(minute), at: at(minute), ...extra })
-const orders = (stage: WorkOrder['stage']) => new Map([['w', { id: 'w', stage } as WorkOrder]])
-const NO_ORDERS = new Map<string, WorkOrder>()
+const orders = (state: Fix['change']['state']): Orders => new Map([['w', { id: 'w', change: { state, pull: state === 'none' ? null : { number: 57, state } } } as Fix]])
+const NO_ORDERS: Orders = new Map()
 
 test('the newest result of a case counts, the earlier ones are kept, and clearing makes it untested again', () => {
   const release = run('one', ['a', 'b'])
@@ -63,12 +63,20 @@ test('a run says all passed only when it ended and every case passed', () => {
   assert.equal(runState(run('one', ['a']), countsOf(run('one', ['a']), resultsOf([result('one', 'a', 'passed', 1)]))), 'running')
 })
 
-test('a failed case is ready to test again once its fix is delivered, and stays failed', () => {
+test('a failed case is ready to test again once its fix is merged, and stays failed', () => {
   const failed = result('one', 'a', 'failed', 1, { workOrder: 'w' })
-  assert.equal(readyAgain(failed, orders('accepted')), false)
-  assert.equal(readyAgain(failed, orders('delivered')), true)
+  assert.equal(readyAgain(failed, orders('none')), false)
+  assert.equal(readyAgain(failed, orders('merged')), true)
   assert.equal(resultIn(resultsOf([failed]), 'one', 'a')?.status, 'failed')
-  assert.equal(readyAgain(result('one', 'a', 'failed', 2), orders('delivered')), false)
+  assert.equal(readyAgain(result('one', 'a', 'failed', 2), orders('merged')), false)
+})
+
+test('until the fix is merged the case waits for its pull request, and a closed one promises nothing', () => {
+  const failed = result('one', 'a', 'failed', 1, { workOrder: 'w' })
+  assert.equal(waitingFor(failed, orders('open'))?.number, 57)
+  assert.equal(readyAgain(failed, orders('open')), false)
+  for (const state of ['none', 'merged', 'closed'] as const) assert.equal(waitingFor(failed, orders(state)), null)
+  assert.equal(waitingFor(result('one', 'a', 'passed', 2, { workOrder: 'w' }), orders('open')), null)
 })
 
 test('the next case is the first untested one after this one, then round to the start, then what is ready to test again', () => {
@@ -77,8 +85,8 @@ test('the next case is the first untested one after this one, then round to the 
   assert.equal(nextToTest(release, resultsOf([result('one', 'b', 'passed', 1)]), NO_ORDERS, 'b'), 'c')
   assert.equal(nextToTest(release, resultsOf([result('one', 'c', 'passed', 1)]), NO_ORDERS, 'c'), 'a')
   const all = ['a', 'b', 'c'].map((id, i) => result('one', id, id === 'a' ? 'failed' : 'passed', i, id === 'a' ? { workOrder: 'w' } : {}))
-  assert.equal(nextToTest(release, resultsOf(all), orders('delivered')), 'a')
-  assert.equal(nextToTest(release, resultsOf(all), orders('ready')), null)
+  assert.equal(nextToTest(release, resultsOf(all), orders('merged')), 'a')
+  assert.equal(nextToTest(release, resultsOf(all), orders('open')), null)
 })
 
 test('a criterion is passed only when every case that checks it passed last time', () => {
