@@ -116,8 +116,8 @@ export const Playground: Story = {
   play: async ({ canvasElement, args }) => {
     await openPanel(canvasElement)
     await expect(topSearch()).toHaveFocus()
-    await expect(inPanel().getByRole('button', { name: 'Group by, Phase' })).toBeVisible()
-    await expect(inPanel().getByRole('button', { name: 'Columns, 8 of 10' })).toBeVisible()
+    await expect(inPanel().getByRole('button', { name: 'Group by Phase' })).toBeVisible()
+    await expect(inPanel().getByRole('button', { name: 'Columns 8 of 10' })).toBeVisible()
     const edges = ['Group by, Phase', 'Children, Show all children', 'Status'].map(name => inPanel().getByRole('button', { name }).lastElementChild!.getBoundingClientRect().right)
     await expect(Math.max(...edges) - Math.min(...edges)).toBeLessThan(1)
     await userEvent.click(inPanel().getByRole('radio', { name: 'Board' }))
@@ -131,12 +131,12 @@ export const FiltersOn: Story = {
   args: { statuses: ['ready', 'blocked'] },
   play: async ({ canvasElement, args }) => {
     await openPanel(canvasElement)
-    await expect(inPanel().getByRole('button', { name: 'Status, Ready, Blocked' })).toBeVisible()
+    await expect(inPanel().getByRole('button', { name: 'Status Ready, Blocked' })).toBeVisible()
     await drill(/^Status/)
-    await userEvent.click(inPanel().getByRole('checkbox', { name: 'Draft, 4' }))
+    await userEvent.click(inPanel().getByRole('checkbox', { name: 'Draft 4' }))
     await expect(args.onStatus).toHaveBeenLastCalledWith(['ready', 'blocked', 'draft'])
     await userEvent.click(inPanel().getByRole('button', { name: /back to/ }))
-    const row = inPanel().getByRole('button', { name: 'Status, 3 selected' })
+    const row = inPanel().getByRole('button', { name: 'Status 3 selected' })
     await expect(row).toHaveFocus()
     await userEvent.click(inPanel().getByRole('button', { name: 'Clear Status' }))
     await expect(inPanel().getByRole('button', { name: 'Status' })).toHaveFocus()
@@ -166,7 +166,7 @@ export const SortDirection: Story = {
     await userEvent.click(inPanel().getByRole('radio', { name: 'Descending' }))
     await expect(within(list).getByRole('radio', { name: 'Updated' }).getBoundingClientRect().top).toBeCloseTo(before, 0)
     await userEvent.click(inPanel().getByRole('button', { name: /back to/ }))
-    await expect(inPanel().getByRole('button', { name: 'Sort, Updated, descending' })).toHaveFocus()
+    await expect(inPanel().getByRole('button', { name: 'Sort Updated descending' })).toHaveFocus()
   },
 }
 
@@ -174,10 +174,10 @@ export const SearchFindsAnOption: Story = {
   play: async ({ canvasElement, args }) => {
     await openPanel(canvasElement)
     await userEvent.type(topSearch(), 'blocked')
-    await expect(inPanel().getByRole('checkbox', { name: 'Status: Blocked, 1' })).toBeVisible()
+    await expect(inPanel().getByRole('checkbox', { name: 'Status: Blocked 1' })).toBeVisible()
     await userEvent.keyboard('{Enter}')
     await expect(args.onStatus).toHaveBeenLastCalledWith(['blocked'])
-    await expect(inPanel().getByRole('checkbox', { name: 'Status: Blocked, 1' })).toBeChecked()
+    await expect(inPanel().getByRole('checkbox', { name: 'Status: Blocked 1' })).toBeChecked()
     await expect(topSearch()).toHaveFocus()
   },
 }
@@ -206,18 +206,18 @@ export const Keyboard: Story = {
     await userEvent.keyboard('{ArrowDown}{Enter}')
     await expect(args.onGroup).toHaveBeenLastCalledWith('status')
     await userEvent.keyboard('{ArrowLeft}')
-    await expect(inPanel().getByRole('button', { name: 'Group by, Status' })).toHaveFocus()
+    await expect(inPanel().getByRole('button', { name: 'Group by Status' })).toHaveFocus()
     await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}')
     await expect(inPanel().getByRole('textbox', { name: 'Search Columns' })).toHaveFocus()
     await userEvent.keyboard('{Escape}')
-    await expect(inPanel().getByRole('button', { name: 'Columns, 8 of 10' })).toHaveFocus()
+    await expect(inPanel().getByRole('button', { name: 'Columns 8 of 10' })).toHaveFocus()
     await userEvent.keyboard('blo')
     await expect(topSearch()).toHaveValue('blo')
     await userEvent.keyboard('{Enter}')
     await expect(args.onStatus).toHaveBeenLastCalledWith(['blocked'])
     await userEvent.clear(topSearch())
     for (let i = 0; i < 5; i++) await userEvent.keyboard('{ArrowDown}')
-    await expect(inPanel().getByRole('button', { name: 'Status, Blocked' })).toHaveFocus()
+    await expect(inPanel().getByRole('button', { name: 'Status Blocked' })).toHaveFocus()
     await userEvent.keyboard('{Delete}')
     await expect(args.onStatus).toHaveBeenLastCalledWith([])
     await userEvent.keyboard('{Escape}')

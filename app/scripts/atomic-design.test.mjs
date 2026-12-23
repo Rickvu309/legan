@@ -125,3 +125,8 @@ test('a TypeScript part and its story are read like JavaScript ones', () => {
   assert.deepEqual(issues, [])
   assert.deepEqual(parts['Atoms/Forms/Input'].usedBy, ['Atoms/Forms/Toggle', 'Molecules/Forms/Field'])
 })
+
+test('a type export is not a part', () => {
+  const { reexports } = inspectModule("export { Tree } from './Tree.tsx'\nexport type { TreeItem } from './Tree.tsx'\n", 'index.ts')
+  assert.deepEqual(reexports.map(each => each.names), [['Tree']])
+})
