@@ -65,7 +65,7 @@ function Page({ blueprint: saved, asked, isNew }: { blueprint: Blueprint; asked:
           : approved && newWorkOrder && !blocked && !approving
             ? <SplitButton onClick={run} menuLabel="More actions" menuItems={[{ id: 'work-order', label: 'New work order', icon: 'plus', onSelect: newWorkOrder }]}>{label}</SplitButton>
             : <Button kind="primary" loading={approving} disabled={!!blocked} onClick={run}>{label}</Button>}
-      note={state.state === 'approved' && orders.words ? orders.words : noteOf(blueprint, state, blocked, using)}
+      note={noteOf(blueprint, state, blocked, using) + (state.state === 'approved' && orders.words ? `. ${orders.words}.` : '')}
       menu={[
         { id: 'revisions', label: 'See revisions', icon: 'clock', disabled: !seeRevisions, onSelect: () => seeRevisions?.() },
         ...(state.state === 'approved' && orders.open && newWorkOrder ? [{ id: 'work-order', label: 'New work order', icon: 'plus', onSelect: newWorkOrder }] : []),
