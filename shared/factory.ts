@@ -1,7 +1,7 @@
 import type { AgentId, RunState } from './agents.ts'
 import type { Block } from './documents.ts'
 import type { PriorityId } from './org.ts'
-import type { IssueFilter } from './work.ts'
+import type { IssueFile, IssueFilter } from './work.ts'
 
 export type SpecKind = 'requirement' | 'blueprint'
 
@@ -428,13 +428,17 @@ export type Feedback = FactoryRecord & {
   from: string
   receivedAt: string
   theme: string | null
+  quote?: string | null
   labels: string[]
-  files: string[]
+  files: IssueFile[]
+  requirements?: string[]
+  workOrders?: string[]
 }
 
 export type FeedbackTheme = FactoryRecord & {
   type: FeedbackType
   status: FeedbackStatus
+  statusAt?: string
   priority: PriorityId
   assignee: string | null
   labels: string[]
@@ -524,4 +528,17 @@ export type WorkOrdersView = {
   closed: string[]
 }
 
-export type FactoryViews = { workOrders?: Record<string, KeptViews<WorkOrdersView>> }
+export type FeedbackView = {
+  group: string
+  sort: string
+  direction: 'asc' | 'desc'
+  columns: ListLayout
+  filters: Record<string, string[]>
+  closed: string[]
+}
+
+export type FactoryViews = {
+  workOrders?: Record<string, KeptViews<WorkOrdersView>>
+  feedback?: Record<string, FeedbackView>
+  feedbackThemes?: Record<string, FeedbackView>
+}

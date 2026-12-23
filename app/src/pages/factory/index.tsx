@@ -13,7 +13,8 @@ import { MODULES } from './frame/modules.ts'
 import { Start } from './frame/Start.tsx'
 import { DeliverySlot } from './delivery/DeliverySlot.tsx'
 import { useDelivery } from './delivery/useDelivery.tsx'
-import { compose, dialogs } from './kit/compose.ts'
+import { openAddFeedback } from './feedback/AddFeedback.tsx'
+import { compose, dialogs, projectHere } from './kit/compose.ts'
 import { stageOf } from './kit/marks.tsx'
 import { useEditSaving } from './kit/useEdits.ts'
 import { openNewRequirement } from './requirements/NewRequirement.tsx'
@@ -36,6 +37,8 @@ export const routes: Route[] = [
   { path: '/work-order/:id', area: 'home', layout: 'rail', Component: Factory },
   { path: '/test-case/:id', area: 'home', layout: 'rail', Component: Factory },
   { path: '/test-run/:id', area: 'home', layout: 'rail', Component: Factory },
+  { path: '/feedback/:id', area: 'home', layout: 'rail', Component: Factory },
+  { path: '/theme/:id', area: 'home', layout: 'rail', Component: Factory },
   { path: '/work-order/:id/review', area: 'home', layout: 'rail', Component: Factory },
 ]
 
@@ -45,6 +48,10 @@ compose.blueprint = openNewBlueprint
 compose.workOrder = openNewWorkOrder
 compose.testCase = openNewTestCase
 compose.testRun = openNewTestRun
+compose.feedback = links => {
+  const project = links?.project ?? projectHere()
+  if (project) openAddFeedback(project)
+}
 dialogs.revisions = (record, initial) => openRevisions(record, { initial })
 slots.TargetSlot = TargetSlot
 slots.AttemptsSlot = AttemptsSlot
@@ -62,5 +69,6 @@ export function Host() {
   useHotkey('n b', () => compose.blueprint?.(), { enabled: enabled && !!compose.blueprint })
   useHotkey('n w', () => compose.workOrder?.(), { enabled: enabled && !!compose.workOrder })
   useHotkey('n t', () => compose.testCase?.(), { enabled })
+  useHotkey('n f', () => compose.feedback?.(), { enabled })
   return null
 }

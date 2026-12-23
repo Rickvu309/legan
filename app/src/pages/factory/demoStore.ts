@@ -7,6 +7,8 @@ export const refusal = (status: number, code: string, message: string): ApiError
 
 export const missing = (): ApiError => refusal(404, 'not_found', 'Nothing is here.')
 
+export const nextKey = (prefix: string, records: readonly { key: string }[] = []): string => `${prefix}-${Math.max(0, ...records.map(r => Number(r.key.split('-')[1]) || 0)) + 1}`
+
 export function freeze(kind: SpecRevision['kind'], record: Requirement | Blueprint, pins: SpecPin[], cause: SpecRevision['cause'] = 'approved'): number {
   const mark = markOf(record)
   const kept = (getState().factoryRevisions ?? []).filter(r => r.of === record.id).toSorted((a, b) => b.n - a.n)[0]

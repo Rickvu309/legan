@@ -6,6 +6,10 @@ import { Blueprints } from '../blueprints/Blueprints.tsx'
 import { Documents } from '../documents/Documents.tsx'
 import { DocumentsAside } from '../documents/DocumentsAside.tsx'
 import { documentsPath } from '../documents/model.ts'
+import { openAddFeedback } from '../feedback/AddFeedback.tsx'
+import { FeedbackAside } from '../feedback/FeedbackAside.tsx'
+import { FeedbackPage } from '../feedback/FeedbackPage.tsx'
+import { useNewCount } from '../feedback/useFeedback.ts'
 import { Home } from '../home/Home.tsx'
 import type { RecordKind } from '../kit/kinds.ts'
 import { openNewRequirement } from '../requirements/NewRequirement.tsx'
@@ -59,6 +63,10 @@ export const MODULES: readonly FactoryModule[] = [
   {
     id: 'tests', label: 'Tests', icon: 'facTests', key: 'g t', group: 'work', Page: Tests, Aside: TestsAside, useCount: useReadyAgain, countLabel: 'ready to test again',
     create: { label: 'New test case', shortcut: 'n t', run: project => openNewTestCase({ project }) },
+  },
+  {
+    id: 'feedback', label: 'Feedback', icon: 'facFeedback', key: 'g f', group: 'work', Page: FeedbackPage, Aside: FeedbackAside, useCount: useNewCount, countLabel: 'new',
+    create: { label: 'New feedback', shortcut: 'n f', run: project => openAddFeedback(project) },
   },
   { id: 'settings', label: 'Settings', icon: 'railSettings', key: 'g s', group: 'setup', Page: Settings },
 ]

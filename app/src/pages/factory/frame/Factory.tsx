@@ -23,6 +23,8 @@ const RECORDS: Record<string, RecordRoute> = {
   'test-case': { kind: 'testCase' },
   'test-run': { kind: 'testRun' },
   review: { kind: 'workOrder', Page: ReviewPage },
+  feedback: { kind: 'feedback' },
+  theme: { kind: 'theme' },
 }
 
 export function Factory(props: RouteProps) {

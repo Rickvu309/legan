@@ -2,6 +2,7 @@ import type { Block, Blueprint, Requirement, SpecRevision, SpecRevisionContent, 
 import { demoOrders } from './demoOrders.ts'
 import { comments, inTree, newBlueprints, newRequirements, suggestions } from './demoSpecs.ts'
 import { tests } from './demoTests.ts'
+import { feedbackData } from './demoFeedback.ts'
 import { markOf } from './kit/spec.ts'
 
 const PROJECT = 'invoices'
@@ -97,6 +98,7 @@ export const data = () => {
   return {
     ...more,
     ...tested,
+    ...feedbackData(),
     workOrders: [reminders, order(2, 'Let finance turn reminders off for one client'), ...more.workOrders, ...tested.workOrders],
     workAttempts: [firstAttempt, ...more.workAttempts],
     workReviews: [firstReview, ...more.workReviews],

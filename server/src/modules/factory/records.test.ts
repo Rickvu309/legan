@@ -1,15 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Feedback, FeedbackTheme, WorkOrder } from '../../../../shared/index.ts'
+import type { WorkOrder } from '../../../../shared/index.ts'
 import { setup } from './testing/bench.ts'
-
-test('feedback and themes get their own keys, once per request', async () => {
-  const t = await setup()
-  const an = await t.person('an@example.com')
-  const theme = await t.call<{ theme: FeedbackTheme }>(an, 'POST', '/factory/themes', { requestId: 't1', project: 'portal', title: 'Reminders', type: 'request' })
-  const said = await t.call<{ feedback: Feedback }>(an, 'POST', '/factory/feedback', { requestId: 'f1', project: 'portal', title: 'Nhắc trước hạn', theme: theme.body.theme.id })
-  assert.deepEqual([theme.body.theme.key, said.body.feedback.key, said.body.feedback.status], ['THM-1', 'FB-1', 'new'])
-})
 
 test('the browser makes phases and comments, but never makes a test case or writes a suggestion', async () => {
   const t = await setup()
