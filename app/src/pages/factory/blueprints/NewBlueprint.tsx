@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { toast } from '../../../design-system/index.ts'
 import { getState } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
@@ -19,8 +20,9 @@ export function openNewBlueprint({ project = projectHere(), requirements }: Comp
 function NewBlueprint({ project, requirements, close }: { project: string | null; requirements: string[] | undefined; close: () => void }) {
   const all = useRecords('requirements')
   const linked = (extra: Extra, at: string | null) => all.filter(r => r.project === at && extra.requirements.includes(r.id))
+  const [carried] = useState(() => (requirements?.length === 1 && all.find(r => r.id === requirements[0])?.title) || '')
   const form = useNewRecord<Extra>({
-    kind: 'blueprint', project, extra: { requirements: [] }, ...(requirements && { chosen: { requirements } }), close,
+    kind: 'blueprint', project, carried, extra: { requirements: [] }, ...(requirements && { chosen: { requirements } }), close,
     send: (input, extra) => factoryApi().createBlueprint({ ...input, requirements: linked(extra, input.project).map(r => r.id) }),
   })
   const { extra, project: at } = form.draft
