@@ -6,7 +6,8 @@
   "preview_urls": false,
   "routes": [
     { "pattern": "legan.app", "custom_domain": true },
-    { "pattern": "www.legan.app", "custom_domain": true }
+    { "pattern": "www.legan.app", "custom_domain": true },
+    { "pattern": "task.legan.app", "custom_domain": true }
   ],
   "assets": {
     "directory": "./dist",
@@ -15,7 +16,8 @@
     "run_worker_first": true
   },
   "vars": {
-    "BACKEND_ORIGIN": "https://api-production-cd61333c.up.railway.app"
+    "BACKEND_ORIGIN": "https://api-production-cd61333c.up.railway.app",
+    "TASK_ORIGIN": "https://task.legan.app"
   },
   "observability": { "enabled": true }
 }
