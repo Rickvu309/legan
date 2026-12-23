@@ -10,8 +10,6 @@
 .fac-good { color: var(--review); }
 .fac-edited { color: var(--pending); }
 
-}
-
 .fac-save { display: inline-flex; align-items: center; gap: var(--space-2); flex: none; margin-inline-end: var(--space-2); font: var(--type-caption); color: var(--caption); white-space: nowrap; }
 .fac-save > [role=status] { padding-top: 1px; line-height: var(--control-sm); }
 .fac-save[data-stuck] { color: var(--error-text); }
@@ -57,7 +55,7 @@
 .fac-ni-fields .fac-head { font: var(--type-caption); color: var(--caption); }
 .fac-ni-error { margin-top: var(--space-2); padding-inline: var(--space-5); font-size: var(--text-sm); color: var(--error-text); overflow-wrap: anywhere; }
 
-.fac-crumb { display: inline-flex; align-items: baseline; gap: var(--space-2); min-width: 0; max-width: 100%; }
+.crumb-label > .fac-crumb:only-child { display: inline-flex; align-items: baseline; vertical-align: top; gap: var(--space-2); min-width: 0; max-width: 100%; }
 .fac-crumb-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .fac-crumb-key { flex: none; font-weight: var(--weight-normal); color: var(--caption); }
 .crumb:has(.fac-crumb) > .crumb-parent { flex-shrink: 0; }
