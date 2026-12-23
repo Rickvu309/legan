@@ -1,10 +1,11 @@
-import type { AgentChat, AgentSession, Blueprint, Doc, FactoryRecordKind, FactorySuggestion, PullRequest, Requirement, RunState, SpecProposal, SpecRevision, TestResult, TestRun, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
+import type { AgentChat, AgentSession, Blueprint, Doc, FactoryRecordKind, Feedback, FeedbackTheme, FactorySuggestion, PullRequest, Requirement, RunState, SpecProposal, SpecRevision, TestResult, TestRun, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
 import { sessionMark, sessionState, STATE_LABEL } from '../../../lib/agent/agentSession.ts'
 import { blueprintState, type BlueprintState } from '../blueprints/state.ts'
 import type { ModuleId } from '../frame/paths.ts'
 import type { Visit } from '../frame/recent.ts'
 import { byKey, KINDS, listPath, recordPath } from '../kit/kinds.ts'
-import { lastOf, resultsOf, whenOf } from '../tests/model.ts'
+import { joinItems } from '../feedback/model.ts'
+import { casesIn, lastOf, readyAgain, resultIn, resultsOf, whenOf } from '../tests/model.ts'
 
 export type HomeFacts = {
   project: string
@@ -18,6 +19,8 @@ export type HomeFacts = {
   suggestions: readonly FactorySuggestion[]
   testRuns: readonly TestRun[]
   testResults: readonly TestResult[]
+  feedback: readonly Feedback[]
+  themes: readonly FeedbackTheme[]
   sessions: readonly AgentSession[]
   chats: readonly AgentChat[]
   documents: readonly Doc[]
@@ -28,7 +31,7 @@ export type HomeMark =
   | { of: 'session'; status: string }
   | { of: 'icon'; icon: string }
 
-export type HomeRow = { id: string; module: ModuleId; chat?: { session: string } | { chatId: string }; to: string; title: string; key: string | null; mark: HomeMark; step: string; at: string }
+export type HomeRow = { id: string; count?: number; module: ModuleId; chat?: { session: string } | { chatId: string }; to: string; title: string; key: string | null; mark: HomeMark; step: string; at: string }
 
 const STEPS: Partial<Record<WorkOrderStage, string>> = {
   needs_input: 'Answer the agent',
@@ -105,6 +108,24 @@ function failedTests({ testRuns, testResults }: HomeFacts): HomeRow[] {
   })
 }
 
+function testAgain({ project, testRuns, testResults, orders }: HomeFacts): HomeRow[] {
+  const results = resultsOf(testResults)
+  const byId = new Map(orders.map(one => [one.id, one]))
+  const ready = testRuns.filter(run => !run.completedAt).flatMap(run => casesIn(run, results).flatMap(id => {
+    const result = resultIn(results, run.id, id)
+    return result && readyAgain(result, byId) ? [{ run, at: changedAt(byId.get(result.workOrder!)!) }] : []
+  }))
+  if (!ready.length) return []
+  const [{ run }] = ready as [typeof ready[number]]
+  const to = ready.every(one => one.run === run) ? recordPath('testRun', run.key) : listPath('testRun', project)
+  return [{ id: 'test-again', count: ready.length, module: 'tests', to, title: `${many(ready.length, 'test case is', 'test cases are')} ready to test again`, key: null, mark: { of: 'icon', icon: 'facTests' }, step: 'Test again', at: ready.map(one => one.at).toSorted().at(-1)! }]
+}
+
+function newFeedback({ project, feedback, themes }: HomeFacts): HomeRow[] {
+  const items = joinItems(feedback, themes).filter(one => one.place === 'new')
+  return items.length ? [{ id: 'new-feedback', count: items.length, module: 'feedback', to: listPath('feedback', project), title: many(items.length, 'new piece of feedback', 'new pieces of feedback'), key: null, mark: { of: 'icon', icon: 'facFeedback' }, step: 'Read and sort', at: items.map(one => one.receivedAt).toSorted().at(-1)! }] : []
+}
+
 function talks({ sessions, attempts }: HomeFacts): AgentSession[] {
   const builds = new Set(attempts.map(one => one.session))
   return sessions.filter(one => !builds.has(one.id) && !one.archivedAt)
@@ -127,9 +148,11 @@ const answerRow = (chat: AgentChat): HomeRow => ({
 
 export function waitingIn(rows: readonly HomeRow[]): Partial<Record<ModuleId, number>> {
   const counts: Partial<Record<ModuleId, number>> = {}
-  for (const { module } of rows) counts[module] = (counts[module] ?? 0) + 1
+  for (const { module, count = 1 } of rows) counts[module] = (counts[module] ?? 0) + count
   return counts
 }
+
+export const thingsIn = (rows: readonly HomeRow[]): number => rows.reduce((sum, { count = 1 }) => sum + count, 0)
 
 export const needsYou = (facts: HomeFacts): HomeRow[] => [
   ...waitingOrders(facts),
@@ -138,6 +161,8 @@ export const needsYou = (facts: HomeFacts): HomeRow[] => [
   ...waitingSuggestions(facts),
   ...waitingProposals(facts),
   ...failedTests(facts),
+  ...testAgain(facts),
+  ...newFeedback(facts),
 ].toSorted(newest)
 
 export const buildingNow = (facts: HomeFacts): HomeRow[] => facts.orders.filter(one => BUILDING.has(one.stage)).map(order => {
