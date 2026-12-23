@@ -18,6 +18,7 @@ import { personItems, placeIcon, priorityItems, statusItems, typeItems, type Men
 import { PLACE, STATUSES, THEME_FACETS, THEME_SORTS, TYPE, TYPES, counted, joinThemes, themeText, type ThemeRow } from './model.ts'
 import { SheetActions } from './SheetParts.tsx'
 import { ThemeRecord } from './ThemeRecord.tsx'
+import { focusTable } from './useTriage.ts'
 import { useThemes, useView } from './useFeedback.ts'
 
 const COLUMNS = [['said', 'Quotes'], ['type', 'Type'], ['priority', 'Priority'], ['status', 'Status'], ['work', 'Work'], ['assignee', 'Assignee'], ['labels', 'Labels'], ['updated', 'Changed']] as const
@@ -56,6 +57,7 @@ export function Themes({ project: { id: project }, open }: ListProps) {
   const go = (key: string | null) => key && navigate(recordPath('theme', key), { replace: true })
   useHotkey('j', () => go(around.next), { enabled: !!current })
   useHotkey('k', () => go(around.previous), { enabled: !!current })
+  useHotkey('j|k|arrowdown|arrowup', focusTable, { enabled: !current })
 
   const columns = useMemo((): RecordTableColumn<ThemeRow>[] => [
     { key: 'title', label: 'Theme', sortable: true, minWidth: 180, render: theme => <CellText trail={<span className="type-id">{theme.key}</span>}>{theme.title}</CellText> },

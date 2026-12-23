@@ -11,6 +11,8 @@ export type Picking = { anchor: HTMLElement; ids: string[] }
 type Triage = { rows: readonly Item[]; open: Item | null; selected: readonly string[]; clear: () => void }
 
 const rowNode = (id: string) => document.querySelector<HTMLElement>(`.fb-table [data-row="${CSS.escape(id)}"]`)
+export const focusTable = () => document.querySelector<HTMLElement>('.fb-table [data-row][tabindex="0"]')?.focus()
+
 const focusedId = (): string | null => document.activeElement?.closest<HTMLElement>('.fb-table [data-row]')?.dataset['row'] ?? null
 
 export function useTriage({ rows, open, selected, clear }: Triage) {
@@ -20,6 +22,7 @@ export function useTriage({ rows, open, selected, clear }: Triage) {
   const chosen = (): string[] => {
     if (selected.length) return [...selected]
     const id = open?.id ?? focusedId()
+    if (!id) focusTable()
     return id ? [id] : []
   }
 

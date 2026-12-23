@@ -14,7 +14,7 @@ import { placeIcon, themeItems, typeItems } from './menus.tsx'
 import { ITEM_FACETS, ITEM_SORTS, NOTHING, PLACE, PLACES, TYPE, TYPES, counted, itemText, joinItems, type Item, type Place } from './model.ts'
 import { SheetActions } from './SheetParts.tsx'
 import { useItems, useThemes, useView } from './useFeedback.ts'
-import { useTriage } from './useTriage.ts'
+import { focusTable, useTriage } from './useTriage.ts'
 
 const COLUMNS = [['title', 'Feedback'], ['from', 'From'], ['source', 'Source'], ['type', 'Type'], ['status', 'Status'], ['theme', 'Theme'], ['labels', 'Labels'], ['received', 'Received']] as const
 
@@ -53,6 +53,7 @@ export function Inbox({ project: { id: project }, open }: ListProps) {
   const go = (key: string | null) => key && navigate(recordPath('feedback', key), { replace: true })
   useHotkey('j', () => go(around.next), { enabled: !!current })
   useHotkey('k', () => go(around.previous), { enabled: !!current })
+  useHotkey('j|k|arrowdown|arrowup', focusTable, { enabled: !current })
   const sources = useMemo(() => [...new Set(items.map(item => item.source))], [items])
 
   const columns = useMemo((): RecordTableColumn<Item>[] => [
@@ -66,7 +67,7 @@ export function Inbox({ project: { id: project }, open }: ListProps) {
       menu: item => ({ label: 'Theme', search: true, placeholder: 'Find or name a theme…', items: themeItems({ project, themes: records, items: () => currentItems([item.id]) }) }),
     },
     { key: 'labels', label: 'Labels', width: 150, foldBelow: 1140, render: item => <span className="fb-cell-labels">{item.labels.map(id => <LabelChip key={id} id={id} />)}</span> },
-    { key: 'received', label: 'Received', sortable: true, width: 104, foldBelow: 480, align: 'right', render: item => <span className="fb-date">{dayText(item.receivedAt)}</span> },
+    { key: 'received', label: 'Received', sortable: true, width: 124, foldBelow: 480, align: 'right', render: item => <span className="fb-date">{dayText(item.receivedAt)}</span> },
   ], [project, records])
 
   const facet = (id: string, label: string): FilterPanelChecks => checksFor(id, label, items, view, ITEM_FACETS, names[id]!, set)

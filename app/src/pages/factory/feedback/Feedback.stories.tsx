@@ -237,6 +237,9 @@ export const AddMany: Story = {
     await expect(getState().feedback?.filter(item => item.project === 'onboarding')).toHaveLength(0)
     await userEvent.click(dialog.getByRole('button', { name: 'Add 2' }))
     await expect(await within(canvasElement).findByText('Đăng nhập chậm')).toBeVisible()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await userEvent.keyboard('j')
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('data-row'))
   },
 }
 
