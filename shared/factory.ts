@@ -143,6 +143,7 @@ export type WorkSpec =
     account: string
     proxy: WorkProxy | null
     acceptUnchanged?: true
+    branch?: string
   }
   | {
     action: 'deliver'

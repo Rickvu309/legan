@@ -5,7 +5,7 @@ import { basename, join } from 'node:path'
 import { AGENTS, questionOf, quiet } from './agents.mjs'
 import { capture, runCheck } from './checks.mjs'
 import { validFolder } from './files.mjs'
-import { builtHere, git, gitSaid, lastLine, settingsInEnv } from './git.mjs'
+import { branchOf, builtHere, git, gitSaid, lastLine, settingsInEnv } from './git.mjs'
 import { real, toolFolders } from './reach.mjs'
 import { redact } from './redact.mjs'
 import { allowOnline, unsupported } from './repos.mjs'
@@ -244,7 +244,7 @@ export async function build(job, { id, agent, model, prompt, home, repo, blocked
       throw error
     }
   }
-  const wanted = `legan/${job.key.toLowerCase()}-attempt-${job.attempt}`
+  const wanted = branchOf(job)
   const dir = freshFolder(home.work, validFolder(id) ? id : 'run')
   log(`builds ${job.key}, attempt ${job.attempt}, in ${dir}`)
   const tools = toolFolders(repo.tools)
