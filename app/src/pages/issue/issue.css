@@ -41,7 +41,6 @@
 .ni-foot .ni-drop, .ni-files .ni-file {
   max-width: 100%; min-height: var(--control-sm); height: auto; white-space: normal; overflow-wrap: anywhere;
 }
-.ni-files .ni-file button { flex: none; }
 @container new-issue (max-width: 452px) {
   .ni-head { flex-wrap: wrap; height: auto; padding-block: var(--space-1-5); row-gap: var(--space-1); }
   .ni-head .ni-tabs { flex: 1 0 100%; }
@@ -68,9 +67,8 @@
 .ni-sub-title { flex: 1; min-width: 0; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--heading); }
 .ni-sub-title::placeholder { color: var(--caption); opacity: 1; }
 .ni-file { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 4px 0 8px; border-radius: var(--r-pill); font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--muted); box-shadow: inset 0 0 0 .5px var(--key-edge); }
-.ni-file button { width: 16px; height: 16px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
-.ni-file button:hover { background: var(--hover-control); }
-.ni-file button .ico { transform: scale(.7); }
+.ni-file .icon-btn { width: 16px; height: 16px; }
+.ni-file .icon-btn .ico { transform: scale(.7); }
 .ni-file.failed { color: var(--error-text); }
 .ni-file-error { font-weight: var(--weight-regular); }
 .ni-team-menu { min-width: 175px; }
