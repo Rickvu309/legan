@@ -601,6 +601,30 @@ export const UpdateDuringPress: Story = {
   },
 }
 
+export const UpdateKeepsCaretInLink: Story = {
+  ...page('/document/field-notes', { setup: () => { addFieldNotes('field-notes', [['Stock', 'See the price list today.']]); return '/document/field-notes' } }),
+  name: 'Text that arrives before a pressed link leaves the caret at the pressed word',
+  play: async ({ canvasElement }) => {
+    const html = 'See the <a href="https://example.com">price list</a> today.'
+    const write = (text: string, inner: string) => update(s => ({ documents: s.documents.map(d => (d.id === 'field-notes' ? { ...d, body: d.body!.map(b => (b.type === 'p' ? { ...b, text, html: inner } : b)) as Block[] } : d)) }))
+    await within(canvasElement).findByText('See the price list today.')
+    write('See the price list today.', html)
+    await waitFor(() => expect(canvasElement.querySelector('.ws-doc-body a')).toBeVisible())
+    const link = canvasElement.querySelector<HTMLElement>('.ws-doc-body a')!
+    link.closest<HTMLElement>('[contenteditable]')!.focus()
+    getSelection()!.collapse(link.firstChild, 'price '.length)
+    write('Unsaved words first. See the price list today. More.', `Unsaved words first. ${html} More.`)
+    await within(canvasElement).findByText(/^Unsaved words first\./)
+    const caret = getSelection()!
+    const field = canvasElement.querySelector<HTMLElement>('.ws-doc-body a')!.closest<HTMLElement>('[contenteditable]')!
+    await expect(field).toHaveFocus()
+    const range = document.createRange()
+    range.selectNodeContents(field)
+    range.setEnd(caret.focusNode!, caret.focusOffset)
+    await expect(range.toString()).toBe('Unsaved words first. See the price ')
+  },
+}
+
 const reviewedKey = (id: string) => 'legan.reviewed.' + id
 const forget = (id: string) => () => { localStorage.removeItem(reviewedKey(id)) }
 const RUN_LINE = 'Card payments passed cash for the first time, at 61 percent of orders.'

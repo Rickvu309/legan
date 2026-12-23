@@ -1,5 +1,5 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react'
-import type { ClipboardEvent, FormEvent, KeyboardEvent, MouseEvent } from 'react'
+import type { ClipboardEvent, FormEvent, KeyboardEvent, MouseEvent, RefObject } from 'react'
 import type { Block, BlockType } from '../../../../../shared/index.ts'
 import { Checkbox, Icon, IconButton, Input, Menu, Popover, StatusIcon, copyWithToast } from '../../../design-system/index.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
@@ -12,6 +12,8 @@ import { numericColumns } from './docxText.ts'
 import type { MarkKey, Marks, PastedBlock, Run, Table } from './richText.ts'
 import { cellAt, cellId, cellRuns, cellsOf, tabbedCells, withBlock, withCell, withColumn, withRow } from './tableCells.ts'
 import { openLink } from './links.ts'
+import { carried } from './caretCarry.ts'
+import type { Field } from './caretCarry.ts'
 import { useScrollCue } from './tableScroll.ts'
 import { AskSelection } from './AskSelection.tsx'
 import './editorIcons.ts'
@@ -309,6 +311,7 @@ function LinkField({ at, onApply, onClose }: LinkFieldProps) {
 type Props = {
   initial: Block[]
   incoming?: Block[] | undefined
+  pressed?: RefObject<boolean> | undefined
   onChange?: ((blocks: Block[]) => void) | undefined
   onAskLegan?: (() => void) | undefined
   onAskAbout?: ((picked: { blockId: string | null; text: string; blocks: Block[] }) => void) | undefined
@@ -319,7 +322,7 @@ type Props = {
   marksArrived?: boolean | undefined
 }
 
-export function Editor({ initial, incoming, onChange, onAskLegan, onAskAbout, onOpenPage = navigate, readOnly, placeholder = 'Type / for commands', changed, marksArrived = false }: Props) {
+export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAskAbout, onOpenPage = navigate, readOnly, placeholder = 'Type / for commands', changed, marksArrived = false }: Props) {
   const root = useRef<HTMLDivElement>(null)
   const [blocks, setBlocks] = useState<EdBlock[]>(initial.length ? initial : [newBlock()])
   const [slash, setSlash] = useState<Slash | null>(null)
@@ -327,6 +330,7 @@ export function Editor({ initial, incoming, onChange, onAskLegan, onAskAbout, on
   const [link, setLink] = useState<LinkAt | null>(null)
   const refs = useRef<Record<string, HTMLElement | null>>({})
   const focusReq = useRef<{ id: string; pos: Pos; end?: number; pending?: string } | null>(null)
+  const carry = useRef<{ before: Field[]; id: string; sel: Sel; sure: boolean } | null>(null)
   const lastRule = useRef<{ id: string; before: EdBlock; caret: number; after: number; table?: EdBlock; made?: EdBlock[] } | null>(null)
   const slashList = useRef<HTMLDivElement>(null)
   const issues = useStore(s => s.issues)
@@ -335,6 +339,25 @@ export function Editor({ initial, incoming, onChange, onAskLegan, onAskAbout, on
   const commit = (next: EdBlock[]) => { setBlocks(next); onChange?.(next as Block[]) }
   const [reg] = useState(() => (id: string, el: HTMLElement | null) => { refs.current[id] = el })
   const focus = (id: string, pos: Pos, extra?: { end?: number; pending?: string }) => { focusReq.current = { id, pos, ...extra } }
+  const shownFields = (): Field[] => {
+    const ids = new Map(Object.entries(refs.current).map(([id, el]) => [el, id]))
+    return [...root.current?.querySelectorAll<HTMLElement>('[contenteditable]') ?? []].flatMap(el => {
+      const id = ids.get(el)
+      return id ? [{ id, text: el.textContent.replaceAll(ZWSP, '') }] : []
+    })
+  }
+  useLayoutEffect(() => {
+    const c = carry.current
+    if (!c) return
+    carry.current = null
+    const after = shownFields()
+    const start = carried(c.before, after, { field: c.id, offset: c.sel.start })
+    const end = c.sel.collapsed ? start : carried(c.before, after, { field: c.id, offset: c.sel.end })
+    if (start && end?.field === start.field) return select(refs.current[start.field], start.offset, end.offset)
+    if (!c.sure) return select(refs.current[c.id], c.sel.start, c.sel.end)
+    getSelection()?.removeAllRanges()
+    if (root.current?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur()
+  })
   useLayoutEffect(() => {
     const f = focusReq.current
     if (!f) return
@@ -354,14 +377,15 @@ export function Editor({ initial, incoming, onChange, onAskLegan, onAskAbout, on
     const kept = new Set(next.map(b => b.id))
     const active = Object.keys(refs.current).find(id => refs.current[id] && refs.current[id] === document.activeElement)
     const keeps = (id: string) => kept.has(cellAt(id)?.table ?? id)
-    const sel = active && keeps(active) ? selectionIn(refs.current[active]) : null
+    const sure = !!pressed?.current
+    const sel = active && (sure || keeps(active)) ? selectionIn(refs.current[active]) : null
+    if (sel && active) carry.current = { before: shownFields(), id: active, sel, sure }
     lastRule.current = null
     setBlocks(next)
     setSlash(open => (open && kept.has(open.id) ? open : null))
     setPicker(open => (open && kept.has(open.id) ? open : null))
     const sameTable = (id: string) => JSON.stringify(blocks.find(b => b.id === id)) === JSON.stringify(next.find(b => b.id === id))
     setLink(open => { const table = open && cellAt(open.id)?.table; return open && (table ? sameTable(table) : keeps(open.id)) ? open : null })
-    if (sel && active) focus(active, sel.start, { end: sel.end })
   }, [incoming])
 
   const idx = (id: string) => blocks.findIndex(b => b.id === id)
