@@ -24,7 +24,7 @@ import { ReviewText } from './changes/ReviewText.tsx'
 import { useReview } from './changes/useReview.ts'
 import type { DocKind } from '../kit/spec.ts'
 import { FormatBar, type Bar } from './FormatBar.tsx'
-import { Relations, type RelationGroup } from './Relations.tsx'
+import { LinkedBeside, Relations, type RelationGroup } from './Relations.tsx'
 import { rememberOpen } from './tree/lastOpen.ts'
 import { holdersOf, treeOrder } from './tree/place.ts'
 import { useDrawer } from './tree/useDrawer.ts'
@@ -49,7 +49,6 @@ type DocPageProps = {
   note?: ReactNode
   callout?: ReactNode
   properties: ReactNode
-  more?: ReactNode
   menu?: MenuItems
   after?: ReactNode
   relations: RelationGroup[]
@@ -62,7 +61,7 @@ const MODES = [{ value: 'review', label: 'Reviewing', icon: 'edit' }, { value: '
 
 const NONE: Criterion[] = []
 
-export function DocPage({ kind, record, edits, isNew, placeholder, primary, note, callout, properties, more, menu = [], after, relations, history }: DocPageProps) {
+export function DocPage({ kind, record, edits, isNew, placeholder, primary, note, callout, properties, menu = [], after, relations, history }: DocPageProps) {
   const { name, plural, collection } = KINDS[kind]
   const { id, key } = record
   const project = useStore(s => s.projects.find(p => p.id === record.project))
@@ -108,7 +107,7 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary, note
   const parents = holdersOf(records, id)
   const above = parents.slice(0, -1), parent = parents.at(-1)
   const showsDetails = beside && !pane
-  const details = <PropertyList className="iss-props">{properties}{more}</PropertyList>
+  const details = <PropertyList className="iss-props">{properties}<LinkedBeside groups={relations} onAll={() => setPane('relations')} /></PropertyList>
   const head = <>
     {!beside && (
       <div className="doc-facts">
