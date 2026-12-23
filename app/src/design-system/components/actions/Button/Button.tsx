@@ -1,4 +1,4 @@
-import { forwardRef, type ButtonHTMLAttributes, type ForwardedRef, type HTMLAttributeAnchorTarget, type ReactNode } from 'react'
+import { forwardRef, type ButtonHTMLAttributes, type ForwardedRef, type HTMLAttributeAnchorTarget, type HTMLAttributeReferrerPolicy, type ReactNode } from 'react'
 import { Icon } from '../../../icons/Icon.tsx'
 import { useDesignSystem } from '../../../provider/DesignSystemProvider.tsx'
 import { Keys } from '../../data-display/Kbd/Kbd.tsx'
@@ -24,6 +24,7 @@ export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLElement>, 'ty
   className?: string
   target?: HTMLAttributeAnchorTarget
   rel?: string
+  referrerPolicy?: HTMLAttributeReferrerPolicy
   download?: string | boolean
 }
 

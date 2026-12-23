@@ -1,31 +1,88 @@
-sign-in
+sign-in ann@verify-legan.test
 feature factory on
-note The sign-in from the old address opens the task app at the new one by itself
-move split
-address new
+note With the move on Ann signs in at the task app's address
+move on
 go /issues
-url {new}/
-drawn
-find button ~Workspace menu
-note Logging out there ends both, and the sign-in page asks for an email
-click button ~Workspace menu
-click menuitem ~Log out
-url {old}/login
-find textbox Email address
-signed-out new
-signed-out old
-note And the other way: a sign-in at the new address signs in the old one by itself
-address new
-open /login?here
+url {new}/login
 mail-later
-sign-in-here
+sign-in-here ann@verify-legan.test
 url {new}/
 drawn
-address old
-open /login
-url {old}/
-find link ~Task
-shot signed-in-at-both
+note The split: that sign-in counts nowhere, and a page of an app leads to the one sign-in page
+move split
+go /issues
+url {old}/login?app=task
+find textbox Email address
+note Going back counts it again at once, with no new sign-in
+move on
+address new
+go /issues
+url {new}/
+drawn
+note The day of the switch: four old tabs of the task app, and each one asks for the sign-in when it is loaded again
+tab B
+go /issues
+drawn
+tab C
+go /projects
+drawn
+tab D
+go /inbox
+drawn
+move split
+tab A
+reload
+url {old}/login?app=task
+tab B
+reload
+url {old}/login?app=task
+tab C
+reload
+url {old}/login?app=task
+tab D
+reload
+url {old}/login?app=task
+find textbox Email address
+note One sign-in, in one tab, and every tab opens signed in; a tab that was loaded again keeps its page
+mail-later
+sign-in-here ann@verify-legan.test
+url {new}/
+find button ~Workspace menu
+tab A
+url {new}/
+url /issues
+find button ~Workspace menu
+tab B
+url {new}/
+find button ~Workspace menu
+tab C
+url {new}/
+find button ~Workspace menu
+note A split after another move asks again, at the Factory too
+tab A
+close-tab B
+close-tab C
+close-tab D
+move on
+move split
+address factory
+go /factory
+url {old}/login?app=factory
+find textbox Email address
+note Signing in there leads on to the page that was asked for
+mail-later
+sign-in-here ann@verify-legan.test
+url {factory}/
+url /factory
+drawn
+note The task app opens already signed in
+address new
+go /issues
+url {new}/
+url /issues
+drawn
+shot signed-in-at-every-address
+note Logging out of one app ends the sign-in everywhere
 address new
 go /issues
 drawn
@@ -33,5 +90,11 @@ click button ~Workspace menu
 click menuitem ~Log out
 url {old}/login
 find textbox Email address
-signed-out old
 signed-out new
+signed-out old
+go /issues
+url {old}/login?app=task
+address factory
+go /factory
+url {old}/login?app=factory
+find textbox Email address

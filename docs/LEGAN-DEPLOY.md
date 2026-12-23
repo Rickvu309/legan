@@ -69,6 +69,7 @@ Four traps:
 - A backend rollback through Railway also restores that deployment's variables. If it ran before step 3, `TASK_ORIGIN` is gone and nobody can save at `task.legan.app`. Once the move has been on, `rollback` therefore redeploys the old commit with `TASK_ORIGIN` set, which takes a few minutes longer. It refuses a commit that doesn't know `TASK_ORIGIN`. `--lose-new-address` skips both protections. Afterwards `rollback` checks saving and says to set `TASK_ORIGIN` again if it is missing.
 - The same holds for `factory.legan.app`: a rollback to a commit whose `site/wrangler.jsonc` lacks it removes that address. `rollback` refuses it while the split is on, and refuses a backend that doesn't know `FACTORY_ORIGIN`: run `node ci/ops.mjs move on` first. `--lose-new-address` does not skip this.
 - A Worker that doesn't know the three addresses reads `split` as never set, or serves the Factory at `legan.app`. `rollback` refuses such a commit while the split is on: run `node ci/ops.mjs move on` first.
+- Once a split has been on, the server counts nobody as signed in when the Worker doesn't tell it where people sign in. A Worker from before `SPLIT_SINCE` never does, so `rollback` refuses such a site commit unless you pass `--sign-everyone-out`. The way back is any newer Worker, or `node ci/ops.mjs move on` when the split itself is the problem: old sign-ins count again at once.
 
 ### Give each app its own address
 
@@ -90,7 +91,7 @@ Before the split, `factory.legan.app` sends every page to the same page at `task
 2. Check the address: `node ci/ops.mjs move`. A note that nobody can save at `factory.legan.app` is expected here.
 3. Set `FACTORY_ORIGIN` to `https://factory.legan.app` on the backend (see Variables). The backend restarts. The Worker has its own `FACTORY_ORIGIN` in `site/wrangler.jsonc`, so there is nothing to set there.
 4. Check saving: `node ci/ops.mjs move` must show `pass  factory saves` and say that the move is on.
-5. Split: `node ci/ops.mjs move split`. It refuses unless the move is on and all three addresses open and save. It then waits until every answer agrees and runs the smoke check.
+5. Split: `node ci/ops.mjs move split`. It refuses unless the move is on and all three addresses open and save. It first stores the backend's time as `SPLIT_SINCE`: in the split only a sign-in at `legan.app` after that time counts, so everyone signs in once more. Repeating the command while the split is on keeps the time. Then it waits until every answer agrees and runs the smoke check.
 6. Check: `node ci/dev.mjs live`. It follows links between the three addresses, signed out and signed in, then walks the task app.
 
 To go back: `node ci/ops.mjs move on`. From the split it runs no check first, so it also works when an address is broken. `node ci/ops.mjs move off` works from the split too.

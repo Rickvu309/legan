@@ -1,7 +1,8 @@
-import type { Context, Hono } from 'hono'
+import type { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
-import { HttpError, type AccountId, type Env, type Platform } from '../../platform/index.ts'
+import { HttpError, type Env, type Platform } from '../../platform/index.ts'
+import type { IdentityHandle } from '../identity/index.ts'
 import type { Mutation, WorkspaceHandle } from './index.ts'
 import { LIMITS } from './limits.ts'
 import { WorkspaceError } from './mutate.ts'
@@ -43,7 +44,7 @@ function matchesEtag(header: string | undefined, seq: number): boolean {
   return false
 }
 
-export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: Platform, requireAccount: (c: Context<Env>) => Promise<AccountId>) {
+export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: Platform, { requireAccount, connection }: Pick<IdentityHandle, 'requireAccount' | 'connection'>) {
   app.get('/sync/snapshot', async c => {
     const accountId = await requireAccount(c)
     const ifNoneMatch = c.req.header('if-none-match')
@@ -89,7 +90,8 @@ export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: P
     const accountId = await requireAccount(c)
     const lastEventId = c.req.header('last-event-id')
     const after = lastEventId !== undefined && lastEventId !== '' ? cursor(lastEventId) : cursor(c.req.query('after'))
-    const body = changeStream(ws, accountId, after, { shutdown: platform.shutdown, request: c.req.raw.signal }, c.get('log'))
+    const { ended, close } = await connection(c)
+    const body = changeStream(ws, accountId, after, { shutdown: platform.shutdown, request: AbortSignal.any([c.req.raw.signal, ended]), closed: close }, c.get('log'))
     return new Response(body, { status: 200, headers: STREAM_HEADERS })
   })
 }

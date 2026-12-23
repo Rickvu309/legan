@@ -43,14 +43,12 @@ find heading ~Verify
 find link ~Task
 find link ~Factory
 shot choose-an-app
-note The Factory opens at its own address, and asks to sign in once
+note The Factory opens at its own address, already signed in
 click link ~Factory
-url {factory}/login
-mail-later
-sign-in-here
 url {factory}/
 url /factory
 drawn
+address factory
 find complementary Factory
 shot factory-at-its-own-address
 note An old link to a Factory page ends at the Factory's address, and unsent text stays there
@@ -60,7 +58,7 @@ drawn
 click button Comments
 fill textbox Comment on the document = Ask the owner how many cups are enough
 unsent factory has Ask the owner how many cups are enough
-note Task app in the Factory leads to the task app's address, already signed in through legan.app, and an old link to a work item does too
+note Task app in the Factory leads to the task app's address, already signed in, and an old link to a work item does too
 click button ~back to the main menu
 click link Task app
 url {new}/

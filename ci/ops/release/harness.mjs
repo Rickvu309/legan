@@ -28,6 +28,11 @@ async function main() {
     return finish(0)
   }
   if (name === 'npx') {
+    if (args.includes('secret') && args.includes('list')) {
+      if (config.secretListFails) return finish(1)
+      process.stdout.write(await (await control('/secrets')).text())
+      return finish(0)
+    }
     if (args.includes('secret')) {
       if (config.secretFails) return finish(1)
       await control('/move', { name: args.at(-1), value: readFileSync(0, 'utf8') })
@@ -118,7 +123,7 @@ const body = req => new Promise(resolve => {
 })
 
 export async function startPlatform({ site = null, backend = null, upDelayMs = 50, restartDownMs = 300, restartVersion = null, staleEvery = 0, mixedAnswers = 6 } = {}) {
-  const state = { site, backend, siteHistory: [], siteFiles: {}, fileRequests: [], previousSite: null, versionAnswers: 0, deployments: [], runner: null, pending: null, downUntil: 0, move: 'never', mixed: false, next: null, answers: 0, taskUp: true, factoryUp: true, accepts: null, redirects: [], controls: [], writes: [] }
+  const state = { site, backend, siteHistory: [], siteFiles: {}, fileRequests: [], previousSite: null, versionAnswers: 0, deployments: [], runner: null, pending: null, downUntil: 0, move: 'never', mixed: false, next: null, answers: 0, taskUp: true, factoryUp: true, accepts: null, redirects: [], controls: [], writes: [], secrets: {} }
   let clock = Date.UTC(2026, 11, 18, 8, 0, 0)
   const timers = new Set()
   const later = (fn, ms) => timers.add(setTimeout(fn, ms))
@@ -138,10 +143,15 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
     res.end(JSON.stringify(json))
   }
   const healthy = () => state.backend && Date.now() >= state.downUntil
-  const health = res => healthy() ? send(res, 200, { ok: true, version: state.backend, db: 'ok' }) : send(res, 503, { error: { code: 'unavailable' } })
+  const health = res => {
+    res.sendDate = state.date !== null
+    if (state.date) res.setHeader('date', new Date(state.date).toUTCString())
+    return healthy() ? send(res, 200, { ok: true, version: state.backend, db: 'ok' }) : send(res, 503, { error: { code: 'unavailable' } })
+  }
   const origins = {}
   const turns = {}
   const moveTo = json => {
+    state.secrets[json.name] = json.value
     if (json.name !== 'TASK_MOVE') return
     state.mixed = true
     state.answers = 0
@@ -159,6 +169,7 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
     if (path.startsWith('/__control/')) {
       const what = path.slice('/__control/'.length)
       const json = await body(req)
+      if (what === 'secrets') return send(res, 200, Object.keys(state.secrets).map(name => ({ name, type: 'secret_text' })))
       if (what !== 'deployments' && what !== 'deployment') state.controls.push(what)
       if (what === 'variable' && json.name === 'LEGAN_VERSION') state.pending = json.value
       if (what === 'variable' && ['TASK_ORIGIN', 'FACTORY_ORIGIN'].includes(json.name)) state.accepts = [...new Set([origins.site, ...(state.accepts ?? []), json.value])]
@@ -256,8 +267,9 @@ export const wranglerAt = ({ backend, task, factory }) => JSON.stringify({
 })
 export const MOVED = platform => ({
   'site/wrangler.jsonc': wranglerAt(platform),
-  'site/worker/addresses.js': 'export const split = env => env.TASK_MOVE && env.FACTORY_ORIGIN\n',
+  'site/worker/addresses.js': 'export const split = env => env.TASK_MOVE && env.FACTORY_ORIGIN && env.SPLIT_SINCE\n',
   'server/src/platform/config.ts': 'export const names = ["TASK_ORIGIN", "FACTORY_ORIGIN"]\n',
+  'server/src/modules/identity/signInRule.ts': "export const HEADER = 'x-legan-sign-in'\n",
 })
 
 export function makeRepo({ backendOrigin }) {

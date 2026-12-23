@@ -4,15 +4,17 @@ import { safeNext, slugFromName, slugShaped } from '../lib/address.ts'
 import { createAuthApi } from '../lib/remote/auth.ts'
 import { COPY, UNREACHABLE, cleanSlug, codeDigits, emailProblem, startMessage, verifyMessage } from './copy.ts'
 
-export type Step = 'email' | 'code' | 'workspace' | 'link'
+export type Step = 'email' | 'code' | 'workspace' | 'link' | 'again' | 'still-in'
 
 export type AuthRefusal = { ok: false; status: number; code: string; retryAfter?: number; message?: string; suggestion?: string | null }
 
 export type AuthResult = { ok: true; status: number; data: unknown } | AuthRefusal
 
+export type Goal = { app?: string; next?: string }
+
 export type SignInAuth = {
   session(): Promise<AuthResult>
-  start(email: string): Promise<AuthResult>
+  start(email: string, goal?: Goal): Promise<AuthResult>
   verify(proof: { token?: string; email?: string; code?: string }): Promise<AuthResult>
   workspace(details: { name: string; slug?: string }): Promise<AuthResult>
 }
@@ -25,9 +27,10 @@ export type SignInEnv = {
   replaceAddress: (path: string) => void
   leave: (path: string) => void
   now: () => number
+  shows?: () => string | null
 }
 
-export type SessionData = { account?: { email?: string | null } | null; workspace?: { slug?: string } | null } | null | undefined
+export type SessionData = { account?: { email?: string | null } | null; workspace?: { slug?: string } | null; onward?: string } | null | undefined
 
 export type EmailProps = { email?: string; error?: string; busy?: boolean; focus?: number; onEmailChange: (email: string) => void; onSubmit: () => void; extra?: ReactNode }
 
@@ -62,7 +65,11 @@ export type WorkspaceProps = {
 
 export type LinkProps = { focus?: number }
 
-export type StepProps = { email: EmailProps; code: CodeProps; workspace: WorkspaceProps; link: LinkProps }
+export type AgainProps = { onRetry: () => void }
+
+export type StillInProps = { href: string }
+
+export type StepProps = { email: EmailProps; code: CodeProps; workspace: WorkspaceProps; link: LinkProps; again: AgainProps; 'still-in': StillInProps }
 
 export type SignInFlow = {
   step: Step
@@ -105,6 +112,21 @@ const browser: SignInEnv = {
   replaceAddress: (path: string) => history.replaceState(null, '', path),
   leave: (path: string) => location.replace(path),
   now: () => Date.now(),
+  shows: () => document.querySelector<HTMLMetaElement>('meta[name="legan-sign-in"]')?.content ?? null,
+}
+
+const OPEN = '/login?open'
+
+function goalIn(search: string): Goal {
+  const params = new URLSearchParams(search)
+  const app = params.get('app')
+  const next = params.get('next')
+  return app ? { app, ...(next ? { next } : {}) } : {}
+}
+
+function onwardFrom(search: string): string | null {
+  const goal = goalIn(search)
+  return goal.app ? `${OPEN}&${new URLSearchParams(goal)}` : null
 }
 
 const START: SignIn = {
@@ -115,10 +137,14 @@ const START: SignIn = {
 }
 
 export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
-  const [state, setState] = useState<SignIn>(START)
+  const [state, setState] = useState<SignIn>(() => {
+    const shows = env.shows?.()
+    return shows === 'again' || shows === 'still-in' ? { ...START, step: shows } : START
+  })
   const current = useRef(state)
   current.current = state
   const unlockAt = useRef(0)
+  const onward = useRef<string | null>(null)
   const set = (changes: Changes | ((s: SignIn) => Changes)): void => setState(s => {
     const next = { ...s, ...(typeof changes === 'function' ? changes(s) : changes) }
     current.current = next
@@ -145,9 +171,11 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
   })
 
   const enter = (answer: SessionData): void => {
+    if (answer?.onward?.startsWith(OPEN + '&')) onward.current = answer.onward
     if (answer?.workspace?.slug) {
       const where = env.location()
-      env.leave(safeNext(new URLSearchParams(where.search).get('next'), where.origin) ?? '/' + answer.workspace.slug)
+      const ahead = onward.current ?? onwardFrom(where.search)
+      env.leave(ahead ?? safeNext(new URLSearchParams(where.search).get('next'), where.origin) ?? '/' + answer.workspace.slug)
       return
     }
     toWorkspace(answer?.account?.email || current.current.address)
@@ -169,7 +197,7 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     const where = env.location()
     const token = new URLSearchParams(where.hash.slice(1)).get('token')
     if (where.hash) env.replaceAddress(where.pathname + where.search)
-    const waiting = () => live && current.current.step === 'email' && !current.current.emailBusy
+    const waiting = () => live && ['email', 'again'].includes(current.current.step) && !current.current.emailBusy
     const look = async (): Promise<void> => {
       if (!waiting()) return
       const session = await env.auth.session()
@@ -192,7 +220,7 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     const problem = emailProblem(value)
     if (problem) return refocus({ emailError: problem })
     set({ emailError: '', emailBusy: true })
-    const result = await env.auth.start(value)
+    const result = await env.auth.start(value, goalIn(env.location().search))
     if (!result.ok) return refocus({ emailBusy: false, emailError: startMessage(result) })
     set({ emailBusy: false, address: value.toLowerCase() })
     refocus({ step: 'code', code: '', codeError: '', status: '' })
@@ -221,7 +249,7 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     const s = current.current
     if (s.resending || s.wait > 0) return
     set({ resending: true, status: '' })
-    const result = await env.auth.start(s.address)
+    const result = await env.auth.start(s.address, goalIn(env.location().search))
     set({ resending: false })
     if (result.ok) {
       refocus({ codeError: '', code: '', status: COPY.resent })
@@ -254,6 +282,11 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     refocus(s.editing ? { slugError: message } : { nameError: message })
   }
 
+  const retry = (): void => {
+    const next = new URLSearchParams(env.location().search).get('next')
+    env.leave('/login' + (next ? '?' + new URLSearchParams({ next }) : ''))
+  }
+
   const screen: StepProps = {
     email: {
       email: state.email, error: state.emailError, busy: state.emailBusy, focus: state.focus,
@@ -273,6 +306,8 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
       onSubmit: submitWorkspace,
     },
     link: { focus: state.focus },
+    again: { onRetry: retry },
+    'still-in': { href: '/logout' },
   }
   return { step: state.step, props: screen[state.step], verifyLink, enter }
 }

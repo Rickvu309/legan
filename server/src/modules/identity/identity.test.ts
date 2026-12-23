@@ -85,7 +85,7 @@ test('a code signs in, creates the account once, and sets a host-only session co
   assert.equal(account.email, 'ada@example.com')
   const setCookie = verified.headers.get('set-cookie') ?? ''
   assert.match(setCookie, /^__Host-legan_session=[A-Za-z0-9_-]{43};/)
-  for (const part of ['HttpOnly', 'Secure', 'SameSite=Lax', 'Path=/', `Max-Age=${(30 * DAY) / 1000}`]) assert.ok(setCookie.includes(part), part)
+  for (const part of ['HttpOnly', 'Secure', 'SameSite=Lax', 'Path=/', `Max-Age=${(400 * DAY) / 1000}`]) assert.ok(setCookie.includes(part), part)
   assert.ok(!/Domain=/i.test(setCookie))
 
   const session = await app.request('/api/auth/session', { headers: { cookie: cookieOf(verified) } })
@@ -326,7 +326,7 @@ test('the session slides: it is extended at most once an hour and lasts 30 days 
   platform.clock.advance(29 * DAY)
   const extended = await app.request('/api/auth/session', { headers })
   assert.equal(extended.status, 200)
-  assert.match(extended.headers.get('set-cookie') ?? '', /^__Host-legan_session=[A-Za-z0-9_-]{43};.*Max-Age=2592000/)
+  assert.match(extended.headers.get('set-cookie') ?? '', /^__Host-legan_session=[A-Za-z0-9_-]{43};.*Max-Age=34560000/)
   assert.equal((extended.headers.get('set-cookie') ?? '').split(';')[0], headers['cookie'])
 
   platform.clock.advance(29 * DAY)

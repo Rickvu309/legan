@@ -1,8 +1,8 @@
 import type { ComponentType, ReactNode } from 'react'
 import type { Step as StepName, StepProps } from './live.ts'
-import { AuthPage, CodeStep, EmailStep, LinkStep, WorkspaceStep } from './screens.tsx'
+import { AgainStep, AuthPage, CodeStep, EmailStep, LinkStep, StillInStep, WorkspaceStep } from './screens.tsx'
 
-const STEPS = { email: EmailStep, code: CodeStep, workspace: WorkspaceStep, link: LinkStep } satisfies { [K in StepName]: ComponentType<StepProps[K]> }
+const STEPS = { email: EmailStep, code: CodeStep, workspace: WorkspaceStep, link: LinkStep, again: AgainStep, 'still-in': StillInStep } satisfies { [K in StepName]: ComponentType<StepProps[K]> }
 
 type AuthFlowProps = { step: StepName; props: StepProps[StepName]; home?: string; aside?: ReactNode }
 

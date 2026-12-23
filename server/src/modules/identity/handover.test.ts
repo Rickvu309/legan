@@ -1,42 +1,59 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
-import { TEST_SITE_ORIGIN as SITE, TEST_TASK_ORIGIN as TASK, testApp } from '../../platform/testing/index.ts'
+import { TEST_FACTORY_ORIGIN as FACTORY, TEST_SITE_ORIGIN as HUB, TEST_TASK_ORIGIN as TASK, testApp } from '../../platform/testing/index.ts'
 import { safeNext } from './handover.ts'
 import { identity } from './index.ts'
 
 const SECOND = 1000
+const DAY = 24 * 3600 * SECOND
+const START = new Date('2026-01-01T00:00:00.000Z')
+const SWITCH = START.getTime() - 1000
 const EDGE = 'edge-secret-0123456789-abcdefghijkl'
 const ROUTE = '/api/auth/handover'
 const NAVIGATES = { 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document', 'sec-fetch-site': 'same-site' }
-const NEXT = '/acme/inbox?a=b#c'
-const BOTH = [[SITE, TASK], [TASK, SITE]] as const
+const MARK = '__Host-legan_signed_out'
+const SESSION = '__Host-legan_session'
+const ROUND = '__Host-legan_handover'
+const APPS = [['task', TASK, '/acme/inbox?a=b#c'], ['factory', FACTORY, '/acme/factory/p1?a=b#c']] as const
+const NEXT = APPS[0][2]
+const ALL = [HUB, TASK, FACTORY]
 
-const begin = (origin: string, next = NEXT) => `${origin}${ROUTE}/begin?next=${encodeURIComponent(next)}`
-const loginAt = (origin: string, next: string | null = NEXT) => `${origin}/login?here${next ? `&next=${encodeURIComponent(next)}` : ''}`
+const split = (since = SWITCH) => `site;since=${since}`
+const withNext = (address: string, next: string | null) => (next ? `${address}${address.includes('?') ? '&' : '?'}next=${encodeURIComponent(next)}` : address)
+const begin = (origin: string, next: string | null = NEXT) => withNext(`${origin}${ROUTE}/begin`, next)
+const fallback = (origin: string, next: string | null = NEXT) => withNext(`${origin}/login?here`, next)
+const hubLogin = (app = 'task', next: string | null = NEXT) => withNext(`${HUB}/login?app=${app}`, next)
+const secretOf = (cookie: string | undefined) => cookie?.split('.')[0] ?? ''
 
 async function setup(t: test.TestContext) {
-  const { app, platform } = await testApp([identity], { taskOrigin: TASK, edgeSecret: EDGE })
+  const { app, platform } = await testApp([identity], { taskOrigin: TASK, factoryOrigin: FACTORY, edgeSecret: EDGE, start: START })
   t.after(() => platform.close())
+  const state: { said: string | undefined } = { said: split() }
+  const later = (seconds: number) => platform.clock.advance(seconds * SECOND)
+  const mailTo = (email: string) => platform.mail.sent.findLast(sent => sent.to === email)
 
   function browser() {
     const jars = new Map<string, Map<string, string>>()
     const jar = (origin: string) => jars.get(origin) ?? jars.set(origin, new Map()).get(origin)!
-    const send = async (address: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}) => {
+    const ask = (address: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}) => {
       const url = new URL(address)
       const cookie = [...jar(url.origin)].map(([name, value]) => `${name}=${value}`).join('; ')
-      const res = await app.request(url.pathname + url.search, {
+      return app.request(url.pathname + url.search, {
         ...init,
-        headers: { 'x-legan-edge': EDGE, 'x-legan-origin': url.origin, 'x-legan-sign-in': 'site', ...(cookie ? { cookie } : {}), ...init.headers },
+        headers: { 'x-legan-edge': EDGE, 'x-legan-origin': url.origin, ...(state.said === undefined ? {} : { 'x-legan-sign-in': state.said }), ...(cookie ? { cookie } : {}), ...init.headers },
       })
+    }
+    const take = (origin: string, res: Response) => {
       for (const line of res.headers.getSetCookie()) {
         const [, name, value] = line.match(/^([^=]+)=([^;]*)/) ?? []
         assert.ok(name && value !== undefined)
-        if (/Max-Age=0/.test(line)) jar(url.origin).delete(name)
-        else jar(url.origin).set(name, value)
+        if (/Max-Age=0/.test(line)) jar(origin).delete(name)
+        else jar(origin).set(name, value)
       }
       return res
     }
+    const send = async (address: string, init: Parameters<typeof ask>[1] = {}) => take(new URL(address).origin, await ask(address, init))
     const post = (origin: string, path: string, body: unknown, headers: Record<string, string> = {}) => send(origin + path, { method: 'POST', headers: { origin, 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
     const visit = async (address: string, headers: Record<string, string> = {}) => {
       const res = await send(address, { headers: { ...NAVIGATES, ...headers } })
@@ -47,12 +64,19 @@ async function setup(t: test.TestContext) {
     }
     return {
       jar,
+      ask,
+      take,
       send,
+      post,
       visit,
-      async signIn(origin: string, email: string) {
-        await post(origin, '/api/auth/start', { email })
-        const code = platform.mail.sent.findLast(sent => sent.to === email)?.text.match(/^(\d{6})$/m)?.[1]
-        assert.equal((await post(origin, '/api/auth/verify', { email, code })).status, 200)
+      async signIn(origin: string, email: string, { workspace = true, wait = 721 } = {}) {
+        later(wait)
+        assert.equal((await post(origin, '/api/auth/start', { email })).status, 204)
+        const code = mailTo(email)?.text.match(/^(\d{6})$/m)?.[1]
+        const res = await post(origin, '/api/auth/verify', { email, code })
+        assert.equal(res.status, 200)
+        if (workspace) await post(origin, '/api/auth/workspace', { name: `Studio of ${email.split(/[@.]/)[0]} ${platform.mail.sent.length}` })
+        return res
       },
       signOut: (origin: string, named?: string) => post(origin, '/api/auth/sign-out', {}, named === undefined ? {} : { 'x-legan-account': named }),
       async who(origin: string) {
@@ -63,7 +87,7 @@ async function setup(t: test.TestContext) {
         const seen: string[] = []
         let at = new URL(address)
         while (at.pathname.startsWith(ROUTE)) {
-          seen.push(at.href)
+          seen.push(at.pathname.split('/').at(-1) ?? '')
           at = (await visit(at.href)).to
         }
         return { seen, end: at.href }
@@ -72,168 +96,199 @@ async function setup(t: test.TestContext) {
   }
 
   const codes = async () => (await platform.db.query<{ used_at: Date | null }>(`select used_at from identity_handovers`)).rows
-  const waiting = async (here: string, there: string) => {
+  const sessions = async () => (await platform.db.query<{ link_id: string | null; expires_at: Date; signed_in_at: Date; signed_in_origin: string | null }>(`select link_id, expires_at, signed_in_at, signed_in_origin from identity_sessions order by created_at, token_hash`)).rows
+  const waiting = async (origin: string = TASK, next: string = NEXT) => {
     const person = browser()
-    await person.signIn(there, 'ada@example.com')
-    const issue = (await person.visit(begin(here))).to
+    await person.signIn(HUB, 'ada@example.com')
+    const issue = (await person.visit(begin(origin, next))).to
     const finish = (await person.visit(issue.href)).to
-    assert.equal(finish.origin + finish.pathname, `${here}${ROUTE}/finish`)
+    assert.equal(finish.origin + finish.pathname, `${origin}${ROUTE}/finish`)
     return { person, issue, finish }
   }
-  return { app, platform, browser, codes, waiting }
+  return { app, platform, state, later, mailTo, browser, codes, sessions, waiting }
 }
 
-test('a session at one address signs the same browser in at the other, in both directions', async t => {
-  const { platform, browser } = await setup(t)
-  for (const [i, [here, there]] of BOTH.entries()) {
-    const email = `ada-${i}@example.com`
-    const person = browser()
-    await person.signIn(there, email)
-    const kept = person.jar(there).get('__Host-legan_session')
-    assert.equal(await person.who(here), null)
-
-    const first = await person.visit(begin(here))
+test('signed in at legan.app, a person is signed in at every app without typing', async t => {
+  const { browser, sessions } = await setup(t)
+  const person = browser()
+  await person.signIn(HUB, 'ada@example.com')
+  for (const [app, origin, next] of APPS) {
+    const first = await person.visit(begin(origin, next))
     const cookie = first.res.headers.get('set-cookie') ?? ''
-    assert.match(cookie, /^__Host-legan_handover=[A-Za-z0-9_-]{43};/)
+    assert.match(cookie, /^__Host-legan_handover=[A-Za-z0-9_-]{43}\.0;/)
     for (const part of ['HttpOnly', 'Secure', 'SameSite=Lax', 'Path=/', 'Max-Age=120']) assert.ok(cookie.includes(part), part)
     assert.ok(!/Domain=/i.test(cookie))
-    assert.equal(first.to.origin + first.to.pathname, `${there}${ROUTE}/issue`)
-    assert.equal(first.to.searchParams.get('challenge'), createHash('sha256').update(person.jar(here).get('__Host-legan_handover') ?? '').digest('base64url'))
-
+    assert.equal(first.to.origin + first.to.pathname, `${HUB}${ROUTE}/issue`)
+    assert.equal(first.to.searchParams.get('app'), app)
+    assert.equal(first.to.searchParams.get('challenge'), createHash('sha256').update(secretOf(person.jar(origin).get(ROUND))).digest('base64url'))
     const finish = (await person.visit(first.to.href)).to
     const last = await person.visit(finish.href)
-    assert.equal(last.to.href, here + NEXT)
-    const session = last.res.headers.getSetCookie().find(line => line.startsWith('__Host-legan_session='))
-    for (const part of ['HttpOnly', 'Secure', 'SameSite=Lax', 'Path=/', 'Max-Age=2592000']) assert.ok(session?.includes(part), part)
-    assert.deepEqual([...person.jar(here).keys()].toSorted(), ['__Host-legan_handover', '__Host-legan_session'])
-    assert.equal(await person.who(here), email)
-    assert.equal(await person.who(there), email)
-    assert.equal(person.jar(there).get('__Host-legan_session'), kept)
-    assert.notEqual(person.jar(here).get('__Host-legan_session'), kept)
-    platform.clock.advance(61 * SECOND)
+    assert.equal(last.to.href, origin + next)
+    const session = last.res.headers.getSetCookie().find(line => line.startsWith(SESSION))
+    for (const part of ['HttpOnly', 'Secure', 'SameSite=Lax', 'Path=/', 'Max-Age=34560000']) assert.ok(session?.includes(part), part)
   }
+  for (const origin of ALL) assert.equal(await person.who(origin), 'ada@example.com')
+  const rows = await sessions()
+  assert.equal(rows.length, 3)
+  assert.equal(new Set(rows.map(row => row.link_id)).size, 1)
+  assert.deepEqual([...new Set(rows.map(row => row.signed_in_origin))], [HUB])
+  assert.equal(new Set(rows.map(row => row.signed_in_at.getTime())).size, 1)
 })
 
-test('without a session at the other address, or with an ended one, the sign-in page follows and nothing is made', async t => {
-  const { platform, browser, codes } = await setup(t)
-  for (const [here, there] of BOTH) {
+test('an app asks legan.app and nobody else, and legan.app asks nobody', async t => {
+  const { browser, codes } = await setup(t)
+  const person = browser()
+  await person.signIn(HUB, 'ada@example.com')
+  await person.follow(begin(TASK))
+  assert.equal((await person.visit(begin(HUB))).to.href, fallback(HUB))
+  const issue = (await person.visit(begin(FACTORY))).to
+  for (const origin of [TASK, FACTORY]) assert.equal((await person.visit(issue.href.replace(HUB, origin))).to.href, fallback(origin))
+  assert.equal((await codes()).length, 1)
+})
+
+test('without a session at legan.app its sign-in page follows, and the person arrives at the page they asked for', async t => {
+  const { browser, codes } = await setup(t)
+  for (const [app, origin, next] of APPS) {
     const person = browser()
-    const { seen, end } = await person.follow(begin(here))
-    assert.deepEqual(seen.map(at => new URL(at).pathname), [`${ROUTE}/begin`, `${ROUTE}/issue`])
-    assert.equal(end, loginAt(here))
-    person.jar(here).clear()
-    person.jar(there).set('__Host-legan_session', 'a'.repeat(43))
-    assert.equal((await person.follow(begin(here))).end, loginAt(here))
+    const { seen, end } = await person.follow(begin(origin, next))
+    assert.deepEqual(seen, ['begin', 'issue'])
+    assert.equal(end, hubLogin(app, next))
+    await person.signIn(HUB, 'ada@example.com')
+    assert.equal((await person.follow(begin(origin, next))).end, origin + next)
+    assert.equal(await person.who(origin), 'ada@example.com')
   }
-  const late = browser()
-  await late.signIn(TASK, 'late@example.com')
-  platform.clock.advance(31 * 24 * 3600 * SECOND)
-  assert.equal((await late.follow(begin(SITE))).end, loginAt(SITE))
-  assert.deepEqual(await codes(), [])
+  assert.equal((await codes()).length, 1)
 })
 
-test('a code works once', async t => {
-  const { platform, waiting } = await setup(t)
-  const { person, finish } = await waiting(SITE, TASK)
-  const secret = person.jar(SITE).get('__Host-legan_handover') ?? ''
-  assert.equal((await person.visit(finish.href)).to.href, SITE + NEXT)
-  person.jar(SITE).clear()
-  person.jar(SITE).set('__Host-legan_handover', secret)
-  assert.equal((await person.visit(finish.href)).to.href, loginAt(SITE))
-  assert.equal(await person.who(SITE), null)
-  assert.equal((await platform.db.query(`select 1 from identity_sessions`)).rows.length, 2)
+test('an account without a workspace stays at legan.app until it has one', async t => {
+  const { browser, codes } = await setup(t)
+  const person = browser()
+  await person.signIn(HUB, 'ada@example.com', { workspace: false })
+  assert.equal((await person.follow(begin(TASK))).end, hubLogin())
+  assert.deepEqual(await codes(), [])
+  assert.equal((await person.post(HUB, '/api/auth/workspace', { name: 'Acme Studio' })).status, 201)
+  assert.equal((await person.follow(begin(TASK))).end, TASK + NEXT)
+})
+
+test('the server remembers the app and the page with the sign-in request, and the mail holds neither', async t => {
+  const { platform, browser, later, mailTo } = await setup(t)
+  const stored = async () => (await platform.db.query<{ app: string | null; next: string | null }>(`select app, next from identity_sign_ins order by created_at desc limit 1`)).rows[0]
+  const long = '/acme/' + 'x'.repeat(1990)
+  const cases = [
+    [{ app: 'factory', next: '/acme/factory/secret-plan' }, { app: 'factory', next: '/acme/factory/secret-plan' }],
+    [{ app: 'factory' }, { app: 'factory', next: null }],
+    [{ app: 'task', next: 'https://evil.example/acme' }, { app: 'task', next: null }],
+    [{ app: 'task', next: '//evil.example' }, { app: 'task', next: null }],
+    [{ app: 'task', next: long }, { app: 'task', next: long }],
+    [{ app: 'task', next: long + 'xxxxx' }, { app: 'task', next: null }],
+    [{ app: 'evil', next: '/acme/secret-plan' }, { app: null, next: null }],
+    [{ app: 'constructor', next: '/acme/secret-plan' }, { app: null, next: null }],
+    [{ app: HUB, next: '/acme/secret-plan' }, { app: null, next: null }],
+    [{ app: 7, next: ['/acme/secret-plan'] }, { app: null, next: null }],
+    [{ next: '/acme/secret-plan' }, { app: null, next: null }],
+  ] as const
+  for (const [sent, kept] of cases) {
+    later(3601)
+    const asker = browser()
+    assert.equal((await asker.post(HUB, '/api/auth/start', { email: 'ada@example.com', ...sent })).status, 204)
+    assert.deepEqual(await stored(), kept, JSON.stringify(sent))
+    const mail = mailTo('ada@example.com')
+    const link = mail?.text.match(/https?:\/\/\S+/)?.[0] ?? ''
+    assert.match(link, new RegExp(`^${HUB}/login\\?mail#token=[A-Za-z0-9_-]{43}$`))
+    for (const word of ['secret-plan', 'evil', 'factory', 'xxxxx', 'next']) assert.ok(!`${mail?.subject} ${mail?.text} ${mail?.html}`.includes(word), word)
+    const reader = browser()
+    const res = await reader.post(HUB, '/api/auth/verify', { token: link.split('#token=')[1] })
+    const { onward } = (await res.json()) as { onward?: string }
+    assert.equal(onward, kept.app ? withNext(`/login?open&app=${kept.app}`, kept.next) : undefined)
+  }
+})
+
+test('in the split people sign in at legan.app and nowhere else', async t => {
+  const { platform, browser, state } = await setup(t)
+  for (const origin of [TASK, FACTORY]) {
+    for (const [path, body] of [['start', { email: 'ada@example.com' }], ['verify', { token: 'x'.repeat(43) }]] as const) {
+      const res = await browser().post(origin, `/api/auth/${path}`, body)
+      assert.equal(res.status, 403)
+      assert.equal(((await res.json()) as { error: { code: string } }).error.code, 'sign_in_elsewhere')
+    }
+  }
+  assert.equal(platform.mail.sent.length, 0)
+  state.said = 'anywhere'
+  await browser().signIn(TASK, 'ada@example.com')
+})
+
+test('a code works once, for 60 seconds, at the app it was made for, in the browser that asked', async t => {
+  const { later, browser, codes, waiting } = await setup(t)
+  const once = await waiting()
+  const secret = once.person.jar(TASK).get(ROUND) ?? ''
+  assert.equal((await once.person.visit(once.finish.href)).to.href, TASK + NEXT)
+  once.person.jar(TASK).clear()
+  once.person.jar(TASK).set(ROUND, secret)
+  assert.equal((await once.person.visit(once.finish.href)).to.href, fallback(TASK))
+  assert.equal(await once.person.who(TASK), null)
+
+  const inTime = await waiting()
+  later(59)
+  assert.equal((await inTime.person.visit(inTime.finish.href)).to.href, TASK + NEXT)
+  const late = await waiting()
+  later(60)
+  assert.equal((await late.person.visit(late.finish.href)).to.href, fallback(TASK))
+
+  const wrongApp = await waiting()
+  wrongApp.person.jar(FACTORY).set(ROUND, wrongApp.person.jar(TASK).get(ROUND) ?? '')
+  assert.equal((await wrongApp.person.visit(wrongApp.finish.href.replace(TASK, FACTORY))).to.href, fallback(FACTORY))
+  assert.equal((await wrongApp.person.visit(wrongApp.finish.href)).to.href, fallback(TASK))
+
+  for (const other of ['none', 'its own'] as const) {
+    const { person, finish } = await waiting()
+    const victim = browser()
+    if (other === 'its own') await victim.visit(begin(TASK))
+    assert.equal((await victim.visit(finish.href)).to.href, fallback(TASK), other)
+    assert.equal(victim.jar(TASK).has(SESSION), false)
+    assert.equal((await person.visit(finish.href)).to.href, fallback(TASK), other)
+  }
+  assert.ok((await codes()).every(code => code.used_at))
 })
 
 test('two requests with one code at the same moment make one session', async t => {
-  const { platform, waiting } = await setup(t)
-  const { person, finish } = await waiting(SITE, TASK)
-  const ends = await Promise.all(Array.from({ length: 5 }, () => person.visit(finish.href)))
-  assert.equal(ends.filter(({ to }) => to.href === SITE + NEXT).length, 1)
-  assert.equal((await platform.db.query(`select 1 from identity_sessions`)).rows.length, 2)
-})
-
-test('a code lasts 60 seconds', async t => {
-  const { platform, waiting } = await setup(t)
-  const inTime = await waiting(SITE, TASK)
-  platform.clock.advance(59 * SECOND)
-  assert.equal((await inTime.person.visit(inTime.finish.href)).to.href, SITE + NEXT)
-  platform.clock.advance(60 * SECOND)
-  const late = await waiting(SITE, TASK)
-  platform.clock.advance(60 * SECOND)
-  assert.equal((await late.person.visit(late.finish.href)).to.href, loginAt(SITE))
-  assert.equal(await late.person.who(SITE), null)
-})
-
-test('a code made for one address does not work at the other, and is spent by the attempt', async t => {
-  const { codes, waiting } = await setup(t)
-  const { person, finish } = await waiting(SITE, TASK)
-  person.jar(TASK).clear()
-  person.jar(TASK).set('__Host-legan_handover', person.jar(SITE).get('__Host-legan_handover') ?? '')
-  assert.equal((await person.visit(finish.href.replace(SITE, TASK))).to.href, loginAt(TASK))
-  assert.equal(await person.who(TASK), null)
-  assert.ok((await codes()).every(code => code.used_at))
-  assert.equal((await person.visit(finish.href)).to.href, loginAt(SITE))
-})
-
-test('the right code in another browser signs nobody in, and is spent by the attempt', async t => {
-  const { platform, browser, waiting } = await setup(t)
-  for (const other of ['none', 'its own'] as const) {
-    const { person, finish } = await waiting(SITE, TASK)
-    const victim = browser()
-    if (other === 'its own') await victim.visit(begin(SITE))
-    assert.equal((await victim.visit(finish.href)).to.href, loginAt(SITE), other)
-    assert.equal(victim.jar(SITE).has('__Host-legan_session'), false)
-    assert.equal((await person.visit(finish.href)).to.href, loginAt(SITE), other)
-    platform.clock.advance(61 * SECOND)
-  }
+  const { sessions, waiting } = await setup(t)
+  const { person, finish } = await waiting()
+  const answers = await Promise.all(Array.from({ length: 5 }, () => person.ask(finish.href, { headers: NAVIGATES })))
+  assert.equal(answers.filter(res => res.headers.get('location') === TASK + NEXT).length, 1)
+  assert.equal((await sessions()).length, 2)
 })
 
 test('a challenge chosen by someone else gives them nothing', async t => {
   const { browser } = await setup(t)
   const person = browser()
   const attacker = browser()
-  await person.signIn(TASK, 'ada@example.com')
-  const theirs = (await attacker.visit(`${SITE}${ROUTE}/begin`)).to
+  await person.signIn(HUB, 'ada@example.com')
+  const theirs = (await attacker.visit(begin(TASK))).to
   const finish = (await person.visit(theirs.href)).to
-  assert.equal(finish.origin, SITE)
-  assert.equal((await person.visit(finish.href)).to.href, loginAt(SITE, null))
-  assert.equal((await attacker.visit(finish.href)).to.href, loginAt(SITE, null))
-  assert.equal(await attacker.who(SITE), null)
+  assert.equal((await person.visit(finish.href)).to.href, fallback(TASK))
+  assert.equal((await attacker.visit(finish.href)).to.href, fallback(TASK))
+  assert.equal(await attacker.who(TASK), null)
 })
 
-test('a code is only made for a page the browser opens, never one that another site sends it to', async t => {
+test('a code is only made for a page the browser opens, for an app of the list, and never when another site asks', async t => {
   const { app, browser, codes } = await setup(t)
   const person = browser()
-  await person.signIn(TASK, 'ada@example.com')
-  const issue = (await person.visit(begin(SITE))).to.href
+  await person.signIn(HUB, 'ada@example.com')
+  const issue = (await person.visit(begin(TASK))).to
   const refusals: Array<Record<string, string>> = [{ 'sec-fetch-site': 'cross-site' }, { 'sec-fetch-dest': 'image' }, { 'sec-fetch-dest': 'iframe' }, { 'sec-fetch-dest': 'empty' }]
-  for (const refused of refusals) {
-    assert.equal((await person.visit(issue, refused)).to.href, loginAt(SITE), JSON.stringify(refused))
+  for (const refused of refusals) assert.equal((await person.visit(issue.href, refused)).to.href, fallback(TASK), JSON.stringify(refused))
+  const head = await app.request(issue.pathname + issue.search, { method: 'HEAD', headers: { 'x-legan-edge': EDGE, 'x-legan-origin': HUB, 'x-legan-sign-in': split(), cookie: `${SESSION}=${person.jar(HUB).get(SESSION)}` } })
+  assert.equal(head.headers.get('location'), fallback(TASK))
+  for (const asked of ['evil', 'https://evil.example', 'legan', '', '__proto__', null]) {
+    const url = new URL(issue)
+    if (asked === null) url.searchParams.delete('app')
+    else url.searchParams.set('app', asked)
+    assert.equal((await person.visit(url.href)).to.origin, HUB, String(asked))
   }
-  const cookie = `__Host-legan_session=${person.jar(TASK).get('__Host-legan_session')}`
-  const head = await app.request(issue.replace(TASK, ''), { method: 'HEAD', headers: { 'x-legan-edge': EDGE, 'x-legan-origin': TASK, 'x-legan-sign-in': 'site', cookie } })
-  assert.equal(head.headers.get('location'), loginAt(SITE))
-  assert.deepEqual(await codes(), [])
-  const plain = await person.send(issue)
-  assert.equal(new URL(plain.headers.get('location') ?? '').pathname, `${ROUTE}/finish`)
-})
-
-test('a code goes to a trusted address only', async t => {
-  const { browser, codes } = await setup(t)
-  const person = browser()
-  await person.signIn(TASK, 'ada@example.com')
-  const issue = (await person.visit(begin(SITE))).to
-  for (const to of ['https://evil.example', 'https://legan.test.evil.example', 'http://legan.test', 'https://legan.test/', 'https://docs.legan.test', TASK, '', null]) {
-    const asked = new URL(issue)
-    if (to === null) asked.searchParams.delete('to')
-    else asked.searchParams.set('to', to)
-    const { to: end } = await person.visit(asked.href)
-    assert.equal(end.origin + end.pathname, `${TASK}/login`, String(to))
-  }
-  for (const challenge of ['', 'short', 'x'.repeat(200), '%00']) {
-    const asked = new URL(issue)
-    asked.searchParams.set('challenge', challenge)
-    assert.equal((await person.visit(asked.href)).to.pathname, '/login')
+  for (const challenge of ['', 'short', 'x'.repeat(200)]) {
+    const url = new URL(issue)
+    url.searchParams.set('challenge', challenge)
+    assert.equal((await person.visit(url.href)).to.href, fallback(TASK))
   }
   assert.deepEqual(await codes(), [])
 })
@@ -241,322 +296,356 @@ test('a code goes to a trusted address only', async t => {
 test('begin reached from another site waits on a page of its own, so the next step starts at our address', async t => {
   const { browser } = await setup(t)
   const person = browser()
-  await person.signIn(TASK, 'ada@example.com')
-  const res = await person.send(begin(SITE) + '&challenge=theirs&token=theirs', { headers: { ...NAVIGATES, 'sec-fetch-site': 'cross-site' } })
+  await person.signIn(HUB, 'ada@example.com')
+  const res = await person.send(begin(TASK) + '&challenge=theirs&token=theirs', { headers: { ...NAVIGATES, 'sec-fetch-site': 'cross-site' } })
   assert.equal(res.status, 200)
   assert.equal(res.headers.get('location'), null)
   assert.equal(res.headers.get('cache-control'), 'no-store')
   assert.equal(res.headers.get('referrer-policy'), 'no-referrer')
   assert.equal(res.headers.get('content-security-policy'), "default-src 'none'; frame-ancestors 'none'")
-  const secret = person.jar(SITE).get('__Host-legan_handover') ?? ''
-  const page = await res.text()
-  assert.equal(page, '<!doctype html><title>Legan</title>')
+  assert.equal(await res.text(), '<!doctype html><title>Legan</title>')
   const refresh = res.headers.get('refresh') ?? ''
-  assert.ok(secret && !refresh.includes(secret) && !refresh.includes('theirs'))
+  assert.ok(!refresh.includes(secretOf(person.jar(TASK).get(ROUND))) && !refresh.includes('theirs'))
   const issue = refresh.match(/^0; url=(\S+)$/)?.[1] ?? ''
-  assert.equal(new URL(issue).origin, TASK)
-
-  assert.equal((await person.visit(issue, { 'sec-fetch-site': 'cross-site' })).to.href, loginAt(SITE))
-  const finish = (await person.visit(issue)).to
-  assert.equal((await person.visit(finish.href)).to.href, SITE + NEXT)
-  assert.equal(await person.who(SITE), 'ada@example.com')
+  assert.equal(new URL(issue).origin, HUB)
+  assert.equal((await person.visit((await person.visit(issue)).to.href)).to.href, TASK + NEXT)
+  assert.equal(await person.who(TASK), 'ada@example.com')
 })
 
 test('begin in a frame, in a script or for a picture sets nothing and asks nothing', async t => {
   const { browser } = await setup(t)
-  const refusals: Array<Record<string, string>> = [{ 'sec-fetch-dest': 'iframe' }, { 'sec-fetch-dest': 'image' }, { 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' }]
-  for (const refused of refusals) {
+  for (const dest of ['iframe', 'image', 'empty']) {
     for (const site of ['same-origin', 'cross-site']) {
-      const person = browser()
-      const { res, to } = await person.visit(begin(SITE), { ...refused, 'sec-fetch-site': site })
-      assert.equal(to.href, loginAt(SITE))
-      assert.equal(res.headers.get('set-cookie'), null)
+      const { res, to } = await browser().visit(begin(TASK), { 'sec-fetch-dest': dest, 'sec-fetch-site': site })
+      assert.equal(to.href, fallback(TASK))
+      assert.deepEqual(res.headers.getSetCookie(), [])
       assert.equal(res.headers.get('refresh'), null)
     }
   }
 })
 
-test('a session that is already there when finish arrives stays, and the code is spent', async t => {
-  const { platform, codes, waiting } = await setup(t)
-  const { person, finish } = await waiting(SITE, TASK)
-  await person.signIn(SITE, 'ben@example.com')
-  const own = person.jar(SITE).get('__Host-legan_session')
-  const { res, to } = await person.visit(finish.href)
-  assert.equal(to.href, SITE + NEXT)
-  assert.equal(res.headers.get('set-cookie'), null)
-  assert.equal(person.jar(SITE).get('__Host-legan_session'), own)
-  assert.equal(await person.who(SITE), 'ben@example.com')
-  assert.equal(await person.who(TASK), 'ada@example.com')
-  assert.ok((await codes()).every(code => code.used_at))
-  assert.equal((await platform.db.query(`select 1 from identity_sessions where link_id is not null`)).rows.length, 0)
-  await person.signOut(SITE)
-  assert.equal(await person.who(TASK), 'ada@example.com')
-  assert.equal((await person.visit(finish.href)).to.href, loginAt(SITE))
-})
-
 test('finish reached from another site signs nobody in, and spends the code', async t => {
   const { waiting } = await setup(t)
-  const { person, finish } = await waiting(SITE, TASK)
-  assert.equal((await person.visit(finish.href, { 'sec-fetch-site': 'cross-site' })).to.href, loginAt(SITE))
-  assert.equal((await person.visit(finish.href)).to.href, loginAt(SITE))
-  assert.equal(await person.who(SITE), null)
-})
-
-test('two tabs that begin at once: one signs in, the other gets the sign-in page and finds that session', async t => {
-  const { platform, browser } = await setup(t)
-  const person = browser()
-  await person.signIn(TASK, 'ada@example.com')
-  const first = (await person.visit(begin(SITE))).to
-  const shared = person.jar(SITE).get('__Host-legan_handover')
-  person.jar(SITE).delete('__Host-legan_handover')
-  const second = (await person.visit(begin(SITE))).to
-  assert.notEqual(person.jar(SITE).get('__Host-legan_handover'), shared)
-  const firstFinish = (await person.visit(first.href)).to
-  const secondFinish = (await person.visit(second.href)).to
-  assert.equal((await person.visit(firstFinish.href)).to.href, loginAt(SITE))
-  assert.equal(await person.who(SITE), null)
-  assert.equal((await person.visit(secondFinish.href)).to.href, SITE + NEXT)
-  assert.equal(await person.who(SITE), 'ada@example.com')
-  assert.equal((await platform.db.query(`select 1 from identity_sessions`)).rows.length, 2)
-})
-
-test('the page to open afterwards stays on this address at every step', async t => {
-  const { platform, browser, waiting } = await setup(t)
-  const bad = ['https://evil.example/acme', '//evil.example', '/\\evil.example', '/login', '/api/auth/session', 'javascript:alert(1)', '/a', 'acme']
-  for (const next of bad) assert.equal(safeNext(next, SITE), null, next)
-  assert.equal(safeNext(NEXT, SITE), NEXT)
-  assert.equal(safeNext('/app/#/inbox', SITE), '/app/#/inbox')
-  const evil = 'https://evil.example/acme'
-  const nobody = browser()
-  const first = (await nobody.visit(begin(SITE, evil))).to
-  assert.equal(first.searchParams.has('next'), false)
-  first.searchParams.set('next', evil)
-  assert.equal((await nobody.visit(first.href)).to.href, loginAt(SITE, null))
-
-  const { person, issue, finish } = await waiting(SITE, TASK)
-  issue.searchParams.set('next', evil)
-  assert.equal((await person.visit(issue.href)).to.searchParams.has('next'), false)
-  finish.searchParams.set('next', evil)
-  assert.equal((await person.visit(finish.href)).to.href, loginAt(SITE, null))
-  assert.equal(await person.who(SITE), 'ada@example.com')
-  platform.clock.advance(61 * SECOND)
-  const again = await waiting(SITE, TASK)
-  again.finish.searchParams.set('next', '//evil.example')
-  again.finish.searchParams.set('token', 'x'.repeat(43))
-  assert.equal((await again.person.visit(again.finish.href)).to.href, loginAt(SITE, null))
-})
-
-test('a browser that keeps no cookies ends at the sign-in page after one round trip', async t => {
-  const { browser } = await setup(t)
-  for (const signedInThere of [false, true]) {
-    const person = browser()
-    if (signedInThere) await person.signIn(TASK, 'ada@example.com')
-    const steps = []
-    let at = new URL(begin(SITE))
-    while (at.pathname.startsWith(ROUTE)) {
-      steps.push(at.pathname.split('/').at(-1))
-      at = (await person.visit(at.href)).to
-      person.jar(SITE).clear()
-    }
-    assert.deepEqual(steps, signedInThere ? ['begin', 'issue', 'finish'] : ['begin', 'issue'])
-    assert.equal(at.href, loginAt(SITE))
-    assert.ok(at.searchParams.has('here'))
-  }
-})
-
-test('one attempt: a hand-over cookie or a session at this address ends at the sign-in page', async t => {
-  const { browser } = await setup(t)
-  const person = browser()
-  assert.equal((await person.follow(begin(SITE))).end, loginAt(SITE))
-  const secret = person.jar(SITE).get('__Host-legan_handover')
-  assert.ok(secret)
-  const second = await person.visit(begin(SITE))
-  assert.equal(second.to.href, loginAt(SITE))
-  assert.equal(person.jar(SITE).get('__Host-legan_handover'), secret)
-
-  const signedIn = browser()
-  await signedIn.signIn(SITE, 'ada@example.com')
-  await signedIn.signIn(TASK, 'ben@example.com')
-  assert.equal((await signedIn.visit(begin(SITE))).to.href, loginAt(SITE))
-  assert.equal(await signedIn.who(SITE), 'ada@example.com')
-})
-
-test('one session makes at most five codes a minute, also when asked at once', async t => {
-  const { platform, browser, codes } = await setup(t)
-  const person = browser()
-  await person.signIn(TASK, 'ada@example.com')
-  const issue = `${TASK}${ROUTE}/issue?${new URLSearchParams({ to: SITE, challenge: 'x'.repeat(43), next: NEXT })}`
-  const ends = await Promise.all(Array.from({ length: 9 }, () => person.visit(issue)))
-  assert.equal(ends.filter(({ to }) => to.pathname === `${ROUTE}/finish`).length, 5)
-  assert.equal(ends.filter(({ to }) => to.href === loginAt(SITE)).length, 4)
-  assert.equal((await codes()).length, 5)
-  platform.clock.advance(60 * SECOND)
-  assert.equal((await person.visit(issue)).to.pathname, `${ROUTE}/finish`)
-})
-
-test('signing out at one address ends the linked session at the other at once, and no other session of the account', async t => {
-  const { platform, browser, waiting } = await setup(t)
-  const phone = browser()
-  await phone.signIn(TASK, 'ada@example.com')
-  for (const from of [SITE, TASK]) {
-    platform.clock.advance(61 * SECOND)
-    const { person, finish } = await waiting(SITE, TASK)
-    await person.visit(finish.href)
-    for (const origin of [SITE, TASK]) assert.equal(await person.who(origin), 'ada@example.com')
-    assert.equal((await person.signOut(from)).status, 204)
-    const other = from === SITE ? TASK : SITE
-    assert.ok(person.jar(other).has('__Host-legan_session'))
-    assert.equal(await person.who(other), null)
-    assert.equal(await phone.who(TASK), 'ada@example.com')
-  }
-})
-
-test('a sign-out from a page of another person ends nothing, at either address', async t => {
-  const { platform, browser, waiting } = await setup(t)
-  await browser().signIn(SITE, 'ben@example.com')
-  const { person, finish } = await waiting(SITE, TASK)
-  await person.visit(finish.href)
-  const ids = new Map((await platform.db.query<{ id: string; email: string }>(`select id, email from identity_accounts`)).rows.map(row => [row.email, row.id]))
-  for (const from of [SITE, TASK]) {
-    const refused = await person.signOut(from, ids.get('ben@example.com'))
-    assert.equal(refused.status, 409)
-    assert.deepEqual(refused.headers.getSetCookie(), [])
-    assert.equal(person.jar(from).has('__Host-legan_signed_out'), false)
-    for (const origin of [SITE, TASK]) assert.equal(await person.who(origin), 'ada@example.com')
-  }
-  assert.equal((await platform.db.query(`select 1 from identity_sessions`)).rows.length, 3)
-  assert.equal((await person.signOut(SITE, ids.get('ada@example.com'))).status, 204)
+  const { person, finish } = await waiting()
+  assert.equal((await person.visit(finish.href, { 'sec-fetch-site': 'cross-site' })).to.href, fallback(TASK))
+  assert.equal((await person.visit(finish.href)).to.href, fallback(TASK))
   assert.equal(await person.who(TASK), null)
 })
 
-const MARK = '__Host-legan_signed_out'
+test('the page to open afterwards stays on this address at every step', async t => {
+  const { browser, waiting } = await setup(t)
+  for (const next of ['https://evil.example/acme', '//evil.example', '/\\evil.example', '/login', '/api/auth/session', 'javascript:alert(1)', '/a', 'acme']) assert.equal(safeNext(next, TASK), null, next)
+  assert.equal(safeNext(NEXT, TASK), NEXT)
+  const evil = 'https://evil.example/acme'
+  const nobody = browser()
+  const first = (await nobody.visit(begin(TASK, evil))).to
+  assert.equal(first.searchParams.has('next'), false)
+  first.searchParams.set('next', evil)
+  assert.equal((await nobody.visit(first.href)).to.href, hubLogin('task', null))
+  const { person, issue, finish } = await waiting()
+  issue.searchParams.set('next', evil)
+  assert.equal((await person.visit(issue.href)).to.searchParams.has('next'), false)
+  finish.searchParams.set('next', evil)
+  assert.equal((await person.visit(finish.href)).to.href, TASK + '/')
+  assert.equal((await person.visit(finish.href)).to.href, TASK + '/')
+  finish.searchParams.set('token', 'x'.repeat(43))
+  person.jar(TASK).clear()
+  assert.equal((await person.visit(finish.href)).to.href, fallback(TASK, null))
+})
 
-async function cutOff(t: test.TestContext) {
-  const stage = await setup(t)
-  const person = stage.browser()
-  await person.signIn(TASK, 'ada@example.com')
-  stage.platform.clock.advance(61 * SECOND)
-  await person.signIn(SITE, 'ada@example.com')
-  stage.platform.clock.advance(SECOND)
-  assert.equal((await person.signOut(SITE)).status, 204)
-  assert.equal(await person.who(TASK), 'ada@example.com')
-  const visit = async () => {
-    person.jar(SITE).delete('__Host-legan_handover')
-    return (await person.follow(begin(SITE))).end
+test('any number of tabs may ask before the sign-in, and every one of them opens after it', async t => {
+  const { browser, sessions } = await setup(t)
+  for (const [app, origin, next] of APPS) {
+    const person = browser()
+    const challenges = new Set()
+    for (let tab = 0; tab < 30; tab++) {
+      const issue = (await person.visit(begin(origin, next))).to
+      challenges.add(issue.searchParams.get('challenge'))
+      assert.equal((await person.visit(issue.href)).to.href, hubLogin(app, next), `tab ${tab}`)
+    }
+    assert.equal(challenges.size, 1)
+    await person.signIn(HUB, `${app}@example.com`, { wait: 0 })
+    for (let tab = 0; tab < 30; tab++) assert.equal((await person.follow(begin(origin, next))).end, origin + next, `tab ${tab}`)
+    assert.equal(await person.who(origin), `${app}@example.com`)
   }
-  return { ...stage, person, visit }
-}
+  assert.equal((await sessions()).length, 4)
+})
 
-test('a logout holds at its address while an older session lives on at the other, now and later', async t => {
-  const { platform, person, visit } = await cutOff(t)
-  const mark = Number(person.jar(SITE).get(MARK))
-  assert.equal(mark, platform.clock.now().getTime())
-  for (const wait of [0, 121, 40 * 24 * 3600]) {
-    platform.clock.advance(wait * SECOND)
-    if (wait > 1000) await platform.db.query(`update identity_sessions set expires_at = $1`, [new Date(platform.clock.now().getTime() + 3600 * SECOND)])
-    assert.equal(await visit(), loginAt(SITE))
-    assert.equal(await person.who(SITE), null)
-    assert.equal(Number(person.jar(SITE).get(MARK)), mark)
+test('tabs that come back at the same moment all open, and the count of a session that stands does not grow', async t => {
+  const { browser } = await setup(t)
+  const person = browser()
+  await person.signIn(HUB, 'ada@example.com')
+  const finishes = []
+  for (let tab = 0; tab < 8; tab++) finishes.push((await person.visit((await person.visit(begin(TASK))).to.href)).to)
+  const answers = await Promise.all(finishes.map(finish => person.ask(finish.href, { headers: NAVIGATES })))
+  assert.deepEqual([...new Set(answers.map(res => res.headers.get('location')))], [TASK + NEXT])
+  for (const res of answers) person.take(TASK, res)
+  const count = person.jar(TASK).get(ROUND)
+  assert.match(count ?? '', /\.1$/)
+  assert.equal((await person.follow(begin(TASK))).end, TASK + NEXT)
+  assert.equal(person.jar(TASK).get(ROUND), count)
+})
+
+test('a browser that loses what a hand-over gives it goes round three times and stops at the page of the app', async t => {
+  const { later, browser, codes } = await setup(t)
+  for (const lost of ['the session', 'the proof of the browser']) {
+    const person = browser()
+    await person.signIn(HUB, 'ada@example.com')
+    let rounds = 0
+    let end = ''
+    for (; rounds < 10; rounds++) {
+      const issue = (await person.visit(begin(TASK))).to
+      if (issue.pathname !== `${ROUTE}/issue`) {
+        end = issue.href
+        break
+      }
+      const finish = (await person.visit(issue.href)).to
+      if (lost === 'the proof of the browser') finish.searchParams.set('token', 'x'.repeat(43))
+      await person.visit(finish.href)
+      person.jar(TASK).delete(SESSION)
+    }
+    assert.equal(rounds, 3, lost)
+    assert.equal(end, fallback(TASK), lost)
+    const refused = await person.visit(begin(TASK))
+    assert.deepEqual(refused.res.headers.getSetCookie(), [], 'a refused round does not make the wait longer')
+    assert.equal((await person.follow(begin(FACTORY, APPS[1][2]))).end, FACTORY + APPS[1][2], 'each app has its own count')
+    later(121)
+    person.jar(TASK).delete(ROUND)
+    assert.equal((await person.follow(begin(TASK))).end, TASK + NEXT)
+  }
+  assert.ok((await codes()).length <= 10)
+})
+
+test('a count or a value the server did not write starts a new one, and nothing in an address changes the count', async t => {
+  const { browser } = await setup(t)
+  const person = browser()
+  await person.signIn(HUB, 'ada@example.com')
+  for (const forged of ['x', 'x'.repeat(43), 'x'.repeat(43) + '.', 'x'.repeat(43) + '.-1', 'x'.repeat(43) + '.100', 'x'.repeat(43) + '.1e1']) {
+    person.jar(TASK).set(ROUND, forged)
+    await person.visit(begin(TASK))
+    assert.match(person.jar(TASK).get(ROUND) ?? '', /^[A-Za-z0-9_-]{43}\.0$/)
+    assert.ok(!person.jar(TASK).get(ROUND)?.startsWith('xxxxx'))
+  }
+  person.jar(TASK).set(ROUND, 'y'.repeat(43) + '.3')
+  for (const more of ['', '&open', '&fresh', '&fresh=1', '&round=0', '&mail', '&app=task']) {
+    const { res, to } = await person.visit(begin(TASK) + more)
+    assert.equal(to.href, fallback(TASK), more)
+    assert.deepEqual(res.headers.getSetCookie(), [], more)
   }
 })
 
-test('signing in again at the other address after a logout is handed over', async t => {
-  const { platform, person, visit } = await cutOff(t)
-  platform.clock.advance(61 * SECOND)
-  await person.signIn(TASK, 'ada@example.com')
-  assert.equal(await visit(), SITE + NEXT)
-  assert.equal(await person.who(SITE), 'ada@example.com')
+test('a browser that keeps no cookies ends at a page after one round trip', async t => {
+  const { browser } = await setup(t)
+  for (const signedIn of [false, true]) {
+    const person = browser()
+    if (signedIn) await person.signIn(HUB, 'ada@example.com')
+    const steps = []
+    let at = new URL(begin(TASK))
+    while (at.pathname.startsWith(ROUTE)) {
+      steps.push(at.pathname.split('/').at(-1))
+      at = (await person.visit(at.href)).to
+      person.jar(TASK).clear()
+    }
+    assert.deepEqual(steps, signedIn ? ['begin', 'issue', 'finish'] : ['begin', 'issue'])
+    assert.equal(at.href, signedIn ? fallback(TASK) : hubLogin())
+  }
+})
+
+test('one session makes at most twenty codes a minute, also when asked at once, and the limit ends at the page of the app', async t => {
+  const { later, browser, codes } = await setup(t)
+  const person = browser()
+  await person.signIn(HUB, 'ada@example.com')
+  const issue = `${HUB}${ROUTE}/issue?${new URLSearchParams({ app: 'task', challenge: 'x'.repeat(43), next: NEXT })}`
+  const ends = await Promise.all(Array.from({ length: 25 }, () => person.visit(issue)))
+  assert.equal(ends.filter(({ to }) => to.pathname === `${ROUTE}/finish`).length, 20)
+  assert.equal(ends.filter(({ to }) => to.href === fallback(TASK)).length, 5)
+  assert.equal((await codes()).length, 20)
+  later(60)
+  assert.equal((await person.visit(issue)).to.pathname, `${ROUTE}/finish`)
+})
+
+test('a session that is already there when finish arrives stays, and the code is spent', async t => {
+  const { codes, waiting } = await setup(t)
+  const { person, issue, finish } = await waiting()
+  const other = (await person.visit(issue.href)).to
+  await person.visit(finish.href)
+  const own = person.jar(TASK).get(SESSION)
+  const { res, to } = await person.visit(other.href)
+  assert.equal(to.href, TASK + NEXT)
+  assert.deepEqual(res.headers.getSetCookie(), [])
+  assert.equal(person.jar(TASK).get(SESSION), own)
+  assert.ok((await codes()).every(code => code.used_at))
+})
+
+for (const delay of [0.5, 10, 59]) {
+  test(`a new sign-in at legan.app ends every earlier session and code of that browser's family, ${delay} s into a hand-over`, async t => {
+    const { later, browser, codes, waiting, sessions } = await setup(t)
+    for (const order of ['the answer is late', 'the request is late'] as const) {
+      const { person, finish } = await waiting()
+      const otherApp = await person.follow(begin(FACTORY, APPS[1][2]))
+      assert.equal(otherApp.end, FACTORY + APPS[1][2])
+      const early = person.jar(TASK).get(ROUND)
+      const answered = order === 'the answer is late' ? await person.ask(finish.href, { headers: NAVIGATES }) : null
+      const hub = person.jar(HUB).get(SESSION)
+      later(delay)
+      await person.signIn(HUB, 'ben@example.com', { wait: 0 })
+      assert.ok((await codes()).every(code => code.used_at), 'no code of the earlier family is left')
+      assert.notEqual(person.jar(HUB).get(SESSION), hub)
+      const res = answered ?? (await person.ask(finish.href, { headers: { ...NAVIGATES, cookie: `${ROUND}=${early}` } }))
+      person.take(TASK, res)
+      assert.equal(await person.who(TASK), null, order)
+      assert.equal(await person.who(FACTORY), null, order)
+      assert.equal(await person.who(HUB), 'ben@example.com')
+      person.jar(TASK).delete(ROUND)
+      assert.equal((await person.follow(begin(TASK))).end, TASK + NEXT)
+      assert.equal(await person.who(TASK), 'ben@example.com', order)
+    }
+    assert.ok((await sessions()).length > 0)
+    assert.equal(await browser().who(TASK), null)
+  })
+}
+
+test('signing out anywhere ends the whole family at once, and no other session of the account', async t => {
+  const { browser, sessions } = await setup(t)
+  const phone = browser()
+  await phone.signIn(HUB, 'ada@example.com')
+  for (const from of ALL) {
+    const person = browser()
+    await person.signIn(HUB, 'ada@example.com')
+    for (const [, origin, next] of APPS) await person.follow(begin(origin, next))
+    for (const origin of ALL) assert.equal(await person.who(origin), 'ada@example.com')
+    assert.equal((await person.signOut(from)).status, 204)
+    for (const origin of ALL) assert.equal(await person.who(origin), null)
+    assert.equal(await phone.who(HUB), 'ada@example.com')
+    assert.equal((await sessions()).length, 1)
+  }
+})
+
+test('a sign-out from a page of another person ends nothing, at any address', async t => {
+  const { platform, browser, waiting } = await setup(t)
+  await browser().signIn(HUB, 'ben@example.com')
+  const { person, finish } = await waiting()
+  await person.visit(finish.href)
+  const ids = new Map((await platform.db.query<{ id: string; email: string }>(`select id, email from identity_accounts`)).rows.map(row => [row.email, row.id]))
+  for (const from of [HUB, TASK]) {
+    const refused = await person.signOut(from, ids.get('ben@example.com'))
+    assert.equal(refused.status, 409)
+    assert.deepEqual(refused.headers.getSetCookie(), [])
+    for (const origin of [HUB, TASK]) assert.equal(await person.who(origin), 'ada@example.com')
+  }
+  assert.equal((await person.signOut(TASK, ids.get('ada@example.com'))).status, 204)
+  assert.equal(await person.who(HUB), null)
+})
+
+test('using one app keeps the whole family alive, with one write an hour', async t => {
+  const { platform, later, browser, sessions } = await setup(t)
+  const person = browser()
+  await person.signIn(HUB, 'ada@example.com')
+  await person.follow(begin(TASK))
+  await person.follow(begin(FACTORY, APPS[1][2]))
+  for (let day = 0; day < 40; day += 20) {
+    platform.clock.advance(20 * DAY)
+    assert.equal(await person.who(TASK), 'ada@example.com')
+  }
+  const now = platform.clock.now().getTime()
+  assert.deepEqual((await sessions()).map(row => row.expires_at.getTime()), Array.from({ length: 3 }, () => now + 30 * DAY))
+  later(1800)
+  const quiet = await person.send(FACTORY + '/api/auth/session')
+  assert.deepEqual(quiet.headers.getSetCookie(), [])
+  assert.deepEqual((await sessions()).map(row => row.expires_at.getTime()), Array.from({ length: 3 }, () => now + 30 * DAY))
+  for (const origin of ALL) assert.equal(await person.who(origin), 'ada@example.com')
+  platform.clock.advance(30 * DAY)
+  for (const origin of ALL) assert.equal(await person.who(origin), null)
+})
+
+async function cutOff(t: test.TestContext) {
+  const stage = await setup(t)
+  const { person, finish } = await stage.waiting()
+  await person.visit(finish.href)
+  stage.later(1)
+  const mark = stage.platform.clock.now().getTime()
+  person.jar(TASK).clear()
+  person.jar(TASK).set(MARK, String(mark))
+  const visit = async () => {
+    person.jar(TASK).delete(ROUND)
+    return (await person.follow(begin(TASK))).end
+  }
+  return { ...stage, person, mark, visit }
+}
+
+test('a logout that was cut off is completed by the next visit: the older session ends everywhere, and legan.app asks for a sign-in', async t => {
+  const { later, browser, sessions, person, mark, visit } = await cutOff(t)
+  const phone = browser()
+  await phone.signIn(HUB, 'ada@example.com')
+  await person.follow(begin(FACTORY, APPS[1][2]))
+  assert.equal(await person.who(FACTORY), 'ada@example.com')
+  assert.equal(await visit(), withNext(TASK + '/login', NEXT))
+  for (const origin of ALL) assert.equal(await person.who(origin), null)
+  assert.equal(await phone.who(HUB), 'ada@example.com')
+  assert.equal((await sessions()).length, 1)
+  assert.equal(await visit(), hubLogin())
+  assert.equal(Number(person.jar(TASK).get(MARK)), mark)
+  later(1)
+  await person.signIn(HUB, 'ada@example.com')
+  assert.equal(await visit(), TASK + NEXT)
+  assert.equal(Number(person.jar(TASK).get(MARK)), mark)
+})
+
+test('a logout completed by a later visit also ends the sign-ins of that person from before the split', async t => {
+  const stage = await setup(t)
+  const { platform, state, later } = stage
+  const laptop = await oldSession(stage, TASK)
+  const ben = await oldSession(stage, TASK, 'ben@example.com')
+  later(1)
+  state.said = split(platform.clock.now().getTime())
+  const person = stage.browser()
+  await person.signIn(HUB, 'ada@example.com')
+  later(1)
+  person.jar(TASK).set(MARK, String(platform.clock.now().getTime()))
+  assert.equal((await person.follow(begin(TASK))).end, withNext(TASK + '/login', NEXT))
+  state.said = 'anywhere'
+  assert.equal(await laptop.who(TASK), null)
+  assert.equal(await person.who(HUB), null)
+  assert.equal(await ben.who(TASK), 'ben@example.com')
 })
 
 test('a sign-in at the very time of the logout does not count as later', async t => {
   const { platform, person, visit } = await cutOff(t)
-  platform.clock.advance(61 * SECOND)
-  await person.signIn(TASK, 'ada@example.com')
-  person.jar(SITE).set(MARK, String(platform.clock.now().getTime()))
-  assert.equal(await visit(), loginAt(SITE))
-  person.jar(SITE).set(MARK, String(platform.clock.now().getTime() - 1))
-  assert.equal(await visit(), SITE + NEXT)
+  await person.signIn(HUB, 'ada@example.com')
+  person.jar(TASK).set(MARK, String(platform.clock.now().getTime()))
+  assert.equal(await visit(), withNext(TASK + '/login', NEXT))
+  await person.signIn(HUB, 'ada@example.com')
+  person.jar(TASK).set(MARK, String(platform.clock.now().getTime() - 1))
+  assert.equal(await visit(), TASK + NEXT)
 })
 
-test('a copy made by a hand-over keeps the time of the real sign-in, so an old session does not return through it', async t => {
-  const { platform, browser } = await setup(t)
-  const person = browser()
-  await person.signIn(TASK, 'ada@example.com')
-  await platform.db.query(`update identity_sessions set signed_in_at = null`)
-  const signedIn = platform.clock.now().getTime()
-  platform.clock.advance(60 * SECOND)
-  const loggedOut = platform.clock.now().getTime()
-  platform.clock.advance(60 * SECOND)
-  assert.equal((await person.follow(begin(SITE))).end, SITE + NEXT)
-  const copies = await platform.db.query<{ signed_in_at: Date }>(`select signed_in_at from identity_sessions where signed_in_at is not null`)
-  assert.deepEqual(copies.rows.map(row => row.signed_in_at.getTime()), [signedIn])
-  person.jar(TASK).clear()
-  person.jar(TASK).set(MARK, String(loggedOut))
-  assert.equal((await person.follow(begin(TASK))).end, loginAt(TASK))
-  assert.equal(await person.who(TASK), null)
-})
-
-test('a logout while a hand-over is under way wins over it', async t => {
-  const { platform, person } = await cutOff(t)
-  person.jar(SITE).clear()
-  const finish = (await person.visit((await person.visit(begin(SITE))).to.href)).to
-  platform.clock.advance(SECOND)
-  await person.signIn(SITE, 'ben@example.com')
-  platform.clock.advance(SECOND)
-  await person.signOut(SITE)
-  assert.equal((await person.visit(finish.href)).to.href, loginAt(SITE))
-  assert.equal(await person.who(SITE), null)
-})
-
-test('a mark that cannot be read or lies in the future refuses once and becomes now, so a later sign-in is handed over', async t => {
-  const { platform, person, visit } = await cutOff(t)
-  for (const broken of ['', 'soon', '-1', '1e3', '9'.repeat(16), String(platform.clock.now().getTime() + 1000 * 24 * 3600 * SECOND)]) {
-    platform.clock.advance(61 * 60 * SECOND)
-    await person.signIn(TASK, 'ada@example.com')
-    platform.clock.advance(SECOND)
-    person.jar(SITE).set(MARK, broken)
-    assert.equal(await visit(), loginAt(SITE), broken)
-    assert.equal(Number(person.jar(SITE).get(MARK)), platform.clock.now().getTime(), broken)
-    platform.clock.advance(61 * SECOND)
-    await person.signIn(TASK, 'ada@example.com')
-    assert.equal(await visit(), SITE + NEXT, broken)
-    person.jar(SITE).delete('__Host-legan_session')
+test('a mark that cannot be read or lies in the future counts as now and is rewritten, so a later sign-in is handed over', async t => {
+  const { platform, later, person, visit } = await cutOff(t)
+  for (const broken of ['', 'soon', '-1', '1e3', '9'.repeat(16), String(platform.clock.now().getTime() + 1000 * DAY)]) {
+    later(3601)
+    await person.signIn(HUB, 'ada@example.com')
+    later(1)
+    person.jar(TASK).set(MARK, broken)
+    assert.equal(await visit(), withNext(TASK + '/login', NEXT), broken)
+    assert.equal(Number(person.jar(TASK).get(MARK)), platform.clock.now().getTime(), broken)
+    await person.signIn(HUB, 'ada@example.com')
+    assert.equal(await visit(), TASK + NEXT, broken)
+    person.jar(TASK).delete(SESSION)
   }
 })
 
-test('signing in keeps the mark, so the older session does not count again when the new one is gone', async t => {
-  const { platform, person, visit } = await cutOff(t)
-  const mark = person.jar(SITE).get(MARK)
-  platform.clock.advance(61 * SECOND)
-  await person.signIn(SITE, 'ada@example.com')
-  assert.equal(person.jar(SITE).get(MARK), mark)
-  person.jar(SITE).delete('__Host-legan_session')
-  assert.equal(await visit(), loginAt(SITE))
-})
-
-test('signing out at the other address before the code is used leaves the code useless', async t => {
-  const { platform, waiting } = await setup(t)
-  const { person, finish } = await waiting(SITE, TASK)
-  await person.signOut(TASK)
-  assert.equal((await person.visit(finish.href)).to.href, loginAt(SITE))
-  assert.equal(await person.who(SITE), null)
-  assert.equal((await platform.db.query(`select 1 from identity_sessions`)).rows.length, 0)
-})
-
-const spellings = (step: string) => [`${ROUTE}/${step}`, `/api/auth/%68andover/${step}`, `/api/%61uth/handover/${step}`, `/api/auth/handover/%${step.charCodeAt(0).toString(16)}${step.slice(1)}`, `/api/auth/handover%2F${step}`, `/api//auth/handover/${step}`, `/api/auth/handover/${step}/`]
-
-test('outside the split every hand-over route does nothing, however its address is written', async t => {
-  const { app, platform, codes, waiting } = await setup(t)
-  const { person, issue, finish } = await waiting(SITE, TASK)
+test('outside the split, or without a readable switch time, every hand-over route does nothing, however its address is written', async t => {
+  const { app, state, platform, codes, sessions, waiting } = await setup(t)
+  const { person, issue, finish } = await waiting()
   const before = await codes()
-  const sessions = async () => (await platform.db.query(`select token_hash, link_id, extended_at from identity_sessions order by token_hash`)).rows
   const held = await sessions()
-  const cookies = [...person.jar(SITE), ...person.jar(TASK)].map(([name, value]) => `${name}=${value}`).join('; ')
-  for (const said of ['anywhere', '', 'Site', 'sites', 'on', 'split', ' ', 'anywhere;site', undefined]) {
-    for (const origin of [SITE, TASK]) {
+  const cookies = [...person.jar(HUB), ...person.jar(TASK)].map(([name, value]) => `${name}=${value}`).join('; ')
+  const future = `site;since=${platform.clock.now().getTime() + 60 * SECOND}`
+  for (const said of ['anywhere', 'site', 'site;', 'site;since=', 'site;since=soon', 'site;since=-1', ` ${split()}x`, 'on', '', future, undefined]) {
+    for (const origin of ALL) {
       for (const [step, search] of [['begin', `?next=${encodeURIComponent(NEXT)}`], ['issue', issue.search], ['finish', finish.search]] as const) {
-        for (const path of spellings(step)) {
-          for (const method of ['GET', 'HEAD', 'POST', 'OPTIONS']) {
+        for (const path of [`${ROUTE}/${step}`, `/api/auth/%68andover/${step}`, `/api/%61uth/handover/${step}`, `/api/auth/handover%2F${step}`, `${ROUTE}/${step}/`]) {
+          for (const method of ['GET', 'HEAD', 'POST']) {
             const res = await app.request(path + search, { method, headers: { ...NAVIGATES, 'x-legan-edge': EDGE, 'x-legan-origin': origin, origin, 'content-type': 'application/json', cookie: cookies, ...(said === undefined ? {} : { 'x-legan-sign-in': said }) } })
             assert.deepEqual(res.headers.getSetCookie(), [], `${said}, ${method} ${path}`)
             if (res.status === 302) assert.ok(res.headers.get('location')?.startsWith(`${origin}/login?here`), `${said}, ${method} ${path}`)
@@ -568,35 +657,293 @@ test('outside the split every hand-over route does nothing, however its address 
   }
   assert.deepEqual(await codes(), before)
   assert.deepEqual(await sessions(), held)
-  assert.equal((await person.visit(finish.href)).to.href, SITE + NEXT)
+  state.said = split()
+  assert.equal((await person.visit(finish.href)).to.href, TASK + NEXT)
 })
 
 test('without an edge secret the server cannot know the address, so it shows the sign-in page', async t => {
-  const { app, platform } = await testApp([identity], { taskOrigin: TASK })
+  const { app, platform } = await testApp([identity], { taskOrigin: TASK, factoryOrigin: FACTORY })
   t.after(() => platform.close())
   for (const step of ['begin', 'issue', 'finish']) {
-    const res = await app.request(`${ROUTE}/${step}?to=${SITE}&challenge=${'x'.repeat(43)}&token=${'x'.repeat(43)}&next=%2Facme`, { headers: { 'x-legan-origin': TASK } })
+    const res = await app.request(`${ROUTE}/${step}?app=task&challenge=${'x'.repeat(43)}&token=${'x'.repeat(43)}&next=%2Facme`, { headers: { 'x-legan-origin': TASK, 'x-legan-sign-in': split() } })
     assert.equal(res.status, 302)
     assert.equal(res.headers.get('location'), '/login?here&next=%2Facme')
-    assert.equal(res.headers.get('set-cookie'), null)
+    assert.deepEqual(res.headers.getSetCookie(), [])
   }
 })
 
-test('an error on the way shows the sign-in page, and the log holds neither the code nor the secret of the browser', async t => {
+test('an error on the way shows the page of the app, and the log holds neither the code nor the secret of the browser', async t => {
   const { platform, waiting } = await setup(t)
-  const { person, issue, finish } = await waiting(SITE, TASK)
-  const secrets = [finish.searchParams.get('token'), issue.searchParams.get('challenge'), person.jar(SITE).get('__Host-legan_handover'), person.jar(TASK).get('__Host-legan_session')]
+  const { person, issue, finish } = await waiting()
+  const secrets = [finish.searchParams.get('token'), issue.searchParams.get('challenge'), secretOf(person.jar(TASK).get(ROUND)), person.jar(HUB).get(SESSION)]
   await person.visit(finish.href)
-  secrets.push(person.jar(SITE).get('__Host-legan_session'))
+  secrets.push(person.jar(TASK).get(SESSION))
+  person.jar(TASK).delete(SESSION)
   await person.visit(finish.href)
   await platform.db.query(`alter table identity_handovers rename to identity_gone`)
-  assert.equal((await person.visit(finish.href)).to.href, loginAt(SITE))
-  assert.equal((await person.visit(issue.href)).to.href, loginAt(SITE))
+  assert.equal((await person.visit(finish.href)).to.href, fallback(TASK))
+  assert.equal((await person.visit(issue.href)).to.href, fallback(TASK))
   const events = platform.logs.map(line => line['event'])
   for (const event of ['identity.handover_issued', 'identity.handover_finished', 'identity.handover_refused', 'identity.handover_failed']) assert.ok(events.includes(event), event)
   const logged = JSON.stringify(platform.logs)
   for (const secret of secrets) {
     assert.ok(secret)
     assert.ok(!logged.includes(secret), 'a secret was logged')
+  }
+})
+
+const oldSession = async (stage: Awaited<ReturnType<typeof setup>>, origin: string, email = 'ada@example.com') => {
+  const person = stage.browser()
+  stage.state.said = 'anywhere'
+  await person.signIn(origin, email)
+  return person
+}
+
+test('in the split only a sign-in at legan.app after the switch counts, and going back to on brings every old session back at once', async t => {
+  const stage = await setup(t)
+  const { platform, state, later, browser } = stage
+  const old = new Map<string, ReturnType<typeof browser>>()
+  for (const origin of ALL) old.set(origin, await oldSession(stage, origin, `${new URL(origin).hostname}@example.com`))
+  const kept = await stage.sessions()
+  later(1)
+  const since = platform.clock.now().getTime()
+  for (const origin of ALL) assert.ok(await old.get(origin)!.who(origin), 'the answer is remembered')
+  state.said = split(since)
+  for (const origin of ALL) {
+    assert.equal(await old.get(origin)!.who(origin), null, origin)
+    assert.equal((await old.get(origin)!.send(origin + '/api/auth/workspace', { method: 'PATCH', headers: { origin, 'content-type': 'application/json' }, body: '{"name":"X"}' })).status, 401)
+  }
+  assert.equal((await old.get(HUB)!.follow(begin(TASK))).end, hubLogin())
+  assert.deepEqual(await stage.sessions(), kept)
+  state.said = 'anywhere'
+  for (const origin of ALL) assert.equal(await old.get(origin)!.who(origin), `${new URL(origin).hostname}@example.com`)
+})
+
+test('the switch time is part of an answer from memory, in both directions', async t => {
+  const stage = await setup(t)
+  const { app, platform, state, browser } = stage
+  const old = await oldSession(stage, HUB)
+  const change = (person: ReturnType<typeof browser>) => person.send(HUB + '/api/auth/workspace', { method: 'PATCH', headers: { origin: HUB, 'content-type': 'application/json' }, body: '{"slug":"x"}' })
+  assert.ok(app)
+  assert.equal((await change(old)).status, 400)
+  state.said = split(platform.clock.now().getTime())
+  assert.equal((await change(old)).status, 401)
+  state.said = 'anywhere'
+  assert.equal((await change(old)).status, 400)
+})
+
+test('a lost header counts nobody once a split has been seen, and changes nothing before that', async t => {
+  const stage = await setup(t)
+  const { platform, state, browser } = stage
+  const old = await oldSession(stage, TASK)
+  state.said = undefined
+  assert.equal(await old.who(TASK), 'ada@example.com')
+  await browser().signIn(TASK, 'ben@example.com')
+  state.said = split(platform.clock.now().getTime())
+  const fresh = browser()
+  await fresh.signIn(HUB, 'ada@example.com')
+  const good = state.said
+  for (const lost of [undefined, 'site', 'site;since=', 'site;since=soon', 'elsewhere', split(platform.clock.now().getTime() + 6 * SECOND)]) {
+    state.said = lost
+    assert.equal(await old.who(TASK), null, String(lost))
+    assert.equal(await fresh.who(HUB), null, String(lost))
+    assert.equal((await browser().post(HUB, '/api/auth/start', { email: 'cy@example.com' })).status, 503)
+    state.said = good
+    assert.equal(await fresh.who(HUB), 'ada@example.com')
+  }
+})
+
+test('a second server that shares the database gives the same answers, also when it has not heard of the switch', async t => {
+  const stage = await setup(t)
+  const { platform, state } = stage
+  const old = await oldSession(stage, TASK)
+  const { createApp } = await import('../../platform/index.ts')
+  const second = createApp([identity], platform)
+  const token = `${SESSION}=${old.jar(TASK).get(SESSION)}`
+  const asks = async (server: typeof second, said: string | undefined) => (await server.request('/api/auth/session', { headers: { 'x-legan-edge': EDGE, 'x-legan-origin': TASK, cookie: token, ...(said === undefined ? {} : { 'x-legan-sign-in': said }) } })).status
+  const since = split(platform.clock.now().getTime())
+  for (const [said, status] of [['anywhere', 200], [undefined, 200], [since, 401], [undefined, 401], ['anywhere', 200], [since, 401]] as const) {
+    assert.deepEqual([await asks(stage.app, said), await asks(second, said)], [status, status], String(said))
+  }
+  assert.ok(state)
+})
+
+test('split, on, split: a new switch time asks everyone to sign in again, and a logout in the split holds after going back', async t => {
+  const stage = await setup(t)
+  const { platform, state, later, browser } = stage
+  const ada = await oldSession(stage, TASK)
+  const ben = await oldSession(stage, TASK, 'ben@example.com')
+  const other = await oldSession(stage, TASK)
+  later(1)
+  state.said = split(platform.clock.now().getTime())
+  await ada.signIn(HUB, 'ada@example.com')
+  await ada.follow(begin(FACTORY, APPS[1][2]))
+  await ben.signIn(HUB, 'ben@example.com')
+  assert.equal((await ada.signOut(FACTORY)).status, 204)
+  state.said = 'anywhere'
+  assert.equal(await ada.who(TASK), null)
+  assert.equal(await other.who(TASK), null)
+  assert.equal(await ben.who(TASK), 'ben@example.com')
+  assert.equal(await ben.who(HUB), 'ben@example.com')
+  later(1)
+  state.said = split(platform.clock.now().getTime())
+  for (const origin of ALL) assert.equal(await ben.who(origin), null)
+  assert.equal((await ben.follow(begin(TASK))).end, hubLogin())
+  assert.equal(await browser().who(HUB), null)
+})
+
+test('in the split a session made at an app address counts at no address, whenever it was made', async t => {
+  const stage = await setup(t)
+  const { platform, state, later, browser } = stage
+  const since = START.getTime() + 2000 * SECOND
+  for (const when of ['before the switch', 'after it']) {
+    for (const [app, origin, next] of APPS) {
+      if (when === 'after it' && platform.clock.now().getTime() <= since) later(3600)
+      state.said = 'anywhere'
+      const person = browser()
+      await person.signIn(origin, `${app}@example.com`, { wait: 3601 })
+      const token = person.jar(origin).get(SESSION) ?? ''
+      state.said = split(when === 'after it' ? since : platform.clock.now().getTime())
+      for (const at of ALL) {
+        person.jar(at).set(SESSION, token)
+        assert.equal(await person.who(at), null, `${app}, ${when}, at ${at}`)
+        assert.equal((await person.post(at, '/api/auth/workspace', { name: 'Another' })).status, 401)
+      }
+      for (const at of [TASK, FACTORY]) assert.equal(new URL((await person.follow(begin(at, null))).end).origin, HUB)
+      assert.equal((await person.follow(begin(origin, next))).end, hubLogin(app, next))
+    }
+  }
+})
+
+test('a logout at legan.app signs every app out without a visit to it, and leaves nobody else out', async t => {
+  const { browser, sessions } = await setup(t)
+  const person = browser()
+  const other = browser()
+  for (const [who, email] of [[person, 'ada@example.com'], [other, 'ben@example.com']] as const) {
+    await who.signIn(HUB, email)
+    for (const [, origin, next] of APPS) await who.follow(begin(origin, next))
+  }
+  assert.equal((await person.signOut(HUB)).status, 204)
+  for (const [, origin] of APPS) {
+    assert.ok(person.jar(origin).has(SESSION))
+    assert.equal((await person.send(origin + '/api/auth/session')).status, 401)
+    assert.equal((await person.post(origin, '/api/auth/workspace', { name: 'Another' })).status, 401)
+  }
+  for (const origin of ALL) assert.equal(await other.who(origin), 'ben@example.com')
+  assert.equal((await sessions()).length, 3)
+})
+
+test('in the split an app address gives out a session in one way only, and that one is linked to a sign-in at legan.app', async t => {
+  const { platform, browser, later, sessions, mailTo } = await setup(t)
+  const person = browser()
+  await person.signIn(HUB, 'ada@example.com')
+  later(3601)
+  await browser().post(HUB, '/api/auth/start', { email: 'ada@example.com' })
+  const mail = mailTo('ada@example.com')?.text ?? ''
+  const token = mail.match(/#token=([A-Za-z0-9_-]{43})/)?.[1]
+  const code = mail.match(/^(\d{6})$/m)?.[1]
+  assert.ok(token && code)
+  for (const [, origin, next] of APPS) {
+    const visitor = browser()
+    const answers: Response[] = [
+      await visitor.post(origin, '/api/auth/start', { email: 'ada@example.com' }),
+      await visitor.post(origin, '/api/auth/verify', { token }),
+      await visitor.post(origin, '/api/auth/verify', { email: 'ada@example.com', code }),
+      await visitor.post(origin, '/api/auth/workspace', { name: 'Another' }),
+      await visitor.send(origin + '/api/auth/session'),
+      await visitor.send(`${origin}${ROUTE}/issue?app=task&challenge=${'x'.repeat(43)}`),
+      await visitor.send(`${origin}${ROUTE}/finish?token=${'x'.repeat(43)}`),
+      await visitor.send(begin(origin, next)),
+    ]
+    assert.deepEqual(answers.flatMap(res => res.headers.getSetCookie()).filter(line => line.startsWith(SESSION)), [])
+    assert.equal((await sessions()).length, origin === TASK ? 1 : 2)
+    await person.follow(begin(origin, next))
+  }
+  const rows = await platform.db.query<{ n: number }>(`select count(*)::int as n from identity_sessions where link_id = (select link_id from identity_sessions order by created_at limit 1) and signed_in_origin = $1`, [HUB])
+  assert.equal(rows.rows[0]?.n, 3)
+  assert.equal((await browser().post(HUB, '/api/auth/verify', { token })).status, 200)
+})
+
+const familyOf = async (stage: Awaited<ReturnType<typeof setup>>, size: number) => {
+  const rows = await stage.sessions()
+  assert.equal(rows.length, size)
+  assert.equal(new Set(rows.map(row => row.expires_at.getTime())).size, Math.min(size, 1), 'a family ends together')
+  const extended = await stage.platform.db.query<{ n: number }>(`select count(distinct extended_at)::int as n from identity_sessions`)
+  assert.equal(extended.rows[0]?.n, Math.min(size, 1))
+  return rows[0]?.expires_at.getTime() ?? null
+}
+
+test('every session of a family has the same end, from the sign-in to the last day', async t => {
+  const stage = await setup(t)
+  const { platform, browser } = stage
+  const day = (n: number) => platform.clock.advance(n * DAY)
+  const now = () => platform.clock.now().getTime()
+  const person = browser()
+  await person.signIn(HUB, 'ada@example.com')
+  let end = await familyOf(stage, 1)
+  day(4)
+  await person.visit((await person.visit((await person.visit(begin(TASK))).to.href)).to.href)
+  assert.equal(await familyOf(stage, 2), end)
+  assert.equal(await person.who(TASK), 'ada@example.com')
+  assert.equal(await familyOf(stage, 2), (end = now() + 30 * DAY))
+  day(9)
+  const finish = (await person.visit((await person.visit(begin(FACTORY, APPS[1][2]))).to.href)).to
+  assert.equal(await familyOf(stage, 2), end)
+  await person.visit(finish.href)
+  assert.equal(await familyOf(stage, 3), end)
+  assert.equal(await person.who(FACTORY), 'ada@example.com')
+  assert.equal(await familyOf(stage, 3), (end = now() + 30 * DAY))
+  for (let used = 0; used < 3; used++) {
+    day(20)
+    assert.equal(await person.who(TASK), 'ada@example.com')
+    assert.equal(await familyOf(stage, 3), (end = now() + 30 * DAY))
+  }
+  stage.later(1800)
+  assert.equal(await person.who(FACTORY), 'ada@example.com')
+  assert.equal(await familyOf(stage, 3), end)
+  platform.clock.set(new Date(end - 1))
+  await browser().post(HUB, '/api/auth/start', { email: 'cleaner@example.com' })
+  assert.equal(await familyOf(stage, 3), end)
+  platform.clock.set(new Date(end))
+  for (const origin of ALL) assert.equal(await person.who(origin), null)
+  stage.later(3600)
+  await browser().post(HUB, '/api/auth/start', { email: 'cleaner@example.com' })
+  assert.equal(await familyOf(stage, 0), null)
+})
+
+for (const used of [true, false]) {
+  test(`an app opened first on day 29 ends with the sign-in it came from, ${used ? 'and using it moves both' : 'also when nobody uses it again'}, so the next person never lands in it`, async t => {
+    const stage = await setup(t)
+    const { platform, browser } = stage
+    const [, , factoryPage] = APPS[1]
+    const shared = browser()
+    await shared.signIn(HUB, 'ada@example.com')
+    await shared.follow(begin(TASK))
+    platform.clock.advance(29 * DAY)
+    assert.equal((await shared.follow(begin(FACTORY, factoryPage))).end, FACTORY + factoryPage)
+    if (used) assert.equal(await shared.who(FACTORY), 'ada@example.com')
+    platform.clock.advance(6 * DAY)
+    const [hub, factory] = [await shared.who(HUB), await shared.who(FACTORY)]
+    assert.deepEqual([hub, factory], used ? ['ada@example.com', 'ada@example.com'] : [null, null])
+    await shared.signIn(HUB, 'ben@example.com')
+    assert.notEqual(await shared.who(FACTORY), 'ada@example.com')
+    assert.equal((await shared.follow(begin(FACTORY, factoryPage))).end, FACTORY + factoryPage)
+    for (const origin of [HUB, FACTORY]) assert.equal(await shared.who(origin), 'ben@example.com')
+  })
+}
+
+test('a hand-over and an extension at the same moment leave one end', async t => {
+  const stage = await setup(t)
+  const { platform, browser } = stage
+  for (let round = 0; round < 8; round++) {
+    const person = browser()
+    await platform.db.query(`delete from identity_sessions`)
+    await person.signIn(HUB, `ada-${round}@example.com`, { wait: 3601 })
+    stage.later(3601)
+    const issue = (await person.visit(begin(TASK))).to
+    platform.clock.advance(0)
+    const finish = (await person.visit(issue.href)).to
+    await Promise.all([person.ask(finish.href, { headers: NAVIGATES }), person.ask(HUB + '/api/auth/session'), person.ask(HUB + '/api/auth/session')])
+    await familyOf(stage, 2)
   }
 })

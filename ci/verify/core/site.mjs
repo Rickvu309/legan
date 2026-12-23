@@ -44,6 +44,8 @@ export async function startSite({ port = 0, backend, assets, passThrough = null,
   }
   const move = to => {
     if (to !== 'off' || env.TASK_MOVE) env.TASK_MOVE = to === 'off' ? 'back' : to
+    if (to === 'split') env.SPLIT_SINCE ??= Date.now()
+    else delete env.SPLIT_SINCE
     return env.TASK_MOVE ?? 'never'
   }
   return { ...one, origin: at('legan.localhost'), task: env.TASK_ORIGIN, factory: env.FACTORY_ORIGIN, move, holdKept }
