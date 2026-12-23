@@ -124,7 +124,7 @@ export function StepsList({ steps, failed = null, onFail }: StepsListProps) {
           {(onFail || step.id === failed) && (
             <span className="tst-step-end">
               {onFail
-                ? <Tag as="button" tone={step.id === failed ? 'danger' : 'neutral'} aria-pressed={step.id === failed} aria-label={`Step ${i + 1} failed`} onClick={() => onFail(step.id === failed ? null : step.id)}>{step.id === failed ? 'Failed here' : 'It failed here'}</Tag>
+                ? <Tag as="button" tone={step.id === failed ? 'danger' : 'neutral'} aria-pressed={step.id === failed} aria-label={`${step.id === failed ? 'Failed here' : 'It failed here'}, step ${i + 1}`} onClick={() => onFail(step.id === failed ? null : step.id)}>{step.id === failed ? 'Failed here' : 'It failed here'}</Tag>
                 : <Tag tone="danger" icon="tstFailed">Failed here</Tag>}
             </span>
           )}

@@ -206,7 +206,7 @@ export const FromAFailureToAFix: Story = {
     await canvas.findByRole('region', { name: /^TC-3 / })
     await userEvent.keyboard('2')
     await userEvent.type(await canvas.findByRole('textbox', { name: 'What happened instead?' }), 'The email went out.')
-    await userEvent.click(canvas.getByRole('button', { name: 'Step 1 failed' }))
+    await userEvent.click(canvas.getByRole('button', { name: 'It failed here, step 1' }))
     await userEvent.click(canvas.getByRole('button', { name: 'Save and create a fix' }))
     await waitFor(() => expect(now('trn-2', 'tcs-3')?.workOrder).toBeTruthy())
     const order = getState().workOrders?.find(one => one.id === now('trn-2', 'tcs-3')?.workOrder)
