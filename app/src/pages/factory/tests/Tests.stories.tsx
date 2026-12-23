@@ -60,7 +60,10 @@ export const ListKeepsItsView: Story = {
   name: 'The list keeps its grouping, order and closed groups',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    await userEvent.click(await canvas.findByRole('button', { name: 'Name' }))
+    await userEvent.click(await canvas.findByRole('button', { name: 'Display and filters' }))
+    await userEvent.click(await screen.findByRole('button', { name: /^Sort by/ }))
+    await userEvent.click(await screen.findByRole('radio', { name: 'Name' }))
+    await userEvent.keyboard('{Escape}{Escape}')
     await userEvent.click(canvas.getByRole('button', { name: /Show which clients pay late/ }))
     await waitFor(() => expect(getState().factoryViews?.testCases?.['invoices']).toMatchObject({ group: 'requirement', sort: 'name', direction: 'asc', closed: ['rqm-2'] }))
     await expect(canvas.queryByRole('row', { name: /The list starts with/ })).toBeNull()

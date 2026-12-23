@@ -28,7 +28,7 @@ const spec = { id: 'x:1', kind: 'blueprint' as const, of: 'x', key: 'BP-1', proj
 
 const promptOf = (body: Block[], markdown: Markdown) => buildPrompt({
   inputs: { order: { key: 'WO-1' }, n: 1, title: 'Make it fast', body, outOfScope: '', criteria: [{ id: 'c1', text: 'Fast' }], blueprint: spec, requirements: [{ ...spec, kind: 'requirement', key: 'REQ-1', body }] },
-  feedback: [], guidance: [], earlier: null, questionPrefix: 'QUESTION:',
+  feedback: [], answers: [], guidance: [], earlier: null, questionPrefix: 'QUESTION:',
 }, markdown)
 
 const openLines = (text: string) => text.split(/[\n\r\v\f\u0085\u2028\u2029]/).filter(line => line.includes(ORDER) && !line.startsWith('> '))

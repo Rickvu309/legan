@@ -53,3 +53,4 @@
   .fac-at-check-name { grid-column: 2 / -1; }
   .fac-at-check-words { grid-column: 2; max-width: none; }
 }
+.fac-at-said { display: flex; flex-direction: column; gap: var(--space-3); margin-block: var(--space-2) var(--space-6); }
