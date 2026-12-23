@@ -14,11 +14,14 @@ import { Start } from './frame/Start.tsx'
 import { DeliverySlot } from './delivery/DeliverySlot.tsx'
 import { useDelivery } from './delivery/useDelivery.tsx'
 import { openAddFeedback } from './feedback/AddFeedback.tsx'
+import { CustomerVoice } from './feedback/CustomerVoice.tsx'
 import { compose, dialogs, projectHere } from './kit/compose.ts'
 import { stageOf } from './kit/marks.tsx'
 import { useEditSaving } from './kit/useEdits.ts'
 import { openNewRequirement } from './requirements/NewRequirement.tsx'
 import { ReviewSlot, useReviewStep } from './review/ReviewSlot.tsx'
+import { factoryAgent } from './suggest/agent.ts'
+import { FoundBy } from './tests/FoundBy.tsx'
 import { openNewTestCase } from './tests/NewTestCase.tsx'
 import { openNewTestRun } from './tests/NewTestRun.tsx'
 import { TargetSlot } from './target/TargetSlot.tsx'
@@ -61,6 +64,9 @@ slots.useReview = useReviewStep
 slots.ReviewSlot = ReviewSlot
 slots.DeliverySlot = DeliverySlot
 slots.useDelivery = useDelivery
+slots.FoundBy = FoundBy
+slots.CustomerVoice = CustomerVoice
+actions.factoryAgent = factoryAgent
 
 export function Host() {
   const enabled = useStore(factoryOn)

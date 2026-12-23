@@ -13,7 +13,7 @@ import { CommentLayer } from '../comments/CommentLayer.tsx'
 import { CommentsList } from '../comments/CommentsList.tsx'
 import { scrollToThread } from '../comments/passage.ts'
 import { useDocComments } from '../comments/useDocComments.ts'
-import { Criteria } from '../kit/Criteria.tsx'
+import { TestedCriteria } from '../tests/TestedCriteria.tsx'
 import { KINDS, listPath, recordPath } from '../kit/kinds.ts'
 import { RecordBody, Title } from '../kit/RecordPage.tsx'
 import { SaveNote, SaveProblem } from '../kit/SaveNote.tsx'
@@ -166,7 +166,7 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary, note
                 <Title className="doc-title type-title" label={`${name} title`} value={record.title} selected={selectTitle} onChange={title => edits.edit({ title })} />
                 {head}
                 <RecordBody id={id} value={record.body} placeholder={placeholder} controls={setBar} onChange={body => edits.edit({ body })} />
-                {kind === 'requirement' && <Criteria value={record.criteria ?? NONE} onChange={criteria => edits.edit({ criteria } as never)} />}
+                {kind === 'requirement' && <TestedCriteria id={id} project={record.project} criteria={record.criteria ?? NONE} onChange={criteria => edits.edit({ criteria } as never)} />}
               </>}
               {after}
               {!reviewing && <CommentLayer on={on} project={record.project} content={content} column={column} comments={comments} active={thread} onActive={setThread} paneOpen={pane === 'comments'} onPane={room === 'small' ? undefined : () => setPane('comments')} onLink={bar && !bar.view.plain ? bar.run.link : undefined}
