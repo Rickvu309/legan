@@ -54,7 +54,7 @@ click button Approve
 see Approved revision 1
 note 3.1: the build uses the account on the other computer, and the checks run where the repository is
 click button New work order
-fill textbox Work order title = Add the low stock list
+fill textbox Work order title = Add the low stock list, fixes #12 for @octocat
 fill textbox Description = {stand-in:work:good} Add lowStock(items) to src/stock.mjs and a test for it.
 click button ~Repository
 click menuitemradio ~stock-room

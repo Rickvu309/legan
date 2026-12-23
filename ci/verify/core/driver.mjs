@@ -475,6 +475,8 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
         } catch {
           throw new Error(`GitHub holds ${found.length} pull requests${found.length ? `: ${found.map(pull => `${pull.title} (${pull.headRefName})`).join(' | ')}` : ''}, not ${step.n}${step.words ? ` with "${step.words}"` : ''}`)
         }
+        const live = found.flatMap(pull => (pull.acts ?? []).map(act => `${act} in #${pull.number}`))
+        if (live.length) throw new Error(`text from Legan would notify someone or point at an issue on GitHub: ${live.join(', ')}`)
         return { picked: found.map(pull => `#${pull.number} ${pull.title}`).join(', ') || 'none' }
       }
       case 'stop-computer': {

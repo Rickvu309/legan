@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Block } from '../../../../shared/index.ts'
 import { fromMarkdown } from 'mdast-util-from-markdown'
+import { quiet, quietMarkdown } from './githubText.ts'
 import { publicBlocks, pullRequestBody, pullRequestTitle, type PullRequestFacts } from './pullRequest.ts'
 
 const HEAD = 'c'.repeat(40)
@@ -113,4 +114,21 @@ test('an accept with gaps says each one first, without the computer’s own word
   assert.match(text, /## Accepted without proof\n\n- The attempt sent no evidence\.\n- No checks were run on this attempt\.\n- Part of the diff was missing when this was reviewed\.\n- The check lint @\u2060team wasn’t run\.\n- e2e passed, but its result needed a look\.\n- 1 changed file had no text to show in the review\.\n- 2 changed files had no text to show in the review\.\n- Not met: It is \\\*\\\*logged\\\*\\\*\.\n- Not judged: It stops\.\n\n## Built from/)
   assert.doesNotMatch(text, /someone|secret-plan|\.bin/)
   assert.doesNotMatch(pullRequestBody(facts()), /without proof/)
+})
+
+test('every form GitHub acts on is made still, and stays readable', () => {
+  const J = '\u2060'
+  const page = 'github.com/acme/app/issues/12'
+  const changes = {
+    'fixes #12': `fixes #${J}12`, 'Closes: GH-12': `Closes: GH-${J}12`, 'resolves acme/app#12': `resolves acme/app#${J}12`, 'fix acme#12': `fix acme#${J}12`, 'fixes \\#12': `fixes \\#${J}12`, 'fixes redirect.github.com/acme/app/issues/12': `fixes redirect.github.com/acme/app/issues/${J}12`, 'thanks @octocat, @acme/owners': `thanks @${J}octocat, @${J}acme/owners`,
+    [`fixes https://${page}`]: `fixes https://redirect.${page}`, 'see https://www.GitHub.com/acme/app/pull/3#issuecomment-1': 'see https://redirect.github.com/acme/app/pull/3#issuecomment-1',
+    [`fixes ${page}`]: `fixes github.com/acme/app/issues/${J}12`, 'fixes [it](https://github.com/acme/my\\_app/issues/12)': 'fixes [it](https://redirect.github.com/acme/my\\_app/issues/12)', '[x](https://example.com)@octocat': `[x](https://example.com)@${J}octocat`,
+  }
+  for (const [text, still] of Object.entries(changes)) assert.deepEqual([quiet(text), quiet(still)], [still, still])
+  for (const text of ['an@example.com', 'https://example.com/@octocat/post?a=b#12', 'https://github.com/acme/app', 'https://notgithub.com/a/b/issues/1', 'Mục # 12', 'C# 12']) assert.equal(quiet(text), text)
+})
+
+test('code keeps its own text, except words that would close an issue once a body becomes a commit message', () => {
+  assert.equal(quietMarkdown('Run `npm i @types/node #1`.\n\n```\n@decorator() // #1\n```'), 'Run `npm i @types/node #1`.\n\n```\n@decorator() // #1\n```')
+  assert.equal(quietMarkdown('Say `fixes #12`, @octocat.'), 'Say `fixes #\u206012`, @\u2060octocat.')
 })

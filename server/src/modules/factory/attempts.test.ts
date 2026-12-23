@@ -39,6 +39,16 @@ test('an attempt records what it was given, tells the agent all of it, and later
   }
 })
 
+test('the commit a build makes from the title can’t close an issue or notify anyone, and the attempt keeps the title as written', async () => {
+  const s = await setupBuilds()
+  const title = 'Add the job, fixes #12 for @octocat'
+  await s.sync(s.person, { mutationId: 'title', collection: 'workOrders', id: s.id, op: 'patch', data: { title } })
+  assert.equal((await s.press('go')).status, 200)
+  const { work } = only(await s.desk.claim())
+  assert.equal(work?.action === 'build' && work.title, 'Add the job, fixes #\u206012 for @\u2060octocat')
+  assert.equal((await s.attempt(1)).title, title)
+})
+
 test('the attempt and the work order follow the run live, through a question and its answer, to finished and not accepted', async () => {
   const s = await setupBuilds()
   await s.press('go')
