@@ -3,6 +3,7 @@ import { getState, insert, patch, uid } from '../../../lib/store.ts'
 import type { ReviewRequest } from '../calls.ts'
 import { freeze, missing, refusal } from '../demoStore.ts'
 import { gapsOf } from '../gaps.ts'
+import { nowISO } from '../kit/clock.ts'
 
 const texts = new Map<string, string | null>()
 
@@ -18,8 +19,6 @@ export const storedTexts = {
   },
 }
 
-const now = () => new Date().toISOString()
-
 function frozen({ kind, of }: SpecProposal): number {
   const { requirements = [], blueprints = [] } = getState()
   const record = (kind === 'requirement' ? requirements : blueprints).find(item => item.id === of)
@@ -33,7 +32,7 @@ export function reviewAttempt(id: string, { decision, note, criteria, change, le
   if (!attempt) throw missing()
   const unproved = gapsOf(attempt, criteria, changesShown)
   if (decision === 'accepted' && unproved.length && !acceptUnproved) throw refusal(409, 'unproved', 'Some of this was not proved. Read what is missing, then accept it anyway or ask for changes.')
-  const facts = { order: attempt.order, attempt: id, project: attempt.project, at: now(), decidedAt: null }
+  const facts = { order: attempt.order, attempt: id, project: attempt.project, at: nowISO(), decidedAt: null }
   const review: WorkReview = {
     id: uid('rvw'), order: attempt.order, attempt: id, n: (getState().workReviews ?? []).filter(item => item.order === attempt.order).length + 1, decision, note, criteria, unproved,
     findings: [...(decision === 'changes_requested' && (note || criteria.some(item => item.verdict !== 'met')) ? ['defect' as const] : []), ...(change ? ['changed_understanding' as const] : []), ...(lesson ? ['lesson' as const] : [])],
@@ -56,13 +55,13 @@ export function decideProposal(id: string, decision: 'accept' | 'dismiss'): Spec
   if (decision === 'accept') {
     const requirement = proposal.kind === 'requirement'
     patch(requirement ? 'requirements' : 'blueprints', proposal.of, { title: proposal.title, body: proposal.body, ...(requirement && { criteria: proposal.criteria }) })
-    patch('specProposals', id, { state: 'accepted', revision: frozen(proposal), decidedAt: now() })
-  } else patch('specProposals', id, { state: 'dismissed', decidedAt: now() })
+    patch('specProposals', id, { state: 'accepted', revision: frozen(proposal), decidedAt: nowISO() })
+  } else patch('specProposals', id, { state: 'dismissed', decidedAt: nowISO() })
   return getState().specProposals?.find(item => item.id === id) ?? proposal
 }
 
 export function decideGuidance(id: string, decision: 'keep' | 'dismiss'): GuidanceNote {
-  patch('guidanceNotes', id, { state: decision === 'keep' ? 'kept' : 'dismissed', decidedAt: now() })
+  patch('guidanceNotes', id, { state: decision === 'keep' ? 'kept' : 'dismissed', decidedAt: nowISO() })
   const note = getState().guidanceNotes?.find(item => item.id === id)
   if (!note) throw missing()
   return note

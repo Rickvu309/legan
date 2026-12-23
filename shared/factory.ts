@@ -1,6 +1,7 @@
 import type { AgentId, RunState } from './agents.ts'
 import type { Block } from './documents.ts'
 import type { PriorityId } from './org.ts'
+import type { IssueFile, IssueFilter } from './work.ts'
 
 export type SpecKind = 'requirement' | 'blueprint'
 
@@ -149,6 +150,8 @@ export type WorkEvidence = {
 
 export type PullRequest = { url: string; number: number; title: string; branch: string; head: string; state: 'open' | 'merged' | 'closed'; seenAt: string }
 
+export type WorkAnswer = { attempt: number; question: string; answer: string }
+
 export type WorkFeedback = { attempt: number; note: string; unmet: string[] }
 
 export type WorkSpec =
@@ -237,6 +240,7 @@ export type WorkAttempt = {
   repository: string
   checks: { name: string; command: string }[]
   feedback: WorkFeedback[]
+  answers?: WorkAnswer[]
   builtOn: WorkBuiltOn | null
   evidence: WorkEvidence | null
   summary: string | null
@@ -388,21 +392,32 @@ export type TestCase = FactoryRecord & {
 
 export type TestStatus = 'untested' | 'passed' | 'failed' | 'blocked' | 'skipped'
 
+export type TestFile = { fileId: string; name: string; size: number }
+
+export type TestedText = { title: string; preconditions: string; steps: TestStep[] }
+
 export type TestResult = {
+  id: string
+  project: string
+  run: string
   case: string
-  title: string
   status: TestStatus
+  step: string | null
   note: string
-  files: string[]
-  workOrder: string | null
-  by: string | null
-  at: string | null
+  files: TestFile[]
+  tested: TestedText
+  workOrder?: string | null
+  after?: string[]
+  recordedAt: string
+  at?: string
+  by?: string
 }
 
 export type TestRun = FactoryRecord & {
-  results: TestResult[]
+  cases: string[]
   attempt: string | null
   completedAt: string | null
+  completedBy?: string | null
 }
 
 export type FeedbackStatus = 'new' | 'planned' | 'done' | 'dismissed'
@@ -416,13 +431,17 @@ export type Feedback = FactoryRecord & {
   from: string
   receivedAt: string
   theme: string | null
+  quote?: string | null
   labels: string[]
-  files: string[]
+  files: IssueFile[]
+  requirements?: string[]
+  workOrders?: string[]
 }
 
 export type FeedbackTheme = FactoryRecord & {
   type: FeedbackType
   status: FeedbackStatus
+  statusAt?: string
   priority: PriorityId
   assignee: string | null
   labels: string[]
@@ -491,4 +510,42 @@ export type FactorySuggestion = {
   at: string
   updatedAt: string
   decidedAt: string | null
+}
+
+export type ListLayout = { order?: string[]; hidden?: string[]; widths?: Record<string, number> }
+
+export type KeptViews<V> = { now?: V; using?: string | null; saved?: { id: string; name: string; view: V }[] }
+
+export type WorkOrderGrouping = 'phase' | 'stage' | 'priority' | 'assignee' | 'blueprint' | 'label' | 'none'
+
+export type WorkOrderSort = 'manual' | 'key' | 'name' | 'stage' | 'priority' | 'assignee' | 'phase' | 'type' | 'created' | 'updated'
+
+export type WorkOrdersView = {
+  show: 'table' | 'board' | 'roadmap'
+  group: WorkOrderGrouping
+  sort: WorkOrderSort
+  direction: 'asc' | 'desc'
+  children: boolean
+  columns: ListLayout
+  filters: IssueFilter[]
+  closed: string[]
+}
+
+export type KeptList = {
+  group: string
+  sort: string
+  direction: 'asc' | 'desc'
+  columns: ListLayout
+  filters: Record<string, string[]>
+  closed: string[]
+}
+
+export type FeedbackView = KeptList
+
+export type FactoryViews = {
+  testCases?: Record<string, KeptList>
+  testRuns?: Record<string, KeptList>
+  workOrders?: Record<string, KeptViews<WorkOrdersView>>
+  feedback?: Record<string, FeedbackView>
+  feedbackThemes?: Record<string, FeedbackView>
 }

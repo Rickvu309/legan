@@ -1,26 +1,30 @@
-import type { ComponentType } from 'react'
-import { Button, Crumbs, EmptyState, Panel } from '../../../design-system/index.ts'
+import { useEffect, type ComponentType } from 'react'
 import { factoryOn } from '../../../lib/available.ts'
-import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { BlueprintPage } from '../blueprints/BlueprintPage.tsx'
 import { KINDS, type RecordKind } from '../kit/kinds.ts'
 import { RecordNotFound } from '../kit/RecordPage.tsx'
 import { RequirementPage } from '../requirements/RequirementPage.tsx'
 import { ReviewPage } from '../review/ReviewPage.tsx'
-import { WorkOrderPage } from '../work-orders/WorkOrderPage.tsx'
+import { LoneWorkOrder } from '../work-orders/LoneWorkOrder.tsx'
 import { FactoryFrame } from './FactoryFrame.tsx'
 import { MODULES } from './modules.ts'
+import { Notice } from './Notice.tsx'
+import { openedProject, visited } from './recent.ts'
 
 export type RouteProps = { params: Record<string, string>; query: Record<string, string>; path: string }
 
-type RecordRoute = { kind: RecordKind; Page?: ComponentType<RouteProps> }
+type RecordRoute = { kind: RecordKind; Page?: ComponentType<RouteProps>; WithoutProject?: ComponentType<RouteProps> }
 
 const RECORDS: Record<string, RecordRoute> = {
   requirement: { kind: 'requirement', Page: RequirementPage },
   blueprint: { kind: 'blueprint', Page: BlueprintPage },
-  'work-order': { kind: 'workOrder', Page: WorkOrderPage },
+  'work-order': { kind: 'workOrder', WithoutProject: LoneWorkOrder },
+  'test-case': { kind: 'testCase' },
+  'test-run': { kind: 'testRun' },
   review: { kind: 'workOrder', Page: ReviewPage },
+  feedback: { kind: 'feedback' },
+  theme: { kind: 'theme' },
 }
 
 export function Factory(props: RouteProps) {
@@ -34,22 +38,22 @@ export function Factory(props: RouteProps) {
   const on = useStore(factoryOn)
   const id = kind ? KINDS[kind].module : params['module'] ?? 'home'
   const module = MODULES.find(one => one.id === id)
+  const recordId = useStore(s => kind ? s[KINDS[kind].collection]?.find(one => one.key === key)?.id : undefined)
+  useEffect(() => { if (kind && recordId && projectId) visited(projectId, { kind, id: recordId }) }, [kind, recordId, projectId])
+  const section = params['section'] ?? null
+  const openDocument = useStore(s => id === 'documents' ? s.documents.find(one => one.id === section)?.id : undefined)
+  useEffect(() => { if (openDocument && projectId) visited(projectId, { kind: 'document', id: openDocument }) }, [openDocument, projectId])
+  const opened = project?.id
+  useEffect(() => { if (opened) openedProject(opened) }, [opened])
   if (kind && !projectId) return <RecordNotFound kind={kind} id={key ?? ''} />
   if (!on && !kind) return <Notice title="The software factory is off" text="Turn it on for this workspace, then open the project again." action="Open Settings" to="/settings/factory" />
-  if (!project && route?.Page) return <route.Page {...props} />
+  const Alone = route?.Page ?? route?.WithoutProject
+  if (!project && Alone) return <Alone {...props} />
   if (!project) return <Notice title="Project not found" text="It may have been deleted." action="Back to projects" to="/projects" />
   if (!module) return <Notice title="Page not found" text="This page was moved or never existed." action={`Back to ${project.name}`} to={`/factory/${project.id}`} />
   return (
-    <FactoryFrame project={project} module={module.id} current={key}>
-      {route?.Page ? <route.Page {...props} /> : <module.Page key={project.id} project={project} section={params['section'] ?? null} kind={kind} record={key} />}
+    <FactoryFrame project={project} module={module.id} section={kind ? KINDS[kind].section ?? null : section} current={key ?? (id === 'documents' ? section : null)}>
+      {route?.Page ? <route.Page {...props} /> : <module.Page key={project.id} project={project} section={section} kind={kind} record={key} />}
     </FactoryFrame>
-  )
-}
-
-function Notice({ title, text, action, to }: { title: string; text: string; action: string; to: string }) {
-  return (
-    <Panel title={<Crumbs items={[{ label: 'Factory' }]} />}>
-      <EmptyState title={title} text={text}><Button kind="primary" onClick={() => navigate(to)}>{action}</Button></EmptyState>
-    </Panel>
   )
 }

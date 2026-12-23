@@ -233,7 +233,8 @@ url /factory/
 drawn
 click link Requirements
 drawn
-click button New requirement
+click button New
+click menuitem ~New requirement
 fill textbox Requirement title = Pressed twice
 slow 800
 twice press Mod+Enter
@@ -242,7 +243,8 @@ find-no dialog New requirement
 server requirements has Pressed twice
 server requirements has no "key":"REQ-3"
 note 1.7: worst-case text on a narrow window
-click button New requirement
+click button New
+click menuitem ~New requirement
 fill textbox Requirement title = Khi nhân viên kiểm kê cuối ngày, danh sách hàng sắp hết phải hiện đầy đủ tên, số lượng, ngưỡng đặt lại và nhà cung cấp, kể cả khi mạng chập chờn
 fill textbox Add a criterion = <img src=x onerror=alert(1)> stays text
 press Enter

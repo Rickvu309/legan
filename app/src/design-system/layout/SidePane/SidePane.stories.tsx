@@ -285,7 +285,7 @@ const LONG_ORDERS: WorkOrder[] = [
 ]
 
 export const LongText: Story = {
-  ...frame({ id: 'long', width: 1180, pane: 'relations', title: LONG, body: <><PaneSection label={LONG} icon="file" count={1284} action={<IconButton icon="plus" size="sm" label="Link a work order" />}>{LONG_ORDERS.map(order => <OrderRow key={order.id} order={order} />)}</PaneSection><PaneSection label={WORD} count={0}><div style={{ padding: '0 var(--space-4)' }}><EmptyState variant="inline" title="Nothing linked yet" /></div></PaneSection></> }),
+  ...frame({ id: 'long', width: 1180, pane: 'relations', title: LONG, body: <><PaneSection label={LONG} icon="file" count={1284} action={<IconButton icon="plus" size="sm" label="Link a work order" />}><div role="list">{LONG_ORDERS.map(order => <OrderRow key={order.id} order={order} />)}</div></PaneSection><PaneSection label={WORD} count={0}><div style={{ padding: '0 var(--space-4)' }}><EmptyState variant="inline" title="Nothing linked yet" /></div></PaneSection></> }),
   play: async ({ canvas }) => { await noSideways(canvas.getByRole('complementary')) },
 }
 

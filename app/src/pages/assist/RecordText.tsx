@@ -1,0 +1,38 @@
+import { Fragment, createContext, useContext } from 'react'
+import { Icon } from '../../design-system/index.ts'
+import { hrefTo } from '../../lib/router.ts'
+import { useStore, type AppState } from '../../lib/store.ts'
+
+type Link = { title: string; icon: string; to: string }
+
+export const RecordLinks = createContext<((key: string, state: AppState) => Link | null) | null>(null)
+
+const KEY = /\b((?:REQ|BP|WO|TC|TR|FB|THM)-\d+)\b/
+
+function RecordChip({ id, find }: { id: string; find: (key: string, state: AppState) => Link | null }) {
+  const found = useStore(s => JSON.stringify(find(id, s)))
+  const link = JSON.parse(found) as Link | null
+  if (!link) return id
+  return <a className="as-record" href={hrefTo(link.to)} title={`${id} ${link.title}`}><Icon name={link.icon} size={12} /><span>{link.title || id}</span></a>
+}
+
+export function RecordText({ text }: { text: string }) {
+  const find = useContext(RecordLinks)
+  if (!find || !KEY.test(text)) return text
+  return text.split(KEY).map((part, i) => i % 2 ? <RecordChip key={i} id={part} find={find} /> : <Fragment key={i}>{part}</Fragment>)
+}
+
+const STEP_ICON: Partial<Record<string, string>> = { mcp__legan__find_records: 'search', mcp__legan__suggest_text: 'pencil', mcp__legan__suggest_record: 'pencil', mcp__legan__take_back: 'undo' }
+
+export function QuietSteps({ steps, className }: { steps: readonly { id?: string | undefined; tool?: string | null; title: string; status: string }[]; className: string }) {
+  return (
+    <ul className={'as-quiet ' + className} aria-label="Steps">
+      {steps.map((step, i) => (
+        <li key={step.id ?? i} className={step.status === 'error' ? 'is-failed' : undefined}>
+          <Icon name={step.status === 'error' ? 'alertCircle' : STEP_ICON[step.tool ?? ''] ?? 'docRow'} size={14} />
+          <span><RecordText text={step.title} />{step.status === 'error' && ' didn’t work'}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}

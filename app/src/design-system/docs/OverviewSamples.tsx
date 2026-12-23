@@ -169,6 +169,7 @@ const samples: Partial<Record<string, ReactNode>> = {
   </Stack>,
   Board: <Window part="Board" />,
   DataTable: <Window part="DataTable" />,
+  ListTools: <Inline gap={1.5}><Input size="sm" placeholder="Search" readOnly /><IconButton kind="secondary" icon="filter" /></Inline>,
   RecordTable: <Window part="DataTable" />,
   Sheet: <Window part="Sheet" />,
   SidePane: <Window part="SidePane" />,

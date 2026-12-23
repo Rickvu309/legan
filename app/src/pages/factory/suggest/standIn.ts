@@ -3,6 +3,7 @@ import { getState, patch, remove } from '../../../lib/store.ts'
 import { refusal } from '../demoStore.ts'
 import { applyChange } from './changes.ts'
 import { COLLECTION } from './useSuggestions.ts'
+import { nowISO } from '../kit/clock.ts'
 
 type Create = (kind: FactoryKind, suggestion: FactorySuggestion) => { id: string; key: string }
 
@@ -13,7 +14,7 @@ const said = (suggestion: string, outcome: DecideResult['outcome'], more: Partia
 function decideOne(decision: 'accept' | 'reject', { suggestion: id, changes: only }: DecideAsk, create: Create): Answer[] {
   const suggestion = getState().factorySuggestions?.find(item => item.id === id)
   if (!suggestion) return [said(id, 'blocked', { message: 'This suggestion is gone.' })]
-  const at = new Date().toISOString()
+  const at = nowISO()
   const state = decision === 'accept' ? 'accepted' as const : 'rejected' as const
   if (!suggestion.of) {
     if (suggestion.state !== 'open') return [said(id, suggestion.state === 'accepted' ? 'accepted' : 'rejected')]

@@ -59,6 +59,8 @@ type Subscribe = (change: () => void) => () => void
 
 export const SidebarContext = createContext<SidebarContextValue | null>(null)
 
+export const useHasRail = (): boolean => useContext(SidebarContext)?.hasRail ?? false
+
 const noQuery: Subscribe = () => () => {}
 const subscriptions = new Map<string, Subscribe>()
 const subscribeTo = (query: string): Subscribe => {

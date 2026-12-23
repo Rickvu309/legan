@@ -27,7 +27,7 @@ const kind = z.enum(['requirement', 'blueprint', 'work_order'])
 const readKind = z.enum(['requirement', 'blueprint', 'work_order', 'test_case', 'test_run', 'feedback', 'theme'])
 const key = z.string().min(1).max(40)
 const markdown = z.string().max(200_000)
-const why = z.string().trim().min(1).max(1000).describe('One sentence for the person on why.')
+const why = z.string().trim().min(1).max(1000).describe('One sentence for the person on why, in the language of their newest message.')
 const criteria = z.array(z.string().trim().min(1).max(2000)).max(100)
 
 const FORMAT = 'Markdown: #, ## and ### headings, paragraphs, one-level lists, - [ ] tasks, > quotes, tables, code fences, bold, italic and links. No images. Don’t repeat the title as a heading.'

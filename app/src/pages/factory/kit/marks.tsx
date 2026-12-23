@@ -2,11 +2,12 @@ import type { ReactNode } from 'react'
 import type { RunState, WorkOrderStage } from '../../../../../shared/index.ts'
 import { Icon, StatusIcon, WorkSessionMark, WorkSpinner } from '../../../design-system/index.ts'
 import type { SpecState } from './spec.ts'
+import { STAGE_GROUPS, type StageGroup } from './stages.ts'
 import './kit.css'
 
-export const STAGE_GROUPS = ['Needs you', 'Working', 'Ready', 'Draft', 'Delivered', 'Canceled'] as const
+export { STAGE_GROUPS }
 
-type Stage = { words: string; short?: string; group: typeof STAGE_GROUPS[number]; mark: ReactNode }
+type Stage = { words: string; short?: string; group: StageGroup; mark: ReactNode }
 
 const failed = <WorkSessionMark status="failed" />
 const working = <WorkSpinner label={null} />
@@ -17,7 +18,7 @@ const STAGES: Record<WorkOrderStage, Stage> = {
   queued: { words: 'Waiting for a computer', short: 'Waiting', group: 'Working', mark: <WorkSessionMark status="waiting" /> },
   running: { words: 'Building', group: 'Working', mark: working },
   needs_input: { words: 'Needs your input', short: 'Needs you', group: 'Needs you', mark: <WorkSessionMark status="needs-review" /> },
-  failed: { words: 'Build failed', short: 'Failed', group: 'Needs you', mark: failed },
+  failed: { words: 'Build failed', group: 'Needs you', mark: failed },
   review: { words: 'Ready for review', short: 'Review', group: 'Needs you', mark: <StatusIcon status="in-review" /> },
   changes_requested: { words: 'Changes requested', short: 'Changes', group: 'Needs you', mark: <StatusIcon status="in-progress" /> },
   accepted: { words: 'Accepted, not delivered', short: 'Accepted', group: 'Needs you', mark: <Icon name="check" className="fac-good" /> },
@@ -30,8 +31,8 @@ const STAGES: Record<WorkOrderStage, Stage> = {
 const Mark = ({ children }: { children: ReactNode }) => <span className="fac-mark" aria-hidden="true">{children}</span>
 
 const ENDED: Partial<Record<RunState, Stage>> = {
-  lost: { ...STAGES.failed, words: 'Lost contact', short: 'Lost' },
-  stopped: { ...STAGES.failed, words: 'Stopped', short: 'Stopped', mark: STAGES.canceled.mark },
+  lost: { ...STAGES.failed, words: 'Lost contact' },
+  stopped: { ...STAGES.failed, words: 'Stopped', mark: STAGES.canceled.mark },
 }
 
 type AttemptState = RunState | null | undefined

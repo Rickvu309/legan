@@ -4,7 +4,7 @@ import type { Readable } from 'node:stream'
 import type { FileKind, FileMeta, FilesHandle, TextLine } from '../files/index.ts'
 import type { Computer, ComputerAgent, MachineChange, MachineRef, MachinesHandle, PollRequest, RunnerCommand, RunSpec } from '../machines/index.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
-import type { AgentRun, AgentSession, Computer as SharedComputer, PullRequest, QueuedCause, Stored, WorkEvidence, WorkProxy, WorkSpec } from '../../../../shared/index.ts'
+import type { AgentRun, AgentSession, WorkAnswer, Computer as SharedComputer, PullRequest, QueuedCause, Stored, WorkEvidence, WorkProxy, WorkSpec } from '../../../../shared/index.ts'
 import { readContext, type RunFile } from './context.ts'
 import { compactEvents } from './compact.ts'
 import { UPDATE_COMMANDS, foldMore, inLeganWords, shownFold, startFold, withRunActivities, type Activity, type LostContact, type PlanItem, type RunFold, type StoredEvent } from './fold.ts'
@@ -603,6 +603,17 @@ async function buildOf(q: Queryable, accountId: AccountId, { order, attempt }: W
   return row && view(row)
 }
 
+async function answersOf(q: Queryable, accountId: AccountId, order: string): Promise<WorkAnswer[]> {
+  const { rows } = await q.query<{ attempt: number; question: string | null; message: string }>(
+    `select (work->>'attempt')::int as attempt, question, message from runs_runs where account_id = $1 and work is not null and work->>'order' = $2 and work->>'action' = 'build' order by n`,
+    [accountId, order],
+  )
+  return rows.flatMap(({ attempt, question }, i) => {
+    const next = rows[i + 1]
+    return question && next?.attempt === attempt ? [{ attempt, question, answer: next.message }] : []
+  })
+}
+
 export type PromptRulesRun = { runId: RunId; sessionId: string; requestId: string | null; issueId: string | null; documentId: string | null; projectId: string | null; sources: readonly string[]; factory: FactoryPlace | null; hasSources: boolean; message: string }
 export type SlidesReady = (accountId: AccountId, runId: RunId) => Promise<void>
 
@@ -657,6 +668,7 @@ export type Store = {
   queueWork(tx: Tx, accountId: AccountId, input: WorkInput): Promise<RunView>
   answerWork(accountId: AccountId, runId: RunId, answer: { text: string; requestId: string | null }): Promise<RunView>
   buildOf(q: Queryable, accountId: AccountId, attempt: WorkAttemptRef): Promise<RunView | null>
+  answersOf(q: Queryable, accountId: AccountId, order: string): Promise<WorkAnswer[]>
   find(accountId: AccountId, runId: RunId): Promise<RunView | null>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
@@ -1695,6 +1707,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     queueWork,
     answerWork,
     buildOf,
+    answersOf,
     find: async (accountId: AccountId, runId: RunId) => {
       const row = await find(accountId, runId)
       return row ? view(row) : null

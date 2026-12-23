@@ -8,19 +8,29 @@ export default { title: 'Checks/Search', tags: ['!autodocs'], parameters: { layo
 const rowsOf = canvasElement => [...canvasElement.querySelectorAll('.as-s-row')]
 const titleLeft = row => Math.round(row.querySelector('.as-s-title').getBoundingClientRect().left)
 
+const TAX_RECORDS = {
+  requirements: [{ title: 'Show the tax on each invoice', kind: 'Requirement' }], feedback: [{ title: 'The tax line is hard to find', kind: 'Feedback' }],
+  blueprints: [], workOrders: [], testCases: [], testRuns: [], feedbackThemes: [],
+}
+const taxRecords = () => update(s => Object.fromEntries(Object.entries(TAX_RECORDS).map(([name, list]) => [name, list.map(({ title }) => ({ ...s[name].find(one => !one.archivedAt), title, ...(name === 'feedback' && { status: 'new' }) }))])))
+const FACTORY_KINDS = Object.values(TAX_RECORDS).flat().map(one => one.kind)
+
 export const RowsKeepTheirColumnsOnEveryTab = {
-  ...page('/search?q=tax'),
+  ...page('/search?q=tax', { setup: taxRecords }),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await waitFor(() => expect(rowsOf(canvasElement).length).toBeGreaterThan(0))
     const left = titleLeft(rowsOf(canvasElement)[0])
     for (const tab of c.getAllByRole('tab').filter(tab => tab.textContent !== 'All')) {
-      const kind = tab.textContent.replace(/s$/, '')
+      const kinds = tab.textContent === 'Factory' ? FACTORY_KINDS : [tab.textContent.replace(/s$/, '')]
       await userEvent.click(tab)
       await waitFor(() => expect(tab).toHaveAttribute('aria-selected', 'true'))
-      await waitFor(() => expect(rowsOf(canvasElement).map(row => row.querySelector('.as-s-kind')?.textContent ?? '').filter(text => text !== kind)).toEqual([]))
+      await waitFor(() => expect(rowsOf(canvasElement).map(row => row.querySelector('.as-s-kind')?.textContent ?? '').filter(text => !kinds.includes(text))).toEqual([]))
+      if (tab.textContent === 'Factory') await expect(rowsOf(canvasElement), 'one row for each record').toHaveLength(FACTORY_KINDS.length)
       for (const row of rowsOf(canvasElement)) {
         await expect(titleLeft(row)).toBe(left)
+        const word = row.querySelector('.as-s-kind')
+        await expect(word.scrollWidth, `${word.textContent} is not cut off`).toBeLessThanOrEqual(word.clientWidth)
         await expect(row.querySelector('.as-s-team').textContent).not.toMatch(/^[A-Z]+-\d+$/)
       }
     }

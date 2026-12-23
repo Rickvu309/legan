@@ -1,0 +1,23 @@
+import { useMemo } from 'react'
+import type { PullRequest, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
+import { useStore } from '../../../lib/store.ts'
+
+export type Change = { state: 'none' | PullRequest['state']; pull: PullRequest | null }
+
+const NOTHING: Change = { state: 'none', pull: null }
+
+const NONE: never[] = []
+
+export function changeOf(order: Pick<WorkOrder, 'stage' | 'latestDelivery'>, deliveries: readonly WorkDelivery[]): Change {
+  if (order.stage !== 'delivered') return NOTHING
+  const pull = deliveries.find(one => one.id === order.latestDelivery)?.pullRequest
+  return pull ? { state: pull.state, pull } : NOTHING
+}
+
+export const changesOf = (orders: readonly WorkOrder[], deliveries: readonly WorkDelivery[]): ReadonlyMap<string, Change> => new Map(orders.map(one => [one.id, changeOf(one, deliveries)]))
+
+export function useChanges(): ReadonlyMap<string, Change> {
+  const orders = useStore(s => s.workOrders) ?? NONE
+  const deliveries = useStore(s => s.workDeliveries) ?? NONE
+  return useMemo(() => changesOf(orders, deliveries), [orders, deliveries])
+}

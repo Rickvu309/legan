@@ -1,6 +1,6 @@
 import type { ComponentProps, ComponentType, ReactNode } from 'react'
 import type { AgentSession, Computer, Doc, Issue, Team, ThisComputer } from '../../../shared/index.ts'
-import type { Menu, usePopover } from '../design-system/index.ts'
+import type { CommandMenu, Menu, usePopover } from '../design-system/index.ts'
 import type { AppState } from '../lib/store.ts'
 
 type AgentContext = NonNullable<AppState['workDraft']>
@@ -8,6 +8,29 @@ type AgentContext = NonNullable<AppState['workDraft']>
 type Popover = ReturnType<typeof usePopover>
 
 type MenuItems = ComponentProps<typeof Menu>['items']
+
+type FoundRecord = {
+  id: string
+  kind: string
+  key: string
+  title: string
+  to: string
+  icon: string
+  words: () => string
+  project: string
+  place: string
+  done: boolean
+  lead: string | null
+  created: string
+  updated: string
+}
+
+type Finding = {
+  project: string | null
+  records: FoundRecord[]
+  commands: NonNullable<ComponentProps<typeof CommandMenu>['items']>
+  shortcuts: { label: string; keys: string }[]
+}
 
 type PopoverMenu = (popover: Popover) => ReactNode
 
@@ -26,9 +49,34 @@ type StartWorkOptions = {
   sources?: string[]
 }
 
+type PromptExtras = {
+  tools: ReactNode
+  attachments: ReactNode
+  uploading: boolean
+  sent: () => { sources: string[]; files: unknown[] }
+  clear: () => void
+}
+
+type ProjectFiles = { upload: (project: string, files: Iterable<File>) => void; dismiss: (id: string) => void; resume: () => void }
+
+type RecordLink = { title: string; icon: string; to: string }
+
+type AgentPlace = { project: string; record: string | null; title: string; icon: string; to: string; chat: string | null; starts: readonly { icon: string; label: string; prompt: string }[] }
+
+type FactoryAgent = {
+  place: (path: string, state: AppState) => AgentPlace | null
+  find: (project: string, words: string, state: AppState) => readonly { key: string; title: string; icon: string }[]
+  link: (key: string, state: AppState) => RecordLink | null
+  mentioned: (text: string, state: AppState) => string[]
+  saved: (record: string) => Promise<unknown> | null
+  Suggestions: ComponentType<{ session: string }>
+}
+
 type Actions = {
+  projectFiles: ProjectFiles | null
+  factoryAgent: FactoryAgent | null
   newIssue: ((options?: NewIssueOptions) => void) | null
-  newProject: ((options?: { team?: string; initiative?: string }) => void) | null
+  newProject: ((options?: { team?: string; initiative?: string; onCreated?: (id: string) => void }) => void) | null
   newDocument: (() => void) | null
   workspaceMenu: PopoverMenu | null
   homeMenu: PopoverMenu | null
@@ -36,6 +84,7 @@ type Actions = {
   moreMenu: PopoverMenu | null
   commandMenu: (() => void) | null
   shortcuts: (() => void) | null
+  finding: ((state: AppState, path: string) => Finding | null) | null
   NotFound: ComponentType<{ path: string }> | null
   startWork: ((options: StartWorkOptions) => unknown) | null
   stopWork: ((sessionId: string) => unknown) | null
@@ -47,6 +96,7 @@ type Actions = {
   FeedingChannels: ComponentType<{ teamId: string; children: (channels: unknown) => ReactNode }> | null
   ModelChip: ComponentType<Record<string, unknown>> | null
   modelChoice: ((computer: ThisComputer | undefined, listed: Computer[] | undefined, pick: unknown) => unknown) | null
+  PromptExtras: ComponentType<{ draft: string; project: string; children: (extras: PromptExtras) => ReactNode }> | null
   BuildSends: ComponentType<{ issueId: string }> | null
   SessionBody: ComponentType<{ session: AgentSession; skipFirstPrompt?: boolean; hideEnding?: boolean; onReply?: () => void }> | null
   IssueForm?: ComponentType<Record<string, unknown>> | null
@@ -56,6 +106,8 @@ type Actions = {
 }
 
 export const actions: Actions = {
+  projectFiles: null,
+  factoryAgent: null,
   newIssue: null,
   newProject: null,
   newDocument: null,
@@ -65,6 +117,7 @@ export const actions: Actions = {
   moreMenu: null,
   commandMenu: null,
   shortcuts: null,
+  finding: null,
   NotFound: null,
   startWork: null,
   stopWork: null,
@@ -76,6 +129,7 @@ export const actions: Actions = {
   FeedingChannels: null,
   ModelChip: null,
   modelChoice: null,
+  PromptExtras: null,
   BuildSends: null,
   SessionBody: null,
 }

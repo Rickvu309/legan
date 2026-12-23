@@ -68,7 +68,7 @@ type State = {
 
 type Patch = Partial<State> | ((state: State) => Partial<State>)
 
-function fakeServer({ strict = { documents: ['body'] } }: { strict?: Record<string, string[]> } = {}) {
+function fakeServer({ strict = { documents: ['body'] }, stamp }: { strict?: Record<string, string[]>; stamp?: string } = {}) {
   const records = new Map<string, StoredRow>()
   const done = new Map<string, Outcome>()
   const log: LogEntry[] = []
@@ -88,7 +88,7 @@ function fakeServer({ strict = { documents: ['body'] } }: { strict?: Record<stri
       if (!live) return { status: 'refused', reason: 'deleted' }
     }
     if (m.op === 'patch' && !live) return { status: 'refused', reason: row ? 'deleted' : 'not_found' }
-    const data = (m.op === 'delete' ? null : m.op === 'patch' ? { ...row!.data, ...m.data } : m.data) as Row
+    const data = (m.op === 'delete' ? null : m.op === 'patch' ? { ...row!.data, ...m.data } : stamp && !live ? { ...m.data, [stamp]: 'server time' } : m.data) as Row
     const fields = strict[m.collection] ?? []
     if (live && m.op !== 'delete' && m.baseRev === undefined && fields.some(f => JSON.stringify(row.data[f as keyof Row]) !== JSON.stringify(data[f as keyof Row]))) return { status: 'conflict', record: record() }
     const next = { data, rev: rev + 1, deleted: m.op === 'delete' }
@@ -660,6 +660,20 @@ test('server-owned versions reach the store with no echo, and reached waits unti
   assert.equal(tab.client.revOf('documents', 'd1'), 2)
   assert.equal(server.calls.mutations.flat().length, sent, 'nothing was sent back for server-owned records')
   await tab.client.reached('documents', 'd1', 1)
+  tab.client.stop()
+})
+
+test('a field the server adds to a new record shows in the tab that made it, and is not sent back', async () => {
+  const server = fakeServer({ stamp: 'at' })
+  const tab = open(server)
+  await tab.client.start()
+  await settled(tab.client)
+  tab.store.update(s => ({ projects: [...s.projects, { id: 'p1', name: 'One' }] }))
+  await settled(tab.client)
+  assert.deepEqual(tab.store.getState().projects, [{ id: 'p1', name: 'One', at: 'server time' }])
+  tab.store.update(s => ({ projects: s.projects.map(p => ({ ...p, name: 'Two' })) }))
+  await settled(tab.client)
+  assert.deepEqual(server.calls.mutations.flat().filter(m => m.collection === 'projects').map(m => [m.op, m.data]), [['put', { id: 'p1', name: 'One' }], ['patch', { name: 'Two' }]])
   tab.client.stop()
 })
 
