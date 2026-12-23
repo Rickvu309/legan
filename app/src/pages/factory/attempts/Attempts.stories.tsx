@@ -3,6 +3,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, patch } from '../../../lib/store.ts'
 import { inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { standIn } from '../api.ts'
+import { nowMs } from '../kit/clock.ts'
 import { ORDER, THERE, at, attempt, check, evidence, review, show, type Scene } from './samples.ts'
 
 const meta = {
@@ -86,7 +87,7 @@ export const Queued: Story = {
 export const QueuedOnAPhone: Story = phone('queued')
 
 export const Running: Story = {
-  ...scene({ stage: 'running', attempts: [attempt(1, 'running', { target: THERE, startedAt: at(2, 10) })], steps: { 'run-1': { run: { claimedAt: new Date(Date.now() - 373_000).toISOString() } } } }),
+  ...scene({ stage: 'running', attempts: [attempt(1, 'running', { target: THERE, startedAt: at(2, 10) })], steps: { 'run-1': { run: { claimedAt: new Date(nowMs() - 373_000).toISOString() } } } }),
   play: async ({ canvasElement }) => {
     const one = await card(canvasElement, 1)
     await expect(one.getByRole('timer', { name: 'Time worked' })).toHaveTextContent(/^6:1\d$/)
