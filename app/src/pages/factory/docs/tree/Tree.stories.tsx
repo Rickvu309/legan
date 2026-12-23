@@ -6,7 +6,7 @@ import { getState, update } from '../../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../../StoryPage.tsx'
 import { standIn } from '../../api.ts'
 
-const meta = { title: 'Pages/Factory document tree', id: 'pages-factory-documents', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
+const meta = { title: 'Pages/Factory document tree', id: 'pages-factory-tree', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
 export default meta
 
@@ -164,10 +164,10 @@ export const Many: Story = {
 export const List: Story = { ...page('/factory/invoices/requirements', { now }), name: 'Requirements' }
 
 export const Phone: Story = {
-  ...inFrame('pages-factory-documents--list', 390, 'Requirements at 390 px'),
+  ...inFrame('pages-factory-tree--list', 390, 'Requirements at 390 px'),
   name: 'On a phone the list page is the tree, 390 px',
   play: async ({ canvasElement }) => {
-    const { doc } = await frameReady(canvasElement, 'pages-factory-documents--list', (found: Document) => found.querySelector('main [role=tree]'))
+    const { doc } = await frameReady(canvasElement, 'pages-factory-tree--list', (found: Document) => found.querySelector('main [role=tree]'))
     const row = doc.querySelector('main [role=treeitem][aria-level="2"]')!
     await expect(row.getBoundingClientRect().height, 'large enough for a finger').toBeGreaterThanOrEqual(44)
     await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(390)
