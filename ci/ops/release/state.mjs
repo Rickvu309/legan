@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { hostOf, isSettled, isUsed, moveLine, pageProblem, readTask } from './address.mjs'
 import { backendDeployments, pastOf, servedCommits } from './history.mjs'
 import { judgeServerFiles } from './image.mjs'
 import { MINUTE, readLive, runProgram } from './platform.mjs'
@@ -128,9 +129,23 @@ export async function readState({ root, env, site, commit = null }) {
   const target = resolved.sha
   const [live, ci, green, railway] = await Promise.all([readLive(site), ciState(root, env, target), newestGreen(root, env), backendDeployments({ root, env })])
   const parts = partsAt(root, live, target)
+  const task = await readAddress({ root, site, live })
   const history = { site: live.site.history ?? null, backend: railway.deployments ? servedCommits(railway.deployments) : null }
   for (const part of ['site', 'backend']) parts[part].rolledBackFrom = pastOf(root, live[part].commit, history[part]).rolledBackFrom
-  return { main, target, ci, green, live, ...parts, railway: { deployments: railway.deployments ?? null, problem: railway.problem ?? null, missing: railway.missing === true } }
+  return { main, target, ci, green, live, task, ...parts, railway: { deployments: railway.deployments ?? null, problem: railway.problem ?? null, missing: railway.missing === true } }
+}
+
+async function readAddress({ root, site, live }) {
+  const { task: origin, move } = await readTask({ root, site, live })
+  if (!origin) return { origin: null, move, wrong: false, line: null }
+  const [there, page] = await Promise.all([readLive(origin), pageProblem(origin, true)])
+  const problems = [
+    ...(there.site.commit === live.site.commit ? [] : [there.site.commit ? `it serves ${there.site.commit.slice(0, 7)}, not ${live.site.commit.slice(0, 7)}` : there.site.problem]),
+    ...(there.backend.commit === live.backend.commit ? [] : [there.backend.problem ?? `its backend is ${there.backend.commit.slice(0, 7)}`]),
+    ...(page ? [`${page.path} answered ${page.res.status || page.res.failure}`] : []),
+  ]
+  const wrong = (problems.length > 0 && isUsed(move.state)) || !isSettled(move.state)
+  return { origin, move, wrong, problems, line: `${hostOf(origin)} ${problems.length ? `is wrong: ${problems.join('; ')}` : `serves ${there.site.commit.slice(0, 7)}`}, ${moveLine(move)}` }
 }
 
 export function rollbackLine(name, part) {
