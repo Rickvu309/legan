@@ -42,11 +42,21 @@ export function knowsCommit(root, sha) {
   }
 }
 
+export function newestCommit(root) {
+  const read = name => execFileSync('git', ['rev-parse', '--verify', '--quiet', name], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+  try {
+    return { newest: read('origin/main'), missing: null }
+  } catch {
+    const newest = read('HEAD')
+    return { newest, missing: `this checkout has no origin/main, so ${newest.slice(0, 7)}, which is checked out here, stands in for the newest commit on main` }
+  }
+}
+
 export function liveAddresses(root, live) {
   const { commit, problem } = live.site
   if (knowsCommit(root, commit)) return { known: true, problem: null, ...addressesAt(root, commit) }
-  const newest = execFileSync('git', ['rev-parse', 'origin/main'], { cwd: root, encoding: 'utf8' }).trim()
-  return { known: false, problem: `the live site's commit is ${commit ? `${commit.slice(0, 12)}, which this checkout does not know` : `unknown: ${problem}`}`, ...addressesAt(root, newest) }
+  const { newest, missing } = newestCommit(root)
+  return { known: false, problem: `the live site's commit is ${commit ? `${commit.slice(0, 12)}, which this checkout does not know` : `unknown: ${problem}`}${missing ? `, and ${missing}` : ''}`, ...addressesAt(root, newest) }
 }
 
 export const unknownLine = problem => `note    ${problem}. So this expects the addresses and the rules of the newest commit on main`

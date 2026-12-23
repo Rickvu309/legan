@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { carry } from '../../site/scripts/carry.mjs'
 import { backendDeployments, isAncestor, pastOf, served, servedCommits } from './release/history.mjs'
-import { addressesAt, backendKnows, hostOf, isSettled, isSplit, isUsed, knowsCommit, moveLine, pageProblem, readTask, siteCanSplit, unknownLine } from './release/address.mjs'
+import { addressesAt, backendKnows, hostOf, isSettled, isSplit, isUsed, knowsCommit, moveLine, newestCommit, pageProblem, readTask, siteCanSplit, unknownLine } from './release/address.mjs'
 import { DEFAULT_SITE, MINUTE, RAILWAY, RAILWAY_TARGET, ask, logFolder, readLive, runProgram, signedIn, siteConfig } from './release/platform.mjs'
 import { backupProblem, schemaSince } from './release/schema.mjs'
 import { serverKnowsFamily, serverKnowsRule, siteKnowsFamily, siteSaysRule, splitSeen } from './release/sign-in.mjs'
@@ -133,7 +133,7 @@ export async function run(argv, io, { now = Date.now } = {}) {
     return 0
   }
 
-  const newest = git('rev-parse', 'origin/main').trim()
+  const { newest, missing } = newestCommit(root)
   const { known: siteKnown, problem: siteProblem, task, factory, move } = await readTask({ root, site: siteUrl, live })
   let seen
   const everSplit = async () => (seen === undefined ? (seen = await splitSeen({ root, env, wrangler: config.wrangler })) : seen)
@@ -141,6 +141,7 @@ export async function run(argv, io, { now = Date.now } = {}) {
   const { task: taskAfter, factory: factoryAfter } = plans.site?.target ? addressesAt(root, plans.site.target) : { task, factory }
   const split = isSplit(move.state) && (siteKnown || isSettled(move.state) || (await everSplit()) !== false)
   if (!siteKnown) io.out(unknownLine(siteProblem))
+  else if (missing) io.out(`note    ${missing}`)
   if (task) io.out(`note    ${moveLine(move)}`)
   const used = Boolean(task) && isUsed(move.state)
   const lose = values['lose-new-address'] === true

@@ -533,6 +533,41 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
       assert.deepEqual(changes(), Array(3).fill(PUT))
     })
 
+    describe('in a checkout without origin/main', () => {
+      const STANDS_IN = /^note {4}.*this checkout has no origin\/main, so \w{7}, which is checked out here, stands in for the newest commit on main/m
+      const forget = repo => {
+        repo.git('config', '--replace-all', 'remote.origin.fetch', '+refs/heads/none*:refs/remotes/origin/none*')
+        repo.git('update-ref', '-d', 'refs/remotes/origin/main')
+      }
+
+      test('move on goes back with the addresses of the commit that is checked out, and says so', async t => {
+        const { platform, repo, move } = await begun(t)
+        for (const missing of [false, true]) {
+          if (missing) forget(repo)
+          Object.assign(platform.state, { move: 'split', site: null })
+          const { code, text } = await move('on')
+          assert.equal(code, 0, text)
+          assert.equal(platform.state.move, 'on')
+          assert.match(text, /^The move is on\. /m)
+          assert.equal(STANDS_IN.test(text), missing, text)
+        }
+      })
+
+      test('rollback keeps its checks and says which commit it used', async t => {
+        const { platform, repo, moved, call } = await begun(t)
+        for (const missing of [false, true]) {
+          if (missing) forget(repo)
+          for (const site of [{ commit: moved, dirty: false }, null]) {
+            platform.state.site = site
+            const { code, text } = await call(rollbackRun, '--previous', '--backend', '--dry-run', '--poll', '0.02', '--wait', '60')
+            assert.equal(code, 1, text)
+            assert.match(text, /^refuse {2}the backend at \w{7} does not know whose browser it is in the split/m)
+            assert.equal(STANDS_IN.test(text), missing, text)
+          }
+        }
+      })
+    })
+
     test('a dry run during a split says what it would do and changes nothing', async t => {
       const { platform, moved, move, changes } = await begun(t)
       for (const [what, commit] of [['the live one', moved], ...unread]) {
