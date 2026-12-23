@@ -10,6 +10,7 @@ import { openRevisions } from './blueprints/Revisions.tsx'
 import { Factory, type RouteProps } from './frame/Factory.tsx'
 import { finding } from './frame/finding.ts'
 import { MODULES } from './frame/modules.ts'
+import './frame/look.css'
 import { Start } from './frame/Start.tsx'
 import { DeliverySlot } from './delivery/DeliverySlot.tsx'
 import { useDelivery } from './delivery/useDelivery.tsx'
@@ -28,21 +29,21 @@ import { TargetSlot } from './target/TargetSlot.tsx'
 import { openNewWorkOrder } from './work-orders/NewWorkOrder.tsx'
 import { slots } from './work-orders/slots.ts'
 
-type Route = { path: string; area: 'home'; layout: 'rail'; Component: ComponentType<RouteProps> }
+type Route = { path: string; area: 'home'; layout: 'factory'; Component: ComponentType<RouteProps> }
 
 export const routes: Route[] = [
-  { path: '/factory', area: 'home', layout: 'rail', Component: Start },
-  { path: '/factory/:project', area: 'home', layout: 'rail', Component: Factory },
-  { path: '/factory/:project/:module', area: 'home', layout: 'rail', Component: Factory },
-  { path: '/factory/:project/:module/:section', area: 'home', layout: 'rail', Component: Factory },
-  { path: '/requirement/:id', area: 'home', layout: 'rail', Component: Factory },
-  { path: '/blueprint/:id', area: 'home', layout: 'rail', Component: Factory },
-  { path: '/work-order/:id', area: 'home', layout: 'rail', Component: Factory },
-  { path: '/test-case/:id', area: 'home', layout: 'rail', Component: Factory },
-  { path: '/test-run/:id', area: 'home', layout: 'rail', Component: Factory },
-  { path: '/feedback/:id', area: 'home', layout: 'rail', Component: Factory },
-  { path: '/theme/:id', area: 'home', layout: 'rail', Component: Factory },
-  { path: '/work-order/:id/review', area: 'home', layout: 'rail', Component: Factory },
+  { path: '/factory', area: 'home', layout: 'factory', Component: Start },
+  { path: '/factory/:project', area: 'home', layout: 'factory', Component: Factory },
+  { path: '/factory/:project/:module', area: 'home', layout: 'factory', Component: Factory },
+  { path: '/factory/:project/:module/:section', area: 'home', layout: 'factory', Component: Factory },
+  { path: '/requirement/:id', area: 'home', layout: 'factory', Component: Factory },
+  { path: '/blueprint/:id', area: 'home', layout: 'factory', Component: Factory },
+  { path: '/work-order/:id', area: 'home', layout: 'factory', Component: Factory },
+  { path: '/test-case/:id', area: 'home', layout: 'factory', Component: Factory },
+  { path: '/test-run/:id', area: 'home', layout: 'factory', Component: Factory },
+  { path: '/feedback/:id', area: 'home', layout: 'factory', Component: Factory },
+  { path: '/theme/:id', area: 'home', layout: 'factory', Component: Factory },
+  { path: '/work-order/:id/review', area: 'home', layout: 'factory', Component: Factory },
 ]
 
 actions.finding = finding(MODULES, (stage, latest) => stageOf(stage, latest).words)

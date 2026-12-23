@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util'
 import { chromeForCheck, chromeStopper, defaultTabs } from './chrome.mjs'
 import { waitForPreview } from './story-probe.mjs'
 import { narrow, readSelection, report } from './story-selection.mjs'
-import { resolveRoles, readTable } from './linear-roles.mjs'
+import { readFactorySpec, readTable, resolveLooks } from './linear-roles.mjs'
 import { settleVisuals } from './settle.mjs'
 import { noteShaky, onceMore } from './retry-once.mjs'
 
@@ -23,7 +23,8 @@ const CLEAN_EVERY = 25
 const root = resolve(positionals[0] || 'storybook-static')
 const spec = JSON.parse(await readFile(new URL('./linear-spec.json', import.meta.url), 'utf8'))
 const T = spec.thresholds
-const roles = resolveRoles(spec, await readTable())
+const looks = resolveLooks(spec, await readFactorySpec(), await readTable())
+const roles = Object.values(looks).flatMap(look => look.roles)
 const only = process.env.ONLY ? new RegExp(process.env.ONLY) : null
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.txt': 'text/plain' }
@@ -160,7 +161,9 @@ async function boardAndMenus({ board, overlays }) {
 }
 
 const parity = `(story => {
-  const T = ${JSON.stringify(T)}, B = ${JSON.stringify(spec.brand)}
+  const LOOKS = ${JSON.stringify(looks)}, B = ${JSON.stringify(spec.brand)}
+  const lookName = document.documentElement.dataset.look ?? ''
+  const LOOK = LOOKS[lookName] ?? LOOKS[''], T = LOOK.thresholds
   const parse = c => {
     if (!c) return null
     const s = c.match(/color\\(srgb ([^)]+)\\)/)
@@ -173,17 +176,21 @@ const parity = `(story => {
   const name = el => el.tagName.toLowerCase() + (typeof el.className === 'string' && el.className.trim() ? '.' + el.className.trim().split(/\\s+/).slice(0, 3).join('.') : '') + (el.getAttribute('aria-label') ? '[' + el.getAttribute('aria-label') + ']' : '') + (!el.getAttribute('aria-label') && el.textContent.trim() ? ' "' + el.textContent.trim().slice(0, 24) + '"' : '')
   const out = { frame: [], rhythm: [], brand: [], integrity: [], info: {} }
   const px = v => Math.round(v * 10) / 10
+  if (LOOKS[lookName] !== LOOK) out.integrity.push('data-look is ' + lookName + ', which has no measured values')
+  if (lookName !== 'factory' && [...document.querySelectorAll('.fac-switch')].some(visible)) out.integrity.push('the Factory sidebar is shown without data-look=factory on the root')
+  out.info.look = LOOK.source
 
   const rail = [...document.querySelectorAll('.rail')].find(visible)
-  if (rail) { const w = rail.getBoundingClientRect().width; out.info.rail = px(w); if (w < T.railWidth.min || w > T.railWidth.max) out.frame.push('rail width ' + px(w) + 'px, want ' + T.railWidth.min + '-' + T.railWidth.max) }
+  if (rail && !T.railWidth) out.frame.push('the icon strip of the task app is on a ' + LOOK.source + ' page')
+  else if (rail) { const w = rail.getBoundingClientRect().width; out.info.rail = px(w); if (w < T.railWidth.min || w > T.railWidth.max) out.frame.push('rail width ' + px(w) + 'px, want ' + T.railWidth.min + '-' + T.railWidth.max) }
   for (const p of [...document.querySelectorAll('.panel')].filter(visible)) {
     const r = parseFloat(getComputedStyle(p).borderTopLeftRadius); out.info.panelRadius = r
-    if (r < T.panelRadius.min) out.frame.push(name(p) + ' radius ' + r + 'px, want >= ' + T.panelRadius.min)
+    if (r < T.panelRadius.min || r > (T.panelRadius.max ?? Infinity)) out.frame.push(name(p) + ' radius ' + r + 'px, want ' + (T.panelRadius.max === undefined ? '>= ' + T.panelRadius.min : T.panelRadius.min + '-' + T.panelRadius.max))
   }
   const sw = Math.max(document.documentElement.scrollWidth, document.body.scrollWidth)
   if (sw > innerWidth + T.horizontalOverflowTolerance) out.frame.push('page scrolls horizontally: ' + sw + 'px wide in a ' + innerWidth + 'px viewport')
 
-  const type = ${JSON.stringify(spec.measured.typography)}
+  const type = LOOK.typography
   const body = getComputedStyle(document.body)
   if (body.textRendering !== type.reference.textRendering || body.webkitFontSmoothing !== type.reference.fontSmoothing) {
     out.rhythm.push('body text rendering ' + body.textRendering + ', smoothing ' + body.webkitFontSmoothing)
@@ -213,7 +220,7 @@ const parity = `(story => {
   const owned = {}, reported = new Set()
   out.info.roles = 0
   out.info.elements = 0
-  for (const role of ${JSON.stringify(roles)}) {
+  for (const role of LOOK.roles) {
     const all = [...document.querySelectorAll(role.selector)]
     const shown = role.check === 'top' ? all.slice(0, 1) : all.filter(visible)
     if (!shown.length) {
@@ -232,7 +239,7 @@ const parity = `(story => {
         const key = role.selector + '|' + role.check + '|' + what + '|' + actual
         if (reported.has(key)) continue
         reported.add(key)
-        out.rhythm.push(name(node) + ' as ' + role.part + ' (' + role.selector + '): ' + what + ' ' + actual + ', want ' + want + ' (Linear ' + role.label + '). Use ' + role.use)
+        out.rhythm.push(name(node) + ' as ' + role.part + ' (' + role.selector + '): ' + what + ' ' + actual + ', want ' + want + ' (' + LOOK.source + ' ' + role.label + '). Use ' + role.use)
       }
     }
   }
@@ -404,5 +411,5 @@ for (const f of failed) {
   for (const [k, msg] of f.problems.slice(0, 12)) console.error(`  ${f.id} [${k}] ${msg}`)
   if (f.problems.length > 12) console.error(`  ${f.id} … ${f.problems.length - 12} more`)
 }
-if (failed.length) console.error(`\nValues in scripts/linear-spec.json, checked classes in scripts/linear-roles.json (node cli parity lists them).`)
+if (failed.length) console.error(`\nValues in scripts/linear-spec.json, for the Factory's look in scripts/factory-spec.json, checked classes in scripts/linear-roles.json (node cli parity lists them).`)
 process.exit(failed.length ? 1 : 0)

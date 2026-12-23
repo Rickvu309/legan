@@ -86,6 +86,12 @@ export function checkContrast(css, pairs = textSurfaces, minimum = MIN_TEXT_CONT
   return { count, problems }
 }
 
+export function laidOver(css, lookCss) {
+  const base = readThemes(css), look = readThemes(lookCss)
+  const block = (scheme, ...maps) => `{${scheme ? `color-scheme: ${scheme};` : ''}${[...new Map(maps.flatMap(map => [...map]))].map(([name, value]) => `${name}: ${value};`).join('')}}`
+  return [block('', base.shared, look.shared), ...['light', 'dark'].map(theme => block(theme, base.roles[theme], look.shared, look.roles[theme]))].join('')
+}
+
 export function unusedTokens(tokenCss, sources, dynamic = []) {
   const text = sources.join('\n')
   return tokenCss.flatMap(css => [...new Set(inspectTokens('tokens.css', css).defined)])

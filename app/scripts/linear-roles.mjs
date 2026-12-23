@@ -4,6 +4,7 @@ const TYPE_FIELDS = ['size', 'lineHeight', 'weight', 'letterSpacing', 'opticalSi
 const SCOPES = ['part', 'page']
 
 export const readSpec = async () => JSON.parse(await readFile(new URL('./linear-spec.json', import.meta.url), 'utf8'))
+export const readFactorySpec = async () => JSON.parse(await readFile(new URL('./factory-spec.json', import.meta.url), 'utf8'))
 export const readTable = async () => JSON.parse(await readFile(new URL('./linear-roles.json', import.meta.url), 'utf8'))
 
 export const measuredAt = (spec, path) => path.split('.').reduce((value, key) => value?.[key], spec.measured)
@@ -57,6 +58,17 @@ export function describeExpected(role) {
     e.features && e.features.join(' '),
     e.numeric,
   ].filter(Boolean).join(', ')
+}
+
+const isGroup = value => typeof value === 'object' && value !== null && !Array.isArray(value)
+export const laidOver = (base, own) => isGroup(base) && isGroup(own)
+  ? { ...base, ...Object.fromEntries(Object.entries(own).map(([key, value]) => [key, laidOver(base[key], value)])) }
+  : own
+
+export function resolveLooks(spec, factory, table) {
+  const own = { measured: laidOver(spec.measured, factory.measured), thresholds: { ...spec.thresholds, ...factory.thresholds } }
+  const look = (source, { measured, thresholds }, roles) => ({ source, thresholds, typography: measured.typography, roles: resolveRoles({ ...spec, measured }, { ...table, roles }) })
+  return { '': look('Linear', spec, table.roles), [factory.look]: look('Factory', own, [...factory.roles, ...table.roles]) }
 }
 
 export const loadRoles = async () => resolveRoles(await readSpec(), await readTable())

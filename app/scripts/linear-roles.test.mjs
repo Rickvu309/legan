@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import test from 'node:test'
-import { describeExpected, measuredAt, readSpec, readTable, resolveRoles } from './linear-roles.mjs'
+import { describeExpected, measuredAt, readFactorySpec, readSpec, readTable, resolveLooks, resolveRoles } from './linear-roles.mjs'
 
 const spec = await readSpec()
 const table = await readTable()
@@ -15,6 +15,21 @@ test('every role in the table names a measured value in linear-spec.json', () =>
     assert.ok(measuredAt(spec, role.role) !== undefined, role.role)
     assert.ok(describeExpected(role).length > 2, role.selector)
   }
+})
+
+test('the Factory look is held to its own values, and no threshold is looser', async () => {
+  const factory = await readFactorySpec()
+  const looks = resolveLooks(spec, factory, table)
+  const expected = (look, selector, check) => looks[look].roles.find(role => role.selector === selector && role.check === check).expected
+  assert.equal(expected('factory', '.panel-head', 'height'), 45.6)
+  assert.equal(expected('', '.panel-head', 'height'), 44)
+  assert.equal(expected('factory', '.type-title', 'type').size, 24.7)
+  assert.equal(expected('factory', '.board-col', 'width'), expected('', '.board-col', 'width'))
+  assert.equal(looks.factory.roles.length, table.roles.length + factory.roles.length)
+  const { railWidth, panelRadius, ...rest } = looks.factory.thresholds
+  assert.equal(railWidth, null)
+  assert.deepEqual(panelRadius, { min: 0, max: 0 })
+  for (const [name, value] of Object.entries(rest)) assert.deepEqual(value, spec.thresholds[name], name)
 })
 
 test('the table refuses a role that is not in the spec', () => {

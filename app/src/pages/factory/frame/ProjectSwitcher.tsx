@@ -1,5 +1,5 @@
 import type { Project } from '../../../../../shared/index.ts'
-import { Icon, Menu, SidebarItem, useHasRail, usePopover } from '../../../design-system/index.ts'
+import { Icon, Menu, SidebarItem, usePopover } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
@@ -9,7 +9,6 @@ const SEARCH_FROM = 9
 
 export function ProjectSwitcher({ project, module }: { project: Project; module: ModuleId }) {
   const menu = usePopover<HTMLElement>()
-  const rail = useHasRail()
   const projects = useStore(s => s.projects)
   const workspace = useStore(s => s.workspace.name)
   const shown = projects.filter(one => one.id === project.id || isOpen(one))
@@ -27,7 +26,7 @@ export function ProjectSwitcher({ project, module }: { project: Project; module:
           ...shown.map(one => ({ id: one.id, label: one.name, icon: 'project', radio: true, checked: one.id === project.id, onSelect: () => navigate(modulePath(one.id, module)) })),
           { separator: true },
           { id: 'new', label: 'New project…', icon: 'plus', onSelect: () => actions.newProject?.({ onCreated: home }) },
-          ...(rail ? [{ id: 'open', label: 'Project page', icon: 'arrowRight', onSelect: () => navigate(`/project/${project.id}`) }] : []),
+          { id: 'open', label: 'Open in the task app', icon: 'openOut', onSelect: () => navigate(`/project/${project.id}`) },
         ]} />
       )}
     </>

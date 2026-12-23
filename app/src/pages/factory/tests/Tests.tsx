@@ -26,8 +26,8 @@ export function Tests({ project, section, kind, record }: ModulePageProps) {
       </Panel>
     )
   }
-  if (section === 'runs') return <List project={project} label="Test runs" action={<Button icon="plus" className="fac-create" aria-label="New test run" onClick={() => openNewTestRun({ project: project.id })}><span className="fac-create-label">New test run</span></Button>}><TestRuns project={project} /></List>
-  return <List project={project} label="Test cases" opened={opened} action={<Button icon="plus" className="fac-create" aria-label="New test case" onClick={() => openNewTestCase({ project: project.id })}><span className="fac-create-label">New test case</span></Button>}><TestCases project={project} open={kind === 'testCase' ? record : null} /></List>
+  if (section === 'runs') return <List project={project} label="Test runs" action={<Button kind="primary" icon="plus" className="fac-create" aria-label="New test run" onClick={() => openNewTestRun({ project: project.id })}><span className="fac-create-label">New test run</span></Button>}><TestRuns project={project} /></List>
+  return <List project={project} label="Test cases" opened={opened} action={<Button kind="primary" icon="plus" className="fac-create" aria-label="New test case" onClick={() => openNewTestCase({ project: project.id })}><span className="fac-create-label">New test case</span></Button>}><TestCases project={project} open={kind === 'testCase' ? record : null} /></List>
 }
 
 const List = ({ project, label, opened, action, children }: { project: Project; label: string; opened?: TestCase | undefined; action: ReactNode; children: ReactNode }) => (

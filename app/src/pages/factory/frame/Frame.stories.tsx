@@ -1,11 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { DesignSystemProvider, Frame, OverlayHost } from '../../../design-system/index.ts'
-import { getRoute, hrefTo, navigate, useRoute } from '../../../lib/router.ts'
-import { getState, reset, update, useStore } from '../../../lib/store.ts'
+import { getRoute } from '../../../lib/router.ts'
+import { getState, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { smallProject } from '../home/storyRecords.ts'
-import { Factory } from './Factory.tsx'
 
 const meta = { title: 'Pages/Factory frame', id: 'pages-factory-frame', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
@@ -86,34 +84,18 @@ export const OnAPhone: Story = {
   },
 }
 
-function Alone() {
-  const people = useStore(s => s.people)
-  const agent = useStore(s => s.agent)
-  const { path, query } = useRoute()
-  const [, , project = '', module = ''] = path.split('/')
-  return (
-    <DesignSystemProvider people={people} agent={agent} routeHref={hrefTo}>
-      <OverlayHost><Frame><Factory path={path} query={query} params={{ project, ...(module && { module }) }} /></Frame></OverlayHost>
-    </DesignSystemProvider>
-  )
-}
-
-const signIn = () => {
-  reset()
+const note = () => {
   smallProject()
-  navigate('/factory/invoices', { replace: true })
-  note()
+  update(s => ({ inbox: [{ id: 'build', issue: null, who: 'legan', kind: 'agent', line: 'Attempt 1 is ready for review', time: '2027-01-11T02:24:00.000Z', read: false, archived: false, snoozed: null, session: 'wo-wor-1' }, ...s.inbox] }))
 }
 
-const note = () => update(s => ({ inbox: [{ id: 'build', issue: null, who: 'legan', kind: 'agent', line: 'Attempt 1 is ready for review', time: '2027-01-11T02:24:00.000Z', read: false, archived: false, snoozed: null, session: 'wo-wor-1' }, ...s.inbox] }))
-
-export const WithoutTheRail: Story = {
-  render: () => <Alone />,
-  beforeEach: signIn,
-  name: 'Without the rail it has its own account menu and notifications',
+export const NotificationsAndAccount: Story = {
+  ...page('/factory/invoices', { setup: note }),
+  name: 'Notifications, account and help are in the sidebar',
   play: async ({ canvasElement }) => {
     const side = await sidebar(canvasElement)
     await expect(side.getByRole('button', { name: /^Account: / })).toBeVisible()
+    await expect(side.getByRole('button', { name: 'Help' })).toBeVisible()
     await userEvent.click(side.getByRole('button', { name: 'Notifications, 1 unread' }))
     await userEvent.click(await screen.findByRole('link', { name: /Attempt 1 is ready for review/ }))
     await waitFor(() => expect(getRoute().path).toBe('/work-order/WO-1'))
@@ -121,10 +103,51 @@ export const WithoutTheRail: Story = {
   },
 }
 
-export const WithTheRail: Story = {
+export const OneSidebar: Story = {
   ...page('/factory/invoices', { setup: smallProject }),
-  name: 'Beside the rail it shows no second account menu',
-  play: async ({ canvasElement }) => { await expect((await sidebar(canvasElement)).queryByRole('button', { name: /^Account: / })).toBeNull() },
+  name: 'There is one sidebar, and Task app leaves the Factory and its look',
+  play: async ({ canvasElement }) => {
+    const side = await sidebar(canvasElement)
+    await expect(canvasElement.querySelector('.rail'), 'no icon strip').toBeNull()
+    await expect(document.documentElement.dataset['look']).toBe('factory')
+    await userEvent.click(side.getByRole('link', { name: 'Task app' }))
+    await waitFor(() => expect(canvasElement.querySelector('.rail')).not.toBeNull())
+    await expect(document.documentElement.dataset['look'], 'the look stays behind').toBeUndefined()
+  },
+}
+
+export const Collapsed: Story = {
+  ...page('/factory/invoices/work-orders', { setup: smallProject }),
+  beforeEach: () => { localStorage.removeItem('legan.sidebar.factory.hidden') },
+  name: 'Collapsed, the page takes the whole window and focus is on the button that brings the sidebar back',
+  play: async ({ canvasElement }) => {
+    const side = await sidebar(canvasElement)
+    side.getByRole('link', { name: /^Work orders/ }).focus()
+    await userEvent.keyboard('{Control>}.{/Control}')
+    const toggle = await within(canvasElement).findByRole('button', { name: 'Expand navigation sidebar' })
+    await expect(toggle).toHaveFocus()
+    await waitFor(() => expect(canvasElement.querySelector('main.panel')!.getBoundingClientRect().left).toBeLessThanOrEqual(1))
+    await userEvent.click(toggle)
+    await expect(await within(canvasElement).findByRole('button', { name: 'Collapse navigation sidebar' })).toHaveFocus()
+    await waitFor(() => expect(canvasElement.querySelector('main.panel')!.getBoundingClientRect().left).toBeGreaterThan(199))
+  },
+}
+
+export const AgentBesideThePage: Story = {
+  ...page('/requirement/REQ-1', { setup: smallProject }),
+  name: 'The agent takes its room from the page, never from the sidebar, and closing it returns to its button',
+  play: async ({ canvasElement }) => {
+    await sidebar(canvasElement)
+    const edges = () => ['.side', 'main.panel'].map(one => Math.round(canvasElement.querySelector(one)!.getBoundingClientRect().right))
+    const [sideBefore, pageBefore] = edges()
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Agent' }))
+    const panel = await screen.findByRole('complementary', { name: 'Agent' })
+    await waitFor(() => expect(edges()).toEqual([sideBefore, pageBefore! - 320]))
+    await expect(Math.round(panel.getBoundingClientRect().left)).toBe(pageBefore! - 320)
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(within(canvasElement).getByRole('button', { name: 'Agent' })).toHaveFocus())
+    await expect(edges()).toEqual([sideBefore, pageBefore])
+  },
 }
 
 export const Start: Story = {
