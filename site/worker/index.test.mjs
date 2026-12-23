@@ -106,7 +106,7 @@ test('www.legan.app redirects to legan.app and keeps the path', async () => {
 
 const COOKIE = '__Host-legan_session=abc123'
 const API = 'https://api.example.test'
-const signedIn = (path, extra = {}) => new Request('https://legan.app' + path, { headers: { cookie: 'theme=dark; ' + COOKIE, ...extra } })
+const signedIn = (path, extra = {}, method = 'GET', host = 'https://legan.app') => new Request(host + path, { method, headers: { cookie: 'theme=dark; ' + COOKIE, ...extra } })
 
 function backendSays(answer) {
   globalThis.fetch = async (target, init) => {
@@ -136,7 +136,7 @@ test('a signed-in visitor at / or /login goes to their workspace, and the redire
   for (const path of ['/', '/login', '/login/']) {
     const res = await worker.fetch(signedIn(path, { 'cf-connecting-ip': '203.0.113.7' }), { ...env(API), EDGE_SECRET: 's3cret' })
     assert.equal(res.status, 302, path)
-    assert.equal(res.headers.get('location'), 'https://legan.app/acme')
+    assert.equal(res.headers.get('location'), 'https://legan.app/acme' + (path === '/' ? '' : '#'))
     assert.equal(res.headers.get('cache-control'), 'private, no-store')
     assert.equal(res.headers.get('vary'), 'cookie')
   }
@@ -151,10 +151,11 @@ test('a signed-in visitor at / or /login goes to their workspace, and the redire
 test('/login sends a signed-in visitor to a safe next address, and ignores one that leaves the site', async () => {
   backendSays(ACME)
   const cases = [
-    ['/login?next=%2Facme%2Fprojects%3Ftab%3Da', 'https://legan.app/acme/projects?tab=a'],
-    ['/login?next=%2F%2Fevil.example%2Fx', 'https://legan.app/acme'],
-    ['/login?next=https%3A%2F%2Fevil.example', 'https://legan.app/acme'],
-    ['/login?next=%2Flogin', 'https://legan.app/acme'],
+    ['/login?next=%2Facme%2Fprojects%3Ftab%3Da', 'https://legan.app/acme/projects?tab=a#'],
+    ['/login?next=%2Facme%2Finbox%23c', 'https://legan.app/acme/inbox#c'],
+    ['/login?next=%2F%2Fevil.example%2Fx', 'https://legan.app/acme#'],
+    ['/login?next=https%3A%2F%2Fevil.example', 'https://legan.app/acme#'],
+    ['/login?next=%2Flogin', 'https://legan.app/acme#'],
   ]
   for (const [path, location] of cases) {
     const res = await worker.fetch(signedIn(path), env(API))
@@ -470,4 +471,18 @@ test('/version.json serves the commit the build stamped and is never cached', as
   assets.missing.delete('/version.json')
   assert.equal(missing.status, 404)
   assert.equal(missing.headers.get('cache-control'), 'no-store')
+})
+
+test('a page answers only to being read, so a form on another website can not open one', async () => {
+  for (const host of ['https://legan.app', 'https://www.legan.app']) {
+    for (const path of ['/', '/login', '/login/', '/logout', '/acme/inbox', '/app/projects', '/pricing']) {
+      for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
+        const res = await worker.fetch(signedIn(path, {}, method, host), env(API))
+        assert.equal(res.status, 405, `${method} ${host}${path}`)
+        assert.equal(res.headers.get('allow'), 'GET, HEAD')
+        assert.equal(res.headers.get('location'), null)
+      }
+    }
+  }
+  assert.equal(upstream.length, 0)
 })

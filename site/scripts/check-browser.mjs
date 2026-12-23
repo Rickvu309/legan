@@ -57,6 +57,7 @@ const ASSETS = {
 }
 
 let backendOrigin = ''
+let move = {}
 const server = createServer(async (req, res) => {
   const path = new URL(req.url, 'http://x').pathname
   if (unreachable(path)) return req.socket.destroy()
@@ -65,13 +66,15 @@ const server = createServer(async (req, res) => {
   for await (const chunk of req) chunks.push(chunk)
   const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : Buffer.concat(chunks)
   const request = new Request(new URL(req.url, `http://${req.headers.host}`), { method: req.method, headers: req.headers, body })
-  const response = await worker.fetch(request, { ASSETS, BACKEND_ORIGIN: backendOrigin })
+  const response = await worker.fetch(request, { ASSETS, BACKEND_ORIGIN: backendOrigin, ...move })
   res.writeHead(response.status, Object.fromEntries(response.headers))
   if (response.body) Readable.fromWeb(response.body).pipe(res)
   else res.end()
 })
 await new Promise(ok => server.listen(0, '127.0.0.1', ok))
 const origin = `http://localhost:${server.address().port}`
+const oldOrigin = `http://legan.localhost:${server.address().port}`
+const taskOrigin = `http://task.legan.localhost:${server.address().port}`
 
 const backend = await startBackend()
 
@@ -82,7 +85,7 @@ const cdp = await launch()
 try {
   const checks = [...WIDTHS.map(width => [`landing-${width}`, () => checkLanding(width)]),
     ...WIDTHS.map(width => [`landing-late-font-${width}`, () => checkLateFont(width)]),
-    ['reduced-motion', checkReducedMotion], ['sign-in', checkSignIn], ['api', checkApi], ['deploy-skew', checkDeploySkew]]
+    ['reduced-motion', checkReducedMotion], ['sign-in', checkSignIn], ['api', checkApi], ['deploy-skew', checkDeploySkew], ['move', checkMove]]
   for (const [name, check] of checks) {
     const before = failures.length
     try {
@@ -292,7 +295,7 @@ async function startBackend() {
       res.setHeader('set-cookie', `__Host-legan_session=${id}; Path=/; Secure; HttpOnly; SameSite=Lax`)
       json(res, 200, answer(account))
     }
-    if (req.method === 'POST' && req.headers.origin !== origin) return refuse(res, 403, 'origin_refused')
+    if (req.method === 'POST' && req.headers.origin !== req.headers['x-legan-origin']) return refuse(res, 403, 'origin_refused')
     if (req.url === '/api/auth/start') {
       sent.push(body.email)
       if (body.email === 'limited@example.com') return refuse(res, 429, 'auth_rate_limited', { 'retry-after': '42' })
@@ -696,6 +699,90 @@ async function checkDeploySkew() {
     cdp.takeErrors()
     await cdp.send('Network.setCacheDisabled', { cacheDisabled: false })
   }
+}
+
+async function visit(address) {
+  await cdp.open(address, { width: 1440, height: 900 })
+}
+
+async function endsAt(where, address, ready = 'true') {
+  const now = 'location.origin + location.pathname + location.search + location.hash'
+  if (!await until(where, `${now} === ${JSON.stringify(address)} && ${ready}`)) fail(where, `ended at ${await cdp.evaluate(now)} instead of ${address}`)
+}
+
+async function signInAt(where, address, email, slug) {
+  await visit(address + '/login')
+  await signInWithCode(where, email)
+  await until(where, `${visible('workspace')} || ${appAt(slug)}`)
+  if (await cdp.evaluate(visible('workspace'))) {
+    await cdp.evaluate(typeInto('workspace-name', slug))
+    await cdp.evaluate(submit('workspace-name'))
+  }
+  await until(where, appAt(slug), 10000)
+}
+
+async function checkMove() {
+  backendOrigin = backend.origin
+  move = { TASK_ORIGIN: taskOrigin }
+  const slug = 'move-studio'
+  const email = 'move@example.com'
+  const page = `/${slug}/inbox?a=b#c`
+  const ended = () => backend.signOuts.length
+  const leave = expression => cdp.evaluate(`(${expression}, true)`)
+  try {
+    await signInAt('signing in at the old address', oldOrigin, email, slug)
+    move.TASK_MOVE = 'on'
+
+    let where = 'an old page address'
+    await visit(oldOrigin + page)
+    await endsAt(where, `${taskOrigin}/login?next=${encodeURIComponent(page)}`)
+    await signInAt('signing in at the new address', taskOrigin, email, slug)
+
+    where = 'another website'
+    let before = ended()
+    await visit(`${origin}/`)
+    await leave(`location.href = ${JSON.stringify(taskOrigin + '/logout')}`)
+    await until(where, `location.origin === ${JSON.stringify(taskOrigin)} && ${appAt(slug)}`)
+    await visit(`${origin}/`)
+    await leave(`(() => {
+      const form = document.createElement('form')
+      form.method = 'post'
+      form.action = ${JSON.stringify(taskOrigin + '/login#token=good-token')}
+      document.body.append(form)
+      form.submit()
+    })()`)
+    await until(where, `location.origin === ${JSON.stringify(taskOrigin)} && document.body.innerText === 'Method not allowed'`)
+
+    where = 'a picture in the app that names /logout'
+    await visit(`${taskOrigin}/`)
+    await until(where, appAt(slug))
+    await cdp.evaluate(`new Promise(ok => { const image = new Image(); image.onerror = () => ok(true); image.src = '/logout' })`)
+    if (ended() !== before) fail(where, `ended ${ended() - before} sessions`)
+
+    for (const [state, start, end] of [['on', taskOrigin, taskOrigin], ['back', oldOrigin, oldOrigin]]) {
+      where = `logging out with the move ${state}`
+      if (state === 'back') {
+        move.TASK_MOVE = 'back'
+        await signInAt(where, oldOrigin, email, slug)
+        await signInAt(where, taskOrigin, email, slug)
+      }
+      await visit(`${start}/${slug}`)
+      await until(where, appAt(slug))
+      before = ended()
+      await leave(`location.href = '/logout'`)
+      await endsAt(where, `${end}/login`, visible('email'))
+      if (ended() !== before + 2) fail(where, `ended ${ended() - before} sessions instead of both`)
+    }
+
+    where = 'a sign-in link sent before the move'
+    move.TASK_MOVE = 'on'
+    await visit(`${origin}/`)
+    await visit(`${oldOrigin}/login#token=good-token`)
+    await until(where, `location.origin === ${JSON.stringify(taskOrigin)} && ${visible('workspace')}`)
+  } finally {
+    move = {}
+  }
+  for (const error of pageErrors()) fail('the move', error)
 }
 
 async function checkApi() {

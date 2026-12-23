@@ -1,7 +1,8 @@
 import rules from '../../server/src/modules/identity/address.json' with { type: 'json' }
 import { safeNext, slugShaped } from '../../app/src/lib/address.ts'
+import { addressOf, isTaskFile, samePageAt } from './addresses.js'
 import { handleEmail } from './email.js'
-import { APP_HEADERS, LOGIN_HEADERS } from './headers.js'
+import { APP_HEADERS, LOGIN_HEADERS, appHeadersFraming, keptHeaders } from './headers.js'
 
 const CANONICAL_HOST = 'legan.app'
 const SESSION_COOKIE = '__Host-legan_session'
@@ -17,37 +18,52 @@ const RUNNER = '/runner'
 const RUNNER_FILE = /^\/runner\/\d+\.\d+\.\d+\/[\w-]+\.(mjs|json)$/
 const DOWNLOAD_TYPES = { sh: 'text/plain; charset=utf-8', ps1: 'text/plain; charset=utf-8', mjs: 'text/javascript; charset=utf-8', json: 'application/json; charset=utf-8' }
 
+const SERVES = {
+  site: { home: landing, login, logout, kept, app: oldAppAddress, workspace: shell, file: siteFile },
+  moved: { home: movedHome, login: move, logout, kept, app: move, workspace: move, file: siteFile },
+  task: { home: taskHome, login, logout, kept, app: oldAppAddress, workspace: shell, file: taskFile },
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url)
+
+    const fixed = neverRedirected(request, env, url)
+    if (fixed) return fixed
+
+    if (request.method !== 'GET' && request.method !== 'HEAD') return readOnly()
 
     if (url.hostname === 'www.' + CANONICAL_HOST) {
       url.hostname = CANONICAL_HOST
       return Response.redirect(url.toString(), 301)
     }
 
-    if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return proxy(request, env, url)
-
-    if (url.pathname.startsWith(APP_ASSETS)) return appAsset(env, url)
-
-    if (url.pathname === VERSION) return version(env, url)
-
-    if (INSTALL_SCRIPTS.has(url.pathname) || url.pathname === RUNNER || url.pathname.startsWith(RUNNER + '/')) return download(request, env, url)
-
-    if (url.pathname === '/') return landing(request, env, url)
-
-    if (url.pathname === '/login' || url.pathname === '/login/') return login(request, env, url)
-
-    if (url.pathname === '/app' || url.pathname.startsWith('/app/')) return oldAppAddress(request, env, url)
-
-    if (isWorkspace(url.pathname.split('/')[1])) return shell(env, url)
-
-    return env.ASSETS.fetch(request)
+    const at = addressOf(url, env)
+    const kind = pageKind(url.pathname)
+    const page = await SERVES[at.serves][kind](request, env, url, at, kind)
+    return at.serves === 'task' ? withHeaders(page, { 'x-robots-tag': 'noindex' }) : page
   },
 
   async email(message, env) {
     await handleEmail(message, env)
   },
+}
+
+function neverRedirected(request, env, url) {
+  if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return proxy(request, env, url)
+  if (url.pathname.startsWith(APP_ASSETS)) return appAsset(env, url)
+  if (url.pathname === VERSION) return version(env, url)
+  if (INSTALL_SCRIPTS.has(url.pathname) || url.pathname === RUNNER || url.pathname.startsWith(RUNNER + '/')) return download(request, env, url)
+  return null
+}
+
+function pageKind(path) {
+  if (path === '/') return 'home'
+  if (path === '/login' || path === '/login/') return 'login'
+  if (path === '/logout') return 'logout'
+  if (path === '/kept') return 'kept'
+  if (path === '/app' || path.startsWith('/app/')) return 'app'
+  return isWorkspace(path.split('/')[1]) ? 'workspace' : 'file'
 }
 
 const isWorkspace = segment => slugShaped(segment) && !RESERVED.has(segment)
@@ -56,16 +72,24 @@ function hasSession(request) {
   return (request.headers.get('cookie') || '').split(';').some(part => part.trim().startsWith(SESSION_COOKIE + '='))
 }
 
-async function lookup(request, env, url) {
-  if (!hasSession(request)) return null
-  const origin = (env.BACKEND_ORIGIN || '').trim()
-  if (!origin) return null
-  const headers = new Headers({ accept: 'application/json', cookie: request.headers.get('cookie') })
+function backendHeaders(from, request, env, url) {
+  const headers = new Headers(from)
+  headers.delete('x-legan-edge')
+  headers.delete('x-legan-client-ip')
   if (env.EDGE_SECRET) headers.set('x-legan-edge', env.EDGE_SECRET)
   const clientIp = request.headers.get('cf-connecting-ip')
   if (clientIp) headers.set('x-legan-client-ip', clientIp)
   headers.set('x-forwarded-host', url.host)
   headers.set('x-forwarded-proto', url.protocol.replace(':', ''))
+  headers.set('x-legan-origin', url.origin)
+  return headers
+}
+
+async function lookup(request, env, url) {
+  if (!hasSession(request)) return null
+  const origin = (env.BACKEND_ORIGIN || '').trim()
+  if (!origin) return null
+  const headers = backendHeaders({ accept: 'application/json', cookie: request.headers.get('cookie') }, request, env, url)
   try {
     const res = await fetch(new URL('/api/auth/session', origin), { headers, redirect: 'manual', signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS) })
     if (res.status !== 200) return null
@@ -82,6 +106,62 @@ function redirect(url, path) {
   return new Response(null, { status: 302, headers: { location: new URL(path, url).toString(), ...PRIVATE_REDIRECT } })
 }
 
+function move(request, env, url, at, kind) {
+  console.log(JSON.stringify({ event: 'address.moved', page: kind }))
+  return new Response(null, { status: 302, headers: { location: samePageAt(at.other, url), ...PRIVATE_REDIRECT } })
+}
+
+function movedHome(request, env, url, at, kind) {
+  return hasSession(request) ? move(request, env, url, at, kind) : landing(request, env, url)
+}
+
+async function taskHome(request, env, url) {
+  const session = await lookup(request, env, url)
+  return redirect(url, session?.workspace ? '/' + session.workspace.slug : '/login')
+}
+
+function siteFile(request, env) {
+  return env.ASSETS.fetch(request)
+}
+
+async function taskFile(request, env, url) {
+  if (isTaskFile(url.pathname)) return siteFile(request, env)
+  return withHeaders(await env.ASSETS.fetch(new URL('/404', url)), {}, 404)
+}
+
+function askedByOurPage(request, own, other) {
+  const referer = request.headers.get('referer')
+  const site = request.headers.get('sec-fetch-site')
+  const dest = request.headers.get('sec-fetch-dest')
+  return URL.canParse(referer) && [own, other].includes(new URL(referer).origin)
+    && [null, 'same-origin', 'same-site'].includes(site) && [null, 'document'].includes(dest)
+}
+
+async function logout(request, env, url, at) {
+  if (request.method === 'HEAD' || !askedByOurPage(request, url.origin, at.other)) return redirect(at.end, '/login#')
+  if (hasSession(request)) await endSession(request, env, url)
+  const answer = at.linked && !url.searchParams.has('last') ? redirect(at.other, '/logout?last') : redirect(at.end, '/login#')
+  answer.headers.set('set-cookie', `${SESSION_COOKIE}=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax`)
+  return answer
+}
+
+async function endSession(request, env, url) {
+  let status = 0
+  try {
+    const target = new URL('/api/auth/sign-out', (env.BACKEND_ORIGIN || '').trim())
+    const headers = backendHeaders({ 'content-type': 'application/json', origin: url.origin, cookie: request.headers.get('cookie') }, request, env, url)
+    const res = await fetch(target, { method: 'POST', headers, body: '{}', redirect: 'manual', signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS) })
+    if (res.ok) return
+    status = res.status
+  } catch {}
+  console.warn(JSON.stringify({ event: 'logout.session_not_ended', status }))
+}
+
+async function kept(request, env, url, at) {
+  const page = at.linked ? await env.ASSETS.fetch(new URL(APP_ASSETS + 'kept', url)) : null
+  return page?.ok ? withHeaders(page, keptHeaders(at.other)) : notFound()
+}
+
 async function landing(request, env, url) {
   if (!hasSession(request)) return withHeaders(await env.ASSETS.fetch(new URL('/', url)), PUBLIC_LANDING)
   const session = await lookup(request, env, url)
@@ -92,24 +172,27 @@ async function landing(request, env, url) {
 
 async function login(request, env, url) {
   const session = await lookup(request, env, url)
-  if (session?.workspace) return redirect(url, safeNext(url.searchParams.get('next'), url.origin) ?? '/' + session.workspace.slug)
+  if (session?.workspace) {
+    const next = safeNext(url.searchParams.get('next'), url.origin) ?? '/' + session.workspace.slug
+    return redirect(url, next.includes('#') ? next : next + '#')
+  }
   const page = await env.ASSETS.fetch(new URL(APP_ASSETS + 'login', url))
   if (!page.ok) return withHeaders(page, { 'cache-control': 'no-store' })
   return withPreloads(page, { ...LOGIN_HEADERS, vary: 'cookie', 'cache-control': 'private, no-store' })
 }
 
-async function oldAppAddress(request, env, url) {
+async function oldAppAddress(request, env, url, at) {
   if (/\/[^/]+\.[a-z0-9]+$/i.test(url.pathname)) return notFound()
   const session = await lookup(request, env, url)
   if (session?.workspace) return redirect(url, '/' + session.workspace.slug + url.pathname.slice('/app'.length).replace(/^\/$/, '') + url.search)
   if (session) return redirect(url, '/login')
-  return shell(env, url)
+  return shell(request, env, url, at)
 }
 
-function withHeaders(response, extra) {
+function withHeaders(response, extra, status = response.status) {
   const headers = new Headers(response.headers)
   for (const [name, value] of Object.entries(extra)) headers.set(name, value)
-  return new Response(response.body, { status: response.status, headers })
+  return new Response(response.body, { status, headers })
 }
 
 const preloadCache = new Map()
@@ -182,26 +265,29 @@ function preparePage(html) {
   return page
 }
 
-async function withPreloads(response, extra, path = '/') {
+async function withPreloads(response, extra, path = '/', tag = '') {
   const page = preparePage(await response.text())
   const link = [page.link, routeLinks(page, path)].filter(Boolean).join(', ')
   const headers = new Headers(response.headers)
   headers.delete('content-length')
   for (const [name, value] of Object.entries(extra)) headers.set(name, value)
   if (link) headers.set('link', link)
-  return new Response(page.body, { status: response.status, headers })
+  return new Response(tag ? page.body.replace('</head>', tag + '</head>') : page.body, { status: response.status, headers })
 }
 
-async function shell(env, url) {
+async function shell(request, env, url, at) {
   const page = await env.ASSETS.fetch(new URL(APP_ASSETS, url))
   if (!page.ok) return withHeaders(page, { 'cache-control': 'no-store' })
   const [, first, ...rest] = url.pathname.split('/')
   const path = isWorkspace(first) ? '/' + rest.join('/') : '/'
-  return withPreloads(page, { ...APP_HEADERS, 'cache-control': 'no-store' }, path)
+  const headers = { ...(at.textAt ? appHeadersFraming(at.textAt) : APP_HEADERS), 'cache-control': 'no-store' }
+  return withPreloads(page, headers, path, at.textAt ? `<meta name="legan-other-address" content="${at.textAt}">\n` : '')
 }
 
 const notFound = () =>
   new Response('Not found', { status: 404, headers: { ...APP_HEADERS, 'cache-control': 'no-store', 'content-type': 'text/plain; charset=utf-8' } })
+
+const readOnly = () => new Response('Method not allowed', { status: 405, headers: { ...APP_HEADERS, allow: 'GET, HEAD', 'cache-control': 'no-store', 'content-type': 'text/plain; charset=utf-8' } })
 
 async function appAsset(env, url) {
   const name = url.pathname.slice(APP_ASSETS.length)
@@ -242,14 +328,7 @@ async function proxy(request, env, url) {
   }
 
   const target = new URL(url.pathname + url.search, origin)
-  const headers = new Headers(request.headers)
-  headers.delete('x-legan-edge')
-  headers.delete('x-legan-client-ip')
-  if (env.EDGE_SECRET) headers.set('x-legan-edge', env.EDGE_SECRET)
-  const clientIp = request.headers.get('cf-connecting-ip')
-  if (clientIp) headers.set('x-legan-client-ip', clientIp)
-  headers.set('x-forwarded-host', url.host)
-  headers.set('x-forwarded-proto', url.protocol.replace(':', ''))
+  const headers = backendHeaders(request.headers, request, env, url)
   const hasBody = request.method !== 'GET' && request.method !== 'HEAD'
 
   return fetch(target, {
