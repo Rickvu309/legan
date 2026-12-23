@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import type { Step, StepProps } from './live.ts'
-import { expect, userEvent, waitFor, within } from 'storybook/test'
+import type { SignInEnv, Step, StepProps } from './live.ts'
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
 import { AuthFlow } from './AuthFlow.tsx'
 import { Auth, resetAuth } from './Auth.tsx'
+import { Login } from './Login.tsx'
 import { COPY, UNREACHABLE, startMessage, verifyMessage } from './copy.ts'
 import { reset, update } from '../lib/store.ts'
 import { navigate } from '../lib/router.ts'
@@ -148,5 +149,56 @@ export const LogInDemoNewAccount: Story = {
     await waitFor(() => expect(address).toHaveValue('kestrel-co-2'))
     await expect(c.getByText('task.legan.app/kestrel-co is taken.')).toBeVisible()
     await expect(address).toHaveFocus()
+  },
+}
+
+function otherTab() {
+  const session = fn<SignInEnv['auth']['session']>()
+  const leave = fn<SignInEnv['leave']>()
+  const refuse = async () => ({ ok: false as const, status: 401, code: 'unauthenticated' })
+  const env: SignInEnv = {
+    auth: { session, start: refuse, verify: refuse, workspace: refuse },
+    location: () => ({ pathname: '/login', search: '?here&next=%2Fkestrel-co%2Finbox', hash: '', origin: location.origin }),
+    replaceAddress: noop,
+    leave,
+    now: () => Date.now(),
+  }
+  const signedOut = () => session.mockReset().mockImplementation(refuse)
+  const signedIn = () => session.mockResolvedValue({ ok: true, status: 200, data: { account: { email: 'linh@tranadvisory.example' }, workspace: { slug: 'kestrel-co' } } })
+  return { env, session, leave, signedOut, signedIn }
+}
+
+const soon = otherTab()
+export const LogInOtherTabSoon: Story = {
+  name: 'Signed in by another tab a moment later',
+  beforeEach: () => {
+    soon.signedOut()
+    soon.leave.mockClear()
+  },
+  render: () => <Login env={soon.env} />,
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('textbox', { name: 'Email address' })
+    await waitFor(() => expect(soon.session).toHaveBeenCalledTimes(1))
+    await expect(soon.leave).not.toHaveBeenCalled()
+    soon.signedIn()
+    await waitFor(() => expect(soon.leave).toHaveBeenCalledWith('/kestrel-co/inbox'), { timeout: 5000 })
+  },
+}
+
+const later = otherTab()
+export const LogInOtherTabLater: Story = {
+  name: 'Signed in by another tab while this one was hidden',
+  beforeEach: () => {
+    later.signedOut()
+    later.leave.mockClear()
+  },
+  render: () => <Login env={later.env} />,
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('textbox', { name: 'Email address' })
+    await waitFor(() => expect(later.session).toHaveBeenCalledTimes(2), { timeout: 5000 })
+    await expect(later.leave).not.toHaveBeenCalled()
+    later.signedIn()
+    document.dispatchEvent(new Event('visibilitychange'))
+    await waitFor(() => expect(later.leave).toHaveBeenCalledWith('/kestrel-co/inbox'))
   },
 }

@@ -60,12 +60,9 @@ drawn
 click button Comments
 fill textbox Comment on the document = Ask the owner how many cups are enough
 unsent factory has Ask the owner how many cups are enough
-note Task app in the Factory leads to the task app's address, and an old link to a work item does too
+note Task app in the Factory leads to the task app's address, already signed in through legan.app, and an old link to a work item does too
 click button ~back to the main menu
 click link Task app
-url {new}/login
-mail-later
-sign-in-here
 url {new}/
 url /workspace
 drawn

@@ -49,12 +49,18 @@ function lastMail(platform: TestPlatform, to: string) {
   const message = platform.mail.sent.findLast(sent => sent.to === to)
   assert.ok(message, `a mail went to ${to}`)
   const code = message.text.match(/^(\d{6})$/m)?.[1]
-  const token = message.text.match(/\/login#token=([A-Za-z0-9_-]+)/)?.[1]
+  const token = message.text.match(/\/login\?mail#token=([A-Za-z0-9_-]+)/)?.[1]
   assert.ok(code && token)
   return { message, code, token }
 }
 
 const cookieOf = (response: Response) => (response.headers.get('set-cookie') ?? '').split(';')[0] ?? ''
+
+function assertCleared(response: Response) {
+  const [mark, session] = response.headers.getSetCookie()
+  assert.match(mark ?? '', /^__Host-legan_signed_out=\d+; Max-Age=34560000; Path=\/; HttpOnly; Secure; SameSite=Lax$/)
+  assert.match(session ?? '', /^__Host-legan_session=;.*Max-Age=0/)
+}
 
 async function errorCode(response: Response) {
   return ((await response.json()) as { error: { code: string } }).error.code
@@ -69,7 +75,7 @@ test('a code signs in, creates the account once, and sets a host-only session co
   assert.equal(platform.mail.sent.length, 1)
   const { message, code, token } = lastMail(platform, 'ada@example.com')
   assert.ok(!message.subject.includes(code))
-  assert.match(message.text, new RegExp(`^${TEST_SITE_ORIGIN}/login#token=${token}$`, 'm'))
+  assert.match(message.text, new RegExp(`^${TEST_SITE_ORIGIN}/login\\?mail#token=${token}$`, 'm'))
   assert.ok(message.html?.includes(code))
 
   const verified = await post(app, '/api/auth/verify', { email: 'ada@example.com', code })
@@ -230,7 +236,7 @@ test('sign-out ends the session at once and clears the cookie', async t => {
   assert.equal((await app.request('/api/auth/session', { headers })).status, 200)
   const out = await app.request('/api/auth/sign-out', { method: 'POST', headers })
   assert.equal(out.status, 204)
-  assert.match(out.headers.get('set-cookie') ?? '', /^__Host-legan_session=;.*Max-Age=0/)
+  assertCleared(out)
   const after = await app.request('/api/auth/session', { headers })
   assert.equal(after.status, 401)
   assert.equal(await errorCode(after), 'unauthenticated')
@@ -252,7 +258,7 @@ test('a sign-out from a page of another person is refused, and the session goes 
   assert.equal(await open(), 401)
   const late = await out({ ...b.headers, 'x-legan-account': a.accountId })
   assert.equal(late.status, 204)
-  assert.match(late.headers.get('set-cookie') ?? '', /^__Host-legan_session=;.*Max-Age=0/)
+  assertCleared(late)
 })
 
 test('the sign-in link opens the address that asked for it, and never one that is not ours', async t => {
@@ -263,7 +269,7 @@ test('the sign-in link opens the address that asked for it, and never one that i
     const { message } = lastMail(platform, email)
     const [link] = message.text.match(/https?:\/\/\S+/) ?? []
     assert.ok(link && message.html?.includes(`href="${link}"`))
-    return link.split('/login#token=')[0]
+    return link.split('/login?mail#token=')[0]
   }
   assert.equal(await linkFor('a@example.com', { origin: TEST_SITE_ORIGIN }), TEST_SITE_ORIGIN)
   assert.equal(await linkFor('b@example.com', { origin: TEST_TASK_ORIGIN }), TEST_TASK_ORIGIN)
@@ -278,7 +284,7 @@ test('behind the edge, the sign-in link opens the address the Worker names, and 
   t.after(() => platform.close())
   const linkFor = async (email: string, headers: Record<string, string>) => {
     assert.equal((await start(app, email, { 'x-legan-edge': edgeSecret, 'x-forwarded-host': 'legan-api.up.railway.app', ...headers })).status, 204)
-    return lastMail(platform, email).message.text.match(/(https?:\/\/\S+)\/login#token=/)?.[1]
+    return lastMail(platform, email).message.text.match(/(https?:\/\/\S+)\/login\?mail#token=/)?.[1]
   }
   for (const [i, origin] of [TEST_SITE_ORIGIN, TEST_TASK_ORIGIN].entries()) {
     assert.equal(await linkFor(`named-${i}@example.com`, { origin, 'x-legan-origin': origin }), origin)
@@ -303,7 +309,7 @@ test('behind the edge, the Worker can sign a person out at either address, and a
     assert.equal(await open(), 200)
     const out = await app.request('/api/auth/sign-out', { method: 'POST', headers: { ...from(origin), cookie } })
     assert.equal(out.status, 204)
-    assert.match(out.headers.get('set-cookie') ?? '', /^__Host-legan_session=;.*Max-Age=0/)
+    assertCleared(out)
     assert.equal(await open(), 401)
     assert.equal((await app.request('/api/auth/sign-out', { method: 'POST', headers: { ...from(origin), cookie } })).status, 204)
   }

@@ -7,6 +7,9 @@ import { APP_HEADERS, LOGIN_HEADERS, appHeadersFraming, keptHeaders } from './he
 
 const CANONICAL_HOST = 'legan.app'
 const SESSION_COOKIE = '__Host-legan_session'
+const HANDOVER_COOKIE = '__Host-legan_handover'
+const SIGNED_OUT_COOKIE = '__Host-legan_signed_out'
+const HANDOVER = '/api/auth/handover/'
 const LOOKUP_TIMEOUT_MS = 1500
 const APP_ASSETS = '/assets/app/'
 const RESERVED = new Set(rules.reserved)
@@ -54,6 +57,7 @@ export default {
 }
 
 function neverRedirected(request, env, url) {
+  if (url.pathname.startsWith(HANDOVER)) return handover(request, env, url)
   if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return proxy(request, env, url)
   if (url.pathname.startsWith(APP_ASSETS)) return appAsset(env, url)
   if (url.pathname === VERSION) return version(env, url)
@@ -72,8 +76,14 @@ function pageKind(path) {
 
 const isWorkspace = segment => slugShaped(segment) && !RESERVED.has(segment)
 
-function hasSession(request) {
-  return (request.headers.get('cookie') || '').split(';').some(part => part.trim().startsWith(SESSION_COOKIE + '='))
+const hasCookie = (request, name) => (request.headers.get('cookie') || '').split(';').some(part => part.trim().startsWith(name + '='))
+
+const hasSession = request => hasCookie(request, SESSION_COOKIE)
+
+const handoverPossible = at => Boolean(at.hub)
+
+function canAskOther(request, url, at) {
+  return handoverPossible(at) && request.method === 'GET' && !url.searchParams.has('mail') && !url.searchParams.has('here') && !hasCookie(request, HANDOVER_COOKIE)
 }
 
 function backendHeaders(from, request, env, url) {
@@ -86,6 +96,7 @@ function backendHeaders(from, request, env, url) {
   headers.set('x-forwarded-host', url.host)
   headers.set('x-forwarded-proto', url.protocol.replace(':', ''))
   headers.set('x-legan-origin', url.origin)
+  headers.set('x-legan-sign-in', handoverPossible(addressOf(url, env)) ? 'site' : 'anywhere')
   return headers
 }
 
@@ -155,10 +166,11 @@ function askedByOurPage(request, ours) {
 
 async function logout(request, env, url, at) {
   const [ours, next] = at.hub ? [[url.origin, ...at.others], at.hub] : [[url.origin, at.other], at.other]
-  if (request.method === 'HEAD' || !askedByOurPage(request, ours)) return redirect(at.end, '/login#')
-  if (hasSession(request)) await endSession(request, env, url)
-  const answer = at.linked && next !== url.origin && !url.searchParams.has('last') ? redirect(next, '/logout?last') : redirect(at.end, '/login#')
-  answer.headers.set('set-cookie', `${SESSION_COOKIE}=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax`)
+  if (request.method === 'HEAD' || !askedByOurPage(request, ours)) return redirect(at.end, '/login?here#')
+  const signedOut = (await endSession(request, env, url)) ?? `${SIGNED_OUT_COOKIE}=${Date.now()}; Max-Age=34560000; Path=/; HttpOnly; Secure; SameSite=Lax`
+  const answer = at.linked && next !== url.origin && !url.searchParams.has('last') ? redirect(next, '/logout?last') : redirect(at.end, '/login?here#')
+  answer.headers.append('set-cookie', signedOut)
+  answer.headers.append('set-cookie', `${SESSION_COOKIE}=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax`)
   return answer
 }
 
@@ -166,12 +178,13 @@ async function endSession(request, env, url) {
   let status = 0
   try {
     const target = new URL('/api/auth/sign-out', (env.BACKEND_ORIGIN || '').trim())
-    const headers = backendHeaders({ 'content-type': 'application/json', origin: url.origin, cookie: request.headers.get('cookie') }, request, env, url)
+    const headers = backendHeaders({ 'content-type': 'application/json', origin: url.origin, cookie: request.headers.get('cookie') ?? '' }, request, env, url)
     const res = await fetch(target, { method: 'POST', headers, body: '{}', redirect: 'manual', signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS) })
-    if (res.ok) return
+    if (res.ok) return res.headers.getSetCookie().find(line => line.startsWith(SIGNED_OUT_COOKIE + '=')) ?? null
     status = res.status
   } catch {}
-  console.warn(JSON.stringify({ event: 'logout.session_not_ended', status }))
+  if (hasSession(request)) console.warn(JSON.stringify({ event: 'logout.session_not_ended', status }))
+  return null
 }
 
 async function kept(request, env, url, at) {
@@ -196,6 +209,7 @@ async function login(request, env, url, at, kind) {
     const next = asked ? outOfApp(asked, session.workspace.slug) : homeOf(at, session.workspace.slug)
     return redirect(url, next.includes('#') ? next : next + '#')
   }
+  if (!session && canAskOther(request, url, at)) return redirect(url, HANDOVER + 'begin' + (asked ? '?next=' + encodeURIComponent(asked) : ''))
   const page = await env.ASSETS.fetch(new URL(APP_ASSETS + 'login', url))
   if (!page.ok) return withHeaders(page, { 'cache-control': 'no-store' })
   return withPreloads(page, { ...LOGIN_HEADERS, vary: 'cookie', 'cache-control': 'private, no-store' })
@@ -348,7 +362,14 @@ async function download(request, env, url) {
   })
 }
 
-async function proxy(request, env, url) {
+async function handover(request, env, url) {
+  const answer = handoverPossible(addressOf(url, env)) ? await proxy(request, env, url, AbortSignal.timeout(LOOKUP_TIMEOUT_MS)).catch(() => null) : null
+  if (answer && answer.status < 400) return answer
+  const next = safeNext(url.searchParams.get('next'), url.origin)
+  return redirect(url, '/login?here' + (next ? '&next=' + encodeURIComponent(next) : ''))
+}
+
+async function proxy(request, env, url, signal) {
   const origin = (env.BACKEND_ORIGIN || '').trim()
   if (!origin) {
     return Response.json(
@@ -367,5 +388,6 @@ async function proxy(request, env, url) {
     body: hasBody ? request.body : null,
     redirect: 'manual',
     duplex: 'half',
+    signal,
   })
 }

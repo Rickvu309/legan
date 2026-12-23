@@ -1,0 +1,37 @@
+sign-in
+feature factory on
+note The sign-in from the old address opens the task app at the new one by itself
+move split
+address new
+go /issues
+url {new}/
+drawn
+find button ~Workspace menu
+note Logging out there ends both, and the sign-in page asks for an email
+click button ~Workspace menu
+click menuitem ~Log out
+url {old}/login
+find textbox Email address
+signed-out new
+signed-out old
+note And the other way: a sign-in at the new address signs in the old one by itself
+address new
+open /login?here
+mail-later
+sign-in-here
+url {new}/
+drawn
+address old
+open /login
+url {old}/
+find link ~Task
+shot signed-in-at-both
+address new
+go /issues
+drawn
+click button ~Workspace menu
+click menuitem ~Log out
+url {old}/login
+find textbox Email address
+signed-out old
+signed-out new

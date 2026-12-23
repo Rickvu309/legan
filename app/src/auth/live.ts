@@ -97,6 +97,7 @@ type Changes = Partial<SignIn>
 
 const SLUG_REFUSALS = ['slug_taken', 'slug_reserved', 'slug_invalid']
 const RESEND_WAIT = 60
+const SECOND_LOOK_MS = 2000
 
 const browser: SignInEnv = {
   auth: createAuthApi(),
@@ -168,11 +169,22 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     const where = env.location()
     const token = new URLSearchParams(where.hash.slice(1)).get('token')
     if (where.hash) env.replaceAddress(where.pathname + where.search)
+    const waiting = () => live && current.current.step === 'email' && !current.current.emailBusy
+    const look = async (): Promise<void> => {
+      if (!waiting()) return
+      const session = await env.auth.session()
+      if (waiting() && session.ok) enter(session.data as SessionData)
+    }
+    const shown = () => { if (document.visibilityState === 'visible') look() }
     if (token) verifyLink(token, () => live)
-    else env.auth.session().then(session => {
-      if (live && session.ok && current.current.step === 'email' && !current.current.emailBusy) enter(session.data as SessionData)
-    })
-    return () => { live = false }
+    else look()
+    const second = setTimeout(look, SECOND_LOOK_MS)
+    document.addEventListener('visibilitychange', shown)
+    return () => {
+      live = false
+      clearTimeout(second)
+      document.removeEventListener('visibilitychange', shown)
+    }
   }, [])
 
   const submitEmail = async (): Promise<void> => {

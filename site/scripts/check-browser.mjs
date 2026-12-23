@@ -331,7 +331,7 @@ async function startBackend() {
       return
     }
     if (req.url === '/api/auth/sign-out') {
-      signOuts.push(session)
+      if (session) signOuts.push(session)
       sessions.delete(session)
       return json(res, 204, null, { 'set-cookie': '__Host-legan_session=; Path=/; Secure; Max-Age=0' })
     }
@@ -770,7 +770,7 @@ async function checkMove() {
       await until(where, appAt(slug))
       before = ended()
       await leave(`location.href = '/logout'`)
-      await endsAt(where, `${end}/login`, visible('email'))
+      await endsAt(where, `${end}/login?here`, visible('email'))
       if (ended() !== before + 2) fail(where, `ended ${ended() - before} sessions instead of both`)
     }
 
@@ -789,7 +789,7 @@ async function checkMove() {
     await visit(`${taskOrigin}/${slug}`)
     await until(where, appAt(slug))
     await leave(`location.href = '/logout'`)
-    await endsAt(where, `${taskOrigin}/login`, visible('email'))
+    await endsAt(where, `${taskOrigin}/login?here`, visible('email'))
 
     where = 'a sign-in link sent before the move'
     move.TASK_MOVE = 'on'
