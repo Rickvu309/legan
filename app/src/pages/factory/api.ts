@@ -7,6 +7,7 @@ import { createCalls } from './calls.ts'
 import { freeze, missing, refusal } from './demoStore.ts'
 import type { DraftCollection } from './kit/kinds.ts'
 import { markOf } from './kit/spec.ts'
+import { fixTestResult } from './tests/standIn.ts'
 import { decideGuidance, decideProposal, reviewAttempt } from './review/standIn.ts'
 
 type FactoryApi = ReturnType<typeof createCalls>
@@ -43,7 +44,7 @@ function approvedPins(id: unknown): NonNullable<WorkOrder['pins']> {
   return { blueprint: { id: String(id), revision: approved.revision }, requirements: approved.requirements, at: new Date().toISOString() }
 }
 
-function made(collection: 'testCases' | 'testRuns' | 'feedback' | 'feedbackThemes', prefix: string, key: string, fields: Record<string, unknown>): unknown {
+function made(collection: 'workOrders' | 'testCases' | 'testRuns' | 'feedback' | 'feedbackThemes', prefix: string, key: string, fields: Record<string, unknown>): unknown {
   const at = new Date().toISOString()
   const record = { body: [], ...fields, id: uid(prefix), key: nextKey(key, getState()[collection]), createdAt: at, updatedAt: at }
   insert(collection, record as never)
@@ -111,9 +112,9 @@ const standIns = {
   moveWorkOrder: (id, { requestId, blueprint, criteria }) => once(requestId, () => changed(id, { pins: approvedPins(blueprint ?? orderById(id).pins?.blueprint.id), ...(criteria && { criteria }) })),
   createTestCase: ({ requestId, ...input }) => once(requestId, () => made('testCases', 'tcs', 'TC', { preconditions: '', steps: [], requirement: null, criterion: null, labels: [], ...input }) as TestCase),
   createTestRun: ({ requestId, cases, ...input }) => once(requestId, () => made('testRuns', 'trn', 'TR', {
-    attempt: null, completedAt: null, ...input,
-    results: (cases as string[]).map(id => ({ case: id, title: getState().testCases?.find(one => one.id === id)?.title ?? '', status: 'untested', note: '', files: [], workOrder: null, by: null, at: null })),
+    attempt: null, completedAt: null, ...input, cases: [...new Set(cases as string[])],
   }) as TestRun),
+  fixTestResult: (id, input) => once(input.requestId, () => fixTestResult(id, input, words => made('workOrders', 'wor', 'WO', words) as WorkOrder)),
   createFeedback: ({ requestId, ...input }) => once(requestId, () => made('feedback', 'fbk', 'FB', { type: 'other', status: 'new', source: '', from: '', receivedAt: new Date().toISOString(), theme: null, labels: [], files: [], ...input }) as Feedback),
   createTheme: ({ requestId, ...input }) => once(requestId, () => made('feedbackThemes', 'thm', 'THM', { type: 'other', status: 'new', priority: 'none', assignee: null, labels: [], requirements: [], workOrders: [], ...input }) as FeedbackTheme),
   startAttempt: (id, { requestId, machine, account, model }) => once(requestId, () => startAttempt(orderById(id), { machine, account, model })),

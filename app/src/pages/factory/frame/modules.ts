@@ -8,6 +8,10 @@ import type { RecordKind } from '../kit/kinds.ts'
 import { openNewRequirement } from '../requirements/NewRequirement.tsx'
 import { Requirements } from '../requirements/Requirements.tsx'
 import { RequirementsAside } from '../requirements/RequirementsAside.tsx'
+import { openNewTestCase } from '../tests/NewTestCase.tsx'
+import { Tests } from '../tests/Tests.tsx'
+import { TestsAside } from '../tests/TestsAside.tsx'
+import { useReadyAgain } from '../tests/store.ts'
 import { openNewWorkOrder } from '../work-orders/NewWorkOrder.tsx'
 import { useNeedsYou } from '../work-orders/useNeedsYou.ts'
 import { WorkOrders } from '../work-orders/WorkOrders.tsx'
@@ -42,5 +46,9 @@ export const MODULES: readonly FactoryModule[] = [
   {
     id: 'work-orders', label: 'Work orders', icon: 'facWorkOrders', key: 'g w', group: 'work', Page: WorkOrders, useCount: useNeedsYou, countLabel: 'need you',
     create: { label: 'New work order', shortcut: 'n w', run: project => openNewWorkOrder({ project }) },
+  },
+  {
+    id: 'tests', label: 'Tests', icon: 'facTests', key: 'g t', group: 'work', Page: Tests, Aside: TestsAside, useCount: useReadyAgain, countLabel: 'ready to test again',
+    create: { label: 'New test case', shortcut: 'n t', run: project => openNewTestCase({ project }) },
   },
 ]

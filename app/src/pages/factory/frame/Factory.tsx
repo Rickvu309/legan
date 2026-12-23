@@ -20,6 +20,8 @@ const RECORDS: Record<string, RecordRoute> = {
   requirement: { kind: 'requirement', Page: RequirementPage },
   blueprint: { kind: 'blueprint', Page: BlueprintPage },
   'work-order': { kind: 'workOrder', Page: WorkOrderPage },
+  'test-case': { kind: 'testCase' },
+  'test-run': { kind: 'testRun' },
   review: { kind: 'workOrder', Page: ReviewPage },
 }
 

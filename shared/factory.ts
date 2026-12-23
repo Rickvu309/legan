@@ -411,6 +411,7 @@ export type TestRun = FactoryRecord & {
   cases: string[]
   attempt: string | null
   completedAt: string | null
+  completedBy?: string | null
 }
 
 export type FeedbackStatus = 'new' | 'planned' | 'done' | 'dismissed'

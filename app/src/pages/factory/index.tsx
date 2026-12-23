@@ -13,6 +13,8 @@ import { compose, dialogs } from './kit/compose.ts'
 import { useEditSaving } from './kit/useEdits.ts'
 import { openNewRequirement } from './requirements/NewRequirement.tsx'
 import { ReviewSlot, useReviewStep } from './review/ReviewSlot.tsx'
+import { openNewTestCase } from './tests/NewTestCase.tsx'
+import { openNewTestRun } from './tests/NewTestRun.tsx'
 import { TargetSlot } from './target/TargetSlot.tsx'
 import { openNewWorkOrder } from './work-orders/NewWorkOrder.tsx'
 import { slots } from './work-orders/slots.ts'
@@ -26,12 +28,16 @@ export const routes: Route[] = [
   { path: '/requirement/:id', area: 'home', layout: 'rail', Component: Factory },
   { path: '/blueprint/:id', area: 'home', layout: 'rail', Component: Factory },
   { path: '/work-order/:id', area: 'home', layout: 'rail', Component: Factory },
+  { path: '/test-case/:id', area: 'home', layout: 'rail', Component: Factory },
+  { path: '/test-run/:id', area: 'home', layout: 'rail', Component: Factory },
   { path: '/work-order/:id/review', area: 'home', layout: 'rail', Component: Factory },
 ]
 
 compose.requirement = openNewRequirement
 compose.blueprint = openNewBlueprint
 compose.workOrder = openNewWorkOrder
+compose.testCase = openNewTestCase
+compose.testRun = openNewTestRun
 dialogs.revisions = (record, initial) => openRevisions(record, { initial })
 slots.TargetSlot = TargetSlot
 slots.AttemptsSlot = AttemptsSlot
@@ -48,5 +54,6 @@ export function Host() {
   useHotkey('n r', () => compose.requirement?.(), { enabled })
   useHotkey('n b', () => compose.blueprint?.(), { enabled: enabled && !!compose.blueprint })
   useHotkey('n w', () => compose.workOrder?.(), { enabled: enabled && !!compose.workOrder })
+  useHotkey('n t', () => compose.testCase?.(), { enabled })
   return null
 }

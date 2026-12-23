@@ -29,7 +29,7 @@ export function fixOf({ result, testCase, run, criteria }: Facts): Fix {
     ...said.map(text => ({ type: 'p' as const, text })),
     ...(tested.preconditions.trim() ? [{ type: 'h' as const, text: 'Before you start' }, ...lines(tested.preconditions).map(text => ({ type: 'p' as const, text }))] : []),
     ...(tested.steps.length ? [{ type: 'h' as const, text: 'Steps' }] : []),
-    ...tested.steps.map((one, i) => ({ type: 'ol' as const, text: [cut(one.action, MAX_CRITERION), one.expected.trim() && `Expected: ${one.expected.trim()}`, i === failedAt && 'It failed here.'].filter(Boolean).join('\n') })),
+    ...tested.steps.map((one, i) => ({ type: 'ol' as const, text: [cut(one.action, MAX_CRITERION), one.expected.trim() && `Expected: ${one.expected.trim()}`, i === failedAt && 'It failed here.'].filter(Boolean).join(' ') })),
     ...(files.length ? [{ type: 'h' as const, text: 'Evidence' }, ...files.map(file => ({ type: 'li' as const, text: file.name }))] : []),
   ]
   const criterion = criteria.find(one => one.id === testCase.criterion)?.text
