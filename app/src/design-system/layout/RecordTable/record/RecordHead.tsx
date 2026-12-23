@@ -23,7 +23,8 @@ export interface RecordHeadProps<T> {
   layout: RecordTableLayout
   onLayoutChange: ((layout: RecordTableLayout) => void) | undefined
   sort: DataTableSort | null | undefined
-  onSort: ((sort: DataTableSort | null) => void) | undefined
+  onSort: ((sort: DataTableSort) => void) | undefined
+  onSortClear: (() => void) | undefined
   picked: { all: boolean, some: boolean, onAll: () => void } | null
   onLeaveDown: () => void
   onNews: (news: string) => void
@@ -40,7 +41,7 @@ interface Resizing {
 
 const LIFT = 5
 
-export function RecordHead<T>({ columns, placed, table, scroller, tableWidth, actions, layout, onLayoutChange, sort, onSort, picked, onLeaveDown, onNews, touch }: RecordHeadProps<T>) {
+export function RecordHead<T>({ columns, placed, table, scroller, tableWidth, actions, layout, onLayoutChange, sort, onSort, onSortClear, picked, onLeaveDown, onNews, touch }: RecordHeadProps<T>) {
   const row = useRef<HTMLDivElement>(null)
   const drop = useRef<HTMLDivElement>(null)
   const resizing = useRef<Resizing | null>(null)
@@ -192,7 +193,7 @@ export function RecordHead<T>({ columns, placed, table, scroller, tableWidth, ac
     if (sortable(item)) {
       const by = (dir: 'asc' | 'desc') => {
         const on = sort?.key === key && sort.dir === dir
-        return { radio: true, checked: on, onSelect: () => onSort?.(on ? null : { key, dir }) }
+        return { radio: true, checked: on, onSelect: () => on && onSortClear ? onSortClear() : onSort?.({ key, dir }) }
       }
       items.push({ id: 'asc', icon: 'sortUp', label: 'Sort ascending', ...by('asc') }, { id: 'desc', icon: 'sortDown', label: 'Sort descending', ...by('desc') })
     }
@@ -245,7 +246,7 @@ export function RecordHead<T>({ columns, placed, table, scroller, tableWidth, ac
                     </button>
                   </ActionMenu>
                 : sorts
-                ? <SortButton columnKey={key} sort={sort} onSort={next => onSort!(sort?.key === key && sort.dir === 'desc' ? null : next)} tabIndex={tabIndex} data-main="" onFocus={() => setStop(key)}>{label}</SortButton>
+                ? <SortButton columnKey={key} sort={sort} onSort={next => sort?.key === key && sort.dir === 'desc' && onSortClear ? onSortClear() : onSort!(next)} tabIndex={tabIndex} data-main="" onFocus={() => setStop(key)}>{label}</SortButton>
                 : <span className="rt-label">{label}</span>}
               {!touch && items.length > 0 && (
                 <span className={'rt-options' + (opened === key ? ' is-open' : '')}>

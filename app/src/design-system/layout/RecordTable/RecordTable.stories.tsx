@@ -121,7 +121,7 @@ function WorkOrders({ orders: initial = ORDERS, grouped = true, byState = false,
   })) : null, [byState, grouped, shown, closed, initial.length, onAdd])
   return (
     <RecordTable<WorkOrder> label="Work orders" footer={`${orders.length.toLocaleString('en')} work orders`} fill {...args} columns={columns} rows={shown} groups={groups}
-      sort={sort} onSort={next => { setSort(next); args.onSort?.(next) }}
+      sort={sort} onSort={next => { setSort(next); args.onSort?.(next) }} {...(args.onSortClear && { onSortClear: () => { setSort(null); args.onSortClear?.() } })}
       layout={layout} {...(args.onLayoutChange && { onLayoutChange: next => { setLayout(next); args.onLayoutChange?.(next) } })}
       selectedIds={selected} {...(args.onSelect && { onSelect: ids => { setSelected(ids); args.onSelect?.(ids) } })}
       {...(args.onRowMove && { onRowMove: move => { setOrders(list => moved(list, move)); args.onRowMove?.(move) } })}
@@ -142,7 +142,7 @@ const meta = {
   title: 'Organisms/Layout/Record table',
   id: 'layout-recordtable',
   component: RecordTable as never,
-  args: { onRowClick: fn(), onSort: fn(), onLayoutChange: fn(), onSelect: fn(), onAdd: fn() },
+  args: { onRowClick: fn(), onSort: fn(), onSortClear: fn(), onLayoutChange: fn(), onSelect: fn(), onAdd: fn() },
   argTypes: {
     label: { control: 'text', description: 'Accessible name of the table.' },
     columns: { table: { type: { summary: 'RecordTableColumn[]' } }, control: false, description: 'As in Data table, plus name, minWidth, fixed, foldBelow (hide under this table width) and menu (the cell opens a menu). Keep it in a constant or useMemo.' },
@@ -150,7 +150,8 @@ const meta = {
     groups: { table: { type: { summary: 'DataTableGroup[]' } }, control: false, description: 'Sections: id, label, rows, glyph, meta, badge, open, onToggle, onAdd.' },
     rowKey: { table: { type: { summary: 'string | ((row, index) => string | number)' } }, control: false, description: 'Field or function that gives each row a stable key. Default "id".' },
     sort: { table: { type: { summary: '{ key, dir } | null' } }, control: 'object', description: 'The current sort: key and dir.' },
-    onSort: { table: { type: { summary: '(sort: { key, dir } | null) => void' } }, description: 'A press on a head goes up, down, then null for the order of the rows. The head menu sets a direction, and choosing the one that is on gives null.' },
+    onSort: { table: { type: { summary: '(sort: { key, dir }) => void' } }, description: 'A press on a head sorts up, then down. The head menu sets a direction.' },
+    onSortClear: { table: { type: { summary: '() => void' } }, description: 'For a list with an order of its own. The third press on a head, or choosing the direction that is on, calls it. Without it a head goes up and down.' },
     layout: { table: { type: { summary: '{ order, hidden, widths }' } }, control: 'object', description: 'What the person changed: order, hidden and widths. Save it as it is.' },
     onLayoutChange: { table: { type: { summary: '(layout) => void' } }, description: 'Turns on resize, move and hide in the head.' },
     fill: { control: 'boolean', description: 'Fills its parent and scrolls by itself, with a sticky head, group heads and first column, and virtual rows.' },
@@ -380,7 +381,7 @@ export const ThirdPressClearsTheSort: Story = {
     await userEvent.click(button)
     await expect(args.onSort).toHaveBeenLastCalledWith({ key: 'state', dir: 'desc' })
     await userEvent.click(button)
-    await expect(args.onSort).toHaveBeenLastCalledWith(null)
+    await expect(args.onSortClear).toHaveBeenCalledTimes(1)
     await expect(head).not.toHaveAttribute('aria-sort')
     const choose = async () => {
       button.focus()
@@ -413,7 +414,7 @@ export const TouchHeads: Story = {
     await expect(args.onSort).toHaveBeenLastCalledWith({ key: 'state', dir: 'asc' })
     await expect(head).toHaveAttribute('aria-sort', 'ascending')
     await choose()
-    await expect(args.onSort).toHaveBeenLastCalledWith(null)
+    await expect(args.onSortClear).toHaveBeenCalledTimes(1)
     await expect(head).not.toHaveAttribute('aria-sort')
   },
 }
