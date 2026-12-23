@@ -18,7 +18,7 @@ export default meta
 
 type Story = StoryObj<typeof meta>
 
-const LIST = '/project/invoices?tab=requirements'
+const LIST = '/factory/invoices/requirements'
 const now = atClock(STORY_NOW)
 
 const withServer = (change: Partial<typeof standIn>) => () => {
@@ -59,7 +59,7 @@ export const FactoryRequirements: Story = {
     await userEvent.keyboard('k')
     await waitFor(async () => expect(await titleOf(canvasElement)).toHaveValue('Remind clients before an invoice is due'))
     await userEvent.keyboard('{Escape}')
-    await expect(await canvas.findByRole('tab', { name: 'Requirements' })).toHaveAttribute('aria-selected', 'true')
+    await expect(await canvas.findByRole('link', { name: 'Requirements' })).toHaveAttribute('aria-current', 'page')
   },
 }
 
@@ -68,7 +68,7 @@ export const FactoryRequirementsDark: Story = { ...page(LIST, { now }), name: 'R
 export const FactoryRequirementsNarrow: Story = { ...framed('pages--factory-requirements-dark', 390, 'Requirements at 390 px'), name: 'Requirements, 390 px' }
 
 export const FactoryRequirementsEmpty: Story = {
-  ...page('/project/onboarding?tab=requirements', { now }),
+  ...page('/factory/onboarding/requirements', { now }),
   name: 'Requirements, none yet',
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByText('No requirements yet')).toBeVisible()
@@ -93,7 +93,7 @@ export const FactoryRequirementsMany: Story = {
 }
 
 export const FactoryNewRequirement: Story = {
-  ...page('/project/onboarding?tab=requirements', { now }),
+  ...page('/factory/onboarding/requirements', { now }),
   name: 'New requirement',
   play: async ({ canvasElement }) => {
     const dialog = await openComposer(canvasElement)
@@ -113,7 +113,7 @@ export const FactoryNewRequirement: Story = {
 }
 
 export const FactoryNewRequirementRefused: Story = {
-  ...page('/project/onboarding?tab=requirements', { now, beforeEach: withServer({ reachable: false }) }),
+  ...page('/factory/onboarding/requirements', { now, beforeEach: withServer({ reachable: false }) }),
   name: 'New requirement, Legan can’t be reached',
   play: async ({ canvasElement }) => {
     const dialog = await openComposer(canvasElement)
@@ -130,7 +130,7 @@ export const FactoryNewRequirementRefusedDark: Story = { ...FactoryNewRequiremen
 export const FactoryNewRequirementNarrow: Story = { ...framed('pages--factory-new-requirement-refused', 390, 'New requirement at 390 px'), name: 'New requirement, 390 px' }
 
 export const FactoryNewRequirementKept: Story = {
-  ...page('/project/onboarding?tab=requirements', { now }),
+  ...page('/factory/onboarding/requirements', { now }),
   name: 'New requirement, closed and opened again',
   play: async ({ canvasElement }) => {
     await openComposer(canvasElement)

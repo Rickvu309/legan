@@ -1,13 +1,13 @@
 import { z } from 'zod'
 import { HttpError, type AccountId, type Tx } from '../../platform/index.ts'
 import type { Block, Blueprint, SpecPin } from '../../../../shared/index.ts'
-import { body, criteria, recordId, requestId, title } from './content.ts'
+import { body, criteria, place, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { markOf } from './revisions.ts'
 import { ORIGIN, notFound, type Draft } from './store.ts'
 
 const links = z.array(recordId).max(50).transform(list => [...new Set(list)])
-const createBody = z.object({ requestId, project: recordId, title, body: body.optional(), requirements: links.optional() })
+const createBody = z.object({ requestId, project: recordId, title, body: body.optional(), requirements: links.optional(), section: z.enum(['containers', 'components', 'features']).optional(), ...place })
 const approveBody = z.object({ requestId, marks: z.record(recordId, z.string().max(64)) })
 
 const changed = (key: string) => new HttpError(409, 'blueprint_changed', `${key} changed while you were approving. Read it again, then approve.`)
@@ -75,6 +75,7 @@ export function createBlueprints({ requireAccount, platform, records, store, rev
           await linked(tx, accountId, input.project, requirements)
           const { data } = await store.create(tx, accountId, 'blueprint', {
             project: input.project, title: input.title, body: input.body ?? [], requirements, revision: null, revisionMark: null, approved: null,
+            section: input.section ?? 'features', parent: input.parent ?? null, ...(input.order !== undefined && { order: input.order }),
           })
           return data
         })

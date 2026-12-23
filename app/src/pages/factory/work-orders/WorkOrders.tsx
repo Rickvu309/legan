@@ -2,6 +2,7 @@ import type { Project } from '../../../../../shared/index.ts'
 import { Button, EmptyState } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
+import { ModulePanel } from '../frame/ModulePanel.tsx'
 import { dayText, listPath } from '../kit/kinds.ts'
 import { STAGE_GROUPS, StageMark, stageOf } from '../kit/marks.tsx'
 import { RecordList } from '../kit/RecordList.tsx'
@@ -29,6 +30,7 @@ export function WorkOrders({ project }: { project: Project }) {
   })
   const groups = STAGE_GROUPS.map(name => ({ id: name, label: name, rows: rows.filter(one => one.group === name).map(one => one.row) }))
   return (
+    <ModulePanel project={project} module="work-orders">
     <RecordList kind="workOrder" groups={groups} empty={buildable ? (
       <EmptyState variant="compact" illustration="issues" title="No work orders yet" text="A work order is one piece of a blueprint that an agent can build and you can check.">
         <Button kind="primary" onClick={() => openNewWorkOrder({ project: project.id })}>New work order</Button>
@@ -38,5 +40,6 @@ export function WorkOrders({ project }: { project: Project }) {
         <Button kind="primary" onClick={() => navigate(listPath('blueprint', project.id))}>See blueprints</Button>
       </EmptyState>
     )} />
+    </ModulePanel>
   )
 }
