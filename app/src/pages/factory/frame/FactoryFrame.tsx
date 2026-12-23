@@ -50,9 +50,11 @@ export function FactoryFrame({ project, module, section = null, current, childre
             })}
           </nav>
         )}
-        <div className="fac-foot">
-          {MODULES.filter(one => one.group === 'setup').map(item => <ModuleLink key={item.id} item={item} project={project.id} active={item.id === module} waiting={undefined} onOpen={() => setAway(null)} />)}
-          <SidebarItem icon="openOut" to="/workspace">Task app</SidebarItem>
+        <div className="fac-below">
+          {!Aside && <div>
+            {MODULES.filter(one => one.group === 'setup').map(item => <ModuleLink key={item.id} item={item} project={project.id} active={item.id === module} waiting={undefined} onOpen={() => setAway(null)} />)}
+            <SidebarItem icon="openOut" to="/workspace">Task app</SidebarItem>
+          </div>}
           <PersonBar />
         </div>
       </Sidebar>

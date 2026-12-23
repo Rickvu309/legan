@@ -5,20 +5,17 @@
     "frame": {"sidebar": {"width": 300, "headerHeight": 45.6, "navItem": {"height": 30.4, "pitch": 32}}},
     "agent": {"width": 320, "headerHeight": 45.6},
     "header": {"panelHeaderHeight": 45.6},
-    "list": {"groupHead": {"titleFont": {"size": 12.6}}},
-    "board": {"columnTitleFont": {"size": 12.6}, "card": {"titleFont": {"size": 12.6}, "idFont": {"size": 11, "letterSpacing": -0.22}}},
-    "detail": {"issue": {"inspectorHeading": {"size": 12.6}}},
+    "board": {"card": {"idFont": {"size": 11, "letterSpacing": -0.22}}},
     "typography": {
       "documentTitle": {"size": 24.7, "lineHeight": 32.11, "weight": 500},
       "editorHeading": {"size": 19, "lineHeight": 24.7, "weight": 500},
-      "pageTitle": {"size": 12.6, "lineHeight": 15.5, "weight": 400, "letterSpacing": -0.126},
+      "pageTitle": {"weight": 400, "letterSpacing": -0.078},
       "sectionHeading": {"weight": 500},
       "body": {"size": 14, "lineHeight": 22.4, "weight": 400, "letterSpacing": 0},
-      "ui": {"size": 12.6},
       "caption": {"size": 11, "lineHeight": 14.74, "weight": 400},
-      "id": {"size": 12.6, "weight": 400, "letterSpacing": -0.252},
-      "count": {"size": 12.6, "weight": 400},
-      "navigation": {"size": 12.6, "weight": 400, "letterSpacing": -0.126}
+      "id": {"weight": 400},
+      "count": {"weight": 400},
+      "navigation": {"size": 13, "weight": 400, "letterSpacing": -0.078}
     }
   },
   "thresholds": {"railWidth": null, "panelRadius": {"min": 0, "max": 0}},
