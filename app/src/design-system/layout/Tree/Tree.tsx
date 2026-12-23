@@ -9,7 +9,7 @@ import type { PopoverAnchor } from '../../overlays/Popover/Popover.tsx'
 import { Tooltip } from '../../overlays/Tooltip/Tooltip.tsx'
 import { useDesignSystem } from '../../provider/DesignSystemProvider.tsx'
 import { loadStored, saveStored } from '../../hooks/stored.ts'
-import { useCut } from '../../hooks/useCut.ts'
+import { isCut } from '../../hooks/useCut.ts'
 import { flyFrom, type FlyOrigin } from '../../hooks/useFlip.ts'
 import { describeMove, flattenTree, holdersOf, indexTree, plain, sectionKey, staysPut, stepMove, type TreeCount, type TreeItem, type TreeMove, type TreeNode, type TreeSection, type TreeStep } from './tree/model.ts'
 import { useTreeDrag, type TreeDragSource } from './tree/drag.ts'
@@ -102,7 +102,7 @@ const TreeRow = memo(function TreeRow({
   rowKey, label, item, depth, level, position, size, open, unreadInside, tabbable, selected, holds, lifted, menuOpen, renaming, addLabel, hasMenu, emptyId, onRenamed, onRefused,
 }: TreeRowProps) {
   const { routeHref } = useDesignSystem()
-  const [labelRef, cut] = useCut<HTMLSpanElement>()
+  const labelRef = useRef<HTMLSpanElement>(null)
   const counts = item ? countsOf(item) : []
   const tally = counts.map(({ count, label }) => `${count} ${label}`.trim()).join(', ')
   const unread = item?.unread || unreadInside
@@ -112,7 +112,10 @@ const TreeRow = memo(function TreeRow({
   const classes = ['tree-row', !item && 'tree-section', (selected || holds) && 'is-current', lifted && 'is-lifted', menuOpen && 'is-open', renaming && 'is-renaming',
     !renaming && hasActions && 'has-actions', !renaming && !!item && hasMenu && 'has-menu', !renaming && (counts.length > 0 || unread) && 'has-trail'].filter(Boolean).join(' ')
   const about = counts.some(({ label }) => label) ? tally : ''
-  const tip = cut && about ? <span className="tree-tip"><span>{label}</span><span>{about}</span></span> : cut ? label : about
+  const tip = () => {
+    const cut = !!labelRef.current && isCut(labelRef.current)
+    return cut && about ? <span className="tree-tip"><span>{label}</span><span>{about}</span></span> : cut ? label : about
+  }
   const inside = item ? <>
     <span className="tree-icon">{open === undefined && item.icon && <Icon name={item.icon} size={14} />}</span>
     {renaming ? <TreeRename label={label} onDone={(value, refocus) => onRenamed(item.id, value, refocus)} onRefused={onRefused} />
