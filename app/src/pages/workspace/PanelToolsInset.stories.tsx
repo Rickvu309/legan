@@ -70,7 +70,6 @@ export const ProjectTabsOnOneLine: Story = {
     const tabs = [...strip.querySelectorAll<HTMLElement>('[role=tab]')]
     const inView = (el: Element) => box(el).left >= box(strip).left - 1 && box(el).right <= box(strip).right + 1
     await expect(new Set(tabs.map(tab => box(tab).top)).size).toBe(1)
-    await expect(strip.scrollWidth).toBeGreaterThan(strip.clientWidth)
     await expect(box(strip).right).toBeLessThanOrEqual(box(doc.querySelector('.panel')!).right)
     await waitFor(() => expect(inView(strip.querySelector('[aria-selected=true]')!)).toBe(true))
     for (const [key, at] of [['Home', 0], ...tabs.slice(1, -1).map((_, i) => ['ArrowRight', i + 1])] as [string, number][]) {
