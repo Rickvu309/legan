@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentChat, AgentSession, Blueprint, FactorySuggestion, Feedback, FeedbackTheme, Requirement, TestResult, TestRun, TestStatus, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
 import { data } from '../demo.ts'
+import { DEMO_BUILT } from '../kit/fleet.ts'
 import { buildingNow, leftOff, needsYou, starters, summary, thingsIn, tracks, waitingIn, type HomeFacts } from './home.ts'
 
 const all = data()
@@ -47,7 +48,7 @@ test('only the newest result of a test case counts as failed, and one with a fix
 test('a running build names its computer and is not also waiting', () => {
   const running: WorkOrder = { ...order, stage: 'running', latestAttempt: 'wor-1:1' }
   const now = facts({ orders: [running], blueprints: [] })
-  assert.deepEqual(buildingNow(now).map(one => one.step), ['Building on Studio Mac'])
+  assert.deepEqual(buildingNow(now).map(one => one.step), [`Building on ${DEMO_BUILT.machineName}`])
   assert.deepEqual(needsYou(now), [])
 })
 

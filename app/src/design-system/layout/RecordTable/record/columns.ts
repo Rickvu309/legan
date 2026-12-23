@@ -14,6 +14,7 @@ export interface RecordTableColumn<T> extends DataTableColumn<T> {
   minWidth?: number
   fixed?: boolean
   foldBelow?: number
+  fit?: (row: T) => readonly [text: string, extra?: number]
   menu?: (row: T) => RecordTableMenu | null
 }
 
@@ -31,6 +32,7 @@ export interface PlacedColumn<T> {
   min: string
   floor: number
   width: number | null
+  fitted?: boolean
 }
 
 interface Keyed {
@@ -103,6 +105,28 @@ export function placeColumns<T>(columns: RecordTableColumn<T>[], layout: RecordT
       width: typeof width === 'number' ? width : null,
     }]
   })
+}
+
+const UNSIZED = 140
+const tailOf = (actions: boolean) => actions ? 44 : 8
+
+export function fitColumns<T>(placed: PlacedColumn<T>[], needs: ReadonlyMap<string, number>, tableWidth: number | null, actions: boolean, own: Record<string, number> = {}): PlacedColumn<T>[] {
+  const [first, ...rest] = placed
+  if (!first || tableWidth == null || tableWidth < OWN_WIDTHS_FROM || !needs.size) return placed
+  const needOf = ({ column: { key } }: PlacedColumn<T>) => own[key] == null ? needs.get(key) : undefined
+  const widths = rest.map(item => {
+    const need = needOf(item)
+    return item.width == null ? UNSIZED : need == null ? item.width : Math.min(item.width, Math.max(item.floor, need))
+  })
+  let spare = tableWidth - tailOf(actions) - (own[first.column.key] ?? needs.get(first.column.key) ?? tableWidth) - widths.reduce((sum, width) => sum + width, 0)
+  return [first, ...rest.map((item, index) => {
+    const need = needOf(item)
+    if (need == null || item.width == null) return item
+    const more = Math.max(0, Math.min(need - widths[index]!, spare))
+    spare -= more
+    const width = widths[index]! + more
+    return { ...item, width, min: width + 'px', track: width + 'px', fitted: true }
+  })]
 }
 
 export interface Tracks {

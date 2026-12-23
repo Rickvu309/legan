@@ -66,17 +66,17 @@ export function Themes({ project: { id: project }, open }: ListProps) {
 
   const labelled = themes.some(theme => theme.labels.length)
   const columns = useMemo((): RecordTableColumn<ThemeRow>[] => [
-    { key: 'title', label: 'Theme', sortable: true, minWidth: 180, render: theme => <CellText trail={<span className="type-id">{theme.key}</span>}>{theme.title}</CellText> },
+    { key: 'title', label: 'Theme', sortable: true, minWidth: 180, fit: theme => [theme.title, 48], render: theme => <CellText trail={<span className="type-id">{theme.key}</span>}>{theme.title}</CellText> },
     { key: 'said', label: 'Quotes', sortable: true, width: 84, align: 'right', render: theme => <span className="fb-count" data-none={!theme.said.length || undefined}>{theme.said.length}</span> },
-    { key: 'type', label: 'Type', sortable: true, width: 100, foldBelow: 620, render: theme => <TypeTag type={theme.type} />, menu: theme => ({ label: 'Type', items: typeItems(theme.type, type => editRecord('feedbackThemes', theme.id, { type })) }) },
+    { key: 'type', label: 'Type', sortable: true, width: 92, foldBelow: 620, render: theme => <TypeTag type={theme.type} />, menu: theme => ({ label: 'Type', items: typeItems(theme.type, type => editRecord('feedbackThemes', theme.id, { type })) }) },
     {
-      key: 'priority', label: 'Priority', sortable: true, width: 108, foldBelow: 900, render: theme => <span className="fb-inline"><PriorityIcon priority={theme.priority} />{theme.priority !== 'none' && priorityLabel(theme.priority)}</span>,
+      key: 'priority', label: 'Priority', sortable: true, width: 100, foldBelow: 900, render: theme => <span className="fb-inline"><PriorityIcon priority={theme.priority} />{theme.priority !== 'none' && priorityLabel(theme.priority)}</span>,
       menu: theme => ({ label: 'Priority', items: priorityItems(theme.priority, priority => editRecord('feedbackThemes', theme.id, { priority })) }),
     },
     { key: 'status', label: 'Status', width: 130, foldBelow: 800, render: theme => <PlaceTag place={theme.status} />, menu: theme => ({ label: 'Status', items: statusItems(theme.status, status => setThemeStatus([theme], status)) }) },
     { key: 'work', label: 'Work', width: 196, foldBelow: 560, render: theme => <StepCell step={progress(theme).step} /> },
     {
-      key: 'assignee', label: 'Assignee', width: 150, foldBelow: 1000, render: theme => {
+      key: 'assignee', label: 'Assignee', width: 150, foldBelow: 1000, fit: theme => [people.find(one => one.id === theme.assignee)?.name ?? '', 28], render: theme => {
         const person = people.find(one => one.id === theme.assignee)
         return person ? <span className="fb-inline"><Avatar person={person} size={18} /><span className="fb-cut">{person.name}</span></span> : null
       },

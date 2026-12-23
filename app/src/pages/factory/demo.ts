@@ -3,7 +3,7 @@ import { demoOrders } from './demoOrders.ts'
 import { comments, inTree, newBlueprints, newRequirements, suggestions } from './demoSpecs.ts'
 import { tests } from './demoTests.ts'
 import { feedbackData } from './demoFeedback.ts'
-import { DEMO_TARGET } from './kit/fleet.ts'
+import { DEMO_BUILT, DEMO_TARGET } from './kit/fleet.ts'
 import { markOf } from './kit/spec.ts'
 
 const PROJECT = 'invoices'
@@ -78,7 +78,7 @@ const reminders = order(1, 'Send one reminder three days before the due date', {
 
 const firstAttempt: WorkAttempt = {
   id: 'wor-1:1', order: reminders.id, project: PROJECT, n: 1, run: 'run-wor-1-1', session: 'wo-wor-1', state: 'done', title: reminders.title, outOfScope: reminders.outOfScope, criteria: reminders.criteria, pins: reminders.pins!, repository: reminders.repository!,
-  target: { machine: 'studio', machineName: 'Studio Mac', account: 'claude', accountLabel: 'm…v@kestrel.example', accountMachine: 'studio', accountMachineName: 'Studio Mac', agent: 'claude', model: null }, feedback: [], builtOn: null, ...LISTED,
+  target: DEMO_BUILT, feedback: [], builtOn: null, ...LISTED,
   evidence: {
     repository: reminders.repository!, base: '4f1c9d2aa01', head: 'c70d2e94b1f', branch: 'legan/wo-1-attempt-1', patch: null, patchTruncated: false, ...NOT_REDACTED,
     files: [{ path: 'server/jobs/invoiceReminders.ts', change: 'added', added: 88, removed: 0 }, { path: 'server/jobs/invoiceReminders.test.ts', change: 'added', added: 51, removed: 0 }, { path: 'server/schedule.ts', change: 'modified', added: 7, removed: 1 }],

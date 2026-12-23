@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { moveColumn, orderColumns, placeColumns, tracksOf } from './columns.ts'
+import { fitColumns, moveColumn, orderColumns, placeColumns, tracksOf } from './columns.ts'
 
 const columns = [{ key: 'name' }, { key: 'state', width: 148 }, { key: 'level', width: 124, foldBelow: 560 }, { key: 'more', width: 40, fixed: true }, { key: 'due' }]
 const keys = (list: { key: string }[]) => list.map(column => column.key)
@@ -41,4 +41,25 @@ test('a phone gives the name what the other columns do not need', () => {
   const track = (minWidth?: number) => placeColumns([{ key: 'name' }, { key: 'state', width: 148, ...(minWidth && { minWidth }) }], undefined, 320)[1]!.track
   assert.equal(track(), '112px')
   assert.equal(track(130), '130px')
+})
+
+const fitted = (needs: Record<string, number>, width = 900, own?: Record<string, number>) => {
+  const list = [{ key: 'name' }, { key: 'why', width: 240, minWidth: 200 }, { key: 'state', width: 170 }, { key: 'due', width: 88 }]
+  return fitColumns(placeColumns(list, own && { widths: own }, width), new Map(Object.entries(needs)), width, true, own).map(item => item.width)
+}
+
+test('a column is no wider than its content needs, and the name takes the rest', () => {
+  assert.deepEqual(fitted({ name: 800, why: 210, state: 120 }), [null, 210, 120, 88])
+  assert.deepEqual(fitted({ name: 800, why: 90, state: 20 }), [null, 200, 72, 88])
+})
+
+test('a long column grows only with what the longest name leaves', () => {
+  assert.deepEqual(fitted({ name: 300, why: 400, state: 120 }), [null, 348, 120, 88])
+  assert.deepEqual(fitted({ name: 200, why: 400, state: 120 }), [null, 400, 120, 88])
+  assert.deepEqual(fitted({ name: 500, why: 400, state: 120 }), [null, 240, 120, 88])
+})
+
+test('a width set by hand stays, and a narrow table keeps its own rules', () => {
+  assert.deepEqual(fitted({ name: 300, why: 400, state: 120 }, 900, { why: 260 }), [null, 260, 120, 88])
+  assert.deepEqual(fitted({ name: 300, why: 400, state: 120 }, 600), [null, 240, 170, 88])
 })

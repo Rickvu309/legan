@@ -1,6 +1,6 @@
 import type { AgentRun, Criterion, FactoryPhase, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage, WorkPins, WorkReview } from '../../../../shared/index.ts'
 import { nowMs } from './kit/clock.ts'
-import { DEMO_TARGET } from './kit/fleet.ts'
+import { DEMO_BUILT, DEMO_TARGET } from './kit/fleet.ts'
 
 const PROJECT = 'invoices'
 const REPOSITORY = 'github.com/kestrel/client-portal'
@@ -77,7 +77,7 @@ function attemptOf(order: WorkOrder, { day, path = 'server/jobs/reminders.ts' }:
   const hour = String(n).padStart(2, '0')
   return {
     id: `${order.id}:${n}`, order: order.id, project: PROJECT, n, run: `run-${order.id}-${n}`, session: `wo-${order.id}`, state, title: order.title, outOfScope: order.outOfScope, criteria: order.criteria, pins: order.pins ?? JOB, repository: REPOSITORY,
-    target: { machine: 'studio', machineName: 'Studio Mac', account: 'claude', accountLabel: 'm…v@kestrel.example', accountMachine: 'studio', accountMachineName: 'Studio Mac', agent: 'claude', model: null },
+    target: DEMO_BUILT,
     checks: CHECKS, feedback: n > 1 ? [{ attempt: n - 1, note: noteOf(order), unmet: order.criteria.slice(0, 1).map(one => one.text) }] : [], builtOn: n > 1 ? { attempt: n - 1, how: 'commit' } : null,
     evidence: done ? {
       repository: REPOSITORY, base: '4f1c9d2aa01', head: `${n}a7${order.id.slice(4)}d2e94b1f`, branch: `legan/${order.key.toLowerCase()}-attempt-${n}`, patch: null, patchTruncated: false, redacted: false,

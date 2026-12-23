@@ -35,6 +35,8 @@ const SORTS: Record<string, (a: Row, b: Row) => number> = {
   updated: (a, b) => (a.updatedAt ?? a.createdAt).localeCompare(b.updatedAt ?? b.createdAt),
 }
 
+const KEY = 44
+const CHIP = 36
 const FIRST: First = { group: 'requirement', sort: { key: 'key', dir: 'asc' } }
 
 export function TestCases({ project, open }: { project: Project; open: string | null }) {
@@ -58,15 +60,15 @@ export function TestCases({ project, open }: { project: Project; open: string | 
     .filter(row => (!view.search.trim() || matches(view.search, row.title, row.key, row.requirementTitle, row.criterionText)) && passes('last', [row.state]) && passes('requirement', [row.requirement]) && passes('labels', row.labels.length ? row.labels : ['none']))
     .toSorted((a, b) => (SORTS[view.sort.key] ?? SORTS['key']!)(a, b) * (view.sort.dir === 'desc' ? -1 : 1))
   const columns = useMemo(() => ([
-    { key: 'name', label: 'Name', sortable: true, render: row => <CellText trail={row.key}>{row.title}</CellText> },
-    { key: 'requirement', label: 'Requirement', width: 200, sortable: true, foldBelow: 760, render: row => row.requirementTitle ? <CellText>{row.requirementTitle}</CellText> : <span className="tst-dim">None</span>,
+    { key: 'name', label: 'Name', sortable: true, fit: row => [row.title, KEY], render: row => <CellText trail={row.key}>{row.title}</CellText> },
+    { key: 'requirement', label: 'Requirement', width: 200, sortable: true, foldBelow: 760, fit: row => [row.requirementTitle], render: row => row.requirementTitle ? <CellText>{row.requirementTitle}</CellText> : <span className="tst-dim">None</span>,
       menu: row => ({ label: 'Requirement', search: true, items: requirementItems(requirements, row.requirement, link => editRecord('testCases', row.id, link)) }) },
-    { key: 'criterion', label: 'Criterion', width: 240, sortable: true, foldBelow: 900, render: row => row.criterionText ? <CellText>{row.criterionText}</CellText> : <span className="tst-dim">{row.requirement ? 'All of it' : ''}</span>,
+    { key: 'criterion', label: 'Criterion', width: 188, minWidth: 160, sortable: true, foldBelow: 900, fit: row => [row.criterionText || 'All of it'], render: row => row.criterionText ? <CellText>{row.criterionText}</CellText> : <span className="tst-dim">{row.requirement ? 'All of it' : ''}</span>,
       menu: row => row.requirement ? { label: 'Criterion', items: criterionItems(requirements.find(one => one.id === row.requirement), row.criterion, criterion => editRecord('testCases', row.id, { criterion })) } : null },
-    { key: 'labels', label: 'Labels', width: 170, foldBelow: 1040, render: row => <Labels ids={row.labels} /> },
-    { key: 'last', label: 'Last result', width: 170, minWidth: 124, sortable: true, render: row => <Standing result={row.last} again={row.again} waiting={row.waiting} never={<span className="tst-dim">Never tested</span>} /> },
-    { key: 'updated', label: 'Updated', width: 96, sortable: true, foldBelow: 860, render: row => <span className="tst-dim">{dayText(row.updatedAt ?? row.createdAt)}</span> },
-  ] satisfies RecordTableColumn<Row>[] as RecordTableColumn<Row>[]).filter(column => column.key !== 'requirement' || view.group !== 'requirement'), [requirements, view.group])
+    { key: 'labels', label: 'Labels', width: 170, foldBelow: 1040, fit: row => [labels.filter(one => row.labels.includes(one.id)).map(one => one.name).join(' '), CHIP * row.labels.length], render: row => <Labels ids={row.labels} /> },
+    { key: 'last', label: 'Last result', width: 160, minWidth: 124, sortable: true, render: row => <Standing result={row.last} again={row.again} waiting={row.waiting} never={<span className="tst-dim">Never tested</span>} /> },
+    { key: 'updated', label: 'Updated', width: 88, sortable: true, foldBelow: 860, render: row => <span className="tst-dim">{dayText(row.updatedAt ?? row.createdAt)}</span> },
+  ] satisfies RecordTableColumn<Row>[] as RecordTableColumn<Row>[]).filter(column => column.key !== 'requirement' || view.group !== 'requirement'), [requirements, labels, view.group])
 
   const groups = view.group === 'requirement'
     ? [...requirements.map(one => ({ id: one.id, label: one.title })), { id: 'none', label: NO_REQUIREMENT }].map(group => ({ ...group, rows: shown.filter(row => (row.requirementTitle ? row.requirement : 'none') === group.id) }))

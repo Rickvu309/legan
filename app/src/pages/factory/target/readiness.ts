@@ -3,6 +3,7 @@ import { AGENTS } from '../../../lib/agent/computer.ts'
 import { leganCommand } from '../../../lib/agent/fixes.ts'
 import { repositoryName } from '../kit/repository.ts'
 import { checksOf } from '../settings/places.ts'
+import { NOT_OPEN } from './notOpen.ts'
 import { explain, type Blocked, type Choice, type Facts, type FixAction, type TargetReason, type TargetState } from './target.ts'
 
 export type RowId = 'computer' | 'account' | 'repository' | 'checks' | 'github' | 'sandbox'
@@ -142,8 +143,8 @@ const COUNT = ['', 'One thing', 'Two things', 'Three things', 'Four things', 'Fi
 
 function summary(rows: readonly ReadyRow[], mayBuild: boolean): string {
   const fixes = rows.filter(one => one.state === 'fix').length
+  if (!mayBuild) return `${NOT_OPEN} ${fixes ? `${COUNT[fixes]} to fix before then.` : 'Everything it needs is set up.'}`
   if (fixes) return `${COUNT[fixes]} to fix.`
-  if (!mayBuild) return 'Your setup is ready.'
   const without = rows.flatMap(one => one.state !== 'advice' ? [] : one.id === 'sandbox' ? ['Checks won’t run until the sandbox works.'] : one.id === 'checks' ? ['The review will show no checks.'] : ['Delivering needs the GitHub CLI, signed in.'])
   if (without.length) return ['You can build.', ...without].join(' ')
   return rows.length === 5 && rows.every(one => one.state === 'good') ? 'All five checks passed.' : 'You can build.'

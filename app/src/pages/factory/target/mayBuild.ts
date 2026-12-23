@@ -2,8 +2,6 @@ import { useEffect, useState } from 'react'
 import { remote } from '../../../lib/remote/index.ts'
 import { factoryApi } from '../api.ts'
 
-export const NOT_OPEN = 'Building isn’t open for your account yet.'
-
 let asked: Promise<boolean> | null = null
 let known = true
 

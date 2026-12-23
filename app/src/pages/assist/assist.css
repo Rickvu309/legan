@@ -164,6 +164,7 @@ kbd { font-family: inherit; }
 .as-circle[aria-disabled=true] { opacity: .5; cursor: default; }
 .as-circle.send { background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline); color: var(--heading); }
 .as-circle.send:disabled { color: var(--body); cursor: default; }
+.as-circle.send:disabled:not([aria-disabled=true]) { opacity: var(--send-off, 1); }
 .as-circle.send.ready { background: var(--accent); color: var(--on-accent); box-shadow: none; }
 .as-circle.send.ready:hover { background: var(--accent-hover); }
 .as-circle.pop { animation: as-pop var(--duration-medium) var(--ease-out); }

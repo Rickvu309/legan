@@ -286,9 +286,9 @@ export const MayNotBuild: Story = {
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(inPage(canvasElement).getAllByText('Building isn’t open for your account yet.')[0]).toBeVisible())
     await userEvent.click(inPage(canvasElement).getAllByRole('button', { name: 'Check setup' })[0]!)
-    const list = within(await screen.findByRole('dialog', { name: 'Ready to build' }))
-    await waitFor(() => expect(list.getByText('Your setup is ready.')).toBeVisible())
-    await expect(rowOf(list, 'Build access')).toHaveTextContent('Building isn’t open for your account yet.')
+    const list = within(await screen.findByRole('dialog', { name: 'Build setup' }))
+    await waitFor(() => expect(list.getByRole('status')).toHaveTextContent(/^Building isn’t open for your account yet\. Everything it needs is set up\.$/))
+    await expect(rowOf(list, 'Build access')).toHaveTextContent('Not open yet')
     await expect(list.queryByRole('button', { name: /^Build/ })).toBeNull()
   },
 }
@@ -310,3 +310,36 @@ export const ReadyFromAgents: Story = {
     await waitFor(() => expect(getRoute().path, 'the pickers are on the work order').toBe('/work-order/WO-18'))
   },
 }
+
+export const OneDemoComputer: Story = {
+  ...page('/work-order/WO-10'),
+  name: 'The demo names one computer: on a build, on General, on Computers, and after it is renamed',
+  play: async ({ canvasElement }) => {
+    const named = async (name: string) => {
+      navigate('/work-order/WO-10')
+      await waitFor(() => expect(inPage(canvasElement).getByRole('region', { name: 'Built with' })).toHaveTextContent(name))
+      navigate('/factory/invoices/settings')
+      await waitFor(() => expect(inPage(canvasElement).getByRole('region', { name: 'Repositories' })).toHaveTextContent(`On ${name}.`))
+      navigate(LIST)
+      await waitFor(() => expect(inPage(canvasElement).getByText(name)).toBeVisible())
+    }
+    await named(getState().computer.name!)
+    update(s => ({ computer: { ...s.computer, name: 'Office desktop' } }))
+    await named('Office desktop')
+  },
+}
+
+const light = (color: string) => color.match(/\d+/g)!.slice(0, 3).map(one => Number(one) / 255).map(one => one <= .04045 ? one / 12.92 : ((one + .055) / 1.055) ** 2.4).reduce((sum, one, n) => sum + one * [.2126, .7152, .0722][n]!, .05)
+const contrast = (one: string, other: string) => Math.max(light(one), light(other)) / Math.min(light(one), light(other))
+const broken = (name: string): Story => ({
+  ...page(LIST, { setup: () => update(s => ({ computer: { ...s.computer, agents: { claude: { version: null, state: 'missing' }, codex: { version: '0.177.3', state: 'sandbox' } } } })) }),
+  name,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(inPage(canvasElement).getByText('Can’t write files')).toBeVisible())
+    const behind = getComputedStyle(canvasElement.querySelector('.setlist-card')!).backgroundColor
+    for (const one of canvasElement.querySelectorAll('.pc-agent-state')) await expect(contrast(getComputedStyle(one).color, behind), one.textContent).toBeGreaterThanOrEqual(4.5)
+  },
+})
+
+export const RedStatus: Story = broken('A red status of an agent can be read')
+export const RedStatusDark: Story = { ...broken('A red status of an agent can be read, dark'), globals: { theme: 'dark' } }

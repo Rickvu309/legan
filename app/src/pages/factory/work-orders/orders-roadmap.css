@@ -29,7 +29,7 @@
 
 .wor-head-row, .wor-row { position: absolute; z-index: 2; left: 0; right: 0; display: flex; align-items: flex-start; height: var(--row); }
 .wor-row { user-select: none; -webkit-touch-callout: none; }
-.wor-name, .btn.wob-plain.wor-group { position: sticky; z-index: 5; left: 0; display: flex; flex: none; align-items: center; width: var(--name-cell); height: calc(var(--row) - 1px); background: var(--panel); border-right: 1px solid var(--separator); }
+.wor-name, .btn.wob-plain.wor-group { position: sticky; z-index: 5; left: 0; display: flex; flex: none; align-items: center; width: var(--name-cell); height: calc(var(--row) - 1px); background: var(--panel); border-right: 1px solid var(--separator); box-shadow: -2px 0 0 var(--panel); }
 .wor-name { gap: var(--space-2); padding-inline: 34px var(--space-3); cursor: grab; }
 .btn.wob-plain.wor-group { gap: var(--space-2); padding-inline: var(--space-2) var(--space-3); border-right: 1px solid var(--separator); border-radius: 0; --plain: var(--panel); --plain-hover: var(--row-highlight); --plain-ink: var(--heading); font-weight: var(--weight-medium); }
 .btn.wob-plain.wor-group > .ico { flex: none; color: var(--status); }
