@@ -62,6 +62,7 @@ export const pollBody = (loopback: boolean) => z.object({
   version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/).optional(),
   repos: z.unknown().optional().transform(readableRepos),
   commands: z.boolean().nullable().optional().catch(null).transform(value => value ?? null),
+  closes: z.boolean().optional().catch(false).transform(value => value === true),
   accounts: z.unknown().optional().transform(readableAccounts),
   proxy: z.unknown().optional().transform(value => proxySchema(loopback).parse(value ?? null)),
 })
