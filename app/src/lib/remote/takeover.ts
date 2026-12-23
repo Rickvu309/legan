@@ -32,7 +32,7 @@ export type TakeoverOptions = {
 }
 
 const PLAIN = /^(?:work|session:[^:]+|comment:[^:]+|reply:[^:]+|attempt:[^:]+:answer|factory:[^:]+|factory-chat:[^:]+|factory:(?:comment|reply|new:feedback|new:feedback-many):.+)$/
-const READ_ONCE = /^factory-chat:|^factory:new:(?!feedback)/
+const READ_ONCE = /^factory:new:(?!feedback)/
 const ANSWER_MS = 10_000
 const STORED_MS = 3000
 const LOOK_MS = 50

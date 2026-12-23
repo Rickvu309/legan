@@ -71,7 +71,7 @@ export function nextDoor({ app, origin, account, tab, session, named, open = ope
   async function look(): Promise<void> {
     const answer = await inTime(ask({ type: 'list', app }))
     if (!isData(answer) || !Array.isArray(answer['drafts'])) return
-    const composerDrafts: Record<string, string> = {}
+    const composerDrafts = {} as Record<string, string>
     const found: Unsaved[] = []
     places = []
     for (const item of answer['drafts']) {
