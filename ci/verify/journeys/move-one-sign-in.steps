@@ -19,7 +19,51 @@ address new
 go /issues
 url {new}/
 drawn
-note A second split asks again, at the Factory too
+note The day of the switch: four old tabs of the task app, and each one asks for the sign-in when it is loaded again
+tab B
+go /issues
+drawn
+tab C
+go /projects
+drawn
+tab D
+go /inbox
+drawn
+move split
+tab A
+reload
+url {old}/login?app=task
+tab B
+reload
+url {old}/login?app=task
+tab C
+reload
+url {old}/login?app=task
+tab D
+reload
+url {old}/login?app=task
+find textbox Email address
+note One sign-in, in one tab, and every tab opens signed in; a tab that was loaded again keeps its page
+mail-later
+sign-in-here ann@verify-legan.test
+url {new}/
+find button ~Workspace menu
+tab A
+url {new}/
+url /issues
+find button ~Workspace menu
+tab B
+url {new}/
+find button ~Workspace menu
+tab C
+url {new}/
+find button ~Workspace menu
+note A split after another move asks again, at the Factory too
+tab A
+close-tab B
+close-tab C
+close-tab D
+move on
 move split
 address factory
 go /factory

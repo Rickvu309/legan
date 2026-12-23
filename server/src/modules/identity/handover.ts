@@ -33,10 +33,14 @@ export const onward = ({ app, next }: Goal): string => withNext(`/login?open&app
 
 type Round = { secret: string; round: number }
 
+function setRound(c: Context<Env>, { secret, round }: Round): void {
+  setCookie(c, HANDOVER_COOKIE, `${secret}.${round}`, { prefix: 'host', httpOnly: true, secure: true, sameSite: 'Lax', path: '/', maxAge: HANDOVER_COOKIE_SECONDS })
+}
+
 function readRound(c: Context<Env>): Round | null {
   const [secret, round] = getCookie(c, HANDOVER_COOKIE, 'host')?.split('.') ?? []
   const known = asToken(secret)
-  return known && /^[1-9]\d?$/.test(round ?? '') ? { secret: known, round: Number(round) } : null
+  return known && /^\d{1,2}$/.test(round ?? '') ? { secret: known, round: Number(round) } : null
 }
 
 export function createHandover({ config, db, clock, log }: Platform, rules: SignInRules, forget: (tokenHashes: Buffer[]) => void) {
@@ -77,7 +81,7 @@ export function createHandover({ config, db, clock, log }: Platform, rules: Sign
     const held = readRound(c)
     if (held && held.round >= MAX_ROUNDS) return toFallback(c, here)
     const { secret, round } = held ?? { secret: newToken(), round: 0 }
-    setCookie(c, HANDOVER_COOKIE, `${secret}.${round + 1}`, { prefix: 'host', httpOnly: true, secure: true, sameSite: 'Lax', path: '/', maxAge: HANDOVER_COOKIE_SECONDS })
+    setRound(c, { secret, round })
     const issueUrl = hub + withNext(`/api${ROUTE}/issue?app=${app}&challenge=${sha256(secret).toString('base64url')}`, next)
     if (!fromElsewhere(c)) return c.redirect(issueUrl)
     c.header('content-security-policy', "default-src 'none'; frame-ancestors 'none'")
@@ -149,6 +153,7 @@ export function createHandover({ config, db, clock, log }: Platform, rules: Sign
     const token = asToken(c.req.query('token'))
     const held = fromElsewhere(c) ? null : readRound(c)
     const standing = !fromElsewhere(c) && (await signedIn(c)) !== null
+    if (held && !standing) setRound(c, { ...held, round: held.round + 1 })
     const now = clock.now()
     const mark = readSignedOut(c, now)
     if (mark === 'broken') setSignedOut(c, now)

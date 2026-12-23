@@ -115,7 +115,7 @@ test('signed in at legan.app, a person is signed in at every app without typing'
   for (const [app, origin, next] of APPS) {
     const first = await person.visit(begin(origin, next))
     const cookie = first.res.headers.get('set-cookie') ?? ''
-    assert.match(cookie, /^__Host-legan_handover=[A-Za-z0-9_-]{43}\.1;/)
+    assert.match(cookie, /^__Host-legan_handover=[A-Za-z0-9_-]{43}\.0;/)
     for (const part of ['HttpOnly', 'Secure', 'SameSite=Lax', 'Path=/', 'Max-Age=120']) assert.ok(cookie.includes(part), part)
     assert.ok(!/Domain=/i.test(cookie))
     assert.equal(first.to.origin + first.to.pathname, `${HUB}${ROUTE}/issue`)
@@ -353,32 +353,85 @@ test('the page to open afterwards stays on this address at every step', async t 
   assert.equal((await person.visit(finish.href)).to.href, fallback(TASK, null))
 })
 
-test('tabs that open together and a quick sign-in share one value, and the fourth round stops at the page of the app', async t => {
-  const { platform, later, browser, sessions } = await setup(t)
-  const person = browser()
-  const first = (await person.visit(begin(TASK))).to
-  const second = (await person.visit(begin(TASK))).to
-  assert.equal(first.searchParams.get('challenge'), second.searchParams.get('challenge'))
-  await person.signIn(HUB, 'ada@example.com')
-  const finishes = [(await person.visit(first.href)).to, (await person.visit(second.href)).to]
-  const answers = await Promise.all(finishes.map(finish => person.ask(finish.href, { headers: NAVIGATES })))
-  assert.deepEqual(answers.map(res => res.headers.get('location')), [TASK + NEXT, TASK + NEXT])
-  assert.ok((await sessions()).length >= 2)
+test('any number of tabs may ask before the sign-in, and every one of them opens after it', async t => {
+  const { browser, sessions } = await setup(t)
+  for (const [app, origin, next] of APPS) {
+    const person = browser()
+    const challenges = new Set()
+    for (let tab = 0; tab < 30; tab++) {
+      const issue = (await person.visit(begin(origin, next))).to
+      challenges.add(issue.searchParams.get('challenge'))
+      assert.equal((await person.visit(issue.href)).to.href, hubLogin(app, next), `tab ${tab}`)
+    }
+    assert.equal(challenges.size, 1)
+    await person.signIn(HUB, `${app}@example.com`, { wait: 0 })
+    for (let tab = 0; tab < 30; tab++) assert.equal((await person.follow(begin(origin, next))).end, origin + next, `tab ${tab}`)
+    assert.equal(await person.who(origin), `${app}@example.com`)
+  }
+  assert.equal((await sessions()).length, 4)
+})
 
-  const third = await person.visit(begin(TASK))
-  assert.match(person.jar(TASK).get(ROUND) ?? '', /\.3$/)
-  assert.equal(third.to.pathname, `${ROUTE}/issue`)
-  const fourth = await person.visit(begin(TASK))
-  assert.equal(fourth.to.href, fallback(TASK))
-  assert.deepEqual(fourth.res.headers.getSetCookie(), [])
-  for (const forged of ['x', 'x'.repeat(43), 'x'.repeat(43) + '.0', 'x'.repeat(43) + '.-1']) {
+test('tabs that come back at the same moment all open, and the count of a session that stands does not grow', async t => {
+  const { browser } = await setup(t)
+  const person = browser()
+  await person.signIn(HUB, 'ada@example.com')
+  const finishes = []
+  for (let tab = 0; tab < 8; tab++) finishes.push((await person.visit((await person.visit(begin(TASK))).to.href)).to)
+  const answers = await Promise.all(finishes.map(finish => person.ask(finish.href, { headers: NAVIGATES })))
+  assert.deepEqual([...new Set(answers.map(res => res.headers.get('location')))], [TASK + NEXT])
+  for (const res of answers) person.take(TASK, res)
+  const count = person.jar(TASK).get(ROUND)
+  assert.match(count ?? '', /\.1$/)
+  assert.equal((await person.follow(begin(TASK))).end, TASK + NEXT)
+  assert.equal(person.jar(TASK).get(ROUND), count)
+})
+
+test('a browser that loses what a hand-over gives it goes round three times and stops at the page of the app', async t => {
+  const { later, browser, codes } = await setup(t)
+  for (const lost of ['the session', 'the proof of the browser']) {
+    const person = browser()
+    await person.signIn(HUB, 'ada@example.com')
+    let rounds = 0
+    let end = ''
+    for (; rounds < 10; rounds++) {
+      const issue = (await person.visit(begin(TASK))).to
+      if (issue.pathname !== `${ROUTE}/issue`) {
+        end = issue.href
+        break
+      }
+      const finish = (await person.visit(issue.href)).to
+      if (lost === 'the proof of the browser') finish.searchParams.set('token', 'x'.repeat(43))
+      await person.visit(finish.href)
+      person.jar(TASK).delete(SESSION)
+    }
+    assert.equal(rounds, 3, lost)
+    assert.equal(end, fallback(TASK), lost)
+    const refused = await person.visit(begin(TASK))
+    assert.deepEqual(refused.res.headers.getSetCookie(), [], 'a refused round does not make the wait longer')
+    assert.equal((await person.follow(begin(FACTORY, APPS[1][2]))).end, FACTORY + APPS[1][2], 'each app has its own count')
+    later(121)
+    person.jar(TASK).delete(ROUND)
+    assert.equal((await person.follow(begin(TASK))).end, TASK + NEXT)
+  }
+  assert.ok((await codes()).length <= 10)
+})
+
+test('a count or a value the server did not write starts a new one, and nothing in an address changes the count', async t => {
+  const { browser } = await setup(t)
+  const person = browser()
+  await person.signIn(HUB, 'ada@example.com')
+  for (const forged of ['x', 'x'.repeat(43), 'x'.repeat(43) + '.', 'x'.repeat(43) + '.-1', 'x'.repeat(43) + '.100', 'x'.repeat(43) + '.1e1']) {
     person.jar(TASK).set(ROUND, forged)
     await person.visit(begin(TASK))
-    assert.match(person.jar(TASK).get(ROUND) ?? '', /^[A-Za-z0-9_-]{43}\.1$/)
+    assert.match(person.jar(TASK).get(ROUND) ?? '', /^[A-Za-z0-9_-]{43}\.0$/)
     assert.ok(!person.jar(TASK).get(ROUND)?.startsWith('xxxxx'))
   }
-  later(1)
-  assert.ok(platform.clock.now())
+  person.jar(TASK).set(ROUND, 'y'.repeat(43) + '.3')
+  for (const more of ['', '&open', '&fresh', '&fresh=1', '&round=0', '&mail', '&app=task']) {
+    const { res, to } = await person.visit(begin(TASK) + more)
+    assert.equal(to.href, fallback(TASK), more)
+    assert.deepEqual(res.headers.getSetCookie(), [], more)
+  }
 })
 
 test('a browser that keeps no cookies ends at a page after one round trip', async t => {
