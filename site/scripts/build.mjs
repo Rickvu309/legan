@@ -17,7 +17,7 @@ const dist = join(site, 'dist')
 const tokensCss = readFileSync(join(system, 'tokens/tokens.css'), 'utf8')
 const roots = tokensCss.match(/:root\s*\{[^}]*\}/g)
 if (!roots || roots.length < 3) throw new Error('Missing design system tokens or sizing rules')
-const tokens = roots.join('\n')
+const tokens = [...roots, readFileSync(join(system, 'tokens/brand.css'), 'utf8')].join('\n')
 
 const hashOf = bytes => createHash('sha256').update(bytes).digest('hex').slice(0, 10)
 
@@ -150,6 +150,10 @@ const primaryFont = readdirSync(appOut).find(name => /^InterVariable-primary-[\w
 if (!primaryFont) throw new Error('The app build wrote no primary InterVariable font')
 const fontPreload = `<link rel="preload" href="/assets/app/${primaryFont}" as="font" type="font/woff2" crossorigin>`
 copyFileSync(join(src, 'recover.js'), join(appOut, 'recover.js'))
+const keptScript = readFileSync(join(src, 'kept.js'))
+const keptName = `kept-page-${hashOf(keptScript)}.js`
+writeFileSync(join(appOut, keptName), keptScript)
+writeFileSync(join(appOut, 'kept.html'), readFileSync(join(src, 'kept.html'), 'utf8').replace('/kept.js', `/${keptName}`))
 const recoverScript = '<script src="/assets/app/recover.js"></script>'
 for (const page of ['index.html', 'login.html']) {
   const file = join(appOut, page)

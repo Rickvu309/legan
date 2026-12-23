@@ -141,7 +141,7 @@ async function main() {
     const backend = `http://127.0.0.1:${port}`
     const site = await startSite({ backendOrigin: backend, edgeSecret })
     try {
-      const results = await smoke({ site: site.origin, backend, version })
+      const results = await smoke({ site: site.origin, origin: 'https://legan.app', backend, version })
       const failed = results.filter(r => !r.ok)
       assert.deepEqual(failed, [], failed.map(r => `${r.name}: ${r.detail}`).join('; '))
       return `${results.length} checks`

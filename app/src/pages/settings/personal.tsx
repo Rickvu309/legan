@@ -6,6 +6,7 @@ import { saveWorkspace } from '../../lib/remote/index.ts'
 import { AVATAR_COLORS, ColorSwatches, Input, Button, Avatar, Badge, WorkspaceAvatar, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, Popover, usePopover, openDialog, toast } from '../../design-system/index.ts'
 import { HOME_VIEWS } from '../../shell/sidebarItems.ts'
 import { available, hiddenPath } from '../../lib/available.ts'
+import { shownHost } from '../../lib/mode.ts'
 import { openCustomize } from '../org/Sidebar.tsx'
 import { Page, TextField, setIn, initialsOf } from './kit.tsx'
 
@@ -218,7 +219,7 @@ export function Workspace({ openDelete }: { openDelete: boolean }) {
               onCommit={renameWorkspace} />
           } />
           <SettingsRow label="URL" control={
-            <TextField value={ws.slug} label="Workspace URL" prefix="legan.app/" normalize={v => v.trim().toLowerCase()}
+            <TextField value={ws.slug} label="Workspace URL" prefix={`${shownHost()}/`} normalize={v => v.trim().toLowerCase()}
               validate={v => !/^[a-z0-9-]{3,}$/.test(v) ? 'Use 3 or more lowercase letters, numbers or hyphens' : ''}
               onCommit={moveWorkspace} />
           } />

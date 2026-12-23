@@ -86,6 +86,14 @@ export function checkContrast(css, pairs = textSurfaces, minimum = MIN_TEXT_CONT
   return { count, problems }
 }
 
+export function unusedTokens(tokenCss, sources, dynamic = []) {
+  const text = sources.join('\n')
+  return tokenCss.flatMap(css => [...new Set(inspectTokens('tokens.css', css).defined)])
+    .filter(name => !dynamic.some(prefix => name.startsWith(prefix)))
+    .filter(name => !new RegExp(`(?<![\\w-])${name}(?![\\w-])(?!\\s*:)`).test(text))
+    .map(name => `${name} is defined and never used; delete it, or use it outside the docs and stories`)
+}
+
 const kebab = key => key.replace(/[A-Z]/g, c => '-' + c.toLowerCase())
 
 export function checkMotionMirror(css, { DURATION, EASE }) {

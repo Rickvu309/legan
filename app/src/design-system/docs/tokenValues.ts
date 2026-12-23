@@ -28,15 +28,12 @@ export function useTokenValues(names: readonly string[]): Record<string, string>
 
 export const curves: [token: string, use: string][] = [
   ['--ease-quad-out', 'Hover and fade'],
-  ['--ease-cubic-out', 'Compact panels'],
   ['--ease-out', 'Entrance, exit and press'],
   ['--ease-quart-out', 'Cards and popovers'],
   ['--ease-expo-out', 'Command menu and dialogs'],
   ['--ease-list-shift', 'Insert or reorder a row'],
-  ['--ease-cubic-in-out', 'Toggles and tab selection'],
   ['--ease-in-out', 'Drop a board card'],
   ['--ease-drawer', 'Panels and drawers'],
-  ['--ease-spring-gentle', 'Sheets'],
   ['--ease-spring', 'Sidebar width'],
 ]
 
