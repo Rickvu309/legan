@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { changedFiles, inOrder, inside } from '../files.mjs'
+import { changedFiles, copyDraft, inOrder, inside, sha256 } from '../files.mjs'
 import { sleep } from './harness.mjs'
 
 function tracked() {
@@ -68,6 +69,27 @@ test('a file untouched since its last hash is not read again, and one touched ju
   const again = await changedFiles(dir, {}, older)
   assert.notEqual(again.changed[0].sha, 'remembered')
   assert.notEqual(again.changed[0].sha, real)
+})
+
+const WRITER = `const fs = require('node:fs')
+const failed = {}
+let writes = 0
+for (const end = Date.now() + 2000; Date.now() < end; writes++) try { fs.writeFileSync('report.md', '# Corrected') } catch (error) { failed[error.code] = (failed[error.code] ?? 0) + 1 }
+console.log(JSON.stringify({ failed, wrote: writes > 100 }))`
+
+test('the agent can write its report at any moment while the runner copies it, also on Windows', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-copy-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  writeFileSync(join(dir, 'report.md'), '# Corrected')
+  const writer = spawn(process.execPath, ['-e', WRITER], { cwd: dir, stdio: ['ignore', 'pipe', 'inherit'] })
+  let said = ''
+  let closed = false
+  writer.stdout.on('data', chunk => { said += chunk })
+  writer.on('close', () => { closed = true })
+  while (!closed) await copyDraft(dir, true)
+  assert.deepEqual(JSON.parse(said), { failed: {}, wrote: true })
+  const copy = await copyDraft(dir, true)
+  assert.deepEqual([copy.path, readFileSync(copy.full, 'utf8'), copy.sha], ['report.md', '# Corrected', sha256('# Corrected')])
 })
 
 test('an input goes only into the task folder, and never under a name that starts with a dot', () => {
