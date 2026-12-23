@@ -69,6 +69,7 @@ export const StopABuild: Story = {
   ...page(`${PATH}/wo-wor-9`, { setup: busyProject }),
   name: 'A build is followed and stopped here',
   play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText(/^1[2-4]:\d\d$/, undefined, { timeout: 5000 })).toBeVisible()
     const next = within(await within(canvasElement).findByRole('region', { name: 'Next step' }))
     await new Promise(done => setTimeout(done, 700))
     await userEvent.click(next.getByRole('button', { name: 'Stop' }))
@@ -125,7 +126,7 @@ export const BesideTheChat: Story = {
     await expect(work.getByRole('link', { name: 'Review attempt 2' })).toHaveClass('primary')
     await userEvent.click(work.getByRole('tab', { name: 'Files' }))
     await expect(await work.findByRole('link', { name: /server\/auth\/emailLink\.ts/ })).toBeVisible()
-    await userEvent.click(within(work.getByRole('region', { name: 'Other builds' })).getByRole('button', { name: /WO-8/ }))
+    await userEvent.click(within(work.getByRole('region', { name: 'Other builds' })).getByRole('button', { name: /Skip invoices that are paid or void Delivered WO-8/ }))
     await waitFor(() => expect(work.getByRole('heading', { name: 'Skip invoices that are paid or void' })).toHaveFocus())
     await userEvent.click(work.getByRole('tab', { name: 'Pull requests' }))
     await expect(await work.findByRole('link', { name: /#121/ })).toHaveAttribute('target', '_blank')
