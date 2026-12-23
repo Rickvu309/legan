@@ -49,7 +49,7 @@
   },
   "pages--search-results": {
     "source": "src/pages/assist/Search.stories.tsx",
-    "hash": "0869b37fe9f53068"
+    "hash": "07fa93d2dc45817d"
   },
   "pages--session-follow-up": {
     "source": "src/pages/assist/WorkSession.stories.tsx",
