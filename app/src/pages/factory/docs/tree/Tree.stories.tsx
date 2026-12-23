@@ -6,7 +6,7 @@ import { getState, update } from '../../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../../StoryPage.tsx'
 import { standIn } from '../../api.ts'
 
-const meta = { title: 'Pages/Factory documents', id: 'pages-factory-documents', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
+const meta = { title: 'Pages/Factory document tree', id: 'pages-factory-documents', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
 export default meta
 

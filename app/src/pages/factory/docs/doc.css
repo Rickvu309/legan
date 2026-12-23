@@ -5,7 +5,9 @@
 .doc-scroll { flex: 1; min-width: 0; overflow: hidden auto; overscroll-behavior: contain; scrollbar-gutter: stable; scroll-padding-block: var(--space-12); }
 .doc-column { position: relative; box-sizing: border-box; width: 100%; max-width: calc(600px + 2 * 64px); margin-inline: auto; padding: var(--space-12) 64px calc(2 * var(--space-12)); }
 .doc-row:is([data-room=narrow], [data-room=small]) .doc-column { max-width: calc(600px + var(--space-6) + 64px); padding-inline: var(--space-6) 64px; padding-top: var(--space-8); }
-.doc-column .iss-title { overflow-wrap: anywhere; }
+.doc-title { display: block; width: 100%; height: 1lh; overflow: hidden; resize: none; overflow-wrap: anywhere; color: var(--heading); }
+.doc-title::placeholder { color: var(--caption); }
+.doc-title:focus-visible { outline: none; }
 .doc-column > .callout { margin-top: var(--space-4); }
 .doc-column .callout-text > .btn { margin-top: var(--space-2); }
 .doc-column .callout-title { overflow-wrap: anywhere; }

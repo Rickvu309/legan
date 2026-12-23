@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '../../../../design-system/index.ts'
 import { useRecords } from '../../kit/useEdits.ts'
-import type { DocKind } from '../content.ts'
+import type { DocKind } from '../../kit/spec.ts'
 import { addSpec } from './addSpec.ts'
 import { SECTIONS, type SectionWords } from './sections.ts'
 import './tree.css'

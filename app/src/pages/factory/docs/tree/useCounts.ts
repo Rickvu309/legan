@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { useStore } from '../../../../lib/store.ts'
 import { useOpenCounts } from '../../suggest/index.ts'
-import type { DocKind } from '../content.ts'
+import type { DocKind } from '../../kit/spec.ts'
 
 export type SpecCounts = { suggestions: ReadonlyMap<string, number>; comments: ReadonlyMap<string, number> }
 

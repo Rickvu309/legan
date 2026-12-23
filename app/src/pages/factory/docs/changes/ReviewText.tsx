@@ -3,7 +3,7 @@ import type { Block, Criterion } from '../../../../../../shared/index.ts'
 import { Button, Icon, IconButton } from '../../../../design-system/index.ts'
 import { ChangedText } from '../../../workspace/documents/index.ts'
 import { withChanges, withCriteria, type Row } from '../../suggest/index.ts'
-import type { DocContent } from '../content.ts'
+import type { DocContent } from '../../kit/spec.ts'
 import { counted, textOf, wordsFor } from './steps.ts'
 import type { Review } from './useReview.ts'
 import '../../kit/kit.css'
@@ -48,7 +48,7 @@ export function ReviewText({ review, value, children }: { review: Review; value:
   }
   return (
     <div className="doc-review" tabIndex={-1}>
-      <ChangedText {...shared} rows={title} frame={(text, { key, mark, aside }) => <h1 key={key} className="iss-title type-title doc-review-title" {...mark} data-block={undefined}>{text}{aside}</h1>} />
+      <ChangedText {...shared} rows={title} frame={(text, { key, mark, aside }) => <h1 key={key} className="doc-title type-title doc-review-title" {...mark} data-block={undefined}>{text}{aside}</h1>} />
       {children}
       <Note review={review} />
       <Stale review={review} />

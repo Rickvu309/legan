@@ -22,7 +22,7 @@ import { useSuggestions } from '../suggest/index.ts'
 import { ReviewBar, ReviewOffer } from './changes/ReviewBar.tsx'
 import { ReviewText } from './changes/ReviewText.tsx'
 import { useReview } from './changes/useReview.ts'
-import type { DocKind } from './content.ts'
+import type { DocKind } from '../kit/spec.ts'
 import { FormatBar, type Bar } from './FormatBar.tsx'
 import { Relations, type RelationGroup } from './Relations.tsx'
 import { rememberOpen } from './tree/lastOpen.ts'
@@ -163,7 +163,7 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary, note
           <div className="doc-scroll">
             <div ref={column} className="doc-column">
               {reviewing ? <ReviewText review={review} value={content}>{head}</ReviewText> : <>
-                <Title label={`${name} title`} value={record.title} selected={selectTitle} onChange={title => edits.edit({ title })} />
+                <Title className="doc-title" label={`${name} title`} value={record.title} selected={selectTitle} onChange={title => edits.edit({ title })} />
                 {head}
                 <RecordBody id={id} value={record.body} placeholder={placeholder} controls={setBar} onChange={body => edits.edit({ body })} />
                 {kind === 'requirement' && <Criteria value={record.criteria ?? NONE} onChange={criteria => edits.edit({ criteria } as never)} />}

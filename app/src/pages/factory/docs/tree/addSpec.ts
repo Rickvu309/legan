@@ -5,7 +5,7 @@ import { getRoute, navigate } from '../../../../lib/router.ts'
 import { getState } from '../../../../lib/store.ts'
 import { arrived, factoryApi } from '../../api.ts'
 import { KINDS, recordPath } from '../../kit/kinds.ts'
-import type { DocKind } from '../content.ts'
+import type { DocKind } from '../../kit/spec.ts'
 import { endOrder } from './place.ts'
 import { COLLECTION, placed } from './sections.ts'
 

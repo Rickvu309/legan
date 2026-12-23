@@ -1,5 +1,5 @@
 .doc-review { outline: none; }
-.iss-title.doc-review-title { height: auto; min-height: 1lh; overflow: visible; overflow-wrap: anywhere; }
+.doc-title.doc-review-title { height: auto; min-height: 1lh; overflow: visible; overflow-wrap: anywhere; }
 .doc-review-note { display: flex; align-items: flex-start; gap: var(--space-2); margin-top: var(--space-4); font-size: var(--text-sm); line-height: 20px; color: var(--muted); }
 .doc-review-note > .ico { flex: none; height: 20px; }
 .doc-review-note > div { display: grid; min-width: 0; }

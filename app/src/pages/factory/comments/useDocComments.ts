@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import type { FactoryComment, FactoryLink } from '../../../../../shared/index.ts'
 import { useStore } from '../../../lib/store.ts'
-import type { DocContent } from '../docs/content.ts'
+import type { DocContent } from '../kit/spec.ts'
 import { threadsOn } from '../kit/comments.ts'
 import { isEdited, orderOf, place, type Span } from './anchor.ts'
 

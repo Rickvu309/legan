@@ -1,4 +1,4 @@
-import type { DocKind } from '../content.ts'
+import type { DocKind } from '../../kit/spec.ts'
 
 const KEY = 'legan.factory.open'
 

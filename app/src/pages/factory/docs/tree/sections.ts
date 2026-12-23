@@ -1,6 +1,6 @@
 import type { Blueprint, Requirement } from '../../../../../../shared/index.ts'
 import { blueprintSection, requirementSection } from '../../kit/fields.ts'
-import type { DocKind } from '../content.ts'
+import type { DocKind } from '../../kit/spec.ts'
 import type { Placed } from './place.ts'
 
 export type SectionWords = { id: string; label: string; add: string; empty: string; hint: string }

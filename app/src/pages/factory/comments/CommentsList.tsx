@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { EmptyState, SegmentedControl } from '../../../design-system/index.ts'
-import type { DocContent } from '../docs/content.ts'
+import type { DocContent } from '../kit/spec.ts'
 import { startThread } from '../kit/comments.ts'
 import { CommentComposer } from '../kit/RecordComments.tsx'
 import { ThreadCard } from './ThreadCard.tsx'

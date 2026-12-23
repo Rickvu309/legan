@@ -2,7 +2,7 @@ import { toast } from '../../../../design-system/index.ts'
 import { getRoute, navigate } from '../../../../lib/router.ts'
 import { listPath, recordPath } from '../../kit/kinds.ts'
 import { editRecord } from '../../kit/useEdits.ts'
-import type { DocKind } from '../content.ts'
+import type { DocKind } from '../../kit/spec.ts'
 import { COLLECTION, type Spec } from './sections.ts'
 
 export function archiveSpec(kind: DocKind, { id, key, project }: Spec, { open, next, inside }: { open: boolean; next: string | null; inside: number }): void {

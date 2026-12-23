@@ -7,7 +7,7 @@ import { frameReady, inFrame, page, pageParameters } from '../../../StoryPage.ts
 import { standIn } from '../../api.ts'
 
 const meta = {
-  title: 'Pages/Factory suggestions',
+  title: 'Pages/Factory suggestion review',
   id: 'pages-factory-suggestions',
   tags: ['!autodocs'],
   parameters: pageParameters,
@@ -59,7 +59,7 @@ export const AcceptOne: Story = {
     await expect(accept).toHaveFocus()
     await expect(paragraph('o1')).not.toEqual(before)
     await userEvent.click(await inToast().findByRole('button', { name: 'Undo' }))
-    await waitFor(() => expect(screen.getByText('The suggestion is open again')).toBeVisible())
+    await waitFor(() => expect(inToast().getByText('The suggestion is open again')).toBeVisible())
     await waitFor(() => expect(paragraph('o1')).toEqual(before))
     await at('1 / 7')
   },

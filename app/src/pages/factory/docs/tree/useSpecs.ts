@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { useRecords } from '../../kit/useEdits.ts'
-import type { DocKind } from '../content.ts'
+import type { DocKind } from '../../kit/spec.ts'
 import { placeInSections, type PlacedSection } from './place.ts'
 import { COLLECTION, SECTIONS, placed, type Spec } from './sections.ts'
 

@@ -1,5 +1,5 @@
 import type { Block, FactoryComment } from '../../../../../shared/index.ts'
-import type { DocContent } from '../docs/content.ts'
+import type { DocContent } from '../kit/spec.ts'
 
 export type Quote = NonNullable<FactoryComment['quote']>
 
