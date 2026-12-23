@@ -24,7 +24,7 @@ function useWorkOrders(project: string, belongs: (pins: { blueprint: { id: strin
   return useRecords('workOrders', project).filter(order => order.pins && belongs(order.pins)).map(order => {
     const latest = attempts.find(one => one.id === order.latestAttempt)?.state
     const { words, group } = stageOf(order.stage, latest)
-    const relation: Relation = { id: order.id, kind: 'workOrder', key: order.key, title: order.title, mark: <StageMark stage={order.stage} latestAttempt={latest} />, words }
+    const relation: Relation = { id: order.id, kind: 'workOrder', key: order.key, title: order.title, mark: <StageMark stage={order.stage} latestAttempt={latest} />, words, group }
     return { group, at: order.updatedAt ?? order.createdAt, relation }
   }).toSorted(byUrgency).map(one => one.relation)
 }
