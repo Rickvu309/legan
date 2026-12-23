@@ -120,7 +120,7 @@
 }
 
 .tst-results { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); }
-.tst-result[aria-pressed=true] { color: var(--tst-text); background: var(--tst-tint); border-color: transparent; box-shadow: none; }
+.tst-result[aria-pressed=true], .tst-result[aria-pressed=true]:is(:hover, :active) { color: var(--tst-text); background: var(--tst-tint); border-color: transparent; box-shadow: none; }
 .tst-result[data-status=passed] { --tst-tint: var(--tone-success-tint); --tst-text: var(--tone-success-text); }
 .tst-result[data-status=failed] { --tst-tint: var(--tone-danger-tint); --tst-text: var(--tone-danger-text); }
 .tst-result[data-status=blocked] { --tst-tint: var(--tone-warning-tint); --tst-text: var(--tone-warning-text); }
