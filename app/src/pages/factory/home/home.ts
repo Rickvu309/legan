@@ -1,6 +1,7 @@
-import type { AgentSession, Blueprint, Doc, FactoryRecordKind, FactorySuggestion, PullRequest, Requirement, RunState, SpecProposal, SpecRevision, TestRun, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
+import type { AgentChat, AgentSession, Blueprint, Doc, FactoryRecordKind, FactorySuggestion, PullRequest, Requirement, RunState, SpecProposal, SpecRevision, TestRun, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
 import { sessionMark, sessionState, STATE_LABEL } from '../../../lib/agent/agentSession.ts'
 import { blueprintState, type BlueprintState } from '../blueprints/state.ts'
+import type { ModuleId } from '../frame/paths.ts'
 import type { Visit } from '../frame/recent.ts'
 import { byKey, KINDS, listPath, recordPath } from '../kit/kinds.ts'
 
@@ -16,6 +17,7 @@ export type HomeFacts = {
   suggestions: readonly FactorySuggestion[]
   testRuns: readonly TestRun[]
   sessions: readonly AgentSession[]
+  chats: readonly AgentChat[]
   documents: readonly Doc[]
 }
 
@@ -24,7 +26,7 @@ export type HomeMark =
   | { of: 'session'; status: string }
   | { of: 'icon'; icon: string }
 
-export type HomeRow = { id: string; to: string; title: string; key: string | null; mark: HomeMark; step: string; at: string }
+export type HomeRow = { id: string; module: ModuleId; chat?: { session: string } | { chatId: string }; to: string; title: string; key: string | null; mark: HomeMark; step: string; at: string }
 
 const STEPS: Partial<Record<WorkOrderStage, string>> = {
   needs_input: 'Answer the agent',
@@ -46,7 +48,7 @@ const many = (count: number, one: string, more: string): string => `${count} ${c
 const latestAttempt = ({ attempts }: HomeFacts, order: WorkOrder): WorkAttempt | undefined => attempts.find(one => one.id === order.latestAttempt)
 
 const orderRow = (facts: HomeFacts, order: WorkOrder, step: string): HomeRow => ({
-  id: order.id, to: recordPath('workOrder', order.key), title: order.title, key: order.key, step, at: changedAt(order),
+  id: order.id, module: 'work-orders', to: recordPath('workOrder', order.key), title: order.title, key: order.key, step, at: changedAt(order),
   mark: { of: 'order', stage: order.stage, latest: latestAttempt(facts, order)?.state },
 })
 
@@ -58,7 +60,7 @@ const waitingOrders = (facts: HomeFacts): HomeRow[] => facts.orders.flatMap(orde
 const waitingBlueprints = (facts: HomeFacts): HomeRow[] => facts.blueprints.flatMap(one => {
   const { state, blocked, next } = blueprintState(one, facts.requirements, facts.revisions)
   if (blocked || state === 'approved') return []
-  return [{ id: one.id, to: recordPath('blueprint', one.key), title: one.title, key: one.key, mark: { of: 'icon', icon: 'facBlueprints' }, step: state === 'draft' ? 'Approve it' : `Approve revision ${next}`, at: changedAt(one) }]
+  return [{ id: one.id, module: 'blueprints', to: recordPath('blueprint', one.key), title: one.title, key: one.key, mark: { of: 'icon', icon: 'facBlueprints' }, step: state === 'draft' ? 'Approve it' : `Approve revision ${next}`, at: changedAt(one) }]
 })
 
 function waitingSuggestions(facts: HomeFacts): HomeRow[] {
@@ -74,19 +76,19 @@ function waitingSuggestions(facts: HomeFacts): HomeRow[] {
     const mark: HomeMark = { of: 'icon', icon: 'edit' }
     if (!of) {
       const { name, plural } = KINDS[kind]
-      return [{ id: `new:${id}`, to: listPath(kind, facts.project), title: `${many(group.length, `new ${name.toLowerCase()}`, `new ${plural.toLowerCase()}`)} suggested`, key: null, mark, step: 'Accept or reject', at }]
+      return [{ id: `new:${id}`, module: KINDS[kind].module, to: listPath(kind, facts.project), title: `${many(group.length, `new ${name.toLowerCase()}`, `new ${plural.toLowerCase()}`)} suggested`, key: null, mark, step: 'Accept or reject', at }]
     }
     const record = recordOf(facts, kind, of)
     if (!record) return []
     const changes = group.flatMap(one => one.changes).filter(change => change.state === 'open').length
-    return changes ? [{ id: `changes:${id}`, to: recordPath(kind, record.key), title: record.title, key: record.key, mark, step: `Look at ${many(changes, 'suggestion', 'suggestions')}`, at }] : []
+    return changes ? [{ id: `changes:${id}`, module: KINDS[kind].module, to: recordPath(kind, record.key), title: record.title, key: record.key, mark, step: `Look at ${many(changes, 'suggestion', 'suggestions')}`, at }] : []
   })
 }
 
 const waitingProposals = (facts: HomeFacts): HomeRow[] => facts.proposals.filter(one => one.state === 'proposed').flatMap(one => {
   const order = facts.orders.find(item => item.id === one.order)
   const record = recordOf(facts, one.kind, one.of)
-  return order && record ? [{ id: one.id, to: `${recordPath('workOrder', order.key)}/review`, title: record.title, key: record.key, mark: { of: 'icon', icon: 'edit' }, step: 'Decide on the change', at: one.at }] : []
+  return order && record ? [{ id: one.id, module: 'work-orders', to: `${recordPath('workOrder', order.key)}/review`, title: record.title, key: record.key, mark: { of: 'icon', icon: 'edit' }, step: 'Decide on the change', at: one.at }] : []
 })
 
 function failedTests({ testRuns }: HomeFacts): HomeRow[] {
@@ -96,11 +98,11 @@ function failedTests({ testRuns }: HomeFacts): HomeRow[] {
     const settled = run.results.filter(one => one.status !== 'untested' && !seen.has(one.case))
     settled.forEach(one => seen.add(one.case))
     const failed = settled.filter(one => one.status === 'failed' && !one.workOrder).length
-    return failed ? [{ id: run.id, to: recordPath('testRun', run.key), title: run.title, key: run.key, mark: { of: 'session', status: 'failed' }, step: `Look at ${many(failed, 'failed test', 'failed tests')}`, at: changedAt(run) }] : []
+    return failed ? [{ id: run.id, module: 'tests', to: recordPath('testRun', run.key), title: run.title, key: run.key, mark: { of: 'session', status: 'failed' }, step: `Look at ${many(failed, 'failed test', 'failed tests')}`, at: changedAt(run) }] : []
   })
 }
 
-function chats({ sessions, attempts }: HomeFacts): AgentSession[] {
+function talks({ sessions, attempts }: HomeFacts): AgentSession[] {
   const builds = new Set(attempts.map(one => one.session))
   return sessions.filter(one => !builds.has(one.id) && !one.archivedAt)
 }
@@ -108,12 +110,27 @@ function chats({ sessions, attempts }: HomeFacts): AgentSession[] {
 const chatAt = (session: AgentSession): string => session.activities.at(-1)?.at ?? session.createdAt
 
 const chatRow = (session: AgentSession, step: string): HomeRow => ({
-  id: session.id, to: `/workbench/${session.id}`, title: session.title || 'Untitled chat', key: null, mark: { of: 'session', status: sessionMark(session) }, step, at: chatAt(session),
+  id: session.id, module: 'home', chat: { session: session.id }, to: `/workbench/${session.id}`, title: session.title || 'Untitled chat', key: null, mark: { of: 'session', status: sessionMark(session) }, step, at: chatAt(session),
 })
+
+const STATED: ReadonlySet<string> = new Set(['pending', 'active', 'stopping', 'error', 'lost', 'stale', 'waiting'])
+
+const stateText = (state: ReturnType<typeof sessionState>): string => STATED.has(state) ? STATE_LABEL[state] : ''
+
+const answerRow = (chat: AgentChat): HomeRow => ({
+  id: chat.id, module: 'home', chat: { chatId: chat.id }, to: `/workbench/${chat.id}`, title: chat.title || 'Untitled chat', key: null, mark: { of: 'session', status: chat.busy ? 'running' : 'done' },
+  step: chat.busy ? STATE_LABEL.active : '', at: chat.updatedAt ?? chat.createdAt,
+})
+
+export function waitingIn(rows: readonly HomeRow[]): Partial<Record<ModuleId, number>> {
+  const counts: Partial<Record<ModuleId, number>> = {}
+  for (const { module } of rows) counts[module] = (counts[module] ?? 0) + 1
+  return counts
+}
 
 export const needsYou = (facts: HomeFacts): HomeRow[] => [
   ...waitingOrders(facts),
-  ...chats(facts).filter(one => sessionState(one) === 'awaitingInput').map(one => chatRow(one, 'Answer Legan')),
+  ...talks(facts).filter(one => sessionState(one) === 'awaitingInput').map(one => chatRow(one, 'Answer Legan')),
   ...waitingBlueprints(facts),
   ...waitingSuggestions(facts),
   ...waitingProposals(facts),
@@ -142,16 +159,17 @@ const visitRow = (facts: HomeFacts, { kind, id, at }: Visit): HomeRow[] => {
   const mark: HomeMark = { of: 'icon', icon: ICONS[kind] }
   if (kind === 'document') {
     const doc = facts.documents.find(one => one.id === id)
-    return doc ? [{ id, to: `/factory/${facts.project}/documents/${id}`, title: doc.title || 'Untitled', key: null, mark, step: '', at }] : []
+    return doc ? [{ id, module: 'documents', to: `/factory/${facts.project}/documents/${id}`, title: doc.title || 'Untitled', key: null, mark, step: '', at }] : []
   }
   const record = recordOf(facts, kind, id)
-  return record ? [{ id, to: recordPath(kind, record.key), title: record.title, key: record.key, mark, step: '', at }] : []
+  return record ? [{ id, module: KINDS[kind].module, to: recordPath(kind, record.key), title: record.title, key: record.key, mark, step: '', at }] : []
 }
 
 export function leftOff(facts: HomeFacts, visits: readonly Visit[], shown: ReadonlySet<string>, limit = 5): HomeRow[] {
   const rows = [
     ...visits.flatMap(visit => visitRow(facts, visit)),
-    ...chats(facts).map(one => chatRow(one, STATE_LABEL[sessionState(one)])),
+    ...talks(facts).map(one => chatRow(one, stateText(sessionState(one)))),
+    ...facts.chats.filter(one => !one.archivedAt && one.messages.length > 0).map(answerRow),
   ]
   return rows.filter(one => !shown.has(one.id)).toSorted(newest).slice(0, limit)
 }
@@ -188,14 +206,14 @@ export type Starter = { label: string; prompt: string }
 export function starters(facts: HomeFacts): Starter[] {
   const written = facts.requirements.filter(one => one.criteria.length)
   const unplanned = written.find(one => !facts.blueprints.some(blueprint => blueprint.requirements.includes(one.id)))
-  const uncut = facts.blueprints.find(one => one.approved && !facts.orders.some(order => order.pins?.blueprint.id === one.id))
+  const uncut = facts.blueprints.find(one => blueprintState(one, facts.requirements, facts.revisions).state === 'approved' && !facts.orders.some(order => order.pins?.blueprint.id === one.id))
   const bare = facts.requirements.find(one => !one.criteria.length)
   const list: (Starter | false | undefined)[] = [
     !facts.requirements.length && { label: 'Draft the first requirements', prompt: 'Draft the first requirements for this project. It should ' },
     !facts.requirements.length && facts.documents[0] && { label: 'Start from the documents', prompt: 'Read this project’s documents and draft the requirements that follow from them.' },
-    unplanned && { label: `Plan ${unplanned.key}`, prompt: `Draft a blueprint for ${unplanned.key}, ${unplanned.title}.` },
-    uncut && { label: `Split ${uncut.key} into work orders`, prompt: `Split ${uncut.key}, ${uncut.title}, into work orders that can each be built and checked alone.` },
-    bare && { label: `Write criteria for ${bare.key}`, prompt: `Suggest acceptance criteria for ${bare.key}, ${bare.title}.` },
+    unplanned && { label: `Plan ${unplanned.title}`, prompt: `Draft a blueprint for ${unplanned.key}, ${unplanned.title}.` },
+    uncut && { label: `Split up ${uncut.title}`, prompt: `Split ${uncut.key}, ${uncut.title}, into work orders that can each be built and checked alone.` },
+    bare && { label: `Write criteria for ${bare.title}`, prompt: `Suggest acceptance criteria for ${bare.key}, ${bare.title}.` },
     !!facts.orders.length && { label: 'What is holding us up?', prompt: 'Which work orders are stuck in this project, and what does each one need?' },
   ]
   return list.filter((one): one is Starter => !!one).slice(0, 3)

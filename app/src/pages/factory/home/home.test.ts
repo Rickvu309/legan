@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AgentSession, Blueprint, FactorySuggestion, Requirement, TestRun, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
+import type { AgentChat, AgentSession, Blueprint, FactorySuggestion, Requirement, TestRun, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
 import { data } from '../demo.ts'
-import { buildingNow, leftOff, needsYou, starters, summary, tracks, type HomeFacts } from './home.ts'
+import { buildingNow, leftOff, needsYou, starters, summary, tracks, waitingIn, type HomeFacts } from './home.ts'
 
 const demo = data()
 const facts = (changes: Partial<HomeFacts> = {}): HomeFacts => ({
   project: 'invoices', requirements: demo.requirements, blueprints: demo.blueprints, orders: demo.workOrders, attempts: demo.workAttempts, deliveries: [], revisions: demo.factoryRevisions,
-  proposals: [], suggestions: [], testRuns: [], sessions: [], documents: [], ...changes,
+  proposals: [], suggestions: [], testRuns: [], sessions: [], chats: [], documents: [], ...changes,
 })
 const order = demo.workOrders[1]!
 
@@ -63,10 +63,28 @@ test('where the person left off skips what is already shown, builds, and records
 test('the ideas follow what the project lacks', () => {
   assert.deepEqual(starters(facts({ requirements: [], blueprints: [], orders: [] })).map(one => one.label), ['Draft the first requirements'])
   const unplanned: Requirement = { ...demo.requirements[0]!, id: 'other', key: 'REQ-9' }
-  assert.equal(starters(facts({ requirements: [unplanned] }))[0]?.label, 'Plan REQ-9')
+  assert.equal(starters(facts({ requirements: [unplanned] }))[0]?.label, `Plan ${unplanned.title}`)
 })
 
 test('one line says what waits and what is being built', () => {
   assert.equal(summary(0, 0), 'Nothing needs you right now.')
   assert.equal(summary(1, 2), '1 thing needs you, and 2 work orders are being built.')
+})
+
+test('a chat with an answer is there to go on with, and an empty one is not', () => {
+  const chat = (id: string, changes: Partial<AgentChat> = {}): AgentChat => ({ id, kind: 'chat', title: id, prompt: '', issue: null, team: null, project: 'invoices', status: 'ready', startedAt: '', createdAt: '2027-01-02T00:00:00Z', messages: [{ id: 'm', role: 'user', text: 'Hi' }], sources: [], ...changes })
+  const rows = leftOff(facts({ chats: [chat('done'), chat('busy', { busy: true }), chat('empty', { messages: [] })] }), [], new Set())
+  assert.deepEqual(rows.map(one => [one.id, one.step, one.chat]), [['done', '', { chatId: 'done' }], ['busy', 'Working', { chatId: 'busy' }]])
+})
+
+test('the counts in the sidebar add up to what Home lists', () => {
+  const rows = needsYou(facts())
+  const counts = waitingIn(rows)
+  assert.deepEqual(counts, { 'work-orders': 1, blueprints: 1 })
+  assert.equal(Object.values(counts).reduce((sum, n) => sum + n, 0), rows.length)
+})
+
+test('splitting is offered only for a blueprint that is approved as it is now', () => {
+  assert.ok(!starters(facts()).some(one => one.label.startsWith('Split')))
+  assert.ok(starters(facts({ requirements: demo.requirements.map(one => one.id === 'rqm-2' ? { ...one, criteria: demo.factoryRevisions.find(kept => kept.id === 'rqm-2:1')!.criteria } : one) })).some(one => one.label === 'Split up Late payment report'))
 })

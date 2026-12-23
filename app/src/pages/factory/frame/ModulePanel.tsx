@@ -6,15 +6,15 @@ import { MODULES } from './modules.ts'
 import type { ModuleId } from './paths.ts'
 import './frame.css'
 
-type ModulePanelProps = { project: Project; module: ModuleId; toolbar?: ReactNode; children: ReactNode }
+type ModulePanelProps = { project: Project; module: ModuleId; toolbar?: ReactNode; onAgent?: () => void; children: ReactNode }
 
-export function ModulePanel({ project, module, toolbar, children }: ModulePanelProps) {
+export function ModulePanel({ project, module, toolbar, onAgent, children }: ModulePanelProps) {
   const { label, create } = MODULES.find(one => one.id === module)!
   return (
     <Panel className="fac-module" title={<Crumbs items={[{ label }]} />} toolbar={toolbar} actions={(
       <>
         {create && <Button icon="plus" className="fac-create" onClick={() => create.run(project.id)}><span className="fac-create-label">{create.label}</span></Button>}
-        <AgentButton context={{ type: 'project', id: project.id }} />
+        {onAgent ? <AgentButton onOpen={onAgent} /> : <AgentButton context={{ type: 'project', id: project.id }} />}
       </>
     )}>
       {children}

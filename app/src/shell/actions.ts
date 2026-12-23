@@ -49,6 +49,14 @@ type StartWorkOptions = {
   sources?: string[]
 }
 
+type PromptExtras = {
+  tools: ReactNode
+  attachments: ReactNode
+  uploading: boolean
+  sent: () => { sources: string[]; files: unknown[] }
+  clear: () => void
+}
+
 type Actions = {
   newIssue: ((options?: NewIssueOptions) => void) | null
   newProject: ((options?: { team?: string; initiative?: string; onCreated?: (id: string) => void }) => void) | null
@@ -71,6 +79,7 @@ type Actions = {
   FeedingChannels: ComponentType<{ teamId: string; children: (channels: unknown) => ReactNode }> | null
   ModelChip: ComponentType<Record<string, unknown>> | null
   modelChoice: ((computer: ThisComputer | undefined, listed: Computer[] | undefined, pick: unknown) => unknown) | null
+  PromptExtras: ComponentType<{ draft: string; children: (extras: PromptExtras) => ReactNode }> | null
   BuildSends: ComponentType<{ issueId: string }> | null
   SessionBody: ComponentType<{ session: AgentSession; skipFirstPrompt?: boolean; hideEnding?: boolean; onReply?: () => void }> | null
   IssueForm?: ComponentType<Record<string, unknown>> | null
@@ -101,6 +110,7 @@ export const actions: Actions = {
   FeedingChannels: null,
   ModelChip: null,
   modelChoice: null,
+  PromptExtras: null,
   BuildSends: null,
   SessionBody: null,
 }

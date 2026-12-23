@@ -1,8 +1,10 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Project } from '../../../../../shared/index.ts'
 import { IconButton, Menu, Sidebar, SidebarItem, Tooltip, useHasRail, useHotkey, usePopover } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { actions } from '../../../shell/actions.ts'
+import { needsYou, waitingIn } from '../home/home.ts'
+import { useFacts } from '../home/useFacts.ts'
 import { MODULES, type FactoryModule } from './modules.ts'
 import { modulePath, type ModuleId } from './paths.ts'
 import { PersonBar } from './PersonBar.tsx'
@@ -15,6 +17,8 @@ const spoken = (keys: string): string => keys.toUpperCase().replace(' ', ' then 
 
 export function FactoryFrame({ project, module, current, children }: FrameProps) {
   const alone = !useHasRail()
+  const facts = useFacts(project.id)
+  const waiting = useMemo(() => waitingIn(needsYou(facts)), [facts])
   const active = MODULES.find(one => one.id === module)
   const here = `${project.id} ${module} ${current}`
   const [away, setAway] = useState<string | null>(null)
@@ -43,7 +47,7 @@ export function FactoryFrame({ project, module, current, children }: FrameProps)
           <nav ref={nav} aria-label={project.name}>
             {(['start', 'work', 'setup'] as const).map(group => {
               const items = MODULES.filter(one => one.group === group)
-              return !!items.length && <div key={group} className="fac-nav">{items.map(item => <ModuleLink key={item.id} item={item} project={project.id} active={item.id === module} onOpen={() => setAway(null)} />)}</div>
+              return !!items.length && <div key={group} className="fac-nav">{items.map(item => <ModuleLink key={item.id} item={item} project={project.id} active={item.id === module} waiting={waiting[item.id]} onOpen={() => setAway(null)} />)}</div>
             })}
           </nav>
         )}
@@ -65,12 +69,14 @@ function ModuleKey({ item, project }: { item: FactoryModule; project: string }) 
 
 const noCount = (): number => 0
 
-function ModuleLink({ item, project, active, onOpen }: { item: FactoryModule; project: string; active: boolean; onOpen: () => void }) {
+function ModuleLink({ item, project, active, waiting, onOpen }: { item: FactoryModule; project: string; active: boolean; waiting: number | undefined; onOpen: () => void }) {
   const useCount = item.useCount ?? noCount
-  const count = useCount(project)
+  const own = useCount(project)
+  const count = waiting ?? own
+  const countLabel = waiting ? 'need you' : item.countLabel
   return (
     <Tooltip label={`Go to ${item.label.toLowerCase()}`} keys={spoken(item.key)} side="right">
-      <SidebarItem icon={item.icon} to={modulePath(project, item.id)} current={active} count={count} {...(item.countLabel && { countLabel: item.countLabel })} onClick={onOpen}>{item.label}</SidebarItem>
+      <SidebarItem icon={item.icon} to={modulePath(project, item.id)} current={active} count={count} {...(countLabel && { countLabel })} onClick={onOpen}>{item.label}</SidebarItem>
     </Tooltip>
   )
 }

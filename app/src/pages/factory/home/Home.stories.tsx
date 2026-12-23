@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getRoute } from '../../../lib/router.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
@@ -44,7 +44,7 @@ export const IdeaFillsTheBox: Story = {
   ...page(HOME),
   name: 'An idea fills the box and does not send it',
   play: async ({ canvasElement }) => {
-    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Write criteria for REQ-3' }))
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: /^Write criteria for Xuất bảng/ }))
     const input = await box(canvasElement)
     await waitFor(() => expect(input).toHaveFocus())
     await expect(input.value).toMatch(/^Suggest acceptance criteria for REQ-3/)
@@ -60,7 +60,37 @@ export const Send: Story = {
     await userEvent.type(input, 'Which requirements have no blueprint?{Enter}')
     await expect(await within(canvasElement).findByRole('complementary', { name: 'Agent' })).toBeVisible()
     await waitFor(() => expect(getState().runs[0]).toMatchObject({ project: 'invoices', prompt: 'Which requirements have no blueprint?' }))
-    await expect(input).toHaveValue('')
+    await expect(within(canvasElement).queryByRole('textbox', { name: 'Ask Legan about this project' }), 'one box at a time').toBeNull()
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Close agent' }))
+    await expect(await box(canvasElement)).toHaveValue('')
+    const last = within(await within(canvasElement).findByRole('region', { name: 'Where you left off' }))
+    await userEvent.click(last.getByRole('link', { name: /Which requirements have no blueprint/ }))
+    await expect(await within(canvasElement).findByRole('complementary', { name: 'Agent' })).toBeVisible()
+    await expect(getRoute().path).toBe(HOME)
+  },
+}
+
+export const AgentIsTheBox: Story = {
+  ...page(HOME),
+  name: 'On Home the Agent button goes to the box',
+  play: async ({ canvasElement }) => {
+    const input = await box(canvasElement)
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Agent' }))
+    await waitFor(() => expect(input).toHaveFocus())
+    await expect(getState().agentPanel).toBeNull()
+  },
+}
+
+export const AddADocument: Story = {
+  ...page(HOME),
+  name: 'A document goes along with the question',
+  play: async ({ canvasElement }) => {
+    await box(canvasElement)
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Add to chat' }))
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Invoice reminder guide' }))
+    await userEvent.keyboard('{Escape}')
+    await userEvent.type(await box(canvasElement), 'What does it say?{Enter}')
+    await waitFor(() => expect(getState().runs[0]?.sources).toHaveLength(1))
   },
 }
 
