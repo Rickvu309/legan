@@ -21,7 +21,7 @@ export function Criteria({ value, onChange, end }: CriteriaProps) {
       <h2 id={title} className="fac-head">Acceptance criteria {value.length > 0 && <span className="fac-count">{value.length}</span>}</h2>
       {onChange ? <EditableRows value={value} onChange={onChange} end={end} /> : (
         <ol className="fac-crit-list">
-          {value.map((c, i) => <li key={c.id} className="fac-crit"><span className="fac-crit-n">{i + 1}</span><p className="fac-crit-text type-reading">{c.text}</p>{end?.(c, i)}</li>)}
+          {value.map((c, i) => <li key={c.id} className="fac-crit" data-criterion={c.id}><span className="fac-crit-n">{i + 1}</span><p className="fac-crit-text type-reading">{c.text}</p>{end?.(c, i)}</li>)}
         </ol>
       )}
     </section>
@@ -122,7 +122,7 @@ function EditableRows({ value, onChange, end }: { value: readonly Criterion[]; o
         {rows.map((row, i) => {
           const last = i === rows.length - 1
           return (
-            <li key={row.id} className={'fac-crit' + (last ? ' is-new' : '')}>
+            <li key={row.id} className={'fac-crit' + (last ? ' is-new' : '')} data-criterion={last ? undefined : row.id}>
               <span className="fac-crit-n" aria-hidden="true">{last ? <Icon name="plus" /> : i + 1}</span>
               <Textarea bare autoSize rows={1} className="fac-crit-text type-reading" value={row.text}
                 ref={el => { if (el) fields.current.set(row.id, el); else fields.current.delete(row.id) }}
