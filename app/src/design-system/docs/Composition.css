@@ -17,11 +17,11 @@
 .comp-bar { margin-bottom: var(--space-4); }
 .comp-bar .segment { font-size: var(--text-xs); font-weight: var(--weight-medium); }
 .comp-preview { container: specimen / inline-size; display: flex; flex-direction: column; justify-content: center; align-items: center; min-width: 0; height: 356px; }
-.comp-preview .cblock { width: 100%; max-height: 100%; background: var(--raised); box-shadow: var(--shadow-tile); display: flex; flex-direction: column; }
+.comp-preview .cblock { width: 100%; max-height: 100%; background: var(--raised); box-shadow: var(--shadow-control); display: flex; flex-direction: column; }
 .comp-preview .cblock-head { flex: none; }
 .comp-preview .cblock-pre { padding-block: var(--space-4); line-height: 1.55; }
 .comp-preview .cblock-copy { opacity: 1; }
-.comp-preview .cblock, .comp-frame, .comp-single, .comp-atom, .comp-page { border-radius: var(--r-panel); border: 1px solid var(--hairline); box-shadow: var(--shadow-tile); }
+.comp-preview .cblock, .comp-frame, .comp-single, .comp-atom, .comp-page { border-radius: var(--r-panel); border: 1px solid var(--hairline); box-shadow: var(--shadow-control); }
 .comp-frame, .comp-page { width: 100%; min-width: 0; height: 100%; overflow: hidden; }
 .comp-frame { background: var(--panel); }
 .comp-frame .panel { margin: 0; box-shadow: none; }

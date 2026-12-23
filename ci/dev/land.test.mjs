@@ -26,7 +26,7 @@ const rule = rules[at]
 if (rule.once) fs.writeFileSync(usedFile, JSON.stringify([...used, at]))
 if (rule.stdoutFile) process.stdout.write(fs.readFileSync(rule.stdoutFile, 'utf8'))
 if (rule.run) process.stdout.write(require('node:child_process').execSync(rule.run, { encoding: 'utf8', shell: '/bin/sh' }))
-process.stdout.write(rule.stdout ?? '')
+process.stdout.write((rule.stdout ?? '').replace(/RESET_IN_(\\d+)/, (_, seconds) => Math.ceil(Date.now() / 1000) + Number(seconds)))
 process.stderr.write(rule.stderr ?? '')
 process.exit(rule.status ?? 0)
 `
@@ -893,7 +893,7 @@ const LIMITED = (args, seconds, extra = {}) => ({
   args,
   once: true,
   status: 1,
-  stdout: `HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: ${Math.ceil(Date.now() / 1000) + seconds}\r\nX-Ratelimit-Resource: core\r\n\r\n{"message":"API rate limit exceeded"}`,
+  stdout: `HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: RESET_IN_${seconds}\r\nX-Ratelimit-Resource: core\r\n\r\n{"message":"API rate limit exceeded"}`,
   stderr: 'gh: API rate limit exceeded. (HTTP 403)\n',
   ...extra,
 })
@@ -922,7 +922,7 @@ test('a limit that resets past the 65 minute cap stops land with a clear line an
   assert.equal(mergeCall(s), undefined)
 })
 
-const LIMITED_HEAD = seconds => `HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: ${Math.ceil(Date.now() / 1000) + seconds}\r\n\r\n{"message":"API rate limit exceeded"}`
+const LIMITED_HEAD = seconds => `HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: RESET_IN_${seconds}\r\n\r\n{"message":"API rate limit exceeded"}`
 
 const STRANGER = `#!/bin/sh
 set -e

@@ -77,6 +77,8 @@
   --sage: #A9C281;
   --sky: #AFC6D1;
   --on-field-muted: rgba(255, 255, 255, .82);
+  --ease-cubic-out: cubic-bezier(.215, .61, .355, 1);
+  --ease-cubic-in-out: cubic-bezier(.65, 0, .35, 1);
   --gutter: clamp(20px, 5.6vw, 80px);
   --wrap: 1280px;
   --field-inset: clamp(8px, 1vw, 12px);
