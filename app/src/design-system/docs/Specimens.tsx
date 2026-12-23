@@ -45,7 +45,6 @@ export const COLORS: ColorGroupEntry[] = [
     ['--status', 'Inactive'], ['--status-todo', 'Todo'], ['--status-backlog', 'Backlog'], ['--status-triage', 'Triage'], ['--urgent', 'Urgent'], ['--skipped', 'Skipped'],
     ['--review', 'In review'], ['--pending', 'Pending'], ['--error', 'Error'], ['--idle', 'Away'],
   ]],
-  ['Tones', TONES.map((tone): ColorToken => [`--tone-${tone}-text`, tone[0]!.toUpperCase() + tone.slice(1), `--tone-${tone}-tint`])],
   ['Feedback and labels', [
     ['--error-text', 'Validation', '--panel'], ['--warning-text', 'Warning', '--warning-tint'], ['--warning-tint', 'Warning fill'],
     ['--favorite', 'Favorite'], ['--external-avatar', 'Guest'], ['--email', 'Email'],
