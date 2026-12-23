@@ -1,9 +1,10 @@
-import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
+import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import type { Context, Hono } from 'hono'
-import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { z } from 'zod'
 import { HttpError, newId, type AccountId, type Env, type ErrorBody, type MailMessage, type Module, type Platform, type Queryable } from '../../platform/index.ts'
 import { checkSlug, numbered, RESERVED, slugFromName, slugFromText, type SlugProblem } from './address.ts'
+import { handoverRoutes } from './handover.ts'
+import { clearSession, endLinkedSessions, newToken, openSession, readSessionToken, SESSION_TTL, setSessionCookie, sha256 } from './session.ts'
 
 export type Workspace = { slug: string; name: string }
 
@@ -24,12 +25,10 @@ const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
 const SIGN_IN_TTL = 10 * MINUTE
-const SESSION_TTL = 30 * DAY
 const SESSION_EXTEND_AFTER = HOUR
 const SESSION_CACHE_MS = 5_000
 const MAX_SESSION_CACHE = 10_000
 const MAX_CODE_TRIES = 5
-const COOKIE = 'legan_session'
 const PAGE_ACCOUNT_HEADER = 'x-legan-account'
 const PAGE_ACCOUNT_QUERY = 'account'
 const EMAIL_LIMITS = [
@@ -78,7 +77,6 @@ const workspaceMessages: Record<WorkspaceRefusal['code'], string> = {
 
 const verifyBody = z.union([z.object({ token: z.string().min(1).max(200) }), z.object({ email, code: z.string().max(32) })])
 
-const sha256 = (value: string) => createHash('sha256').update(value).digest()
 const codeHash = (signInId: string, code: string) => sha256(`${signInId}:${code}`)
 const same = (a: Buffer, b: Buffer) => a.length === b.length && timingSafeEqual(a, b)
 
@@ -130,15 +128,6 @@ function signInMail(to: string, code: string, link: string) {
 }
 
 const sessionBody = (account: Account) => ({ account: { id: account.id, email: account.email }, workspace: account.workspace })
-
-function setSessionCookie(c: Context<Env>, token: string) {
-  setCookie(c, COOKIE, token, { prefix: 'host', httpOnly: true, secure: true, sameSite: 'Lax', path: '/', maxAge: SESSION_TTL / 1000 })
-}
-
-function readSessionToken(c: Context<Env>): string | null {
-  const token = getCookie(c, COOKIE, 'host')
-  return token && /^[A-Za-z0-9_-]{43}$/.test(token) ? token : null
-}
 
 function matchPage(c: Context<Env>, accountId: AccountId): AccountId {
   const named = c.req.header(PAGE_ACCOUNT_HEADER) ?? c.req.query(PAGE_ACCOUNT_QUERY)
@@ -217,6 +206,7 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
   async function cleanUp(now: Date) {
     await db.query(`delete from identity_sign_ins where id in (select id from identity_sign_ins where created_at < $1 limit 500)`, [new Date(now.getTime() - DAY)])
     await db.query(`delete from identity_sessions where token_hash in (select token_hash from identity_sessions where expires_at <= $1 limit 500)`, [now])
+    await db.query(`delete from identity_handovers where token_hash in (select token_hash from identity_handovers where expires_at <= $1 limit 500)`, [now])
   }
 
   async function start(c: Context<Env>) {
@@ -227,7 +217,7 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
     await cleanUp(now)
 
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0')
-    const token = randomBytes(32).toString('base64url')
+    const token = newToken()
     const signInId = newId('signin', now.getTime())
 
     const wait = await db.tx(async tx => {
@@ -254,7 +244,7 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
     }
 
     try {
-      await mail.send({ ...signInMail(address, code, `${c.get('pageOrigin')}/login#token=${token}`), idempotencyKey: signInId })
+      await mail.send({ ...signInMail(address, code, `${c.get('pageOrigin')}/login?mail#token=${token}`), idempotencyKey: signInId })
     } catch (error) {
       await db.query(`delete from identity_sign_ins where id = $1`, [signInId])
       log.error('identity.mail_failed', { signInId, error })
@@ -291,13 +281,7 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
       await tx.query(`insert into identity_accounts (id, email, created_at) values ($1, $2, $3) on conflict (email) do nothing`, [newId('acct', now.getTime()), row.email, now])
       const account = (await tx.query<{ id: AccountId; email: string }>(`select id, email from identity_accounts where email = $1`, [row.email])).rows[0]
       if (!account) throw new Error('The account was not saved.')
-      const token = randomBytes(32).toString('base64url')
-      await tx.query(`insert into identity_sessions (token_hash, account_id, created_at, expires_at, extended_at) values ($1, $2, $3, $4, $3)`, [
-        sha256(token),
-        account.id,
-        now,
-        new Date(now.getTime() + SESSION_TTL),
-      ])
+      const token = await openSession(tx, account.id, now)
       return { account, token, signInId: row.id }
     })
     if ('error' in outcome) {
@@ -436,13 +420,13 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
     if (token) {
       const hash = sha256(token)
       const named = c.req.header(PAGE_ACCOUNT_HEADER)
-      const ended = await db.query(`delete from identity_sessions where token_hash = $1 and account_id = coalesce($2, account_id)`, [hash, named ?? null])
-      if (!ended.rowCount && named !== undefined && (await db.query(`select 1 from identity_sessions where token_hash = $1 and expires_at > $2`, [hash, clock.now()])).rowCount) {
+      const ended = await db.tx(tx => endLinkedSessions(tx, hash, named ?? null))
+      if (!ended.length && named !== undefined && (await db.query(`select 1 from identity_sessions where token_hash = $1 and expires_at > $2`, [hash, clock.now()])).rowCount) {
         throw new HttpError(409, 'another_account', 'Someone else is signed in here now, so nobody was signed out.')
       }
-      sessionCache.delete(hash.toString('hex'))
+      for (const gone of [hash, ...ended]) sessionCache.delete(gone.toString('hex'))
     }
-    deleteCookie(c, COOKIE, { prefix: 'host', httpOnly: true, secure: true, sameSite: 'Lax', path: '/' })
+    clearSession(c, clock.now())
     return c.body(null, 204)
   }
 
@@ -473,6 +457,7 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
       app.get('/auth/session', c => session(c))
       app.post('/auth/workspace', c => createWorkspace(c))
       app.patch('/auth/workspace', c => changeWorkspace(c))
+      handoverRoutes(app, platform)
     },
   }
 }

@@ -770,7 +770,7 @@ async function checkMove() {
       await until(where, appAt(slug))
       before = ended()
       await leave(`location.href = '/logout'`)
-      await endsAt(where, `${end}/login`, visible('email'))
+      await endsAt(where, `${end}/login?here`, visible('email'))
       if (ended() !== before + 2) fail(where, `ended ${ended() - before} sessions instead of both`)
     }
 
@@ -789,7 +789,7 @@ async function checkMove() {
     await visit(`${taskOrigin}/${slug}`)
     await until(where, appAt(slug))
     await leave(`location.href = '/logout'`)
-    await endsAt(where, `${taskOrigin}/login`, visible('email'))
+    await endsAt(where, `${taskOrigin}/login?here`, visible('email'))
 
     where = 'a sign-in link sent before the move'
     move.TASK_MOVE = 'on'

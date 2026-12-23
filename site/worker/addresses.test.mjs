@@ -12,6 +12,8 @@ const TASK = 'https://task.legan.app'
 const API = 'https://api.example.test'
 const FROM_APP = { referer: SITE + '/', 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'document' }
 const CLEARED = '__Host-legan_session=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax'
+const markAt = time => `__Host-legan_signed_out=${time}; Max-Age=34560000; Path=/; HttpOnly; Secure; SameSite=Lax`
+const SERVER_TIME = 1700000000123
 const REDIRECTS = [301, 302, 303, 307, 308]
 const SHELL = '<!doctype html><html lang="en"><head><script src="/assets/app/recover.js"></script><script type="module" crossorigin src="/assets/app/index-CQYqdrw0.js"></script></head><body><div id="root"></div></body></html>'
 const LOGIN = SHELL.replace('id="root"', 'id="root" data-login')
@@ -57,7 +59,7 @@ beforeEach(() => {
     if (url.pathname === '/api/auth/sign-out') {
       if (headers.get('origin') !== headers.get('x-legan-origin')) return new Response(null, { status: 403 })
       live.delete(token)
-      return new Response(null, { status: 204 })
+      return new Response(null, { status: 204, headers: [['set-cookie', markAt(SERVER_TIME)], ['set-cookie', CLEARED]] })
     }
     return new Response('api')
   }
@@ -74,16 +76,27 @@ const settings = (move, extra = {}) => ({ ASSETS, BACKEND_ORIGIN: API, TASK_ORIG
 const ask = (address, { cookie, method = 'GET', headers = {}, env = settings('on') } = {}) =>
   worker.fetch(new Request(address, { method, headers: { ...(cookie ? { cookie: `__Host-legan_session=${cookie}` } : {}), ...headers } }), env)
 
+const BEGIN = '/api/auth/handover/begin'
+const TRIED = '__Host-legan_handover=v'
+
 async function follow(address, { jar = {}, env, headers = {} }) {
   const seen = new Set()
   let at = address
   let hash = ''
+  const tried = new Set()
   for (;;) {
     assert.ok(!seen.has(at), `goes in a circle: ${[...seen, at].join(' -> ')}`)
     seen.add(at)
     const { origin } = new URL(at)
-    const res = await ask(at, { cookie: jar[origin], env, headers })
-    if (res.headers.get('set-cookie') === CLEARED) delete jar[origin]
+    const cookie = [jar[origin] && `__Host-legan_session=${jar[origin]}`, tried.has(origin) && TRIED].filter(Boolean).join('; ')
+    const res = await ask(at, { env, headers: cookie ? { ...headers, cookie } : headers })
+    if (res.headers.get('location')?.startsWith(origin + BEGIN)) {
+      assert.ok(!tried.has(origin), `asks the other address twice: ${[...seen].join(' -> ')}`)
+      tried.add(origin)
+      seen.delete(at)
+      continue
+    }
+    if (res.headers.getSetCookie().includes(CLEARED)) delete jar[origin]
     if (!REDIRECTS.includes(res.status)) return { at, hash, status: res.status, body: await res.text(), res, seen: [...seen] }
     assert.equal(res.status, 302, at)
     assert.equal(res.headers.get('cache-control'), 'private, no-store', at)
@@ -302,8 +315,8 @@ test('without TASK_ORIGIN nothing changes, whatever TASK_MOVE says', async () =>
     }
   }
   const out = await ask(SITE + '/logout', { cookie: 'site-token', headers: FROM_APP, env: { ASSETS, BACKEND_ORIGIN: API } })
-  assert.equal(out.headers.get('location'), SITE + '/login#')
-  assert.equal(out.headers.get('set-cookie'), CLEARED)
+  assert.equal(out.headers.get('location'), SITE + '/login?here#')
+  assert.deepEqual(out.headers.getSetCookie(), [markAt(SERVER_TIME), CLEARED])
   assert.ok(!live.has('site-token'))
 })
 
@@ -410,7 +423,7 @@ for (const [state, set] of [['working', null], ['refusing connections', 'refused
       const linked = move === 'on' || move === 'back'
       const end = await follow(own + '/logout', { jar, env: settings(move), headers: { referer: own + '/', ...sent } })
       const last = move === 'on' ? TASK : move === 'back' ? SITE : own
-      assert.deepEqual(end.seen, [own + '/logout', ...(linked ? [other + '/logout?last'] : []), last + '/login'], label)
+      assert.deepEqual(end.seen, [own + '/logout', ...(linked ? [other + '/logout?last'] : []), last + '/login?here'], label)
       assert.equal(kindOf(end.body), 'login', label)
       assert.equal(end.hash, '', label)
       for (const origin of places) {
@@ -428,7 +441,7 @@ test('no hop of logging out hides the Referer, because the next address needs it
     for (const move of ['on', 'back']) {
       for (const path of ['/logout', '/logout?last']) {
         const res = await ask(own + path, { cookie: 'site-token', headers: FROM_APP, env: settings(move) })
-        assert.equal(res.headers.get('set-cookie'), CLEARED)
+        assert.deepEqual(res.headers.getSetCookie(), [markAt(SERVER_TIME), CLEARED])
         assert.equal(res.headers.get('referrer-policy'), null)
       }
     }
@@ -468,7 +481,7 @@ test('only a page of ours, opened as a page, ends a session', async () => {
         for (const asked of refused) {
           const res = await ask(own + path, { cookie: 'site-token', env: settings(move), ...asked })
           assert.equal(res.status, 302)
-          assert.equal(res.headers.get('location'), (move === 'on' ? TASK : move === 'back' ? SITE : own) + '/login#')
+          assert.equal(res.headers.get('location'), (move === 'on' ? TASK : move === 'back' ? SITE : own) + '/login?here#')
           assert.equal(res.headers.get('set-cookie'), null, JSON.stringify(asked))
         }
       }
@@ -476,6 +489,115 @@ test('only a page of ours, opened as a page, ends a session', async () => {
   }
   assert.equal(calls.length, 0)
   assert.equal(live.size, 2)
+})
+
+test('split: without a session, the sign-in page first asks the other address, and in no other state', async () => {
+  for (const [own, page] of [[SITE, '/acme/factory/p1?a=b#c'], [TASK, '/acme/inbox?a=b#c']]) {
+    const asked = (path, more = {}) => ask(own + path, { env: settings('split'), ...more })
+    const first = await asked(loginFor(page))
+    assert.equal(first.status, 302)
+    assert.equal(first.headers.get('location'), `${own}${BEGIN}?next=${encodeURIComponent(page)}`)
+    assert.equal(first.headers.get('cache-control'), 'private, no-store')
+    for (const path of ['/login', loginFor('https://evil.example/acme'), loginFor('//evil.example'), loginFor('/login')]) {
+      assert.equal((await asked(path)).headers.get('location'), own + BEGIN, path)
+    }
+    assert.equal((await asked('/login', { cookie: 'ended-token' })).headers.get('location'), own + BEGIN)
+    for (const state of STATES.filter(state => state !== 'split')) {
+      const res = await asked('/login', { env: settings(state) })
+      assert.ok(!(res.headers.get('location') ?? '').includes(BEGIN), String(state))
+    }
+  }
+  assert.equal((await ask(SITE + '/login', { env: { ASSETS, BACKEND_ORIGIN: API, TASK_MOVE: 'split' } })).status, 200)
+})
+
+test('split: the other address is asked once: a hand-over cookie, an answer, a mail link, a session or a HEAD request shows the page', async () => {
+  live.set('new-token', SITE)
+  for (const [own, page, token] of [[SITE, '/acme/factory', 'site-token'], [TASK, '/acme/inbox', 'task-token']]) {
+    const next = '&next=' + encodeURIComponent(page)
+    const shown = async (path, more = {}) => {
+      const res = await ask(own + path, { env: settings('split'), ...more })
+      assert.equal(res.status, 200, path)
+    }
+    await shown('/login', { headers: { cookie: TRIED } })
+    await shown('/login?a' + next, { headers: { cookie: 'a=b; ' + TRIED } })
+    await shown('/login?mail')
+    await shown('/login?here')
+    await shown('/login?here' + next)
+    await shown('/login', { method: 'HEAD' })
+    await shown('/login', { cookie: 'new-token' })
+    assert.equal((await ask(own + loginFor(page), { cookie: token, env: settings('split') })).headers.get('location'), own + page + '#')
+  }
+})
+
+test('a logout leaves the time the server gave it at each address, and the time of the Worker only when the server gave none', async () => {
+  for (const state of STATES) {
+    for (const own of [SITE, TASK]) {
+      for (const path of ['/logout', '/logout?last']) {
+        for (const cookie of ['site-token', undefined]) {
+          const out = async () => {
+            const res = await ask(own + path, { cookie, headers: FROM_APP, env: settings(state) })
+            assert.equal(res.status, 302)
+            return res.headers.getSetCookie()
+          }
+          down = null
+          assert.deepEqual(await out(), [markAt(SERVER_TIME), CLEARED])
+          for (const broken of ['refused', 503]) {
+            down = broken
+            const before = Date.now()
+            const [mark, cleared] = await out()
+            const time = Number(/=(\d+);/.exec(mark)?.[1])
+            assert.ok(time >= before && time <= Date.now(), mark)
+            assert.deepEqual([mark, cleared], [markAt(time), CLEARED])
+          }
+        }
+      }
+    }
+  }
+})
+
+test('split: a logout ends at a sign-in page that asks nobody, also when it is loaded again', async () => {
+  const env = settings('split')
+  for (const [own, token] of [[SITE, 'site-token'], [TASK, 'task-token']]) {
+    for (const broken of [null, 503]) {
+      down = broken
+      const end = await follow(own + '/logout', { jar: { [own]: token }, env, headers: { referer: own + '/' } })
+      down = null
+      assert.equal(end.at, TASK + '/login?here')
+      const again = await ask(end.at, { env })
+      assert.equal(again.status, 200)
+      assert.equal(kindOf(await again.text()), 'login')
+    }
+  }
+})
+
+test('split: the marks in the address of the sign-in page only ever keep the hand-over from starting', async () => {
+  for (const own of [SITE, TASK]) {
+    for (const mark of ['here', 'mail', 'here=1', 'mail=begin', 'here&mail']) {
+      for (const state of STATES) {
+        const res = await ask(`${own}/login?${mark}`, { env: settings(state) })
+        assert.ok(!(res.headers.get('location') ?? '').includes(BEGIN), `${own}, ${mark}, ${state}`)
+        if (state === 'split') assert.equal(res.status, 200)
+      }
+    }
+  }
+})
+
+test('split: a hand-over step without an answer from the backend shows the sign-in page, and any other answer passes unchanged', async () => {
+  for (const [own, page] of [[SITE, '/acme/factory'], [TASK, '/acme/inbox']]) {
+    for (const step of ['begin', 'issue', 'finish']) {
+      for (const broken of ['refused', 'slow', 503, 404]) {
+        down = broken
+        const res = await ask(`${own}/api/auth/handover/${step}?next=${encodeURIComponent(page)}&token=x`, { env: settings('split') })
+        assert.equal(res.status, 302)
+        assert.equal(res.headers.get('location'), `${own}/login?here&next=${encodeURIComponent(page)}`)
+      }
+      down = null
+      assert.equal(await (await ask(`${own}/api/auth/handover/${step}`, { env: settings('split') })).text(), 'api')
+    }
+    down = 503
+    assert.equal((await ask(own + BEGIN + '?next=%2F%2Fevil.example', { env: settings('split') })).headers.get('location'), own + '/login?here')
+    assert.equal((await ask(own + BEGIN, { env: settings('split', { BACKEND_ORIGIN: '' }) })).headers.get('location'), own + '/login?here')
+  }
 })
 
 test('the backend hears which address a request came to, and never a copy the visitor sent', async () => {

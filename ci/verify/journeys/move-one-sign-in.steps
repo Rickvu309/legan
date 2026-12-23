@@ -1,0 +1,35 @@
+sign-in
+feature factory on
+note The Factory stays at the old address and the rest moves to the new one; the sign-in from the old address opens the new one by itself
+move split
+address new
+go /issues
+drawn
+url {new}/
+note Logging out at the new address ends both, and the sign-in page asks for an email
+click button ~Workspace menu
+click menuitem ~Log out
+url {new}/login
+find textbox Email address
+signed-out new
+signed-out old
+note Signing in at the new address opens the Factory's address without another sign-in
+mail-later
+sign-in-here
+url {new}/
+drawn
+address old
+open /login
+drawn
+url {old}/
+url /factory
+shot signed-in-at-both
+address new
+open /
+drawn
+click button ~Workspace menu
+click menuitem ~Log out
+url {new}/login
+find textbox Email address
+signed-out old
+signed-out new

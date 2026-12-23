@@ -47,14 +47,13 @@ drawn
 click button Comments
 fill textbox Comment on the document = Ask the owner how many cups are enough
 unsent old has Ask the owner how many cups are enough
-note A link to a work item at the old address opens in the task app, which asks to sign in once
+note A link to a work item at the old address opens that item in the task app, already signed in: the task address held no sign-in until now
 open {link}
-url {new}/login
-mail-later
-sign-in-here
+address new
 url {new}{path}
 drawn
 value textbox Title = Order paper cups
+find button ~Workspace menu
 note From the task app, a Factory link and a Factory record in the command menu open at the old address
 go /workspace
 drawn
