@@ -29,3 +29,11 @@ export async function builtHere(folder, commit, options) {
 export const gitSaid = stderr => lastLine(stderr.split('\n').filter(line => /^(?:fatal|error|ERROR|ssh|remote|kex_exchange_identification):/.test(line)).join('\n')) || lastLine(stderr)
 
 export const lastLine = text => text.trim().split('\n').findLast(line => line.trim())?.trim().slice(0, 300) ?? ''
+
+const BRANCH = /^legan\/[a-z0-9](?:[a-z0-9_-]|\.(?!\.|$|lock$))*$/i
+export const isBuildBranch = name => typeof name === 'string' && name.length <= 100 && BRANCH.test(name)
+
+export function branchOf({ key, attempt, branch }) {
+  const own = `legan/${key.toLowerCase()}-attempt-${attempt}`
+  return isBuildBranch(branch) && branch.startsWith(`${own}-`) && /^[a-z0-9]{4,12}$/.test(branch.slice(own.length + 1)) ? branch : own
+}

@@ -182,6 +182,22 @@ test('a stop that races a finish keeps what the computer reports: finished if it
   }
 })
 
+test('a build may report the branch the server named or the old name, each with a copy number, and no other', async () => {
+  const s = await bench()
+  const named = (n: number) => `${branchOf(n)}-7f3a2c`
+  const reported: [(n: number) => string, boolean, string][] = [
+    [named, true, 'done'], [n => `${named(n)}-2`, true, 'done'], [branchOf, true, 'done'], [n => `${branchOf(n)}-2`, true, 'done'], [branchOf, false, 'done'],
+    [n => `${branchOf(n)}-0b91de`, true, 'failed'], [named, false, 'failed'], [n => `${named(n)}-x`, true, 'failed'],
+  ]
+  for (const [i, [branch, names, state]] of reported.entries()) {
+    const n = i + 1
+    const run = await s.start(work(s.laptop.machineId, n, { work: { ...build(n), ...(names && { branch: named(n) }) } as WorkSpec }))
+    const spec = only(await s.claim(s.laptop.token))
+    await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 1, type: 'done', text: 'x', evidence: evidence({ branch: branch(n) }) }])
+    assert.equal((await s.runs.get(s.accountId, run.id))?.state, state, `${i} ${branch(n)}`)
+  }
+})
+
 test('a finish Legan can’t read, or that names another repository, another attempt’s branch or a file nobody sent, never counts as done', async () => {
   const s = await bench()
   const wrong: object[] = [

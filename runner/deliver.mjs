@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
-import { builtHere } from './git.mjs'
+import { builtHere, isBuildBranch } from './git.mjs'
 import { WINDOWS, killTree, resolveCommand } from './launch.mjs'
 import { redact } from './redact.mjs'
 import { repositoryKey } from './repos.mjs'
@@ -8,7 +8,6 @@ import { repositoryKey } from './repos.mjs'
 const TIMEOUT_MS = 2 * 60 * 1000
 const MAX_OUTPUT = 4 * 1024 * 1024
 const REPOSITORY = /^github\.com\/([a-z0-9][a-z0-9-]*\/[a-z0-9._-]+)$/i
-const BRANCH = /^legan\/[a-z0-9](?:[a-z0-9_-]|\.(?!\.|$|lock$))*$/i
 const COMMIT = /^[a-f0-9]{40}$/
 const FIELDS = 'number,url,title,state,headRefName,headRefOid,isCrossRepository'
 const INHERITED = new Set(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_NAMESPACE', 'GH_REPO', 'GH_HOST'])
@@ -184,7 +183,7 @@ async function deliverWork(work, { repo, commands, signal, onStep, timeoutMs }) 
     return done(await github.pullRequest(work.pullRequest))
   }
 
-  if (!COMMIT.test(work.head) || !BRANCH.test(work.branch)) throw new Failed('commit_missing', 'The accepted attempt has no commit to deliver. Build the work order again.')
+  if (!COMMIT.test(work.head) || !isBuildBranch(work.branch)) throw new Failed('commit_missing', 'The accepted attempt has no commit to deliver. Build the work order again.')
   if (work.head === work.base) throw new Failed('no_changes', 'The accepted attempt changed nothing, so there is nothing to deliver.')
 
   onStep('Checking the repository')
@@ -194,7 +193,8 @@ async function deliverWork(work, { repo, commands, signal, onStep, timeoutMs }) 
   if (work.branch === base) throw new Failed('push_refused', `${work.branch} is the default branch of ${name}. Legan never pushes to it.`)
 
   async function look() {
-    const pullRequests = await github.pullRequests(work.branch)
+    const pullRequests = []
+    for (const pr of await github.pullRequests(work.branch)) if (pr.state === 'open' || pr.head === work.head || await github.contains(pr, work.head)) pullRequests.push(pr)
     const plan = planDelivery({ head: work.head, remoteHead: await github.remoteHead(work.branch), pullRequests })
     if (plan.step === 'link' && plan.grown && !await github.contains(plan.pullRequest, work.head)) throw moved(work.branch)
     if (plan.step === 'moved') throw moved(work.branch)

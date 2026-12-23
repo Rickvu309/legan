@@ -376,7 +376,7 @@ export const SCENARIOS = {
       assert.deepEqual(statuses({ evidence }), ['passed', 'passed'])
       assert.equal(evidence.base, git(w.bench.remote, 'rev-parse', 'main'))
       assert.equal(evidence.head, git(w.bench.checkout, 'rev-parse', evidence.branch))
-      assert.equal(evidence.branch, 'legan/wo-1-attempt-1')
+      assert.match(evidence.branch, /^legan\/wo-1-attempt-1-[0-9a-f]{6}$/)
       const said = git(w.bench.checkout, 'diff', '--name-only', evidence.base, evidence.head).split('\n').sort()
       assert.deepEqual(evidence.files.map(file => file.path).sort(), said)
       const patch = await w.download(evidence.patch)
