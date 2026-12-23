@@ -11,6 +11,7 @@ import { casesIn, countsOf, doneOf, readyAgain, resultIn, runState, totalOf, typ
 import { openNewTestRun } from './NewTestRun.tsx'
 import { useOrders, useResults } from './store.ts'
 import { byText, matches, useView } from './view.ts'
+import { nowISO } from '../kit/clock.ts'
 
 type Row = TestRun & { counts: Counts; state: RunState; again: number }
 
@@ -63,7 +64,7 @@ export function TestRuns({ project }: { project: Project }) {
         onRowClick={row => navigate(recordPath('testRun', row.key))}
         rowActions={row => [
           { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(pageLink(recordPath('testRun', row.key)), 'Link copied') },
-          { id: 'archive', label: 'Archive', icon: 'folder', onSelect: () => editRecord('testRuns', row.id, { archivedAt: new Date().toISOString() }) },
+          { id: 'archive', label: 'Archive', icon: 'folder', onSelect: () => editRecord('testRuns', row.id, { archivedAt: nowISO() }) },
         ]}
         empty={<EmptyState variant="inline" title="No test run matches"><Button size="sm" onClick={control.clear}>Clear search and filters</Button></EmptyState>}
         footer={control.filtered ? `${shown.length} of ${rows.length} test runs` : rows.length === 1 ? '1 test run' : `${rows.length} test runs`} />

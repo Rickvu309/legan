@@ -2,6 +2,7 @@ import type { Blueprint, Requirement, SpecPin, SpecRevision, SpecRevisionContent
 import { ApiError } from '../../lib/remote/index.ts'
 import { getState, insert, patch } from '../../lib/store.ts'
 import { markOf } from './kit/spec.ts'
+import { nowISO } from './kit/clock.ts'
 
 export const refusal = (status: number, code: string, message: string): ApiError => new ApiError({ status, code, message })
 
@@ -16,7 +17,7 @@ export function freeze(kind: SpecRevision['kind'], record: Requirement | Bluepri
   const n = (kept?.n ?? 0) + 1
   const revision: SpecRevisionContent = {
     id: `${record.id}:${n}`, kind, of: record.id, key: record.key, project: record.project, n, title: record.title, body: record.body,
-    criteria: 'criteria' in record ? record.criteria : [], requirements: pins, mark, at: new Date().toISOString(), by: getState().session.me, cause,
+    criteria: 'criteria' in record ? record.criteria : [], requirements: pins, mark, at: nowISO(), by: getState().session.me, cause,
   }
   insert('factoryRevisions', revision)
   patch(kind === 'requirement' ? 'requirements' : 'blueprints', record.id, { revision: n, revisionMark: mark })

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Criterion, WorkOrder } from '../../../../../shared/index.ts'
 import { toast } from '../../../design-system/index.ts'
 import { useDisplayPeople } from '../../../lib/presentation.ts'
@@ -47,8 +47,9 @@ const given = (links: Links): Partial<Extra> => Object.fromEntries(Object.entrie
 
 function NewWorkOrder({ project, blueprint: linked, links, close }: { project: string | null; blueprint: string | null; links: Links; close: () => void }) {
   const me = useStore(s => s.session.me)
+  const [carried] = useState(() => getState().blueprints?.find(one => one.id === linked)?.title ?? '')
   const form = useNewRecord<Extra>({
-    kind: 'workOrder', project, close,
+    kind: 'workOrder', project, carried, close,
     extra: { phase: currentPhase(project), priority: null, assignee: me, labels: [], type: null, parent: null, blockedBy: [], blueprint: null, criteria: [], repository: null, target: null },
     chosen: given(links),
     send: (input, { blueprint, criteria, repository, ...plan }) => factoryApi().createWorkOrder({ ...input, ...planned(plan), ...(blueprint && { blueprint }), criteria, repository }),

@@ -3,7 +3,6 @@ import { ActivityItem, Avatar, Button, Callout, IconButton, PriorityIcon, Proper
 import { useDisplayPeople, useTime } from '../../../lib/presentation.ts'
 import { hrefTo } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
-import { whenText } from '../../../lib/when.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { RecordComments, type RecordEvent } from '../kit/RecordComments.tsx'
 import { RecordBody, Section, Title } from '../kit/RecordPage.tsx'
@@ -16,6 +15,7 @@ import { labelItems, personItems, priorityItems, statusItems, typeItems } from '
 import { counted, saidBy, type ThemeRow } from './model.ts'
 import { Quote } from './Quote.tsx'
 import { AddWork, ArchivedNote, ConnectedWork, Labels, PickRow } from './SheetParts.tsx'
+import { whenText } from '../kit/clock.ts'
 
 export function ThemeRecord({ theme: saved }: { theme: ThemeRow }) {
   const edits = useEdits('feedbackThemes', saved)
