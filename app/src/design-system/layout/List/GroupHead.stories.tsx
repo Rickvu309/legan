@@ -4,6 +4,8 @@ import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
 import { GroupHead } from './GroupHead.tsx'
 import { Collapse } from '../../components/disclosure/Collapse/Collapse.tsx'
 import { StatusIcon } from '../../components/data-display/Status/Status.tsx'
+import { Tag } from '../../components/data-display/Tag/Tag.tsx'
+import { Icon } from '../../icons/Icon.tsx'
 import { Avatar } from '../../components/data-display/Avatar/Avatar.tsx'
 import { IssueRow } from '../IssueRow/IssueRow.tsx'
 
@@ -14,6 +16,8 @@ const meta = {
   args: { label: 'In Review', count: 3, addLabel: 'Add issue…', onAdd: fn() },
   argTypes: {
     label: { description: 'Group name.' }, count: { description: 'Items in the group.' },
+    meta: { control: 'text', description: 'A quiet fact after the name, such as the dates of a phase. It is the first to be cut.' },
+    badge: { control: false, description: 'A Tag after the name, such as Current.' },
     glyph: { control: false, description: 'Icon or avatar before the label.' },
     tint: { control: 'text', description: 'A status color. It washes the left of the head and colors the caret, count and add button.' },
     open: { description: 'Expanded state; the caret rotates.' }, onToggle: { description: 'Called on click, Enter or Space.' },
@@ -45,6 +49,15 @@ export const Tinted: Story = {
   ))}</>,
 }
 export const PersonGroup: Story = { args: { label: 'Lan Nguyễn', count: 2, glyph: <Avatar id="ln" size={16} />, open: true, onToggle: fn() } }
+export const DatesAndBadge: Story = {
+  args: { label: 'Phase 2', meta: 'Nov 15 to Dec 12', badge: <Tag>Current</Tag>, count: 5, glyph: <Icon name="calendar" />, open: true, onToggle: fn(), addLabel: 'Add work order…' },
+  render: args => <><GroupHead {...args} /><div style={{ width: 280 }}><GroupHead {...args} label="Phase 3 with the reminder emails" /></div></>,
+  play: async ({ canvasElement }) => {
+    const heads = within(canvasElement).getAllByRole('button', { expanded: true })
+    await expect(heads[0]).toHaveAccessibleName(/Phase 2.*Nov 15 to Dec 12.*Current/)
+    await expect(heads[1]!.scrollWidth).toBeLessThanOrEqual(heads[1]!.clientWidth)
+  },
+}
 export const GroupWithRows: Story = {
   render: function Render(args) {
     const [open, setOpen] = useState(true)

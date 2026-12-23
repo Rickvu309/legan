@@ -134,11 +134,26 @@
   --accent-tint: #ECF2EE;
   --on-accent: #FFFFFF;
   --on-fill: #FFFFFF;
-  --error-text: #B32C39;
+  --error-text: var(--tone-danger-text);
   --key-edge: rgba(0, 0, 0, .18);
   --shadow-float: 0 12px 32px -12px rgba(0, 0, 0, .18), 0 2px 6px rgba(0, 0, 0, .05);
   --shadow-knob: 0 1px 2px rgba(0, 0, 0, .2);
   --shadow-tile: 0 1px 2px rgba(0, 0, 0, .04), 0 6px 16px -8px rgba(0, 0, 0, .08);
+
+  --tone-neutral-tint: var(--pressed);
+  --tone-neutral-text: var(--muted);
+  --tone-info-tint: #DFF4FC;
+  --tone-info-text: #00667F;
+  --tone-progress-tint: #E8F1FF;
+  --tone-progress-text: #2D5AA4;
+  --tone-review-tint: #F2EDFF;
+  --tone-review-text: #684799;
+  --tone-success-tint: #E3F6E9;
+  --tone-success-text: var(--accent-text);
+  --tone-warning-tint: #FBF3D1;
+  --tone-warning-text: #7B6200;
+  --tone-danger-tint: #FFEBEA;
+  --tone-danger-text: #B32C39;
 
   --review: #44BC58;
   --email: #43987C;
@@ -156,8 +171,8 @@
   --chart-low: #B7D3C8;
   --chart-neutral: #C9CED6;
   --favorite: #B47B00;
-  --warning-text: #7B6200;
-  --warning-tint: #FBF3D1;
+  --warning-text: var(--tone-warning-text);
+  --warning-tint: var(--tone-warning-tint);
   --external-avatar: #647572;
   --idle: #B9BBBE;
   --shadow-card: 0 1px 3px rgba(0, 0, 0, .04);
@@ -215,11 +230,26 @@
   --accent-tint: #17281E;
   --on-accent: #08180F;
   --on-fill: #FFFFFF;
-  --error-text: #FF858C;
+  --error-text: var(--tone-danger-text);
   --key-edge: rgba(255, 255, 255, .24);
   --shadow-float: 0 12px 32px -12px rgba(0, 0, 0, .5), 0 2px 6px rgba(0, 0, 0, .3);
   --shadow-knob: 0 1px 2px rgba(0, 0, 0, .5);
   --shadow-tile: 0 1px 2px rgba(0, 0, 0, .35), 0 6px 16px -8px rgba(0, 0, 0, .45);
+
+  --tone-neutral-tint: var(--pressed);
+  --tone-neutral-text: var(--muted);
+  --tone-info-tint: #0F313C;
+  --tone-info-text: #5BCEF3;
+  --tone-progress-tint: #1F2D43;
+  --tone-progress-text: #98BFFE;
+  --tone-review-tint: #302740;
+  --tone-review-text: #C9ACFF;
+  --tone-success-tint: #183323;
+  --tone-success-text: var(--accent-text);
+  --tone-warning-tint: #362D14;
+  --tone-warning-text: #F6D26B;
+  --tone-danger-tint: #402323;
+  --tone-danger-text: #FF858C;
 
   --review: #4CC366;
   --email: #4EB392;
@@ -237,8 +267,8 @@
   --chart-low: #255641;
   --chart-neutral: #565E6B;
   --favorite: #ECC35A;
-  --warning-text: #F6D26B;
-  --warning-tint: #362D14;
+  --warning-text: var(--tone-warning-text);
+  --warning-tint: var(--tone-warning-tint);
   --external-avatar: #526661;
   --idle: #68707C;
   --shadow-card: 0 1px 3px rgba(0, 0, 0, .24);
