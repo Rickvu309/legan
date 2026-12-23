@@ -213,3 +213,14 @@ export const TableOnAPhone: Story = { ...phone('table'), name: 'Table on a phone
 export const BoardOnAPhone: Story = { ...phone('board'), name: 'Board on a phone', play: ({ canvasElement }) => fits(canvasElement, 'board', '[data-card]') }
 
 export const RoadmapOnAPhone: Story = { ...phone('roadmap'), name: 'Roadmap on a phone', play: ({ canvasElement }) => fits(canvasElement, 'roadmap', '[data-card]') }
+
+export const RoadmapEdge: Story = {
+  ...showing({ show: 'roadmap' }),
+  name: 'The names of the roadmap cover the bars up to the edge of the page',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.wor-name')).not.toBeNull())
+    const past = getComputedStyle(canvasElement.querySelector('.wor-corner')!).boxShadow
+    await expect(past).toMatch(/-2px 0px 0px 0px/)
+    for (const one of canvasElement.querySelectorAll('.wor-name, .wor-group')) await expect(getComputedStyle(one).boxShadow).toBe(past)
+  },
+}

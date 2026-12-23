@@ -5,6 +5,7 @@ import { navigate, useRoute } from '../../../lib/router.ts'
 import { agentLists } from '../agents/agents.ts'
 import { needsYou } from '../home/home.ts'
 import { useFacts } from '../home/useFacts.ts'
+import { useOneDemoComputer } from '../kit/fleet.ts'
 import { FactorySidebar } from './FactorySidebar.tsx'
 import { useKeptScroll } from './keptScroll.ts'
 import { NeedsYouKey } from './NeedsYou.tsx'
@@ -15,6 +16,7 @@ type FrameProps = { project: Project; module: ModuleId; section?: string | null;
 
 export function FactoryFrame({ project, module, section = null, current, children }: FrameProps) {
   const facts = useFacts(project.id)
+  useOneDemoComputer()
   const { waiting, running } = useMemo(() => ({ waiting: needsYou(facts), running: agentLists(facts).running }), [facts])
   const { path, raw } = useRoute()
   const here = `${project.id} ${module} ${current}`

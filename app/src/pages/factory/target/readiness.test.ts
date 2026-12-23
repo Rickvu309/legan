@@ -100,6 +100,7 @@ test('nothing is called ready or broken before the server has answered, or when 
   assert.deepEqual([[...new Set(failed.rows.map(one => one.state))], failed.says], [['unknown'], 'Legan couldn’t check your computers.'])
 })
 
-test('a person who may not build is never told that they can', () => {
-  for (const one of [{}, { computer: { repos: [held({ checks: [] })] } }]) assert.equal(read({ ...one, mayBuild: false }).says, 'Your setup is ready.')
+test('a person who may not build reads that first, then what is left to set up', () => {
+  for (const one of [{}, { computer: { repos: [held({ checks: [] })] } }]) assert.equal(read({ ...one, mayBuild: false }).says, 'Building isn’t open for your account yet. Everything it needs is set up.')
+  assert.equal(read({ block: 'machine_paused', mayBuild: false }).says, 'Building isn’t open for your account yet. One thing to fix before then.')
 })

@@ -344,3 +344,23 @@ export const Coverage: Story = {
     await waitFor(() => expect(screen.getByRole('menuitem', { name: /An invoice paid this morning/ })).toBeVisible())
   },
 }
+
+const cutIn = (canvasElement: HTMLElement, column: string) => [...canvasElement.querySelectorAll<HTMLElement>(`[data-column="${column}"] .rt-text, .rt-cell.${column} .rt-text`)].filter(one => one.scrollWidth > one.clientWidth).map(one => one.textContent)
+
+export const NamesTakeTheRoom: Story = {
+  ...page(CASES, { setup: () => update(s => ({ testCases: s.testCases!.filter(one => one.key !== 'TC-4') })) }),
+  name: 'Test names are read in full, and the other columns take only what they need',
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('table', { name: 'Test cases' })
+    await waitFor(() => expect(cutIn(canvasElement, 'rt-first')).toEqual([]))
+  },
+}
+
+export const ShortNamesLeaveRoom: Story = {
+  ...page(CASES, { setup: () => update(s => ({ testCases: s.testCases!.map((one, n) => ({ ...one, title: `Case ${n + 1}` })) })) }),
+  name: 'Short test names leave their room to the criterion',
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('table', { name: 'Test cases' })
+    await waitFor(() => expect(cutIn(canvasElement, 'criterion')).toEqual([]))
+  },
+}

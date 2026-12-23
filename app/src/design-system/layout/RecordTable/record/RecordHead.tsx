@@ -80,10 +80,10 @@ export function RecordHead<T>({ columns, placed, table, scroller, tableWidth, ac
   }
   const measured = (key: string) => {
     const live: Record<string, number> = {}
-    for (const item of placed) {
-      if (item.width == null || item.column.key === key) live[item.column.key] = widthOf(item.column.key)
-      if (item.column.key === key) break
-    }
+    const last = placed.findIndex(item => item.column.key === key)
+    placed.forEach((item, index) => {
+      if (item.fitted || index === last || index < last && item.width == null) live[item.column.key] = widthOf(item.column.key)
+    })
     return live
   }
   const saveWidths = (live: Record<string, number>) => onLayoutChange?.({ ...layout, widths: { ...layout.widths, ...live } })

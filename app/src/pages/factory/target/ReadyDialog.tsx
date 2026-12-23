@@ -14,7 +14,7 @@ export function CheckSetup({ order, target, mayBuild, build }: { order: Pick<Wor
     <>
       <Button kind="ghost" onClick={() => setOpen(true)}>Check setup</Button>
       {open && (
-        <Dialog title="Ready to build" width={530} onClose={() => setOpen(false)} className="ft-dialog" {...(mayBuild && { footer: build })}>
+        <Dialog title={mayBuild ? 'Ready to build' : 'Build setup'} width={530} onClose={() => setOpen(false)} className="ft-dialog" {...(mayBuild && { footer: build })}>
           <div className="dialog-body">
             <p className="ft-order">{order.title}</p>
             <p role="status">{ready.says}</p>

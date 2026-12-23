@@ -8,7 +8,7 @@ import { orderMenu } from './menus.tsx'
 
 export function OrderHead({ order }: { order: WorkOrder }) {
   const edits = useEdits('workOrders', order)
-  return <span className="wo-head"><span className="type-id">{order.key}</span><SaveNote edits={edits} /></span>
+  return <span className="wo-head"><SaveNote edits={edits} /></span>
 }
 
 export function OrderActions({ order, keys, onStep }: { order: WorkOrder; keys: readonly string[]; onStep: (key: string) => void }) {

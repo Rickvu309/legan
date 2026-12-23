@@ -5,8 +5,9 @@ import { hasOpenLayer } from '../../overlays/layers.ts'
 import { useBoxWidth } from '../../hooks/useBoxWidth.ts'
 import { useHotkey } from '../../hooks/useHotkey.ts'
 import type { DataTableKey, DataTableProps } from '../DataTable/DataTable.tsx'
-import { isPhone, placeColumns, tracksOf, type RecordTableColumn, type RecordTableLayout } from './record/columns.ts'
+import { fitColumns, isPhone, placeColumns, tracksOf, type RecordTableColumn, type RecordTableLayout } from './record/columns.ts'
 import { PHONE_ROW_HEIGHT, RECORD_ROW_HEIGHT, TOUCH_ROW_HEIGHT, useLatest, usePlacedRows } from './record/rows.ts'
+import { useNeeds } from './record/needs.ts'
 import { useRowDrag, type RowDragSource } from './record/rowDrag.ts'
 import type { RecordTableMove } from './record/moves.ts'
 import { useTouch } from './record/touch.ts'
@@ -62,15 +63,17 @@ export function RecordTable<T extends object>({
   const held = useRef(false)
   const from = useRef<DataTableKey | null>(null)
 
-  const placed = useMemo(() => placeColumns(columns, layout, tableWidth), [columns, layout, tableWidth])
   const rowHeight = isPhone(tableWidth) ? PHONE_ROW_HEIGHT : touch ? TOUCH_ROW_HEIGHT : ruled ? 39 : RECORD_ROW_HEIGHT
   const placedRows = usePlacedRows(rows, groups, rowKey, rowHeight, ruled)
   const sizes: RootStyle = { '--rt-head': placedRows.headHeight + 'px', '--rt-group': placedRows.groupHeight + 'px', '--rt-row': rowHeight + 'px' }
   const { sections, list, at } = placedRows
+  const drawn = useMemo(() => list.map(item => item.row), [list])
   const reveal = useRef<((top: number) => void) | null>(null)
   const selected = useMemo(() => new Set(selectedIds), [selectedIds])
   const interactive = !!(onRowClick || rowActions || onSelect)
   const actions = !!rowActions && showActions
+  const needs = useNeeds(scroller, columns, drawn, depth)
+  const placed = useMemo(() => fitColumns(placeColumns(columns, layout, tableWidth), needs, tableWidth, actions, layout.widths), [columns, layout, tableWidth, needs, actions])
   const tracks = tracksOf(placed, tableWidth, actions)
   const stop = active != null && at.has(active) ? active : openId != null && at.has(openId) ? openId : list[0]?.key ?? null
   const chosen = list.filter(item => selected.has(item.key)).length

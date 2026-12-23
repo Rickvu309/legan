@@ -1,10 +1,14 @@
-import { useMemo } from 'react'
-import type { AgentAccount, Computer } from '../../../../../shared/index.ts'
-import { AGENTS } from '../../../lib/agent/computer.ts'
+import { useEffect, useMemo } from 'react'
+import type { AgentAccount, Computer, WorkTarget } from '../../../../../shared/index.ts'
+import { AGENTS, demoComputer } from '../../../lib/agent/computer.ts'
 import { remote } from '../../../lib/remote/index.ts'
-import { getState, useStore, type AppState } from '../../../lib/store.ts'
+import { getState, update, useStore, type AppState } from '../../../lib/store.ts'
 
 export const DEMO_TARGET = { machine: 'this', account: 'this-claude', model: null }
+
+const HERE = demoComputer().name!
+
+export const DEMO_BUILT: WorkTarget = { ...DEMO_TARGET, machineName: HERE, accountLabel: 'm…v@kestrel.example', accountMachine: DEMO_TARGET.machine, accountMachineName: HERE, agent: 'claude' }
 
 export type Fleet = { computers: readonly Computer[]; accounts: readonly AgentAccount[]; demo: boolean }
 
@@ -39,4 +43,12 @@ export function useFleet(): Fleet {
   const agentAccounts = useStore(s => s.agentAccounts)
   const computer = useStore(s => s.computer)
   return useMemo(() => fleetOf({ computers, agentAccounts, computer }), [computers, agentAccounts, computer])
+}
+
+export function useOneDemoComputer(): void {
+  const name = useStore(s => remote() ? null : s.computer.name)
+  const stale = useStore(s => !!s.workAttempts?.some(({ target }) => target.machine === DEMO_TARGET.machine && target.machineName !== name))
+  useEffect(() => {
+    if (name && stale) update(s => ({ workAttempts: s.workAttempts!.map(one => one.target.machine === DEMO_TARGET.machine ? { ...one, target: { ...one.target, machineName: name, accountMachineName: name } } : one) }))
+  }, [name, stale])
 }

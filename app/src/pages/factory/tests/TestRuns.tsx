@@ -30,10 +30,10 @@ const SORTS: Record<string, (a: Row, b: Row) => number> = {
 
 const COLUMNS: RecordTableColumn<Row>[] = [
   { key: 'name', label: 'Name', sortable: true, render: row => <CellText trail={row.key}>{row.title}</CellText> },
-  { key: 'state', label: 'Status', width: 170, sortable: true, foldBelow: 620, render: row => <RunTag state={row.state} again={row.again > 0} /> },
-  { key: 'results', label: 'Results', width: 230, minWidth: 124, sortable: true, render: row => <span className="tst-progress"><CountsBar counts={row.counts} /><span className="tst-long">{doneText(row.counts)}</span><span className="tst-short">{doneOf(row.counts)} of {totalOf(row.counts)}</span></span> },
-  { key: 'created', label: 'Started', width: 96, sortable: true, foldBelow: 760, render: row => <span className="tst-dim">{dayText(row.createdAt)}</span> },
-  { key: 'ended', label: 'Ended', width: 96, sortable: true, foldBelow: 860, render: row => <span className="tst-dim">{dayText(row.completedAt)}</span> },
+  { key: 'state', label: 'Status', width: 164, sortable: true, foldBelow: 620, render: row => <RunTag state={row.state} again={row.again > 0} /> },
+  { key: 'results', label: 'Results', width: 208, minWidth: 124, sortable: true, render: row => <span className="tst-progress"><CountsBar counts={row.counts} /><span className="tst-long">{doneText(row.counts)}</span><span className="tst-short">{doneOf(row.counts)} of {totalOf(row.counts)}</span></span> },
+  { key: 'created', label: 'Started', width: 88, sortable: true, foldBelow: 760, render: row => <span className="tst-dim">{dayText(row.createdAt)}</span> },
+  { key: 'ended', label: 'Ended', width: 88, sortable: true, foldBelow: 860, render: row => <span className="tst-dim">{dayText(row.completedAt)}</span> },
 ]
 
 const FIRST: First = { group: 'none', sort: { key: 'created', dir: 'desc' } }
