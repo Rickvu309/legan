@@ -1,7 +1,7 @@
 metadata:
   purpose: The software factory inside a project, from requirements and blueprints to work orders, their attempts, review and delivery.
 layer: feature
-public: [data.ts, demo.ts, index.tsx, tabs.ts]
+public: [data.ts, demo.ts, index.tsx]
 dependencies:
   - app/src/data
   - app/src/design-system#runtime
