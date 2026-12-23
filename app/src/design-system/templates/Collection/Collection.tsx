@@ -13,6 +13,7 @@ export interface CollectionTab {
   label?: string
   icon?: string
   count?: number
+  quiet?: boolean
 }
 
 export interface CollectionCreate {

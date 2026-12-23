@@ -9,6 +9,7 @@ import { searchElsewhere, searchProject, several, type ProjectHit } from './reco
 const ALL = 'all'
 const PAUSE = 150
 const RECENT = 12
+const DRAWN = 100
 
 const Marked = ({ text, words }: { text: string; words: string }) => <>{highlightParts(text, words).map((part, i) => part.hit ? <mark key={i}>{part.t}</mark> : part.t)}</>
 
@@ -36,8 +37,14 @@ export function ProjectResults({ project, query }: { project: string; query: { q
   const groups = (term
     ? [{ label: '', hits: ofKind(here) }, { label: 'In other projects', hits: ofKind(elsewhere) }]
     : [{ label: 'Recently updated', hits: ofKind(recent).slice(0, RECENT) }]).filter(group => group.hits.length)
-  const rows = groups.flatMap(group => group.hits)
-  const count = (of: string) => term ? { count: here.filter(hit => of === ALL || hit.record.kind === of).length } : {}
+  const all = groups.flatMap(group => group.hits)
+  const [drawn, setDrawn] = useState(DRAWN)
+  const rows = all.slice(0, drawn)
+  const count = (of: string) => {
+    if (!term) return {}
+    const found = here.filter(hit => of === ALL || hit.record.kind === of).length
+    return { count: found, quiet: !found }
+  }
 
   const show = (q: string, type: string, replace = true) => navigate(found?.results?.(q, type === ALL ? null : type) ?? path, { replace })
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -48,7 +55,7 @@ export function ProjectResults({ project, query }: { project: string; query: { q
   }
   useEffect(() => { setText(now => now.trim() === asked ? now : asked) }, [asked])
   useEffect(() => () => clearTimeout(timer.current), [])
-  useEffect(() => { setActive(-1) }, [term, kind])
+  useEffect(() => { setActive(-1); setDrawn(DRAWN) }, [term, kind])
   useEffect(() => { input.current?.focus() }, [])
   useEffect(() => { list.current?.querySelector('.as-s-row.active')?.scrollIntoView({ block: 'nearest' }) }, [active])
 
@@ -82,7 +89,7 @@ export function ProjectResults({ project, query }: { project: string; query: { q
           aria-controls={rows.length ? id : undefined} aria-activedescendant={rows[active] ? `${id}-${active}` : undefined} onChange={event => type(event.target.value)} onKeyDown={onKey} />
         {text && <IconButton icon="close" label="Clear search" onClick={clear} />}
       </>}>
-      <p className="sr-only" role="status">{term && typed === term ? `${rows.length} ${rows.length === 1 ? 'result' : 'results'}` : ''}</p>
+      <p className="sr-only" role="status">{term && typed === term ? `${all.length} ${all.length === 1 ? 'result' : 'results'}` : ''}</p>
       <div className="as-s-body">
         {!rows.length && (term
           ? <EmptyState variant="inline" title={`Nothing matches “${term}”`} text={inAll ? undefined : 'Check the spelling or try fewer words.'}
@@ -90,7 +97,7 @@ export function ProjectResults({ project, query }: { project: string; query: { q
           : <EmptyState variant="inline" title="Nothing to search yet" text="Requirements, blueprints, work orders, tests and feedback show here." />)}
         {rows.length > 0 && (
           <div id={id} role="listbox" aria-label={term ? 'Search results' : 'Recently updated'}>
-            {groups.map(({ label, hits }) => (
+            {groups.map(({ label, hits }, i) => ({ label, hits: hits.slice(0, Math.max(0, drawn - groups.slice(0, i).reduce((sum, one) => sum + one.hits.length, 0))) })).filter(group => group.hits.length).map(({ label, hits }) => (
               <div key={label} role="group" aria-label={label || name}>
                 {label && <div className="as-s-head" aria-hidden="true">{label}</div>}
                 {hits.map(({ record, line }) => {
@@ -115,6 +122,7 @@ export function ProjectResults({ project, query }: { project: string; query: { q
             ))}
           </div>
         )}
+        {all.length > rows.length && <Button kind="ghost" size="sm" className="as-s-more" onClick={() => setDrawn(drawn + DRAWN)}>{`Show ${Math.min(DRAWN, all.length - rows.length)} more of ${all.length.toLocaleString('en-US')}`}</Button>}
       </div>
     </Collection>
   )

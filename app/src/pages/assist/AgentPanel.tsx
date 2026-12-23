@@ -401,7 +401,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
     patchRun(chatId.current!, { messages: next })
   }, (live: string, busy: boolean) => patchRun(chatId.current!, { live, busy }))
   const input = useRef<HTMLTextAreaElement>(null)
-  const foot = useRef<HTMLDivElement>(null)
+  const footer = useRef<HTMLDivElement>(null)
   const kept = useKeptExtras(replyDraftKey(sessionId ?? ''))
   const [pageQuote, setPageQuote] = useState<Quote | null>(null)
   const quote = st.quote ?? pageQuote ?? (sessionId ? kept.quote : null)
@@ -417,7 +417,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
     quoteKey.current = st.quoteKey
     input.current?.focus({ preventScroll: true })
   }, [st.quoteKey])
-  useToastClearance(foot)
+  useToastClearance(footer)
   const historyMenu = usePopover<HTMLButtonElement>()
   const holder = useStore(s => !dropped && st.document ? documentRun(s, st.document)?.id ?? null : null)
   const started = !!chat || !!session
@@ -535,6 +535,57 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
     conv.send(withQuote(asked, q), context)
   }
 
+  const fresh = !!onOpen && !started
+  const body = (
+    <div key="body" ref={session ? follow.ref : undefined} className="ap-body">
+      {!started && suggestions.length > 0 && (
+        <div className="ap-start" role="group" aria-label="Suggestions">
+          {suggestions.map(s => (
+            <Button key={s.label} kind="ghost" icon={s.icon} className="ap-suggestion" onClick={() => suggest(s.prompt)}>{s.label}</Button>
+          ))}
+        </div>
+      )}
+      {!started && suggestions.length === 0 && <p className="ap-hint">Ask about anything in this workspace.</p>}
+      {session && (
+        <RecordLinks value={place && factory ? factory.link : null}>
+        <div className="ap-session">
+          <SessionActivities session={session} onChoose={choice => { followUp(session.id, choice, { factory: about }) }} onReply={a => { setQuote({ label: promptTitle(a.body), text: a.body! }); input.current?.focus({ preventScroll: true }) }} />
+          <SessionFiles session={session} />
+        </div>
+        </RecordLinks>
+      )}
+      {chat && <Thread messages={messages} stream={conv.stream} onTask={(t, i) => { if (startTask(t, i, chat)) closeAgentPanel() }} onEdit={m => { setText(m.text); input.current?.focus() }} onReply={() => input.current?.focus()} />}
+    </div>
+  )
+  const foot = (
+    <div key="foot" ref={footer} className="ap-foot" onKeyDownCapture={e => removeQuoteOnBackspace(e, { quote, value: text, onRemove: () => setQuote(null) })}>
+      {runChoice.onlyCodex && (
+        <Callout tone="pending" size="sm" icon="server" title="The Factory needs Claude Code">
+          <p>Only Codex is ready on your computer. Install Claude Code there or sign in to it, then send your message.</p>
+          <Button size="sm" onClick={() => navigate(COMPUTER_LINK)}>Open {COMPUTERS_LABEL}</Button>
+        </Callout>
+      )}
+      {session && factory && <factory.Suggestions session={session.id} />}
+      {(!started || place) && item && (
+        <div className="as-sources" role="group" aria-label="Context">
+          <ResourceLink key={item.id} title={item.title} icon={item.icon} onRemove={() => { setDropped(true); input.current?.focus({ preventScroll: true }) }} />
+        </div>
+      )}
+      {!session && holder && toldHeld && (
+        <p className="ap-held" role="status">
+          <span>Legan is still working on this document.</span>
+          <Button size="sm" kind="ghost" onClick={() => showChat({ session: holder, issue: st.issue, document: st.document, team: st.team, project: st.project })}>Open its chat</Button>
+        </p>
+      )}
+      <QuoteChip quote={quote} onRemove={() => { setQuote(null); input.current?.focus({ preventScroll: true }) }} />
+      <ReplyPill inputRef={input} value={text} onChange={setText} onSend={send}
+        onStop={session ? () => stopRun(session.id) : conv.stop} busy={session ? live : conv.busy} sending={sending} stopping={!!session && latestRun(session)?.state === 'stopping'}
+        placeholder={question ? question.choices ? 'Or type your answer' : 'Type your answer' : place ? 'Ask Legan, @ to mention a record' : session ? 'Reply to Legan…' : 'Ask Legan…'}
+        mentions={place && factory ? words => factory.find(place.project, words, getState()) : null}
+        {...(session ? attach.pill : { sources, onSourcesChange: setSources })}
+        model={remote || session || place ? runChoice.pill : { value: model, options: MODELS.map(m => ({ value: m, label: m.replace(/^Claude /, ''), iconNode: <ModelLogo model={m} /> })), onChange: (m: string) => { update({ agentModel: m }); if (chat) patchRun(chat.id, { model: m }) } }} />
+    </div>
+  )
   const Shell = onOpen ? 'section' : 'aside'
   const asideStyle: CSSProperties & { '--ap-top': string; '--ap-inset': string } = { '--ap-top': box.top + 'px', '--ap-inset': box.right + 'px' }
   return (
@@ -552,52 +603,8 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
         {!onOpen && <IconButton {...(place ? { icon: 'sidebar', className: 'ap-dock' } : { icon: 'close' })} label="Close agent" keys="Esc" onClick={closeAgentPanel} />}
       </header>
       {historyMenu.open && <Menu anchor={historyMenu.anchor} onClose={historyMenu.close} align="start" width={300} room="calc(min(388px, 100vw - 16px) - 2 * var(--space-2-5))" label="Chat history" search={historyItems.length > 10} placeholder="Find a chat…" items={historyItems} />}
-      <div ref={session ? follow.ref : undefined} className="ap-body">
-        {!started && suggestions.length > 0 && (
-          <div className="ap-start" role="group" aria-label="Suggestions">
-            {suggestions.map(s => (
-              <Button key={s.label} kind="ghost" icon={s.icon} className="ap-suggestion" onClick={() => suggest(s.prompt)}>{s.label}</Button>
-            ))}
-          </div>
-        )}
-        {!started && suggestions.length === 0 && <p className="ap-hint">Ask about anything in this workspace.</p>}
-        {session && (
-          <RecordLinks value={place && factory ? factory.link : null}>
-          <div className="ap-session">
-            <SessionActivities session={session} onChoose={choice => { followUp(session.id, choice, { factory: about }) }} onReply={a => { setQuote({ label: promptTitle(a.body), text: a.body! }); input.current?.focus({ preventScroll: true }) }} />
-            <SessionFiles session={session} />
-          </div>
-          </RecordLinks>
-        )}
-        {chat && <Thread messages={messages} stream={conv.stream} onTask={(t, i) => { if (startTask(t, i, chat)) closeAgentPanel() }} onEdit={m => { setText(m.text); input.current?.focus() }} onReply={() => input.current?.focus()} />}
-      </div>
-      <div ref={foot} className="ap-foot" onKeyDownCapture={e => removeQuoteOnBackspace(e, { quote, value: text, onRemove: () => setQuote(null) })}>
-        {runChoice.onlyCodex && (
-          <Callout tone="pending" size="sm" icon="server" title="The Factory needs Claude Code">
-            <p>Only Codex is ready on your computer. Install Claude Code there or sign in to it, then send your message.</p>
-            <Button size="sm" onClick={() => navigate(COMPUTER_LINK)}>Open {COMPUTERS_LABEL}</Button>
-          </Callout>
-        )}
-        {session && factory && <factory.Suggestions session={session.id} />}
-        {(!started || place) && item && (
-          <div className="as-sources" role="group" aria-label="Context">
-            <ResourceLink key={item.id} title={item.title} icon={item.icon} onRemove={() => { setDropped(true); input.current?.focus({ preventScroll: true }) }} />
-          </div>
-        )}
-        {!session && holder && toldHeld && (
-          <p className="ap-held" role="status">
-            <span>Legan is still working on this document.</span>
-            <Button size="sm" kind="ghost" onClick={() => showChat({ session: holder, issue: st.issue, document: st.document, team: st.team, project: st.project })}>Open its chat</Button>
-          </p>
-        )}
-        <QuoteChip quote={quote} onRemove={() => { setQuote(null); input.current?.focus({ preventScroll: true }) }} />
-        <ReplyPill inputRef={input} value={text} onChange={setText} onSend={send}
-          onStop={session ? () => stopRun(session.id) : conv.stop} busy={session ? live : conv.busy} sending={sending} stopping={!!session && latestRun(session)?.state === 'stopping'}
-          placeholder={question ? question.choices ? 'Or type your answer' : 'Type your answer' : place ? 'Ask Legan, @ to mention a record' : session ? 'Reply to Legan…' : 'Ask Legan…'}
-          mentions={place && factory ? words => factory.find(place.project, words, getState()) : null}
-          {...(session ? attach.pill : { sources, onSourcesChange: setSources })}
-          model={remote || session || place ? runChoice.pill : { value: model, options: MODELS.map(m => ({ value: m, label: m.replace(/^Claude /, ''), iconNode: <ModelLogo model={m} /> })), onChange: (m: string) => { update({ agentModel: m }); if (chat) patchRun(chat.id, { model: m }) } }} />
-      </div>
+      {fresh && <h3 className="ap-ask">What’s next?</h3>}
+      {fresh ? [foot, body] : [body, foot]}
     </Shell>
   )
 }

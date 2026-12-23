@@ -9,7 +9,6 @@ import { checkRows, filesOf, originLines, untested, type CheckRow } from './chec
 
 export function Evidence({ attempt, orderKey, accepted }: { attempt: WorkAttempt; orderKey: string; accepted: boolean }) {
   const files = attempt.evidence && filesOf(attempt.evidence)
-  const rows = checkRows(attempt)
   const nothing = untested(attempt)
   return (
     <div className="fac-at-evidence">
@@ -20,10 +19,15 @@ export function Evidence({ attempt, orderKey, accepted }: { attempt: WorkAttempt
           <span className="fac-at-diff"><span className="sr-only">{files.added} lines added, {files.removed} removed</span><span aria-hidden="true">+{files.added.toLocaleString('en-US')} −{files.removed.toLocaleString('en-US')}</span></span>
         </a>
       )}
-      {rows.length > 0 && <ul className="fac-at-checks" aria-label="Checks">{rows.map((row, i) => <Check key={`${row.name}:${i}`} row={row} />)}</ul>}
+      <CheckList attempt={attempt} />
       {nothing && <p className="fac-at-quiet">{nothing}</p>}
     </div>
   )
+}
+
+export function CheckList({ attempt }: { attempt: WorkAttempt }) {
+  const rows = checkRows(attempt)
+  return rows.length > 0 && <ul className="fac-at-checks" aria-label="Checks">{rows.map((row, i) => <Check key={`${row.name}:${i}`} row={row} />)}</ul>
 }
 
 function Check({ row }: { row: CheckRow }) {

@@ -9,6 +9,7 @@ type CommandItem = NonNullable<ComponentProps<typeof Palette>['items']>[number]
 
 const ALL = 'All'
 const RECENT = 5
+const DRAWN = 50
 
 const asked = new Map<string, string[]>()
 
@@ -36,13 +37,14 @@ export function ProjectSearch({ found, onClose }: { found: Finding; onClose: () 
     }
     if (words) {
       const more = results && searchElsewhere(found, words).length
-      const hits = searchProject(found, words, kind).map(({ record, line }): CommandItem => ({
+      const matches = searchProject(found, words, kind)
+      const hits = matches.slice(0, DRAWN).map(({ record, line }): CommandItem => ({
         id: record.to, group: 'Matches', label: record.title, keywords: [words], icon: record.icon, onSelect: open(record),
         content: <span className="cmdm-label"><Marked text={record.title} words={words} /><Text tone="muted">{about(record)}</Text>{line && <small><Marked text={line} words={words} /></small>}</span>,
       }))
       const all: CommandItem[] = results && (hits.length || more) ? [{
         id: 'results', group: 'Search', keywords: [words], icon: 'search', onSelect: () => { remember(); navigate(results(words, kind)) },
-        label: hits.length ? `See all results for “${words}”` : `See ${more} in other projects`,
+        label: hits.length ? matches.length > DRAWN ? `See all ${matches.length.toLocaleString('en-US')} results for “${words}”` : `See all results for “${words}”` : `See ${more} in other projects`,
       }] : []
       return [...hits, ...all, ...(kind ? [] : commands)].map(later)
     }

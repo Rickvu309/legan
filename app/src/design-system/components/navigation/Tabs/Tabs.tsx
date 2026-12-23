@@ -11,6 +11,7 @@ export interface TabItem extends ChoiceOption {
   label?: ReactNode
   icon?: string
   count?: ReactNode
+  quiet?: boolean
   disabled?: boolean
 }
 
@@ -29,7 +30,7 @@ export function Tabs({ tabs, value, onChange, label, panelId, variant = 'default
   return (
     <Inline role="tablist" aria-label={label} className={`tabs ${variant} ${className}`} gap={variant === 'line' ? 0 : variant === 'compact' ? 0.5 : 1.5} onKeyDown={onKeyDown}>
       {options.map(t => (
-        <button key={t.id} {...propsFor(t)} role="tab" className="tab" aria-selected={value === t.id}
+        <button key={t.id} {...propsFor(t)} role="tab" className="tab" data-quiet={t.quiet || undefined} aria-selected={value === t.id}
           id={panelId && `${panelId}-${t.id}`} aria-controls={panelId}>
           {t.icon && <Icon name={t.icon} />}{t.label ?? t.id}
           {t.count != null && <span className="count">{t.count}</span>}

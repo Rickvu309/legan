@@ -158,7 +158,10 @@
 :root[data-look="factory"] .cmdm-item { height: 36px; }
 :root[data-look="factory"] .cmdm-item.active { background: var(--current); }
 .cmdm-scopes { flex: none; padding-inline: var(--space-2); border-bottom: 1px solid var(--rule); overflow-x: auto; }
-.cmdm-scopes .tab { flex: none; }
+.cmdm-scopes .tab { flex: none; padding-inline: var(--space-2); }
+:root[data-look="factory"] .as-project .tab[data-quiet]:not([aria-selected=true], :hover) { box-shadow: none; }
+:root[data-look="factory"] .as-project .tab[aria-selected=true] .count { color: var(--muted); }
+.as-s-more { align-self: center; margin-top: var(--space-3); }
 .cmdm-label mark { border-radius: var(--r-xs); background: var(--accent-tint); color: var(--accent-text); }
 .cmdm-label > :is(.txt, small) { display: block; overflow: hidden; text-overflow: ellipsis; font: var(--type-caption); color: var(--caption); }
 .cmdm-item.active .cmdm-label > :is(.txt, small) { color: var(--muted); }
@@ -172,7 +175,13 @@
   :root[data-look="factory"] { --nav-pitch: var(--control-touch); }
   :root[data-look="factory"] .ap { border: 0; }
   :root[data-look="factory"] .ap-foot { padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom)); }
-  :root[data-look="factory"] :is(input, textarea) { font-size: 16px; }
+  :root[data-look="factory"] :is(input, textarea:not(.type-title)) { font-size: 16px; }
+  :root[data-look="factory"] :is(.tree-actions, .rt-group) .icon-btn { width: var(--control-touch); height: var(--control-touch); }
+  :root[data-look="factory"] .tree-row:not(.tree-section) [data-act="add"] { display: none; }
+  :root[data-look="factory"] .segmented-inset .segment { height: var(--control-touch); }
+  :root[data-look="factory"] .ap-start .ap-suggestion { height: var(--control-touch); }
+  :root[data-look="factory"] :is(.icon-btn.sm, .composer-send, .as-circle, .reslink-remove) { position: relative; }
+  :root[data-look="factory"] :is(.icon-btn.sm, .composer-send, .as-circle, .reslink-remove)::after { content: ""; position: absolute; inset: -8px; }
   :root[data-look="factory"] .rtable.narrow { --rt-action-width: var(--control-touch); --ot-stage: 104px; }
   :root[data-look="factory"] .rtable.narrow .rt-cell.rt-actions { padding: 0; }
   :root[data-look="factory"] .rtable.narrow .rt-actions .icon-btn { width: var(--control-touch); height: var(--control-touch); }

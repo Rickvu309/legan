@@ -3,7 +3,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentSession } from '../../../../../shared/index.ts'
 import { getRoute } from '../../../lib/router.ts'
 import { getState, update } from '../../../lib/store.ts'
-import { page, pageParameters } from '../../StoryPage.tsx'
+import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { data } from '../demo.ts'
 import { NO_RECORDS, smallProject } from '../home/storyRecords.ts'
 
@@ -106,6 +106,71 @@ export const NotFound: Story = {
   },
 }
 
+const workspace = async (canvasElement: HTMLElement) => within(await within(canvasElement).findByRole('region', { name: 'Workspace' }))
+
+const builtProject = () => {
+  smallProject()
+  const { workOrders, workAttempts, workDeliveries } = data()
+  const orders = workOrders.filter(one => ['WO-10', 'WO-8'].includes(one.key))
+  const ids = orders.map(one => one.id)
+  update({ workOrders: orders, workAttempts: workAttempts.filter(one => ids.includes(one.order)), workDeliveries: workDeliveries.filter(one => ids.includes(one.order)) })
+}
+
+export const BesideTheChat: Story = {
+  ...page(PATH, { setup: builtProject }),
+  name: 'Beside the chat is the build that waits for a review, its files, the pull requests and the requirements',
+  play: async ({ canvasElement }) => {
+    const work = await workspace(canvasElement)
+    await expect(work.getByRole('heading', { name: 'Sign a client in with a link that lasts one day' })).toBeVisible()
+    await expect(work.getByRole('link', { name: 'Review attempt 2' })).toHaveClass('primary')
+    await userEvent.click(work.getByRole('tab', { name: 'Files' }))
+    await expect(await work.findByRole('link', { name: /server\/auth\/emailLink\.ts/ })).toBeVisible()
+    await userEvent.click(within(work.getByRole('region', { name: 'Other builds' })).getByRole('button', { name: /WO-8/ }))
+    await waitFor(() => expect(work.getByRole('heading', { name: 'Skip invoices that are paid or void' })).toHaveFocus())
+    await userEvent.click(work.getByRole('tab', { name: 'Pull requests' }))
+    await expect(await work.findByRole('link', { name: /#121/ })).toHaveAttribute('target', '_blank')
+    await userEvent.click(work.getByRole('tab', { name: 'Requirements' }))
+    await userEvent.click(await work.findByRole('link', { name: /^Remind clients before an invoice is due/ }))
+    await waitFor(() => expect(getRoute().path).toBe('/requirement/REQ-1'))
+  },
+}
+
+export const Workspace: Story = { ...page(PATH, { setup: builtProject }) }
+
+export const WorkspaceDark: Story = { ...page(PATH, { setup: builtProject }), globals: { theme: 'dark' } }
+
+export const OnePaneOnAPhone: Story = {
+  ...inFrame('pages-factory-agents--workspace', 390, 'Agents at 390 px'),
+  name: 'A phone shows the chat or the workspace, and New chat brings the chat back',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-agents--workspace', (found: Document) => found.querySelector('.ap-page textarea'))
+    const main = within(doc.querySelector<HTMLElement>('main')!)
+    await expect(doc.querySelector('.fac-work')).not.toBeVisible()
+    await userEvent.click(main.getByRole('button', { name: 'Workspace' }))
+    await waitFor(() => expect(doc.querySelector('.fac-work')).toBeVisible())
+    await expect(doc.querySelector('.ap-page')).not.toBeVisible()
+    await userEvent.click(main.getByRole('button', { name: 'Chat' }))
+    await waitFor(() => expect(doc.querySelector('.ap-page')).toBeVisible())
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
+  },
+}
+
+export const NewChatOpensLikeHome: Story = {
+  ...page(PATH, { setup: builtProject }),
+  name: 'A new chat has its box in the upper middle, and at the bottom after the first message',
+  play: async ({ canvasElement }) => {
+    const box = await within(canvasElement).findByRole('textbox', { name: /^Ask Legan/ })
+    const pane = () => canvasElement.querySelector('.ap-page')!.getBoundingClientRect()
+    const above = pane()
+    await expect(box.getBoundingClientRect().top).toBeLessThan(above.top + above.height / 2)
+    await expect(within(canvasElement).getByRole('group', { name: 'Suggestions' }).getBoundingClientRect().top).toBeGreaterThan(box.getBoundingClientRect().bottom)
+    await userEvent.click(box)
+    await userEvent.keyboard('Which requirements have no blueprint?{Enter}')
+    await waitFor(() => expect(canvasElement.querySelector('.ap-page[data-chat] textarea')).toHaveFocus())
+    await waitFor(() => expect(pane().bottom - canvasElement.querySelector('.ap-page textarea')!.getBoundingClientRect().bottom).toBeLessThan(80))
+  },
+}
+
 export const Nothing: Story = {
   ...page(PATH, { setup: () => update(NO_RECORDS) }),
   name: 'Before the first chat there is only the box and a few ideas',
@@ -113,5 +178,6 @@ export const Nothing: Story = {
     const chats = await list(canvasElement)
     await expect(chats.queryByRole('region')).toBeNull()
     await expect(within(canvasElement).getByRole('group', { name: 'Suggestions' })).toBeVisible()
+    await expect(within(canvasElement).queryByRole('region', { name: 'Workspace' })).toBeNull()
   },
 }
