@@ -51,7 +51,6 @@
   .tst-form-acts > .spacer { display: none; }
   .tst-form-acts > .btn { flex: 1 1 auto; }
 }
-.tst-head { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .tst-record { flex: 1; min-width: 0; container: tst-record / inline-size; }
 .tst-columns { display: grid; grid-template: auto 1fr / minmax(0, 820px) 280px; justify-content: space-between; gap: 0 var(--space-8); padding: var(--space-2) var(--sheet-inset) var(--space-12); }
 .tst-columns > .tst-main { grid-row: 1 / 3; }

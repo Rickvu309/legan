@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import type { Project } from '../../../../../shared/index.ts'
-import { Button, Crumbs, Panel, Tabs } from '../../../design-system/index.ts'
-import { navigate, useRoute } from '../../../lib/router.ts'
+import { Button, Crumbs, Panel } from '../../../design-system/index.ts'
+import { useRoute } from '../../../lib/router.ts'
 import { AgentButton } from '../../../shell/AgentButton.tsx'
 import type { ModulePageProps } from '../frame/modules.ts'
 import { listPath } from '../kit/kinds.ts'
@@ -21,14 +21,10 @@ export function Tests({ project, section, kind, record }: ModulePageProps) {
       </Panel>
     )
   }
-  if (section === 'runs') return <List project={project} tab="testRun" action={<Button size="sm" icon="plus" aria-label="New test run" onClick={() => openNewTestRun({ project: project.id })}><span className="tst-long">New test run</span></Button>}><TestRuns project={project} /></List>
-  return <List project={project} tab="testCase" action={<Button size="sm" icon="plus" aria-label="New test case" onClick={() => openNewTestCase({ project: project.id })}><span className="tst-long">New test case</span></Button>}><TestCases project={project} open={kind === 'testCase' ? record : null} /></List>
+  if (section === 'runs') return <List project={project} label="Test runs" action={<Button size="sm" icon="plus" aria-label="New test run" onClick={() => openNewTestRun({ project: project.id })}><span className="tst-long">New test run</span></Button>}><TestRuns project={project} /></List>
+  return <List project={project} label="Test cases" action={<Button size="sm" icon="plus" aria-label="New test case" onClick={() => openNewTestCase({ project: project.id })}><span className="tst-long">New test case</span></Button>}><TestCases project={project} open={kind === 'testCase' ? record : null} /></List>
 }
 
-type ListKind = 'testCase' | 'testRun'
-
-const LISTS: { id: ListKind; label: string }[] = [{ id: 'testCase', label: 'Test cases' }, { id: 'testRun', label: 'Test runs' }]
-
-const List = ({ project, tab, action, children }: { project: Project; tab: ListKind; action: ReactNode; children: ReactNode }) => (
-  <Panel bodyClassName="tst-body" title={<div className="tst-head"><span className="tst-long"><Crumbs items={[{ label: 'Tests' }]} /></span><Tabs variant="compact" label="Tests" tabs={LISTS} value={tab} onChange={id => navigate(listPath(id as ListKind, project.id))} /></div>} actions={<>{action}<AgentButton context={{ type: 'project', id: project.id }} /></>}>{children}</Panel>
+const List = ({ project, label, action, children }: { project: Project; label: string; action: ReactNode; children: ReactNode }) => (
+  <Panel bodyClassName="tst-body" title={<Crumbs items={[{ label: 'Tests', to: listPath('testCase', project.id) }, { label }]} />} actions={<>{action}<AgentButton context={{ type: 'project', id: project.id }} /></>}>{children}</Panel>
 )
