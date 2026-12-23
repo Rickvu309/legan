@@ -309,13 +309,13 @@ export function createWorkOrders(factory: Factory): Lane {
     routes(app) {
       app.post('/factory/work-orders', async c => {
         const accountId = await requireAccount(c)
-        const { requestId: request, project, blueprint, title, body, outOfScope, criteria, repository, ...planning } = createBody.parse(await c.req.json())
+        const { requestId: request, blueprint, ...given } = createBody.parse(await c.req.json())
         const workOrder = await store.once(accountId, `work-order:${request}`, async tx => {
-          const pins = blueprint ? await pinsOf(tx, accountId, project, blueprint) : null
-          await requireLinked(factory, tx, accountId, project, [...(planning.parent ? [planning.parent] : []), ...(planning.blockedBy ?? [])])
+          const pins = blueprint ? await pinsOf(tx, accountId, given.project, blueprint) : null
+          await requireLinked(factory, tx, accountId, given.project, [...(given.parent ? [given.parent] : []), ...(given.blockedBy ?? [])])
           const { data } = await store.create(tx, accountId, 'workOrder', {
-            ...planning, project, title, body: body ?? [], outOfScope: outOfScope ?? '', criteria: criteria ?? [], ready: false,
-            repository: repository ?? null, target: null, pins, stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null,
+            ...given, body: given.body ?? [], outOfScope: given.outOfScope ?? '', criteria: given.criteria ?? [], ready: false,
+            repository: given.repository ?? null, target: null, pins, stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null,
           })
           return data
         })

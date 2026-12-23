@@ -34,6 +34,22 @@ test('loopback proxy addresses are off by default and refused anywhere but a loc
   assert.throws(() => loadConfig({ ...base, LEGAN_LOOPBACK_PROXIES: 'on' }), /LEGAN_LOOPBACK_PROXIES: works only when SITE_ORIGIN is localhost/)
   assert.throws(() => loadConfig({ ...base, SITE_ORIGIN: 'https://localhost.example.com', LEGAN_LOOPBACK_PROXIES: 'on' }), /works only when/)
   assert.equal(loadConfig({ ...base, SITE_ORIGIN: 'http://localhost:5173', LEGAN_LOOPBACK_PROXIES: 'on' }).loopbackProxies, true)
+  assert.throws(() => loadConfig({ ...base, SITE_ORIGIN: 'http://localhost:5173', TASK_ORIGIN: 'https://task.legan.app', LEGAN_LOOPBACK_PROXIES: 'on' }), /LEGAN_LOOPBACK_PROXIES: works only when TASK_ORIGIN is localhost/)
+  assert.equal(loadConfig({ ...base, SITE_ORIGIN: 'http://localhost:5173', TASK_ORIGIN: 'http://127.0.0.1:5174', LEGAN_LOOPBACK_PROXIES: 'on' }).loopbackProxies, true)
+})
+
+test('the task address is the site address until TASK_ORIGIN names another, by the same rules', () => {
+  assert.equal(loadConfig(base).taskOrigin, 'https://legan.app')
+  assert.equal(loadConfig({ ...base, TASK_ORIGIN: '' }).taskOrigin, 'https://legan.app')
+  const both = loadConfig({ ...base, TASK_ORIGIN: 'https://Task.Legan.app:443/inbox?x=1' })
+  assert.deepEqual([both.siteOrigin, both.taskOrigin], ['https://legan.app', 'https://task.legan.app'])
+  assert.throws(() => loadConfig({ ...base, TASK_ORIGIN: 'task.legan.app' }), /TASK_ORIGIN/)
+})
+
+test('an address without http or https is refused, because its origin reads as null and would let any sandboxed page in', () => {
+  for (const name of ['SITE_ORIGIN', 'TASK_ORIGIN']) {
+    for (const value of ['legan.app:443', 'data:text/html,x', 'ftp://legan.app']) assert.throws(() => loadConfig({ ...base, [name]: value }), new RegExp(name), `${name}=${value}`)
+  }
 })
 
 test('new decks come from the new engine unless the setting says off, and a misspelt value is refused', () => {

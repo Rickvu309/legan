@@ -4,7 +4,7 @@ import { getRoute } from '../../../lib/router.ts'
 import { update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 
-const meta = { title: 'Pages/Factory/Frame', id: 'pages-factory-frame', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
+const meta = { title: 'Pages/Factory frame', id: 'pages-factory-frame', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
 export default meta
 
@@ -50,7 +50,7 @@ export const AnotherProject: Story = {
   play: async ({ canvasElement }) => {
     const side = await sidebar(canvasElement)
     await userEvent.click(side.getByRole('button', { name: /^Project: / }))
-    const others = (await screen.findAllByRole('menuitemradio')).filter(one => one.getAttribute('aria-checked') !== 'true')
+    const others = (await screen.findAllByRole('menuitemcheckbox')).filter(one => one.getAttribute('aria-checked') !== 'true')
     await userEvent.click(others[0]!)
     await waitFor(() => expect(getRoute().path).toMatch(/^\/factory\/(?!invoices).+\/requirements$/))
   },
@@ -67,6 +67,7 @@ export const OnAPhone: Story = {
   name: 'On a phone the sidebar is a drawer',
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, 'pages-factory-frame--home-dark', (found: Document) => found.querySelector('.fac-row'))
+    await expect(doc.querySelector('main.panel')!.getBoundingClientRect().right, 'the page reaches the edge of the phone').toBe(390)
     await userEvent.click(doc.querySelector<HTMLElement>('.side-toggle')!)
     await waitFor(() => expect(doc.querySelector('.side-peek .fac-switch')).not.toBeNull())
   },

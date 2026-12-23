@@ -19,7 +19,7 @@ const withoutFontPreload = {
   transformIndexHtml: { order: 'pre', handler: html => html.replace(/<link rel="preload" as="font"[^>]*>\n?/g, '') },
 }
 
-const lazyParts = /[\\/]design-system[\\/].*[\\/](?:Tag|Tree|Sheet|SidePane|FilterPanel|Toolbar|ButtonGroup|PageOutline|PagerLinks|Cards|useEdgeResize|useBoxWidth|DataTable[\\/](?:RecordTable|record))(?:[\\/][\w-]+)*\.tsx?$/
+const lazyParts = /[\\/]design-system[\\/].*[\\/](?:Tag|Tree|Sheet|SidePane|FilterPanel|Toolbar|ButtonGroup|PageOutline|PagerLinks|Cards|useEdgeResize|useBoxWidth|RecordTable)(?:[\\/][\w-]+)*\.tsx?$/
 
 const appDir = fileURLToPath(new URL('.', import.meta.url))
 

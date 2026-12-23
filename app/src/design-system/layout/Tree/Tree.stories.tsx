@@ -113,6 +113,7 @@ export const Playground: Story = {}
 
 const rowNamed = (root: HTMLElement, name: string | RegExp) => within(root).getByRole('treeitem', { name })
 const order = (root: HTMLElement) => within(root).getAllByRole('treeitem').map(row => row.getAttribute('aria-level') + ' ' + row.dataset['row'])
+const ghost = () => document.querySelector('.tree-ghost')
 const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
 
 async function dragTo(from: HTMLElement, to: HTMLElement, at: number, { dx = 0, drop = true, wait = 0 }: { dx?: number, drop?: boolean, wait?: number } = {}) {
@@ -140,7 +141,7 @@ export const Links: Story = {
     const row = rowNamed(canvasElement, 'Payment plans, unread')
     await expect(row).toHaveAttribute('aria-selected', 'true')
     await expect(row).toHaveAttribute('aria-level', '4')
-    await expect(row.querySelector('a')!.getAttribute('href')).toContain('/requirements/plans')
+    await expect(within(row).getByText('Payment plans').closest('a')!.getAttribute('href')).toContain('/requirements/plans')
   },
 }
 
@@ -149,7 +150,7 @@ export const Keyboard: Story = {
   loaders: [() => start('story-tree-keys')],
   play: async ({ canvasElement, args }) => {
     const tree = within(canvasElement).getByRole('tree')
-    await expect(tree.querySelectorAll('[role=treeitem][tabindex="0"]')).toHaveLength(1)
+    await expect(within(tree).getAllByRole('treeitem').filter(row => row.tabIndex === 0)).toHaveLength(1)
     rowNamed(tree, 'Product overview').focus()
     await userEvent.keyboard('{ArrowDown}')
     await expect(rowNamed(tree, 'Problem to solve')).toHaveFocus()
@@ -185,7 +186,7 @@ export const Rename: Story = {
   play: async ({ canvasElement, args }) => {
     const tree = within(canvasElement).getByRole('tree')
     const row = () => rowNamed(tree, /How clients pay|Paying today/)
-    const label = row().querySelector('.tree-label')!.getBoundingClientRect()
+    const label = within(row()).getByText(/^How clients pay/).getBoundingClientRect()
     const height = tree.getBoundingClientRect().height
     row().focus()
     await userEvent.keyboard('{F2}')
@@ -272,13 +273,13 @@ export const Drag: Story = {
     await dragTo(row(/^Problem/), row(/^Client sign in/), .4)
     await expect(args.onMove).toHaveBeenLastCalledWith({ id: 'problem', section: 'features', parent: null, before: 'sign-in' })
     await dragTo(row(/^How clients/), row(/^Reminder emails/), .5, { drop: false })
-    await expect(document.querySelector('.tree-ghost')).toBeInTheDocument()
+    await expect(ghost()).toBeInTheDocument()
     await userEvent.keyboard('{Escape}')
-    await expect(document.querySelector('.tree-ghost')).toBeNull()
+    await expect(ghost()).toBeNull()
     fireEvent.pointerUp(tree, { pointerId: 1 })
     await expect(args.onMove).toHaveBeenCalledTimes(calls + 1)
     await expect(args.onOpen).not.toHaveBeenCalled()
-    await userEvent.click(row(/^Reminder emails/).querySelector('.tree-caret')!)
+    await userEvent.click(within(row(/^Reminder emails/)).getByRole('button', { name: /^Collapse/, hidden: true }))
     await expect(row(/^Reminder emails/)).toHaveAttribute('aria-expanded', 'false')
     await dragTo(row(/^How clients/), row(/^Reminder emails/), .5, { wait: 800 })
     await expect(row(/^Reminder emails/)).toHaveAttribute('aria-expanded', 'true')
@@ -368,7 +369,7 @@ export const ManyItems: Story = {
   play: async ({ canvasElement }) => {
     const tree = within(canvasElement).getByRole('tree')
     const seen = (row: Element) => { const r = row.getBoundingClientRect(), s = row.closest('.side')!.getBoundingClientRect(); return r.top >= s.top && r.bottom <= s.bottom }
-    const row = tree.querySelector<HTMLElement>('[data-row="WO-388"]')!
+    const row = within(tree).getAllByRole('treeitem').find(each => each.dataset['row'] === 'WO-388')!
     await expect(seen(row)).toBe(true)
     row.focus()
     await userEvent.keyboard('{Home}')

@@ -507,6 +507,15 @@ test('the pairing answer carries the command to copy, with the code inside, poin
   assert.equal(made.commands.windows, `$env:LEGAN_SERVER='${platform.config.siteOrigin}'; $env:LEGAN_CODE='${made.code}'; irm ${platform.config.siteOrigin}/install.ps1 | iex`)
 })
 
+test('with a task address set, the command to copy still installs from the site, whichever address asks', async () => {
+  const { app, platform } = await setup({ taskOrigin: 'https://task.legan.test' })
+  const { headers } = await testSignIn(app, platform)
+  for (const origin of [platform.config.siteOrigin, platform.config.taskOrigin]) {
+    const { commands } = (await (await app.request('/api/machines/pairing', { method: 'POST', headers: { ...headers, origin } })).json()) as { commands: { unix: string; windows: string } }
+    for (const command of Object.values(commands)) assert.deepEqual([...new Set(command.match(/https:\/\/[^/ ';]+/g))], ['https://legan.test'])
+  }
+})
+
 test('the real site gets the short command with no server in it', async () => {
   const { installCommands } = await import('./install.ts')
   assert.deepEqual(installCommands('https://legan.app', 'ABCD2345'), {
