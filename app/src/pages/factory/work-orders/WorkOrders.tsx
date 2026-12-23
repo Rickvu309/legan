@@ -16,6 +16,7 @@ import { OrdersToolbar } from './OrdersToolbar.tsx'
 import { useOrderRows } from './rows.ts'
 import { useOrderFacts } from './useOrderFacts.ts'
 import { useOrdersView } from './view.ts'
+import '../frame/frame.css'
 import './work-orders.css'
 
 const SHOWS = { table: OrdersTable, board: OrdersBoard, roadmap: OrdersRoadmap }
@@ -36,10 +37,10 @@ export function WorkOrders({ project, record }: ModulePageProps) {
   const Show = SHOWS[view.show]
   const list = listPath('workOrder', project.id)
   return (
-    <Panel className="wo-panel" bodyClassName="wo-body" title={<Crumbs items={order ? [{ label: 'Work orders', to: list }, { label: order.key }] : [{ label: 'Work orders' }]} />} actions={(
+    <Panel className="fac-module" bodyClassName="wo-body" title={<Crumbs items={order ? [{ label: 'Work orders', to: list }, { label: order.key }] : [{ label: 'Work orders' }]} />} actions={(
       <>
-        {!order && <Button size="sm" className="wo-new" icon="plus" aria-label="New work order" onClick={() => openNewWorkOrder({ project: project.id })}><span className="wo-new-label">New work order</span></Button>}
-        <AgentButton className="wo-agent" context={{ type: 'project', id: project.id }} />
+        {!order && <Button className="fac-create" icon="plus" aria-label="New work order" onClick={() => openNewWorkOrder({ project: project.id })}><span className="fac-create-label">New work order</span></Button>}
+        <AgentButton context={{ type: 'project', id: project.id }} />
       </>
     )}>
       <OrderSheet order={order} keys={keys} onClose={() => navigate(list)}>
