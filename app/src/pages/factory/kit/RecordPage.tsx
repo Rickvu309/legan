@@ -64,7 +64,7 @@ export function RecordPage({ kind, record, edits, primary, note, callout, proper
   const crumbs = (
     <Crumbs
       items={[
-        { label: <span className="iss-crumb-team"><Icon name="project" className="iss-proj" /><span className="iss-crumb-team-name">{project?.name ?? 'Projects'}</span></span>, to: back },
+        { label: project ? plural : 'Projects', to: back },
         { label: <span className="iss-crumb-record"><span className="iss-crumb-id">{key}</span><span className="iss-crumb-title" title={record.title}>{record.title}</span></span> },
       ]}
       after={<IconButton ref={options.ref} icon="more" label={`${name} options`} pressed={options.open} onClick={options.toggle} />} />

@@ -2,6 +2,7 @@ import type { Project } from '../../../../../shared/index.ts'
 import { Button, EmptyState } from '../../../design-system/index.ts'
 import { useStore } from '../../../lib/store.ts'
 import { compose } from '../kit/compose.ts'
+import { ModulePanel } from '../frame/ModulePanel.tsx'
 import { dayText } from '../kit/kinds.ts'
 import { SpecMark } from '../kit/marks.tsx'
 import { RecordList } from '../kit/RecordList.tsx'
@@ -26,6 +27,7 @@ export function Blueprints({ project }: { project: Project }) {
   })
   const ready = requirements.some(r => !r.archivedAt)
   return (
+    <ModulePanel project={project} module="blueprints">
     <RecordList kind="blueprint" groups={[{ id: 'all', rows }]} empty={(
       <EmptyState variant="compact" illustration="issues" title="No blueprints yet"
         text={ready ? 'A blueprint says how a requirement will be built. You approve it before work starts.' : 'Start with a requirement. A blueprint is written for one or more of them.'}>
@@ -33,5 +35,6 @@ export function Blueprints({ project }: { project: Project }) {
           : <Button kind="primary" onClick={() => compose.requirement?.({ project: project.id })}>New requirement</Button>}
       </EmptyState>
     )} />
+    </ModulePanel>
   )
 }
