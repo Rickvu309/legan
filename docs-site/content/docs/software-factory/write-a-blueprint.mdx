@@ -10,7 +10,7 @@ A blueprint says how one or more requirements will be built: the parts, the data
 
 <Steps>
 <Step title="Start from the requirement">
-Open the requirement and select **New blueprint**. It's already linked. You can also start from **Blueprints** in the sidebar, or press <Kbd>N</Kbd> then <Kbd>B</Kbd>.
+Open the requirement and select **New blueprint**. It's already linked. You can also press <Kbd>N</Kbd> then <Kbd>B</Kbd>.
 </Step>
 <Step title="Say how it will be built">
 Give it a title, describe the approach, and select **Create blueprint**.
@@ -20,14 +20,29 @@ On the blueprint's page, **Requirements** lists what it covers. Select **Add req
 </Step>
 </Steps>
 
+The page works like a [requirement's](/software-factory/write-a-requirement#format-the-text): the same formatting bar, comments, **Relations** and **History**. It saves as you type.
+
+## Keep the list in order
+
+Open **Blueprints** in the sidebar to see the project's blueprints in three parts. **+** beside a part starts a new page in it.
+
+| Part | What goes there |
+| --- | --- |
+| **Containers** | What runs on its own: an app, a service, a database |
+| **Components** | A part inside a container that several features use |
+| **Features** | How one feature will be built |
+
+A blueprint you start from a requirement goes under **Features**. You can drag it onto another one to put it inside.
+
 ## Approve it
 
-Read the blueprint and its requirements, then select **Approve**. Legan freezes both as they are now and tells you which revision you approved.
+Read the blueprint and its requirements, then select **Approve**. Legan freezes both as they are now and tells you which revision you approved. Only you can approve. If the agent suggested changes that you haven't accepted, they aren't part of the revision.
 
 If the button can't be used, the reason is written under it:
 
 | What it says | What to do |
 | --- | --- |
+| Give it a title first. | Write a title |
 | Link a requirement first. | Select **Add requirement** |
 | Write how it will be built first. | Add text to the blueprint |
 | REQ-1 has no acceptance criteria yet. | Open the requirement and add one |
@@ -35,7 +50,7 @@ If the button can't be used, the reason is written under it:
 
 If someone changes the text while you approve, for example in another tab, nothing is approved. Legan names what changed. Read it again, then approve.
 
-<Screenshot story="pages-factory--blueprint-approved" alt="An approved blueprint with the requirement revision it was approved with" />
+<Screenshot story="pages-factory--blueprint-approved" alt="An approved blueprint with the requirement revision it was approved with, and the project's other blueprints in the sidebar" />
 
 ## When something changes afterwards
 
@@ -49,5 +64,6 @@ An approval can't be taken back, because work orders may already be built from i
 
 <Cards>
 <Card title="Make a work order" href="/software-factory/make-a-work-order" icon="folder">Cut out the first piece to build.</Card>
+<Card title="Work with the agent" href="/software-factory/work-with-the-agent" icon="agent">Have it drafted, or checked against its requirements.</Card>
 <Card title="Write a requirement" href="/software-factory/write-a-requirement" icon="docRow">Add criteria that can be checked.</Card>
 </Cards>

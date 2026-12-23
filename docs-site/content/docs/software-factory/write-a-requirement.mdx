@@ -1,6 +1,6 @@
 ---
 title: Write a requirement
-description: Say what the software should do and list the acceptance criteria that show it works.
+description: Say what the software should do, list the acceptance criteria that show it works, and discuss the text with comments.
 icon: docRow
 ---
 
@@ -9,30 +9,39 @@ A requirement says what the software should do, for whom, and why. It doesn't sa
 ## Create one
 
 <Steps>
-<Step title="Open the project">
-Open the project's page and select **Factory**, then **Requirements** in the sidebar.
+<Step title="Open Requirements">
+Open the project's page and select **Factory**, then **Requirements** in the sidebar. The sidebar now lists the project's requirements in two parts.
 </Step>
-<Step title="Select New requirement">
-You can also press <Kbd>N</Kbd> then <Kbd>R</Kbd> anywhere.
+<Step title="Select + beside a part">
+**Overview** is for what is true of the whole product: why you build it, who it's for, what good looks like. **Features** is for one thing people can do. A new page opens and gets a key, such as `REQ-1`.
 </Step>
-<Step title="Give it a title">
-Only the title is needed. Under it, say what it should do, for whom, and why.
+<Step title="Give it a title and write">
+Say what it should do, for whom, and why.
 </Step>
 <Step title="Add acceptance criteria">
-Write what a person can check when it's built, one line each. <Kbd>Enter</Kbd> starts the next one. You can paste a list, and each line becomes one criterion.
-</Step>
-<Step title="Create it">
-Select **Create requirement**, or press <Kbd>⌘</Kbd> <Kbd>Enter</Kbd>. It gets a key, such as `REQ-1`.
+Under the text, write what a person can check when it's built, one line each. <Kbd>Enter</Kbd> starts the next one. You can paste a list, and each line becomes one criterion.
 </Step>
 </Steps>
 
-<Screenshot story="pages--factory-requirement" alt="A requirement with its text, four acceptance criteria and the blueprint written for it" />
+There is no save button. The page saves as you type.
 
-There is no save button. The page saves as you type. If you close the composer before you create the requirement, your text is kept for next time.
+You can also press <Kbd>N</Kbd> then <Kbd>R</Kbd> on any page. That opens a small window for the title, the text and the criteria. If you close it before you select **Create requirement**, your text is kept for next time. The requirement goes under **Features**.
+
+To have a first draft written for you, see [Work with the agent](/software-factory/work-with-the-agent).
+
+<Screenshot story="pages--factory-requirement" alt="A requirement with its text and acceptance criteria, and the project's other requirements in the sidebar" />
+
+## Keep the list in order
+
+A requirement can hold others. Drag it onto another one to put it inside, or open its **⋯** menu in the sidebar and select **Add inside**. Drag it between two others to change the order. The number beside a requirement counts its open comments or the suggestions that wait for you.
+
+## Format the text
+
+The bar over the text has bold, italic, links, headings, lists, checklists, quotes, callouts, code and tables.
 
 ## Write criteria someone can check
 
-The agent gets your criteria word for word, and you judge each one in the review. A good criterion has one clear answer.
+The agent gets the criteria word for word, and you judge each one in the review. A good criterion has one clear answer.
 
 | Hard to check | Easy to check |
 | --- | --- |
@@ -41,6 +50,21 @@ The agent gets your criteria word for word, and you judge each one in the review
 | It should be safe to rerun | Running the job twice on the same day sends nothing new |
 
 A blueprint can't be approved until each of its requirements has at least one criterion.
+
+Beside each criterion you see how many test cases check it, and how the last tests went. **Add test** starts the first one. See [Test the work](/software-factory/test-the-work).
+
+## Discuss it
+
+Select some words, then **Comment**. To comment on a whole paragraph or criterion, point at it and select the comment button beside it. A thread stays with its words. If they change later, it says **Points at older text**. Select **Resolve thread** when it's settled.
+
+**Ask Legan**, beside **Comment**, takes the words you selected into the agent panel.
+
+## Relations and history
+
+Two buttons at the top open a list beside the text:
+
+- **Relations** shows the blueprints, work orders, tests and feedback themes that belong to this requirement, with the state of each.
+- **History** shows each revision, what changed in it, and what happened since.
 
 ## Change it later
 
@@ -53,11 +77,12 @@ To compare any two revisions, open the **⋯** menu and select **See revisions**
 
 ## Archive it
 
-Open the **⋯** menu and select **Archive**. The requirement leaves the list, but its text and its revisions are kept. An archived requirement can't be part of a new approval. Open its page and select **Restore** to bring it back.
+Open the **⋯** menu and select **Archive**. The requirement leaves the list, but its text and its revisions are kept. The ones inside it move up. An archived requirement can't be part of a new approval. Open its page and select **Restore** to bring it back.
 
 ## See also
 
 <Cards>
 <Card title="Write and approve a blueprint" href="/software-factory/write-a-blueprint" icon="docRow">Say how the requirement will be built.</Card>
-<Card title="Software factory" href="/software-factory" icon="automations">How the pieces fit.</Card>
+<Card title="Work with the agent" href="/software-factory/work-with-the-agent" icon="agent">Get a draft, and accept what you agree with.</Card>
+<Card title="Collect feedback" href="/software-factory/collect-feedback" icon="railInbox">Start a requirement from what customers say.</Card>
 </Cards>
