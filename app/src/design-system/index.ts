@@ -1,8 +1,4 @@
-import './tokens/tokens.css'
-import './foundations/base.css'
-import './foundations/typography.css'
-import './foundations/motion.css'
-import './foundations/scroll-fade.css'
+import './styles.ts'
 
 export { DesignSystemProvider, useDesignSystem } from './provider/DesignSystemProvider.tsx'
 
@@ -133,7 +129,3 @@ export { useDelayedPending } from './hooks/useDelayedPending.ts'
 export { useArrived } from './hooks/useArrived.ts'
 export { flyFrom } from './hooks/useFlip.ts'
 export { DURATION, EASE, reduced } from './foundations/motion.ts'
-
-import './foundations/utilities.css'
-import './foundations/press.css'
-import './foundations/interaction.css'

@@ -63,7 +63,7 @@ export function inspectModule(source, file = '') {
           if (specifier.imported) bindings.push({ path: literal(node.source), name: specifier.imported.name ?? specifier.imported.value })
         }
       }
-      if (node.type === 'ExportNamedDeclaration') {
+      if (node.type === 'ExportNamedDeclaration' && node.exportKind !== 'type') {
         reexports.push({ path: literal(node.source), names: node.specifiers.map(s => s.exported.name ?? s.exported.value) })
       }
     }
@@ -102,7 +102,7 @@ export function localPath(file, specifier, src) {
 export function checkLayers({ ds, files, parts, read, report, inspect = f => inspectModule(read(f), f) }) {
   const pick = name => join(ds, name + '.ts')
   const entry = pick('index')
-  const entries = new Set([entry, pick('signin'), pick('commandMenu')])
+  const entries = new Set([entry, pick('signin'), pick('commandMenu'), pick('styles')])
   const layerOf = new Map()
   const catalog = new Map()
   for (const dir of parts) {
