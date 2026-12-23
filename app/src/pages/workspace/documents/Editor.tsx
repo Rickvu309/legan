@@ -273,7 +273,7 @@ const LinkBlock = memo(function LinkBlock({ b, on, readOnly, changed }: LinkBloc
     return (
       <div data-block={b.id} className="ws-linkblock ed-node" {...mark}>
         <a href={hrefTo('/issue/' + b.ref)} onClick={openLink('/issue/' + b.ref, on.openPage)}><Icon name="issue" />{i && <StatusIcon status={i.status} />}<span className="wx-id">{b.ref}</span><span>{i?.title || 'Issue'}</span></a>
-        {!readOnly && <button aria-label="Remove link" onClick={() => on.remove(b.id)}><Icon name="close" /></button>}
+        {!readOnly && <IconButton size="xs" icon="close" aria-label="Remove link" onClick={() => on.remove(b.id)} />}
       </div>
     )
   }
@@ -281,7 +281,7 @@ const LinkBlock = memo(function LinkBlock({ b, on, readOnly, changed }: LinkBloc
   return (
     <div data-block={b.id} className="ws-linkblock ed-node" {...mark}>
       <a href={hrefTo('/document/' + b.ref)} onClick={openLink('/document/' + b.ref, on.openPage)}><Icon name="docRow" /><span>{d?.title || 'Document'}</span></a>
-      {!readOnly && <button aria-label="Remove link" onClick={() => on.remove(b.id)}><Icon name="close" /></button>}
+      {!readOnly && <IconButton size="xs" icon="close" aria-label="Remove link" onClick={() => on.remove(b.id)} />}
     </div>
   )
 })
