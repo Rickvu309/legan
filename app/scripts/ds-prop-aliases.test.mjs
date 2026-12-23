@@ -109,3 +109,8 @@ test('page and shell code is held to the design-craft rules', () => {
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a sidebar row keeps a space between its name and its count, so they read as two words', () => {
+  const text = ds.routed('SidebarItem', { to: '/triage', count: 1, countLabel: 'waiting' }, 'Triage').replace(/<[^>]+>/g, '')
+  assert.equal(text, 'Triage 1 waiting')
+})

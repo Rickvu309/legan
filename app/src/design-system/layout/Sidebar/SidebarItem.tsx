@@ -25,7 +25,7 @@ export function SidebarItem({ icon, children, to, onClick, current, count, count
     <>
       {typeof icon === 'string' ? <Icon name={icon} /> : icon}
       <Text tone="inherit" truncate title={children}>{children}</Text>
-      {!!count && <span className="count">{count}{countLabel && <span className="sr-only"> {countLabel}</span>}</span>}
+      {!!count && <>{' '}<span className="count">{count}{countLabel && <span className="sr-only"> {countLabel}</span>}</span></>}
       {keys && <Keys keys={keys} />}
       {end}
     </>
