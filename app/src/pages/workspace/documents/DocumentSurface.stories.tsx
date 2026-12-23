@@ -588,6 +588,19 @@ export const ServerUpdate: Story = {
   },
 }
 
+export const UpdateDuringPress: Story = {
+  ...page('/document/field-notes', { setup: () => { addFieldNotes('field-notes', [['Stock', 'Shelf seven.']]); return '/document/field-notes' } }),
+  name: 'Text that arrives while the person presses is there before the caret is placed',
+  play: async ({ canvasElement }) => {
+    const line = await within(canvasElement).findByText('Shelf seven.', { selector: '[contenteditable]' })
+    const arrive = () => update(s => ({ documents: s.documents.map(d => (d.id === 'field-notes' ? { ...d, body: d.body!.map(b => ('text' in b && b.text === 'Shelf seven.' ? { ...b, text: 'Shelf seven. Restored.' } : b)) } : d)) }))
+    line.addEventListener('pointerdown', arrive, { once: true })
+    line.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    await new Promise<void>(resolve => queueMicrotask(() => queueMicrotask(() => queueMicrotask(resolve))))
+    await expect(canvasElement.querySelector('.ws-doc-body')!.textContent).toContain('Shelf seven. Restored.')
+  },
+}
+
 const reviewedKey = (id: string) => 'legan.reviewed.' + id
 const forget = (id: string) => () => { localStorage.removeItem(reviewedKey(id)) }
 const RUN_LINE = 'Card payments passed cash for the first time, at 61 percent of orders.'
