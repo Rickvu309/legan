@@ -5,6 +5,7 @@ import type { RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { recordId, requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
+import { quiet } from './githubText.ts'
 import { factIn, feedbackFor, keptGuidance } from './feedback.ts'
 import { MAX_PROMPT_CHARS, buildPrompt, type Earlier } from './prompt.ts'
 
@@ -79,7 +80,7 @@ export function createAttempts({ requireAccount, platform, records, documents, m
     const run = await runs.start(accountId, {
       sessionId: session, requestId: `attempt:${attemptId(id, n)}`, projectId: order.project, title: `${order.key} ${title}`.slice(0, 200), message: `Attempt ${n}`, prompt,
       agent: target.agent, model, machineId: target.machine as MachineId,
-      work: { action: 'build', order: id, key: order.key, attempt: n, title, repository, from, ...(from && earlier?.accepted && { acceptUnchanged: true }), account: target.account, proxy: null },
+      work: { action: 'build', order: id, key: order.key, attempt: n, title: quiet(title), repository, from, ...(from && earlier?.accepted && { acceptUnchanged: true }), account: target.account, proxy: null },
     }, { tx })
     const attempt: WorkAttempt = {
       id: attemptId(id, n), order: id, project: order.project, n, session, title, outOfScope, criteria, pins, target, repository, checks, feedback,

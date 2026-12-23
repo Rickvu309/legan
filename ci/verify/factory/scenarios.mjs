@@ -150,6 +150,7 @@ export const SCENARIOS = {
       assert.equal(git(w.bench.remote, 'rev-parse', attempt.evidence.branch), attempt.evidence.head)
       assert.equal(pull.headRefName, attempt.evidence.branch)
       assert.match(pull.title, /WO-1/)
+      assert.deepEqual(pull.acts, [], 'nothing a person wrote notifies anyone or closes an issue on GitHub')
       for (const part of ['WO-1', 'BP-1', 'REQ-1', 'The low-stock check passes', attempt.evidence.head.slice(0, 7)]) assert.ok(pull.body.includes(part), `the pull request names ${part}`)
       assert.match(pull.body, /[Rr]evision 1/)
       assert.doesNotMatch(pull.body, /o•••|owner@|build-computer|Generated with|Co-Authored/)

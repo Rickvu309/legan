@@ -136,7 +136,7 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
     made.plan ??= await plan()
     const { workOrder } = await must('POST', '/factory/work-orders', {
       requestId: requestId(), project: made.plan.project, blueprint: made.plan.blueprint, title, body: [paragraph(`[stand-in:work:${steps}] Add lowStock(items) to src/stock.mjs and a test for it.`)],
-      outOfScope: 'No change to the CSV format.', criteria: [{ id: 'low', text: 'The low-stock check passes' }], repository,
+      outOfScope: 'No change to the CSV format. @octocat asked for it in https://github.com/acme/stock-room/issues/12, so this fixes #12.', criteria: [{ id: 'low', text: 'The low-stock check passes' }], repository,
     })
     await must('POST', `/factory/work-orders/${workOrder.id}/ready`, { requestId: requestId() })
     return workOrder.id
