@@ -41,3 +41,6 @@
 .ob-bookmark > .ob-changed { position: absolute; top: 0; right: 0; background: var(--caption); pointer-events: none; }
 .ob-bookmark > .ob-changed[data-on] { background: var(--accent); }
 @container record-table (max-width: 480px) { .ot .list-meta { display: none; } }
+@container record-table (480px < width < 812px) { .ot .rt-scroll { --ot-stage: 110px; } }
+@container record-table (width < 481px) { .ot-share { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+@media (width < 768px) { .ot .rtable.narrow { --ot-stage: 104px; } }

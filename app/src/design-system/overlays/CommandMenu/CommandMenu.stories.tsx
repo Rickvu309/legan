@@ -176,3 +176,17 @@ export const DialogMode: Story = {
     await expect(args.onClose).toHaveBeenCalled()
   },
 }
+
+export const RowsWithLines: Story = {
+  render: ({ onSelect: _, ...args }) => <CommandMenu {...args} items={[
+    { id: 'one', label: 'Copy link' },
+    { id: 'two', label: 'Send a reminder', content: <span className="cmdm-label has-lines">Send a reminder<Text tone="muted">REQ-1, Requirement</Text></span> },
+    { id: 'three', label: 'Keep a ledger', content: <span className="cmdm-label has-lines">Keep a ledger<Text tone="muted">BP-5, Blueprint</Text><small>Every reminder is written down once.</small></span> },
+  ]} />,
+  play: async ({ canvasElement }) => {
+    const height = (name: RegExp) => within(canvasElement).getByRole('option', { name }).getBoundingClientRect().height
+    await expect(height(/^Send a reminder/)).toBe(50)
+    await expect(height(/^Keep a ledger/)).toBe(66)
+    await expect(height(/^Copy link/)).toBeLessThan(50)
+  },
+}

@@ -48,11 +48,31 @@
   --segment-edge: none;
   --segment-thumb: var(--current);
   --segment-thumb-edge: none;
+  --command-scrim: var(--scrim);
+  --command-top: 10vh;
+  --command-width: 600px;
+  --command-height: min(560px, 80dvh);
+  --command-item-height: 36px;
+  --command-empty-height: 46px;
+  --command-current: var(--current);
+  --dock-inset: 0;
+  --dock-edge: 1px solid var(--rule);
+  --dock-surface: var(--panel);
+  --dock-radius: 0;
+  --dock-shadow: none;
+  --dock-head: var(--panel-header-height);
+  --dock-from: none;
+  --dock-speed: var(--duration-medium);
+  --reply-text: var(--text-sm);
   --composer-radius: var(--r-item);
   --composer-surface: var(--panel);
   --composer-edge: inset 0 0 0 1px var(--field);
   --composer-edge-focus: inset 0 0 0 1px var(--accent-text);
   --composer-type: var(--weight-regular) var(--text-sm)/1 var(--font-sans);
+}
+:root[data-look="factory"] del { --caption: var(--muted); }
+@media (width >= 900px) {
+  :root[data-look="factory"][data-agent-docked] { --page-dock: var(--agent-width); }
 }
 @media (width < 768px) {
   :root[data-look="factory"] {
@@ -60,5 +80,12 @@
     --tree-action: var(--control-touch);
     --tree-add: none;
     --segment-height: var(--control-touch);
+    --suggestion-height: var(--control-touch);
+    --dock-edge: 0;
+    --dock-safe: env(safe-area-inset-bottom);
   }
+  :root[data-look="factory"] :is(input, textarea:not(.type-title)) { font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-look="factory"] { --dock-speed: 0s; }
 }
