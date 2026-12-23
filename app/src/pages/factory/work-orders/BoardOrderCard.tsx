@@ -3,7 +3,8 @@ import type { Label, WorkOrderGrouping } from '../../../../../shared/index.ts'
 import { ActionMenu, BoardCard, ContextMenu, PriorityIcon, priorityLabel, ProgressRing, Tag, Tooltip } from '../../../design-system/index.ts'
 import { StageMark } from '../kit/marks.tsx'
 import type { MenuItem } from './menus.tsx'
-import { typeLabel, type OrderRef, type OrderRow } from './row.ts'
+import { typeLabel, type BlockerRef, type OrderRow } from './row.ts'
+import { blockerWords } from './waiting.ts'
 import { settled } from './rows.ts'
 import './orders-icons.ts'
 
@@ -11,9 +12,9 @@ const PULL_TONES = { open: 'progress', merged: 'review', closed: 'neutral' } as 
 const PULL_ICONS = { open: 'woPullOpen', merged: 'woPullMerged', closed: 'woPullClosed' } as const
 const MOST_LABELS = 3
 
-export const blockersOf = (row: OrderRow): readonly OrderRef[] => settled(row) ? [] : row.waitsFor
+export const blockersOf = (row: OrderRow): readonly BlockerRef[] => settled(row) ? [] : row.waitsFor
 
-export const blockedWords = (row: OrderRow): string => blockersOf(row).map(one => `${one.name} ${one.key}`).join(', ')
+export const blockedWords = (row: OrderRow): string => blockersOf(row).map(blockerWords).join(', ')
 
 export const StageTag = ({ row }: { row: OrderRow }) => (
   <Tag tone={row.tone} iconNode={<StageMark stage={row.stage} latestAttempt={row.state} />}>

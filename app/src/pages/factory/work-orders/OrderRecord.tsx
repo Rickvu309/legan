@@ -3,6 +3,7 @@ import type { WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
 import { Button, Callout, PropertyList, Textarea } from '../../../design-system/index.ts'
 import { useStore } from '../../../lib/store.ts'
 import { DeliveryProblem } from '../delivery/DeliverySlot.tsx'
+import { useFreshPulls } from '../delivery/useFreshPulls.ts'
 import { RecordBody, Section, Title } from '../kit/RecordPage.tsx'
 import { SaveProblem } from '../kit/SaveNote.tsx'
 import { useEdits } from '../kit/useEdits.ts'
@@ -60,6 +61,7 @@ export function OrderRecord({ order: saved, open }: { order: WorkOrder; open: nu
   const newer = CAN_MOVE.has(stage) ? newerRevision(order, { blueprints, revisions }) : null
   const { step, buildAgain } = useNextStep(saved, edits, attempts, row)
   const { ref, inline } = useInline()
+  useFreshPulls([id, ...(order.blockedBy ?? [])])
   const closed = settled(order)
   const [writing, setWriting] = useState<'body' | 'scope' | null>(null)
   const stopWriting = () => setWriting(null)
