@@ -1,9 +1,9 @@
-import type { Blueprint, Requirement } from '../../../../../shared/index.ts'
+import type { Blueprint, Requirement, WorkOrder } from '../../../../../shared/index.ts'
 import { getRoute } from '../../../lib/router.ts'
 import { getState } from '../../../lib/store.ts'
 import { KINDS, type RecordKind } from './kinds.ts'
 
-export type ComposeLinks = { project?: string | null; requirements?: string[]; blueprint?: string }
+export type ComposeLinks = { project?: string | null; requirements?: string[]; blueprint?: string } & Partial<Pick<WorkOrder, 'phase' | 'assignee' | 'parent' | 'priority' | 'labels' | 'type'>>
 
 export const compose: Partial<Record<RecordKind, ((links?: ComposeLinks) => void) | null>> = {}
 

@@ -35,6 +35,7 @@ export const createCalls = (request: Request) => ({
   createWorkOrder: async (input: WithRequestId) => (await request<{ workOrder: WorkOrder }>('POST', '/factory/work-orders', { json: kept(input) })).workOrder,
   changeWorkOrder: async (id: string, change: 'ready' | 'draft' | 'cancel' | 'reopen', input: WithRequestId) => (await request<{ workOrder: WorkOrder }>('POST', `/factory/work-orders/${at(id)}/${change}`, { json: kept(input) })).workOrder,
   moveWorkOrder: async (id: string, input: WithRequestId & { revision: number, blueprint?: string, criteria?: Criterion[] }) => (await request<{ workOrder: WorkOrder }>('POST', `/factory/work-orders/${at(id)}/pins`, { json: kept(input) })).workOrder,
+  linkWorkOrder: async (id: string, input: WithRequestId & { parent?: string | null, blockedBy?: readonly string[] }) => (await request<{ workOrder: WorkOrder }>('POST', `/factory/work-orders/${at(id)}/links`, { json: kept(input) })).workOrder,
   createTestCase: async (input: WithRequestId) => (await request<{ testCase: TestCase }>('POST', '/factory/test-cases', { json: kept(input) })).testCase,
   createTestRun: async (input: WithRequestId) => (await request<{ testRun: TestRun }>('POST', '/factory/test-runs', { json: kept(input) })).testRun,
   createFeedback: async (input: WithRequestId) => (await request<{ feedback: Feedback }>('POST', '/factory/feedback', { json: kept(input) })).feedback,

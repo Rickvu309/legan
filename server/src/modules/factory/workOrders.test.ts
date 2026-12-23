@@ -204,3 +204,47 @@ test('an archived blueprint makes no new work order, and the ones made from it s
   assert.deepEqual([refused.status, refused.body.error?.code], [422, 'blueprint_archived'])
   assert.equal((await t.act(t.an, t.id, 'ready')).body.workOrder.stage, 'ready')
 })
+
+async function three() {
+  const t = await ready()
+  const make = async (n: number) => (await t.call<{ workOrder: WorkOrder }>(t.an, 'POST', '/factory/work-orders', { requestId: `more-${n}`, project: 'portal', title: `Part ${n}` })).body.workOrder.id
+  return { ...t, two: await make(2), last: await make(3) }
+}
+
+test('a work order can’t sit under itself or under one of its own children', async () => {
+  const t = await three()
+  assert.equal((await t.act(t.an, t.two, 'links', { parent: t.id })).body.workOrder.parent, t.id)
+  assert.equal((await t.act(t.an, t.last, 'links', { parent: t.two })).status, 200)
+  assert.equal((await t.act(t.an, t.id, 'links', { parent: t.last })).body.error?.code, 'parent_loop')
+  assert.equal((await t.act(t.an, t.id, 'links', { parent: t.id })).body.error?.code, 'parent_loop')
+  assert.equal((await t.order()).parent ?? null, null)
+  assert.equal((await t.act(t.an, t.two, 'links', { parent: null })).body.workOrder.parent, null)
+  assert.equal((await t.act(t.an, t.id, 'links', { parent: t.last })).status, 200)
+})
+
+test('two work orders can’t wait for each other, also through a third one', async () => {
+  const t = await three()
+  await t.act(t.an, t.two, 'links', { blockedBy: [t.id] })
+  assert.deepEqual((await t.act(t.an, t.last, 'links', { blockedBy: [t.two, t.two] })).body.workOrder.blockedBy, [t.two])
+  assert.equal((await t.act(t.an, t.id, 'links', { blockedBy: [t.last] })).body.error?.code, 'blocker_loop')
+  assert.equal((await t.act(t.an, t.id, 'links', { blockedBy: [t.id] })).body.error?.code, 'blocker_loop')
+  await t.act(t.an, t.two, 'links', { blockedBy: [] })
+  assert.equal((await t.act(t.an, t.id, 'links', { blockedBy: [t.last] })).status, 200)
+})
+
+test('of two links that would close a loop at the same moment, one is refused', async () => {
+  const t = await three()
+  const results = await Promise.all([t.act(t.an, t.id, 'links', { blockedBy: [t.two] }), t.act(t.an, t.two, 'links', { blockedBy: [t.id] })])
+  assert.deepEqual(results.map(one => one.status).toSorted(), [200, 422])
+})
+
+test('links stay inside the project, belong to one account, and the browser can’t write them past the check', async () => {
+  const t = await three()
+  const binh = await t.person('binh@example.com')
+  await t.sync(t.an, { mutationId: 'other', collection: 'projects', id: 'other', op: 'put', data: { id: 'other', name: 'Other' } })
+  const far = (await t.call<{ workOrder: WorkOrder }>(t.an, 'POST', '/factory/work-orders', { requestId: 'far', project: 'other', title: 'Far' })).body.workOrder.id
+  assert.equal((await t.act(t.an, t.id, 'links', { parent: far })).body.error?.code, 'link_not_found')
+  assert.equal((await t.act(binh, t.id, 'links', { parent: null })).status, 404)
+  assert.equal((await t.call(t.an, 'POST', '/factory/work-orders', { requestId: 'w9', project: 'portal', title: 'x', blockedBy: [far] })).body.error?.code, 'link_not_found')
+  assert.equal((await t.edit(t.an, 'workOrders', t.id, { parent: t.id }, 'm1'))?.status, 'refused')
+})

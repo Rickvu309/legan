@@ -228,6 +228,7 @@ const createBody = z.object({
 const LIVE: ReadonlySet<RunState> = new Set(['queued', 'running', 'waiting_input'])
 
 const actionBody = z.object({ requestId })
+const linksBody = z.object({ requestId, parent: recordId.nullable().optional(), blockedBy: links.optional() })
 const pinsBody = z.object({ requestId, blueprint: recordId.optional(), revision: z.number().int().min(1), criteria: criteria.optional() })
 
 export function createWorkOrders(factory: Factory): Lane {
@@ -245,6 +246,26 @@ export function createWorkOrders(factory: Factory): Lane {
     if (!blueprint || blueprint.data.project !== project) throw new HttpError(422, 'blueprint_not_found', 'The blueprint is not in this project. Choose another one.')
     if (blueprint.data.archivedAt) throw new HttpError(422, 'blueprint_archived', `${blueprint.data.key} is archived. Choose another blueprint.`)
     return approvedPins(blueprint)
+  }
+
+  const loops = async (tx: Tx, accountId: AccountId, order: WorkOrder, from: readonly string[], next: (one: WorkOrder) => readonly string[]): Promise<boolean> => {
+    const seen = new Set<string>()
+    const waiting = [...from]
+    for (let id = waiting.pop(); id !== undefined; id = waiting.pop()) {
+      if (id === order.id) return true
+      if (seen.has(id)) continue
+      seen.add(id)
+      const one = await store.read(accountId, 'workOrders', id, tx)
+      if (one) waiting.push(...next(one.data as WorkOrder))
+    }
+    return false
+  }
+
+  const linked = async (tx: Tx, accountId: AccountId, project: string, ids: readonly string[]): Promise<void> => {
+    for (const id of ids) {
+      const one = await store.read(accountId, 'workOrders', id, tx)
+      if (!one || one.data.project !== project) throw new HttpError(422, 'link_not_found', 'That work order is not in this project. Choose another one.')
+    }
   }
 
   const stopBuild = async (accountId: AccountId, order: WorkOrder): Promise<void> => {
@@ -279,11 +300,27 @@ export function createWorkOrders(factory: Factory): Lane {
         const { requestId: request, project, blueprint, title, body, outOfScope, criteria, repository, ...planning } = createBody.parse(await c.req.json())
         const workOrder = await store.once(accountId, `work-order:${request}`, async tx => {
           const pins = blueprint ? await pinsOf(tx, accountId, project, blueprint) : null
+          await linked(tx, accountId, project, [...(planning.parent ? [planning.parent] : []), ...(planning.blockedBy ?? [])])
           const { data } = await store.create(tx, accountId, 'workOrder', {
             ...planning, project, title, body: body ?? [], outOfScope: outOfScope ?? '', criteria: criteria ?? [], ready: false,
             repository: repository ?? null, target: null, pins, stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null,
           })
           return data
+        })
+        return c.json({ workOrder })
+      })
+
+      app.post('/factory/work-orders/:id/links', async c => {
+        const accountId = await requireAccount(c)
+        const id = c.req.param('id')
+        const { requestId: request, parent, blockedBy } = linksBody.parse(await c.req.json())
+        const workOrder = await store.once(accountId, `links:${id}:${request}`, async tx => {
+          const order = await lock(tx, accountId, id)
+          const added = (blockedBy ?? []).filter(one => !order.blockedBy?.includes(one))
+          await linked(tx, accountId, order.project, [...(parent && parent !== order.parent ? [parent] : []), ...added])
+          if (parent && await loops(tx, accountId, order, [parent], one => one.parent ? [one.parent] : [])) throw new HttpError(422, 'parent_loop', parent === id ? `${order.key} can’t be its own parent.` : `That work order already sits under ${order.key}. Choose another parent.`)
+          if (await loops(tx, accountId, order, added, one => one.blockedBy ?? [])) throw new HttpError(422, 'blocker_loop', added.includes(id) ? `${order.key} can’t block itself.` : `That work order already waits for ${order.key}, so both would wait forever. Choose another one.`)
+          return settle(tx, accountId, order, { ...(parent !== undefined && { parent }), ...(blockedBy && { blockedBy: [...new Set(blockedBy)] }) })
         })
         return c.json({ workOrder })
       })
