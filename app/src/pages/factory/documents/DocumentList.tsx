@@ -64,7 +64,7 @@ function NewDocument({ project, onUpload }: { project: string; onUpload: () => v
   const items = useNewDocumentItems({ project }, () => navigate(documentsPath(project, 'new')), id => id && navigate(documentsPath(project, id)))
   return (
     <>
-      <Button ref={menu.ref} size="sm" icon="plus" aria-label="New document" aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle}><span className="fac-doc-new">New document</span></Button>
+      <Button ref={menu.ref} icon="plus" aria-label="New document" aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle}><span className="fac-doc-new">New document</span></Button>
       {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} align="end" width={264} label="New document" items={[{ id: 'upload', label: 'Upload files…', icon: 'attach', onSelect: onUpload }, { separator: true }, ...items]} />}
     </>
   )
