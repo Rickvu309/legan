@@ -4,7 +4,7 @@ import { safeNext, slugFromName, slugShaped } from '../lib/address.ts'
 import { createAuthApi } from '../lib/remote/auth.ts'
 import { COPY, UNREACHABLE, cleanSlug, codeDigits, emailProblem, startMessage, verifyMessage } from './copy.ts'
 
-export type Step = 'email' | 'code' | 'workspace' | 'link' | 'again'
+export type Step = 'email' | 'code' | 'workspace' | 'link' | 'again' | 'still-in'
 
 export type AuthRefusal = { ok: false; status: number; code: string; retryAfter?: number; message?: string; suggestion?: string | null }
 
@@ -27,7 +27,7 @@ export type SignInEnv = {
   replaceAddress: (path: string) => void
   leave: (path: string) => void
   now: () => number
-  again?: () => boolean
+  shows?: () => string | null
 }
 
 export type SessionData = { account?: { email?: string | null } | null; workspace?: { slug?: string } | null; onward?: string } | null | undefined
@@ -67,7 +67,9 @@ export type LinkProps = { focus?: number }
 
 export type AgainProps = { onRetry: () => void }
 
-export type StepProps = { email: EmailProps; code: CodeProps; workspace: WorkspaceProps; link: LinkProps; again: AgainProps }
+export type StillInProps = { href: string }
+
+export type StepProps = { email: EmailProps; code: CodeProps; workspace: WorkspaceProps; link: LinkProps; again: AgainProps; 'still-in': StillInProps }
 
 export type SignInFlow = {
   step: Step
@@ -110,7 +112,7 @@ const browser: SignInEnv = {
   replaceAddress: (path: string) => history.replaceState(null, '', path),
   leave: (path: string) => location.replace(path),
   now: () => Date.now(),
-  again: () => document.querySelector('meta[name="legan-sign-in"]') !== null,
+  shows: () => document.querySelector<HTMLMetaElement>('meta[name="legan-sign-in"]')?.content ?? null,
 }
 
 const OPEN = '/login?open'
@@ -135,7 +137,10 @@ const START: SignIn = {
 }
 
 export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
-  const [state, setState] = useState<SignIn>(() => (env.again?.() ? { ...START, step: 'again' } : START))
+  const [state, setState] = useState<SignIn>(() => {
+    const shows = env.shows?.()
+    return shows === 'again' || shows === 'still-in' ? { ...START, step: shows } : START
+  })
   const current = useRef(state)
   current.current = state
   const unlockAt = useRef(0)
@@ -302,6 +307,7 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     },
     link: { focus: state.focus },
     again: { onRetry: retry },
+    'still-in': { href: '/logout' },
   }
   return { step: state.step, props: screen[state.step], verifyLink, enter }
 }

@@ -166,7 +166,8 @@ function askedByOurPage(request, ours) {
 async function logout(request, env, url, at) {
   const [ours, next] = at.hub ? [[url.origin, ...at.others], at.hub] : [[url.origin, at.other], at.other]
   if (request.method === 'HEAD' || !askedByOurPage(request, ours)) return redirect(at.end, '/login?here#')
-  const signedOut = (await endSession(request, env, url)) ?? `${SIGNED_OUT_COOKIE}=${Date.now()}; Max-Age=34560000; Path=/; HttpOnly; Secure; SameSite=Lax`
+  const signedOut = await endSession(request, env, url)
+  if (!signedOut) return loginPage(env, url, 'still-in')
   const answer = at.linked && next !== url.origin && !url.searchParams.has('last') ? redirect(next, '/logout?last') : redirect(at.end, '/login?here#')
   answer.headers.append('set-cookie', signedOut)
   answer.headers.append('set-cookie', `${SESSION_COOKIE}=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax`)
@@ -179,7 +180,7 @@ async function endSession(request, env, url) {
     const target = new URL('/api/auth/sign-out', (env.BACKEND_ORIGIN || '').trim())
     const headers = backendHeaders({ 'content-type': 'application/json', origin: url.origin, cookie: request.headers.get('cookie') ?? '' }, request, env, url)
     const res = await fetch(target, { method: 'POST', headers, body: '{}', redirect: 'manual', signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS) })
-    if (res.ok) return res.headers.getSetCookie().find(line => line.startsWith(SIGNED_OUT_COOKIE + '=')) ?? null
+    if (res.status === 204) return res.headers.getSetCookie().find(line => line.startsWith(SIGNED_OUT_COOKIE + '=')) ?? `${SIGNED_OUT_COOKIE}=${Date.now()}; Max-Age=34560000; Path=/; HttpOnly; Secure; SameSite=Lax`
     status = res.status
   } catch {}
   if (hasSession(request)) console.warn(JSON.stringify({ event: 'logout.session_not_ended', status }))
@@ -208,7 +209,7 @@ async function appLogin(request, env, url, at, kind) {
   const session = await lookup(request, env, url)
   if (session?.workspace) return redirect(url, asked ? outOfApp(asked, session.workspace.slug) : homeOf(at, session.workspace.slug))
   if (request.method === 'GET' && !params.has('here')) return redirect(url, withNext(HANDOVER + 'begin', asked))
-  return loginPage(env, url, AGAIN)
+  return loginPage(env, url, 'again')
 }
 
 async function login(request, env, url, at, kind) {
@@ -229,9 +230,8 @@ async function login(request, env, url, at, kind) {
   return loginPage(env, url)
 }
 
-const AGAIN = '<meta name="legan-sign-in" content="again">\n'
-
-async function loginPage(env, url, tag = '') {
+async function loginPage(env, url, shows = '') {
+  const tag = shows && `<meta name="legan-sign-in" content="${shows}">\n`
   const page = await env.ASSETS.fetch(new URL(APP_ASSETS + 'login', url))
   if (!page.ok) return withHeaders(page, { 'cache-control': 'no-store' })
   return withPreloads(page, { ...LOGIN_HEADERS, vary: 'cookie', 'cache-control': 'private, no-store' }, '/', tag)

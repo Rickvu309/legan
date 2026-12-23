@@ -53,6 +53,10 @@ beforeEach(() => {
     calls.push({ path: url.pathname, method: init.method ?? 'GET', headers, body: init.body })
     if (down === 'refused') throw new TypeError('fetch failed')
     if (down === 'slow') return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason)))
+    if (down === 'old') return new Response(null, { status: 204 })
+    if (down === 'page') return new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } })
+    if (down === 'garbage') return new Response('{', { status: 200 })
+    if (down === 302) return new Response(null, { status: 302, headers: { location: 'https://evil.example/' } })
     if (typeof down === 'number') return Response.json({ error: { code: 'x' } }, { status: down })
     const token = /__Host-legan_session=([\w-]+)/.exec(headers.get('cookie') ?? '')?.[1]
     if (url.pathname === '/api/auth/session') {
@@ -80,6 +84,7 @@ const ask = (address, { cookie, method = 'GET', headers = {}, env = settings('on
   worker.fetch(new Request(address, { method, headers: { ...(cookie ? { cookie: `__Host-legan_session=${cookie}` } : {}), ...headers } }), env)
 
 const BEGIN = '/api/auth/handover/begin'
+const STILL_IN = /<meta name="legan-sign-in" content="still-in">\n<\/head>/
 const SINCE = '1798000000000'
 
 function handedOver(address, jar) {
@@ -336,6 +341,19 @@ test('split: with linked sessions, logging out of one app leaves no session aliv
     const [third] = Object.keys(jar)
     assert.equal(kindOf((await follow(third + '/login', { jar, env: settings('split') })).body), 'login', 'an old cookie at the third address signs nobody in')
   }
+  for (const own of ALL) {
+    const jar = signedInEverywhere()
+    const before = { ...jar }
+    const out = () => follow(own + '/logout', { jar, env: settings('split'), headers: { referer: own + '/' } })
+    for (const broken of ['refused', 503, 'garbage']) {
+      down = broken
+      assert.match((await out()).body, STILL_IN)
+      assert.deepEqual([jar, live.size], [before, 3], `${own}, ${broken}`)
+    }
+    down = null
+    assert.equal((await out()).at, SITE + '/login?here')
+    assert.equal(live.size, 0, `the next try at ${own} ends all three`)
+  }
 })
 
 test('split: a page of another site logs nobody out, at any address', async () => {
@@ -512,32 +530,85 @@ test('www still leads to legan.app, and an old link on it reaches the new addres
   assert.equal(res.headers.get('location'), SITE + '/acme/inbox?a=b')
 })
 
-for (const [state, set] of [['working', null], ['refusing connections', 'refused'], ['refusing the request', 403], ['too slow', 'slow']]) {
-  test(`logging out from the app ends every session there is and stops at a login page while the backend is ${state}`, async () => {
-    let people = 0
-    await Promise.all([SITE, TASK].flatMap(own => ['on', 'back', 'off', undefined].flatMap(move => [{}, { 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'document' }, { 'sec-fetch-site': 'same-site' }].flatMap(sent => [[], [SITE], [TASK], [SITE, TASK]].map(async places => {
-      down = set
-      const person = people++
-      const jar = Object.fromEntries(places.map(origin => [origin, `person-${person}-${origin === SITE ? 'site' : 'task'}`]))
-      for (const [origin, session] of Object.entries(jar)) live.set(session, origin)
-      const mine = { ...jar }
-      const label = `${own}, move ${move}, signed in at ${places.join(' and ') || 'neither'}`
-      const other = own === SITE ? TASK : SITE
-      const linked = move === 'on' || move === 'back'
-      const end = await follow(own + '/logout', { jar, env: settings(move), headers: { referer: own + '/', ...sent } })
-      const last = move === 'on' ? TASK : move === 'back' ? SITE : own
-      assert.deepEqual(end.seen, [own + '/logout', ...(linked ? [other + '/logout?last'] : []), last + '/login?here'], label)
-      assert.equal(kindOf(end.body), 'login', label)
-      assert.equal(end.hash, '', label)
-      for (const origin of places) {
-        const ended = origin === own || linked
-        assert.equal(origin in jar, !ended, label)
-        if (set === null) assert.equal(live.has(mine[origin]), !ended, label)
+test('logging out from the app ends every session there is and stops at a login page', async () => {
+  let people = 0
+  await Promise.all([SITE, TASK].flatMap(own => ['on', 'back', 'off', undefined].flatMap(move => [{}, { 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'document' }, { 'sec-fetch-site': 'same-site' }].flatMap(sent => [[], [SITE], [TASK], [SITE, TASK]].map(async places => {
+    const person = people++
+    const jar = Object.fromEntries(places.map(origin => [origin, `person-${person}-${origin === SITE ? 'site' : 'task'}`]))
+    for (const [origin, session] of Object.entries(jar)) live.set(session, origin)
+    const mine = { ...jar }
+    const label = `${own}, move ${move}, signed in at ${places.join(' and ') || 'neither'}`
+    const other = own === SITE ? TASK : SITE
+    const linked = move === 'on' || move === 'back'
+    const end = await follow(own + '/logout', { jar, env: settings(move), headers: { referer: own + '/', ...sent } })
+    const last = move === 'on' ? TASK : move === 'back' ? SITE : own
+    assert.deepEqual(end.seen, [own + '/logout', ...(linked ? [other + '/logout?last'] : []), last + '/login?here'], label)
+    assert.equal(kindOf(end.body), 'login', label)
+    assert.equal(end.hash, '', label)
+    for (const origin of places) {
+      const ended = origin === own || linked
+      assert.equal(origin in jar, !ended, label)
+      assert.equal(live.has(mine[origin]), !ended, label)
+    }
+  })))))
+  assert.ok(!lines.some(line => line.includes('logout.session_not_ended')))
+})
+
+for (const [answer, set] of [['no answer', 'refused'], ['an answer too late', 'slow'], ['a 500', 500], ['a 503', 503], ['a refusal', 403], ['a redirect', 302], ['a page', 'page'], ['nothing it can read', 'garbage']]) {
+  test(`a logout the server does not confirm changes nothing and says so, with ${answer}, at every address in every state; the next try ends it`, { timeout: 60_000 }, async () => {
+    for (const state of STATES) {
+      for (const own of state === 'split' ? ALL : [SITE, TASK]) {
+        live = new Map([['site-token', SITE], ['task-token', TASK], ['factory-token', FACTORY]])
+        const jar = Object.fromEntries([...live].map(([token, origin]) => [origin, token]))
+        const before = { ...jar }
+        const label = `${state}, ${own}`
+        down = set
+        const asked = path => follow(own + path, { jar, env: settings(state), headers: { referer: own + '/', 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'document' } })
+        const page = await asked('/logout')
+        assert.deepEqual(page.seen, [own + '/logout'], label)
+        assert.equal(page.status, 200, label)
+        assert.match(page.body, STILL_IN, label)
+        assert.deepEqual(page.res.headers.getSetCookie(), [], label)
+        assert.equal(page.res.headers.get('cache-control'), 'private, no-store', label)
+        assert.equal(page.res.headers.get('referrer-policy'), 'no-referrer', label)
+        assert.deepEqual([jar, live.size], [before, 3], label)
+        down = null
+        const end = await asked('/logout')
+        assert.equal(kindOf(end.body), 'login', label)
+        assert.doesNotMatch(end.body, STILL_IN, label)
+        assert.equal(own in jar, false, label)
+        assert.equal(live.has(before[own]), false, label)
       }
-    })))))
-    assert.equal(lines.some(line => line.includes('logout.session_not_ended')), set !== null)
+    }
+    assert.ok(lines.some(line => line.includes('logout.session_not_ended')))
   })
 }
+
+test('while the server does not answer, no way of pressing Try again leads to the sign-in page, whichever cookies are gone', async () => {
+  const subsets = ALL.reduce((sets, origin) => [...sets, ...sets.map(set => [...set, origin])], [[]])
+  for (const state of STATES) {
+    for (const own of state === 'split' ? ALL : [SITE, TASK]) {
+      for (const lost of subsets) {
+        for (const when of [0, 1, 2]) {
+          const jar = signedInEverywhere()
+          down = 'refused'
+          let at = own + '/logout'
+          for (let press = 0; press < 5; press++) {
+            if (press === when) for (const origin of lost) delete jar[origin]
+            const before = { ...jar }
+            const label = `${state}, from ${own}, press ${press}, ${lost.join(' and ') || 'nothing'} lost at ${when}`
+            const { origin } = new URL(at)
+            const page = await follow(at, { jar, env: settings(state), headers: { referer: origin + '/', 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'document' } })
+            assert.match(page.body, STILL_IN, label)
+            assert.deepEqual(page.res.headers.getSetCookie(), [], label)
+            assert.deepEqual([jar, live.size], [before, 3], label)
+            at = new URL('/logout', page.at).href
+          }
+        }
+      }
+    }
+  }
+})
 
 test('no hop of logging out hides the Referer, because the next address needs it to end its session', async () => {
   for (const own of [SITE, TASK]) {
@@ -642,7 +713,7 @@ test('split: a page of an app without a session cookie never draws the empty app
   for (const state of ['on', 'back', undefined]) assert.equal((await ask(TASK + '/acme/issue/LEG-1', { env: settings(state) })).status, 200)
 })
 
-test('a logout leaves the time the server gave it at each address, and the time of the Worker only when the server gave none', async () => {
+test('a confirmed logout leaves the time the server gave it at each address, and the time of the Worker only when the server confirms without one', async () => {
   for (const state of STATES) {
     for (const own of [SITE, TASK]) {
       for (const path of ['/logout', '/logout?last']) {
@@ -654,14 +725,12 @@ test('a logout leaves the time the server gave it at each address, and the time 
           }
           down = null
           assert.deepEqual(await out(), [markAt(SERVER_TIME), CLEARED])
-          for (const broken of ['refused', 503]) {
-            down = broken
-            const before = Date.now()
-            const [mark, cleared] = await out()
-            const time = Number(/=(\d+);/.exec(mark)?.[1])
-            assert.ok(time >= before && time <= Date.now(), mark)
-            assert.deepEqual([mark, cleared], [markAt(time), CLEARED])
-          }
+          down = 'old'
+          const before = Date.now()
+          const [mark, cleared] = await out()
+          const time = Number(/=(\d+);/.exec(mark)?.[1])
+          assert.ok(time >= before && time <= Date.now(), mark)
+          assert.deepEqual([mark, cleared], [markAt(time), CLEARED])
         }
       }
     }
@@ -671,7 +740,7 @@ test('a logout leaves the time the server gave it at each address, and the time 
 test('split: a logout ends at a sign-in page that asks nobody, also when it is loaded again', async () => {
   const env = settings('split')
   for (const [own, token] of [[SITE, 'site-token'], [TASK, 'task-token']]) {
-    for (const broken of [null, 503]) {
+    for (const broken of [null, 'old']) {
       down = broken
       const end = await follow(own + '/logout', { jar: { [own]: token }, env, headers: { referer: own + '/' } })
       down = null

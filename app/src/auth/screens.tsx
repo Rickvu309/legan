@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import type { AgainProps, CodeProps, EmailProps, LinkProps, Step, WorkspaceProps } from './live.ts'
+import type { AgainProps, CodeProps, EmailProps, LinkProps, Step, StillInProps, WorkspaceProps } from './live.ts'
 import { Button, Field, Inline, Input, LeganLogo, PrefixInput, Stack, Text } from '../design-system/signin.ts'
 import { COPY } from './copy.ts'
 import { shownHost } from '../lib/mode.ts'
@@ -143,6 +143,18 @@ export function AgainStep({ onRetry }: AgainProps) {
       <Head title={COPY.againTitle} lead={COPY.againLead} />
       <Stack gap={3} fullWidth>
         <Button kind="primary" size="lg" onClick={onRetry}>Try again</Button>
+      </Stack>
+    </>
+  )
+}
+
+export function StillInStep({ href }: StillInProps) {
+  useEffect(() => { document.title = COPY.stillInPage }, [])
+  return (
+    <>
+      <Head title={COPY.stillInTitle} lead={COPY.stillInLead} />
+      <Stack gap={3} fullWidth>
+        <Button kind="primary" size="lg" href={href} referrerPolicy="origin">Try again</Button>
       </Stack>
     </>
   )
