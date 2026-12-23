@@ -4,6 +4,7 @@ import { dirname } from 'node:path'
 import { quiet } from './agents.mjs'
 import { ownEnv } from './git.mjs'
 import { quietEnv, real, toolHomes } from './reach.mjs'
+import { ANYWHERE } from './command.mjs'
 
 const RESTRICTED = '/proc/sys/kernel/apparmor_restrict_unprivileged_userns'
 const STRICT_PROFILE = '/etc/apparmor.d/bwrap-userns-restrict'
@@ -38,7 +39,7 @@ export async function sandboxState() {
 
 export async function sandboxProblem() {
   const state = await sandboxState()
-  return state && `${state.problem}${state.fix.length ? ' Run legan status on it to see how to fix that.' : ''}`
+  return state && `${state.problem}${state.fix.length ? ` Run ${ANYWHERE} status on it to see how to fix that.` : ''}`
 }
 
 export async function sandboxLines() {

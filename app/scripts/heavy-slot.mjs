@@ -13,10 +13,12 @@ const HELD = 'LEGAN_HEAVY_HELD'
 const ADOPT = 'LEGAN_HEAVY_ADOPT'
 const SLOT = /^slot-\d+\.json$/
 const STACK = /^stack-\d+\.json$/
+const RECORD = /^(slot|stack)-\d+\.json$/
 const LOG = 'runs.jsonl'
 const POLL_MS = 500
 const UNWRITTEN_MS = 10_000
 const ORPHAN_MS = 60_000
+const IN_USE_MS = 10 * 60_000
 const CHROME_PROFILES = ['legan-stories-', 'legan-site-', 'legan-parity-', 'legan-check-ui-', 'legan-live-check-', 'verify-legan-chrome-']
 const LAUNCHERS = new Set(['sh', 'bash', 'zsh', 'dash', 'fish', 'env', 'timeout', 'nohup', 'setsid', 'bun', 'bunx', 'npm', 'npx', 'node'])
 
@@ -228,7 +230,7 @@ function orphanChromes(table, tmp, orphanMs) {
     .filter(p => p.ppid <= 1 || !/\bnode\b/.test(byPid.get(p.ppid)?.args ?? ''))
 }
 
-export function sweep(env = process.env, say = line => console.error(line), { tmp = tmpdir(), orphanMs = ORPHAN_MS } = {}) {
+export function sweep(env = process.env, say = line => console.error(line), { tmp = tmpdir(), orphanMs = ORPHAN_MS, by = 'a clean-up' } = {}) {
   const { dir } = settings(env)
   mkdirSync(dir, { recursive: true })
   const idleMs = idleLimitMs(env)
@@ -240,10 +242,15 @@ export function sweep(env = process.env, say = line => console.error(line), { tm
     }
     if (!record.stack || Date.now() - record.start <= idleMs) continue
     if (Number.isInteger(record.owner) && alive(record.owner)) continue
+    const unusedMs = record.touched ? Date.now() - lastTouch(record.touched) : null
+    if (unusedMs !== null && unusedMs < IN_USE_MS) continue
+    const why = `up ${duration(Date.now() - record.start)}${unusedMs === null ? '' : `, unused for ${duration(unusedMs)},`} with its agent gone`
     try {
+      const { path, text: _text, ...kept } = record
+      writeFileSync(path, JSON.stringify({ ...kept, stopped: `${by} in ${basename(worktreeOf(process.cwd()))} (process ${process.pid}) stopped it: ${why}` }))
       process.kill(record.pid, 'SIGTERM')
       stopped.push(record)
-      say(`swept: stopped ${record.label} in ${basename(record.worktree ?? '?')}, up ${duration(Date.now() - record.start)} with its agent gone`)
+      say(`swept: stopped ${record.label} in ${basename(record.worktree ?? '?')}, ${why}`)
     } catch {}
   }
   const orphans = orphanChromes(processTable(), tmp, orphanMs)
@@ -291,7 +298,7 @@ export async function heavySlot(label, { stack = false, alongside = false, reaso
     process.exit(NEEDS_REASON)
   }
   const { dir, capacity, waitMs } = settings(env)
-  sweep(env)
+  sweep(env, undefined, { by: label })
   const cwd = process.cwd()
   const worktree = worktreeOf(cwd)
   if (alongside && holders(dir).some(slot => slot.stack && slot.worktree === worktree)) return () => {}
@@ -339,15 +346,31 @@ export function registerStack(label, { owner = null, env = process.env } = {}) {
   return remove
 }
 
+const ownStack = env => {
+  const { dir } = settings(env)
+  return existsSync(dir) ? records(dir, RECORD).find(record => record.stack && record.pid === process.pid) : undefined
+}
+
+export const stoppedBy = (env = process.env) => ownStack(env)?.stopped ?? null
+
+function lastTouch(touched) {
+  try {
+    return statSync(touched).mtimeMs
+  } catch {
+    return 0
+  }
+}
+
 export function stopWhenIdle(touched, onIdle, env = process.env) {
   if (env.CI) return null
   const limit = idleLimitMs(env)
+  const own = ownStack(env)
+  if (own) {
+    const { path, text: _text, ...kept } = own
+    writeFileSync(path, JSON.stringify({ ...kept, touched }))
+  }
   const timer = setInterval(() => {
-    let last = 0
-    try {
-      last = statSync(touched).mtimeMs
-    } catch {}
-    if (Date.now() - last > limit) {
+    if (Date.now() - lastTouch(touched) > limit) {
       clearInterval(timer)
       onIdle(duration(limit))
     }

@@ -2,7 +2,7 @@ import { checkTargets } from '../proof/targets.mjs'
 import { publicSite, siteRefusal } from './site.mjs'
 
 export const WORKFLOW = 'remote.yml'
-export const LANE_TASKS = ['static', 'ui', 'storybook', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'server', 'site', 'docs', 'image', 'journeys']
+export const LANE_TASKS = ['static', 'ui', 'storybook', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'server', 'site', 'docs', 'image', 'journeys', 'factory']
 export const VERIFY_TASKS = ['journey', 'drive']
 export const TASKS = [...LANE_TASKS, ...VERIFY_TASKS, 'bench', 'proof']
 export const STORY_TASKS = ['stories', 'a11y', 'parity']
@@ -14,6 +14,7 @@ const INSTALLS = {
   docs: ['docs-site'],
   image: ['.railway'],
   journeys: ['server'],
+  factory: ['server'],
   journey: ['server'],
   drive: ['server'],
 }

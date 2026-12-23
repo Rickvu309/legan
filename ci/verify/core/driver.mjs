@@ -129,6 +129,7 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
     return parts.join('; ')
   }
   let picked = ''
+  let ranBefore = null
   const onScreen = async (role, name, ms = timeout, scope = null) => {
     const end = Date.now() + ms
     let found
@@ -277,8 +278,18 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
   const run = async step => {
     picked = ''
     const out = await act(step)
-    if (['sign-in', 'open', 'go', 'reload'].includes(step.verb)) await takeBaseline()
+    if (['sign-in', 'open', 'go', 'reload'].includes(step.verb)) {
+      if (!live && !ranBefore) ranBefore = await ask('/agents-ran').catch(() => null)
+      await takeBaseline()
+    }
     return picked ? { ...(out ?? {}), picked } : out
+  }
+
+  const codeInDialog = async () => {
+    const command = await page.js('[...document.querySelectorAll("[role=dialog] pre, [role=dialog] code, [role=dialog] input, [role=dialog] textarea")].map(e => e.value || e.innerText || "").find(t => t.includes("LEGAN_CODE=")) || ""')
+    const code = /LEGAN_CODE=([A-Z0-9]+)/.exec(command)?.[1]
+    if (!code) throw new Error('no LEGAN_CODE in the open dialog; open Add computer first')
+    return code
   }
 
   const act = async step => {
@@ -436,15 +447,35 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
         return { file: join(downloadDir, found) }
       }
       case 'connect-computer': {
-        const command = await page.js('[...document.querySelectorAll("[role=dialog] pre, [role=dialog] code, [role=dialog] input, [role=dialog] textarea")].map(e => e.value || e.innerText || "").find(t => t.includes("LEGAN_CODE=")) || ""')
-        const code = /LEGAN_CODE=([A-Z0-9]+)/.exec(command)?.[1]
-        if (!code) throw new Error('no LEGAN_CODE in the open dialog; open Add computer first')
+        const code = await codeInDialog()
         if (!live) return ask('/runner', { code, name: step.name })
         if (liveRunner) await runnerLose(liveRunner.id)
         const up = await runnerUp({ target: { site, token: account.session, run: null, live: true }, code, computerName: step.name, standIn: agent === 'real' ? 'real' : null, alongside: true, cookieFile })
         liveRunner = up
         note(`connect-computer paired throwaway runner ${up.id} as ${up.name}${up.model ? `, real Claude Code capped at --model ${up.model}` : ', stand-in agent'}; remove it with node ci/verify.mjs runner down ${up.id} --cookie-file <path>`)
         return { runner: up.id, picked: `throwaway runner ${up.id}, agents: ${up.agents.join(', ') || 'none'}` }
+      }
+      case 'connect-second-computer': return ask('/second', { action: 'connect', name: step.name, code: await codeInDialog() })
+      case 'second-computer': return ask('/second', { action: step.action })
+      case 'agents-ran': {
+        ranBefore ??= { here: 0, there: 0 }
+        let ran = null
+        await waitFor(async () => {
+          const now = await ask('/agents-ran')
+          ran = { here: now.here - ranBefore.here, there: now.there - ranBefore.there }
+          return ran.here === step.here && ran.there === step.there
+        }, 'the agents').catch(() => { throw new Error(`since this drive began the agent ran ${ran.here} times here and ${ran.there} times there, not ${step.here} and ${step.there}`) })
+        return
+      }
+      case 'pull-requests': {
+        let found = []
+        const right = () => found.length === step.n && (!step.words || found.some(pull => `${pull.title}\n${pull.body}`.includes(step.words)))
+        try {
+          await waitFor(async () => (found = await ask('/pull-requests')) && right(), 'the pull requests')
+        } catch {
+          throw new Error(`GitHub holds ${found.length} pull requests${found.length ? `: ${found.map(pull => `${pull.title} (${pull.headRefName})`).join(' | ')}` : ''}, not ${step.n}${step.words ? ` with "${step.words}"` : ''}`)
+        }
+        return { picked: found.map(pull => `#${pull.number} ${pull.title}`).join(', ') || 'none' }
       }
       case 'stop-computer': {
         if (!live) return ask('/runner/stop', {})
@@ -474,7 +505,8 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
         if (problems.length) throw new Error(`the newest of ${calls.length} agent starts since the drive began: ${problems.join('; ')}`)
         return { picked: `newest of ${calls.length} agent starts: --model ${call.model}${step.file ? `, ${files.length} files at start` : ''}` }
       }
-      case 'stand-in': return { picked: (await ask('/stand-in', { tool: step.tool, mode: step.mode })).what }
+      case 'stand-in': return { picked: (await ask('/stand-in', { tool: step.tool, mode: step.mode, second: step.second })).what }
+      case 'repository': return ask('/repository', { action: step.action })
       case 'remote': return ask('/remote', { action: step.action, branch: step.branch })
       case 'telegram-start': {
         const id = await onScreen('link', step.name)

@@ -386,6 +386,26 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  factory:
+    name: factory (${{ matrix.group }})
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'factory')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.changes.outputs.lanes).factory }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: ./.github/actions/setup-app
+        with:
+          cache-scope: app-server
+      - run: bun install --frozen-lockfile --cwd server
+      - run: node ci/run.mjs factory --only "$GROUP"
+        env:
+          GROUP: ${{ matrix.group }}
+
   image:
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'image')
@@ -502,7 +522,7 @@ jobs:
 
   ci:
     if: always()
-    needs: [changes, comments, title, pr-body, static, ui, storybook, stories, a11y, parity, cli-unit, cli, server, site, docs, image, journeys, install, windows]
+    needs: [changes, comments, title, pr-body, static, ui, storybook, stories, a11y, parity, cli-unit, cli, server, site, docs, image, journeys, factory, install, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -543,6 +563,7 @@ jobs:
           RESULT_DOCS: ${{ needs.docs.result }}
           RESULT_IMAGE: ${{ needs.image.result }}
           RESULT_JOURNEYS: ${{ needs.journeys.result }}
+          RESULT_FACTORY: ${{ needs.factory.result }}
           RESULT_INSTALL: ${{ needs.install.result }}
           RESULT_WINDOWS: ${{ needs.windows.result }}
         run: node ci/verdict.mjs

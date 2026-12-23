@@ -102,6 +102,6 @@ test('a check that failed for want of the internet says how to allow it, and onl
   b.home.writeRepos(b.home.readRepos().map(repo => ({ ...repo, checks: [...repo.checks, { name: 'online', command: 'true', online: true }] })))
   const { evidence } = await b.last(b.order(FIX))
   assert.deepEqual(seen.map(([, online]) => online), [false, false, true])
-  assert.equal(evidence.checks[0].reason, `This check needs the internet, and checks run without it. To allow it, run on that computer: legan repo add ${b.key} --online-check '${lookup}' --check "exit 1" --online-check "true"`)
+  assert.equal(evidence.checks[0].reason, `This check needs the internet, and checks run without it. To allow it, run on that computer: ~/.legan/bin/legan repo add ${b.key} --online-check '${lookup}' --check "exit 1" --online-check "true"`)
   assert.equal(evidence.checks[1].reason, undefined)
 })

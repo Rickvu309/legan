@@ -50,7 +50,7 @@ export const data = (): Seeded => ({
     { id: 'FIN-32', created: 'Jan 2', team: 'fin', title: 'Follow up on invoice 1042', status: 'todo', priority: 'none', assignee: 'mv', creator: 'hp', labels: ['invoice'], project: 'invoices', due: 'Jan 15', dueSort: 15, subscribed: true },
     { id: 'CL-16', created: 'Jan 10', team: 'cl', title: 'Send the meeting summary', status: 'in-progress', priority: 'none', assignee: 'mv', creator: 'tn', labels: ['meeting'], project: 'onboarding', due: 'Jan 19', dueSort: 19, subscribed: true },
     { id: 'CL-14', created: 'Dec 20', team: 'cl', title: 'Share the kickoff summary', status: 'done', priority: 'none', assignee: 'mv', creator: 'tn', labels: ['meeting'], project: 'onboarding', due: 'Jan 10', dueSort: 10 },
-    { id: 'OPS-8', created: 'Jan 11', team: 'ops', title: 'Book the room for the Mekong Foods workshop', status: 'todo', priority: 'none', assignee: 'mv', creator: 'tn', labels: ['event'], project: null, due: 'Jan 22', dueSort: 22, subscribed: false },
+    { id: 'OPS-8', created: 'Jan 11', team: 'ops', title: 'Book the room for the Lúa Nắng Foods workshop', status: 'todo', priority: 'none', assignee: 'mv', creator: 'tn', labels: ['event'], project: null, due: 'Jan 22', dueSort: 22, subscribed: false },
   ],
 
   activity: {

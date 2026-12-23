@@ -314,6 +314,16 @@ export const WorkHomeSend: Story = {
     }
   },
 }
+const REQUEST = 'Draft a one-page memo to the client about the new invoice terms, as a document.'
+export const WorkHomeReadyToSend: Story = {
+  ...page('/workbench', { setup: () => { saveDraft('work', REQUEST) } }),
+  name: 'Work home, a request typed and ready to send',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveValue(REQUEST)
+    await expect(c.getByRole('button', { name: 'Start chat' })).toBeEnabled()
+  },
+}
 
 export const WorkHomeSendReducedMotion: Story = {
   ...page('/workbench'),
