@@ -1,4 +1,5 @@
 import type { AgentChat, AgentSession, Blueprint, Doc, FactoryRecordKind, Feedback, FeedbackTheme, FactorySuggestion, PullRequest, Requirement, RunState, SpecProposal, SpecRevision, TestCase, TestResult, TestRun, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
+import { changesOf } from '../kit/change.ts'
 import { sessionMark, sessionState, STATE_LABEL } from '../../../lib/agent/agentSession.ts'
 import { blueprintState, type BlueprintState } from '../blueprints/state.ts'
 import type { ModuleId } from '../frame/paths.ts'
@@ -109,9 +110,10 @@ function failedTests({ testRuns, testResults }: HomeFacts): HomeRow[] {
   })
 }
 
-function testAgain({ project, testRuns, testResults, orders }: HomeFacts): HomeRow[] {
+function testAgain({ project, testRuns, testResults, orders, deliveries }: HomeFacts): HomeRow[] {
   const results = resultsOf(testResults)
-  const byId = new Map(orders.map(one => [one.id, one]))
+  const changes = changesOf(orders, deliveries)
+  const byId = new Map(orders.map(one => [one.id, { ...one, change: changes.get(one.id)! }]))
   const ready = testRuns.filter(run => !run.completedAt).flatMap(run => casesIn(run, results).flatMap(id => {
     const result = resultIn(results, run.id, id)
     return result && readyAgain(result, byId) ? [{ run, at: changedAt(byId.get(result.workOrder!)!) }] : []

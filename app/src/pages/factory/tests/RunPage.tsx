@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import type { TestCase, TestResult, TestRun, TestStatus, WorkOrder } from '../../../../../shared/index.ts'
+import type { PullRequest, TestCase, TestResult, TestRun, TestStatus, WorkOrder } from '../../../../../shared/index.ts'
 import { ActionMenu, Button, Callout, CellText, EmptyState, NothingFound, Icon, RecordTable, Sheet, confirmDialog, toast, useHotkey, listCount, type RecordTableColumn } from '../../../design-system/index.ts'
 import { useDisplayPeople, useTime } from '../../../lib/presentation.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
@@ -12,8 +12,8 @@ import { SaveNote, SaveProblem } from '../kit/SaveNote.tsx'
 import { editRecord, useEdits } from '../kit/useEdits.ts'
 import { Pager } from './Pager.tsx'
 import { CASES, TestTools } from './TestTools.tsx'
-import { AgainTag, CountsBar, RESULT, ResultTag, RunTag, countsText, doneText } from './marks.tsx'
-import { STATUSES, casesIn, countsOf, csvOf, nextToTest, readyAgain, resultIn, runState, totalOf, whenOf } from './model.ts'
+import { CountsBar, RESULT, Standing, RunTag, countsText, doneText } from './marks.tsx'
+import { STATUSES, casesIn, countsOf, csvOf, nextToTest, readyAgain, resultIn, runState, totalOf, waitingFor, whenOf } from './model.ts'
 import { openAddCases, openNewTestRun } from './NewTestRun.tsx'
 import { record, startDraft } from './recording.ts'
 import { ResultRecord } from './ResultRecord.tsx'
@@ -21,10 +21,10 @@ import { runPath, useCases, useOrders, useResults, useTester } from './store.ts'
 import { byText, matches, useRunView, type First } from './view.ts'
 import { nowISO, whenText } from '../kit/clock.ts'
 
-type Row = { id: string; testCase: TestCase; result: TestResult | null; again: boolean; state: TestStatus | 'again'; by: string; at: string; fix: WorkOrder | null }
+type Row = { id: string; testCase: TestCase; result: TestResult | null; again: boolean; waiting: PullRequest | null; state: TestStatus | 'again' | 'waiting'; by: string; at: string; fix: WorkOrder | null }
 
-const ORDER: readonly Row['state'][] = ['again', 'untested', 'failed', 'blocked', 'skipped', 'passed']
-const stateLabel = (state: Row['state']): string => state === 'again' ? 'Ready to test again' : RESULT[state].label
+const ORDER: readonly Row['state'][] = ['again', 'waiting', 'untested', 'failed', 'blocked', 'skipped', 'passed']
+const stateLabel = (state: Row['state']): string => state === 'again' ? 'Ready to test again' : state === 'waiting' ? 'Fix not merged yet' : RESULT[state].label
 
 const SORTS: Record<string, (a: Row, b: Row) => number> = {
   name: (a, b) => byText(a.testCase.title, b.testCase.title),
@@ -71,7 +71,8 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
     if (!testCase) return []
     const result = resultIn(results, run.id, id)
     const again = running && readyAgain(result, orders)
-    return [{ id, testCase, result, again, state: again ? 'again' : result?.status ?? 'untested', by: result ? tester(result).name : '', at: result ? time(whenText(whenOf(result))) : '', fix: result?.workOrder ? orders.get(result.workOrder) ?? null : null }]
+    const waiting = running ? waitingFor(result, orders) : null
+    return [{ id, testCase, result, again, waiting, state: again ? 'again' : waiting ? 'waiting' : result?.status ?? 'untested', by: result ? tester(result).name : '', at: result ? time(whenText(whenOf(result))) : '', fix: result?.workOrder ? orders.get(result.workOrder) ?? null : null }]
   }), [run, running, results, cases, orders, tester, time])
   const shown = rows.filter(row => (!view.search.trim() || matches(view.search, row.testCase.title, row.testCase.key, row.result?.note)) && passes('state', [row.state]) && passes('by', [row.result ? tester(row.result).id : null]))
   const sorted = SORTS[view.sort.key] ? shown.toSorted((a, b) => SORTS[view.sort.key]!(a, b) * (view.sort.dir === 'desc' ? -1 : 1)) : shown
@@ -100,7 +101,7 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
     }
     const all: RecordTableColumn<Row>[] = [
       { key: 'name', label: 'Name', sortable: true, render: row => <CellText trail={row.testCase.key}>{row.testCase.title}</CellText> },
-      { key: 'state', label: 'Result', width: 170, minWidth: 124, sortable: true, render: row => row.again ? <AgainTag /> : <ResultTag status={row.state as TestStatus} />,
+      { key: 'state', label: 'Result', width: 170, minWidth: 124, sortable: true, render: row => <Standing result={row.result} again={row.again} waiting={row.waiting} />,
         ...(running && { menu: (row: Row) => ({ label: 'Result', items: STATUSES.filter(status => status !== 'untested' || row.result).map(status => ({ id: status, label: status === 'untested' ? 'Clear result' : RESULT[status].label, icon: RESULT[status].icon, checked: row.result?.status === status, radio: true, onSelect: () => pick(row, status) })) }) }) },
       { key: 'by', label: 'Tested by', width: 130, sortable: true, foldBelow: 780, render: row => row.by ? <CellText>{row.by}</CellText> : null },
       { key: 'at', label: 'When', width: 150, sortable: true, foldBelow: 960, render: row => <span className="tst-dim">{row.at}</span> },
@@ -123,7 +124,7 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
 
   return (
     <Sheet id="factory-run" label={current ? `${current.testCase.key} ${current.testCase.title}` : 'Result'} onClose={back}
-      record={current ? <ResultRecord key={current.id} run={run} testCase={current.testCase} result={current.result} again={current.again} /> : null}
+      record={current ? <ResultRecord key={current.id} run={run} testCase={current.testCase} result={current.result} again={current.again} waiting={current.waiting} /> : null}
       head={current && <a className="type-id tst-key" href={hrefTo(recordPath('testCase', current.testCase.key))}>{current.testCase.key}</a>}
       actions={current && at >= 0 && <Pager at={at} of={inOrder.length} onStep={step} />}>
       <header className="tst-run">

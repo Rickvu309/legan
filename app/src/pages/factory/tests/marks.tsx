@@ -1,5 +1,6 @@
-import type { TestStatus } from '../../../../../shared/index.ts'
-import { Tag, Tooltip } from '../../../design-system/index.ts'
+import type { ReactNode } from 'react'
+import type { PullRequest, TestResult, TestStatus } from '../../../../../shared/index.ts'
+import { Button, Callout, Tag, Tooltip } from '../../../design-system/index.ts'
 import { STATUSES, doneOf, totalOf, type Counts, type RunState } from './model.ts'
 import './icons.ts'
 import './tests.css'
@@ -24,6 +25,25 @@ const RUN: Record<RunState, Look> = {
 export const ResultTag = ({ status }: { status: TestStatus }) => <Tag tone={RESULT[status].tone} icon={RESULT[status].icon}>{RESULT[status].label}</Tag>
 
 export const AgainTag = () => <Tag tone="review" icon="tstAgain"><span className="tst-long">Ready to test again</span><span className="tst-short">Test again</span></Tag>
+
+export const WaitTag = ({ pull }: { pull: PullRequest }) => <Tag tone="info" icon="tstPull">{`Fix in #${pull.number}`}</Tag>
+
+type StandingProps = { result: TestResult | null; again: boolean; waiting: PullRequest | null; never?: ReactNode }
+
+export function Standing({ result, again, waiting, never }: StandingProps) {
+  if (again) return <AgainTag />
+  if (waiting) return <WaitTag pull={waiting} />
+  return result ? <ResultTag status={result.status} /> : never ?? <ResultTag status="untested" />
+}
+
+export function Awaiting({ pull }: { pull: PullRequest }) {
+  return (
+    <Callout size="sm" icon="tstPull" title={`Fix in pull request #${pull.number}`}>
+      <p>It’s ready to test again when the pull request is merged. Until then, test it only where the fix already runs.</p>
+      <Button size="sm" icon="openOut" href={pull.url} target="_blank" rel="noreferrer">Open pull request</Button>
+    </Callout>
+  )
+}
 
 export const RunTag = ({ state, again }: { state: RunState; again: boolean }) => again ? <AgainTag /> : <Tag tone={RUN[state].tone} icon={RUN[state].icon}>{RUN[state].label}</Tag>
 

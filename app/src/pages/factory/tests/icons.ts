@@ -10,5 +10,6 @@ registerIcons({
   tstUntested: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.75" stroke-dasharray="2 2.5"/></svg>',
   tstPlay: '<svg viewBox="0 0 16 16" fill="currentColor"><path d="M5 3.3v9.4a.7.7 0 0 0 1.06.6l7.7-4.7a.7.7 0 0 0 0-1.2l-7.7-4.7A.7.7 0 0 0 5 3.3Z"/></svg>',
   tstExport: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.25v7.5m-3-3 3 3 3-3M2.75 10.5v1.75c0 .7.55 1.25 1.25 1.25h8c.7 0 1.25-.55 1.25-1.25V10.5"/></svg>',
+  tstPull: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="4.5" cy="4" r="1.6"/><circle cx="4.5" cy="12" r="1.6"/><circle cx="11.5" cy="12" r="1.6"/><path d="M4.5 5.6v4.8M11.5 10.4V6a2 2 0 0 0-2-2H8"/></svg>',
   tstAgain: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.5-3.55"/><path d="M13.25 2v3h-3"/></svg>',
 })

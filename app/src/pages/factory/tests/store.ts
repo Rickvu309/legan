@@ -9,6 +9,7 @@ import { factoryApi } from '../api.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { useRecords } from '../kit/useEdits.ts'
 import { casesIn, latestIds, readyAgain, resultIn, resultsOf, type Orders, type Results } from './model.ts'
+import { useChanges } from '../kit/change.ts'
 import { nowISO } from '../kit/clock.ts'
 
 const NONE: never[] = []
@@ -17,7 +18,8 @@ export const useResults = (): Results => resultsOf(useStore(s => s.testResults) 
 
 export function useOrders(): Orders {
   const orders = useStore(s => s.workOrders) ?? NONE
-  return useMemo(() => new Map(orders.map(one => [one.id, one])), [orders])
+  const changes = useChanges()
+  return useMemo(() => new Map(orders.map(one => [one.id, { ...one, change: changes.get(one.id)! }])), [orders, changes])
 }
 
 export function useCases(project: string): ReadonlyMap<string, TestCase> {

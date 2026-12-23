@@ -257,6 +257,20 @@ export const ReadyToTestAgain: Story = {
   },
 }
 
+export const AFixWaitsForItsMerge: Story = {
+  ...page('/test-run/TR-2?case=TC-2', { setup: () => update(s => ({ workDeliveries: s.workDeliveries!.map(one => one.order === 'wor-25' ? { ...one, pullRequest: { ...one.pullRequest!, state: 'open' } } : one) })) }),
+  name: 'A delivered fix names its pull request until it is merged, and the case can still be tested',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const sheet = within(await canvas.findByRole('region', { name: /^TC-2 / }))
+    await expect(sheet.getByText('Fix in pull request #121')).toBeVisible()
+    await expect(sheet.queryByText('Ready to test again')).toBeNull()
+    await expect(sheet.getByRole('button', { name: /^Passed/ })).toBeEnabled()
+    await userEvent.keyboard('{Escape}')
+    await expect(await canvas.findByRole('row', { name: /An invoice paid this morning.*Fix in #121/ })).toBeVisible()
+  },
+}
+
 export const ResultOnAPhone: Story = { ...phone('ready-to-test-again') }
 
 export const EndedRun: Story = {

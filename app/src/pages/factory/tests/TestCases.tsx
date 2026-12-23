@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import type { Project, TestCase, TestResult, TestStatus } from '../../../../../shared/index.ts'
+import type { Project, PullRequest, TestCase, TestResult, TestStatus } from '../../../../../shared/index.ts'
 import { ActionMenu, Button, CellText, EmptyState, NothingFound, IconButton, RecordTable, SelectionBar, Sheet, toast, useHotkey, listCount, type RecordTableColumn } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
@@ -10,8 +10,8 @@ import { editRecord, useRecords } from '../kit/useEdits.ts'
 import { CaseRecord } from './CaseRecord.tsx'
 import { Pager } from './Pager.tsx'
 import { CASES, TestTools } from './TestTools.tsx'
-import { AgainTag, RESULT, ResultTag } from './marks.tsx'
-import { lastOf, readyAgain, whenOf } from './model.ts'
+import { RESULT, Standing } from './marks.tsx'
+import { lastOf, readyAgain, waitingFor, whenOf } from './model.ts'
 import { openNewTestCase } from './NewTestCase.tsx'
 import { openNewTestRun } from './NewTestRun.tsx'
 import { Labels, criterionItems, criterionText, requirementItems } from './pickers.tsx'
@@ -19,11 +19,11 @@ import { useOrders, useResults } from './store.ts'
 import { byText, matches, useListView, type First } from './view.ts'
 import { nowISO } from '../kit/clock.ts'
 
-type Row = TestCase & { requirementTitle: string; criterionText: string; last: TestResult | null; again: boolean; state: TestStatus | 'again' }
+type Row = TestCase & { requirementTitle: string; criterionText: string; last: TestResult | null; again: boolean; waiting: PullRequest | null; state: TestStatus | 'again' | 'waiting' }
 
 const NO_REQUIREMENT = 'No requirement'
-const ORDER: readonly Row['state'][] = ['failed', 'again', 'blocked', 'untested', 'skipped', 'passed']
-const stateLabel = (state: Row['state']): string => state === 'again' ? 'Ready to test again' : RESULT[state].label
+const ORDER: readonly Row['state'][] = ['failed', 'again', 'waiting', 'blocked', 'untested', 'skipped', 'passed']
+const stateLabel = (state: Row['state']): string => state === 'again' ? 'Ready to test again' : state === 'waiting' ? 'Fix not merged yet' : RESULT[state].label
 
 const SORTS: Record<string, (a: Row, b: Row) => number> = {
   name: (a, b) => byText(a.title, b.title),
@@ -50,7 +50,8 @@ export function TestCases({ project, open }: { project: Project; open: string | 
     const requirement = requirements.find(each => each.id === one.requirement)
     const last = lastOf(results, one.id)
     const again = readyAgain(last, orders)
-    return { ...one, last, again, requirementTitle: requirement?.title ?? '', criterionText: criterionText(requirement?.criteria ?? [], one.criterion) ?? '', state: again ? 'again' : last?.status ?? 'untested' }
+    const waiting = waitingFor(last, orders)
+    return { ...one, last, again, waiting, requirementTitle: requirement?.title ?? '', criterionText: criterionText(requirement?.criteria ?? [], one.criterion) ?? '', state: again ? 'again' : waiting ? 'waiting' : last?.status ?? 'untested' }
   }), [cases, requirements, results, orders])
   const shown = rows
     .filter(row => (!view.search.trim() || matches(view.search, row.title, row.key, row.requirementTitle, row.criterionText)) && passes('last', [row.state]) && passes('requirement', [row.requirement]) && passes('labels', row.labels.length ? row.labels : ['none']))
@@ -62,7 +63,7 @@ export function TestCases({ project, open }: { project: Project; open: string | 
     { key: 'criterion', label: 'Criterion', width: 240, sortable: true, foldBelow: 900, render: row => row.criterionText ? <CellText>{row.criterionText}</CellText> : <span className="tst-dim">{row.requirement ? 'All of it' : ''}</span>,
       menu: row => row.requirement ? { label: 'Criterion', items: criterionItems(requirements.find(one => one.id === row.requirement), row.criterion, criterion => editRecord('testCases', row.id, { criterion })) } : null },
     { key: 'labels', label: 'Labels', width: 170, foldBelow: 1040, render: row => <Labels ids={row.labels} /> },
-    { key: 'last', label: 'Last result', width: 170, minWidth: 124, sortable: true, render: row => row.again ? <AgainTag /> : row.last ? <ResultTag status={row.last.status} /> : <span className="tst-dim">Never tested</span> },
+    { key: 'last', label: 'Last result', width: 170, minWidth: 124, sortable: true, render: row => <Standing result={row.last} again={row.again} waiting={row.waiting} never={<span className="tst-dim">Never tested</span>} /> },
     { key: 'updated', label: 'Updated', width: 96, sortable: true, foldBelow: 860, render: row => <span className="tst-dim">{dayText(row.updatedAt ?? row.createdAt)}</span> },
   ] satisfies RecordTableColumn<Row>[] as RecordTableColumn<Row>[]).filter(column => column.key !== 'requirement' || view.group !== 'requirement'), [requirements, view.group])
 
