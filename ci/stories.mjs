@@ -3,9 +3,9 @@ import { join, posix } from 'node:path'
 
 export const STORY_GLOBS = ['../src/**/*.mdx', '../src/**/*.stories.@(ts|tsx)', '../scripts/flows/*.stories.jsx']
 export const STORY_LANES = ['stories', 'a11y', 'parity']
-export const MAX_SHARDS = { stories: 6, parity: 3 }
-export const PER_SHARD = { stories: 125, parity: 75 }
-export const A11Y_COST = 1
+export const MAX_SHARDS = { stories: 10, parity: 7 }
+export const PER_SHARD = { stories: 370, parity: 266 }
+export const A11Y_COST = 0.5
 export const SHARE_LIMIT = 0.6
 const SCANNED = ['app/src', 'app/.storybook', 'app/scripts/flows']
 const PREVIEW = 'app/.storybook/preview.jsx'

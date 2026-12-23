@@ -242,7 +242,7 @@ test('shards follow the estimated story checks, and lanes with nothing to check 
   assert.equal(shardsFor('stories', 1), 1)
   assert.equal(shardsFor('stories', PER_SHARD.stories), 1)
   assert.equal(shardsFor('stories', PER_SHARD.stories + 1), 2)
-  assert.equal(shardsFor('parity', 147), 2)
+  assert.equal(shardsFor('parity', PER_SHARD.parity + 1), 2)
   for (const lane of ['stories', 'parity']) assert.equal(shardsFor(lane, PER_SHARD[lane] * MAX_SHARDS[lane]), MAX_SHARDS[lane], lane)
   assert.equal(shardsFor('stories', 10_000), MAX_SHARDS.stories)
   assert.equal(shardsFor('parity', 10_000), MAX_SHARDS.parity)
