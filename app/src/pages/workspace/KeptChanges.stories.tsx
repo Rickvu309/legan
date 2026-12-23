@@ -31,7 +31,7 @@ const meta = {
   title: 'Pages/Kept changes',
   component: KeptChanges,
   tags: ['!autodocs'],
-  parameters: { layout: 'fullscreen', docs: { description: { component: 'One notice for changes made before a reload that meet newer data. It says both values and opens one dialog, where each change is used or left.' } } },
+  parameters: { layout: 'fullscreen', docs: { description: { component: 'One notice for changes made before a reload that meet newer data. It names what wasn’t saved and opens one dialog, which shows both values and where each change is used or left.' } } },
 } satisfies Meta<typeof KeptChanges>
 
 export default meta
@@ -43,8 +43,11 @@ const page = (canvasElement: HTMLElement) => within(canvasElement.ownerDocument.
 export const OneNewerTitle: Story = {
   render: () => <Page asks={[title]} />,
   play: async ({ canvasElement }) => {
-    const notice = await page(canvasElement).findByText('The title is now “Draft the pricing copy”. You had changed it to “Draft the pricing copy for April” before the page reloaded.')
+    const notice = await page(canvasElement).findByText('Title of ADV-12 wasn’t saved')
     await waitFor(() => expect(notice).toBeVisible())
+    const line = document.createRange()
+    line.selectNodeContents(notice)
+    await expect(new Set([...line.getClientRects()].map(rect => Math.round(rect.top))).size, 'the notice fits on one line').toBe(1)
     await expect(page(canvasElement).getAllByRole('button', { name: 'Review' })).toHaveLength(1)
   },
 }
@@ -52,7 +55,7 @@ export const OneNewerTitle: Story = {
 export const SeveralGiveOneNotice: Story = {
   render: () => <Page asks={[title, status, taken, gone]} />,
   play: async ({ canvasElement }) => {
-    const notice = await page(canvasElement).findByText('4 changes from before the page reloaded weren’t saved.')
+    const notice = await page(canvasElement).findByText('4 changes weren’t saved')
     await waitFor(() => expect(notice).toBeVisible())
     await expect(page(canvasElement).getAllByRole('button', { name: 'Review' })).toHaveLength(1)
   },
@@ -64,6 +67,8 @@ export const Reviewing: Story = {
     await userEvent.click(await page(canvasElement).findByRole('button', { name: 'Review' }))
     const dialog = within(await page(canvasElement).findByRole('dialog', { name: 'Changes that weren’t saved' }))
     await waitFor(() => expect(dialog.getByText('Now Canceled. Yours was Done.')).toBeVisible())
+    await expect(dialog.getByText('Another issue already uses ADV-31.')).toBeVisible()
+    await expect(dialog.getByText('Deleted before your change was saved.')).toBeVisible()
     await expect(dialog.getAllByRole('button', { name: /^Use mine/ }).map(button => button.getAttribute('aria-label'))).toEqual(['Use mine: Title of ADV-12', 'Use mine: Status of “Collect the bank statements”'])
   },
 }
