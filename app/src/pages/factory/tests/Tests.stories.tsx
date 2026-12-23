@@ -166,6 +166,21 @@ export const AFailureNeedsAReason: Story = {
   },
 }
 
+export const EscapeKeepsTheReason: Story = {
+  ...page('/test-run/TR-2?case=TC-3'),
+  name: 'Esc leaves the form, and Undo brings the typed reason back',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await canvas.findByRole('region', { name: /^TC-3 / })
+    await userEvent.keyboard('2')
+    await userEvent.type(await canvas.findByRole('textbox', { name: 'What happened instead?' }), 'It went out.')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(canvas.queryByRole('textbox', { name: 'What happened instead?' })).toBeNull())
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await expect(await canvas.findByRole('textbox', { name: 'What happened instead?' })).toHaveValue('It went out.')
+  },
+}
+
 export const FromAFailureToAFix: Story = {
   ...page('/test-run/TR-2?case=TC-3'),
   name: 'A failure makes a work order of type fix, linked both ways',

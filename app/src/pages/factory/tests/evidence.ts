@@ -32,6 +32,8 @@ const change = (key: string, fn: (list: Upload[]) => Upload[]) => {
   for (const listener of listeners) listener()
 }
 
+export const forgetEvidence = (key: string): void => change(key, () => [])
+
 const subscribe = (listener: () => void) => {
   listeners.add(listener)
   return () => { listeners.delete(listener) }
@@ -57,7 +59,6 @@ export function useEvidence(key: string) {
       return taken.length === all.length
     },
     remove: uploads.remove,
-    clear: uploads.clear,
   }
 }
 

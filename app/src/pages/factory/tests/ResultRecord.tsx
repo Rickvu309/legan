@@ -112,9 +112,12 @@ function ResultForm({ run, testCase, draft, setDraft }: ResultFormProps) {
     if (evidence.uploading) return void toast('Wait for the evidence to upload', { tone: 'error' })
     if (evidence.failed) return void toast('Remove the file that didn’t upload first', { tone: 'error' })
     const { status, step } = draft
-    const result = record(run, testCase, { status, note: draft.note, step: status === 'failed' ? step : null, files: evidence.ready }, orders)
-    evidence.clear()
+    const result = record(run, testCase, { status, note: draft.note, step: status === 'failed' ? step : null, files: evidence.ready }, orders, { undo: !fix })
     if (fix) void fixResult(result, { repository })
+  }
+  const cancel = () => {
+    setDraft(null)
+    if (draft.note.trim()) toast('Reason not saved', { action: 'Undo', onAction: () => setDraft(draft) })
   }
   const add = (files: FileList) => { if (!evidence.add(files)) toast('10 files is the most for one result', { tone: 'error' }) }
   const keys = (e: KeyboardEvent) => {
@@ -125,11 +128,10 @@ function ResultForm({ run, testCase, draft, setDraft }: ResultFormProps) {
     } else if (e.key === 'Escape') {
       e.preventDefault()
       e.stopPropagation()
-      setDraft(null)
+      cancel()
     }
   }
   const ask = ASK[draft.status] ?? 'What happened?'
-  const cancel = () => { setDraft(null); evidence.clear() }
   return (
     <div className="tst-form" data-over={over || undefined} onKeyDown={keys}
       onPaste={e => { if (e.clipboardData.files.length) { e.preventDefault(); add(e.clipboardData.files) } }}

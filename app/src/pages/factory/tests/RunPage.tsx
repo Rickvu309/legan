@@ -86,7 +86,7 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
   const columns = useMemo((): RecordTableColumn<Row>[] => {
     const pick = (row: Row, status: TestStatus) => {
       if (status === 'passed' || status === 'untested') {
-        record(run, row.testCase, { status }, orders, true)
+        record(run, row.testCase, { status }, orders, { stay: true })
         return
       }
       startDraft(run.id, row.id, status)
