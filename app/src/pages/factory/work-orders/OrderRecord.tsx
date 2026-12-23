@@ -13,7 +13,7 @@ import { OrderBlocked } from './OrderBlocked.tsx'
 import { OrderChildren } from './OrderChildren.tsx'
 import { OrderContext } from './OrderContext.tsx'
 import { OrderCriteria } from './OrderCriteria.tsx'
-import { OrderInline } from './OrderInline.tsx'
+import { OrderFirst, OrderRest } from './OrderInline.tsx'
 import { OrderLinks } from './OrderLinks.tsx'
 import { attemptsId, OrderNext, useNextStep } from './OrderNext.tsx'
 import { OrderProperties } from './OrderProperties.tsx'
@@ -27,7 +27,7 @@ const NONE: never[] = []
 const BUILDING: ReadonlySet<WorkOrderStage> = new Set(['queued', 'running', 'needs_input'])
 const CAN_MOVE: ReadonlySet<WorkOrderStage> = new Set(['draft', 'ready', 'failed', 'review', 'changes_requested', ...BUILDING])
 
-const TWO_COLUMNS = 720
+const TWO_COLUMNS = 640
 
 function useInline() {
   const ref = useRef<HTMLDivElement>(null)
@@ -76,7 +76,7 @@ export function OrderRecord({ order: saved, open }: { order: WorkOrder; open: nu
     <div ref={ref} className="wo-record fac-page" data-inline={inline || undefined} data-closed={closed || undefined}>
       <div className="wo-main">
         <Title label="Work order title" className="wo-title" value={order.title} onChange={title => edits.edit({ title })} />
-        {inline && <>{next}{pull}<OrderInline {...properties} attempts={attempts} /></>}
+        {inline && <>{next}{pull}<OrderFirst {...properties} /></>}
         <div className="wo-callouts">
           <SaveProblem edits={edits} recordKey={key} />
           {order.archivedAt && (
@@ -93,6 +93,7 @@ export function OrderRecord({ order: saved, open }: { order: WorkOrder; open: nu
         {(!closed || order.body.length > 0 || writing === 'body') && (
           <div className="wo-text" onFocus={() => setWriting('body')} onBlur={stopWriting}><RecordBody id={id} value={order.body} placeholder="What should the agent build?" onChange={body => edits.edit({ body })} /></div>
         )}
+        {inline && <OrderRest {...properties} attempts={attempts} />}
         {FoundBy && <FoundBy order={order} />}
         {(!closed || !!order.outOfScope.trim() || writing === 'scope') && <Section title="Out of scope">
           <Textarea bare autoSize rows={1} className="wo-scope type-reading" aria-label="Out of scope" onFocus={() => setWriting('scope')} onBlur={stopWriting} placeholder="What should the agent leave alone?" value={order.outOfScope} onChange={event => edits.edit({ outOfScope: event.target.value })} />

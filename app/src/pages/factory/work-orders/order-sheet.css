@@ -85,6 +85,8 @@
 .wo-inline .wo-stage-row { order: -1; padding: 0; box-shadow: none; }
 .wo-inline .wo-stage-row .tag { height: var(--control-md); }
 .wo-needs.btn { margin-top: var(--space-2); }
+.wo-main > .wo-rest { margin-top: var(--space-4); scroll-margin-top: var(--sheet-top-height); }
+.wo-rest-open.btn { margin-inline-start: calc(-1 * var(--space-2)); color: var(--muted); }
 .wo-inline-rows.proplist { gap: var(--space-3); max-width: 480px; padding-top: var(--space-3); }
 .wo-inline-rows .wo-prop { grid-template-columns: 96px minmax(0, 1fr); }
 .wo-record[data-closed] .fac-crit.is-new { display: none; }

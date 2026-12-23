@@ -36,7 +36,7 @@ export function OrderProperties({ order, row, rows, edit, show = 'all' }: Proper
     <PropertySection title="Properties" className="wo-props">
       {chips && <Picked label="Assignee" icon={person ? <Avatar id={person.id} size={18} /> : 'person'} placeholder="No assignee" search items={() => assigneeItems(people, me, assignee, id => edit({ assignee: id }))}>{person?.name}</Picked>}
       {rest && <ParentRow order={order} rows={rows} />}
-      {chips && <Picked label="Phase" icon="calendar" placeholder="No phase" search={phases.length > 8} width={280} items={() => phaseItems(phases, order.project, phase, id => edit({ phase: id }))}>{phases.find(one => one.id === phase)?.name}</Picked>}
+      {rest && <Picked label="Phase" icon="calendar" placeholder="No phase" search={phases.length > 8} width={280} items={() => phaseItems(phases, order.project, phase, id => edit({ phase: id }))}>{phases.find(one => one.id === phase)?.name}</Picked>}
       {chips && <Picked label="Stage" className="wo-stage-row" width={280} items={() => stageItems(row)}><OrderStage row={row} mark /></Picked>}
       {rest && <Picked label="Priority" icon={<PriorityIcon priority={priority} />} placeholder="No priority" items={() => priorityItems(priority, id => edit({ priority: id }))}>{priority === 'none' ? null : priorityLabel(priority)}</Picked>}
       {rest && <Picked label="Type" items={() => typeItems(type, id => edit({ type: id }))}>{typeLabel(type)}</Picked>}
