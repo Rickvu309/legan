@@ -1,4 +1,4 @@
-import type { ComponentProps } from 'react'
+import { use, type ComponentProps } from 'react'
 import type { AgentId, Computer as ComputerRecord, ThisComputer } from '../../../../shared/index.ts'
 import { useStore } from '../../lib/store.ts'
 import { factoryOn } from '../../lib/available.ts'
@@ -9,7 +9,7 @@ import { useDates } from './channels.ts'
 import { openAddComputer } from './addComputer.tsx'
 import { Computer, Permissions } from './thisComputer.tsx'
 import { ComputerList, State } from './computerList.tsx'
-import { computerLine, computerMark, computerPath } from './computerFacts.ts'
+import { ComputersPlace, computerLine, computerMark } from './computerFacts.ts'
 import { Readable } from './readable.tsx'
 import { recentText } from '../../lib/when.ts'
 import './computer.css'
@@ -21,10 +21,11 @@ const fieldPick: Pick<ComponentProps<typeof Select>, 'variant' | 'align'> = { va
 function ComputerRow({ computer, chosen, many, builds }: { computer: ComputerRecord; chosen: boolean; many: boolean; builds: boolean }) {
   const d = useDates()
   const accounts = useStore(s => s.agentAccounts)
+  const at = use(ComputersPlace)
   const mark = computerMark(computer)
   const seen = recentText(computer.lastSeenAt) ?? d.when(computer.lastSeenAt)
   return (
-    <SettingsRow className="pc-row" to={computerPath(computer.id)} icon={<Icon name="computer" size={16} />}
+    <SettingsRow className="pc-row" data-part="computer" to={at.one(computer.id)} icon={<Icon name="computer" size={16} />}
       label={chosen && many ? <span className="pc-name"><span>{computer.name}</span><Badge size="sm">Default</Badge></span> : computer.name}
       description={computerLine(computer, { seen, builds, accounts })}>
       <State tone={mark.tone}>{mark.label}</State><Go />
@@ -33,7 +34,7 @@ function ComputerRow({ computer, chosen, many, builds }: { computer: ComputerRec
 }
 
 const UnreadableRow = ({ computer }: { computer: ComputerRecord }) => (
-  <SettingsRow className="pc-row" to={computerPath(computer.id)} icon={<Icon name="computer" size={16} />} label={String(computer.name)} description="Legan can’t read what this computer reported.">
+  <SettingsRow className="pc-row" data-part="computer" to={use(ComputersPlace).one(computer.id)} icon={<Icon name="computer" size={16} />} label={String(computer.name)} description="Legan can’t read what this computer reported.">
     <Go />
   </SettingsRow>
 )
@@ -79,8 +80,9 @@ export function Computers() {
   const computer = useStore(s => s.computer)
   const builds = useStore(factoryOn)
   const chosen = chosenComputer(computer, list)
+  const { sub, add } = use(ComputersPlace)
   return (
-    <Page title="Computers" docs="connectComputer" sub="Legan does your work on these computers, with Claude Code or Codex." actions={<Button icon="plus" onClick={() => openAddComputer()}>Add computer</Button>}>
+    <Page title="Computers" docs="connectComputer" sub={sub?.list ?? 'Legan does your work on these computers, with Claude Code or Codex.'} actions={<Button kind={add ?? 'secondary'} icon="plus" onClick={() => openAddComputer()}>Add computer</Button>}>
       {list.length === 0 ? (
         <SettingsSection className="s-section">
           <ComputerList empty="No computer yet" />

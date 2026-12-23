@@ -93,7 +93,7 @@ function LatestFailed({ order, failure }: { order: WorkOrder; failure: Failure }
       {(command || action) && (
         <div className="fac-callout-acts">
           {command && <Button size="sm" className="fac-at-command" aria-label={`Copy ${command}`} onClick={() => copyWithToast(command, 'Command copied')}><code>{command}</code><Icon name="copy" /></Button>}
-          {action && <Button size="sm" onClick={() => act(action.does, about)}>{action.label}</Button>}
+          {action && <Button size="sm" onClick={() => act(action.does, about, action.at)}>{action.label}</Button>}
         </div>
       )}
     </Callout>

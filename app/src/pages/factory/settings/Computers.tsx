@@ -1,0 +1,46 @@
+import { useEffect, useMemo, type ComponentProps } from 'react'
+import type { Project } from '../../../../../shared/index.ts'
+import { Crumbs, EmptyState } from '../../../design-system/index.ts'
+import { useRoute } from '../../../lib/router.ts'
+import { useStore } from '../../../lib/store.ts'
+import { actions } from '../../../shell/actions.ts'
+import { ModulePanel } from '../frame/ModulePanel.tsx'
+import { computersPath, modulePath } from '../frame/paths.ts'
+import { whenThere } from '../frame/whenThere.ts'
+import { pointAt } from './pointAt.ts'
+
+type ComputersAt = ComponentProps<NonNullable<typeof actions.Computers>>['at']
+
+const MAY: ComputersAt['may'] = [
+  { label: 'Change files during a build', description: 'Only in the build’s own copy of a repository you added', allowed: true },
+  { label: 'Run commands during a build', description: 'Only inside that copy, in a sandbox', allowed: true },
+  { label: 'Use the internet during a build', description: 'Only checks you allowed on that computer', allowed: false },
+  { label: 'Read other files during a build', description: 'Only the tools a build needs', allowed: false },
+  { label: 'Change your own folder of the repository', description: 'A build works in its own copy and its own branch', allowed: false },
+  { label: 'Change files, run commands or search the web in a Factory chat', description: 'A chat reads the project’s records and suggests changes. You decide.', allowed: false },
+]
+
+export function Computers({ project, computer }: { project: Project; computer: string | null }) {
+  const { query } = useRoute()
+  const show = query['at']
+  const name = useStore(s => s.computers?.find(one => one.id === computer)?.name)
+  const at = useMemo((): ComputersAt => ({
+    list: computersPath(project.id), one: id => computersPath(project.id, id), show, may: MAY, add: 'primary',
+    sub: { list: 'These computers are yours. You can use them in every project.', one: 'This computer is yours. You can use it in every project.' },
+  }), [project.id, show])
+  useEffect(() => {
+    if (show) whenThere('.fac-computers h1', () => pointAt(show))
+  }, [show, computer])
+  const { Computers: Parts } = actions
+  return (
+    <ModulePanel project={project} module="settings" title={<Crumbs items={[
+      { label: 'Settings', to: modulePath(project.id, 'settings') },
+      { label: 'Computers', ...(computer && { to: at.list }) },
+      ...(computer ? [{ label: name ?? 'Not found' }] : []),
+    ]} />}>
+      <div className="fac-computers">
+        {Parts ? <Parts at={at} id={computer} /> : <EmptyState title="Computers can’t open right now" text="Load the page again." />}
+      </div>
+    </ModulePanel>
+  )
+}

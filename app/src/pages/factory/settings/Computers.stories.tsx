@@ -1,0 +1,167 @@
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import type { AgentAccount, Computer, MachineRepository, WorkBlock } from '../../../../../shared/index.ts'
+import { api } from '../../../lib/remote/index.ts'
+import { getRoute, navigate } from '../../../lib/router.ts'
+import { getState, update } from '../../../lib/store.ts'
+import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
+import { data } from '../demo.ts'
+import { smallProject } from '../home/storyRecords.ts'
+import { attempt, evidence, PASSED, showReview } from '../review/fixtures.ts'
+import { standIn } from '../target/standIn.ts'
+
+const meta = { title: 'Pages/Factory computers', id: 'pages-factory-computers', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
+
+export default meta
+
+type Story = StoryObj<typeof meta>
+
+const LIST = '/factory/invoices/settings/computers'
+const PORTAL = 'github.com/kestrel/client-portal'
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
+const repo = (key: string, more: Partial<MachineRepository> = {}): MachineRepository => ({ key, name: key.split('/').at(-1)!, defaultBranch: 'main', host: 'github', checks: [{ name: 'npm test', command: 'npm test' }], ...more })
+const studio = (more: Partial<Computer> = {}): Computer => ({
+  id: 'mach_studio', name: 'Studio Mac', os: 'macOS 16.2', status: 'online', lastSeenAt: ago(1), detailsOld: false, pausedAt: null, commands: true, proxy: null, runnerVersion: '0.3.0', updateAvailable: false,
+  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.4', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }], repos: [repo(PORTAL), repo('github.com/kestrel/handbook', { checks: [] })], ...more,
+})
+const box = (more: Partial<Computer> = {}): Computer => studio({ id: 'mach_box', name: 'Build box', os: 'Ubuntu 24.04', repos: [], proxy: { address: '100.64.0.7:7777', name: 'box' }, ...more })
+const account = (machine: string, more: Partial<AgentAccount> = {}): AgentAccount => ({ id: `acc-${machine}`, machine, agent: 'claude', method: 'oauth', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: ago(9000), checkedAt: null, expiresAt: null, ...more })
+
+const fleet = (computers = [studio(), box()], agentAccounts = [account('mach_studio')]) => () => {
+  smallProject()
+  update({ computers, agentAccounts })
+}
+
+const inPage = (canvasElement: HTMLElement) => within(canvasElement.querySelector<HTMLElement>('main')!)
+
+export const List: Story = { ...page(LIST, { setup: fleet() }) }
+
+export const ListDark: Story = { ...page(LIST, { setup: fleet() }), globals: { theme: 'dark' } }
+
+export const One: Story = { ...page(`${LIST}/mach_studio`, { setup: fleet() }) }
+
+export const SharedPartsStayInTheFactory: Story = {
+  ...page(LIST, { setup: fleet() }),
+  name: 'The task app’s computer parts, shown here, lead only to Factory addresses and use the Factory’s words',
+  play: async ({ canvasElement }) => {
+    const main = () => inPage(canvasElement)
+    await expect(await main().findByText(/^These computers are yours\. You can use them in every project\./)).toBeVisible()
+    const may = within(main().getByRole('region', { name: 'What Legan may do' }))
+    await expect(may.getByText('Change files, run commands or search the web in a Factory chat')).toBeVisible()
+    await expect(may.queryByText(/issue|\.legan\/tasks/)).toBeNull()
+    const leaves = () => main().queryAllByRole('link').map(one => one.getAttribute('href') ?? '').filter(href => /\/settings\/(agents|computer)\b/.test(href) && !href.includes('/factory/'))
+    await expect(leaves(), 'a row').toEqual([])
+    await userEvent.click(main().getByRole('link', { name: /^Studio Mac/ }))
+    await waitFor(() => expect(getRoute().path).toBe(`${LIST}/mach_studio`))
+    await waitFor(() => expect(main().getByText(/^This computer is yours\. You can use it in every project\./)).toBeVisible())
+    await expect(leaves(), 'one computer').toEqual([])
+    main().getByRole('button', { name: 'Remove' }).scrollIntoView()
+    await userEvent.click(main().getAllByRole('link', { name: 'Computers' }).at(-1)!)
+    await waitFor(() => expect(getRoute().path, 'Back').toBe(LIST))
+    await waitFor(() => expect(main().getByRole('heading', { level: 1, name: 'Computers' }).getBoundingClientRect().top, 'the list opens at its start').toBeGreaterThan(0))
+    navigate(`${LIST}/mach_box`)
+    await waitFor(() => expect(main().getByRole('heading', { level: 1, name: 'Build box' })).toBeVisible())
+    update({ computers: [studio()] })
+    await waitFor(() => expect(getRoute().path, 'removed somewhere else').toBe(LIST))
+    navigate(`${LIST}/mach_studio`)
+    const { machines } = api()
+    const { remove } = machines
+    machines.remove = (async () => {}) as typeof remove
+    try {
+      await waitFor(() => expect(main().getByRole('heading', { level: 1, name: 'Studio Mac' })).toBeVisible())
+      await userEvent.click(main().getByRole('button', { name: 'Remove' }))
+      await userEvent.click(await screen.findByRole('button', { name: 'Remove computer' }))
+      await waitFor(() => expect(getRoute().path, 'removed here').toBe(LIST))
+    } finally {
+      machines.remove = remove
+    }
+  },
+}
+
+const blockedOrder = (computers: Computer[], accounts: AgentAccount[]) => () => {
+  fleet(computers, accounts)()
+  const order = data().workOrders.find(one => one.key === 'WO-11')!
+  update({ workOrders: [{ ...order, parent: null, blockedBy: [], target: { machine: 'mach_studio', account: accounts[0]!.id, model: null } }] })
+}
+
+const answering = (block: WorkBlock | null) => () => {
+  const before = standIn.answer
+  if (block) standIn.answer = async repository => {
+    const found = await before(repository)
+    return { ...found, computers: found.computers.map(one => one.id === 'mach_studio' ? { ...one, block } : one) }
+  }
+  return () => { standIn.answer = before }
+}
+
+type Fix = { name: string; setup: () => void; path?: string; button: RegExp; in?: string; block?: WorkBlock; lands: string; on: RegExp }
+
+const fixed = ({ name, setup, path = '/work-order/WO-11', button, in: menu, block = undefined, lands, on }: Fix): Story => ({
+  ...page(path, { setup, beforeEach: answering(block ?? null) }),
+  name,
+  play: async ({ canvasElement }) => {
+    const main = inPage(canvasElement)
+    if (menu) await userEvent.click((await main.findAllByRole('button', { name: new RegExp(menu) }))[0]!)
+    const found = menu ? await screen.findByRole('menuitem', { name: button }) : (await main.findAllByRole(path.endsWith('settings') || path.endsWith('review') ? 'link' : 'button', { name: button }))[0]!
+    await userEvent.click(found)
+    await waitFor(() => expect(getRoute().path).toBe(lands))
+    await waitFor(() => {
+      const here = document.activeElement!
+      const said = here.getAttribute('aria-label') ?? here.textContent
+      return expect(said, 'the focus is on what to fix').toMatch(on)
+    })
+    const row = canvasElement.querySelector('[data-pointed]')!
+    const box = row.getBoundingClientRect()
+    await expect(box.top >= 0 && box.bottom <= innerHeight, 'and it is in view').toBe(true)
+    await expect(within(canvasElement).getByRole('complementary', { name: 'Factory' })).toBeVisible()
+  },
+})
+
+const STUDIO_PAGE = `${LIST}/mach_studio`
+const block = (reason: WorkBlock['reason']): WorkBlock => ({ reason, about: 'computer', text: '' })
+
+export const FixSandbox: Story = fixed({ name: 'Fix: no safety sandbox lands on Run commands', setup: blockedOrder([studio({ commands: false })], [account('mach_studio')]), block: block('sandbox_unavailable'), button: /^How to fix$/, lands: STUDIO_PAGE, on: /^Run commands/ })
+export const FixPaused: Story = fixed({ name: 'Fix: a paused computer lands on Take new work', setup: blockedOrder([studio({ pausedAt: ago(5) })], [account('mach_studio')]), button: /^Open computer$/, lands: STUDIO_PAGE, on: /^Take new work/ })
+export const FixSignedOut: Story = fixed({ name: 'Fix: a signed-out account lands on that account', setup: blockedOrder([studio()], [account('mach_studio', { state: 'signed_out' })]), button: /^Open account$/, lands: STUDIO_PAGE, on: /^Claude Code/ })
+export const FixChanged: Story = fixed({ name: 'Fix: another person’s sign-in lands on that account', setup: blockedOrder([studio()], [account('mach_studio', { state: 'changed' })]), button: /^Connect again$/, lands: STUDIO_PAGE, on: /^Claude Code/ })
+export const FixDisconnected: Story = fixed({ name: 'Fix: an account on another computer lands on the computer that holds it', setup: blockedOrder([studio(), box()], [account('mach_box', { state: 'disconnected' })]), button: /^Connect account$/, lands: `${LIST}/mach_box`, on: /^Claude Code/ })
+export const FixAccountPaused: Story = fixed({ name: 'Fix: a paused computer that holds the account lands on its Take new work', setup: blockedOrder([studio(), box({ pausedAt: ago(5) })], [account('mach_box')]), button: /^Open computer$/, lands: `${LIST}/mach_box`, on: /^Take new work/ })
+export const FixOutdated: Story = fixed({ name: 'Fix: an older Legan lands on the update', setup: blockedOrder([studio({ updateAvailable: true })], [account('mach_studio')]), block: block('runner_outdated'), button: /^Open computer$/, lands: STUDIO_PAGE, on: /^Update available/ })
+export const FixRepositoryMenu: Story = fixed({ name: 'Open Computers in the repository menu lands on the first computer', setup: blockedOrder([studio(), box()], [account('mach_studio')]), in: '^Repository', button: /^Open Computers$/, lands: LIST, on: /^Studio Mac/ })
+
+const FIFTEEN = Array.from({ length: 15 }, (_, i) => repo(`github.com/kestrel/other-${i}`))
+
+export const FixChecks: Story = fixed({
+  name: 'Fix: checks that didn’t run land on the repository, also past the first ten', path: '/work-order/WO-7/review', button: /^Open Studio Mac in Settings$/, lands: `${LIST}/m1`, on: /^kestrel\/client-portal/,
+  setup: () => {
+    showReview({ attempts: [attempt(1, { evidence: evidence({ checks: PASSED.map(one => ({ ...one, status: 'not_run', exitCode: null, durationMs: null })) }) })] })
+    update({ computers: [studio({ id: 'm1', repos: [...FIFTEEN, repo(getState().workAttempts![0]!.repository)] })] })
+  },
+})
+
+export const FixOneRepository: Story = fixed({ name: 'A repository in project settings lands on it', path: '/factory/invoices/settings', setup: fleet(), button: /^kestrel\/client-portal/, lands: STUDIO_PAGE, on: /^kestrel\/client-portal/ })
+export const FixSharedRepository: Story = fixed({ name: 'A repository on several computers lands on the list', path: '/factory/invoices/settings', setup: fleet([studio(), box({ repos: [repo(PORTAL)] })]), button: /^kestrel\/client-portal/, lands: LIST, on: /^Studio Mac/ })
+export const FixComputer: Story = fixed({ name: 'A computer in project settings lands on its page', path: '/factory/invoices/settings', setup: fleet(), button: /^Build box/, lands: `${LIST}/mach_box`, on: /^Build box/ })
+
+export const NotFound: Story = {
+  ...page(`${LIST}/mach_gone`, { setup: fleet() }),
+  name: 'A computer that is gone leads back to the list',
+  play: async ({ canvasElement }) => {
+    await expect(await inPage(canvasElement).findByText('Computer not found')).toBeVisible()
+    await userEvent.click(inPage(canvasElement).getAllByRole('link', { name: 'Computers' })[0]!)
+    await waitFor(() => expect(getRoute().path).toBe(LIST))
+  },
+}
+
+const onAPhone = (id: string, name: string): Story => ({
+  ...inFrame(id, 390, `${name} at 390 px`),
+  name: `${name} fits a phone`,
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, id, (found: Document) => found.querySelector('.fac-computers .setlist-row'))
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
+    const cut = [...doc.querySelectorAll('.fac-computers .setlist-card')].flatMap(card => [...card.querySelectorAll('a, button, .pc-state, .setlist-label')].filter(one => one.getBoundingClientRect().right > card.getBoundingClientRect().right + 1))
+    await expect(cut.map(one => one.textContent)).toEqual([])
+  },
+})
+
+export const ListOnAPhone: Story = onAPhone('pages-factory-computers--list', 'The list')
+export const OneOnAPhone: Story = onAPhone('pages-factory-computers--one', 'One computer')

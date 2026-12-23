@@ -43,7 +43,7 @@ test('every command can be pasted as it is, and a sandbox that can’t start lea
   assert.equal(fix('proxy_off', 'account').command, '~/.legan/bin/legan proxy on')
   assert.equal(fix('account_signed_out', 'account').command, '~/.legan/bin/legan account login claude')
   assert.equal(fix('account_signed_out', 'account', 'Windows 11').command, '& "$env:USERPROFILE\\.legan\\bin\\legan.cmd" account login claude')
-  for (const about of ['computer', 'account'] as const) assert.deepEqual(fix('sandbox_unavailable', about, 'Ubuntu 24.04').action, { does: 'open_computers', label: 'How to fix' })
+  for (const about of ['computer', 'account'] as const) assert.deepEqual(fix('sandbox_unavailable', about, 'Ubuntu 24.04').action, { does: 'open_computers', label: 'How to fix', at: 'commands' })
 })
 
 test('nothing counts as ready before the server answered, or after it could not be asked', () => {

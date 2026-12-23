@@ -6,7 +6,7 @@ import { MODULES, type FactoryModule } from './modules.ts'
 import { spoken, type ModuleId } from './paths.ts'
 import './frame.css'
 
-type ModulePanelProps = { project: Project; module: ModuleId; toolbar?: ReactNode; onAgent?: () => void; children: ReactNode }
+type ModulePanelProps = { project: Project; module: ModuleId; title?: ReactNode; toolbar?: ReactNode; onAgent?: () => void; children: ReactNode }
 
 export function CreateButton({ project, module, section }: { project: string; module: ModuleId; section?: string }) {
   const own = MODULES.find(one => one.id === module)
@@ -19,10 +19,10 @@ export function CreateButton({ project, module, section }: { project: string; mo
   )
 }
 
-export function ModulePanel({ project, module, toolbar, onAgent, children }: ModulePanelProps) {
+export function ModulePanel({ project, module, title, toolbar, onAgent, children }: ModulePanelProps) {
   const { label } = MODULES.find(one => one.id === module)!
   return (
-    <Panel className="fac-module" title={<Crumbs items={[{ label }]} />} toolbar={toolbar} actions={(
+    <Panel className="fac-module" title={title ?? <Crumbs items={[{ label }]} />} toolbar={toolbar} actions={(
       <>
         <CreateButton project={project.id} module={module} />
         {onAgent ? <AgentButton onOpen={onAgent} /> : <AgentButton context={{ type: 'project', id: project.id }} />}

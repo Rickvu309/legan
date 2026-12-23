@@ -21,7 +21,7 @@ const Two = ({ name, line, blocked }: { name: string; line: string; blocked: boo
 const fixEntries = (target: Target, { fix: { text, command, action } }: Blocked, machine: string | null): Entries => [
   ...(text ? [{ header: text }] : []),
   ...(command ? [{ id: 'copy', label: <code>{command}</code>, ariaLabel: `Copy ${command}`, icon: 'copy', onSelect: () => copyCommand(command) }] : []),
-  ...(action ? [{ id: 'act', label: action.label, icon: 'arrowRight', onSelect: () => target.act(action.does, machine) }] : []),
+  ...(action ? [{ id: 'act', label: action.label, icon: 'arrowRight', onSelect: () => target.act(action.does, machine, action.at) }] : []),
 ]
 
 const grouped = <T extends { blocked: Blocked | null }>(all: T[], entry: (option: T) => Entries[number]): Entries => {
@@ -124,28 +124,27 @@ export function BuiltWith({ target: { machineName, account, accountMachine, acco
   )
 }
 
-function FixLine({ blocked: { fix: { text, command, action, also } }, onAct }: { blocked: Blocked; onAct: (does: FixAction) => void }): ReactNode {
+function FixLine({ blocked: { fix: { text, command, action, also } }, onAct }: { blocked: Blocked; onAct: (does: FixAction, at?: string) => void }): ReactNode {
   if (!text && !command && !action) return null
   return (
     <span className="ft-fix">
       {text && <span>{text}</span>}
       {command && <Button size="sm" className="ft-command" aria-label={`Copy ${command}`} onClick={() => copyCommand(command)}><code>{command}</code><Icon name="copy" /></Button>}
-      {action && <span className="ft-acts">{[action, also].map(one => one && <Button key={one.does} size="sm" onClick={() => onAct(one.does)}>{one.label}</Button>)}</span>}
+      {action && <span className="ft-acts">{[action, also].map(one => one && <Button key={one.does} size="sm" onClick={() => onAct(one.does, 'at' in one ? one.at : undefined)}>{one.label}</Button>)}</span>}
     </span>
   )
 }
 
 export function TargetNote({ target }: { target: Target }) {
-  const { choice, act, state: { blocked, sends, online, warning, account, computer } } = target
+  const { choice, act, about, state: { blocked, sends, online, warning, computer } } = target
   const chosen = !!choice.machine && !!choice.account
   const problem = !!blocked && (!!choice.machine || !!choice.account) && !blocked.reason.endsWith('_not_chosen')
-  const machine = computer?.blocked ? choice.machine : account?.account.machine ?? choice.machine
   const says = blocked?.says ?? ([sends, online, warning].filter(Boolean).join(' ') || null)
   return (
     <span className="ft-why" data-problem={problem || undefined}>
       <span role="status" className="ft-why-says">{problem && <Icon name="alert" />}{says && <span>{says}</span>}</span>
-      {blocked && <FixLine blocked={blocked} onAct={does => act(does, machine)} />}
-      {!blocked && computer?.computer.commands === false && <Button size="sm" onClick={() => act('open_computers', choice.machine)}>How to fix</Button>}
+      {blocked && <FixLine blocked={blocked} onAct={(does, at) => act(does, about, at)} />}
+      {!blocked && computer?.computer.commands === false && <Button size="sm" onClick={() => act('open_computers', choice.machine, 'commands')}>How to fix</Button>}
       {problem && chosen && <span>{STAYS}</span>}
     </span>
   )

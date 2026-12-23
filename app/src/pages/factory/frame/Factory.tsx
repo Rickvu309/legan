@@ -57,10 +57,11 @@ export function Factory(props: RouteProps) {
       <actions.ProjectResults key={project.id} project={project.id} query={props.query} />
     </FactoryFrame>
   )
-  if (!module) return <Notice title="Page not found" text="This page was moved or never existed." action={`Back to ${project.name}`} to={`/factory/${project.id}`} />
+  const item = params['item'] ?? null
+  if (!module || (item && module.deeper !== section)) return <Notice title="Page not found" text="This page was moved or never existed." action={`Back to ${project.name}`} to={`/factory/${project.id}`} />
   return (
     <FactoryFrame project={project} module={module.id} section={kind ? KINDS[kind].section ?? null : section} current={key ?? (id === 'documents' || id === 'agents' ? section : null)}>
-      {route?.Page ? <route.Page {...props} /> : <module.Page key={project.id} project={project} section={section} kind={kind} record={key} />}
+      {route?.Page ? <route.Page {...props} /> : <module.Page key={project.id} project={project} section={section} item={item} kind={kind} record={key} />}
     </FactoryFrame>
   )
 }

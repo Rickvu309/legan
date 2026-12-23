@@ -106,7 +106,7 @@ function NewWorkOrder({ project, blueprint: linked, links, close }: { project: s
         ] : blueprintItems(approved, null, () => {})} />
       <ComposePlan {...plan} />
       <ComposerChip icon="folder" label={extra.repository ? repositoryName(extra.repository) : 'Repository'} on={!!extra.repository} menuLabel="Repository" search={repositories.length > 8} width={320}
-        items={repositoryItems(repositories, extra.repository, repository => setExtra({ repository }))} />
+        items={repositoryItems(repositories, extra.repository, repository => setExtra({ repository }), here)} />
       <ComposeMore {...plan} orders={orders} />
       {usual && (
         <ComposerChip icon="computer" label={computer ? computer.name : 'Computer'} on={!!computer} menuLabel="Builds on" width={260} items={[

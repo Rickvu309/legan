@@ -18,7 +18,7 @@ import { Connections, Gmail } from './connections.tsx'
 import { Agents, AgentSetup } from './agents.tsx'
 import { ComputerSettings } from './computers.tsx'
 import { OneComputer } from './oneComputer.tsx'
-import { COMPUTERS_PATH } from './computerFacts.ts'
+import { COMPUTERS_PATH, ComputersPlace } from './computerFacts.ts'
 import { computersOf } from '../../lib/agent/computer.ts'
 import { openAddComputer } from './addComputer.tsx'
 import { Email, Telegram } from './channelPages.tsx'
@@ -36,6 +36,7 @@ type NavGroup = { group?: string; items: NavItem[] }
 type RouteProps = { params: Record<string, string>; query: Record<string, string>; path: string }
 
 actions.addComputer = openAddComputer
+actions.Computers = ({ at, id }) => <ComputersPlace value={at}>{id ? <OneComputer id={id} /> : <ComputerSettings />}</ComputersPlace>
 actions.FeedingChannels = FeedingChannels
 
 let lastApp: string | null = null

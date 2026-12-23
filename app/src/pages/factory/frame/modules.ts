@@ -30,7 +30,7 @@ import { navigate } from '../../../lib/router.ts'
 import type { ModuleId } from './paths.ts'
 import './icons.ts'
 
-export type ModulePageProps = { project: Project; section: string | null; kind: RecordKind | null; record: string | null }
+export type ModulePageProps = { project: Project; section: string | null; item: string | null; kind: RecordKind | null; record: string | null }
 
 export type FactoryModule = {
   id: ModuleId
@@ -43,6 +43,7 @@ export type FactoryModule = {
   create?: { label: string; shortcut: string; run: (project: string) => void }
   sections?: Record<string, { label: string; run: (project: string) => void }>
   listsInPage?: boolean
+  deeper?: string
   specs?: DocKind
 }
 
@@ -78,5 +79,5 @@ export const MODULES: readonly FactoryModule[] = [
     create: { label: 'New feedback', shortcut: 'n f', run: project => openAddFeedback(project) },
     sections: { themes: { label: 'New theme', run: project => openNewTheme({ project }) } },
   },
-  { id: 'settings', label: 'Settings', icon: 'gear', key: 'g s', group: 'setup', Page: Settings },
+  { id: 'settings', label: 'Settings', icon: 'gear', key: 'g s', group: 'setup', Page: Settings, deeper: 'computers' },
 ]
