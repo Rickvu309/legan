@@ -117,8 +117,8 @@ const body = req => new Promise(resolve => {
   req.on('end', () => resolve(text ? JSON.parse(text) : {}))
 })
 
-export async function startPlatform({ site = null, backend = null, upDelayMs = 50, restartDownMs = 300, restartVersion = null, staleEvery = 0, moveDelayMs = 50 } = {}) {
-  const state = { site, backend, siteHistory: [], siteFiles: {}, fileRequests: [], previousSite: null, versionAnswers: 0, deployments: [], runner: null, pending: null, downUntil: 0, move: 'never', mixed: false, answers: 0, taskUp: true, accepts: null, redirects: [], controls: [], writes: [] }
+export async function startPlatform({ site = null, backend = null, upDelayMs = 50, restartDownMs = 300, restartVersion = null, staleEvery = 0, mixedAnswers = 6 } = {}) {
+  const state = { site, backend, siteHistory: [], siteFiles: {}, fileRequests: [], previousSite: null, versionAnswers: 0, deployments: [], runner: null, pending: null, downUntil: 0, move: 'never', mixed: false, next: null, answers: 0, taskUp: true, accepts: null, redirects: [], controls: [], writes: [] }
   let clock = Date.UTC(2026, 11, 18, 8, 0, 0)
   const timers = new Set()
   const later = (fn, ms) => timers.add(setTimeout(fn, ms))
@@ -143,10 +143,8 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
   const moveTo = json => {
     if (json.name !== 'TASK_MOVE') return
     state.mixed = true
-    later(() => {
-      state.mixed = false
-      state.move = json.value
-    }, moveDelayMs)
+    state.answers = 0
+    state.next = json.value
   }
   const serve = second => async (req, res) => {
     const path = new URL(req.url, 'http://site').pathname
@@ -214,6 +212,7 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
       res.writeHead(302, { location: '/login' })
       return res.end()
     }
+    if (state.mixed && state.next && state.answers >= mixedAnswers) Object.assign(state, { mixed: false, move: state.next, next: null })
     const on = state.mixed ? ++state.answers % 2 === 0 : state.move === 'on'
     if (path === '/kept') {
       const used = state.mixed ? on : state.move !== 'never'

@@ -7,7 +7,11 @@ import { run as rollbackRun } from './rollback.mjs'
 import { run as statusRun } from './status.mjs'
 
 const NOW = Date.UTC(2026, 11, 23, 12, 0, 0)
-const FAST = ['--wait', '5', '--settle-answers', '3', '--settle-gap', '0.02']
+const FAST = ['--wait', '60', '--settle-answers', '3', '--settle-gap', '0.02']
+const settleClock = () => {
+  let at = 0
+  return { now: () => at, pause: async () => { at += 1000 } }
+}
 const CHANGES = c => (c.name === 'npx' && c.args.at(-1) !== 'whoami') || (c.name === 'bun' && c.args[0] !== '--version') || (c.name === 'railway' && ['up', 'variable'].includes(c.args[0])) || (c.name === 'railway' && c.args[0] === 'api' && c.args[1].includes('deploymentRollback'))
 
 async function setup(t, { tools = {}, platform: options = {}, live = true } = {}) {
@@ -23,7 +27,7 @@ async function setup(t, { tools = {}, platform: options = {}, live = true } = {}
   t.after(async () => { await platform.close(); repo.remove(); fakes.remove() })
   const call = async (command, ...args) => {
     const out = collect(repo.work, fakes.env)
-    const code = await command(['--site-url', platform.site, ...args], out.io, { now: () => NOW })
+    const code = await command(['--site-url', platform.site, ...args], out.io, { now: () => NOW, settleClock })
     return { code, text: out.text() }
   }
   const changes = () => fakes.calls().filter(CHANGES).map(c => [c.name, ...c.args].join(' '))
@@ -37,7 +41,7 @@ describe('ops move', { concurrency: 4 }, () => {
     assert.equal(on.code, 0, on.text)
     assert.deepEqual(changes(), ['npx --yes wrangler@4.173.1 secret put TASK_MOVE'])
     assert.equal(platform.state.move, 'on')
-    assert.match(on.text, /^ok {6}every answer from 127\.0\.0\.1:\d+ says on, 3 looks in a row, \d+s after the change; the first after \d+s; other states: (never|changing) x\d+/m)
+    assert.match(on.text, /^ok {6}every answer from 127\.0\.0\.1:\d+ says on, 3 looks in a row, \d+s after the change; the first after \d+s; other states: (never|changing|back) x\d+/m)
     assert.match(on.text, /^The move is on\. It took \d+s\.$/m)
     const state = await move()
     assert.equal(state.code, 0, state.text)
@@ -102,7 +106,7 @@ describe('ops move', { concurrency: 4 }, () => {
   })
 
   test('a change that never settles fails and says how to go back, and a dry run changes nothing', async t => {
-    const { move, changes, platform } = await setup(t, { platform: { moveDelayMs: 60_000 } })
+    const { move, changes } = await setup(t, { platform: { mixedAnswers: Infinity } })
     const dry = await move('on', '--dry-run')
     assert.equal(dry.code, 0, dry.text)
     assert.deepEqual(changes(), [])
@@ -110,20 +114,19 @@ describe('ops move', { concurrency: 4 }, () => {
     assert.equal(code, 1)
     assert.match(text, /^failed .*did not agree on "on" within 0s/m)
     assert.match(text, /Go back with node ci\/ops\.mjs move off$/m)
-    platform.state.mixed = false
   })
 })
 
 describe('releases with two addresses', { concurrency: 4 }, () => {
   const DEPLOY = ['--poll', '0.02', ...FAST]
-  const ROLLBACK = ['--poll', '0.02', '--wait', '5']
+  const ROLLBACK = ['--poll', '0.02', '--wait', '60']
 
   test('the first deploy waits for the new address with a limit, then goes on without it', async t => {
     const { platform, call, host } = await setup(t, { live: false })
     platform.state.taskUp = false
-    const { code, text } = await call(deployRun, ...DEPLOY, '--wait', '1')
+    const { code, text } = await call(deployRun, ...DEPLOY)
     assert.equal(code, 0, text)
-    assert.match(text, new RegExp(`^note {4}${host} did not settle on \\w{7} within 1s`, 'm'))
+    assert.match(text, new RegExp(`^note {4}${host} did not settle on \\w{7} within 60s`, 'm'))
     assert.match(text, /^note {4}smoke task page: .*Nobody is sent to .* before the move$/m)
     assert.match(text, /^Deployed backend and site at/m)
   })
@@ -137,7 +140,7 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
     assert.match(good.text, new RegExp(`^ok {6}${host} settled on \\w{7}`, 'm'))
     repo.commit({ 'app/src/App.jsx': 'export const a = 3\n' })
     platform.state.taskUp = false
-    const bad = await call(deployRun, ...DEPLOY, '--wait', '0.5')
+    const bad = await call(deployRun, ...DEPLOY)
     assert.equal(bad.code, 1)
     assert.match(bad.text, new RegExp(`^failed {2}${host} did not settle`, 'm'))
     assert.match(bad.text, /^Next, unless you can fix the cause at once: node ci\/ops\.mjs rollback --previous --site$/m)

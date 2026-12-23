@@ -20,7 +20,7 @@ function judgedLines(judged) {
   ]
 }
 
-export async function run(argv, io, { now = Date.now } = {}) {
+export async function run(argv, io, { now = Date.now, settleClock = () => ({}) } = {}) {
   let values
   try {
     ({ values } = parseArgs({
@@ -161,8 +161,8 @@ export async function run(argv, io, { now = Date.now } = {}) {
   const { step, carried, waitFor } = releaseSteps({ io, env, root, logs, waitMs, pollMs })
   const settleBoth = async () => {
     const [main, second] = await Promise.all([
-      settleSite({ io, siteUrl, sha, waitMs, ...settle }),
-      task && settleSite({ io, siteUrl: task, name: hostOf(task), task: true, needed: taskNeeded, sha, waitMs, ...settle }),
+      settleSite({ io, siteUrl, sha, waitMs, ...settle, ...settleClock() }),
+      task && settleSite({ io, siteUrl: task, name: hostOf(task), task: true, needed: taskNeeded, sha, waitMs, ...settle, ...settleClock() }),
     ])
     return main.ok && (!second || second.ok || !taskNeeded)
   }
