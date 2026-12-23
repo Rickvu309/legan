@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Readable } from 'node:stream'
-import { chromeForCheck, chromeStopper } from '../../app/scripts/chrome.mjs'
+import { CHROME_ARGS, chromeForCheck, chromeStopper } from '../../app/scripts/chrome.mjs'
 import worker from '../worker/index.js'
 import { nodeHeaders } from './node-headers.mjs'
 
@@ -826,7 +826,7 @@ async function axe(where) {
 
 async function launch() {
   const userDataDir = mkdtempSync(join(tmpdir(), 'legan-site-'))
-  const proc = spawn(await chromeForCheck(), ['--no-sandbox', '--disable-gpu', '--hide-scrollbars', '--remote-debugging-port=0', `--user-data-dir=${userDataDir}`, 'about:blank'], { stdio: ['ignore', 'pipe', 'pipe'] })
+  const proc = spawn(await chromeForCheck(), [...CHROME_ARGS, '--disable-gpu', '--hide-scrollbars', `--user-data-dir=${userDataDir}`, 'about:blank'], { stdio: ['ignore', 'pipe', 'pipe'] })
   const stop = chromeStopper(proc, userDataDir)
   const wsUrl = await new Promise((ok, bad) => {
     let buf = ''

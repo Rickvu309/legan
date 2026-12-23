@@ -23,7 +23,7 @@ const SHORT = ['Report outline', 'House style guide']
 const LONG = ['Quarterly client summary for the northern region', 'House style and tone guide for every report', 'Annual report outline with the budget appendix']
 const MANY = [...LONG, 'Venue shortlist with prices and dates for spring', 'Speaker briefing notes for the opening session']
 const FLOOR = { 320: 29, 390: 40, 1440: 38 }
-const STACK_BELOW = 335
+const STACK_BELOW = 330
 
 const withDocs = (titles: string[]) => () => update(s => ({
   computers: [{ id: 'mach-story', name: 'Studio Mac', status: 'online', agents: [{ id: 'claude', version: '2.1.4', model: 'sonnet' }] } as Computer],

@@ -260,21 +260,23 @@ export const ManyLinks: Story = {
 const LONG_FILE = 'BaoCaoTaiChinh_Quy4_2026_ChiNhanhHaNoi_BanCuoiCung_DaDuyet.xlsx'
 const noop = () => {}
 
+const PHONE_TITLE = `${LONG_TITLE} năm 2027`
+
 function PhoneWidth({ width }: { width: number }) {
   return (
     <Stack gap={4} style={{ width }}>
       <div role="group" aria-label={`Plain rows at ${width}`} style={{ display: 'grid' }}>
-        <ResourceLink variant="plain" icon="docRow" title={LONG_TITLE} onClick={noop} onRemove={noop} />
+        <ResourceLink variant="plain" icon="docRow" title={PHONE_TITLE} onClick={noop} onRemove={noop} />
         <ResourceLink variant="plain" icon="docRow" title="Tax alert brief" onClick={noop} onRemove={noop} />
         <ResourceLink variant="plain" icon="file" title={LONG_FILE} subtitle="2 KB" onClick={noop} onRemove={noop} />
       </div>
       <div role="group" aria-label={`Block pills at ${width}`} style={{ container: 'reslink / inline-size', display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-        <ResourceLink block icon="docRow" title={LONG_TITLE} onClick={noop} />
+        <ResourceLink block icon="docRow" title={PHONE_TITLE} onClick={noop} />
         <ResourceLink block icon="docRow" title="Brief" onClick={noop} />
         <ResourceLink block icon="file" title={LONG_FILE} subtitle="2 KB" onClick={noop} onRemove={noop} />
       </div>
       <div role="group" aria-label={`Chips at ${width}`} style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-        <ResourceLink icon="docRow" title={LONG_TITLE} onRemove={noop} />
+        <ResourceLink icon="docRow" title={PHONE_TITLE} onRemove={noop} />
       </div>
     </Stack>
   )
@@ -327,13 +329,13 @@ export const PhoneNames: Story = {
     const plain = c.getByRole('group', { name: 'Plain rows at 300' })
     const block = c.getByRole('group', { name: 'Block pills at 300' })
     const chips = c.getByRole('group', { name: 'Chips at 300' })
-    await wrapsWhole(plain, LONG_TITLE, 'a plain row at 300')
+    await wrapsWhole(plain, PHONE_TITLE, 'a plain row at 300')
     await wrapsWhole(plain, LONG_FILE, 'a plain file row at 300')
-    await wrapsWhole(block, LONG_TITLE, 'a block pill at 300')
+    await wrapsWhole(block, PHONE_TITLE, 'a block pill at 300')
     await wrapsWhole(block, LONG_FILE, 'a block file pill at 300')
     await expect(rowHeight(plain, 'Tax alert brief'), 'a one-line plain row stays 32px').toBe(32)
     await expect(rowHeight(block, 'Brief'), 'a one-line block pill stays 28px').toBe(28)
-    const chip = rowParts(chips, LONG_TITLE)
+    const chip = rowParts(chips, PHONE_TITLE)
     await expect(isWhole(chip.title), 'a chip keeps its cut title').toBe(false)
     await expect(rect(chip.row).height, 'a chip stays one 28px line').toBe(28)
     await expect(rect(rowParts(block, 'Brief').row).width, 'a short block pill at 300 fills its line').toBe(rect(block).width)
@@ -341,11 +343,11 @@ export const PhoneNames: Story = {
     const widePlain = c.getByRole('group', { name: 'Plain rows at 400' })
     const wideBlock = c.getByRole('group', { name: 'Block pills at 400' })
     for (const [group, label, height] of [[widePlain, 'plain row', 32], [wideBlock, 'block pill', 28]] as const) {
-      const long = rowParts(group, LONG_TITLE)
+      const long = rowParts(group, PHONE_TITLE)
       await expect(isWhole(long.title), `a ${label} at 400 keeps one line and cuts its long title`).toBe(false)
       await expect(rect(long.row).height, `a ${label} at 400 stays ${height}px`).toBe(height)
     }
-    const long = within(plain).getByRole('button', { name: LONG_TITLE })
+    const long = within(plain).getByRole('button', { name: PHONE_TITLE })
     await userEvent.hover(long)
     await new Promise(done => setTimeout(done, 900))
     await expect(screen.queryByRole('tooltip'), 'a whole title shows no tooltip').toBeNull()
