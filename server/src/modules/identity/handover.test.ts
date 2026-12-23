@@ -738,3 +738,75 @@ test('split, on, split: a new switch time asks everyone to sign in again, and a 
   assert.equal((await ben.follow(begin(TASK))).end, hubLogin())
   assert.equal(await browser().who(HUB), null)
 })
+
+test('in the split a session made at an app address counts at no address, whenever it was made', async t => {
+  const stage = await setup(t)
+  const { platform, state, later, browser } = stage
+  const since = START.getTime() + 2000 * SECOND
+  for (const when of ['before the switch', 'after it']) {
+    for (const [app, origin, next] of APPS) {
+      if (when === 'after it' && platform.clock.now().getTime() <= since) later(3600)
+      state.said = 'anywhere'
+      const person = browser()
+      await person.signIn(origin, `${app}@example.com`, { wait: 3601 })
+      const token = person.jar(origin).get(SESSION) ?? ''
+      state.said = split(when === 'after it' ? since : platform.clock.now().getTime())
+      for (const at of ALL) {
+        person.jar(at).set(SESSION, token)
+        assert.equal(await person.who(at), null, `${app}, ${when}, at ${at}`)
+        assert.equal((await person.post(at, '/api/auth/workspace', { name: 'Another' })).status, 401)
+      }
+      for (const at of [TASK, FACTORY]) assert.equal(new URL((await person.follow(begin(at, null))).end).origin, HUB)
+      assert.equal((await person.follow(begin(origin, next))).end, hubLogin(app, next))
+    }
+  }
+})
+
+test('a logout at legan.app signs every app out without a visit to it, and leaves nobody else out', async t => {
+  const { browser, sessions } = await setup(t)
+  const person = browser()
+  const other = browser()
+  for (const [who, email] of [[person, 'ada@example.com'], [other, 'ben@example.com']] as const) {
+    await who.signIn(HUB, email)
+    for (const [, origin, next] of APPS) await who.follow(begin(origin, next))
+  }
+  assert.equal((await person.signOut(HUB)).status, 204)
+  for (const [, origin] of APPS) {
+    assert.ok(person.jar(origin).has(SESSION))
+    assert.equal((await person.send(origin + '/api/auth/session')).status, 401)
+    assert.equal((await person.post(origin, '/api/auth/workspace', { name: 'Another' })).status, 401)
+  }
+  for (const origin of ALL) assert.equal(await other.who(origin), 'ben@example.com')
+  assert.equal((await sessions()).length, 3)
+})
+
+test('in the split an app address gives out a session in one way only, and that one is linked to a sign-in at legan.app', async t => {
+  const { platform, browser, later, sessions, mailTo } = await setup(t)
+  const person = browser()
+  await person.signIn(HUB, 'ada@example.com')
+  later(3601)
+  await browser().post(HUB, '/api/auth/start', { email: 'ada@example.com' })
+  const mail = mailTo('ada@example.com')?.text ?? ''
+  const token = mail.match(/#token=([A-Za-z0-9_-]{43})/)?.[1]
+  const code = mail.match(/^(\d{6})$/m)?.[1]
+  assert.ok(token && code)
+  for (const [, origin, next] of APPS) {
+    const visitor = browser()
+    const answers: Response[] = [
+      await visitor.post(origin, '/api/auth/start', { email: 'ada@example.com' }),
+      await visitor.post(origin, '/api/auth/verify', { token }),
+      await visitor.post(origin, '/api/auth/verify', { email: 'ada@example.com', code }),
+      await visitor.post(origin, '/api/auth/workspace', { name: 'Another' }),
+      await visitor.send(origin + '/api/auth/session'),
+      await visitor.send(`${origin}${ROUTE}/issue?app=task&challenge=${'x'.repeat(43)}`),
+      await visitor.send(`${origin}${ROUTE}/finish?token=${'x'.repeat(43)}`),
+      await visitor.send(begin(origin, next)),
+    ]
+    assert.deepEqual(answers.flatMap(res => res.headers.getSetCookie()).filter(line => line.startsWith(SESSION)), [])
+    assert.equal((await sessions()).length, origin === TASK ? 1 : 2)
+    await person.follow(begin(origin, next))
+  }
+  const rows = await platform.db.query<{ n: number }>(`select count(*)::int as n from identity_sessions where link_id = (select link_id from identity_sessions order by created_at limit 1) and signed_in_origin = $1`, [HUB])
+  assert.equal(rows.rows[0]?.n, 3)
+  assert.equal((await browser().post(HUB, '/api/auth/verify', { token })).status, 200)
+})
