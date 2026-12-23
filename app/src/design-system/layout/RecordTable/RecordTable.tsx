@@ -3,9 +3,9 @@ import { Menu } from '../../overlays/Menu/Menu.tsx'
 import { hasOpenLayer } from '../../overlays/layers.ts'
 import { useBoxWidth } from '../../hooks/useBoxWidth.ts'
 import { GroupHead } from '../List/GroupHead.tsx'
-import type { DataTableKey, DataTableProps } from './DataTable.tsx'
-import { placeColumns, tracksOf, type RecordTableColumn, type RecordTableLayout } from './record/columns.ts'
-import { HEAD, ROW, rowsIn, useLatest, usePlacedRows, useRowWindow } from './record/rows.ts'
+import type { DataTableKey, DataTableProps } from '../DataTable/DataTable.tsx'
+import { isPhone, placeColumns, tracksOf, type RecordTableColumn, type RecordTableLayout } from './record/columns.ts'
+import { HEAD, ROW, TALL_ROW, rowsIn, useLatest, usePlacedRows, useRowWindow } from './record/rows.ts'
 import { RecordHead } from './record/RecordHead.tsx'
 import { CellText, RecordRow, type CellTextProps, type RowHandlers } from './record/RecordRow.tsx'
 import './RecordTable.css'
@@ -34,7 +34,6 @@ interface Picking {
 type TableStyle = CSSProperties & { '--rt-columns': string, '--rt-width': string, '--rt-floor': string | undefined }
 type RootStyle = CSSProperties & { '--rt-head': string, '--rt-row': string }
 
-const SIZES: RootStyle = { '--rt-head': HEAD + 'px', '--rt-row': ROW + 'px' }
 const NO_ROWS: never[] = []
 const NO_LAYOUT: RecordTableLayout = {}
 const DEEPEST = 6
@@ -54,10 +53,12 @@ export function RecordTable<T extends object>({
   const from = useRef<DataTableKey | null>(null)
 
   const placed = useMemo(() => placeColumns(columns, layout, tableWidth), [columns, layout, tableWidth])
-  const placedRows = usePlacedRows(rows, groups, rowKey)
+  const rowHeight = isPhone(tableWidth) ? TALL_ROW : ROW
+  const sizes: RootStyle = { '--rt-head': HEAD + 'px', '--rt-row': rowHeight + 'px' }
+  const placedRows = usePlacedRows(rows, groups, rowKey, rowHeight)
   const { sections, list, at } = placedRows
   const selected = useMemo(() => new Set(selectedIds), [selectedIds])
-  const { range, reveal } = useRowWindow(scroller, fill, list.length, placedRows.headed)
+  const { range, reveal } = useRowWindow(scroller, fill, list.length, placedRows.headed, rowHeight)
   const interactive = !!(onRowClick || rowActions || onSelect)
   const actions = !!rowActions && showActions
   const tracks = tracksOf(placed, tableWidth, actions)
@@ -165,7 +166,7 @@ export function RecordTable<T extends object>({
   const gutter = placedRows.headed || !!onSelect
 
   return (
-    <div ref={root} className={['rtable', fill && 'fill', gutter && 'has-gutter', chosen > 0 && 'selecting', className].filter(Boolean).join(' ')} style={SIZES}
+    <div ref={root} className={['rtable', fill && 'fill', gutter && 'has-gutter', chosen > 0 && 'selecting', className].filter(Boolean).join(' ')} style={sizes}
       onFocus={() => { held.current = true }}
       onBlur={event => { if (!event.relatedTarget && event.target.isConnected && document.hasFocus()) held.current = false; else if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && !event.relatedTarget.closest('.popover')) held.current = false }}>
       <div ref={scroller} className="rt-scroll" onScroll={onScroll}>
@@ -181,7 +182,7 @@ export function RecordTable<T extends object>({
                 {section.headed && (
                   <div role="row" aria-rowindex={section.ariaIndex} className="rt-group"><div role="rowheader" className="rt-grouphead"><GroupHead count={items.length} {...head} /></div></div>
                 )}
-                {rowsIn(section, range, stop).map(item => (
+                {rowsIn(section, range, stop, rowHeight).map(item => (
                   <RecordRow key={item.key} item={item} top={item.top - section.top} columns={placed} handlers={handlers} interactive={interactive} selectable={!!onSelect} actions={actions}
                     stop={item.key === stop} selected={selected.has(item.key)} open={item.key === openId} depth={Math.min(DEEPEST, depth?.(item.row) ?? 0)}
                     picking={picking?.key === item.key ? picking.column : null} />
