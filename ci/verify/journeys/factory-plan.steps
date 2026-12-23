@@ -7,7 +7,7 @@ fill textbox Project name = Before the switch
 click button Create project
 url /project/
 drawn
-find-no tab Requirements
+find-no tab Factory
 go /settings
 click link Software factory
 url /settings/factory
@@ -25,7 +25,10 @@ fill textbox Project name = Stock room
 click button Create project
 url /project/
 drawn
-click tab Requirements
+click tab Factory
+url /factory/
+drawn
+click link Requirements
 drawn
 shot a-no-requirements
 click button New requirement
