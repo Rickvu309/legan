@@ -38,6 +38,24 @@ const shiftedClock = ms => `(() => {
 })()`
 
 export const APP_READY = '!!document.querySelector("#root .rail-ws")'
+const UNSENT_TEXT = `location.pathname === '/version.json' ? JSON.stringify(Object.entries(localStorage).filter(([key]) => key.startsWith('legan.drafts.'))) : ''`
+const WORKSPACE_COPY = `(async () => {
+  if (location.pathname !== '/version.json') return ''
+  const done = request => new Promise((ok, fail) => {
+    setTimeout(() => fail(new Error('the browser did not open the stored copy')), 2000)
+    request.onupgradeneeded = () => request.transaction.abort()
+    request.onsuccess = () => ok(request.result)
+    request.onerror = () => fail(request.error)
+  })
+  const out = []
+  for (const { name } of await indexedDB.databases()) {
+    const db = await done(indexedDB.open(name))
+    for (const store of db.objectStoreNames) out.push(name, store, await done(db.transaction(store).objectStore(store).getAll()))
+    db.close()
+  }
+  return JSON.stringify(out)
+})()`
+const RETRY_WITHIN = 45_000
 export const SETTLED_RUN = ['done', 'failed', 'stopped', 'lost', 'waiting_input']
 const NAMED_ROLES = ['button', 'link', 'textbox', 'menuitem', 'tab', 'combobox', 'checkbox', 'switch', 'radio', 'option', 'heading', 'dialog', 'menuitemradio', 'menuitemcheckbox', 'listbox', 'searchbox']
 const BROWSER_TODAY = "(d => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-'))(new Date())"
@@ -56,8 +74,14 @@ export function agentCallsSince(scratch, since, runner = null) {
   })).filter(call => call?.filesAtStart && call.at >= since).sort((a, b) => a.at.localeCompare(b.at))
 }
 
-export function createDriver({ page, site, dir, downloads, account, control, live, saveAccount, scratch = null, agent = null, cookieFile = null, note = () => {}, timeout = 8000, downloadWait = 30_000 }) {
+export function createDriver({ page, site: home, task = null, dir, downloads, account, control, live, saveAccount, scratch = null, agent = null, cookieFile = null, note = () => {}, timeout = 8000, downloadWait = 30_000 }) {
   const began = new Date().toISOString()
+  const addresses = { old: home, new: task }
+  let site = home
+  let link = null
+  let computer = null
+  const sessions = new Map()
+  const seen = { mail: new Map(), telegram: 0 }
   let baseline = null
   let runsSeen = null
   let shotCount = 0
@@ -72,6 +96,23 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
     note(`using throwaway runner ${liveRunner.id} (${liveRunner.name}), paired to this account in an earlier drive`)
     return liveRunner
   }
+  const address = which => {
+    if (!addresses[which]) throw new Error('this stack has one address; start it with node ci/verify.mjs stack up --two-addresses')
+    return addresses[which]
+  }
+  const mine = verb => {
+    if (!account.email) throw new Error(`sign in first; ${verb} works with the signed-in address`)
+    return account.email
+  }
+  const linked = () => {
+    if (!link) throw new Error('no link yet; copy-link, mail-link or telegram-link keeps one')
+    return link
+  }
+  const slotted = text => text.replace(/\{(old|new|path)\}/g, (_, slot) => {
+    if (slot !== 'path') return address(slot)
+    const { pathname, search } = new URL(linked())
+    return pathname + search
+  })
   const slug = () => {
     if (!account.slug) throw new Error('no workspace yet: start with sign-in, or pass --slug')
     return account.slug
@@ -237,14 +278,12 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
   const changed = (seen, row) => seen.get(`${row.collection}/${row.id}`) !== row.rev
   const runStates = new Map()
   const runMoved = row => changed(runsSeen, row) && runStates.get(row.id) !== row.data?.state
-  const signIn = async email => {
-    const address = email || `owner-${randomBytes(4).toString('hex')}@verify-legan.test`
-    await page.clearSession(site)
-    await page.go(`${site}/login`)
+  const passLogin = async address => {
     await fillNode(await onScreen('textbox', 'Email address', 15_000), address)
     await page.pointer(await onScreen('button', 'Continue with email'))
     const codeBox = await onScreen('textbox', 'Sign-in code', 15_000)
-    const { code } = await ask('/mail/code', { to: address })
+    const { code, seen: mails } = await ask('/mail/code', { to: address, after: seen.mail.get(address) ?? 0 })
+    seen.mail.set(address, mails)
     await fillNode(codeBox, code)
     const landed = async () => (await page.js(APP_READY)) || (await page.find('textbox', 'Workspace name', 0))
     await waitFor(async () => (await landed()) || (await page.find('button', 'Continue', 0)), 'the code to be taken', 20_000)
@@ -253,6 +292,27 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
       if (submit) await page.pointer(submit).catch(() => {})
     }
     await waitFor(landed, 'the app or the workspace step', 20_000)
+  }
+  const keepLink = async (what, look) => {
+    let answer = null
+    await waitFor(async () => !(answer = await look()).waiting, `a new ${what}`, Math.max(timeout, 30_000))
+    const { subject, links } = answer
+    return { answer, take: at => {
+      const strays = links.filter(found => new URL(found).origin !== address(at))
+      if (!links.length || strays.length) throw new Error(`"${subject}" ${links.length ? `links to ${[...new Set(strays.map(found => new URL(found).origin))].join(', ')}` : 'has no link to Legan'}, not to ${address(at)}`)
+      link = links[0]
+      return { picked: `"${subject}" links to ${new URL(link).origin}${new URL(link).pathname}` }
+    } }
+  }
+  const signIn = async email => {
+    const address = email || `owner-${randomBytes(4).toString('hex')}@verify-legan.test`
+    await page.clearSession(site)
+    await page.go(`${site}/login`)
+    await passLogin(address)
+    await enter(address)
+    return { email: address, slug: account.slug }
+  }
+  const enter = async address => {
     const named = await page.find('textbox', 'Workspace name', 0)
     if (named) {
       await fillNode(named, `Verify ${randomBytes(2).toString('hex')}`)
@@ -264,11 +324,11 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
     account.slug = (await page.js('location.pathname')).split('/')[1]
     account.session = await page.session(site)
     saveAccount(account)
-    return { email: address, slug: account.slug }
   }
 
   let clockShift = 0
   let cut = false
+  let reconnecting = 0
   const restore = async () => {
     if (!cut) return
     await page.network(true)
@@ -278,6 +338,11 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
   const run = async step => {
     picked = ''
     const out = await act(step)
+    if (task && !['signed-out', 'mail-later'].includes(step.verb)) for (const origin of [home, task]) {
+      const token = await page.session(origin)
+      if (token) sessions.set(origin, token)
+    }
+    if (['sign-in', 'sign-in-here', 'open', 'go', 'reload', 'clock', 'feature'].includes(step.verb)) page.log.opened = page.log.loads
     if (['sign-in', 'open', 'go', 'reload'].includes(step.verb)) {
       if (!live && !ranBefore) ranBefore = await ask('/agents-ran').catch(() => null)
       await takeBaseline()
@@ -297,7 +362,66 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
     if (live && LOCAL_ONLY.includes(step.verb)) throw new Error(`${step.verb} needs the local stack; the live site keeps its secrets on the server`)
     switch (step.verb) {
       case 'sign-in': return signIn(step.email)
-      case 'open': await page.go(`${site}${step.path}`); return
+      case 'open': await page.go(step.path === '{link}' ? linked() : `${site}${step.path}`); return
+      case 'tab': return page.tab(step.name)
+      case 'close-tab': await page.closeTab(step.name); return
+      case 'session-expires': await page.clearSession(site); return
+      case 'kept-page': address('new'); return ask('/kept', { held: step.held })
+      case 'still-open': {
+        const again = page.log.loads - (page.log.opened ?? 0)
+        if (again > 0) throw new Error(`the page in this tab loaded ${again} more time${again === 1 ? '' : 's'} since the drive opened it; it is at ${await page.js('location.origin + location.pathname')}`)
+        return
+      }
+      case 'address': site = address(step.at); return
+      case 'move': address('new'); return ask('/move', { on: step.on })
+      case 'sign-in-here': {
+        const who = step.email ?? mine('sign-in-here')
+        const before = await page.js('location.origin')
+        await passLogin(who)
+        if (Object.values(addresses).includes(before)) site = before
+        await enter(who)
+        return
+      }
+      case 'mail-later': return ask('/mail/later', { to: step.email ?? mine('mail-later') })
+      case 'signed-out': {
+        const at = address(step.at)
+        if (!sessions.has(at)) throw new Error(`the drive never saw the browser signed in at ${at}, so this proves nothing`)
+        await waitFor(async () => !(await page.session(at)), `the browser to hold no session for ${at}`)
+        const { status } = await client(at, sessions.get(at)).json('GET', '/auth/session')
+        if (status !== 401) throw new Error(`the server still answers ${status} to the session the browser held at ${at}`)
+        return
+      }
+      case 'unsent':
+      case 'workspace-copy': {
+        const at = address(step.at)
+        let stored = ''
+        const [what, read] = step.verb === 'unsent' ? ['unsent text', UNSENT_TEXT] : ['copy of the workspace', WORKSPACE_COPY]
+        await page.peek(at, read, read => waitFor(async () => (stored = await read().catch(() => '')) !== '' && stored.includes(step.words) !== step.absent, `the ${what} stored for ${at} to ${step.absent ? 'lose' : 'hold'} "${step.words}"`)).catch(error => {
+          throw new Error(`${error.message}; it holds ${stored.length} characters${stored ? `: ${stored.slice(0, 200)}` : ''}`)
+        })
+        return
+      }
+      case 'copy-link': link = await page.js('location.href'); return { picked: new URL(link).pathname }
+      case 'mail-link': {
+        const to = mine('mail-link')
+        const { answer, take } = await keepLink(`mail to the signed-in address with "${step.words}" in its subject`, () => ask('/mail/link', { to, words: step.words, after: seen.mail.get(to) ?? 0 }))
+        seen.mail.set(to, answer.seen)
+        return take(step.at)
+      }
+      case 'telegram-link': {
+        const { answer, take } = await keepLink(`bot message with a link holding "${step.words}"`, () => ask('/telegram/link', { words: step.words, after: seen.telegram }))
+        seen.telegram = answer.seen
+        return take(step.at)
+      }
+      case 'same-computer': {
+        if (!computer) throw new Error('no computer connected in this drive; run connect-computer first')
+        const now = await ask('/runner')
+        for (const [what, was, is] of [['process', computer.pids, now.pids], ['saved server address', computer.server, now.server], ['identity', computer.machineId, now.machineId]]) {
+          if (String(was) !== String(is)) throw new Error(`the computer's ${what} changed from ${was} to ${is || 'none'}`)
+        }
+        return { picked: `process ${now.pids}, server ${now.server}` }
+      }
+      case 'agent-finish': return ask('/agent/finish', {})
       case 'go': await page.go(`${site}/${slug()}${step.route === '/' ? '' : step.route}`); return
       case 'reload': await page.cdp.send('Page.reload'); await page.quiet(15_000); return
       case 'width': await page.resize(step.px); await page.quiet(); return { width: step.px }
@@ -307,7 +431,7 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
         const online = await page.js('navigator.onLine')
         return { online, picked: `navigator.onLine is ${online}` }
       }
-      case 'online': await page.network(true); cut = false; return
+      case 'online': await page.network(true); cut = false; reconnecting = RETRY_WITHIN; return
       case 'slow': cut = true; await page.network(true, step.ms); return
       case 'server-down': return ask('/server/stop', {})
       case 'server-up': return ask('/server/start', {})
@@ -329,7 +453,7 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
       case 'find': await onScreen(step.role, step.name, timeout, step.scope); return
       case 'find-no': await absent(step.role, step.name, step.scope); return
       case 'fill': {
-        let text = step.text
+        let text = step.text === '{email}' ? mine('{email}') : step.text
         if (text === '{bot-token}') {
           if (live) throw new Error('{bot-token} needs the local stack')
           text = (await ask('/telegram/token', {})).token
@@ -350,6 +474,11 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
       }
       case 'upload': await page.setFiles(step.files.map(f => resolve(f)), step.label ? `input[type=file][aria-label=${JSON.stringify(step.label)}]` : undefined); await page.quiet(); return
       case 'see': await waitFor(async () => (await page.text()).includes(step.text), `"${step.text}" on the page`); return
+      case 'see-once': {
+        let times = 0
+        await waitFor(async () => (times = (await page.text()).split(step.text).length - 1) === 1, `"${step.text}" once on the page`).catch(error => { throw new Error(`${error.message}; it is there ${times} times`) })
+        return
+      }
       case 'see-no': await waitFor(async () => !(await page.text()).includes(step.text), `"${step.text}" to leave the page`); return
       case 'value': {
         let now = null
@@ -363,7 +492,12 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
         }
         return
       }
-      case 'url': await waitFor(async () => (await page.js('location.href')).includes(step.text), `the address to hold ${step.text}`); return
+      case 'url': {
+        const text = slotted(step.text)
+        let at = ''
+        await waitFor(async () => (at = await page.js('location.href').catch(() => at)).includes(text), `the address to hold ${text}`).catch(error => { throw new Error(`${error.message}; it is ${at.split('#')[0]}`) })
+        return
+      }
       case 'server': {
         if (step.fresh && !baseline) throw new Error('server new needs a page of the site opened earlier in this drive, to know which records were there before')
         let rows = []
@@ -374,8 +508,8 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
             const answer = await snapshot()
             if (!Array.isArray(answer)) throw new Error(`the server copy answered ${answer.status}; is the page signed in?`)
             rows = answer.filter(r => r.collection === step.collection && (!step.fresh || changed(baseline, r)))
-            return step.absent ? !rows.some(holds) : rows.some(holds)
-          }, `the server's ${step.fresh ? 'new ' : ''}${step.collection} to ${step.absent ? 'lose' : 'hold'} "${words}"`)
+            return step.absent ? !rows.some(holds) : step.once ? rows.filter(holds).length === 1 : rows.some(holds)
+          }, `the server's ${step.fresh ? 'new ' : ''}${step.collection} to ${step.absent ? 'lose' : step.once ? 'hold exactly once' : 'hold'} "${words}"`, Math.max(timeout, reconnecting))
         } catch (error) {
           const names = rows.map(r => String(r.data?.title ?? r.data?.name ?? r.data?.state ?? '').slice(0, 60)).filter(Boolean)
           throw new Error(`${error.message}; ${rows.length} live ${step.fresh ? 'new ' : ''}${step.collection}${names.length ? `: ${names.slice(0, 8).join(' | ')}` : ''}`)
@@ -448,7 +582,11 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
       }
       case 'connect-computer': {
         const code = await codeInDialog()
-        if (!live) return ask('/runner', { code, name: step.name })
+        if (!live) {
+          const paired = await ask('/runner', { code, name: step.name })
+          computer = await ask('/runner')
+          return paired
+        }
         if (liveRunner) await runnerLose(liveRunner.id)
         const up = await runnerUp({ target: { site, token: account.session, run: null, live: true }, code, computerName: step.name, standIn: agent === 'real' ? 'real' : null, alongside: true, cookieFile })
         liveRunner = up
