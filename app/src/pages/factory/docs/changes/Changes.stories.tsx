@@ -18,6 +18,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 const PATH = '/requirement/REQ-8'
+const inToast = () => within(document.querySelector<HTMLElement>('.toasts')!)
 const now = atClock(STORY_NOW)
 
 const requirement = () => getState().requirements!.find(one => one.key === 'REQ-8')!
@@ -57,7 +58,7 @@ export const AcceptOne: Story = {
     await expect(active()).toBe('chg-2')
     await expect(accept).toHaveFocus()
     await expect(paragraph('o1')).not.toEqual(before)
-    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await userEvent.click(await inToast().findByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(screen.getByText('Text put back')).toBeVisible())
     await waitFor(() => expect(paragraph('o1')).toEqual(before))
   },
@@ -71,7 +72,7 @@ export const UndoTooLate: Story = {
     await userEvent.click(bar.getByRole('button', { name: 'Accept' }))
     await at('1 / 6')
     edited('o3', 'Written by hand.')
-    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await userEvent.click(await inToast().findByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(screen.getByText('The text changed since, so it’s kept')).toBeVisible())
     await expect(paragraph('o3')).toHaveProperty('text', 'Written by hand.')
   },
@@ -100,7 +101,7 @@ export const AcceptAll: Story = {
     await waitFor(() => expect(screen.getByText('7 changes accepted in REQ-8')).toBeVisible())
     await expect(requirement().criteria).toHaveLength(3)
     await waitFor(() => expect(canvasElement.querySelector('.doc-review')).toBeNull())
-    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await userEvent.click(inToast().getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(requirement()).toMatchObject({ body, criteria }))
   },
 }

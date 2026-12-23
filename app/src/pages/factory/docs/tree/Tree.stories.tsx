@@ -27,7 +27,7 @@ export const AddInside: Story = {
   play: async ({ canvasElement }) => {
     const tree = await treeIn(canvasElement)
     await userEvent.hover(await tree.findByRole('treeitem', { name: 'Payments' }))
-    await userEvent.dblClick(tree.getByRole('button', { name: 'Add inside Payments', hidden: true }))
+    await userEvent.dblClick(canvasElement.querySelector<HTMLElement>('[aria-label="Add inside Payments"]')!)
     const row = await tree.findByRole('treeitem', { name: 'Untitled requirement' })
     await waitFor(() => expect(row).toHaveAttribute('aria-selected', 'true'))
     await expect(row).toHaveAttribute('aria-level', '3')

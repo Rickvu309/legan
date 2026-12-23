@@ -68,7 +68,7 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary, note
   const project = useStore(s => s.projects.find(p => p.id === record.project))
   const row = useRef<HTMLDivElement>(null)
   const column = useRef<HTMLDivElement>(null)
-  const { room, beside, both } = useRoom(row)
+  const { room, beside } = useRoom(row)
   const [bar, setBar] = useState<Bar>(null)
   const [pane, setPane] = useState<PaneId | null>(null)
   const content = useMemo(() => ({ title: record.title, body: record.body, criteria: record.criteria ?? NONE }), [record.title, record.body, record.criteria])
@@ -107,7 +107,7 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary, note
   const drawer = useDrawer()
   const parents = holdersOf(records, id)
   const above = parents.slice(0, -1), parent = parents.at(-1)
-  const showsDetails = beside && (!pane || both)
+  const showsDetails = beside && !pane
   const details = <PropertyList className="iss-props">{properties}{more}</PropertyList>
   const head = <>
     {!beside && (

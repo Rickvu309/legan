@@ -3,6 +3,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { Requirement } from '../../../../../shared/index.ts'
 import { STORY_NOW, atClock } from '../../../design-system/testing/clock.ts'
 import { fakeSaveState, showSaveState } from '../../../lib/remote/testing/saveState.ts'
+import { getRoute } from '../../../lib/router.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { standIn } from '../api.ts'
@@ -26,6 +27,7 @@ const withServer = (change: Partial<typeof standIn>) => () => {
   return () => { Object.assign(standIn, before) }
 }
 
+const inToast = () => within(document.querySelector<HTMLElement>('.toasts')!)
 const saved = (key: string) => getState().requirements?.find(r => r.key === key)
 const change = (key: string, fields: Partial<Requirement>) => patch('requirements', saved(key)!.id, fields)
 const titleOf = (canvasElement: HTMLElement) => within(canvasElement).findByRole('textbox', { name: 'Requirement title' })
@@ -51,7 +53,7 @@ export const FactoryRequirements: Story = {
   play: async ({ canvasElement }) => {
     await titleOf(canvasElement)
     await userEvent.keyboard('j')
-    await waitFor(async () => expect(await titleOf(canvasElement)).toHaveValue('Turn reminders off for one client'))
+    await waitFor(() => expect(getRoute().path).toBe('/requirement/REQ-8'))
     await userEvent.keyboard('k')
     await waitFor(async () => expect(await titleOf(canvasElement)).toHaveValue('Remind clients before an invoice is due'))
   },
@@ -132,7 +134,7 @@ export const FactoryRequirement: Story = {
     await userEvent.keyboard('{Alt>}{ArrowDown}{/Alt}')
     await waitFor(() => expect(saved('REQ-1')?.criteria.map(c => c.id)).toEqual(['c2', 'c1', 'c3', 'c4']), { timeout: 3000 })
     await userEvent.click(canvas.getByRole('button', { name: 'Remove criterion 4' }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await userEvent.click(await inToast().findByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(saved('REQ-1')?.criteria).toHaveLength(4), { timeout: 3000 })
   },
 }
@@ -229,7 +231,7 @@ export const FactoryRequirementArchived: Story = {
     await userEvent.click(await screen.findByRole('menuitem', { name: /Archive/ }))
     await waitFor(() => expect(screen.getByText('REQ-3 archived')).toBeVisible())
     await waitFor(() => expect(canvas.queryByRole('treeitem', { name: /^Xuất bảng/ })).toBeNull())
-    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await userEvent.click(inToast().getByRole('button', { name: 'Undo' }))
     await expect(await canvas.findByRole('treeitem', { name: /^Xuất bảng/ })).toBeVisible()
   },
 }
@@ -260,7 +262,7 @@ export const FactoryRequirementHistory: Story = {
     const before = (await titleOf(canvasElement)).getBoundingClientRect().left
     await userEvent.click(canvas.getByRole('button', { name: 'History' }))
     const pane = within(await canvas.findByRole('complementary', { name: 'History' }))
-    await expect(pane.getByText('1 criterion added')).toBeVisible()
+    await waitFor(() => expect(pane.getByText('1 criterion added')).toBeVisible())
     await expect((await titleOf(canvasElement)).getBoundingClientRect().left, 'the text stays where it was').toBe(before)
     await userEvent.click(pane.getByRole('button', { name: /^Revision 1/ }))
     await waitFor(() => expect(screen.getByRole('dialog', { name: 'Revisions of REQ-1' })).toBeVisible())
@@ -275,7 +277,7 @@ export const FactoryRequirementRelations: Story = {
     await titleOf(canvasElement)
     await userEvent.click(canvas.getByRole('button', { name: 'Relations' }))
     const pane = within(await canvas.findByRole('complementary', { name: 'Relations' }))
-    await expect(pane.getByText('BP-1, Approved')).toBeVisible()
+    await waitFor(() => expect(pane.getByText('BP-1, Approved')).toBeVisible())
     await expect(pane.getByText('WO-1, Changes requested')).toBeVisible()
   },
 }

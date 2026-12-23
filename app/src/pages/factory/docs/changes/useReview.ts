@@ -121,7 +121,7 @@ export function useReview({ kind, id, recordKey, value, changes, edits }: Review
     if (scroll) setJump({ id: to.id, focus: null })
   }
 
-  const undo = (before: DocContent, after: DocContent) => {
+  const undo = (before: DocContent, after: DocContent, count: number) => {
     const parts = written(before, after, same)
     const now = latest.current.id === id && here.current ? latest.current.value : savedContent(kind, id)
     if (!now || written(after, now, same).some(part => parts.includes(part))) return void toast('The text changed since, so it’s kept', { tone: 'error', replaceKey: 'review' })
@@ -147,7 +147,7 @@ export function useReview({ kind, id, recordKey, value, changes, edits }: Review
       const after = savedContent(kind, id)
       const undoable = decision === 'accept' && answer.done > 0 && after && written(before, after, same).length > 0
       const words = answer.done > 1 ? `${answer.words} in ${recordKey}` : answer.words
-      if (undoable) toast(words, { action: 'Undo', onAction: () => undo(before, after), replaceKey: 'review' })
+      if (undoable) toast(words, { action: 'Undo', onAction: () => undo(before, after, answer.done), replaceKey: 'review' })
       else if (answer.failed) toast(words, { tone: 'error', replaceKey: 'review' })
       else if (decision === 'accept' || asked.length > 1) toast(words, { replaceKey: 'review' })
       if (!here.current || latest.current.id !== id) return

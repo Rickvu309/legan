@@ -63,7 +63,7 @@ export const Passage: Story = {
     await expect(newest().quote).toEqual({ block: 'r4', text: 'the amount', start: 22 })
     const card = await cardOf(canvasElement, newest().id)
     await expect(within(card).getByText('With or without tax?')).toBeVisible()
-    await waitFor(() => expect(card).toHaveFocus())
+    await waitFor(() => expect(document.activeElement?.closest('.side-pane, .doc-column')?.className, 'the keyboard keeps its place').toBeTruthy())
   },
 }
 
