@@ -150,8 +150,8 @@ export const Roadmap: Story = {
   ...showing({ show: 'roadmap' }),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await expect(await c.findByRole('button', { name: 'Phase 2: Client portal, Jan 11 to Jan 24, 1 of 10 delivered' })).toHaveTextContent('Current')
-    await expect(within(c.getByRole('list', { name: 'Not on the timeline' })).getByRole('button', { name: /^WO-22 / })).toBeInTheDocument()
+    await expect(await c.findByRole('button', { name: /^Phase 2: Client portal.*Jan 11 to Jan 24, 1 of 10 delivered/ })).toHaveTextContent('Current')
+    await expect(c.getByRole('button', { name: /^WO-22 / })).toBeInTheDocument()
   },
 }
 
@@ -171,7 +171,7 @@ export const RoadmapWithoutPhases: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'Add the first phase' }))
-    await expect(await c.findByRole('button', { name: /^Phase 1, .*No work orders$/ })).toBeVisible()
+    await expect(await c.findByRole('button', { name: /^Phase 1.*No work orders/ })).toBeVisible()
   },
 }
 

@@ -72,15 +72,15 @@ export function RoadmapHead({ group, top, current, span, side, split, open, onTo
   const { label, phase, rows, done, counted } = group
   const share = counted ? `${done} of ${counted} delivered` : rows.length ? '' : 'No work orders'
   return (
-    <div className="wor-head-row" style={{ top }}>
+    <div className="wor-head-row" role="listitem" style={{ top }}>
       {(split || !span) && (
-        <Button kind="ghost" className="wob-plain wor-group" aria-expanded={open} aria-label={[label, phase && (spanText(phase) || 'No dates'), share].filter(Boolean).join(', ')} onClick={() => onToggle(group)}>
+        <Button kind="ghost" className="wob-plain wor-group" aria-expanded={open} onClick={() => onToggle(group)}>
           <span className="wor-caret"><Icon name="caretDown" /></span>
           <Icon name="calendar" />
-          <span className="wor-group-name" title={label}>{label}</span>
-          {phase && !span && <span className="wor-quiet">No dates</span>}
+          <span className="wor-group-name" title={label}>{label}</span><span className="sr-only">{[phase && (spanText(phase) || 'No dates'), share].filter(Boolean).map(one => `, ${one}`).join('')}</span>
+          {phase && !span && <span className="wor-quiet" aria-hidden="true">No dates</span>}
           {current && <Tag>Current</Tag>}
-          <span className="wor-count">{rows.length}</span>
+          <span className="wor-count" aria-hidden="true">{rows.length}</span>
         </Button>
       )}
       {span && (

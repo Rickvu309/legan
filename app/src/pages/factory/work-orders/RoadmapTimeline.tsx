@@ -145,7 +145,7 @@ export function RoadmapTimeline({ project, facts, view, set, openId, onOpen, onA
           const span = spans.get(group.id) ?? null
           const side = SIDES[seen.sides[dated.indexOf(group)] ?? 'i'] ?? null
           if (item.kind === 'head') return <RoadmapHead key={`head-${group.id}`} group={group} top={top} current={isCurrent(group)} span={span} side={side} split={split} open={!closed.includes(group.id)} onToggle={onToggle} onFind={onFind} />
-          if (item.kind === 'add') return (split || !span) && <div key={`add-${group.id}`} className="wor-add-row" style={{ top }}><Button kind="ghost" icon="plus" className="wob-plain wor-add" aria-label={`Add work order to ${group.label}`} onClick={() => onAdd(group)}>Add work order</Button></div>
+          if (item.kind === 'add') return (split || !span) && <div key={`add-${group.id}`} className="wor-add-row" role="listitem" style={{ top }}><Button kind="ghost" icon="plus" className="wob-plain wor-add" aria-label={`Add work order to ${group.label}`} onClick={() => onAdd(group)}>Add work order</Button></div>
           const { row } = item
           return <RoadmapRow key={row.id} row={row} group={group} top={top} at={item.at} of={group.rows.length} span={span} side={side} split={split} late={isLate(row, group.phase, facts.today)} open={openId === row.id} held={held?.id === row.id} menu={menu} onOpen={onOpen} onFind={onFind} />
         })}

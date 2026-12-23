@@ -92,4 +92,4 @@
 @media (prefers-reduced-motion: reduce) { .wob-lane > .board-col, .wob-bar { transition: none; } }
 .wob-blocker { display: flex; gap: var(--space-1-5); min-width: 0; }
 .wob-blocker-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.wob-blocker-key { flex: none; font-weight: var(--weight-regular); opacity: .8; }
+.wob-blocker-key { flex: none; font-weight: var(--weight-regular); }

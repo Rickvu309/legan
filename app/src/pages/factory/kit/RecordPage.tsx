@@ -122,13 +122,13 @@ export function RecordPage({ kind, record, edits, primary, note, callout, proper
   )
 }
 
-export function Title({ label, value, onChange, className = '' }: { label: string; value: string; onChange: (title: string) => void; className?: string }) {
+export function Title({ label, value, onChange, className = 'iss-title' }: { label: string; value: string; onChange: (title: string) => void; className?: string }) {
   const [text, setText] = useState(value)
   const before = useRef<string | null>(null)
   const undone = useRef(false)
   useEffect(() => { if (before.current === null) setText(value) }, [value])
   return (
-    <Textarea bare autoSize rows={1} className={'iss-title type-title ' + className} aria-label={label} placeholder={label} value={text}
+    <Textarea bare autoSize rows={1} className={'type-title ' + className} aria-label={label} placeholder={label} value={text}
       onFocus={() => { before.current = value }}
       onChange={e => {
         const next = e.target.value.replace(/\n/g, ' ')
