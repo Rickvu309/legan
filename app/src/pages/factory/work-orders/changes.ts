@@ -24,7 +24,11 @@ export const editOrder = (id: string, fields: Editable): void => editRecord('wor
 const MOVED = 'orders-move'
 const LONGEST = 18
 
-const shortly = (name: string): string => name.length <= LONGEST ? name : `${name.slice(0, LONGEST).replace(/[\s:,.–-]+\S*$/, '')}…`
+const shortly = (name: string): string => {
+  const [first = '', rest] = name.split(': ')
+  const short = rest && name.length > LONGEST ? first : name
+  return short.length <= LONGEST ? short : `${short.slice(0, LONGEST).replace(/[\s:,.–-]+\S*$/, '')}…`
+}
 
 const movedTo = ({ key }: Pick<OrderRow, 'key'>, label: string): string => `${key} moved to ${shortly(label)}`
 
