@@ -325,12 +325,11 @@ function StoredTree({ id, label, sections, selected = null, onOpen, onAdd, menu,
       if (node.item && onMove) run(() => move(node.id, STEPS[key]!))
       return
     }
-    if (event.altKey || (onButton && (key === 'Enter' || key === ' '))) return
+    if (event.metaKey || event.ctrlKey || event.altKey || (onButton && (key === 'Enter' || key === ' '))) return
     if (onButton && key === 'Escape') return run(() => el.focus())
     if (key === 'Enter' || (key === ' ' && Date.now() - typed.current.time > TYPING)) {
-      return run(() => el.querySelector('.tree-link')!.dispatchEvent(new globalThis.MouseEvent('click', { bubbles: true, cancelable: true, view: window, metaKey: event.metaKey, ctrlKey: event.ctrlKey, shiftKey: event.shiftKey })))
+      return run(() => el.querySelector('.tree-link')!.dispatchEvent(new globalThis.MouseEvent('click', { bubbles: true, cancelable: true, view: window, shiftKey: event.shiftKey })))
     }
-    if (event.metaKey || event.ctrlKey) return
     if (key === 'F2') return node.item && onRename ? run(() => setRenaming(node.id)) : undefined
     if (key === 'ArrowDown') return run(() => focusRow(nodes[at + 1]?.rowKey))
     if (key === 'ArrowUp') return run(() => focusRow(nodes[at - 1]?.rowKey))

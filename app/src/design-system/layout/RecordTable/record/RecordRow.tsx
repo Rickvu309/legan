@@ -93,7 +93,7 @@ function RecordRowInner<T extends object>({ item, top, columns, handlers, intera
       onFocus={() => handlers.current.activate(key)}
       onClick={event => { if (isSurfaceClick(event)) handlers.current.open?.(row, event as MouseEvent<HTMLTableRowElement>) }}
       onKeyDown={event => {
-        if (event.target === event.currentTarget && event.key === 'Enter') handlers.current.open?.(row, event as KeyboardEvent<HTMLTableRowElement>)
+        if (event.target === event.currentTarget && event.key === 'Enter' && !event.metaKey && !event.ctrlKey) handlers.current.open?.(row, event as KeyboardEvent<HTMLTableRowElement>)
       }}>
       {cells}
     </ContextMenu>
