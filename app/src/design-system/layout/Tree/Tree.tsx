@@ -109,7 +109,8 @@ const TreeRow = memo(function TreeRow({
   const name = [label, tally, item?.unread && 'unread', !item?.unread && unreadInside && 'unread inside'].filter(Boolean).join(', ')
   const reach = tabbable ? 0 : -1
   const hasActions = !!addLabel || (!!item && hasMenu)
-  const classes = ['tree-row', !item && 'tree-section', (selected || holds) && 'is-current', lifted && 'is-lifted', menuOpen && 'is-open', renaming && 'is-renaming'].filter(Boolean).join(' ')
+  const classes = ['tree-row', !item && 'tree-section', (selected || holds) && 'is-current', lifted && 'is-lifted', menuOpen && 'is-open', renaming && 'is-renaming',
+    !renaming && hasActions && 'has-actions', !renaming && !!item && hasMenu && 'has-menu', !renaming && (counts.length > 0 || unread) && 'has-trail'].filter(Boolean).join(' ')
   const about = counts.some(({ label }) => label) ? tally : ''
   const tip = cut && about ? <span className="tree-tip"><span>{label}</span><span>{about}</span></span> : cut ? label : about
   const inside = item ? <>
@@ -248,6 +249,12 @@ function StoredTree({ id, label, sections, selected = null, onOpen, onAdd, menu,
     drop: (next, from) => apply(next, { ...from, at: performance.now() }),
   }
   const { drag, ghost, line, press } = useTreeDrag(root, source)
+  const dragging = !!drag
+  useLayoutEffect(() => {
+    if (!dragging) return
+    document.documentElement.dataset['treeDrag'] = 'move'
+    return () => { delete document.documentElement.dataset['treeDrag'] }
+  }, [dragging])
 
   const live = useRef({ onRename, setRenaming, say, index })
   live.current = { onRename, setRenaming, say, index }
