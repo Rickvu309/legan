@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { extname, join, normalize } from 'node:path'
+import siteWorker from '../../../site/worker/index.js'
 import { serveWorker } from '../../local-site.mjs'
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.txt': 'text/plain', '.png': 'image/png', '.webp': 'image/webp', '.json': 'application/json', '.sh': 'text/plain; charset=utf-8', '.ps1': 'text/plain; charset=utf-8', '.xml': 'application/xml; charset=utf-8' }
@@ -20,13 +21,32 @@ export function assetsFrom(dist) {
   }
 }
 
-export async function startSite({ port = 0, backend, assets, passThrough = null, headers, worker }) {
-  const server = await serveWorker({ ASSETS: assets, BACKEND_ORIGIN: backend, EDGE_SECRET: '' }, { port, passThrough, headers, ...(worker ? { worker } : {}) })
+export async function startSite({ port = 0, backend, assets, passThrough = null, headers, worker = siteWorker, twoAddresses = false, edgeSecret = '' }) {
+  const env = { ASSETS: assets, BACKEND_ORIGIN: backend, EDGE_SECRET: edgeSecret }
+  let release = null
+  let held = null
+  const holding = { fetch: async (request, at) => {
+    if (held && new URL(request.url).pathname.startsWith('/kept')) await held
+    return worker.fetch(request, at)
+  } }
+  const server = await serveWorker(env, { port, passThrough, headers, worker: twoAddresses ? holding : worker })
   const close = () => new Promise(resolve => {
     server.close(resolve)
     server.closeAllConnections()
   })
-  return { origin: `http://localhost:${server.address().port}`, port: server.address().port, close }
+  const at = host => `http://${host}:${server.address().port}`
+  const one = { origin: at('localhost'), computers: at('localhost'), port: server.address().port, close }
+  if (!twoAddresses) return one
+  Object.assign(env, { TASK_ORIGIN: at('task.legan.localhost') })
+  const holdKept = on => {
+    release?.()
+    held = on ? new Promise(resolve => (release = resolve)) : null
+  }
+  const move = on => {
+    if (on || env.TASK_MOVE) env.TASK_MOVE = on ? 'on' : 'back'
+    return env.TASK_MOVE ?? 'never'
+  }
+  return { ...one, origin: at('legan.localhost'), task: env.TASK_ORIGIN, move, holdKept }
 }
 
 export function buildFailure(output) {

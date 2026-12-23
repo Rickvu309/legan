@@ -16,6 +16,8 @@ export interface BoardProps {
 export interface BoardColumnProps {
   title: string
   count?: number | null
+  meta?: ReactNode
+  badge?: ReactNode
   glyph?: ReactNode
   onMore?: (event: MouseEvent<HTMLButtonElement>) => void
   menuOpen?: boolean
@@ -34,6 +36,7 @@ export interface BoardCardProps {
   status?: StatusId | (string & {})
   glyph?: ReactNode
   title: ReactNode
+  wrap?: boolean
   chips?: ReactNode
   footer?: ReactNode
   selected?: boolean
@@ -63,18 +66,20 @@ export function Board({ children, className = '', style }: BoardProps) {
   return <div className={'board ' + className} style={style}>{children}</div>
 }
 
-export function BoardColumn({ title, count, glyph, onMore, menuOpen, onAdd, addLabel = 'Add issue', empty, width, children, className = '' }: BoardColumnProps) {
+export function BoardColumn({ title, count, meta, badge, glyph, onMore, menuOpen, onAdd, addLabel = 'Add issue', empty, width, children, className = '' }: BoardColumnProps) {
   const hasCards = Array.isArray(children) ? children.some(Boolean) : !!children
   return (
     <section className={'board-col ' + className} aria-label={title} style={width ? { width } : undefined}>
       <header className="board-col-head">
         {glyph && <span className="board-col-glyph">{glyph}</span>}
         <span className="board-col-title">{title}</span>
+        {badge != null && <span className="board-col-badge">{badge}</span>}
         {count != null && <span className="board-col-count">{count}</span>}
         <span className="spacer" />
         {onMore && <Tooltip label="Column options"><button type="button" className="board-col-btn" aria-label={title + ' column options'} aria-haspopup="menu" aria-expanded={menuOpen ?? undefined} onClick={onMore}><Icon name="more" /></button></Tooltip>}
         {onAdd && <Tooltip label={addLabel}><button type="button" className="board-col-btn" aria-label={addLabel + ' to ' + title} onClick={onAdd}><Icon name="plus" /></button></Tooltip>}
       </header>
+      {meta != null && <div className="board-col-meta">{meta}</div>}
       <div className="board-col-cards">
         {hasCards ? children : empty && <div className="board-col-empty">{empty}</div>}
       </div>
@@ -82,9 +87,9 @@ export function BoardColumn({ title, count, glyph, onMore, menuOpen, onAdd, addL
   )
 }
 
-export function BoardCard({ id, parent, assignee, status, glyph, title, chips, footer, selected = false, dragging = false, onClick, className = '' }: BoardCardProps) {
+export function BoardCard({ id, parent, assignee, status, glyph, title, wrap = false, chips, footer, selected = false, dragging = false, onClick, className = '' }: BoardCardProps) {
   const interactive = !!onClick
-  const cls = ['board-card', selected && 'selected', dragging && 'dragging', interactive && 'interactive', className].filter(Boolean).join(' ')
+  const cls = ['board-card', selected && 'selected', dragging && 'dragging', interactive && 'interactive', wrap && 'wraps', className].filter(Boolean).join(' ')
   return (
     <article className={cls} data-selected={selected || undefined}
       onClick={interactive ? e => { if (isSurfaceClick(e)) onClick(e) } : undefined}>

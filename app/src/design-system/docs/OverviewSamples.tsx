@@ -6,7 +6,7 @@ import {
   PrefixInput, PriorityIcon, ProgressRing, PropertyRow, RelationChip, ResourceLink, Row,
   SegmentedControl, Select, SelectionBar, SettingsRow, Skeleton, Sparkline, Spinner, SplitButton,
   Stack, StatusIcon, Tabs, Text, Toggle, VirtualList, WorkSessionItem, LABEL_COLORS,
-  Card, Cards, PageOutline, PagerLinks, Step, Steps,
+  Card, Cards, PageOutline, PagerLinks, Step, Steps, Tag, Toolbar, ToolbarButton, ToolbarGroup,
 } from '../index.ts'
 import type { SpaceStep } from '../components/primitives/Stack/Stack.tsx'
 
@@ -30,7 +30,7 @@ function Sheet({ children, gap = 2, padding = 2.5 }: SheetProps) {
   return <Stack gap={gap} padding={padding} className="sample-sheet">{children}</Stack>
 }
 
-type WindowPart = 'Board' | 'Collection' | 'DataTable' | 'DetailView' | 'Frame' | 'Panel' | 'Rail' | 'Sidebar' | 'SplitView' | 'Timeline'
+type WindowPart = 'Board' | 'Collection' | 'DataTable' | 'DetailView' | 'Frame' | 'Panel' | 'Rail' | 'Sheet' | 'Sidebar' | 'SidePane' | 'SplitView' | 'Timeline'
 
 interface WindowProps {
   part: WindowPart
@@ -68,6 +68,16 @@ function Window({ part }: WindowProps) {
         {[30, 38, 46, 54].map((y, i) => <rect key={y} x="14" y={y} width={[52, 74, 68, 40][i]} height={i ? 3 : 5} rx="1.5" fill={i ? 'var(--field)' : 'var(--caption)'} />)}
         <rect x="100" y="26" width="38" height="52" rx="3" fill="var(--panel)" />
         {[33, 42, 51].map(y => <rect key={y} x="105" y={y} width="24" height="3" rx="1.5" fill="var(--status)" />)}
+      </>}
+      {part === 'Sheet' && <>
+        {[32, 42, 52, 62, 72].map(y => <rect key={y} x="8" y={y} width="20" height="3" rx="1.5" fill="var(--status)" />)}
+        <path d="M34 21.5H143.5V76.5a7 7 0 0 1-7 7H34Z" fill="var(--panel)" stroke="var(--field)" />
+        {[31, 41, 47, 53].map((y, i) => <rect key={y} x="42" y={y} width={[44, 58, 52, 34][i]} height={i ? 3 : 5} rx="1.5" fill={i ? 'var(--field)' : 'var(--caption)'} />)}
+      </>}
+      {part === 'SidePane' && <>
+        {[31, 41, 47, 53].map((y, i) => <rect key={y} x="10" y={y} width={[38, 70, 64, 46][i]} height={i ? 3 : 5} rx="1.5" fill={i ? 'var(--field)' : 'var(--caption)'} />)}
+        <path d="M94 21V83" stroke="var(--rule)" />
+        {[31, 43, 55].map(y => <g key={y}><rect x="101" y={y} width="30" height="3" rx="1.5" fill="var(--caption)" /><rect x="101" y={y + 5} width="18" height="2" rx="1" /></g>)}
       </>}
       {part === 'SplitView' && <>
         <rect x="5" y="25" width="56" height="54" rx="3" fill="var(--panel)" />
@@ -110,11 +120,15 @@ const samples: Partial<Record<string, ReactNode>> = {
   Stack: <Inline className="sample-flow" gap={4}><Stack gap={1}>{squares}</Stack><Inline gap={1}>{squares}</Inline></Inline>,
   StatusIcon: <Inline gap={1.5}>{states.map(status => <StatusIcon status={status} size={18} key={status} />)}</Inline>,
   Text: <Text variant="title" tone="heading">Ag</Text>,
+  Tag: <Inline gap={1.5}><Tag tone="review" icon="statusInReview">In review</Tag><Tag>Fix</Tag></Inline>,
   Toggle: <Inline gap={4}><Toggle checked={false} /><Toggle checked /></Inline>,
 
   ButtonGroup: <ButtonGroup>{['star', 'link', 'more'].map(icon => <IconButton key={icon} kind="secondary" icon={icon} />)}</ButtonGroup>,
   IconButton: <IconButton kind="secondary" size="lg" icon="compose" />,
   SplitButton: <SplitButton variant="secondary" icon="plus">Create</SplitButton>,
+  Toolbar: <Toolbar label="Formatting"><ToolbarGroup>
+    <ToolbarButton icon="bold" label="Bold" pressed /><ToolbarButton icon="italic" label="Italic" /><ToolbarButton icon="bullets" label="Bulleted list" />
+  </ToolbarGroup></Toolbar>,
   ColorField: <ColorSwatches colors={colors} value={colors[2]} />,
   Field: <Field label="Project"><Input placeholder="Name" readOnly /></Field>,
   PrefixInput: <PrefixInput icon="search" placeholder="Search" readOnly />,
@@ -155,6 +169,11 @@ const samples: Partial<Record<string, ReactNode>> = {
   </Stack>,
   Board: <Window part="Board" />,
   DataTable: <Window part="DataTable" />,
+  ListTools: <Inline gap={1.5}><Input size="sm" placeholder="Search" readOnly /><IconButton kind="secondary" icon="filter" /></Inline>,
+  RecordTable: <Window part="DataTable" />,
+  Sheet: <Window part="Sheet" />,
+  SidePane: <Window part="SidePane" />,
+  Tree: <Sheet gap={1}><Inline><Icon name="caretDown" />Invoices</Inline><Inline><span style={{ width: 'var(--space-3)' }} /><Icon name="docRow" />Reminders</Inline></Sheet>,
   DiffView: <code className="sample-diff"><span>- draft</span><span>+ ready</span></code>,
   IssueRow: <IssueRow id="ADV-17" showId={false} title="Launch" status="in-progress" priority="high" />,
   Panel: <Window part="Panel" />,
@@ -173,6 +192,7 @@ const samples: Partial<Record<string, ReactNode>> = {
     <Inline gap={3}>12 <Badge>13</Badge> 14</Inline></Sheet>,
   ConfirmDialog: <Sheet><Inline>Delete template?</Inline><Inline justify="end"><Button size="sm" kind="ghost">Cancel</Button><Button size="sm" kind="danger">Delete</Button></Inline></Sheet>,
   Dialog: <Sheet><Inline>Delete issue?</Inline><Inline justify="end"><Button size="sm">Delete</Button></Inline></Sheet>,
+  FilterPanel: <Sheet><Inline justify="between">Group by<Text tone="muted" size="xs">Phase</Text></Inline><Inline justify="between">Status<Text tone="muted" size="xs">Ready</Text></Inline></Sheet>,
   DisplayPopover: <Sheet padding={2}><Inline><Icon name="display" />Display</Inline><SegmentedControl options={modes} value="board" /></Sheet>,
   SelectionBar: <SelectionBar inline count={3} actions={[{ id: 'copy', label: <Icon name="copy" /> }]} />,
   ShortcutSheet: <Sheet><Inline justify="between">Search<Kbd>/</Kbd></Inline><Inline justify="between">Create<Kbd>C</Kbd></Inline></Sheet>,

@@ -493,3 +493,21 @@ test('intra-batch sequential mutations on the same record and intra-batch duplic
   const changes = await changesAll(ws, a)
   assert.deepEqual(changes.map(c => [c.op, c.rev, c.deleted]), [['put', 1, false], ['patch', 2, false], ['delete', 3, true], ['put', 4, false]])
 })
+
+test('a stamped field is the server’s time when the browser creates the record, stays as it is on later edits, and is refused from the browser', async () => {
+  const stamped = { owner: 'factory', stampedFields: ['at'] }
+  ws.policy('stampedNotes', stamped)
+  const a = account()
+  const before = platform.clock.now().toISOString()
+  const [made] = await ws.mutate(a, 'browser', [put('stampedNotes', 'n-1', { text: 'x', recordedAt: '2031-01-01T00:00:00.000Z' })])
+  assert.ok(made?.status === 'applied')
+  const { at, ...rest } = made.record.data as { at: string }
+  assert.deepEqual(rest, { text: 'x', recordedAt: '2031-01-01T00:00:00.000Z' })
+  assert.ok(at >= before && at <= platform.clock.now().toISOString())
+  const [edited] = await ws.mutate(a, 'browser', [put('stampedNotes', 'n-1', { text: 'y' })])
+  assert.deepEqual(edited?.status === 'applied' && edited.record.data, { text: 'y', at })
+  const own = { at: '2020-01-01T00:00:00.000Z' }
+  assert.deepEqual(statuses(await ws.mutate(a, 'browser', [put('stampedNotes', 'n-2', own), patch('stampedNotes', 'n-1', own)])), ['refused:server_owned', 'refused:server_owned'])
+  assert.deepEqual(statuses(await ws.mutate(a, 'server:factory', [by('factory', put('stampedNotes', 'n-3', own))])), ['applied'])
+  assert.deepEqual((await ws.get(a, 'stampedNotes', 'n-3'))?.data, own)
+})

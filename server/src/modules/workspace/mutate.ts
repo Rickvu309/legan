@@ -50,7 +50,7 @@ function refused(reason: RefusalReason): Outcome {
 
 const changedKeys = (current: Data | null, next: Data) => Object.keys(next).filter(key => !isDeepStrictEqual(current?.[key], next[key]))
 
-function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | undefined): { outcome: Outcome } | { data: Data | null } {
+function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | undefined, now: Date): { outcome: Outcome } | { data: Data | null } {
   const rev = row ? Number(row.rev) : 0
   const live = row !== null && !row.deleted
   const current = live ? row.data : null
@@ -79,6 +79,7 @@ function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | un
   if (browser && live && m.baseRev === undefined && changed.some(key => strict.includes(key))) {
     return { outcome: { status: 'conflict', record: record() } }
   }
+  if (browser && !live) for (const field of rules?.stampedFields ?? []) next[field] = now.toISOString()
   if (Buffer.byteLength(JSON.stringify(next)) > LIMITS.recordBytes) return { outcome: refused('too_large') }
   return { data: next }
 }
@@ -277,7 +278,7 @@ export async function applyBatch(
     const current = recordMap.get(key) ?? null
     const policy = rules.get(m.collection)
     const closed = origin === 'browser' && policy?.openWhile && !policy.openWhile(recordMap.get(SETTINGS_KEY)?.data?.['value'])
-    const decision = closed ? { outcome: refused('switched_off') } : decide(m, origin, current, policy)
+    const decision = closed ? { outcome: refused('switched_off') } : decide(m, origin, current, policy, clock.now())
     if ('outcome' in decision) {
       const outcome = decision.outcome
       if (outcome.status === 'conflict') inBatch.set(m.mutationId, { kind: 'conflict', collection: m.collection, id: m.id })

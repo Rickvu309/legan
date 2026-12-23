@@ -4,12 +4,12 @@ import { Button, toast } from '../../../design-system/index.ts'
 import { api, newRequestId, remote } from '../../../lib/remote/index.ts'
 import { useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
-import { whenText } from '../../../lib/when.ts'
 import { repositoryName } from '../kit/repository.ts'
 import type { Step } from '../work-orders/slots.ts'
 import { refusalOf } from '../work-orders/useOrderAction.ts'
 import { factoryApi } from '../api.ts'
 import { failureWords, isDeliveryStage, waitingWords } from './words.ts'
+import { whenText } from '../kit/clock.ts'
 
 export type Delivering = { attempt: WorkAttempt; delivery: WorkDelivery | null; run: AgentRun | null }
 

@@ -14,6 +14,7 @@ import { Search } from './Search.tsx'
 import { AgentPanel, openAgentPanel } from './AgentPanel.tsx'
 import { CommandMenu } from './CommandMenu.tsx'
 import { PickModelChip, modelChoice } from './work/ModelChip.tsx'
+import { PromptExtras } from './PromptExtras.tsx'
 import { BuildSends } from './SentWith.tsx'
 import { SessionBody } from './SessionView.tsx'
 
@@ -34,6 +35,7 @@ actions.makeDeckFrom = makeDeckFrom as NonNullable<typeof actions.makeDeckFrom>
 actions.askLegan = openAgentPanel
 actions.ModelChip = PickModelChip as NonNullable<typeof actions.ModelChip>
 actions.modelChoice = modelChoice as NonNullable<typeof actions.modelChoice>
+actions.PromptExtras = PromptExtras
 actions.BuildSends = BuildSends
 actions.SessionBody = SessionBody
 

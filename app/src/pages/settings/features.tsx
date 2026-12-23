@@ -14,7 +14,7 @@ type InfoRow = { key?: undefined; local?: undefined; label: string; help?: strin
 type Row = ToggleRow | SelectRow | InfoRow
 type ControlRow = ToggleRow | SelectRow
 type Section = { title?: string; statuses: true; rows?: undefined } | { title?: string; statuses?: undefined; rows: Row[] }
-type Feature = { title: string; sub: string; open?: { label: string; to: string }; sections: Section[] }
+type Feature = { title: string; sub: string; open?: { label: string; to: string; shown?: typeof factoryOn }; sections: Section[] }
 type StatusEntry = { id: string; label: string; color?: string; icon?: string; hint?: string; note?: string }
 
 const opts = (list: readonly string[]) => list.map(v => ({ value: v, label: v }))
@@ -98,10 +98,10 @@ export const FEATURES: Record<FeatureId, Feature> = {
   },
   factory: {
     title: 'Software factory', sub: 'Turn requirements into blueprints, work orders and pull requests, built on your own computers.',
-    open: { label: 'Open projects', to: '/projects' },
+    open: { label: 'Open the Factory', to: '/factory', shown: factoryOn },
     sections: [
       { rows: [
-        { key: 'enabled', label: 'Enable the software factory', help: 'Show Requirements, Blueprints and Work orders on every project.', type: 'toggle', value: factoryOn({ settings: {} }) },
+        { key: 'enabled', label: 'Enable the software factory', help: 'Every project gets a Factory tab.', type: 'toggle', value: factoryOn({ settings: {} }) },
       ] },
     ],
   },
@@ -121,7 +121,7 @@ export function FeaturePage({ id }: { id: FeatureId }) {
     return r.value
   }
   return (
-    <Page title={f.title} sub={f.sub} actions={f.open && <Button onClick={() => navigate(f.open!.to)}>{f.open.label}</Button>}>
+    <Page title={f.title} sub={f.sub} actions={f.open && (f.open.shown?.({ settings }) ?? true) && <Button onClick={() => navigate(f.open!.to)}>{f.open.label}</Button>}>
       {f.sections.map((sec, i) => sec.statuses ? <ProjectStatuses key={i} title={sec.title} /> : (
         <SettingsSection key={i} title={sec.title}>
           <SettingsCard>

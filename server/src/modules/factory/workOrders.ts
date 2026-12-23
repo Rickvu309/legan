@@ -200,6 +200,7 @@ const inputsOf = (attempt: DataOf<'workAttempts'>) => ({
   target: attempt.target,
   repository: attempt.repository,
   feedback: attempt.feedback,
+  ...(attempt.answers && { answers: attempt.answers }),
   builtOn: attempt.builtOn,
   checks: attempt.checks,
   startedAt: attempt.startedAt,
@@ -228,24 +229,67 @@ const createBody = z.object({
 const LIVE: ReadonlySet<RunState> = new Set(['queued', 'running', 'waiting_input'])
 
 const actionBody = z.object({ requestId })
+const linksBody = z.object({ requestId, parent: recordId.nullable().optional(), blockedBy: links.optional() })
 const pinsBody = z.object({ requestId, blueprint: recordId.optional(), revision: z.number().int().min(1), criteria: criteria.optional() })
+
+const approvedPins = ({ id, data: { key, approved } }: Draft<'blueprints'>, at: string): WorkPins => {
+  if (!approved) throw new HttpError(422, 'blueprint_not_approved', `Approve ${key} before you make a work order from it.`)
+  return { blueprint: { id, revision: approved.revision }, requirements: approved.requirements, at }
+}
+
+async function pinsOf({ store, platform }: Pick<Factory, 'store' | 'platform'>, tx: Tx, accountId: AccountId, project: string, id: string): Promise<WorkPins> {
+  const blueprint = await store.read(accountId, 'blueprints', id, tx)
+  if (!blueprint || blueprint.data.project !== project) throw new HttpError(422, 'blueprint_not_found', 'The blueprint is not in this project. Choose another one.')
+  if (blueprint.data.archivedAt) throw new HttpError(422, 'blueprint_archived', `${blueprint.data.key} is archived. Choose another blueprint.`)
+  return approvedPins(blueprint, platform.clock.now().toISOString())
+}
+
+export async function createWorkOrderIn(factory: Pick<Factory, 'store' | 'platform'>, tx: Tx, accountId: AccountId, { blueprint, body: text, outOfScope, criteria: listed, repository: chosen, ...planning }: Omit<z.infer<typeof createBody>, 'requestId'>): Promise<WorkOrder> {
+  await requireLinked(factory, tx, accountId, planning.project, [...(planning.parent ? [planning.parent] : []), ...(planning.blockedBy ?? [])])
+  const pins = blueprint ? await pinsOf(factory, tx, accountId, planning.project, blueprint) : null
+  const { data } = await factory.store.create(tx, accountId, 'workOrder', {
+    ...planning, body: text ?? [], outOfScope: outOfScope ?? '', criteria: listed ?? [], ready: false,
+    repository: chosen ?? null, target: null, pins, stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null,
+  })
+  return data as WorkOrder
+}
+
+type OrderLinks = { parent?: string | null | undefined; blockedBy?: readonly string[] | undefined }
+
+async function requireLinked({ store }: Pick<Factory, 'store'>, tx: Tx, accountId: AccountId, project: string, ids: readonly string[]): Promise<void> {
+  for (const id of ids) {
+    const one = await store.read(accountId, 'workOrders', id, tx)
+    if (!one || one.data.project !== project) throw new HttpError(422, 'link_not_found', 'That work order is not in this project. Choose another one.')
+  }
+}
+
+async function reaches({ store }: Pick<Factory, 'store'>, tx: Tx, accountId: AccountId, from: readonly string[], to: string, next: (one: WorkOrder) => readonly string[]): Promise<boolean> {
+  const seen = new Set<string>()
+  const waiting = [...from]
+  for (let id = waiting.pop(); id !== undefined; id = waiting.pop()) {
+    if (id === to) return true
+    if (seen.has(id)) continue
+    seen.add(id)
+    const one = await store.read(accountId, 'workOrders', id, tx)
+    if (one) waiting.push(...next(one.data as WorkOrder))
+  }
+  return false
+}
+
+export async function linkOrder(factory: Factory, tx: Tx, accountId: AccountId, id: string, { parent, blockedBy }: OrderLinks): Promise<WorkOrder> {
+  const { lock, settle } = createFacts(factory)
+  const order = await lock(tx, accountId, id)
+  const added = (blockedBy ?? []).filter(one => !order.blockedBy?.includes(one))
+  await requireLinked(factory, tx, accountId, order.project, [...(parent && parent !== order.parent ? [parent] : []), ...added])
+  if (parent && await reaches(factory, tx, accountId, [parent], id, one => one.parent ? [one.parent] : [])) throw new HttpError(422, 'parent_loop', parent === id ? `${order.key} can’t be its own parent.` : `That work order already sits under ${order.key}. Choose another parent.`)
+  if (await reaches(factory, tx, accountId, added, id, one => one.blockedBy ?? [])) throw new HttpError(422, 'blocker_loop', added.includes(id) ? `${order.key} can’t block itself.` : `That work order already waits for ${order.key}, so both would wait forever. Choose another one.`)
+  return settle(tx, accountId, order, { ...(parent !== undefined && { parent }), ...(blockedBy && { blockedBy: [...new Set(blockedBy)] }) })
+}
 
 export function createWorkOrders(factory: Factory): Lane {
   const { requireAccount, platform, store } = factory
   const { read, lock, settle } = createFacts(factory)
   const now = () => platform.clock.now().toISOString()
-
-  const approvedPins = ({ id, data: { key, approved } }: Draft<'blueprints'>): WorkPins => {
-    if (!approved) throw new HttpError(422, 'blueprint_not_approved', `Approve ${key} before you make a work order from it.`)
-    return { blueprint: { id, revision: approved.revision }, requirements: approved.requirements, at: now() }
-  }
-
-  const pinsOf = async (tx: Tx, accountId: AccountId, project: string, id: string): Promise<WorkPins> => {
-    const blueprint = await store.read(accountId, 'blueprints', id, tx)
-    if (!blueprint || blueprint.data.project !== project) throw new HttpError(422, 'blueprint_not_found', 'The blueprint is not in this project. Choose another one.')
-    if (blueprint.data.archivedAt) throw new HttpError(422, 'blueprint_archived', `${blueprint.data.key} is archived. Choose another blueprint.`)
-    return approvedPins(blueprint)
-  }
 
   const stopBuild = async (accountId: AccountId, order: WorkOrder): Promise<void> => {
     const attempt = await platform.db.tx(tx => read(tx, accountId, 'workAttempts', order.latestAttempt))
@@ -276,15 +320,16 @@ export function createWorkOrders(factory: Factory): Lane {
     routes(app) {
       app.post('/factory/work-orders', async c => {
         const accountId = await requireAccount(c)
-        const { requestId: request, blueprint, ...given } = createBody.parse(await c.req.json())
-        const workOrder = await store.once(accountId, `work-order:${request}`, async tx => {
-          const pins = blueprint ? await pinsOf(tx, accountId, given.project, blueprint) : null
-          const { data } = await store.create(tx, accountId, 'workOrder', {
-            ...given, body: given.body ?? [], outOfScope: given.outOfScope ?? '', criteria: given.criteria ?? [], ready: false,
-            repository: given.repository ?? null, target: null, pins, stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null,
-          })
-          return data
-        })
+        const { requestId: request, ...input } = createBody.parse(await c.req.json())
+        const workOrder = await store.once(accountId, `work-order:${request}`, tx => createWorkOrderIn(factory, tx, accountId, input))
+        return c.json({ workOrder })
+      })
+
+      app.post('/factory/work-orders/:id/links', async c => {
+        const accountId = await requireAccount(c)
+        const id = c.req.param('id')
+        const { requestId: request, parent, blockedBy } = linksBody.parse(await c.req.json())
+        const workOrder = await store.once(accountId, `links:${id}:${request}`, tx => linkOrder(factory, tx, accountId, id, { parent, blockedBy }))
         return c.json({ workOrder })
       })
 
@@ -298,7 +343,7 @@ export function createWorkOrders(factory: Factory): Lane {
           const source = input.blueprint ?? order.pins?.blueprint.id
           if (!source) throw new HttpError(422, 'pins_required', `${order.key} has no blueprint yet. Pick an approved one first.`)
           if (source !== order.pins?.blueprint.id && order.attempts) throw new HttpError(409, 'work_order_started', `${order.key} was already built from its blueprint. Make a new work order for another one.`)
-          const pins = await pinsOf(tx, accountId, order.project, source)
+          const pins = await pinsOf(factory, tx, accountId, order.project, source)
           if (pins.blueprint.revision !== input.revision) throw new HttpError(409, 'revision_changed', `Revision ${pins.blueprint.revision} was approved meanwhile. Read what changed, then try again.`)
           if (order.pins && source === order.pins.blueprint.id && pins.blueprint.revision === order.pins.blueprint.revision) return order
           return settle(tx, accountId, order, { pins, ...(input.criteria && { criteria: input.criteria }) })

@@ -7,6 +7,7 @@ import { PassThrough, Readable } from 'node:stream'
 import { buffer } from 'node:stream/consumers'
 import { after, describe, test } from 'node:test'
 import { deflateRawSync } from 'node:zlib'
+import { detect } from './text.ts'
 import { HttpError, newId, type FileId } from '../../platform/index.ts'
 import { testApp } from '../../platform/testing/index.ts'
 import { identity } from '../identity/index.ts'
@@ -226,6 +227,9 @@ describe('hostile files fail and stay stored', () => {
   })
 })
 
+const movie = (brand: string) => Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from(`ftyp${brand}`, 'latin1'), Buffer.alloc(16)])
+const send = (name: string, body: Buffer) => handle.put(newId('acct'), { name, body, source: 'upload' })
+
 describe('put', () => {
   test('an idempotency key returns the first file and stores nothing new', async () => {
     const account = newId('acct')
@@ -274,6 +278,14 @@ describe('put', () => {
     await assert.rejects(handle.put(newId('acct'), { name: 'tool.exe', body: binary, source: 'upload' }), (e: unknown) => e instanceof HttpError && e.code === 'file_type_unsupported' && e.status === 415)
     const kept = await handle.put(newId('acct'), { name: 'out.bin', body: binary, source: 'run' })
     assert.deepEqual([kept.kind, kept.text.status], ['other', 'unsupported'])
+  })
+
+  test('a video is taken by its bytes, whatever its name says, and a heic picture in the same container is still refused', async () => {
+    const webm = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x82, 0x84]), Buffer.from('webm', 'latin1'), Buffer.alloc(8)])
+    const kept = await Promise.all([send('a.mp4', movie('isom')), send('b.mov', movie('qt  ')), send('c.bin', webm)])
+    assert.deepEqual(kept.map(file => [file.kind, file.text.status]), [['video', 'none'], ['video', 'none'], ['video', 'none']])
+    assert.deepEqual([movie('isom'), movie('qt  '), webm].map(head => detect(head, 'x').contentType), ['video/mp4', 'video/quicktime', 'video/webm'])
+    await assert.rejects(send('photo.mp4', movie('heic')), (e: unknown) => e instanceof HttpError && e.code === 'file_type_unsupported')
   })
 
   test('a body over 50 MB is refused with file_too_large while streaming, and leaves nothing behind', async () => {

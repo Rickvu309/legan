@@ -18,7 +18,7 @@ test('help and version work outside Legan, invalid commands exit nonzero', () =>
   fails(repo, /Unexpected argument/, 'icons', 'one', 'two')
 })
 
-test('discovers all 144 public exports, CSS utilities, intents and rich show metadata', async () => {
+test('discovers every public export, CSS utilities, intents and rich show metadata', async () => {
   const cwd = join(repo, 'app/src/pages')
   const fors = ['kanban', 'modal', 'bulk', 'inspector', 'hotkey', 'loading', 'confirm delete', 'more menu', 'detail page inspector']
   const shown = ['DetailView', 'ActionMenu', 'ConfirmDialog', 'Button', 'AvatarStack', 'useHotkey', '.type-title']
@@ -44,7 +44,7 @@ test('discovers all 144 public exports, CSS utilities, intents and rich show met
 
   const indexed = new Set(allParts.flatMap(p => p.exports))
   const { inspectModule } = await import(join(repo, 'app/scripts/atomic-design.mjs'))
-  const entry = inspectModule(readFileSync(join(repo, 'app/src/design-system/index.ts'), 'utf8'))
+  const entry = inspectModule(readFileSync(join(repo, 'app/src/design-system/index.ts'), 'utf8'), 'index.ts')
   const publicExports = entry.reexports.flatMap(r => r.names)
   for (const name of publicExports) {
     assert.ok(indexed.has(name), `Missing public export ${name} from legan-ds list`)
@@ -139,7 +139,7 @@ test('provides 10 golden recipes using only real design system exports', async (
     assert.ok(names.includes(expected), `Missing recipe ${expected}`)
   }
   const { inspectModule } = await import(join(repo, 'app/scripts/atomic-design.mjs'))
-  const entry = inspectModule(readFileSync(join(repo, 'app/src/design-system/index.ts'), 'utf8'))
+  const entry = inspectModule(readFileSync(join(repo, 'app/src/design-system/index.ts'), 'utf8'), 'index.ts')
   const exported = new Set(entry.reexports.flatMap(r => r.names))
   for (const { name } of list) {
     const recipe = json(repo, 'recipe', name)

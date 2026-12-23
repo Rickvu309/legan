@@ -13,6 +13,7 @@ export type Activity = {
   computer?: string
   reason?: string
   files?: string[]
+  choices?: string[]
 }
 
 export type PlanItem = { text: string; state: string }
@@ -145,7 +146,8 @@ export function foldMore(fold: RunFold, events: readonly StoredEvent[]): void {
     } else if (event.type === 'question') {
       fold.ended = true
       close(activities, 'done')
-      push({ ...end, at, type: 'elicitation', body: str(data['text']) })
+      const choices = Array.isArray(data['choices']) ? data['choices'].map(str).filter(Boolean) : []
+      push({ ...end, at, type: 'elicitation', body: str(data['text']), ...(choices.length > 0 && { choices }) })
     } else if (event.type === 'failed') {
       fold.ended = true
       close(activities, 'failed')

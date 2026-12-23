@@ -1,8 +1,9 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash, createHmac, randomBytes, randomInt } from 'node:crypto'
 import { once } from 'node:events'
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync, createWriteStream } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, createWriteStream } from 'node:fs'
 import { createServer } from 'node:http'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { adoptSlot, stoppedBy, stopWhenIdle } from '../../../app/scripts/heavy-slot.mjs'
@@ -91,7 +92,7 @@ function postEmail(serverUrl, raw, { from, to }) {
   return fetch(`${serverUrl}/api/channels/email/inbound`, {
     method: 'POST',
     headers: {
-      'content-type': 'message/rfc822', 'x-legan-envelope-from': from, 'x-legan-envelope-to': to,
+      'x-legan-edge': SECRETS.edge, 'content-type': 'message/rfc822', 'x-legan-envelope-from': from, 'x-legan-envelope-to': to,
       'x-legan-raw-size': String(raw.byteLength), 'x-legan-timestamp': timestamp, 'x-legan-signature': `v1=${signature}`,
     },
     body: raw,
@@ -135,7 +136,7 @@ async function main() {
   }
   const dist = await buildSite()
   const source = options.ref ? { root: code, worker: (await import(pathToFileURL(join(code, 'site/worker/index.js')).href)).default } : {}
-  const { pg, telegram, site, server } = await startLegan({ ...source, work, stops, assets: assetsFrom(dist), sitePort: options.port, say })
+  const { pg, telegram, site, server } = await startLegan({ ...source, work, stops, assets: assetsFrom(dist), sitePort: options.port, twoAddresses: options.twoAddresses, say })
   const mail = mailbox(server.mailLog)
   const bench = makeBench(join(work, 'bench'))
   const computer = bench.computers.build
@@ -157,17 +158,40 @@ async function main() {
     return child
   }
 
+  const leganLinks = body => {
+    const mine = new Set([site.origin, site.task].filter(Boolean))
+    return [...new Set(String(body.text ?? '').match(/https?:\/\/[^\s<>"')]+/g) ?? [])].filter(link => mine.has(new URL(link).origin))
+  }
   const routes = {
     'GET /health': async () => ({ ok: true, runners: runners.filter(alive).map(c => c.pid) }),
     'GET /story': async () => stackStory(work),
     'GET /mail': async () => mail.all().map(m => ({ at: m.at, to: m.body.to, subject: m.body.subject, key: m.key, files: (m.body.attachments ?? []).map(a => a.filename) })),
-    'POST /mail/code': async ({ to }) => {
+    'POST /mail/code': async ({ to, after = 0 }) => {
       for (let tries = 0; tries < 60; tries++) {
-        const code = mail.to(to).map(m => /\b(\d{6})\b/.exec(m.body.text ?? '')?.[1]).filter(Boolean).at(-1)
-        if (code) return { code }
+        const code = mail.to(to).slice(after).map(m => /\b(\d{6})\b/.exec(m.body.text ?? '')?.[1]).filter(Boolean).at(-1)
+        if (code) return { code, seen: mail.to(to).length }
         await sleep(250)
       }
       return { error: `no sign-in mail reached ${to}` }
+    },
+    'POST /mail/link': async ({ to, words, after = 0 }) => {
+      const hit = mail.to(to).slice(after).filter(m => String(m.body.subject).includes(words)).at(-1)
+      return hit ? { subject: hit.body.subject, links: leganLinks(hit.body), seen: mail.to(to).length } : { waiting: true }
+    },
+    'POST /mail/later': async ({ to }) => {
+      const { Client } = createRequire(join(repo, 'server/package.json'))('pg')
+      const db = new Client({ connectionString: pg.url })
+      await db.connect()
+      try {
+        const { rowCount } = await db.query("update identity_sign_ins set created_at = created_at - interval '1 hour' where email = $1", [to])
+        return { moved: rowCount }
+      } finally {
+        await db.end()
+      }
+    },
+    'POST /move': async ({ on }) => {
+      if (!site.move) return { error: 'this stack has one address; start it with node ci/verify.mjs stack up --two-addresses' }
+      return { move: site.move(on) }
     },
     'POST /runner': async ({ code, name }) => {
       for (const tool of ['claude', 'gh']) setMode(computer.home, tool, 'ready')
@@ -175,11 +199,27 @@ async function main() {
         child.kill('SIGTERM')
         if (alive(child)) await once(child, 'exit')
       }
-      const paired = runnerCli(['pair', code, '--server', site.origin, '--name', name || 'Verify computer'], 'runner-pair.log')
+      const paired = runnerCli(['pair', code, '--server', site.computers, '--name', name || 'Verify computer'], 'runner-pair.log')
       const [exit] = await once(paired, 'exit')
       if (exit !== 0) return { error: `runner pair exited ${exit}; see runner-pair.log in the scratch folder` }
       const started = runnerCli(['start'], 'runner.log')
       return { paired: true, pid: started.pid }
+    },
+    'POST /kept': async ({ held }) => {
+      site.holdKept(held)
+      return { held }
+    },
+    'GET /runner': async () => {
+      const file = join(work, 'runner-home', 'runner.json')
+      if (!existsSync(file)) return { error: 'no computer was paired yet; connect-computer first' }
+      const { server: address, machineId } = JSON.parse(readFileSync(file, 'utf8'))
+      return { server: address, machineId, pids: runners.filter(alive).map(child => child.pid) }
+    },
+    'POST /agent/finish': async () => {
+      const waiting = agentCalls(calls).filter(call => call.marker === 'until-told' && !agentCalls(calls).some(other => other.ended && other.pid === call.pid))
+      if (!waiting.length) return { error: 'no agent waits to be told; start a run with {stand-in:until-told} first' }
+      writeFileSync(join(work, 'agent-finish'), '')
+      return { told: waiting.length }
     },
     'POST /server/restart': async ({ downMs = 3000 }) => {
       let t = Date.now()
@@ -229,7 +269,7 @@ async function main() {
           second.kill('SIGKILL')
           await once(second, 'exit')
         }
-        const paired = await run(['pair', code, '--server', site.origin, '--name', name])
+        const paired = await run(['pair', code, '--server', site.computers, '--name', name])
         if (paired.error) return paired
         second = runnerCli(['start'], 'second.log', options)
         return { paired: true }
@@ -265,6 +305,10 @@ async function main() {
     },
     'POST /remote': async ({ action, branch }) => ({ action, head: changeRemote(bench.dir, action, branch) }),
     'GET /telegram': async () => ({ bot: SECRETS.botName, user: bot.user, sent: telegram.calls.filter(c => c.method.startsWith('send')).map(c => ({ at: new Date(c.at).toISOString(), method: c.method, chat: c.body.chat_id, text: String(c.body.text ?? c.body.caption ?? c.body.filename ?? '').slice(0, 200) })) }),
+    'POST /telegram/link': async ({ words, after = 0 }) => {
+      const hit = telegram.calls.slice(after).filter(call => call.method === 'sendMessage' && leganLinks(call.body).length && String(call.body.text).includes(words)).at(-1)
+      return hit ? { subject: String(hit.body.text).slice(0, 60), links: leganLinks(hit.body), seen: telegram.calls.length } : { waiting: true }
+    },
     'POST /telegram/token': async () => {
       bot = newBot()
       return { token: bot.token }
@@ -273,7 +317,7 @@ async function main() {
       const hook = telegram.webhooks.get(bot.token)
       if (!hook) return { error: 'no bot is connected yet; connect it in Settings first' }
       const update = { update_id: ++updateId, message: { message_id: updateId, date: Math.floor(Date.now() / 1000), from: { id: bot.user, is_bot: false, first_name: 'Verify', username: 'verify_owner' }, chat: { id: bot.user, type: 'private' }, text } }
-      const res = await fetch(`${server.url}${new URL(hook.url).pathname}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': hook.secret }, body: JSON.stringify(update) })
+      const res = await fetch(`${server.url}${new URL(hook.url).pathname}`, { method: 'POST', headers: { 'x-legan-edge': SECRETS.edge, 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': hook.secret }, body: JSON.stringify(update) })
       return { status: res.status, body: await res.json().catch(() => null) }
     },
     'POST /email/reply': async ({ from, text }) => {
@@ -304,7 +348,7 @@ async function main() {
 
   writeState({
     run, repo, commit: options.ref ? options.ref.slice(0, 7) : head(), ...(options.ref ? { ref: options.ref, source: code } : {}), pid: process.pid, ready: true, startedAt: new Date().toISOString(),
-    site: site.origin, server: server.url, database: pg.url, control: `http://127.0.0.1:${control.address().port}`,
+    site: site.origin, ...(site.task ? { task: site.task } : {}), server: server.url, database: pg.url, control: `http://127.0.0.1:${control.address().port}`,
     agent: options.claude ? 'claude' : 'stand-in', ...(options.claude ? { model: options.model ?? 'haiku' } : {}), evidence: evidenceDir(run), scratch: work,
   })
   say(`ready at ${site.origin}`)

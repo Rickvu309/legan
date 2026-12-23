@@ -104,8 +104,9 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
 
   if (!open) return null
 
-  const push = (it: CommandItem) => { setStack(s => [...s, it]); setQ('') }
-  const pop = () => { setStack(s => s.slice(0, -1)); setQ('') }
+  const search = (query: string) => { setQ(query); onQueryChange?.(query) }
+  const push = (it: CommandItem) => { setStack(s => [...s, it]); search('') }
+  const pop = () => { setStack(s => s.slice(0, -1)); search('') }
   const run = (it: CommandItem | undefined) => {
     if (!it) return
     if (it.children?.length) return push(it)
@@ -146,7 +147,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
           {chips.map((c, i) => <span key={i} className="cmdm-chip">{c}</span>)}
         </div>
       )}
-      <Input bare ref={input} className="cmdm-input" value={q} onChange={e => { setQ(e.target.value); onQueryChange?.(e.target.value) }}
+      <Input bare ref={input} className="cmdm-input" value={q} onChange={e => search(e.target.value)}
         placeholder={page?.placeholder ?? placeholder} aria-label={page?.placeholder ?? placeholder}
         role="combobox" aria-expanded="true" aria-controls={`${id}-list`} aria-autocomplete="list"
         aria-activedescendant={flat.length || last ? optionId(active) : undefined} autoComplete="off" spellCheck={false} />

@@ -1,5 +1,5 @@
 import type { Computer, MachineRepository } from '../../../../../shared/index.ts'
-import { useStore } from '../../../lib/store.ts'
+import { useFleet } from '../kit/fleet.ts'
 import { repositoryName } from '../kit/repository.ts'
 
 type WithRepositories = Pick<Computer, 'name'> & { repos?: MachineRepository[] | null }
@@ -17,9 +17,7 @@ export function repositoriesOn(computers: readonly WithRepositories[]): Reposito
   return [...found.values()].toSorted((a, b) => a.name.localeCompare(b.name))
 }
 
-const NONE: never[] = []
-
 export function useRepositories(chosen: string | null): RepositoryChoice[] {
-  const listed = repositoriesOn(useStore(s => s.computers) ?? NONE)
+  const listed = repositoriesOn(useFleet().computers)
   return !chosen || listed.some(one => one.key === chosen) ? listed : [...listed, { key: chosen, name: repositoryName(chosen), computers: [] }]
 }
