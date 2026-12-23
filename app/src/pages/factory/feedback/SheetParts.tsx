@@ -1,15 +1,17 @@
 import type { ReactNode } from 'react'
-import type { Feedback, FeedbackTheme, WorkOrder } from '../../../../../shared/index.ts'
+import type { Feedback, FeedbackTheme } from '../../../../../shared/index.ts'
 import { ActionMenu, Button, Callout, IconButton, LabelChip, Menu, PropertyRow, usePopover } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { recordPath } from '../kit/kinds.ts'
-import { StageMark, stageOf } from '../kit/marks.tsx'
 import { RefRow, Section } from '../kit/RecordPage.tsx'
 import { copyRecordLink, useCopyKeys } from '../kit/recordMenu.ts'
 import { editRecord, useRecords } from '../kit/useEdits.ts'
 import { openMakeWork } from './MakeWork.tsx'
 import type { MenuItem } from './menus.tsx'
+import type { Chain } from './progress.ts'
+import { ChainRows, OrderRow } from './ThemeNext.tsx'
+import { useProgress } from './useProgress.ts'
 
 export type Around = { previous: string | null; next: string | null }
 
@@ -70,25 +72,28 @@ function useWork({ from: { kind, record }, quotes }: WorkProps) {
   const make = (what: 'requirement' | 'workOrder') => () => openMakeWork({ project: record.project, from: { kind, id: record.id, key: record.key }, title: record.title, make: what, quotes })
   const shownRequirements = requirements.filter(one => linked.requirements.includes(one.id))
   const shownOrders = orders.filter(one => linked.workOrders.includes(one.id))
-  const count = shownRequirements.length + shownOrders.length
+  const { chain } = useProgress(record.project)(record)
+  const followed: Chain = { requirements: [], blueprints: chain.blueprints, orders: chain.orders.filter(one => !linked.workOrders.includes(one.id)) }
+  const count = shownRequirements.length + shownOrders.length + followed.blueprints.length + followed.orders.length
   const items: MenuItem[] = [
-        { id: 'order', label: 'New work order…', icon: 'facWorkOrders', onSelect: make('workOrder') },
         { id: 'requirement', label: 'New requirement…', icon: 'facRequirements', onSelect: make('requirement') },
+        { id: 'order', label: 'New work order…', icon: 'facWorkOrders', onSelect: make('workOrder') },
         { separator: true },
         { id: 'link-order', label: 'Link a work order', icon: 'link', disabled: !orders.length, submenu: pick('workOrders', orders), submenuSearch: true, submenuWidth: 340 },
         { id: 'link-requirement', label: 'Link a requirement', icon: 'link', disabled: !requirements.length, submenu: pick('requirements', requirements), submenuSearch: true, submenuWidth: 340 },
   ]
-  return { items, count, requirements: shownRequirements, orders: shownOrders, link }
+  return { items, count, requirements: shownRequirements, orders: shownOrders, followed, link }
 }
 
 export function ConnectedWork(props: WorkProps) {
-  const { items, count, requirements, orders, link } = useWork(props)
+  const { items, count, requirements, orders, followed, link } = useWork(props)
   if (!count) return null
   return (
     <Section title="Work" count={count} action={<ActionMenu icon="plus" label="Add work" width={240} items={items} />}>
       <div className="fac-refs">
         {requirements.map(one => <Linked key={one.id} name={one.key} onUnlink={() => link('requirements', one.id)}><RefRow kind="requirement" record={one} end="Requirement" /></Linked>)}
         {orders.map(one => <Linked key={one.id} name={one.key} onUnlink={() => link('workOrders', one.id)}><OrderRow order={one} /></Linked>)}
+        <ChainRows chain={followed} />
       </div>
     </Section>
   )
@@ -106,21 +111,10 @@ export function AddWork(props: WorkProps) {
   )
 }
 
-function OrderRow({ order }: { order: WorkOrder }) {
-  const latest = useStore(s => s.workAttempts)?.find(attempt => attempt.id === order.latestAttempt)?.state
-  return <RefRow kind="workOrder" record={order} mark={<StageMark stage={order.stage} latestAttempt={latest} />} end={stageOf(order.stage, latest).words} />
-}
-
 export function ThemeWork({ theme }: { theme: FeedbackTheme }) {
-  const requirements = useRecords('requirements', theme.project).filter(one => theme.requirements.includes(one.id))
-  const orders = useRecords('workOrders', theme.project).filter(one => theme.workOrders.includes(one.id))
-  if (!requirements.length && !orders.length) return null
-  return (
-    <div className="fb-through">
-      {requirements.map(one => <RefRow key={one.id} kind="requirement" record={one} end="Requirement" />)}
-      {orders.map(one => <OrderRow key={one.id} order={one} />)}
-    </div>
-  )
+  const { chain } = useProgress(theme.project)(theme)
+  if (!chain.requirements.length && !chain.orders.length) return null
+  return <div className="fb-through"><ChainRows chain={chain} /></div>
 }
 
 const Linked = ({ name, onUnlink, children }: { name: string; onUnlink: () => void; children: ReactNode }) => (

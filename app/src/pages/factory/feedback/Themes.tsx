@@ -7,7 +7,6 @@ import { useDisplayPeople } from '../../../lib/presentation.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { dayText, listPath, recordPath } from '../kit/kinds.ts'
-import { StageMark, stageOf } from '../kit/marks.tsx'
 import { recordMenu } from '../kit/recordMenu.ts'
 import { editRecord, useRecords } from '../kit/useEdits.ts'
 import { archiveThemes, setThemeStatus } from './actions.ts'
@@ -17,10 +16,12 @@ import { openMakeWork, openNewTheme } from './MakeWork.tsx'
 import { PlaceTag, TypeTag } from './marks.tsx'
 import { personItems, placeIcon, priorityItems, statusItems, typeItems, type MenuItem } from './menus.tsx'
 import { PLACE, STATUSES, THEME_FACETS, THEME_SORTS, TYPE, TYPES, counted, joinThemes, themeText, type ThemeRow } from './model.ts'
+import { StepCell } from './ThemeNext.tsx'
 import { SheetActions } from './SheetParts.tsx'
 import { ThemesSelection } from './ThemesSelection.tsx'
 import { ThemeRecord } from './ThemeRecord.tsx'
 import { focusTable } from './useTriage.ts'
+import { useProgress } from './useProgress.ts'
 import { useThemes, useView } from './useFeedback.ts'
 
 const COLUMNS = [['said', 'Quotes'], ['type', 'Type'], ['priority', 'Priority'], ['status', 'Status'], ['work', 'Work'], ['assignee', 'Assignee'], ['labels', 'Labels'], ['updated', 'Changed']] as const
@@ -33,7 +34,7 @@ const optionsOf = (pairs: readonly (readonly [string, string])[]) => pairs.map((
 
 export function Themes({ project: { id: project }, open }: ListProps) {
   const themes = useThemes(project)
-  const orders = useRecords('workOrders', project)
+  const progress = useProgress(project)
   const labels = useStore(s => s.labels)
   const people = useDisplayPeople()
   const { view, set } = useView('feedbackThemes', project)
@@ -72,14 +73,7 @@ export function Themes({ project: { id: project }, open }: ListProps) {
       menu: theme => ({ label: 'Priority', items: priorityItems(theme.priority, priority => editRecord('feedbackThemes', theme.id, { priority })) }),
     },
     { key: 'status', label: 'Status', width: 130, foldBelow: 800, render: theme => <PlaceTag place={theme.status} />, menu: theme => ({ label: 'Status', items: statusItems(theme.status, status => setThemeStatus([theme], status)) }) },
-    {
-      key: 'work', label: 'Work', width: 176, foldBelow: 560, render: theme => {
-        const linked = orders.filter(order => theme.workOrders.includes(order.id))
-        const [first] = linked
-        if (!first) return <span className="fb-nowork">No work order</span>
-        return <span className="fb-inline"><StageMark stage={first.stage} /><span className="fb-cut">{linked.length > 1 ? counted(linked.length, 'work order') : `${first.key} ${stageOf(first.stage).words}`}</span></span>
-      },
-    },
+    { key: 'work', label: 'Work', width: 196, foldBelow: 560, render: theme => <StepCell step={progress(theme).step} /> },
     {
       key: 'assignee', label: 'Assignee', width: 150, foldBelow: 1000, render: theme => {
         const person = people.find(one => one.id === theme.assignee)
@@ -89,7 +83,7 @@ export function Themes({ project: { id: project }, open }: ListProps) {
     },
     ...(labelled ? [{ key: 'labels', label: 'Labels', width: 160, foldBelow: 1100, render: theme => <span className="fb-cell-labels">{theme.labels.map(id => <LabelChip key={id} id={id} />)}</span> } satisfies RecordTableColumn<ThemeRow>] : []),
     { key: 'updated', label: 'Changed', sortable: true, width: 96, foldBelow: 1000, align: 'right', render: theme => <span className="fb-date">{dayText(theme.updatedAt ?? theme.createdAt)}</span> },
-  ], [orders, people, labelled])
+  ], [progress, people, labelled])
 
   const facet = (id: string, label: string): FilterPanelChecks => checksFor(id, label, themes, view, THEME_FACETS, names[id]!, set)
   const clear = () => {
@@ -102,8 +96,8 @@ export function Themes({ project: { id: project }, open }: ListProps) {
     return recordMenu({
       kind: 'theme', record: theme, open: isOpen,
       own: [
-        { id: 'order', label: 'New work order…', icon: 'facWorkOrders', onSelect: make('workOrder') },
         { id: 'requirement', label: 'New requirement…', icon: 'facRequirements', onSelect: make('requirement') },
+        { id: 'order', label: 'New work order…', icon: 'facWorkOrders', onSelect: make('workOrder') },
       ],
       archive: theme.archivedAt ? null : () => {
         archiveThemes([theme])

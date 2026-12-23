@@ -31,7 +31,8 @@
 .fb-from { width: 100%; padding: var(--space-1) var(--space-2); font-size: var(--text-sm); text-overflow: ellipsis; }
 .fb-labels { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .fb-sum { margin: var(--space-1) 0 0; font-size: var(--text-sm); color: var(--muted); }
-.fb-next { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); }
+.fb-next { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-4); }
+.fb-next-words { font-size: var(--text-sm); color: var(--muted); }
 .fb-main > .callout { margin-top: var(--space-4); }
 
 .fb-main > .actfeed { margin-top: var(--space-9); }
@@ -104,3 +105,5 @@
   .fb-who { flex-wrap: wrap; }
   .fb-who-name { flex: 0 1 auto; max-width: calc(100% - 40px); }
 }
+
+.fb-toast-open { margin-left: var(--space-1); color: var(--heading); text-decoration: underline; text-underline-offset: 2px; }

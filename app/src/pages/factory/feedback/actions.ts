@@ -1,9 +1,11 @@
+import { createElement, type ReactNode } from 'react'
 import type { Feedback, FeedbackStatus, FeedbackTheme, PriorityId } from '../../../../../shared/index.ts'
 import { toast } from '../../../design-system/index.ts'
 import { ApiError, newRequestId } from '../../../lib/remote/index.ts'
 import { getState } from '../../../lib/store.ts'
 import { arrived, factoryApi } from '../api.ts'
 import { editRecord } from '../kit/useEdits.ts'
+import { Made } from './Made.tsx'
 import { counted } from './model.ts'
 import { oneLine } from './words.ts'
 
@@ -19,7 +21,7 @@ export function onUndone(run: (ids: readonly string[]) => void): () => void {
   return () => { if (goBack === run) goBack = null }
 }
 
-function done(message: string, records: readonly { id: string }[], undo: Undo): void {
+function done(message: ReactNode, records: readonly { id: string }[], undo: Undo): void {
   const once = () => {
     const at = undos.indexOf(once)
     if (at < 0) return
@@ -83,7 +85,7 @@ export async function newThemeWith(project: string, title: string, items: readon
     await arrived('feedbackThemes', theme.id)
     const back = items.filter(item => item.status === 'dismissed')
     for (const item of back) editRecord('feedback', item.id, { status: 'new' })
-    done(`${theme.key} made${items.length ? ` with ${counted(items.length, 'quote')}` : ''}`, items, () => {
+    done(createElement(Made, { theme: theme.key, words: `${theme.key} made${items.length ? ` with ${counted(items.length, 'quote')}` : ''}` }), items, () => {
       for (const item of items) editRecord('feedback', item.id, { theme: item.theme, status: item.status })
       editRecord('feedbackThemes', theme.id, { archivedAt: new Date().toISOString() })
     })

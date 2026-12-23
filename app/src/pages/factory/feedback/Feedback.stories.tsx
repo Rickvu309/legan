@@ -178,7 +178,8 @@ export const Themes: Story = {
   ...page(THEMES, { now }),
   play: async ({ canvasElement }) => {
     const row = await rowOf(canvasElement, 'THM-1')
-    await expect(within(row).getByText('WO-1 Changes requested')).toBeInTheDocument()
+    await expect(within(row).getByText(/need you/)).toBeInTheDocument()
+    await expect(within(await rowOf(canvasElement, 'THM-2')).getByText('Nothing yet')).toBeInTheDocument()
     const lists = () => within(within(canvasElement).getByRole('navigation', { name: 'Feedback' }))
     await userEvent.click(lists().getByRole('link', { name: /^Inbox/ }))
     await waitFor(() => expect(getRoute().path).toBe(INBOX))
@@ -215,16 +216,18 @@ export const ThemesEmpty: Story = {
 
 export const Theme: Story = {
   ...page('/theme/THM-2', { now }),
-  name: 'Theme, drafts a work order with its quotes',
+  name: 'Theme, writes a requirement with its quotes, then says how far it got',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    await userEvent.click(await canvas.findByRole('button', { name: 'Draft a work order' }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Create work order' }))
-    await waitFor(() => expect(savedTheme('THM-2')?.workOrders).toHaveLength(1))
-    const order = getState().workOrders?.find(one => one.id === savedTheme('THM-2')?.workOrders[0])
-    await expect(await canvas.findByText(order!.key)).toBeVisible()
-    await expect(order?.body.filter(block => block.type === 'quote').map(block => 'text' in block && block.text)).toEqual(['My colleague paid it again.'])
+    await userEvent.click(await canvas.findByRole('button', { name: 'Write a requirement' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Create requirement' }))
+    await waitFor(() => expect(savedTheme('THM-2')?.requirements).toHaveLength(1))
+    const requirement = getState().requirements?.find(one => one.id === savedTheme('THM-2')?.requirements[0])
+    await expect(requirement?.body.filter(block => block.type === 'quote').map(block => 'text' in block && block.text)).toEqual(['My colleague paid it again.'])
     await expect(savedTheme('THM-2')?.status).toBe('planned')
+    await expect(await canvas.findByText('Requirement written, no blueprint yet')).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: `Open ${requirement!.key}` }))
+    await waitFor(() => expect(getRoute().path).toBe(`/requirement/${requirement!.key}`))
   },
 }
 
