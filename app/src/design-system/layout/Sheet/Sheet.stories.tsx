@@ -145,6 +145,7 @@ type Story = StoryObj<typeof meta>
 const sheet = (canvas: HTMLElement) => within(canvas).queryByRole('region', { name: /^WO-/ })!
 const rowOf = (canvas: HTMLElement, key: string) => within(canvas).getByText(key, { selector: 'td' }).closest('tr')!
 const listOf = (canvas: HTMLElement) => canvas.querySelector<HTMLElement>('.sheet-list')!
+const shift = (el: HTMLElement) => new DOMMatrixReadOnly(getComputedStyle(el).transform).m41
 const gone = (canvas: HTMLElement) => waitFor(() => expect(sheet(canvas)).toBeNull())
 
 export const Playground: Story = {
@@ -176,13 +177,15 @@ export const ReversesMidway: Story = {
     const opening = await waitFor(() => over.getAnimations()[0] ?? Promise.reject(new Error('The sheet does not slide')))
     opening.pause()
     opening.currentTime = 80
-    const midway = over.getBoundingClientRect().left
-    await expect(midway).toBeGreaterThan(canvasElement.getBoundingClientRect().left + 150)
+    await opening.ready
+    const midway = shift(over)
+    await expect(midway).toBeGreaterThan(50)
     await userEvent.click(within(sheet(canvasElement)).getByRole('button', { name: 'Close', hidden: true }), { pointerEventsCheck: 0 })
     const closing = over.getAnimations()[0]!
     closing.pause()
     closing.currentTime = 0
-    await expect(Math.abs(over.getBoundingClientRect().left - midway)).toBeLessThan(2)
+    await closing.ready
+    await expect(Math.abs(shift(over) - midway)).toBeLessThan(2)
     closing.play()
     await gone(canvasElement)
   },

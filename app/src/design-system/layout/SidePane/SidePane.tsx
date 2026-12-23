@@ -149,6 +149,7 @@ export function SidePane({ id, title, onClose, actions, children, initial = WIDT
 export function PaneSection({ label, icon, count, defaultOpen = true, action, children }: PaneSectionProps) {
   const [open, setOpen] = useState(defaultOpen)
   const listId = useId()
+  const [labelRef, cut] = useCut<HTMLSpanElement>()
   const section = useRef<HTMLElement>(null)
   const head = useRef<HTMLDivElement>(null)
   const toggle = () => {
@@ -161,14 +162,16 @@ export function PaneSection({ label, icon, count, defaultOpen = true, action, ch
     <section ref={section} className="pane-section">
       <div ref={head} className="pane-section-head">
         <h3>
-          <button type="button" aria-expanded={open} aria-controls={listId} onClick={toggle}>
-            <span className="pane-section-name">
-              {icon && <Icon name={icon} size={14} />}
-              <span className="pane-section-label">{label}</span>
-              {count != null && <span className="count">{count}</span>}
-            </span>
-            <span className={'chev' + (open ? '' : ' shut')}><Icon name="caretDown" /></span>
-          </button>
+          <Tooltip label={cut ? label : ''}>
+            <button type="button" aria-expanded={open} aria-controls={listId} onClick={toggle}>
+              <span className="pane-section-name">
+                {icon && <Icon name={icon} size={14} />}
+                <span ref={labelRef} className="pane-section-label">{label}</span>
+                {count != null && <span className="count">{count}</span>}
+              </span>
+              <span className={'chev' + (open ? '' : ' shut')}><Icon name="caretDown" /></span>
+            </button>
+          </Tooltip>
         </h3>
         {action && <div className="pane-section-action">{action}</div>}
       </div>

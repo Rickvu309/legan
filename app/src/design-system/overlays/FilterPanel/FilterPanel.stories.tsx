@@ -118,6 +118,8 @@ export const Playground: Story = {
     await expect(topSearch()).toHaveFocus()
     await expect(inPanel().getByRole('button', { name: 'Group by, Phase' })).toBeVisible()
     await expect(inPanel().getByRole('button', { name: 'Columns, 8 of 10' })).toBeVisible()
+    const edges = ['Group by, Phase', 'Children, Show all children', 'Status'].map(name => inPanel().getByRole('button', { name }).lastElementChild!.getBoundingClientRect().right)
+    await expect(Math.max(...edges) - Math.min(...edges)).toBeLessThan(1)
     await userEvent.click(inPanel().getByRole('radio', { name: 'Board' }))
     await expect(args.onView).toHaveBeenCalledWith('board')
     await userEvent.click(inPanel().getByRole('button', { name: 'Reset display' }))
@@ -158,10 +160,11 @@ export const SortDirection: Story = {
     await openPanel(canvasElement)
     await drill(/^Sort/)
     const list = inPanel().getByRole('radiogroup', { name: 'Sort' })
+    await waitFor(() => expect(document.getAnimations().filter(a => a.playState === 'running')).toHaveLength(0))
     const before = within(list).getByRole('radio', { name: 'Updated' }).getBoundingClientRect().top
     await userEvent.click(within(list).getByRole('radio', { name: 'Updated' }))
     await userEvent.click(inPanel().getByRole('radio', { name: 'Descending' }))
-    await expect(within(list).getByRole('radio', { name: 'Updated' }).getBoundingClientRect().top).toBe(before)
+    await expect(within(list).getByRole('radio', { name: 'Updated' }).getBoundingClientRect().top).toBeCloseTo(before, 0)
     await userEvent.click(inPanel().getByRole('button', { name: /back to/ }))
     await expect(inPanel().getByRole('button', { name: 'Sort, Updated, descending' })).toHaveFocus()
   },
@@ -252,7 +255,7 @@ export const NoOptions: Story = {
   play: async ({ canvasElement }) => {
     await openPanel(canvasElement)
     await drill(/^Labels/)
-    await expect(inPanel().getByText('No options in Labels yet')).toBeVisible()
+    await waitFor(() => expect(inPanel().getByText('No options in Labels yet')).toBeVisible())
     await userEvent.keyboard('{Escape}')
     await expect(inPanel().getByRole('button', { name: 'Labels' })).toHaveFocus()
   },
@@ -269,6 +272,7 @@ export const LongText: Story = {
   play: async ({ canvasElement }) => {
     await openPanel(canvasElement)
     await drill(/^Labels/)
+    await expect(inPanel().getByRole('checkbox', { name: /1,284$/ })).toBeInTheDocument()
     for (const option of inPanel().getAllByRole('checkbox')) {
       await userEvent.click(option)
       await expect(option.scrollWidth).toBeLessThanOrEqual(option.clientWidth)

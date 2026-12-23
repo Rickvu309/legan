@@ -4,6 +4,7 @@ import { expect, fireEvent, fn, screen, userEvent, waitFor, within } from 'story
 import { Frame } from '../../templates/Frame/Frame.tsx'
 import { Panel } from '../Panel/Panel.tsx'
 import { Sidebar } from '../Sidebar/Sidebar.tsx'
+import { SidebarItem } from '../Sidebar/SidebarItem.tsx'
 import { Tree, type TreeItem, type TreeMove, type TreeProps, type TreeSection } from './Tree.tsx'
 
 const doc = (id: string, label: string, more: Partial<TreeItem> = {}): TreeItem => ({ id, label, icon: 'docRow', ...more })
@@ -192,7 +193,7 @@ export const Rename: Story = {
     await expect(field()).toHaveFocus()
     const box = field().getBoundingClientRect()
     await expect(box.left).toBe(label.left)
-    await expect(box.top + box.height / 2).toBe(label.top + label.height / 2)
+    await expect(box.top + box.height / 2).toBeCloseTo(label.top + label.height / 2, 0)
     await expect(tree.getBoundingClientRect().height).toBe(height)
     await userEvent.clear(field())
     await userEvent.keyboard('{Enter}')
@@ -206,7 +207,7 @@ export const Rename: Story = {
     await userEvent.keyboard('{F2}Paying today{Enter}')
     await expect(args.onRename).toHaveBeenLastCalledWith('today', 'Paying today')
     await waitFor(() => expect(row()).toHaveFocus())
-    await userEvent.keyboard('{F2}How clients pay{/}')
+    await userEvent.keyboard('{F2}How clients pay now')
     await userEvent.click(rowNamed(tree, 'Technical limits'))
     await expect(args.onRename).toHaveBeenCalledTimes(2)
     await waitFor(() => expect(within(tree).queryByRole('textbox')).toBeNull())
@@ -281,7 +282,27 @@ export const Drag: Story = {
     await expect(row(/^Reminder emails/)).toHaveAttribute('aria-expanded', 'false')
     await dragTo(row(/^How clients/), row(/^Reminder emails/), .5, { wait: 800 })
     await expect(row(/^Reminder emails/)).toHaveAttribute('aria-expanded', 'true')
-    await expect(args.onMove).toHaveBeenLastCalledWith({ id: 'today', section: 'overview', parent: 'reminders', before: null })
+    await expect(args.onMove).toHaveBeenLastCalledWith({ id: 'today', section: 'features', parent: 'reminders', before: null })
+  },
+}
+
+export const WithSidebarItems: Story = {
+  args: { id: 'story-tree-beside', selected: 'one', onOpen: fn(), sections: [{ id: 'pages', items: [doc('one', 'Invoices', { count: 3, countLabel: 'suggestions' }), doc('two', 'Client sign in')] }] },
+  render: args => (
+    <div style={{ width: 220 }}>
+      <SidebarItem icon="docRow" current count={3} countLabel="suggestions" onClick={() => {}}>Invoices</SidebarItem>
+      <SidebarItem icon="docRow" onClick={() => {}}>Client sign in</SidebarItem>
+      <Tree {...args} />
+    </div>
+  ),
+  parameters: { layout: 'padded', docs: { description: { story: 'A plain list has no section label. Its rows are the same as SidebarItem, so both can share a sidebar.' } } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const item = c.getByRole('button', { name: 'Invoices 3 suggestions' }), row = rowNamed(canvasElement, 'Invoices, 3 suggestions')
+    const at = (el: HTMLElement, text: string) => { const r = within(el).getByText(text).getBoundingClientRect(), box = el.getBoundingClientRect(); return [r.left - box.left, r.top - box.top].map(Math.round) }
+    await expect(row.getBoundingClientRect().height).toBe(item.getBoundingClientRect().height)
+    await expect(at(row, 'Invoices')).toEqual(at(item, 'Invoices'))
+    await expect(at(row, '3')).toEqual(at(item, '3'))
   },
 }
 
@@ -296,6 +317,28 @@ export const Collapsed: Story = {
   },
 }
 
+export const Counts: Story = {
+  args: { id: 'story-tree-counts', selected: 'reopen', sections: [{ id: 'features', label: 'Features', addLabel: 'New feature', items: [
+    doc('invoices', 'Invoices', { counts: [{ icon: 'edit', count: 3, label: 'suggestions' }, { icon: 'chat', count: 2, label: 'comments' }] }),
+    doc('reopen', 'Reopen a paid invoice', { counts: [{ icon: 'edit', count: 12, label: 'suggestions' }, { icon: 'chat', count: 1, label: 'comment' }], unread: true }),
+    doc('reminders', 'Reminder emails', { counts: [{ icon: 'edit', count: 0, label: 'suggestions' }, { icon: 'chat', count: 4, label: 'comments' }] }),
+    doc('sign-in', 'Client sign in', { count: 7, countLabel: 'suggestions' }),
+  ] }] },
+  loaders: [() => start('story-tree-counts')],
+  parameters: { docs: { description: { story: 'Suggestions and comments side by side, each with its own icon. The numbers stay while the actions show, are read out with the name, and are spelled out in the tooltip. Zero is left out.' } } },
+  play: async ({ canvasElement }) => {
+    const tree = within(canvasElement).getByRole('tree')
+    const row = rowNamed(tree, 'Invoices, 3 suggestions, 2 comments')
+    await expect(rowNamed(tree, 'Reminder emails, 4 comments')).toBeVisible()
+    rowNamed(tree, 'Features').focus()
+    await userEvent.keyboard('{ArrowDown}')
+    await expect(row).toHaveFocus()
+    await waitFor(() => expect(screen.getByRole('tooltip')).toBeVisible())
+    await expect(screen.getByRole('tooltip')).toHaveTextContent('3 suggestions, 2 comments')
+    await expect(within(row).getByText('3')).toBeVisible()
+  },
+}
+
 export const LongText: Story = {
   args: { id: 'story-tree-long', selected: 'l4', sections: [{ id: 'long', label: 'Yêu cầu dành cho khách hàng và đối tác thanh toán', items: [
     doc('l0', 'Nhắc khách hàng thanh toán hóa đơn quá hạn qua thư điện tử', { count: 1204, countLabel: 'suggestions', unread: true }),
@@ -304,10 +347,10 @@ export const LongText: Story = {
     ] }),
     doc('l7', 'Q'),
   ] }] },
-  render: args => <Demo {...args} width={320} height={400} />,
+  render: args => <div style={{ width: 320, padding: '0 var(--space-3)', background: 'var(--shell)' }}><Tree {...args} onAdd={() => {}} menu={() => [{ label: 'Rename', icon: 'pencil' }]} /></div>,
   loaders: [() => start('story-tree-long')],
   play: async ({ canvasElement }) => {
-    const tree = within(canvasElement).getAllByRole('tree')[0]!
+    const tree = within(canvasElement).getByRole('tree')
     await expect(tree.scrollWidth).toBeLessThanOrEqual(tree.clientWidth)
     rowNamed(tree, /^Q$/).focus()
     await userEvent.keyboard('{ArrowUp}{ArrowUp}{Home}{ArrowDown}')

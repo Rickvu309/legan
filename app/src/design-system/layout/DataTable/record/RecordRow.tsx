@@ -66,9 +66,9 @@ function RecordRowInner<T extends object>({ item, top, columns, handlers, intera
         return (
           <div key={column.key} role={at ? 'cell' : 'rowheader'} className={'rt-cell' + (at ? '' : ' rt-first') + (column.align === 'right' ? ' right' : '')}>
             {!at && selectable && (
-              <Checkbox checked={selected} label={'Select ' + name} tabIndex={tabIndex} className="rt-check"
+              <span className="rt-check"><Checkbox checked={selected} label={'Select ' + name} tabIndex={tabIndex}
                 onMouseDown={event => { if (event.shiftKey) event.preventDefault() }}
-                onChange={(_, event) => handlers.current.toggle(key, event.shiftKey)} />
+                onChange={(_, event) => handlers.current.toggle(key, event.shiftKey)} /></span>
             )}
             {menu
               ? <button type="button" className="rt-pick" tabIndex={tabIndex} data-column={column.key} aria-haspopup="menu" aria-expanded={picking === column.key}
@@ -81,7 +81,7 @@ function RecordRowInner<T extends object>({ item, top, columns, handlers, intera
       })}
       {actions && (
         <div role="cell" className="rt-cell rt-actions">
-          <IconButton className="rt-more" size="sm" icon="more" label={'More for ' + name} tabIndex={tabIndex} aria-haspopup="menu" aria-expanded={menuOpen} onClick={openMenu} />
+          <IconButton size="sm" icon="more" label={'More for ' + name} tabIndex={tabIndex} aria-haspopup="menu" aria-expanded={menuOpen} onClick={openMenu} />
         </div>
       )}
     </>

@@ -1,4 +1,37 @@
-import type { TreeItem, TreeMove, TreeSection } from './Tree.tsx'
+import type { ReactNode } from 'react'
+
+export interface TreeCount {
+  icon: string
+  count: number
+  label: string
+}
+
+export interface TreeItem {
+  id: string
+  label: string
+  to?: string
+  icon?: string
+  count?: number
+  countLabel?: string
+  counts?: TreeCount[]
+  unread?: boolean
+  children?: TreeItem[]
+}
+
+export interface TreeSection {
+  id: string
+  label?: string
+  items: TreeItem[]
+  addLabel?: string
+  empty?: ReactNode
+}
+
+export interface TreeMove {
+  id: string
+  section: string
+  parent: string | null
+  before: string | null
+}
 
 export interface TreeNode {
   rowKey: string

@@ -15,4 +15,5 @@
 .list-badge { flex: none; display: inline-flex; margin-left: var(--space-2); }
 .list-badge > .tag.tone-neutral { --tag-tint: var(--current); }
 .list-head .count { margin-left: var(--space-2); font-weight: var(--weight-normal); font-variant-numeric: tabular-nums; }
+.list-head .list-meta ~ .count { margin-inline: auto var(--space-2); padding-left: var(--space-2); }
 [data-input=key] .list-caret { transition: none; }
