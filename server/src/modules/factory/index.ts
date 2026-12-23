@@ -13,6 +13,7 @@ import { createRequirements } from './requirements.ts'
 import { createReviews } from './reviews.ts'
 import { createRevisions } from './revisions.ts'
 import { createStore } from './store.ts'
+import { createSwitch, factoryOn } from './switch.ts'
 import { createOrders, createWorkOrders } from './workOrders.ts'
 
 export type FactoryHandle = object
@@ -25,11 +26,12 @@ export const factory: Module<FactoryHandle> = {
   migrations: new URL('./migrations/', import.meta.url),
   start(platform, use) {
     const records = use(workspace)
-    records.policy('requirements', { owner: 'factory', serverCreated: true, serverOwnedFields: [...FROZEN, 'revision', 'revisionMark'] })
-    records.policy('blueprints', { owner: 'factory', serverCreated: true, serverOwnedFields: [...FROZEN, 'revision', 'revisionMark', 'approved'] })
+    records.policy('requirements', { owner: 'factory', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN, 'revision', 'revisionMark'] })
+    records.policy('blueprints', { owner: 'factory', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN, 'revision', 'revisionMark', 'approved'] })
     records.policy('workOrders', {
       owner: 'factory',
       serverCreated: true,
+      openWhile: factoryOn,
       serverOwnedFields: [...FROZEN, 'ready', 'canceledAt', 'pins', 'stage', 'attempts', 'latestAttempt', 'acceptedAttempt', 'latestDelivery'],
     })
     for (const collection of FACTS) records.policy(collection, { owner: 'factory', serverOwned: true })
@@ -48,6 +50,7 @@ export const factory: Module<FactoryHandle> = {
       orders: createOrders({ platform, records, store, revisions }),
       attempts: createAttemptReader(platform.db, records),
     }
+    context.machines.workSwitch(createSwitch(records))
     context.runs.workGrants(context.machines.grants)
     const lanes = [createRequirements, createBlueprints, createWorkOrders, createAttempts, createReviews, createDeliveries].map((create): Lane => create(context))
     context.runs.onWorkChange(async (accountId, run) => {

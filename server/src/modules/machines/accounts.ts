@@ -111,7 +111,7 @@ const machineIdOf = (c: Context<Env>) => {
   return machineId
 }
 
-export function createAccounts({ platform, records, requireAccount, requireMachine }: PartContext) {
+export function createAccounts({ platform, records, requireAccount, requireMachine, switchedOff }: PartContext) {
   const { db, clock, log } = platform
 
   const stateOf = (row: Row) => accountState({ online: freshness(row.last_seen_at, clock.now()).status === 'online', connected: row.connected, detected: row.detected, now: clock.now() })
@@ -150,6 +150,8 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
     return db.tx(async tx => {
       const machine = await lockMachine(tx, accountId, machineId)
       if (!machine) throw missing()
+      const off = await switchedOff(tx, accountId)
+      if (off) throw new HttpError(403, off.reason, off.error)
       if (freshness(machine.last_seen_at, clock.now()).status !== 'online') throw new HttpError(409, 'computer_offline', 'This computer is offline, so Legan can’t check the sign-in. Wake it or start Legan on it, then try again.')
       const row = (await rowsOf(tx, machineId)).find(r => r.agent === wanted.agent)
       if (!row?.detected || row.detected.method !== wanted.method || row.detected.label !== wanted.label || personOf(row, row.detected) !== wanted.person) {
