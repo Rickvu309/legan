@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { extname, join, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
-import { chromeForCheck, chromeStopper, defaultTabs } from './chrome.mjs'
+import { CHROME_ARGS, chromeForCheck, chromeStopper, defaultTabs } from './chrome.mjs'
 import { waitForPreview } from './story-probe.mjs'
 import { narrow, readSelection, report } from './story-selection.mjs'
 import { readFactorySpec, readTable, resolveLooks } from './linear-roles.mjs'
@@ -39,7 +39,7 @@ const origin = `http://127.0.0.1:${server.address().port}`
 
 const profile = join(process.env.TMPDIR || '/tmp', `legan-parity-${process.pid}`)
 const chrome = spawn(await chromeForCheck(), [
-  '--no-sandbox', '--disable-gpu', '--remote-debugging-port=0', '--hide-scrollbars',
+  ...CHROME_ARGS, '--disable-gpu', '--hide-scrollbars',
   `--window-size=${T.viewport.width},${T.viewport.height}`, '--user-data-dir=' + profile, 'about:blank',
 ], { stdio: ['ignore', 'ignore', 'pipe'] })
 const stopChrome = chromeStopper(chrome, profile)

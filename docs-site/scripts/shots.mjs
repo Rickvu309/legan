@@ -172,10 +172,10 @@ async function serve(root) {
 }
 
 async function launch() {
-  const { findChrome, chromeStopper } = await import(pathToFileURL(join(APP, 'scripts', 'chrome.mjs')).href)
+  const { CHROME_ARGS, findChrome, chromeStopper } = await import(pathToFileURL(join(APP, 'scripts', 'chrome.mjs')).href)
   const profile = mkdtempSync(join(tmpdir(), 'legan-stories-'))
   const proc = spawn(findChrome(), [
-    '--no-sandbox', '--disable-gpu', '--remote-debugging-port=0', '--headless',
+    ...CHROME_ARGS, '--disable-gpu', '--headless',
     `--force-device-scale-factor=${SCALE}`, '--disable-lcd-text', '--force-color-profile=srgb', '--hide-scrollbars',
     '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4',
     `--user-data-dir=${profile}`, `--window-size=${VIEWPORT.width},${VIEWPORT.height}`, 'about:blank',

@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process'
 import { extname, join, resolve, sep } from 'node:path'
 import { tmpdir } from 'node:os'
 import { parseArgs } from 'node:util'
-import { chromeForCheck, chromeStopper, defaultTabs } from './chrome.mjs'
+import { CHROME_ARGS, chromeForCheck, chromeStopper, defaultTabs } from './chrome.mjs'
 import { browserError, waitForFrames, waitForPreview } from './story-probe.mjs'
 import { narrow as narrowTo, readSelection, report } from './story-selection.mjs'
 import { settleVisuals, steadyRead, takeChanges, watchChanges } from './settle.mjs'
@@ -330,7 +330,7 @@ async function checkAccessibility() {
 async function launchCdp() {
   const userDataDir = mkdtempSync(join(tmpdir(), 'legan-stories-'))
   const proc = spawn(await chromeForCheck(), [
-    '--no-sandbox', '--disable-gpu', '--remote-debugging-port=0',
+    ...CHROME_ARGS, '--disable-gpu',
     ...(capture ? [
       `--force-device-scale-factor=${scale}`, '--disable-lcd-text', '--force-color-profile=srgb',
       '--hide-scrollbars',

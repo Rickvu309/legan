@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { chromeForCheck, chromeStopper, defaultTabs } from './chrome.mjs'
+import { CHROME_ARGS, chromeForCheck, chromeStopper, defaultTabs } from './chrome.mjs'
 import { validateExceptions } from './exceptions.mjs'
 import { settleVisuals } from './settle.mjs'
 
@@ -41,7 +41,7 @@ const COMMAND_TIMEOUT = 30000
 async function launchChrome() {
   const userDir = join(process.env.TMPDIR || '/tmp', `legan-check-ui-${process.pid}`)
   const chrome = spawn(await chromeForCheck(), [
-    '--no-sandbox', '--disable-gpu', '--remote-debugging-port=0', '--hide-scrollbars',
+    ...CHROME_ARGS, '--disable-gpu', '--hide-scrollbars',
     '--window-size=1440,900', '--user-data-dir=' + userDir, 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] })
   const stop = chromeStopper(chrome, userDir)

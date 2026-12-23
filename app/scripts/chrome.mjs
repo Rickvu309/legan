@@ -6,6 +6,8 @@ import { heavySlot } from './heavy-slot.mjs'
 const PLAYWRIGHT = '1.65.0'
 const REVISION = 1254
 
+export const CHROME_ARGS = ['--no-sandbox', '--remote-debugging-port=0', '--font-render-hinting=none']
+
 export function findChrome() {
   const override = process.env.CHROME
   if (override) {
