@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Project } from '../../../../../shared/index.ts'
 import { IconButton, Menu, Sidebar, SidebarItem, Tooltip, useHasRail, useHotkey, usePopover } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
@@ -16,7 +16,12 @@ const spoken = (keys: string): string => keys.toUpperCase().replace(' ', ' then 
 export function FactoryFrame({ project, module, current, children }: FrameProps) {
   const alone = !useHasRail()
   const active = MODULES.find(one => one.id === module)
-  const Aside = current ? active?.Aside : undefined
+  const here = `${project.id} ${module} ${current}`
+  const [away, setAway] = useState<string | null>(null)
+  const nav = useRef<HTMLElement>(null)
+  const isAway = away === here
+  const Aside = isAway ? undefined : active?.Aside
+  useLayoutEffect(() => { if (isAway) nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus() }, [isAway])
   return (
     <>
       <Sidebar id="factory" label="Factory" navigation>
@@ -27,14 +32,14 @@ export function FactoryFrame({ project, module, current, children }: FrameProps)
         <SidebarItem className="fac-search" icon="railSearch" keys="Mod K" onClick={() => actions.commandMenu?.()}>Search</SidebarItem>
         {Aside && active ? (
           <>
-            <SidebarItem className="fac-back" icon="back" to={modulePath(project.id, module)} aria-label={`Back to ${active.label.toLowerCase()}`}>{active.label}</SidebarItem>
+            <SidebarItem className="fac-back" icon="back" aria-label={`${active.label}, back to the main menu`} onClick={() => setAway(here)}>{active.label}</SidebarItem>
             <Aside project={project} current={current} />
           </>
         ) : (
-          <nav aria-label={project.name}>
+          <nav ref={nav} aria-label={project.name}>
             {(['start', 'work', 'setup'] as const).map(group => {
               const items = MODULES.filter(one => one.group === group)
-              return !!items.length && <div key={group} className="fac-nav">{items.map(item => <ModuleLink key={item.id} item={item} project={project.id} active={item.id === module} />)}</div>
+              return !!items.length && <div key={group} className="fac-nav">{items.map(item => <ModuleLink key={item.id} item={item} project={project.id} active={item.id === module} onOpen={() => setAway(null)} />)}</div>
             })}
           </nav>
         )}
@@ -56,12 +61,12 @@ function ModuleKey({ item, project }: { item: FactoryModule; project: string }) 
 
 const noCount = (): number => 0
 
-function ModuleLink({ item, project, active }: { item: FactoryModule; project: string; active: boolean }) {
+function ModuleLink({ item, project, active, onOpen }: { item: FactoryModule; project: string; active: boolean; onOpen: () => void }) {
   const useCount = item.useCount ?? noCount
   const count = useCount(project)
   return (
     <Tooltip label={`Go to ${item.label.toLowerCase()}`} keys={spoken(item.key)} side="right">
-      <SidebarItem icon={item.icon} to={modulePath(project, item.id)} current={active} count={count} {...(item.countLabel && { countLabel: item.countLabel })}>{item.label}</SidebarItem>
+      <SidebarItem icon={item.icon} to={modulePath(project, item.id)} current={active} count={count} {...(item.countLabel && { countLabel: item.countLabel })} onClick={onOpen}>{item.label}</SidebarItem>
     </Tooltip>
   )
 }

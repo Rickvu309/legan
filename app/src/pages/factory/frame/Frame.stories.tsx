@@ -21,8 +21,10 @@ export const Home: Story = {
     await expect(side.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page')
     await expect(side.getByRole('link', { name: /^Work orders \d+ need you$/ })).toBeVisible()
     await userEvent.keyboard('gb')
-    await waitFor(() => expect(getRoute().path).toBe('/factory/invoices/blueprints'))
-    await expect(side.getByRole('link', { name: 'Blueprints' })).toHaveAttribute('aria-current', 'page')
+    await expect(await side.findByRole('button', { name: 'Blueprints, back to the main menu' })).toBeVisible()
+    await userEvent.keyboard('gw')
+    await waitFor(() => expect(getRoute().path).toBe('/factory/invoices/work-orders'))
+    await expect(side.getByRole('link', { name: /^Work orders/ })).toHaveAttribute('aria-current', 'page')
   },
 }
 
@@ -30,13 +32,14 @@ export const HomeDark: Story = { ...page('/factory/invoices'), globals: { theme:
 
 export const RecordKeepsTheSidebar: Story = {
   ...page('/requirement/REQ-1'),
-  name: 'An open requirement lists the others beside it',
+  name: 'An open requirement lists the others beside it, and the main menu is one step back',
   play: async ({ canvasElement }) => {
     const side = await sidebar(canvasElement)
-    await userEvent.click(await side.findByRole('link', { name: 'Show which clients pay late' }))
-    await waitFor(() => expect(getRoute().path).toBe('/requirement/REQ-2'))
-    await userEvent.click(side.getByRole('link', { name: 'Back to requirements' }))
-    await waitFor(() => expect(getRoute().path).toBe('/factory/invoices/requirements'))
+    await userEvent.click(side.getByRole('button', { name: 'Requirements, back to the main menu' }))
+    await waitFor(() => expect(side.getByRole('link', { name: 'Requirements' })).toHaveFocus())
+    await expect(getRoute().path, 'the page stays open').toBe('/requirement/REQ-1')
+    await userEvent.click(side.getByRole('link', { name: 'Requirements' }))
+    await expect(await side.findByRole('button', { name: 'Requirements, back to the main menu' })).toBeVisible()
   },
 }
 
