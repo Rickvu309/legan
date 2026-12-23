@@ -59,7 +59,8 @@ export const FactoryRequirements: Story = {
     await userEvent.keyboard('k')
     await waitFor(async () => expect(await titleOf(canvasElement)).toHaveValue('Remind clients before an invoice is due'))
     await userEvent.keyboard('{Escape}')
-    await expect(await canvas.findByRole('link', { name: 'Requirements' })).toHaveAttribute('aria-current', 'page')
+    await waitFor(() => expect(canvas.queryByRole('textbox', { name: 'Requirement title' })).toBeNull())
+    await expect(canvas.getByRole('button', { name: 'Requirements, back to the main menu' })).toBeVisible()
   },
 }
 
