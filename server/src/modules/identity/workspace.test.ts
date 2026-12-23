@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import type { Hono } from 'hono'
 import type { AccountId, Env, Module } from '../../platform/index.ts'
-import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, TEST_TASK_ORIGIN, testApp } from '../../platform/testing/index.ts'
 import rules from './address.json' with { type: 'json' }
 import { identity, testSignIn, type Account } from './index.ts'
 
@@ -132,7 +132,7 @@ test('a taken slug is refused with the next free number, never picked silently',
   const body = (await refused.json()) as Refusal
   assert.equal(body.error.code, 'slug_taken')
   assert.equal(body.error.suggestion, 'acme-law-2')
-  assert.equal(body.error.message, 'legan.app/acme-law is taken. Try legan.app/acme-law-2.')
+  assert.equal(body.error.message, 'legan.test/acme-law is taken. Try legan.test/acme-law-2.')
   assert.equal(JSON.stringify(body).includes(first.accountId), false)
   assert.equal((await session(second.headers)).workspace, null)
 
@@ -157,7 +157,7 @@ test('a new address keeps the words of a name apart, and an address made before 
   assert.equal(refused.status, 409)
   const body = (await refused.json()) as Refusal
   assert.deepEqual([body.error.code, body.error.suggestion], ['slug_taken', 'harbor-roast-co-2'])
-  assert.equal(body.error.message, 'legan.app/harbor-roast-co is taken. Try legan.app/harbor-roast-co-2.')
+  assert.equal(body.error.message, 'legan.test/harbor-roast-co is taken. Try legan.test/harbor-roast-co-2.')
   const squat = await create(second.headers, { name: 'Harbor Roast Co', slug: 'harborroastco' })
   assert.equal(((await squat.json()) as Refusal).error.code, 'slug_taken')
   assert.equal((await create(second.headers, { name: 'Harbor Roast Co', slug: 'harbor-roast-co-2' })).status, 201)
@@ -274,6 +274,7 @@ test('the identity handle gives other modules the account with its own workspace
 const migrations = new URL('./migrations/', import.meta.url)
 const releaseReserved = readFileSync(new URL('003_reserved_addresses.sql', migrations), 'utf8')
 const releaseFactory = readFileSync(new URL('004_factory_addresses.sql', migrations), 'utf8')
+const releaseTask = readFileSync(new URL('005_task_addresses.sql', migrations), 'utf8')
 const holders = async (slugs: string[]) =>
   (await platform.db.query<{ slug: string }>(`select slug from identity_slugs where slug = any($1) order by slug`, [slugs])).rows.map(row => row.slug)
 
@@ -294,6 +295,36 @@ test('a workspace that already uses a factory address moves to a free one and ke
   for (const slug of ['requirement', 'blueprint', 'work-order']) assert.equal((await change(held.headers, { slug })).status, 400, slug)
 })
 
+test('a workspace named factory, kept, task or tasks keeps its account, name and work and moves to a free address, twice over', async () => {
+  const held = { factory: await signIn(), kept: await signIn(), task: await signIn(), tasks: await signIn() }
+  for (const [slug, person] of Object.entries(held)) {
+    assert.equal((await create(person.headers, { name: `Held ${slug}` })).status, 201)
+    await platform.db.query(`update identity_workspaces set slug = $2 where account_id = $1`, [person.accountId, slug])
+    await platform.db.query(`insert into identity_slugs (slug, account_id, created_at) values ($2, $1, now())`, [person.accountId, slug])
+  }
+
+  await platform.db.query(releaseTask)
+  await platform.db.query(releaseTask)
+
+  for (const [slug, person] of Object.entries(held)) {
+    const answer = await session(person.headers)
+    assert.deepEqual([answer.account.id, answer.workspace], [person.accountId, { slug: `${slug}2`, name: `Held ${slug}` }])
+    assert.equal((await change(person.headers, { slug })).status, 400, slug)
+  }
+  assert.deepEqual(await holders(['factory', 'kept', 'task', 'tasks']), [])
+})
+
+test('a refused name shows the address the page is open on', async t => {
+  const two = await testApp([identity], { taskOrigin: TEST_TASK_ORIGIN })
+  t.after(() => two.platform.close())
+  const { headers } = await testSignIn(two.app, two.platform)
+  for (const origin of [two.platform.config.siteOrigin, TEST_TASK_ORIGIN]) {
+    const { host } = new URL(origin)
+    const refused = (await (await send(two.app, 'POST', { ...headers, origin }, { name: 'Login' })).json()) as Refusal
+    assert.equal(refused.error.message, `${host}/login is reserved. Try ${host}/login-2.`)
+  }
+})
+
 test('a first workspace named like a page is refused as reserved, with a free suggestion that works', async () => {
   for (const [name, expected] of [['Settings', 'settings-2'], ['Inbox', 'inbox-2'], ['Design', 'design-2']] as const) {
     const person = await signIn()
@@ -302,7 +333,7 @@ test('a first workspace named like a page is refused as reserved, with a free su
     assert.equal(res.status, 400, name)
     assert.equal(body.error.code, 'slug_reserved', name)
     assert.equal(body.error.suggestion, expected, name)
-    assert.equal(body.error.message, `legan.app/${name.toLowerCase()} is reserved. Try legan.app/${expected}.`)
+    assert.equal(body.error.message, `legan.test/${name.toLowerCase()} is reserved. Try legan.test/${expected}.`)
     assert.ok(!rules.reserved.includes(expected))
     assert.equal((await session(person.headers)).workspace, null)
     assert.equal((await create(person.headers, { name, slug: expected })).status, 201, name)
