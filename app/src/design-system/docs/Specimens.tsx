@@ -5,7 +5,7 @@ import { Field } from '../components/forms/Field/Field.tsx'
 import { Input } from '../components/forms/Input/Input.tsx'
 import { Select } from '../components/forms/Select/Select.tsx'
 import { Button } from '../components/actions/Button/Button.tsx'
-import { contrastRatio, MIN_TEXT_CONTRAST, textSurfaces } from '../tokens/contrast.ts'
+import { contrastRatio, MIN_TEXT_CONTRAST, textSurfaces, TONES } from '../tokens/contrast.ts'
 import { PrefixInput } from '../components/forms/PrefixInput/PrefixInput.tsx'
 import { Text, type TextSize, type TextVariant, type TextWeight } from '../components/primitives/Text/Text.tsx'
 import { Inline, Stack, SPACING, spacingToken } from '../components/primitives/Stack/Stack.tsx'
@@ -44,6 +44,7 @@ export const COLORS: ColorGroupEntry[] = [
     ['--status', 'Inactive'], ['--status-todo', 'Todo'], ['--status-backlog', 'Backlog'], ['--status-triage', 'Triage'], ['--urgent', 'Urgent'], ['--skipped', 'Skipped'],
     ['--review', 'In review'], ['--pending', 'Pending'], ['--error', 'Error'], ['--idle', 'Away'],
   ]],
+  ['Tones', TONES.map((tone): ColorToken => [`--tone-${tone}-text`, tone[0]!.toUpperCase() + tone.slice(1), `--tone-${tone}-tint`])],
   ['Feedback and labels', [
     ['--error-text', 'Validation', '--panel'], ['--warning-text', 'Warning', '--warning-tint'], ['--warning-tint', 'Warning fill'],
     ['--favorite', 'Favorite'], ['--external-avatar', 'Guest'], ['--email', 'Email'],
