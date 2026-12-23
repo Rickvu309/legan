@@ -1,0 +1,139 @@
+sign-in
+feature factory on
+note 2.0: a computer with a repository and a connected account, and an approved blueprint
+go /settings/agents/computer
+drawn
+click button Add computer
+find dialog Add computer
+connect-computer
+see Claude Code is ready
+click button Done
+repository add
+server computers has github.com/acme/stock-room
+click link ~Verify computer
+drawn
+click button Connect Claude Code
+find button ~Actions for the Claude Code account
+server agentAccounts has "state":"ready"
+shot a-account-connected
+go /projects
+drawn
+click button New project
+fill textbox Project name = Stock room
+click button Create project
+url /project/
+drawn
+click tab Requirements
+click button New requirement
+fill textbox Requirement title = Show what to reorder
+fill textbox Add a criterion = Items at or below their threshold are listed
+press Enter
+fill textbox Add a criterion = Items above their threshold are not listed
+click button Create requirement
+find-no dialog New requirement
+click link ~Show what to reorder
+url /requirement/REQ-1
+drawn
+click button New blueprint
+fill textbox Blueprint title = Low stock list in the stock module
+fill textbox Description = Add lowStock(items) to src/stock.mjs.
+click button Create blueprint
+find-no dialog New blueprint
+click link ~Low stock list in the stock module
+url /blueprint/BP-1
+drawn
+click button Approve
+see Approved revision 1
+note 2.1: a work order builds on the person's computer and shows what was changed and checked
+click button New work order
+fill textbox Work order title = Add the low stock list
+fill textbox Description = {stand-in:work:fix} Add lowStock(items) to src/stock.mjs and a test for it.
+click button ~Repository
+click menuitemradio ~stock-room
+click button Create work order
+find-no dialog New work order
+click link ~Add the low stock list
+url /work-order/WO-1
+drawn
+click button Mark ready
+find button Build
+see Starts attempt 1 on Verify computer.
+shot a-ready-to-build
+twice click button Build
+wait run settled done
+server workOrders has "attempts":1
+see Ready for review
+see 2 files changed
+shot a-finished
+note 2.6: finished is not accepted, and nothing is delivered
+server workOrders has "stage":"review"
+server workReviews has no accepted
+pull-requests 0
+note 2.2: the agent says all checks should pass, and the page shows the one that failed
+in list Checks: find button Show log of node checks/low-stock.mjs
+click button Show log of node checks/low-stock.mjs
+see missing Ly giấy 12oz
+click link Review attempt 1
+url /work-order/WO-1/review
+drawn
+see All checks should pass.
+find region Checks that didn’t pass
+find button 1 check passed
+shot b-review
+note 2.2: accepting over a failed check asks first and names it
+in radiogroup Verdict on criterion 1: click radio Not met
+in radiogroup Verdict on criterion 2: click radio Met
+click button ~Accept
+find form Accept attempt 1
+see Accept with this not proved?
+shot b-accept-asks
+click button Back
+note 2.3: the person asks for changes, reloads before sending, and the text is kept
+click button ~Request changes
+fill textbox What should change? = An item that sits exactly on its threshold must be listed. Ly giấy 12oz is missing.
+reload
+drawn
+value textbox What should change? = An item that sits exactly on its threshold must be listed. Ly giấy 12oz is missing.
+in form Request changes: click button ~Request changes
+see You asked for changes
+server workReviews has changes_requested
+shot b-changes-requested
+click button Go to build attempt 2
+url /work-order/WO-1
+find button Build attempt 2
+see The agent gets your note and the criterion you marked not met.
+click button Build attempt 2
+wait run settled done
+see Ready for review
+see You asked after attempt 1
+find-no button Show log of node checks/low-stock.mjs
+shot c-second-attempt
+note 2.4: the first attempt is still there with its own result and review
+click button Show attempt 1
+in article Attempt 1: find button Show log of node checks/low-stock.mjs
+in article Attempt 1: find region Your review
+shot c-first-attempt-kept
+click button Hide attempt 1
+click link Review attempt 2
+url /work-order/WO-1/review
+drawn
+find button 2 checks passed
+find-no region Checks that didn’t pass
+see You asked after attempt 1
+in radiogroup Verdict on criterion 1: click radio Met
+in radiogroup Verdict on criterion 2: click radio Met
+shot c-review-second
+click button ~Accept
+url /work-order/WO-1
+see Accepted
+server workOrders has "stage":"accepted"
+server workReviews has accepted
+find button Deliver
+pull-requests 0
+shot c-accepted
+note 2.4: everything is there after a reload
+reload
+drawn
+find button Deliver
+find button Show attempt 1
+find button See what it was given

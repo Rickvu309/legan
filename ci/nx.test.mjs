@@ -279,7 +279,7 @@ test('live: Nx 24 sees exactly the 10 registry projects, infers no package scrip
 
 test('onboarding: a packages/demo project registered with lane:static and a cached test is picked up by changes, test lanes, seams and ci/run.mjs static, with no edit to run.mjs, changes.mjs, seams.mjs or ci.yml', { timeout: 120_000 }, async t => {
   const dir = scratch(t)
-  const RUN_FILES = ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'shaky.mjs', 'seams.mjs', 'nx/task.mjs']
+  const RUN_FILES = ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'factory-lane.mjs', 'shaky.mjs', 'seams.mjs', 'nx/task.mjs']
   for (const file of RUN_FILES) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
   for (const folder of ['remote', 'proof']) cpSync(join(import.meta.dirname, folder), join(dir, 'ci', folder), { recursive: true })
   for (const file of ['annotate.mjs', 'roles.mjs']) cpSync(join(import.meta.dirname, 'verify/core', file), join(dir, 'ci/verify/core', file))

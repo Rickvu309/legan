@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { adoptSlot, stopWhenIdle } from '../../../app/scripts/heavy-slot.mjs'
 import { agentCalls, mailbox, SECRETS } from '../../acceptance/local.mjs'
-import { changeRemote, makeBench } from '../factory/bench.mjs'
+import { changeRemote, CHECKS, makeBench, pullRequests } from '../factory/bench.mjs'
 import { setMode, TOOLS } from '../factory/state.mjs'
 import { startLegan } from './legan.mjs'
 import { assetsFrom, buildFailure } from './site.mjs'
@@ -105,19 +105,20 @@ const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k
 async function main() {
   const stops = []
   const runners = []
+  const seconds = []
   let stopping = false
   const stopAll = async signal => {
     if (stopping) return
     stopping = true
     say(`stopping on ${signal}`)
-    for (const child of runners) if (alive(child)) child.kill('SIGTERM')
+    for (const child of [...runners, ...seconds]) if (alive(child)) child.kill('SIGTERM')
     for (const call of agentCalls(join(work, 'agent-calls.jsonl'))) {
       try {
         process.kill(call.pid, 'SIGKILL')
       } catch {}
     }
     await sleep(300)
-    for (const child of runners) if (alive(child)) child.kill('SIGKILL')
+    for (const child of [...runners, ...seconds]) if (alive(child)) child.kill('SIGKILL')
     for (const stop of stops.reverse()) await Promise.resolve().then(stop).catch(error => say(`stop failed: ${error.message}`))
     say('stopped')
     if (signal === 'idle') rmSync(work, { recursive: true, force: true })
@@ -142,15 +143,16 @@ async function main() {
   let bot = { token: SECRETS.botToken, user: newBot().user }
   let updateId = 880_000
 
-  const runnerCli = (args, logName) => {
+  let second = null
+  const runnerCli = (args, logName, { env = { ...computer.env, LEGAN_HOME: join(work, 'runner-home'), ACCEPTANCE_AGENT_CALLS: calls }, into = runners } = {}) => {
     const log = createWriteStream(join(work, logName), { flags: 'a' })
     const child = spawn(process.execPath, [join(code, 'runner/cli.mjs'), ...args], {
-      env: { ...cleanEnv(), ...computer.env, LEGAN_HOME: join(work, 'runner-home'), ACCEPTANCE_AGENT_CALLS: calls, ACCEPTANCE_REAL_CLAUDE: options.claude ?? '', ACCEPTANCE_REAL_MODEL: options.claude ? options.model ?? 'haiku' : '' },
+      env: { ...cleanEnv(), ...env, ACCEPTANCE_REAL_CLAUDE: options.claude ?? '', ACCEPTANCE_REAL_MODEL: options.claude ? options.model ?? 'haiku' : '' },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     child.stdout.pipe(log, { end: false })
     child.stderr.pipe(log, { end: false })
-    runners.push(child)
+    into.push(child)
     return child
   }
 
@@ -167,6 +169,7 @@ async function main() {
       return { error: `no sign-in mail reached ${to}` }
     },
     'POST /runner': async ({ code, name }) => {
+      for (const tool of ['claude', 'gh']) setMode(computer.home, tool, 'ready')
       for (const child of runners.filter(alive)) {
         child.kill('SIGTERM')
         if (alive(child)) await once(child, 'exit')
@@ -209,9 +212,55 @@ async function main() {
       const started = runnerCli(['start'], 'runner.log')
       return { started: true, pid: started.pid }
     },
-    'POST /stand-in': async ({ tool, mode }) => {
-      setMode(computer.home, tool, mode)
+    'POST /second': async ({ action, code, name }) => {
+      const into = seconds
+      const options = { env: bench.computers.account.env, into }
+      const run = async args => {
+        const said = []
+        const child = runnerCli(args, 'second.log', options)
+        child.stdout.on('data', chunk => said.push(chunk))
+        const [exit] = await once(child, 'close')
+        return exit === 0 ? { said: said.join('').trim() } : { error: `legan ${args[0]} on the second computer exited ${exit}: ${said.join('')}` }
+      }
+      if (action === 'connect') {
+        setMode(bench.computers.account.home, 'claude', 'ready')
+        if (second && alive(second)) {
+          second.kill('SIGKILL')
+          await once(second, 'exit')
+        }
+        const paired = await run(['pair', code, '--server', site.origin, '--name', name])
+        if (paired.error) return paired
+        second = runnerCli(['start'], 'second.log', options)
+        return { paired: true }
+      }
+      if (!second) return { error: 'no second computer was connected yet; connect-second-computer first' }
+      if (action === 'proxy-on' || action === 'proxy-off') return run(['proxy', action.slice(6)])
+      if (action === 'sign-in') return run(['account', 'login', 'claude'])
+      if (action === 'start') {
+        if (!alive(second)) second = runnerCli(['start'], 'second.log', options)
+        return { started: true }
+      }
+      if (alive(second)) {
+        second.kill('SIGKILL')
+        await once(second, 'exit')
+      }
+      return { stopped: true }
+    },
+    'GET /agents-ran': async () => {
+      const count = file => agentCalls(file).filter(call => call.work).length
+      return { here: count(calls), there: count(bench.computers.account.calls) }
+    },
+    'GET /pull-requests': async () => pullRequests(computer.home),
+    'POST /stand-in': async ({ tool, mode, second: there }) => {
+      setMode(there ? bench.computers.account.home : computer.home, tool, mode)
       return { tool, mode, what: TOOLS[tool][mode] }
+    },
+    'POST /repository': async ({ action }) => {
+      const said = []
+      const child = runnerCli(['repo', action, bench.checkout, ...(action === 'add' ? [CHECKS.passing, CHECKS.failing].flatMap(check => ['--check', check]) : [])], 'runner-repo.log')
+      child.stdout.on('data', chunk => said.push(chunk))
+      const [exit] = await once(child, 'close')
+      return exit === 0 ? { key: bench.key } : { error: `legan repo ${action} exited ${exit}: ${said.join('')}` }
     },
     'POST /remote': async ({ action, branch }) => ({ action, head: changeRemote(bench.dir, action, branch) }),
     'GET /telegram': async () => ({ bot: SECRETS.botName, user: bot.user, sent: telegram.calls.filter(c => c.method.startsWith('send')).map(c => ({ at: new Date(c.at).toISOString(), method: c.method, chat: c.body.chat_id, text: String(c.body.text ?? c.body.caption ?? c.body.filename ?? '').slice(0, 200) })) }),
