@@ -11,6 +11,7 @@
 .tabs.sidebar .tab { background: var(--panel); box-shadow: 0 0 0 .7px var(--rule); }
 .tabs.sidebar .tab:hover { background: color-mix(in srgb, var(--panel), var(--ink) 7%); }
 .tabs.sidebar .tab[aria-selected=true] { background: var(--current); }
+.tab[data-quiet]:not([aria-selected=true], :hover) { color: var(--caption); }
 .tabs.line { box-shadow: inset 0 -1px var(--rule); }
 .tabs.line .tab { height: var(--space-11); border-width: 0; border-radius: 0; background: transparent; box-shadow: none; }
 .tabs.line .tab:hover { color: var(--heading); background: var(--hover-row); }
