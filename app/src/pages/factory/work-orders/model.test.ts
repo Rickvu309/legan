@@ -37,9 +37,9 @@ test('two repositories that differ only in their host stay two choices, each wit
   assert.deepEqual(choices.map(one => one.name), ['acme/app', 'github.com.evil.example/acme/app'])
 })
 
-test('the activity is in the order things happened and leaves the latest attempt to its own card', () => {
+test('the activity is in the order things happened with every attempt in it', () => {
   const attempt = (n: number) => ({ id: `a${n}`, n, startedAt: `2027-01-1${n}T08:00:00.000Z` }) as Parameters<typeof eventsOf>[1]['attempts'][number]
   const review = { id: 'r1', order: 'o', attempt: 'a1', decision: 'changes_requested', at: '2027-01-11T09:00:00.000Z' } as Parameters<typeof eventsOf>[1]['reviews'][number]
-  const events = eventsOf({ id: 'o', createdAt: AT, canceledAt: null, latestAttempt: 'a2' }, { attempts: [attempt(1), attempt(2)], reviews: [review], deliveries: [] })
-  assert.deepEqual(events.map(one => one.text), ['created the work order', 'started attempt 1', 'asked for changes after attempt 1'])
+  const events = eventsOf({ id: 'o', createdAt: AT, canceledAt: null }, { attempts: [attempt(1), attempt(2)], reviews: [review], deliveries: [] })
+  assert.deepEqual(events.map(one => one.text), ['created the work order', 'started attempt 1', 'asked for changes after attempt 1', 'started attempt 2'])
 })

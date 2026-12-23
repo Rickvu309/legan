@@ -1,3 +1,4 @@
+.wo-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .fac-mark { display: inline-flex; align-items: center; justify-content: center; flex: none; width: var(--space-4); height: var(--space-4); }
 .fac-good { color: var(--review); }
 .fac-edited { color: var(--pending); }

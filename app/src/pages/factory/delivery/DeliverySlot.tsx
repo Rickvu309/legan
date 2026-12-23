@@ -14,9 +14,9 @@ import { useAsk, useDelivering } from './useDelivery.tsx'
 import { failureWords, holdsKey, openedOf, waitingWords, type Opened } from './words.ts'
 import './delivery.css'
 
-type SlotProps = { order: WorkOrder; attempts: readonly WorkAttempt[]; onBuildAgain?: () => void }
+type SlotProps = { order: WorkOrder; attempts: readonly WorkAttempt[] }
 
-export function DeliverySlot({ order, attempts, onBuildAgain }: SlotProps) {
+export function DeliveryProblem({ order, attempts, onBuildAgain }: SlotProps & { onBuildAgain?: () => void }) {
   const found = useDelivering(order, attempts)
   if (!found) return null
   const { attempt, delivery } = found
@@ -28,11 +28,19 @@ export function DeliverySlot({ order, attempts, onBuildAgain }: SlotProps) {
           <p>Delivering them publishes the real one on GitHub. If it’s a real key, replace it with a new one before you deliver, or cancel this work order.</p>
         </Callout>
       )}
-      <Section title="Pull request" action={delivery?.pullRequest && delivery.pullRequest.state !== 'merged' && <CheckAgain delivery={delivery} computer={attempt.target.machineName} />}>
-        <Card key={attempt.id} order={order} attempt={attempt} delivery={delivery} />
-        <Trace order={order} attempt={attempt} pullRequest={delivery?.pullRequest ?? null} />
-      </Section>
     </>
+  )
+}
+
+export function DeliverySlot({ order, attempts }: SlotProps) {
+  const found = useDelivering(order, attempts)
+  if (!found) return null
+  const { attempt, delivery } = found
+  return (
+    <Section title="Pull request" action={delivery?.pullRequest && delivery.pullRequest.state !== 'merged' && <CheckAgain delivery={delivery} computer={attempt.target.machineName} />}>
+      <Card key={attempt.id} order={order} attempt={attempt} delivery={delivery} />
+      <Trace order={order} attempt={attempt} pullRequest={delivery?.pullRequest ?? null} />
+    </Section>
   )
 }
 

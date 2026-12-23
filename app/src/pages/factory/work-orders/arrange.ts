@@ -16,6 +16,7 @@ export type OrderGroup = {
   color?: string
   rows: OrderRow[]
   done: number
+  counted: number
   links: ComposeLinks
 }
 
@@ -39,7 +40,7 @@ export const MOVING_PHASES = [
 const NOTHING = 'none'
 
 function phasesMeant(values: readonly string[], { phases, today }: OrderFacts): Set<string> {
-  const states = phases.map(one => phaseState(one, today))
+  const states = phases.map(one => phaseState(one, phases, today))
   const past = phases.filter((_, i) => states[i] === 'done')
   const upcoming = phases.filter((_, i) => states[i] === 'planned')
   const meant: Record<string, readonly (FactoryPhase | undefined)[]> = {
@@ -51,6 +52,8 @@ function phasesMeant(values: readonly string[], { phases, today }: OrderFacts): 
   }
   return new Set(values.flatMap(value => value in meant ? meant[value]!.flatMap(one => one ? [one.id] : []) : [value]))
 }
+
+const fold = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/[đĐ]/g, 'd').toLowerCase()
 
 const inRelation: Record<string, (row: OrderRow) => boolean> = {
   has_parent: row => !!row.parent,
@@ -78,8 +81,13 @@ export function matcher(filters: readonly IssueFilter[], search: string, facts: 
     const wanted = field === 'phase' ? phasesMeant(values, facts) : new Set(values)
     return (row: OrderRow) => read(row).some(value => wanted.has(value ?? NOTHING))
   })
-  const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean)
-  return row => tests.every(test => test(row)) && words.every(word => row.name.toLowerCase().includes(word) || row.key.toLowerCase() === word || row.key.toLowerCase().split('-')[1] === word || (word.startsWith('wo-') && row.key.toLowerCase().startsWith(word)))
+  const words = fold(search).trim().split(/\s+/).filter(Boolean)
+  return row => tests.every(test => test(row)) && words.every(word => fold(row.name).includes(word) || row.key.toLowerCase() === word || row.key.toLowerCase().split('-')[1] === word || (word.startsWith('wo-') && row.key.toLowerCase().startsWith(word)))
+}
+
+export function countsOf(field: FilterField, rows: readonly OrderRow[], view: Pick<WorkOrdersView, 'filters'>, search: string, facts: OrderFacts): (id: string) => number {
+  const left = rows.filter(matcher(view.filters.filter(one => one.field !== field), search, facts))
+  return id => left.filter(matcher([{ field, values: [id] }], '', facts)).length
 }
 
 const at = (ids: readonly string[], id: string | null): number => {
@@ -114,9 +122,9 @@ export function sorted(rows: readonly OrderRow[], { sort, direction }: Pick<Work
   return rows.toSorted((a, b) => (direction === 'desc' ? -compare(a, b) : compare(a, b)) || byKey(a, b))
 }
 
-type Slot = Omit<OrderGroup, 'rows' | 'done' | 'by'>
+type Slot = Omit<OrderGroup, 'rows' | 'done' | 'counted' | 'by'>
 
-function slotsOf(by: WorkOrderGrouping, facts: OrderFacts): Slot[] {
+export function slotsOf(by: WorkOrderGrouping, facts: OrderFacts): Slot[] {
   switch (by) {
     case 'none': return [{ id: 'all', value: null, label: 'All work orders', links: {} }]
     case 'phase': return [
@@ -150,6 +158,28 @@ const ALWAYS: ReadonlySet<WorkOrderGrouping> = new Set(['phase', 'stage', 'prior
 
 export type Arranged = { groups: OrderGroup[]; count: number; narrowed: boolean }
 
+export function nested(rows: readonly OrderRow[]): { rows: OrderRow[]; depth: Map<string, number> } {
+  const here = new Set(rows.map(one => one.id))
+  const under = new Map<string, OrderRow[]>()
+  const parentOf = (row: OrderRow): string => row.parent && row.parent.id !== row.id && here.has(row.parent.id) ? row.parent.id : ''
+  for (const row of rows) {
+    const there = under.get(parentOf(row))
+    if (there) there.push(row)
+    else under.set(parentOf(row), [row])
+  }
+  const depth = new Map<string, number>()
+  const list: OrderRow[] = []
+  const walk = (row: OrderRow, level: number): void => {
+    if (depth.has(row.id)) return
+    depth.set(row.id, level)
+    list.push(row)
+    for (const child of under.get(row.id) ?? []) walk(child, level + 1)
+  }
+  for (const row of under.get('') ?? []) walk(row, 0)
+  for (const row of rows) walk(row, 0)
+  return { rows: list, depth }
+}
+
 export function arrange(rows: readonly OrderRow[], view: WorkOrdersView, search: string, facts: OrderFacts): Arranged {
   const narrowed = !!search.trim() || view.filters.some(one => one.values.length)
   const shown = sorted(rows.filter(matcher(view.filters, search, facts)).filter(row => view.children || !row.parent), view, facts)
@@ -163,8 +193,9 @@ export function arrange(rows: readonly OrderRow[], view: WorkOrdersView, search:
     else placed.set(place, [row])
   }
   const groups = slots.map(slot => {
-    const own = placed.get(slot.id) ?? []
-    return { ...slot, by: view.group, rows: own, done: own.filter(row => row.stage === 'delivered').length }
+    const found = placed.get(slot.id) ?? []
+    const own = view.show === 'table' ? nested(found).rows : found
+    return { ...slot, by: view.group, rows: own, done: own.filter(row => row.stage === 'delivered').length, counted: own.filter(row => row.stage !== 'canceled').length }
   })
   return { groups: groups.filter(one => one.rows.length || (!narrowed && ALWAYS.has(view.group) && one.id !== NOTHING)), count: shown.length, narrowed }
 }
@@ -186,4 +217,18 @@ export function placeBefore(rows: readonly OrderRow[], id: string, before: strin
   const base = whole ? 0 : list[from - 1]?.order.order ?? 0
   const until = whole ? list.length : spot + 1
   return new Map(list.slice(from, until).map((one, i) => [one.id, base + i + 1]))
+}
+
+export function stepOver(rows: readonly OrderRow[], group: readonly OrderRow[], id: string, by: 1 | -1): { places: Map<string, number>; at: number; of: number } | null {
+  const row = group.find(one => one.id === id)
+  if (!row) return null
+  const here = new Set(group.map(one => one.id))
+  const parentOf = (one: OrderRow): string | null => one.parent && here.has(one.parent.id) ? one.parent.id : null
+  const siblings = group.filter(one => parentOf(one) === parentOf(row))
+  const now = siblings.indexOf(row)
+  const other = siblings[now + by]
+  if (!other) return null
+  const others = rows.filter(one => one.id !== id)
+  const before = by < 0 ? other.id : others[others.findIndex(one => one.id === other.id) + 1]?.id ?? null
+  return { places: placeBefore(rows, id, before), at: now + by + 1, of: siblings.length }
 }

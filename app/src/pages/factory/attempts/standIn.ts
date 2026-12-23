@@ -1,7 +1,7 @@
 import type { AgentRun, WorkAttempt, WorkAttemptContent, WorkOrder } from '../../../../../shared/index.ts'
 import { promptActivity } from '../../../lib/agent/agentSession.ts'
 import { ApiError } from '../../../lib/remote/index.ts'
-import { getState, insert, patch, uid } from '../../../lib/store.ts'
+import { getState, insert, patch, uid, update } from '../../../lib/store.ts'
 
 type Target = NonNullable<WorkOrder['target']>
 
@@ -39,7 +39,7 @@ export function startAttempt(order: WorkOrder, { machine, account, model }: Targ
     ...listed, evidence: null, summary: null, error: null, reason: null, review: null, startedAt: run.createdAt, endedAt: null,
   }
   bodies.set(attempt.id, order.body)
-  insert('agentRuns', run)
+  update(s => ({ agentRuns: [...(s.agentRuns ?? []), run] }))
   insert('workAttempts', attempt)
   patch('workOrders', order.id, { attempts: n, latestAttempt: attempt.id, stage: 'queued' })
   return attempt
@@ -71,7 +71,7 @@ export function answerRun(id: string, text: string): void {
   if (attempt.state !== 'waiting_input') throw refused('not_waiting', 'This run is not waiting for an answer.')
   const key = getState().workOrders?.find(one => one.id === attempt.order)?.key ?? ''
   const run = queuedRun({ action: 'build', order: attempt.order, key, attempt: attempt.n }, attempt.session, attempt.target)
-  insert('agentRuns', run)
+  update(s => ({ agentRuns: [...(s.agentRuns ?? []), run] }))
   patch('agentSessions', attempt.session, session => ({
     runs: [...session.runs, { id: run.id, state: 'queued' as const, startedAt: run.createdAt, agent: run.agent }],
     activities: [...session.activities, { ...promptActivity(`${run.id}-ask`, run.createdAt, text), runId: run.id }],

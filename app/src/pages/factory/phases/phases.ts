@@ -17,7 +17,7 @@ const dayOf = (iso: string): Date => {
 export const phasesOf = (all: readonly FactoryPhase[], project: string): FactoryPhase[] =>
   all.filter(one => one.project === project && !one.archivedAt).toSorted((a, b) => a.order - b.order || (a.start ?? '9').localeCompare(b.start ?? '9') || a.id.localeCompare(b.id))
 
-const isoDay = (date: Date): string => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+export const isoDay = (date: Date): string => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 
 const addDays = (date: Date, n: number): Date => new Date(date.getFullYear(), date.getMonth(), date.getDate() + n)
 

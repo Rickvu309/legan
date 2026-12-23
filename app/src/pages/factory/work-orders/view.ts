@@ -4,7 +4,7 @@ import { getState, uid, update, useStore } from '../../../lib/store.ts'
 
 export const DEFAULT_VIEW: WorkOrdersView = {
   show: 'table', group: 'phase', sort: 'manual', direction: 'asc', children: true,
-  columns: { hidden: ['type', 'blueprint', 'pull', 'phase'] }, filters: [], closed: [],
+  columns: { hidden: ['phase', 'type', 'blueprint', 'labels', 'pull'] }, filters: [], closed: [],
 }
 
 type Kept = KeptViews<WorkOrdersView>

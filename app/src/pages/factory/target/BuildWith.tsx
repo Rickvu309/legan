@@ -1,5 +1,6 @@
-import { useRef, type ComponentProps, type ReactNode } from 'react'
-import { Button, Icon, Menu, ModelLogo, PropertyRow, PropertySection, copyWithToast, usePopover } from '../../../design-system/index.ts'
+import { useRef, type ComponentProps, type ReactElement, type ReactNode } from 'react'
+import { Button, Icon, Menu, ModelLogo, PropertySection, copyWithToast, usePopover } from '../../../design-system/index.ts'
+import { OrderProp as PropertyRow } from '../work-orders/OrderProp.tsx'
 import { STAYS, accountName, accountOptions, computerOptions, modelOptions, type AccountOption, type Blocked, type ComputerOption } from './target.ts'
 import type { Target } from './useTarget.ts'
 import './target.css'
@@ -49,7 +50,7 @@ function accountEntries(target: Target): Entries {
 
 type MenuRowProps = {
   label: string
-  icon: ComponentProps<typeof PropertyRow>['icon']
+  icon: string | ReactElement
   value: string | null
   placeholder: string
   blocked: boolean

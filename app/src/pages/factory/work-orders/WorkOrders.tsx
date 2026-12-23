@@ -36,13 +36,13 @@ export function WorkOrders({ project, record }: ModulePageProps) {
   const Show = SHOWS[view.show]
   const list = listPath('workOrder', project.id)
   return (
-    <Panel bodyClassName="wo-body" title={<Crumbs items={order ? [{ label: 'Work orders', to: list }, { label: order.key }] : [{ label: 'Work orders' }]} />} actions={(
+    <Panel className="wo-panel" bodyClassName="wo-body" title={<Crumbs items={order ? [{ label: 'Work orders', to: list }, { label: order.key }] : [{ label: 'Work orders' }]} />} actions={(
       <>
-        <Button size="sm" icon="plus" onClick={() => openNewWorkOrder({ project: project.id })}>New work order</Button>
-        <AgentButton context={{ type: 'project', id: project.id }} />
+        {!order && <Button size="sm" className="wo-new" icon="plus" aria-label="New work order" onClick={() => openNewWorkOrder({ project: project.id })}><span className="wo-new-label">New work order</span></Button>}
+        <AgentButton className="wo-agent" context={{ type: 'project', id: project.id }} />
       </>
     )}>
-      <OrderSheet order={order} keys={keys} onOpen={openOrder} onClose={() => navigate(list)}>
+      <OrderSheet order={order} keys={keys} onClose={() => navigate(list)}>
         {rows.length ? (
           <div className="wo-list">
             <OrdersToolbar project={project.id} rows={rows} arranged={arranged} facts={facts} views={views} search={search} onSearch={setSearch} />

@@ -1,8 +1,8 @@
 import { useEffect, useId, useState } from 'react'
 import type { FactoryPhase } from '../../../../../shared/index.ts'
 import { Button, DatePopover, Input, usePopover } from '../../../design-system/index.ts'
-import { isoDay, todayISO } from '../../../lib/today.ts'
-import { dateText, editPhase, endsBeforeStart, lengthText, nameTaken, overlapOf, type Dates } from './phases.ts'
+import { todayISO } from '../../../lib/issueFields.ts'
+import { dateText, editPhase, endsBeforeStart, isoDay, lengthText, nameTaken, overlapOf, type Dates } from './phases.ts'
 import './phases.css'
 
 type FieldProps = { phase: FactoryPhase; phases: readonly FactoryPhase[] }

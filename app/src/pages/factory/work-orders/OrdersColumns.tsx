@@ -1,0 +1,126 @@
+import { useMemo } from 'react'
+import type { PullRequest, WorkOrderGrouping, WorkOrderSort } from '../../../../../shared/index.ts'
+import { Avatar, CellText, Icon, PriorityIcon, Tag, Tooltip, priorityLabel, type RecordTableColumn } from '../../../design-system/index.ts'
+import { useStore } from '../../../lib/store.ts'
+import { dayText } from '../kit/kinds.ts'
+import { StageMark } from '../kit/marks.tsx'
+import { useRecords } from '../kit/useEdits.ts'
+import type { OrderFacts } from './arrange.ts'
+import { editOrder, pickBlueprint } from './changes.ts'
+import { assigneeItems, blueprintItems, labelItems, phaseItems, priorityItems, stageItems, typeItems, type MenuItem } from './menus.tsx'
+import { typeLabel, type OrderRow } from './row.ts'
+import './orders-icons.ts'
+
+export const COLUMNS = [
+  { id: 'stage', label: 'Stage' },
+  { id: 'priority', label: 'Priority' },
+  { id: 'assignee', label: 'Assignee' },
+  { id: 'phase', label: 'Phase' },
+  { id: 'type', label: 'Type' },
+  { id: 'blueprint', label: 'Blueprint' },
+  { id: 'labels', label: 'Labels' },
+  { id: 'pull', label: 'Pull request' },
+  { id: 'updated', label: 'Updated' },
+] as const
+
+export const SORTS: readonly WorkOrderSort[] = ['name', 'stage', 'priority', 'assignee', 'phase', 'type', 'updated']
+
+export const columnOf = (group: WorkOrderGrouping): string | null => group === 'label' ? 'labels' : group === 'none' || group === 'stage' ? null : group
+
+export const pinsMayChange = ({ order, stage }: OrderRow): boolean => !order.attempts && (stage === 'draft' || stage === 'ready')
+
+const SEARCH_FROM = 9
+
+const textOf = (item: MenuItem): string => String(item.searchText ?? item.label ?? '').toLowerCase()
+
+function menu(label: string, size: number, build: () => MenuItem[]) {
+  return {
+    label, search: size >= SEARCH_FROM,
+    items: (query: string) => query ? build().filter(one => !one.separator && textOf(one).includes(query.toLowerCase())) : build(),
+  }
+}
+
+const PULLS = { open: { icon: 'woPullOpen', word: 'open' }, merged: { icon: 'woPullMerged', word: 'merged' }, closed: { icon: 'woPullClosed', word: 'closed' } } as const
+
+export const pullWords = ({ number, state }: PullRequest): string => `#${number}, ${PULLS[state].word}`
+
+const PullMark = ({ pull }: { pull: PullRequest }) => <Icon name={PULLS[pull.state].icon} size={14} className={`ot-pull-${pull.state}`} />
+
+const Quiet = ({ icon, children }: { icon?: string; children: string }) => <span className="ot-quiet">{icon && <Icon name={icon} />}<span className={icon ? 'sr-only' : ''}>{children}</span></span>
+
+function NameCell({ row }: { row: OrderRow }) {
+  const blockers = row.waitsFor.map(one => `${one.key} ${one.name}`)
+  return (
+    <CellText trail={(
+      <span className="ot-trail">
+        {blockers.length > 0 && <Tooltip label={<>Blocked by {blockers.join(', ')}</>}><span className="ot-blocked"><Icon name="woBlocked" size={14} /><span className="sr-only">Blocked by {blockers.join(', ')}</span></span></Tooltip>}
+        {row.pull && <Tooltip label={`Pull request ${pullWords(row.pull)}`}><span className="ot-mark"><PullMark pull={row.pull} /><span className="sr-only">Pull request {pullWords(row.pull)}</span></span></Tooltip>}
+        {row.key}
+      </span>
+    )}>{row.name || 'Untitled'}</CellText>
+  )
+}
+
+const StageCell = ({ row }: { row: OrderRow }) => (
+  <Tooltip label={row.short === row.words ? '' : row.words}>
+    <Tag tone={row.tone} iconNode={<StageMark stage={row.stage} latestAttempt={row.state} />}>
+      {row.short === row.words ? row.words : <><span aria-hidden="true">{row.short}</span><span className="sr-only">{row.words}</span></>}
+    </Tag>
+  </Tooltip>
+)
+
+function LabelsCell({ ids, facts }: { ids: readonly string[]; facts: OrderFacts }) {
+  const own = facts.labels.filter(one => ids.includes(one.id))
+  if (!own.length) return <Quiet>None</Quiet>
+  return (
+    <Tooltip label={own.length > 1 ? own.map(one => one.name).join(', ') : ''}>
+      <span className="ot-labels">
+        <span className="wo-dot" style={{ background: own[0]!.color }} />
+        <span className="ot-cut">{own[0]!.name}</span>
+        {own.length > 1 && <span className="ot-more"><span aria-hidden="true">+{own.length - 1}</span><span className="sr-only">, {own.slice(1).map(one => one.name).join(', ')}</span></span>}
+      </span>
+    </Tooltip>
+  )
+}
+
+export function useOrderColumns(project: string, facts: OrderFacts, group: WorkOrderGrouping): RecordTableColumn<OrderRow>[] {
+  const me = useStore(s => s.session.me)
+  const blueprints = useRecords('blueprints', project)
+  return useMemo(() => {
+    const { people, phases, labels } = facts
+    const names = new Map(people.map(one => [one.id, one.name]))
+    const phaseNames = new Map(phases.map(one => [one.id, one.name]))
+    const columns: RecordTableColumn<OrderRow>[] = [
+      { key: 'name', label: 'Name', sortable: true, minWidth: 160, render: row => <NameCell row={row} /> },
+      { key: 'stage', label: 'Stage', sortable: true, width: 'clamp(128px, 39cqi, 160px)', minWidth: 112, render: row => <StageCell row={row} />, menu: row => menu('Stage', 0, () => stageItems(row)) },
+      {
+        key: 'priority', label: 'Priority', sortable: true, width: 92, minWidth: 72, foldBelow: 480,
+        render: row => <span className="ot-priority"><PriorityIcon priority={row.priority} /><span className="ot-word">{priorityLabel(row.priority)}</span></span>,
+        menu: row => menu('Priority', 0, () => priorityItems(row.priority, priority => editOrder(row.id, { priority }))),
+      },
+      {
+        key: 'assignee', label: 'Assignee', sortable: true, width: 152, minWidth: 92, foldBelow: 600,
+        render: row => row.assignee && names.has(row.assignee) ? <><Avatar id={row.assignee} size={20} /><CellText>{names.get(row.assignee)}</CellText></> : <Quiet icon="person">No assignee</Quiet>,
+        menu: row => menu('Assignee', people.length, () => assigneeItems(people, me, row.assignee, assignee => editOrder(row.id, { assignee }))),
+      },
+      {
+        key: 'phase', label: 'Phase', sortable: true, width: 160, foldBelow: 640,
+        render: row => row.phase && phaseNames.has(row.phase) ? <CellText>{phaseNames.get(row.phase)}</CellText> : <Quiet>No phase</Quiet>,
+        menu: row => menu('Phase', phases.length, () => phaseItems(phases, project, row.phase, phase => editOrder(row.id, { phase }))),
+      },
+      { key: 'type', label: 'Type', sortable: true, width: 124, foldBelow: 640, render: row => typeLabel(row.type), menu: row => menu('Type', 0, () => typeItems(row.type, type => editOrder(row.id, { type }))) },
+      {
+        key: 'blueprint', label: 'Blueprint', width: 220, foldBelow: 640,
+        render: row => row.blueprint ? <CellText trail={row.blueprint.key}>{row.blueprint.name}</CellText> : <Quiet>No blueprint</Quiet>,
+        menu: row => pinsMayChange(row) ? menu('Blueprint', blueprints.length, () => blueprintItems(blueprints, row.blueprint?.id ?? null, (id, revision) => pickBlueprint(row.id, id, revision))) : null,
+      },
+      { key: 'labels', label: 'Labels', width: 148, foldBelow: 640, render: row => <LabelsCell ids={row.labels} facts={facts} />, menu: row => menu('Labels', labels.length, () => labelItems(labels, row.labels, ids => editOrder(row.id, { labels: ids }))) },
+      {
+        key: 'pull', label: 'Pull request', width: 128, foldBelow: 640,
+        render: ({ pull }) => pull ? <a className="ot-pull" href={pull.url} target="_blank" rel="noreferrer" tabIndex={-1}><PullMark pull={pull} />#{pull.number}<span className="ot-state">{PULLS[pull.state].word}</span></a> : <Quiet>None</Quiet>,
+      },
+      { key: 'updated', label: 'Updated', sortable: true, width: 88, foldBelow: 920, render: row => <span className="ot-quiet">{dayText(row.updated)}</span> },
+    ]
+    return columns.filter(one => one.key !== columnOf(group))
+  }, [project, facts, group, me, blueprints])
+}

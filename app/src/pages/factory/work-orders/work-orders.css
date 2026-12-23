@@ -1,8 +1,10 @@
+.wo-panel > .panel-head { container: wo-head / inline-size; }
+@container wo-head (max-width: 480px) {
+  .wo-new, .wo-agent { width: 28px; padding: 0; }
+  .wo-new-label, .wo-agent .agent-label { display: none; }
+}
 .wo-body { display: flex; min-height: 0; overflow: hidden; }
 .wo-list { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; height: 100%; }
-.wo-dot { width: 8px; height: 8px; border-radius: 50%; }
-.wo-stage { display: contents; }
-.iss-inline .proplist-row:has(.wo-stage) { order: -1; }
 .wo-from { flex: none; align-self: center; color: var(--caption); }
 .wo-scope { display: block; width: 100%; margin-top: var(--space-2); color: var(--body); overflow-wrap: anywhere; resize: none; }
 .wo-scope::placeholder { color: var(--caption); }

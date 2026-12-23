@@ -13,7 +13,7 @@ export const priorityItems = (value: PriorityId | null, pick: (id: PriorityId) =
 export const typeItems = (value: WorkOrderType | null, pick: (id: WorkOrderType) => void): MenuItem[] =>
   TYPES.map(({ id, label }) => ({ id, label, radio: true, checked: value === id, onSelect: () => pick(id) }))
 
-export function assigneeItems(people: readonly Person[], me: string, value: string | null | undefined, pick: (id: string | null) => void): MenuItem[] {
+export function assigneeItems(people: readonly Pick<Person, 'id' | 'name'>[], me: string, value: string | null | undefined, pick: (id: string | null) => void): MenuItem[] {
   const ordered = people.toSorted((a, b) => Number(b.id === me) - Number(a.id === me) || a.name.localeCompare(b.name))
   return [
     { id: 'none', label: 'No assignee', icon: 'person', radio: true, checked: value === null, onSelect: () => pick(null) },
@@ -26,7 +26,7 @@ export function phaseItems(phases: readonly FactoryPhase[], project: string, val
     { id: 'none', label: 'No phase', icon: 'calendar', radio: true, checked: value === null, onSelect: () => pick(null) },
     ...phases.map(phase => ({
       id: phase.id, label: phase.name, searchText: phase.name, icon: 'calendar', radio: true, checked: value === phase.id, onSelect: () => pick(phase.id),
-      trail: phaseState(phase) === 'current' ? `Current, ${spanText(phase)}` : spanText(phase),
+      trail: phaseState(phase, phases) === 'current' ? `Current, ${spanText(phase)}` : spanText(phase),
     })),
     { separator: true },
     { id: 'new', label: 'New phase', icon: 'plus', onSelect: () => pick(addPhase(project).id) },

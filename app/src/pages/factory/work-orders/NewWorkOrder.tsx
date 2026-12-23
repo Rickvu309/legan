@@ -38,8 +38,10 @@ export function openNewWorkOrder({ project, blueprint, phase, assignee, parent, 
 
 const NONE: never[] = []
 
-const currentPhase = (project: string | null): string | null =>
-  project && (phasesOf(getState().factoryPhases ?? [], project).find(one => phaseState(one) === 'current')?.id ?? null)
+function currentPhase(project: string | null): string | null {
+  const phases = phasesOf(getState().factoryPhases ?? [], project ?? '')
+  return phases.find(one => phaseState(one, phases) === 'current')?.id ?? null
+}
 
 const given = (links: Links): Partial<Extra> => Object.fromEntries(Object.entries(links).filter(([, value]) => value !== undefined))
 

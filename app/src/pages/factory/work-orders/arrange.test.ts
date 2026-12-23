@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkOrdersView } from '../../../../../shared/index.ts'
-import { arrange, placeBefore, type OrderFacts } from './arrange.ts'
+import { arrange, countsOf, nested, placeBefore, stepOver, type OrderFacts } from './arrange.ts'
 import type { OrderRow } from './row.ts'
 
 const row = (n: number, extra: Partial<OrderRow> = {}, order?: number): OrderRow => ({
@@ -62,4 +62,41 @@ test('dropping a row puts it exactly there, whether or not the rows had a place 
   assert.equal(after(bare, 'w1', null), 'w2 w3 w4 w1')
   assert.equal(after(mixed, 'w4', 'w3'), 'w1 w2 w4 w3')
   assert.equal(after(mixed, 'w1', 'w4'), 'w2 w3 w1 w4')
+})
+
+test('search ignores accents, so Vietnamese titles are found without them', () => {
+  assert.deepEqual(shape([row(1, { name: 'Đối chiếu công nợ' }), row(2)], view({ group: 'none' }), 'doi cong no'), [['All work orders', 'WO-1']])
+})
+
+test('a child follows its parent inside a group, and stands alone when the parent is elsewhere', () => {
+  const parent = { id: 'w3', key: 'WO-3', name: '' }
+  const { rows, depth } = nested([row(1, { parent }), row(2), row(3)])
+  assert.equal(rows.map(one => one.id).join(' '), 'w2 w3 w1')
+  assert.equal(depth.get('w1'), 1)
+  assert.equal(nested([row(1, { parent }), row(2)]).depth.get('w1'), 0)
+})
+
+test('an option counts what the other filters leave', () => {
+  const rows = [row(1, { priority: 'high', phase: 'p2' }), row(2, { priority: 'low', phase: 'p2' }), row(3, { priority: 'high' })]
+  const count = countsOf('phase', rows, view({ filters: [{ field: 'priority', values: ['high'] }, { field: 'phase', values: ['p1'] }] }), '', facts)
+  assert.deepEqual(['p2', '@current', 'none', 'p1'].map(count), [1, 1, 1, 0])
+})
+
+test('a step moves a row past its neighbour in the group, also when other groups lie between them', () => {
+  const rows = [row(1), row(2, { phase: 'p1' }), row(3), row(4, { phase: 'p1' }), row(5)]
+  const group = [rows[0]!, rows[2]!, rows[4]!]
+  const order = (id: string, by: 1 | -1) => {
+    const places = stepOver(rows, group, id, by)!.places
+    const at = (one: OrderRow) => places.get(one.id) ?? Infinity
+    return rows.toSorted((a, b) => at(a) - at(b)).filter(one => group.includes(one)).map(one => one.id).join(' ')
+  }
+  assert.equal(order('w1', 1), 'w3 w1 w5')
+  assert.equal(order('w5', -1), 'w1 w5 w3')
+  assert.equal(order('w3', 1), 'w1 w5 w3')
+  assert.equal(stepOver(rows, group, 'w1', -1), null)
+})
+
+test('canceled work doesn’t count against a phase', () => {
+  const [group] = arrange([row(1, { stage: 'delivered' }), row(2, { stage: 'canceled' }), row(3)], view({ group: 'none' }), '', facts).groups
+  assert.deepEqual([group!.done, group!.counted, group!.rows.length], [1, 2, 3])
 })

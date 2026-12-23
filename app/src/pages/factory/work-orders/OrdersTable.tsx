@@ -1,5 +1,129 @@
+import { useMemo, useState, type KeyboardEvent } from 'react'
+import type { WorkOrderSort } from '../../../../../shared/index.ts'
+import { Avatar, Icon, PriorityIcon, ProgressRing, RecordTable, Tag, toast, type DataTableGroup, type DataTableKey, type DataTableSort } from '../../../design-system/index.ts'
+import { useStore } from '../../../lib/store.ts'
+import { StageMark } from '../kit/marks.tsx'
+import type { StageGroup } from '../kit/stages.ts'
+import { phaseState, spanText } from '../phases/phases.ts'
+import { nested, slotsOf, stepOver, type OrderGroup } from './arrange.ts'
+import { dropOn, editOrder } from './changes.ts'
+import { assigneeItems, labelItems, phaseItems, priorityItems, stageItems, typeItems, type MenuItem } from './menus.tsx'
+import { orderCount } from './orders-bulk.ts'
+import { SORTS, useOrderColumns } from './OrdersColumns.tsx'
+import { OrdersNothing } from './OrdersNothing.tsx'
+import { OrdersPhaseEdit } from './OrdersPhaseEdit.tsx'
+import { OrdersSelection } from './OrdersSelection.tsx'
+import type { OrderRow } from './row.ts'
 import type { OrdersViewProps } from './viewProps.ts'
+import './orders-table.css'
 
-export function OrdersTable({ arranged }: OrdersViewProps) {
-  return <p>{arranged.count}</p>
+const GROUP_STAGE = { 'Needs you': 'needs_input', Working: 'queued', Ready: 'ready', Draft: 'draft', Delivered: 'delivered', Canceled: 'canceled' } as const satisfies Record<StageGroup, string>
+
+function Glyph({ group }: { group: OrderGroup }) {
+  if (group.by === 'stage') return <StageMark stage={GROUP_STAGE[group.value as StageGroup]} />
+  if (group.by === 'priority') return <PriorityIcon priority={group.id} />
+  if (group.by === 'assignee') return group.value ? <Avatar id={group.value} size={18} /> : <Icon name="person" />
+  if (group.by === 'label') return group.color ? <span className="wo-dot ot-groupdot" style={{ background: group.color }} /> : <Icon name="tag" />
+  return <Icon name={group.by === 'blueprint' ? 'facBlueprints' : 'calendar'} />
+}
+
+const Share = ({ done, total }: { done: number; total: number }) => (
+  <span className="ot-share"><span aria-hidden="true"><ProgressRing done={done} total={total} size="sm" label="" /></span><span>{done} of {total}<span className="ot-share-word"> delivered</span></span></span>
+)
+
+const NONE: DataTableKey[] = []
+
+export function OrdersTable({ project, rows, arranged, facts, view, set, openId, onOpen, onAdd, onClear }: OrdersViewProps) {
+  const me = useStore(s => s.session.me)
+  const columns = useOrderColumns(project, facts, view.group)
+  const [selected, setSelected] = useState<DataTableKey[]>(NONE)
+  const [news, setNews] = useState('')
+  const { groups, count } = arranged
+  const depths = useMemo(() => new Map(groups.flatMap(group => [...nested(group.rows).depth])), [groups])
+  const picked = useMemo(() => {
+    const ids = new Set(selected)
+    return ids.size ? groups.flatMap(group => group.rows.filter(row => ids.has(row.id))) : []
+  }, [selected, groups])
+  const pickedIds = useMemo(() => picked.map(row => row.id), [picked])
+  const { closed } = view
+
+  const sections = useMemo(() => groups.map((group): DataTableGroup<OrderRow> => {
+    const { id, by, label, phase, done, counted } = group
+    if (by === 'none') return { id, rows: group.rows }
+    const open = !closed.includes(id)
+    return {
+      id, rows: group.rows, keepEmpty: true, label, glyph: <Glyph group={group} />, open,
+      onToggle: () => set({ closed: open ? [...closed, id] : closed.filter(one => one !== id) }),
+      ...(phase && { meta: spanText(phase) }),
+      ...(phase && phaseState(phase, facts.phases, facts.today) === 'current' && { badge: <Tag>Current</Tag> }),
+      ...(counted > 0 && { count: undefined }),
+      actions: <>{phase && <OrdersPhaseEdit phase={phase} />}{counted > 0 && <Share done={done} total={counted} />}</>,
+      ...((by !== 'stage' || id === 'Draft') && { onAdd: () => onAdd(group), addLabel: 'Add work order' }),
+    }
+  }), [groups, closed, facts.phases, facts.today, set, onAdd])
+
+  const sort: DataTableSort | null = SORTS.includes(view.sort) ? { key: view.sort, dir: view.direction } : null
+  const onSort = ({ key, dir }: DataTableSort) =>
+    set(view.sort === key && view.direction === 'desc' && dir === 'asc' ? { sort: 'manual', direction: 'asc' } : { sort: key as WorkOrderSort, direction: dir })
+
+  const groupOf = (row: OrderRow) => groups.find(group => group.rows.some(one => one.id === row.id))
+  const stepped = (row: OrderRow, by: 1 | -1) => view.sort === 'manual' ? stepOver(rows, groupOf(row)?.rows ?? [], row.id, by) : null
+  const step = (row: OrderRow, by: 1 | -1) => {
+    if (view.sort !== 'manual') {
+      toast('Rows move only in manual order', { tone: 'error', replaceKey: 'orders-manual', action: 'Use manual', onAction: () => set({ sort: 'manual', direction: 'asc' }) })
+      return
+    }
+    const result = stepped(row, by)
+    if (!result) return
+    for (const [id, order] of result.places) editOrder(id, { order })
+    setNews(`${row.key} is ${result.at} of ${result.of}`)
+  }
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (!event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return
+    const id = (event.target as HTMLElement).closest<HTMLElement>('[data-row]')?.dataset['row']
+    const row = id && rows.find(one => one.id === id)
+    if (!row) return
+    event.preventDefault()
+    step(row, event.key === 'ArrowUp' ? -1 : 1)
+  }
+
+  const movesOf = (row: OrderRow): MenuItem[] => {
+    const from = groupOf(row)
+    if (!from || view.group === 'none') return []
+    return slotsOf(view.group, facts).filter(one => one.id !== from.id).flatMap(slot => {
+      const drop = dropOn(row, from, { by: view.group, value: slot.value })
+      if (!drop) return []
+      return [{ id: slot.id, label: slot.label, onSelect: 'do' in drop ? drop.do : () => { toast(drop.refused, { tone: 'error' }) } }]
+    })
+  }
+  const rowActions = (row: OrderRow): MenuItem[] => {
+    const moves = movesOf(row)
+    const { id, pull } = row
+    return [
+      { id: 'open', label: 'Open', icon: 'expand', onSelect: () => onOpen(row.key) },
+      ...(pull ? [{ id: 'pull', label: `Open pull request #${pull.number}`, icon: 'openOut', onSelect: () => { window.open(pull.url, '_blank', 'noopener') } }] : []),
+      { separator: true },
+      { id: 'stage', label: 'Stage', icon: 'statusTodo', submenu: stageItems(row) },
+      { id: 'priority', label: 'Priority', icon: 'priorityHigh', submenu: priorityItems(row.priority, priority => editOrder(id, { priority })) },
+      { id: 'assignee', label: 'Assignee', icon: 'person', submenu: assigneeItems(facts.people, me, row.assignee, assignee => editOrder(id, { assignee })), submenuSearch: true },
+      { id: 'phase', label: 'Phase', icon: 'calendar', submenu: phaseItems(facts.phases, project, row.phase, phase => editOrder(id, { phase })) },
+      { id: 'type', label: 'Type', icon: 'issue', submenu: typeItems(row.type, type => editOrder(id, { type })) },
+      ...(facts.labels.length ? [{ id: 'labels', label: 'Labels', icon: 'tag', submenu: labelItems(facts.labels, row.labels, labels => editOrder(id, { labels })), submenuSearch: true }] : []),
+      { separator: true },
+      { id: 'up', label: 'Move up', icon: 'chevronUp', shortcut: ['⌥', '↑'], disabled: !stepped(row, -1), onSelect: () => step(row, -1) },
+      { id: 'down', label: 'Move down', icon: 'chevronDown', shortcut: ['⌥', '↓'], disabled: !stepped(row, 1), onSelect: () => step(row, 1) },
+      ...(moves.length ? [{ id: 'move', label: 'Move to', icon: 'arrowRight', submenu: moves, submenuSearch: moves.length > 8 }] : []),
+    ]
+  }
+
+  return (
+    <div className="ot" onKeyDown={onKeyDown}>
+      <RecordTable fill label="Work orders" columns={columns} groups={sections} layout={view.columns} onLayoutChange={layout => set({ columns: layout })}
+        sort={sort} onSort={onSort} onRowClick={row => onOpen(row.key)} rowActions={rowActions} selectedIds={pickedIds} onSelect={setSelected} openId={openId}
+        depth={row => depths.get(row.id) ?? 0} empty={<OrdersNothing onClear={onClear} />}
+        footer={count === rows.length ? orderCount(count) : `${count} of ${orderCount(rows.length)}`} />
+      <OrdersSelection project={project} rows={picked} facts={facts} onClear={() => setSelected(NONE)} />
+      <div role="status" className="sr-only">{news}</div>
+    </div>
+  )
 }

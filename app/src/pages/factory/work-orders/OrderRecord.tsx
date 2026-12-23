@@ -1,0 +1,120 @@
+import { useLayoutEffect, useRef, useState } from 'react'
+import type { WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
+import { Button, Callout, PropertyList, Textarea } from '../../../design-system/index.ts'
+import { useStore } from '../../../lib/store.ts'
+import { DeliveryProblem } from '../delivery/DeliverySlot.tsx'
+import { RecordBody, Section, Title } from '../kit/RecordPage.tsx'
+import { SaveProblem } from '../kit/SaveNote.tsx'
+import { useEdits } from '../kit/useEdits.ts'
+import { NewerCallout } from './Newer.tsx'
+import { newerRevision } from './newer.ts'
+import { OrderActivity } from './OrderActivity.tsx'
+import { OrderBlocked } from './OrderBlocked.tsx'
+import { OrderChildren } from './OrderChildren.tsx'
+import { OrderContext } from './OrderContext.tsx'
+import { OrderCriteria } from './OrderCriteria.tsx'
+import { OrderLinks } from './OrderLinks.tsx'
+import { attemptsId, OrderNext, useNextStep } from './OrderNext.tsx'
+import { OrderProperties } from './OrderProperties.tsx'
+import { OrderPull } from './OrderPull.tsx'
+import { rowsOf, useOrderRows } from './rows.ts'
+import { slots } from './slots.ts'
+import './work-orders.css'
+import './order-sheet.css'
+
+const NONE: never[] = []
+const BUILDING: ReadonlySet<WorkOrderStage> = new Set(['queued', 'running', 'needs_input'])
+const CAN_MOVE: ReadonlySet<WorkOrderStage> = new Set(['draft', 'ready', 'failed', 'review', 'changes_requested', ...BUILDING])
+
+const TWO_COLUMNS = 720
+const FULL_BELOW = 900
+
+function useInline() {
+  const ref = useRef<HTMLDivElement>(null)
+  const [inline, setInline] = useState(false)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const measure = () => setInline(el.clientWidth < TWO_COLUMNS || (el.closest('.sheet')?.clientWidth ?? Infinity) < FULL_BELOW)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  return { ref, inline }
+}
+
+export function OrderRecord({ order: saved, open }: { order: WorkOrder; open: number | null }) {
+  const edits = useEdits('workOrders', saved)
+  const order = edits.value
+  const rows = useOrderRows(saved.project)
+  const { id, key, stage } = order
+  const orphan = useStore(s => !s.projects.some(one => one.id === saved.project))
+  const blueprints = useStore(s => s.blueprints) ?? NONE
+  const revisions = useStore(s => s.factoryRevisions) ?? NONE
+  const deliveries = useStore(s => s.workDeliveries) ?? NONE
+  const attempts = (useStore(s => s.workAttempts) ?? NONE).filter(one => one.order === id).toSorted((a, b) => a.n - b.n)
+  const latest = attempts.find(one => one.id === order.latestAttempt)
+  const older = attempts.filter(one => one !== latest).toReversed()
+  const row = rows.find(one => one.id === id) ?? rowsOf([order], { attempts, deliveries, blueprints })[0]!
+  const newer = CAN_MOVE.has(stage) ? newerRevision(order, { blueprints, revisions }) : null
+  const { step, buildAgain } = useNextStep(saved, edits, attempts, row)
+  const { ref, inline } = useInline()
+  const { AttemptLine, AttemptsSlot, DeliverySlot, FoundBy, TargetSlot } = slots
+
+  const next = <OrderNext order={order} step={step} latest={latest} />
+  const pull = row.pull && <OrderPull pull={row.pull} />
+  const properties = <>
+    {TargetSlot && <TargetSlot order={order} attempts={attempts} />}
+    <OrderProperties order={order} row={row} rows={rows} edit={edits.edit} />
+  </>
+  const links = <>
+    <OrderContext order={order} />
+    <OrderLinks order={order} rows={rows} />
+  </>
+  return (
+    <div ref={ref} className="wo-record fac-page" data-inline={inline || undefined}>
+      <div className="wo-main">
+        <Title label="Work order title" className="wo-title" value={order.title} onChange={title => edits.edit({ title })} />
+        {inline && <>{next}{pull}<PropertyList className="wo-inline">{properties}</PropertyList></>}
+        <div className="wo-callouts">
+          <SaveProblem edits={edits} recordKey={key} />
+          {order.archivedAt && (
+            <Callout size="sm" title={`${key} is archived`}>
+              <p>It’s hidden from the project’s list. Everything in it is kept.</p>
+              <Button size="sm" onClick={() => edits.edit({ archivedAt: null })}>Restore</Button>
+            </Callout>
+          )}
+          {orphan && <Callout tone="pending" size="sm" icon="alert" title="This project was deleted"><p>{key} is kept, and you can still read, edit and copy it. Nothing new can start from it.</p></Callout>}
+          <DeliveryProblem order={order} attempts={attempts} {...(buildAgain && { onBuildAgain: buildAgain })} />
+          <OrderBlocked row={row} rows={rows} />
+          {newer && <NewerCallout order={order} newer={newer} building={BUILDING.has(stage) ? order.attempts : null} saved={edits.saved} />}
+        </div>
+        <RecordBody id={id} value={order.body} placeholder="What should the agent build?" onChange={body => edits.edit({ body })} />
+        {FoundBy && <FoundBy order={order} />}
+        <Section title="Out of scope">
+          <Textarea bare autoSize rows={1} className="wo-scope type-reading" aria-label="Out of scope" placeholder="What should the agent leave alone?" value={order.outOfScope} onChange={event => edits.edit({ outOfScope: event.target.value })} />
+        </Section>
+        <OrderCriteria order={order} attempts={attempts} onChange={criteria => edits.edit({ criteria })} />
+        <OrderChildren order={order} rows={rows} />
+        {latest && AttemptsSlot && (
+          <div id={attemptsId(id)} className="wo-attempts" tabIndex={-1}>
+            <Section title="Attempts" count={attempts.length}>
+              <AttemptsSlot order={order} attempts={attempts} open={open} />
+              {older.length > 0 && AttemptLine && <ol className="wo-older" aria-label="Earlier attempts">{older.map(one => <AttemptLine key={one.id} order={order} attempts={attempts} attempt={one} />)}</ol>}
+            </Section>
+          </div>
+        )}
+        {DeliverySlot && <DeliverySlot order={order} attempts={attempts} />}
+        {inline && <PropertyList className="wo-inline-more">{links}</PropertyList>}
+        <OrderActivity order={saved} attempts={attempts} />
+      </div>
+      {!inline && (
+        <aside className="wo-side" aria-label="Work order details">
+          {next}
+          <PropertyList className="wo-card">{pull}{properties}{links}</PropertyList>
+        </aside>
+      )}
+    </div>
+  )
+}

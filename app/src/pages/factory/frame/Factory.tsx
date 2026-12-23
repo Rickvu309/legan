@@ -8,17 +8,18 @@ import { KINDS, type RecordKind } from '../kit/kinds.ts'
 import { RecordNotFound } from '../kit/RecordPage.tsx'
 import { RequirementPage } from '../requirements/RequirementPage.tsx'
 import { ReviewPage } from '../review/ReviewPage.tsx'
+import { LoneWorkOrder } from '../work-orders/LoneWorkOrder.tsx'
 import { FactoryFrame } from './FactoryFrame.tsx'
 import { MODULES } from './modules.ts'
 
 export type RouteProps = { params: Record<string, string>; query: Record<string, string>; path: string }
 
-type RecordRoute = { kind: RecordKind; Page?: ComponentType<RouteProps> }
+type RecordRoute = { kind: RecordKind; Page?: ComponentType<RouteProps>; WithoutProject?: ComponentType<RouteProps> }
 
 const RECORDS: Record<string, RecordRoute> = {
   requirement: { kind: 'requirement', Page: RequirementPage },
   blueprint: { kind: 'blueprint', Page: BlueprintPage },
-  'work-order': { kind: 'workOrder' },
+  'work-order': { kind: 'workOrder', WithoutProject: LoneWorkOrder },
   review: { kind: 'workOrder', Page: ReviewPage },
 }
 
@@ -35,7 +36,8 @@ export function Factory(props: RouteProps) {
   const module = MODULES.find(one => one.id === id)
   if (kind && !projectId) return <RecordNotFound kind={kind} id={key ?? ''} />
   if (!on && !kind) return <Notice title="The software factory is off" text="Turn it on for this workspace, then open the project again." action="Open Settings" to="/settings/factory" />
-  if (!project && route?.Page) return <route.Page {...props} />
+  const Alone = route?.Page ?? route?.WithoutProject
+  if (!project && Alone) return <Alone {...props} />
   if (!project) return <Notice title="Project not found" text="It may have been deleted." action="Back to projects" to="/projects" />
   if (!module) return <Notice title="Page not found" text="This page was moved or never existed." action={`Back to ${project.name}`} to={`/factory/${project.id}`} />
   return (
