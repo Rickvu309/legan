@@ -276,6 +276,7 @@ export const Drag: Story = {
     await expect(ghost()).toBeInTheDocument()
     await userEvent.keyboard('{Escape}')
     await expect(ghost()).toBeNull()
+    await expect(document.documentElement).not.toHaveAttribute('data-tree-drag')
     fireEvent.pointerUp(tree, { pointerId: 1 })
     await expect(args.onMove).toHaveBeenCalledTimes(calls + 1)
     await expect(args.onOpen).not.toHaveBeenCalled()

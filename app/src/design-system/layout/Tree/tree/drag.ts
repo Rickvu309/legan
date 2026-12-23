@@ -110,6 +110,7 @@ export function useTreeDrag(root: RefObject<HTMLElement | null>, source: RefObje
         }
       }
       ghost.current?.toggleAttribute('data-denied', !drop)
+      document.documentElement.dataset['treeDrag'] = drop ? 'move' : 'denied'
     }
     const tick = () => {
       frame = requestAnimationFrame(tick)
