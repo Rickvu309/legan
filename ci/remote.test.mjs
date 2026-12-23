@@ -161,7 +161,7 @@ test('plan writes the outputs the workflow reads, and a refusal writes the summa
 })
 
 test('a site drive opens only the public Legan sites, signed out, and installs no server', () => {
-  for (const site of ['https://design.legan.app', 'design.legan.app', 'https://design.legan.app/', 'https://legan.app']) assert.ok(publicSite(site), site)
+  for (const site of ['https://design.legan.app', 'design.legan.app', 'https://design.legan.app/', 'https://legan.app', 'https://task.legan.app']) assert.ok(publicSite(site), site)
   for (const site of ['https://evil.example', 'http://design.legan.app', 'https://design.legan.app.evil.example', 'https://user@design.legan.app', 'https://design.legan.app/iframe.html', 'https://legan.app:8443', 'javascript:alert(1)']) assert.equal(publicSite(site), null, site)
   const checked = checkTask({ task: 'drive', options: { site: 'design.legan.app', steps: ['open /iframe.html?id=pages--inbox&viewMode=story', 'shot inbox'] } })
   assert.deepEqual(checked.problems, [])
