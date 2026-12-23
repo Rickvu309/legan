@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentSession } from '../../../../../shared/index.ts'
-import { getRoute } from '../../../lib/router.ts'
+import { getRoute, navigate } from '../../../lib/router.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { data } from '../demo.ts'
@@ -180,5 +180,20 @@ export const Nothing: Story = {
     await expect(chats.queryByRole('region')).toBeNull()
     await expect(within(canvasElement).getByRole('group', { name: 'Suggestions' })).toBeVisible()
     await expect(within(canvasElement).queryByRole('region', { name: 'Workspace' })).toBeNull()
+  },
+}
+
+export const SendIsPale: Story = {
+  ...page('/factory/invoices', { setup: smallProject }),
+  name: 'Send is as pale on Agents as on Home until there is something to send',
+  play: async ({ canvasElement }) => {
+    const home = getComputedStyle(await within(canvasElement).findByRole('button', { name: 'Start chat' })).opacity
+    navigate(PATH)
+    const send = await within(canvasElement).findByRole('button', { name: 'Send' })
+    await waitFor(() => expect(send).toBeDisabled())
+    await expect(getComputedStyle(send).opacity).toBe(home)
+    await expect(Number(home)).toBeLessThan(1)
+    await userEvent.type(within(canvasElement).getByRole('textbox', { name: /Legan|Ask|Message/ }), 'What is late?')
+    await waitFor(() => expect(getComputedStyle(within(canvasElement).getByRole('button', { name: 'Send' })).opacity).toBe('1'))
   },
 }

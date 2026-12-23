@@ -36,6 +36,8 @@
   --shadow-control: 0 0 transparent;
   --shadow-menu: 0 0 0 1px var(--rule), 0 2px 6px var(--hairline);
   --speed-highlight-out: 100ms;
+  --send-off: .45;
+  --status-danger: var(--error-text);
   --focus-ring: color-mix(in srgb, var(--accent-dot) 50%, transparent);
 }
 :root[data-look="factory"] {

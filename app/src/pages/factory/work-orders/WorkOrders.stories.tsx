@@ -243,3 +243,14 @@ export const CreateRefused: Story = {
 }
 
 export const NotFound: Story = { ...page('/work-order/WO-99', { setup: startOver }) }
+
+export const KeyOnce: Story = {
+  ...page('/work-order/WO-9'),
+  name: 'An open work order shows its key once',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(within(canvasElement).getByRole('button', { name: 'Copy link' })).toBeVisible())
+    const main = canvasElement.querySelector('main')!
+    const shown = [...main.querySelectorAll<HTMLElement>('*')].filter(one => one.textContent === 'WO-9' && !one.children.length && !one.closest('[role=table]') && one.checkVisibility())
+    await expect(shown).toHaveLength(1)
+  },
+}

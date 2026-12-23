@@ -108,7 +108,7 @@ export function useOrderColumns(project: string, facts: OrderFacts, group: WorkO
     const names = new Map(people.map(one => [one.id, one.name]))
     const phaseNames = new Map(phases.map(one => [one.id, one.name]))
     const columns: RecordTableColumn<OrderRow>[] = [
-      { key: 'name', label: 'Name', sortable: true, minWidth: 160, render: row => <NameCell row={row} folds={folds} /> },
+      { key: 'name', label: 'Name', sortable: true, minWidth: 160, fit: row => [row.name || 'Untitled', 52 + 24 * [asksYou(row.stage), folds.count(row.id) > 0, folds.count(row.id) > 0, row.waitsFor.length > 0, !!row.pull].filter(Boolean).length], render: row => <NameCell row={row} folds={folds} /> },
       { key: 'stage', label: 'Stage', sortable: true, width: 'var(--ot-stage, clamp(118px, 36cqi, 140px))', minWidth: 104, foldBelow: 330, render: row => <StageCell row={row} />, menu: row => menu('Stage', 0, () => stageItems(row)) },
       {
         key: 'priority', label: 'Priority', sortable: true, width: 80, minWidth: 72, foldBelow: 812,
@@ -116,18 +116,18 @@ export function useOrderColumns(project: string, facts: OrderFacts, group: WorkO
         menu: row => menu('Priority', 0, () => priorityItems(row.priority, priority => editOrder(row.id, { priority }))),
       },
       {
-        key: 'assignee', label: 'Assignee', sortable: true, width: 142, minWidth: 92, foldBelow: 724,
+        key: 'assignee', label: 'Assignee', sortable: true, width: 142, minWidth: 92, foldBelow: 724, fit: row => [names.get(row.assignee ?? '') ?? '', 28],
         render: row => row.assignee && names.has(row.assignee) ? <><Avatar id={row.assignee} size={20} /><CellText>{names.get(row.assignee)}</CellText></> : <Quiet icon="person">No assignee</Quiet>,
         menu: row => menu('Assignee', people.length, () => assigneeItems(people, me, row.assignee, assignee => editOrder(row.id, { assignee }))),
       },
       {
-        key: 'phase', label: 'Phase', sortable: true, width: 160, foldBelow: 640,
+        key: 'phase', label: 'Phase', sortable: true, width: 160, foldBelow: 640, fit: row => [phaseNames.get(row.phase ?? '') ?? ''],
         render: row => row.phase && phaseNames.has(row.phase) ? <CellText>{phaseNames.get(row.phase)}</CellText> : <Quiet>No phase</Quiet>,
         menu: row => menu('Phase', phases.length, () => phaseItems(phases, project, row.phase, phase => editOrder(row.id, { phase }))),
       },
       { key: 'type', label: 'Type', sortable: true, width: 124, foldBelow: 640, render: row => typeLabel(row.type), menu: row => menu('Type', 0, () => typeItems(row.type, type => editOrder(row.id, { type }))) },
       {
-        key: 'blueprint', label: 'Blueprint', width: 220, foldBelow: 640,
+        key: 'blueprint', label: 'Blueprint', width: 220, foldBelow: 640, fit: row => [row.blueprint?.name ?? '', 48],
         render: row => row.blueprint ? <CellText trail={row.blueprint.key}>{row.blueprint.name}</CellText> : <Quiet>No blueprint</Quiet>,
         menu: row => pinsMayChange(row) ? menu('Blueprint', blueprints.length, () => blueprintItems(blueprints, row.blueprint?.id ?? null, (id, revision) => pickBlueprint(row.id, id, revision))) : null,
       },

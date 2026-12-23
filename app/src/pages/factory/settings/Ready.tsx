@@ -44,7 +44,7 @@ export function Ready({ project, computer }: { project: string; computer: string
     navigate(to)
   }
   return (
-    <SettingsSection title="Ready to build" description={ready.says} {...(facts.failed && { actions: <Button size="sm" onClick={retry}>Try again</Button> })}>
+    <SettingsSection title={mayBuild ? 'Ready to build' : 'Build setup'} description={ready.says} {...(facts.failed && { actions: <Button size="sm" onClick={retry}>Try again</Button> })}>
       <ReadyList {...ready} mayBuild={mayBuild} checking={checking} onRetry={retry} onFix={onFix} repositories={settingsPath(project)} idle={NO_PICKER} />
     </SettingsSection>
   )

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { Button, CodeBlock, Dialog, Icon, SettingsCard, SettingsRow, toast } from '../../../design-system/index.ts'
 import { api } from '../../../lib/remote/index.ts'
 import { useFleet } from '../kit/fleet.ts'
-import { NOT_OPEN } from './mayBuild.ts'
 import type { Readiness, ReadyRow, RowFix, RowState } from './readiness.ts'
 import type { FixAction } from './target.ts'
 import './ready.css'
@@ -37,7 +36,7 @@ export function ReadyList({ rows, note, mayBuild, checking, onRetry, onFix, repo
   return (
     <>
       <SettingsCard flush className="ft-ready">
-        {!mayBuild && <SettingsRow compact label={<><Icon name="shield" size={16} className="ft-mark" />Build access</>}><span className="ft-value">{NOT_OPEN}</span></SettingsRow>}
+        {!mayBuild && <SettingsRow compact label={<><Icon name="shield" size={16} className="ft-mark" />Build access</>}><span className="ft-value">Not open yet</span></SettingsRow>}
         {rows.map(one => {
           const { icon, words } = MARKS[one.state]
           const fix = one.fix && !(one.fix.does && one.fix.does !== 'resume' && idle.includes(one.fix.does)) ? one.fix : null
