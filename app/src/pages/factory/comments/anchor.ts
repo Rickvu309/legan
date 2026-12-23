@@ -11,7 +11,7 @@ type Flat = { pieces: Piece[]; text: string; at: { piece: number; offset: number
 
 const SURE_LENGTH = 12
 const EDGE_LENGTH = 4
-const KEPT = 0.6
+const KEPT = 0.8
 
 const bare = (text: string) => text.replaceAll('\u200b', '')
 const flat = (text: string) => text.replace(/[\n\u200b]/g, '')

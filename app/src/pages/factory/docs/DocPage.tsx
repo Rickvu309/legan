@@ -96,7 +96,7 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary, note
   useHotkey('mod+shift+,|mod+<', copyLink)
   useHotkey('mod+.', copyId)
   const options = usePopover<HTMLButtonElement>()
-  const close = useCallback(() => setPane(null), [])
+  const close = useCallback(() => { setPane(null); setThread(null) }, [])
   const toggle = (next: PaneId) => setPane(now => now === next ? null : next)
   const paneButton = (next: PaneId, icon: string, label: string, count = 0) => (
     <IconButton icon={icon} label={label} pressed={pane === next} className={count ? 'doc-counted' : ''} onClick={() => toggle(next)}>
@@ -164,8 +164,8 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary, note
                 {kind === 'requirement' && <Criteria value={record.criteria ?? NONE} onChange={criteria => edits.edit({ criteria } as never)} />}
               </>}
               {after}
-              <CommentLayer on={on} project={record.project} content={content} column={column} comments={comments} active={thread} onActive={setThread} paneOpen={pane === 'comments'} readOnly={reviewing}
-                onAsk={({ text }) => void actions.askLegan?.(undefined, { type: 'project', id: record.project, quote: { label: record.title, text } })} />
+              {!reviewing && <CommentLayer on={on} project={record.project} content={content} column={column} comments={comments} active={thread} onActive={setThread} paneOpen={pane === 'comments'} onPane={room === 'small' ? undefined : () => setPane('comments')} onLink={bar && !bar.view.plain ? bar.run.link : undefined}
+                onAsk={({ text }) => void actions.askLegan?.(undefined, { type: 'project', id: record.project, quote: { label: record.title, text } })} />}
             </div>
           </div>
           {mode === 'review' ? <ReviewBar review={review} /> : changes.length > 0 && <ReviewOffer count={changes.length} onReview={() => setMode('review')} />}

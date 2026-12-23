@@ -49,7 +49,7 @@
 .cmt-list-threads { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); flex: 1; align-content: start; padding: var(--space-1) var(--space-3) var(--space-4); }
 .cmt-list .cmt-card { scroll-margin-block: var(--space-12) 72px; }
 .cmt-list > .empty { flex: 1; }
-.cmt-list-foot { position: sticky; bottom: 0; z-index: 2; margin-top: auto; padding: var(--space-2) var(--space-3) var(--space-3); background: var(--panel); }
+.cmt-list-foot { position: sticky; bottom: -1px; z-index: 2; margin-top: auto; padding: var(--space-2) var(--space-3) var(--space-3); background: var(--panel); }
 .cmt-list-foot .composer.reply .composer-card { padding: var(--space-1-5) var(--space-1-5) var(--space-1-5) var(--space-3); border-radius: var(--r-item); background: var(--raised); box-shadow: inset 0 0 0 1px var(--field); }
 .cmt-list-foot .composer.reply .composer-card:focus-within { box-shadow: inset 0 0 0 1px var(--accent-text); }
 @media (hover: none) { .cmt-card .composer-input, .cmt-list .composer-input { font-size: 16px !important; } }

@@ -23,6 +23,8 @@ type CommentLayerProps = {
   active: string | null
   onActive: (id: string | null) => void
   paneOpen: boolean
+  onPane?: (() => void) | undefined
+  onLink?: (() => void) | undefined
   cards?: boolean
   onAsk?: ((picked: { block: string | null; text: string }) => void) | undefined
   readOnly?: boolean
@@ -40,7 +42,7 @@ const short = (text: string) => text.length > 60 ? `${text.slice(0, 60).trimEnd(
 
 const threadOf = (id: string) => `[data-thread="${CSS.escape(id)}"]`
 
-export function CommentLayer({ on, project, content, column, comments, active, onActive, paneOpen, cards = true, onAsk, readOnly = false }: CommentLayerProps) {
+export function CommentLayer({ on, project, content, column, comments, active, onActive, paneOpen, onPane, onLink, cards = true, onAsk, readOnly = false }: CommentLayerProps) {
   const { body, criteria } = content
   const layer = useRef<HTMLDivElement>(null)
   const bar = useRef<HTMLDivElement>(null)
@@ -92,12 +94,14 @@ export function CommentLayer({ on, project, content, column, comments, active, o
     onActive(null)
     if (held) giveBack(opener.current.range, opener.current.field)
   }
+  const inPane = !paneOpen && geometry?.place === 'under' ? onPane : undefined
   const send = (text: string) => {
     if (!draft) return
     const id = startThread({ on, project, quote: draft, text })
     setDraft(null)
     onActive(id)
-    if (paneOpen) giveBack(opener.current.range, opener.current.field)
+    inPane?.()
+    if (paneOpen || inPane) giveBack(opener.current.range, opener.current.field)
     else focusNext.current = id
   }
   const openTile = (group: Placed[], tile: HTMLElement) => {
@@ -106,7 +110,8 @@ export function CommentLayer({ on, project, content, column, comments, active, o
     opener.current = { range: null, field: tile }
     setDraft(null)
     onActive(id)
-    if (!paneOpen) focusNext.current = id
+    if (inPane) inPane()
+    else if (!paneOpen) focusNext.current = id
   }
 
   useHotkey('mod+alt+m', () => {
@@ -200,7 +205,7 @@ export function CommentLayer({ on, project, content, column, comments, active, o
         )
       })}
       {geometry && !readOnly && !draft && !picked && <BlockButton column={columnOf} layer={layer} left={geometry.edge} roomy={geometry.roomy} taken={taken} geometry={geometry} onStart={beginWhole} />}
-      {geometry && picked && !draft && <PassageBar bar={bar} picked={picked} start={geometry.start} edge={geometry.edge} onAsk={onAsk && ask} onComment={readOnly ? undefined : beginPicked} />}
+      {geometry && picked && !draft && <PassageBar bar={bar} picked={picked} start={geometry.start} edge={geometry.edge} onAsk={onAsk && ask} onComment={readOnly ? undefined : beginPicked} onLink={onLink && (() => { clear(); onLink() })} />}
       {margin && open.map(placed => {
         const { id } = placed.comment
         return spots[id] && <Stand key={id} id={id} style={styleOf(id)} strong={id === chosen}><ThreadCard placed={placed} active={id === chosen} onActive={next => { setDraft(null); onActive(next) }} /></Stand>

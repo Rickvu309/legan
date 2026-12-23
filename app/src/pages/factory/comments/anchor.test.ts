@@ -41,6 +41,7 @@ test('a comment stays on its passage when a few letters in it change', () => {
   const fixed = doc([p('a', 'So finance stops chasing people by hand.')])
   assert.deepEqual([place(quote, fixed), isEdited(quote, fixed)], [[{ block: 'a', start: 3, end: 39 }], true])
   assert.equal(place(quote, doc([p('a', 'So finance writes one email a week by hand.')])), null)
+  assert.equal(place({ block: 'a', text: 'one text message before an invoice', start: 0 }, doc([p('a', 'one email before an invoice')])), null)
 })
 
 test('a criterion keeps its thread when its words change, and loses it when it is removed', () => {

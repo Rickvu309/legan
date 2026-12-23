@@ -78,7 +78,7 @@ function Page({ requirement: saved, asked, isNew }: { requirement: Requirement; 
       properties={(
         <PropertySection title="Properties">
           <PropertyRow icon={<SpecMark state={spec.state} frozen={<Icon name="docRow" />} />} label="Revision" {...(seeRevisions && { onClick: seeRevisions })}>{spec.words}</PropertyRow>
-          <PropertyRow icon="folder" label="Section">{SECTIONS.requirement.find(one => one.id === requirementSection(requirement))?.label}</PropertyRow>
+          <PropertyRow icon="folder" label="Section" className="doc-only-beside">{SECTIONS.requirement.find(one => one.id === requirementSection(requirement))?.label}</PropertyRow>
           <PropertyRow icon="checkCircle" label="Acceptance criteria" placeholder="No criteria yet">{requirement.criteria.length > 0 && (requirement.criteria.length === 1 ? '1 criterion' : `${requirement.criteria.length} criteria`)}</PropertyRow>
         </PropertySection>
       )}

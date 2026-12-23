@@ -201,3 +201,18 @@ export const Narrow: Story = {
     await expect(doc.querySelector('.doc-scroll')!.scrollWidth).toBeLessThanOrEqual(doc.querySelector('.doc-scroll')!.clientWidth)
   },
 }
+
+export const OnAMiddleWidePage: Story = {
+  ...page(PATH, { now }),
+  name: 'A tile opens its thread beside the text, not over it',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await waitFor(() => expect(canvasElement.querySelector('[data-tile~="cmt-1"], .cmt-stand')).not.toBeNull())
+    const tile = canvasElement.querySelector<HTMLElement>('[data-tile~="cmt-1"]')
+    if (!tile) return
+    await userEvent.click(tile)
+    const pane = await canvas.findByRole('complementary', { name: 'Comments' })
+    await waitFor(() => expect(pane.querySelector('[data-thread="cmt-1"][data-active]')).toBeVisible())
+    await expect(canvasElement.querySelector('.cmt-stand')).toBeNull()
+  },
+}
