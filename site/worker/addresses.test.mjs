@@ -9,6 +9,7 @@ import { APP_CSP, APP_HEADERS } from './headers.js'
 
 const SITE = 'https://legan.app'
 const TASK = 'https://task.legan.app'
+const FACTORY = 'https://factory.legan.app'
 const API = 'https://api.example.test'
 const FROM_APP = { referer: SITE + '/', 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'document' }
 const CLEARED = '__Host-legan_session=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax'
@@ -17,12 +18,13 @@ const SHELL = '<!doctype html><html lang="en"><head><script src="/assets/app/rec
 const LOGIN = SHELL.replace('id="root"', 'id="root" data-login')
 const LANDING = '<!doctype html><title>landing</title>'
 const NOT_FOUND = '<!doctype html><title>not found</title>'
+const CHOOSE = SHELL.replace('id="root"', 'id="root" data-choose')
 const KEPT = '<!doctype html><script src="/assets/app/kept.js"></script>'
 
 const ASSETS = {
   async fetch(input) {
     const { pathname } = new URL(input instanceof Request ? input.url : input)
-    const page = { '/': LANDING, '/assets/app/': SHELL, '/assets/app/login': LOGIN, '/404': NOT_FOUND, '/assets/app/kept': KEPT }[pathname]
+    const page = { '/': LANDING, '/assets/app/': SHELL, '/assets/app/login': LOGIN, '/assets/app/choose': CHOOSE, '/404': NOT_FOUND, '/assets/app/kept': KEPT }[pathname]
     if (page) return new Response(page, { headers: { 'content-type': 'text/html' } })
     if (/\.[a-z0-9]+$/.test(pathname) && !pathname.includes('missing')) return new Response('file ' + pathname)
     return new Response(NOT_FOUND, { status: 404, headers: { 'content-type': 'text/html' } })
@@ -70,7 +72,7 @@ afterEach(() => {
   STAYS_ON_SITE.clear()
 })
 
-const settings = (move, extra = {}) => ({ ASSETS, BACKEND_ORIGIN: API, TASK_ORIGIN: TASK, ...(move === undefined ? {} : { TASK_MOVE: move }), ...extra })
+const settings = (move, extra = {}) => ({ ASSETS, BACKEND_ORIGIN: API, TASK_ORIGIN: TASK, FACTORY_ORIGIN: FACTORY, ...(move === undefined ? {} : { TASK_MOVE: move }), ...extra })
 const ask = (address, { cookie, method = 'GET', headers = {}, env = settings('on') } = {}) =>
   worker.fetch(new Request(address, { method, headers: { ...(cookie ? { cookie: `__Host-legan_session=${cookie}` } : {}), ...headers } }), env)
 
@@ -94,12 +96,12 @@ async function follow(address, { jar = {}, env, headers = {} }) {
   }
 }
 
-const kindOf = body => ({ [LANDING]: 'landing', [NOT_FOUND]: 'missing' })[body] ?? (body.includes('data-login') ? 'login' : body.includes('id="root"') ? 'app' : 'other')
+const kindOf = body => ({ [LANDING]: 'landing', [NOT_FOUND]: 'missing' })[body] ?? (body.includes('data-choose') ? 'choose' : body.includes('data-login') ? 'login' : body.includes('id="root"') ? 'app' : 'other')
 
 const NEVER_REDIRECTED = ['/api', '/api/health', '/api/machines/poll?wait=1', '/assets/app/index-CQYqdrw0.js', '/assets/app/missing-12345678.js', '/version.json', '/install.sh', '/install.ps1', '/runner', '/runner/manifest.json', '/runner/0.2.0/cli.mjs', '/runner/latest']
 
 test('the runner and installer paths are never answered with a redirect, because a connected computer that meets one drops its key for good', async () => {
-  for (const origin of [SITE, TASK, 'https://www.legan.app']) {
+  for (const origin of [SITE, TASK, FACTORY, 'https://www.legan.app']) {
     for (const move of ['on', 'split', 'back', undefined]) {
       for (const cookie of [undefined, 'site-token', 'task-token']) {
         for (const path of NEVER_REDIRECTED) {
@@ -146,46 +148,58 @@ for (const [state, set] of [['working', null], ['refusing connections', 'refused
   })
 }
 
-const FACTORY = ['/acme/factory', '/acme/factory/', '/acme//factory/p1', '/acme/factory/p1/work-orders?view=board', '/acme/factory/p1/agents/c1', '/acme/requirement/REQ-1', '/acme/blueprint/BP-1?a=b', '/acme/work-order/WO-1/review?attempt=2', '/acme/test-case/TC-1', '/acme/test-run/TR-1', '/acme/feedback/FB-1', '/acme/theme/THM-1']
+const FACTORY_PATHS = ['/acme/factory', '/acme/factory/', '/acme//factory/p1', '/acme/factory/p1/work-orders?view=board', '/acme/factory/p1/agents/c1', '/acme/requirement/REQ-1', '/acme/blueprint/BP-1?a=b', '/acme/work-order/WO-1/review?attempt=2', '/acme/test-case/TC-1', '/acme/test-run/TR-1', '/acme/feedback/FB-1', '/acme/theme/THM-1']
 const TASKS = ['/acme/issues', '/acme/issue/LEG-1?tab=a&q=%2F%2Fx', '/acme/factoryx', '/acme/requirements/REQ-1', '/acme/search?q=a&type=factory', '/acme/project/p1?tab=factory', '/acme/document/factory', '/acme/settings/factory']
 const loginFor = path => '/login?next=' + encodeURIComponent(path)
 const EVERY_KIND = [
   '/', '/login', '/login/', '/kept', '/acme', '/acme/', '/acme?a=b', '/app', '/app/', '/app/issue/LEG-1?tab=a', '/app/factory/p1', '/app/work-order/WO-1?a=b', '/pricing', '/favicon.svg', '/robots.txt',
-  ...FACTORY, ...TASKS, ...['/acme', '/app', '/app/issue/LEG-1', '/app/factory/p1', '//evil.example', ...FACTORY, ...TASKS].map(loginFor),
+  ...FACTORY_PATHS, ...TASKS, ...['/acme', '/app', '/app/issue/LEG-1', '/app/factory/p1', '//evil.example', ...FACTORY_PATHS, ...TASKS].map(loginFor),
 ]
 const STATES = [undefined, 'on', 'split', 'back']
-const PEOPLE = ['none', 'live', 'dead', 'new-'].flatMap(here => ['none', 'live', 'dead', 'new-'].map(there => ({ here, there })))
-const jarOf = ({ here, there }) => Object.fromEntries([[SITE, here, 'site'], [TASK, there, 'task']].filter(([, session]) => session !== 'none')
-  .map(([origin, session, name]) => [origin, session === 'live' ? `${name}-token` : session === 'new-' ? `new-${name}` : 'dead']))
+const ALL = [SITE, TASK, FACTORY]
+const NAMES = new Map([[SITE, 'site'], [TASK, 'task'], [FACTORY, 'factory']])
+const SESSIONS = ['none', 'live', 'dead']
+const PEOPLE = [...SESSIONS.flatMap(site => SESSIONS.flatMap(task => SESSIONS.map(factory => [site, task, factory]))), ['new', 'new', 'new'], ['new', 'none', 'live'], ['live', 'new', 'none'], ['none', 'live', 'new']]
+const jarOf = person => Object.fromEntries(ALL.map((origin, i) => [origin, person[i]]).filter(([, session]) => session !== 'none')
+  .map(([origin, session]) => [origin, { live: `${NAMES.get(origin)}-token`, new: `new-${NAMES.get(origin)}`, dead: 'dead' }[session]]))
+const inWorkspace = path => path.split('?')[0].split('/').filter(Boolean)[1]
+const livesAt = path => (FACTORY_PAGES.has(inWorkspace(path)) ? FACTORY : TASK)
 
-test('no page at either address goes in a circle or takes more than two steps, in any state, for anyone', async () => {
-  live.set('new-site', SITE).set('new-task', TASK)
-  await Promise.all(STATES.flatMap(state => [SITE, TASK].flatMap(start => EVERY_KIND.flatMap(path => PEOPLE.map(async person => {
+test('no page at any address goes in a circle or takes more than two steps, in any state, for anyone, and in split every app page ends where it lives', async () => {
+  live.set('factory-token', FACTORY)
+  for (const [origin, name] of NAMES) live.set(`new-${name}`, origin)
+  await Promise.all(STATES.flatMap(state => ALL.flatMap(start => EVERY_KIND.flatMap(path => PEOPLE.map(async person => {
     const end = await follow(start + path, { jar: jarOf(person), env: settings(state) })
-    const label = `${state}, ${JSON.stringify(person)}: ${end.seen.join(' -> ')}`
+    const label = `${state}, ${person}: ${end.seen.join(' -> ')}`
     assert.ok(end.seen.length <= 3, label)
     assert.ok([200, 404].includes(end.status), label)
-    if (state === 'split' && kindOf(end.body) === 'app') {
-      const place = new URL(end.at).pathname.split('/').filter(Boolean)[1]
-      assert.equal(new URL(end.at).origin, place === undefined ? TASK : FACTORY_PAGES.has(place) ? SITE : TASK, label)
-    }
+    const { origin, pathname } = new URL(end.at)
+    const kind = kindOf(end.body)
+    if (state !== 'split') {
+      assert.notEqual(origin, FACTORY, label)
+      assert.notEqual(kind, 'choose', label)
+    } else if (kind === 'app') assert.equal(origin, inWorkspace(pathname) === undefined ? TASK : livesAt(pathname), label)
+    else if (['choose', 'landing'].includes(kind)) assert.equal(origin, SITE, label)
   })))))
 })
 
-test('split: the Factory is served at legan.app and every other page at task.legan.app, in one step, signed in or not', async () => {
+test('split: each app is served at its own address and leads to every other page in one step, signed in or not', async () => {
   const env = settings('split')
   for (const cookie of [undefined, 'site-token', 'dead']) {
-    for (const [paths, home, away] of [[FACTORY, SITE, TASK], [TASKS, TASK, SITE]]) {
+    for (const [paths, home] of [[FACTORY_PATHS, FACTORY], [TASKS, TASK]]) {
       for (const path of paths) {
         const served = await ask(home + path, { cookie, env })
         assert.equal(served.status, 200, home + path)
         assert.equal(kindOf(await served.text()), 'app')
-        for (const page of [path, loginFor(path)]) {
-          const moved = await ask(away + page, { cookie, env })
-          assert.equal(moved.status, 302, away + page)
-          assert.equal(moved.headers.get('location'), home + page)
-          assert.equal(moved.headers.get('cache-control'), 'private, no-store')
-          assert.equal(moved.headers.get('vary'), 'cookie')
+        assert.equal(served.headers.get('x-robots-tag'), 'noindex')
+        for (const away of ALL.filter(origin => origin !== home)) {
+          for (const page of [path, loginFor(path)]) {
+            const moved = await ask(away + page, { cookie, env })
+            assert.equal(moved.status, 302, away + page)
+            assert.equal(moved.headers.get('location'), home + page)
+            assert.equal(moved.headers.get('cache-control'), 'private, no-store')
+            assert.equal(moved.headers.get('vary'), 'cookie')
+          }
         }
       }
     }
@@ -193,59 +207,128 @@ test('split: the Factory is served at legan.app and every other page at task.leg
   assert.equal(calls.length, 0)
 })
 
-test('split: signing in at legan.app leads to the Factory, and at task.legan.app to the task app', async () => {
+test('split: signing in leads to the page that offers the apps at legan.app, and to its own app at the other two', async () => {
   const env = settings('split')
+  live.set('factory-token', FACTORY)
   const end = async (address, jar = {}) => {
-    const { at, body } = await follow(address, { jar, env })
+    const { at, body } = await follow(address, { jar: { ...jar }, env })
     return [at, kindOf(body)]
   }
-  const site = () => ({ [SITE]: 'site-token' })
-  const task = () => ({ [TASK]: 'task-token' })
+  const [site, task, factory] = ALL.map(origin => ({ [origin]: `${NAMES.get(origin)}-token` }))
   assert.deepEqual(await end(SITE + '/'), [SITE + '/', 'landing'])
   assert.deepEqual(await end(SITE + '/login'), [SITE + '/login', 'login'])
-  for (const path of ['/', '/login', '/acme', '/acme/', '/app', loginFor('/acme')]) assert.deepEqual(await end(SITE + path, site()), [SITE + '/acme/factory', 'app'], path)
-  assert.deepEqual(await end(SITE + '/acme?a=b', site()), [SITE + '/acme/factory?a=b', 'app'])
-  for (const jar of [{}, { [SITE]: 'dead' }, { [TASK]: 'task-token' }]) {
-    assert.deepEqual(await end(SITE + '/acme?a=b', { ...jar }), [SITE + '/acme/factory?a=b', 'app'])
-    assert.deepEqual(await end(SITE + '/app', { ...jar }), [SITE + '/app/factory', 'app'])
+  for (const path of ['/', '/login', '/acme', '/app', loginFor('/acme'), loginFor('/app')]) assert.deepEqual(await end(SITE + path, site), [SITE + '/acme', 'choose'], path)
+  assert.deepEqual(await end(SITE + '/acme'), [SITE + loginFor('/acme'), 'login'])
+  assert.deepEqual(await end(SITE + '/app'), [SITE + '/login', 'login'])
+  for (const path of ['/', '/login', '/acme', '/app']) assert.deepEqual(await end(TASK + path, task), [TASK + '/acme', 'app'], path)
+  for (const path of ['/', '/login', '/acme', '/app', '/app/factory', loginFor('/acme')]) assert.deepEqual(await end(FACTORY + path, factory), [FACTORY + '/acme/factory', 'app'], path)
+  for (const jar of [{}, { [FACTORY]: 'dead' }, task]) assert.deepEqual(await end(FACTORY + '/acme?a=b', jar), [FACTORY + '/acme/factory?a=b', 'app'])
+  assert.deepEqual(await end(FACTORY + '/'), [FACTORY + '/login', 'login'])
+  assert.deepEqual(await end(SITE + '/app/factory/p1', factory), [FACTORY + '/acme/factory/p1', 'app'])
+  assert.deepEqual(await end(SITE + loginFor('/acme/factory/p1'), { ...site, ...factory }), [FACTORY + '/acme/factory/p1', 'app'])
+  for (const [origin, name] of NAMES) {
+    live.set(`new-${name}`, origin)
+    assert.deepEqual(await end(origin + '/', { [origin]: `new-${name}` }), [origin + '/login', 'login'])
   }
-  for (const path of ['/', '/login', '/acme', '/app']) assert.deepEqual(await end(TASK + path, task()), [TASK + '/acme', 'app'], path)
-  assert.deepEqual(await end(TASK + '/app/factory/p1', site()), [SITE + '/acme/factory/p1', 'app'])
-  assert.deepEqual(await end(SITE + loginFor('/acme/issue/LEG-1')), [TASK + loginFor('/acme/issue/LEG-1'), 'login'])
-  assert.deepEqual(await end(TASK + loginFor('/acme/factory/p1'), site()), [SITE + '/acme/factory/p1', 'app'])
-  live.set('new-site', SITE)
-  assert.deepEqual(await end(SITE + '/', { [SITE]: 'new-site' }), [SITE + '/login', 'login'])
 })
 
-test('split: every app page says where each kind of page lives and frames nothing, and no other state says it', async () => {
-  const tag = `<meta name="legan-places" content="factory=${SITE} task=${TASK}">\n`
-  for (const page of [SITE + '/acme/factory', TASK + '/acme/issues', TASK + '/acme']) {
-    const res = await ask(page, { env: settings('split') })
-    assert.equal(await res.text(), SHELL.replace('</head>', tag + '</head>'), page)
+test('split: every app page and the page that offers the apps say where each app lives and frame nothing, and no other state says it', async () => {
+  const tag = `<meta name="legan-places" content="factory=${FACTORY} task=${TASK}">\n`
+  for (const [page, body] of [[FACTORY + '/acme/factory', SHELL], [TASK + '/acme/issues', SHELL], [TASK + '/acme', SHELL], [SITE + '/acme', CHOOSE]]) {
+    const res = await ask(page, { cookie: 'site-token', env: settings('split') })
+    assert.equal(await res.text(), body.replace('</head>', tag + '</head>'), page)
     assert.equal(res.headers.get('content-security-policy'), APP_CSP)
+    assert.equal(res.headers.get('x-robots-tag'), 'noindex')
+    assert.match(res.headers.get('cache-control'), /no-store/)
   }
   for (const state of STATES.filter(state => state !== 'split')) {
     for (const page of [SITE + '/acme/factory', TASK + '/acme/issues']) assert.ok(!(await (await ask(page, { env: settings(state) })).text()).includes('legan-places'), `${page}, ${state}`)
   }
 })
 
-test('split: the address says which app it is, keeps both sign-ins linked and takes no text', () => {
-  const read = (origin, state) => addressOf(new URL(origin + '/acme'), settings(state))
-  for (const [origin, app, other] of [[SITE, 'factory', TASK], [TASK, 'task', SITE]]) {
-    assert.deepEqual(read(origin, 'split'), { serves: app === 'task' ? 'task' : 'site', app, places: { factory: SITE, task: TASK }, other, linked: true, textAt: null, end: TASK })
-    for (const state of STATES.filter(state => state !== 'split')) assert.deepEqual([read(origin, state).app, read(origin, state).places], [null, null])
+const roleOf = (origin, state, extra) => addressOf(new URL(origin + '/acme'), settings(state, extra))
+
+test('split: the address says its role, its app and every other address, keeps the sign-ins linked and takes no text', () => {
+  for (const [origin, serves, app, other] of [[SITE, 'hub', null, TASK], [TASK, 'task', 'task', SITE], [FACTORY, 'factory', 'factory', TASK]]) {
+    assert.deepEqual(roleOf(origin, 'split'), { serves, app, places: { factory: FACTORY, task: TASK }, other, others: ALL.filter(one => one !== origin), linked: true, textAt: null, end: SITE, hub: SITE })
+    for (const state of STATES.filter(state => state !== 'split')) assert.deepEqual([roleOf(origin, state).hub, roleOf(origin, state).app, roleOf(origin, state).places], [null, null, null])
   }
 })
 
-test('split: logging out ends the sign-in at both addresses, and /kept answers the other address alone', async () => {
-  for (const own of [SITE, TASK]) {
-    const jar = { [SITE]: 'site-token', [TASK]: 'task-token' }
-    live = new Map([['site-token', SITE], ['task-token', TASK]])
-    const end = await follow(own + '/logout', { jar, env: settings('split'), headers: { referer: own + '/' } })
+test('split without a Factory address of its own is the move, never a Factory at legan.app or in the task app’s place', () => {
+  for (const FACTORY_ORIGIN of [undefined, '', 'nonsense', SITE, TASK]) {
+    for (const origin of [SITE, TASK]) assert.deepEqual(roleOf(origin, 'split', { FACTORY_ORIGIN }), roleOf(origin, 'on', { FACTORY_ORIGIN }), `${origin}, ${FACTORY_ORIGIN}`)
+  }
+})
+
+test('before the split the Factory’s address leads every page to the same page of the task app, and serves nothing itself', async () => {
+  for (const state of [undefined, 'on', 'back', 'off']) {
+    for (const path of ['/', '/login', '/logout', '/kept', '/acme', '/acme/factory/p1', '/acme/issues?a=b', '/app', '/favicon.svg', '/robots.txt', '/pricing']) {
+      const res = await ask(FACTORY + path, { cookie: 'factory-token', env: settings(state) })
+      assert.equal(res.status, 302, path)
+      assert.equal(res.headers.get('location'), TASK + path)
+    }
+  }
+  assert.equal(calls.length, 0)
+})
+
+const signedInEverywhere = () => {
+  live = new Map(ALL.map(origin => [`${NAMES.get(origin)}-token`, origin]))
+  return Object.fromEntries(ALL.map(origin => [origin, `${NAMES.get(origin)}-token`]))
+}
+
+test('split: logging out of an app goes on to legan.app, ends both of those sign-ins and stops at its sign-in page', async () => {
+  for (const own of ALL) {
+    const jar = signedInEverywhere()
+    const end = await follow(own + '/logout', { jar, env: settings('split'), headers: { referer: own + '/', 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'document' } })
+    assert.deepEqual(end.seen, [own + '/logout', ...(own === SITE ? [] : [SITE + '/logout?last']), SITE + '/login'])
     assert.equal(kindOf(end.body), 'login')
-    assert.deepEqual([jar, live.size], [{}, 0])
+    const left = ALL.filter(origin => origin !== own && origin !== SITE)
+    assert.deepEqual([Object.keys(jar), [...live.values()]], [left, left], own)
+  }
+})
+
+test('split: with linked sessions, logging out of one app leaves no session alive anywhere', async () => {
+  const answer = globalThis.fetch
+  globalThis.fetch = async (target, init) => {
+    const res = await answer(target, init)
+    if (new URL(target).pathname === '/api/auth/sign-out' && res.status === 204) live.clear()
+    return res
+  }
+  for (const own of [TASK, FACTORY]) {
+    const jar = signedInEverywhere()
+    const end = await follow(own + '/logout', { jar, env: settings('split'), headers: { referer: own + '/' } })
+    assert.equal(end.at, SITE + '/login')
+    assert.equal(live.size, 0)
+    const [third] = Object.keys(jar)
+    assert.equal(kindOf((await follow(third + '/login', { jar, env: settings('split') })).body), 'login', 'an old cookie at the third address signs nobody in')
+  }
+})
+
+test('split: a page of another site logs nobody out, at any address', async () => {
+  for (const own of ALL) {
+    for (const headers of [{}, { referer: 'https://evil.example/' }, { referer: own + '/', 'sec-fetch-site': 'cross-site' }, { referer: own + '/', 'sec-fetch-dest': 'image' }]) {
+      const jar = signedInEverywhere()
+      const res = await ask(own + '/logout', { cookie: jar[own], headers, env: settings('split') })
+      assert.equal(res.headers.get('location'), SITE + '/login#')
+      assert.equal(res.headers.get('set-cookie'), null)
+      assert.equal(live.size, 3)
+    }
+  }
+})
+
+test('on and back: the Factory’s address, which serves nothing yet, may not log anyone out', async () => {
+  for (const [state, own, end] of [['on', TASK, TASK], ['back', SITE, SITE]]) {
+    const jar = signedInEverywhere()
+    const res = await ask(own + '/logout', { cookie: jar[own], headers: { referer: FACTORY + '/' }, env: settings(state) })
+    assert.deepEqual([res.headers.get('location'), res.headers.get('set-cookie'), live.size], [end + '/login#', null, 3])
+  }
+})
+
+test('split: /kept answers one address alone', async () => {
+  for (const [own, other] of [[SITE, TASK], [TASK, SITE], [FACTORY, TASK]]) {
     const res = await ask(own + '/kept', { env: settings('split') })
-    assert.match(res.headers.get('content-security-policy'), new RegExp(`frame-ancestors ${own === SITE ? TASK : SITE}$`))
+    assert.match(res.headers.get('content-security-policy'), new RegExp(`frame-ancestors ${other}$`))
   }
 })
 
@@ -509,6 +592,7 @@ test('the published settings name the new address, keep the switch out, and keep
   assert.equal(config.name, 'legan-web')
   assert.equal(config.vars.TASK_ORIGIN, TASK)
   assert.equal('TASK_MOVE' in config.vars, false)
-  assert.deepEqual(config.routes.map(route => route.pattern), ['legan.app', 'www.legan.app', 'task.legan.app'])
+  assert.equal(config.vars.FACTORY_ORIGIN, FACTORY)
+  assert.deepEqual(config.routes.map(route => route.pattern), ['legan.app', 'www.legan.app', 'task.legan.app', 'factory.legan.app'])
   assert.ok(config.routes.every(route => route.custom_domain === true))
 })

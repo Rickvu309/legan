@@ -28,7 +28,10 @@ click button Order paper cups
 url /issue/
 drawn
 copy-link
-note The split: signing in at the old address leads to the Factory, which stays there
+go /requirement/REQ-1
+drawn
+copy-link
+note The split: signing in at legan.app leads to a page that offers both apps
 move on
 move split
 session-expires
@@ -36,63 +39,106 @@ open /login
 mail-later
 sign-in-here
 url {old}/
+find heading ~Verify
+find link ~Task
+find link ~Factory
+shot choose-an-app
+note The Factory opens at its own address, and asks to sign in once
+click link ~Factory
+url {factory}/login
+mail-later
+sign-in-here
+url {factory}/
 url /factory
 drawn
 find complementary Factory
-shot factory-after-sign-in
-note Unsent text in the Factory
-go /requirement/REQ-1
-url {old}/
+shot factory-at-its-own-address
+note An old link to a Factory page ends at the Factory's address, and unsent text stays there
+open {link}
+url {factory}{path}
 drawn
 click button Comments
 fill textbox Comment on the document = Ask the owner how many cups are enough
-unsent old has Ask the owner how many cups are enough
-note A link to a work item at the old address opens in the task app, which asks to sign in once
-open {link}
+unsent factory has Ask the owner how many cups are enough
+note Task app in the Factory leads to the task app's address, and an old link to a work item does too
+click button ~back to the main menu
+click link Task app
 url {new}/login
 mail-later
 sign-in-here
-url {new}{path}
+url {new}/
+url /workspace
 drawn
-value textbox Title = Order paper cups
-note From the task app, a Factory link and a Factory record in the command menu open at the old address
+address old
+go /issues
+url {new}/
+drawn
+click button Order paper cups
+url {new}/
+url /issue/
+drawn
+note From the task app, the Factory and its records open at the Factory's address
+address new
 go /workspace
 drawn
 click link ~Stock room
-url {old}/
+url {factory}/
 url /factory/
 drawn
-note Task app in the Factory leads back
-click link Task app
-url {new}/
-url /workspace
+go /workspace
 drawn
 press Mod+k
 type Show what to reorder
 find option ~Show what to reorder
 shot factory-record-in-the-task-app
 press Enter
-url {old}/
+url {factory}/
 url /requirement/REQ-1
 drawn
 note Nothing makes a Factory record in the task app: the shortcut opens the Factory
-address new
 go /issues
+url {new}/
 drawn
 press n
 press r
-url {old}/
+url {factory}/
 url /requirement/REQ-1
 drawn
 find-no dialog New requirement
-note The unsent text is where it was typed
 click button Comments
 value textbox Comment on the document = Ask the owner how many cups are enough
 unsent new has no Ask the owner how many cups are enough
-shot text-still-in-the-factory
-note Going back from the split: the whole app is at the new address again
-move on
-reload
+note With the Factory off, the page that offers the apps says so and leads to Settings
+go /workspace
+drawn
+feature factory off
+address old
+go /
+url {old}/
+see The software factory is off for this workspace.
+find-no link ~Factory
+shot choose-with-the-factory-off
+click link Turn it on in Settings
 url {new}/
-url /requirement/REQ-1
+url /settings/factory
+drawn
+click switch Enable the software factory
+server storeValues has "factory":{"enabled":true}
+note Logging out of the Factory ends at the sign-in page of legan.app
+address factory
+go /factory
+url {factory}/
+drawn
+click button ~Account:
+click menuitem ~Log out
+find alertdialog ~yet
+click button ~Log out and lose
+url {old}/login
+signed-out factory
+signed-out old
+note Going back from the split: the whole app is at the task app's address again
+move on
+address new
+go /requirement/REQ-1
+url {new}/
 drawn

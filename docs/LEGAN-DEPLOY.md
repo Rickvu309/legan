@@ -9,7 +9,7 @@ Use `node ci/ops.mjs status`, `deploy`, `move`, `restart`, `rollback`, `backup`,
 | Railway project | `legan`, id `47929477-d4e1-42a9-98ef-73442ccab8e7`, environment `production` (Hobby plan: no automatic Railway backups; run `node ci/ops.mjs backup`) |
 | Services | `api` (`server/Dockerfile`, volume `api-files` at `/data`), `postgres` (Postgres 18, private network) |
 | Backend origin | `https://api-production-cd61333c.up.railway.app` (`asia-southeast1`), configured in `site/wrangler.jsonc` |
-| Cloudflare Worker | `legan-web` on `legan.app` and `task.legan.app`: one Worker, one backend, one database (see Move to task.legan.app); Email Routing catch-all on `in.legan.app` forwards to Worker (`wrangler.jsonc` intentionally omits `addresses`) |
+| Cloudflare Worker | `legan-web` on `legan.app`, `task.legan.app` and `factory.legan.app`: one Worker, one backend, one database (see Move to task.legan.app); Email Routing catch-all on `in.legan.app` forwards to Worker (`wrangler.jsonc` intentionally omits `addresses`) |
 | Docs Worker | `legan-docs` on `docs.legan.app` (custom domain), static assets from `docs-site/dist`, configured in `docs-site/wrangler.jsonc` |
 
 ## Tools
@@ -23,6 +23,7 @@ Install Railway CLI (`railway login`, link project `47929477-d4e1-42a9-98ef-7344
 | `DATABASE_URL` | Set by `railway config apply` as reference to `postgres` | yes |
 | `SITE_ORIGIN` | Set by `railway config apply` to `https://legan.app`. Install commands and Telegram hooks use it | no |
 | `TASK_ORIGIN` | Set by `railway config apply` to `https://task.legan.app`; apply it only after that domain is live. The second address the server accepts changes from, and the one that links in emails and Telegram messages open. When it is not set, it equals `SITE_ORIGIN` | no |
+| `FACTORY_ORIGIN` | Set by `railway config apply` to `https://factory.legan.app`; apply it only after that domain is live. The third address the server accepts changes from. When it is not set, nobody can save there | no |
 | `HOST` | Set by `railway config apply` to `0.0.0.0` | no |
 | `FILES_DIR` | Set by `railway config apply` to `/data/files` | no |
 | `LOG_LEVEL` | Set by `railway config apply` to `info` | no |
@@ -47,11 +48,11 @@ Install Railway CLI (`railway login`, link project `47929477-d4e1-42a9-98ef-7344
 
 Run `node ci/ops.mjs deploy` from a clean checkout of `main` (or `git switch --detach <commit>` followed by `node ci/ops.mjs deploy --commit <commit>` for a specific commit). Deploy settling waits across 24 checks / 2 minutes because Cloudflare edge PoPs serve old and new Worker assets briefly during rollout (`site/scripts/carry.mjs` preserves prior hashed assets). Add-only migrations stay safe across rolling deploys.
 
-The tools look at both addresses and name the one that is wrong. The new address counts only once the live site's commit has it in `site/wrangler.jsonc`. After every backend deploy, a change with the real `Origin` must be accepted at each address, or the deploy stops and names the rollback to run.
+The tools look at every address and name the one that is wrong. An address counts only once the live site's commit has it in `site/wrangler.jsonc`, and a problem there stops a deploy only once people are sent there. After every backend deploy, a change with the real `Origin` must be accepted at each address, or the deploy stops and names the rollback to run.
 
 ## Move to task.legan.app
 
-`TASK_MOVE` says whether `legan.app` sends people to `task.legan.app`. It is a secret on the Worker, not a variable in `site/wrangler.jsonc`, so a later deploy or rollback never changes it. It has four states: never set, `on`, `split` (see Split the two addresses), and `back`, which `node ci/ops.mjs move off` writes so that the app can fetch text left at the new address. `node ci/ops.mjs move` says which state is live, or that it is changing.
+`TASK_MOVE` says whether `legan.app` sends people to `task.legan.app`. It is a secret on the Worker, not a variable in `site/wrangler.jsonc`, so a later deploy or rollback never changes it. It has four states: never set, `on`, `split` (see Give each app its own address), and `back`, which `node ci/ops.mjs move off` writes so that the app can fetch text left at the new address. `node ci/ops.mjs move` says which state is live, or that it is changing.
 
 1. Deploy before the move: `node ci/ops.mjs deploy`. The first deploy creates the domain and its certificate. The deploy waits up to 10 minutes for it, then goes on without it. A computer that asked for the address too early can remember "not found" for 30 minutes.
 2. Check the new address: `node ci/ops.mjs move`. A note that nobody can save at `task.legan.app` is expected here.
@@ -62,31 +63,35 @@ The tools look at both addresses and name the one that is wrong. The new address
 
 To go back: `node ci/ops.mjs move off`. It needs only a Wrangler sign-in: no build, no pull request, no green `main`. Cloudflare takes the change in seconds, and the command then watches for 2 minutes. People already at `task.legan.app` can keep working there.
 
-Three traps:
+Four traps:
 
 - A site deploy replaces the Worker's whole list of addresses. A rollback to a commit whose `site/wrangler.jsonc` lacks `task.legan.app` removes that address, so `rollback` refuses it while the move is on: run `node ci/ops.mjs move off` first. After that it still needs `--lose-new-address`, because people have sign-ins and unsent text there.
 - A backend rollback through Railway also restores that deployment's variables. If it ran before step 3, `TASK_ORIGIN` is gone and nobody can save at `task.legan.app`. Once the move has been on, `rollback` therefore redeploys the old commit with `TASK_ORIGIN` set, which takes a few minutes longer. It refuses a commit that doesn't know `TASK_ORIGIN`. `--lose-new-address` skips both protections. Afterwards `rollback` checks saving and says to set `TASK_ORIGIN` again if it is missing.
-- A Worker from before the split reads `split` as never set: both addresses would serve the whole app, and logging out would end only one of the two sign-ins. `rollback` refuses such a commit while the split is on: run `node ci/ops.mjs move on` first.
+- The same holds for `factory.legan.app`: a rollback to a commit whose `site/wrangler.jsonc` lacks it removes that address. `rollback` refuses it while the split is on, and refuses a backend that doesn't know `FACTORY_ORIGIN`: run `node ci/ops.mjs move on` first. `--lose-new-address` does not skip this.
+- A Worker that doesn't know the three addresses reads `split` as never set, or serves the Factory at `legan.app`. `rollback` refuses such a commit while the split is on: run `node ci/ops.mjs move on` first.
 
-### Split the two addresses
+### Give each app its own address
 
-`split` comes after `on`. It keeps one Worker, one build and one backend, and gives each address its own part of the app:
+`split` comes after `on`. It keeps one Worker, one build and one backend, and gives each app its own address. `legan.app` keeps the landing page, a sign-in page and a page to choose an app:
 
-| Page | `legan.app` | `task.legan.app` |
-| --- | --- | --- |
-| `/`, signed out | The landing page | Goes to its own `/login` |
-| `/`, signed in | The Factory | The task app |
-| `/<workspace>` | The Factory, which asks for sign-in at `legan.app` | The task app, which asks for sign-in at `task.legan.app` |
-| `/login`, `/logout`, `/kept` | Its own | Its own |
-| The Factory's pages | Served | Goes to the same page at `legan.app` |
-| Every other page of the app | Goes to the same page at `task.legan.app` | Served |
+| Page | `legan.app` | `task.legan.app` | `factory.legan.app` |
+| --- | --- | --- | --- |
+| `/`, signed out | The landing page | Its own `/login` | Its own `/login` |
+| `/`, signed in | The page to choose an app | The task app | The Factory |
+| `/<workspace>` | The page to choose an app, after sign-in | The task app | The Factory |
+| `/login` | Its own | Its own | Its own |
+| `/logout` | Ends at its own `/login` | Goes on to `legan.app` | Goes on to `legan.app` |
+| The Factory's pages | Go to `factory.legan.app` | Go to `factory.legan.app` | Served |
+| Every other page of the app | Goes to `task.legan.app` | Served | Goes to `task.legan.app` |
 
-The Factory's pages are the ones whose first part after the workspace is in `FACTORY_PAGES` in `app/src/lib/places/places.ts`. A test fails when a Factory route is missing there. `/api`, `/assets/app/`, `/version.json`, the install scripts and `/runner` never redirect, in any state. Each address has its own sign-in, and neither fetches unsent text from the other.
+Before the split, `factory.legan.app` sends every page to the same page at `task.legan.app`. The Factory's pages are the ones whose first part after the workspace is in `FACTORY_PAGES` in `app/src/lib/places/places.ts`. A test fails when a Factory route is missing there. `/api`, `/assets/app/`, `/version.json`, the install scripts and `/runner` never redirect, at any address, in any state. Connected computers keep using `legan.app`. No address fetches unsent text from another.
 
-1. Deploy a commit that knows the split: `node ci/ops.mjs deploy`.
-2. Check that the move is on: `node ci/ops.mjs move`.
-3. Split: `node ci/ops.mjs move split`. It refuses unless the move is on and both addresses pass the smoke check, then waits until every answer agrees.
-4. Check: `node ci/dev.mjs live`. It follows links in both directions, signed out and signed in, then walks the task app.
+1. Deploy: `node ci/ops.mjs deploy`. The first deploy creates the domain `factory.legan.app` and its certificate. It waits up to 10 minutes for them, then goes on without them. A computer that asked for the address too early can remember "not found" for 30 minutes.
+2. Check the address: `node ci/ops.mjs move`. A note that nobody can save at `factory.legan.app` is expected here.
+3. Set `FACTORY_ORIGIN` to `https://factory.legan.app` on the backend (see Variables). The backend restarts. The Worker has its own `FACTORY_ORIGIN` in `site/wrangler.jsonc`, so there is nothing to set there.
+4. Check saving: `node ci/ops.mjs move` must show `pass  factory saves` and say that the move is on.
+5. Split: `node ci/ops.mjs move split`. It refuses unless the move is on and all three addresses open and save. It then waits until every answer agrees and runs the smoke check.
+6. Check: `node ci/dev.mjs live`. It follows links between the three addresses, signed out and signed in, then walks the task app.
 
 To go back: `node ci/ops.mjs move on`. From the split it runs no check first, so it also works when an address is broken. `node ci/ops.mjs move off` works from the split too.
 
@@ -111,7 +116,7 @@ Overwrites the live database with the dump:
 3. Stop the backend: `railway down --service api --yes`.
 4. Restore (`pg_restore --clean --if-exists --single-transaction`):
    `railway ssh --service postgres -- "echo $(base64 -w0 .railway/pg-restore.sh) | base64 -d | sh -s -- /legan-backups/<name>.dump railway"`
-5. Restore the target service build (`node ci/ops.mjs rollback --to <commit>`, or `node ci/ops.mjs deploy` for current `main`), then run `node ci/smoke.mjs https://legan.app --task https://task.legan.app`.
+5. Restore the target service build (`node ci/ops.mjs rollback --to <commit>`, or `node ci/ops.mjs deploy` for current `main`), then run `node ci/smoke.mjs https://legan.app --task https://task.legan.app --factory https://factory.legan.app`.
 
 ## Drill log
 

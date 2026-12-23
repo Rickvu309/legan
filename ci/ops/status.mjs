@@ -34,6 +34,7 @@ export async function run(argv, io) {
     io.out(`site         ${describePart(state.site)}`)
     io.out(`backend      ${describePart(state.backend)}`)
     if (state.task.line) io.out(`new address  ${state.task.line}`)
+    if (state.factory.line) io.out(`factory      ${state.factory.line}`)
     io.out(`newest green ${green.line}`)
     for (const part of ['site', 'backend']) {
       const line = rollbackLine(part, state[part])
@@ -43,5 +44,5 @@ export async function run(argv, io) {
     io.out(due.length ? `To deploy: ${due.join(' and ')}. Preview with node ci/ops.mjs deploy --dry-run.` : 'Nothing to deploy: the site and the backend serve everything on origin/main that they run.')
   }
   if (state.ci.setup) return 2
-  return due.length || state.task.wrong ? 1 : 0
+  return due.length || state.task.wrong || state.factory.wrong ? 1 : 0
 }

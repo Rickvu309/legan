@@ -23,7 +23,7 @@ export function newestFiles(files, count) {
   return Array.from({ length: count }, (_, i) => own[Math.floor((i * own.length) / count)])
 }
 
-export async function settleSite({ io, siteUrl, name = 'the site', task = false, needed = true, sha, waitMs, answers = SETTLE.answers, gapMs = SETTLE.gapSeconds * 1000, files = SETTLE.files, now = Date.now, pause = sleep, timeout = 15_000 }) {
+export async function settleSite({ io, siteUrl, name = 'the site', task = false, sendsTo = null, until = 'the move', needed = true, sha, waitMs, answers = SETTLE.answers, gapMs = SETTLE.gapSeconds * 1000, files = SETTLE.files, now = Date.now, pause = sleep, timeout = 15_000 }) {
   const look = { timeout, init: FRESH }
   const start = now()
   const old = new Map()
@@ -39,7 +39,7 @@ export async function settleSite({ io, siteUrl, name = 'the site', task = false,
   while (true) {
     rounds++
     const at = now()
-    const [stamp, page] = await Promise.all([ask(siteUrl, '/version.json', look), pageProblem(siteUrl, task, look)])
+    const [stamp, page] = await Promise.all([ask(siteUrl, '/version.json', look), pageProblem(siteUrl, task, { ...look, sendsTo })])
     const commit = stamp.status === 200 && typeof stamp.json?.commit === 'string' ? stamp.json.commit : null
     let good = true
     if (commit !== sha) {
@@ -85,7 +85,7 @@ export async function settleSite({ io, siteUrl, name = 'the site', task = false,
       if (old.size) io.out(`  old answers     ${tally(old)}${firstNew === null ? ', never the new commit' : `, ${oldAfterNew} after the first new one at ${seconds(firstNew)}`}`)
       if (missing.size) io.out(`  missing files   ${tally(missing)}`)
       if (other.size) io.out(`  other answers   ${tally(other)}`)
-      if (!needed) io.out(`note    ${name} is not needed before the move, so the deploy goes on. A new address can take a while to get its certificate, and a computer that asked for it too early can remember "not found" for 30 minutes. Look again with node ci/ops.mjs move`)
+      if (!needed) io.out(`note    ${name} is not needed before ${until}, so the deploy goes on. A new address can take a while to get its certificate, and a computer that asked for it too early can remember "not found" for 30 minutes. Look again with node ci/ops.mjs move`)
       return { ok: false, elapsedMs: elapsed, firstNewMs: firstNew, old, oldAfterNew, missing, rounds }
     }
     await pause(gapMs)

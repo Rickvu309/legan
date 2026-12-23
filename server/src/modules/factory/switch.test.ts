@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { factoryOn } from './switch.ts'
-import { BODY } from './testing/bench.ts'
+import { BODY, setup } from './testing/bench.ts'
 import { evidence, setupBuilds } from './testing/builds.ts'
 import { setupDeliveries } from './testing/deliveries.ts'
 
@@ -63,6 +63,19 @@ const OFF = [403, 'factory_off', 'The software factory is off. Turn it on in Set
 test('only the value true, saved in the person’s settings, turns the factory on', () => {
   assert.equal(factoryOn({ features: { factory: { enabled: true } } }), true)
   for (const settings of [undefined, null, 'on', {}, { features: null }, { features: { factory: {} } }, { features: { factory: { enabled: false } } }, { features: { factory: { enabled: 'true' } } }, { factory: { enabled: true } }]) assert.equal(factoryOn(settings), false)
+})
+
+test('a page can ask whether the factory is on for the person who is signed in, and nobody else can', async () => {
+  const t = await setup()
+  const binh = await t.person('binh@example.com')
+  const asked = async (who: typeof binh) => (await t.call(who, 'GET', '/factory')).body
+  await t.turn(binh, true)
+  const chi = await t.person('chi@example.com')
+  await t.turn(chi, false)
+  assert.deepEqual([await asked(binh), await asked(chi)], [{ enabled: true }, { enabled: false }])
+  await t.turn(binh, false)
+  assert.deepEqual(await asked(binh), { enabled: false })
+  assert.equal((await t.request('/api/factory', {})).status, 401)
 })
 
 test('every route that changes something is listed here, as refused or as allowed while the factory is off', async () => {

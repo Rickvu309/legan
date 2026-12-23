@@ -1,0 +1,8 @@
+.choose { box-sizing: border-box; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; gap: var(--space-8); padding: clamp(var(--space-10), 18vh, 180px) var(--space-4) var(--space-12); background: var(--brand-page); text-align: center; }
+.choose-col { width: 360px; max-width: 100%; overflow-wrap: anywhere; }
+.choose-apps { display: flex; flex-direction: column; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.choose-app { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-4); border-radius: var(--r-panel); background: var(--raised); box-shadow: inset 0 0 0 1px var(--separator); color: var(--body); font-size: var(--text-md); text-align: start; text-decoration: none; }
+.choose-app strong { color: var(--heading); font-weight: var(--weight-semibold); }
+.choose-app > span { color: var(--muted); }
+.choose-app > a { width: fit-content; color: var(--heading); text-decoration: underline; }
+a.choose-app:hover { background: var(--row-highlight); }

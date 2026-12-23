@@ -10,7 +10,7 @@ export const SHARE_LIMIT = 0.6
 const SCANNED = ['app/src', 'app/.storybook', 'app/scripts/flows']
 const PREVIEW = 'app/.storybook/preview.jsx'
 const DOCS_PAGE = 'app/.storybook/PartDocs.jsx'
-const APP_ENTRIES = ['app/index.html', 'app/login.html']
+const APP_ENTRIES = ['app/index.html', 'app/login.html', 'app/choose.html']
 export const PRODUCT_ALIASES = { 'app/src/pagePacks.ts': 'app/src/pagePacks.lazy.ts' }
 const CODE = /\.(m?js|jsx|ts|tsx)$/
 const RESOLVE_EXTENSIONS = ['', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.json', '/index.ts', '/index.tsx', '/index.js', '/index.jsx']
@@ -27,7 +27,7 @@ export const VIRTUAL = {
   'virtual:legan-page-routes': ['app/src/pages/*/index.tsx', 'app/src/pages/*/feature.json'],
   'virtual:legan-parts': [
     'app/src/design-system/**/*.@(js|jsx|ts|tsx)', 'app/.storybook/examples/*.@(jsx|tsx)', 'app/.storybook/preview.jsx',
-    'app/src/pages/**/*.stories.@(js|jsx|ts|tsx)', 'app/src/pages/**/feature.json', 'app/src/auth/**/*.stories.@(js|jsx|ts|tsx)',
+    'app/src/pages/**/*.stories.@(js|jsx|ts|tsx)', 'app/src/pages/**/feature.json', 'app/src/auth/**/*.stories.@(js|jsx|ts|tsx)', 'app/src/choose/**/*.stories.@(js|jsx|ts|tsx)',
   ],
 }
 

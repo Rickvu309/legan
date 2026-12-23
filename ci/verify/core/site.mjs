@@ -37,7 +37,7 @@ export async function startSite({ port = 0, backend, assets, passThrough = null,
   const at = host => `http://${host}:${server.address().port}`
   const one = { origin: at('localhost'), computers: at('localhost'), port: server.address().port, close }
   if (!twoAddresses) return one
-  Object.assign(env, { TASK_ORIGIN: at('task.legan.localhost') })
+  Object.assign(env, { TASK_ORIGIN: at('task.legan.localhost'), FACTORY_ORIGIN: at('factory.legan.localhost') })
   const holdKept = on => {
     release?.()
     held = on ? new Promise(resolve => (release = resolve)) : null
@@ -46,7 +46,7 @@ export async function startSite({ port = 0, backend, assets, passThrough = null,
     if (to !== 'off' || env.TASK_MOVE) env.TASK_MOVE = to === 'off' ? 'back' : to
     return env.TASK_MOVE ?? 'never'
   }
-  return { ...one, origin: at('legan.localhost'), task: env.TASK_ORIGIN, move, holdKept }
+  return { ...one, origin: at('legan.localhost'), task: env.TASK_ORIGIN, factory: env.FACTORY_ORIGIN, move, holdKept }
 }
 
 export function buildFailure(output) {

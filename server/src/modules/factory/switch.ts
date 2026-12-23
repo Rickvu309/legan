@@ -1,6 +1,7 @@
 import { HttpError, type AccountId, type Tx } from '../../platform/index.ts'
 import type { WorkFailure } from '../../../../shared/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
+import type { Factory, Lane } from './context.ts'
 
 type Refusal = { reason: WorkFailure; error: string }
 
@@ -12,9 +13,22 @@ const inside = (value: unknown, key: string): unknown => (typeof value === 'obje
 
 export const factoryOn = (settings: unknown): boolean => ['features', 'factory', 'enabled'].reduce(inside, settings) === true
 
-export const createSwitch = (records: WorkspaceHandle): SwitchReader => async (tx, accountId) => {
-  const found = await records.get(accountId, 'storeValues', 'settings', { tx })
-  return found && !found.deleted && factoryOn(inside(found.data, 'value')) ? null : OFF
+async function isOn(records: WorkspaceHandle, accountId: AccountId, options?: { tx: Tx }): Promise<boolean> {
+  const found = await records.get(accountId, 'storeValues', 'settings', options)
+  return Boolean(found && !found.deleted && factoryOn(inside(found.data, 'value')))
+}
+
+export const createSwitch = (records: WorkspaceHandle): SwitchReader => async (tx, accountId) => ((await isOn(records, accountId, { tx })) ? null : OFF)
+
+export function createSwitchState({ requireAccount, records }: Factory): Lane {
+  return {
+    routes(app) {
+      app.get('/factory', async c => {
+        const accountId = await requireAccount(c)
+        return c.json({ enabled: await isOn(records, accountId) }, 200, { 'cache-control': 'no-store' })
+      })
+    },
+  }
 }
 
 export async function requireOn(off: SwitchReader, tx: Tx, accountId: AccountId): Promise<void> {

@@ -9,7 +9,7 @@ export async function startLegan({ root, worker, work, stops, assets, sitePort, 
   const serverPort = await freePort()
   const site = await startSite({ port: sitePort ?? await freePort(), backend: `http://127.0.0.1:${serverPort}`, assets, passThrough, headers, worker, twoAddresses, ...(twoAddresses ? { edgeSecret: SECRETS.edge } : {}) })
   stops.push(() => site.close())
-  const server = serverProcess({ ...(root ? { root } : {}), work, databaseUrl: pg.url, port: serverPort, origin: site.origin, telegramUrl: telegram.url, watch, secrets, env: site.task ? { TASK_ORIGIN: site.task, EDGE_SECRET: SECRETS.edge, LEGAN_LOOPBACK_PROXIES: 'off' } : { LEGAN_LOOPBACK_PROXIES: 'on' } })
+  const server = serverProcess({ ...(root ? { root } : {}), work, databaseUrl: pg.url, port: serverPort, origin: site.origin, telegramUrl: telegram.url, watch, secrets, env: site.task ? { TASK_ORIGIN: site.task, FACTORY_ORIGIN: site.factory, EDGE_SECRET: SECRETS.edge, LEGAN_LOOPBACK_PROXIES: 'off' } : { LEGAN_LOOPBACK_PROXIES: 'on' } })
   stops.unshift(() => server.stop())
   say('starting the server and running migrations')
   await server.start()
