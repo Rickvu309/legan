@@ -156,7 +156,7 @@ export function ToolbarSelect({ label, value, onChange, options, shrink, width }
           {current?.icon && <Icon name={current.icon} />}
           <span className="toolbar-select-label">
             <span className="toolbar-select-value">{text}</span>
-            {width == null && options.map(option => <span key={option.value} className="toolbar-select-size" data-label={option.label} aria-hidden="true" />)}
+            {width == null && !shrink && options.map(option => <span key={option.value} className="toolbar-select-size" data-label={option.label} aria-hidden="true" />)}
           </span>
           <Icon name="chevronDown" className="toolbar-caret" />
         </Button>

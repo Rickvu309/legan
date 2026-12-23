@@ -6,7 +6,7 @@ import { Checkbox } from '../../../components/forms/Checkbox/Checkbox.tsx'
 import { clampSize, sizeFromKey } from '../../../hooks/useStoredSize.ts'
 import { SortButton, type DataTableSort } from '../DataTable.tsx'
 import { OWN_WIDTHS_FROM, WIDEST, moveColumn, orderColumns, tracksOf, type ColumnSpot, type PlacedColumn, type RecordTableColumn, type RecordTableLayout } from './columns.ts'
-import './icons.ts'
+import './record-icons.ts'
 
 export interface RecordHeadProps<T> {
   columns: RecordTableColumn<T>[]

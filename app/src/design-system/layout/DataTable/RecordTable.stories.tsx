@@ -107,7 +107,7 @@ function WorkOrders({ orders: initial = ORDERS, grouped = true, more = false, on
   }, [more])
   const shown = useMemo(() => sorted(orders, sort), [orders, sort])
   const groups = useMemo(() => grouped ? PHASES.map((phase): DataTableGroup<WorkOrder> => ({
-    ...phase, glyph: <Icon name="calendar" />, rows: shown.filter(order => order.phase === phase.id), open: !closed.includes(phase.id), count: undefined, keepEmpty: initial.length > 0,
+    ...phase, glyph: <Icon name="calendar" />, rows: shown.filter(order => order.phase === phase.id), open: !closed.includes(phase.id), keepEmpty: initial.length > 0,
     onToggle: () => setClosed(list => list.includes(phase.id) ? list.filter(id => id !== phase.id) : [...list, phase.id]),
     addLabel: 'Add work order…', onAdd: () => onAdd?.(phase.id),
   })) : null, [grouped, shown, closed, initial.length, onAdd])

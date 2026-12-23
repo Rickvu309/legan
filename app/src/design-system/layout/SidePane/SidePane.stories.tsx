@@ -170,7 +170,7 @@ export const RelationsBesideADocument: Story = {
     orders.focus()
     await userEvent.keyboard('{Enter}')
     await expect(orders).toHaveAttribute('aria-expanded', 'false')
-    await expect(canvas.queryByRole('link', { name: /reopen window/ })).toBeNull()
+    await expect(canvas.getByText(/reopen window/).closest('[inert]')).not.toBeNull()
     await userEvent.keyboard('{Enter}')
     await expect(canvas.getByRole('link', { name: /reopen window/ })).toBeVisible()
     orders.blur()

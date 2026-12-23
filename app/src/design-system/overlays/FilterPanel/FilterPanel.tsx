@@ -204,11 +204,11 @@ interface OptionButtonProps {
 }
 
 function OptionButton({ item, option, many, on, tabStop, next, parent, onPick }: OptionButtonProps) {
-  const count = option.count
+  const count = option.count?.toLocaleString('en')
   return (
     <button type="button" role={many ? 'checkbox' : 'radio'} aria-checked={on} className="fpanel-item fpanel-option" data-item={item} data-next={next || undefined}
       tabIndex={tabStop ? 0 : -1} aria-label={(parent ? parent + ': ' : '') + option.label + (count == null ? '' : ', ' + count)}
-      onClick={event => { event.currentTarget.focus({ preventScroll: true }); onPick() }}>
+      onClick={event => { if (event.detail) event.currentTarget.focus({ preventScroll: true }); onPick() }}>
       <span className="fpanel-slot">
         <span className={many ? 'fpanel-box' : 'fpanel-check'} data-on={on || undefined}>{on && <Icon name="check" size={many ? 11 : 14} />}</span>
       </span>

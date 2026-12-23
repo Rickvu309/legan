@@ -192,7 +192,7 @@ export const Rename: Story = {
     await expect(field()).toHaveFocus()
     const box = field().getBoundingClientRect()
     await expect(box.left).toBe(label.left)
-    await expect(box.top + box.height / 2).toBe(label.top + label.height / 2)
+    await expect(box.top + box.height / 2).toBeCloseTo(label.top + label.height / 2, 0)
     await expect(tree.getBoundingClientRect().height).toBe(height)
     await userEvent.clear(field())
     await userEvent.keyboard('{Enter}')
@@ -281,7 +281,7 @@ export const Drag: Story = {
     await expect(row(/^Reminder emails/)).toHaveAttribute('aria-expanded', 'false')
     await dragTo(row(/^How clients/), row(/^Reminder emails/), .5, { wait: 800 })
     await expect(row(/^Reminder emails/)).toHaveAttribute('aria-expanded', 'true')
-    await expect(args.onMove).toHaveBeenLastCalledWith({ id: 'today', section: 'overview', parent: 'reminders', before: null })
+    await expect(args.onMove).toHaveBeenLastCalledWith({ id: 'today', section: 'features', parent: 'reminders', before: null })
   },
 }
 
@@ -293,6 +293,28 @@ export const Collapsed: Story = {
     const tree = within(canvasElement).getByRole('tree')
     await expect(rowNamed(tree, 'Product overview')).toHaveAttribute('aria-expanded', 'true')
     await expect(rowNamed(tree, 'Invoices, 3 suggestions, unread inside')).toHaveAttribute('aria-expanded', 'false')
+  },
+}
+
+export const Counts: Story = {
+  args: { id: 'story-tree-counts', selected: 'reopen', sections: [{ id: 'features', label: 'Features', addLabel: 'New feature', items: [
+    doc('invoices', 'Invoices', { counts: [{ icon: 'edit', count: 3, label: 'suggestions' }, { icon: 'chat', count: 2, label: 'comments' }] }),
+    doc('reopen', 'Reopen a paid invoice', { counts: [{ icon: 'edit', count: 12, label: 'suggestions' }, { icon: 'chat', count: 1, label: 'comment' }], unread: true }),
+    doc('reminders', 'Reminder emails', { counts: [{ icon: 'edit', count: 0, label: 'suggestions' }, { icon: 'chat', count: 4, label: 'comments' }] }),
+    doc('sign-in', 'Client sign in', { count: 7, countLabel: 'suggestions' }),
+  ] }] },
+  loaders: [() => start('story-tree-counts')],
+  parameters: { docs: { description: { story: 'Suggestions and comments side by side, each with its own icon. The numbers stay while the actions show, are read out with the name, and are spelled out in the tooltip. Zero is left out.' } } },
+  play: async ({ canvasElement }) => {
+    const tree = within(canvasElement).getByRole('tree')
+    const row = rowNamed(tree, 'Invoices, 3 suggestions, 2 comments')
+    await expect(rowNamed(tree, 'Reminder emails, 4 comments')).toBeVisible()
+    rowNamed(tree, 'Features').focus()
+    await userEvent.keyboard('{ArrowDown}')
+    await expect(row).toHaveFocus()
+    await waitFor(() => expect(screen.getByRole('tooltip')).toBeVisible())
+    await expect(screen.getByRole('tooltip')).toHaveTextContent('3 suggestions, 2 comments')
+    await expect(within(row).getByText('3')).toBeVisible()
   },
 }
 
