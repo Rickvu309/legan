@@ -4,6 +4,7 @@ import type { Block } from '../../../../shared/index.ts'
 import { documents, type DocumentsHandle } from '../documents/index.ts'
 import { quotedBody } from './customerWords.ts'
 import { buildPrompt } from './prompt.ts'
+import { factory } from './index.ts'
 import { publicBlocks, pullRequestBody } from './pullRequest.ts'
 import { setup } from './testing/bench.ts'
 
@@ -16,7 +17,7 @@ type Markdown = DocumentsHandle['markdown']
 async function realMarkdown(): Promise<Markdown> {
   const found: Markdown[] = []
   await setup({
-    name: 'reader',
+    ...factory,
     start(_platform, use) {
       found.push(use(documents).markdown)
       return {}
