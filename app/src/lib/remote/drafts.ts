@@ -60,6 +60,9 @@ function write(storage: DraftStorage, key: string, stored: Stored) {
 }
 
 const keepers = new Set<() => void>()
+const flushers = new Set<() => void>()
+export const flushDrafts = () => { for (const flush of flushers) flush() }
+export const storedDrafts = (storage: DraftStorage | null | undefined, account: string) => (storage ? read(storage, PREFIX + account).composerDrafts ?? {} : {}) as Record<string, string>
 const TIMERS: DraftTimers = { set: (fn, ms) => setTimeout(fn, ms), clear: (id: ReturnType<typeof setTimeout>) => clearTimeout(id) }
 
 export type KeepDraftsOptions = {
@@ -126,8 +129,10 @@ export function keepDrafts({ store, storage, account, delay = 300, timers = TIME
     page.removeEventListener?.('pagehide', flush)
     page.removeEventListener?.('visibilitychange', onHidden)
     keepers.delete(end)
+    flushers.delete(flush)
   }
   keepers.add(end)
+  flushers.add(flush)
   return () => { flush(); end() }
 }
 

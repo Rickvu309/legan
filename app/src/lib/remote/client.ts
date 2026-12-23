@@ -1165,6 +1165,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       return cursor
     },
     pendingCount: () => pending.length,
+    waiting: () => pending.filter(e => !e.quiet || e.again).map(({ m }) => ({ collection: m.collection, id: m.id })),
     get unreachable() {
       return unreachable
     },
