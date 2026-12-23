@@ -10,7 +10,7 @@ import { MODELS } from '../data.ts'
 import { agentIssue, canAssign } from '../access.ts'
 import { useSources } from '../Sources.tsx'
 import { WorkFiles } from '../workFiles.tsx'
-import { useUploads } from '../../../lib/uploads/uploads.ts'
+import { useKeptUploads } from '../keptUploads.ts'
 import { COMPUTER_LINK, canStartWork, sessionOfIssue, setSessionModel, startWork } from '../sessions.ts'
 import { runModel } from '../runModel.ts'
 import { isLive, latestRun } from '../../../lib/agent/agentSession.ts'
@@ -192,7 +192,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   const remote = !available('localRunner')
   const found = issueId && workspace.issues.find(i => i.id === issueId)
   const issue = found && agentIssue(workspace, found) ? found : null
-  const uploads = useUploads()
+  const uploads = useKeptUploads('work')
   const wrap = useRef<HTMLDivElement>(null)
   const zone = useRef<HTMLDivElement>(null)
   const computerChip = useRef<HTMLElement>(null)

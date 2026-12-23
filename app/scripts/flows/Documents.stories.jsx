@@ -148,6 +148,7 @@ export const PinnedCardsMatchHome = {
     const onDocuments = await cards()
     await expect(onDocuments.length).toBeGreaterThan(0)
     const card = onDocuments.find(link => link.textContent.includes('Tax alert brief'))
+    await waitFor(() => expect(card.querySelector('.doccard-preview').clientHeight).toBeGreaterThan(0))
     const documentsShape = shape(card)
     for (const link of onDocuments) {
       const summary = link.querySelector('.doccard-preview')
@@ -162,7 +163,7 @@ export const PinnedCardsMatchHome = {
     navigate('/workspace')
     await c.findByRole('button', { name: 'Edit pins' })
     const home = (await cards()).find(link => link.textContent.includes('Tax alert brief'))
-    await expect(documentsShape).toEqual(shape(home))
+    await waitFor(() => expect(shape(home)).toEqual(documentsShape))
   },
 }
 

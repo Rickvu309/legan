@@ -2,7 +2,8 @@ import type { AppState } from '../../lib/store.ts'
 
 type Starts = NonNullable<AppState['pendingWork']>
 type PendingStart = Starts[string]
-export type Start = PendingStart & { unsent?: true; elsewhere?: true }
+type Tried = { requestId: string; added: unknown }
+export type Start = PendingStart & { unsent?: true; elsewhere?: true; tried?: Tried[] | undefined }
 type StartKey = 'pendingWork' | 'stoppedWork'
 type StartState = Pick<AppState, StartKey> & Partial<Pick<AppState, 'composerDrafts'>>
 type Kept = Record<string, Start>
@@ -16,18 +17,19 @@ const withEntry = (map: Starts | undefined, id: string, value: PendingStart | nu
 
 const KEPT = 'start:'
 export const startKey = (id: string): string => KEPT + id
-export const keptStart = (input: unknown, at: string): string => JSON.stringify({ input, at })
+export const keptStart = (input: unknown, at: string, tried?: Tried[]): string => JSON.stringify({ input, at, tried })
 
 function keptBefore(saved: string): Start | null {
   try {
-    const { input, at } = JSON.parse(saved)
-    return typeof input?.requestId === 'string' && typeof input.sessionId === 'string' && typeof at === 'string' ? { input, at, unsent: true } : null
+    const { input, at, tried } = JSON.parse(saved)
+    return typeof input?.requestId === 'string' && typeof input.sessionId === 'string' && typeof at === 'string' ? { input, at, unsent: true, ...(Array.isArray(tried) && { tried }) } : null
   } catch {
     return null
   }
 }
 
 let elsewhere: ReadonlySet<string> = new Set()
+export const elsewhereNow = (): ReadonlySet<string> => elsewhere
 export function setElsewhere(id: string, busy: boolean): void {
   const next = new Set(elsewhere)
   if (busy) next.add(id)
