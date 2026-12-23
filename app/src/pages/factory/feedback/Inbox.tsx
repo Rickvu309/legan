@@ -111,7 +111,7 @@ export function Inbox({ project: { id: project }, open }: ListProps) {
       )} />
       {items.length ? (
         <RecordTable fill className="fb-table" label="Feedback" columns={columns} rows={rows} groups={groups} rowKey="id" openId={current?.id ?? null}
-          layout={view.columns} onLayoutChange={next => set({ columns: next })} sort={{ key: view.sort, dir: view.direction }} onSort={next => set({ sort: next?.key ?? 'received', direction: next?.dir ?? 'desc' })}
+          layout={view.columns} onLayoutChange={next => set({ columns: next })} sort={{ key: view.sort, dir: view.direction }} onSort={({ key, dir }) => set({ sort: key, direction: dir })} onSortClear={() => set({ sort: 'received', direction: 'desc' })}
           selectedIds={selected} onSelect={ids => setSelected(ids.map(String))} onRowClick={item => navigate(recordPath('feedback', item.key), { replace: !!current })}
           rowActions={item => menuOf(item)}
           empty={<NothingFound noun={FEEDBACK} onClear={clear} />} footer={listCount(rows.length, items.length, FEEDBACK)} />
