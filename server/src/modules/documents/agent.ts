@@ -509,7 +509,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const drafted = await decks.draft(accountId, runId as RunId)
     if ((await store.remembered(db, accountId, `run:${runId}`)) && (!(handed?.creates ?? drafted) || (await store.remembered(db, accountId, second)))) return
     const run = await runs.get(accountId, runId as RunId)
-    if (!run) return
+    if (!run || run.factory) return
     const report = (result: Outcome) => log.info('documents.run_result', { runId, outcome: result.outcome, ...('document' in result && result.document ? { documentId: result.document } : {}) })
     const own = [`doc-${run.id}`, `deck-${run.id}`]
     const written = rootFile(run, FILE_FOR.document)
@@ -535,7 +535,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
 
   const keepDraft = async (accountId: AccountId, runId: RunId): Promise<void> => {
     const run = await runs.get(accountId, runId)
-    if (run?.state !== 'lost') return
+    if (run?.state !== 'lost' || run.factory) return
     const slides = (await decks.draft(accountId, runId))?.complete ?? false
     if (!run.draft && !slides) return
     const handed = (await db.query<{ document_id: string; creates: DocumentKind | null }>('select document_id, creates from documents_runs where account_id = $1 and run_id = $2', [accountId, runId])).rows[0]
@@ -564,6 +564,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
   }
 
   const promptRules: AgentWork['promptRules'] = async (accountId, run) => {
+    if (run.factory) return null
     const target = await targetOf(accountId, run)
     if (!target) return null
     const slides = decks.on && asksForDeck(run.message, ...(target.doc ? [] : wordsOf(target.issue)))

@@ -52,8 +52,8 @@ export async function setupBuilds(more: Record<string, unknown> = {}) {
     const { code } = await h.machines.createPairingCode(who.accountId)
     const { body } = await app('POST', '/runner/pair', null, { code, name, os: 'Ubuntu 24.04' })
     const { token, machineId } = body as { token: string; machineId: MachineId }
-    const claim = async (running: string[] = []): Promise<RunSpec[]> => {
-      const polled = await app('POST', '/runner/poll', token, { agents: AGENTS, running, version: '0.2.18', repos: REPOS, commands: true, accounts: [SIGN_IN] })
+    const claim = async (running: string[] = [], version = '0.2.18'): Promise<RunSpec[]> => {
+      const polled = await app('POST', '/runner/poll', token, { agents: AGENTS, running, version, repos: REPOS, commands: true, accounts: [SIGN_IN] })
       assert.equal(polled.status, 200)
       return (polled.body as { commands: Array<{ type: string; run?: RunSpec }> }).commands.flatMap(c => (c.type === 'run' && c.run ? [c.run] : []))
     }
@@ -126,5 +126,5 @@ export async function setupBuilds(more: Record<string, unknown> = {}) {
     }, work)
   }
   const inTx = <T>(run: (tx: Tx) => Promise<T>) => platform.db.tx(run)
-  return { ...bench, ...h, someone: bench.person, person, desk, computer, requirement, blueprint, id, press, order, attempt, lose, settle, inTx, countQueries, crashAt }
+  return { ...bench, ...h, someone: bench.person, makeRequirement: bench.requirement, makeBlueprint: bench.blueprint, person, desk, computer, requirement, blueprint, id, press, order, attempt, lose, settle, inTx, countQueries, crashAt }
 }

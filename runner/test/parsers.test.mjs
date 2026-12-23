@@ -174,8 +174,55 @@ test('Claude Code never gets a shell, and Codex stays in its workspace-write san
   for (const args of [claude, codex, resume]) assert.ok(!args.some(a => /danger|bypass/.test(a)))
 })
 
+const TOOLS_OF_LEGAN = { allow: ['mcp__legan__read_record'] }
+const closedClaude = [undefined, 'session-42'].map(sessionId => claudeArgs({ sessionId, tools: TOOLS_OF_LEGAN, closed: true, version: '2.1.347' }))
+const closedCodex = [undefined, '01a27d0b-9e00-7483-9b3b-68167cd22470'].map(sessionId => codexArgs({ sessionId, closed: true }))
+const flagOf = (args, flag) => args[args.indexOf(flag) + 1]
+
+test('a closed run has no web, shell or network tool, first time and resumed', () => {
+  for (const args of closedClaude) {
+    assert.deepEqual(flagOf(args, '--tools').split(','), ['Read', 'Glob', 'Grep', 'TodoWrite'])
+    assert.deepEqual(flagOf(args, '--allowedTools').split(' '), ['Read', 'Glob', 'Grep', 'TodoWrite', 'mcp__legan__read_record'])
+  }
+  for (const args of closedCodex) {
+    for (const wanted of ['web_search="disabled"', 'sandbox_workspace_write.network_access=false', 'features.browser_use=false', 'features.browser_use_external=false']) assert.ok(args.includes(wanted), wanted)
+    assert.ok(args.includes('read-only') || args.includes('sandbox_mode="read-only"'))
+    assert.ok(!args.join(' ').includes('"workspace-write"'))
+  }
+})
+
+test('a closed run can’t reach the person’s own MCP servers, apps, hooks or skills', () => {
+  for (const args of closedClaude) {
+    assert.ok(args.includes('--strict-mcp-config') && args.includes('--disable-slash-commands'))
+    assert.deepEqual(Object.keys(JSON.parse(flagOf(args, '--mcp-config')).mcpServers), ['legan'])
+    assert.equal(JSON.parse(flagOf(args, '--settings')).disableAllHooks, true)
+  }
+  for (const args of closedCodex) for (const wanted of ['--ignore-user-config', '--ignore-rules', 'features.apps=false']) assert.ok(args.includes(wanted), wanted)
+})
+
+test('a closed run reads no file outside its folder', () => {
+  for (const args of closedClaude) assert.equal(JSON.parse(flagOf(args, '--settings')).permissions.blockReadsOutsideWorkingDirectories, true)
+})
+
 test('the last LEGAN_QUESTION line is the question', () => {
   assert.equal(questionOf('Done.'), null)
   assert.equal(questionOf('I read it.\nLEGAN_QUESTION: Năm nào?\n'), 'Năm nào?')
   assert.equal(questionOf('  LEGAN_QUESTION:   '), null)
+})
+
+test('a suggestion shows while it is being written, then says what was suggested, and a failed one is not shown as done', () => {
+  const parse = createStreamParser({ cwd: '/work' })
+  const lines = [
+    { type: 'stream_event', event: { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 's1', name: 'mcp__legan__suggest_text' } } },
+    { type: 'assistant', message: { content: [{ type: 'tool_use', id: 's1', name: 'mcp__legan__suggest_text', input: { key: 'REQ-1', text: 'secret text' } }] } },
+    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 's1' }] } },
+    { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'r1', name: 'mcp__legan__read_record', input: { key: 'BP-2' } }] } },
+    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'r1', is_error: true }] } },
+  ].flatMap(line => parse(JSON.stringify(line)))
+  assert.deepEqual(lines, [
+    { type: 'step', id: 's1', tool: 'mcp__legan__suggest_text', label: 'Writing a suggestion', detail: '' },
+    { type: 'stepDone', id: 's1', ok: true, label: 'Suggested changes to REQ-1', detail: '' },
+    { type: 'step', id: 'r1', tool: 'mcp__legan__read_record', label: 'Read BP-2', detail: '' },
+    { type: 'stepDone', id: 'r1', ok: false },
+  ])
 })
