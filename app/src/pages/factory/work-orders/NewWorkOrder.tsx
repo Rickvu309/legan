@@ -1,7 +1,7 @@
-import { useEffect } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import type { Criterion, WorkOrder } from '../../../../../shared/index.ts'
 import { toast } from '../../../design-system/index.ts'
-import { ApiError } from '../../../lib/remote/index.ts'
+import { useDisplayPeople } from '../../../lib/presentation.ts'
 import { getState, useStore } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
 import { factoryApi } from '../api.ts'
@@ -9,76 +9,111 @@ import { projectHere, type ComposeLinks } from '../kit/compose.ts'
 import { Criteria } from '../kit/Criteria.tsx'
 import { ComposerChip, NewRecord, openComposer, useNewRecord } from '../kit/NewRecord.tsx'
 import { repositoryName } from '../kit/repository.ts'
-import { specState } from '../kit/spec.ts'
 import { useRecords } from '../kit/useEdits.ts'
+import { phasesOf, phaseState } from '../phases/phases.ts'
 import { onlyTarget } from '../target/target.ts'
 import { useTargetFacts } from '../target/useTarget.ts'
+import { ComposeMore, ComposePlan, type Plan } from './ComposePlan.tsx'
+import { fitting, planned } from './fitting.ts'
+import { blueprintItems } from './menus.tsx'
 import { offersOf, withOffers } from './offers.ts'
 import { useRepositories } from './repositories.ts'
 import { repositoryItems } from './repositoryMenu.ts'
+import { useOrderFacts } from './useOrderFacts.ts'
 import './work-orders.css'
 
-type Extra = { blueprint: string | null; criteria: Criterion[]; repository: string | null; target: WorkOrder['target'] }
+type Extra = Plan & { blueprint: string | null; criteria: Criterion[]; repository: string | null; target: WorkOrder['target'] }
 
-export function openNewWorkOrder({ project, blueprint }: ComposeLinks = {}): void {
+type Links = Omit<ComposeLinks, 'project' | 'requirements' | 'blueprint'>
+
+export function openNewWorkOrder({ project, blueprint, phase, assignee, parent, priority, labels, type }: ComposeLinks = {}): void {
   if (!getState().projects.length) {
     toast('A work order belongs to a project. Create a project first.', { action: 'New project', onAction: () => actions.newProject?.() })
     return
   }
   const from = blueprint && getState().blueprints?.find(one => one.id === blueprint)
   const where = project ?? (from ? from.project : projectHere())
-  openComposer(close => <NewWorkOrder project={where} blueprint={blueprint ?? null} close={close} />)
+  openComposer(close => <NewWorkOrder project={where} blueprint={blueprint ?? null} links={{ phase, assignee, parent, priority, labels, type }} close={close} />)
 }
 
 const NONE: never[] = []
 
-function NewWorkOrder({ project, blueprint: linked, close }: { project: string | null; blueprint: string | null; close: () => void }) {
+const currentPhase = (project: string | null): string | null =>
+  project && (phasesOf(getState().factoryPhases ?? [], project).find(one => phaseState(one) === 'current')?.id ?? null)
+
+const given = (links: Links): Partial<Extra> => Object.fromEntries(Object.entries(links).filter(([, value]) => value !== undefined))
+
+function NewWorkOrder({ project, blueprint: linked, links, close }: { project: string | null; blueprint: string | null; links: Links; close: () => void }) {
+  const me = useStore(s => s.session.me)
   const form = useNewRecord<Extra>({
-    kind: 'workOrder', project, extra: { blueprint: null, criteria: [], repository: null, target: null }, close,
-    send: (input, { blueprint, criteria, repository }) => {
-      if (!blueprint) throw new ApiError({ code: 'blueprint_required', message: 'Choose an approved blueprint first.', status: 422 })
-      return factoryApi().createWorkOrder({ ...input, blueprint, criteria, repository })
-    },
+    kind: 'workOrder', project, close,
+    extra: { phase: currentPhase(project), priority: null, assignee: me, labels: [], type: null, parent: null, blockedBy: [], blueprint: null, criteria: [], repository: null, target: null },
+    chosen: given(links),
+    send: (input, { blueprint, criteria, repository, ...plan }) => factoryApi().createWorkOrder({ ...input, ...planned(plan), ...(blueprint && { blueprint }), criteria, repository }),
   })
-  const { draft: { project: here, extra }, setExtra } = form
+  const { draft: { project: here, extra }, setExtra, preset } = form
   const revisions = useStore(s => s.factoryRevisions) ?? NONE
+  const people = useDisplayPeople()
+  const known = useOrderFacts(here ?? '')
+  const facts = useMemo(() => ({ phases: known.phases, labels: known.labels, people }), [known, people])
+  const orders = useRecords('workOrders', here ?? '')
   const approved = useRecords('blueprints', here ?? '').filter(one => one.approved)
   const blueprint = approved.find(one => one.id === extra.blueprint)
   const offers = offersOf(blueprint, revisions)
   const repositories = useRepositories(extra.repository)
-  const pick = (id: string | null) => {
+  const from = (id: string | null) => {
     const next = approved.find(one => one.id === id)
-    setExtra({ blueprint: next?.id ?? null, criteria: withOffers(extra.criteria, offers, offersOf(next, revisions)) })
+    return { blueprint: next?.id ?? null, criteria: withOffers(extra.criteria, offers, offersOf(next, revisions)) }
   }
-  useEffect(() => {
-    if (linked && linked !== extra.blueprint) pick(linked)
+  useLayoutEffect(() => {
+    if (linked && linked !== extra.blueprint) preset(from(linked))
   }, [])
+
+  const home = useRef(here)
+  const wrong = useMemo(() => fitting(extra, { ...facts, orders }), [extra, facts, orders])
+  useLayoutEffect(() => {
+    const moved = home.current !== here
+    home.current = here
+    if (moved) preset({ ...wrong, phase: currentPhase(here) })
+    else if (wrong) setExtra(wrong)
+  }, [wrong, here])
+
   const lone = repositories.length === 1 ? repositories[0]!.key : null
-  useEffect(() => {
-    if (lone && !extra.repository) setExtra({ repository: lone })
+  useLayoutEffect(() => {
+    if (lone && !extra.repository) preset({ repository: lone })
   }, [lone])
-  const { checking, ...facts } = useTargetFacts(extra.repository)
-  const only = checking ? null : onlyTarget(facts, extra.repository)
-  const ready = only && `${only.machine} ${only.account}`
-  useEffect(() => { setExtra({ target: only }) }, [ready])
+  const { checking, ...ready } = useTargetFacts(extra.repository)
+  const only = checking ? null : onlyTarget(ready, extra.repository)
+  useEffect(() => { preset({ target: only }) }, [only && `${only.machine} ${only.account}`])
+  const computer = extra.target && ready.computers.find(one => one.id === extra.target?.machine)
   const gone = !!extra.blueprint && !blueprint
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (gone) setExtra({ blueprint: null })
   }, [gone])
 
+  const plan = { project: here, plan: extra, facts, set: setExtra }
   return (
     <NewRecord form={form} placeholder="What should the agent build?" chips={<>
-      <ComposerChip icon="docRow" label={blueprint ? `${blueprint.key} ${blueprint.title}` : 'Blueprint'} on={!!blueprint} menuLabel="Blueprint" search={approved.length > 8} width={340}
-        items={approved.length ? approved.map(one => ({
-          id: one.id, label: `${one.key} ${one.title}`, icon: 'docRow', radio: true, checked: one.id === blueprint?.id, onSelect: () => pick(one.id),
-          ...(specState(one, revisions).state === 'edited' && { trail: `Revision ${one.approved?.revision}` }),
-        })) : [{ id: 'none', label: 'No approved blueprint in this project', disabled: true }]} />
+      <ComposerChip icon="facBlueprints" label={blueprint ? blueprint.title || blueprint.key : 'Blueprint'} on={!!blueprint} menuLabel="Blueprint" search={approved.length > 8} width={340}
+        hint={blueprint ? '' : 'You can pick one later. It’s needed before the work order is ready.'}
+        items={approved.length ? [
+          { id: 'none', label: 'Pick later', icon: 'facBlueprints', radio: true, checked: !blueprint, onSelect: () => setExtra(from(null)) },
+          ...blueprintItems(approved, extra.blueprint, id => setExtra(from(id))),
+        ] : blueprintItems(approved, null, () => {})} />
+      <ComposePlan {...plan} />
       <ComposerChip icon="folder" label={extra.repository ? repositoryName(extra.repository) : 'Repository'} on={!!extra.repository} menuLabel="Repository" search={repositories.length > 8} width={320}
         items={repositoryItems(repositories, extra.repository, repository => setExtra({ repository }))} />
+      <ComposeMore {...plan} orders={orders} />
+      {only && (
+        <ComposerChip icon="computer" label={computer ? computer.name : 'Computer'} on={!!computer} menuLabel="Builds on" width={260} items={[
+          { id: 'only', label: ready.computers.find(one => one.id === only.machine)?.name, icon: 'computer', radio: true, checked: !!computer, onSelect: () => setExtra({ target: only }) },
+          { id: 'later', label: 'Choose later', radio: true, checked: !computer, onSelect: () => setExtra({ target: null }) },
+        ]} />
+      )}
     </>}>
       <Criteria value={extra.criteria} onChange={criteria => setExtra({ criteria })} end={criterion => {
-        const from = offers.find(offer => offer.id === criterion.id)?.from
-        return from && <span className="wo-from type-id">{from}</span>
+        const source = offers.find(offer => offer.id === criterion.id)?.from
+        return source && <span className="wo-from type-id">{source}</span>
       }} />
     </NewRecord>
   )

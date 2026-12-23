@@ -1,0 +1,87 @@
+import { useEffect, useId, useState } from 'react'
+import type { FactoryPhase } from '../../../../../shared/index.ts'
+import { Button, DatePopover, Input, usePopover } from '../../../design-system/index.ts'
+import { isoDay, todayISO } from '../../../lib/today.ts'
+import { dateText, editPhase, endsBeforeStart, lengthText, nameTaken, overlapOf, type Dates } from './phases.ts'
+import './phases.css'
+
+type FieldProps = { phase: FactoryPhase; phases: readonly FactoryPhase[] }
+
+const NAME = 120
+
+export function PhaseName({ phase, phases }: FieldProps) {
+  const [typed, setTyped] = useState<string | null>(null)
+  const [problem, setProblem] = useState('')
+  const note = useId()
+  const forget = () => {
+    setTyped(null)
+    setProblem('')
+  }
+  const save = () => {
+    if (typed === null) return
+    const name = typed.trim()
+    if (name && name !== phase.name && nameTaken(phases, phase.id, name)) return setProblem('Another phase has this name. Choose a different one.')
+    if (name && name !== phase.name) editPhase(phase.id, { name })
+    forget()
+  }
+  return (
+    <div className="ph-name">
+      <Input size="sm" className="ph-name-field" aria-label={`Name of ${phase.name}`} value={typed ?? phase.name} maxLength={NAME} autoComplete="off"
+        invalid={!!problem} aria-describedby={problem ? note : undefined}
+        onChange={e => { setTyped(e.target.value); setProblem('') }}
+        onBlur={save}
+        onKeyDown={e => {
+          if (e.nativeEvent.isComposing) return
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            save()
+          } else if (e.key === 'Escape' && typed !== null) {
+            e.preventDefault()
+            e.stopPropagation()
+            forget()
+          }
+        }} />
+      <p id={note} role="alert" className="ph-problem">{problem}</p>
+    </div>
+  )
+}
+
+type DayProps = { name: 'Start' | 'End'; phase: FactoryPhase; value: string | null; invalid: boolean; note: string | undefined; pick: (day: string | null) => void }
+
+function Day({ name, phase, value, invalid, note, pick }: DayProps) {
+  const menu = usePopover<HTMLButtonElement>()
+  const label = `${name} of ${phase.name}`
+  return (
+    <>
+      <Button ref={menu.ref} kind="ghost" size="sm" className="ph-day" data-empty={!value || undefined} data-invalid={invalid || undefined} aria-label={`${label}: ${value ? dateText(value) : 'no date'}`} aria-describedby={note}
+        aria-haspopup="dialog" aria-expanded={menu.open} onClick={menu.toggle}>{value ? dateText(value) : name}</Button>
+      {menu.open && <DatePopover anchor={menu.anchor} onClose={menu.close} label={label} value={value} today={todayISO()} onChange={day => pick(day && isoDay(day))} />}
+    </>
+  )
+}
+
+export function PhaseDates({ phase, phases }: FieldProps) {
+  const [typed, setTyped] = useState<Dates | null>(null)
+  const note = useId()
+  const { start, end } = typed ?? phase
+  useEffect(() => { setTyped(null) }, [phase.start, phase.end])
+  const pick = (change: Partial<Dates>) => {
+    const next = { start, end, ...change }
+    if (endsBeforeStart(next)) return setTyped(next)
+    setTyped(null)
+    editPhase(phase.id, next)
+  }
+  const over = typed ? null : overlapOf(phases, phase)
+  const problem = typed ? `Not saved: it ends before it starts. Choose an end on or after ${dateText(typed.start!)}.` : over ? `Starts before ${over.name} ends, on ${dateText(over.end!)}.` : ''
+  return (
+    <div className="ph-dates">
+      <span className="ph-days">
+        <Day name="Start" phase={phase} value={start} invalid={false} note={problem ? note : undefined} pick={day => pick({ start: day })} />
+        <span className="ph-to">to</span>
+        <Day name="End" phase={phase} value={end} invalid={!!typed} note={problem ? note : undefined} pick={day => pick({ end: day })} />
+        <span className="ph-length">{lengthText({ start, end })}</span>
+      </span>
+      <p id={note} role="status" className={typed ? 'ph-problem' : 'ph-note'}>{problem}</p>
+    </div>
+  )
+}

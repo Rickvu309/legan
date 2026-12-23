@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react'
 import type { Block } from '../../../../../shared/index.ts'
 import { Button, Dialog, Icon, IconButton, Input, Menu, Textarea, Tooltip, openDialog, toast, useCut, usePopover } from '../../../design-system/index.ts'
 import { saveDraft } from '../../../lib/drafts.ts'
@@ -35,7 +35,8 @@ function draftAt<E>(key: string): Draft<E> | null {
   }
 }
 
-const isBlank = (extra: Fields): boolean => Object.values(extra).every(value => value == null || value === '' || (Array.isArray(value) && !value.length))
+const isBlank = (extra: Fields, given: Fields): boolean =>
+  Object.entries(extra).every(([field, value]) => value == null || value === '' || (Array.isArray(value) && !value.length) || same(value, given[field]))
 
 export type NewRecordOptions<E extends Fields> = {
   kind: RecordKind
@@ -52,6 +53,7 @@ export function useNewRecord<E extends Fields>({ kind, project, extra, chosen, s
     const kept = draftAt<E>(key)
     return kept ? { ...kept, extra: { ...extra, ...kept.extra, ...chosen } } : { title: '', text: '', project, requestId: newRequestId(kind.toLowerCase()), extra: { ...extra, ...chosen } }
   })
+  const [given, setGiven] = useState<Fields>(() => ({ ...extra, ...chosen }))
   const [state, setState] = useState<'idle' | 'busy' | 'failed'>('idle')
   const [problem, setProblem] = useState<string | null>(null)
   const [untitled, setUntitled] = useState(false)
@@ -65,9 +67,9 @@ export function useNewRecord<E extends Fields>({ kind, project, extra, chosen, s
   const made = useRef(false)
   useEffect(() => {
     if (made.current) return
-    const empty = !draft.title.trim() && !draft.text.trim() && isBlank(draft.extra)
+    const empty = !draft.title.trim() && !draft.text.trim() && isBlank(draft.extra, given)
     saveDraft(key, empty ? '' : JSON.stringify(draft))
-  }, [key, draft])
+  }, [key, draft, given])
 
   const set = (fields: Partial<Omit<Draft<E>, 'requestId' | 'extra'>>) => {
     setDraft(d => ({ ...d, ...fields, ...(fields.project !== undefined && fields.project !== d.project && { requestId: newRequestId(kind.toLowerCase()) }) }))
@@ -109,11 +111,17 @@ export function useNewRecord<E extends Fields>({ kind, project, extra, chosen, s
     }
   }
 
-  return { kind, draft, set, setExtra: (fields: Partial<E>) => setDraft(d => ({ ...d, extra: { ...d.extra, ...fields } })), state, problem, untitled, title, create, close }
+  const setExtra = (fields: Partial<E>) => setDraft(d => ({ ...d, extra: { ...d.extra, ...fields } }))
+  const preset = (fields: Partial<E>) => {
+    setGiven(before => ({ ...before, ...fields }))
+    setExtra(fields)
+  }
+
+  return { kind, draft, set, setExtra, preset, state, problem, untitled, title, create, close }
 }
 
 type NewRecordProps = {
-  form: Omit<ReturnType<typeof useNewRecord<Fields>>, 'setExtra'>
+  form: Omit<ReturnType<typeof useNewRecord<Fields>>, 'setExtra' | 'preset'>
   placeholder: string
   chips?: ReactNode
   children?: ReactNode
@@ -166,19 +174,24 @@ export function NewRecord({ form, placeholder, chips, children }: NewRecordProps
   )
 }
 
-type ComposerChipProps = { icon: string; label: string; on: boolean; menuLabel: string; items: ComponentProps<typeof Menu>['items']; search?: boolean; width?: number }
+type ComposerChipProps = { icon: string; iconNode?: ReactNode; label: string; on: boolean; menuLabel: string; items: ComponentProps<typeof Menu>['items']; search?: boolean; width?: number; hint?: string; iconOnly?: boolean; startOpen?: boolean }
 
-export function ComposerChip({ icon, label, on, menuLabel, items, search, width = 280 }: ComposerChipProps) {
+export function ComposerChip({ icon, iconNode, label, on, menuLabel, items, search, width = 280, hint = '', iconOnly, startOpen }: ComposerChipProps) {
   const menu = usePopover<HTMLButtonElement>()
   const [text, cut] = useCut<HTMLSpanElement>()
+  const about = useId()
+  useEffect(() => {
+    if (startOpen) menu.show()
+  }, [])
   return (
     <>
-      <Tooltip label={cut ? label : ''}>
+      <Tooltip label={cut || iconOnly ? label : hint}>
         {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
-        <button ref={menu.ref} type="button" className={'ni-chip' + (on ? ' on' : '')} aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle}>
-          <Icon name={icon} />{on && <span className="sr-only">{menuLabel}: </span>}<span ref={text} className="ni-chip-label">{label}</span>
+        <button ref={menu.ref} type="button" className={'ni-chip' + (on ? ' on' : '') + (iconOnly ? ' solo' : '')} aria-haspopup="menu" aria-expanded={menu.open} aria-label={iconOnly ? label : undefined} aria-describedby={hint ? about : undefined} onClick={menu.toggle}>
+          {iconNode ?? <Icon name={icon} />}{on && <span className="sr-only">{menuLabel}: </span>}{!iconOnly && <span ref={text} className="ni-chip-label">{label}</span>}
         </button>
       </Tooltip>
+      {hint && <span id={about} hidden>{hint}</span>}
       {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} label={menuLabel} width={width} search={!!search} items={items} />}
     </>
   )
