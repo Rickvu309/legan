@@ -10,7 +10,7 @@ import { editRecord, useRecords } from '../kit/useEdits.ts'
 import { CaseRecord } from './CaseRecord.tsx'
 import { ListTools, Pager } from './ListTools.tsx'
 import { AgainTag, RESULT, ResultTag } from './marks.tsx'
-import { lastOf, readyAgain } from './model.ts'
+import { lastOf, readyAgain, whenOf } from './model.ts'
 import { openNewTestCase } from './NewTestCase.tsx'
 import { openNewTestRun } from './NewTestRun.tsx'
 import { Labels, criterionItems, criterionText, requirementItems } from './pickers.tsx'
@@ -28,7 +28,7 @@ const SORTS: Record<string, (a: Row, b: Row) => number> = {
   key: (a, b) => byText(a.key, b.key),
   requirement: (a, b) => byText(a.requirementTitle, b.requirementTitle) || byText(a.criterionText, b.criterionText),
   criterion: (a, b) => byText(a.criterionText, b.criterionText),
-  last: (a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || (b.last?.recordedAt ?? '').localeCompare(a.last?.recordedAt ?? ''),
+  last: (a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || (b.last ? whenOf(b.last) : '').localeCompare(a.last ? whenOf(a.last) : ''),
   updated: (a, b) => (a.updatedAt ?? a.createdAt).localeCompare(b.updatedAt ?? b.createdAt),
 }
 

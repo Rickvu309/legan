@@ -13,7 +13,7 @@ import { SaveNote, SaveProblem } from '../kit/SaveNote.tsx'
 import { editRecord, useEdits } from '../kit/useEdits.ts'
 import { ListTools, Pager } from './ListTools.tsx'
 import { AgainTag, CountsBar, RESULT, ResultTag, RunTag, countsText, doneText } from './marks.tsx'
-import { STATUSES, casesIn, countsOf, csvOf, nextToTest, readyAgain, resultIn, runState, totalOf } from './model.ts'
+import { STATUSES, casesIn, countsOf, csvOf, nextToTest, readyAgain, resultIn, runState, totalOf, whenOf } from './model.ts'
 import { openAddCases, openNewTestRun } from './NewTestRun.tsx'
 import { record, startDraft } from './recording.ts'
 import { ResultRecord } from './ResultRecord.tsx'
@@ -29,7 +29,7 @@ const SORTS: Record<string, (a: Row, b: Row) => number> = {
   name: (a, b) => byText(a.testCase.title, b.testCase.title),
   state: (a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state),
   by: (a, b) => byText(a.by, b.by),
-  at: (a, b) => (a.result?.recordedAt ?? '').localeCompare(b.result?.recordedAt ?? ''),
+  at: (a, b) => (a.result ? whenOf(a.result) : '').localeCompare(b.result ? whenOf(b.result) : ''),
 }
 
 export function RunPage({ runKey, open }: { runKey: string; open: string | null }) {
@@ -67,7 +67,7 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
     if (!testCase) return []
     const result = resultIn(results, run.id, id)
     const again = running && readyAgain(result, orders)
-    return [{ id, testCase, result, again, state: again ? 'again' : result?.status ?? 'untested', by: result ? tester(result).name : '', at: result ? time(whenText(result.recordedAt)) : '', fix: result?.workOrder ? orders.get(result.workOrder) ?? null : null }]
+    return [{ id, testCase, result, again, state: again ? 'again' : result?.status ?? 'untested', by: result ? tester(result).name : '', at: result ? time(whenText(whenOf(result))) : '', fix: result?.workOrder ? orders.get(result.workOrder) ?? null : null }]
   }), [run, running, results, cases, orders, tester, time])
   const shown = rows.filter(row => (!view.search.trim() || matches(view.search, row.testCase.title, row.testCase.key, row.result?.note)) && passes('state', [row.state]) && passes('by', [row.result ? tester(row.result).id : null]))
   const sorted = SORTS[view.sort.key] ? shown.toSorted((a, b) => SORTS[view.sort.key]!(a, b) * (view.sort.dir === 'desc' ? -1 : 1)) : shown

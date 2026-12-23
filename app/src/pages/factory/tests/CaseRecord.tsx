@@ -8,7 +8,7 @@ import { SaveNote, SaveProblem } from '../kit/SaveNote.tsx'
 import { editRecord, useEdits, useRecords } from '../kit/useEdits.ts'
 import { CaseActivity } from './CaseActivity.tsx'
 import { AgainTag, ResultTag } from './marks.tsx'
-import { lastOf, readyAgain, resultIn, type Orders } from './model.ts'
+import { lastOf, readyAgain, resultIn, type Orders, whenOf } from './model.ts'
 import { openNewTestRun } from './NewTestRun.tsx'
 import { Labels, MenuRow, criterionItems, criterionText, requirementItems, useLabelItems } from './pickers.tsx'
 import { StepsEditor } from './CaseSteps.tsx'
@@ -79,7 +79,7 @@ function RunLine({ run, testCase, result, orders }: { run: TestRun; testCase: Te
   return (
     <li>
       <a className="tst-line" href={hrefTo(runPath(run, testCase))}>
-        <span className="tst-line-text"><span className="tst-line-name">{run.title}</span><span className="tst-line-end">{[dayText(result?.recordedAt ?? run.createdAt), result && tester(result).name, fix?.key].filter(Boolean).join(', ')}</span></span>
+        <span className="tst-line-text"><span className="tst-line-name">{run.title}</span><span className="tst-line-end">{[dayText(result ? whenOf(result) : run.createdAt), result && tester(result).name, fix?.key].filter(Boolean).join(', ')}</span></span>
         <ResultTag status={result?.status ?? 'untested'} />
       </a>
     </li>

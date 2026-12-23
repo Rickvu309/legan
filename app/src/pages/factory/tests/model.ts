@@ -17,6 +17,8 @@ function newestFirst(a: TestResult, b: TestResult): number {
   return b.recordedAt.localeCompare(a.recordedAt) || b.id.localeCompare(a.id)
 }
 
+export const whenOf = (result: TestResult): string => result.at ?? result.recordedAt
+
 const headsOf = (list: readonly TestResult[]): TestResult[] => {
   const replaced = new Set(list.flatMap(one => one.after ?? []))
   return list.filter(one => !replaced.has(one.id))
@@ -126,7 +128,7 @@ export function csvOf(run: TestRun, results: Results, cases: ReadonlyMap<string,
     const result = resultIn(results, run.id, id)
     const text = result?.tested ?? now
     const steps = (text?.steps ?? []).map((one, i) => `${i + 1}. ${one.action}${one.expected ? ` Expected: ${one.expected}` : ''}`).join('\n')
-    return [now?.key ?? id, text?.title ?? '', text?.preconditions ?? '', steps, words.status[result?.status ?? 'untested'], result?.note ?? '', result?.files.map(file => file.name).join(', ') ?? '', result ? words.person(result) : '', result?.recordedAt ?? '']
+    return [now?.key ?? id, text?.title ?? '', text?.preconditions ?? '', steps, words.status[result?.status ?? 'untested'], result?.note ?? '', result?.files.map(file => file.name).join(', ') ?? '', result ? words.person(result) : '', result ? whenOf(result) : '']
   })
   return [['ID', 'Test case', 'Before you start', 'Steps', 'Result', 'Reason', 'Evidence', 'Tested by', 'Tested at'], ...rows].map(row => row.map(cell).join(',')).join('\r\n')
 }

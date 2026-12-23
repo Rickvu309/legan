@@ -12,7 +12,7 @@ import { CaseActivity } from './CaseActivity.tsx'
 import { useEvidence } from './evidence.ts'
 import { EvidenceFiles, EvidencePicker } from './Evidence.tsx'
 import { RESULT, ResultTag } from './marks.tsx'
-import { STATUSES, changedSince } from './model.ts'
+import { STATUSES, changedSince, whenOf } from './model.ts'
 import { criterionText } from './pickers.tsx'
 import { Proves } from './Proves.tsx'
 import { draftKey, record, useResultDraft, type ResultDraft } from './recording.ts'
@@ -55,7 +55,7 @@ export function ResultRecord({ run, testCase, result, again }: ResultRecordProps
         {result && !form && (
           <div className="tst-who">
             {!running && <ResultTag status={result.status} />}
-            <Avatar id={tester(result).id} size={18} /><span>{tester(result).name}</span><time>{time(whenText(result.recordedAt))}</time>
+            <Avatar id={tester(result).id} size={18} /><span>{tester(result).name}</span><time>{time(whenText(whenOf(result)))}</time>
           </div>
         )}
         {!result && !running && <div className="tst-who"><ResultTag status="untested" /><span>The run ended without a result for this test case.</span></div>}
