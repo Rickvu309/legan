@@ -5,7 +5,7 @@ import { getState, patch, remove, uid, update, useStore } from '../../lib/store.
 import { getRoute, match, navigate } from '../../lib/router.ts'
 import { agentDocument, canAssign } from './access.ts'
 import { canAgentRead } from '../../lib/issueFields.ts'
-import { ReplyPill, Thread, copyChatItem, startTask, useConversation } from './chat.tsx'
+import { ReplyPill, Thread, useFollow, copyChatItem, startTask, useConversation } from './chat.tsx'
 import { newRun, patchRun } from './runs.ts'
 import { MODELS } from './data.ts'
 import { saveDraft, useDraft } from './drafts.ts'
@@ -360,8 +360,10 @@ function PanelBody({ st }: { st: PanelState }) {
   const session = useSessionOrPending(sessionId)
   const runChoice = useRunChoice(session, context.issue, !!place)
   const live = !!session && isLive(latestRun(session))
+  const question = place && latestRun(session ?? { runs: [] })?.state === 'waiting_input' ? session?.activities.findLast(a => a.type === 'elicitation') : null
   const sending = useReplySending(session)
   const attach = useReplySources(session)
+  const follow = useFollow([session?.activities.length])
   const conv = useConversation(messages, (next: AgentChat['messages']) => {
     if (!chatId.current) {
       const prompt = next[0]!.text
@@ -513,7 +515,7 @@ function PanelBody({ st }: { st: PanelState }) {
         <IconButton icon="close" label="Close agent" keys="Esc" onClick={closeAgentPanel} />
       </header>
       {historyMenu.open && <Menu anchor={historyMenu.anchor} onClose={historyMenu.close} align="start" width={300} room="calc(min(388px, 100vw - 16px) - 2 * var(--space-2-5))" label="Chat history" search={historyItems.length > 10} placeholder="Find a chat…" items={historyItems} />}
-      <div className="ap-body">
+      <div ref={session ? follow.ref : undefined} className="ap-body">
         {!started && suggestions.length > 0 && (
           <div className="ap-start" role="group" aria-label="Suggestions">
             {suggestions.map(s => (
@@ -554,7 +556,7 @@ function PanelBody({ st }: { st: PanelState }) {
         <QuoteChip quote={quote} onRemove={() => { setQuote(null); input.current?.focus({ preventScroll: true }) }} />
         <ReplyPill inputRef={input} value={text} onChange={setText} onSend={send}
           onStop={session ? () => stopRun(session.id) : conv.stop} busy={session ? live : conv.busy} sending={sending} stopping={!!session && latestRun(session)?.state === 'stopping'}
-          placeholder={place ? 'Ask Legan, @ to mention a record' : session ? 'Reply to Legan…' : 'Ask Legan…'}
+          placeholder={question ? question.choices ? 'Or type your answer' : 'Type your answer' : place ? 'Ask Legan, @ to mention a record' : session ? 'Reply to Legan…' : 'Ask Legan…'}
           mentions={place && factory ? words => factory.find(place.project, words, getState()) : null}
           {...(session ? attach.pill : { sources, onSourcesChange: setSources })}
           model={remote || session || place ? runChoice.pill : { value: model, options: MODELS.map(m => ({ value: m, label: m.replace(/^Claude /, ''), iconNode: <ModelLogo model={m} /> })), onChange: (m: string) => { update({ agentModel: m }); if (chat) patchRun(chat.id, { model: m }) } }} />
