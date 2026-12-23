@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import type { TestCase, TestResult, TestRun, TestStatus, WorkOrder } from '../../../../../shared/index.ts'
-import { Button, Callout, CellText, EmptyState, Icon, IconButton, Menu, RecordTable, Sheet, confirmDialog, copyWithToast, toast, useHotkey, usePopover, type RecordTableColumn } from '../../../design-system/index.ts'
+import { ActionMenu, Button, Callout, CellText, EmptyState, Icon, RecordTable, Sheet, confirmDialog, copyWithToast, toast, useHotkey, type RecordTableColumn } from '../../../design-system/index.ts'
 import { pageLink } from '../../../lib/pageLink.ts'
 import { useDisplayPeople, useTime } from '../../../lib/presentation.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
@@ -82,7 +82,6 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
   const next = running ? nextToTest(run, results, orders) : null
   const goNext = () => go(rows.find(row => row.id === next), false)
   useHotkey('t', goNext, { enabled: !current && !!next })
-  const menu = usePopover<HTMLButtonElement>()
 
   const anyFix = rows.some(row => row.fix)
   const anyResult = rows.some(row => row.result)
@@ -130,7 +129,14 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
             {next && <Button kind="primary" kbd="T" onClick={goNext}>{counts.untested === total ? 'Start testing' : counts.untested ? 'Continue testing' : 'Test again'}</Button>}
             {running && !next && total > 0 && <Button kind="primary" onClick={() => void end()}>End run</Button>}
             {!running && counts.passed < total && <Button onClick={again}>Test the rest again</Button>}
-            <IconButton ref={menu.ref} icon="more" label="Test run options" aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle} />
+            <ActionMenu label="Test run options" width={240} items={[
+              ...(running ? [{ id: 'add', label: 'Add test cases…', icon: 'plus', onSelect: () => openAddCases(run, ids) }] : []),
+              { id: 'csv', label: 'Export as CSV', icon: 'tstExport', onSelect: () => saveCsv(run, csvOf(run, results, cases, { status: Object.fromEntries(STATUSES.map(status => [status, RESULT[status].label])) as Record<TestStatus, string>, person: one => tester(one).name })) },
+              { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(pageLink(recordPath('testRun', run.key)), 'Link copied') },
+              { separator: true },
+              running ? { id: 'end', label: 'End run…', icon: 'check', onSelect: () => void end() } : { id: 'reopen', label: 'Reopen run', icon: 'tstAgain', onSelect: () => { editRecord('testRuns', run.id, { completedAt: null, completedBy: null }); toast(`${run.key} is open again`) } },
+              ...(run.archivedAt ? [] : [{ id: 'archive', label: 'Archive', icon: 'folder', onSelect: () => archiveRecord('testRun', run) }]),
+            ]} />
           </div>
         </div>
         <div className="tst-run-facts">
@@ -146,16 +152,6 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
         <SaveProblem edits={edits} recordKey={run.key} />
         {run.archivedAt && <Callout size="sm" title={`${run.key} is archived`}><p>It’s hidden from the list. Its results are kept.</p><Button size="sm" onClick={() => editRecord('testRuns', run.id, { archivedAt: null })}>Restore</Button></Callout>}
       </header>
-      {menu.open && (
-        <Menu anchor={menu.anchor} onClose={menu.close} align="end" width={240} label="Test run options" items={[
-          ...(running ? [{ id: 'add', label: 'Add test cases…', icon: 'plus', onSelect: () => openAddCases(run, ids) }] : []),
-          { id: 'csv', label: 'Export as CSV', icon: 'fileDownload', onSelect: () => saveCsv(run, csvOf(run, results, cases, { status: Object.fromEntries(STATUSES.map(status => [status, RESULT[status].label])) as Record<TestStatus, string>, person: one => tester(one).name })) },
-          { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(pageLink(recordPath('testRun', run.key)), 'Link copied') },
-          { separator: true },
-          running ? { id: 'end', label: 'End run…', icon: 'check', onSelect: () => void end() } : { id: 'reopen', label: 'Reopen run', icon: 'tstAgain', onSelect: () => { editRecord('testRuns', run.id, { completedAt: null, completedBy: null }); toast(`${run.key} is open again`) } },
-          ...(run.archivedAt ? [] : [{ id: 'archive', label: 'Archive', icon: 'folder', onSelect: () => archiveRecord('testRun', run) }]),
-        ]} />
-      )}
       {total === 0 ? (
         <EmptyState variant="compact" title="No test cases in this run" text="Add the test cases you want to check in this session."><Button kind="primary" onClick={() => openAddCases(run, ids)}>Add test cases</Button></EmptyState>
       ) : <>

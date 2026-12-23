@@ -56,7 +56,7 @@ function AddCases({ run, cases, close }: { run: TestRun; cases: readonly string[
     toast(picked.length === 1 ? '1 test case added' : `${picked.length} test cases added`)
   }
   return (
-    <Dialog title={`Add test cases to ${run.key}`} width={620} onClose={close} footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" disabled={!picked.length} onClick={add}>Add test cases</Button></>}>
+    <Dialog title={`Add test cases to ${run.key}`} width={620} onClose={close} footer={<Button kind="primary" disabled={!picked.length} onClick={add}>{picked.length > 1 ? `Add ${picked.length} test cases` : 'Add test case'}</Button>}>
       <div className="tst-add"><PickCases project={run.project} value={picked} locked={cases} onChange={setPicked} /></div>
     </Dialog>
   )
