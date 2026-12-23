@@ -6,7 +6,7 @@ import type { actions } from '../../../shell/actions.ts'
 import { KINDS, recordPath, type DraftCollection, type DraftOf, type RecordKind } from '../kit/kinds.ts'
 import { specState } from '../kit/spec.ts'
 import type { FactoryModule } from './modules.ts'
-import { isOpen, modulePath, type ModuleId } from './paths.ts'
+import { createIn, isOpen, modulePath, spoken, type ModuleId } from './paths.ts'
 
 type Finder = NonNullable<typeof actions.finding>
 type Finding = NonNullable<ReturnType<Finder>>
@@ -18,9 +18,8 @@ const KIND_IDS = Object.keys(KINDS) as RecordKind[]
 const ENDED = new Set(['delivered', 'canceled', 'done', 'dismissed'])
 const FEEDBACK_WORDS: Record<FeedbackStatus, string> = { new: 'New', planned: 'Planned', done: 'Done', dismissed: 'Dismissed' }
 
-const spoken = (keys: string): string => keys.toUpperCase().replace(' ', ' then ')
-
 const LIST_KEYS: Finding['shortcuts'] = [
+  { label: 'New, in the open part', keys: 'C' },
   { label: 'Next in the list', keys: 'J' },
   { label: 'Previous in the list', keys: 'K' },
   { label: 'Open', keys: '↵' },
@@ -75,10 +74,11 @@ function recordsOf(state: AppState, modules: readonly Listed[], stageWords: Stag
 
 function commandsOf(state: AppState, modules: readonly Listed[], { project, module }: Place): Finding['commands'] {
   if (!module) return [{ id: 'factory-open', group: 'Projects', label: `Open ${project.name} in the Factory`, icon: 'project', onSelect: () => navigate(modulePath(project.id)) }]
+  const made = createIn(modules, module)
   const others = state.projects.filter(one => one.id !== project.id && isOpen(one))
   return [
     ...modules.map(one => ({ id: `factory-${one.id}`, label: `Go to ${one.label}`, icon: one.icon, shortcut: spoken(one.key), onSelect: () => navigate(modulePath(project.id, one.id)) })),
-    ...modules.flatMap(({ id, icon, create }) => create ? [{ id: `factory-new-${id}`, label: create.label, icon, shortcut: spoken(create.shortcut), onSelect: () => create.run(project.id) }] : []),
+    ...modules.flatMap(({ id, icon, create }) => create ? [{ id: `factory-new-${id}`, label: create.label, icon, shortcut: create === made ? 'C' : spoken(create.shortcut), onSelect: () => create.run(project.id) }] : []),
     ...(others.length ? [{
       id: 'factory-switch', label: 'Switch project…', icon: 'projects', placeholder: 'Search projects…',
       children: others.map(one => ({ id: one.id, label: one.name, icon: 'project', onSelect: () => navigate(modulePath(one.id, module)) })),

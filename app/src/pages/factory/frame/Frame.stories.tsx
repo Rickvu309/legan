@@ -139,3 +139,18 @@ export const NoProject: Story = {
     await waitFor(() => expect(screen.getByRole('dialog', { name: 'New project' })).toBeVisible())
   },
 }
+
+const makes = (path: string, dialog: string, name: string): Story => ({
+  ...page(path),
+  name,
+  play: async ({ canvasElement }) => {
+    await sidebar(canvasElement)
+    await userEvent.keyboard('c')
+    await waitFor(() => expect(screen.getByRole('dialog', { name: dialog })).toBeVisible())
+    await expect(screen.queryByRole('dialog', { name: 'New issue' })).toBeNull()
+  },
+})
+
+export const CMakesAWorkOrder = makes('/factory/invoices/work-orders', 'New work order', 'C on Work orders makes a work order')
+export const CMakesARequirement = makes('/factory/invoices', 'New requirement', 'C on Home makes a requirement')
+export const CInSettings = makes('/factory/invoices/settings', 'New requirement', 'C in Settings makes a requirement, not an issue')

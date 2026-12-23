@@ -6,14 +6,12 @@ import { actions } from '../../../shell/actions.ts'
 import { needsYou, waitingIn } from '../home/home.ts'
 import { useFacts } from '../home/useFacts.ts'
 import { MODULES, type FactoryModule } from './modules.ts'
-import { modulePath, type ModuleId } from './paths.ts'
+import { createIn, modulePath, spoken, type ModuleId } from './paths.ts'
 import { PersonBar } from './PersonBar.tsx'
 import { ProjectSwitcher } from './ProjectSwitcher.tsx'
 import './frame.css'
 
 type FrameProps = { project: Project; module: ModuleId; current: string | null; children: ReactNode }
-
-const spoken = (keys: string): string => keys.toUpperCase().replace(' ', ' then ')
 
 export function FactoryFrame({ project, module, current, children }: FrameProps) {
   const alone = !useHasRail()
@@ -54,12 +52,18 @@ export function FactoryFrame({ project, module, current, children }: FrameProps)
         {alone && <PersonBar project={project.id} />}
       </Sidebar>
       {MODULES.map(item => <ModuleKey key={item.id} item={item} project={project.id} />)}
+      <CreateKey module={module} project={project.id} />
       {children}
     </>
   )
 }
 
 const wholePage = { get current() { return document.body } }
+
+function CreateKey({ module, project }: { module: ModuleId; project: string }) {
+  useHotkey('c', () => createIn(MODULES, module)?.run(project), { within: wholePage })
+  return null
+}
 
 function ModuleKey({ item, project }: { item: FactoryModule; project: string }) {
   useHotkey(item.key, () => navigate(modulePath(project, item.id)), { within: wholePage })

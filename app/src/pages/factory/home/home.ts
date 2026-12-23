@@ -165,13 +165,15 @@ const visitRow = (facts: HomeFacts, { kind, id, at }: Visit): HomeRow[] => {
   return record ? [{ id, module: KINDS[kind].module, to: recordPath(kind, record.key), title: record.title, key: record.key, mark, step: '', at }] : []
 }
 
+const CHATS_FIRST = 3
+
 export function leftOff(facts: HomeFacts, visits: readonly Visit[], shown: ReadonlySet<string>, limit = 5): HomeRow[] {
-  const rows = [
-    ...visits.flatMap(visit => visitRow(facts, visit)),
+  const chats = [
     ...talks(facts).map(one => chatRow(one, stateText(sessionState(one)))),
     ...facts.chats.filter(one => !one.archivedAt && one.messages.length > 0).map(answerRow),
-  ]
-  return rows.filter(one => !shown.has(one.id)).toSorted(newest).slice(0, limit)
+  ].filter(one => !shown.has(one.id)).toSorted(newest).slice(0, CHATS_FIRST)
+  const opened = visits.flatMap(visit => visitRow(facts, visit)).filter(one => !shown.has(one.id)).toSorted(newest)
+  return [...chats, ...opened].slice(0, limit)
 }
 
 export type Track = {

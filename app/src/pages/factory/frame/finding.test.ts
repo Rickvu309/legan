@@ -33,7 +33,7 @@ test('inside the Factory every module, each create action and the other open pro
     const found = find(state, path)!
     assert.equal(found.project, 'a')
     assert.deepEqual(found.commands.map(one => [one.label, one.shortcut]), [
-      ['Go to Home', 'G then H'], ['Go to Requirements', 'G then R'], ['Go to Work orders', 'G then W'], ['New requirement', 'N then R'], ['Switch project…', undefined],
+      ['Go to Home', 'G then H'], ['Go to Requirements', 'G then R'], ['Go to Work orders', 'G then W'], ['New requirement', 'C'], ['Switch project…', undefined],
     ])
     assert.deepEqual(found.commands.at(-1)!.children!.map(one => one.label), ['Payroll'])
   }

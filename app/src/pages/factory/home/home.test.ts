@@ -57,7 +57,7 @@ test('where the person left off skips what is already shown, builds, and records
   const session = (id: string): AgentSession => ({ id, issue: null, document: null, project: 'invoices', title: id, agent: 'claude', createdAt: '2027-01-02T00:00:00Z', activities: [], runs: [], plan: null, sessionId: null })
   const attempts = [{ ...demo.workAttempts[0]!, session: 'build' }] as WorkAttempt[]
   const rows = leftOff(facts({ sessions: [session('build'), session('chat')], attempts }), [{ kind: 'requirement', id: 'rqm-1', at: '2027-01-03T00:00:00Z' }, { kind: 'blueprint', id: 'gone', at: '2027-01-03T00:00:00Z' }, { kind: 'blueprint', id: 'bpr-2', at: '2027-01-03T00:00:00Z' }], new Set(['bpr-2']))
-  assert.deepEqual(rows.map(one => one.id), ['rqm-1', 'chat'])
+  assert.deepEqual(rows.map(one => one.id), ['chat', 'rqm-1'])
 })
 
 test('the ideas follow what the project lacks', () => {
@@ -87,4 +87,10 @@ test('the counts in the sidebar add up to what Home lists', () => {
 test('splitting is offered only for a blueprint that is approved as it is now', () => {
   assert.ok(!starters(facts()).some(one => one.label.startsWith('Split')))
   assert.ok(starters(facts({ requirements: demo.requirements.map(one => one.id === 'rqm-2' ? { ...one, criteria: demo.factoryRevisions.find(kept => kept.id === 'rqm-2:1')!.criteria } : one) })).some(one => one.label === 'Split up Late payment report'))
+})
+
+test('records opened just now do not push the chats out', () => {
+  const chats = [1, 2, 3, 4].map(n => ({ id: `chat-${n}`, kind: 'chat', title: '', prompt: '', issue: null, team: null, project: 'invoices', status: 'ready', startedAt: '', createdAt: `2026-01-0${n}T00:00:00Z`, messages: [{ id: 'm', role: 'user', text: '' }], sources: [] }) satisfies AgentChat)
+  const visits = demo.requirements.map(one => ({ kind: 'requirement' as const, id: one.id, at: '2027-01-13T00:00:00Z' }))
+  assert.deepEqual(leftOff(facts({ chats }), visits, new Set()).map(one => one.id), ['chat-4', 'chat-3', 'chat-2', 'rqm-1', 'rqm-2'])
 })

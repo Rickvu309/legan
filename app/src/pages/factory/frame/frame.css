@@ -24,3 +24,4 @@
 .fac-notes a[data-unread] .fac-note-line { font-weight: var(--weight-medium); color: var(--heading); }
 .fac-note-line { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .fac-note-at { flex: none; font: var(--type-caption); color: var(--caption); }
+.fac-create-tip { display: inline-flex; align-items: center; gap: var(--space-1-5); }
