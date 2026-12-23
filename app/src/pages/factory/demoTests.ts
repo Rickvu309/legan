@@ -47,7 +47,7 @@ const FIX: WorkOrder = {
 
 const DELIVERY: WorkDelivery = {
   id: 'dlv-wor-25-1', order: FIX.id, attempt: 'wor-25:1', n: 1, run: 'run-wor-25-deliver-1', state: 'delivered', repository: FIX.repository!, branch: 'legan/wo-25-attempt-1', head: '9d1c44e0b72',
-  pullRequest: { url: 'https://github.com/kestrel/client-portal/pull/121', number: 121, title: `${FIX.key} ${FIX.title}`, branch: 'legan/wo-25-attempt-1', head: '9d1c44e0b72', state: 'merged', seenAt: at(13, '01:40') },
+  pullRequest: { url: 'https://github.com/kestrel/client-portal/pull/124', number: 124, title: `${FIX.key} ${FIX.title}`, branch: 'legan/wo-25-attempt-1', head: '9d1c44e0b72', state: 'merged', seenAt: at(13, '01:40') },
   error: null, reason: null, startedAt: at(12, '08:00'), endedAt: at(12, '08:02'),
 }
 

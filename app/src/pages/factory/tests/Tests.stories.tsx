@@ -263,11 +263,11 @@ export const AFixWaitsForItsMerge: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     const sheet = within(await canvas.findByRole('region', { name: /^TC-2 / }))
-    await expect(sheet.getByText('Fix in pull request #121')).toBeVisible()
+    await expect(sheet.getByText('Fix in pull request #124')).toBeVisible()
     await expect(sheet.queryByText('Ready to test again')).toBeNull()
     await expect(sheet.getByRole('button', { name: /^Passed/ })).toBeEnabled()
     await userEvent.keyboard('{Escape}')
-    await expect(await canvas.findByRole('row', { name: /An invoice paid this morning.*Fix in #121/ })).toBeVisible()
+    await expect(await canvas.findByRole('row', { name: /An invoice paid this morning.*Fix in #124/ })).toBeVisible()
   },
 }
 
