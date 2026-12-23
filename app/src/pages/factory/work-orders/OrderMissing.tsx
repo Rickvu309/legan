@@ -42,7 +42,7 @@ function Pick({ part, order, edit }: { part: 'blueprint' | 'repository'; order: 
     <>
       <Button ref={menu.ref} kind="ghost" size="sm" className="wo-missing-part" aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle}>{MISSING[part]}</Button>
       {menu.open && (part === 'blueprint' ? <BlueprintPicker order={order} anchor={menu.anchor} onClose={menu.close} />
-        : <Menu anchor={menu.anchor} onClose={menu.close} label="Repository" width={320} search={repositories.length > 8} items={repositoryItems(repositories, order.repository, repository => edit({ repository }))} />)}
+        : <Menu anchor={menu.anchor} onClose={menu.close} label="Repository" width={320} search={repositories.length > 8} items={repositoryItems(repositories, order.repository, repository => edit({ repository }), order.project)} />)}
     </>
   )
 }

@@ -37,7 +37,7 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
   const start = () => {
     if (blocked && blocked.reason !== 'no_repository') {
       const { action } = blocked.fix
-      return action ? target.act(action.does) : target.open(machine ? 'account' : 'computer')
+      return action ? target.act(action.does, target.about, action.at) : target.open(machine ? 'account' : 'computer')
     }
     if (!target.ready || !machine || !account) return void toast(blocked?.says ?? 'Legan is still checking your computers. Try again in a moment.', { tone: 'error' })
     before(() => send(`build:${order.id}:${n}`, requestId => saved().then(() => factoryApi().startAttempt(order.id, { requestId, machine, account, model })), error => toast(refusalOf(error), { tone: 'error' })))

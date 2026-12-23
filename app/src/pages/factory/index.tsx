@@ -39,6 +39,7 @@ export const routes: Route[] = [
   { path: '/factory/:project', area: 'home', layout: 'factory', Component: Factory },
   { path: '/factory/:project/:module', area: 'home', layout: 'factory', Component: Factory },
   { path: '/factory/:project/:module/:section', area: 'home', layout: 'factory', Component: Factory },
+  { path: '/factory/:project/:module/:section/:item', area: 'home', layout: 'factory', Component: Factory },
   { path: '/requirement/:id', area: 'home', layout: 'factory', Component: Factory },
   { path: '/blueprint/:id', area: 'home', layout: 'factory', Component: Factory },
   { path: '/work-order/:id', area: 'home', layout: 'factory', Component: Factory },

@@ -65,7 +65,7 @@ export const NothingRan: Story = {
   play: async ({ canvasElement }) => {
     const { c } = await parts(canvasElement)
     const checks = within(c.getByRole('region', { name: 'Checks that didn’t run' }))
-    await expect(checks.getByRole('link', { name: 'Open Studio Mac in Settings' })).toHaveAttribute('href', expect.stringMatching(/\/settings\/computer\/m1$/))
+    await expect(checks.getByRole('link', { name: 'Open Studio Mac in Settings' })).toHaveAttribute('href', expect.stringMatching(/\/factory\/invoices\/settings\/computers\/m1\?at=repository/))
   },
 }
 

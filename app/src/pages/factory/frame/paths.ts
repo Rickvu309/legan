@@ -8,6 +8,9 @@ export const modulePath = (project: string, module: ModuleId = 'home', section =
 
 export const agentPath = (project: string, chat = ''): string => modulePath(project, 'agents', chat && encodeURIComponent(chat))
 
+export const computersPath = (project: string, computer = '', at = ''): string =>
+  modulePath(project, 'settings', 'computers') + (computer && `/${encodeURIComponent(computer)}`) + (at && `?${new URLSearchParams({ at }).toString()}`)
+
 export const resultsPath = (project: string, words = '', kind: string | null = null): string => {
   const query = new URLSearchParams({ ...(words && { q: words }), ...(kind && { type: kind }) }).toString()
   return modulePath(project, 'search') + (query && `?${query}`)

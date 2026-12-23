@@ -5,6 +5,7 @@ import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
 import { serverCalls } from '../api.ts'
+import { computersPath } from '../frame/paths.ts'
 import { useFleet } from '../kit/fleet.ts'
 import { editRecord } from '../kit/useEdits.ts'
 import { createAsks } from './asks.ts'
@@ -61,13 +62,14 @@ export type Target = {
   choice: Choice
   state: TargetState
   ready: boolean
+  about: string | null
   opened: Opened
   open: (what: Opened) => void
   pick: (next: Partial<Choice>) => void
-  act: (does: FixAction, machine?: string | null) => void
+  act: (does: FixAction, machine?: string | null, at?: string) => void
 }
 
-export function useTarget(order: Pick<WorkOrder, 'id' | 'repository' | 'target'>): Target {
+export function useTarget(order: Pick<WorkOrder, 'id' | 'project' | 'repository' | 'target'>): Target {
   const { checking, retry, ...facts } = useTargetFacts(order.repository)
   const view = useSyncExternalStore(watch, () => views.get(order.id) ?? CLOSED)
   const last = useLastTarget(order.repository, order.id)
@@ -90,13 +92,14 @@ export function useTarget(order: Pick<WorkOrder, 'id' | 'repository' | 'target'>
     editRecord('workOrders', order.id, { target: { machine, account, model } })
   }
 
-  const act = (does: FixAction, machine: string | null = choice.machine) => {
+  const act = (does: FixAction, machine: string | null = choice.machine, at = 'title') => {
     if (does === 'choose_computer') return open('computer')
     if (does === 'choose_account') return open('account')
     if (does === 'add_computer') return actions.addComputer?.()
     if (does === 'retry') return retry()
-    navigate(machine ? `/settings/computer/${machine}` : '/settings/agents/computer')
+    navigate(machine && at !== 'computer' ? computersPath(order.project, machine, at) : computersPath(order.project, '', 'computer'))
   }
 
-  return { facts, repository: order.repository, choice, state, ready: !checking && !!facts.answer && !state.blocked, opened: view.opened, open, pick, act }
+  const about = state.computer?.blocked ? choice.machine : state.account?.account.machine ?? choice.machine
+  return { facts, repository: order.repository, choice, state, about, ready: !checking && !!facts.answer && !state.blocked, opened: view.opened, open, pick, act }
 }

@@ -77,7 +77,7 @@ type FactoryAgent = {
   Suggestions: ComponentType<{ session: string }>
 }
 
-export type ComputersAt = {
+type ComputersAt = {
   list: string
   one: (id: string) => string
   sub?: { list: string; one: string }

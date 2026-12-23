@@ -41,7 +41,7 @@ export function OrderProperties({ order, row, rows, edit, show = 'all' }: Proper
       {rest && <Picked label="Priority" icon={<PriorityIcon priority={priority} />} placeholder="No priority" items={() => priorityItems(priority, id => edit({ priority: id }))}>{priority === 'none' ? null : priorityLabel(priority)}</Picked>}
       {rest && <Picked label="Type" items={() => typeItems(type, id => edit({ type: id }))}>{typeLabel(type)}</Picked>}
       {rest && <LabelsRow value={labels} onChange={ids => edit({ labels: ids })} />}
-      {rest && <Picked label="Repository" icon="folder" placeholder="Choose repository" width={320} search={repositories.length > 8} items={() => repositoryItems(repositories, repository, key => edit({ repository: key }))}>{repository && repositoryName(repository)}</Picked>}
+      {rest && <Picked label="Repository" icon="folder" placeholder="Choose repository" width={320} search={repositories.length > 8} items={() => repositoryItems(repositories, repository, key => edit({ repository: key }), order.project)}>{repository && repositoryName(repository)}</Picked>}
     </PropertySection>
   )
 }
