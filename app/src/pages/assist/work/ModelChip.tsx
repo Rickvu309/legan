@@ -117,10 +117,14 @@ export function modelChoice(computer: Partial<ThisComputer> = NO_COMPUTER, liste
   return { chosen, agentIds, runsWith, runs, target, offered, usual, checking: synced && !!chosen && !chosen.lastSeenAt, agent: runsWith, model: offered ? runs.value : null }
 }
 
-export function PickModelChip({ pick, onPick }: { pick: ModelPick; onPick: ModelChipProps['onPick'] }) {
+export function PickModelChip({ pick, only, onPick }: { pick: ModelPick; only?: AgentId; onPick: ModelChipProps['onPick'] }) {
   const computer = useStore(s => s.computer)
   const listed = useStore(s => s.computers)
-  const choice = useMemo(() => modelChoice(computer ?? NO_COMPUTER, listed, pick), [computer, listed, pick])
+  const choice = useMemo(() => {
+    if (!only) return modelChoice(computer ?? NO_COMPUTER, listed, pick)
+    const found = modelChoice({ ...computer, agent: only }, listed, pick?.agent === only ? pick : null)
+    return { ...found, agentIds: found.agentIds.filter(id => id === only) }
+  }, [computer, listed, pick, only])
   const onAdd = () => (actions.addComputer ? actions.addComputer() : navigate(COMPUTER_LINK))
   return <ModelChip {...choice} onPick={onPick} onAdd={onAdd} />
 }

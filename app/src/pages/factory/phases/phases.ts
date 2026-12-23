@@ -6,7 +6,7 @@ import { dayText } from '../kit/kinds.ts'
 
 export type PhaseState = 'done' | 'current' | 'planned' | 'undated'
 
-const WEEKS = 2
+export const FIRST_WEEKS = 4
 const NONE: readonly FactoryPhase[] = []
 
 const dayOf = (iso: string): Date => {
@@ -51,7 +51,7 @@ export function nextPhase(phases: readonly FactoryPhase[], project: string): Fac
   let n = phases.length + 1
   while (taken.has(`Phase ${n}`)) n++
   const start = last?.end ? addDays(dayOf(last.end), 1) : last ? null : dayOf(todayISO())
-  const days = last?.start && last.end ? daysBetween(last.start, last.end) : WEEKS * 7 - 1
+  const days = last?.start && last.end ? daysBetween(last.start, last.end) : FIRST_WEEKS * 7 - 1
   return { id: uid('phs'), project, name: `Phase ${n}`, start: start && isoDay(start), end: start && isoDay(addDays(start, days)), order: (last?.order ?? 0) + 1 }
 }
 
