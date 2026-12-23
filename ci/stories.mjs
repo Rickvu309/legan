@@ -2,8 +2,10 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, posix } from 'node:path'
 
 export const STORY_GLOBS = ['../src/**/*.mdx', '../src/**/*.stories.@(ts|tsx)', '../scripts/flows/*.stories.jsx']
-export const MAX_SHARDS = { stories: 6, a11y: 5, parity: 3 }
-export const PER_SHARD = { stories: 125, a11y: 60, parity: 75 }
+export const STORY_LANES = ['stories', 'a11y', 'parity']
+export const MAX_SHARDS = { stories: 6, parity: 3 }
+export const PER_SHARD = { stories: 125, parity: 75 }
+export const A11Y_COST = 1
 export const SHARE_LIMIT = 0.6
 const SCANNED = ['app/src', 'app/.storybook', 'app/scripts/flows']
 const PREVIEW = 'app/.storybook/preview.jsx'
@@ -219,7 +221,7 @@ export function buildGraph(root) {
   }
   const reached = new Set([...everyStory, ...docsPage, ...appReach, ...[...storyReach.values()].flatMap(r => [...r])])
   const unresolved = [...reached].flatMap(p => modules.get(p)?.unresolved ?? [])
-  const reachOf = path => modules.has(path) || files.has(path) ? reach(path) : new Set()
+  const reachOf = (path, stop) => modules.has(path) || files.has(path) ? reach(path, stop) : new Set()
   return { files: all, stories, storyReach, everyStory, docsPage, appReach, reached, unresolved, globs, reachOf }
 }
 
@@ -251,11 +253,30 @@ export function estimate(root, files, docs) {
 }
 
 export const shardsFor = (lane, count) => Math.max(1, Math.min(MAX_SHARDS[lane], Math.ceil(count / PER_SHARD[lane])))
+const costs = counts => ({ stories: counts.stories + A11Y_COST * counts.a11y, parity: counts.parity })
 
 const toImportPath = p => './' + p.slice('app/'.length)
 const every = reason => ({ all: true, reason })
 
-export function selectStories(paths, root, build = buildGraph) {
+export function storyIds(text, path) {
+  if (path.endsWith('.mdx')) return { meta: text.match(/<Meta\b[^>]*>/)?.[0] ?? '', exports: [] }
+  const named = text.split('\n').filter(line => /\b(tags|includeStories|excludeStories)\s*:|^\s*(id|name)\s*:|^\s*export\s*(\{|default\b.*\b(id|name)\s*:)/.test(line)).map(line => line.trim())
+  return {
+    meta: [text.match(/\btitle:\s*['"]([^'"]+)['"]/)?.[1] ?? '', ...named].join('\n'),
+    exports: [...text.matchAll(/^export\s+(?:const|let|function)\s+([A-Z][\w$]*)/gm)].map(m => m[1]),
+  }
+}
+
+export function sameIds(before, after, path) {
+  if (typeof before !== 'string' || typeof after !== 'string') return false
+  const [was, now] = [storyIds(before, path), storyIds(after, path)]
+  return was.meta === now.meta && String(was.exports.toSorted()) === String(now.exports.toSorted())
+}
+
+const CATALOG = 'virtual:legan-parts'
+const PAGE_STORY = /^app\/src\/(pages|auth)\/.*\.stories\.(js|jsx|ts|tsx)$/
+
+export function selectStories(paths, root, build = buildGraph, before = null) {
   if (!paths) return every('could not read the diff')
   for (const p of paths) {
     const rule = RUNS_EVERY_STORY.find(r => r.match(p))
@@ -274,18 +295,28 @@ export function selectStories(paths, root, build = buildGraph) {
   const because = new Set()
   let docs = false
   const owners = p => graph.globs.filter(g => g.match(p)).map(g => g.owner)
+  const beyond = new Map()
+  const beyondCatalog = start => beyond.get(start) ?? beyond.set(start, graph.reachOf(start, new Set([CATALOG]))).get(start)
   for (const p of appPaths) {
     if (graph.everyStory.has(p)) return every(`${p} changed and every story loads it through ${PREVIEW}`)
     const story = graph.stories.includes(p) || STORY_GLOBS.some(g => globRegExp(posix.join('app/.storybook', g)).test(p))
     const exists = graph.files.includes(p)
     if (!exists && !story && INERT.some(r => r.test(p))) continue
-    const sources = [p, ...owners(p)]
+    const kept = story && before && sameIds(before(p), exists ? readFileSync(join(root, p), 'utf8') : null, p)
+    const pastCatalog = kept && PAGE_STORY.test(p) && !!graph.reachOf
+    const sources = [p, ...owners(p).filter(o => !(pastCatalog && o === CATALOG))]
+    const reaches = (start, reach) => pastCatalog && reach.has(CATALOG)
+      ? sources.some(s => beyondCatalog(start).has(s))
+      : sources.some(s => reach.has(s))
     if (sources.some(s => graph.everyStory.has(s))) return every(`${p} changed and every story loads it through ${PREVIEW}`)
     let hit = false
-    if (sources.some(s => graph.docsPage.has(s))) { docs = true; hit = true }
-    if (story) { docs = true; hit = true }
+    if (reaches(DOCS_PAGE, graph.docsPage)) { docs = true; hit = true }
+    if (story) {
+      hit = true
+      if (!kept) docs = true
+    }
     for (const [file, reach] of graph.storyReach) {
-      if (sources.some(s => reach.has(s))) { picked.add(file); hit = true }
+      if (reaches(file, reach)) { picked.add(file); hit = true }
     }
     if (hit) { because.add(p); continue }
     if (INERT.some(r => r.test(p))) continue
@@ -299,14 +330,14 @@ export function selectStories(paths, root, build = buildGraph) {
 }
 
 export function plan(selection, root) {
-  if (selection.all) return { stories: MAX_SHARDS.stories, a11y: MAX_SHARDS.a11y, parity: MAX_SHARDS.parity }
+  if (selection.all) return { ...MAX_SHARDS }
   const files = selection.files.map(p => 'app/' + p.slice(2))
   const counts = estimate(root, files, selection.docs)
   if (selection.docs) {
     counts.stories += countDocs(root)
     counts.a11y += 1
   }
-  return Object.fromEntries(Object.entries(counts).map(([lane, n]) => [lane, n ? shardsFor(lane, n) : 0]))
+  return Object.fromEntries(Object.entries(costs(counts)).map(([lane, n]) => [lane, n ? shardsFor(lane, n) : 0]))
 }
 
 function countDocs(root) {

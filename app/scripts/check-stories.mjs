@@ -9,17 +9,19 @@ import { chromeForCheck, chromeStopper, defaultTabs } from './chrome.mjs'
 import { browserError, waitForFrames, waitForPreview } from './story-probe.mjs'
 import { narrow as narrowTo, readSelection, report } from './story-selection.mjs'
 import { settleVisuals, steadyRead, takeChanges, watchChanges } from './settle.mjs'
-import { noteShaky, onceMore } from './retry-once.mjs'
+import { noteShaky, onceMoreEach } from './retry-once.mjs'
 import { SCALED_ALLOWED, SCALED_BELOW, measureScaledText, scaledTextFault, unusedAllowed } from './scaled-text.mjs'
 
-const { values: { only, theme, a11y, capture, narrow, browse, shard: shardArg, list, concurrency: concurrencyArg }, positionals } = parseArgs({
+const { values: { only, theme, a11y, 'with-a11y': withA11y, capture, narrow, browse, shard: shardArg, list, concurrency: concurrencyArg }, positionals } = parseArgs({
   options: {
-    a11y: { type: 'boolean' }, only: { type: 'string' }, theme: { type: 'string', default: 'light' },
+    a11y: { type: 'boolean' }, 'with-a11y': { type: 'boolean' }, only: { type: 'string' }, theme: { type: 'string', default: 'light' },
     capture: { type: 'string' }, narrow: { type: 'boolean' }, browse: { type: 'boolean' },
     shard: { type: 'string' }, list: { type: 'boolean' }, concurrency: { type: 'string', default: defaultTabs },
   },
   allowPositionals: true,
 })
+if (a11y && withA11y) throw new Error('Use --a11y for the a11y checks alone or --with-a11y to add them to the stories checks, not both')
+if (capture && withA11y) throw new Error('--capture takes no --with-a11y')
 if (!['light', 'dark'].includes(theme)) throw new Error('Expected --theme light or --theme dark')
 const shard = shardArg?.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number)
 if (shardArg !== undefined && !(shard && shard[0] >= 1 && shard[0] <= shard[1])) throw new Error('Expected --shard k/n with 1 <= k <= n, got ' + shardArg)
@@ -31,13 +33,13 @@ const { viewport, measured: { typography } } = JSON.parse(await readFile(new URL
 const scale = capture ? typography.reference.scale : 1
 const index = JSON.parse(await readFile(join(root, 'index.json'), 'utf8'))
 const selection = readSelection()
-const candidates = Object.values(index.entries).filter(entry => {
-  if (filter) return filter.test(entry.id)
-  if (!a11y) return true
+const inA11ySet = entry => {
   if (entry.type === 'docs') return entry.id === 'introduction-overview--docs'
   if (process.env.LEGAN_A11Y_CHECKS && entry.id.startsWith('checks-')) return true
   return entry.id.endsWith('--playground') || (entry.title.startsWith('Pages/') && entry.title !== 'Pages/Workflows') || entry.title.startsWith('Foundations/')
-})
+}
+const candidates = Object.values(index.entries).filter(entry => filter ? filter.test(entry.id) : !a11y || inA11ySet(entry))
+const axeOn = entry => a11y || (withA11y && inA11ySet(entry))
 if (!candidates.length) throw new Error('No matching entries in ' + root)
 const selected = narrowTo(candidates, selection)
 const entries = shard
@@ -45,6 +47,7 @@ const entries = shard
   : selected
 if (!list && !capture) {
   report({ lane: a11y ? 'a11y' : 'stories', shard: shardArg, ran: entries.length, picked: selected.length, total: candidates.length, selection })
+  if (withA11y) report({ lane: 'a11y', shard: shardArg, ran: entries.filter(inA11ySet).length, picked: selected.filter(inA11ySet).length, total: candidates.filter(inA11ySet).length, selection })
 }
 if (!entries.length) {
   const empty = shard ? `Shard ${shardArg} is empty: ${selected.length} selected for ${shard[1]} shards` : 'No entry is selected, so nothing to check'
@@ -54,7 +57,7 @@ if (!entries.length) {
 const stories = entries.filter(e => e.type === 'story')
 const docs = entries.filter(e => e.type === 'docs')
 if (list) {
-  await new Promise(ok => process.stdout.write([...stories, ...docs].map(e => e.id + '\n').join(''), ok))
+  await new Promise(ok => process.stdout.write([...stories, ...docs].map(e => e.id + (withA11y && inA11ySet(e) ? ' a11y' : '') + '\n').join(''), ok))
   process.exit(0)
 }
 if (capture && (entries.length !== 1 || !capture.endsWith('.png'))) {
@@ -374,7 +377,7 @@ async function launchCdp() {
     pending.set(id, { ok, bad })
     ws.send(JSON.stringify({ id, method, params, sessionId }))
   })
-  const axeSource = a11y && (await import('axe-core')).default.source
+  const axeSource = (a11y || withA11y) && (await import('axe-core')).default.source
   const contexts = []
   async function openTab() {
     const { browserContextId } = await send('Target.createBrowserContext')
@@ -394,14 +397,21 @@ async function launchCdp() {
     axReaders.set(sessionId, call => readAx(tabSend, call, axOn ??= tabSend('Accessibility.enable')))
     await tabSend('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] })
     await tabSend('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: scale, mobile: false })
-    if (axeSource) await tabSend('Page.addScriptToEvaluateOnNewDocument', { source: axeSource, worldName: A11Y_WORLD })
+    let axeScript = null
+    const useAxe = async on => {
+      if (on && !axeScript) axeScript = (await tabSend('Page.addScriptToEvaluateOnNewDocument', { source: axeSource, worldName: A11Y_WORLD })).identifier
+      else if (!on && axeScript) {
+        await tabSend('Page.removeScriptToEvaluateOnNewDocument', { identifier: axeScript })
+        axeScript = null
+      }
+    }
     const evalJS = async (expr, contextId) => {
       const r = await tabSend('Runtime.evaluate', { expression: expr, contextId, returnByValue: true, awaitPromise: true })
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text || 'eval failed')
       return r.result?.value
     }
     const takeErrors = () => [...new Set(errors.splice(0))]
-    return { send: tabSend, evalJS, takeErrors }
+    return { send: tabSend, evalJS, takeErrors, useAxe }
   }
   const close = async () => {
     await Promise.race([Promise.allSettled(contexts.splice(0).map(browserContextId => send('Target.disposeBrowserContext', { browserContextId }))), new Promise(ok => setTimeout(ok, 1500))])
@@ -495,6 +505,24 @@ const inventory = {
     .map(e => ({ id: e.id, name: e.name, group: e.title.split('/')[1] })),
 }
 
+async function readAxe(tab, id) {
+  const unsettled = await tab.evalJS(`(${settleVisuals})()`)
+  if (unsettled) return unsettled
+  if (!await tab.evalJS(ADDON_OFF)) return 'Storybook’s accessibility addon runs axe by itself here, and two runs at once can hang in a frame. Keep a11y.manual on in the checker (app/.storybook/preview.jsx).'
+  const framed = await waitForFrames(tab.evalJS, settleVisuals)
+  if (framed) return framed
+  const { frameTree } = await tab.send('Page.getFrameTree')
+  const { executionContextId } = await tab.send('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: A11Y_WORLD })
+  const steady = await steadyRead({
+    watch: () => tab.evalJS(`(${watchChanges})()`),
+    read: () => tab.evalJS(`(${checkAccessibility})()`, executionContextId),
+    take: () => tab.evalJS(`(${takeChanges})()`),
+    settle: () => tab.evalJS(`(${settleVisuals})()`),
+  })
+  if (steady.rereads) reread.set(id, steady.changed)
+  return steady.problem || steady.result.join('\n    ')
+}
+
 let scaledChecked = 0
 const reread = new Map()
 const leftToStories = new Set()
@@ -504,31 +532,24 @@ async function checkEntry(tab, entry) {
   const url = new URL('/iframe.html', `http://127.0.0.1:${port}`)
   url.search = new URLSearchParams({ id, viewMode: type, globals: 'theme:' + theme })
   if ((browse || capture) && type === 'story' && title !== 'Pages/Workflows') url.searchParams.set('embed', 'true')
+  const axe = axeOn(entry)
+  await tab.useAxe(axe)
   tab.takeErrors()
   await tab.send('Page.navigate', { url: url.href })
   const r = await waitForPreview(tab.evalJS, entry)
   const missing = r.links?.filter(target => !index.entries[target])
   if (missing?.length) r.error = 'Broken Storybook links: ' + missing.join(', ')
   if (r.hasReference === false && /^(Atoms|Molecules|Organisms|Templates)\//.test(title)) r.error = 'Missing component reference'
-  if (a11y && (r.error || r.play || r.timeout)) return { owned: r.error || r.play || 'timed out' }
-  if ((a11y || capture) && !r.error && !r.play && !r.timeout) {
-    r.error = await tab.evalJS(`(${settleVisuals})()`)
+  const drawn = !r.error && !r.play && !r.timeout
+  if (a11y && !drawn) return r
+  if (!a11y && !capture && drawn) {
+    const { checked, found } = await tab.evalJS(`(${measureScaledText})(${SCALED_BELOW},${JSON.stringify(SCALED_ALLOWED)})`)
+    scaledChecked += checked
+    for (const { allow } of found) if (allow) scaledAllowed.add(allow)
+    r.error = scaledTextFault(found.filter(f => !f.allow))
   }
-  if (a11y && !r.error && !await tab.evalJS(ADDON_OFF)) r.error = 'Storybook’s accessibility addon runs axe by itself here, and two runs at once can hang in a frame. Keep a11y.manual on in the checker (app/.storybook/preview.jsx).'
-  if (a11y && !r.error) r.error = await waitForFrames(tab.evalJS, settleVisuals)
-  if (a11y && !r.error && !r.play && !r.timeout) {
-    const { frameTree } = await tab.send('Page.getFrameTree')
-    const { executionContextId } = await tab.send('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: A11Y_WORLD })
-    const steady = await steadyRead({
-      watch: () => tab.evalJS(`(${watchChanges})()`),
-      read: () => tab.evalJS(`(${checkAccessibility})()`, executionContextId),
-      take: () => tab.evalJS(`(${takeChanges})()`),
-      settle: () => tab.evalJS(`(${settleVisuals})()`),
-    })
-    if (steady.rereads) reread.set(id, steady.changed)
-    if (steady.problem) r.error = steady.problem
-    else if (steady.result.length) r.error = steady.result.join('\n    ')
-  }
+  if (axe && drawn) r.a11y = await readAxe(tab, id)
+  if (capture && drawn) r.error = await tab.evalJS(`(${settleVisuals})()`)
   if (capture && !r.error && !r.play && !r.timeout) {
     if (!await tab.evalJS(fontProbe)) throw new Error(`Cannot capture ${id}. ${typography.family} failed to load.`)
     if (!await tab.evalJS("matchMedia('(hover: hover) and (pointer: fine)').matches")) {
@@ -542,12 +563,6 @@ async function checkEntry(tab, entry) {
     }
     await writeFile(capture, png)
     console.log(`Captured ${width}×${height} PNG at ${viewport.width}×${viewport.height} CSS pixels, ${scale}× density: ${resolve(capture)}`)
-  }
-  if (!a11y && !capture && !r.error && !r.play && !r.timeout) {
-    const { checked, found } = await tab.evalJS(`(${measureScaledText})(${SCALED_BELOW},${JSON.stringify(SCALED_ALLOWED)})`)
-    scaledChecked += checked
-    for (const { allow } of found) if (allow) scaledAllowed.add(allow)
-    r.error = scaledTextFault(found.filter(f => !f.allow))
   }
   if (narrow && !r.error && !r.play && !r.timeout) {
     const metrics = { ...viewport, deviceScaleFactor: scale, mobile: false }
@@ -568,7 +583,7 @@ async function checkEntry(tab, entry) {
   if (id === 'components-forms-input--playground' && !capture && !a11y && !r.error && !r.play && !r.timeout) {
     r.error = await checkInputPreview(tab, url.origin, id)
   }
-  if (id === 'pages-workflows--pin-documents' && !capture && !r.error && !r.play && !r.timeout) {
+  if (id === 'pages-workflows--pin-documents' && !capture && !a11y && !r.error && !r.play && !r.timeout) {
     r.error = await checkPageNavigation(tab, url.origin, id)
   }
   if (id === 'pages--issue' && !capture && !a11y && !r.error && !r.play && !r.timeout) {
@@ -580,22 +595,27 @@ async function checkEntry(tab, entry) {
 const ordered = [...stories, ...docs]
 const SEQUENTIAL = new Set(['introduction-overview--docs', 'components-forms-input--playground', 'pages-workflows--pin-documents', 'pages--issue'])
 const pooled = ordered.filter(e => !SEQUENTIAL.has(e.id))
-const results = []
+const failures = []
 const asProblem = error => {
   if (/connection closed/.test(error.message)) throw error
-  return { error: 'The check itself failed: ' + error.message.replace(/^(Error: )+/, '').split('\n')[0] }
+  return { error: 'The check itself failed: ' + error.message.replace(/^(Error: )+/, '').split('\n')[0], crashed: true }
 }
-const problemOf = r => r.error || r.play || r.timeout
+const PARTS = {
+  stories: r => r.error || r.play || (r.timeout ? 'timed out' : ''),
+  a11y: r => a11y && r.crashed ? r.error : r.a11y,
+}
+const partsOf = entry => Object.fromEntries(Object.entries(PARTS).filter(([part]) => part === 'a11y' ? axeOn(entry) : !a11y))
 async function runEntry(tab, entry) {
-  const { result: r, shaky } = await onceMore(() => checkEntry(tab, entry).catch(asProblem), r => problemOf(r) || r.owned)
-  if (r.owned) leftToStories.add(entry.id)
-  if (shaky && !shaky.owned) noteShaky({ lane: a11y ? 'a11y' : 'stories', name: entry.id, files: [join('app', entry.importPath)], error: problemOf(shaky) || 'timed out' })
-  const problem = problemOf(r)
-  if (problem) {
-    results[ordered.indexOf(entry)] = { id: entry.id, type: entry.type, ...r }
-    await saveFailure(tab, entry.id)
+  const outcome = await onceMoreEach(() => checkEntry(tab, entry).catch(asProblem), partsOf(entry))
+  const files = [join('app', entry.importPath)]
+  for (const [lane, { problem, shaky }] of Object.entries(outcome)) {
+    if (shaky) noteShaky({ lane, name: entry.id, files, error: shaky })
+    if (problem === undefined) leftToStories.add(entry.id)
+    if (problem) failures.push({ id: entry.id, type: entry.type, lane, problem, at: ordered.indexOf(entry) })
   }
-  process.stdout.write(problem ? 'x' : '.')
+  const bad = Object.values(outcome).some(o => o.problem)
+  if (bad) await saveFailure(tab, entry.id)
+  process.stdout.write(bad ? 'x' : '.')
 }
 
 const browser = await launchCdp()
@@ -611,12 +631,16 @@ try {
   await browser.close()
   server.close()
 }
-const failed = results.filter(Boolean)
+const failed = failures.sort((a, b) => a.at - b.at)
+const failedIds = type => new Set(failed.filter(f => f.type === type && (a11y || f.lane === 'stories')).map(f => f.id)).size
 for (const [type, group, label] of [['story', stories, 'stories'], ['docs', docs, 'documentation pages']]) {
-  const count = failed.filter(f => f.type === type).length
-  if (group.length) console.log(`\n${group.length - count}/${group.length} ${label} passed (${theme})`)
+  if (group.length) console.log(`\n${group.length - failedIds(type)}/${group.length} ${label} passed (${theme})`)
 }
-if (a11y) {
+if (withA11y) {
+  const checked = entries.filter(inA11ySet).length
+  console.log(`${checked - failed.filter(f => f.lane === 'a11y').length}/${checked} entries passed the a11y checks (${theme})`)
+}
+if (a11y || withA11y) {
   if (leftToStories.size) console.log(`a11y: left ${leftToStories.size} ${leftToStories.size === 1 ? 'entry' : 'entries'} to the stories lane, which reports their render, play and console failures: ${[...leftToStories].join(', ')}.`)
   const line = `a11y: read ${reread.size} ${reread.size === 1 ? 'entry' : 'entries'} again after the page changed during the check${reread.size ? ': ' + [...reread].map(([entry, changed]) => entry + ' (' + changed + ')').join('; ') : ''}.`
   console.log(line)
@@ -634,5 +658,5 @@ const brief = text => {
   const lines = String(text).split(/\n\s*(?:Ignored nodes:|<html|<body)/)[0].trimEnd().split('\n')
   return lines.length > 15 ? [...lines.slice(0, 15), `… ${lines.length - 15} more lines`].join('\n') : lines.join('\n')
 }
-for (const f of failed) console.error(`  ${f.id}: ${brief(f.error || f.play || 'timed out')}`)
+for (const f of failed) console.error(`  ${f.id}${withA11y && f.lane === 'a11y' ? ' [a11y]' : ''}: ${brief(f.problem)}`)
 process.exit(failed.length ? 1 : 0)

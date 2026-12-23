@@ -153,7 +153,7 @@ if (mode === 'quick') {
   quick()
 }
 
-let selection, header, picked
+let selection, header, picked, baseText
 let ciTests = process.env.LEGAN_CI_TESTS ? JSON.parse(process.env.LEGAN_CI_TESTS) : { tests: 'all', why: [] }
 if (mode === 'changed' || mode === 'preflight') {
   let paths = null
@@ -161,6 +161,13 @@ if (mode === 'changed' || mode === 'preflight') {
   try {
     const diff = changedPaths()
     paths = diff.paths
+    baseText = path => {
+      try {
+        return git('ls-tree', '--name-only', diff.base, '--', path).trim() ? git('show', `${diff.base}:${path}`) : null
+      } catch {
+        return undefined
+      }
+    }
     ciTests = selectTests(root, paths, diff.reshaped)
     selection = changes(paths)
     header = `${paths.length} changed path${paths.length === 1 ? '' : 's'} since ${diff.base.slice(0, 7)}`
@@ -170,7 +177,7 @@ if (mode === 'changed' || mode === 'preflight') {
     selection.reason += ` (${line})`
   }
   if (selection.stories === 'all') picked = { all: true, reason: selection.reason ?? storiesReason(paths) }
-  if (selection.stories === 'affected') picked = selectStories(paths, root)
+  if (selection.stories === 'affected') picked = selectStories(paths, root, undefined, baseText)
 } else if (mode === 'all') {
   ciTests = { tests: 'all', why: [] }
   selection = { lanes: LANES, stories: 'all' }
@@ -185,7 +192,7 @@ if (mode === 'changed' || mode === 'preflight') {
   selection = { lanes: mode === 'storybook' ? [] : [mode], stories: null }
 }
 const planned = mode === 'changed' || mode === 'preflight' || mode === 'all'
-const shards = picked ? (picked.all ? MAX_SHARDS : plan(picked, root)) : { stories: 0, a11y: 0, parity: 0 }
+const shards = picked ? (picked.all ? MAX_SHARDS : plan(picked, root)) : { stories: 0, parity: 0 }
 if (picked && !picked.all) {
   selection = { ...selection, lanes: selection.lanes.filter(lane => !(lane in shards) || shards[lane] > 0) }
 }
@@ -218,7 +225,6 @@ if (preflight) {
     lanes.includes('ui') && 'ui',
     lanes.some(l => STORYBOOK.includes(l)) && 'storybook',
     lanes.includes('stories') && `stories:${stories}`,
-    lanes.includes('a11y') && 'a11y',
     lanes.includes('parity') && 'parity',
     lanes.includes('cli') && 'cli:stories',
     lanes.includes('server') && 'server (full tests)',
@@ -342,7 +348,7 @@ const STEPS = {
     atRoot('windows:check', 'node runner/install/check-windows.mjs'),
   ],
   storybook: [inApp('storybook:build', 'LEGAN_CHECK_FLOWS=1 storybook build -o storybook-static --quiet')],
-  stories: [inApp('stories', `node scripts/check-stories.mjs storybook-static --narrow${only ? ' --only "$LEGAN_ONLY"' : stories === 'pages' ? ` --only '${PAGES_STORIES}'` : ''}${shard ? ` --shard ${shard}` : ''}`)],
+  stories: [inApp('stories', `node scripts/check-stories.mjs storybook-static --narrow --with-a11y${only ? ' --only "$LEGAN_ONLY"' : stories === 'pages' ? ` --only '${PAGES_STORIES}'` : ''}${shard ? ` --shard ${shard}` : ''}`)],
   a11y: [inApp('check:a11y', `bun run --silent check:a11y${shard || only ? ' --' : ''}${shard ? ` --shard ${shard}` : ''}${only ? ' --only "$LEGAN_ONLY"' : ''}`)],
   parity: [inApp('check:parity', `bun run --silent check:parity${shard ? ` -- --shard ${shard}` : ''}`)],
 }
@@ -526,7 +532,7 @@ if (preflight && ciOnly.length) {
 
 const skipped = LANES.flatMap(l => {
   if (!lanes.includes(l)) return [l === 'stories' ? 'stories:all' : l]
-  if (l === 'a11y' || l === 'parity') return shard ? [`${l} other shards`] : []
+  if (l === 'parity') return shard ? [`${l} other shards`] : []
   if (l === 'journeys') return only ? ['other journeys'] : []
   if (l === 'factory') return only ? ['other factory groups'] : []
   if (l !== 'stories') return []
