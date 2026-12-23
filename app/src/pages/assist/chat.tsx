@@ -6,6 +6,7 @@ import { navigate, hrefTo } from '../../lib/router.ts'
 import { answer } from './match.ts'
 import { clock } from './runs.ts'
 import { canStartWork, startWork } from './sessions.ts'
+import { useMentions, type FindMentions } from './Mentions.tsx'
 import { useSources } from './Sources.tsx'
 import { WorkFiles } from './workFiles.tsx'
 import { failedFiles } from './work/sendReason.ts'
@@ -477,7 +478,7 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
   )
 }
 
-export function ReplyPill({ value, onChange, onSend, onStop, busy: working, sending = false, stopping = false, placeholder = 'Reply…', label = placeholder.replace('…', ''), inputRef, sources = [], onSourcesChange, uploads, model }: {
+export function ReplyPill({ value, onChange, onSend, onStop, busy: working, sending = false, stopping = false, placeholder = 'Reply…', label = placeholder.replace('…', ''), inputRef, sources = [], onSourcesChange, uploads, model, mentions }: {
   value: string
   onChange: (value: string) => void
   onSend: () => void
@@ -492,6 +493,7 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy: working, send
   onSourcesChange?: ((sources: string[]) => void) | undefined
   uploads?: Uploads | undefined
   model?: ModelPick | null | undefined
+  mentions?: FindMentions | null | undefined
 }) {
   const picker = useSources(sources, onSourcesChange ?? (() => {}), { onFiles: uploads?.add })
   const { tools, selected, chips }: Partial<typeof picker> = onSourcesChange ? picker : {}
@@ -505,6 +507,7 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy: working, send
     if (typeof inputRef === 'function') inputRef(node)
     else if (inputRef) inputRef.current = node
   }, [inputRef])
+  const mention = useMentions(field, value, onChange, mentions ?? null)
   const focus = (e: MouseEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget && !(e.target as HTMLElement).classList.contains('as-reply-foot')) return
     e.preventDefault()
@@ -535,9 +538,13 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy: working, send
     <>
       {uploads?.files.length ? <WorkFiles files={uploads.files} onRemove={uploads.remove}>{chips}</WorkFiles> : selected}
       <div className={'as-reply' + (busy ? ' busy' : '')} onMouseDown={focus}>
+        {mention.list}
         <Textarea bare autoSize rows={1} ref={setField} value={value} placeholder={placeholder} aria-label={label} aria-describedby={heldId}
-          onChange={e => onChange(e.target.value)}
+          {...mention.field}
+          onChange={e => { onChange(e.target.value); mention.look() }}
+          onSelect={mention.look} onBlur={mention.close}
           onKeyDown={e => {
+            if (mention.key(e)) return
             if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
             e.preventDefault()
             if (busy ? ready : stuck && typed) setHeld(true)

@@ -107,6 +107,7 @@ export type SessionActivity = {
   files?: string[]
   connection?: string
   link?: ActivityLink
+  choices?: string[]
 }
 
 export type PlanItem = {

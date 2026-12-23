@@ -488,14 +488,14 @@ const droppedModel = (row: RunRow, agents: readonly ComputerAgent[]): string | n
 const CHECKS_FROM = [0, 2, 14]
 const CLOSES_FROM = [0, 2, 26]
 
-function since(version: string | null, least: readonly number[]): boolean {
+function isAtLeast(version: string | null, least: readonly number[]): boolean {
   const parts = version?.split('.').map(Number) ?? []
   const at = least.findIndex((from, i) => parts[i] !== from)
   return parts.length === least.length && (at < 0 || (parts[at] ?? 0) > (least[at] ?? 0))
 }
 
-const keepsDrafts = (version: string | null): boolean => since(version, CHECKS_FROM)
-const closesRuns = (version: string | null): boolean => since(version, CLOSES_FROM)
+const keepsDrafts = (version: string | null): boolean => isAtLeast(version, CHECKS_FROM)
+const closesRuns = (version: string | null): boolean => isAtLeast(version, CLOSES_FROM)
 
 function promptOf(row: RunRow, version: string | null, tools: RunTools | null): string {
   const rules = [row.check_rules, tools && row.slides_check].filter(Boolean).join('\n')
@@ -567,10 +567,19 @@ function apply(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>, n
   }
 }
 
+const CHOICES = 4
+
+function withChoices(event: IncomingEvent): IncomingEvent {
+  const [text = '', ...choices] = (str(event['text'], 10_000) ?? '').split('||').map(part => part.trim())
+  const listed = [...new Set(choices.filter(Boolean).map(choice => choice.slice(0, 200)))].slice(0, CHOICES)
+  return { ...event, text, ...(listed.length > 1 && { choices: listed }) }
+}
+
 function readable(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>): IncomingEvent {
   const unreadable = row.work && event.type === 'done' && !workResult(row.work, event, id => files.has(id))
   const cost = num(event['costUsd']) !== null && { costUsd: event['costUsd'] }
   if (row.stop_requested_at && (unreadable || event.type === 'failed' || event.type === 'question')) return { seq: event.seq, type: 'stopped', ...cost }
+  if (row.factory && event.type === 'question') return withChoices(event)
   return unreadable ? { seq: event.seq, type: 'failed', ...UNREADABLE, ...cost } : event
 }
 
