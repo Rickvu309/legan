@@ -9,8 +9,10 @@ import { focusMovedByKey, isViaKey } from '../../overlays/modality.ts'
 import '../Sidebar/Sidebar.css'
 import './Sheet.css'
 
-const FULL_BELOW = 900
+const FULL_BELOW = 700
 const LIST_EDGE = 104
+const CLOSE_EDGE_BELOW = 900
+const CLOSE_EDGE = 72
 const MIN_WIDTH = 560
 const FIRST_WIDTH = 1280
 const TOUCHING = 8
@@ -85,7 +87,7 @@ function Over({ id, children, record, label, onClose, head, actions, expanded, o
   const covers = open && full
 
   const { size, handle } = useEdgeResize({
-    storageKey: 'legan.sheet.' + id, initial: FIRST_WIDTH, min: MIN_WIDTH, max: box ? box - LIST_EDGE : FIRST_WIDTH, edge: 'left', label: 'record',
+    storageKey: 'legan.sheet.' + id, initial: FIRST_WIDTH, min: MIN_WIDTH, max: box ? box - (box < CLOSE_EDGE_BELOW ? CLOSE_EDGE : LIST_EDGE) : FIRST_WIDTH, edge: 'left', label: 'record',
   })
 
   const gliding = useRef<Animation[]>([])

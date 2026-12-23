@@ -135,7 +135,7 @@ const meta = {
     expanded: { control: 'boolean', description: 'Covers the whole list. Leave it out and the sheet keeps it itself.' },
     onExpandedChange: { description: 'Called with the next value when someone presses Expand or Collapse.' },
   },
-  parameters: { layout: 'fullscreen', docs: { story: { inline: false, height: '640px' }, description: { component: 'A record over the list it came from. The list keeps its place and its left edge, so the next record is one click away. It is part of the page: the sidebar and the agent panel stay usable. Below 900 px it becomes a full page. Use Dialog when nothing else may happen first.' } } },
+  parameters: { layout: 'fullscreen', docs: { story: { inline: false, height: '640px' }, description: { component: 'A record over the list it came from. The list keeps its place and its left edge, so the next record is one click away. It is part of the page: the sidebar and the agent panel stay usable. Below 700 px it becomes a full page. Use Dialog when nothing else may happen first.' } } },
   render: ({ onClose }) => <Demo onClose={onClose} />,
 } satisfies Meta<typeof Sheet>
 
@@ -303,6 +303,17 @@ export const BesideTheAgentPanel: Story = {
 
 export const At1180: Story = { render: () => <Demo width={1180} /> }
 export const At900: Story = { render: () => <Demo width={900} /> }
+export const BesideASidebar: Story = {
+  render: () => <Demo width={862} />,
+  play: async ({ canvasElement }) => {
+    if (canvasElement.clientWidth < 862) return
+    const edge = sheet(canvasElement).getBoundingClientRect().left - listOf(canvasElement).getBoundingClientRect().left
+    await expect(edge).toBeGreaterThanOrEqual(60)
+    await expect(edge).toBeLessThanOrEqual(90)
+    await userEvent.click(rowOf(canvasElement, 'WO-4').cells[0]!)
+    await expect(sheet(canvasElement)).toHaveAccessibleName(/^WO-4 /)
+  },
+}
 
 const fullPage: Story['play'] = async ({ canvasElement }) => {
   await expect(listOf(canvasElement)).toHaveAttribute('inert')
