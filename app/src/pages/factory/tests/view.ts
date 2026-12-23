@@ -1,23 +1,69 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { ComponentProps } from 'react'
+import type { KeptList } from '../../../../../shared/index.ts'
 import type { FilterPanel, RecordTable } from '../../../design-system/index.ts'
+import { update, useStore } from '../../../lib/store.ts'
 
 type Sort = NonNullable<ComponentProps<typeof RecordTable>['sort']>
 type Layout = NonNullable<ComponentProps<typeof RecordTable>['layout']>
 type Checks = NonNullable<ComponentProps<typeof FilterPanel>['filters']>[number]
 
-export type View = { search: string; group: string; sort: Sort; filters: Record<string, string[]>; layout: Layout }
+export type View = { search: string; group: string; sort: Sort; filters: Record<string, string[]>; layout: Layout; closed: string[] }
 
-const kept = new Map<string, View>()
+export type First = Pick<View, 'group' | 'sort'>
 
-export function useView(id: string, first: Pick<View, 'group' | 'sort'>) {
-  const start: View = { search: '', filters: {}, layout: {}, ...first }
-  const [view, setView] = useState(() => kept.get(id) ?? start)
-  const set = (fields: Partial<View>) => setView(now => {
-    const next = { ...now, ...fields }
-    kept.set(id, next)
-    return next
-  })
+type Lasting = Omit<View, 'search'>
+
+type List = 'testCases' | 'testRuns'
+
+const blank = (first: First): Lasting => ({ filters: {}, layout: {}, closed: [], ...first })
+
+const read = (first: First, kept: KeptList | undefined): Lasting =>
+  kept ? { group: kept.group, sort: { key: kept.sort, dir: kept.direction }, filters: kept.filters, layout: kept.columns, closed: kept.closed } : blank(first)
+
+const write = ({ group, sort, filters, layout, closed }: Lasting): KeptList => ({ group, sort: sort.key, direction: sort.dir, filters, columns: layout, closed })
+
+const searches = new Map<string, string>()
+
+function useSearch(id: string): [string, (text: string) => void] {
+  const [search, setSearch] = useState(() => searches.get(id) ?? '')
+  return [search, text => {
+    searches.set(id, text)
+    setSearch(text)
+  }]
+}
+
+type Change = (fields: Partial<View>) => void
+
+export function useListView(list: List, project: string, first: First) {
+  const kept = useStore(s => s.factoryViews?.[list]?.[project])
+  const [search, setSearch] = useSearch(`${list}:${project}`)
+  const change: Change = ({ search: text, ...fields }) => {
+    if (text !== undefined) setSearch(text)
+    if (!Object.keys(fields).length) return
+    update(({ factoryViews: all }) => ({ factoryViews: { ...all, [list]: { ...all?.[list], [project]: write({ ...read(first, all?.[list]?.[project]), ...fields }) } } }))
+  }
+  const lasting = useMemo(() => read(first, kept), [kept, first])
+  return controlOf({ search, ...lasting }, change, first)
+}
+
+const runs = new Map<string, Lasting>()
+
+export function useRunView(run: string, first: First) {
+  const [lasting, setLasting] = useState(() => runs.get(run) ?? blank(first))
+  const [search, setSearch] = useSearch(run)
+  const change: Change = ({ search: text, ...fields }) => {
+    if (text !== undefined) setSearch(text)
+    setLasting(now => {
+      const next = { ...now, ...fields }
+      runs.set(run, next)
+      return next
+    })
+  }
+  return controlOf({ search, ...lasting }, change, first)
+}
+
+function controlOf(view: View, set: Change, first: First) {
   const filter = (field: string, label: string, options: Checks['options'], icon?: string): Checks => ({
     id: field, label, options, values: view.filters[field] ?? [], onChange: ids => set({ filters: { ...view.filters, [field]: ids } }), ...(icon && { icon }),
   })
@@ -33,7 +79,7 @@ export function useView(id: string, first: Pick<View, 'group' | 'sort'>) {
   }
 }
 
-export type ViewControl = ReturnType<typeof useView>
+export type ViewControl = ReturnType<typeof controlOf>
 
 const plain = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase()
 

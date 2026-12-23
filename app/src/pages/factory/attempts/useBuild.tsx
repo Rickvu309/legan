@@ -9,13 +9,14 @@ import { refusalOf } from '../work-orders/useOrderAction.ts'
 import { focusAnswer, useReviewOf, useRuns, useStop } from './useAttempt.ts'
 import { useSend } from './useSend.ts'
 import { buildNote } from './words.ts'
+import { nowMs } from '../kit/clock.ts'
 
 const SAFE_AFTER_MS = 600
 
 function useSettled(stage: WorkOrderStage): () => boolean {
   const seen = useRef({ stage, at: 0 })
-  useEffect(() => { if (seen.current.stage !== stage) seen.current = { stage, at: Date.now() } }, [stage])
-  return () => Date.now() - seen.current.at > SAFE_AFTER_MS
+  useEffect(() => { if (seen.current.stage !== stage) seen.current = { stage, at: nowMs() } }, [stage])
+  return () => nowMs() - seen.current.at > SAFE_AFTER_MS
 }
 
 const step = (note: ReactNode, primary: ReactNode): Step => ({ note, primary })

@@ -32,7 +32,7 @@ export const Table: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await expect(await c.findByRole('rowgroup', { name: 'Phase 2: Client portal' })).toHaveTextContent('Current')
-    await expect(c.getByText('22 work orders')).toBeVisible()
+    await expect(c.getByText('23 work orders')).toBeVisible()
   },
 }
 
@@ -90,10 +90,10 @@ export const NothingFound: Story = {
   name: 'Nothing matches, then cleared',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.type(await c.findByRole('textbox', { name: 'Search work orders' }), 'WO-3')
-    await expect(await c.findByText('No work orders match your search or filters')).toBeVisible()
-    await userEvent.click(c.getByRole('button', { name: 'Clear filters' }))
-    await expect(await c.findByText('22 work orders')).toBeVisible()
+    await userEvent.type(await c.findByRole('searchbox', { name: 'Search work orders' }), 'WO-3')
+    await expect(await c.findByText('No work orders match')).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Clear search and filters' }))
+    await expect(await c.findByText('23 work orders')).toBeVisible()
   },
 }
 
@@ -118,7 +118,7 @@ export const BoardMove: Story = {
     const card = await c.findByRole('button', { name: /^WO-9 / })
     card.focus()
     await userEvent.keyboard(']')
-    await waitFor(() => expect(screen.getByText('WO-9 moved to Phase 3: Reports…')).toBeVisible())
+    await waitFor(() => expect(screen.getByText('WO-9 moved to Phase 3')).toBeVisible())
     await waitFor(() => expect(within(c.getByRole('list', { name: 'Phase 3: Reports for finance work orders' })).getByRole('button', { name: /^WO-9 / })).toHaveFocus())
   },
 }

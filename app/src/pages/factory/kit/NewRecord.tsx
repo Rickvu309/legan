@@ -43,15 +43,16 @@ export type NewRecordOptions<E extends Fields> = {
   project: string | null
   extra: E
   chosen?: Partial<E>
+  carried?: string
   send: (input: Input, extra: E) => Promise<Made>
   close: () => void
 }
 
-export function useNewRecord<E extends Fields>({ kind, project, extra, chosen, send, close }: NewRecordOptions<E>) {
+export function useNewRecord<E extends Fields>({ kind, project, extra, chosen, carried = '', send, close }: NewRecordOptions<E>) {
   const [key] = useState(() => draftKey(kind, project))
   const [draft, setDraft] = useState<Draft<E>>(() => {
     const kept = draftAt<E>(key)
-    return kept ? { ...kept, extra: { ...extra, ...kept.extra, ...chosen } } : { title: '', text: '', project, requestId: newRequestId(kind.toLowerCase()), extra: { ...extra, ...chosen } }
+    return kept ? { ...kept, title: kept.title || carried, extra: { ...extra, ...kept.extra, ...chosen } } : { title: carried, text: '', project, requestId: newRequestId(kind.toLowerCase()), extra: { ...extra, ...chosen } }
   })
   const [given, setGiven] = useState<Fields>(() => ({ ...extra, ...chosen }))
   const [state, setState] = useState<'idle' | 'busy' | 'failed'>('idle')
@@ -64,12 +65,15 @@ export function useNewRecord<E extends Fields>({ kind, project, extra, chosen, s
     here.current = true
     return () => { here.current = false }
   }, [])
+  useEffect(() => {
+    if (carried && title.current?.value === carried) title.current.select()
+  }, [carried])
   const made = useRef(false)
   useEffect(() => {
     if (made.current) return
-    const empty = !draft.title.trim() && !draft.text.trim() && isBlank(draft.extra, given)
+    const empty = (!draft.title.trim() || draft.title === carried) && !draft.text.trim() && isBlank(draft.extra, given)
     saveDraft(key, empty ? '' : JSON.stringify(draft))
-  }, [key, draft, given])
+  }, [key, draft, given, carried])
 
   const set = (fields: Partial<Omit<Draft<E>, 'requestId' | 'extra'>>) => {
     setDraft(d => ({ ...d, ...fields, ...(fields.project !== undefined && fields.project !== d.project && { requestId: newRequestId(kind.toLowerCase()) }) }))

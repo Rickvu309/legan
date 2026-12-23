@@ -1,19 +1,20 @@
 import { useEffect } from 'react'
 import type { Requirement } from '../../../../../shared/index.ts'
 import { Button, Callout, Icon, PropertyRow, PropertySection } from '../../../design-system/index.ts'
-import { hrefTo, navigate } from '../../../lib/router.ts'
+import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { blueprintState } from '../blueprints/state.ts'
 import { useRequirements } from '../blueprints/useRequirements.ts'
 import { DocPage } from '../docs/DocPage.tsx'
 import { History } from '../docs/History.tsx'
+import { blueprintStep } from '../docs/nextStep.ts'
 import { SECTIONS } from '../docs/tree/sections.ts'
 import { useRequirementRelations } from '../docs/useRelations.tsx'
 import { compose, dialogs } from '../kit/compose.ts'
 import { requirementSection } from '../kit/fields.ts'
 import { recordPath } from '../kit/kinds.ts'
-import { SpecMark, StageMark, stageOf } from '../kit/marks.tsx'
-import { RecordNotFound, archiveRecord } from '../kit/RecordPage.tsx'
+import { SpecMark } from '../kit/marks.tsx'
+import { RecordNotFound } from '../kit/RecordPage.tsx'
 import { markOf, specState } from '../kit/spec.ts'
 import { useEdits, useRecords } from '../kit/useEdits.ts'
 import { eventsOf } from './events.ts'
@@ -35,9 +36,8 @@ function Page({ requirement: saved, asked, isNew }: { requirement: Requirement; 
   const { id } = requirement
   const project = useStore(s => s.projects.find(p => p.id === requirement.project))
   const revisions = useStore(s => s.factoryRevisions) ?? NONE
-  const requirements = useRequirements(requirement.project)
   const blueprints = useRecords('blueprints', requirement.project).filter(b => b.requirements.includes(id))
-  const workOrders = useRecords('workOrders', requirement.project).filter(o => o.pins?.requirements.some(p => p.id === id))
+  const requirements = useRequirements(requirement.project)
   const attempts = useStore(s => s.workAttempts) ?? NONE
   const proposals = useStore(s => s.specProposals) ?? NONE
   const allOrders = useStore(s => s.workOrders) ?? NONE
@@ -53,6 +53,7 @@ function Page({ requirement: saved, asked, isNew }: { requirement: Requirement; 
     return kept != null && kept !== mark
   })
   const newBlueprint = compose.blueprint && project ? () => compose.blueprint!({ project: project.id, requirements: [id] }) : null
+  const next = blueprintStep(blueprints.map(b => ({ key: b.key, title: b.title, createdAt: b.createdAt, state: blueprintState(b, requirements, revisions).state })))
   const seeRevisions = dialogs.revisions && requirement.revision ? () => dialogs.revisions!(requirement) : null
   useEffect(() => {
     if (!asked) return
@@ -64,10 +65,11 @@ function Page({ requirement: saved, asked, isNew }: { requirement: Requirement; 
   return (
     <DocPage kind="requirement" record={requirement} edits={edits} isNew={isNew} placeholder="What should it do, for whom, and why?" relations={relations}
       history={<History record={requirement} events={eventsOf(saved, { revisions, workOrders: allOrders, proposals, attempts })} />}
-      primary={newBlueprint && <Button icon="plus" onClick={newBlueprint}>New blueprint</Button>}
+      primary={next ? <Button icon="arrowRight" to={recordPath('blueprint', next.key)}>{`Open ${next.key}`}</Button> : newBlueprint && <Button icon="plus" onClick={newBlueprint}>New blueprint</Button>}
+      note={next?.words}
       menu={[
         ...(dialogs.revisions ? [{ id: 'revisions', label: 'See revisions', icon: 'clock', disabled: !seeRevisions, onSelect: () => seeRevisions?.() }] : []),
-        ...(requirement.archivedAt ? [] : [{ separator: true }, { id: 'archive', label: 'Archive', icon: 'folder', onSelect: () => archiveRecord('requirement', requirement) }]),
+        ...(next && newBlueprint ? [{ id: 'blueprint', label: 'New blueprint', icon: 'plus', onSelect: newBlueprint }] : []),
       ]}
       callout={older.length > 0 && (
         <Callout tone="pending" size="sm" icon="pencil" title={only ? `${only.key} was approved with revision ${only.revision}` : `${listed.format(pins)} were approved with earlier text`}>
@@ -81,22 +83,6 @@ function Page({ requirement: saved, asked, isNew }: { requirement: Requirement; 
           <PropertyRow icon="folder" label="Section" className="doc-only-beside">{SECTIONS.requirement.find(one => one.id === requirementSection(requirement))?.label}</PropertyRow>
           <PropertyRow icon="checkCircle" label="Acceptance criteria" placeholder="No criteria yet">{requirement.criteria.length > 0 && (requirement.criteria.length === 1 ? '1 criterion' : `${requirement.criteria.length} criteria`)}</PropertyRow>
         </PropertySection>
-      )}
-      more={<>
-        {(blueprints.length > 0 || newBlueprint) && (
-          <PropertySection title="Blueprints">
-            {blueprints.map(b => <PropertyRow key={b.id} icon={<SpecMark state={blueprintState(b, requirements, revisions).state} />} label="Blueprint" href={hrefTo(recordPath('blueprint', b.key))}>{b.title}</PropertyRow>)}
-            {!blueprints.length && newBlueprint && <PropertyRow icon="plus" label="Blueprint" placeholder="Add blueprint" onClick={newBlueprint} />}
-          </PropertySection>
-        )}
-        {workOrders.length > 0 && (
-          <PropertySection title="Work orders">
-            {workOrders.map(o => {
-              const latest = attempts.find(a => a.id === o.latestAttempt)?.state
-              return <PropertyRow key={o.id} icon={<StageMark stage={o.stage} latestAttempt={latest} />} label={stageOf(o.stage, latest).words} href={hrefTo(recordPath('workOrder', o.key))}>{o.title}</PropertyRow>
-            })}
-          </PropertySection>
-        )}
-      </>} />
+      )} />
   )
 }

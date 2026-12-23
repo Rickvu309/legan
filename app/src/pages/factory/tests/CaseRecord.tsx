@@ -10,7 +10,7 @@ import { CaseActivity } from './CaseActivity.tsx'
 import { AgainTag, ResultTag } from './marks.tsx'
 import { lastOf, readyAgain, resultIn, type Orders, whenOf } from './model.ts'
 import { openNewTestRun } from './NewTestRun.tsx'
-import { Labels, MenuRow, criterionItems, criterionText, requirementItems, useLabelItems } from './pickers.tsx'
+import { Labels, MenuRow, NamedRow, criterionItems, criterionText, requirementItems, useLabelItems } from './pickers.tsx'
 import { StepsEditor } from './CaseSteps.tsx'
 import { runPath, useOrders, useResults, useTester } from './store.ts'
 
@@ -59,9 +59,9 @@ export function CaseRecord({ testCase: saved }: { testCase: TestCase }) {
       <aside className="tst-side" aria-label="Test case details">
         <div className="tst-next">{test}<SaveNote edits={edits} /></div>
         <PropertyList>
-          <PropertySection title="Properties">
-            <PropertyRow icon="facTests" label="Last result">{again ? <AgainTag /> : last ? <ResultTag status={last.status} /> : 'Never tested'}</PropertyRow>
-            <MenuRow icon="tag" label="Labels" placeholder="Add labels" search items={labelItems}>{testCase.labels.length ? <Labels ids={testCase.labels} /> : null}</MenuRow>
+          <PropertySection>
+            <NamedRow label="Last result"><PropertyRow label="Last result">{again ? <AgainTag /> : last ? <ResultTag status={last.status} /> : 'Never tested'}</PropertyRow></NamedRow>
+            <MenuRow named {...(!testCase.labels.length && { icon: 'tag' })} label="Labels" placeholder="Add labels" search items={labelItems}>{testCase.labels.length ? <Labels ids={testCase.labels} /> : null}</MenuRow>
           </PropertySection>
         </PropertyList>
       </aside>

@@ -153,4 +153,6 @@ const makes = (path: string, dialog: string, name: string): Story => ({
 
 export const CMakesAWorkOrder = makes('/factory/invoices/work-orders', 'New work order', 'C on Work orders makes a work order')
 export const CMakesARequirement = makes('/factory/invoices', 'New requirement', 'C on Home makes a requirement')
+export const CMakesATestRun = makes('/factory/invoices/tests/runs', 'New test run', 'C on Test runs makes a test run')
+export const CMakesATheme = makes('/factory/invoices/feedback/themes', 'New theme', 'C on Themes makes a theme')
 export const CInSettings = makes('/factory/invoices/settings', 'New requirement', 'C in Settings makes a requirement, not an issue')

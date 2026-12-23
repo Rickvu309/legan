@@ -282,6 +282,32 @@ export const FactoryRequirementRelations: Story = {
   },
 }
 
+export const FactoryRequirementManyOrders: Story = {
+  ...page('/requirement/REQ-1', { now }),
+  name: 'Requirement, the five work orders that matter most, then all of them',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const orders = within(await canvas.findByRole('region', { name: 'Work orders' }))
+    await expect(orders.getAllByRole('link')).toHaveLength(5)
+    await userEvent.click(orders.getByRole('button', { name: /Show all \d+/ }))
+    const pane = within(await canvas.findByRole('complementary', { name: 'Relations' }))
+    await expect(pane.getAllByRole('link', { name: /WO-\d+/ }).length).toBeGreaterThan(5)
+  },
+}
+
+export const FactoryRequirementMenu: Story = {
+  ...page('/requirement/REQ-1', { now }),
+  name: 'Requirement, its menu starts with the link and ends with Archive',
+  play: async ({ canvasElement }) => {
+    await titleOf(canvasElement)
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Requirement options' }))
+    const items = within(await screen.findByRole('menu')).getAllByRole('menuitem').map(item => item.textContent ?? '')
+    await expect(items[0]).toMatch(/^Copy link/)
+    await expect(items[1]).toMatch(/^Copy ID/)
+    await expect(items.at(-1)).toBe('Archive')
+  },
+}
+
 export const FactoryRequirementFormatted: Story = {
   ...page('/requirement/REQ-1', { now }),
   name: 'Requirement, the bar turns a line into a heading and back',

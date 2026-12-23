@@ -3,8 +3,9 @@ import { HttpError, type AccountId, type Tx } from '../../platform/index.ts'
 import type { TestCase, TestResult, TestRun, WorkOrder } from '../../../../shared/index.ts'
 import { body, labels, links, longText, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
-import { fixOf } from './fix.ts'
+import { blueprintsFor, fixOf } from './fix.ts'
 import { notFound, within } from './store.ts'
+import { createWorkOrderIn } from './workOrders.ts'
 
 const start = { requestId, project: recordId, title, body: body.optional() }
 const steps = z.array(z.object({ id: recordId, action: longText, expected: longText })).max(200)
@@ -18,7 +19,8 @@ const recorded = z.object({
   tested: z.object({ title: z.string().max(1000), preconditions: longText, steps }), workOrder: recordId.nullish(),
 })
 
-export function createTests({ records, requireAccount, store }: Factory): Lane {
+export function createTests(factory: Factory): Lane {
+  const { records, requireAccount, store } = factory
   const inProject = within(store)
 
   const resultOf = async (tx: Tx, accountId: AccountId, id: string): Promise<TestResult> => {
@@ -75,11 +77,9 @@ export function createTests({ records, requireAccount, store }: Factory): Lane {
           const [run] = await inProject(tx, accountId, 'testRuns', result.project, [result.run], 'The test run')
           const requirement = one!.data.requirement ? await store.read(accountId, 'requirements', one!.data.requirement, tx) : null
           const words = fixOf({ result, testCase: one!.data as TestCase, run: run!.data as TestRun, criteria: requirement?.data.criteria ?? [] })
-          const { data } = await store.create(tx, accountId, 'workOrder', {
-            ...words, type: 'fix', project: result.project, outOfScope: '', ready: false, repository: input.repository ?? null, target: null, pins: null,
-            stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null,
-          })
-          return link(data as WorkOrder)
+          const known = (await records.list(accountId, 'blueprints', { tx })).flatMap(({ id: of, data, deleted }) => data && !deleted && data.project === result.project ? [{ ...data, id: of }] : [])
+          const [blueprint, another] = requirement ? blueprintsFor(requirement.id, known) : []
+          return link(await createWorkOrderIn(factory, tx, accountId, { ...words, type: 'fix', project: result.project, repository: input.repository, blueprint: another ? null : blueprint?.id }))
         })
         return c.json(made)
       })

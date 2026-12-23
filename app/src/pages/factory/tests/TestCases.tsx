@@ -8,14 +8,15 @@ import { dayText, listPath, recordPath } from '../kit/kinds.ts'
 import { archiveRecord } from '../kit/RecordPage.tsx'
 import { editRecord, useRecords } from '../kit/useEdits.ts'
 import { CaseRecord } from './CaseRecord.tsx'
-import { ListTools, Pager } from './ListTools.tsx'
+import { ListTools, Pager } from './TestTools.tsx'
 import { AgainTag, RESULT, ResultTag } from './marks.tsx'
 import { lastOf, readyAgain, whenOf } from './model.ts'
 import { openNewTestCase } from './NewTestCase.tsx'
 import { openNewTestRun } from './NewTestRun.tsx'
 import { Labels, criterionItems, criterionText, requirementItems } from './pickers.tsx'
 import { useOrders, useResults } from './store.ts'
-import { byText, matches, useView } from './view.ts'
+import { byText, matches, useListView, type First } from './view.ts'
+import { nowISO } from '../kit/clock.ts'
 
 type Row = TestCase & { requirementTitle: string; criterionText: string; last: TestResult | null; again: boolean; state: TestStatus | 'again' }
 
@@ -32,6 +33,8 @@ const SORTS: Record<string, (a: Row, b: Row) => number> = {
   updated: (a, b) => (a.updatedAt ?? a.createdAt).localeCompare(b.updatedAt ?? b.createdAt),
 }
 
+const FIRST: First = { group: 'requirement', sort: { key: 'key', dir: 'asc' } }
+
 export function TestCases({ project, open }: { project: Project; open: string | null }) {
   const cases = useRecords('testCases', project.id)
   const requirements = useRecords('requirements', project.id)
@@ -39,7 +42,7 @@ export function TestCases({ project, open }: { project: Project; open: string | 
   const opened = useStore(s => s.testCases?.find(one => one.key === open))
   const results = useResults()
   const orders = useOrders()
-  const control = useView(`${project.id}:cases`, { group: 'requirement', sort: { key: 'key', dir: 'asc' } })
+  const control = useListView('testCases', project.id, FIRST)
   const { view, set, filter, passes } = control
   const [picked, setPicked] = useState<string[]>([])
   const rows = useMemo(() => cases.map((one): Row => {
@@ -65,10 +68,9 @@ export function TestCases({ project, open }: { project: Project; open: string | 
   const groups = view.group === 'requirement'
     ? [...requirements.map(one => ({ id: one.id, label: one.title })), { id: 'none', label: NO_REQUIREMENT }].map(group => ({ ...group, rows: shown.filter(row => (row.requirementTitle ? row.requirement : 'none') === group.id) }))
     : view.group === 'last' ? ORDER.map(state => ({ id: state, label: stateLabel(state), rows: shown.filter(row => row.state === state) })) : null
-  const [shut, setShut] = useState<readonly string[]>([])
   const filled = groups?.filter(group => group.rows.length).map(group => ({
-    ...group, rows: shut.includes(group.id) ? [] : group.rows, count: group.rows.length, keepEmpty: true, open: !shut.includes(group.id),
-    onToggle: () => setShut(ids => ids.includes(group.id) ? ids.filter(id => id !== group.id) : [...ids, group.id]),
+    ...group, rows: view.closed.includes(group.id) ? [] : group.rows, count: group.rows.length, keepEmpty: true, open: !view.closed.includes(group.id),
+    onToggle: () => set({ closed: view.closed.includes(group.id) ? view.closed.filter(id => id !== group.id) : [...view.closed, group.id] }),
   }))
   const inOrder = (groups?.flatMap(group => group.rows) ?? shown).map(row => row.key)
   const at = open ? inOrder.indexOf(open) : -1
@@ -79,7 +81,7 @@ export function TestCases({ project, open }: { project: Project; open: string | 
   const chosen = shown.filter(row => picked.includes(row.id))
   const archive = () => {
     const ids = chosen.map(row => row.id)
-    for (const id of ids) editRecord('testCases', id, { archivedAt: new Date().toISOString() })
+    for (const id of ids) editRecord('testCases', id, { archivedAt: nowISO() })
     setPicked([])
     toast(ids.length === 1 ? '1 test case archived' : `${ids.length} test cases archived`, { action: 'Undo', onAction: () => { for (const id of ids) editRecord('testCases', id, { archivedAt: null }) } })
   }
@@ -101,7 +103,7 @@ export function TestCases({ project, open }: { project: Project; open: string | 
           filter('requirement', 'Requirement', [...requirements.map(one => ({ id: one.id, label: one.title })), { id: 'none', label: NO_REQUIREMENT }], 'facRequirements'),
           filter('labels', 'Labels', [...labels.map(one => ({ id: one.id, label: one.name, iconNode: <span className="tst-dot" style={{ background: one.color }} /> })), { id: 'none', label: 'No label' }], 'tag'),
         ]} />
-      <RecordTable<Row> fill label="Test cases" columns={columns} rows={shown} groups={filled ?? null} sort={view.sort} onSort={sort => set({ sort })} layout={view.layout} onLayoutChange={layout => set({ layout })}
+      <RecordTable<Row> fill label="Test cases" columns={columns} rows={shown} groups={filled ?? null} sort={view.sort} onSort={sort => set({ sort: sort ?? FIRST.sort })} layout={view.layout} onLayoutChange={layout => set({ layout })}
         openId={opened?.id ?? null} selectedIds={picked} onSelect={ids => setPicked(ids.map(String))} onRowClick={row => navigate(recordPath('testCase', row.key), { replace: !!open })}
         rowActions={row => [
           { id: 'run', label: 'Start a test run', icon: 'tstRuns', onSelect: () => openNewTestRun({ project: project.id, cases: [row.id] }) },

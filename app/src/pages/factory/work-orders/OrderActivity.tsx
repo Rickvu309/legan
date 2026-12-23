@@ -3,9 +3,9 @@ import type { WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
 import { ActivityItem } from '../../../design-system/index.ts'
 import { useDisplayPeople, useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
-import { whenText } from '../../../lib/when.ts'
 import { RecordComments } from '../kit/RecordComments.tsx'
 import { eventsOf } from './events.ts'
+import { whenText } from '../kit/clock.ts'
 
 const NONE: never[] = []
 

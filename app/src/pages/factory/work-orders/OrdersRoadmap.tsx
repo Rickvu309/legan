@@ -1,8 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Button, EmptyState } from '../../../design-system/index.ts'
+import { Button, EmptyState, NothingFound } from '../../../design-system/index.ts'
 import { addPhase } from '../phases/phases.ts'
-import { orderCount } from './orders-bulk.ts'
-import { OrdersNothing } from './OrdersNothing.tsx'
+import { orderCount, ORDERS } from './orders-bulk.ts'
 import { RoadmapList } from './RoadmapList.tsx'
 import { RoadmapTimeline } from './RoadmapTimeline.tsx'
 import { phaseGroups } from './roadmapRows.ts'
@@ -27,7 +26,7 @@ export function OrdersRoadmap(props: OrdersViewProps) {
     return () => observer.disconnect()
   }, [])
   const body = () => {
-    if (!arranged.count && arranged.narrowed) return <OrdersNothing onClear={onClear} />
+    if (!arranged.count && arranged.narrowed) return <NothingFound noun={ORDERS} onClear={onClear} />
     if (!facts.phases.length) return (
       <EmptyState variant="compact" illustration="issues" title="No phases yet"
         text={`A phase is a stretch of time with the work orders planned for it. ${orderCount(rows.length)} without a phase ${rows.length === 1 ? 'waits' : 'wait'} until you add one.`}>

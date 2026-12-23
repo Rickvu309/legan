@@ -11,9 +11,9 @@ import { PersonBar } from './PersonBar.tsx'
 import { ProjectSwitcher } from './ProjectSwitcher.tsx'
 import './frame.css'
 
-type FrameProps = { project: Project; module: ModuleId; current: string | null; children: ReactNode }
+type FrameProps = { project: Project; module: ModuleId; section?: string | null; current: string | null; children: ReactNode }
 
-export function FactoryFrame({ project, module, current, children }: FrameProps) {
+export function FactoryFrame({ project, module, section = null, current, children }: FrameProps) {
   const alone = !useHasRail()
   const facts = useFacts(project.id)
   const waiting = useMemo(() => waitingIn(needsYou(facts)), [facts])
@@ -22,7 +22,7 @@ export function FactoryFrame({ project, module, current, children }: FrameProps)
   const [away, setAway] = useState<string | null>(null)
   const nav = useRef<HTMLElement>(null)
   const isAway = away === here
-  const Aside = isAway ? undefined : active?.Aside
+  const Aside = isAway || (active?.listsInPage && !current) ? undefined : active?.Aside
   useLayoutEffect(() => { if (isAway) nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus() }, [isAway])
   return (
     <>
@@ -52,7 +52,7 @@ export function FactoryFrame({ project, module, current, children }: FrameProps)
         {alone && <PersonBar project={project.id} />}
       </Sidebar>
       {MODULES.map(item => <ModuleKey key={item.id} item={item} project={project.id} />)}
-      <CreateKey module={module} project={project.id} />
+      <CreateKey module={module} section={section} project={project.id} />
       {children}
     </>
   )
@@ -60,8 +60,8 @@ export function FactoryFrame({ project, module, current, children }: FrameProps)
 
 const wholePage = { get current() { return document.body } }
 
-function CreateKey({ module, project }: { module: ModuleId; project: string }) {
-  useHotkey('c', () => createIn(MODULES, module)?.run(project), { within: wholePage })
+function CreateKey({ module, section, project }: { module: ModuleId; section: string | null; project: string }) {
+  useHotkey('c', () => createIn(MODULES, module, section)?.run(project), { within: wholePage })
   return null
 }
 
@@ -71,16 +71,10 @@ function ModuleKey({ item, project }: { item: FactoryModule; project: string }) 
   return null
 }
 
-const noCount = (): number => 0
-
 function ModuleLink({ item, project, active, waiting, onOpen }: { item: FactoryModule; project: string; active: boolean; waiting: number | undefined; onOpen: () => void }) {
-  const useCount = item.useCount ?? noCount
-  const own = useCount(project)
-  const count = waiting ?? own
-  const countLabel = waiting ? 'need you' : item.countLabel
   return (
     <Tooltip label={`Go to ${item.label.toLowerCase()}`} keys={spoken(item.key)} side="right">
-      <SidebarItem icon={item.icon} to={modulePath(project, item.id)} current={active} count={count} {...(countLabel && { countLabel })} onClick={onOpen}>{item.label}</SidebarItem>
+      <SidebarItem icon={item.icon} to={modulePath(project, item.id)} current={active} {...(waiting && { count: waiting, countLabel: 'need you' })} onClick={onOpen}>{item.label}</SidebarItem>
     </Tooltip>
   )
 }

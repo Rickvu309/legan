@@ -17,11 +17,11 @@ export const statusItems = (value: FeedbackStatus | null, onPick: (status: Feedb
 export const typeItems = (value: FeedbackType, onPick: (type: FeedbackType) => void): MenuItem[] =>
   TYPES.map((id, i) => ({ id, label: TYPE[id].words, iconNode: <span className={`fb-dot tone-${TYPE[id].tone}`} />, shortcut: String(i + 1), radio: true, checked: id === typeOf(value), onSelect: () => onPick(id) }))
 
-export const priorityItems = (value: PriorityId, onPick: (priority: PriorityId) => void): MenuItem[] =>
+export const priorityItems = (value: PriorityId | null, onPick: (priority: PriorityId) => void): MenuItem[] =>
   PRIORITIES.map((one, i) => ({ id: one.id, label: one.label, iconNode: <PriorityIcon priority={one.id} />, shortcut: String(i), radio: true, checked: one.id === value, onSelect: () => onPick(one.id) }))
 
-export const personItems = (people: readonly Person[], value: string | null, onPick: (person: string | null) => void): MenuItem[] => [
-  { id: 'none', label: 'No assignee', icon: 'person', radio: true, checked: !value, onSelect: () => onPick(null) },
+export const personItems = (people: readonly Person[], value: string | null | undefined, onPick: (person: string | null) => void): MenuItem[] => [
+  { id: 'none', label: 'No assignee', icon: 'person', radio: true, checked: value === null, onSelect: () => onPick(null) },
   ...people.map(person => ({ id: person.id, label: person.name, iconNode: <Avatar person={person} size={16} />, radio: true, checked: person.id === value, onSelect: () => onPick(person.id) })),
 ]
 

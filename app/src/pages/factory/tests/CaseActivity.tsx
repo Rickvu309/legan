@@ -3,11 +3,11 @@ import type { TestCase, TestResult, TestRun } from '../../../../../shared/index.
 import { ActivityItem } from '../../../design-system/index.ts'
 import { useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
-import { whenText } from '../../../lib/when.ts'
 import { RecordComments, type RecordEvent } from '../kit/RecordComments.tsx'
 import { RESULT } from './marks.tsx'
 import { whenOf } from './model.ts'
 import { useOrders, useResults, useTester } from './store.ts'
+import { whenText } from '../kit/clock.ts'
 
 const NONE: never[] = []
 

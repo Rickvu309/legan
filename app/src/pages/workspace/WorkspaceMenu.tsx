@@ -6,7 +6,9 @@ import { actions } from '../../shell/actions.ts'
 import { available } from '../../lib/available.ts'
 import { useNavigationLabel } from '../../lib/presentation.ts'
 import { changeWorkspace, getState, update, useStore } from '../../lib/store.ts'
+import { remote, signOut } from '../../lib/remote/index.ts'
 import { MetaGap } from './common.tsx'
+import { flushOpenEdits } from './documents/index.ts'
 import { WsDialog } from './kit/WsDialog.tsx'
 
 type Popover = ReturnType<typeof usePopover>
@@ -72,6 +74,12 @@ export function openSwitchWorkspace() {
 }
 
 export function logOut() {
+  if (remote()) {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    flushOpenEdits(getState().documents.map(d => d.id))
+    void signOut()
+    return
+  }
   update(s => ({ session: { ...s.session, signedIn: false } }))
   navigate('/login')
 }

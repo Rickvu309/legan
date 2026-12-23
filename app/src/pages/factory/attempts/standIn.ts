@@ -2,6 +2,8 @@ import type { AgentRun, WorkAttempt, WorkAttemptContent, WorkOrder } from '../..
 import { promptActivity } from '../../../lib/agent/agentSession.ts'
 import { ApiError } from '../../../lib/remote/index.ts'
 import { getState, insert, patch, uid, update } from '../../../lib/store.ts'
+import { nowISO } from '../kit/clock.ts'
+import { fleet } from '../kit/fleet.ts'
 
 type Target = NonNullable<WorkOrder['target']>
 
@@ -13,13 +15,41 @@ const bodies = new Map<string, WorkAttemptContent['body']>()
 const queuedRun = (work: NonNullable<AgentRun['work']>, session: string, { agent, model, machine }: WorkAttempt['target']): AgentRun => ({
   id: uid('run'), session, requestId: null, issue: null, document: null, state: 'queued', agent, model, requestedModel: model, machine: null, requestedMachine: machine,
   queuedReason: 'This is a demo, so no computer takes the build.', queuedCause: null, stopRequested: false, interrupted: false, lostWhile: null, sources: [], agentSessionId: null, question: null, text: null, error: null, reason: null,
-  files: [], costUsd: null, durationMs: null, agentDurationMs: null, events: 0, createdAt: new Date().toISOString(), claimedAt: null, lostAt: null, endedAt: null, saving: false, notKept: false, work,
+  files: [], costUsd: null, durationMs: null, agentDurationMs: null, events: 0, createdAt: nowISO(), claimedAt: null, lostAt: null, endedAt: null, saving: false, notKept: false, work,
 })
+
+const STARTS_AFTER_MS = 1500
+const BUILDS_FOR_MS = 7000
+
+function playBuild({ id, order, run, repository, checks, n }: WorkAttempt): void {
+  const still = (state: WorkAttempt['state']) => getState().workAttempts?.some(one => one.id === id && one.state === state)
+  setTimeout(() => {
+    if (!still('queued')) return
+    patch('agentRuns', run, { state: 'running', claimedAt: nowISO() })
+    patch('workAttempts', id, { state: 'running' })
+    patch('workOrders', order, { stage: 'running' })
+  }, STARTS_AFTER_MS)
+  setTimeout(() => {
+    if (!still('running')) return
+    const endedAt = nowISO()
+    const { key = '', title = '' } = getState().workOrders?.find(one => one.id === order) ?? {}
+    patch('agentRuns', run, { state: 'done', endedAt })
+    patch('workAttempts', id, {
+      state: 'done', endedAt, summary: `${title}. The checks pass.`,
+      evidence: {
+        repository, base: '4f1c9d2aa01', head: 'b81e07c3d52', branch: `legan/${key.toLowerCase()}-attempt-${n}`, files: [{ path: `server/${key.toLowerCase()}.ts`, change: 'added', added: 42, removed: 0 }], patch: null, patchTruncated: false, redacted: false,
+        checks: checks.map((one, i) => ({ ...one, status: 'passed' as const, exitCode: 0, durationMs: 6000 + i * 14_000, log: null })),
+      },
+    })
+    patch('workOrders', order, { stage: 'review' })
+  }, STARTS_AFTER_MS + BUILDS_FOR_MS)
+}
 
 const MAY_START: ReadonlySet<WorkOrder['stage']> = new Set(['ready', 'failed', 'changes_requested', 'delivery_failed'])
 
 export function startAttempt(order: WorkOrder, { machine, account, model }: Target): WorkAttempt {
-  const { computers = [], agentAccounts = [], workReviews = [], workAttempts = [] } = getState()
+  const { computers, accounts: agentAccounts, demo } = fleet()
+  const { workReviews = [], workAttempts = [] } = getState()
   const builder = computers.find(one => one.id === machine)
   const signedIn = agentAccounts.find(one => one.id === account)
   const home = computers.find(one => one.id === signedIn?.machine)
@@ -31,7 +61,7 @@ export function startAttempt(order: WorkOrder, { machine, account, model }: Targ
   const last = earlier.findLast(one => one.review)
   const target = { machine, machineName: builder.name, account, accountLabel: signedIn.label, accountMachine: home.id, accountMachineName: home.name, agent: signedIn.agent, model }
   const listed = { checks: builder.repos?.find(one => one.key === order.repository)?.checks ?? [] }
-  const run = queuedRun({ action: 'build', order: order.id, key: order.key, attempt: n }, `wo-${order.id}`, target)
+  const run = { ...queuedRun({ action: 'build', order: order.id, key: order.key, attempt: n }, `wo-${order.id}`, target), ...(demo && { queuedReason: null }) }
   const attempt: WorkAttempt = {
     id: `${order.id}:${n}`, order: order.id, project: order.project, n, run: run.id, session: run.session, state: 'queued', title: order.title, outOfScope: order.outOfScope, criteria: order.criteria, pins: order.pins, target,
     repository: order.repository, builtOn: last ? { attempt: last.n, how: last.evidence?.head && last.target.machine === machine ? 'commit' : 'summary' } : null,
@@ -42,6 +72,7 @@ export function startAttempt(order: WorkOrder, { machine, account, model }: Targ
   update(s => ({ agentRuns: [...(s.agentRuns ?? []), run] }))
   insert('workAttempts', attempt)
   patch('workOrders', order.id, { attempts: n, latestAttempt: attempt.id, stage: 'queued' })
+  if (demo) playBuild(attempt)
   return attempt
 }
 
@@ -59,7 +90,7 @@ const attemptOf = (run: string): WorkAttempt => {
 
 export function stopRun(id: string): void {
   const attempt = attemptOf(id)
-  const endedAt = new Date().toISOString()
+  const endedAt = nowISO()
   patch('agentRuns', id, { state: 'stopped', stopRequested: true, queuedReason: null, endedAt })
   patch('agentSessions', attempt.session, session => ({ runs: session.runs.map(run => run.id === id ? { ...run, state: 'stopped', endedAt } : run) }))
   patch('workAttempts', attempt.id, { state: 'stopped', endedAt })

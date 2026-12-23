@@ -3,6 +3,7 @@ import { demoOrders } from './demoOrders.ts'
 import { comments, inTree, newBlueprints, newRequirements, suggestions } from './demoSpecs.ts'
 import { tests } from './demoTests.ts'
 import { feedbackData } from './demoFeedback.ts'
+import { DEMO_TARGET } from './kit/fleet.ts'
 import { markOf } from './kit/spec.ts'
 
 const PROJECT = 'invoices'
@@ -64,7 +65,7 @@ const ORDER_BODY = [
 ]
 
 const order = (n: number, title: string, kept: Partial<WorkOrder> = {}): WorkOrder => ({
-  id: `wor-${n}`, key: `WO-${n}`, project: PROJECT, title, body: ORDER_BODY, outOfScope: 'The page where finance turns reminders off.', criteria: REMINDER_CRITERIA.slice(0, 2), ready: true, repository: 'github.com/kestrel/client-portal', target: null,
+  id: `wor-${n}`, key: `WO-${n}`, project: PROJECT, title, body: ORDER_BODY, outOfScope: 'The page where finance turns reminders off.', criteria: REMINDER_CRITERIA.slice(0, 2), ready: true, repository: 'github.com/kestrel/client-portal', target: DEMO_TARGET,
   pins: { blueprint: { id: 'bpr-1', revision: 2 }, requirements: [{ id: 'rqm-1', revision: 2 }], at: at(10) }, stage: 'ready', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null, createdAt: at(10), updatedAt: at(10), ...kept,
 })
 

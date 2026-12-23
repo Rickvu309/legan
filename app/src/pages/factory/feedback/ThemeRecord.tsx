@@ -3,7 +3,6 @@ import { ActivityItem, Avatar, Button, Callout, IconButton, PriorityIcon, Proper
 import { useDisplayPeople, useTime } from '../../../lib/presentation.ts'
 import { hrefTo } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
-import { whenText } from '../../../lib/when.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { RecordComments, type RecordEvent } from '../kit/RecordComments.tsx'
 import { RecordBody, Section, Title } from '../kit/RecordPage.tsx'
@@ -14,8 +13,11 @@ import { openMakeWork } from './MakeWork.tsx'
 import { PlaceTag, TypeTag } from './marks.tsx'
 import { labelItems, personItems, priorityItems, statusItems, typeItems } from './menus.tsx'
 import { counted, saidBy, type ThemeRow } from './model.ts'
+import { ThemeNext } from './ThemeNext.tsx'
 import { Quote } from './Quote.tsx'
 import { AddWork, ArchivedNote, ConnectedWork, Labels, PickRow } from './SheetParts.tsx'
+import { whenText } from '../kit/clock.ts'
+import { useProgress } from './useProgress.ts'
 
 export function ThemeRecord({ theme: saved }: { theme: ThemeRow }) {
   const edits = useEdits('feedbackThemes', saved)
@@ -24,8 +26,8 @@ export function ThemeRecord({ theme: saved }: { theme: ThemeRow }) {
   const labels = useStore(s => s.labels)
   const people = useDisplayPeople()
   const assignee = people.find(one => one.id === theme.assignee)
-  const planned = theme.workOrders.length > 0
-  const make = () => openMakeWork({ project: theme.project, from: { kind: 'theme', id: theme.id, key: theme.key }, title: theme.title, make: 'workOrder', quotes: said })
+  const { step } = useProgress(theme.project)(theme)
+  const make = () => openMakeWork({ project: theme.project, from: { kind: 'theme', id: theme.id, key: theme.key }, title: theme.title, make: 'requirement', quotes: said })
   return (
     <div className="fb-record">
       <div className="fb-main">
@@ -39,7 +41,7 @@ export function ThemeRecord({ theme: saved }: { theme: ThemeRow }) {
             <Button size="sm" onClick={() => setThemeStatus([theme], 'new')}>Reopen theme</Button>
           </Callout>
         )}
-        {!theme.archivedAt && !planned && said.length > 0 && (theme.status === 'new' || theme.status === 'planned') && <div className="fb-next"><Button kind="primary" size="sm" onClick={make}>Draft a work order</Button></div>}
+        {!theme.archivedAt && (step.at !== 'nothing' || said.length > 0 && (theme.status === 'new' || theme.status === 'planned')) && <ThemeNext theme={theme} step={step} onWrite={make} />}
         <RecordBody key={theme.id} id={theme.id} value={theme.body} placeholder="What is the problem, and for whom?" onChange={body => edits.edit({ body })} />
         <Section title="Quotes" count={said.length}>
           {said.length ? (

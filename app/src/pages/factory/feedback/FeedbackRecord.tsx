@@ -6,7 +6,6 @@ import { ACCEPT } from '../../../lib/files/files.ts'
 import { useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
 import { useUploads } from '../../../lib/uploads/uploads.ts'
-import { whenText } from '../../../lib/when.ts'
 import { RecordComments, type RecordEvent } from '../kit/RecordComments.tsx'
 import { RefRow, Section, Title } from '../kit/RecordPage.tsx'
 import { SaveNote, SaveProblem } from '../kit/SaveNote.tsx'
@@ -18,6 +17,7 @@ import { PLACE, type Item, type ThemeRow } from './model.ts'
 import { whoOf } from './Quote.tsx'
 import { AddWork, ArchivedNote, ConnectedWork, FactRow, Labels, PickRow, ThemeWork } from './SheetParts.tsx'
 import { markedLines, oneLine, pickedQuote, wordsOf } from './words.ts'
+import { whenText } from '../kit/clock.ts'
 
 type Props = { item: Item; themes: readonly ThemeRow[]; sources: readonly string[]; onTheme: (anchor: HTMLElement) => void; onDismiss: () => void }
 

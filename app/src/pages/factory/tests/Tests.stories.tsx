@@ -55,11 +55,25 @@ export const SearchWithoutAccents: Story = {
   },
 }
 
+export const ListKeepsItsView: Story = {
+  ...page(CASES),
+  name: 'The list keeps its grouping, order and closed groups',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(await canvas.findByRole('button', { name: 'Name' }))
+    await userEvent.click(canvas.getByRole('button', { name: /Show which clients pay late/ }))
+    await waitFor(() => expect(getState().factoryViews?.testCases?.['invoices']).toMatchObject({ group: 'requirement', sort: 'name', direction: 'asc', closed: ['rqm-2'] }))
+    await expect(canvas.queryByRole('row', { name: /The list starts with/ })).toBeNull()
+  },
+}
+
 export const CaseOverTheList: Story = {
   ...page('/test-case/TC-2'),
   play: async ({ canvasElement }) => {
     const sheet = within(await within(canvasElement).findByRole('region', { name: /^TC-2 / }))
     await expect(sheet.getByRole('button', { name: 'Test again' })).toBeVisible()
+    const tag = within(sheet.getByRole('complementary', { name: 'Test case details' })).getByText('Ready to test again')
+    await expect(tag.parentElement!.scrollWidth).toBeLessThanOrEqual(tag.parentElement!.clientWidth)
     await expect(sheet.getByRole('textbox', { name: 'Expected result of step 2' })).toHaveValue('No email goes out for this invoice.')
     await expect(within(sheet.getByRole('region', { name: 'Results' })).getAllByRole('link')).toHaveLength(2)
   },
@@ -210,8 +224,25 @@ export const FromAFailureToAFix: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'Save and create a fix' }))
     await waitFor(() => expect(now('trn-2', 'tcs-3')?.workOrder).toBeTruthy())
     const order = getState().workOrders?.find(one => one.id === now('trn-2', 'tcs-3')?.workOrder)
-    await expect([order?.type, order?.pins, order?.stage]).toEqual(['fix', null, 'draft'])
+    await expect([order?.type, order?.stage, order?.pins?.requirements.map(pin => pin.id)]).toEqual(['fix', 'draft', ['rqm-1']])
+    await userEvent.click(await screen.findByRole('button', { name: 'View' }))
+    await expect(await canvas.findByRole('button', { name: 'Mark ready' })).toBeEnabled()
     await expect(JSON.stringify(order?.body)).toContain('The email went out.')
+  },
+}
+
+export const AFixWithNoApprovedBlueprint: Story = {
+  ...page('/test-run/TR-2?case=TC-3', { setup: () => update(s => ({ blueprints: s.blueprints!.map(one => ({ ...one, approved: null })) })) }),
+  name: 'A fix says when its requirement has no approved blueprint, and links to it',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await canvas.findByRole('region', { name: /^TC-3 / })
+    await userEvent.keyboard('2')
+    await userEvent.type(await canvas.findByRole('textbox', { name: 'What happened instead?' }), 'The email went out.')
+    await userEvent.click(canvas.getByRole('button', { name: 'Save and create a fix' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'View' }))
+    const next = within(await canvas.findByRole('region', { name: 'Next step' }))
+    await expect(next.getByRole('link', { name: 'Approve a blueprint for REQ-1' })).toHaveAttribute('href', expect.stringContaining('/requirement/REQ-1'))
   },
 }
 

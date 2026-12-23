@@ -52,7 +52,7 @@ export function Factory(props: RouteProps) {
   if (!project) return <Notice title="Project not found" text="It may have been deleted." action="Back to projects" to="/projects" />
   if (!module) return <Notice title="Page not found" text="This page was moved or never existed." action={`Back to ${project.name}`} to={`/factory/${project.id}`} />
   return (
-    <FactoryFrame project={project} module={module.id} current={key ?? (id === 'documents' ? section : null)}>
+    <FactoryFrame project={project} module={module.id} section={kind ? KINDS[kind].section ?? null : section} current={key ?? (id === 'documents' ? section : null)}>
       {route?.Page ? <route.Page {...props} /> : <module.Page key={project.id} project={project} section={section} kind={kind} record={key} />}
     </FactoryFrame>
   )

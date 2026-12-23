@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import type { Block, Criterion } from '../../../../../shared/index.ts'
 import {
-  Button, Callout, Crumbs, IconButton, Menu, Panel, PropertyList, SidePane, ToolbarSelect, copyWithToast, useHotkey, usePopover,
+  Button, Callout, Crumbs, IconButton, Menu, Panel, PropertyList, SidePane, ToolbarSelect, useHotkey, usePopover,
 } from '../../../design-system/index.ts'
-import { pageLink } from '../../../lib/pageLink.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
@@ -15,7 +14,8 @@ import { scrollToThread } from '../comments/passage.ts'
 import { useDocComments } from '../comments/useDocComments.ts'
 import { TestedCriteria } from '../tests/TestedCriteria.tsx'
 import { KINDS, listPath, recordPath } from '../kit/kinds.ts'
-import { RecordBody, Title } from '../kit/RecordPage.tsx'
+import { RecordBody, Title, archiveRecord } from '../kit/RecordPage.tsx'
+import { recordMenu, useCopyKeys } from '../kit/recordMenu.ts'
 import { SaveNote, SaveProblem } from '../kit/SaveNote.tsx'
 import { editRecord, type Edits } from '../kit/useEdits.ts'
 import { useSuggestions } from '../suggest/index.ts'
@@ -24,7 +24,7 @@ import { ReviewText } from './changes/ReviewText.tsx'
 import { useReview } from './changes/useReview.ts'
 import type { DocKind } from '../kit/spec.ts'
 import { FormatBar, type Bar } from './FormatBar.tsx'
-import { Relations, type RelationGroup } from './Relations.tsx'
+import { LinkedBeside, Relations, type RelationGroup } from './Relations.tsx'
 import { rememberOpen } from './tree/lastOpen.ts'
 import { holdersOf, treeOrder } from './tree/place.ts'
 import { useDrawer } from './tree/useDrawer.ts'
@@ -49,7 +49,6 @@ type DocPageProps = {
   note?: ReactNode
   callout?: ReactNode
   properties: ReactNode
-  more?: ReactNode
   menu?: MenuItems
   after?: ReactNode
   relations: RelationGroup[]
@@ -62,7 +61,7 @@ const MODES = [{ value: 'review', label: 'Reviewing', icon: 'edit' }, { value: '
 
 const NONE: Criterion[] = []
 
-export function DocPage({ kind, record, edits, isNew, placeholder, primary, note, callout, properties, more, menu = [], after, relations, history }: DocPageProps) {
+export function DocPage({ kind, record, edits, isNew, placeholder, primary, note, callout, properties, menu = [], after, relations, history }: DocPageProps) {
   const { name, plural, collection } = KINDS[kind]
   const { id, key } = record
   const project = useStore(s => s.projects.find(p => p.id === record.project))
@@ -91,10 +90,7 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary, note
   useEffect(() => { if (isNew) navigate(recordPath(kind, key), { replace: true }) }, [isNew, kind, key])
   const [selectTitle] = useState(isNew)
 
-  const copyLink = () => copyWithToast(pageLink(recordPath(kind, key)), 'Link copied')
-  const copyId = () => copyWithToast(key, 'ID copied')
-  useHotkey('mod+shift+,|mod+<', copyLink)
-  useHotkey('mod+.', copyId)
+  useCopyKeys(kind, key)
   const options = usePopover<HTMLButtonElement>()
   const close = useCallback(() => { setPane(null); setThread(null) }, [])
   const toggle = (next: PaneId) => setPane(now => now === next ? null : next)
@@ -108,7 +104,7 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary, note
   const parents = holdersOf(records, id)
   const above = parents.slice(0, -1), parent = parents.at(-1)
   const showsDetails = beside && !pane
-  const details = <PropertyList className="iss-props">{properties}{more}</PropertyList>
+  const details = <PropertyList className="iss-props">{properties}<LinkedBeside groups={relations} onAll={() => setPane('relations')} /></PropertyList>
   const head = <>
     {!beside && (
       <div className="doc-facts">
@@ -148,14 +144,13 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary, note
       <AgentButton context={{ type: 'project', id: record.project }} />
     </>}>
       {options.open && (
-        <Menu anchor={options.anchor} onClose={options.close} width={237} items={[
-          { id: 'link', label: 'Copy link', icon: 'link', shortcut: '⌘ ⇧ ,', onSelect: copyLink },
-          { id: 'id', label: 'Copy ID', icon: 'copy', shortcut: '⌘ .', onSelect: copyId },
-          ...(inTree ? [{ separator: true },
+        <Menu anchor={options.anchor} onClose={options.close} width={237} items={recordMenu({
+          kind, record, open: true, archive: record.archivedAt ? null : () => archiveRecord(kind, record),
+          own: [...menu, ...(inTree ? [
             { id: 'next', label: `Next ${name.toLowerCase()}`, icon: 'chevronDown', shortcut: 'J', disabled: at >= order.length - 1, onSelect: () => step(1) },
-            { id: 'previous', label: `Previous ${name.toLowerCase()}`, icon: 'chevronUp', shortcut: 'K', disabled: at <= 0, onSelect: () => step(-1) }] : []),
-          ...(menu.length ? [{ separator: true }, ...menu] : []),
-        ]} />
+            { id: 'previous', label: `Previous ${name.toLowerCase()}`, icon: 'chevronUp', shortcut: 'K', disabled: at <= 0, onSelect: () => step(-1) },
+          ] : [])],
+        })} />
       )}
       <FormatBar bar={bar} end={changes.length > 0 && <ToolbarSelect shrink label="Mode" value={mode} options={MODES} onChange={value => setMode(value as Mode)} />} />
       <div ref={row} className="doc-row" data-room={room ?? undefined}>

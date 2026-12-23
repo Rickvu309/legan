@@ -12,6 +12,7 @@ import { fixTestResult } from './tests/standIn.ts'
 import { addFeedback, addTheme, linkWork, workTextOf } from './feedback/standIn.ts'
 import { decideGuidance, decideProposal, reviewAttempt } from './review/standIn.ts'
 import { decideSuggestions, undoSuggestions } from './suggest/standIn.ts'
+import { nowISO } from './kit/clock.ts'
 
 type FactoryApi = ReturnType<typeof createCalls>
 
@@ -33,18 +34,18 @@ function orderById(id: string): WorkOrder {
 }
 
 function changed(id: string, fields: Partial<WorkOrder>): WorkOrder {
-  patch('workOrders', id, { ...fields, updatedAt: new Date().toISOString() })
+  patch('workOrders', id, { ...fields, updatedAt: nowISO() })
   return orderById(id)
 }
 
 function approvedPins(id: unknown): NonNullable<WorkOrder['pins']> {
   const approved = getState().blueprints?.find(one => one.id === id)?.approved
   if (!approved) throw refusal(422, 'blueprint_not_found', 'The blueprint is not in this project. Choose another one.')
-  return { blueprint: { id: String(id), revision: approved.revision }, requirements: approved.requirements, at: new Date().toISOString() }
+  return { blueprint: { id: String(id), revision: approved.revision }, requirements: approved.requirements, at: nowISO() }
 }
 
 function made(collection: 'workOrders' | 'testCases' | 'testRuns', prefix: string, key: string, fields: Record<string, unknown>): unknown {
-  const at = new Date().toISOString()
+  const at = nowISO()
   const record = { body: [], ...fields, id: uid(prefix), key: nextKey(key, getState()[collection]), createdAt: at, updatedAt: at }
   insert(collection, record as never)
   return record
@@ -58,7 +59,7 @@ const CHANGES = {
 } satisfies Record<string, Partial<WorkOrder>>
 
 function createSuggested(kind: FactoryKind, { project, record }: FactorySuggestion): { id: string; key: string } {
-  const at = new Date().toISOString()
+  const at = nowISO()
   const { title = '', body = [], criteria = [], requirements = [], blueprint, outOfScope = '' } = record ?? {}
   const base = { project, title, body, createdAt: at, updatedAt: at }
   const spec = { ...base, section: 'features' as const, revision: null, revisionMark: null }
@@ -82,7 +83,7 @@ function createSuggested(kind: FactoryKind, { project, record }: FactorySuggesti
 
 const standIns = {
   createBlueprint: ({ requestId, project, title, body, requirements, section, parent, order }) => once(requestId, () => {
-    const at = new Date().toISOString()
+    const at = nowISO()
     const blueprint = {
       id: uid('bpr'), key: nextKey('BP', getState().blueprints), project, title, body: body ?? [], requirements: requirements ?? [],
       section: section ?? 'features', parent: parent ?? null, order, revision: null, revisionMark: null, approved: null, createdAt: at, updatedAt: at,
@@ -98,7 +99,7 @@ const standIns = {
     const changed = [blueprint, ...requirements].find(r => seen[r.id] !== markOf(r))
     if (changed) throw refusal(409, 'blueprint_changed', `${changed.key} changed while you were approving. Read it again, then approve.`)
     const pins = requirements.map(r => ({ id: r.id, revision: freeze('requirement', r, []) }))
-    const approved = { revision: freeze('blueprint', blueprint, pins), at: new Date().toISOString(), by: getState().session.me, requirements: pins }
+    const approved = { revision: freeze('blueprint', blueprint, pins), at: nowISO(), by: getState().session.me, requirements: pins }
     patch('blueprints', id, { approved })
     return { ...blueprint, approved }
   }),
@@ -109,7 +110,7 @@ const standIns = {
     return { body: [], ...kept }
   },
   createRequirement: ({ requestId, project, title, body, criteria, section, parent, order }) => once(requestId, () => {
-    const at = new Date().toISOString()
+    const at = nowISO()
     const requirement = {
       id: uid('rqm'), key: nextKey('REQ', getState().requirements), project, title, body: body ?? [], criteria: criteria ?? [],
       section: section ?? 'features', parent: parent ?? null, order, revision: null, revisionMark: null, createdAt: at, updatedAt: at,
@@ -118,7 +119,7 @@ const standIns = {
     return requirement
   }),
   createWorkOrder: ({ requestId, project, blueprint, title, body, outOfScope, criteria, repository, ...planning }) => once(requestId, () => {
-    const at = new Date().toISOString()
+    const at = nowISO()
     const order = {
       ...planning, id: uid('wor'), key: nextKey('WO', getState().workOrders), project, title, body: body ?? [], outOfScope: outOfScope ?? '', criteria: criteria ?? [], ready: false, repository: repository ?? null, target: null,
       pins: blueprint ? approvedPins(blueprint) : null, stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null, createdAt: at, updatedAt: at,
@@ -128,7 +129,7 @@ const standIns = {
   }),
   changeWorkOrder: (id, change, { requestId }) => once(requestId, () => changed(id, {
     ...CHANGES[change],
-    ...(change === 'cancel' && { canceledAt: new Date().toISOString() }),
+    ...(change === 'cancel' && { canceledAt: nowISO() }),
     ...(change === 'reopen' && { stage: orderById(id).ready ? 'ready' : 'draft' }),
   })),
   moveWorkOrder: (id, { requestId, blueprint, criteria }) => once(requestId, () => changed(id, { pins: approvedPins(blueprint ?? orderById(id).pins?.blueprint.id), ...(criteria && { criteria }) })),
@@ -141,7 +142,7 @@ const standIns = {
   createTestRun: ({ requestId, cases, ...input }) => once(requestId, () => made('testRuns', 'trn', 'TR', {
     attempt: null, completedAt: null, ...input, cases: [...new Set(cases as string[])],
   }) as TestRun),
-  fixTestResult: (id, input) => once(input.requestId, () => fixTestResult(id, input, words => made('workOrders', 'wor', 'WO', words) as WorkOrder)),
+  fixTestResult: (id, input) => once(input.requestId, () => fixTestResult(id, input, (words, blueprint) => made('workOrders', 'wor', 'WO', { ...words, pins: blueprint ? approvedPins(blueprint) : null }) as WorkOrder)),
   createFeedback: ({ requestId, ...input }) => once(requestId, () => addFeedback(input)),
   addManyFeedback: ({ requestId, project, theme, items }) => once(requestId, () => (items as Record<string, unknown>[]).map(item => addFeedback({ ...item, project, theme: theme ?? null }))),
   createTheme: ({ requestId, ...input }) => once(requestId, () => addTheme(input)),
