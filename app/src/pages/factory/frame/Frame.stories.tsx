@@ -4,6 +4,7 @@ import { DesignSystemProvider, Frame, OverlayHost } from '../../../design-system
 import { getRoute, hrefTo, navigate, useRoute } from '../../../lib/router.ts'
 import { getState, reset, update, useStore } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
+import { smallProject } from '../home/storyRecords.ts'
 import { Factory } from './Factory.tsx'
 
 const meta = { title: 'Pages/Factory frame', id: 'pages-factory-frame', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
@@ -15,7 +16,7 @@ type Story = StoryObj<typeof meta>
 const sidebar = async (canvasElement: HTMLElement) => within(await within(canvasElement).findByRole('complementary', { name: 'Factory' }))
 
 export const Home: Story = {
-  ...page('/factory/invoices'),
+  ...page('/factory/invoices', { setup: smallProject }),
   play: async ({ canvasElement }) => {
     const side = await sidebar(canvasElement)
     await expect(side.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page')
@@ -28,17 +29,17 @@ export const Home: Story = {
   },
 }
 
-export const HomeDark: Story = { ...page('/factory/invoices'), globals: { theme: 'dark' } }
+export const HomeDark: Story = { ...page('/factory/invoices', { setup: smallProject }), globals: { theme: 'dark' } }
 
 export const RecordKeepsTheSidebar: Story = {
-  ...page('/requirement/REQ-1'),
+  ...page('/requirement/REQ-1', { setup: smallProject }),
   name: 'An open requirement lists the others beside it, and the main menu is one step back',
   play: async ({ canvasElement }) => {
     const side = await sidebar(canvasElement)
     await userEvent.click(side.getByRole('button', { name: 'Requirements, back to the main menu' }))
-    await waitFor(() => expect(side.getByRole('link', { name: 'Requirements' })).toHaveFocus())
+    await waitFor(() => expect(side.getByRole('link', { name: /^Requirements/ })).toHaveFocus())
     await expect(getRoute().path, 'the page stays open').toBe('/requirement/REQ-1')
-    await userEvent.click(side.getByRole('link', { name: 'Requirements' }))
+    await userEvent.click(side.getByRole('link', { name: /^Requirements/ }))
     await expect(await side.findByRole('button', { name: 'Requirements, back to the main menu' })).toBeVisible()
   },
 }
@@ -50,7 +51,7 @@ export const OldTabLink: Story = {
 }
 
 export const AnotherProject: Story = {
-  ...page('/factory/invoices/requirements'),
+  ...page('/factory/invoices/requirements', { setup: smallProject }),
   name: 'Switching project keeps the module',
   play: async ({ canvasElement }) => {
     const side = await sidebar(canvasElement)
@@ -76,7 +77,7 @@ export const OnAPhone: Story = {
     await userEvent.click(doc.querySelector<HTMLElement>('.side-toggle')!)
     await waitFor(() => expect(doc.querySelector('.side-peek .fac-switch')).not.toBeNull())
     const drawer = () => within(doc.querySelector<HTMLElement>('.side-peek')!)
-    await userEvent.click(drawer().getByRole('link', { name: 'Requirements' }))
+    await userEvent.click(drawer().getByRole('link', { name: /^Requirements/ }))
     await waitFor(() => expect(doc.querySelector('.side-peek')).toBeNull())
     await userEvent.click(doc.querySelector<HTMLElement>('.side-toggle')!)
     await waitFor(() => expect(doc.querySelector('.side-peek')).not.toBeNull())
@@ -99,6 +100,7 @@ function Alone() {
 
 const signIn = () => {
   reset()
+  smallProject()
   navigate('/factory/invoices', { replace: true })
   note()
 }
@@ -120,7 +122,7 @@ export const WithoutTheRail: Story = {
 }
 
 export const WithTheRail: Story = {
-  ...page('/factory/invoices'),
+  ...page('/factory/invoices', { setup: smallProject }),
   name: 'Beside the rail it shows no second account menu',
   play: async ({ canvasElement }) => { await expect((await sidebar(canvasElement)).queryByRole('button', { name: /^Account: / })).toBeNull() },
 }
