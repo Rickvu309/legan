@@ -71,16 +71,10 @@ function ModuleKey({ item, project }: { item: FactoryModule; project: string }) 
   return null
 }
 
-const noCount = (): number => 0
-
 function ModuleLink({ item, project, active, waiting, onOpen }: { item: FactoryModule; project: string; active: boolean; waiting: number | undefined; onOpen: () => void }) {
-  const useCount = item.useCount ?? noCount
-  const own = useCount(project)
-  const count = waiting ?? own
-  const countLabel = waiting ? 'need you' : item.countLabel
   return (
     <Tooltip label={`Go to ${item.label.toLowerCase()}`} keys={spoken(item.key)} side="right">
-      <SidebarItem icon={item.icon} to={modulePath(project, item.id)} current={active} count={count} {...(countLabel && { countLabel })} onClick={onOpen}>{item.label}</SidebarItem>
+      <SidebarItem icon={item.icon} to={modulePath(project, item.id)} current={active} {...(waiting && { count: waiting, countLabel: 'need you' })} onClick={onOpen}>{item.label}</SidebarItem>
     </Tooltip>
   )
 }

@@ -12,6 +12,8 @@ export function useFacts(project: string): HomeFacts {
   const orders = useRecords('workOrders', project)
   const testRuns = useRecords('testRuns', project)
   const testResults = useStore(s => s.testResults) ?? NONE
+  const feedback = useRecords('feedback', project)
+  const themes = useRecords('feedbackThemes', project)
   const attempts = useStore(s => s.workAttempts) ?? NONE
   const deliveries = useStore(s => s.workDeliveries) ?? NONE
   const revisions = useStore(s => s.factoryRevisions) ?? NONE
@@ -25,6 +27,6 @@ export function useFacts(project: string): HomeFacts {
   return useMemo(() => {
     const belongs = belongsTo({ id: project, resources: resources ?? NONE }, documents)
     const here = <T extends { project?: string | null }>(list: readonly T[]) => list.filter(one => one.project === project)
-    return { project, requirements, blueprints, orders, testRuns, testResults: here(testResults), attempts: here(attempts), deliveries, revisions: here(revisions), proposals: here(proposals), suggestions: here(suggestions), sessions: here(sessions).filter(one => !one.creator || one.creator === me), chats: here(chats), documents: documents.filter(one => belongs(one.id)) }
-  }, [project, requirements, blueprints, orders, testRuns, testResults, attempts, deliveries, revisions, proposals, suggestions, sessions, chats, me, documents, resources])
+    return { project, requirements, blueprints, orders, testRuns, testResults: here(testResults), feedback, themes, attempts: here(attempts), deliveries, revisions: here(revisions), proposals: here(proposals), suggestions: here(suggestions), sessions: here(sessions).filter(one => !one.creator || one.creator === me), chats: here(chats), documents: documents.filter(one => belongs(one.id)) }
+  }, [project, requirements, blueprints, orders, testRuns, testResults, feedback, themes, attempts, deliveries, revisions, proposals, suggestions, sessions, chats, me, documents, resources])
 }
