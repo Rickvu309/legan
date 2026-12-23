@@ -4,6 +4,7 @@ import { expect, fireEvent, fn, screen, userEvent, waitFor, within } from 'story
 import { CellText, RecordTable, type RecordTableColumn, type RecordTableLayout, type RecordTableMove, type RecordTableProps } from './RecordTable.tsx'
 import type { DataTableGroup, DataTableKey, DataTableSort } from '../DataTable/DataTable.tsx'
 import { Icon } from '../../icons/Icon.tsx'
+import { useHotkey } from '../../hooks/useHotkey.ts'
 import { Avatar, usePerson } from '../../components/data-display/Avatar/Avatar.tsx'
 import { PriorityIcon, priorityLabel } from '../../components/data-display/Priority/Priority.tsx'
 import { Tag, type Tone } from '../../components/data-display/Tag/Tag.tsx'
@@ -430,6 +431,24 @@ export const KeysAfterADialog: Story = {
     const row = rowNamed(canvasElement, /WO-14/)
     await expect(row).toHaveFocus()
     await expect(getComputedStyle(row, '::after').borderTopColor).not.toBe('rgba(0, 0, 0, 0)')
+  },
+}
+
+function BesideARecord(args: Args) {
+  const [at, setAt] = useState(0)
+  useHotkey('j', () => setAt(now => now + 1))
+  return <><p>Record {at + 1}</p><Screen><WorkOrders {...args} /></Screen></>
+}
+
+export const KeysWithARecordOpen: Story = {
+  args: { openId: 'WO-6' },
+  parameters: { docs: { description: { story: 'While a record is open, J and K belong to the page, which goes to the next or previous record.' } } },
+  render: args => <BesideARecord {...args} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.keyboard('j')
+    await expect(c.getByText('Record 2')).toBeVisible()
+    await expect(canvasElement.contains(document.activeElement)).toBe(false)
   },
 }
 
