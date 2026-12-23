@@ -62,7 +62,7 @@ function Fold({ id, folds }: { id: string; folds: Folds }) {
 }
 
 function NameCell({ row, folds }: { row: OrderRow; folds: Folds }) {
-  const blockers = row.waitsFor.map(one => `${one.key} ${one.name}`)
+  const blockers = row.waitsFor.map(one => `${one.name} ${one.key}`)
   return (
     <CellText trail={(
       <span className="ot-trail">

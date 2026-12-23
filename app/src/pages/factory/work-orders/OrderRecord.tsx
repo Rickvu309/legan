@@ -13,11 +13,12 @@ import { OrderBlocked } from './OrderBlocked.tsx'
 import { OrderChildren } from './OrderChildren.tsx'
 import { OrderContext } from './OrderContext.tsx'
 import { OrderCriteria } from './OrderCriteria.tsx'
+import { OrderInline } from './OrderInline.tsx'
 import { OrderLinks } from './OrderLinks.tsx'
 import { attemptsId, OrderNext, useNextStep } from './OrderNext.tsx'
 import { OrderProperties } from './OrderProperties.tsx'
 import { OrderPull } from './OrderPull.tsx'
-import { rowsOf, useOrderRows } from './rows.ts'
+import { rowsOf, settled, useOrderRows } from './rows.ts'
 import { slots } from './slots.ts'
 import './work-orders.css'
 import './order-sheet.css'
@@ -27,7 +28,6 @@ const BUILDING: ReadonlySet<WorkOrderStage> = new Set(['queued', 'running', 'nee
 const CAN_MOVE: ReadonlySet<WorkOrderStage> = new Set(['draft', 'ready', 'failed', 'review', 'changes_requested', ...BUILDING])
 
 const TWO_COLUMNS = 720
-const FULL_BELOW = 900
 
 function useInline() {
   const ref = useRef<HTMLDivElement>(null)
@@ -35,7 +35,7 @@ function useInline() {
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
-    const measure = () => setInline(el.clientWidth < TWO_COLUMNS || (el.closest('.sheet')?.clientWidth ?? Infinity) < FULL_BELOW)
+    const measure = () => setInline(el.clientWidth < TWO_COLUMNS || !!el.closest('.sheet[data-narrow]'))
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(el)
@@ -60,23 +60,23 @@ export function OrderRecord({ order: saved, open }: { order: WorkOrder; open: nu
   const newer = CAN_MOVE.has(stage) ? newerRevision(order, { blueprints, revisions }) : null
   const { step, buildAgain } = useNextStep(saved, edits, attempts, row)
   const { ref, inline } = useInline()
+  const closed = settled(order)
+  const [writing, setWriting] = useState<'body' | 'scope' | null>(null)
+  const stopWriting = () => setWriting(null)
   const { AttemptLine, AttemptsSlot, DeliverySlot, FoundBy, TargetSlot } = slots
 
   const next = <OrderNext order={order} step={step} latest={latest} />
   const pull = row.pull && <OrderPull pull={row.pull} />
-  const properties = <>
-    {TargetSlot && <TargetSlot order={order} attempts={attempts} />}
-    <OrderProperties order={order} row={row} rows={rows} edit={edits.edit} />
-  </>
+  const properties = { order, row, rows, edit: edits.edit }
   const links = <>
     <OrderContext order={order} />
     <OrderLinks order={order} rows={rows} />
   </>
   return (
-    <div ref={ref} className="wo-record fac-page" data-inline={inline || undefined}>
+    <div ref={ref} className="wo-record fac-page" data-inline={inline || undefined} data-closed={closed || undefined}>
       <div className="wo-main">
         <Title label="Work order title" className="wo-title" value={order.title} onChange={title => edits.edit({ title })} />
-        {inline && <>{next}{pull}<PropertyList className="wo-inline">{properties}</PropertyList></>}
+        {inline && <>{next}{pull}<OrderInline {...properties} attempts={attempts} /></>}
         <div className="wo-callouts">
           <SaveProblem edits={edits} recordKey={key} />
           {order.archivedAt && (
@@ -90,11 +90,13 @@ export function OrderRecord({ order: saved, open }: { order: WorkOrder; open: nu
           <OrderBlocked row={row} rows={rows} />
           {newer && <NewerCallout order={order} newer={newer} building={BUILDING.has(stage) ? order.attempts : null} saved={edits.saved} />}
         </div>
-        <RecordBody id={id} value={order.body} placeholder="What should the agent build?" onChange={body => edits.edit({ body })} />
+        {(!closed || order.body.length > 0 || writing === 'body') && (
+          <div className="wo-text" onFocus={() => setWriting('body')} onBlur={stopWriting}><RecordBody id={id} value={order.body} placeholder="What should the agent build?" onChange={body => edits.edit({ body })} /></div>
+        )}
         {FoundBy && <FoundBy order={order} />}
-        <Section title="Out of scope">
-          <Textarea bare autoSize rows={1} className="wo-scope type-reading" aria-label="Out of scope" placeholder="What should the agent leave alone?" value={order.outOfScope} onChange={event => edits.edit({ outOfScope: event.target.value })} />
-        </Section>
+        {(!closed || !!order.outOfScope.trim() || writing === 'scope') && <Section title="Out of scope">
+          <Textarea bare autoSize rows={1} className="wo-scope type-reading" aria-label="Out of scope" onFocus={() => setWriting('scope')} onBlur={stopWriting} placeholder="What should the agent leave alone?" value={order.outOfScope} onChange={event => edits.edit({ outOfScope: event.target.value })} />
+        </Section>}
         <OrderCriteria order={order} attempts={attempts} onChange={criteria => edits.edit({ criteria })} />
         <OrderChildren order={order} rows={rows} />
         {latest && AttemptsSlot && (
@@ -111,7 +113,12 @@ export function OrderRecord({ order: saved, open }: { order: WorkOrder; open: nu
       </div>
       {!inline && (
         <aside className="wo-side" aria-label="Work order details">
-          <PropertyList className="wo-card">{next}{pull}{properties}{links}</PropertyList>
+          <PropertyList className="wo-card wo-rows">
+            {next}{pull}
+            {TargetSlot && <TargetSlot order={order} attempts={attempts} />}
+            <OrderProperties {...properties} />
+            {links}
+          </PropertyList>
         </aside>
       )}
     </div>

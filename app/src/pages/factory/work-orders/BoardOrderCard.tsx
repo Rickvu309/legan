@@ -3,7 +3,7 @@ import type { Label, WorkOrderGrouping } from '../../../../../shared/index.ts'
 import { BoardCard, Chip, ContextMenu, IconButton, PriorityIcon, priorityLabel, ProgressRing, Tag, Tooltip } from '../../../design-system/index.ts'
 import { StageMark } from '../kit/marks.tsx'
 import type { MenuItem } from './menus.tsx'
-import { typeLabel, type OrderRow } from './row.ts'
+import { typeLabel, type OrderRef, type OrderRow } from './row.ts'
 import { settled } from './rows.ts'
 import './orders-icons.ts'
 
@@ -11,7 +11,9 @@ const PULL_TONES = { open: 'progress', merged: 'review', closed: 'neutral' } as 
 const PULL_ICONS = { open: 'woPullOpen', merged: 'woPullMerged', closed: 'woPullClosed' } as const
 const MOST_LABELS = 2
 
-export const blockersOf = (row: OrderRow): string => row.waitsFor.length && !settled(row) ? row.waitsFor.map(one => one.key).join(', ') : ''
+export const blockersOf = (row: OrderRow): readonly OrderRef[] => settled(row) ? [] : row.waitsFor
+
+export const blockedWords = (row: OrderRow): string => blockersOf(row).map(one => `${one.name} ${one.key}`).join(', ')
 
 export const StageTag = ({ row }: { row: OrderRow }) => (
   <Tag tone={row.tone} iconNode={<StageMark stage={row.stage} latestAttempt={row.state} />}>
@@ -20,11 +22,15 @@ export const StageTag = ({ row }: { row: OrderRow }) => (
 )
 
 export function BlockedTag({ row, short = false }: { row: OrderRow; short?: boolean }) {
-  const keys = blockersOf(row)
-  if (!keys) return null
+  const [first, ...others] = blockersOf(row)
+  if (!first) return null
   return (
-    <Tooltip label={row.waitsFor.map(one => `${one.key} ${one.name}`).join(', ')}>
-      <Tag className="wob-blocked-by" tone="danger" icon="woBlocked">{short ? 'Blocked' : `Blocked by ${keys}`}</Tag>
+    <Tooltip label={`Blocked by ${blockedWords(row)}`}>
+      <Tag className="wob-blocked-by" tone="danger" icon="woBlocked">
+        {short ? <>Blocked<span className="sr-only"> by {blockedWords(row)}</span></> : (
+          <span className="wob-blocker"><span className="wob-blocker-name">Blocked by {first.name}</span><span className="wob-blocker-key">{first.key}{others.length > 0 && ` +${others.length}`}</span></span>
+        )}
+      </Tag>
     </Tooltip>
   )
 }
@@ -62,7 +68,7 @@ function chipsOf({ row, by, group, labels }: Pick<CardProps, 'row' | 'by' | 'gro
     own.length > MOST_LABELS && <Tooltip key="more" label={own.slice(MOST_LABELS).map(one => one.name).join(', ')}><span className="wob-more-labels">+{own.length - MOST_LABELS}<span className="sr-only"> more labels</span></span></Tooltip>,
     row.children.total > 0 && <Tooltip key="children" label={`${row.children.done} of ${row.children.total} child work orders delivered`}><ProgressRing done={row.children.done} total={row.children.total} size="sm" pill /></Tooltip>,
     row.pull && <PullTag key="pull" row={row} />,
-    blockersOf(row) && <BlockedTag key="blocked" row={row} />,
+    blockersOf(row).length > 0 && <BlockedTag key="blocked" row={row} />,
   ].filter(Boolean)
 }
 

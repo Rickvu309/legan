@@ -7,7 +7,6 @@ import { useStore } from '../../../lib/store.ts'
 import { planningOf } from '../kit/fields.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { LabelMenu } from '../kit/LabelMenu.tsx'
-import { StageMark } from '../kit/marks.tsx'
 import { repositoryName } from '../kit/repository.ts'
 import type { Edits } from '../kit/useEdits.ts'
 import { usePhases } from '../phases/phases.ts'
@@ -15,14 +14,15 @@ import { linkOrder } from './changes.ts'
 import { assigneeItems, phaseItems, priorityItems, stageItems, typeItems, type MenuItem } from './menus.tsx'
 import { OrderProp } from './OrderProp.tsx'
 import { linkItems, OrderPicker } from './OrderPicker.tsx'
+import { OrderStage } from './OrderStage.tsx'
 import { canBeParent } from './relations.ts'
 import { useRepositories } from './repositories.ts'
 import { repositoryItems } from './repositoryMenu.ts'
 import { typeLabel, type OrderRow } from './row.ts'
 
-type Props = { order: WorkOrder; row: OrderRow; rows: readonly OrderRow[]; edit: Edits<'workOrders'>['edit'] }
+export type PropertiesProps = { order: WorkOrder; row: OrderRow; rows: readonly OrderRow[]; edit: Edits<'workOrders'>['edit']; show?: 'all' | 'chips' | 'rest' }
 
-export function OrderProperties({ order, row, rows, edit }: Props) {
+export function OrderProperties({ order, row, rows, edit, show = 'all' }: PropertiesProps) {
   const people = useDisplayPeople()
   const me = useStore(s => s.session.me)
   const phases = usePhases(order.project)
@@ -30,16 +30,18 @@ export function OrderProperties({ order, row, rows, edit }: Props) {
   const { assignee, phase, priority, type, labels } = planningOf(order)
   const person = people.find(one => one.id === assignee)
   const { repository } = order
+  const chips = show !== 'rest'
+  const rest = show !== 'chips'
   return (
     <PropertySection title="Properties" className="wo-props">
-      <Picked label="Assignee" icon={person ? <Avatar id={person.id} size={18} /> : 'person'} placeholder="No assignee" search items={() => assigneeItems(people, me, assignee, id => edit({ assignee: id }))}>{person?.name}</Picked>
-      <ParentRow order={order} rows={rows} />
-      <Picked label="Phase" icon="calendar" placeholder="No phase" search={phases.length > 8} width={280} items={() => phaseItems(phases, order.project, phase, id => edit({ phase: id }))}>{phases.find(one => one.id === phase)?.name}</Picked>
-      <Picked label="Stage" className="wo-stage-row" width={280} items={() => stageItems(row)}><Tag tone={row.tone} iconNode={<StageMark stage={row.stage} latestAttempt={row.state} />}>{row.words}</Tag></Picked>
-      <Picked label="Priority" icon={<PriorityIcon priority={priority} />} placeholder="No priority" items={() => priorityItems(priority, id => edit({ priority: id }))}>{priority === 'none' ? null : priorityLabel(priority)}</Picked>
-      <Picked label="Type" items={() => typeItems(type, id => edit({ type: id }))}>{typeLabel(type)}</Picked>
-      <LabelsRow value={labels} onChange={ids => edit({ labels: ids })} />
-      <Picked label="Repository" icon="folder" placeholder="Choose repository" width={320} search={repositories.length > 8} items={() => repositoryItems(repositories, repository, key => edit({ repository: key }))}>{repository && repositoryName(repository)}</Picked>
+      {chips && <Picked label="Assignee" icon={person ? <Avatar id={person.id} size={18} /> : 'person'} placeholder="No assignee" search items={() => assigneeItems(people, me, assignee, id => edit({ assignee: id }))}>{person?.name}</Picked>}
+      {rest && <ParentRow order={order} rows={rows} />}
+      {chips && <Picked label="Phase" icon="calendar" placeholder="No phase" search={phases.length > 8} width={280} items={() => phaseItems(phases, order.project, phase, id => edit({ phase: id }))}>{phases.find(one => one.id === phase)?.name}</Picked>}
+      {chips && <Picked label="Stage" className="wo-stage-row" width={280} items={() => stageItems(row)}><OrderStage row={row} mark /></Picked>}
+      {rest && <Picked label="Priority" icon={<PriorityIcon priority={priority} />} placeholder="No priority" items={() => priorityItems(priority, id => edit({ priority: id }))}>{priority === 'none' ? null : priorityLabel(priority)}</Picked>}
+      {rest && <Picked label="Type" items={() => typeItems(type, id => edit({ type: id }))}>{typeLabel(type)}</Picked>}
+      {rest && <LabelsRow value={labels} onChange={ids => edit({ labels: ids })} />}
+      {rest && <Picked label="Repository" icon="folder" placeholder="Choose repository" width={320} search={repositories.length > 8} items={() => repositoryItems(repositories, repository, key => edit({ repository: key }))}>{repository && repositoryName(repository)}</Picked>}
     </PropertySection>
   )
 }

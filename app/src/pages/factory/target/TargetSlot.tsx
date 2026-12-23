@@ -15,5 +15,7 @@ export function TargetSlot({ order, attempts }: SlotProps) {
 }
 
 function Chosen({ order }: { order: WorkOrder }) {
-  return <BuildWith target={useTarget(order)} fixed={FIXED.has(order.stage)} />
+  const target = useTarget(order)
+  const fixed = FIXED.has(order.stage)
+  return fixed && !order.target ? null : <BuildWith target={target} fixed={fixed} />
 }

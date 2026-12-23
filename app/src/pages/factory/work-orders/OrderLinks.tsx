@@ -7,6 +7,7 @@ import { OrderLink } from './OrderLink.tsx'
 import { linkItems } from './OrderPicker.tsx'
 import { canBlock } from './relations.ts'
 import type { OrderRow } from './row.ts'
+import { settled } from './rows.ts'
 
 const toggled = (ids: readonly string[], id: string): string[] => ids.includes(id) ? ids.filter(one => one !== id) : [...ids, id]
 
@@ -16,6 +17,7 @@ export function OrderLinks({ order, rows }: { order: WorkOrder; rows: readonly O
   const waits = order.blockedBy ?? []
   const blockedBy = rows.filter(row => waits.includes(row.id))
   const blocking = rows.filter(row => row.order.blockedBy?.includes(order.id))
+  if (settled(order) && !blockedBy.length && !blocking.length) return null
   const wait = (id: string) => void linkOrder(order.id, { blockedBy: toggled(waits, id) })
   const block = (id: string) => void linkOrder(id, { blockedBy: toggled(rows.find(row => row.id === id)?.order.blockedBy ?? [], order.id) })
   const group = (label: string, linked: readonly OrderRow[], remove: (id: string) => void, words: (key: string) => string) => linked.length > 0 && (
@@ -23,7 +25,7 @@ export function OrderLinks({ order, rows }: { order: WorkOrder; rows: readonly O
       <p className="wo-links-head">{label}</p>
       <ul className="wo-links">
         {linked.map(row => (
-          <OrderLink key={row.id} to={recordPath('workOrder', row.key)} name={row.name} meta={`${row.key}, ${row.words}`} icon={<StageMark stage={row.stage} latestAttempt={row.state} />}
+          <OrderLink key={row.id} to={recordPath('workOrder', row.key)} name={row.name} meta={`${row.key}, ${row.short}`} icon={<StageMark stage={row.stage} latestAttempt={row.state} />}
             remove={{ label: words(row.key), onClick: () => remove(row.id) }} />
         ))}
       </ul>

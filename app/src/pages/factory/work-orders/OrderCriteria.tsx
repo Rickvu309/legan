@@ -3,11 +3,13 @@ import { Icon } from '../../../design-system/index.ts'
 import { useStore } from '../../../lib/store.ts'
 import { Criteria } from '../kit/Criteria.tsx'
 import { VERDICTS } from '../review/words.ts'
+import { settled } from './rows.ts'
 
 export function OrderCriteria({ order, attempts, onChange }: { order: WorkOrder; attempts: readonly WorkAttempt[]; onChange: (criteria: Criterion[]) => void }) {
   const reviews = useStore(s => s.workReviews)
   const review = reviews?.filter(one => one.order === order.id).toSorted((a, b) => a.at.localeCompare(b.at)).at(-1)
   const attempt = attempts.find(one => one.id === review?.attempt)
+  if (settled(order) && !order.criteria.length) return null
   return (
     <Criteria value={order.criteria} onChange={onChange} end={({ id, text }) => {
       const verdict = VERDICTS.find(one => one.id === review?.criteria.find(said => said.id === id)?.verdict)

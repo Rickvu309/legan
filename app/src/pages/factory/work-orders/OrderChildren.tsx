@@ -1,5 +1,5 @@
 import type { WorkOrder } from '../../../../../shared/index.ts'
-import { Avatar, Button, ProgressRing, Tag, Tooltip, usePopover } from '../../../design-system/index.ts'
+import { Avatar, Button, ProgressRing, Tooltip, usePopover } from '../../../design-system/index.ts'
 import { useDisplayPeople } from '../../../lib/presentation.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { StageMark } from '../kit/marks.tsx'
@@ -8,13 +8,16 @@ import { linkOrder } from './changes.ts'
 import { openNewWorkOrder } from './NewWorkOrder.tsx'
 import { OrderLink } from './OrderLink.tsx'
 import { linkItems, OrderPicker } from './OrderPicker.tsx'
+import { OrderStage } from './OrderStage.tsx'
 import { canBeParent } from './relations.ts'
 import type { OrderRow } from './row.ts'
+import { settled } from './rows.ts'
 
 export function OrderChildren({ order, rows }: { order: WorkOrder; rows: readonly OrderRow[] }) {
   const menu = usePopover<HTMLButtonElement>()
   const people = useDisplayPeople()
   const children = rows.filter(row => row.order.parent === order.id)
+  if (settled(order) && !children.length) return null
   const done = children.filter(row => row.stage === 'delivered').length
   const orders = rows.map(row => row.order)
   const value = children.map(row => row.id)
@@ -38,7 +41,7 @@ export function OrderChildren({ order, rows }: { order: WorkOrder; rows: readonl
             const name = people.find(one => one.id === row.assignee)?.name
             return (
               <OrderLink key={row.id} to={recordPath('workOrder', row.key)} name={row.name} meta={row.key} icon={<StageMark stage={row.stage} latestAttempt={row.state} />}
-                end={<><Tag tone={row.tone}>{row.short}</Tag>{row.assignee && name && <Tooltip label={name}><span className="wo-link-who"><Avatar id={row.assignee} size={18} /><span className="sr-only">{name}</span></span></Tooltip>}</>} />
+                end={<><OrderStage row={row} />{row.assignee && name && <Tooltip label={name}><span className="wo-link-who"><Avatar id={row.assignee} size={18} /><span className="sr-only">{name}</span></span></Tooltip>}</>} />
             )
           })}
         </ul>

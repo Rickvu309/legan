@@ -5,8 +5,8 @@
 .wo-title.iss-title { overflow-wrap: anywhere; }
 .wo-record:not([data-inline]) .wo-title { margin-top: var(--space-3); }
 .wo-main .fac-body { margin-top: var(--space-4); }
-.wo-main > .fac-body + section { margin-top: var(--space-2); }
-.wo-main > section:not(.fac-body + section), .wo-main > .wo-attempts { margin-top: var(--space-9); }
+.wo-main > .wo-text + section { margin-top: var(--space-2); }
+.wo-main > section:not(.wo-text + section), .wo-main > .wo-attempts { margin-top: var(--space-9); }
 .wo-main .wo-attempts > section { margin-top: 0; }
 .wo-attempts { outline: none; scroll-margin-top: var(--space-3); }
 .wo-attempts .fac-at-latest { margin-top: var(--space-2); }
@@ -25,20 +25,22 @@
 .wo-record[data-inline] .wo-next { position: static; margin: var(--space-4) 0 0; padding: 0; border: 0; }
 .wo-next-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
 .wo-see.btn { padding-inline: var(--space-1-5); }
+.wo-next-acts > .wo-see:first-child { margin-inline-start: calc(-1 * var(--space-1-5)); }
+.wo-quiet { color: var(--muted); }
 .wo-note { margin-top: var(--space-2); font: var(--type-caption); color: var(--muted); text-wrap: pretty; }
 .wo-pick-first.btn { height: auto; min-height: var(--control-sm); margin-inline-start: calc(-1 * var(--space-2)); text-align: start; white-space: normal; text-decoration: underline; text-underline-offset: 2px; }
 
 .wo-card.proplist { gap: 0; padding: 0 calc(var(--space-4) - 1px); border: 1px solid var(--separator); border-radius: var(--r-card); }
 .wo-card > .proplist-section { padding-block: var(--space-3); }
 .wo-card > .proplist-section + .proplist-section { border-top: 1px solid var(--separator); }
-.wo-card .proplist-head { justify-content: space-between; padding: 0; }
-.wo-card .proplist-title { color: var(--heading); }
-.wo-card .wo-props > .proplist-head { display: none; }
+.wo-rows .proplist-head { justify-content: space-between; padding: 0; }
+.wo-rows .proplist-title { color: var(--heading); }
+.wo-rows .wo-props > .proplist-head { display: none; }
 .wo-link-words { display: grid; flex: 1; gap: 1px; min-width: 0; line-height: 18px; }
-.wo-card .proplist-rows { gap: 0; padding: 0; }
+.wo-rows .proplist-rows { gap: 0; padding: 0; }
 .wo-prop { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: var(--space-1); min-width: 0; }
 .wo-prop-label { font-size: var(--text-sm); color: var(--muted); }
-.wo-card .wo-prop .proplist-row { width: 100%; height: auto; min-height: 32px; padding-inline: var(--space-1-5); border-radius: var(--r-item); }
+.wo-rows .wo-prop .proplist-row { width: 100%; height: auto; min-height: 32px; padding-inline: var(--space-1-5); border-radius: var(--r-item); }
 .wo-prop .proplist-value { flex: 0 1 auto; }
 .wo-prop .proplist-chevron { margin-inline-start: auto; }
 .wo-parent { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
@@ -78,12 +80,15 @@
 
 .wo-inline.proplist { flex-flow: row wrap; align-items: center; gap: var(--space-1-5); margin-top: var(--space-4); }
 .wo-inline :is(.proplist-section, .proplist-rows, .wo-prop) { display: contents; }
-.wo-inline .wo-parent { display: flex; min-width: 0; max-width: 100%; }
-.wo-inline div.proplist-row:has(.placeholder) { display: none; }
 .wo-inline :is(.proplist-head, .wo-prop-label) { display: none; }
 .wo-inline .proplist-row { height: auto; min-height: var(--control-md); padding-inline: var(--space-2); box-shadow: inset 0 0 0 1px var(--rule); }
 .wo-inline .wo-stage-row { order: -1; padding: 0; box-shadow: none; }
 .wo-inline .wo-stage-row .tag { height: var(--control-md); }
+.wo-needs.btn { margin-top: var(--space-2); }
+.wo-inline-rows.proplist { gap: var(--space-3); max-width: 480px; padding-top: var(--space-3); }
+.wo-inline-rows .wo-prop { grid-template-columns: 96px minmax(0, 1fr); }
+.wo-record[data-closed] .fac-crit.is-new { display: none; }
+.wo-group:not(:has(> .proplist-head, > .proplist-rows > *)) { display: none; }
 .wo-inline-more.proplist { gap: var(--space-5); margin-top: var(--space-9); }
 .wo-inline-more .proplist-head { justify-content: space-between; padding: 0; }
 .wo-inline-more .proplist-title { font: var(--type-section); color: var(--heading); }

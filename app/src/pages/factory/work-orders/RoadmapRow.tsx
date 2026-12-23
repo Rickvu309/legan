@@ -3,7 +3,7 @@ import { Button, ContextMenu, Icon, IconButton, Tag } from '../../../design-syst
 import { StageMark } from '../kit/marks.tsx'
 import { spanText } from '../phases/phases.ts'
 import type { OrderGroup } from './arrange.ts'
-import { BlockedTag, blockersOf } from './BoardOrderCard.tsx'
+import { BlockedTag, blockedWords, blockersOf } from './BoardOrderCard.tsx'
 import type { MenuItem } from './menus.tsx'
 import type { OrderRow } from './row.ts'
 
@@ -33,7 +33,7 @@ type RowProps = {
   onFind: (group: OrderGroup) => void
 }
 
-const about = (row: OrderRow, late: boolean): string => [row.words, late && 'Late', blockersOf(row) && `Blocked by ${blockersOf(row)}`].filter(Boolean).join('. ')
+const about = (row: OrderRow, late: boolean): string => [row.words, late && 'Late', blockersOf(row).length > 0 && `Blocked by ${blockedWords(row)}`].filter(Boolean).join('. ')
 
 export const RoadmapRow = memo(function RoadmapRow({ row, group, top, at, of, span, side, split, late, open, held, menu, onOpen, onFind }: RowProps) {
   const name = row.name || 'Untitled'
