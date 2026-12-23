@@ -19,6 +19,8 @@ const withoutFontPreload = {
   transformIndexHtml: { order: 'pre', handler: html => html.replace(/<link rel="preload" as="font"[^>]*>\n?/g, '') },
 }
 
+const lazyParts = /[\\/]design-system[\\/].*[\\/](?:Tag|Tree|Sheet|SidePane|FilterPanel|Toolbar|ButtonGroup|PageOutline|PagerLinks|Cards|useEdgeResize|useBoxWidth|DataTable[\\/](?:RecordTable|record))(?:[\\/][\w-]+)*\.tsx?$/
+
 const appDir = fileURLToPath(new URL('.', import.meta.url))
 
 const product = {
@@ -29,6 +31,7 @@ const product = {
   build: {
     outDir: 'dist/product', assetsDir: '',
     rolldownOptions: {
+      treeshake: { moduleSideEffects: [{ test: lazyParts, sideEffects: false }] },
       input: { index: fileURLToPath(new URL('index.html', import.meta.url)), login: fileURLToPath(new URL('login.html', import.meta.url)) },
       output: { codeSplitting: { groups: [{ name: 'react', test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ }, { name: 'remote', test: /[\\/]src[\\/]lib[\\/]remote[\\/](?!auth|kept)/, includeDependenciesRecursively: false }] } },
     },

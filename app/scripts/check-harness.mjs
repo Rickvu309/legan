@@ -490,7 +490,7 @@ rule('css/edge-fade-owner', 'error', 'A fade of the surface color over content i
 })
 
 rule('icons/valid-icon-references', 'error', 'An icon name nothing defines renders an empty box. Design-system parts use only the shared icons in icons.js; pages and shell may also use the icons they register.', report => {
-  const iconsText = read(join(DS, 'icons', 'icons.ts'))
+  const iconsText = dsCode.filter(f => f === join(DS, 'icons', 'icons.ts') || f.endsWith('-icons.ts')).map(read).join('\n')
   const shared = new Set([...iconsText.matchAll(/^\s*["']?([A-Za-z_][\w]*)["']?\s*:\s*['"`]<svg/gm)].map(m => m[1]))
   const registered = files => {
     const names = new Set(shared)
