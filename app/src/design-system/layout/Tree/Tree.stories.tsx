@@ -391,6 +391,87 @@ export const ManyItems: Story = {
   },
 }
 
+const THOUSANDS: TreeSection[] = [
+  { id: 'overview', label: 'Overview', addLabel: 'New page', items: Array.from({ length: 3 }, (_, i) => doc('O-' + i, 'Page ' + i)) },
+  { id: 'features', label: 'Features', addLabel: 'New feature', items: Array.from({ length: 300 }, (_, i) => doc('F-' + i, 'Feature ' + i, { children: Array.from({ length: 9 }, (_, j) => doc(`F-${i}-${j}`, `Part ${i}.${j}`)) })) },
+]
+const drawnIn = (tree: HTMLElement) => within(tree).getAllByRole('treeitem')
+const inSight = (row: Element) => { const r = row.getBoundingClientRect(), s = row.closest('.side')!.getBoundingClientRect(); return r.top >= s.top && r.bottom <= s.bottom }
+const places = (row: Element) => ['aria-level', 'aria-posinset', 'aria-setsize'].map(name => Number(row.getAttribute(name)))
+const gapsInSight = (tree: HTMLElement) => [...tree.querySelectorAll('.tree-gap')].filter(gap => { const r = gap.getBoundingClientRect(), s = gap.closest('.side')!.getBoundingClientRect(); return r.bottom > s.top + 1 && r.top < s.bottom - 1 })
+
+export const Thousands: Story = {
+  args: { id: 'story-tree-thousands', selected: 'F-150-4', onMove: fn(), onRename: fn(), sections: THOUSANDS },
+  loaders: [() => start('story-tree-thousands')],
+  parameters: { docs: { description: { story: 'Past a hundred rows only the rows near the view are in the page. The rest keep their room, so the scrollbar is right. Every key reaches every row, and each row says its real level and place. The browser’s own find does not reach rows out of view, so give a long tree a filter.' } } },
+  play: async ({ canvasElement, args }) => {
+    const tree = within(canvasElement).getByRole('tree')
+    const side = tree.closest('.side')!
+    const here = () => document.activeElement!
+    await expect(drawnIn(tree).length).toBeLessThan(200)
+    const open = rowNamed(tree, 'Part 150.4')
+    await expect(inSight(open)).toBe(true)
+    await expect(places(open)).toEqual([3, 5, 9])
+    open.focus()
+    await userEvent.keyboard('{End}')
+    await expect(here()).toHaveAttribute('data-row', 'F-299-8')
+    await expect(inSight(here())).toBe(true)
+    await expect(places(here())).toEqual([3, 9, 9])
+    await userEvent.keyboard('{ArrowLeft}')
+    await expect(here()).toHaveAttribute('data-row', 'F-299')
+    await expect(places(here())).toEqual([2, 300, 300])
+    await userEvent.keyboard('{Home}{ArrowDown}')
+    await expect(here()).toHaveAttribute('data-row', 'O-0')
+    await userEvent.keyboard('feature 200')
+    await expect(here()).toHaveAttribute('data-row', 'F-200')
+    await expect(inSight(here())).toBe(true)
+    side.scrollTop = 0
+    await waitFor(() => expect(gapsInSight(tree)).toHaveLength(0))
+    await expect(here(), 'the row keeps the focus out of view').toHaveAttribute('data-row', 'F-200')
+    await userEvent.keyboard('{ArrowLeft}')
+    await expect(here()).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.keyboard('{ArrowDown}')
+    await expect(here()).toHaveAttribute('data-row', 'F-201')
+    await expect(inSight(here())).toBe(true)
+    await userEvent.keyboard('{Alt>}{ArrowUp}{/Alt}')
+    await expect(args.onMove).toHaveBeenLastCalledWith({ id: 'F-201', section: 'features', parent: null, before: 'F-200' })
+    await waitFor(() => expect(here()).toHaveAttribute('aria-posinset', '201'))
+    await expect(here()).toHaveAttribute('data-row', 'F-201')
+    await userEvent.keyboard('{F2}Renamed far down{Enter}')
+    await expect(args.onRename).toHaveBeenLastCalledWith('F-201', 'Renamed far down')
+    await waitFor(() => expect(rowNamed(tree, 'Renamed far down')).toHaveFocus())
+    for (const at of [.1, .9, .3]) {
+      side.scrollTop = side.scrollHeight * at
+      await waitFor(() => expect(gapsInSight(tree), `at ${at}`).toHaveLength(0))
+    }
+  },
+}
+
+export const DragInThousands: Story = {
+  args: { id: 'story-tree-drag-thousands', selected: 'F-150', onMove: fn(), sections: THOUSANDS },
+  loaders: [() => start('story-tree-drag-thousands')],
+  play: async ({ canvasElement, args }) => {
+    const tree = within(canvasElement).getByRole('tree')
+    await dragTo(rowNamed(tree, 'Feature 150'), rowNamed(tree, 'Part 149.7'), .1)
+    await expect(args.onMove).toHaveBeenLastCalledWith({ id: 'F-150', section: 'features', parent: 'F-149', before: 'F-149-7' })
+    await waitFor(() => expect(rowNamed(tree, 'Feature 150')).toHaveAttribute('aria-level', '3'))
+    const side = tree.closest('.side')!, top = side.scrollTop
+    const from = rowNamed(tree, 'Feature 148'), a = from.getBoundingClientRect(), b = side.getBoundingClientRect()
+    const point = { pointerId: 1, isPrimary: true, button: 0, pointerType: 'mouse', clientX: a.left + 60 }
+    fireEvent.pointerDown(within(from).getByText('Feature 148'), { ...point, clientY: a.top + 14 })
+    fireEvent.pointerMove(from, { ...point, clientY: a.top + 30 })
+    fireEvent.pointerMove(from, { ...point, clientY: b.bottom - 4 })
+    await waitFor(() => expect(side.scrollTop, 'the edge scrolls').toBeGreaterThan(top + 2500), { timeout: 10_000 })
+    await expect(ghost()).toBeInTheDocument()
+    await expect(gapsInSight(tree)).toHaveLength(0)
+    fireEvent.pointerMove(from, { ...point, clientY: (b.top + b.bottom) / 2 })
+    await frame()
+    fireEvent.pointerUp(from, { ...point, clientY: (b.top + b.bottom) / 2 })
+    await waitFor(() => expect(args.onMove).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(inSight(rowNamed(tree, 'Feature 148'))).toBe(true))
+  },
+}
+
 export const Empty: Story = {
   args: { id: 'story-tree-empty', selected: null, sections: [{ id: 'overview', label: 'Product overview', addLabel: 'New overview page', items: [], empty: 'No pages' }, { id: 'features', label: 'Features', addLabel: 'New feature', items: [], empty: 'No features' }] },
   loaders: [() => start('story-tree-empty')],

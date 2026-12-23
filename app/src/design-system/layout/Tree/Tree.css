@@ -2,6 +2,7 @@
 .tree.has-lead { --tree-lead: 20px; }
 .tree-row, .tree-empty { --tree-inset: min(calc(var(--depth, 0) * 16px), 45%); }
 .tree-row { position: relative; display: flex; align-items: center; width: 100%; height: var(--control-md); margin-bottom: 1px; padding-left: var(--tree-inset); color: var(--muted); font-size: var(--text-sm); white-space: nowrap; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; scroll-margin-block: calc(var(--scroll-fade-inset, 0px) + var(--space-3)) var(--space-3); content-visibility: auto; contain-intrinsic-height: var(--control-md); }
+.tree-gap { overflow-anchor: none; }
 .tree-row::before { content: ""; position: absolute; inset: 0 0 0 var(--tree-inset); border-radius: var(--r-item); pointer-events: none; transition: background var(--speed-highlight-out) var(--ease-quad-out); }
 .tree-link { position: relative; display: flex; flex: 1; align-items: center; gap: var(--space-1-5); min-width: 0; height: 100%; padding: 0 9px 0 var(--space-2); transition: color var(--speed-highlight-out) var(--ease-quad-out); }
 .tree-icon { display: none; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; }
