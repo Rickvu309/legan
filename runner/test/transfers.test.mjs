@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -83,10 +84,10 @@ test('the agent can write its report at any moment while the runner copies it, a
   writeFileSync(join(dir, 'report.md'), '# Corrected')
   const writer = spawn(process.execPath, ['-e', WRITER], { cwd: dir, stdio: ['ignore', 'pipe', 'inherit'] })
   let said = ''
-  let closed = false
   writer.stdout.on('data', chunk => { said += chunk })
-  writer.on('close', () => { closed = true })
-  while (!closed) await copyDraft(dir, true)
+  const closed = once(writer, 'close')
+  while (writer.exitCode === null) await copyDraft(dir, true)
+  await closed
   assert.deepEqual(JSON.parse(said), { failed: {}, wrote: true })
   const copy = await copyDraft(dir, true)
   assert.deepEqual([copy.path, readFileSync(copy.full, 'utf8'), copy.sha], ['report.md', '# Corrected', sha256('# Corrected')])
