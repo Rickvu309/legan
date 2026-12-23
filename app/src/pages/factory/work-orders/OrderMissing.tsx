@@ -1,7 +1,9 @@
 import { useRef } from 'react'
 import type { WorkOrder } from '../../../../../shared/index.ts'
 import { Button, Menu, usePopover } from '../../../design-system/index.ts'
+import { recordPath } from '../kit/kinds.ts'
 import type { Edits } from '../kit/useEdits.ts'
+import { useFixSource } from '../tests/useFixSource.ts'
 import { MISSING, type MissingPart } from './missing.ts'
 import { BlueprintPicker } from './OrderPicker.tsx'
 import { useRepositories } from './repositories.ts'
@@ -31,6 +33,11 @@ export function OrderMissing({ order, parts, edit }: { order: WorkOrder; parts: 
 function Pick({ part, order, edit }: { part: 'blueprint' | 'repository'; order: WorkOrder; edit: Edit }) {
   const menu = usePopover<HTMLButtonElement>()
   const repositories = useRepositories(order.repository)
+  const source = useFixSource(order)
+  if (part === 'blueprint' && source && !source.blueprints.length) {
+    const { key } = source.requirement
+    return <Button kind="ghost" size="sm" className="wo-missing-part" to={recordPath('requirement', key)}>Approve a blueprint for {key}</Button>
+  }
   return (
     <>
       <Button ref={menu.ref} kind="ghost" size="sm" className="wo-missing-part" aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle}>{MISSING[part]}</Button>

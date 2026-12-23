@@ -228,8 +228,7 @@ export const AFixWithNoApprovedBlueprint: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'Save and create a fix' }))
     await userEvent.click(await screen.findByRole('button', { name: 'View' }))
     const next = within(await canvas.findByRole('region', { name: 'Next step' }))
-    await expect(next.getByText(/REQ-1 has no approved blueprint yet/)).toBeVisible()
-    await expect(next.getByRole('link', { name: 'Open REQ-1' })).toBeVisible()
+    await expect(next.getByRole('link', { name: 'Approve a blueprint for REQ-1' })).toHaveAttribute('href', expect.stringContaining('/requirement/REQ-1'))
   },
 }
 
