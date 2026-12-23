@@ -238,7 +238,8 @@ h2.ap-current { margin: 0 auto 0 0; padding: 0 var(--space-1-5); line-height: 28
 .as-s-recent.clear { color: var(--muted); }
 
 @container search (max-width: 684px) {
-  .as-s-row,   .as-s-kind { display: none; }
+  .as-s-row { padding-right: var(--space-3); }
+  .as-s-kind { display: none; }
   .as-s-team { width: auto; max-width: 96px; margin-right: var(--space-2); }
   .as-s-team .ico { display: none; }
 }
