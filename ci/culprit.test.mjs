@@ -1,0 +1,209 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { MAX_COMMITS, SEARCH_MARK, between, blame, find, lanesOf, prOf, report, settle, spread } from './culprit.mjs'
+
+const recorded = JSON.parse(readFileSync(join(import.meta.dirname, 'not-yours', 'runs.json'), 'utf8'))
+const sha = n => String(n).repeat(40).slice(0, 40)
+
+function fakeGh(routes) {
+  const calls = []
+  const api = (...args) => {
+    const route = args.find(a => a.startsWith('repos/'))
+    const at = args.indexOf('-X')
+    const method = at >= 0 ? args[at + 1] : 'GET'
+    const fields = Object.fromEntries(args.flatMap((a, i) => ['-f', '-F'].includes(a) ? [args[i + 1].split(/=(.*)/s).slice(0, 2)] : []))
+    calls.push({ method, route, fields })
+    const key = Object.keys(routes).find(k => `${method} ${route}`.startsWith(k) || (!k.includes(' ') && route.includes(k) && method === 'GET'))
+    if (!key) throw new Error(`no route for ${method} ${route}`)
+    const value = typeof routes[key] === 'function' ? routes[key]({ method, route, fields, calls }) : routes[key]
+    return typeof value === 'string' ? value : JSON.stringify(value ?? {})
+  }
+  return { api, calls, made: method => calls.filter(c => c.method === method) }
+}
+
+const RUNS = 'workflows/ci.yml/runs'
+const run = (id, conclusion, attempt = 1, extra = {}) => ({ id, conclusion, run_attempt: attempt, head_sha: sha(id), html_url: `https://gh.test/runs/${id}`, created_at: `2026-12-23T0${id}:00:00Z`, updated_at: `2026-12-23T0${id}:30:00Z`, head_branch: 'main', ...extra })
+const quiet = () => {}
+
+test('a main run that fails on its first attempt has only its failed jobs rerun, and only by its own event', () => {
+  const gh = fakeGh({ [RUNS]: { workflow_runs: [run(9, 'cancelled'), run(8, 'failure')] }, 'POST repos/{owner}/{repo}/actions/runs/8/rerun-failed-jobs': '' })
+  assert.equal(settle(gh.api, { trigger: 8, out: quiet }).state, 'rerun')
+  assert.deepEqual(gh.made('POST').map(c => c.route), ['repos/{owner}/{repo}/actions/runs/8/rerun-failed-jobs'])
+  assert.match(gh.calls[0].route, /branch=main&event=push&status=completed&per_page=100/)
+  const older = fakeGh({ [RUNS]: { workflow_runs: [run(8, 'failure')] } })
+  assert.equal(settle(older.api, { trigger: 7, out: quiet }).state, 'wait')
+  assert.equal(older.made('POST').length, 0)
+  const again = fakeGh({ [RUNS]: { workflow_runs: [run(8, 'failure', 2)] } })
+  assert.equal(settle(again.api, { trigger: 8, out: quiet }).state, 'red')
+  assert.equal(again.made('POST').length, 0)
+})
+
+test('a main run that passes on its rerun is green and its first attempt\'s failures become shaky entries', () => {
+  const log = recorded.serverOnMain.pr[0].log
+  const gh = fakeGh({
+    [RUNS]: { workflow_runs: [run(8, 'success', 2)] },
+    'runs/8/attempts/1/jobs': { jobs: [{ id: 81, name: 'server', conclusion: 'failure' }, { id: 82, name: 'windows', conclusion: 'cancelled' }, { id: 83, name: 'ci', conclusion: 'failure' }] },
+    'jobs/81/logs': log,
+  })
+  const result = settle(gh.api, { trigger: 8, out: quiet })
+  assert.equal(result.state, 'green')
+  assert.equal(result.flake.url, 'https://gh.test/runs/8')
+  assert.deepEqual(result.flake.records.map(r => [r.lane, r.name, r.own]), [
+    ['server', 'every server table has one owning module, its prefix, and no other module names it', false],
+    ['windows', 'job windows', false],
+  ])
+  assert.match(result.flake.records[0].error, /then passed when its failed jobs ran once more/)
+  assert.equal(settle(fakeGh({ [RUNS]: { workflow_runs: [run(8, 'success', 1)] } }).api, { trigger: 8, out: quiet }).flake, null)
+  assert.equal(settle(fakeGh({ [RUNS]: { workflow_runs: [run(8, 'success', 2)] } }).api, { trigger: 6, out: quiet }).flake, null)
+})
+
+const issues = list => list.map(i => JSON.stringify(i)).join('\n')
+
+test('the red issue waits for the rerun, then opens once, and a green run closes it', () => {
+  const first = fakeGh({ [RUNS]: { workflow_runs: [run(8, 'failure')] }, 'repos/{owner}/{repo}/issues?': '' })
+  assert.deepEqual(report(first.api, { out: quiet }), { issue: null, search: false })
+  assert.equal(first.made('POST').length, 0)
+  const opened = fakeGh({
+    [RUNS]: { workflow_runs: [run(8, 'failure', 2)] },
+    'repos/{owner}/{repo}/issues?': issues([{ number: 3, title: 'Shaky tests and stories' }]),
+    'runs/8/jobs': { jobs: [{ name: 'static', conclusion: 'failure' }, { name: 'ci', conclusion: 'failure' }, { name: 'ui', conclusion: 'success' }] },
+    'POST repos/{owner}/{repo}/issues': { number: 12 },
+  })
+  assert.deepEqual(report(opened.api, { out: quiet }), { issue: 12, search: true, run: 8 })
+  const body = opened.made('POST')[0].fields.body
+  assert.equal(opened.made('POST')[0].fields.title, 'main is red')
+  assert.match(body, /failed again when its failed jobs ran once more \(attempt 2\)/)
+  assert.match(body, /\n- static\n/)
+  assert.doesNotMatch(body, /- ci\n/)
+  const searched = fakeGh({
+    [RUNS]: { workflow_runs: [run(9, 'failure', 2)] },
+    'repos/{owner}/{repo}/issues?': issues([{ number: 12, title: 'main is red' }]),
+    'repos/{owner}/{repo}/issues/12/comments': `${SEARCH_MARK} 8\nCulprit: aaaaaaa`,
+    'repos/{owner}/{repo}/issues/12': 'body of run https://gh.test/runs/8',
+    'runs/9/jobs': { jobs: [{ name: 'static', conclusion: 'failure' }] },
+    'POST repos/{owner}/{repo}/issues/12/comments': {},
+  })
+  assert.deepEqual(report(searched.api, { out: quiet }), { issue: 12, search: false, run: 9 })
+  assert.equal(searched.made('POST').length, 1)
+  const green = fakeGh({
+    [RUNS]: { workflow_runs: [run(10, 'success', 2)] },
+    'repos/{owner}/{repo}/issues?': issues([{ number: 12, title: 'main is red' }]),
+    'POST repos/{owner}/{repo}/issues/12/comments': {},
+    'PATCH repos/{owner}/{repo}/issues/12': {},
+  })
+  report(green.api, { out: quiet })
+  assert.match(green.made('POST')[0].fields.body, /^Green again at .* after its failed jobs ran once more/)
+  assert.deepEqual(green.made('PATCH')[0].fields, { state: 'closed' })
+})
+
+test('failed jobs map to remote lanes, a story shard keeps its shard, and jobs no lane runs are named', () => {
+  assert.deepEqual(lanesOf(['static', 'stories (2/3)', 'stories (2/3)', 'journeys (acceptance-channels)', 'server', 'comments', 'pr-body', 'install (macos-15)']), {
+    lanes: [
+      { task: 'static', options: {}, label: 'static' },
+      { task: 'stories', options: { shard: '2/3' }, label: 'stories 2/3' },
+      { task: 'journeys', options: {}, label: 'journeys' },
+      { task: 'server', options: {}, label: 'server' },
+    ],
+    skipped: ['comments', 'pr-body', 'install (macos-15)'],
+  })
+})
+
+test('at most 20 commits are picked, evenly, with the first and the last', () => {
+  const items = Array.from({ length: 45 }, (_, k) => k)
+  const picked = spread(items, MAX_COMMITS)
+  assert.equal(picked.length, MAX_COMMITS)
+  assert.equal(picked[0].at, 0)
+  assert.equal(picked.at(-1).at, 44)
+  assert.deepEqual(spread([1, 2], MAX_COMMITS).map(p => p.at), [0, 1])
+})
+
+test('the culprit is the first failing commit right after the last passing one', () => {
+  const commits = Array.from({ length: 6 }, (_, k) => ({ sha: sha(k + 1) }))
+  const t = (at, verdict) => ({ at, verdict })
+  assert.deepEqual(blame(commits, [t(0, 'pass'), t(1, 'pass'), t(2, 'fail'), t(3, 'fail'), t(5, 'fail')]), { culprit: sha(3), from: 2, to: 2, shaky: [] })
+  assert.deepEqual(blame(commits, [t(0, 'fail'), t(1, 'pass'), t(2, 'fail'), t(5, 'fail')]), { culprit: sha(3), from: 2, to: 2, shaky: [sha(1)] })
+  assert.deepEqual(blame(commits, [t(0, 'pass'), t(1, 'unknown'), t(2, 'fail'), t(5, 'fail')]), { culprit: null, from: 1, to: 2, shaky: [] })
+  assert.deepEqual(blame(commits, [t(0, 'fail'), t(5, 'fail')]), { culprit: sha(1), from: 0, to: 0, shaky: [] })
+  assert.deepEqual(blame(commits, [t(0, 'pass'), t(5, 'fail')]), { culprit: null, from: 1, to: 5, shaky: [] })
+  assert.equal(prOf('feat(x): thing (#1063)\n\nbody (#4)'), '1063')
+  assert.equal(prOf('wip'), null)
+})
+
+function remoteGh({ commits, fails, notStarted = [] }) {
+  let next = 500
+  const byRun = new Map()
+  return fakeGh({
+    'repos/{owner}/{repo}/compare/': { status: 'ahead', commits },
+    'POST repos/{owner}/{repo}/git/refs': ({ fields }) => {
+      if (notStarted.some(s => fields.sha === s)) throw new Error('HTTP 422 Reference already exists')
+      return { ref: fields.ref }
+    },
+    'POST repos/{owner}/{repo}/actions/workflows/remote.yml/dispatches': ({ fields }) => {
+      const id = next++
+      byRun.set(id, { sha: fields['inputs[sha]'], task: fields['inputs[task]'], options: fields['inputs[options]'], ref: fields.ref })
+      return { workflow_run_id: id, html_url: `https://gh.test/runs/${id}` }
+    },
+    'repos/{owner}/{repo}/actions/runs/': ({ route }) => {
+      const id = Number(route.split('/').at(-1))
+      const r = byRun.get(id)
+      return { id, status: 'completed', conclusion: fails.includes(r.sha) ? 'failure' : 'success', html_url: `https://gh.test/runs/${id}` }
+    },
+    'DELETE repos/{owner}/{repo}/git/refs/heads/': '',
+  })
+}
+
+test('a search runs each lane on each commit on its own scratch ref, names the break and deletes every ref', async () => {
+  const commits = [1, 2, 3].map(k => ({ sha: sha(k), commit: { message: `change ${k} (#10${k})` } }))
+  const gh = remoteGh({ commits, fails: [sha(2), sha(3)] })
+  const result = await between(gh.api, { good: sha(0), bad: sha(3), lanes: lanesOf(['static']).lanes, scope: 'x', wait: async () => {}, out: quiet })
+  assert.equal(result.culprit, sha(2))
+  const refs = gh.made('POST').filter(c => c.route.endsWith('git/refs')).map(c => c.fields.ref)
+  assert.deepEqual(refs, ['refs/heads/remote/culprit-x/1111111/static', 'refs/heads/remote/culprit-x/2222222/static', 'refs/heads/remote/culprit-x/3333333/static'])
+  assert.deepEqual(gh.made('DELETE').map(c => `refs/heads/${c.route.split('git/refs/heads/')[1]}`), refs)
+  const dispatches = gh.made('POST').filter(c => c.route.endsWith('dispatches'))
+  assert.deepEqual(dispatches.map(c => [c.fields.ref, c.fields['inputs[sha]'], c.fields['inputs[task]']]), refs.map((ref, k) => [ref.slice('refs/heads/'.length), sha(k + 1), 'static']))
+  assert.match(result.body, /^Culprit search for run x\n\nCulprit: 2222222 \(#102\), "change 2 \(#102\)"\. It fails static while 1111111 \(#101\) before it passes\./)
+  assert.match(result.body, /\| 2222222 \(#102\) \| fail \| \[failure\]\(https:\/\/gh\.test\/runs\/501\) \|/)
+})
+
+test('a ref that could not be made leaves a gap, and the refs that were made are still deleted', async () => {
+  const commits = [1, 2, 3].map(k => ({ sha: sha(k), commit: { message: `change ${k}` } }))
+  const gh = remoteGh({ commits, fails: [sha(2), sha(3)], notStarted: [sha(1)] })
+  const result = await between(gh.api, { good: sha(0), bad: sha(3), lanes: lanesOf(['static']).lanes, scope: 'y', wait: async () => {}, out: quiet })
+  assert.equal(result.culprit, null)
+  assert.deepEqual(result.found, { ...result.found, from: 0, to: 1 })
+  assert.equal(gh.made('DELETE').length, 2)
+})
+
+test('a red main run with one merge since green names it with no runs, and with more it searches all but the red head', async () => {
+  const one = [{ sha: sha(5), commit: { message: 'fix(x): y (#77)' } }]
+  const single = fakeGh({
+    'runs/5/jobs': { jobs: [{ name: 'static', conclusion: 'failure' }] },
+    'repos/{owner}/{repo}/actions/runs/5': run(5, 'failure', 2),
+    [RUNS]: { workflow_runs: [run(5, 'failure', 2), run(4, 'success')] },
+    'repos/{owner}/{repo}/compare/': { status: 'ahead', commits: one },
+    'POST repos/{owner}/{repo}/issues/12/comments': {},
+  })
+  const named = await find(single.api, { run: 5, issue: 12, out: quiet })
+  assert.equal(named.culprit, sha(5))
+  assert.match(single.made('POST')[0].fields.body, /Culprit: 5555555 \(#77\).*only commit since the last green run at 4444444/)
+  assert.equal(single.calls.filter(c => c.route.includes('dispatches')).length, 0)
+
+  const commits = [1, 2, 3].map(k => ({ sha: sha(k), commit: { message: `change ${k} (#10${k})` } }))
+  const gh = remoteGh({ commits, fails: [sha(2)] })
+  const routes = gh.api
+  const api = (...args) => {
+    const route = args.find(a => a.startsWith('repos/'))
+    if (route === 'repos/{owner}/{repo}/actions/runs/3') return JSON.stringify(run(3, 'failure', 2))
+    if (route.includes(RUNS)) return JSON.stringify({ workflow_runs: [run(3, 'failure', 2), run(2, 'cancelled'), run(1, 'success')] })
+    if (route.includes('runs/3/jobs')) return JSON.stringify({ jobs: [{ name: 'static', conclusion: 'failure' }, { name: 'comments', conclusion: 'failure' }] })
+    return routes(...args)
+  }
+  const result = await find(api, { run: 3, out: quiet, wait: async () => {} })
+  assert.equal(result.culprit, sha(2))
+  assert.equal(gh.made('POST').filter(c => c.route.endsWith('dispatches')).length, 2)
+  assert.match(result.body, /Not run on single commits: comments\./)
+  assert.match(result.body, /\| 3333333 \(#103\) \| fail \| the red run on main \|/)
+})

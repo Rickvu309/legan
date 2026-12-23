@@ -23,7 +23,7 @@ export const MAX_MAIN_WAITS = 2
 const MAIN_WAIT_MS = 60 * 60 * 1000
 const MAIN_POLL_MS = 60000
 const RERUN_GRACE_MS = 10 * 60 * 1000
-const MAIN_RUNS = 'repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=10'
+const MAIN_RUNS = 'repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=100'
 
 class Stop extends Error {
   constructor(code, line) {

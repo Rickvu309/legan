@@ -13,65 +13,108 @@ on:
 
 permissions:
   contents: read
-  issues: write
-  actions: read
 
 jobs:
-  report:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'push'
+  settle:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    concurrency:
-      group: red-main-${{ inputs.branch || 'main' }}
-      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: write
+    outputs:
+      state: ${{ steps.settle.outputs.state }}
     steps:
-      - shell: bash
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          sparse-checkout: |
+            ci
+            .node-version
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+      - id: settle
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           BRANCH: ${{ inputs.branch || 'main' }}
-        run: |
-          query=(-X GET -f branch="$BRANCH" -f status=completed -F per_page=30)
-          if [ "$BRANCH" = main ]; then query+=(-f event=push); fi
-          run=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs" "${query[@]}" \
-            --jq '[.workflow_runs[] | select(.conclusion == "success" or .conclusion == "failure" or .conclusion == "timed_out")] | first // empty')
-          if [ -z "$run" ]; then echo "No finished ci run on $BRANCH." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
-          id=$(echo "$run" | jq -r .id)
-          conclusion=$(echo "$run" | jq -r .conclusion)
-          sha=$(echo "$run" | jq -r .head_sha)
-          url=$(echo "$run" | jq -r .html_url)
-          minutes=$(echo "$run" | jq -r '((.updated_at | fromdate) - (.run_started_at | fromdate)) / 60 | floor')
-          echo "Newest ci run on $BRANCH: $id at ${sha:0:7}, $conclusion in $minutes min" | tee -a "$GITHUB_STEP_SUMMARY"
+          TRIGGER: ${{ github.event.workflow_run.id }}
+        run: node ci/culprit.mjs settle "$BRANCH" ${TRIGGER:+--trigger "$TRIGGER"} | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: hashFiles('shaky-run.json') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: shaky
+          path: shaky-run.json
+          retention-days: 30
 
-          title="$BRANCH is red"
-          open=$(gh api "repos/$GH_REPO/issues?state=open&per_page=100" --paginate \
-            | jq -rs --arg title "$title" 'add | map(select(.pull_request == null and .title == $title)) | first | .number // empty')
+  report:
+    needs: settle
+    if: needs.settle.outputs.state == 'green' || needs.settle.outputs.state == 'red'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+    concurrency:
+      group: red-main-report-${{ inputs.branch || 'main' }}
+      cancel-in-progress: false
+    outputs:
+      issue: ${{ steps.report.outputs.issue }}
+      search: ${{ steps.report.outputs.search }}
+      run: ${{ steps.report.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          sparse-checkout: |
+            ci
+            .node-version
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+      - id: report
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ inputs.branch || 'main' }}
+        run: node ci/culprit.mjs report "$BRANCH" | tee -a "$GITHUB_STEP_SUMMARY"
 
-          if [ "$conclusion" = success ]; then
-            if [ -n "$open" ]; then gh issue close "$open" --comment "Green again at $sha: $url"; fi
-            exit 0
-          fi
-          failed=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100" \
-            --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | "- \(.name)"')
-          body="ci failed on \`$BRANCH\` at $sha.
-
-          Failed jobs:
-          $failed
-
-          Run: $url
-          Read the log: \`gh run view $id --log-failed\`
-          Fix or revert the commit that broke it. The next green run on $BRANCH closes this issue."
-          if [ -z "$open" ]; then
-            gh issue create --title "$title" --body "$body"
-            exit 0
-          fi
-          reported=$(gh api "repos/$GH_REPO/issues/$open" --jq .body; gh api "repos/$GH_REPO/issues/$open/comments?per_page=100" --paginate --jq '.[].body')
-          if ! grep -qF "$url" <<< "$reported"; then
-            gh issue comment "$open" --body "$body"
-          fi
+  culprit:
+    needs: report
+    if: needs.report.outputs.search == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      issues: write
+      actions: write
+    concurrency:
+      group: red-main-culprit-${{ inputs.branch || 'main' }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          sparse-checkout: |
+            ci
+            .node-version
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ needs.report.outputs.run }}
+          ISSUE: ${{ needs.report.outputs.issue }}
+        run: node ci/culprit.mjs find "$RUN" --issue "$ISSUE" | tee -a "$GITHUB_STEP_SUMMARY"
 
   rerun:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'push'
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

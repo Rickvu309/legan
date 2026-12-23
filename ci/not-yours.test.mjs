@@ -100,10 +100,12 @@ test('the rerun step calls rerun-failed-jobs only for marked runs, and only afte
   assert.match(lines[0], /first attempt.*nothing is rerun/)
 })
 
-test('red-main reruns from its own job, the only one that may write actions', () => {
+test('red-main writes actions only in the jobs that rerun or start runs, and reruns PRs from its own job', () => {
   const workflow = readFileSync(join(import.meta.dirname, '../.github/workflows/red-main.yml'), 'utf8')
-  const job = workflow.slice(workflow.indexOf('\n  rerun:\n'))
-  assert.match(job, /actions: write/)
-  assert.match(job, /run: node ci\/not-yours\.mjs rerun "\$\{\{ inputs\.branch \|\| 'main' \}\}"/)
-  assert.equal(workflow.match(/actions: write/g).length, 1)
+  const jobs = Object.fromEntries(workflow.slice(workflow.indexOf('\njobs:\n')).split(/\n  (?=[\w-]+:\n)/).slice(1).map(part => [part.split(':')[0], part]))
+  assert.deepEqual(Object.keys(jobs), ['settle', 'report', 'culprit', 'rerun'])
+  assert.deepEqual(Object.keys(jobs).filter(name => /actions: write/.test(jobs[name])), ['settle', 'culprit', 'rerun'])
+  assert.deepEqual(Object.keys(jobs).filter(name => /contents: write/.test(jobs[name])), ['culprit'])
+  assert.match(jobs.rerun, /run: node ci\/not-yours\.mjs rerun "\$\{\{ inputs\.branch \|\| 'main' \}\}"/)
+  assert.doesNotMatch(workflow.slice(0, workflow.indexOf('\njobs:\n')), /write/)
 })
