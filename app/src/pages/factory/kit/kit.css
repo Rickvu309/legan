@@ -1,5 +1,12 @@
 .wo-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .fac-mark { display: inline-flex; align-items: center; justify-content: center; flex: none; width: var(--space-4); height: var(--space-4); }
+.tag:not(.tone-success) > .fac-mark { color: inherit; }
+.tag:not(.tone-success) > .fac-mark :is(.ico, .wsess-item-lead, .fac-good) { color: inherit; }
+.tag:not(.tone-success) > .fac-mark svg [fill]:not([fill=none]) { fill: currentColor; }
+.tag:not(.tone-success) > .fac-mark svg [stroke]:not([stroke=none]) { stroke: currentColor; }
+.tag > .fac-mark .wsess-dot:not(.is-waiting) { background: currentColor; }
+.tag > .fac-mark .wsess-spinner { color: inherit; }
+.tag > .fac-mark .wsess-dot.is-waiting { box-shadow: inset 0 0 0 1.5px currentColor; }
 .fac-good { color: var(--review); }
 .fac-edited { color: var(--pending); }
 

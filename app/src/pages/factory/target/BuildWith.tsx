@@ -1,5 +1,7 @@
 import { useRef, type ComponentProps, type ReactElement, type ReactNode } from 'react'
+import type { WorkTarget } from '../../../../../shared/index.ts'
 import { Button, Icon, Menu, ModelLogo, PropertySection, copyWithToast, usePopover } from '../../../design-system/index.ts'
+import { useStore } from '../../../lib/store.ts'
 import { OrderProp as PropertyRow } from '../work-orders/OrderProp.tsx'
 import { STAYS, accountName, accountOptions, computerOptions, modelOptions, type AccountOption, type Blocked, type ComputerOption } from './target.ts'
 import type { Target } from './useTarget.ts'
@@ -106,6 +108,18 @@ export function BuildWith({ target, fixed = false }: { target: Target; fixed?: b
       <MenuRow label="Account" icon={account ? <ModelLogo agent={account.account.agent} /> : 'user'} value={accountPlace(target) ?? (target.choice.account ? 'Removed account' : null)} placeholder="Choose account" fixed={fixed}
         blocked={!!account?.blocked || (!!target.choice.account && !account)} many={target.facts.accounts.length >= SEARCH_FROM} items={() => accountEntries(target)} open={target.opened === 'account'} onOpen={toggle('account')} />
       <ModelRow target={target} fixed={fixed} />
+    </PropertySection>
+  )
+}
+
+export function BuiltWith({ target: { machineName, account, accountMachine, accountMachineName, machine, agent, model } }: { target: WorkTarget }) {
+  const known = useStore(s => s.agentAccounts?.find(one => one.id === account))
+  const name = known ? accountName(known) : agent === 'claude' ? 'Claude Code' : 'Codex'
+  return (
+    <PropertySection title="Built with">
+      <PropertyRow icon="computer" label="Computer">{machineName}</PropertyRow>
+      <PropertyRow icon={<ModelLogo agent={agent} />} label="Account">{accountMachine === machine ? name : `${name} on ${accountMachineName}`}</PropertyRow>
+      {model && <PropertyRow icon="asModel" label="Model">{model}</PropertyRow>}
     </PropertySection>
   )
 }

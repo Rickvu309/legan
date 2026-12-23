@@ -92,14 +92,14 @@ export function useOrderColumns(project: string, facts: OrderFacts, group: WorkO
     const phaseNames = new Map(phases.map(one => [one.id, one.name]))
     const columns: RecordTableColumn<OrderRow>[] = [
       { key: 'name', label: 'Name', sortable: true, minWidth: 160, render: row => <NameCell row={row} /> },
-      { key: 'stage', label: 'Stage', sortable: true, width: 'clamp(128px, 39cqi, 160px)', minWidth: 112, render: row => <StageCell row={row} />, menu: row => menu('Stage', 0, () => stageItems(row)) },
+      { key: 'stage', label: 'Stage', sortable: true, width: 'clamp(124px, 39cqi, 140px)', minWidth: 112, render: row => <StageCell row={row} />, menu: row => menu('Stage', 0, () => stageItems(row)) },
       {
-        key: 'priority', label: 'Priority', sortable: true, width: 92, minWidth: 72, foldBelow: 480,
+        key: 'priority', label: 'Priority', sortable: true, width: 80, minWidth: 72, foldBelow: 480,
         render: row => <span className="ot-priority"><PriorityIcon priority={row.priority} /><span className="ot-word">{priorityLabel(row.priority)}</span></span>,
         menu: row => menu('Priority', 0, () => priorityItems(row.priority, priority => editOrder(row.id, { priority }))),
       },
       {
-        key: 'assignee', label: 'Assignee', sortable: true, width: 152, minWidth: 92, foldBelow: 600,
+        key: 'assignee', label: 'Assignee', sortable: true, width: 136, minWidth: 92, foldBelow: 600,
         render: row => row.assignee && names.has(row.assignee) ? <><Avatar id={row.assignee} size={20} /><CellText>{names.get(row.assignee)}</CellText></> : <Quiet icon="person">No assignee</Quiet>,
         menu: row => menu('Assignee', people.length, () => assigneeItems(people, me, row.assignee, assignee => editOrder(row.id, { assignee }))),
       },

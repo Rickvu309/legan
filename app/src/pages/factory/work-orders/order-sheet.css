@@ -3,6 +3,7 @@
 .wo-record[data-inline] { grid-template-columns: minmax(0, 1fr); padding-inline: var(--sheet-inset); }
 .wo-main { width: 100%; max-width: 760px; min-width: 0; }
 .wo-title.iss-title { overflow-wrap: anywhere; }
+.wo-record:not([data-inline]) .wo-title { margin-top: var(--space-3); }
 .wo-main .fac-body { margin-top: var(--space-4); }
 .wo-main > .fac-body + section { margin-top: var(--space-2); }
 .wo-main > section:not(.fac-body + section), .wo-main > .wo-attempts { margin-top: var(--space-9); }
@@ -20,9 +21,10 @@
 .wo-waits a { color: var(--heading); text-decoration: underline; text-underline-offset: 2px; }
 
 .wo-side { min-width: 0; padding-bottom: var(--space-6); }
-.wo-next { position: sticky; top: var(--sheet-top-height); z-index: 1; margin-top: calc(-1 * var(--space-1)); padding-block: var(--space-1) var(--space-4); background: var(--panel); overflow-wrap: anywhere; }
-.wo-record[data-inline] .wo-next { position: static; margin-top: var(--space-4); padding-bottom: 0; }
-.wo-next-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5); }
+.wo-next { position: sticky; top: var(--sheet-top-height); z-index: 1; margin-inline: calc(1px - var(--space-4)); padding: var(--space-3) calc(var(--space-4) - 1px); border-bottom: 1px solid var(--separator); border-radius: var(--r-card) var(--r-card) 0 0; background: var(--panel); overflow-wrap: anywhere; }
+.wo-record[data-inline] .wo-next { position: static; margin: var(--space-4) 0 0; padding: 0; border: 0; }
+.wo-next-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.wo-see.btn { padding-inline: var(--space-1-5); }
 .wo-note { margin-top: var(--space-2); font: var(--type-caption); color: var(--muted); text-wrap: pretty; }
 .wo-pick-first.btn { height: auto; min-height: var(--control-sm); margin-inline-start: calc(-1 * var(--space-2)); text-align: start; white-space: normal; text-decoration: underline; text-underline-offset: 2px; }
 

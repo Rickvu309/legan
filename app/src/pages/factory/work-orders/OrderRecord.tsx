@@ -111,8 +111,7 @@ export function OrderRecord({ order: saved, open }: { order: WorkOrder; open: nu
       </div>
       {!inline && (
         <aside className="wo-side" aria-label="Work order details">
-          {next}
-          <PropertyList className="wo-card">{pull}{properties}{links}</PropertyList>
+          <PropertyList className="wo-card">{next}{pull}{properties}{links}</PropertyList>
         </aside>
       )}
     </div>

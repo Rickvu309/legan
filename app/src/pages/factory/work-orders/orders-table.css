@@ -21,7 +21,7 @@
 .ot-state { color: var(--caption); }
 .ot-pull:hover { text-decoration: underline; text-underline-offset: 2px; }
 .ot-groupdot { margin-inline: 4px var(--space-2-5); }
-.ot-phase { flex: none; margin-inline-end: var(--space-1); opacity: 0; }
+.ot-phase { flex: none; margin-inline-end: var(--space-3); opacity: 0; }
 .ot-phase:is(:focus-within, :has([aria-expanded=true])) { opacity: 1; }
 @media (hover: hover) { .group-head:hover .ot-phase { opacity: 1; } }
 @media (hover: none) { .ot-phase { opacity: 1; } }

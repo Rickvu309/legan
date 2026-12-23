@@ -48,7 +48,7 @@ export function OrderNext({ order, step, latest }: { order: WorkOrder; step: Ste
   }
   return (
     <section className="wo-next" aria-label="Next step">
-      {(step?.primary || latest) && <div className="wo-next-acts">{step?.primary}{latest && <Button kind="ghost" onClick={see}>See attempt {latest.n}</Button>}</div>}
+      {(step?.primary || latest) && <div className="wo-next-acts">{step?.primary}{latest && <Button kind="ghost" className="wo-see" onClick={see}>See attempt {latest.n}</Button>}</div>}
       {step?.note && <div className="wo-note">{step.note}</div>}
     </section>
   )
