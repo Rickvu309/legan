@@ -47,7 +47,8 @@ const cardOf = (canvasElement: HTMLElement, id: string) => waitFor(() => {
 
 async function openPane(canvasElement: HTMLElement) {
   await block(canvasElement, 'r1')
-  await userEvent.click(within(canvasElement).getByRole('button', { name: /^Comments, \d+ open$/ }))
+  const toggle = within(canvasElement).getByRole('button', { name: /^Comments, \d+ open$/ })
+  if (toggle.getAttribute('aria-pressed') !== 'true') await userEvent.click(toggle)
   return within(await within(canvasElement).findByRole('complementary', { name: 'Comments' }))
 }
 

@@ -270,7 +270,7 @@ export const DrivenByABar: Story = {
     getSelection()!.removeAllRanges()
     getSelection()!.addRange(range)
     await userEvent.click(c.getByRole('button', { name: 'Bold' }))
-    await expect(line().innerHTML).toBe('<b>Clients</b> pay late')
+    await waitFor(() => expect(line().innerHTML, 'the bar makes the selected word bold').toBe('<b>Clients</b> pay late'))
     await waitFor(() => expect(c.getByRole('button', { name: 'Bold' })).toHaveAttribute('aria-pressed', 'true'))
     await userEvent.click(c.getByRole('button', { name: 'Heading' }))
     await expect(shape()).toEqual([['h', 'Clients pay late']])
@@ -280,6 +280,6 @@ export const DrivenByABar: Story = {
     await expect(line().innerHTML).toBe('Clients pay late')
     await expect(c.getByRole('button', { name: 'Undo' })).toBeDisabled()
     await userEvent.click(c.getByRole('button', { name: 'Redo' }))
-    await expect(line().innerHTML).toBe('<b>Clients</b> pay late')
+    await expect(line().innerHTML, 'redo brings the bold word back').toBe('<b>Clients</b> pay late')
   },
 }

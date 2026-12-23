@@ -110,8 +110,13 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary, note
   const showsDetails = beside && (!pane || both)
   const details = <PropertyList className="iss-props">{properties}{more}</PropertyList>
   const head = <>
-    {!beside && ((room === 'small' && primary) || note) && <div className="doc-next">{room === 'small' && primary}{note && <p className="fac-note">{note}</p>}</div>}
-    {!beside && <PropertyList className="iss-inline">{properties}</PropertyList>}
+    {!beside && (
+      <div className="doc-facts">
+        {room === 'small' && primary}
+        <PropertyList className="iss-inline">{properties}</PropertyList>
+        {note && <p className="fac-note">{note}</p>}
+      </div>
+    )}
     <SaveProblem edits={edits} recordKey={key} />
     {record.archivedAt && (
       <Callout size="sm" title={`${key} is archived`}>
