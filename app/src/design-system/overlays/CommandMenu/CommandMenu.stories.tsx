@@ -134,6 +134,23 @@ export const NestedSubmenu: Story = {
   },
 }
 
+export const NestedQueryIsReported: Story = {
+  name: 'Opening or leaving a nested list reports the cleared query',
+  args: { onQueryChange: fn() },
+  play: async ({ canvasElement, args }) => {
+    const input = within(canvasElement).getByRole('combobox')
+    await userEvent.type(input, 'priority')
+    await expect(args.onQueryChange).toHaveBeenLastCalledWith('priority')
+    await userEvent.keyboard('{Enter}')
+    await expect(input).toHaveValue('')
+    await expect(args.onQueryChange).toHaveBeenLastCalledWith('')
+    await userEvent.type(input, 'urgent')
+    await userEvent.keyboard('{Escape}')
+    await expect(input).toHaveValue('')
+    await expect(args.onQueryChange).toHaveBeenLastCalledWith('')
+  },
+}
+
 export const EmptySearch: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
