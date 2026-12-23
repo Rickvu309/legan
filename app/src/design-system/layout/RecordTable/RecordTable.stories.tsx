@@ -136,25 +136,25 @@ const meta = {
   args: { onRowClick: fn(), onSort: fn(), onLayoutChange: fn(), onSelect: fn(), onAdd: fn() },
   argTypes: {
     label: { control: 'text', description: 'Accessible name of the table.' },
-    columns: { control: false, description: 'As in Data table, plus name, minWidth, fixed, foldBelow (hide under this table width) and menu (the cell opens a menu). Keep it in a constant or useMemo.' },
-    rows: { control: false, description: 'Rows in display order. The table never sorts them.' },
-    groups: { control: false, description: 'Sections: id, label, rows, glyph, meta, badge, open, onToggle, onAdd.' },
-    rowKey: { control: false, description: 'Field or function that gives each row a stable key. Default "id".' },
-    sort: { control: 'object', description: 'The current sort: key and dir.' },
-    onSort: { description: 'A click on a head, or a sort item in its menu.' },
-    layout: { control: 'object', description: 'What the person changed: order, hidden and widths. Save it as it is.' },
-    onLayoutChange: { description: 'Turns on resize, move and hide in the head.' },
+    columns: { table: { type: { summary: 'RecordTableColumn[]' } }, control: false, description: 'As in Data table, plus name, minWidth, fixed, foldBelow (hide under this table width) and menu (the cell opens a menu). Keep it in a constant or useMemo.' },
+    rows: { table: { type: { summary: 'Row[]' } }, control: false, description: 'Rows in display order. The table never sorts them.' },
+    groups: { table: { type: { summary: 'DataTableGroup[]' } }, control: false, description: 'Sections: id, label, rows, glyph, meta, badge, open, onToggle, onAdd.' },
+    rowKey: { table: { type: { summary: 'string | ((row, index) => string | number)' } }, control: false, description: 'Field or function that gives each row a stable key. Default "id".' },
+    sort: { table: { type: { summary: '{ key, dir } | null' } }, control: 'object', description: 'The current sort: key and dir.' },
+    onSort: { table: { type: { summary: '(sort: { key, dir }) => void' } }, description: 'A click on a head, or a sort item in its menu.' },
+    layout: { table: { type: { summary: '{ order, hidden, widths }' } }, control: 'object', description: 'What the person changed: order, hidden and widths. Save it as it is.' },
+    onLayoutChange: { table: { type: { summary: '(layout) => void' } }, description: 'Turns on resize, move and hide in the head.' },
     fill: { control: 'boolean', description: 'Fills its parent and scrolls by itself, with a sticky head, group heads and first column, and virtual rows.' },
-    selectedIds: { control: 'object', description: 'Keys of the selected rows.' },
-    onSelect: { description: 'Turns on the checkboxes. Shift picks a range.' },
-    openId: { control: 'text', description: 'The row whose record is open beside or over the table.' },
-    onRowClick: { description: 'Click or Enter on a row.' },
-    rowActions: { control: false, description: 'Menu items for a row, by its button, right click or Shift+F10.' },
+    selectedIds: { table: { type: { summary: '(string | number)[] | Set' } }, control: 'object', description: 'Keys of the selected rows.' },
+    onSelect: { table: { type: { summary: '(ids) => void' } }, description: 'Turns on the checkboxes. Shift picks a range.' },
+    openId: { table: { type: { summary: 'string | number | null' } }, control: 'text', description: 'The row whose record is open beside or over the table.' },
+    onRowClick: { table: { type: { summary: '(row, event) => void' } }, description: 'Click or Enter on a row.' },
+    rowActions: { table: { type: { summary: '(row) => MenuItem[]' } }, control: false, description: 'Menu items for a row, by its button, right click or Shift+F10.' },
     showActions: { control: 'boolean', description: 'Show the row menu button. On by default when there are row actions.' },
-    depth: { control: false, description: 'How deep a row is nested. Each level indents the name.' },
-    footer: { control: 'text', description: 'A quiet line under the rows, such as a count.' },
-    empty: { control: 'text', description: 'Shown when there are no rows.' },
-    minWidth: { control: 'number', description: 'The table scrolls sideways under this width.' },
+    depth: { table: { type: { summary: '(row) => number' } }, control: false, description: 'How deep a row is nested. Each level indents the name.' },
+    footer: { table: { type: { summary: 'ReactNode' } }, control: 'text', description: 'A quiet line under the rows, such as a count.' },
+    empty: { table: { type: { summary: 'ReactNode' } }, control: 'text', description: 'Shown when there are no rows.' },
+    minWidth: { table: { type: { summary: 'number | string' } }, control: 'number', description: 'The table scrolls sideways under this width.' },
     className: { table: { disable: true } },
     orders: { table: { disable: true } }, grouped: { table: { disable: true } }, byState: { table: { disable: true } }, more: { table: { disable: true } }, onAdd: { table: { disable: true } },
   },
@@ -235,6 +235,7 @@ export const Keyboard: Story = {
     const row = (name: RegExp) => rowNamed(canvasElement, name)
     await userEvent.keyboard('j')
     await expect(row(/WO-14/)).toHaveFocus()
+    await expect(getComputedStyle(row(/WO-14/), '::after').borderTopColor).not.toBe(getComputedStyle(row(/WO-4 /), '::after').borderTopColor)
     await userEvent.keyboard('{ArrowDown}j')
     await expect(row(/WO-6/)).toHaveFocus()
     await userEvent.keyboard('k')
@@ -283,7 +284,7 @@ export const ColumnsFromTheHead: Story = {
     await userEvent.click(screen.getByRole('menuitem', { name: 'Move left' }))
     await expect(names()).toEqual(['Name', 'Priority', 'Status', 'Assignee', 'Due', 'Criteria'])
     await waitFor(() => expect(c.getByRole('button', { name: 'Priority' })).toHaveFocus())
-    await expect(c.getByText('Priority is column 2 of 6')).toBeInTheDocument()
+    await expect(screen.getByText('Priority is column 2 of 6')).toBeInTheDocument()
     await userEvent.tab()
     const edge = c.getByRole('separator', { name: 'Resize Priority' })
     await expect(edge).toHaveFocus()
