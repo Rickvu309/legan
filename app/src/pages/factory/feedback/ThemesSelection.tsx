@@ -8,7 +8,7 @@ type Field = 'status' | 'priority' | 'assignee'
 
 const FIELDS: Record<Field, { label: string; icon: string }> = {
   status: { label: 'Status', icon: 'statusTodo' },
-  priority: { label: 'Priority', icon: 'isCPriority' },
+  priority: { label: 'Priority', icon: 'priorityHigh' },
   assignee: { label: 'Assignee', icon: 'person' },
 }
 
