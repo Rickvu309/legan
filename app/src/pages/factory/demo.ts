@@ -1,4 +1,5 @@
 import type { Block, Blueprint, Requirement, SpecRevision, SpecRevisionContent, WorkAttempt, WorkCheck, WorkOrder, WorkReview } from '../../../../shared/index.ts'
+import { feedbackData } from './demoFeedback.ts'
 import { markOf } from './kit/spec.ts'
 
 const PROJECT = 'invoices'
@@ -88,6 +89,7 @@ const firstReview: WorkReview = {
 }
 
 export const data = () => ({
+  ...feedbackData(),
   workOrders: [reminders, order(2, 'Let finance turn reminders off for one client')],
   workAttempts: [firstAttempt],
   workReviews: [firstReview],

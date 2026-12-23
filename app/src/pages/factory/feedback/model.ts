@@ -36,15 +36,15 @@ export function placeOf(item: Pick<Feedback, 'status'>, theme: Pick<FeedbackThem
   return theme.status === 'new' ? 'themed' : theme.status
 }
 
-export type Item = Feedback & { place: Place; of: FeedbackTheme | null }
+export type Item = Feedback & { name: string; place: Place; of: FeedbackTheme | null }
 
-export type ThemeRow = FeedbackTheme & { said: Feedback[]; people: number; back: number }
+export type ThemeRow = FeedbackTheme & { name: string; said: Feedback[]; people: number; back: number }
 
 export const joinItems = (feedback: readonly Feedback[], themes: readonly FeedbackTheme[]): Item[] => {
   const byId = new Map(themes.map(theme => [theme.id, theme]))
   return feedback.map(item => {
     const of = item.theme ? byId.get(item.theme) ?? null : null
-    return { ...item, of, place: placeOf(item, of) }
+    return { ...item, name: item.title, of, place: placeOf(item, of) }
   })
 }
 
@@ -59,7 +59,7 @@ export function joinThemes(themes: readonly FeedbackTheme[], feedback: readonly 
     const said = (members.get(theme.id) ?? []).toSorted(newestFirst)
     const { statusAt } = theme
     return {
-      ...theme, said, people: new Set(said.map(personOf)).size,
+      ...theme, name: theme.title, said, people: new Set(said.map(personOf)).size,
       back: theme.status === 'done' && statusAt ? said.filter(item => item.receivedAt > statusAt).length : 0,
     }
   })

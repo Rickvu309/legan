@@ -21,6 +21,8 @@ const RECORDS: Record<string, RecordRoute> = {
   blueprint: { kind: 'blueprint', Page: BlueprintPage },
   'work-order': { kind: 'workOrder', Page: WorkOrderPage },
   review: { kind: 'workOrder', Page: ReviewPage },
+  feedback: { kind: 'feedback' },
+  theme: { kind: 'theme' },
 }
 
 export function Factory(props: RouteProps) {

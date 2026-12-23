@@ -31,9 +31,19 @@ export const pickedQuote = ({ body, quote }: Said): string | null => {
 
 export const quoteOf = (said: Said): string => pickedQuote(said) ?? (wordsOf(said.body) || said.title)
 
-export function around(line: string, picked: string | null): [string, string, string] | null {
-  const at = picked ? line.indexOf(picked) : -1
-  return at < 0 ? null : [line.slice(0, at), picked!, line.slice(at + picked!.length)]
+export type MarkedLine = { before: string; marked: string; after: string }
+
+export function markedLines(body: readonly Block[], picked: string | null): MarkedLine[] {
+  const lines = linesOf(wordsOf(body)).map(line => line.replace(/\s+/g, ' '))
+  const from = picked ? lines.join(' ').indexOf(picked) : -1
+  const to = from + (picked?.length ?? 0)
+  let start = 0
+  return lines.map(line => {
+    const a = from < 0 ? line.length : Math.min(line.length, Math.max(0, from - start))
+    const b = from < 0 ? line.length : Math.min(line.length, Math.max(0, to - start))
+    start += line.length + 1
+    return { before: line.slice(0, a), marked: line.slice(a, b), after: line.slice(b) }
+  })
 }
 
 export function quotedBody(intro: readonly Block[], said: readonly (Said & { key: string })[], source: string): Block[] {

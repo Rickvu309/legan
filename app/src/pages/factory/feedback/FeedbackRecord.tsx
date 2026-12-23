@@ -1,0 +1,156 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { IssueFile } from '../../../../../shared/index.ts'
+import { ActivityItem, Avatar, Button, IconButton, Input, Kbd, PropertyList, Tooltip } from '../../../design-system/index.ts'
+import { FileRow, openFilePreview } from '../../../lib/files/FileView.tsx'
+import { ACCEPT } from '../../../lib/files/files.ts'
+import { useTime } from '../../../lib/presentation.ts'
+import { useStore } from '../../../lib/store.ts'
+import { useUploads } from '../../../lib/uploads/uploads.ts'
+import { whenText } from '../../../lib/when.ts'
+import { RecordComments, type RecordEvent } from '../kit/RecordComments.tsx'
+import { RefRow, Section, Title } from '../kit/RecordPage.tsx'
+import { SaveNote, SaveProblem } from '../kit/SaveNote.tsx'
+import { editRecord, useEdits } from '../kit/useEdits.ts'
+import { setItem, setItemStatus } from './actions.ts'
+import { PlaceTag, TypeTag } from './marks.tsx'
+import { labelItems, sourceItems, statusItems, themeItems, typeItems } from './menus.tsx'
+import { PLACE, type Item, type ThemeRow } from './model.ts'
+import { whoOf } from './Quote.tsx'
+import { ConnectedWork, FactRow, Labels, PickRow } from './SheetParts.tsx'
+import { markedLines, oneLine, pickedQuote, wordsOf } from './words.ts'
+
+type Props = { item: Item; themes: readonly ThemeRow[]; sources: readonly string[]; onTheme: (anchor: HTMLElement) => void; onDismiss: () => void }
+
+export function FeedbackRecord({ item: saved, themes, sources, onTheme, onDismiss }: Props) {
+  const edits = useEdits('feedback', saved)
+  const item = { ...saved, ...edits.value }
+  const labels = useStore(s => s.labels)
+  const { place, of } = saved
+  const themeButton = useRef<HTMLButtonElement>(null)
+  return (
+    <div className="fb-record">
+      <div className="fb-main">
+        <Title label="Feedback title" value={item.title} onChange={title => edits.edit({ title })} />
+        <SaveNote edits={edits} />
+        <SaveProblem edits={edits} recordKey={item.key} />
+        {place === 'new' && (
+          <div className="fb-next">
+            <Button ref={themeButton} kind="primary" size="sm" aria-haspopup="menu" onClick={() => onTheme(themeButton.current!)}>Add to a theme <Kbd>T</Kbd></Button>
+            <Button size="sm" onClick={onDismiss}>Dismiss <Kbd>D</Kbd></Button>
+          </div>
+        )}
+        <Words item={item} />
+        {of && (
+          <Section title="Theme">
+            <div className="fac-refs"><RefRow kind="theme" record={of} end={PLACE[of.status].words} /></div>
+          </Section>
+        )}
+        <Files item={item} />
+        <ConnectedWork from={{ kind: 'feedback', record: item }} quotes={[item]} />
+        <Activity item={item} />
+      </div>
+      <aside className="fb-side" aria-label="Feedback details">
+        <PropertyList>
+          {of && place !== 'dismissed'
+            ? <Tooltip label={`Follows ${of.key}`}><div><FactRow label="Status"><PlaceTag place={place} /></FactRow></div></Tooltip>
+            : <PickRow label="Status" items={statusItems(item.status, status => setItemStatus([item], status))}><PlaceTag place={place} /></PickRow>}
+          <PickRow label="Theme" search="Find or name a theme…" placeholder="Add to a theme" items={themeItems({ project: item.project, themes, items: () => [item] })}>{of?.title}</PickRow>
+          <PickRow label="Type" items={typeItems(item.type, type => setItem(item, { type }, `${item.key}: type changed`))}><TypeTag type={item.type} /></PickRow>
+          <FromRow key={item.id} value={item.from} onChange={from => edits.edit({ from })} />
+          <PickRow label="Source" search="Find or type a source…" placeholder="Add source" items={sourceItems(sources, item.source, source => edits.edit({ source }))}>{item.source}</PickRow>
+          <PickRow label="Labels" search="Find or name a label…" placeholder="Add labels" checkboxes items={labelItems(labels, item.labels, next => editRecord('feedback', item.id, { labels: next }))}>{item.labels.length ? <Labels ids={item.labels} /> : ''}</PickRow>
+          <FactRow label="Received">{whenText(item.receivedAt)}</FactRow>
+        </PropertyList>
+      </aside>
+    </div>
+  )
+}
+
+function FromRow({ value, onChange }: { value: string; onChange: (from: string) => void }) {
+  const [text, setText] = useState(value)
+  const save = () => {
+    const next = oneLine(text).slice(0, 320)
+    setText(next)
+    if (next !== value) onChange(next)
+  }
+  return (
+    <div className="fb-prop">
+      <span className="fb-prop-name" aria-hidden="true">From</span>
+      <Input bare className="fb-from" aria-label="From" placeholder="Name or email" title={text} value={text} onChange={event => setText(event.target.value)} onBlur={save}
+        onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur() }} />
+    </div>
+  )
+}
+
+function Words({ item }: { item: Item }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [chosen, setChosen] = useState('')
+  const picked = pickedQuote(item)
+  const words = wordsOf(item.body)
+  useEffect(() => {
+    const read = () => {
+      const selection = getSelection()
+      const inside = selection && !selection.isCollapsed && box.current?.contains(selection.anchorNode) && box.current.contains(selection.focusNode)
+      const text = inside ? oneLine(selection.toString()) : ''
+      setChosen(text && oneLine(words).includes(text) ? text : '')
+    }
+    document.addEventListener('selectionchange', read)
+    return () => document.removeEventListener('selectionchange', read)
+  }, [words])
+  const quote = (text: string | null) => {
+    setItem(item, { quote: text }, text ? 'Quote picked' : 'The whole text is the quote')
+    getSelection()?.removeAllRanges()
+  }
+  return (
+    <section className="fb-words" aria-label="What they said">
+      <div className="fb-who">
+        <Avatar person={whoOf(item.from)} size={22} />
+        <span className="fb-who-name">{item.from || 'No name'}</span>
+        <span className="fb-who-meta">{[item.source, whenText(item.receivedAt, { day: true })].filter(Boolean).join(', ')}</span>
+        <span className="spacer" />
+        {chosen ? <Button size="sm" icon="quote" onMouseDown={event => event.preventDefault()} onClick={() => quote(chosen)}>Quote this part</Button>
+          : picked && <Button size="sm" kind="ghost" onClick={() => quote(null)}>Quote all of it</Button>}
+      </div>
+      <div ref={box} className="fb-text">
+        {words ? markedLines(item.body, picked).map((line, i) => <p key={i}>{line.before}{line.marked && <mark>{line.marked}</mark>}{line.after}</p>) : <p className="fb-quiet">Only the title was sent.</p>}
+      </div>
+    </section>
+  )
+}
+
+function Files({ item }: { item: Item }) {
+  const input = useRef<HTMLInputElement>(null)
+  const latest = useRef(item.files)
+  latest.current = item.files
+  const save = (files: IssueFile[]) => {
+    latest.current = files
+    editRecord('feedback', item.id, { files })
+  }
+  const uploads = useUploads({ onReady: file => save([...latest.current, file]) })
+  return (
+    <Section title="Files" count={item.files.length} action={<IconButton size="sm" icon="plus" label="Add files" onClick={() => input.current?.click()} />}>
+      <input ref={input} type="file" multiple hidden accept={ACCEPT} aria-label="Files" onChange={event => { uploads.add([...event.target.files ?? []]); event.target.value = '' }} />
+      {item.files.length + uploads.files.length > 0 ? (
+        <div className="fb-files">
+          {item.files.map(file => <FileRow key={file.fileId} file={file} onOpen={() => openFilePreview(file)} onRemove={() => save(item.files.filter(one => one.fileId !== file.fileId))} removeLabel="Remove file" />)}
+          {uploads.files.map(file => (
+            <p key={file.key} className="fb-quiet">{file.name}: {file.error ?? 'Uploading…'} {file.error && <Button size="sm" kind="ghost" onClick={() => uploads.remove(file.key)}>Clear</Button>}</p>
+          ))}
+        </div>
+      ) : <p className="fb-quiet">No files.</p>}
+    </Section>
+  )
+}
+
+function Activity({ item }: { item: Item }) {
+  const time = useTime()
+  const { id, project, receivedAt, createdAt, from, source } = item
+  const events = useMemo((): RecordEvent[] => {
+    const came = `came in${source && ` by ${source.toLowerCase()}`}`
+    return [
+      { id: 'received', at: receivedAt, node: <ActivityItem icon="inbox" action={from ? `Feedback from ${from} ${came}` : `Feedback ${came}`} time={time(whenText(receivedAt))} /> },
+      ...(createdAt.slice(0, 16) !== receivedAt.slice(0, 16) ? [{ id: 'added', at: createdAt, node: <ActivityItem icon="plus" action="Added to Legan" time={time(whenText(createdAt))} /> }] : []),
+    ]
+  }, [receivedAt, createdAt, from, source, time])
+  return <RecordComments on={{ kind: 'feedback', id }} project={project} events={events} />
+}

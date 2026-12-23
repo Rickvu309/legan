@@ -1,0 +1,128 @@
+import { useMemo, useState } from 'react'
+import { Button, CellText, EmptyState, FilterPanel, LabelChip, Menu, RecordTable, SelectionBar, Sheet, useHotkey, usePopover, type FilterPanelChecks, type RecordTableColumn } from '../../../design-system/index.ts'
+import { navigate } from '../../../lib/router.ts'
+import { useStore } from '../../../lib/store.ts'
+import { dayText, listPath, recordPath } from '../kit/kinds.ts'
+import { useRecords } from '../kit/useEdits.ts'
+import { currentItems, deleteItems, setItem } from './actions.ts'
+import { openAddFeedback } from './AddFeedback.tsx'
+import { arrange, checksFor, groupsOf, shownColumns, type Grouping } from './arrange.ts'
+import { ListTools, NoMatches, type ListProps } from './ListTools.tsx'
+import { FeedbackRecord } from './FeedbackRecord.tsx'
+import { PlaceTag, TypeTag } from './marks.tsx'
+import { placeIcon, themeItems, typeItems } from './menus.tsx'
+import { ITEM_FACETS, ITEM_SORTS, NOTHING, PLACE, PLACES, TYPE, TYPES, counted, itemText, type Item, type Place } from './model.ts'
+import { SheetActions } from './SheetParts.tsx'
+import { useItems, useThemes, useView } from './useFeedback.ts'
+import { useTriage } from './useTriage.ts'
+
+const COLUMNS = [['title', 'Feedback'], ['from', 'From'], ['source', 'Source'], ['type', 'Type'], ['status', 'Status'], ['theme', 'Theme'], ['labels', 'Labels'], ['received', 'Received']] as const
+
+const GROUPINGS = [['status', 'Status'], ['theme', 'Theme'], ['type', 'Type'], ['source', 'Source'], ['from', 'Person'], ['none', 'No grouping']] as const
+
+const SORTS = [['received', 'Received'], ['title', 'Title'], ['from', 'Person'], ['source', 'Source'], ['type', 'Type'], ['theme', 'Theme']] as const
+
+const optionsOf = (pairs: readonly (readonly [string, string])[]) => pairs.map(([id, label]) => ({ id, label }))
+
+export function Inbox({ project: { id: project }, open }: ListProps) {
+  const items = useItems(project)
+  const themes = useThemes(project)
+  const records = useRecords('feedbackThemes', project)
+  const labels = useStore(s => s.labels)
+  const { view, set } = useView('feedback', project)
+  const [search, setSearch] = useState('')
+  const [selected, setSelected] = useState<string[]>([])
+  const filter = usePopover<HTMLButtonElement>()
+
+  const { rows, filtering } = useMemo(() => arrange(items, { search, view, textOf: itemText, facets: ITEM_FACETS, orders: ITEM_SORTS }), [items, search, view])
+  const names = useMemo((): Record<string, Grouping> => ({
+    status: { order: PLACES, label: id => PLACE[id as Place].words, glyph: id => placeIcon(id as Place) },
+    theme: { order: records.map(one => one.id), label: id => records.find(one => one.id === id)?.title ?? 'No theme' },
+    type: { order: TYPES, label: id => TYPE[id as keyof typeof TYPE].words },
+    source: { label: id => id === NOTHING ? 'No source' : id },
+    from: { label: id => id === NOTHING ? 'No name' : id },
+    label: { order: labels.map(one => one.id), label: id => labels.find(one => one.id === id)?.name ?? 'No label' },
+  }), [records, labels])
+  const groups = useMemo(() => groupsOf(rows, view, ITEM_FACETS, names, set), [rows, view, names, set])
+  const flat = useMemo(() => groups ? groups.flatMap(group => group.rows) : rows, [groups, rows])
+  const at = flat.findIndex(item => item.key === open)
+  const current = items.find(item => item.key === open) ?? null
+  const triage = useTriage({ rows: flat, open: current, selected, clear: () => setSelected([]) })
+  const around = { previous: flat[at - 1]?.key ?? null, next: at < 0 ? flat[0]?.key ?? null : flat[at + 1]?.key ?? null }
+  const go = (key: string | null) => key && navigate(recordPath('feedback', key), { replace: true })
+  useHotkey('j', () => go(around.next), { enabled: !!current })
+  useHotkey('k', () => go(around.previous), { enabled: !!current })
+  const sources = useMemo(() => [...new Set(items.map(item => item.source))], [items])
+
+  const columns = useMemo((): RecordTableColumn<Item>[] => [
+    { key: 'title', label: 'Feedback', sortable: true, minWidth: 180, render: item => <CellText trail={<span className="type-id">{item.key}</span>}>{item.title}</CellText> },
+    { key: 'from', label: 'From', sortable: true, width: 200, foldBelow: 560, render: item => <CellText>{item.from}</CellText> },
+    { key: 'source', label: 'Source', sortable: true, width: 110, foldBelow: 900, render: item => <CellText>{item.source}</CellText> },
+    { key: 'type', label: 'Type', sortable: true, width: 104, foldBelow: 700, render: item => <TypeTag type={item.type} />, menu: item => ({ label: 'Type', items: typeItems(item.type, type => setItem(item, { type }, `${item.key}: type changed`)) }) },
+    { key: 'status', label: 'Status', width: 130, foldBelow: 800, render: item => <PlaceTag place={item.place} /> },
+    {
+      key: 'theme', label: 'Theme', sortable: true, width: 220, foldBelow: 640, render: item => item.of ? <CellText>{item.of.title}</CellText> : <span className="fb-add">Add to a theme</span>,
+      menu: item => ({ label: 'Theme', search: true, placeholder: 'Find or name a theme…', items: themeItems({ project, themes: records, items: () => currentItems([item.id]) }) }),
+    },
+    { key: 'labels', label: 'Labels', width: 160, foldBelow: 1040, render: item => <span className="fb-cell-labels">{item.labels.map(id => <LabelChip key={id} id={id} />)}</span> },
+    { key: 'received', label: 'Received', sortable: true, width: 96, foldBelow: 480, align: 'right', render: item => <span className="fb-date">{dayText(item.receivedAt)}</span> },
+  ], [project, records])
+
+  const facet = (id: string, label: string): FilterPanelChecks => checksFor(id, label, items, view, ITEM_FACETS, names[id]!, set)
+  const clear = () => {
+    setSearch('')
+    set({ filters: {} })
+  }
+  const add = () => openAddFeedback(project)
+
+  return (
+    <Sheet id="feedback" label={current ? `${current.key} ${current.title}` : ''} onClose={() => navigate(listPath('feedback', project))} head={current && <span className="type-id">{current.key}</span>}
+      record={current && <FeedbackRecord key={current.id} item={current} themes={themes} sources={sources} onTheme={anchor => triage.pickTheme(anchor, [current.id])} onDismiss={() => triage.dismiss([current.id])} />}
+      actions={current && <SheetActions kind="feedback" recordKey={current.key} around={around} what="feedback" menu={[
+        { id: 'theme', label: 'Add to a theme…', icon: 'views', shortcut: 'T', onSelect: () => triage.pickTheme(document.querySelector<HTMLElement>('.fb-main') ?? undefined, [current.id]) },
+        { id: 'dismiss', label: 'Dismiss', icon: 'close', shortcut: 'D', onSelect: () => triage.dismiss([current.id]) },
+        { separator: true },
+        { id: 'delete', label: 'Delete', icon: 'trash', danger: true, onSelect: () => { deleteItems([current]); navigate(listPath('feedback', project)) } },
+      ]} />}>
+      <ListTools what="feedback" search={search} onSearch={setSearch} filtering={filtering} filter={filter} add={<Button kind="primary" size="sm" icon="plus" onClick={add}>Add feedback</Button>} />
+      {items.length ? (
+        <RecordTable fill className="fb-table" label="Feedback" columns={columns} rows={rows} groups={groups} rowKey="id" openId={current?.id ?? null}
+          layout={view.columns} onLayoutChange={next => set({ columns: next })} sort={{ key: view.sort, dir: view.direction }} onSort={({ key, dir }) => set({ sort: key, direction: dir })}
+          selectedIds={selected} onSelect={ids => setSelected(ids.map(String))} onRowClick={item => navigate(recordPath('feedback', item.key), { replace: !!current })}
+          rowActions={item => [
+            { id: 'open', label: 'Open', icon: 'expand', onSelect: () => navigate(recordPath('feedback', item.key)) },
+            { id: 'theme', label: 'Add to a theme…', icon: 'views', shortcut: 'T', onSelect: () => triage.pickTheme(undefined, [item.id]) },
+            { id: 'dismiss', label: 'Dismiss', icon: 'close', shortcut: 'D', onSelect: () => triage.dismiss([item.id]) },
+            { separator: true },
+            { id: 'delete', label: 'Delete', icon: 'trash', danger: true, onSelect: () => deleteItems([item]) },
+          ]}
+          empty={<NoMatches onClear={clear} />} footer={rows.length === items.length ? counted(items.length, 'piece of feedback', 'pieces of feedback') : `${rows.length} of ${items.length}`} />
+      ) : (
+        <EmptyState variant="compact" illustration="inbox" title="No feedback yet" text="Collect what customers say, sort it into themes, then turn a theme into work.">
+          <Button kind="primary" onClick={add}>Add feedback</Button>
+        </EmptyState>
+      )}
+      <SelectionBar count={selected.length} onClear={() => setSelected([])} actions={[
+        { id: 'theme', label: 'Add to a theme', icon: 'views', shortcut: 'T', onClick: event => triage.pickTheme(event.currentTarget, selected) },
+        { id: 'dismiss', label: 'Dismiss', icon: 'close', shortcut: 'D', onClick: () => triage.dismiss(selected) },
+        { id: 'delete', label: 'Delete', icon: 'trash', danger: true, onClick: () => { deleteItems(currentItems(selected)); setSelected([]) } },
+      ]} />
+      {triage.picking && (
+        <Menu anchor={triage.picking.anchor} onClose={triage.stopPicking} label="Theme" width={320} search placeholder="Find or name a theme…"
+          items={themeItems({ project, themes: records, items: () => currentItems(triage.picking?.ids ?? []), onDone: triage.moveOn })} />
+      )}
+      {filter.open && (
+        <FilterPanel anchor={filter.anchor} onClose={filter.close}
+          display={[
+            { id: 'group', label: 'Group by', options: optionsOf(GROUPINGS), value: view.group, onChange: group => set({ group, closed: [], columns: { ...view.columns, hidden: hiddenFor(view.columns.hidden, group) } }) },
+            { id: 'sort', label: 'Sort by', options: optionsOf(SORTS), value: view.sort, onChange: sort => set({ sort }), direction: view.direction, onDirectionChange: direction => set({ direction }) },
+            shownColumns(COLUMNS.slice(1), view, set),
+          ]}
+          filters={[facet('status', 'Status'), facet('theme', 'Theme'), facet('type', 'Type'), facet('source', 'Source'), facet('from', 'Person'), facet('label', 'Label')]}
+          {...(filtering > 0 && { onClear: clear })} onReset={() => set({ group: 'status', sort: 'received', direction: 'desc', columns: { hidden: ['status'] }, closed: [] })} />
+      )}
+    </Sheet>
+  )
+}
+
+const hiddenFor = (hidden: readonly string[] = [], group: string): string[] => group === 'status' ? [...new Set([...hidden, 'status'])] : hidden.filter(id => id !== 'status')

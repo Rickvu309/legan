@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { around, blocksOfWords, oneLine, pickedQuote, quoteOf, quotedBody, titleFrom } from './words.ts'
+import { blocksOfWords, markedLines, oneLine, pickedQuote, quoteOf, quotedBody, titleFrom } from './words.ts'
 
 const said = (text: string, quote: string | null = null) => ({ key: 'FB-1', title: 'T', body: blocksOfWords(text), quote })
 
@@ -17,7 +17,8 @@ test('a quote is only what the person said, or all of it', () => {
   assert.equal(pickedQuote(said('One.', 'Never said')), null)
   assert.equal(quoteOf(said('One.', 'Never said')), 'One.')
   assert.equal(quoteOf(said('')), 'T')
-  assert.deepEqual(around('a big cat', 'big'), ['a ', 'big', ' cat'])
+  assert.deepEqual(markedLines(blocksOfWords('a big  cat\nsat down'), 'cat sat').map(line => [line.before, line.marked, line.after]), [['a big ', 'cat', ''], ['', 'sat', ' down']])
+  assert.deepEqual(markedLines(blocksOfWords('a'), null), [{ before: 'a', marked: '', after: '' }])
 })
 
 test('strange characters leave no trace and break no line', () => {

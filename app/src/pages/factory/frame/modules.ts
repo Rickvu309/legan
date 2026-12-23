@@ -3,6 +3,10 @@ import type { Project } from '../../../../../shared/index.ts'
 import { openNewBlueprint } from '../blueprints/NewBlueprint.tsx'
 import { BlueprintsAside } from '../blueprints/BlueprintsAside.tsx'
 import { Blueprints } from '../blueprints/Blueprints.tsx'
+import { openAddFeedback } from '../feedback/AddFeedback.tsx'
+import { FeedbackAside } from '../feedback/FeedbackAside.tsx'
+import { FeedbackPage } from '../feedback/FeedbackPage.tsx'
+import { useNewCount } from '../feedback/useFeedback.ts'
 import { Home } from '../home/Home.tsx'
 import type { RecordKind } from '../kit/kinds.ts'
 import { openNewRequirement } from '../requirements/NewRequirement.tsx'
@@ -42,5 +46,9 @@ export const MODULES: readonly FactoryModule[] = [
   {
     id: 'work-orders', label: 'Work orders', icon: 'facWorkOrders', key: 'g w', group: 'work', Page: WorkOrders, useCount: useNeedsYou, countLabel: 'need you',
     create: { label: 'New work order', shortcut: 'n w', run: project => openNewWorkOrder({ project }) },
+  },
+  {
+    id: 'feedback', label: 'Feedback', icon: 'facFeedback', key: 'g f', group: 'work', Page: FeedbackPage, Aside: FeedbackAside, useCount: useNewCount, countLabel: 'new',
+    create: { label: 'Add feedback', shortcut: 'n f', run: project => openAddFeedback(project) },
   },
 ]

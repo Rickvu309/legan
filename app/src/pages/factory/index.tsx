@@ -9,7 +9,8 @@ import { openRevisions } from './blueprints/Revisions.tsx'
 import { Factory, type RouteProps } from './frame/Factory.tsx'
 import { DeliverySlot } from './delivery/DeliverySlot.tsx'
 import { useDelivery } from './delivery/useDelivery.tsx'
-import { compose, dialogs } from './kit/compose.ts'
+import { openAddFeedback } from './feedback/AddFeedback.tsx'
+import { compose, dialogs, projectHere } from './kit/compose.ts'
 import { useEditSaving } from './kit/useEdits.ts'
 import { openNewRequirement } from './requirements/NewRequirement.tsx'
 import { ReviewSlot, useReviewStep } from './review/ReviewSlot.tsx'
@@ -26,12 +27,18 @@ export const routes: Route[] = [
   { path: '/requirement/:id', area: 'home', layout: 'rail', Component: Factory },
   { path: '/blueprint/:id', area: 'home', layout: 'rail', Component: Factory },
   { path: '/work-order/:id', area: 'home', layout: 'rail', Component: Factory },
+  { path: '/feedback/:id', area: 'home', layout: 'rail', Component: Factory },
+  { path: '/theme/:id', area: 'home', layout: 'rail', Component: Factory },
   { path: '/work-order/:id/review', area: 'home', layout: 'rail', Component: Factory },
 ]
 
 compose.requirement = openNewRequirement
 compose.blueprint = openNewBlueprint
 compose.workOrder = openNewWorkOrder
+compose.feedback = links => {
+  const project = links?.project ?? projectHere()
+  if (project) openAddFeedback(project)
+}
 dialogs.revisions = (record, initial) => openRevisions(record, { initial })
 slots.TargetSlot = TargetSlot
 slots.AttemptsSlot = AttemptsSlot
@@ -48,5 +55,6 @@ export function Host() {
   useHotkey('n r', () => compose.requirement?.(), { enabled })
   useHotkey('n b', () => compose.blueprint?.(), { enabled: enabled && !!compose.blueprint })
   useHotkey('n w', () => compose.workOrder?.(), { enabled: enabled && !!compose.workOrder })
+  useHotkey('n f', () => compose.feedback?.(), { enabled })
   return null
 }
