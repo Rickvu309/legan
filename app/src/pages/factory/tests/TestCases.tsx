@@ -16,6 +16,7 @@ import { openNewTestRun } from './NewTestRun.tsx'
 import { Labels, criterionItems, criterionText, requirementItems } from './pickers.tsx'
 import { useOrders, useResults } from './store.ts'
 import { byText, matches, useView } from './view.ts'
+import { nowISO } from '../kit/clock.ts'
 
 type Row = TestCase & { requirementTitle: string; criterionText: string; last: TestResult | null; again: boolean; state: TestStatus | 'again' }
 
@@ -79,7 +80,7 @@ export function TestCases({ project, open }: { project: Project; open: string | 
   const chosen = shown.filter(row => picked.includes(row.id))
   const archive = () => {
     const ids = chosen.map(row => row.id)
-    for (const id of ids) editRecord('testCases', id, { archivedAt: new Date().toISOString() })
+    for (const id of ids) editRecord('testCases', id, { archivedAt: nowISO() })
     setPicked([])
     toast(ids.length === 1 ? '1 test case archived' : `${ids.length} test cases archived`, { action: 'Undo', onAction: () => { for (const id of ids) editRecord('testCases', id, { archivedAt: null }) } })
   }

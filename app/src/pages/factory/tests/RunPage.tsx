@@ -5,7 +5,6 @@ import { pageLink } from '../../../lib/pageLink.ts'
 import { useDisplayPeople, useTime } from '../../../lib/presentation.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
 import { getState, useStore } from '../../../lib/store.ts'
-import { whenText } from '../../../lib/when.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { StageMark, stageOf } from '../kit/marks.tsx'
 import { Title, archiveRecord } from '../kit/RecordPage.tsx'
@@ -19,6 +18,7 @@ import { record, startDraft } from './recording.ts'
 import { ResultRecord } from './ResultRecord.tsx'
 import { runPath, useCases, useOrders, useResults, useTester } from './store.ts'
 import { byText, matches, useView } from './view.ts'
+import { nowISO, whenText } from '../kit/clock.ts'
 
 type Row = { id: string; testCase: TestCase; result: TestResult | null; again: boolean; state: TestStatus | 'again'; by: string; at: string; fix: WorkOrder | null }
 
@@ -111,7 +111,7 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
       title: `End ${run.title}?`, confirm: 'End run',
       body: <><p>{countsText(counts)}.</p><p>{left ? `${left === 1 ? '1 test case has' : `${left} test cases have`} no result and will stay untested. ` : ''}Results can’t change after a run ends. You can reopen it from its menu.</p></>,
     })
-    if (sure) editRecord('testRuns', run.id, { completedAt: new Date().toISOString(), completedBy: getState().session.me })
+    if (sure) editRecord('testRuns', run.id, { completedAt: nowISO(), completedBy: getState().session.me })
   }
   const again = () => openNewTestRun({ project: run.project, cases: rows.filter(row => row.result?.status !== 'passed').map(row => row.id) })
   const nameOf = (id: string) => people.find(one => one.id === id)?.name ?? ''

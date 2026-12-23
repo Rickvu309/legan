@@ -6,6 +6,7 @@ import { arrived, factoryApi } from '../api.ts'
 import { editRecord } from '../kit/useEdits.ts'
 import { counted } from './model.ts'
 import { oneLine } from './words.ts'
+import { nowISO } from '../kit/clock.ts'
 
 type Undo = () => void
 
@@ -52,13 +53,13 @@ export const takeOut = (items: readonly Feedback[]): void => change('feedback', 
 export const setItemStatus = (items: readonly Feedback[], status: FeedbackStatus): void => change('feedback', items, { status }, `${nameOf(items)} ${SET_TO[status]}`)
 
 export const setThemeStatus = (themes: readonly FeedbackTheme[], status: FeedbackStatus): void =>
-  change('feedbackThemes', themes, { status, statusAt: new Date().toISOString() }, `${nameOf(themes)} ${SET_TO[status]}`)
+  change('feedbackThemes', themes, { status, statusAt: nowISO() }, `${nameOf(themes)} ${SET_TO[status]}`)
 
 export const setItem = (item: Feedback, fields: Partial<Feedback>, message: string): void => change('feedback', [item], fields, message)
 
-export const archiveItems = (items: readonly Feedback[]): void => change('feedback', items, { archivedAt: new Date().toISOString() }, `${nameOf(items)} archived`)
+export const archiveItems = (items: readonly Feedback[]): void => change('feedback', items, { archivedAt: nowISO() }, `${nameOf(items)} archived`)
 
-export const archiveTheme = (theme: FeedbackTheme): void => change('feedbackThemes', [theme], { archivedAt: new Date().toISOString() }, `${theme.key} archived`)
+export const archiveTheme = (theme: FeedbackTheme): void => change('feedbackThemes', [theme], { archivedAt: nowISO() }, `${theme.key} archived`)
 
 export const problemOf = (error: unknown, kept: string): string =>
   error instanceof ApiError && !error.network && error.status < 500 ? error.message : `Legan can’t be reached. ${kept}`
@@ -71,7 +72,7 @@ export async function newThemeWith(project: string, title: string, items: readon
     for (const item of back) editRecord('feedback', item.id, { status: 'new' })
     done(`${theme.key} made${items.length ? ` with ${counted(items.length, 'quote')}` : ''}`, () => {
       for (const item of items) editRecord('feedback', item.id, { theme: item.theme, status: item.status })
-      editRecord('feedbackThemes', theme.id, { archivedAt: new Date().toISOString() })
+      editRecord('feedbackThemes', theme.id, { archivedAt: nowISO() })
     })
     return theme
   } catch (error) {

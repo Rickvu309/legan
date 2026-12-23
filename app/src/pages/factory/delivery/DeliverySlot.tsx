@@ -4,7 +4,6 @@ import { Button, Callout, Collapse, Icon, Tooltip, copyWithToast, useDelayedPend
 import { useTime } from '../../../lib/presentation.ts'
 import { hrefTo } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
-import { recentText, whenText } from '../../../lib/when.ts'
 import { recordPath, type RecordKind } from '../kit/kinds.ts'
 import { Section } from '../kit/RecordPage.tsx'
 import { revisionPath } from '../work-orders/links.ts'
@@ -12,6 +11,7 @@ import { refusalOf } from '../work-orders/useOrderAction.ts'
 import { factoryApi } from '../api.ts'
 import { useAsk, useDelivering } from './useDelivery.tsx'
 import { failureWords, holdsKey, openedOf, waitingWords, type Opened } from './words.ts'
+import { recentText, whenText } from '../kit/clock.ts'
 import './delivery.css'
 
 type SlotProps = { order: WorkOrder; attempts: readonly WorkAttempt[] }
