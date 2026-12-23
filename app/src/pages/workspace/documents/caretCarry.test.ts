@@ -7,7 +7,7 @@ const fields = (...texts: string[]): Field[] => texts.map((text, i) => ({ id: 'b
 
 function press(before: Field[], after: Field[], marked: string, field = 'b1'): string | null {
   const offset = marked.indexOf('|')
-  assert.equal(marked.replace('|', ''), before.find(f => f.id === field)!.text)
+  assert.equal(marked.slice(0, offset) + marked.slice(offset + 1), before.find(f => f.id === field)!.text)
   const spot = carried(before, after, { field, offset })
   if (!spot) return null
   const { text } = after.find(f => f.id === spot.field)!
