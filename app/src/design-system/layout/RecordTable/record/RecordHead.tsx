@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react'
+import { createPortal } from 'react-dom'
 import { ContextMenu } from '../../../overlays/ContextMenu/ContextMenu.tsx'
 import { ActionMenu } from '../../../overlays/ActionMenu/ActionMenu.tsx'
 import type { MenuItem } from '../../../overlays/Menu/Menu.tsx'
@@ -293,7 +294,7 @@ export function RecordHead<T>({ columns, placed, table, scroller, tableWidth, ac
         {actions && <div role="columnheader" className="rt-actions"><span className="sr-only">Actions</span></div>}
       </div>
       <div ref={drop} className="rt-drop" aria-hidden="true" hidden />
-      <div className="sr-only" role="status">{news}</div>
+      {createPortal(<div className="sr-only" role="status">{news}</div>, document.body)}
     </div>
   )
 }
