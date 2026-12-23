@@ -1,13 +1,14 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { DataTableGroup, DataTableKey } from '../../DataTable/DataTable.tsx'
 
 export const HEAD = 36
-export const ROW = 44
-export const TALL_ROW = 60
-const GROUP = 38
+export const RECORD_ROW_HEIGHT = 40
+export const TOUCH_ROW_HEIGHT = 44
+export const PHONE_ROW_HEIGHT = 60
+export const GROUP = 38
 const GAP = 8
 const WINDOW_FROM = 60
-const STEP = ROW * 6
+const STEP = 264
 
 export interface PlacedRow<T> {
   key: DataTableKey
@@ -78,7 +79,7 @@ export function useRowWindow(scroller: RefObject<HTMLElement | null>, fill: bool
     const to = Math.ceil((box.scrollTop + box.clientHeight) / STEP + 1) * STEP
     setRange(now => now[0] === from && now[1] === to ? now : [from, to])
   }, [on, scroller])
-  useLayoutEffect(() => {
+  useEffect(() => {
     const box = scroller.current
     if (!box || !on) return
     update()
@@ -102,18 +103,15 @@ export function useRowWindow(scroller: RefObject<HTMLElement | null>, fill: bool
   return { range: on ? range : null, update, reveal }
 }
 
-export function rowsIn<T>(section: PlacedSection<T>, range: Range | null, pinned: DataTableKey | null, rowHeight: number): PlacedRow<T>[] {
+export function rowsIn<T>(section: PlacedSection<T>, range: Range | null, pinned: PlacedRow<T>[], rowHeight: number): PlacedRow<T>[] {
   const { rows } = section
   if (!range || !rows.length) return rows
   const base = rows[0]!.top
   const clamp = (value: number) => Math.min(rows.length, Math.max(0, value))
   const from = clamp(Math.floor((range[0] - base) / rowHeight))
   const to = clamp(Math.ceil((range[1] - base) / rowHeight))
-  const shown = rows.slice(from, to)
-  const kept = pinned == null ? -1 : rows.findIndex(row => row.key === pinned)
-  if (kept >= 0 && kept < from) shown.unshift(rows[kept]!)
-  if (kept >= to) shown.push(rows[kept]!)
-  return shown
+  const kept = [...new Set(pinned)].filter(item => rows[item.index] === item && (item.index < from || item.index >= to)).sort((a, b) => a.index - b.index)
+  return [...kept.filter(item => item.index < from), ...rows.slice(from, to), ...kept.filter(item => item.index >= to)]
 }
 
 export function useLatest<V>(value: V): RefObject<V> {
