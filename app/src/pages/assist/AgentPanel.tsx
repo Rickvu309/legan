@@ -8,6 +8,7 @@ import { canAgentRead } from '../../lib/issueFields.ts'
 import { ReplyPill, Thread, useFollow, copyChatItem, startTask, useConversation } from './chat.tsx'
 import { newRun, patchRun } from './runs.ts'
 import { MODELS } from './data.ts'
+import type { DraftKey } from './drafts.ts'
 import { saveDraft, useDraft } from './drafts.ts'
 import { replyDraftKey, useReplySending } from './replies.ts'
 import { COMPUTER_LINK, canStartWork, followUp, sessionOfIssue, setSessionModel, startWork, stopRun } from './sessions.ts'
@@ -346,7 +347,7 @@ export function ProjectChat({ project, onOpen, ...chat }: ProjectChatProps) {
   return <PanelBody st={st} onOpen={onOpen} />
 }
 
-const newChatDraft = (project: string | null | undefined) => `factory-chat:${project}`
+const newChatDraft = (project: string | null | undefined): DraftKey => `factory-chat:${project}`
 
 function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null) => void }) {
   const issue = useStore(s => s.issues.find(i => i.id === st.issue)) || null

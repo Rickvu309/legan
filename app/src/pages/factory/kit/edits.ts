@@ -1,5 +1,8 @@
+import type { saveDraft } from '../../../lib/drafts.ts'
 import { same } from '../../../lib/remote/index.ts'
 import type { DraftCollection } from './kinds.ts'
+
+export type DraftKey = Parameters<typeof saveDraft>[0]
 
 export type Fields = Record<string, unknown>
 

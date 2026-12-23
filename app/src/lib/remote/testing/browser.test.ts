@@ -124,6 +124,7 @@ export class Browser {
   private transactions: { page: Page; begun: boolean; begin: Work }[] = []
   cookie = true
   over = false
+  tags: Record<string, string> = {}
   sessionsEnded = 0
   documents = new Map<string, { data: Json; rev: number }>([['d', { data: { id: 'd', title: 'Plan', kind: 'doc', body: [] }, rev: 1 }], ['s', { data: { id: 's', title: 'Deck', kind: 'deck', slides: [] }, rev: 1 }]])
   written: string[] = []
@@ -253,10 +254,12 @@ export class Page {
   private remote!: typeof import('../index.ts')
   private store!: typeof import('../../store.ts')
   started = false
+  private tags: Record<string, string>
   constructor(browser: Browser, kind: 'app' | 'login') {
     this.browser = browser
     this.kind = kind
     this.openedAt = browser.clock.now
+    this.tags = { ...browser.tags }
     browser.pages.push(this)
   }
   hears = false
@@ -306,7 +309,7 @@ export class Page {
       history: { state: null, replaceState() {} },
       location: { pathname: '/linh-law', search: '', hash: '', origin: 'https://legan.test', replace: (path: string) => this.leave(path) },
       navigator: { locks: browser.locks.of(this) },
-      document: { ...listen, readyState: 'complete', visibilityState: 'visible', body: null, querySelector: () => null, activeElement: this.field },
+      document: { ...listen, readyState: 'complete', visibilityState: 'visible', body: null, querySelector: (selector: string) => { const content = this.tags[/name="([^"]+)"/.exec(selector)?.[1] ?? '']; return content ? { content } : null }, activeElement: this.field },
       HTMLElement: Field,
       FocusEvent: class {},
       AbortSignal: { timeout: (ms: number) => { const control = new AbortController(); setTimeout(() => control.abort(new Error('timeout')), ms); return control.signal } },
@@ -354,9 +357,10 @@ export class Page {
           put: (value: unknown, key: string) => { works.push(() => copies.set(key, value)); return {} },
           delete: (key: string) => { works.push(() => copies.delete(key)); return {} },
           clear: () => { works.push(() => copies.clear()); return {} },
+          getAllKeys: () => { const req: { result: string[]; onsuccess?: Work } = { result: [] }; works.push(() => { req.result = [...copies.keys()]; req.onsuccess?.() }); return req },
         }),
       }
-      this.browser.transact(this, () => { for (const work of works) work(); tx.oncomplete?.() })
+      this.browser.transact(this, () => { for (let i = 0; i < works.length; i++) works[i]!(); tx.oncomplete?.() })
       return tx
     }
     return { open: () => request({ transaction, close() {} }) }
@@ -503,6 +507,6 @@ test('two pages of the test browser are two copies of the app on one device', as
   assert.ok(one.type('message', 'typed') && one.started && two.started)
   await browser.clock.run(400)
   assert.match(String(browser.storage.get(`legan.drafts.${ACCOUNT}`)), /typed/)
-  assert.equal(browser.locks.held.length, 2)
+  assert.equal(browser.locks.held.length, 4)
   assert.deepEqual([one.leaving, two.leaving], [null, null])
 })

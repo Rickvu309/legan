@@ -1,9 +1,18 @@
 (() => {
   const PREFIX = 'legan.drafts.'
   const LEFT = 'legan.left.'
-  const OTHER = location.host.startsWith('task.') ? location.host.slice('task.'.length) : `task.${location.host}`
-  const PARENT = `${location.protocol}//${OTHER}`
+  const TAKEN = 'legan.taken.'
+  const REST = 'task'
+  const OWNERS = [['factory', /^(?:factory(?:-chat)?|attempt):/]]
+  const HERE = `${location.protocol}//${location.host}`
+  const said = name => globalThis.document?.querySelector(`meta[name="${name}"]`)?.content.split(' ')
+  const PARENTS = said('legan-other-address') ?? [`${location.protocol}//${location.host.startsWith('task.') ? location.host.slice('task.'.length) : `task.${location.host}`}`]
+  const APPS = said('legan-places')
+  const APP_LIVES_HERE = APPS?.some(place => place.endsWith(`=${HERE}`)) ?? false
+  const NOBODY_LOGS_OUT_HERE = !!APPS && !APP_LIVES_HERE
   const handed = new Map()
+  const agreed = new Map()
+  let wroteAt = Date.now()
 
   const isData = value => typeof value === 'object' && value !== null && !Array.isArray(value)
   const parsed = name => {
@@ -14,11 +23,21 @@
     }
   }
   const placeOf = parts => JSON.stringify(parts)
+  const ownerOf = parts => (parts[0] === 'drafts' && parts[1] === 'composerDrafts' && OWNERS.find(([, keys]) => keys.test(parts[2]))?.[0]) || REST
+  const belongsTo = app => parts => !app || ownerOf(parts) === app
 
-  const locksOf = async account => {
-    if (!navigator.locks?.query) return null
-    const { held } = await navigator.locks.query()
-    return held.map(lock => lock.name).filter(name => name.startsWith(`${PREFIX}changes.${account}.`))
+  const heldNames = async () => (navigator.locks?.query ? (await navigator.locks.query()).held.map(lock => lock.name) : null)
+  const locksOf = async account => (await heldNames())?.filter(name => name.startsWith(`${PREFIX}changes.${account}.`)) ?? null
+
+  const newTabs = (account, names, split) => names.filter(name => name.startsWith(`${NEW_TAB}${split ? 'split' : 'one'}.${account}.`)).map(name => name.split('.').at(-1))
+  const switchedSince = (account, names) => newTabs(account, names, !APPS).length > 0
+
+  async function anotherMayWrite(account) {
+    const names = await heldNames()
+    if (!names || Date.now() - wroteAt < QUIET_MS || switchedSince(account, names)) return true
+    const prefix = `${PREFIX}changes.${account}.`
+    const known = newTabs(account, names, !!APPS)
+    return names.some(name => name.startsWith(prefix) && !known.includes(name.slice(prefix.length)))
   }
 
   function draftsOf(account) {
@@ -39,11 +58,11 @@
     })
   }
 
-  function listed(account, open) {
-    return [...draftsOf(account), ...(open?.length === 0 ? documentsOf(account) : []), ...(open ? changesOf(account, open) : [])].map(({ parts, value }) => ({ place: placeOf(parts), value: JSON.stringify(value) }))
+  function listed(account, open, wanted = () => true) {
+    return [...draftsOf(account), ...(open?.length === 0 ? documentsOf(account) : []), ...(open ? changesOf(account, open) : [])].filter(({ parts }) => wanted(parts)).map(({ parts, value }) => ({ place: placeOf(parts), value: JSON.stringify(value) }))
   }
 
-  const heldBack = (account, open) => (open?.length === 0 ? [] : [...new Set([
+  const heldBack = (account, open, wanted) => (open?.length === 0 || !wanted(['documents']) ? [] : [...new Set([
     ...documentsOf(account).map(({ parts }) => `held:document:${parts[1].split('\n')[0]}`),
     ...Object.keys(localStorage).filter(name => name.startsWith(`${PREFIX}changes.${account}.`) && (!open || open.includes(name)) && parsed(name)?.changes?.length > 0).map(name => `held:${name}`),
   ])])
@@ -84,17 +103,49 @@
     }
   })
 
+  const NEW_TAB = 'legan.new.'
+  const AGAIN_MS = 1000
+  const QUIET_MS = 2000
+  const TRIES = 300
+  const later = () => new Promise(resolve => setTimeout(resolve))
+  const writing = work => (navigator.locks?.request ? navigator.locks.request('legan.text', async () => {
+    await later()
+    const done = await work()
+    await later()
+    return done
+  }) : work())
+
   function remove(account, places) {
     const now = new Map(listed(account, []).map(({ place, value }) => [place, value]))
     const gone = places.filter(place => handed.has(`${account}\n${place}`) && handed.get(`${account}\n${place}`) === now.get(place))
     for (const place of gone) drop(account, place)
-    const name = `legan.taken.${account}`
-    const taken = parsed(name)
-    if (isData(taken) && gone.length) {
+    for (const name of gone.length ? Object.keys(localStorage) : []) {
+      if (name !== TAKEN + account && !name.startsWith(`${TAKEN}${account}@`)) continue
+      const taken = parsed(name)
+      if (!isData(taken)) continue
       for (const place of gone) delete taken[place]
       put(name, taken, !Object.keys(taken).length)
     }
     return gone
+  }
+
+  const removeQuietly = (account, places) => writing(async () => ((await anotherMayWrite(account)) ? [] : remove(account, places)))
+
+  const lies = (account, place) => listed(account, []).some(item => item.place === place && item.value === handed.get(`${account}\n${place}`))
+
+  async function removeLater(account, places) {
+    const going = agreed.has(account)
+    const waiting = agreed.get(account) ?? new Set()
+    for (const place of places) waiting.add(place)
+    agreed.set(account, waiting)
+    if (going) return
+    for (let tries = 0; tries < TRIES && waiting.size; tries++) {
+      await new Promise(resolve => setTimeout(resolve, AGAIN_MS))
+      if (switchedSince(account, (await heldNames()) ?? [])) break
+      for (const place of waiting) if (!lies(account, place)) waiting.delete(place)
+      for (const place of waiting.size ? await removeQuietly(account, [...waiting]) : []) waiting.delete(place)
+    }
+    agreed.delete(account)
   }
 
   async function sweep(account) {
@@ -107,37 +158,45 @@
   }
 
   const ANSWERS = {
-    async list({ account }) {
-      localStorage.removeItem(LEFT + account)
-      await sweep(account)
+    async list({ account, app }) {
+      if (APP_LIVES_HERE && localStorage.getItem(LEFT + account) !== null) return { drafts: [], held: [] }
+      if (!APP_LIVES_HERE) localStorage.removeItem(LEFT + account)
+      if (!NOBODY_LOGS_OUT_HERE) await sweep(account)
       const open = await locksOf(account)
-      const drafts = listed(account, open)
+      const wanted = belongsTo(app)
+      const drafts = listed(account, open, wanted)
       for (const { place, value } of drafts) handed.set(`${account}\n${place}`, value)
-      return { drafts, held: heldBack(account, open) }
+      return { drafts, held: heldBack(account, open, wanted) }
     },
     async confirm({ account, places }) {
-      const gone = remove(account, places)
-      if ((await locksOf(account))?.length === 0) await forgetWorkspace().catch(() => {})
+      const gone = await removeQuietly(account, places)
+      const later = places.filter(place => !gone.includes(place))
+      if (later.length) void removeLater(account, later)
+      if (!APP_LIVES_HERE && (await locksOf(account))?.length === 0) await forgetWorkspace().catch(() => {})
       return { gone }
     },
-    async forget({ account }) {
-      localStorage.setItem(LEFT + account, '1')
-      const gone = remove(account, [...handed.keys()].filter(key => key.startsWith(`${account}\n`)).map(key => key.slice(account.length + 1)))
-      await forgetWorkspace().catch(() => {})
+    async forget({ account, places }) {
+      if (!APPS) localStorage.setItem(LEFT + account, '1')
+      const gone = await writing(() => remove(account, places ?? [...handed.keys()].filter(key => key.startsWith(`${account}\n`)).map(key => key.slice(account.length + 1))))
+      if (!APP_LIVES_HERE || (await locksOf(account))?.length === 0) await forgetWorkspace().catch(() => {})
       return { gone }
     },
   }
 
+  addEventListener('storage', event => {
+    if (event.key === null || event.key.startsWith(PREFIX)) wroteAt = Date.now()
+  })
   addEventListener('message', async event => {
-    if (parent === window || event.source !== parent || event.origin !== PARENT) return
+    if (parent === window || event.source !== parent || !PARENTS.includes(event.origin)) return
     const ask = event.data
     if (!isData(ask) || !Object.hasOwn(ANSWERS, ask.type) || typeof ask.id !== 'string' || typeof ask.account !== 'string' || !/^[\w-]+$/.test(ask.account)) return
-    if (ask.type === 'confirm' && !(Array.isArray(ask.places) && ask.places.every(place => typeof place === 'string'))) return
+    if (ask.app !== undefined && !(typeof ask.app === 'string' && /^[a-z]*$/.test(ask.app))) return
+    if ((ask.type === 'confirm' || ask.places !== undefined) && !(Array.isArray(ask.places) && ask.places.every(place => typeof place === 'string'))) return
     let answer = null
     try {
       answer = await ANSWERS[ask.type](ask)
     } catch {}
-    parent.postMessage({ type: 'answer', id: ask.id, answer }, PARENT)
+    parent.postMessage({ type: 'answer', id: ask.id, answer }, event.origin)
   })
-  if (parent !== window) parent.postMessage({ type: 'ready' }, PARENT)
+  if (parent !== window) parent.postMessage({ type: 'ready' }, '*')
 })()

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { getState } from '../../lib/store.ts'
+import type { DraftKey } from './drafts.ts'
 import { saveDraft, useDraft } from './drafts.ts'
 import { useUploads } from '../../lib/uploads/uploads.ts'
 import { fileGone } from './sentFiles.ts'
@@ -12,7 +13,7 @@ type Saved = Omit<Upload, 'progress'>
 const UNFINISHED = 'Didn’t finish uploading. Attach it again.'
 const GONE = 'No longer in Legan. Attach it again.'
 
-export const filesKey = (draft: string): string => `${draft}:files:unsent`
+export const filesKey = (draft: DraftKey): DraftKey => `${draft}:files:unsent`
 
 let progress: ReadonlyMap<string, number> = new Map()
 const seen = new Set<string>()
@@ -48,7 +49,7 @@ const shown = (saved: string, going: ReadonlyMap<string, number>): Upload[] => r
   return { ...file, state: 'failed', progress: 0, error: UNFINISHED }
 })
 
-function change(key: string, fn: (list: Upload[]) => Upload[]): void {
+function change(key: DraftKey, fn: (list: Upload[]) => Upload[]): void {
   const saved = getState().composerDrafts?.[key] ?? ''
   const before = shown(saved, progress)
   const files = fn(before)
@@ -57,7 +58,7 @@ function change(key: string, fn: (list: Upload[]) => Upload[]): void {
   if (next !== saved) saveDraft(key, next)
 }
 
-export function useKeptUploads(draft: string): Uploads {
+export function useKeptUploads(draft: DraftKey): Uploads {
   const key = filesKey(draft)
   const [saved] = useDraft(key)
   const going = useSyncExternalStore(listen, () => progress)
@@ -72,7 +73,7 @@ export function useKeptUploads(draft: string): Uploads {
   return useUploads({ kept: { files, change: fn => change(key, fn) } })
 }
 
-export function putBackFiles(draft: string, files: readonly IssueFile[]): void {
+export function putBackFiles(draft: DraftKey, files: readonly IssueFile[]): void {
   change(filesKey(draft), list => [
     ...files.filter(file => !list.some(f => f.fileId === file.fileId)).map((file): Upload => ({ ...file, key: file.fileId, state: 'ready', progress: 0 })),
     ...list,

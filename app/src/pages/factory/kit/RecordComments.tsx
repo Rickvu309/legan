@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { FactoryComment, FactoryCommentMessage, FactoryLink } from '../../../../../shared/index.ts'
 import { ActionMenu, ActivityTimeline, Avatar, Button, Composer, IconButton, Tooltip, toast } from '../../../design-system/index.ts'
+import type { DraftKey } from './edits.ts'
 import { saveDraft } from '../../../lib/drafts.ts'
 import { useDisplayPeople, useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
@@ -8,7 +9,7 @@ import { deleteMessage, editMessage, reply, resolveThread, shortTime, startThrea
 import { whenText } from './clock.ts'
 import './comments.css'
 
-type CommentComposerProps = { onSend: (text: string) => void; onCancel?: () => void; placeholder?: string; autoFocus?: boolean; draftKey?: string; initial?: string; sendLabel?: string }
+type CommentComposerProps = { onSend: (text: string) => void; onCancel?: () => void; placeholder?: string; autoFocus?: boolean; draftKey?: DraftKey; initial?: string; sendLabel?: string }
 
 export function CommentComposer({ onSend, onCancel, placeholder = 'Leave a comment…', autoFocus = false, draftKey, initial = '', sendLabel = 'Send comment' }: CommentComposerProps) {
   const kept = useStore(s => draftKey ? s.composerDrafts[draftKey] : undefined)

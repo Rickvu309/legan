@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { ApiError, currentSaveState, remote } from '../../../lib/remote/index.ts'
 import { saveDraft } from '../../../lib/drafts.ts'
-import { getState, patch, useStore } from '../../../lib/store.ts'
+import { getState, patch, subscribe, useStore } from '../../../lib/store.ts'
 import { standIn } from '../api.ts'
 import { createEdits, editKey, type EditView, type Fields } from './edits.ts'
+import { lateEdits } from './lateEdits.ts'
 import { byKey, type DraftCollection, type DraftOf } from './kinds.ts'
 import { tooLong } from './limits.ts'
 import { nowISO } from './clock.ts'
@@ -32,6 +33,8 @@ const edits = createEdits({
   },
 })
 
+const hasLate = lateEdits(edits)
+
 export function useEditSaving(): void {
   useEffect(() => {
     const client = remote()
@@ -46,10 +49,12 @@ export function useEditSaving(): void {
     const onHidden = () => { if (document.visibilityState === 'hidden') edits.flushAll() }
     saveNow()
     const off = client?.onStatus(saveNow)
+    const offLate = subscribe(() => { if (resumed && hasLate(getState().composerDrafts)) edits.resume() })
     window.addEventListener('online', saveNow)
     document.addEventListener('visibilitychange', onHidden)
     return () => {
       off?.()
+      offLate()
       window.removeEventListener('online', saveNow)
       document.removeEventListener('visibilitychange', onHidden)
     }
