@@ -15,10 +15,9 @@ const WORDS: [keyof LabeledRecords, string, string][] = [
 ]
 
 export function labelUses(labels: readonly Label[], records: LabeledRecords, project: string): LabelUse[] {
-  return labels.flatMap(label => {
+  return labels.map(label => {
     const counts = WORDS.map(([kind, one, many]) => ({ n: records[kind].filter(record => record.project === project && !record.archivedAt && record.labels?.includes(label.id)).length, one, many })).filter(({ n }) => n > 0)
-    if (!counts.length) return []
-    return [{ label, total: counts.reduce((sum, { n }) => sum + n, 0), words: counts.map(({ n, one, many }) => counted(n, one, many)).join(', ') }]
+    return { label, total: counts.reduce((sum, { n }) => sum + n, 0), words: counts.map(({ n, one, many }) => counted(n, one, many)).join(', ') || 'Unused here' }
   }).toSorted((a, b) => b.total - a.total || a.label.name.localeCompare(b.label.name))
 }
 
@@ -51,17 +50,4 @@ export function repositoryLines(computers: readonly Holder[], orders: readonly {
       problems: held.flatMap(({ name, repo }) => repo.problem ? [{ computer: name, text: repo.problem }] : []),
     }
   }).toSorted((a, b) => b.orders - a.orders || a.name.localeCompare(b.name))
-}
-
-export type ComputerState = { tone: 'review' | 'pending' | 'neutral'; label: string; note: string }
-
-export function computerState(computer: Pick<Computer, 'status'> & Partial<Pick<Computer, 'pausedAt' | 'repos' | 'commands' | 'lastSeenAt'>> & { os: string | null }): ComputerState {
-  const os = computer.os ?? ''
-  const say = (text: string): string => os ? `${os}. ${text}` : text
-  if (computer.status !== 'online') return { tone: 'neutral', label: 'Offline', note: say('Builds again once it’s online.') }
-  if (computer.pausedAt) return { tone: 'neutral', label: 'Paused', note: say('Takes no new work.') }
-  if (/^windows/i.test(os)) return { tone: 'neutral', label: 'Can’t build', note: say('Work orders can’t build on Windows yet.') }
-  if (computer.repos === null) return { tone: 'pending', label: 'Needs an update', note: say('Update Legan there before it can build.') }
-  if (computer.commands === false) return { tone: 'pending', label: 'Can’t run commands', note: say('Checks are reported as not run.') }
-  return { tone: 'review', label: 'Online', note: os }
 }

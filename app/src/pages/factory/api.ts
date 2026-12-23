@@ -3,7 +3,7 @@ import { ApiError, api, remote } from '../../lib/remote/index.ts'
 import { getState, insert, patch, uid } from '../../lib/store.ts'
 import { attemptContent, startAttempt } from './attempts/standIn.ts'
 import { deliver, pullRequestText, refresh } from './delivery/standIn.ts'
-import { createCalls } from './calls.ts'
+import { createCalls, type Access } from './calls.ts'
 import { freeze, missing, nextKey, refusal } from './demoStore.ts'
 import type { DraftCollection } from './kit/kinds.ts'
 import { markOf } from './kit/spec.ts'
@@ -17,6 +17,8 @@ import { nowISO } from './kit/clock.ts'
 type FactoryApi = ReturnType<typeof createCalls>
 
 export const standIn = { reachable: true, refusesEdits: false, waitMs: 0 }
+
+export const access = { answer: async (): Promise<Access> => ({ enabled: false }) }
 
 const answers = new Map<unknown, unknown>()
 
@@ -82,6 +84,7 @@ function createSuggested(kind: FactoryKind, { project, record }: FactorySuggesti
 }
 
 const standIns = {
+  access: async () => access.answer(),
   createBlueprint: ({ requestId, project, title, body, requirements, section, parent, order }) => once(requestId, () => {
     const at = nowISO()
     const blueprint = {

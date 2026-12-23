@@ -5,7 +5,7 @@ import { useRoute } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
 import { ModulePanel } from '../frame/ModulePanel.tsx'
-import { computersPath, modulePath } from '../frame/paths.ts'
+import { computersPath, settingsPath } from '../frame/paths.ts'
 import { whenThere } from '../frame/whenThere.ts'
 import { pointAt } from './pointAt.ts'
 
@@ -20,12 +20,19 @@ const MAY: ComputersAt['may'] = [
   { label: 'Change files, run commands or search the web in a Factory chat', description: 'A chat reads the project’s records and suggests changes. You decide.', allowed: false },
 ]
 
+const SAYS: ComputersAt['says'] = {
+  ready: (agent, builds) => agent === 'claude' ? builds ? 'Ready for chats and work orders.' : 'Ready for chats.' : builds ? 'Ready for work orders.' : '',
+  windowsLine: 'Runs chats. Can’t build work orders on Windows yet.',
+  windowsRow: 'This computer can still run chats. Use a Mac or a Linux computer for work orders.',
+}
+
 export function Computers({ project, computer }: { project: Project; computer: string | null }) {
   const { query } = useRoute()
   const show = query['at']
   const name = useStore(s => s.computers?.find(one => one.id === computer)?.name)
   const at = useMemo((): ComputersAt => ({
     list: computersPath(project.id), one: id => computersPath(project.id, id), show, may: MAY, add: 'primary',
+    defaults: { title: 'Defaults', description: 'Used for new work unless you choose another setup.' }, says: SAYS,
     sub: { list: 'These computers are yours. You can use them in every project.', one: 'This computer is yours. You can use it in every project.' },
   }), [project.id, show])
   useEffect(() => {
@@ -34,7 +41,7 @@ export function Computers({ project, computer }: { project: Project; computer: s
   const { Computers: Parts } = actions
   return (
     <ModulePanel project={project} module="settings" title={<Crumbs items={[
-      { label: 'Settings', to: modulePath(project.id, 'settings') },
+      { label: 'Settings', to: settingsPath(project.id) },
       { label: 'Computers', ...(computer && { to: at.list }) },
       ...(computer ? [{ label: name ?? 'Not found' }] : []),
     ]} />}>

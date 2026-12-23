@@ -1,0 +1,25 @@
+import type { Project } from '../../../../../shared/index.ts'
+import { Icon, SidebarItem } from '../../../design-system/index.ts'
+import { settingsPath, TASK_SETTINGS } from '../frame/paths.ts'
+
+const GROUPS = [
+  { title: 'Project', pages: [['general', 'General'], ['phases', 'Phases'], ['labels', 'Labels']] },
+  { title: 'Personal', pages: [['computers', 'Computers']] },
+] as const
+
+export function SettingsAside({ project, current }: { project: Project; current: string | null }) {
+  return (
+    <nav aria-label="Settings" className="fac-set-list">
+      {GROUPS.map(({ title, pages }) => (
+        <section key={title} className="fac-chats" aria-label={title}>
+          <h3>{title}</h3>
+          {pages.map(([page, name]) => <SidebarItem key={page} to={settingsPath(project.id, page)} current={(current ?? 'general') === page}>{name}</SidebarItem>)}
+        </section>
+      ))}
+      <div className="fac-set-out">
+        <SidebarItem to={TASK_SETTINGS} end={<Icon name="openOut" size={14} className="fac-set-leaves" />}>Task app settings</SidebarItem>
+        <p>Profile, members, billing, notifications and security</p>
+      </div>
+    </nav>
+  )
+}

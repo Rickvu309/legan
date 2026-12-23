@@ -97,14 +97,15 @@ export function accountView(computer: Seen, id: AgentId, account: AgentAccount |
 const signInFails = (account: AgentAccount | null): boolean =>
   !!account && (account.state === 'expired' || account.state === 'signed_out' || (account.expiresAt !== null && Date.parse(account.expiresAt) <= Date.now()))
 
-export function installedView(computer: Seen, id: AgentId, account: AgentAccount | null, { builds, buildsHere }: { builds: boolean; buildsHere: boolean }): { tone: Tone; state: string; note: string } {
+export function installedView(computer: Seen, id: AgentId, account: AgentAccount | null, { builds, buildsHere, ready = () => 'Ready for documents and chats.' }: { builds: boolean; buildsHere: boolean; ready?: ((agent: AgentId, builds: boolean) => string) | undefined }): { tone: Tone; state: string; note: string } {
   const online = computer.status === 'online'
   const version = `Version ${computer.agents.find(a => a.id === id)?.version}`
   if (!builds) return { tone: online ? 'review' : 'neutral', state: online ? 'Ready' : 'Was ready', note: version }
   const parts = [`${version}.`]
   if (signInFails(account)) parts.push('Its sign-in doesn’t work now. See Accounts, below.')
   else {
-    if (online) parts.push('Ready for documents and chats.')
+    const says = online && ready(id, buildsHere && account?.state === 'ready')
+    if (says) parts.push(says)
     if (buildsHere && account?.state !== 'ready' && account?.state !== 'unknown') parts.push('Work orders need a connected account, below.')
   }
   return { tone: 'neutral', state: online ? 'Installed' : 'Was installed', note: parts.join(' ') }

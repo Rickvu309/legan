@@ -2,6 +2,7 @@ import type { ComponentProps, ComponentType, ReactNode } from 'react'
 import type { AgentSession, Computer, Doc, Issue, Team, ThisComputer } from '../../../shared/index.ts'
 import type { CommandMenu, Menu, usePopover } from '../design-system/index.ts'
 import type { AppState } from '../lib/store.ts'
+import type { AgentId, Label } from '../../../shared/index.ts'
 
 type AgentContext = NonNullable<AppState['workDraft']>
 
@@ -82,6 +83,8 @@ type ComputersAt = {
   one: (id: string) => string
   sub?: { list: string; one: string }
   add?: 'primary' | 'secondary'
+  defaults?: { title: string; description: string }
+  says?: { ready: (agent: AgentId, builds: boolean) => string; windowsLine: string; windowsRow: string }
   may?: readonly { label: string; description: string; allowed: boolean }[]
   show?: string | undefined
 }
@@ -110,6 +113,7 @@ type Actions = {
   makeDeckFrom: ((doc: Doc, work: unknown) => unknown) | null
   askLegan: ((prompt?: string, context?: AgentContext) => unknown) | null
   addComputer: (() => void) | null
+  editLabel: ((label: Label | null) => void) | null
   Computers: ComponentType<{ at: ComputersAt; id: string | null }> | null
   FeedingChannels: ComponentType<{ teamId: string; children: (channels: unknown) => ReactNode }> | null
   ModelChip: ComponentType<Record<string, unknown>> | null
@@ -147,6 +151,7 @@ export const actions: Actions = {
   makeDeckFrom: null,
   askLegan: null,
   addComputer: null,
+  editLabel: null,
   Computers: null,
   FeedingChannels: null,
   ModelChip: null,

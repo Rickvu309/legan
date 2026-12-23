@@ -95,7 +95,10 @@ function WorkspaceMenu({ popover }: { popover: Popover }) {
   const workspace = useStore(s => s.workspace)
   const cur = useStore(s => s.session.workspace)
   const list = workspaces.map(w => w.id === cur ? workspace : w)
+  const theme = useStore(s => s.settings.preferences.theme)
+  const setTheme = (theme: AppState['settings']['preferences']['theme']) => update(s => ({ settings: { ...s.settings, preferences: { ...s.settings.preferences, theme } } }))
   const items = [
+    ...(inFactory() ? [{ id: 'theme', label: 'Theme', submenuWidth: 160, submenu: (['System', 'Light', 'Dark'] as const).map(one => ({ id: one, label: one, radio: true, checked: theme === one, onSelect: () => setTheme(one) })) }] : []),
     { id: 'pref', label: 'Preferences…', ...(!inFactory() && { shortcut: 'G then S' }), onSelect: () => navigate('/settings/preferences') },
     { separator: true },
     { id: 'ws', label: 'Workspace settings', shortcut: 'G then K', onSelect: () => navigate('/settings/workspace') },

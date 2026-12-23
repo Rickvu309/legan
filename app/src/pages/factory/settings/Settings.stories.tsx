@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { Computer, FactoryPhase, MachineRepository } from '../../../../../shared/index.ts'
+import { getRoute, navigate } from '../../../lib/router.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { NO_RECORDS } from '../home/storyRecords.ts'
@@ -11,7 +12,9 @@ export default meta
 
 type Story = StoryObj<typeof meta>
 
-const PATH = '/factory/invoices/settings'
+const GENERAL = '/factory/invoices/settings'
+const PATH = `${GENERAL}/phases`
+const LABELS = `${GENERAL}/labels`
 const LONG = 'Kiểm thử cùng nhân viên kế toán và mười hai khách hàng đầu tiên trước khi mở cho tất cả mọi người'
 const UNBROKEN = 'Giai_đoạn_không_có_khoảng_trắng_nào_cả_để_ngắt_dòng_dù_màn_hình_chỉ_rộng_ba_trăm_hai_mươi_điểm_ảnh'
 
@@ -113,39 +116,139 @@ export const ArchiveAndRestore: Story = {
   },
 }
 
-export const Empty: Story = {
-  ...page(PATH, { setup: () => update({ ...NO_RECORDS, computers: [] }) }),
-  name: 'Nothing set up yet',
+const main = (canvasElement: HTMLElement) => within(canvasElement.querySelector<HTMLElement>('main')!)
+const sidebar = async (canvasElement: HTMLElement) => within(await within(canvasElement).findByRole('complementary', { name: 'Factory' }))
+const project = () => getState().projects.find(one => one.id === 'invoices')
+
+export const Second: Story = {
+  ...page('/factory/invoices/work-orders', { setup: fill }),
+  name: 'Settings opens its pages in the sidebar, and the main menu is one step back',
   play: async ({ canvasElement }) => {
-    for (const text of ['No phases yet', 'No labels used here yet', 'No repositories yet', 'No computers yet']) await expect(await within(canvasElement).findByText(text)).toBeVisible()
+    const side = await sidebar(canvasElement)
+    await userEvent.click(side.getByRole('link', { name: 'Settings' }))
+    await waitFor(() => expect(side.getByRole('link', { name: 'General' })).toHaveFocus())
+    await expect(getRoute().path).toBe(GENERAL)
+    for (const [name, path] of [['Phases', PATH], ['Labels', LABELS], ['Computers', `${GENERAL}/computers`]] as const) {
+      await userEvent.click(side.getByRole('link', { name }))
+      await waitFor(() => expect(main(canvasElement).getByRole('heading', { level: 1, name })).toBeVisible())
+      await expect(getRoute().path).toBe(path)
+      await expect(side.getByRole('link', { name })).toHaveAttribute('aria-current', 'page')
+    }
+    const out = side.getAllByRole('link').filter(one => !(one.getAttribute('href') ?? '').includes('/factory/'))
+    await expect(out.map(one => one.textContent), 'one way out').toEqual(['Task app settings'])
+    await expect(out[0]!.getAttribute('href')).toMatch(/\/settings\/preferences$/)
+    await userEvent.click(side.getByRole('button', { name: 'Settings, back to the main menu' }))
+    await waitFor(() => expect(side.getByRole('link', { name: 'Settings' })).toHaveFocus())
+    await expect(getRoute().path, 'the page stays open').toBe(`${GENERAL}/computers`)
+    await userEvent.click(side.getByRole('link', { name: 'Settings' }))
+    await expect(await side.findByRole('link', { name: 'General' })).toHaveAttribute('aria-current', 'page')
   },
 }
 
-export const Worst: Story = {
-  ...page(PATH, { setup: () => {
-    fill()
-    update(s => ({
-      factoryPhases: PHASES.map((one, n) => ({ ...one, name: n % 2 ? UNBROKEN : LONG, ...(n === 2 && { start: '2027-01-20', end: '2028-02-23' }) })),
-      labels: s.labels.map(one => ({ ...one, name: one.id === 'email' ? UNBROKEN : LONG })),
-      projects: s.projects.map(one => one.id === 'invoices' ? { ...one, name: LONG } : one),
-      computers: [{ ...STUDIO, name: LONG, repos: [repo(`github.com/${UNBROKEN}/${UNBROKEN}`)] }, { ...BOX, name: UNBROKEN }],
-    }))
-  } }),
-  name: 'Very long names',
+export const General: Story = {
+  ...page(GENERAL, { setup: fill }),
+  name: 'A finished edit is saved once, Escape puts it back, and Undo works',
+  play: async ({ canvasElement }) => {
+    const summary = await main(canvasElement).findByRole('textbox', { name: 'Summary' })
+    const before = project()?.summary
+    await userEvent.clear(summary)
+    await userEvent.type(summary, 'Not this{Escape}')
+    await expect(summary).toHaveValue(before)
+    await expect(project()?.summary).toBe(before)
+    await userEvent.clear(summary)
+    await userEvent.type(summary, '  Chase open invoices  {Enter}')
+    await waitFor(() => expect(project()?.summary).toBe('Chase open invoices'))
+    await waitFor(() => expect(screen.getByText('Summary updated')).toBeVisible())
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(summary).toHaveValue(before))
+    await expect(project()?.summary).toBe(before)
+    const name = main(canvasElement).getByRole('textbox', { name: 'Project name' })
+    const called = project()?.name
+    await userEvent.clear(name)
+    await userEvent.tab()
+    await waitFor(() => expect(name, 'a project keeps a name').toHaveValue(called))
+    await expect(project()?.name).toBe(called)
+  },
 }
 
-const fits = (id: string, width: number): Story => ({
-  ...inFrame(id, width, `Factory settings at ${width} px`),
-  name: `Nothing is cut off at ${width} px`,
+export const GeneralDark: Story = { ...page(GENERAL, { setup: fill }), globals: { theme: 'dark' } }
+
+export const Labels: Story = {
+  ...page(LABELS, { setup: fill }),
+  name: 'Labels: the most used first, and a label can be found, made and changed without leaving the Factory',
   play: async ({ canvasElement }) => {
-    const { doc } = await frameReady(canvasElement, id, (ready: Document) => ready.querySelector('.fac-set-phase'))
+    const rows = () => main(canvasElement).queryAllByRole('button').filter(one => one.classList.contains('setlist-row')).map(one => one.textContent)
+    await waitFor(() => expect(rows()[0]).toMatch(/^Email/))
+    await expect(rows().at(-1)).toMatch(/Unused here$/)
+    const find = main(canvasElement).getByRole('searchbox', { name: 'Find a label' })
+    await userEvent.type(find, 'zzz')
+    await expect(await main(canvasElement).findByText('No labels match “zzz”')).toBeVisible()
+    await userEvent.click(main(canvasElement).getByRole('button', { name: 'Clear' }))
+    await waitFor(() => expect(find).toHaveFocus())
+    await expect(rows().length).toBeGreaterThan(1)
+    const leaves = (inside: HTMLElement) => [...inside.querySelectorAll('a[href]')].map(one => one.getAttribute('href') ?? '').filter(href => !href.includes('/factory/'))
+    await userEvent.click(main(canvasElement).getByRole('button', { name: 'New label' }))
+    const fresh = await screen.findByRole('dialog', { name: 'New label' })
+    await expect(leaves(fresh), 'the form leads nowhere else').toEqual([])
+    await userEvent.type(within(fresh).getByRole('textbox', { name: /^Name/ }), 'Urgent')
+    await userEvent.click(within(fresh).getByRole('button', { name: 'Create label' }))
+    await waitFor(() => expect(getState().labels.some(one => one.name === 'Urgent')).toBe(true))
+    await userEvent.click(await main(canvasElement).findByRole('button', { name: /^Urgent/ }))
+    const edit = await screen.findByRole('dialog', { name: 'Edit label' })
+    await expect(leaves(edit), 'neither does editing').toEqual([])
+    const name = within(edit).getByRole('textbox', { name: /^Name/ })
+    await userEvent.clear(name)
+    await userEvent.type(name, 'Soon')
+    await userEvent.click(within(edit).getByRole('button', { name: 'Save' }))
+    await expect(await main(canvasElement).findByRole('button', { name: /^Soon/ })).toBeVisible()
+    await expect(getRoute().path).toBe(LABELS)
+    await expect(leaves(canvasElement.querySelector<HTMLElement>('main')!), 'nor the page').toEqual([])
+  },
+}
+
+export const LabelsDark: Story = { ...page(LABELS, { setup: fill }), globals: { theme: 'dark' } }
+
+export const Empty: Story = {
+  ...page(GENERAL, { setup: () => update({ ...NO_RECORDS, computers: [], labels: [] }) }),
+  name: 'Nothing set up yet',
+  play: async ({ canvasElement }) => {
+    for (const [path, text] of [[GENERAL, 'No repositories yet'], [PATH, 'No phases yet'], [LABELS, 'No labels yet'], [`${GENERAL}/nothing`, 'Page not found']] as const) {
+      navigate(path)
+      await waitFor(() => expect(main(canvasElement).getByText(text)).toBeVisible())
+    }
+  },
+}
+
+const worst = () => {
+  fill()
+  update(s => ({
+    factoryPhases: PHASES.map((one, n) => ({ ...one, name: n % 2 ? UNBROKEN : LONG, ...(n === 2 && { start: '2027-01-20', end: '2028-02-23' }) })),
+    labels: s.labels.map(one => ({ ...one, name: one.id === 'email' ? UNBROKEN : LONG })),
+    projects: s.projects.map(one => one.id === 'invoices' ? { ...one, name: LONG } : one),
+    computers: [{ ...STUDIO, name: LONG, repos: [repo(`github.com/${UNBROKEN}/${UNBROKEN}`)] }, { ...BOX, name: UNBROKEN }],
+  }))
+}
+
+export const Worst: Story = { ...page(PATH, { setup: worst }), name: 'Very long names, phases' }
+export const WorstGeneral: Story = { ...page(GENERAL, { setup: worst }), name: 'Very long names, general' }
+export const WorstLabels: Story = { ...page(LABELS, { setup: worst }), name: 'Very long names, labels' }
+
+const fits = (id: string, width: number, row: string): Story => ({
+  ...inFrame(id, width, `Factory settings at ${width} px`),
+  name: `${id.split('--')[1]} is not cut off at ${width} px`,
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, id, (ready: Document) => ready.querySelector(row))
     const out = [...doc.querySelectorAll('.setlist-card')].flatMap(card => {
       const edge = card.getBoundingClientRect().right
-      return [...card.querySelectorAll('a, button, .badge, .fac-set-wrap, .setlist-control')].filter(one => one.getBoundingClientRect().right > edge + 1)
+      return [...card.querySelectorAll('a, button, input, .badge, .fac-set-wrap, .setlist-control')].filter(one => one.getBoundingClientRect().right > edge + 1)
     })
     await expect(out.map(one => one.textContent)).toEqual([])
   },
 })
 
-export const At390 = fits('pages-factory-settings--worst', 390)
-export const At320 = fits('pages-factory-settings--worst', 320)
+export const At390 = fits('pages-factory-settings--worst', 390, '.fac-set-phase')
+export const At320 = fits('pages-factory-settings--worst', 320, '.fac-set-phase')
+export const GeneralAt390 = fits('pages-factory-settings--worst-general', 390, '.fac-set-detail')
+export const GeneralAt320 = fits('pages-factory-settings--worst-general', 320, '.fac-set-detail')
+export const LabelsAt390 = fits('pages-factory-settings--worst-labels', 390, '.fac-set-dot')
+export const LabelsAt320 = fits('pages-factory-settings--worst-labels', 320, '.fac-set-dot')

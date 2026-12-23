@@ -69,6 +69,8 @@ function LabelDialog({ close, label }: { close: () => void; label?: Label }) {
   )
 }
 
+export const openLabel = (label: Label | null) => void openDialog(close => <LabelDialog close={close} {...(label && { label })} />)
+
 function GroupDialog({ close, group }: { close: () => void; group?: LabelGroup }) {
   const [name, setName] = useState(group?.name ?? '')
   const submit = () => {

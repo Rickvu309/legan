@@ -19,6 +19,7 @@ import { openNewRequirement } from '../requirements/NewRequirement.tsx'
 import { Requirements } from '../requirements/Requirements.tsx'
 import { RequirementsAside } from '../requirements/RequirementsAside.tsx'
 import { Settings } from '../settings/Settings.tsx'
+import { SettingsAside } from '../settings/SettingsAside.tsx'
 import { openNewTheme } from '../feedback/MakeWork.tsx'
 import { openNewTestRun } from '../tests/NewTestRun.tsx'
 import { openNewTestCase } from '../tests/NewTestCase.tsx'
@@ -79,5 +80,5 @@ export const MODULES: readonly FactoryModule[] = [
     create: { label: 'New feedback', shortcut: 'n f', run: project => openAddFeedback(project) },
     sections: { themes: { label: 'New theme', run: project => openNewTheme({ project }) } },
   },
-  { id: 'settings', label: 'Settings', icon: 'gear', key: 'g s', group: 'setup', Page: Settings, deeper: 'computers' },
+  { id: 'settings', label: 'Settings', icon: 'gear', key: 'g s', group: 'setup', Page: Settings, Aside: SettingsAside, deeper: 'computers' },
 ]

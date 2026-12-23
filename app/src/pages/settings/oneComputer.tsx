@@ -81,7 +81,7 @@ function AgentRow({ computer, id, builds }: { computer: Computer; id: AgentId; b
   const account = useStore(s => s.agentAccounts?.find(a => a.machine === computer.id && a.agent === id))
   const online = computer.status === 'online'
   const problem = problemOf(computer, id)
-  const installed = installedView(computer, id, account ?? null, { builds, buildsHere: !isWindows(computer) })
+  const installed = installedView(computer, id, account ?? null, { builds, buildsHere: !isWindows(computer), ready: use(ComputersPlace).says?.ready })
   return (
     <SettingsRow className="pc-detail" icon={<ModelLogo agent={id} size={DETAIL_ICON} />} label={AGENTS[id].label}
       description={problem ? readiness(computer, id).text : installed.note}>
@@ -174,14 +174,14 @@ function RepositoryRow({ repo }: { repo: MachineRepository }) {
 }
 
 function Repositories({ computer }: DetailProps) {
-  const { show } = use(ComputersPlace)
+  const { show, says } = use(ComputersPlace)
   const repos = problemsFirst(computer.repos ?? [])
   const [all, setAll] = useState(() => repos.findIndex(repo => `repository:${repo.key}` === show) >= SHOWN_REPOS)
   const hidden = repos.length - SHOWN_REPOS
   return (
     <DetailSection computer={computer} title="Repositories" description="Work orders build only in repositories you added on this computer. Legan can’t add one from here.">
       <SettingsCard flush>
-        {isWindows(computer) ? <SettingsRow label="Building isn’t available on Windows yet" description="This computer still writes documents. Use a Mac or a Linux computer for work orders." />
+        {isWindows(computer) ? <SettingsRow label="Building isn’t available on Windows yet" description={says?.windowsRow ?? 'This computer still writes documents. Use a Mac or a Linux computer for work orders.'} />
           : !computer.repos ? <SettingsRow data-part="update" label="Update Legan on this computer" description="Legan on that computer needs an update before it can build. Run the command from Add computer on it to update now." />
             : <>
               {(all ? repos : repos.slice(0, SHOWN_REPOS)).map(repo => <RepositoryRow key={repo.key} repo={repo} />)}
