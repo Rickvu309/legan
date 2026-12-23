@@ -61,9 +61,10 @@ function makeBrowser() {
     get length() { return map.size },
     key: (i: number) => [...map.keys()][i] ?? null,
     getItem: (k: string) => map.get(k) ?? null,
-    setItem: (k: string, v: string) => { const others = [...map].reduce((sum, [name, text]) => sum + (name === k ? 0 : text.length), 0); if (v.length > full.at || others + v.length > full.total) throw new Error('QuotaExceededError'); writes.count++; map.set(k, v) },
+    setItem: (k: string, v: string) => { const others = [...map].reduce((sum, [name, text]) => sum + (name === k ? 0 : text.length), 0); if (v.length > full.at || others + v.length > full.total) throw new Error('QuotaExceededError'); writes.count++; const fresh = !map.has(k); map.set(k, v); if (fresh) for (const w of watchers) w.fn(k) },
     removeItem: (k: string) => { map.delete(k) },
   }
+  const watchers = new Set<{ page: object; fn: (key: string) => void }>()
   const holders = new Map<string, { page: object; end: () => void }>()
   const waiting: { name: string; page: object; work: (lock: { name: string } | null) => unknown }[] = []
   function grant() {
@@ -79,13 +80,15 @@ function makeBrowser() {
     if (ifAvailable && holders.has(name)) return Promise.resolve(work(null))
     return new Promise(resolve => { waiting.push({ name, page, work: lock => { const got = work(lock); void Promise.resolve(got).then(resolve); return got } }); grant() })
   } })
+  const watchFor = (page: object) => (fn: (key: string) => void) => { const w = { page, fn }; watchers.add(w); return () => watchers.delete(w) }
   const gone = (page: object) => {
+    for (const w of watchers) if (w.page === page) watchers.delete(w)
     for (let i = waiting.length - 1; i >= 0; i--) if (waiting[i]!.page === page) waiting.splice(i, 1)
     for (const held of Array.from(holders.values())) if (held.page === page) held.end()
   }
   let snap: unknown = null
   const cache: SnapshotStore = { read: async () => copy(snap), write: async next => { snap = copy(next) } }
-  return { map, storage, full, writes, locksFor, gone, cache, keep: () => [...map].filter(([k]) => k.startsWith('legan.drafts.changes.')) }
+  return { map, storage, full, writes, watchFor, locksFor, gone, cache, keep: () => [...map].filter(([k]) => k.startsWith('legan.drafts.changes.')) }
 }
 
 type Browser = ReturnType<typeof makeBrowser>
@@ -99,11 +102,12 @@ async function openPage(server: Server, browser: Browser, { account = 'acct_1', 
   const page = { dead: false }
   const late: (() => void)[] = []
   const posts: Mutation[][] = []
-  const net = { fates, status, offline: false }
+  const net = { fates, status, offline: false, hold: false }
   const timers = new Set<() => void>()
   const never = new Promise<never>(() => {})
   const fetch: ClientOptions['fetch'] = async (url, init) => {
     if (page.dead) return never
+    if (net.hold && !url.endsWith('/sync/snapshot')) return { status: 503, ok: false, json: async () => ({}) }
     if (url.endsWith('/sync/snapshot')) return snapshot === 'never' ? never : { status: 200, ok: true, json: async () => server.snapshot() }
     const { mutations } = JSON.parse(init.body as string) as { mutations: Mutation[] }
     posts.push(mutations)
@@ -139,7 +143,7 @@ async function openPage(server: Server, browser: Browser, { account = 'acct_1', 
   const client = createClient({ store, fetch, EventSource: Stream, defaults: () => ({ ...base() }), cache: browser.cache, before: browser.keep().length ? () => keep() : null, now, every: () => () => {}, visible: () => () => {}, sleep: () => turn(2) })
   const keep = () => {
     if (!keeping) {
-      keeper = client.keep(queue => keepChanges((edits = queue.edits, queue), { storage: browser.storage, account, locks: locks ? (wait ? slow : real) : null, tab: own, tell: next => { asks = next }, later: fn => { timers.add(fn); return () => timers.delete(fn) } }))
+      keeper = client.keep(queue => keepChanges((edits = queue.edits, queue), { storage: browser.storage, account, locks: locks ? (wait ? slow : real) : null, tab: own, watch: browser.watchFor(page), tell: next => { asks = next }, later: fn => { timers.add(fn); return () => timers.delete(fn) } }))
       keeping = keeper.taken
     }
     return keeping
@@ -444,6 +448,87 @@ test('a tab still open keeps its own changes, and another tab takes them over wh
   await turn(30)
   other.tick()
   assert.deepEqual([server.get('issues', 'ISS-1')?.['title'], other.find('issues', 'ISS-1')?.['title'], browser.keep()], ['Mine', 'Mine', []])
+})
+
+test('two fields that turn out newer one after the other end in one question with both', async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  const first = await openPage(server, browser, { fates: ['cut'] })
+  first.change('issues', 'ISS-1', { title: 'Mine', status: 'done' })
+  await turn()
+  first.close()
+  server.theirs('issues', 'ISS-1', { title: 'Theirs' })
+  const next = await openPage(server, browser, { restore: false })
+  const sent = next.posts.length
+  await next.keep()
+  for (let i = 0; i < 400 && next.posts.length < sent + 1; i++) await Promise.resolve()
+  server.theirs('issues', 'ISS-1', { status: 'canceled' })
+  await turn(30)
+  assert.deepEqual([server.get('issues', 'ISS-1')?.['title'], server.get('issues', 'ISS-1')?.['status'], next.questions().map(q => [q.kind, q.mine])], ['Theirs', 'canceled', [['changed', { title: 'Mine', status: 'done' }]]])
+})
+
+test('a second copy of a list adds nothing to what a question already holds', async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  const first = await openPage(server, browser, { fates: ['cut'], locks: false })
+  first.add('issues', { id: 'ISS-2', title: 'Mine', status: 'backlog' })
+  first.change('issues', 'ISS-2', { status: 'done' })
+  await turn()
+  first.close()
+  const copyOfList = browser.keep()[0]!
+  server.put('issues', { id: 'ISS-2', title: 'Someone else’s', status: 'todo' })
+  const next = await openPage(server, browser, { locks: false })
+  await turn(30)
+  next.close()
+  browser.map.set(copyOfList[0], copyOfList[1])
+  const last = await openPage(server, browser, { locks: false })
+  await turn(30)
+  assert.deepEqual([server.get('issues', 'ISS-2')?.['status'], last.questions().map(q => q.kind)], ['todo', ['taken']])
+})
+
+test('a frozen tab that wakes after another tab took its list sends nothing again, whatever was decided meanwhile', async () => {
+  for (const then of ['sent', 'renamed again', 'kept somebody else’s'] as const) {
+    const server = seeded()
+    const browser = makeBrowser()
+    const asleep = await openPage(server, browser, { locks: false })
+    asleep.net.hold = true
+    asleep.change('issues', 'ISS-1', { title: 'Mine' })
+    await turn()
+    asleep.tick()
+    if (then === 'kept somebody else’s') server.theirs('issues', 'ISS-1', { title: 'Theirs' })
+    const other = await openPage(server, browser, { locks: false })
+    await turn(30)
+    if (then === 'renamed again') other.change('issues', 'ISS-1', { title: 'Newest' })
+    if (then === 'kept somebody else’s') other.answer(other.questions()[0]!.id, false)
+    await turn(30)
+    const before = server.log.length
+    asleep.net.hold = false
+    await turn(60)
+    const want = then === 'sent' ? 'Mine' : then === 'renamed again' ? 'Newest' : 'Theirs'
+    assert.deepEqual([then, server.get('issues', 'ISS-1')?.['title'], server.log.slice(before).filter(e => e.k === 'issues/ISS-1').length, asleep.client.pendingCount()], [then, want, 0, 0])
+  }
+})
+
+test('a list another tab first writes after this tab has opened is taken over too, once that tab is gone', async () => {
+  for (const locks of [true, false]) {
+    const server = seeded()
+    const browser = makeBrowser()
+    const busy = await openPage(server, browser, { locks })
+    const other = await openPage(server, browser, { locks })
+    busy.net.fates.push('cut')
+    busy.change('issues', 'ISS-1', { title: 'Mine' })
+    await turn()
+    busy.tick()
+    await turn(30)
+    assert.deepEqual([locks, server.get('issues', 'ISS-1')?.['title'], other.find('issues', 'ISS-1')?.['title']], [locks, 'Old title', 'Old title'])
+    busy.crash()
+    await turn(30)
+    assert.equal(server.get('issues', 'ISS-1')?.['title'], locks ? 'Mine' : 'Old title')
+    other.crash()
+    await openPage(server, browser, { locks })
+    await turn(30)
+    assert.deepEqual([locks, server.get('issues', 'ISS-1')?.['title'], server.log.filter(e => e.k === 'issues/ISS-1').length], [locks, 'Mine', 2])
+  }
 })
 
 test('a change answered at once is never written, waiting changes share one write, and a list this version cannot read is left out', async () => {
