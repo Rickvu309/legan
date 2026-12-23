@@ -60,7 +60,7 @@ export const Send: Story = {
     const input = await box(canvasElement)
     await userEvent.type(input, 'Which requirements have no blueprint?{Enter}')
     await waitFor(() => expect(within(canvasElement).getByRole('complementary', { name: 'Agent' })).toBeVisible())
-    await waitFor(() => expect(getState().runs[0]).toMatchObject({ project: 'invoices', prompt: 'Which requirements have no blueprint?' }))
+    await waitFor(() => expect(getState().agentSessions[0]).toMatchObject({ project: 'invoices', title: 'Which requirements have no blueprint?' }))
     await expect(within(canvasElement).queryByRole('textbox', { name: 'Ask Legan about this project' }), 'one box at a time').toBeNull()
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Close agent' }))
     await expect(await box(canvasElement)).toHaveValue('')
@@ -91,7 +91,7 @@ export const AddADocument: Story = {
     await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Invoice reminder guide' }))
     await userEvent.keyboard('{Escape}')
     await userEvent.type(await box(canvasElement), 'What does it say?{Enter}')
-    await waitFor(() => expect(getState().runs[0]?.sources).toHaveLength(1))
+    await waitFor(() => expect(getState().agentSessions[0]?.sources).toHaveLength(1))
   },
 }
 
