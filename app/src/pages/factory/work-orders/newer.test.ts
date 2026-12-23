@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Blueprint, Criterion, SpecRevision, WorkPins } from '../../../../../shared/index.ts'
-import { missingOf } from './missing.ts'
+import { missingOf, missingParts } from './missing.ts'
 import { newerRevision, takeCriteria } from './newer.ts'
 
 const AT = '2027-01-10T08:00:00.000Z'
@@ -38,6 +38,7 @@ test('only the changes a person takes reach the criteria, and every id stays', (
 test('an order says the first thing it still misses', () => {
   const full = { pins, body: [{ id: 'x', type: 'p' as const, text: 'Build it.' }], criteria: [{ id: 'a', text: 'Works.' }], repository: 'github.com/kestrel/portal' }
   assert.equal(missingOf(full), null)
+  assert.deepEqual(missingParts({ pins: null, body: [], criteria: [], repository: null }), ['blueprint', 'text', 'criterion', 'repository'])
   assert.equal(missingOf({ ...full, body: [], repository: null }), 'Write what to build first.')
   assert.equal(missingOf({ ...full, criteria: [{ id: 'a', text: ' ' }] }), 'Add an acceptance criterion first.')
   assert.equal(missingOf({ ...full, repository: null }), 'Choose a repository first.')

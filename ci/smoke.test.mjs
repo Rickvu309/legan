@@ -11,7 +11,7 @@ import { smoke } from './smoke.mjs'
 const SECRET = 'a'.repeat(64)
 const VERSION = '0123456789abcdef0123456789abcdef01234567'
 
-async function startBackend({ edgeSecret = SECRET, version = VERSION } = {}) {
+async function startBackend({ edgeSecret = SECRET, version = VERSION, accepts = origin => origin?.startsWith('http://127.0.0.1:') } = {}) {
   const server = createServer((req, res) => {
     const send = (status, body) => {
       res.writeHead(status, { 'content-type': 'application/json' })
@@ -20,7 +20,7 @@ async function startBackend({ edgeSecret = SECRET, version = VERSION } = {}) {
     const path = new URL(req.url, 'http://backend').pathname
     if (path === '/api/health') return send(200, { ok: true, version, db: 'ok' })
     if (edgeSecret && req.headers['x-legan-edge'] !== edgeSecret) return send(404, { error: { code: 'not_found', message: 'Nothing is here.' } })
-    if (req.method === 'POST' && req.headers.origin !== 'https://legan.app') return send(403, { error: { code: 'origin_refused', message: 'No.' } })
+    if (req.method === 'POST' && !accepts(req.headers.origin)) return send(403, { error: { code: 'origin_refused', message: 'No.' } })
     return send(404, { error: { code: 'not_found', message: 'Nothing is here.' } })
   })
   server.listen(0, '127.0.0.1')
@@ -41,7 +41,7 @@ test('a healthy deploy passes every check through the real Worker', async t => {
   const { site, backend } = await setup(t)
   const results = await smoke({ site, backend, version: VERSION })
   assert.deepEqual(results.map(r => [r.name, r.ok]), [
-    ['landing', true], ['site health', true], ['site edge secret', true], ['backend health', true], ['backend refuses', true],
+    ['landing', true], ['site health', true], ['site edge secret', true], ['site saves', true], ['site redirects', true], ['backend health', true], ['backend refuses', true],
   ])
 })
 
@@ -52,7 +52,7 @@ test('each broken setup fails its own check with the reason', async t => {
   })
   await t.test('the Worker sends a different secret', async t => {
     const { site } = await setup(t, { site: { edgeSecret: 'b'.repeat(64) } })
-    assert.deepEqual(Object.keys(failures(await smoke({ site }))), ['site edge secret'])
+    assert.deepEqual(Object.keys(failures(await smoke({ site }))), ['site edge secret', 'site saves'])
   })
   await t.test('the backend has no secret', async t => {
     const { site, backend } = await setup(t, { backend: { edgeSecret: '' } })
@@ -74,7 +74,7 @@ test('--site-version checks the commit the Worker was built from', async t => {
   await t.test('the stamped commit passes', async t => {
     const { site } = await setup(t, { site: { stamp: { commit: VERSION, dirty: false } } })
     const results = await smoke({ site, siteVersion: VERSION })
-    assert.deepEqual(results.map(r => [r.name, r.ok]), [['landing', true], ['site version', true], ['site health', true], ['site edge secret', true]])
+    assert.deepEqual(results.map(r => [r.name, r.ok]), [['landing', true], ['site version', true], ['site health', true], ['site edge secret', true], ['site saves', true], ['site redirects', true]])
   })
   await t.test('another commit, a dirty build or no stamp fails with the reason', async t => {
     const other = await setup(t, { site: { stamp: { commit: 'f'.repeat(40), dirty: false } } })
@@ -95,13 +95,18 @@ test('the command prints one line per check and exits 1 on a failure, 2 on bad a
   const run = args => promisify(execFile)(process.execPath, [join(import.meta.dirname, 'smoke.mjs'), ...args]).then(r => ({ code: 0, ...r }), e => e)
   const ok = await run([site, '--backend', backend, '--version', VERSION])
   assert.equal(ok.code, 0)
-  assert.match(ok.stdout, /All 5 checks passed\./)
+  assert.match(ok.stdout, /All 7 checks passed\./)
   const stamped = await run([site, '--site-version', VERSION])
   assert.equal(stamped.code, 1)
   assert.match(stamped.stdout, /^fail {2}site version {6}expected 200 with a commit/m)
   const bad = await run([site, '--version', 'nope'])
   assert.equal(bad.code, 1)
   assert.match(bad.stdout, /^fail {2}site health {7}expected version nope/m)
-  assert.match(bad.stdout, /1 of 3 checks failed\./)
+  assert.match(bad.stdout, /1 of 5 checks failed\./)
   for (const args of [[], ['not a url'], [site, '--bogus'], [site, site]]) assert.equal((await run(args)).code, 2, args.join(' '))
+})
+
+test('a backend that refuses every change from the real site fails, although it also refuses a foreign one', async t => {
+  const { site } = await setup(t, { backend: { accepts: () => false } })
+  assert.deepEqual(Object.keys(failures(await smoke({ site }))), ['site saves'])
 })

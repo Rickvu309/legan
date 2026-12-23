@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createClient } from './client.ts'
 import type { ClientOptions, Mutation, Outcome, SnapshotStore } from './client.ts'
-import { forgetDrafts } from './drafts.ts'
+import { forgetDrafts } from './leave.ts'
 import { OLD_MS, keepChanges } from './kept.ts'
 import type { AppState } from '../store.ts'
 import type { Keeper, KeptLocks } from './kept.ts'
@@ -430,7 +430,7 @@ test('kept changes belong to one account, and signing out wipes them', async () 
   assert.deepEqual([other.client.pendingCount(), browser.keep().length], [0, 1])
   first.client.stop()
   other.client.stop()
-  forgetDrafts(browser.storage)
+  forgetDrafts(browser.storage, 'acct_1')
   assert.deepEqual(browser.keep(), [])
 })
 

@@ -1,11 +1,11 @@
 import { useEffect, useRef, type KeyboardEvent } from 'react'
 import { Button, Field, Icon, IconButton, Textarea } from '../../../design-system/index.ts'
-import { whenText } from '../../../lib/when.ts'
 import { StageMark } from '../kit/marks.tsx'
 import { useChoices } from './SpecChange.tsx'
 import { reviewPath } from './paths.ts'
 import type { ReviewState } from './useReview.ts'
 import { evidenceShort, gapWords, verdictShort } from './words.ts'
+import { whenText } from '../kit/clock.ts'
 
 const Problem = ({ text }: { text: string | null }) => <p className="fac-rv-problem" role="alert">{text}</p>
 

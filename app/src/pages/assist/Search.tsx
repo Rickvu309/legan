@@ -1,9 +1,10 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Avatar, Button, Collection, EmptyState, FilterBar, Icon, IconButton, Input, Menu, Popover, Select, StatusIcon, Toggle, useHotkey, usePopover } from '../../design-system/index.ts'
 import { navigate } from '../../lib/router.ts'
+import { actions } from '../../shell/actions.ts'
 import { update, useStore } from '../../lib/store.ts'
 import type { AppState } from '../../lib/store.ts'
-import { STATUS_TYPES, TYPES, ageText, highlightParts, searchAll } from './match.ts'
+import { STATUS_TYPES, ageText, highlightParts, searchAll, searchTypes } from './match.ts'
 
 type SearchView = AppState['searchView']
 type ListFilter = SearchView['filters'][number]
@@ -31,8 +32,11 @@ const PAUSE = 150
 
 export function Search({ query }: { query: { q?: string; type?: string } }) {
   const q = (query.q || '').trim()
-  const type = TYPES.some(t => t.id === query.type) ? query.type! : 'all'
   const state = useStore(s => s)
+  const { finding } = actions
+  const found = finding?.(state, '/search')
+  const types = searchTypes(found)
+  const type = types.some(t => t.id === query.type) ? query.type! : 'all'
   const view = state.searchView
   const filters = useMemo(() => view.filters ?? [], [view.filters])
   const order = view.order ?? 'relevance'
@@ -54,24 +58,24 @@ export function Search({ query }: { query: { q?: string; type?: string } }) {
   }, [typed])
   const settled = term === typed
 
-  const hits = useMemo(() => term ? searchAll(state, term, { type, done: view.done, filters, order }) : [],
-    [state.issues, state.reviews, state.session.me, state.projects, state.initiatives, state.documents, state.people, state.teams, state.runs, state.agentSessions, term, type, view.done, filters, order])
+  const hits = useMemo(() => term ? searchAll(state, term, { found: finding?.(state, '/search'), type, done: view.done, filters, order }) : [],
+    [finding, state.settings.features, state.requirements, state.blueprints, state.factoryRevisions, state.workOrders, state.workAttempts, state.testCases, state.testRuns, state.feedback, state.feedbackThemes, state.issues, state.reviews, state.session.me, state.projects, state.initiatives, state.documents, state.people, state.teams, state.runs, state.agentSessions, term, type, view.done, filters, order])
   const recentRows: Row[] = recents.length ? [...recents.map(item => ({ type: 'recent', id: item, title: item })), { type: 'clear', id: 'clear', title: 'Clear history' }] : []
   const [held, setHeld] = useState(hits)
   useEffect(() => { if (settled || hits.length) setHeld(hits) }, [hits, settled])
   const live = typed ? (settled ? hits : held) : []
   const rows: Row[] = typed ? live : recentRows
   const expanded = rows.length > 0
-  const none = type === 'all' ? `No results for “${term}”` : `No ${TYPES.find(t => t.id === type)!.noun} match “${term}”`
+  const none = type === 'all' ? `No results for “${term}”` : `No ${types.find(t => t.id === type)!.noun} match “${term}”`
   const said = !typed || !settled ? '' : hits.length ? `${hits.length} ${hits.length === 1 ? 'result' : 'results'}` : none
   const [announced, setAnnounced] = useState('')
   useEffect(() => { if (!typed || settled) setAnnounced(said) }, [said, typed, settled])
   const answered = typed && term
-  const inAll = answered && !hits.length && type !== 'all' ? searchAll(state, term, { done: view.done, filters }).length : 0
+  const inAll = answered && !hits.length && type !== 'all' ? searchAll(state, term, { found, done: view.done, filters }).length : 0
   const missed = answered && !hits.length && {
     all: inAll,
     filters: filters.length > 0,
-    done: !view.done && searchAll(state, term, { type, done: true, filters }).length > 0,
+    done: !view.done && searchAll(state, term, { found, type, done: true, filters }).length > 0,
   }
 
   useEffect(() => { setText(q); setTerm(q) }, [q])
@@ -129,7 +133,7 @@ export function Search({ query }: { query: { q?: string; type?: string } }) {
 
   const teams = state.teams
   return (
-    <Collection className="as-search" label="Search in" tabs={TYPES} value={type} onChange={id => set(typed, id)}
+    <Collection className="as-search" label="Search in" tabs={types} value={type} onChange={id => set(typed, id)}
       resultsRef={list} title={<>
         <Icon name="asSearch14" />
         <Input bare ref={input} value={text} placeholder="Search…" aria-label="Search"
@@ -172,7 +176,7 @@ export function Search({ query }: { query: { q?: string; type?: string } }) {
       <p className="sr-only" role="status" aria-live="polite">{announced}</p>
       <div className="as-s-body" id={resultsId} role={expanded ? 'listbox' : undefined} tabIndex={expanded ? 0 : undefined} aria-label={expanded ? (typed ? 'Search results' : 'Recent searches') : undefined}>
         {!typed && !rows.length && (
-          <EmptyState illustration="search" variant="compact" title="Search" text={'Find ' + TYPES.slice(1).map(t => t.noun).join(', ').replace(/, ([^,]+)$/, ', and $1')} />
+          <EmptyState illustration="search" variant="compact" title="Search" text={'Find ' + types.slice(1).map(t => t.noun).join(', ').replace(/, ([^,]+)$/, ', and $1')} />
         )}
         {missed && (
           <EmptyState variant="inline" title={none}
@@ -193,14 +197,16 @@ export function Search({ query }: { query: { q?: string; type?: string } }) {
             )
           }
           const team = teams.find(t => t.id === item.team)
+          const { record } = item
+          const context = record ? [record.key, record.words(), record.place].filter(Boolean).join(', ') : item.context || item.ref
           return (
             <div key={item.type + item.id} {...pick} className={'as-s-row' + (item.match ? ' has-match' : '') + (sel ? ' active' : '')}>
-              <span className="as-s-kind">{TYPES.find(t => t.id === item.type)!.kind}</span>
-              <span className="as-s-icon" title={item.state}>{item.type === 'issues' ? <StatusIcon status={item.status} /> : <Icon name={ICON[item.type]!} />}</span>
+              <span className="as-s-kind">{record?.kind ?? types.find(t => t.id === item.type)!.kind}</span>
+              <span className="as-s-icon" title={item.state}>{item.type === 'issues' ? <StatusIcon status={item.status} /> : <Icon name={record?.icon ?? ICON[item.type]!} />}</span>
               <span className="as-s-main">
                 <span className="as-s-title">
                   <span className="as-s-name"><Hl text={item.title} q={term} /></span>
-                  {(item.context || item.ref) && <span className={'as-s-ctx' + (item.excerpt ? ' excerpt' : '')}>{!item.excerpt && <Icon name="chevronRight" />}<span className="as-s-ctx-text">{item.context || item.ref}</span></span>}
+                  {context && <span className={'as-s-ctx' + (item.excerpt ? ' excerpt' : '')}>{!item.excerpt && <Icon name="chevronRight" />}<span className="as-s-ctx-text">{context}</span></span>}
                 </span>
                 {item.match && <span className="as-s-match"><Hl text={item.match} q={term} /></span>}
               </span>

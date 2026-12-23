@@ -7,6 +7,8 @@ export type AttemptProps = SlotProps & { attempt: WorkAttempt }
 
 export type Step = { primary: ReactNode; note: ReactNode; buildAgain?: () => void }
 
+export type Before = (go: () => void) => void
+
 export type UseStep = (order: WorkOrder, attempts: readonly WorkAttempt[], saved: () => Promise<void>) => Step | null
 
 type Slots = {
@@ -14,8 +16,10 @@ type Slots = {
   AttemptLine: ComponentType<AttemptProps> | null
   ReviewSlot: ComponentType<AttemptProps> | null
   TargetSlot: ComponentType<SlotProps> | null
-  DeliverySlot: ComponentType<SlotProps & { onBuildAgain?: () => void }> | null
-  useBuild: UseStep
+  DeliverySlot: ComponentType<SlotProps> | null
+  FoundBy: ComponentType<{ order: WorkOrder }> | null
+  CustomerVoice: ComponentType<{ kind: 'workOrder'; id: string; project: string }> | null
+  useBuild: (...args: [...Parameters<UseStep>, before: Before]) => Step | null
   useReview: UseStep
   useDelivery: UseStep
 }
@@ -28,6 +32,8 @@ export const slots: Slots = {
   ReviewSlot: null,
   TargetSlot: null,
   DeliverySlot: null,
+  FoundBy: null,
+  CustomerVoice: null,
   useBuild: none,
   useReview: none,
   useDelivery: none,

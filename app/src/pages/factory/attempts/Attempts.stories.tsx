@@ -3,6 +3,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, patch } from '../../../lib/store.ts'
 import { inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { standIn } from '../api.ts'
+import { nowMs } from '../kit/clock.ts'
 import { ORDER, THERE, at, attempt, check, evidence, review, show, type Scene } from './samples.ts'
 
 const meta = {
@@ -21,11 +22,7 @@ const scene = (next: Scene, path = '/work-order/WO-1') => page(path, { setup: ()
 const phone = (story: string): Story => inFrame(`pages-attempts--${story}`, 320, 'Attempts on a phone')
 const attempts = () => getState().workAttempts!
 const card = async (canvas: HTMLElement, n: number) => within(await within(canvas).findByRole('article', { name: `Attempt ${n}` }))
-const side = (canvas: HTMLElement) => waitFor(() => {
-  const place = canvas.querySelector<HTMLElement>('.iss-page:not([data-inline]) .iss-side, .iss-page[data-inline] .iss-tools')
-  if (!place) throw new Error('The page has no place for its next step yet.')
-  return within(place)
-})
+const side = async (canvas: HTMLElement) => within(await within(canvas).findByRole('region', { name: 'Next step' }))
 
 const asked = 'Some clients have no time zone. Should I use Asia/Ho_Chi_Minh for them, or skip them?'
 const summary = 'Added an hourly job that emails a client three days before an invoice is due. Reminders are claimed in a new table, so a second run sends nothing.'
@@ -90,7 +87,7 @@ export const Queued: Story = {
 export const QueuedOnAPhone: Story = phone('queued')
 
 export const Running: Story = {
-  ...scene({ stage: 'running', attempts: [attempt(1, 'running', { target: THERE, startedAt: at(2, 10) })], steps: { 'run-1': { run: { claimedAt: new Date(Date.now() - 373_000).toISOString() } } } }),
+  ...scene({ stage: 'running', attempts: [attempt(1, 'running', { target: THERE, startedAt: at(2, 10) })], steps: { 'run-1': { run: { claimedAt: new Date(nowMs() - 373_000).toISOString() } } } }),
   play: async ({ canvasElement }) => {
     const one = await card(canvasElement, 1)
     await expect(one.getByRole('timer', { name: 'Time worked' })).toHaveTextContent(/^6:1\d$/)
@@ -150,6 +147,18 @@ export const Finished: Story = {
   },
 }
 export const FinishedOnAPhone: Story = phone('finished')
+
+export const GivenAfterAReview: Story = {
+  ...scene({ stage: 'review', attempts: [attempt(2, 'done', { summary, answers: [{ attempt: 1, question: 'Which email template?', answer: 'Use the Vietnamese one' }], feedback: [{ attempt: 1, note: 'Send only one reminder.', unmet: [] }] })], steps: { 'run-2': { end: summary } } }),
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await card(canvasElement, 2)).getByRole('button', { name: 'See what it was given' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'What attempt 2 was given' }))
+    const said = within(await dialog.findByRole('region', { name: 'What you said before' }))
+    await waitFor(() => expect(said.getByText('Use the Vietnamese one')).toBeVisible())
+    await expect(said.getByText('The agent asked in attempt 1: Which email template?')).toBeVisible()
+    await expect(said.getByText('Send only one reminder.')).toBeVisible()
+  },
+}
 
 const failed = (reason: string, error: string, more: Parameters<typeof attempt>[2] = {}) => scene({ stage: 'failed', attempts: [attempt(1, 'failed', { reason, error, ...more })], steps: { 'run-1': { end: error } } })
 

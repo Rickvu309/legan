@@ -1,6 +1,6 @@
 ---
 title: Make a work order
-description: Cut one piece out of an approved blueprint, say what is out of scope, and choose the repository.
+description: Cut one piece out of an approved blueprint, plan it with phases and dependencies, and mark it ready to build.
 icon: folder
 ---
 
@@ -8,37 +8,73 @@ A work order is one piece of a blueprint that an agent can build and you can che
 
 ## Create one
 
-You need an approved blueprint first.
-
 <Steps>
 <Step title="Start from the blueprint">
-Open the approved blueprint and select **New work order**. You can also start from the **Work orders** tab, or press <Kbd>N</Kbd> then <Kbd>W</Kbd>.
+Open the approved blueprint and select **New work order**. If it has open work orders already, **New work order** is in its **⋯** menu. You can also start from **Work orders** in the sidebar, or press <Kbd>N</Kbd> then <Kbd>W</Kbd>. Then choose the blueprint yourself, now or later.
 </Step>
 <Step title="Say what to build">
-Give it a title and write what the agent should build.
+Write what the agent should build. The blueprint's title is filled in. Change it to name this piece only.
 </Step>
 <Step title="Keep the criteria it covers">
 The criteria of the blueprint's requirements are filled in, each marked with its requirement. Remove the ones this work order won't cover, and add your own.
 </Step>
-<Step title="Choose the repository">
-The list shows the repositories you added on your computers. If it's empty, it offers a command to copy. Run it in the repository's folder, or see [Get a computer ready](/software-factory/get-a-computer-ready).
+<Step title="Set the rest">
+Below the text you choose the phase, the priority, the assignee and the repository. Legan fills in the current phase and you as the assignee. **More fields** has labels, the type, a parent and what it waits for.
 </Step>
 <Step title="Create it">
 Select **Create work order**. It gets a key, such as `WO-1`.
 </Step>
 </Steps>
 
-## Finish the text
+The list of repositories shows the ones you added on your computers. If it's empty, it offers a command to copy. Run it in the repository's folder, or see [Get a computer ready](/software-factory/get-a-computer-ready).
 
-On the work order's page, use **Out of scope** to say what the agent should leave alone. It's the simplest way to keep a build small.
+## Read it over the list
 
-**Build with** shows the computer, the account and the model for the build. Legan fills in the computer and the account when there is only one that fits.
+A work order opens over the list, so you keep your place. <Kbd>J</Kbd> and <Kbd>K</Kbd> go to the next and the previous one, and <Kbd>Esc</Kbd> closes it. **Expand** gives it the whole page.
+
+At its side you find the next step, the computer and account it builds with, its properties, and the blueprint and requirements it comes from.
+
+Use **Out of scope** to say what the agent should leave alone. It's the simplest way to keep a build small.
 
 ## Mark it ready
 
-Select **Mark ready** when the text is finished. Nothing is built until you select **Build**. The work order needs text, at least one criterion and a repository first. To go on writing, open the **⋯** menu and select **Move back to draft**.
+Select **Mark ready** when the text is finished. Nothing is built until you select **Build**.
 
-<Screenshot story="pages-attempts--ready" alt="A work order that is ready to build, with its computer, account and repository at the side" />
+A work order needs an approved blueprint, text, at least one criterion and a repository first. Until it has them, **Before it's ready** lists everything that is missing. Select a line to fill it in: it opens the choices, or puts the cursor in the right place.
+
+To go on writing after you marked it ready, open the **⋯** menu and select **Move back to draft**.
+
+## Plan the work
+
+**Table**, **Board** and **Roadmap** show the same work orders in three ways.
+
+<Screenshot story="pages-work-order-views--table" alt="Work orders in a table, grouped by phase, with the stage, priority and assignee of each" />
+
+| View | Use it to |
+| --- | --- |
+| **Table** | Compare many, change a value in its row, or tick several and change them together. <Kbd>X</Kbd> ticks the row you are on |
+| **Board** | Drag a card to another phase, or to another person or priority when you group by those |
+| **Roadmap** | See the phases on a calendar. Work orders without a dated phase wait under **Not on the timeline** |
+
+**Display and filters** (<Kbd>F</Kbd>) sets the grouping, the order, the columns and the filters. <Kbd>/</Kbd> goes to the search. To keep a set of them, select **Saved views**, then **Save view…**.
+
+The stage follows what happened to the work, so you can't drag a card to any stage you like. On a board grouped by stage, you can mark a draft ready, move it back, cancel it or reopen it. A build, a review and a delivery move the card by themselves.
+
+### Phases
+
+A phase is a stretch of time, such as a release. On **Roadmap**, select **Phase** to add one. In **Table**, **Edit phase** on its heading changes the name and the dates. **Settings** has the full list. Legan marks the phase that holds today as **Current**. A phase counts its work orders as delivered, not as merged.
+
+### Dependencies
+
+Under **Dependencies**, choose what a work order is **Blocked by**, or what it is **Blocking**. A blocked one says **Waits for another work order**. It's a warning, not a lock: if you select **Build**, Legan asks once more, and **Build anyway** starts it.
+
+<Callout tone="pending" title="Merge the first pull request before you build the next">
+A work order stops waiting when the other one is delivered. Delivered means that its pull request is open. A build starts from the repository's default branch, so the earlier work is only in it after you merge.
+</Callout>
+
+### Child work orders
+
+Under **Child work orders**, **Create** makes a smaller one inside this one, and **Link existing** moves one in. The parent shows how many are delivered. Each child is built and reviewed on its own.
 
 ## When the blueprint gets a new revision
 
@@ -53,4 +89,5 @@ Open the **⋯** menu and select **Cancel work order…**. It stays in the list 
 <Cards>
 <Card title="Get a computer ready" href="/software-factory/get-a-computer-ready" icon="computer">Add a repository, its checks and an account.</Card>
 <Card title="Build a work order" href="/software-factory/build-a-work-order" icon="bot">Start the build and follow it.</Card>
+<Card title="Work with the agent" href="/software-factory/work-with-the-agent" icon="agent">Have a blueprint cut into work orders.</Card>
 </Cards>

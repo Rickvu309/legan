@@ -1,0 +1,74 @@
+---
+title: Collect feedback
+description: Keep what customers say in one inbox, sort it into themes, and turn a theme into a requirement or a work order.
+icon: railInbox
+---
+
+**Feedback** keeps what customers say, in their own words. A theme gathers the feedback about one problem, so you see how many people have it before you decide what to build.
+
+Legan doesn't fetch feedback from your mailbox or your support tool. You write it, paste it or import it.
+
+## Add feedback
+
+<Steps>
+<Step title="Select New feedback">
+Open **Feedback** in the sidebar, or press <Kbd>N</Kbd> then <Kbd>F</Kbd>.
+</Step>
+<Step title="Write what they said">
+Use their words. Add who said it, the source and the type if you know them, and attach files.
+</Step>
+<Step title="Create it">
+Select **Create feedback**. It gets a key, such as `FB-1`, and lands in the inbox under **New**.
+</Step>
+</Steps>
+
+To add several at once, select **Many**. Paste one per line, or select **Choose a CSV file**. A table needs a column called `text`. It can also have `title`, `from`, `source`, `type` and `date`, with dates such as `2027-01-31`. Legan shows what it read before you add it, and says which rows it leaves out. You can add up to 200 at a time.
+
+## Sort the inbox
+
+Open a piece of feedback and choose one of two things:
+
+- **Add to a theme** (<Kbd>T</Kbd>) puts it in a theme you have, or makes a new one from it.
+- **Dismiss** (<Kbd>D</Kbd>) sets it aside. It stays in the list under **Dismissed**.
+
+The next new one opens by itself. Tick several rows to sort them together.
+
+<Screenshot story="pages-factory-feedback--inbox" alt="The feedback inbox, with new feedback at the top and the rest grouped by what happened to it" />
+
+If only part of a message matters, select those words and then **Quote this part**. The theme shows that part, and so does any work you make from it.
+
+## Read a theme
+
+**Themes** shows how many quotes each theme has, and how far the work on it is. Open one to read them, describe the problem, and set its priority and assignee.
+
+Feedback in a theme follows it. When the theme is **Planned** or **Done**, so is all the feedback in it.
+
+## Turn it into work
+
+Open the theme and select **Write a requirement**. The title is filled in, and Legan puts your description and the customers' quotes in the text. The theme becomes **Planned** and stays linked to the requirement.
+
+After that, the theme leads to the next thing to do. The line beside the button says how far the work is.
+
+| What exists | The button opens |
+| --- | --- |
+| A requirement | The requirement, so you can plan it in a blueprint |
+| A blueprint | The blueprint, to approve it or to cut it into work orders |
+| Work orders | The one that needs you most |
+
+If an approved blueprint already covers the problem, such as a bug in something you built, you can skip the requirement. Open the theme's **⋯** menu and select **New work order…**. It starts as a draft, and you pick the blueprint there.
+
+To use a requirement or a work order you already have, select **Add work**, then **Link a requirement** or **Link a work order**. The work shows the quotes to whoever opens it.
+
+## Close it
+
+Delivering the work doesn't close the theme. When everything is delivered, the theme offers **Mark as done**. Delivered means that the pull request is open, so wait until customers have the change. If more feedback comes in after that, the theme says how many quotes are new and offers **Reopen theme**.
+
+Legan doesn't write to the customers. That stays with you.
+
+## See also
+
+<Cards>
+<Card title="Write a requirement" href="/software-factory/write-a-requirement" icon="docRow">Say what the software should do about it.</Card>
+<Card title="Work with the agent" href="/software-factory/work-with-the-agent" icon="agent">Ask what people want most.</Card>
+<Card title="Test the work" href="/software-factory/test-the-work" icon="checkCircle">Check the change before you tell them.</Card>
+</Cards>

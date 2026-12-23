@@ -4,6 +4,7 @@ import { HttpError, type AccountId, type MachineId, type Queryable, type Tx } fr
 import type { Block, WorkAttempt, WorkAttemptContent, WorkOrder, WorkReview, WorkTarget } from '../../../../shared/index.ts'
 import type { RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
+import { answersToPass } from './answers.ts'
 import { recordId, requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { quiet } from './githubText.ts'
@@ -72,10 +73,11 @@ export function createAttempts({ requireAccount, platform, records, documents, m
     const listed = computer?.data?.repos?.find(repo => repo.key === repository)?.checks ?? []
     const checks = listed.map(({ name, command }) => ({ name, command }))
     const feedback = await feedbackFor(records, tx, accountId, id)
+    const answers = answersToPass(await runs.answersOf(tx, accountId, id))
     const earlier = await earlierFor(tx, accountId, order, target)
     const from = earlier?.head ?? null
     const prompt = await buildPrompt(
-      { inputs, feedback, guidance: await keptGuidance(records, tx, accountId, order.project), earlier, questionPrefix: runs.questionPrefix },
+      { inputs, feedback, answers, guidance: await keptGuidance(records, tx, accountId, order.project), earlier, questionPrefix: runs.questionPrefix },
       blocks => documents.markdown(blocks),
     )
     if (prompt.length > MAX_PROMPT_CHARS) throw tooLong(order.key)
@@ -86,7 +88,7 @@ export function createAttempts({ requireAccount, platform, records, documents, m
       work: { action: 'build', order: id, key: order.key, attempt: n, title: quiet(title), repository, branch: branchFor(order.key, n, id), from, ...(from && earlier?.accepted && { acceptUnchanged: true }), account: target.account, proxy: null },
     }, { tx })
     const attempt: WorkAttempt = {
-      id: attemptId(id, n), order: id, project: order.project, n, session, title, outOfScope, criteria, pins, target, repository, checks, feedback,
+      id: attemptId(id, n), order: id, project: order.project, n, session, title, outOfScope, criteria, pins, target, repository, checks, feedback, answers,
       builtOn: earlier && { attempt: earlier.attempt, how: from ? 'commit' : 'summary' }, review: null, startedAt: run.createdAt, ...outcomeOf(run),
     }
     if (Buffer.byteLength(JSON.stringify(attempt)) > MAX_INPUT_BYTES) throw tooLong(order.key)

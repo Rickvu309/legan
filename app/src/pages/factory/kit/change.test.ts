@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { PullRequest, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
+import { changeOf } from './change.ts'
+
+const pull = (number: number, state: PullRequest['state']): PullRequest => ({ url: `https://github.com/k/p/pull/${number}`, number, title: '', branch: 'b', head: 'h', state, seenAt: '2027-01-10T08:00:00.000Z' })
+const delivery = (id: string, n: number, pullRequest: PullRequest | null): WorkDelivery => ({ id, order: 'o', attempt: 'o:1', n, run: 'r', state: pullRequest ? 'delivered' : 'failed', repository: 'k/p', branch: 'b', head: 'h', pullRequest, error: null, reason: null, startedAt: '', endedAt: null })
+const order = (stage: WorkOrder['stage'], latestDelivery: string | null) => ({ stage, latestDelivery })
+
+test('a delivered work order is as far as its pull request: open, merged or closed', () => {
+  for (const state of ['open', 'merged', 'closed'] as const) {
+    const change = changeOf(order('delivered', 'd1'), [delivery('d1', 1, pull(57, state))])
+    assert.deepEqual([change.state, change.pull?.number], [state, 57])
+  }
+})
+
+test('nothing counts as merged while the work order isn’t delivered, or when its delivery isn’t known here', () => {
+  const merged = delivery('d1', 1, pull(57, 'merged'))
+  assert.equal(changeOf(order('changes_requested', 'd1'), [merged]).state, 'none')
+  assert.equal(changeOf(order('delivered', null), [merged]).state, 'none')
+  assert.equal(changeOf(order('delivered', 'd2'), [merged]).state, 'none')
+})
+
+test('after a rebuild the delivery the work order names counts, not the older merged one or the highest number', () => {
+  const deliveries = [delivery('old', 3, pull(57, 'merged')), delivery('new', 1, pull(61, 'open'))]
+  assert.deepEqual([changeOf(order('delivered', 'new'), deliveries).state, changeOf(order('delivered', 'new'), deliveries).pull?.number], ['open', 61])
+})

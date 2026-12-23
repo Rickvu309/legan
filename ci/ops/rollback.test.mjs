@@ -49,7 +49,7 @@ describe('ops rollback', { concurrency: 4 }, () => {
     const build = fakes.calls().find(c => c.args.join(' ') === '--cwd site run build')
     assert.match(build.cwd, /legan-rollback-/)
     assert.match(text, /^ok {6}Carried 0 files \(0 KB\) from \w{7}; 0 hashed files in this release$/m)
-    assert.match(text, /^All 6 checks passed\.$/m)
+    assert.match(text, /^All 8 checks passed\.$/m)
     assert.match(text, new RegExp(`^live {4}site {5}${good.slice(0, 7)}$`, 'm'))
     assert.match(text, new RegExp(`^live {4}backend {2}${good.slice(0, 7)}$`, 'm'))
     assert.match(text, new RegExp(`^Rolled back the site to ${good.slice(0, 7)} and the backend to ${good.slice(0, 7)}\\.$`, 'm'))

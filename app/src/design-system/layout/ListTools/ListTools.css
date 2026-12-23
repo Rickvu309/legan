@@ -1,0 +1,9 @@
+.list-tools { flex: none; display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-2) var(--space-3); }
+.list-search { position: relative; display: flex; flex: 0 1 320px; min-width: 88px; }
+.list-search > .ico { position: absolute; z-index: 1; left: var(--space-2-5); top: 50%; translate: 0 -50%; color: var(--muted); pointer-events: none; }
+.list-search > .input { height: var(--control-md); padding-inline: var(--space-8) var(--space-7); }
+.list-search .icon-btn { position: absolute; right: 2px; top: 50%; translate: 0 -50%; }
+.list-tools-end { display: flex; flex: none; align-items: center; gap: var(--space-2); margin-left: auto; }
+.list-tools[data-narrow] { gap: var(--space-1-5); padding-inline: var(--space-2); }
+.list-tools[data-narrow] .list-search { flex: 1 1 88px; }
+@media (pointer: coarse) { .list-search > .input { font-size: 16px; } }

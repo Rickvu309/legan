@@ -270,10 +270,10 @@ test('the poll handler gets the computer, its agents and its runs, and its comma
   })
   assert.throws(() => handle.onPoll(async () => []), /already has a handler/)
   const agents = [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }]
-  const res = await poll(token, { agents, running: [runId, 'not-a-run'], version: '0.2.14' })
+  const res = await poll(token, { agents, running: [runId, 'not-a-run'], version: '0.2.14', closes: true })
   assert.equal(res.status, 200)
   assert.deepEqual(await res.json(), { commands: [{ type: 'stop', runId }], newestRunner: LATEST_RUNNER_VERSION })
-  assert.deepEqual(seen, [{ machineId, accountId: account, agents, version: '0.2.14', running: [runId], aborted: false }])
+  assert.deepEqual(seen, [{ machineId, accountId: account, agents, version: '0.2.14', closes: true, running: [runId], aborted: false }])
 })
 
 test('with no handler a poll is held until the hold time, the runner leaving, or shutdown', async () => {

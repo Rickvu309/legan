@@ -4,6 +4,7 @@ import type { WorkOrderStage } from '../../../../../shared/index.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { standIn } from '../api.ts'
+import { DEFAULT_VIEW } from './view.ts'
 import { addNewerRevision, addOrder, addRepositories, startOver } from './samples.ts'
 
 const meta = {
@@ -28,7 +29,7 @@ const phone = (story: string): Story => {
   return {
     ...inFrame(id, 390, 'Work order on a phone'),
     play: async ({ canvasElement }) => {
-      const { doc } = await frameReady(canvasElement, id, (found: Document) => found.querySelector('.fac-row, .fac-page, .ni'))
+      const { doc } = await frameReady(canvasElement, id, (found: Document) => found.querySelector('.ot, .fac-page, .ni'))
       await waitFor(() => expect(doc.getAnimations().filter(endsByItself)).toHaveLength(0), { timeout: 5000 })
     },
   }
@@ -39,16 +40,15 @@ const current = () => getState().workOrders!.find(one => one.key === 'WO-1')!
 const STAGES: WorkOrderStage[] = ['draft', 'ready', 'queued', 'running', 'needs_input', 'failed', 'review', 'changes_requested', 'accepted', 'delivering', 'delivery_failed', 'delivered', 'canceled']
 
 export const List: Story = {
-  ...page(LIST, { setup: () => { startOver(); for (const stage of STAGES) addOrder(stage); addOrder('failed', {}, 'stopped'); addOrder('failed', { title: LONG }, 'lost') } }),
+  ...page(LIST, { setup: () => { startOver(); for (const stage of STAGES) addOrder(stage); addOrder('failed', {}, 'stopped'); addOrder('failed', { title: LONG }, 'lost'); update({ factoryViews: { workOrders: { invoices: { now: { ...DEFAULT_VIEW, group: 'stage' } } } } }) } }),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    await canvas.findByRole('group', { name: 'Needs you' })
-    await expect(canvas.getAllByRole('group').map(one => one.getAttribute('aria-label')).filter(name => name && ['Needs you', 'Working', 'Ready', 'Draft', 'Delivered', 'Canceled'].includes(name))).toEqual(['Needs you', 'Working', 'Ready', 'Draft', 'Delivered', 'Canceled'])
-    await expect(canvas.getByText('Build failed')).toBeVisible()
-    await expect(canvas.getByText('Stopped')).toBeVisible()
-    await expect(canvas.getByText('Lost contact')).toBeVisible()
-    await expect(canvas.queryByText('Attempt 1')).toBeNull()
-    await expect(canvas.getAllByText('Attempt 2').length).toBeGreaterThan(0)
+    const table = within(await canvas.findByRole('table', { name: 'Work orders' }))
+    const heads = table.getAllByRole('button', { expanded: true }).map(one => one.textContent)
+    await expect(['Needs you', 'Working', 'Ready', 'Draft', 'Delivered', 'Canceled'].filter((name, i) => !heads[i]?.includes(name))).toEqual([])
+    await expect(table.getByText('Build failed')).toBeInTheDocument()
+    await expect(table.getByText('Stopped')).toBeVisible()
+    await expect(table.getByText('Lost contact')).toBeInTheDocument()
   },
 }
 export const ListOnAPhone: Story = { ...phone('list') }
@@ -104,7 +104,20 @@ export const DraftWithoutCriteria: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     await expect(await canvas.findByRole('button', { name: 'Mark ready' })).toBeDisabled()
-    await expect(canvas.getByText('Add an acceptance criterion first.')).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: 'Add an acceptance criterion' }))
+    await expect(await field(canvasElement, 'Add a criterion')).toHaveFocus()
+  },
+}
+
+export const DraftWithNothing: Story = {
+  ...order('draft', { criteria: [], body: [], pins: null, repository: null }),
+  name: 'A draft lists everything that is missing',
+  play: async ({ canvasElement }) => {
+    const missing = within(await within(canvasElement).findByRole('list', { name: 'Before it’s ready:' }))
+    await expect(missing.getAllByRole('button').map(one => one.textContent)).toEqual(['Pick an approved blueprint', 'Write what to build', 'Add an acceptance criterion', 'Choose a repository'])
+    await userEvent.click(missing.getByRole('button', { name: 'Pick an approved blueprint' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: /Send reminders from an hourly job/ }))
+    await waitFor(() => expect(missing.queryByRole('button', { name: 'Pick an approved blueprint' })).toBeNull())
   },
 }
 

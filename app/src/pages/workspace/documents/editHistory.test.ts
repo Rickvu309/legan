@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { TYPING_PAUSE_MS, createEditHistory } from './editHistory.ts'
+
+type B = { id: string; type: string; text: string }
+const p = (id: string, text: string, type = 'p'): B => ({ id, type, text })
+
+function typed(history: ReturnType<typeof createEditHistory<B>>, from: B[], ...texts: string[]): B[] {
+  let now = from
+  for (const text of texts) {
+    const next = now.map((b, i) => (i ? b : { ...b, text }))
+    history.note(now, next)
+    now = next
+  }
+  return now
+}
+
+test('typing in one go is one step, and a pause starts another', () => {
+  let time = 0
+  const history = createEditHistory<B>(() => time)
+  const start = [p('a', ''), p('b', 'below')]
+  const first = typed(history, start, 'h', 'he', 'hey')
+  time += TYPING_PAUSE_MS
+  const second = typed(history, first, 'hey you')
+  const back = history.undo(second)!
+  assert.deepEqual([back.blocks[0]!.text, back.id], ['hey', 'a'])
+  assert.equal(history.undo(back.blocks)!.blocks, start)
+  assert.deepEqual([history.canUndo, history.canRedo], [false, true])
+})
+
+test('a change of kind is its own step, and typing after an undo forgets the redo', () => {
+  const history = createEditHistory<B>(() => 0)
+  const start = [p('a', '')]
+  const typedOnce = typed(history, start, 'x')
+  const heading = [p('a', 'x', 'h')]
+  history.note(typedOnce, heading)
+  const back = history.undo(heading)!.blocks
+  assert.equal(back, typedOnce)
+  assert.equal(history.redo(back)!.blocks, heading)
+  history.undo(heading)
+  const again = typed(history, typedOnce, 'xy')
+  assert.equal(history.canRedo, false)
+  assert.equal(history.undo(again)!.blocks, typedOnce)
+})
