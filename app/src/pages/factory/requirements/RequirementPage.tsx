@@ -11,7 +11,7 @@ import { compose, dialogs } from '../kit/compose.ts'
 import { requirementSection } from '../kit/fields.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { SpecMark } from '../kit/marks.tsx'
-import { RecordNotFound, archiveRecord } from '../kit/RecordPage.tsx'
+import { RecordNotFound } from '../kit/RecordPage.tsx'
 import { markOf, specState } from '../kit/spec.ts'
 import { useEdits, useRecords } from '../kit/useEdits.ts'
 import { eventsOf } from './events.ts'
@@ -61,10 +61,7 @@ function Page({ requirement: saved, asked, isNew }: { requirement: Requirement; 
     <DocPage kind="requirement" record={requirement} edits={edits} isNew={isNew} placeholder="What should it do, for whom, and why?" relations={relations}
       history={<History record={requirement} events={eventsOf(saved, { revisions, workOrders: allOrders, proposals, attempts })} />}
       primary={newBlueprint && <Button icon="plus" onClick={newBlueprint}>New blueprint</Button>}
-      menu={[
-        ...(dialogs.revisions ? [{ id: 'revisions', label: 'See revisions', icon: 'clock', disabled: !seeRevisions, onSelect: () => seeRevisions?.() }] : []),
-        ...(requirement.archivedAt ? [] : [{ separator: true }, { id: 'archive', label: 'Archive', icon: 'folder', onSelect: () => archiveRecord('requirement', requirement) }]),
-      ]}
+      menu={dialogs.revisions ? [{ id: 'revisions', label: 'See revisions', icon: 'clock', disabled: !seeRevisions, onSelect: () => seeRevisions?.() }] : []}
       callout={older.length > 0 && (
         <Callout tone="pending" size="sm" icon="pencil" title={only ? `${only.key} was approved with revision ${only.revision}` : `${listed.format(pins)} were approved with earlier text`}>
           <p>Your later edits aren’t part of {only ? 'it' : 'them'}. Work orders keep using {only ? `revision ${only.revision}` : 'the approved revisions'} until you approve <Keys keys={pins} /> again.</p>

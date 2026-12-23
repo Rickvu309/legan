@@ -11,7 +11,7 @@ import { compose } from '../kit/compose.ts'
 import { blueprintSection } from '../kit/fields.ts'
 import { dayText, recordPath } from '../kit/kinds.ts'
 import { SpecMark } from '../kit/marks.tsx'
-import { RecordNotFound, RefRow, Section, archiveRecord } from '../kit/RecordPage.tsx'
+import { RecordNotFound, RefRow, Section } from '../kit/RecordPage.tsx'
 import { recordSaved, useEdits, useRecords, type Edits } from '../kit/useEdits.ts'
 import { useApprove } from './approve.ts'
 import { eventsOf } from './events.ts'
@@ -66,7 +66,6 @@ function Page({ blueprint: saved, asked, isNew }: { blueprint: Blueprint; asked:
       menu={[
         { id: 'revisions', label: 'See revisions', icon: 'clock', disabled: !seeRevisions, onSelect: () => seeRevisions?.() },
         ...(state.state === 'edited' && newWorkOrder ? [{ id: 'work-order', label: `New work order from revision ${approved!.revision}`, icon: 'plus', onSelect: newWorkOrder }] : []),
-        ...(blueprint.archivedAt ? [] : [{ separator: true }, { id: 'archive', label: 'Archive', icon: 'folder', onSelect: () => archiveRecord('blueprint', blueprint) }]),
       ]}
       callout={state.state === 'edited' && (
         <Callout tone="pending" size="sm" icon="pencil" title={state.words}>
