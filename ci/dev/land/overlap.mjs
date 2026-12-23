@@ -33,7 +33,8 @@ const changed = (git, from, to) => git('diff', '--name-only', '--no-renames', fr
 
 export function newerOverlapping(git, { base, main, head }) {
   const ours = changed(git, base, head)
-  const readOurs = path => git('show', `${head}:${path}`)
+  const read = new Map()
+  const readOurs = path => read.get(path) ?? read.set(path, git('show', `${head}:${path}`)).get(path)
   const commits = git('log', '--reverse', '--format=%H%x09%s', `${base}..${main}`).split('\n').filter(Boolean)
   return commits.flatMap(line => {
     const [sha, subject] = line.split('\t')
