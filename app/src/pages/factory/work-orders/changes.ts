@@ -3,6 +3,7 @@ import { confirmDialog, toast } from '../../../design-system/index.ts'
 import { currentSaveState, newRequestId, remote } from '../../../lib/remote/index.ts'
 import { getState } from '../../../lib/store.ts'
 import { factoryApi, standIn } from '../api.ts'
+import { movedToast, shortly } from '../kit/movedToast.ts'
 import { editRecord, recordSaved } from '../kit/useEdits.ts'
 import type { OrderGroup } from './arrange.ts'
 import { missingOf } from './missing.ts'
@@ -22,13 +23,6 @@ const BUILDING: ReadonlySet<WorkOrder['stage']> = new Set(['queued', 'running', 
 export const editOrder = (id: string, fields: Editable): void => editRecord('workOrders', id, fields)
 
 const MOVED = 'orders-move'
-const LONGEST = 18
-
-const shortly = (name: string): string => {
-  const [first = '', rest] = name.split(': ')
-  const short = rest && name.length > LONGEST ? first : name
-  return short.length <= LONGEST ? short : `${short.slice(0, LONGEST).replace(/[\s:,.–-]+\S*$/, '')}…`
-}
 
 const movedTo = ({ key }: Pick<OrderRow, 'key'>, label: string): string => `${key} moved to ${shortly(label)}`
 
@@ -39,9 +33,9 @@ export function moveOrder(row: Pick<OrderRow, 'id' | 'key' | 'order'>, label: st
   const put = (orders: ReadonlyMap<string, number> | undefined) => { for (const [id, order] of orders ?? []) editOrder(id, { order }) }
   editOrder(row.id, fields)
   put(places?.to)
-  toast(movedTo(row, label), {
-    replaceKey: MOVED, action: 'Undo',
-    onAction: () => {
+  movedToast(movedTo(row, label), {
+    replaceKey: MOVED,
+    undo: () => {
       editOrder(row.id, was)
       put(places?.back)
     },
@@ -129,7 +123,7 @@ export function dropOn(row: OrderRow, from: Pick<OrderGroup, 'by' | 'value'>, to
       if (!value) return { refused: `${row.key} needs a blueprint, so it can’t be taken off.` }
       if (row.order.attempts) return { refused: `${row.key} was already built from its blueprint. Make a new work order for another one.` }
       const approved = getState().blueprints?.find(one => one.id === value)?.approved
-      return approved ? { do: () => void pinBlueprint(row.id, value, approved.revision).then(() => { toast(movedTo(row, label), { replaceKey: MOVED }) }).catch(say) } : { refused: 'Approve that blueprint first.' }
+      return approved ? { do: () => void pinBlueprint(row.id, value, approved.revision).then(() => { movedToast(movedTo(row, label), { replaceKey: MOVED }) }).catch(say) } : { refused: 'Approve that blueprint first.' }
     }
   }
 }

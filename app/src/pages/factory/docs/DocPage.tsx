@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { cloneElement, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactElement, type ReactNode } from 'react'
 import type { Block, Criterion } from '../../../../../shared/index.ts'
 import {
   Button, Callout, Crumbs, IconButton, Menu, Panel, PropertyList, SidePane, ToolbarSelect, useHotkey, usePopover,
@@ -15,6 +15,7 @@ import { scrollToThread } from '../comments/passage.ts'
 import { useDocComments } from '../comments/useDocComments.ts'
 import { TestedCriteria } from '../tests/TestedCriteria.tsx'
 import { KINDS, listPath, recordPath } from '../kit/kinds.ts'
+import { RecordCrumb } from '../kit/RecordCrumb.tsx'
 import { RecordBody, Title, archiveRecord } from '../kit/RecordPage.tsx'
 import { recordMenu, useCopyKeys } from '../kit/recordMenu.ts'
 import { SaveNote, SaveProblem } from '../kit/SaveNote.tsx'
@@ -46,7 +47,7 @@ type DocPageProps = {
   edits: Edits
   isNew: boolean
   placeholder: string
-  primary?: ReactNode
+  primary?: ReactElement<{ variant?: 'primary' | 'secondary' }> | false | null
   note?: ReactNode
   callout?: ReactNode
   properties: ReactNode
@@ -62,7 +63,7 @@ const MODES = [{ value: 'review', label: 'Reviewing', icon: 'edit' }, { value: '
 
 const NONE: Criterion[] = []
 
-export function DocPage({ kind, record, edits, isNew, placeholder, primary, note, callout, properties, menu = [], after, relations, history }: DocPageProps) {
+export function DocPage({ kind, record, edits, isNew, placeholder, primary: nextStep, note, callout, properties, menu = [], after, relations, history }: DocPageProps) {
   const { name, plural, collection } = KINDS[kind]
   const { id, key } = record
   const project = useStore(s => s.projects.find(p => p.id === record.project))
@@ -76,6 +77,8 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary, note
   const review = useReview({ kind, id, recordKey: key, value: content, changes })
   const [mode, setMode] = useState<Mode>(() => changes.length ? 'review' : 'edit')
   const reviewing = mode === 'review' && changes.length > 0
+  const deciding = changes.length > 0 && (mode === 'edit' || !!review.active)
+  const primary = nextStep && cloneElement(nextStep, { variant: deciding ? 'secondary' : 'primary' })
   const on = useMemo(() => ({ kind, id }), [kind, id])
   const comments = useDocComments(on, content)
   const [thread, setThread] = useState<string | null>(null)
@@ -131,7 +134,7 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary, note
           project ? { label: plural, ...(drawer && { to: listPath(kind, project.id) }) } : { label: 'Factory', to: FACTORY_START },
           ...(above.length ? [{ label: '…', tooltip: above.map(one => one.title).join(' › ') }] : []),
           ...(parent ? [{ label: parent.title, to: recordPath(kind, parent.key) }] : []),
-          { label: <span className="doc-crumb"><span className="doc-crumb-title" title={record.title}>{record.title}</span><span className="doc-crumb-key">{key}</span></span> },
+          { label: <RecordCrumb record={record} /> },
         ]}
         after={<IconButton ref={options.ref} icon="more" label={`${name} options`} pressed={options.open} onClick={options.toggle} />} />
     )} actions={<>

@@ -153,14 +153,16 @@
 [data-fit~=tight] .dk-save-controls { margin-inline-end: 0; }
 [data-fit~=tight] .dk-save-controls .btn.secondary { margin: 0; }
 .ws-doc-format { position: sticky; top: 0; z-index: var(--z-sticky); background: var(--panel); }
+.ws-doc-onebar.ds-tools.ds-tools > .spacer { display: block; order: -1; }
 .ws-doc-onebar.ds-tools { flex: 1 1 240px; flex-wrap: nowrap; min-width: 0; min-height: 0; padding: 0; }
+.ws-doc-panel.has-one-bar > .panel-head > .panel-title { flex-shrink: 100; }
 .ws-doc-onebar .dk-save-state { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 @container (max-width: 480px) {
   .ws-doc-panel.has-one-bar > .panel-head { flex-wrap: nowrap; height: var(--panel-header-height); }
   .ws-doc-panel.has-one-bar > .panel-head > .spacer { display: none; }
   .ws-doc-panel.has-one-bar > .panel-head > .panel-title { flex: 1 1 0; min-width: 0; }
   .ws-doc-onebar.ds-tools { flex: none; }
-  .ws-doc-onebar :is(.ds-views, .ds-history) { display: none; }
+  .ws-doc-onebar.ds-tools.ds-tools > .spacer, .ws-doc-onebar :is(.ds-views, .ds-history) { display: none; }
   .ws-doc-onebar .ws-agent.ws-agent { inline-size: var(--control-md); padding-inline: 0; justify-content: center; }
   .ws-doc-onebar .agent-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .ws-doc-panel.has-one-bar > .panel-head:has(.dl-slot) { flex-wrap: wrap; height: auto; }

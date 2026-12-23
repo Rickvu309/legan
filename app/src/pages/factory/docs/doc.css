@@ -19,14 +19,7 @@
 .doc-panes { display: flex; align-items: center; gap: var(--space-0-5); flex: none; }
 .icon-btn.doc-counted { width: auto; gap: var(--space-1); padding-inline: var(--space-1-5); }
 .doc-count { font: var(--type-caption); color: var(--muted); font-variant-numeric: tabular-nums; }
-.doc-page .crumb-parent { flex: 0 1 auto; min-width: 56px; }
-.doc-page .crumb-item:first-child { flex: none; }
-.doc-page .crumb-item:first-child > span.crumb-label { color: var(--muted); }
 .doc-column .doc-only-beside { display: none; }
-.doc-page .crumb-parent ~ .crumb-item:not(.crumb-parent) { flex-shrink: 100; min-width: 96px; }
-.doc-crumb { display: inline-flex; min-width: 0; max-width: 100%; }
-.doc-crumb-title { overflow: hidden; text-overflow: ellipsis; }
-.doc-crumb-key { flex: none; margin-inline-start: var(--space-2); font-weight: var(--weight-normal); color: var(--caption); font-variant-numeric: tabular-nums; }
 .doc-show-all { padding-inline-start: var(--space-7); color: var(--muted); }
 .doc-pane-content { padding: 0 var(--space-4) var(--space-3); }
 .doc-pane-empty { padding: 0 var(--space-4) var(--space-2); font: var(--type-caption); color: var(--caption); text-wrap: pretty; }
@@ -36,11 +29,10 @@
   .doc-row:is([data-room=narrow], [data-room=small]) .doc-column { padding-inline: var(--space-4) 32px; }
   .doc-page .as-agent-trigger { flex: none; width: var(--control-md); padding: 0; }
   .doc-page .crumb-item .sep { display: none; }
-  .doc-crumb-key { margin: 0; color: var(--body); }
-  .doc-page .crumb-parent ~ .crumb-item:not(.crumb-parent) { min-width: 0; }
+  .doc-page .fac-crumb-key { color: var(--body); }
   .doc-column .fac-ref { flex-wrap: wrap; row-gap: 0; padding-block: var(--space-1-5); }
   .doc-column .fac-ref-end { flex-basis: 100%; max-width: none; padding-inline-start: var(--space-6); }
-  .doc-page :is(.agent-label, .doc-crumb-title, .crumb-item:not(:nth-last-child(1 of .crumb-item))) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .doc-page :is(.agent-label, .fac-crumb-title, .crumb-item:not(:nth-last-child(1 of .crumb-item))) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 @container doc-page (max-width: 330px) {
   .doc-page .crumb-item { display: none; }
