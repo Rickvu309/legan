@@ -45,7 +45,7 @@ export type Setup = {
   rejected: Set<string>
 }
 
-export type SetupOptions = { email?: boolean; telegram?: boolean; taskEmailFrom?: string | null; worker?: boolean; database?: string }
+export type SetupOptions = { email?: boolean; telegram?: boolean; taskEmailFrom?: string | null; worker?: boolean; database?: string; taskOrigin?: string }
 
 export const emailOf = (claim: InboundClaim | null | undefined): EmailPayload | null => (claim?.channel === 'email' ? (claim.payload as EmailPayload) : null)
 export const telegramOf = (claim: InboundClaim | null | undefined): TelegramPayload | null => (claim?.channel === 'telegram' ? (claim.payload as TelegramPayload) : null)
@@ -123,6 +123,7 @@ export async function setup(t: TestContext, options: SetupOptions = {}): Promise
   const { app, platform } = await testApp([identity, workspace, files, machines, runs, decks, documents, channels, probe], {
     start: new Date('2026-12-16T10:00:00.000Z'),
     ...(options.database ? { database: options.database } : {}),
+    ...(options.taskOrigin ? { taskOrigin: options.taskOrigin } : {}),
     channels: {
       emailSecret: email ? new Secret(EMAIL_SECRET) : null,
       tokenKey: telegram ? new Secret(new Uint8Array(TOKEN_KEY)) : null,
