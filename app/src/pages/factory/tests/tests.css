@@ -47,6 +47,7 @@
 @media (max-width: 640px) {
   .tst-long { display: none; }
   .tst-short { display: inline; }
+  .tst-progress > .tst-bar { width: 48px; }
   .tst-form-acts > .spacer { display: none; }
   .tst-form-acts > .btn { flex: 1 1 auto; }
 }

@@ -103,7 +103,7 @@ export const NewCase: Story = {
 
 export const Runs: Story = {
   ...page(RUNS),
-  play: async ({ canvasElement }) => { await expect(await within(canvasElement).findByText('2 of 5 done')).toBeVisible() },
+  play: async ({ canvasElement }) => { await expect(await within(canvasElement).findByRole('row', { name: /Reminder emails, release 1.*2 of 5/ })).toBeVisible() },
 }
 
 export const RunsOnAPhone: Story = { ...phone('runs') }
