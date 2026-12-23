@@ -16,3 +16,12 @@ export async function decide(decision: 'accept' | 'reject', items: DecideAsk[], 
   }
   return factoryApi().decideSuggestions({ requestId, decision, items })
 }
+
+export async function undo(results: readonly DecideResult[], requestId: string = newRequestId()): Promise<void> {
+  const [first] = results
+  if (!first) return
+  for (const { kind, id } of new Map(results.flatMap(({ record }) => record ? [[record.id, record] as const] : [])).values()) {
+    if (getState()[COLLECTION[kind]]?.some(one => one.id === id)) await recordSaved(COLLECTION[kind], id)
+  }
+  await factoryApi().undoSuggestions({ requestId, decision: first.decision })
+}

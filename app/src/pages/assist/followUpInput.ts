@@ -12,12 +12,11 @@ type FollowUp = {
   machineId: string
   sources?: readonly (string | null | undefined)[] | null
   files?: readonly (SentFile | null | undefined)[] | null
-  factory?: { record: string | null } | null | undefined
 }
 
 export const sentFileIds = (files: readonly (SentFile | null | undefined)[] | null | undefined): { fileId: string }[] => (files ?? []).filter((f): f is SentFile & { fileId: string } => !!f?.fileId).map(f => ({ fileId: f.fileId }))
 
-export function followUpInput({ session, run, requestId, documentId, message, machineId, sources = [], files = [], factory = null }: FollowUp) {
+export function followUpInput({ session, run, requestId, documentId, message, machineId, sources = [], files = [] }: FollowUp) {
   const ids = [...new Set((sources ?? []).filter((id): id is string => !!id && id !== documentId))]
   const sent = sentFileIds(files)
   return {
@@ -25,6 +24,5 @@ export function followUpInput({ session, run, requestId, documentId, message, ma
     projectId: session.project ?? null, message, agent: run?.agent ?? session.agent ?? 'claude', model: session.model ?? run?.model ?? null, machineId,
     ...(ids.length > 0 && { sources: ids }),
     ...(sent.length > 0 && { files: sent }),
-    ...(factory && { factory }),
   }
 }

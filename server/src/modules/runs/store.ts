@@ -495,7 +495,7 @@ function isAtLeast(version: string | null, least: readonly number[]): boolean {
 }
 
 const keepsDrafts = (version: string | null): boolean => isAtLeast(version, CHECKS_FROM)
-const closesRuns = (version: string | null): boolean => isAtLeast(version, CLOSES_FROM)
+export const closesRuns = (version: string | null): boolean => isAtLeast(version, CLOSES_FROM)
 
 function promptOf(row: RunRow, version: string | null, tools: RunTools | null): string {
   const rules = [row.check_rules, tools && row.slides_check].filter(Boolean).join('\n')
@@ -987,6 +987,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
 
   async function queue(accountId: AccountId, input: QueueInput): Promise<RunView> {
     const { sourceIds, projectId, factory } = await sessionContext(accountId, input)
+    if (factory && input.agent !== 'claude') throw new HttpError(422, 'factory_needs_claude', 'A Factory chat works with Claude Code only. Choose Claude Code, then send it again.')
     const [read, computers] = await Promise.all([readRecords(accountId, input, projectId, sourceIds), machines.list(accountId)])
     const target = targetOf(computers, input.machineId)
     const context = readContext(read, { issueId: input.issueId, documentId: input.documentId, projectId, sourceIds })

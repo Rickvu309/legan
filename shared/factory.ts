@@ -468,6 +468,7 @@ export type SuggestedRecord = {
 export type DecideAsk = { suggestion: string; changes?: string[] }
 
 export type DecideResult = {
+  decision: string
   suggestion: string
   change: string | null
   outcome: 'accepted' | 'rejected' | 'stale' | 'blocked'

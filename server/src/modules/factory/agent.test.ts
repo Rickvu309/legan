@@ -44,6 +44,17 @@ test('accepting twice, with the same request or a new one, changes nothing the s
   assert.deepEqual(reject.body.results.map(item => item.outcome), ['accepted'])
 })
 
+test('one call can name a suggestion once per change, and answers for each change in the order asked', async () => {
+  const t = await setupAgent()
+  const spec = await t.start()
+  await t.suggest(spec, { text: 'Nhắc khách hàng trước hạn nộp hồ sơ.\n\nMột.\n\nHai.' })
+  const [suggestion] = await t.suggestions()
+  const items = (suggestion?.changes ?? []).map(change => ({ suggestion: suggestion?.id ?? '', changes: [change.id] })).toReversed()
+  const { body } = await t.decide('accept', items)
+  assert.deepEqual(body.results.map(item => [item.change, item.outcome]), items.map(item => [item.changes[0], 'accepted']))
+  assert.deepEqual(text((await t.readRequirement()).body), ['Nhắc khách hàng trước hạn nộp hồ sơ.', 'Một.', 'Hai.'])
+})
+
 test('a suggestion made against older text says so and never overwrites the newer edit', async () => {
   const t = await setupAgent()
   const spec = await t.start()
@@ -238,6 +249,21 @@ test('a Factory run is always closed, also when it is answered or run again, and
   assert.equal((await t.desk.claim([], '0.2.26'))[0]?.closed, true)
 })
 
+test('a Factory chat never runs with Codex: not started, not followed up, not run again', async () => {
+  const t = await setupAgent()
+  const ask = { sessionId: 'chat', message: 'Draft this', agent: 'codex', machineId: t.desk.machineId, projectId: 'portal' }
+  const refusal = async (path: string, body: object) => {
+    const { status, body: answer } = await t.call(t.person, 'POST', path, body)
+    return [status, answer.error?.code]
+  }
+  assert.deepEqual(await refusal('/runs', { ...ask, requestId: 'new', factory: { record: null } }), [422, 'factory_needs_claude'])
+  const spec = await t.start()
+  await t.desk.report(spec, [{ seq: 1, type: 'started', sessionId: 'agent-session-1', model: 'haiku' }, { seq: 2, type: 'done', text: 'Ready.', files: [] }])
+  assert.deepEqual(await refusal('/runs', { ...ask, requestId: 'follow' }), [422, 'factory_needs_claude'])
+  assert.deepEqual(await refusal(`/runs/${spec.id}/rerun`, { requestId: 'again', agent: 'codex' }), [422, 'factory_needs_claude'])
+  assert.deepEqual((await t.desk.claim([], '0.2.26')).length, 0)
+})
+
 test('a question with choices reaches the person as a question and its choices, and without them as it is', async () => {
   const t = await setupAgent()
   const spec = await t.start()
@@ -245,4 +271,76 @@ test('a question with choices reaches the person as a question and its choices, 
   const shown = await t.record(t.person, 'agentSessions', 'chat')
   const asked = (shown?.data?.['activities'] as { type: string; body: string; choices?: string[] }[] | undefined)?.at(-1)
   assert.deepEqual([asked?.type, asked?.body, asked?.choices], ['elicitation', 'Who may export?', ['Only admins', 'Everyone']])
+})
+
+const untimed = (records: object[]) => records.map(record => ({ ...record, updatedAt: null }))
+
+test('undoing an accept brings back the text, the suggestions and the count, and removes the records it made', async () => {
+  const t = await setupAgent()
+  const spec = await t.start()
+  await t.suggest(spec, { text: 'Gọi khách hàng trước hạn.\n\nMột.', criteria: ['Mới.'], title: 'Call clients' })
+  const first = await t.use(spec, 'suggest_record', { kind: 'requirement', title: 'Quiet hours', text: 'No calls at night.', why: 'Missing.' })
+  await t.use(spec, 'suggest_record', { kind: 'blueprint', title: 'Quiet job', text: 'Skip the night.', requirements: [/sug_\w+/.exec(first.text)?.[0] ?? ''], why: 'Follows.' })
+  const everything = async () => [untimed(await t.all('requirements')), untimed(await t.all('blueprints')), untimed(await t.suggestions())]
+  const before = await everything()
+  const { body } = await t.decide('accept', (await t.suggestions()).map(item => ({ suggestion: item.id })), 'all')
+  assert.deepEqual(new Set(body.results.map(item => [item.outcome, item.decision].join())), new Set(['accepted,all']))
+  assert.equal((await t.undo('all')).status, 200)
+  assert.deepEqual(await everything(), before)
+  await t.type({ title: 'Typed after' })
+  assert.equal((await t.undo('all')).status, 200)
+  assert.equal((await t.readRequirement()).title, 'Typed after')
+})
+
+test('undoing a reject opens exactly what it rejected, and what was decided before stays decided', async () => {
+  const t = await setupAgent()
+  const spec = await t.start()
+  await t.suggest(spec, { text: 'Nhắc khách hàng trước hạn nộp hồ sơ.\n\nMột.\n\nHai.\n\nBa.' })
+  const [suggestion] = await t.suggestions()
+  const id = suggestion?.id ?? ''
+  await t.decide('reject', [{ suggestion: id, changes: [suggestion?.changes[0]?.id ?? ''] }])
+  await t.decide('reject', [{ suggestion: id }], 'rest')
+  assert.equal((await t.undo('rest')).status, 200)
+  const [now] = await t.suggestions()
+  assert.deepEqual([now?.state, now?.changes.map(change => change.state)], ['open', ['rejected', 'open', 'open']])
+})
+
+test('undo is refused, and changes nothing, once the text or a record it made changed, is used, or got newer suggestions', async () => {
+  const t = await setupAgent()
+  const spec = await t.start()
+  const refused = async (decision: string) => {
+    const before = [await t.all('requirements'), await t.all('blueprints'), await t.suggestions()]
+    const { status, body } = await t.undo(decision)
+    assert.deepEqual([status, body.error?.code], [409, 'undo_too_late'])
+    assert.deepEqual([await t.all('requirements'), await t.all('blueprints'), await t.suggestions()], before)
+  }
+  await t.suggest(spec, { edits: [{ find: 'Nhắc', replace: 'Gọi' }] })
+  await t.decide('accept', [{ suggestion: (await t.suggestions())[0]?.id ?? '' }], 'text')
+  await t.type({ criteria: [] })
+  await refused('text')
+  const make = async (title: string) => {
+    const said = await t.use(spec, 'suggest_record', { kind: 'requirement', title, text: 'x', why: 'x' })
+    const { body } = await t.decide('accept', [{ suggestion: /sug_\w+/.exec(said.text)?.[0] ?? '' }], title)
+    return body.results[0]?.record?.id ?? ''
+  }
+  const edited = await make('edited')
+  await t.sync(t.person, { mutationId: 'edit-made', collection: 'requirements', id: edited, op: 'patch', data: { title: 'Mine now' } })
+  await refused('edited')
+  const linked = await make('linked')
+  await t.blueprint(t.person, [linked], { requestId: 'uses-it', title: 'Uses it' })
+  await refused('linked')
+  await t.suggest(spec, { edits: [{ find: 'Gọi', replace: 'Báo' }] })
+  await t.decide('reject', [{ suggestion: (await t.suggestions()).find(item => item.state === 'open')?.id ?? '' }], 'older')
+  await t.suggest(spec, { edits: [{ find: 'Gọi', replace: 'Nhắn' }] })
+  await refused('older')
+})
+
+test('another person can’t undo a decision', async () => {
+  const t = await setupAgent()
+  const spec = await t.start()
+  await t.suggest(spec, { edits: [{ find: 'Nhắc', replace: 'Gọi' }] })
+  await t.decide('accept', [{ suggestion: (await t.suggestions())[0]?.id ?? '' }], 'mine')
+  const other = await t.someone('binh@example.com')
+  assert.equal((await t.undo('mine', 'theirs', other)).status, 404)
+  assert.deepEqual(text((await t.readRequirement()).body), ['Gọi khách hàng trước hạn nộp hồ sơ.'])
 })

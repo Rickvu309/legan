@@ -8,7 +8,7 @@ import { freeze, missing, refusal } from './demoStore.ts'
 import type { DraftCollection } from './kit/kinds.ts'
 import { markOf } from './kit/spec.ts'
 import { decideGuidance, decideProposal, reviewAttempt } from './review/standIn.ts'
-import { decideSuggestions } from './suggest/standIn.ts'
+import { decideSuggestions, undoSuggestions } from './suggest/standIn.ts'
 
 type FactoryApi = ReturnType<typeof createCalls>
 
@@ -144,7 +144,8 @@ const standIns = {
   attempt: id => once(uid('read'), () => attemptContent(id)),
   reviewAttempt: (id, input) => once(input.requestId, () => reviewAttempt(id, input)),
   decideProposal: (id, decision, { requestId }) => once(requestId, () => decideProposal(id, decision)),
-  decideSuggestions: ({ requestId, decision, items }) => once(requestId, () => decideSuggestions(decision, items, createSuggested)),
+  decideSuggestions: ({ requestId, decision, items }) => once(requestId, () => decideSuggestions(requestId, decision, items, createSuggested)),
+  undoSuggestions: ({ requestId, decision }) => once(requestId, () => undoSuggestions(decision)),
   decideGuidance: (id, decision, { requestId }) => once(requestId, () => decideGuidance(id, decision)),
   pullRequestText: id => once(uid('read'), () => pullRequestText(id)),
   deliverAttempt: (id, { requestId }) => once(requestId, () => deliver(id)),

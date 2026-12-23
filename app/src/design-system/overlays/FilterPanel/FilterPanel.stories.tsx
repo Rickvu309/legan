@@ -118,7 +118,7 @@ export const Playground: Story = {
     await expect(topSearch()).toHaveFocus()
     await expect(inPanel().getByRole('button', { name: 'Group by Phase' })).toBeVisible()
     await expect(inPanel().getByRole('button', { name: 'Columns 8 of 10' })).toBeVisible()
-    const edges = ['Group by, Phase', 'Children, Show all children', 'Status'].map(name => inPanel().getByRole('button', { name }).lastElementChild!.getBoundingClientRect().right)
+    const edges = ['Group by Phase', 'Children Show all children', 'Status'].map(name => inPanel().getByRole('button', { name }).lastElementChild!.getBoundingClientRect().right)
     await expect(Math.max(...edges) - Math.min(...edges)).toBeLessThan(1)
     await userEvent.click(inPanel().getByRole('radio', { name: 'Board' }))
     await expect(args.onView).toHaveBeenCalledWith('board')
@@ -286,7 +286,7 @@ export const LongTextInARow: Story = {
   play: async context => {
     await LongText.play!(context)
     await userEvent.click(inPanel().getByRole('button', { name: /back to/ }))
-    const row = inPanel().getByRole('button', { name: /^Labels, Đang/ })
+    const row = inPanel().getByRole('button', { name: /^Labels Đang/ })
     await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
   },
 }

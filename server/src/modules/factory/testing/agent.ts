@@ -43,7 +43,9 @@ export async function setupAgent() {
   const decide = async (decision: 'accept' | 'reject', items: { suggestion: string; changes?: string[] }[], requestId = `decide-${++asks}`, who = person) =>
     t.call<{ results: DecideResult[] }>(who, 'POST', '/factory/suggestions/decide', { requestId, decision, items })
 
+  const undo = async (decision: string, requestId = `undo-${++asks}`, who = person) => t.call(who, 'POST', '/factory/suggestions/undo', { requestId, decision })
+
   const type = async (data: Record<string, unknown>) => assert.equal((await t.sync(person, { mutationId: `type-${++asks}`, collection: 'requirements', id: t.requirement.id, op: 'patch', data }))?.status, 'applied')
 
-  return { ...t, newRequirement: t.makeRequirement, blueprint: t.makeBlueprint, requirementId: t.requirement.id, blueprintId: t.blueprint.id, start, rpc, use, versionOf, suggest, all, suggestions, readRequirement: requirement, readBlueprint: blueprint, decide, type }
+  return { ...t, newRequirement: t.makeRequirement, blueprint: t.makeBlueprint, requirementId: t.requirement.id, blueprintId: t.blueprint.id, start, rpc, use, versionOf, suggest, all, suggestions, readRequirement: requirement, readBlueprint: blueprint, decide, undo, type }
 }

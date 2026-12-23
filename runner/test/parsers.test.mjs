@@ -174,23 +174,34 @@ test('Claude Code never gets a shell, and Codex stays in its workspace-write san
   for (const args of [claude, codex, resume]) assert.ok(!args.some(a => /danger|bypass/.test(a)))
 })
 
-test('a closed run has no way out: no web, no shell, no files outside its folder, and nothing of the person’s own setup', () => {
-  const tools = { allow: ['mcp__legan__read_record'] }
-  for (const sessionId of [undefined, 'session-42']) {
-    const args = claudeArgs({ sessionId, tools, closed: true, version: '2.1.347' })
-    const after = flag => args[args.indexOf(flag) + 1]
-    assert.deepEqual(after('--tools').split(','), ['Read', 'Glob', 'Grep', 'TodoWrite'])
-    assert.deepEqual(after('--allowedTools').split(' '), ['Read', 'Glob', 'Grep', 'TodoWrite', 'mcp__legan__read_record'])
-    assert.ok(args.includes('--strict-mcp-config') && args.includes('--disable-slash-commands'))
-    const settings = JSON.parse(after('--settings'))
-    assert.deepEqual([settings.disableAllHooks, settings.permissions.blockReadsOutsideWorkingDirectories], [true, true])
+const TOOLS_OF_LEGAN = { allow: ['mcp__legan__read_record'] }
+const closedClaude = [undefined, 'session-42'].map(sessionId => claudeArgs({ sessionId, tools: TOOLS_OF_LEGAN, closed: true, version: '2.1.347' }))
+const closedCodex = [undefined, '01a27d0b-9e00-7483-9b3b-68167cd22470'].map(sessionId => codexArgs({ sessionId, closed: true }))
+const flagOf = (args, flag) => args[args.indexOf(flag) + 1]
+
+test('a closed run has no web, shell or network tool, first time and resumed', () => {
+  for (const args of closedClaude) {
+    assert.deepEqual(flagOf(args, '--tools').split(','), ['Read', 'Glob', 'Grep', 'TodoWrite'])
+    assert.deepEqual(flagOf(args, '--allowedTools').split(' '), ['Read', 'Glob', 'Grep', 'TodoWrite', 'mcp__legan__read_record'])
   }
-  for (const sessionId of [undefined, '01a27d0b-9e00-7483-9b3b-68167cd22470']) {
-    const args = codexArgs({ sessionId, closed: true })
-    for (const wanted of ['--ignore-user-config', '--ignore-rules', 'web_search="disabled"', 'features.apps=false', 'features.browser_use=false']) assert.ok(args.includes(wanted), wanted)
+  for (const args of closedCodex) {
+    for (const wanted of ['web_search="disabled"', 'sandbox_workspace_write.network_access=false', 'features.browser_use=false', 'features.browser_use_external=false']) assert.ok(args.includes(wanted), wanted)
     assert.ok(args.includes('read-only') || args.includes('sandbox_mode="read-only"'))
     assert.ok(!args.join(' ').includes('"workspace-write"'))
   }
+})
+
+test('a closed run can’t reach the person’s own MCP servers, apps, hooks or skills', () => {
+  for (const args of closedClaude) {
+    assert.ok(args.includes('--strict-mcp-config') && args.includes('--disable-slash-commands'))
+    assert.deepEqual(Object.keys(JSON.parse(flagOf(args, '--mcp-config')).mcpServers), ['legan'])
+    assert.equal(JSON.parse(flagOf(args, '--settings')).disableAllHooks, true)
+  }
+  for (const args of closedCodex) for (const wanted of ['--ignore-user-config', '--ignore-rules', 'features.apps=false']) assert.ok(args.includes(wanted), wanted)
+})
+
+test('a closed run reads no file outside its folder', () => {
+  for (const args of closedClaude) assert.equal(JSON.parse(flagOf(args, '--settings')).permissions.blockReadsOutsideWorkingDirectories, true)
 })
 
 test('the last LEGAN_QUESTION line is the question', () => {

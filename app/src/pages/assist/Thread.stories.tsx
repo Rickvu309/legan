@@ -254,7 +254,7 @@ export const MarkdownWorstCase: Story = {
     expect(md.textContent).not.toContain('[ ]')
     expect(md.textContent).not.toContain('!Open')
     expect(within(md).getByRole('link', { name: 'Open rate chart' })).toBeVisible()
-    expect(md.querySelector('img')).toBeNull()
+    expect(md.querySelectorAll('img, picture, iframe, video, audio, object, embed, link')).toHaveLength(0)
     expect(md.textContent).toContain('notes')
     expect(getComputedStyle(md.querySelector('a')!).textDecorationLine).toBe('underline')
     expect(md.scrollWidth).toBeLessThanOrEqual(md.clientWidth + 1)

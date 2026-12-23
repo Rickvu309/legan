@@ -38,6 +38,7 @@ const REFUSED: Record<string, (t: Bench) => { path?: string; body: Record<string
   'POST /factory/guidance/:id/keep': () => ({ path: '/factory/guidance/gdn_1/keep', body: request }),
   'POST /factory/guidance/:id/dismiss': () => ({ path: '/factory/guidance/gdn_1/dismiss', body: request }),
   'POST /factory/suggestions/decide': () => ({ body: { ...request, decision: 'accept', items: [{ suggestion: 'sug_1' }] } }),
+  'POST /factory/suggestions/undo': () => ({ body: { ...request, decision: 'd1' } }),
   'POST /machines/:id/accounts': t => ({ path: `/machines/${t.desk.machineId}/accounts`, body: { agent: 'claude', method: 'claude.ai', label: 'm•••@e•••.com', person: null } }),
   'POST /runs/:id/answer': t => ({ path: `/runs/${t.builtBy}/answer`, body: { ...request, text: 'In UTC.' } }),
 }
