@@ -85,57 +85,105 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
   const chrome = startChrome({ width, height })
   const browserUrl = await chrome.endpoint
   const port = new URL(browserUrl).port
-  let target
-  for (let tries = 0; tries < 50 && !target; tries++) {
+  let first
+  for (let tries = 0; tries < 50 && !first; tries++) {
     const list = await fetch(`http://127.0.0.1:${port}/json/list`).then(r => r.json()).catch(() => [])
-    target = list.find(t => t.type === 'page')
-    if (!target) await sleep(100)
+    first = list.find(t => t.type === 'page')
+    if (!first) await sleep(100)
   }
-  if (!target) throw new Error('Chrome opened no page')
-  const cdp = connect(target.webSocketDebuggerUrl)
-  await cdp.opened
-  const log = { calls: [], errors: [], failed: [], page: [] }
-  const requests = new Map()
-  const inflight = new Map()
-  cdp.on('Network.requestWillBeSent', ({ requestId, request, type }) => {
-    if (type !== 'EventSource' && !/[?&]wait=1(?:&|$)/.test(request.url)) inflight.set(requestId, Date.now())
-    if (/\/api\//.test(request.url) && request.method !== 'GET') requests.set(requestId, `${request.method} ${shortPath(request.url)}`)
-  })
-  cdp.on('Network.responseReceived', ({ requestId, response }) => {
-    if (requests.has(requestId)) log.calls.push(`${requests.get(requestId)} ${response.status}`)
-    if (response.status >= 400) log.failed.push(`${response.status} ${shortPath(response.url)}`)
-  })
-  const settle = ({ requestId }) => {
-    inflight.delete(requestId)
-    requests.delete(requestId)
-  }
-  cdp.on('Network.loadingFinished', settle)
-  cdp.on('Network.loadingFailed', settle)
-  cdp.on('Runtime.exceptionThrown', ({ exceptionDetails }) => {
-    const line = (exceptionDetails.exception?.description ?? exceptionDetails.text).split('\n')[0].slice(0, 200)
-    log.errors.push(line)
-    log.page.push(line)
-  })
-  cdp.on('Page.frameNavigated', ({ frame }) => {
-    if (!frame.parentId) log.page.length = 0
-  })
-  cdp.on('Runtime.consoleAPICalled', ({ type, args }) => {
-    if (type !== 'error') return
-    const line = args.map(a => a.value ?? a.description ?? '').join(' ').slice(0, 200)
-    log.errors.push(line)
-    log.page.push(line)
-  })
-  const downloads = []
-  cdp.on('Page.downloadProgress', ({ state, guid }) => {
-    if (state === 'completed') downloads.push(guid)
-  })
-  await cdp.send('Page.enable')
-  await cdp.send('Runtime.enable')
-  await cdp.send('Network.enable')
-  await cdp.send('DOM.enable')
-  await cdp.send('Accessibility.enable')
+  if (!first) throw new Error('Chrome opened no page')
   const viewport = { width, height, deviceScaleFactor: scale, mobile: false }
-  await cdp.send('Emulation.setDeviceMetricsOverride', viewport)
+  const downloads = []
+  const openTab = async target => {
+    const cdp = connect(target.webSocketDebuggerUrl)
+    await cdp.opened
+    const log = { calls: [], errors: [], failed: [], page: [], loads: 0 }
+    const requests = new Map()
+    const inflight = new Map()
+    cdp.on('Network.requestWillBeSent', ({ requestId, request, type }) => {
+      if (type !== 'EventSource' && !/[?&]wait=1(?:&|$)/.test(request.url)) inflight.set(requestId, Date.now())
+      if (/\/api\//.test(request.url) && request.method !== 'GET') requests.set(requestId, `${request.method} ${shortPath(request.url)}`)
+    })
+    cdp.on('Network.responseReceived', ({ requestId, response }) => {
+      if (requests.has(requestId)) log.calls.push(`${requests.get(requestId)} ${response.status}`)
+      if (response.status >= 400) log.failed.push(`${response.status} ${shortPath(response.url)}`)
+    })
+    const settle = ({ requestId }) => {
+      inflight.delete(requestId)
+      requests.delete(requestId)
+    }
+    cdp.on('Network.loadingFinished', settle)
+    cdp.on('Network.loadingFailed', settle)
+    cdp.on('Runtime.exceptionThrown', ({ exceptionDetails }) => {
+      const line = (exceptionDetails.exception?.description ?? exceptionDetails.text).split('\n')[0].slice(0, 200)
+      log.errors.push(line)
+      log.page.push(line)
+    })
+    cdp.on('Page.frameNavigated', ({ frame }) => {
+      if (frame.parentId) return
+      log.page.length = 0
+      log.loads += 1
+    })
+    cdp.on('Runtime.consoleAPICalled', ({ type, args }) => {
+      if (type !== 'error') return
+      const line = args.map(a => a.value ?? a.description ?? '').join(' ').slice(0, 200)
+      log.errors.push(line)
+      log.page.push(line)
+    })
+    cdp.on('Page.downloadProgress', ({ state, guid }) => {
+      if (state === 'completed') downloads.push(guid)
+    })
+    for (const domain of ['Page', 'Runtime', 'Network', 'DOM', 'Accessibility']) await cdp.send(`${domain}.enable`)
+    await cdp.send('Emulation.setDeviceMetricsOverride', viewport)
+    return { id: target.id, cdp, log, inflight }
+  }
+  const tabs = new Map([['A', await openTab(first)]])
+  let now = tabs.get('A')
+  const show = async (each, windowState) => {
+    const { windowId } = await each.cdp.send('Browser.getWindowForTarget')
+    await each.cdp.send('Browser.setWindowBounds', { windowId, bounds: { windowState } })
+    const want = windowState === 'minimized' ? 'hidden' : 'visible'
+    for (let tries = 0; tries < 40; tries++) {
+      const { result } = await each.cdp.send('Runtime.evaluate', { expression: 'document.visibilityState', returnByValue: true })
+      if (result.value === want) return
+      await sleep(50)
+    }
+    throw new Error(`the tab did not become ${want}`)
+  }
+  const tab = async name => {
+    const before = now
+    const known = tabs.has(name)
+    if (!known) tabs.set(name, await openTab(await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' }).then(r => r.json())))
+    now = tabs.get(name)
+    if (now !== before) await show(before, 'minimized')
+    if (known && now !== before) await show(now, 'normal')
+    return { opened: !known }
+  }
+  const closeTab = async name => {
+    const old = tabs.get(name)
+    if (!old) throw new Error(`no tab ${name} is open; open tabs: ${[...tabs.keys()].join(', ')}`)
+    if (old === now) throw new Error(`tab ${name} is the one in use; move to another tab first`)
+    tabs.delete(name)
+    old.cdp.close()
+    await fetch(`http://127.0.0.1:${port}/json/close/${old.id}`)
+  }
+  const peek = async (origin, expression, use) => {
+    const target = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' }).then(r => r.json())
+    const side = connect(target.webSocketDebuggerUrl)
+    try {
+      await side.opened
+      await side.send('Page.navigate', { url: `${origin}/version.json` })
+      return await use(async () => {
+        const { result, exceptionDetails } = await side.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+        if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text)
+        return result.value
+      })
+    } finally {
+      side.close()
+      await fetch(`http://127.0.0.1:${port}/json/close/${target.id}`)
+    }
+  }
+  const cdp = { send: (method, params) => now.cdp.send(method, params), on: (method, listener) => now.cdp.on(method, listener) }
   const resize = wide => cdp.send('Emulation.setDeviceMetricsOverride', Object.assign(viewport, { width: wide }))
   const network = (online, latency = 0) => cdp.send('Network.emulateNetworkConditions', { offline: !online, latency, downloadThroughput: -1, uploadThroughput: -1 })
 
@@ -150,8 +198,8 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
     let calm = 0
     while (Date.now() < end && calm < 4) {
       await sleep(125)
-      const now = Date.now()
-      const busy = [...inflight.values()].some(started => now - started < 4000)
+      const at = Date.now()
+      const busy = [...now.inflight.values()].some(started => at - started < 4000)
       const ready = await js('document.readyState').catch(() => 'loading')
       calm = !busy && ready === 'complete' ? calm + 1 : 0
     }
@@ -171,7 +219,10 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
       const { nodes: all } = await cdp.send('Accessibility.getFullAXTree')
       nodes = all.filter(n => !n.ignored && n.role?.value === role && String(n.name?.value ?? '').toLowerCase().includes(wanted))
     } else {
-      ({ nodes } = await cdp.send('Accessibility.queryAXTree', { nodeId: root.nodeId, accessibleName: wanted, role }))
+      ({ nodes } = await cdp.send('Accessibility.queryAXTree', { nodeId: root.nodeId, accessibleName: wanted, role }).catch(error => {
+        if (/Could not find node/.test(error.message)) return { nodes: [] }
+        throw error
+      }))
       nodes = nodes.filter(n => !n.ignored)
     }
     const visible = []
@@ -279,12 +330,12 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
   const clearSession = origin => cdp.send('Network.deleteCookies', { name: SESSION_COOKIE, url: `${origin}/` })
 
   const close = async () => {
-    cdp.close()
+    for (const each of tabs.values()) each.cdp.close()
     await chrome.stop()
   }
 
   return {
-    cdp, log, downloads, js, go, quiet, find, nodesNamed, pointer, onNode, press, text, ariaSnapshot, screenshot,
+    cdp, get log() { return now.log }, tab, closeTab, peek, downloads, js, go, quiet, find, nodesNamed, pointer, onNode, press, text, ariaSnapshot, screenshot,
     boxOf, setFiles, allowDownloads, setSession, session, clearSession, close, sleep, resize, network,
   }
 }

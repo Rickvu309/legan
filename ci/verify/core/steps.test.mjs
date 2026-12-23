@@ -8,6 +8,24 @@ const EXAMPLES = {
   'open <path>': ['open /login', { verb: 'open', path: '/login' }],
   'go <route>': ['go /workbench', { verb: 'go', route: '/workbench' }],
   reload: ['reload', { verb: 'reload' }],
+  'tab <name>': ['tab B', { verb: 'tab', name: 'B' }],
+  'close-tab <name>': ['close-tab A', { verb: 'close-tab', name: 'A' }],
+  'session-expires': ['session-expires', { verb: 'session-expires' }],
+  'kept-page held|answers': ['kept-page held', { verb: 'kept-page', held: true }],
+  'see-once <text>': ['see-once Oat milk', { verb: 'see-once', text: 'Oat milk' }],
+  'still-open': ['still-open', { verb: 'still-open' }],
+  'address old|new': ['address new', { verb: 'address', at: 'new' }],
+  'move on|off': ['move on', { verb: 'move', on: true }],
+  'sign-in-here [email]': ['sign-in-here', { verb: 'sign-in-here', email: null }],
+  'unsent old|new has [no] <words>': ['unsent old has no Oat milk', { verb: 'unsent', at: 'old', absent: true, words: 'Oat milk' }],
+  'workspace-copy old|new has [no] <words>': ['workspace-copy new has Oat milk', { verb: 'workspace-copy', at: 'new', absent: false, words: 'Oat milk' }],
+  'mail-later [email]': ['mail-later', { verb: 'mail-later', email: null }],
+  'signed-out old|new': ['signed-out old', { verb: 'signed-out', at: 'old' }],
+  'copy-link': ['copy-link', { verb: 'copy-link' }],
+  'mail-link <subject> at old|new': ['mail-link Tea at noon at new', { verb: 'mail-link', words: 'Tea at noon', at: 'new' }],
+  'telegram-link <words> at old|new': ['telegram-link Wrote report.md at old', { verb: 'telegram-link', words: 'Wrote report.md', at: 'old' }],
+  'same-computer': ['same-computer', { verb: 'same-computer' }],
+  'agent-finish': ['agent-finish', { verb: 'agent-finish' }],
   'clock +<n>m|h|d': ['clock +2d', { verb: 'clock', ms: 172_800_000 }],
   'click <role> <name>': ['click button More destinations', { verb: 'click', role: 'button', name: 'More destinations' }],
   'fill <role> <name> = <text>': ['fill textbox Workspace name = Verify Coffee', { verb: 'fill', role: 'textbox', name: 'Workspace name', text: 'Verify Coffee' }],
@@ -29,7 +47,7 @@ const EXAMPLES = {
   'see-no <text>': ['see-no Billing', { verb: 'see-no', text: 'Billing' }],
   'url <text>': ['url /workbench/', { verb: 'url', text: '/workbench/' }],
   'value <role> <name> = <text>': ['value textbox Leave a comment = Typed = kept', { verb: 'value', role: 'textbox', name: 'Leave a comment', absent: false, text: 'Typed = kept' }],
-  'server [new] <collection> has [no] <words>': ['server new agentSessions has no Draft the brief', { verb: 'server', collection: 'agentSessions', fresh: true, absent: true, words: 'Draft the brief' }],
+  'server [new] <collection> has [no|once] <words>': ['server new agentSessions has no Draft the brief', { verb: 'server', collection: 'agentSessions', fresh: true, absent: true, words: 'Draft the brief' }],
   'agent-started with model <model> [and file <name>]': ['agent-started with model sonnet and file brief notes.md', { verb: 'agent-started', model: 'sonnet', file: 'brief notes.md' }],
   'wait run settled': ['wait run settled', { verb: 'wait-run' }],
   'wait run settled <state>': ['wait run settled done', { verb: 'wait-run', state: 'done' }],
@@ -76,6 +94,8 @@ test('the forms the feature files used before the move still parse', () => {
   for (const said of ['click menuitem ~Add computer', 'click button ~sales-q1.csv,', 'shot connected of dialog Add computer', 'fill textbox Bot token = {bot-token}', 'sign-in owner@verify-legan.test', 'shot screen']) {
     assert.equal(parseStep(said).said, said)
   }
+  assert.deepEqual(parseStep('server new issues has once Oat milk'), { verb: 'server', collection: 'issues', fresh: true, absent: false, once: true, words: 'Oat milk', said: 'server new issues has once Oat milk' })
+  assert.equal(parseStep('value textbox Leave a comment… = One\\n\\nTwo').text, 'One\n\nTwo')
   assert.deepEqual(parseStep('see no Billing'), { verb: 'see-no', text: 'Billing', said: 'see no Billing' })
   assert.deepEqual(parseStep('upload sales-q1.csv'), { verb: 'upload', files: ['sales-q1.csv'], label: null, said: 'upload sales-q1.csv' })
   assert.deepEqual(parseStep('server computers has no Verify computer').absent, true)
@@ -97,7 +117,7 @@ test('a control step needs a known role and a name, and a value step needs " = "
   assert.throws(() => parseStep('mark button Save ='), /separate it with " = "/)
   assert.throws(() => parseStep('go workbench'), /starts with \//)
   assert.throws(() => parseStep('value textbox Title'), /value <role> <name> = <text>/)
-  assert.throws(() => parseStep('server issues Stock'), /server \[new\] <collection> has \[no\] <words>/)
+  assert.throws(() => parseStep('server issues Stock'), /server \[new\] <collection> has \[no\|once\] <words>/)
   assert.throws(() => parseStep('hover button Save'), /unknown step "hover button Save"/)
   assert.throws(() => parseSteps(['', '  ']), /name at least one step/)
 })

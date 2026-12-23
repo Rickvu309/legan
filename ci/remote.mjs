@@ -45,10 +45,11 @@ const exec = (cmd, args, { cwd = root, env = process.env, keep = null } = {}) =>
 async function drive(steps) {
   const { stackDown, stackUp } = await import('./verify/core/stack-control.mjs')
   const { run } = await import('./verify/drive.mjs')
+  const { needsTwoAddresses, parseSteps } = await import('./verify/core/steps.mjs')
   const io = { out: line => console.log(line), err: line => console.log(line), env: process.env, cwd: root }
   let stack
   try {
-    stack = await stackUp({ build: true })
+    stack = await stackUp({ build: true, twoAddresses: needsTwoAddresses(parseSteps(steps)) })
   } catch (error) {
     console.log(error.message)
     return 2
