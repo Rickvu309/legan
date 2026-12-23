@@ -1,26 +1,23 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
-import type { AgentAccount, Computer, WorkOrder } from '../../../../../shared/index.ts'
+import type { WorkOrder } from '../../../../../shared/index.ts'
 import { remote } from '../../../lib/remote/index.ts'
 import { navigate } from '../../../lib/router.ts'
-import { useStore } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
 import { serverCalls } from '../api.ts'
+import { useFleet } from '../kit/fleet.ts'
 import { editRecord } from '../kit/useEdits.ts'
 import { createAsks } from './asks.ts'
 import { standIn } from './standIn.ts'
 import { readTarget, type Choice, type Facts, type FixAction, type TargetState } from './target.ts'
 
 const NOTHING: Choice = { machine: null, account: null, model: null }
-const NO_COMPUTERS: readonly Computer[] = []
-const NO_ACCOUNTS: readonly AgentAccount[] = []
 
 const asks = createAsks(repository => remote() ? serverCalls().targets(repository) : standIn.answer(repository))
 
 type TargetFacts = Facts & { checking: boolean; retry: () => void }
 
 export function useTargetFacts(repository: string | null): TargetFacts {
-  const computers = useStore(s => s.computers) ?? NO_COMPUTERS
-  const accounts = useStore(s => s.agentAccounts) ?? NO_ACCOUNTS
+  const { computers, accounts } = useFleet()
   const key = useMemo(() => JSON.stringify([computers, accounts]), [computers, accounts])
   useEffect(() => asks.open(repository), [repository])
   useEffect(() => asks.ask(repository, key), [repository, key])

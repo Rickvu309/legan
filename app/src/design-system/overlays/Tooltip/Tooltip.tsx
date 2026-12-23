@@ -6,7 +6,7 @@ import { focusMovedByKey } from '../modality.ts'
 import './Tooltip.css'
 
 export interface TooltipProps {
-  label?: ReactNode
+  label?: ReactNode | (() => ReactNode)
   keys?: string | string[]
   children?: ReactNode
   side?: 'bottom' | 'top' | 'right'
@@ -14,6 +14,7 @@ export interface TooltipProps {
 }
 
 interface Tip {
+  text: ReactNode
   target: Element
   rect: DOMRect
   instant: boolean
@@ -49,6 +50,7 @@ export function Tooltip({ label, keys, children, side = 'bottom', align = 'cente
   const ref = useRef<HTMLDivElement>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | number>(0)
   const press = useRef<Held | null>(null)
+  const read = () => typeof label === 'function' ? label() : label
   function hide() {
     clearTimeout(timer.current)
     if (tip) tipClosedAt = Date.now()
@@ -75,14 +77,15 @@ export function Tooltip({ label, keys, children, side = 'bottom', align = 'cente
     touchedAt = Date.now()
     release()
     const target = e.currentTarget.firstElementChild
-    if (!target || !label || tip) return
+    const text = !tip && target && read()
+    if (!target || !text) return
     target.setAttribute('data-tip-press', '')
     const held: Held = { target, x: e.clientX, y: e.clientY, shown: false }
     held.timer = setTimeout(() => {
       if (!target.isConnected || target.getAttribute('aria-expanded') === 'true') return
       held.shown = true
       clearTimeout(timer.current)
-      setTip({ target, rect: target.getBoundingClientRect(), instant: true, touch: true })
+      setTip({ target, rect: target.getBoundingClientRect(), instant: true, touch: true, text })
     }, PRESS)
     press.current = held
   }
@@ -99,12 +102,13 @@ export function Tooltip({ label, keys, children, side = 'bottom', align = 'cente
     if (held.shown) hide()
   }
   function show(target: Element | null, keyboard: boolean) {
-    if (!target || tip || !label) return
+    const text = !tip && target && read()
+    if (!target || !text) return
     clearTimeout(timer.current)
     const instant = keyboard || Date.now() - tipClosedAt < 400
     timer.current = setTimeout(() => {
       if (target.isConnected && target.getAttribute('aria-expanded') !== 'true') {
-        setTip({ target, rect: target.getBoundingClientRect(), instant, keyboard })
+        setTip({ target, rect: target.getBoundingClientRect(), instant, keyboard, text })
       }
     }, instant ? 0 : 500)
   }
@@ -164,7 +168,7 @@ export function Tooltip({ label, keys, children, side = 'bottom', align = 'cente
       {tip && createPortal(
         <div ref={ref} id={id} role="tooltip" className={'tooltip' + (pos?.at ? ' ' + pos.at : '')}
           data-instant={tip.instant || undefined} style={pos ? { left: pos.left, top: pos.top } : { visibility: 'hidden' }}>
-          {label}{keys && <Keys keys={keys} />}
+          {typeof label === 'function' ? tip.text : label}{keys && <Keys keys={keys} />}
         </div>, document.body)}
     </span>
   )

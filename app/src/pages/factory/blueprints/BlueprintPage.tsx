@@ -1,14 +1,18 @@
 import { useEffect } from 'react'
 import type { Blueprint } from '../../../../../shared/index.ts'
-import { ActivityItem, ActivityTimeline, Button, Callout, Icon, Menu, PropertyRow, PropertySection, SplitButton, toast, usePopover } from '../../../design-system/index.ts'
-import { useDisplayPeople, useTime } from '../../../lib/presentation.ts'
+import { Button, Callout, Icon, Menu, PropertyRow, PropertySection, SplitButton, toast, usePopover } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
-import { whenText } from '../../../lib/when.ts'
+import { DocPage } from '../docs/DocPage.tsx'
+import { History } from '../docs/History.tsx'
+import { orderStep } from '../docs/nextStep.ts'
+import { SECTIONS } from '../docs/tree/sections.ts'
+import { useBlueprintRelations } from '../docs/useRelations.tsx'
 import { compose } from '../kit/compose.ts'
-import { dayText, listPath, recordPath } from '../kit/kinds.ts'
-import { SpecMark, StageMark, stageOf } from '../kit/marks.tsx'
-import { RecordBody, RecordNotFound, RecordPage, RefRow, Section, archiveRecord } from '../kit/RecordPage.tsx'
+import { blueprintSection } from '../kit/fields.ts'
+import { dayText, recordPath } from '../kit/kinds.ts'
+import { SpecMark } from '../kit/marks.tsx'
+import { RecordNotFound, RefRow, Section } from '../kit/RecordPage.tsx'
 import { recordSaved, useEdits, useRecords, type Edits } from '../kit/useEdits.ts'
 import { useApprove } from './approve.ts'
 import { eventsOf } from './events.ts'
@@ -19,24 +23,26 @@ import { useRequirements } from './useRequirements.ts'
 export function BlueprintPage({ params, query }: { params: Record<string, string>; query: Record<string, string> }) {
   const key = params['id'] ?? ''
   const blueprint = useStore(s => s.blueprints?.find(b => b.key === key))
-  return blueprint ? <Page key={blueprint.id} blueprint={blueprint} asked={Number(query['revision']) || null} /> : <RecordNotFound kind="blueprint" id={key} />
+  return blueprint ? <Page key={blueprint.id} blueprint={blueprint} asked={Number(query['revision']) || null} isNew={query['new'] === '1'} /> : <RecordNotFound kind="blueprint" id={key} />
 }
 
 const NONE: never[] = []
 const OVER = new Set(['delivered', 'canceled'])
 
-function Page({ blueprint: saved, asked }: { blueprint: Blueprint; asked: number | null }) {
+function Page({ blueprint: saved, asked, isNew }: { blueprint: Blueprint; asked: number | null; isNew: boolean }) {
   const edits = useEdits('blueprints', saved)
   const blueprint = edits.value
   const { id, key, approved } = blueprint
   const project = useStore(s => s.projects.find(p => p.id === blueprint.project))
   const requirements = useRequirements(blueprint.project)
   const revisions = useStore(s => s.factoryRevisions) ?? NONE
-  const attempts = useStore(s => s.workAttempts) ?? NONE
   const workOrders = useRecords('workOrders', blueprint.project).filter(o => o.pins?.blueprint.id === id)
   const state = blueprintState(blueprint, requirements, revisions)
+  const allOrders = useStore(s => s.workOrders) ?? NONE
+  const relations = useBlueprintRelations(blueprint, state.linked)
   const newWorkOrder = compose.workOrder && project && !blueprint.archivedAt ? () => compose.workOrder!({ project: project.id, blueprint: id }) : null
   const { approving, approve } = useApprove(blueprint, () => Promise.all([edits.saved(), ...state.linked.map(one => recordSaved('requirements', one.id))]), newWorkOrder)
+  const orders = orderStep((relations.find(group => group.label === 'Work orders')?.rows ?? []).flatMap(({ key: order, group }) => (group ? [{ key: order, group }] : [])))
   const blocked = project ? state.blocked : 'Its project was deleted.'
   const using = workOrders.filter(o => o.pins?.blueprint.revision === approved?.revision && !OVER.has(o.stage)).length
   const seeRevisions = blueprint.revision ? () => openRevisions(blueprint) : null
@@ -51,17 +57,19 @@ function Page({ blueprint: saved, asked }: { blueprint: Blueprint; asked: number
   const label = approved ? `Approve revision ${state.next}` : 'Approve'
 
   return (
-    <RecordPage kind="blueprint" record={blueprint} edits={edits}
+    <DocPage kind="blueprint" record={blueprint} edits={edits} isNew={isNew} placeholder="How will it be built? Name the parts, the data and the choices you made." relations={relations}
+      history={<History record={blueprint} events={eventsOf(saved, { revisions, workOrders: allOrders })} />}
       primary={blueprint.archivedAt ? null
+        : state.state === 'approved' && orders.open ? <Button kind="primary" icon="arrowRight" to={recordPath('workOrder', orders.open)}>{`Open ${orders.open}`}</Button>
         : state.state === 'approved' ? newWorkOrder && <Button kind="primary" icon="plus" onClick={newWorkOrder}>New work order</Button>
           : approved && newWorkOrder && !blocked && !approving
             ? <SplitButton onClick={run} menuLabel="More actions" menuItems={[{ id: 'work-order', label: 'New work order', icon: 'plus', onSelect: newWorkOrder }]}>{label}</SplitButton>
             : <Button kind="primary" loading={approving} disabled={!!blocked} onClick={run}>{label}</Button>}
-      note={noteOf(blueprint, state, blocked, using)}
+      note={noteOf(blueprint, state, blocked, using) + (state.state === 'approved' && orders.words ? `. ${orders.words}.` : '')}
       menu={[
         { id: 'revisions', label: 'See revisions', icon: 'clock', disabled: !seeRevisions, onSelect: () => seeRevisions?.() },
+        ...(state.state === 'approved' && orders.open && newWorkOrder ? [{ id: 'work-order', label: 'New work order', icon: 'plus', onSelect: newWorkOrder }] : []),
         ...(state.state === 'edited' && newWorkOrder ? [{ id: 'work-order', label: `New work order from revision ${approved!.revision}`, icon: 'plus', onSelect: newWorkOrder }] : []),
-        ...(blueprint.archivedAt ? [] : [{ separator: true }, { id: 'archive', label: 'Archive', icon: 'folder', onSelect: () => archiveRecord('blueprint', blueprint) }]),
       ]}
       callout={state.state === 'edited' && (
         <Callout tone="pending" size="sm" icon="pencil" title={state.words}>
@@ -72,25 +80,13 @@ function Page({ blueprint: saved, asked }: { blueprint: Blueprint; asked: number
       properties={(
         <PropertySection title="Properties">
           <PropertyRow icon={<SpecMark state={state.state} />} label="State" {...(seeRevisions && { onClick: seeRevisions })}>{state.words}</PropertyRow>
-          <PropertyRow icon={<Icon name="project" className="iss-proj" />} label="Project" {...(project && { onClick: () => navigate(listPath('blueprint', project.id)) })}>{project?.name ?? 'Deleted project'}</PropertyRow>
+          <PropertyRow icon="folder" label="Section" className="doc-only-beside">{SECTIONS.blueprint.find(one => one.id === blueprintSection(blueprint))?.label}</PropertyRow>
         </PropertySection>
-      )}>
-      <Requirements blueprint={blueprint} edits={edits} linked={state.linked} all={requirements} />
-      <RecordBody id={id} value={blueprint.body} placeholder="How will it be built? Name the parts, the data and the choices you made." onChange={body => edits.edit({ body })} />
-      {workOrders.length > 0 && (
-        <Section title="Work orders" count={workOrders.length}>
-          <div className="fac-refs">
-            {workOrders.map(o => {
-              const latest = attempts.find(a => a.id === o.latestAttempt)?.state
-              return <RefRow key={o.id} kind="workOrder" record={o} mark={<StageMark stage={o.stage} latestAttempt={latest} />} end={`${stageOf(o.stage, latest).words}, revision ${o.pins!.blueprint.revision}`} />
-            })}
-          </div>
-        </Section>
       )}
-      <div className="iss-rule" />
-      <Activity blueprint={saved} />
-      <span className="sr-only" role="status">{approving ? `Approving ${key}` : ''}</span>
-    </RecordPage>
+      after={<>
+        <Requirements blueprint={blueprint} edits={edits} linked={state.linked} all={requirements} />
+        <span className="sr-only" role="status">{approving ? `Approving ${key}` : ''}</span>
+      </>} />
   )
 }
 
@@ -129,18 +125,5 @@ function Requirements({ blueprint, edits, linked, all }: RequirementsProps) {
       ) : <p className="fac-note">A blueprint is written for one or more requirements.</p>}
       {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} align="end" search width={340} label="Requirements" placeholder="Add requirement…" items={items} />}
     </Section>
-  )
-}
-
-function Activity({ blueprint }: { blueprint: Blueprint }) {
-  const time = useTime()
-  const me = useStore(s => s.session.me)
-  const name = useDisplayPeople().find(p => p.id === me)?.name ?? 'You'
-  const revisions = useStore(s => s.factoryRevisions) ?? NONE
-  const workOrders = useStore(s => s.workOrders) ?? NONE
-  return (
-    <ActivityTimeline className="iss-activity">
-      {eventsOf(blueprint, { revisions, workOrders }).map(e => <ActivityItem key={e.id} actor={me} actorName={name} action={e.text} time={time(whenText(e.at))} />)}
-    </ActivityTimeline>
   )
 }

@@ -12,7 +12,7 @@ async function run(job: ConvertJob): Promise<ConvertReply> {
   switch (job.op) {
     case 'readReport': {
       markdownMod ??= await import('./markdown.ts')
-      return { op: 'readReport', result: markdownMod.markdownToBlocks(job.text, { previous: job.previous, by: job.by }) }
+      return { op: 'readReport', result: markdownMod.markdownToBlocks(job.text, { previous: job.previous, ...(job.by !== null && { by: job.by }) }) }
     }
     case 'writeReport': {
       markdownMod ??= await import('./markdown.ts')

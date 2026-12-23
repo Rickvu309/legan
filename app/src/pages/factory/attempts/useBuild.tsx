@@ -4,23 +4,24 @@ import { Button, toast } from '../../../design-system/index.ts'
 import { factoryApi } from '../api.ts'
 import { TargetNote } from '../target/BuildWith.tsx'
 import { useTarget } from '../target/useTarget.ts'
-import type { Step } from '../work-orders/slots.ts'
+import type { Before, Step } from '../work-orders/slots.ts'
 import { refusalOf } from '../work-orders/useOrderAction.ts'
 import { focusAnswer, useReviewOf, useRuns, useStop } from './useAttempt.ts'
 import { useSend } from './useSend.ts'
 import { buildNote } from './words.ts'
+import { nowMs } from '../kit/clock.ts'
 
 const SAFE_AFTER_MS = 600
 
 function useSettled(stage: WorkOrderStage): () => boolean {
   const seen = useRef({ stage, at: 0 })
-  useEffect(() => { if (seen.current.stage !== stage) seen.current = { stage, at: Date.now() } }, [stage])
-  return () => Date.now() - seen.current.at > SAFE_AFTER_MS
+  useEffect(() => { if (seen.current.stage !== stage) seen.current = { stage, at: nowMs() } }, [stage])
+  return () => nowMs() - seen.current.at > SAFE_AFTER_MS
 }
 
 const step = (note: ReactNode, primary: ReactNode): Step => ({ note, primary })
 
-export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], saved: () => Promise<void>): Step | null {
+export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], saved: () => Promise<void>, before: Before = go => go()): Step | null {
   const { stage } = order
   const latest = attempts.find(one => one.id === order.latestAttempt) ?? null
   const review = useReviewOf(latest)
@@ -38,7 +39,7 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
       return action ? target.act(action.does) : target.open(machine ? 'account' : 'computer')
     }
     if (!target.ready || !machine || !account) return void toast(blocked?.says ?? 'Legan is still checking your computers. Try again in a moment.', { tone: 'error' })
-    send(`build:${order.id}:${n}`, requestId => saved().then(() => factoryApi().startAttempt(order.id, { requestId, machine, account, model })), error => toast(refusalOf(error), { tone: 'error' }))
+    before(() => send(`build:${order.id}:${n}`, requestId => saved().then(() => factoryApi().startAttempt(order.id, { requestId, machine, account, model })), error => toast(refusalOf(error), { tone: 'error' })))
   }
   const targetNote = blocked || sends || warning ? <TargetNote target={target} /> : null
   const build = (label: string): Step => step(

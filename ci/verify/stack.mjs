@@ -6,12 +6,14 @@ import { stackDown, stackList, stackUp } from './core/stack-control.mjs'
 export const summary = 'start a whole local Legan (server, Postgres, the built app behind the Worker, mail and Telegram stand-ins), list runs, stop one'
 
 const USAGE = `Usage:
-  node ci/verify.mjs stack up [--ref <commit>] [--port <n>] [--no-build] [--claude <path> [--model <model>]] [--json]
+  node ci/verify.mjs stack up [--ref <commit>] [--port <n>] [--no-build] [--two-addresses] [--claude <path> [--model <model>]] [--json]
   node ci/verify.mjs stack down <run> [--json]
   node ci/verify.mjs stack list [--json]
 
 up builds site/ and the app from this checkout, starts everything from an empty data folder and prints the run id
 once a person could sign in. Each run takes free ports, so two runs live side by side. --port fixes the site port.
+--two-addresses serves the same Legan at legan.localhost and task.legan.localhost, two addresses of one site that share
+no cookie and no storage, for rehearsing the move from one to the other. The move starts off; the move step turns it on.
 --claude <path> lets the runner use a real Claude Code; without it a stand-in agent answers prompts that carry a
 [stand-in:<marker>] tag (ci/acceptance/agent.mjs). With --claude, a prompt with a tag still goes to the stand-in, an
 untagged one goes to that Claude Code under your own HOME, so it is signed in as you are, and every real start runs
@@ -23,7 +25,7 @@ any commit works as a base for drive --base. down stops only what that run start
 export async function run(argv, io) {
   let parsed
   try {
-    parsed = parseArgs({ args: argv, allowPositionals: true, options: { port: { type: 'string' }, 'no-build': { type: 'boolean' }, ref: { type: 'string' }, claude: { type: 'string' }, model: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean' } } })
+    parsed = parseArgs({ args: argv, allowPositionals: true, options: { port: { type: 'string' }, 'no-build': { type: 'boolean' }, 'two-addresses': { type: 'boolean' }, ref: { type: 'string' }, claude: { type: 'string' }, model: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean' } } })
   } catch (error) {
     io.err(`${error.message}\n\n${USAGE}`)
     return 2
@@ -41,8 +43,8 @@ export async function run(argv, io) {
       if (values.model && !/^[a-z0-9][a-z0-9._:-]{0,63}$/i.test(values.model)) throw new Error(`--model "${values.model}" is not a model name`)
       if (values.ref && values['no-build']) throw new Error('--ref builds the commit it serves; leave out --no-build')
       const ref = values.ref ? resolveRef(repo, values.ref) : null
-      const up = await stackUp({ port: values.port ? Number(values.port) : undefined, build: !values['no-build'], claude: values.claude ?? null, model: values.model ?? null, ref })
-      show(up, `run ${up.run}${ref ? ` (${up.commit})` : ''} is ready at ${up.site} after ${up.seconds} s (agent: ${up.agent}${up.model ? `, --model ${up.model}` : ''})\nevidence: ${up.evidence}\nnext: node ci/verify.mjs doctor ${up.run}`)
+      const up = await stackUp({ port: values.port ? Number(values.port) : undefined, build: !values['no-build'], claude: values.claude ?? null, model: values.model ?? null, ref, twoAddresses: Boolean(values['two-addresses']) })
+      show(up, `run ${up.run}${ref ? ` (${up.commit})` : ''} is ready at ${up.site}${up.task ? ` and ${up.task}` : ''} after ${up.seconds} s (agent: ${up.agent}${up.model ? `, --model ${up.model}` : ''})\nevidence: ${up.evidence}\nnext: node ci/verify.mjs doctor ${up.run}`)
       return 0
     }
     if (action === 'down') {

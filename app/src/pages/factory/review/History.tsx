@@ -1,11 +1,11 @@
 import type { WorkAttempt, WorkOrder, WorkReview } from '../../../../../shared/index.ts'
 import { Button } from '../../../design-system/index.ts'
-import { whenText } from '../../../lib/when.ts'
 import { StageMark } from '../kit/marks.tsx'
 import { Claim } from './Claim.tsx'
 import { reviewPath } from './paths.ts'
 import { useSpecs } from './useReview.ts'
 import { gapWords, plural } from './words.ts'
+import { whenText } from '../kit/clock.ts'
 
 type Specs = ReturnType<typeof useSpecs>
 

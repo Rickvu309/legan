@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useState, type MouseEvent, type ReactNode } from 'react'
 import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { Board, BoardColumn, BoardCard, BoardHiddenRail, type BoardColumnProps } from './Board.tsx'
+import { Tag } from '../../components/data-display/Tag/Tag.tsx'
 import { Chip, LabelChip } from '../../components/data-display/Chip/Chip.tsx'
 import { IconButton } from '../../components/actions/IconButton/IconButton.tsx'
 import { StatusIcon } from '../../components/data-display/Status/Status.tsx'
@@ -117,6 +118,8 @@ const meta = {
   argTypes: {
     title: { description: 'Column name, usually a Status.' },
     count: { description: 'Cards in the column. Derive it from the same records you render.' },
+    meta: { control: 'text', description: 'Quiet line under the title, such as dates.' },
+    badge: { control: false, description: 'A Tag after the title, such as Current.' },
     glyph: { control: false, description: 'Icon before the title, usually a StatusIcon.' },
     onMore: { description: 'Shows the round more button. Receives the click event; anchor a Menu to its currentTarget.' },
     menuOpen: { control: false, table: { type: { summary: 'boolean' } }, description: 'Keeps column actions visible while the menu is open.' },
@@ -190,6 +193,45 @@ function EmptyDemo(args: BoardStoryArgs) {
       </BoardColumn>
     </Board>
   )
+}
+
+export const DatesInTheHead: Story = {
+  name: 'Head with dates and a badge',
+  args: { title: 'Phase 2', count: 8, meta: 'Dec 13 to Jan 9', badge: <Tag>Current</Tag>, addLabel: 'New work order', onMore: undefined, width: 280 },
+  render: args => (
+    <Board>
+      <BoardColumn {...args} glyph={<Icon name="calendar" />}><BoardCard id="WO-4" title="Show who pays late" onClick={() => {}} /></BoardColumn>
+      <BoardColumn {...args} title="Gửi lời nhắc cho khách hàng trước ngày đến hạn thanh toán" glyph={<Icon name="calendar" />}><BoardCard id="WO-5" title="Gửi email" onClick={() => {}} /></BoardColumn>
+    </Board>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(within(canvas.getByRole('region', { name: 'Phase 2' })).getByText('Dec 13 to Jan 9')).toBeVisible()
+    for (const column of canvas.getAllByRole('region')) {
+      const add = within(column).getByRole('button', { name: /^New work order to/ })
+      await expect(within(column).getByText('Current')).toBeVisible()
+      await expect(add.getBoundingClientRect().right).toBeLessThanOrEqual(column.getBoundingClientRect().right)
+    }
+  },
+}
+
+export const WrappingTitle: Story = {
+  name: 'Title up to three lines',
+  args: { title: 'Ready' },
+  argTypes: { count: { table: { disable: true } }, onAdd: { table: { disable: true } }, onMore: { table: { disable: true } } },
+  render: args => (
+    <Board>
+      <BoardColumn title={args.title} width={280}>
+        <BoardCard id="WO-1" wrap title="Send reminders" onClick={() => {}} />
+        <BoardCard id="WO-2" wrap title="Match every reminder email with the client’s own language, time zone and the template that finance approved in December, then keep a record of each one that went out" onClick={() => {}} />
+      </BoardColumn>
+    </Board>
+  ),
+  play: async ({ canvasElement }) => {
+    const [short, long] = within(canvasElement).getAllByRole('button', { name: /^WO-/ }) as [HTMLElement, HTMLElement]
+    await expect(long.getBoundingClientRect().height).toBe(short.getBoundingClientRect().height * 3)
+    await expect(long.scrollHeight).toBeGreaterThan(long.clientHeight)
+  },
 }
 
 export const EmptyColumn: Story = {

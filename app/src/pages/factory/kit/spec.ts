@@ -1,5 +1,9 @@
-import type { Blueprint, Requirement } from '../../../../../shared/index.ts'
+import type { Block, Blueprint, Criterion, Requirement, SpecKind } from '../../../../../shared/index.ts'
 import { contentMark } from '../mark.ts'
+
+export type DocKind = SpecKind
+
+export type DocContent = { title: string; body: Block[]; criteria: Criterion[] }
 
 type Content = { title?: string | undefined; body?: unknown; criteria?: unknown; requirements?: unknown }
 

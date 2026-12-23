@@ -78,8 +78,10 @@ export const SYNCED: SyncedKinds = {
   factorySuggestions: 'records',
   testCases: 'records',
   testRuns: 'records',
+  testResults: 'records',
   feedback: 'records',
   feedbackThemes: 'records',
+  factoryViews: 'value',
 }
 
 export type Mirror<K extends keyof SyncedValues> = { collection: string; id: string; fields: readonly (keyof SyncedValues[K] & string)[] }
