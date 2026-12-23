@@ -25,6 +25,7 @@ const REFUSED: Record<string, (t: Bench) => { path?: string; body: Record<string
   'POST /factory/feedback': () => ({ body: { ...request, project: 'portal', title: 'Too late' } }),
   'POST /factory/themes': () => ({ body: { ...request, project: 'portal', title: 'Reminders' } }),
   'POST /factory/work-orders/:id/pins': t => ({ path: `/factory/work-orders/${t.id}/pins`, body: { ...request, revision: 1 } }),
+  'POST /factory/work-orders/:id/links': t => ({ path: `/factory/work-orders/${t.id}/links`, body: { ...request, parent: null } }),
   'POST /factory/work-orders/:id/ready': t => ({ path: `/factory/work-orders/${t.id}/ready`, body: request }),
   'POST /factory/work-orders/:id/draft': t => ({ path: `/factory/work-orders/${t.id}/draft`, body: request }),
   'POST /factory/work-orders/:id/cancel': t => ({ path: `/factory/work-orders/${t.id}/cancel`, body: request }),
