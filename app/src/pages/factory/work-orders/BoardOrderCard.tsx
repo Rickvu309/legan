@@ -1,6 +1,6 @@
 import { memo, type ReactNode } from 'react'
 import type { Label, WorkOrderGrouping } from '../../../../../shared/index.ts'
-import { BoardCard, Chip, ContextMenu, IconButton, PriorityIcon, priorityLabel, ProgressRing, Tag, Tooltip } from '../../../design-system/index.ts'
+import { ActionMenu, BoardCard, Chip, ContextMenu, PriorityIcon, priorityLabel, ProgressRing, Tag, Tooltip } from '../../../design-system/index.ts'
 import { StageMark } from '../kit/marks.tsx'
 import type { MenuItem } from './menus.tsx'
 import { typeLabel, type OrderRef, type OrderRow } from './row.ts'
@@ -76,15 +76,11 @@ export const BoardOrderCard = memo(function BoardOrderCard({ row, by, group, lab
   const chips = chipsOf({ row, by, group, labels })
   return (
     <ContextMenu className="wob-card" role="listitem" data-card={row.id} data-in={group} data-grab="" data-held={held || undefined} items={() => menu(row)} width={240} aria-setsize={of} aria-posinset={at}>
-      {(show, isOpen) => (
-        <>
-          <BoardCard id={row.key} title={row.name || 'Untitled'} wrap selected={open} onClick={() => onOpen(row.key)}
-            {...(by !== 'assignee' && row.assignee && { assignee: row.assignee })} chips={chips.length ? chips : null} />
-          <span className="wob-card-more" data-beside={by !== 'assignee' && row.assignee ? '' : undefined}>
-            <IconButton size="sm" icon="more" label={`Options for ${row.key}`} tooltip={false} aria-haspopup="menu" aria-expanded={isOpen} onClick={show} />
-          </span>
-        </>
-      )}
+      <BoardCard id={row.key} title={row.name || 'Untitled'} wrap selected={open} onClick={() => onOpen(row.key)}
+        {...(by !== 'assignee' && row.assignee && { assignee: row.assignee })} chips={chips.length ? chips : null} />
+      <span className="wob-card-more" data-beside={by !== 'assignee' && row.assignee ? '' : undefined}>
+        <ActionMenu label={`Options for ${row.key}`} tooltip={false} width={240} items={() => menu(row)} />
+      </span>
     </ContextMenu>
   )
 })

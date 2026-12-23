@@ -1,5 +1,5 @@
 import { memo, type CSSProperties } from 'react'
-import { Button, ContextMenu, Icon, IconButton, Tag } from '../../../design-system/index.ts'
+import { ActionMenu, Button, ContextMenu, Icon, Tag } from '../../../design-system/index.ts'
 import { StageMark } from '../kit/marks.tsx'
 import { spanText } from '../phases/phases.ts'
 import type { OrderGroup } from './arrange.ts'
@@ -42,29 +42,25 @@ export const RoadmapRow = memo(function RoadmapRow({ row, group, top, at, of, sp
   const named = split || !span
   return (
     <ContextMenu className="wor-row" role="listitem" aria-setsize={of} aria-posinset={at + 1} data-card={row.id} data-in={group.id} data-open={open || undefined} data-held={held || undefined} style={{ top }} items={() => menu(row)} width={240}>
-      {(show, isOpen) => (
-        <>
-          {named && (
-            <div className="wor-name" data-grab="name">
-              <StageMark stage={row.stage} latestAttempt={row.state} />{opener}
-              {!span && <BlockedTag row={row} short />}
-              <span className="wor-key">{row.key}</span>
-              <span className="wor-more"><IconButton size="sm" icon="more" label={`Options for ${row.key}`} tooltip={false} aria-haspopup="menu" aria-expanded={isOpen} onClick={show} /></span>
-            </div>
-          )}
-          {span && (
-            <div className="wor-bar" data-grab="bar" aria-hidden={named || undefined} style={{ ...span, ...tone }} onClick={event => { if (!(event.target as Element).closest('button')) onOpen(row.key) }}>
-              <span className={'wor-bar-in' + (row.tone === 'success' ? '' : ' fac-toned')}>
-                <StageMark stage={row.stage} latestAttempt={row.state} />
-                {named ? <span className="wor-bar-words">{row.short}</span> : <>{opener}<span className="wor-key">{row.key}</span></>}
-                {late && <Tag className="wor-late" tone="danger" icon="clock">Late</Tag>}
-                <BlockedTag row={row} short={!named} />
-              </span>
-            </div>
-          )}
-          {span && <Far side={side} onFind={() => onFind(group)} />}
-        </>
+      {named && (
+        <div className="wor-name" data-grab="name">
+          <StageMark stage={row.stage} latestAttempt={row.state} />{opener}
+          {!span && <BlockedTag row={row} short />}
+          <span className="wor-key">{row.key}</span>
+          <span className="wor-more"><ActionMenu label={`Options for ${row.key}`} tooltip={false} width={240} items={() => menu(row)} /></span>
+        </div>
       )}
+      {span && (
+        <div className="wor-bar" data-grab="bar" aria-hidden={named || undefined} style={{ ...span, ...tone }} onClick={event => { if (!(event.target as Element).closest('button')) onOpen(row.key) }}>
+          <span className={'wor-bar-in' + (row.tone === 'success' ? '' : ' fac-toned')}>
+            <StageMark stage={row.stage} latestAttempt={row.state} />
+            {named ? <span className="wor-bar-words">{row.short}</span> : <>{opener}<span className="wor-key">{row.key}</span></>}
+            {late && <Tag className="wor-late" tone="danger" icon="clock">Late</Tag>}
+            <BlockedTag row={row} short={!named} />
+          </span>
+        </div>
+      )}
+      {span && <Far side={side} onFind={() => onFind(group)} />}
     </ContextMenu>
   )
 })

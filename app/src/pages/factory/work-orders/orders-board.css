@@ -31,7 +31,7 @@
 .wob-card[data-held] > .wob-card-more { visibility: hidden; }
 .wob-card-more { position: absolute; top: 6px; right: 7px; opacity: 0; }
 .wob-card-more[data-beside] { right: 34px; }
-.wob-card:focus-within > .wob-card-more, .wob-card.is-open > .wob-card-more { opacity: 1; }
+.wob-card:focus-within > .wob-card-more, .wob-card.is-open > .wob-card-more, .wob-card-more:has([aria-expanded=true]) { opacity: 1; }
 @media (hover: hover) { .wob-card:hover > .wob-card-more { opacity: 1; } }
 @media (hover: none) { .wob-card-more { opacity: 1; } }
 .wob-priority { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 22px; color: var(--muted); }
