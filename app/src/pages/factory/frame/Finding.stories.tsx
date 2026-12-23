@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getRoute } from '../../../lib/router.ts'
-import { update } from '../../../lib/store.ts'
+import { getState, update } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { smallProject } from '../home/storyRecords.ts'
@@ -60,6 +60,57 @@ export const RecentlyUpdated: Story = {
     await waitFor(() => expect(menu.getByRole('group', { name: 'Recently updated' })).toBeVisible())
     await userEvent.click(menu.getByRole('tab', { name: 'Blueprints' }))
     await waitFor(() => expect(menu.getAllByRole('option').map(one => one.textContent)).toHaveLength(2))
+  },
+}
+
+const NOWHERE = 'zebra parade'
+
+export const NothingOfThisKind: Story = {
+  ...page('/factory/invoices', { setup: smallProject }),
+  name: 'With nothing of one kind, Enter searches every kind and keeps the words',
+  play: async () => {
+    const menu = await inProject()
+    const field = menu.getByRole('combobox')
+    await userEvent.type(field, 'late payment report')
+    await userEvent.click(menu.getByRole('tab', { name: 'Work orders' }))
+    const offers = within(await menu.findByRole('group', { name: 'Nothing matches in Work orders' }))
+    const every = offers.getByRole('option', { name: 'Search every kind for “late payment report”' })
+    await expect(every).toHaveAttribute('aria-selected', 'true')
+    await expect(offers.getByRole('option', { name: 'Ask Legan about “late payment report”' })).toBeVisible()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(menu.getByRole('tab', { name: 'All' })).toHaveAttribute('aria-selected', 'true'))
+    await expect(field).toHaveValue('late payment report')
+    await expect(field).toHaveFocus()
+    await waitFor(() => expect(menu.getAllByRole('option')[0]).toHaveTextContent('BP-2'))
+  },
+}
+
+export const NothingAnywhere: Story = {
+  ...page('/requirement/REQ-1', { setup: () => {
+    smallProject()
+    update({ composerDrafts: { 'factory-chat:invoices': 'Kept from before' } })
+  } }),
+  name: 'With nothing found, Enter opens Agents with the words in the box, after what was there, and sends nothing',
+  play: async ({ canvasElement }) => {
+    const menu = await inProject()
+    await userEvent.type(menu.getByRole('combobox'), NOWHERE)
+    const offers = within(await menu.findByRole('group', { name: 'No records match in this project' }))
+    await expect(offers.getByRole('option', { name: `Ask Legan about “${NOWHERE}”` })).toHaveAttribute('aria-selected', 'true')
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(getRoute().path).toBe('/factory/invoices/agents'))
+    const box = await within(canvasElement).findByRole('textbox', { name: /^Ask Legan/ })
+    await expect(box).toHaveValue(`Kept from before\n${NOWHERE}`)
+    await waitFor(() => expect(box).toHaveFocus())
+    await expect(getState().agentSessions, 'nothing was sent').toHaveLength(0)
+  },
+}
+
+export const NothingOnTheResultsPage: Story = {
+  ...page('/factory/invoices/search?q=zebra', { setup: smallProject }),
+  name: 'The results page offers to ask Legan when nothing matches',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Ask Legan about it' }))
+    await expect(await within(canvasElement).findByRole('textbox', { name: /^Ask Legan/ })).toHaveValue('zebra')
   },
 }
 

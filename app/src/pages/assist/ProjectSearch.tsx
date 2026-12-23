@@ -2,6 +2,7 @@ import { useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import { CommandMenu as Palette, LeganLogo, Tabs, Text } from '../../design-system/index.ts'
 import { navigate } from '../../lib/router.ts'
 import { actions } from '../../shell/actions.ts'
+import { askInAgents } from './AgentPanel.tsx'
 import { highlightParts } from './match.ts'
 import { searchElsewhere, searchProject, several, type Finding, type FoundRecord } from './records.ts'
 
@@ -46,7 +47,11 @@ export function ProjectSearch({ found, onClose }: { found: Finding; onClose: () 
         id: 'results', group: 'Search', keywords: [words], icon: 'search', onSelect: () => { remember(); navigate(results(words, kind)) },
         label: hits.length ? matches.length > DRAWN ? `See all ${matches.length.toLocaleString('en-US')} results for “${words}”` : `See all results for “${words}”` : `See ${more} in other projects`,
       }] : []
-      return [...hits, ...all, ...(kind ? [] : commands)].map(later)
+      const offers: CommandItem[] = hits.length ? [] : [
+        ...(kind ? [{ id: 'every-kind', label: `Search every kind for “${words}”`, icon: 'search', fillSearch: query, onSelect: () => setScope(ALL) }] : []),
+        { id: 'ask-words', label: `Ask Legan about “${words}”`, iconNode: <span aria-hidden="true"><LeganLogo size={14} /></span>, onSelect: () => { remember(); askInAgents(words) } },
+      ].map(offer => ({ ...offer, group: kind ? `Nothing matches in ${several(kind)}` : project ? 'No records match in this project' : 'No records match', keywords: [words] }))
+      return (kind ? [...hits, ...offers, ...all] : [...hits, ...all, ...commands, ...offers]).map(later)
     }
     const ofKind = here.filter(one => !kind || one.kind === kind)
     const opened = recent.flatMap(id => ofKind.find(one => one.id === id) ?? [])

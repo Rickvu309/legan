@@ -112,6 +112,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
     if (!it) return
     if (it.children?.length) return push(it)
     if (it.fillSearch) {
+      it.onSelect?.()
       search(it.fillSearch)
       input.current?.focus()
       return

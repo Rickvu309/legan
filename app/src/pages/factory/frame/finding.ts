@@ -25,6 +25,7 @@ const LIST_KEYS: Finding['shortcuts'] = [
   { label: 'Previous in the list', keys: 'K' },
   { label: 'Open', keys: '↵' },
   { label: 'Back to the list', keys: 'Esc' },
+  { label: 'Back to the main menu, from the sidebar', keys: 'Esc' },
   { label: 'Open command menu', keys: '⌘ K' },
   { label: 'Toggle left sidebar', keys: '⌘ .' },
 ]

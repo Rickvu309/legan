@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
 import { useRef } from 'react'
 import { DesignSystemProvider, Frame, OverlayHost } from '../../../design-system/index.ts'
 import { getRoute, hrefTo } from '../../../lib/router.ts'
@@ -63,6 +63,61 @@ export const FirstRow: Story = {
     await expect(getRoute().path).toBe(opened)
     await userEvent.keyboard('gs')
     await waitFor(() => expect(getRoute().path, 'a shortcut wins over the row that starts with S').toBe('/factory/invoices/settings'))
+  },
+}
+
+const TREE = 'legan.tree.factory.invoices.requirement'
+
+export const BackByKey: Story = {
+  ...page('/factory/invoices/settings', { setup: smallProject }),
+  name: 'Escape or Left goes back from a module’s list to its row in the main menu',
+  play: async ({ canvasElement }) => {
+    const side = await sidebar(canvasElement)
+    for (const key of ['{Escape}', '{ArrowLeft}']) {
+      const general = await side.findByRole('link', { name: 'General' })
+      general.focus()
+      await userEvent.keyboard(key)
+      await waitFor(() => expect(side.getByRole('link', { name: 'Settings' })).toHaveFocus())
+      await expect(getRoute().path, 'the page stays').toBe('/factory/invoices/settings')
+      await userEvent.click(side.getByRole('link', { name: 'Settings' }))
+    }
+  },
+}
+
+export const EscapeClosesWhatIsOpenFirst: Story = {
+  ...page('/requirement/REQ-1', { setup: smallProject }),
+  name: 'Escape closes an open menu, the filter or the agent before it goes back, and Left folds a section first',
+  play: async ({ canvasElement }) => {
+    const side = await sidebar(canvasElement)
+    const drilled = () => expect(side.getByRole('button', { name: 'Requirements, switch module' })).toBeVisible()
+    const row = async () => (await side.findAllByRole('treeitem')).find(one => !one.classList.contains('tree-section'))!
+    try {
+      await userEvent.click(side.getByRole('button', { name: 'Requirements, switch module' }))
+      await screen.findByRole('menu', { name: 'Switch module' })
+      await userEvent.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('menu', { name: 'Switch module' })).toBeNull())
+      await drilled()
+      await userEvent.click(side.getByRole('button', { name: 'View and filter' }));
+      (await row()).focus()
+      await userEvent.keyboard('{Escape}{Escape}')
+      await waitFor(() => expect(side.queryByRole('textbox', { name: 'Filter by title' })).toBeNull())
+      await drilled()
+      await userEvent.click(within(canvasElement).getByRole('button', { name: 'Agent' }))
+      await screen.findByRole('complementary', { name: 'Agent' })
+      const section = side.getAllByRole('treeitem')[0]!
+      section.focus()
+      await userEvent.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Agent' })).toBeNull())
+      await drilled()
+      side.getAllByRole('treeitem')[0]!.focus()
+      await userEvent.keyboard('{ArrowLeft}')
+      await waitFor(() => expect(side.getAllByRole('treeitem')[0]).toHaveAttribute('aria-expanded', 'false'))
+      await drilled()
+      await userEvent.keyboard('{ArrowLeft}')
+      await waitFor(() => expect(side.getByRole('link', { name: /^Requirements/ })).toHaveFocus())
+    } finally {
+      localStorage.removeItem(TREE)
+    }
   },
 }
 
@@ -376,6 +431,44 @@ export const AgentBesideThePage: Story = {
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(within(canvasElement).getByRole('button', { name: 'Agent' })).toHaveFocus())
     await expect(edges()).toEqual([sideBefore, pageBefore])
+  },
+}
+
+const AGENT_WIDTH = 'legan.pane.factory-agent'
+
+export const AgentWidth: Story = {
+  ...page('/requirement/REQ-1', { setup: () => { localStorage.removeItem(AGENT_WIDTH); smallProject() } }),
+  name: 'The agent panel is resized by keys or dragging, keeps its width, and leaves the record room to read',
+  play: async ({ canvasElement }) => {
+    await sidebar(canvasElement)
+    const edge = () => screen.findByRole('separator', { name: 'Resize agent panel' })
+    const panel = () => Math.round(screen.getByRole('complementary', { name: 'Agent' }).getBoundingClientRect().width)
+    const record = () => canvasElement.querySelector('main.panel')!.getBoundingClientRect()
+    try {
+      await userEvent.click(within(canvasElement).getByRole('button', { name: 'Agent' }));
+      (await edge()).focus()
+      await expect(panel()).toBe(320)
+      await userEvent.keyboard('{ArrowLeft}')
+      await waitFor(() => expect(panel()).toBe(328))
+      const { left: x, top: y } = (await edge()).getBoundingClientRect()
+      fireEvent.pointerDown(await edge(), { pointerId: 1, button: 0, clientX: x, clientY: y })
+      fireEvent.pointerMove(await edge(), { pointerId: 1, clientX: x - 32, clientY: y })
+      fireEvent.pointerUp(await edge(), { pointerId: 1, clientX: x - 32, clientY: y })
+      await waitFor(() => expect(panel()).toBe(360))
+      await waitFor(() => expect(Math.round(record().right), 'the page gives the room').toBe(innerWidth - 360))
+      await userEvent.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('separator', { name: 'Resize agent panel' })).toBeNull())
+      await userEvent.click(within(canvasElement).getByRole('button', { name: 'Agent' }));
+      (await edge()).focus()
+      await expect(panel(), 'the width is kept').toBe(360)
+      await userEvent.keyboard('{End}')
+      await waitFor(() => expect(panel()).toBeGreaterThan(360))
+      await waitFor(() => expect(record().width).toBeGreaterThanOrEqual(480))
+      fireEvent.doubleClick(await edge())
+      await waitFor(() => expect(panel()).toBe(320))
+    } finally {
+      localStorage.removeItem(AGENT_WIDTH)
+    }
   },
 }
 
