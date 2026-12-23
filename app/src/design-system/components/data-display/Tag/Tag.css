@@ -1,0 +1,13 @@
+.tag { --tag-tint: var(--tone-neutral-tint); --tag-text: var(--tone-neutral-text); display: inline-flex; align-items: center; gap: var(--space-1); max-width: 100%; min-width: 0; height: 22px; padding: 0 7px; border-radius: var(--r-md); font-size: var(--text-xs); font-weight: var(--weight-medium); line-height: 1; color: var(--tag-text); background: var(--tag-tint); white-space: nowrap; vertical-align: middle; }
+.tag:has(> .ico, > svg) { padding-left: 6px; }
+.tag > .ico { flex: none; color: inherit; }
+.tag-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 18px; font-variant-numeric: tabular-nums; }
+.tag.tone-info { --tag-tint: var(--tone-info-tint); --tag-text: var(--tone-info-text); }
+.tag.tone-progress { --tag-tint: var(--tone-progress-tint); --tag-text: var(--tone-progress-text); }
+.tag.tone-review { --tag-tint: var(--tone-review-tint); --tag-text: var(--tone-review-text); }
+.tag.tone-success { --tag-tint: var(--tone-success-tint); --tag-text: var(--tone-success-text); }
+.tag.tone-warning { --tag-tint: var(--tone-warning-tint); --tag-text: var(--tone-warning-text); }
+.tag.tone-danger { --tag-tint: var(--tone-danger-tint); --tag-text: var(--tone-danger-text); }
+button.tag { transition: background var(--speed-highlight-out) var(--ease-quad-out); }
+button.tag:is(:hover, [aria-expanded=true]) { background: color-mix(in srgb, var(--tag-tint), var(--tag-text) 9%); transition-duration: var(--speed-highlight-in); }
+button.tag:active { background: color-mix(in srgb, var(--tag-tint), var(--tag-text) 15%); }
