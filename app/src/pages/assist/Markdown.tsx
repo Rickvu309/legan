@@ -1,6 +1,7 @@
 import { Fragment, type ReactElement, type ReactNode } from 'react'
 import { Checkbox, CodeBlock } from '../../design-system/index.ts'
 import { hrefTo } from '../../lib/router.ts'
+import { RecordText } from './RecordText.tsx'
 
 export function Markdown({ text, breaks = false }: { text: string; breaks?: boolean }) {
   return <div className="as-md">{blocks(text.replace(/\r\n?/g, '\n').split('\n'), breaks)}</div>
@@ -115,8 +116,8 @@ function inline(text: string): ReactNode[] {
   let rest = text
   while (rest) {
     const m = INLINE.exec(rest)
-    if (!m) { out.push(rest); break }
-    if (m.index) out.push(rest.slice(0, m.index))
+    if (!m) { out.push(<RecordText key={out.length} text={rest} />); break }
+    if (m.index) out.push(<RecordText key={out.length} text={rest.slice(0, m.index)} />)
     const [whole, alt, src, code, bold, bold2, em, em2, label, href] = m
     const key = out.length
     if (src != null) out.push(/^https:\/\//i.test(src) ? <a key={key} href={src} target="_blank" rel="noreferrer">{alt || 'Picture'}</a> : alt)

@@ -2,6 +2,7 @@ import type { ComponentType } from 'react'
 import { useHotkey } from '../../design-system/index.ts'
 import { factoryOn } from '../../lib/available.ts'
 import { useStore } from '../../lib/store.ts'
+import { actions } from '../../shell/actions.ts'
 import { AttemptLine, AttemptsSlot } from './attempts/Attempts.tsx'
 import { useBuild } from './attempts/useBuild.tsx'
 import { openNewBlueprint } from './blueprints/NewBlueprint.tsx'
@@ -13,6 +14,7 @@ import { compose, dialogs } from './kit/compose.ts'
 import { useEditSaving } from './kit/useEdits.ts'
 import { openNewRequirement } from './requirements/NewRequirement.tsx'
 import { ReviewSlot, useReviewStep } from './review/ReviewSlot.tsx'
+import { factoryAgent } from './suggest/agent.ts'
 import { TargetSlot } from './target/TargetSlot.tsx'
 import { openNewWorkOrder } from './work-orders/NewWorkOrder.tsx'
 import { slots } from './work-orders/slots.ts'
@@ -41,6 +43,7 @@ slots.useReview = useReviewStep
 slots.ReviewSlot = ReviewSlot
 slots.DeliverySlot = DeliverySlot
 slots.useDelivery = useDelivery
+actions.factoryAgent = factoryAgent
 
 export function Host() {
   const enabled = useStore(factoryOn)
