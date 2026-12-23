@@ -3,7 +3,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getRoute } from '../../../lib/router.ts'
 import { update } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
-import { page, pageParameters } from '../../StoryPage.tsx'
+import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 
 const meta = { title: 'Pages/Factory finding', id: 'pages-factory-finding', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
@@ -61,6 +61,15 @@ export const SearchPage: Story = {
     const canvas = within(canvasElement)
     await expect(await canvas.findByRole('tab', { name: 'Factory' })).toHaveAttribute('aria-selected', 'true')
     await expect((await canvas.findAllByRole('option', { name: /WO-1/ }))[0]).toBeVisible()
+  },
+}
+
+export const SearchOnAPhone: Story = {
+  ...inFrame('pages-factory-finding--search-page', 390, 'Search at 390 px'),
+  name: 'On a phone the results show',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-finding--search-page', (found: Document) => found.querySelector('.as-s-row'))
+    await expect(doc.querySelector('.as-s-row')).toBeVisible()
   },
 }
 

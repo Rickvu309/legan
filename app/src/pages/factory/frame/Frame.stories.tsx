@@ -126,6 +126,6 @@ export const NoProject: Story = {
   name: 'Without a project it asks for one',
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'New project' }))
-    await expect(await screen.findByRole('dialog', { name: 'New project' })).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'New project' })).toBeVisible())
   },
 }
