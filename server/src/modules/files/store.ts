@@ -172,7 +172,7 @@ export function fileStore(platform: Platform): FileFunctions {
     }
     if (input.source === 'upload' && stored.size === 0) await refuse(400, 'file_empty', 'The file is empty.')
     const { kind, contentType } = detect(head, name)
-    if (input.source === 'upload' && kind === 'other') await refuse(415, 'file_type_unsupported', 'Legan takes Word, PowerPoint, Excel, PDF, text, Markdown, CSV and image files.')
+    if (input.source === 'upload' && kind === 'other') await refuse(415, 'file_type_unsupported', 'Legan takes Word, PowerPoint, Excel, PDF, text, Markdown, CSV, image and video files.')
     const row = await one(
       `insert into files_files (id, account_id, name, kind, content_type, size, sha256, source, idempotency_key, text_claimed_at, created_at)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)

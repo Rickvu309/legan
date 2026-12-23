@@ -116,7 +116,7 @@ function inWorker(kind: FileKind, bytes: Uint8Array, ms: number): Promise<Extrac
 }
 
 export function extract(kind: FileKind, bytes: Uint8Array, ms: number = EXTRACT_LIMITS.ms): Promise<Extracted> {
-  if (kind === 'img') return Promise.resolve({ status: 'none', lines: [], truncated: false })
+  if (kind === 'img' || kind === 'video') return Promise.resolve({ status: 'none', lines: [], truncated: false })
   if (UNSUPPORTED.has(kind) || !READABLE.has(kind)) return Promise.resolve({ status: 'unsupported', lines: [], truncated: false })
   return inWorker(kind, bytes, ms)
 }

@@ -121,7 +121,7 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
       actions={current && at >= 0 && <Pager at={at} of={inOrder.length} onStep={step} />}>
       <header className="tst-run">
         <div className="tst-run-top">
-          <div className="tst-run-title"><Title label="Test run title" value={run.title} onChange={title => edits.edit({ title })} /></div>
+          <div className="tst-run-title"><Title className="tst-title" label="Test run title" value={run.title} onChange={title => edits.edit({ title })} /></div>
           <div className="tst-run-acts">
             {next && <Button kind="primary" kbd="T" onClick={goNext}>{counts.untested === total ? 'Start testing' : counts.untested ? 'Continue testing' : 'Test again'}</Button>}
             {running && !next && total > 0 && <Button kind="primary" onClick={() => void end()}>End run</Button>}

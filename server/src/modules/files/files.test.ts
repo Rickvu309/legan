@@ -7,6 +7,7 @@ import { PassThrough, Readable } from 'node:stream'
 import { buffer } from 'node:stream/consumers'
 import { after, describe, test } from 'node:test'
 import { deflateRawSync } from 'node:zlib'
+import { detect } from './text.ts'
 import { HttpError, newId, type FileId } from '../../platform/index.ts'
 import { testApp } from '../../platform/testing/index.ts'
 import { identity } from '../identity/index.ts'
@@ -274,6 +275,16 @@ describe('put', () => {
     await assert.rejects(handle.put(newId('acct'), { name: 'tool.exe', body: binary, source: 'upload' }), (e: unknown) => e instanceof HttpError && e.code === 'file_type_unsupported' && e.status === 415)
     const kept = await handle.put(newId('acct'), { name: 'out.bin', body: binary, source: 'run' })
     assert.deepEqual([kept.kind, kept.text.status], ['other', 'unsupported'])
+  })
+
+  test('a video is taken by its bytes, whatever its name says, and a heic picture in the same container is still refused', async () => {
+    const box = (brand: string) => Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from(`ftyp${brand}`, 'latin1'), Buffer.alloc(16)])
+    const webm = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x82, 0x84]), Buffer.from('webm', 'latin1'), Buffer.alloc(8)])
+    const put = (name: string, body: Buffer) => handle.put(newId('acct'), { name, body, source: 'upload' })
+    const kept = await Promise.all([put('a.mp4', box('isom')), put('b.mov', box('qt  ')), put('c.bin', webm)])
+    assert.deepEqual(kept.map(file => [file.kind, file.text.status]), [['video', 'none'], ['video', 'none'], ['video', 'none']])
+    assert.deepEqual([box('isom'), box('qt  '), webm].map(head => detect(head, 'x').contentType), ['video/mp4', 'video/quicktime', 'video/webm'])
+    await assert.rejects(put('photo.mp4', box('heic')), (e: unknown) => e instanceof HttpError && e.code === 'file_type_unsupported')
   })
 
   test('a body over 50 MB is refused with file_too_large while streaming, and leaves nothing behind', async () => {

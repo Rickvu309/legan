@@ -28,7 +28,6 @@
 .tst-run { flex: none; padding: var(--space-4) var(--space-4) var(--space-3); border-bottom: 1px solid var(--separator); container-type: inline-size; }
 .tst-run-top { display: flex; align-items: flex-start; gap: var(--space-3); }
 .tst-run-title { flex: 1; min-width: 0; }
-.tst-run-title .iss-title { width: 100%; font-size: var(--text-xl); line-height: 28px; overflow-wrap: anywhere; }
 .tst-run-acts { display: flex; align-items: center; gap: var(--space-2); flex: none; }
 .tst-run-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-top: var(--space-2); font-size: var(--text-sm); }
 .tst-run-facts .tst-bar { width: 120px; }
@@ -67,11 +66,11 @@
   .tst-side { order: 1; margin-top: var(--space-4); }
   .tst-columns > .tst-main { display: contents; }
   .tst-main > * { order: 2; }
-  .tst-main > :is(.iss-title, .tst-proves, .callout) { order: 0; }
+  .tst-main > :is(.tst-title, .tst-proves, .callout) { order: 0; }
   .tst-main > .tst-activity { order: 4; }
   .tst-past { order: 3; margin-top: var(--space-9); }
 }
-.tst-record .iss-title, .tst-title { width: 100%; font: var(--type-title); font-size: var(--text-xl); line-height: 28px; color: var(--heading); overflow-wrap: anywhere; text-wrap: pretty; }
+.tst-title { width: 100%; font: var(--type-title); font-size: var(--text-xl); line-height: 28px; color: var(--heading); overflow-wrap: anywhere; text-wrap: pretty; resize: none; }
 .tst-proves { display: inline-flex; align-items: center; gap: var(--space-1-5); max-width: 100%; margin-top: var(--space-1); font-size: var(--text-sm); color: var(--muted); }
 .tst-proves > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tst-proves > span:first-of-type { flex: none; max-width: 50%; }

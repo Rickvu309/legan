@@ -1,14 +1,14 @@
 import type { TestCase, TestResult, TestRun } from '../../../../../shared/index.ts'
-import { ActivityItem, ActivityTimeline, Button, Callout, PropertyList, PropertyRow, PropertySection, Textarea } from '../../../design-system/index.ts'
-import { useDisplayPeople, useTime } from '../../../lib/presentation.ts'
+import { Button, Callout, PropertyList, PropertyRow, PropertySection, Textarea } from '../../../design-system/index.ts'
+import { useDisplayPeople } from '../../../lib/presentation.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
-import { whenText } from '../../../lib/when.ts'
 import { dayText } from '../kit/kinds.ts'
 import { RecordBody, Section, Title } from '../kit/RecordPage.tsx'
 import { SaveNote, SaveProblem } from '../kit/SaveNote.tsx'
 import { editRecord, useEdits, useRecords } from '../kit/useEdits.ts'
-import { AgainTag, RESULT, ResultTag } from './marks.tsx'
+import { CaseActivity } from './CaseActivity.tsx'
+import { AgainTag, ResultTag } from './marks.tsx'
 import { lastOf, readyAgain, resultIn, type Orders } from './model.ts'
 import { openNewTestRun } from './NewTestRun.tsx'
 import { Proves } from './Proves.tsx'
@@ -40,7 +40,7 @@ export function CaseRecord({ testCase: saved }: { testCase: TestCase }) {
   return (
     <div className="tst-record"><div className="tst-columns">
       <div className="tst-main">
-        <Title label="Test case title" value={testCase.title} onChange={title => edit({ title })} />
+        <Title className="tst-title" label="Test case title" value={testCase.title} onChange={title => edit({ title })} />
         {requirement && <Proves requirement={requirement} criterion={criterion} />}
         <SaveProblem edits={edits} recordKey={testCase.key} />
         {testCase.archivedAt && (
@@ -52,7 +52,7 @@ export function CaseRecord({ testCase: saved }: { testCase: TestCase }) {
           <Textarea bare autoSize rows={1} className="tst-before" aria-label="Before you start" placeholder="Accounts, data and settings a tester needs" value={testCase.preconditions} onChange={e => edit({ preconditions: e.target.value })} />
         </Section>
         <Section title="Steps" count={testCase.steps.length}><StepsEditor value={testCase.steps} onChange={steps => edit({ steps })} /></Section>
-        <CaseActivity testCase={saved} runs={runs} />
+        <CaseActivity testCase={saved} />
       </div>
       <aside className="tst-side" aria-label="Test case details">
         <div className="tst-next">{test}<SaveNote edits={edits} /></div>
@@ -83,26 +83,5 @@ function RunLine({ run, testCase, result, orders }: { run: TestRun; testCase: Te
         <ResultTag status={result?.status ?? 'untested'} />
       </a>
     </li>
-  )
-}
-
-function CaseActivity({ testCase, runs }: { testCase: TestCase; runs: readonly TestRun[] }) {
-  const time = useTime()
-  const me = useStore(s => s.session.me)
-  const orders = useOrders()
-  const results = useResults().case(testCase.id)
-  const people = useDisplayPeople()
-  const nameOf = (id: string) => people.find(one => one.id === id)?.name ?? 'Someone'
-  const said = (one: TestResult): string => {
-    const where = runs.find(run => run.id === one.run)?.key ?? 'a deleted run'
-    const fix = one.workOrder ? orders.get(one.workOrder)?.key : null
-    if (one.status === 'untested') return `cleared the result in ${where}`
-    return `recorded ${RESULT[one.status].label.toLowerCase()} in ${where}${fix ? `, with a fix in ${fix}` : ''}`
-  }
-  return (
-    <ActivityTimeline className="tst-activity">
-      <ActivityItem actor={me} actorName={nameOf(me)} action="created the test case" time={time(whenText(testCase.createdAt))} />
-      {results.toReversed().map(one => <ActivityItem key={one.id} actor={one.by} actorName={nameOf(one.by)} action={said(one)} time={time(whenText(one.at))} />)}
-    </ActivityTimeline>
   )
 }

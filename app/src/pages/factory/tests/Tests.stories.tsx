@@ -5,6 +5,7 @@ import { getState, patch, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { Criteria } from '../kit/Criteria.tsx'
 import { CriterionTests, useCoverage } from './Coverage.tsx'
+import { FoundBy } from './FoundBy.tsx'
 import { resultIn, resultsOf } from './model.ts'
 
 const meta = {
@@ -33,7 +34,7 @@ export const Cases: Story = {
   ...page(CASES),
   play: async ({ canvasElement }) => {
     const table = within(await within(canvasElement).findByRole('table', { name: 'Test cases' }))
-    await expect(table.getByRole('row', { name: /An invoice paid this morning.*Ready to test again/ })).toBeVisible()
+    await expect(table.getByRole('row', { name: /An invoice paid this morning.*(Ready to t|T)est again/ })).toBeVisible()
     await expect(within(canvasElement).getByText('6 test cases')).toBeVisible()
   },
 }
@@ -61,6 +62,18 @@ export const CaseOverTheList: Story = {
     await expect(sheet.getByRole('button', { name: 'Test again' })).toBeVisible()
     await expect(sheet.getByRole('textbox', { name: 'Expected result of step 2' })).toHaveValue('No email goes out for this invoice.')
     await expect(within(sheet.getByRole('region', { name: 'Results' })).getAllByRole('link')).toHaveLength(2)
+  },
+}
+
+export const CommentOnACase: Story = {
+  ...page('/test-run/TR-2?case=TC-3'),
+  name: 'A comment made during a run stays with the test case',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.type(await canvas.findByRole('textbox', { name: 'Leave a comment' }), '12 void invoices are on staging.{Enter}')
+    await expect(await canvas.findByText('12 void invoices are on staging.')).toBeVisible()
+    await expect(getState().factoryComments?.at(-1)?.on).toEqual({ kind: 'testCase', id: 'tcs-3' })
+    await expect(now('trn-2', 'tcs-3')).toBeNull()
   },
 }
 
@@ -115,7 +128,7 @@ export const Run: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     await expect(await canvas.findByRole('button', { name: /Continue testing/ })).toBeVisible()
-    await expect(canvas.getByRole('row', { name: /An invoice paid this morning.*WO-3 Delivered/ })).toBeVisible()
+    await expect(canvas.getByRole('row', { name: /An invoice paid this morning.*(Ready to t|T)est again/ })).toBeVisible()
   },
 }
 
@@ -224,6 +237,21 @@ function Covered() {
   const requirement = getState().requirements!.find(one => one.key === 'REQ-1')!
   const coverage = useCoverage(requirement)
   return <div style={{ maxWidth: 720, padding: 'var(--space-8)' }}><Criteria value={requirement.criteria} end={one => <CriterionTests requirement={requirement} criterion={one.id} coverage={coverage.get(one.id)} />} /></div>
+}
+
+function Found() {
+  const order = getState().workOrders!.find(one => one.key === 'WO-3')!
+  return <div style={{ maxWidth: 720, padding: 'var(--space-8)' }}><FoundBy order={order} /></div>
+}
+
+export const FailedTestsOfAWorkOrder: Story = {
+  parameters: { layout: 'fullscreen' },
+  render: () => <Found />,
+  play: async ({ canvasElement }) => {
+    const found = within(within(canvasElement).getByRole('region', { name: 'Failed tests' }))
+    await expect(found.getAllByRole('link', { name: /An invoice paid this morning/ })).toHaveLength(2)
+    await expect(found.getAllByRole('button', { name: 'Open reminder-for-paid-invoice.svg' })).toHaveLength(2)
+  },
 }
 
 export const Coverage: Story = {

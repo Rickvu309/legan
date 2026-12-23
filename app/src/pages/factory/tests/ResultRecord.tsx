@@ -1,6 +1,6 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
 import type { TestCase, TestResult, TestRun, TestStatus } from '../../../../../shared/index.ts'
-import { ActivityItem, ActivityTimeline, Avatar, Button, Callout, Kbd, Menu, Textarea, Tooltip, toast, useHotkey, usePopover } from '../../../design-system/index.ts'
+import { Avatar, Button, Callout, Kbd, Menu, Textarea, Tooltip, toast, useHotkey, usePopover } from '../../../design-system/index.ts'
 import { useDisplayPeople, useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
 import { whenText } from '../../../lib/when.ts'
@@ -8,6 +8,7 @@ import { StageMark, stageOf } from '../kit/marks.tsx'
 import { RecordBody, RefRow, Section } from '../kit/RecordPage.tsx'
 import { useRecords } from '../kit/useEdits.ts'
 import { useRepositories } from '../work-orders/repositories.ts'
+import { CaseActivity } from './CaseActivity.tsx'
 import { useEvidence } from './evidence.ts'
 import { EvidenceFiles, EvidencePicker } from './Evidence.tsx'
 import { RESULT, ResultTag } from './marks.tsx'
@@ -16,9 +17,7 @@ import { criterionText } from './pickers.tsx'
 import { Proves } from './Proves.tsx'
 import { draftKey, record, useResultDraft } from './recording.ts'
 import { StepsList } from './CaseSteps.tsx'
-import { fixResult, useOrders, useResults } from './store.ts'
-
-const NONE: never[] = []
+import { fixResult, useOrders } from './store.ts'
 
 type ResultRecordProps = { run: TestRun; testCase: TestCase; result: TestResult | null; again: boolean }
 
@@ -70,7 +69,7 @@ export function ResultRecord({ run, testCase, result, again }: ResultRecordProps
         <Section title="Steps" count={shown.steps.length}>
           <StepsList steps={shown.steps} failed={form ? form.step : result?.step ?? null} onFail={form?.status === 'failed' ? step => setDraft({ ...form, step }) : undefined} />
         </Section>
-        <History run={run} testCase={testCase} />
+        <CaseActivity run={run} testCase={testCase} />
       </div>
     </div>
   )
@@ -188,22 +187,5 @@ function Recorded({ result, testCase }: { result: TestResult; testCase: TestCase
         </Section>
       )}
     </>
-  )
-}
-
-function History({ run, testCase }: { run: TestRun; testCase: TestCase }) {
-  const time = useTime()
-  const people = useDisplayPeople()
-  const orders = useOrders()
-  const all = useResults().run(run.id).get(testCase.id) ?? NONE
-  if (!all.length) return null
-  return (
-    <ActivityTimeline className="tst-activity">
-      {all.toReversed().map(one => {
-        const fix = one.workOrder ? orders.get(one.workOrder)?.key : null
-        return <ActivityItem key={one.id} actor={one.by} actorName={people.find(person => person.id === one.by)?.name ?? 'Someone'} time={time(whenText(one.at))}
-          action={one.status === 'untested' ? 'cleared the result' : `recorded ${RESULT[one.status].label.toLowerCase()}${one.note ? `: ${one.note}` : ''}${fix ? ` (${fix})` : ''}`} />
-      })}
-    </ActivityTimeline>
   )
 }
