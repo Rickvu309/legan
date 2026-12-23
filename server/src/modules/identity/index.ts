@@ -435,8 +435,12 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
     const token = readSessionToken(c)
     if (token) {
       const hash = sha256(token)
+      const named = c.req.header(PAGE_ACCOUNT_HEADER)
+      const ended = await db.query(`delete from identity_sessions where token_hash = $1 and account_id = coalesce($2, account_id)`, [hash, named ?? null])
+      if (!ended.rowCount && named !== undefined && (await db.query(`select 1 from identity_sessions where token_hash = $1 and expires_at > $2`, [hash, clock.now()])).rowCount) {
+        throw new HttpError(409, 'another_account', 'Someone else is signed in here now, so nobody was signed out.')
+      }
       sessionCache.delete(hash.toString('hex'))
-      await db.query(`delete from identity_sessions where token_hash = $1`, [hash])
     }
     deleteCookie(c, COOKIE, { prefix: 'host', httpOnly: true, secure: true, sameSite: 'Lax', path: '/' })
     return c.body(null, 204)
