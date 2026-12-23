@@ -28,7 +28,7 @@ const edited = (id: string, text: string) => patch('requirements', requirement()
 
 async function reviewing(canvasElement: HTMLElement) {
   const bar = within(await within(canvasElement).findByRole('toolbar', { name: 'Review suggestions' }))
-  const at = (text: string) => waitFor(() => expect(bar.getByRole('img', { name: /^Change \d+ of \d+$/ })).toHaveTextContent(text))
+  const at = (text: string) => waitFor(() => expect(within(within(canvasElement).getByRole('toolbar', { name: 'Review suggestions' })).getByRole('img', { name: /^Change \d+ of \d+$/ })).toHaveTextContent(text))
   const active = () => canvasElement.querySelector<HTMLElement>('.doc-review [data-active]')?.dataset['change']
   return { bar, at, active }
 }
@@ -59,8 +59,9 @@ export const AcceptOne: Story = {
     await expect(accept).toHaveFocus()
     await expect(paragraph('o1')).not.toEqual(before)
     await userEvent.click(await inToast().findByRole('button', { name: 'Undo' }))
-    await waitFor(() => expect(screen.getByText('Text put back')).toBeVisible())
+    await waitFor(() => expect(screen.getByText('The suggestion is open again')).toBeVisible())
     await waitFor(() => expect(paragraph('o1')).toEqual(before))
+    await at('1 / 7')
   },
 }
 
@@ -73,7 +74,7 @@ export const UndoTooLate: Story = {
     await at('1 / 6')
     edited('o3', 'Written by hand.')
     await userEvent.click(await inToast().findByRole('button', { name: 'Undo' }))
-    await waitFor(() => expect(screen.getByText('The text changed since, so it’s kept')).toBeVisible())
+    await waitFor(() => expect(screen.getByText(/^This can’t be undone/)).toBeVisible())
     await expect(paragraph('o3')).toHaveProperty('text', 'Written by hand.')
   },
 }
@@ -93,9 +94,9 @@ export const RejectOne: Story = {
 
 export const AcceptAll: Story = {
   ...page(PATH, { now }),
-  name: 'Accept all, then one Undo',
+  name: 'Accept all 7, Undo, and all 7 are open again',
   play: async ({ canvasElement }) => {
-    const { bar } = await reviewing(canvasElement)
+    const { bar, at } = await reviewing(canvasElement)
     const { body, criteria } = requirement()
     await userEvent.click(bar.getByRole('button', { name: 'Accept all 7' }))
     await waitFor(() => expect(screen.getByText('7 changes accepted in REQ-8')).toBeVisible())
@@ -103,19 +104,20 @@ export const AcceptAll: Story = {
     await waitFor(() => expect(canvasElement.querySelector('.doc-review')).toBeNull())
     await userEvent.click(inToast().getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(requirement()).toMatchObject({ body, criteria }))
+    await at('1 / 7')
+    await expect(suggestion().changes.every(change => change.state === 'open')).toBe(true)
   },
 }
 
 export const RejectAll: Story = {
   ...page(PATH, { now }),
-  name: 'Reject all asks once',
+  name: 'Reject all, then Undo',
   play: async ({ canvasElement }) => {
-    const { bar } = await reviewing(canvasElement)
+    const { bar, at } = await reviewing(canvasElement)
     await userEvent.click(bar.getByRole('button', { name: 'Reject all' }))
-    const dialog = within(await screen.findByRole('alertdialog', { name: 'Reject all 7 changes?' }))
-    await expect(suggestion().state).toBe('open')
-    await userEvent.click(dialog.getByRole('button', { name: 'Reject 7 changes' }))
     await waitFor(() => expect(suggestion().state).toBe('rejected'))
+    await userEvent.click(await inToast().findByRole('button', { name: 'Undo' }))
+    await at('1 / 7')
   },
 }
 
@@ -190,7 +192,7 @@ export const ReviewNarrow: Story = {
     const { doc } = await frameReady(canvasElement, 'pages-factory-suggestions--review', (found: Document) => found.querySelector('.doc-bar'))
     const bar = within(doc.querySelector<HTMLElement>('.doc-bar')!)
     await userEvent.click(bar.getByRole('button', { name: 'More' }))
-    await expect(await within(doc.body).findByRole('menuitem', { name: /Accept all 7/ })).toBeVisible()
+    await waitFor(() => expect(within(doc.body).getByRole('menuitem', { name: /Accept all 7/ })).toBeVisible())
     const scroll = doc.querySelector('.doc-scroll')!
     await expect(scroll.scrollWidth).toBeLessThanOrEqual(scroll.clientWidth)
   },

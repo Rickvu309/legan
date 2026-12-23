@@ -1,14 +1,15 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { confirmDialog, reduced, toast } from '../../../../design-system/index.ts'
-import { ApiError, newRequestId, same } from '../../../../lib/remote/index.ts'
+import { reduced, toast } from '../../../../design-system/index.ts'
+import { ApiError, newRequestId } from '../../../../lib/remote/index.ts'
+import type { DecideResult } from '../../../../../../shared/index.ts'
 import { getState, subscribe } from '../../../../lib/store.ts'
 import { recordPath } from '../../kit/kinds.ts'
-import { useRecords } from '../../kit/useEdits.ts'
-import { decide, useOpenCounts, type OpenChange } from '../../suggest/index.ts'
+import { recordSaved, useRecords } from '../../kit/useEdits.ts'
+import { decide, undo as reopen, useOpenCounts, type OpenChange } from '../../suggest/index.ts'
 import type { DocContent, DocKind } from '../content.ts'
 import { treeOrder } from '../tree/place.ts'
 import { useSpecs } from '../tree/useSpecs.ts'
-import { asksFor, counted, nextWaiting, partsOf, placeIn, readOut, saidFor, stepTo, written, type Decision, type Place } from './steps.ts'
+import { asksFor, nextWaiting, placeIn, readOut, saidFor, stepTo, type Decision, type Place } from './steps.ts'
 
 type ReviewInput = {
   kind: DocKind
@@ -16,7 +17,6 @@ type ReviewInput = {
   recordKey: string
   value: DocContent
   changes: readonly OpenChange[]
-  edits: { edit(fields: Partial<DocContent>): void }
 }
 
 export type NextDocument = { path: string; title: string; count: number }
@@ -42,22 +42,17 @@ const ARRIVES_WITHIN_MS = 4000
 
 const errorWords = (error: unknown): string => error instanceof ApiError && !error.network && error.message ? error.message : UNREACHED
 
-const savedContent = (kind: DocKind, id: string): DocContent | null => {
-  const record = getState()[COLLECTION[kind]]?.find(one => one.id === id)
-  return record ? { title: record.title, body: record.body, criteria: 'criteria' in record ? record.criteria : [] } : null
-}
-
 const stillOpen = (ids: ReadonlySet<string>): boolean => (getState().factorySuggestions ?? []).some(({ changes }) => changes.some(change => change.state === 'open' && ids.has(change.id)))
 
-function settled(ids: ReadonlySet<string>): Promise<void> {
-  if (!ids.size || !stillOpen(ids)) return new Promise(resolve => setTimeout(resolve))
+function settled(ids: ReadonlySet<string>, open = false): Promise<void> {
+  if (!ids.size || stillOpen(ids) === open) return new Promise(resolve => setTimeout(resolve))
   return new Promise(resolve => {
     const done = () => {
       off()
       clearTimeout(timer)
       setTimeout(resolve)
     }
-    const off = subscribe(() => { if (!stillOpen(ids)) done() })
+    const off = subscribe(() => { if (stillOpen(ids) === open) done() })
     const timer = setTimeout(done, ARRIVES_WITHIN_MS)
   })
 }
@@ -84,7 +79,7 @@ function useNextDocument(kind: DocKind, id: string): NextDocument | null {
   }, [kind, id, counts, requirements, blueprints])
 }
 
-export function useReview({ kind, id, recordKey, value, changes, edits }: ReviewInput): Review {
+export function useReview({ kind, id, recordKey, value, changes }: ReviewInput): Review {
   const fitting = useMemo(() => changes.filter(one => one.fit === 'fits'), [changes])
   const stale = useMemo(() => changes.filter(one => one.fit === 'stale'), [changes])
   const [last, setLast] = useState<Place & { of: string }>({ of: id, id: null, at: 0 })
@@ -121,19 +116,34 @@ export function useReview({ kind, id, recordKey, value, changes, edits }: Review
     if (scroll) setJump({ id: to.id, focus: null })
   }
 
-  const undo = (before: DocContent, after: DocContent, count: number) => {
-    const parts = written(before, after, same)
-    const now = latest.current.id === id && here.current ? latest.current.value : savedContent(kind, id)
-    if (!now || written(after, now, same).some(part => parts.includes(part))) return void toast('The text changed since, so it’s kept', { tone: 'error', replaceKey: 'review' })
-    edits.edit(partsOf(before, parts))
-    toast('Text put back', { replaceKey: 'review' })
+  const undo = async (results: readonly DecideResult[], words: string) => {
+    if (working.current) return
+    working.current = true
+    setBusy(true)
+    try {
+      await recordSaved(COLLECTION[kind], id)
+      await reopen(results)
+      const changes = results.flatMap(one => one.change ?? [])
+      await settled(new Set(changes), true)
+      toast(words, { replaceKey: 'review' })
+      if (!here.current || latest.current.id !== id) return
+      setSaid(words)
+      const at = latest.current.fitting.findIndex(one => changes.includes(one.change.id))
+      const first = latest.current.fitting[at]?.change.id ?? null
+      setLast({ id: first, at: Math.max(at, 0), of: id })
+      setJump({ id: first, focus: null })
+    } catch (error) {
+      toast(errorWords(error), { tone: 'error', replaceKey: 'review', ...(error instanceof ApiError && error.network && { action: 'Try again', onAction: () => void undo(results, words) }) })
+    } finally {
+      working.current = false
+      if (here.current) setBusy(false)
+    }
   }
 
   const run = async (decision: Decision, asked: readonly OpenChange[]) => {
     if (working.current || !asked.length) return
     working.current = true
     setBusy(true)
-    const before = latest.current.value
     const act = document.activeElement?.closest<HTMLElement>('[data-act]')?.dataset['act'] ?? null
     const asks = asksFor(asked)
     const press = decision + JSON.stringify(asks)
@@ -144,12 +154,9 @@ export function useReview({ kind, id, recordKey, value, changes, edits }: Review
       requests.current.delete(press)
       const answer = saidFor(decision, results)
       await settled(new Set(results.flatMap(one => (one.outcome === 'accepted' || one.outcome === 'rejected') && one.change ? [one.change] : [])))
-      const after = savedContent(kind, id)
-      const undoable = decision === 'accept' && answer.done > 0 && after && written(before, after, same).length > 0
       const words = answer.done > 1 ? `${answer.words} in ${recordKey}` : answer.words
-      if (undoable) toast(words, { action: 'Undo', onAction: () => undo(before, after, answer.done), replaceKey: 'review' })
-      else if (answer.failed) toast(words, { tone: 'error', replaceKey: 'review' })
-      else if (decision === 'accept' || asked.length > 1) toast(words, { replaceKey: 'review' })
+      if (answer.done) toast(words, { action: 'Undo', onAction: () => void undo(results, answer.done === 1 ? 'The suggestion is open again' : `${answer.done} suggestions are open again`), replaceKey: 'review' })
+      else toast(words, { tone: 'error', replaceKey: 'review' })
       if (!here.current || latest.current.id !== id) return
       const { fitting: left } = latest.current
       const { id: to, at } = placeIn(left.map(one => one.change.id), place)
@@ -175,14 +182,7 @@ export function useReview({ kind, id, recordKey, value, changes, edits }: Review
     },
     decideOne: (decision, changeId = active?.change.id) => run(decision, [...fitting, ...stale].filter(one => one.change.id === changeId)),
     decideAll: async decision => {
-      const asked = fitting
-      if (working.current || !asked.length) return
-      if (decision === 'reject' && !await confirmDialog({
-        title: asked.length === 1 ? 'Reject this change?' : `Reject all ${asked.length} changes?`,
-        body: `${recordKey} stays as it is. The ${asked.length === 1 ? 'suggestion is' : 'suggestions are'} gone for good.`,
-        confirm: `Reject ${counted(asked.length, 'change')}`, danger: true,
-      })) return
-      await run(decision, asked)
+      await run(decision, fitting)
     },
   }
 }

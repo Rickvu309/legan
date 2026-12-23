@@ -1,15 +1,13 @@
 import assert from 'node:assert/strict'
-import { isDeepStrictEqual } from 'node:util'
 import { test } from 'node:test'
 import type { DecideResult, SuggestedChange } from '../../../../../../shared/index.ts'
-import type { DocContent } from '../content.ts'
-import { asksFor, nextWaiting, partsOf, placeIn, readOut, saidFor, stepTo, textOf, wordsFor, written } from './steps.ts'
+import { asksFor, nextWaiting, placeIn, readOut, saidFor, stepTo, textOf, wordsFor } from './steps.ts'
 
 const open = { state: 'open', decidedAt: null } as const
 const edit: SuggestedChange = { id: 'edit', ...open, part: 'body', before: { id: 'a', type: 'p', text: 'One.' }, after: { id: 'a', type: 'p', text: 'One and a half.' }, follows: null }
 const gone: SuggestedChange = { id: 'gone', ...open, part: 'body', before: { id: 'b', type: 'h', text: 'Later' }, after: null, follows: 'a' }
 const added: SuggestedChange = { id: 'added', ...open, part: 'criteria', before: null, after: { id: 'k', text: 'Sent once.' }, follows: null }
-const result = (outcome: DecideResult['outcome'], message: string | null = null): DecideResult => ({ suggestion: 's', change: 'c', outcome, record: null, message })
+const result = (outcome: DecideResult['outcome'], message: string | null = null): DecideResult => ({ suggestion: 's', change: 'c', outcome, record: null, message, decision: 'd' })
 
 test('after a decision the next change takes the place of the one that left', () => {
   assert.deepEqual(placeIn(['a', 'c'], { id: 'b', at: 1 }), { id: 'c', at: 1 })
@@ -30,14 +28,6 @@ test('next after the last change is the first, and the other way round', () => {
 test('changes of one suggestion are asked for together', () => {
   const offered = [edit, gone].map(change => ({ suggestion: { id: 's1' }, change }))
   assert.deepEqual(asksFor([...offered, { suggestion: { id: 's2' }, change: added }]), [{ suggestion: 's1', changes: ['edit', 'gone'] }, { suggestion: 's2', changes: ['added'] }])
-})
-
-test('undo puts back only the parts that accepting wrote', () => {
-  const before: DocContent = { title: 'Reminders', body: [{ id: 'a', type: 'p', text: 'One.' }], criteria: [] }
-  const after: DocContent = { ...before, body: [{ id: 'a', type: 'p', text: 'Two.' }] }
-  const parts = written(before, after, isDeepStrictEqual)
-  assert.deepEqual(parts, ['body'])
-  assert.deepEqual(partsOf(before, parts), { body: before.body })
 })
 
 test('the buttons say what happens to the text', () => {

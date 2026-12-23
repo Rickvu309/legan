@@ -159,7 +159,7 @@ export const OlderText: Story = {
     await waitFor(() => expect(canvasElement.querySelector('[data-tile~="cmt-1"], [data-stand="cmt-1"]')).toBeNull())
     await openPane(canvasElement)
     const card = within(await waitFor(() => canvasElement.querySelector<HTMLElement>('.cmt-list [data-thread="cmt-1"]')!))
-    await expect(card.getByText('Points at older text')).toBeVisible()
+    await waitFor(() => expect(card.getByText('Points at older text')).toBeVisible())
     await expect(card.getByText('What do we do for a client with offices in two time zones?')).toBeVisible()
   },
 }

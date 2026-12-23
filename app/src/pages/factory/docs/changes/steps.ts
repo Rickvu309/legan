@@ -1,5 +1,4 @@
 import type { Block, DecideAsk, DecideResult, FactorySuggestion, SuggestedChange } from '../../../../../../shared/index.ts'
-import type { DocContent } from '../content.ts'
 
 export type Decision = 'accept' | 'reject'
 
@@ -24,16 +23,6 @@ export function asksFor(changes: readonly Offered[]): DecideAsk[] {
   for (const { suggestion, change } of changes) asks.set(suggestion.id, [...(asks.get(suggestion.id) ?? []), change.id])
   return [...asks].map(([suggestion, ids]) => ({ suggestion, changes: ids }))
 }
-
-const PARTS = ['title', 'body', 'criteria'] as const
-
-type Same = (a: unknown, b: unknown) => boolean
-
-export function written(before: DocContent, after: DocContent, same: Same): (typeof PARTS)[number][] {
-  return PARTS.filter(part => !same(before[part], after[part]))
-}
-
-export const partsOf = (value: DocContent, parts: readonly (typeof PARTS)[number][]): Partial<DocContent> => Object.fromEntries(parts.map(part => [part, value[part]]))
 
 const BLOCKS: Record<Block['type'], string> = {
   p: 'paragraph', h: 'heading', li: 'list item', ol: 'list item', check: 'to-do', quote: 'quote', callout: 'callout', code: 'code block', table: 'table', issue: 'issue link', doc: 'document link',

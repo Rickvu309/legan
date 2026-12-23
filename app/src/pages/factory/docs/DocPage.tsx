@@ -73,7 +73,7 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary, note
   const [pane, setPane] = useState<PaneId | null>(null)
   const content = useMemo(() => ({ title: record.title, body: record.body, criteria: record.criteria ?? NONE }), [record.title, record.body, record.criteria])
   const { changes } = useSuggestions(kind, id)
-  const review = useReview({ kind, id, recordKey: key, value: content, changes, edits })
+  const review = useReview({ kind, id, recordKey: key, value: content, changes })
   const [mode, setMode] = useState<Mode>(() => changes.length ? 'review' : 'edit')
   const reviewing = mode === 'review' && changes.length > 0
   const on = useMemo(() => ({ kind, id }), [kind, id])
