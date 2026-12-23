@@ -13,7 +13,8 @@ const DAY = 24 * HOUR
 const MINUTE = 60 * 1000
 const WORKFLOW = 'ci.yml'
 const RUN_FIELDS = '[.workflow_runs[] | {id, created_at, updated_at, status, conclusion, head_branch, message: .head_commit.message}]'
-const PR_FIELDS = '[.[] | {number, merged_at, updated_at, base: .base.ref, head: .head.ref}]'
+const PR_FIELDS = '[.[] | {number, created_at, merged_at, updated_at, base: .base.ref, head: .head.ref}]'
+const RED = ['failure', 'timed_out']
 
 export const isMergeOfMain = message => /^Merge (remote-tracking )?branch '(origin\/)?main' into /.test(String(message ?? ''))
 
@@ -39,7 +40,7 @@ export async function mergedPrs(repo, since, until, { call = ghCall } = {}) {
 
 export async function prRuns(repo, pr, { call = ghCall } = {}) {
   const runs = await readPages(call, `repos/${repo}/actions/workflows/${WORKFLOW}/runs?event=pull_request&branch=${encodeURIComponent(pr.head)}`, RUN_FIELDS, { max: MAX_BRANCH_PAGES })
-  return runs.filter(run => run.head_branch === pr.head && Date.parse(run.created_at) <= Date.parse(pr.merged_at))
+  return runs.filter(run => run.head_branch === pr.head && Date.parse(run.created_at) >= Date.parse(pr.created_at) && Date.parse(run.created_at) <= Date.parse(pr.merged_at))
 }
 
 export async function mainRuns(repo, since, { call = ghCall } = {}) {
@@ -51,12 +52,12 @@ export async function mainRuns(repo, since, { call = ghCall } = {}) {
 
 export function redSpells(runs, since, until) {
   const judged = runs
-    .filter(run => run.conclusion === 'success' || run.conclusion === 'failure')
+    .filter(run => run.conclusion === 'success' || RED.includes(run.conclusion))
     .sort((a, b) => a.created_at.localeCompare(b.created_at))
   const spells = []
   let from = null
   for (const run of judged) {
-    if (run.conclusion === 'failure') from ??= Date.parse(run.updated_at)
+    if (RED.includes(run.conclusion)) from ??= Date.parse(run.updated_at)
     else if (from !== null) {
       spells.push([from, Date.parse(run.updated_at)])
       from = null

@@ -30,6 +30,7 @@ test('main is red from a failed run finishing to the next green run finishing, c
     [at('02:20'), at('03:30')],
     [at('05:10'), at('06:00')],
   ])
+  assert.deepEqual(redSpells([run('01:00', '01:03', 'timed_out'), run('01:04', '01:06', 'success')], at('00:00'), at('06:00')), [[at('01:03'), at('01:06')]])
 })
 
 test('a window with only green runs has no red spell', () => {
@@ -107,13 +108,14 @@ test('collect asks GitHub for merged PRs, each head branch\'s pull_request runs 
     assert.equal(args[0], 'api')
     if (path.startsWith('repos/o/r/pulls')) {
       return JSON.stringify([
-        { number: 7, merged_at: iso('05:00'), updated_at: iso('05:00'), base: 'main', head: 'feat/x' },
+        { number: 7, created_at: iso('02:50'), merged_at: iso('05:00'), updated_at: iso('05:00'), base: 'main', head: 'feat/x' },
         { number: 8, merged_at: null, updated_at: iso('04:00'), base: 'main', head: 'closed' },
         { number: 6, merged_at: '2026-12-20T05:00:00Z', updated_at: iso('03:00'), base: 'main', head: 'old' },
       ])
     }
     if (path.includes('event=pull_request')) {
       return JSON.stringify([
+        run('01:30', '01:40', 'success', 'feat: an older PR on the same branch', 'feat/x'),
         run('03:00', '03:30', 'success', 'feat: x', 'feat/x'),
         run('05:30', '05:40', 'success', 'feat: x', 'feat/x'),
         run('03:10', '03:40', 'success', 'feat: x', 'other'),
