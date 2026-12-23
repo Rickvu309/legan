@@ -25,7 +25,7 @@ It waits, prints the failing lines, downloads summary.json and the checked evide
 .legan/live/<run id>/, and prints the verdict. Run it after each deploy. No browser starts on this machine.
 
   --address     where to walk: auto (the default) is the address people use now, legan.app before the move and
-                task.legan.app after it; name task.legan.app to walk it before the move
+                task.legan.app after it, also when legan.app keeps the Factory; name task.legan.app to walk it before the move
   --stack       walk a fresh local stack on the runner the same way, with a new account and no secret
   --ref         with --stack, the branch whose code runs (main when not given)
   --no-wait     print the run URL and return

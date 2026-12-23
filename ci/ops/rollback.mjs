@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { carry } from '../../site/scripts/carry.mjs'
 import { backendDeployments, isAncestor, pastOf, served, servedCommits } from './release/history.mjs'
-import { backendKnowsTask, hostOf, isUsed, moveLine, pageProblem, readTask, taskAt } from './release/address.mjs'
+import { backendKnowsTask, hostOf, isUsed, moveLine, pageProblem, readTask, siteCanSplit, taskAt } from './release/address.mjs'
 import { DEFAULT_SITE, MINUTE, RAILWAY, RAILWAY_TARGET, ask, logFolder, readLive, runProgram, signedIn, siteConfig } from './release/platform.mjs'
 import { backupProblem, schemaSince } from './release/schema.mjs'
 import { ciState, gitIn, repositoryRoot, resolveCommit } from './release/state.mjs'
@@ -147,9 +147,12 @@ export async function run(argv, io, { now = Date.now } = {}) {
   const accept = 'Pass --lose-new-address if you accept that'
   if (task && taskAfter !== task) {
     const lost = `site/wrangler.jsonc at ${short(plans.site.target)} lacks ${hostOf(task)}, and a deploy replaces the Worker's whole list of addresses, so ${hostOf(task)} would disappear`
-    if (['on', 'changing'].includes(move.state)) refusals.push(`${lost} while people are sent there. Run node ci/ops.mjs move off first, then this again`)
+    if (['on', 'split', 'changing'].includes(move.state)) refusals.push(`${lost} while people are sent there. Run node ci/ops.mjs move off first, then this again`)
     else if (used && !lose) refusals.push(`${lost}, with the sign-ins and unsent text people have there. ${accept}`)
     else io.out(`note    ${lost}`)
+  }
+  else if (task && ['split', 'changing'].includes(move.state) && siteCanSplit(root, plans.site?.live) && plans.site.target && !siteCanSplit(root, plans.site.target)) {
+    refusals.push(`the Worker at ${short(plans.site.target)} does not know the split, so both addresses would serve the whole app and logging out would end only one of the two sign-ins. Run node ci/ops.mjs move on first, then this again`)
   }
   if (task && plans.backend?.target && !backendKnowsTask(root, plans.backend.target)) {
     const lost = `the backend at ${short(plans.backend.target)} does not know TASK_ORIGIN, so nobody could save at ${hostOf(task)}`

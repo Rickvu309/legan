@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { smoke } from '../smoke.mjs'
 import { followLinks } from '../verify/live.mjs'
+import { readMove } from './release/address.mjs'
 import { startPlatform } from './release/harness.mjs'
 
 const VERSION = '0123456789abcdef0123456789abcdef01234567'
@@ -30,6 +31,10 @@ test('two addresses: both are checked, the new one may be missing only while the
   state.redirects = []
   state.move = 'back'
   assert.deepEqual(failures(await look({ move: 'back' })), {})
+  state.move = 'split'
+  assert.deepEqual(failures(await look({ move: 'split' })), {})
+  assert.match(failures(await look({ move: 'on' })).move, /the split is on.*expected on/)
+  state.move = 'back'
   state.framedBy = '*'
   assert.match(failures(await look())['kept page'], /may be framed by \*, expected only/)
   state.framedBy = null
@@ -49,4 +54,37 @@ test('old links end on the same page in both states, and a wrong target or a red
   assert.equal(wrong(await followLinks({ site, task: site, move: 'on' })).length, 3)
   state.redirects = ['/install.sh', '/api/health']
   assert.equal(wrong(await followLinks({ site, task, move: 'on' })).length, 4)
+})
+
+test('every state is read from the live answers, every switch half done is called changing, and a new address that is down leaves the state readable', async t => {
+  const platform = await startPlatform({ site: { commit: 'a'.repeat(40) }, backend: 'a'.repeat(40), mixedAnswers: Infinity })
+  t.after(() => platform.close())
+  const { site, task, state } = platform
+  const states = ['never', 'on', 'split', 'back']
+  for (const taskUp of [true, false]) {
+    for (const move of states) {
+      Object.assign(state, { move, taskUp })
+      assert.equal((await readMove(site, task)).state, move, `${move}, new address ${taskUp ? 'up' : 'down'}`)
+    }
+  }
+  state.taskUp = true
+  for (const from of states) {
+    for (const to of states.filter(one => one !== from)) {
+      Object.assign(state, { move: from, next: to, mixed: true, answers: 0 })
+      assert.equal((await readMove(site, task)).state, 'changing', `${from} to ${to}`)
+    }
+  }
+})
+
+test('split: old links go to the new address, the Factory goes back to the old one and signing in stays', async t => {
+  const platform = await startPlatform({ site: { commit: 'a'.repeat(40) }, backend: 'a'.repeat(40) })
+  t.after(() => platform.close())
+  const { site, task, state } = platform
+  const wrong = async () => (await followLinks({ site, task, move: 'split' })).filter(step => !step.ok).length
+  state.move = 'split'
+  assert.equal(await wrong(), 0)
+  state.move = 'on'
+  assert.equal(await wrong(), 3)
+  state.move = 'never'
+  assert.equal(await wrong(), 3)
 })

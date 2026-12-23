@@ -6,4 +6,5 @@ dependencies:
   - app/src/design-system#runtime
   - app/src/lib
   - app/src/lib/docs
+  - app/src/lib/places
 max_public_names: 14

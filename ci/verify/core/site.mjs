@@ -42,8 +42,8 @@ export async function startSite({ port = 0, backend, assets, passThrough = null,
     release?.()
     held = on ? new Promise(resolve => (release = resolve)) : null
   }
-  const move = on => {
-    if (on || env.TASK_MOVE) env.TASK_MOVE = on ? 'on' : 'back'
+  const move = to => {
+    if (to !== 'off' || env.TASK_MOVE) env.TASK_MOVE = to === 'off' ? 'back' : to
     return env.TASK_MOVE ?? 'never'
   }
   return { ...one, origin: at('legan.localhost'), task: env.TASK_ORIGIN, move, holdKept }

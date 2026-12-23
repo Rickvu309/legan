@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { parseArgs } from 'node:util'
-import { answerOf, hostOf, isSettled, moveLine, readMove, taskIn } from '../ops/release/address.mjs'
+import { FACTORY_LINK, answerOf, hostOf, isSettled, moveLine, readMove, taskIn } from '../ops/release/address.mjs'
 import { ask as look, DEFAULT_SITE } from '../ops/release/platform.mjs'
 import { openBrowser } from './core/browser.mjs'
 import { driveSteps, liveTarget, newDriveDir } from './core/drive.mjs'
@@ -111,31 +111,39 @@ export function summaryMarkdown({ verdict, target, line, failing = [], passed = 
   ].join('\n')
 }
 
+const sentToTask = state => ['on', 'split'].includes(state)
+
 export function addressOf(asked, { move, task = TASK_SITE }) {
   const known = [LIVE_SITE, ...(task ? [task] : [])]
   if (asked && asked !== 'auto') {
     const site = known.find(origin => asked === origin || asked === hostOf(origin))
     if (!site) return { problem: `--address is auto or ${known.map(hostOf).join(' or ')}` }
+    if (site === LIVE_SITE && move.state === 'split') return { problem: `the split is on, so ${hostOf(site)} serves the Factory alone: walk ${hostOf(task)}, and the check opens the Factory from there` }
     if (site === LIVE_SITE && move.state === 'on') return { problem: `the move is on, so ${hostOf(site)} sends the app to ${hostOf(task)}: walk that address` }
     return { site }
   }
-  if (move.state === 'on') return { site: task }
+  if (sentToTask(move.state)) return { site: task }
   return isSettled(move.state) ? { site: LIVE_SITE } : { problem: `${moveLine(move)}. Try again, or name the address with --address` }
 }
 
-export async function followLinks({ site, task, move, both = move === 'on' }) {
+export async function followLinks({ site, task, move, both = sentToTask(move) }) {
   const steps = []
   const expect = (step, error) => steps.push({ step, ok: !error, ...(error ? { error } : {}) })
   const isPage = res => res.status === 200 && res.type.includes('text/html')
   for (const path of [`/${WORKSPACE_SLUGS[0]}/issues?from=old-link`, `/${WORKSPACE_SLUGS[0]}/settings/agents`, '/login']) {
     const res = await look(site, path)
-    if (move === 'on') {
+    if (sentToTask(move) && !(move === 'split' && path === '/login')) {
       const right = res.status === 302 && res.location === task + path
       expect(`signed out: ${hostOf(site)}${path} goes to the same page at ${hostOf(task)}`, right ? null : `it answered ${answerOf(res)}`)
       if (!right) continue
       const there = await look(task, path)
       expect(`signed out: ${hostOf(task)}${path} is a page`, isPage(there) ? null : `it answered ${answerOf(there)}`)
     } else expect(`signed out: ${hostOf(site)}${path} stays`, isPage(res) ? null : `it answered ${answerOf(res)}`)
+  }
+  if (move === 'split') {
+    const [here, there] = [await look(site, FACTORY_LINK), await look(task, FACTORY_LINK)]
+    expect(`signed out: ${hostOf(site)}${FACTORY_LINK} stays`, isPage(here) ? null : `it answered ${answerOf(here)}`)
+    expect(`signed out: ${hostOf(task)}${FACTORY_LINK} goes to the same page at ${hostOf(site)}`, there.status === 302 && there.location === site + FACTORY_LINK ? null : `it answered ${answerOf(there)}`)
   }
   for (const origin of both ? [site, task] : [site]) for (const path of ['/install.sh', '/api/health']) {
     const res = await look(origin, path)
@@ -146,7 +154,7 @@ export async function followLinks({ site, task, move, both = move === 'on' }) {
 
 export const signedLinkSteps = ({ site, task, move, slug }) => {
   const path = `/${slug}/issues`
-  return [`open ${path}?from=old-link`, `url ${move === 'on' ? task : site}${path}`, 'drawn']
+  return [`open ${path}?from=old-link`, `url ${sentToTask(move) ? task : site}${path}`, 'drawn', ...(move === 'split' ? [`open /${slug}`, `url ${site}/${slug}/factory`, 'drawn'] : [])]
 }
 
 async function followSigned({ site, task, move, token, slug }) {
@@ -159,7 +167,7 @@ async function followSigned({ site, task, move, token, slug }) {
     const open = async () => {
       const page = await openBrowser()
       return { ...page, setSession: async (origin, value) => {
-        for (const at of move === 'on' ? [origin, task] : [origin]) await page.setSession(at, value)
+        for (const at of sentToTask(move) ? [origin, task] : [origin]) await page.setSession(at, value)
       } }
     }
     try {

@@ -1,15 +1,15 @@
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { smoke, smokeLine } from '../smoke.mjs'
-import { MOVE, VALUES, hostOf, isSettled, moveLine, readMove, settleMove, siteCanMove, taskAt } from './release/address.mjs'
+import { MOVE, VALUES, hostOf, isSettled, moveLine, readMove, settleMove, siteCanMove, siteCanSplit, taskAt } from './release/address.mjs'
 import { DEFAULT_SITE, MINUTE, logFolder, readLive, signedIn, siteConfig } from './release/platform.mjs'
 import { SETTLE } from './release/settle.mjs'
 import { gitIn, repositoryRoot } from './release/state.mjs'
 import { releaseSteps, smokeLive } from './release/steps.mjs'
 
-export const summary = 'Say whether legan.app sends people to task.legan.app, or turn that on or off in seconds and wait until every answer agrees.'
-const USAGE = 'Usage: node ci/ops.mjs move [on|off] [--dry-run] [--site-url <origin>] [--wait <seconds>] [--settle-answers <n>] [--settle-gap <seconds>]'
-const BACK = 'Go back with node ci/ops.mjs move off'
+export const summary = 'Say what legan.app and task.legan.app serve, or change it in seconds and wait until every answer agrees: on moves people to task.legan.app, split keeps the Factory at legan.app, off goes back.'
+const USAGE = 'Usage: node ci/ops.mjs move [on|split|off] [--dry-run] [--site-url <origin>] [--wait <seconds>] [--settle-answers <n>] [--settle-gap <seconds>]'
+const BACK = { on: ' Go back with node ci/ops.mjs move off', split: ' Go back with node ci/ops.mjs move on', off: '' }
 
 async function show({ io, root, siteUrl, config, live }) {
   const task = taskAt(root, live.site.commit)
@@ -43,7 +43,7 @@ export async function run(argv, io) {
   const waitMs = Number(values.wait) * 1000
   const answers = Number(values['settle-answers'])
   const gapMs = Number(values['settle-gap']) * 1000
-  if (extra.length || ![undefined, 'on', 'off'].includes(want) || !(waitMs > 0) || !Number.isInteger(answers) || answers < 1 || !(gapMs >= 0)) {
+  if (extra.length || (want !== undefined && !Object.hasOwn(VALUES, want)) || !(waitMs > 0) || !Number.isInteger(answers) || answers < 1 || !(gapMs >= 0)) {
     io.err(USAGE)
     return 2
   }
@@ -64,9 +64,13 @@ export async function run(argv, io) {
 
   const task = taskAt(root, live.site.commit)
   const refusals = []
-  if (want === 'on') {
+  const { state } = task ? await readMove(siteUrl, task) : { state: 'never' }
+  const forward = want === 'split' || (want === 'on' && state !== 'split')
+  if (forward) {
     if (!task) refusals.push(live.site.commit ? `the live site ${live.site.commit.slice(0, 7)} has no second address: deploy the site first` : `the live site's commit is unknown: ${live.site.problem}`)
     else if (!siteCanMove(root, live.site.commit)) refusals.push(`the Worker at the live commit ${live.site.commit.slice(0, 7)} does not know ${MOVE}: deploy the site first`)
+    else if (want === 'split' && !siteCanSplit(root, live.site.commit)) refusals.push(`the Worker at the live commit ${live.site.commit.slice(0, 7)} does not know the split: deploy the site first`)
+    else if (want === 'split' && ['never', 'back'].includes(state)) refusals.push(`the split comes after the move, and ${moveLine({ state })}: run node ci/ops.mjs move on first`)
     else for (const result of await smoke({ site: siteUrl, task, needTask: true, backend: config.backend, version: live.backend.commit, siteVersion: live.site.commit })) if (!result.ok && result.name !== 'move') refusals.push(`${result.name}: ${result.detail}`)
   }
   const signed = await signedIn('wrangler', { root, env: io.env, wrangler: config.wrangler })
@@ -94,10 +98,10 @@ export async function run(argv, io) {
   io.out(`ok      Cloudflare took ${MOVE}=${value} after ${took()}`)
   const settled = await settleMove({ io, site: siteUrl, task, want: value, waitMs, answers, gapMs })
   if (!settled) {
-    io.out(`The move was set to ${want}, but ${hostOf(siteUrl)} does not agree with itself after ${took()}. See the state with node ci/ops.mjs move.${want === 'on' ? ` ${BACK}` : ''}`)
+    io.out(`The move was set to ${want}, but ${hostOf(siteUrl)} does not agree with itself after ${took()}. See the state with node ci/ops.mjs move.${BACK[want]}`)
     return 1
   }
-  const { failed } = await smokeLive({ io, root, siteUrl, backend: config.backend, fallback: live.site.commit, move: task && value, needTask: want === 'on' })
-  io.out(failed ? `The move is ${want} after ${took()}, but the smoke check failed.${want === 'on' ? ` ${BACK}` : ''}` : `The move is ${want}. It took ${took()}.`)
+  const { failed } = await smokeLive({ io, root, siteUrl, backend: config.backend, fallback: live.site.commit, move: task && value, needTask: want !== 'off' })
+  io.out(failed ? `The move is ${want} after ${took()}, but the smoke check failed.${BACK[want]}` : `The move is ${want}. It took ${took()}.`)
   return failed ? 1 : 0
 }

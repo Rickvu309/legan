@@ -15,7 +15,7 @@ const EXAMPLES = {
   'see-once <text>': ['see-once Oat milk', { verb: 'see-once', text: 'Oat milk' }],
   'still-open': ['still-open', { verb: 'still-open' }],
   'address old|new': ['address new', { verb: 'address', at: 'new' }],
-  'move on|off': ['move on', { verb: 'move', on: true }],
+  'move on|split|off': ['move split', { verb: 'move', to: 'split' }],
   'sign-in-here [email]': ['sign-in-here', { verb: 'sign-in-here', email: null }],
   'unsent old|new has [no] <words>': ['unsent old has no Oat milk', { verb: 'unsent', at: 'old', absent: true, words: 'Oat milk' }],
   'workspace-copy old|new has [no] <words>': ['workspace-copy new has Oat milk', { verb: 'workspace-copy', at: 'new', absent: false, words: 'Oat milk' }],

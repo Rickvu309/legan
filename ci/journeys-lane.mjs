@@ -5,7 +5,7 @@ export const GROUPS = {
   'group-4': ['display-options', 'documents'],
   'group-5': ['pages-draw', 'factory-build', 'live-thread'],
   'group-6': ['hidden-pages', 'inbox', 'fresh-workspace', 'composer-files'],
-  'group-7': ['move-keeps-work', 'factory-around', 'move-two-accounts', 'view-filters'],
+  'group-7': ['move-keeps-work', 'factory-around', 'move-two-accounts', 'move-split', 'view-filters'],
   'group-8': ['move-open-tab', 'move-and-back', 'move-mail-and-links', 'acceptance-channels'],
 }
 

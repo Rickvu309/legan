@@ -51,7 +51,7 @@ The tools look at both addresses and name the one that is wrong. The new address
 
 ## Move to task.legan.app
 
-`TASK_MOVE` says whether `legan.app` sends people to `task.legan.app`. It is a secret on the Worker, not a variable in `site/wrangler.jsonc`, so a later deploy or rollback never changes it. It has three states: never set, `on`, and `back`, which `node ci/ops.mjs move off` writes so that the app can fetch text left at the new address. `node ci/ops.mjs move` says which state is live, or that it is changing.
+`TASK_MOVE` says whether `legan.app` sends people to `task.legan.app`. It is a secret on the Worker, not a variable in `site/wrangler.jsonc`, so a later deploy or rollback never changes it. It has four states: never set, `on`, `split` (see Split the two addresses), and `back`, which `node ci/ops.mjs move off` writes so that the app can fetch text left at the new address. `node ci/ops.mjs move` says which state is live, or that it is changing.
 
 1. Deploy before the move: `node ci/ops.mjs deploy`. The first deploy creates the domain and its certificate. The deploy waits up to 10 minutes for it, then goes on without it. A computer that asked for the address too early can remember "not found" for 30 minutes.
 2. Check the new address: `node ci/ops.mjs move`. A note that nobody can save at `task.legan.app` is expected here.
@@ -62,10 +62,33 @@ The tools look at both addresses and name the one that is wrong. The new address
 
 To go back: `node ci/ops.mjs move off`. It needs only a Wrangler sign-in: no build, no pull request, no green `main`. Cloudflare takes the change in seconds, and the command then watches for 2 minutes. People already at `task.legan.app` can keep working there.
 
-Two traps:
+Three traps:
 
 - A site deploy replaces the Worker's whole list of addresses. A rollback to a commit whose `site/wrangler.jsonc` lacks `task.legan.app` removes that address, so `rollback` refuses it while the move is on: run `node ci/ops.mjs move off` first. After that it still needs `--lose-new-address`, because people have sign-ins and unsent text there.
 - A backend rollback through Railway also restores that deployment's variables. If it ran before step 3, `TASK_ORIGIN` is gone and nobody can save at `task.legan.app`. Once the move has been on, `rollback` therefore redeploys the old commit with `TASK_ORIGIN` set, which takes a few minutes longer. It refuses a commit that doesn't know `TASK_ORIGIN`. `--lose-new-address` skips both protections. Afterwards `rollback` checks saving and says to set `TASK_ORIGIN` again if it is missing.
+- A Worker from before the split reads `split` as never set: both addresses would serve the whole app, and logging out would end only one of the two sign-ins. `rollback` refuses such a commit while the split is on: run `node ci/ops.mjs move on` first.
+
+### Split the two addresses
+
+`split` comes after `on`. It keeps one Worker, one build and one backend, and gives each address its own part of the app:
+
+| Page | `legan.app` | `task.legan.app` |
+| --- | --- | --- |
+| `/`, signed out | The landing page | Goes to its own `/login` |
+| `/`, signed in | The Factory | The task app |
+| `/<workspace>` | The Factory, which asks for sign-in at `legan.app` | The task app, which asks for sign-in at `task.legan.app` |
+| `/login`, `/logout`, `/kept` | Its own | Its own |
+| The Factory's pages | Served | Goes to the same page at `legan.app` |
+| Every other page of the app | Goes to the same page at `task.legan.app` | Served |
+
+The Factory's pages are the ones whose first part after the workspace is in `FACTORY_PAGES` in `app/src/lib/places/places.ts`. A test fails when a Factory route is missing there. `/api`, `/assets/app/`, `/version.json`, the install scripts and `/runner` never redirect, in any state. Each address has its own sign-in, and neither fetches unsent text from the other.
+
+1. Deploy a commit that knows the split: `node ci/ops.mjs deploy`.
+2. Check that the move is on: `node ci/ops.mjs move`.
+3. Split: `node ci/ops.mjs move split`. It refuses unless the move is on and both addresses pass the smoke check, then waits until every answer agrees.
+4. Check: `node ci/dev.mjs live`. It follows links in both directions, signed out and signed in, then walks the task app.
+
+To go back: `node ci/ops.mjs move on`. From the split it runs no check first, so it also works when an address is broken. `node ci/ops.mjs move off` works from the split too.
 
 ## Deploy the docs
 

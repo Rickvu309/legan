@@ -91,6 +91,32 @@ describe('ops move', { concurrency: 4 }, () => {
     assert.deepEqual(changes(), [])
   })
 
+  test('split follows on, says so, and on goes back from it even when the smoke check fails', async t => {
+    const { platform, repo, move, changes } = await setup(t)
+    for (const state of ['never', 'back']) {
+      platform.state.move = state
+      assert.match((await move('split')).text, /^refuse {2}the split comes after the move, and the move .*: run node ci\/ops\.mjs move on first$/m)
+    }
+    platform.state.move = 'on'
+    const live = platform.state.site
+    platform.state.site = { commit: repo.commit({ 'site/worker/addresses.js': 'export const on = env => env.TASK_MOVE\n' }), dirty: false }
+    assert.match((await move('split')).text, /^refuse {2}the Worker at the live commit \w{7} does not know the split: deploy the site first$/m)
+    assert.deepEqual(changes(), [])
+    platform.state.site = live
+    const split = await move('split')
+    assert.equal(split.code, 0, split.text)
+    assert.equal(platform.state.move, 'split')
+    assert.match(split.text, /^The move is split\. It took \d+s\.$/m)
+    const shown = await move()
+    assert.equal(shown.code, 0, shown.text)
+    assert.match(shown.text, /^the split is on: the Factory is at the old address and everything else at the new one$/m)
+    platform.state.taskUp = false
+    const back = await move('on')
+    assert.equal(platform.state.move, 'on')
+    assert.doesNotMatch(back.text, /^refuse/m)
+    assert.match(back.text, /^The move is on after \d+s, but the smoke check failed\./m)
+  })
+
   test('off goes through when the new address and saving are broken, and is refused only without a Wrangler sign-in', async t => {
     const { platform, fakes, move, changes } = await setup(t, { tools: { wrangler: false } })
     Object.assign(platform.state, { move: 'on', taskUp: false, accepts: [platform.site] })
@@ -133,7 +159,12 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
 
   test('a deploy settles both addresses, and an old commit or a dead page at the new one is named', async t => {
     const { platform, repo, call, host } = await setup(t)
-    platform.state.move = 'on'
+    for (const [i, state] of ['split', 'on'].entries()) {
+      platform.state.move = state
+      repo.commit({ 'app/src/App.jsx': `export const b = ${i}\n` })
+      const { code, text } = await call(deployRun, ...DEPLOY)
+      assert.equal(code, 0, text)
+    }
     repo.commit({ 'app/src/App.jsx': 'export const a = 2\n' })
     const good = await call(deployRun, ...DEPLOY)
     assert.equal(good.code, 0, good.text)
@@ -177,6 +208,21 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
     const off = await call(rollbackRun, '--to', before, ...ROLLBACK)
     assert.equal(off.code, 0, off.text)
     assert.match(off.text, /^note {4}site\/wrangler\.jsonc at \w{7} lacks/m)
+  })
+
+  test('a site rollback to a Worker that does not know the split is refused until the move is on again, and one that knows it goes through', async t => {
+    const { platform, repo, call } = await setup(t)
+    const old = repo.commit({ 'site/worker/addresses.js': 'export const on = env => env.TASK_MOVE\n' })
+    const knows = repo.commit({ 'site/worker/addresses.js': "export const split = env => env.TASK_MOVE === 'split'\n" })
+    const live = repo.commit({ 'app/src/App.jsx': 'export const a = 2\n' })
+    platform.state.site = { commit: live, dirty: false }
+    const refusal = /^refuse {2}the Worker at \w{7} does not know the split, .*Run node ci\/ops\.mjs move on first, then this again$/m
+    for (const [state, to, refused] of [['split', old, true], ['split', knows, false], ['on', old, false], ['back', old, false]]) {
+      platform.state.move = state
+      const { code, text } = await call(rollbackRun, '--to', to, '--site', '--dry-run', ...ROLLBACK)
+      assert.equal(code, refused ? 1 : 0, text)
+      assert.equal(refusal.test(text), refused, text)
+    }
   })
 
   test('a backend rollback while the new address is used redeploys with TASK_ORIGIN in the same step; with the flag Railway restores the old variables and the loss is named', async t => {
