@@ -33,7 +33,7 @@
   },
   "pages--log-in-workspace-typed": {
     "source": "src/auth/Auth.stories.tsx",
-    "hash": "8eb2bcc897465fa0"
+    "hash": "3d8a398d172ec771"
   },
   "pages--marketing-board": {
     "source": "src/pages/issues-list/Issues.stories.tsx",
