@@ -118,7 +118,10 @@ export const Question: Story = {
     await expect(await one.findByRole('alert')).toHaveTextContent(/your answer is still here/)
     await expect(box).toHaveValue('Use the Vietnamese one')
     standIn.reachable = true
-    await userEvent.click(one.getByRole('button', { name: 'Send answer' }))
+    box.focus()
+    await userEvent.keyboard('{Shift>}{Enter}{/Shift}')
+    await expect(box).toHaveValue('Use the Vietnamese one\n')
+    await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(one.getByText('Waiting for a computer')).toBeVisible())
     await waitFor(() => expect(one.getByText('Use the Vietnamese one')).toBeVisible())
     await expect(one.queryByRole('textbox', { name: 'Your answer' })).toBeNull()

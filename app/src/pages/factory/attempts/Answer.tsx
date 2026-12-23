@@ -25,7 +25,7 @@ export function Answer({ attempt, run, question }: { attempt: WorkAttempt; run: 
   return (
     <div id={answerBoxId(attempt.id)} className="fac-at-answer">
       {question && <Callout tone="pending" icon="agent" title="Legan needs your input"><p className="fac-at-typed">{question}</p></Callout>}
-      <Composer variant="comment" label="Your answer" placeholder="Write your answer…" value={text} onChange={setText} onSubmit={submit} submitLabel="Send answer" submitting={busy} />
+      <Composer variant="comment" label="Your answer" placeholder="Write your answer…" value={text} onChange={setText} onSubmit={submit} enterSends submitLabel="Send answer" submitting={busy} />
       {problem && <p className="fac-at-problem" role="alert">Not sent, and your answer is still here. {problem}</p>}
     </div>
   )

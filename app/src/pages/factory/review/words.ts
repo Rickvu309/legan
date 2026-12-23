@@ -19,6 +19,12 @@ export const plural = (n: number, one: string, many: string): string => `${n.toL
 
 export const ranked = (checks: readonly WorkCheck[]): WorkCheck[] => checks.toSorted((a, b) => CHECK[a.status].rank - CHECK[b.status].rank)
 
+export const openChecksTitle = (checks: readonly WorkCheck[]): string => {
+  if (!checks.length) return 'Checks'
+  if (checks.some(check => check.status === 'passed')) return 'Checks to look at'
+  return checks.every(check => check.status === 'not_run') ? 'Checks that didn’t run' : 'Checks that didn’t pass'
+}
+
 export const tally = (checks: readonly WorkCheck[]): { status: CheckStatus; words: string }[] => (Object.keys(CHECK) as CheckStatus[]).flatMap(status => {
   const n = checks.filter(check => check.status === status).length
   return n ? [{ status, words: `${n} ${CHECK[status].counted}` }] : []

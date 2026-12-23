@@ -4,7 +4,7 @@ import type { Blueprint, SpecProposal, SpecRevision, WorkOrder } from '../../../
 import { EMPTY, readDraft, verdictsOf, writeDraft } from './draft.ts'
 import { gapsOf } from '../gaps.ts'
 import { moveOf, nextRevision, nextStepOf } from './nextSteps.ts'
-import { evidenceShort, gapWords, plainText, resultOf, tookText, verdictShort } from './words.ts'
+import { evidenceShort, gapWords, openChecksTitle, plainText, resultOf, tookText, verdictShort } from './words.ts'
 
 const c = (id: string, text = id) => ({ id, text })
 
@@ -86,4 +86,13 @@ test('a passed check with a warning, an unseen file and a change that was not sh
   assert.equal(evidenceShort(gaps), 'Checks: 1 not run. A passed check needs a look. You can’t see run\\u202E.sh here. Not all changes are shown')
   assert.equal(evidenceShort([{ kind: 'unseen', files: ['app/public/logo.png'] }]), 'You can’t see logo.png here')
   assert.equal(evidenceShort([{ kind: 'unseen', files: ['a.png', 'b.png'] }]), 'You can’t see 2 files here')
+})
+
+test('checks that never ran aren’t called failed', () => {
+  const titled = (...statuses: ('passed' | 'failed' | 'timed_out' | 'not_run')[]) => openChecksTitle(statuses.map(status => ({ name: 'Tests', command: 'npm test', status, exitCode: null, durationMs: null, log: null })))
+  assert.equal(titled('not_run', 'not_run'), 'Checks that didn’t run')
+  assert.equal(titled('not_run', 'failed'), 'Checks that didn’t pass')
+  assert.equal(titled('timed_out'), 'Checks that didn’t pass')
+  assert.equal(titled('passed', 'failed'), 'Checks to look at')
+  assert.equal(titled(), 'Checks')
 })

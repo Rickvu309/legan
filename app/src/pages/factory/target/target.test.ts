@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentAccount, Computer, WorkBlock, WorkTargets } from '../../../../../shared/index.ts'
-import { accountName, accountOptions, computerOptions, explainBlock, onlyTarget, readTarget, type Choice, type Facts } from './target.ts'
+import { accountName, accountOptions, computerOptions, explainBlock, lastTarget, onlyTarget, readTarget, suggestTarget, type Choice, type Facts } from './target.ts'
 
 const REPO = 'github.com/acme/app'
 const FINE = { block: null, warning: null }
@@ -101,4 +101,33 @@ test('a look-alike host is always shown, only github.com itself is left out', ()
 
 test('a plan reads like a name, however the computer reports it', () => {
   assert.deepEqual([accountName({ agent: 'claude', plan: 'max' }), accountName({ agent: 'claude', plan: null })], ['Claude Code Max', 'Claude Code'])
+})
+
+const open = facts({ computers: [{ id: 'studio', ...FINE, accounts: { 'a-desk': FINE, 'a-studio': FINE } }, { id: 'desk', ...FINE, accounts: { 'a-desk': FINE, 'a-studio': FINE } }] })
+
+test('the last choice is filled in, else the only one there is, and never over what was picked by hand', () => {
+  const last = choose('desk', 'a-desk')
+  assert.deepEqual(suggestTarget(open, REPO, null, null), choose(null, null))
+  assert.deepEqual(suggestTarget(open, REPO, null, { ...last, model: 'opus' }), { ...last, model: 'opus' })
+  assert.deepEqual(suggestTarget(open, REPO, choose('studio', null), last), choose('studio', 'a-desk'))
+  assert.deepEqual(suggestTarget(open, REPO, choose('studio', 'a-studio'), last), choose('studio', 'a-studio'))
+  assert.deepEqual(suggestTarget(open, REPO, null, choose('removed', 'removed')), choose(null, null))
+  assert.deepEqual(suggestTarget(facts({}, { accounts: [account('a-studio', 'studio')] }), REPO, null, null), choose('studio', 'a-studio'))
+  assert.deepEqual(suggestTarget(open, null, null, last), choose(null, null))
+})
+
+test('a last choice that can’t be used now isn’t saved on a new work order', () => {
+  assert.deepEqual(onlyTarget(open, REPO, choose('desk', 'a-desk')), choose('desk', 'a-desk'))
+  assert.equal(onlyTarget(facts({}), REPO, choose('desk', 'a-desk')), null)
+})
+
+test('the last choice is this work order’s own, then the newest one in the same repository', () => {
+  const built = (order: string, machine: string, startedAt: string, repository = REPO) => ({ order, repository, startedAt, target: { ...choose(machine, 'a'), agent: 'claude', machineName: machine } as never })
+  const kept = (id: string, machine: string, updatedAt: string) => ({ id, repository: REPO, target: { machine, account: 'a', model: null }, createdAt: updatedAt, updatedAt })
+  const attempts = [built('one', 'old', '2026-01-01'), built('two', 'new', '2026-01-03'), built('three', 'other', '2026-01-09', 'github.com/acme/else')]
+  assert.equal(lastTarget(REPO, 'one', attempts, [])?.machine, 'old')
+  assert.equal(lastTarget(REPO, 'four', attempts, [])?.machine, 'new')
+  assert.equal(lastTarget(REPO, 'four', [], [kept('one', 'old', '2026-01-01'), kept('two', 'new', '2026-01-02'), kept('four', 'own', '2026-01-03')])?.machine, 'new')
+  assert.equal(lastTarget(REPO, 'four', [], []), null)
+  assert.equal(lastTarget(null, 'four', attempts, []), null)
 })

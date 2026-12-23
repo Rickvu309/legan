@@ -1,4 +1,4 @@
-import type { AgentAccount, AgentId, Computer, WorkBlock, WorkOrder, WorkTargets } from '../../../../../shared/index.ts'
+import type { AgentAccount, AgentId, Computer, WorkAttempt, WorkBlock, WorkOrder, WorkTargets } from '../../../../../shared/index.ts'
 import { AGENTS, modelsOf, modelShortName, recordAgents } from '../../../lib/agent/computer.ts'
 import { leganCommand } from '../../../lib/agent/fixes.ts'
 import { whenText } from '../../../lib/when.ts'
@@ -16,7 +16,9 @@ export type TargetReason = ComputerReason | AccountReason | ChoiceReason
 
 export type FixAction = 'connect' | 'add_computer' | 'open_computers' | 'choose_computer' | 'choose_account' | 'retry'
 
-export type Fix = { text: string; command?: string; action?: { does: FixAction; label: string } }
+export type FixStep = { does: FixAction; label: string }
+
+export type Fix = { text: string; command?: string; action?: FixStep; also?: FixStep }
 
 export type Blocked = { reason: TargetReason; says: string; short: string; fix: Fix }
 
@@ -55,6 +57,9 @@ const wake = (name: string): Fix => ({ text: `Turn on ${name} and check that it�
 const signIn = (n: TargetNames): Fix => ({ text: `Sign in on ${n.accountComputer} with this command.`, command: leganCommand(`account login ${n.agent}`, n.os) })
 const sandbox = (name: string): Fix => ({ text: `The page of ${name} in Settings has the steps.`, action: { does: 'open_computers', label: 'How to fix' } })
 
+const CHOOSE_COMPUTER: FixStep = { does: 'choose_computer', label: 'Choose computer' }
+const CHOOSE_ACCOUNT: FixStep = { does: 'choose_account', label: 'Choose account' }
+
 const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: string; fix: Fix }> = {
   windows: n => ({ says: `${n.computer} runs Windows, and builds need macOS or Linux.`, short: 'Runs Windows, and builds need macOS or Linux.', fix: { text: 'Choose a Mac or a Linux computer.' } }),
   machine_offline: n => ({ says: `${n.computer} ${n.seen ? `has been offline since ${whenText(n.seen, { mid: true })}` : 'is offline'}.`, short: n.seen ? `Offline since ${whenText(n.seen, { mid: true })}.` : 'Offline.', fix: wake(n.computer) }),
@@ -88,9 +93,9 @@ const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: st
   no_usable_computer: n => ({ says: n.count === 1 ? 'Your computer can’t build this yet.' : `None of your ${n.count} computers can build this yet.`, fix: { text: 'Each one says what to do.', action: { does: 'choose_computer', label: 'See why' } } }),
   no_accounts: () => ({ says: 'No Claude Code or Codex account is connected yet.', fix: { text: 'Sign in on one of your computers with this command.', command: leganCommand('account login claude') } }),
   no_usable_account: () => ({ says: 'None of your accounts can be used yet.', fix: { text: 'Each one says what to do.', action: { does: 'choose_account', label: 'See why' } } }),
-  nothing_chosen: () => ({ says: 'Build needs a computer and an account.', fix: { text: '' } }),
-  computer_not_chosen: () => ({ says: 'Build needs a computer.', fix: { text: '' } }),
-  account_not_chosen: () => ({ says: 'Build needs an account.', fix: { text: '' } }),
+  nothing_chosen: () => ({ says: 'Build needs a computer and an account.', fix: { text: '', action: CHOOSE_COMPUTER, also: CHOOSE_ACCOUNT } }),
+  computer_not_chosen: () => ({ says: 'Build needs a computer.', fix: { text: '', action: CHOOSE_COMPUTER } }),
+  account_not_chosen: () => ({ says: 'Build needs an account.', fix: { text: '', action: CHOOSE_ACCOUNT } }),
 }
 
 const NAMELESS: TargetNames = { computer: 'The computer you chose', accountComputer: 'The account’s computer', agent: 'claude', repository: 'The repository' }
@@ -183,12 +188,42 @@ export function readTarget(facts: Facts, repository: string | null, choice: Choi
   }
 }
 
-export function onlyTarget(facts: Facts, repository: string | null): WorkOrder['target'] {
+const NOTHING: Choice = { machine: null, account: null, model: null }
+
+type Option = { id: string; blocked: boolean }
+
+const oneOf = (options: readonly Option[]): string | null => {
+  const open = options.filter(one => !one.blocked)
+  if (open.length === 1) return open[0]!.id
+  return !open.length && options.length === 1 ? options[0]!.id : null
+}
+
+export function suggestTarget(facts: Facts, repository: string | null, own: Choice | null, last: Choice | null): Choice {
+  const start = own ?? NOTHING
+  if (!repository || (start.machine && start.account)) return start
+  const computers = computerOptions(facts, repository).map((one): Option => ({ id: one.computer.id, blocked: !!one.blocked }))
+  const machine = start.machine ?? computers.find(one => one.id === last?.machine)?.id ?? oneOf(computers)
+  const accounts = accountOptions(facts, machine).map((one): Option => ({ id: one.account.id, blocked: !!one.blocked }))
+  const before = accounts.find(one => one.id === last?.account && (machine === last.machine || !one.blocked))
+  const account = start.account ?? before?.id ?? oneOf(accounts)
+  return { machine, account, model: start.model ?? (last && account === last.account ? last.model : null) }
+}
+
+export function onlyTarget(facts: Facts, repository: string | null, last: Choice | null = null): WorkOrder['target'] {
   if (!repository || !facts.answer || facts.failed) return null
-  const [computer, ...computers] = computerOptions(facts, repository).filter(c => !c.blocked)
-  if (!computer || computers.length) return null
-  const [account, ...accounts] = accountOptions(facts, computer.computer.id).filter(a => !a.blocked)
-  return account && !accounts.length ? { machine: computer.computer.id, account: account.account.id, model: null } : null
+  const choice = suggestTarget(facts, repository, null, last)
+  const { machine, account, model } = choice
+  return machine && account && !readTarget(facts, repository, choice).blocked ? { machine, account, model } : null
+}
+
+type Built = Pick<WorkAttempt, 'order' | 'repository' | 'target' | 'startedAt'>
+
+export function lastTarget(repository: string | null, order: string | null, attempts: readonly Built[], orders: readonly Pick<WorkOrder, 'id' | 'repository' | 'target' | 'createdAt' | 'updatedAt'>[]): Choice | null {
+  if (!repository) return null
+  const built = attempts.filter(one => one.repository === repository).toSorted((a, b) => Number(b.order === order) - Number(a.order === order) || b.startedAt.localeCompare(a.startedAt))[0]
+  if (built) return { machine: built.target.machine, account: built.target.account, model: built.target.model }
+  const at = (one: { createdAt: string; updatedAt?: string }) => one.updatedAt ?? one.createdAt
+  return orders.filter(one => one.repository === repository && one.target && one.id !== order).toSorted((a, b) => at(b).localeCompare(at(a)))[0]?.target ?? null
 }
 
 export type ModelOption = { value: string | null; name: string }

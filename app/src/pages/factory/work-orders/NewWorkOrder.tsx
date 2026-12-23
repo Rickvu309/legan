@@ -12,7 +12,7 @@ import { repositoryName } from '../kit/repository.ts'
 import { useRecords } from '../kit/useEdits.ts'
 import { phasesOf, phaseState } from '../phases/phases.ts'
 import { onlyTarget } from '../target/target.ts'
-import { useTargetFacts } from '../target/useTarget.ts'
+import { useLastTarget, useTargetFacts } from '../target/useTarget.ts'
 import { ComposeMore, ComposePlan, type Plan } from './ComposePlan.tsx'
 import { fitting, planned } from './fitting.ts'
 import { blueprintItems } from './menus.tsx'
@@ -85,8 +85,9 @@ function NewWorkOrder({ project, blueprint: linked, links, close }: { project: s
   useLayoutEffect(() => {
     if (lone && !extra.repository) preset({ repository: lone })
   }, [lone])
+  const last = useLastTarget(extra.repository, null)
   const { checking, ...ready } = useTargetFacts(extra.repository)
-  const only = checking ? null : onlyTarget(ready, extra.repository)
+  const only = checking ? null : onlyTarget(ready, extra.repository, last)
   useEffect(() => { preset({ target: only }) }, [only && `${only.machine} ${only.account}`])
   const computer = extra.target && ready.computers.find(one => one.id === extra.target?.machine)
   const gone = !!extra.blueprint && !blueprint

@@ -3,7 +3,7 @@ import type { WorkTarget } from '../../../../../shared/index.ts'
 import { Button, Icon, Menu, ModelLogo, PropertySection, copyWithToast, usePopover } from '../../../design-system/index.ts'
 import { useFleet } from '../kit/fleet.ts'
 import { OrderProp as PropertyRow } from '../work-orders/OrderProp.tsx'
-import { STAYS, accountName, accountOptions, computerOptions, modelOptions, type AccountOption, type Blocked, type ComputerOption } from './target.ts'
+import { STAYS, accountName, accountOptions, computerOptions, modelOptions, type AccountOption, type Blocked, type ComputerOption, type FixStep } from './target.ts'
 import type { Target } from './useTarget.ts'
 import './target.css'
 
@@ -124,27 +124,27 @@ export function BuiltWith({ target: { machineName, account, accountMachine, acco
   )
 }
 
-function FixLine({ blocked: { fix: { text, command, action } }, onAct }: { blocked: Blocked; onAct: () => void }): ReactNode {
+function FixLine({ blocked: { fix: { text, command, action, also } }, onAct }: { blocked: Blocked; onAct: (step: FixStep) => void }): ReactNode {
   if (!text && !command && !action) return null
   return (
     <span className="ft-fix">
       {text && <span>{text}</span>}
       {command && <Button size="sm" className="ft-command" aria-label={`Copy ${command}`} onClick={() => copyCommand(command)}><code>{command}</code><Icon name="copy" /></Button>}
-      {action && <Button size="sm" onClick={onAct}>{action.label}</Button>}
+      {action && <span className="ft-steps">{[action, also].map(step => step && <Button key={step.does} size="sm" onClick={() => onAct(step)}>{step.label}</Button>)}</span>}
     </span>
   )
 }
 
 export function TargetNote({ target }: { target: Target }) {
-  const { choice, act, state: { blocked, sends, online, warning, account, computer } } = target
+  const { choice, picked, act, state: { blocked, sends, online, warning, account, computer } } = target
   const chosen = !!choice.machine && !!choice.account
-  const problem = !!blocked && (!!choice.machine || !!choice.account) && !blocked.reason.endsWith('_not_chosen')
+  const problem = !!blocked && picked && !blocked.reason.endsWith('_not_chosen')
   const machine = computer?.blocked ? choice.machine : account?.account.machine ?? choice.machine
   const says = blocked?.says ?? ([sends, online, warning].filter(Boolean).join(' ') || null)
   return (
     <span className="ft-why" data-problem={problem || undefined}>
       <span role="status" className="ft-why-says">{problem && <Icon name="alert" />}{says && <span>{says}</span>}</span>
-      {blocked && <FixLine blocked={blocked} onAct={() => blocked.fix.action && act(blocked.fix.action.does, machine)} />}
+      {blocked && <FixLine blocked={blocked} onAct={step => act(step.does, machine)} />}
       {!blocked && computer?.computer.commands === false && <Button size="sm" onClick={() => act('open_computers', choice.machine)}>How to fix</Button>}
       {problem && chosen && <span>{STAYS}</span>}
     </span>

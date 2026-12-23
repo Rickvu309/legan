@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PullRequest, WorkDelivery } from '../../../../shared/index.ts'
 import { belongs, outcomeOf } from './deliveries.ts'
-import { HEAD, REPO } from './testing/builds.ts'
+import { HEAD, REPO, evidence } from './testing/builds.ts'
 import { pullRequest, setupDeliveries } from './testing/deliveries.ts'
 
 const BASE = 'a'.repeat(40)
@@ -31,8 +31,8 @@ test('the pull request names every revision and result, and nothing private', as
   })
   const { title, body } = await t.preview()
   assert.equal(title, 'WO-1 Add the reminder job')
-  for (const part of ['Nhắc khách hàng trước hạn nộp hồ sơ.', 'The check Tests failed.', '`WO-1`, attempt 1', '`BP-1`, revision 1: Reminder job', '`REQ-1`, revision 1: Remind clients', HEAD, '**Met**', 'Tests: **Failed**']) assert.ok(body.includes(part), part)
-  assert.doesNotMatch(body, /private note|secret summary|Desk|example\.com|npm test|Claude|haiku/i)
+  for (const part of ['The check Tests failed.', '`WO-1`, attempt 1', '`BP-1`, revision 1: Reminder job', '`REQ-1`, revision 1: Remind clients', HEAD, '**Met**', 'Tests: **Failed**']) assert.ok(body.includes(part), part)
+  assert.doesNotMatch(body, /private note|secret summary|Nhắc khách hàng trước hạn|Desk|example\.com|npm test|Claude|haiku/i)
 })
 
 test('a failed delivery says why, leaves the review and the attempt alone, and a second try delivers', async () => {
@@ -168,6 +168,19 @@ test('a change that seems to hold a key is delivered only when its review says s
   assert.doesNotMatch(preview.body, /key|secret|without proof/i)
   assert.equal((await named.deliver('d1')).status, 200)
   assert.equal((await (await setupDeliveries()).preview()).redacted, false)
+})
+
+test('what a person asked for in review is public, except beside changes that seemed to hold a key', async () => {
+  const secondText = async (first: { redacted?: boolean }, second: { redacted?: boolean } = {}) => {
+    const t = await setupDeliveries({ decision: 'changes_requested', built: first, note: 'Take the key out.' })
+    const { attempt } = (await t.press('again')).body
+    await t.desk.report(await t.claimed(), [{ seq: 1, type: 'done', text: 'secret summary', evidence: evidence({ branch: 'legan/wo-1-attempt-2', ...second }) }])
+    await t.inTx(tx => t.orders.record(tx, t.person.accountId, { review: { ...t.review, id: 'review-2', attempt: attempt.id, n: 2, decision: 'accepted' } }))
+    return (await t.call<{ pullRequest: { body: string } }>(t.person, 'GET', `/factory/attempts/${attempt.id}/pull-request`)).body.pullRequest.body
+  }
+  assert.match(await secondText({}), /## Asked for in review\n\n- After attempt 1: Take the key out\./)
+  assert.doesNotMatch(await secondText({ redacted: true }), /key|Asked for in review/)
+  assert.doesNotMatch(await secondText({}, { redacted: true }), /key|Asked for in review/)
 })
 
 test('a computer whose clock runs ahead can’t hide what GitHub says later', async () => {

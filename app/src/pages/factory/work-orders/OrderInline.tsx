@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import type { WorkAttempt, WorkOrderStage } from '../../../../../shared/index.ts'
+import type { WorkAttempt } from '../../../../../shared/index.ts'
 import { Button, Collapse, PropertyList } from '../../../design-system/index.ts'
 import { useTarget } from '../target/useTarget.ts'
 import { OrderProperties, type PropertiesProps } from './OrderProperties.tsx'
@@ -7,20 +7,8 @@ import { slots } from './slots.ts'
 
 type InlineProps = Omit<PropertiesProps, 'show'>
 
-const BUILDS: ReadonlySet<WorkOrderStage> = new Set(['ready', 'failed', 'changes_requested'])
-
-const NEEDS: Record<string, 'computer' | 'account'> = { nothing_chosen: 'computer', computer_not_chosen: 'computer', account_not_chosen: 'account' }
-
 export function OrderFirst(props: InlineProps) {
-  const { order } = props
-  const { open, state: { blocked } } = useTarget(order)
-  const needs = blocked && BUILDS.has(order.stage) ? NEEDS[blocked.reason] : undefined
-  return (
-    <div className="wo-inline-all">
-      {needs && <Button size="sm" className="wo-needs" icon={needs === 'computer' ? 'computer' : 'user'} onClick={() => open(needs)}>Choose {needs}</Button>}
-      <PropertyList className="wo-inline"><OrderProperties {...props} show="chips" /></PropertyList>
-    </div>
-  )
+  return <div className="wo-inline-all"><PropertyList className="wo-inline"><OrderProperties {...props} show="chips" /></PropertyList></div>
 }
 
 export function OrderRest({ attempts, ...props }: InlineProps & { attempts: readonly WorkAttempt[] }) {

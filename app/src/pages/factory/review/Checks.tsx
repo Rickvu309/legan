@@ -3,9 +3,10 @@ import type { WorkAttempt, WorkCheck } from '../../../../../shared/index.ts'
 import { Button, Collapse, Icon } from '../../../design-system/index.ts'
 import { leganCommand } from '../../../lib/agent/fixes.ts'
 import { checksOf } from '../gaps.ts'
+import { useFleet } from '../kit/fleet.ts'
 import { VisibleText } from './changes/parts.tsx'
 import { CheckLog } from './CheckLog.tsx'
-import { CHECK, plural, ranked, resultOf } from './words.ts'
+import { CHECK, openChecksTitle, plural, ranked, resultOf } from './words.ts'
 
 const nameless = ({ name, command }: WorkCheck): boolean => name === command || (name.endsWith('…') && command.startsWith(name.slice(0, -1)))
 const clean = (check: WorkCheck): boolean => check.status === 'passed' && !check.reason
@@ -34,14 +35,16 @@ function Row({ check }: { check: WorkCheck }) {
 const Rows = ({ checks }: { checks: readonly WorkCheck[] }) => <ul>{checks.map((check, i) => <Row key={`${check.name}:${i}`} check={check} />)}</ul>
 
 export function OpenChecks({ attempt }: { attempt: WorkAttempt }) {
-  const { evidence, target: { machineName: machine } } = attempt
+  const { evidence, target: { machine: machineId, machineName: machine } } = attempt
+  const { computers, demo } = useFleet()
   const all = checksOf(attempt)
   const checks = ranked(all.filter(check => !clean(check)))
   if (all.length > 0 && !checks.length) return null
-  const title = !checks.length ? 'Checks' : checks.some(check => check.status === 'passed') ? 'Checks to look at' : 'Checks that didn’t pass'
+  const title = openChecksTitle(checks)
+  const place = computers.some(one => one.id === machineId) && checks.some(check => check.status === 'not_run') ? demo ? '/settings/agents/computer' : `/settings/computer/${encodeURIComponent(machineId)}` : null
   return (
     <section className="fac-rv-checks" aria-label={title}>
-      <h2 className="type-section">{title}</h2>
+      <div className="fac-rv-checks-head"><h2 className="type-section">{title}</h2>{place && <Button kind="ghost" size="sm" to={place}>Open {machine}</Button>}</div>
       {checks.length > 0 ? <Rows checks={checks} /> : evidence
         ? <div className="fac-rv-untested"><p>This repository has no checks on {machine}, so nothing was tested.</p><p>Add one there: <code>{leganCommand('repo add . --check "npm test"')}</code></p></div>
         : <div className="fac-rv-untested"><p>Legan didn’t get the result of this build.</p></div>}

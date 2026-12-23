@@ -1,11 +1,11 @@
 import { z } from 'zod'
 import { HttpError, newId, type AccountId, type Tx } from '../../platform/index.ts'
-import type { PullRequest, WorkAttempt, WorkDelivery, WorkFailure, WorkOrder, WorkReview } from '../../../../shared/index.ts'
+import type { PullRequest, WorkAttempt, WorkDelivery, WorkFailure, WorkFeedback, WorkOrder, WorkReview } from '../../../../shared/index.ts'
 import type { RunView } from '../runs/index.ts'
 import { recordId, requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { checksOf } from './gaps.ts'
-import { publicBlocks, pullRequestBody, pullRequestTitle } from './pullRequest.ts'
+import { pullRequestBody, pullRequestTitle } from './pullRequest.ts'
 import { notFound } from './store.ts'
 
 type Prepared = { attempt: WorkAttempt; review: WorkReview; branch: string; base: string; head: string; title: string; body: string; redacted: boolean }
@@ -50,12 +50,21 @@ export function outcomeOf(run: Pick<RunView, 'state' | 'pullRequest' | 'error' |
   }
 }
 
-export function createDeliveries({ requireAccount, platform, records, store, revisions, documents, runs, orders, attempts }: Factory): Lane {
+export function createDeliveries({ requireAccount, platform, records, store, revisions, runs, orders, attempts }: Factory): Lane {
   const { db, clock } = platform
 
   const fact = async <C extends keyof FactOf>(accountId: AccountId, collection: C, id: string | null | undefined, tx?: Tx): Promise<FactOf[C] | null> => {
     const found = id ? await records.get(accountId, collection, id, tx ? { tx } : {}) : null
     return found?.data && !found.deleted ? ({ ...found.data, id: found.id } as FactOf[C]) : null
+  }
+
+  const publicFeedback = async (accountId: AccountId, attempt: WorkAttempt): Promise<WorkFeedback[]> => {
+    if (attempt.evidence?.redacted) return []
+    const told = await Promise.all(attempt.feedback.map(async one => {
+      const reviewed = await attempts.content(accountId, `${attempt.order}:${one.attempt}`)
+      return reviewed && !reviewed.evidence?.redacted ? one : { ...one, note: '' }
+    }))
+    return told.filter(({ note, unmet }) => note.trim() || unmet.length)
   }
 
   const prepare = async (accountId: AccountId, attemptId: string): Promise<Prepared> => {
@@ -71,12 +80,12 @@ export function createDeliveries({ requireAccount, platform, records, store, rev
       if (!found) throw new Error(`Attempt ${attempt.id} pins a revision that does not exist: ${id}:${revision}`)
       return { key: found.key, revision, title: found.title }
     }
-    const [blueprint, requirements, asked] = await Promise.all([traced(pins.blueprint), Promise.all(pins.requirements.map(traced)), documents.markdown(publicBlocks(attempt.body))])
+    const [blueprint, requirements] = await Promise.all([traced(pins.blueprint), Promise.all(pins.requirements.map(traced))])
     return {
       attempt, review, redacted: evidence.redacted === true, branch: evidence.branch, base: evidence.base, head: evidence.head,
       title: pullRequestTitle({ key: order.data.key, title: attempt.title }),
       body: pullRequestBody({
-        order: { key: order.data.key, asked, outOfScope: attempt.outOfScope }, attempt: attempt.n, head: evidence.head, blueprint, requirements,
+        order: { key: order.data.key, outOfScope: attempt.outOfScope }, feedback: await publicFeedback(accountId, attempt), attempt: attempt.n, head: evidence.head, blueprint, requirements,
         criteria: attempt.criteria, verdicts: review.criteria, checks: checksOf(attempt), unproved: review.unproved,
       }),
     }

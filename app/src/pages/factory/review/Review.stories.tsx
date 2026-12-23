@@ -45,6 +45,16 @@ const judge = (c: ReturnType<typeof within>, n: number, verdict: string) => user
 
 export const Ordinary: Story = { ...story(() => showReview({ attempts: [attempt(1)] })), name: 'A failed check and one that didn’t run' }
 
+export const ChecksDidNotRun: Story = {
+  ...story(() => showReview({ attempts: [attempt(1, { target: { ...attempt(1).target, machine: 'studio' }, evidence: textOnly({ checks: PASSED.map(item => ({ ...item, status: 'not_run', exitCode: null, durationMs: null, log: null, reason: 'Studio Mac can’t start its sandbox, so nothing the agent wrote was run.' })) }) })] })),
+  name: 'No check ran, with a way to the computer',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const checks = within(await c.findByRole('region', { name: 'Checks that didn’t run' }))
+    await expect(checks.getByRole('link', { name: 'Open Studio Mac' })).toHaveAttribute('href', expect.stringMatching(/\/settings\/agents\/computer$/))
+  },
+}
+
 export const Worst: Story = { ...story(worst), name: 'Worst case' }
 
 export const Second: Story = { ...story(second), name: 'Second attempt' }

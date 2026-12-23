@@ -2,15 +2,14 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { WorkOrder } from '../../../../../shared/index.ts'
 import { remote } from '../../../lib/remote/index.ts'
 import { navigate } from '../../../lib/router.ts'
+import { useStore } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
 import { serverCalls } from '../api.ts'
 import { useFleet } from '../kit/fleet.ts'
 import { editRecord } from '../kit/useEdits.ts'
 import { createAsks } from './asks.ts'
 import { standIn } from './standIn.ts'
-import { readTarget, type Choice, type Facts, type FixAction, type TargetState } from './target.ts'
-
-const NOTHING: Choice = { machine: null, account: null, model: null }
+import { lastTarget, readTarget, suggestTarget, type Choice, type Facts, type FixAction, type TargetState } from './target.ts'
 
 const asks = createAsks(repository => remote() ? serverCalls().targets(repository) : standIn.answer(repository))
 
@@ -48,7 +47,16 @@ const watch = (tell: () => void) => {
   return () => { watchers.delete(tell) }
 }
 
+const NONE: never[] = []
+
+export function useLastTarget(repository: string | null, order: string | null): Choice | null {
+  const attempts = useStore(s => s.workAttempts) ?? NONE
+  const orders = useStore(s => s.workOrders) ?? NONE
+  return useMemo(() => lastTarget(repository, order, attempts, orders), [repository, order, attempts, orders])
+}
+
 export type Target = {
+  picked: boolean
   facts: Facts
   repository: string | null
   choice: Choice
@@ -63,15 +71,21 @@ export type Target = {
 export function useTarget(order: Pick<WorkOrder, 'id' | 'repository' | 'target'>): Target {
   const { checking, retry, ...facts } = useTargetFacts(order.repository)
   const view = useSyncExternalStore(watch, () => views.get(order.id) ?? CLOSED)
-  useEffect(() => () => setView(order.id, null), [order.id])
-  const choice = view.draft ?? order.target ?? NOTHING
+  useEffect(() => () => {
+    const draft = views.get(order.id)?.draft
+    setView(order.id, draft ? { draft, opened: null } : null)
+  }, [order.id])
+  const last = useLastTarget(order.repository, order.id)
+  const own = view.draft ?? order.target
+  const choice = suggestTarget(facts, order.repository, own, last)
   const state = readTarget(facts, order.repository, choice)
   const open = (opened: Opened) => setView(order.id, { draft: views.get(order.id)?.draft ?? null, opened })
 
   const pick = (next: Partial<Choice>) => {
     const agentOf = (id: string | null) => facts.accounts.find(a => a.id === id)?.agent
-    const now = { ...choice, ...next }
-    if (agentOf(now.account) !== agentOf(choice.account)) now.model = null
+    const now = next.machine ? suggestTarget(facts, order.repository, { machine: next.machine, account: own?.account ?? null, model: own?.model ?? null }, last) : { ...choice, ...next }
+    if (own?.account && agentOf(now.account) !== agentOf(own.account)) now.model = null
+    else if (next.account && agentOf(next.account) !== agentOf(choice.account)) now.model = null
     const { machine, account, model } = now
     if (!machine || !account) return setView(order.id, { draft: now, opened: null })
     setView(order.id, null)
@@ -86,5 +100,5 @@ export function useTarget(order: Pick<WorkOrder, 'id' | 'repository' | 'target'>
     navigate(machine ? `/settings/computer/${machine}` : '/settings/agents/computer')
   }
 
-  return { facts, repository: order.repository, choice, state, ready: !checking && !!facts.answer && !state.blocked, opened: view.opened, open, pick, act }
+  return { picked: !!own, facts, repository: order.repository, choice, state, ready: !checking && !!facts.answer && !state.blocked, opened: view.opened, open, pick, act }
 }

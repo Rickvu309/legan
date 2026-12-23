@@ -1,5 +1,6 @@
 .ft-why, .ft-fix { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1-5); min-width: 0; }
 .ft-fix:empty { display: none; }
+.ft-steps { display: flex; flex-wrap: wrap; gap: var(--space-1-5); }
 .ft-why { overflow-wrap: anywhere; }
 .ft-why-says { display: flex; gap: var(--space-1-5); }
 .ft-why[data-problem] .ft-why-says { color: var(--error-text); }
