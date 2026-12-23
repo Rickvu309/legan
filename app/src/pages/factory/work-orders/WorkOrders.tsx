@@ -6,6 +6,7 @@ import { AgentButton } from '../../../shell/AgentButton.tsx'
 import { CreateButton } from '../frame/ModulePanel.tsx'
 import type { ModulePageProps } from '../frame/modules.ts'
 import { listPath, recordPath } from '../kit/kinds.ts'
+import { RecordCrumb } from '../kit/RecordCrumb.tsx'
 import { useRecords } from '../kit/useEdits.ts'
 import { arrange, unfolded, type OrderGroup } from './arrange.ts'
 import { openNewWorkOrder } from './NewWorkOrder.tsx'
@@ -37,7 +38,7 @@ export function WorkOrders({ project, record }: ModulePageProps) {
   const Show = SHOWS[view.show]
   const list = listPath('workOrder', project.id)
   return (
-    <Panel className="fac-module" bodyClassName="wo-body" title={<Crumbs items={order ? [{ label: 'Work orders', to: list }, { label: order.key }] : [{ label: 'Work orders' }]} />} actions={(
+    <Panel className="fac-module" bodyClassName="wo-body" title={<Crumbs items={order ? [{ label: 'Work orders', to: list }, { label: <RecordCrumb record={order} /> }] : [{ label: 'Work orders' }]} />} actions={(
       <>
         {!order && <CreateButton project={project.id} module="work-orders" />}
         <AgentButton context={{ type: 'project', id: project.id }} />
