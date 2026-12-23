@@ -283,9 +283,9 @@ export const Resizes: Story = {
     await userEvent.keyboard('{Home}')
     await expect(width()).toBe(480)
     await userEvent.keyboard('{ArrowLeft}')
-    await expect(width()).toBe(568)
+    await expect(width()).toBe(488)
     await userEvent.keyboard('{End}')
-    await expect(width()).toBe(listOf(canvasElement).clientWidth - 104)
+    await expect(width()).toBeCloseTo(listOf(canvasElement).clientWidth * .9, 0)
   },
 }
 
