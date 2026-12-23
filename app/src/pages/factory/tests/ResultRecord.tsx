@@ -3,6 +3,7 @@ import type { PullRequest, TestCase, TestResult, TestRun, TestStatus } from '../
 import { Avatar, Button, Callout, Kbd, Menu, Textarea, Tooltip, toast, useHotkey, usePopover } from '../../../design-system/index.ts'
 import { useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
+import { useFreshPulls } from '../delivery/useFreshPulls.ts'
 import { StageMark, stageOf } from '../kit/marks.tsx'
 import { RecordBody, RefRow, Section } from '../kit/RecordPage.tsx'
 import { useRecords } from '../kit/useEdits.ts'
@@ -19,6 +20,8 @@ import { StepsList } from './CaseSteps.tsx'
 import { fixResult, useOrders, useTester } from './store.ts'
 import { whenText } from '../kit/clock.ts'
 
+const NONE: never[] = []
+
 type ResultRecordProps = { run: TestRun; testCase: TestCase; result: TestResult | null; again: boolean; waiting: PullRequest | null }
 
 export function ResultRecord({ run, testCase, result, again, waiting }: ResultRecordProps) {
@@ -26,6 +29,7 @@ export function ResultRecord({ run, testCase, result, again, waiting }: ResultRe
   const orders = useOrders()
   const tester = useTester()
   const time = useTime()
+  useFreshPulls(result?.status === 'failed' && result.workOrder ? [result.workOrder] : NONE)
   const requirement = useStore(s => s.requirements?.find(one => one.id === testCase.requirement))
   const criterion = criterionText(requirement?.criteria ?? [], testCase.criterion)
   const [draft, setDraft] = useResultDraft(run.id, testCase.id)

@@ -2,6 +2,7 @@ import type { TestCase, TestResult, TestRun } from '../../../../../shared/index.
 import { Button, Callout, PropertyList, PropertyRow, PropertySection, Textarea } from '../../../design-system/index.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
+import { useFreshPulls } from '../delivery/useFreshPulls.ts'
 import { dayText } from '../kit/kinds.ts'
 import { useCopyKeys } from '../kit/recordMenu.ts'
 import { RecordBody, Section, Title } from '../kit/RecordPage.tsx'
@@ -30,6 +31,7 @@ export function CaseRecord({ testCase: saved }: { testCase: TestCase }) {
   const last = lastOf(results, testCase.id)
   const again = readyAgain(last, orders)
   const waiting = waitingFor(last, orders)
+  useFreshPulls(last?.status === 'failed' && last.workOrder ? [last.workOrder] : NONE)
   const fix = last?.workOrder ? orders.get(last.workOrder) : null
   const inRuns = runs.filter(run => run.project === testCase.project && !run.archivedAt && (run.cases.includes(testCase.id) || results.run(run.id).has(testCase.id))).toReversed()
   const openRun = inRuns.find(run => !run.completedAt)
