@@ -477,3 +477,25 @@ test('a signed-in start deletes the workspace copies of everyone else, and keeps
   assert.ok(page.started)
   assert.deepEqual([...browser.copies.keys()].sort(), ['\u0000last', 'acct_1'])
 })
+
+test('text typed in another tab while the server could not be reached is asked about before a second try deletes it', async () => {
+  const { browser, a, b } = await twoTabs()
+  a.type('message', 'shown')
+  await browser.clock.run(500)
+  let cut = true
+  browser.net = path => (cut && path === '/auth/sign-out' ? { fail: 'cut' } : null)
+  void a.logOut()
+  await browser.clock.run(1500)
+  a.lose()
+  await browser.clock.run(1500)
+  assert.equal(a.leaving?.state, 'offline')
+  assert.ok(b.type('message', 'typed since'))
+  await browser.clock.run(1000)
+  cut = false
+  a.lose()
+  await browser.clock.run(2500)
+  assert.deepEqual([a.closed, a.leaving?.state, a.leaving?.left.map(item => item.id).includes('session:typed since'), browser.kept('typed since')], [false, 'asking', true, true])
+  a.lose()
+  await browser.clock.run(2500)
+  assert.deepEqual([a.path, browser.left()], ['/logout', DEVICE])
+})

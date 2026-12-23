@@ -7,6 +7,7 @@ import { PREFIX, endDrafts } from './drafts.ts'
 
 export { clearOthers, sweepLeft as sweepDrafts } from './device.ts'
 export { createTabs } from './tabs.ts'
+export { nextDoor, withNextDoor } from './nextDoor.ts'
 
 type Leaving = NonNullable<AppState['leaving']>
 
@@ -79,6 +80,8 @@ function drafts({ composerDrafts }: Known): Unsaved[] {
   })
 }
 
+export const namedDrafts = (stored: Pick<Known, 'composerDrafts'>): Unsaved[] => [...messages(stored), ...drafts(stored)]
+
 export function unsavedIn(state: Known, client: Pick<Client, 'waiting'>, saver: Pick<Saver, 'unsavedIds' | 'state'> | null, elsewhere: boolean, sent: Iterable<Unsaved> = []): Unsaved[] {
   const all = new Map<string, Unsaved>()
   const add = (item: Unsaved) => {
@@ -94,7 +97,7 @@ export function unsavedIn(state: Known, client: Pick<Client, 'waiting'>, saver: 
   return [...all.values()]
 }
 
-const keyOf = ({ collection, id }: Unsaved) => `${collection}\n${id}`
+const keyOf = ({ collection, id, app }: Unsaved) => `${collection}\n${id}\n${app ?? ''}`
 
 export function together(own: readonly Unsaved[], onDevice: readonly Unsaved[], elsewhere: readonly Unsaved[]): Unsaved[] {
   const all = new Map(own.map(item => [keyOf(item), item]))
@@ -218,7 +221,8 @@ export function createLeave({ flush, unsaved, online, watch, show, end, close: c
       if (!run || run.ending) return done
       const now = run
       for (const item of named ?? unsaved()) now.yes.add(keyOf(item))
-      if (!closeUp || now.halted) void finish()
+      now.halted = false
+      if (!closeUp) void finish()
       else {
         say({ state: 'saving', reachable: true, left: [] })
         askLater()

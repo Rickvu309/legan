@@ -952,9 +952,9 @@ test('logging out of one app never costs the other app’s text at legan.app, wh
 
 test('text a page reads only when it opens never comes into a running app, where the page would write over it', async () => {
   const { boxes, textsAt, type, there, start } = addresses()
-  const once = { 'factory:new:requirement:p': '{"title":"B"}', 'factory-chat:p': 'To the agents' }
-  for (const [key, text] of Object.entries(once)) type(NEW, key, text)
-  type(NEW, 'factory:new:feedback:p', 'Read live')
+  const once = { 'factory:new:requirement:p': '{"title":"B"}' }
+  const live = { 'factory:new:feedback:p': 'Read live', 'factory-chat:p': 'To the agents' }
+  for (const [key, text] of Object.entries({ ...once, ...live })) type(NEW, key, text)
   boxes[OLD]!.setItem(KEY, JSON.stringify({ issueDrafts: { eng: { title: 'B', description: '', links: [], subs: [] } } }))
   for (const origin of [FACTORY, NEW]) {
     const { store, stop } = running(boxes, origin)
@@ -966,10 +966,10 @@ test('text a page reads only when it opens never comes into a running app, where
     stop()
     assert.deepEqual(store.getState().issueDrafts, {})
   }
-  assert.deepEqual([textsAt(FACTORY), textsAt(NEW)], [{ 'factory:new:feedback:p': 'Read live' }, once])
+  assert.deepEqual([textsAt(FACTORY), textsAt(NEW)], [live, once])
   await start(FACTORY, 'split')
   await start(NEW, 'split')
-  assert.deepEqual([textsAt(FACTORY), textsAt(NEW), json(boxes[NEW]!, KEY).issueDrafts.eng.title], [{ 'factory:new:feedback:p': 'Read live', ...once }, {}, 'B'])
+  assert.deepEqual([textsAt(FACTORY), textsAt(NEW), json(boxes[NEW]!, KEY).issueDrafts.eng.title], [{ ...live, ...once }, {}, 'B'])
 })
 
 test('logging out deletes at another address only what the question could name', async () => {
