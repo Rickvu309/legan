@@ -437,6 +437,157 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
     })
   })
 
+  describe('the way back from a split', () => {
+    const unread = [['no answer', null], ['a commit this checkout does not know', 'f'.repeat(40)]]
+    const PUT = 'npx --yes wrangler@4.173.1 secret put TASK_MOVE'
+    async function begun(t, options) {
+      const stage = await setup(t, options)
+      stage.platform.state.move = 'split'
+      stage.platform.state.secrets.SPLIT_SINCE = String(BACKEND_TIME)
+      return stage
+    }
+
+    test('move on goes back whatever commit the site says, also when it says none', async t => {
+      const { platform, moved, move } = await begun(t)
+      for (const [what, commit] of [['the live one', moved], ...unread]) {
+        Object.assign(platform.state, { move: 'split', site: commit && { commit, dirty: false } })
+        const { text } = await move('on')
+        assert.equal(platform.state.move, 'on', `${what}: ${text}`)
+        assert.doesNotMatch(text, /^refuse/m, what)
+        assert.match(text, /^ok {6}every answer from .* says on/m, what)
+        assert.equal(/^note {4}the live site's commit is /m.test(text), commit !== moved, `${what}: ${text}`)
+      }
+    })
+
+    test('move on goes back when the state cannot be read, as long as a split has begun', async t => {
+      const { platform, move } = await begun(t)
+      platform.state.mixed = true
+      platform.state.taskUp = false
+      const { text } = await move('on')
+      assert.equal(platform.state.move, 'on', text)
+      assert.match(text, /^note {4}a split has begun, /m)
+    })
+
+    test('with no commit, no backend and one address down it still goes back, and names what it could not read', async t => {
+      for (const down of ['taskUp', 'factoryUp']) {
+        const { platform, move, changes } = await begun(t)
+        Object.assign(platform.state, { site: null, downUntil: Infinity, [down]: false })
+        const { code, text } = await move('on')
+        assert.equal(platform.state.move, 'on', text)
+        assert.deepEqual(changes(), [PUT])
+        assert.equal(code, 1)
+        assert.match(text, /^note {4}the live site's commit is unknown: \/version\.json answered 404/m)
+        assert.match(text, /^fail {4}smoke backend health: .*503/m)
+        assert.match(text, new RegExp(`^(fail|note) {4}smoke ${down === 'taskUp' ? 'task' : 'factory'} page: .*no answer`, 'm'))
+        assert.match(text, /^The move is on after \d+s, but the smoke check failed\.$/m)
+      }
+    })
+
+    test('when legan.app itself does not answer, the secret is put and it never says that the move is on', async t => {
+      const { platform, move, changes } = await begun(t)
+      Object.assign(platform.state, { siteUp: false, downUntil: Infinity })
+      const { code, text } = await move('on', '--wait', '0.3')
+      assert.equal(code, 1)
+      assert.deepEqual(changes(), [PUT])
+      assert.equal(platform.state.secrets.TASK_MOVE, 'on')
+      assert.match(text, /^Cloudflare took TASK_MOVE=on, but whether the move is on is not confirmed: /m)
+      assert.doesNotMatch(text, /^The move (is|was)/m)
+    })
+
+    test('twice in a row it goes through both times, also with an address down', async t => {
+      const { platform, move, changes } = await begun(t)
+      platform.state.factoryUp = false
+      platform.state.taskUp = false
+      for (const site of [platform.state.site, null]) {
+        Object.assign(platform.state, { move: 'split', site })
+        for (const time of ['first', 'second']) {
+          const { text } = await move('on')
+          assert.doesNotMatch(text, /^refuse/m, `${time}: ${text}`)
+          assert.equal(platform.state.move, 'on')
+        }
+      }
+      assert.deepEqual(changes(), Array(4).fill(PUT))
+      assert.equal(platform.state.secrets.SPLIT_SINCE, String(BACKEND_TIME))
+    })
+
+    test('from a checkout older than the live site it goes through, also when that checkout cannot fetch', async t => {
+      const { platform, repo, before, moved, move, changes } = await begun(t)
+      const newer = repo.commit({ 'app/src/App.jsx': 'export const a = 5\n' })
+      platform.state.site = { commit: newer, dirty: false }
+      repo.git('switch', '--quiet', '--detach', before)
+      repo.git('update-ref', 'refs/remotes/origin/main', before)
+      const fetched = await move('on')
+      assert.equal(fetched.code, 0, fetched.text)
+      assert.equal(platform.state.move, 'on')
+      platform.state.site = { commit: 'e'.repeat(40), dirty: false }
+      for (const [main, confirmed] of [[moved, true], [before, false]]) {
+        platform.state.move = 'split'
+        repo.git('update-ref', 'refs/remotes/origin/main', main)
+        repo.git('remote', 'set-url', 'origin', '/nowhere')
+        const { text } = await move('on')
+        assert.equal(platform.state.secrets.TASK_MOVE, 'on')
+        assert.doesNotMatch(text, /^refuse/m, text)
+        assert.equal(/^The move is on/m.test(text), confirmed, text)
+        assert.equal(/^Cloudflare took TASK_MOVE=on, but whether the move is on is not confirmed: /m.test(text), !confirmed, text)
+      }
+      assert.deepEqual(changes(), Array(3).fill(PUT))
+    })
+
+    test('a dry run during a split says what it would do and changes nothing', async t => {
+      const { platform, moved, move, changes } = await begun(t)
+      for (const [what, commit] of [['the live one', moved], ...unread]) {
+        platform.state.site = commit && { commit, dirty: false }
+        const { code, text } = await move('on', '--dry-run')
+        assert.equal(code, 0, `${what}: ${text}`)
+        assert.match(text, /^note {4}the split is on/m)
+        assert.match(text, /^Plan: printf on \| npx --yes wrangler@4\.173\.1 secret put TASK_MOVE, in site\/\./m)
+        assert.match(text, /^Dry run: nothing was changed\.$/m)
+      }
+      assert.deepEqual(changes(), [])
+      assert.equal(platform.state.move, 'split')
+    })
+
+    test('without a split that began, move on still needs a commit it can read, and move split always does', async t => {
+      const { platform, move, changes } = await begun(t)
+      for (const [what, commit] of unread) {
+        platform.state.site = commit && { commit, dirty: false }
+        for (const [state, want, secrets] of [['never', 'on', {}], ['on', 'split', {}], ['split', 'split', { SPLIT_SINCE: '1' }]]) {
+          Object.assign(platform.state, { move: state, secrets })
+          const { code, text } = await move(want)
+          assert.equal(code, 1, text)
+          assert.match(text, /^refuse {2}the live site's commit is (unknown: \/version\.json answered 404|ffffffffffff, which this checkout does not know)$/m, `${what}, ${want}`)
+          assert.match(text, /^Not changed\.$/m)
+        }
+      }
+      assert.deepEqual(changes(), [])
+    })
+
+    test('when neither the state nor the secrets can be read, nothing is changed and it says why', async t => {
+      const { platform, move, changes } = await begun(t, { tools: { secretListFails: true } })
+      Object.assign(platform.state, { siteUp: false })
+      const { code, text } = await move('on')
+      assert.equal(code, 1)
+      assert.match(text, /^refuse {2}Wrangler did not list the secrets, so whether a split has begun is unknown/m)
+      assert.match(text, /^Not changed\.$/m)
+      assert.deepEqual(changes(), [])
+    })
+
+    test('deploy, status and move say that the other addresses were not checked when the commit cannot be read', async t => {
+      const { platform, call, move } = await begun(t)
+      for (const [what, commit] of unread) {
+        platform.state.site = commit && { commit, dirty: false }
+        for (const [command, ...args] of [[statusRun], [deployRun, '--dry-run']]) {
+          const { text } = await call(command, ...args)
+          for (const name of ['new address', 'factory    ']) assert.match(text, new RegExp(`^${name}  127\\.0\\.0\\.1:\\d+ was not checked: the live site's commit is `, 'm'), `${what}: ${text}`)
+        }
+        const shown = await move()
+        assert.equal(shown.code, 1)
+        assert.match(shown.text, /^note {4}the live site's commit is /m)
+        assert.match(shown.text, /^the split is on/m)
+      }
+    })
+  })
+
   test('a split that is on is not touched while Wrangler does not list the secrets', async t => {
     const { platform, call } = await setup(t, { tools: { secretListFails: true } })
     platform.state.move = 'split'

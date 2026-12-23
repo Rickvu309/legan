@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { smoke, smokeLine } from '../smoke.mjs'
-import { MOVE, VALUES, addressesAt, hostOf, isSettled, moveLine, readMove, settleMove, siteCanMove, siteCanSplit } from './release/address.mjs'
+import { MOVE, VALUES, hostOf, isSettled, liveAddresses, moveLine, readMove, readTask, settleMove, siteCanMove, siteCanSplit, unknownLine } from './release/address.mjs'
 import { DEFAULT_SITE, MINUTE, logFolder, readLive, signedIn, siteConfig } from './release/platform.mjs'
 import { SETTLE } from './release/settle.mjs'
 import { SINCE, serverKnowsFamily, serverKnowsRule, serverTime, siteKnowsFamily, siteSaysRule, splitSeen } from './release/sign-in.mjs'
@@ -13,16 +13,17 @@ const USAGE = 'Usage: node ci/ops.mjs move [on|split|off] [--dry-run] [--site-ur
 const BACK = { on: ' Go back with node ci/ops.mjs move off', split: ' Go back with node ci/ops.mjs move on', off: '' }
 
 async function show({ io, root, siteUrl, config, live }) {
-  const { task, factory } = addressesAt(root, live.site.commit)
+  const { known, problem, task, factory } = liveAddresses(root, live)
+  if (!known) io.out(unknownLine(problem))
   if (!task) {
-    io.out(live.site.commit ? `the move was never on: the live site ${live.site.commit.slice(0, 7)} has no second address` : `the state of the move is unknown: ${live.site.problem}`)
-    return live.site.commit ? 0 : 1
+    io.out(known ? `the move was never on: the live site ${live.site.commit.slice(0, 7)} has no second address` : `the state of the move is unknown: ${problem}`)
+    return known ? 0 : 1
   }
   const move = await readMove(siteUrl, task, { factory, samples: 10, gapMs: 300 })
   io.out(moveLine(move))
   const results = await smoke({ site: siteUrl, task, factory, backend: config.backend, version: live.backend.commit, siteVersion: live.site.commit })
   for (const result of results) io.out(smokeLine(result))
-  return isSettled(move.state) && results.every(result => result.ok) ? 0 : 1
+  return known && isSettled(move.state) && results.every(result => result.ok) ? 0 : 1
 }
 
 export async function run(argv, io) {
@@ -63,12 +64,19 @@ export async function run(argv, io) {
   const live = await readLive(siteUrl)
   if (!want) return show({ io, root, siteUrl, config, live })
 
-  const { task, factory } = addressesAt(root, live.site.commit)
+  const { known, problem, task, factory, move: { state, detail } } = await readTask({ root, site: siteUrl, live })
+  if (!known) io.out(unknownLine(problem))
+  if (task) io.out(`note    ${moveLine({ state, detail })}`)
   const refusals = []
-  const { state, detail } = task ? await readMove(siteUrl, task, { factory }) : { state: 'never' }
-  const forward = want === 'split' || (want === 'on' && state !== 'split')
-  if (forward) {
-    if (!task) refusals.push(live.site.commit ? `the live site ${live.site.commit.slice(0, 7)} has no second address: deploy the site first` : `the live site's commit is unknown: ${live.site.problem}`)
+  const signed = await signedIn('wrangler', { root, env: io.env, wrangler: config.wrangler })
+  const undoes = want === 'on' && ['on', 'split'].includes(state)
+  const unread = want === 'on' && !undoes && (!known || !isSettled(state))
+  const begun = unread && !signed ? await splitSeen({ root, env: io.env, wrangler: config.wrangler }) : false
+  if (begun === null) refusals.push(`Wrangler did not list the secrets, so whether a split has begun is unknown, and without that nothing shows that going back to on is safe`)
+  if (begun) io.out(`note    a split has begun, so this goes back to on without checking the addresses first`)
+  if (want === 'split' || (want === 'on' && !undoes && begun === false && !(unread && signed))) {
+    if (!known) refusals.push(problem)
+    else if (!task) refusals.push(`the live site ${live.site.commit.slice(0, 7)} has no second address: deploy the site first`)
     else if (!siteCanMove(root, live.site.commit)) refusals.push(`the Worker at the live commit ${live.site.commit.slice(0, 7)} does not know ${MOVE}: deploy the site first`)
     else if (want === 'split' && !siteCanSplit(root, live.site.commit)) refusals.push(`the Worker at the live commit ${live.site.commit.slice(0, 7)} does not know the split: deploy the site first`)
     else if (want === 'split' && !factory) refusals.push(`the live site ${live.site.commit.slice(0, 7)} has no address for the Factory: deploy the site first`)
@@ -80,7 +88,6 @@ export async function run(argv, io) {
     else if (want === 'split' && ['never', 'back'].includes(state)) refusals.push(`the split comes after the move, and ${moveLine({ state })}: run node ci/ops.mjs move on first`)
     else for (const result of await smoke({ site: siteUrl, task, factory, needTask: true, needFactory: want === 'split', backend: config.backend, version: live.backend.commit, siteVersion: live.site.commit })) if (!result.ok && result.name !== 'move') refusals.push(`${result.name}: ${result.detail}`)
   }
-  const signed = await signedIn('wrangler', { root, env: io.env, wrangler: config.wrangler })
   const seen = want === 'split' && state === 'split' && !signed ? await splitSeen({ root, env: io.env, wrangler: config.wrangler }) : false
   if (seen === null) refusals.push(`Wrangler did not list the secrets, so whether the split already has its time is unknown, and a new one would sign everyone out again`)
   const keepsTime = seen === true
@@ -114,12 +121,18 @@ export async function run(argv, io) {
     return 1
   }
   io.out(`ok      Cloudflare took ${MOVE}=${value} after ${took()}`)
+  const goBack = undoes || begun ? '' : BACK[want]
+  const unconfirmed = why => `Cloudflare took ${MOVE}=${value}, but whether the move is ${want} is not confirmed: ${why}. See the state with node ci/ops.mjs move.${goBack}`
+  if (!known && !task) {
+    io.out(unconfirmed(`${problem}, and the newest commit this checkout has does not name the other addresses`))
+    return 1
+  }
   const settled = await settleMove({ io, site: siteUrl, task, factory, want: value, waitMs, answers, gapMs })
   if (!settled) {
-    io.out(`The move was set to ${want}, but ${hostOf(siteUrl)} does not agree with itself after ${took()}. See the state with node ci/ops.mjs move.${BACK[want]}`)
+    io.out(unconfirmed(`after ${took()} the answers of ${hostOf(siteUrl)} still disagree or cannot be read`))
     return 1
   }
   const { failed } = await smokeLive({ io, root, siteUrl, backend: config.backend, fallback: live.site.commit, move: task && value, needTask: want !== 'off', needFactory: want === 'split' })
-  io.out(failed ? `The move is ${want} after ${took()}, but the smoke check failed.${BACK[want]}` : `The move is ${want}. It took ${took()}.`)
+  io.out(failed ? `The move is ${want} after ${took()}, but the smoke check failed.${goBack}` : `The move is ${want}. It took ${took()}.`)
   return failed ? 1 : 0
 }

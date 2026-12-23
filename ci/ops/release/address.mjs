@@ -32,6 +32,25 @@ export function addressesAt(root, commit) {
   }
 }
 
+export function knowsCommit(root, sha) {
+  if (!/^[0-9a-f]{40}$/.test(sha ?? '')) return false
+  try {
+    execFileSync('git', ['cat-file', '-e', `${sha}^{commit}`], { cwd: root, stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function liveAddresses(root, live) {
+  const { commit, problem } = live.site
+  if (knowsCommit(root, commit)) return { known: true, problem: null, ...addressesAt(root, commit) }
+  const newest = execFileSync('git', ['rev-parse', 'origin/main'], { cwd: root, encoding: 'utf8' }).trim()
+  return { known: false, problem: `the live site's commit is ${commit ? `${commit.slice(0, 12)}, which this checkout does not know` : `unknown: ${problem}`}`, ...addressesAt(root, newest) }
+}
+
+export const unknownLine = problem => `note    ${problem}. So this expects the addresses and the rules of the newest commit on main`
+
 function names(root, commit, word, path) {
   try {
     execFileSync('git', ['grep', '--quiet', '--fixed-strings', word, commit, '--', path], { cwd: root, stdio: 'ignore' })
@@ -60,8 +79,9 @@ export async function pageProblem(origin, app, { sendsTo = null, ...options } = 
 }
 
 export async function readTask({ root, site, live }) {
-  const { task, factory } = addressesAt(root, live.site.commit)
-  return { task, factory, move: task ? await readMove(site, task, { factory }) : { state: 'never', detail: '' } }
+  const at = liveAddresses(root, live)
+  const none = at.known ? { state: 'never', detail: '' } : { state: 'unknown', detail: at.problem }
+  return { ...at, move: at.task ? await readMove(site, at.task, { factory: at.factory }) : none }
 }
 
 export const VALUES = { on: 'on', split: 'split', off: 'back' }

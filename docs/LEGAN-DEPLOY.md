@@ -97,7 +97,7 @@ Before the split, `factory.legan.app` sends every page to the same page at `task
 
 In the split the browser sends the cookie `__Secure-legan_family` to every name under `legan.app`. Any new name receives it too, which matters most if one ever points to an outside service. The cookie opens nothing by itself.
 
-To go back: `node ci/ops.mjs move on`. From the split it runs no check first, so it also works when an address is broken. `node ci/ops.mjs move off` works from the split too.
+To go back: `node ci/ops.mjs move on`. From the split it runs no check first, so it also works when an address is broken. When the site's commit or the state of the move cannot be read, it asks Cloudflare whether a split has begun and goes back if one has. It says the move is on only after reading that from the answers. `node ci/ops.mjs move on --dry-run` shows the plan and changes nothing. `node ci/ops.mjs move off` works from the split too.
 
 ## Deploy the docs
 

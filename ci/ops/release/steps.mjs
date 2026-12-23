@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { smoke } from '../../smoke.mjs'
-import { addressesAt, hostOf, isSplit, isUsed, readMove, readSaves, refusedLine } from './address.mjs'
+import { hostOf, isSplit, isUsed, liveAddresses, readSaves, readTask, refusedLine, unknownLine } from './address.mjs'
 import { readLive, runProgram, sleep } from './platform.mjs'
 
 export function releaseSteps({ io, env, root, logs, waitMs, pollMs }) {
@@ -35,8 +35,8 @@ export function releaseSteps({ io, env, root, logs, waitMs, pollMs }) {
 }
 
 export async function backendSaves({ io, root, siteUrl }) {
-  const { task, factory } = addressesAt(root, (await readLive(siteUrl)).site.commit)
-  const { state } = task ? await readMove(siteUrl, task, { factory }) : { state: 'never' }
+  const { known, problem, task, factory, move: { state } } = await readTask({ root, site: siteUrl, live: await readLive(siteUrl) })
+  if (!known) io.out(unknownLine(problem))
   let ok = true
   for (const { address, variable, needed, until } of [
     { address: siteUrl, needed: true },
@@ -62,7 +62,8 @@ export const smokeCommand = ({ siteUrl, task, factory, backend }) => `node ci/sm
 
 export async function smokeLive({ io, root, siteUrl, backend, fallback, move = null, needTask = false, needFactory = false }) {
   const live = await readLive(siteUrl)
-  const { task, factory } = addressesAt(root, live.site.commit)
+  const { known, problem, task, factory } = liveAddresses(root, live)
+  if (!known) io.out(unknownLine(problem))
   const results = await smoke({ site: siteUrl, task, factory, move, needTask, needFactory, backend, version: live.backend.commit ?? fallback, siteVersion: live.site.commit ?? fallback })
   for (const r of results.filter(r => !r.ok)) io.out(`fail    smoke ${r.name}: ${r.detail}`)
   for (const r of results.filter(r => r.note)) io.out(`note    smoke ${r.name}: ${r.detail}`)

@@ -219,6 +219,7 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
     if (path === '/api/health') return health(res)
     if (path === '/runner/manifest.json') return state.runner ? send(res, 200, { version: state.runner }) : send(res, 404, {})
     if (path === '/api/edge-probe') {
+      if (Date.now() < state.downUntil) return send(res, 503, { error: { code: 'unavailable' } })
       const accepted = state.accepts ?? [origins.site, origins.task, origins.factory]
       return accepted.includes(req.headers.origin) ? send(res, 404, { error: { code: 'not_found' } }) : send(res, 403, { error: { code: 'origin_refused' } })
     }

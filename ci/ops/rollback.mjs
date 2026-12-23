@@ -4,11 +4,11 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { carry } from '../../site/scripts/carry.mjs'
 import { backendDeployments, isAncestor, pastOf, served, servedCommits } from './release/history.mjs'
-import { addressesAt, backendKnows, hostOf, isSettled, isSplit, isUsed, moveLine, pageProblem, readTask, siteCanSplit } from './release/address.mjs'
+import { addressesAt, backendKnows, hostOf, isSettled, isSplit, isUsed, knowsCommit, moveLine, pageProblem, readTask, siteCanSplit, unknownLine } from './release/address.mjs'
 import { DEFAULT_SITE, MINUTE, RAILWAY, RAILWAY_TARGET, ask, logFolder, readLive, runProgram, signedIn, siteConfig } from './release/platform.mjs'
 import { backupProblem, schemaSince } from './release/schema.mjs'
 import { serverKnowsFamily, serverKnowsRule, siteKnowsFamily, siteSaysRule, splitSeen } from './release/sign-in.mjs'
-import { ciState, gitIn, knowsCommit, repositoryRoot, resolveCommit } from './release/state.mjs'
+import { ciState, gitIn, repositoryRoot, resolveCommit } from './release/state.mjs'
 import { backendSaves, releaseSteps, smokeCommand, smokeLive } from './release/steps.mjs'
 
 export const summary = 'Put an earlier commit back live: the site, the backend or both, in the reverse of the deploy order, then run the smoke check. --dry-run prints the plan.'
@@ -134,14 +134,13 @@ export async function run(argv, io, { now = Date.now } = {}) {
   }
 
   const newest = git('rev-parse', 'origin/main').trim()
-  const siteKnown = knowsCommit(root, live.site.commit)
-  const { task, factory, move } = await readTask({ root, site: siteUrl, live: siteKnown ? live : { ...live, site: { ...live.site, commit: newest } } })
+  const { known: siteKnown, problem: siteProblem, task, factory, move } = await readTask({ root, site: siteUrl, live })
   let seen
   const everSplit = async () => (seen === undefined ? (seen = await splitSeen({ root, env, wrangler: config.wrangler })) : seen)
   const mayKnow = (knows, commit) => !knowsCommit(root, commit) || knows(root, commit)
   const { task: taskAfter, factory: factoryAfter } = plans.site?.target ? addressesAt(root, plans.site.target) : { task, factory }
   const split = isSplit(move.state) && (siteKnown || isSettled(move.state) || (await everSplit()) !== false)
-  if (!siteKnown) io.out(`note    which commit the site serves is unknown, so this expects the addresses and the rules of the newest one on main`)
+  if (!siteKnown) io.out(unknownLine(siteProblem))
   if (task) io.out(`note    ${moveLine(move)}`)
   const used = Boolean(task) && isUsed(move.state)
   const lose = values['lose-new-address'] === true
