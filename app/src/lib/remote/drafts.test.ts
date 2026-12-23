@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { keepDrafts } from './drafts.ts'
+import { draftedOn, keepDrafts } from './drafts.ts'
 import { forgetDrafts } from './leave.ts'
 import type { Data } from './records.ts'
 
@@ -101,28 +101,73 @@ test('two tabs typing in different boxes keep both drafts', () => {
   assert.deepEqual(saved(storage).composerDrafts, { 'comment:ENG-2': 'Second tab', 'comment:ENG-1': 'First tab, more' })
 })
 
-test('only the 50 most recently changed boxes are kept', () => {
+test('no draft is ever pushed out by the number of others, and the last one typed stays last', () => {
   const storage = memoryStorage()
   const store = memoryStore({ issueDrafts: {}, composerDrafts: {} })
-  keepDrafts({ store, storage, account: 'acct_1', timers: INSTANT })
-  for (let i = 0; i < 55; i++) store.update(s => ({ composerDrafts: { ...s.composerDrafts, [`comment:ENG-${i}`]: `Note ${i}` } }))
+  const stop = keepDrafts({ store, storage, account: 'acct_1', timers: INSTANT })
+  for (let i = 0; i < 1000; i++) store.update(s => ({ composerDrafts: { ...s.composerDrafts, [`comment:ENG-${i}`]: `Note ${i}` } }))
   store.update(s => ({ composerDrafts: { ...s.composerDrafts, 'comment:ENG-0': 'Note 0, edited' } }))
-  const kept = Object.keys(saved(storage).composerDrafts)
-  assert.equal(kept.length, 50)
-  assert.equal(kept.at(-1), 'comment:ENG-0')
-  assert.ok(!kept.includes('comment:ENG-1'))
+  stop()
+  const again = memoryStore({ issueDrafts: {}, composerDrafts: {} })
+  keepDrafts({ store: again, storage, account: 'acct_1', timers: INSTANT })
+  const kept = Object.entries(again.getState().composerDrafts!)
+  assert.deepEqual([kept.length, kept[0], kept.at(-1)], [1000, ['comment:ENG-1', 'Note 1'], ['comment:ENG-0', 'Note 0, edited']])
 })
 
-test('an unsent message is never the draft that is pushed out, however many others are typed', () => {
+function smallStorage(limit: number) {
   const storage = memoryStorage()
+  return { ...storage, setItem: (key: string, value: string) => {
+    if (String(value).length > limit) throw Object.assign(new Error('full'), { name: 'QuotaExceededError' })
+    storage.setItem(key, value)
+  } }
+}
+
+test('when the device is full, only drafts nobody can send any more make room, and nothing is said', () => {
+  const storage = smallStorage(200)
   const store = memoryStore({ issueDrafts: {}, composerDrafts: {} })
-  keepDrafts({ store, storage, account: 'acct_1', timers: INSTANT })
-  store.update(s => ({ composerDrafts: { ...s.composerDrafts, 'start:ses-1': 'The first message', 'session:ses-2:unsent': 'A reply' } }))
-  for (let i = 0; i < 60; i++) store.update(s => ({ composerDrafts: { ...s.composerDrafts, [`comment:ENG-${i}`]: `Note ${i}` } }))
-  const kept = Object.keys(saved(storage).composerDrafts)
-  assert.deepEqual(kept.slice(0, 2), ['start:ses-1', 'session:ses-2:unsent'])
-  assert.equal(kept.length, 52)
-  assert.deepEqual([kept[2], kept.at(-1)], ['comment:ENG-10', 'comment:ENG-59'])
+  let said = 0
+  keepDrafts({ store, storage, account: 'acct_1', timers: INSTANT, useless: key => key === 'comment:DELETED-1', onFull: () => { said++ } })
+  const type = (id: string, text: string) => store.update(s => ({ composerDrafts: { ...s.composerDrafts, [id]: text } }))
+  type('comment:DELETED-1', 'x'.repeat(60))
+  type('comment:ENG-1', 'y'.repeat(40))
+  assert.deepEqual(Object.keys(saved(storage).composerDrafts), ['comment:DELETED-1', 'comment:ENG-1'])
+  type('comment:ENG-2', 'z'.repeat(60))
+  assert.deepEqual([Object.keys(saved(storage).composerDrafts), said], [['comment:ENG-1', 'comment:ENG-2'], 0])
+})
+
+test('when that is not enough, everything stored stays, the new text stays in the tab, and it is said once until there is room again', () => {
+  const storage = smallStorage(150)
+  const store = memoryStore({ issueDrafts: {}, composerDrafts: {} })
+  let said = 0
+  let due: (() => void) | null = null
+  keepDrafts({ store, storage, account: 'acct_1', timers: { set: fn => { due = fn; return 1 }, clear: () => {} }, onFull: () => { said++ } })
+  const type = (id: string, text: string) => {
+    store.update(s => ({ composerDrafts: { ...s.composerDrafts, [id]: text } }))
+    due?.()
+  }
+  type('comment:ENG-1', 'y'.repeat(60))
+  for (const size of [70, 80, 90]) type('comment:ENG-2', 'z'.repeat(size))
+  assert.deepEqual([Object.keys(saved(storage).composerDrafts), said, (store.getState().composerDrafts!['comment:ENG-2'] as string).length], [['comment:ENG-1'], 1, 90])
+  type('comment:ENG-1', '')
+  assert.deepEqual([Object.keys(saved(storage).composerDrafts), said], [['comment:ENG-2'], 1])
+  type('comment:ENG-3', 'w'.repeat(90))
+  assert.equal(said, 2)
+})
+
+test('a draft names the record it is on only where there is one, so nothing else counts as useless', () => {
+  const on = {
+    'comment:ENG-1': ['issues', 'ENG-1'], 'factory:comment:requirement:r': ['requirements', 'r'], 'factory:comment:theme:t:block': ['feedbackThemes', 't'], 'factory:edit:workOrders:w': ['workOrders', 'w'],
+    'factory:edit:unknown:x': null, 'factory:comment:unknown:x': null, 'factory:reply:c': null, 'factory:new:requirement:p': null, 'factory:p': null, 'factory-chat:p': null, 'attempt:a:answer': null, work: null, 'session:s': null, 'session:s:unsent': null, 'start:s': null, 'reply:c': null,
+  }
+  assert.deepEqual(Object.fromEntries(Object.keys(on).map(key => [key, draftedOn(key)])), on)
+})
+
+test('a write that is refused because the account logged out is not a full device', () => {
+  const store = memoryStore({ issueDrafts: {}, composerDrafts: {} })
+  let said = 0
+  keepDrafts({ store, storage: { ...memoryStorage(), setItem: () => { throw new Error('This account logged out here.') } }, account: 'acct_1', timers: INSTANT, onFull: () => { said++ } })
+  store.update({ composerDrafts: { work: 'Typed' } })
+  assert.equal(said, 0)
 })
 
 test('text that another page deleted on purpose right after it was typed is not stored again', () => {

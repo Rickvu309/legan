@@ -1,5 +1,5 @@
 import { LEFT_PREFIX, ASIDE, MOST_ASIDE } from './documents.ts'
-import { LEFT_MARK, LIMIT, PREFIX, TAKEN_PREFIX, UNSENT, VALID, read, write } from './drafts.ts'
+import { LEFT_MARK, PREFIX, TAKEN_PREFIX, VALID, read, write } from './drafts.ts'
 import type { DraftStore, Slice } from './drafts.ts'
 import { ONE_WRITER } from './device.ts'
 import { FORMAT, KEPT_PREFIX, isKept } from './kept.ts'
@@ -14,7 +14,7 @@ export type Ask = (question: Question) => Promise<unknown>
 
 type Locks = { request<T>(name: string, work: () => Promise<T>): Promise<T> }
 
-export type Taken = { came: number; left: string[]; busy: string[]; crowded: boolean; settle: () => Promise<void> }
+export type Taken = { came: number; left: string[]; busy: string[]; settle: () => Promise<void> }
 
 type Waiting = { print: string; stored?: { slice: Slice; key: string; text: unknown; was: unknown } }
 
@@ -106,8 +106,7 @@ export function openKept(origin: string, { document = globalThis.document, windo
 export async function takeOver({ account, app = '', at = '', storage, ask, running = () => null, waits = new Map(), locks = globalThis.navigator?.locks, hash = sha, pause = ms => new Promise(resolve => setTimeout(resolve, ms)) }: TakeoverOptions): Promise<Taken> {
   const takenKey = TAKEN_PREFIX + account + (at && `@${at}`)
   const full = new Set<string>()
-  let crowded = false
-  const nothing = (came = 0): Taken => ({ came, left: [], busy: [], crowded: false, settle: async () => {} })
+  const nothing = (came = 0): Taken => ({ came, left: [], busy: [], settle: async () => {} })
   const mine = new Map<string, number>()
   const known: string[] = []
   const writing = <T>(work: () => T | Promise<T>): Promise<T> | T => (locks ? locks.request(ONE_WRITER, async () => {
@@ -127,10 +126,6 @@ export async function takeOver({ account, app = '', at = '', storage, ask, runni
     const store = running()
     const here = store?.getState()[slice]?.[key] ?? drafts[key]
     if (same(here, value) && has(slice, key, value)) return { text: value, was: undefined }
-    if (here === undefined && !UNSENT.test(key) && Object.keys({ ...drafts, ...store?.getState()[slice] }).filter(id => !UNSENT.test(id)).length >= LIMIT) {
-      crowded = true
-      return null
-    }
     if (store) {
       if (store.getState()[slice]?.[key] !== undefined) full.add(place)
       if (here !== undefined || slice === 'issueDrafts' || READ_ONCE.test(key)) return null
@@ -290,7 +285,7 @@ export async function takeOver({ account, app = '', at = '', storage, ask, runni
     for (const place of Object.keys(taken)) if (!listed.has(place)) delete taken[place]
     note()
     const held = Array.isArray(answer['held']) ? answer['held'].filter(place => typeof place === 'string') : []
-    return { came, left: [...listed].filter(place => !waits.has(place)).concat(held), busy: [...full], crowded, settle }
+    return { came, left: [...listed].filter(place => !waits.has(place)).concat(held), busy: [...full], settle }
   }
 
   const inTurn = <T>(turn: () => Promise<T>): Promise<T> => (locks ? locks.request('legan.takeover', turn) : turn())
@@ -311,18 +306,15 @@ export function handover(others: readonly Place[], app = ''): Handover {
   const left = new Map<string, string[]>()
   const busy = new Set<string>()
   const waits = new Map(others.map(({ at }) => [at, new Map<string, Waiting>()]))
-  let crowded = false
   return {
     left: () => [...left.values()].flat().map(id => ({ collection: 'other-address', id, stuck: true })),
     async bring(options) {
-      crowded = false
       const failed = () => console.warn('takeover.failed')
       const settling: Promise<void>[] = []
       for (const { at, ask } of others) {
         await takeOver({ ...options, app, at, ask, waits: waits.get(at)! }).then(taken => {
           left.set(at, taken.left)
           for (const place of taken.busy) busy.add(place)
-          crowded ||= taken.crowded
           settling.push(taken.settle().catch(failed))
         }, failed)
       }
@@ -337,8 +329,7 @@ export function handover(others: readonly Place[], app = ''): Handover {
       }
     },
     freed(state) {
-      let any = crowded && Object.keys(state.composerDrafts ?? {}).filter(id => !UNSENT.test(id)).length < LIMIT
-      if (any) crowded = false
+      let any = false
       for (const place of busy) {
         const [, slice = '', key = ''] = partsOf(place) ?? []
         if (state[slice as Slice]?.[key] !== undefined) continue

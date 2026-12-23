@@ -76,7 +76,7 @@ test('a session that only ran out keeps the text and drops the workspace copy', 
     page.leaveField()
   }
   await browser.clock.run(3000)
-  assert.deepEqual([a.path, b.path], ['/login', '/login'])
+  assert.deepEqual([a.path, b.path], ['/login?next=%2Flinh-law', '/login?next=%2Flinh-law'])
   assert.match(String(browser.storage.get('legan.drafts.acct_1')), /typed/)
   assert.ok(!browser.left().includes('workspace copy'))
   assert.equal([...browser.storage].filter(([key, value]) => key.startsWith('legan.drafts.changes.') && value.includes('title in')).length, 2)
