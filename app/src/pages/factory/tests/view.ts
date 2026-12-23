@@ -71,9 +71,8 @@ function controlOf(view: View, set: Change, first: First) {
     const wanted = view.filters[field]
     return !wanted?.length || values.some(value => wanted.includes(value ?? 'none'))
   }
-  const filtered = !!view.search.trim() || Object.values(view.filters).some(ids => ids.length)
   return {
-    view, set, filter, passes, filtered, active: Object.values(view.filters).filter(ids => ids.length).length,
+    view, set, filter, passes, active: Object.values(view.filters).filter(ids => ids.length).length,
     clear: () => set({ search: '', filters: {} }),
     reset: () => set({ group: first.group, sort: first.sort, layout: {} }),
   }

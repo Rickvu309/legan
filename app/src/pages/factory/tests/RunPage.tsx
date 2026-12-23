@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import type { TestCase, TestResult, TestRun, TestStatus, WorkOrder } from '../../../../../shared/index.ts'
-import { ActionMenu, Button, Callout, CellText, EmptyState, Icon, RecordTable, Sheet, confirmDialog, toast, useHotkey, type RecordTableColumn } from '../../../design-system/index.ts'
+import { ActionMenu, Button, Callout, CellText, EmptyState, NothingFound, Icon, RecordTable, Sheet, confirmDialog, toast, useHotkey, listCount, type RecordTableColumn } from '../../../design-system/index.ts'
 import { useDisplayPeople, useTime } from '../../../lib/presentation.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
 import { getState, useStore } from '../../../lib/store.ts'
@@ -11,7 +11,8 @@ import { recordMenu, useCopyKeys } from '../kit/recordMenu.ts'
 import { Title, archiveRecord } from '../kit/RecordPage.tsx'
 import { SaveNote, SaveProblem } from '../kit/SaveNote.tsx'
 import { editRecord, useEdits } from '../kit/useEdits.ts'
-import { ListTools, Pager } from './ListTools.tsx'
+import { Pager } from './Pager.tsx'
+import { CASES, TestTools } from './TestTools.tsx'
 import { AgainTag, CountsBar, RESULT, ResultTag, RunTag, countsText, doneText } from './marks.tsx'
 import { STATUSES, casesIn, countsOf, csvOf, nextToTest, readyAgain, resultIn, runState, totalOf, whenOf } from './model.ts'
 import { openAddCases, openNewTestRun } from './NewTestRun.tsx'
@@ -153,7 +154,7 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
       {total === 0 ? (
         <EmptyState variant="compact" title="No test cases in this run" text="Add the test cases you want to check in this session."><Button kind="primary" onClick={() => openAddCases(run, ids)}>Add test cases</Button></EmptyState>
       ) : <>
-        <ListTools label="Search this run" control={control}
+        <TestTools noun={CASES} control={control}
           display={[
             { id: 'group', label: 'Group by', icon: 'rows', value: view.group, onChange: group => set({ group }), options: [{ id: 'none', label: 'None' }, { id: 'state', label: 'Result' }] },
             { id: 'sort', label: 'Sort by', icon: 'sortArrows', value: view.sort.key, direction: view.sort.dir, onDirectionChange: dir => set({ sort: { ...view.sort, dir } }), onChange: key => set({ sort: { ...view.sort, key } }),
@@ -165,8 +166,8 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
           ]} />
         <RecordTable<Row> fill label="Results" columns={columns} rows={sorted} groups={groups} sort={view.sort} onSort={sort => set({ sort })} layout={view.layout} onLayoutChange={layout => set({ layout })}
           openId={current?.id ?? null} onRowClick={row => go(row, !!current)}
-          empty={<EmptyState variant="inline" title="No result matches"><Button size="sm" onClick={control.clear}>Clear search and filters</Button></EmptyState>}
-          footer={control.filtered ? `${shown.length} of ${rows.length} test cases` : rows.length === 1 ? '1 test case' : `${rows.length} test cases`} />
+          empty={<NothingFound noun={CASES} onClear={control.clear} />}
+          footer={listCount(shown.length, rows.length, CASES)} />
       </>}
     </Sheet>
   )

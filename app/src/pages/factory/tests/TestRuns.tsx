@@ -1,12 +1,12 @@
 import { useMemo } from 'react'
 import type { Project, TestRun } from '../../../../../shared/index.ts'
-import { Button, CellText, EmptyState, RecordTable, type RecordTableColumn } from '../../../design-system/index.ts'
+import { Button, CellText, EmptyState, NothingFound, RecordTable, listCount, type RecordTableColumn } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { dayText, recordPath } from '../kit/kinds.ts'
 import { recordMenu } from '../kit/recordMenu.ts'
 import { archiveRecord } from '../kit/RecordPage.tsx'
 import { useRecords } from '../kit/useEdits.ts'
-import { ListTools } from './ListTools.tsx'
+import { RUNS, TestTools } from './TestTools.tsx'
 import { CountsBar, RunTag, doneText } from './marks.tsx'
 import { casesIn, countsOf, doneOf, readyAgain, resultIn, runState, totalOf, type Counts, type RunState } from './model.ts'
 import { openNewTestRun } from './NewTestRun.tsx'
@@ -58,15 +58,15 @@ export function TestRuns({ project }: { project: Project }) {
   }
   return (
     <>
-      <ListTools label="Search test runs" control={control}
+      <TestTools noun={RUNS} control={control}
         display={[{ id: 'sort', label: 'Sort by', icon: 'sortArrows', value: view.sort.key, direction: view.sort.dir, onDirectionChange: dir => set({ sort: { ...view.sort, dir } }), onChange: key => set({ sort: { ...view.sort, key } }),
           options: [{ id: 'created', label: 'Started' }, { id: 'name', label: 'Name' }, { id: 'state', label: 'Status' }, { id: 'results', label: 'Progress' }, { id: 'ended', label: 'Ended' }] }]}
         filters={[filter('state', 'Status', STATES.map(one => ({ ...one, count: rows.filter(row => row.state === one.id).length })), 'facTests')]} />
       <RecordTable<Row> fill label="Test runs" columns={COLUMNS} rows={shown} sort={view.sort} onSort={sort => set({ sort })} layout={view.layout} onLayoutChange={layout => set({ layout })}
         onRowClick={row => navigate(recordPath('testRun', row.key))}
         rowActions={row => recordMenu({ kind: 'testRun', record: row, archive: () => archiveRecord('testRun', row) })}
-        empty={<EmptyState variant="inline" title="No test run matches"><Button size="sm" onClick={control.clear}>Clear search and filters</Button></EmptyState>}
-        footer={control.filtered ? `${shown.length} of ${rows.length} test runs` : rows.length === 1 ? '1 test run' : `${rows.length} test runs`} />
+        empty={<NothingFound noun={RUNS} onClear={control.clear} />}
+        footer={listCount(shown.length, rows.length, RUNS)} />
     </>
   )
 }

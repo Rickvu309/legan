@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { Project, TestCase, TestResult, TestStatus } from '../../../../../shared/index.ts'
-import { ActionMenu, Button, CellText, EmptyState, IconButton, RecordTable, SelectionBar, Sheet, toast, useHotkey, type RecordTableColumn } from '../../../design-system/index.ts'
+import { ActionMenu, Button, CellText, EmptyState, NothingFound, IconButton, RecordTable, SelectionBar, Sheet, toast, useHotkey, listCount, type RecordTableColumn } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { dayText, listPath, recordPath } from '../kit/kinds.ts'
@@ -8,7 +8,8 @@ import { copyRecordLink, recordMenu } from '../kit/recordMenu.ts'
 import { archiveRecord } from '../kit/RecordPage.tsx'
 import { editRecord, useRecords } from '../kit/useEdits.ts'
 import { CaseRecord } from './CaseRecord.tsx'
-import { ListTools, Pager } from './ListTools.tsx'
+import { Pager } from './Pager.tsx'
+import { CASES, TestTools } from './TestTools.tsx'
 import { AgainTag, RESULT, ResultTag } from './marks.tsx'
 import { lastOf, readyAgain, whenOf } from './model.ts'
 import { openNewTestCase } from './NewTestCase.tsx'
@@ -98,7 +99,7 @@ export function TestCases({ project, open }: { project: Project; open: string | 
     </EmptyState>
   ) : (
     <>
-      <ListTools label="Search test cases" control={control}
+      <TestTools noun={CASES} control={control}
         display={[
           { id: 'group', label: 'Group by', icon: 'rows', value: view.group, onChange: group => set({ group }), options: [{ id: 'none', label: 'None' }, { id: 'requirement', label: 'Requirement' }, { id: 'last', label: 'Last result' }] },
           { id: 'sort', label: 'Sort by', icon: 'sortArrows', value: view.sort.key, direction: view.sort.dir, onDirectionChange: dir => set({ sort: { ...view.sort, dir } }), onChange: key => set({ sort: { ...view.sort, key } }),
@@ -112,8 +113,8 @@ export function TestCases({ project, open }: { project: Project; open: string | 
       <RecordTable<Row> fill label="Test cases" columns={columns} rows={shown} groups={filled ?? null} sort={view.sort} onSort={sort => set({ sort })} layout={view.layout} onLayoutChange={layout => set({ layout })}
         openId={opened?.id ?? null} selectedIds={picked} onSelect={ids => setPicked(ids.map(String))} onRowClick={row => navigate(recordPath('testCase', row.key), { replace: !!open })}
         rowActions={row => menuOf(row)}
-        empty={<EmptyState variant="inline" title="No test case matches"><Button size="sm" onClick={control.clear}>Clear search and filters</Button></EmptyState>}
-        footer={control.filtered ? `${shown.length} of ${rows.length} test cases` : rows.length === 1 ? '1 test case' : `${rows.length} test cases`} />
+        empty={<NothingFound noun={CASES} onClear={control.clear} />}
+        footer={listCount(shown.length, rows.length, CASES)} />
       <SelectionBar count={chosen.length} onClear={() => setPicked([])} actions={[
         { id: 'run', label: 'Start a test run', icon: 'tstRuns', onClick: () => { openNewTestRun({ project: project.id, cases: chosen.map(row => row.id) }); setPicked([]) } },
         { id: 'archive', label: 'Archive', icon: 'folder', onClick: archive },
