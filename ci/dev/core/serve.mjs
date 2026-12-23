@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { registerStack, stopWhenIdle } from '../../../app/scripts/heavy-slot.mjs'
+import { registerStack, stoppedBy, stopWhenIdle } from '../../../app/scripts/heavy-slot.mjs'
 import { join } from 'node:path'
 import { SECRETS } from '../../acceptance/local.mjs'
 import { startLegan } from '../../verify/core/legan.mjs'
@@ -49,7 +49,8 @@ async function main() {
   const stopAll = async signal => {
     if (stopping) return
     stopping = true
-    say(`stopping on ${signal}`)
+    const by = signal === 'SIGTERM' && stoppedBy()
+    say(`stopping on ${signal}${by ? `: ${by}` : ''}`)
     for (const stop of stops.reverse()) await Promise.resolve().then(stop).catch(error => say(`stop failed: ${error.message}`))
     say('stopped')
     process.exit(0)
