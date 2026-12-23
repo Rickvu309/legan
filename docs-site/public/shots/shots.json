@@ -21,7 +21,7 @@
   },
   "pages--factory-requirement": {
     "source": "src/pages/factory/requirements/Requirements.stories.tsx",
-    "hash": "8d6ecd54b8de76e5"
+    "hash": "795748c53f4f3121"
   },
   "pages--issue": {
     "source": "src/pages/issues-list/Issues.stories.tsx",
@@ -113,7 +113,7 @@
   },
   "pages-attempts--running": {
     "source": "src/pages/factory/attempts/Attempts.stories.tsx",
-    "hash": "95e8f1423ba3c2a3"
+    "hash": "d4a2ab965ec9630b"
   },
   "pages-deck-being-made--planned-held": {
     "source": "src/pages/assist/work/BuildingDeck.stories.tsx",
@@ -141,15 +141,31 @@
   },
   "pages-factory--blueprint-approved": {
     "source": "src/pages/factory/blueprints/Blueprints.stories.tsx",
-    "hash": "fd4abd42c6306907"
+    "hash": "75ea965833cb8a74"
   },
   "pages-factory-delivery--delivered": {
     "source": "src/pages/factory/delivery/Delivery.stories.tsx",
-    "hash": "8da1ccc2f600f529"
+    "hash": "66ec370fbc208a67"
+  },
+  "pages-factory-feedback--inbox": {
+    "source": "src/pages/factory/feedback/Feedback.stories.tsx",
+    "hash": "b439653f5849cf31"
+  },
+  "pages-factory-home--needs-you": {
+    "source": "src/pages/factory/home/Home.stories.tsx",
+    "hash": "a7471e97939b4187"
   },
   "pages-factory-review--ordinary": {
     "source": "src/pages/factory/review/Review.stories.tsx",
-    "hash": "22077fc578728b2b"
+    "hash": "329e292ed1b10af6"
+  },
+  "pages-factory-suggestions--review": {
+    "source": "src/pages/factory/docs/changes/Changes.stories.tsx",
+    "hash": "8a029f031e14119a"
+  },
+  "pages-factory-tests--run": {
+    "source": "src/pages/factory/tests/Tests.stories.tsx",
+    "hash": "198e648b99dd25e2"
   },
   "pages-remote-email--held-mail": {
     "source": "src/pages/settings/RemoteEmail.stories.tsx",
@@ -162,5 +178,9 @@
   "pages-slide-editing--title-open": {
     "source": "src/pages/workspace/documents/SlideEditor.stories.tsx",
     "hash": "a1a38674edd1b297"
+  },
+  "pages-work-order-views--table": {
+    "source": "src/pages/factory/work-orders/OrderViews.stories.tsx",
+    "hash": "ad065fb99ccfaece"
   }
 }
