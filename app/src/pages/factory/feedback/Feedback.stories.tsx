@@ -291,7 +291,7 @@ export const Search: Story = {
     const canvas = within(canvasElement)
     const field = await canvas.findByRole('searchbox', { name: 'Search feedback' })
     await userEvent.type(field, 'nhac truoc han')
-    await expect(await canvas.findByText('1 of 10')).toBeVisible()
+    await expect(await canvas.findByText('1 of 10 pieces of feedback')).toBeVisible()
     await userEvent.type(field, ' zz')
     await userEvent.click(await canvas.findByRole('button', { name: 'Clear search and filters' }))
     await expect(await canvas.findByText('10 pieces of feedback')).toBeVisible()
