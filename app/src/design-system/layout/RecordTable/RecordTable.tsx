@@ -142,7 +142,7 @@ export function RecordTable<T extends object>({
     if (active != null) step(event, active)
     else if (stop != null) { event.preventDefault(); focusRow(stop) }
   }
-  useHotkey(['j', 'k'], enter, { within: root, enabled: interactive && list.length > 0 })
+  useHotkey(['j', 'k'], enter, { within: root, enabled: interactive && list.length > 0 && openId == null })
   const fromPage = useLatest((event: globalThis.KeyboardEvent) => {
     if (event.defaultPrevented || event.target !== document.body || !interactive || hasOpenLayer() || !['ArrowDown', 'ArrowUp'].includes(event.key)) return
     enter(event)
