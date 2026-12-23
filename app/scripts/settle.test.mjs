@@ -96,6 +96,31 @@ test('a change inside a text node names its element', async () => {
   } finally { clearInterval(timer) }
 })
 
+test('a browser that stops drawing is named as that, not as a page that changes or animates', async () => {
+  let frames = 3
+  globalThis.requestAnimationFrame = callback => { if (frames-- > 0) setTimeout(callback, 5) }
+  mutate(element('row'))
+  animate({ ms: Infinity, endTime: 150, name: 'fade' })
+  const problem = await settleVisuals(200)
+  assert.match(problem, /drew no frame for 0\.[12] s/)
+  assert.match(problem, /points at the runner/)
+  assert.doesNotMatch(problem, /Still/)
+})
+
+test('a page frozen past the ceiling is a browser that drew nothing, for as long as it was frozen', async () => {
+  setTimeout(() => { const until = Date.now() + 400; while (Date.now() < until); }, 10)
+  assert.match(await settleVisuals(200), /drew no frame for 0\.4 s/)
+})
+
+test('a slow frame now and then does not hide a page that keeps changing', async () => {
+  const ticker = element('ticker')
+  globalThis.requestAnimationFrame = callback => setTimeout(callback, 40)
+  const timer = setInterval(() => mutate(ticker), 8)
+  try {
+    assert.match(await settleVisuals(200), /^Still changing after 200ms in div\.ticker/)
+  } finally { clearInterval(timer) }
+})
+
 function events() {
   const listeners = { animationstart: new Set(), transitionstart: new Set() }
   document.addEventListener = (type, fn) => listeners[type].add(fn)

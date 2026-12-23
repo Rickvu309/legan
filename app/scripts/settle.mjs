@@ -3,6 +3,18 @@ export async function settleVisuals(ceiling = 5000) {
   let changed = null
   const observer = new MutationObserver(records => { changed = records[records.length - 1].target })
   observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true })
+  let lastFrame = start
+  let longest = 0
+  let over = false
+  const drew = () => {
+    longest = Math.max(longest, Date.now() - lastFrame)
+    lastFrame = Date.now()
+  }
+  const onFrame = () => {
+    drew()
+    if (!over) requestAnimationFrame(onFrame)
+  }
+  requestAnimationFrame(onFrame)
   const describe = node => {
     if (!node) return 'the document'
     if (node.nodeType !== 1) return describe(node.parentElement)
@@ -20,6 +32,10 @@ export async function settleVisuals(ceiling = 5000) {
     let culprit = null
     while (true) {
       if (!left()) {
+        drew()
+        if (longest >= ceiling / 2) {
+          return 'The browser drew no frame for ' + (longest / 1000).toFixed(1) + ' s, so the page could not settle. This points at the runner, out of memory or too busy, rather than at the story. If only this story does it, look for a script in it that blocks the page'
+        }
         const running = moving()
         if (running.length) {
           return 'Still animating after ' + ceiling + 'ms: ' + running.map(animation =>
@@ -41,6 +57,7 @@ export async function settleVisuals(ceiling = 5000) {
     }
     return ''
   } finally {
+    over = true
     observer.disconnect()
   }
 }
