@@ -10,6 +10,7 @@ import { browserError, waitForFrames, waitForPreview } from './story-probe.mjs'
 import { narrow as narrowTo, readSelection, report } from './story-selection.mjs'
 import { settleVisuals, steadyRead, takeChanges, watchChanges } from './settle.mjs'
 import { noteShaky, onceMoreEach } from './retry-once.mjs'
+import { checkInTabs } from './story-tabs.mjs'
 import { SCALED_ALLOWED, SCALED_BELOW, measureScaledText, scaledTextFault, unusedAllowed } from './scaled-text.mjs'
 
 const { values: { only, theme, a11y, 'with-a11y': withA11y, capture, narrow, browse, shard: shardArg, list, concurrency: concurrencyArg }, positionals } = parseArgs({
@@ -622,10 +623,7 @@ const browser = await launchCdp()
 try {
   const tabs = []
   for (let i = 0; i < Math.max(1, Math.min(concurrency, pooled.length)); i++) tabs.push(await browser.openTab())
-  let next = 0
-  await Promise.all(tabs.map(async tab => {
-    while (next < pooled.length) await runEntry(tab, pooled[next++])
-  }))
+  await checkInTabs({ lane: a11y ? 'a11y' : 'stories', tabs, entries: pooled, check: runEntry, send: (tab, method) => tab.send(method) })
   for (const entry of ordered.filter(e => SEQUENTIAL.has(e.id))) await runEntry(tabs[0], entry)
 } finally {
   await browser.close()
