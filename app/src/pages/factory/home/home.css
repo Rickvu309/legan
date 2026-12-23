@@ -1,6 +1,6 @@
 .fac-home { container: fac-home / inline-size; box-sizing: border-box; width: 100%; max-width: calc(720px + 2 * var(--space-6)); margin-inline: auto; padding: clamp(var(--space-6), 7vh, 72px) var(--space-6) var(--space-12); }
 .fac-home-head { text-align: center; }
-.fac-home-head h1 { font: var(--type-title); font-variation-settings: var(--optical-title); letter-spacing: var(--tracking-prose); color: var(--heading); overflow-wrap: anywhere; text-wrap: balance; }
+.fac-home-head h1 { font: var(--type-title); font-variation-settings: var(--optical-title); letter-spacing: var(--tracking-title); color: var(--heading); overflow-wrap: anywhere; text-wrap: balance; }
 .fac-home-head h1 > span { display: inline-block; max-width: 100%; }
 .fac-home-head p { margin-top: var(--space-2); font-size: var(--text-md); color: var(--muted); text-wrap: pretty; }
 

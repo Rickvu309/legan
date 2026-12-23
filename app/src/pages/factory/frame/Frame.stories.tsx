@@ -1,9 +1,13 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { getRoute } from '../../../lib/router.ts'
-import { getState, update } from '../../../lib/store.ts'
+import { useRef } from 'react'
+import { DesignSystemProvider, Frame, OverlayHost } from '../../../design-system/index.ts'
+import { getRoute, hrefTo } from '../../../lib/router.ts'
+import { getState, reset, update, useStore } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { smallProject } from '../home/storyRecords.ts'
+import { FactorySidebar } from './FactorySidebar.tsx'
+import { MODULES } from './modules.ts'
 
 const meta = { title: 'Pages/Factory frame', id: 'pages-factory-frame', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
@@ -39,6 +43,126 @@ export const RecordKeepsTheSidebar: Story = {
     await expect(getRoute().path, 'the page stays open').toBe('/requirement/REQ-1')
     await userEvent.click(side.getByRole('link', { name: /^Requirements/ }))
     await expect(await side.findByRole('button', { name: 'Requirements, back to the main menu' })).toBeVisible()
+  },
+}
+
+export const FirstRow: Story = {
+  ...page('/factory/invoices/work-orders', { setup: smallProject }),
+  name: 'Going into a module puts focus on its first row, also when its record is already open',
+  play: async ({ canvasElement }) => {
+    const side = await sidebar(canvasElement)
+    await userEvent.keyboard('gr')
+    const first = async () => (await side.findAllByRole('treeitem')).find(one => !one.classList.contains('tree-section'))!
+    await waitFor(async () => expect(await first()).toHaveFocus())
+    const opened = getRoute().path
+    await userEvent.click(side.getByRole('button', { name: 'Requirements, back to the main menu' }))
+    await waitFor(() => expect(side.getByRole('link', { name: /^Requirements/ })).toHaveFocus())
+    await userEvent.keyboard('gr')
+    await waitFor(async () => expect(await first()).toHaveFocus())
+    await expect(getRoute().path).toBe(opened)
+    await userEvent.keyboard('gs')
+    await waitFor(() => expect(getRoute().path, 'a shortcut wins over the row that starts with S').toBe('/factory/invoices/settings'))
+  },
+}
+
+export const SwitchModule: Story = {
+  ...page('/requirement/REQ-1', { setup: smallProject }),
+  name: 'The module’s name opens every other module, Settings and the task app',
+  play: async ({ canvasElement }) => {
+    const side = await sidebar(canvasElement)
+    await expect(side.queryByRole('link', { name: 'Task app' }), 'only pinned in the main list').toBeNull()
+    await userEvent.click(side.getByRole('button', { name: 'Requirements, switch module' }))
+    const menu = within(await screen.findByRole('menu', { name: 'Switch module' }))
+    await expect(menu.getAllByRole('menuitem')).toHaveLength(9)
+    await userEvent.click(menu.getByRole('menuitem', { name: /^Work orders/ }))
+    await waitFor(() => expect(getRoute().path).toBe('/factory/invoices/work-orders'))
+  },
+}
+
+const LONG = 'Nhắc khách hàng thanh toán hóa đơn trước ngày đến hạn cho toàn bộ chi nhánh miền Trung và Tây Nguyên'
+
+export const LongProjectName: Story = {
+  ...page('/factory/invoices', { setup: () => {
+    smallProject()
+    update(s => ({ projects: s.projects.map(one => one.id === 'invoices' ? { ...one, name: LONG } : one) }))
+  } }),
+  name: 'A long project name is cut before the bell and shown whole in the list',
+  play: async ({ canvasElement }) => {
+    const side = await sidebar(canvasElement)
+    const name = side.getByRole('button', { name: `Project: ${LONG}` })
+    await expect(name.getBoundingClientRect().right).toBeLessThanOrEqual(side.getByRole('button', { name: /^Notifications/ }).getBoundingClientRect().left)
+    await userEvent.click(name)
+    await waitFor(() => expect(screen.getByRole('menuitemradio', { name: LONG })).toBeVisible())
+  },
+}
+
+export const FindAProject: Story = {
+  ...page('/factory/invoices/tests', { setup: smallProject }),
+  name: 'A project is found by typing, and Enter opens it in the same module',
+  play: async ({ canvasElement }) => {
+    const side = await sidebar(canvasElement)
+    await userEvent.click(side.getByRole('button', { name: /^Project: / }))
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Find a project…' })).toHaveFocus())
+    await userEvent.keyboard('house{Enter}')
+    await waitFor(() => expect(getRoute().path).toMatch(/^\/factory\/(?!invoices).+\/tests$/))
+  },
+}
+
+const EXTRA = ['Payment policies', 'Email templates', 'Portal design', 'Client interviews', 'Release checks', 'Integrations']
+
+export const FourteenModules: Story = {
+  render: () => <Fourteen />,
+  beforeEach: () => {
+    reset()
+    smallProject()
+    document.documentElement.dataset['look'] = 'factory'
+    return () => { delete document.documentElement.dataset['look'] }
+  },
+  name: 'With fourteen modules only the list scrolls, and Settings and the person stay in view',
+  play: async ({ canvasElement }) => {
+    const side = await sidebar(canvasElement)
+    const list = canvasElement.querySelector('.fac-scroll')!
+    await expect(list.scrollHeight).toBeGreaterThan(list.clientHeight)
+    for (const name of ['Settings', 'Task app']) await expect(side.getByRole('link', { name }).getBoundingClientRect().bottom).toBeLessThanOrEqual(520)
+    await expect(side.getByRole('button', { name: /^Account: / }).getBoundingClientRect().bottom).toBeLessThanOrEqual(520)
+    await expect(side.getByRole('link', { name: 'Integrations' })).toBeInTheDocument()
+  },
+}
+
+function Fourteen() {
+  const project = useStore(s => s.projects.find(one => one.id === 'invoices'))!
+  const work = MODULES.find(one => one.id === 'feedback')!
+  const modules = [...MODULES, ...EXTRA.map(label => ({ ...work, id: label as typeof work.id, label }))]
+  const entering = useRef(null)
+  return (
+    <DesignSystemProvider people={[]} agent={getState().agent} routeHref={hrefTo}>
+      <OverlayHost>
+        <div style={{ height: 520 }}>
+          <Frame><FactorySidebar project={project} module="work-orders" current={null} waiting={{}} main={false} entering={entering} onMain={() => {}} onOpen={() => {}} onLink={() => {}} modules={modules} /></Frame>
+        </div>
+      </OverlayHost>
+    </DesignSystemProvider>
+  )
+}
+
+export const KeepsItsPlace: Story = {
+  ...page('/requirement/REQ-1', { setup: () => {
+    smallProject()
+    update(s => ({ requirements: s.requirements!.map(one => one.key === 'REQ-1' ? { ...one, body: Array.from({ length: 60 }, (_, n) => ({ id: `long${n}`, type: 'p' as const, text: `Line ${n + 1} of a long requirement.` })) } : one) }))
+  } }),
+  name: 'A document is where you left it after a look at another module and Back',
+  play: async ({ canvasElement }) => {
+    await sidebar(canvasElement)
+    const text = () => canvasElement.querySelector('.doc-scroll')!
+    await waitFor(() => expect(text().scrollHeight).toBeGreaterThan(text().clientHeight + 400))
+    text().scrollTop = 400
+    await waitFor(() => expect(text().scrollTop).toBe(400))
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+    await userEvent.keyboard('gw')
+    await waitFor(() => expect(getRoute().path).toBe('/factory/invoices/work-orders'))
+    history.back()
+    await waitFor(() => expect(getRoute().path).toBe('/requirement/REQ-1'))
+    await waitFor(() => expect(text().scrollTop).toBe(400))
   },
 }
 
@@ -97,7 +221,9 @@ export const NotificationsAndAccount: Story = {
     await expect(side.getByRole('button', { name: /^Account: / })).toBeVisible()
     await expect(side.getByRole('button', { name: 'Help' })).toBeVisible()
     await userEvent.click(side.getByRole('button', { name: 'Notifications, 1 unread' }))
-    await userEvent.click(await screen.findByRole('link', { name: /Attempt 1 is ready for review/ }))
+    const news = await screen.findByRole('link', { name: /Attempt 1 is ready for review/ })
+    await waitFor(() => expect(news, 'ready for the keyboard').toHaveFocus())
+    await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(getRoute().path).toBe('/work-order/WO-1'))
     await expect(getState().inbox.find(one => one.id === 'build')?.read).toBe(true)
   },

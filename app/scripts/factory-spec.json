@@ -5,22 +5,25 @@
     "frame": {"sidebar": {"width": 300, "headerHeight": 45.6, "navItem": {"height": 30.4, "pitch": 32}}},
     "agent": {"width": 320, "headerHeight": 45.6},
     "header": {"panelHeaderHeight": 45.6},
-    "board": {"card": {"idFont": {"size": 11, "letterSpacing": -0.22}}},
+    "board": {"card": {"idFont": {"size": 11, "letterSpacing": 0}}},
     "detail": {"issue": {"titleTop": 105.6, "propertyRow": {"height": 30.4}}},
     "typography": {
       "documentTitle": {"size": 24.7, "lineHeight": 32.11, "weight": 500},
-      "editorHeading": {"size": 19, "lineHeight": 24.7, "weight": 500},
-      "pageTitle": {"weight": 400, "letterSpacing": -0.078},
+      "editorHeading": {"size": 19, "lineHeight": 24.7, "weight": 500, "letterSpacing": 0},
+      "pageTitle": {"weight": 400, "letterSpacing": 0},
       "sectionHeading": {"weight": 500},
       "body": {"size": 14, "lineHeight": 22.4, "weight": 400, "letterSpacing": 0},
       "caption": {"size": 11, "lineHeight": 14.74, "weight": 400},
-      "id": {"weight": 400},
+      "id": {"weight": 400, "letterSpacing": 0},
       "count": {"weight": 400},
-      "navigation": {"size": 13, "weight": 400, "letterSpacing": -0.078}
+      "ui": {"weight": 400},
+      "projectName": {"size": 13, "weight": 500, "letterSpacing": 0},
+      "navigation": {"size": 13, "weight": 400, "letterSpacing": 0}
     }
   },
   "thresholds": {"railWidth": null, "panelRadius": {"min": 0, "max": 0}},
   "roles": [
+    {"selector": ".side .fac-switch > .txt-trunc", "check": "type", "role": "typography.projectName", "scope": "page", "part": "Project name", "use": "SidebarItem with the fac-switch class", "witness": "pages-factory-frame--home"},
     {"selector": ".side .nav-item", "check": "height", "role": "frame.sidebar.navItem.height", "scope": "page", "part": "Sidebar row", "use": "SidebarItem", "witness": "pages-factory-frame--home"},
     {"selector": ".side .nav-item > .txt-trunc", "check": "type", "role": "typography.navigation", "scope": "page", "part": "Sidebar row label", "use": "SidebarItem", "witness": "pages-factory-frame--home"},
     {"selector": ".side .tree-row:not(.tree-section)", "check": "height", "role": "frame.sidebar.navItem.height", "scope": "page", "part": "Sidebar tree row", "use": "Tree", "witness": "pages-factory-frame--record-keeps-the-sidebar"},

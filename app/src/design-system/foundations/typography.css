@@ -1,10 +1,13 @@
 .type-title {
   font: var(--type-title);
   font-variation-settings: var(--optical-title);
+  letter-spacing: var(--tracking-title);
 }
-.type-reading { font: var(--type-reading); }
-.type-title, .type-reading {
+.type-reading {
+  font: var(--type-reading);
   letter-spacing: var(--tracking-prose);
+}
+.type-title, .type-reading {
   font-feature-settings: var(--features-prose);
   text-rendering: optimizeLegibility;
 }

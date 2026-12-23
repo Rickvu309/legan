@@ -14,6 +14,7 @@
   --doc-h1: var(--weight-semibold) 25px/34px var(--font-sans);
   --doc-h3: var(--weight-semibold) 18px/26px var(--font-sans);
   --doc-table: var(--weight-normal) var(--text-lg)/var(--leading-relaxed) var(--font-sans);
+  --tracking-title: -.011em;
   --tracking-prose: -.011em;
   --doc-measure: 576px;
   --doc-wide: min(800px, 100cqi - 104px);

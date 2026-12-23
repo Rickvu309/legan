@@ -101,7 +101,7 @@
 .as-md :is(th, td) { padding: var(--space-1-5) var(--space-3); border: 1px solid var(--hairline); text-align: left; vertical-align: top; }
 .as-md th { font-weight: var(--weight-medium); color: var(--heading); background: var(--row-highlight); }
 .as-ses-col .ses-thread { padding: 12px 0 20px; }
-.as-ses-col :is(.ses-response, .ses-thought) .as-md { font-size: var(--text-lg); line-height: 24px; font-weight: var(--weight-normal); letter-spacing: -.1px; }
+.as-ses-col :is(.ses-response, .ses-thought) .as-md { font-size: var(--text-lg); line-height: 24px; font-weight: var(--weight-normal); letter-spacing: var(--tracking-prose); }
 .as-ses-col .ses-seg .as-shimmer { font-size: var(--text-lg); line-height: 24px; }
 .as-ses-col > .ses-files { padding-bottom: var(--space-6); animation: enter var(--duration-slow) var(--ease-quart-out); }
 .as-ses-side { display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-4); }

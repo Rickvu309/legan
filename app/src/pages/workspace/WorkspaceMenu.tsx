@@ -13,11 +13,14 @@ import { WsDialog } from './kit/WsDialog.tsx'
 
 type Popover = ReturnType<typeof usePopover>
 
+const inFactory = () => !!actions.finding?.(getState(), getRoute().path)?.project
+
 export function switchWorkspace(targetId: string) {
+  const home = inFactory() ? '/factory' : '/workspace'
   const target = changeWorkspace(targetId)
   if (!target) return
   requestAnimationFrame(() => toast(`Switched to ${target.name}`))
-  navigate('/workspace')
+  navigate(home)
 }
 
 function SwitchDialog({ close }: { close: () => void }) {
@@ -92,9 +95,8 @@ function WorkspaceMenu({ popover }: { popover: Popover }) {
   const workspace = useStore(s => s.workspace)
   const cur = useStore(s => s.session.workspace)
   const list = workspaces.map(w => w.id === cur ? workspace : w)
-  const inFactory = !!actions.finding?.(getState(), getRoute().path)?.project
   const items = [
-    { id: 'pref', label: 'Preferences…', ...(!inFactory && { shortcut: 'G then S' }), onSelect: () => navigate('/settings/preferences') },
+    { id: 'pref', label: 'Preferences…', ...(!inFactory() && { shortcut: 'G then S' }), onSelect: () => navigate('/settings/preferences') },
     { separator: true },
     { id: 'ws', label: 'Workspace settings', shortcut: 'G then K', onSelect: () => navigate('/settings/workspace') },
     { id: 'members', label: available('members') ? 'Invite and manage members' : 'Members', onSelect: () => navigate('/settings/members') },

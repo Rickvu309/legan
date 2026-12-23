@@ -60,6 +60,7 @@ export interface MenuProps {
   gap?: number
   width?: number | null
   room?: string
+  header?: ReactNode
   footer?: ReactNode
   className?: string
   label?: ReactNode
@@ -102,7 +103,7 @@ function titleOf(item: MenuItem): string {
 }
 
 export function Menu({
-  anchor, onClose, items = [], create, search = !!create, placeholder = 'Search…', align, side, gap, width = 240, room = 'calc(100vw - 16px)', footer, className,
+  anchor, onClose, items = [], create, search = !!create, placeholder = 'Search…', align, side, gap, width = 240, room = 'calc(100vw - 16px)', header, footer, className,
   label, parent, onComplete = onClose, searchShortcut, emptyItem, inline = false, autoHighlight = !inline, checkboxes = false, onEnter, back,
 }: MenuProps) {
   const id = useId()
@@ -195,7 +196,7 @@ export function Menu({
     if (!item.keepOpen) onComplete?.()
   }
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.nativeEvent.isComposing || !e.currentTarget.contains(e.target as Node)) return
+    if (e.nativeEvent.isComposing || !e.currentTarget.contains(e.target as Node) || (e.target as Element).closest('.menu-around button')) return
     const at = active == null ? -1 : enabled.indexOf(active)
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
@@ -238,6 +239,7 @@ export function Menu({
       onMouseLeave={() => {
         if (inline && !sub && !box.current?.contains(document.activeElement) && field.current !== document.activeElement) setIndex(null)
       }}>
+      {header && <div className="menu-around menu-top">{header}</div>}
       {search && (
         <div className="menu-search">
           <Input bare ref={field} aria-label={prompt} aria-controls={id} aria-activedescendant={activeId}
@@ -279,7 +281,7 @@ export function Menu({
           </div>)}
       </div>
       {search && list.length === 0 && <div className="menu-label" role="status">No results</div>}
-      {footer}
+      {footer && <div className="menu-around">{footer}</div>}
       {sub && list[sub.i]?.submenu && (
         <Menu key={sub.i} parent anchor={sub.el} side="right" gap={6} label={list[sub.i]!.label} onComplete={inline ? () => { setSub(null); focus(); onComplete?.() } : onComplete}
           onClose={() => { setSub(null); focus() }} items={list[sub.i]!.submenu} onEnter={() => clearTimeout(intent.current)}

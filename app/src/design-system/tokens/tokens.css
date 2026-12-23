@@ -28,6 +28,7 @@
   --optical-title: "opsz" 32;
   --features-prose: "calt";
   --features-id: "calt", "cpsp", "tnum";
+  --tracking-title: -.006667em;
   --tracking-prose: -.006667em;
   --tracking-editor-heading: .05px;
   --tracking-id: -.02em;
