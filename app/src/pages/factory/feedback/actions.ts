@@ -1,4 +1,4 @@
-import type { Feedback, FeedbackStatus, FeedbackTheme } from '../../../../../shared/index.ts'
+import type { Feedback, FeedbackStatus, FeedbackTheme, PriorityId } from '../../../../../shared/index.ts'
 import { toast } from '../../../design-system/index.ts'
 import { ApiError, newRequestId } from '../../../lib/remote/index.ts'
 import { getState } from '../../../lib/store.ts'
@@ -39,7 +39,7 @@ export function undoLast(): void {
   toast('Undone', { replaceKey: 'feedback' })
 }
 
-const nameOf = (items: readonly { key: string }[]): string => items.length === 1 ? items[0]!.key : `${items.length} pieces`
+const nameOf = (records: readonly { key: string }[], many = 'pieces'): string => records.length === 1 ? records[0]!.key : `${records.length} ${many}`
 
 const SET_TO: Record<FeedbackStatus, string> = { new: 'moved to New', planned: 'planned', done: 'done', dismissed: 'dismissed' }
 
@@ -60,13 +60,19 @@ export const takeOut = (items: readonly Feedback[]): void => change('feedback', 
 export const setItemStatus = (items: readonly Feedback[], status: FeedbackStatus): void => change('feedback', items, { status }, `${nameOf(items)} ${SET_TO[status]}`)
 
 export const setThemeStatus = (themes: readonly FeedbackTheme[], status: FeedbackStatus): void =>
-  change('feedbackThemes', themes, { status, statusAt: new Date().toISOString() }, `${nameOf(themes)} ${SET_TO[status]}`)
+  change('feedbackThemes', themes, { status, statusAt: new Date().toISOString() }, `${nameOf(themes, 'themes')} ${SET_TO[status]}`)
 
 export const setItem = (item: Feedback, fields: Partial<Feedback>, message: string): void => change('feedback', [item], fields, message)
 
 export const archiveItems = (items: readonly Feedback[]): void => change('feedback', items, { archivedAt: new Date().toISOString() }, `${nameOf(items)} archived`)
 
-export const archiveTheme = (theme: FeedbackTheme): void => change('feedbackThemes', [theme], { archivedAt: new Date().toISOString() }, `${theme.key} archived`)
+export const setThemePriority = (themes: readonly FeedbackTheme[], priority: PriorityId): void =>
+  change('feedbackThemes', themes, { priority }, `${nameOf(themes, 'themes')} ${themes.length === 1 ? 'has' : 'have'} a new priority`)
+
+export const setThemeAssignee = (themes: readonly FeedbackTheme[], assignee: string | null): void =>
+  change('feedbackThemes', themes, { assignee }, `${nameOf(themes, 'themes')} ${assignee ? 'assigned' : 'unassigned'}`)
+
+export const archiveThemes = (themes: readonly FeedbackTheme[]): void => change('feedbackThemes', themes, { archivedAt: new Date().toISOString() }, `${nameOf(themes, 'themes')} archived`)
 
 export const problemOf = (error: unknown, kept: string): string =>
   error instanceof ApiError && !error.network && error.status < 500 ? error.message : `Legan can’t be reached. ${kept}`

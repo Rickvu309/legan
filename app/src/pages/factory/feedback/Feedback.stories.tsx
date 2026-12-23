@@ -187,6 +187,22 @@ export const Themes: Story = {
   },
 }
 
+export const ThemesSeveral: Story = {
+  ...page(THEMES, { now }),
+  name: 'Themes, several get a status at once, with undo',
+  play: async ({ canvasElement }) => {
+    ;(await rowOf(canvasElement, 'THM-3')).focus()
+    await userEvent.keyboard('x{Shift>}j{/Shift}')
+    await waitFor(() => expect(screen.getByText('2 selected')).toBeVisible())
+    await userEvent.click(within(screen.getByRole('toolbar', { name: 'Bulk actions' })).getByRole('button', { name: 'Status' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: /Planned/ }))
+    await waitFor(() => expect([savedTheme('THM-3')?.status, savedTheme('THM-2')?.status]).toEqual(['planned', 'planned']))
+    await expect(screen.queryByText('2 selected')).toBeNull()
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect([savedTheme('THM-3')?.status, savedTheme('THM-2')?.status]).toEqual(['new', 'new']))
+  },
+}
+
 export const ThemesDark: Story = { ...page(THEMES, { now }), name: 'Themes, dark', globals: { theme: 'dark' } }
 
 export const ThemesEmpty: Story = {

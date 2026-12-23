@@ -9,7 +9,7 @@ import { useStore } from '../../../lib/store.ts'
 import { dayText, listPath, recordPath } from '../kit/kinds.ts'
 import { StageMark, stageOf } from '../kit/marks.tsx'
 import { editRecord, useRecords } from '../kit/useEdits.ts'
-import { archiveTheme, setThemeStatus } from './actions.ts'
+import { archiveThemes, setThemeStatus } from './actions.ts'
 import { arrange, checksFor, groupsOf, shownColumns, type Grouping } from './arrange.ts'
 import { ListTools, NoMatches, type ListProps } from './ListTools.tsx'
 import { openMakeWork, openNewTheme } from './MakeWork.tsx'
@@ -17,6 +17,7 @@ import { PlaceTag, TypeTag } from './marks.tsx'
 import { personItems, placeIcon, priorityItems, statusItems, typeItems, type MenuItem } from './menus.tsx'
 import { PLACE, STATUSES, THEME_FACETS, THEME_SORTS, TYPE, TYPES, counted, joinThemes, themeText, type ThemeRow } from './model.ts'
 import { SheetActions } from './SheetParts.tsx'
+import { ThemesSelection } from './ThemesSelection.tsx'
 import { ThemeRecord } from './ThemeRecord.tsx'
 import { focusTable } from './useTriage.ts'
 import { useThemes, useView } from './useFeedback.ts'
@@ -36,6 +37,7 @@ export function Themes({ project: { id: project }, open }: ListProps) {
   const people = useDisplayPeople()
   const { view, set } = useView('feedbackThemes', project)
   const [search, setSearch] = useState('')
+  const [selected, setSelected] = useState<string[]>([])
   const filter = usePopover<HTMLButtonElement>()
 
   const { rows, filtering } = useMemo(() => arrange(themes, { search, view, textOf: themeText, facets: THEME_FACETS, orders: THEME_SORTS }), [themes, search, view])
@@ -98,7 +100,7 @@ export function Themes({ project: { id: project }, open }: ListProps) {
     { id: 'order', label: 'New work order…', icon: 'facWorkOrders', onSelect: () => openMakeWork({ project, from: { kind: 'theme', id: theme.id, key: theme.key }, title: theme.title, make: 'workOrder', quotes: theme.said }) },
     { id: 'requirement', label: 'New requirement…', icon: 'facRequirements', onSelect: () => openMakeWork({ project, from: { kind: 'theme', id: theme.id, key: theme.key }, title: theme.title, make: 'requirement', quotes: theme.said }) },
     { separator: true },
-    { id: 'archive', label: 'Archive', icon: 'folder', onSelect: () => { archiveTheme(theme); if (current?.id === theme.id) navigate(listPath('theme', project)) } },
+    { id: 'archive', label: 'Archive', icon: 'folder', onSelect: () => { archiveThemes([theme]); if (current?.id === theme.id) navigate(listPath('theme', project)) } },
   ]
 
   return (
@@ -108,13 +110,14 @@ export function Themes({ project: { id: project }, open }: ListProps) {
       {themes.length ? (
         <RecordTable fill className="fb-table" label="Themes" columns={columns} rows={rows} groups={groups} rowKey="id" openId={current?.id ?? null}
           layout={view.columns} onLayoutChange={next => set({ columns: next })} sort={{ key: view.sort, dir: view.direction }} onSort={({ key, dir }) => set({ sort: key, direction: dir })}
-          onRowClick={theme => navigate(recordPath('theme', theme.key), { replace: !!current })} rowActions={actionsOf}
+          selectedIds={selected} onSelect={ids => setSelected(ids.map(String))} onRowClick={theme => navigate(recordPath('theme', theme.key), { replace: !!current })} rowActions={actionsOf}
           empty={<NoMatches onClear={clear} />} footer={rows.length === themes.length ? counted(themes.length, 'theme') : `${rows.length} of ${themes.length}`} />
       ) : (
         <EmptyState variant="compact" illustration="inbox" title="No themes yet" text="A theme gathers feedback about the same problem, so you see how many people have it.">
           <Button kind="primary" onClick={add}>New theme</Button>
         </EmptyState>
       )}
+      <ThemesSelection themes={themes.filter(theme => selected.includes(theme.id))} people={people} onClear={() => setSelected([])} />
       {filter.open && (
         <FilterPanel anchor={filter.anchor} onClose={filter.close}
           display={[
