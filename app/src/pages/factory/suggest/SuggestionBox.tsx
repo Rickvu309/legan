@@ -28,6 +28,16 @@ function noteOf(results: readonly DecideResult[]): string | null {
   return stale ? `${counted(stale, 'change wasn’t', 'changes weren’t')} accepted, because you edited that text since.` : null
 }
 
+function acceptedWords(results: readonly DecideResult[]): string {
+  const accepted = results.filter(result => result.outcome === 'accepted')
+  const changes = accepted.filter(result => result.change).length
+  const made = accepted.flatMap(({ change, record }) => (change || !record ? [] : [record.kind]))
+  const [kind] = made
+  const one = kind && made.every(other => other === kind) ? KINDS[kind] : null
+  const created = made.length > 0 && `${counted(made.length, one?.name.toLowerCase() ?? 'record', one?.plural.toLowerCase() ?? 'records')} created`
+  return [changes > 0 && `${counted(changes, 'change', 'changes')} accepted`, created].filter(Boolean).join(', ')
+}
+
 function useDecide() {
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
@@ -44,7 +54,7 @@ function useDecide() {
       held.current = null
       setNote(noteOf(results))
       const done = results.filter(result => result.outcome === (decision === 'accept' ? 'accepted' : 'rejected')).length
-      if (done) toast(decision === 'accept' ? `Accepted ${counted(done, 'suggestion', 'suggestions')}` : `Rejected ${counted(done, 'suggestion', 'suggestions')}`, { action: 'Undo', onAction: () => void takeBack(results) })
+      if (done) toast(decision === 'accept' ? acceptedWords(results) : `${counted(done, 'suggestion', 'suggestions')} rejected`, { action: 'Undo', onAction: () => void takeBack(results) })
     } catch (error) {
       const network = error instanceof ApiError && error.network
       if (!network) held.current = null
@@ -110,10 +120,10 @@ function Row({ row, busy, press }: { row: RowData; busy: boolean; press: (decisi
   const open = () => key ? navigate(recordPath(kind, key)) : openDialog(close => <NewRecordDialog suggestion={suggestion} close={close} decide={decision => { close(); void press(decision, one) }} />)
   return (
     <li className="fac-sug-row">
-      <Button kind="ghost" className="fac-sug-open" onClick={open} aria-label={`Open ${what}`} title={title}>
+      <Button kind="ghost" className="fac-sug-open" onClick={open} title={title}>
         <Icon name={ICON[kind]} size={14} />
         <span className="fac-sug-title">{title}</span>
-        <span className="fac-sug-count">{!key ? 'New' : stale === count ? 'Outdated' : stale ? `${stale} of ${count} outdated` : count}</span>
+        <span className="fac-sug-count">{!key ? <>New<span className="sr-only"> {KINDS[kind].name.toLowerCase()}</span></> : stale === count ? 'Outdated' : stale ? `${stale} of ${count} outdated` : <>{count}<span className="sr-only"> {plural.select(count) === 'one' ? 'change' : 'changes'}</span></>}</span>
       </Button>
       <span className="fac-sug-acts">
         <IconButton size="sm" icon="close" label={`Reject ${what}`} disabled={busy} onClick={() => void press('reject', one)} />
