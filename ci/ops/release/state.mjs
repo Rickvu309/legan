@@ -136,7 +136,11 @@ export async function readState({ root, env, site, commit = null }) {
 }
 
 async function readAddresses({ root, site, live }) {
-  const { task, factory, move } = await readTask({ root, site, live })
+  const { known, problem, task, factory, move } = await readTask({ root, site, live })
+  if (!known) {
+    const unchecked = origin => ({ origin, known, wrong: false, line: origin && `${hostOf(origin)} was not checked: ${problem}` })
+    return { task: { ...unchecked(task), move }, factory: unchecked(factory) }
+  }
   const [first, second] = await Promise.all([
     readAddress({ origin: task, live, needed: isUsed(move.state) }),
     readAddress({ origin: task && factory, live, needed: isSplit(move.state), sendsTo: isSplit(move.state) ? null : task }),

@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { carry } from '../../site/scripts/carry.mjs'
 import { backendDeployments, isAncestor, pastOf, served, servedCommits } from './release/history.mjs'
-import { addressesAt, backendKnows, hostOf, isSplit, isUsed, moveLine, pageProblem, readTask, siteCanSplit } from './release/address.mjs'
+import { addressesAt, backendKnows, hostOf, isSettled, isSplit, isUsed, knowsCommit, moveLine, pageProblem, readTask, siteCanSplit, unknownLine } from './release/address.mjs'
 import { DEFAULT_SITE, MINUTE, RAILWAY, RAILWAY_TARGET, ask, logFolder, readLive, runProgram, signedIn, siteConfig } from './release/platform.mjs'
 import { backupProblem, schemaSince } from './release/schema.mjs'
 import { serverKnowsFamily, serverKnowsRule, siteKnowsFamily, siteSaysRule, splitSeen } from './release/sign-in.mjs'
@@ -38,14 +38,7 @@ function current(name, live, railway) {
 function planPart({ name, root, git, live, railway, to, previous, asked }) {
   const now = current(name, live, railway)
   const history = name === 'site' ? live.site.history : railway.deployments ? servedCommits(railway.deployments) : null
-  const known = now.commit && /^[0-9a-f]{40}$/.test(now.commit) && (() => {
-    try {
-      git('cat-file', '-e', `${now.commit}^{commit}`)
-      return true
-    } catch {
-      return false
-    }
-  })()
+  const known = knowsCommit(root, now.commit)
   const base = { name, live: now.commit, source: now.source, explicit: asked }
   if (previous) {
     if (!known) return { ...base, refuse: `the ${name}'s live commit is ${now.commit ? `${now.commit.slice(0, 12)}, which this checkout does not know` : `unknown (${now.problem})`}, so its previous one is too: use --to <sha>` }
@@ -140,9 +133,14 @@ export async function run(argv, io, { now = Date.now } = {}) {
     return 0
   }
 
-  const { task, factory, move } = await readTask({ root, site: siteUrl, live })
+  const newest = git('rev-parse', 'origin/main').trim()
+  const { known: siteKnown, problem: siteProblem, task, factory, move } = await readTask({ root, site: siteUrl, live })
+  let seen
+  const everSplit = async () => (seen === undefined ? (seen = await splitSeen({ root, env, wrangler: config.wrangler })) : seen)
+  const mayKnow = (knows, commit) => !knowsCommit(root, commit) || knows(root, commit)
   const { task: taskAfter, factory: factoryAfter } = plans.site?.target ? addressesAt(root, plans.site.target) : { task, factory }
-  const split = isSplit(move.state)
+  const split = isSplit(move.state) && (siteKnown || isSettled(move.state) || (await everSplit()) !== false)
+  if (!siteKnown) io.out(unknownLine(siteProblem))
   if (task) io.out(`note    ${moveLine(move)}`)
   const used = Boolean(task) && isUsed(move.state)
   const lose = values['lose-new-address'] === true
@@ -160,16 +158,15 @@ export async function run(argv, io, { now = Date.now } = {}) {
   } else if (factory && split && plans.site?.target && !siteCanSplit(root, plans.site.target)) {
     refusals.push(`the Worker at ${short(plans.site.target)} does not know the split, so every address would serve the whole app and logging out would end only one sign-in. Run node ci/ops.mjs move on first, then this again`)
   }
-  if (task && plans.site?.target && !siteSaysRule(root, plans.site.target) && siteSaysRule(root, plans.site.live) && !values['sign-everyone-out']) {
-    const seen = await splitSeen({ root, env, wrangler: config.wrangler })
-    if (seen !== false) refusals.push(`${seen ? 'a split has been on, or was begun and did not start' : 'whether a split has been on is unknown'}, and the Worker at ${short(plans.site.target)} does not tell the server where signing in happens, so the server would count nobody as signed in until a newer Worker is live. Pass --sign-everyone-out if you accept that`)
+  if (task && plans.site?.target && !siteSaysRule(root, plans.site.target) && mayKnow(siteSaysRule, plans.site.live) && !values['sign-everyone-out']) {
+    if ((await everSplit()) !== false) refusals.push(`${seen ? 'a split has been on, or was begun and did not start' : 'whether a split has been on is unknown'}, and the Worker at ${short(plans.site.target)} does not tell the server where signing in happens, so the server would count nobody as signed in until a newer Worker is live. Pass --sign-everyone-out if you accept that`)
   }
-  if (task && split && plans.backend?.target && !serverKnowsRule(root, plans.backend.target) && serverKnowsRule(root, plans.backend.live)) {
+  if (task && split && plans.backend?.target && !serverKnowsRule(root, plans.backend.target) && mayKnow(serverKnowsRule, plans.backend.live)) {
     refusals.push(`the backend at ${short(plans.backend.target)} does not know that only a sign-in at ${hostOf(siteUrl)} counts in the split, so old sign-ins would count again. Run node ci/ops.mjs move on first, then this again`)
   }
   for (const [name, knows] of [['backend', serverKnowsFamily], ['site', siteKnowsFamily]]) {
     const part = plans[name]
-    if (task && split && part?.target && !knows(root, part.target) && knows(root, part.live)) refusals.push(`the ${name} at ${short(part.target)} does not know whose browser it is in the split, which must hold at every address. Run node ci/ops.mjs move on first, then this again`)
+    if (task && split && part?.target && !knows(root, part.target) && mayKnow(knows, part.live)) refusals.push(`the ${name} at ${short(part.target)} does not know whose browser it is in the split, which must hold at every address. Run node ci/ops.mjs move on first, then this again`)
   }
   if (task && plans.backend?.target && !backendKnows(root, plans.backend.target, 'TASK_ORIGIN')) {
     const lost = `the backend at ${short(plans.backend.target)} does not know TASK_ORIGIN, so nobody could save at ${hostOf(task)}`
@@ -218,7 +215,7 @@ export async function run(argv, io, { now = Date.now } = {}) {
     }
   }
 
-  const range = name => plans[name].live && plans[name].target ? git('diff', '--name-only', plans[name].target, plans[name].live).split('\n') : []
+  const range = name => plans[name].target ? git('diff', '--name-only', plans[name].target, knowsCommit(root, plans[name].live) ? plans[name].live : newest).split('\n') : []
   const runnerChanged = parts.some(name => range(name).some(file => file.startsWith('runner/')))
   const order = parts.length === 2 ? (runnerChanged ? ['backend', 'site'] : ['site', 'backend']) : parts
 
