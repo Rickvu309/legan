@@ -3,6 +3,7 @@ import { Button, CellText, EmptyState, FilterPanel, LabelChip, Menu, RecordTable
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { dayText, listPath, recordPath } from '../kit/kinds.ts'
+import { recordMenu } from '../kit/recordMenu.ts'
 import { useRecords } from '../kit/useEdits.ts'
 import { currentItems, archiveItems, setItem } from './actions.ts'
 import { openAddFeedback } from './AddFeedback.tsx'
@@ -10,7 +11,7 @@ import { arrange, checksFor, groupsOf, shownColumns, type Grouping } from './arr
 import { ListTools, NoMatches, type ListProps } from './ListTools.tsx'
 import { FeedbackRecord } from './FeedbackRecord.tsx'
 import { PlaceTag, TypeTag } from './marks.tsx'
-import { placeIcon, themeItems, typeItems } from './menus.tsx'
+import { placeIcon, themeItems, typeItems, type MenuItem } from './menus.tsx'
 import { ITEM_FACETS, ITEM_SORTS, NOTHING, PLACE, PLACES, TYPE, TYPES, counted, itemText, joinItems, type Item, type Place } from './model.ts'
 import { SheetActions } from './SheetParts.tsx'
 import { useItems, useThemes, useView } from './useFeedback.ts'
@@ -81,27 +82,28 @@ export function Inbox({ project: { id: project }, open }: ListProps) {
   }
   const add = () => openAddFeedback(project)
 
+  const menuOf = (item: Item, isOpen = false): MenuItem[] => recordMenu({
+    kind: 'feedback', record: item, open: isOpen,
+    own: [
+      { id: 'theme', label: 'Add to a theme…', icon: 'views', shortcut: 'T', onSelect: () => triage.pickTheme(isOpen ? document.querySelector<HTMLElement>('.fb-main') ?? undefined : undefined, [item.id]) },
+      ...(item.status === 'dismissed' ? [] : [{ id: 'dismiss', label: 'Dismiss', icon: 'close', shortcut: 'D', onSelect: () => triage.dismiss([item.id]) }]),
+    ],
+    archive: item.archivedAt ? null : () => {
+      archiveItems([item])
+      if (isOpen) navigate(listPath('feedback', project))
+    },
+  })
+
   return (
     <Sheet id="feedback" label={current ? `${current.key} ${current.title}` : ''} onClose={() => navigate(listPath('feedback', project))} head={current && <span className="type-id">{current.key}</span>}
       record={current && <FeedbackRecord key={current.id} item={current} themes={themes} sources={sources} onTheme={anchor => triage.pickTheme(anchor, [current.id])} onDismiss={() => triage.dismiss([current.id])} />}
-      actions={current && <SheetActions kind="feedback" recordKey={current.key} around={around} what="feedback" menu={[
-        { id: 'theme', label: 'Add to a theme…', icon: 'views', shortcut: 'T', onSelect: () => triage.pickTheme(document.querySelector<HTMLElement>('.fb-main') ?? undefined, [current.id]) },
-        { id: 'dismiss', label: 'Dismiss', icon: 'close', shortcut: 'D', onSelect: () => triage.dismiss([current.id]) },
-        { separator: true },
-        { id: 'archive', label: 'Archive', icon: 'folder', onSelect: () => { archiveItems([current]); navigate(listPath('feedback', project)) } },
-      ]} />}>
+      actions={current && <SheetActions kind="feedback" recordKey={current.key} around={around} what="feedback" menu={menuOf(current, true)} />}>
       <ListTools what="feedback" search={search} onSearch={setSearch} filtering={filtering} filter={filter} />
       {items.length ? (
         <RecordTable fill className="fb-table" label="Feedback" columns={columns} rows={rows} groups={groups} rowKey="id" openId={current?.id ?? null}
           layout={view.columns} onLayoutChange={next => set({ columns: next })} sort={{ key: view.sort, dir: view.direction }} onSort={({ key, dir }) => set({ sort: key, direction: dir })}
           selectedIds={selected} onSelect={ids => setSelected(ids.map(String))} onRowClick={item => navigate(recordPath('feedback', item.key), { replace: !!current })}
-          rowActions={item => [
-            { id: 'open', label: 'Open', icon: 'expand', onSelect: () => navigate(recordPath('feedback', item.key)) },
-            { id: 'theme', label: 'Add to a theme…', icon: 'views', shortcut: 'T', onSelect: () => triage.pickTheme(undefined, [item.id]) },
-            { id: 'dismiss', label: 'Dismiss', icon: 'close', shortcut: 'D', onSelect: () => triage.dismiss([item.id]) },
-            { separator: true },
-            { id: 'archive', label: 'Archive', icon: 'folder', onSelect: () => archiveItems([item]) },
-          ]}
+          rowActions={item => menuOf(item)}
           empty={<NoMatches onClear={clear} />} footer={rows.length === items.length ? counted(items.length, 'piece of feedback', 'pieces of feedback') : `${rows.length} of ${items.length}`} />
       ) : (
         <EmptyState variant="compact" illustration="inbox" title="No feedback yet" text="Collect what customers say, sort it into themes, then turn a theme into work.">

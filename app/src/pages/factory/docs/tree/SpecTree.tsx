@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
-import { Tree, copyWithToast, toast, type TreeItem, type TreeSection } from '../../../../design-system/index.ts'
-import { pageLink } from '../../../../lib/pageLink.ts'
+import { Tree, toast, type TreeItem, type TreeSection } from '../../../../design-system/index.ts'
 import { KINDS, recordPath } from '../../kit/kinds.ts'
+import { recordMenu } from '../../kit/recordMenu.ts'
 import { tooLong } from '../../kit/limits.ts'
 import { editRecord } from '../../kit/useEdits.ts'
 import type { DocKind } from '../../kit/spec.ts'
@@ -58,13 +58,13 @@ export function SpecTree({ kind, project, current = null }: SpecTreeProps) {
         const record = records.find(one => one.id === id)
         const section = sections.find(one => treeOrder([one]).includes(id))
         if (!record || !section) return []
-        return [
-          { id: 'inside', label: 'Add inside', icon: 'plus', onSelect: () => void addSpec({ kind, project, section: section.id, parent: id }) },
-          { id: 'rename', label: 'Rename', icon: 'pencil', shortcut: 'F2', onSelect: () => setRenaming(id) },
-          { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => void copyWithToast(pageLink(recordPath(kind, record.key)), 'Link copied') },
-          { separator: true },
-          { id: 'archive', label: 'Archive', icon: 'folder', onSelect: () => archive(record) },
-        ]
+        return recordMenu({
+          kind, record, archive: () => archive(record),
+          own: [
+            { id: 'inside', label: 'Add inside', icon: 'plus', onSelect: () => void addSpec({ kind, project, section: section.id, parent: id }) },
+            { id: 'rename', label: 'Rename', icon: 'pencil', shortcut: 'F2', onSelect: () => setRenaming(id) },
+          ],
+        })
       }} />
   )
 }

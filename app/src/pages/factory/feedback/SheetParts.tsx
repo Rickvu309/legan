@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react'
 import type { Feedback, FeedbackTheme, WorkOrder } from '../../../../../shared/index.ts'
-import { ActionMenu, Button, Callout, IconButton, LabelChip, Menu, PropertyRow, copyWithToast, usePopover } from '../../../design-system/index.ts'
-import { pageLink } from '../../../lib/pageLink.ts'
+import { ActionMenu, Button, Callout, IconButton, LabelChip, Menu, PropertyRow, usePopover } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { StageMark, stageOf } from '../kit/marks.tsx'
 import { RefRow, Section } from '../kit/RecordPage.tsx'
+import { copyRecordLink, useCopyKeys } from '../kit/recordMenu.ts'
 import { editRecord, useRecords } from '../kit/useEdits.ts'
 import { openMakeWork } from './MakeWork.tsx'
 import type { MenuItem } from './menus.tsx'
@@ -16,12 +16,13 @@ export type Around = { previous: string | null; next: string | null }
 type SheetActionsProps = { kind: 'feedback' | 'theme'; recordKey: string; around: Around; what: string; menu: MenuItem[] }
 
 export function SheetActions({ kind, recordKey, around, what, menu }: SheetActionsProps) {
+  useCopyKeys(kind, recordKey)
   const go = (key: string | null) => key && navigate(recordPath(kind, key), { replace: true })
   return (
     <>
       <IconButton icon="chevronUp" label={`Previous ${what}`} keys="K" disabled={!around.previous} onClick={() => go(around.previous)} />
       <IconButton icon="chevronDown" label={`Next ${what}`} keys="J" disabled={!around.next} onClick={() => go(around.next)} />
-      <IconButton icon="link" label="Copy link" onClick={() => void copyWithToast(pageLink(recordPath(kind, recordKey)), 'Link copied')} />
+      <IconButton icon="link" label="Copy link" keys="Mod Shift ," onClick={() => copyRecordLink(kind, recordKey)} />
       <ActionMenu size="md" label={`More for ${recordKey}`} items={menu} />
     </>
   )

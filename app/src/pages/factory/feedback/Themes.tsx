@@ -8,6 +8,7 @@ import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { dayText, listPath, recordPath } from '../kit/kinds.ts'
 import { StageMark, stageOf } from '../kit/marks.tsx'
+import { recordMenu } from '../kit/recordMenu.ts'
 import { editRecord, useRecords } from '../kit/useEdits.ts'
 import { archiveThemes, setThemeStatus } from './actions.ts'
 import { arrange, checksFor, groupsOf, shownColumns, type Grouping } from './arrange.ts'
@@ -96,21 +97,29 @@ export function Themes({ project: { id: project }, open }: ListProps) {
     set({ filters: {} })
   }
   const add = () => openNewTheme({ project })
-  const actionsOf = (theme: ThemeRow): MenuItem[] => [
-    { id: 'order', label: 'New work order…', icon: 'facWorkOrders', onSelect: () => openMakeWork({ project, from: { kind: 'theme', id: theme.id, key: theme.key }, title: theme.title, make: 'workOrder', quotes: theme.said }) },
-    { id: 'requirement', label: 'New requirement…', icon: 'facRequirements', onSelect: () => openMakeWork({ project, from: { kind: 'theme', id: theme.id, key: theme.key }, title: theme.title, make: 'requirement', quotes: theme.said }) },
-    { separator: true },
-    { id: 'archive', label: 'Archive', icon: 'folder', onSelect: () => { archiveThemes([theme]); if (current?.id === theme.id) navigate(listPath('theme', project)) } },
-  ]
+  const menuOf = (theme: ThemeRow, isOpen = false): MenuItem[] => {
+    const make = (what: 'requirement' | 'workOrder') => () => openMakeWork({ project, from: { kind: 'theme', id: theme.id, key: theme.key }, title: theme.title, make: what, quotes: theme.said })
+    return recordMenu({
+      kind: 'theme', record: theme, open: isOpen,
+      own: [
+        { id: 'order', label: 'New work order…', icon: 'facWorkOrders', onSelect: make('workOrder') },
+        { id: 'requirement', label: 'New requirement…', icon: 'facRequirements', onSelect: make('requirement') },
+      ],
+      archive: theme.archivedAt ? null : () => {
+        archiveThemes([theme])
+        if (isOpen) navigate(listPath('theme', project))
+      },
+    })
+  }
 
   return (
     <Sheet id="feedback" label={current ? `${current.key} ${current.title}` : ''} onClose={() => navigate(listPath('theme', project))} head={current && <span className="type-id">{current.key}</span>}
-      record={current && <ThemeRecord key={current.id} theme={current} />} actions={current && <SheetActions kind="theme" recordKey={current.key} around={around} what="theme" menu={actionsOf(current)} />}>
+      record={current && <ThemeRecord key={current.id} theme={current} />} actions={current && <SheetActions kind="theme" recordKey={current.key} around={around} what="theme" menu={menuOf(current, true)} />}>
       <ListTools what="themes" search={search} onSearch={setSearch} filtering={filtering} filter={filter} />
       {themes.length ? (
         <RecordTable fill className="fb-table" label="Themes" columns={columns} rows={rows} groups={groups} rowKey="id" openId={current?.id ?? null}
           layout={view.columns} onLayoutChange={next => set({ columns: next })} sort={{ key: view.sort, dir: view.direction }} onSort={({ key, dir }) => set({ sort: key, direction: dir })}
-          selectedIds={selected} onSelect={ids => setSelected(ids.map(String))} onRowClick={theme => navigate(recordPath('theme', theme.key), { replace: !!current })} rowActions={actionsOf}
+          selectedIds={selected} onSelect={ids => setSelected(ids.map(String))} onRowClick={theme => navigate(recordPath('theme', theme.key), { replace: !!current })} rowActions={theme => menuOf(theme)}
           empty={<NoMatches onClear={clear} />} footer={rows.length === themes.length ? counted(themes.length, 'theme') : `${rows.length} of ${themes.length}`} />
       ) : (
         <EmptyState variant="compact" illustration="inbox" title="No themes yet" text="A theme gathers feedback about the same problem, so you see how many people have it.">
