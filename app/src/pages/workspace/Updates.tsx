@@ -120,7 +120,7 @@ function LinkChip({ link, onRemove }: { link: UpdateLink; onRemove?: () => void 
         : <a className="ws-lchip-body" href={hrefTo((link.type === 'issue' ? '/issue/' : '/document/') + link.id)} title={issue?.title}>
           <Icon name={link.type === 'issue' ? 'issueChip' : documentMark(doc)} />{label}
         </a>}
-      {onRemove && <button aria-label={'Remove ' + label} onClick={removeAndFocus}><Icon name="close" /></button>}
+      {onRemove && <IconButton size="xs" icon="close" aria-label={'Remove ' + label} onClick={removeAndFocus} />}
     </span>
   )
 }

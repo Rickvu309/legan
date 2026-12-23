@@ -1,7 +1,7 @@
 .spacer { flex: 1; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; white-space: nowrap; clip-path: inset(50%); }
 .halo { position: relative; isolation: isolate; }
-.halo::before { content: ""; position: absolute; inset: -4px; z-index: -1; border-radius: 50%; transition: background .12s ease; }
-.halo:hover::before, .halo[aria-expanded=true]::before { background: var(--hover-control); }
+.halo::before { content: ""; position: absolute; inset: -4px; z-index: -1; border-radius: 50%; transition: background var(--speed-highlight-out) var(--ease-quad-out); }
+.halo:hover::before, .halo[aria-expanded=true]::before { background: var(--hover-control); transition-duration: var(--speed-highlight-in); }
 .halo.sq::before { border-radius: var(--r-md); }
 .skip-offscreen { content-visibility: auto; contain-intrinsic-block-size: auto var(--row-height); }

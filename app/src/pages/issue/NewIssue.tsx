@@ -473,7 +473,7 @@ function FileChip({ c }: { c: ChipData }) {
     <span className={'ni-file' + (c.state === 'failed' ? ' failed' : '')}>
       {c.state === 'uploading' ? <ProgressRing size="sm" value={c.progress} label="" /> : <Icon name={c.icon} />}{c.label}
       {c.state === 'failed' && <span className="ni-file-error">{c.error}</span>}
-      <button aria-label={'Remove ' + c.label} onClick={c.rm}><Icon name="close" /></button>
+      <IconButton size="xs" icon="close" aria-label={'Remove ' + c.label} onClick={c.rm} />
     </span>
   )
 }

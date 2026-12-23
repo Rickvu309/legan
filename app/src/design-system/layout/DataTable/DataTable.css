@@ -7,11 +7,11 @@
 .dtable-th[role=columnheader] { display: flex; align-items: center; min-width: 0; height: 100%; padding: 0; }
 .dtable-th.right { text-align: right; }
 .dtable-label { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
-.dtable-sort { display: inline-flex; align-items: center; gap: var(--space-1); max-width: 100%; height: 24px; margin: 0; padding: 0; font: inherit; color: inherit; transition: color .12s ease; }
+.dtable-sort { display: inline-flex; align-items: center; gap: var(--space-1); max-width: 100%; height: 24px; margin: 0; padding: 0; font: inherit; color: inherit; transition: color var(--speed-highlight-out) var(--ease-quad-out); }
 .dtable-th.right .dtable-sort { flex-direction: row-reverse; }
 .dtable-sort > span { overflow: hidden; text-overflow: ellipsis; }
-.dtable-sort:hover, .dtable-sort.active { color: var(--heading); }
-.dtable-dir { flex: none; color: var(--status); opacity: 0; transition: opacity .12s ease, transform .16s var(--ease-out); }
+.dtable-sort:hover, .dtable-sort.active { color: var(--heading); transition-duration: var(--speed-highlight-in); }
+.dtable-dir { flex: none; color: var(--status); opacity: 0; transition: opacity var(--duration-fast) var(--ease-quad-out), transform var(--duration-base) var(--ease-out); }
 .dtable-sort:hover .dtable-dir { opacity: .6; }
 .dtable-sort.active .dtable-dir { opacity: 1; }
 
@@ -19,8 +19,8 @@
 .dtable-td:first-child { padding-left: var(--space-7); border-radius: var(--r-item) 0 0 var(--r-item); }
 .dtable-td:last-child { padding-right: var(--space-5); border-radius: 0 var(--r-item) var(--r-item) 0; }
 .dtable-td.right { text-align: right; font-variant-numeric: tabular-nums; }
-.dtable-row { border-radius: var(--r-item); transition: background .12s ease; }
-.dtable-row:hover { background: var(--hover-row); }
+.dtable-row { border-radius: var(--r-item); transition: background var(--speed-highlight-out) var(--ease-quad-out); }
+.dtable-row:hover { background: var(--hover-row); transition-duration: var(--speed-highlight-in); }
 .dtable-row.selected { background: var(--selected); }
 .dtable-row.selected:hover { background: color-mix(in srgb, var(--selected), var(--ink) 3%); }
 .dtable-row.interactive { cursor: default; }
