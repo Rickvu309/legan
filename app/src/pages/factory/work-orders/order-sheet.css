@@ -30,7 +30,8 @@
 .wo-next-acts > .wo-see:first-child { margin-inline-start: calc(-1 * var(--space-1-5)); }
 .wo-quiet { color: var(--muted); white-space: nowrap; }
 .wo-note { margin-top: var(--space-2); font: var(--type-caption); color: var(--muted); text-wrap: pretty; }
-.wo-pick-first.btn { height: auto; min-height: var(--control-sm); margin-inline-start: calc(-1 * var(--space-2)); text-align: start; white-space: normal; text-decoration: underline; text-underline-offset: 2px; }
+.wo-missing { display: grid; justify-items: start; margin: var(--space-0-5) 0 0; padding: 0; list-style: none; }
+.wo-missing-part.btn { height: auto; min-height: var(--control-sm); margin-inline-start: calc(-1 * var(--space-2)); text-align: start; white-space: normal; text-decoration: underline; text-underline-offset: 2px; }
 
 .wo-card.proplist { gap: 0; padding: 0 calc(var(--space-4) - 1px); border: 1px solid var(--separator); border-radius: var(--r-card); }
 .wo-card > .proplist-section { padding-block: var(--space-3); }

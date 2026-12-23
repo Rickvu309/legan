@@ -104,7 +104,20 @@ export const DraftWithoutCriteria: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     await expect(await canvas.findByRole('button', { name: 'Mark ready' })).toBeDisabled()
-    await expect(canvas.getByText('Add an acceptance criterion first.')).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: 'Add an acceptance criterion' }))
+    await expect(await field(canvasElement, 'Add a criterion')).toHaveFocus()
+  },
+}
+
+export const DraftWithNothing: Story = {
+  ...order('draft', { criteria: [], body: [], pins: null, repository: null }),
+  name: 'A draft lists everything that is missing',
+  play: async ({ canvasElement }) => {
+    const missing = within(await within(canvasElement).findByRole('list', { name: 'Before it’s ready:' }))
+    await expect(missing.getAllByRole('button').map(one => one.textContent)).toEqual(['Pick an approved blueprint', 'Write what to build', 'Add an acceptance criterion', 'Choose a repository'])
+    await userEvent.click(missing.getByRole('button', { name: 'Pick an approved blueprint' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: /Send reminders from an hourly job/ }))
+    await waitFor(() => expect(missing.queryByRole('button', { name: 'Pick an approved blueprint' })).toBeNull())
   },
 }
 
