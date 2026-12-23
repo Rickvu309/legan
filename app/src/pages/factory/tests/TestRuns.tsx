@@ -12,7 +12,6 @@ import { casesIn, countsOf, doneOf, readyAgain, resultIn, runState, totalOf, typ
 import { openNewTestRun } from './NewTestRun.tsx'
 import { useOrders, useResults } from './store.ts'
 import { byText, matches, useListView, type First } from './view.ts'
-import { nowISO } from '../kit/clock.ts'
 
 type Row = TestRun & { counts: Counts; state: RunState; again: number }
 
