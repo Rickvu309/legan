@@ -79,10 +79,13 @@ export function useTreeDrag(root: RefObject<HTMLElement | null>, source: RefObje
         if (rows[middle]!.getBoundingClientRect().bottom + 1 > at.y) high = middle
         else low = middle + 1
       }
+      const placeOf = (row: HTMLElement | undefined) => row ? nodes.findIndex(node => node.rowKey === row.dataset['row']) : nodes.length
+      const place = placeOf(rows[low])
       const rect = rows[low]?.getBoundingClientRect()
+      if ((!rect || at.y < rect.top) && low > 0 && placeOf(rows[low - 1]) !== place - 1) return null
       const within = rect ? (at.y - rect.top + (at.y < rect.top && rect.top - at.y <= 1 ? 1 : 0)) / rect.height : -1
       const depth = start.depth + Math.round((at.x - from.x) / INDENT)
-      for (const option of dropsAt(nodes, low, within, depth, start.id)) {
+      for (const option of dropsAt(nodes, place, within, depth, start.id)) {
         const move = settleMove(index, option.move)
         if (move && allows(move)) return { ...option, move }
       }

@@ -1,6 +1,6 @@
 import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, FocusEvent, KeyboardEvent, MouseEvent } from 'react'
-import { createPortal } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
 import { Icon } from '../../icons/Icon.tsx'
 import { isShortcutKey } from '../../hooks/useHotkey.ts'
 import { IconButton } from '../../components/actions/IconButton/IconButton.tsx'
@@ -14,6 +14,7 @@ import { isCut } from '../../hooks/useCut.ts'
 import { flyFrom, type FlyOrigin } from '../../hooks/useFlip.ts'
 import { describeMove, flattenTree, holdersOf, indexTree, plain, sectionKey, staysPut, stepMove, type TreeCount, type TreeItem, type TreeMove, type TreeNode, type TreeSection, type TreeStep } from './tree/model.ts'
 import { useTreeDrag, type TreeDragSource } from './tree/drag.ts'
+import { partsOf, useTreeWindow } from './tree/window.ts'
 import './Tree.css'
 
 export type { TreeCount, TreeItem, TreeMove, TreeSection }
@@ -180,6 +181,8 @@ function StoredTree({ id, label, sections, selected = null, onOpen, onAdd, menu,
   const [ownRenaming, setOwnRenaming] = useState<string | null>(null)
   const [opened, setOpened] = useState<OpenMenu | null>(null)
   const [said, setSaid] = useState('')
+  const [wanted, setWanted] = useState<string | null>(null)
+  const { window: view, update: look } = useTreeWindow(root, nodes)
   const renaming = named === undefined ? ownRenaming : named
   const typed = useRef({ text: '', time: 0 })
   const focused = useRef<{ key: string, at: number } | null>(null)
@@ -187,10 +190,15 @@ function StoredTree({ id, label, sections, selected = null, onOpen, onAdd, menu,
 
   const say = (text: string) => setSaid(last => last === text ? text + '\u00a0' : text)
   const rowOf = (key: string) => root.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"]`) ?? null
-  const focusRow = (key: string | undefined) => {
-    const el = key == null ? null : rowOf(key)
-    el?.focus({ preventScroll: true })
+  const showRow = (el: HTMLElement | null, focus = false) => {
+    if (focus) el?.focus({ preventScroll: true })
     el?.scrollIntoView({ block: 'nearest' })
+    look()
+  }
+  const focusRow = (key: string | undefined) => {
+    if (key == null) return
+    if (!rowOf(key)) flushSync(() => setWanted(key))
+    showRow(rowOf(key), true)
   }
   const setOpen = (keys: string[], open: boolean) => {
     if (keys.every(key => closed.has(key) !== open)) return
@@ -223,19 +231,26 @@ function StoredTree({ id, label, sections, selected = null, onOpen, onAdd, menu,
   })
   const started = useRef(false)
   useLayoutEffect(() => {
-    if (!started.current) {
+    if (!started.current && (!view || view.measured)) {
       started.current = true
-      if (selected != null) rowOf(selected)?.scrollIntoView({ block: 'nearest' })
+      if (selected != null) showRow(rowOf(selected))
     }
     const next = pending.current, el = next && rowOf(next.key)
     if (el) {
       pending.current = null
-      if (next.focus) el.focus({ preventScroll: true })
-      el.scrollIntoView({ block: 'nearest' })
+      showRow(el, next.focus)
       flyFrom(next.from, el)
-    }
+    } else if (next && next.key !== wanted && nodes.some(node => node.rowKey === next.key)) setWanted(next.key)
     const was = focused.current
-    if (was && document.activeElement === document.body && nodes.length && !rowOf(was.key)) focusRow(nodes[Math.min(was.at, nodes.length - 1)]!.rowKey)
+    if (was && document.activeElement === document.body && nodes.length && !rowOf(was.key)) {
+      const { rowKey } = nodes[Math.min(was.at, nodes.length - 1)]!
+      const near = rowOf(rowKey)
+      if (near) showRow(near, true)
+      else {
+        pending.current = { key: rowKey, focus: true }
+        setWanted(rowKey)
+      }
+    }
   })
 
   const move = (id: string, step: TreeStep) => {
@@ -384,13 +399,15 @@ function StoredTree({ id, label, sections, selected = null, onOpen, onAdd, menu,
     const gap = items.findIndex(entry => entry.separator)
     return gap < 0 ? [...items, moves] : [...items.slice(0, gap), moves, ...items.slice(gap)]
   }
+  const pinned = new Set([tabbable, selected, renaming, opened?.key, drag, wanted, nodes.find(node => node.item)?.rowKey].filter(key => key != null))
   const empties = new Map(sections.flatMap(section => section.empty && !section.items.length ? [[section.id, section.empty] as const] : []))
 
   return (
     <div ref={root} className={'tree' + (hasLead ? ' has-lead' : '') + (onMove ? ' can-move' : '')}>
       <div role="tree" aria-label={label} className="tree-rows" onClick={onClick} onMouseDown={onMouseDown} onContextMenu={onContextMenu}
         onFocusCapture={onFocus} onBlurCapture={() => { focused.current = null }} onKeyDown={onKeyDown} onPointerDown={press}>
-        {nodes.flatMap(node => {
+        {partsOf(nodes, view, pinned).flatMap(({ node, rows, gap }) => {
+          if (!node) return [<div key={'gap:' + gap} role="none" className="tree-gap" style={{ height: rows * view!.pitch - view!.between, marginBottom: view!.between }} />]
           const empty = !node.item && node.open ? empties.get(node.section) : undefined
           const emptyId = empty ? uid + node.section : undefined
           const own = node.item && drag != null && (node.id === drag || holdersOf(index, node.id).includes(drag))

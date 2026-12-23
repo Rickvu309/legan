@@ -7,7 +7,7 @@ import { recordPath } from '../../kit/kinds.ts'
 import { recordSaved, useRecords } from '../../kit/useEdits.ts'
 import { decide, undo as reopen, useOpenCounts, type OpenChange } from '../../suggest/index.ts'
 import type { DocContent, DocKind } from '../../kit/spec.ts'
-import { treeOrder } from '../tree/place.ts'
+import { inTreeOrder } from '../tree/place.ts'
 import { useSpecs } from '../tree/useSpecs.ts'
 import { asksFor, nextWaiting, placeIn, readOut, saidFor, stepTo, type Decision, type Place } from './steps.ts'
 
@@ -72,7 +72,7 @@ function useNextDocument(kind: DocKind, id: string): NextDocument | null {
   const requirements = useSpecs('requirement', project), blueprints = useSpecs('blueprint', project)
   return useMemo(() => {
     const listed = { requirement: requirements, blueprint: blueprints }
-    const inOrder = (one: DocKind) => treeOrder(listed[one].sections).flatMap(found => listed[one].records.filter(record => record.id === found).map(({ id: record, key, title }) => ({ id: record, key, title, kind: one })))
+    const inOrder = (one: DocKind) => inTreeOrder(listed[one].sections, listed[one].records).map(({ id: record, key, title }) => ({ id: record, key, title, kind: one }))
     const other = kind === 'requirement' ? 'blueprint' : 'requirement'
     const found = nextWaiting(inOrder(kind), id, counts) ?? nextWaiting(inOrder(other), id, counts)
     return found && { path: `${recordPath(found.kind, found.key)}?review=1`, title: found.title || found.key, count: counts.get(found.id) ?? 0 }
