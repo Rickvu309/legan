@@ -28,6 +28,7 @@ export const COLORS: ColorGroupEntry[] = [
     ['--ink', 'Logo'], ['--on-fill', 'Avatar', '--external-avatar'], ['--on-bright', 'Light label', '--paper'],
     ['--on-signal', 'Badge', '--pending'],
   ]],
+  ['Tones', TONES.map((tone): ColorToken => [`--tone-${tone}-text`, tone[0]!.toUpperCase() + tone.slice(1), `--tone-${tone}-tint`])],
   ['Interaction', [
     ['--hover-row', 'Row hover'], ['--hover-control', 'Button hover'], ['--hover-raised', 'Menu hover'], ['--row-highlight', 'Focus'],
     ['--press', 'Button press'], ['--pressed', 'Active tab'], ['--selected', 'Selection'], ['--current', 'Current page'],
@@ -98,8 +99,8 @@ const radii: NamedToken[] = [
   ['--r-card', 'Card'], ['--r-panel', 'Panel'], ['--r-menu', 'Menu'], ['--r-dialog', 'Dialog'], ['--r-pill', 'Pill'],
 ]
 const shadows: NamedToken[] = [
-  ['--shadow-knob', 'Switch'], ['--shadow-control', 'Control'], ['--shadow-tile', 'Tile'],
-  ['--shadow-card', 'Card'], ['--shadow-card-hover', 'Card hover'], ['--shadow-float', 'Floating item'], ['--shadow-menu', 'Menu'], ['--shadow-command', 'Command menu'], ['--shadow-dialog', 'Dialog'],
+  ['--shadow-knob', 'Switch'], ['--shadow-control', 'Control'],
+  ['--shadow-card', 'Card'], ['--shadow-float', 'Floating item'], ['--shadow-menu', 'Menu'], ['--shadow-command', 'Command menu'], ['--shadow-dialog', 'Dialog'],
 ]
 const typeNames = type.flatMap(([size, weight]) => ['--text-' + size, '--weight-' + weight])
 const sizeNames = sizes.map(([name]) => name)

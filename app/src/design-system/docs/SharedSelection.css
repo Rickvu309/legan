@@ -1,5 +1,5 @@
 .shared-example {
-  border: 1px solid var(--rule); border-radius: var(--r-panel); box-shadow: var(--shadow-tile);
+  border: 1px solid var(--rule); border-radius: var(--r-panel); box-shadow: var(--shadow-control);
   background: var(--panel); overflow: hidden;
 }
 .shared-panels { display: grid; grid-template-columns: minmax(0, 1fr) minmax(276px, 30%); }
