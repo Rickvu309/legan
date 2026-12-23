@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { smoke } from '../../smoke.mjs'
-import { hostOf, readMove, readSaves, refusedLine, taskAt } from './address.mjs'
+import { addressesAt, hostOf, isSplit, isUsed, readMove, readSaves, refusedLine } from './address.mjs'
 import { readLive, runProgram, sleep } from './platform.mjs'
 
 export function releaseSteps({ io, env, root, logs, waitMs, pollMs }) {
@@ -35,32 +35,35 @@ export function releaseSteps({ io, env, root, logs, waitMs, pollMs }) {
 }
 
 export async function backendSaves({ io, root, siteUrl }) {
-  const task = taskAt(root, (await readLive(siteUrl)).site.commit)
-  const needed = task && (await readMove(siteUrl, task)).state !== 'never'
+  const { task, factory } = addressesAt(root, (await readLive(siteUrl)).site.commit)
+  const { state } = task ? await readMove(siteUrl, task, { factory }) : { state: 'never' }
   let ok = true
-  for (const address of [siteUrl, ...(task ? [task] : [])]) {
-    const second = address === task
+  for (const { address, variable, needed, until } of [
+    { address: siteUrl, needed: true },
+    { address: task, variable: 'TASK_ORIGIN', needed: isUsed(state), until: 'the move' },
+    { address: factory, variable: 'FACTORY_ORIGIN', needed: isSplit(state), until: 'the split' },
+  ].filter(one => one.address)) {
     let found = await readSaves(address)
     for (let tries = 1; found.saves === 'unknown' && tries < 3; tries++) {
       await sleep(1000)
       found = await readSaves(address)
     }
     if (found.saves === 'accepted') io.out(`ok      the backend accepts changes from ${hostOf(address)}`)
-    else if (second && !needed) io.out(`note    ${found.saves === 'refused' ? refusedLine(address, true) : found.detail}. Nobody is sent there before the move`)
+    else if (!needed) io.out(`note    ${found.saves === 'refused' ? refusedLine(address, variable) : found.detail}. Nobody is sent there before ${until}`)
     else {
       ok = false
-      io.out(`failed  ${found.saves === 'refused' ? refusedLine(address, second) : `whether ${hostOf(address)} can save is unknown: ${found.detail}`}`)
+      io.out(`failed  ${found.saves === 'refused' ? refusedLine(address, variable) : `whether ${hostOf(address)} can save is unknown: ${found.detail}`}`)
     }
   }
   return ok
 }
 
-export const smokeCommand = ({ siteUrl, task, backend }) => `node ci/smoke.mjs ${siteUrl}${task ? ` --task ${task}` : ''} --backend ${backend} --version <backend commit> --site-version <site commit>`
+export const smokeCommand = ({ siteUrl, task, factory, backend }) => `node ci/smoke.mjs ${siteUrl}${task ? ` --task ${task}` : ''}${task && factory ? ` --factory ${factory}` : ''} --backend ${backend} --version <backend commit> --site-version <site commit>`
 
-export async function smokeLive({ io, root, siteUrl, backend, fallback, move = null, needTask = false }) {
+export async function smokeLive({ io, root, siteUrl, backend, fallback, move = null, needTask = false, needFactory = false }) {
   const live = await readLive(siteUrl)
-  const task = taskAt(root, live.site.commit)
-  const results = await smoke({ site: siteUrl, task, move, needTask, backend, version: live.backend.commit ?? fallback, siteVersion: live.site.commit ?? fallback })
+  const { task, factory } = addressesAt(root, live.site.commit)
+  const results = await smoke({ site: siteUrl, task, factory, move, needTask, needFactory, backend, version: live.backend.commit ?? fallback, siteVersion: live.site.commit ?? fallback })
   for (const r of results.filter(r => !r.ok)) io.out(`fail    smoke ${r.name}: ${r.detail}`)
   for (const r of results.filter(r => r.note)) io.out(`note    smoke ${r.name}: ${r.detail}`)
   const failed = results.filter(r => !r.ok).length

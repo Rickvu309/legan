@@ -26,8 +26,8 @@ export class HttpError extends Error {
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 const BODY_TYPES = new Set(['application/json', 'multipart/form-data'])
 
-function browserMutationGuard({ siteOrigin, taskOrigin, edgeSecret }: Config): MiddlewareHandler<Env> {
-  const ours = new Set([siteOrigin, taskOrigin])
+function browserMutationGuard({ ownOrigins, taskOrigin, edgeSecret }: Config): MiddlewareHandler<Env> {
+  const ours = new Set(ownOrigins)
   return async (c, next) => {
     const origin = c.req.header('origin')
     const named = edgeSecret ? c.req.header('x-legan-origin') : undefined

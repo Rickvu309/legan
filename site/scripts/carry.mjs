@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 export const KEEP_MS = 24 * 60 * 60 * 1000
 export const HISTORY = 20
-const PAGES = ['/', '/login', '/previous-release', '/previous-release.missing']
+const PAGES = ['/', '/login', '/previous-release/issues', '/previous-release.missing']
 const MAX_FILES = 400
 const MAX_BYTES = 60 * 1024 * 1024
 const HASHED = /[.-][\w-]{8,}\.(js|css|woff2|webp|png|svg)$/

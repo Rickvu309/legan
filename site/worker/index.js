@@ -22,7 +22,10 @@ const DOWNLOAD_TYPES = { sh: 'text/plain; charset=utf-8', ps1: 'text/plain; char
 const SERVES = {
   site: { home: landing, login, logout, kept, app: atItsAddress(oldAppAddress), workspace: atItsAddress(shell), file: siteFile },
   moved: { home: movedHome, login: move, logout, kept, app: move, workspace: move, file: siteFile },
-  task: { home: taskHome, login, logout, kept, app: atItsAddress(oldAppAddress), workspace: atItsAddress(shell), file: taskFile },
+  task: { home: appHome, login, logout, kept, app: atItsAddress(oldAppAddress), workspace: atItsAddress(shell), file: taskFile },
+  factory: { home: appHome, login, logout, kept, app: atItsAddress(oldAppAddress), workspace: atItsAddress(shell), file: taskFile },
+  hub: { home: landing, login, logout, kept, app: atItsAddress(appHome), workspace: atItsAddress(choose), file: siteFile },
+  waiting: { home: move, login: move, logout: move, kept: move, app: move, workspace: move, file: move },
 }
 
 export default {
@@ -42,7 +45,7 @@ export default {
     const at = addressOf(url, env)
     const kind = pageKind(url.pathname)
     const page = await SERVES[at.serves][kind](request, env, url, at, kind)
-    return at.serves === 'task' ? withHeaders(page, { 'x-robots-tag': 'noindex' }) : page
+    return ['task', 'factory'].includes(at.serves) ? withHeaders(page, { 'x-robots-tag': 'noindex' }) : page
   },
 
   async email(message, env) {
@@ -128,9 +131,9 @@ function movedHome(request, env, url, at, kind) {
   return hasSession(request) ? move(request, env, url, at, kind) : landing(request, env, url, at)
 }
 
-async function taskHome(request, env, url) {
+async function appHome(request, env, url, at) {
   const session = await lookup(request, env, url)
-  return redirect(url, session?.workspace ? '/' + session.workspace.slug : '/login')
+  return redirect(url, session?.workspace ? homeOf(at, session.workspace.slug) : '/login')
 }
 
 function siteFile(request, env) {
@@ -142,18 +145,19 @@ async function taskFile(request, env, url) {
   return withHeaders(await env.ASSETS.fetch(new URL('/404', url)), {}, 404)
 }
 
-function askedByOurPage(request, own, other) {
+function askedByOurPage(request, ours) {
   const referer = request.headers.get('referer')
   const site = request.headers.get('sec-fetch-site')
   const dest = request.headers.get('sec-fetch-dest')
-  return URL.canParse(referer) && [own, other].includes(new URL(referer).origin)
+  return URL.canParse(referer) && ours.includes(new URL(referer).origin)
     && [null, 'same-origin', 'same-site'].includes(site) && [null, 'document'].includes(dest)
 }
 
 async function logout(request, env, url, at) {
-  if (request.method === 'HEAD' || !askedByOurPage(request, url.origin, at.other)) return redirect(at.end, '/login#')
+  const [ours, next] = at.hub ? [[url.origin, ...at.others], at.hub] : [[url.origin, at.other], at.other]
+  if (request.method === 'HEAD' || !askedByOurPage(request, ours)) return redirect(at.end, '/login#')
   if (hasSession(request)) await endSession(request, env, url)
-  const answer = at.linked && !url.searchParams.has('last') ? redirect(at.other, '/logout?last') : redirect(at.end, '/login#')
+  const answer = at.linked && next !== url.origin && !url.searchParams.has('last') ? redirect(next, '/logout?last') : redirect(at.end, '/login#')
   answer.headers.set('set-cookie', `${SESSION_COOKIE}=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax`)
   return answer
 }
@@ -291,6 +295,13 @@ async function withPreloads(response, extra, path = '/', tag = '') {
   for (const [name, value] of Object.entries(extra)) headers.set(name, value)
   if (link) headers.set('link', link)
   return new Response(tag ? page.body.replace('</head>', tag + '</head>') : page.body, { status: response.status, headers })
+}
+
+async function choose(request, env, url, at) {
+  if (!hasSession(request)) return redirect(url, '/login?next=' + encodeURIComponent('/' + url.pathname.split('/')[1]))
+  const page = await env.ASSETS.fetch(new URL(APP_ASSETS + 'choose', url))
+  if (!page.ok) return withHeaders(page, { 'cache-control': 'no-store' })
+  return withPreloads(page, { ...APP_HEADERS, 'x-robots-tag': 'noindex', vary: 'cookie', 'cache-control': 'private, no-store' }, '/', placesTag(at.places) + '\n')
 }
 
 async function shell(request, env, url, at) {

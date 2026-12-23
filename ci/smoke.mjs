@@ -1,11 +1,11 @@
 import { parseArgs } from 'node:util'
-import { FACTORY_LINK, NEVER_REDIRECT, OLD_LINK, answerOf, hostOf, isRedirect, isSettled, isUsed, keptProblem, moveLine, pageProblem, readMove, readSaves, refusedLine } from './ops/release/address.mjs'
+import { FACTORY_LINK, NEVER_REDIRECT, OLD_LINK, answerOf, hostOf, isRedirect, isSettled, isSplit, isUsed, keptProblem, moveLine, pageProblem, readMove, readSaves, refusedLine } from './ops/release/address.mjs'
 import { ask } from './ops/release/platform.mjs'
 
-const USAGE = 'Usage: node ci/smoke.mjs <site origin> [--task <second site origin>] [--move on|split|back|never] [--backend <direct backend origin>] [--version <expected version>] [--site-version <expected site commit>] [--timeout <ms>]'
+const USAGE = 'Usage: node ci/smoke.mjs <site origin> [--task <second site origin>] [--factory <third site origin>] [--move on|split|back|never] [--backend <direct backend origin>] [--version <expected version>] [--site-version <expected site commit>] [--timeout <ms>]'
 const PROBE_ORIGIN = 'https://smoke.invalid'
 
-export async function smoke({ site, origin = site, task = null, move = null, needTask = false, backend, version, siteVersion, timeout = 15_000 }) {
+export async function smoke({ site, origin = site, task = null, factory = null, move = null, needTask = false, needFactory = false, backend, version, siteVersion, timeout = 15_000 }) {
   const results = []
   const check = async (name, run) => {
     try {
@@ -40,7 +40,7 @@ export async function smoke({ site, origin = site, task = null, move = null, nee
   }
   const saves = async (base, from) => {
     const found = await readSaves(base, { origin: from, timeout })
-    if (found.saves === 'refused') throw new Error(refusedLine(base, base === task))
+    if (found.saves === 'refused') throw new Error(refusedLine(base, { [task]: 'TASK_ORIGIN', [factory]: 'FACTORY_ORIGIN' }[base]))
     if (found.saves === 'unknown') throw new Error(`whether ${hostOf(base)} can save is unknown: ${found.detail}`)
     return `the backend accepts changes from ${hostOf(from)}`
   }
@@ -77,10 +77,10 @@ export async function smoke({ site, origin = site, task = null, move = null, nee
   await check('site saves', () => saves(site, origin))
   await check('site redirects', () => stays(site))
   if (task) {
-    const found = await readMove(site, task, { timeout })
+    const found = await readMove(site, task, { factory, timeout })
     await check('move', async () => {
       if (!isSettled(found.state) || (move && found.state !== move)) throw new Error(`${moveLine(found)}${move && found.state !== move ? `, expected ${move}` : ''}`)
-      return `${moveLine(found)}: ${found.state === 'split' ? `${OLD_LINK} goes to ${hostOf(task)}, ${FACTORY_LINK} to ${hostOf(site)}, and /login stays` : `${hostOf(site)}/login and ${OLD_LINK} ${found.state === 'on' ? `go to ${hostOf(task)}` : 'stay'}`}`
+      return `${moveLine(found)}: ${found.state === 'split' ? `${OLD_LINK} goes to ${hostOf(task)}, ${FACTORY_LINK} to ${hostOf(factory)}, and /login stays` : `${hostOf(site)}/login and ${OLD_LINK} ${found.state === 'on' ? `go to ${hostOf(task)}` : 'stay'}`}`
     })
     const from = results.length
     await check('task page', async () => {
@@ -93,15 +93,29 @@ export async function smoke({ site, origin = site, task = null, move = null, nee
     await check('task saves', () => saves(task, task))
     await check('kept page', async () => {
       const used = isUsed(found.state)
-      for (const [base, other] of [[site, task], [task, site]]) {
+      for (const [base, other] of [[site, task], [task, site], ...(found.state === 'split' ? [[factory, task]] : [])]) {
         const res = await ask(base, '/kept', { timeout })
         const problem = used ? keptProblem(res, other) : res.status === 404 ? null : `/kept answered ${answerOf(res)}, expected 404 before the move`
         if (problem) throw new Error(`${hostOf(base)}: ${problem}`)
       }
-      return used ? 'each address lets only the other one frame it' : '404 at both addresses before the move'
+      return used ? 'each address lets only one other frame it' : '404 at both addresses before the move'
     })
     if (!needTask && found.state === 'never') for (const result of results.slice(from)) if (!result.ok) Object.assign(result, { ok: true, note: true, detail: `${result.detail}. Nobody is sent to ${hostOf(task)} before the move` })
     await check('task redirects', () => stays(task))
+    if (factory) {
+      const split = isSplit(found.state)
+      const start = results.length
+      await check('factory page', async () => {
+        const problem = await pageProblem(factory, true, { timeout, ...(!split && { sendsTo: task }) })
+        if (problem) throw new Error(`${hostOf(factory)}${problem.path} answered ${answerOf(problem.res)}: expected ${split ? '/ to go to its own /login, and /login to be a page' : `/ to go to ${hostOf(task)} until the split`}`)
+        return split ? '/ goes to /login, 200 text/html' : `/ goes to ${hostOf(task)} until the split`
+      })
+      if (siteVersion) await check('factory version', () => stamped(factory))
+      await check('factory health', () => health(factory))
+      await check('factory saves', () => saves(factory, factory))
+      if (!needFactory && !split) for (const result of results.slice(start)) if (!result.ok) Object.assign(result, { ok: true, note: true, detail: `${result.detail}. Nobody is sent to ${hostOf(factory)} before the split` })
+      await check('factory redirects', () => stays(factory))
+    }
   }
   if (backend) {
     await check('backend health', () => health(backend))
@@ -120,19 +134,20 @@ export const smokeLine = ({ name, ok, note, detail }) => `${note ? 'note' : ok ?
 async function main() {
   let parsed
   try {
-    parsed = parseArgs({ options: { task: { type: 'string' }, move: { type: 'string' }, backend: { type: 'string' }, version: { type: 'string' }, 'site-version': { type: 'string' }, timeout: { type: 'string' } }, allowPositionals: true })
+    parsed = parseArgs({ options: { task: { type: 'string' }, factory: { type: 'string' }, move: { type: 'string' }, backend: { type: 'string' }, version: { type: 'string' }, 'site-version': { type: 'string' }, timeout: { type: 'string' } }, allowPositionals: true })
   } catch {
     parsed = null
   }
   const site = parsed?.positionals.length === 1 ? parsed.positionals[0] : null
   const timeout = parsed?.values.timeout === undefined ? 15_000 : Number(parsed.values.timeout)
   const task = parsed?.values.task ?? null
+  const factory = parsed?.values.factory ?? null
   const move = parsed?.values.move ?? null
-  if (!site || !URL.canParse(site) || (task && !URL.canParse(task)) || (move && (!task || !isSettled(move))) || (parsed.values.backend && !URL.canParse(parsed.values.backend)) || !(timeout > 0)) {
+  if (!site || !URL.canParse(site) || (task && !URL.canParse(task)) || (factory && (!task || !URL.canParse(factory))) || (move === 'split' && !factory) || (move && (!task || !isSettled(move))) || (parsed.values.backend && !URL.canParse(parsed.values.backend)) || !(timeout > 0)) {
     console.error(USAGE)
     process.exit(2)
   }
-  const results = await smoke({ site: new URL(site).origin, task: task && new URL(task).origin, move, needTask: ['on', 'split'].includes(move), backend: parsed.values.backend, version: parsed.values.version, siteVersion: parsed.values['site-version'], timeout })
+  const results = await smoke({ site: new URL(site).origin, task: task && new URL(task).origin, factory: factory && new URL(factory).origin, needFactory: move === 'split', move, needTask: ['on', 'split'].includes(move), backend: parsed.values.backend, version: parsed.values.version, siteVersion: parsed.values['site-version'], timeout })
   for (const result of results) console.log(smokeLine(result))
   const failed = results.filter(result => !result.ok).length
   console.log(failed ? `${failed} of ${results.length} checks failed.` : `All ${results.length} checks passed.`)

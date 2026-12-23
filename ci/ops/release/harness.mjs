@@ -118,7 +118,7 @@ const body = req => new Promise(resolve => {
 })
 
 export async function startPlatform({ site = null, backend = null, upDelayMs = 50, restartDownMs = 300, restartVersion = null, staleEvery = 0, mixedAnswers = 6 } = {}) {
-  const state = { site, backend, siteHistory: [], siteFiles: {}, fileRequests: [], previousSite: null, versionAnswers: 0, deployments: [], runner: null, pending: null, downUntil: 0, move: 'never', mixed: false, next: null, answers: 0, taskUp: true, accepts: null, redirects: [], controls: [], writes: [] }
+  const state = { site, backend, siteHistory: [], siteFiles: {}, fileRequests: [], previousSite: null, versionAnswers: 0, deployments: [], runner: null, pending: null, downUntil: 0, move: 'never', mixed: false, next: null, answers: 0, taskUp: true, factoryUp: true, accepts: null, redirects: [], controls: [], writes: [] }
   let clock = Date.UTC(2026, 11, 18, 8, 0, 0)
   const timers = new Set()
   const later = (fn, ms) => timers.add(setTimeout(fn, ms))
@@ -140,15 +140,18 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
   const healthy = () => state.backend && Date.now() >= state.downUntil
   const health = res => healthy() ? send(res, 200, { ok: true, version: state.backend, db: 'ok' }) : send(res, 503, { error: { code: 'unavailable' } })
   const origins = {}
+  const turns = {}
   const moveTo = json => {
     if (json.name !== 'TASK_MOVE') return
     state.mixed = true
     state.answers = 0
     state.next = json.value
   }
-  const serve = second => async (req, res) => {
+  const serve = place => async (req, res) => {
+    const second = place === 'task'
+    const third = place === 'factory'
     const path = new URL(req.url, 'http://site').pathname
-    if (second && !state.taskUp) return req.socket.destroy()
+    if ((second && !state.taskUp) || (third && !state.factoryUp)) return req.socket.destroy()
     if (state.redirects.includes(path)) {
       res.writeHead(302, { location: origins.task + req.url })
       return res.end()
@@ -158,7 +161,7 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
       const json = await body(req)
       if (what !== 'deployments' && what !== 'deployment') state.controls.push(what)
       if (what === 'variable' && json.name === 'LEGAN_VERSION') state.pending = json.value
-      if (what === 'variable' && json.name === 'TASK_ORIGIN') state.accepts = [origins.site, json.value]
+      if (what === 'variable' && ['TASK_ORIGIN', 'FACTORY_ORIGIN'].includes(json.name)) state.accepts = [...new Set([origins.site, ...(state.accepts ?? []), json.value])]
       if (what === 'up') later(() => {
         state.backend = state.pending
         addDeployment(state.pending, { message: json.message })
@@ -205,49 +208,56 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
     if (path === '/api/health') return health(res)
     if (path === '/runner/manifest.json') return state.runner ? send(res, 200, { version: state.runner }) : send(res, 404, {})
     if (path === '/api/edge-probe') {
-      const accepted = state.accepts ?? [origins.site, origins.task]
+      const accepted = state.accepts ?? [origins.site, origins.task, origins.factory]
       return accepted.includes(req.headers.origin) ? send(res, 404, { error: { code: 'not_found' } }) : send(res, 403, { error: { code: 'origin_refused' } })
     }
-    if (second && path === '/') {
+    if ((second || (third && state.move === 'split' && !state.mixed)) && path === '/') {
       res.writeHead(302, { location: '/login' })
       return res.end()
     }
     if (state.mixed && state.next && state.answers >= mixedAnswers) Object.assign(state, { mixed: false, move: state.next, next: null })
-    const now = !state.mixed ? state.move : ++state.answers % 2 === 0 ? state.next ?? 'on' : state.next ? state.move : 'never'
+    if (state.mixed) state.answers++
+    const turn = state.mixed && (turns[place + path] = (turns[place + path] ?? 0) + 1)
+    const now = !state.mixed ? state.move : turn % 2 === 0 ? state.next ?? 'on' : state.next ? state.move : 'never'
     if (path === '/kept') {
       const used = now !== 'never'
       res.writeHead(used ? 200 : 404, { 'content-type': 'text/html', ...(used ? { 'content-security-policy': `default-src 'none'; frame-ancestors ${state.framedBy ?? (second ? origins.site : origins.task)}` } : {}) })
       return res.end()
     }
     const inFactory = /^\/[^/]+\/factory(\/|$)/.test(path)
-    const moves = second ? now === 'split' && inFactory : now === 'on' || (now === 'split' && !inFactory && path !== '/login')
-    if (moves && !/^\/($|api|install|runner)/.test(path)) {
-      res.writeHead(302, { location: (second ? origins.site : origins.task) + req.url })
+    const lives = now !== 'split' ? (third || (place === 'site' && now === 'on') ? 'task' : place) : path === '/login' ? place : inFactory ? 'factory' : 'task'
+    if (lives !== place && !/^\/(api|install|runner)/.test(path) && (path !== '/' || (third && now !== 'split'))) {
+      res.writeHead(302, { location: origins[lives] + req.url })
       return res.end()
     }
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
     res.end('<!doctype html><title>Legan</title>')
   }
-  const siteServer = await listen(serve(false))
-  const taskServer = await listen(serve(true))
+  const siteServer = await listen(serve('site'))
+  const taskServer = await listen(serve('task'))
+  const factoryServer = await listen(serve('factory'))
   origins.site = siteServer.origin
   origins.task = taskServer.origin
+  origins.factory = factoryServer.origin
   const backendServer = await listen((req, res) => {
     const path = new URL(req.url, 'http://backend').pathname
     if (path === '/api/health') return health(res)
     send(res, 404, { error: { code: 'not_found' } })
   })
-  return { state, seed, site: siteServer.origin, task: taskServer.origin, backend: backendServer.origin, close: () => {
+  return { state, seed, site: siteServer.origin, task: taskServer.origin, factory: factoryServer.origin, backend: backendServer.origin, close: () => {
     for (const timer of timers) clearTimeout(timer)
-    return Promise.all([siteServer.close(), taskServer.close(), backendServer.close()])
+    return Promise.all([siteServer.close(), taskServer.close(), factoryServer.close(), backendServer.close()])
   } }
 }
 
-export const wranglerAt = ({ backend, task }) => JSON.stringify({ routes: task ? [{ pattern: new URL(task).host, custom_domain: true }] : [], vars: { BACKEND_ORIGIN: backend, ...(task ? { TASK_ORIGIN: task } : {}) } })
+export const wranglerAt = ({ backend, task, factory }) => JSON.stringify({
+  routes: [task, factory].filter(Boolean).map(origin => ({ pattern: new URL(origin).host, custom_domain: true })),
+  vars: { BACKEND_ORIGIN: backend, ...(task ? { TASK_ORIGIN: task } : {}), ...(factory ? { FACTORY_ORIGIN: factory } : {}) },
+})
 export const MOVED = platform => ({
   'site/wrangler.jsonc': wranglerAt(platform),
-  'site/worker/addresses.js': "export const split = env => env.TASK_MOVE === 'split'\n",
-  'server/src/platform/config.ts': 'export const names = ["TASK_ORIGIN"]\n',
+  'site/worker/addresses.js': 'export const split = env => env.TASK_MOVE && env.FACTORY_ORIGIN\n',
+  'server/src/platform/config.ts': 'export const names = ["TASK_ORIGIN", "FACTORY_ORIGIN"]\n',
 })
 
 export function makeRepo({ backendOrigin }) {

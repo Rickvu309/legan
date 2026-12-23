@@ -144,7 +144,7 @@ ${immutableFiles.map(path => `${path}\n  Cache-Control: public, max-age=31536000
 const appOut = join(dist, 'assets/app')
 const app = spawnSync(vite, ['build', '--mode', 'product', '--outDir', appOut, '--emptyOutDir', '--logLevel', 'warn'], { cwd: appDir, stdio: 'inherit' })
 if (app.status !== 0) throw new Error(`The app build failed with ${app.status ?? app.signal}`)
-for (const page of ['index.html', 'login.html']) if (!existsSync(join(appOut, page))) throw new Error(`The app build wrote no ${page}`)
+for (const page of ['index.html', 'login.html', 'choose.html']) if (!existsSync(join(appOut, page))) throw new Error(`The app build wrote no ${page}`)
 
 const primaryFont = readdirSync(appOut).find(name => /^InterVariable-primary-[\w-]+\.woff2$/.test(name))
 if (!primaryFont) throw new Error('The app build wrote no primary InterVariable font')
@@ -155,7 +155,7 @@ const keptName = `kept-page-${hashOf(keptScript)}.js`
 writeFileSync(join(appOut, keptName), keptScript)
 writeFileSync(join(appOut, 'kept.html'), readFileSync(join(src, 'kept.html'), 'utf8').replace('/kept.js', `/${keptName}`))
 const recoverScript = '<script src="/assets/app/recover.js"></script>'
-for (const page of ['index.html', 'login.html']) {
+for (const page of ['index.html', 'login.html', 'choose.html']) {
   const file = join(appOut, page)
   let html = readFileSync(file, 'utf8')
   if (!html.includes(fontPreload)) html = html.replace('</head>', `  ${fontPreload}\n</head>`)

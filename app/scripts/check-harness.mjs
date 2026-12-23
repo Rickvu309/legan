@@ -140,13 +140,13 @@ const inspect = f => {
   return moduleCache.get(f)
 }
 
-rule('ds/entry-only-imports', 'error', 'Pages, shell and auth consume UI through the public entry. The sign-in screens may use the smaller signin.ts entry, the boot script may use the frameSizes.ts entry, only the local styleguide may also show documentation specimens, and stories may use the design system\'s testing helpers.', report => {
+rule('ds/entry-only-imports', 'error', 'Pages, shell and auth consume UI through the public entry. The sign-in screens and the page that offers the apps may use the smaller signin.ts entry, the boot script may use the frameSizes.ts entry, only the local styleguide may also show documentation specimens, and stories may use the design system\'s testing helpers.', report => {
   for (const f of appCode) {
     for (const dep of inspect(f).imports) {
       const target = localPath(f, dep.path, SRC)
       if (!target || !under(target, DS) || target === join(DS, 'index.ts') || target === join(DS, 'index')) continue
       if (under(f, join(SRC, 'styleguide')) && under(target, join(DS, 'docs'))) continue
-      if (target === join(DS, 'signin.ts') && under(f, join(SRC, 'auth'))) continue
+      if (target === join(DS, 'signin.ts') && ['auth', 'choose'].some(folder => under(f, join(SRC, folder)))) continue
       if (target === join(DS, 'frameSizes.ts') && f === join(SRC, 'boot.ts')) continue
       if (/\.stories\.[jt]sx?$/.test(f) && under(target, join(DS, 'testing'))) continue
       report(f, dep.line, `deep import '${dep.path}'. Import from '${relative(dirname(f), DS)}'`)

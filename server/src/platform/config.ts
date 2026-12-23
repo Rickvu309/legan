@@ -36,6 +36,7 @@ const schema = z.object({
   HOST: z.string().trim().min(1).default('0.0.0.0'),
   SITE_ORIGIN: origin,
   TASK_ORIGIN: optionalText.pipe(origin.optional()),
+  FACTORY_ORIGIN: optionalText.pipe(origin.optional()),
   FILES_DIR: z.string().min(1).default('data/files'),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   EDGE_SECRET: z
@@ -108,6 +109,7 @@ const schema = z.object({
 
   .refine(e => !e.LEGAN_LOOPBACK_PROXIES || isLocal(e.SITE_ORIGIN), { path: ['LEGAN_LOOPBACK_PROXIES'], message: 'works only when SITE_ORIGIN is localhost' })
   .refine(e => !e.LEGAN_LOOPBACK_PROXIES || !e.TASK_ORIGIN || isLocal(e.TASK_ORIGIN), { path: ['LEGAN_LOOPBACK_PROXIES'], message: 'works only when TASK_ORIGIN is localhost' })
+  .refine(e => !e.LEGAN_LOOPBACK_PROXIES || !e.FACTORY_ORIGIN || isLocal(e.FACTORY_ORIGIN), { path: ['LEGAN_LOOPBACK_PROXIES'], message: 'works only when FACTORY_ORIGIN is localhost' })
   .superRefine((e, ctx) => {
     const s3 = { S3_ENDPOINT: e.S3_ENDPOINT, S3_BUCKET: e.S3_BUCKET, S3_ACCESS_KEY_ID: e.S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY: e.S3_SECRET_ACCESS_KEY }
     const missing = Object.entries(s3).filter(([, value]) => !value).map(([name]) => name)
@@ -144,6 +146,7 @@ export type Config = {
   host: string
   siteOrigin: string
   taskOrigin: string
+  ownOrigins: readonly string[]
   filesDir: string
   logLevel: 'debug' | 'info' | 'warn' | 'error'
   edgeSecret: Secret<string> | null
@@ -170,6 +173,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     host: e.HOST,
     siteOrigin: e.SITE_ORIGIN,
     taskOrigin: e.TASK_ORIGIN ?? e.SITE_ORIGIN,
+    ownOrigins: [...new Set([e.SITE_ORIGIN, e.TASK_ORIGIN, e.FACTORY_ORIGIN].filter(own => own !== undefined))],
     filesDir: e.FILES_DIR,
     logLevel: e.LOG_LEVEL,
     edgeSecret: e.EDGE_SECRET,
