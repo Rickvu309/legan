@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { getRoute } from '../../../lib/router.ts'
+import type { Block } from '../../../../../shared/index.ts'
+import { getRoute, navigate } from '../../../lib/router.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 
@@ -141,3 +142,60 @@ export const OnAPhone: Story = {
     await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(320)
   },
 }
+
+const SCALE = [
+  { id: 's-p', type: 'p', text: 'Clients pay late because nobody tells them the date is close.', html: 'Clients pay late because nobody tells them the <code>date</code> is close.' },
+  { id: 's-h1', type: 'h', level: 1, text: 'Reminders' },
+  { id: 's-h2', type: 'h', text: 'How it works' },
+  { id: 's-h3', type: 'h', level: 3, text: 'Timing' },
+  { id: 's-li', type: 'li', text: 'The email goes out three days before the due date.' },
+  { id: 's-table', type: 'table', text: '', rows: [['Step', 'Days'], ['First', '3']] },
+] as Block[]
+const sameText = () => {
+  patch('documents', 'q1-brief', { title: 'Reminder guide', body: SCALE })
+  update(s => ({ requirements: s.requirements?.map(one => one.key === 'REQ-1' ? { ...one, title: 'Reminder guide', body: SCALE } : one) }))
+}
+const typeOf = (el: Element) => {
+  const { fontSize, lineHeight, fontWeight, letterSpacing } = getComputedStyle(el)
+  return `${fontSize} / ${lineHeight} ${fontWeight} ${parseFloat(letterSpacing) || 0}px`
+}
+const typeOfPage = async (canvasElement: HTMLElement) => {
+  await waitFor(() => expect(canvasElement.querySelectorAll('main .ws-editor [data-block]').length).toBeGreaterThanOrEqual(5))
+  const all = (selector: string) => [...canvasElement.querySelectorAll('main ' + selector)]
+  return {
+    title: typeOf(all('.type-title')[0]!),
+    blocks: SCALE.filter(one => one.type !== 'table').map(one => typeOf(all(`.ws-editor [data-block="${one.id}"]`)[0]!)),
+    code: typeOf(all('.ws-editor code')[0]!),
+    cells: all('.ed-cell').map(typeOf),
+  }
+}
+
+export const RecordTextScale: Story = {
+  ...page('/requirement/REQ-1', { setup: sameText }),
+  name: 'A document is set in the same sizes as a requirement',
+  play: async ({ canvasElement }) => {
+    const requirement = await typeOfPage(canvasElement)
+    navigate(LIST + '/q1-brief')
+    await waitFor(() => expect(canvasElement.querySelector('main .ws-doc-title')).not.toBeNull())
+    const document = await typeOfPage(canvasElement)
+    await expect(document).toEqual(requirement)
+    await expect(document.title).toMatch(/^24\.7px/)
+    await expect(document.blocks[0]).toBe('14px / 22.4px 400 0px')
+    await expect(document.blocks[2]).toBe('19px / 24.7px 500 0px')
+  },
+}
+
+export const NormalTracking: Story = {
+  ...page(LIST + '/q1-brief', { setup: sameText }),
+  name: 'Text under 20 px has normal tracking',
+  play: async ({ canvasElement }) => {
+    await typeOfPage(canvasElement)
+    const tight = [...canvasElement.querySelectorAll<HTMLElement>('main .ws-doc-col *')]
+      .filter(el => [...el.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim()))
+      .filter(el => parseFloat(getComputedStyle(el).fontSize) < 20 && (parseFloat(getComputedStyle(el).letterSpacing) || 0) !== 0)
+      .map(el => `${el.textContent}: ${getComputedStyle(el).letterSpacing}`)
+    await expect(tight).toEqual([])
+  },
+}
+
+export const RecordTextScaleDark: Story = { ...page(LIST + '/q1-brief', { setup: sameText }), name: 'A document in the sizes of a requirement, dark', globals: { theme: 'dark' } }

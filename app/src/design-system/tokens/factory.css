@@ -6,6 +6,8 @@
   --tracking-prose: 0em;
   --tracking-editor-heading: 0em;
   --tracking-id: 0em;
+  --tracking-subheading: 0em;
+  --tracking-code: 0em;
   --weight-normal: var(--weight-regular);
   --weight-semibold: var(--weight-medium);
   --type-title: var(--weight-medium) 24.7px/1.3 var(--font-sans);
@@ -43,7 +45,7 @@
   --raised: #FDFCFC;
   --group-surface: #F5F4F4;
   --rule: #ECEBEB;
-  --current: #ECEBEB;
+  --current: #E4E3E3;
   --field: #DAD9D9;
   --ink: #1D1918;
   --heading: #1D1918;
@@ -58,7 +60,7 @@
   --raised: #201F1F;
   --group-surface: #1B1A1A;
   --rule: #2C2B2B;
-  --current: #1D1D1C;
+  --current: #282727;
   --field: #3B3A3A;
   --ink: #DCDADA;
   --heading: #ECEBEA;

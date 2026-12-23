@@ -8,6 +8,10 @@
 .ws-doc { display: flex; justify-content: center; padding: 0 52px 120px; }
 .ws-doc-col { width: min(100%, 800px); min-width: 0; padding-top: 21px; position: relative; }
 :is(.ws-report, .ws-vh-doc) {
+  --doc-measure: 576px;
+  --doc-wide: min(800px, 100cqi - 104px);
+}
+:root:not([data-look]) :is(.ws-report, .ws-vh-doc) {
   --type-title: var(--weight-semibold) 28px/36px var(--font-sans);
   --type-reading: var(--weight-normal) 17px/1.6 var(--font-sans);
   --type-editor-heading: var(--weight-semibold) 21px/30px var(--font-sans);
@@ -16,8 +20,6 @@
   --doc-table: var(--weight-normal) var(--text-lg)/var(--leading-relaxed) var(--font-sans);
   --tracking-title: -.011em;
   --tracking-prose: -.011em;
-  --doc-measure: 576px;
-  --doc-wide: min(800px, 100cqi - 104px);
 }
 .ws-report > .ws-doc-col { width: min(100%, var(--doc-measure)); padding-top: 52px; }
 .ws-report .ws-doc-title { margin-top: 0; text-wrap: pretty; }
@@ -164,4 +166,3 @@
   .ws-doc-panel.has-one-bar > .panel-head:has(.dl-slot) { flex-wrap: wrap; height: auto; }
   .ws-doc-onebar.ds-tools:has(.dl-slot) { flex: 1 0 100%; }
 }
-.ws-doc-panel.has-one-bar .ws-report { --type-title: var(--weight-semibold) var(--text-2xl)/calc(32 / 24) var(--font-sans); }

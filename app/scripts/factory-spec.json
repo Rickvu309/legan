@@ -24,6 +24,9 @@
   },
   "thresholds": {"railWidth": null, "panelRadius": {"min": 0, "max": 0}},
   "roles": [
+    {"selector": ":is(.ws-report .ws-doc-title, .ws-vh-doc .type-title)", "check": "type", "role": "typography.documentTitle", "scope": "page", "part": "Document title, as a requirement's", "use": "the .type-title class", "witness": "pages-factory-documents--saved-page"},
+    {"selector": ":is(.ws-report, .ws-vh-doc) .type-reading", "check": "type", "role": "typography.body", "scope": "page", "part": "Document text, as a requirement's", "use": "the .type-reading class", "witness": "pages-factory-documents--saved-page"},
+    {"selector": ":is(.ws-report, .ws-vh-doc) .type-editor-heading", "check": "type", "role": "typography.editorHeading", "scope": "page", "part": "Document heading, as a requirement's", "use": "the .type-editor-heading class", "witness": "pages-factory-documents--saved-page"},
     {"selector": ".rt-group .group-head", "check": "height", "role": "list.tableGroup.height", "scope": "page", "part": "Group row of a ruled table, as tall as its rows on a touch screen", "use": "RecordTable with ruled", "witness": "pages-work-order-views--table"},
     {"selector": ".side .fac-switch > .txt-trunc", "check": "type", "role": "typography.projectName", "scope": "page", "part": "Project name", "use": "SidebarItem with the fac-switch class", "witness": "pages-factory-frame--home"},
     {"selector": ".side .nav-item", "check": "height", "role": "frame.sidebar.navItem.height", "scope": "page", "part": "Sidebar row", "use": "SidebarItem", "witness": "pages-factory-frame--home"},

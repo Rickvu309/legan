@@ -7,13 +7,13 @@
 .ws-b[data-hint]:focus:is(:empty, :has(> br:only-child))::before { content: attr(data-hint); }
 .ws-b.wx-h { color: var(--heading); }
 .ws-b.wx-h1 { font: var(--doc-h1, var(--weight-semibold) 22px/29.6px var(--font-sans)); letter-spacing: -.07px; font-feature-settings: var(--features-prose); }
-.ws-b.wx-h3 { font: var(--doc-h3, var(--weight-semibold) 17px/24px var(--font-sans)); letter-spacing: .1px; font-feature-settings: var(--features-prose); }
+.ws-b.wx-h3 { font: var(--doc-h3, var(--weight-semibold) 17px/24px var(--font-sans)); letter-spacing: var(--tracking-subheading); font-feature-settings: var(--features-prose); }
 .ws-b b { font-weight: var(--weight-semibold); }
 .ws-b.wx-h b { font-weight: 700; }
 .ws-b u { text-decoration-line: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; }
 .ws-b s { text-decoration-line: line-through; }
 .ws-b u s, .ws-b s u { text-decoration-line: underline line-through; }
-.ws-b code { padding: .5px .25em; border-radius: .2em; background: color-mix(in srgb, var(--heading) 5%, transparent); box-shadow: inset 0 0 0 .5px var(--field); font: inherit; font-family: var(--font-mono); font-size: .9375em; line-height: 1.3; letter-spacing: -.1px; }
+.ws-b code { padding: .5px .25em; border-radius: .2em; background: color-mix(in srgb, var(--heading) 5%, transparent); box-shadow: inset 0 0 0 .5px var(--field); font: inherit; font-family: var(--font-mono); font-size: .9375em; line-height: 1.3; letter-spacing: var(--tracking-code); }
 .ws-b a { color: var(--accent-text); text-decoration-line: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 2px; text-decoration-thickness: 1px; cursor: text; }
 .ws-b a:hover { text-decoration-color: currentColor; }
 .ws-b[aria-readonly] a, .ws-b a:is(:active) { cursor: pointer; }
