@@ -1,96 +1,35 @@
 name: remote
-
-run-name: remote ${{ inputs.task }} ${{ inputs.request }}
-
+run-name: remote windows ${{ inputs.request }}
 on:
   workflow_dispatch:
     inputs:
-      task:
-        description: The check to run, as node ci/dev.mjs remote names it
-        required: true
-        type: choice
-        options: [static, ui, storybook, stories, a11y, parity, cli-unit, cli, server, site, docs, image, journeys, factory, journey, drive, bench, proof]
-      options:
-        description: A JSON object of the task's options, checked by ci/remote.mjs
-        required: false
-        type: string
-        default: '{}'
-      sha:
-        description: The commit the run must check out
-        required: false
-        type: string
-        default: ''
-      request:
-        description: The id node ci/dev.mjs remote finds the run by
-        required: false
-        type: string
-        default: ''
-      copies:
-        description: The copies to run side by side, the JSON list 1 to n that node ci/dev.mjs remote --repeat n sends
-        required: false
-        type: string
-        default: '[1]'
-
+      request: { type: string, default: '' }
+      sides: { type: string, default: '["af1f24ee6","b8b34bf70"]' }
 permissions:
   contents: read
-
-concurrency:
-  group: remote-${{ github.ref }}-${{ inputs.task }}
-  cancel-in-progress: true
-
-env:
-  PLAYWRIGHT: 1.65.0
-
 jobs:
   remote:
-    name: ${{ strategy.job-total > 1 && format('remote {0} copy {1}', inputs.task, matrix.copy) || format('remote {0}', inputs.task) }}
-    runs-on: ubuntu-24.04
+    name: windows ${{ matrix.side }} copy ${{ matrix.copy }}
+    runs-on: windows-latest
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        copy: ${{ fromJSON(inputs.copies || '[1]') }}
-    timeout-minutes: 45
-    env:
-      REMOTE_TASK: ${{ inputs.task }}
-      REMOTE_OPTIONS: ${{ inputs.options }}
-      REMOTE_SHA: ${{ inputs.sha }}
-      REMOTE_COPIES: ${{ inputs.copies || '[1]' }}
-      REMOTE_OUT: ${{ github.workspace }}/remote-out
-      CI_ARTIFACTS_DIR: ${{ github.workspace }}/remote-out/failures
-      LEGAN_VERIFY_OUT: ${{ github.workspace }}/verify-out
+        side: ${{ fromJSON(inputs.sides) }}
+        copy: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          fetch-depth: 0
+        with: { fetch-depth: 0 }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version-file: .node-version
-      - id: plan
-        run: node ci/remote.mjs plan
-      - uses: ./.github/actions/setup-app
-        with:
-          browser: ${{ steps.plan.outputs.browser }}
-          playwright-version: ${{ env.PLAYWRIGHT }}
-          cache-scope: ${{ contains(steps.plan.outputs.install, 'site') && 'app-server-site' || (contains(steps.plan.outputs.install, 'server') && 'app-server' || 'app') }}
-      - if: contains(fromJSON('["storybook","stories","a11y","parity"]'), inputs.task)
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
-        with:
-          path: app/node_modules/.cache
-          key: ${{ runner.os }}-storybook-${{ hashFiles('app/bun.lock', 'app/.storybook/**') }}
-          restore-keys: |
-            ${{ runner.os }}-storybook-
-      - if: steps.plan.outputs.install != ''
+        with: { node-version-file: .node-version }
+      - shell: bash
         env:
-          INSTALL: ${{ steps.plan.outputs.install }}
+          SIDE: ${{ matrix.side }}
         run: |
-          for dir in $INSTALL; do
-            if [ -f "$dir/bun.lock" ]; then bun install --frozen-lockfile --cwd "$dir"; fi
-          done
-      - run: node ci/remote.mjs run
-      - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: ${{ strategy.job-total > 1 && format('remote-{0}-{1}', inputs.task, matrix.copy) || format('remote-{0}', inputs.task) }}
-          path: remote-out
-          retention-days: 7
-          if-no-files-found: ignore
+          cp runner/test/repeat-check.mjs "$RUNNER_TEMP/r.mjs"
+          rm -rf runner && git checkout "$SIDE" -- runner
+          cp "$RUNNER_TEMP/r.mjs" runner/test/repeat-check.mjs
+          cd runner
+          for n in 1 2 3 4; do node --test --test-timeout=60000 --test-reporter=tap test/repeat-check.mjs > "../out-$n.txt" 2>&1 & done
+          wait
+          grep -hE "STUCK|^# (pass|fail) " ../out-*.txt
