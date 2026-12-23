@@ -87,6 +87,7 @@ type ComputersAt = {
   says?: { ready: (agent: AgentId, builds: boolean) => string; windowsLine: string; windowsRow: string }
   may?: readonly { label: string; description: string; allowed: boolean }[]
   show?: string | undefined
+  ready?: (computer: string | null) => ReactNode
 }
 
 type Actions = {

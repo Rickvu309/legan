@@ -1,0 +1,19 @@
+.ft-ready { font-variant-numeric: tabular-nums; }
+.ft-ready .setlist-text { flex: 0 1 auto; min-width: 120px; }
+.ft-ready .setlist-control { flex: 1 1 auto; justify-content: flex-end; min-width: 0; max-width: none; gap: var(--space-3); }
+.ft-ready .setlist-row:focus-visible { outline-offset: -2px; border-radius: var(--r-item); }
+.ft-mark.ico { flex: none; width: 16px; height: 16px; color: var(--muted); }
+[data-state=good] .ft-mark.ico { color: var(--tone-success-text); }
+:is([data-state=fix], [data-state=advice]) .ft-mark.ico { color: var(--tone-warning-text); }
+[data-state=waiting] .ft-mark.ico { color: var(--caption); }
+.ft-value { min-width: 0; font-size: var(--text-sm); color: var(--muted); text-align: end; overflow-wrap: anywhere; }
+.btn.ft-repository { height: auto; min-height: var(--control-sm); margin-inline-end: calc(-1 * var(--space-2)); font-size: var(--text-sm); white-space: normal; text-align: end; font-weight: var(--weight-normal); color: var(--muted); }
+.ft-ready-note { font-size: var(--text-sm); line-height: 20px; color: var(--muted); }
+.ft-order { margin-bottom: var(--space-1); overflow-wrap: anywhere; color: var(--muted); }
+.ft-dialog .ft-ready.setlist-card { margin-top: var(--space-2); border-radius: 0; background: none; box-shadow: none; }
+.ft-dialog .ft-ready.setlist-card > .setlist-row.is-compact { min-height: 44px; padding: var(--space-2) 0; }
+.ft-dialog .ft-ready > .setlist-row + .setlist-row::before { inset-inline: 0; }
+.ft-still:empty { display: none; }
+@media (max-width: 480px) {
+  .ft-ready .setlist-control { flex-direction: column; align-items: flex-end; gap: var(--space-1); }
+}

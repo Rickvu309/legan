@@ -2,12 +2,15 @@ import { useMemo, useRef, useState } from 'react'
 import { Button, EmptyState, Icon, Tabs } from '../../../design-system/index.ts'
 import { hrefTo } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
+import { useBuild } from '../attempts/useBuild.tsx'
 import { CheckList } from '../attempts/Evidence.tsx'
 import { filesOf, untested } from '../attempts/checks.ts'
 import type { HomeFacts } from '../home/home.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { StageMark, stageOf } from '../kit/marks.tsx'
 import { specState } from '../kit/spec.ts'
+import { buildAnyway } from '../work-orders/OrderBlocked.tsx'
+import { useOrderRows } from '../work-orders/rows.ts'
 import { reviewPath } from '../review/paths.ts'
 import { builtIn, pullsIn, type Built, type Pull, type Shown } from './workspace.ts'
 
@@ -38,7 +41,7 @@ export function Workspace({ facts, following, tab, onTab }: WorkspaceProps) {
       <div ref={panel} id="fac-work" role="tabpanel" aria-labelledby={`fac-work-${tab}`} tabIndex={0} className="fac-work-body">
         {tab === 'requirements' ? <Requirements facts={facts} /> : tab === 'pulls' ? <Pulls pulls={pulls} /> : (
           <>
-            {chosen ? tab === 'files' ? <Files built={chosen} /> : <Review built={chosen} />
+            {chosen ? tab === 'files' ? <Files built={chosen} /> : <Review built={chosen} attempts={facts.attempts} />
               : <EmptyState variant={following || built.length ? 'inline' : 'compact'} title={following ? 'Nothing to review yet' : 'No builds yet'} text={following ? 'The checks and the changed files show here when the build finishes.' : 'When an agent finishes a build, its checks and its changed files show here.'} />}
             <Others built={built.filter(one => one !== chosen)} onPick={pick} />
           </>
@@ -57,13 +60,24 @@ function Head({ built: { order, attempt } }: { built: Built }) {
   )
 }
 
-function Review({ built }: { built: Built }) {
+const NOTHING_TO_SAVE = () => Promise.resolve()
+
+const BUILDS: ReadonlySet<Built['order']['stage']> = new Set(['ready', 'failed', 'changes_requested'])
+
+function BuildNext({ order, attempts }: { order: Built['order']; attempts: HomeFacts['attempts'] }) {
+  const waitsFor = useOrderRows(order.project).find(one => one.id === order.id)?.waitsFor ?? []
+  const step = useBuild(order, attempts, NOTHING_TO_SAVE, buildAnyway({ key: order.key, waitsFor }), false)
+  return step && <section className="fac-work-next" aria-label="Next step"><div className="fac-work-acts">{step.primary}</div><div className="fac-work-note">{step.note}</div></section>
+}
+
+function Review({ built, attempts }: { built: Built; attempts: HomeFacts['attempts'] }) {
   const { order, attempt } = built
   const waits = order.stage === 'review' && order.latestAttempt === attempt.id
   const nothing = untested(attempt)
   return (
     <>
       <Head built={built} />
+      {BUILDS.has(order.stage) && <BuildNext key={order.id} order={order} attempts={attempts.filter(one => one.order === order.id)} />}
       {attempt.summary && <p className="fac-work-said">{attempt.summary}</p>}
       <section className="fac-at" aria-label="Checks">
         <h3>Checks</h3>

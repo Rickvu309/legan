@@ -5,6 +5,7 @@ import { api } from '../../../lib/remote/index.ts'
 import { getRoute, navigate } from '../../../lib/router.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
+import { access } from '../api.ts'
 import { data } from '../demo.ts'
 import { smallProject } from '../home/storyRecords.ts'
 import { attempt, evidence, PASSED, showReview } from '../review/fixtures.ts'
@@ -176,3 +177,112 @@ const onAPhone = (id: string, name: string): Story => ({
 
 export const ListOnAPhone: Story = onAPhone('pages-factory-computers--list', 'The list')
 export const OneOnAPhone: Story = onAPhone('pages-factory-computers--one', 'One computer')
+
+const ready = (canvasElement: HTMLElement) => within(inPage(canvasElement).getByRole('region', { name: 'Ready to build' }))
+const rowOf = (inside: { getByText: (text: string, options: { selector: string }) => HTMLElement }, label: string) => inside.getByText(label, { selector: '.setlist-label' }).closest<HTMLElement>('.setlist-row')!
+
+export const ReadyChecksAreAdvice: Story = {
+  ...page(LIST, { setup: fleet([studio({ repos: [repo(PORTAL, { checks: [] })] })]) }),
+  name: 'Ready to build: no checks is advice, and the repository leads to General',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(ready(canvasElement).getByText('You can build. The review will show no checks.')).toBeVisible())
+    const set = ready(canvasElement).getByRole('button', { name: 'Set checks, Checks' })
+    await userEvent.click(set)
+    const how = within(await screen.findByRole('dialog', { name: 'Set checks' }))
+    await userEvent.click(how.getByRole('button', { name: 'Check again' }))
+    await waitFor(() => expect(how.getByRole('status')).toHaveTextContent('Not yet. Checks: None set.'))
+    update({ computers: [studio()] })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Set checks' })).toBeNull())
+    await waitFor(() => expect(rowOf(ready(canvasElement), 'Checks')).toHaveFocus())
+    await expect(rowOf(ready(canvasElement), 'Checks')).toHaveTextContent('npm test')
+    await expect(rowOf(ready(canvasElement), 'GitHub CLI')).toHaveTextContent('Not known')
+    await userEvent.click(ready(canvasElement).getByRole('link', { name: 'kestrel/client-portal' }))
+    await waitFor(() => expect(getRoute().path).toBe('/factory/invoices/settings'))
+  },
+}
+
+export const ReadyPaused: Story = {
+  ...page(STUDIO_PAGE, { setup: fleet([studio({ pausedAt: ago(5) })], [account('mach_studio', { state: 'signed_out' })]) }),
+  name: 'Ready to build: Resume resumes the computer there, and signing in shows its command',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(ready(canvasElement).getByText('Two things to fix.')).toBeVisible())
+    const { machines } = api()
+    const { setPaused } = machines
+    machines.setPaused = (async () => { update({ computers: [studio()] }) }) as unknown as typeof setPaused
+    try {
+      await userEvent.click(ready(canvasElement).getByRole('button', { name: 'Resume, Computer' }))
+      await waitFor(() => expect(ready(canvasElement).getByText('Studio Mac is online')).toBeVisible())
+    } finally {
+      machines.setPaused = setPaused
+    }
+    await userEvent.click(ready(canvasElement).getByRole('button', { name: 'Sign in, Agent account' }))
+    const how = within(await screen.findByRole('dialog', { name: 'Sign in' }))
+    await expect(how.getByText(/account login claude/)).toBeInTheDocument()
+  },
+}
+
+export const ReadyNoComputer: Story = {
+  ...page(LIST, { setup: fleet([], []) }),
+  name: 'Ready to build: with no computer there is one Add computer, and the rest waits',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(ready(canvasElement).getByText('Connect a computer to start.')).toBeVisible())
+    await expect(inPage(canvasElement).getAllByRole('button', { name: /Add computer/ })).toHaveLength(1)
+    await expect(ready(canvasElement).getAllByText('Waiting for a computer')).toHaveLength(4)
+    await expect(inPage(canvasElement).queryByRole('region', { name: 'Defaults' })).toBeNull()
+  },
+}
+
+const mayNotBuild = () => {
+  const before = access.answer
+  access.answer = async () => ({ enabled: true, mayBuild: false })
+  return () => { access.answer = before }
+}
+
+const fresh = (computers: Computer[], accounts = [account('mach_studio')]) => () => {
+  blockedOrder(computers, accounts)()
+  update(s => ({ workOrders: s.workOrders!.map(one => ({ ...one, repository: PORTAL })) }))
+}
+
+export const ReadyFromAnOrder: Story = {
+  ...page('/work-order/WO-11', { setup: fresh([studio({ commands: false, repos: [repo(PORTAL, { checks: [] })] })]) }),
+  name: 'Ready to build opens from a work order, and advice leaves Build on',
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await inPage(canvasElement).findAllByRole('button', { name: 'Check setup' }))[0]!)
+    const list = within(await screen.findByRole('dialog', { name: 'Ready to build' }))
+    await waitFor(() => expect(list.getByText(/^You can build\./)).toBeVisible())
+    await expect(rowOf(list, 'Safety sandbox')).toHaveTextContent('Can’t start on Studio Mac')
+    await expect(list.getByRole('button', { name: /^Build/ })).toBeEnabled()
+    await userEvent.click(list.getByRole('button', { name: 'Repair, Safety sandbox' }))
+    await waitFor(() => expect(getRoute().path).toBe(STUDIO_PAGE))
+    await expect(screen.queryByRole('dialog')).toBeNull()
+  },
+}
+
+export const ReadyFromAnOrderDark: Story = { ...page('/work-order/WO-11', { setup: fresh([studio()]) }), globals: { theme: 'dark' } }
+
+export const MayNotBuild: Story = {
+  ...page('/work-order/WO-11', { setup: fresh([studio()]), beforeEach: mayNotBuild }),
+  name: 'A person who may not build yet reads it beside Build, and can still check the setup',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(inPage(canvasElement).getAllByText('Building isn’t open for your account yet.')[0]).toBeVisible())
+    await userEvent.click(inPage(canvasElement).getAllByRole('button', { name: 'Check setup' })[0]!)
+    const list = within(await screen.findByRole('dialog', { name: 'Ready to build' }))
+    await waitFor(() => expect(list.getByText('Your setup is ready.')).toBeVisible())
+    await expect(rowOf(list, 'Build access')).toHaveTextContent('Building isn’t open for your account yet.')
+    await expect(list.queryByRole('button', { name: /^Build/ })).toBeNull()
+  },
+}
+
+export const ReadyFromAgents: Story = {
+  ...page('/factory/invoices/agents?show=review', { setup: () => update({ computers: [studio({ pausedAt: ago(5) }), box()], agentAccounts: [account('mach_studio')] }) }),
+  name: 'Ready to build opens beside a chat, for the build that is shown',
+  play: async ({ canvasElement }) => {
+    const work = within(await inPage(canvasElement).findByRole('region', { name: 'Workspace' }))
+    await userEvent.click(work.getByRole('button', { name: /Count how many days late each client pays/ }))
+    await userEvent.click(await work.findByRole('button', { name: 'Check setup' }))
+    const list = within(await screen.findByRole('dialog', { name: 'Ready to build' }))
+    await waitFor(() => expect(list.getByText('Count how many days late each client pays')).toBeVisible())
+    await userEvent.click((await list.findAllByRole('button', { name: /^Choose/ }))[0]!)
+    await waitFor(() => expect(getRoute().path, 'the pickers are on the work order').toBe('/work-order/WO-18'))
+  },
+}

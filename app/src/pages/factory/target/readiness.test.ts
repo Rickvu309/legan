@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { AgentAccount, Computer, MachineRepository, WorkBlock, WorkTargets } from '../../../../../shared/index.ts'
+import { readinessOf } from './readiness.ts'
+import { readTarget, type Choice, type Facts } from './target.ts'
+
+const REPO = 'github.com/kestrel/client-portal'
+const held = (more: Partial<MachineRepository> = {}): MachineRepository => ({ key: REPO, name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [{ name: 'Types', command: 'npm run types' }, { name: 'Tests', command: 'npm test' }], ...more })
+const studio = (more: Partial<Computer> = {}): Computer => ({ id: 'm1', name: 'Studio Mac', os: 'macOS 16.2', status: 'online', lastSeenAt: null, runnerVersion: '0.3.0', updateAvailable: false, agents: [], commands: true, proxy: null, repos: [held()], ...more })
+const account = (more: Partial<AgentAccount> = {}): AgentAccount => ({ id: 'a1', machine: 'm1', agent: 'claude', method: 'oauth', plan: null, label: 'l…h', state: 'ready', connectedAt: null, checkedAt: null, expiresAt: null, ...more })
+const CHOSEN: Choice = { machine: 'm1', account: 'a1', model: null }
+const NOTHING: Choice = { machine: null, account: null, model: null }
+
+type Case = { computer?: Partial<Computer>; block?: WorkBlock['reason'] | null; about?: WorkBlock['about']; choice?: Choice; repository?: string | null; facts?: Partial<Facts>; mayBuild?: boolean }
+
+function read({ computer = {}, block = null, about = 'computer', choice = CHOSEN, repository = REPO, facts = {}, mayBuild = true }: Case) {
+  const refused = (side: WorkBlock['about']) => ({ block: block && about === side ? { reason: block, about: side, text: 'No.' } : null, warning: null })
+  const answer: WorkTargets = { repository, computers: [{ id: 'm1', ...refused('computer'), accounts: { a1: refused('account') } }], accounts: { a1: refused('account') } }
+  const all: Facts = { computers: [studio(computer)], accounts: [account()], answer, failed: false, ...facts }
+  const state = readTarget(all, repository, choice)
+  const found = readinessOf({ facts: all, repository, choice, state }, mayBuild)
+  return { ...found, blocked: state.blocked, fixes: found.rows.filter(one => one.state === 'fix').map(one => one.id), states: Object.fromEntries(found.rows.map(one => [one.id, one.state])), value: (id: string) => found.rows.find(one => one.id === id)?.value }
+}
+
+const COMPUTER = ['machine_unsupported', 'machine_offline', 'machine_paused', 'runner_outdated', 'repo_missing'] as const
+const ACCOUNT = ['account_expired', 'account_signed_out', 'account_changed', 'account_disconnected', 'machine_offline', 'machine_paused', 'machine_unsupported', 'machine_revoked', 'agent_missing', 'agent_outdated', 'sandbox_unavailable', 'proxy_off'] as const
+
+test('a row says to fix something exactly when the server refuses the build', () => {
+  const cases: Case[] = [
+    {}, { computer: { repos: [held({ checks: [] })] } }, { computer: { commands: false } },
+    ...COMPUTER.map(block => ({ block })), ...ACCOUNT.map(block => ({ block, about: 'account' as const })),
+    { choice: NOTHING }, { choice: { ...CHOSEN, account: null } }, { choice: { ...CHOSEN, machine: 'gone' } }, { choice: { ...CHOSEN, account: 'gone' } },
+    { repository: null }, { facts: { accounts: [] }, choice: { ...CHOSEN, account: null } },
+  ]
+  for (const one of cases) {
+    const { blocked, fixes } = read(one)
+    assert.equal(fixes.length > 0, !!blocked, `${JSON.stringify(one)} ${blocked?.reason}: ${fixes}`)
+  }
+})
+
+test('what the server refuses is on the row that names it', () => {
+  assert.deepEqual(read({ block: 'machine_paused' }).fixes, ['computer'])
+  assert.deepEqual(read({ block: 'repo_missing', computer: { repos: [] } }).fixes, ['repository'])
+  assert.deepEqual(read({ block: 'account_signed_out', about: 'account' }).fixes, ['account'])
+  assert.deepEqual(read({ block: 'sandbox_unavailable', about: 'account' }).fixes, ['sandbox'])
+  const two = read({ block: 'machine_paused', computer: { repos: [] } })
+  assert.deepEqual([two.fixes, two.says], [['computer', 'repository'], 'Two things to fix.'])
+})
+
+test('no checks and an unknown GitHub sign-in are advice, and the person can build', () => {
+  const none = read({ computer: { repos: [held({ checks: [] })] } })
+  assert.deepEqual([none.states['checks'], none.says], ['advice', 'You can build. The review will show no checks.'])
+  const fine = read({})
+  assert.deepEqual([fine.states['github'], fine.value('github'), fine.value('checks'), fine.says], ['unknown', 'Not known', 'Types, Tests', 'You can build.'])
+  assert.match(fine.note!, /doesn’t report GitHub sign-in/)
+})
+
+test('a repository that isn’t on GitHub has no GitHub row', () => {
+  assert.equal(read({ computer: { repos: [held({ host: 'other' })] } }).states['github'], undefined)
+})
+
+test('with no computer the other four rows wait for one', () => {
+  const { rows, says } = read({ facts: { computers: [], accounts: [] }, choice: NOTHING })
+  assert.equal(says, 'Connect a computer to start.')
+  assert.deepEqual(rows.map(one => one.state), ['fix', 'waiting', 'waiting', 'waiting', 'waiting'])
+  assert.equal(rows[0]!.fix?.does, 'add_computer')
+})
+
+test('nothing is called ready or broken before the server has answered, or when it can’t be asked', () => {
+  assert.deepEqual([...new Set(read({ facts: { answer: null } }).rows.map(one => one.state))], ['waiting'])
+  const failed = read({ facts: { answer: null, failed: true } })
+  assert.deepEqual([[...new Set(failed.rows.map(one => one.state))], failed.says], [['unknown'], 'Legan couldn’t check your computers.'])
+})
+
+test('a person who may not build is never told that they can', () => {
+  for (const one of [{}, { computer: { repos: [held({ checks: [] })] } }]) assert.equal(read({ ...one, mayBuild: false }).says, 'Your setup is ready.')
+})

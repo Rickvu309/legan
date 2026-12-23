@@ -100,6 +100,17 @@ Under **Accounts**, select **Connect** next to the account.
 
 Only you can use an account you connect. Legan has no way to share one with someone else. **Disconnect account**, in the menu next to it, stops new builds from using it and ends one that is running. Claude Code or Codex stays signed in on the computer.
 
+## See what is missing
+
+In the Factory, **Settings**, **Computers** has a list called **Ready to build**. It names the computer, the agent account, the repository, its checks and GitHub's command line, and puts the fix beside what is missing. **Check setup**, next to **Build** on a work order, opens the same list for that build.
+
+| Mark | What it means |
+| --- | --- |
+| Something to fix | Legan would refuse the build. **Build** is grey until it is fixed |
+| None set, on **Checks** | You can build, and the review will show no checks |
+| **Can't start**, on **Safety sandbox** | Claude Code can build without running commands. Codex can't build |
+| **Not known** | The computer doesn't report this. It never stops a build |
+
 ## For delivery: GitHub's command line
 
 To open pull requests, install [GitHub's command line](https://cli.github.com), `gh`, on the same computer and sign in:

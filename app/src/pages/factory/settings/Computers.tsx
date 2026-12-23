@@ -7,6 +7,7 @@ import { actions } from '../../../shell/actions.ts'
 import { ModulePanel } from '../frame/ModulePanel.tsx'
 import { computersPath, settingsPath } from '../frame/paths.ts'
 import { whenThere } from '../frame/whenThere.ts'
+import { Ready } from './Ready.tsx'
 import { pointAt } from './pointAt.ts'
 
 type ComputersAt = ComponentProps<NonNullable<typeof actions.Computers>>['at']
@@ -32,7 +33,7 @@ export function Computers({ project, computer }: { project: Project; computer: s
   const name = useStore(s => s.computers?.find(one => one.id === computer)?.name)
   const at = useMemo((): ComputersAt => ({
     list: computersPath(project.id), one: id => computersPath(project.id, id), show, may: MAY, add: 'primary',
-    defaults: { title: 'Defaults', description: 'Used for new work unless you choose another setup.' }, says: SAYS,
+    defaults: { title: 'Defaults', description: 'Used for new work unless you choose another setup.' }, says: SAYS, ready: id => <Ready project={project.id} computer={id} />,
     sub: { list: 'These computers are yours. You can use them in every project.', one: 'This computer is yours. You can use it in every project.' },
   }), [project.id, show])
   useEffect(() => {

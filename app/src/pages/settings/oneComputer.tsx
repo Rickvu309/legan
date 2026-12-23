@@ -267,7 +267,7 @@ function Freshness({ computer }: { computer: Computer }) {
 export function ComputerPage({ id, builds }: { id: string; builds: boolean }) {
   const computer = useStore(s => s.computers?.find(c => c.id === id))
   const name = computer?.name
-  const { list, sub } = use(ComputersPlace)
+  const { list, sub, ready } = use(ComputersPlace)
   const crumbs = { to: list, label: 'Computers' }
   const known = useRef<string | null>(null)
   const leaving = useRef(false)
@@ -285,6 +285,7 @@ export function ComputerPage({ id, builds }: { id: string; builds: boolean }) {
   return (
     <Page title={computer.name} crumbs={crumbs} sub={<>{sub && `${sub.one} `}<Freshness computer={computer} /></>}>
       <Use computer={computer} />
+      {computer.lastSeenAt && builds && ready?.(computer.id)}
       {computer.lastSeenAt ? <Readable computer={computer} instead={<Unreadable />}><CanRun computer={computer} builds={builds} /></Readable> : <NothingYet />}
       {computer.lastSeenAt && builds && BUILD_SECTIONS.map((Section, i) => <Readable key={i} computer={computer} instead={<Unreadable />}><Section computer={computer} /></Readable>)}
       <SettingsSection className="s-section" aria-label="Remove computer">
