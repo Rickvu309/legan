@@ -4,6 +4,7 @@ layer: feature
 public: [Choose.tsx]
 dependencies:
   - app/src/design-system#signin
+  - app/src/lib/docs
   - app/src/lib/places
   - app/src/lib/remote#auth
 max_public_names: 2

@@ -112,10 +112,10 @@ feature factory off
 address old
 go /
 url {old}/
-see The software factory is off for this workspace.
-find-no link ~Factory
+see Factory is off
+find-no link ~Turn requirements into code
 shot choose-with-the-factory-off
-click link Turn it on in Settings
+click link ~Turn it on in Settings
 url {new}/
 url /settings/factory
 drawn
