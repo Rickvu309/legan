@@ -10,7 +10,7 @@ import { CountsBar, RunTag, doneText } from './marks.tsx'
 import { casesIn, countsOf, doneOf, readyAgain, resultIn, runState, totalOf, type Counts, type RunState } from './model.ts'
 import { openNewTestRun } from './NewTestRun.tsx'
 import { useOrders, useResults } from './store.ts'
-import { byText, matches, useView } from './view.ts'
+import { byText, matches, useListView, type First } from './view.ts'
 
 type Row = TestRun & { counts: Counts; state: RunState; again: number }
 
@@ -34,11 +34,13 @@ const COLUMNS: RecordTableColumn<Row>[] = [
   { key: 'ended', label: 'Ended', width: 96, sortable: true, foldBelow: 860, render: row => <span className="tst-dim">{dayText(row.completedAt)}</span> },
 ]
 
+const FIRST: First = { group: 'none', sort: { key: 'created', dir: 'desc' } }
+
 export function TestRuns({ project }: { project: Project }) {
   const runs = useRecords('testRuns', project.id)
   const results = useResults()
   const orders = useOrders()
-  const control = useView(`${project.id}:runs`, { group: 'none', sort: { key: 'created', dir: 'desc' } })
+  const control = useListView('testRuns', project.id, FIRST)
   const { view, set, filter, passes } = control
   const rows = useMemo(() => runs.map((run): Row => {
     const counts = countsOf(run, results)

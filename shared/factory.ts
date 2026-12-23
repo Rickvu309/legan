@@ -528,7 +528,7 @@ export type WorkOrdersView = {
   closed: string[]
 }
 
-export type FeedbackView = {
+export type KeptList = {
   group: string
   sort: string
   direction: 'asc' | 'desc'
@@ -537,7 +537,11 @@ export type FeedbackView = {
   closed: string[]
 }
 
+export type FeedbackView = KeptList
+
 export type FactoryViews = {
+  testCases?: Record<string, KeptList>
+  testRuns?: Record<string, KeptList>
   workOrders?: Record<string, KeptViews<WorkOrdersView>>
   feedback?: Record<string, FeedbackView>
   feedbackThemes?: Record<string, FeedbackView>
