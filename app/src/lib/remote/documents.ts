@@ -283,6 +283,7 @@ export function createSaver({
             if (!stuck.has(id)) giveUpOn(id, error)
           }
           await pause(retries[Math.min(attempt, retries.length - 1)]!).promise
+          if (stopped) throw error
         }
       }
     } finally {
@@ -678,13 +679,23 @@ export function createSaver({
     return { state: 'saved', error: null }
   }
 
+  const leftIds = () => Object.entries(left.all()).flatMap(([slot, entry]) => {
+    const id = slot.split(ASIDE)[0]!
+    const data = client.copy(COLLECTION, id)?.data
+    return unsavedIds().has(id) || !entry?.content || !data || Object.entries(entry.content).every(([field, value]) => same(data[field], value)) ? [] : [id]
+  })
+
+  const unsavedIds = () => new Set([...timers.keys(), ...running.keys(), ...waitingOn.keys(), ...[...refusals.keys()].filter(id => shownRefusal(id))])
+
   return {
     save,
     stored,
     hide,
     restore,
     state,
-    unsaved: () => new Set([...timers.keys(), ...running.keys(), ...waitingOn.keys(), ...[...refusals.keys()].filter(id => shownRefusal(id))]).size,
+    leftIds,
+    unsaved: () => unsavedIds().size,
+    unsavedIds,
     unreachable: () => [...waitingOn.values()].some(error => (error as { code?: unknown } | null | undefined)?.code === 'network'),
     onChange(fn: () => void) {
       listeners.add(fn)
