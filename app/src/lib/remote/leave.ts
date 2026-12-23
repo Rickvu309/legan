@@ -34,6 +34,7 @@ export type LeaveOptions = {
 export const ASK_AFTER_MS = 5000
 const SETTLE_MS = 100
 const SIGN_OUT_WITHIN_MS = 10_000
+const ANOTHER_ACCOUNT = 409
 const SHOW_AFTER_MS = 100
 const UNSENT = /^start:(.+)$|^session:([^:]+):unsent$/
 const ATTACHED = /^(.+):(?:files|extras):unsent$/
@@ -230,7 +231,7 @@ export type EndOptions = {
   ask(signal: AbortSignal): Promise<{ ok: boolean; status: number }>
   hold(until: Promise<void> | null): void
   onSignedOut(fn: (() => void) | null): void
-  out(): Promise<void>
+  out(gone: boolean): Promise<boolean>
   failed(): void
   alone?: () => boolean
 }
@@ -238,14 +239,14 @@ export type EndOptions = {
 export async function endSession({ ask, hold, onSignedOut, out, failed, alone = () => true }: EndOptions): Promise<Ended> {
   let goOn = () => {}
   hold(new Promise(resolve => { goOn = resolve }))
-  const refused = new Promise<{ ok: boolean; status: number }>(resolve => onSignedOut(() => resolve({ ok: false, status: 401 })))
-  const answer = await Promise.race([refused, ask(AbortSignal.timeout(SIGN_OUT_WITHIN_MS)).catch(() => null)])
-  if (answer?.ok || answer?.status === 401) {
-    await out()
-    return true
+  const over = { ok: true, status: 401 }
+  const heard = new Promise<{ ok: boolean; status: number }>(resolve => onSignedOut(() => resolve(over)))
+  const answer = await Promise.race([heard, ask(AbortSignal.timeout(SIGN_OUT_WITHIN_MS)).catch(() => null)])
+  if (answer?.ok || answer?.status === 401 || answer?.status === ANOTHER_ACCOUNT) {
+    return out(!answer.ok)
   }
   hold(null)
-  onSignedOut(answer || !alone() ? null : () => void out())
+  onSignedOut(answer || !alone() ? null : () => void out(false))
   goOn()
   if (!answer) return 'unreachable'
   failed()

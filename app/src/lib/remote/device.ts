@@ -5,6 +5,8 @@ const DB = 'legan-sync'
 const STORE = 'snapshots'
 export const LAST = '\u0000last'
 
+export const leadOf = (account: string): string => `legan.leaving.${account}`
+
 export type MaybeIndexedDB = IDBFactory | null | undefined
 
 export type DeviceStorage = Pick<Storage, 'length' | 'key' | 'getItem' | 'setItem' | 'removeItem'>
@@ -50,9 +52,15 @@ export function isLeft(storage: Pick<Storage, 'getItem'> | null | undefined, acc
   }
 }
 
+export const LEADS_FOR_MS = 12_000
+
+export function justLeft(storage: Pick<Storage, 'getItem'> | null | undefined, account: string): boolean {
+  return isLeft(storage, account) && Date.now() - Number(storage!.getItem(LEFT_MARK + account)) < LEADS_FOR_MS
+}
+
 export function markLeft(storage: Pick<Storage, 'setItem' | 'removeItem'> | null | undefined, account: string, left: boolean): void {
   try {
-    if (left) storage?.setItem(LEFT_MARK + account, '1')
+    if (left) storage?.setItem(LEFT_MARK + account, String(Date.now()))
     else storage?.removeItem(LEFT_MARK + account)
   } catch {}
 }

@@ -1,5 +1,5 @@
 import type { AppState } from '../store.ts'
-import { PREFIX } from './device.ts'
+import { LEADS_FOR_MS, PREFIX, leadOf } from './device.ts'
 
 type Unsaved = NonNullable<AppState['leaving']>['left'][number]
 
@@ -33,6 +33,7 @@ export type TabsOptions = {
   session(): Promise<'over' | 'alive' | 'unknown'>
   ended(elsewhere: boolean): void
   resume(unmark: boolean): void
+  now?: () => number
   later?: (fn: () => void, ms: number) => () => void
 }
 
@@ -41,8 +42,10 @@ type Other = { round: number; left: Unsaved[]; silent: boolean }
 export type Tabs = ReturnType<typeof createTabs>
 
 export const SILENT_MS = 1000
-export const COVER_MS = 12_000
+const COVER_MS = LEADS_FOR_MS
 const UNCOUNTED_MS = 100
+const BEAT_MS = 1000
+const ASLEEP_MS = 4000
 const NOT_READY: Unsaved = { collection: 'device', id: 'drafts', stuck: false }
 
 const laterTimer = (fn: () => void, ms: number) => {
@@ -50,9 +53,9 @@ const laterTimer = (fn: () => void, ms: number) => {
   return () => clearTimeout(timer)
 }
 
-export function createTabs({ account, tab, channel, locks, commit, ready, left, watch, cover, isLeft, session, ended, resume, later = laterTimer }: TabsOptions) {
+export function createTabs({ account, tab, channel, locks, commit, ready, left, watch, cover, isLeft, session, ended, resume, now: clock = Date.now, later = laterTimer }: TabsOptions) {
   const held = `${PREFIX}changes.${account}.`
-  const lead = `legan.leaving.${account}`
+  const lead = leadOf(account)
   const counts = !!channel && !!locks
   const others = new Map<string, Other>()
   const askers = new Map<string, { run: string; round: number; told: string }>()
@@ -62,10 +65,12 @@ export function createTabs({ account, tab, channel, locks, commit, ready, left, 
   let round = 0
   let letLeadGo: (() => void) | null = null
   let leading: Promise<void> | null = null
+  let ledSince = 0
+  let beat = { at: 0, slept: false }
   let unwatch: (() => void) | null = null
   let isReady = false
   let heard = false
-  let covered: { by: string; off(): void } | null = null
+  let covered: { by: string | null; off(): void } | null = null
   let stopped = false
 
   const post = (message: Omit<Message, 'from'> & Record<string, unknown>) => {
@@ -141,12 +146,12 @@ export function createTabs({ account, tab, channel, locks, commit, ready, left, 
     const state = await session()
     if (stopped || covered !== now) return
     if (state === 'over') return ended(false)
-    if (alone) void locks?.request(lead, { steal: true }, () => {}).catch(() => {})
+    if (alone && !letLeadGo && !leading) void locks?.request(lead, { steal: true }, () => {}).catch(() => {})
     if (now) uncover()
-    resume(!!now)
+    resume(!!now && !letLeadGo)
   }
 
-  function coverFor(by: string) {
+  function coverFor(by: string | null) {
     covered?.off()
     const control = new AbortController()
     const now = { by, off() { control.abort(); limit() } }
@@ -201,21 +206,48 @@ export function createTabs({ account, tab, channel, locks, commit, ready, left, 
     }
   }
 
+  const awake = () => !beat.slept && clock() - beat.at < ASLEEP_MS
+
+  function watchSleep(): void {
+    const mine: typeof beat = { at: clock(), slept: false }
+    beat = mine
+    const next = () => void later(() => {
+      if (beat !== mine || !run || stopped) return
+      if (!awake()) mine.slept = true
+      mine.at = clock()
+      next()
+    }, BEAT_MS)
+    next()
+  }
+
   function takeLead(): Promise<void> {
     if (!locks || letLeadGo) return Promise.resolve()
     if (leading) return leading
     const now = run
     const taken = new Promise<void>(resolve => {
-      void locks.request(lead, {}, () => new Promise<void>(release => {
-        if (run !== now || stopped) return release()
-        letLeadGo = release
-        leading = null
-        resolve()
-      })).catch(() => {}).finally(() => {
-        if (run === now) letLeadGo = null
-        if (leading === taken) leading = null
-        resolve()
-      })
+      const waiting = new AbortController()
+      const request = (options: { signal?: AbortSignal; steal?: boolean }) => {
+        let mine: (() => void) | null = null
+        void locks.request(lead, options, () => new Promise<void>(release => {
+          overdue()
+          if (run !== now || stopped) return release()
+          mine = letLeadGo = release
+          ledSince = clock()
+          leading = null
+          resolve()
+        })).catch(() => {}).finally(() => {
+          if (mine && letLeadGo === mine) letLeadGo = null
+        })
+      }
+      const overdue = later(() => {
+        void session().then(state => {
+          if (run !== now || stopped || letLeadGo) return
+          if (state === 'over') return ended(false)
+          waiting.abort()
+          request({ steal: true })
+        })
+      }, COVER_MS)
+      request({ signal: waiting.signal })
     })
     leading = taken
     return taken
@@ -240,6 +272,8 @@ export function createTabs({ account, tab, channel, locks, commit, ready, left, 
     },
     begin(): Promise<void> {
       run = crypto.randomUUID()
+      leading = null
+      watchSleep()
       round = 0
       others.clear()
       post({ type: 'leaving', run })
@@ -249,6 +283,9 @@ export function createTabs({ account, tab, channel, locks, commit, ready, left, 
     answered: (): string[] => [...others].filter(([, other]) => other.round >= 0).map(([id]) => id),
     alone: () => !others.size,
     covered: () => !!covered,
+    agreed: () => !!covered?.by,
+    leads: () => awake() && (!counts || (!!letLeadGo && clock() - ledSince < COVER_MS)),
+    coverSelf() { if (!covered && !letLeadGo) coverFor(null) },
     async close(): Promise<void> {
       await takeLead()
       const now = run

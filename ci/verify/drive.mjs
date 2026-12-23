@@ -1,163 +1,207 @@
-import { spawnSync } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { parseArgs } from 'node:util'
-import { writeProof } from './core/evidence.mjs'
-import { compareSides, compareText, driveSteps, liveTarget, localTarget, newDriveDir } from './core/drive.mjs'
-import { head, readState, repo } from './core/runs.mjs'
-import { resolveRef } from './core/source.mjs'
-import { proof, stackDown, stackUp } from './core/stack-control.mjs'
-import { forAgent, needsTwoAddresses, parseSteps, readSteps, stepHelp, stepsFile } from './core/steps.mjs'
+import { findChrome } from '../../app/scripts/chrome.mjs'
+import { readState, repo } from './core/runs.mjs'
+import { client, signInLocal as signInOnce } from './core/session.mjs'
+let turn = Promise.resolve()
+const signInLocal = (...a) => { const mine = turn.then(async () => { for (let i = 0; ; i++) { try { return await signInOnce(...a) } catch (e) { if (!/429/.test(e.message) || i > 12) throw e; await new Promise(r => setTimeout(r, 7000)) } } }); turn = mine.catch(() => {}); return mine }
+const SET = /^[ABDHI]/
+import { stackDown, stackUp } from './core/stack-control.mjs'
 
-export const summary = 'drive the real screens with short steps found by role and name, alone or on the base and this change side by side'
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+const COOKIE = '__Host-legan_session'
 
-export const USAGE = `Usage:
-  node ci/verify.mjs drive <run> [--fresh] [--steps <file|journey>] [--agent real|stand-in] [--timeout <ms>] [--json] <step>...
-  node ci/verify.mjs drive <run> --base [<ref>] [--base-run <run>] [--steps <file|journey>] <step>...
-  node ci/verify.mjs drive --site <origin> --cookie-file <path> --slug <slug> [--agent real|stand-in] <step>...   (lead only)
-
-Each drive adds a numbered evidence folder to the run's folder: proof.md, meta.json, report.json, network.jsonl,
-steps.json, the pictures and their .aria.txt snapshots (ci/verify/EVIDENCE.md). Downloads stay in the run's scratch. A drive starts signed in as the run's saved account; --fresh starts signed out. --steps reads one step per
-line from a file, or from ci/verify/journeys/<journey>.steps. --timeout sets how long each wait looks (8000 ms).
-A {stand-in:<marker>} in a step becomes the [stand-in:<marker>] tag for the stand-in agent, and nothing for a real
-one, so one journey drives both. A step that starts with {real} or {stand-in} runs only with that agent. The agent is real
-on a stack started with --claude, or with --agent real.
-
---base runs the same steps on a stack built from <ref> (origin/main when no ref follows) and on <run>, both signed out,
-and writes the base side into before/ beside them, with compare.json. A step that fails on the base and passes on
-this change is the proof of a fix. --base-run reuses a stack you started with stack up --ref; otherwise drive starts
-one and stops it afterwards. Exit 0 when every step passed on <run>, 1 when one failed, 2 for a setup problem.
-
-On a deployed site (lead only) the cookie comes from the file and is never printed or saved, and a bare
-sign-in passes because the cookie is the signed-in account. sign-in <email>, email, email-reply, mail-sent,
-telegram, telegram-start, telegram-sent and {bot-token} need the local stand-ins. connect-computer pairs a throwaway runner
-there (real Claude Code with --agent real), which node ci/verify.mjs runner down <id> --cookie-file <path> removes.
-
-${stepHelp()}`
-
-const OPTIONS = {
-  fresh: { type: 'boolean' }, agent: { type: 'string' }, steps: { type: 'string' }, timeout: { type: 'string' }, json: { type: 'boolean' },
-  base: { type: 'string' }, 'base-run': { type: 'string' },
-  site: { type: 'string' }, 'cookie-file': { type: 'string' }, slug: { type: 'string' }, help: { type: 'boolean' },
-}
-
-function agentOf(run) {
-  try {
-    return readState(run).agent === 'claude' ? 'real' : 'stand-in'
-  } catch {
-    return 'stand-in'
+async function chrome() {
+  const profile = mkdtempSync(join(tmpdir(), 'leave-chrome-'))
+  const child = spawn(findChrome(), ['--headless=new', '--no-sandbox', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--window-size=1440,900', '--force-prefers-reduced-motion', '--disable-background-timer-throttling', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] })
+  const url = await new Promise((ok, no) => { let s = ''; child.stderr.on('data', c => { s += c; const m = /listening on (ws:\S+)/.exec(s); if (m) ok(m[1]) }); child.on('exit', () => no(new Error('chrome exited'))) })
+  const ws = new WebSocket(url); await new Promise(r => ws.addEventListener('open', r, { once: true }))
+  let id = 0; const waiting = new Map(); const hear = new Map()
+  ws.addEventListener('message', e => { const m = JSON.parse(e.data); if (m.id) { const w = waiting.get(m.id); waiting.delete(m.id); m.error ? w?.no(new Error(m.error.message)) : w?.ok(m.result) } else hear.get(m.sessionId)?.(m.method, m.params) })
+  const send = (sessionId, method, params = {}) => new Promise((ok, no) => { waiting.set(++id, { ok, no }); ws.send(JSON.stringify({ id, method, params, ...(sessionId && { sessionId }) })) })
+  const tab = async () => {
+    const { targetId } = await send(null, 'Target.createTarget', { url: 'about:blank', newWindow: true })
+    const { sessionId } = await send(null, 'Target.attachToTarget', { targetId, flatten: true })
+    const cdp = (m, p) => send(sessionId, m, p)
+    const t = { targetId, cdp, sent: [], errors: [], frames: [], rules: [], held: [], online: true }
+    hear.set(sessionId, (method, p) => {
+      if (method === 'Network.requestWillBeSent' && /\/api\//.test(p.request.url)) t.sent.push({ at: Date.now(), id: p.requestId, method: p.request.method, path: new URL(p.request.url).pathname, body: p.request.postData ?? '', status: null })
+      if (method === 'Network.responseReceived') { const r = t.sent.find(x => x.id === p.requestId); if (r) { r.status = p.response.status; r.answered = Date.now() } }
+      if (method === 'Network.loadingFailed') { const r = t.sent.find(x => x.id === p.requestId); if (r) r.failed = p.errorText }
+      if (method === 'Runtime.exceptionThrown') t.errors.push((p.exceptionDetails.exception?.description ?? p.exceptionDetails.text).split('\n').slice(0, 2).join(' ').slice(0, 220))
+      if (method === 'Runtime.bindingCalled') t.frames.push({ at: Date.now(), ...JSON.parse(p.payload) })
+      if (method === 'Fetch.requestPaused') void shape(t, p).catch(() => {})
+    })
+    for (const d of ['Page', 'Runtime', 'Network', 'DOM', 'Accessibility']) await cdp(d + '.enable')
+    await cdp('Runtime.addBinding', { name: '__seen' })
+    await cdp('Page.addScriptToEvaluateOnNewDocument', { source: WATCH })
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
+    t.js = async (expression, awaitPromise = true) => { const r = await cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text); return r.result.value }
+    t.go = async u => { await cdp('Page.navigate', { url: u }); await t.until('document.readyState === "complete"', 15000) }
+    t.block = () => t.js(`(() => { const f = window.fetch; window.fetch = (u, i) => /\\/save$/.test(String(u?.url ?? u)) ? Promise.reject(new TypeError('Failed to fetch')) : f(u, i) })()`)
+    t.until = async (expr, ms = 10000, what = expr) => { const end = Date.now() + ms; for (;;) { if (await t.js(`!!(${expr})`).catch(() => false)) return true; if (Date.now() > end) throw new Error(`waited ${ms} ms for ${what.slice(0, 160)}; page: ${String(await t.js('document.body.innerText.slice(0, 300)').catch(() => '')).replace(/\s+/g, ' ')}`); await sleep(50) } }
+    t.nodes = async (role, name) => { const { root } = await cdp('DOM.getDocument', { depth: 0 }); let nodes; if (name.startsWith('~')) nodes = (await cdp('Accessibility.getFullAXTree')).nodes.filter(n => n.role?.value === role && String(n.name?.value).includes(name.slice(1))); else nodes = (await cdp('Accessibility.queryAXTree', { nodeId: root.nodeId, accessibleName: name, role })).nodes; return nodes.filter(n => !n.ignored && n.backendDOMNodeId) }
+    t.find = async (role, name, ms = 10000) => { const end = Date.now() + ms; for (;;) { const [n] = await t.nodes(role, name).catch(() => []); if (n) return n.backendDOMNodeId; if (Date.now() > end) throw new Error(`no ${role} "${name}"; page: ${String(await t.js('document.body.innerText.slice(0, 300)')).replace(/\s+/g, ' ')}`); await sleep(80) } }
+    t.click = async (role, name, ms) => { const backendNodeId = await t.find(role, name, ms); await cdp('DOM.scrollIntoViewIfNeeded', { backendNodeId }).catch(() => {}); const { model } = await cdp('DOM.getBoxModel', { backendNodeId }); const [x1, y1, , , x3, y3] = model.border; const at = { x: (x1 + x3) / 2, y: Math.min((y1 + y3) / 2, y1 + 12), button: 'left', clickCount: 1 }; await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at }); await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', ...at }); await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at }) }
+    t.type = text => cdp('Input.insertText', { text })
+    t.key = async (key, code = key, keyCode = 0, modifiers = 0, text) => { await cdp('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key, code, windowsVirtualKeyCode: keyCode, modifiers, ...(text && { text }) }); await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: keyCode, modifiers }) }
+    t.rule = async (match, how) => { t.rules.unshift({ match, how }); await cdp('Fetch.enable', { patterns: [{ urlPattern: '*/api/*', requestStage: 'Request' }, { urlPattern: '*/api/auth/*', requestStage: 'Response' }] }) }
+    t.net = async on => { t.online = on; await cdp('Network.emulateNetworkConditions', { offline: !on, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }) }
+    t.shot = async file => writeFileSync(file, Buffer.from((await cdp('Page.captureScreenshot', { format: 'png' })).data, 'base64'))
+    t.close = () => send(null, 'Target.closeTarget', { targetId })
+    t.device = () => t.js(DUMP)
+    return t
   }
-}
-
-const isCommit = ref => spawnSync('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { cwd: repo, stdio: 'ignore' }).status === 0
-
-export function defaultBase(argv) {
-  const at = argv.indexOf('--base')
-  if (at < 0) return argv
-  const next = argv[at + 1]
-  if (next !== undefined && !next.startsWith('--') && isCommit(next)) return argv
-  return [...argv.slice(0, at + 1), 'origin/main', ...argv.slice(at + 1)]
-}
-
-const setup = (io, message) => {
-  io.err(message)
-  return 2
-}
-
-const tally = results => `${results.filter(r => r.ok).length}`
-
-export async function run(argv, io) {
-  let parsed
-  try {
-    parsed = parseArgs({ args: defaultBase(argv), allowPositionals: true, options: OPTIONS })
-  } catch (error) {
-    return setup(io, `${error.message}\n\n${USAGE}`)
+  async function shape(t, p) {
+    const path = new URL(p.request.url).pathname; const late = p.responseStatusCode !== undefined
+    const rule = t.rules.find(r => r.match.test(`${p.request.method} ${path}`) && !!r.how.late === late)
+    const go = () => t.cdp('Fetch.continueRequest', { requestId: p.requestId })
+    if (!rule) return go()
+    const how = typeof rule.how.pick === 'function' ? rule.how.pick() : rule.how
+    if (!how) return go()
+    if (how.delay) await sleep(how.delay)
+    if (how.hold) { t.held.push(go); return }
+    if (how.fail) return t.cdp('Fetch.failRequest', { requestId: p.requestId, errorReason: how.fail })
+    if (how.status) return t.cdp('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: how.status, responseHeaders: [{ name: 'content-type', value: 'application/json' }], body: Buffer.from(JSON.stringify({ error: { code: how.code ?? 'internal', message: how.message ?? '' } })).toString('base64') })
+    return go()
   }
-  const { values, positionals } = parsed
-  if (values.help) {
-    io.out(USAGE)
-    return 0
-  }
-  const runId = values.site ? null : positionals.shift()
-  if (!values.site && !runId) return setup(io, `name the run, as stack up printed it\n\n${USAGE}`)
-  if (values.timeout !== undefined && !/^\d+$/.test(values.timeout)) return setup(io, '--timeout takes a number of milliseconds')
-  const timeout = Number(values.timeout ?? 8000)
-  const comparing = values.base !== undefined || values['base-run'] !== undefined
-  if (comparing && values.site) return setup(io, '--base drives two local stacks; it does not run against a deployed site')
-  if (values.agent !== undefined && !['real', 'stand-in'].includes(values.agent)) return setup(io, '--agent is real or stand-in')
-  const agent = values.agent ?? (runId ? agentOf(runId) : 'stand-in')
-  let steps
-  try {
-    steps = parseSteps(forAgent([...(values.steps ? readSteps(stepsFile(values.steps)) : []), ...positionals], agent === 'real'))
-  } catch (error) {
-    return setup(io, error.message)
-  }
-  const say = line => !values.json && io.out(line)
-  try {
-    if (!comparing) {
-      const target = { ...(values.site ? liveTarget({ site: values.site, cookieFile: values['cookie-file'], slug: values.slug }) : localTarget(runId, { fresh: values.fresh })), agent }
-      const dir = newDriveDir(target.root)
-      const { passed, results } = await driveSteps(target, steps, { dir, timeout, say })
-      if (!target.live) proof(runId, `- ${dir.split('/').at(-1)}: ${passed ? 'passed' : 'failed'} (${tally(results)}/${steps.length} steps), ${dir}`)
-      if (values.json) io.out(JSON.stringify({ ok: passed, dir, steps: results }))
-      else io.out(`${passed ? 'passed' : 'failed'}: ${join(dir, 'steps.json')}`)
-      return passed ? 0 : 1
-    }
-    return await compare({ runId, steps, values, timeout, say, io })
-  } catch (error) {
-    io.err(error.message)
-    return error.code === 2 ? 2 : 1
-  }
+  return { tab, setCookie: (t, site, value) => t.cdp('Network.setCookie', { name: COOKIE, value, url: site + '/', secure: true, httpOnly: true, sameSite: 'Lax', path: '/' }), stop: async () => { ws.close(); child.kill('SIGKILL'); await sleep(200); rmSync(profile, { recursive: true, force: true, maxRetries: 5 }) } }
 }
 
-export function shotPairs(before, after, beforeDir, afterDir) {
-  return after.flatMap((r, i) => {
-    const was = before[i]
-    if (!r.ok || !r.out?.shot || !was?.ok || !was.out?.shot) return []
-    return [{ step: r.step, before: join(beforeDir, was.out.shot), after: join(afterDir, r.out.shot) }]
-  })
-}
+const WATCH = `(() => { let last = ''; const look = () => { try { if (window.__watch) {
+  const dlg = document.querySelector('.log-out'); const out = [];
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) { const n = walk.currentNode; const el = n.parentElement; const s = n.data.trim(); if (!s || !el || dlg?.contains(el) || !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue; out.push(s) }
+  const text = JSON.stringify({ leaving: 'leaving' in document.documentElement.dataset, title: document.title, dialog: dlg ? dlg.innerText : null, behind: dlg || 'leaving' in document.documentElement.dataset ? out.join(' | ').slice(0, 300) : null, focus: document.activeElement?.innerText?.slice(0, 40) ?? '' });
+  if (text !== last) { last = text; __seen(text) } } } catch {} requestAnimationFrame(look) }; requestAnimationFrame(look) })()`
+const DUMP = `(async () => { const idb = {}; for (const { name, version } of await indexedDB.databases()) { const db = await new Promise((ok, no) => { const r = indexedDB.open(name, version); r.onsuccess = () => ok(r.result); r.onerror = no; r.onblocked = no }); for (const s of db.objectStoreNames) { const st = db.transaction(s).objectStore(s); const keys = await new Promise(ok => { const r = st.getAllKeys(); r.onsuccess = () => ok(r.result) }); const vals = await new Promise(ok => { const r = st.getAll(); r.onsuccess = () => ok(r.result) }); if (keys.length) idb[name + '/' + s] = keys.map((k, i) => String(k).replace(/acct_\\w+/, 'acct').replace('\\0', '') + ' ' + JSON.stringify(vals[i])).join('\\n') } db.close() } return { path: location.pathname, local: { ...localStorage }, session: { ...sessionStorage }, idb } })()`
 
-async function compare({ runId, steps, values, timeout, say, io }) {
-  const after = localTarget(runId, { fresh: true, keepAccount: false })
-  if (after.commit && after.commit !== head()) say(`note: run ${runId} serves ${after.commit} and HEAD is ${head()}; the after side is ${after.commit}`)
-  let baseRun = values['base-run'] ?? null
-  let started = null
-  const ref = baseRun ? null : resolveRef(repo, values.base ?? 'origin/main')
-  try {
-    if (!baseRun) {
-      say(`starting a stack from ${values.base ?? 'origin/main'} (${ref.slice(0, 7)}); a first build takes a few minutes`)
-      started = await stackUp({ ref, twoAddresses: needsTwoAddresses(steps) })
-      baseRun = started.run
-      say(`base run ${baseRun} is up at ${started.site}`)
-    }
-    const before = localTarget(baseRun, { fresh: true, keepAccount: false })
-    const dir = newDriveDir(after.root)
-    const beforeDir = join(dir, 'before')
-    mkdirSync(beforeDir)
-    say(`before: ${before.commit} on ${baseRun}`)
-    const baseRef = values.base ?? before.commit
-    const b = await driveSteps(before, steps, { dir: beforeDir, timeout, base: baseRef, note: () => {}, say: line => say(`  ${line.replaceAll('\n', '\n  ')}`) })
-    say(`after: ${after.commit} on ${runId}`)
-    const a = await driveSteps(after, steps, { dir, timeout, base: baseRef, say: line => say(`  ${line.replaceAll('\n', '\n  ')}`) })
-    const comparison = compareSides(steps, b.results, a.results)
-    const base = { ref: values.base ?? (values['base-run'] ? 'base-run' : 'origin/main'), commit: before.commit, run: baseRun, passed: b.passed, dir: beforeDir }
-    const pairs = shotPairs(b.results, a.results, beforeDir, dir)
-    const report = { ok: a.passed, dir, base, after: { commit: after.commit, run: runId, passed: a.passed, dir }, ...comparison, pairs }
-    writeFileSync(join(dir, 'compare.json'), JSON.stringify(report, null, 2) + '\n')
-    writeProof(dir)
-    proof(runId, `- ${dir.split('/').at(-1)}: ${a.passed ? 'passed' : 'failed'} (${tally(a.results)}/${steps.length} steps), ${dir}; before ${before.commit}: ${b.passed ? 'passed' : 'failed'} (${tally(b.results)}/${steps.length}), ${comparison.verdict}`)
-    if (values.json) io.out(JSON.stringify({ ...report, before: b.results, steps: a.results }))
-    else {
-      for (const line of compareText({ base, after, comparison })) io.out(line)
-      if (pairs.length) io.out(`pictures for the PR body: node ci/proof.mjs ${pairs.map(p => `--before ${p.before} --after ${p.after}`).join(' ')}`)
-      io.out(`${a.passed ? 'passed' : 'failed'}: ${join(dir, 'compare.json')}`)
-    }
-    return a.passed ? 0 : 1
-  } finally {
-    if (started) {
-      await stackDown(started.run).catch(error => io.err(`could not stop base run ${started.run}: ${error.message}`))
-      say(`base run ${started.run} is down`)
-    }
+async function main() {
+  const out = join(repo, 'remote-out', 'check'); mkdirSync(out, { recursive: true })
+  const only = process.env.CHECK_ONLY ? new RegExp(process.env.LEAVE_ONLY) : /./
+  const stack = await stackUp({ build: true }); const state = readState(stack.run); const site = state.site
+  const HEAD = spawnSync('git', ['cat-file', '-e', 'HEAD:app/src/lib/remote/tabs.ts'], { cwd: repo }).status === 0
+  const results = []; let n = 0
+  const bundle = (spawnSync(process.execPath, ['app/scripts/check-bundle.mjs', 'site/dist/assets/app'], { cwd: repo, encoding: 'utf8' }).stdout.split('\n').filter(l => /App scripts|App entry|Sign-in scripts|within/.test(l)).join(' ;; '))
+  const design = JSON.parse(spawnSync(process.execPath, ['--input-type=module', '-e', "import {createDeckEngine} from 'legan-deck-engine'; import {LOOK} from './src/modules/decks/look.ts'; const e=createDeckEngine({look:LOOK}); const d=e.start('Quarter plan'); console.log(JSON.stringify(d))"], { cwd: join(repo, 'server'), encoding: 'utf8', maxBuffer: 2 ** 26 }).stdout || 'null')
+
+  async function world(docs = {}) {
+    const a = await signInLocal(state); const api = client(site, a.token)
+    const write = async (collection, id, data) => { const r = await api.json('POST', '/sync/mutations', { mutations: [{ mutationId: 'chk' + Date.now().toString(36) + ++n, op: 'put', collection, id, data, baseRev: 0 }] }); if (r.data?.results?.[0]?.status !== 'applied') throw new Error('seed ' + JSON.stringify(r).slice(0, 300)) }
+    const at = new Date().toISOString()
+    const long = docs.long ? Array.from({ length: Math.ceil(docs.long / 9500) }, (_, i) => ({ id: 'b-long' + i, type: 'p', text: 'Long private text. '.repeat(500) })) : []
+    await write('documents', 'doc-a', { id: 'doc-a', title: 'Private plan', kind: 'doc', body: [{ id: 'b1', type: 'p', text: 'Opening line' }, ...long], owner: 'me', createdAt: at, updatedAt: at, updated: 'Today', visibility: 'Workspace' })
+    if (docs.deck) await write('documents', 'deck-a', { id: 'deck-a', title: 'Quarter plan', kind: 'deck', design, owner: 'me', createdAt: at, updatedAt: at, updated: 'Today', visibility: 'Workspace' })
+    const b = await chrome(); const t = await b.tab(); await b.setCookie(t, site, a.token)
+    const w = { a, api, b, t, site, out, HEAD, home: `${site}/${a.slug}` }
+    w.keep = client(site, (await signInKeep(a)).token)
+    w.server = async () => { const r = await w.keep.json('GET', '/sync/snapshot'); return r.data?.records ?? [] }
+    w.doc = async () => JSON.stringify((await w.server()).find(r => r.id === 'doc-a')?.data.body?.slice(0, 1))
+    w.open = async (path, tab = t) => { await tab.go(w.home + path); await tab.until('document.querySelector("#root .rail-ws")', 20000, 'the app'); await sleep(300) }
+    w.openDoc = async (tab = t) => { await w.open('/document/doc-a', tab); await tab.find('textbox', 'Text') }
+    w.typeDoc = async (text, tab = t) => { await tab.click('textbox', 'Text'); await tab.key('End', 'End', 35); await tab.type(text) }
+    w.signIn = async tab => { await tab.go(site + '/login') }
+    return w
   }
+  async function signInKeep(a) { return { token: a.token } }
+  const logOut = async (t, how = 'menu') => {
+    t.pressed = Date.now(); await t.js('window.__watch = true')
+    if (how === 'menu') { await t.js('document.querySelector("#root .rail-ws").click()'); await t.click('menuitem', '~Log out', 5000) } else { await t.js('document.activeElement?.blur()'); await t.key('Q', 'KeyQ', 81, 9) }
+  }
+  const DLG = 'document.querySelector(".log-out")'
+  const gone = (t, ms = 15000) => t.until('location.pathname === "/login"', ms, 'the sign-in page').then(() => true, () => false)
+  const dialog = (t, text, ms = 8000) => t.until(`${DLG}?.innerText.includes(${JSON.stringify(text)})`, ms, `the dialog with ${text}`).then(() => true, () => false)
+  const lose = async t => { if (!(await dialog(t, 'Log out and lose', 9000))) return false; await t.js(`[...${DLG}.querySelectorAll('button')].find(b => b.innerText.includes('Log out and lose')).click()`); return true }
+  const stay = t => t.js(`[...${DLG}.querySelectorAll('button')].find(b => /Stay|Cancel|OK/.test(b.innerText)).click()`)
+  const MINE = /Private plan|Opening line|MARK|Quarter plan/
+  const left = d => { const keys = []; for (const [k, v] of Object.entries(d.local)) if (/legan\.drafts/.test(k) || MINE.test(v)) keys.push('localStorage ' + k.replace(/acct_\w+/, 'acct').slice(0, 60)); for (const [k, v] of Object.entries(d.session)) if (MINE.test(v)) keys.push('sessionStorage ' + k); for (const [k, v] of Object.entries(d.idb)) if (v.split('\n').some(row => !/^last /.test(row))) keys.push(`IndexedDB ${k}${MINE.test(v) ? ' with text' : ''}`); return keys }
+  const after = async (w, t = w.t) => { await sleep(1500); const d = await t.device(); const so = t.sent.find(r => /sign-out/.test(r.path) && r.status === 200 || /sign-out/.test(r.path) && r.status === 204); const lateSent = t.sent.filter(r => so && r.at > so.answered + 5 && r.method !== 'GET' && !/sign-out/.test(r.path)).map(r => `${r.method} ${r.path} ${r.status}`); return { left: left(d), others: Object.keys(d.local).filter(k => !/legan\.drafts/.test(k)), late: lateSent, tookMs: t.pressed ? undefined : null } }
+  const saved = async (w, mark) => { const token = (await signAgain(w)); const api = client(site, token); const s = await api.json('GET', '/sync/snapshot'); return JSON.stringify(s.data ?? '').includes(mark) }
+  const signAgain = async w => { if (w.again) return w.again; const live = await w.api.json('GET', '/auth/session'); return w.again = live.status === 200 ? w.a.token : (await signInLocal(state, { email: w.a.email })).token }
+  const behind = t => [...new Set(t.frames.filter(f => f.behind).map(f => f.behind))]
+  const titles = t => [...new Set(t.frames.filter(f => f.leaving).map(f => f.title))]
+  const dialogs = t => [...new Set(t.frames.map(f => f.dialog).filter(Boolean).map(x => x.replace(/\s+/g, ' ')))]
+  const facts = async (w, t = w.t) => ({ dialogs: dialogs(t), behind: behind(t), titles: titles(t), errors: t.errors })
+  const SAVE = /POST .*\/documents\/[^/]+\/save$/
+  const E503 = { status: 503 }
+
+  const cases = {}
+  const OUT = /POST .*\/auth\/sign-out$/, SESSION = /GET .*\/auth\/session$/, MUT = /POST .*\/sync\/mutations$/, EDIT = /POST .*\/slides\/edit$/
+  const CUT = { fail: 'ConnectionReset' }
+  const put = async (w, collection, id, data) => { const r = await w.api.json('POST', '/sync/mutations', { mutations: [{ mutationId: 'mine' + Date.now().toString(36) + ++n, op: 'put', collection, id, data, baseRev: 0 }] }); if (r.data?.results?.[0]?.status !== 'applied') throw new Error('seed ' + JSON.stringify(r).slice(0, 300)) }
+  const at = () => new Date().toISOString()
+  const docB = w => put(w, 'documents', 'doc-b', { id: 'doc-b', title: 'Second plan', kind: 'doc', body: Array.from({ length: 60 }, (_, i) => ({ id: 'q' + i, type: 'p', text: i ? 'Private line ' + i : 'Opening line' })), owner: 'me', createdAt: at(), updatedAt: at(), updated: 'Today', visibility: 'Workspace' })
+  const issue = w => put(w, 'issues', 'ENG-1', { id: 'ENG-1', title: 'Private item', description: '', status: 'todo', team: 'eng', createdAt: at() })
+  const message = async (w, t, text) => { await t.click('textbox', 'Message Legan'); await t.type(text) }
+  const at1 = (t, js) => t.js(js).catch(e => 'gone: ' + e.message.slice(0, 60))
+  const path = t => at1(t, 'location.pathname.replace(/^\\/(?!login)[^/]+/, "/w")')
+  const says = t => at1(t, `${DLG}?.innerText?.replace(/\\s+/g, ' ') ?? null`)
+  const focus = t => at1(t, `(() => { const e = document.activeElement; return e === document.body ? 'body' : (e.getAttribute('aria-label') || e.placeholder || e.innerText?.slice(0, 30) || e.tagName) })()`)
+  const until = async (fn, ms) => { const end = Date.now() + ms; for (;;) { if (await fn()) return true; if (Date.now() > end) return false; await sleep(60) } }
+  const device = t => t.device().catch(() => null)
+  const look = async w => { const x = await w.b.tab(); await x.go(site + '/login'); await sleep(1500); const d = await x.device(); await x.close(); return d }
+  const holds = d => /MARK/.test(JSON.stringify(d.local) + JSON.stringify(d.idb) + JSON.stringify(d.session))
+  const count = (t, re) => t.sent.filter(r => re.test(`${r.method} ${r.path}`)).length
+  const two = async (w, mine = '/workbench', theirs = '/document/doc-a') => { await w.open(mine); const u = await w.b.tab(); await w.open(theirs, u); if (theirs.includes('document/doc')) await u.find('textbox', 'Text'); await sleep(1800); return u }
+
+  for (const [slow, wait] of [[6000, 700], [2500, 200]]) cases[`A new tab during a sign-out of ${slow / 1000} s, message typed in it`] = async w => { await w.open('/workbench'); await sleep(1500); await w.t.rule(OUT, { delay: slow }); await logOut(w.t); const t0 = Date.now(); await sleep(100); const u = await w.b.tab(); await w.open('/workbench', u); const opened = Date.now() - t0; await message(w, u, 'MARK message'); await sleep(wait); const typed = await at1(u, 'document.body.innerText.includes("MARK") || [...document.querySelectorAll("textarea,[contenteditable]")].some(e => (e.value ?? e.innerText).includes("MARK"))'); const typedMs = Date.now() - t0; const saw = await says(u); const a = await gone(w.t, 20000); await sleep(1500); const there = await path(u); const shows = await at1(u, '[...document.querySelectorAll("textarea,[contenteditable]")].some(e => (e.value ?? e.innerText).includes("MARK"))'); const d = await device(w.t); const asked = [...dialogs(w.t), ...dialogs(u)].filter(x => /lose/.test(x)); return { ok: !!asked.length || shows === true || holds(d), opened, typedMs, typed, saw, leaderOut: a, otherTab: there, textStillShown: shows, textOnDevice: holds(d), asked, left: left(d), errors: u.errors } }
+  cases['A new tab during a sign-out of 6 s, document typed right before the end'] = async w => { await w.open('/workbench'); await sleep(1500); await w.t.rule(OUT, { delay: 6000 }); await logOut(w.t); const t0 = Date.now(); const u = await w.b.tab(); await w.openDoc(u); await u.click('textbox', 'Text'); await u.key('End', 'End', 35); await sleep(Math.max(0, 5600 - (Date.now() - t0))); await u.type(' MARK'); const typedMs = Date.now() - t0; const a = await gone(w.t, 20000); await sleep(2500); const s = await saved(w, 'MARK'); const d = await device(w.t); const shows = await at1(u, 'document.body.innerText.includes("MARK")'); return { ok: s || holds(d) || shows === true, typedMs, saved: s, textOnDevice: holds(d), textStillShown: shows, otherTab: await path(u), leaderOut: a } }
+  cases['A covered tab reloaded during a sign-out of 6 s, message typed'] = async w => { const u = await two(w, '/workbench', '/workbench'); await w.t.rule(OUT, { delay: 6000 }); await logOut(w.t); await sleep(400); const cover = await says(u); await w.open('/workbench', u); await message(w, u, 'MARK message'); await sleep(700); const a = await gone(w.t, 20000); await sleep(1500); const d = await device(w.t); const shows = await at1(u, '[...document.querySelectorAll("textarea,[contenteditable]")].some(e => (e.value ?? e.innerText).includes("MARK"))'); return { ok: shows === true || holds(d), cover, leaderOut: a, otherTab: await path(u), textStillShown: shows, textOnDevice: holds(d) } }
+  for (const close of [false, true]) cases[`B new tab whose session answer comes after the logout${close ? ', closed at once' : ''}`] = async w => { await w.open('/workbench'); await sleep(1500); const u = await w.b.tab(); await u.rule(SESSION, { late: true, delay: 2500 }); const nav = u.cdp('Page.navigate', { url: w.home + '/workbench' }); await until(() => u.sent.some(r => /auth\/session/.test(r.path)), 8000); await sleep(400); await logOut(w.t); const a = await gone(w.t); await nav; const marks = []; const end = Date.now() + 9000; let app = false; while (Date.now() < end) { const m = await at1(u, 'JSON.stringify({ p: location.pathname.split("/").at(-1), app: !!document.querySelector("#root .rail-ws"), mark: Object.entries(localStorage).filter(([k]) => /left/.test(k)).map(([, v]) => v).join() })'); if (marks.at(-1) !== m) marks.push(m); if (/"app":true/.test(m)) { app = true; if (close) { await u.close(); break } } await sleep(20) } await sleep(1500); const d = await look(w); return { ok: !left(d).length, leaderOut: a, app, marks, left: left(d) } }
+
+  for (const text of [false, true]) for (const how of ['closed', 'goes elsewhere', 'crashes']) cases[`C page ${how} in the middle of a logout, ${text ? 'text to lose' : 'all saved'}`] = async w => { await w.openDoc(); await sleep(1500); if (text) { await w.t.rule(SAVE, E503); await w.typeDoc(' MARK'); await sleep(2000) } await w.t.rule(OUT, { late: true, delay: 12000 }); const before = left(await w.t.device()); await logOut(w.t); if (text && await dialog(w.t, 'Log out and lose', 9000)) await lose(w.t); const ended = await until(async () => (await w.api.json('GET', '/auth/session')).status === 401, 9000); await sleep(400); const x = await w.b.tab(); await x.go(site + '/robots.txt'); const during = left(await x.device()); if (how === 'closed') await w.t.close(); else if (how === 'crashes') void w.t.cdp('Page.crash').catch(() => {}); else await w.t.go('about:blank'); await sleep(900); const raw = left(await x.device()); await x.close(); const d = await look(w); return { ok: ended && !left(d).length, ended, before, whileWaiting: during, leftRightAfter: raw, leftAfterSignInPage: left(d) } }
+  for (const gap of [0, 40, 120]) cases[`C page closed ${gap} ms after Log out`] = async w => { await w.openDoc(); await sleep(1500); await logOut(w.t); await sleep(gap); await w.t.close(); await sleep(800); const x = await w.b.tab(); await x.go(site + '/robots.txt'); const raw = await x.device(); const alive = await x.js("fetch('/api/auth/session').then(r => r.status)"); await x.close(); const d = await look(w); return { ok: alive === 200 || !left(d).length, session: alive, leftRightAfter: left(raw), leftAfterSignInPage: left(d) } }
+
+  cases['D leading tab hangs and sleeps, a tab opened later logs out'] = async w => { await w.open('/workbench'); await sleep(1500); await w.t.rule(OUT, { hold: true }); await logOut(w.t); await sleep(700); await w.t.cdp('Page.setWebLifecycleState', { state: 'frozen' }); const u = await w.b.tab(); await w.open('/workbench', u); await sleep(2500); await logOut(u); const out = await gone(u, 40000); const ms = Date.now() - u.pressed; const last = await says(u); let after = null; if (!out) { await w.t.close(); after = await gone(u, 8000) } return { ok: out, out, ms, last, outAfterTheSleepingTabCloses: after, dialogs: dialogs(u) } }
+  cases['D leading tab hangs and sleeps, a tab open before logs out'] = async w => { const u = await two(w, '/workbench', '/workbench'); await w.t.rule(OUT, { hold: true }); await logOut(w.t); await sleep(700); await w.t.cdp('Page.setWebLifecycleState', { state: 'frozen' }); const t0 = Date.now(); const back = await until(async () => await says(u) === null, 30000); const backMs = Date.now() - t0; await message(w, u, 'MARK message').catch(() => {}); await sleep(900); const stored = holds(await device(u)); await logOut(u); const asked = await lose(u); const out = await gone(u, 25000); return { ok: back && stored && asked && out, back, backMs, stored, asked, out, last: await says(u) } }
+  cases['D leading tab closes while the request never got through'] = async w => { const u = await two(w); await w.t.js(`(() => { const f = window.fetch; window.fetch = (u, i) => /sign-out/.test(String(u?.url ?? u)) ? new Promise(() => {}) : f(u, i) })()`); await logOut(w.t); await sleep(500); const cover = await says(u); await w.t.close(); const back = await until(async () => await says(u) === null, 20000); await w.typeDoc(' MARK', u); await sleep(1800); const s = await saved(w, 'MARK'); const mark = await at1(u, 'Object.keys(localStorage).filter(k => /left/.test(k)).length'); await logOut(u); return { ok: back && s && mark === 0 && await gone(u), cover, back, saved: s, mark } }
+
+  cases['E other tab asleep with fresh text'] = async w => { const u = await two(w); await u.rule(SAVE, { delay: 3000 }); await w.typeDoc(' MARK', u); await sleep(500); await u.js(`Object.defineProperty(document, 'visibilityState', { get: () => 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange'))`); await u.cdp('Page.setWebLifecycleState', { state: 'frozen' }); await logOut(w.t); const asked = await dialog(w.t, 'Log out and lose', 8000); if (asked) await lose(w.t); const out = await gone(w.t); const s = await saved(w, 'MARK'); await u.cdp('Page.setWebLifecycleState', { state: 'active' }); await sleep(3000); const d = await device(w.t); return { ok: (asked || s) && out && !left(d).length, asked, saved: s, out, other: await path(u), left: left(d) } }
+  for (const ms of [500, 800, 2000]) cases[`E other tab busy for ${ms} ms, text typed just before`] = async w => { const u = await two(w); await u.click('textbox', 'Text'); await u.key('End', 'End', 35); await u.type(' MARK'); void u.js(`{ const e = performance.now() + ${ms}; while (performance.now() < e); }`, false); await sleep(30); await logOut(w.t); const out = await gone(w.t, 20000); await sleep(ms + 1500); const s = await saved(w, 'MARK'); const d = await device(w.t); return { ok: out && (s || ms > 1000) && !left(d).length, out, saved: s, left: left(d), other: await path(u) } }
+
+  for (const [how, rule] of [['refused', { status: 500 }], ['cut', CUT]]) cases[`F logout ${how}: the other tab comes back`] = async w => { await docB(w); const u = await two(w, '/workbench', '/document/doc-b'); await u.click('textbox', 'Text'); await u.key('End', 'End', 35); await u.type(' MARK1'); const scroll = `(() => { const e = [...document.querySelectorAll('*')].find(x => x.scrollHeight > x.clientHeight + 200 && /auto|scroll/.test(getComputedStyle(x).overflowY)); return e })()`; await sleep(1500); await u.js(`${scroll}?.scrollTo(0, 260)`); const before = { scroll: await u.js(`${scroll}?.scrollTop`), focus: await focus(u), title: await u.js('document.title') }; await w.t.rule(OUT, { pick: () => ({ delay: 2500, ...rule }) }); await logOut(w.t); const covered = await until(async () => /Logging/.test(await says(u) ?? ''), 6000); const coverTitle = await u.js('document.title'); const keys = []; await u.key('c', 'KeyC', 67, 0, 'c'); await sleep(200); keys.push(await at1(u, '!!document.querySelector("[aria-label=\\"Issue title\\"]")')); await u.key('Escape', 'Escape', 27); await sleep(100); keys.push(await says(u)); const back = await until(async () => await says(u) === null, 20000); await sleep(300); const after = { scroll: await u.js(`${scroll}?.scrollTop`), focus: await focus(u), title: await u.js('document.title') }; await u.type('BLIND'); await sleep(300); const typing = await at1(u, 'document.body.innerText.includes("BLIND")'); await u.click('textbox', 'Text'); await u.key('End', 'End', 35); await u.type(' MARK2'); await sleep(2500); const s = await saved(w, 'MARK2') && await saved(w, 'MARK1'); return { ok: s && (w.HEAD ? covered && back : true) && before.scroll === after.scroll && before.title === after.title, covered, coverTitle, keys, back, before, after, typesWithoutClicking: typing, saved: s, says: await says(w.t), errors: u.errors } }
+
+  const field = (name, setup, check) => { cases[`G Log out, then Stay: ${name}`] = async w => { await issue(w); await w.open('/workbench'); await message(w, w.t, 'MARK own draft'); await sleep(700); const u = await w.b.tab(); await setup(w, u); await sleep(200); const before = { focus: await focus(u), page: await check(u) }; const sent = u.sent.filter(r => r.method === 'POST').length; await logOut(w.t); const asked = await dialog(w.t, 'Stay logged in', 9000); await sleep(400); const during = { focus: await focus(u), page: await check(u) }; await stay(w.t); await sleep(600); const after = { focus: await focus(u), page: await check(u) }; await u.type('X'); await sleep(900); return { ok: asked && JSON.stringify(before.page) === JSON.stringify(after.page), asked, before, during, after, thenTyped: await check(u), posts: u.sent.filter(r => r.method === 'POST').length - sent, bodies: u.sent.filter(r => /mutations/.test(r.path)).slice(-4).map(r => r.body.slice(0, 260)), errors: u.errors } } }
+  const values = u => at1(u, `[...document.querySelectorAll('textarea,input:not([type=file]),[contenteditable=true]')].filter(e => e.checkVisibility()).map(e => (e.getAttribute('aria-label') || e.placeholder) + '=' + (e.value ?? e.innerText)).filter(x => /MARK|Private item|new|search/i.test(x)).slice(0, 8)`)
+  field('issue title half typed', async (w, u) => { await w.open('/issue/ENG-1', u); await u.click('textbox', 'Title'); await u.key('End', 'End', 35); await u.type(' MARK') }, values)
+  field('issue title emptied', async (w, u) => { await w.open('/issue/ENG-1', u); await u.click('textbox', 'Title'); await u.cdp('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2, commands: ['selectAll'] }); await u.key('Backspace', 'Backspace', 8) }, values)
+  field('comment half typed', async (w, u) => { await w.open('/issue/ENG-1', u); await u.click('textbox', '~Leave a comment'); await u.type('MARK comment') }, values)
+  field('new issue half made', async (w, u) => { await w.open('/issues', u).catch(() => {}); await u.js('document.activeElement?.blur()'); await u.key('c', 'KeyC', 67, 0, 'c'); await u.click('textbox', 'Issue title', 6000); await u.type('MARK new issue') }, values)
+  field('command menu search', async (w, u) => { await w.open('/issue/ENG-1', u); await u.js('document.activeElement?.blur()'); await u.key('k', 'KeyK', 75, 2); await sleep(500); await u.type('MARK') }, values)
+  field('open menu', async (w, u) => { await w.open('/issue/ENG-1', u); await u.js('document.querySelector("#root .rail-ws").click()'); await sleep(400) }, u => at1(u, '!!document.querySelector("[role=menu]")'))
+  cases['G half-made new issue in the other tab, log out'] = async w => { await w.open('/workbench'); await sleep(1200); const u = await w.b.tab(); await w.open('/issues', u).catch(() => {}); await u.js('document.activeElement?.blur()'); await u.key('c', 'KeyC', 67, 0, 'c'); await u.click('textbox', 'Issue title', 6000); await u.type('MARK new issue'); await sleep(900); const d0 = holds(await device(u)); await logOut(w.t); const asked = await dialog(w.t, 'Log out and lose', 6000); const text = await says(w.t); await sleep(2500); const shows = await at1(u, '[...document.querySelectorAll("textarea,input")].some(e => e.value.includes("MARK"))'); return { ok: asked, storedBefore: d0, asked, text, stillShownInTheOtherTab: shows, other: await path(u), leaderAt: await path(w.t), onDevice: holds(await device(w.t)) } }
+
+  cases['H three tabs log out at once'] = async w => { const u = await two(w); const v = await w.b.tab(); await w.open('/issues', v).catch(() => {}); await w.typeDoc(' MARK', u); await Promise.all([logOut(w.t, 'keys'), logOut(u, 'keys'), logOut(v, 'keys')]); const outs = await Promise.all([gone(w.t, 30000), gone(u, 30000), gone(v, 30000)]); await sleep(1500); const s = await saved(w, 'MARK'); const d = await device(w.t); return { ok: outs.every(Boolean) && s && !left(d).length, outs, saved: s, left: left(d), ms: Date.now() - w.t.pressed } }
+  cases['H Stay and Log out, alternating between two tabs'] = async w => { const u = await two(w, '/workbench', '/workbench'); await message(w, u, 'MARK message'); await sleep(700); const log = []; for (let i = 0; i < 6; i++) { const t = i % 2 ? u : w.t; await logOut(t, 'menu').catch(e => log.push(e.message.slice(0, 80))); const a = await dialog(t, 'Stay logged in', 9000); log.push(a); if (a) await stay(t); await sleep([0, 30, 200][i % 3]) } await logOut(w.t); await lose(w.t); const out = await gone(w.t, 20000); const other = await gone(u, 20000); await sleep(1000); const d = await device(w.t); return { ok: out && other && !left(d).length && log.every(x => x === true), log, out, other, left: left(d) } }
+
+  cases['I next person while a tab of the first sleeps'] = async w => { const u = await two(w); await u.cdp('Page.setWebLifecycleState', { state: 'frozen' }); await logOut(w.t); const out = await gone(w.t); const next = await signInLocal(state); await w.b.setCookie(w.t, site, next.token); await w.t.go(`${site}/${next.slug}/workbench`); await w.t.until('document.querySelector("#root .rail-ws")', 20000); await w.t.click('textbox', 'Message Legan'); await w.t.type('NEXT person'); await sleep(900); await u.cdp('Page.setWebLifecycleState', { state: 'active' }); await sleep(5000); const d = await device(w.t); const keeps = JSON.stringify(d.local).includes('NEXT'); const sees = await at1(w.t, '/Private plan|Opening line|MARK/.test(document.body.innerText)'); const mine = JSON.stringify(d).match(/Private plan|Opening line|MARK/g); const stillIn = await w.t.js("fetch('/api/auth/session').then(r => r.status)"); return { ok: out && keeps && sees === false && !mine && stillIn === 200, out, keeps, sees, firstPersonOnDevice: mine, stillIn, other: await path(u), otherShows: await at1(u, '/Private plan|Opening line/.test(document.body.innerText)') } }
+
+  for (const same of [true, false]) for (const when of ['right after pressing', 'while the request hangs']) cases[`I leading tab sleeps ${when}, ${same ? 'the same person' : 'another person'} signs in, it wakes`] = async w => { const u = await two(w, '/workbench', '/workbench'); if (when !== 'right after pressing') await w.t.rule(OUT, { hold: true }); else await u.js('{ const e = performance.now() + 900; setTimeout(() => { while (performance.now() < e); }) }', false); await logOut(w.t, 'keys'); await sleep(when === 'right after pressing' ? 60 : 700); await w.t.cdp('Page.setWebLifecycleState', { state: 'frozen' }); await until(async () => await says(u) === null, 20000); const live = (await w.api.json('GET', '/auth/session')).status; if (live === 200 && await path(u) !== '/login') { await logOut(u); await until(async () => await path(u) === '/login', 25000) } const out = await path(u); const next = await signInLocal(state, same ? { email: w.a.email } : {}); await w.b.setCookie(u, site, next.token); await u.go(`${site}/${next.slug}/workbench`); await u.until('document.querySelector("#root .rail-ws")', 20000); await u.click('textbox', 'Message Legan'); await u.type('NEXT person'); await sleep(900); for (const go of w.t.held.splice(0)) void go().catch(() => {}); await w.t.cdp('Page.setWebLifecycleState', { state: 'active' }); await sleep(14000); const d = await device(u); const alive = (await client(site, next.token).json('GET', '/auth/session')).status; const shown = await at1(u, '[...document.querySelectorAll("textarea,[contenteditable]")].some(e => (e.value ?? e.innerText).includes("NEXT"))'); return { ok: alive === 200 && shown === true && JSON.stringify(d.local).includes('NEXT'), sessionWhenItSlept: live, out, newSession: alive, textShown: shown, textStored: JSON.stringify(d.local).includes('NEXT'), covered: await says(u), sleeper: await path(w.t), signOuts: w.t.sent.filter(r => /sign-out/.test(r.path)).map(r => r.status ?? r.failed) } }
+
+  cases['J session only ran out, unsaved text'] = async w => { await w.open('/workbench'); const u = await two(w); await u.rule(SAVE, E503); await w.typeDoc(' MARK', u); await sleep(2200); await w.api.json('POST', '/auth/sign-out', {}); await sleep(500); u.rules.length = 0; await w.openDoc(w.t).catch(() => {}); const a = await gone(u, 60000); const b = await gone(w.t, 60000); await sleep(1500); const d = await device(u); const kept = holds(d); const again = await signInLocal(state, { email: w.a.email }); w.again = again.token; await w.b.setCookie(u, site, again.token); u.rules.length = 0; await u.go(w.home + '/document/doc-a'); await u.until('document.body.innerText.includes("MARK")', 20000).catch(() => {}); await sleep(3000); const s = JSON.stringify((await client(site, again.token).json('GET', '/sync/snapshot')).data ?? '').includes('MARK'); return { ok: a && b && kept && s, a, b, kept, left: left(d), savedAfterSigningInAgain: s } }
+
+  cases['K storage full, draft in the other tab'] = async w => { const u = await two(w, '/workbench', '/workbench'); await u.js(`(() => { let s = 'x'.repeat(1 << 20), i = 0; while (s.length) { try { localStorage.setItem('fill' + i++, s) } catch { s = s.slice(0, s.length >> 1) } } })()`); await message(w, u, 'MARK message'); await sleep(900); const stored = holds(await device(u)); await logOut(w.t); const asked = await dialog(w.t, 'Log out and lose', 9000); if (asked) await lose(w.t); const out = await gone(w.t); await sleep(2500); const d = await look(w); return { ok: asked && out && !holds(d) && !left(d).length, stored, asked, out, other: await path(u), left: left(d) } }
+
+  cases['L file on its way in the other tab'] = async w => { const u = await two(w, '/workbench', '/workbench'); await u.rule(/POST .*\/files$/, { hold: true }); const file = join(tmpdir(), 'private.md'); writeFileSync(file, 'MARK file'); const { root } = await u.cdp('DOM.getDocument', { depth: 0 }); const { nodeIds } = await u.cdp('DOM.querySelectorAll', { nodeId: root.nodeId, selector: 'input[type=file]' }); await u.cdp('DOM.setFileInputFiles', { nodeId: nodeIds.at(-1), files: [file] }); await u.until('document.body.innerText.includes("private.md")'); await sleep(700); await logOut(w.t); const asked = await dialog(w.t, 'Log out and lose', 9000); return { ok: asked, asked, says: await says(w.t), at: await path(w.t) } }
+  cases['L slide text just typed in the other tab'] = async w => { await w.open('/workbench'); const u = await w.b.tab(); await w.open('/document/deck-a', u); await u.find('button', '~Edit t', 25000); await u.click('button', '~Edit t'); await sleep(500); await u.cdp('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2, commands: ['selectAll'] }); await u.type('MARK slide title'); await sleep(100); await logOut(w.t); const out = await gone(w.t, 20000); await sleep(800); const s = await saved(w, 'MARK slide'); return { ok: out && s, out, saved: s, other: await path(u), last: await says(w.t) } }
+  cases['L slide text just typed in the other tab'].docs = { deck: true }
+
+  cases['M leaving the text: windows, toolbar, input method'] = async w => { await w.openDoc(); await sleep(1500); const caret = () => w.t.js(`(() => { const s = getSelection(); const e = document.activeElement; return { in: e?.getAttribute('aria-label') ?? e?.tagName, at: s.anchorOffset, to: s.focusOffset, text: s.anchorNode?.textContent?.slice(0, 60) } })()`); const n0 = count(w.t, SAVE); await w.typeDoc(' one'); const c1 = await caret(); const x = await w.b.tab(); await x.go('about:blank'); await x.cdp('Page.bringToFront'); await w.t.js(`window.dispatchEvent(new Event('blur')); document.activeElement.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))`); await sleep(700); await w.t.cdp('Page.bringToFront'); const c2 = await caret(); await w.t.type(' two'); await sleep(2200); const n1 = count(w.t, SAVE); await w.t.cdp('Input.imeSetComposition', { text: 'ｋａ', selectionStart: 2, selectionEnd: 2 }); await sleep(100); await w.t.js(`document.activeElement.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))`); await sleep(2200); const half = await saved(w, 'ｋａ'); const shown = await w.t.js('document.querySelector("[aria-label=Text]").innerText'); await w.t.cdp('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 }).catch(() => {}); await w.t.type('か'); await sleep(2500); const text = await w.t.js('document.querySelector("[aria-label=Text]").innerText'); const n2 = count(w.t, SAVE); const kept = JSON.stringify((await w.server()).find(r => r.id === 'doc-a')?.data.body?.map(b => b.text)); return { ok: JSON.stringify(c1) === JSON.stringify(c2) && !half && text === 'Opening line one twoか', c1, c2, savesForTyping: n1 - n0, savesForInputMethod: n2 - n1, halfTypedSaved: half, shown, text, kept, errors: w.t.errors } }
+
+  for (const k of [1, 2, 3]) for (const many of [1, 2, 5]) cases[`T all saved, ${many} tab${many > 1 ? 's' : ''} #${k}`] = async w => { await w.openDoc(); for (let i = 1; i < many; i++) { const u = await w.b.tab(); await w.open(i % 2 ? '/workbench' : '/document/doc-a', u) } await sleep(2500); await logOut(w.t, k % 2 ? 'menu' : 'keys'); while (await w.t.js('location.pathname !== "/login"').catch(() => true)) { if (Date.now() - w.t.pressed > 20000) return { ok: false }; await sleep(4) } const ms = Date.now() - w.t.pressed; return { ok: true, ms } }
+
+  let failed = 0
+  const queue = Object.entries(cases).filter(([name]) => only.test(name))
+  const work = async () => { for (;;) { const next = queue.shift(); if (!next) return; const [name, fn] = next; let w; let r; const t0 = Date.now()
+    try { w = await world(fn.docs); r = await Promise.race([fn(w), sleep(240000).then(() => { throw new Error('case took too long') })]) } catch (e) { r = { ok: null, broke: String(e.message).slice(0, 500), errors: w?.t.errors } }
+    await w?.b.stop().catch(() => {}); if (r.ok !== true) failed++
+    results.push({ name, ms: Date.now() - t0, ...r }); console.log(`CASE ${JSON.stringify({ side: HEAD ? 'head' : 'base', name, ...r }).replaceAll(site, '')}`) } }
+  await Promise.all([work(), work(), work()])
+  writeFileSync(join(out, `results.json`), JSON.stringify({ side: HEAD ? 'head' : 'base', bundle, results }, null, 2))
+  await stackDown(stack.run).catch(() => {})
+  console.log(`DONE ${results.length} cases, ${failed} not ok`)
+  return 1
 }
+process.exit(await main().catch(e => { console.log('HARNESS', e.stack); return 2 }))
