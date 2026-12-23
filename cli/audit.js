@@ -340,10 +340,9 @@ export async function audit(app, targets = [], options = {}) {
   const allSrcFiles = walkFiles(srcDir).filter(f => /\.(css|[jt]sx?|mdx)$/.test(f))
   const definedTokens = new Set()
   const dsTokens = new Set()
-  const validIcons = new Set()
+  const { icons } = await load(app, 'src/design-system/icons/icons.ts')
+  const validIcons = new Set(Object.keys(icons))
 
-  const iconsText = read(join(dsDir, 'icons/icons.ts'))
-  for (const m of iconsText.matchAll(/^\s*["']?([A-Za-z_][\w]*)["']?\s*:\s*['"`]<svg/gm)) validIcons.add(m[1])
   for (const f of allSrcFiles) {
     const src = read(f)
     const relSrc = relative(srcDir, f).split(sep).join('/')

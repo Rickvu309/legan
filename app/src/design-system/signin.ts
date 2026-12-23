@@ -4,6 +4,12 @@ import './foundations/base.css'
 import './foundations/typography.css'
 import './foundations/motion.css'
 import './overlays/modality.ts'
+import { provideIcons } from './icons/Icon.tsx'
+import { signinIcons } from './icons/signin-icons.ts'
+
+provideIcons(signinIcons)
+
+export type SigninIcon = keyof typeof signinIcons
 
 export { DesignSystemProvider } from './provider/DesignSystemProvider.tsx'
 export { Text } from './components/primitives/Text/Text.tsx'
@@ -12,6 +18,10 @@ export { Button } from './components/actions/Button/Button.tsx'
 export { Input } from './components/forms/Input/Input.tsx'
 export { Field } from './components/forms/Field/Field.tsx'
 export { PrefixInput } from './components/forms/PrefixInput/PrefixInput.tsx'
+export { Icon } from './icons/Icon.tsx'
+export { Kbd } from './components/data-display/Kbd/Kbd.tsx'
+export { Spinner } from './components/feedback/Spinner/Spinner.tsx'
+export { SettingsCard, SettingsRow } from './layout/SettingsList/SettingsList.tsx'
 export { LeganLogo } from './components/brand/LeganLogo/LeganLogo.tsx'
 
 import './components/feedback/EmptyState/EmptyState.css'

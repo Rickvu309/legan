@@ -166,3 +166,17 @@ test('reads TypeScript parts and page entries: declared prop types, typed story 
   renameSync(join(pages, 'workspace', 'index.tsx'), join(pages, 'workspace', 'index.jsx'))
   assert.equal(json(root, 'routes').some(r => r.area === 'workspace'), false)
 })
+
+test('the audit knows an icon that a second file spreads into icons, and reports a name nothing defines', async t => {
+  const { root, app, pages } = checkout(t)
+  const folder = join(app, 'src/design-system/icons')
+  const shared = join(folder, 'icons.ts')
+  const before = readFileSync(shared, 'utf8')
+  const after = before.replace('export const icons = {', "import { movedIcons } from './moved-icons.ts'\n\nexport const icons = {\n  ...movedIcons,")
+  assert.notEqual(after, before)
+  writeFileSync(shared, after)
+  writeFileSync(join(folder, 'moved-icons.ts'), `export const movedIcons = {\n  "movedGlyph": '<svg viewBox="0 0 14 14"><path d="M1 1h12"/></svg>',\n}\n`)
+  writeFileSync(join(pages, 'AuditIcons.tsx'), `import { Icon } from '../design-system/index.ts'\n\nexport const AuditIcons = () => <><Icon name="movedGlyph" /><Icon name="nowhereGlyph" /></>\n`)
+  const { stdout } = await runAsync(root, 'audit', 'app/src/pages/AuditIcons.tsx')
+  assert.deepEqual([...stdout.matchAll(/Unknown icon "(\w+)"/g)].map(match => match[1]), ['nowhereGlyph'])
+})
