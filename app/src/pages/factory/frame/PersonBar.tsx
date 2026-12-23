@@ -46,6 +46,8 @@ function useNotes(project: string): { note: Note; to: string }[] {
   }), [inbox, attempts, orders, sessions, project])
 }
 
+const firstStop = (list: HTMLElement | null) => (list?.querySelector('a') ?? list)?.focus({ preventScroll: true })
+
 function stepThrough(event: KeyboardEvent<HTMLUListElement>) {
   const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
   if (!step) return
@@ -72,7 +74,7 @@ export function Notifications({ project }: { project: string }) {
             {unread > 0 && <Button kind="ghost" size="sm" onClick={() => read(new Set(notes.map(one => one.note.id)))}>Mark all as read</Button>}
           </header>
           {notes.length ? (
-            <ul onKeyDown={stepThrough}>
+            <ul ref={firstStop} onKeyDown={stepThrough}>
               {threads(notes.map(one => one.note)).slice(0, SHOWN).map(({ latest }) => (
                 <li key={latest.id}>
                   <a href={hrefTo(notes.find(one => one.note === latest)!.to)} data-unread={!latest.read || undefined} onClick={() => { read(new Set([latest.id])); panel.close() }}>
@@ -83,7 +85,7 @@ export function Notifications({ project }: { project: string }) {
                 </li>
               ))}
             </ul>
-          ) : <div role="status"><EmptyState variant="compact" title="No notifications" text="Legan tells you here when a build finishes or needs an answer." /></div>}
+          ) : <div ref={firstStop} role="status" tabIndex={0} aria-label="No notifications"><EmptyState variant="compact" title="No notifications" text="Legan tells you here when a build finishes or needs an answer." /></div>}
         </Popover>
       )}
     </>

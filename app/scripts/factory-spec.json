@@ -16,11 +16,14 @@
       "caption": {"size": 11, "lineHeight": 14.74, "weight": 400},
       "id": {"weight": 400, "letterSpacing": 0},
       "count": {"weight": 400},
+      "ui": {"weight": 400},
+      "projectName": {"size": 13, "weight": 500, "letterSpacing": 0},
       "navigation": {"size": 13, "weight": 400, "letterSpacing": 0}
     }
   },
   "thresholds": {"railWidth": null, "panelRadius": {"min": 0, "max": 0}},
   "roles": [
+    {"selector": ".side .fac-switch > .txt-trunc", "check": "type", "role": "typography.projectName", "scope": "page", "part": "Project name", "use": "SidebarItem with the fac-switch class", "witness": "pages-factory-frame--home"},
     {"selector": ".side .nav-item", "check": "height", "role": "frame.sidebar.navItem.height", "scope": "page", "part": "Sidebar row", "use": "SidebarItem", "witness": "pages-factory-frame--home"},
     {"selector": ".side .nav-item > .txt-trunc", "check": "type", "role": "typography.navigation", "scope": "page", "part": "Sidebar row label", "use": "SidebarItem", "witness": "pages-factory-frame--home"},
     {"selector": ".side .tree-row:not(.tree-section)", "check": "height", "role": "frame.sidebar.navItem.height", "scope": "page", "part": "Sidebar tree row", "use": "Tree", "witness": "pages-factory-frame--record-keeps-the-sidebar"},

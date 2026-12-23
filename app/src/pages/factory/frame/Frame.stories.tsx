@@ -3,7 +3,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { useRef } from 'react'
 import { DesignSystemProvider, Frame, OverlayHost } from '../../../design-system/index.ts'
 import { getRoute, hrefTo } from '../../../lib/router.ts'
-import { getState, update, useStore } from '../../../lib/store.ts'
+import { getState, reset, update, useStore } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { smallProject } from '../home/storyRecords.ts'
 import { FactorySidebar } from './FactorySidebar.tsx'
@@ -111,8 +111,13 @@ export const FindAProject: Story = {
 const EXTRA = ['Payment policies', 'Email templates', 'Portal design', 'Client interviews', 'Release checks', 'Integrations']
 
 export const FourteenModules: Story = {
-  ...page('/factory/invoices/work-orders', { setup: smallProject }),
   render: () => <Fourteen />,
+  beforeEach: () => {
+    reset()
+    smallProject()
+    document.documentElement.dataset['look'] = 'factory'
+    return () => { delete document.documentElement.dataset['look'] }
+  },
   name: 'With fourteen modules only the list scrolls, and Settings and the person stay in view',
   play: async ({ canvasElement }) => {
     const side = await sidebar(canvasElement)
@@ -217,9 +222,7 @@ export const NotificationsAndAccount: Story = {
     await expect(side.getByRole('button', { name: 'Help' })).toBeVisible()
     await userEvent.click(side.getByRole('button', { name: 'Notifications, 1 unread' }))
     const news = await screen.findByRole('link', { name: /Attempt 1 is ready for review/ })
-    await userEvent.tab()
-    await userEvent.tab()
-    await expect(news, 'reached with the keyboard').toHaveFocus()
+    await waitFor(() => expect(news, 'ready for the keyboard').toHaveFocus())
     await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(getRoute().path).toBe('/work-order/WO-1'))
     await expect(getState().inbox.find(one => one.id === 'build')?.read).toBe(true)
