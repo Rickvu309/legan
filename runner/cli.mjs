@@ -69,12 +69,21 @@ async function pair(home, code, { server, name }) {
     home.writeConfig({ server: api.origin, machineId, name, token })
     rmSync(home.disconnected, { force: true })
     print(`Connected this computer to ${api.origin} as “${name}”. Its key is saved in ${join(home.home, 'runner.json')}, readable only by you.`)
+    if (previous?.token && !previousToken) await retire(previous)
     return 0
   } catch (error) {
     if (error instanceof Refused && error.code === 'pairing_code_invalid') print(`This command has expired or was used already. ${FRESH_COMMAND}`)
     else if (error instanceof Refused) print(`Couldn't connect this computer: ${error.message}`)
     else print(`Couldn't connect this computer: ${error.message} Check the internet connection, then run the command again.`)
     return 1
+  }
+}
+
+async function retire(previous) {
+  try {
+    await createApi(previous).forget()
+  } catch (error) {
+    if (!(error instanceof Revoked)) print(`This computer may still be listed twice, because its earlier connection couldn't be removed (${error.message}). Remove the old one in Legan (Settings, Computers).`)
   }
 }
 
