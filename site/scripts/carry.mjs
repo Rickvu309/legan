@@ -37,7 +37,7 @@ export function hashedFiles(dist) {
   return out.sort()
 }
 
-export async function carry({ from, dist, now = Date.now(), fetch = globalThis.fetch, say = () => {} }) {
+export async function carry({ from, task = null, dist, now = Date.now(), fetch = globalThis.fetch, say = () => {} }) {
   const own = new Set(hashedFiles(dist))
   const get = path => fetch(new URL(path, from), { redirect: 'manual' })
 
@@ -52,6 +52,18 @@ export async function carry({ from, dist, now = Date.now(), fetch = globalThis.f
     if (Array.isArray(body.history)) history = body.history.filter(entry => typeof entry?.commit === 'string')
   }
 
+  const open = async page => {
+    const res = await get(page)
+    const to = res.status >= 300 && res.status < 400 && res.headers.get('location')
+    if (!task || !to || new URL(to, from).href !== new URL(page, task).href) return res
+    try {
+      return await fetch(new URL(page, task), { redirect: 'manual' })
+    } catch (error) {
+      say(`Could not read the live release's ${page} at ${task} (${error.message}): pages open during the deploy may reload`)
+      return res
+    }
+  }
+
   const wanted = new Map()
   for (const [path, since] of Object.entries(previous)) {
     if (isHashed(path) && now - Date.parse(since) < KEEP_MS) wanted.set(path, since)
@@ -59,7 +71,7 @@ export async function carry({ from, dist, now = Date.now(), fetch = globalThis.f
   const stamp = new Date(now).toISOString()
   const queue = []
   for (const page of PAGES) {
-    const res = await get(page)
+    const res = await open(page)
     if (!/text\/html/.test(res.headers.get('content-type') || '')) continue
     for (const path of references((await res.text()) + '\n' + (res.headers.get('link') || ''), page)) queue.push(path)
   }
@@ -113,8 +125,9 @@ export async function carry({ from, dist, now = Date.now(), fetch = globalThis.f
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const site = join(dirname(fileURLToPath(import.meta.url)), '..')
   const from = process.argv[2] ?? 'https://legan.app'
+  const task = JSON.parse(readFileSync(join(site, 'wrangler.jsonc'), 'utf8')).vars?.TASK_ORIGIN ?? null
   try {
-    await carry({ from, dist: join(site, 'dist'), say: line => console.log(line) })
+    await carry({ from, task, dist: join(site, 'dist'), say: line => console.log(line) })
   } catch (error) {
     console.log(`Could not read the live release from ${from} (${error.message}). Deploying without its files: pages open during the deploy reload instead.`)
   }
