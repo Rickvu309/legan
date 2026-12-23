@@ -89,10 +89,10 @@ export const gh = (...args) => {
   return r.stdout
 }
 const json = (api, route) => JSON.parse(api(route))
-const jobsOf = (api, run) => json(api, `repos/{owner}/{repo}/actions/runs/${run}/jobs?filter=latest&per_page=100`).jobs
+const jobsOf = (api, run, attempt) => json(api, attempt ? `repos/{owner}/{repo}/actions/runs/${run}/attempts/${attempt}/jobs?per_page=100` : `repos/{owner}/{repo}/actions/runs/${run}/jobs?filter=latest&per_page=100`).jobs
 
-export function failuresOf(api, run) {
-  const red = jobsOf(api, run).filter(job => RED.includes(job.conclusion) && job.name !== 'ci')
+export function failuresOf(api, run, attempt) {
+  const red = jobsOf(api, run, attempt).filter(job => RED.includes(job.conclusion) && job.name !== 'ci')
   const description = red.filter(job => DESCRIPTION_JOBS.includes(job.name)).map(job => job.name)
   const tests = []
   const unnamed = []
@@ -105,7 +105,7 @@ export function failuresOf(api, run) {
 }
 
 export function newestOnMain(api) {
-  const runs = json(api, 'repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=20').workflow_runs
+  const runs = json(api, 'repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=100').workflow_runs
   return runs.find(run => FINISHED.includes(run.conclusion)) ?? null
 }
 
@@ -140,7 +140,7 @@ export function rerunPlan(green, candidates) {
 
 export function rerunAfterGreen(api, { branch = 'main', now = Date.now(), out = console.log } = {}) {
   const query = branch === 'main' ? '&event=push' : ''
-  const runs = json(api, `repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=${encodeURIComponent(branch)}${query}&status=completed&per_page=20`).workflow_runs
+  const runs = json(api, `repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=${encodeURIComponent(branch)}${query}&status=completed&per_page=100`).workflow_runs
   const green = runs.find(run => FINISHED.includes(run.conclusion))
   if (!green || green.conclusion !== 'success') return out(`The newest finished ci run on ${branch} is not green, so nothing is rerun.`), []
   if (green.run_attempt === 1) return out(`${branch} is green at ${short(green.head_sha)} on its first attempt. A PR whose failures were on an older ${branch} commit needs that fix, which a rerun cannot pick up, so nothing is rerun.`), []

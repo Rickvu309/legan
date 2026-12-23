@@ -1,20 +1,20 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Project } from '../../../../../shared/index.ts'
-import { IconButton, Menu, Sidebar, SidebarItem, Tooltip, useHasRail, useHotkey, usePopover } from '../../../design-system/index.ts'
+import { IconButton, Menu, Sidebar, SidebarItem, Tooltip, useHotkey, usePopover } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { actions } from '../../../shell/actions.ts'
+import { SIDEBARS } from '../../../shell/home.ts'
 import { needsYou, waitingIn } from '../home/home.ts'
 import { useFacts } from '../home/useFacts.ts'
 import { MODULES, type FactoryModule } from './modules.ts'
 import { createIn, modulePath, spoken, type ModuleId } from './paths.ts'
-import { PersonBar } from './PersonBar.tsx'
+import { Notifications, PersonBar } from './PersonBar.tsx'
 import { ProjectSwitcher } from './ProjectSwitcher.tsx'
 import './frame.css'
 
 type FrameProps = { project: Project; module: ModuleId; section?: string | null; current: string | null; children: ReactNode }
 
 export function FactoryFrame({ project, module, section = null, current, children }: FrameProps) {
-  const alone = !useHasRail()
   const facts = useFacts(project.id)
   const waiting = useMemo(() => waitingIn(needsYou(facts)), [facts])
   const active = MODULES.find(one => one.id === module)
@@ -26,10 +26,11 @@ export function FactoryFrame({ project, module, section = null, current, childre
   useLayoutEffect(() => { if (isAway) nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus() }, [isAway])
   return (
     <>
-      <Sidebar id="factory" label="Factory" navigation initial={280}>
+      <Sidebar {...SIDEBARS.factory} label="Factory" navigation toggle>
         <div className="side-head">
           <ProjectSwitcher project={project} module={module} />
           <CreateMenu project={project.id} />
+          <Notifications project={project.id} />
         </div>
         <SidebarItem className="fac-search" icon="railSearch" keys="Mod K" onClick={() => actions.commandMenu?.()}>Search</SidebarItem>
         {Aside && active ? (
@@ -39,17 +40,23 @@ export function FactoryFrame({ project, module, section = null, current, childre
                 event.stopPropagation()
                 setAway(here)
               }}>{active.label}</SidebarItem>
-            <Aside project={project} current={current} />
+            <div className="fac-scroll"><Aside project={project} current={current} /></div>
           </>
         ) : (
-          <nav ref={nav} aria-label={project.name}>
-            {(['start', 'work', 'setup'] as const).map(group => {
+          <nav ref={nav} className="fac-scroll" aria-label={project.name}>
+            {(['start', 'work'] as const).map(group => {
               const items = MODULES.filter(one => one.group === group)
               return !!items.length && <div key={group} className="fac-nav">{items.map(item => <ModuleLink key={item.id} item={item} project={project.id} active={item.id === module} waiting={waiting[item.id]} onOpen={() => setAway(null)} />)}</div>
             })}
           </nav>
         )}
-        {alone && <PersonBar project={project.id} />}
+        <div className="fac-below">
+          {!Aside && <div>
+            {MODULES.filter(one => one.group === 'setup').map(item => <ModuleLink key={item.id} item={item} project={project.id} active={item.id === module} waiting={undefined} onOpen={() => setAway(null)} />)}
+            <SidebarItem icon="openOut" to="/workspace">Task app</SidebarItem>
+          </div>}
+          <PersonBar />
+        </div>
       </Sidebar>
       {MODULES.map(item => <ModuleKey key={item.id} item={item} project={project.id} />)}
       <CreateKey module={module} section={section} project={project.id} />

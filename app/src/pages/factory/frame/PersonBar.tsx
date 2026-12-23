@@ -13,19 +13,18 @@ type Note = AppState['inbox'][number]
 const NONE: never[] = []
 const SHOWN = 20
 
-export function PersonBar({ project }: { project: string }) {
+export function PersonBar() {
   const me = useStore(s => s.session.me)
   const name = usePerson(me)?.name ?? 'You'
   const account = usePopover<HTMLButtonElement>()
   const help = usePopover<HTMLButtonElement>()
   return (
     <div className="fac-person">
-      <Button ref={account.ref} kind="ghost" className="fac-me" aria-haspopup="menu" aria-expanded={account.open} aria-label={`Account: ${name}`}
+      <Button ref={account.ref} kind="ghost" className="fac-me" aria-haspopup="menu" aria-expanded={account.open}
         onClick={event => {
           event.stopPropagation()
           account.toggle()
-        }}><Avatar id={me} size={18} /><Text tone="inherit" truncate title={name}>{name}</Text></Button>
-      <Notifications project={project} />
+        }}><span className="sr-only">Account: </span><span className="fac-me-mark" aria-hidden="true"><Avatar id={me} size={23} /></span><Text tone="inherit" truncate title={name}>{name}</Text></Button>
       <IconButton ref={help.ref} icon="help" label="Help" aria-haspopup="menu" aria-expanded={help.open} onClick={help.toggle} />
       {account.open && actions.workspaceMenu?.(account)}
       {help.open && <HelpMenu anchor={help.anchor} onClose={help.close} />}
@@ -47,7 +46,7 @@ function useNotes(project: string): { note: Note; to: string }[] {
   }), [inbox, attempts, orders, sessions, project])
 }
 
-function Notifications({ project }: { project: string }) {
+export function Notifications({ project }: { project: string }) {
   const panel = usePopover<HTMLButtonElement>()
   const notes = useNotes(project)
   const unread = unreadCount(notes.map(one => one.note))
@@ -59,7 +58,7 @@ function Notifications({ project }: { project: string }) {
     <>
       <IconButton ref={panel.ref} icon="bell" className="fac-bell" label={unread ? `Notifications, ${unread} unread` : 'Notifications'} data-unread={unread > 0 || undefined} aria-haspopup="dialog" aria-expanded={panel.open} onClick={panel.toggle} />
       {panel.open && (
-        <Popover anchor={panel.anchor} onClose={panel.close} side="top" align="end" width={340} label="Notifications" className="fac-notes">
+        <Popover anchor={panel.anchor} onClose={panel.close} side="bottom" align="end" width={340} label="Notifications" className="fac-notes">
           <header className="fac-notes-head">
             <h2>Notifications</h2>
             {unread > 0 && <Button kind="ghost" size="sm" onClick={() => read(new Set(notes.map(one => one.note.id)))}>Mark all as read</Button>}

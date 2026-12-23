@@ -4,9 +4,10 @@ import { createPortal } from 'react-dom'
 import { IconButton } from '../../components/actions/IconButton/IconButton.tsx'
 import { useLayer } from '../../overlays/layers.ts'
 import { useExit } from '../../overlays/exit.ts'
+import { DURATION } from '../../foundations/motion.ts'
 import { useHotkey } from '../../hooks/useHotkey.ts'
-import { clampSize as clamp, loadStored as load, saveStored as save, sizeFromKey, useStoredSize } from '../../hooks/useStoredSize.ts'
-import { SIDEBAR_SIZE, sidebarHiddenKey, sidebarKey } from '../../frameSizes.ts'
+import { clampSize as clamp, loadStored as load, saveStored as save, sizeFromKey } from '../../hooks/useStoredSize.ts'
+import { SIDEBAR_ROOMY_FROM, SIDEBAR_SIZE, sidebarHiddenKey, sidebarInitial, sidebarKey } from '../../frameSizes.ts'
 import './Sidebar.css'
 
 const CLOSE_BELOW = 48
@@ -15,7 +16,10 @@ export type SidebarSize = 'compact' | 'narrow' | 'wide'
 
 export interface SidebarControl {
   compact: boolean
+  shown: boolean
+  fixed: boolean
   show: () => void
+  hide: () => void
   peek: (open: boolean) => void
 }
 
@@ -31,9 +35,11 @@ export interface SidebarProps {
   label?: string
   children?: ReactNode
   initial?: number
+  narrowInitial?: number | undefined
   min?: number
   max?: number
   navigation?: boolean
+  toggle?: boolean
   page?: boolean | number
   className?: string
 }
@@ -80,9 +86,16 @@ export function Sidebar(props: SidebarProps) {
   return <ResizableSidebar key={props.id} {...props} />
 }
 
-function ResizableSidebar({ id, label, children, initial = SIDEBAR_SIZE.initial, min = SIDEBAR_SIZE.min, max = SIDEBAR_SIZE.max, navigation = false, page = false, className = '' }: SidebarProps) {
+function ResizableSidebar({ id, label, children, initial = SIDEBAR_SIZE.initial, narrowInitial, min = SIDEBAR_SIZE.min, max = SIDEBAR_SIZE.max, navigation = false, toggle = false, page = false, className = '' }: SidebarProps) {
   const wKey = sidebarKey(id), hKey = sidebarHiddenKey(id)
-  const [width, setW] = useStoredSize(wKey, { initial, min, max })
+  const roomy = !useNarrowerThan(narrowInitial === undefined ? 0 : SIDEBAR_ROOMY_FROM)
+  const [kept, setKept] = useState(() => load<number | null>(wKey, null))
+  const width = clamp(kept ?? sidebarInitial({ initial, ...(narrowInitial !== undefined && { narrowInitial }) }, roomy ? SIDEBAR_ROOMY_FROM : 0), min, max)
+  const setW = (value: number | null) => {
+    const next = value === null ? null : clamp(value, min, max)
+    setKept(next)
+    save(wKey, next)
+  }
   const [drag, setDrag] = useState<DragState | null>(null)
   const start = useRef<{ x: number, w: number }>(null)
   const { size, hasRail, setControl }: Partial<SidebarContextValue> = useContext(SidebarContext) || {}
@@ -92,17 +105,21 @@ function ResizableSidebar({ id, label, children, initial = SIDEBAR_SIZE.initial,
   const [collapsed, setCollapsed] = useState(() => load(hKey, false))
   const [peek, setPeek] = useState(false)
   const hidden = !!setControl && !fills && (compact || collapsed)
+  const side = useRef<HTMLElement>(null)
   const dock = (value: boolean) => {
+    if (toggle && !value && side.current?.contains(document.activeElement)) document.querySelector<HTMLElement>('.side-toggle')?.focus()
     setCollapsed(!value)
     save(hKey, !value)
     setPeek(false)
   }
   useLayoutEffect(() => {
-    if (!hidden) return
-    setControl!({ compact, show: () => compact ? setPeek(true) : dock(true), peek: setPeek })
-    return () => setControl!(null)
-  }, [hidden, compact, setControl, hKey])
-  useHotkey('[', () => compact ? setPeek(value => !value) : dock(hidden), { enabled: !!setControl && !fills, inOverlay: peek })
+    if (!setControl || fills || (!hidden && !toggle)) return
+    setControl({ compact, shown: !hidden, fixed: toggle, show: () => compact ? setPeek(true) : dock(true), hide: () => dock(false), peek: setPeek })
+    return () => setControl(null)
+  }, [hidden, compact, toggle, fills, setControl, hKey])
+  const flip = () => compact ? setPeek(value => !value) : dock(hidden)
+  useHotkey('[', flip, { enabled: !!setControl && !fills, inOverlay: peek })
+  useHotkey('mod+.', flip, { enabled: toggle && !!setControl && !fills, inOverlay: peek, allowInInput: true })
 
   const down = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return
@@ -145,7 +162,7 @@ function ResizableSidebar({ id, label, children, initial = SIDEBAR_SIZE.initial,
   const Landmark = fills ? 'main' : 'aside'
   return (
     <>
-      <Landmark className={'side scroll-fade ' + className + (shown.closed ? ' side-hidden' : '') + (fills ? ' side-page' : '')}
+      <Landmark ref={side as RefObject<HTMLDivElement>} className={'side scroll-fade ' + className + (shown.closed ? ' side-hidden' : '') + (fills ? ' side-page' : '')}
         style={fills ? undefined : { width: shown.w, marginLeft: shown.closed ? -shown.w : 0, transition: drag && !drag.closed && !drag.settling ? 'margin-left var(--duration-spring) var(--ease-spring)' : undefined }}
         aria-label={label} aria-hidden={hidden || undefined} inert={hidden || undefined}>
         <div className="side-inner">{children}</div>
@@ -153,7 +170,7 @@ function ResizableSidebar({ id, label, children, initial = SIDEBAR_SIZE.initial,
       {!hidden && !fills && (
         <div className={'side-resize' + (drag ? ' dragging' : '') + (drag?.off ? ' off' : '')} role="separator" aria-orientation="vertical" aria-label={'Resize ' + (label || 'sidebar')}
           aria-valuenow={width} aria-valuemin={min} aria-valuemax={max} tabIndex={0}
-          onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up} onDoubleClick={() => setW(initial)} onKeyDown={key} />
+          onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up} onDoubleClick={() => setW(null)} onKeyDown={key} />
       )}
       {drawer}
     </>
@@ -163,7 +180,7 @@ function ResizableSidebar({ id, label, children, initial = SIDEBAR_SIZE.initial,
 const place = () => location.pathname + location.hash.split('?')[0]
 
 function Peek({ width, label, className, compact, hasRail, onClose, children }: PeekProps) {
-  const exit = useExit([[null, [{ opacity: 1 }, { opacity: 0 }]], ['.side-peek', [{ transform: 'translateX(0)' }, { transform: 'translateX(-12px)' }]]], 160) satisfies RefObject<HTMLDivElement | null>
+  const exit = useExit([[null, [{ opacity: 1 }, { opacity: 0 }]], ['.side-peek', [{ transform: 'translateX(0)' }, { transform: 'translateX(-12px)' }]]], DURATION.base) satisfies RefObject<HTMLDivElement | null>
   const ref = useRef<HTMLElement>(null)
   useLayer(ref, { modal: compact, onDismiss: onClose })
   const [openedAt] = useState(place)
@@ -171,7 +188,7 @@ function Peek({ width, label, className, compact, hasRail, onClose, children }: 
   return createPortal(
     <div ref={exit} className="side-peek-scrim" style={{ left: hasRail ? 'var(--rail-width)' : 0 }}
       onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
-      <aside ref={ref} className={'side side-peek ' + className} style={{ width }} aria-label={label}
+      <aside ref={ref} className={'side side-peek ' + className} style={{ width: `var(--drawer-width, ${width}px)` }} aria-label={label}
         role={compact ? 'dialog' : undefined} aria-modal={compact || undefined} tabIndex={-1}
         onClick={e => { if ((e.target as Element).closest('a[href], .nav-item')) onClose() }}
         onMouseLeave={e => { if (!compact && !(e.relatedTarget as Element | null)?.closest?.('.side-toggle, .popover')) onClose() }}>
@@ -187,9 +204,9 @@ export function SidebarToggle() {
   useEffect(() => () => clearTimeout(timer.current), [side])
   if (!side) return null
   return (
-    <IconButton icon="sidebar" size={compact ? undefined : 'sm'} className={compact ? 'side-toggle compact' : 'side-toggle'} label="Expand navigation sidebar" keys="[" align="start"
-        onMouseEnter={() => { if (compact) return; clearTimeout(timer.current); timer.current = setTimeout(() => side.peek(true), 250) }}
-        onMouseLeave={e => { if (compact) return; clearTimeout(timer.current); if (!(e.relatedTarget as Element | null)?.closest?.('.side-peek')) side.peek(false) }}
-        onClick={() => { clearTimeout(timer.current); side.show() }} />
+    <IconButton icon="sidebar" size={compact || side.fixed ? undefined : 'sm'} className={compact ? 'side-toggle compact' : 'side-toggle'} label={side.shown ? 'Collapse navigation sidebar' : 'Expand navigation sidebar'} keys={side.fixed ? 'Mod .' : '['} align="start"
+        onMouseEnter={() => { if (compact || side.fixed) return; clearTimeout(timer.current); timer.current = setTimeout(() => side.peek(true), 250) }}
+        onMouseLeave={e => { if (compact || side.fixed) return; clearTimeout(timer.current); if (!(e.relatedTarget as Element | null)?.closest?.('.side-peek')) side.peek(false) }}
+        onClick={() => { clearTimeout(timer.current); if (side.shown) side.hide(); else side.show() }} />
   )
 }

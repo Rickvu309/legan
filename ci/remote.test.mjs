@@ -92,7 +92,13 @@ test('server test files are paths under src that end in .test.ts, with or withou
 
 test('a journey must be one of the saved journeys', () => {
   assert.deepEqual(checkTask({ task: 'journey', options: { journey: 'sign-in' }, journeys: JOURNEYS }).problems, [])
-  assert.match(checkTask({ task: 'journey', options: { journey: '../x' }, journeys: JOURNEYS }).problems[0], /journey must be one of sign-in, pages-draw/)
+  assert.match(checkTask({ task: 'journey', options: { journey: '../x' }, journeys: JOURNEYS }).problems[0], /journey must be one of sign-in, pages-draw.*, or a group of them: group-1, /)
+})
+
+test('a journey group runs as CI runs it, and the scratch ref of a journey names it so two run side by side', () => {
+  assert.deepEqual(checkTask({ task: 'journey', options: { journey: 'group-3' }, journeys: JOURNEYS }), { problems: [], task: 'journey', options: { journey: 'group-3' } })
+  assert.match(checkTask({ task: 'journey', options: { journey: 'constructor' }, journeys: JOURNEYS }).problems[0], /journey must be one of/)
+  assert.equal(describeTask({ task: 'journey', options: { journey: 'group-3' } }), 'journey group-3')
 })
 
 test('drive steps are a list of one-line strings, passed through as they are', () => {

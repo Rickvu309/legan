@@ -1,0 +1,73 @@
+:root[data-look="factory"] {
+  --density: .95;
+  --text-sm: 13px;
+  --text-xs: 11px;
+  --tracking-ui: -.006em;
+  --weight-normal: var(--weight-regular);
+  --weight-semibold: var(--weight-medium);
+  --type-title: var(--weight-medium) 24.7px/1.3 var(--font-sans);
+  --type-reading: var(--weight-regular) var(--text-md)/1.6 var(--font-sans);
+  --type-editor-heading: var(--weight-medium) var(--text-editor-heading)/1.3 var(--font-sans);
+  --type-caption: var(--weight-regular) var(--text-xs)/1.34 var(--font-sans);
+  --control-sm: 26px;
+  --control-md: calc(32px * var(--density));
+  --control-touch: 42px;
+  --panel-header-height: calc(48px * var(--density));
+  --panel-title-inset: var(--space-2);
+  --nav-pitch: 32px;
+  --drawer-width: 330px;
+  --agent-width: 320px;
+  --r-item: var(--r-md);
+  --r-card: var(--r-md);
+  --r-panel: var(--r-md);
+  --r-composer: var(--r-md);
+  --r-composer-dialog: var(--r-md);
+  --r-pill: var(--r-md);
+  --separator: var(--rule);
+  --pressed: var(--current);
+  --body: var(--ink);
+  --selected: var(--accent-tint);
+  --shadow-control: 0 0 transparent;
+  --shadow-menu: 0 0 0 1px var(--rule), 0 2px 6px var(--hairline);
+  --speed-highlight-out: 100ms;
+  --focus-ring: color-mix(in srgb, var(--accent-dot) 50%, transparent);
+}
+:root[data-look="factory"] {
+  color-scheme: light;
+  --shell: #F5F4F4;
+  --panel: #FDFCFC;
+  --raised: #FDFCFC;
+  --group-surface: #F5F4F4;
+  --rule: #ECEBEB;
+  --current: #ECEBEB;
+  --field: #DAD9D9;
+  --ink: #1D1918;
+  --heading: #1D1918;
+  --nav: #403E3D;
+  --muted: #535251;
+  --caption: #706C6A;
+}
+:root[data-look="factory"][data-theme="dark"] {
+  color-scheme: dark;
+  --shell: #121111;
+  --panel: #161616;
+  --raised: #201F1F;
+  --group-surface: #1B1A1A;
+  --rule: #2C2B2B;
+  --current: #1D1D1C;
+  --field: #3B3A3A;
+  --ink: #DCDADA;
+  --heading: #ECEBEA;
+  --nav: #C0BDBC;
+  --muted: #C0BDBC;
+  --caption: #9A9796;
+}
+@media (width < 768px) {
+  :root[data-look="factory"] {
+    --control-md: var(--control-touch);
+    --menu-item-height: var(--control-touch);
+    --panel-header-height: 48px;
+    --drawer-width: 80vw;
+    --agent-width: 100vw;
+  }
+}

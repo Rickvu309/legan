@@ -22,7 +22,7 @@ export function FeedbackPage({ project, section, kind, record }: ModulePageProps
   useHotkey('mod+z', undoLast)
   return (
     <Panel className="fac-module fb-panel" bodyClassName="fb-body" actions={<>
-      <Button icon="plus" className="fac-create" aria-label={add} onClick={() => themes ? openNewTheme({ project: project.id }) : openAddFeedback(project.id)}><span className="fac-create-label">{add}</span></Button>
+      <Button kind="primary" icon="plus" className="fac-create" aria-label={add} onClick={() => themes ? openNewTheme({ project: project.id }) : openAddFeedback(project.id)}><span className="fac-create-label">{add}</span></Button>
       <AgentButton context={{ type: 'project', id: project.id }} />
     </>} title={(
       <Crumbs items={[

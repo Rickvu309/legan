@@ -6,24 +6,24 @@ import { checkedRun } from '../checked.mjs'
 import { failingLines } from '../failing-lines.mjs'
 import { noteOfLog } from '../not-yours.mjs'
 import { checkTitle } from '../title.mjs'
-import { newerInArea, sweepTrees, treeReader } from './land/areas.mjs'
+import { newerOverlapping } from './land/overlap.mjs'
 import { againAfter, conditionalReader, limitGuard, pacer, splitResponse } from './poll.mjs'
 
-export const summary = 'Check, push, open the PR, and merge it: through the merge queue when its base has one, else by updating it when main moves in its area; --follow only follows, --status only reads'
+export const summary = 'Check, push, open the PR, and merge it: through the merge queue when its base has one, else once green, after at most one update for a newer main commit that touches its files; --follow only follows, --status only reads'
 
 const USAGE = 'Usage: node ci/dev.mjs land [--title "type(scope): subject"] [--body-file <file>] [--checked <run>] [--no-wait] | land --follow [--pr <n>] | land --status [--wait] [--pr <n>] [--json]'
 const QUEUE = { usual: 180000 }
-export const MAX_UPDATES = 10
+export const MAX_REFRESHES = 1
 export const REQUIRED_CHECK = 'ci'
 const CHECK_START_MS = 10 * 60 * 1000
-const SIGNAL_CODES = { SIGINT: 130, SIGTERM: 143 }
 const MAX_REFUSALS = 3
 const MAX_FETCH_FAILURES = 5
 export const MAX_MAIN_WAITS = 2
 const MAIN_WAIT_MS = 60 * 60 * 1000
 const MAIN_POLL_MS = 60000
 const RERUN_GRACE_MS = 10 * 60 * 1000
-const MAIN_RUNS = 'repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=10'
+const UPDATE_APPLY_MS = 10 * 60 * 1000
+const MAIN_RUNS = 'repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=100'
 
 class Stop extends Error {
   constructor(code, line) {
@@ -182,7 +182,7 @@ async function land(values, io) {
     const off = await gh.single('pr', 'merge', String(target.number), '--disable-auto')
     if (off.limited) throw new Stop(2, `Pushed ${checked.slice(0, 7)} to #${target.number}. Turning auto-merge off met GitHub's API limit. ${mayBeOn(target.number)} Or r${againAfter(off.until).slice(1)}`)
     if (!off.ok) throw new Stop(1, `Could not turn GitHub auto-merge off: ${firstLine(off.stderr)}. ${target.url}`)
-    io.out('merge   turned GitHub auto-merge off: land merges only on a base that holds main\'s newer commits in its area')
+    io.out('merge   turned GitHub auto-merge off: land merges only after CI is green and, at most once, after updating for a newer main commit that touches the same files')
   }
   if (values['no-wait']) return { code: 0, line: `${pull ? 'Updated' : 'Opened'} ${target.url}. Follow it to the merge in the background: node ci/dev.mjs land --follow` }
   return follow(io, { root, git, gh }, target.number, checked)
@@ -315,30 +315,13 @@ async function mainGreen(gh, { pause, limit, clock = Date.now }) {
   }
 }
 
-async function follow(io, { root, git, gh }, number, trusted) {
-  sweepTrees()
-  const trees = treeReader(root)
-  const handlers = Object.fromEntries(Object.entries(SIGNAL_CODES).map(([signal, code]) => [signal, () => {
-    trees.close()
-    process.exit(code)
-  }]))
-  for (const [signal, handler] of Object.entries(handlers)) process.once(signal, handler)
-  try {
-    return await following(io, { git, gh, trees }, number, trusted)
-  } finally {
-    trees.close()
-    for (const [signal, handler] of Object.entries(handlers)) process.off(signal, handler)
-  }
-}
-
-async function following(io, { git, gh, trees }, number, first) {
+async function follow(io, { git, gh }, number, first) {
   const wait = pacer({ knob: io.env.LEGAN_LAND_POLL_MS })
   const read = (...args) => git(...args).stdout.trim()
-  let updates = 0
+  let refreshes = 0
   let refusals = 0
   let fetchFailures = 0
   let last = ''
-  const lost = new Set()
   const say = line => {
     if (line !== last) io.out(line)
     last = line
@@ -347,6 +330,7 @@ async function following(io, { git, gh, trees }, number, first) {
   let mainWaits = 0
   let rerunUntil = 0
   let unstarted = { head: null, since: 0 }
+  let applying = { head: null, since: 0 }
   const knob = io.env.LEGAN_LAND_POLL_MS
   const mainPause = pacer({ near: MAIN_POLL_MS, late: MAIN_POLL_MS, knob })
   const mainLimit = Number(io.env.LEGAN_LAND_MAIN_WAIT_MS ?? MAIN_WAIT_MS)
@@ -391,25 +375,9 @@ async function following(io, { git, gh, trees }, number, first) {
       trusted = head
       asked = null
     }
-    const main = read('rev-parse', 'refs/remotes/origin/main')
-    const newer = queue ? [] : newerInArea(read, { base: read('merge-base', main, head), main, head, tree: trees.at(main, head) })
-    if (newer.length) {
-      for (const c of newer) lost.add(c.pull ? `#${c.pull}` : c.sha.slice(0, 7))
-      if (updates >= MAX_UPDATES) return { code: 1, line: `Stopped after ${MAX_UPDATES} updates: main kept moving in this PR's area, last through ${[...lost].join(', ')}. Run node ci/dev.mjs land again when main is quieter.` }
-      updates += 1
-      const [first] = newer
-      io.out(`update  main gained ${first.sha.slice(0, 7)} ${first.subject}${newer.length > 1 ? ` and ${newer.length - 1} more` : ''}, related because ${first.reason}; updating the branch so CI tests the merged result (${updates}/${MAX_UPDATES})`)
-      if (gh.waits() !== waits) {
-        updates -= 1
-        continue
-      }
-      asked = trusted
-      const updated = await gh.once('api', '-X', 'PUT', `repos/{owner}/{repo}/pulls/${number}/update-branch`, '-f', `expected_head_sha=${head}`, '--silent')
-      if (updated.limited) {
-        updates -= 1
-        continue
-      }
-      if (!updated.ok) throw new Stop(1, `GitHub could not update the branch: ${firstLine(updated.stderr)}. Rebase on origin/main, push with git push --force-with-lease, and land again.`)
+    if (applying.head === head) {
+      if (Date.now() - applying.since >= UPDATE_APPLY_MS) return { code: 1, line: `GitHub accepted the update of #${number}, but its head is still ${head.slice(0, 7)} after ${Math.round(UPDATE_APPLY_MS / 60000)} min, so land does not merge the head it updated from. Run node ci/dev.mjs land --follow --pr ${number} again.` }
+      say(`wait    GitHub is still updating the branch from ${head.slice(0, 7)}`)
       await wait()
       continue
     }
@@ -460,6 +428,22 @@ async function following(io, { git, gh, trees }, number, first) {
     }
     const queueNow = queue || await queueOn(gh, pull.baseRefName)
     if (gh.waits() !== waits) continue
+    if (!queueNow && refreshes < MAX_REFRESHES) {
+      const main = read('rev-parse', 'refs/remotes/origin/main')
+      const newer = newerOverlapping(read, { base: read('merge-base', main, head), main, head })
+      if (newer.length) {
+        const [first] = newer
+        io.out(`update  CI is green on ${head.slice(0, 7)}, and main gained ${first.sha.slice(0, 7)} ${first.subject}${newer.length > 1 ? ` and ${newer.length - 1} more` : ''}, which overlaps because ${first.reason}; updating the branch once so CI tests the merged result (${refreshes + 1}/${MAX_REFRESHES})`)
+        asked = trusted
+        const updated = await gh.once('api', '-X', 'PUT', `repos/{owner}/{repo}/pulls/${number}/update-branch`, '-f', `expected_head_sha=${head}`, '--silent')
+        if (updated.limited) continue
+        if (!updated.ok) throw new Stop(1, `GitHub could not update the branch: ${firstLine(updated.stderr)}. Rebase on origin/main, push with git push --force-with-lease, and land again.`)
+        refreshes += 1
+        applying = { head, since: Date.now() }
+        await wait()
+        continue
+      }
+    }
     if (queueNow) {
       const result = await queued(io, gh, pull, head, { waits })
       if (!result.again) return result
@@ -468,7 +452,7 @@ async function following(io, { git, gh, trees }, number, first) {
     const merged = await gh.once('pr', 'merge', String(number), '--squash', '--match-head-commit', head)
     if (merged.limited) continue
     if (merged.ok) {
-      io.out(`merge   squashed ${head.slice(0, 7)}: green, and its base holds every newer commit on main in its area`)
+      io.out(`merge   squashed ${head.slice(0, 7)}: green, ${refreshes ? 'after its one update onto main; land does not update again for later commits' : 'and no newer commit on main changes or imports its files'}`)
       return { code: 0, line: `Merged #${number}.` }
     }
     refusals += 1
@@ -548,7 +532,7 @@ function verdictOf(pull, checks, entry = null) {
   if (count('wait') || !checks.some(c => c.name === REQUIRED_CHECK)) return { code: 0, done: false, line: `Waiting on ${count('wait') || 'the'} check${count('wait') === 1 ? '' : 's'}. Follow it: node ci/dev.mjs land --status --wait` }
   if (entry) return { code: 0, done: false, line: `Every check passed, and #${pull.number} is in the merge queue at position ${entry.position}: ${QUEUE_WORDS[entry.state] ?? entry.state.toLowerCase()}. Follow it: node ci/dev.mjs land --follow` }
   if ((pull.baseRefName ?? 'main') !== 'main') return { code: 1, done: true, line: stackedLine(pull) }
-  return { code: 1, done: true, line: 'Every check passed. Run node ci/dev.mjs land to update it if main moved in its area, and merge it.' }
+  return { code: 1, done: true, line: 'Every check passed. Run node ci/dev.mjs land --follow to merge it, after one update if main gained a commit that touches its files.' }
 }
 
 function report(io, values, pull, checks, verdict, failures, shaky = []) {
