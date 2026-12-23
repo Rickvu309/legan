@@ -39,7 +39,7 @@
 .mlab-card-meta strong { font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--heading); }
 .mlab-card-meta small { font-size: var(--text-xs); color: var(--muted); }
 
-.mlab-demo-card { width: 96px; height: 56px; border-radius: var(--r-menu); background: var(--raised); box-shadow: var(--shadow-menu); }
+.mlab-demo-card { width: 96px; height: 56px; border-radius: var(--r-panel); background: var(--raised); box-shadow: var(--shadow-menu); }
 .mlab-stage > .mlab-demo-surface { position: relative; display: flex; flex-direction: column; gap: var(--space-1-5); width: 120px; min-width: 0; max-height: none; margin: 0; padding: var(--space-2-5); overflow: hidden; }
 .mlab-stage > .tooltip { position: relative; }
 .mlab-demo-text { font-size: var(--text-sm); font-weight: var(--weight-medium); }
