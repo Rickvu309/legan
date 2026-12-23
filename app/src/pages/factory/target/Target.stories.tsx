@@ -5,7 +5,6 @@ import type { AgentAccount, Computer, MachineRepository, WorkOrder } from '../..
 import { Button, DesignSystemProvider, OverlayHost } from '../../../design-system/index.ts'
 import { getState, reset, update, useStore } from '../../../lib/store.ts'
 import { BuildWith, TargetNote } from './BuildWith.tsx'
-import { forgetTargets, rememberTarget } from './lastTarget.ts'
 import { standIn } from './standIn.ts'
 import { useTarget } from './useTarget.ts'
 
@@ -73,11 +72,9 @@ function Stage({ scene: next }: { scene: Scene }) {
     }
     scene.fail = next.fail ?? false
     reset()
-    forgetTargets()
-    if (next.last) rememberTarget(REPO, next.last)
-    update({ computers: next.computers, agentAccounts: next.accounts, workOrders: [next.order] })
+    update({ computers: next.computers, agentAccounts: next.accounts, workOrders: [next.order, ...(next.last ? [{ ...order(next.last), id: 'order-0', key: 'WO-0' }] : [])] })
     setReady(true)
-    return () => { standIn.answer = before; forgetTargets(); reset() }
+    return () => { standIn.answer = before; reset() }
   }, [next])
   return ready && <div style={{ width: `min(${next.width ?? 276}px, 100%)`, padding: 12 }}><Side {...(next.fixed && { fixed: true })} /></div>
 }
@@ -147,10 +144,6 @@ export const LastChoice: Story = {
     await userEvent.click(c.getByRole('button', { name: /Computer/ }))
     await userEvent.click(within(await screen.findByRole('menu', { name: 'Computer' })).getByText('Studio Mac'))
     await waitFor(() => expect(getState().workOrders?.[0]?.target).toEqual({ machine: 'studio', account: 'a-studio', model: null }), { timeout: 5000 })
-    update({ workOrders: [{ ...order(null), id: 'order-1', key: 'WO-2' }] })
-    await waitFor(() => expect(getState().workOrders?.[0]?.target).toBeNull())
-    await waitFor(() => expect(c.getByRole('button', { name: 'Build' })).toBeEnabled())
-    await expect(c.getByText('Studio Mac')).toBeVisible()
   },
 }
 

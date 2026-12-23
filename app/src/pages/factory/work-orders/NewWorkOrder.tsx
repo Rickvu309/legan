@@ -11,9 +11,8 @@ import { ComposerChip, NewRecord, openComposer, useNewRecord } from '../kit/NewR
 import { repositoryName } from '../kit/repository.ts'
 import { useRecords } from '../kit/useEdits.ts'
 import { phasesOf, phaseState } from '../phases/phases.ts'
-import { lastTarget } from '../target/lastTarget.ts'
 import { usualTarget } from '../target/target.ts'
-import { useTargetFacts } from '../target/useTarget.ts'
+import { useLastTarget, useTargetFacts } from '../target/useTarget.ts'
 import { ComposeMore, ComposePlan, type Plan } from './ComposePlan.tsx'
 import { fitting, planned } from './fitting.ts'
 import { blueprintItems } from './menus.tsx'
@@ -87,7 +86,8 @@ function NewWorkOrder({ project, blueprint: linked, links, close }: { project: s
     if (lone && !extra.repository) preset({ repository: lone })
   }, [lone])
   const { checking, ...ready } = useTargetFacts(extra.repository)
-  const usual = checking ? null : usualTarget(ready, extra.repository, lastTarget(extra.repository))
+  const last = useLastTarget(extra.repository, null)
+  const usual = checking ? null : usualTarget(ready, extra.repository, last)
   useEffect(() => { preset({ target: usual }) }, [usual && `${usual.machine} ${usual.account}`])
   const computer = extra.target && ready.computers.find(one => one.id === extra.target?.machine)
   const gone = !!extra.blueprint && !blueprint

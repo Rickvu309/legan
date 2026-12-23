@@ -9,9 +9,9 @@ export const pullRequest = (extra: Partial<PullRequest> = {}): PullRequest => ({
   url: 'https://github.com/Kestrel/client-portal/pull/7', number: 7, title: 'WO-1 Add the reminder job', branch: 'legan/wo-1-attempt-1', head: HEAD, state: 'open', seenAt: AT, ...extra,
 })
 
-type Options = { decision?: WorkReview['decision']; built?: Partial<WorkEvidence>; unproved?: WorkReview['unproved']; summary?: string }
+type Options = { decision?: WorkReview['decision']; built?: Partial<WorkEvidence>; unproved?: WorkReview['unproved'] }
 
-export async function setupDeliveries({ decision = 'accepted', built = {}, unproved = [], summary = 'secret summary' }: Options = {}) {
+export async function setupDeliveries({ decision = 'accepted', built = {}, unproved = [] }: Options = {}) {
   const s = await setupBuilds()
   const attemptId = `${s.id}:1`
   const claimed = async () => {
@@ -21,7 +21,7 @@ export async function setupDeliveries({ decision = 'accepted', built = {}, unpro
     return run
   }
   await s.press('go')
-  assert.equal(await s.desk.report(await claimed(), [{ seq: 1, type: 'done', text: summary, evidence: evidence(built) }]), 200)
+  assert.equal(await s.desk.report(await claimed(), [{ seq: 1, type: 'done', text: 'secret summary', evidence: evidence(built) }]), 200)
   const review: WorkReview = {
     id: 'review-1', order: s.id, attempt: attemptId, n: 1, decision, findings: [], note: 'private note', criteria: [{ id: 'c1', verdict: 'met', note: 'private note' }], unproved, proposal: null, guidance: null, at: AT, by: 'an',
   }

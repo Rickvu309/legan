@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentAccount, Computer, WorkBlock, WorkTargets } from '../../../../../shared/index.ts'
-import { accountName, accountOptions, computerOptions, explainBlock, readTarget, usualChoice, usualTarget, type Choice, type Facts } from './target.ts'
+import { accountName, accountOptions, computerOptions, explainBlock, lastTarget, readTarget, usualChoice, usualTarget, type Choice, type Facts } from './target.ts'
 
 const REPO = 'github.com/acme/app'
 const FINE = { block: null, warning: null }
@@ -97,6 +97,15 @@ test('the last choice comes back, also when it can’t be used now, and what is 
   assert.deepEqual(usualChoice(facts({}), REPO, { ...choose('studio', 'a-desk'), model: 'sonnet' }), { ...choose('studio', 'a-desk'), model: 'sonnet' })
   assert.deepEqual(usualChoice(ONE, REPO, choose('desk', 'a-desk')), choose('desk', 'a-desk'))
   assert.deepEqual(usualChoice(ONE, REPO, { machine: 'gone', account: 'gone', model: 'sonnet' }), choose('studio', 'a-studio'))
+})
+
+test('the last choice is this work order’s own build, then the newest one in the same repository', () => {
+  const built = (order: string, machine: string, startedAt: string, repository = REPO) => ({ order, repository, startedAt, target: { ...choose(machine, 'a'), agent: 'claude' as const, machineName: machine, account: 'a', accountLabel: '', accountMachine: machine, accountMachineName: machine, machine } })
+  const kept = (id: string, machine: string, at: string) => ({ id, repository: REPO, target: { machine, account: 'a', model: null }, createdAt: at, updatedAt: at })
+  const attempts = [built('one', 'old', '2026-01-01'), built('two', 'new', '2026-01-03'), built('three', 'other', '2026-01-09', 'github.com/acme/else')]
+  const orders = [kept('one', 'old', '2026-01-01'), kept('two', 'new', '2026-01-02'), kept('four', 'own', '2026-01-03')]
+  assert.deepEqual([lastTarget(REPO, 'one', attempts, []), lastTarget(REPO, 'four', attempts, []), lastTarget(REPO, 'four', [], orders)].map(one => one?.machine), ['old', 'new', 'new'])
+  assert.deepEqual([lastTarget(REPO, 'four', [], []), lastTarget(null, 'four', attempts, orders)], [null, null])
 })
 
 test('a missing choice leads to the menu that makes it', () => {

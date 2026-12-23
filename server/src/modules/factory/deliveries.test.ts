@@ -26,14 +26,13 @@ test('an accepted attempt is delivered once GitHub’s pull request comes back, 
 
 test('the pull request names every revision and result, and nothing private', async () => {
   const t = await setupDeliveries({
-    summary: 'The reminder job runs every hour.',
     built: { checks: [{ name: 'Tests', command: 'npm test', status: 'failed', exitCode: 1, durationMs: 9, log: null, reason: 'on Desk' }] },
     unproved: [{ kind: 'check', name: 'Tests', status: 'failed', reason: 'on Desk' }],
   })
   const { title, body } = await t.preview()
   assert.equal(title, 'WO-1 Add the reminder job')
-  for (const part of ['The reminder job runs every hour.', 'The check Tests failed.', '`WO-1`, attempt 1', '`BP-1`, revision 1: Reminder job', '`REQ-1`, revision 1: Remind clients', HEAD, '**Met**', 'Tests: **Failed**']) assert.ok(body.includes(part), part)
-  assert.doesNotMatch(body, /private note|Nhắc khách hàng trước hạn nộp hồ sơ|Desk|example\.com|npm test|Claude|haiku/i)
+  for (const part of ['src/nhắc việc.ts (added)', 'The check Tests failed.', '`WO-1`, attempt 1', '`BP-1`, revision 1: Reminder job', '`REQ-1`, revision 1: Remind clients', HEAD, '**Met**', 'Tests: **Failed**']) assert.ok(body.includes(part), part)
+  assert.doesNotMatch(body, /private note|secret summary|Nhắc khách hàng trước hạn nộp hồ sơ|Desk|example\.com|npm test|Claude|haiku/i)
 })
 
 test('a failed delivery says why, leaves the review and the attempt alone, and a second try delivers', async () => {
@@ -203,10 +202,10 @@ test('the pull request says of each check what the review page says, not what th
   assert.match(body, /## Checks\n\n- Lint: \*\*Not run\*\*\n- Types: \*\*Failed\*\*\n- Build: \*\*Passed\*\*\n- Tests: \*\*Not run\*\*\n/)
 })
 
-const secondAttempt = async (built: Partial<WorkEvidence> = {}) => {
+const secondAttempt = async (built: Partial<WorkEvidence> = {}, second: Partial<WorkEvidence> = {}) => {
   const t = await setupDeliveries({ decision: 'changes_requested', built })
   assert.equal((await t.press('again')).status, 200)
-  assert.equal(await t.desk.report(await t.claimed(), [{ seq: 1, type: 'done', text: 'It sends one reminder.', evidence: evidence({ branch: 'legan/wo-1-attempt-2' }) }]), 200)
+  assert.equal(await t.desk.report(await t.claimed(), [{ seq: 1, type: 'done', text: 'secret summary', evidence: evidence({ branch: 'legan/wo-1-attempt-2', ...second }) }]), 200)
   const review: WorkReview = {
     id: 'review-2', order: t.id, attempt: `${t.id}:2`, n: 2, decision: 'accepted', findings: [], note: 'secret thought', criteria: [{ id: 'c1', verdict: 'met' }], unproved: [], proposal: null, guidance: null, at: AT, by: 'an',
   }
@@ -214,10 +213,10 @@ const secondAttempt = async (built: Partial<WorkEvidence> = {}) => {
   return (await t.call<{ pullRequest: { body: string } }>(t.person, 'GET', `/factory/attempts/${t.id}:2/pull-request`)).body.pullRequest.body
 }
 
-test('the pull request says what was asked for in review, except about an attempt that held what looks like a key', async () => {
+test('the pull request says what was asked for in review, unless an attempt held what looks like a key', async () => {
   const body = await secondAttempt()
-  assert.match(body, /^## What the agent says it did\n\nIt sends one reminder\.\n/)
   assert.match(body, /## Asked for in review\n\nAfter attempt 1:\n\nprivate note\n/)
   assert.doesNotMatch(body, /secret/)
-  assert.doesNotMatch(await secondAttempt({ redacted: true }), /private note|Asked for in review/)
+  assert.doesNotMatch(await secondAttempt({ redacted: true }), /private note|Asked for in review|secret/)
+  assert.doesNotMatch(await secondAttempt({}, { redacted: true }), /private note|Asked for in review|secret/)
 })

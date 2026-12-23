@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { HttpError, newId, type AccountId, type Tx } from '../../platform/index.ts'
-import type { PullRequest, WorkAttempt, WorkDelivery, WorkFailure, WorkFeedback, WorkOrder, WorkReview } from '../../../../shared/index.ts'
+import type { PullRequest, WorkAttempt, WorkDelivery, WorkFailure, WorkOrder, WorkReview } from '../../../../shared/index.ts'
 import type { RunView } from '../runs/index.ts'
 import { attemptId as idOfAttempt } from './attempts.ts'
 import { recordId, requestId } from './content.ts'
@@ -59,9 +59,9 @@ export function createDeliveries({ requireAccount, platform, records, store, rev
     return found?.data && !found.deleted ? ({ ...found.data, id: found.id } as FactOf[C]) : null
   }
 
-  const publicFeedback = async (accountId: AccountId, { order, feedback }: WorkAttempt): Promise<WorkFeedback[]> => {
-    const asked = await Promise.all(feedback.map(async one => ({ one, about: await fact(accountId, 'workAttempts', idOfAttempt(order, one.attempt)) })))
-    return asked.filter(({ about }) => about && !about.evidence?.redacted).map(({ one }) => one)
+  const everHeldKey = async (accountId: AccountId, order: string, built: number): Promise<boolean> => {
+    const all = await Promise.all(Array.from({ length: built }, (_, i) => fact(accountId, 'workAttempts', idOfAttempt(order, i + 1))))
+    return all.some(one => one?.evidence?.redacted)
   }
 
   const prepare = async (accountId: AccountId, attemptId: string): Promise<Prepared> => {
@@ -77,12 +77,12 @@ export function createDeliveries({ requireAccount, platform, records, store, rev
       if (!found) throw new Error(`Attempt ${attempt.id} pins a revision that does not exist: ${id}:${revision}`)
       return { key: found.key, revision, title: found.title }
     }
-    const [blueprint, requirements, feedback] = await Promise.all([traced(pins.blueprint), Promise.all(pins.requirements.map(traced)), publicFeedback(accountId, attempt)])
+    const [blueprint, requirements, keyed] = await Promise.all([traced(pins.blueprint), Promise.all(pins.requirements.map(traced)), everHeldKey(accountId, attempt.order, order.data.attempts)])
     return {
       attempt, review, redacted: evidence.redacted === true, branch: evidence.branch, base: evidence.base, head: evidence.head,
       title: pullRequestTitle({ key: order.data.key, title: attempt.title }),
       body: pullRequestBody({
-        order: { key: order.data.key, outOfScope: attempt.outOfScope }, attempt: attempt.n, head: evidence.head, summary: evidence.redacted ? null : attempt.summary, feedback, blueprint, requirements,
+        order: { key: order.data.key, outOfScope: attempt.outOfScope }, attempt: attempt.n, head: evidence.head, files: evidence.files, feedback: keyed ? [] : attempt.feedback, blueprint, requirements,
         criteria: attempt.criteria, verdicts: review.criteria, checks: checksOf(attempt), unproved: review.unproved,
       }),
     }

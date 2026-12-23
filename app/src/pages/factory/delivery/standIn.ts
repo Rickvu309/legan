@@ -18,11 +18,11 @@ const CHECKS = { passed: 'Passed', failed: 'Failed', timed_out: 'Timed out', not
 
 function textOf(attempt: WorkAttempt): string {
   const checks = attempt.evidence?.checks.map(({ name, status }) => `- ${name}: **${CHECKS[status]}**`) ?? []
-  const asked = attempt.feedback.flatMap(({ attempt: n, note, unmet }) => [`After attempt ${n}:`, ...(note ? ['', note] : []), ...(unmet.length ? ['', ...unmet.map(text => `- ${text}`)] : []), ''])
+  const asked = attempt.feedback.flatMap(({ attempt: n, note, unmet }) => [`After attempt ${n}:`, ...(note ? ['', note] : []), ...(unmet.length ? ['', ...unmet.map(text => `- ${text}\n  Now: **Met**`)] : []), ''])
   return [
-    ...(attempt.summary ? ['## What the agent says it did', '', attempt.summary, ''] : []),
     '## Acceptance criteria', '', ...attempt.criteria.map(({ text }, i) => `${i + 1}. ${text} **Met**`), '',
-    ...(asked.length ? ['## Asked for in review', '', ...asked] : []),
+    ...(asked.length && !holdsKey(attempt) ? ['## Asked for in review', '', ...asked] : []),
+    '## Files changed', '', ...(attempt.evidence?.files.map(({ path, change }) => `- ${path} (${change})`) ?? []), '',
     '## Checks', '', ...checks,
   ].join('\n')
 }

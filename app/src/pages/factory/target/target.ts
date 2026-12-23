@@ -1,4 +1,4 @@
-import type { AgentAccount, AgentId, Computer, WorkBlock, WorkOrder, WorkTargets } from '../../../../../shared/index.ts'
+import type { AgentAccount, AgentId, Computer, WorkAttempt, WorkBlock, WorkOrder, WorkTargets } from '../../../../../shared/index.ts'
 import { AGENTS, modelsOf, modelShortName, recordAgents } from '../../../lib/agent/computer.ts'
 import { leganCommand } from '../../../lib/agent/fixes.ts'
 import { whenText } from '../../../lib/when.ts'
@@ -184,6 +184,17 @@ export function readTarget(facts: Facts, repository: string | null, choice: Choi
     online: computer && account && !blocked ? onlineChecks(computer.computer, repository) : null,
     warning: computer && account && !blocked ? account.warning : null,
   }
+}
+
+type Built = Pick<WorkAttempt, 'order' | 'repository' | 'target' | 'startedAt'>
+type Kept = Pick<WorkOrder, 'id' | 'repository' | 'target' | 'createdAt' | 'updatedAt'>
+
+export function lastTarget(repository: string | null, order: string | null, attempts: readonly Built[], orders: readonly Kept[]): Choice | null {
+  if (!repository) return null
+  const built = attempts.filter(one => one.repository === repository).toSorted((a, b) => Number(b.order === order) - Number(a.order === order) || b.startedAt.localeCompare(a.startedAt))[0]
+  if (built) return { machine: built.target.machine, account: built.target.account, model: built.target.model }
+  const at = ({ createdAt, updatedAt }: Kept) => updatedAt ?? createdAt
+  return orders.filter(one => one.repository === repository && one.target && one.id !== order).toSorted((a, b) => at(b).localeCompare(at(a)))[0]?.target ?? null
 }
 
 function loneOf<T extends { blocked: Blocked | null }>(options: readonly T[]): T | null {
