@@ -1149,3 +1149,93 @@ test('a family from before the cookie existed gets it with the next opening', as
   assert.equal((await ada.follow(begin(TASK))).end, TASK + NEXT)
   for (const origin of ALL) assert.equal(await ada.who(origin), 'ada@example.com')
 })
+
+test('the family tag is its own value: never what the database looks a session up by, and unrelated between two sessions', async t => {
+  const { platform, browser } = await setup(t)
+  const seen = new Set<string>()
+  for (let round = 0; round < 4; round++) {
+    const person = browser()
+    await person.signIn(HUB, 'ada@example.com')
+    const token = person.jar(HUB).get(SESSION) ?? ''
+    const tag = person.shared.get(FAMILY) ?? ''
+    const digests = [token, `legan family tag${token}`].map(text => createHash('sha256').update(text).digest())
+    for (const known of [token, ...digests.flatMap(digest => [digest.toString('base64url'), digest.toString('hex')])]) assert.notEqual(tag, known)
+    const row = (await platform.db.query<{ token_hash: Buffer; family_mark: Buffer }>(`select token_hash, family_mark from identity_sessions where token_hash = $1`, [createHash('sha256').update(token).digest()])).rows[0]
+    assert.ok(row)
+    assert.ok(!row.token_hash.equals(row.family_mark))
+    assert.ok(!Buffer.from(tag, 'base64url').equals(row.token_hash) && !Buffer.from(tag, 'base64url').equals(row.family_mark))
+    assert.ok(row.family_mark.equals(createHash('sha256').update(tag).digest()))
+    for (const value of [token, tag, row.token_hash.toString('hex'), row.family_mark.toString('hex')]) {
+      assert.ok(!seen.has(value))
+      seen.add(value)
+    }
+  }
+})
+
+test('a wrong tag at legan.app is put right there, and no session changes hands', async t => {
+  const stage = await setup(t)
+  const ada = await other(stage, 'ada@example.com')
+  const ben = await other(stage, 'ben@example.com')
+  const right = ada.shared.get(FAMILY) ?? ''
+  for (const wrong of [ben.shared.get(FAMILY) ?? '', 'none', 'x'.repeat(43), null]) {
+    if (wrong === null) ada.shared.delete(FAMILY)
+    else ada.shared.set(FAMILY, wrong)
+    const before = [ada.jar(HUB).get(SESSION), await stage.sessions()]
+    assert.equal(await ada.who(HUB), 'ada@example.com')
+    const issue = (await ada.visit(begin(TASK))).to
+    await ada.visit(issue.href)
+    assert.equal(ada.shared.get(FAMILY), right)
+    assert.deepEqual([ada.jar(HUB).get(SESSION), await stage.sessions()], before)
+    for (const origin of ALL) {
+      assert.equal(await ada.who(origin), 'ada@example.com')
+      assert.equal(await ben.who(origin), 'ben@example.com')
+    }
+  }
+})
+
+test('the tag of a browser and the hash on its family stay the same through a month of use, until a real sign-in or a logout', async t => {
+  const stage = await setup(t)
+  const { platform, later } = stage
+  const person = stage.browser()
+  await person.signIn(HUB, 'ada@example.com', { workspace: false })
+  const token = person.jar(HUB).get(SESSION)
+  const tag = person.shared.get(FAMILY)
+  const mark = createHash('sha256').update(tag ?? '').digest('hex')
+  const same = async (step: string) => {
+    assert.equal(person.shared.get(FAMILY), tag, step)
+    assert.equal(person.jar(HUB).get(SESSION), token, step)
+    const marks = await platform.db.query<{ mark: string }>(`select distinct encode(family_mark, 'hex') as mark from identity_sessions`)
+    assert.deepEqual(marks.rows.map(row => row.mark), [mark], step)
+  }
+  await same('the sign-in')
+  assert.equal((await person.post(HUB, '/api/auth/workspace', { name: 'Studio' })).status, 201)
+  await same('the first workspace')
+  assert.equal((await person.send(HUB + '/api/auth/workspace', { method: 'PATCH', headers: { origin: HUB, 'content-type': 'application/json' }, body: '{"name":"Another studio"}' })).status, 200)
+  await same('a new name for it')
+  let written = 0
+  for (const [, origin] of APPS) person.jar(origin).set(MARK, String(START.getTime()))
+  for (let day = 1; day <= 31; day++) {
+    platform.clock.advance(DAY)
+    const [, origin, next] = APPS[day % 2]!
+    if (day % 3 === 0) {
+      const answer = await person.send(HUB + '/api/auth/session')
+      assert.equal(answer.status, 200)
+      written += answer.headers.getSetCookie().filter(line => line.startsWith(SESSION)).length
+      await same(`day ${day}, a visit to legan.app`)
+    }
+    if (day % 5 === 0) person.jar(origin).delete(SESSION)
+    person.jar(origin).delete(ROUND)
+    const { end } = await person.follow(begin(origin, next))
+    assert.equal(end, origin + next)
+    await same(`day ${day}, ${origin}`)
+    assert.equal(await person.who(origin), 'ada@example.com')
+    later(1800)
+    assert.equal(await person.who(origin), 'ada@example.com')
+    await same(`day ${day}, used`)
+  }
+  assert.ok(written > 3, 'the visits did extend the family')
+  await person.signIn(HUB, 'ada@example.com')
+  assert.notEqual(person.shared.get(FAMILY), tag, 'a real sign-in starts a new family')
+  await person.signOut(HUB)
+  assert.equal(person.shared.get(FAMILY), 'none')
+})
