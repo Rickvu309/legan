@@ -1,7 +1,7 @@
 import type { AgentId, RunState } from './agents.ts'
 import type { Block } from './documents.ts'
 import type { PriorityId } from './org.ts'
-import type { IssueFile } from './work.ts'
+import type { IssueFile, IssueFilter } from './work.ts'
 
 export type SpecKind = 'requirement' | 'blueprint'
 
@@ -485,4 +485,38 @@ export type FactorySuggestion = {
   at: string
   updatedAt: string
   decidedAt: string | null
+}
+
+export type ListLayout = { order?: string[]; hidden?: string[]; widths?: Record<string, number> }
+
+export type KeptViews<V> = { now?: V; using?: string | null; saved?: { id: string; name: string; view: V }[] }
+
+export type WorkOrderGrouping = 'phase' | 'stage' | 'priority' | 'assignee' | 'blueprint' | 'label' | 'none'
+
+export type WorkOrderSort = 'manual' | 'key' | 'name' | 'stage' | 'priority' | 'assignee' | 'phase' | 'type' | 'created' | 'updated'
+
+export type WorkOrdersView = {
+  show: 'table' | 'board' | 'roadmap'
+  group: WorkOrderGrouping
+  sort: WorkOrderSort
+  direction: 'asc' | 'desc'
+  children: boolean
+  columns: ListLayout
+  filters: IssueFilter[]
+  closed: string[]
+}
+
+export type FeedbackView = {
+  group: string
+  sort: string
+  direction: 'asc' | 'desc'
+  columns: ListLayout
+  filters: Record<string, string[]>
+  closed: string[]
+}
+
+export type FactoryViews = {
+  workOrders?: Record<string, KeptViews<WorkOrdersView>>
+  feedback?: Record<string, FeedbackView>
+  feedbackThemes?: Record<string, FeedbackView>
 }

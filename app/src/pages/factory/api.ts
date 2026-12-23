@@ -1,12 +1,13 @@
-import type { Blueprint, Feedback, FeedbackTheme, Requirement, TestCase, TestRun, WorkOrder } from '../../../../shared/index.ts'
+import type { Blueprint, Requirement, TestCase, TestRun, WorkOrder } from '../../../../shared/index.ts'
 import { ApiError, api, remote } from '../../lib/remote/index.ts'
 import { getState, insert, patch, uid } from '../../lib/store.ts'
 import { attemptContent, startAttempt } from './attempts/standIn.ts'
 import { deliver, pullRequestText, refresh } from './delivery/standIn.ts'
 import { createCalls } from './calls.ts'
-import { freeze, missing, refusal } from './demoStore.ts'
+import { freeze, missing, nextKey, refusal } from './demoStore.ts'
 import type { DraftCollection } from './kit/kinds.ts'
 import { markOf } from './kit/spec.ts'
+import { addFeedback, addTheme, linkWork, workTextOf } from './feedback/standIn.ts'
 import { decideGuidance, decideProposal, reviewAttempt } from './review/standIn.ts'
 
 type FactoryApi = ReturnType<typeof createCalls>
@@ -20,10 +21,6 @@ async function once<T>(requestId: unknown, make: () => T): Promise<T> {
   if (!standIn.reachable) throw new ApiError({ code: 'network', message: 'Legan can’t be reached right now. Check your connection, then try again.', status: 0 })
   if (!answers.has(requestId)) answers.set(requestId, make())
   return answers.get(requestId) as T
-}
-
-function nextKey(prefix: string, records: readonly { key: string }[] = []): string {
-  return `${prefix}-${Math.max(0, ...records.map(r => Number(r.key.split('-')[1]) || 0)) + 1}`
 }
 
 function orderById(id: string): WorkOrder {
@@ -43,7 +40,7 @@ function approvedPins(id: unknown): NonNullable<WorkOrder['pins']> {
   return { blueprint: { id: String(id), revision: approved.revision }, requirements: approved.requirements, at: new Date().toISOString() }
 }
 
-function made(collection: 'testCases' | 'testRuns' | 'feedback' | 'feedbackThemes', prefix: string, key: string, fields: Record<string, unknown>): unknown {
+function made(collection: 'testCases' | 'testRuns', prefix: string, key: string, fields: Record<string, unknown>): unknown {
   const at = new Date().toISOString()
   const record = { body: [], ...fields, id: uid(prefix), key: nextKey(key, getState()[collection]), createdAt: at, updatedAt: at }
   insert(collection, record as never)
@@ -114,8 +111,15 @@ const standIns = {
     attempt: null, completedAt: null, ...input,
     results: (cases as string[]).map(id => ({ case: id, title: getState().testCases?.find(one => one.id === id)?.title ?? '', status: 'untested', note: '', files: [], workOrder: null, by: null, at: null })),
   }) as TestRun),
-  createFeedback: ({ requestId, ...input }) => once(requestId, () => made('feedback', 'fbk', 'FB', { type: 'other', status: 'new', source: '', from: '', receivedAt: new Date().toISOString(), theme: null, labels: [], files: [], ...input }) as Feedback),
-  createTheme: ({ requestId, ...input }) => once(requestId, () => made('feedbackThemes', 'thm', 'THM', { type: 'other', status: 'new', priority: 'none', assignee: null, labels: [], requirements: [], workOrders: [], ...input }) as FeedbackTheme),
+  createFeedback: ({ requestId, ...input }) => once(requestId, () => addFeedback(input)),
+  addManyFeedback: ({ requestId, project, theme, items }) => once(requestId, () => (items as Record<string, unknown>[]).map(item => addFeedback({ ...item, project, theme: theme ?? null }))),
+  createTheme: ({ requestId, ...input }) => once(requestId, () => addTheme(input)),
+  workFromFeedback: async ({ requestId, project, from, make, title }): Promise<Requirement | WorkOrder> => {
+    const input = { requestId: `${requestId}:made`, project, title, ...workTextOf(from) }
+    const record: Requirement | WorkOrder = await (make === 'requirement' ? standIns.createRequirement(input) : standIns.createWorkOrder(input))
+    linkWork(from, make, record.id)
+    return record
+  },
   startAttempt: (id, { requestId, machine, account, model }) => once(requestId, () => startAttempt(orderById(id), { machine, account, model })),
   attempt: id => once(uid('read'), () => attemptContent(id)),
   reviewAttempt: (id, input) => once(input.requestId, () => reviewAttempt(id, input)),
