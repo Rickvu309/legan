@@ -3,7 +3,6 @@ import { Button, Crumbs, EmptyState, Panel } from '../../../design-system/index.
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { AgentButton } from '../../../shell/AgentButton.tsx'
-import { CreateButton } from '../frame/ModulePanel.tsx'
 import type { ModulePageProps } from '../frame/modules.ts'
 import { listPath, recordPath } from '../kit/kinds.ts'
 import { RecordCrumb } from '../kit/RecordCrumb.tsx'
@@ -35,20 +34,18 @@ export function WorkOrders({ project, record }: ModulePageProps) {
   const keys = useMemo(() => arranged.groups.flatMap(group => view.closed.includes(group.id) ? [] : (view.show === 'table' ? unfolded(group.rows, view.closed) : group.rows).map(row => row.key)), [arranged, view.closed, view.show])
   const order = useStore(s => record ? s.workOrders?.find(one => one.key === record) ?? null : null)
   const add = (group: OrderGroup) => openNewWorkOrder({ project: project.id, ...group.links })
+  const clear = () => { setSearch(''); set({ filters: [] }) }
   const Show = SHOWS[view.show]
   const list = listPath('workOrder', project.id)
   return (
     <Panel className="fac-module" bodyClassName="wo-body" title={<Crumbs items={order ? [{ label: 'Work orders', to: list }, { label: <RecordCrumb record={order} /> }] : [{ label: 'Work orders' }]} />} actions={(
-      <>
-        {!order && <CreateButton project={project.id} module="work-orders" />}
-        <AgentButton context={{ type: 'project', id: project.id }} />
-      </>
+      <AgentButton context={{ type: 'project', id: project.id }} />
     )}>
       <OrderSheet order={order} keys={keys} onClose={() => navigate(list)}>
         {rows.length ? (
           <div className="wo-list">
-            <OrdersToolbar project={project.id} rows={rows} arranged={arranged} facts={facts} views={views} search={search} onSearch={setSearch} />
-            <Show project={project.id} rows={rows} arranged={arranged} facts={facts} view={view} set={set} openId={order?.id ?? null} onOpen={openOrder} onAdd={add} onClear={() => { setSearch(''); set({ filters: [] }) }} />
+            <OrdersToolbar project={project.id} rows={rows} arranged={arranged} facts={facts} views={views} search={search} onSearch={setSearch} onClear={clear} />
+            <Show project={project.id} rows={rows} arranged={arranged} facts={facts} view={view} set={set} openId={order?.id ?? null} onOpen={openOrder} onAdd={add} onClear={clear} />
           </div>
         ) : (
           <EmptyState variant="compact" illustration="issues" title="No work orders yet" text="A work order is one piece of work that an agent can build and you can check.">

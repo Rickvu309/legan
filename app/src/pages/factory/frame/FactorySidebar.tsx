@@ -1,9 +1,10 @@
-import { useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { Project } from '../../../../../shared/index.ts'
-import { Icon, Sidebar, SidebarItem, Tooltip } from '../../../design-system/index.ts'
+import { Icon, IconButton, Sidebar, SidebarItem, Tooltip } from '../../../design-system/index.ts'
 import { actions } from '../../../shell/actions.ts'
 import { SIDEBARS } from '../../../shell/home.ts'
 import { thingsIn, waitingIn, type HomeRow } from '../home/home.ts'
+import { FoundSpecs, PLAIN_VIEW, SpecFilter } from '../docs/tree/FoundSpecs.tsx'
 import { ModuleMenu } from './ModuleMenu.tsx'
 import { MODULES, type FactoryModule } from './modules.ts'
 import { modulePath, spoken, TASK_APP, type ModuleId } from './paths.ts'
@@ -40,6 +41,20 @@ export function FactorySidebar({ project, module, current, waiting, running, mai
     if (!drilled) return
     FIRST_ROWS.map(row => list.current?.querySelector<HTMLElement>(row)).find(Boolean)?.focus({ preventScroll: true })
   }, [entering, module, drilled, current])
+  const specs = drilled ? active?.specs : undefined
+  const [view, setView] = useState(PLAIN_VIEW)
+  const [filtering, setFiltering] = useState(false)
+  const opener = useRef<HTMLButtonElement>(null)
+  const changed = view.order !== 'tree' || !!view.title.trim()
+  const closeFilter = () => {
+    setFiltering(false)
+    setView(PLAIN_VIEW)
+    opener.current?.focus()
+  }
+  useEffect(() => {
+    setView(PLAIN_VIEW)
+    setFiltering(false)
+  }, [project.id, module])
   const counts = useMemo(() => waitingIn(waiting), [waiting])
   const link = (item: FactoryModule) => <ModuleLink key={item.id} item={item} project={project.id} active={item.id === module} waiting={item.id === 'agents' ? undefined : counts[item.id]} running={item.id === 'agents' ? running : undefined} onLink={onLink} />
   return (
@@ -48,14 +63,18 @@ export function FactorySidebar({ project, module, current, waiting, running, mai
         <ProjectSwitcher project={project} module={module} />
         <Notifications project={project.id} />
       </div>
-      <SidebarItem className="fac-search" icon="railSearch" keys="Mod K" onClick={() => actions.commandMenu?.()}>Search</SidebarItem>
+      <div className="fac-search-row">
+        <SidebarItem className="fac-search" icon="railSearch" keys="Mod K" onClick={() => actions.commandMenu?.()}>Search</SidebarItem>
+        {specs && <IconButton ref={opener} kind="secondary" icon="filter" label="View and filter" aria-expanded={filtering} pressed={changed} onClick={() => setFiltering(!filtering)} />}
+      </div>
       <div className="fac-above">
         {modules.filter(one => one.group === 'top').map(link)}
         <NeedsYou project={project.id} rows={waiting} nameOf={id => modules.find(one => one.id === id)?.label} />
       </div>
       {drilled && active && <ModuleMenu modules={modules} current={active} running={running} waiting={thingsIn(waiting)} onNeeds={() => document.querySelector<HTMLElement>('.fac-needs')?.click()} onOpen={onOpen} onBack={onMain} />}
+      {specs && filtering && <SpecFilter view={view} onChange={setView} onClose={closeFilter} />}
       <div ref={list} className="fac-scroll scroll-fade" key={drilled ? module : 'main'}>
-        {Aside ? <Aside project={project} current={current} /> : (
+        {specs && changed ? <FoundSpecs kind={specs} project={project.id} current={current} view={view} onClear={() => setView({ ...view, title: '' })} /> : Aside ? <Aside project={project} current={current} /> : (
           <nav aria-label={project.name}>
             <div className="fac-nav">{modules.filter(one => one.group === 'start').map(link)}</div>
             <div className="fac-nav">{modules.filter(one => one.group === 'work').map(link)}</div>

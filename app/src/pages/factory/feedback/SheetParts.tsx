@@ -22,8 +22,8 @@ export function SheetActions({ kind, recordKey, around, what, menu }: SheetActio
   const go = (key: string | null) => key && navigate(recordPath(kind, key), { replace: true })
   return (
     <>
-      <IconButton icon="chevronUp" label={`Previous ${what}`} keys="K" disabled={!around.previous} onClick={() => go(around.previous)} />
-      <IconButton icon="chevronDown" label={`Next ${what}`} keys="J" disabled={!around.next} onClick={() => go(around.next)} />
+      <IconButton icon="chevronUp" label={`Previous ${what}`} keys="K" disabledReason={around.previous ? undefined : 'This is the first in the list.'} onClick={() => go(around.previous)} />
+      <IconButton icon="chevronDown" label={`Next ${what}`} keys="J" disabledReason={around.next ? undefined : 'This is the last in the list.'} onClick={() => go(around.next)} />
       <IconButton icon="link" label="Copy link" keys="Mod Shift ," onClick={() => copyRecordLink(kind, recordKey)} />
       <ActionMenu size="md" label={`More for ${recordKey}`} items={menu} />
     </>

@@ -103,7 +103,7 @@ export const NothingChosen: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await expect(await c.findByText('Build needs a computer and an account.')).toBeVisible()
-    await expect(c.getByRole('button', { name: 'Build' })).toBeDisabled()
+    await expect(c.getByRole('button', { name: 'Build' })).toHaveAttribute('aria-disabled', 'true')
     await expect(c.getByRole('button', { name: 'Choose account' })).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'Choose computer' }))
     const menu = within(await screen.findByRole('menu', { name: 'Computer' }))
@@ -157,7 +157,7 @@ export const GoesOffline: Story = {
     await expect(await c.findByText(/Studio Mac has been offline since/)).toBeVisible()
     await expect(c.getByRole('status')).toHaveTextContent(/Studio Mac has been offline since/)
     await expect(c.getByText('Legan won’t switch to another computer or account by itself.')).toBeVisible()
-    await expect(c.getByRole('button', { name: 'Build' })).toBeDisabled()
+    await expect(c.getByRole('button', { name: 'Build' })).toHaveAttribute('aria-disabled', 'true')
     await expect(getState().workOrders?.[0]?.target).toEqual(chosen)
   },
 }
@@ -168,7 +168,7 @@ export const Unchecked: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await expect(await c.findByText('Legan couldn’t check your computers.')).toBeVisible()
-    await expect(c.getByRole('button', { name: 'Build' })).toBeDisabled()
+    await expect(c.getByRole('button', { name: 'Build' })).toHaveAttribute('aria-disabled', 'true')
     scene.fail = false
     await userEvent.click(c.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(c.getByRole('button', { name: 'Build' })).toBeEnabled())

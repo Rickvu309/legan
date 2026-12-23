@@ -52,7 +52,7 @@ export const BlueprintNothingLinked: Story = {
   name: 'Blueprint, link a requirement',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    await expect(await primary(canvasElement, 'Approve')).toBeDisabled()
+    await expect(await primary(canvasElement, 'Approve')).toHaveAttribute('aria-disabled', 'true')
     await expect(canvas.getByText('Link a requirement first.')).toBeVisible()
     await userEvent.click(canvas.getByRole('button', { name: 'Add requirement' }))
     await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: /REQ-3/ }))
@@ -172,7 +172,7 @@ export const BlueprintArchivedRequirement: Story = {
   name: 'Blueprint, linked to an archived requirement',
   play: async ({ canvasElement }) => {
     await seen(() => within(canvasElement).getByText('REQ-1 is archived. Remove the link first.'))
-    await expect(await primary(canvasElement, 'Approve')).toBeDisabled()
+    await expect(await primary(canvasElement, 'Approve')).toHaveAttribute('aria-disabled', 'true')
   },
 }
 

@@ -215,6 +215,36 @@ export const AnotherProject: Story = {
   },
 }
 
+export const LostProject: Story = {
+  ...page('/factory/no-such-project', { setup: smallProject }),
+  name: 'A project that is gone leads back into the Factory',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('Project not found')).toBeVisible()
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Back to the Factory' }))
+    await waitFor(() => expect(getRoute().path).toMatch(/^\/factory\/[^/]+$/))
+    await expect(await sidebar(canvasElement)).toBeTruthy()
+  },
+}
+
+export const Unread: Story = {
+  ...page('/factory/invoices', { setup: () => {
+    note()
+    update(s => ({ inbox: [{ ...s.inbox[0]!, id: 'older', line: 'Attempt 1 has started', session: 'wo-wor-1', kind: 'agent', read: true }, ...s.inbox] }))
+  } }),
+  name: 'The bell shows all news or only what is unread',
+  play: async ({ canvasElement }) => {
+    const side = await sidebar(canvasElement)
+    await userEvent.click(side.getByRole('button', { name: 'Notifications, 1 unread' }))
+    const panel = within(await screen.findByRole('dialog', { name: 'Notifications' }))
+    await userEvent.click(panel.getByRole('tab', { name: 'Unread' }))
+    await waitFor(() => expect(panel.getByRole('tab', { name: 'Unread' })).toHaveAttribute('aria-selected', 'true'))
+    await userEvent.click(panel.getByRole('button', { name: 'Mark all as read' }))
+    await expect(await panel.findByText('Nothing unread')).toBeVisible()
+    await userEvent.click(panel.getByRole('tab', { name: 'All' }))
+    await expect((await panel.findAllByRole('link')).length).toBeGreaterThan(0)
+  },
+}
+
 export const Off: Story = {
   ...page('/factory/invoices', { setup: () => update(s => ({ settings: { ...s.settings, features: { ...s.settings.features, factory: { enabled: false } } } })) }),
   name: 'The factory is off',

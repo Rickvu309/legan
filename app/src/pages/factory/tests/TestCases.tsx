@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { Project, PullRequest, TestCase, TestResult, TestStatus } from '../../../../../shared/index.ts'
 import { ActionMenu, Button, CellText, EmptyState, NothingFound, IconButton, RecordTable, SelectionBar, Sheet, toast, useHotkey, listCount, type RecordTableColumn } from '../../../design-system/index.ts'
+import { CreateButton } from '../frame/ModulePanel.tsx'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { dayText, listPath, recordPath } from '../kit/kinds.ts'
@@ -101,7 +102,7 @@ export function TestCases({ project, open }: { project: Project; open: string | 
     </EmptyState>
   ) : (
     <>
-      <TestTools noun={CASES} control={control}
+      <TestTools noun={CASES} control={control} count={shown.length} total={rows.length} create={<CreateButton project={project.id} module="tests" />}
         display={[
           { id: 'group', label: 'Group by', icon: 'rows', value: view.group, onChange: group => set({ group }), options: [{ id: 'none', label: 'None' }, { id: 'requirement', label: 'Requirement' }, { id: 'last', label: 'Last result' }] },
           { id: 'sort', label: 'Sort by', icon: 'sortArrows', value: view.sort.key, direction: view.sort.dir, onDirectionChange: dir => set({ sort: { ...view.sort, dir } }), onChange: key => set({ sort: { ...view.sort, key } }),
@@ -112,7 +113,7 @@ export function TestCases({ project, open }: { project: Project; open: string | 
           filter('requirement', 'Requirement', [...requirements.map(one => ({ id: one.id, label: one.title })), { id: 'none', label: NO_REQUIREMENT }], 'facRequirements'),
           filter('labels', 'Labels', [...labels.map(one => ({ id: one.id, label: one.name, iconNode: <span className="tst-dot" style={{ background: one.color }} /> })), { id: 'none', label: 'No label' }], 'tag'),
         ]} />
-      <RecordTable<Row> fill label="Test cases" columns={columns} rows={shown} groups={filled ?? null} sort={view.sort} onSort={sort => set({ sort })} onSortClear={() => set({ sort: FIRST.sort })} layout={view.layout} onLayoutChange={layout => set({ layout })}
+      <RecordTable<Row> ruled fill label="Test cases" columns={columns} rows={shown} groups={filled ?? null} sort={view.sort} onSort={sort => set({ sort })} onSortClear={() => set({ sort: FIRST.sort })} layout={view.layout} onLayoutChange={layout => set({ layout })}
         openId={opened?.id ?? null} selectedIds={picked} onSelect={ids => setPicked(ids.map(String))} onRowClick={row => navigate(recordPath('testCase', row.key), { replace: !!open })}
         rowActions={row => menuOf(row)}
         empty={<NothingFound noun={CASES} onClear={control.clear} />}

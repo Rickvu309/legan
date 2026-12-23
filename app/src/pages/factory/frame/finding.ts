@@ -6,7 +6,8 @@ import type { actions } from '../../../shell/actions.ts'
 import { KINDS, recordPath, type DraftCollection, type DraftOf, type RecordKind } from '../kit/kinds.ts'
 import { specState } from '../kit/spec.ts'
 import type { FactoryModule } from './modules.ts'
-import { createIn, isOpen, modulePath, spoken, type ModuleId } from './paths.ts'
+import { visits } from './recent.ts'
+import { createIn, isOpen, modulePath, resultsPath, spoken, type ModuleId } from './paths.ts'
 
 type Finder = NonNullable<typeof actions.finding>
 type Finding = NonNullable<ReturnType<Finder>>
@@ -62,6 +63,7 @@ function recordsOf(state: AppState, modules: readonly Listed[], stageWords: Stag
       to: recordPath(kind, one.key),
       icon: module.icon,
       words: () => wordsOf(one, state, stageWords),
+      lines: () => 'body' in one && Array.isArray(one.body) ? one.body.flatMap(block => 'text' in block && typeof block.text === 'string' ? [block.text] : []) : [],
       project: one.project,
       place: places.get(one.project)!,
       done: ENDED.has('stage' in one ? one.stage : 'status' in one ? one.status : ''),
@@ -90,10 +92,15 @@ function commandsOf(state: AppState, modules: readonly Listed[], { project, modu
 export const finding = (modules: readonly Listed[], stageWords: StageWords): Finder => (state, path) => {
   if (!factoryOn(state)) return null
   const place = placeOf(state, path)
+  const [, area] = path.split('/')
+  const inside = area === 'factory' || KIND_IDS.some(kind => KINDS[kind].path === area)
   return {
+    inside,
+    results: place?.module ? (words, kind) => resultsPath(place.project.id, words, kind) : null,
     project: place?.module ? place.project.id : null,
+    recent: place?.module ? visits(place.project.id).map(one => one.id) : [],
     records: recordsOf(state, modules, stageWords),
-    commands: place ? commandsOf(state, modules, place) : [],
+    commands: place ? commandsOf(state, modules, place) : inside ? state.projects.filter(isOpen).map(one => ({ id: `factory-to-${one.id}`, group: 'Projects', label: `Open ${one.name}`, icon: 'project', onSelect: () => navigate(modulePath(one.id)) })) : [],
     shortcuts: [
       ...modules.map(one => ({ label: `Go to ${one.label.toLowerCase()}`, keys: spoken(one.key) })),
       ...modules.flatMap(({ create }) => create ? [{ label: create.label, keys: spoken(create.shortcut) }] : []),

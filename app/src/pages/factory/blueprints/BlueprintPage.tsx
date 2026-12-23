@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import type { Blueprint } from '../../../../../shared/index.ts'
 import { Button, Callout, Icon, Menu, PropertyRow, PropertySection, SplitButton, toast, usePopover } from '../../../design-system/index.ts'
+import { ReasonButton } from '../kit/ReasonButton.tsx'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { DocPage } from '../docs/DocPage.tsx'
@@ -64,7 +65,7 @@ function Page({ blueprint: saved, asked, isNew }: { blueprint: Blueprint; asked:
         : state.state === 'approved' ? newWorkOrder && <Button kind="primary" icon="plus" onClick={newWorkOrder}>New work order</Button>
           : approved && newWorkOrder && !blocked && !approving
             ? <SplitButton onClick={run} menuLabel="More actions" menuItems={[{ id: 'work-order', label: 'New work order', icon: 'plus', onSelect: newWorkOrder }]}>{label}</SplitButton>
-            : <Button kind="primary" loading={approving} disabled={!!blocked} onClick={run}>{label}</Button>}
+            : <ReasonButton kind="primary" loading={approving} reason={blocked} onClick={run}>{label}</ReasonButton>}
       note={noteOf(blueprint, state, blocked, using) + (state.state === 'approved' && orders.words ? `. ${orders.words}.` : '')}
       menu={[
         { id: 'revisions', label: 'See revisions', icon: 'clock', disabled: !seeRevisions, onSelect: () => seeRevisions?.() },

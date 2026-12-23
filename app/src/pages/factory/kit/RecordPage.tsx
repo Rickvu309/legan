@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import type { Block } from '../../../../../shared/index.ts'
 import { Button, Crumbs, EmptyState, Panel, Textarea, toast } from '../../../design-system/index.ts'
+import { FACTORY_START } from '../frame/paths.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { Editor } from '../../workspace/documents/index.ts'
@@ -108,9 +109,9 @@ export function RecordNotFound({ kind, id }: { kind: RecordKind; id: string }) {
   const arriving = useStore(s => ARRIVING.has(s.remote?.status ?? 'live'))
   if (arriving) return <Panel title="" aria-busy="true" />
   return (
-    <Panel title={<Crumbs items={[{ label: 'Projects', to: '/projects' }, { label: 'Not found' }]} />}>
+    <Panel title={<Crumbs items={[{ label: 'Factory', to: FACTORY_START }, { label: 'Not found' }]} />}>
       <EmptyState variant="compact" title={`${name} not found`} text={`${id} was moved, archived or never existed.`}>
-        <Button kind="primary" onClick={() => navigate('/projects')}>Back to projects</Button>
+        <Button kind="primary" onClick={() => navigate(FACTORY_START)}>Back to the Factory</Button>
       </EmptyState>
     </Panel>
   )

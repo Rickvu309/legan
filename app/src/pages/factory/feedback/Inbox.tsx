@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Button, CellText, EmptyState, FilterPanel, ListTools, NothingFound, LabelChip, listCount, Menu, RecordTable, SelectionBar, Sheet, useHotkey, type FilterPanelChecks, type ListNoun, type RecordTableColumn } from '../../../design-system/index.ts'
+import { CreateButton } from '../frame/ModulePanel.tsx'
+import { Filtered } from '../kit/Filtered.tsx'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { dayText, listPath, recordPath } from '../kit/kinds.ts'
@@ -94,22 +96,25 @@ export function Inbox({ project: { id: project }, open }: ListProps) {
     },
   })
 
+  const facets = [facet('status', 'Status'), facet('theme', 'Theme'), facet('type', 'Type'), facet('source', 'Source'), facet('from', 'Person'), facet('label', 'Label')]
+
   return (
     <Sheet id="feedback" label={current ? `${current.key} ${current.title}` : ''} onClose={() => navigate(listPath('feedback', project))} head={current && <span className="type-id">{current.key}</span>}
       record={current && <FeedbackRecord key={current.id} item={current} themes={themes} sources={sources} onTheme={anchor => triage.pickTheme(anchor, [current.id])} onDismiss={() => triage.dismiss([current.id])} />}
       actions={current && <SheetActions kind="feedback" recordKey={current.key} around={around} what="feedback" menu={menuOf(current, true)} />}>
-      <ListTools noun={FEEDBACK} search={search} onSearch={setSearch} filtersOn={filtering} panel={at => (
+      <ListTools noun={FEEDBACK} search={search} onSearch={setSearch} filtersOn={filtering} end={items.length > 0 && <CreateButton project={project} module="feedback" />} panel={at => (
         <FilterPanel {...at}
           display={[
             { id: 'group', label: 'Group by', options: optionsOf(GROUPINGS), value: view.group, onChange: group => set({ group, closed: [], columns: { ...view.columns, hidden: hiddenFor(view.columns.hidden, group) } }) },
             { id: 'sort', label: 'Sort by', options: optionsOf(SORTS), value: view.sort, onChange: sort => set({ sort }), direction: view.direction, onDirectionChange: direction => set({ direction }) },
             shownColumns(COLUMNS.slice(1), view, set),
           ]}
-          filters={[facet('status', 'Status'), facet('theme', 'Theme'), facet('type', 'Type'), facet('source', 'Source'), facet('from', 'Person'), facet('label', 'Label')]}
+          filters={facets}
           {...(filtering > 0 && { onClear: () => set({ filters: {} }) })} onReset={() => set({ group: 'status', sort: 'received', direction: 'desc', columns: { hidden: ['status'] }, closed: [] })} />
       )} />
+      <Filtered count={rows.length} total={items.length} search={search} filters={facets} onClear={clear} />
       {items.length ? (
-        <RecordTable fill className="fb-table" label="Feedback" columns={columns} rows={rows} groups={groups} rowKey="id" openId={current?.id ?? null}
+        <RecordTable ruled fill className="fb-table" label="Feedback" columns={columns} rows={rows} groups={groups} rowKey="id" openId={current?.id ?? null}
           layout={view.columns} onLayoutChange={next => set({ columns: next })} sort={{ key: view.sort, dir: view.direction }} onSort={({ key, dir }) => set({ sort: key, direction: dir })} onSortClear={() => set({ sort: 'received', direction: 'desc' })}
           selectedIds={selected} onSelect={ids => setSelected(ids.map(String))} onRowClick={item => navigate(recordPath('feedback', item.key), { replace: !!current })}
           rowActions={item => menuOf(item)}

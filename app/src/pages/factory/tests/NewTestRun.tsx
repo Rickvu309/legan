@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import type { TestRun } from '../../../../../shared/index.ts'
 import { Button, Dialog, openDialog, toast } from '../../../design-system/index.ts'
+import { ReasonButton } from '../kit/ReasonButton.tsx'
 import { ApiError } from '../../../lib/remote/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { getState } from '../../../lib/store.ts'
@@ -56,7 +57,7 @@ function AddCases({ run, cases, close }: { run: TestRun; cases: readonly string[
     toast(picked.length === 1 ? '1 test case added' : `${picked.length} test cases added`)
   }
   return (
-    <Dialog title={`Add test cases to ${run.key}`} width={620} onClose={close} footer={<Button kind="primary" disabled={!picked.length} onClick={add}>{picked.length > 1 ? `Add ${picked.length} test cases` : 'Add test case'}</Button>}>
+    <Dialog title={`Add test cases to ${run.key}`} width={620} onClose={close} footer={<ReasonButton kind="primary" reason={picked.length ? null : 'Pick a test case first.'} onClick={add}>{picked.length > 1 ? `Add ${picked.length} test cases` : 'Add test case'}</ReasonButton>}>
       <div className="tst-add"><PickCases project={run.project} value={picked} locked={cases} onChange={setPicked} /></div>
     </Dialog>
   )

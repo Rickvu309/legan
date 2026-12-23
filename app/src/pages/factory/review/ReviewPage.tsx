@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
 import { Button, Callout, Crumbs, EmptyState, Icon, Menu, Panel, SegmentedControl, usePopover, useToastClearance } from '../../../design-system/index.ts'
+import { FACTORY_START } from '../frame/paths.ts'
 import { AGENT_NAME } from '../../../lib/agent/agentSession.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
@@ -109,7 +110,7 @@ function Review({ order, attempt, attempts }: { order: WorkOrder; attempt: WorkA
   return (
     <Panel className="fac-review" bodyClassName="fac-rv-body" bodyRef={body} actions={<AttemptMenu order={order} attempt={attempt} attempts={evident} />}
       title={<Crumbs items={[
-        ...(narrow ? [] : [{ label: project ? 'Work orders' : 'Projects', to: project ? listPath('workOrder', project.id) : '/projects' }]),
+        ...(narrow ? [] : [{ label: project ? 'Work orders' : 'Factory', to: project ? listPath('workOrder', project.id) : FACTORY_START }]),
         { label: order.key, to: orderPath(order.key) },
         { label: <span className="iss-crumb-record">{phone ? 'Review' : `Review of attempt ${attempt.n}`}</span> },
       ]} />}>

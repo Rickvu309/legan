@@ -17,6 +17,7 @@ type FoundRecord = {
   to: string
   icon: string
   words: () => string
+  lines: () => string[]
   project: string
   place: string
   done: boolean
@@ -27,6 +28,9 @@ type FoundRecord = {
 
 type Finding = {
   project: string | null
+  recent: string[]
+  inside: boolean
+  results: ((words: string, kind: string | null) => string) | null
   records: FoundRecord[]
   commands: NonNullable<ComponentProps<typeof CommandMenu>['items']>
   shortcuts: { label: string; keys: string }[]
@@ -87,6 +91,7 @@ type Actions = {
   shortcuts: (() => void) | null
   finding: ((state: AppState, path: string) => Finding | null) | null
   NotFound: ComponentType<{ path: string }> | null
+  ProjectResults: ComponentType<{ project: string; query: { q?: string; type?: string } }> | null
   ProjectChat: ComponentType<{ project: string; session?: string; chatId?: string; onOpen: (id: string | null) => void }> | null
   startWork: ((options: StartWorkOptions) => unknown) | null
   stopWork: ((sessionId: string) => unknown) | null
@@ -122,6 +127,7 @@ export const actions: Actions = {
   shortcuts: null,
   finding: null,
   NotFound: null,
+  ProjectResults: null,
   ProjectChat: null,
   startWork: null,
   stopWork: null,
