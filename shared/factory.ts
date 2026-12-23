@@ -403,8 +403,10 @@ export type TestResult = {
   files: TestFile[]
   tested: TestedText
   workOrder?: string | null
-  by: string
-  at: string
+  after?: string[]
+  recordedAt: string
+  at?: string
+  by?: string
 }
 
 export type TestRun = FactoryRecord & {

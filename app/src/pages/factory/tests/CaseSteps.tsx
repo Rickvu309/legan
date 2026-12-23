@@ -90,7 +90,7 @@ export function StepsEditor({ value, onChange }: { value: readonly TestStep[]; o
               {(!last || isWritten(step)) && (
                 <div className="tst-expected">
                   <span aria-hidden="true">Expected</span>
-                  <Textarea bare autoSize rows={1} data-field={`${step.id}:expected`} aria-label={`Expected result of step ${n}`} placeholder="What should happen" value={step.expected}
+                  <Textarea bare autoSize rows={1} data-field={`${step.id}:expected`} aria-label={`Expected result of step ${n}`} placeholder="Add what should happen" value={step.expected}
                     onChange={e => type(step.id, 'expected', e.target.value)} onKeyDown={e => keys(e, step, i, 'expected')} />
                 </div>
               )}

@@ -6,7 +6,7 @@ import { navigate } from '../../../lib/router.ts'
 import { dayText, recordPath } from '../kit/kinds.ts'
 import { editRecord, useRecords } from '../kit/useEdits.ts'
 import { ListTools } from './ListTools.tsx'
-import { AgainTag, CountsBar, RunTag, doneText } from './marks.tsx'
+import { CountsBar, RunTag, doneText } from './marks.tsx'
 import { casesIn, countsOf, doneOf, readyAgain, resultIn, runState, totalOf, type Counts, type RunState } from './model.ts'
 import { openNewTestRun } from './NewTestRun.tsx'
 import { useOrders, useResults } from './store.ts'
@@ -27,9 +27,9 @@ const SORTS: Record<string, (a: Row, b: Row) => number> = {
 }
 
 const COLUMNS: RecordTableColumn<Row>[] = [
-  { key: 'name', label: 'Name', minWidth: 200, sortable: true, render: row => <CellText trail={row.key}>{row.title}</CellText> },
-  { key: 'state', label: 'Status', width: 170, sortable: true, foldBelow: 620, render: row => row.again > 0 ? <AgainTag /> : <RunTag state={row.state} /> },
-  { key: 'results', label: 'Results', width: 230, sortable: true, render: row => <span className="tst-progress"><CountsBar counts={row.counts} /><span className="tst-long">{doneText(row.counts)}</span><span className="tst-short">{doneOf(row.counts)} of {totalOf(row.counts)}</span></span> },
+  { key: 'name', label: 'Name', sortable: true, render: row => <CellText trail={row.key}>{row.title}</CellText> },
+  { key: 'state', label: 'Status', width: 170, sortable: true, foldBelow: 620, render: row => <RunTag state={row.state} again={row.again > 0} /> },
+  { key: 'results', label: 'Results', width: 230, minWidth: 124, sortable: true, render: row => <span className="tst-progress"><CountsBar counts={row.counts} /><span className="tst-long">{doneText(row.counts)}</span><span className="tst-short">{doneOf(row.counts)} of {totalOf(row.counts)}</span></span> },
   { key: 'created', label: 'Started', width: 96, sortable: true, foldBelow: 760, render: row => <span className="tst-dim">{dayText(row.createdAt)}</span> },
   { key: 'ended', label: 'Ended', width: 96, sortable: true, foldBelow: 860, render: row => <span className="tst-dim">{dayText(row.completedAt)}</span> },
 ]

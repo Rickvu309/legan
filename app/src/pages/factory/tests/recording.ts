@@ -8,7 +8,7 @@ import { RESULT } from './marks.tsx'
 import { nextToTest, resultsOf, type Orders } from './model.ts'
 import { recordResult, runPath, takeBack, type Outcome } from './store.ts'
 
-export type ResultDraft = { status: TestStatus; step: string | null; note: string }
+export type ResultDraft = { status: TestStatus; step: string | null; note: string; away?: boolean }
 
 export const draftKey = (run: string, testCase: string): string => `factory:result:${run}:${testCase}`
 
@@ -31,7 +31,7 @@ export function useResultDraft(run: string, testCase: string): [ResultDraft | nu
 export const startDraft = (run: string, testCase: string, status: TestStatus): void => {
   const key = draftKey(run, testCase)
   const now = read(getState().composerDrafts[key] ?? '')
-  saveDraft(key, JSON.stringify({ step: null, note: '', ...now, status }))
+  saveDraft(key, JSON.stringify({ step: null, note: '', ...now, status, away: false }))
 }
 
 export function goToNext(run: TestRun, testCase: TestCase, orders: Orders): void {

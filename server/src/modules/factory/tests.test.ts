@@ -16,7 +16,7 @@ async function bench() {
   const { body: { testRun } } = await t.call<{ testRun: TestRun }>(an, 'POST', '/factory/test-runs', { requestId: 'r1', project: 'portal', title: 'Release 1', cases: [first.id, second.id] })
   const record = (id: string, of: TestCase, status: string, extra = {}) => t.sync(an, {
     mutationId: `m-${id}`, collection: 'testResults', id, op: 'put',
-    data: { id, project: 'portal', run: testRun.id, case: of.id, status, step: null, note: '', files: [], tested: { title: of.title, preconditions: of.preconditions, steps: of.steps }, by: 'me', at: '2027-01-10T08:00:00.000Z', ...extra },
+    data: { id, project: 'portal', run: testRun.id, case: of.id, status, step: null, note: '', files: [], tested: { title: of.title, preconditions: of.preconditions, steps: of.steps }, recordedAt: '2027-01-10T08:00:00.000Z', ...extra },
   })
   const fix = (id: string, requestId: string, extra = {}) => t.call<{ workOrder: WorkOrder; testResult: TestResult }>(an, 'POST', `/factory/test-results/${id}/fix`, { requestId, ...extra })
   return { t, an, requirement, testCase, first, second, testRun, record, fix }
@@ -42,6 +42,18 @@ test('two tabs that record results in one run at the same moment both keep their
   assert.deepEqual(answers.map(one => one?.status), ['applied', 'applied', 'applied'])
   const kept = await Promise.all(['one', 'two', 'three'].map(id => t.record(an, 'testResults', id)))
   assert.deepEqual(kept.map(one => one?.data?.['status']), ['passed', 'failed', 'blocked'])
+})
+
+test('two devices with clocks eleven years apart: the server’s time orders their results, and the browser can’t write it or who recorded them', async () => {
+  const { t, an, first, record } = await bench()
+  const sent = await record('one', first, 'failed', { recordedAt: '2031-01-01T00:00:00.000Z' })
+  await record('two', first, 'passed', { recordedAt: '2020-01-01T00:00:00.000Z', after: ['one'] })
+  const [one, two] = await Promise.all(['one', 'two'].map(async id => String((await t.record(an, 'testResults', id))?.data?.['at'])))
+  assert.ok(one! <= two! && one!.startsWith(new Date(t.platform.clock.now()).toISOString().slice(0, 4)))
+  assert.equal(sent?.status === 'applied' && sent.record.data?.['at'], one)
+  assert.equal((await record('three', first, 'passed', { at: '2040-01-01T00:00:00.000Z' }))?.status, 'refused')
+  assert.equal((await record('four', first, 'passed', { by: 'someone-else' }))?.status, 'refused')
+  assert.equal((await t.sync(an, { mutationId: 'later', collection: 'testResults', id: 'one', op: 'patch', data: { at: '2040-01-01T00:00:00.000Z' } }))?.status, 'refused')
 })
 
 test('a failed result makes one fix with the case, the steps and the evidence in it, linked both ways, however many tabs ask', async () => {

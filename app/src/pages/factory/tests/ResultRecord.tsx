@@ -1,7 +1,7 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
 import type { TestCase, TestResult, TestRun, TestStatus } from '../../../../../shared/index.ts'
 import { Avatar, Button, Callout, Kbd, Menu, Textarea, Tooltip, toast, useHotkey, usePopover } from '../../../design-system/index.ts'
-import { useDisplayPeople, useTime } from '../../../lib/presentation.ts'
+import { useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
 import { whenText } from '../../../lib/when.ts'
 import { StageMark, stageOf } from '../kit/marks.tsx'
@@ -15,28 +15,30 @@ import { RESULT, ResultTag } from './marks.tsx'
 import { STATUSES, changedSince } from './model.ts'
 import { criterionText } from './pickers.tsx'
 import { Proves } from './Proves.tsx'
-import { draftKey, record, useResultDraft } from './recording.ts'
+import { draftKey, record, useResultDraft, type ResultDraft } from './recording.ts'
 import { StepsList } from './CaseSteps.tsx'
-import { fixResult, useOrders } from './store.ts'
+import { fixResult, useOrders, useTester } from './store.ts'
 
 type ResultRecordProps = { run: TestRun; testCase: TestCase; result: TestResult | null; again: boolean }
 
 export function ResultRecord({ run, testCase, result, again }: ResultRecordProps) {
   const running = !run.completedAt && !run.archivedAt
   const orders = useOrders()
-  const people = useDisplayPeople()
+  const tester = useTester()
   const time = useTime()
   const requirement = useStore(s => s.requirements?.find(one => one.id === testCase.requirement))
   const criterion = criterionText(requirement?.criteria ?? [], testCase.criterion)
   const [draft, setDraft] = useResultDraft(run.id, testCase.id)
-  const form = running ? draft : null
+  const form = running && !draft?.away ? draft : null
+  const kept = running && draft?.away && draft.note.trim() ? draft : null
   const edited = !!result && changedSince(result, testCase)
   const [then, setThen] = useState(!running)
   const shown = result && edited && then ? result.tested : testCase
+  const leave = (now: ResultDraft) => setDraft(now.note.trim() ? { ...now, away: true } : null)
   const press = (status: TestStatus) => {
     if (status === 'passed') return void record(run, testCase, { status }, orders)
     if (status === 'untested') {
-      if (draft) setDraft(null)
+      if (form) leave(form)
       else if (result) record(run, testCase, { status }, orders)
       return
     }
@@ -49,14 +51,15 @@ export function ResultRecord({ run, testCase, result, again }: ResultRecordProps
         {requirement && <Proves requirement={requirement} criterion={criterion} />}
         {again && <Callout size="sm" icon="tstAgain" title="Ready to test again"><p>The fix is delivered. This result stays failed until someone tests it.</p></Callout>}
         {running && <ResultButtons now={form?.status ?? result?.status ?? 'untested'} clear={!!result} onPress={press} />}
+        {kept && <p className="tst-hint tst-kept">What you wrote for {RESULT[kept.status].label.toLowerCase()} isn’t saved yet. Press {RESULT[kept.status].label} to go on.</p>}
         {result && !form && (
           <div className="tst-who">
             {!running && <ResultTag status={result.status} />}
-            <Avatar id={result.by} size={18} /><span>{people.find(one => one.id === result.by)?.name ?? 'Someone'}</span><time>{time(whenText(result.at))}</time>
+            <Avatar id={tester(result).id} size={18} /><span>{tester(result).name}</span><time>{time(whenText(result.recordedAt))}</time>
           </div>
         )}
         {!result && !running && <div className="tst-who"><ResultTag status="untested" /><span>The run ended without a result for this test case.</span></div>}
-        {form && <ResultForm key={form.status} run={run} testCase={testCase} draft={form} setDraft={setDraft} />}
+        {form && <ResultForm key={form.status} run={run} testCase={testCase} draft={form} setDraft={setDraft} onLeave={() => leave(form)} />}
         {result && !form && <Recorded result={result} testCase={testCase} />}
         {edited && (
           <Callout size="sm" icon="pencil" title={`${testCase.key} was edited after this result`}>
@@ -94,9 +97,9 @@ function ResultButtons({ now, clear, onPress }: { now: TestStatus; clear: boolea
 
 const ASK: Record<string, string> = { failed: 'What happened instead?', blocked: 'What stopped you, and what would unblock it?', skipped: 'Why was it skipped?' }
 
-type ResultFormProps = { run: TestRun; testCase: TestCase; draft: NonNullable<ReturnType<typeof useResultDraft>[0]>; setDraft: ReturnType<typeof useResultDraft>[1] }
+type ResultFormProps = { run: TestRun; testCase: TestCase; draft: NonNullable<ReturnType<typeof useResultDraft>[0]>; setDraft: ReturnType<typeof useResultDraft>[1]; onLeave: () => void }
 
-function ResultForm({ run, testCase, draft, setDraft }: ResultFormProps) {
+function ResultForm({ run, testCase, draft, setDraft, onLeave }: ResultFormProps) {
   const orders = useOrders()
   const evidence = useEvidence(draftKey(run.id, testCase.id))
   const repository = useFixRepository(run.project)
@@ -115,10 +118,6 @@ function ResultForm({ run, testCase, draft, setDraft }: ResultFormProps) {
     const result = record(run, testCase, { status, note: draft.note, step: status === 'failed' ? step : null, files: evidence.ready }, orders, { undo: !fix })
     if (fix) void fixResult(result, { repository })
   }
-  const cancel = () => {
-    setDraft(null)
-    if (draft.note.trim()) toast('Reason not saved', { action: 'Undo', onAction: () => setDraft(draft) })
-  }
   const add = (files: FileList) => { if (!evidence.add(files)) toast('10 files is the most for one result', { tone: 'error' }) }
   const keys = (e: KeyboardEvent) => {
     if (e.nativeEvent.isComposing) return
@@ -128,7 +127,7 @@ function ResultForm({ run, testCase, draft, setDraft }: ResultFormProps) {
     } else if (e.key === 'Escape') {
       e.preventDefault()
       e.stopPropagation()
-      cancel()
+      onLeave()
     }
   }
   const ask = ASK[draft.status] ?? 'What happened?'
@@ -143,7 +142,7 @@ function ResultForm({ run, testCase, draft, setDraft }: ResultFormProps) {
       <EvidencePicker evidence={evidence} />
       {draft.status === 'failed' && testCase.steps.length > 0 && <p className="tst-hint">{draft.step ? 'The step that failed is marked below.' : 'Mark the step that failed below, if you know which.'}</p>}
       <div className="tst-form-acts">
-        <Button kind="ghost" onClick={cancel}>Cancel</Button>
+        <Button kind="ghost" onClick={onLeave}>Cancel</Button>
         <span className="spacer" />
         {draft.status === 'failed' && <Button onClick={() => save(true)}>Save and create a fix</Button>}
         <Button kind="primary" aria-keyshortcuts="Meta+Enter" onClick={() => save(false)}>Save as {RESULT[draft.status].label.toLowerCase()}</Button>

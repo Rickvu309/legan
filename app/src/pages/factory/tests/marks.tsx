@@ -25,7 +25,7 @@ export const ResultTag = ({ status }: { status: TestStatus }) => <Tag tone={RESU
 
 export const AgainTag = () => <Tag tone="review" icon="tstAgain"><span className="tst-long">Ready to test again</span><span className="tst-short">Test again</span></Tag>
 
-export const RunTag = ({ state }: { state: RunState }) => <Tag tone={RUN[state].tone} icon={RUN[state].icon}>{RUN[state].label}</Tag>
+export const RunTag = ({ state, again }: { state: RunState; again: boolean }) => again ? <AgainTag /> : <Tag tone={RUN[state].tone} icon={RUN[state].icon}>{RUN[state].label}</Tag>
 
 export const countsText = (counts: Counts): string => STATUSES.filter(status => counts[status]).map(status => `${counts[status]} ${RESULT[status].label.toLowerCase()}`).join(', ') || 'No test cases'
 

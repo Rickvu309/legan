@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { TestCase, TestResult, TestRun, TestStatus, WorkOrder } from '../../../../../shared/index.ts'
-import { changedSince, countsOf, coverageOf, csvOf, lastOf, nextToTest, readyAgain, resultIn, resultsOf, runState } from './model.ts'
+import { changedSince, countsOf, coverageOf, csvOf, lastOf, latestIds, nextToTest, readyAgain, resultIn, resultsOf, runState } from './model.ts'
 import { movedStep, pastedSteps, withLastEmpty } from './steps.ts'
 
 const at = (minute: number) => `2027-01-10T08:${String(minute).padStart(2, '0')}:00.000Z`
 const testCase = (id: string, extra: Partial<TestCase> = {}): TestCase => ({ id, key: id.toUpperCase(), project: 'p', title: `Case ${id}`, body: [], preconditions: '', steps: [], requirement: 'r', criterion: 'c1', labels: [], createdAt: at(0), ...extra })
 const run = (id: string, cases: string[], extra: Partial<TestRun> = {}): TestRun => ({ id, key: id, project: 'p', title: id, body: [], cases, attempt: null, completedAt: null, createdAt: at(0), ...extra })
-const result = (of: string, id: string, status: TestStatus, minute: number, extra: Partial<TestResult> = {}): TestResult => ({ id: `${of}:${id}:${minute}`, project: 'p', run: of, case: id, status, step: null, note: '', files: [], tested: { title: `Case ${id}`, preconditions: '', steps: [] }, by: 'me', at: at(minute), ...extra })
+const result = (of: string, id: string, status: TestStatus, minute: number, extra: Partial<TestResult> = {}): TestResult => ({ id: `${of}:${id}:${minute}`, project: 'p', run: of, case: id, status, step: null, note: '', files: [], tested: { title: `Case ${id}`, preconditions: '', steps: [] }, by: 'me', recordedAt: at(minute), at: at(minute), ...extra })
 const orders = (stage: WorkOrder['stage']) => new Map([['w', { id: 'w', stage } as WorkOrder]])
 const NO_ORDERS = new Map<string, WorkOrder>()
 
@@ -18,6 +18,36 @@ test('the newest result of a case counts, the earlier ones are kept, and clearin
   assert.equal(resultIn(results, 'one', 'a')?.status, 'passed')
   assert.equal(results.run('one').get('a')?.length, 2)
   assert.deepEqual(countsOf(release, results), { passed: 1, failed: 0, blocked: 0, skipped: 0, untested: 1 })
+})
+
+const unsent = (one: TestResult): TestResult => { const { at: _at, ...rest } = one; return rest }
+const ahead = at(50)
+const behind = at(1)
+const now = (...list: TestResult[]) => resultIn(resultsOf(list), 'one', 'a')?.status
+
+test('of two devices whose clocks disagree, the result the server got last counts, whichever clock is wrong', () => {
+  const failed = (clock: string) => result('one', 'a', 'failed', 20, { id: 'f', recordedAt: clock, at: at(20) })
+  const passed = (clock: string) => result('one', 'a', 'passed', 21, { id: 'p', recordedAt: clock, at: at(21) })
+  assert.equal(now(failed(ahead), passed(behind)), 'passed')
+  assert.equal(now(failed(behind), passed(ahead)), 'passed')
+  assert.equal(now(passed(behind), failed(ahead)), 'passed')
+})
+
+test('a result recorded offline counts at once on its own device, and again once it is sent, whatever its clock says', () => {
+  const failed = result('one', 'a', 'failed', 20, { id: 'f', recordedAt: ahead, at: at(20) })
+  const offline = unsent(result('one', 'a', 'passed', 1, { id: 'p', recordedAt: behind, after: ['f'] }))
+  assert.equal(now(failed, offline), 'passed')
+  const meanwhile = result('one', 'a', 'blocked', 25, { id: 'b' })
+  assert.equal(now(failed, meanwhile), 'blocked')
+  assert.equal(now(failed, offline, meanwhile), 'passed')
+  assert.equal(now(failed, { ...offline, at: at(30) }, meanwhile), 'passed')
+})
+
+test('two results sent in one go keep the order they were recorded in, and the history keeps every one', () => {
+  const first = result('one', 'a', 'failed', 9, { id: 'z', at: at(30) })
+  const second = result('one', 'a', 'passed', 2, { id: 'a', at: at(30), after: ['z'] })
+  assert.deepEqual(resultsOf([first, second]).run('one').get('a')?.map(one => one.id), ['a', 'z'])
+  assert.deepEqual(latestIds([first, second]), ['a'])
 })
 
 test('a result recorded for a case that was never in the list of the run still shows', () => {

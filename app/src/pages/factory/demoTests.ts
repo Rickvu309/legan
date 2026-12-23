@@ -35,7 +35,7 @@ const run = (n: number, title: string, cases: number[], kept: Partial<TestRun> =
 let made = 0
 const result = (of: number, n: number, status: TestStatus, time: string, kept: Partial<TestResult> = {}): TestResult => {
   const { id, title, preconditions, steps } = CASES[n - 1]!
-  return { id: `tsr-${++made}`, project: PROJECT, run: `trn-${of}`, case: id, status, step: null, note: '', files: [], tested: { title, preconditions, steps }, by: 'mv', at: time, ...kept }
+  return { id: `tsr-${++made}`, project: PROJECT, run: `trn-${of}`, case: id, status, step: null, note: '', files: [], tested: { title, preconditions, steps }, by: 'mv', recordedAt: time, at: time, ...kept }
 }
 
 const FIX: WorkOrder = {

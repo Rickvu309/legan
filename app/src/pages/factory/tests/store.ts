@@ -1,13 +1,14 @@
-import { useMemo } from 'react'
+import { useCallback, useMemo } from 'react'
 import type { TestCase, TestFile, TestResult, TestRun, TestStatus, WorkOrder } from '../../../../../shared/index.ts'
 import { toast } from '../../../design-system/index.ts'
+import { useDisplayPeople } from '../../../lib/presentation.ts'
 import { ApiError, remote } from '../../../lib/remote/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { getState, insert, remove, uid, useStore } from '../../../lib/store.ts'
 import { factoryApi } from '../api.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { useRecords } from '../kit/useEdits.ts'
-import { casesIn, readyAgain, resultIn, resultsOf, type Orders, type Results } from './model.ts'
+import { casesIn, latestIds, readyAgain, resultIn, resultsOf, type Orders, type Results } from './model.ts'
 
 const NONE: never[] = []
 
@@ -35,9 +36,10 @@ export function useReadyAgain(project: string): number {
 export type Outcome = { status: TestStatus; step?: string | null; note?: string; files?: TestFile[] }
 
 export function recordResult(run: TestRun, testCase: TestCase, { status, step = null, note = '', files = [] }: Outcome): TestResult {
+  const now = new Date().toISOString()
   const result: TestResult = {
     id: uid('tsr'), project: run.project, run: run.id, case: testCase.id, status, step, note: note.trim(), files,
-    tested: { title: testCase.title, preconditions: testCase.preconditions, steps: testCase.steps }, by: getState().session.me, at: new Date().toISOString(),
+    tested: { title: testCase.title, preconditions: testCase.preconditions, steps: testCase.steps }, after: latestIds((getState().testResults ?? []).filter(one => one.case === testCase.id)), recordedAt: now, ...(!remote() && { at: now, by: getState().session.me }),
   }
   insert('testResults', result)
   return result
@@ -62,3 +64,12 @@ export async function fixResult(result: TestResult, to: { repository?: string | 
 }
 
 export const runPath = (run: Pick<TestRun, 'key'>, testCase?: Pick<TestCase, 'key'> | null): string => recordPath('testRun', run.key) + (testCase ? `?case=${testCase.key}` : '')
+
+export function useTester(): (result: TestResult | null | undefined) => { id: string; name: string } {
+  const me = useStore(s => s.session.me)
+  const people = useDisplayPeople()
+  return useCallback(result => {
+    const id = result?.by ?? me
+    return { id, name: people.find(one => one.id === id)?.name ?? 'Someone who left' }
+  }, [me, people])
+}

@@ -11,7 +11,29 @@ export type Results = { run(id: string): ByCase; case(id: string): readonly Test
 const NONE: readonly TestResult[] = []
 const NO_CASES: ByCase = new Map()
 
-const newestFirst = (a: TestResult, b: TestResult): number => b.at.localeCompare(a.at) || b.id.localeCompare(a.id)
+function newestFirst(a: TestResult, b: TestResult): number {
+  if (a.at && b.at) return b.at.localeCompare(a.at) || b.id.localeCompare(a.id)
+  if (a.at || b.at) return a.at ? 1 : -1
+  return b.recordedAt.localeCompare(a.recordedAt) || b.id.localeCompare(a.id)
+}
+
+const headsOf = (list: readonly TestResult[]): TestResult[] => {
+  const replaced = new Set(list.flatMap(one => one.after ?? []))
+  return list.filter(one => !replaced.has(one.id))
+}
+
+export const latestIds = (list: readonly TestResult[]): string[] => headsOf(list).map(one => one.id)
+
+function inOrder(list: readonly TestResult[]): TestResult[] {
+  const ordered: TestResult[] = []
+  let left = list.toSorted(newestFirst)
+  while (left.length) {
+    const next = headsOf(left)[0] ?? left[0]!
+    ordered.push(next)
+    left = left.filter(one => one !== next)
+  }
+  return ordered
+}
 
 const known = new WeakMap<readonly TestResult[], Results>()
 
@@ -20,10 +42,14 @@ export function resultsOf(list: readonly TestResult[]): Results {
   if (before) return before
   const runs = new Map<string, Map<string, TestResult[]>>()
   const cases = new Map<string, TestResult[]>()
-  for (const result of list.toSorted(newestFirst)) {
-    const run = runs.get(result.run) ?? new Map<string, TestResult[]>()
-    runs.set(result.run, run.set(result.case, [...(run.get(result.case) ?? []), result]))
-    cases.set(result.case, [...(cases.get(result.case) ?? []), result])
+  for (const result of list) cases.set(result.case, [...(cases.get(result.case) ?? []), result])
+  for (const [id, found] of cases) {
+    const ordered = inOrder(found)
+    cases.set(id, ordered)
+    for (const result of ordered) {
+      const run = runs.get(result.run) ?? new Map<string, TestResult[]>()
+      runs.set(result.run, run.set(id, [...(run.get(id) ?? []), result]))
+    }
   }
   const results: Results = { run: id => runs.get(id) ?? NO_CASES, case: id => cases.get(id) ?? NONE }
   known.set(list, results)
@@ -94,13 +120,13 @@ const cell = (value: string | number): string => {
   return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe
 }
 
-export function csvOf(run: TestRun, results: Results, cases: ReadonlyMap<string, TestCase>, words: { status: Record<TestStatus, string>; person: (id: string) => string }): string {
+export function csvOf(run: TestRun, results: Results, cases: ReadonlyMap<string, TestCase>, words: { status: Record<TestStatus, string>; person: (result: TestResult) => string }): string {
   const rows = casesIn(run, results).map(id => {
     const now = cases.get(id)
     const result = resultIn(results, run.id, id)
     const text = result?.tested ?? now
     const steps = (text?.steps ?? []).map((one, i) => `${i + 1}. ${one.action}${one.expected ? ` Expected: ${one.expected}` : ''}`).join('\n')
-    return [now?.key ?? id, text?.title ?? '', text?.preconditions ?? '', steps, words.status[result?.status ?? 'untested'], result?.note ?? '', result?.files.map(file => file.name).join(', ') ?? '', result ? words.person(result.by) : '', result?.at ?? '']
+    return [now?.key ?? id, text?.title ?? '', text?.preconditions ?? '', steps, words.status[result?.status ?? 'untested'], result?.note ?? '', result?.files.map(file => file.name).join(', ') ?? '', result ? words.person(result) : '', result?.recordedAt ?? '']
   })
   return [['ID', 'Test case', 'Before you start', 'Steps', 'Result', 'Reason', 'Evidence', 'Tested by', 'Tested at'], ...rows].map(row => row.map(cell).join(',')).join('\r\n')
 }

@@ -40,7 +40,7 @@ export const factory: Module<FactoryHandle> = {
     })
     for (const collection of KEYED) records.policy(collection, { owner: 'factory', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN] })
     for (const collection of EDITED) records.policy(collection, { owner: 'factory', openWhile: factoryOn })
-    records.policy('testResults', { owner: 'factory', openWhile: factoryOn, serverOwnedFields: ['workOrder'] })
+    records.policy('testResults', { owner: 'factory', openWhile: factoryOn, serverOwnedFields: ['workOrder', 'by'], stampedFields: ['at'] })
     for (const collection of FACTS) records.policy(collection, { owner: 'factory', serverOwned: true })
     const store = createStore(platform, records)
     const revisions = createRevisions(platform, store)

@@ -153,6 +153,22 @@ export const RecordByKeyboard: Story = {
   },
 }
 
+export const FinishARun: Story = {
+  ...page('/test-run/TR-2'),
+  name: 'Passing everything, the fixed one too, finishes the run',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await canvas.findByRole('button', { name: /Continue testing/ })
+    await userEvent.keyboard('t')
+    for (const key of ['TC-3', 'TC-4', 'TC-5', 'TC-2']) {
+      await canvas.findByRole('region', { name: new RegExp(`^${key} `) })
+      await userEvent.keyboard('1')
+    }
+    await expect(await canvas.findByRole('button', { name: 'End run' })).toBeVisible()
+    await expect(canvas.getByText('5 passed')).toBeVisible()
+  },
+}
+
 export const AFailureNeedsAReason: Story = {
   ...page('/test-run/TR-2?case=TC-3'),
   play: async ({ canvasElement }) => {
@@ -168,7 +184,7 @@ export const AFailureNeedsAReason: Story = {
 
 export const EscapeKeepsTheReason: Story = {
   ...page('/test-run/TR-2?case=TC-3'),
-  name: 'Esc leaves the form, and Undo brings the typed reason back',
+  name: 'Esc leaves the form, and Failed brings the typed reason back',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     await canvas.findByRole('region', { name: /^TC-3 / })
@@ -176,7 +192,8 @@ export const EscapeKeepsTheReason: Story = {
     await userEvent.type(await canvas.findByRole('textbox', { name: 'What happened instead?' }), 'It went out.')
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(canvas.queryByRole('textbox', { name: 'What happened instead?' })).toBeNull())
-    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await expect(canvas.getByText(/isn’t saved yet/)).toBeVisible()
+    await userEvent.keyboard('2')
     await expect(await canvas.findByRole('textbox', { name: 'What happened instead?' })).toHaveValue('It went out.')
   },
 }
@@ -238,7 +255,7 @@ export const LongText: Story = {
     const steps = [{ id: 's1', action: `${LONG} ${ONE_WORD}`, expected: LONG }, { id: 's2', action: ONE_WORD, expected: ONE_WORD }]
     patch('testCases', 'tcs-3', { title: `${LONG} ${ONE_WORD}`, preconditions: `${LONG}\n${ONE_WORD}`, steps })
     patch('testRuns', 'trn-2', { title: `${LONG} ${ONE_WORD}` } satisfies Partial<TestRun>)
-    update(s => ({ testResults: [...s.testResults!, { ...s.testResults![0]!, id: 'long', run: 'trn-2', case: 'tcs-3', status: 'failed', step: 's1', note: `${LONG}\n${ONE_WORD}`, files: [{ fileId: 'file_gone', name: `${ONE_WORD}.log`, size: 2_400_000 }], at: '2027-01-13T09:00:00.000Z' }] }))
+    update(s => ({ testResults: [...s.testResults!, { ...s.testResults![0]!, id: 'long', run: 'trn-2', case: 'tcs-3', status: 'failed', step: 's1', note: `${LONG}\n${ONE_WORD}`, files: [{ fileId: 'file_gone', name: `${ONE_WORD}.log`, size: 2_400_000 }], at: '2027-01-13T09:00:00.000Z', recordedAt: '2027-01-13T09:00:00.000Z' }] }))
   } }),
   play: async ({ canvasElement }) => {
     const sheet = await within(canvasElement).findByRole('region', { name: /^TC-3 / })

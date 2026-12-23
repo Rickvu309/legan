@@ -1,6 +1,5 @@
 import type { TestCase, TestResult, TestRun } from '../../../../../shared/index.ts'
 import { Button, Callout, PropertyList, PropertyRow, PropertySection, Textarea } from '../../../design-system/index.ts'
-import { useDisplayPeople } from '../../../lib/presentation.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { dayText } from '../kit/kinds.ts'
@@ -11,10 +10,9 @@ import { CaseActivity } from './CaseActivity.tsx'
 import { AgainTag, ResultTag } from './marks.tsx'
 import { lastOf, readyAgain, resultIn, type Orders } from './model.ts'
 import { openNewTestRun } from './NewTestRun.tsx'
-import { Proves } from './Proves.tsx'
 import { Labels, MenuRow, criterionItems, criterionText, requirementItems, useLabelItems } from './pickers.tsx'
 import { StepsEditor } from './CaseSteps.tsx'
-import { runPath, useOrders, useResults } from './store.ts'
+import { runPath, useOrders, useResults, useTester } from './store.ts'
 
 const NONE: never[] = []
 
@@ -32,6 +30,7 @@ export function CaseRecord({ testCase: saved }: { testCase: TestCase }) {
   const fix = last?.workOrder ? orders.get(last.workOrder) : null
   const inRuns = runs.filter(run => run.project === testCase.project && !run.archivedAt && (run.cases.includes(testCase.id) || results.run(run.id).has(testCase.id))).toReversed()
   const openRun = inRuns.find(run => !run.completedAt)
+  const open = testCase.steps.filter(one => !one.expected.trim()).length
   const past = inRuns.map(run => ({ run, result: resultIn(results, run.id, testCase.id) })).filter(one => one.result || !one.run.completedAt)
   const test = openRun
     ? <Button kind={again ? 'primary' : 'secondary'} icon="tstRuns" onClick={() => navigate(runPath(openRun, testCase))}>{again ? 'Test again' : `Test in ${openRun.key}`}</Button>
@@ -41,7 +40,10 @@ export function CaseRecord({ testCase: saved }: { testCase: TestCase }) {
     <div className="tst-record"><div className="tst-columns">
       <div className="tst-main">
         <Title className="tst-title" label="Test case title" value={testCase.title} onChange={title => edit({ title })} />
-        {requirement && <Proves requirement={requirement} criterion={criterion} />}
+        <PropertyList className="tst-about">
+          <MenuRow icon="facRequirements" label="Requirement" placeholder="Add requirement" search width={340} items={requirementItems(requirements, testCase.requirement, link => edit(link))}>{requirement?.title}</MenuRow>
+          {!!requirement?.criteria.length && <MenuRow icon="check" label="Criterion" placeholder="Choose a criterion" width={380} tip={criterion ?? undefined} items={criterionItems(requirement, testCase.criterion, id => edit({ criterion: id }))}>{criterion}</MenuRow>}
+        </PropertyList>
         <SaveProblem edits={edits} recordKey={testCase.key} />
         {testCase.archivedAt && (
           <Callout size="sm" title={`${testCase.key} is archived`}><p>It’s hidden from the list. Its results are kept.</p><Button size="sm" onClick={() => editRecord('testCases', testCase.id, { archivedAt: null })}>Restore</Button></Callout>
@@ -51,7 +53,7 @@ export function CaseRecord({ testCase: saved }: { testCase: TestCase }) {
         <Section title="Before you start">
           <Textarea bare autoSize rows={1} className="tst-before" aria-label="Before you start" placeholder="Accounts, data and settings a tester needs" value={testCase.preconditions} onChange={e => edit({ preconditions: e.target.value })} />
         </Section>
-        <Section title="Steps" count={testCase.steps.length}><StepsEditor value={testCase.steps} onChange={steps => edit({ steps })} /></Section>
+        <Section title="Steps" count={testCase.steps.length}><StepsEditor value={testCase.steps} onChange={steps => edit({ steps })} />{open > 0 && <p className="tst-hint">{open === 1 ? '1 step has' : `${open} steps have`} no expected result.</p>}</Section>
         <CaseActivity testCase={saved} />
       </div>
       <aside className="tst-side" aria-label="Test case details">
@@ -59,8 +61,6 @@ export function CaseRecord({ testCase: saved }: { testCase: TestCase }) {
         <PropertyList>
           <PropertySection title="Properties">
             <PropertyRow icon="facTests" label="Last result">{again ? <AgainTag /> : last ? <ResultTag status={last.status} /> : 'Never tested'}</PropertyRow>
-            <MenuRow icon="facRequirements" label="Requirement" placeholder="Add requirement" search width={340} items={requirementItems(requirements, testCase.requirement, link => edit(link))}>{requirement?.title}</MenuRow>
-            {!!requirement?.criteria.length && <MenuRow icon="check" label="Criterion" placeholder="Choose a criterion" width={380} tip={criterion ?? undefined} items={criterionItems(requirement, testCase.criterion, id => edit({ criterion: id }))}>{criterion}</MenuRow>}
             <MenuRow icon="tag" label="Labels" placeholder="Add labels" search items={labelItems}>{testCase.labels.length ? <Labels ids={testCase.labels} /> : null}</MenuRow>
           </PropertySection>
         </PropertyList>
@@ -74,12 +74,12 @@ export function CaseRecord({ testCase: saved }: { testCase: TestCase }) {
 }
 
 function RunLine({ run, testCase, result, orders }: { run: TestRun; testCase: TestCase; result: TestResult | null; orders: Orders }) {
-  const name = useDisplayPeople().find(one => one.id === result?.by)?.name
+  const tester = useTester()
   const fix = result?.workOrder ? orders.get(result.workOrder) : null
   return (
     <li>
       <a className="tst-line" href={hrefTo(runPath(run, testCase))}>
-        <span className="tst-line-text"><span className="tst-line-name">{run.title}</span><span className="tst-line-end">{[dayText(result?.at ?? run.createdAt), name, fix?.key].filter(Boolean).join(', ')}</span></span>
+        <span className="tst-line-text"><span className="tst-line-name">{run.title}</span><span className="tst-line-end">{[dayText(result?.recordedAt ?? run.createdAt), result && tester(result).name, fix?.key].filter(Boolean).join(', ')}</span></span>
         <ResultTag status={result?.status ?? 'untested'} />
       </a>
     </li>
