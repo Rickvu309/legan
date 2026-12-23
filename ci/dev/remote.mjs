@@ -9,6 +9,7 @@ import { AUTO_MACHINES, PAGES_PER_MACHINE, PUBLIC_SITES, machinesFor, siteStepPr
 import { REPEAT_RULE, copiesInput, groupFailures, repeatOf, repeatTask, tallyLine, tallyOf } from '../remote/repeat.mjs'
 import { noUiTest, uiTestsNamed } from '../remote/ui-tests.mjs'
 import { journeyNames, parseStep } from '../verify/core/steps.mjs'
+import { GROUPS } from '../journeys-lane.mjs'
 import { failuresOf } from './land.mjs'
 import { conditionalReader, limitGuard, pacer, splitResponse } from './poll.mjs'
 
@@ -34,6 +35,7 @@ Tasks, each run on a GitHub runner by .github/workflows/${WORKFLOW} with the set
   stories | a11y | parity [--only <story id pattern>] [--shard k/n]   builds Storybook, then checks the stories
   server [<server test file>...]          the server lane, or only these test files (src/.../x.test.ts)
   journey <name>                          node ci/verify.mjs journey on a fresh stack: ${journeyNames().join(', ')}
+                                          or one group of them in sequence, as CI runs them: ${Object.keys(GROUPS).join(', ')}
   drive <step>...                         node ci/verify.mjs drive with these steps on a fresh stack
   drive --site <site> [--machines <n>] <step>...
                                           the same steps on a public site, signed out and with no stack: ${PUBLIC_SITES.join(' or ')}.
@@ -401,7 +403,7 @@ export async function runRemote(target, values, io) {
   const { sha, dirty } = commitOf(t, values['include-dirty'])
   const branch = t.git(['symbolic-ref', '--quiet', '--short', 'HEAD']).stdout.trim()
   const label = describeTask(target)
-  const ref = scratchRef({ branch, task: copies > 1 ? repeatTask(target.task, label) : target.part ? `${target.task}-${target.part}` : target.task, sha })
+  const ref = scratchRef({ branch, task: copies > 1 ? repeatTask(target.task, label) : target.part ? `${target.task}-${target.part}` : target.task === 'journey' ? `journey-${target.options.journey}` : target.task, sha })
   const request = `r-${randomBytes(4).toString('hex')}`
   if (!values.json) io.out(`remote  ${label} on ${sha.slice(0, 7)}${copies > 1 ? `, ${copies} copies side by side` : ''}${dirty ? ` (HEAD plus ${dirty} uncommitted path${dirty === 1 ? '' : 's'})` : ''}`)
   const pushed = t.git(['push', '--quiet', '--force', 'origin', `${sha}:refs/heads/${ref}`])

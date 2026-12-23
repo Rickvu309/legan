@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { after, test } from 'node:test'
 import { recordPass } from '../checked.mjs'
-import { checksOf, MAX_UPDATES, run } from './land.mjs'
-import { closeCover, link, readGraph, related, sweepTrees, TREE_PREFIX } from './land/areas.mjs'
+import { checksOf, MAX_REFRESHES, run } from './land.mjs'
+import { overlap, specifiers, targets } from './land/overlap.mjs'
 
 const fixtures = join(import.meta.dirname, '../failing-lines')
 const scratch = mkdtempSync(join(tmpdir(), 'legan-land-test-'))
@@ -339,7 +339,7 @@ const mergeCall = s => s.ghCalls().find(c => c[0] === 'pr' && c[1] === 'merge')
 
 const HOME = { file: 'app/src/pages/home/Home.jsx', subject: 'fix(app): draw Work home from the workspace', content: "import { Work } from '../work/Work.jsx'\nimport { Rival } from '../work/Rival.jsx'\n" }
 
-test('when main gains a commit that a changed file imports, land updates the branch, says why, and merges only the updated head', async () => {
+test('when main gains a commit that a changed file imports, land updates the branch once CI is green, says why, and merges only the updated head', async () => {
   const s = setup(HOME)
   onGitHub(s)
   const first = s.git('rev-parse', 'HEAD')
@@ -348,7 +348,7 @@ test('when main gains a commit that a changed file imports, land updates the bra
   assert.equal(r.code, 0, r.text)
   const updates = r.lines.filter(l => l.startsWith('update  '))
   assert.equal(updates.length, 1)
-  assert.match(updates[0], new RegExp(`^update {2}main gained ${rival.slice(0, 7)} perf\\(app\\): drop the workspace constant \\(#125\\), related because app/src/pages/home/Home\\.jsx imports app/src/pages/work/Work\\.jsx; .*\\(1/${MAX_UPDATES}\\)$`))
+  assert.match(updates[0], new RegExp(`^update {2}CI is green on ${first.slice(0, 7)}, and main gained ${rival.slice(0, 7)} perf\\(app\\): drop the workspace constant \\(#125\\), which overlaps because app/src/pages/home/Home\\.jsx imports app/src/pages/work/Work\\.jsx; .*\\(1/${MAX_REFRESHES}\\)$`))
   const head = s.remoteHead('feat/land')
   assert.notEqual(head, first)
   assert.equal(execFileSync('git', ['--git-dir', s.remote, 'merge-base', '--is-ancestor', rival, head]).length, 0)
@@ -356,7 +356,7 @@ test('when main gains a commit that a changed file imports, land updates the bra
   assert.equal(r.lines.at(-1), 'Merged #7.')
 })
 
-test('a commit on main in another area, on an app page the PR does not import, or on a ci tool no shared test covers never holds the PR back', async () => {
+test('a commit on main that shares only a hub with the PR, a lane, a story loader or a check of every file, never holds the PR back', async () => {
   const s = setup(HOME)
   onGitHub(s)
   const first = s.git('rev-parse', 'HEAD')
@@ -364,6 +364,9 @@ test('a commit on main in another area, on an app page the PR does not import, o
   mainGains(s, 'docs/NOTES.md', 'docs(repo): a note (#301)')
   mainGains(s, 'app/src/pages/search/Search.jsx', 'fix(app): search spacing (#302)')
   mainGains(s, 'ci/dev/other.mjs', 'fix(ci): a tool the app never runs (#303)')
+  mainGains(s, 'ci/comments.mjs', 'fix(ci): a check that reads every file (#304)')
+  mainGains(s, 'app/src/design-system/tokens.css', 'fix(app): a token every story loads (#305)')
+  mainGains(s, 'app/src/pages/work/Other.jsx', 'fix(app): a page beside an import (#306)')
   const r = await s.land([], {}, { follow: true })
   assert.equal(r.code, 0, r.text)
   assert.ok(!r.lines.some(l => l.startsWith('update  ')))
@@ -371,15 +374,66 @@ test('a commit on main in another area, on an app page the PR does not import, o
   assert.deepEqual(mergeCall(s), ['pr', 'merge', '7', '--squash', '--match-head-commit', first])
 })
 
-test('land stops after MAX_UPDATES updates and names the PR it kept losing to', async () => {
+test('after its one update, land merges the green head even when main gains another overlapping commit', async () => {
   const s = setup(HOME)
   onGitHub(s, { rival: '#200' })
-  mainGains(s, 'app/src/pages/work/Work.jsx', 'feat(app): a first rival change (#199)')
+  const rival = mainGains(s, 'app/src/pages/work/Work.jsx', 'feat(app): a first rival change (#199)')
   const r = await s.land([], {}, { follow: true })
-  assert.equal(r.code, 1)
-  assert.equal(r.lines.filter(l => l.startsWith('update  ')).length, MAX_UPDATES)
-  assert.match(r.text, new RegExp(`Stopped after ${MAX_UPDATES} updates: main kept moving in this PR's area, last through #199, #200\\.`))
-  assert.equal(mergeCall(s), undefined)
+  assert.equal(r.code, 0, r.text)
+  assert.equal(MAX_REFRESHES, 1)
+  assert.equal(r.lines.filter(l => l.startsWith('update  ')).length, 1, r.text)
+  assert.equal(s.ghCalls().filter(c => c.includes('PUT')).length, 1)
+  const head = s.remoteHead('feat/land')
+  assert.equal(execFileSync('git', ['--git-dir', s.remote, 'merge-base', '--is-ancestor', rival, head]).length, 0)
+  assert.ok(r.lines.some(l => /^merge {3}squashed [0-9a-f]{7}: green, after its one update onto main/.test(l)), r.text)
+  assert.deepEqual(mergeCall(s), ['pr', 'merge', '7', '--squash', '--match-head-commit', head])
+  assert.equal(r.lines.at(-1), 'Merged #7.')
+})
+
+test('when GitHub applies the accepted update a few reads later, land waits for it and never merges the head it updated from', async () => {
+  const s = setup(HOME)
+  onGitHub(s)
+  const pending = join(s.dir, 'pending')
+  const count = join(s.dir, 'count')
+  const view = join(s.dir, 'view.mjs')
+  const update = join(s.dir, 'update.sh')
+  const late = join(s.dir, 'late.sh')
+  writeFileSync(late, `if [ -f ${pending} ]; then
+  n=$(($(cat ${count} 2>/dev/null || echo 0) + 1))
+  echo $n > ${count}
+  if [ $n -ge 3 ]; then rm ${pending}; sh ${update} ${s.remote} '' >/dev/null; fi
+fi
+node ${view} ${s.remote} ${join(s.dir, 'merged')}
+`)
+  const rules = JSON.parse(readFileSync(s.rulesFile, 'utf8')).map(rule =>
+    rule.args === 'pr view 7' ? { ...rule, run: `sh ${late}` }
+      : rule.args.endsWith('/update-branch') ? { ...rule, run: `touch ${pending}` }
+        : rule)
+  writeFileSync(s.rulesFile, JSON.stringify(rules))
+  const first = s.git('rev-parse', 'HEAD')
+  mainGains(s, 'app/src/pages/work/Work.jsx', 'perf(app): drop the workspace constant (#125)')
+  const r = await s.land([], {}, { follow: true })
+  assert.equal(r.code, 0, r.text)
+  assert.ok(r.lines.includes(`wait    GitHub is still updating the branch from ${first.slice(0, 7)}`), r.text)
+  const head = s.remoteHead('feat/land')
+  assert.notEqual(head, first)
+  assert.equal(s.ghCalls().filter(c => c.includes('PUT')).length, 1)
+  assert.deepEqual(mergeCall(s), ['pr', 'merge', '7', '--squash', '--match-head-commit', head])
+})
+
+test('land never updates the branch while checks are pending, and updates once the run is green', async () => {
+  const s = setup(HOME)
+  rollupsThenGreen(s, [running, running, ciQueued])
+  const first = s.git('rev-parse', 'HEAD')
+  mainGains(s, 'app/src/pages/work/Work.jsx', 'perf(app): drop the workspace constant (#125)')
+  const r = await s.land([], { LEGAN_LAND_CHECK_START_MS: '0' }, { follow: true })
+  assert.equal(r.code, 0, r.text)
+  const waited = r.lines.map((l, i) => /^wait {4}CI is running on /.test(l) ? i : -1).filter(i => i >= 0)
+  const updated = r.lines.findIndex(l => l.startsWith('update  '))
+  assert.ok(waited.length && updated > waited.at(-1), r.text)
+  assert.match(r.lines[updated], new RegExp(`^update {2}CI is green on ${first.slice(0, 7)}, and main gained `))
+  assert.equal(s.ghCalls().filter(c => c.includes('PUT')).length, 1)
+  assert.deepEqual(mergeCall(s), ['pr', 'merge', '7', '--squash', '--match-head-commit', s.remoteHead('feat/land')])
 })
 
 function fetchBlocked(s, { freedAfterFirstView }) {
@@ -619,122 +673,44 @@ test('land stops red and says so when main stays red past the wait', async () =>
   assert.ok(r.lines.includes('--- compared with main'))
 })
 
-const IMPORTS = {
-  'app/src/pages/docs/Doc.jsx': ['app/src/pages/docs/Doc.jsx', 'app/src/design-system/Menu.jsx', 'app/src/lib/address.js'],
-  'app/src/pages/assist/Pane.jsx': ['app/src/pages/assist/Pane.jsx', 'app/src/pages/docs/Doc.jsx', 'app/src/design-system/Menu.jsx', 'app/src/lib/address.js'],
-  'app/src/pages/search/Search.jsx': ['app/src/pages/search/Search.jsx', 'app/src/design-system/Menu.jsx'],
-  'app/src/pages/docs/Doc.stories.jsx': ['app/src/pages/docs/Doc.stories.jsx', 'app/src/pages/docs/Doc.jsx', 'app/src/pages/StoryPage.jsx', 'app/src/pages/search/Search.jsx', 'app/src/pages/assist/Pane.jsx', 'app/src/design-system/Menu.jsx', 'app/src/lib/address.js'],
-  'app/src/pages/StoryPage.jsx': ['app/src/pages/StoryPage.jsx', 'app/src/pages/search/Search.jsx', 'app/src/pages/assist/Pane.jsx'],
-}
+const files = texts => path => texts[path] ?? ''
+const none = { readOurs: files({}), readTheirs: files({}) }
 
-const fakeGraph = (extra = {}) => ({
-  files: [...Object.keys(IMPORTS), 'app/src/design-system/Menu.jsx', 'app/src/lib/address.js', 'app/src/design-system/tokens.css'],
-  stories: ['app/src/pages/docs/Doc.stories.jsx'],
-  everyStory: new Set(['app/src/design-system/tokens.css']),
-  unresolved: [],
-  reachOf: path => new Set(IMPORTS[path] ?? [path]),
-  ...extra,
+test('two changes to one file overlap, and changes to different files with no import between them do not', () => {
+  assert.equal(overlap(['app/src/pages/docs/Doc.jsx', 'docs/NOTES.md'], ['docs/NOTES.md'], none), 'both change docs/NOTES.md')
+  assert.equal(overlap(['docs/NOTES.md'], ['app/src/pages/docs/Doc.jsx', 'server/src/main.ts', 'ci/dev/land.mjs'], none), null)
 })
 
-const fakeTests = [
-  { test: 'ci/dev/land.test.mjs', covers: ['ci/dev/land.test.mjs', 'ci/dev/land.mjs', 'ci/dev/land/areas.mjs', 'ci/changes.mjs', 'ci/verify/'] },
-  { test: 'ci/remote.test.mjs', covers: ['ci/remote.test.mjs', 'ci/remote.mjs', 'ci/changes.mjs', 'ci/remote/'] },
-  { test: 'ci/verify/core/steps.test.mjs', covers: ['ci/verify/core/steps.test.mjs', 'ci/verify/core/steps.mjs', 'ci/verify/'] },
-].map(closeCover)
-
-const fakeTree = (graph = fakeGraph()) => ({
-  graph: () => readGraph(() => graph),
-  tests: fakeTests,
-  codeFolderOf: path => path.startsWith('ci/verify/') ? 'ci/verify/' : 'ci/',
-  toolReach: path => new Set(path === 'ci/dev/core/home.mjs' ? ['ci/verify/core/stack-control.mjs'] : []),
+test('a file one side changes that directly imports a file the other changes overlaps, in either direction', () => {
+  const ours = files({ 'app/src/pages/docs/Doc.tsx': "import { address } from '../../lib/address.ts'\n" })
+  assert.equal(overlap(['app/src/pages/docs/Doc.tsx'], ['app/src/lib/address.ts'], { readOurs: ours, readTheirs: files({}) }), 'app/src/pages/docs/Doc.tsx imports app/src/lib/address.ts')
+  const theirs = files({ 'server/src/modules/a/route.ts': "export { x } from '../b/x'\nconst y = await import('./y.js')\n" })
+  assert.equal(overlap(['server/src/modules/b/x.ts'], ['server/src/modules/a/route.ts'], { readOurs: files({}), readTheirs: theirs }), 'server/src/modules/a/route.ts imports server/src/modules/b/x.ts')
+  const css = files({ 'app/src/index.css': "@import './design-system/tokens.css';\n" })
+  assert.equal(overlap(['app/src/design-system/tokens.css'], ['app/src/index.css'], { readOurs: files({}), readTheirs: css }), 'app/src/index.css imports app/src/design-system/tokens.css')
 })
 
-test('two changes to one file are related, and a docs change relates to nothing else', () => {
-  assert.equal(link('app/src/pages/docs/Doc.jsx', 'app/src/pages/docs/Doc.jsx', fakeTree()), 'both change app/src/pages/docs/Doc.jsx')
-  assert.equal(related(['docs/NOTES.md'], ['app/src/pages/docs/Doc.jsx', 'server/src/main.ts', 'ci/dev/land.mjs'], fakeTree()), null)
+test('only one hop counts: a shared hub, a chain of imports, or a non-code file never overlaps', () => {
+  const texts = files({
+    'app/src/pages/docs/Doc.jsx': "import { Menu } from '../../design-system/Menu.jsx'\n",
+    'app/src/pages/search/Search.jsx': "import { Menu } from '../../design-system/Menu.jsx'\n",
+    'app/src/pages/assist/Pane.jsx': "import { Doc } from '../docs/Doc.jsx'\n",
+    'ci/comments.mjs': "import { walk } from './walk.mjs'\n",
+    'docs/NOTES.md': "see import x from '../app/src/pages/docs/Doc.jsx'\n",
+  })
+  const both = { readOurs: texts, readTheirs: texts }
+  assert.equal(overlap(['app/src/pages/docs/Doc.jsx'], ['app/src/pages/search/Search.jsx'], both), null)
+  assert.equal(overlap(['app/src/pages/assist/Pane.jsx'], ['app/src/design-system/Menu.jsx'], both), null)
+  assert.equal(overlap(['app/src/pages/search/Search.jsx'], ['ci/comments.mjs'], both), null)
+  assert.equal(overlap(['app/src/pages/search/Search.jsx'], ['app/src/design-system/tokens.css', 'app/.storybook/preview.jsx', 'server/src/main.ts'], both), null)
+  assert.equal(overlap(['app/src/pages/docs/Doc.jsx'], ['docs/NOTES.md'], both), null)
 })
 
-test('app files are related when one imports the other, in either direction and through any chain', () => {
-  const tree = fakeTree()
-  assert.equal(link('app/src/pages/docs/Doc.jsx', 'app/src/lib/address.js', tree), 'app/src/pages/docs/Doc.jsx imports app/src/lib/address.js')
-  assert.equal(link('app/src/pages/docs/Doc.jsx', 'app/src/pages/assist/Pane.jsx', tree), 'app/src/pages/assist/Pane.jsx imports app/src/pages/docs/Doc.jsx')
-})
-
-test('two app pages that only a third file composes are not related', () => {
-  const tree = fakeTree()
-  assert.equal(link('app/src/pages/docs/Doc.jsx', 'app/src/pages/search/Search.jsx', tree), null)
-  assert.equal(link('app/src/pages/search/Search.jsx', 'app/src/pages/assist/Pane.jsx', tree), null)
-})
-
-test('a changed story is related to every file it reaches, even through the whole app it loads', () => {
-  const tree = fakeTree()
-  assert.equal(link('app/src/pages/docs/Doc.stories.jsx', 'app/src/lib/address.js', tree), 'app/src/pages/docs/Doc.stories.jsx imports app/src/lib/address.js')
-  assert.equal(link('app/src/pages/search/Search.jsx', 'app/src/pages/docs/Doc.stories.jsx', tree), 'app/src/pages/docs/Doc.stories.jsx imports app/src/pages/search/Search.jsx')
-})
-
-test('a file every story loads, or a path that runs every story, is related to every app change', () => {
-  const tree = fakeTree()
-  assert.equal(link('app/src/pages/search/Search.jsx', 'app/src/design-system/tokens.css', tree), 'every story loads app/src/design-system/tokens.css')
-  assert.equal(link('app/.storybook/preview.jsx', 'app/src/pages/search/Search.jsx', tree), 'app/.storybook/preview.jsx reaches every story')
-})
-
-test('a file the import graph does not know falls back to the shared lanes, for that file only', () => {
-  const reason = link('app/src/pages/docs/New.jsx', 'app/src/pages/search/Search.jsx', fakeTree())
-  assert.match(reason, /^app\/src\/pages\/docs\/New\.jsx is not in the import graph, and .* both run the static lane$/)
-})
-
-test('an import graph that fails to build or cannot follow an import relates every pair of app files', () => {
-  const failing = fakeTree()
-  failing.graph = () => readGraph(() => { throw new Error('boom\nmore') })
-  assert.equal(link('app/src/pages/docs/Doc.jsx', 'app/src/pages/search/Search.jsx', failing), 'the import graph is unreadable: it failed to build: boom')
-  const blind = fakeTree(fakeGraph({ unresolved: ['app/src/x.js imports ./gone'] }))
-  assert.equal(link('app/src/pages/docs/Doc.jsx', 'app/src/pages/search/Search.jsx', blind), 'the import graph is unreadable: it cannot follow app/src/x.js imports ./gone')
-})
-
-test('a ci change relates to an app change only when it is a check that reads every file', () => {
-  const tree = fakeTree()
-  assert.equal(link('app/src/pages/docs/Doc.jsx', 'ci/dev/land.mjs', tree), null)
-  assert.equal(link('app/src/pages/docs/Doc.jsx', 'ci/checks/migrations.mjs', tree), 'ci/checks/migrations.mjs checks every file')
-  assert.equal(link('app/src/pages/docs/Doc.jsx', 'ci/comments.mjs', tree), 'ci/comments.mjs checks every file')
-})
-
-test('two ci changes are related when one imports the other or one test imports or names both, not through a folder a test only mentions', () => {
-  const tree = fakeTree()
-  assert.equal(link('ci/dev/land.mjs', 'ci/changes.mjs', tree), 'ci/dev/land.test.mjs tests both ci/dev/land.mjs and ci/changes.mjs')
-  assert.equal(link('ci/dev/land.mjs', 'ci/remote.mjs', tree), null)
-  assert.equal(link('ci/dev/land.mjs', 'ci/dev/body.mjs', tree), 'ci/dev/land.test.mjs tests both ci/dev/land.mjs and ci/dev/body.mjs')
-  assert.equal(link('ci/dev/land.mjs', 'ci/verify/core/steps.mjs', tree), null)
-  assert.equal(link('ci/verify/core/stack-control.mjs', 'ci/dev/core/home.mjs', tree), 'ci/dev/core/home.mjs imports ci/verify/core/stack-control.mjs')
-})
-
-test('a journey file relates to the engine that runs it, and not to other tools', () => {
-  const tree = fakeTree()
-  assert.equal(link('ci/verify/journeys/documents.steps', 'ci/verify/core/steps.mjs', tree), 'ci/verify/core/steps.mjs is in ci/verify/, which runs ci/verify/journeys/documents.steps')
-  assert.equal(link('ci/verify/journeys/documents.steps', 'ci/dev/land.mjs', tree), null)
-  assert.equal(link('ci/verify/journeys/documents.steps', 'ci/verify/journeys/inbox.steps', tree), 'ci/verify/journeys/inbox.steps is in ci/verify/, which runs ci/verify/journeys/documents.steps')
-})
-
-test('a workflow file relates to ci changes, and not to app changes', () => {
-  const tree = fakeTree()
-  assert.equal(link('.github/workflows/remote.yml', 'ci/remote.mjs', tree), '.github/workflows/remote.yml runs the ci tools')
-  assert.equal(link('.github/workflows/ci.yml', 'app/src/pages/docs/Doc.jsx', tree), null)
-})
-
-test('server changes relate within one module, through shared server code, and to the app code that calls the server', () => {
-  const tree = fakeTree()
-  assert.equal(link('server/src/modules/documents/store.ts', 'server/src/modules/documents/routes.ts', tree), 'both change server/src/modules/documents/')
-  assert.equal(link('server/src/modules/documents/store.ts', 'server/src/modules/identity/address.ts', tree), null)
-  assert.equal(link('server/src/modules/documents/store.ts', 'server/src/platform/db.ts', tree), 'server/src/platform/db.ts is shared server code')
-  assert.equal(link('server/src/modules/documents/store.ts', 'app/src/lib/remote/documents.js', tree), 'app/src/lib/remote/documents.js calls the server')
-  assert.equal(link('server/src/modules/documents/store.ts', 'app/src/pages/docs/Doc.jsx', tree), null)
-  assert.equal(link('server/src/modules/documents/chartValues.json', 'app/src/pages/docs/Doc.jsx', tree), 'server/src/modules/documents/chartValues.json is shared by the server and the app')
-  assert.equal(link('runner/src/agent.ts', 'server/src/modules/machines/x.ts', tree), 'the runner talks to the server')
-})
-
-test('related gives the first reason found across every pair, or null', () => {
-  const tree = fakeTree()
-  assert.equal(related(['app/src/pages/search/Search.jsx', 'app/src/pages/docs/Doc.jsx'], ['app/src/lib/address.js'], tree), 'app/src/pages/docs/Doc.jsx imports app/src/lib/address.js')
-  assert.equal(related(['app/src/pages/search/Search.jsx'], ['app/src/lib/address.js', 'ci/remote.mjs'], tree), null)
+test('specifiers reads relative imports only, and targets tries the extensions and index files a bare path may mean', () => {
+  assert.deepEqual(specifiers("import a from 'react'\nimport b from './b.ts?raw'\nimport './c.css'\nconst d = require('../d')\n"), ['./b.ts', './c.css', '../d'])
+  assert.ok(targets('app/src/x.ts', '../lib/y').includes('app/lib/y.ts'))
+  assert.ok(targets('app/src/x.ts', './lib').includes('app/src/lib/index.ts'))
+  assert.ok(targets('ci/a.mjs', './b.js').includes('ci/b.ts'))
 })
 
 function ciStartsLate(s, { views }) {
@@ -832,63 +808,6 @@ test('after a rerun of failed jobs, the earlier attempt\'s failed ci check reads
   assert.equal(r.lines.at(-1), 'Merged #7.')
 })
 
-const DAY = 24 * 60 * 60 * 1000
-
-function agedFolder(folder, name, age) {
-  const at = join(folder, name)
-  mkdirSync(join(at, 'app'), { recursive: true })
-  const when = new Date(Date.now() - age)
-  utimesSync(at, when, when)
-  return at
-}
-
-test('sweepTrees deletes only land tree folders older than a day', () => {
-  const folder = mkdtempSync(join(scratch, 'sweep-'))
-  const old = agedFolder(folder, `${TREE_PREFIX}old`, 2 * DAY)
-  const fresh = agedFolder(folder, `${TREE_PREFIX}fresh`, 60 * 1000)
-  const other = agedFolder(folder, 'someone-else-old', 2 * DAY)
-  assert.equal(sweepTrees({ folder }), 1)
-  assert.deepEqual([old, fresh, other].map(existsSync), [false, true, true])
-  assert.equal(sweepTrees({ folder: join(folder, 'missing') }), 0)
-})
-
-async function followerKilledBy(signal) {
-  const s = setup(HOME)
-  ciStartsLate(s, { views: Infinity })
-  writeFileSync(s.rulesFile, JSON.stringify([{ args: 'pr view feat/land', stdout: JSON.stringify({ number: 7, url: 'https://github.com/o/r/pull/7', headRefOid: s.git('rev-parse', 'HEAD') }) }, ...JSON.parse(readFileSync(s.rulesFile, 'utf8'))]))
-  mainGains(s, 'app/src/pages/search/Search.jsx', 'fix(app): search spacing (#302)')
-  const temp = mkdtempSync(join(scratch, 'temp-'))
-  const stale = agedFolder(temp, `${TREE_PREFIX}stale`, 2 * DAY)
-  const script = `import { run } from ${JSON.stringify(join(import.meta.dirname, 'land.mjs'))}\nprocess.exitCode = await run(['--follow'], { out: line => console.log(line), err: line => console.error(line), env: process.env, cwd: process.cwd() })\n`
-  const runner = join(s.dir, 'follow.mjs')
-  writeFileSync(runner, script)
-  const child = spawn(process.execPath, [runner], { cwd: s.work, env: { ...s.env, TMPDIR: temp, LEGAN_LAND_POLL_MS: '20' }, stdio: ['ignore', 'pipe', 'pipe'] })
-  let output = ''
-  child.stdout.on('data', chunk => { output += chunk })
-  child.stderr.on('data', chunk => { output += chunk })
-  const exited = new Promise(done => child.on('exit', code => done(code)))
-  const trees = () => readdirSync(temp).filter(name => name.startsWith(TREE_PREFIX))
-  for (let tries = 0; tries < 400 && !(trees().length && /has not started yet/.test(output)); tries++) await new Promise(done => setTimeout(done, 25))
-  const seen = trees()
-  child.kill(signal)
-  return { code: await exited, seen, left: trees(), stale, output }
-}
-
-test('a follower stopped by SIGTERM removes its tree folder, and a new follower sweeps folders older than a day', async () => {
-  const r = await followerKilledBy('SIGTERM')
-  assert.equal(existsSync(r.stale), false, r.output)
-  assert.equal(r.seen.length, 1, r.output)
-  assert.deepEqual(r.left, [], r.output)
-  assert.equal(r.code, 143)
-})
-
-test('a follower stopped by SIGINT removes its tree folder', async () => {
-  const r = await followerKilledBy('SIGINT')
-  assert.equal(r.seen.length, 1, r.output)
-  assert.deepEqual(r.left, [], r.output)
-  assert.equal(r.code, 130)
-})
-
 const LIMITED = (args, seconds, extra = {}) => ({
   args,
   once: true,
@@ -958,7 +877,7 @@ rm -rf "$tmp"
   limitFirst(s, { args: 'api repos/{owner}/{repo}/rules/branches/main', once: true, stdout: '[]' })
   const r = await s.land([], {}, { follow: true })
   assert.equal(r.code, 0, r.text)
-  assert.ok(r.lines.some(l => /^update {2}main gained [0-9a-f]{7} perf\(app\): main moved during the wait/.test(l)), r.text)
+  assert.ok(r.lines.some(l => /^update {2}CI is green on [0-9a-f]{7}, and main gained [0-9a-f]{7} perf\(app\): main moved during the wait/.test(l)), r.text)
   const head = s.remoteHead('feat/land')
   assert.notEqual(head, first)
   assert.deepEqual(mergeCall(s), ['pr', 'merge', '7', '--squash', '--match-head-commit', head])
