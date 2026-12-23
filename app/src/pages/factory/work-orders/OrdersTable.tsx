@@ -1,6 +1,6 @@
 import { useMemo, useState, type KeyboardEvent } from 'react'
 import type { WorkOrderSort } from '../../../../../shared/index.ts'
-import { Avatar, Icon, PriorityIcon, ProgressRing, RecordTable, Tag, toast, type DataTableGroup, type DataTableKey, type DataTableSort } from '../../../design-system/index.ts'
+import { Avatar, Icon, listCount, NothingFound, PriorityIcon, ProgressRing, RecordTable, Tag, toast, type DataTableGroup, type DataTableKey, type DataTableSort } from '../../../design-system/index.ts'
 import { useStore } from '../../../lib/store.ts'
 import { StageMark } from '../kit/marks.tsx'
 import type { StageGroup } from '../kit/stages.ts'
@@ -8,9 +8,8 @@ import { phaseState, spanText } from '../phases/phases.ts'
 import { foldId, nested, slotsOf, stepOver, unfolded, type OrderGroup } from './arrange.ts'
 import { dropOn, editOrder } from './changes.ts'
 import { assigneeItems, labelItems, phaseItems, priorityItems, stageItems, typeItems, type MenuItem } from './menus.tsx'
-import { orderCount } from './orders-bulk.ts'
+import { ORDERS } from './orders-bulk.ts'
 import { SORTS, useOrderColumns } from './OrdersColumns.tsx'
-import { OrdersNothing } from './OrdersNothing.tsx'
 import { OrdersPhaseEdit } from './OrdersPhaseEdit.tsx'
 import { OrdersSelection } from './OrdersSelection.tsx'
 import type { OrderRow } from './row.ts'
@@ -133,8 +132,8 @@ export function OrdersTable({ project, rows, arranged, facts, view, set, openId,
     <div className="ot" data-picking={picked.length > 0 || undefined} onKeyDown={onKeyDown}>
       <RecordTable fill label="Work orders" columns={columns} groups={sections} layout={view.columns} onLayoutChange={layout => set({ columns: layout })}
         sort={sort} onSort={onSort} onRowClick={row => onOpen(row.key)} rowActions={rowActions} selectedIds={pickedIds} onSelect={setSelected} openId={openId}
-        depth={row => depths.get(row.id) ?? 0} empty={<OrdersNothing onClear={onClear} />}
-        footer={count === rows.length ? orderCount(count) : `${count} of ${orderCount(rows.length)}`} />
+        depth={row => depths.get(row.id) ?? 0} empty={<NothingFound noun={ORDERS} onClear={onClear} />}
+        footer={listCount(count, rows.length, ORDERS)} />
       <OrdersSelection project={project} rows={picked} facts={facts} onClear={() => setSelected(NONE)} />
       <div role="status" className="sr-only">{news}</div>
     </div>
