@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import type { RefObject } from 'react'
 import { getState, update, useStore } from '../../lib/store.ts'
+import type { DraftKey } from './drafts.ts'
 import { saveDraft } from '../../lib/drafts.ts'
 import { withQuote } from './quote.ts'
 import { offline } from './online.ts'
@@ -39,8 +40,8 @@ type ReplySegment = { key: string; run: null; activities: ReplyPrompt[] }
 
 type ScriptedRuns = ReturnType<typeof hostedRuns>
 
-export const replyDraftKey = (id: string): string => `session:${id}`
-const unsentKey = (id: string): string => `session:${id}:unsent`
+export const replyDraftKey = (id: string): DraftKey => `session:${id}`
+const unsentKey = (id: string): DraftKey => `session:${id}:unsent`
 
 export const REPLY_REASON = { offline: 'You’re offline.', problem: 'Legan had a problem.', stopped: 'You stopped it.', unsure: 'Legan may already have this. If so, it’s stopped as soon as it shows up.' }
 
@@ -81,7 +82,7 @@ function savedReply(saved: string | null | undefined): Reply | null {
   }
 }
 
-const stopsKey = (id: string): string => `session:${id}:stop:unsent`
+const stopsKey = (id: string): DraftKey => `session:${id}:stop:unsent`
 const MOST_STOPS = 5
 const readStops = (saved: string | undefined): string[] => {
   try {

@@ -28,7 +28,7 @@ const SERVES = {
   task: { home: appHome, login, logout, kept, app: atItsAddress(oldAppAddress), workspace: atItsAddress(shell), file: taskFile },
   factory: { home: appHome, login, logout, kept, app: atItsAddress(oldAppAddress), workspace: atItsAddress(shell), file: taskFile },
   hub: { home: landing, login, logout, kept, app: atItsAddress(appHome), workspace: atItsAddress(choose), file: siteFile },
-  waiting: { home: move, login: move, logout: move, kept: move, app: move, workspace: move, file: move },
+  waiting: { home: move, login: move, logout: move, kept: (...asked) => (asked[3].linked ? kept : move)(...asked), app: move, workspace: move, file: move },
 }
 
 export default {
@@ -193,7 +193,12 @@ async function endSession(request, env, url) {
 
 async function kept(request, env, url, at) {
   const page = at.linked ? await env.ASSETS.fetch(new URL(APP_ASSETS + 'kept', url)) : null
-  return page?.ok ? withHeaders(page, keptHeaders(at.other)) : notFound()
+  if (!page?.ok) return notFound()
+  const others = at.others.join(' ')
+  const tags = `<meta name="legan-other-address" content="${others}">\n${at.places ? placesTag(at.places) + '\n' : ''}`
+  const headers = new Headers(page.headers)
+  headers.delete('content-length')
+  return withHeaders(new Response((await page.text()).replace('<script ', tags + '<script '), { headers }), keptHeaders(others))
 }
 
 async function landing(request, env, url, at) {

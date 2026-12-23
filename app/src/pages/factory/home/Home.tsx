@@ -75,7 +75,7 @@ function Rows({ rows, strong = false, timed = false }: { rows: readonly HomeRow[
 }
 
 function Ask({ project, facts }: { project: string; facts: HomeFacts }) {
-  const draft = `factory:${project}`
+  const draft = `factory:${project}` as const
   const [text, setText] = useDraft(draft)
   const pick = useStore(s => s.workView?.runWith)
   const box = useRef<HTMLDivElement>(null)

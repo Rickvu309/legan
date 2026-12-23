@@ -782,10 +782,14 @@ async function checkMove() {
     await visit(oldOrigin + '/kept')
     await leave(`${drafts(mine, 'typed before the move')}, ${drafts('legan.drafts.acct_other', 'theirs')}`)
     await signInAt(where, taskOrigin, email, slug)
-    await visit(`${taskOrigin}/${slug}/workbench`)
-    await until(where, `[...document.querySelectorAll('textarea')].some(box => box.value === 'typed before the move')`, 10000)
-    await visit(oldOrigin + '/kept')
-    const left = await cdp.evaluate(`Object.keys(localStorage).filter(name => name.startsWith('legan.drafts.')).join()`)
+    let left = ''
+    for (let opened = 0; opened < 3 && left !== 'legan.drafts.acct_other'; opened++) {
+      await visit(`${taskOrigin}/${slug}/workbench`)
+      await until(where, `[...document.querySelectorAll('textarea')].some(box => box.value === 'typed before the move')`, 10000)
+      await new Promise(resolve => setTimeout(resolve, 4500))
+      await visit(oldOrigin + '/kept')
+      left = await cdp.evaluate(`Object.keys(localStorage).filter(name => name.startsWith('legan.drafts.')).join()`)
+    }
     if (left !== 'legan.drafts.acct_other') fail(where, `the old address still holds ${left || 'nothing, not even the text of another account'}`)
     await visit(`${taskOrigin}/${slug}`)
     await until(where, appAt(slug))

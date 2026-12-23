@@ -1,3 +1,4 @@
+import type { useDraft } from '../lib/drafts.ts'
 import type { ComponentProps, ComponentType, ReactNode } from 'react'
 import type { AgentSession, Computer, Doc, Issue, Team, ThisComputer } from '../../../shared/index.ts'
 import type { CommandMenu, Menu, usePopover } from '../design-system/index.ts'
@@ -119,7 +120,7 @@ type Actions = {
   FeedingChannels: ComponentType<{ teamId: string; children: (channels: unknown) => ReactNode }> | null
   ModelChip: ComponentType<Record<string, unknown>> | null
   modelChoice: ((computer: ThisComputer | undefined, listed: Computer[] | undefined, pick: unknown) => unknown) | null
-  PromptExtras: ComponentType<{ draft: string; project: string; children: (extras: PromptExtras) => ReactNode }> | null
+  PromptExtras: ComponentType<{ draft: Parameters<typeof useDraft>[0]; project: string; children: (extras: PromptExtras) => ReactNode }> | null
   BuildSends: ComponentType<{ issueId: string }> | null
   SessionBody: ComponentType<{ session: AgentSession; skipFirstPrompt?: boolean; hideEnding?: boolean; onReply?: () => void }> | null
   IssueForm?: ComponentType<Record<string, unknown>> | null

@@ -7,7 +7,7 @@ import { navigate } from '../../../lib/router.ts'
 import { getState, useStore } from '../../../lib/store.ts'
 import '../../issue/issue.css'
 import { arrived } from '../api.ts'
-import type { Fields } from './edits.ts'
+import type { DraftKey, Fields } from './edits.ts'
 import { KINDS, recordPath, type RecordKind } from './kinds.ts'
 import { tooLong } from './limits.ts'
 import { editRecord } from './useEdits.ts'
@@ -24,7 +24,7 @@ const UNREACHED = 'Legan can’t be reached. Your text is kept here.'
 const blocksOf = (text: string): Block[] => text.split('\n').filter(line => line.trim())
   .map((line, i) => /^\s*[-*] /.test(line) ? { id: `b${i + 1}`, type: 'li', text: line.replace(/^\s*[-*] /, '') } : { id: `b${i + 1}`, type: 'p', text: line.trim() })
 
-const draftKey = (kind: RecordKind, project: string | null) => `factory:new:${kind}:${project ?? 'any'}`
+const draftKey = (kind: RecordKind, project: string | null): DraftKey => `factory:new:${kind}:${project ?? 'any'}`
 
 function draftAt<E>(key: string): Draft<E> | null {
   try {
