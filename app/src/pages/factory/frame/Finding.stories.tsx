@@ -57,7 +57,7 @@ export const RecentlyUpdated: Story = {
   name: 'Search starts with what was updated last, and a kind narrows it',
   play: async () => {
     const menu = await inProject()
-    await expect(menu.getByRole('group', { name: 'Recently updated' })).toBeVisible()
+    await waitFor(() => expect(menu.getByRole('group', { name: 'Recently updated' })).toBeVisible())
     await userEvent.click(menu.getByRole('tab', { name: 'Blueprints' }))
     await waitFor(() => expect(menu.getAllByRole('option').map(one => one.textContent)).toHaveLength(2))
   },
