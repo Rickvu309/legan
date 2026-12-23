@@ -42,6 +42,7 @@ export type PollRequest = {
   version: string | null
   running: RunId[]
   signal: AbortSignal
+  closes: boolean
 }
 
 type PollHandler = (poll: PollRequest) => Promise<RunnerCommand[]>
@@ -174,7 +175,7 @@ export const machines: Module<MachinesHandle> = {
       const signal = AbortSignal.any([AbortSignal.timeout(holdMs), c.req.raw.signal, platform.shutdown, revoked.signal, left.signal])
       const wait = async (): Promise<RunnerCommand[]> => {
         try {
-          if (handler) return await handler({ machineId, accountId, agents: body.agents, version: body.version ?? null, running, signal })
+          if (handler) return await handler({ machineId, accountId, agents: body.agents, version: body.version ?? null, running, signal, closes: body.closes })
           if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))
           return []
         } finally {

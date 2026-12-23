@@ -3,6 +3,8 @@ import type { Blueprint, DecideResult, FactorySuggestion, Requirement } from '..
 import type { RunSpec } from '../../machines/index.ts'
 import { setupBuilds } from './builds.ts'
 
+export const CLOSES = { version: '0.2.28', closes: true }
+
 export type Said = { text: string; refused: boolean }
 
 export async function setupAgent() {
@@ -16,7 +18,7 @@ export async function setupAgent() {
       requestId: `run-${n}`, sessionId: 'chat', message: 'Draft this', agent: 'claude', model: 'haiku', machineId: desk.machineId, projectId: 'portal', factory: { record: t.requirement.id }, ...more,
     })
     assert.equal(started.status, 200, JSON.stringify(started.body))
-    const [spec] = await desk.claim([], '0.2.26')
+    const [spec] = await desk.claim([], CLOSES)
     assert.ok(spec)
     return spec
   }

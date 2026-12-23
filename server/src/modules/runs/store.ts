@@ -486,7 +486,7 @@ const droppedModel = (row: RunRow, agents: readonly ComputerAgent[]): string | n
   row.model !== null && sentModel(row, agents) === null ? OWN_DEFAULT : null
 
 const CHECKS_FROM = [0, 2, 14]
-const CLOSES_FROM = [0, 2, 26]
+const CLOSES_FROM = [0, 2, 28]
 
 function isAtLeast(version: string | null, least: readonly number[]): boolean {
   const parts = version?.split('.').map(Number) ?? []
@@ -1238,7 +1238,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         )
         for (const row of queued.rows) {
           if (await stoppedBySwitch(tx, row)) continue
-          if (row.factory && !closesRuns(poll.version)) continue
+          if (row.factory && !poll.closes) continue
           const grant = await grantFor(tx, row, poll.machineId)
           if (grant && 'reason' in grant) {
             await endWithoutRunner(tx, row, grant)

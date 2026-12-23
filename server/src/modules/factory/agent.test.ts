@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { setupAgent } from './testing/agent.ts'
+import { CLOSES, setupAgent } from './testing/agent.ts'
 
 const text = (body: unknown[]) => body.map(block => (block as { text?: string }).text)
 
@@ -232,21 +232,22 @@ test('the agent can read feedback and tests, but can’t suggest changes to them
   assert.deepEqual([(await t.suggest(spec, { text: 'x' }, 'FB-1')).refused, (await t.suggestions()).length], [true, 0])
 })
 
-test('a Factory run is always closed, also when it is answered or run again, and an older runner that can’t close it never gets it', async () => {
+test('a Factory run is always closed, also when it is answered or run again, and a runner that doesn’t say it can close one never gets it, whatever its version', async () => {
   const t = await setupAgent()
   const spec = await t.start()
   assert.equal(spec.closed, true)
   assert.equal(await t.desk.report(spec, [{ seq: 1, type: 'started', sessionId: 'agent-session-1', model: 'haiku' }, { seq: 2, type: 'question', text: 'Which?' }]), 200)
   const answered = await t.call(t.person, 'POST', `/runs/${spec.id}/answer`, { requestId: 'answer', text: 'This one.' })
   assert.equal(answered.status, 200)
-  assert.deepEqual(await t.desk.claim([], '0.2.25'), [])
-  const [again] = await t.desk.claim([], '0.2.26')
+  assert.deepEqual(await t.desk.claim([], { version: '9.9.9' }), [])
+  assert.deepEqual(await t.desk.claim([], { version: '0.2.28', closes: 'yes' }), [])
+  const [again] = await t.desk.claim([], CLOSES)
   assert.deepEqual([again?.closed, again?.tools?.path], [true, '/api/factory/tools'])
   assert.ok(again)
   await t.desk.report(again, [{ seq: 1, type: 'started', sessionId: 'agent-session-1', model: 'haiku' }, { seq: 2, type: 'done', text: 'Ready.', files: [] }])
   const plain = await t.call(t.person, 'POST', '/runs', { requestId: 'plain', sessionId: 'chat', message: 'Look on the web.', agent: 'claude', machineId: t.desk.machineId, projectId: 'portal' })
   assert.equal(plain.status, 200)
-  assert.equal((await t.desk.claim([], '0.2.26'))[0]?.closed, true)
+  assert.equal((await t.desk.claim([], CLOSES))[0]?.closed, true)
 })
 
 test('a Factory chat never runs with Codex: not started, not followed up, not run again', async () => {
@@ -261,7 +262,7 @@ test('a Factory chat never runs with Codex: not started, not followed up, not ru
   await t.desk.report(spec, [{ seq: 1, type: 'started', sessionId: 'agent-session-1', model: 'haiku' }, { seq: 2, type: 'done', text: 'Ready.', files: [] }])
   assert.deepEqual(await refusal('/runs', { ...ask, requestId: 'follow' }), [422, 'factory_needs_claude'])
   assert.deepEqual(await refusal(`/runs/${spec.id}/rerun`, { requestId: 'again', agent: 'codex' }), [422, 'factory_needs_claude'])
-  assert.deepEqual((await t.desk.claim([], '0.2.26')).length, 0)
+  assert.deepEqual((await t.desk.claim([], CLOSES)).length, 0)
 })
 
 test('a question with choices reaches the person as a question and its choices, and without them as it is', async () => {

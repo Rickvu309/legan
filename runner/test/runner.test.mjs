@@ -520,6 +520,7 @@ test('a run the server marks as closed starts closed, and one it doesn’t mark 
   const [first, second] = calls(dir).map(toolsOf)
   assert.deepEqual(first, ['Read', 'Glob', 'Grep', 'TodoWrite'])
   assert.ok(second.includes('WebFetch'))
+  assert.deepEqual([...backend.machines.values()].map(machine => machine.closes), [true])
 })
 
 test('a computer whose owner turned on safe mode starts as if no deck tools were given', async t => {

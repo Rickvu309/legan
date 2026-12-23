@@ -147,5 +147,5 @@ test('two computers of one account wake for each other’s runs and take only th
 
 test('the runner this server gives out can close a Factory run, so none waits for a version that doesn’t exist', () => {
   assert.ok(closesRuns(LATEST_RUNNER_VERSION))
-  for (const version of [null, '0.2.25', '0.1.99', 'x']) assert.equal(closesRuns(version), false)
+  for (const version of [null, '0.2.27', '0.1.99', 'x']) assert.equal(closesRuns(version), false)
 })
