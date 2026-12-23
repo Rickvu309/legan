@@ -1,9 +1,9 @@
 import type { WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
-import { Button, usePopover } from '../../../design-system/index.ts'
+import { Button } from '../../../design-system/index.ts'
 import type { Edits } from '../kit/useEdits.ts'
-import { missingOf } from './missing.ts'
+import { missingParts } from './missing.ts'
 import { buildAnyway } from './OrderBlocked.tsx'
-import { BlueprintPicker } from './OrderPicker.tsx'
+import { OrderMissing } from './OrderMissing.tsx'
 import type { OrderRow } from './row.ts'
 import { slots, type Step } from './slots.ts'
 import { useOrderAction } from './useOrderAction.ts'
@@ -16,27 +16,17 @@ export function useNextStep(saved: WorkOrder, edits: Edits<'workOrders'>, attemp
   const build = slots.useBuild(order, attempts, edits.saved, buildAnyway(row))
   const review = slots.useReview(order, attempts, edits.saved)
   const delivery = slots.useDelivery(order, attempts, edits.saved)
-  return { step: ownStep(order, action) ?? delivery ?? review ?? build, buildAgain: build?.buildAgain }
+  return { step: ownStep(order, action, edits.edit) ?? delivery ?? review ?? build, buildAgain: build?.buildAgain }
 }
 
-function ownStep(order: WorkOrder, { busy, change }: ReturnType<typeof useOrderAction>): Step | null {
+function ownStep(order: WorkOrder, { busy, change }: ReturnType<typeof useOrderAction>, edit: Edits<'workOrders'>['edit']): Step | null {
   if (order.stage === 'canceled') return { primary: <Button loading={busy} onClick={() => void change('reopen')}>Reopen</Button>, note: 'You canceled this work order.' }
   if (order.stage !== 'draft') return null
-  const missing = missingOf(order)
+  const missing = missingParts(order)
   return {
-    note: !order.pins ? <PickFirst order={order} says={missing!} /> : missing ?? 'Says the text is finished. Nothing is built until you press Build.',
-    primary: <Button kind="primary" loading={busy} disabled={!!missing} onClick={() => void change('ready')}>Mark ready</Button>,
+    note: missing.length ? <OrderMissing order={order} parts={missing} edit={edit} /> : 'Says the text is finished. Nothing is built until you press Build.',
+    primary: <Button kind="primary" loading={busy} disabled={missing.length > 0} onClick={() => void change('ready')}>Mark ready</Button>,
   }
-}
-
-function PickFirst({ order, says }: { order: WorkOrder; says: string }) {
-  const menu = usePopover<HTMLButtonElement>()
-  return (
-    <>
-      <Button ref={menu.ref} kind="ghost" size="sm" className="wo-pick-first" aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle}>{says}</Button>
-      {menu.open && <BlueprintPicker order={order} anchor={menu.anchor} onClose={menu.close} />}
-    </>
-  )
 }
 
 export function OrderNext({ order, step, latest }: { order: WorkOrder; step: Step | null; latest: WorkAttempt | undefined }) {
