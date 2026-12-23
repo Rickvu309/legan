@@ -96,6 +96,18 @@ export const DraftsNotSent: Story = {
   },
 }
 
+const FACTORY = { requirements: [{ id: 'r-1', key: 'REQ-1048' }], workOrders: [{ id: 'w-1', key: 'WO-2093' }] } as unknown as Partial<AppState>
+
+export const FactoryDraftsNotSent: Story = {
+  beforeEach: () => { update(FACTORY) },
+  render: () => <Page state="asking" unsaved={['factory:comment:requirement:r-1', 'factory:edit:workOrders:w-1', 'factory:result:run-1:case-1', 'attempt:a-1:answer', 'factory:edit:blueprints:gone'].map(id => ({ collection: 'unsent', id, stuck: true }))} />,
+  play: async ({ canvasElement }) => {
+    const dialog = await page(canvasElement).findByRole('alertdialog', { name: '5 drafts aren’t sent yet' })
+    await waitFor(() => expect(within(dialog).getByText('A comment on REQ-1048')).toBeVisible())
+    for (const name of ['An edit to WO-2093', 'A test result', 'An answer to Legan', 'An edit to a Factory record']) await expect(within(dialog).getByText(name)).toBeVisible()
+  },
+}
+
 export const AnOwedStopAndAStartedIssue: Story = {
   render: () => <Page state="asking" unsaved={[{ collection: 'stops', id: 'ses-1', stuck: false }]} started />,
   play: async ({ canvasElement }) => {

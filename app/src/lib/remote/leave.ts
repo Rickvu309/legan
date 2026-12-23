@@ -38,6 +38,7 @@ const ANOTHER_ACCOUNT = 409
 const SHOW_AFTER_MS = 100
 const UNSENT = /^start:(.+)$|^session:([^:]+):unsent$/
 const ATTACHED = /^(.+):(?:files|extras):unsent$/
+const SOURCES = ':sources'
 const OWED = /^session:([^:]+):stop:unsent$/
 
 const laterTimer = (fn: () => void, ms: number) => {
@@ -68,6 +69,7 @@ const parsed = (saved: unknown): unknown => {
 function drafts({ composerDrafts }: Known): Unsaved[] {
   return Object.entries(composerDrafts ?? {}).flatMap(([key, saved]): Unsaved[] => {
     if (UNSENT.test(key) || key.startsWith('factory:new:') || !saved.trim()) return []
+    if (key.endsWith(SOURCES)) return [{ collection: 'unsent', id: key.slice(0, -SOURCES.length), stuck: true }]
     const owed = OWED.exec(key)?.[1]
     const attached = ATTACHED.exec(key)?.[1]
     const list = owed || attached ? parsed(saved) : null

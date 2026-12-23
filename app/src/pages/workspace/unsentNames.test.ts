@@ -1,0 +1,29 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { AppState } from '../../lib/store.ts'
+import { unsentName } from './unsentNames.ts'
+
+const state = {
+  documents: [{ id: 'd', title: 'Lease' }], issues: [{ id: 'ENG-1', title: 'Order cups' }], projects: [{ id: 'p', name: '' }],
+  requirements: [{ id: 'r-1', key: 'REQ-1' }], workOrders: [{ id: 'w-1', key: 'WO-12' }], feedbackThemes: [{ id: 't-1', key: 'THM-3' }],
+} as unknown as AppState
+const named = (id: string, collection = 'unsent') => unsentName({ collection, id, stuck: true }, state)
+
+test('the question before logging out names what is unsent the way its own page does', () => {
+  const names = {
+    'comment:ENG-1': 'A comment on ENG-1', 'reply:c-1': 'A reply to a comment', work: 'A message to Legan', 'session:s-1': 'A message to Legan', 'pr-1': 'A review',
+    'factory:comment:requirement:r-1': 'A comment on REQ-1', 'factory:comment:requirement:r-1:block-2': 'A comment on REQ-1', 'factory:reply:c-2': 'A reply to a comment',
+    'factory:edit:workOrders:w-1': 'An edit to WO-12', 'factory:edit:feedbackThemes:t-1': 'An edit to THM-3', 'factory:result:run:case': 'A test result', 'factory:review:a-1': 'A review',
+    'attempt:a-1:answer': 'An answer to Legan', 'factory:p': 'A message to Legan', 'factory-chat:p': 'A message to Legan',
+  }
+  for (const [id, name] of Object.entries(names)) assert.equal(named(id), name, id)
+})
+
+test('a Factory record that is not in the store any more is still named', () => {
+  assert.deepEqual([named('factory:comment:blueprint:b-9'), named('factory:edit:blueprints:b-9')], ['A comment on a Factory record', 'An edit to a Factory record'])
+})
+
+test('records, messages and tabs keep their names, and the rest has none', () => {
+  assert.deepEqual([named('d', 'documents'), named('ENG-1', 'issues'), named('p', 'projects'), named('s', 'messages'), named('s', 'stops'), named('other', 'tabs'), named('x', 'other-address')],
+    ['“Lease”', 'ENG-1 Order cups', '“Untitled”', 'A message to Legan', 'A stop for a run', 'Changes in another tab', null])
+})
