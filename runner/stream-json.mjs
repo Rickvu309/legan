@@ -4,6 +4,7 @@ const WRITING = { Write: 'Writing', Edit: 'Editing', MultiEdit: 'Editing', Noteb
 const WRITTEN = { Write: 'content', Edit: 'new_string', NotebookEdit: 'new_source' }
 const TARGETS = new Set(['file_path', 'notebook_path'])
 const DELTA = { text: 'textDelta', write: 'writeDelta' }
+const SUGGESTS = /^mcp__legan__suggest_/
 const FLUSH_MS = 250
 const FLUSH_CHARS = 4096
 
@@ -40,6 +41,9 @@ export function createStreamParser({ cwd, now = Date.now, streams = [] }) {
         replies.set(parent, [...replies.get(parent) ?? [], id])
       } else if (block.type === 'tool_use' && Object.hasOwn(WRITING, block.name ?? '')) {
         open.set(key, { kind: 'write', id: block.id, name: block.name, scan: jsonFields(), target: '', buf: '', last: -Infinity })
+      } else if (block.type === 'tool_use' && SUGGESTS.test(block.name ?? '')) {
+        shown.set(block.id, null)
+        return [{ type: 'step', id: block.id, tool: block.name, label: 'Writing a suggestion', detail: '' }]
       }
       return []
     }
@@ -74,6 +78,11 @@ export function createStreamParser({ cwd, now = Date.now, streams = [] }) {
       case 'mcp__legan__airdesign_execute': return ['Worked on the slides', '']
       case 'mcp__legan__airdesign_undo_run': return ['Took back changes to the slides', '']
       case 'mcp__legan__airdesign_read_skill': case 'mcp__legan__airdesign_get_app_state': case 'mcp__legan__airdesign_stop_run': return ['Checked the slides', '']
+      case 'mcp__legan__read_record': return [`Read ${short(input.key)}`, '']
+      case 'mcp__legan__find_records': return input.words ? [`Looked for “${short(input.words)}” in the project`, ''] : ['Looked at what the project has', '']
+      case 'mcp__legan__suggest_text': return [`Suggested changes to ${short(input.key)}`, '']
+      case 'mcp__legan__suggest_record': return [`Suggested “${short(input.title)}”`, '']
+      case 'mcp__legan__take_back': return ['Took back a suggestion', '']
       default: return [`Used ${name.startsWith('mcp__') ? name.split('__').at(-1) : name}`, '']
     }
   }

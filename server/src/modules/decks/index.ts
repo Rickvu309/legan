@@ -126,7 +126,7 @@ export const decks: Module<DecksHandle> = {
     }
 
     agentRuns.tools(async (tx, run) => {
-      if (!platform.config.decks.on || run.agent !== 'claude' || !atLeast(run.runnerVersion, DECK_RUNNER) || !atLeast(run.agentVersion, DECK_CLAUDE)) return null
+      if (!platform.config.decks.on || run.factory || run.agent !== 'claude' || !atLeast(run.runnerVersion, DECK_RUNNER) || !atLeast(run.agentVersion, DECK_CLAUDE)) return null
       const wanted = await target?.(run.accountId, run)
       if (!wanted) return null
       const token = `deck_${randomBytes(32).toString('base64url')}`

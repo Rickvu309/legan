@@ -465,6 +465,16 @@ export type SuggestedRecord = {
   blockedBy?: string[]
 }
 
+export type DecideAsk = { suggestion: string; changes?: string[] }
+
+export type DecideResult = {
+  suggestion: string
+  change: string | null
+  outcome: 'accepted' | 'rejected' | 'stale' | 'blocked'
+  record: { kind: FactoryKind; id: string; key: string } | null
+  message: string | null
+}
+
 export type FactorySuggestion = {
   id: string
   project: string
