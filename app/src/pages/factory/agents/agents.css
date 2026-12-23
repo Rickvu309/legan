@@ -6,7 +6,7 @@
 .fac-panes[data-alone] > .fac-pane { flex: 1; }
 .fac-pane > .empty { flex: 1; }
 .fac-studio-turn { display: none; }
-.fac-work { display: flex; flex: 1; flex-direction: column; min-width: 0; border-inline-start: 1px solid var(--rule); }
+.fac-work { container: fac-work / inline-size; display: flex; flex: 1; flex-direction: column; min-width: 0; border-inline-start: 1px solid var(--rule); }
 .fac-work > .tabs { flex: none; padding-inline: var(--space-2); overflow-x: auto; }
 .fac-work > .tabs .tab { flex: none; }
 .fac-work-body { flex: 1; min-height: 0; overflow: auto; padding: var(--space-5) var(--space-5) var(--space-12); }
@@ -32,6 +32,7 @@
 .fac-work-state { font: var(--type-caption); }
 .fac-following { flex: 1; min-width: 0; overflow: auto; }
 
+@container fac-work (max-width: 480px) { .fac-work-stage { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 @container fac-studio (max-width: 760px) {
   .fac-studio-turn { display: inline-flex; }
   .fac-pane, .fac-work { flex: 1; border: 0; }

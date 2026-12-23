@@ -239,7 +239,7 @@ export const Unread: Story = {
     await userEvent.click(panel.getByRole('tab', { name: 'Unread' }))
     await waitFor(() => expect(panel.getByRole('tab', { name: 'Unread' })).toHaveAttribute('aria-selected', 'true'))
     await userEvent.click(panel.getByRole('button', { name: 'Mark all as read' }))
-    await expect(await panel.findByText('Nothing unread')).toBeVisible()
+    await waitFor(() => expect(panel.getByText('Nothing unread'), 'the panel has finished opening').toBeVisible())
     await userEvent.click(panel.getByRole('tab', { name: 'All' }))
     await expect((await panel.findAllByRole('link')).length).toBeGreaterThan(0)
   },

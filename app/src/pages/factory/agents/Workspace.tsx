@@ -110,13 +110,17 @@ function Others({ built, onPick }: { built: readonly Built[]; onPick: (order: st
     <section aria-label="Other builds">
       <h3>Other builds</h3>
       <ul className="fac-work-rows">
-        {(all ? built : built.slice(0, FIRST)).map(({ order, attempt }) => (
-          <li key={order.id}>
-            <Button kind="ghost" onClick={() => onPick(order.id)}>
-              <StageMark stage={order.stage} latestAttempt={attempt.state} /><span className="fac-work-name">{order.title}</span><span className="type-id">{order.key}</span>
-            </Button>
-          </li>
-        ))}
+        {(all ? built : built.slice(0, FIRST)).map(({ order, attempt }) => {
+          const { words, short = words } = stageOf(order.stage, attempt.state)
+          return (
+            <li key={order.id}>
+              <Button kind="ghost" onClick={() => onPick(order.id)}>
+                <StageMark stage={order.stage} latestAttempt={attempt.state} /><span className="fac-work-name">{order.title}</span>
+                <span className="fac-work-state fac-work-stage">{short}</span><span className="type-id">{order.key}</span>
+              </Button>
+            </li>
+          )
+        })}
       </ul>
       {!all && built.length > FIRST && <Button kind="ghost" size="sm" onClick={() => setAll(true)}>Show all {built.length}</Button>}
     </section>

@@ -1,4 +1,5 @@
 import type { AgentRun, Criterion, FactoryPhase, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage, WorkPins, WorkReview } from '../../../../shared/index.ts'
+import { nowMs } from './kit/clock.ts'
 import { DEMO_TARGET } from './kit/fleet.ts'
 
 const PROJECT = 'invoices'
@@ -6,6 +7,8 @@ const REPOSITORY = 'github.com/kestrel/client-portal'
 const ME = 'mv'
 
 const at = (day: number, time = '03:00') => `2027-01-${String(day).padStart(2, '0')}T${time}:00.000Z`
+
+const minutesAgo = (minutes: number) => new Date(nowMs() - minutes * 60_000).toISOString()
 
 const PHASES: FactoryPhase[] = [
   { id: 'phs-1', project: PROJECT, name: 'Phase 1: Reminders', start: '2026-12-28', end: '2027-01-10', order: 1 },
@@ -81,7 +84,7 @@ function attemptOf(order: WorkOrder, { day, path = 'server/jobs/reminders.ts' }:
       files: [{ path, change: 'added', added: 64, removed: 0 }], checks: CHECKS.map((one, i) => ({ ...one, status: 'passed', exitCode: 0, durationMs: 6000 + i * 14_000, log: null })),
     } : null,
     summary: done ? `${order.title}. The checks pass.` : null, error: state === 'failed' ? 'The build took longer than an hour, so Legan stopped it.' : null, reason: state === 'failed' ? 'timed_out' : null,
-    review: reviewed ? `rvw-${order.id}-${n}` : null, startedAt: at(day, `${hour}:10`), endedAt: ENDED.has(state) ? at(day, `${hour}:24`) : null,
+    review: reviewed ? `rvw-${order.id}-${n}` : null, startedAt: state === 'running' ? minutesAgo(12) : at(day, `${hour}:10`), endedAt: ENDED.has(state) ? at(day, `${hour}:24`) : null,
   }
 }
 
