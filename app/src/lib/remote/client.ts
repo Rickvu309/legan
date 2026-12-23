@@ -5,6 +5,7 @@ import type { Edit, Keeper, Queue } from './kept.ts'
 import { DERIVED, MIRRORS, STRICT, SYNCED } from './keys.ts'
 import type { Change, Data, ServerRecord } from './records.ts'
 import { assemble, backfill, changes, keyOf, project, rk, same } from './records.ts'
+import { refusedForNow } from './api.ts'
 
 export type SyncStatus = 'starting' | 'connecting' | 'live' | 'offline' | 'signed-out' | 'stopped'
 
@@ -777,7 +778,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       try {
         res = await post(control?.signal, leaving && attempt === 0)
         reached(true)
-        if (res.status < 500 && res.status !== 408 && res.status !== 429) break
+        if (res.status < 500 && res.status !== 408 && res.status !== 429 && !(res.status === 403 && refusedForNow((await res.json().catch(() => null) as { error?: unknown } | null)?.error))) break
       } catch {
         res = null
         reached(false)
@@ -1165,6 +1166,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       return cursor
     },
     pendingCount: () => pending.length,
+    waiting: () => pending.filter(e => !e.quiet || e.again).map(({ m }) => ({ collection: m.collection, id: m.id })),
     get unreachable() {
       return unreachable
     },

@@ -1,4 +1,5 @@
 import { slugFromName, slugShaped } from '../lib/address.ts'
+import { shownHost } from '../lib/mode.ts'
 import type { AuthRefusal, AuthResult, SignInAuth } from './live.ts'
 
 export type DemoWorkspace = { slug: string; name: string }
@@ -79,8 +80,8 @@ export function createDemoBackend({ wait = DEMO_WAIT, newCode = () => String(100
       if (!state.account) return refuse(401, 'unauthenticated')
       const slug = details.slug ?? slugFromName(details.name, state.account)
       if (!slugShaped(slug)) return refuse(400, 'slug_invalid', { message: 'Use 3 to 32 lowercase letters, numbers or hyphens, starting and ending with a letter or number.' })
-      if (RESERVED.includes(slug)) return refuse(400, 'slug_reserved', { message: `legan.app/${slug} is reserved.`, suggestion: freeFrom(slug, state.taken) })
-      if (state.taken.has(slug)) return refuse(409, 'slug_taken', { message: `legan.app/${slug} is taken.`, suggestion: freeFrom(slug, state.taken) })
+      if (RESERVED.includes(slug)) return refuse(400, 'slug_reserved', { message: `${shownHost()}/${slug} is reserved.`, suggestion: freeFrom(slug, state.taken) })
+      if (state.taken.has(slug)) return refuse(409, 'slug_taken', { message: `${shownHost()}/${slug} is taken.`, suggestion: freeFrom(slug, state.taken) })
       change({ workspace: { slug, name: details.name.trim() }, taken: new Set([...state.taken, slug]) })
       return ok(201, answer())
     },

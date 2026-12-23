@@ -1,7 +1,7 @@
 import type { Data } from './records.ts'
 import { isData } from './records.ts'
 
-type Slice = 'issueDrafts' | 'composerDrafts'
+export type Slice = 'issueDrafts' | 'composerDrafts'
 
 type Stored = { [S in Slice]?: Data }
 
@@ -21,9 +21,11 @@ export type DraftPage = {
   removeEventListener?(type: string, listener: () => void): void
 }
 
-const PREFIX = 'legan.drafts.'
-const LIMIT = 50
-const UNSENT = /^start:|:unsent$/
+export const PREFIX = 'legan.drafts.'
+export const TAKEN_PREFIX = 'legan.taken.'
+export const LEFT_MARK = 'legan.left.'
+export const LIMIT = 50
+export const UNSENT = /^start:|:unsent$/
 
 function newest(map: Data): Data {
   const entries = Object.entries(map)
@@ -31,13 +33,13 @@ function newest(map: Data): Data {
   return Object.fromEntries(entries.filter(([id]) => UNSENT.test(id) || extra-- <= 0))
 }
 
-const VALID: Record<Slice, (v: unknown) => boolean> = {
+export const VALID: Record<Slice, (v: unknown) => boolean> = {
   issueDrafts: v => isData(v) && typeof v['title'] === 'string' && typeof v['description'] === 'string' && Array.isArray(v['links']) && Array.isArray(v['subs']),
   composerDrafts: v => typeof v === 'string' && v.trim() !== '',
 }
 const SLICES = Object.keys(VALID) as Slice[]
 
-function read(storage: DraftStorage, key: string): Stored {
+export function read(storage: DraftStorage, key: string): Stored {
   let saved: unknown = null
   try {
     saved = JSON.parse(String(storage.getItem(key)))
@@ -52,7 +54,7 @@ function read(storage: DraftStorage, key: string): Stored {
   }))
 }
 
-function write(storage: DraftStorage, key: string, stored: Stored) {
+export function write(storage: DraftStorage, key: string, stored: Stored) {
   try {
     if (SLICES.some(slice => Object.keys(stored[slice] ?? {}).length)) storage.setItem(key, JSON.stringify(stored))
     else storage.removeItem(key)
@@ -60,6 +62,9 @@ function write(storage: DraftStorage, key: string, stored: Stored) {
 }
 
 const keepers = new Set<() => void>()
+const flushers = new Set<() => void>()
+export const flushDrafts = () => { for (const flush of flushers) flush() }
+export const storedDrafts = (storage: DraftStorage | null | undefined, account: string) => (storage ? read(storage, PREFIX + account).composerDrafts ?? {} : {}) as Record<string, string>
 const TIMERS: DraftTimers = { set: (fn, ms) => setTimeout(fn, ms), clear: (id: ReturnType<typeof setTimeout>) => clearTimeout(id) }
 
 export type KeepDraftsOptions = {
@@ -126,8 +131,10 @@ export function keepDrafts({ store, storage, account, delay = 300, timers = TIME
     page.removeEventListener?.('pagehide', flush)
     page.removeEventListener?.('visibilitychange', onHidden)
     keepers.delete(end)
+    flushers.delete(flush)
   }
   keepers.add(end)
+  flushers.add(flush)
   return () => { flush(); end() }
 }
 
@@ -139,13 +146,6 @@ export function browserStorage(): Storage | null {
   }
 }
 
-export function forgetDrafts(storage: Pick<Storage, 'length' | 'key' | 'removeItem'> | null | undefined) {
+export function endDrafts() {
   for (const end of [...keepers]) end()
-  try {
-    if (!storage) return
-    for (let i = storage.length - 1; i >= 0; i--) {
-      const key = storage.key(i)
-      if (key?.startsWith(PREFIX)) storage.removeItem(key)
-    }
-  } catch {}
 }

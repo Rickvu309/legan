@@ -6,11 +6,17 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: site walks https://legan.app as the CI check account; stack walks a fresh local stack the same way, with no secret
+        description: site follows old links and walks the live app as the CI check account; stack walks a fresh local stack the same way, with no secret
         required: true
         type: choice
         options: [site, stack]
         default: site
+      address:
+        description: Where the site walk goes. auto is the address people use now
+        required: false
+        type: choice
+        options: [auto, legan.app, task.legan.app]
+        default: auto
       request:
         description: The id node ci/dev.mjs live finds the run by
         required: false
@@ -45,7 +51,8 @@ jobs:
       - env:
           LEGAN_VERIFY_OUT: ${{ runner.temp }}/verify-out
           LEGAN_LIVE_SESSION: ${{ secrets.LEGAN_LIVE_SESSION }}
-        run: node ci/verify.mjs live check --out live-out
+          ADDRESS: ${{ inputs.address }}
+        run: node ci/verify.mjs live check --address "$ADDRESS" --out live-out
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

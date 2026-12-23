@@ -9,6 +9,7 @@ import { DocPage as DocPageBase } from './documents/index.ts'
 import { DeletedDocuments, Documents } from './documents/pages.ts'
 import { WorkspaceHome } from './Home.tsx'
 import { KeptChanges } from './KeptChanges.tsx'
+import { LogOutHost } from './LogOut.tsx'
 import { logOut, openSwitchWorkspace, workspaceMenu } from './WorkspaceMenu.tsx'
 import { Initiatives } from './Initiatives.tsx'
 import { Projects, openNewProject } from './Projects.tsx'
@@ -47,7 +48,7 @@ export function Host() {
   useHotkey('g k', () => navigate('/settings/workspace'))
   useHotkey('o w', () => openSwitchWorkspace())
   useHotkey('alt+shift+q', logOut)
-  return <KeptChanges />
+  return <><KeptChanges /><LogOutHost /></>
 }
 
 export const routes = [
