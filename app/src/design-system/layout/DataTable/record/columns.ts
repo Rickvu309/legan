@@ -1,0 +1,114 @@
+import type { ReactNode } from 'react'
+import type { DataTableColumn } from '../DataTable.tsx'
+import type { MenuItems } from '../../../overlays/Menu/Menu.tsx'
+
+export interface RecordTableMenu {
+  label: string
+  items: MenuItems
+  search?: boolean
+  placeholder?: string
+}
+
+export interface RecordTableColumn<T> extends DataTableColumn<T> {
+  name?: string
+  minWidth?: number
+  fixed?: boolean
+  foldBelow?: number
+  menu?: (row: T) => RecordTableMenu | null
+}
+
+export interface RecordTableLayout {
+  order?: string[]
+  hidden?: string[]
+  widths?: Record<string, number>
+}
+
+export interface PlacedColumn<T> {
+  column: RecordTableColumn<T>
+  name: string
+  fixed: boolean
+  track: string
+  min: string
+  floor: number
+  width: number | null
+}
+
+interface Keyed {
+  key: string
+  fixed?: boolean
+}
+
+export interface ColumnSpot {
+  key: string
+  side: 'before' | 'after'
+}
+
+export const OWN_WIDTHS_FROM = 640
+export const WIDEST = 960
+const FIRST_FLOOR = 160
+const FLOOR = 72
+const ROOMY = 120
+
+const isFixed = (column: Keyed, index: number) => index === 0 || !!column.fixed
+const words = (label: ReactNode) => typeof label === 'string' ? label : null
+
+function weave<C extends Keyed>(columns: C[], movable: C[]): C[] {
+  let next = 0
+  return columns.map((column, index) => isFixed(column, index) ? column : movable[next++]!)
+}
+
+export function orderColumns<C extends Keyed>(columns: C[], order: string[] = []): C[] {
+  const movable = columns.filter((column, index) => !isFixed(column, index))
+  const listed = [...new Set(order)].flatMap(key => movable.find(column => column.key === key) ?? [])
+  movable.forEach((column, index) => {
+    if (listed.includes(column)) return
+    const before = movable[index - 1]
+    listed.splice(before ? listed.indexOf(before) + 1 : 0, 0, column)
+  })
+  return weave(columns, listed)
+}
+
+export function moveColumn<C extends Keyed>(ordered: C[], key: string, to: ColumnSpot): string[] {
+  const movable = ordered.filter((column, index) => !isFixed(column, index))
+  const moving = movable.find(column => column.key === key)
+  const rest = movable.filter(column => column.key !== key)
+  const at = rest.findIndex(column => column.key === to.key)
+  if (!moving || at < 0) return ordered.map(column => column.key)
+  rest.splice(to.side === 'after' ? at + 1 : at, 0, moving)
+  return weave(ordered, rest).map(column => column.key)
+}
+
+export function placeColumns<T>(columns: RecordTableColumn<T>[], layout: RecordTableLayout | undefined, tableWidth: number | null): PlacedColumn<T>[] {
+  const ownWidths = tableWidth == null || tableWidth >= OWN_WIDTHS_FROM
+  const hidden = new Set(layout?.hidden)
+  return orderColumns(columns, layout?.order).flatMap((column, index) => {
+    const fixed = isFixed(column, index)
+    if (hidden.has(column.key) && !fixed) return []
+    if (index > 0 && column.foldBelow != null && tableWidth != null && tableWidth < column.foldBelow) return []
+    const width = (ownWidths ? layout?.widths?.[column.key] : undefined) ?? column.width
+    const floor = column.minWidth ?? (index === 0 ? FIRST_FLOOR : FLOOR)
+    const roomy = Math.max(floor, index === 0 ? FIRST_FLOOR : ROOMY)
+    const min = typeof width === 'number' ? width + 'px' : width ?? roomy + 'px'
+    return [{
+      column, fixed, floor, min,
+      name: column.name ?? words(column.label) ?? column.key,
+      track: width == null ? `minmax(${roomy}px, 1fr)` : min,
+      width: typeof width === 'number' ? width : null,
+    }]
+  })
+}
+
+export interface Tracks {
+  columns: string
+  width: string
+}
+
+export function tracksOf<T>(placed: PlacedColumn<T>[], actions: boolean, live: Record<string, number> = {}): Tracks {
+  const px = (item: PlacedColumn<T>) => live[item.column.key] == null ? null : live[item.column.key] + 'px'
+  const tail = actions ? '44px' : '8px'
+  const flexible = placed.some(item => px(item) == null && item.track.startsWith('minmax'))
+  return {
+    columns: [...placed.map(item => px(item) ?? item.track), flexible ? '0px' : 'minmax(0px, 1fr)', tail].join(' '),
+    width: `calc(${[...placed.map(item => px(item) ?? item.min), tail].join(' + ')})`,
+  }
+}

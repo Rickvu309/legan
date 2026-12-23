@@ -1,0 +1,66 @@
+.popover.fpanel { display: flex; flex-direction: column; width: 320px; padding: 0; overflow: hidden; font-size: var(--text-sm); font-weight: var(--weight-normal); }
+.fpanel-frame { position: relative; display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; outline: none; }
+.fpanel-head { display: flex; flex: none; align-items: center; gap: var(--space-1); min-height: var(--space-11); padding-inline: var(--space-4) var(--space-2-5); }
+.fpanel-head > .fpanel-move { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: var(--space-2); min-width: 0; }
+.fpanel-head .btn { flex: none; }
+.fpanel-title { font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--heading); }
+.fpanel-back { display: flex; align-items: center; gap: var(--space-2); min-width: 0; height: var(--control-md); margin-inline-start: calc(-1 * var(--space-2)); padding-inline: var(--space-2); border-radius: var(--r-md); font-weight: var(--weight-medium); color: var(--heading); transition: background var(--speed-highlight-out) var(--ease-quad-out); }
+.fpanel-back > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fpanel-back .ico { color: var(--muted); }
+.fpanel-search { display: flex; flex: none; align-items: center; gap: var(--space-2); height: var(--control-lg); margin: 0 var(--space-4) var(--space-2); padding-inline: var(--space-2-5) var(--space-1); border-radius: var(--r-item); box-shadow: inset 0 0 0 1px var(--field); transition: box-shadow var(--duration-base) var(--ease-quad-out); }
+.fpanel-search:focus-within { box-shadow: inset 0 0 0 1px var(--accent); }
+.fpanel-search > .ico { color: var(--muted); }
+.fpanel-search input { flex: 1; min-width: 0; height: 100%; color: var(--heading); }
+.fpanel-search input::placeholder { color: var(--caption); }
+.fpanel-body { --scroll-fade-bg: var(--raised); --scroll-fade-end: var(--space-6); flex: 0 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; scroll-padding-block: var(--space-2); }
+.fpanel[data-sizing] .fpanel-body { overflow: hidden; }
+.fpanel-body > .fpanel-move { padding-bottom: var(--space-2); }
+.fpanel-section + .fpanel-section { margin-top: var(--space-4); }
+.fpanel-heading { padding: var(--space-1) var(--space-4) var(--space-1-5); font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--caption); }
+.fpanel-view { margin: 0 var(--space-4) var(--space-2); }
+.fpanel-row { position: relative; }
+.fpanel-item { display: flex; align-items: center; gap: var(--space-2); width: calc(100% - 2 * var(--space-1-5)); min-height: var(--space-8); margin-inline: var(--space-1-5); padding: var(--space-1) var(--space-2-5); border-radius: var(--r-item); color: var(--body); transition: background var(--speed-highlight-out) var(--ease-quad-out); }
+.fpanel-item > .ico, .fpanel-slot > .ico { color: var(--muted); }
+.fpanel-slot { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; }
+.fpanel-label { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.fpanel-row .fpanel-label { flex: 1 0 auto; max-width: 62%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fpanel-value { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+.fpanel-row[data-on] :is(.fpanel-value, .fpanel-slot > .ico) { color: var(--heading); }
+.fpanel-row[data-on] .fpanel-value { margin-inline-end: var(--space-6); }
+.fpanel-row-clear { display: flex; position: absolute; inset-block-start: 50%; inset-inline-end: 24px; translate: 0 -50%; }
+.fpanel-direction.is-desc svg { transform: scaleY(-1); }
+.fpanel-item > .fpanel-caret { justify-content: flex-end; width: 6px; }
+.fpanel-option { content-visibility: auto; contain-intrinsic-size: auto var(--space-8); }
+.fpanel-parent, .fpanel-more { color: var(--muted); }
+.fpanel-count { flex: none; color: var(--caption); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.fpanel-box { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; border-radius: var(--r-xs); box-shadow: inset 0 0 0 1px var(--control-off); }
+.fpanel-box[data-on] { background: var(--accent); box-shadow: none; color: var(--on-accent); }
+.fpanel-item .fpanel-box[data-on] .ico { color: var(--on-accent); }
+.fpanel-item .fpanel-check .ico { color: var(--heading); }
+.fpanel-item[data-next] { background: var(--hover-raised); }
+[data-focus=key] .fpanel-item:focus-visible { background: var(--hover-raised); outline-offset: -1px; }
+.fpanel-item:active { background: var(--press); }
+.fpanel-empty { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); padding: var(--space-5) var(--space-4); color: var(--muted); text-align: center; overflow-wrap: anywhere; }
+.fpanel-empty p { max-width: 100%; }
+.fpanel-foot { display: flex; flex: none; align-items: center; gap: var(--space-2); padding: var(--space-2); border-top: 1px solid var(--separator); }
+.fpanel-foot-choice { flex: 1; padding-inline: var(--space-2); }
+.fpanel-clear { margin-inline-start: auto; }
+.fpanel-move[data-move=in] { animation: fpanel-in var(--duration-base) var(--ease-out); }
+.fpanel-move[data-move=out] { animation: fpanel-out var(--duration-base) var(--ease-out); }
+@keyframes fpanel-in { from { opacity: 0; transform: translateX(6px); } }
+@keyframes fpanel-out { from { opacity: 0; transform: translateX(-6px); } }
+@media (hover: hover) {
+  .fpanel-item:hover, .fpanel-back:hover { background: var(--hover-raised); transition-duration: var(--speed-highlight-in); }
+}
+@media (max-width: 480px) {
+  .popover.fpanel { width: calc(100vw - 32px); }
+  .fpanel-item, .fpanel-search { min-height: var(--space-10); }
+  .fpanel-option { contain-intrinsic-size: auto var(--space-10); }
+}
+@media (pointer: coarse) {
+  .fpanel-search input { font-size: 16px; }
+}
+@media (forced-colors: active) {
+  .fpanel-box, .fpanel-search { border: 1px solid ButtonText; }
+  .fpanel-box[data-on] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+}
