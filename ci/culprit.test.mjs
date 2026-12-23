@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { MAX_COMMITS, SEARCH_MARK, between, blame, find, lanesOf, prOf, report, settle, spread } from './culprit.mjs'
+import { MAX_COMMITS, SEARCH_MARK, between, blame, failingStories, find, lanesOf, prOf, report, settle, spread } from './culprit.mjs'
 
 const recorded = JSON.parse(readFileSync(join(import.meta.dirname, 'not-yours', 'runs.json'), 'utf8'))
 const sha = n => String(n).repeat(40).slice(0, 40)
@@ -110,6 +110,18 @@ test('failed jobs map to remote lanes, a story shard keeps its shard, and jobs n
   })
 })
 
+test('failed story shards probe the failing story ids, unless a shard of that lane failed without naming one', () => {
+  const stories = failingStories({ tests: ['stories: pages--b', 'stories: pages--a', 'static: a test', 'parity: pages--c'], unnamed: ['parity (1/7)'] })
+  assert.deepEqual(stories, { stories: new Set(['pages--b', 'pages--a']), parity: null })
+  assert.deepEqual(lanesOf(['stories (2/10)', 'stories (5/10)', 'parity (1/7)', 'static'], stories).lanes, [
+    { task: 'stories', options: { only: '^(?:pages--a|pages--b)$' }, label: 'stories' },
+    { task: 'parity', options: { shard: '1/7' }, label: 'parity 1/7' },
+    { task: 'static', options: {}, label: 'static' },
+  ])
+  const many = new Set(Array.from({ length: 30 }, (_, k) => `pages-long-name--story-${k}`))
+  assert.deepEqual(lanesOf(['stories (3/10)'], { stories: many }).lanes, [{ task: 'stories', options: { shard: '3/10' }, label: 'stories 3/10' }])
+})
+
 test('at most 20 commits are picked, evenly, with the first and the last', () => {
   const items = Array.from({ length: 45 }, (_, k) => k)
   const picked = spread(items, MAX_COMMITS)
@@ -131,7 +143,7 @@ test('the culprit is the first failing commit right after the last passing one',
   assert.equal(prOf('wip'), null)
 })
 
-function remoteGh({ commits, fails, notStarted = [] }) {
+function remoteGh({ commits, fails, notStarted = [], setupFails = [] }) {
   let next = 500
   const byRun = new Map()
   return fakeGh({
@@ -146,9 +158,12 @@ function remoteGh({ commits, fails, notStarted = [] }) {
       return { workflow_run_id: id, html_url: `https://gh.test/runs/${id}` }
     },
     'repos/{owner}/{repo}/actions/runs/': ({ route }) => {
-      const id = Number(route.split('/').at(-1))
-      const r = byRun.get(id)
-      return { id, status: 'completed', conclusion: fails.includes(r.sha) ? 'failure' : 'success', html_url: `https://gh.test/runs/${id}` }
+      const [id, rest] = route.split('actions/runs/')[1].split('/')
+      const r = byRun.get(Number(id))
+      const setup = setupFails.includes(r.sha)
+      const failed = fails.includes(r.sha) && !setup
+      if (rest?.startsWith('jobs')) return { jobs: [{ name: 'remote', steps: [{ name: 'Run ./.github/actions/setup-app', conclusion: setup ? 'failure' : 'success' }, { name: 'Run node ci/remote.mjs run', conclusion: setup ? 'skipped' : failed ? 'failure' : 'success' }] }] }
+      return { id: Number(id), status: 'completed', conclusion: setup || failed ? 'failure' : 'success', html_url: `https://gh.test/runs/${id}` }
     },
     'DELETE repos/{owner}/{repo}/git/refs/heads/': '',
   })
@@ -175,6 +190,15 @@ test('a ref that could not be made leaves a gap, and the refs that were made are
   assert.equal(result.culprit, null)
   assert.deepEqual(result.found, { ...result.found, from: 0, to: 1 })
   assert.equal(gh.made('DELETE').length, 2)
+})
+
+test('a probe that fails before its lane runs proves nothing about its commit', async () => {
+  const commits = [1, 2, 3].map(k => ({ sha: sha(k), commit: { message: `change ${k}` } }))
+  const gh = remoteGh({ commits, fails: [sha(2), sha(3)], setupFails: [sha(1)] })
+  const result = await between(gh.api, { good: sha(0), bad: sha(3), lanes: lanesOf(['static']).lanes, scope: 'z', wait: async () => {}, out: quiet })
+  assert.equal(result.culprit, null)
+  assert.deepEqual(result.found, { ...result.found, from: 0, to: 1 })
+  assert.match(result.body, /\| 1111111 \| unknown \| \[setup failed\]\(https:\/\/gh\.test\/runs\/500\) \|/)
 })
 
 test('a red main run with one merge since green names it with no runs, and with more it searches all but the red head', async () => {
