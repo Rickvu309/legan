@@ -2,7 +2,7 @@ export const GROUPS = {
   'group-1': ['acceptance'],
   'group-2': ['factory-deliver', 'sign-in'],
   'group-3': ['factory-plan', 'project-update', 'due-date'],
-  'group-4': ['display-options', 'documents'],
+  'group-4': ['display-options', 'documents', 'move-another-person'],
   'group-5': ['pages-draw', 'factory-build', 'live-thread'],
   'group-6': ['hidden-pages', 'inbox', 'fresh-workspace', 'composer-files'],
   'group-7': ['move-keeps-work', 'factory-around', 'move-two-accounts', 'move-split', 'view-filters'],

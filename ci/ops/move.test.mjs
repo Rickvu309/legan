@@ -166,6 +166,16 @@ describe('ops move', { concurrency: 4 }, () => {
     }
   })
 
+  test('when only the time of the split could be stored, it says that nothing started and can be run again', async t => {
+    const { platform, move } = await setup(t, { tools: { secretFailsFor: 'TASK_MOVE' } })
+    platform.state.move = 'on'
+    const { code, text } = await move('split')
+    assert.equal(code, 1)
+    assert.match(text, /^The split did not start: only its time was stored, which does nothing by itself\. Nobody has to sign in again\. Run node ci\/ops\.mjs move split again; it stores a new time$/m)
+    assert.equal(platform.state.move, 'on')
+    assert.equal(platform.state.secrets.SPLIT_SINCE, String(BACKEND_TIME))
+  })
+
   test('split is refused while the live backend or Worker does not know who counts, or the backend does not say its time', async t => {
     const { platform, repo, move, changes } = await setup(t)
     platform.state.move = 'on'
@@ -321,6 +331,34 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
     assert.match((await call(rollbackRun, '--to', old, '--backend', '--dry-run', ...ROLLBACK)).text, /^refuse {2}the backend at \w{7} does not know FACTORY_ORIGIN, .*move on first/m)
   })
 
+  test('the split is refused until the backend and the Worker both know whose browser it is, and neither is rolled back past that while it is on', async t => {
+    const { platform, repo, move, call, changes } = await setup(t)
+    platform.state.move = 'on'
+    const live = platform.state.backend
+    const before = repo.commit({ 'server/src/modules/identity/signInRule.ts': "export const HEADER = 'x-legan-sign-in'\n", 'site/worker/index.js': 'export const none = 0\n' })
+    platform.state.backend = before
+    assert.match((await move('split')).text, /^refuse {2}the backend at \w{7} does not know whose browser it is in the split, .*: deploy the backend first$/m)
+    platform.state.backend = live
+    const site = platform.state.site
+    platform.state.site = { commit: before, dirty: false }
+    assert.match((await move('split')).text, /^refuse {2}the Worker at the live commit \w{7} does not pass on at a logout whose browser it is: deploy the site first$/m)
+    platform.state.site = site
+    assert.deepEqual(changes(), [])
+    const newer = repo.commit(MOVED(platform))
+    platform.state.site = { commit: newer, dirty: false }
+    platform.seed([before, newer])
+    for (const part of ['backend', 'site']) {
+      const back = () => call(rollbackRun, '--to', before, `--${part}`, '--dry-run', ...ROLLBACK)
+      const refusal = new RegExp(`^refuse {2}the ${part} at \\w{7} does not know whose browser it is in the split, .*Run node ci/ops\\.mjs move on first, then this again$`, 'm')
+      platform.state.move = 'split'
+      const refused = await back()
+      assert.equal(refused.code, 1, refused.text)
+      assert.match(refused.text, refusal)
+      platform.state.move = 'on'
+      assert.doesNotMatch((await back()).text, refusal)
+    }
+  })
+
   test('a split that is on is not touched while Wrangler does not list the secrets', async t => {
     const { platform, call } = await setup(t, { tools: { secretListFails: true } })
     platform.state.move = 'split'
@@ -343,7 +381,7 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
     platform.state.secrets.SPLIT_SINCE = String(BACKEND_TIME)
     const refused = await back()
     assert.equal(refused.code, 1)
-    assert.match(refused.text, /^refuse {2}a split has been on, .* count nobody as signed in until a newer Worker is live\. Pass --sign-everyone-out if you accept that$/m)
+    assert.match(refused.text, /^refuse {2}a split has been on, or was begun and did not start, and .* count nobody as signed in until a newer Worker is live\. Pass --sign-everyone-out if you accept that$/m)
     assert.equal((await back('--sign-everyone-out')).code, 0)
     const backend = () => call(rollbackRun, '--to', old, '--backend', '--dry-run', ...ROLLBACK)
     assert.doesNotMatch((await backend()).text, /old sign-ins would count again/)

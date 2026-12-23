@@ -2,8 +2,9 @@ import type { Context, Hono } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
 import type { AccountId, Env, Platform } from '../../platform/index.ts'
 import { checkSlug } from './address.ts'
-import { asToken, endLinkedSessions, endUncounted, joinFamily, lockSessions, newToken, openSession, readSessionToken, readSignedOut, setSessionCookie, setSignedOut, sha256 } from './session.ts'
-import type { SignInMade, SignInRules } from './signInRule.ts'
+import { asToken, newToken, sha256 } from './secrets.ts'
+import { endLinkedSessions, endUncounted, joinFamily, lockSessions, openSession, readSessionToken, readSignedOut, setSessionCookie, setSignedOut } from './session.ts'
+import { MADE, madeOf, type MadeRow, type SignInRules } from './signInRule.ts'
 
 const HANDOVER_COOKIE = 'legan_handover'
 const HANDOVER_COOKIE_SECONDS = 120
@@ -68,8 +69,8 @@ export function createHandover({ config, db, clock, log }: Platform, rules: Sign
     const token = readSessionToken(c)
     if (!token) return null
     const hash = sha256(token)
-    const row = (await db.query<{ signed_in_at: Date; signed_in_origin: string | null }>(`select coalesce(signed_in_at, created_at) as signed_in_at, signed_in_origin from identity_sessions where token_hash = $1 and expires_at > $2`, [hash, clock.now()])).rows[0]
-    return row && rules.counts(await rules.of(c), { signedInAt: row.signed_in_at, signedInOrigin: row.signed_in_origin }) ? hash : null
+    const row = (await db.query<MadeRow>(`select ${MADE} from identity_sessions s where s.token_hash = $1 and s.expires_at > $2`, [hash, clock.now()])).rows[0]
+    return row && rules.counts(await rules.of(c), madeOf(row)) ? hash : null
   }
 
   async function begin(c: Context<Env>) {
@@ -140,7 +141,7 @@ export function createHandover({ config, db, clock, log }: Platform, rules: Sign
       if (source.older) return { older: [...(await endLinkedSessions(tx, source.source_hash, null)), ...(await endUncounted(tx, owner.account_id, hub, since))] }
       const family = await joinFamily(tx, source.source_hash, now)
       if (!family) return null
-      const made: SignInMade = { signedInAt: source.signed_in_at, signedInOrigin: source.signed_in_origin }
+      const made = { signedInAt: source.signed_in_at, signedInOrigin: source.signed_in_origin }
       return { session: await openSession(tx, owner.account_id, now, made, family) }
     })
   }

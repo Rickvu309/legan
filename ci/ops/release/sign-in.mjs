@@ -17,6 +17,8 @@ function has(root, commit, word, path) {
 
 export const siteSaysRule = (root, commit) => has(root, commit, SINCE, 'site/worker/*.js')
 export const serverKnowsRule = (root, commit) => has(root, commit, 'x-legan-sign-in', SERVER_RULE)
+export const siteKnowsFamily = (root, commit) => has(root, commit, 'FAMILY_COOKIE', 'site/worker/*.js')
+export const serverKnowsFamily = (root, commit) => has(root, commit, 'identity.family_unclear', SERVER_RULE)
 
 export async function splitSeen({ root, env, wrangler }) {
   const listed = await runProgram('npx', ['--yes', wrangler, 'secret', 'list', '--format', 'json'], { cwd: join(root, 'site'), env, timeout: 120_000 })

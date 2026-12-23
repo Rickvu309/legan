@@ -1,8 +1,22 @@
-import { randomBytes } from 'node:crypto'
+import { createHmac, randomBytes } from 'node:crypto'
 import { chmodSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { ownsPid, readAccount, readState } from './runs.mjs'
 
 export const SESSION_COOKIE = '__Host-legan_session'
+export const FAMILY_COOKIE = '__Secure-legan_family'
+
+export const familyTag = token => createHmac('sha256', token).update('legan family tag').digest('base64url')
+
+export function cookiesOf(session) {
+  const [token, ...rest] = session.split(';').map(part => part.trim())
+  const named = rest.find(part => part.startsWith(`${FAMILY_COOKIE}=`))
+  return { token, family: named ? named.slice(FAMILY_COOKIE.length + 1) : familyTag(token) }
+}
+
+export function cookieHeader(session) {
+  const { token, family } = cookiesOf(session)
+  return `${SESSION_COOKIE}=${token}; ${FAMILY_COOKIE}=${family}`
+}
 
 export function readSessionFile(file) {
   if (!file) throw new Error('name the session file with --cookie-file <file>')
@@ -24,7 +38,7 @@ export function client(site, token = '') {
   let session = token
   const json = async (method, path, body) => {
     const headers = { origin: site }
-    if (session) headers.cookie = `${SESSION_COOKIE}=${session}`
+    if (session) headers.cookie = cookieHeader(session)
     if (body !== undefined) headers['content-type'] = 'application/json'
     const res = await fetch(`${site}/api${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'manual', signal: AbortSignal.timeout(30_000) })
     for (const c of res.headers.getSetCookie?.() ?? []) {

@@ -15,6 +15,7 @@ const NAVIGATES = { 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document', 
 const MARK = '__Host-legan_signed_out'
 const SESSION = '__Host-legan_session'
 const ROUND = '__Host-legan_handover'
+const FAMILY = '__Secure-legan_family'
 const APPS = [['task', TASK, '/acme/inbox?a=b#c'], ['factory', FACTORY, '/acme/factory/p1?a=b#c']] as const
 const NEXT = APPS[0][2]
 const ALL = [HUB, TASK, FACTORY]
@@ -35,10 +36,11 @@ async function setup(t: test.TestContext) {
 
   function browser() {
     const jars = new Map<string, Map<string, string>>()
+    const shared = new Map<string, string>()
     const jar = (origin: string) => jars.get(origin) ?? jars.set(origin, new Map()).get(origin)!
     const ask = (address: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}) => {
       const url = new URL(address)
-      const cookie = [...jar(url.origin)].map(([name, value]) => `${name}=${value}`).join('; ')
+      const cookie = [...jar(url.origin), ...shared].map(([name, value]) => `${name}=${value}`).join('; ')
       return app.request(url.pathname + url.search, {
         ...init,
         headers: { 'x-legan-edge': EDGE, 'x-legan-origin': url.origin, ...(state.said === undefined ? {} : { 'x-legan-sign-in': state.said }), ...(cookie ? { cookie } : {}), ...init.headers },
@@ -48,6 +50,11 @@ async function setup(t: test.TestContext) {
       for (const line of res.headers.getSetCookie()) {
         const [, name, value] = line.match(/^([^=]+)=([^;]*)/) ?? []
         assert.ok(name && value !== undefined)
+        if (/Domain=legan\.test;/i.test(line)) {
+          shared.set(name, value)
+          continue
+        }
+        assert.ok(!/Domain=/i.test(line))
         if (/Max-Age=0/.test(line)) jar(origin).delete(name)
         else jar(origin).set(name, value)
       }
@@ -64,6 +71,7 @@ async function setup(t: test.TestContext) {
     }
     return {
       jar,
+      shared,
       ask,
       take,
       send,
@@ -125,6 +133,7 @@ test('signed in at legan.app, a person is signed in at every app without typing'
     const last = await person.visit(finish.href)
     assert.equal(last.to.href, origin + next)
     const session = last.res.headers.getSetCookie().find(line => line.startsWith(SESSION))
+    assert.ok(!last.res.headers.getSetCookie().some(line => line.startsWith(FAMILY)))
     for (const part of ['HttpOnly', 'Secure', 'SameSite=Lax', 'Path=/', 'Max-Age=34560000']) assert.ok(session?.includes(part), part)
   }
   for (const origin of ALL) assert.equal(await person.who(origin), 'ada@example.com')
@@ -945,5 +954,480 @@ test('a hand-over and an extension at the same moment leave one end', async t =>
     const finish = (await person.visit(issue.href)).to
     await Promise.all([person.ask(finish.href, { headers: NAVIGATES }), person.ask(HUB + '/api/auth/session'), person.ask(HUB + '/api/auth/session')])
     await familyOf(stage, 2)
+  }
+})
+
+const other = async (stage: Awaited<ReturnType<typeof setup>>, email: string) => {
+  const person = stage.browser()
+  await person.signIn(HUB, email)
+  for (const [, origin, next] of APPS) await person.follow(begin(origin, next))
+  return person
+}
+
+test('the family cookie goes to every name under legan.app, opens nothing by itself, and the database holds only its hash', async t => {
+  const stage = await setup(t)
+  const { platform, browser, state } = stage
+  const person = browser()
+  const signedIn = await person.signIn(HUB, 'ada@example.com')
+  const line = signedIn.headers.getSetCookie().find(cookie => cookie.startsWith(FAMILY)) ?? ''
+  assert.match(line, /^__Secure-legan_family=[A-Za-z0-9_-]{43};/)
+  for (const part of ['Domain=legan.test', 'HttpOnly', 'Secure', 'SameSite=Lax', 'Path=/', 'Max-Age=34560000']) assert.ok(line.includes(part), part)
+  const tag = person.shared.get(FAMILY) ?? ''
+  const issued = await person.send((await person.visit(begin(TASK))).to.href, { headers: NAVIGATES })
+  assert.deepEqual(issued.headers.getSetCookie(), [], 'a hand-over never writes it')
+  await person.follow(begin(TASK))
+  const stored = JSON.stringify((await platform.db.query(`select encode(token_hash, 'hex') as a, encode(family_mark, 'hex') as b, link_id, account_id from identity_sessions`)).rows)
+  const token = person.jar(HUB).get(SESSION) ?? ''
+  for (const secret of [tag, token]) {
+    assert.ok(!stored.includes(secret) && !stored.includes(Buffer.from(secret, 'base64url').toString('hex')))
+    assert.ok(!JSON.stringify(platform.logs).includes(secret))
+  }
+  assert.notEqual(tag, token)
+  const thief = browser()
+  thief.shared.set(FAMILY, tag)
+  for (const origin of ALL) {
+    assert.equal(await thief.who(origin), null)
+    thief.jar(origin).set(SESSION, tag)
+    assert.equal(await thief.who(origin), null)
+    thief.jar(origin).clear()
+  }
+  assert.equal((await thief.follow(begin(TASK))).end, hubLogin())
+  state.said = 'anywhere'
+  const plain = await browser().signIn(TASK, 'ben@example.com')
+  assert.ok(!plain.headers.getSetCookie().some(cookie => cookie.startsWith(FAMILY)), 'only in the split')
+})
+
+test('signing in as someone else gives them their own account at every address, however they get there', async t => {
+  const stage = await setup(t)
+  for (const cleared of ['the site data of legan.app', 'its own cookie only', 'nothing']) {
+    const shared = await other(stage, `ada-${cleared.length}@example.com`)
+    if (cleared !== 'nothing') shared.jar(HUB).clear()
+    if (cleared === 'the site data of legan.app') shared.shared.clear()
+    const email = `ben-${cleared.length}@example.com`
+    await shared.signIn(HUB, email)
+    for (const [, origin, next] of APPS) {
+      assert.equal(await shared.who(origin), null, `${cleared}, typed ${origin}`)
+      assert.equal((await shared.follow(begin(origin, next))).end, origin + next)
+      assert.equal(await shared.who(origin), email)
+    }
+    assert.equal((await shared.signOut(HUB)).status, 204)
+    for (const origin of ALL) assert.equal(await shared.who(origin), null, `${cleared}, after the logout`)
+  }
+})
+
+test('a family cookie that is wrong signs out at every address and ends at the sign-in page, and never signs anyone in', async t => {
+  const stage = await setup(t)
+  const ben = await other(stage, 'ben@example.com')
+  const gone = await other(stage, 'cy@example.com')
+  const old = gone.shared.get(FAMILY) ?? ''
+  await gone.signOut(HUB)
+  const wrong = { 'of someone else': ben.shared.get(FAMILY), 'an old one': old, garbage: 'x', 'garbage that looks right': 'x'.repeat(43), 'of nobody': 'none', empty: '', missing: undefined }
+  for (const [what, value] of Object.entries(wrong)) {
+    const ada = await other(stage, 'ada@example.com')
+    if (value === undefined) ada.shared.delete(FAMILY)
+    else ada.shared.set(FAMILY, value)
+    const held = ALL.map(origin => ada.jar(origin).get(SESSION))
+    for (const origin of ALL) {
+      assert.equal(await ada.who(origin), null, `${what}, ${origin}`)
+      assert.equal((await ada.post(origin, '/api/auth/workspace', { name: 'Another' })).status, 401)
+    }
+    for (const [app, origin, next] of APPS) {
+      const { seen, end } = await ada.follow(begin(origin, next))
+      assert.deepEqual([seen, end], [['begin', 'issue'], hubLogin(app, next)], what)
+    }
+    assert.deepEqual(ALL.map(origin => ada.jar(origin).get(SESSION)), held, 'no session changes hands')
+    assert.equal(ada.shared.get(FAMILY), value)
+    await ada.signIn(HUB, 'ada@example.com')
+    for (const [, origin, next] of APPS) assert.equal((await ada.follow(begin(origin, next))).end, origin + next)
+    assert.deepEqual(await peopleAt(ada), ALL.map(() => 'ada@example.com'), `${what}, signed in again`)
+    if (what === 'of someone else') {
+      assert.deepEqual(await peopleAt(ben), [null, null, null], 'the sign-in ended the family its marker named')
+      await ben.signIn(HUB, 'ben@example.com')
+      for (const [, origin, next] of APPS) await ben.follow(begin(origin, next))
+    }
+    assert.deepEqual(await peopleAt(ben), ALL.map(() => 'ben@example.com'), what)
+  }
+})
+
+test('two sign-ins at legan.app at the same moment leave the browser with one person everywhere', async t => {
+  const stage = await setup(t)
+  const { browser, later, mailTo } = stage
+  for (const last of ['ada', 'ben']) {
+    const person = browser()
+    later(3601)
+    const proofs = []
+    for (const name of ['ada', 'ben']) {
+      const email = `${name}@example.com`
+      await person.post(HUB, '/api/auth/start', { email })
+      proofs.push({ name, body: { email, code: mailTo(email)?.text.match(/^(\d{6})$/m)?.[1] } })
+    }
+    const answers = await Promise.all(proofs.map(async ({ name, body }) => ({ name, res: await person.ask(HUB + '/api/auth/verify', { method: 'POST', headers: { origin: HUB, 'content-type': 'application/json' }, body: JSON.stringify(body) }) })))
+    for (const { name, res } of answers.toSorted((a, b) => Number(a.name === last) - Number(b.name === last))) {
+      assert.equal(res.status, 200, name)
+      person.take(HUB, res)
+    }
+    await person.post(HUB, '/api/auth/workspace', { name: `Studio of ${last}` })
+    assert.equal(await person.who(HUB), `${last}@example.com`)
+    for (const [, origin, next] of APPS) {
+      assert.equal((await person.follow(begin(origin, next))).end, origin + next)
+      assert.equal(await person.who(origin), `${last}@example.com`)
+    }
+  }
+})
+
+test('the answer to a logout that arrives after a new sign-in signs out, and never brings the first person back', async t => {
+  const stage = await setup(t)
+  for (const from of ALL) {
+    const shared = await other(stage, 'ada@example.com')
+    const answer = await shared.ask(from + '/api/auth/sign-out', { method: 'POST', headers: { origin: from, 'content-type': 'application/json' }, body: '{}' })
+    assert.equal(answer.status, 204)
+    await shared.signIn(HUB, 'ben@example.com')
+    shared.take(from, answer)
+    for (const origin of ALL) assert.notEqual(await shared.who(origin), 'ada@example.com', `${from}, ${origin}`)
+    for (const [, origin, next] of APPS) {
+      const { end } = await shared.follow(begin(origin, next))
+      assert.ok([origin + next, HUB].some(place => end.startsWith(place)), end)
+      assert.notEqual(await shared.who(origin), 'ada@example.com')
+    }
+  }
+})
+
+for (const delay of [0.5, 10, 59]) {
+  test(`a hand-over that comes back ${delay} s late, after legan.app forgot the first person, leaves the second one in their own account`, async t => {
+    const { later, waiting } = await setup(t)
+    const { person, finish } = await waiting()
+    person.jar(HUB).clear()
+    person.shared.clear()
+    later(delay)
+    await person.signIn(HUB, 'ben@example.com', { wait: 0 })
+    await person.visit(finish.href)
+    assert.equal(await person.who(TASK), null)
+    assert.equal((await person.follow(begin(TASK))).end, TASK + NEXT)
+    assert.equal(await person.who(TASK), 'ben@example.com')
+  })
+}
+
+test('outside the split sessions count without the family cookie, and going back to on needs none', async t => {
+  const stage = await setup(t)
+  const { state } = stage
+  const old = await oldSession(stage, TASK)
+  state.said = split(stage.platform.clock.now().getTime())
+  const person = await other(stage, 'ben@example.com')
+  state.said = 'anywhere'
+  for (const value of [undefined, 'none', 'x'.repeat(43)]) {
+    for (const who of [person, old]) {
+      if (value === undefined) who.shared.delete(FAMILY)
+      else who.shared.set(FAMILY, value)
+    }
+    assert.equal(await old.who(TASK), 'ada@example.com')
+    for (const origin of ALL) assert.equal(await person.who(origin), 'ben@example.com')
+  }
+  assert.ok(!(await person.signOut(TASK)).headers.getSetCookie().some(line => line.startsWith(FAMILY)))
+})
+
+test('a logout that is refused leaves the family cookie, and a confirmed one says nobody', async t => {
+  const stage = await setup(t)
+  const ada = await other(stage, 'ada@example.com')
+  const tag = ada.shared.get(FAMILY)
+  assert.equal((await ada.signOut(TASK, 'acct_01JF8Q0000000000000000000Z')).status, 409)
+  assert.equal(ada.shared.get(FAMILY), tag)
+  assert.equal((await ada.signOut(TASK)).status, 204)
+  assert.equal(ada.shared.get(FAMILY), 'none')
+})
+
+test('a session from before the cookie existed counts nowhere in the split, and one sign-in puts it right', async t => {
+  const stage = await setup(t)
+  const { platform } = stage
+  const ada = await other(stage, 'ada@example.com')
+  await platform.db.query(`update identity_sessions set family_mark = null`)
+  for (const tag of [undefined, ada.shared.get(FAMILY)]) {
+    if (tag === undefined) ada.shared.clear()
+    else ada.shared.set(FAMILY, tag)
+    assert.deepEqual(await peopleAt(ada), [null, null, null])
+    assert.equal((await ada.follow(begin(TASK))).end, hubLogin())
+  }
+  await ada.signIn(HUB, 'ada@example.com')
+  assert.equal((await ada.follow(begin(TASK))).end, TASK + NEXT)
+  assert.equal(await ada.who(TASK), 'ada@example.com')
+})
+
+test('the family tag is its own value: never what the database looks a session up by, and unrelated between two sessions', async t => {
+  const { platform, browser } = await setup(t)
+  const seen = new Set<string>()
+  for (let round = 0; round < 4; round++) {
+    const person = browser()
+    await person.signIn(HUB, 'ada@example.com')
+    const token = person.jar(HUB).get(SESSION) ?? ''
+    const tag = person.shared.get(FAMILY) ?? ''
+    const digests = [token, `legan family tag${token}`].map(text => createHash('sha256').update(text).digest())
+    for (const known of [token, ...digests.flatMap(digest => [digest.toString('base64url'), digest.toString('hex')])]) assert.notEqual(tag, known)
+    const row = (await platform.db.query<{ token_hash: Buffer; family_mark: Buffer }>(`select token_hash, family_mark from identity_sessions where token_hash = $1`, [createHash('sha256').update(token).digest()])).rows[0]
+    assert.ok(row)
+    assert.ok(!row.token_hash.equals(row.family_mark))
+    assert.ok(!Buffer.from(tag, 'base64url').equals(row.token_hash) && !Buffer.from(tag, 'base64url').equals(row.family_mark))
+    assert.ok(row.family_mark.equals(createHash('sha256').update(tag).digest()))
+    for (const value of [token, tag, row.token_hash.toString('hex'), row.family_mark.toString('hex')]) {
+      assert.ok(!seen.has(value))
+      seen.add(value)
+    }
+  }
+})
+
+test('in the split only a sign-in and a logout write the marker, and only they and the end of a hand-over write a session cookie', async t => {
+  const stage = await setup(t)
+  const { platform } = stage
+  const person = stage.browser()
+  const writes: string[] = []
+  const sessionWrites: string[] = []
+  const note = (what: string, res: Response) => {
+    const names = res.headers.getSetCookie().map(line => line.split('=')[0])
+    if (names.includes(SESSION)) sessionWrites.push(what)
+    if (names.includes(FAMILY)) {
+      writes.push(what)
+      assert.ok(names.includes(SESSION), what)
+    }
+  }
+  note('sign-in', await person.signIn(HUB, 'ada@example.com'))
+  for (const [, origin, next] of APPS) {
+    let at = begin(origin, next)
+    while (new URL(at).pathname.startsWith(ROUTE)) {
+      const { res, to } = await person.visit(at)
+      note(new URL(at).pathname.split('/').at(-1) ?? '', res)
+      at = to.href
+    }
+  }
+  platform.clock.advance(2 * 3600 * SECOND)
+  for (const origin of ALL) {
+    const res = await person.send(origin + '/api/auth/session')
+    note(`${origin} session`, res)
+    platform.clock.advance(2 * 3600 * SECOND)
+  }
+  platform.clock.advance(2 * 3600 * SECOND)
+  note('a new name', await person.send(HUB + '/api/auth/workspace', { method: 'PATCH', headers: { origin: HUB, 'content-type': 'application/json' }, body: '{"name":"Another studio"}' }))
+  note('a refused logout', await person.signOut(TASK, 'acct_01JF8Q0000000000000000000Z'))
+  note('logout', await person.signOut(TASK))
+  assert.deepEqual(writes, ['sign-in', 'logout'])
+  assert.deepEqual(sessionWrites, ['sign-in', 'finish', 'finish', 'logout'])
+})
+
+test('the tag of a browser and the hash on its family stay the same through a month of use, until a real sign-in or a logout', async t => {
+  const stage = await setup(t)
+  const { platform, later } = stage
+  const person = stage.browser()
+  await person.signIn(HUB, 'ada@example.com', { workspace: false })
+  const token = person.jar(HUB).get(SESSION)
+  const tag = person.shared.get(FAMILY)
+  const mark = createHash('sha256').update(tag ?? '').digest('hex')
+  const same = async (step: string) => {
+    assert.equal(person.shared.get(FAMILY), tag, step)
+    assert.equal(person.jar(HUB).get(SESSION), token, step)
+    const marks = await platform.db.query<{ mark: string }>(`select distinct encode(family_mark, 'hex') as mark from identity_sessions`)
+    assert.deepEqual(marks.rows.map(row => row.mark), [mark], step)
+  }
+  await same('the sign-in')
+  assert.equal((await person.post(HUB, '/api/auth/workspace', { name: 'Studio' })).status, 201)
+  await same('the first workspace')
+  assert.equal((await person.send(HUB + '/api/auth/workspace', { method: 'PATCH', headers: { origin: HUB, 'content-type': 'application/json' }, body: '{"name":"Another studio"}' })).status, 200)
+  await same('a new name for it')
+  let moved = 0
+  for (const [, origin] of APPS) person.jar(origin).set(MARK, String(START.getTime()))
+  for (let day = 1; day <= 31; day++) {
+    platform.clock.advance(DAY)
+    const [, origin, next] = APPS[day % 2]!
+    if (day % 3 === 0) {
+      const end = Math.max(...(await stage.sessions()).map(row => row.expires_at.getTime()))
+      assert.equal((await person.send(HUB + '/api/auth/session')).status, 200)
+      moved += Number(Math.max(...(await stage.sessions()).map(row => row.expires_at.getTime())) > end)
+      await same(`day ${day}, a visit to legan.app`)
+    }
+    if (day % 5 === 0) person.jar(origin).delete(SESSION)
+    person.jar(origin).delete(ROUND)
+    const { end } = await person.follow(begin(origin, next))
+    assert.equal(end, origin + next)
+    await same(`day ${day}, ${origin}`)
+    assert.equal(await person.who(origin), 'ada@example.com')
+    later(1800)
+    assert.equal(await person.who(origin), 'ada@example.com')
+    await same(`day ${day}, used`)
+  }
+  assert.ok(moved > 3, 'the visits did extend the family')
+  await person.signIn(HUB, 'ada@example.com')
+  assert.notEqual(person.shared.get(FAMILY), tag, 'a real sign-in starts a new family')
+  await person.signOut(HUB)
+  assert.equal(person.shared.get(FAMILY), 'none')
+})
+
+type Person = ReturnType<Awaited<ReturnType<typeof setup>>['browser']>
+const verifyLater = (person: Person, email: string, code: string | undefined) =>
+  person.ask(HUB + '/api/auth/verify', { method: 'POST', headers: { origin: HUB, 'content-type': 'application/json' }, body: JSON.stringify({ email, code }) })
+const peopleAt = async (person: Person) => {
+  const seen: Array<string | null> = []
+  for (const origin of ALL) {
+    const res = await person.ask(origin + '/api/auth/session')
+    seen.push(res.status === 200 ? ((await res.json()) as { account: { email: string } }).account.email : null)
+  }
+  return seen
+}
+
+async function proofsFor(stage: Awaited<ReturnType<typeof setup>>, person: Person, names: readonly string[]) {
+  stage.later(3601)
+  const codes = new Map<string, string | undefined>()
+  for (const name of names) {
+    const email = `${name}@example.com`
+    await person.post(HUB, '/api/auth/start', { email })
+    codes.set(email, stage.mailTo(email)?.text.match(/^(\d{6})$/m)?.[1])
+  }
+  return codes
+}
+
+async function withWorkspaces(stage: Awaited<ReturnType<typeof setup>>, names: readonly string[]) {
+  for (const name of names) await stage.browser().signIn(HUB, `${name}@example.com`)
+}
+
+test('two sign-ins that race and a hand-over of the first whose answer comes last leave one person at every address', async t => {
+  const stage = await setup(t)
+  await withWorkspaces(stage, ['ada', 'ben'])
+  for (const late of ['the answer of legan.app', 'the answer of the app']) {
+    const person = stage.browser()
+    const codes = await proofsFor(stage, person, ['ada', 'ben'])
+    const [first, second] = await Promise.all([...codes].map(([email, code]) => verifyLater(person, email, code)))
+    assert.ok(first && second)
+    person.take(HUB, first)
+    const issue = (await person.visit(begin(TASK))).to
+    const issued = await person.ask(issue.href, { headers: NAVIGATES })
+    const finish = issued.headers.get('location') ?? ''
+    if (late === 'the answer of the app') {
+      person.take(HUB, issued)
+      const finished = await person.ask(finish, { headers: NAVIGATES })
+      person.take(HUB, second)
+      person.take(TASK, finished)
+    } else {
+      person.take(HUB, second)
+      person.take(HUB, issued)
+      await person.visit(finish)
+    }
+    assert.deepEqual([...new Set((await peopleAt(person)).filter(Boolean))], ['ben@example.com'], late)
+    for (const [, origin, next] of APPS) assert.equal((await person.follow(begin(origin, next))).end, origin + next)
+    assert.deepEqual(await peopleAt(person), ALL.map(() => 'ben@example.com'), late)
+  }
+})
+
+test('answers of three people in any order never leave two of them in one browser', async t => {
+  const stage = await setup(t)
+  const names = ['ada', 'ben', 'cy'] as const
+  await withWorkspaces(stage, names)
+  let seed = 20261223
+  const random = (below: number) => {
+    seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff
+    return Math.floor((seed / 0x80000000) * below)
+  }
+  const met = { nobody: 0, someone: 0, inAnApp: 0 }
+  for (let round = 0; round < 120; round++) {
+    const person = stage.browser()
+    const codes = await proofsFor(stage, person, names)
+    const waiting: Array<{ origin: string; res: Response }> = []
+    const proofs = [...codes]
+    const signedIn = new Set<string>()
+    const walk: string[] = []
+    for (let step = 0; step < 22; step++) {
+      const what = random(10)
+      if (what < 2 && proofs.length) {
+        const [email, code] = proofs.splice(random(proofs.length), 1)[0]!
+        waiting.push({ origin: HUB, res: await verifyLater(person, email, code) })
+        signedIn.add(email)
+        walk.push(`sign-in ${email}`)
+      } else if (what < 5) {
+        const [, origin, next] = APPS[random(APPS.length)]!
+        const begun = await person.visit(begin(origin, next))
+        if (begun.to.pathname === `${ROUTE}/issue`) {
+          const issued = await person.ask(begun.to.href, { headers: NAVIGATES })
+          waiting.push({ origin: HUB, res: issued })
+          const finish = new URL(issued.headers.get('location') ?? '')
+          if (finish.pathname === `${ROUTE}/finish`) waiting.push({ origin, res: await person.ask(finish.href, { headers: NAVIGATES }) })
+        }
+        walk.push(`hand-over ${origin}`)
+      } else if (what < 6) {
+        const origin = ALL[random(ALL.length)]!
+        waiting.push({ origin, res: await person.ask(origin + '/api/auth/sign-out', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{}' }) })
+        walk.push(`logout ${origin}`)
+      } else if (what < 7) {
+        const origin = ALL[random(ALL.length)]!
+        await stage.platform.db.query(`update identity_sessions set extended_at = extended_at - interval '2 hours'`)
+        waiting.push({ origin, res: await person.ask(origin + '/api/auth/session') })
+        walk.push(`extension ${origin}`)
+      } else if (waiting.length) {
+        const { origin, res } = waiting.splice(random(waiting.length), 1)[0]!
+        person.take(origin, res)
+        walk.push(`answer at ${origin}`)
+      }
+      const [atHub, ...inApps] = await peopleAt(person)
+      const people = [...new Set([atHub, ...inApps].filter(email => typeof email === 'string'))]
+      met[people.length ? 'someone' : 'nobody']++
+      if (inApps.some(email => email !== null)) met.inAnApp++
+      assert.ok(people.length <= 1, `round ${round}: ${people.join(' and ')} after ${walk.join(', ')}`)
+      for (const email of people) assert.ok(signedIn.has(email), email)
+    }
+  }
+  assert.ok(met.nobody > 100 && met.someone > 500 && met.inAnApp > 50, JSON.stringify(met))
+})
+
+test('two different markers in one request count nobody at any address, and a sign-in ends every family they name', async t => {
+  const stage = await setup(t)
+  const { browser, platform } = stage
+  const ada = await other(stage, 'ada@example.com')
+  const ben = await other(stage, 'ben@example.com')
+  const tags = [ada.shared.get(FAMILY) ?? '', ben.shared.get(FAMILY) ?? '']
+  const carrying = (origin: string, ...values: string[]) => ({ headers: { cookie: [`${SESSION}=${ada.jar(origin).get(SESSION)}`, ...values.map(value => `${FAMILY}=${value}`)].join('; ') } })
+  const unclear = () => platform.logs.filter(line => line['event'] === 'identity.family_unclear').length
+  for (const origin of ALL) {
+    const status = async (...values: string[]) => (await ada.ask(origin + '/api/auth/session', carrying(origin, ...values))).status
+    assert.equal(await status(tags[0]!), 200, origin)
+    assert.equal(await status(tags[0]!, tags[0]!), 200, 'the same one twice names one family')
+    const before = unclear()
+    for (const more of [tags[1]!, 'none', 'x'.repeat(43), 'garbage', '']) {
+      assert.equal(await status(tags[0]!, more), 401, `${origin}, ${more}`)
+      assert.equal(await status(more, tags[0]!), 401, `${origin}, ${more}`)
+    }
+    assert.equal(unclear(), before + 10, 'one line in the log for each')
+  }
+  const cy = browser()
+  const codes = await proofsFor(stage, cy, ['cy'])
+  const [email, code] = [...codes][0]!
+  const res = await cy.ask(HUB + '/api/auth/verify', { method: 'POST', headers: { origin: HUB, 'content-type': 'application/json', cookie: tags.map(tag => `${FAMILY}=${tag}`).join('; ') }, body: JSON.stringify({ email, code }) })
+  assert.equal(res.status, 200)
+  assert.equal((await stage.sessions()).length, 1)
+  for (const tag of tags) assert.ok(!JSON.stringify(platform.logs).includes(tag))
+})
+
+test('a late answer to a request that extended the first person leaves the one who signed in since signed in everywhere', async t => {
+  const stage = await setup(t)
+  const { platform } = stage
+  await withWorkspaces(stage, ['ben'])
+  for (const [method, path, body] of [['GET', '/api/auth/session', undefined], ['PATCH', '/api/auth/workspace', '{"name":"Another studio"}']] as const) {
+    for (const at of ALL) {
+      const person = await other(stage, 'ada@example.com')
+      platform.clock.advance(2 * 3600 * SECOND)
+      const before = (await stage.sessions()).map(row => row.expires_at.getTime())
+      const late = await person.ask(at + path, { method, headers: { origin: at, 'content-type': 'application/json' }, ...(body ? { body } : {}) })
+      assert.equal(late.status, 200)
+      assert.ok(Math.max(...(await stage.sessions()).map(row => row.expires_at.getTime())) > Math.max(...before), 'the family did move')
+      await person.signIn(HUB, 'ben@example.com')
+      for (const [, origin, next] of APPS) await person.follow(begin(origin, next))
+      person.take(at, late)
+      assert.deepEqual(await peopleAt(person), ALL.map(() => 'ben@example.com'), `${method} ${at}${path}`)
+    }
+  }
+})
+
+test('outside the split an extension still sends the session cookie again, for 400 days', async t => {
+  const stage = await setup(t)
+  for (const origin of ALL) {
+    const person = await oldSession(stage, origin, `${new URL(origin).hostname}@example.com`)
+    const token = person.jar(origin).get(SESSION)
+    stage.platform.clock.advance(2 * 3600 * SECOND)
+    const lines = (await person.send(origin + '/api/auth/session')).headers.getSetCookie()
+    assert.equal(lines.length, 1)
+    assert.ok(lines[0]?.startsWith(`${SESSION}=${token}; Max-Age=34560000;`), lines[0])
+    assert.deepEqual((await person.send(origin + '/api/auth/session')).headers.getSetCookie(), [])
   }
 })

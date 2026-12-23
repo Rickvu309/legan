@@ -387,6 +387,7 @@ export function createDriver({ page, site: home, task = null, factory = null, di
         const at = address(step.at)
         if (!sessions.has(at)) throw new Error(`the drive never saw the browser signed in at ${at}, so this proves nothing`)
         await waitFor(async () => !(await page.session(at)), `the browser to hold no session for ${at}`)
+        if (!(await page.signedOutAt(at))) throw new Error(`the browser holds no time of the logout for ${at}`)
         const { status } = await client(at, sessions.get(at)).json('GET', '/auth/session')
         if (status !== 401) throw new Error(`the server still answers ${status} to the session the browser held at ${at}`)
         return

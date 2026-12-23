@@ -1,8 +1,15 @@
 import type { Context } from 'hono'
 import type { Env, Platform } from '../../platform/index.ts'
+import { readFamilyMark } from './familyTag.ts'
+import { liveSessions, readSessionToken } from './session.ts'
+import { sha256 } from './secrets.ts'
 
-export type SignInRule = 'anywhere' | 'nobody' | { since: Date }
-export type SignInMade = { signedInAt: Date; signedInOrigin: string | null }
+export type SignInRule = 'anywhere' | 'nobody' | { since: Date; family: string | null }
+export type SignInMade = { signedInAt: Date; signedInOrigin: string | null; mark: string | null }
+
+export type MadeRow = { signed_in_at: Date; signed_in_origin: string | null; family_mark: Buffer | null }
+export const MADE = `coalesce(s.signed_in_at, s.created_at) as signed_in_at, s.signed_in_origin, s.family_mark`
+export const madeOf = (row: MadeRow): SignInMade => ({ signedInAt: row.signed_in_at, signedInOrigin: row.signed_in_origin, mark: row.family_mark?.toString('hex') ?? null })
 
 export type Connection = { ended: AbortSignal; close: () => void }
 
@@ -10,8 +17,8 @@ const HEADER = 'x-legan-sign-in'
 const CLOCKS_APART_MS = 5_000
 const BEAT_MS = 15_000
 
-export function createSignInRule({ config, db, clock, every }: Platform) {
-  const open = new Set<{ since: number; openedAt: number; end: AbortController }>()
+export function createSignInRule({ config, db, clock, log, every }: Platform) {
+  const open = new Set<{ since: number; openedAt: number; session: string | null; end: AbortController }>()
   const recorded = new Set<number>()
 
   async function latest(): Promise<number | null> {
@@ -35,7 +42,9 @@ export function createSignInRule({ config, db, clock, every }: Platform) {
       recorded.add(since)
     }
     endOpenedBefore(since)
-    return { since: new Date(since) }
+    const { mark, unclear } = readFamilyMark(c)
+    if (unclear) log.warn('identity.family_unclear')
+    return { since: new Date(since), family: mark }
   }
 
   const rules = new WeakMap<Request, Promise<SignInRule>>()
@@ -47,12 +56,20 @@ export function createSignInRule({ config, db, clock, every }: Platform) {
     return rule
   }
 
-  const counts = (rule: SignInRule, made: SignInMade): boolean =>
-    rule === 'anywhere' || (rule !== 'nobody' && made.signedInOrigin === config.siteOrigin && made.signedInAt > rule.since)
+  const counts = (rule: SignInRule, made: SignInMade): boolean => {
+    if (typeof rule === 'string') return rule === 'anywhere'
+    return made.signedInOrigin === config.siteOrigin && made.signedInAt > rule.since && made.mark !== null && made.mark === rule.family
+  }
+
+  function endConnections(tokenHashes: Iterable<string>) {
+    const ended = new Set(tokenHashes)
+    for (const entry of open) if (entry.session && ended.has(entry.session)) entry.end.abort()
+  }
 
   async function connection(c: Context<Env>): Promise<Connection> {
     const rule = await of(c)
-    const entry = { since: typeof rule === 'object' ? rule.since.getTime() : 0, openedAt: clock.now().getTime(), end: new AbortController() }
+    const token = readSessionToken(c)
+    const entry = { since: typeof rule === 'object' ? rule.since.getTime() : 0, openedAt: clock.now().getTime(), session: token && sha256(token).toString('hex'), end: new AbortController() }
     const forget = () => void open.delete(entry)
     open.add(entry)
     entry.end.signal.addEventListener('abort', forget, { once: true })
@@ -66,10 +83,14 @@ export function createSignInRule({ config, db, clock, every }: Platform) {
     const since = await latest()
     if (since === null) return
     for (const entry of open) if (entry.since < since && entry.openedAt <= since) entry.end.abort()
+    const held = [...open].filter(entry => entry.since > 0 && entry.session).map(entry => entry.session ?? '')
+    if (!held.length) return
+    const live = await liveSessions(db, held, clock.now())
+    endConnections(held.filter(session => !live.has(session)))
   }
   every(BEAT_MS, beat)
 
-  return { of, counts, connection }
+  return { of, counts, connection, endConnections }
 }
 
 export type SignInRules = ReturnType<typeof createSignInRule>

@@ -7,7 +7,7 @@ import { backendDeployments, isAncestor, pastOf, served, servedCommits } from '.
 import { addressesAt, backendKnows, hostOf, isSplit, isUsed, moveLine, pageProblem, readTask, siteCanSplit } from './release/address.mjs'
 import { DEFAULT_SITE, MINUTE, RAILWAY, RAILWAY_TARGET, ask, logFolder, readLive, runProgram, signedIn, siteConfig } from './release/platform.mjs'
 import { backupProblem, schemaSince } from './release/schema.mjs'
-import { serverKnowsRule, siteSaysRule, splitSeen } from './release/sign-in.mjs'
+import { serverKnowsFamily, serverKnowsRule, siteKnowsFamily, siteSaysRule, splitSeen } from './release/sign-in.mjs'
 import { ciState, gitIn, repositoryRoot, resolveCommit } from './release/state.mjs'
 import { backendSaves, releaseSteps, smokeCommand, smokeLive } from './release/steps.mjs'
 
@@ -162,10 +162,14 @@ export async function run(argv, io, { now = Date.now } = {}) {
   }
   if (task && plans.site?.target && !siteSaysRule(root, plans.site.target) && siteSaysRule(root, plans.site.live) && !values['sign-everyone-out']) {
     const seen = await splitSeen({ root, env, wrangler: config.wrangler })
-    if (seen !== false) refusals.push(`${seen ? 'a split has been on' : 'whether a split has been on is unknown'}, and the Worker at ${short(plans.site.target)} does not tell the server where signing in happens, so the server would count nobody as signed in until a newer Worker is live. Pass --sign-everyone-out if you accept that`)
+    if (seen !== false) refusals.push(`${seen ? 'a split has been on, or was begun and did not start' : 'whether a split has been on is unknown'}, and the Worker at ${short(plans.site.target)} does not tell the server where signing in happens, so the server would count nobody as signed in until a newer Worker is live. Pass --sign-everyone-out if you accept that`)
   }
   if (task && split && plans.backend?.target && !serverKnowsRule(root, plans.backend.target) && serverKnowsRule(root, plans.backend.live)) {
     refusals.push(`the backend at ${short(plans.backend.target)} does not know that only a sign-in at ${hostOf(siteUrl)} counts in the split, so old sign-ins would count again. Run node ci/ops.mjs move on first, then this again`)
+  }
+  for (const [name, knows] of [['backend', serverKnowsFamily], ['site', siteKnowsFamily]]) {
+    const part = plans[name]
+    if (task && split && part?.target && !knows(root, part.target) && knows(root, part.live)) refusals.push(`the ${name} at ${short(part.target)} does not know whose browser it is in the split, which must hold at every address. Run node ci/ops.mjs move on first, then this again`)
   }
   if (task && plans.backend?.target && !backendKnows(root, plans.backend.target, 'TASK_ORIGIN')) {
     const lost = `the backend at ${short(plans.backend.target)} does not know TASK_ORIGIN, so nobody could save at ${hostOf(task)}`

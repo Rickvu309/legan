@@ -339,6 +339,8 @@ async function waitFor(check: () => boolean, ms = 5000) {
 }
 
 
+const cookies = (res: Response) => res.headers.getSetCookie().map(line => line.split(';')[0] ?? '')
+
 test('a live connection from before the switch ends, at the next request or the next beat, and one from after it stays', async t => {
   const edgeSecret = 'edge-secret-0123456789-abcdefghijkl'
   const jobs: Array<() => unknown> = []
@@ -357,7 +359,7 @@ test('a live connection from before the switch ends, at the next request or the 
     await ask('/api/auth/start', said, '', { email: 'ada@example.com' })
     const code = shared.mail.sent.at(-1)?.text.match(/^(\d{6})$/m)?.[1]
     const res = await ask('/api/auth/verify', said, '', { email: 'ada@example.com', code })
-    return (res.headers.get('set-cookie') ?? '').split(';')[0] ?? ''
+    return cookies(res).join('; ')
   }
   const listen = async (said: string, cookie: string) => {
     const res = await ask('/api/sync/stream?after=0', said, cookie)
@@ -411,4 +413,68 @@ test('a live connection from before the switch ends, at the next request or the 
   assert.equal(await asksOnBeat(), 1)
   await left.cancel()
   assert.equal(await asksOnBeat(), 0, 'a closed connection is forgotten')
+})
+
+test('a live connection ends when its browser belongs to someone else now, at the next request or the next beat', async t => {
+  const edgeSecret = 'edge-secret-0123456789-abcdefghijkl'
+  const jobs: Array<() => unknown> = []
+  const shared = { ...(await testPlatform({ edgeSecret, taskOrigin: TEST_TASK_ORIGIN })), every: (_ms: number, job: () => unknown) => void jobs.push(job) }
+  t.after(() => shared.close())
+  await migrate(shared.db, [identity, workspace])
+  const server = createApp([identity, workspace], shared)
+  const elsewhere = createApp([identity, workspace], { ...shared, every: () => {} })
+  const said = `site;since=${shared.clock.now().getTime()}`
+  const beat = async () => {
+    for (const job of jobs) await job()
+  }
+  const ask = async (origin: string, path: string, cookie = '', body?: unknown, at = server) =>
+    at.request(path, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { 'x-legan-edge': edgeSecret, 'x-legan-origin': origin, 'x-legan-sign-in': said, origin, 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    })
+  const signIn = async (email: string, held = '', at = server) => {
+    shared.clock.advance(721_000)
+    await ask(TEST_SITE_ORIGIN, '/api/auth/start', held, { email })
+    const code = shared.mail.sent.at(-1)?.text.match(/^(\d{6})$/m)?.[1]
+    const [session = '', family = ''] = cookies(await ask(TEST_SITE_ORIGIN, '/api/auth/verify', held, { email, code }, at))
+    await ask(TEST_SITE_ORIGIN, '/api/auth/workspace', `${session}; ${family}`, { name: email.split('@')[0] })
+    return { session, family }
+  }
+  const handOver = async ({ session, family }: { session: string; family: string }) => {
+    const begun = await ask(TEST_TASK_ORIGIN, '/api/auth/handover/begin')
+    const [round = ''] = cookies(begun)
+    const issued = await ask(TEST_SITE_ORIGIN, new URL(begun.headers.get('location') ?? '').href.replace(TEST_SITE_ORIGIN, ''), `${session}; ${family}`)
+    const finished = await ask(TEST_TASK_ORIGIN, (issued.headers.get('location') ?? '').replace(TEST_TASK_ORIGIN, ''), `${round}; ${family}`)
+    return cookies(finished).find(cookie => cookie.startsWith('__Host-legan_session=')) ?? ''
+  }
+  const listen = async (cookie: string) => {
+    const res = await ask(TEST_TASK_ORIGIN, '/api/sync/stream?after=0', cookie)
+    assert.equal(res.status, 200)
+    const stream = reader(res.body as ReadableStream<Uint8Array>)
+    await stream.until(() => stream.events.some(event => event.event === 'ready'))
+    return stream
+  }
+
+  const ada = await signIn('ada@example.com')
+  const adaAtTask = await handOver(ada)
+  assert.equal((await ask(TEST_TASK_ORIGIN, '/api/sync/stream?after=0', adaAtTask)).status, 401)
+  const open = await listen(`${adaAtTask}; ${ada.family}`)
+  await beat()
+  assert.equal(open.ended(), false)
+
+  const ben = await signIn('ben@example.com')
+  assert.equal(open.ended(), false)
+  const inMemory = () => ask(TEST_TASK_ORIGIN, '/api/sync/snapshot', `${adaAtTask}; ${ada.family}`)
+  assert.equal((await inMemory()).status, 200)
+  assert.equal((await ask(TEST_TASK_ORIGIN, '/api/sync/snapshot', `${adaAtTask}; ${ben.family}`)).status, 401, 'also when the answer is remembered')
+  await open.until(open.ended)
+
+  const again = await listen(`${adaAtTask}; ${ada.family}`)
+  await signIn('cy@example.com', ada.family, elsewhere)
+  assert.equal(again.ended(), false)
+  await beat()
+  await again.until(again.ended)
+  shared.clock.advance(6000)
+  assert.equal((await inMemory()).status, 401)
 })

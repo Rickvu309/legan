@@ -4,8 +4,10 @@ import { z } from 'zod'
 import { HttpError, newId, type AccountId, type Env, type ErrorBody, type MailMessage, type Module, type Platform, type Queryable } from '../../platform/index.ts'
 import { checkSlug, numbered, RESERVED, slugFromName, slugFromText, type SlugProblem } from './address.ts'
 import { createHandover, onward } from './handover.ts'
-import { clearSession, endLinkedSessions, endExpiredFamilies, endUncounted, extendFamily, newFamily, newToken, openSession, readSessionToken, setSessionCookie, sha256 } from './session.ts'
-import { createSignInRule, type Connection, type SignInMade } from './signInRule.ts'
+import { readEveryFamilyMark, setFamilyTag, setNobody } from './familyTag.ts'
+import { newToken, sha256 } from './secrets.ts'
+import { clearSession, endExpiredFamilies, endLinkedSessions, endMarkedFamilies, endUncounted, extendFamily, openSession, readSessionToken, setSessionCookie } from './session.ts'
+import { createSignInRule, MADE, madeOf, type Connection, type MadeRow, type SignInMade } from './signInRule.ts'
 
 export type Workspace = { slug: string; name: string }
 
@@ -203,6 +205,11 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
 
   const forget = (tokenHashes: Buffer[]) => {
     for (const hash of tokenHashes) sessionCache.delete(hash.toString('hex'))
+    rules.endConnections(tokenHashes.map(hash => hash.toString('hex')))
+  }
+  const turnedAway = (key: string) => {
+    rules.endConnections([key])
+    return unauthenticated()
   }
   const handover = createHandover(platform, rules, forget)
 
@@ -302,7 +309,8 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
       const account = (await tx.query<{ id: AccountId; email: string }>(`select id, email from identity_accounts where email = $1`, [row.email])).rows[0]
       if (!account) throw new Error('The account was not saved.')
       const ended = held ? await endLinkedSessions(tx, sha256(held), null) : []
-      const token = await openSession(tx, account.id, now, { signedInAt: now, signedInOrigin: handover.reachedAt(c) }, newFamily(now))
+      if (rule !== 'anywhere') ended.push(...(await endMarkedFamilies(tx, readEveryFamilyMark(c))))
+      const token = await openSession(tx, account.id, now, { signedInAt: now, signedInOrigin: handover.reachedAt(c) })
       return { account, token, ended, signInId: row.id, goal: handover.goal(row.app ?? undefined, row.next ?? undefined) }
     })
     if ('error' in outcome) {
@@ -311,6 +319,7 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
     }
     forget(outcome.ended)
     setSessionCookie(c, outcome.token)
+    if (rule !== 'anywhere') setFamilyTag(c, platform.config.siteOrigin, outcome.token)
     log.info('identity.signed_in', { accountId: outcome.account.id, signInId: outcome.signInId, method: 'token' in body ? 'link' : 'code' })
     const answer = sessionBody((await accountById(outcome.account.id)) ?? { ...outcome.account, workspace: null })
     return c.json(outcome.goal ? { ...answer, onward: onward(outcome.goal) } : answer)
@@ -326,23 +335,23 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
     const rule = await rules.of(c)
     const cached = sessionCache.get(key)
     if (cached && nowMs >= cached.cachedAt && nowMs - cached.cachedAt < SESSION_CACHE_MS && nowMs < cached.expiresAt && nowMs - cached.extendedAt < SESSION_EXTEND_AFTER) {
-      if (!rules.counts(rule, cached)) throw unauthenticated()
+      if (!rules.counts(rule, cached)) throw turnedAway(key)
       return matchPage(c, cached.accountId)
     }
-    const row = (await db.query<MadeRow & { account_id: AccountId; expires_at: Date; extended_at: Date }>(`select account_id, expires_at, extended_at, coalesce(signed_in_at, created_at) as signed_in_at, signed_in_origin from identity_sessions where token_hash = $1 and expires_at > $2`, [hash, now])).rows[0]
+    const row = (await db.query<MadeRow & { account_id: AccountId; expires_at: Date; extended_at: Date }>(`select s.account_id, s.expires_at, s.extended_at, ${MADE} from identity_sessions s where s.token_hash = $1 and s.expires_at > $2`, [hash, now])).rows[0]
     if (!row) {
       sessionCache.delete(key)
       throw unauthenticated()
     }
-    const made = { signedInAt: row.signed_in_at, signedInOrigin: row.signed_in_origin }
-    if (!rules.counts(rule, made)) throw unauthenticated()
+    const made = madeOf(row)
+    if (!rules.counts(rule, made)) throw turnedAway(key)
     matchPage(c, row.account_id)
     let expiresAt = row.expires_at.getTime()
     let extendedAt = row.extended_at.getTime()
     if (nowMs - extendedAt >= SESSION_EXTEND_AFTER) {
       expiresAt = await extendFamily(db, row.account_id, hash, now)
       extendedAt = nowMs
-      setSessionCookie(c, token)
+      if (rule === 'anywhere') setSessionCookie(c, token)
     }
     rememberSession(key, { ...made, accountId: row.account_id, expiresAt, extendedAt, cachedAt: nowMs })
     return row.account_id
@@ -357,7 +366,7 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
     const key = hash.toString('hex')
     const row = (
       await db.query<AccountRow & MadeRow & { expires_at: Date; extended_at: Date }>(
-        `select a.id, a.email, w.slug, w.name, s.expires_at, s.extended_at, coalesce(s.signed_in_at, s.created_at) as signed_in_at, s.signed_in_origin
+        `select a.id, a.email, w.slug, w.name, s.expires_at, s.extended_at, ${MADE}
          from identity_sessions s
          join identity_accounts a on a.id = s.account_id
          left join identity_workspaces w on w.account_id = a.id
@@ -369,15 +378,16 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
       sessionCache.delete(key)
       throw unauthenticated()
     }
-    const made = { signedInAt: row.signed_in_at, signedInOrigin: row.signed_in_origin }
-    if (!rules.counts(await rules.of(c), made)) throw unauthenticated()
+    const made = madeOf(row)
+    const rule = await rules.of(c)
+    if (!rules.counts(rule, made)) throw turnedAway(key)
     matchPage(c, row.id)
     let expiresAt = row.expires_at.getTime()
     let extendedAt = row.extended_at.getTime()
     if (nowMs - extendedAt >= SESSION_EXTEND_AFTER) {
       expiresAt = await extendFamily(db, row.id, hash, now)
       extendedAt = nowMs
-      setSessionCookie(c, token)
+      if (rule === 'anywhere') setSessionCookie(c, token)
     }
     rememberSession(key, { ...made, accountId: row.id, expiresAt, extendedAt, cachedAt: nowMs })
     const account = toAccount(row)
@@ -449,9 +459,9 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
       const named = c.req.header(PAGE_ACCOUNT_HEADER)
       const rule = await rules.of(c)
       const ended = await db.tx(async tx => {
-        const held = (await tx.query<MadeRow & { account_id: AccountId }>(`select account_id, coalesce(signed_in_at, created_at) as signed_in_at, signed_in_origin from identity_sessions where token_hash = $1`, [hash])).rows[0]
+        const held = (await tx.query<MadeRow & { account_id: AccountId }>(`select s.account_id, ${MADE} from identity_sessions s where s.token_hash = $1`, [hash])).rows[0]
         const linked = await endLinkedSessions(tx, hash, named ?? null)
-        if (!linked.length || !held || typeof rule !== 'object' || !rules.counts(rule, { signedInAt: held.signed_in_at, signedInOrigin: held.signed_in_origin })) return linked
+        if (!linked.length || !held || typeof rule !== 'object' || !rules.counts(rule, madeOf(held))) return linked
         return [...linked, ...(await endUncounted(tx, held.account_id, platform.config.siteOrigin, rule.since))]
       })
       if (!ended.length && named !== undefined && (await db.query(`select 1 from identity_sessions where token_hash = $1 and expires_at > $2`, [hash, clock.now()])).rowCount) {
@@ -459,11 +469,11 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
       }
       forget([hash, ...ended])
     }
+    if (typeof (await rules.of(c)) === 'object') setNobody(c, platform.config.siteOrigin)
     clearSession(c, clock.now())
     return c.body(null, 204)
   }
 
-  type MadeRow = { signed_in_at: Date; signed_in_origin: string | null }
   type AccountRow = { id: AccountId; email: string; slug: string | null; name: string | null }
   const accountSelect = `select a.id, a.email, w.slug, w.name from identity_accounts a left join identity_workspaces w on w.account_id = a.id`
   const toAccount = (row: AccountRow | undefined): Account | null =>

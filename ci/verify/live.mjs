@@ -8,7 +8,7 @@ import { FACTORY_LINK, addressesIn, answerOf, hostOf, isSettled, moveLine, readM
 import { ask as look, DEFAULT_SITE } from '../ops/release/platform.mjs'
 import { openBrowser } from './core/browser.mjs'
 import { driveSteps, liveTarget, newDriveDir } from './core/drive.mjs'
-import { client, SESSION_COOKIE, signInLocal, writeSessionFile } from './core/session.mjs'
+import { client, familyTag, SESSION_COOKIE, signInLocal, writeSessionFile } from './core/session.mjs'
 import { stackDown, stackUp } from './core/stack-control.mjs'
 import { readState, repo } from './core/runs.mjs'
 import { parseSteps } from './core/steps.mjs'
@@ -43,7 +43,8 @@ The .github/workflows/live.yml workflow runs it; node ci/dev.mjs live starts tha
 links needs no secret: signed out, it follows old links from ${LIVE_SITE} and checks that they end on the same page,
 and that install.sh and /api/health answer 200 without a redirect. In check the session follows one too, in a browser.
 
-mint is for the lead, once, and again only when a check says the session expired. It sends the sign-in code to
+mint is for the lead, once, and again when a check says the session expired or after node ci/ops.mjs move split, where
+only a sign-in at ${hostOf(LIVE_SITE)} counts. It sends the sign-in code to
 <address>, asks for the code on the terminal, creates the workspace "${WORKSPACE_NAME}" when the account has none,
 refuses unless its address is ${ADDRESSES}, and writes the session to <file> with mode 600.
 Neither command prints the session.`
@@ -72,7 +73,7 @@ export function siteOf(text) {
 
 export async function checkAccount(api) {
   const { status, data } = await api.json('GET', '/auth/session')
-  if (status === 401) return { ok: false, code: 1, line: `the session is signed out or expired. It renews itself on every check, so it lapses only after 30 days without one. The lead mints a new one with node ci/verify.mjs live mint.` }
+  if (status === 401) return { ok: false, code: 1, line: `the session is signed out or expired. It renews itself on every check, so it lapses only after 30 days without one, or when the split starts: there only a sign-in at ${hostOf(LIVE_SITE)} after its start counts. The lead mints a new one with node ci/verify.mjs live mint --site ${LIVE_SITE}.` }
   if (status !== 200) return { ok: false, code: 1, line: `${api.site} answered ${status} to the session check` }
   const workspace = data?.workspace
   if (!WORKSPACE_SLUGS.includes(workspace?.slug) || workspace?.name !== WORKSPACE_NAME) {
@@ -81,15 +82,18 @@ export async function checkAccount(api) {
   return { ok: true, slug: workspace.slug }
 }
 
-export function filesHolding(dir, needle) {
+export function filesHolding(dir, ...needles) {
   if (!existsSync(dir)) return []
-  const wanted = Buffer.from(needle)
+  const wanted = needles.map(needle => Buffer.from(needle))
   const found = []
   const walk = at => {
     for (const name of readdirSync(at)) {
       const path = join(at, name)
       if (statSync(path).isDirectory()) walk(path)
-      else if (readFileSync(path).includes(wanted)) found.push(path)
+      else {
+        const bytes = readFileSync(path)
+        if (wanted.some(needle => bytes.includes(needle))) found.push(path)
+      }
     }
   }
   walk(dir)
@@ -221,7 +225,7 @@ async function walk({ site, token, slug, out, io }) {
   } finally {
     rmSync(keep, { recursive: true, force: true })
   }
-  const holding = result.dir ? filesHolding(result.dir, token) : []
+  const holding = result.dir ? filesHolding(result.dir, token, familyTag(token)) : []
   if (holding.length) {
     rmSync(result.dir, { recursive: true, force: true })
     return { ...result, code: 1, dir: null, leaked: holding.length }

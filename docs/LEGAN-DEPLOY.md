@@ -91,8 +91,11 @@ Before the split, `factory.legan.app` sends every page to the same page at `task
 2. Check the address: `node ci/ops.mjs move`. A note that nobody can save at `factory.legan.app` is expected here.
 3. Set `FACTORY_ORIGIN` to `https://factory.legan.app` on the backend (see Variables). The backend restarts. The Worker has its own `FACTORY_ORIGIN` in `site/wrangler.jsonc`, so there is nothing to set there.
 4. Check saving: `node ci/ops.mjs move` must show `pass  factory saves` and say that the move is on.
-5. Split: `node ci/ops.mjs move split`. It refuses unless the move is on and all three addresses open and save. It first stores the backend's time as `SPLIT_SINCE`: in the split only a sign-in at `legan.app` after that time counts, so everyone signs in once more. Repeating the command while the split is on keeps the time. Then it waits until every answer agrees and runs the smoke check.
-6. Check: `node ci/dev.mjs live`. It follows links between the three addresses, signed out and signed in, then walks the task app.
+5. Split: `node ci/ops.mjs move split`. It refuses unless the move is on and all three addresses open and save. The split starts only after the backend and the site both know whose browser it is (#1123): it refuses an older one, and while the split is on `rollback` refuses to go back past it. It first stores the backend's time as `SPLIT_SINCE`: in the split only a sign-in at `legan.app` after that time counts, so everyone signs in once more. Repeating the command while the split is on keeps the time. Then it waits until every answer agrees and runs the smoke check.
+6. Sign the check account in again, because its stored session is from before the split. Run `node ci/verify.mjs live mint --site https://legan.app --email <the check account's address> --out <file>` and type the mailed code. Then run the `gh secret set LEGAN_LIVE_SESSION --env live-check < <file> && rm <file>` line it prints. That one secret is enough for all three addresses, and it goes on working after `node ci/ops.mjs move on`.
+7. Check: `node ci/dev.mjs live`. It follows links between the three addresses, signed out and signed in, then walks the task app.
+
+In the split the browser sends the cookie `__Secure-legan_family` to every name under `legan.app`. Any new name receives it too, which matters most if one ever points to an outside service. The cookie opens nothing by itself.
 
 To go back: `node ci/ops.mjs move on`. From the split it runs no check first, so it also works when an address is broken. `node ci/ops.mjs move off` works from the split too.
 

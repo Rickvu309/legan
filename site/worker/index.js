@@ -8,6 +8,7 @@ import { APP_HEADERS, LOGIN_HEADERS, appHeadersFraming, keptHeaders } from './he
 const CANONICAL_HOST = 'legan.app'
 const SESSION_COOKIE = '__Host-legan_session'
 const SIGNED_OUT_COOKIE = '__Host-legan_signed_out'
+const FAMILY_COOKIE = '__Secure-legan_family'
 const HANDOVER = '/api/auth/handover/'
 const LOOKUP_TIMEOUT_MS = 1500
 const APP_ASSETS = '/assets/app/'
@@ -169,7 +170,7 @@ async function logout(request, env, url, at) {
   const signedOut = await endSession(request, env, url)
   if (!signedOut) return loginPage(env, url, 'still-in')
   const answer = at.linked && next !== url.origin && !url.searchParams.has('last') ? redirect(next, '/logout?last') : redirect(at.end, '/login?here#')
-  answer.headers.append('set-cookie', signedOut)
+  for (const line of signedOut) answer.headers.append('set-cookie', line)
   answer.headers.append('set-cookie', `${SESSION_COOKIE}=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax`)
   return answer
 }
@@ -180,7 +181,10 @@ async function endSession(request, env, url) {
     const target = new URL('/api/auth/sign-out', (env.BACKEND_ORIGIN || '').trim())
     const headers = backendHeaders({ 'content-type': 'application/json', origin: url.origin, cookie: request.headers.get('cookie') ?? '' }, request, env, url)
     const res = await fetch(target, { method: 'POST', headers, body: '{}', redirect: 'manual', signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS) })
-    if (res.status === 204) return res.headers.getSetCookie().find(line => line.startsWith(SIGNED_OUT_COOKIE + '=')) ?? `${SIGNED_OUT_COOKIE}=${Date.now()}; Max-Age=34560000; Path=/; HttpOnly; Secure; SameSite=Lax`
+    if (res.status === 204) {
+      const given = name => res.headers.getSetCookie().find(line => line.startsWith(name + '='))
+      return [given(FAMILY_COOKIE), given(SIGNED_OUT_COOKIE) ?? `${SIGNED_OUT_COOKIE}=${Date.now()}; Max-Age=34560000; Path=/; HttpOnly; Secure; SameSite=Lax`].filter(Boolean)
+    }
     status = res.status
   } catch {}
   if (hasSession(request)) console.warn(JSON.stringify({ event: 'logout.session_not_ended', status }))

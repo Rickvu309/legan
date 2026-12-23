@@ -4,9 +4,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromeStopper, findChrome } from '../../../app/scripts/chrome.mjs'
 import { heavySlot } from '../../../app/scripts/heavy-slot.mjs'
+import { cookiesOf, FAMILY_COOKIE, SESSION_COOKIE } from './session.mjs'
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
-export const SESSION_COOKIE = '__Host-legan_session'
+const familyDomain = origin => new URL(origin).hostname.replace(/^(task|factory)\./, '')
+const SIGNED_OUT_COOKIE = '__Host-legan_signed_out'
 
 const KEYS = {
   Enter: { code: 'Enter', keyCode: 13, text: '\r' },
@@ -318,15 +320,22 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
 
   const allowDownloads = downloadPath => cdp.send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath })
 
-  const setSession = (origin, value) => cdp.send('Network.setCookie', {
-    name: SESSION_COOKIE, value, url: `${origin}/`, secure: true, httpOnly: true, sameSite: 'Lax', path: '/',
-  })
+  const setSession = async (origin, value) => {
+    const { token, family } = cookiesOf(value)
+    const cookie = { url: `${origin}/`, secure: true, httpOnly: true, sameSite: 'Lax', path: '/' }
+    await cdp.send('Network.setCookie', { ...cookie, name: SESSION_COOKIE, value: token })
+    const domain = familyDomain(origin)
+    if (domain.includes('.')) await cdp.send('Network.setCookie', { ...cookie, name: FAMILY_COOKIE, value: family, domain: `.${domain}` })
+  }
 
   const session = async origin => {
     const { cookies } = await cdp.send('Network.getCookies', { urls: [`${origin}/`] })
-    return cookies.find(c => c.name === SESSION_COOKIE)?.value ?? null
+    const held = name => cookies.find(c => c.name === name)?.value
+    const family = held(FAMILY_COOKIE)
+    return held(SESSION_COOKIE) ? held(SESSION_COOKIE) + (family ? `; ${FAMILY_COOKIE}=${family}` : '') : null
   }
 
+  const signedOutAt = async origin => Number((await cdp.send('Network.getCookies', { urls: [`${origin}/`] })).cookies.find(c => c.name === SIGNED_OUT_COOKIE)?.value) || null
   const clearSession = origin => cdp.send('Network.deleteCookies', { name: SESSION_COOKIE, url: `${origin}/` })
 
   const close = async () => {
@@ -336,6 +345,6 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
 
   return {
     cdp, get log() { return now.log }, tab, closeTab, peek, downloads, js, go, quiet, find, nodesNamed, pointer, onNode, press, text, ariaSnapshot, screenshot,
-    boxOf, setFiles, allowDownloads, setSession, session, clearSession, close, sleep, resize, network,
+    boxOf, setFiles, allowDownloads, setSession, session, signedOutAt, clearSession, close, sleep, resize, network,
   }
 }
