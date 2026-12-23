@@ -19,7 +19,10 @@ export function snapshotCache(key: string | null | undefined, indexedDB: MaybeIn
     db = null
     throw error
   }))
-  const clear = async () => void (await runSnapshots(await connect(), 'readwrite', s => s.delete(key)))
+  const clear = async () => void (await runSnapshots(await connect(), 'readwrite', s => {
+    s.delete(LAST)
+    return s.delete(key)
+  }))
   return {
     read: async () => ((await runSnapshots<CachedSnapshot | undefined>(await connect(), 'readonly', s => s.get(key))) ?? null),
     async write(snap) {

@@ -101,7 +101,7 @@ type LaterState = {
   retiredIssues?: string[]
   keptEdits?: Record<string, number>
   askedChanges?: AskedChange[]
-  leaving?: { state: 'saving' | 'asking' | 'offline'; reachable: boolean; left: { collection: string; id: string; stuck: boolean }[] } | null
+  leaving?: { state: 'saving' | 'asking' | 'offline'; reachable: boolean; left: { collection: string; id: string; stuck: boolean; app?: 'factory' | 'task' }[] } | null
   historyAsk?: Record<string, number>
   pendingReplies?: Record<string, PendingReply>
   pendingWork?: Record<string, PendingStart>

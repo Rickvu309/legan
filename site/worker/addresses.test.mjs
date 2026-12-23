@@ -278,7 +278,8 @@ test('split: every app page and the page that offers the apps say where each app
   for (const [page, body, others] of [[FACTORY + '/acme/factory', SHELL, `${SITE} ${TASK}`], [TASK + '/acme/issues', SHELL, SITE], [TASK + '/acme', SHELL, SITE], [SITE + '/acme', CHOOSE, null]]) {
     const res = await ask(page, { cookie: 'site-token', env: settings('split') })
     assert.equal(await res.text(), body.replace('</head>', (others ? `<meta name="legan-other-address" content="${others}">\n` : '') + tag + '</head>'), page)
-    assert.equal(res.headers.get('content-security-policy'), others ? `${APP_CSP}; frame-src 'self' ${others}` : APP_CSP)
+    const framed = ALL.filter(origin => origin !== new URL(page).origin).join(' ')
+    assert.equal(res.headers.get('content-security-policy'), others ? `${APP_CSP}; frame-src 'self' ${framed}` : APP_CSP, 'each app asks the other one before a logout')
     assert.equal(res.headers.get('x-robots-tag'), 'noindex')
     assert.match(res.headers.get('cache-control'), /no-store/)
   }
