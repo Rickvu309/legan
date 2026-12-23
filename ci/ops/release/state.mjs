@@ -29,6 +29,16 @@ const succeeds = run => {
   }
 }
 
+export function knowsCommit(root, sha) {
+  if (!/^[0-9a-f]{40}$/.test(sha ?? '')) return false
+  try {
+    gitIn(root)('cat-file', '-e', `${sha}^{commit}`)
+    return true
+  } catch {
+    return false
+  }
+}
+
 export function repositoryRoot(cwd) {
   try {
     return execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()

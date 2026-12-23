@@ -359,6 +359,84 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
     }
   })
 
+  describe('while the live site does not say which commit it serves', () => {
+    const unread = [['no answer', null], ['a commit this checkout does not know', 'f'.repeat(40)]]
+    const older = {
+      rule: { 'site/worker/addresses.js': 'export const split = env => env.TASK_MOVE && env.FACTORY_ORIGIN\n', 'site/worker/index.js': 'export const none = 0\n', 'server/src/modules/identity/signInRule.ts': 'export {}\n' },
+      family: { 'site/worker/index.js': 'export const none = 0\n', 'server/src/modules/identity/signInRule.ts': "export const HEADER = 'x-legan-sign-in'\n" },
+    }
+    const NOBODY = /^refuse {2}a split has been on, .* count nobody as signed in until a newer Worker is live\. Pass --sign-everyone-out if you accept that$/m
+    const FAMILY = part => new RegExp(`^refuse {2}the ${part} at \\w{7} does not know whose browser it is in the split`, 'm')
+    async function past(t, files) {
+      const stage = await setup(t)
+      const old = stage.repo.commit(files)
+      const newer = stage.repo.commit({ ...MOVED(stage.platform), 'app/src/App.jsx': 'export const a = 8\n' })
+      stage.platform.seed([old, newer])
+      stage.platform.state.move = 'split'
+      stage.platform.state.secrets.SPLIT_SINCE = String(BACKEND_TIME)
+      const back = (part, ...flags) => stage.call(rollbackRun, '--to', old, `--${part}`, '--dry-run', ...flags, ...ROLLBACK)
+      return { ...stage, old, newer, back }
+    }
+
+    test('a site rollback past the rule of who counts is refused without its flag', async t => {
+      const { platform, newer, back } = await past(t, older.rule)
+      for (const [what, commit] of [['the newest one', newer], ...unread]) {
+        platform.state.site = { commit, dirty: false }
+        const { code, text } = await back('site')
+        assert.equal(code, 1, `${what}: ${text}`)
+        assert.match(text, NOBODY, what)
+      }
+    })
+
+    test('a rollback of either part past whose browser it is, is refused in the split', async t => {
+      const { platform, newer, back } = await past(t, older.family)
+      for (const [what, commit] of [['the newest one', newer], ...unread]) {
+        platform.state.site = { commit, dirty: false }
+        for (const part of ['site', 'backend']) {
+          const { code, text } = await back(part, '--sign-everyone-out')
+          assert.equal(code, 1, `${what}, ${part}: ${text}`)
+          assert.match(text, FAMILY(part), `${what}, ${part}`)
+        }
+      }
+    })
+
+    test('when no address answers, so the state cannot be read either, a split that ever began refuses, and one that never did lets an old commit back', async t => {
+      const { platform, back } = await past(t, older.family)
+      Object.assign(platform.state, { siteUp: false, taskUp: false, factoryUp: false })
+      const refused = await back('site')
+      assert.equal(refused.code, 1, refused.text)
+      assert.match(refused.text, FAMILY('site'))
+      platform.state.secrets = {}
+      const free = await back('site')
+      assert.equal(free.code, 0, free.text)
+    })
+
+    test('a backend rollback still keeps the variables of both addresses', async t => {
+      const { platform, repo, call } = await setup(t)
+      const first = repo.commit({ 'server/src/main.ts': 'export const s = 8\n' })
+      const bad = repo.commit({ 'server/src/main.ts': 'export const s = 9\n' })
+      platform.seed([first, bad])
+      platform.state.move = 'split'
+      for (const [what, commit] of [['the newest one', bad], ...unread]) {
+        platform.state.site = { commit, dirty: false }
+        const { text } = await call(rollbackRun, '--to', first, '--backend', '--dry-run', ...ROLLBACK)
+        for (const name of ['TASK_ORIGIN', 'FACTORY_ORIGIN']) assert.match(text, new RegExp(`railway variable set ${name}=`), `${what}: ${text}`)
+      }
+    })
+
+    test('before any split, and to a commit that knows both rules, it goes through as with a commit that can be read', async t => {
+      for (const [files, move, secrets] of [[older.rule, 'on', {}], [older.family, 'on', {}], [{ 'app/src/App.jsx': 'export const a = 7\n' }, 'split', { SPLIT_SINCE: '1' }]]) {
+        const { platform, newer, back } = await past(t, files)
+        Object.assign(platform.state, { move, secrets })
+        for (const [what, commit] of [['the newest one', newer], ...unread]) {
+          platform.state.site = { commit, dirty: false }
+          const { code, text } = await back('site')
+          assert.equal(code, 0, `${what}, ${move}: ${text}`)
+        }
+      }
+    })
+  })
+
   test('a split that is on is not touched while Wrangler does not list the secrets', async t => {
     const { platform, call } = await setup(t, { tools: { secretListFails: true } })
     platform.state.move = 'split'

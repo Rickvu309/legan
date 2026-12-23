@@ -123,7 +123,7 @@ const body = req => new Promise(resolve => {
 })
 
 export async function startPlatform({ site = null, backend = null, upDelayMs = 50, restartDownMs = 300, restartVersion = null, staleEvery = 0, mixedAnswers = 6 } = {}) {
-  const state = { site, backend, siteHistory: [], siteFiles: {}, fileRequests: [], previousSite: null, versionAnswers: 0, deployments: [], runner: null, pending: null, downUntil: 0, move: 'never', mixed: false, next: null, answers: 0, taskUp: true, factoryUp: true, accepts: null, redirects: [], controls: [], writes: [], secrets: {} }
+  const state = { site, backend, siteHistory: [], siteFiles: {}, fileRequests: [], previousSite: null, versionAnswers: 0, deployments: [], runner: null, pending: null, downUntil: 0, move: 'never', mixed: false, next: null, answers: 0, siteUp: true, taskUp: true, factoryUp: true, accepts: null, redirects: [], controls: [], writes: [], secrets: {} }
   let clock = Date.UTC(2026, 11, 18, 8, 0, 0)
   const timers = new Set()
   const later = (fn, ms) => timers.add(setTimeout(fn, ms))
@@ -161,7 +161,7 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
     const second = place === 'task'
     const third = place === 'factory'
     const path = new URL(req.url, 'http://site').pathname
-    if ((second && !state.taskUp) || (third && !state.factoryUp)) return req.socket.destroy()
+    if ((second && !state.taskUp) || (third && !state.factoryUp) || (!second && !third && !state.siteUp && !path.startsWith('/__control/'))) return req.socket.destroy()
     if (state.redirects.includes(path)) {
       res.writeHead(302, { location: origins.task + req.url })
       return res.end()
