@@ -125,6 +125,19 @@ test('an unsent message is never the draft that is pushed out, however many othe
   assert.deepEqual([kept[2], kept.at(-1)], ['comment:ENG-10', 'comment:ENG-59'])
 })
 
+test('text that another page deleted on purpose right after it was typed is not stored again', () => {
+  const storage = memoryStorage()
+  const store = memoryStore({ issueDrafts: {}, composerDrafts: {} })
+  const heard = new Map<string, () => void>()
+  const stop = keepDrafts({ store, storage, account: 'acct_1', timers: INSTANT, page: { document: { visibilityState: 'hidden' }, addEventListener: (type, fn) => { heard.set(type, fn) } } })
+  store.update({ composerDrafts: { work: 'Agreed to lose' } })
+  assert.deepEqual(saved(storage).composerDrafts, { work: 'Agreed to lose' })
+  storage.removeItem('legan.drafts.acct_1')
+  for (const fn of heard.values()) (fn as (event: unknown) => void)({ key: 'legan.drafts.acct_1' })
+  stop()
+  assert.equal(storage.getItem('legan.drafts.acct_1'), null)
+})
+
 test('with no storage, drafts stay in memory only', () => {
   const store = memoryStore({ issueDrafts: {}, composerDrafts: { work: 'Keep me' } })
   const stop = keepDrafts({ store, storage: null, account: 'acct_1' })

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { available } from '../../lib/available.ts'
+import type { DraftKey } from './drafts.ts'
 import { useDraft } from '../../lib/drafts.ts'
 import { useKeptUploads } from './keptUploads.ts'
 import { useSources } from './Sources.tsx'
@@ -15,7 +16,7 @@ type Extras = {
 
 const idsIn = (kept: string): string[] => kept.split(' ').filter(Boolean)
 
-export function PromptExtras({ draft, project, children }: { draft: string; project: string; children: (extras: Extras) => ReactNode }) {
+export function PromptExtras({ draft, project, children }: { draft: DraftKey; project: string; children: (extras: Extras) => ReactNode }) {
   const [kept, keep] = useDraft(`${draft}:sources`)
   const uploads = useKeptUploads(draft)
   const ids = idsIn(kept)

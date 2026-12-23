@@ -1,4 +1,5 @@
-import { PREFIX } from './device.ts'
+import { ONE_WRITER, PREFIX } from './device.ts'
+import type { TabLocks } from './tabs.ts'
 import type { Data } from './records.ts'
 import { isData } from './records.ts'
 
@@ -27,6 +28,7 @@ export type DraftPage = {
 export const TAKEN_PREFIX = 'legan.taken.'
 export const LIMIT = 50
 export const UNSENT = /^start:|:unsent$/
+export const OF_FACTORY = /^(?:factory(?:-chat)?|attempt):/
 
 function newest(map: Data): Data {
   const entries = Object.entries(map)
@@ -39,6 +41,8 @@ export const VALID: Record<Slice, (v: unknown) => boolean> = {
   composerDrafts: v => typeof v === 'string' && v.trim() !== '',
 }
 const SLICES = Object.keys(VALID) as Slice[]
+const ALONE_WITHIN_MS = 1000
+const soon = () => new Promise<void>(resolve => { setTimeout(resolve) })
 
 export function read(storage: DraftStorage, key: string): Stored {
   let saved: unknown = null
@@ -77,10 +81,11 @@ export type KeepDraftsOptions = {
   account: string | null | undefined
   delay?: number
   timers?: DraftTimers
+  locks?: TabLocks | null
   page?: DraftPage
 }
 
-export function keepDrafts({ store, storage, account, delay = 300, timers = TIMERS, page = globalThis }: KeepDraftsOptions): () => void {
+export function keepDrafts({ store, storage, account, delay = 300, timers = TIMERS, locks = null, page = globalThis }: KeepDraftsOptions): () => void {
   if (!storage || !account) return () => {}
   const key = PREFIX + account
   const saved = read(storage, key)
@@ -107,6 +112,15 @@ export function keepDrafts({ store, storage, account, delay = 300, timers = TIME
     for (const slice of changed) dirty[slice].clear()
     return true
   }
+  const flushAlone = () => {
+    timer = null
+    if (!locks) return void flush()
+    void locks.request(ONE_WRITER, { signal: AbortSignal.timeout(ALONE_WITHIN_MS) }, async () => {
+      await soon()
+      flush()
+      await soon()
+    }).catch(flush)
+  }
   const unsubscribe = store.subscribe(() => {
     const now = store.getState()
     let any = false
@@ -123,7 +137,7 @@ export function keepDrafts({ store, storage, account, delay = 300, timers = TIME
       last[slice] = after
     }
     if (!any || timer !== null) return
-    timer = timers.set(flush, delay)
+    timer = timers.set(flushAlone, delay)
     if (!SLICES.some(slice => dirty[slice].size)) timer = null
   })
   const onHidden = () => { if (page.document?.visibilityState !== 'visible') flush() }

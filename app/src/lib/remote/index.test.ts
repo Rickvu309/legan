@@ -284,7 +284,7 @@ function otherAddress(drafts: { place: string; value: string }[], { silent = fal
     if (silent) return new Promise((_, reject) => setTimeout(() => reject(new Error('no answer')), 2000))
     return Promise.resolve(question.type === 'list' ? { drafts, blank: false } : { gone: question.places ?? [] })
   }
-  return { asked, handover: Promise.resolve(handoverFrom(ask)) }
+  return { asked, handover: Promise.resolve(handoverFrom([{ at: 'legan.app', ask }])) }
 }
 const draftAt = (key: string, text: string) => ({ place: JSON.stringify(['drafts', 'composerDrafts', key]), value: JSON.stringify(text) })
 
@@ -296,6 +296,8 @@ test('text from the other address is in the app before it draws, and signing in 
   const started = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: () => {}, storage, handover })
   t.after(() => clientOf(started).stop())
   assert.deepEqual(getState().composerDrafts, { 'comment:ENG-1': 'typed there' })
+  assert.deepEqual(asked.map(({ type }) => type), ['list'])
+  await new Promise(resolve => setTimeout(resolve, 1000))
   assert.deepEqual(asked.map(({ type }) => type), ['list', 'confirm'])
   assert.equal(storage.getItem('legan.left.acct_1'), null)
 })
@@ -332,6 +334,19 @@ test('text still at the other address counts in the question before logging out'
   assert.ok(!asked.some(({ type }) => type === 'forget'))
   void signOut('stay')
   assert.equal(await done, false)
+})
+
+for (const key of ['factory:edit:requirements:r-1', 'factory:review:a-1']) test(`a second text for the same place comes over as soon as the first is saved, ${key}`, async t => {
+  fresh()
+  const server = backend()
+  const { handover } = otherAddress([draftAt(key, '{"title":"second"}')])
+  const storage = memoryStorage({ 'legan.drafts.acct_1': JSON.stringify({ composerDrafts: { [key]: '{"title":"first"}' } }) })
+  const started = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: () => {}, storage, handover })
+  t.after(() => clientOf(started).stop())
+  assert.deepEqual(getState().composerDrafts, { [key]: '{"title":"first"}' })
+  update({ composerDrafts: {} })
+  await new Promise(resolve => setTimeout(resolve, 600))
+  assert.deepEqual(getState().composerDrafts, { [key]: '{"title":"second"}' })
 })
 
 test('drafts typed before a reload come back for the same account, and Log out removes them', async () => {
