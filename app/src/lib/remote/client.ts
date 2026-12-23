@@ -697,7 +697,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (outcome.status === 'applied') {
       const known = revOf(outcome.record.collection, outcome.record.id)
       setServer(outcome.record)
-      if (entry.rebuild || outcome.record.rev !== known + 1) markDirty(entry.key)
+      if (entry.rebuild || outcome.record.rev !== known + 1 || (entry.m.op === 'put' && !same(outcome.record.data, entry.m.data))) markDirty(entry.key)
       saveCache()
       wake()
       return
