@@ -319,7 +319,7 @@ export class Page {
     const clearTimeout = (id: number) => { timers.get(id)?.(); timers.delete(id) }
     const setInterval = (work: Work, ms: number) => { const id = ++n; const again = () => { timers.set(id, this.soon(() => { again(); work() }, ms)) }; again(); return id }
     const channels = this.channels
-    const page = this
+    const { origin } = this
     const soon = (work: Work, ms?: number) => this.soon(work, ms)
     const clock = browser.clock
     const RealDate = globalThis.Date
@@ -358,7 +358,7 @@ export class Page {
         constructor(name: string) { this.name = name; channels.add(this) }
         postMessage(data: unknown) {
           const copy = structuredClone(data)
-          for (const other of browser.pages) if (other.origin === page.origin) for (const channel of other.channels) if (channel !== (this as object) && channel.name === this.name) other.soon(() => channel.onmessage?.({ data: copy }), 1, other.hears)
+          for (const other of browser.pages) if (other.origin === origin) for (const channel of other.channels) if (channel !== (this as object) && channel.name === this.name) other.soon(() => channel.onmessage?.({ data: copy }), 1, other.hears)
         }
         close() { channels.delete(this) }
       },
