@@ -140,7 +140,7 @@ export function Phases({ project }: { project: Project }) {
   const names = `To make room, ${moves.length === 1 ? '1 later phase moves' : `${moves.length} later phases move`}`
 
   return (
-    <SettingsSection title="Phases" description={phases.length ? scheduleText(phases, today) : 'Dated steps that group work orders, such as a release.'} actions={phases.length > 0 && (
+    <SettingsSection title="Schedule" description={phases.length ? scheduleText(phases, today) : 'Dated steps that group work orders, such as a release.'} actions={phases.length > 0 && (
       <SplitButton variant="secondary" icon="plus" menuLabel="Choose a length" onClick={() => add()} menuItems={[
         ...WEEKS.map(weeks => ({ id: `w${weeks}`, label: daysText(weeks * 7), onSelect: () => add(weeks * 7) })),
         { separator: true },

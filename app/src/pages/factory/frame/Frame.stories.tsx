@@ -5,6 +5,7 @@ import { DesignSystemProvider, Frame, OverlayHost } from '../../../design-system
 import { getRoute, hrefTo } from '../../../lib/router.ts'
 import { getState, reset, update, useStore } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
+import { access } from '../api.ts'
 import { NO_RECORDS, smallProject } from '../home/storyRecords.ts'
 import { FactorySidebar } from './FactorySidebar.tsx'
 import { MODULES } from './modules.ts'
@@ -245,10 +246,51 @@ export const Unread: Story = {
   },
 }
 
+const off = () => update(s => ({ settings: { ...s.settings, features: { ...s.settings.features, factory: { enabled: false } } } }))
+const allowed = (mayEnable: boolean) => () => {
+  const before = access.answer
+  access.answer = async () => ({ enabled: false, mayEnable })
+  return () => { access.answer = before }
+}
+
 export const Off: Story = {
-  ...page('/factory/invoices', { setup: () => update(s => ({ settings: { ...s.settings, features: { ...s.settings.features, factory: { enabled: false } } } })) }),
-  name: 'The factory is off',
-  play: async ({ canvasElement }) => { await expect(await within(canvasElement).findByText('The software factory is off')).toBeVisible() },
+  ...page('/factory/invoices/tests', { setup: off }),
+  name: 'The Factory is off: the switch turns it on and the page asked for opens, with Undo',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByRole('heading', { name: 'Factory is off' })).toBeVisible()
+    await userEvent.click(await canvas.findByRole('switch', { name: 'Enable Factory' }))
+    await expect(await canvas.findByRole('complementary', { name: 'Factory' })).toBeVisible()
+    await expect(getRoute().path).toBe('/factory/invoices/tests')
+    await waitFor(() => expect(screen.getByText('Factory enabled')).toBeVisible())
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await expect(await canvas.findByRole('heading', { name: 'Factory is off' })).toBeVisible()
+  },
+}
+
+export const OffDark: Story = { ...page('/factory', { setup: off }), globals: { theme: 'dark' } }
+
+export const OffAskSomeone: Story = {
+  ...page('/factory/invoices', { setup: off, beforeEach: allowed(false) }),
+  name: 'The Factory is off and this person may not turn it on: no switch, and who to ask',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText(/^Ask someone who manages .+ to turn on Factory\.$/)).toBeVisible()
+    await expect(within(canvasElement).queryByRole('switch')).toBeNull()
+  },
+}
+
+export const Theme: Story = {
+  ...page('/factory/invoices', { setup: smallProject }),
+  name: 'The account menu sets the theme in the Factory',
+  play: async ({ canvasElement }) => {
+    const before = getState().settings.preferences.theme
+    const side = await sidebar(canvasElement)
+    await userEvent.click(side.getByRole('button', { name: /^Account: / }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Theme' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Dark' }))
+    await waitFor(() => expect(getState().settings.preferences.theme).toBe('Dark'))
+    update(s => ({ settings: { ...s.settings, preferences: { ...s.settings.preferences, theme: before } } }))
+  },
 }
 
 export const OnAPhone: Story = {

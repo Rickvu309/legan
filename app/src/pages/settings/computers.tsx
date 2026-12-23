@@ -25,16 +25,16 @@ function ComputerRow({ computer, chosen, many, builds }: { computer: ComputerRec
   const mark = computerMark(computer)
   const seen = recentText(computer.lastSeenAt) ?? d.when(computer.lastSeenAt)
   return (
-    <SettingsRow className="pc-row" data-part="computer" to={at.one(computer.id)} icon={<Icon name="computer" size={16} />}
+    <SettingsRow className="pc-row" data-part={`computer:${computer.id}`} to={at.one(computer.id)} icon={<Icon name="computer" size={16} />}
       label={chosen && many ? <span className="pc-name"><span>{computer.name}</span><Badge size="sm">Default</Badge></span> : computer.name}
-      description={computerLine(computer, { seen, builds, accounts })}>
+      description={computerLine(computer, { seen, builds, accounts, windows: at.says?.windowsLine })}>
       <State tone={mark.tone}>{mark.label}</State><Go />
     </SettingsRow>
   )
 }
 
 const UnreadableRow = ({ computer }: { computer: ComputerRecord }) => (
-  <SettingsRow className="pc-row" data-part="computer" to={use(ComputersPlace).one(computer.id)} icon={<Icon name="computer" size={16} />} label={String(computer.name)} description="Legan can’t read what this computer reported.">
+  <SettingsRow className="pc-row" data-part={`computer:${computer.id}`} to={use(ComputersPlace).one(computer.id)} icon={<Icon name="computer" size={16} />} label={String(computer.name)} description="Legan can’t read what this computer reported.">
     <Go />
   </SettingsRow>
 )
@@ -60,9 +60,10 @@ function ModelRow({ c, id, off, list }: { c: Pick<ThisComputer, 'agents' | 'mode
 
 function Defaults({ off, list }: { off: boolean; list: ComputerRecord[] }) {
   const c = useStore(s => s.computer)
+  const { title = 'Agents', description = 'New work uses these unless you pick others when you start it.' } = use(ComputersPlace).defaults ?? {}
   const { target } = workTarget(c, list)
   return (
-    <SettingsSection className="s-section" title="Agents" description={off ? 'Add a computer to choose its agent and models.' : 'New work uses these unless you pick others when you start it.'}>
+    <SettingsSection className="s-section" title={title} description={off ? 'Add a computer to choose its agent and models.' : description}>
       <SettingsCard flush>
         <SettingsRow label="Default agent" description="Work you start with Legan uses this agent." disabled={off}>
           <Select {...fieldPick} value={c.agent} ariaLabel="Default agent" width={200} disabled={off}

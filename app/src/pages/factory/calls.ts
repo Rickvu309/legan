@@ -29,7 +29,10 @@ function kept<T extends WithRequestId>(input: T): T {
 
 const at = (value: string | number): string => encodeURIComponent(String(value))
 
+export type Access = { enabled: boolean; mayEnable?: boolean; mayBuild?: boolean }
+
 export const createCalls = (request: Request) => ({
+  access: () => request<Access>('GET', '/factory'),
   createRequirement: async (input: WithRequestId) => (await request<{ requirement: Requirement }>('POST', '/factory/requirements', { json: kept(input) })).requirement,
   createBlueprint: async (input: WithRequestId) => (await request<{ blueprint: Blueprint }>('POST', '/factory/blueprints', { json: kept(input) })).blueprint,
   approveBlueprint: async (id: string, input: WithRequestId) => (await request<{ blueprint: Blueprint }>('POST', `/factory/blueprints/${at(id)}/approve`, { json: kept(input) })).blueprint,

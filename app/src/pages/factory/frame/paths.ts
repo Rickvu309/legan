@@ -1,12 +1,15 @@
 export type ModuleId = 'home' | 'agents' | 'documents' | 'requirements' | 'blueprints' | 'work-orders' | 'tests' | 'feedback' | 'settings' | 'search'
 
 export const TASK_APP = '/workspace'
+export const TASK_SETTINGS = '/settings/preferences'
 export const FACTORY_START = '/factory'
 
 export const modulePath = (project: string, module: ModuleId = 'home', section = ''): string =>
   `/factory/${project}${module === 'home' ? '' : `/${module}`}${section && `/${section}`}`
 
 export const agentPath = (project: string, chat = ''): string => modulePath(project, 'agents', chat && encodeURIComponent(chat))
+
+export const settingsPath = (project: string, page = 'general'): string => modulePath(project, 'settings', page === 'general' ? '' : page)
 
 export const computersPath = (project: string, computer = '', at = ''): string =>
   modulePath(project, 'settings', 'computers') + (computer && `/${encodeURIComponent(computer)}`) + (at && `?${new URLSearchParams({ at }).toString()}`)

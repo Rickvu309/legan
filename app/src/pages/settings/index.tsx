@@ -12,7 +12,7 @@ import { available, hiddenPath, factoryOn } from '../../lib/available.ts'
 import { Overview } from './overview.tsx'
 import { Account, Appearance, Notifications, Preferences, Workspace } from './personal.tsx'
 import { Members, MemberAccess, Teams, TeamSettings, openCreateTeam } from './people.tsx'
-import { Labels } from './labels.tsx'
+import { Labels, openLabel } from './labels.tsx'
 import { Templates, EditTemplate } from './templates.tsx'
 import { Connections, Gmail } from './connections.tsx'
 import { Agents, AgentSetup } from './agents.tsx'
@@ -36,6 +36,7 @@ type NavGroup = { group?: string; items: NavItem[] }
 type RouteProps = { params: Record<string, string>; query: Record<string, string>; path: string }
 
 actions.addComputer = openAddComputer
+actions.editLabel = openLabel
 actions.Computers = ({ at, id }) => <ComputersPlace value={at}>{id ? <OneComputer id={id} /> : <ComputerSettings />}</ComputersPlace>
 actions.FeedingChannels = FeedingChannels
 

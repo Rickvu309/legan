@@ -1,19 +1,19 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { MachineRepository } from '../../../../../shared/index.ts'
-import { computerState, labelUses, repositoryLines } from './places.ts'
+import { labelUses, repositoryLines } from './places.ts'
 
 const repo = (key: string, checks: string[], problem?: string): MachineRepository => ({ key, name: key, defaultBranch: 'main', host: 'github', checks: checks.map(name => ({ name, command: name })), ...(problem && { problem }) })
 const PORTAL = 'github.com/kestrel/portal'
 
-test('labels in use here, most used first, with what they are on', () => {
+test('every label, most used here first, with what it is on', () => {
   const on = (labels: string[], project = 'portal') => ({ project, labels })
   const uses = labelUses(
     [{ id: 'a', name: 'Email', color: '#000' }, { id: 'b', name: 'Billing', color: '#000' }, { id: 'c', name: 'Unused', color: '#000' }],
     { orders: [on(['a']), on(['b']), on(['b']), on(['c'], 'shop'), { project: 'portal' }], tests: [on(['b'])], feedback: [], themes: [{ ...on(['c']), archivedAt: 'x' }] },
     'portal',
   )
-  assert.deepEqual(uses.map(one => [one.label.name, one.words]), [['Billing', '2 work orders, 1 test case'], ['Email', '1 work order']])
+  assert.deepEqual(uses.map(one => [one.label.name, one.words]), [['Billing', '2 work orders, 1 test case'], ['Email', '1 work order'], ['Unused', 'Unused here']])
 })
 
 test('one line per repository, the ones this project uses first', () => {
@@ -34,9 +34,4 @@ test('different checks say where, and a repository on no computer still shows', 
   assert.equal(lines.find(one => one.key === PORTAL)?.where, 'On Studio, checks: test. On Build box, no checks.')
   assert.deepEqual([lines[0]?.name, lines[0]?.missing], ['a/gone', true])
   assert.equal(repositoryLines([{ id: 'm1', name: 'Studio' }], [{ project: 'portal', repository: PORTAL }], 'portal')[0]?.missing, false)
-})
-
-test('a computer says why it can’t build', () => {
-  const mac = { os: 'macOS 16', status: 'online' as const, repos: [], commands: true }
-  assert.deepEqual([mac, { ...mac, status: 'offline' as const }, { ...mac, pausedAt: 'x' }, { ...mac, os: 'Windows 11' }, { ...mac, repos: null }, { ...mac, commands: false }].map(one => computerState(one).label), ['Online', 'Offline', 'Paused', 'Can’t build', 'Needs an update', 'Can’t run commands'])
 })

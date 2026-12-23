@@ -12,6 +12,7 @@ import { LoneWorkOrder } from '../work-orders/LoneWorkOrder.tsx'
 import { FactoryFrame } from './FactoryFrame.tsx'
 import { MODULES } from './modules.ts'
 import { Notice } from './Notice.tsx'
+import { OffPage } from './OffPage.tsx'
 import { openedProject, visited } from './recent.ts'
 
 export type RouteProps = { params: Record<string, string>; query: Record<string, string>; path: string }
@@ -48,7 +49,7 @@ export function Factory(props: RouteProps) {
   const opened = project?.id
   useEffect(() => { if (opened) openedProject(opened) }, [opened])
   if (kind && !projectId) return <RecordNotFound kind={kind} id={key ?? ''} />
-  if (!on && !kind) return <Notice title="The software factory is off" text="Turn it on for this workspace, then open the project again." action="Open Settings" to="/settings/factory" />
+  if (!on && !kind) return <OffPage />
   const Alone = route?.Page ?? route?.WithoutProject
   if (!project && Alone) return <Alone {...props} />
   if (!project) return <Notice title="Project not found" text="It may have been deleted." action="Back to the Factory" to={FACTORY_START} />
@@ -60,7 +61,7 @@ export function Factory(props: RouteProps) {
   const item = params['item'] ?? null
   if (!module || (item && module.deeper !== section)) return <Notice title="Page not found" text="This page was moved or never existed." action={`Back to ${project.name}`} to={`/factory/${project.id}`} />
   return (
-    <FactoryFrame project={project} module={module.id} section={kind ? KINDS[kind].section ?? null : section} current={key ?? (id === 'documents' || id === 'agents' ? section : null)}>
+    <FactoryFrame project={project} module={module.id} section={kind ? KINDS[kind].section ?? null : section} current={key ?? (id === 'documents' || id === 'agents' ? section : id === 'settings' ? section ?? 'general' : null)}>
       {route?.Page ? <route.Page {...props} /> : <module.Page key={project.id} project={project} section={section} item={item} kind={kind} record={key} />}
     </FactoryFrame>
   )

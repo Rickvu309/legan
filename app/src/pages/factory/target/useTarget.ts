@@ -97,7 +97,9 @@ export function useTarget(order: Pick<WorkOrder, 'id' | 'project' | 'repository'
     if (does === 'choose_account') return open('account')
     if (does === 'add_computer') return actions.addComputer?.()
     if (does === 'retry') return retry()
-    navigate(machine && at !== 'computer' ? computersPath(order.project, machine, at) : computersPath(order.project, '', 'computer'))
+    const both = [choice.machine, state.account?.account.machine].flatMap(id => id ? `computer:${id}` : [])
+    if (at === 'both') return navigate(computersPath(order.project, '', both.join(' ') || 'computer'))
+    navigate(machine ? computersPath(order.project, machine, at) : computersPath(order.project, '', 'computer'))
   }
 
   const about = state.computer?.blocked ? choice.machine : state.account?.account.machine ?? choice.machine

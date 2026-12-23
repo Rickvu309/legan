@@ -45,6 +45,8 @@ note settings: a phase is saved by the server under the name the person gave it
 click button Documents, back to the main menu
 in complementary Factory: click link Settings
 url /settings
+in complementary Factory: click link Phases
+url /settings/phases
 drawn
 click button Add phase
 type First count
@@ -56,6 +58,7 @@ find button First count, rename
 see First count is the current phase.
 shot c-settings
 note tests: a case checks a criterion, and a failed result shows up on Home
+click button Settings, back to the main menu
 in complementary Factory: click link Tests
 url /tests
 drawn

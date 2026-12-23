@@ -53,12 +53,12 @@ function buildWords(computer: Computer, accounts: readonly AgentAccount[]): stri
   ].join(', ')
 }
 
-export function computerLine(computer: Computer, { seen, builds, accounts = [] }: { seen: string; builds: boolean; accounts?: readonly AgentAccount[] | undefined }): string {
+export function computerLine(computer: Computer, { seen, builds, accounts = [], windows = 'Writes documents. Can’t build work orders on Windows yet.' }: { seen: string; builds: boolean; accounts?: readonly AgentAccount[] | undefined; windows?: string | undefined }): string {
   if (!computer.lastSeenAt) return 'Not connected yet'
   if (computer.status !== 'online') return computer.pausedAt ? `Paused. Last seen ${seen}.` : `Last seen ${seen}. Wake it, or start Legan on it again.`
   if (computer.pausedAt) return 'Paused. Running work finishes. Nothing new starts here.'
   if (!builds || !readyIds(computer).length) return `${computer.os}, ${agentWords(computer)}`
-  if (isWindows(computer)) return `${computer.os}. Writes documents. Can’t build work orders on Windows yet.`
+  if (isWindows(computer)) return `${computer.os}. ${windows}`
   return `${computer.os}, ${buildWords(computer, accounts)}`
 }
 

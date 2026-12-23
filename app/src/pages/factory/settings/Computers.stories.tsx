@@ -55,6 +55,8 @@ export const SharedPartsStayInTheFactory: Story = {
     await waitFor(() => expect(getRoute().path).toBe(`${LIST}/mach_studio`))
     await waitFor(() => expect(main().getByText(/^This computer is yours\. You can use it in every project\./)).toBeVisible())
     await expect(leaves(), 'one computer').toEqual([])
+    await expect(main().getByText('Version 2.1.4. Ready for chats and work orders.')).toBeVisible()
+    await expect(main().queryByText(/Ready for documents/)).toBeNull()
     main().getByRole('button', { name: 'Remove' }).scrollIntoView()
     await userEvent.click(main().getAllByRole('link', { name: 'Computers' }).at(-1)!)
     await waitFor(() => expect(getRoute().path, 'Back').toBe(LIST))
@@ -138,9 +140,18 @@ export const FixChecks: Story = fixed({
   },
 })
 
-export const FixOneRepository: Story = fixed({ name: 'A repository in project settings lands on it', path: '/factory/invoices/settings', setup: fleet(), button: /^kestrel\/client-portal/, lands: STUDIO_PAGE, on: /^kestrel\/client-portal/ })
+export const FixOneRepository: Story = fixed({ name: 'A repository on General lands on it', path: '/factory/invoices/settings', setup: fleet(), button: /^kestrel\/client-portal/, lands: STUDIO_PAGE, on: /^kestrel\/client-portal/ })
 export const FixSharedRepository: Story = fixed({ name: 'A repository on several computers lands on the list', path: '/factory/invoices/settings', setup: fleet([studio(), box({ repos: [repo(PORTAL)] })]), button: /^kestrel\/client-portal/, lands: LIST, on: /^Studio Mac/ })
-export const FixComputer: Story = fixed({ name: 'A computer in project settings lands on its page', path: '/factory/invoices/settings', setup: fleet(), button: /^Build box/, lands: `${LIST}/mach_box`, on: /^Build box/ })
+export const FixVersions: Story = {
+  ...page('/work-order/WO-11', { setup: blockedOrder([studio({ proxy: { address: '100.64.0.6:7777', name: 'studio' } }), box()], [account('mach_box')]), beforeEach: answering(block('proxy_version')) }),
+  name: 'Fix: two versions of Legan ring both computers that could be the older one',
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await inPage(canvasElement).findAllByRole('button', { name: 'Open Computers' }))[0]!)
+    await waitFor(() => expect(getRoute().path).toBe(LIST))
+    await waitFor(() => expect([...canvasElement.querySelectorAll('[data-pointed]')].map(one => one.querySelector('.setlist-label')?.textContent)).toEqual([expect.stringMatching(/^Studio Mac/), expect.stringMatching(/^Build box/)]))
+    await expect(document.activeElement, 'the first one has the focus').toHaveTextContent(/^Studio Mac/)
+  },
+}
 
 export const NotFound: Story = {
   ...page(`${LIST}/mach_gone`, { setup: fleet() }),
