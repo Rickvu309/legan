@@ -68,9 +68,10 @@
 
 .fb-voice { display: grid; gap: var(--space-4); }
 .fb-voice-one { display: grid; gap: var(--space-2); }
-.fb-voice-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--text-sm); }
-.fb-voice-title { min-width: 0; overflow: hidden; font-weight: var(--weight-medium); color: var(--heading); text-overflow: ellipsis; white-space: nowrap; }
+.fb-voice-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); min-width: 0; font-size: var(--text-sm); }
+.fb-voice-title { max-width: calc(100% - 64px); overflow: hidden; font-weight: var(--weight-medium); color: var(--heading); text-overflow: ellipsis; white-space: nowrap; }
 .fb-voice-head:hover .fb-voice-title { text-decoration: underline; }
+.fb-voice-head .type-id { flex: none; color: var(--caption); }
 .fb-voice-words { flex: none; margin-left: auto; font: var(--type-caption); color: var(--caption); }
 
 .fb-dialog { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
