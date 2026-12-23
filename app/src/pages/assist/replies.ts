@@ -9,6 +9,7 @@ import type { AppState } from '../../lib/store.ts'
 import { elsewhereNow } from './pendingWork.ts'
 import { holdWhileSending } from './sendLock.ts'
 import { extrasOf, keepExtras } from './keptExtras.ts'
+import { markSent, unmarkSent } from './sentAgain.ts'
 import { newTrip } from './saveBeforeRun.ts'
 import type { Trip } from './saveBeforeRun.ts'
 
@@ -91,8 +92,18 @@ const readStops = (saved: string | undefined): string[] => {
   }
 }
 const stopsOf = (id: string): string[] => readStops(getState().composerDrafts?.[stopsKey(id)])
-export function keepStops(id: string, stops: readonly string[]): void {
+function keepStops(id: string, stops: readonly string[]): void {
   if (stops.length || stopsOf(id).length) saveDraft(stopsKey(id), stops.length ? JSON.stringify(stops.slice(-MOST_STOPS)) : '')
+}
+
+function addStop(id: string, requestId: string): void {
+  unmarkSent(requestId)
+  keepStops(id, [...stopsOf(id).filter(stop => stop !== requestId), requestId])
+}
+
+export function dropStop(id: string, requestId: string): void {
+  const stops = stopsOf(id)
+  if (stops.includes(requestId)) keepStops(id, stops.filter(stop => stop !== requestId))
 }
 
 const STOPS = /^session:([^:]+):stop:unsent$/
@@ -110,7 +121,8 @@ function attempt(id: string, { requestId, text, quote = null, with: carried }: A
   const call = calls.get(requestId)
   const reply: Reply = { requestId, text, quote, at: getState().pendingReplies?.[id]?.at ?? new Date().toISOString(), state: 'sending', ...(carried && { with: carried }) }
   const trip = newTrip()
-  keepStops(id, stopsOf(id).filter(stop => stop !== requestId))
+  markSent(requestId)
+  dropStop(id, requestId)
   dropQuote(id, quote)
   setReply(id, () => reply)
   keepUnsent(id, reply)
@@ -126,7 +138,7 @@ function attempt(id: string, { requestId, text, quote = null, with: carried }: A
     (error: Failure): Outcome => {
       const stopped = trip.cancelled || getState().pendingReplies?.[id]?.state === 'stopping'
       const unsure = stopped && trip.left && (!error?.status || error.status >= 500)
-      if (unsure) keepStops(id, [...stopsOf(id), requestId])
+      if (unsure) addStop(id, requestId)
       const reason = unsure ? 'unsure' : stopped ? 'stopped' : offline() || error?.network ? 'offline' : 'problem'
       const note = !stopped && (error?.code === 'document_unsaved' || error?.code === 'file_not_found') ? error.message : null
       mine(p => ({ ...p, state: 'failed', reason, note }))

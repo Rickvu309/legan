@@ -73,6 +73,7 @@
 .ses-late, .as-worked.is-ending > .as-fold-head { animation-delay: var(--duration-fast); animation-fill-mode: backwards; }
 .ses-seg .as-worked { margin: 0; }
 .ses-reply-box { display: contents; }
+.ses-reply-box > .as-sources { padding: var(--space-3) var(--space-4) 0; }
 .ses-callout-actions { display: flex; align-items: center; gap: var(--space-2); }
 .ses-callout .callout-text { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
 
