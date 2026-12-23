@@ -32,7 +32,11 @@ export function FactoryFrame({ project, module, current, children }: FrameProps)
         <SidebarItem className="fac-search" icon="railSearch" keys="Mod K" onClick={() => actions.commandMenu?.()}>Search</SidebarItem>
         {Aside && active ? (
           <>
-            <SidebarItem className="fac-back" icon="back" aria-label={`${active.label}, back to the main menu`} onClick={() => setAway(here)}>{active.label}</SidebarItem>
+            <SidebarItem className="fac-back" icon="back" aria-label={`${active.label}, back to the main menu`}
+              onClick={event => {
+                event.stopPropagation()
+                setAway(here)
+              }}>{active.label}</SidebarItem>
             <Aside project={project} current={current} />
           </>
         ) : (

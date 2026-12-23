@@ -75,6 +75,11 @@ export const OnAPhone: Story = {
     await expect(doc.querySelector('main.panel')!.getBoundingClientRect().right, 'the page reaches the edge of the phone').toBe(390)
     await userEvent.click(doc.querySelector<HTMLElement>('.side-toggle')!)
     await waitFor(() => expect(doc.querySelector('.side-peek .fac-switch')).not.toBeNull())
+    await userEvent.click(within(doc.body).getByRole('link', { name: 'Requirements' }))
+    await waitFor(() => expect(doc.querySelector('.side-peek')).toBeNull())
+    await userEvent.click(doc.querySelector<HTMLElement>('.side-toggle')!)
+    await userEvent.click(await within(doc.body).findByRole('button', { name: 'Requirements, back to the main menu' }))
+    await expect(await within(doc.body).findByRole('link', { name: 'Home' }), 'the drawer stays open on the main menu').toBeVisible()
   },
 }
 
