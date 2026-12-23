@@ -244,3 +244,26 @@ export function stepOver(rows: readonly OrderRow[], group: readonly OrderRow[], 
   const before = by < 0 ? other.id : others[others.findIndex(one => one.id === other.id) + 1]?.id ?? null
   return { places: placeBefore(rows, id, before), at: now + by + 1, of: siblings.length }
 }
+
+export function siblingBefore(group: readonly OrderRow[], row: OrderRow, before: string | null): string | null | undefined {
+  const here = new Map(group.map(one => [one.id, one]))
+  const above = (one: OrderRow | undefined): string | null => one?.parent && one.parent.id !== one.id && here.has(one.parent.id) ? one.parent.id : null
+  const parent = here.has(row.id) ? above(row) : null
+  const under = (id: string): boolean => {
+    const seen = new Set<string>()
+    for (let up = above(here.get(id)); up && !seen.has(up); up = above(here.get(up))) {
+      if (up === parent) return true
+      seen.add(up)
+    }
+    return false
+  }
+  const at = before === null ? group.length : group.findIndex(one => one.id === before)
+  if (parent) {
+    const start = group.findIndex(one => one.id === parent) + 1
+    const end = start + group.slice(start).findIndex(one => !under(one.id))
+    const last = end < start ? group.length : end
+    if (at < start || at > last) return undefined
+    return group.slice(at, last).find(one => above(one) === parent)?.id ?? group.slice(last).find(one => !under(one.id))?.id ?? null
+  }
+  return group.slice(at).find(one => above(one) === null)?.id ?? null
+}

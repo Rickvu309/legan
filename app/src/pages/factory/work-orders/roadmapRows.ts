@@ -1,4 +1,5 @@
 import type { WorkOrdersView } from '../../../../../shared/index.ts'
+import { RECORD_ROW_HEIGHT } from '../../../design-system/index.ts'
 import { arrange, slotsOf, type Arranged, type OrderFacts, type OrderGroup } from './arrange.ts'
 import { isDated, type Dated } from './roadmapScale.ts'
 import type { OrderRow } from './row.ts'
@@ -6,7 +7,7 @@ import { settled } from './rows.ts'
 
 const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
 
-export const ROW = TOUCH ? 44 : 40
+export const ROW = TOUCH ? 44 : RECORD_ROW_HEIGHT
 const APART = 8
 
 export type RoadItem =
