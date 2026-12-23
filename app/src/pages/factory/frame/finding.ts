@@ -25,7 +25,7 @@ const LIST_KEYS: Finding['shortcuts'] = [
   { label: 'Open', keys: '↵' },
   { label: 'Back to the list', keys: 'Esc' },
   { label: 'Open command menu', keys: '⌘ K' },
-  { label: 'Toggle left sidebar', keys: '[' },
+  { label: 'Toggle left sidebar', keys: '⌘ .' },
 ]
 
 type Place = { project: AppState['projects'][number]; module: ModuleId | null; section: string | null }
