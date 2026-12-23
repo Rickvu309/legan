@@ -72,6 +72,7 @@ const NAV: NavGroup[] = [
     { id: 'reviews', label: 'Reviews', icon: 'railReviews', to: '/settings/reviews', words: 'approval approver drafts' },
     { id: 'initiatives', label: 'Initiatives', icon: 'initiatives', to: '/settings/initiatives', words: 'goals updates' },
     { id: 'documents', label: 'Documents', icon: 'documents', to: '/settings/documents', words: 'docs access history export' },
+    { id: 'factory', label: 'Software factory', icon: 'gear', to: '/settings/factory', words: 'requirements blueprints work orders build code pull requests' },
   ] },
   { group: 'Integrations', items: [
     { id: 'connections', label: 'Integrations', icon: 'sConn', to: '/settings/connections', words: 'connections drive calendar outlook zoom dropbox' },

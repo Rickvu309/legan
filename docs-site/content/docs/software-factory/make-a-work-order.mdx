@@ -1,0 +1,56 @@
+---
+title: Make a work order
+description: Cut one piece out of an approved blueprint, say what is out of scope, and choose the repository.
+icon: folder
+---
+
+A work order is one piece of a blueprint that an agent can build and you can check. Keep it small: a piece you can read through in one review.
+
+## Create one
+
+You need an approved blueprint first.
+
+<Steps>
+<Step title="Start from the blueprint">
+Open the approved blueprint and select **New work order**. You can also start from the **Work orders** tab, or press <Kbd>N</Kbd> then <Kbd>W</Kbd>.
+</Step>
+<Step title="Say what to build">
+Give it a title and write what the agent should build.
+</Step>
+<Step title="Keep the criteria it covers">
+The criteria of the blueprint's requirements are filled in, each marked with its requirement. Remove the ones this work order won't cover, and add your own.
+</Step>
+<Step title="Choose the repository">
+The list shows the repositories you added on your computers. If it's empty, it offers a command to copy. Run it in the repository's folder, or see [Get a computer ready](/software-factory/get-a-computer-ready).
+</Step>
+<Step title="Create it">
+Select **Create work order**. It gets a key, such as `WO-1`.
+</Step>
+</Steps>
+
+## Finish the text
+
+On the work order's page, use **Out of scope** to say what the agent should leave alone. It's the simplest way to keep a build small.
+
+**Build with** shows the computer, the account and the model for the build. Legan fills in the computer and the account when there is only one that fits.
+
+## Mark it ready
+
+Select **Mark ready** when the text is finished. Nothing is built until you select **Build**. The work order needs text, at least one criterion and a repository first. To go on writing, open the **⋯** menu and select **Move back to draft**.
+
+<Screenshot story="pages-attempts--ready" alt="A work order that is ready to build, with its computer, account and repository at the side" />
+
+## When the blueprint gets a new revision
+
+A work order stays on the revision it was made from. When you approve a newer one, the work order says so. Select **See changes** to read what is different, then **Use revision 2** to move to it. You choose which changed criteria to take over. A build that is running keeps what it started with.
+
+## Cancel it
+
+Open the **⋯** menu and select **Cancel work order…**. It stays in the list with its attempts and reviews, and a build that is running stops. **Reopen work order** brings it back. A delivered work order can't be canceled.
+
+## See also
+
+<Cards>
+<Card title="Get a computer ready" href="/software-factory/get-a-computer-ready" icon="computer">Add a repository, its checks and an account.</Card>
+<Card title="Build a work order" href="/software-factory/build-a-work-order" icon="bot">Start the build and follow it.</Card>
+</Cards>

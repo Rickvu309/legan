@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { createStreamParser } from '../../runner/stream-json.mjs'
 import { probeAgents, questionOf } from '../../runner/agents.mjs'
 import { CHECKS, changeRemote, checkoutState, git, makeBench, pullRequests } from './factory/bench.mjs'
+import { FORMS, HARMLESS, actsOn } from './factory/github-reads.mjs'
 import { setMode, toolCalls } from './factory/state.mjs'
 import { FEEDBACK, WORK, fakeSecrets } from './factory/work.mjs'
 
@@ -207,6 +208,21 @@ test('gh opens one pull request per pushed branch, and lists it with the head Gi
   assert.match(again.stderr, /already exists:\nhttps:\/\/github\.com\/acme\/stock-room\/pull\/41/)
   const [pull] = JSON.parse(gh(b, 'pr', 'list', '--head', branch, '--json', 'number,headRefOid,body').stdout)
   assert.deepEqual(pull, { number: 41, headRefOid: git(b.remote, 'rev-parse', branch), body: 'REQ-1 revision 2' })
+})
+
+test('the stand-in acts on every form GitHub was seen to act on, and on none it left alone', () => {
+  for (const form of FORMS) for (const markdown of [true, false]) assert.ok(actsOn(`Fixes ${form}, thanks.`, { markdown }).length, form)
+  for (const text of HARMLESS) for (const markdown of [true, false]) assert.deepEqual(actsOn(`Fixes ${text}, thanks.`, { markdown }), [], text)
+  assert.deepEqual(actsOn('Run `fixes #12` now.', { markdown: true }), [])
+  assert.deepEqual(actsOn('Run `fixes #12` now.'), ['#12'])
+})
+
+test('gh keeps what would come alive in the title, the text or a commit message', t => {
+  const b = bench(t)
+  const branch = deliverable(b)
+  const made = gh(b, 'pr', 'create', '--title', 'Closes #12', '--body', 'Thanks @octocat', '--head', branch)
+  assert.equal(made.status, 0, made.stderr)
+  assert.deepEqual(pullRequests(b.computers.build.home)[0].acts, ['#12', '@octocat'])
 })
 
 test('each way delivery fails keeps its own answer, and a lost answer still leaves the pull request', t => {

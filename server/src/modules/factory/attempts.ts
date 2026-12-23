@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { HttpError, type AccountId, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
 import type { Block, WorkAttempt, WorkAttemptContent, WorkOrder, WorkReview, WorkTarget } from '../../../../shared/index.ts'
@@ -5,6 +6,7 @@ import type { RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { recordId, requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
+import { quiet } from './githubText.ts'
 import { factIn, feedbackFor, keptGuidance } from './feedback.ts'
 import { MAX_PROMPT_CHARS, buildPrompt, type Earlier } from './prompt.ts'
 
@@ -16,6 +18,8 @@ const startBody = z.object({ requestId, machine: recordId, account: recordId, mo
 const tooLong = (key: string) => new HttpError(422, 'too_much_text', `${key} is too long for one build. Shorten its acceptance criteria and what is out of scope, or split the work order.`)
 
 const attemptId = (order: string, n: number): string => `${order}:${n}`
+
+export const branchFor = (key: string, n: number, order: string): string => `legan/${key.toLowerCase()}-attempt-${n}-${createHash('sha256').update(order).digest('hex').slice(0, 6)}`
 
 export type Attempts = { content(accountId: AccountId, id: string, tx?: Tx): Promise<WorkAttemptContent | null> }
 
@@ -79,7 +83,7 @@ export function createAttempts({ requireAccount, platform, records, documents, m
     const run = await runs.start(accountId, {
       sessionId: session, requestId: `attempt:${attemptId(id, n)}`, projectId: order.project, title: `${order.key} ${title}`.slice(0, 200), message: `Attempt ${n}`, prompt,
       agent: target.agent, model, machineId: target.machine as MachineId,
-      work: { action: 'build', order: id, key: order.key, attempt: n, title, repository, from, ...(from && earlier?.accepted && { acceptUnchanged: true }), account: target.account, proxy: null },
+      work: { action: 'build', order: id, key: order.key, attempt: n, title: quiet(title), repository, branch: branchFor(order.key, n, id), from, ...(from && earlier?.accepted && { acceptUnchanged: true }), account: target.account, proxy: null },
     }, { tx })
     const attempt: WorkAttempt = {
       id: attemptId(id, n), order: id, project: order.project, n, session, title, outOfScope, criteria, pins, target, repository, checks, feedback,

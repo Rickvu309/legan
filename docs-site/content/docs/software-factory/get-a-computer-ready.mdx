@@ -1,0 +1,119 @@
+---
+title: Get a computer ready
+description: Add a repository and its checks, set up the safety sandbox, and connect a Claude Code or Codex account.
+icon: computer
+---
+
+Builds run on a Mac or a Linux computer you own. You allow three things on that computer, once: a repository, the safety sandbox, and an account. Legan can't add a repository or a check from the app.
+
+## Before you start
+
+- [Install the runner](/your-computer/install) on the computer. It has to be macOS or Linux.
+- Have the repository on it as a normal, full clone, with a remote you can fetch from.
+- Set your name and email in Git. Each build is saved as a commit by you.
+
+The commands on this page start with `~/.legan/bin/legan`, which is where the runner keeps its command. If `~/.local/bin` is on your PATH, `legan` on its own works too, once you have run one of these commands.
+
+## Add a repository
+
+Run this in the repository's folder, with the command that runs your tests:
+
+```bash
+~/.legan/bin/legan repo add . --check "npm test"
+```
+
+Legan answers with the repository, the branch it builds from, and the checks it will run. Builds start from the newest commit of the remote's default branch. Your own files and the branch you are on are never changed.
+
+A **check** is a command Legan runs after every build. You can add up to ten, and they run in the order you give them:
+
+```bash
+~/.legan/bin/legan repo add . --check "npm run lint" --check "npm test"
+```
+
+To change the checks, add the repository again with the full list. Checks you leave out are removed.
+
+| Command | What it does |
+| --- | --- |
+| `~/.legan/bin/legan repo list` | Shows the repositories Legan may build in, and what is wrong with any it can't use |
+| `~/.legan/bin/legan repo remove .` | Stops Legan from building in this one. Nothing in the folder changes |
+
+### Checks that need the internet
+
+Checks run without the internet. If one needs it, for example to download packages, allow it for that check only:
+
+```bash
+~/.legan/bin/legan repo add . --online-check "npm ci" --check "npm test"
+```
+
+### Tools outside the usual places
+
+A build can use the tools of the system and of common version managers, such as nvm, pyenv and rustup. If a check says a command wasn't found, open its folder to builds with `--tools <folder>`. Legan refuses your home folder and folders that hold saved sign-ins.
+
+## Set up the safety sandbox
+
+The agent's commands and your checks run inside a sandbox. macOS has one built in. Linux needs two small programs, and Ubuntu 24.04 also needs a rule that lets them start.
+
+Add the repository first, then ask Legan what is missing:
+
+```bash
+~/.legan/bin/legan status
+```
+
+If something is, it prints the commands for this computer. On Ubuntu 24.04 they are usually these:
+
+```bash
+sudo apt-get install -y bubblewrap socat
+printf 'abi <abi/4.0>,\ninclude <tunables/global>\n\nprofile bwrap /usr/bin/bwrap flags=(unconfined) {\n  userns,\n  include if exists <local/bwrap>\n}\n' | sudo tee /etc/apparmor.d/bwrap >/dev/null
+sudo systemctl reload apparmor
+```
+
+Run `~/.legan/bin/legan status` again. When it no longer mentions the sandbox, you are done.
+
+| Without the sandbox | What happens |
+| --- | --- |
+| Claude Code | It can edit files, but it can't run commands. Your checks show as **Not run** |
+| Codex | It can't build at all |
+
+## Connect an account
+
+A build uses the Claude Code or Codex sign-in on your computer. Legan uses it for work orders only after you connect it.
+
+<Steps>
+<Step title="Sign in on the computer">
+Skip this if Claude Code already works there. For Codex, use `codex` in place of `claude`.
+
+```bash
+~/.legan/bin/legan account login claude
+```
+
+This opens Claude Code's own sign-in. Legan never asks for your password and never sees it.
+</Step>
+<Step title="Open the computer in Legan">
+Open **Settings**, then **Computers**, and select the computer.
+</Step>
+<Step title="Connect it">
+Under **Accounts**, select **Connect** next to the account.
+</Step>
+</Steps>
+
+<Screenshot story="pages-accounts--ready-and-found" alt="The Accounts section of a computer, with one account connected and one that can be connected" />
+
+Only you can use an account you connect. Legan has no way to share one with someone else. **Disconnect account**, in the menu next to it, stops new builds from using it and ends one that is running. Claude Code or Codex stays signed in on the computer.
+
+## For delivery: GitHub's command line
+
+To open pull requests, install [GitHub's command line](https://cli.github.com), `gh`, on the same computer and sign in:
+
+```bash
+gh auth login
+```
+
+You can do this later. Building and reviewing work without it.
+
+## See also
+
+<Cards>
+<Card title="Build a work order" href="/software-factory/build-a-work-order" icon="bot">Start the first build.</Card>
+<Card title="What a build can do" href="/software-factory/what-a-build-can-do" icon="shield">What an agent can and can't reach.</Card>
+<Card title="When a build fails" href="/software-factory/when-a-build-fails" icon="alertCircle">Fix a computer or an account that isn't ready.</Card>
+</Cards>

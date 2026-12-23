@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
+import { actsOn } from './github-reads.mjs'
 import { logCall, readTool, writeTool } from './state.mjs'
 
 const home = process.env.STAND_IN_HOME
@@ -94,10 +95,11 @@ if (!tip(base)) quit(1, 'pull request create failed: GraphQL: Base ref must be a
 if (git(remote, 'rev-list', '--count', `${tip(base)}..${tip(head)}`).stdout.trim() === '0') quit(1, `pull request create failed: GraphQL: No commits between ${base} and ${head} (createPullRequest)`)
 const open = pulls().find(pull => pull.headRefName === head && pull.baseRefName === base && pull.state === 'OPEN')
 if (open) quit(1, `a pull request for branch "${head}" into branch "${base}" already exists:\n${open.url}`)
+const acts = [...actsOn(values.title), ...actsOn(body, { markdown: true }), ...actsOn(git(remote, 'log', '--format=%B', `${tip(base)}..${tip(head)}`).stdout)]
 const all = readTool(home, 'gh').pulls ?? []
 const number = 41 + all.length
 const url = `https://github.com/${named}/pull/${number}`
-writeTool(home, 'gh', { pulls: [...all, { repository: named, number, url, title: values.title, body, headRefName: head, headRefOid: tip(head), baseRefName: base, state: 'OPEN', isCrossRepository: false, isDraft: Boolean(values.draft), createdAt: new Date().toISOString() }] })
+writeTool(home, 'gh', { pulls: [...all, { repository: named, number, url, title: values.title, body, headRefName: head, headRefOid: tip(head), baseRefName: base, state: 'OPEN', isCrossRepository: false, isDraft: Boolean(values.draft), acts, createdAt: new Date().toISOString() }] })
 git(remote, 'update-ref', `refs/pull/${number}/head`, tip(head))
 if (mode === 'lost-answer') quit(1, 'Post "https://api.github.com/graphql": net/http: TLS handshake timeout')
 console.log(url)

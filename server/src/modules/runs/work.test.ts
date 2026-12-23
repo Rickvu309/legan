@@ -182,6 +182,22 @@ test('a stop that races a finish keeps what the computer reports: finished if it
   }
 })
 
+test('a build may report the branch the server named or the old name, each with a copy number, and no other', async () => {
+  const s = await bench()
+  const named = (n: number) => `${branchOf(n)}-7f3a2c`
+  const reported: [(n: number) => string, boolean, string][] = [
+    [named, true, 'done'], [n => `${named(n)}-2`, true, 'done'], [branchOf, true, 'done'], [n => `${branchOf(n)}-2`, true, 'done'], [branchOf, false, 'done'],
+    [n => `${branchOf(n)}-0b91de`, true, 'failed'], [named, false, 'failed'], [n => `${named(n)}-x`, true, 'failed'],
+  ]
+  for (const [i, [branch, names, state]] of reported.entries()) {
+    const n = i + 1
+    const run = await s.start(work(s.laptop.machineId, n, { work: { ...build(n), ...(names && { branch: named(n) }) } as WorkSpec }))
+    const spec = only(await s.claim(s.laptop.token))
+    await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 1, type: 'done', text: 'x', evidence: evidence({ branch: branch(n) }) }])
+    assert.equal((await s.runs.get(s.accountId, run.id))?.state, state, `${i} ${branch(n)}`)
+  }
+})
+
 test('a finish Legan can’t read, or that names another repository, another attempt’s branch or a file nobody sent, never counts as done', async () => {
   const s = await bench()
   const wrong: object[] = [
@@ -393,5 +409,57 @@ test('a build handed to a poll the computer has already given up reaches the pol
     assert.equal(spec.id, run.id)
     assert.equal((await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 1, type: 'failed', error: 'x' }])).status, 200)
     await givenUp
+  }
+})
+
+const REFUSED_BY_STOP = { type: 'failed', error: 'This run has ended in Legan.', reason: 'grant_refused' }
+const LATE_ENDS = [
+  ['its lost permission', REFUSED_BY_STOP], ['its own failure', { type: 'failed', error: 'Claude Code stopped with exit code 1.' }],
+  ['a question', { type: 'question', text: 'Which time zone?' }], ['a result nobody can read', { type: 'done', text: 'Done' }],
+] as const
+
+for (const [action, spec] of [['build', build()], ['delivery', deliver]] as const) {
+  for (const [what, end] of LATE_ENDS) {
+    test(`once a person stops a ${action}, ${what} ends it as stopped, and what it did before stays`, async () => {
+      const s = await bench()
+      const run = await s.start(work(s.desk.machineId, 1, { work: spec }))
+      const claimed = only(await s.claim(s.desk.token))
+      await s.report(s.desk.token, run.id, claimed.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'step', id: 'a', tool: 'Edit', label: 'Editing', detail: 'src/a.ts' }])
+      await s.runs.stop(s.accountId, run.id)
+      assert.equal((await s.report(s.desk.token, run.id, claimed.leaseToken, [{ seq: 3, ...end }])).status, 200)
+      const ended = await s.runs.get(s.accountId, run.id)
+      assert.deepEqual([ended?.state, ended?.error, ended?.reason, ended?.question, ended?.interrupted], ['stopped', null, null, null, false])
+      assert.deepEqual((await s.runs.events(s.accountId, run.id))?.events.map(event => event.type), ['started', 'step', 'stopped'])
+    })
+  }
+}
+
+test('a stopped build whose computer went silent ends as stopped, whether the computer comes back or its account ends', async () => {
+  for (const back of [true, false]) {
+    const s = await bench()
+    const run = await s.start(work(s.desk.machineId))
+    const claimed = only(await s.claim(s.desk.token))
+    await s.report(s.desk.token, run.id, claimed.leaseToken, [{ seq: 1, type: 'started' }])
+    await s.runs.stop(s.accountId, run.id)
+    await s.lose()
+    assert.equal(await s.state(run), 'lost')
+    if (back) await s.report(s.desk.token, run.id, claimed.leaseToken, [{ seq: 2, ...REFUSED_BY_STOP }])
+    else await s.accountEnds()
+    const ended = await s.runs.get(s.accountId, run.id)
+    assert.deepEqual([ended?.state, ended?.reason], ['stopped', null], String(back))
+    if (!back) assert.deepEqual(await s.poll(s.desk.token, [run.id], [CLAUDE], BUILDER), [{ type: 'stop', runId: run.id }])
+  }
+})
+
+test('a document run that fails or asks after a person stopped it ends as stopped too', async () => {
+  const s = await bench()
+  for (const [, end] of LATE_ENDS.slice(0, 3)) {
+    const run = await s.runs.start(s.accountId, { sessionId: `ses-${end.type}-${'reason' in end}`, agent: 'claude', message: 'Tóm tắt hợp đồng', machineId: s.desk.machineId })
+    const claimed = only(await s.claim(s.desk.token))
+    await s.report(s.desk.token, run.id, claimed.leaseToken, [{ seq: 1, type: 'started' }])
+    await s.runs.stop(s.accountId, run.id)
+    await s.report(s.desk.token, run.id, claimed.leaseToken, [{ seq: 2, ...end }])
+    const ended = await s.runs.get(s.accountId, run.id)
+    assert.deepEqual([ended?.state, ended?.error, ended?.question], ['stopped', null, null])
   }
 })

@@ -71,6 +71,8 @@ go /settings/initiatives
 drawn
 go /settings/documents
 drawn
+go /settings/factory
+drawn
 go /settings/connections
 drawn
 go /settings/connections/email
