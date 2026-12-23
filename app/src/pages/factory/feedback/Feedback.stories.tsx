@@ -122,6 +122,20 @@ export const Item: Story = {
   },
 }
 
+export const ItemKeys: Story = {
+  ...page(INBOX, { now }),
+  name: 'Feedback, J and K go through open records',
+  play: async ({ canvasElement }) => {
+    ;(await rowOf(canvasElement, 'FB-9')).focus()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(getRoute().path).toBe('/feedback/FB-9'))
+    await userEvent.keyboard('j')
+    await waitFor(() => expect(getRoute().path).toBe('/feedback/FB-8'))
+    await userEvent.keyboard('k')
+    await waitFor(() => expect(getRoute().path).toBe('/feedback/FB-9'))
+  },
+}
+
 export const ItemQuoted: Story = { ...page('/feedback/FB-1', { now }), name: 'Feedback in a theme, with a quote' }
 
 export const ItemDark: Story = { ...page('/feedback/FB-1', { now }), name: 'Feedback, dark', globals: { theme: 'dark' } }

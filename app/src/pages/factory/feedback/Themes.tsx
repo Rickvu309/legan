@@ -20,7 +20,6 @@ import { StepCell } from './ThemeNext.tsx'
 import { SheetActions } from './SheetParts.tsx'
 import { ThemesSelection } from './ThemesSelection.tsx'
 import { ThemeRecord } from './ThemeRecord.tsx'
-import { focusTable } from './useTriage.ts'
 import { useProgress } from './useProgress.ts'
 import { useThemes, useView } from './useFeedback.ts'
 
@@ -62,7 +61,6 @@ export function Themes({ project: { id: project }, open }: ListProps) {
   const go = (key: string | null) => key && navigate(recordPath('theme', key), { replace: true })
   useHotkey('j', () => go(around.next), { enabled: !!current })
   useHotkey('k', () => go(around.previous), { enabled: !!current })
-  useHotkey('j|k|arrowdown|arrowup', focusTable, { enabled: !current })
 
   const labelled = themes.some(theme => theme.labels.length)
   const columns = useMemo((): RecordTableColumn<ThemeRow>[] => [

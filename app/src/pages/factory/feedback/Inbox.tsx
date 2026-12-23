@@ -15,7 +15,7 @@ import { placeIcon, themeItems, typeItems, type MenuItem } from './menus.tsx'
 import { ITEM_FACETS, ITEM_SORTS, NOTHING, PLACE, PLACES, TYPE, TYPES, counted, itemText, joinItems, type Item, type Place } from './model.ts'
 import { SheetActions } from './SheetParts.tsx'
 import { useItems, useThemes, useView } from './useFeedback.ts'
-import { focusTable, useTriage } from './useTriage.ts'
+import { useTriage } from './useTriage.ts'
 
 const FEEDBACK: ListNoun = { one: 'piece of feedback', many: 'pieces of feedback', mass: 'feedback' }
 
@@ -55,7 +55,6 @@ export function Inbox({ project: { id: project }, open }: ListProps) {
   const go = (key: string | null) => key && navigate(recordPath('feedback', key), { replace: true })
   useHotkey('j', () => go(around.next), { enabled: !!current })
   useHotkey('k', () => go(around.previous), { enabled: !!current })
-  useHotkey('j|k|arrowdown|arrowup', focusTable, { enabled: !current })
   const sources = useMemo(() => [...new Set(items.map(item => item.source))], [items])
 
   const labelled = items.some(item => item.labels.length)
