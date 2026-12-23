@@ -5,7 +5,7 @@ import { DesignSystemProvider, Frame, OverlayHost } from '../../../design-system
 import { getRoute, hrefTo } from '../../../lib/router.ts'
 import { getState, reset, update, useStore } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
-import { smallProject } from '../home/storyRecords.ts'
+import { NO_RECORDS, smallProject } from '../home/storyRecords.ts'
 import { FactorySidebar } from './FactorySidebar.tsx'
 import { MODULES } from './modules.ts'
 
@@ -22,7 +22,7 @@ export const Home: Story = {
   play: async ({ canvasElement }) => {
     const side = await sidebar(canvasElement)
     await expect(side.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page')
-    await expect(side.getByRole('link', { name: /^Work orders \d+ need you$/ })).toBeVisible()
+    await expect(side.getByRole('link', { name: /^Work orders 1 needs you$/ })).toBeVisible()
     await userEvent.keyboard('gb')
     await expect(await side.findByRole('button', { name: 'Blueprints, back to the main menu' })).toBeVisible()
     await userEvent.keyboard('gw')
@@ -73,9 +73,40 @@ export const SwitchModule: Story = {
     await expect(side.queryByRole('link', { name: 'Task app' }), 'only pinned in the main list').toBeNull()
     await userEvent.click(side.getByRole('button', { name: 'Requirements, switch module' }))
     const menu = within(await screen.findByRole('menu', { name: 'Switch module' }))
-    await expect(menu.getAllByRole('menuitem')).toHaveLength(9)
+    await expect(menu.getAllByRole('menuitem')).toHaveLength(11)
     await userEvent.click(menu.getByRole('menuitem', { name: /^Work orders/ }))
     await waitFor(() => expect(getRoute().path).toBe('/factory/invoices/work-orders'))
+  },
+}
+
+export const NeedsYou: Story = {
+  ...page('/factory/invoices/documents', { setup: smallProject }),
+  name: 'Needs you opens over the page, is walked with the arrows, and gives focus back',
+  play: async ({ canvasElement }) => {
+    const side = await sidebar(canvasElement)
+    await userEvent.keyboard('gn')
+    const list = within(await screen.findByRole('dialog', { name: 'Needs you' }))
+    const rows = list.getAllByRole('link')
+    await expect(rows.map(one => one.textContent)).toEqual(['Send one reminder three days before the due dateWork orders / WO-1 / Build it again', 'Late payment reportBlueprints / BP-2 / Approve revision 2', 'All on Home'])
+    await waitFor(() => expect(rows[0]).toHaveFocus())
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}')
+    await expect(rows[2]).toHaveFocus()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(side.getByRole('button', { name: /^Needs you/ })).toHaveFocus())
+    await expect(getRoute().path, 'the page stays').toBe('/factory/invoices/documents')
+    await userEvent.keyboard('gn')
+    await userEvent.click(await screen.findByRole('link', { name: 'All on Home' }))
+    await waitFor(() => expect(within(canvasElement).getByRole('heading', { name: 'Needs you' })).toHaveFocus())
+  },
+}
+
+export const NothingNeedsYou: Story = {
+  ...page('/factory/invoices/work-orders', { setup: () => update(NO_RECORDS) }),
+  name: 'With nothing to do, Needs you says so and has no number',
+  play: async ({ canvasElement }) => {
+    const side = await sidebar(canvasElement)
+    await userEvent.click(side.getByRole('button', { name: 'Needs you' }))
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Nothing needs you right now' })).toHaveFocus())
   },
 }
 
@@ -138,7 +169,7 @@ function Fourteen() {
     <DesignSystemProvider people={[]} agent={getState().agent} routeHref={hrefTo}>
       <OverlayHost>
         <div style={{ height: 520 }}>
-          <Frame><FactorySidebar project={project} module="work-orders" current={null} waiting={{}} main={false} entering={entering} onMain={() => {}} onOpen={() => {}} onLink={() => {}} modules={modules} /></Frame>
+          <Frame><FactorySidebar project={project} module="work-orders" current={null} waiting={[]} running={0} main={false} entering={entering} onMain={() => {}} onOpen={() => {}} onLink={() => {}} modules={modules} /></Frame>
         </div>
       </OverlayHost>
     </DesignSystemProvider>

@@ -82,7 +82,7 @@ test('one line says what waits and what is being built', () => {
 test('a chat with an answer is there to go on with, and an empty one is not', () => {
   const chat = (id: string, changes: Partial<AgentChat> = {}): AgentChat => ({ id, kind: 'chat', title: id, prompt: '', issue: null, team: null, project: 'invoices', status: 'ready', startedAt: '', createdAt: '2027-01-02T00:00:00Z', messages: [{ id: 'm', role: 'user', text: 'Hi' }], sources: [], ...changes })
   const rows = leftOff(facts({ chats: [chat('done'), chat('busy', { busy: true }), chat('empty', { messages: [] })] }), [], new Set())
-  assert.deepEqual(rows.map(one => [one.id, one.step, one.chat]), [['done', '', { chatId: 'done' }], ['busy', 'Working', { chatId: 'busy' }]])
+  assert.deepEqual(rows.map(one => [one.id, one.step, one.to]), [['done', '', '/factory/invoices/agents/done'], ['busy', 'Working', '/factory/invoices/agents/busy']])
 })
 
 test('the counts in the sidebar add up to what Home lists', () => {

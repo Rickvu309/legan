@@ -1,4 +1,4 @@
-import type { Criterion, FactoryPhase, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage, WorkPins, WorkReview } from '../../../../shared/index.ts'
+import type { AgentRun, Criterion, FactoryPhase, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage, WorkPins, WorkReview } from '../../../../shared/index.ts'
 import { DEMO_TARGET } from './kit/fleet.ts'
 
 const PROJECT = 'invoices'
@@ -85,6 +85,15 @@ function attemptOf(order: WorkOrder, { day, path = 'server/jobs/reminders.ts' }:
   }
 }
 
+const LIVE: ReadonlySet<WorkAttempt['state']> = new Set(['queued', 'running', 'waiting_input'])
+const QUESTION = 'Which country’s public holidays count: the client’s, or Vietnam’s for everyone?'
+
+const runOf = ({ run, session, state, order, n, target, startedAt }: WorkAttempt, key: string): AgentRun => ({
+  id: run, session, requestId: null, issue: null, document: null, state, agent: target.agent, model: target.model, requestedModel: target.model, machine: state === 'queued' ? null : target.machine, requestedMachine: target.machine, queuedReason: null, queuedCause: null,
+  stopRequested: false, interrupted: false, lostWhile: null, sources: [], agentSessionId: null, question: state === 'waiting_input' ? QUESTION : null, text: null, error: null, reason: null, files: [], costUsd: null, durationMs: null, agentDurationMs: null, events: 0,
+  createdAt: startedAt, claimedAt: state === 'queued' ? null : startedAt, lostAt: null, endedAt: null, saving: false, notKept: false, work: { action: 'build', order, key, attempt: n },
+})
+
 const noteOf = (order: WorkOrder): string => `This one isn’t met yet: ${order.criteria[0]?.text ?? order.title}`
 
 const reviewOf = (order: WorkOrder, attempt: WorkAttempt, decision: WorkReview['decision'], day: number): WorkReview => ({
@@ -127,5 +136,6 @@ export const demoOrders = () => {
     if (delivery) workDeliveries.push(delivery)
     workOrders.push({ ...plain, attempts, latestAttempt: latest.id, acceptedAttempt: accepted ? latest.id : null, latestDelivery: delivery?.id ?? null })
   }
-  return { workOrders, workAttempts, workReviews, workDeliveries, factoryPhases: PHASES }
+  const agentRuns = workAttempts.filter(one => LIVE.has(one.state)).map(one => runOf(one, workOrders.find(order => order.id === one.order)!.key))
+  return { workOrders, workAttempts, workReviews, workDeliveries, agentRuns, factoryPhases: PHASES }
 }
