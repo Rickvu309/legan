@@ -43,7 +43,7 @@ export const BlueprintsList: Story = {
   ...page(LIST, { now }),
   name: 'Blueprints',
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement)
+    const canvas = within(await within(canvasElement).findByRole('main'))
     await seen(() => canvas.getByText('Send reminders from an hourly job'))
     await expect(canvas.getByText('Approved')).toBeVisible()
     await expect(canvas.getByText('Edited since revision 1')).toBeVisible()

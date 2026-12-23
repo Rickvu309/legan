@@ -9,7 +9,7 @@ import { CustomerVoice } from './CustomerVoice.tsx'
 import { blocksOfWords } from './words.ts'
 
 const meta = {
-  title: 'Pages/Factory/Feedback',
+  title: 'Pages/Factory feedback',
   id: 'pages-factory-feedback',
   tags: ['!autodocs'],
   parameters: pageParameters,
