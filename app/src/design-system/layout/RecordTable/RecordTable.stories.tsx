@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useMemo, useState, type ReactNode } from 'react'
-import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { CellText, RecordTable, type RecordTableColumn, type RecordTableLayout, type RecordTableProps } from './RecordTable.tsx'
 import type { DataTableGroup, DataTableKey, DataTableSort } from '../DataTable/DataTable.tsx'
 import { Icon } from '../../icons/Icon.tsx'
