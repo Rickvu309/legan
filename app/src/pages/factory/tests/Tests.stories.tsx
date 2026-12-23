@@ -60,6 +60,8 @@ export const CaseOverTheList: Story = {
   play: async ({ canvasElement }) => {
     const sheet = within(await within(canvasElement).findByRole('region', { name: /^TC-2 / }))
     await expect(sheet.getByRole('button', { name: 'Test again' })).toBeVisible()
+    const tag = within(sheet.getByRole('complementary', { name: 'Test case details' })).getByText('Ready to test again')
+    await expect(tag.parentElement!.scrollWidth).toBeLessThanOrEqual(tag.parentElement!.clientWidth)
     await expect(sheet.getByRole('textbox', { name: 'Expected result of step 2' })).toHaveValue('No email goes out for this invoice.')
     await expect(within(sheet.getByRole('region', { name: 'Results' })).getAllByRole('link')).toHaveLength(2)
   },

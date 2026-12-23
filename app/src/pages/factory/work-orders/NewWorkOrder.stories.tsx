@@ -95,7 +95,7 @@ export const WithoutBlueprint: Story = {
     const dialog = await open(canvasElement)
     await userEvent.type(dialog.getByRole('textbox', { name: 'Work order title' }), 'Say when an invoice was opened')
     await userEvent.keyboard('{Control>}{Enter}{/Control}')
-    await waitFor(() => expect(screen.getByText('WO-24 created')).toBeVisible())
+    await waitFor(() => expect(screen.getByText(`${newest().key} created`)).toBeVisible())
     await expect(newest()).toMatchObject({ title: 'Say when an invoice was opened', pins: null, stage: 'draft', phase: 'phs-2', assignee: 'mv' })
     await expect(newest()).not.toHaveProperty('type')
     await expect(newest()).not.toHaveProperty('priority')
@@ -133,7 +133,7 @@ export const OneComputer: Story = {
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Choose later' }))
     await userEvent.type(dialog.getByRole('textbox', { name: 'Work order title' }), 'Say when an invoice was opened')
     await userEvent.click(dialog.getByRole('button', { name: 'Create work order' }))
-    await waitFor(() => expect(screen.getByText('WO-24 created')).toBeVisible())
+    await waitFor(() => expect(screen.getByText(`${newest().key} created`)).toBeVisible())
     await expect(newest().target).toBeNull()
   },
 }
