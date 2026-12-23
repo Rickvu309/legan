@@ -20,3 +20,19 @@ export function visited(project: string, visit: Omit<Visit, 'at'>, now: Date = n
     localStorage.setItem(storageKey(project), JSON.stringify([{ ...visit, at: now.toISOString() }, ...others].slice(0, KEPT)))
   } catch {}
 }
+
+const LAST = 'legan.factory.last'
+
+export function lastProject(): string | null {
+  try {
+    return localStorage.getItem(LAST)
+  } catch {
+    return null
+  }
+}
+
+export function openedProject(id: string): void {
+  try {
+    localStorage.setItem(LAST, id)
+  } catch {}
+}

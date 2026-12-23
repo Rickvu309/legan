@@ -22,6 +22,7 @@ import type { SurfaceHandle } from './DocumentSurface.tsx'
 import { downloadItems } from './documentMenu.ts'
 import { useSurfaceView } from './documentView.ts'
 import { documentMark } from '../../../lib/documentMark.ts'
+import { documentPath, pathInHome, type DocumentHome } from './links.ts'
 
 type ToastOptions = NonNullable<Parameters<typeof toast>[1]>
 
@@ -46,6 +47,7 @@ type Props = {
   params: { id?: string | undefined }
   query: DocQuery
   documentId: string
+  home?: DocumentHome | undefined
 }
 
 onDocumentSave(e => {
@@ -54,7 +56,7 @@ onDocumentSave(e => {
   if (e.status === 'restored') toast(`Restored what you typed in “${e.title || 'Untitled'}” before the page closed. Saving it now.`, { replaceKey: 'doc-save-' + e.id, action: 'Open', onAction: () => navigate('/document/' + e.id) })
   else if (e.status === 'conflict') {
     update(s => ({ keptEdits: { ...s.keptEdits, [e.id]: e.version!.n } }))
-    if (getRoute().path !== '/document/' + e.id) toast(`“${getState().documents.find(d => d.id === e.id)?.title || 'Untitled'}” changed elsewhere. Your edits weren’t applied and are kept as version ${e.version!.n}.`, { ...options, action: 'Compare', onAction: () => navigate(`/document/${e.id}?v=history&n=${e.version!.n}`) })
+    if (!getRoute().path.endsWith('/' + e.id)) toast(`“${getState().documents.find(d => d.id === e.id)?.title || 'Untitled'}” changed elsewhere. Your edits weren’t applied and are kept as version ${e.version!.n}.`, { ...options, action: 'Compare', onAction: () => navigate(`/document/${e.id}?v=history&n=${e.version!.n}`) })
   }
   else if (e.status === 'error') toast(refusalText(e.error, 'save'), options)
 })
@@ -74,7 +76,9 @@ onRoute(() => {
   lastRoute = raw
 })
 
-export function DocPage({ params, query, documentId }: Props) {
+export function DocPage({ params, query, documentId, home }: Props) {
+  const pathOf = (docId: string) => documentPath(home, docId)
+  const open = (to: string) => navigate(pathInHome(home, to))
   const isNew = !params.id || params.id === 'new'
   const [newId, setNewId] = useState<string | null>(null)
   const id = isNew ? newId : params.id
@@ -87,7 +91,7 @@ export function DocPage({ params, query, documentId }: Props) {
   const me = useStore(s => s.session.me)
   const workspace = useStore(s => s.workspace)
   const preferences = useStore(s => s.settings.features?.documents)
-  const scope = documentScope(query, teams, preferences?.access)
+  const scope = home?.place ?? documentScope(query, teams, preferences?.access)
   const initialTeam = isNew ? teams.find(t => t.id === scope.team) : null
   const role = doc && documentRole(doc, me)
   const surface = useRef<SurfaceHandle>(null)
@@ -96,18 +100,18 @@ export function DocPage({ params, query, documentId }: Props) {
   const [view, chooseView] = useSurfaceView(doc, { linked: query.view })
 
   useEffect(() => {
-    if (isNew && newId) navigate('/document/' + newId, { replace: true })
-  }, [isNew, newId])
+    if (isNew && newId) navigate(pathOf(newId), { replace: true })
+  }, [isNew, newId]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!isNew && role) patch('documents', params.id!, { viewed: Date.now() }) }, [params.id, role]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (query.print !== '1' || !doc) return
     surface.current?.print()
-    navigate(`/document/${id}?view=layout`, { replace: true })
+    navigate(`${pathOf(id!)}?view=layout`, { replace: true })
   }, [query.print, !!doc]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (query.fill !== '1' || !doc) return
     surface.current?.flagMissingFields()
-    navigate(`/document/${id}?view=reading`, { replace: true })
+    navigate(`${pathOf(id!)}?view=reading`, { replace: true })
   }, [query.fill, !!doc]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const create = (t: string, body: Block[]) => {
@@ -137,23 +141,23 @@ export function DocPage({ params, query, documentId }: Props) {
   const history = preferences?.history !== false && query.v === 'history' && doc
   const team = doc ? teams.find(t => t.id === documentTeam(doc, projects)) : initialTeam
   const workspaceDoc = doc ? doc.visibility === 'Workspace' && !doc.draft : query.scope === 'workspace'
-  const documentsPath = team ? '/team/' + team.id + '/documents' : workspaceDoc ? '/workspace?tab=documents' : '/documents'
+  const documentsPath = home ? home.list : team ? '/team/' + team.id + '/documents' : workspaceDoc ? '/workspace?tab=documents' : '/documents'
   const openHistory = () => {
     flush()
     settleDocument(id)
-    navigate(`/document/${id}?v=history`, { replace: !deck })
+    navigate(`${pathOf(id!)}?v=history`, { replace: !deck })
   }
-  const setHistory = (open: boolean) => navigate(`/document/${id}${open ? '?v=history' : ''}`, { replace: !deck })
+  const setHistory = (open: boolean) => navigate(`${pathOf(id!)}${open ? '?v=history' : ''}`, { replace: !deck })
   const setView = (v: string) => {
     chooseView(v)
-    navigate(`/document/${isNew ? 'new' : id}${v === defaultViewOf(doc) ? '' : '?view=' + v}`, { replace: true })
+    navigate(`${pathOf(isNew ? 'new' : id!)}${v === defaultViewOf(doc) ? '' : '?view=' + v}`, { replace: true })
   }
   const [comparing, setComparing] = useState<string | null>(null)
   const actionItems = useDocumentActions(() => ({ doc: getState().documents.find(d => d.id === idRef.current), anchor: more.current }), undefined, {
     comparing,
     flush,
     place: changes => ensureAndPatch(changes),
-    addPage: () => addDocumentPage(ensure()),
+    addPage: () => addDocumentPage(ensure(), open),
     rename: () => surface.current?.focusTitle(),
     useKept: () => surface.current?.useKept(),
     share: () => share.show(),
@@ -161,10 +165,10 @@ export function DocPage({ params, query, documentId }: Props) {
     delete: () => del(),
     download: doc && downloadItems(doc, { flush, onFill: () => surface.current?.flagMissingFields(), onPrint: () => surface.current?.print() }),
   })
-  useHotkey('escape', () => navigate(cameFrom || documentsPath), { enabled: !!doc && !history })
+  useHotkey('escape', () => navigate((!home && cameFrom) || documentsPath), { enabled: !!doc && !history })
 
   if (!isNew && !doc) {
-    return <Panel title={<Crumbs items={[{ label: 'Documents', to: '/documents' }, { label: 'Not found' }]} />}><EmptyState title="Document not found" text="It may have been deleted."><Button kind="primary" onClick={() => navigate('/documents')}>Back to documents</Button></EmptyState></Panel>
+    return <Panel title={<Crumbs items={[{ label: 'Documents', to: home?.list ?? '/documents' }, { label: 'Not found' }]} />}><EmptyState title="Document not found" text="It may have been deleted."><Button kind="primary" onClick={() => navigate(home?.list ?? '/documents')}>Back to documents</Button></EmptyState></Panel>
   }
 
   if (doc && !role) return <NoAccess docId={doc.id} docTitle={doc.title} owner={doc.owner} team={teams.find(t => t.id === doc.team)?.name} />
@@ -180,8 +184,8 @@ export function DocPage({ params, query, documentId }: Props) {
     : { label: <span className="ws-crumb"><WorkspaceAvatar size={16} label={workspace.initials} color={workspace.color} /><span className="ws-crumb-name">{workspace.name}</span></span>, to: '/workspace' }
   const docLabel = <span className="ws-crumb"><Icon name={docIcon} size={16} /><span className="ws-crumb-title" title={name}>{name}</span></span>
   const crumbs: Crumb[] = [
-    placeCrumb,
-    ...(shownParent ? [{ label: <span className="ws-crumb"><Icon name="docRow" size={16} /><span className="ws-crumb-name">{shownParent.title}</span></span>, to: '/document/' + shownParent.id }] : []),
+    home ? { label: <span className="ws-crumb"><span className="ws-crumb-name">Documents</span></span>, to: home.list } : placeCrumb,
+    ...(shownParent ? [{ label: <span className="ws-crumb"><Icon name="docRow" size={16} /><span className="ws-crumb-name">{shownParent.title}</span></span>, to: pathOf(shownParent.id) }] : []),
     { label: docLabel },
   ]
   function del() {
@@ -232,14 +236,14 @@ export function DocPage({ params, query, documentId }: Props) {
   const newDocument = {
     create,
     icon: place.kind === 'team' ? place.icon : scope.visibility === 'Workspace' ? 'building' : 'shield',
-    label: initialTeam?.name || (scope.visibility === 'Workspace' ? workspace.name : 'Private draft'),
+    label: projects.find(p => p.id === home?.place.project)?.name || initialTeam?.name || (scope.visibility === 'Workspace' ? workspace.name : 'Private draft'),
   }
 
-  const keptNote = doc && !deck && <KeptNote doc={doc} onCompare={n => navigate(`/document/${id}?v=history&n=${n}`)} />
+  const keptNote = doc && !deck && <KeptNote doc={doc} onCompare={n => navigate(`${pathOf(id!)}?v=history&n=${n}`)} />
 
   return (
     <DocumentSurface ref={surface} id={id} view={view} onViewChange={setView} history={!!history} onHistoryChange={setHistory}
-      onAskLegan={askLegan} onAskAbout={actions.askLegan ? askAbout : undefined} onOpenPage={navigate} onComparing={setComparing} newDocument={newDocument}>
+      onAskLegan={askLegan} onAskAbout={actions.askLegan ? askAbout : undefined} onOpenPage={open} home={home} onComparing={setComparing} newDocument={newDocument}>
       {({ toolbar, body, bodyClassName }) => (
         <Panel className="ws-doc-panel" title={titleNode} actions={actionsRight} toolbar={toolbar} bodyClassName={bodyClassName}>{keptNote}{body}</Panel>
       )}

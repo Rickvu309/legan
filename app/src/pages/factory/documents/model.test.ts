@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { Doc } from '../../../../../shared/index.ts'
+import { belongsTo, documentRows, documentTree, editorOf } from './model.ts'
+
+const doc = (id: string, changes: Partial<Doc> = {}): Doc => ({ id, title: id, owner: 'mv', project: 'p', ...changes })
+const shape = (docs: Doc[], order: 'newest' | 'name' = 'newest') => documentRows(documentTree('p', docs, order)).map(one => [one.label, one.depth, one.last])
+
+test('a document belongs by its project, by a link, or through the document it sits in', () => {
+  const documents = [doc('own'), doc('linked', { project: 'other' }), doc('page', { project: null, parent: 'linked' }), doc('away', { project: 'other', parent: 'own' }), doc('loose', { project: null })]
+  const here = belongsTo({ id: 'p', resources: ['linked'] }, documents)
+  assert.deepEqual(documents.filter(one => here(one.id)).map(one => one.id), ['own', 'linked', 'page'])
+  assert.equal(here('missing'), false)
+})
+
+test('a new page brings its parent to the top, and A to Z sorts every level', () => {
+  const documents = [doc('page 10', { parent: 'Báo cáo' }), doc('Ăn'), doc('page 2', { parent: 'Báo cáo' }), doc('Báo cáo')]
+  assert.deepEqual(shape(documents), [['Báo cáo', 0, false], ['page 10', 1, false], ['page 2', 1, true], ['Ăn', 0, true]])
+  assert.deepEqual(shape(documents, 'name').map(one => one[0]), ['Ăn', 'Báo cáo', 'page 2', 'page 10'])
+})
+
+test('no document is lost when its parent is hidden or two hold each other', () => {
+  assert.deepEqual(shape([doc('orphan', { parent: 'hidden' }), doc('a', { parent: 'b' }), doc('b', { parent: 'a' }), doc('c', { parent: 'a' })]),
+    [['orphan', 0, false], ['a', 0, false], ['c', 1, true], ['b', 0, true]])
+})
+
+test('the row names who edited last', () => {
+  assert.equal(editorOf(doc('x', { touched: 1, editor: 'ln' })), 'ln')
+  assert.equal(editorOf(doc('x', { owner: null, createdBy: 'legan' })), 'legan')
+  assert.equal(editorOf(doc('x', { updatedBy: 'hp' })), 'hp')
+})

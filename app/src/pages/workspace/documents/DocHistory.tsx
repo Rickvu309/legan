@@ -111,13 +111,13 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
   const versions = useMemo(() => foldAutosaves(all), [all])
   const autosaves = useMemo(() => new Set(all.filter(isAutosave).map(v => v.n)), [all])
   const route = useRoute()
-  const addressed = route.path === `/document/${doc.id}` && route.query['v'] === 'history'
+  const addressed = route.path.endsWith('/' + doc.id) && route.query['v'] === 'history'
   const asked = addressed && /^\d+$/.test(route.query['n'] ?? '') ? Number(route.query['n']) : null
   const [picked, setPicked] = useState<number | null>(null)
   const wanted = useStore(s => s.historyAsk?.[doc.id]) ?? null
   useEffect(() => () => update(s => ({ historyAsk: Object.fromEntries(Object.entries(s.historyAsk ?? {}).filter(([key]) => key !== doc.id)) })), [doc.id])
   const selected = (addressed ? asked : picked) ?? wanted
-  const setSelected = (n: number) => (addressed ? navigate(`/document/${doc.id}?v=history&n=${n}`, { replace: true }) : setPicked(n))
+  const setSelected = (n: number) => (addressed ? navigate(`${route.path}?v=history&n=${n}`, { replace: true }) : setPicked(n))
   const [highlight, setHighlight] = useState(true)
   const [compare, setCompare] = useState<string | null>(null)
   const [restoring, setRestoring] = useState(false)

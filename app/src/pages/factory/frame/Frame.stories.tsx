@@ -68,7 +68,7 @@ export const OnAPhone: Story = {
   ...inFrame('pages-factory-frame--home-dark', 390, 'Factory home at 390 px'),
   name: 'On a phone the sidebar is a drawer',
   play: async ({ canvasElement }) => {
-    const { doc } = await frameReady(canvasElement, 'pages-factory-frame--home-dark', (found: Document) => found.querySelector('.fac-row'))
+    const { doc } = await frameReady(canvasElement, 'pages-factory-frame--home-dark', (found: Document) => found.querySelector('.fac-home-row'))
     await expect(doc.querySelector('main.panel')!.getBoundingClientRect().right, 'the page reaches the edge of the phone').toBe(390)
     await userEvent.click(doc.querySelector<HTMLElement>('.side-toggle')!)
     await waitFor(() => expect(doc.querySelector('.side-peek .fac-switch')).not.toBeNull())
@@ -113,4 +113,19 @@ export const WithTheRail: Story = {
   ...page('/factory/invoices'),
   name: 'Beside the rail it shows no second account menu',
   play: async ({ canvasElement }) => { await expect((await sidebar(canvasElement)).queryByRole('button', { name: /^Account: / })).toBeNull() },
+}
+
+export const Start: Story = {
+  ...page('/factory', { setup: () => localStorage.setItem('legan.factory.last', 'invoices') }),
+  name: 'The bare address opens the project used last',
+  play: async () => { await waitFor(() => expect(getRoute().path).toBe('/factory/invoices')) },
+}
+
+export const NoProject: Story = {
+  ...page('/factory', { setup: () => update({ projects: [] }) }),
+  name: 'Without a project it asks for one',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'New project' }))
+    await expect(await screen.findByRole('dialog', { name: 'New project' })).toBeVisible()
+  },
 }

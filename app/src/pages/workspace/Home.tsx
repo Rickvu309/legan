@@ -2,7 +2,7 @@ import { ActionMenu, Avatar, Button, EmptyChord, EmptyState, Textarea } from '..
 import { useDisplayPeople } from '../../lib/presentation.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { getState, update, useStore } from '../../lib/store.ts'
-import { available } from '../../lib/available.ts'
+import { available, factoryOn } from '../../lib/available.ts'
 import { Health } from './common.tsx'
 import { HomePage } from './home/HomePage.tsx'
 import { HomeSection } from './home/Section.tsx'
@@ -47,8 +47,33 @@ function ProjectUpdates() {
   )
 }
 
+const NONE: never[] = []
+const FACTORY_SHOWN = 5
+
+function FactoryProjects() {
+  const projects = useStore(s => s.projects)
+  const requirements = useStore(s => s.requirements) ?? NONE
+  const orders = useStore(s => s.workOrders) ?? NONE
+  const newest = new Map<string, string>()
+  for (const { project, updatedAt, createdAt } of [...requirements, ...orders]) {
+    const at = updatedAt ?? createdAt
+    if (at > (newest.get(project) ?? '')) newest.set(project, at)
+  }
+  const shown = projects.filter(p => newest.has(p.id)).toSorted((a, b) => newest.get(b.id)!.localeCompare(newest.get(a.id)!)).slice(0, FACTORY_SHOWN)
+  const open = <Button kind={shown.length ? 'ghost' : 'secondary'} href={hrefTo('/factory')}>Open the Factory</Button>
+  if (!shown.length) return <HomeSection title="Software factory"><EmptyState variant="inline" title="Write what a project should do, and agents build it" action={open} /></HomeSection>
+  return (
+    <HomeSection title="Software factory" actions={open}>
+      <ul className="home-updates home-factory">
+        {shown.map(p => <li key={p.id}><a href={hrefTo('/factory/' + p.id)}><strong>{p.name}</strong><span className="home-date">{whenText(newest.get(p.id), { day: true })}</span></a></li>)}
+      </ul>
+    </HomeSection>
+  )
+}
+
 export function WorkspaceHome({ query }: { query: { tab?: string } }) {
   const ws = useStore(s => s.workspace)
+  const factory = useStore(factoryOn)
   const admin = useStore(s => s.people.find(p => p.id === s.session.me)?.role === 'Admin')
   const options = (
     <ActionMenu label="Workspace options" align="start" width={232} items={() => [
@@ -63,6 +88,7 @@ export function WorkspaceHome({ query }: { query: { tab?: string } }) {
     : ws.description && <p className="home-description">{ws.description}</p>
   return (
     <HomePage tab={query.tab === 'documents' ? 'documents' : 'overview'} options={options} description={description}>
+      {factory && <FactoryProjects />}
       <ProjectUpdates />
     </HomePage>
   )

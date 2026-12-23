@@ -7,6 +7,7 @@ import { useBuild } from './attempts/useBuild.tsx'
 import { openNewBlueprint } from './blueprints/NewBlueprint.tsx'
 import { openRevisions } from './blueprints/Revisions.tsx'
 import { Factory, type RouteProps } from './frame/Factory.tsx'
+import { Start } from './frame/Start.tsx'
 import { DeliverySlot } from './delivery/DeliverySlot.tsx'
 import { useDelivery } from './delivery/useDelivery.tsx'
 import { compose, dialogs } from './kit/compose.ts'
@@ -20,6 +21,7 @@ import { slots } from './work-orders/slots.ts'
 type Route = { path: string; area: 'home'; layout: 'rail'; Component: ComponentType<RouteProps> }
 
 export const routes: Route[] = [
+  { path: '/factory', area: 'home', layout: 'rail', Component: Start },
   { path: '/factory/:project', area: 'home', layout: 'rail', Component: Factory },
   { path: '/factory/:project/:module', area: 'home', layout: 'rail', Component: Factory },
   { path: '/factory/:project/:module/:section', area: 'home', layout: 'rail', Component: Factory },

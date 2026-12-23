@@ -85,6 +85,7 @@
 .home-recent :is(.home-doc-name, .home-author) > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .home-content .home-recent .home-author { display: flex; color: var(--heading); }
 .home-content .home-updates li > a { display: grid; grid-template-columns: minmax(0, 1fr) 120px 26% 64px; row-gap: var(--space-1); padding-block: var(--space-3); }
+.home-content .home-factory li > a { grid-template-columns: minmax(0, 1fr) auto; }
 .home-updates strong { font-weight: var(--weight-medium); }
 .home-summary, .home-hint { display: block; color: var(--muted); font-weight: var(--weight-regular); line-height: var(--leading-normal); grid-column: 1 / -1; }
 .home-work .home-summary { margin-top: var(--space-1); }

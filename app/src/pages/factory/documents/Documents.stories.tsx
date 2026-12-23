@@ -1,0 +1,77 @@
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { getRoute } from '../../../lib/router.ts'
+import { getState, patch, update } from '../../../lib/store.ts'
+import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
+
+const meta = { title: 'Pages/Factory documents', id: 'pages-factory-documents', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
+
+export default meta
+
+type Story = StoryObj<typeof meta>
+
+const LIST = '/factory/q1-launch/documents'
+const nest = () => patch('documents', 'review-notes', { parent: 'q1-brief' })
+const main = async (canvasElement: HTMLElement) => within(await within(canvasElement).findByRole('main'))
+const sidebar = async (canvasElement: HTMLElement) => within(await within(canvasElement).findByRole('complementary', { name: 'Factory' }))
+
+export const List: Story = {
+  ...page(LIST, { setup: nest }),
+  play: async ({ canvasElement }) => {
+    const c = await main(canvasElement)
+    await userEvent.click(await c.findByRole('link', { name: 'Alert review notes' }))
+    await waitFor(() => expect(getRoute().path).toBe(LIST + '/review-notes'))
+    const side = await sidebar(canvasElement)
+    await expect(side.getByRole('link', { name: 'Alert review notes' })).toHaveAttribute('aria-current', 'page')
+  },
+}
+
+export const ListDark: Story = { ...page(LIST, { setup: nest }), globals: { theme: 'dark' } }
+
+export const OpenPage: Story = {
+  ...page(LIST + '/review-notes', { setup: nest }),
+  name: 'The way back from a page stays in the Factory',
+  play: async ({ canvasElement }) => {
+    const c = await main(canvasElement)
+    await userEvent.click(await c.findByRole('link', { name: 'Tax alert brief' }))
+    await waitFor(() => expect(getRoute().path).toBe(LIST + '/q1-brief'))
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(getRoute().path).toBe(LIST))
+  },
+}
+
+export const NewDocument: Story = {
+  ...page(LIST),
+  name: 'A new document belongs to the project',
+  play: async ({ canvasElement }) => {
+    const c = await main(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'New document' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /^New document/ }))
+    await userEvent.type(await c.findByRole('textbox', { name: 'Title' }), 'Phỏng vấn')
+    await waitFor(() => expect(getRoute().path).toMatch(/\/documents\/doc-/))
+    await waitFor(() => expect(getState().documents.find(one => one.title === 'Phỏng vấn')?.project).toBe('q1-launch'))
+  },
+}
+
+export const Empty: Story = {
+  ...page(LIST, { setup: () => update(s => ({ documents: [], projects: s.projects.map(one => ({ ...one, resources: [], files: [] })) })) }),
+  play: async ({ canvasElement }) => { await expect(await within(canvasElement).findByText('No documents yet')).toBeVisible() },
+}
+
+export const LongTitles: Story = {
+  ...page(LIST, { setup: () => {
+    nest()
+    patch('documents', 'q1-brief', { title: 'Biên_bản_phỏng_vấn_khách_hàng_về_quyết_toán_thuế_thu_nhập_doanh_nghiệp_2026_bản_cuối_cùng' })
+    patch('documents', 'review-notes', { title: 'Tổng hợp ý kiến của kế toán trưởng về việc nhắc hạn nộp hồ sơ quyết toán trước ngày 31 tháng 3', draft: true, owner: getState().session.me })
+  } }),
+}
+
+export const OnAPhone: Story = {
+  ...inFrame('pages-factory-documents--long-titles', 320, 'Documents at 320 px'),
+  name: 'Long titles fit a 320 px phone',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-documents--long-titles', (found: Document) => found.querySelector('.fac-doc-row'))
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(320)
+  },
+}

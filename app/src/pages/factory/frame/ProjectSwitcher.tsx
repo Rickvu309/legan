@@ -3,9 +3,8 @@ import { Icon, Menu, SidebarItem, useHasRail, usePopover } from '../../../design
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
-import { modulePath, type ModuleId } from './paths.ts'
+import { isOpen, modulePath, type ModuleId } from './paths.ts'
 
-const CLOSED = new Set(['completed', 'canceled'])
 const SEARCH_FROM = 9
 
 export function ProjectSwitcher({ project, module }: { project: Project; module: ModuleId }) {
@@ -13,7 +12,7 @@ export function ProjectSwitcher({ project, module }: { project: Project; module:
   const rail = useHasRail()
   const projects = useStore(s => s.projects)
   const workspace = useStore(s => s.workspace.name)
-  const shown = projects.filter(one => one.id === project.id || !CLOSED.has(one.status))
+  const shown = projects.filter(one => one.id === project.id || isOpen(one))
   const home = (id: string) => navigate(modulePath(id))
   return (
     <>

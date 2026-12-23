@@ -4,7 +4,7 @@ import { getRoute } from '../../../lib/router.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 
-const meta = { title: 'Pages/Factory/Home', id: 'pages-factory-home', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
+const meta = { title: 'Pages/Factory home', id: 'pages-factory-home', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
 export default meta
 

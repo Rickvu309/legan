@@ -4,6 +4,7 @@
 .fac-home-head p { margin-top: var(--space-2); font-size: var(--text-md); color: var(--muted); text-wrap: pretty; }
 
 .fac-ask { margin-top: var(--space-6); }
+.fac-ask .composer-left { margin-inline-start: 0; }
 .fac-ask-starts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-1-5); margin-top: var(--space-3); }
 
 .fac-home-part { margin-top: var(--space-8); }
