@@ -1,4 +1,5 @@
 import './tokens/tokens.css'
+import './tokens/factory.css'
 import './tokens/paper.css'
 import './foundations/base.css'
 import './foundations/typography.css'

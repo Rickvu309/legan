@@ -1,15 +1,16 @@
 import { homePath } from './shell/sidebarItems.ts'
 import { hiddenPath } from './lib/available.ts'
-import { Suspense, lazy, startTransition, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, startTransition, useEffect, useInsertionEffect, useMemo, useRef, useState } from 'react'
 import { useRoute, navigate, hrefTo } from './lib/router.ts'
 import { pageResolver } from './lib/routeMatch.ts'
 import { useDisplayPeople } from './lib/presentation.ts'
 import { useStore } from './lib/store.ts'
-import { DesignSystemProvider, OverlayHost, EmptyState, Button, Panel, useDelayedPending } from './design-system/index.ts'
+import { DesignSystemProvider, OverlayHost, EmptyState, Button, Frame, Panel, useDelayedPending } from './design-system/index.ts'
 import { WorkspaceFrame, HomeSidebar } from './shell/Shell.tsx'
 import { OfflineLine } from './OfflineLine.tsx'
 import { Auth } from './auth/Auth.tsx'
 import { actions } from './shell/actions.ts'
+import { FACTORY } from './shell/home.ts'
 import { pageRoutes, packNames, loadedPack, loadPack, onPackLoad, prefetchPacks } from './pagePacks.ts'
 import type { PageRoute } from './pagePacks.ts'
 import type { ReactNode } from 'react'
@@ -83,6 +84,15 @@ function useSyncPause() {
   }, [paused])
 }
 
+function useLook(look: string | undefined) {
+  useInsertionEffect(() => {
+    const root = document.documentElement
+    if (look) root.dataset['look'] = look
+    else delete root.dataset['look']
+    return () => { delete root.dataset['look'] }
+  }, [look])
+}
+
 export function App() {
   const { signedIn, workspace } = useStore(s => s.session)
   const home = useStore(homePath)
@@ -113,6 +123,9 @@ export function App() {
   const lastReady = useRef<typeof page>(null)
   if (page && ready) lastReady.current = page
   const shown = ready ? page : failed ? null : lastReady.current
+  const view = shown?.underlay || shown || page?.underlay || page
+  const layout = view?.hit?.route.layout || 'home'
+  useLook(view && layout === FACTORY ? FACTORY : undefined)
 
   useEffect(() => {
     if (isSystem) return
@@ -135,11 +148,9 @@ export function App() {
 
   if (isSystem) return wrap(<Suspense fallback={null}><Styleguide /></Suspense>)
   if (!signedIn) return wrap(<Auth />)
-  if (!page) return wrap(null)
+  if (!page || !view) return wrap(null)
 
   const hosts = packNames.flatMap(pack => { const Host = loadedPack(pack)?.Host; return Host ? [<Host key={pack} />] : [] })
-  const view = shown?.underlay || shown || page.underlay || page
-  const layout = view.hit?.route.layout || 'home'
   const area = view.hit?.route.area || 'home'
   const Component = shown && (view.hit ? componentOf(view.hit.route) : actions.NotFound || NotFound)
   const Modal = shown?.modal && componentOf(shown.hit!.route)
@@ -150,7 +161,7 @@ export function App() {
     <>
       {hosts}
       <OfflineLine />
-      {layout === 'bare' ? content : (
+      {layout === 'bare' ? content : layout === FACTORY ? <Frame>{content}</Frame> : (
         <WorkspaceFrame area={area} sidebar={layout === 'home' && <HomeSidebar />}>
           {content}
         </WorkspaceFrame>

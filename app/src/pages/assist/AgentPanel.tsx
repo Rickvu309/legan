@@ -113,7 +113,8 @@ function openInFactory(place: Place, prompt: string | undefined, context: Contex
 }
 
 const inFactory = (path: string) => !!actions.factoryAgent?.place(path, getState())
-const follows = (from: string, to: string) => inFactory(from) && inFactory(to) && !matchMedia('(max-width: 480px)').matches
+const FACTORY_PHONE = '(width < 768px)'
+const follows = (from: string, to: string) => inFactory(from) && inFactory(to) && !matchMedia(FACTORY_PHONE).matches
 
 function showChat(chat: PanelChat) {
   update({ agentPanel: { key: uid('panel'), path: getRoute().path, ...chat } })
@@ -163,11 +164,19 @@ function glide(found: Found, duration: number) {
   }
 }
 
-function usePageInert(open: boolean) {
+function useDock(open: boolean) {
+  useLayoutEffect(() => {
+    const root = document.documentElement
+    root.toggleAttribute('data-agent-docked', open)
+    return () => root.removeAttribute('data-agent-docked')
+  }, [open])
+}
+
+function usePageInert(open: boolean, phone: string) {
   useLayoutEffect(() => {
     if (!open) return undefined
     const app = document.querySelector('.app')
-    const sheet = matchMedia('(max-width: 480px)')
+    const sheet = matchMedia(phone)
     const apply = () => app?.toggleAttribute('inert', sheet.matches)
     apply()
     sheet.addEventListener('change', apply)
@@ -175,7 +184,7 @@ function usePageInert(open: boolean) {
       sheet.removeEventListener('change', apply)
       app?.removeAttribute('inert')
     }
-  }, [open])
+  }, [open, phone])
 }
 
 function usePageRoom(open: boolean, instant: boolean) {
@@ -244,8 +253,10 @@ export function AgentPanel({ path }: { path: string }) {
     return () => clearTimeout(timer)
   }, [leaving, motion.instant])
   const here = !!shown && (shown.path === path || follows(shown.path, path))
-  usePageRoom(here && !leaving, motion.instant)
-  usePageInert(here && !leaving)
+  const docked = !!shown && inFactory(shown.path)
+  usePageRoom(here && !leaving && !docked, motion.instant)
+  useDock(here && !leaving && docked)
+  usePageInert(here && !leaving, docked ? FACTORY_PHONE : '(max-width: 480px)')
   if (!shown || !here) return null
   const style: CSSProperties & { '--ap-origin': string | undefined } = { '--ap-origin': motion.origin }
   return (
@@ -452,7 +463,7 @@ function PanelBody({ st }: { st: PanelState }) {
     }
   }, [st.prompt, conv.send])
   useLayoutEffect(() => {
-    const trigger = agentTrigger()
+    const trigger = agentTrigger() ?? document.querySelector<HTMLElement>('.as-agent-trigger')
     input.current?.focus({ preventScroll: true })
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented || document.querySelector('.popover, .scrim')) return
@@ -462,7 +473,7 @@ function PanelBody({ st }: { st: PanelState }) {
     document.addEventListener('keydown', key)
     return () => {
       document.removeEventListener('keydown', key)
-      if (!getState().agentPanel && trigger?.isConnected) trigger.focus({ preventScroll: true })
+      if (!getState().agentPanel) (trigger?.isConnected ? trigger : inFactory(getRoute().path) ? agentTrigger() : undefined)?.focus({ preventScroll: true })
     }
   }, [])
 
@@ -512,7 +523,7 @@ function PanelBody({ st }: { st: PanelState }) {
         ) : <h2 className="ap-current ap-title" title={title}>{title}</h2>}
         <ActionMenu label="Chat options" size="md" align="end" width={229} items={optionItems} />
         <Tooltip label="Open in Work"><Button kind="ghost" icon="railWorkbench" className="ap-open" to={workPath} aria-label="Open in Work" onClick={openInWork} /></Tooltip>
-        <IconButton icon="close" label="Close agent" keys="Esc" onClick={closeAgentPanel} />
+        <IconButton {...(place ? { icon: 'sidebar', className: 'ap-dock' } : { icon: 'close' })} label="Close agent" keys="Esc" onClick={closeAgentPanel} />
       </header>
       {historyMenu.open && <Menu anchor={historyMenu.anchor} onClose={historyMenu.close} align="start" width={300} room="calc(min(388px, 100vw - 16px) - 2 * var(--space-2-5))" label="Chat history" search={historyItems.length > 10} placeholder="Find a chat…" items={historyItems} />}
       <div ref={session ? follow.ref : undefined} className="ap-body">

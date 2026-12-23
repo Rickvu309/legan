@@ -1,0 +1,34 @@
+{
+  "about": "What the Factory's look measures, where it differs from linear-spec.json. The parity check lays measured and thresholds over the Linear ones for every page whose root carries data-look=factory. roles are checked on those pages only, before the shared table. Values come from the LEG-333 design contract.",
+  "look": "factory",
+  "measured": {
+    "frame": {"sidebar": {"width": 300, "headerHeight": 45.6, "navItem": {"height": 30.4, "pitch": 32}}},
+    "agent": {"width": 320, "headerHeight": 45.6},
+    "header": {"panelHeaderHeight": 45.6},
+    "list": {"groupHead": {"titleFont": {"size": 12.6}}},
+    "board": {"columnTitleFont": {"size": 12.6}, "card": {"titleFont": {"size": 12.6}, "idFont": {"size": 11, "letterSpacing": -0.22}}},
+    "detail": {"issue": {"inspectorHeading": {"size": 12.6}}},
+    "typography": {
+      "documentTitle": {"size": 24.7, "lineHeight": 32.11, "weight": 500},
+      "editorHeading": {"size": 19, "lineHeight": 24.7, "weight": 500},
+      "pageTitle": {"size": 12.6, "lineHeight": 15.5, "weight": 400, "letterSpacing": -0.126},
+      "sectionHeading": {"weight": 500},
+      "body": {"size": 14, "lineHeight": 22.4, "weight": 400, "letterSpacing": 0},
+      "ui": {"size": 12.6},
+      "caption": {"size": 11, "lineHeight": 14.74, "weight": 400},
+      "id": {"size": 12.6, "weight": 400, "letterSpacing": -0.252},
+      "count": {"size": 12.6, "weight": 400},
+      "navigation": {"size": 12.6, "weight": 400, "letterSpacing": -0.126}
+    }
+  },
+  "thresholds": {"railWidth": null, "panelRadius": {"min": 0, "max": 0}},
+  "roles": [
+    {"selector": ".side .nav-item", "check": "height", "role": "frame.sidebar.navItem.height", "scope": "page", "part": "Sidebar row", "use": "SidebarItem", "witness": "pages-factory-frame--home"},
+    {"selector": ".side .nav-item > .txt-trunc", "check": "type", "role": "typography.navigation", "scope": "page", "part": "Sidebar row label", "use": "SidebarItem", "witness": "pages-factory-frame--home"},
+    {"selector": ".side .tree-row:not(.tree-section)", "check": "height", "role": "frame.sidebar.navItem.height", "scope": "page", "part": "Sidebar tree row", "use": "Tree", "witness": "pages-factory-frame--record-keeps-the-sidebar"},
+    {"selector": ".side", "check": "width", "role": "frame.sidebar.width", "scope": "page", "part": "Sidebar", "use": "Sidebar with FACTORY_SIDEBAR_SIZE", "witness": "pages-factory-frame--home"},
+    {"selector": ".side-head", "check": "height", "role": "frame.sidebar.headerHeight", "scope": "page", "part": "Sidebar top row", "use": "--panel-header-height", "witness": "pages-factory-frame--home"},
+    {"selector": ".ap", "check": "width", "role": "agent.width", "scope": "page", "part": "Agent panel", "use": "--agent-width", "witness": "pages-factory-frame--agent-beside-the-page"},
+    {"selector": ".ap-head", "check": "height", "role": "agent.headerHeight", "scope": "page", "part": "Agent panel top row", "use": "--panel-header-height", "witness": "pages-factory-frame--agent-beside-the-page"}
+  ]
+}

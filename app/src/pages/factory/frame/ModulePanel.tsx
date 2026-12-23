@@ -13,7 +13,7 @@ export function CreateButton({ project, module }: { project: string; module: Mod
   if (!create) return null
   return (
     <Tooltip label={<span className="fac-create-tip">{create.label}<Kbd>C</Kbd><span>or</span></span>} keys={spoken(create.shortcut)}>
-      <Button icon="plus" className="fac-create" onClick={() => create.run(project)}><span className="fac-create-label">{create.label}</span></Button>
+      <Button kind="primary" icon="plus" className="fac-create" onClick={() => create.run(project)}><span className="fac-create-label">{create.label}</span></Button>
     </Tooltip>
   )
 }

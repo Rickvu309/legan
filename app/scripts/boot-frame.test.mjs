@@ -5,12 +5,12 @@ import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { bundleBoot, BOOT_SCRIPT } from './boot-frame.mjs'
 import { FRAME_WIDE_FROM, SIDEBAR_SIZE, sidebarHiddenKey, sidebarKey } from '../src/design-system/frameSizes.ts'
-import { HOME_SIDEBAR } from '../src/shell/home.ts'
+import { FACTORY, FACTORY_SIDEBAR_SIZE, HOME_SIDEBAR } from '../src/shell/home.ts'
 
 const appDir = fileURLToPath(new URL('..', import.meta.url))
 const code = await bundleBoot(appDir)
 
-function boot(pathname, stored = {}, { storage } = {}) {
+function boot(pathname, stored = {}, { storage, innerWidth = 1440 } = {}) {
   const style = new Map()
   const attributes = new Map()
   const documentElement = {
@@ -18,8 +18,8 @@ function boot(pathname, stored = {}, { storage } = {}) {
     setAttribute: (name, value) => attributes.set(name, value),
   }
   const localStorage = storage ?? { getItem: key => stored[key] ?? null }
-  runInNewContext(code, { location: { pathname }, localStorage, document: { documentElement } })
-  return { side: style.get('--boot-side') ?? null, framed: attributes.has('data-boot-frame') }
+  runInNewContext(code, { location: { pathname }, localStorage, innerWidth, document: { documentElement } })
+  return { side: style.get('--boot-side') ?? null, framed: attributes.has('data-boot-frame'), ...(attributes.has('data-look') && { look: attributes.get('data-look') }) }
 }
 
 test('a home page draws the panel beside the default sidebar width', () => {
@@ -40,6 +40,16 @@ test('pages whose sidebar the page draws, bare pages and unknown addresses get n
   for (const pathname of ['/acme/inbox', '/acme/workbench/t1', '/acme/settings', '/acme/no-such-page', '/', '/acme']) {
     assert.deepEqual(boot(pathname), { side: null, framed: false }, pathname)
   }
+})
+
+test('a Factory address has the Factory look and its own sidebar width before the first paint', () => {
+  const side = (stored, innerWidth) => boot('/acme/factory/invoices', stored, { innerWidth }).side
+  assert.deepEqual(boot('/acme/requirement/REQ-1'), { side: FACTORY_SIDEBAR_SIZE.initial + 'px', framed: false, look: FACTORY })
+  assert.equal(side({}, 1152), FACTORY_SIDEBAR_SIZE.narrowInitial + 'px')
+  assert.equal(side({}, 820), '0px')
+  assert.equal(side({ [sidebarKey(FACTORY)]: '340' }, 1152), '340px')
+  assert.equal(side({ [sidebarKey(FACTORY)]: 'null' }, 1440), FACTORY_SIDEBAR_SIZE.initial + 'px')
+  assert.equal(side({ [sidebarHiddenKey(FACTORY)]: 'true' }, 1440), '0px')
 })
 
 test('storage that throws or holds junk leaves the default width', () => {
