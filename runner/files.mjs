@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
-import { copyFile, mkdir, readFile, readdir, rename, rm, stat } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, sep } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -117,8 +117,9 @@ export const forgetCheck = dir => Promise.all([CHECK_FILE, DECK_CHECK_FILE, DRAF
 
 export async function copyDraft(dir, report) {
   const full = join(dir, DRAFT_FILE)
-  await copyFile(join(dir, report ? REPORT_FILE : DECK_CHECK_FILE), full)
-  return { path: report ? REPORT_FILE : DECK_CHECK_FILE.slice(1), full, sha: await hashFile(full) }
+  const bytes = await readFile(join(dir, report ? REPORT_FILE : DECK_CHECK_FILE))
+  await writeFile(full, bytes)
+  return { path: report ? REPORT_FILE : DECK_CHECK_FILE.slice(1), full, sha: sha256(bytes) }
 }
 
 export const checkReply = async (dir, marker = CHECK_FILE) => (await readFile(join(dir, marker), 'utf8').catch(() => '')).trim().split('\n')[0].slice(0, 1000)

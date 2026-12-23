@@ -127,3 +127,9 @@ test('a too-large message is not rejected when the backend could not record it',
   await assert.rejects(worker.email(m, env), /503/)
   assert.deepEqual(m.rejected, [])
 })
+
+test('task email names the address its links use, once there is one', async () => {
+  await worker.email(message(RAW), { ...env, TASK_ORIGIN: 'https://task.legan.app' })
+  assert.equal(recorded[0].headers['x-legan-origin'], 'https://task.legan.app')
+  assert.ok(backendAccepts(recorded[0]))
+})

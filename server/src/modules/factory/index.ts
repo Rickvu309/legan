@@ -9,6 +9,7 @@ import { createAttemptReader, createAttempts } from './attempts.ts'
 import { createBlueprints } from './blueprints.ts'
 import type { Factory, Lane } from './context.ts'
 import { createDeliveries } from './deliveries.ts'
+import { createRecords } from './records.ts'
 import { createRequirements } from './requirements.ts'
 import { createReviews } from './reviews.ts'
 import { createRevisions } from './revisions.ts'
@@ -19,7 +20,9 @@ import { createOrders, createWorkOrders } from './workOrders.ts'
 export type FactoryHandle = object
 
 const FROZEN = ['id', 'key', 'project', 'createdAt'] as const
-const FACTS = ['factoryRevisions', 'workAttempts', 'workReviews', 'specProposals', 'guidanceNotes', 'workDeliveries'] as const
+const FACTS = ['factoryRevisions', 'workAttempts', 'workReviews', 'specProposals', 'guidanceNotes', 'workDeliveries', 'factorySuggestions'] as const
+const KEYED = ['testCases', 'testRuns', 'feedback', 'feedbackThemes'] as const
+const EDITED = ['factoryPhases', 'factoryComments'] as const
 
 export const factory: Module<FactoryHandle> = {
   name: 'factory',
@@ -34,6 +37,8 @@ export const factory: Module<FactoryHandle> = {
       openWhile: factoryOn,
       serverOwnedFields: [...FROZEN, 'ready', 'canceledAt', 'pins', 'stage', 'attempts', 'latestAttempt', 'acceptedAttempt', 'latestDelivery'],
     })
+    for (const collection of KEYED) records.policy(collection, { owner: 'factory', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN] })
+    for (const collection of EDITED) records.policy(collection, { owner: 'factory', openWhile: factoryOn })
     for (const collection of FACTS) records.policy(collection, { owner: 'factory', serverOwned: true })
     const store = createStore(platform, records)
     const revisions = createRevisions(platform, store)
@@ -52,7 +57,7 @@ export const factory: Module<FactoryHandle> = {
     }
     context.machines.workSwitch(createSwitch(records))
     context.runs.workGrants(context.machines.grants)
-    const lanes = [createRequirements, createBlueprints, createWorkOrders, createAttempts, createReviews, createDeliveries].map((create): Lane => create(context))
+    const lanes = [createRequirements, createBlueprints, createWorkOrders, createRecords, createAttempts, createReviews, createDeliveries].map((create): Lane => create(context))
     context.runs.onWorkChange(async (accountId, run) => {
       for (const lane of lanes) await lane.changed?.(accountId, run)
     })

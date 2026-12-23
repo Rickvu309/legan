@@ -3,13 +3,17 @@ import type { DataOf } from '../../../../shared/index.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { createSwitch, requireOn } from './switch.ts'
 
-export type DraftKind = 'requirement' | 'blueprint' | 'workOrder'
-export type DraftCollection = 'requirements' | 'blueprints' | 'workOrders'
+export type DraftKind = 'requirement' | 'blueprint' | 'workOrder' | 'testCase' | 'testRun' | 'feedback' | 'theme'
+export type DraftCollection = 'requirements' | 'blueprints' | 'workOrders' | 'testCases' | 'testRuns' | 'feedback' | 'feedbackThemes'
 
 const KINDS = {
   requirement: { collection: 'requirements', prefix: 'rqm', key: 'REQ' },
   blueprint: { collection: 'blueprints', prefix: 'bpr', key: 'BP' },
   workOrder: { collection: 'workOrders', prefix: 'wor', key: 'WO' },
+  testCase: { collection: 'testCases', prefix: 'tcs', key: 'TC' },
+  testRun: { collection: 'testRuns', prefix: 'trn', key: 'TR' },
+  feedback: { collection: 'feedback', prefix: 'fbk', key: 'FB' },
+  theme: { collection: 'feedbackThemes', prefix: 'thm', key: 'THM' },
 } as const
 
 export type CollectionOf<K extends DraftKind> = (typeof KINDS)[K]['collection']
