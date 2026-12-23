@@ -119,3 +119,14 @@ export const Sizes: Story = {
   argTypes: { size: { table: { disable: true } } },
   render: args => <CreateButton {...args} sizes />,
 }
+export const DisabledWithReason: Story = {
+  args: { kind: 'secondary', children: 'Approve', disabledReason: 'Answer the open comments first' },
+  parameters: { docs: { description: { story: 'A button that says why it is off stays in reach of the pointer and the keyboard, and reads darker than one that is only off.' } } },
+  play: async ({ canvasElement, args }) => {
+    const button = within(canvasElement).getByRole('button', { name: 'Approve' })
+    await expect(button).toHaveAttribute('aria-description', 'Answer the open comments first')
+    await expect(getComputedStyle(button)).toMatchObject({ opacity: '0.62', pointerEvents: 'auto', cursor: 'help' })
+    await userEvent.click(button)
+    await expect(args.onClick).not.toHaveBeenCalled()
+  },
+}

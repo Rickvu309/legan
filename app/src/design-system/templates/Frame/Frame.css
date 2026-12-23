@@ -1,4 +1,4 @@
 .app { display: flex; min-width: 0; height: 100%; background: var(--shell); }
+.app > .panel { margin: var(--page-margin, var(--panel-gutter) var(--panel-gutter) var(--panel-gutter) 0); border-radius: var(--page-radius, var(--r-panel)); box-shadow: var(--page-edge, inset 0 0 0 1px var(--rule), var(--shadow-control)); }
 .app.is-narrow > .panel { margin: 0; border-radius: 0; box-shadow: none; }
-:root[data-look="factory"] .app > .panel { margin: 0; border-radius: 0; box-shadow: none; }
 .app.is-narrow > .panel > .panel-head:has(.side-toggle.compact) { padding-left: var(--space-2); }
