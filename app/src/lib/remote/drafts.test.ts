@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { forgetDrafts, keepDrafts } from './drafts.ts'
+import { keepDrafts } from './drafts.ts'
+import { forgetDrafts } from './leave.ts'
 import type { Data } from './records.ts'
 
 type State = { [key: string]: unknown; issueDrafts?: Data; composerDrafts?: Data }
@@ -131,10 +132,11 @@ test('with no storage, drafts stay in memory only', () => {
   assert.deepEqual(store.getState().composerDrafts, { work: 'Keep me' })
 })
 
-test('forgetting removes every account\'s drafts and nothing else', () => {
-  const storage = memoryStorage({ 'legan.drafts.acct_1': '{}', 'legan.drafts.acct_2': '{}', 'legan.sidebar.width': '240' })
-  forgetDrafts(storage)
-  assert.deepEqual(storage.dump(), { 'legan.sidebar.width': '240' })
+test('forgetting removes the drafts of the named account and the lists that belong to none, and nothing else', () => {
+  const others = { 'legan.drafts.acct_10': '{}', 'legan.drafts.changes.acct_10.t': '{}', 'legan.drafts.documents.acct_10': '{}', 'legan.sidebar.width': '240' }
+  const storage = memoryStorage({ ...others, 'legan.drafts.acct_1': '{}', 'legan.drafts.changes.acct_1.t': '{}', 'legan.drafts.documents.acct_1': '{}', 'legan.drafts.back': '[]', 'legan.drafts.sent': '[]' })
+  forgetDrafts(storage, 'acct_1')
+  assert.deepEqual(storage.dump(), { ...others, 'legan.left.acct_1': '1' })
 })
 
 test('typing fast writes storage once, 300ms after the last batch starts', () => {
@@ -174,7 +176,7 @@ test('forgetting drafts cancels a write that is still waiting', () => {
   const timers = manualTimers()
   keepDrafts({ store, storage, account: 'acct_1', timers, page: new EventTarget() })
   store.update({ composerDrafts: { work: 'Typed just before Log out' } })
-  forgetDrafts(storage)
+  forgetDrafts(storage, 'acct_1')
   timers.fire()
   store.update({ composerDrafts: { work: 'Typed after' } })
   timers.fire()
