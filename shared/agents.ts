@@ -1,4 +1,4 @@
-import type { MachineProxy, MachineRepository, WorkFailure, WorkSpec, WorkTarget } from './factory.ts'
+import type { MachineGitHub, MachineProxy, MachineRepository, WorkFailure, WorkSpec, WorkTarget } from './factory.ts'
 import type { ActivityLink } from './work.ts'
 
 export type AgentId = 'claude' | 'codex'
@@ -250,6 +250,7 @@ export type Computer = {
   repos?: MachineRepository[] | null
   commands?: boolean | null
   proxy?: MachineProxy | null
+  github?: MachineGitHub | null
   runnerVersion: string | null
   updateAvailable: boolean
 }

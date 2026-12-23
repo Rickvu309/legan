@@ -60,7 +60,17 @@ test('no checks and an unknown GitHub sign-in are advice, and the person can bui
   assert.deepEqual([none.states['checks'], none.says], ['advice', 'You can build. The review will show no checks.'])
   const fine = read({})
   assert.deepEqual([fine.states['github'], fine.value('github'), fine.value('checks'), fine.says], ['unknown', 'Not known', 'Types, Tests', 'You can build.'])
-  assert.match(fine.note!, /doesn’t report GitHub sign-in/)
+  assert.match(fine.note!, /doesn’t report its GitHub sign-in/)
+})
+
+test('what the computer says about GitHub never stops a build', () => {
+  const told = (state: 'signed_in' | 'signed_out' | 'no_cli') => read({ computer: { github: { host: 'github.com', state } } })
+  assert.equal(told('signed_in').says, 'All five checks passed.')
+  for (const state of ['signed_out', 'no_cli'] as const) {
+    const { states, says, blocked } = told(state)
+    assert.deepEqual([states['github'], says, blocked], ['advice', 'You can build. Delivering needs the GitHub CLI, signed in.', null])
+  }
+  assert.equal(told('no_cli').note, 'Legan can’t find the GitHub CLI on this computer.')
 })
 
 test('a repository that isn’t on GitHub has no GitHub row', () => {

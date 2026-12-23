@@ -12,7 +12,7 @@ import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle } fro
 import { isBehind } from './install.ts'
 
 const CODE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/
-const UNREPORTED = { detailsOld: false, pausedAt: null, repos: null, commands: null, proxy: null }
+const UNREPORTED = { detailsOld: false, pausedAt: null, repos: null, commands: null, proxy: null, github: null }
 const closers: Array<() => Promise<void>> = []
 after(() => Promise.all(closers.map(close => close())))
 
@@ -724,4 +724,21 @@ test('linking again while the old link still polls and is paused never fails', a
     for (const answer of polls) assert.ok([200, 401].includes(answer.status), String(answer.status))
     assert.deepEqual((await handle.list(account)).map(c => c.name), ['New'])
   }
+})
+
+test('what a computer says about its GitHub sign-in is kept as said, and anything else is unknown, never a failed poll', async () => {
+  const { handle, pair, request, platform } = await setup()
+  setPollHold(platform, 0)
+  const account = newId('acct')
+  const { token } = await pair(account)
+  const told = async (extra: object) => {
+    const answer = await request('POST', '/api/runner/poll', { token, body: { agents: [], running: [], ...extra } })
+    assert.equal(answer.status, 200, JSON.stringify(extra))
+    return (await handle.list(account))[0]?.github
+  }
+  for (const state of ['signed_in', 'signed_out', 'no_cli']) assert.deepEqual(await told({ github: { host: 'github.com', state } }), { host: 'github.com', state })
+  assert.equal(await told({}), null, 'an older runner says nothing')
+  for (const github of [null, 'signed_in', { host: 'github.com', state: 'later' }, { host: 'other.example', state: 'signed_in' }, { state: 'signed_in' }, []]) assert.equal(await told({ github }), null, JSON.stringify(github))
+  assert.deepEqual(await told({ github: { host: 'github.com', state: 'signed_in', account: 'someone', token: 'secret' } }), { host: 'github.com', state: 'signed_in' }, 'nothing more is kept')
+  assert.equal(await told({ aFieldFromLater: { any: 'thing' } }), null, 'a field this server does not know is no failure')
 })

@@ -133,9 +133,9 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
     async heartbeat(machineId: MachineId, report: Report): Promise<boolean> {
       return db.tx(async tx => {
         const { rows } = await tx.query<{ account_id: AccountId; name: string }>(
-          `update machines_computers set last_seen_at = $2, agents = $3, runner_version = $4, repos = $5, proxy = $6, commands = $7
+          `update machines_computers set last_seen_at = $2, agents = $3, runner_version = $4, repos = $5, proxy = $6, commands = $7, github = $8
            where id = $1 and revoked_at is null returning account_id, name`,
-          [machineId, clock.now(), JSON.stringify(report.agents), report.version ?? null, report.repos && JSON.stringify(report.repos), report.proxy && JSON.stringify(report.proxy), report.commands],
+          [machineId, clock.now(), JSON.stringify(report.agents), report.version ?? null, report.repos && JSON.stringify(report.repos), report.proxy && JSON.stringify(report.proxy), report.commands, report.github && JSON.stringify(report.github)],
         )
         const row = rows[0]
         if (!row) return false

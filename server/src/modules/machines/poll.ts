@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { MachineProxy, MachineRepository } from '../../../../shared/index.ts'
+import type { MachineGitHub, MachineProxy, MachineRepository } from '../../../../shared/index.ts'
 import { readableAccounts } from './accounts.ts'
 import { withMinimum } from './minimum.ts'
 
@@ -56,6 +56,8 @@ const proxySchema = (loopback: boolean): z.ZodType<MachineProxy | null> =>
     .nullable()
     .catch(null)
 
+const gitHubSchema: z.ZodType<MachineGitHub | null> = z.object({ host: z.literal('github.com'), state: z.enum(['signed_in', 'signed_out', 'no_cli']) }).nullable().catch(null)
+
 export const pollBody = (loopback: boolean) => z.object({
   agents: z.array(agentSchema).max(10),
   running: z.array(z.string().max(64)).max(200),
@@ -64,6 +66,7 @@ export const pollBody = (loopback: boolean) => z.object({
   commands: z.boolean().nullable().optional().catch(null).transform(value => value ?? null),
   closes: z.boolean().optional().catch(false).transform(value => value === true),
   accounts: z.unknown().optional().transform(readableAccounts),
+  github: z.unknown().optional().transform(value => gitHubSchema.parse(value ?? null)),
   proxy: z.unknown().optional().transform(value => proxySchema(loopback).parse(value ?? null)),
 })
 

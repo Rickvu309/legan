@@ -113,6 +113,19 @@ function checksRow(computer: Computer | undefined, held: MachineRepository | und
   })
 }
 
+function gitHubRow(computer: Computer | undefined): ReadyRow {
+  if (!computer) return row('github', 'waiting', 'Waiting for a computer')
+  const state = computer.github?.state
+  if (state === 'signed_in') return row('github', 'good', 'Signed in')
+  if (!state) return row('github', 'unknown', 'Not known')
+  const after = 'Legan looks again every 10 minutes.'
+  return state === 'signed_out'
+    ? row('github', 'advice', 'Not signed in', { verb: 'Sign in', text: `Opening a pull request needs this. Run it on ${computer.name}. ${after}`, command: 'gh auth login', machine: computer.id })
+    : row('github', 'advice', 'Not found', { verb: 'How to add it', text: `Opening a pull request needs the GitHub CLI. Install it on ${computer.name} from cli.github.com, then sign in with this command. ${after}`, command: 'gh auth login', machine: computer.id })
+}
+
+const GITHUB_NOTE: Partial<Record<string, string>> = { 'Not known': 'This computer doesn’t report its GitHub sign-in.', 'Not found': 'Legan can’t find the GitHub CLI on this computer.' }
+
 function sandboxRow({ state: { computer, account } }: Asked): ReadyRow[] {
   const stops = [computer?.blocked, account?.blocked].find(one => one && SANDBOX.has(one.reason))
   const at = stops && stops === account?.blocked ? account.computer : computer?.computer
@@ -128,7 +141,7 @@ function summary(rows: readonly ReadyRow[], mayBuild: boolean): string {
   const fixes = rows.filter(one => one.state === 'fix').length
   if (fixes) return `${COUNT[fixes]} to fix.`
   if (!mayBuild) return 'Your setup is ready.'
-  const without = rows.flatMap(one => one.state !== 'advice' ? [] : one.id === 'sandbox' ? ['Checks won’t run until the sandbox works.'] : one.id === 'checks' ? ['The review will show no checks.'] : [])
+  const without = rows.flatMap(one => one.state !== 'advice' ? [] : one.id === 'sandbox' ? ['Checks won’t run until the sandbox works.'] : one.id === 'checks' ? ['The review will show no checks.'] : ['Delivering needs the GitHub CLI, signed in.'])
   if (without.length) return ['You can build.', ...without].join(' ')
   return rows.length === 5 && rows.every(one => one.state === 'good') ? 'All five checks passed.' : 'You can build.'
 }
@@ -143,8 +156,8 @@ export function readinessOf(asked: Asked, mayBuild = true): Readiness {
   const elsewhere = held?.host === 'other'
   const rows = [
     computerRow(asked), accountRow(asked), repositoryRow(asked, held), checksRow(computer?.computer, held),
-    ...(elsewhere ? [] : [computer ? row('github', 'unknown', 'Not known') : row('github', 'waiting', 'Waiting for a computer')]),
+    ...(elsewhere ? [] : [gitHubRow(computer?.computer)]),
     ...sandboxRow(asked),
   ]
-  return { rows, says: summary(rows, mayBuild), note: rows.some(one => one.id === 'github' && one.state === 'unknown') ? 'This version of Legan doesn’t report GitHub sign-in.' : null }
+  return { rows, says: summary(rows, mayBuild), note: GITHUB_NOTE[rows.find(one => one.id === 'github')?.value ?? ''] ?? null }
 }

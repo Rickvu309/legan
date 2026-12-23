@@ -11,7 +11,7 @@ import { fakeClaude, fakeCodex } from './fake-agents.mjs'
 export async function setup(t, { backend: options = {}, ...runnerOptions } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'legan-runner-test-'))
   const backend = await fakeBackend({ holdMs: 200, ...options })
-  const commands = { claude: fakeClaude(dir), codex: fakeCodex(dir) }
+  const commands = { claude: fakeClaude(dir), codex: fakeCodex(dir), gh: join(dir, 'no-gh') }
   const home = legan(join(dir, 'home'))
   const runners = []
   t.after(async () => {

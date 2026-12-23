@@ -1,4 +1,4 @@
-import type { Computer as SharedComputer, ComputerAgent, MachineProxy, MachineRepository } from '../../../../shared/index.ts'
+import type { Computer as SharedComputer, ComputerAgent, MachineGitHub, MachineProxy, MachineRepository } from '../../../../shared/index.ts'
 import type { AccountId, MachineId, Platform, Tx } from '../../platform/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { freshness, OFFLINE_AFTER_MS, OLD_AFTER_MS } from './freshness.ts'
@@ -15,12 +15,13 @@ export type ComputerRow = {
   repos: MachineRepository[] | null
   commands: boolean | null
   proxy: MachineProxy | null
+  github: MachineGitHub | null
   last_seen_at: Date | null
   runner_version: string | null
   paused_at: Date | null
 }
 
-export const COMPUTER_COLUMNS = 'name, os, agents, repos, commands, proxy, last_seen_at, runner_version, paused_at'
+export const COMPUTER_COLUMNS = 'name, os, agents, repos, commands, proxy, github, last_seen_at, runner_version, paused_at'
 
 export function shownComputer(row: ComputerRow, now: Date): Shown {
   const seen = row.last_seen_at
@@ -34,13 +35,14 @@ export function shownComputer(row: ComputerRow, now: Date): Shown {
     repos: row.repos,
     commands: row.commands,
     proxy: row.proxy,
+    github: row.github,
     runnerVersion: row.runner_version,
     updateAvailable: seen !== null && isBehind(row.runner_version),
   }
 }
 
 const SHOWN: Record<keyof Shown, true> = {
-  name: true, os: true, status: true, detailsOld: true, lastSeenAt: true, pausedAt: true, agents: true, repos: true, commands: true, proxy: true, runnerVersion: true, updateAvailable: true,
+  name: true, os: true, status: true, detailsOld: true, lastSeenAt: true, pausedAt: true, agents: true, repos: true, commands: true, proxy: true, github: true, runnerVersion: true, updateAvailable: true,
 }
 export const SHOWN_FIELDS: readonly string[] = Object.keys(SHOWN)
 

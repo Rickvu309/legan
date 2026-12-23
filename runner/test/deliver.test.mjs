@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { deliver, detailOf } from '../deliver.mjs'
+import { deliver, detailOf, gitHubSignIn } from '../deliver.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { fakeGitHub } from './fake-github.mjs'
-import { eventually, setup } from './harness.mjs'
+import { eventually, setup, withEnv } from './harness.mjs'
 
 const only = { skip: process.platform === 'win32' }
 const send = (hub, work = {}, options = {}) => deliver({ ...hub.work, ...work }, { repo: hub.repo, commands: { gh: hub.gh }, ...options })
@@ -267,4 +267,40 @@ test('a delivery cut off by a restart or a stop is finished by the next one, wit
   c.commands.gh = c.hub.gh
   assert.equal((await c.last(c.order())).pullRequest.number, 1)
   assert.equal(c.hub.read().created.length, 1)
+})
+
+test('the GitHub sign-in is reported only when it is sure, and the token never reaches the runner', only, async t => {
+  const hub = fakeGitHub(t)
+  const asked = join(hub.dir, 'asked.json')
+  const gh = (name, code, stderr = '') => fakeAgent(hub.dir, name, `const { fstatSync, writeFileSync } = require('node:fs')
+writeFileSync(${JSON.stringify(asked)}, JSON.stringify({ args: process.argv.slice(2), kept: fstatSync(1).isFIFO() || fstatSync(1).isSocket(), prompts: process.env.GH_PROMPT_DISABLED, repo: process.env.GH_REPO ?? null }))
+process.stdout.write('gho_secret')
+process.stderr.write(${JSON.stringify(stderr)})
+process.exitCode = ${code}`)
+  const says = async (path, options = {}) => (await gitHubSignIn({ commands: { gh: path }, ...options }))?.state ?? null
+  withEnv(t, { GH_REPO: 'someone/else' })
+  const found = await gitHubSignIn({ commands: { gh: gh('in', 0) } })
+  assert.deepEqual(found, { host: 'github.com', state: 'signed_in' })
+  assert.deepEqual(JSON.parse(readFileSync(asked, 'utf8')), { args: ['auth', 'token', '--hostname', 'github.com'], kept: false, prompts: '1', repo: null }, 'asked as a delivery asks, with nothing listening for the token')
+  assert.equal(await says(gh('out', 1, 'no oauth token found for github.com')), 'signed_out')
+  assert.equal(await says(join(hub.dir, 'nothing')), 'no_cli')
+  assert.equal(await says(gh('old', 1, 'unknown command "token" for "gh auth"')), null)
+  assert.equal(await says(gh('odd', 1)), null)
+  assert.equal(await says(fakeAgent(hub.dir, 'slow-token', 'setInterval(() => {}, 1000)'), { timeoutMs: 1000 }), null)
+})
+
+test('the runner tells Legan the state with its other facts, and says nothing when it is unsure', only, async t => {
+  const ctx = await setup(t)
+  ctx.commands.gh = fakeAgent(ctx.dir, 'gh', "process.stdout.write('gho_secret')")
+  const { runner, lines } = ctx.start()
+  const machine = () => [...ctx.backend.machines.values()][0]
+  await eventually(() => machine().github, 'the state')
+  assert.deepEqual(machine().github, { host: 'github.com', state: 'signed_in' })
+  assert.ok(!lines.join('\n').includes('gho_secret'))
+  await runner.close()
+  ctx.commands.gh = fakeAgent(ctx.dir, 'gh-odd', 'process.exitCode = 1')
+  const polls = machine().polls
+  ctx.start()
+  await eventually(() => machine().polls > polls + 1, 'more polls')
+  assert.equal(machine().github, undefined)
 })
