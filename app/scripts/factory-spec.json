@@ -6,6 +6,7 @@
     "agent": {"width": 320, "headerHeight": 45.6},
     "header": {"panelHeaderHeight": 45.6},
     "board": {"card": {"idFont": {"size": 11, "letterSpacing": -0.22}}},
+    "detail": {"issue": {"propertyRow": {"height": 30.4}}},
     "typography": {
       "documentTitle": {"size": 24.7, "lineHeight": 32.11, "weight": 500},
       "editorHeading": {"size": 19, "lineHeight": 24.7, "weight": 500},

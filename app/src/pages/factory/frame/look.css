@@ -1,4 +1,4 @@
-:root[data-look="factory"] :is(body, button, input, textarea, select) { letter-spacing: var(--tracking-ui); }
+:root[data-look="factory"] body { letter-spacing: var(--tracking-ui); }
 :root[data-look="factory"][data-focus="key"] :focus-visible:not(input, textarea, select, [contenteditable]) { outline: 3px solid var(--focus-ring); outline-offset: -2px; }
 :root[data-look="factory"] .btn:not(.sm) { font-size: var(--text-sm); }
 :root[data-look="factory"] :is(.btn, .icon-btn).secondary { box-shadow: inset 0 0 0 1px var(--rule); }
