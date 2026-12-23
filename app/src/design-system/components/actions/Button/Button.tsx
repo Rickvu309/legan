@@ -1,7 +1,7 @@
 import { forwardRef, type ButtonHTMLAttributes, type ForwardedRef, type HTMLAttributeAnchorTarget, type ReactNode } from 'react'
 import { Icon } from '../../../icons/Icon.tsx'
 import { useDesignSystem } from '../../../provider/DesignSystemProvider.tsx'
-import { Kbd } from '../../data-display/Kbd/Kbd.tsx'
+import { Keys } from '../../data-display/Kbd/Kbd.tsx'
 import { Spinner } from '../../feedback/Spinner/Spinner.tsx'
 import './Button.css'
 
@@ -42,7 +42,7 @@ export const Button = forwardRef(function Button({
       aria-busy={loading || undefined} {...props} onClick={blocked ? undefined : props.onClick}>
       {loading ? <Spinner size="sm" tone="inherit" /> : icon && <Icon name={icon} />}
       {children}
-      {kbd && <Kbd kind={['primary', 'danger'].includes(emphasis) ? 'on-accent' : ''}>{kbd}</Kbd>}
+      {kbd && <Keys keys={kbd} kind={['primary', 'danger'].includes(emphasis) ? 'on-accent' : ''} />}
     </Tag>
   )
 })
