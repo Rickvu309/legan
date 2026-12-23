@@ -1,10 +1,11 @@
 import { useMemo } from 'react'
 import type { Project, TestRun } from '../../../../../shared/index.ts'
-import { Button, CellText, EmptyState, RecordTable, copyWithToast, type RecordTableColumn } from '../../../design-system/index.ts'
-import { pageLink } from '../../../lib/pageLink.ts'
+import { Button, CellText, EmptyState, RecordTable, type RecordTableColumn } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { dayText, recordPath } from '../kit/kinds.ts'
-import { editRecord, useRecords } from '../kit/useEdits.ts'
+import { recordMenu } from '../kit/recordMenu.ts'
+import { archiveRecord } from '../kit/RecordPage.tsx'
+import { useRecords } from '../kit/useEdits.ts'
 import { ListTools } from './ListTools.tsx'
 import { CountsBar, RunTag, doneText } from './marks.tsx'
 import { casesIn, countsOf, doneOf, readyAgain, resultIn, runState, totalOf, type Counts, type RunState } from './model.ts'
@@ -61,10 +62,7 @@ export function TestRuns({ project }: { project: Project }) {
         filters={[filter('state', 'Status', STATES.map(one => ({ ...one, count: rows.filter(row => row.state === one.id).length })), 'facTests')]} />
       <RecordTable<Row> fill label="Test runs" columns={COLUMNS} rows={shown} sort={view.sort} onSort={sort => set({ sort })} layout={view.layout} onLayoutChange={layout => set({ layout })}
         onRowClick={row => navigate(recordPath('testRun', row.key))}
-        rowActions={row => [
-          { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(pageLink(recordPath('testRun', row.key)), 'Link copied') },
-          { id: 'archive', label: 'Archive', icon: 'folder', onSelect: () => editRecord('testRuns', row.id, { archivedAt: new Date().toISOString() }) },
-        ]}
+        rowActions={row => recordMenu({ kind: 'testRun', record: row, archive: () => archiveRecord('testRun', row) })}
         empty={<EmptyState variant="inline" title="No test run matches"><Button size="sm" onClick={control.clear}>Clear search and filters</Button></EmptyState>}
         footer={control.filtered ? `${shown.length} of ${rows.length} test runs` : rows.length === 1 ? '1 test run' : `${rows.length} test runs`} />
     </>

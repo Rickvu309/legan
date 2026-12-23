@@ -1,13 +1,13 @@
 import { useMemo } from 'react'
 import type { TestCase, TestResult, TestRun, TestStatus, WorkOrder } from '../../../../../shared/index.ts'
-import { ActionMenu, Button, Callout, CellText, EmptyState, Icon, RecordTable, Sheet, confirmDialog, copyWithToast, toast, useHotkey, type RecordTableColumn } from '../../../design-system/index.ts'
-import { pageLink } from '../../../lib/pageLink.ts'
+import { ActionMenu, Button, Callout, CellText, EmptyState, Icon, RecordTable, Sheet, confirmDialog, toast, useHotkey, type RecordTableColumn } from '../../../design-system/index.ts'
 import { useDisplayPeople, useTime } from '../../../lib/presentation.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
 import { getState, useStore } from '../../../lib/store.ts'
 import { whenText } from '../../../lib/when.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { StageMark, stageOf } from '../kit/marks.tsx'
+import { recordMenu, useCopyKeys } from '../kit/recordMenu.ts'
 import { Title, archiveRecord } from '../kit/RecordPage.tsx'
 import { SaveNote, SaveProblem } from '../kit/SaveNote.tsx'
 import { editRecord, useEdits } from '../kit/useEdits.ts'
@@ -49,6 +49,7 @@ function saveCsv(run: TestRun, text: string): void {
 function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
   const edits = useEdits('testRuns', saved)
   const run = edits.value
+  useCopyKeys('testRun', run.key)
   const cases = useCases(run.project)
   const results = useResults()
   const orders = useOrders()
@@ -129,14 +130,11 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
             {next && <Button kind="primary" kbd="T" onClick={goNext}>{counts.untested === total ? 'Start testing' : counts.untested ? 'Continue testing' : 'Test again'}</Button>}
             {running && !next && total > 0 && <Button kind="primary" onClick={() => void end()}>End run</Button>}
             {!running && counts.passed < total && <Button onClick={again}>Test the rest again</Button>}
-            <ActionMenu label="Test run options" width={240} items={[
+            <ActionMenu label={`More for ${run.key}`} width={240} items={recordMenu({ kind: 'testRun', record: run, open: true, archive: run.archivedAt ? null : () => archiveRecord('testRun', run), own: [
               ...(running ? [{ id: 'add', label: 'Add test cases…', icon: 'plus', onSelect: () => openAddCases(run, ids) }] : []),
               { id: 'csv', label: 'Export as CSV', icon: 'tstExport', onSelect: () => saveCsv(run, csvOf(run, results, cases, { status: Object.fromEntries(STATUSES.map(status => [status, RESULT[status].label])) as Record<TestStatus, string>, person: one => tester(one).name })) },
-              { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(pageLink(recordPath('testRun', run.key)), 'Link copied') },
-              { separator: true },
               running ? { id: 'end', label: 'End run…', icon: 'check', onSelect: () => void end() } : { id: 'reopen', label: 'Reopen run', icon: 'tstAgain', onSelect: () => { editRecord('testRuns', run.id, { completedAt: null, completedBy: null }); toast(`${run.key} is open again`) } },
-              ...(run.archivedAt ? [] : [{ id: 'archive', label: 'Archive', icon: 'folder', onSelect: () => archiveRecord('testRun', run) }]),
-            ]} />
+            ] })} />
           </div>
         </div>
         <div className="tst-run-facts">

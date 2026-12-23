@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 import type { Project, TestCase, TestResult, TestStatus } from '../../../../../shared/index.ts'
-import { ActionMenu, Button, CellText, EmptyState, RecordTable, SelectionBar, Sheet, copyWithToast, toast, useHotkey, type RecordTableColumn } from '../../../design-system/index.ts'
-import { pageLink } from '../../../lib/pageLink.ts'
+import { ActionMenu, Button, CellText, EmptyState, IconButton, RecordTable, SelectionBar, Sheet, toast, useHotkey, type RecordTableColumn } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { dayText, listPath, recordPath } from '../kit/kinds.ts'
+import { copyRecordLink, recordMenu } from '../kit/recordMenu.ts'
 import { archiveRecord } from '../kit/RecordPage.tsx'
 import { editRecord, useRecords } from '../kit/useEdits.ts'
 import { CaseRecord } from './CaseRecord.tsx'
@@ -76,6 +76,13 @@ export function TestCases({ project, open }: { project: Project; open: string | 
   const step = (by: number) => { const next = inOrder[at + by]; if (at >= 0 && next) navigate(recordPath('testCase', next), { replace: true }) }
   useHotkey('j', () => step(1), { enabled: !!open })
   useHotkey('k', () => step(-1), { enabled: !!open })
+  const menuOf = (testCase: TestCase, open = false) => recordMenu({
+    kind: 'testCase', record: testCase, open, archive: testCase.archivedAt ? null : () => archiveRecord('testCase', testCase),
+    own: [
+      { id: 'run', label: 'Start a test run', icon: 'tstRuns', onSelect: () => openNewTestRun({ project: project.id, cases: [testCase.id] }) },
+      ...requirements.filter(one => one.id === testCase.requirement).map(one => ({ id: 'requirement', label: `Open ${one.key}`, icon: 'facRequirements', onSelect: () => navigate(recordPath('requirement', one.key)) })),
+    ],
+  })
   const chosen = shown.filter(row => picked.includes(row.id))
   const archive = () => {
     const ids = chosen.map(row => row.id)
@@ -103,10 +110,7 @@ export function TestCases({ project, open }: { project: Project; open: string | 
         ]} />
       <RecordTable<Row> fill label="Test cases" columns={columns} rows={shown} groups={filled ?? null} sort={view.sort} onSort={sort => set({ sort })} layout={view.layout} onLayoutChange={layout => set({ layout })}
         openId={opened?.id ?? null} selectedIds={picked} onSelect={ids => setPicked(ids.map(String))} onRowClick={row => navigate(recordPath('testCase', row.key), { replace: !!open })}
-        rowActions={row => [
-          { id: 'run', label: 'Start a test run', icon: 'tstRuns', onSelect: () => openNewTestRun({ project: project.id, cases: [row.id] }) },
-          { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(pageLink(recordPath('testCase', row.key)), 'Link copied') },
-        ]}
+        rowActions={row => menuOf(row)}
         empty={<EmptyState variant="inline" title="No test case matches"><Button size="sm" onClick={control.clear}>Clear search and filters</Button></EmptyState>}
         footer={control.filtered ? `${shown.length} of ${rows.length} test cases` : rows.length === 1 ? '1 test case' : `${rows.length} test cases`} />
       <SelectionBar count={chosen.length} onClear={() => setPicked([])} actions={[
@@ -121,12 +125,8 @@ export function TestCases({ project, open }: { project: Project; open: string | 
       head={<span className="type-id">{opened?.key}</span>}
       actions={opened && <>
         {at >= 0 && <Pager at={at} of={inOrder.length} onStep={step} />}
-        <ActionMenu label="Test case options" items={[
-          { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(pageLink(recordPath('testCase', opened.key)), 'Link copied') },
-          { id: 'run', label: 'Start a test run', icon: 'tstRuns', onSelect: () => openNewTestRun({ project: project.id, cases: [opened.id] }) },
-          ...requirements.filter(one => one.id === opened.requirement).map(one => ({ id: 'requirement', label: `Open ${one.key}`, icon: 'facRequirements', onSelect: () => navigate(recordPath('requirement', one.key)) })),
-          ...(opened.archivedAt ? [] : [{ separator: true }, { id: 'archive', label: 'Archive', icon: 'folder', onSelect: () => archiveRecord('testCase', opened) }]),
-        ]} />
+        <IconButton icon="link" label="Copy link" keys="Mod Shift ," onClick={() => copyRecordLink('testCase', opened.key)} />
+        <ActionMenu size="md" label={`More for ${opened.key}`} items={menuOf(opened, true)} />
       </>}>
       {list}
     </Sheet>

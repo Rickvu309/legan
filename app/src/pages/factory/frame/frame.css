@@ -5,7 +5,6 @@
 .fac-search:hover { background: var(--hover-raised); }
 .fac-back { width: 100%; margin-bottom: var(--space-2); }
 .fac-nav + .fac-nav { margin-top: var(--space-4); }
-.fac-aside-empty { padding: var(--space-1) var(--space-2); font: var(--type-caption); color: var(--caption); text-wrap: pretty; }
 .fac-module { container: fac-module / inline-size; }
 @container fac-module (max-width: 480px) {
   .fac-module > .panel-head :is(.fac-create, .as-agent-trigger) { width: var(--control-md); padding: 0; }
