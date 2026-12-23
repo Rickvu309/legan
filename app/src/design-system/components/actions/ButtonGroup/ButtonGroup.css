@@ -7,9 +7,9 @@
 .btngrp.is-attached :is(.btn, .icon-btn)[aria-expanded=true] { background: var(--pressed); color: var(--heading); }
 .btngrp.is-attached :is(.btn, .icon-btn):focus-visible { z-index: 1; }
 .btngrp.is-attached > :first-child:is(.btn, .icon-btn),
-.btngrp.is-attached > :first-child > :is(.btn, .icon-btn) { border-radius: 9999px 0 0 9999px; }
+.btngrp.is-attached > :first-child > :is(.btn, .icon-btn) { border-radius: var(--r-pill) 0 0 var(--r-pill); }
 .btngrp.is-attached > :last-child:is(.btn, .icon-btn),
-.btngrp.is-attached > :last-child > :is(.btn, .icon-btn) { border-radius: 0 9999px 9999px 0; }
+.btngrp.is-attached > :last-child > :is(.btn, .icon-btn) { border-radius: 0 var(--r-pill) var(--r-pill) 0; }
 .btngrp.is-attached > :only-child:is(.btn, .icon-btn),
 .btngrp.is-attached > :only-child > :is(.btn, .icon-btn) { border-radius: var(--r-pill); }
 .btngrp.is-attached > :not(:first-child):is(.btn, .icon-btn)::before,

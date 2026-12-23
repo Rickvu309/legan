@@ -2,10 +2,10 @@
 .split-btn.secondary { box-shadow: 0 0 0 .5px var(--hairline), var(--shadow-control); }
 .split-btn:is(.primary, .danger) { box-shadow: var(--shadow-control); }
 .split-btn > .btn.btn { box-shadow: none; }
-.split-btn > .btn.split-btn-main { border-radius: 9999px 0 0 9999px; padding-right: var(--space-2-5); }
+.split-btn > .btn.split-btn-main { border-radius: var(--r-pill) 0 0 var(--r-pill); padding-right: var(--space-2-5); }
 .split-btn.sm > .btn.split-btn-main { padding-right: var(--space-2); }
 .split-btn.lg > .btn.split-btn-main { padding-right: var(--space-3); }
-.split-btn > .btn.split-btn-menu { position: relative; width: var(--control-md); padding: 0; border-radius: 0 9999px 9999px 0; }
+.split-btn > .btn.split-btn-menu { position: relative; width: var(--control-md); padding: 0; border-radius: 0 var(--r-pill) var(--r-pill) 0; }
 .split-btn.sm > .btn.split-btn-menu { width: var(--control-sm); }
 .split-btn.lg > .btn.split-btn-menu { width: var(--control-touch); }
 .split-btn .split-btn-menu::before { content: ""; position: absolute; left: -1px; top: 25%; bottom: 25%; width: 1px; background: color-mix(in srgb, currentColor 18%, transparent); }
