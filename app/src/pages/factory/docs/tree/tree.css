@@ -1,0 +1,17 @@
+.doc-tree-page { --control-md: var(--space-11); --control-sm: var(--control-touch); --text-sm: var(--text-lg); --text-xs: var(--text-md); padding: 0 var(--space-3) var(--space-10); }
+
+.doc-start { max-width: 600px; margin: 0 auto; padding: clamp(var(--space-8), 12vh, 96px) var(--space-5) var(--space-10); container: doc-start / inline-size; }
+.doc-start-title { font: var(--type-editor-heading); letter-spacing: var(--tracking-editor-heading); color: var(--heading); }
+.doc-start-text { margin-top: var(--space-2); font: var(--type-reading); color: var(--muted); text-wrap: pretty; }
+.doc-start-list { margin: var(--space-8) 0 0; padding: 0; list-style: none; }
+.doc-start-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-6); padding-block: var(--space-4); border-top: 1px solid var(--rule); }
+.doc-start-words { min-width: 0; }
+.doc-start-name { font-size: var(--text-md); font-weight: var(--weight-medium); color: var(--heading); }
+.doc-start-hint { margin-top: var(--space-0-5); font-size: var(--text-sm); line-height: var(--leading-normal); color: var(--muted); text-wrap: pretty; }
+.doc-start-row > .btn { flex: none; }
+@container doc-start (max-width: 420px) {
+  .doc-start-row { flex-direction: column; align-items: flex-start; }
+}
+@media (hover: none) {
+  .doc-start-row > .btn { height: var(--control-touch); }
+}

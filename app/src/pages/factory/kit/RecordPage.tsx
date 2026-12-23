@@ -122,13 +122,17 @@ export function RecordPage({ kind, record, edits, primary, note, callout, proper
   )
 }
 
-function Title({ label, value, onChange }: { label: string; value: string; onChange: (title: string) => void }) {
+type TitleProps = { label: string; value: string; onChange: (title: string) => void; selected?: boolean }
+
+export function Title({ label, value, onChange, selected = false }: TitleProps) {
   const [text, setText] = useState(value)
+  const field = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => { if (selected) field.current?.select() }, [selected])
   const before = useRef<string | null>(null)
   const undone = useRef(false)
   useEffect(() => { if (before.current === null) setText(value) }, [value])
   return (
-    <Textarea bare autoSize rows={1} className="iss-title type-title" aria-label={label} placeholder={label} value={text}
+    <Textarea ref={field} bare autoSize rows={1} className="iss-title type-title" aria-label={label} placeholder={label} value={text}
       onFocus={() => { before.current = value }}
       onChange={e => {
         const next = e.target.value.replace(/\n/g, ' ')
@@ -171,7 +175,9 @@ const hasText = (block: Block): boolean => block.type !== 'p' || ('text' in bloc
 
 const withoutEmptyEnd = (blocks: Block[]): Block[] => blocks.slice(0, blocks.findLastIndex(hasText) + 1)
 
-export function RecordBody({ id, value, placeholder, onChange }: { id: string; value: Block[]; placeholder: string; onChange?: (next: Block[]) => void }) {
+type RecordBodyProps = { id: string; value: Block[]; placeholder: string; onChange?: (next: Block[]) => void; controls?: ComponentProps<typeof Editor>['controls'] }
+
+export function RecordBody({ id, value, placeholder, onChange, controls }: RecordBodyProps) {
   const [initial] = useState(value)
   const typed = useRef<Block[]>(value)
   const [incoming, setIncoming] = useState<Block[]>()
@@ -182,7 +188,7 @@ export function RecordBody({ id, value, placeholder, onChange }: { id: string; v
   }, [value])
   return (
     <div className="fac-body">
-      <Editor key={id} initial={initial} incoming={incoming} placeholder={placeholder} readOnly={!onChange} onChange={blocks => {
+      <Editor key={id} initial={initial} incoming={incoming} placeholder={placeholder} readOnly={!onChange} controls={controls} onChange={blocks => {
         typed.current = withoutEmptyEnd(blocks)
         onChange?.(typed.current)
       }} />

@@ -1,0 +1,170 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import type { Block, Criterion } from '../../../../../shared/index.ts'
+import {
+  Button, Callout, Crumbs, IconButton, Menu, Panel, PropertyList, SidePane, copyWithToast, useHotkey, usePopover,
+} from '../../../design-system/index.ts'
+import { pageLink } from '../../../lib/pageLink.ts'
+import { navigate } from '../../../lib/router.ts'
+import { useStore } from '../../../lib/store.ts'
+import { AgentButton } from '../../../shell/AgentButton.tsx'
+import '../../issue/issue.css'
+import { CommentLayer } from '../comments/CommentLayer.tsx'
+import { CommentsList } from '../comments/CommentsList.tsx'
+import { useDocComments } from '../comments/useDocComments.ts'
+import { Criteria } from '../kit/Criteria.tsx'
+import { KINDS, recordPath } from '../kit/kinds.ts'
+import { RecordBody, Title } from '../kit/RecordPage.tsx'
+import { SaveNote, SaveProblem } from '../kit/SaveNote.tsx'
+import { editRecord, type Edits } from '../kit/useEdits.ts'
+import type { DocKind } from './content.ts'
+import { FormatBar, type Bar } from './FormatBar.tsx'
+import { Relations, type RelationGroup } from './Relations.tsx'
+import { rememberOpen } from './tree/lastOpen.ts'
+import { treeOrder } from './tree/place.ts'
+import { useSpecs } from './tree/useSpecs.ts'
+import { useRoom } from './useRoom.ts'
+import './icons.ts'
+import './doc.css'
+
+type MenuItems = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, unknown[]>
+
+type PaneId = 'relations' | 'comments' | 'history'
+
+type DocRecord = { id: string; key: string; title: string; project: string; parent?: string | null; archivedAt?: string | null; body: Block[]; criteria?: Criterion[] }
+
+type DocPageProps = {
+  kind: DocKind
+  record: DocRecord
+  edits: Edits
+  isNew: boolean
+  placeholder: string
+  primary?: ReactNode
+  note?: ReactNode
+  callout?: ReactNode
+  properties: ReactNode
+  more?: ReactNode
+  menu?: MenuItems
+  after?: ReactNode
+  relations: RelationGroup[]
+  history: ReactNode
+}
+
+const NONE: Criterion[] = []
+
+export function DocPage({ kind, record, edits, isNew, placeholder, primary, note, callout, properties, more, menu = [], after, relations, history }: DocPageProps) {
+  const { name, plural, collection } = KINDS[kind]
+  const { id, key } = record
+  const project = useStore(s => s.projects.find(p => p.id === record.project))
+  const row = useRef<HTMLDivElement>(null)
+  const column = useRef<HTMLDivElement>(null)
+  const { room, beside, both } = useRoom(row)
+  const [bar, setBar] = useState<Bar>(null)
+  const [pane, setPane] = useState<PaneId | null>(null)
+  const content = useMemo(() => ({ title: record.title, body: record.body, criteria: record.criteria ?? NONE }), [record.title, record.body, record.criteria])
+  const on = useMemo(() => ({ kind, id }), [kind, id])
+  const comments = useDocComments(on, content)
+  const [thread, setThread] = useState<string | null>(null)
+  const { records, sections } = useSpecs(kind, record.project)
+  const order = useMemo(() => treeOrder(sections), [sections])
+  const at = order.indexOf(id)
+  const keyOf = (one: string | undefined) => records.find(r => r.id === one)?.key
+  const step = (by: number) => { const next = keyOf(order[at + by]); if (next) navigate(recordPath(kind, next)) }
+  const inTree = at >= 0 && order.length > 1
+  useHotkey('j', () => step(1), { enabled: inTree })
+  useHotkey('k', () => step(-1), { enabled: inTree })
+  useEffect(() => { if (!record.archivedAt) rememberOpen(kind, record.project, key) }, [kind, record.project, key, record.archivedAt])
+  useEffect(() => { if (isNew) navigate(recordPath(kind, key), { replace: true }) }, [isNew, kind, key])
+  const [selectTitle] = useState(isNew)
+
+  const copyLink = () => copyWithToast(pageLink(recordPath(kind, key)), 'Link copied')
+  const copyId = () => copyWithToast(key, 'ID copied')
+  useHotkey('mod+shift+,|mod+<', copyLink)
+  useHotkey('mod+.', copyId)
+  const options = usePopover<HTMLButtonElement>()
+  const close = useCallback(() => setPane(null), [])
+  const toggle = (next: PaneId) => setPane(now => now === next ? null : next)
+  const paneButton = (next: PaneId, icon: string, label: string, count = 0) => (
+    <IconButton icon={icon} label={label} pressed={pane === next} className={count ? 'doc-counted' : ''} onClick={() => toggle(next)}>
+      {count > 0 && <span className="doc-count" aria-hidden="true">{count > 99 ? '99+' : count}</span>}
+    </IconButton>
+  )
+
+  const parents: DocRecord[] = []
+  for (let up = record.parent; up; ) {
+    const parent = records.find(one => one.id === up)
+    if (!parent || parents.some(one => one.id === parent.id)) break
+    parents.unshift(parent as unknown as DocRecord)
+    up = parent.parent
+  }
+  const showsDetails = beside && (!pane || both)
+  const details = <PropertyList className="iss-props">{properties}{more}</PropertyList>
+  return (
+    <Panel className="doc-page" bodyClassName="doc-body" title={(
+      <Crumbs
+        items={[
+          project ? { label: plural } : { label: 'Projects', to: '/projects' },
+          ...parents.map(one => ({ label: one.title, to: recordPath(kind, one.key) })),
+          { label: <span className="doc-crumb"><span className="doc-crumb-title" title={record.title}>{record.title}</span><span className="doc-crumb-key">{key}</span></span> },
+        ]}
+        after={<IconButton ref={options.ref} icon="more" label={`${name} options`} pressed={options.open} onClick={options.toggle} />} />
+    )} actions={<>
+      <SaveNote edits={edits} />
+      {beside && !showsDetails && primary}
+      <div className="doc-panes" role="group" aria-label="Beside the text">
+        {paneButton('relations', 'docRelations', 'Relations')}
+        {paneButton('comments', 'chat', comments.open ? `Comments, ${comments.open} open` : 'Comments', comments.open)}
+        {paneButton('history', 'clock', 'History')}
+      </div>
+      <AgentButton context={{ type: 'project', id: record.project }} />
+    </>}>
+      {options.open && (
+        <Menu anchor={options.anchor} onClose={options.close} width={237} items={[
+          { id: 'link', label: 'Copy link', icon: 'link', shortcut: '⌘ ⇧ ,', onSelect: copyLink },
+          { id: 'id', label: 'Copy ID', icon: 'copy', shortcut: '⌘ .', onSelect: copyId },
+          ...(inTree ? [{ separator: true },
+            { id: 'next', label: `Next ${name.toLowerCase()}`, icon: 'chevronDown', shortcut: 'J', disabled: at >= order.length - 1, onSelect: () => step(1) },
+            { id: 'previous', label: `Previous ${name.toLowerCase()}`, icon: 'chevronUp', shortcut: 'K', disabled: at <= 0, onSelect: () => step(-1) }] : []),
+          ...(menu.length ? [{ separator: true }, ...menu] : []),
+        ]} />
+      )}
+      <FormatBar bar={bar} />
+      <div ref={row} className="doc-row" data-room={room ?? undefined}>
+        <div className="doc-main">
+          <div className="doc-scroll">
+            <div ref={column} className="doc-column">
+              <Title label={`${name} title`} value={record.title} selected={selectTitle} onChange={title => edits.edit({ title })} />
+              {!beside && (primary || note) && <div className="doc-next">{primary}{note && <p className="fac-note">{note}</p>}</div>}
+              {!beside && <PropertyList className="iss-inline">{properties}</PropertyList>}
+              <SaveProblem edits={edits} recordKey={key} />
+              {record.archivedAt && (
+                <Callout size="sm" title={`${key} is archived`}>
+                  <p>It’s hidden from the project’s list. Everything in it is kept.</p>
+                  <Button size="sm" onClick={() => editRecord(collection, id, { archivedAt: null })}>Restore</Button>
+                </Callout>
+              )}
+              {!project && <Callout tone="pending" size="sm" icon="alert" title="This project was deleted"><p>{key} is kept, and you can still read, edit and copy it. Nothing new can start from it.</p></Callout>}
+              {callout}
+              <RecordBody id={id} value={record.body} placeholder={placeholder} controls={setBar} onChange={body => edits.edit({ body })} />
+              {kind === 'requirement' && <Criteria value={record.criteria ?? NONE} onChange={criteria => edits.edit({ criteria } as never)} />}
+              {after}
+              <CommentLayer on={on} project={record.project} content={content} column={column} comments={comments} active={thread} onActive={setThread} paneOpen={pane === 'comments'} />
+            </div>
+          </div>
+        </div>
+        {showsDetails && (
+          <aside className="doc-details" aria-label={`${name} details`}>
+            {(primary || note) && <div className="fac-next">{primary}{note && <p className="fac-note">{note}</p>}</div>}
+            {details}
+          </aside>
+        )}
+        {pane && (
+          <SidePane id="factory" initial={300} title={{ relations: 'Relations', comments: 'Comments', history: 'History' }[pane]} onClose={close}>
+            {pane === 'relations' && <Relations groups={relations} empty={`Blueprints, work orders and tests that use ${key} show up here.`} />}
+            {pane === 'comments' && <CommentsList comments={comments} content={content} active={thread} onActive={setThread} onQuote={one => setThread(one.comment.id)} />}
+            {pane === 'history' && history}
+          </SidePane>
+        )}
+      </div>
+    </Panel>
+  )
+}
