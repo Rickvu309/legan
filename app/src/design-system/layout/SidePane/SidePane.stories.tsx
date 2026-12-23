@@ -170,7 +170,7 @@ export const RelationsBesideADocument: Story = {
     orders.focus()
     await userEvent.keyboard('{Enter}')
     await expect(orders).toHaveAttribute('aria-expanded', 'false')
-    await expect(canvas.queryByRole('link', { name: /reopen window/ })).toBeNull()
+    await expect(canvas.getByText(/reopen window/).closest('[inert]')).not.toBeNull()
     await userEvent.keyboard('{Enter}')
     await expect(canvas.getByRole('link', { name: /reopen window/ })).toBeVisible()
     orders.blur()
@@ -303,8 +303,7 @@ const MANY = Array.from({ length: 500 }, (_, i): WorkOrder => ({ ...ORDERS[i % 3
 export const FiveHundredRows: Story = {
   ...frame({ id: 'many', width: 1180, pane: 'relations', body: <><PaneSection label="Work orders" icon="issues" count={500}><div role="list">{MANY.map(order => <OrderRow key={order.id} order={order} />)}</div></PaneSection><PaneSection label="Blueprints" icon="book" count={1}><Row href="#BP-2" title={<>Reminder emails<small>Edited yesterday</small></>} /></PaneSection></> }),
   play: async ({ canvas }) => {
-    const pane = canvas.getByRole('complementary'), body = pane.querySelector<HTMLElement>('.side-pane-body')!
-    const head = canvas.getByRole('button', { name: /^Work orders/ })
+    const head = canvas.getByRole('button', { name: /^Work orders/ }), body = head.closest('.side-pane-body')!
     body.scrollTop = 9000
     await waitFor(() => expect(head.getBoundingClientRect().top - body.getBoundingClientRect().top).toBeLessThan(12))
     fireEvent.click(head)

@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent, type RefObject } from 'react'
-import { dropsAt, settleMove, type TreeDrop, type TreeIndex, type TreeNode } from './treeModel.ts'
-import type { TreeMove } from './Tree.tsx'
+import { dropsAt, settleMove, type TreeDrop, type TreeIndex, type TreeMove, type TreeNode } from './model.ts'
 
 export const INDENT = 16
 const SLOP = 4

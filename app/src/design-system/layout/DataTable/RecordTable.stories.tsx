@@ -26,7 +26,7 @@ interface WorkOrder {
 
 const STATES: Record<State, { label: string, tone: Tone, icon: string }> = {
   backlog: { label: 'Backlog', tone: 'neutral', icon: 'clock' },
-  ready: { label: 'Ready', tone: 'info', icon: 'caretRight' },
+  ready: { label: 'Ready', tone: 'info', icon: 'statusTodo' },
   building: { label: 'In progress', tone: 'progress', icon: 'statusInProgress' },
   review: { label: 'In review', tone: 'review', icon: 'statusInReview' },
   blocked: { label: 'Blocked', tone: 'danger', icon: 'xCircle' },
@@ -107,7 +107,7 @@ function WorkOrders({ orders: initial = ORDERS, grouped = true, more = false, on
   }, [more])
   const shown = useMemo(() => sorted(orders, sort), [orders, sort])
   const groups = useMemo(() => grouped ? PHASES.map((phase): DataTableGroup<WorkOrder> => ({
-    ...phase, glyph: <Icon name="calendar" />, rows: shown.filter(order => order.phase === phase.id), open: !closed.includes(phase.id), count: undefined, keepEmpty: initial.length > 0,
+    ...phase, glyph: <Icon name="calendar" />, rows: shown.filter(order => order.phase === phase.id), open: !closed.includes(phase.id), keepEmpty: initial.length > 0,
     onToggle: () => setClosed(list => list.includes(phase.id) ? list.filter(id => id !== phase.id) : [...list, phase.id]),
     addLabel: 'Add work order…', onAdd: () => onAdd?.(phase.id),
   })) : null, [grouped, shown, closed, initial.length, onAdd])
@@ -355,9 +355,10 @@ export const LongWords: Story = {
   render: args => <Screen width={640} height={380}><WorkOrders {...args} /></Screen>,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.hover(c.getByText(/^Donaudampf/))
+    const user = userEvent.setup()
+    await user.hover(c.getByText(/^Donaudampf/))
     await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(/gesellschafter$/))
-    await userEvent.hover(c.getByText('X'))
+    await user.hover(c.getByText('X'))
     await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
   },
 }

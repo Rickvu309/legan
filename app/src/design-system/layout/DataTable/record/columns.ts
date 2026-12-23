@@ -46,6 +46,8 @@ export interface ColumnSpot {
 export const OWN_WIDTHS_FROM = 640
 export const WIDEST = 960
 const FIRST_FLOOR = 160
+const PHONE = 480
+const PHONE_FIRST_FLOOR = 120
 const FLOOR = 72
 const ROOMY = 120
 
@@ -80,14 +82,15 @@ export function moveColumn<C extends Keyed>(ordered: C[], key: string, to: Colum
 
 export function placeColumns<T>(columns: RecordTableColumn<T>[], layout: RecordTableLayout | undefined, tableWidth: number | null): PlacedColumn<T>[] {
   const ownWidths = tableWidth == null || tableWidth >= OWN_WIDTHS_FROM
+  const first = tableWidth != null && tableWidth <= PHONE ? PHONE_FIRST_FLOOR : FIRST_FLOOR
   const hidden = new Set(layout?.hidden)
   return orderColumns(columns, layout?.order).flatMap((column, index) => {
     const fixed = isFixed(column, index)
     if (hidden.has(column.key) && !fixed) return []
     if (index > 0 && column.foldBelow != null && tableWidth != null && tableWidth < column.foldBelow) return []
     const width = (ownWidths ? layout?.widths?.[column.key] : undefined) ?? column.width
-    const floor = column.minWidth ?? (index === 0 ? FIRST_FLOOR : FLOOR)
-    const roomy = Math.max(floor, index === 0 ? FIRST_FLOOR : ROOMY)
+    const floor = column.minWidth ?? (index === 0 ? first : FLOOR)
+    const roomy = Math.max(floor, index === 0 ? first : ROOMY)
     const min = typeof width === 'number' ? width + 'px' : width ?? roomy + 'px'
     return [{
       column, fixed, floor, min,
@@ -103,9 +106,9 @@ export interface Tracks {
   width: string
 }
 
-export function tracksOf<T>(placed: PlacedColumn<T>[], actions: boolean, live: Record<string, number> = {}): Tracks {
+export function tracksOf<T>(placed: PlacedColumn<T>[], tableWidth: number | null, actions: boolean, live: Record<string, number> = {}): Tracks {
   const px = (item: PlacedColumn<T>) => live[item.column.key] == null ? null : live[item.column.key] + 'px'
-  const tail = actions ? '44px' : '8px'
+  const tail = !actions ? '8px' : tableWidth != null && tableWidth <= PHONE ? '36px' : '44px'
   const flexible = placed.some(item => px(item) == null && item.track.startsWith('minmax'))
   return {
     columns: [...placed.map(item => px(item) ?? item.track), flexible ? '0px' : 'minmax(0px, 1fr)', tail].join(' '),
