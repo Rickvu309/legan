@@ -7,13 +7,9 @@
 .tst-labels { display: inline-flex; flex-wrap: wrap; gap: var(--space-1); min-width: 0; overflow: hidden; }
 .rtable .tst-labels { flex-wrap: nowrap; }
 
-.tst-tools { display: flex; align-items: center; gap: var(--space-2); flex: none; padding: var(--space-2) var(--space-3); }
-.tst-tools-end { margin-inline-start: auto; }
 .tst-search { position: relative; display: flex; align-items: center; flex: 0 1 380px; min-width: 0; }
 .tst-search > .ico { position: absolute; inset-inline-start: var(--space-2); color: var(--caption); pointer-events: none; }
 .tst-search > .input { width: 100%; padding-inline-start: 30px; }
-.tst-filter { position: relative; display: inline-flex; flex: none; }
-.tst-filter > .badge { position: absolute; top: -5px; inset-inline-end: -5px; pointer-events: none; }
 
 .tst-bar { display: inline-flex; flex: none; gap: 2px; width: 88px; height: 6px; border-radius: var(--r-pill); overflow: hidden; background: var(--pressed); }
 .tst-bar > span { flex-basis: 0; min-width: 4px; background: var(--current); }
@@ -51,7 +47,7 @@
   .tst-form-acts > .btn { flex: 1 1 auto; }
 }
 .tst-record { flex: 1; min-width: 0; container: tst-record / inline-size; }
-.tst-columns { display: grid; grid-template: auto 1fr / minmax(0, 820px) clamp(256px, 32cqi, 288px); justify-content: space-between; gap: 0 var(--space-6); padding: var(--space-2) var(--sheet-inset) var(--space-12); }
+.tst-columns { display: grid; grid-template: auto 1fr / minmax(0, 820px) clamp(260px, 32cqi, 288px); justify-content: space-between; gap: 0 var(--space-6); padding: var(--space-2) var(--sheet-inset) var(--space-12); }
 .tst-about { gap: 0; margin: var(--space-1) 0 0 calc(-1 * var(--space-2)); }
 .tst-about .proplist-row { height: auto; min-height: 28px; padding-block: var(--space-1); align-items: flex-start; }
 .tst-about .proplist-value { white-space: normal; overflow-wrap: anywhere; text-wrap: pretty; }

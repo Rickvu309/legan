@@ -272,7 +272,7 @@ export const EndedRun: Story = {
 export const EndWithUntestedCases: Story = {
   ...page('/test-run/TR-2'),
   play: async ({ canvasElement }) => {
-    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Test run options' }))
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'More for TR-2' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'End run…' }))
     const dialog = within(await screen.findByRole('dialog', { name: 'End Reminder emails, release 1?' }))
     await waitFor(() => expect(dialog.getByText(/3 test cases have no result/)).toBeVisible())

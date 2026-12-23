@@ -3,6 +3,7 @@ import { Button, Callout, PropertyList, PropertyRow, PropertySection, Textarea }
 import { hrefTo, navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { dayText } from '../kit/kinds.ts'
+import { useCopyKeys } from '../kit/recordMenu.ts'
 import { RecordBody, Section, Title } from '../kit/RecordPage.tsx'
 import { SaveNote, SaveProblem } from '../kit/SaveNote.tsx'
 import { editRecord, useEdits, useRecords } from '../kit/useEdits.ts'
@@ -18,6 +19,7 @@ const NONE: never[] = []
 
 export function CaseRecord({ testCase: saved }: { testCase: TestCase }) {
   const edits = useEdits('testCases', saved)
+  useCopyKeys('testCase', saved.key)
   const { value: testCase, edit } = edits
   const requirements = useRecords('requirements', testCase.project)
   const requirement = requirements.find(one => one.id === testCase.requirement)
