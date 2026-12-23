@@ -1,6 +1,7 @@
 import { appendFileSync, writeFileSync } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
+import { plain } from './failing-lines.mjs'
 import { failuresOf, gh, laneOf } from './not-yours.mjs'
 import { LANE_TASKS, LIMITS, STORY_TASKS, WORKFLOW } from './remote/tasks.mjs'
 
@@ -11,8 +12,7 @@ const FINISHED = ['success', 'failure', 'timed_out']
 const RED = ['failure', 'timed_out']
 const POLL_MS = 30 * 1000
 const LIMIT_MS = 50 * 60 * 1000
-const SHARD = /^\w[\w-]* \((\d+\/\d+)\)$/
-const STORY_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*--[a-z0-9]+(?:-[a-z0-9]+)*$/
+const STORY_LINE = /^\s+([a-z0-9]+(?:-[a-z0-9]+)*--[a-z0-9]+(?:-[a-z0-9]+)*)(?: \[[\w-]+\])?(?: failed)?: /
 const LANE_STEP = 'node ci/remote.mjs run'
 
 const json = (api, ...args) => JSON.parse(api(...args))
@@ -71,10 +71,12 @@ const said = (api, issue) => [
 
 const comment = (api, issue, body) => api('-X', 'POST', `repos/{owner}/{repo}/issues/${issue}/comments`, '-f', `body=${body}`)
 
-export function failedJobs(api, run) {
-  return json(api, `repos/{owner}/{repo}/actions/runs/${run}/jobs?filter=latest&per_page=100`).jobs
-    .filter(job => RED.includes(job.conclusion) && job.name !== 'ci').map(job => job.name)
-}
+const redJobs = (api, run) => json(api, `repos/{owner}/{repo}/actions/runs/${run}/jobs?filter=latest&per_page=100`).jobs
+  .filter(job => RED.includes(job.conclusion) && job.name !== 'ci')
+
+export const failedJobs = (api, run) => redJobs(api, run).map(job => job.name)
+
+export const storiesIn = log => [...new Set(plain(String(log)).flatMap(line => STORY_LINE.exec(line)?.[1] ?? []))]
 
 export function report(api, { branch = 'main', out = console.log } = {}) {
   const run = finishedRuns(api, branch)[0]
@@ -112,14 +114,14 @@ export function report(api, { branch = 'main', out = console.log } = {}) {
   return { issue, search, run: run.id }
 }
 
-export function failingStories({ tests, unnamed }) {
+export function failingStories(api, jobs) {
   const ids = {}
-  for (const test of tests) {
-    const at = test.indexOf(': ')
-    const [task, name] = [test.slice(0, at), test.slice(at + 2)]
-    if (STORY_TASKS.includes(task) && STORY_ID.test(name)) (ids[task] ??= new Set()).add(name)
+  for (const job of jobs) {
+    const task = laneOf(job.name)
+    if (!STORY_TASKS.includes(task) || ids[task] === null) continue
+    const found = job.conclusion === 'failure' ? storiesIn(api(`repos/{owner}/{repo}/actions/jobs/${job.id}/logs`)) : []
+    ids[task] = found.length ? new Set([...(ids[task] ?? []), ...found]) : null
   }
-  for (const job of unnamed) if (STORY_TASKS.includes(laneOf(job))) ids[laneOf(job)] = null
   return ids
 }
 
@@ -134,9 +136,12 @@ export function lanesOf(jobs, stories = {}) {
     }
     const named = stories[task]?.size ? `^(?:${[...stories[task]].sort().join('|')})$` : null
     const only = named && named.length <= LIMITS.only ? named : null
-    const shard = STORY_TASKS.includes(task) && !only ? SHARD.exec(job)?.[1] : null
-    const options = only ? { only } : shard ? { shard } : {}
-    const label = shard ? `${task} ${shard}` : task
+    if (STORY_TASKS.includes(task) && !only) {
+      skipped.push(job)
+      continue
+    }
+    const options = only ? { only } : {}
+    const label = task
     lanes.set(label, { task, options, label })
   }
   return { lanes: [...lanes.values()], skipped: [...new Set(skipped)] }
@@ -148,9 +153,14 @@ export function spread(items, limit) {
   return [...picked].sort((a, b) => a - b).map(at => ({ item: items[at], at }))
 }
 
-export function laneFailed(api, run) {
-  return json(api, `repos/{owner}/{repo}/actions/runs/${run}/jobs?per_page=100`).jobs
-    .some(job => job.steps?.some(step => step.conclusion === 'failure' && step.name.includes(LANE_STEP)))
+export function probeConclusion(api, lane, conclusion) {
+  if (!RED.includes(conclusion)) return conclusion
+  const jobs = json(api, `repos/{owner}/{repo}/actions/runs/${lane.id}/jobs?per_page=100`).jobs
+  const ran = jobs.filter(job => job.steps?.some(step => step.conclusion === 'failure' && step.name.includes(LANE_STEP)))
+  if (!ran.length) return 'setup failed'
+  if (!lane.options.only) return conclusion
+  const wanted = new RegExp(lane.options.only)
+  return ran.some(job => storiesIn(api(`repos/{owner}/{repo}/actions/jobs/${job.id}/logs`)).some(id => wanted.test(id))) ? conclusion : 'no named story failed'
 }
 
 export function verdictOf(results) {
@@ -217,7 +227,7 @@ export async function search(api, { commits, lanes, scope, headKnown = true, wai
         if (!lane.id) continue
         const run = json(api, `repos/{owner}/{repo}/actions/runs/${lane.id}`)
         lane.url = run.html_url ?? lane.url
-        if (run.status === 'completed') lane.conclusion = run.conclusion === 'failure' && !laneFailed(api, lane.id) ? 'setup failed' : run.conclusion
+        if (run.status === 'completed') lane.conclusion = probeConclusion(api, lane, run.conclusion)
       }
     }
   } finally {
@@ -272,14 +282,15 @@ export async function find(api, { run: id, issue = null, out = console.log, ...r
   const compared = json(api, `repos/{owner}/{repo}/compare/${green.head_sha}...${run.head_sha}`)
   if (compared.status !== 'ahead') return { body: post(render({ scope, note: `${short(run.head_sha)} is ${compared.status} of the last green commit ${short(green.head_sha)}, so there is no straight range to search.` })) }
   const commits = compared.commits
+  if (compared.total_commits > commits.length) return { body: post(render({ scope, note: `${compared.total_commits} commits landed since the last green run at ${short(green.head_sha)}, more than GitHub lists in one comparison, so there is no complete range to search.` })) }
   const range = `${commits.length} commit${commits.length === 1 ? '' : 's'} since the last green run at ${short(green.head_sha)} (${green.html_url})`
   if (commits.length === 1) {
     const only = commits[0]
     const pr = prOf(only.commit?.message)
     return { culprit: only.sha, body: post(render({ scope, note: `Culprit: ${short(only.sha)}${pr ? ` (#${pr})` : ''}, "${only.commit?.message?.split('\n')[0] ?? ''}". It is the only commit since the last green run at ${short(green.head_sha)}, so no extra runs were needed. Failed jobs: ${failedJobs(api, id).join(', ')}.` })) }
   }
-  const jobs = failedJobs(api, id)
-  const { lanes, skipped } = lanesOf(jobs, jobs.some(job => STORY_TASKS.includes(laneOf(job))) ? failingStories(failuresOf(api, id)) : {})
+  const jobs = redJobs(api, id)
+  const { lanes, skipped } = lanesOf(jobs.map(job => job.name), failingStories(api, jobs))
   if (!lanes.length) return { body: post(render({ scope, note: `The failed jobs (${skipped.join(', ')}) cannot run on single commits, so the break is somewhere in ${range}.` })) }
   out(`Searching ${range} with ${lanes.map(l => l.label).join(', ')}.`)
   const found = await search(api, { commits, lanes, scope, out, ...rest })
