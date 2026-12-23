@@ -4,6 +4,8 @@ import type { StageGroup } from '../kit/stages.ts'
 
 export type OrderRef = { id: string; key: string; name: string }
 
+export type BlockerRef = OrderRef & { pull: Pick<PullRequest, 'number' | 'state'> | null }
+
 export type OrderRow = {
   id: string
   key: string
@@ -24,7 +26,7 @@ export type OrderRow = {
   blueprint: OrderRef | null
   requirements: readonly string[]
   pull: PullRequest | null
-  waitsFor: readonly OrderRef[]
+  waitsFor: readonly BlockerRef[]
   blocks: readonly OrderRef[]
   children: { total: number; done: number }
   created: string

@@ -3,6 +3,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { WorkOrdersView } from '../../../../../shared/index.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
+import { demoOrders } from '../demoOrders.ts'
 import { DEFAULT_VIEW } from './view.ts'
 
 const meta = { title: 'Pages/Work order views', id: 'pages-work-order-views', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
@@ -11,9 +12,11 @@ export default meta
 
 type Story = StoryObj<typeof meta>
 
+const COUNT = `${demoOrders().workOrders.length} work orders`
+
 const showing = (view: Partial<WorkOrdersView>, setup?: () => void) => page('/factory/invoices/work-orders', {
   setup: () => {
-    update({ factoryViews: { workOrders: { invoices: { now: { ...DEFAULT_VIEW, ...view } } } } })
+    update({ ...demoOrders(), factoryViews: { workOrders: { invoices: { now: { ...DEFAULT_VIEW, ...view } } } } })
     setup?.()
   },
 })
@@ -32,7 +35,7 @@ export const Table: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await expect(await c.findByRole('rowgroup', { name: 'Phase 2: Client portal' })).toHaveTextContent('Current')
-    await expect(c.getByText('23 work orders')).toBeVisible()
+    await expect(c.getByText(COUNT)).toBeVisible()
   },
 }
 
@@ -93,7 +96,7 @@ export const NothingFound: Story = {
     await userEvent.type(await c.findByRole('searchbox', { name: 'Search work orders' }), 'WO-3')
     await expect(await c.findByText('No work orders match')).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'Clear search and filters' }))
-    await expect(await c.findByText('23 work orders')).toBeVisible()
+    await expect(await c.findByText(COUNT)).toBeVisible()
   },
 }
 

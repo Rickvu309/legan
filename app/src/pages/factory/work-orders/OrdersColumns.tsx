@@ -8,6 +8,7 @@ import { useRecords } from '../kit/useEdits.ts'
 import type { OrderFacts } from './arrange.ts'
 import { editOrder, pickBlueprint } from './changes.ts'
 import { assigneeItems, blueprintItems, labelItems, phaseItems, priorityItems, stageItems, typeItems, type MenuItem } from './menus.tsx'
+import { blockerWords } from './waiting.ts'
 import { typeLabel, type OrderRow } from './row.ts'
 import './orders-icons.ts'
 
@@ -62,7 +63,7 @@ function Fold({ id, folds }: { id: string; folds: Folds }) {
 }
 
 function NameCell({ row, folds }: { row: OrderRow; folds: Folds }) {
-  const blockers = row.waitsFor.map(one => `${one.name} ${one.key}`)
+  const blockers = row.waitsFor.map(blockerWords)
   return (
     <CellText trail={(
       <span className="ot-trail">
