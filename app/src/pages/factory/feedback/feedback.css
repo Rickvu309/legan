@@ -1,6 +1,4 @@
 .fb-body { display: flex; overflow: hidden; }
-.fb-tools { display: flex; align-items: center; flex: none; gap: var(--space-2); padding: var(--space-2) var(--space-3); }
-.fb-tools .fb-search { flex: 0 1 340px; min-width: 0; }
 .fb-table .type-id { color: var(--caption); }
 .fb-add { color: var(--caption); opacity: 0; }
 .fb-table [data-row]:is(:hover, :focus-within) .fb-add { opacity: 1; }
@@ -19,7 +17,6 @@
 :is(.fb-glyph, .fb-dot).tone-warning { color: var(--tone-warning-text); }
 :is(.fb-glyph, .fb-dot).tone-danger { color: var(--tone-danger-text); }
 .fb-dot { width: var(--space-2); height: var(--space-2); flex: none; border-radius: 50%; background: currentColor; }
-.fb-none { display: grid; justify-items: center; gap: var(--space-3); padding: var(--space-12) var(--space-4); color: var(--muted); }
 
 .sheet-record:has(> .fb-record) { container: fb-record / inline-size; }
 .fb-record { display: flex; align-items: flex-start; gap: var(--space-8) var(--space-8); padding: var(--space-3) var(--sheet-inset) var(--space-12); }
@@ -32,7 +29,8 @@
 .fb-from { width: 100%; padding: var(--space-1) var(--space-2); font-size: var(--text-sm); text-overflow: ellipsis; }
 .fb-labels { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .fb-sum { margin: var(--space-1) 0 0; font-size: var(--text-sm); color: var(--muted); }
-.fb-next { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); }
+.fb-next { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-4); }
+.fb-next-words { font-size: var(--text-sm); color: var(--muted); }
 .fb-main > .callout { margin-top: var(--space-4); }
 
 .fb-main > .actfeed { margin-top: var(--space-9); }
@@ -100,8 +98,8 @@
   .fb-main, .fb-side { flex: none; width: 100%; }
 }
 @media (max-width: 640px) {
-  .fb-panel > .panel-head :is(.fb-new, .as-agent-trigger) { width: var(--control-md); padding: 0; }
-  .fb-panel > .panel-head :is(.fb-new-words, .agent-label) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .fb-who { flex-wrap: wrap; }
   .fb-who-name { flex: 0 1 auto; max-width: calc(100% - 40px); }
 }
+
+.fb-toast-open { margin-left: var(--space-1); color: var(--heading); text-decoration: underline; text-underline-offset: 2px; }

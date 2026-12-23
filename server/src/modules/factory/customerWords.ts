@@ -31,7 +31,7 @@ export function quotedBody(intro: readonly Block[], said: readonly Said[], sourc
   return [
     ...intro,
     { id: 'said', type: 'h', text: 'What customers said' },
-    ...shown.flatMap((one, i): Block[] => [...quoteLines(quoteOf(one), `said-${i + 1}`), { id: `said-${i + 1}-from`, type: 'p', text: one.key }]),
+    ...shown.flatMap((one, i): Block[] => [...quoteLines(quoteOf(one), `said-${i + 1}`), { id: `said-${i + 1}-from`, type: 'p', text: one.key, html: `<a href="#/feedback/${one.key}">${one.key}</a>` }]),
     ...(said.length > shown.length ? [{ id: 'said-more', type: 'p' as const, text: `${said.length - shown.length} more in ${source}.` }] : []),
   ]
 }

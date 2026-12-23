@@ -75,8 +75,7 @@ export function OrdersTable({ project, rows, arranged, facts, view, set, openId,
   }), [groups, closed, facts.phases, facts.today, set, onAdd])
 
   const sort: DataTableSort | null = SORTS.includes(view.sort) ? { key: view.sort, dir: view.direction } : null
-  const onSort = ({ key, dir }: DataTableSort) =>
-    set(view.sort === key && view.direction === 'desc' && dir === 'asc' ? { sort: 'manual', direction: 'asc' } : { sort: key as WorkOrderSort, direction: dir })
+  const onSort = (next: DataTableSort | null) => set(next ? { sort: next.key as WorkOrderSort, direction: next.dir } : { sort: 'manual', direction: 'asc' })
 
   const groupOf = (row: OrderRow) => groups.find(group => group.rows.some(one => one.id === row.id))
   const stepped = (row: OrderRow, by: 1 | -1) => view.sort === 'manual' ? stepOver(rows, groupOf(row)?.rows ?? [], row.id, by) : null

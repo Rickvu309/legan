@@ -54,7 +54,11 @@ function gapText(gap: PublicGap): string {
 
 const traced = (name: string, { key, revision, title }: TracedRevision): string => `- ${name} \`${key}\`, revision ${revision}: ${line(title)}`
 
-export const publicBlocks = (body: readonly Block[]): Block[] => keepQuotesClosed(body.filter(block => block.type !== 'issue' && block.type !== 'doc'))
+const PAGE_LINK = /<a href="#\/[^"]*">(.*?)<\/a>/g
+
+const withoutPageLinks = (block: Block): Block => ('html' in block && block.html ? { ...block, html: block.html.replace(PAGE_LINK, '$1') } : block)
+
+export const publicBlocks = (body: readonly Block[]): Block[] => keepQuotesClosed(body.filter(block => block.type !== 'issue' && block.type !== 'doc')).map(withoutPageLinks)
 
 export function pullRequestTitle(order: { key: string; title: string }): string {
   const title = `${order.key} ${order.title.replace(/\s+/g, ' ').trim()}`

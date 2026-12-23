@@ -10,14 +10,14 @@ import { StageMark, stageOf } from '../kit/marks.tsx'
 import { Title, archiveRecord } from '../kit/RecordPage.tsx'
 import { SaveNote, SaveProblem } from '../kit/SaveNote.tsx'
 import { editRecord, useEdits } from '../kit/useEdits.ts'
-import { ListTools, Pager } from './ListTools.tsx'
+import { ListTools, Pager } from './TestTools.tsx'
 import { AgainTag, CountsBar, RESULT, ResultTag, RunTag, countsText, doneText } from './marks.tsx'
 import { STATUSES, casesIn, countsOf, csvOf, nextToTest, readyAgain, resultIn, runState, totalOf, whenOf } from './model.ts'
 import { openAddCases, openNewTestRun } from './NewTestRun.tsx'
 import { record, startDraft } from './recording.ts'
 import { ResultRecord } from './ResultRecord.tsx'
 import { runPath, useCases, useOrders, useResults, useTester } from './store.ts'
-import { byText, matches, useRunView } from './view.ts'
+import { byText, matches, useRunView, type First } from './view.ts'
 import { nowISO, whenText } from '../kit/clock.ts'
 
 type Row = { id: string; testCase: TestCase; result: TestResult | null; again: boolean; state: TestStatus | 'again'; by: string; at: string; fix: WorkOrder | null }
@@ -31,6 +31,8 @@ const SORTS: Record<string, (a: Row, b: Row) => number> = {
   by: (a, b) => byText(a.by, b.by),
   at: (a, b) => (a.result ? whenOf(a.result) : '').localeCompare(b.result ? whenOf(b.result) : ''),
 }
+
+const FIRST: First = { group: 'none', sort: { key: 'order', dir: 'asc' } }
 
 export function RunPage({ runKey, open }: { runKey: string; open: string | null }) {
   const run = useStore(s => s.testRuns?.find(one => one.key === runKey))
@@ -55,7 +57,7 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
   const people = useDisplayPeople()
   const tester = useTester()
   const time = useTime()
-  const control = useRunView(run.id, { group: 'none', sort: { key: 'order', dir: 'asc' } })
+  const control = useRunView(run.id, FIRST)
   const { view, set, filter, passes } = control
   const counts = countsOf(run, results)
   const total = totalOf(counts)
@@ -165,7 +167,7 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
             filter('state', 'Result', ORDER.map(one => ({ id: one, label: stateLabel(one), count: rows.filter(row => row.state === one).length })), 'facTests'),
             filter('by', 'Tested by', people.filter(one => rows.some(row => row.result && tester(row.result).id === one.id)).map(one => ({ id: one.id, label: one.name })), 'person'),
           ]} />
-        <RecordTable<Row> fill label="Results" columns={columns} rows={sorted} groups={groups} sort={view.sort} onSort={sort => set({ sort })} layout={view.layout} onLayoutChange={layout => set({ layout })}
+        <RecordTable<Row> fill label="Results" columns={columns} rows={sorted} groups={groups} sort={view.sort} onSort={sort => set({ sort: sort ?? FIRST.sort })} layout={view.layout} onLayoutChange={layout => set({ layout })}
           openId={current?.id ?? null} onRowClick={row => go(row, !!current)}
           empty={<EmptyState variant="inline" title="No result matches"><Button size="sm" onClick={control.clear}>Clear search and filters</Button></EmptyState>}
           footer={control.filtered ? `${shown.length} of ${rows.length} test cases` : rows.length === 1 ? '1 test case' : `${rows.length} test cases`} />

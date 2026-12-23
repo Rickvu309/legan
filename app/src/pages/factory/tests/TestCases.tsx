@@ -8,7 +8,7 @@ import { dayText, listPath, recordPath } from '../kit/kinds.ts'
 import { archiveRecord } from '../kit/RecordPage.tsx'
 import { editRecord, useRecords } from '../kit/useEdits.ts'
 import { CaseRecord } from './CaseRecord.tsx'
-import { ListTools, Pager } from './ListTools.tsx'
+import { ListTools, Pager } from './TestTools.tsx'
 import { AgainTag, RESULT, ResultTag } from './marks.tsx'
 import { lastOf, readyAgain, whenOf } from './model.ts'
 import { openNewTestCase } from './NewTestCase.tsx'
@@ -103,7 +103,7 @@ export function TestCases({ project, open }: { project: Project; open: string | 
           filter('requirement', 'Requirement', [...requirements.map(one => ({ id: one.id, label: one.title })), { id: 'none', label: NO_REQUIREMENT }], 'facRequirements'),
           filter('labels', 'Labels', [...labels.map(one => ({ id: one.id, label: one.name, iconNode: <span className="tst-dot" style={{ background: one.color }} /> })), { id: 'none', label: 'No label' }], 'tag'),
         ]} />
-      <RecordTable<Row> fill label="Test cases" columns={columns} rows={shown} groups={filled ?? null} sort={view.sort} onSort={sort => set({ sort })} layout={view.layout} onLayoutChange={layout => set({ layout })}
+      <RecordTable<Row> fill label="Test cases" columns={columns} rows={shown} groups={filled ?? null} sort={view.sort} onSort={sort => set({ sort: sort ?? FIRST.sort })} layout={view.layout} onLayoutChange={layout => set({ layout })}
         openId={opened?.id ?? null} selectedIds={picked} onSelect={ids => setPicked(ids.map(String))} onRowClick={row => navigate(recordPath('testCase', row.key), { replace: !!open })}
         rowActions={row => [
           { id: 'run', label: 'Start a test run', icon: 'tstRuns', onSelect: () => openNewTestRun({ project: project.id, cases: [row.id] }) },

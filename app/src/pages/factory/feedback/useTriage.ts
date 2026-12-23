@@ -1,9 +1,9 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FeedbackStatus } from '../../../../../shared/index.ts'
 import { useHotkey } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { recordPath } from '../kit/kinds.ts'
-import { currentItems, setItemStatus } from './actions.ts'
+import { currentItems, onUndone, setItemStatus } from './actions.ts'
 import type { Item } from './model.ts'
 
 export type Picking = { anchor: HTMLElement; ids: string[] }
@@ -18,6 +18,14 @@ const focusedId = (): string | null => document.activeElement?.closest<HTMLEleme
 export function useTriage({ rows, open, selected, clear }: Triage) {
   const [picking, setPicking] = useState<Picking | null>(null)
   const following = useRef<Item | null>(null)
+
+  const isOpen = !!open
+  useEffect(() => onUndone(ids => {
+    const [first] = currentItems(ids)
+    if (!first) return
+    if (isOpen) navigate(recordPath('feedback', first.key), { replace: true })
+    else requestAnimationFrame(() => rowNode(first.id)?.focus())
+  }), [isOpen])
 
   const chosen = (): string[] => {
     if (selected.length) return [...selected]

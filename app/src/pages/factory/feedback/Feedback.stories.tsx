@@ -88,6 +88,7 @@ export const Triage: Story = {
     await waitFor(() => expect(saved('FB-8')?.status).toBe('new'))
     await userEvent.keyboard('{Control>}z{/Control}')
     await waitFor(() => expect(saved('FB-9')?.theme).toBeNull())
+    await waitFor(async () => expect(await rowOf(canvasElement, 'FB-9')).toHaveFocus())
   },
 }
 
@@ -113,6 +114,9 @@ export const Item: Story = {
     const canvas = within(canvasElement)
     await userEvent.click(await canvas.findByRole('button', { name: 'Dismiss' }))
     await waitFor(() => expect(getRoute().path).toBe('/feedback/FB-8'))
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(getRoute().path).toBe('/feedback/FB-9'))
+    await waitFor(() => expect(saved('FB-9')?.status).toBe('new'))
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(getRoute().path).toBe(INBOX))
   },
@@ -174,12 +178,29 @@ export const Themes: Story = {
   ...page(THEMES, { now }),
   play: async ({ canvasElement }) => {
     const row = await rowOf(canvasElement, 'THM-1')
-    await expect(within(row).getByText('WO-1 Changes requested')).toBeInTheDocument()
+    await expect(within(row).getByText(/need you/)).toBeInTheDocument()
+    await expect(within(await rowOf(canvasElement, 'THM-2')).getByText('Nothing yet')).toBeInTheDocument()
     const lists = () => within(within(canvasElement).getByRole('navigation', { name: 'Feedback' }))
     await userEvent.click(lists().getByRole('link', { name: /^Inbox/ }))
     await waitFor(() => expect(getRoute().path).toBe(INBOX))
     await userEvent.click(lists().getByRole('link', { name: 'Themes' }))
     await waitFor(() => expect(getRoute().path).toBe(THEMES))
+  },
+}
+
+export const ThemesSeveral: Story = {
+  ...page(THEMES, { now }),
+  name: 'Themes, several get a status at once, with undo',
+  play: async ({ canvasElement }) => {
+    ;(await rowOf(canvasElement, 'THM-3')).focus()
+    await userEvent.keyboard('x{Shift>}j{/Shift}')
+    await waitFor(() => expect(screen.getByText('2 selected')).toBeVisible())
+    await userEvent.click(within(screen.getByRole('toolbar', { name: 'Bulk actions' })).getByRole('button', { name: 'Status' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: /Planned/ }))
+    await waitFor(() => expect([savedTheme('THM-3')?.status, savedTheme('THM-2')?.status]).toEqual(['planned', 'planned']))
+    await expect(screen.queryByText('2 selected')).toBeNull()
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect([savedTheme('THM-3')?.status, savedTheme('THM-2')?.status]).toEqual(['new', 'new']))
   },
 }
 
@@ -195,16 +216,18 @@ export const ThemesEmpty: Story = {
 
 export const Theme: Story = {
   ...page('/theme/THM-2', { now }),
-  name: 'Theme, drafts a work order with its quotes',
+  name: 'Theme, writes a requirement with its quotes, then says how far it got',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    await userEvent.click(await canvas.findByRole('button', { name: 'Draft a work order' }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Create work order' }))
-    await expect(await canvas.findByText('WO-3')).toBeVisible()
-    const order = getState().workOrders?.find(one => one.key === 'WO-3')
-    await expect(order?.body.filter(block => block.type === 'quote').map(block => 'text' in block && block.text)).toEqual(['My colleague paid it again.'])
-    await expect(savedTheme('THM-2')?.workOrders).toEqual([order?.id])
+    await userEvent.click(await canvas.findByRole('button', { name: 'Write a requirement' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Create requirement' }))
+    await waitFor(() => expect(savedTheme('THM-2')?.requirements).toHaveLength(1))
+    const requirement = getState().requirements?.find(one => one.id === savedTheme('THM-2')?.requirements[0])
+    await expect(requirement?.body.filter(block => block.type === 'quote').map(block => 'text' in block && block.text)).toEqual(['My colleague paid it again.'])
     await expect(savedTheme('THM-2')?.status).toBe('planned')
+    await expect(await canvas.findByText('Requirement written, no blueprint yet')).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: `Open ${requirement!.key}` }))
+    await waitFor(() => expect(getRoute().path).toBe(`/requirement/${requirement!.key}`))
   },
 }
 
@@ -268,7 +291,7 @@ export const Search: Story = {
     const canvas = within(canvasElement)
     const field = await canvas.findByRole('searchbox', { name: 'Search feedback' })
     await userEvent.type(field, 'nhac truoc han')
-    await expect(await canvas.findByText('1 of 10')).toBeVisible()
+    await expect(await canvas.findByText('1 of 10 pieces of feedback')).toBeVisible()
     await userEvent.type(field, ' zz')
     await userEvent.click(await canvas.findByRole('button', { name: 'Clear search and filters' }))
     await expect(await canvas.findByText('10 pieces of feedback')).toBeVisible()
