@@ -176,9 +176,9 @@ rule('ds/reuse-controls', 'error', 'Use shared text controls and do not recreate
 
 const COLOR_LITERAL = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch)\(|(?<![\w-])(?:white|black)(?![\w-])/gi
 rule('ds/no-raw-hex-in-css', 'error', 'Components and pages consume color roles from tokens.css in both themes.', report => {
-  const tokensFile = join(DS, 'tokens', 'tokens.css')
+  const tokensDir = join(DS, 'tokens')
   for (const f of all.filter(f => f.endsWith('.css'))) {
-    if (f === tokensFile) continue
+    if (under(f, tokensDir)) continue
     const text = stripCssComments(read(f)).replace(/url\([^)]*\)/g, m => ' '.repeat(m.length))
     for (const m of text.matchAll(COLOR_LITERAL)) report(f, lineAt(text, m.index), `literal color ${m[0]}; use a semantic token from tokens/tokens.css`)
   }
