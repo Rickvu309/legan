@@ -114,7 +114,7 @@ export function useOrderColumns(project: string, facts: OrderFacts, group: WorkO
         menu: row => menu('Priority', 0, () => priorityItems(row.priority, priority => editOrder(row.id, { priority }))),
       },
       {
-        key: 'assignee', label: 'Assignee', sortable: true, width: 136, minWidth: 92, foldBelow: 600,
+        key: 'assignee', label: 'Assignee', sortable: true, width: 150, minWidth: 92, foldBelow: 600,
         render: row => row.assignee && names.has(row.assignee) ? <><Avatar id={row.assignee} size={20} /><CellText>{names.get(row.assignee)}</CellText></> : <Quiet icon="person">No assignee</Quiet>,
         menu: row => menu('Assignee', people.length, () => assigneeItems(people, me, row.assignee, assignee => editOrder(row.id, { assignee }))),
       },

@@ -79,6 +79,7 @@ type Actions = {
   newProject: ((options?: { team?: string; initiative?: string; onCreated?: (id: string) => void }) => void) | null
   newDocument: (() => void) | null
   workspaceMenu: PopoverMenu | null
+  switchWorkspace: (() => void) | null
   homeMenu: PopoverMenu | null
   teamMenu: PopoverMenu | null
   moreMenu: PopoverMenu | null
@@ -112,6 +113,7 @@ export const actions: Actions = {
   newProject: null,
   newDocument: null,
   workspaceMenu: null,
+  switchWorkspace: null,
   homeMenu: null,
   teamMenu: null,
   moreMenu: null,

@@ -69,5 +69,5 @@ export const MODULES: readonly FactoryModule[] = [
     create: { label: 'New feedback', shortcut: 'n f', run: project => openAddFeedback(project) },
     sections: { themes: { label: 'New theme', run: project => openNewTheme({ project }) } },
   },
-  { id: 'settings', label: 'Settings', icon: 'railSettings', key: 'g s', group: 'setup', Page: Settings },
+  { id: 'settings', label: 'Settings', icon: 'gear', key: 'g s', group: 'setup', Page: Settings },
 ]

@@ -2,6 +2,7 @@ import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } 
 import type { CSSProperties, FocusEvent, KeyboardEvent, MouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../../icons/Icon.tsx'
+import { isShortcutKey } from '../../hooks/useHotkey.ts'
 import { IconButton } from '../../components/actions/IconButton/IconButton.tsx'
 import { Input } from '../../components/forms/Input/Input.tsx'
 import { Menu, type MenuItem } from '../../overlays/Menu/Menu.tsx'
@@ -346,7 +347,9 @@ function StoredTree({ id, label, sections, selected = null, onOpen, onAdd, menu,
     })
     if (key.length !== 1) return
     const time = Date.now()
-    const text = (time - typed.current.time <= TYPING ? typed.current.text : '') + plain(key)
+    const typing = time - typed.current.time <= TYPING ? typed.current.text : ''
+    if (!typing && isShortcutKey(key)) return
+    const text = typing + plain(key)
     const from = text.length > 1 ? at : at + 1
     const match = [...nodes.slice(from), ...nodes.slice(0, from)].find(node => plain(node.label).startsWith(text))
     if (!match) return

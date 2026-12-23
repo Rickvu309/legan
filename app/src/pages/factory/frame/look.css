@@ -2,6 +2,8 @@
 :root[data-look="factory"][data-focus="key"] :focus-visible:not(input, textarea, select, [contenteditable]) { outline: 3px solid var(--focus-ring); outline-offset: -2px; }
 :root[data-look="factory"] .btn:not(.sm) { font-size: var(--text-sm); }
 :root[data-look="factory"] :is(.btn, .icon-btn).secondary { box-shadow: inset 0 0 0 1px var(--rule); }
+:root[data-look="factory"] .menu-item .kbd.plain { min-width: 20px; height: 20px; padding: 0 var(--space-1); border-radius: var(--r-sm); background: none; box-shadow: inset 0 0 0 1px var(--rule); }
+.side-peek .fac-search .keys { display: none; }
 :root[data-look="factory"] .keys-then { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 :root[data-look="factory"] :is(.as-reply, .composer-card) { border-radius: var(--r-item); background: var(--panel); box-shadow: inset 0 0 0 1px var(--field); }
 :root[data-look="factory"] :is(.as-reply, .composer-card):focus-within { box-shadow: inset 0 0 0 1px var(--accent-text); }
@@ -29,22 +31,40 @@
 :root[data-look="factory"] .nav-item[aria-current] { color: var(--heading); }
 :root[data-look="factory"] .nav-item .ico { width: 15px !important; height: 15px; }
 :root[data-look="factory"] :is(.nav-item .count, .tree-count) { font-weight: var(--weight-regular); }
+:root[data-look="factory"] .tree-section:not(:first-child) { margin-top: var(--space-2); }
+:root[data-look="factory"] .tree-section:first-child { margin-top: 0; }
 :root[data-look="factory"] .tree-section { color: var(--caption); font: var(--type-caption); }
 
 .fac-switch { flex: 1; min-width: 0; }
+:root[data-look="factory"] .fac-switch { font-weight: var(--weight-medium); }
 .fac-switch > .txt-trunc { flex: 0 1 auto; min-width: 0; }
 :root[data-look="factory"] :is(.fac-switch, .fac-me) { color: var(--heading); }
 :root[data-look="factory"] .side-head .fac-switch { margin-bottom: 0; }
 :root[data-look="factory"] .fac-switch[aria-expanded="true"] { background: var(--current); }
 .fac-me-mark { display: inline-flex; }
 .fac-me .avatar { background: var(--current) !important; color: var(--muted) !important; }
-.fac-switch .chev { flex: none; color: var(--caption); }
 :root[data-look="factory"] .fac-search { flex: none; padding-inline: 7px var(--space-1); margin-bottom: var(--space-2); border: 1px solid var(--field); background: var(--panel); color: var(--caption); }
-.fac-search .kbd { font-size: var(--text-xs); }
+.fac-search .keys { gap: 0; border-radius: var(--r-sm); background: var(--current); }
+.fac-search .kbd { border: 0; box-shadow: none; background: none; font-size: var(--text-xs); }
 .fac-scroll { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; scroll-padding-block: var(--space-1); }
+.fac-scroll { --scroll-fade-bg: var(--shell); }
+.fac-above { flex: none; }
+.fac-back { display: grid; grid-template-columns: var(--control-md) minmax(0, 1fr) var(--control-md); flex: none; margin-block: var(--space-1-5) var(--space-1); padding-top: var(--space-1-5); border-top: 1px solid var(--rule); }
+.fac-back .icon-btn { color: var(--nav); }
+:root[data-look="factory"] .fac-module-name { justify-self: center; min-width: 0; max-width: 100%; color: var(--heading); font-weight: var(--weight-regular); }
+.fac-module-name .ico { color: var(--caption); }
+:root[data-look="factory"] .fac-into { position: absolute; inset-inline-end: 7px; width: 12px !important; opacity: 0; }
+.fac-drills { position: relative; }
+.fac-drills:is(:hover, :focus-visible) .fac-into { opacity: 1; }
+.fac-drills:is(:hover, :focus-visible) .count { margin-inline-end: var(--space-3); }
+.fac-projects-of { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); }
+.fac-projects-of > span { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.fac-projects-of b { color: var(--heading); font-weight: var(--weight-medium); }
+.fac-projects-of small { color: var(--caption); font: var(--type-caption); }
+.fac-projects .menu-list { max-height: min(45vh, 360px); overflow: hidden auto; }
+:root[data-look="factory"] .fac-projects-new { display: flex; width: calc(100% - 2 * var(--space-2)); margin: var(--space-2) var(--space-2) calc(var(--space-2) - var(--space-1-5)); }
 .fac-nav + .fac-nav, .fac-below > :first-child { margin-top: var(--space-1-5); padding-top: var(--space-1-5); border-top: 1px solid var(--rule); }
 .fac-below { flex: none; }
-.fac-back { flex: none; }
 
 .fac-agent .ico, .ap-dock .ico { transform: scaleX(-1); }
 :root[data-look="factory"] .fac-agent[aria-expanded="true"] { display: none; }
