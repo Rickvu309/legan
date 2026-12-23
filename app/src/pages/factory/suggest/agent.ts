@@ -2,6 +2,7 @@ import type { Blueprint, FactorySuggestion, Requirement } from '../../../../../s
 import { isLive, latestRun } from '../../../lib/agent/agentSession.ts'
 import type { AppState } from '../../../lib/store.ts'
 import type { actions } from '../../../shell/actions.ts'
+import { blueprintState } from '../blueprints/state.ts'
 import { KINDS, recordPath, type RecordKind } from '../kit/kinds.ts'
 import { recordSaved } from '../kit/useEdits.ts'
 import { MODULES } from '../frame/modules.ts'
@@ -33,11 +34,12 @@ function requirementStarts(record: Requirement): Start[] {
   ]
 }
 
-function blueprintStarts(record: Blueprint): Start[] {
+function blueprintStarts(record: Blueprint, state: AppState): Start[] {
+  const approved = blueprintState(record, state.requirements ?? [], state.factoryRevisions ?? []).state === 'approved'
   if (empty(record)) return [{ icon: 'pencil', label: 'Draft this blueprint', prompt: 'Draft this blueprint from the requirements it is linked to. ' }]
   return [
     { icon: 'checkCircle', label: 'Check it against its requirements', prompt: 'Check this blueprint against its requirements. Suggest changes where it misses something.' },
-    ...(record.approved ? [{ icon: 'facWorkOrders', label: 'Cut it into work orders', prompt: 'Cut this blueprint into work orders.' }] : []),
+    ...(approved ? [{ icon: 'facWorkOrders', label: 'Cut it into work orders', prompt: 'Cut this blueprint into work orders.' }] : []),
   ]
 }
 
@@ -67,7 +69,7 @@ const place: FactoryAgent['place'] = (path, state) => {
   if (!project) return null
   const chat = chatOf(state, project.id)
   if (found && kind) {
-    const starts = 'approved' in found ? blueprintStarts(found) : kind === 'requirement' ? requirementStarts(found as Requirement) : kind === 'workOrder' ? [{ icon: 'checkCircle', label: 'Is it ready to build?', prompt: 'Is this work order ready to build? Name what is missing or too vague.' }] : []
+    const starts = 'approved' in found ? blueprintStarts(found, state) : kind === 'requirement' ? requirementStarts(found as Requirement) : kind === 'workOrder' ? [{ icon: 'checkCircle', label: 'Is it ready to build?', prompt: 'Is this work order ready to build? Name what is missing or too vague.' }] : []
     return { project: project.id, record: found.id, title: found.title.trim() || found.key, icon: ICON[kind], to: recordPath(kind, found.key), chat, starts }
   }
   const at = MODULES.find(one => one.id === module)
