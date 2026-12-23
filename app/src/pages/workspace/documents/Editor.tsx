@@ -14,6 +14,8 @@ import { cellAt, cellId, cellRuns, cellsOf, tabbedCells, withBlock, withCell, wi
 import { openLink } from './links.ts'
 import { useScrollCue } from './tableScroll.ts'
 import { AskSelection } from './AskSelection.tsx'
+import { createEditHistory } from './editHistory.ts'
+import { kindName, textKind, useReportedControls, type EditorControls, type EditorView, type TextKind } from './editorControls.ts'
 import './editorIcons.ts'
 import './Editor.css'
 
@@ -317,9 +319,10 @@ type Props = {
   placeholder?: string | undefined
   changed?: ReadonlySet<string> | undefined
   marksArrived?: boolean | undefined
+  controls?: ((controls: EditorControls | null) => void) | undefined
 }
 
-export function Editor({ initial, incoming, onChange, onAskLegan, onAskAbout, onOpenPage = navigate, readOnly, placeholder = 'Type / for commands', changed, marksArrived = false }: Props) {
+export function Editor({ initial, incoming, onChange, onAskLegan, onAskAbout, onOpenPage = navigate, readOnly, placeholder = 'Type / for commands', changed, marksArrived = false, controls }: Props) {
   const root = useRef<HTMLDivElement>(null)
   const [blocks, setBlocks] = useState<EdBlock[]>(initial.length ? initial : [newBlock()])
   const [slash, setSlash] = useState<Slash | null>(null)
@@ -332,7 +335,9 @@ export function Editor({ initial, incoming, onChange, onAskLegan, onAskAbout, on
   const issues = useStore(s => s.issues)
   const documents = useStore(s => s.documents)
 
-  const commit = (next: EdBlock[]) => { setBlocks(next); onChange?.(next as Block[]) }
+  const [history] = useState(() => createEditHistory<EdBlock>())
+  const show = (next: EdBlock[]) => { setBlocks(next); onChange?.(next as Block[]) }
+  const commit = (next: EdBlock[]) => { if (controls) history.note(blocks, next); show(next) }
   const [reg] = useState(() => (id: string, el: HTMLElement | null) => { refs.current[id] = el })
   const focus = (id: string, pos: Pos, extra?: { end?: number; pending?: string }) => { focusReq.current = { id, pos, ...extra } }
   useLayoutEffect(() => {
@@ -356,6 +361,7 @@ export function Editor({ initial, incoming, onChange, onAskLegan, onAskAbout, on
     const keeps = (id: string) => kept.has(cellAt(id)?.table ?? id)
     const sel = active && keeps(active) ? selectionIn(refs.current[active]) : null
     lastRule.current = null
+    history.clear()
     setBlocks(next)
     setSlash(open => (open && kept.has(open.id) ? open : null))
     setPicker(open => (open && kept.has(open.id) ? open : null))
@@ -421,6 +427,86 @@ export function Editor({ initial, incoming, onChange, onAskLegan, onAskAbout, on
     focus(b.id, sel.start, { end: sel.end })
   }
 
+  const openLinkField = (b: EdBlock, el: HTMLElement, sel: Sel, around: ReturnType<typeof linkAt>) => {
+    const [start, end] = sel.collapsed ? around! : [sel.start, sel.end]
+    setLink({ id: b.id, text: b.text ?? '', start, end, href: around?.[2] || '', rect: rangeOf(el, start, end).getBoundingClientRect() })
+  }
+
+  const goBack = (way: 'undo' | 'redo') => {
+    const to = history[way](blocks)
+    if (!to) return
+    lastRule.current = null
+    setSlash(null)
+    show(to.blocks)
+    const at = to.id && refs.current[to.id] ? selectionIn(refs.current[to.id]) : null
+    if (to.id) focus(to.id, at ? at.end : 'end')
+  }
+
+  const caret = useRef<{ id: string; sel: Sel } | null>(null)
+  const place = (): { b: EdBlock; sel: Sel } | null => {
+    const at = caret.current
+    const b = at && fieldOf(at.id)
+    if (b) {
+      const length = (b.text || '').length
+      return { b, sel: { ...at.sel, start: Math.min(at.sel.start, length), end: Math.min(at.sel.end, length) } }
+    }
+    const last = blocks.findLast(x => TEXTUAL.includes(x.type))
+    const end = (last?.text || '').length
+    return last ? { b: last, sel: { start: end, end, collapsed: true } } : null
+  }
+  const wordAround = (text: string, at: number): Sel | null => {
+    const start = at - (/\S*$/.exec(text.slice(0, at))?.[0].length ?? 0), end = at + (/^\S*/.exec(text.slice(at))?.[0].length ?? 0)
+    return end > start ? { start, end, collapsed: false } : null
+  }
+  const viewNow = (): EditorView => {
+    const at = caret.current
+    const b = at && fieldOf(at.id)
+    const base = { canUndo: history.canUndo, canRedo: history.canRedo }
+    const el = at && refs.current[at.id]
+    if (!b || !el) return { ...base, kind: null, marks: [], link: false, plain: false }
+    if (b.type === 'code') return { ...base, kind: 'code', marks: [], link: false, plain: true }
+    const runs = blockRuns(b), { start, end, collapsed } = at.sel
+    const marks = collapsed ? typingMarks(el, runs, start) : null
+    return {
+      ...base, kind: kindName(b), plain: false, link: !!linkAt(runs, start, end),
+      marks: (['b', 'i', 'u', 's', 'code'] as const).filter(key => (marks ? marks[key] : hasMark(runs, start, end, key))),
+    }
+  }
+  const withPlace = (run: (b: EdBlock, el: HTMLElement, sel: Sel) => void) => {
+    const at = place()
+    const el = at && refs.current[at.b.id]
+    if (!at || !el) return
+    select(el, at.sel.start, at.sel.end)
+    run(at.b, el, at.sel)
+  }
+  useReportedControls(readOnly ? undefined : controls, {
+    view: viewNow,
+    picked: () => {
+      const node = getSelection()?.anchorNode
+      const id = root.current?.contains(node ?? null) ? Object.keys(refs.current).find(key => refs.current[key]?.contains(node!)) : undefined
+      const sel = id && selectionIn(refs.current[id])
+      if (sel) caret.current = { id, sel }
+    },
+    mark: key => withPlace((b, el, sel) => { if (b.type !== 'code') toggleMark(b, el, sel, key) }),
+    turn: (kind: TextKind) => withPlace(b => { if (b.type !== 'cell') convert(b, textKind(kind)) }),
+    link: () => withPlace((b, el, sel) => {
+      if (b.type === 'code') return
+      const around = linkAt(blockRuns(b), sel.start, sel.end)
+      const chosen = sel.collapsed && !around ? wordAround(b.text ?? '', sel.start) : sel
+      if (chosen) openLinkField(b, el, chosen, around)
+    }),
+    table: () => withPlace(b => {
+      const at = cellAt(b.id)?.table ?? b.id
+      const rows = [['', '', ''], ['', '', ''], ['', '', '']]
+      if (!cellAt(b.id) && !b.text) return pick(SLASH.find(item => item.id === 'table'), b)
+      const table: EdBlock = { id: uid('b'), type: 'table', rows }
+      commit(blocks.flatMap(x => (x.id === at ? [x, table] : [x])))
+      focus(cellId(table.id, 0, 0), 'start')
+    }),
+    undo: () => goBack('undo'),
+    redo: () => goBack('redo'),
+  }, blocks)
+
   const onInput = (b: EdBlock, el: HTMLElement, native: InputEvent) => {
     if (b.type === 'code') { setSlash(null); replace(b.id, { ...b, text: codeText(el) }); return }
     dropPlaceholder(el)
@@ -479,6 +565,11 @@ export function Editor({ initial, incoming, onChange, onAskLegan, onAskAbout, on
       focus(rule.before.id, rule.caret)
       return
     }
+    if (controls && mod && !e.altKey) {
+      const key = e.key.toLowerCase()
+      const back = key === 'z' && !e.shiftKey
+      if (back || (key === 'z' && e.shiftKey) || (key === 'y' && !e.shiftKey)) { e.preventDefault(); goBack(back ? 'undo' : 'redo'); return }
+    }
     const code = b.type === 'code'
     const i = idx(b.id)
     const length = (b.text || '').length
@@ -493,8 +584,7 @@ export function Editor({ initial, incoming, onChange, onAskLegan, onAskAbout, on
         const around = linkAt(blockRuns(b), sel.start, sel.end)
         if (sel.collapsed && !around) return
         e.preventDefault()
-        const [start, end] = sel.collapsed ? around! : [sel.start, sel.end]
-        setLink({ id: b.id, text: b.text ?? '', start, end, href: around?.[2] || '', rect: rangeOf(el, start, end).getBoundingClientRect() })
+        openLinkField(b, el, sel, around)
         return
       }
     }

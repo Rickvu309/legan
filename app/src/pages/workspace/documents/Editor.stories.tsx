@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useState, type ComponentProps } from 'react'
 import type { Block } from '../../../../../shared/index.ts'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
-import { Button } from '../../../design-system/index.ts'
+import { Button, Inline } from '../../../design-system/index.ts'
 import { reset } from '../../../lib/store.ts'
 import { pageParameters } from '../../StoryPage.tsx'
 import { Editor } from './Editor.tsx'
@@ -235,5 +235,51 @@ export const PastedCellsUndoAfterAnArrow: Story = {
     await waitFor(() => expect(c.getByRole('textbox', { name: 'Row 3, column 2' })).toHaveFocus())
     await userEvent.keyboard('!{Control>}z{/Control}')
     await expect(rows()![1], 'a later change is not thrown away').toEqual(['An Phú', '21%'])
+  },
+}
+
+type Controls = Parameters<NonNullable<ComponentProps<typeof Editor>['controls']>>[0]
+
+function WithControls(props: ComponentProps<typeof Editor>) {
+  const [controls, setControls] = useState<Controls>(null)
+  const hold = (e: { preventDefault: () => void }) => e.preventDefault()
+  return (
+    <div style={{ width: 'min(640px, 90vw)', padding: 40 }}>
+      <Inline onMouseDown={hold}>
+        <Button aria-pressed={controls?.view.marks.includes('b')} onClick={() => controls?.run.mark('b')}>Bold</Button>
+        <Button aria-pressed={controls?.view.kind === 'h2'} onClick={() => controls?.run.turn('h2')}>Heading</Button>
+        <Button disabled={!controls?.view.canUndo} onClick={() => controls?.run.undo()}>Undo</Button>
+        <Button disabled={!controls?.view.canRedo} onClick={() => controls?.run.redo()}>Redo</Button>
+      </Inline>
+      <Editor {...props} controls={setControls} />
+    </div>
+  )
+}
+
+export const DrivenByABar: Story = {
+  name: 'Document editor, a bar makes text bold, turns it into a heading, and undoes both',
+  args: { initial: [{ id: 'one', type: 'p', text: 'Clients pay late' }] },
+  render: args => <WithControls {...args} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const line = () => at(canvasElement, 'one')
+    line().focus()
+    const range = document.createRange()
+    range.setStart(line().firstChild!, 0)
+    range.setEnd(line().firstChild!, 7)
+    getSelection()!.removeAllRanges()
+    getSelection()!.addRange(range)
+    await userEvent.click(c.getByRole('button', { name: 'Bold' }))
+    await expect(line().innerHTML).toBe('<b>Clients</b> pay late')
+    await waitFor(() => expect(c.getByRole('button', { name: 'Bold' })).toHaveAttribute('aria-pressed', 'true'))
+    await userEvent.click(c.getByRole('button', { name: 'Heading' }))
+    await expect(shape()).toEqual([['h', 'Clients pay late']])
+    await userEvent.click(c.getByRole('button', { name: 'Undo' }))
+    await expect(shape()).toEqual([['p', 'Clients pay late']])
+    await userEvent.keyboard('{Control>}z{/Control}')
+    await expect(line().innerHTML).toBe('Clients pay late')
+    await expect(c.getByRole('button', { name: 'Undo' })).toBeDisabled()
+    await userEvent.click(c.getByRole('button', { name: 'Redo' }))
+    await expect(line().innerHTML).toBe('<b>Clients</b> pay late')
   },
 }
