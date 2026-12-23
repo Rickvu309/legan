@@ -27,11 +27,15 @@ const optionalText = z.string().trim().optional().transform(value => value || un
 
 const LOCAL = new Set(['localhost', '127.0.0.1', '[::1]'])
 
+const origin = z.url({ protocol: /^https?$/, message: 'must be an address like https://legan.app' }).transform(url => new URL(url).origin)
+const isLocal = (url: string) => LOCAL.has(new URL(url).hostname)
+
 const schema = z.object({
   DATABASE_URL: secret,
   PORT: z.coerce.number().int().min(0).max(65535).default(8787),
   HOST: z.string().trim().min(1).default('0.0.0.0'),
-  SITE_ORIGIN: z.url().transform(url => new URL(url).origin),
+  SITE_ORIGIN: origin,
+  TASK_ORIGIN: optionalText.pipe(origin.optional()),
   FILES_DIR: z.string().min(1).default('data/files'),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   EDGE_SECRET: z
@@ -102,7 +106,8 @@ const schema = z.object({
   .refine(e => !e.TASK_EMAIL_FROM || senderDomain(e.TASK_EMAIL_FROM) === e.TASK_EMAIL_DOMAIN, { path: ['TASK_EMAIL_FROM'], message: 'must be an address on TASK_EMAIL_DOMAIN, like Legan <task@in.legan.app>' })
   .refine(e => !e.TASK_RESEND_API_KEY || Boolean(e.TASK_EMAIL_FROM), { path: ['TASK_RESEND_API_KEY'], message: 'needs TASK_EMAIL_FROM, the sender it sends replies to task email from' })
 
-  .refine(e => !e.LEGAN_LOOPBACK_PROXIES || LOCAL.has(new URL(e.SITE_ORIGIN).hostname), { path: ['LEGAN_LOOPBACK_PROXIES'], message: 'works only when SITE_ORIGIN is localhost' })
+  .refine(e => !e.LEGAN_LOOPBACK_PROXIES || isLocal(e.SITE_ORIGIN), { path: ['LEGAN_LOOPBACK_PROXIES'], message: 'works only when SITE_ORIGIN is localhost' })
+  .refine(e => !e.LEGAN_LOOPBACK_PROXIES || !e.TASK_ORIGIN || isLocal(e.TASK_ORIGIN), { path: ['LEGAN_LOOPBACK_PROXIES'], message: 'works only when TASK_ORIGIN is localhost' })
   .superRefine((e, ctx) => {
     const s3 = { S3_ENDPOINT: e.S3_ENDPOINT, S3_BUCKET: e.S3_BUCKET, S3_ACCESS_KEY_ID: e.S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY: e.S3_SECRET_ACCESS_KEY }
     const missing = Object.entries(s3).filter(([, value]) => !value).map(([name]) => name)
@@ -138,6 +143,7 @@ export type Config = {
   port: number
   host: string
   siteOrigin: string
+  taskOrigin: string
   filesDir: string
   logLevel: 'debug' | 'info' | 'warn' | 'error'
   edgeSecret: Secret<string> | null
@@ -163,6 +169,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     port: e.PORT,
     host: e.HOST,
     siteOrigin: e.SITE_ORIGIN,
+    taskOrigin: e.TASK_ORIGIN ?? e.SITE_ORIGIN,
     filesDir: e.FILES_DIR,
     logLevel: e.LOG_LEVEL,
     edgeSecret: e.EDGE_SECRET,
