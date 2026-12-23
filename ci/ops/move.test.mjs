@@ -8,6 +8,7 @@ import { run as statusRun } from './status.mjs'
 
 const NOW = Date.UTC(2026, 11, 23, 12, 0, 0)
 const BACKEND_TIME = Date.UTC(2026, 11, 23, 11, 59, 7)
+const DAY = 86_400_000
 const FAST = ['--wait', '60', '--settle-answers', '3', '--settle-gap', '0.02']
 const settleClock = () => {
   let at = 0
@@ -152,6 +153,17 @@ describe('ops move', { concurrency: 4 }, () => {
     delete platform.state.secrets.SPLIT_SINCE
     await move('split')
     assert.equal(platform.state.secrets.SPLIT_SINCE, String(BACKEND_TIME + 60_000), 'a split without a time gets one')
+  })
+
+  test('the time of the split is the one the backend answers with, also when this computer is a day ahead or a day behind', async t => {
+    const { platform, move } = await setup(t)
+    for (const apart of [-DAY, DAY]) {
+      platform.state.move = 'on'
+      platform.state.date = Math.floor((Date.now() + apart) / 1000) * 1000
+      const { code, text } = await move('split')
+      assert.equal(code, 0, text)
+      assert.equal(platform.state.secrets.SPLIT_SINCE, String(platform.state.date))
+    }
   })
 
   test('split is refused while the live backend or Worker does not know who counts, or the backend does not say its time', async t => {
