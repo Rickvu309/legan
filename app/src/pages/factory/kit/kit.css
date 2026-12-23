@@ -56,3 +56,12 @@
 .fac-ni-fields .fac-criteria { margin-top: var(--space-2); }
 .fac-ni-fields .fac-head { font: var(--type-caption); color: var(--caption); }
 .fac-ni-error { margin-top: var(--space-2); padding-inline: var(--space-5); font-size: var(--text-sm); color: var(--error-text); overflow-wrap: anywhere; }
+
+.fac-crumb { display: inline-flex; align-items: baseline; gap: var(--space-2); min-width: 0; max-width: 100%; }
+.fac-crumb-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fac-crumb-key { flex: none; font-weight: var(--weight-normal); color: var(--caption); }
+.crumb:has(.fac-crumb) > .crumb-parent { flex-shrink: 0; }
+@container fac-module (max-width: 560px) {
+  .fac-crumb-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .fac-crumb-key { color: inherit; font-weight: inherit; }
+}
