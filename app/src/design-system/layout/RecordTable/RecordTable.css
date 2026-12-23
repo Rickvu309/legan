@@ -47,12 +47,12 @@
 .rt-section { position: relative; }
 .rt-group { position: relative; z-index: 3; height: 38px; background: var(--rt-surface); }
 .fill .rt-group { position: sticky; top: var(--rt-head); }
-.rt-grouphead { position: sticky; left: 0; width: 100cqi; }
+.rt-grouphead { position: sticky; left: 0; width: var(--rt-view, 100%); }
 .rt-grouphead .list-disclosure > .ico { color: var(--muted); }
 .rt-row { position: absolute; left: 0; right: 0; height: var(--rt-row); outline: none; }
 .rt-row::before { content: ""; position: absolute; inset: 0 var(--space-2); border-radius: var(--r-item); background: var(--rt-tint); transition: background var(--speed-highlight-out) var(--ease-quad-out); }
-.rt-row:is([data-open], [data-selected], .is-open), .rt-row:has([aria-expanded=true]) { transition-duration: var(--speed-highlight-in); }
-.rt-row.is-open, .rt-row:has([aria-expanded=true]) { --rt-tint: var(--hover-row); }
+.rt-row:is([data-open], [data-selected], .is-open), .rt-row:has([aria-haspopup][aria-expanded=true]) { transition-duration: var(--speed-highlight-in); }
+.rt-row.is-open, .rt-row:has([aria-haspopup][aria-expanded=true]) { --rt-tint: var(--hover-row); }
 .rt-row[data-selected] { --rt-tint: var(--selected); }
 .rt-row[data-open] { --rt-tint: var(--hover-control); }
 .rt-row[data-open][data-selected] { --rt-tint: color-mix(in srgb, var(--selected), var(--ink) 9%); }
@@ -101,7 +101,7 @@
 .rtable .rt-first::after { content: ""; position: absolute; inset: 0 0 0 auto; width: 1px; background: var(--field); opacity: 0; transition: opacity var(--duration-base) var(--ease-quad-out); pointer-events: none; }
 .rtable[data-across]:not([data-loose]) .rt-first::after { opacity: 1; }
 
-.rt-empty { position: sticky; left: 0; width: 100cqi; }
+.rt-empty { position: sticky; left: 0; width: var(--rt-view, 100%); }
 .rt-empty > div { display: flex; align-items: center; justify-content: center; min-height: 120px; padding: 0 var(--space-5); color: var(--caption); text-align: center; }
 .rt-footer { flex: none; display: flex; align-items: center; min-height: var(--space-9); padding: 0 var(--space-5); font-size: var(--text-xs); color: var(--caption); font-variant-numeric: tabular-nums; }
 .has-gutter > .rt-footer { padding-left: var(--rt-lead); }

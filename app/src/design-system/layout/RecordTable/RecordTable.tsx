@@ -32,7 +32,7 @@ interface Picking {
 }
 
 type TableStyle = CSSProperties & { '--rt-columns': string, '--rt-width': string, '--rt-floor': string | undefined }
-type RootStyle = CSSProperties & { '--rt-head': string, '--rt-row': string }
+type RootStyle = CSSProperties & { '--rt-head': string, '--rt-row': string, '--rt-view': string | undefined }
 
 const NO_ROWS: never[] = []
 const NO_LAYOUT: RecordTableLayout = {}
@@ -54,7 +54,7 @@ export function RecordTable<T extends object>({
 
   const placed = useMemo(() => placeColumns(columns, layout, tableWidth), [columns, layout, tableWidth])
   const rowHeight = isPhone(tableWidth) ? TALL_ROW : ROW
-  const sizes: RootStyle = { '--rt-head': HEAD + 'px', '--rt-row': rowHeight + 'px' }
+  const sizes: RootStyle = { '--rt-head': HEAD + 'px', '--rt-row': rowHeight + 'px', '--rt-view': tableWidth == null ? undefined : tableWidth + 'px' }
   const placedRows = usePlacedRows(rows, groups, rowKey, rowHeight)
   const { sections, list, at } = placedRows
   const selected = useMemo(() => new Set(selectedIds), [selectedIds])
