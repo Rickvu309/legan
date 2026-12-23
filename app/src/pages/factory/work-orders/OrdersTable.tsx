@@ -75,7 +75,8 @@ export function OrdersTable({ project, rows, arranged, facts, view, set, openId,
   }), [groups, closed, facts.phases, facts.today, set, onAdd])
 
   const sort: DataTableSort | null = SORTS.includes(view.sort) ? { key: view.sort, dir: view.direction } : null
-  const onSort = (next: DataTableSort | null) => set(next ? { sort: next.key as WorkOrderSort, direction: next.dir } : { sort: 'manual', direction: 'asc' })
+  const onSort = ({ key, dir }: DataTableSort) => set({ sort: key as WorkOrderSort, direction: dir })
+  const onSortClear = () => set({ sort: 'manual', direction: 'asc' })
 
   const groupOf = (row: OrderRow) => groups.find(group => group.rows.some(one => one.id === row.id))
   const stepped = (row: OrderRow, by: 1 | -1) => view.sort === 'manual' ? stepOver(rows, groupOf(row)?.rows ?? [], row.id, by) : null
@@ -130,7 +131,7 @@ export function OrdersTable({ project, rows, arranged, facts, view, set, openId,
   return (
     <div className="ot" data-picking={picked.length > 0 || undefined} onKeyDown={onKeyDown}>
       <RecordTable fill label="Work orders" columns={columns} groups={sections} layout={view.columns} onLayoutChange={layout => set({ columns: layout })}
-        sort={sort} onSort={onSort} onRowClick={row => onOpen(row.key)} rowActions={rowActions} selectedIds={pickedIds} onSelect={setSelected} openId={openId}
+        sort={sort} onSort={onSort} onSortClear={onSortClear} onRowClick={row => onOpen(row.key)} rowActions={rowActions} selectedIds={pickedIds} onSelect={setSelected} openId={openId}
         depth={row => depths.get(row.id) ?? 0} empty={<NothingFound noun={ORDERS} onClear={onClear} />}
         footer={listCount(count, rows.length, ORDERS)} />
       <OrdersSelection project={project} rows={picked} facts={facts} onClear={() => setSelected(NONE)} />

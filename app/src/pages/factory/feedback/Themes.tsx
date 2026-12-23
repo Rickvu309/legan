@@ -120,7 +120,7 @@ export function Themes({ project: { id: project }, open }: ListProps) {
       )} />
       {themes.length ? (
         <RecordTable fill className="fb-table" label="Themes" columns={columns} rows={rows} groups={groups} rowKey="id" openId={current?.id ?? null}
-          layout={view.columns} onLayoutChange={next => set({ columns: next })} sort={{ key: view.sort, dir: view.direction }} onSort={next => set({ sort: next?.key ?? 'said', direction: next?.dir ?? 'desc' })}
+          layout={view.columns} onLayoutChange={next => set({ columns: next })} sort={{ key: view.sort, dir: view.direction }} onSort={({ key, dir }) => set({ sort: key, direction: dir })} onSortClear={() => set({ sort: 'said', direction: 'desc' })}
           selectedIds={selected} onSelect={ids => setSelected(ids.map(String))} onRowClick={theme => navigate(recordPath('theme', theme.key), { replace: !!current })} rowActions={theme => menuOf(theme)}
           empty={<NothingFound noun={THEMES} onClear={clear} />} footer={listCount(rows.length, themes.length, THEMES)} />
       ) : (

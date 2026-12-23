@@ -62,7 +62,7 @@ export function TestRuns({ project }: { project: Project }) {
         display={[{ id: 'sort', label: 'Sort by', icon: 'sortArrows', value: view.sort.key, direction: view.sort.dir, onDirectionChange: dir => set({ sort: { ...view.sort, dir } }), onChange: key => set({ sort: { ...view.sort, key } }),
           options: [{ id: 'created', label: 'Started' }, { id: 'name', label: 'Name' }, { id: 'state', label: 'Status' }, { id: 'results', label: 'Progress' }, { id: 'ended', label: 'Ended' }] }]}
         filters={[filter('state', 'Status', STATES.map(one => ({ ...one, count: rows.filter(row => row.state === one.id).length })), 'facTests')]} />
-      <RecordTable<Row> fill label="Test runs" columns={COLUMNS} rows={shown} sort={view.sort} onSort={sort => set({ sort: sort ?? FIRST.sort })} layout={view.layout} onLayoutChange={layout => set({ layout })}
+      <RecordTable<Row> fill label="Test runs" columns={COLUMNS} rows={shown} sort={view.sort} onSort={sort => set({ sort })} onSortClear={() => set({ sort: FIRST.sort })} layout={view.layout} onLayoutChange={layout => set({ layout })}
         onRowClick={row => navigate(recordPath('testRun', row.key))}
         rowActions={row => [
           { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(pageLink(recordPath('testRun', row.key)), 'Link copied') },
