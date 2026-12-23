@@ -76,7 +76,7 @@ function HowTo({ row, fix, checking, onRetry, onClose }: { row: ReadyRow; fix: R
     onRetry()
   }
   return (
-    <Dialog title={fix.verb} width={480} onClose={onClose} className="ft-how" footer={<Button kind="primary" loading={asked && checking} onClick={again}>Check again</Button>}>
+    <Dialog title={fix.verb} width={480} onClose={onClose} className="ft-how" footer={fix.later ? <Button kind="primary" onClick={onClose}>Done</Button> : <Button kind="primary" loading={asked && checking} onClick={again}>Check again</Button>}>
       <div className="dialog-body">
         <p>{fix.text}</p>
         {fix.command && <CodeBlock code={fix.command} filename="Terminal" />}

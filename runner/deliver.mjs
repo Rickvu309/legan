@@ -6,6 +6,7 @@ import { redact } from './redact.mjs'
 import { repositoryKey } from './repos.mjs'
 
 const TIMEOUT_MS = 2 * 60 * 1000
+const SIGN_IN_MS = 5000
 const MAX_OUTPUT = 4 * 1024 * 1024
 const REPOSITORY = /^github\.com\/([a-z0-9][a-z0-9-]*\/[a-z0-9._-]+)$/i
 const COMMIT = /^[a-f0-9]{40}$/
@@ -15,6 +16,7 @@ const QUIETLY = { LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never
 
 const SIGNED_OUT = /HTTP 401|bad credentials|gh auth login/i
 const OFFLINE = /could not resolve host|failed to connect|couldn't connect|connection (?:refused|reset|timed out|closed)|network is unreachable|operation timed out|no such host|i\/o timeout|tls handshake timeout|dial tcp|error connecting to|HTTP 50[234]|returned error: 50[234]|early eof|unexpected disconnect/i
+const NOTHING_KEPT = /no oauth token/i
 const NO_SIGN_IN = /could not read (?:username|password)|authentication failed|permission denied \(publickey|terminal prompts disabled/i
 
 class Failed extends Error {
@@ -43,13 +45,13 @@ export function detailOf(stderr) {
 
 const withDetail = (message, stderr) => [message, detailOf(stderr)].filter(Boolean).join(' ')
 
-function exec(command, args, { cwd, input = '', signal, timeoutMs }) {
+function exec(command, args, { cwd, input = '', signal, timeoutMs, discard = false }) {
   return new Promise((ok, no) => {
     if (signal?.aborted) return no(new Stopped())
     const resolved = resolveCommand(command)
     if (!resolved) return ok({ missing: true, code: null, stdout: '', stderr: '' })
     const env = { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !INHERITED.has(key))), ...QUIETLY }
-    const child = spawn(resolved.file, [...resolved.prefix, ...args], { cwd, env, shell: false, windowsHide: true, detached: !WINDOWS })
+    const child = spawn(resolved.file, [...resolved.prefix, ...args], { cwd, env, shell: false, windowsHide: true, detached: !WINDOWS, stdio: ['pipe', discard ? 'ignore' : 'pipe', 'pipe'] })
     const out = { stdout: '', stderr: '' }
     let timedOut = false
     const end = () => {
@@ -65,7 +67,7 @@ function exec(command, args, { cwd, input = '', signal, timeoutMs }) {
       if (signal?.aborted) no(new Stopped())
       else ok({ code: null, ...out, timedOut, ...result })
     }
-    for (const name of ['stdout', 'stderr']) {
+    for (const name of discard ? ['stderr'] : ['stdout', 'stderr']) {
       child[name].setEncoding('utf8').on('data', text => { if (out[name].length < MAX_OUTPUT) out[name] += text })
     }
     child.once('error', error => finish({ missing: error.code === 'ENOENT', stderr: error.message }))
@@ -73,6 +75,14 @@ function exec(command, args, { cwd, input = '', signal, timeoutMs }) {
     child.stdin.on('error', () => {})
     child.stdin.end(input)
   })
+}
+
+const askingGh = (commands, args, options) => exec(commands.gh ?? 'gh', args, { cwd: tmpdir(), ...options })
+
+export async function gitHubSignIn({ commands, signal, timeoutMs = SIGN_IN_MS }) {
+  const { missing, timedOut, code, stderr } = await askingGh(commands, ['auth', 'token', '--hostname', 'github.com'], { signal, timeoutMs, discard: true })
+  const state = missing ? 'no_cli' : timedOut ? null : code === 0 ? 'signed_in' : NOTHING_KEPT.test(stderr) ? 'signed_out' : null
+  return state && { host: 'github.com', state }
 }
 
 function pullRequestOf(raw, name) {
@@ -105,7 +115,7 @@ function connect({ repo, name, commands, signal, timeoutMs }) {
   }
 
   async function runGh(args, { input, failing = `GitHub couldn't answer about ${name}.` } = {}) {
-    const result = await exec(gh, args, { cwd: tmpdir(), input, signal, timeoutMs })
+    const result = await askingGh(commands, args, { input, signal, timeoutMs })
     if (result.code === 0) return result.stdout
     if (result.missing) throw new Failed('gh_missing', 'The GitHub command line tool, gh, is not installed on this computer. Install it from cli.github.com and run "gh auth login", then try again.')
     if (result.code === 4 || SIGNED_OUT.test(result.stderr)) throw new Failed('gh_signed_out', 'gh is signed out of GitHub on this computer. Run "gh auth login" there, then try again.')

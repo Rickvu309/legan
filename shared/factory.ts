@@ -341,6 +341,8 @@ export type MachineRepository = {
 
 export type MachineProxy = { address: string; name: string | null }
 
+export type MachineGitHub = { host: 'github.com'; state: 'signed_in' | 'signed_out' | 'no_cli' }
+
 export type AgentAccountState = 'ready' | 'signed_out' | 'expired' | 'changed' | 'disconnected' | 'unknown'
 
 export type DetectedAccount = {

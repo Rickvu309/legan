@@ -6,7 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { signInRefused, signedInNow, watchAccounts } from './accounts.mjs'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, buildProblem, invalidRun, localAgent, probeAgents, questionOf, quiet, toolsOf, withModels } from './agents.mjs'
-import { deliver } from './deliver.mjs'
+import { deliver, gitHubSignIn } from './deliver.mjs'
 import { CHECK_FILE, DECK_CHECK_FILE, REPORT_FILE, changedFiles, checkReply, copyDraft, forgetCheck, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
 import { alive } from './home.mjs'
 import { WINDOWS, endTree, killTree, launch } from './launch.mjs'
@@ -61,6 +61,7 @@ export function createRunner({
     return found.flatMap(({ agent, now }) => now ? [{ agent, ...now }] : [])
   }
   const host = createProxyHost({ home, api, signedIn, commands, log, killGraceMs, onChange: () => refreshPoll(), onEnded: (agent, error) => void accounts.ended(agent, error), ...network })
+  let gitHub = null
   let probing = null
   let repos
   let { blocked } = state
@@ -644,7 +645,7 @@ export function createRunner({
       gathering.open = false
       refreshPoll()
     }
-    const asked = accounts.check()
+    const asked = Promise.all([accounts.check(), learnGitHub()])
     let fresh
     try {
       fresh = await probeAgents(commands, home.tasks)
@@ -667,6 +668,11 @@ export function createRunner({
     agents = list
     if (lifetime.signal.aborted) return
     snapshot()
+    refreshPoll()
+  }
+
+  async function learnGitHub() {
+    gitHub = await gitHubSignIn({ commands, signal: lifetime.signal }).catch(() => null)
     refreshPoll()
   }
 
@@ -708,7 +714,7 @@ export function createRunner({
   }
 
   function facts() {
-    return { agents: agents.map(({ windowsSandbox: _sandbox, ...agent }) => agent), accounts: accounts.report(), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), closes: true }
+    return { agents: agents.map(({ windowsSandbox: _sandbox, ...agent }) => agent), accounts: accounts.report(), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), ...(gitHub && { github: gitHub }), closes: true }
   }
 
   let looking = null

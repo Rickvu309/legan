@@ -60,7 +60,27 @@ test('no checks and an unknown GitHub sign-in are advice, and the person can bui
   assert.deepEqual([none.states['checks'], none.says], ['advice', 'You can build. The review will show no checks.'])
   const fine = read({})
   assert.deepEqual([fine.states['github'], fine.value('github'), fine.value('checks'), fine.says], ['unknown', 'Not known', 'Types, Tests', 'You can build.'])
-  assert.match(fine.note!, /doesn’t report GitHub sign-in/)
+  assert.match(fine.note!, /doesn’t report its GitHub sign-in/)
+})
+
+test('what the computer says about GitHub never stops a build', () => {
+  const told = (state: 'signed_in' | 'signed_out' | 'no_cli') => read({ computer: { github: { host: 'github.com', state } } })
+  assert.equal(told('signed_in').says, 'All five checks passed.')
+  for (const state of ['signed_out', 'no_cli'] as const) {
+    const { states, says, blocked } = told(state)
+    assert.deepEqual([states['github'], says, blocked], ['advice', 'You can build. Delivering needs the GitHub CLI, signed in.', null])
+  }
+  assert.equal(told('no_cli').note, 'Legan can’t find the GitHub CLI on this computer.')
+})
+
+test('a fix the computer notices only later never offers to check again', () => {
+  const later = (found: ReturnType<typeof read>, id: string) => found.rows.find(one => one.id === id)?.fix
+  const slow = [
+    ...(['signed_out', 'no_cli'] as const).map(state => later(read({ computer: { github: { host: 'github.com', state } } }), 'github')),
+    ...(['agent_missing', 'agent_outdated'] as const).map(block => later(read({ block, about: 'account' }), 'account')),
+  ]
+  for (const fix of slow) assert.ok(fix?.later && fix.text?.endsWith('Legan looks again every 10 minutes.'), JSON.stringify(fix))
+  for (const [found, id] of [[read({ block: 'account_signed_out', about: 'account' }), 'account'], [read({ computer: { repos: [held({ checks: [] })] } }), 'checks'], [read({ block: 'repo_missing', computer: { repos: [] } }), 'repository']] as const) assert.equal(later(found, id)?.later, undefined)
 })
 
 test('a repository that isn’t on GitHub has no GitHub row', () => {

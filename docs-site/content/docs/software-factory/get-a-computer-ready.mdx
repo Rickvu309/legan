@@ -109,7 +109,10 @@ In the Factory, **Settings**, **Computers** has a list called **Ready to build**
 | Something to fix | Legan would refuse the build. **Build** is grey until it is fixed |
 | None set, on **Checks** | You can build, and the review will show no checks |
 | **Can't start**, on **Safety sandbox** | Claude Code can build without running commands. Codex can't build |
+| **Not signed in** or **Not found**, on **GitHub CLI** | You can build. Opening the pull request needs it |
 | **Not known** | The computer doesn't report this. It never stops a build |
+
+**Signed in**, on **GitHub CLI**, means `gh` holds a sign-in on that computer. Legan looks when it starts there and every 10 minutes. It never reads the sign-in itself.
 
 ## For delivery: GitHub's command line
 
