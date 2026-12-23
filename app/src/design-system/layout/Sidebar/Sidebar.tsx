@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import { IconButton } from '../../components/actions/IconButton/IconButton.tsx'
 import { useLayer } from '../../overlays/layers.ts'
 import { useExit } from '../../overlays/exit.ts'
+import { DURATION } from '../../foundations/motion.ts'
 import { useHotkey } from '../../hooks/useHotkey.ts'
 import { clampSize as clamp, loadStored as load, saveStored as save, sizeFromKey } from '../../hooks/useStoredSize.ts'
 import { SIDEBAR_ROOMY_FROM, SIDEBAR_SIZE, sidebarHiddenKey, sidebarInitial, sidebarKey } from '../../frameSizes.ts'
@@ -179,7 +180,7 @@ function ResizableSidebar({ id, label, children, initial = SIDEBAR_SIZE.initial,
 const place = () => location.pathname + location.hash.split('?')[0]
 
 function Peek({ width, label, className, compact, hasRail, onClose, children }: PeekProps) {
-  const exit = useExit([[null, [{ opacity: 1 }, { opacity: 0 }]], ['.side-peek', [{ transform: 'translateX(0)' }, { transform: 'translateX(-12px)' }]]], 160) satisfies RefObject<HTMLDivElement | null>
+  const exit = useExit([[null, [{ opacity: 1 }, { opacity: 0 }]], ['.side-peek', [{ transform: 'translateX(0)' }, { transform: 'translateX(-12px)' }]]], DURATION.base) satisfies RefObject<HTMLDivElement | null>
   const ref = useRef<HTMLElement>(null)
   useLayer(ref, { modal: compact, onDismiss: onClose })
   const [openedAt] = useState(place)
