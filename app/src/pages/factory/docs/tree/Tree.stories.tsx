@@ -90,7 +90,7 @@ export const ArchiveParent: Story = {
     parent.focus()
     await userEvent.keyboard('{Shift>}{F10}{/Shift}')
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Archive' }))
-    await expect(await screen.findByText('Archived, 2 moved up')).toBeVisible()
+    await waitFor(() => expect(screen.getByText('Archived, 2 moved up')).toBeVisible())
     await waitFor(() => expect(tree.queryByRole('treeitem', { name: 'Reminders' })).toBeNull())
     await expect(tree.getByRole('treeitem', { name: /^Turn reminders off/ })).toHaveAttribute('aria-level', '2')
     await userEvent.click(screen.getByRole('button', { name: 'Restore REQ-7' }))

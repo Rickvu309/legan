@@ -263,7 +263,7 @@ export const FactoryRequirementHistory: Story = {
     await expect(pane.getByText('1 criterion added')).toBeVisible()
     await expect((await titleOf(canvasElement)).getBoundingClientRect().left, 'the text stays where it was').toBe(before)
     await userEvent.click(pane.getByRole('button', { name: /^Revision 1/ }))
-    await expect(await screen.findByRole('dialog', { name: 'Revisions of REQ-1' })).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Revisions of REQ-1' })).toBeVisible())
   },
 }
 

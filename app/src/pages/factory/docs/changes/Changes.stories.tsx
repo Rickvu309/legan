@@ -58,7 +58,7 @@ export const AcceptOne: Story = {
     await expect(accept).toHaveFocus()
     await expect(paragraph('o1')).not.toEqual(before)
     await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
-    await expect(await screen.findByText('Text put back')).toBeVisible()
+    await waitFor(() => expect(screen.getByText('Text put back')).toBeVisible())
     await waitFor(() => expect(paragraph('o1')).toEqual(before))
   },
 }
@@ -72,7 +72,7 @@ export const UndoTooLate: Story = {
     await at('1 / 6')
     edited('o3', 'Written by hand.')
     await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
-    await expect(await screen.findByText('The text changed since, so it’s kept')).toBeVisible()
+    await waitFor(() => expect(screen.getByText('The text changed since, so it’s kept')).toBeVisible())
     await expect(paragraph('o3')).toHaveProperty('text', 'Written by hand.')
   },
 }
@@ -97,7 +97,7 @@ export const AcceptAll: Story = {
     const { bar } = await reviewing(canvasElement)
     const { body, criteria } = requirement()
     await userEvent.click(bar.getByRole('button', { name: 'Accept all 7' }))
-    await expect(await screen.findByText('7 changes accepted in REQ-8')).toBeVisible()
+    await waitFor(() => expect(screen.getByText('7 changes accepted in REQ-8')).toBeVisible())
     await expect(requirement().criteria).toHaveLength(3)
     await waitFor(() => expect(canvasElement.querySelector('.doc-review')).toBeNull())
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
@@ -159,7 +159,7 @@ export const Unreachable: Story = {
   play: async ({ canvasElement }) => {
     const { bar, at } = await reviewing(canvasElement)
     await userEvent.click(bar.getByRole('button', { name: 'Accept' }))
-    await expect(await screen.findByText('Legan can’t be reached. Nothing is lost.')).toBeVisible()
+    await waitFor(() => expect(screen.getByText('Legan can’t be reached. Nothing is lost.')).toBeVisible())
     await at('1 / 7')
     standIn.reachable = true
     await userEvent.click(bar.getByRole('button', { name: 'Accept' }))

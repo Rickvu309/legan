@@ -22,7 +22,7 @@ const now = atClock(STORY_NOW)
 
 const requirement = () => getState().requirements!.find(r => r.key === 'REQ-1')!
 const threads = () => getState().factoryComments!.filter(one => one.on.id === requirement().id)
-const newest = (): FactoryComment => threads().toSorted((a, b) => b.createdAt.localeCompare(a.createdAt))[0]!
+const newest = (): FactoryComment => threads().filter(one => !/^cmt-\d$/.test(one.id)).at(-1)!
 const block = async (canvasElement: HTMLElement, id: string) => waitFor(() => {
   const found = canvasElement.querySelector<HTMLElement>(`[data-block="${id}"]`)
   if (!found || !canvasElement.querySelector('.cmt-tile, .cmt-stand')) throw new Error(`${id} is not there yet`)
