@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { Project } from '../../../../../shared/index.ts'
 import { Icon, IconButton, Menu, Sidebar, SidebarItem, Tooltip, useHotkey, usePopover } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
@@ -11,11 +11,10 @@ import './frame.css'
 type FrameProps = { project: Project; module: ModuleId; current: string | null; children: ReactNode }
 
 export function FactoryFrame({ project, module, current, children }: FrameProps) {
-  const frame = useRef<HTMLDivElement>(null)
   const active = MODULES.find(one => one.id === module)
   const Aside = current ? active?.Aside : undefined
   return (
-    <div ref={frame} className="fac-frame">
+    <>
       <Sidebar id="factory" label="Factory" navigation>
         <div className="side-head">
           <ProjectSwitcher project={project} module={module} />
@@ -36,14 +35,16 @@ export function FactoryFrame({ project, module, current, children }: FrameProps)
           </nav>
         )}
       </Sidebar>
-      {MODULES.map(item => <ModuleKey key={item.id} item={item} project={project.id} within={frame} />)}
+      {MODULES.map(item => <ModuleKey key={item.id} item={item} project={project.id} />)}
       {children}
-    </div>
+    </>
   )
 }
 
-function ModuleKey({ item, project, within }: { item: FactoryModule; project: string; within: { current: HTMLDivElement | null } }) {
-  useHotkey(item.key, () => navigate(modulePath(project, item.id)), { within })
+const wholePage = { get current() { return document.body } }
+
+function ModuleKey({ item, project }: { item: FactoryModule; project: string }) {
+  useHotkey(item.key, () => navigate(modulePath(project, item.id)), { within: wholePage })
   return null
 }
 
