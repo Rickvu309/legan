@@ -9,7 +9,7 @@ export type PhaseField = 'start' | 'end'
 
 const NAME_LENGTH = 120
 
-type NameProps = { phase: FactoryPhase; editing: boolean; onEditing: (on: boolean) => void; onRename: (name: string) => void }
+type NameProps = { phase: FactoryPhase; editing: boolean; onEditing: (on: boolean) => void; onRename: (name: string) => string | null }
 
 function PhaseName({ phase, editing, onEditing, onRename }: NameProps) {
   const button = useRef<HTMLButtonElement>(null)
@@ -26,12 +26,15 @@ function PhaseName({ phase, editing, onEditing, onRename }: NameProps) {
       button.current?.focus()
     }
   }, [editing])
-  const finish = (save: boolean) => {
+  const finish = (save: boolean, leaving = false) => {
     if (done.current) return
     done.current = true
     const name = input.current?.value.trim()
-    if (save && name && name !== phase.name) onRename(name)
-    onEditing(false)
+    const refused = save && name && name !== phase.name ? onRename(name) : null
+    if (!refused || leaving) return onEditing(false)
+    done.current = false
+    refocus.current = false
+    input.current?.focus()
   }
   const keys = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.nativeEvent.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return
@@ -41,7 +44,7 @@ function PhaseName({ phase, editing, onEditing, onRename }: NameProps) {
     finish(e.key === 'Enter')
   }
   return editing
-    ? <Input ref={input} size="sm" className="fac-set-name-input" aria-label="Phase name" defaultValue={phase.name} maxLength={NAME_LENGTH} onKeyDown={keys} onBlur={() => finish(true)} />
+    ? <Input ref={input} size="sm" className="fac-set-name-input" aria-label="Phase name" defaultValue={phase.name} maxLength={NAME_LENGTH} onKeyDown={keys} onBlur={() => finish(true, true)} />
     : <Button ref={button} kind="ghost" className="fac-set-field fac-set-name" aria-label={`${phase.name}, rename`} onClick={() => onEditing(true)}>{phase.name}</Button>
 }
 
@@ -70,7 +73,8 @@ export type PhaseRowProps = {
   current?: boolean
   editing: boolean
   onEditing: (on: boolean) => void
-  onRename: (name: string) => void
+  onRename: (name: string) => string | null
+  count?: string | null
   onDate: (field: PhaseField, day: string | null) => void
   onArchive: () => void
   onRestore: () => void
@@ -80,7 +84,7 @@ export type PhaseRowProps = {
   children?: ReactNode
 }
 
-export function PhaseRow({ phase, today, current = false, editing, onEditing, onRename, onDate, onArchive, onRestore, problem, overlap, move, children }: PhaseRowProps) {
+export function PhaseRow({ phase, today, current = false, editing, onEditing, onRename, count, onDate, onArchive, onRestore, problem, overlap, move, children }: PhaseRowProps) {
   const archived = !!phase.archivedAt
   const length = phaseLength(phase)
   const keys = (e: KeyboardEvent) => {
@@ -93,7 +97,7 @@ export function PhaseRow({ phase, today, current = false, editing, onEditing, on
     <li className="fac-set-phase" data-flip-key={phase.id} data-id={phase.id} data-dragging={move?.dragging || undefined} aria-current={current || undefined} onKeyDown={keys}>
       <div className="fac-set-line">
         {move && <span className="fac-set-handle"><IconButton icon="facGrip" size="sm" className="fac-set-grip" label={`Reorder ${phase.name}`} tooltip="Drag to reorder" keys="Alt ↑↓" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" onPointerDown={move.grab} /></span>}
-        <span className="fac-set-title">{archived ? <span className="fac-set-name is-text">{phase.name}</span> : <PhaseName phase={phase} editing={editing} onEditing={onEditing} onRename={onRename} />}</span>
+        <span className="fac-set-title">{archived ? <span className="fac-set-name is-text">{phase.name}</span> : <PhaseName phase={phase} editing={editing} onEditing={onEditing} onRename={onRename} />}{count && <span className="fac-set-count">{count}</span>}</span>
         <span className="fac-set-when">
           {archived
             ? <span className="fac-set-dates is-text">{phaseDates(phase, today)}</span>

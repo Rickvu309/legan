@@ -4,7 +4,7 @@ import type { Doc } from '../../../../../shared/index.ts'
 export type DocumentHome = {
   list: string
   path: (id: string) => string
-  place: Pick<Doc, 'project' | 'team' | 'draft'> & { visibility: string }
+  place: Pick<Doc, 'project' | 'team' | 'draft' | 'parent'> & { visibility: string }
 }
 
 export const documentPath = (home: DocumentHome | undefined, id: string): string => home ? home.path(id) : '/document/' + id

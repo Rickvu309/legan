@@ -21,10 +21,11 @@ function OpenDocument({ project, id }: { project: Project; id: string }) {
     return !!doc && !documentRole(doc, s.session.me)
   })
   const list = documentsPath(project.id)
+  const inside = id === 'new' && getState().documents.some(one => one.id === query['inside']) ? query['inside'] : null
   const home = {
     list,
     path: (to: string) => to === id || to === 'new' || belongsTo(getState().projects.find(one => one.id === project.id) ?? project, getState().documents)(to) ? documentsPath(project.id, to) : `/document/${to}`,
-    place: placement({ project: project.id }),
+    place: { ...placement({ project: project.id }), ...(inside && { parent: inside }) },
   }
   if (hidden) {
     return (

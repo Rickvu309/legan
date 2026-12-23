@@ -32,6 +32,7 @@
 .btn.fac-set-name { display: block; max-width: 100%; margin-inline-start: calc(-1 * var(--space-2)); padding: var(--space-1) var(--space-2); line-height: 20px; color: var(--heading); text-align: start; white-space: normal; overflow-wrap: anywhere; }
 .btn.fac-set-date { padding: 0 var(--space-1-5); font-weight: var(--weight-normal); color: var(--muted); }
 .fac-set-name.is-text { display: block; padding-block: var(--space-1); font-size: var(--text-sm); font-weight: var(--weight-medium); line-height: 20px; color: var(--heading); overflow-wrap: anywhere; }
+.fac-set-count { display: block; padding-block-end: var(--space-1); font-size: var(--text-xs); line-height: 16px; color: var(--caption); font-variant-numeric: tabular-nums; }
 .fac-set-name-input.input { width: calc(100% + var(--space-2)); margin-inline-start: calc(-1 * var(--space-2)); font-size: var(--text-sm); font-weight: var(--weight-medium); }
 .fac-set-dates { display: flex; align-items: center; justify-content: flex-end; min-width: 212px; }
 .btn.fac-set-date[data-empty] { color: var(--caption); }

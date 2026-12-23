@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Doc } from '../../../../../shared/index.ts'
-import { belongsTo, documentRows, documentTree, editorOf } from './model.ts'
+import { belongsTo, canNest, documentRows, documentTree, editorOf } from './model.ts'
 
 const doc = (id: string, changes: Partial<Doc> = {}): Doc => ({ id, title: id, owner: 'mv', project: 'p', ...changes })
 const shape = (docs: Doc[], order: 'newest' | 'name' = 'newest') => documentRows(documentTree('p', docs, order)).map(one => [one.label, one.depth, one.last])
@@ -28,4 +28,13 @@ test('the row names who edited last', () => {
   assert.equal(editorOf(doc('x', { touched: 1, editor: 'ln' })), 'ln')
   assert.equal(editorOf(doc('x', { owner: null, createdBy: 'legan' })), 'legan')
   assert.equal(editorOf(doc('x', { updatedBy: 'hp' })), 'hp')
+})
+
+test('a document moves into another one, and out again only while it still belongs to the project', () => {
+  const documents = [doc('a'), doc('b'), doc('page', { project: null, parent: 'a' })]
+  const project = { id: 'p', resources: [] }
+  assert.equal(canNest(project, { id: 'b', parent: 'a' }, documents), true)
+  assert.equal(canNest(project, { id: 'page', parent: 'a' }, documents), false)
+  assert.equal(canNest(project, { id: 'page', parent: null }, documents), false)
+  assert.equal(canNest(project, { id: 'b', parent: null }, [...documents.slice(0, 1), doc('b', { parent: 'a' })]), true)
 })

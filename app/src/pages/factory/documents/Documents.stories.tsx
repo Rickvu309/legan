@@ -22,7 +22,7 @@ export const List: Story = {
     await userEvent.click(await c.findByRole('link', { name: 'Alert review notes' }))
     await waitFor(() => expect(getRoute().path).toBe(LIST + '/review-notes'))
     const side = await sidebar(canvasElement)
-    await expect(side.getByRole('link', { name: 'Alert review notes' })).toHaveAttribute('aria-current', 'page')
+    await expect(side.getByRole('treeitem', { name: 'Alert review notes' })).toHaveAttribute('aria-selected', 'true')
   },
 }
 
@@ -51,6 +51,19 @@ export const NewDocument: Story = {
     await userEvent.type(await within(canvasElement).findByRole('textbox', { name: 'Title' }), 'Phỏng vấn')
     await waitFor(() => expect(getRoute().path).toMatch(/\/documents\/doc-/))
     await waitFor(() => expect(getState().documents.find(one => one.title === 'Phỏng vấn')?.project).toBe('q1-launch'))
+  },
+}
+
+export const AddInside: Story = {
+  ...page(LIST + '/q1-brief'),
+  name: 'Add inside makes a page of that document',
+  play: async ({ canvasElement }) => {
+    const side = await sidebar(canvasElement)
+    await userEvent.hover(await side.findByRole('treeitem', { name: 'Tax alert brief' }))
+    await userEvent.click(side.getByRole('button', { name: 'Add inside Tax alert brief' }))
+    await waitFor(() => expect(getRoute().path).toBe(LIST + '/new'))
+    await userEvent.type(await within(canvasElement).findByRole('textbox', { name: 'Title' }), 'Câu hỏi')
+    await waitFor(() => expect(getState().documents.find(one => one.title === 'Câu hỏi')?.parent).toBe('q1-brief'))
   },
 }
 

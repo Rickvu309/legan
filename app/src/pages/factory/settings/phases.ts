@@ -1,4 +1,4 @@
-import type { FactoryPhase } from '../../../../../shared/index.ts'
+import type { FactoryPhase, WorkOrder } from '../../../../../shared/index.ts'
 
 export type PhaseDates = Pick<FactoryPhase, 'start' | 'end'>
 export type PhaseDraft = PhaseDates & Pick<FactoryPhase, 'name' | 'order'>
@@ -133,4 +133,14 @@ export function scheduleText(phases: readonly FactoryPhase[], today: string): st
   }
   const next = phases.filter(one => !one.archivedAt).filter(isDated).filter(one => one.start > today).toSorted(byStart)[0]
   return next ? `No phase today. ${next.name} starts ${dayText(next.start, today)}.` : 'No phase today.'
+}
+
+const plain = (name: string): string => name.trim().toLocaleLowerCase()
+
+export const nameTaken = (phases: readonly FactoryPhase[], id: string, name: string): boolean =>
+  phases.some(one => one.id !== id && !one.archivedAt && plain(one.name) === plain(name))
+
+export function deliveredCounts(orders: readonly Pick<WorkOrder, 'phase' | 'stage'>[]): Map<string, string> {
+  const inPhase = Map.groupBy(orders.filter(one => one.phase && one.stage !== 'canceled'), one => one.phase!)
+  return new Map([...inPhase].map(([phase, list]) => [phase, `${list.filter(one => one.stage === 'delivered').length} of ${list.length} delivered`]))
 }

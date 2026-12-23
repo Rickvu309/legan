@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { FactoryPhase } from '../../../../../shared/index.ts'
-import { currentPhase, dateProblem, daysText, isPast, moveAfter, nextPhase, overlapOf, phaseDates, phaseLength, reordered, scheduleText } from './phases.ts'
+import { currentPhase, dateProblem, deliveredCounts, nameTaken, daysText, isPast, moveAfter, nextPhase, overlapOf, phaseDates, phaseLength, reordered, scheduleText } from './phases.ts'
 
 const phase = (n: number, start: string | null, end: string | null, more: Partial<FactoryPhase> = {}): FactoryPhase => ({ id: `p${n}`, project: 'portal', name: `Phase ${n}`, start, end, order: n, ...more })
 
@@ -104,4 +104,16 @@ test('the schedule in one sentence', () => {
 
 test('ended and archived phases are past', () => {
   assert.deepEqual([ONE, TWO, { ...THREE, archivedAt: 'x' }, phase(5, null, null)].map(one => isPast(one, TODAY)), [true, false, true, false])
+})
+
+test('a phase counts its delivered work orders and leaves canceled ones out', () => {
+  const counts = deliveredCounts([{ phase: 'a', stage: 'delivered' }, { phase: 'a', stage: 'ready' }, { phase: 'a', stage: 'canceled' }, { phase: null, stage: 'ready' }])
+  assert.deepEqual([...counts], [['a', '1 of 2 delivered']])
+})
+
+test('a name is taken in any case, but not by an archived phase', () => {
+  const named = (id: string, name: string, archivedAt: string | null = null) => ({ id, project: 'p', name, start: null, end: null, order: 0, archivedAt })
+  assert.equal(nameTaken([named('a', 'Beta')], 'b', ' beta '), true)
+  assert.equal(nameTaken([named('a', 'Beta')], 'a', 'beta'), false)
+  assert.equal(nameTaken([named('a', 'Beta', '2027-01-01')], 'b', 'Beta'), false)
 })

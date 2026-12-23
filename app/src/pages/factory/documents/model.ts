@@ -65,3 +65,12 @@ export function editorOf(doc: Doc): string | null {
   const owner = doc.owner ?? (doc.createdBy === 'legan' ? 'legan' : null)
   return doc.touched ? doc.editor || owner : doc.revisions?.[0]?.who || doc.updatedBy || owner
 }
+
+type Nesting = { id: string; parent: string | null }
+
+export function canNest(project: Holder, { id, parent }: Nesting, documents: readonly Doc[]): boolean {
+  const moved = documents.find(doc => doc.id === id)
+  if (!moved || (moved.parent ?? null) === parent) return false
+  if (parent === null) return belongsTo(project, documents.map(doc => doc.id === id ? { ...doc, parent: '' } : doc))(id)
+  return documents.some(doc => doc.id === parent)
+}

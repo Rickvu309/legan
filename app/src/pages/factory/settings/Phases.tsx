@@ -2,9 +2,10 @@ import { useMemo, useRef, useState, type PointerEvent } from 'react'
 import type { FactoryPhase, Project } from '../../../../../shared/index.ts'
 import { Button, EmptyState, SegmentedControl, SettingsCard, SettingsSection, SplitButton, toast, useFlip } from '../../../design-system/index.ts'
 import { getState, insert, patch, uid, update, useStore } from '../../../lib/store.ts'
+import { useRecords } from '../kit/useEdits.ts'
 import { todayISO } from './today.ts'
 import { PhaseRow, type PhaseField } from './PhaseRow.tsx'
-import { byOrder, currentPhase, dateProblem, daysText, isPast, moveAfter, nextPhase, overlapOf, phaseDates, reordered, scheduleText } from './phases.ts'
+import { byOrder, currentPhase, dateProblem, daysText, deliveredCounts, isPast, moveAfter, nameTaken, nextPhase, overlapOf, phaseDates, reordered, scheduleText } from './phases.ts'
 
 const NONE: never[] = []
 const WEEKS = [1, 2, 4, 6]
@@ -24,6 +25,8 @@ type Drag = { id: string; to: number }
 
 export function Phases({ project }: { project: Project }) {
   const all = useStore(s => s.factoryPhases) ?? NONE
+  const orders = useRecords('workOrders', project.id)
+  const counts = useMemo(() => deliveredCounts(orders), [orders])
   const today = todayISO()
   const [view, setView] = useState('active')
   const [editing, setEditing] = useState<string | null>(null)
@@ -65,6 +68,13 @@ export function Phases({ project }: { project: Project }) {
     else change(new Map([[phase.id, dates]]), nowPast ? 'Moved to Past' : 'Moved to Active')
     if (wasPast && !nowPast) setView('active')
     setAsked(phase.id)
+  }
+
+  const rename = (phase: FactoryPhase, name: string): string | null => {
+    const text = nameTaken(phases, phase.id, name) ? `This project already has a phase called ${name}.` : null
+    setRefused(text ? { id: phase.id, text } : null)
+    if (!text) patch('factoryPhases', phase.id, { name })
+    return text
   }
 
   const place = (id: string, to: number) => {
@@ -150,7 +160,10 @@ export function Phases({ project }: { project: Project }) {
               const over = !drag && !showsPast && phase.id !== asked && !moves.some(one => one.id === phase.id) ? overlapOf(phases, phase) : null
               return (
                 <PhaseRow key={phase.id} phase={phase} today={today} current={phase.id === current?.id} editing={editing === phase.id}
-                  onEditing={on => setEditing(on ? phase.id : null)} onRename={name => patch('factoryPhases', phase.id, { name })}
+                  onEditing={on => {
+                    setEditing(on ? phase.id : null)
+                    if (on) setRefused(null)
+                  }} onRename={name => rename(phase, name)} count={counts.get(phase.id) ?? null}
                   onDate={(field, day) => setDate(phase, field, day)}
                   onArchive={() => archive(phase)}
                   onRestore={() => change(new Map([[phase.id, { archivedAt: null }]]), 'Phase restored')}

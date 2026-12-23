@@ -1,5 +1,3 @@
-.fac-doc-tree ul { margin: 0; padding: 0; list-style: none; }
-.fac-doc-tree ul ul .nav-item { padding-inline-start: calc(var(--space-2) + var(--fac-doc-depth) * var(--space-4)); }
 
 .fac-doc-list { container: fac-doc-list / inline-size; padding-block: var(--space-1); }
 .fac-doc-row { padding-inline-start: calc(var(--space-5) + var(--row-depth) * var(--row-indent)); --tree: calc(var(--space-1-5) + var(--row-depth) * var(--row-indent)); }
