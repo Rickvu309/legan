@@ -1,0 +1,29 @@
+import { useMemo } from 'react'
+import { useStore } from '../../../lib/store.ts'
+import { belongsTo } from '../documents/model.ts'
+import { useRecords } from '../kit/useEdits.ts'
+import type { HomeFacts } from './home.ts'
+
+const NONE: never[] = []
+
+export function useFacts(project: string): HomeFacts {
+  const requirements = useRecords('requirements', project)
+  const blueprints = useRecords('blueprints', project)
+  const orders = useRecords('workOrders', project)
+  const testRuns = useRecords('testRuns', project)
+  const attempts = useStore(s => s.workAttempts) ?? NONE
+  const deliveries = useStore(s => s.workDeliveries) ?? NONE
+  const revisions = useStore(s => s.factoryRevisions) ?? NONE
+  const proposals = useStore(s => s.specProposals) ?? NONE
+  const suggestions = useStore(s => s.factorySuggestions) ?? NONE
+  const sessions = useStore(s => s.agentSessions)
+  const chats = useStore(s => s.runs)
+  const me = useStore(s => s.session.me)
+  const documents = useStore(s => s.documents)
+  const resources = useStore(s => s.projects.find(one => one.id === project)?.resources)
+  return useMemo(() => {
+    const belongs = belongsTo({ id: project, resources: resources ?? NONE }, documents)
+    const here = <T extends { project?: string | null }>(list: readonly T[]) => list.filter(one => one.project === project)
+    return { project, requirements, blueprints, orders, testRuns, attempts: here(attempts), deliveries, revisions: here(revisions), proposals: here(proposals), suggestions: here(suggestions), sessions: here(sessions).filter(one => !one.creator || one.creator === me), chats: here(chats), documents: documents.filter(one => belongs(one.id)) }
+  }, [project, requirements, blueprints, orders, testRuns, attempts, deliveries, revisions, proposals, suggestions, sessions, chats, me, documents, resources])
+}

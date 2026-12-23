@@ -34,7 +34,7 @@ import { threadTitle, workOf } from './documentMadeBy.ts'
 import { AskLeganButton, TemplateFields } from './TemplateDoc.tsx'
 import { PickButton } from '../kit/pick.tsx'
 import { editClaims } from './editClaims.ts'
-import { openLink } from './links.ts'
+import { documentPath, openLink, type DocumentHome } from './links.ts'
 import { slideReference, textReference } from './askAbout.ts'
 import { bringIntoView, useRunReview } from './RunReview.tsx'
 import { changesText } from './runChanges.ts'
@@ -72,6 +72,7 @@ type LiveDeck = { doc: Doc; deck: PaintedDeck; session: Pick<AgentSession, 'id' 
 
 type Props = {
   id: string | null | undefined
+  controls?: ComponentProps<typeof Editor>['controls']
   view?: string | undefined
   onViewChange?: ((view: string) => void) | undefined
   history?: boolean | undefined
@@ -83,6 +84,7 @@ type Props = {
   onOpenPage?: ((path: string) => void) | undefined
   onComparing?: ((comparing: 'use' | 'show' | null) => void) | undefined
   newDocument?: NewDocument | undefined
+  home?: DocumentHome | undefined
   onPrint?: (() => void) | undefined
   stopInReply?: boolean | undefined
   liveDeck?: LiveDeck | null | undefined
@@ -400,9 +402,9 @@ function DocMeta({ doc, readOnly, onHistory, onOpenPage }: { doc: Doc; readOnly:
   )
 }
 
-function DocByline(props: ComponentProps<typeof DocMeta>) {
+function DocByline({ home, ...props }: ComponentProps<typeof DocMeta> & { home?: DocumentHome | undefined }) {
   const { doc, onHistory, onOpenPage } = props
-  const project = useStore(s => (doc.project ? s.projects.find(p => p.id === doc.project) : undefined))
+  const project = useStore(s => (doc.project && doc.project !== home?.place.project ? s.projects.find(p => p.id === doc.project) : undefined))
   const synced = useServerVersions(doc.id)
   const n = available('localDocuments') ? localDocumentHeader(doc)?.n : newestApplied(synced)?.n
   return (
@@ -410,7 +412,7 @@ function DocByline(props: ComponentProps<typeof DocMeta>) {
       {project && <a className="ws-doc-meta ws-doc-place" href={hrefTo('/project/' + project.id)} onClick={openLink('/project/' + project.id, onOpenPage)}><span>{project.name}</span></a>}
       <DocMeta {...props} />
       {!!n && (onHistory
-        ? <a className="ws-doc-meta" href={hrefTo(`/document/${doc.id}?v=history`)} onClick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); onHistory() }}><span className="sr-only">Open history of </span>Version {n}</a>
+        ? <a className="ws-doc-meta" href={hrefTo(`${documentPath(home, doc.id)}?v=history`)} onClick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); onHistory() }}><span className="sr-only">Open history of </span>Version {n}</a>
         : <span className="ws-doc-meta wx-static">Version {n}</span>)}
     </div>
   )
@@ -655,7 +657,7 @@ export function DocumentSurface(props: Props) {
   return <Surface key={shown.current.key} {...props} />
 }
 
-function Surface({ id, view: asked, onViewChange, history = false, onHistoryChange, mode = 'edit', ask = true, onAskLegan, onAskAbout, onOpenPage, onComparing, newDocument, onPrint, stopInReply = false, liveDeck = null, ref, children = ArrangeSurface }: Props) {
+function Surface({ id, view: asked, onViewChange, history = false, onHistoryChange, mode = 'edit', ask = true, onAskLegan, onAskAbout, onOpenPage, onComparing, newDocument, home, controls: formatControls, onPrint, stopInReply = false, liveDeck = null, ref, children = ArrangeSurface }: Props) {
   const stored = useStore(s => (id ? s.documents.find(d => d.id === id) : undefined))
   const doc = stored ?? liveDeck?.doc
   const painting = usePaintedDeck(doc, liveDeck?.deck)
@@ -906,21 +908,21 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
             </div>
             {titleNotice}
             <div className="ws-doc-metarow">
-              {doc ? <DocByline doc={doc} readOnly={readOnly} onHistory={canHistory ? openHistory : undefined} onOpenPage={onOpenPage} />
+              {doc ? <DocByline doc={doc} home={home} readOnly={readOnly} onHistory={canHistory ? openHistory : undefined} onOpenPage={onOpenPage} />
                 : newDocument && <span className="ws-doc-meta wx-static"><Icon name={newDocument.icon} />{newDocument.label}</span>}
               {claim.editing && onOpenPage && !review.shows && <Button kind="ghost" icon="plus" className="ws-addpage" disabled={lock.locked} onClick={() => editing.addPage(onOpenPage)}>Add page</Button>}
               {review.lead}
             </div>
             {!!pages.length && (
               <div className="ws-doc-pages" role="group" aria-label="Pages">
-                {pages.map(d => <a key={d.id} className="ws-doc-page" href={hrefTo('/document/' + d.id)} onClick={openLink('/document/' + d.id, onOpenPage)}><Icon name="docRow" />{d.title}</a>)}
+                {pages.map(d => <a key={d.id} className="ws-doc-page" href={hrefTo(documentPath(home, d.id))} onClick={openLink('/document/' + d.id, onOpenPage)}><Icon name="docRow" />{d.title}</a>)}
               </div>
             )}
             {template && <div className="ws-doc-chips"><CutTip name={template.standard ? <span>{template.name}<br /><span className="ws-tip-standard">{template.standard}</span></span> : template.name} whole={template.standard}>{ref => <span className="ws-chip ws-tchip"><Icon name="template" /><span ref={ref} className="ws-chip-cut">{template.name}</span></span>}</CutTip></div>}
             {template && <TemplateFields doc={doc!} template={template} readOnly={readOnly} flagged={flagged} />}
             <div className="ws-doc-body" ref={first} onPointerDownCapture={() => restoreAfter('press', id, pressed)} onFocusCapture={() => restoreAfter('focus', id, pressed)}>
               <Editor key={(doc?.restoredAt || 0) + (review.shows ? ':kept' : '')} initial={(review.shows as Block[] | null) ?? doc?.body ?? []} incoming={(review.shows ? undefined : editing.incoming) as Block[] | undefined} pressed={pressed} onChange={onBody} onAskLegan={askLegan} onAskAbout={askText} onOpenPage={onOpenPage} readOnly={readOnly || !!review.shows}
-                changed={view === 'reading' ? review.marked ?? marks.marked : undefined} marksArrived={marks.arrived} />
+                changed={view === 'reading' ? review.marked ?? marks.marked : undefined} marksArrived={marks.arrived} controls={formatControls} />
             </div>
             {review.layer}
           </div>

@@ -3,14 +3,19 @@ import type { Project } from '../../../../../shared/index.ts'
 import { openNewBlueprint } from '../blueprints/NewBlueprint.tsx'
 import { BlueprintsAside } from '../blueprints/BlueprintsAside.tsx'
 import { Blueprints } from '../blueprints/Blueprints.tsx'
+import { Documents } from '../documents/Documents.tsx'
+import { DocumentsAside } from '../documents/DocumentsAside.tsx'
+import { documentsPath } from '../documents/model.ts'
 import { Home } from '../home/Home.tsx'
 import type { RecordKind } from '../kit/kinds.ts'
 import { openNewRequirement } from '../requirements/NewRequirement.tsx'
 import { Requirements } from '../requirements/Requirements.tsx'
 import { RequirementsAside } from '../requirements/RequirementsAside.tsx'
+import { Settings } from '../settings/Settings.tsx'
 import { openNewWorkOrder } from '../work-orders/NewWorkOrder.tsx'
 import { useNeedsYou } from '../work-orders/useNeedsYou.ts'
 import { WorkOrders } from '../work-orders/WorkOrders.tsx'
+import { navigate } from '../../../lib/router.ts'
 import type { ModuleId } from './paths.ts'
 import './icons.ts'
 
@@ -32,6 +37,10 @@ export type FactoryModule = {
 export const MODULES: readonly FactoryModule[] = [
   { id: 'home', label: 'Home', icon: 'home', key: 'g h', group: 'start', Page: Home },
   {
+    id: 'documents', label: 'Documents', icon: 'documents', key: 'g d', group: 'start', Page: Documents, Aside: DocumentsAside,
+    create: { label: 'New document', shortcut: 'n d', run: project => navigate(documentsPath(project, 'new')) },
+  },
+  {
     id: 'requirements', label: 'Requirements', icon: 'facRequirements', key: 'g r', group: 'work', Page: Requirements, Aside: RequirementsAside,
     create: { label: 'New requirement', shortcut: 'n r', run: project => openNewRequirement({ project }) },
   },
@@ -43,4 +52,5 @@ export const MODULES: readonly FactoryModule[] = [
     id: 'work-orders', label: 'Work orders', icon: 'facWorkOrders', key: 'g w', group: 'work', Page: WorkOrders, useCount: useNeedsYou, countLabel: 'need you',
     create: { label: 'New work order', shortcut: 'n w', run: project => openNewWorkOrder({ project }) },
   },
+  { id: 'settings', label: 'Settings', icon: 'railSettings', key: 'g s', group: 'setup', Page: Settings },
 ]

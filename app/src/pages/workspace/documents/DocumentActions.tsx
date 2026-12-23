@@ -35,6 +35,7 @@ type Mover = (changes: Partial<Doc>) => void
 type Skip = 'team' | 'documents'
 
 type PageActions = {
+  address?: string | undefined
   comparing?: string | null | undefined
   flush?: (() => void) | undefined
   place?: Mover | undefined
@@ -152,9 +153,9 @@ const markdownLine = (b: Block) => {
 }
 export const documentMarkdown = (doc: Pick<Doc, 'title' | 'body'>) => ['# ' + doc.title, ...(doc.body || []).map(markdownLine)].join('\n\n')
 
-function copyItems(doc: Pick<Doc, 'id' | 'title' | 'body' | 'kind'>): MenuItem[] {
+function copyItems(doc: Pick<Doc, 'id' | 'title' | 'body' | 'kind'>, address?: string): MenuItem[] {
   return [
-    { id: 'link', label: 'Link', icon: 'link', onSelect: () => copyWithToast(docUrl(doc.id), 'Link copied') },
+    { id: 'link', label: 'Link', icon: 'link', onSelect: () => copyWithToast(address ? pageLink(address) : docUrl(doc.id), 'Link copied') },
     { id: 'title', label: 'Title', icon: 'docRow', onSelect: () => copyWithToast(doc.title, 'Title copied') },
     ...(isDeck(doc) ? [] : [{ id: 'md', label: 'As Markdown', icon: 'docClipboard', onSelect: () => copyWithToast(documentMarkdown(doc), 'Copied as Markdown') }]),
   ]
@@ -224,11 +225,11 @@ export function documentActions(doc: Doc, { team, page }: { team?: ActionTeam | 
     { id: 'dup', label: 'Duplicate', icon: 'copy', onSelect: () => { page?.flush?.(); duplicateDocument(doc.id) } },
     editable && { id: 'share', label: 'Share…', icon: 'docShare', onSelect: () => (page?.share ? page.share() : openShareDialog(doc.id)) },
     editable && { id: 'owner', label: 'Owner', icon: 'docOwner', shortcut: '⌥ O', submenu: ownerItems(doc), submenuWidth: 220, submenuSearch: true },
-    { id: 'copy', label: 'Copy', icon: 'docClipboard', submenu: copyItems(doc), submenuWidth: 200 },
+    { id: 'copy', label: 'Copy', icon: 'docClipboard', submenu: copyItems(doc, page?.address), submenuWidth: 200 },
     { separator: true },
     addTo.some(item => !item.header) && { id: 'add', label: 'Add to', icon: 'plus', submenu: addTo, submenuWidth: 220 },
     { id: 'fav', label: doc.starred ? 'Unfavorite' : 'Favorite', icon: 'star', shortcut: '⌥ F', onSelect: () => { patch('documents', doc.id, { starred: !doc.starred }); toast(doc.starred ? 'Removed from favorites' : 'Added to favorites') } },
-    !page && available('members') && { id: 'sub', label: doc.unsubscribed ? 'Subscribe' : 'Unsubscribe', icon: 'bell', shortcut: '⇧ S', onSelect: () => { patch('documents', doc.id, { unsubscribed: !doc.unsubscribed }); toast(doc.unsubscribed ? 'Subscribed' : 'Unsubscribed') } },
+    (!page || !!page.address) && available('members') && { id: 'sub', label: doc.unsubscribed ? 'Subscribe' : 'Unsubscribe', icon: 'bell', shortcut: '⇧ S', onSelect: () => { patch('documents', doc.id, { unsubscribed: !doc.unsubscribed }); toast(doc.unsubscribed ? 'Subscribed' : 'Unsubscribed') } },
     ...(available('reminders') ? [{ id: 'remind', label: 'Remind me', icon: 'clock', shortcut: '⇧ H', submenu: reminderItems(doc), submenuWidth: 184 }] : []),
     { separator: true },
     history && { id: 'history', label: 'Version history', icon: 'docHistory', onSelect: () => (page?.history ? page.history() : navigate(`/document/${doc.id}?v=history`)) },

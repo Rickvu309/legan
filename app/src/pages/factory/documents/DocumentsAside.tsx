@@ -1,0 +1,33 @@
+import { useMemo, useState } from 'react'
+import type { Project } from '../../../../../shared/index.ts'
+import { Tree, copyWithToast } from '../../../design-system/index.ts'
+import { pageLink } from '../../../lib/pageLink.ts'
+import { navigate } from '../../../lib/router.ts'
+import { getState, patch } from '../../../lib/store.ts'
+import { documentRole } from '../../workspace/documents/index.ts'
+import { canNest, documentsPath } from './model.ts'
+import { storedOrder, useDocumentTree } from './useDocuments.ts'
+
+type Move = Parameters<typeof canNest>[1]
+
+export function DocumentsAside({ project, current }: { project: Project; current: string | null }) {
+  const items = useDocumentTree(project, storedOrder())
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const sections = useMemo(() => [{ id: 'all', label: 'All documents', items, addLabel: 'New document', empty: 'No documents yet.' }], [items])
+  const docOf = (id: string) => getState().documents.find(one => one.id === id)
+  const canEdit = (id: string) => {
+    const doc = docOf(id)
+    return !!doc && !['Can view', null, undefined].includes(documentRole(doc, getState().session.me))
+  }
+  const canMove = (move: Move) => canEdit(move.id) && canNest(project, move, getState().documents)
+  return (
+    <Tree id={`documents-${project.id}`} label="Documents" sections={sections} selected={current}
+      onAdd={({ parent }) => navigate(documentsPath(project.id, 'new') + (parent ? `?inside=${encodeURIComponent(parent)}` : ''))}
+      renaming={renaming} onRenamingChange={setRenaming} onRename={(id, title) => patch('documents', id, { title })}
+      menu={({ id }) => [
+        ...(canEdit(id) ? [{ id: 'rename', label: 'Rename', icon: 'edit', shortcut: 'F2', onSelect: () => setRenaming(id) }] : []),
+        { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(pageLink(documentsPath(project.id, id)), 'Link copied') },
+      ]}
+      canMove={canMove} onMove={({ id, parent }) => patch('documents', id, { parent: parent ?? undefined })} />
+  )
+}

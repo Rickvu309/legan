@@ -10,7 +10,7 @@ type MenuItem = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, unkno
 
 export const cutRow = (id: string, shown: number, total: number): MenuItem[] => total > shown ? [{ id, label: `Showing ${shown} of ${total}. Type to narrow.`, disabled: true }] : []
 
-export function useSources(ids: string[], onChange: (ids: string[]) => void, { onFiles }: { onFiles?: ((files: File[]) => void) | undefined } = {}) {
+export function useSources(ids: string[], onChange: (ids: string[]) => void, { onFiles, project }: { onFiles?: ((files: File[]) => void) | undefined; project?: string | undefined } = {}) {
   const settings = useStore(s => s.settings)
   const people = useStore(s => s.people)
   const session = useStore(s => s.session)
@@ -40,8 +40,9 @@ export function useSources(ids: string[], onChange: (ids: string[]) => void, { o
       {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} search side="top" align="end"
         className="as-attach" width={280} placeholder="Add to chat…" items={(query: string): MenuItem[] => {
           const words = query.toLowerCase()
-          const pick = <T extends { id: string }>(list: T[], text: (x: T) => string) => {
-            const found = list.filter(x => text(x).toLowerCase().includes(words))
+          const pick = <T extends { id: string; project?: string | null | undefined }>(list: T[], text: (x: T) => string) => {
+            const near = (x: T) => Number(!!project && x.project === project)
+            const found = list.filter(x => text(x).toLowerCase().includes(words)).sort((a, b) => near(b) - near(a))
             return { shown: [...found.filter(x => ids.includes(x.id)), ...found.filter(x => !ids.includes(x.id))].slice(0, PER_KIND), total: found.length }
           }
           const shownDocs = pick(docs, d => d.title)
