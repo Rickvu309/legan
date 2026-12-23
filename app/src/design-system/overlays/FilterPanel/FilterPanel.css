@@ -67,3 +67,4 @@
   .fpanel-box, .fpanel-search { border: 1px solid ButtonText; }
   .fpanel-box[data-on] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }
+.fpanel-node { display: contents; }

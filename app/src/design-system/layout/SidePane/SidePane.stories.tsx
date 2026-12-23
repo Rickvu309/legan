@@ -163,7 +163,7 @@ export const RelationsBesideADocument: Story = {
   play: async ({ canvas }) => {
     const pane = canvas.getByRole('complementary', { name: 'Relations' })
     await expect(widthOf(pane)).toBe(340)
-    const toolbar = canvas.getByRole('toolbar').getBoundingClientRect(), head = pane.querySelector('header')!.getBoundingClientRect()
+    const toolbar = canvas.getByRole('toolbar').getBoundingClientRect(), head = within(pane).getByText('Relations').closest('header')!.getBoundingClientRect()
     await expect(head.bottom).toBe(toolbar.bottom)
     const orders = canvas.getByRole('button', { name: /^Work orders/ })
     await expect(orders).toHaveAttribute('aria-expanded', 'true')

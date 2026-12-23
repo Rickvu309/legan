@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { Icon } from '../../icons/Icon.tsx'
@@ -7,11 +7,13 @@ import { Frame } from '../../templates/Frame/Frame.tsx'
 import { Panel } from '../Panel/Panel.tsx'
 import { Sidebar } from './Sidebar.tsx'
 import type { SidebarProps } from './Sidebar.tsx'
+import { SidebarItem } from './SidebarItem.tsx'
 
 const meta = {
   title: 'Organisms/Layout/Sidebar',
   id: 'layout-sidebar',
   component: Sidebar,
+  subcomponents: { SidebarItem },
   args: { id: 'story', label: 'Home' },
   argTypes: {
     id: { control: false, description: 'Storage key for width and visibility.' },
@@ -98,5 +100,44 @@ export const PageAtCompactWidth: Story = {
     await expect(c.queryByRole('separator', { name: 'Resize Inbox' })).toBeNull()
     await userEvent.click(within(side).getByRole('button', { name: 'Views' }))
     await expect(within(side).getByRole('button', { name: 'Views' })).toHaveAttribute('aria-current', 'page')
+  },
+}
+
+const ItemRows = ({ children }: { children?: ReactNode }) => <nav aria-label="Project" style={{ width: 220 }}>{children}</nav>
+
+export const Items: Story = {
+  parameters: { layout: 'padded' },
+  render: function Example() {
+    const [current, setCurrent] = useState('requirements')
+    const row = (id: string, icon: string, label: string, more = {}) => (
+      <SidebarItem icon={icon} to={'/' + id} current={current === id} onClick={event => { event.preventDefault(); setCurrent(id) }} {...more}>{label}</SidebarItem>
+    )
+    return <ItemRows>
+      <SidebarItem icon="search" keys="⌘K" onClick={() => {}}>Search</SidebarItem>
+      {row('requirements', 'documents', 'Requirements', { count: 12, countLabel: 'suggestions' })}
+      {row('blueprints', 'projects', 'Blueprints')}
+      {row('work-orders', 'issues', 'Work orders', { count: 4, countLabel: 'blocked' })}
+    </ItemRows>
+  },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(c.getByRole('link', { name: 'Requirements 12 suggestions' })).toHaveAttribute('aria-current', 'page')
+    await userEvent.click(c.getByRole('link', { name: 'Blueprints' }))
+    await expect(c.getByRole('link', { name: 'Blueprints' })).toHaveAttribute('aria-current', 'page')
+    await expect(c.getByRole('link', { name: /^Requirements/ })).not.toHaveAttribute('aria-current')
+  },
+}
+
+export const ItemsWithLongText: Story = {
+  parameters: { layout: 'padded' },
+  render: () => <ItemRows>
+    <SidebarItem icon="documents" onClick={() => {}} count={1204} countLabel="suggestions">Yêu cầu dành cho khách hàng và đối tác thanh toán</SidebarItem>
+    <SidebarItem icon="documents" onClick={() => {}}>Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft</SidebarItem>
+    <SidebarItem onClick={() => {}}>Q</SidebarItem>
+  </ItemRows>,
+  play: async ({ canvasElement }) => {
+    const nav = within(canvasElement).getByRole('navigation')
+    await expect(nav.scrollWidth).toBeLessThanOrEqual(nav.clientWidth)
+    await expect(within(nav).getByText('1204')).toBeVisible()
   },
 }

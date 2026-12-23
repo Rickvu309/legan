@@ -553,7 +553,7 @@ function mapExportLocations(app, parse) {
   const byExport = new Map()
   const byFile = new Map()
   for (const node of program.body) {
-    if (node.type !== 'ExportNamedDeclaration' || !node.source) continue
+    if (node.type !== 'ExportNamedDeclaration' || !node.source || node.exportKind === 'type') continue
     const rel = node.source.value.replace(/^\.\//, '')
     const names = node.specifiers.map(s => s.exported.name ?? s.exported.value)
     if (!byFile.has(rel)) byFile.set(rel, [])
