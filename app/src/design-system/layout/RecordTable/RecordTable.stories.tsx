@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useMemo, useState, type ReactNode } from 'react'
 import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { CellText, RecordTable, type RecordTableColumn, type RecordTableLayout, type RecordTableProps } from './RecordTable.tsx'
-import type { DataTableGroup, DataTableKey, DataTableSort } from './DataTable.tsx'
+import type { DataTableGroup, DataTableKey, DataTableSort } from '../DataTable/DataTable.tsx'
 import { Icon } from '../../icons/Icon.tsx'
 import { Avatar, usePerson } from '../../components/data-display/Avatar/Avatar.tsx'
 import { PriorityIcon, priorityLabel } from '../../components/data-display/Priority/Priority.tsx'
@@ -92,9 +92,9 @@ function sorted(orders: WorkOrder[], sort: DataTableSort | null) {
   return [...orders].sort((a, b) => { const x = valueOf(a, sort.key), y = valueOf(b, sort.key); return (x < y ? -1 : x > y ? 1 : 0) * dir })
 }
 
-type Args = Partial<RecordTableProps<WorkOrder>> & { orders?: WorkOrder[], grouped?: boolean, more?: boolean, onAdd?: (phase: string) => void }
+type Args = Partial<RecordTableProps<WorkOrder>> & { orders?: WorkOrder[], grouped?: boolean, byState?: boolean, more?: boolean, onAdd?: (phase: string) => void }
 
-function WorkOrders({ orders: initial = ORDERS, grouped = true, more = false, onAdd, ...args }: Args) {
+function WorkOrders({ orders: initial = ORDERS, grouped = true, byState = false, more = false, onAdd, ...args }: Args) {
   const [orders, setOrders] = useState(initial)
   const [sort, setSort] = useState<DataTableSort | null>(null)
   const [layout, setLayout] = useState<RecordTableLayout>(args.layout ?? {})
@@ -106,11 +106,11 @@ function WorkOrders({ orders: initial = ORDERS, grouped = true, more = false, on
     return more ? [...base, ...MORE_COLUMNS] : base
   }, [more])
   const shown = useMemo(() => sorted(orders, sort), [orders, sort])
-  const groups = useMemo(() => grouped ? PHASES.map((phase): DataTableGroup<WorkOrder> => ({
+  const groups = useMemo(() => byState ? STATE_IDS.map((id): DataTableGroup<WorkOrder> => ({ id, label: STATES[id].label, rows: shown.filter(order => order.state === id) })) : grouped ? PHASES.map((phase): DataTableGroup<WorkOrder> => ({
     ...phase, glyph: <Icon name="calendar" />, rows: shown.filter(order => order.phase === phase.id), open: !closed.includes(phase.id), keepEmpty: initial.length > 0,
     onToggle: () => setClosed(list => list.includes(phase.id) ? list.filter(id => id !== phase.id) : [...list, phase.id]),
     addLabel: 'Add work order…', onAdd: () => onAdd?.(phase.id),
-  })) : null, [grouped, shown, closed, initial.length, onAdd])
+  })) : null, [byState, grouped, shown, closed, initial.length, onAdd])
   return (
     <RecordTable<WorkOrder> label="Work orders" footer={`${orders.length.toLocaleString('en')} work orders`} fill {...args} columns={columns} rows={shown} groups={groups}
       sort={sort} onSort={next => { setSort(next); args.onSort?.(next) }}
@@ -156,7 +156,7 @@ const meta = {
     empty: { control: 'text', description: 'Shown when there are no rows.' },
     minWidth: { control: 'number', description: 'The table scrolls sideways under this width.' },
     className: { table: { disable: true } },
-    orders: { table: { disable: true } }, grouped: { table: { disable: true } }, more: { table: { disable: true } }, onAdd: { table: { disable: true } },
+    orders: { table: { disable: true } }, grouped: { table: { disable: true } }, byState: { table: { disable: true } }, more: { table: { disable: true } }, onAdd: { table: { disable: true } },
   },
   parameters: { layout: 'fullscreen', docs: { description: { component: 'The full table for a screen of records: grouped, virtual, with menus in the cells and columns a person can size, move and hide. Use Data table for a short list in settings. Try it: click a status to change it, hover a row for its checkbox, drag the edge of a head to resize and a head to move it, and use J and K, Enter and X from the keyboard.' } } },
   render: args => <Screen><WorkOrders {...args} /></Screen>,
@@ -196,6 +196,18 @@ export const CellMenus: Story = {
     await userEvent.click(within(row).getByText('WO-4'))
     await expect(args.onRowClick).toHaveBeenCalledTimes(1)
     await expect(row).toHaveAttribute('aria-current', 'true')
+  },
+}
+
+export const RowMovesToAnotherGroup: Story = {
+  args: { byState: true },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(within(rowNamed(canvasElement, /pay button/)).getByRole('button', { name: 'Status In progress' }))
+    await waitFor(() => expect(screen.getByRole('menuitemradio', { name: 'Completed' })).toBeVisible())
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'Completed' }))
+    await expect(c.queryByRole('rowgroup', { name: 'In progress' })).toBeNull()
+    await waitFor(() => expect(within(c.getByRole('rowgroup', { name: 'Completed' })).getByRole('row', { name: /pay button/ })).toHaveFocus())
   },
 }
 
@@ -340,6 +352,8 @@ export const Phone: Story = {
     const box = c.getByRole('table').parentElement!
     await expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth)
     await expect(c.queryByRole('columnheader', { name: 'Priority' })).toBeNull()
+    const name = c.getByText('Add a pay button to overdue invoices')
+    await expect(name.scrollHeight).toBeLessThanOrEqual(name.clientHeight)
     await userEvent.click(within(rowNamed(canvasElement, /WO-7/)).getByRole('button', { name: /^Status/ }))
     await waitFor(() => expect(screen.getByRole('menuitemradio', { name: 'Ready' })).toBeVisible())
     await userEvent.keyboard('{Escape}')

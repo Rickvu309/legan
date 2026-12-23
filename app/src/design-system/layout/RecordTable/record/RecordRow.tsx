@@ -6,7 +6,7 @@ import { Tooltip } from '../../../overlays/Tooltip/Tooltip.tsx'
 import { ContextMenu } from '../../../overlays/ContextMenu/ContextMenu.tsx'
 import type { MenuItem } from '../../../overlays/Menu/Menu.tsx'
 import { useCut } from '../../../hooks/useCut.ts'
-import type { DataTableKey, DataTableRowEvent } from '../DataTable.tsx'
+import type { DataTableKey, DataTableRowEvent } from '../../DataTable/DataTable.tsx'
 import type { PlacedColumn } from './columns.ts'
 import type { PlacedRow } from './rows.ts'
 
