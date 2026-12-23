@@ -1,0 +1,135 @@
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import type { DataTableGroup, DataTableKey } from '../../DataTable/DataTable.tsx'
+
+export const HEAD = 36
+export const ROW = 44
+export const TALL_ROW = 60
+const GROUP = 38
+const GAP = 8
+const WINDOW_FROM = 60
+const STEP = ROW * 6
+
+export interface PlacedRow<T> {
+  key: DataTableKey
+  row: T
+  index: number
+  top: number
+  ariaIndex: number
+}
+
+export interface PlacedSection<T> {
+  group: DataTableGroup<T>
+  headed: boolean
+  top: number
+  height: number
+  ariaIndex: number
+  rows: PlacedRow<T>[]
+}
+
+export interface PlacedRows<T> {
+  sections: PlacedSection<T>[]
+  list: PlacedRow<T>[]
+  at: Map<DataTableKey, number>
+  headed: boolean
+  height: number
+  ariaCount: number
+}
+
+export function placeRows<T>(groups: DataTableGroup<T>[], keyOf: (row: T, index: number) => DataTableKey, rowHeight: number): PlacedRows<T> {
+  const sections: PlacedSection<T>[] = []
+  const list: PlacedRow<T>[] = []
+  let top = 0
+  let ariaIndex = 2
+  for (const group of groups) {
+    if (!group.rows.length && !group.keepEmpty) continue
+    const headed = group.label != null
+    const start = top
+    const headIndex = ariaIndex
+    if (headed) { top += GROUP; ariaIndex += 1 }
+    const rows = group.open === false ? [] : group.rows.map((row, index): PlacedRow<T> => ({
+      key: keyOf(row, index), row, index, top: top + index * rowHeight, ariaIndex: ariaIndex + index,
+    }))
+    top += rows.length * rowHeight
+    ariaIndex += rows.length
+    if (headed) top += rows.length ? GAP : GAP / 4
+    sections.push({ group, headed, top: start, height: top - start, ariaIndex: headIndex, rows })
+    for (const row of rows) list.push(row)
+  }
+  const last = sections.at(-1)
+  if (last?.headed && last.rows.length) { last.height -= GAP; top -= GAP }
+  return { sections, list, at: new Map(list.map((row, index) => [row.key, index])), headed: sections.some(s => s.headed), height: top, ariaCount: ariaIndex - 1 }
+}
+
+type Range = [from: number, to: number]
+
+export interface RowWindow {
+  range: Range | null
+  update: () => void
+  reveal: (top: number) => void
+}
+
+export function useRowWindow(scroller: RefObject<HTMLElement | null>, fill: boolean, count: number, headed: boolean, rowHeight: number): RowWindow {
+  const on = fill && count > WINDOW_FROM
+  const [range, setRange] = useState<Range>([0, STEP * 6])
+  const update = useCallback(() => {
+    const box = scroller.current
+    if (!box || !on) return
+    const from = Math.floor(box.scrollTop / STEP - 1) * STEP
+    const to = Math.ceil((box.scrollTop + box.clientHeight) / STEP + 1) * STEP
+    setRange(now => now[0] === from && now[1] === to ? now : [from, to])
+  }, [on, scroller])
+  useLayoutEffect(() => {
+    const box = scroller.current
+    if (!box || !on) return
+    update()
+    box.addEventListener('scroll', update, { passive: true })
+    const resize = new ResizeObserver(update)
+    resize.observe(box)
+    return () => {
+      box.removeEventListener('scroll', update)
+      resize.disconnect()
+    }
+  }, [on, update, scroller])
+  const reveal = useCallback((top: number) => {
+    const box = scroller.current
+    if (!box || !fill) return
+    const above = top - (headed ? GROUP : 0)
+    const below = top + rowHeight + HEAD - box.clientHeight
+    if (box.scrollTop > above) box.scrollTop = above
+    else if (box.scrollTop < below) box.scrollTop = below
+    update()
+  }, [fill, headed, rowHeight, scroller, update])
+  return { range: on ? range : null, update, reveal }
+}
+
+export function rowsIn<T>(section: PlacedSection<T>, range: Range | null, pinned: DataTableKey | null, rowHeight: number): PlacedRow<T>[] {
+  const { rows } = section
+  if (!range || !rows.length) return rows
+  const base = rows[0]!.top
+  const clamp = (value: number) => Math.min(rows.length, Math.max(0, value))
+  const from = clamp(Math.floor((range[0] - base) / rowHeight))
+  const to = clamp(Math.ceil((range[1] - base) / rowHeight))
+  const shown = rows.slice(from, to)
+  const kept = pinned == null ? -1 : rows.findIndex(row => row.key === pinned)
+  if (kept >= 0 && kept < from) shown.unshift(rows[kept]!)
+  if (kept >= to) shown.push(rows[kept]!)
+  return shown
+}
+
+export function useLatest<V>(value: V): RefObject<V> {
+  const ref = useRef(value)
+  ref.current = value
+  return ref
+}
+
+export function usePlacedRows<T extends object>(rows: T[], groups: DataTableGroup<T>[] | null | undefined, rowKey: string | ((row: T, index: number) => DataTableKey), rowHeight: number): PlacedRows<T> {
+  const field = typeof rowKey === 'string' ? rowKey : null
+  const read = useLatest(rowKey)
+  return useMemo(() => {
+    const keyOf = (row: T, index: number): DataTableKey => {
+      const by = field ?? read.current
+      return typeof by === 'function' ? by(row, index) : (row as Record<string, DataTableKey | undefined>)[by] ?? index
+    }
+    return placeRows(groups || [{ id: 'all', rows }], keyOf, rowHeight)
+  }, [rows, groups, field, read, rowHeight])
+}
