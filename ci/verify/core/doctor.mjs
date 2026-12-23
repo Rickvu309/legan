@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { findChrome } from '../../../app/scripts/chrome.mjs'
 import { head, ownsPid, readAccount, readState, repo } from './runs.mjs'
+import { cookieHeader } from './session.mjs'
 
 const NODE = '24.24.0'
 
@@ -37,7 +38,7 @@ export async function runChecks(run) {
   checks.push(check('mail, Telegram and runner stand-ins answer', control?.ok === true, control ? `${control.runners.length} runner running` : 'the control port is down'))
   const account = readAccount(run)
   if (account.session) {
-    const res = await fetch(`${state.site}/api/auth/session`, { headers: { cookie: `__Host-legan_session=${account.session}`, origin: state.site }, signal: AbortSignal.timeout(5000) }).catch(() => null)
+    const res = await fetch(`${state.site}/api/auth/session`, { headers: { cookie: cookieHeader(account.session), origin: state.site }, signal: AbortSignal.timeout(5000) }).catch(() => null)
     checks.push(check('the saved session is signed in', res?.status === 200, account.slug ? `workspace ${account.slug}` : ''))
   }
   return { state, checks, stale: !state.ref && state.commit !== head() ? `built from ${state.commit}, HEAD is ${head()}; stack up again to drive this change` : null }

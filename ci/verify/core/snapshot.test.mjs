@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { serverSnapshot } from './snapshot.mjs'
+import { cookieHeader } from './session.mjs'
 
 const SECRET = `fake-session-${process.pid}-snapshot`
 
@@ -17,7 +18,7 @@ const listen = async handler => {
   return { origin: `http://127.0.0.1:${server.address().port}`, seen, close: () => new Promise(done => server.close(done)) }
 }
 
-test('the snapshot is read from the site origin with only the session cookie and live records', async t => {
+test('the snapshot is read from the site origin with the session, its tag and live records only', async t => {
   const site = await listen((req, res) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ records: [
     { collection: 'issues', id: 'a', rev: 2, deleted: false, data: { title: 'Kept' }, extra: 1 },
     { collection: 'issues', id: 'b', rev: 3, deleted: true, data: { title: 'Gone' } },
@@ -25,7 +26,7 @@ test('the snapshot is read from the site origin with only the session cookie and
   t.after(site.close)
   const rows = await serverSnapshot(`${site.origin}/s/workbench?x=1`, SECRET)
   assert.deepEqual(rows, [{ collection: 'issues', id: 'a', rev: 2, data: { title: 'Kept' } }])
-  assert.deepEqual(site.seen, [{ path: '/api/sync/snapshot', cookie: `__Host-legan_session=${SECRET}` }])
+  assert.deepEqual(site.seen, [{ path: '/api/sync/snapshot', cookie: cookieHeader(SECRET) }])
 })
 
 test('a redirect to another origin is not followed and the cookie never reaches it', async t => {

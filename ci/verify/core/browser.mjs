@@ -4,10 +4,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromeStopper, findChrome } from '../../../app/scripts/chrome.mjs'
 import { heavySlot } from '../../../app/scripts/heavy-slot.mjs'
+import { cookiesOf, FAMILY_COOKIE, SESSION_COOKIE } from './session.mjs'
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
-export const SESSION_COOKIE = '__Host-legan_session'
-const FAMILY_COOKIE = '__Secure-legan_family'
+const familyDomain = origin => new URL(origin).hostname.replace(/^(task|factory)\./, '')
 const SIGNED_OUT_COOKIE = '__Host-legan_signed_out'
 
 const KEYS = {
@@ -320,9 +320,13 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
 
   const allowDownloads = downloadPath => cdp.send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath })
 
-  const setSession = (origin, value) => cdp.send('Network.setCookie', {
-    name: SESSION_COOKIE, value, url: `${origin}/`, secure: true, httpOnly: true, sameSite: 'Lax', path: '/',
-  })
+  const setSession = async (origin, value) => {
+    const { token, family } = cookiesOf(value)
+    const cookie = { url: `${origin}/`, secure: true, httpOnly: true, sameSite: 'Lax', path: '/' }
+    await cdp.send('Network.setCookie', { ...cookie, name: SESSION_COOKIE, value: token })
+    const domain = familyDomain(origin)
+    if (domain.includes('.')) await cdp.send('Network.setCookie', { ...cookie, name: FAMILY_COOKIE, value: family, domain: `.${domain}` })
+  }
 
   const session = async origin => {
     const { cookies } = await cdp.send('Network.getCookies', { urls: [`${origin}/`] })

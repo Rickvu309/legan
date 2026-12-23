@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { findRun, run as liveDev, targetOf, verdictOf } from '../dev/live.mjs'
 import { LOCAL_ONLY, parseSteps, readSteps } from './core/steps.mjs'
+import { familyTag } from './core/session.mjs'
 import { addressOf, checkAccount, filesHolding, signedLinkSteps, mint, run, SECRET, sessionFromEnv, siteOf, STEPS, summaryMarkdown, WORKSPACE_NAME, WORKSPACE_SLUGS } from './live.mjs'
 
 const [WORKSPACE_SLUG, HYPHEN_SLUG] = WORKSPACE_SLUGS
@@ -90,6 +91,9 @@ test('the evidence scan finds the session in any file, text or binary, at any de
   writeFileSync(join(dir, 'before', 'shot.png'), Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.from(TOKEN)]))
   assert.deepEqual(filesHolding(dir, TOKEN), [join(dir, 'before', 'shot.png')])
   assert.deepEqual(filesHolding(join(dir, 'missing'), TOKEN), [])
+  writeFileSync(join(dir, 'tag.txt'), `x ${familyTag(TOKEN)} y`)
+  assert.ok(filesHolding(dir, TOKEN, familyTag(TOKEN)).includes(join(dir, 'tag.txt')))
+  assert.ok(!filesHolding(dir, TOKEN).includes(join(dir, 'tag.txt')))
 })
 
 test('mint creates the workspace, checks its address and saves the session with mode 600', async () => {
