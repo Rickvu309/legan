@@ -1,5 +1,4 @@
 .sg-side { padding-bottom: 24px; }
-.sg-side .nav-item { text-align: left; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sg-group { margin: 18px 0 4px; padding: 0 9px; font-size: var(--text-xs); color: var(--caption); }
 .sg-body { padding: 0 8px 120px; scroll-behavior: smooth; }
 .sg-spec code { font: 500 12px/1 var(--font-mono); color: var(--body); background: var(--hover-row); padding: 2px 5px; border-radius: var(--r-sm); }
