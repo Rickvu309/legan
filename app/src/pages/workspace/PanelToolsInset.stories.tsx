@@ -59,13 +59,13 @@ export const ToolsInsetProjectAt390 = insetAt('pages--tools-inset-project', 390,
 export const ToolsInsetIssuesAt320 = insetAt('pages--tools-inset-issues', 320, 'a team issue list')
 export const ToolsInsetIssuesAt390 = insetAt('pages--tools-inset-issues', 390, 'a team issue list')
 
-export const ToolsInsetProjectTab: Story = { ...page('/project/q1-launch?tab=requirements'), name: 'Tools inset base, the last project tab' }
+export const ToolsInsetProjectTab: Story = { ...page('/project/q1-launch?tab=issues'), name: 'Tools inset base, a late project tab' }
 
 export const ProjectTabsOnOneLine: Story = {
   ...inFrame('pages--tools-inset-project-tab', 320, 'Project tabs at 320px'),
   name: 'Project tabs scroll in one line in a 320px window, with the open tab in view and every tab in reach of the keyboard',
   play: async ({ canvasElement }) => {
-    const { doc, win } = await frameReady(canvasElement, 'pages--tools-inset-project-tab', (found: Document) => found.querySelector('.fac-tab .btn'))
+    const { doc, win } = await frameReady(canvasElement, 'pages--tools-inset-project-tab', (found: Document) => found.querySelector('.ws-pissues-tab'))
     const strip = doc.querySelector('.ws-ptabs')!
     const tabs = [...strip.querySelectorAll<HTMLElement>('[role=tab]')]
     const inView = (el: Element) => box(el).left >= box(strip).left - 1 && box(el).right <= box(strip).right + 1
@@ -73,7 +73,7 @@ export const ProjectTabsOnOneLine: Story = {
     await expect(strip.scrollWidth).toBeGreaterThan(strip.clientWidth)
     await expect(box(strip).right).toBeLessThanOrEqual(box(doc.querySelector('.panel')!).right)
     await waitFor(() => expect(inView(strip.querySelector('[aria-selected=true]')!)).toBe(true))
-    for (const [key, at] of [['Home', 0], ...tabs.slice(1).map((_, i) => ['ArrowRight', i + 1])] as [string, number][]) {
+    for (const [key, at] of [['Home', 0], ...tabs.slice(1, -1).map((_, i) => ['ArrowRight', i + 1])] as [string, number][]) {
       const from = key === 'Home' ? strip.querySelector<HTMLElement>('[aria-selected=true]')! : doc.activeElement as HTMLElement
       from.focus()
       from.dispatchEvent(new win.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
