@@ -101,7 +101,7 @@ export const OneBar: Story = {
     const agent = await c.findByRole('button', { name: 'Agent' })
     await expect(agent.closest('.panel-head')).not.toBeNull()
     await userEvent.click(c.getByRole('button', { name: 'Share' }))
-    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Add people' })).toBeVisible())
+    await waitFor(() => expect(screen.getByLabelText('Add people')).toBeVisible())
   },
 }
 

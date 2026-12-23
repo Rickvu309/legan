@@ -58,14 +58,14 @@ export const Send: Story = {
   play: async ({ canvasElement }) => {
     const input = await box(canvasElement)
     await userEvent.type(input, 'Which requirements have no blueprint?{Enter}')
-    await expect(await within(canvasElement).findByRole('complementary', { name: 'Agent' })).toBeVisible()
+    await waitFor(() => expect(within(canvasElement).getByRole('complementary', { name: 'Agent' })).toBeVisible())
     await waitFor(() => expect(getState().runs[0]).toMatchObject({ project: 'invoices', prompt: 'Which requirements have no blueprint?' }))
     await expect(within(canvasElement).queryByRole('textbox', { name: 'Ask Legan about this project' }), 'one box at a time').toBeNull()
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Close agent' }))
     await expect(await box(canvasElement)).toHaveValue('')
     const last = within(await within(canvasElement).findByRole('region', { name: 'Where you left off' }))
     await userEvent.click(last.getByRole('link', { name: /Which requirements have no blueprint/ }))
-    await expect(await within(canvasElement).findByRole('complementary', { name: 'Agent' })).toBeVisible()
+    await waitFor(() => expect(within(canvasElement).getByRole('complementary', { name: 'Agent' })).toBeVisible())
     await expect(getRoute().path).toBe(HOME)
   },
 }
