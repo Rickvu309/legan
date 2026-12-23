@@ -227,6 +227,14 @@ rule('ds/exported-from-index', 'error', 'A part the entry does not export cannot
 })
 
 const OLD_NAMES = ['Tip', 'Empty', 'Vessel']
+rule('ds/styles-in-order', 'error', 'Every part stylesheet is listed in design-system/styles.ts. The product build loads a part with the pages that use it, so a stylesheet missing there lands after page styles that adjust it, and equal rules swap winners.', report => {
+  const list = join(DS, 'styles.ts')
+  if (!existsSync(list)) return
+  const listed = new Set([...read(list).matchAll(/import '(\.\/[^']+\.css)'/g)].map(m => join(DS, m[1])))
+  for (const f of dsCss) if (partDirs.some(d => under(f, d)) && !listed.has(f)) report(f, 0, `is not in src/design-system/styles.ts; add import './${relative(DS, f).split(sep).join('/')}' above './foundations/utilities.css'`)
+  for (const f of listed) if (!existsSync(f)) report(list, 0, `lists ${rel(f)}, which does not exist`)
+})
+
 rule('ds/glossary-names', 'error', 'GLOSSARY.md fixes the names: Tooltip not Tip, EmptyState not Empty, LeganLogo not Vessel, --hover-row/--hover-control not --hover-a/--hover-b.', report => {
   const names = OLD_NAMES.join('|')
   for (const f of [...dsCode, ...pageCode]) {
