@@ -227,6 +227,9 @@ describe('hostile files fail and stay stored', () => {
   })
 })
 
+const movie = (brand: string) => Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from(`ftyp${brand}`, 'latin1'), Buffer.alloc(16)])
+const send = (name: string, body: Buffer) => handle.put(newId('acct'), { name, body, source: 'upload' })
+
 describe('put', () => {
   test('an idempotency key returns the first file and stores nothing new', async () => {
     const account = newId('acct')
@@ -278,13 +281,11 @@ describe('put', () => {
   })
 
   test('a video is taken by its bytes, whatever its name says, and a heic picture in the same container is still refused', async () => {
-    const box = (brand: string) => Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from(`ftyp${brand}`, 'latin1'), Buffer.alloc(16)])
     const webm = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x82, 0x84]), Buffer.from('webm', 'latin1'), Buffer.alloc(8)])
-    const put = (name: string, body: Buffer) => handle.put(newId('acct'), { name, body, source: 'upload' })
-    const kept = await Promise.all([put('a.mp4', box('isom')), put('b.mov', box('qt  ')), put('c.bin', webm)])
+    const kept = await Promise.all([send('a.mp4', movie('isom')), send('b.mov', movie('qt  ')), send('c.bin', webm)])
     assert.deepEqual(kept.map(file => [file.kind, file.text.status]), [['video', 'none'], ['video', 'none'], ['video', 'none']])
-    assert.deepEqual([box('isom'), box('qt  '), webm].map(head => detect(head, 'x').contentType), ['video/mp4', 'video/quicktime', 'video/webm'])
-    await assert.rejects(put('photo.mp4', box('heic')), (e: unknown) => e instanceof HttpError && e.code === 'file_type_unsupported')
+    assert.deepEqual([movie('isom'), movie('qt  '), webm].map(head => detect(head, 'x').contentType), ['video/mp4', 'video/quicktime', 'video/webm'])
+    await assert.rejects(send('photo.mp4', movie('heic')), (e: unknown) => e instanceof HttpError && e.code === 'file_type_unsupported')
   })
 
   test('a body over 50 MB is refused with file_too_large while streaming, and leaves nothing behind', async () => {
