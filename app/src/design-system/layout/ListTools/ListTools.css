@@ -7,3 +7,8 @@
 .list-tools[data-narrow] { gap: var(--space-1-5); padding-inline: var(--space-2); }
 .list-tools[data-narrow] .list-search { flex: 1 1 88px; }
 @media (pointer: coarse) { .list-search > .input { font-size: 16px; } }
+.list-tools[data-narrow]:has(.segmented-inset) { flex-wrap: wrap; }
+.list-tools[data-narrow]:has(.segmented-inset) .list-tools-end { display: contents; }
+.list-tools[data-narrow] .segmented-inset { order: 1; flex: 1 0 100%; }
+.list-tools[data-narrow] .segment { flex: 1; }
+.list-tools[data-narrow] .segment-label { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; }
