@@ -68,7 +68,7 @@ const partsOf = (place: unknown): string[] | null => {
 
 const wholeChange = (value: unknown): boolean => isKept(value) && (value.follow === undefined || (Array.isArray(value.follow) && value.follow.every(wholeChange)))
 
-export function openKept(origin: string, { document = globalThis.document, window = globalThis.window, limit = ANSWER_MS }: { document?: Document; window?: Window; limit?: number } = {}): { ask: Ask; close: () => void } {
+export function openKept(origin: string, { document = globalThis.document, window = globalThis.window, limit = ANSWER_MS, say = () => {} }: { document?: Document; window?: Window; limit?: number; say?: (said: Data) => void } = {}): { ask: (question: object) => Promise<unknown>; close: () => void } {
   const frame = document.createElement('iframe')
   frame.hidden = true
   frame.src = `${origin}/kept`
@@ -78,7 +78,8 @@ export function openKept(origin: string, { document = globalThis.document, windo
   const hear = (event: MessageEvent) => {
     if (event.source !== frame.contentWindow || event.origin !== origin || !isData(event.data)) return
     if (event.data['type'] === 'ready') return ready()
-    if (event.data['type'] === 'answer' && typeof event.data['id'] === 'string') asked.get(event.data['id'])?.(event.data['answer'])
+    if (event.data['type'] === 'answer' && typeof event.data['id'] === 'string') return asked.get(event.data['id'])?.(event.data['answer'])
+    say(event.data)
   }
   window.addEventListener('message', hear)
   document.documentElement.append(frame)

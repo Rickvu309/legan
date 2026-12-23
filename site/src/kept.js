@@ -13,6 +13,7 @@
   const handed = new Map()
   const agreed = new Map()
   let wroteAt = Date.now()
+  let visitor = null
 
   const isData = value => typeof value === 'object' && value !== null && !Array.isArray(value)
   const parsed = name => {
@@ -27,7 +28,7 @@
   const belongsTo = app => parts => !app || ownerOf(parts) === app
 
   const heldNames = async () => (navigator.locks?.query ? (await navigator.locks.query()).held.map(lock => lock.name) : null)
-  const locksOf = async account => (await heldNames())?.filter(name => name.startsWith(`${PREFIX}changes.${account}.`)) ?? null
+  const locksOf = async account => (await heldNames())?.filter(name => name.startsWith(`${PREFIX}changes.${account}.`) && name !== visitor?.lock) ?? null
 
   const newTabs = (account, names, split) => names.filter(name => name.startsWith(`${NEW_TAB}${split ? 'split' : 'one'}.${account}.`)).map(name => name.split('.').at(-1))
   const switchedSince = (account, names) => newTabs(account, names, !APPS).length > 0
@@ -157,6 +158,70 @@
     }
   }
 
+  function visit(account, tab, origin) {
+    visitor?.leave()
+    const channel = new BroadcastChannel(`legan.tabs.${account}`)
+    const locks = new Map()
+    const say = message => parent.postMessage(message, origin)
+    channel.onmessage = ({ data }) => { if (data?.type === 'left' && data.to === tab) say({ type: 'heard', message: data }) }
+    const hold = (id, name, options) => {
+      const waiting = new AbortController()
+      locks.set(id, () => waiting.abort())
+      navigator.locks.request(name, options.steal ? { steal: true } : { mode: options.mode, signal: waiting.signal }, () => new Promise(free => {
+        if (!locks.has(id)) return free()
+        locks.set(id, free)
+        say({ type: 'locked', lock: id })
+      })).catch(() => {}).finally(() => {
+        if (locks.delete(id)) say({ type: 'unlocked', lock: id })
+      })
+    }
+    const free = id => {
+      const now = locks.get(id)
+      locks.delete(id)
+      now?.()
+    }
+    visitor = { account, hold, free, lock: `${PREFIX}changes.${account}.${tab}`, post: message => channel.postMessage({ ...message, from: tab }), leave() {
+      channel.close()
+      for (const id of [...locks.keys()]) free(id)
+      visitor = null
+    } }
+    hold('here', `${NEW_TAB}split.${account}.${tab}`, {})
+    hold('tab', visitor.lock, {})
+  }
+
+  const VISITS = {
+    async visit({ account, tab }, origin) {
+      if (!APP_LIVES_HERE || !navigator.locks || typeof tab !== 'string' || !/^[\d-]+$/.test(tab)) return null
+      visit(account, tab, origin)
+      return { held: await locksOf(account) }
+    },
+    async held({ account }) {
+      return { held: await locksOf(account) }
+    },
+    async tell({ message }) {
+      if (isData(message)) visitor.post(message)
+      return {}
+    },
+    async lock({ account, lock, name, mode, steal }) {
+      if (typeof lock !== 'string' || !(name === `legan.leaving.${account}` || String(name).startsWith(`${PREFIX}changes.${account}.`))) return null
+      visitor.hold(lock, name, { mode: mode === 'shared' ? 'shared' : 'exclusive', steal: steal === true })
+      return {}
+    },
+    async unlock({ lock }) {
+      visitor.free(lock)
+      return {}
+    },
+    async mark({ account, on }) {
+      if (on === true) localStorage.setItem(LEFT + account, String(Date.now()))
+      else if (on === false || listed(account, []).length) localStorage.removeItem(LEFT + account)
+      return {}
+    },
+    async leave() {
+      visitor.leave()
+      return {}
+    },
+  }
+
   const ANSWERS = {
     async list({ account, app }) {
       if (APP_LIVES_HERE && localStorage.getItem(LEFT + account) !== null) return { drafts: [], held: [] }
@@ -189,12 +254,13 @@
   addEventListener('message', async event => {
     if (parent === window || event.source !== parent || !PARENTS.includes(event.origin)) return
     const ask = event.data
-    if (!isData(ask) || !Object.hasOwn(ANSWERS, ask.type) || typeof ask.id !== 'string' || typeof ask.account !== 'string' || !/^[\w-]+$/.test(ask.account)) return
+    if (!isData(ask) || !(Object.hasOwn(ANSWERS, ask.type) || Object.hasOwn(VISITS, ask.type)) || typeof ask.id !== 'string' || typeof ask.account !== 'string' || !/^[\w-]+$/.test(ask.account)) return
     if (ask.app !== undefined && !(typeof ask.app === 'string' && /^[a-z]*$/.test(ask.app))) return
     if ((ask.type === 'confirm' || ask.places !== undefined) && !(Array.isArray(ask.places) && ask.places.every(place => typeof place === 'string'))) return
     let answer = null
     try {
-      answer = await ANSWERS[ask.type](ask)
+      if (ANSWERS[ask.type]) answer = await ANSWERS[ask.type](ask)
+      else if (ask.type === 'visit' || visitor?.account === ask.account) answer = await VISITS[ask.type](ask, event.origin)
     } catch {}
     parent.postMessage({ type: 'answer', id: ask.id, answer }, event.origin)
   })

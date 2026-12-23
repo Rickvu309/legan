@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { test } from 'node:test'
 import { setImmediate } from 'node:timers'
+import vm from 'node:vm'
 
 type Work = () => void
 type Listener = (event: Record<string, unknown>) => void
@@ -13,6 +15,8 @@ export type Kind = 'document' | 'title' | 'message' | 'slide'
 export type Net = (path: string, method: string, page: Page) => { before?: number; after?: number; fail?: 'refused' | 'cut' | 'answer lost' } | null
 
 const ACCOUNT = 'acct_1'
+const HOME = 'https://legan.test'
+const KEPT = readFileSync(new URL('../../../../../site/src/kept.js', import.meta.url), 'utf8')
 const pages = new Map<string, object>()
 Object.assign(globalThis, { leganPages: pages })
 let nextPage = 0
@@ -112,14 +116,26 @@ class Locks {
         this.give()
       })
     })
-    return { request, query: async () => ({ held: this.held.map(({ name }) => ({ name })) }) }
+    return { request: (name: string, options: Parameters<typeof request>[1] | Parameters<typeof request>[2], work?: Parameters<typeof request>[2]) => (typeof options === 'function' ? request(name, {}, options) : request(name, options, work!)), query: async () => ({ held: this.held.map(({ name }) => ({ name })) }) }
   }
 }
 
-export class Browser {
+class Device {
   storage = new Map<string, string>()
   copies = new Map<string, unknown>()
   locks = new Locks()
+}
+
+export class Browser {
+  private devices = new Map<string, Device>()
+  at(origin: string): Device {
+    if (!this.devices.has(origin)) this.devices.set(origin, new Device())
+    return this.devices.get(origin)!
+  }
+  storage = this.at(HOME).storage
+  copies = this.at(HOME).copies
+  locks = this.at(HOME).locks
+  blocked = false
   pages: Page[] = []
   private transactions: { page: Page; begun: boolean; begin: Work }[] = []
   cookie = true
@@ -138,8 +154,8 @@ export class Browser {
   constructor(code = new URL('../', import.meta.url).href) {
     this.code = code
   }
-  async open(): Promise<Page> {
-    const page = new Page(this, 'app')
+  async open(origin = HOME): Promise<Page> {
+    const page = new Page(this, 'app', origin)
     await page.load()
     return page
   }
@@ -161,8 +177,9 @@ export class Browser {
     first.begin()
   }
   saved = (token: string) => this.written.some(text => text.includes(token))
-  left(): string[] {
-    return [...[...this.storage.keys()].filter(key => key.startsWith('legan.drafts.') && key.includes(ACCOUNT)), ...[...this.copies.keys()].filter(key => key === ACCOUNT).map(() => 'workspace copy')]
+  left(origin = HOME): string[] {
+    const { storage, copies } = this.at(origin)
+    return [...[...storage.keys()].filter(key => key.startsWith('legan.drafts.') && key.includes(ACCOUNT)), ...[...copies.keys()].filter(key => key === ACCOUNT).map(() => 'workspace copy')]
   }
   signedInAt = 0
   account = ACCOUNT
@@ -171,7 +188,7 @@ export class Browser {
     this.signedInAt = this.clock.now
     Object.assign(this, { cookie: true, over: false })
   }
-  kept = (token: string) => [...this.storage].some(([key, text]) => key.startsWith('legan.drafts.') && text.includes(token))
+  kept = (token: string) => [...this.devices.values()].flatMap(({ storage }) => [...storage]).some(([key, text]) => key.startsWith('legan.drafts.') && text.includes(token))
   lost(): string[] {
     return this.typed.filter(({ token }) => !this.saved(token) && !this.allowed.has(token) && !this.kept(token)).map(({ token }) => token)
   }
@@ -241,7 +258,10 @@ class Field {
 
 export class Page {
   browser: Browser
-  kind: 'app' | 'login'
+  kind: 'app' | 'login' | 'kept'
+  origin: string
+  readonly device: Device
+  private frames: Page[] = []
   id = `p${++nextPage}`
   closed = false
   openedAt: number
@@ -255,7 +275,9 @@ export class Page {
   private store!: typeof import('../../store.ts')
   started = false
   private tags: Record<string, string>
-  constructor(browser: Browser, kind: 'app' | 'login') {
+  constructor(browser: Browser, kind: 'app' | 'login' | 'kept', origin = HOME) {
+    this.origin = origin
+    this.device = browser.at(origin)
     this.browser = browser
     this.kind = kind
     this.openedAt = browser.clock.now
@@ -280,9 +302,9 @@ export class Page {
   private window(): object {
     const { browser } = this
     const listen = { addEventListener: (type: string, fn: Listener) => { this.listeners.set(type, (this.listeners.get(type) ?? new Set()).add(fn)) }, removeEventListener: (type: string, fn: Listener) => { this.listeners.get(type)?.delete(fn) } }
-    const { storage } = browser
+    const { storage } = this.device
     const told = (key: string, oldValue: string | null, newValue: string | null) => {
-      if (oldValue !== newValue) for (const other of browser.pages) if (other !== this && !other.closed) other.soon(() => other.fire('storage', { key, oldValue, newValue }))
+      if (oldValue !== newValue) for (const other of browser.pages) if (other !== this && other.origin === this.origin && !other.closed) other.soon(() => other.fire('storage', { key, oldValue, newValue }))
     }
     const localStorage = {
       get length() { return storage.size },
@@ -297,6 +319,7 @@ export class Page {
     const clearTimeout = (id: number) => { timers.get(id)?.(); timers.delete(id) }
     const setInterval = (work: Work, ms: number) => { const id = ++n; const again = () => { timers.set(id, this.soon(() => { again(); work() }, ms)) }; again(); return id }
     const channels = this.channels
+    const page = this
     const soon = (work: Work, ms?: number) => this.soon(work, ms)
     const clock = browser.clock
     const RealDate = globalThis.Date
@@ -307,9 +330,9 @@ export class Page {
       Date: class extends RealDate { static override now() { return 1_800_000_000_000 + clock.now } },
       console: { ...console, warn() {} },
       history: { state: null, replaceState() {} },
-      location: { pathname: '/linh-law', search: '', hash: '', origin: 'https://legan.test', replace: (path: string) => this.leave(path) },
-      navigator: { locks: browser.locks.of(this) },
-      document: { ...listen, readyState: 'complete', visibilityState: 'visible', body: null, querySelector: (selector: string) => { const content = this.tags[/name="([^"]+)"/.exec(selector)?.[1] ?? '']; return content ? { content } : null }, activeElement: this.field },
+      location: { pathname: '/linh-law', search: '', hash: '', origin: this.origin, host: new URL(this.origin).host, protocol: 'https:', replace: (path: string) => this.leave(path) },
+      navigator: { locks: this.device.locks.of(this) },
+      document: { ...listen, readyState: 'complete', visibilityState: 'visible', body: null, querySelector: (selector: string) => { const content = this.tags[/name="([^"]+)"/.exec(selector)?.[1] ?? '']; return content ? { content } : null }, activeElement: this.field, createElement: () => ({ remove() {} }), documentElement: { append: (frame: Json) => this.append(frame) } },
       HTMLElement: Field,
       FocusEvent: class {},
       AbortSignal: { timeout: (ms: number) => { const control = new AbortController(); setTimeout(() => control.abort(new Error('timeout')), ms); return control.signal } },
@@ -335,15 +358,16 @@ export class Page {
         constructor(name: string) { this.name = name; channels.add(this) }
         postMessage(data: unknown) {
           const copy = structuredClone(data)
-          for (const other of browser.pages) for (const channel of other.channels) if (channel !== (this as object) && channel.name === this.name) other.soon(() => channel.onmessage?.({ data: copy }), 1, other.hears)
+          for (const other of browser.pages) if (other.origin === page.origin) for (const channel of other.channels) if (channel !== (this as object) && channel.name === this.name) other.soon(() => channel.onmessage?.({ data: copy }), 1, other.hears)
         }
         close() { channels.delete(this) }
       },
     }
+    window['window'] = window
     return new Proxy(window, { get: (target, key) => (key in target ? target[key as string] : (globalThis as unknown as Json)[key as string]), has: () => true })
   }
   private database() {
-    const { copies } = this.browser
+    const { copies } = this.device
     const request = <T>(result: T) => {
       const req: { result: T; onsuccess?: Work } = { result }
       this.soon(() => req.onsuccess?.(), 1)
@@ -364,6 +388,20 @@ export class Page {
       return tx
     }
     return { open: () => request({ transaction, close() {} }) }
+  }
+  private append(frame: Json) {
+    const { origin } = new URL(String(frame['src']))
+    if (this.browser.blocked) return
+    const kept = new Page(this.browser, 'kept', origin)
+    kept.tags = { 'legan-places': this.tags['legan-places'] ?? '', 'legan-other-address': this.origin }
+    this.frames.push(kept)
+    const parent = { postMessage: (data: unknown) => { const copy = structuredClone(data); this.soon(() => this.fire('message', { source: frame['contentWindow'], origin, data: copy })) } }
+    frame['contentWindow'] = { postMessage: (data: unknown) => { const copy = structuredClone(data); kept.soon(() => kept.fire('message', { source: parent, origin: this.origin, data: copy })) } }
+    const window = kept.window() as Json
+    const { storage } = kept.device
+    const names = ['document', 'location', 'navigator', 'indexedDB', 'setTimeout', 'clearTimeout', 'Date', 'BroadcastChannel', 'addEventListener']
+    const localStorage = new Proxy(window['localStorage'] as object, { ownKeys: () => [...storage.keys()], getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }) })
+    vm.runInNewContext(`var window = globalThis;${KEPT}`, { ...Object.fromEntries(names.map(name => [name, window[name]])), localStorage, parent, AbortController, URL })
   }
   private fetch(url: string, init: RequestInit): Promise<unknown> {
     const { browser } = this
@@ -458,15 +496,17 @@ export class Page {
   }
   freeze(frozen: boolean, hears = false) {
     this.hears = hears
-    if (frozen && !this.frozen) this.stale = new Map(this.browser.storage)
+    if (frozen && !this.frozen) this.stale = new Map(this.device.storage)
     if (frozen && !this.frozen) this.hide()
     this.frozen = frozen
+    for (const frame of this.frames) frame.freeze(frozen)
     if (frozen) return
     for (const work of this.waiting.splice(0)) work()
     this.soon(() => { this.stale = null }, 5)
   }
   hide() {
     this.leaveField()
+    if (this.kind === 'kept') return
     const document = (pages.get(this.id) as { document: { visibilityState: string } }).document
     document.visibilityState = 'hidden'
     this.fire('visibilitychange')
@@ -480,12 +520,13 @@ export class Page {
     this.closed = true
     this.closedAt = this.browser.clock.now
     this.channels.clear()
-    this.browser.locks.drop(this)
+    this.device.locks.drop(this)
+    for (const frame of this.frames) frame.close()
     this.browser.nextTransaction()
   }
   mute() { this.channels.clear() }
   say(message: Json): string {
-    for (const other of this.browser.pages) if (other !== this) for (const channel of other.channels) other.soon(() => channel.onmessage?.({ data: { ...message, from: this.id } }))
+    for (const other of this.browser.pages) if (other !== this && other.origin === this.origin) for (const channel of other.channels) other.soon(() => channel.onmessage?.({ data: { ...message, from: this.id } }))
     return this.id
   }
   private leave(path: string) {
