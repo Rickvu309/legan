@@ -6,6 +6,7 @@ export const EASE = {
   quartOut: 'cubic-bezier(.165, .84, .44, 1)',
   expoOut: 'cubic-bezier(.16, 1, .3, 1)',
   listShift: 'cubic-bezier(.28, .48, .04, 1)',
+  inOut: 'cubic-bezier(.77, 0, .175, 1)',
   drawer: 'cubic-bezier(.32, .72, 0, 1)',
 }
 

@@ -1,15 +1,15 @@
 .relchip { display: inline-flex; align-items: center; gap: var(--space-0-5); min-width: 0; max-width: 100%; height: var(--control-md); font-size: var(--text-sm); font-weight: var(--weight-normal); color: var(--muted); }
 .relchip-kind { display: inline-flex; align-items: center; gap: var(--space-1-5); white-space: nowrap; flex: none; }
 .relchip-icon { color: var(--status); }
-.relchip-main { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; height: 26px; padding: 0 var(--space-1); border-radius: var(--r-item); color: inherit; font: inherit; transition: background .12s, color .12s; }
-button.relchip-main:hover, button.relchip-main[aria-expanded=true] { background: var(--hover-control); }
+.relchip-main { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; height: 26px; padding: 0 var(--space-1); border-radius: var(--r-item); color: inherit; font: inherit; transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
+button.relchip-main:hover, button.relchip-main[aria-expanded=true] { background: var(--hover-control); transition-duration: var(--speed-highlight-in); }
 button.relchip-main:hover .relchip-title { color: var(--ink); }
 .relchip-id { color: var(--muted); white-space: nowrap; flex: none; }
 .relchip-title { color: var(--heading); font-weight: var(--weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .relchip.is-blocks .relchip-icon { color: var(--pending); }
 .relchip.is-duplicate .relchip-title { color: var(--muted); text-decoration: line-through; }
 .relchip-progress { margin-left: var(--space-2); }
-.relchip-remove { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; margin-left: var(--space-1); border-radius: 50%; color: var(--caption); flex: none; opacity: 0; transition: opacity .12s, background .12s, color .12s; }
+.relchip-remove { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; margin-left: var(--space-1); border-radius: 50%; color: var(--caption); flex: none; opacity: 0; transition: opacity var(--duration-fast) var(--ease-quad-out), background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
 .relchip:hover .relchip-remove, .relchip-remove:focus-visible { opacity: 1; }
-.relchip-remove:hover { background: var(--hover-control); color: var(--heading); }
+.relchip-remove:hover { background: var(--hover-control); color: var(--heading); transition-duration: var(--duration-fast), var(--speed-highlight-in), var(--speed-highlight-in); }
 @media (hover: none) { .relchip-remove { opacity: 1; } }

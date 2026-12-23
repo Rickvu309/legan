@@ -121,7 +121,7 @@ kbd { font-family: inherit; }
 .as-shimmer.has-detail { display: flex; gap: var(--space-2); max-width: 100%; }
 .as-shimmer-label { flex: none; white-space: nowrap; }
 .as-shimmer-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--caption); }
-.as-shimmer { user-select: none; width: fit-content; font-size: var(--text-lg); line-height: 24px; font-weight: var(--weight-normal); color: transparent; background: linear-gradient(90deg, var(--caption) 40%, var(--heading) 50%, var(--caption) 60%) 100% 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; animation: as-reveal 300ms linear, shimmer-sweep 2.4s steps(54) infinite; }
+.as-shimmer { user-select: none; width: fit-content; font-size: var(--text-lg); line-height: 24px; font-weight: var(--weight-normal); color: transparent; background: linear-gradient(90deg, var(--caption) 40%, var(--heading) 50%, var(--caption) 60%) 100% 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; animation: as-reveal var(--duration-drawer) linear, shimmer-sweep 2.4s steps(54) infinite; }
 .as-fold { width: 100%; }
 .as-fold-head, .ses-doc.is-not-kept .ses-doc-title { font-size: var(--text-lg); line-height: 24px; font-weight: var(--weight-normal); color: var(--muted); }
 .as-fold-head { user-select: none; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 6px; margin: 0 -8px; padding: 0 8px; border-radius: var(--r-sm); transition: background var(--duration-base), color var(--duration-base); }
@@ -270,7 +270,7 @@ h2.ap-current { margin: 0 auto 0 0; padding: 0 var(--space-1-5); line-height: 28
   @starting-style { .ap-motion[data-enter] { transform: none; } }
   .as-msg, .as-sess-name, .as-circle.pop { animation: none; }
   .as-fold-head .ico, .as-latest { transition: none; }
-  .as-shimmer { animation: as-reveal 300ms linear; color: var(--caption); background: none; }
+  .as-shimmer { animation: as-reveal var(--duration-drawer) linear; color: var(--caption); background: none; }
 }
 .in-rows { display: flex; flex-direction: column; gap: 4px; }
 .as-md a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }

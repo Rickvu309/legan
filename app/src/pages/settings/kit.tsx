@@ -162,7 +162,7 @@ export function SettingsTable<T extends object>({ className = '', ...props }: Co
 export const RowMenu = (props: ComponentProps<typeof ActionMenu>) => <ActionMenu className="more" {...props} />
 
 export function Bar({ value, full }: { value: number; full?: boolean }) {
-  return <div className={'s-bar' + (full ? ' full' : '')}><i style={{ width: Math.max(0, Math.min(100, value)) + '%' }} /></div>
+  return <div className={'s-bar' + (full ? ' full' : '')}><i style={{ transform: `translateX(${Math.max(0, Math.min(100, value)) - 100}%)` }} /></div>
 }
 
 export const confirmDialog = (options: Parameters<typeof confirmWithDesignSystem>[0]) => confirmWithDesignSystem({ width: 520, className: 's-dlg', ...options })
