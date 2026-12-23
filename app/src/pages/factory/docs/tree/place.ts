@@ -37,6 +37,13 @@ function placesOf<T extends Placed>(records: readonly T[]) {
   return { byId, holders, within, childrenOf: (id: string | null) => under.get(id) ?? [] }
 }
 
+export function holdersOf<T extends Placed>(records: readonly T[], id: string): T[] {
+  const { byId, holders } = placesOf(records)
+  const above: T[] = []
+  for (let at = holders.get(id); at; at = holders.get(at)) above.unshift(byId.get(at)!)
+  return above
+}
+
 export function placeInSections<T extends Placed>(records: readonly T[], sections: readonly string[]): PlacedSection<T>[] {
   const { childrenOf } = placesOf(records)
   const branch = (record: T): Branch<T> => ({ id: record.id, record, children: childrenOf(record.id).map(branch) })

@@ -8,13 +8,13 @@ export const fieldOf = (column: HTMLElement, id: string): HTMLElement | null =>
 
 export const isBox = (el: HTMLElement) => !!el.dataset['criterion'] || el.matches('.ed-node, .wx-code')
 
-const TYPE = ['font', 'letterSpacing', 'fontFeatureSettings', 'fontVariationSettings', 'textIndent', 'textTransform', 'tabSize', 'padding', 'overflowWrap', 'wordBreak'] as const
+const TYPE = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontOpticalSizing', 'lineHeight', 'textRendering', 'letterSpacing', 'fontFeatureSettings', 'fontVariationSettings', 'textIndent', 'textTransform', 'tabSize', 'padding', 'overflowWrap', 'wordBreak'] as const
 const written = new Map<string, DOMRect[]>()
 const KEPT = 400
 
 function linesIn(field: HTMLTextAreaElement): DOMRect[] {
   const style = getComputedStyle(field), from = field.getBoundingClientRect()
-  const key = [field.clientWidth, style.font, style.letterSpacing, field.value].join('|')
+  const key = [field.clientWidth, ...TYPE.map(name => style[name]), field.value].join('|')
   let lines = written.get(key)
   if (!lines) {
     const twin = document.createElement('div')
@@ -60,16 +60,16 @@ function offsetIn(el: HTMLElement, node: Node, offset: number): number {
   return visible(range.toString())
 }
 
-export type Passage = { ranges: Range[]; boxes: DOMRect[] }
+export type Passage = { ranges: Range[]; boxes: DOMRect[]; frames: DOMRect[] }
 
 export function passageOf(column: HTMLElement, at: readonly Span[]): Passage {
-  const ranges: Range[] = [], boxes: DOMRect[] = []
+  const ranges: Range[] = [], boxes: DOMRect[] = [], frames: DOMRect[] = []
   for (const { block, start, end } of at) {
     const el = fieldOf(column, block)
     if (!el) continue
     const words = el.querySelector<HTMLElement>('p.fac-crit-text')
     if (isBox(el) && !words) {
-      boxes.push(...boxesOf(el))
+      ;(el.dataset['criterion'] ? boxes : frames).push(...boxesOf(el))
       continue
     }
     const range = document.createRange()
@@ -77,10 +77,10 @@ export function passageOf(column: HTMLElement, at: readonly Span[]): Passage {
     range.setEnd(...pointAt(words ?? el, end))
     ranges.push(range)
   }
-  return { ranges, boxes }
+  return { ranges, boxes, frames }
 }
 
-export const rectsOf = ({ ranges, boxes }: Passage): DOMRect[] => [...ranges.flatMap(range => [...range.getClientRects()].filter(rect => rect.width > 0)), ...boxes]
+export const rectsOf = ({ ranges, boxes, frames }: Passage): DOMRect[] => [...ranges.flatMap(range => [...range.getClientRects()].filter(rect => rect.width > 0)), ...boxes, ...frames]
   .toSorted((a, b) => a.top - b.top || a.left - b.left)
 
 export type Picked = { spans: Span[]; shown: string; range: Range; top: number; right: number }

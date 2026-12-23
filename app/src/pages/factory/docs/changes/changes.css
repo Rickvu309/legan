@@ -43,3 +43,5 @@
   .doc-bar { height: 48px; }
   .doc-bar :is(.btn, .icon-btn) { min-width: 36px; height: 36px; }
 }
+.doc-review > .callout { margin-top: var(--space-4); }
+.doc-review .fac-crit-text { margin-inline-end: calc(var(--control-sm) + var(--space-2)); }

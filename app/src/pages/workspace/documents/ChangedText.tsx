@@ -182,5 +182,5 @@ export function ChangedText(props: ChangedTextProps) {
   const { rows, frame } = props
   const drawn = drawnOf(rows, props, block => !!frame || block.type === 'ol')
   if (frame) return drawn.map(({ key, block, before, state, mark, number, aside }) => frame(<Words state={state} before={before ? runsOf(before) : []} after={runsOf(block)} />, { key, mark, number, aside }))
-  return <div className="ws-editor">{drawn.map(one => <BlockText {...one} key={one.key} />)}</div>
+  return <div className="ws-editor">{drawn.map(one => <BlockText {...one} key={one.key} />)}<div className="ws-editor-tail" aria-hidden="true" /></div>
 }

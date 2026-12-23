@@ -1,5 +1,6 @@
 import type { FactoryComment, FactoryCommentMessage, FactoryLink } from '../../../../../shared/index.ts'
 import { getState, insert, patch, remove, uid } from '../../../lib/store.ts'
+import { dayText } from './kinds.ts'
 
 const now = () => new Date().toISOString()
 
@@ -44,3 +45,9 @@ export const resolveThread = (id: string, resolved: boolean): void =>
 
 export const threadsOn = (comments: readonly FactoryComment[] | undefined, on: FactoryLink): FactoryComment[] =>
   (comments ?? []).filter(one => one.on.kind === on.kind && one.on.id === on.id).toSorted((a, b) => a.createdAt.localeCompare(b.createdAt))
+
+export function shortTime(iso: string, at: Date = new Date()): string {
+  const minutes = Math.floor((at.getTime() - Date.parse(iso)) / 60_000)
+  if (!(minutes >= 0) || minutes >= 24 * 60) return dayText(iso, at)
+  return minutes < 1 ? 'now' : minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h`
+}

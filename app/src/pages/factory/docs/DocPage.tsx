@@ -13,7 +13,7 @@ import { CommentLayer } from '../comments/CommentLayer.tsx'
 import { CommentsList } from '../comments/CommentsList.tsx'
 import { useDocComments } from '../comments/useDocComments.ts'
 import { Criteria } from '../kit/Criteria.tsx'
-import { KINDS, recordPath } from '../kit/kinds.ts'
+import { KINDS, listPath, recordPath } from '../kit/kinds.ts'
 import { RecordBody, Title } from '../kit/RecordPage.tsx'
 import { SaveNote, SaveProblem } from '../kit/SaveNote.tsx'
 import { editRecord, type Edits } from '../kit/useEdits.ts'
@@ -25,7 +25,8 @@ import type { DocKind } from './content.ts'
 import { FormatBar, type Bar } from './FormatBar.tsx'
 import { Relations, type RelationGroup } from './Relations.tsx'
 import { rememberOpen } from './tree/lastOpen.ts'
-import { treeOrder } from './tree/place.ts'
+import { holdersOf, treeOrder } from './tree/place.ts'
+import { useDrawer } from './tree/useDrawer.ts'
 import { useSpecs } from './tree/useSpecs.ts'
 import { useRoom } from './useRoom.ts'
 import './icons.ts'
@@ -102,21 +103,31 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary, note
     </IconButton>
   )
 
-  const parents: DocRecord[] = []
-  for (let up = record.parent; up; ) {
-    const parent = records.find(one => one.id === up)
-    if (!parent || parents.some(one => one.id === parent.id)) break
-    parents.unshift(parent as unknown as DocRecord)
-    up = parent.parent
-  }
+  const drawer = useDrawer()
+  const parents = holdersOf(records, id)
+  const above = parents.slice(0, -1), parent = parents.at(-1)
   const showsDetails = beside && (!pane || both)
   const details = <PropertyList className="iss-props">{properties}{more}</PropertyList>
+  const head = <>
+    {!beside && ((room === 'small' && primary) || note) && <div className="doc-next">{room === 'small' && primary}{note && <p className="fac-note">{note}</p>}</div>}
+    {!beside && <PropertyList className="iss-inline">{properties}</PropertyList>}
+    <SaveProblem edits={edits} recordKey={key} />
+    {record.archivedAt && (
+      <Callout size="sm" title={`${key} is archived`}>
+        <p>It’s hidden from the project’s list. Everything in it is kept.</p>
+        <Button size="sm" onClick={() => editRecord(collection, id, { archivedAt: null })}>Restore</Button>
+      </Callout>
+    )}
+    {!project && <Callout tone="pending" size="sm" icon="alert" title="This project was deleted"><p>{key} is kept, and you can still read, edit and copy it. Nothing new can start from it.</p></Callout>}
+    {callout}
+  </>
   return (
     <Panel className="doc-page" bodyClassName="doc-body" title={(
       <Crumbs
         items={[
-          project ? { label: plural } : { label: 'Projects', to: '/projects' },
-          ...parents.map(one => ({ label: one.title, to: recordPath(kind, one.key) })),
+          project ? { label: plural, ...(drawer && { to: listPath(kind, project.id) }) } : { label: 'Projects', to: '/projects' },
+          ...(above.length ? [{ label: '…', tooltip: above.map(one => one.title).join(' › ') }] : []),
+          ...(parent ? [{ label: parent.title, to: recordPath(kind, parent.key) }] : []),
           { label: <span className="doc-crumb"><span className="doc-crumb-title" title={record.title}>{record.title}</span><span className="doc-crumb-key">{key}</span></span> },
         ]}
         after={<IconButton ref={options.ref} icon="more" label={`${name} options`} pressed={options.open} onClick={options.toggle} />} />
@@ -145,19 +156,9 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary, note
         <div className="doc-main">
           <div className="doc-scroll">
             <div ref={column} className="doc-column">
-              {!reviewing && <Title label={`${name} title`} value={record.title} selected={selectTitle} onChange={title => edits.edit({ title })} />}
-              {!beside && ((room === 'small' && primary) || note) && <div className="doc-next">{room === 'small' && primary}{note && <p className="fac-note">{note}</p>}</div>}
-              {!beside && <PropertyList className="iss-inline">{properties}</PropertyList>}
-              <SaveProblem edits={edits} recordKey={key} />
-              {record.archivedAt && (
-                <Callout size="sm" title={`${key} is archived`}>
-                  <p>It’s hidden from the project’s list. Everything in it is kept.</p>
-                  <Button size="sm" onClick={() => editRecord(collection, id, { archivedAt: null })}>Restore</Button>
-                </Callout>
-              )}
-              {!project && <Callout tone="pending" size="sm" icon="alert" title="This project was deleted"><p>{key} is kept, and you can still read, edit and copy it. Nothing new can start from it.</p></Callout>}
-              {callout}
-              {reviewing ? <ReviewText review={review} value={content} /> : <>
+              {reviewing ? <ReviewText review={review} value={content}>{head}</ReviewText> : <>
+                <Title label={`${name} title`} value={record.title} selected={selectTitle} onChange={title => edits.edit({ title })} />
+                {head}
                 <RecordBody id={id} value={record.body} placeholder={placeholder} controls={setBar} onChange={body => edits.edit({ body })} />
                 {kind === 'requirement' && <Criteria value={record.criteria ?? NONE} onChange={criteria => edits.edit({ criteria } as never)} />}
               </>}

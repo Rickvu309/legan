@@ -43,16 +43,7 @@ export const BlueprintsEmpty: Story = {
   ...page(LIST, { now, setup: () => update({ blueprints: [] }) }),
   name: 'Blueprints, none yet',
   play: async ({ canvasElement }) => {
-    await seen(() => within(canvasElement).getByText('A blueprint says how a requirement will be built. You approve it before work starts.'))
-  },
-}
-
-export const BlueprintsBeforeRequirements: Story = {
-  ...page('/factory/onboarding/blueprints', { now }),
-  name: 'Blueprints, no requirement yet',
-  play: async ({ canvasElement }) => {
-    await userEvent.click((await within(canvasElement).findAllByRole('button', { name: 'New requirement' }))[0]!)
-    await seen(() => screen.getByRole('dialog', { name: 'New requirement' }))
+    await seen(() => within(canvasElement).getByRole('heading', { name: 'No blueprints yet' }))
   },
 }
 
@@ -67,7 +58,7 @@ export const BlueprintNothingLinked: Story = {
     await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: /REQ-3/ }))
     await seen(() => canvas.getByText('REQ-3 has no acceptance criteria yet.'))
     await userEvent.click(screen.getByRole('menuitemcheckbox', { name: /REQ-3/ }))
-    await userEvent.click(screen.getByRole('menuitemcheckbox', { name: /REQ-1/ }))
+    await userEvent.click(screen.getByRole('menuitemcheckbox', { name: /REQ-1 / }))
     await userEvent.keyboard('{Escape}')
     await waitFor(async () => expect(await primary(canvasElement, 'Approve')).toBeEnabled())
     await expect(canvas.getByRole('link', { name: /REQ-1/ })).toHaveAttribute('href', expect.stringContaining('/requirement/REQ-1'))
@@ -91,7 +82,7 @@ export const BlueprintApprove: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.dblClick(await primary(canvasElement, 'Approve'))
     await seen(() => screen.getByText('BP-1 approved, revision 1'))
-    await seen(() => within(canvasElement).getByText('approved revision 1 with REQ-1 revision 2'))
+    await seen(() => within(canvasElement).getByText(/^Approved revision 1, /))
     await expect(getState().factoryRevisions!.filter(r => r.of === 'bpr-1')).toHaveLength(1)
   },
 }

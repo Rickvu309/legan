@@ -5,8 +5,11 @@
 ::highlight(cmt-active) { background-color: color-mix(in srgb, var(--pending) 38%, transparent); text-decoration: underline 2px var(--pending); }
 .cmt-box { position: absolute; z-index: -1; border-radius: var(--r-xs); background: color-mix(in srgb, var(--pending) 22%, transparent); box-shadow: inset 0 -1.5px 0 color-mix(in srgb, var(--pending) 70%, transparent); }
 .cmt-box[data-active] { background: color-mix(in srgb, var(--pending) 38%, transparent); box-shadow: inset 0 -2px 0 var(--pending); }
+.cmt-box[data-whole] { z-index: 1; border-radius: var(--r-card); background: none; box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--pending) 60%, transparent); }
+.cmt-box[data-whole][data-active] { box-shadow: 0 0 0 2px var(--pending); }
 
 .btn.cmt-tile { min-width: var(--control-sm); padding: 0 var(--space-1-5); border-radius: var(--r-md); background: var(--pressed); font-size: var(--text-2xs); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; color: var(--muted); }
+.btn.cmt-tile[data-tight] { padding: 0 3px; }
 .btn.cmt-tile:hover { background: var(--current); color: var(--heading); }
 .btn.cmt-tile[data-active] { background: var(--tone-warning-tint); color: var(--tone-warning-text); }
 .icon-btn.cmt-start { color: var(--caption); }
@@ -25,7 +28,7 @@
 .cmt-card[data-folded]:hover { box-shadow: 0 0 0 1px var(--field), var(--shadow-control); }
 .cmt-card[data-active] { box-shadow: 0 0 0 1px var(--field), var(--shadow-float); }
 .cmt-list .cmt-card[data-active] { box-shadow: 0 0 0 1.5px var(--pending); }
-.cmt-stand .cmt-card[data-active] { max-height: min(70vh, 520px); overflow-y: auto; overscroll-behavior: contain; }
+.cmt-stand .cmt-card[data-active] { max-height: min(56vh, 520px); overflow-y: auto; overscroll-behavior: contain; }
 [data-focus=key] .cmt-card:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .cmt-card:focus { outline: none; }
 .cmt-note { margin: var(--space-1) 0; font: var(--type-caption); color: var(--caption); }

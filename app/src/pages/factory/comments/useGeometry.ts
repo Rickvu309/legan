@@ -3,7 +3,7 @@ import type { Span } from './anchor.ts'
 import { freeRight, passageOf, rectsOf, scrollerOf } from './passage.ts'
 import { stacked } from './stack.ts'
 
-export type Box = { top: number; left: number; width: number; height: number }
+export type Box = { top: number; left: number; width: number; height: number; whole: boolean }
 export type Spot = { top: number; middle: number; bottom: number; left: number; boxes: Box[] }
 export type Mark = { id: string; at: readonly Span[] }
 export type CardPlace = 'margin' | 'beside' | 'under'
@@ -42,12 +42,12 @@ export function useGeometry({ layer, column, marks, active, cards, paneOpen }: G
       const passage = passageOf(el, at)
       const rects = rectsOf(passage), first = rects[0]
       if (!first) continue
-      const { ranges, boxes } = passage
+      const { ranges, boxes, frames } = passage
       ;(id === active ? strong : calm).push(...ranges)
       spots[id] = {
         top: Math.round(first.top - base.top), middle: Math.round(first.top - base.top + Math.min(first.height, LINE) / 2),
         bottom: Math.round(Math.max(...rects.map(rect => rect.bottom)) - base.top), left: Math.round(first.left - base.left),
-        boxes: boxes.map(box => ({ top: Math.round(box.top - base.top), left: Math.round(box.left - base.left), width: Math.round(box.width), height: Math.round(box.height) })),
+        boxes: [...boxes, ...frames].map((box, i) => ({ top: Math.round(box.top - base.top), left: Math.round(box.left - base.left), width: Math.round(box.width), height: Math.round(box.height), whole: i >= boxes.length })),
       }
     }
     paint(calm, strong)

@@ -17,6 +17,9 @@
 .doc-panes { display: flex; align-items: center; gap: var(--space-0-5); flex: none; }
 .icon-btn.doc-counted { width: auto; gap: var(--space-1); padding-inline: var(--space-1-5); }
 .doc-count { font: var(--type-caption); color: var(--muted); font-variant-numeric: tabular-nums; }
+.doc-page .crumb-parent { flex: 0 1 auto; min-width: 56px; }
+.doc-page .crumb-item:first-child { flex: none; }
+.doc-page .crumb-parent ~ .crumb-item:last-of-type { flex-shrink: 4; min-width: 96px; }
 .doc-crumb { display: inline-flex; min-width: 0; max-width: 100%; }
 .doc-crumb-title { overflow: hidden; text-overflow: ellipsis; }
 .doc-crumb-key { flex: none; margin-inline-start: var(--space-2); font-weight: var(--weight-normal); color: var(--caption); font-variant-numeric: tabular-nums; }
@@ -27,5 +30,8 @@
   .doc-row:is([data-room=narrow], [data-room=small]) .doc-column { padding-inline: var(--space-4) 32px; }
   .doc-page .as-agent-trigger { flex: none; width: var(--control-md); padding: 0; }
   .doc-page .crumb-item .sep { display: none; }
-  .doc-page .agent-label, .doc-crumb-key, .doc-page .crumb-parent { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .doc-page .agent-label, .doc-page .crumb-item:not(:first-child) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@container doc-page (max-width: 330px) {
+  .doc-page .crumb-item { display: none; }
 }

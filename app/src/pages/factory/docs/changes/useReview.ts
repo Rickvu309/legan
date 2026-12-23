@@ -110,7 +110,7 @@ export function useReview({ kind, id, recordKey, value, changes, edits }: Review
     const root = document.querySelector<HTMLElement>('.doc-review')
     const block = jump.id === null ? null : root?.querySelector<HTMLElement>(`[data-change="${CSS.escape(jump.id)}"]`)
     if (block) bringIntoView(block)
-    const wanted = jump.focus && (block?.querySelector<HTMLElement>(`[data-act="${jump.focus}"]`) ?? document.querySelector<HTMLElement>('.doc-dock [data-act=next]') ?? root)
+    const wanted = jump.focus && ((block ?? root)?.querySelector<HTMLElement>(`[data-act="${jump.focus}"]`) ?? document.querySelector<HTMLElement>('.doc-dock [data-act=next]') ?? root)
     if (wanted && !document.activeElement?.closest('[data-act]')) wanted.focus({ preventScroll: true })
   }, [jump])
 
@@ -156,7 +156,7 @@ export function useReview({ kind, id, recordKey, value, changes, edits }: Review
       const change = left.find(one => one.change.id === to)?.change
       const heard = decision === 'reject' && asked.length === 1 && !answer.failed ? `${answer.words}. ` : ''
       setSaid(heard + (change ? readOut(change, at, left.length) : 'No suggestions left.'))
-      if (answer.done) setJump({ id: to, focus: act })
+      if (answer.done) setJump({ id: act === 'stale' ? null : to, focus: act })
     } catch (error) {
       if (!(error instanceof ApiError && error.network)) requests.current.delete(press)
       toast(errorWords(error), { tone: 'error' })

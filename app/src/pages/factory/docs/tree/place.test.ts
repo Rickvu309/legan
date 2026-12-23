@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { endOrder, moved, placeInSections, treeOrder, type Branch, type Move, type Placed } from './place.ts'
+import { endOrder, holdersOf, moved, placeInSections, treeOrder, type Branch, type Move, type Placed } from './place.ts'
 
 const SECTIONS = ['overview', 'features']
 
@@ -93,4 +93,9 @@ test('a new record goes to the end of its place', () => {
   assert.equal(endOrder([one(1), one(2), one(7, { section: 'overview' })], 'features', null), 3)
   assert.equal(endOrder([one(1), one(2, { order: undefined })], 'features', null), undefined)
   assert.equal(endOrder([one(1)], 'features', 'r1'), 1)
+})
+
+test('the documents above one are named from the top, and a circle ends', () => {
+  const records = [one(1), one(2, { parent: 'r1' }), one(3, { parent: 'r2' }), one(4, { parent: 'r4' })]
+  assert.deepEqual([holdersOf(records, 'r3').map(r => r.id), holdersOf(records, 'r1'), holdersOf(records, 'r4')], [['r1', 'r2'], [], []])
 })

@@ -189,13 +189,13 @@ export function CommentLayer({ on, project, content, column, comments, active, o
 
   return (
     <div ref={layer} className="cmt-layer">
-      {marks.flatMap(({ id }) => spots[id]?.boxes.map((box, i) => <div key={id + i} aria-hidden="true" className="cmt-box" data-active={id === chosen || undefined} style={box} />) ?? [])}
+      {marks.flatMap(({ id }) => spots[id]?.boxes.map(({ whole, ...box }, i) => <div key={id + i} aria-hidden="true" className="cmt-box" data-whole={whole || undefined} data-active={id === chosen || undefined} style={box} />) ?? [])}
       {geometry && !margin && lines.map(({ middle, group }) => {
         const count = group.reduce((sum, one) => sum + one.comment.messages.length, 0)
         const on = group.some(one => one.comment.id === active)
         return (
-          <Button key={group[0]!.comment.id} size="sm" kind="ghost" className="cmt-tile" data-tile={group.map(one => one.comment.id).join(' ')} data-active={on || undefined}
-            style={{ top: middle - 12, left: geometry.edge + (geometry.roomy ? 8 : 4) }} aria-expanded={paneOpen ? undefined : on}
+          <Button key={group[0]!.comment.id} size="sm" kind="ghost" className="cmt-tile" data-tight={!geometry.roomy || undefined} data-tile={group.map(one => one.comment.id).join(' ')} data-active={on || undefined}
+            style={{ top: middle - 12, left: geometry.edge + (geometry.roomy ? 8 : 2) }} aria-expanded={paneOpen ? undefined : on}
             aria-label={`${count} ${count === 1 ? 'comment' : 'comments'} on “${short(group[0]!.comment.quote!.text)}”`} onClick={event => openTile(group, event.currentTarget)}>{count > 99 ? '99+' : count}</Button>
         )
       })}

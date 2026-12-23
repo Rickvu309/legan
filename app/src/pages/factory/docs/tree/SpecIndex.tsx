@@ -1,4 +1,4 @@
-import { useLayoutEffect, useSyncExternalStore } from 'react'
+import { useLayoutEffect } from 'react'
 import type { Project } from '../../../../../../shared/index.ts'
 import { navigate } from '../../../../lib/router.ts'
 import { useStore } from '../../../../lib/store.ts'
@@ -9,22 +9,15 @@ import { lastOpen } from './lastOpen.ts'
 import { treeOrder } from './place.ts'
 import { SpecTree } from './SpecTree.tsx'
 import { Start } from './Start.tsx'
+import { useDrawer } from './useDrawer.ts'
 import { useSpecs } from './useSpecs.ts'
 import './tree.css'
-
-const DRAWER = '(width < 900px)'
-
-const onResize = (changed: () => void) => {
-  const list = matchMedia(DRAWER)
-  list.addEventListener('change', changed)
-  return () => list.removeEventListener('change', changed)
-}
 
 const ARRIVING = new Set(['starting', 'connecting'])
 
 export function SpecIndex({ kind, project }: { kind: DocKind; project: Project }) {
   const { records, sections } = useSpecs(kind, project.id)
-  const narrow = useSyncExternalStore(onResize, () => matchMedia(DRAWER).matches)
+  const narrow = useDrawer()
   const arriving = useStore(s => ARRIVING.has(s.remote?.status ?? 'live'))
   const last = lastOpen(kind, project.id)
   const [first] = treeOrder(sections)
