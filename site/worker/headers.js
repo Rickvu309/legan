@@ -21,6 +21,16 @@ export const APP_HEADERS = {
   'permissions-policy': 'camera=(), microphone=(), geolocation=()',
 }
 
+export const appHeadersFraming = other => ({ ...APP_HEADERS, 'content-security-policy': `${APP_CSP}; frame-src 'self' ${other}` })
+
+export const keptHeaders = other => ({
+  'content-security-policy': `default-src 'none'; script-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors ${other}`,
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+  'x-robots-tag': 'noindex',
+  'cache-control': 'no-store',
+})
+
 export const LOGIN_HEADERS = {
   ...APP_HEADERS,
   'referrer-policy': 'no-referrer',
