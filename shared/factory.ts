@@ -150,6 +150,8 @@ export type WorkEvidence = {
 
 export type PullRequest = { url: string; number: number; title: string; branch: string; head: string; state: 'open' | 'merged' | 'closed'; seenAt: string }
 
+export type WorkAnswer = { attempt: number; question: string; answer: string }
+
 export type WorkFeedback = { attempt: number; note: string; unmet: string[] }
 
 export type WorkSpec =
@@ -238,6 +240,7 @@ export type WorkAttempt = {
   repository: string
   checks: { name: string; command: string }[]
   feedback: WorkFeedback[]
+  answers?: WorkAnswer[]
   builtOn: WorkBuiltOn | null
   evidence: WorkEvidence | null
   summary: string | null

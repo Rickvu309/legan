@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { AgentRun, AgentSession, WorkAttempt, WorkFeedback, WorkOrder } from '../../../../../shared/index.ts'
+import type { AgentRun, AgentSession, WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
 import { ActivityItem, Button, Callout, Icon, copyWithToast } from '../../../design-system/index.ts'
 import { useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
@@ -12,6 +12,7 @@ import { Evidence } from './Evidence.tsx'
 import { failureOf, reasonOf, stoppedLine, type Failure } from './failures.ts'
 import { changedSince } from './changed.ts'
 import { openGiven } from './Given.tsx'
+import { Asked } from './Said.tsx'
 import { hasSteps, questionOf, sessionOf } from './runs.ts'
 import { clock, isLive, isTicking, timeLine, workedMs } from './times.ts'
 import { focusAnswer, useContent, useReviewOf, useRuns, useStop } from './useAttempt.ts'
@@ -80,16 +81,6 @@ function Elapsed({ runs, ticking }: { runs: readonly AgentRun[]; ticking: boolea
 function Outdated({ order, attempt }: { order: WorkOrder; attempt: WorkAttempt }) {
   const found = useContent(attempt.id)
   return changedSince(order, attempt, found.state === 'ready' ? found.content : null) && <p className="fac-at-caption">Built from an earlier text.</p>
-}
-
-function Asked({ feedback: { attempt, note, unmet } }: { feedback: WorkFeedback }) {
-  return (
-    <div className="fac-at-asked">
-      <p className="fac-at-caption">You asked after attempt {attempt}</p>
-      {note.trim() && <p className="fac-at-typed">{note}</p>}
-      {unmet.length > 0 && <ul aria-label="Criteria that weren’t met">{unmet.map((text, i) => <li key={i} className="fac-at-typed">{text}</li>)}</ul>}
-    </div>
-  )
 }
 
 function LatestFailed({ order, failure }: { order: WorkOrder; failure: Failure }) {
