@@ -57,7 +57,7 @@ const meta = {
     label: { description: 'Accessible name and tooltip text. Always set it.' },
     keys: { description: 'Shortcut shown in the tooltip, space separated (for example "G I").' },
     kind: { control: 'inline-radio', options: ['ghost', 'secondary', 'tinted'], description: 'Ghost for an unfilled control, secondary on a toolbar, tinted for navigation.' },
-    size: { control: 'inline-radio', options: ['sm', 'md', 'lg'], description: '24, 28 (default) or 32px.' },
+    size: { control: 'inline-radio', options: ['xs', 'sm', 'md', 'lg'], description: '20, 24, 28 (default) or 32px.' },
     tone: { control: false, table: { type: { summary: "'inherit'" } }, description: 'inherit rests in the color of the part that holds it, such as a tinted group head; hover and open still read as heading.' },
     pressed: { control: 'boolean', description: 'Toggle state (aria-pressed).' },
     count: { control: 'number', description: 'A small count on the corner, such as active filters. Shows 99+ above 99, never moves the layout, and is spoken in the name: "Filter, 3 active".' },

@@ -143,7 +143,7 @@ function NewProject({ close, teamId, initiative }: NewProjectProps) {
           {f.milestones.map(m => (
             <div className="ws-pm" key={m.id}>
               <Icon name="milestone" /><span>{m.name}</span><em>{m.date}</em>
-              <button type="button" aria-label={'Remove ' + m.name} onClick={() => set({ milestones: f.milestones.filter(x => x.id !== m.id) })}><Icon name="close" /></button>
+              <IconButton size="xs" icon="close" aria-label={'Remove ' + m.name} onClick={() => set({ milestones: f.milestones.filter(x => x.id !== m.id) })} />
             </div>
           ))}
           {ms && (
