@@ -55,7 +55,7 @@ export const AnotherProject: Story = {
   play: async ({ canvasElement }) => {
     const side = await sidebar(canvasElement)
     await userEvent.click(side.getByRole('button', { name: /^Project: / }))
-    const others = (await screen.findAllByRole('menuitemcheckbox')).filter(one => one.getAttribute('aria-checked') !== 'true')
+    const others = (await screen.findAllByRole('menuitemradio')).filter(one => one.getAttribute('aria-checked') !== 'true')
     await userEvent.click(others[0]!)
     await waitFor(() => expect(getRoute().path).toMatch(/^\/factory\/(?!invoices).+\/requirements$/))
   },
@@ -75,11 +75,13 @@ export const OnAPhone: Story = {
     await expect(doc.querySelector('main.panel')!.getBoundingClientRect().right, 'the page reaches the edge of the phone').toBe(390)
     await userEvent.click(doc.querySelector<HTMLElement>('.side-toggle')!)
     await waitFor(() => expect(doc.querySelector('.side-peek .fac-switch')).not.toBeNull())
-    await userEvent.click(within(doc.body).getByRole('link', { name: 'Requirements' }))
+    const drawer = () => within(doc.querySelector<HTMLElement>('.side-peek')!)
+    await userEvent.click(drawer().getByRole('link', { name: 'Requirements' }))
     await waitFor(() => expect(doc.querySelector('.side-peek')).toBeNull())
     await userEvent.click(doc.querySelector<HTMLElement>('.side-toggle')!)
-    await userEvent.click(await within(doc.body).findByRole('button', { name: 'Requirements, back to the main menu' }))
-    await expect(await within(doc.body).findByRole('link', { name: 'Home' }), 'the drawer stays open on the main menu').toBeVisible()
+    await waitFor(() => expect(doc.querySelector('.side-peek')).not.toBeNull())
+    await userEvent.click(drawer().getByRole('button', { name: 'Requirements, back to the main menu' }))
+    await expect(await drawer().findByRole('link', { name: 'Home' }), 'the drawer stays open on the main menu').toBeVisible()
   },
 }
 

@@ -64,11 +64,13 @@ export const SearchPage: Story = {
   },
 }
 
+export const SearchResults: Story = { ...page('/search?q=reminder&type=factory'), name: 'Search results' }
+
 export const SearchOnAPhone: Story = {
-  ...inFrame('pages-factory-finding--search-page', 390, 'Search at 390 px'),
+  ...inFrame('pages-factory-finding--search-results', 390, 'Search at 390 px'),
   name: 'On a phone the results show',
   play: async ({ canvasElement }) => {
-    const { doc } = await frameReady(canvasElement, 'pages-factory-finding--search-page', (found: Document) => found.querySelector('.as-s-row'))
+    const { doc } = await frameReady(canvasElement, 'pages-factory-finding--search-results', (found: Document) => found.querySelector('.as-s-row'))
     await expect(doc.querySelector('.as-s-row')).toBeVisible()
   },
 }

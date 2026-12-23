@@ -48,7 +48,7 @@ export const NewDocument: Story = {
     const c = await main(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'New document' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: /^New document/ }))
-    await userEvent.type(await c.findByRole('textbox', { name: 'Title' }), 'Phỏng vấn')
+    await userEvent.type(await within(canvasElement).findByRole('textbox', { name: 'Title' }), 'Phỏng vấn')
     await waitFor(() => expect(getRoute().path).toMatch(/\/documents\/doc-/))
     await waitFor(() => expect(getState().documents.find(one => one.title === 'Phỏng vấn')?.project).toBe('q1-launch'))
   },
