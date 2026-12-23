@@ -8,7 +8,7 @@
 .as-sess-title { display: flex; align-items: center; gap: var(--space-1-5); min-width: 0; }
 .as-sess-mark { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; color: var(--muted); }
 .panel.as-sess > .panel-head { border-bottom: 0; }
-.as-sess-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; font-weight: 500; color: var(--body); }
+.as-sess-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--body); }
 .as-sess-body { display: flex; flex-direction: column; overflow: hidden; }
 .as-sess-scroll { flex: 1; min-height: 0; overflow: auto; padding: 12px 20px 0; overflow-anchor: none; }
 .as-sess-scroll[data-away] { overflow-anchor: auto; }

@@ -9,5 +9,5 @@
 .mem-role:disabled { cursor: default; }
 .mem-seen { display: flex; align-items: center; gap: var(--space-2); color: var(--heading); }
 .mem-search { flex: 0 1 300px; min-width: 0; }
-.mem-search .pinput { border-radius: 9999px; box-shadow: inset 0 0 0 1px var(--field); }
+.mem-search .pinput { border-radius: var(--r-pill); box-shadow: inset 0 0 0 1px var(--field); }
 .mem-search .pinput:focus-within { box-shadow: inset 0 0 0 1px var(--accent); }

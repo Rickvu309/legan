@@ -76,7 +76,7 @@ export const Pills: Story = {
 
 const SYSTEMS = [{ id: 'unix', label: 'macOS / Linux' }, { id: 'windows', label: 'Windows' }] as const satisfies readonly SegmentOption[]
 const onDialog = (width: number): Decorator => function OnDialog(Story) {
-  return <div style={{ width, boxSizing: 'border-box', padding: 'var(--space-6)', background: 'var(--raised)', borderRadius: 'var(--r-dialog)', boxShadow: 'var(--shadow-dialog)' }}><Story /></div>
+  return <div style={{ width, boxSizing: 'border-box', padding: 'var(--space-6)', background: 'var(--raised)', borderRadius: 'var(--r-panel)', boxShadow: 'var(--shadow-dialog)' }}><Story /></div>
 }
 
 export const FullWidthInset: Story = {

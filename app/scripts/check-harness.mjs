@@ -257,6 +257,16 @@ rule('ds/glossary-names', 'error', 'GLOSSARY.md fixes the names: Tooltip not Tip
 
 const RAW_COLOR = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(/i
 const COLOR_PROPS = /^(?:background(?:-color)?|color|border(?:-[a-z]+)?-color|border(?:-(?:top|right|bottom|left))?|outline(?:-color)?|box-shadow|fill|stroke)$/
+const scaleOf = (prefix, tokens) => new Map([...tokens.matchAll(new RegExp(`(--${prefix}-[\\w-]+):\\s*([\\d.]+(?:px)?);`, 'g'))].map(m => [m[2], m[1]]))
+rule('css/scale-token', 'error', 'A corner, font size or font weight that has a token uses the token, so the scale has one source.', report => {
+  const tokens = read(join(DS, 'tokens', 'tokens.css'))
+  const scales = [[/^border(?:-[a-z]+)*-radius$/, scaleOf('r', tokens)], [/^font-size$/, scaleOf('text', tokens)], [/^font-weight$/, scaleOf('weight', tokens)]]
+  for (const f of all.filter(f => f.endsWith('.css') && !under(f, join(DS, 'tokens')))) for (const r of cssRules(read(f))) for (const d of declarations(r.body)) {
+    const scale = scales.find(([prop]) => prop.test(d.prop))?.[1]
+    for (const value of scale ? d.value.split(/\s+/) : []) if (scale.has(value)) report(f, r.line, `${r.selector.replace(/\s+/g, ' ')} { ${d.prop}: ${d.value} } writes ${value} by hand; use var(${scale.get(value)})`)
+  }
+})
+
 rule('css/no-raw-hover-color', 'error', 'Hover and press colors come from tokens (--hover-row, --hover-control, --hover-raised, --press) so they read darker than any surface; an opaque control on a tinted row uses color-mix with a surface token.', report => {
   for (const f of [...dsCss, ...productCss]) for (const r of cssRules(read(f))) {
     if (!/:hover|:active/.test(r.selector) || r.at.some(a => a.startsWith('@keyframes'))) continue

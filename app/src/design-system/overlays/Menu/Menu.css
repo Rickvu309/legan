@@ -1,7 +1,7 @@
 .menu-inline, .popover.menu-popup { padding: var(--space-1-5) 0; }
 .popover.menu-flyout { box-shadow: var(--shadow-command); }
 .menu-inline {
-  max-width: 100%; background: var(--raised); border-radius: var(--r-menu);
+  max-width: 100%; background: var(--raised); border-radius: var(--r-panel);
   box-shadow: var(--shadow-menu);
 }
 .menu-search { display: flex; align-items: center; gap: var(--space-2); height: 36px; padding: 0 14px; margin: calc(-1 * var(--space-1-5)) 0 var(--space-1-5); border-bottom: .5px solid var(--separator); }

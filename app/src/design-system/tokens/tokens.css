@@ -55,8 +55,8 @@
   --r-item: 8px;
   --r-card: 10px;
   --r-panel: 12px;
-  --r-menu: 12px;
-  --r-dialog: 12px;
+  --r-composer: 15px;
+  --r-composer-dialog: 21px;
   --r-pill: 9999px;
 
   --z-base: 1;
