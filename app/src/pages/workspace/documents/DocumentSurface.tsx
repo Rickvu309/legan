@@ -920,7 +920,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
             )}
             {template && <div className="ws-doc-chips"><CutTip name={template.standard ? <span>{template.name}<br /><span className="ws-tip-standard">{template.standard}</span></span> : template.name} whole={template.standard}>{ref => <span className="ws-chip ws-tchip"><Icon name="template" /><span ref={ref} className="ws-chip-cut">{template.name}</span></span>}</CutTip></div>}
             {template && <TemplateFields doc={doc!} template={template} readOnly={readOnly} flagged={flagged} />}
-            <div className="ws-doc-body" ref={first} onPointerDownCapture={() => restoreAfter('press', id, pressed)} onFocusCapture={() => restoreAfter('focus', id, pressed)}>
+            <div className="ws-doc-body" ref={first} onPointerDownCapture={() => restoreAfter('press', id, pressed)} onFocusCapture={() => restoreAfter('focus', id, pressed)} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) flush() }}>
               <Editor key={(doc?.restoredAt || 0) + (review.shows ? ':kept' : '')} initial={(review.shows as Block[] | null) ?? doc?.body ?? []} incoming={(review.shows ? undefined : editing.incoming) as Block[] | undefined} pressed={pressed} onChange={onBody} onAskLegan={askLegan} onAskAbout={askText} onOpenPage={onOpenPage} readOnly={readOnly || !!review.shows}
                 changed={view === 'reading' ? review.marked ?? marks.marked : undefined} marksArrived={marks.arrived} controls={formatControls} />
             </div>

@@ -9,12 +9,14 @@ import type { Client, PrefetchedSnapshot, StreamSourceClass, SyncResponse } from
 import { createApi, refusedForNow } from './api.ts'
 import { createSaver, stillChecking } from './documents.ts'
 import type { SaveEvent, Saver } from './documents.ts'
-import type { Keeper } from './kept.ts'
+import type { Keeper, KeptLocks } from './kept.ts'
 import type { Unsaved, createLeave } from './leave.ts'
+import type { TabChannel, TabLocks, Tabs } from './tabs.ts'
 import type { Handover } from './takeover.ts'
 import type { DraftStore } from './drafts.ts'
-import { clearSnapshots, lastSeq, snapshotCache } from './cache.ts'
-import { browserStorage, flushDrafts, keepDrafts, LEFT_MARK, storedDrafts } from './drafts.ts'
+import { lastSeq, snapshotCache } from './cache.ts'
+import { LEADS_FOR_MS, LEFT_MARK, clearSnapshots, isLeft, leadOf, markLeft, startUnmarked, unlessLeft } from './device.ts'
+import { browserStorage, flushDrafts, keepDrafts, storedDrafts } from './drafts.ts'
 import { createLive, liveSource, useLive } from './live.ts'
 import type { LiveSession } from './liveView.ts'
 import { createSaveState, currentSaveState, showSaveState } from './saveState.ts'
@@ -70,6 +72,8 @@ interface StartOptions {
   storage?: PageStorage | null
   handover?: Promise<Handover> | null
   pause?: (ms: number) => Promise<unknown>
+  locks?: TabLocks | null
+  channel?: (name: string) => TabChannel | null
 }
 
 let client: Client | null = null
@@ -78,6 +82,10 @@ const KEPT_PREFIX = 'legan.drafts.changes.'
 const KEPT_WITHIN_MS = 2000
 const TAKE_OVER_WITHIN_MS = 1500
 const LOGOUT = '/logout'
+const CLEAR_WITHIN_MS = 500
+const SESSION_WITHIN_MS = 5000
+const COVERED_WITHIN_MS = 13_000
+const FREE_WITHIN_MS = 2000
 const leavePart = () => import('./leave.ts')
 
 function openHandover(): Promise<Handover> | null {
@@ -113,6 +121,18 @@ function counted<T>(item: Pick<Unsaved, 'collection' | 'id'>, answer: Promise<T>
 
 let signingOut: Promise<void> | null = null
 let heardSignedOut: (() => void) | null = null
+let sessionOver: ((path: string) => void) | null = null
+
+const COVER = { state: 'saving' as const, reachable: true, left: [] }
+
+const openChannel = (name: string): TabChannel | null => (typeof BroadcastChannel === 'function' ? new BroadcastChannel(name) : null)
+
+function leaveField() {
+  const field = globalThis.document?.activeElement
+  if (!field || field === document.body || !(field instanceof HTMLElement)) return
+  field.blur()
+  field.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+}
 const held = <R>(send: (url: string, init: RequestInit) => Promise<R>) => (url: string, init: RequestInit): Promise<R> => (signingOut ? signingOut.then(() => send(url, init)) : send(url, init))
 
 let signOutNow = async (_step: 'press' | 'stay' | 'lose'): Promise<boolean> => false
@@ -166,10 +186,13 @@ export async function startRemote({
   storage = browserStorage(),
   handover = openHandover(),
   pause = ms => new Promise(resolve => setTimeout(resolve, ms)),
+  locks = (globalThis.navigator?.locks as unknown as TabLocks | undefined) ?? null,
+  channel = openChannel,
 }: StartOptions = {}): Promise<StartAnswer> {
   pageAccount = null
   signingOut = null
   heardSignedOut = null
+  sessionOver = null
   fetch = naming(fetch)
   EventSource = namingStream(EventSource)
   let opened: Handover | null = null
@@ -193,7 +216,7 @@ export async function startRemote({
   }
   if (!res) return { state: 'unavailable', status: 0 }
   if (res.status === 401) {
-    await clear(m => m.sweepDrafts(storage))
+    await clear(m => m.sweepDrafts(storage, null, locks as LockManager | null, null))
     leave(loginAddress(here()))
     return { state: 'signed-out' }
   }
@@ -201,7 +224,9 @@ export async function startRemote({
   const answer = (await res.json()) as SessionAnswer
   const { account } = answer
   pageAccount = account.id
-  storage?.removeItem(LEFT_MARK + account.id)
+  const goingOn = !(await startUnmarked(storage, account.id, locks))
+  const left = () => isLeft(storage, account.id)
+  const kept = storage && unlessLeft(storage, account.id)
   if (!answer.workspace) {
     leave(loginAddress(here()))
     return { state: 'signed-out' }
@@ -216,14 +241,14 @@ export async function startRemote({
   const session = getState().session
   const start = freshState(info)
   workspace = { ...start.workspace, name: answer.workspace.name, slug: answer.workspace.slug }
-  update({ ...start, workspace, session: { ...session, signedIn: true, newAccount: false } })
+  update({ ...start, workspace, session: { ...session, signedIn: true, newAccount: false }, ...(goingOn && { leaving: COVER }) })
   const drafts: DraftStore = { getState, update: next => update(next as Patch), subscribe }
   let running = false
   const askThere = (ask: (there: Handover) => Promise<unknown>) => handover && Promise.race([handover.then(ask).catch(() => {}), pause(TAKE_OVER_WITHIN_MS)])
   const bring = () => askThere(there => there.bring({ account: account.id, storage: storage!, running: () => (running ? drafts : null) }))
   if (handover && storage) await bring()
   running = true
-  keepDrafts({ store: drafts, storage, account: account.id })
+  keepDrafts({ store: drafts, storage: kept, account: account.id })
   subscribe(() => {
     const shown = getState().workspace
     if (!shown || (shown.name === workspace!.name && shown.slug === workspace!.slug && shown.color !== OLD_DEFAULT_COLOR)) return
@@ -246,7 +271,7 @@ export async function startRemote({
     }
     const body = await out.json().catch(() => null)
     if (!out.ok) {
-      if (out.status === 401) leave(loginAddress(here()))
+      if (out.status === 401) sessionOver?.(loginAddress(here()))
       const error = (body as RefusalBody | null)?.error ?? {}
       return { ok: false, code: error.code ?? `http_${out.status}`, message: error.message ?? '', suggestion: error.suggestion ?? null }
     }
@@ -258,10 +283,12 @@ export async function startRemote({
     return { ok: true, workspace: { slug: next.slug, name: next.name } }
   }
 
+  const tab = crypto.getRandomValues(new Uint32Array(3)).join('-')
+  const copy = snapshotCache(account.id, indexedDB, left)
   let keeper: Keeper | null = null
   let keeping: Promise<unknown> | null = null
   const keep = () => (keeping ??= !storage ? Promise.resolve() : import('./kept.ts').then(m => {
-    keeper = started.keep(queue => m.keepChanges(queue, { storage, account: account.id, locks: globalThis.navigator?.locks, tell: askedChanges => update({ askedChanges }) }))
+    keeper = started.keep(queue => m.keepChanges(queue, { storage: kept!, account: account.id, tab, locks: locks as KeptLocks | null, tell: askedChanges => update({ askedChanges }) }))
     return keeper.taken
   }).catch(() => {}))
   const started = createClient({
@@ -271,69 +298,193 @@ export async function startRemote({
     base,
     defaults: () => freshState(info),
     snapshot,
-    cache: snapshotCache(account.id, indexedDB),
+    cache: copy,
     before: hasKept(storage, account.id) ? () => Promise.race([keep(), pause(KEPT_WITHIN_MS).then(() => { throw stillChecking() })]) : null,
     log: (event, fields) => console.warn(event, fields),
   })
   let leaving = false
+  let tabs: Tabs | null = null
+  let wiped = false
+  const cleared = () => (copy ? Promise.race([copy.clear().catch(() => {}), pause(CLEAR_WITHIN_MS)]) : null)
   const goTo = (path: string) => {
     if (heardSignedOut) return heardSignedOut()
     if (leaving) return
     leaving = true
+    const go = () => leave(path)
+    if (path === LOGOUT) {
+      started.stop()
+      return go()
+    }
+    leaveField()
+    cover(true)
+    if (left()) return void forgetOrKeep().then(cleared).then(go)
+    void saver?.hide()
     started.stop()
-    leave(path)
+    const done = cleared()
+    if (done) void done.then(go)
+    else go()
   }
+  let coveredFromStart = goingOn
+  const unasked = (m: typeof import('./leave.ts')) => !coveredFromStart && !tabs?.agreed() && !agreed && mine(m, !flushDrafts()).length > 0
+  const forgetOrKeep = () => leavePart().then(async m => {
+    if (unasked(m)) await locks?.request(leadOf(account.id), { mode: 'shared', signal: AbortSignal.timeout(FREE_WITHIN_MS) }, () => {}).catch(() => {})
+    if (unasked(m)) {
+      markLeft(storage, account.id, false)
+      void saver?.hide()
+      return started.stop()
+    }
+    if (await askServer() !== 'over' || !left()) return started.stop()
+    started.stop()
+    wiped = true
+    saver?.stop()
+    m.forgetHere(storage, account.id)
+  }).catch(() => started.stop())
+  sessionOver = goTo
   const goToLogin = () => goTo(LOGIN)
-  started.onStatus(status => status === 'signed-out' && goToLogin())
+  started.onStatus(status => {
+    if (status === 'signed-out') goToLogin()
+    if (status === 'stopped') tabs?.stop()
+  })
 
-  let wiped = false
-  const out = async () => {
+  const out = async (late = false) => {
     if (wiped) return
     wiped = true
+    tabs?.over()
     started.stop()
     saver?.stop()
-    await Promise.all([clear(m => m.forgetDrafts(storage, account.id)), askThere(there => there.forget(account.id, storage))])
+    await Promise.all([late ? Promise.all([leavePart().then(m => m.forgetDrafts(storage, account.id)), cleared()]).catch(() => {}) : clear(m => m.forgetDrafts(storage, account.id)), askThere(there => there.forget(account.id, storage))])
     heardSignedOut = null
-    goTo(LOGOUT)
+    goTo(late ? LOGIN : LOGOUT)
   }
+  const resume = (unmark: boolean) => {
+    if (unmark) markLeft(storage, account.id, false)
+    if (left()) return
+    flushDrafts()
+    keeper?.save()
+  }
+  globalThis.addEventListener?.('storage', event => {
+    if (event.key !== LEFT_MARK + account.id || wiped || leaving) return
+    if (event.newValue === null) resume(false)
+    else if (left()) tabs?.coverSelf()
+  })
+  const saveAll = () => {
+    keeper?.save()
+    void saver?.flushAll()
+  }
+  const mine = (m: typeof import('./leave.ts'), all: boolean) => {
+    const stored = storedDrafts(storage, account.id)
+    const state = getState()
+    const drafts = all ? { ...stored, ...state.composerDrafts } : Object.fromEntries(Object.entries(state.composerDrafts ?? {}).filter(([key]) => key in stored))
+    return m.unsavedIn({ ...state, composerDrafts: drafts }, started, saver, false, sent)
+  }
+  const heardFrom = (fn: () => void) => {
+    sentWatchers.add(fn)
+    globalThis.addEventListener?.('storage', fn)
+    const offs = [() => sentWatchers.delete(fn), () => globalThis.removeEventListener?.('storage', fn), subscribe(fn), started.onQueue(fn), saver?.onChange(fn)]
+    return () => offs.forEach(off => off?.())
+  }
+  const commit = () => { leaveField(); void saver?.flushAll() }
+  const cover = (on: boolean) => {
+    if (!on && leaving) return
+    if (!on) coveredFromStart = false
+    if (on ? !getState().leaving : !pressed) update({ leaving: on ? COVER : null })
+  }
+  let part: typeof import('./leave.ts') | null = null
+  const opensTabs = (m: typeof import('./leave.ts')) => {
+    if (tabs) return tabs
+    part = m
+    tabs = m.createTabs({
+      account: account.id,
+      tab,
+      channel: channel(`legan.tabs.${account.id}`),
+      locks,
+      commit,
+      ready: () => { restoreEdits(); return Promise.all([keep(), started.whenChecked()]).then(saveAll) },
+      left: () => mine(m, !flushDrafts()),
+      watch: heardFrom,
+      cover,
+      session: askServer,
+      ended: goToLogin,
+      resume,
+    })
+    if (goingOn || left()) tabs.coverSelf()
+    return tabs
+  }
+  const askServer = (): Promise<'over' | 'alive' | 'unknown'> => fetch(`${base}/auth/session`, { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(SESSION_WITHIN_MS) }).then(res => (res.status === 401 ? 'over' : res.status === 200 ? 'alive' : 'unknown'), () => 'unknown')
+  const outUnlessLate = async (gone: boolean): Promise<boolean> => {
+    if (halted !== null || (tabs!.leads() && (!marked || left()))) {
+      await out(gone || (halted !== null && Date.now() - halted > LEADS_FOR_MS))
+      return true
+    }
+    heardSignedOut = null
+    if (await askServer() !== 'over') return false
+    goTo(LOGIN)
+    return true
+  }
+  let agreed = false
+  let marked = false
+  let halted: number | null = null
+  let pressed = false
   let leaver: Promise<Leaver> | null = null
-  const toLeave = () => (leaver ??= leavePart().then(m => m.createLeave({
+  const toLeave = () => (leaver ??= leavePart().then(m => ({ m, tabs: opensTabs(m) })).then(({ m, tabs }) => m.createLeave({
     flush: () => {
       for (const item of sent) if (item.stuck) sent.delete(item)
       restoreEdits()
-      return Promise.all([keep(), started.whenChecked(), bring()]).then(() => pause(0)).then(() => {
-        keeper?.save()
-        void saver?.flushAll()
-      })
+      return Promise.all([tabs.begin(), keep(), started.whenChecked(), bring()]).then(() => pause(0)).then(saveAll)
     },
     unsaved: () => {
       flushDrafts()
-      const state = getState()
-      const typed = { ...storedDrafts(storage, account.id), ...state.composerDrafts }
-      return m.unsavedIn({ ...state, composerDrafts: typed }, started, saver, !!keeper?.elsewhere(), [...sent, ...(opened?.left() ?? []), ...(saver?.leftIds() ?? []).map(id => ({ collection: 'documents', id, stuck: true }))])
+      const onDevice = [...(opened?.left() ?? []), ...(saver?.leftIds() ?? []).map(id => ({ collection: 'documents', id, stuck: true })), ...(keeper?.elsewhere(tabs.answered()) ? [{ collection: 'tabs', id: 'other', stuck: true }] : [])]
+      return m.together(mine(m, true), onDevice, tabs.left())
     },
     online: () => currentSaveState().online,
     watch: fn => {
-      sentWatchers.add(fn)
-      globalThis.addEventListener?.('storage', fn)
-      const offs = [() => sentWatchers.delete(fn), () => globalThis.removeEventListener?.('storage', fn), subscribe(fn), started.onQueue(fn), saver?.onChange(fn)]
-      return () => offs.forEach(off => off?.())
+      const offs = [heardFrom(fn), tabs.onChange(fn)]
+      return () => offs.forEach(off => off())
     },
+    close: () => tabs.close().then(commit),
+    open: tabs.open,
+    stayed: tabs.stay,
     show: leaving => update({ leaving }),
-    end: () => m.endSession({
-      ask: signal => fetch(`${base}/auth/sign-out`, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: '{}', signal }),
-      hold: until => { signingOut = until },
-      onSignedOut: fn => { heardSignedOut = fn },
-      out,
-      failed: onSignOutFailed,
-    }),
+    end: async () => {
+      if (!tabs.leads()) return outUnlessLate(true)
+      agreed = true
+      halted = null
+      markLeft(storage, account.id, true)
+      marked = left()
+      void copy?.clear().catch(() => {})
+      const ended = await m.endSession({
+        ask: signal => fetch(`${base}/auth/sign-out`, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: '{}', signal }),
+        hold: until => { signingOut = until },
+        onSignedOut: fn => { heardSignedOut = fn },
+        out: outUnlessLate,
+        failed: onSignOutFailed,
+        alone: tabs.alone,
+      })
+      if (ended === true) return true
+      agreed = false
+      const led = tabs.leads()
+      halted = ended === 'unreachable' && led ? Date.now() : null
+      resume(led)
+      if (!led) void pause(0).then(() => { if (left()) tabs.coverSelf() })
+      return ended
+    },
   })))
   signOutNow = async step => {
     if (leaving) return false
-    if (step === 'press') void saver?.flushAll()
+    if (step === 'press') {
+      pressed = true
+      void saver?.flushAll()
+    }
     if (step === 'stay' && !signingOut) heardSignedOut = null
-    return toLeave().then(leaver => leaver[step](), () => {
+    return toLeave().then(leaver => leaver[step]()).then(gone => {
+      if (gone) return gone
+      pressed = false
+      if (tabs?.covered()) cover(true)
+      return gone
+    }, () => {
       leaver = null
+      pressed = false
       onSignOutFailed()
       return false
     })
@@ -364,7 +515,7 @@ export async function startRemote({
     }
   }
   client = started
-  saver = createSaver({ client: started, api: api(), emit: hear, storage, account: account.id })
+  saver = createSaver({ client: started, api: api(), emit: hear, storage: kept, account: account.id })
   showSaveState(createSaveState({ client: started, saver }))
   let restored = false
   const restoring = saver
@@ -376,19 +527,28 @@ export async function startRemote({
   const restoreLater = () => setTimeout(restoreEdits, RESTORE_AFTER_MS)
   const drawn = () => {
     void keep()
+    if (goingOn) void pause(COVERED_WITHIN_MS).then(() => {
+      if (tabs || leaving) return
+      resume(true)
+      cover(false)
+    })
     void toLeave().catch(() => { leaver = null })
-    void leavePart().then(m => m.sweepDrafts(storage, account.id)).catch(() => {})
+    void leavePart().then(m => m.sweepDrafts(storage, account.id, locks as LockManager | null, indexedDB)).catch(() => {})
     restoreLater()
   }
   if (globalThis.document?.readyState === 'complete') drawn()
   else globalThis.addEventListener?.('load', drawn, { once: true })
-  const hidden = () => {
+  const hidden = (closing = false) => {
     if (wiped || signingOut) return
+    if (closing && left() && part && unasked(part)) {
+      markLeft(storage, account.id, false)
+      flushDrafts()
+    }
     keeper?.save()
-    void saver!.hide()
+    void saver!.hide(closing && leaving)
   }
   globalThis.document?.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') hidden() })
-  globalThis.addEventListener?.('pagehide', hidden)
+  globalThis.addEventListener?.('pagehide', () => hidden(true))
   return { state: 'signed-in', client }
 }
 
@@ -405,7 +565,7 @@ function createSharedApi() {
   const made = createApi({
     fetch: held(naming((url, init) => globalThis.fetch(url, init))),
     XMLHttpRequest: namingUpload(globalThis.XMLHttpRequest),
-    onSignedOut: () => (heardSignedOut ? heardSignedOut() : location.replace(loginAddress(location))),
+    onSignedOut: () => (heardSignedOut ? heardSignedOut() : sessionOver ? sessionOver(loginAddress(location)) : location.replace(loginAddress(location))),
   })
   const { stop } = made.runs
   const { editSlide } = made.documents

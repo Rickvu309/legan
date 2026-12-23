@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AppState } from '../store.ts'
-import { ASK_AFTER_MS, createLeave, unsavedIn } from './leave.ts'
+import { ASK_AFTER_MS, createLeave, together, unsavedIn } from './leave.ts'
 import type { Ended, Unsaved } from './leave.ts'
 
 const item = (id: string, stuck = false): Unsaved => ({ collection: 'documents', id, stuck })
@@ -99,6 +99,44 @@ test('staying ends nothing and forgets the press, and losing them ends once', as
   void second.leave.lose()
   assert.equal(await lost, true)
   assert.equal(second.world.ended, 1)
+})
+
+test('a yes counts for what the question named, and what turns up after it is saved or asked about first', async () => {
+  const left = { list: [item('named', true)] }
+  const shown: string[] = []
+  let ended = 0
+  let hear = () => {}
+  let late: Unsaved[] = [item('found while closing')]
+  const leave = createLeave({
+    flush: async () => {},
+    unsaved: () => left.list,
+    online: () => true,
+    watch: fn => { hear = fn; return () => {} },
+    show: next => { shown.push(next ? `${next.state} ${next.left.map(x => x.id)}` : 'none') },
+    end: async () => { ended++; return true },
+    close: async () => { left.list = [item('named', true), ...late] },
+    later: () => () => {},
+  })
+  const done = leave.press()
+  await turn()
+  assert.equal(shown.at(-1), 'asking named')
+  void leave.lose()
+  await turn()
+  assert.deepEqual([ended, shown.at(-1)], [0, 'saving found while closing'])
+  late = []
+  left.list = [item('named', true)]
+  hear()
+  assert.equal(await done, true)
+  assert.equal(ended, 1)
+})
+
+test('what another tab says about its own work goes over what this tab reads on the device', () => {
+  const going = { collection: 'messages', id: 'ses-1', stuck: false }
+  const stored = { ...going, stuck: true }
+  assert.deepEqual(together([stored], [], [going]), [going])
+  assert.deepEqual(together([], [item('d', true)], [item('d')]), [item('d')])
+  assert.deepEqual(together([], [item('d', true)], []), [item('d', true)])
+  assert.deepEqual(together([item('d', true)], [], [item('d')]), [item('d', true)])
 })
 
 test('when nothing gets through it still asks after five seconds, and goes on by itself once it is saved', async () => {

@@ -428,10 +428,10 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
     return locks.request(key, { ifAvailable: true }, lock => (lock ? claim(key) : wait(key))).catch(() => {})
   }))
 
-  function elsewhere(): boolean {
+  function elsewhere(except: readonly string[] = []): boolean {
     for (let i = 0; i < storage.length; i++) {
       const key = storage.key(i)
-      if (key?.startsWith(prefix) && key !== mine) return true
+      if (key?.startsWith(prefix) && key !== mine && !except.includes(key.slice(prefix.length))) return true
     }
     return false
   }

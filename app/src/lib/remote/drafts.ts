@@ -1,5 +1,8 @@
+import { PREFIX } from './device.ts'
 import type { Data } from './records.ts'
 import { isData } from './records.ts'
+
+export { LEFT_MARK, PREFIX } from './device.ts'
 
 export type Slice = 'issueDrafts' | 'composerDrafts'
 
@@ -21,9 +24,7 @@ export type DraftPage = {
   removeEventListener?(type: string, listener: () => void): void
 }
 
-export const PREFIX = 'legan.drafts.'
 export const TAKEN_PREFIX = 'legan.taken.'
-export const LEFT_MARK = 'legan.left.'
 export const LIMIT = 50
 export const UNSENT = /^start:|:unsent$/
 
@@ -54,16 +55,19 @@ export function read(storage: DraftStorage, key: string): Stored {
   }))
 }
 
-export function write(storage: DraftStorage, key: string, stored: Stored) {
+export function write(storage: DraftStorage, key: string, stored: Stored): boolean {
   try {
     if (SLICES.some(slice => Object.keys(stored[slice] ?? {}).length)) storage.setItem(key, JSON.stringify(stored))
     else storage.removeItem(key)
-  } catch {}
+    return true
+  } catch {
+    return false
+  }
 }
 
 const keepers = new Set<() => void>()
-const flushers = new Set<() => void>()
-export const flushDrafts = () => { for (const flush of flushers) flush() }
+const flushers = new Set<() => boolean>()
+export const flushDrafts = (): boolean => [...flushers].map(flush => flush()).every(Boolean)
 export const storedDrafts = (storage: DraftStorage | null | undefined, account: string) => (storage ? read(storage, PREFIX + account).composerDrafts ?? {} : {}) as Record<string, string>
 const TIMERS: DraftTimers = { set: (fn, ms) => setTimeout(fn, ms), clear: (id: ReturnType<typeof setTimeout>) => clearTimeout(id) }
 
@@ -89,7 +93,7 @@ export function keepDrafts({ store, storage, account, delay = 300, timers = TIME
     if (timer !== null) timers.clear(timer)
     timer = null
     const changed = SLICES.filter(slice => dirty[slice].size)
-    if (!changed.length) return
+    if (!changed.length) return true
     const stored = read(storage, key)
     for (const slice of changed) {
       const next = { ...stored[slice] }
@@ -97,10 +101,11 @@ export function keepDrafts({ store, storage, account, delay = 300, timers = TIME
         delete next[id]
         if (VALID[slice](last[slice][id])) next[id] = last[slice][id]
       }
-      dirty[slice].clear()
       stored[slice] = newest(next)
     }
-    write(storage, key, stored)
+    if (!write(storage, key, stored)) return false
+    for (const slice of changed) dirty[slice].clear()
+    return true
   }
   const unsubscribe = store.subscribe(() => {
     const now = store.getState()
