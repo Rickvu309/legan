@@ -122,7 +122,7 @@ export function RecordPage({ kind, record, edits, primary, note, callout, proper
   )
 }
 
-function Title({ label, value, onChange }: { label: string; value: string; onChange: (title: string) => void }) {
+export function Title({ label, value, onChange }: { label: string; value: string; onChange: (title: string) => void }) {
   const [text, setText] = useState(value)
   const before = useRef<string | null>(null)
   const undone = useRef(false)
