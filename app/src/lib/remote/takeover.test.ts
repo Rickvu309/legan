@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { test } from 'node:test'
 import vm from 'node:vm'
-import { LEFT_MARK, TAKEN_PREFIX, keepDrafts } from './drafts.ts'
+import type { saveDraft } from '../drafts.ts'
+import { LEFT_MARK, OF_FACTORY, TAKEN_PREFIX, keepDrafts } from './drafts.ts'
 import { forgetDrafts, sweepDrafts } from './leave.ts'
 import { handover, joined, openKept, takeOver } from './takeover.ts'
 import type { Ask, TakeoverOptions } from './takeover.ts'
@@ -35,7 +36,7 @@ const json = (storage: Storage, key: string) => JSON.parse(storage.getItem(key) 
 const texts = (storage: Storage) => json(storage, KEY)?.composerDrafts ?? {}
 const drafts = (composerDrafts: Saved, issueDrafts: Saved = {}) => ({ [KEY]: { composerDrafts, issueDrafts } })
 
-function keptPage(storage: Storage, { held = [], from = NEW, at = OLD, locks = true }: { held?: string[]; from?: string; at?: string; locks?: boolean } = {}) {
+function keptPage(storage: Storage, { held = [], from = NEW, at = OLD, locks = true, tags = {} }: { held?: string[]; from?: string; at?: string; locks?: boolean; tags?: Record<string, string> } = {}) {
   let hear: (event: unknown) => Promise<void> = async () => {}
   const said: { message: Saved; to: string }[] = []
   let cleared = 0
@@ -43,7 +44,8 @@ function keptPage(storage: Storage, { held = [], from = NEW, at = OLD, locks = t
   const url = new URL(at)
   const db = { transaction: () => { const work: Saved = { objectStore: () => ({ clear: () => setTimeout(() => { cleared++; (work['oncomplete'] as () => void)() }) }) }; return work }, close() {} }
   const indexedDB = { open: () => { const asked: Saved = { result: db }; queueMicrotask(() => (asked['onsuccess'] as () => void)()); return asked } }
-  const context = { localStorage: storage, location: { host: url.host, protocol: url.protocol }, navigator: locks ? { locks: { query: async () => ({ held: held.map(name => ({ name })) }) } } : {}, indexedDB, parent, addEventListener: (_: string, fn: typeof hear) => { hear = fn } }
+  const document = { querySelector: (selector: string) => { const content = tags[/name="([^"]+)"/.exec(selector)![1]!]; return content ? { content } : null } }
+  const context = { document, localStorage: storage, location: { host: url.host, protocol: url.protocol }, navigator: locks ? { locks: { query: async () => ({ held: held.map(name => ({ name })) }) } } : {}, indexedDB, parent, addEventListener: (_: string, fn: typeof hear) => { hear = fn } }
   vm.runInNewContext(`var window = globalThis;${page}`, context)
   const send = async (data: unknown, { source = parent as unknown, origin = from } = {}) => {
     const before = said.length
@@ -267,6 +269,8 @@ test('forgetting deletes only what was listed and has not changed, and leaves a 
   assert.notEqual(old.getItem(`legan.drafts.${OTHER}`), null)
   await kept.ask({ type: 'list', account: ME })
   assert.equal(old.getItem(LEFT_MARK + ME), null)
+  await kept.ask({ type: 'forget', account: ME, places: [] })
+  assert.deepEqual([old.getItem(LEFT_MARK + ME), texts(old)], ['1', { 'comment:1': 'Hello' }])
 })
 
 test('the page answers only the app at the other address, and names it in every answer', async () => {
@@ -276,7 +280,7 @@ test('the page answers only the app at the other address, and names it in every 
   assert.deepEqual(await kept.send(ask, { source: {} }), [])
   for (const data of [null, 'list', {}, { ...ask, type: 'toString' }, { ...ask, id: 1 }, { ...ask, account: 'a.b' }, { ...ask, account: undefined }, { ...ask, type: 'confirm' }, { ...ask, type: 'confirm', places: [1] }]) assert.deepEqual((await kept.send(data)).filter(said => said.answer), [], JSON.stringify(data))
   assert.equal((await kept.send(ask)).length, 1)
-  assert.deepEqual([...new Set(kept.said.map(({ to }) => to))], [NEW])
+  assert.deepEqual([...new Set(kept.said.map(({ to, message }) => `${message['type']} ${to}`))], ['ready *', `answer ${NEW}`])
   assert.equal((await keptPage(storageOf(), { at: NEW, from: OLD }).send(ask)).length, 1)
 })
 
@@ -313,7 +317,7 @@ test('what an open old tab holds back is counted before logging out, without its
   const old = storageOf(saved)
   const here = storageOf()
   const kept = keptPage(old, { held: [own, `legan.drafts.changes.${ME}.idle`] })
-  const there = handover(kept.ask)
+  const there = handover([{ at: 'legan.app', ask: kept.ask }])
   await there.bring({ account: ME, storage: here })
   assert.equal(there.left().length, 3)
   assert.ok(there.left().every(({ stuck }) => stuck))
@@ -325,14 +329,16 @@ test('what an open old tab holds back is counted before logging out, without its
 })
 
 test('logging out deletes what was listed and the workspace copy, also under an open old tab', async () => {
-  const old = storageOf({ ...drafts({ work: 'Hi' }), [`legan.drafts.changes.${ME}.open`]: { format: 1, changes: [] } })
-  const here = storageOf()
+  const old = storageOf({ ...drafts({ 'session:s:unsent': '{"text":"old"}' }), [`legan.drafts.changes.${ME}.open`]: { format: 1, changes: [] } })
+  const here = storageOf(drafts({ 'session:s:unsent': '{"text":"new"}' }))
   const kept = keptPage(old, { held: [`legan.drafts.changes.${ME}.open`] })
-  const there = handover(kept.ask)
-  await kept.ask({ type: 'list', account: ME })
-  here.setItem(TAKEN_PREFIX + ME, JSON.stringify({ '["drafts","composerDrafts","work"]': 'x', other: 'y' }))
+  const there = handover([{ at: 'legan.app', ask: kept.ask }])
+  await there.bring({ account: ME, storage: here })
+  assert.deepEqual(there.left().map(({ id }) => id), ['["drafts","composerDrafts","session:s:unsent"]'])
+  const prints = `${TAKEN_PREFIX}${ME}@legan.app`
+  here.setItem(prints, JSON.stringify({ '["drafts","composerDrafts","session:s:unsent"]': 'x', other: 'y' }))
   await there.forget(ME, here)
-  assert.deepEqual([old.getItem(KEY), kept.cleared(), json(here, TAKEN_PREFIX + ME)], [null, 1, { other: 'y' }])
+  assert.deepEqual([old.getItem(KEY), kept.cleared(), json(here, prints)], [null, 1, { other: 'y' }])
 })
 
 test('text of an account that logged out is swept at the next sign-in of anyone else, unless its tab is open', async () => {
@@ -346,4 +352,336 @@ test('text of an account that logged out is swept at the next sign-in of anyone 
     await sweepDrafts(here, ME, { query: async () => ({ held: held.map(name => ({ name })) }) })
     for (const side of [there, here]) assert.deepEqual(Object.keys(side).filter(name => name.startsWith('legan.drafts.')).sort(), Object.keys({ ...(stays && text), ...stranger }).sort())
   }
+})
+
+const FACTORY = 'https://factory.legan.app'
+const ALL = [OLD, NEW, FACTORY]
+const PLACES = `factory=${FACTORY} task=${NEW}`
+const edit = (title: string) => JSON.stringify({ mine: { title }, base: { title: 'As saved' } })
+type Mode = 'on' | 'split' | 'back'
+const APPS: Record<Mode, Record<string, { app: string; others: string[] }>> = {
+  on: { [NEW]: { app: '', others: [OLD, FACTORY] } },
+  back: { [OLD]: { app: '', others: [NEW, FACTORY] } },
+  split: { [NEW]: { app: 'task', others: [OLD] }, [FACTORY]: { app: 'factory', others: [OLD, NEW] } },
+}
+
+function addresses() {
+  const boxes: Record<string, Storage> = Object.fromEntries(ALL.map(origin => [origin, storageOf()]))
+  const textsAt = (origin: string): Record<string, string> => json(boxes[origin]!, KEY)?.composerDrafts ?? {}
+  const type = (origin: string, key: string, text: string) => boxes[origin]!.setItem(KEY, JSON.stringify({ composerDrafts: { ...textsAt(origin), [key]: text } }))
+  const clear = (origin: string, key: string) => {
+    const { [key]: _gone, ...rest } = textsAt(origin)
+    if (Object.keys(rest).length) boxes[origin]!.setItem(KEY, JSON.stringify({ composerDrafts: rest }))
+    else boxes[origin]!.removeItem(KEY)
+  }
+  const pageAt = (at: string, from: string, mode: Mode, held: string[] = []) => keptPage(boxes[at]!, { at, from, held, tags: { 'legan-other-address': ALL.filter(origin => origin !== at).join(' '), ...(mode === 'split' && { 'legan-places': PLACES }) } })
+  function there(origin: string, mode: Mode, next: () => void = () => {}, held: string[] = []) {
+    const { app, others } = APPS[mode][origin]!
+    return handover(others.map(at => {
+      const kept = pageAt(at, origin, mode, held)
+      return { at: new URL(at).host, ask: async (question: Parameters<Ask>[0]) => { next(); const answer = await kept.ask(question); next(); return answer } }
+    }), app)
+  }
+  async function start(origin: string, mode: Mode, cut = Infinity) {
+    let step = 0
+    const next = () => { if (step++ >= cut) throw new Error('the page closed') }
+    const closing = new Proxy(boxes[origin]!, { get: (box, name) => (name === 'setItem' || name === 'removeItem' ? (...args: [string, string]) => { next(); (box[name] as (...args: string[]) => void)(...args) } : box[name as 'length']) })
+    await there(origin, mode, next).bring({ account: ME, storage: closing })
+    return step > cut
+  }
+  const everywhere = () => ALL.flatMap(origin => Object.keys(boxes[origin]!).filter(key => key.startsWith('legan.drafts.')).map(key => boxes[origin]!.getItem(key)!)).join('\n')
+  return { boxes, textsAt, type, clear, there, start, everywhere, pageAt }
+}
+
+const OF_THE_FACTORY = { 'factory:edit:requirements:REQ-1': edit('Mine'), 'factory:new:work:p': '{"title":"New"}', 'factory:comment:requirement:REQ-1': 'A comment', 'factory:reply:c-1': 'A reply', 'factory:review:a-1': '{"text":"x"}', 'factory:result:run:case': '{"note":"x"}', 'attempt:a-1:answer': 'Yes', 'factory:p': 'Ask', 'factory:p:sources': 'd-1', 'factory:p:files:unsent': '[]', 'factory:p:extras:unsent': '{"quote":null}', 'factory-chat:p': 'To the agents' }
+const OF_TASK = { work: 'A message', 'session:s-1': 'A reply', 'comment:ENG-1': 'Hello', 'reply:c-2': 'Me too', 'start:s-2': '{}', 'something:new': 'Nobody knows this key' }
+
+test('the frame and the app agree on which keys are the Factory’s', () => {
+  assert.ok(page.includes(`['factory', ${OF_FACTORY}]`))
+  for (const key of Object.keys(OF_THE_FACTORY)) assert.match(key, OF_FACTORY)
+  for (const key of Object.keys(OF_TASK)) assert.doesNotMatch(key, OF_FACTORY)
+})
+
+type First<K> = K extends `${infer P}:${string}` ? P : K
+const OWNERS: Record<First<Parameters<typeof saveDraft>[0]>, 'factory' | 'task'> = { factory: 'factory', 'factory-chat': 'factory', attempt: 'factory', work: 'task', session: 'task', start: 'task', comment: 'task', reply: 'task' }
+
+test('every draft key the type of saveDraft allows has an owner, and the app and the frame agree', () => {
+  for (const [first, owner] of Object.entries(OWNERS)) assert.equal(OF_FACTORY.test(`${first}:x`) ? 'factory' : 'task', owner, first)
+})
+
+test('drafts are written through saveDraft alone, whose type refuses a key without an owner', () => {
+  const files = readdirSync(app, { recursive: true, encoding: 'utf8' }).filter(name => /\.tsx?$/.test(name) && !/\.(test|stories)\.tsx?$/.test(name))
+  const writes = files.filter(name => /composerDrafts: (?!drafts \})/.test(readFileSync(new URL(name, app), 'utf8'))).sort()
+  assert.deepEqual(writes, ['lib/remote/drafts.ts', 'lib/store.ts', 'pages/issue/data.ts'], 'write drafts with saveDraft or useDraft from lib/drafts.ts')
+})
+
+test('after the split each app takes only its own text, and a key nobody knows is Task’s', async () => {
+  const { textsAt, type, start } = addresses()
+  for (const origin of [OLD, NEW]) for (const [key, text] of Object.entries({ ...OF_THE_FACTORY, ...OF_TASK })) type(origin, key, text)
+  await start(FACTORY, 'split')
+  await start(NEW, 'split')
+  assert.deepEqual([textsAt(FACTORY), textsAt(NEW), textsAt(OLD)], [OF_THE_FACTORY, OF_TASK, {}])
+})
+
+test('text waits where it is until its own app is opened, whichever is opened first and however late', async () => {
+  const { textsAt, type, start } = addresses()
+  type(NEW, 'factory:comment:x', 'For the Factory')
+  type(OLD, 'attempt:a:answer', 'Also for the Factory')
+  type(OLD, 'comment:ENG-1', 'For Task')
+  for (let day = 0; day < 3; day++) await start(NEW, 'split')
+  assert.deepEqual([textsAt(NEW), textsAt(OLD)], [{ 'factory:comment:x': 'For the Factory', 'comment:ENG-1': 'For Task' }, { 'attempt:a:answer': 'Also for the Factory' }])
+  await start(FACTORY, 'split')
+  assert.deepEqual([textsAt(FACTORY), textsAt(NEW), textsAt(OLD)], [{ 'factory:comment:x': 'For the Factory', 'attempt:a:answer': 'Also for the Factory' }, { 'comment:ENG-1': 'For Task' }, {}])
+})
+
+test('after the split nothing typed at an app address ever moves: chats, documents and waiting changes stay', async () => {
+  const { boxes, textsAt, type, start } = addresses()
+  const change = { format: 1, changes: [{ id: 'm', turn: 0, at: 1, op: 'patch', collection: 'documents', record: 'd', data: { title: 'A' }, from: {} }] }
+  for (const origin of [NEW, FACTORY]) {
+    type(origin, 'session:s-1', `A reply at ${origin}`)
+    boxes[origin]!.setItem(`legan.drafts.documents.${ME}`, JSON.stringify({ d: { requestId: origin, baseRev: 1, content: { body: [origin] } } }))
+    boxes[origin]!.setItem(`legan.drafts.changes.${ME}.t`, JSON.stringify(change))
+  }
+  const before = JSON.stringify(ALL.map(origin => ({ ...boxes[origin] })))
+  for (const origin of [NEW, FACTORY, NEW, FACTORY]) await start(origin, 'split')
+  assert.equal(JSON.stringify(ALL.map(origin => ({ ...boxes[origin] }))), before)
+  assert.equal(textsAt(FACTORY)['session:s-1'], `A reply at ${FACTORY}`)
+})
+
+test('split off and on again, with text typed in each state', async () => {
+  const { textsAt, type, start } = addresses()
+  type(FACTORY, 'factory:edit:requirements:REQ-1', edit('In the split'))
+  type(FACTORY, 'session:s-1', 'A chat in the Factory')
+  await start(NEW, 'on')
+  assert.deepEqual([textsAt(NEW), textsAt(FACTORY)], [{ 'factory:edit:requirements:REQ-1': edit('In the split'), 'session:s-1': 'A chat in the Factory' }, {}])
+  type(NEW, 'factory:comment:x', 'With the split off')
+  await start(FACTORY, 'split')
+  await start(NEW, 'split')
+  assert.deepEqual([textsAt(FACTORY), textsAt(NEW)], [{ 'factory:edit:requirements:REQ-1': edit('In the split'), 'factory:comment:x': 'With the split off' }, { 'session:s-1': 'A chat in the Factory' }])
+  await start(OLD, 'back')
+  assert.deepEqual([Object.keys(textsAt(OLD)).sort(), textsAt(FACTORY), textsAt(NEW)], [['factory:comment:x', 'factory:edit:requirements:REQ-1', 'session:s-1'], {}, {}])
+})
+
+test('a page that closes at any step of the handover leaves every text at one address at least, and the next start finishes', async () => {
+  const texts = ['Text one', 'Text two', 'Text three', 'Text four']
+  for (const [origin, mode] of [[FACTORY, 'split'], [NEW, 'on'], [OLD, 'back']] as const) {
+    let steps = 0
+    for (let cut = true; cut; steps++) {
+      const { textsAt, type, start, everywhere } = addresses()
+      type(NEW, 'factory:edit:requirements:REQ-1', edit(texts[0]!))
+      type(NEW, 'factory:comment:x', texts[1]!)
+      type(OLD, 'factory:comment:y', texts[2]!)
+      type(FACTORY, 'factory:comment:z', texts[3]!)
+      cut = await start(origin, mode, steps)
+      for (const text of texts) assert.ok(everywhere().includes(text), `${origin} ${mode}, closed at step ${steps}: ${text}`)
+      await start(origin, mode)
+      const all = Object.values(textsAt(origin)).join('\n')
+      for (const text of texts) assert.equal(all.split(text).length, 2, `${origin} ${mode}, closed at step ${steps}, then opened: ${text}`)
+    }
+    assert.ok(steps > 12, `only ${steps} steps for ${origin} ${mode}`)
+  }
+})
+
+test('a lost answer to the delete never costs the text when it goes back and comes again', async () => {
+  for (let step = 0, cut = true; cut; step++) {
+    const { textsAt, type, start } = addresses()
+    type(FACTORY, 'factory:comment:x', 'Hello')
+    cut = await start(NEW, 'on', step)
+    await start(FACTORY, 'split')
+    assert.equal(textsAt(FACTORY)['factory:comment:x'], 'Hello', `closed at step ${step}`)
+    await start(NEW, 'on')
+    assert.equal(textsAt(NEW)['factory:comment:x'], 'Hello', `closed at step ${step}`)
+  }
+})
+
+function running(boxes: Record<string, Storage>, origin: string, composerDrafts: Record<string, unknown> = {}) {
+  let state: { composerDrafts: Record<string, unknown>; issueDrafts: Record<string, unknown> } = { composerDrafts, issueDrafts: {} }
+  const listeners = new Set<() => void>()
+  const store = { getState: () => state, update: (next: object) => { state = { ...state, ...next }; for (const fn of listeners) fn() }, subscribe: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn) } }
+  const heard = new Map<string, () => void>()
+  const stop = keepDrafts({ store, storage: boxes[origin]!, account: ME, page: { document: { visibilityState: 'hidden' }, addEventListener: (type, fn) => { heard.set(type, fn) }, removeEventListener() {} }, timers: { set: fn => fn(), clear: () => {} } })
+  return { store, stop, hide: () => { for (const fn of heard.values()) fn() } }
+}
+
+test('two different edits of one Factory record are both kept, and the second comes once the first is done', async () => {
+  const { boxes, textsAt, type, there } = addresses()
+  const key = 'factory:edit:requirements:REQ-1'
+  type(NEW, key, edit('At task'))
+  const { store, stop } = running(boxes, FACTORY, { [key]: edit('At the Factory') })
+  const other = there(FACTORY, 'split')
+  const bring = () => other.bring({ account: ME, storage: boxes[FACTORY]!, running: () => store })
+  await bring()
+  assert.deepEqual([store.getState().composerDrafts[key], textsAt(NEW)[key]], [edit('At the Factory'), edit('At task')])
+  assert.equal(other.freed(store.getState()), false)
+  store.update({ composerDrafts: {} })
+  assert.equal(other.freed(store.getState()), true)
+  await bring()
+  stop()
+  assert.deepEqual([store.getState().composerDrafts[key], textsAt(NEW)[key], other.freed({ composerDrafts: {} })], [edit('At task'), undefined, false])
+})
+
+test('a Task tab that still holds a Factory draft in memory never writes it back, and no second copy comes over', async () => {
+  const { boxes, textsAt, type, start } = addresses()
+  const key = 'factory:edit:requirements:REQ-1'
+  type(NEW, key, edit('Typed before the split'))
+  type(NEW, 'comment:ENG-1', 'Hello')
+  const tab = running(boxes, NEW)
+  assert.equal(tab.store.getState().composerDrafts[key], edit('Typed before the split'))
+  await start(FACTORY, 'split')
+  assert.equal(textsAt(NEW)[key], undefined)
+  tab.store.update({ composerDrafts: { ...tab.store.getState().composerDrafts, 'comment:ENG-1': 'Hello there', work: 'One more' } })
+  tab.hide()
+  tab.stop()
+  assert.deepEqual(textsAt(NEW), { 'comment:ENG-1': 'Hello there', work: 'One more' })
+  const { [key]: _saved, ...rest } = textsAt(FACTORY)
+  boxes[FACTORY]!.setItem(KEY, JSON.stringify({ composerDrafts: rest }))
+  await start(FACTORY, 'split')
+  assert.equal(textsAt(FACTORY)[key], undefined)
+})
+
+test('after the split no frame sets the mark, the one at an app address leaves the workspace copy alone, and one at legan.app clears it', async () => {
+  for (const at of [NEW, OLD]) {
+    const { boxes, type, pageAt } = addresses()
+    type(at, 'factory:comment:x', 'Unsent')
+    type(at, 'comment:1', 'Not the Factory’s')
+    const kept = pageAt(at, FACTORY, 'split')
+    const other = handover([{ at: new URL(at).host, ask: kept.ask }], 'factory')
+    await other.bring({ account: ME, storage: boxes[FACTORY]! })
+    assert.equal(kept.cleared(), at === OLD ? 1 : 0)
+    await other.forget(ME, boxes[FACTORY]!)
+    assert.deepEqual([boxes[at]!.getItem(LEFT_MARK + ME), json(boxes[at]!, KEY)], [null, { composerDrafts: { 'comment:1': 'Not the Factory’s' } }])
+  }
+})
+
+test('text at an app address whose account logged out there is not handed over', async () => {
+  const { boxes, textsAt, type, start } = addresses()
+  type(NEW, 'factory:comment:x', 'Agreed to lose')
+  boxes[NEW]!.setItem(LEFT_MARK + ME, String(Date.now()))
+  await start(FACTORY, 'split')
+  assert.deepEqual([textsAt(FACTORY), boxes[NEW]!.getItem(LEFT_MARK + ME) !== null], [{}, true])
+})
+
+test('an address where nothing was ever stored answers with nothing', async () => {
+  const { pageAt } = addresses()
+  for (const mode of ['on', 'back', 'split'] as const) for (const at of ALL) for (const from of ALL.filter(origin => origin !== at)) {
+    assert.deepEqual(JSON.parse(JSON.stringify(await pageAt(at, from, mode).ask({ type: 'list', account: ME }))), { drafts: [], held: [] })
+  }
+})
+
+test('random typing, sending, closing and switching between the states never loses a text', async () => {
+  let seed = 7
+  const below = (n: number) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) % n }
+  const keys = ['factory:edit:requirements:REQ-1', 'factory:comment:x', 'factory:new:work:p', 'work', 'session:s-1', 'comment:ENG-1', 'attempt:a:answer']
+  for (let round = 0; round < 400; round++) {
+    const { type, clear, start, textsAt, everywhere } = addresses()
+    let mode: Mode = 'on'
+    const live = new Set<string>()
+    for (let step = 0, n = 0; step < 16; step++) {
+      const doing = below(12)
+      const apps = Object.keys(APPS[mode])
+      const origin = apps[below(apps.length)]!
+      if (doing < 6) {
+        const mine = keys.filter(key => mode !== 'split' || origin === FACTORY || !OF_FACTORY.test(key))
+        const key = mine[below(mine.length)]!
+        const before = textsAt(origin)[key] ?? ''
+        for (const known of live) if (before.includes(known)) live.delete(known)
+        if (doing === 5) {
+          clear(origin, key)
+          continue
+        }
+        const text = `text ${++n}.`
+        live.add(text)
+        type(origin, key, /:(edit|new):/.test(key) ? JSON.stringify({ mine: { title: text }, base: {} }) : text)
+      } else if (doing < 10) await start(origin, mode, below(3) ? Infinity : below(14))
+      else mode = (['on', 'split', 'back'] as const)[below(3)]!
+      for (const text of live) assert.ok(everywhere().includes(text), `round ${round}, step ${step}: ${text} is at no address`)
+    }
+  }
+})
+
+test('logging out of one app never costs the other app’s text at legan.app, whoever comes next', async () => {
+  const other = 'acc-9'
+  for (const [mine, left] of [['task', 'factory:comment:x'], ['factory', 'comment:ENG-1']] as const) {
+    const { boxes, textsAt, type, there } = addresses()
+    const origin = mine === 'task' ? NEW : FACTORY
+    type(OLD, 'factory:comment:x', 'For the Factory')
+    type(OLD, 'comment:ENG-1', 'For Task')
+    if (left === 'comment:ENG-1') boxes[OLD]!.setItem(`legan.drafts.documents.${ME}`, JSON.stringify({ d: { requestId: 'r', baseRev: 1, content: { body: ['For Task'] } } }))
+    const leaving = there(origin, 'split')
+    await leaving.bring({ account: ME, storage: boxes[origin]! })
+    await leaving.forget(ME, boxes[origin]!)
+    for (const next of [NEW, FACTORY]) await there(next, 'split').bring({ account: other, storage: boxes[next]! })
+    assert.deepEqual(Object.keys(textsAt(OLD)), [left], `${mine} logged out`)
+    if (left === 'comment:ENG-1') assert.notEqual(boxes[OLD]!.getItem(`legan.drafts.documents.${ME}`), null)
+  }
+})
+
+test('text that found no room comes over as soon as there is some', async () => {
+  const { boxes, textsAt, type, there } = addresses()
+  type(NEW, 'factory:comment:late', 'Waits')
+  const many = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`factory:comment:${i}`, 'text']))
+  const { store, stop } = running(boxes, FACTORY, many)
+  const other = there(FACTORY, 'split')
+  const bring = () => other.bring({ account: ME, storage: boxes[FACTORY]!, running: () => store })
+  await bring()
+  assert.deepEqual([textsAt(NEW)['factory:comment:late'], other.freed(store.getState())], ['Waits', false])
+  const { 'factory:comment:0': _sent, ...rest } = store.getState().composerDrafts
+  store.update({ composerDrafts: rest })
+  assert.equal(other.freed(store.getState()), true)
+  await bring()
+  stop()
+  assert.deepEqual([store.getState().composerDrafts['factory:comment:late'], textsAt(NEW), other.freed(store.getState())], ['Waits', {}, false])
+})
+
+test('text a page reads only when it opens never comes into a running app, where the page would write over it', async () => {
+  const { boxes, textsAt, type, there, start } = addresses()
+  const once = { 'factory:new:requirement:p': '{"title":"B"}', 'factory-chat:p': 'To the agents' }
+  for (const [key, text] of Object.entries(once)) type(NEW, key, text)
+  type(NEW, 'factory:new:feedback:p', 'Read live')
+  boxes[OLD]!.setItem(KEY, JSON.stringify({ issueDrafts: { eng: { title: 'B', description: '', links: [], subs: [] } } }))
+  for (const origin of [FACTORY, NEW]) {
+    const { store, stop } = running(boxes, origin)
+    const other = there(origin, 'split')
+    const bring = () => other.bring({ account: ME, storage: boxes[origin]!, running: () => store })
+    await bring()
+    assert.equal(other.freed(store.getState()), false)
+    await bring()
+    stop()
+    assert.deepEqual(store.getState().issueDrafts, {})
+  }
+  assert.deepEqual([textsAt(FACTORY), textsAt(NEW)], [{ 'factory:new:feedback:p': 'Read live' }, once])
+  await start(FACTORY, 'split')
+  await start(NEW, 'split')
+  assert.deepEqual([textsAt(FACTORY), textsAt(NEW), json(boxes[NEW]!, KEY).issueDrafts.eng.title], [{ 'factory:new:feedback:p': 'Read live', ...once }, {}, 'B'])
+})
+
+test('logging out deletes at another address only what the question could name', async () => {
+  const { boxes, textsAt, type, there } = addresses()
+  type(OLD, 'factory:edit:requirements:REQ-1', edit('Named'))
+  type(FACTORY, 'factory:edit:requirements:REQ-1', edit('Here'))
+  let answers = 0
+  const slow = there(FACTORY, 'split', () => { if (++answers > 1) throw new Error('not in time') })
+  await slow.bring({ account: ME, storage: boxes[FACTORY]! })
+  assert.deepEqual(slow.left(), [])
+  answers = -99
+  await slow.forget(ME, boxes[FACTORY]!)
+  assert.equal(textsAt(OLD)['factory:edit:requirements:REQ-1'], edit('Named'))
+  const { store, stop } = running(boxes, FACTORY)
+  const other = there(FACTORY, 'split')
+  await other.bring({ account: ME, storage: boxes[FACTORY]!, running: () => store })
+  assert.equal(other.left().length, 1)
+  await other.forget(ME, boxes[FACTORY]!)
+  stop()
+  assert.deepEqual(textsAt(OLD), {})
+})
+
+test('a draft that only another tab stored does not make this one ask again at every change', async () => {
+  const { boxes, type, there } = addresses()
+  const { store, stop } = running(boxes, FACTORY)
+  type(FACTORY, 'factory:edit:requirements:REQ-1', edit('From another tab'))
+  type(NEW, 'factory:edit:requirements:REQ-1', edit('Waits at task'))
+  const other = there(FACTORY, 'split')
+  await other.bring({ account: ME, storage: boxes[FACTORY]!, running: () => store })
+  stop()
+  assert.equal(other.freed(store.getState()), false)
 })

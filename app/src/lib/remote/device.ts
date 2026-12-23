@@ -44,6 +44,17 @@ export async function clearSnapshots(indexedDB: MaybeIndexedDB = globalThis.inde
   db.close()
 }
 
+export async function clearOthers(indexedDB: MaybeIndexedDB, account: string): Promise<void> {
+  if (!indexedDB?.open) return
+  const db = await openSnapshots(indexedDB)
+  await runSnapshots<IDBValidKey[]>(db, 'readwrite', s => {
+    const all = s.getAllKeys()
+    all.onsuccess = () => { for (const key of all.result) if (key !== account && key !== LAST) s.delete(key) }
+    return all
+  })
+  db.close()
+}
+
 export function isLeft(storage: Pick<Storage, 'getItem'> | null | undefined, account: string): boolean {
   try {
     return !!storage && storage.getItem(LEFT_MARK + account) !== null

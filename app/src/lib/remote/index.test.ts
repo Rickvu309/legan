@@ -284,7 +284,7 @@ function otherAddress(drafts: { place: string; value: string }[], { silent = fal
     if (silent) return new Promise((_, reject) => setTimeout(() => reject(new Error('no answer')), 2000))
     return Promise.resolve(question.type === 'list' ? { drafts, blank: false } : { gone: question.places ?? [] })
   }
-  return { asked, handover: Promise.resolve(handoverFrom(ask)) }
+  return { asked, handover: Promise.resolve(handoverFrom([{ at: 'legan.app', ask }])) }
 }
 const draftAt = (key: string, text: string) => ({ place: JSON.stringify(['drafts', 'composerDrafts', key]), value: JSON.stringify(text) })
 

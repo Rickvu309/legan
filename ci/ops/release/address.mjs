@@ -75,11 +75,11 @@ export const isSettled = state => Object.hasOwn(SAYS, state)
 export const isUsed = state => state !== 'never'
 export const isSplit = state => !['never', 'on', 'back'].includes(state)
 
-export function keptProblem(res, other) {
+export function keptProblem(res, ours) {
   if (res.status !== 200) return `/kept answered ${answerOf(res)}`
   const allowed = (res.headers.get('content-security-policy') ?? '').split(';').map(part => part.trim().split(/\s+/)).find(([name]) => name === 'frame-ancestors')?.slice(1) ?? []
-  if (allowed.length !== 1 || allowed[0] !== other) return `/kept may be framed by ${allowed.join(' ') || 'anyone'}, expected only ${other}`
-  return res.headers.has('x-frame-options') ? '/kept has an x-frame-options header, which blocks the other address' : null
+  if (!allowed.length || allowed.some(one => !ours.includes(one))) return `/kept may be framed by ${allowed.join(' ') || 'anyone'}, expected only ${ours.join(' and ')}`
+  return res.headers.has('x-frame-options') ? '/kept has an x-frame-options header, which blocks the other addresses' : null
 }
 
 const STAYS = 'stays'
@@ -109,7 +109,7 @@ async function lookOnce(site, places, timeout) {
   const pages = ['/login', OLD_LINK, FACTORY_LINK]
   const [kept, atTask, atFactory, ...answers] = await Promise.all([look(site, '/kept'), task && look(task, FACTORY_LINK), factory && look(factory, FACTORY_LINK), ...pages.map(path => look(site, path))])
   const says = pages.map((path, i) => [path, pageSays(site, answers[i], places, path)])
-  if (task) says.push(['/kept', kept.status === 404 ? 'is missing' : keptProblem(kept, task) ?? 'answers'])
+  if (task) says.push(['/kept', kept.status === 404 ? 'is missing' : keptProblem(kept, [task, factory].filter(Boolean)) ?? 'answers'])
   for (const [name, own, res] of [[AT_TASK, task, atTask], [AT_FACTORY, factory, atFactory]]) if (res?.status) says.push([name, pageSays(own, res, places, FACTORY_LINK)])
   return says.map(pair => pair.join(' '))
 }

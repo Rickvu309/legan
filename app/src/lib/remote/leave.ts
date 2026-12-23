@@ -5,7 +5,7 @@ import { markLeft, wipeText } from './device.ts'
 import type { DeviceStorage } from './device.ts'
 import { PREFIX, endDrafts } from './drafts.ts'
 
-export { sweepLeft as sweepDrafts } from './device.ts'
+export { clearOthers, sweepLeft as sweepDrafts } from './device.ts'
 export { createTabs } from './tabs.ts'
 
 type Leaving = NonNullable<AppState['leaving']>

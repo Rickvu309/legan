@@ -9,7 +9,7 @@ import { answerBoxId } from './useAttempt.ts'
 import { useSend } from './useSend.ts'
 
 export function Answer({ attempt, run, question }: { attempt: WorkAttempt; run: string; question: string | null }) {
-  const key = `attempt:${attempt.id}:answer`
+  const key = `attempt:${attempt.id}:answer` as const
   const [text, setText] = useDraft(key)
   const [problem, setProblem] = useState<string | null>(null)
   const { busy, send } = useSend(run)

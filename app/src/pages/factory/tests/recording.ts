@@ -1,5 +1,6 @@
 import type { TestCase, TestResult, TestRun, TestStatus } from '../../../../../shared/index.ts'
 import { toast } from '../../../design-system/index.ts'
+import type { DraftKey } from '../kit/draftKey.ts'
 import { saveDraft, useDraft } from '../../../lib/drafts.ts'
 import { navigate } from '../../../lib/router.ts'
 import { getState } from '../../../lib/store.ts'
@@ -10,7 +11,7 @@ import { recordResult, runPath, takeBack, type Outcome } from './store.ts'
 
 export type ResultDraft = { status: TestStatus; step: string | null; note: string; away?: boolean }
 
-export const draftKey = (run: string, testCase: string): string => `factory:result:${run}:${testCase}`
+export const draftKey = (run: string, testCase: string): DraftKey => `factory:result:${run}:${testCase}`
 
 const isDraft = (value: unknown): value is ResultDraft => typeof value === 'object' && value !== null && 'status' in value && typeof value.status === 'string' && value.status in RESULT && 'note' in value && typeof value.note === 'string'
 

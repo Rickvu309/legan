@@ -1,8 +1,15 @@
 (() => {
   const PREFIX = 'legan.drafts.'
   const LEFT = 'legan.left.'
-  const OTHER = location.host.startsWith('task.') ? location.host.slice('task.'.length) : `task.${location.host}`
-  const PARENT = `${location.protocol}//${OTHER}`
+  const TAKEN = 'legan.taken.'
+  const REST = 'task'
+  const OWNERS = [['factory', /^(?:factory(?:-chat)?|attempt):/]]
+  const HERE = `${location.protocol}//${location.host}`
+  const said = name => globalThis.document?.querySelector(`meta[name="${name}"]`)?.content.split(' ')
+  const PARENTS = said('legan-other-address') ?? [`${location.protocol}//${location.host.startsWith('task.') ? location.host.slice('task.'.length) : `task.${location.host}`}`]
+  const APPS = said('legan-places')
+  const APP_LIVES_HERE = APPS?.some(place => place.endsWith(`=${HERE}`)) ?? false
+  const NOBODY_LOGS_OUT_HERE = !!APPS && !APP_LIVES_HERE
   const handed = new Map()
 
   const isData = value => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -14,6 +21,8 @@
     }
   }
   const placeOf = parts => JSON.stringify(parts)
+  const ownerOf = parts => (parts[0] === 'drafts' && parts[1] === 'composerDrafts' && OWNERS.find(([, keys]) => keys.test(parts[2]))?.[0]) || REST
+  const belongsTo = app => parts => !app || ownerOf(parts) === app
 
   const locksOf = async account => {
     if (!navigator.locks?.query) return null
@@ -39,11 +48,11 @@
     })
   }
 
-  function listed(account, open) {
-    return [...draftsOf(account), ...(open?.length === 0 ? documentsOf(account) : []), ...(open ? changesOf(account, open) : [])].map(({ parts, value }) => ({ place: placeOf(parts), value: JSON.stringify(value) }))
+  function listed(account, open, wanted = () => true) {
+    return [...draftsOf(account), ...(open?.length === 0 ? documentsOf(account) : []), ...(open ? changesOf(account, open) : [])].filter(({ parts }) => wanted(parts)).map(({ parts, value }) => ({ place: placeOf(parts), value: JSON.stringify(value) }))
   }
 
-  const heldBack = (account, open) => (open?.length === 0 ? [] : [...new Set([
+  const heldBack = (account, open, wanted) => (open?.length === 0 || !wanted(['documents']) ? [] : [...new Set([
     ...documentsOf(account).map(({ parts }) => `held:document:${parts[1].split('\n')[0]}`),
     ...Object.keys(localStorage).filter(name => name.startsWith(`${PREFIX}changes.${account}.`) && (!open || open.includes(name)) && parsed(name)?.changes?.length > 0).map(name => `held:${name}`),
   ])])
@@ -88,9 +97,10 @@
     const now = new Map(listed(account, []).map(({ place, value }) => [place, value]))
     const gone = places.filter(place => handed.has(`${account}\n${place}`) && handed.get(`${account}\n${place}`) === now.get(place))
     for (const place of gone) drop(account, place)
-    const name = `legan.taken.${account}`
-    const taken = parsed(name)
-    if (isData(taken) && gone.length) {
+    for (const name of gone.length ? Object.keys(localStorage) : []) {
+      if (name !== TAKEN + account && !name.startsWith(`${TAKEN}${account}@`)) continue
+      const taken = parsed(name)
+      if (!isData(taken)) continue
       for (const place of gone) delete taken[place]
       put(name, taken, !Object.keys(taken).length)
     }
@@ -107,37 +117,40 @@
   }
 
   const ANSWERS = {
-    async list({ account }) {
-      localStorage.removeItem(LEFT + account)
-      await sweep(account)
+    async list({ account, app }) {
+      if (APP_LIVES_HERE && localStorage.getItem(LEFT + account) !== null) return { drafts: [], held: [] }
+      if (!APP_LIVES_HERE) localStorage.removeItem(LEFT + account)
+      if (!NOBODY_LOGS_OUT_HERE) await sweep(account)
       const open = await locksOf(account)
-      const drafts = listed(account, open)
+      const wanted = belongsTo(app)
+      const drafts = listed(account, open, wanted)
       for (const { place, value } of drafts) handed.set(`${account}\n${place}`, value)
-      return { drafts, held: heldBack(account, open) }
+      return { drafts, held: heldBack(account, open, wanted) }
     },
     async confirm({ account, places }) {
       const gone = remove(account, places)
-      if ((await locksOf(account))?.length === 0) await forgetWorkspace().catch(() => {})
+      if (!APP_LIVES_HERE && (await locksOf(account))?.length === 0) await forgetWorkspace().catch(() => {})
       return { gone }
     },
-    async forget({ account }) {
-      localStorage.setItem(LEFT + account, '1')
-      const gone = remove(account, [...handed.keys()].filter(key => key.startsWith(`${account}\n`)).map(key => key.slice(account.length + 1)))
-      await forgetWorkspace().catch(() => {})
+    async forget({ account, places }) {
+      if (!APPS) localStorage.setItem(LEFT + account, '1')
+      const gone = remove(account, places ?? [...handed.keys()].filter(key => key.startsWith(`${account}\n`)).map(key => key.slice(account.length + 1)))
+      if (!APP_LIVES_HERE || (await locksOf(account))?.length === 0) await forgetWorkspace().catch(() => {})
       return { gone }
     },
   }
 
   addEventListener('message', async event => {
-    if (parent === window || event.source !== parent || event.origin !== PARENT) return
+    if (parent === window || event.source !== parent || !PARENTS.includes(event.origin)) return
     const ask = event.data
     if (!isData(ask) || !Object.hasOwn(ANSWERS, ask.type) || typeof ask.id !== 'string' || typeof ask.account !== 'string' || !/^[\w-]+$/.test(ask.account)) return
-    if (ask.type === 'confirm' && !(Array.isArray(ask.places) && ask.places.every(place => typeof place === 'string'))) return
+    if (ask.app !== undefined && !(typeof ask.app === 'string' && /^[a-z]*$/.test(ask.app))) return
+    if ((ask.type === 'confirm' || ask.places !== undefined) && !(Array.isArray(ask.places) && ask.places.every(place => typeof place === 'string'))) return
     let answer = null
     try {
       answer = await ANSWERS[ask.type](ask)
     } catch {}
-    parent.postMessage({ type: 'answer', id: ask.id, answer }, PARENT)
+    parent.postMessage({ type: 'answer', id: ask.id, answer }, event.origin)
   })
-  if (parent !== window) parent.postMessage({ type: 'ready' }, PARENT)
+  if (parent !== window) parent.postMessage({ type: 'ready' }, '*')
 })()

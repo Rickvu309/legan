@@ -3,6 +3,7 @@ import type { FeedbackType } from '../../../../../shared/index.ts'
 import { Button, Dialog, Field, Input, SegmentedControl, Select, Tag, Textarea, openDialog, toast } from '../../../design-system/index.ts'
 import { FileRow } from '../../../lib/files/FileView.tsx'
 import { ACCEPT } from '../../../lib/files/files.ts'
+import type { DraftKey } from '../kit/draftKey.ts'
 import { saveDraft } from '../../../lib/drafts.ts'
 import { newRequestId } from '../../../lib/remote/index.ts'
 import { navigate } from '../../../lib/router.ts'
@@ -28,7 +29,7 @@ export function openAddFeedback(project: string, mode: Mode = 'one'): void {
   openDialog(close => <AddFeedback project={project} first={mode} close={close} />)
 }
 
-function useAddDraft(key: string): [string, (text: string) => void] {
+function useAddDraft(key: DraftKey): [string, (text: string) => void] {
   const text = useStore(s => s.composerDrafts[key] ?? '')
   return [text, value => saveDraft(key, value)]
 }

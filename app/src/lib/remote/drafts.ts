@@ -27,6 +27,7 @@ export type DraftPage = {
 export const TAKEN_PREFIX = 'legan.taken.'
 export const LIMIT = 50
 export const UNSENT = /^start:|:unsent$/
+export const OF_FACTORY = /^(?:factory(?:-chat)?|attempt):/
 
 function newest(map: Data): Data {
   const entries = Object.entries(map)

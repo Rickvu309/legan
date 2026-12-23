@@ -4,6 +4,7 @@ import type { AppState } from '../store.ts'
 
 type Patch = Partial<AppState>
 import { LOGIN, loginAddress, workspaceAddress } from '../address.ts'
+import { placesFrom } from '../places/places.ts'
 import { createClient } from './client.ts'
 import type { Client, PrefetchedSnapshot, StreamSourceClass, SyncResponse } from './client.ts'
 import { createApi, refusedForNow } from './api.ts'
@@ -16,7 +17,7 @@ import type { Handover } from './takeover.ts'
 import type { DraftStore } from './drafts.ts'
 import { lastSeq, snapshotCache } from './cache.ts'
 import { LEADS_FOR_MS, LEFT_MARK, clearSnapshots, isLeft, leadOf, markLeft, startUnmarked, unlessLeft } from './device.ts'
-import { browserStorage, flushDrafts, keepDrafts, storedDrafts } from './drafts.ts'
+import { OF_FACTORY, browserStorage, flushDrafts, keepDrafts, storedDrafts } from './drafts.ts'
 import { createLive, liveSource, useLive } from './live.ts'
 import type { LiveSession } from './liveView.ts'
 import { createSaveState, currentSaveState, showSaveState } from './saveState.ts'
@@ -71,6 +72,7 @@ interface StartOptions {
   indexedDB?: IDBFactory | null | undefined
   storage?: PageStorage | null
   handover?: Promise<Handover> | null
+  app?: string
   pause?: (ms: number) => Promise<unknown>
   locks?: TabLocks | null
   channel?: (name: string) => TabChannel | null
@@ -88,9 +90,12 @@ const COVERED_WITHIN_MS = 13_000
 const FREE_WITHIN_MS = 2000
 const leavePart = () => import('./leave.ts')
 
+const said = (name: string): string => globalThis.document?.querySelector?.<HTMLMetaElement>(`meta[name="${name}"]`)?.content ?? ''
+const pageApp = (): string => Object.entries(placesFrom(said('legan-places')) ?? {}).find(([, origin]) => origin === location.origin)?.[0] ?? ''
+
 function openHandover(): Promise<Handover> | null {
-  const other = globalThis.document?.querySelector?.<HTMLMetaElement>('meta[name="legan-other-address"]')?.content
-  return other ? import('./takeover.ts').then(m => m.handover(m.openKept(other).ask)) : null
+  const others = said('legan-other-address').split(' ').filter(Boolean)
+  return others.length ? import('./takeover.ts').then(m => m.handover(others.map(origin => ({ at: new URL(origin).host, ask: m.openKept(origin).ask })), pageApp())) : null
 }
 const hasKept = (storage: PageStorage | null, account: string) => Array.from({ length: storage?.length ?? 0 }, (_, i) => storage!.key(i)).some(key => key?.startsWith(`${KEPT_PREFIX}${account}.`))
 const saveListeners = new Set<(event: SaveEvent) => void>()
@@ -185,6 +190,7 @@ export async function startRemote({
   indexedDB = globalThis.indexedDB,
   storage = browserStorage(),
   handover = openHandover(),
+  app = pageApp(),
   pause = ms => new Promise(resolve => setTimeout(resolve, ms)),
   locks = (globalThis.navigator?.locks as unknown as TabLocks | undefined) ?? null,
   channel = openChannel,
@@ -245,10 +251,11 @@ export async function startRemote({
   const drafts: DraftStore = { getState, update: next => update(next as Patch), subscribe }
   let running = false
   const askThere = (ask: (there: Handover) => Promise<unknown>) => handover && Promise.race([handover.then(ask).catch(() => {}), pause(TAKE_OVER_WITHIN_MS)])
-  const bring = () => askThere(there => there.bring({ account: account.id, storage: storage!, running: () => (running ? drafts : null) }))
+  const bring = () => askThere(there => there.bring({ account: account.id, storage: kept!, running: () => (running ? drafts : null) }))
   if (handover && storage) await bring()
   running = true
   keepDrafts({ store: drafts, storage: kept, account: account.id })
+  if (handover && storage) subscribe(() => { if (opened?.freed(getState())) void bring() })
   subscribe(() => {
     const shown = getState().workspace
     if (!shown || (shown.name === workspace!.name && shown.slug === workspace!.slug && shown.color !== OLD_DEFAULT_COLOR)) return
@@ -374,7 +381,8 @@ export async function startRemote({
   const mine = (m: typeof import('./leave.ts'), all: boolean) => {
     const stored = storedDrafts(storage, account.id)
     const state = getState()
-    const drafts = all ? { ...stored, ...state.composerDrafts } : Object.fromEntries(Object.entries(state.composerDrafts ?? {}).filter(([key]) => key in stored))
+    const typed = Object.fromEntries(Object.entries(state.composerDrafts ?? {}).filter(([key]) => key in stored || (all && !(app === 'task' && OF_FACTORY.test(key)))))
+    const drafts = all ? { ...stored, ...typed } : typed
     return m.unsavedIn({ ...state, composerDrafts: drafts }, started, saver, false, sent)
   }
   const heardFrom = (fn: () => void) => {
@@ -533,7 +541,7 @@ export async function startRemote({
       cover(false)
     })
     void toLeave().catch(() => { leaver = null })
-    void leavePart().then(m => m.sweepDrafts(storage, account.id, locks as LockManager | null, indexedDB)).catch(() => {})
+    void leavePart().then(m => m.sweepDrafts(storage, account.id, locks as LockManager | null, indexedDB).then(() => m.clearOthers(indexedDB, account.id))).catch(() => {})
     restoreLater()
   }
   if (globalThis.document?.readyState === 'complete') drawn()

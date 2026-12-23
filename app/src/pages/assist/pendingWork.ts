@@ -1,3 +1,4 @@
+import type { DraftKey } from './drafts.ts'
 import type { AppState } from '../../lib/store.ts'
 
 type Starts = NonNullable<AppState['pendingWork']>
@@ -16,7 +17,7 @@ const withEntry = (map: Starts | undefined, id: string, value: PendingStart | nu
 }
 
 const KEPT = 'start:'
-export const startKey = (id: string): string => KEPT + id
+export const startKey = (id: string): DraftKey => `${KEPT}${id}`
 export const keptStart = (input: unknown, at: string, tried?: Tried[]): string => JSON.stringify({ input, at, tried })
 
 function keptBefore(saved: string): Start | null {

@@ -189,7 +189,8 @@ test('no page at any address goes in a circle or takes more than two steps, in a
     const { origin, pathname } = new URL(end.at)
     const kind = kindOf(end.body)
     if (state !== 'split') {
-      assert.notEqual(origin, FACTORY, label)
+      if (['on', 'back'].includes(state) && end.at === FACTORY + '/kept') assert.equal(kind, 'other', label)
+      else assert.notEqual(origin, FACTORY, label)
       assert.notEqual(kind, 'choose', label)
     } else if (kind === 'app') assert.equal(origin, inWorkspace(pathname) === undefined ? TASK : livesAt(pathname), label)
     else if (['choose', 'landing'].includes(kind)) assert.equal(origin, SITE, label)
@@ -245,12 +246,12 @@ test('split: signing in leads to the page that offers the apps at legan.app, and
   }
 })
 
-test('split: every app page and the page that offers the apps say where each app lives and frame nothing, and no other state says it', async () => {
+test('split: every app page and the page that offers the apps say where each app lives, the apps alone name the addresses their text may be at, and no other state says it', async () => {
   const tag = `<meta name="legan-places" content="factory=${FACTORY} task=${TASK}">\n`
-  for (const [page, body] of [[FACTORY + '/acme/factory', SHELL], [TASK + '/acme/issues', SHELL], [TASK + '/acme', SHELL], [SITE + '/acme', CHOOSE]]) {
+  for (const [page, body, others] of [[FACTORY + '/acme/factory', SHELL, `${SITE} ${TASK}`], [TASK + '/acme/issues', SHELL, SITE], [TASK + '/acme', SHELL, SITE], [SITE + '/acme', CHOOSE, null]]) {
     const res = await ask(page, { cookie: 'site-token', env: settings('split') })
-    assert.equal(await res.text(), body.replace('</head>', tag + '</head>'), page)
-    assert.equal(res.headers.get('content-security-policy'), APP_CSP)
+    assert.equal(await res.text(), body.replace('</head>', (others ? `<meta name="legan-other-address" content="${others}">\n` : '') + tag + '</head>'), page)
+    assert.equal(res.headers.get('content-security-policy'), others ? `${APP_CSP}; frame-src 'self' ${others}` : APP_CSP)
     assert.equal(res.headers.get('x-robots-tag'), 'noindex')
     assert.match(res.headers.get('cache-control'), /no-store/)
   }
@@ -261,9 +262,9 @@ test('split: every app page and the page that offers the apps say where each app
 
 const roleOf = (origin, state, extra) => addressOf(new URL(origin + '/acme'), settings(state, extra))
 
-test('split: the address says its role, its app and every other address, keeps the sign-ins linked and takes no text', () => {
-  for (const [origin, serves, app, other] of [[SITE, 'hub', null, TASK], [TASK, 'task', 'task', SITE], [FACTORY, 'factory', 'factory', TASK]]) {
-    assert.deepEqual(roleOf(origin, 'split'), { serves, app, places: { factory: FACTORY, task: TASK }, other, others: ALL.filter(one => one !== origin), linked: true, textAt: null, end: SITE, hub: SITE })
+test('split: the address says its role, its app and every other address, keeps the sign-ins linked, and names where its text may be', () => {
+  for (const [origin, serves, app, other, textAt] of [[SITE, 'hub', null, TASK, null], [TASK, 'task', 'task', SITE, SITE], [FACTORY, 'factory', 'factory', TASK, `${SITE} ${TASK}`]]) {
+    assert.deepEqual(roleOf(origin, 'split'), { serves, app, places: { factory: FACTORY, task: TASK }, other, others: ALL.filter(one => one !== origin), linked: true, textAt, end: SITE, hub: SITE })
     for (const state of STATES.filter(state => state !== 'split')) assert.deepEqual([roleOf(origin, state).hub, roleOf(origin, state).app, roleOf(origin, state).places], [null, null, null])
   }
 })
@@ -274,9 +275,11 @@ test('split without a Factory address of its own is the move, never a Factory at
   }
 })
 
-test('before the split the Factory’s address leads every page to the same page of the task app, and serves nothing itself', async () => {
+test('before the split the Factory’s address leads every page to the same page of the task app, and serves only /kept itself once there was a move', async () => {
   for (const state of [undefined, 'on', 'back', 'off']) {
-    for (const path of ['/', '/login', '/logout', '/kept', '/acme', '/acme/factory/p1', '/acme/issues?a=b', '/app', '/favicon.svg', '/robots.txt', '/pricing']) {
+    const kept = await ask(FACTORY + '/kept', { cookie: 'factory-token', env: settings(state) })
+    assert.deepEqual([kept.status, kept.headers.get('location')], ['on', 'back'].includes(state) ? [200, null] : [302, TASK + '/kept'], state)
+    for (const path of ['/', '/login', '/logout', '/kept/', '/kept/x', '/kepts', '/acme', '/acme/factory/p1', '/acme/issues?a=b', '/app', '/favicon.svg', '/robots.txt', '/pricing']) {
       const res = await ask(FACTORY + path, { cookie: 'factory-token', env: settings(state) })
       assert.equal(res.status, 302, path)
       assert.equal(res.headers.get('location'), TASK + path)
@@ -338,10 +341,12 @@ test('on and back: the Factory’s address, which serves nothing yet, may not lo
   }
 })
 
-test('split: /kept answers one address alone', async () => {
-  for (const [own, other] of [[SITE, TASK], [TASK, SITE], [FACTORY, TASK]]) {
+test('split: /kept answers our other addresses alone, and says where each app lives', async () => {
+  for (const own of ALL) {
+    const others = ALL.filter(origin => origin !== own).join(' ')
     const res = await ask(own + '/kept', { env: settings('split') })
-    assert.match(res.headers.get('content-security-policy'), new RegExp(`frame-ancestors ${other}$`))
+    assert.match(res.headers.get('content-security-policy'), new RegExp(`frame-ancestors ${others}$`))
+    assert.ok((await res.text()).includes(`<meta name="legan-other-address" content="${others}">\n<meta name="legan-places" content="factory=${FACTORY} task=${TASK}">\n<script`))
   }
 })
 
@@ -416,7 +421,7 @@ test('the settings are read on every request, and the address is the whole host 
 })
 
 test('the app page names the other address and may frame it only where unsent text can still be there', async () => {
-  for (const [own, move, other] of [[TASK, 'on', SITE], [SITE, 'back', TASK], [TASK, 'back', null], [SITE, 'off', null], [TASK, 'off', null], [SITE, undefined, null], [TASK, undefined, null]]) {
+  for (const [own, move, other] of [[TASK, 'on', `${SITE} ${FACTORY}`], [SITE, 'back', `${TASK} ${FACTORY}`], [TASK, 'back', null], [SITE, 'off', null], [TASK, 'off', null], [SITE, undefined, null], [TASK, undefined, null]]) {
     for (const path of ['/acme/inbox', '/app']) {
       const res = await ask(own + path, { env: settings(move) })
       const label = `${own}${path}, move ${move}`
@@ -429,13 +434,14 @@ test('the app page names the other address and may frame it only where unsent te
   assert.equal(await (await ask(SITE + '/acme/blueprint')).text(), SHELL)
 })
 
-test('/kept can be framed by the other address alone, runs its one script and nothing else, and is gone when there was no move', async () => {
-  for (const [own, other] of [[SITE, TASK], [TASK, SITE]]) {
+test('/kept can be framed by our other addresses alone, names them, runs its one script and nothing else, and is gone when there was no move', async () => {
+  for (const own of [SITE, TASK]) {
+    const others = ALL.filter(origin => origin !== own).join(' ')
     for (const move of ['on', 'back']) {
       const res = await ask(own + '/kept', { cookie: 'site-token', env: settings(move) })
       assert.equal(res.status, 200)
-      assert.equal(await res.text(), KEPT)
-      assert.equal(res.headers.get('content-security-policy'), `default-src 'none'; script-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors ${other}`)
+      assert.equal(await res.text(), KEPT.replace('<script', `<meta name="legan-other-address" content="${others}">\n<script`))
+      assert.equal(res.headers.get('content-security-policy'), `default-src 'none'; script-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors ${others}`)
       assert.equal(res.headers.get('x-frame-options'), null)
       assert.equal(res.headers.get('cache-control'), 'no-store')
       assert.equal(res.headers.get('x-robots-tag'), 'noindex')

@@ -93,12 +93,13 @@ export async function smoke({ site, origin = site, task = null, factory = null, 
     await check('task saves', () => saves(task, task))
     await check('kept page', async () => {
       const used = isUsed(found.state)
-      for (const [base, other] of [[site, task], [task, site], ...(found.state === 'split' ? [[factory, task]] : [])]) {
+      const all = [site, task, factory].filter(Boolean)
+      for (const base of all.filter(one => one !== factory || found.state === 'split')) {
         const res = await ask(base, '/kept', { timeout })
-        const problem = used ? keptProblem(res, other) : res.status === 404 ? null : `/kept answered ${answerOf(res)}, expected 404 before the move`
+        const problem = used ? keptProblem(res, all.filter(one => one !== base)) : res.status === 404 ? null : `/kept answered ${answerOf(res)}, expected 404 before the move`
         if (problem) throw new Error(`${hostOf(base)}: ${problem}`)
       }
-      return used ? 'each address lets only one other frame it' : '404 at both addresses before the move'
+      return used ? 'each address lets only our other addresses frame it' : '404 at both addresses before the move'
     })
     if (!needTask && found.state === 'never') for (const result of results.slice(from)) if (!result.ok) Object.assign(result, { ok: true, note: true, detail: `${result.detail}. Nobody is sent to ${hostOf(task)} before the move` })
     await check('task redirects', () => stays(task))

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react'
 import type { Block } from '../../../../../shared/index.ts'
 import { Button, Dialog, Icon, IconButton, Input, Menu, Textarea, Tooltip, openDialog, toast, useCut, usePopover } from '../../../design-system/index.ts'
+import type { DraftKey } from './draftKey.ts'
 import { saveDraft } from '../../../lib/drafts.ts'
 import { ApiError, newRequestId, same } from '../../../lib/remote/index.ts'
 import { navigate } from '../../../lib/router.ts'
@@ -24,7 +25,7 @@ const UNREACHED = 'Legan can’t be reached. Your text is kept here.'
 const blocksOf = (text: string): Block[] => text.split('\n').filter(line => line.trim())
   .map((line, i) => /^\s*[-*] /.test(line) ? { id: `b${i + 1}`, type: 'li', text: line.replace(/^\s*[-*] /, '') } : { id: `b${i + 1}`, type: 'p', text: line.trim() })
 
-const draftKey = (kind: RecordKind, project: string | null) => `factory:new:${kind}:${project ?? 'any'}`
+const draftKey = (kind: RecordKind, project: string | null): DraftKey => `factory:new:${kind}:${project ?? 'any'}`
 
 function draftAt<E>(key: string): Draft<E> | null {
   try {
