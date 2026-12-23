@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
-import type { CSSProperties, ComponentProps, ReactNode } from 'react'
-import { Collapse, Sidebar, Icon, IconButton, Frame, Kbd, LeganLogo, Menu, Text, Tooltip, usePopover, useHotkey } from '../design-system/index.ts'
+import type { CSSProperties, ComponentProps, ReactNode, Ref } from 'react'
+import { Collapse, Sidebar, SidebarItem, SidebarSection, Icon, IconButton, Frame, Kbd, LeganLogo, Menu, Text, Tooltip, usePopover, useHotkey } from '../design-system/index.ts'
 import { hrefTo, navigate, useRoute } from '../lib/router.ts'
 import { useNavigationLabel } from '../lib/presentation.ts'
 import { useStore } from '../lib/store.ts'
@@ -30,7 +30,8 @@ type NavItemProps = {
   to: string
   icon: string
   size?: number
-  children: ReactNode
+  children: string
+  count?: number
   current?: boolean
   is?: (path: string) => boolean
   name?: string
@@ -88,8 +89,8 @@ export function WorkspaceFrame({ area, children, sidebar }: { area?: string; chi
   )
 }
 
-function NavItem({ to, icon, size, children, current, is, name, tip, keys }: NavItemProps) {
-  const link = <a href={hrefTo(to)} className="nav-item" aria-label={name} aria-current={(current ?? is!(to)) ? 'page' : undefined}><Icon name={icon} size={size} />{children}</a>
+function NavItem({ to, icon, size, children, current, is, name, tip, keys, count }: NavItemProps) {
+  const link = <SidebarItem to={to} icon={<Icon name={icon} size={size} />} aria-label={name} current={current ?? is!(to)} count={count}>{children}</SidebarItem>
   return tip ? <Tooltip label={tip} keys={keys} side="right">{link}</Tooltip> : link
 }
 
@@ -136,15 +137,10 @@ function Favorites() {
   const [open, setOpen] = useState(true)
   if (!entries.length) return null
   return <>
-    <button type="button" className="side-section" onClick={() => setOpen(!open)} aria-expanded={open}>
-      {label('Favorites')} <Icon name="caretDown" className={'chev' + (open ? '' : ' shut')} />
-    </button>
+    <SidebarSection open={open} onToggle={() => setOpen(!open)}>{label('Favorites')}</SidebarSection>
     <Collapse open={open}>
       {entries.map(([path, icon, label, color]) => (
-        <a key={path} className="nav-item" href={hrefTo('/' + path)}>
-          <Icon name={icon} className={color ? 'team-ico' : ''} style={teamStyle(color)} />
-          <Text tone="inherit" truncate title={label}>{label}</Text>
-        </a>
+        <SidebarItem key={path} to={'/' + path} icon={<Icon name={icon} className={color ? 'team-ico' : ''} style={teamStyle(color)} />}>{label}</SidebarItem>
       ))}
     </Collapse>
   </>
@@ -169,12 +165,8 @@ function TeamRow({ team, active, expanded, onToggle }: { team: Team; active: boo
         const at = { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY, width: 0, height: 0 }
         setPoint(at)
       }}>
-      <button type="button" className="nav-item home-team" aria-expanded={expanded}
-        aria-current={!expanded && active ? 'page' : undefined} onClick={onToggle}>
-        <Icon name={team.icon} className="team-ico" style={teamStyle(team.color)} />
-        <Text tone="inherit" truncate title={team.name}>{team.name}</Text>
-        <Icon name="caretDown" className={'chev' + (expanded ? '' : ' shut')} />
-      </button>
+      <SidebarItem className="home-team" icon={<Icon name={team.icon} className="team-ico" style={teamStyle(team.color)} />} aria-expanded={expanded}
+        current={!expanded && active} onClick={onToggle} end={<Icon name="caretDown" className={'chev' + (expanded ? '' : ' shut')} />}>{team.name}</SidebarItem>
       <IconButton ref={button.ref} icon="more" size="sm" className="home-team-more" label={label('Team menu')} tooltip={false}
         aria-haspopup="menu" aria-expanded={button.open} onClick={() => { setPoint(null); button.toggle() }} />
       {anchor && <Menu anchor={anchor} onClose={close} width={TEAM_MENU_WIDTH} className="team-menu" label={team.name} items={actions.teamItems?.(team) || []} />}
@@ -212,7 +204,7 @@ export function HomeSidebar() {
     if (!item) return null
     return (
       <NavItem is={is} key={key} to={item.to} icon={item.icon} tip={label(item.tip)} keys={item.keys}>
-        <Text tone="inherit" truncate title={label(item.label)}>{label(item.label)}</Text>
+        {label(item.label)}
       </NavItem>
     )
   }
@@ -233,34 +225,26 @@ export function HomeSidebar() {
       <NavItem is={is} to="/issues" icon="issues" current={path === '/issues' || path === '/'} tip={label('Go to my issues')} keys="G then M">{label('My issues')}</NavItem>
       {nav('documents')}
 
-      <button className="side-section" onClick={() => setOpen(o => ({ ...o, workspace: !o.workspace }))} aria-expanded={open.workspace}>
-        {label('Workspace')} <Icon name="caretDown" className={'chev' + (open.workspace ? '' : ' shut')} />
-      </button>
+      <SidebarSection open={open.workspace} onToggle={() => setOpen(o => ({ ...o, workspace: !o.workspace }))}>{label('Workspace')}</SidebarSection>
       <Collapse open={open.workspace}>
         {workspaceItems.map(item => nav(item.key))}
         {(is('/members') || is('/person') || is('/invitation')) && <NavItem is={is} to="/members" icon="people">{label('Members')}</NavItem>}
         {is('/teams') && <NavItem is={is} to="/teams" icon="teamClient">{label('Teams')}</NavItem>}
-        <button ref={more.ref} className="nav-item" aria-haspopup="menu" aria-expanded={more.open} onClick={more.toggle}
-          aria-current={items.some(i => side.hidden.includes(i.key) && is(i.to)) ? 'page' : undefined}>
-          <Icon name="more" />{label('More')}
-        </button>
+        <SidebarItem ref={more.ref as Ref<HTMLElement>} icon="more" aria-haspopup="menu" aria-expanded={more.open} onClick={more.toggle}
+          current={items.some(i => side.hidden.includes(i.key) && is(i.to))}>{label('More')}</SidebarItem>
         {more.open && actions.moreMenu?.(more)}
       </Collapse>
 
       <Favorites />
       {folders.map(f => (
         <div key={f.id}>
-          <button className="side-section" onClick={() => setFolderOpen(o => ({ ...o, [f.id]: o[f.id] === false }))} aria-expanded={folderOpen[f.id] !== false}>
-            {f.name} <Icon name="caretDown" className={'chev' + (folderOpen[f.id] === false ? ' shut' : '')} />
-          </button>
+          <SidebarSection open={folderOpen[f.id] !== false} onToggle={() => setFolderOpen(o => ({ ...o, [f.id]: o[f.id] === false }))}>{f.name}</SidebarSection>
           <Collapse open={folderOpen[f.id] !== false}>{f.items.map(link)}</Collapse>
         </div>
       ))}
 
       <div className="home-teams-heading">
-        <button type="button" className="side-section" onClick={() => setOpen(o => ({ ...o, teams: !o.teams }))} aria-expanded={open.teams}>
-          {label('Your teams')} <Icon name="caretDown" className={'chev' + (open.teams ? '' : ' shut')} />
-        </button>
+        <SidebarSection open={open.teams} onToggle={() => setOpen(o => ({ ...o, teams: !o.teams }))}>{label('Your teams')}</SidebarSection>
         <IconButton ref={addTeam.ref} icon="plus" size="sm" label={label('Add team')} aria-haspopup="menu" aria-expanded={addTeam.open} onClick={addTeam.toggle} />
         {addTeam.open && actions.teamMenu!(addTeam)}
       </div>
@@ -279,8 +263,8 @@ export function HomeSidebar() {
             <div className="home-team-pages">
               <NavItem to={base} name={named('Overview')} icon="home" current={path === base && !docs}>{label('Overview')}</NavItem>
               {showsTriage(t, { issues, channels, teams }) && (
-                <NavItem to={base + '/triage'} name={named('Triage') + (waiting ? ' ' + waiting : '')} icon="triage" size={14} current={is(base + '/triage') || !!triaging}>
-                  {label('Triage')}{waiting > 0 && <>{' '}<span className="count">{waiting}</span></>}
+                <NavItem to={base + '/triage'} name={named('Triage') + (waiting ? ' ' + waiting : '')} icon="triage" size={14} current={is(base + '/triage') || !!triaging} count={waiting}>
+                  {label('Triage')}
                 </NavItem>
               )}
               <NavItem to={base + '/issues'} name={named('Issues')} icon="teamIssues" size={14} current={is(base + '/issues') || (!!issue && !triaging)}>{label('Issues')}</NavItem>
