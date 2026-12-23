@@ -3,14 +3,12 @@ import { Button, Collection, EmptyState, Icon, IconButton, Input } from '../../d
 import { getRoute, hrefTo, navigate } from '../../lib/router.ts'
 import { useStore } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
-import { ageText, highlightParts } from './match.ts'
+import { highlightParts } from './match.ts'
 import { searchElsewhere, searchProject, several, type ProjectHit } from './records.ts'
 
 const ALL = 'all'
 const PAUSE = 150
 const RECENT = 12
-
-const minutesSince = (at: string) => Math.max(0, Math.round((Date.now() - Date.parse(at)) / 60_000))
 
 const Marked = ({ text, words }: { text: string; words: string }) => <>{highlightParts(text, words).map((part, i) => part.hit ? <mark key={i}>{part.t}</mark> : part.t)}</>
 
@@ -109,7 +107,7 @@ export function ProjectResults({ project, query }: { project: string; query: { q
                         </span>
                         {line && <span className="as-s-match"><Marked text={line} words={term} /></span>}
                       </span>
-                      <span className="as-s-time">{ageText(minutesSince(record.updated))}</span>
+                      <span className="as-s-time">{record.when()}</span>
                     </a>
                   )
                 })}

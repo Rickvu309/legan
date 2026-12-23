@@ -3,7 +3,7 @@ import { factoryOn } from '../../../lib/available.ts'
 import { navigate } from '../../../lib/router.ts'
 import type { AppState } from '../../../lib/store.ts'
 import type { actions } from '../../../shell/actions.ts'
-import { KINDS, recordPath, type DraftCollection, type DraftOf, type RecordKind } from '../kit/kinds.ts'
+import { dayText, KINDS, recordPath, type DraftCollection, type DraftOf, type RecordKind } from '../kit/kinds.ts'
 import { specState } from '../kit/spec.ts'
 import type { FactoryModule } from './modules.ts'
 import { visits } from './recent.ts'
@@ -64,6 +64,7 @@ function recordsOf(state: AppState, modules: readonly Listed[], stageWords: Stag
       icon: module.icon,
       words: () => wordsOf(one, state, stageWords),
       lines: () => 'body' in one && Array.isArray(one.body) ? one.body.flatMap(block => 'text' in block && typeof block.text === 'string' ? [block.text] : []) : [],
+      when: () => dayText(one.updatedAt ?? one.createdAt),
       project: one.project,
       place: places.get(one.project)!,
       done: ENDED.has('stage' in one ? one.stage : 'status' in one ? one.status : ''),

@@ -5,7 +5,7 @@ import { findRecords, searchElsewhere, searchProject, type FoundRecord } from '.
 const PLAIN = { recent: [], commands: [], shortcuts: [], inside: true, results: null }
 
 const record = (key: string, title: string, kind = 'Requirement', project = 'a'): FoundRecord => ({
-  id: key, key, title, kind, project, to: `/${key}`, icon: '', words: () => '', lines: () => [], place: project === 'a' ? 'Client portal' : 'Payroll', done: false, lead: null,
+  id: key, key, title, kind, project, to: `/${key}`, icon: '', words: () => '', lines: () => [], when: () => '', place: project === 'a' ? 'Client portal' : 'Payroll', done: false, lead: null,
   created: '2027-01-10T08:00:00.000Z', updated: '2027-01-10T08:00:00.000Z',
 })
 const records = [

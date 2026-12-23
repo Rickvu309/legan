@@ -18,6 +18,7 @@ type FoundRecord = {
   icon: string
   words: () => string
   lines: () => string[]
+  when: () => string
   project: string
   place: string
   done: boolean

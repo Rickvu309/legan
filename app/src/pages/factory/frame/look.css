@@ -105,6 +105,7 @@
 }
 @container search (width > 684px) { .as-project .as-s-kind { width: 88px; } }
 :root[data-look="factory"] .as-project .as-s-row.active { background: var(--current); }
+.as-project .as-s-time { width: auto; min-width: 72px; }
 .fac-find { flex: none; padding-bottom: var(--space-2); }
 .fac-find-field { display: flex; align-items: center; gap: var(--space-1); margin-top: var(--space-2); }
 
