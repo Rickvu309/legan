@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { WorkAttempt, WorkCheck } from '../../../../../shared/index.ts'
 import { Button, Collapse, Icon } from '../../../design-system/index.ts'
 import { leganCommand } from '../../../lib/agent/fixes.ts'
+import { useStore } from '../../../lib/store.ts'
 import { checksOf } from '../gaps.ts'
 import { VisibleText } from './changes/parts.tsx'
 import { CheckLog } from './CheckLog.tsx'
@@ -33,18 +34,26 @@ function Row({ check }: { check: WorkCheck }) {
 
 const Rows = ({ checks }: { checks: readonly WorkCheck[] }) => <ul>{checks.map((check, i) => <Row key={`${check.name}:${i}`} check={check} />)}</ul>
 
+const titleOf = (checks: readonly WorkCheck[]): string => {
+  if (!checks.length) return 'Checks'
+  if (checks.every(check => check.status === 'not_run')) return 'Checks that didn’t run'
+  return checks.some(check => check.status === 'passed') ? 'Checks to look at' : 'Checks that didn’t pass'
+}
+
 export function OpenChecks({ attempt }: { attempt: WorkAttempt }) {
-  const { evidence, target: { machineName: machine } } = attempt
+  const { evidence, target: { machine: id, machineName: machine } } = attempt
+  const known = useStore(s => !!s.computers?.some(one => one.id === id))
   const all = checksOf(attempt)
   const checks = ranked(all.filter(check => !clean(check)))
   if (all.length > 0 && !checks.length) return null
-  const title = !checks.length ? 'Checks' : checks.some(check => check.status === 'passed') ? 'Checks to look at' : 'Checks that didn’t pass'
+  const title = titleOf(checks)
   return (
     <section className="fac-rv-checks" aria-label={title}>
       <h2 className="type-section">{title}</h2>
       {checks.length > 0 ? <Rows checks={checks} /> : evidence
         ? <div className="fac-rv-untested"><p>This repository has no checks on {machine}, so nothing was tested.</p><p>Add one there: <code>{leganCommand('repo add . --check "npm test"')}</code></p></div>
         : <div className="fac-rv-untested"><p>Legan didn’t get the result of this build.</p></div>}
+      {known && checks.some(check => check.status === 'not_run') && <Button size="sm" className="fac-rv-fix" to={`/settings/computer/${encodeURIComponent(id)}`}>Open {machine} in Settings</Button>}
     </section>
   )
 }

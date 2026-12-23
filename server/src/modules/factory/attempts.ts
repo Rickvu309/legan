@@ -17,7 +17,7 @@ const startBody = z.object({ requestId, machine: recordId, account: recordId, mo
 
 const tooLong = (key: string) => new HttpError(422, 'too_much_text', `${key} is too long for one build. Shorten its acceptance criteria and what is out of scope, or split the work order.`)
 
-const attemptId = (order: string, n: number): string => `${order}:${n}`
+export const attemptId = (order: string, n: number): string => `${order}:${n}`
 
 export const branchFor = (key: string, n: number, order: string): string => `legan/${key.toLowerCase()}-attempt-${n}-${createHash('sha256').update(order).digest('hex').slice(0, 6)}`
 

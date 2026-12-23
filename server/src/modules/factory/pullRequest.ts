@@ -1,13 +1,14 @@
-import type { Block, CheckStatus, Criterion, CriterionVerdict, ReviewGap, WorkCheck } from '../../../../shared/index.ts'
-import { keepQuotesClosed } from './customerWords.ts'
-import { quiet, quietMarkdown } from './githubText.ts'
+import type { CheckStatus, Criterion, CriterionVerdict, ReviewGap, WorkCheck, WorkFeedback } from '../../../../shared/index.ts'
+import { quiet } from './githubText.ts'
 
 export type TracedRevision = { key: string; revision: number; title: string }
 
 export type PullRequestFacts = {
-  order: { key: string; asked: string; outOfScope: string }
+  order: { key: string; outOfScope: string }
   attempt: number
   head: string
+  summary: string | null
+  feedback: readonly WorkFeedback[]
   blueprint: TracedRevision
   requirements: TracedRevision[]
   criteria: Criterion[]
@@ -19,6 +20,7 @@ export type PullRequestFacts = {
 const MAX_BODY = 60_000
 const MAX_TITLE = 200
 const MAX_LINE = 300
+const MAX_TEXT = 4_000
 
 const VERDICT: Record<CriterionVerdict['verdict'], string> = { met: 'Met', unmet: 'Not met', unclear: 'Unclear' }
 const CHECK: Record<CheckStatus, string> = { passed: 'Passed', failed: 'Failed', timed_out: 'Timed out', not_run: 'Not run' }
@@ -54,39 +56,54 @@ function gapText(gap: PublicGap): string {
 
 const traced = (name: string, { key, revision, title }: TracedRevision): string => `- ${name} \`${key}\`, revision ${revision}: ${line(title)}`
 
-const PAGE_LINK = /<a href="#\/[^"]*">(.*?)<\/a>/g
+const HOME_FOLDER = /(?:\/home|\/Users)\/[^/\s]+/g
 
-const withoutPageLinks = (block: Block): Block => ('html' in block && block.html ? { ...block, html: block.html.replace(PAGE_LINK, '$1') } : block)
+const report = (summary: string): string => plain(cut(summary.trim().replace(/\*\*|`/g, '').replace(HOME_FOLDER, '~'), MAX_TEXT))
 
-export const publicBlocks = (body: readonly Block[]): Block[] => keepQuotesClosed(body.filter(block => block.type !== 'issue' && block.type !== 'doc')).map(withoutPageLinks)
+const request = ({ attempt, note, unmet }: WorkFeedback): string => [
+  `After attempt ${attempt}:`,
+  note.trim() && plain(cut(note.trim(), MAX_TEXT)),
+  unmet.map(text => `- ${text.split('\n').map(line).filter(Boolean).join('\n  ')}`).join('\n'),
+].filter(Boolean).join('\n\n')
+
+function requests(feedback: readonly WorkFeedback[], room: number): string {
+  const shown: string[] = []
+  let left = room
+  for (const one of feedback.toReversed()) {
+    const text = request(one)
+    left -= text.length + 2
+    if (left < 0) break
+    shown.unshift(text)
+  }
+  return [shown.length < feedback.length && 'There are more requests than fit here. All of them are in Legan.', ...shown].filter(Boolean).join('\n\n')
+}
 
 export function pullRequestTitle(order: { key: string; title: string }): string {
   const title = `${order.key} ${order.title.replace(/\s+/g, ' ').trim()}`
   return quiet(cut(title, MAX_TITLE))
 }
 
+const section = (title: string, text: string): string[] => (text ? [`## ${title}\n\n${text}`] : [])
+
 export function pullRequestBody(facts: PullRequestFacts): string {
-  const { order, attempt, head, blueprint, requirements, criteria, verdicts, checks, unproved } = facts
+  const { order, attempt, head, summary, feedback, blueprint, requirements, criteria, verdicts, checks, unproved } = facts
   const verdictOf = new Map(verdicts.map(({ id, verdict }) => [id, VERDICT[verdict]]))
   const said = unproved.filter(isPublic)
-  const evidence = [
-    ...(said.length ? ['## Accepted without proof', said.map(gap => `- ${gapText(gap)}`).join('\n')] : []),
-    '## Built from',
-    [
+  const before = [
+    ...section('What the agent says it did', report(summary ?? '')),
+    ...section('Accepted without proof', said.map(gap => `- ${gapText(gap)}`).join('\n')),
+    ...section('Acceptance criteria', criteria.length ? criteria.map(({ id, text }, i) => `${i + 1}. ${line(text)} **${verdictOf.get(id) ?? 'Not judged'}**`).join('\n') : 'The work order has no criteria.'),
+  ]
+  const after = [
+    ...section('Out of scope', plain(cut(order.outOfScope.trim(), MAX_TEXT))),
+    ...section('Checks', checks.length ? checks.map(({ name, status }) => `- ${line(name)}: **${CHECK[status]}**`).join('\n') : 'No check is set up for this repository.'),
+    ...section('Built from', [
       `- Work order \`${order.key}\`, attempt ${attempt}`,
       traced('Blueprint', blueprint),
       ...requirements.map(requirement => traced('Requirement', requirement)),
       `- Accepted commit ${head}`,
-    ].join('\n'),
-    '## Acceptance criteria',
-    criteria.length ? criteria.map(({ id, text }, i) => `${i + 1}. ${line(text)} **${verdictOf.get(id) ?? 'Not judged'}**`).join('\n') : 'The work order has no criteria.',
-    '## Checks',
-    checks.length ? checks.map(({ name, status }) => `- ${line(name)}: **${CHECK[status]}**`).join('\n') : 'No check is set up for this repository.',
-  ].join('\n\n')
-  const asked = quietMarkdown(order.asked.trim())
-  const scope = order.outOfScope.trim() && `**Out of scope:** ${plain(order.outOfScope.trim())}`
-  const request = [asked, scope].filter(Boolean).join('\n\n')
-  const room = MAX_BODY - evidence.length
-  const shown = request.length <= room ? request : `${order.key} is too long to repeat here. Its full text is in Legan.`
-  return `${[shown, evidence].filter(Boolean).join('\n\n')}\n`
+    ].join('\n')),
+  ]
+  const room = MAX_BODY - [...before, ...after].join('\n\n').length
+  return `${[...before, ...section('Asked for in review', requests(feedback, room)), ...after].join('\n\n')}\n`
 }

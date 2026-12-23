@@ -56,14 +56,14 @@ function RequestStep({ review }: { review: ReviewState }) {
       confirm()
     }}>
       <div className="fac-rv-step-fields">
-        <Field label="What should change?" description={sent ? `The agent also gets the ${sent === 1 ? 'criterion' : `${sent} criteria`} you marked not met.` : 'The agent reads this first on the next attempt.'}>
+        <Field label="What should change?" description={sent ? `The agent also gets the ${sent === 1 ? 'criterion' : `${sent} criteria`} you marked not met. The pull request says all of it too.` : 'The agent reads this first on the next attempt. The pull request says it too.'}>
           <Textarea ref={field} bordered autoSize rows={2} maxLength={20_000} value={draft.note} onChange={event => set({ note: event.target.value })} />
         </Field>
         <div className="fac-rv-extras"><Change review={review} /><Lesson review={review} /></div>
       </div>
       <Problem text={problem} />
       {!ready && !problem && <p className="fac-rv-hint">Say what should change, or mark a criterion not met.</p>}
-      <div className="fac-rv-acts"><Button type="button" onClick={close}>Back</Button><Button type="submit" kind="primary" kbd="⌘ ↵" disabled={!ready} loading={press.busy}>Request changes</Button></div>
+      <div className="fac-rv-acts"><Button type="button" onClick={close}>Back</Button><Button type="submit" kind="primary" kbd="Mod Enter" disabled={!ready} loading={press.busy}>Request changes</Button></div>
     </form>
   )
 }
@@ -86,7 +86,7 @@ function AcceptStep({ review }: { review: ReviewState }) {
         <div className="fac-rv-extras"><Lesson review={review} /></div>
       </div>
       <Problem text={problem} />
-      <div className="fac-rv-acts"><Button type="button" onClick={close}>Back</Button><Button type="submit" kind="primary" kbd="⌘ ↵" loading={press.busy}>Accept anyway</Button></div>
+      <div className="fac-rv-acts"><Button type="button" onClick={close}>Back</Button><Button type="submit" kind="primary" kbd="Mod Enter" loading={press.busy}>Accept anyway</Button></div>
     </form>
   )
 }
@@ -142,8 +142,8 @@ export function Decision({ review, leave }: { review: ReviewState; leave: () => 
       </div>
       <Problem text={problem} />
       <div className="fac-rv-acts">
-        <Button kind={primary === 'request' ? 'primary' : 'secondary'} onClick={request} {...(primary === 'request' && { kbd: '⌘ ↵' })}>Request changes</Button>
-        <Button kind={primary === 'accept' ? 'primary' : 'secondary'} onClick={accept} loading={press.busy} {...(primary === 'accept' && { kbd: '⌘ ↵' })}>Accept</Button>
+        <Button kind={primary === 'request' ? 'primary' : 'secondary'} onClick={request} {...(primary === 'request' && { kbd: 'Mod Enter' })}>Request changes</Button>
+        <Button kind={primary === 'accept' ? 'primary' : 'secondary'} onClick={accept} loading={press.busy} {...(primary === 'accept' && { kbd: 'Mod Enter' })}>Accept</Button>
       </div>
     </div>
   )

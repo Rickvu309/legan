@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { getState } from '../../../lib/store.ts'
+import { getState, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { standIn } from '../api.ts'
 import { attempt, evidence, textOnly, LONG_CRITERIA, manyFiles, PASSED, review, showReview } from './fixtures.ts'
@@ -52,6 +52,40 @@ export const Second: Story = { ...story(second), name: 'Second attempt' }
 export const NoResult: Story = { ...story(() => showReview({ attempts: [attempt(1, { evidence: null, summary: null })] })), name: 'No result came back' }
 
 export const NoChecks: Story = { ...story(() => showReview({ attempts: [attempt(1, { evidence: evidence({ checks: [] }) })] })), name: 'No checks in the repository' }
+
+const SANDBOX = 'This computer can edit but can’t run your checks. The safety sandbox needs bubblewrap and socat, and this computer doesn’t have both. Run ~/.legan/bin/legan status on it to see how to fix that.'
+
+export const NothingRan: Story = {
+  ...story(() => {
+    const path = showReview({ attempts: [attempt(1, { evidence: evidence({ checks: PASSED.slice(0, 2).map(item => ({ ...item, status: 'not_run', exitCode: null, durationMs: null, reason: SANDBOX })) }) })] })
+    update({ computers: [{ id: 'm1', name: 'Studio Mac', os: 'Ubuntu 24.04', status: 'online', lastSeenAt: null, runnerVersion: '0.3.0', updateAvailable: false, agents: [], repos: [], proxy: null, commands: false }] })
+    return path
+  }),
+  name: 'No check could run on that computer',
+  play: async ({ canvasElement }) => {
+    const { c } = await parts(canvasElement)
+    const checks = within(c.getByRole('region', { name: 'Checks that didn’t run' }))
+    await expect(checks.getByRole('link', { name: 'Open Studio Mac in Settings' })).toHaveAttribute('href', expect.stringMatching(/\/settings\/computer\/m1$/))
+  },
+}
+
+export const RequestedMessage: Story = {
+  ...story(clean),
+  name: 'The message stays off the next button',
+  play: async ({ canvasElement }) => {
+    const { c, decision } = await parts(canvasElement)
+    await judge(c, 1, 'Not met')
+    const ask = await decision.findByRole('button', { name: /^Request changes/ })
+    await expect(within(ask).getByText('Enter')).toBeVisible()
+    await expect(within(ask).getByText(/^(Ctrl|⌘)$/)).toBeVisible()
+    await userEvent.click(ask)
+    await userEvent.type(await decision.findByRole('textbox', { name: 'What should change?' }), 'Send it once.')
+    await userEvent.click(decision.getByRole('button', { name: /^Request changes/ }))
+    const next = await decision.findByRole('button', { name: 'Go to build attempt 2' })
+    const message = (await screen.findByText('Changes requested on attempt 1')).closest('.toast')!
+    await waitFor(() => expect(message.getBoundingClientRect().bottom, 'the message ends above the decision').toBeLessThanOrEqual(next.closest('.fac-rv-bar')!.getBoundingClientRect().top))
+  },
+}
 
 const LONG_COMMAND = 'npm run test:all -- --reporter=dot --workspace=client-portal --shard=1/4 --retries=2 --timeout=60000'
 

@@ -18,7 +18,13 @@ const CHECKS = { passed: 'Passed', failed: 'Failed', timed_out: 'Timed out', not
 
 function textOf(attempt: WorkAttempt): string {
   const checks = attempt.evidence?.checks.map(({ name, status }) => `- ${name}: **${CHECKS[status]}**`) ?? []
-  return ['## Acceptance criteria', '', ...attempt.criteria.map(({ text }, i) => `${i + 1}. ${text} **Met**`), '', '## Checks', '', ...checks].join('\n')
+  const asked = attempt.feedback.flatMap(({ attempt: n, note, unmet }) => [`After attempt ${n}:`, ...(note ? ['', note] : []), ...(unmet.length ? ['', ...unmet.map(text => `- ${text}`)] : []), ''])
+  return [
+    ...(attempt.summary ? ['## What the agent says it did', '', attempt.summary, ''] : []),
+    '## Acceptance criteria', '', ...attempt.criteria.map(({ text }, i) => `${i + 1}. ${text} **Met**`), '',
+    ...(asked.length ? ['## Asked for in review', '', ...asked] : []),
+    '## Checks', '', ...checks,
+  ].join('\n')
 }
 
 function finish(delivery: WorkDelivery, attempt: WorkAttempt): void {

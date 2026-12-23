@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentAccount, Computer, WorkBlock, WorkTargets } from '../../../../../shared/index.ts'
-import { accountName, accountOptions, computerOptions, explainBlock, onlyTarget, readTarget, type Choice, type Facts } from './target.ts'
+import { accountName, accountOptions, computerOptions, explainBlock, readTarget, usualChoice, usualTarget, type Choice, type Facts } from './target.ts'
 
 const REPO = 'github.com/acme/app'
 const FINE = { block: null, warning: null }
@@ -48,7 +48,7 @@ test('every command can be pasted as it is, and a sandbox that can’t start lea
 
 test('nothing counts as ready before the server answered, or after it could not be asked', () => {
   const unanswered = { ...facts({}), answer: null }
-  assert.equal(onlyTarget(unanswered, REPO), null)
+  assert.equal(usualTarget(unanswered, REPO, choose('studio', 'a-studio')), null)
   assert.equal(reason({ ...facts({}), failed: true }, choose('studio', 'a-studio')), 'unchecked')
 })
 
@@ -78,11 +78,33 @@ test('an account on another computer says where the files go, and a warning is p
   assert.deepEqual([state.blocked, state.sends, state.warning], [null, null, 'Checks will show as not run.'])
 })
 
-test('a target is filled in only when there is exactly one usable computer and one usable account', () => {
-  assert.equal(onlyTarget(facts({}), REPO), null)
-  const one = facts({ computers: [{ id: 'studio', ...FINE, accounts: { 'a-desk': block('proxy_off', 'account'), 'a-studio': FINE } }, { id: 'desk', ...block('repo_missing', 'computer'), accounts: {} }] })
-  assert.deepEqual(onlyTarget(one, REPO), { machine: 'studio', account: 'a-studio', model: null })
-  assert.equal(onlyTarget(one, null), null)
+const ONE = facts({ computers: [{ id: 'studio', ...FINE, accounts: { 'a-desk': block('proxy_off', 'account'), 'a-studio': FINE } }, { id: 'desk', ...block('repo_missing', 'computer'), accounts: {} }] })
+
+test('the only usable computer and account are chosen by themselves, and two are left to the person', () => {
+  assert.deepEqual(usualChoice(facts({}), REPO, null), choose('studio', null))
+  assert.equal(usualTarget(facts({}), REPO, null), null)
+  assert.deepEqual(usualTarget(ONE, REPO, null), choose('studio', 'a-studio'))
+  assert.equal(usualTarget(ONE, null, null), null)
+})
+
+test('a person’s only computer is chosen when it can’t build either, so the reason is about it', () => {
+  const alone = facts({ computers: [{ id: 'desk', ...block('machine_offline', 'computer'), accounts: {} }] }, { computers: [desk], accounts: [account('a-desk', 'desk')] })
+  const choice = usualChoice(alone, REPO, null)
+  assert.deepEqual([choice, reason(alone, choice), usualTarget(alone, REPO, null)], [choose('desk', 'a-desk'), 'machine_offline', null])
+})
+
+test('the last choice comes back, also when it can’t be used now, and what is gone from it is left out', () => {
+  assert.deepEqual(usualChoice(facts({}), REPO, { ...choose('studio', 'a-desk'), model: 'sonnet' }), { ...choose('studio', 'a-desk'), model: 'sonnet' })
+  assert.deepEqual(usualChoice(ONE, REPO, choose('desk', 'a-desk')), choose('desk', 'a-desk'))
+  assert.deepEqual(usualChoice(ONE, REPO, { machine: 'gone', account: 'gone', model: 'sonnet' }), choose('studio', 'a-studio'))
+})
+
+test('a missing choice leads to the menu that makes it', () => {
+  const does = (machine: string | null, accountId: string | null) => {
+    const { action, also } = readTarget(facts({}), REPO, choose(machine, accountId)).blocked!.fix
+    return [action?.does, also?.does]
+  }
+  assert.deepEqual([does(null, null), does('studio', null), does(null, 'a-studio')], [['choose_computer', 'choose_account'], ['choose_account', undefined], ['choose_computer', undefined]])
 })
 
 test('a check that uses the internet is named before the build starts', () => {

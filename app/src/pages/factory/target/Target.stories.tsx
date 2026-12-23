@@ -5,6 +5,7 @@ import type { AgentAccount, Computer, MachineRepository, WorkOrder } from '../..
 import { Button, DesignSystemProvider, OverlayHost } from '../../../design-system/index.ts'
 import { getState, reset, update, useStore } from '../../../lib/store.ts'
 import { BuildWith, TargetNote } from './BuildWith.tsx'
+import { forgetTargets, rememberTarget } from './lastTarget.ts'
 import { standIn } from './standIn.ts'
 import { useTarget } from './useTarget.ts'
 
@@ -37,6 +38,7 @@ type Scene = {
   fail?: boolean
   fixed?: boolean
   width?: number
+  last?: WorkOrder['target']
 }
 
 const scene = { fail: false }
@@ -71,9 +73,11 @@ function Stage({ scene: next }: { scene: Scene }) {
     }
     scene.fail = next.fail ?? false
     reset()
+    forgetTargets()
+    if (next.last) rememberTarget(REPO, next.last)
     update({ computers: next.computers, agentAccounts: next.accounts, workOrders: [next.order] })
     setReady(true)
-    return () => { standIn.answer = before; reset() }
+    return () => { standIn.answer = before; forgetTargets(); reset() }
   }, [next])
   return ready && <div style={{ width: `min(${next.width ?? 276}px, 100%)`, padding: 12 }}><Side {...(next.fixed && { fixed: true })} /></div>
 }
@@ -103,19 +107,50 @@ export const NothingChosen: Story = {
     const c = within(canvasElement)
     await expect(await c.findByText('Build needs a computer and an account.')).toBeVisible()
     await expect(c.getByRole('button', { name: 'Build' })).toBeDisabled()
-    await userEvent.click(c.getByRole('button', { name: /Computer/ }))
+    await expect(c.getByRole('button', { name: 'Choose account' })).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Choose computer' }))
     const menu = within(await screen.findByRole('menu', { name: 'Computer' }))
     await waitFor(() => expect(menu.getByText('Can’t be used')).toBeVisible())
     await waitFor(() => expect(menu.getByText('Runs Windows, and builds need macOS or Linux.')).toBeVisible())
     await userEvent.click(menu.getByText('Studio Mac'))
     await expect(await c.findByText('Build needs an account.')).toBeVisible()
     await expect(getState().workOrders?.[0]?.target).toBeNull()
-    await userEvent.click(c.getByRole('button', { name: /Account/ }))
+    await expect(c.queryByRole('button', { name: 'Choose computer' })).toBeNull()
+    await userEvent.click(c.getByRole('button', { name: 'Choose account' }))
     const accounts = within(await screen.findByRole('menu', { name: 'Account' }))
     await userEvent.click(accounts.getByText('On Workstation. The files go there over Tailscale.'))
     await expect(await c.findByText(/The prompt and a copy of the files go from Studio Mac to Workstation/)).toBeVisible()
     await waitFor(() => expect(c.getByRole('button', { name: 'Build' })).toBeEnabled())
     await waitFor(() => expect(getState().workOrders?.[0]?.target).toEqual({ machine: 'studio', account: 'a-desk', model: null }), { timeout: 5000 })
+  },
+}
+
+export const OnlyOne: Story = {
+  name: 'The only computer and account are chosen already',
+  args: { scene: { computers: [STUDIO], accounts: [HERE], order: order(null) } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByRole('button', { name: 'Build' })).toBeEnabled())
+    await expect(c.getByText('Studio Mac')).toBeVisible()
+    await expect(c.getByText('Claude Code Max')).toBeVisible()
+    await expect(c.queryByText(/^Build needs/)).toBeNull()
+  },
+}
+
+export const LastChoice: Story = {
+  name: 'The last choice for the repository is back',
+  args: { scene: { ...both, order: order(null), last: { machine: 'desk', account: 'a-studio', model: null } } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByText('Workstation')).toBeVisible())
+    await expect(c.getByText('Claude Code Max on Studio Mac')).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: /Computer/ }))
+    await userEvent.click(within(await screen.findByRole('menu', { name: 'Computer' })).getByText('Studio Mac'))
+    await waitFor(() => expect(getState().workOrders?.[0]?.target).toEqual({ machine: 'studio', account: 'a-studio', model: null }), { timeout: 5000 })
+    update({ workOrders: [{ ...order(null), id: 'order-1', key: 'WO-2' }] })
+    await waitFor(() => expect(getState().workOrders?.[0]?.target).toBeNull())
+    await waitFor(() => expect(c.getByRole('button', { name: 'Build' })).toBeEnabled())
+    await expect(c.getByText('Studio Mac')).toBeVisible()
   },
 }
 
