@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
@@ -7,6 +7,7 @@ import { Button, OverlayHost } from '../../../design-system/index.ts'
 import { actions } from '../../../shell/actions.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { DocPage, DocumentSurface } from './index.ts'
+import { Editor } from './Editor.tsx'
 import { withVersion } from './deckSlides.ts'
 import { addCongVan, addDeck } from './storySetups.ts'
 import { requestReview } from './runReview.ts'
@@ -622,6 +623,31 @@ export const UpdateKeepsCaretInLink: Story = {
     range.selectNodeContents(field)
     range.setEnd(caret.focusNode!, caret.focusOffset)
     await expect(range.toString()).toBe('Unsaved words first. See the price ')
+  },
+}
+
+function PressedLine() {
+  const [incoming, setIncoming] = useState<Block[]>()
+  const pressed = useRef(true)
+  return <>
+    <Editor initial={[{ id: 'tea', type: 'p', text: 'tea tea tea.' }, { id: 'next', type: 'p', text: 'Next line.' }]} incoming={incoming} pressed={pressed} />
+    <Button onMouseDown={e => e.preventDefault()} onClick={() => setIncoming([{ id: 'tea', type: 'p', text: 'tea tea tea tea.' }, { id: 'next', type: 'p', text: 'Next line.' }])}>Bring back</Button>
+  </>
+}
+
+export const UncertainPressGoesToEnd: Story = {
+  name: 'A press whose place is not certain goes to the end of that line, and letters stay in the text',
+  render: () => <PressedLine />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const field = (await c.findByText('tea tea tea.')).closest<HTMLElement>('[contenteditable]')!
+    field.focus()
+    getSelection()!.collapse(field.firstChild, 4)
+    await userEvent.click(c.getByRole('button', { name: 'Bring back' }))
+    await waitFor(() => expect(field).toHaveTextContent('tea tea tea tea.'))
+    await expect(field).toHaveFocus()
+    await userEvent.keyboard('cups')
+    await expect(field).toHaveTextContent('tea tea tea tea.cups')
   },
 }
 

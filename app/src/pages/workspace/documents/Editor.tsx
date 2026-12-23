@@ -12,7 +12,7 @@ import { numericColumns } from './docxText.ts'
 import type { MarkKey, Marks, PastedBlock, Run, Table } from './richText.ts'
 import { cellAt, cellId, cellRuns, cellsOf, tabbedCells, withBlock, withCell, withColumn, withRow } from './tableCells.ts'
 import { openLink } from './links.ts'
-import { carried } from './caretCarry.ts'
+import { carried, pressedOrBefore } from './caretCarry.ts'
 import type { Field } from './caretCarry.ts'
 import { useScrollCue } from './tableScroll.ts'
 import { AskSelection } from './AskSelection.tsx'
@@ -355,8 +355,8 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     const end = c.sel.collapsed ? start : carried(c.before, after, { field: c.id, offset: c.sel.end })
     if (start && end?.field === start.field) return select(refs.current[start.field], start.offset, end.offset)
     if (!c.sure) return select(refs.current[c.id], c.sel.start, c.sel.end)
-    getSelection()?.removeAllRanges()
-    if (root.current?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur()
+    const near = pressedOrBefore(c.before, after, c.id)
+    if (near) placeCaret(refs.current[near], 'end')
   })
   useLayoutEffect(() => {
     const f = focusReq.current

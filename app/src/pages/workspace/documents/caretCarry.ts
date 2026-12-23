@@ -83,3 +83,9 @@ export function carried(before: readonly Field[], after: readonly Field[], spot:
   }
   return null
 }
+
+export function pressedOrBefore(before: readonly Field[], after: readonly Field[], id: string): string | null {
+  const left = new Set(after.map(field => field.id))
+  const upTo = before.slice(0, before.findIndex(field => field.id === id) + 1)
+  return upTo.findLast(field => left.has(field.id))?.id ?? after[0]?.id ?? null
+}

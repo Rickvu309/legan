@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { carried } from './caretCarry.ts'
+import { carried, pressedOrBefore } from './caretCarry.ts'
 import type { Field } from './caretCarry.ts'
 
 const fields = (...texts: string[]): Field[] => texts.map((text, i) => ({ id: 'b' + (i + 1), text }))
@@ -55,6 +55,14 @@ test('no place is given when it is not certain', () => {
   assert.equal(press(fields('tea tea'), fields('tea tea tea'), 'tea |tea'), null)
   assert.equal(press(fields('one two three four'), fields('two one four three'), 'one two| three four'), null)
   assert.equal(carried(fields('Tea'), fields('Tea'), { field: 'gone', offset: 1 }), null)
+})
+
+test('without a certain place, the pressed line is used, or the nearest one left above it', () => {
+  const before = fields('Tea', 'Sugar', 'Milk')
+  assert.equal(pressedOrBefore(before, fields('Tea', 'Sugar and rice', 'Milk'), 'b2'), 'b2')
+  assert.equal(pressedOrBefore(before, [{ id: 'b1', text: 'Tea' }, { id: 'b3', text: 'Milk' }], 'b2'), 'b1')
+  assert.equal(pressedOrBefore(before, [{ id: 'new', text: 'Rope' }], 'b2'), 'new')
+  assert.equal(pressedOrBefore(before, [], 'b2'), null)
 })
 
 test('a press between words never lands inside a word, whatever changed', () => {
