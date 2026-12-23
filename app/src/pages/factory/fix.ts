@@ -1,4 +1,4 @@
-import type { Block, Criterion, TestCase, TestResult, TestRun } from '../../../../shared/index.ts'
+import type { Block, Blueprint, Criterion, TestCase, TestResult, TestRun } from '../../../../shared/index.ts'
 
 type Facts = {
   result: Pick<TestResult, 'note' | 'step' | 'files' | 'tested'>
@@ -18,6 +18,9 @@ const cut = (text: string, max: number): string => {
 }
 
 const lines = (text: string): string[] => text.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+
+export const blueprintsFor = <B extends Pick<Blueprint, 'approved' | 'archivedAt'>>(requirement: string, blueprints: readonly B[]): B[] =>
+  blueprints.filter(one => !one.archivedAt && !!one.approved?.requirements.some(pin => pin.id === requirement))
 
 export function fixOf({ result, testCase, run, criteria }: Facts): Fix {
   const { note, step, files, tested } = result

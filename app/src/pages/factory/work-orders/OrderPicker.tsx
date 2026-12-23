@@ -1,7 +1,10 @@
 import type { ComponentProps } from 'react'
 import type { WorkOrder } from '../../../../../shared/index.ts'
 import { Menu, type usePopover } from '../../../design-system/index.ts'
+import { navigate } from '../../../lib/router.ts'
+import { recordPath } from '../kit/kinds.ts'
 import { useRecords } from '../kit/useEdits.ts'
+import { useFixSource } from '../tests/useFixSource.ts'
 import { LINKS_OFFLINE, linksReachable, pickBlueprint } from './changes.ts'
 import { blueprintItems, orderItems, type MenuItem } from './menus.tsx'
 import type { OrderRow } from './row.ts'
@@ -25,8 +28,14 @@ export function OrderPicker({ label, items, ...placed }: Placed & { label: strin
 }
 
 export function BlueprintPicker({ order, ...placed }: Placed & { order: WorkOrder }) {
-  const blueprints = useRecords('blueprints', order.project)
+  const all = useRecords('blueprints', order.project)
+  const source = useFixSource(order)
+  const blueprints = source?.blueprints ?? all
   const value = order.pins?.blueprint.id ?? null
   const items = blueprintItems(blueprints, value, (id, revision) => { if (id !== value) pickBlueprint(order.id, id, revision) })
+  if (source && !source.blueprints.length) {
+    const { key, title } = source.requirement
+    return <Menu {...placed} width={320} label="Blueprint" items={[{ header: `No approved blueprint for ${key} yet` }, { id: 'open', label: `Open ${title}`, icon: 'facRequirements', trail: key, onSelect: () => navigate(recordPath('requirement', key)) }]} />
+  }
   return <Menu {...placed} width={320} label="Blueprint" search={items.length > 1} placeholder="Find a blueprint…" items={items} />
 }

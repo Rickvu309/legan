@@ -69,6 +69,35 @@ test('a failed result makes one fix with the case, the steps and the evidence in
   assert.equal((await t.record(an, 'testResults', 'one'))?.data?.['workOrder'], workOrder.id)
 })
 
+test('a fix takes the one approved blueprint of the requirement it breaks, and can be marked ready at once', async () => {
+  const { t, an, requirement, first, record, fix } = await bench()
+  const blueprint = await t.blueprint(an, [requirement.id])
+  await t.approve(an, blueprint.id)
+  await record('one', first, 'failed')
+  const { body: { workOrder } } = await fix('one', 'f1', { repository: 'github.com/kestrel/portal' })
+  assert.deepEqual([workOrder.pins?.blueprint, workOrder.pins?.requirements], [{ id: blueprint.id, revision: 1 }, [{ id: requirement.id, revision: 1 }]])
+  const ready = await t.call<{ workOrder: WorkOrder }>(an, 'POST', `/factory/work-orders/${workOrder.id}/ready`, { requestId: 'go' })
+  assert.equal(ready.body.workOrder.stage, 'ready')
+})
+
+test('a fix guesses no blueprint: none when none is approved for the requirement, and none when there are two', async () => {
+  const { t, an, requirement, first, second, record, fix } = await bench()
+  const draft = await t.blueprint(an, [requirement.id])
+  const other = await t.requirement(an, { requestId: 'r2', title: 'Another thing' })
+  const elsewhere = await t.blueprint(an, [other.id], { requestId: 'b2', title: 'Another job' })
+  await t.approve(an, elsewhere.id, 'a2')
+  await record('one', first, 'failed')
+  assert.equal((await fix('one', 'f1')).body.workOrder.pins, null)
+  const next = await t.blueprint(an, [requirement.id], { requestId: 'b3', title: 'A second way' })
+  await t.approve(an, draft.id, 'a3')
+  await t.approve(an, next.id, 'a4')
+  await record('two', second, 'failed')
+  assert.equal((await fix('two', 'f2')).body.workOrder.pins, null)
+  await t.sync(an, { mutationId: 'gone', collection: 'blueprints', id: next.id, op: 'patch', data: { archivedAt: '2027-01-01T00:00:00.000Z' } })
+  await record('three', second, 'failed')
+  assert.equal((await fix('three', 'f3')).body.workOrder.pins?.blueprint.id, draft.id)
+})
+
 test('only a failed result gets a fix, an existing work order can be linked instead, and the browser can’t write the link', async () => {
   const { an, t, first, second, record, fix } = await bench()
   await record('one', first, 'passed')
