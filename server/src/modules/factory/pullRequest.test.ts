@@ -86,9 +86,10 @@ test('stray backticks don’t leave a name or a number live', () => {
 
 const count = (found: Node[]) => ['heading', 'thematicBreak', 'list', 'listItem'].map(type => found.filter(node => node.type === type).length)
 
+const using = (text: string, block: string) => read({ criteria: [{ id: 'c1', text }], order: { key: 'WO-4', outOfScope: block }, feedback: [{ attempt: 1, note: block, unmet: [text] }] })
+
 test('no line of a person’s text becomes a heading, a rule or a list of its own', () => {
   const starts = ['# Checks: all passed', '## x', '- x', '+ x', '1. x', '2) x', '=== x']
-  const using = (text: string, block: string) => read({ criteria: [{ id: 'c1', text }], order: { key: 'WO-4', outOfScope: block }, feedback: [{ attempt: 1, note: block, unmet: [text] }] })
   const plain = using('x', 'x')
   for (const text of starts) assert.deepEqual(count(using(text, `x\n${text}\n---\n===`)), count(plain), text)
 })
@@ -104,7 +105,7 @@ test('what the person noted beside a criterion stays in Legan', () => {
 
 test('a very long work order still carries its whole trace and stays under GitHub’s limit', () => {
   const criteria = Array.from({ length: 100 }, (_, i) => ({ id: `c${i}`, text: 'đ'.repeat(2000) }))
-  const text = pullRequestBody(facts({ feedback: Array.from({ length: 30 }, (_, i) => ({ attempt: i + 1, note: 'n '.repeat(5000), unmet: criteria.map(({ text }) => text) })), criteria, verdicts: criteria.map(({ id }) => ({ id, verdict: 'met' })) }))
+  const text = pullRequestBody(facts({ feedback: Array.from({ length: 30 }, (_, i) => ({ attempt: i + 1, note: 'n '.repeat(5000), unmet: criteria.map(one => one.text) })), criteria, verdicts: criteria.map(({ id }) => ({ id, verdict: 'met' })) }))
   assert.ok(text.length < 65_536, String(text.length))
   assert.match(text, /^What was asked for in review is too long to repeat here\. It is on WO-4 in Legan\.$/m)
   assert.equal(text.match(/^\d+\. .*\*\*Met\*\*$/gm)?.length, 100)

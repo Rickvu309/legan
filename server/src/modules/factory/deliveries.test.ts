@@ -170,14 +170,15 @@ test('a change that seems to hold a key is delivered only when its review says s
   assert.equal((await (await setupDeliveries()).preview()).redacted, false)
 })
 
+const secondText = async (first: { redacted?: boolean }, second: { redacted?: boolean } = {}) => {
+  const t = await setupDeliveries({ decision: 'changes_requested', built: first, note: 'Take the key out.' })
+  const { attempt } = (await t.press('again')).body
+  await t.desk.report(await t.claimed(), [{ seq: 1, type: 'done', text: 'secret summary', evidence: evidence({ branch: 'legan/wo-1-attempt-2', ...second }) }])
+  await t.inTx(tx => t.orders.record(tx, t.person.accountId, { review: { ...t.review, id: 'review-2', attempt: attempt.id, n: 2, decision: 'accepted' } }))
+  return (await t.call<{ pullRequest: { body: string } }>(t.person, 'GET', `/factory/attempts/${attempt.id}/pull-request`)).body.pullRequest.body
+}
+
 test('what a person asked for in review is public, except beside changes that seemed to hold a key', async () => {
-  const secondText = async (first: { redacted?: boolean }, second: { redacted?: boolean } = {}) => {
-    const t = await setupDeliveries({ decision: 'changes_requested', built: first, note: 'Take the key out.' })
-    const { attempt } = (await t.press('again')).body
-    await t.desk.report(await t.claimed(), [{ seq: 1, type: 'done', text: 'secret summary', evidence: evidence({ branch: 'legan/wo-1-attempt-2', ...second }) }])
-    await t.inTx(tx => t.orders.record(tx, t.person.accountId, { review: { ...t.review, id: 'review-2', attempt: attempt.id, n: 2, decision: 'accepted' } }))
-    return (await t.call<{ pullRequest: { body: string } }>(t.person, 'GET', `/factory/attempts/${attempt.id}/pull-request`)).body.pullRequest.body
-  }
   assert.match(await secondText({}), /## Asked for in review\n\n- After attempt 1: Take the key out\./)
   assert.doesNotMatch(await secondText({ redacted: true }), /key|Asked for in review/)
   assert.doesNotMatch(await secondText({}, { redacted: true }), /key|Asked for in review/)
