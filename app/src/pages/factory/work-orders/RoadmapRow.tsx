@@ -77,7 +77,7 @@ export function RoadmapHead({ group, top, current, span, side, split, open, onTo
   return (
     <div className="wor-head-row" style={{ top }}>
       {(split || !span) && (
-        <Button kind="ghost" className="wob-plain wor-group" aria-expanded={open} aria-label={[label, phase && (spanText(phase) || 'no dates'), share].filter(Boolean).join(', ')} onClick={() => onToggle(group)}>
+        <Button kind="ghost" className="wob-plain wor-group" aria-expanded={open} aria-label={[label, phase && (spanText(phase) || 'No dates'), share].filter(Boolean).join(', ')} onClick={() => onToggle(group)}>
           <span className="wor-caret"><Icon name="caretDown" /></span>
           <Icon name="calendar" />
           <span className="wor-group-name" title={label}>{label}</span>

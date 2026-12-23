@@ -19,13 +19,14 @@ export function RoadmapList({ project, facts, view, set, openId, onOpen, onAdd, 
         {groups.map(group => {
           const { id, label, phase, rows, done, counted } = group
           const open = !view.closed.includes(id)
+          const about = [phase && (spanText(phase) || 'No dates'), counted ? `${done} of ${counted} delivered` : !rows.length && 'No work orders'].filter(Boolean).join(', ')
           return (
             <section key={id} className="wor-section" aria-label={label} data-drop={id} data-verdict={held?.carried ? held.verdicts.get(id)?.kind : undefined}>
-              <Button kind="ghost" className="wob-plain wor-section-head" aria-expanded={open} onClick={() => set({ closed: open ? [...view.closed, id] : view.closed.filter(one => one !== id) })}>
+              <Button kind="ghost" className="wob-plain wor-section-head" aria-label={[label, about].filter(Boolean).join(', ')} aria-expanded={open} onClick={() => set({ closed: open ? [...view.closed, id] : view.closed.filter(one => one !== id) })}>
                 <span className="wor-caret"><Icon name="caretDown" /></span>
                 <span className="wor-section-text">
                   <span className="wor-section-name"><b>{label}</b>{phase && phaseState(phase, facts.phases, facts.today) === 'current' && <Tag>Current</Tag>}</span>
-                  <span className="wor-quiet">{[phase && (spanText(phase) || 'No dates'), counted ? `${done} of ${counted} delivered` : !rows.length && 'No work orders'].filter(Boolean).join(', ')}</span>
+                  <span className="wor-quiet">{about}</span>
                 </span>
               </Button>
               {counted > 0 && <span className="wor-section-share" aria-hidden="true"><span style={{ transform: `scaleX(${done / counted})` }} /></span>}
