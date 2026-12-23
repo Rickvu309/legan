@@ -110,6 +110,40 @@ export function settleDocument(id: string | null | undefined) {
   else void flushDocument(id).catch(() => {})
 }
 
+const CLICK_WITHIN_MS = 300
+const CONTROL = 'a, button, input, select, [role=checkbox], [role=button]'
+let restoreAsked = false
+let waiting = false
+function restoreNow(id: string, pressed: { current: boolean }) {
+  if (restoreAsked || !remote()) return
+  restoreAsked = true
+  pressed.current = true
+  void flushDocument(id).catch(() => {})
+  setTimeout(() => { pressed.current = false })
+}
+function restoreAfter(by: 'press' | 'focus', id: string | null | undefined, pressed: { current: boolean }) {
+  if (restoreAsked || waiting || !id) return
+  waiting = true
+  const heard = new AbortController()
+  const now = () => {
+    if (heard.signal.aborted) return
+    heard.abort()
+    waiting = false
+    restoreNow(id, pressed)
+  }
+  const { signal } = heard
+  const soon = () => setTimeout(now)
+  if (by === 'focus') {
+    addEventListener('keyup', now, { signal })
+    soon()
+    return
+  }
+  addEventListener('click', soon, { capture: true, signal })
+  addEventListener('click', e => { if (!(e.target as Element).closest?.(CONTROL)) now() }, { signal })
+  addEventListener('pointercancel', soon, { signal })
+  addEventListener('pointerup', () => setTimeout(now, CLICK_WITHIN_MS), { capture: true, signal })
+}
+
 export const canShowHistory = (doc: Pick<Doc, 'kind' | 'revisions'> | null | undefined, preferences: Preferences) => !!doc && preferences?.history !== false
   && (isDeck(doc) || !available('localDocuments') || !!doc.revisions?.length)
 
@@ -530,7 +564,7 @@ function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefine
     }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const [incoming, setIncoming] = useState<Block[] | null | undefined>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!doc || pending.current) return
     if (shown.current === null || same(shown.current, doc.body)) { shown.current = doc.body; return }
     setIncoming(doc.body)
@@ -668,6 +702,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   const onTitle = (v: string) => { touched(); editing.onTitle(v) }
   const onBody = (body: Block[]) => { touched(); editing.onBody(body) }
   const first = useRef<HTMLDivElement>(null)
+  const pressed = useRef(false)
   const docRoot = useRef<HTMLDivElement>(null)
   const outlineRail = useRef<{ outline: () => Outline | null }>(null)
   const rowEnd = useRef<HTMLDivElement>(null)
@@ -883,8 +918,8 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
             )}
             {template && <div className="ws-doc-chips"><CutTip name={template.standard ? <span>{template.name}<br /><span className="ws-tip-standard">{template.standard}</span></span> : template.name} whole={template.standard}>{ref => <span className="ws-chip ws-tchip"><Icon name="template" /><span ref={ref} className="ws-chip-cut">{template.name}</span></span>}</CutTip></div>}
             {template && <TemplateFields doc={doc!} template={template} readOnly={readOnly} flagged={flagged} />}
-            <div className="ws-doc-body" ref={first}>
-              <Editor key={(doc?.restoredAt || 0) + (review.shows ? ':kept' : '')} initial={(review.shows as Block[] | null) ?? doc?.body ?? []} incoming={(review.shows ? undefined : editing.incoming) as Block[] | undefined} onChange={onBody} onAskLegan={askLegan} onAskAbout={askText} onOpenPage={onOpenPage} readOnly={readOnly || !!review.shows}
+            <div className="ws-doc-body" ref={first} onPointerDownCapture={() => restoreAfter('press', id, pressed)} onFocusCapture={() => restoreAfter('focus', id, pressed)}>
+              <Editor key={(doc?.restoredAt || 0) + (review.shows ? ':kept' : '')} initial={(review.shows as Block[] | null) ?? doc?.body ?? []} incoming={(review.shows ? undefined : editing.incoming) as Block[] | undefined} pressed={pressed} onChange={onBody} onAskLegan={askLegan} onAskAbout={askText} onOpenPage={onOpenPage} readOnly={readOnly || !!review.shows}
                 changed={view === 'reading' ? review.marked ?? marks.marked : undefined} marksArrived={marks.arrived} />
             </div>
             {review.layer}
