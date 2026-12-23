@@ -65,14 +65,20 @@ function Review({ close }: { close: () => void }) {
     <Dialog onClose={close} width={600} title="Changes that weren’t saved">
       <div className="dialog-body">
         <SettingsCard>
-          {asks.map(ask => (
-            <SettingsRow key={ask.id} label={labelOf(ask)} description={details(ask)} control={ask.kind === 'gone' || ask.kind === 'refused'
-              ? <Button size="sm" onClick={() => answer(ask, false)}>Dismiss</Button>
-              : <>
-                  <Button size="sm" kind="ghost" onClick={() => answer(ask, false)}>{ask.kind === 'taken' ? 'Discard' : 'Keep current'}</Button>
-                  <Button size="sm" onClick={() => answer(ask, true)}>{ask.kind === 'taken' ? 'Create as new' : 'Use mine'}</Button>
-                </>} />
-          ))}
+          {asks.map(ask => {
+            const label = labelOf(ask)
+            const choice = (text: string, use: boolean, quiet = false) => (
+              <Button size="sm" {...(quiet && { kind: 'ghost' as const })} aria-label={`${text}: ${label}`} onClick={() => answer(ask, use)}>{text}</Button>
+            )
+            return (
+              <SettingsRow key={ask.id} label={label} description={details(ask)} control={ask.kind === 'gone' || ask.kind === 'refused'
+                ? choice('Dismiss', false)
+                : <>
+                    {choice(ask.kind === 'taken' ? 'Discard' : 'Keep current', false, true)}
+                    {choice(ask.kind === 'taken' ? 'Create as new' : 'Use mine', true)}
+                  </>} />
+            )
+          })}
         </SettingsCard>
       </div>
     </Dialog>

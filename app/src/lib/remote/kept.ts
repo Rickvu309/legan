@@ -46,6 +46,7 @@ export type KeptOptions = {
   locks?: KeptLocks | null | undefined
   tell?: (asks: AskedChange[]) => void
   tab?: string
+  watch?: (fn: (key: string) => void) => () => void
   delay?: number
   later?: (fn: () => void, ms: number) => () => void
 }
@@ -121,7 +122,15 @@ const laterTimer = (fn: () => void, ms: number) => {
   return () => clearTimeout(timer)
 }
 
-export function keepChanges(queue: Queue, { storage, account, locks = null, tell = () => {}, tab = crypto.getRandomValues(new Uint32Array(3)).join('-'), delay = 300, later = laterTimer }: KeptOptions) {
+function newKeys(fn: (key: string) => void) {
+  const hear = (event: StorageEvent) => {
+    if (event.key && event.oldValue === null && event.newValue !== null) fn(event.key)
+  }
+  globalThis.addEventListener?.('storage', hear)
+  return () => globalThis.removeEventListener?.('storage', hear)
+}
+
+export function keepChanges(queue: Queue, { storage, account, locks = null, tell = () => {}, tab = crypto.getRandomValues(new Uint32Array(3)).join('-'), watch = newKeys, delay = 300, later = laterTimer }: KeptOptions) {
   const { server, echoed, pending, pendingByRk, pendingIds, edits, now, index, addPending, dropPending, remember, markDirty, setServer, enqueue, flush: send, landed, keyOf, rk, same } = queue
   const prefix = `${KEPT_PREFIX}${account}.`
   const mine = prefix + tab
@@ -215,8 +224,12 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
     return { data: item.data, baseRev: fieldsOf(item).every(f => fits(item, f, copy)) ? record.rev : 0 }
   }
 
+  const inQuestion = (id: string): boolean => asks.some(a => [a, ...(a.follow ?? [])].some(x => x.id === id || x.id === `${id}.ask`))
+
   function ask(item: Kept, kind: AskKind) {
-    asks.push({ ...item, ask: kind })
+    const known = asks.find(a => a.id === item.id)
+    if (known) known.data = { ...known.data, ...item.data }
+    else asks.push({ ...item, ask: kind })
     note()
     say()
   }
@@ -226,7 +239,7 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
     for (const item of list) {
       const key = keyOf(item.collection, item.record)
       const k = rk(item.collection, item.record)
-      if (!key || pendingIds.has(sentId(item)) || asks.some(a => a.id === item.id)) continue
+      if (!key || pendingIds.has(sentId(item)) || inQuestion(item.id)) continue
       const copy = server.get(k)?.data
       if (item.ask && item.op === 'patch' && copy && fieldsOf(item).every(f => same(copy[f], item.data[f]))) continue
       if (item.ask || (item.op === 'patch' && now() - item.at > OLD_MS)) {
@@ -404,10 +417,15 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
     if (key?.startsWith(prefix) && key !== mine) others.push(key)
   }
   if (locks) void locks.request(mine, {}, () => new Promise<void>(resolve => { release = resolve })).catch(() => {})
-  const taken = Promise.all(others.map(key => {
+  const wait = (key: string) => void locks?.request(key, {}, () => claim(key)).catch(() => {})
+  const unwatch = watch(key => {
+    if (!key.startsWith(prefix) || key === mine || others.includes(key)) return
+    others.push(key)
+    wait(key)
+  })
+  const taken = Promise.all(others.slice().map(key => {
     if (!locks) return claim(key)
-    const wait = () => void locks.request(key, {}, () => claim(key)).catch(() => {})
-    return locks.request(key, { ifAvailable: true }, lock => (lock ? claim(key) : wait())).catch(() => {})
+    return locks.request(key, { ifAvailable: true }, lock => (lock ? claim(key) : wait(key))).catch(() => {})
   }))
 
   return {
@@ -424,6 +442,7 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
       save()
       stopped = true
       off()
+      unwatch()
       release?.()
     },
   }
