@@ -141,7 +141,7 @@ const standIns = {
   createTestRun: ({ requestId, cases, ...input }) => once(requestId, () => made('testRuns', 'trn', 'TR', {
     attempt: null, completedAt: null, ...input, cases: [...new Set(cases as string[])],
   }) as TestRun),
-  fixTestResult: (id, input) => once(input.requestId, () => fixTestResult(id, input, words => made('workOrders', 'wor', 'WO', words) as WorkOrder)),
+  fixTestResult: (id, input) => once(input.requestId, () => fixTestResult(id, input, (words, blueprint) => made('workOrders', 'wor', 'WO', { ...words, pins: blueprint ? approvedPins(blueprint) : null }) as WorkOrder)),
   createFeedback: ({ requestId, ...input }) => once(requestId, () => addFeedback(input)),
   addManyFeedback: ({ requestId, project, theme, items }) => once(requestId, () => (items as Record<string, unknown>[]).map(item => addFeedback({ ...item, project, theme: theme ?? null }))),
   createTheme: ({ requestId, ...input }) => once(requestId, () => addTheme(input)),
