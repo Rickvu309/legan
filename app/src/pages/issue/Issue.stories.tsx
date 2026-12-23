@@ -6,7 +6,7 @@ import type { AppState } from '../../lib/store.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { emptyComputer } from '../../lib/agent/computer.ts'
 import { assemble } from '../../lib/remote/testing/records.ts'
-import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
+import { frameReady, inFrame, page, pageParameters, pressing } from '../StoryPage.tsx'
 import { actions } from '../../shell/actions.ts'
 import { api } from '../../lib/remote/index.ts'
 import { icons, toast } from '../../design-system/index.ts'
@@ -195,6 +195,14 @@ export const BuildModelPicker: Story = {
     expect(await screen.findByRole('button', { name: 'Build model: Claude Opus' })).toBeInTheDocument()
     navigate('/issue/ADV-1')
     expect(await screen.findByRole('button', { name: 'Build model: GPT-6.3 Astra' })).toBeInTheDocument()
+  },
+}
+export const BuildModelPickerOpen: Story = {
+  ...page('/issue/ADV-1'),
+  name: 'Build model picker, open',
+  decorators: [pressing(/^Build model: /)],
+  play: async () => {
+    await waitFor(() => expect(screen.getByRole('menuitemradio', { name: 'Claude Opus' })).toBeVisible())
   },
 }
 
