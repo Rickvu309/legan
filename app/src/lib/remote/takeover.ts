@@ -1,34 +1,44 @@
 import { LEFT_PREFIX, ASIDE, MOST_ASIDE } from './documents.ts'
 import { LEFT_MARK, LIMIT, PREFIX, TAKEN_PREFIX, UNSENT, VALID, read, write } from './drafts.ts'
 import type { DraftStore, Slice } from './drafts.ts'
+import { ONE_WRITER } from './device.ts'
 import { FORMAT, KEPT_PREFIX, isKept } from './kept.ts'
 import type { Data } from './records.ts'
 import { isData, same } from './records.ts'
 
 type KeptStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 
-type Question = { type: 'list' | 'confirm' | 'forget'; account: string; places?: string[] }
+type Question = { type: 'list' | 'confirm' | 'forget'; account: string; app?: string; places?: string[] }
 
 export type Ask = (question: Question) => Promise<unknown>
 
 type Locks = { request<T>(name: string, work: () => Promise<T>): Promise<T> }
 
-export type Taken = { came: number; left: string[] }
+export type Taken = { came: number; left: string[]; busy: string[]; crowded: boolean; settle: () => Promise<void> }
+
+type Waiting = { print: string; stored?: { slice: Slice; key: string; text: unknown } }
 
 export type TakeoverOptions = {
   account: string
+  app?: string
+  at?: string
   storage: KeptStorage
   ask: Ask
   running?: () => DraftStore | null
+  waits?: Map<string, Waiting>
   locks?: Locks | null | undefined
   hash?: (text: string) => Promise<string>
   pause?: (ms: number) => Promise<unknown>
 }
 
-const PLAIN = /^(?:work|session:[^:]+|comment:[^:]+|reply:[^:]+|attempt:[^:]+:answer)$/
+const PLAIN = /^(?:work|session:[^:]+|comment:[^:]+|reply:[^:]+|attempt:[^:]+:answer|factory:[^:]+|factory-chat:[^:]+|factory:(?:comment|reply|new:feedback|new:feedback-many):.+)$/
+const READ_ONCE = /^factory-chat:|^factory:new:(?!feedback)/
 const ANSWER_MS = 10_000
 const STORED_MS = 3000
 const LOOK_MS = 50
+const SETTLED_MS = 400
+const LOOKS = 12
+const GOOD_LOOKS = 2
 
 const parsed = (text: string | null): unknown => {
   try {
@@ -93,31 +103,60 @@ export function openKept(origin: string, { document = globalThis.document, windo
   }
 }
 
-export async function takeOver({ account, storage, ask, running = () => null, locks = globalThis.navigator?.locks, hash = sha, pause = ms => new Promise(resolve => setTimeout(resolve, ms)) }: TakeoverOptions): Promise<Taken> {
-  const takenKey = TAKEN_PREFIX + account
+export async function takeOver({ account, app = '', at = '', storage, ask, running = () => null, waits = new Map(), locks = globalThis.navigator?.locks, hash = sha, pause = ms => new Promise(resolve => setTimeout(resolve, ms)) }: TakeoverOptions): Promise<Taken> {
+  const takenKey = TAKEN_PREFIX + account + (at && `@${at}`)
+  const full = new Set<string>()
+  let crowded = false
+  const nothing = (came = 0): Taken => ({ came, left: [], busy: [], crowded: false, settle: async () => {} })
+  const mine = new Map<string, number>()
+  const known: string[] = []
+  const writing = <T>(work: () => T | Promise<T>): Promise<T> | T => (locks ? locks.request(ONE_WRITER, async () => {
+    await pause(0)
+    const done = await work()
+    await pause(0)
+    return done
+  }) : work())
   const has = (slice: Slice, key: string, value: unknown) => same(read(storage, PREFIX + account)[slice]?.[key], value)
 
-  async function draft(slice: Slice, key: string, value: unknown, replaces: (here: unknown) => Promise<boolean>): Promise<boolean> {
-    if (!Object.hasOwn(VALID, slice) || !VALID[slice](value)) return false
+  async function draft(place: string, slice: Slice, key: string, value: unknown, replaces: (here: unknown) => Promise<boolean>): Promise<{ text: unknown } | null> {
+    if (!Object.hasOwn(VALID, slice) || !VALID[slice](value)) return null
     const before = read(storage, PREFIX + account)[slice]?.[key]
     const replace = before !== undefined && await replaces(before)
     const stored = read(storage, PREFIX + account)
     const drafts: Data = stored[slice] ?? {}
     const store = running()
     const here = store?.getState()[slice]?.[key] ?? drafts[key]
-    if (same(here, value) && has(slice, key, value)) return true
-    if (here === undefined && !UNSENT.test(key) && Object.keys({ ...drafts, ...store?.getState()[slice] }).filter(id => !UNSENT.test(id)).length >= LIMIT) return false
+    if (same(here, value) && has(slice, key, value)) return { text: value }
+    if (here === undefined && !UNSENT.test(key) && Object.keys({ ...drafts, ...store?.getState()[slice] }).filter(id => !UNSENT.test(id)).length >= LIMIT) {
+      crowded = true
+      return null
+    }
     if (store) {
-      if (here !== undefined) return false
+      if (store.getState()[slice]?.[key] !== undefined) full.add(place)
+      if (here !== undefined || slice === 'issueDrafts' || READ_ONCE.test(key)) return null
       store.update({ [slice]: { ...store.getState()[slice], [key]: value } })
       for (let waited = 0; waited < STORED_MS && !has(slice, key, value); waited += LOOK_MS) await pause(LOOK_MS)
-      return has(slice, key, value)
+      return has(slice, key, value) ? { text: value } : null
     }
-    const plain = slice === 'composerDrafts' && PLAIN.test(key)
-    if (here !== undefined && !plain && !(replace && same(here, before))) return false
+    const plain = slice === 'composerDrafts' && PLAIN.test(key) && !isData(parsed(String(value))) && !isData(parsed(String(here)))
+    if (here !== undefined && !plain && !(replace && same(here, before))) {
+      full.add(place)
+      return null
+    }
     const next = here === undefined || (replace && same(here, before)) ? value : joined(String(here), String(value))
     write(storage, PREFIX + account, { ...stored, [slice]: { ...drafts, [key]: next } })
-    return has(slice, key, next)
+    return has(slice, key, next) ? { text: next } : null
+  }
+
+  function stays({ stored: put }: Waiting): boolean {
+    if (!put) return true
+    const { slice, key, text } = put
+    const store = running()
+    const now = store ? store.getState()[slice]?.[key] : text
+    if (!VALID[slice](now) || has(slice, key, now)) return true
+    const stored = read(storage, PREFIX + account)
+    write(storage, PREFIX + account, { ...stored, [slice]: { ...stored[slice], [key]: now } })
+    return false
   }
 
   const keep = (key: string, value: unknown): boolean => {
@@ -154,68 +193,168 @@ export async function takeOver({ account, storage, ask, running = () => null, lo
 
   const loggedOut = () => storage.getItem(LEFT_MARK + account) !== null
 
-  async function work(): Promise<Taken> {
-    if (loggedOut()) return { came: 0, left: [] }
-    const answer = await ask({ type: 'list', account })
-    if (!isData(answer) || !Array.isArray(answer['drafts'])) return { came: 0, left: [] }
-    const known = parsed(storage.getItem(takenKey))
+  function openTaken(): { taken: Data; note: () => void } {
+    const known = parsed(storage.getItem(takenKey) ?? storage.getItem(TAKEN_PREFIX + account))
     const taken: Data = isData(known) ? known : {}
-    const note = () => {
+    return { taken, note() {
       if (Object.keys(taken).length) keep(takenKey, taken)
       else storage.removeItem(takenKey)
-    }
-    const listed = new Set<string>()
-    const confirmed: string[] = []
-    let came = 0
-    for (const item of answer['drafts']) {
-      const parts = isData(item) ? partsOf(item['place']) : null
-      const text = isData(item) && typeof item['value'] === 'string' ? item['value'] : null
-      if (!parts || text === null) continue
-      const place = JSON.stringify(parts)
-      listed.add(place)
-      const print = await hash(text)
-      if (loggedOut()) return { came, left: [] }
-      if (taken[place] !== print) {
-        const [kind, a = '', b = ''] = parts
-        const value = parsed(text)
-        const last = taken[place]
-        const done = kind === 'drafts' ? await draft(a as Slice, b, value, async here => last !== undefined && last === await hash(JSON.stringify(here))) : kind === 'documents' ? document(a, value) : kind === 'changes' && change(a, value)
-        if (!done) continue
-        came++
-        taken[place] = print
-        note()
-      }
-      confirmed.push(place)
-    }
-    for (const place of Object.keys(taken)) if (!listed.has(place)) delete taken[place]
-    const reply = await ask({ type: 'confirm', account, places: confirmed })
-    if (isData(reply) && Array.isArray(reply['gone'])) for (const place of reply['gone']) if (typeof place === 'string') delete taken[place]
-    note()
-    const held = Array.isArray(answer['held']) ? answer['held'].filter(place => typeof place === 'string') : []
-    return { came, left: [...listed].filter(place => !confirmed.includes(place)).concat(held) }
+      if (at) storage.removeItem(TAKEN_PREFIX + account)
+    } }
   }
 
-  return locks ? locks.request('legan.takeover', work) : work()
+  async function confirm(places: string[]): Promise<void> {
+    const reply = await ask({ type: 'confirm', account, app, places })
+    await writing(() => {
+      if (loggedOut()) return
+      const { taken, note } = openTaken()
+      if (isData(reply) && Array.isArray(reply['gone'])) for (const place of reply['gone']) if (typeof place === 'string') delete taken[place]
+      note()
+    })
+    for (const place of places) waits.delete(place)
+  }
+
+  async function look(): Promise<void> {
+    for (const place of mine.keys()) if (loggedOut() || !waits.has(place)) mine.delete(place)
+    if (!mine.size) return
+    const sure = await writing(() => {
+      for (const [place, good] of mine) mine.set(place, stays(waits.get(place)!) ? good + 1 : 0)
+      const safe = [...mine].filter(([, good]) => good >= GOOD_LOOKS).map(([place]) => place)
+      const { taken, note } = openTaken()
+      for (const place of safe) taken[place] = waits.get(place)!.print
+      if (safe.length) note()
+      return safe
+    })
+    for (const place of sure) mine.delete(place)
+    if (!sure.length) return
+    await confirm(sure)
+  }
+
+  async function settle(): Promise<void> {
+    if (known.length || !mine.size) await inTurn(() => confirm(known))
+    for (let looks = 0; mine.size && looks < LOOKS; looks++) {
+      await pause(SETTLED_MS)
+      await inTurn(look)
+    }
+  }
+
+  async function work(): Promise<Taken> {
+    if (loggedOut()) return nothing()
+    const answer = await ask({ type: 'list', account, app })
+    if (!isData(answer) || !Array.isArray(answer['drafts'])) return nothing()
+    const { taken, note } = openTaken()
+    const listed = new Set<string>()
+    const again: { place: string; print: string; store: () => boolean }[] = []
+    let came = 0
+    const store = async (): Promise<boolean> => {
+      for (const item of answer['drafts'] as unknown[]) {
+        const parts = isData(item) ? partsOf(item['place']) : null
+        const text = isData(item) && typeof item['value'] === 'string' ? item['value'] : null
+        if (!parts || text === null) continue
+        const place = JSON.stringify(parts)
+        listed.add(place)
+        const print = await hash(text)
+        if (loggedOut()) return false
+        if (waits.get(place)?.print === print) continue
+        if (taken[place] === print) {
+          known.push(place)
+          waits.set(place, { print })
+          continue
+        }
+        const [kind, a = '', b = ''] = parts
+        const value = parsed(text)
+        if (kind === 'drafts') {
+          const last = taken[place]
+          const stored = await draft(place, a as Slice, b, value, async here => last !== undefined && last === await hash(JSON.stringify(here)))
+          if (!stored) continue
+          waits.set(place, { print, stored: { slice: a as Slice, key: b, text: stored.text } })
+          mine.set(place, 0)
+        } else {
+          const put = () => (kind === 'documents' ? document(a, value) : kind === 'changes' && change(a, value))
+          if (!put()) continue
+          again.push({ place, print, store: put })
+        }
+        came++
+      }
+      return true
+    }
+    if (!(await (running() ? store() : writing(store)))) return nothing(came)
+    if (again.length) await pause(LOOK_MS)
+    for (const { place, print, store } of again) if (store()) {
+      taken[place] = print
+      known.push(place)
+      waits.set(place, { print })
+    }
+    for (const place of Object.keys(taken)) if (!listed.has(place)) delete taken[place]
+    note()
+    const held = Array.isArray(answer['held']) ? answer['held'].filter(place => typeof place === 'string') : []
+    return { came, left: [...listed].filter(place => !waits.has(place)).concat(held), busy: [...full], crowded, settle }
+  }
+
+  const inTurn = <T>(turn: () => Promise<T>): Promise<T> => (locks ? locks.request('legan.takeover', turn) : turn())
+  return inTurn(work)
 }
 
 export type Handover = {
   left(): { collection: string; id: string; stuck: boolean }[]
-  bring(options: Pick<TakeoverOptions, 'account' | 'storage' | 'running'>): Promise<void>
+  bring(options: Pick<TakeoverOptions, 'account' | 'storage' | 'running' | 'pause' | 'locks'>): Promise<{ settled: Promise<unknown> }>
+  landed(store: DraftStore): void
+  freed(state: { composerDrafts?: Data; issueDrafts?: Data }): boolean
   forget(account: string, storage: KeptStorage | null): Promise<void>
 }
 
-export function handover(ask: Ask): Handover {
-  let left: string[] = []
+export type Place = { at: string; ask: Ask }
+
+export function handover(others: readonly Place[], app = ''): Handover {
+  const left = new Map<string, string[]>()
+  const busy = new Set<string>()
+  const waits = new Map(others.map(({ at }) => [at, new Map<string, Waiting>()]))
+  let crowded = false
   return {
-    left: () => left.map(id => ({ collection: 'other-address', id, stuck: true })),
-    bring: options => takeOver({ ...options, ask }).then(taken => { left = taken.left }, () => console.warn('takeover.failed')),
+    left: () => [...left.values()].flat().map(id => ({ collection: 'other-address', id, stuck: true })),
+    async bring(options) {
+      crowded = false
+      const failed = () => console.warn('takeover.failed')
+      const settling: Promise<void>[] = []
+      for (const { at, ask } of others) {
+        await takeOver({ ...options, app, at, ask, waits: waits.get(at)! }).then(taken => {
+          left.set(at, taken.left)
+          for (const place of taken.busy) busy.add(place)
+          crowded ||= taken.crowded
+          settling.push(taken.settle().catch(failed))
+        }, failed)
+      }
+      return { settled: Promise.all(settling) }
+    },
+    landed(store) {
+      for (const { stored } of [...waits.values()].flatMap(at => [...at.values()])) {
+        if (!stored) continue
+        const { slice, key, text } = stored
+        const drafts = store.getState()[slice]
+        if (drafts?.[key] === undefined) store.update({ [slice]: { ...drafts, [key]: text } })
+      }
+    },
+    freed(state) {
+      let any = crowded && Object.keys(state.composerDrafts ?? {}).filter(id => !UNSENT.test(id)).length < LIMIT
+      if (any) crowded = false
+      for (const place of busy) {
+        const [, slice = '', key = ''] = partsOf(place) ?? []
+        if (state[slice as Slice]?.[key] !== undefined) continue
+        busy.delete(place)
+        any = true
+      }
+      return any
+    },
     async forget(account, storage) {
-      const answer = await ask({ type: 'forget', account })
-      const taken = parsed(storage?.getItem(TAKEN_PREFIX + account) ?? null)
-      if (!isData(answer) || !Array.isArray(answer['gone']) || !isData(taken)) return
-      for (const place of answer['gone']) delete taken[String(place)]
-      if (Object.keys(taken).length) storage!.setItem(TAKEN_PREFIX + account, JSON.stringify(taken))
-      else storage!.removeItem(TAKEN_PREFIX + account)
+      await Promise.all(others.map(async ({ at, ask }) => {
+        const answer = await ask({ type: 'forget', account, app, places: [...(left.get(at) ?? []).filter(place => partsOf(place)), ...waits.get(at)!.keys()] })
+        const key = `${TAKEN_PREFIX}${account}@${at}`
+        const taken = parsed(storage?.getItem(key) ?? null)
+        if (!isData(answer) || !Array.isArray(answer['gone']) || !isData(taken)) return
+        for (const place of answer['gone']) delete taken[String(place)]
+        if (Object.keys(taken).length) storage!.setItem(key, JSON.stringify(taken))
+        else storage!.removeItem(key)
+      }))
     },
   }
 }

@@ -1,4 +1,6 @@
 export const PREFIX = 'legan.drafts.'
+export const ONE_WRITER = 'legan.text'
+export const NEW_TAB = 'legan.new.'
 export const LEFT_MARK = 'legan.left.'
 const SWEPT = 'done'
 const DB = 'legan-sync'
@@ -40,6 +42,17 @@ export async function clearSnapshots(indexedDB: MaybeIndexedDB = globalThis.inde
     if (!accounts) return s.clear()
     for (const account of accounts) s.delete(account)
     return undefined
+  })
+  db.close()
+}
+
+export async function clearOthers(indexedDB: MaybeIndexedDB, account: string): Promise<void> {
+  if (!indexedDB?.open) return
+  const db = await openSnapshots(indexedDB)
+  await runSnapshots<IDBValidKey[]>(db, 'readwrite', s => {
+    const all = s.getAllKeys()
+    all.onsuccess = () => { for (const key of all.result) if (key !== account && key !== LAST) s.delete(key) }
+    return all
   })
   db.close()
 }

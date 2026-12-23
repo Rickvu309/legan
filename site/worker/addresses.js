@@ -29,14 +29,15 @@ export function addressOf(url, env) {
   const isTask = own === task
   const other = isTask ? site : task
   const at = { other, others }
+  const moved = ['on', 'back', 'split'].includes(env.TASK_MOVE)
   if (env.TASK_MOVE === 'split' && factory) {
     const places = { factory, task }
     const app = Object.keys(places).find(name => places[name] === own) ?? null
-    return { serves: app ?? 'hub', ...at, linked: true, textAt: null, end: site, hub: site, app, places }
+    return { serves: app ?? 'hub', ...at, linked: true, textAt: app && (isTask ? [site] : [site, task]).join(' '), end: site, hub: site, app, places }
   }
-  if (own === factory && factory) return { serves: 'waiting', ...at, linked: false, textAt: null, end: task, ...alone }
-  if (env.TASK_MOVE === 'on' || env.TASK_MOVE === 'split') return { serves: isTask ? 'task' : staysOnSite(url.pathname) ? 'site' : 'moved', ...at, linked: true, textAt: isTask ? site : null, end: task, ...alone }
-  if (env.TASK_MOVE === 'back') return { serves: isTask ? 'task' : 'site', ...at, linked: true, textAt: isTask ? null : task, end: site, ...alone }
+  if (own === factory && factory) return { serves: 'waiting', ...at, linked: moved, textAt: null, end: task, ...alone }
+  if (env.TASK_MOVE === 'on' || env.TASK_MOVE === 'split') return { serves: isTask ? 'task' : staysOnSite(url.pathname) ? 'site' : 'moved', ...at, linked: true, textAt: isTask ? others.join(' ') : null, end: task, ...alone }
+  if (env.TASK_MOVE === 'back') return { serves: isTask ? 'task' : 'site', ...at, linked: true, textAt: isTask ? null : others.join(' '), end: site, ...alone }
   return { serves: isTask ? 'task' : 'site', ...at, linked: false, textAt: null, end: url.origin, ...alone }
 }
 
