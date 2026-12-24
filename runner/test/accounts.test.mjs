@@ -1,14 +1,20 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHmac } from 'node:crypto'
-import { existsSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import test from 'node:test'
-import { follow, maskEmail, markSignedIn, readAccount, signInRefused, signedInNow, watchAccounts } from '../accounts.mjs'
+import test, { after } from 'node:test'
+import { claudeAddress, follow, maskEmail, markSignedIn, readAccount, signInRefused, signedInNow, watchAccounts } from '../accounts.mjs'
 import { ANYWHERE } from '../command.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { CACHED, setup, withEnv } from './harness.mjs'
+
+const settingsDir = mkdtempSync(join(tmpdir(), 'legan-own-claude-'))
+process.env.CLAUDE_CONFIG_DIR = settingsDir
+for (const name of ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY']) delete process.env[name]
+after(() => rmSync(settingsDir, { recursive: true, force: true }))
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
 const HOUR = 60 * 60 * 1000
@@ -37,9 +43,9 @@ test('a sign-in is reported as a masked label, a plan, an end date and a fingerp
   plant(ctx, 'claude', claude())
   plant(ctx, 'codex', codex())
   const { account } = await read(ctx, 'claude')
-  assert.deepEqual({ ...account, fingerprint: null }, { agent: 'claude', method: 'claude.ai', plan: 'max', label: 'm•••@e•••.com', fingerprint: null, expiresAt: later })
+  assert.deepEqual({ ...account, fingerprint: null }, { agent: 'claude', method: 'claude.ai', plan: 'max', label: 'm•••@e•••.com', fingerprint: null, mark: null, address: null, expiresAt: later })
   assert.match(account.fingerprint, /^[0-9a-f]{64}$/)
-  assert.deepEqual({ ...(await read(ctx, 'codex')).account, fingerprint: null }, { agent: 'codex', method: 'chatgpt', plan: 'plus', label: 'l•••@e•••.org', fingerprint: null, expiresAt: null })
+  assert.deepEqual({ ...(await read(ctx, 'codex')).account, fingerprint: null }, { agent: 'codex', method: 'chatgpt', plan: 'plus', label: 'l•••@e•••.org', fingerprint: null, mark: null, address: null, expiresAt: null })
   assert.equal((await read(ctx, 'claude')).account.fingerprint, account.fingerprint)
   plant(ctx, 'claude', claude({ email: 'MINH.tran@example.com' }))
   assert.equal((await read(ctx, 'claude')).account.fingerprint, account.fingerprint)
@@ -55,13 +61,13 @@ test('a key or a token is named for what it is and never given a fingerprint', a
   const ctx = await setup(t)
   for (const [authMethod, method, label] of [['api_key', 'api_key', 'API key'], ['oauth_token', 'oauth_token', 'Token set on this computer'], ['something_new', 'other', 'Another sign-in method']]) {
     plant(ctx, 'claude', claude({ authMethod, email: 'minh.tran@example.com', loginExpiresAt: null }))
-    assert.deepEqual((await read(ctx, 'claude')).account, { agent: 'claude', method, plan: null, label, fingerprint: null, expiresAt: null })
+    assert.deepEqual((await read(ctx, 'claude')).account, { agent: 'claude', method, plan: null, label, fingerprint: null, mark: null, address: null, expiresAt: null })
   }
   plant(ctx, 'codex', { account: { type: 'apiKey' } })
   assert.equal((await read(ctx, 'codex')).account.method, 'api_key')
   withEnv(t, { CODEX_API_KEY: 'sk-planted-codex-env-key' })
   plant(ctx, 'codex', codex())
-  assert.deepEqual((await read(ctx, 'codex')).account, { agent: 'codex', method: 'api_key', plan: null, label: 'API key', fingerprint: null, expiresAt: null })
+  assert.deepEqual((await read(ctx, 'codex')).account, { agent: 'codex', method: 'api_key', plan: null, label: 'API key', fingerprint: null, mark: null, address: null, expiresAt: null })
 })
 
 test('a person whose address has no safe label still gets a fingerprint', async t => {
@@ -268,4 +274,170 @@ else require(${JSON.stringify(ctx.commands.codex)})`)
   assert.equal(run.status, 'done')
   assert.ok(performance.now() - began < 5000, `it took ${Math.round(performance.now() - began)} ms`)
   await ctx.backend.until(() => machine(ctx).agents.some(agent => agent.id === 'codex'), 8000, 'the agents')
+})
+
+test('until the first check has ended the runner says it has not checked, never that there is no account', async t => {
+  const ctx = await setup(t, { backend: { me: { accountsKey: 'a1'.repeat(32) } } })
+  plant(ctx, 'claude', claude())
+  ctx.home.writeState({ folders: {}, agents: CACHED })
+  ctx.start()
+  await ctx.backend.until(() => reported(ctx, 'claude'), 30000, 'the account')
+  const said = machine(ctx).told.map(text => JSON.parse(text).accounts)
+  const first = said.findIndex(accounts => accounts !== null)
+  assert.ok(first > 0, 'the first poll comes before the check has ended')
+  assert.ok(said[first].some(account => account.agent === 'claude'), JSON.stringify(said))
+})
+
+test('a first check that finds nothing or fails ends with an empty list, and says so once', async t => {
+  const ctx = await setup(t)
+  let changes = 0
+  const watch = me => watchAccounts({ commands: {}, home: ctx.home, me, onChange: () => { changes++ } })
+  for (const me of [async () => ({}), () => { throw new Error('down') }]) {
+    changes = 0
+    const accounts = watch(me)
+    assert.equal(accounts.report(), null)
+    await accounts.check()
+    await accounts.check()
+    assert.deepEqual([accounts.report(), changes], [[], 1])
+  }
+})
+
+const KEY = 'a1'.repeat(32)
+const GATEWAY = 'https://ai.example.net/team/PLANTED-path-key'
+const TOKEN = 'PLANTED-gateway-token'
+const marked = async (ctx, agent, key = KEY) => (await readAccount(agent, { command: ctx.commands[agent], home: ctx.home, key })).account
+const ownSettings = (t, settings) => {
+  const file = join(process.env.CLAUDE_CONFIG_DIR, 'settings.json')
+  mkdirSync(process.env.CLAUDE_CONFIG_DIR, { recursive: true })
+  writeFileSync(file, JSON.stringify(settings))
+  t.after(() => rmSync(file, { force: true }))
+}
+
+test('the same account has one mark on every computer of a workspace, and another in another workspace', async t => {
+  const [laptop, desktop] = [await setup(t), await setup(t)]
+  for (const ctx of [laptop, desktop]) { plant(ctx, 'claude', claude()); plant(ctx, 'codex', codex()) }
+  for (const agent of ['claude', 'codex']) {
+    const { mark, fingerprint } = await marked(laptop, agent)
+    assert.match(mark, /^[0-9a-f]{64}$/)
+    const there = await marked(desktop, agent)
+    assert.equal(there.mark, mark)
+    assert.notEqual(there.fingerprint, fingerprint)
+    assert.notEqual((await marked(desktop, agent, 'b2'.repeat(32))).mark, mark)
+  }
+  assert.notEqual((await marked(laptop, 'claude')).mark, (await marked(laptop, 'codex')).mark)
+  plant(desktop, 'claude', claude({ email: 'mai.truong@example.com' }))
+  const [one, two] = [await marked(laptop, 'claude'), await marked(desktop, 'claude')]
+  plant(desktop, 'claude', claude({ email: 'mai.truong@elsewhere.com' }))
+  const three = await marked(desktop, 'claude')
+  assert.deepEqual([one.label, two.label, three.label], ['m•••@e•••.com', 'm•••@e•••.com', 'm•••@e•••.com'])
+  assert.equal(new Set([one.mark, two.mark, three.mark]).size, 3)
+  plant(desktop, 'claude', claude({ orgId: 'org-2' }))
+  assert.notEqual((await marked(desktop, 'claude')).mark, one.mark)
+})
+
+test('an address and a token, set by variable or in the settings file, are one source on every computer', async t => {
+  const [laptop, desktop] = [await setup(t), await setup(t)]
+  const byToken = { loggedIn: true, authMethod: 'oauth_token' }
+  for (const ctx of [laptop, desktop]) plant(ctx, 'claude', byToken)
+  ownSettings(t, { env: { ANTHROPIC_BASE_URL: GATEWAY, ANTHROPIC_AUTH_TOKEN: TOKEN } })
+  const bySettings = await marked(laptop, 'claude')
+  assert.deepEqual({ ...bySettings, mark: null }, { agent: 'claude', method: 'oauth_token', plan: null, label: 'Custom address', fingerprint: null, mark: null, address: { host: 'ai.example.net', custom: true }, expiresAt: null })
+  assert.match(bySettings.mark, /^[0-9a-f]{64}$/)
+  rmSync(join(process.env.CLAUDE_CONFIG_DIR, 'settings.json'))
+  withEnv(t, { ANTHROPIC_BASE_URL: `${GATEWAY}/`, ANTHROPIC_AUTH_TOKEN: 'PLANTED-another-token' })
+  assert.deepEqual(await marked(desktop, 'claude'), bySettings)
+  process.env.ANTHROPIC_BASE_URL = 'https://ai.example.net/other'
+  const other = await marked(desktop, 'claude')
+  assert.equal(other.address.host, 'ai.example.net')
+  assert.notEqual(other.mark, bySettings.mark)
+})
+
+test('a key in the user part or the query of an address does not make the same server another source', async t => {
+  const ctx = await setup(t)
+  plant(ctx, 'claude', { loggedIn: true, authMethod: 'oauth_token' })
+  withEnv(t, { ANTHROPIC_BASE_URL: 'https://ai.example.net/team', ANTHROPIC_AUTH_TOKEN: TOKEN })
+  const { mark } = await marked(ctx, 'claude')
+  for (const url of ['https://laptop:PLANTED@ai.example.net/team', 'https://ai.example.net/team/?key=PLANTED-1', 'https://AI.example.net:443/team#PLANTED']) {
+    process.env.ANTHROPIC_BASE_URL = url
+    assert.equal((await marked(ctx, 'claude')).mark, mark, url)
+  }
+  process.env.ANTHROPIC_BASE_URL = 'http://ai.example.net/team'
+  assert.notEqual((await marked(ctx, 'claude')).mark, mark)
+})
+
+test('an address on the computer itself has no mark, so two computers never share it', async t => {
+  const ctx = await setup(t)
+  plant(ctx, 'claude', { loggedIn: true, authMethod: 'oauth_token' })
+  withEnv(t, { ANTHROPIC_BASE_URL: '', ANTHROPIC_AUTH_TOKEN: TOKEN })
+  for (const host of ['localhost:4000', 'LOCALHOST', 'proxy.localhost', '127.0.0.1:4000', '127.8.8.8', '0.0.0.0:4000', '[::1]:4000', '[::ffff:127.0.0.1]']) {
+    process.env.ANTHROPIC_BASE_URL = `http://${host}`
+    const { mark, address } = await marked(ctx, 'claude')
+    assert.deepEqual([mark, address.custom], [null, true], host)
+  }
+})
+
+test('a key, a plan’s token and a sign-in that names no address have no mark', async t => {
+  const ctx = await setup(t)
+  for (const authMethod of ['api_key', 'oauth_token', 'api_key_helper', 'third_party', 'something_new']) {
+    plant(ctx, 'claude', claude({ authMethod }))
+    const { mark, address } = await marked(ctx, 'claude')
+    assert.deepEqual([mark, address], [null, null], authMethod)
+  }
+  plant(ctx, 'claude', claude({ email: null }))
+  assert.equal((await marked(ctx, 'claude')).mark, null)
+  plant(ctx, 'codex', { account: { type: 'apiKey' } })
+  assert.equal((await marked(ctx, 'codex')).mark, null)
+})
+
+test('an address without a token of its own leaves the sign-in what it is and is only named', async t => {
+  const ctx = await setup(t)
+  plant(ctx, 'claude', claude())
+  const direct = await marked(ctx, 'claude')
+  withEnv(t, { ANTHROPIC_BASE_URL: GATEWAY })
+  assert.deepEqual(await marked(ctx, 'claude'), { ...direct, address: { host: 'ai.example.net', custom: false } })
+  plant(ctx, 'claude', claude({ authMethod: 'oauth_token' }))
+  const { mark, label, address } = await marked(ctx, 'claude')
+  assert.deepEqual([mark, label, address], [null, 'Token set on this computer', { host: 'ai.example.net', custom: false }])
+})
+
+test('the address is read as Claude Code reads it: the settings file first, also when it is empty there', () => {
+  const env = { ANTHROPIC_BASE_URL: 'https://shell.example.com' }
+  assert.equal(claudeAddress({}, env).host, 'shell.example.com')
+  assert.equal(claudeAddress({ env: { ANTHROPIC_BASE_URL: 'https://file.example.com:8443' } }, env).host, 'file.example.com:8443')
+  assert.equal(claudeAddress({ env: { ANTHROPIC_BASE_URL: '' } }, env), null)
+  for (const value of ['https://api.anthropic.com', 'not an address', 'file:///etc/passwd', 7]) assert.equal(claudeAddress({ env: { ANTHROPIC_BASE_URL: value } }, {}), null, String(value))
+  assert.equal(claudeAddress({ env: { ANTHROPIC_BASE_URL: 'https://name:PLANTED@gate.example.com/x?key=PLANTED' } }, {}).host, 'gate.example.com')
+})
+
+test('the runner asks for the workspace key once, reports marks, and no token or path of the address leaves the computer', async t => {
+  const ctx = await setup(t, { backend: { me: { accountsKey: KEY } } })
+  plant(ctx, 'claude', { loggedIn: true, authMethod: 'oauth_token' })
+  withEnv(t, { ANTHROPIC_BASE_URL: GATEWAY, ANTHROPIC_AUTH_TOKEN: TOKEN })
+  const { runner, lines } = ctx.start({ probeEveryMs: 150 })
+  await ctx.backend.until(() => reported(ctx, 'claude')?.mark, 30000, 'the mark')
+  const { mark } = reported(ctx, 'claude')
+  const polls = machine(ctx).polls
+  await ctx.backend.until(() => machine(ctx).polls > polls + 3, 30000, 'more status checks')
+  await runner.close()
+  const asked = () => ctx.backend.log.filter(l => l.route === 'GET /api/runner/me').length
+  assert.equal(asked(), 1)
+  if (process.platform !== 'win32') assert.equal(statSync(join(ctx.home.home, 'accounts.shared-key')).mode & 0o777, 0o600)
+  machine(ctx).accounts = null
+  ctx.start()
+  await ctx.backend.until(() => reported(ctx, 'claude'), 30000, 'the restarted runner')
+  assert.equal(reported(ctx, 'claude').mark, mark)
+  assert.equal(asked(), 1)
+  const files = readdirSync(ctx.home.home).filter(name => name.startsWith('accounts')).map(name => readFileSync(join(ctx.home.home, name), 'utf8'))
+  for (const text of [...machine(ctx).told, ...files, lines.join('\n')]) assert.ok(!text.includes('PLANTED'), text)
+  assert.ok(![...machine(ctx).told, lines.join('\n')].some(text => text.includes(KEY)))
+})
+
+test('a computer paired again never reports a mark made with the key of the pairing before', async t => {
+  const ctx = await setup(t, { backend: { me: { accountsKey: KEY } } })
+  plant(ctx, 'claude', claude())
+  const { runner } = ctx.start()
+  await ctx.backend.until(() => reported(ctx, 'claude')?.mark, 30000, 'the mark')
+  await runner.close()
+  ctx.home.writeConfig({ ...ctx.home.readConfig(), machineId: 'mch_another' })
+  assert.equal(watchAccounts({ commands: ctx.commands, home: ctx.home }).report().find(a => a.agent === 'claude').mark, null)
 })
