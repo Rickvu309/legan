@@ -14,4 +14,4 @@ dependencies:
 public: [index.ts]
 enforce_public_types: true
 max_public_names: 4
-owns_tables: [factory_counters, factory_requests, factory_revisions, factory_attempts, factory_agent_runs, factory_cases_read, factory_test_jobs, factory_decisions, factory_pulls]
+owns_tables: [factory_counters, factory_requests, factory_revisions, factory_attempts, factory_agent_runs, factory_cases_read, factory_test_jobs, factory_decisions, factory_pulls, factory_presses]
