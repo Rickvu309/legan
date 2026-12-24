@@ -169,17 +169,42 @@ export async function eraseAccount(platform: Pick<Platform, 'db' | 'files' | 'lo
   return found
 }
 
-async function othersOf(db: Queryable, { steps, signIn }: Plan, accountId: AccountId): Promise<Map<string, number>> {
-  const counts = new Map<string, number>()
-  for (const { table } of steps.filter(step => step.owned)) {
-    const { rows } = await db.query<{ n: number }>(`select count(*)::int as n from ${table} where account_id is not null and account_id <> $1`, [accountId])
-    counts.set(table, rows[0]?.n ?? 0)
+type Census = { owned: Map<string, number>; whole: Map<string, number>; shares: Map<AccountId, Map<string, number>> }
+
+async function countEach(db: Queryable, steps: readonly Step[], whereOf: (step: Step) => string, who: readonly unknown[]): Promise<Map<string, number>> {
+  if (!steps.length) return new Map()
+  const { rows } = await db.query<{ name: string; n: number }>(`${WHO} ${steps.map(step => `select '${step.table}' as name, count(*)::int as n from ${step.table} where ${whereOf(step)}`).join(' union all ')}`, who)
+  return new Map(rows.map(({ name, n }) => [name, n]))
+}
+
+async function censusOf(db: Queryable, plan: Plan, accountId: AccountId, others: readonly AccountId[]): Promise<Census> {
+  const owned = plan.steps.filter(step => step.owned)
+  const unowned = plan.steps.filter(step => !step.owned)
+  const shares: Census['shares'] = new Map()
+  for (const other of others) shares.set(other, await countEach(db, unowned, step => step.where, [other, await addressesOf(db, plan, other)]))
+  return {
+    owned: await countEach(db, owned, () => 'account_id is not null and account_id <> (select id from erasing)', [accountId, []]),
+    whole: await countEach(db, unowned, () => 'true', [accountId, []]),
+    shares,
   }
-  if (signIn) {
-    const { rows } = await db.query<{ n: number }>(`with owned(account_id, address) as (${signIn}) select count(*)::int as n from owned where account_id <> $1`, [accountId])
-    counts.set('the list of accounts', rows[0]?.n ?? 0)
-  }
-  return counts
+}
+
+const lost = (was: ReadonlyMap<string, number>, is: ReadonlyMap<string, number> | undefined) => [...was].flatMap(([table, n]) => ((is?.get(table) ?? 0) < n ? [table] : []))
+
+function wronglyDeleted(before: Census, after: Census, found: Found): string[] {
+  return [
+    ...new Set([
+      ...lost(before.owned, after.owned),
+      ...[...before.whole].flatMap(([table, n]) => (n - (after.whole.get(table) ?? 0) === (found.rows[table] ?? 0) ? [] : [table])),
+      ...[...before.shares].flatMap(([other, share]) => lost(share, after.shares.get(other))),
+    ]),
+  ].toSorted()
+}
+
+async function otherAccounts(db: Queryable, { signIn }: Plan, accountId: AccountId): Promise<AccountId[]> {
+  if (!signIn) return []
+  const { rows } = await db.query<{ account_id: AccountId }>(`with owned(account_id, address) as (${signIn}) select distinct account_id from owned where account_id <> $1`, [accountId])
+  return rows.map(row => row.account_id)
 }
 
 function rehearsalOf(config: Config, filesDir: string): Config {
@@ -190,7 +215,7 @@ function rehearsalOf(config: Config, filesDir: string): Config {
 
 const MODES = ['count', 'rehearse', 'confirm', 'erase', 'again'] as const
 type Mode = (typeof MODES)[number]
-export type EraseAnswer = { outcome: 'counted' | 'confirmed' | 'erased' | 'no_account' | 'wrong_address' } & Partial<Found> & { notCompared?: string[] }
+export type EraseAnswer = { outcome: 'counted' | 'confirmed' | 'erased' | 'no_account' | 'wrong_address' } & Partial<Found>
 
 async function answerOf(platform: Platform, modules: readonly Module[], mode: Mode, accountId: AccountId, addressHash: string | undefined, tell: (note: string) => void): Promise<EraseAnswer> {
   if (mode === 'rehearse') await migrate(platform.db, modules)
@@ -202,12 +227,12 @@ async function answerOf(platform: Platform, modules: readonly Module[], mode: Mo
   if (mode === 'confirm') return { outcome: 'confirmed' }
   if (mode !== 'rehearse') return { outcome: 'erased', ...(await eraseAccount(platform, handles, accountId, { found, tell })) }
   const plan = await planOf(platform.db, handles)
-  const before = await othersOf(platform.db, plan, accountId)
+  const others = await otherAccounts(platform.db, plan, accountId)
+  const before = await censusOf(platform.db, plan, accountId, others)
   await eraseAccount(platform, handles, accountId, { settleMs: 0, stopMs: 0, found })
-  const after = await othersOf(platform.db, plan, accountId)
-  const changed = [...before].flatMap(([table, n]) => (after.get(table) === n ? [] : [table]))
-  if (changed.length) throw new Error(`The rehearsal changed rows of other accounts in ${changed.join(', ')}. Correct the erase rule of the module that owns the table.`)
-  return { outcome: 'erased', ...found, notCompared: plan.steps.filter(step => !step.owned).map(step => step.table).toSorted() }
+  const wrong = wronglyDeleted(before, await censusOf(platform.db, plan, accountId, others), found)
+  if (wrong.length) throw new Error(`The rehearsal deleted rows that are not this account's in ${wrong.join(', ')}. Correct the erase rule of the module that owns the table.`)
+  return { outcome: 'erased', ...found }
 }
 
 export async function runErase(modules: readonly Module[], env: Record<string, string | undefined>, [mode, id, addressHash]: readonly string[], tell: (note: string) => void = () => {}): Promise<EraseAnswer> {
