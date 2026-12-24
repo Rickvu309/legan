@@ -580,3 +580,14 @@ test('a run keeps the agent’s list beside its evidence, and a list it can’t 
     assert.deepEqual([kept?.state, kept?.evidence, kept?.said], ['done', facts, i ? null : said])
   }
 })
+
+test('a build takes no files with an answer, and the question stays open for text', async () => {
+  const s = await bench()
+  const run = await s.start(work(s.laptop.machineId))
+  const spec = only(await s.claim(s.laptop.token))
+  await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'question', text: 'Which zone?' }])
+  const file = await s.files.put(s.accountId, { name: 'zones.txt', body: new TextEncoder().encode('UTC'), source: 'upload' })
+  await assert.rejects(s.runs.answer(s.accountId, run.id, { text: 'In the file.', inputs: [{ fileId: file.id, path: 'inputs/zones.txt' }] }), { code: 'build_takes_no_files' })
+  assert.equal(await s.state(run), 'waiting_input')
+  assert.equal((await answer(s, s.accountId, run)).message, 'In UTC.')
+})

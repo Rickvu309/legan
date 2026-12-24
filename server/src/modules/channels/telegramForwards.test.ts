@@ -599,3 +599,18 @@ test('a forward that is read after its comment could not be acted on gets its qu
   assert.deepEqual(await c.items(), ['ISS-1'])
   assert.deepEqual(await c.computer.claim(), [])
 })
+
+for (const names of [['lease.txt'], ['lease.txt', 'plan.txt']]) for (const words of ['Use the year in here', null]) test(`${names.length === 1 ? 'a file' : 'two files'} ${words ? 'with text' : 'without text'} as the answer to Legan’s question reach${names.length === 1 ? 'es' : ''} the work that asked`, async t => {
+  const c = await writing(t)
+  const asked = await c.asksFor('Which year?')
+  for (const [i, name] of names.entries()) await c.post({ ...(i === 0 && words && { caption: words }), ...(names.length > 1 && { media_group_id: 'answer' }), document: { file_id: `F${i}`, file_unique_id: `U${i}`, file_name: name, file_size: 12 } })
+  c.s.platform.clock.advance(2100)
+  await c.settle()
+  const [run, ...more] = await c.computer.claim()
+  assert.ok(run)
+  assert.deepEqual(more, [])
+  assert.deepEqual(run.inputs.map(input => input.path), names.map(name => `inputs/${name}`))
+  assert.match(run.prompt, words ? /Use the year in here/ : /See the attached files\./)
+  const [before, after] = await Promise.all([asked, run].map(one => c.s.runs.get(c.accountId, one.id)))
+  assert.deepEqual([after?.sessionId, after?.agent, after?.issueId], [before?.sessionId, before?.agent, 'ISS-1'])
+})
