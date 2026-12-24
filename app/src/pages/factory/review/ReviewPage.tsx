@@ -26,6 +26,7 @@ import './review.css'
 const NO_BREAK = '\u00a0'
 const TWO_PANES = 900
 const PHONE = 480
+const ABOVE = 16
 const PATCH_BYTES = 24_000_000
 
 function Intro({ review }: { review: ReviewState }) {
@@ -94,6 +95,7 @@ function Review({ order, attempt, attempts }: { order: WorkOrder; attempt: WorkA
   const body = useRef<HTMLDivElement>(null)
   const bar = useRef<HTMLElement>(null)
   const checks = useRef<HTMLElement>(null)
+  const scroll = useRef<HTMLDivElement>(null)
   useToastClearance(bar)
   const { root, writing, setWriting, set, draft } = review
   const [width, setWidth] = useState(TWO_PANES)
@@ -111,9 +113,10 @@ function Review({ order, attempt, attempts }: { order: WorkOrder; attempt: WorkA
     setAsked(asked + 1)
   }
   useEffect(() => {
-    if (!asked) return
-    checks.current?.focus({ preventScroll: true })
-    checks.current?.scrollIntoView({ block: 'start' })
+    const [section, column] = [checks.current, scroll.current]
+    if (!asked || !section || !column) return
+    section.focus({ preventScroll: true })
+    column.scrollTop += section.getBoundingClientRect().top - column.getBoundingClientRect().top - ABOVE
   }, [asked])
   useLayoutEffect(() => {
     const el = body.current
@@ -134,7 +137,7 @@ function Review({ order, attempt, attempts }: { order: WorkOrder; attempt: WorkA
       <div ref={root} tabIndex={-1} className="fac-rv-root" data-side={narrow ? side : undefined} data-writing={writing || undefined}>
         {narrow && !writing && <div className="fac-rv-switch"><SegmentedControl variant="inset" fill label="Show" value={side} onChange={picked => setSide(picked as 'judge' | 'files')} options={[{ id: 'judge', label: phone ? 'Criteria' : 'Criteria and checks' }, { id: 'files', label: 'Files' }]} /></div>}
         <div className="fac-rv-left">
-          <div className="fac-rv-scroll">
+          <div ref={scroll} className="fac-rv-scroll">
             <Intro review={review} />
             <FollowUps order={order} attempts={attempts} only={attempt.id} />
             <Criteria review={review} />

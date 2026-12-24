@@ -139,7 +139,12 @@ export const Failing: Story = {
     await expect(checks.getByText(/^This build changed package\.json\./)).toBeVisible()
     await expect(checks.queryByText(/^Without the change/)).toBeNull()
     await userEvent.click(decisionOf(canvasElement).getByRole('button', { name: 'Checks: 2 failed, 1 not run' }))
-    await waitFor(() => expect(within(canvasElement).getByRole('region', { name: 'Tests and checks' })).toHaveFocus())
+    const region = within(canvasElement).getByRole('region', { name: 'Tests and checks' })
+    await waitFor(() => expect(region).toHaveFocus())
+    const column = region.closest('.fac-rv-scroll')!.getBoundingClientRect()
+    await expect(within(canvasElement).getByRole('link', { name: 'WO-7' }).getBoundingClientRect().top, 'the header stays').toBeGreaterThanOrEqual(0)
+    await expect(region.getBoundingClientRect().top, 'the checks are in view').toBeGreaterThanOrEqual(column.top)
+    await expect(region.getBoundingClientRect().top).toBeLessThan(column.bottom)
   },
 }
 
