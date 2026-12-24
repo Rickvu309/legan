@@ -316,8 +316,8 @@ test('a held poll beats through the whole app, uncompressed, and ends as plain J
   const send = () => request('POST', '/api/runner/poll', { token, body: { agents: [], running: [] }, headers: { 'accept-encoding': 'gzip, deflate, br' } })
   const res = await send()
   assert.deepEqual(
-    [res.status, res.headers.get('x-legan-poll-beat'), res.headers.get('content-encoding'), res.headers.get('cache-control'), res.headers.get('x-accel-buffering')],
-    [200, '100', null, 'no-cache, no-transform', 'no'],
+    [res.status, res.headers.get('x-legan-answer'), res.headers.get('x-legan-poll-beat'), res.headers.get('content-encoding'), res.headers.get('cache-control'), res.headers.get('x-accel-buffering')],
+    [200, '1', '100', null, 'no-cache, no-transform', 'no'],
   )
   const { reader, next } = chunks(res)
   assert.equal(await next(), ' ')

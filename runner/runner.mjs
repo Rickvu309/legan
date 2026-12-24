@@ -209,12 +209,18 @@ export function createRunner({
   }
 
   async function retrying(run, request) {
+    let sentAt = run.sentAt
+    let tries = 0
     for (let attempt = 0; ; attempt++) {
       try {
         return await request()
       } catch (error) {
-        if (!(error instanceof Unreachable) || attempt >= retryMs.length) throw error
-        await pause(retryMs[attempt], run.work.signal)
+        if (!(error instanceof Unreachable) || lifetime.signal.aborted) throw error
+        if (attempt === 0) log(`run ${run.id}: ${error.message} Trying again.`)
+        if (run.sentAt !== sentAt) tries++
+        if (tries > retryMs.length) throw error
+        sentAt = run.sentAt
+        await pause(retryMs[Math.min(attempt, retryMs.length - 1)], run.work.signal)
       }
     }
   }
