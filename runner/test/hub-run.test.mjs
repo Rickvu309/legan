@@ -30,6 +30,7 @@ const PROGRAM = `
   const key = execFileSync('sh', ['-c', settings.apiKeyHelper], { encoding: 'utf8' })
   say({ pid: process.pid, args: process.argv.slice(2), cwd: process.cwd(), env: process.env, tty: [process.stdin.isTTY, process.stdout.isTTY].map(Boolean), size: process.stdout.getWindowSize?.() ?? null, file, settings, key })
   for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(name, () => { say({ signal: name }); if (!process.env.STAYS) process.exit(name === 'SIGINT' ? 7 : 0) })
+  process.stdout.on('resize', () => say({ resized: process.stdout.getWindowSize() }))
   const then = process.env.THEN
   if (then === 'wait') setInterval(() => {}, 1000)
   else if (then === 'signal') process.kill(process.pid, 'SIGKILL')
@@ -217,4 +218,17 @@ test('it says why it can’t start, with a next step, and starts nothing', POSIX
   hubUse(w.home).save({ ...hubUse(w.home).read(), address: '127.0.0.1:9' })
   assert.match(await said(w, ['claude']), /The hub on Desktop can’t be reached.*turned on/s)
   assert.deepEqual([w.seen(), w.sessions()], [[], []])
+})
+
+for (const [end, signal, code] of [['ctrl+c', 'SIGINT', 7], ['hangup', 'SIGHUP', 0]]) test(`a pseudo terminal: ${end}`, POSIX, async t => {
+  const w = await laptop(t)
+  const child = spawn('python3', [fileURLToPath(new URL('terminal.py', import.meta.url)), process.execPath, CLI, 'hub', 'run', 'claude', '-x', end], { cwd: w.work, env: { ...w.env, THEN: 'wait', TERM: 'xterm' } })
+  let said = ''
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', piece => { said += piece })
+  await new Promise(ok => child.once('close', ok))
+  const [start, ...more] = w.seen()
+  assert.ok(start, said)
+  t.diagnostic(JSON.stringify({ platform: process.platform, tty: start.tty, size: start.size, more, said, sessions: w.sessions(), alive: alive(start.pid) }))
+  assert.deepEqual([start.tty, start.size, more, w.sessions(), alive(start.pid)], [[true, true], [77, 33], [{ resized: [99, 44] }, { signal }], [], false])
+  assert.match(said, new RegExp(`ended ${code}`))
 })

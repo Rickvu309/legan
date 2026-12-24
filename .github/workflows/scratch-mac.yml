@@ -1,0 +1,20 @@
+name: scratch-mac
+on:
+  push:
+    branches: [remote/scratch/leg-460-mac/hub-run]
+permissions:
+  contents: read
+jobs:
+  hub-run:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - run: sw_vers; node --version; node --test --test-concurrency=1 runner/test/hub-run.test.mjs runner/test/hub-near.test.mjs runner/test/hub-service.test.mjs
+      - if: always()
+        run: python3 -c 'import platform; print(platform.platform())'; node --test --test-name-pattern='pseudo terminal' runner/test/hub-run.test.mjs
