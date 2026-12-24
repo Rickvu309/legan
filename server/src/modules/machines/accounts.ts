@@ -266,13 +266,8 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
       }
     },
     async replaced(tx, before, after) {
-      const { rows } = await tx.query<Pick<Row, 'agent' | 'choice' | 'version' | 'connected'>>("select agent, choice, version, connected from machines_accounts where machine_id = $1", [before.machineId])
-      const now = clock.now()
-      for (const { agent, choice, version, connected } of rows) {
-        await tx.query('insert into machines_accounts (id, account_id, machine_id, agent, choice, version, connected, checked_at) values ($1, $2, $3, $4, $5, $6, $7, $8)', [
-          newId('agac', now.getTime()), after.accountId, after.machineId, agent, choice, version, connected && JSON.stringify(connected), now,
-        ])
-      }
+      await tx.query('update machines_accounts set machine_id = $2, detected = null, checked_at = $3 where machine_id = $1', [before.machineId, after.machineId, clock.now()])
+      for (const row of await rowsOf(tx, after.machineId)) await reconcile(tx, row)
     },
     async changed(tx, machine, change) {
       if (change !== 'revoked') return

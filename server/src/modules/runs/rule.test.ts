@@ -182,6 +182,7 @@ for (const { name, places, home = null, chat, build } of [
   { name: 'one of them is on the default computer', places: [place(OLD), onB()], home: 'desktop', chat: B, build: B },
   { name: 'the shown addresses differ', places: [place(OLD), onB({ label: 'l•••@e•••.org' })], chat: null, build: null },
   { name: 'every computer sends its mark', places: [place(), onB()], chat: null, build: null },
+  { name: 'two others send different marks', places: [place(), onB(), place({ ...OLD, source: 'agac_old/1', own: 'agac_old/1', machine: 'old', machineName: 'Old' })], chat: null, build: null },
 ] as { name: string; places: SourcePlace[]; home?: string; chat: string | null; build: string | null }[]) {
   test(`two accounts that look the same, from a computer with an old runner: ${name}`, () => {
     for (const kind of KINDS) {
@@ -223,6 +224,21 @@ test('a program that only somebody else’s computer has is never taken from the
   const given = { ...theirs, computers: [computer('desktop', 'Desktop', { owner: 'acct_other' }), computer('laptop', 'Laptop')] }
   assert.deepEqual(told(decide(ask('chat', { pick: { agent: 'codex' } }), given)), { source: null, model: null, machine: null, reason: 'picked', because: null, waits: { state: 'no_place', computer: null } })
   assert.deepEqual(told(decide(ask('chat', { pick: { agent: 'codex', machine: 'desktop' } }), given)), { refused: 'not_your_source', waits: null })
+})
+
+const GONE = 'claude/mark/gone'
+const goneIs: Partial<RuleAsk>[] = [{ setting: { ...setting, source: GONE } }, { earlier: { source: GONE, agent: 'claude', model: null, machine: 'desktop' } }]
+
+test('a pick that names only the program keeps an account that is gone, as without the pick, and one that also names a computer uses the account there', () => {
+  for (const over of goneIs) {
+    for (const kind of KINDS) {
+      const [plain, picked, placed] = [undefined, { agent: 'claude' as const, model: 'haiku' }, { agent: 'claude' as const, machine: 'laptop' }].map(pick => decide(ask(kind, { ...over, ...(pick && { pick }) }), facts(place())))
+      const waits = { state: 'no_place', computer: null }
+      if (NEVER_WAITS.includes(kind)) assert.deepEqual([told(picked!), told(plain!)], Array.from({ length: 2 }, () => ({ refused: 'cannot_start', waits })), kind)
+      else assert.deepEqual([told(picked!), 'source' in plain! && [plain.source, plain.waits]], [{ source: GONE, model: 'haiku', machine: null, reason: 'picked', because: null, waits }, [GONE, waits]], kind)
+      assert.equal('machine' in placed! && placed.machine, 'laptop', kind)
+    }
+  }
 })
 
 test('a build runs only where the repository is, and says so', () => {

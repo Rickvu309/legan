@@ -483,6 +483,33 @@ test('a queued run its computer still holds says why it waits once that computer
   assert.deepEqual(await why(), ['running', null, null])
 })
 
+test('a held run wakes no computer while the one that holds it is there, and wakes another one with the same account when it goes', async () => {
+  const s = await setup()
+  const { accountId, token, run } = await requeuedRun(s)
+  const other = await s.pair(accountId, 'Desk')
+  await s.poll(token, [run.id])
+  s.platform.clock.advance(41_000)
+  await s.poll(other.token)
+  await s.poll(token, [run.id])
+  assert.equal((await s.runs.get(accountId, run.id))?.queuedCause, 'still_held')
+  let woken = 0
+  const stop = await s.platform.db.listen('runs_work', account => { if (account === accountId) woken++ })
+  const settled = async () => {
+    woken = 0
+    await sweepReasons(s)
+    await s.platform.db.query("select pg_notify('runs_work', 'last')")
+    await new Promise(resolve => setTimeout(resolve, 100))
+    return woken
+  }
+  assert.equal(await settled(), 0)
+  s.platform.clock.advance(30_000)
+  await s.poll(other.token)
+  s.platform.clock.advance(30_000)
+  assert.ok(await settled() > 0)
+  await stop()
+  assert.deepEqual((await s.claim(other.token)).map(r => r.id), [run.id])
+})
+
 test('a held run says its computer is offline while it is, and stopping it lets the work be sent again', async () => {
   const s = await setup()
   const { accountId, token, run } = await requeuedRun(s)

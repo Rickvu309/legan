@@ -38,7 +38,7 @@ export function saysWaiting({ state, computer, version = null }: WaitsFor, { kin
   }
   if (state !== 'no_place' && state !== 'ready') return NAMED[state](agent, computer ? `“${computer}”` : 'your computer', version)
   if (!computers.length) return { cause: 'no_computer', text: 'No computer is connected yet. Connect one in Settings, Computers, and the work begins.' }
-  if (source !== null) return { cause: 'source_gone', text: `The ${AGENT_NAMES[agent]} account this work was sent to isn’t on any of your computers now. Sign in to it again, and the work begins.` }
+  if (source !== null) return { cause: 'source_gone', text: `The ${AGENT_NAMES[agent]} account this work was sent to isn’t on any of your computers now. Sign in to it and connect it in Router, or choose another account, then ${kind === 'build' || kind === 'test' ? 'build' : 'send this'} again.` }
   if (computers.every(c => c.state === 'offline')) return { cause: 'all_offline', text: 'None of your computers is online. Wake one up, or run the command from Settings, Computers on it again, and the work begins.' }
   if (computers.every(c => c.state !== 'ready')) return { cause: 'all_paused', text: 'Your online computers are paused. Resume one in Settings, Computers, and the work begins.' }
   if (CLAUDE_ONLY.has(kind)) return { cause: 'agent_not_ready', text: 'This works with Claude Code only, and none of your computers has it ready. Install it on one and sign in, and the work begins.' }

@@ -320,7 +320,8 @@ function boundChange(known: Known, row: RunRow & { bound: Bound }, turn: Waiting
   const waiting = look.waiting ?? turn ?? (row.queued_cause === 'still_held' ? { cause: row.queued_cause, text: row.queued_reason ?? '' } : null)
   const removed = row.machine_id !== null && !known.computers.some(c => c.id === row.machine_id)
   const same = !removed && (waiting?.text ?? null) === row.queued_reason && (waiting?.cause ?? null) === row.queued_cause && look.source === row.source
-  return same && (look.waits || turn) ? null : { look, waiting, same, removed }
+  const heldThere = row.queued_cause === 'still_held' && look.machine === row.claimed_by
+  return same && (look.waits || turn || heldThere) ? null : { look, waiting, same, removed }
 }
 
 const STARTER = 'coalesce(started_by, account_id) as started_by'
@@ -1589,9 +1590,15 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
          values ($1, $2, $3, $3, 'claude', '', '', '[]', $4, 'queued', $5, 'chat', false, $3, 'thread', $6, $7, $8, $9, $10, $11, $2) on conflict (account_id, request_id) do nothing returning ${COLUMNS}`,
         [newId('run', clock.now().getTime()), accountId, turn, folderFor(turn), clock.now(), chosen?.model ?? null, ...choiceColumns(chosen)],
       )
-      if (!inserted) return
+      const placed = inserted ?? await one(
+        tx,
+        `update runs_runs set model = $3, source = $4, source_label = $5, source_reason = $6, computer_reason = $7, bound = $8
+         where account_id = $1 and request_id = $2 and turn is not null and state = 'queued' and (model, bound) is distinct from ($3::text, $8::jsonb) returning ${COLUMNS}`,
+        [accountId, turn, chosen?.model ?? null, ...choiceColumns(chosen)],
+      )
+      if (!placed) return
       await wake.notify(tx, accountId)
-      logFor(inserted).info('runs.turn_queued', { turn })
+      logFor(placed).info(inserted ? 'runs.turn_queued' : 'runs.turn_placed_again', { turn })
     })
     return null
   }

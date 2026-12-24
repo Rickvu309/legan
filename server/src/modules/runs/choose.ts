@@ -48,7 +48,7 @@ export function placeAgain(kind: WorkKind, bound: Bound, starter: string, known:
   return { ...placed, waiting: says(kind, bound, placed, known) }
 }
 
-function refusal(asked: Asked, { refused, waits }: Extract<Decision, { refused: Refusal }>, known: Known) {
+function refusal(asked: Asked, { refused, waits, source = null }: Extract<Decision, { refused: Refusal }>, known: Known) {
   if (refused !== 'cannot_start') return { reason: refused, text: REFUSED[refused], machine: null, account: null }
   const picked = known.places.filter(p => p.source === asked.pick?.source || p.own === asked.pick?.source)
   const own = known.computers.filter(c => mayUse(c, asked.starter))
@@ -56,7 +56,7 @@ function refusal(asked: Asked, { refused, waits }: Extract<Decision, { refused: 
   const agent = picked[0]?.agent ?? asked.pick?.agent ?? settingFor(asked.kind, known.settings, asked.outside).agent
   const usable = picked.length ? picked : known.places.filter(p => p.agent === agent && p.machine === near)
   const account = (usable.find(p => p.machine === near) ?? usable[0])?.own.split('/')[0] ?? null
-  const said = waits && saysWaiting(waits, { kind: asked.kind, agent, source: asked.pick?.source ?? null, computers: known.computers })
+  const said = waits && saysWaiting(waits, { kind: asked.kind, agent, source: asked.pick?.source ?? source, computers: known.computers })
   const text = said?.text ?? `${AGENT_NAMES[agent]} can’t start this now.`
   const { repository } = asked
   const holder = waits?.state === 'no_repository' && !asked.pick && !asked.earlier && repository && own.find(c => c.state === 'ready' && c.repositories.includes(repository))
