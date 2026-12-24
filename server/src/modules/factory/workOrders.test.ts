@@ -53,6 +53,25 @@ test('a work order is marked ready only with text, a repository and criteria, an
   assert.equal((await t.act(t.an, t.id, 'draft')).body.error?.code, 'work_order_started')
 })
 
+test('an archived work order is not built until it is restored', async () => {
+  const t = await ready()
+  await t.act(t.an, t.id, 'ready')
+  await t.edit(t.an, 'workOrders', t.id, { archivedAt: AT }, 'm1')
+  await assert.rejects(t.start(), { code: 'work_order_archived', message: 'WO-1 is archived. Restore it before you build it.' })
+  await t.edit(t.an, 'workOrders', t.id, { archivedAt: null }, 'm2')
+  assert.equal((await t.start()).n, 1)
+})
+
+test('nothing is built in a deleted project, not even again after a failed build', async () => {
+  const t = await ready()
+  await t.act(t.an, t.id, 'ready')
+  const attempt = attemptOf(await t.start())
+  await t.record({ attempt: { ...attempt, state: 'failed', endedAt: AT } })
+  assert.equal((await t.start()).n, 2)
+  await t.sync(t.an, { mutationId: 'm1', collection: 'projects', id: (await t.order()).project, op: 'delete' })
+  await assert.rejects(t.start(), { code: 'project_deleted', message: 'This project was deleted, so nothing can be built in it.' })
+})
+
 test('criteria removed after ready are missed when the attempt starts', async () => {
   const t = await ready()
   await t.act(t.an, t.id, 'ready')

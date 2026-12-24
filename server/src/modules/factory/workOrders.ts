@@ -143,6 +143,7 @@ function createFacts({ platform, records, store }: Stores) {
 }
 
 export function createOrders({ revisions, ...stores }: Stores & { revisions: Revisions }): Orders {
+  const { store } = stores
   const { read, save, settle, lock } = createFacts(stores)
 
   const pinned = async (tx: Tx, accountId: AccountId, { id, revision }: SpecPin): Promise<SpecRevisionContent> => {
@@ -157,6 +158,8 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Rev
     async startAttempt(tx, accountId, id) {
       const order = await lock(tx, accountId, id)
       allow(order, START)
+      if (order.archivedAt) throw new HttpError(409, 'work_order_archived', `${order.key} is archived. Restore it before you build it.`)
+      if (!(await store.hasProject(tx, accountId, order.project))) throw new HttpError(409, 'project_deleted', 'This project was deleted, so nothing can be built in it.')
       if (order.stage === 'draft') throw new HttpError(409, 'work_order_draft', `Mark ${order.key} ready before you build it.`)
       const ready = readyOf(order)
       const blueprint = await pinned(tx, accountId, ready.pins.blueprint)
