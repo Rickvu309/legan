@@ -10,11 +10,14 @@ import { CHROME_ARGS, chromeForCheck, chromeStopper } from '../../app/scripts/ch
 import { PRODUCTS } from '../products.js'
 import worker from '../worker/index.js'
 import { nodeHeaders } from './node-headers.mjs'
+import { PAGES, pathOf } from './product-pages.mjs'
 import { PUBLISHED } from './published.mjs'
+import { pageWithTasks } from './show-product-pages.mjs'
 
 const site = join(dirname(fileURLToPath(import.meta.url)), '..')
 const dist = join(site, 'dist')
 const axeSource = readFileSync(join(site, 'node_modules/axe-core/axe.min.js'), 'utf8')
+const ONLY = process.argv.slice(2)
 const WIDTHS = [320, 390, 768, 1440, 1920]
 const APP_READY = `!!document.querySelector('#root .rail-ws') && !location.hash`
 const appAt = slug => `${APP_READY} && location.pathname.split('/')[1] === ${JSON.stringify(slug)}`
@@ -25,6 +28,7 @@ let unreachable = () => false
 let fontDelay = 0
 const LATE_FONT = 1500
 const HOME_WEIGHT = 460
+const PRODUCT_PATHS = PRODUCTS.map(({ key }) => pathOf(key))
 const LICENCES = '/assets/app/licences.txt'
 const SHIFT_ON_LOAD = `(async () => {
   await document.fonts.ready
@@ -102,7 +106,8 @@ const OPEN_ASSETS = {
 const open = createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`)
   if (fontDelay && url.pathname.endsWith('.woff2')) await new Promise(ok => setTimeout(ok, fontDelay))
-  const response = await worker.fetch(new Request(url, { method: req.method, headers: req.headers }), { ASSETS: OPEN_ASSETS })
+  const drawn = url.searchParams.has('tasks') && pageWithTasks(url.pathname, Number(url.searchParams.get('tasks')))
+  const response = drawn ? new Response(drawn, { headers: { 'content-type': types['.html'] } }) : await worker.fetch(new Request(url, { method: req.method, headers: req.headers }), { ASSETS: OPEN_ASSETS })
   res.writeHead(response.status, nodeHeaders(response))
   res.end(Buffer.from(await response.arrayBuffer()))
 })
@@ -125,9 +130,13 @@ try {
     ...[320, 390, 1440, 1920].map(width => [`home-contrast-${width}`, () => checkHomeContrast(width)]),
     ...[320, 390, 768, 1440].flatMap(width => [[`lab-${width}`, () => checkLab(width)], [`lab-late-font-${width}`, () => withLateFont(() => checkLab(width))]]),
     ...[320, 390, 768, 1440].flatMap(width => [[`legal-${width}`, () => checkLegal(width)], [`legal-late-font-${width}`, () => withLateFont(() => checkLegal(width))]]),
+    ...[320, 390, 768, 1440].flatMap(width => [[`products-${width}`, () => checkProducts(width)], [`products-late-font-${width}`, () => withLateFont(() => checkReading(openOrigin, 'with every page published, ', PRODUCT_PATHS, width))]]),
+    ...[390, 1440].map(width => [`products-keyboard-${width}`, () => checkProductKeys(width)]),
     ['held-pages', checkHeld],
     ['sign-in', checkSignIn], ['api', checkApi], ['deploy-skew', checkDeploySkew], ['page-parts', checkPageParts], ['move', checkMove]]
-  for (const [name, check] of checks) {
+  const named = checks.filter(([name]) => !ONLY.length || ONLY.some(start => name.startsWith(start)))
+  for (const start of ONLY) if (!checks.some(([name]) => name.startsWith(start))) fail(start, 'is the start of no check')
+  for (const [name, check] of named) {
     const before = failures.length
     try {
       await check()
@@ -149,7 +158,7 @@ if (failures.length) {
   console.error(`\n${failures.length} site check failure(s):\n- ${failures.join('\n- ')}`)
   process.exit(1)
 }
-console.log(`Site checks passed at ${WIDTHS.join(', ')} px.`)
+console.log(ONLY.length ? `Only the site checks that start with ${ONLY.join(', ')} ran, and they passed.` : `Site checks passed at ${WIDTHS.join(', ')} px.`)
 
 async function checkLanding(width) {
   const where = `/ at ${width}px`
@@ -345,6 +354,53 @@ async function checkLegal(width) {
   if (links !== '/privacy /terms /assets/app/licences.txt https://docs.legan.app #top') fail(`the footer of /terms at ${width}px`, `links to ${links}`)
 }
 
+async function checkProducts(width) {
+  await checkReading(openOrigin, 'with every page published, ', PRODUCT_PATHS.flatMap(path => [path, `${path}?tasks=1`, `${path}?tasks=3`]), width)
+  for (const { key, name, stage, open } of PRODUCTS) {
+    const where = `${pathOf(key)} at ${width}px`
+    await cdp.open(openOrigin + pathOf(key), { width, height: 900 })
+    const seen = await cdp.evaluate(`(() => {
+      const box = node => { const { left, right } = node.getBoundingClientRect(); return left >= 0 && right <= document.documentElement.clientWidth }
+      return {
+        title: document.querySelector('h1').innerText.replace(/\\s+/g, ' ').trim(),
+        buttons: document.querySelectorAll('main .actions .button').length,
+        samples: [...document.querySelectorAll('figure')].filter(node => /\\bSample\\b/.test(node.innerText)).length,
+        cut: [...document.querySelectorAll('.site-header a, .site-header button, main h1, main h2, main .actions a, main li')].filter(node => node.checkVisibility() && !box(node)).map(node => node.textContent.trim()),
+      }
+    })()`)
+    if (seen.title !== `Legan ${name} ${stage}`) fail(where, `is headed ${seen.title}`)
+    if (seen.buttons !== Number(open)) fail(where, `has ${seen.buttons} buttons to an address that is ${open ? 'open' : 'not open'}`)
+    if (seen.samples !== (PAGES[key].shot ? 1 : 0)) fail(where, `has ${seen.samples} pictures that say Sample`)
+    if (seen.cut.length) fail(where, `cuts off ${seen.cut.join(', ')}`)
+    if (width === 1440) await checkLinks(where, openOrigin)
+    for (const error of cdp.takeErrors()) fail(where, error)
+  }
+}
+
+async function checkProductKeys(width) {
+  for (const { key } of PRODUCTS) {
+    const where = `${pathOf(key)} by keyboard at ${width}px`
+    await cdp.open(openOrigin + pathOf(key), { width, height: 900 }, [{ name: 'prefers-reduced-motion', value: 'reduce' }])
+    await cdp.key('Tab')
+    await expect(where, 'the first stop is not the link to the content', hasFocus('.skip'))
+    if (PAGES[key].shot) {
+      await cdp.evaluate("document.querySelector('.blueprint').focus()")
+      await cdp.key('Enter')
+      await expect(where, 'the picture does not open', "document.querySelector('dialog').open && document.querySelector('dialog img').naturalWidth > 0")
+      await cdp.key('Escape')
+      await expect(where, 'Escape does not close the picture and give the focus back', `!document.querySelector('dialog').open && ${hasFocus('.blueprint')}`)
+    }
+    if (width < 740) {
+      await cdp.evaluate("document.querySelector('.menu').focus()")
+      await cdp.key('Enter')
+      await expect(where, 'the menu does not open on its first link', `${shown('navigation')} && ${hasFocus('#navigation a')}`)
+      await cdp.key('Escape')
+      await expect(where, 'Escape does not close the menu and give the focus back', `!${shown('navigation')} && ${hasFocus('.menu')}`)
+    }
+    for (const error of cdp.takeErrors()) fail(where, error)
+  }
+}
+
 async function checkHome(width) {
   await checkReading(openOrigin, 'with every page published, ', ['/'], width)
   const where = `the new home page at ${width}px`
@@ -401,10 +457,10 @@ async function checkHeld() {
   if (!front.body.includes('<link rel="canonical" href="https://legan.app/">')) fail('/home with every page published', 'does not name / as its address')
   if (PUBLISHED.home ? now.status !== 200 : now.status !== 404 || now.body !== unknown.body) fail('/home', `answers ${now.status} while published.mjs says home: ${PUBLISHED.home}`)
   if (live.body.includes('/home') || checked.body.includes('/home')) fail('/sitemap.xml', 'names /home, which is the page at /')
-  for (const path of ['/privacy', '/terms']) {
+  for (const [path, group] of [['/privacy', 'legal'], ['/terms', 'legal'], ...PRODUCT_PATHS.map(path => [path, 'products'])]) {
     const { status, body } = await answer(origin, path)
-    if (PUBLISHED.legal ? status !== 200 : status !== 404 || body !== unknown.body) fail(path, `answers ${status} while published.mjs says legal: ${PUBLISHED.legal}`)
-    if (live.body.includes(path) !== PUBLISHED.legal) fail('/sitemap.xml', `does not follow published.mjs for ${path}`)
+    if (PUBLISHED[group] ? status !== 200 : status !== 404 || body !== unknown.body) fail(path, `answers ${status} while published.mjs says ${group}: ${PUBLISHED[group]}`)
+    if (live.body.includes(`<loc>https://legan.app${path}</loc>`) !== PUBLISHED[group]) fail('/sitemap.xml', `does not follow published.mjs for ${path}`)
     if (!checked.body.includes(`<loc>https://legan.app${path}</loc>`)) fail('/sitemap.xml with every page published', `does not name ${path}`)
   }
 }
