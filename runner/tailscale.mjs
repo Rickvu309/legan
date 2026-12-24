@@ -129,7 +129,7 @@ export async function devices({ command = installed() } = {}) {
   }))
 }
 
-const portAt = place => Number(/:(\d+)(?:\/|$)/.exec(place)?.[1]) || (/^http:/.test(place) ? 80 : 443)
+const portAt = place => Number(/:(\d+)(?:\/|$)/.exec(place)?.[1]) || (place.startsWith('http:') ? 80 : 443)
 
 export async function funnel({ command = installed() } = {}) {
   const status = await ask(command, ['funnel', 'status', '--json'])

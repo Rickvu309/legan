@@ -12,6 +12,7 @@ export function watchNetwork({ home, network, tell, held, everyMs = EVERY_MS, no
   let latest = null
   let lookedAt = -Infinity
   let looking = null
+  const checking = new Set()
 
   async function look() {
     const [{ network: id, ...state }, addresses] = await Promise.all([network.state(), placeAddresses(home, network, { held })])
@@ -24,11 +25,17 @@ export function watchNetwork({ home, network, tell, held, everyMs = EVERY_MS, no
         lookedAt = now()
         looking = look().catch(() => {}).finally(() => { looking = null })
       }
-      return latest ? { network: { ...latest, sharing: sharing.on() } } : {}
+      return { ...(latest && { network: { ...latest, sharing: sharing.on() } }), ...(checking.size && { checking: [...checking] }) }
     },
     async check({ check, source }) {
-      const found = nearAddresses(home).find(({ id }) => id === source)
-      await tell({ check, result: found ? await checkAddress(found.url.href) : 'missing' })
+      if (checking.has(check)) return
+      checking.add(check)
+      try {
+        const found = nearAddresses(home).find(({ id }) => id === source)
+        await tell({ check, result: found ? await checkAddress(found.url.href) : 'missing' })
+      } finally {
+        checking.delete(check)
+      }
     },
     looking: () => looking,
   }

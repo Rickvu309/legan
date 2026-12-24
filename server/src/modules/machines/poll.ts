@@ -78,6 +78,7 @@ export const pollBody = (loopback: boolean) => z.object({
   sources: z.unknown().optional().transform(readableSources),
   github: z.unknown().optional().transform(value => gitHubSchema.parse(value ?? null)),
   hub: z.unknown().optional(),
+  checking: z.array(z.string().max(64)).max(200).optional().catch(undefined).transform(value => value ?? []),
   network: z.unknown().optional().transform(readableNetwork),
   proxy: z.unknown().optional().transform(value => proxySchema(loopback).parse(value ?? null)),
 })

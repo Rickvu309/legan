@@ -3,7 +3,6 @@ create table machines_address_checks (
   id text not null unique,
   rev integer not null,
   asked_at timestamptz not null,
-  sent_at timestamptz,
   result text,
   checked_at timestamptz
 );

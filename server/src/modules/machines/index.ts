@@ -20,7 +20,7 @@ import { createNetworks } from './network.ts'
 import { neverOn, type ChangeHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
 import { pollBody, text } from './poll.ts'
 import { accountsKey } from './sources.ts'
-import { createStore, LOOK, REVOKED_CHANNEL, type Computer, type ComputerAgent, type PairingCode } from './store.ts'
+import { CHECK, createStore, LOOK, REVOKED_CHANNEL, type Computer, type ComputerAgent, type PairingCode } from './store.ts'
 
 export type { Computer, ComputerAgent, MachineChange, MachineRef }
 export { HUB_JOBS_FROM, isHubKey, LATEST_RUNNER_VERSION }
@@ -162,6 +162,7 @@ export const machines: Module<MachinesHandle> = {
     platform.every(FORGET_EVERY_MS, forget)
     const held = new Map<MachineId, Set<AbortController>>()
     const looking = new Map<MachineId, Set<AbortController>>()
+    const nudged = new Map<MachineId, Set<AbortController>>()
     const asked = new Map<MachineId, number>()
     let handler: PollHandler | null = null
     let listening: Promise<unknown> | null = null
@@ -193,8 +194,10 @@ export const machines: Module<MachinesHandle> = {
       listening ??= platform.db
         .listen(REVOKED_CHANNEL, payload => {
           const toLook = payload?.startsWith(LOOK) ? parseId('mach', payload.slice(LOOK.length)) : null
+          const toCheck = payload?.startsWith(CHECK) ? parseId('mach', payload.slice(CHECK.length)) : null
           const machineId = parseId('mach', payload)
           if (toLook) look(toLook)
+          else if (toCheck) nudged.get(toCheck)?.forEach(one => one.abort())
           else if (machineId) endHeld(machineId)
           else if (payload !== null) hubs.heard(payload)
           else recheck().catch(error => platform.log.warn('machines.recheck_failed', { error }))
@@ -240,8 +243,16 @@ export const machines: Module<MachinesHandle> = {
       const lookers = looking.get(machineId) ?? new Set()
       looking.set(machineId, lookers.add(looks))
       if (askedJustNow(machineId)) looks.abort()
+      const nudge = new AbortController()
+      const nudges = nudged.get(machineId) ?? new Set()
+      nudged.set(machineId, nudges.add(nudge))
+      const asks = () => addressing.asks(machineId, body.checking).catch((error: unknown) => {
+        platform.log.warn('machines.asks_failed', { machineId, error })
+        return []
+      })
+      if (body.network?.addresses && (await asks()).length) nudge.abort()
       const { holdMs, beatMs } = holds.get(platform) ?? { holdMs: POLL_HOLD_MS, beatMs: POLL_BEAT_MS }
-      const signal = AbortSignal.any([AbortSignal.timeout(holdMs), c.req.raw.signal, platform.shutdown, revoked.signal, left.signal, looks.signal, hub.signal])
+      const signal = AbortSignal.any([AbortSignal.timeout(holdMs), c.req.raw.signal, platform.shutdown, revoked.signal, left.signal, looks.signal, nudge.signal, hub.signal])
       const wait = async (): Promise<RunnerCommand[]> => {
         try {
           if (handler) return await handler({ machineId, accountId, agents: body.agents, version: body.version ?? null, running, signal, closes: body.closes })
@@ -253,18 +264,13 @@ export const machines: Module<MachinesHandle> = {
           if (!set.size) held.delete(machineId)
           lookers.delete(looks)
           if (!lookers.size) looking.delete(machineId)
+          nudges.delete(nudge)
+          if (!nudges.size) nudged.delete(machineId)
         }
       }
       const hint = body.version && isBehind(body.version) ? { newestRunner: LATEST_RUNNER_VERSION } : {}
       const answerOf = (commands: RunnerCommand[]) => ({ commands: looks.signal.aborted ? [...commands, { type: 'look' as const }] : commands, ...hint, ...hub.news() })
-      const asks = async (): Promise<RunnerCommand[]> => {
-        if (!looks.signal.aborted || revoked.signal.aborted || left.signal.aborted || c.req.raw.signal.aborted) return []
-        return addressing.asks(machineId).catch((error: unknown) => {
-          platform.log.warn('machines.asks_failed', { machineId, error })
-          return []
-        })
-      }
-      const waiting = wait().then(async commands => [...commands, ...(await asks())])
+      const waiting = wait().then(async commands => (nudge.signal.aborted && !revoked.signal.aborted ? [...commands, ...(await asks())] : commands))
       const soon = await within(waiting, beatMs)
       if (soon && revoked.signal.aborted) throw unauthorized()
       c.header(POLL_BEAT_HEADER, String(beatMs))
@@ -286,6 +292,7 @@ export const machines: Module<MachinesHandle> = {
         },
         rows: {
           machines_networks: 'machine_id in (select id from machines_computers where account_id = (select id from erasing))',
+          machines_address_checks: 'source_id in (select id from machines_sources where account_id = (select id from erasing))',
         },
         keeps: { machines_pair_failures: 'network addresses that gave a wrong code, without an account, deleted after ten minutes' },
       },

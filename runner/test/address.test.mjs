@@ -79,7 +79,7 @@ test('what the computer reports about an address holds no device name, no addres
   await watch.looking()
   const { network } = watch.report()
   assert.deepEqual(network.addresses, [{ id: 'src-0', on: 'device', open: null }, { id: 'src-1', on: 'this', open: false }])
-  for (const hidden of ['attic', 'studio', 'visitor', 'robot', 'kestrel', '100.64', KEY]) assert.ok(!JSON.stringify(network).includes(hidden), hidden)
+  for (const hidden of ['attic', 'studio', 'visitor', 'robot', 'kestrel', '100.64', KEY]) assert.equal(JSON.stringify(network).split(hidden).length, 1, hidden)
   assert.deepEqual(own.asked(), ['funnel status --json', 'status --json'])
 })
 
@@ -132,5 +132,24 @@ test('the request goes out only after the press, once, and holds no key', UNIX, 
   await eventually(() => machine().checks?.length === 3)
   assert.deepEqual(machine().checks.toSorted((a, b) => a.check.localeCompare(b.check)), [{ check: 'chk-1', result: 'answers' }, { check: 'chk-2', result: 'missing' }, { check: 'chk-3', result: 'missing' }])
   assert.deepEqual(heard, [{ method: 'GET', url: '/v1', headers: { host: `127.0.0.1:${port}`, connection: 'close' } }])
-  assert.ok(!JSON.stringify(heard).includes(KEY))
+  assert.equal(JSON.stringify(heard).split(KEY).length, 1)
+})
+
+test('a check that comes again while it runs is done once, and the poll names it until the result is told', UNIX, async t => {
+  const waiting = []
+  const port = await listening(t, createServer((_, res) => waiting.push(res)))
+  const own = await setup(t, { networkMs: 20 })
+  own.home.writeSources({ 'src-one': { agent: 'claude', name: 'Mine', address: `http://127.0.0.1:${port}`, key: KEY, model: null, rev: 1 } })
+  own.start({ network: tailnetOf('https://legan.example', join(own.dir, 'no-tailscale')) })
+  const machine = () => own.backend.machines.get(own.config.machineId)
+  await eventually(() => machine().network?.addresses)
+  for (let i = 0; i < 2; i++) own.backend.send({ type: 'check', check: 'chk-1', source: 'src-one' })
+  await eventually(() => machine().checking?.length === 1 && waiting.length > 0)
+  own.backend.send({ type: 'check', check: 'chk-1', source: 'src-one' })
+  const polls = machine().polls
+  await eventually(() => machine().polls > polls + 1)
+  assert.deepEqual([machine().checking, waiting.length], [['chk-1'], 1])
+  waiting[0].end()
+  await eventually(() => machine().checks?.length === 1 && !machine().checking)
+  assert.deepEqual([machine().checks, waiting.length], [[{ check: 'chk-1', result: 'answers' }], 1])
 })

@@ -44,7 +44,7 @@ test('each step that fails has its own sentence, and a check of an earlier addre
 test('an odd report of a place costs only the places, and an empty one is none', () => {
   assert.deepEqual(readableNetwork({ ...FACTS, addresses: [AT] }), { ...FACTS, addresses: [AT] })
   for (const odd of [[], 'x', [{ ...AT, on: 'attic' }], [{ ...AT, id: 'a name with spaces' }]]) assert.deepEqual(readableNetwork({ ...FACTS, addresses: odd }), FACTS)
-  assert.ok(!JSON.stringify(readableNetwork({ ...FACTS, addresses: [{ ...AT, name: 'attic' }] })).includes('attic'))
+  assert.deepEqual(readableNetwork({ ...FACTS, addresses: [{ ...AT, name: 'attic' }] }), { ...FACTS, addresses: [AT] })
 })
 
 async function setup(t: TestContext) {
@@ -59,10 +59,10 @@ async function setup(t: TestContext) {
     return { machineId, headers: { authorization: `Bearer ${token}` } }
   }
   const laptop = await pair('Laptop')
-  const poll = async (on = laptop, { sources = [SOURCE] as unknown[], addresses = [AT] as unknown[] } = {}) => {
-    const res = await call('POST', '/runner/poll', on.headers, { agents: [], running: [], version: LATEST_RUNNER_VERSION, sources, network: { ...FACTS, addresses } })
+  const poll = async (on = laptop, { sources = [SOURCE] as unknown[], addresses = [AT] as unknown[], checking = [] as string[] } = {}) => {
+    const res = await call('POST', '/runner/poll', on.headers, { agents: [], running: [], version: LATEST_RUNNER_VERSION, sources, checking, network: { ...FACTS, addresses } })
     assert.equal(res.status, 200)
-    return ((await res.json()) as { commands: RunnerCommand[] }).commands.flatMap(command => (command.type === 'check' ? [command] : []))
+    return ((await res.json()) as { commands: RunnerCommand[] }).commands
   }
   const read = async (headers = person.headers) => ((await (await call('GET', `/machines/${laptop.machineId}/addresses`, headers)).json()) as AddressStates).addresses
   const press = async (source: string, headers = person.headers) => (await call('POST', `/machines/${laptop.machineId}/sources/${source}/check`, headers)).status
@@ -81,9 +81,9 @@ test('a check goes to the computer only after the press, once, and names no addr
   assert.equal(await s.press(shown.source), 202)
   assert.equal((await s.read())[0]?.check?.state, 'checking')
   const [ask, ...more] = await s.poll()
-  assert.ok(ask)
+  assert.ok(ask?.type === 'check')
   assert.deepEqual([more, ask], [[], { type: 'check', check: ask.check, source: 'src-one' }])
-  assert.deepEqual(await s.poll(), [])
+  assert.deepEqual(await s.poll(s.laptop, { checking: [ask.check] }), [])
   assert.equal(await s.tell(ask.check, 'https://attic.kestrel-net.ts.net'), 400)
   const desktop = await s.pair('Desktop')
   assert.equal(await s.tell(ask.check, 'name', desktop), 204)
@@ -93,9 +93,45 @@ test('a check goes to the computer only after the press, once, and names no addr
   assert.match((await s.read())[0]?.check?.text ?? '', /certificate isn’t valid/)
   assert.equal(await s.press(shown.source), 202)
   const [second] = await s.poll()
-  assert.ok(second && second.check !== ask.check)
+  assert.ok(second?.type === 'check' && second.check !== ask.check)
   await s.poll(s.laptop, { sources: [{ ...SOURCE, rev: 2 }] })
   assert.equal((await s.read())[0]?.check, null)
+})
+
+test('a check whose answer was lost comes again with every poll, until its result is here or its time is over, and no poll asks for a look', async t => {
+  const s = await setup(t)
+  await s.poll()
+  const source = (await s.read())[0]?.source ?? ''
+  await s.press(source)
+  const lost = await s.poll()
+  assert.deepEqual(lost.map(({ type }) => type), ['check'])
+  assert.deepEqual(await s.poll(), lost)
+  const [ask] = lost
+  assert.ok(ask?.type === 'check')
+  assert.deepEqual(await s.poll(s.laptop, { checking: [ask.check] }), [])
+  assert.deepEqual(await s.poll(), lost)
+  s.platform.clock.advance(31_000)
+  assert.deepEqual(await s.poll(), [])
+  await s.press(source)
+  s.platform.clock.advance(15_000)
+  await s.press(source)
+  const [again] = await s.poll()
+  assert.ok(again?.type === 'check' && again.check !== ask.check)
+  assert.equal(await s.tell(again.check, 'answers'), 204)
+  assert.deepEqual(await s.poll(), [])
+})
+
+test('a press reaches a computer whose poll is waiting, at once and without a look', async t => {
+  const s = await setup(t)
+  await s.poll()
+  const source = (await s.read())[0]?.source ?? ''
+  setPollHold(s.platform, 20_000)
+  const began = Date.now()
+  const waiting = s.poll()
+  await new Promise(ok => setTimeout(ok, 300))
+  assert.equal(await s.press(source), 202)
+  assert.deepEqual((await waiting).map(({ type }) => type), ['check'])
+  assert.ok(Date.now() - began < 10_000)
 })
 
 test('a warning shows for an address that Funnel opens, and an address on the internet has no line and no check', async t => {

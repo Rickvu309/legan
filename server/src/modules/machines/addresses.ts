@@ -5,7 +5,7 @@ import type { AddressCheck, AddressPlace, AddressState, AddressStates, NetworkFa
 import { HttpError, parseId, type AccountId, type MachineId } from '../../platform/index.ts'
 import { freshness } from './freshness.ts'
 import type { Part, PartContext } from './parts.ts'
-import { LOOK, REVOKED_CHANNEL } from './store.ts'
+import { CHECK, REVOKED_CHANNEL } from './store.ts'
 
 const SEND_WITHIN_MS = 30_000
 const ANSWER_WITHIN_MS = 45_000
@@ -62,7 +62,7 @@ export function checkOf(row: Pick<Row, 'host' | 'name' | 'rev' | 'check_rev' | '
 
 export type AddressAsk = { type: 'check'; check: string; source: string }
 
-export type Addressing = { part: Part; asks(machineId: MachineId): Promise<AddressAsk[]> }
+export type Addressing = { part: Part; asks(machineId: MachineId, checking: readonly string[]): Promise<AddressAsk[]> }
 
 const placeIn = ({ facts, local_id }: Row) => facts?.addresses?.find(({ id }) => id === local_id) ?? null
 const online = ({ last_seen_at }: Row, now: Date) => freshness(last_seen_at, now).status === 'online'
@@ -87,12 +87,11 @@ export function createAddressing({ platform, requireAccount, requireMachine }: P
   )).rows
 
   return {
-    async asks(machineId) {
-      const now = clock.now()
+    async asks(machineId, checking) {
       const { rows } = await db.query<{ id: string; local_id: string }>(
-        `update machines_address_checks k set sent_at = $2 from machines_sources s
-         where s.id = k.source_id and s.machine_id = $1 and s.gone_at is null and k.sent_at is null and k.asked_at > $3 returning k.id, s.local_id`,
-        [machineId, now, new Date(now.getTime() - SEND_WITHIN_MS)],
+        `select k.id, s.local_id from machines_address_checks k join machines_sources s on s.id = k.source_id
+         where s.machine_id = $1 and s.gone_at is null and k.result is null and k.asked_at > $2 and k.id <> all($3) order by k.id`,
+        [machineId, new Date(clock.now().getTime() - SEND_WITHIN_MS), checking],
       )
       return rows.map(({ id, local_id }) => ({ type: 'check', check: id, source: local_id }))
     },
@@ -114,11 +113,11 @@ export function createAddressing({ platform, requireAccount, requireMachine }: P
           await db.tx(async tx => {
             const { rowCount } = await tx.query(
               `insert into machines_address_checks as k (source_id, id, rev, asked_at) values ($1, $2, $3, $4)
-               on conflict (source_id) do update set id = excluded.id, rev = excluded.rev, asked_at = excluded.asked_at, sent_at = null, result = null, checked_at = null
+               on conflict (source_id) do update set id = excluded.id, rev = excluded.rev, asked_at = excluded.asked_at, result = null, checked_at = null
                  where k.result is not null or k.rev <> excluded.rev or k.asked_at <= $5`,
               [row.id, `chk_${randomUUID()}`, row.rev, now, new Date(now.getTime() - ANSWER_WITHIN_MS)],
             )
-            if (rowCount) await tx.query('select pg_notify($1, $2)', [REVOKED_CHANNEL, `${LOOK}${machineId}`])
+            if (rowCount) await tx.query('select pg_notify($1, $2)', [REVOKED_CHANNEL, `${CHECK}${machineId}`])
           })
           return c.body(null, 202)
         })
@@ -127,7 +126,7 @@ export function createAddressing({ platform, requireAccount, requireMachine }: P
           const { check, result } = answerBody.parse(await c.req.json())
           await db.query(
             `update machines_address_checks k set result = $3, checked_at = $4 from machines_sources s
-             where s.id = k.source_id and s.machine_id = $1 and k.id = $2 and k.sent_at is not null and k.result is null`,
+             where s.id = k.source_id and s.machine_id = $1 and k.id = $2 and k.result is null`,
             [machineId, check, result, clock.now()],
           )
           return c.body(null, 204)
