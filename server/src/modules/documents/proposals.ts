@@ -5,12 +5,12 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import { fieldsOf, listIn, plain } from './checks.ts'
 import { notFound, type Store, type WroteOutside } from './store.ts'
 import { versionRecordId } from './versions.ts'
-import { mayEdit, openTeam } from './visibility.ts'
+import { openTeam } from './visibility.ts'
 
 export const MAX_PROPOSALS = 10
 
 const CHARS = { title: 120, description: 1_000, owner: 100, date: 100 } as const
-const NUMBERS_TRIED = 200
+const NUMBERS_TRIED = 20
 
 export type ProposalAnswer = 'accept' | 'decline' | 'reopen'
 
@@ -30,22 +30,22 @@ function descriptionOf({ description, owner, date }: ProposedIssue): string {
 
 const text = (value: unknown): string | null => (typeof value === 'string' && value ? value : null)
 
-type Accepted = { proposal: ProposedIssue; from: string; key: string; outside: boolean }
+type Accepted = { proposal: ProposedIssue; person: string; from: string; key: string; outside: boolean }
 
 export type Proposals = {
-  answer(accountId: AccountId, documentId: string, n: number, proposalId: string, answer: ProposalAnswer): Promise<ProposedIssue>
+  answer(accountId: AccountId, documentId: string, n: number, proposalId: string, given: { decision: ProposalAnswer; person: string }): Promise<ProposedIssue>
 }
 
 export function createProposals({ db, clock }: Pick<Platform, 'db' | 'clock'>, store: Store, records: WorkspaceHandle, runs: Pick<RunsHandle, 'get'>, wroteOutside: WroteOutside): Proposals {
   const freeNumber = async (tx: Tx, accountId: AccountId, key: string): Promise<number> => {
-    const used = (await records.list(accountId, 'issues', { tx, fields: [] })).flatMap(({ id }) => {
+    const used = (await records.list(accountId, 'issues', { tx, fields: [], deleted: true })).flatMap(({ id }) => {
       const match = /^(.+)-(\d+)$/.exec(id)
       return match?.[1] === key ? [Number(match[2])] : []
     })
-    return used.reduce((most, number) => Math.max(most, number), 0) + 1
+    return used.filter(Number.isSafeInteger).reduce((most, number) => Math.max(most, number), 0) + 1
   }
 
-  const createIssue = async (tx: Tx, accountId: AccountId, { proposal, from, key, outside }: Accepted): Promise<string> => {
+  const createIssue = async (tx: Tx, accountId: AccountId, { proposal, person, from, key, outside }: Accepted): Promise<string> => {
     const source = await records.issue(accountId, from, { tx })
     if (!source) throw new HttpError(409, 'source_gone', 'The issue these notes belong to was deleted. Create the new issue yourself.')
     const team = source.team ? await records.get<string>(accountId, 'teams', source.team, { tx }) : null
@@ -54,14 +54,14 @@ export function createProposals({ db, clock }: Pick<Platform, 'db' | 'clock'>, s
     const prefix = text(team?.data?.['key']) ?? 'ISS'
     const first = await freeNumber(tx, accountId, prefix)
     const at = clock.now().toISOString()
-    for (let number = first; number < first + NUMBERS_TRIED; number++) {
-      const id = `${prefix}-${number}`
+    for (let tried = 0; tried < NUMBERS_TRIED && Number.isSafeInteger(first + tried); tried++) {
+      const id = `${prefix}-${first + tried}`
       const made = await records.createIssue(accountId, 'server:documents', {
         mutationId: `documents:proposal:${key}:${id}`,
         id,
         issue: {
           team: source.team, title: proposal.title, description: descriptionOf(proposal), status: text(team?.data?.['defaultStatus']) ?? 'backlog', priority: 'none',
-          assignee: null, creator: accountId, labels: [], project: project?.data && !project.deleted ? source.project : null, due: null, dueFull: null, dueSort: null, dueDate: null,
+          assignee: null, creator: person, labels: [], project: project?.data && !project.deleted ? source.project : null, due: null, dueFull: null, dueSort: null, dueDate: null,
           parent: null, subscribed: true, createdAt: at, outside,
         },
       }, { tx })
@@ -69,15 +69,15 @@ export function createProposals({ db, clock }: Pick<Platform, 'db' | 'clock'>, s
       await records.addActivity(accountId, 'server:documents', {
         mutationId: `documents:proposal:${key}:activity`,
         id: `act-proposal-${key}`,
-        entry: { issue: id, kind: 'event', who: accountId, text: `created the issue from a proposal in ${from}`, at, attach: [] },
+        entry: { issue: id, kind: 'event', who: person, text: `created the issue from a proposal in ${from}`, at, attach: [] },
       }, { tx })
       return id
     }
-    throw new Error('Could not find a free issue number.')
+    throw new HttpError(409, 'no_free_number', `No free issue number is left for ${prefix}. Create the issue yourself.`)
   }
 
   return {
-    async answer(accountId, documentId, n, proposalId, answer) {
+    async answer(accountId, documentId, n, proposalId, { decision: answer, person }) {
       const origin = await store.versions.origin(db, accountId, documentId, n)
       if (!origin?.run) throw notFound()
       const from = (await runs.get(accountId, origin.run as RunId))?.issueId ?? null
@@ -87,13 +87,12 @@ export function createProposals({ db, clock }: Pick<Platform, 'db' | 'clock'>, s
         const kept = doc && (await store.versions.proposals(tx, accountId, documentId, n))
         const proposal = kept?.find(item => item.id === proposalId)
         if (!doc || !kept || !proposal) throw notFound()
-        if (!mayEdit(doc.data, accountId)) throw new HttpError(403, 'view_only', 'You can only view this document. Ask its owner for edit access.')
         const next = async (): Promise<ProposalDecision | null> => {
           if (answer === 'reopen') return proposal.decision?.kind === 'declined' ? null : proposal.decision
           if (proposal.decision) return proposal.decision
           if (answer === 'decline') return { kind: 'declined' }
           if (!from) throw notFound()
-          return { kind: 'accepted', issue: await createIssue(tx, accountId, { proposal, from, key: `${versionRecordId(documentId, n)}:${proposalId}`, outside }) }
+          return { kind: 'accepted', issue: await createIssue(tx, accountId, { proposal, person, from, key: `${versionRecordId(documentId, n)}:${proposalId}`, outside }) }
         }
         const decided: ProposedIssue = { ...proposal, decision: await next() }
         if (decided.decision !== proposal.decision) await store.versions.decide(tx, accountId, documentId, n, kept.map(item => (item.id === proposalId ? decided : item)))

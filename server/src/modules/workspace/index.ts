@@ -65,7 +65,7 @@ export type WorkspaceHandle = {
   mutate<C extends string>(accountId: AccountId, origin: Origin, mutations: readonly Mutation<C>[], options?: { tx?: Tx }): Promise<MutationResult[]>
   snapshot(accountId: AccountId): Promise<Snapshot>
   get<C extends string>(accountId: AccountId, collection: C, id: string, options?: { tx?: Tx }): Promise<WorkspaceRecord<C> | null>
-  list<C extends string>(accountId: AccountId, collection: C, options?: { tx?: Tx; ids?: readonly string[]; fields?: readonly string[] }): Promise<WorkspaceRecord<C>[]>
+  list<C extends string>(accountId: AccountId, collection: C, options?: { tx?: Tx; ids?: readonly string[]; fields?: readonly string[]; deleted?: boolean }): Promise<WorkspaceRecord<C>[]>
   changesSince(accountId: AccountId, after: number, options?: { limit?: number }): Promise<ChangesSince>
   subscribe(accountId: AccountId, onChange: () => void): Promise<() => void>
   policy(collection: string, rules: Policy): void

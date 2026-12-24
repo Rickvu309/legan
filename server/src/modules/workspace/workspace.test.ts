@@ -475,6 +475,7 @@ test('get and list read one record or one collection of live records, for one ac
   assert.deepEqual((await ws.list<string>(a, 'issues', { ids: ['i-1'], fields: ['t', 'title'] })).map(r => r.data), [{ t: 11 }])
   assert.deepEqual((await ws.list<string>(a, 'issues', { fields: ['title'] })).map(r => r.data), [{}, {}])
   assert.deepEqual(await ws.list(a, 'nothing'), [])
+  assert.deepEqual((await ws.list(a, 'issues', { fields: [], deleted: true })).map(r => [r.id, r.deleted]), [['gone', true], ['i-1', false], ['i-2', false]])
 })
 
 test('a server module may write only the collections it owns, with mutation ids in its own namespace', async () => {

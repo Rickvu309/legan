@@ -2,7 +2,8 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentSession, Block, Doc, DocumentVersion, ProposalDecision, ProposedIssue, SessionActivity, VersionCheck, VersionChecks } from '../../../../shared/index.ts'
 import { serve } from '../../lib/remote/testing/paintedDeck.ts'
-import { update } from '../../lib/store.ts'
+import { navigate } from '../../lib/router.ts'
+import { getState, update } from '../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 
 export default {
@@ -54,8 +55,8 @@ function result(checks: VersionChecks | null, title = MEMO, body = TEXT, { propo
       asked = []
       if (!proposals) return
       const served = serve(Object.fromEntries(proposals.map(proposal => [`/documents/doc-run-checks/versions/1/proposals/${proposal.id}`, (sent: unknown) => {
-        const { decision } = sent as { decision: string }
-        asked.push(`${proposal.id} ${decision}`)
+        const { decision, person } = sent as { decision: string; person: string }
+        asked.push(`${proposal.id} ${decision} ${person}`)
         return answer(proposal, decision)
       }])))
       return served.restore
@@ -235,7 +236,7 @@ export const ThreeProposals: Story = {
     await expect(c.queryByRole('button', { name: `Accept: ${CALL.title}` })).toBeNull()
     update(s => ({ issues: [{ ...s.issues[0]!, id: NEW_ISSUE, title: CALL.title }, ...s.issues] }))
     await expect(await c.findByRole('link', { name: `Open ${NEW_ISSUE}` })).toBeVisible()
-    await expect(asked).toEqual(['p2 decline', 'p2 reopen', 'p1 accept'])
+    await expect(asked).toEqual(['p2 decline mv', 'p2 reopen mv', 'p1 accept mv'])
   },
 }
 
@@ -256,6 +257,27 @@ export const AllDeclined: Story = {
   play: async ({ canvasElement }) => {
     const { c } = await recordCard(canvasElement)
     await expect(c.queryByRole('heading', { name: 'Proposed issues' })).toBeNull()
+  },
+}
+
+export const AcceptedIsMine: Story = {
+  ...page('/issues?tab=created', {
+    setup: () => update(s => ({
+      issues: [{ ...s.issues[0]!, id: NEW_ISSUE, title: CALL.title, status: 'todo', creator: s.session.me, assignee: null }, ...s.issues],
+      activity: { ...s.activity, [NEW_ISSUE]: [{ id: 'act-proposal-story', kind: 'event', who: s.session.me, text: 'created the issue from a proposal in MKT-1', at: ago(1), attach: [] }] },
+    })),
+  }),
+  name: 'An accepted issue is under Created, and its activity names the person who accepted it',
+  play: async ({ canvasElement }) => {
+    await expect((await within(canvasElement).findAllByText(CALL.title))[0]).toBeVisible()
+    navigate(`/issue/${NEW_ISSUE}`)
+    const line = await waitFor(() => {
+      const found = [...canvasElement.querySelectorAll('li')].find(item => item.textContent.includes('created the issue from a proposal in MKT-1'))
+      if (!found) throw new Error('The activity line is not shown yet.')
+      return found
+    })
+    const { people, session } = getState()
+    await expect(within(line).getByText(people.find(person => person.id === session.me)!.name)).toBeVisible()
   },
 }
 

@@ -39,9 +39,10 @@ function Proposal({ at, proposal, canEdit, onSettled, onAnswered }: { at: At; pr
   const [error, setError] = useState<string | null>(null)
   const { id, title, description, owner, date, decision } = proposal
   const issue = decision?.kind === 'accepted' ? decision.issue : null
+  const me = useStore(s => s.session.me)
   const exists = useStore(s => !!issue && s.issues.some(x => x.id === issue))
   const send = async (answer: Answer) => {
-    const next = await api().documents.answerProposal(at.document, at.n, id, answer)
+    const next = await api().documents.answerProposal(at.document, at.n, id, answer, me)
     onAnswered(next)
     return next.decision
   }
