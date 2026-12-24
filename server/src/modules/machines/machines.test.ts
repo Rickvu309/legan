@@ -93,7 +93,9 @@ test('a pairing code links a computer once, and the device token opens the runne
 
   const me = await request('GET', '/api/runner/me', { token })
   assert.equal(me.status, 200)
-  assert.deepEqual(await me.json(), { machineId })
+  const answered = (await me.json()) as { machineId: string; accountsKey: string }
+  assert.equal(answered.machineId, machineId)
+  assert.match(answered.accountsKey, /^[0-9a-f]{64}$/)
   assert.equal((await request('GET', '/api/runner/me', { token: 'lgn_not-a-token' })).status, 401)
   assert.equal((await request('GET', '/api/runner/me')).status, 401)
   const fromPage = await request('GET', '/api/runner/me', { token, headers: { origin: 'https://legan.test' } })
