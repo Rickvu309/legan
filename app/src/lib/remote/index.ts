@@ -4,7 +4,6 @@ import type { AppState } from '../store.ts'
 
 type Patch = Partial<AppState>
 import { LOGIN, loginAddress, workspaceAddress } from '../address.ts'
-import { placesFrom } from '../places/places.ts'
 import { createClient } from './client.ts'
 import type { Client, PrefetchedSnapshot, StreamSourceClass, SyncResponse } from './client.ts'
 import { createApi, refusedForNow } from './api.ts'
@@ -20,6 +19,8 @@ import { KEPT_PREFIX } from './stored.ts'
 import { LEADS_FOR_MS, LEFT_MARK, NEW_TAB, PLACE, clearSnapshots, isLeft, leadOf, markLeft, startUnmarked, unlessLeft } from './device.ts'
 import { browserStorage, draftedOn, flushDrafts, keepDrafts, ownerOf, storedDrafts } from './drafts.ts'
 import { OWNERS, REST } from './owners.ts'
+import { FRESH_WITHIN_MS, addressesNow, doorsFrom, said, tagged } from './doors.ts'
+import type { Door } from './doors.ts'
 import { createLive, liveSource, useLive } from './live.ts'
 import type { LiveSession } from './liveView.ts'
 import { createSaveState, currentSaveState, showSaveState } from './saveState.ts'
@@ -92,30 +93,7 @@ const COVERED_WITHIN_MS = 13_000
 const FREE_WITHIN_MS = 2000
 const leavePart = () => import('./leave.ts')
 
-const said = (name: string): string => globalThis.document?.querySelector?.<HTMLMetaElement>(`meta[name="${name}"]`)?.content ?? ''
-type Addresses = { places: Partial<Record<string, string>>; others: string[] }
-const FRESH_WITHIN_MS = 1000
-const namedIn = (read: (name: string) => string): Addresses => ({ places: placesFrom(read('legan-places')) ?? {}, others: read('legan-other-address').split(' ').filter(Boolean) })
-const tagged = () => namedIn(said)
 const pageApp = (): string => Object.entries(tagged().places).find(([, origin]) => origin === location.origin)?.[0] ?? ''
-
-type Door = { app: string; here?: string; origin: string }
-function doorsFrom(app: string, { places, others }: Addresses): Door[] {
-  if (!app) return []
-  const doors = [
-    ...Object.entries(places).map(([key, origin = '']): Door => ({ app: key, origin, ...(key === app && { here: app }) })),
-    ...others.map((origin): Door => ({ app: REST, here: app, origin })),
-  ]
-  return doors.filter(({ origin }, i) => origin !== location.origin && doors.findIndex(door => door.origin === origin) === i)
-}
-
-async function addressesNow(fetch: PageFetch): Promise<Addresses> {
-  const res = await fetch('/kept', { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(FRESH_WITHIN_MS) })
-  const page = res.status === 200 ? await (res as Response).text() : ''
-  const { places, others } = namedIn(name => new RegExp(`<meta name="${name}" content="([^"]*)"`).exec(page)?.[1] ?? '')
-  const isAddress = (origin = '') => URL.canParse(origin) && new URL(origin).protocol === location.protocol && new URL(origin).origin === origin
-  return { places: Object.fromEntries(Object.entries(places).filter(([, origin]) => isAddress(origin))), others: others.filter(isAddress) }
-}
 
 function openHandover(): Promise<Handover> | null {
   const { places, others } = tagged()
@@ -483,7 +461,7 @@ export async function startRemote({
   const toLeave = () => (leaver ??= leavePart().then(m => {
     const own = opensTabs(m)
     const doorTo = (there: Door) => m.nextDoor({ ...there, account: account.id, tab, session: askServer, named: m.namedDrafts, took: async (place, text) => opened?.took(new URL(there.origin).host, place, text) ?? false })
-    if (!nextDoors.length) nextDoors.push(...doorsFrom(app, tagged()).map(doorTo))
+    if (app && !nextDoors.length) nextDoors.push(...doorsFrom(app, tagged()).map(doorTo))
     void pause(RESTORE_AFTER_MS).then(() => { for (const door of nextDoors) door.warm() })
     const tabs = m.withNextDoors(own, location.origin, nextDoors)
     const addNew = async () => {

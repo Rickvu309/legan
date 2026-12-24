@@ -67,5 +67,6 @@ export function createAuthApi({ fetch: fetchImpl = (url, init) => globalThis.fet
     verify: (proof: { token: string } | { email: string; code: string }) => call('POST', '/auth/verify', proof),
     workspace: (details: { name: string; slug?: string }) => call('POST', '/auth/workspace', details),
     factory: () => call('GET', '/factory'),
+    leaving: async (options: Parameters<typeof import('./leaveHub.ts').leaveHub>[0]) => (await import('./leaveHub.ts')).leaveHub(options),
   }
 }
