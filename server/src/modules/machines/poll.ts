@@ -34,9 +34,10 @@ const repoSchema = z.object({
   defaultBranch: z.string().max(200).regex(/^\S+$/).refine(readable).nullable().optional().transform(value => value ?? null),
   host: z.enum(['github', 'other']).catch('other'),
   install: text(500).optional().catch(undefined),
+  tests: z.array(text(200)).max(10).optional().catch(undefined),
   checks: z.array(checkSchema).max(MAX_CHECKS).optional().transform(value => value ?? []),
   problem: z.string().optional().transform(value => value === undefined ? undefined : readable(value) ? value.trim().slice(0, 300) || 'Something is wrong with it.' : 'Something is wrong with it.'),
-}).transform(({ problem, install, ...repo }): MachineRepository => ({ ...repo, ...(install && { install }), ...(problem && { problem }) }))
+}).transform(({ problem, install, tests, ...repo }): MachineRepository => ({ ...repo, ...(install && { install }), ...(tests?.length && { tests }), ...(problem && { problem }) }))
 
 function readableRepos(value: unknown): MachineRepository[] | null {
   if (!Array.isArray(value)) return null
