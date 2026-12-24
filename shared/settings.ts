@@ -123,9 +123,9 @@ export type Settings = {
 
 export type DeviceSession = {
   id: string
-  device: string
-  place: string
-  note: string
+  browser: string | null
+  signedInAt: string
+  lastUsedAt: string
   current: boolean
 }
 

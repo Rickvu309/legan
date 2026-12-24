@@ -33,24 +33,24 @@ export function readSignedOut(c: Context<Env>, now: Date): Date | 'broken' | nul
 
 export const readSessionToken = (c: Context<Env>): string | null => asToken(getCookie(c, COOKIE, 'host'))
 
-export type Family = { linkId: string | null; expiresAt: Date; extendedAt: Date; mark: Buffer | null }
+export type Family = { linkId: string | null; expiresAt: Date; extendedAt: Date; mark: Buffer | null; browser: string | null }
 
 const newEnd = (now: Date): Date => new Date(now.getTime() + SESSION_TTL)
 
 export async function joinFamily(tx: Queryable, sourceHash: Buffer, now: Date): Promise<Family | null> {
   const source = (
-    await tx.query<{ link_id: string; expires_at: Date; extended_at: Date; family_mark: Buffer | null }>(
-      `update identity_sessions set link_id = coalesce(link_id, $2) where token_hash = $1 returning link_id, expires_at, extended_at, family_mark`,
+    await tx.query<{ link_id: string; expires_at: Date; extended_at: Date; family_mark: Buffer | null; browser: string | null }>(
+      `update identity_sessions set link_id = coalesce(link_id, $2) where token_hash = $1 returning link_id, expires_at, extended_at, family_mark, browser`,
       [sourceHash, newId('link', now.getTime())],
     )
   ).rows[0]
-  return source ? { linkId: source.link_id, expiresAt: source.expires_at, extendedAt: source.extended_at, mark: source.family_mark } : null
+  return source ? { linkId: source.link_id, expiresAt: source.expires_at, extendedAt: source.extended_at, mark: source.family_mark, browser: source.browser } : null
 }
 
-export async function openSession(tx: Queryable, accountId: AccountId, now: Date, made: Pick<SignInMade, 'signedInAt' | 'signedInOrigin'>, joined: Family | null = null): Promise<string> {
+export async function openSession(tx: Queryable, accountId: AccountId, now: Date, made: Pick<SignInMade, 'signedInAt' | 'signedInOrigin'>, from: Family | { browser: string | null }): Promise<string> {
   const token = newToken()
-  const family = joined ?? { linkId: null, expiresAt: newEnd(now), extendedAt: now, mark: familyMark(token) }
-  await tx.query(`insert into identity_sessions (token_hash, account_id, created_at, expires_at, extended_at, link_id, signed_in_at, signed_in_origin, family_mark) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, [
+  const family = 'expiresAt' in from ? from : { linkId: null, expiresAt: newEnd(now), extendedAt: now, mark: familyMark(token), browser: from.browser }
+  await tx.query(`insert into identity_sessions (token_hash, account_id, created_at, expires_at, extended_at, link_id, signed_in_at, signed_in_origin, family_mark, browser) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, [
     sha256(token),
     accountId,
     now,
@@ -60,6 +60,7 @@ export async function openSession(tx: Queryable, accountId: AccountId, now: Date
     made.signedInAt,
     made.signedInOrigin,
     family.mark,
+    family.browser,
   ])
   return token
 }
@@ -87,14 +88,14 @@ export async function endUncounted(tx: Queryable, accountId: AccountId, origin: 
   return ended.rows.map(row => row.token_hash)
 }
 
-export async function extendFamily(db: Db, accountId: AccountId, tokenHash: Buffer, now: Date): Promise<number> {
+export async function extendFamily(db: Db, accountId: AccountId, tokenHash: Buffer, browser: string | null, now: Date): Promise<number> {
   const expiresAt = newEnd(now)
   await db.tx(async tx => {
     await lockSessions(tx, accountId)
     await tx.query(
-      `update identity_sessions set expires_at = $2, extended_at = $3
+      `update identity_sessions set expires_at = $2, extended_at = $3, browser = coalesce(browser, $4)
        where token_hash = $1 or link_id = (select link_id from identity_sessions where token_hash = $1)`,
-      [tokenHash, expiresAt, now],
+      [tokenHash, expiresAt, now, browser],
     )
   })
   return expiresAt.getTime()
