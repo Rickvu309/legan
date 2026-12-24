@@ -10,8 +10,8 @@ export function shortPath(path: string): string {
   return path.slice(0, safeEnd(path, 80)) + '…' + path.slice(safeEnd(path, path.length - 200))
 }
 
-export function VisibleText({ text }: { text: string }) {
-  const parts = visibleParts(text)
+export function VisibleText({ text, lines = false }: { text: string; lines?: boolean }) {
+  const parts = visibleParts(text, { lines })
   if (parts.length === 1 && !parts[0]!.hidden) return text
   return parts.map((part, i) => part.hidden ? <span key={i} className="fac-cg-hidden-char">{part.text}</span> : part.text)
 }
