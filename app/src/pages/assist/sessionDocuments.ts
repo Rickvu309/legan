@@ -1,7 +1,7 @@
 import { useRef } from 'react'
 import { useStore } from '../../lib/store.ts'
 import { readableDocuments } from './access.ts'
-import type { Doc, VersionChecks } from '../../../../shared/index.ts'
+import type { Doc, ProposedIssue, VersionChecks } from '../../../../shared/index.ts'
 
 type SessionDocs = { documents?: readonly string[] | undefined; document?: string | null | undefined }
 
@@ -15,6 +15,7 @@ type Version = {
   why?: string | null | undefined
   unchecked?: boolean | undefined
   checks?: VersionChecks | null | undefined
+  proposals?: ProposedIssue[] | null | undefined
   reason?: string | undefined
   restoredFrom?: number | null | undefined
   by?: string | null | undefined
@@ -34,6 +35,7 @@ type RunDoc = {
   why?: string
   unchecked?: true
   checks?: VersionChecks
+  proposals?: ProposedIssue[]
   restored?: { from: number; by: string | null }
   used?: { by: string | null }
 }
@@ -62,7 +64,7 @@ export function runDocuments(docs: readonly DocRef[], versions: Versions): Map<s
     const first = Math.min(...mine.map(v => v.n))
     for (const v of mine) {
       if (!v.run) continue
-      const made: RunDoc = { id: doc.id, title: doc.title, kind: doc.kind === 'deck' ? 'deck' : 'document', n: v.n, created: v.n === first, applied: v.applied !== false, ...(typeof v.why === 'string' && v.why.trim() && { why: v.why.trim() }), ...(v.unchecked && { unchecked: true }), ...(v.checks && { checks: v.checks }) }
+      const made: RunDoc = { id: doc.id, title: doc.title, kind: doc.kind === 'deck' ? 'deck' : 'document', n: v.n, created: v.n === first, applied: v.applied !== false, ...(typeof v.why === 'string' && v.why.trim() && { why: v.why.trim() }), ...(v.unchecked && { unchecked: true }), ...(v.checks && { checks: v.checks }), ...(v.proposals?.length && { proposals: v.proposals }) }
       const list = byRun.get(v.run) ?? []
       const at = list.findIndex(x => x.id === doc.id)
       if (at < 0) list.push(made)
