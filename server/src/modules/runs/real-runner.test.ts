@@ -133,7 +133,7 @@ test('the real runner takes runs from the real backend: inputs in, result out, a
   assert.deepEqual(messages.filter(m => m.key === run.id).map(m => m.topic), [...SETTLED_TOPICS])
   const comments = (await h.records.list<string>(accountId, 'activity')).filter(r => r.data?.['run'] === run.id)
   assert.equal(comments.length, 1)
-  assert.equal(comments[0]?.data?.['text'], 'Wrote summary.md.')
+  assert.equal(comments[0]?.data?.['text'], 'Wrote summary.md.\n\nLegan did not use the web, because this chat includes a file or text from someone else.')
 
   const ask = await post('/api/runs', { requestId: 'real-2', sessionId: 'ses-ask', agent: 'claude', message: '[ask] the report' })
   await settled(ask.id, ['waiting_input'])

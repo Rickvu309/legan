@@ -101,6 +101,7 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
             name,
             text,
             subject: parsed?.subject ?? null,
+            origin: 'outside',
             at: claim.receivedAt,
             attachments,
             bare: !saysSomething({ text: raw, subject: parsed?.subject ?? '', name, files: attachments.map(a => a.name) }),

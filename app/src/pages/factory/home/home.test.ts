@@ -48,6 +48,21 @@ test('only the newest result of a test case counts as failed, and one with a fix
   assert.deepEqual(waiting(result(2, 'failed', { workOrder: 'w1' })), [])
 })
 
+test('a delivered order whose accepted commit is gone asks for a check, until that can’t be mended', () => {
+  const delivered: WorkOrder = { ...order, stage: 'delivered', latestDelivery: 'd1' }
+  const step = (state: 'open' | 'merged', lost?: true) => needsYou(facts({ orders: [delivered], blueprints: [], deliveries: [{ id: 'd1', order: order.id, pullRequest: { state, ...(lost && { lost }) } } as WorkDelivery] })).map(one => one.step)
+  assert.deepEqual(step('open', true), ['Check the accepted commit'])
+  assert.deepEqual(step('open'), [])
+  assert.deepEqual(step('merged', true), [])
+})
+
+test('accepted work outside GitHub leads to its branch and not to a delivery', () => {
+  const step = (repository: string, stage: WorkOrder['stage'] = 'accepted') => needsYou(facts({ orders: [{ ...order, stage, repository }], blueprints: [] })).map(one => one.step)
+  assert.deepEqual(step('git.example/k/p'), ['See the branch'])
+  assert.deepEqual(step('git.example/k/p', 'delivery_failed'), ['See the branch'])
+  assert.deepEqual(step('github.com/k/p'), ['Deliver it'])
+})
+
 test('a running build names its computer and is not also waiting', () => {
   const running: WorkOrder = { ...order, stage: 'running', latestAttempt: 'wor-1:1' }
   const now = facts({ orders: [running], blueprints: [] })

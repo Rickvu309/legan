@@ -3,6 +3,7 @@ import type { WorkReview } from '../../../../../shared/index.ts'
 import { Button, Field, Icon, IconButton, Textarea } from '../../../design-system/index.ts'
 import { ReasonButton } from '../kit/ReasonButton.tsx'
 import { StageMark } from '../kit/marks.tsx'
+import { onGitHub } from '../kit/repository.ts'
 import { useChoices } from './SpecChange.tsx'
 import { reviewPath } from './paths.ts'
 import { UNFINISHED, type ReviewState } from './useReview.ts'
@@ -71,7 +72,7 @@ function RequestStep({ review }: { review: ReviewState }) {
 }
 
 function AcceptStep({ review }: { review: ReviewState }) {
-  const { attempt, draft, set, gaps, mayReturn, problem, press, close, confirm } = review
+  const { attempt, draft, set, gaps, stop, problem, press, close, confirm } = review
   const list = useRef<HTMLUListElement>(null)
   useEffect(() => list.current?.focus({ preventScroll: true }), [])
   return (
@@ -81,14 +82,14 @@ function AcceptStep({ review }: { review: ReviewState }) {
     }}>
       <div className="fac-rv-step-fields">
         <h2 className="type-section" id="fac-rv-unproved">{gaps.length ? 'Accept with this not proved?' : `Accept attempt ${attempt.n}?`}</h2>
-        <ul ref={list} tabIndex={-1} className="fac-rv-gaps" aria-labelledby="fac-rv-unproved">{gaps.map((gap, i) => <li key={i}><Icon name="alert" /><span>{gapWords(gap, attempt.criteria)}</span></li>)}{mayReturn.map(one => <li key={one.id}><Icon name="alert" /><span>Accepting this stops the later attempt on {one.target.machineName}. Attempt {one.n} lost contact and could still come back.</span></li>)}</ul>
+        <ul ref={list} tabIndex={-1} className="fac-rv-gaps" aria-labelledby="fac-rv-unproved">{stop && <li><Icon name="alert" /><span>{stop}</span></li>}{gaps.map((gap, i) => <li key={i}><Icon name="alert" /><span>{gapWords(gap, attempt.criteria)}</span></li>)}</ul>
         <Field label={gaps.length ? 'Why that’s fine' : 'Note'} description="Optional. Kept with your decision.">
           <Textarea bordered autoSize rows={1} maxLength={20_000} value={draft.acceptNote} onChange={event => set({ acceptNote: event.target.value })} />
         </Field>
         <div className="fac-rv-extras"><Lesson review={review} /></div>
       </div>
       <Problem text={problem} />
-      <div className="fac-rv-acts"><Button type="button" onClick={close}>Back</Button><Button type="submit" kind="primary" kbd="Mod Enter" loading={press.busy}>{gaps.length ? 'Accept anyway' : 'Accept'}</Button></div>
+      <div className="fac-rv-acts"><Button type="button" onClick={close}>Back</Button><Button type="submit" kind="primary" kbd="Mod Enter" loading={press.busy}>{gaps.length ? 'Accept anyway' : `Accept attempt ${attempt.n}`}</Button></div>
     </form>
   )
 }
@@ -100,10 +101,10 @@ function DecidedHead({ decided, overtaken }: { decided: WorkReview; overtaken: b
 }
 
 function Decided({ review, leave }: { review: ReviewState; leave: () => void }) {
-  const { order, attempt, latest, overtaken, decided, reopen } = review
+  const { order, attempt, latest, later, overtaken, decided, reopen } = review
   if (!decided) return null
   const accepted = decided.decision === 'accepted'
-  const go = !latest ? `Go to ${order.key}` : accepted ? (order.stage === 'accepted' ? 'Go to deliver' : `Go to ${order.key}`) : order.stage === 'changes_requested' ? `Go to build attempt ${attempt.n + 1}` : `Go to ${order.key}`
+  const go = !latest ? `Go to ${order.key}` : accepted ? (order.stage === 'accepted' && onGitHub(attempt.repository) ? 'Go to deliver' : `Go to ${order.key}`) : order.stage === 'changes_requested' ? `Go to build attempt ${attempt.n + 1}` : `Go to ${order.key}`
   return (
     <div className="fac-rv-decided">
       <DecidedHead decided={decided} overtaken={overtaken} />
@@ -114,16 +115,17 @@ function Decided({ review, leave }: { review: ReviewState; leave: () => void }) 
           <ul className="fac-rv-gaps">{decided.unproved.map((gap, i) => <li key={i}><Icon name="alert" /><span>{gapWords(gap, attempt.criteria)}</span></li>)}</ul>
         </div>
       )}
+      {later && <p className="fac-rv-hint">{later}</p>}
       <div className="fac-rv-acts">
-        {reopen && (overtaken || accepted) && <Button onClick={reopen}>{overtaken ? 'Decide again' : 'Request changes'}</Button>}
-        <Button kind="primary" onClick={leave}>{go}</Button>
+        {reopen && (overtaken || accepted) && <Button kind={overtaken ? 'primary' : 'secondary'} onClick={reopen}>{overtaken ? 'Decide again' : 'Request changes'}</Button>}
+        <Button kind={reopen && overtaken ? 'secondary' : 'primary'} onClick={leave}>{go}</Button>
       </div>
     </div>
   )
 }
 
 export function Decision({ review, leave }: { review: ReviewState; leave: () => void }) {
-  const { order, attempt, newer, overtaken, decided, judging, draft, openGaps, primary, problem, press, accept, request } = review
+  const { order, attempt, newer, later, overtaken, decided, judging, draft, openGaps, primary, problem, press, accept, request } = review
   if (newer) {
     return (
       <div className="fac-rv-decided">
@@ -144,6 +146,7 @@ export function Decision({ review, leave }: { review: ReviewState; leave: () => 
   const open = evidenceShort(openGaps)
   return (
     <div className="fac-rv-decide">
+      {later && <p className="fac-rv-hint">{later}</p>}
       <div aria-live="polite">
         <p className="fac-rv-state">{verdictShort(attempt.criteria, draft.verdicts)}</p>
         {open && <p className="fac-rv-open">{open}</p>}

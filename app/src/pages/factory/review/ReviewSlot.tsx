@@ -2,6 +2,7 @@ import type { WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
 import { Button, Icon } from '../../../design-system/index.ts'
 import type { AttemptProps, Step } from '../work-orders/slots.ts'
 import { FollowUps } from './FollowUps.tsx'
+import { lastFinished } from './lastFinished.ts'
 import { reviewPath } from './paths.ts'
 import { useReviews } from './useReview.ts'
 import { gapWords, plural } from './words.ts'
@@ -9,6 +10,10 @@ import { whenText } from '../kit/clock.ts'
 import './review.css'
 
 export function useReviewStep(order: WorkOrder, attempts: readonly WorkAttempt[]): Step | null {
+  const finished = order.stage === 'failed' && attempts.findLast(one => one.state === 'done')
+  if (finished && !lastFinished(finished, attempts).newer) {
+    return { primary: <Button to={reviewPath(order.key, finished.n)}>Review attempt {finished.n}</Button>, note: `Attempt ${finished.n} was the last to finish. You can still accept it.` }
+  }
   const attempt = attempts.find(item => item.id === order.latestAttempt)
   if (order.stage !== 'review' || !attempt) return null
   return { primary: <Button kind="primary" to={reviewPath(order.key)}>Review attempt {attempt.n}</Button>, note: 'The build finished. Nobody has checked it yet.' }

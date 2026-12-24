@@ -75,6 +75,7 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
             name: t.username ?? null,
             text: sent.map(wordsOf).filter(Boolean).join('\n\n'),
             subject: null,
+            origin: sent.every(p => p.origin === 'own') ? 'own' : 'outside',
             at: claim.receivedAt,
             attachments,
             thread: { chatId: t.chatId, personMessageId: t.messageId },

@@ -259,6 +259,11 @@ export function createApi({
       answer: async (runId: string, input: WithRequestId) => (await request<{ run: Fields }>('POST', `/runs/${segment(runId)}/answer`, { json: needsRequestId(input) })).run,
       rerun: async (runId: string, input: WithRequestId) => (await request<{ run: Fields }>('POST', `/runs/${segment(runId)}/rerun`, { json: needsRequestId(input) })).run,
     },
+    issues: {
+      allowWeb: async (issueId: string, allowed: boolean) => {
+        await request('POST', `/issues/${segment(issueId)}/web`, { json: { requestId: newRequestId('web'), allowed } })
+      },
+    },
     documents: {
       save: async (documentId: string, input: WithRequestId, options: { keepalive?: boolean } = {}) => request<Fields>('POST', `/documents/${segment(documentId)}/save`, { json: needsRequestId(input), keepalive: options.keepalive }),
       versions: async (documentId: string, options?: ReadOptions) => (await request<{ versions: Fields[] }>('GET', `/documents/${segment(documentId)}/versions`, options)).versions,

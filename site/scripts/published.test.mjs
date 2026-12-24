@@ -29,6 +29,24 @@ test('a page that waits for a name nobody publishes, or shares a file with anoth
   assert.throws(() => pagesFor([{ file: 'a.html', html: () => '' }, { file: 'a.html', html: () => '' }], {}), /Two pages want to be a\.html/)
 })
 
+test('a part of a page waits for its own line, and nothing of it is left before', () => {
+  const page = '<p>One.<span data-when="hub"> Two.</span></p><section data-when="hub" id="b"><p>Three.</p></section>'
+  const html = published => pagesFor([{ file: 'a.html', html: () => page }], published)[0].html
+  assert.equal(html({ hub: false }), '<p>One.</p>')
+  assert.equal(html({ hub: true }), '<p>One.<span> Two.</span></p><section id="b"><p>Three.</p></section>')
+  assert.throws(() => html({}), /does not say whether "hub" is published/)
+  assert.throws(() => pagesFor([{ file: 'a.html', html: () => '<div data-when="hub">Two.</div>' }], { hub: false }), /Only a section or a span can wait/)
+})
+
+test('Privacy and Terms can open before the hub, and then say nothing about it', () => {
+  for (const file of ['privacy.html', 'terms.html']) {
+    const source = readFileSync(join(import.meta.dirname, '../src', file), 'utf8')
+    const [{ html }] = pagesFor([{ file, html: () => source }], { legal: true, hub: false }, { draft: true })
+    assert.match(source, /\bhub\b/i)
+    assert.doesNotMatch(html, /\bhub\b|time:hubRecord/i)
+  }
+})
+
 test('the check build opens everything, and no Worker ships it', () => {
   assert.deepEqual(Object.keys(EVERYTHING), Object.keys(PUBLISHED))
   assert.ok(Object.values(EVERYTHING).every(open => open === true))
