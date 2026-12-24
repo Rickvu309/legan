@@ -5,6 +5,9 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
+process.env.TMPDIR = mkdtempSync(join(tmpdir(), 'legan-ops-tests-'))
+process.on('exit', () => rmSync(process.env.TMPDIR, { recursive: true, force: true }))
+
 const FAKE = `#!${process.execPath}\n` + String.raw`const { appendFileSync, readFileSync } = require('node:fs')
 const { execFileSync } = require('node:child_process')
 const { join, basename } = require('node:path')

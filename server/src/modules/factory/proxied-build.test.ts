@@ -5,12 +5,11 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { test, type TestContext } from 'node:test'
 import { serve } from '@hono/node-server'
 import type { AgentAccount, WorkSpec } from '../../../../shared/index.ts'
 import { type AccountId, type MachineId, type Module } from '../../platform/index.ts'
-import { testApp } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { decks } from '../decks/index.ts'
 import { documents } from '../documents/index.ts'
 import { files } from '../files/index.ts'
@@ -91,7 +90,7 @@ async function setup(t: TestContext) {
   let handles: { computers: MachinesHandle; runner: RunsHandle; records: WorkspaceHandle } | undefined
   const probe: Module = {
     name: 'probe',
-    migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
+    migrations: NO_MIGRATIONS,
     start(_platform, use) {
       use(factory)
       handles = { computers: use(machines), runner: use(runs), records: use(workspace) }

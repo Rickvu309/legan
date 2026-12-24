@@ -1,12 +1,8 @@
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
-import { pathToFileURL } from 'node:url'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import type { Need } from '../../../../shared/index.ts'
 import type { Module } from '../../platform/index.ts'
-import { testApp } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { decks } from '../decks/index.ts'
 import { documents } from '../documents/index.ts'
 import { factory } from '../factory/index.ts'
@@ -20,7 +16,7 @@ import { needs, type NeedsHandle } from './index.ts'
 let handles: { machines: MachinesHandle; records: WorkspaceHandle; runs: RunsHandle; needs: NeedsHandle } | undefined
 const probe: Module = {
   name: 'probe',
-  migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
+  migrations: NO_MIGRATIONS,
   start(_platform, use) {
     handles = { machines: use(machines), records: use(workspace), runs: use(runs), needs: use(needs) }
     handles.machines.workSwitch(async () => null)
