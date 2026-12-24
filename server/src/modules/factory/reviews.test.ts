@@ -249,3 +249,32 @@ test('only the newest finished attempt is reviewed, and only by its owner', asyn
   assert.equal((await t.review(first.id, { criteria: MET, after: 'x' })).body.error?.code, 'attempt_superseded')
   assert.equal((await t.review(second.id, { criteria: MET })).body.error?.code, 'attempt_not_finished')
 })
+
+test('when every later attempt ended without a result, the last finished one can still be accepted', async () => {
+  for (const state of ['failed', 'stopped', 'lost'] as const) {
+    const t = await built()
+    const first = await t.attempt()
+    await t.review(first.id, { decision: 'changes_requested', note: 'Again' })
+    await t.attempt({ state, evidence: null })
+    const { review } = (await t.review(first.id, { after: null })).body
+    assert.equal(review, undefined, 'a page that is behind is told')
+    const after = (await t.all<WorkReview>('workReviews'))[0]!.id
+    assert.equal((await t.review(first.id, { criteria: MET, after })).status, 200, state)
+    const order = await t.order()
+    assert.deepEqual([order.stage, order.acceptedAttempt, order.latestAttempt], ['accepted', first.id, 'att-2'])
+    await t.delivery('delivered')
+    assert.equal((await t.order()).stage, 'delivered')
+  }
+})
+
+test('taking back the acceptance of the earlier attempt leaves the later one as it ended', async () => {
+  const t = await built()
+  const first = await t.attempt()
+  const { review } = (await t.review(first.id, { decision: 'changes_requested', note: 'Again' })).body
+  await t.attempt({ state: 'failed', evidence: null })
+  const accepted = (await t.review(first.id, { criteria: MET, after: review.id })).body.review
+  await t.review(first.id, { decision: 'changes_requested', note: 'No', after: accepted.id })
+  const order = await t.order()
+  assert.deepEqual([order.stage, order.acceptedAttempt], ['failed', null])
+  assert.equal((await t.attempt()).n, 3)
+})

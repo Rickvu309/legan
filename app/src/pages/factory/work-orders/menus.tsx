@@ -3,6 +3,7 @@ import type { Blueprint, FactoryPhase, Label, Person, PriorityId, WorkOrder, Wor
 import { Avatar, Icon, type Menu, PRIORITIES, PriorityIcon } from '../../../design-system/index.ts'
 import { archiveRecord } from '../kit/RecordPage.tsx'
 import { recordMenu } from '../kit/recordMenu.ts'
+import { stageIs } from '../kit/stages.ts'
 import { addPhase, phaseState, spanText } from '../phases/phases.ts'
 import { stageChanges, changeStage } from './changes.ts'
 import { TYPES, type OrderRow } from './row.ts'
@@ -63,8 +64,6 @@ export function stageItems(row: OrderRow): MenuItem[] {
   }))
 }
 
-const AT_WORK: ReadonlySet<WorkOrder['stage']> = new Set(['queued', 'running', 'needs_input', 'delivering'])
-
 export const orderMenu = (order: WorkOrder, own: MenuItem[], open = false): MenuItem[] => recordMenu({
-  kind: 'workOrder', record: order, own, open, archive: AT_WORK.has(order.stage) || order.archivedAt ? null : () => archiveRecord('workOrder', order),
+  kind: 'workOrder', record: order, own, open, archive: stageIs(order.stage, 'keepsPlace') || order.archivedAt ? null : () => archiveRecord('workOrder', order),
 })

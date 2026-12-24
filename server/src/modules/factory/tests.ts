@@ -3,7 +3,7 @@ import { HttpError, type AccountId, type Tx } from '../../platform/index.ts'
 import type { TestCase, TestResult, TestRun, WorkOrder } from '../../../../shared/index.ts'
 import { body, labels, links, longText, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
-import { blueprintsFor, fixOf, unmergedFor } from './fix.ts'
+import { blueprintsFor, comesToNothing, fixOf, unmergedFor } from './fix.ts'
 import { notFound, within } from './store.ts'
 import { createWorkOrderIn } from './workOrders.ts'
 
@@ -62,7 +62,7 @@ export function createTests(factory: Factory): Lane {
         const made = await store.once(accountId, `test-fix:${id}:${input.requestId}`, async tx => {
           const result = await resultOf(tx, accountId, id)
           const linked = result.workOrder ? await store.read(accountId, 'workOrders', result.workOrder, tx) : null
-          if (linked) return { workOrder: linked.data as WorkOrder, testResult: result }
+          if (linked && !comesToNothing(linked.data)) return { workOrder: linked.data as WorkOrder, testResult: result }
           if (result.status !== 'failed') throw new HttpError(422, 'result_not_failed', 'Only a failed result needs a fix.')
           const link = async (workOrder: WorkOrder) => {
             const testResult: TestResult = { ...result, workOrder: workOrder.id }

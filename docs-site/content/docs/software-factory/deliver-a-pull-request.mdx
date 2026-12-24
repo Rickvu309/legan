@@ -36,7 +36,9 @@ At the side, **Development** links to the pull request. Under **Pull request**, 
 
 Your team reviews and merges it on GitHub as usual. Legan shows **Open**, **Merged** or **Closed** from the last time it looked. Select **Check GitHub** to look again.
 
-In lists and phases, the work order counts as **Delivered** from the moment the pull request is open. The next build starts from the default branch, so merge before you build something that needs this work.
+In lists and phases, the work order counts as **Delivered** from the moment the pull request is open. If the pull request is closed without a merge, the work order says **Closed without a merge** the next time Legan looks, and it's back in **Needs you**. Open it again on GitHub and select **Check GitHub**, or select **Build again**.
+
+The next build starts from the default branch, so merge before you build something that needs this work.
 
 If someone adds commits to the pull request, the work order says that it has commits you didn't accept.
 
@@ -57,6 +59,7 @@ The work order says why, and what to do. Your accepted work stays on the compute
 | GitHub refused the branch | Check that your GitHub account can push to the repository |
 | GitHub refused the pull request | Read GitHub's reason on the page, fix it, then deliver again |
 | The pull request was closed on GitHub | Open it again there and deliver again, or build again |
+| A pull request is open, though you decided against the work | The computer was out of reach when you asked for changes or canceled. Close the pull request on GitHub if you don't need it |
 | Someone changed the branch on GitHub | Remove that branch on GitHub and deliver again, or build again |
 | The accepted commit isn't on the computer any more | Build again. The new build needs its own review |
 | The computer was removed | Build again on another computer, and review that build |

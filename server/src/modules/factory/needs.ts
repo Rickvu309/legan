@@ -4,6 +4,7 @@ import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { approvalOf } from './approval.ts'
 import { written } from './blueprints.ts'
+import { comesToNothing } from './fix.ts'
 import { markOf, revisionId } from './revisions.ts'
 import { factoryOn } from './switch.ts'
 
@@ -54,10 +55,11 @@ const STEPS: Partial<Record<WorkOrderStage, string>> = {
   changes_requested: 'Build it again',
   accepted: 'Deliver it',
   delivery_failed: 'Deliver it again',
+  closed: 'Reopen it or build it again',
 }
 
 const BUILDING: ReadonlySet<WorkOrderStage> = new Set(['queued', 'running', 'delivering'])
-const DELIVERY: ReadonlySet<WorkOrderStage> = new Set(['delivering', 'delivery_failed'])
+const DELIVERY: ReadonlySet<WorkOrderStage> = new Set(['delivering', 'delivery_failed', 'closed'])
 const STOPPED_BY_SERVER: ReadonlySet<string | null> = new Set(['factory_off', 'build_not_open'])
 
 const recordPath = (kind: FactoryRecordKind, key: string): string => `/${LISTS[kind].path}/${key}`
@@ -231,7 +233,7 @@ function testRows(place: Place): Row[] {
   })
   const isFixed = ({ workOrder }: TestResult): boolean => {
     const fix = workOrder ? orders.get(workOrder) : undefined
-    return !!fix && fix.stage !== 'canceled' && !(fix.archivedAt && fix.stage !== 'delivered')
+    return !!fix && !comesToNothing(fix)
   }
   const failed = Map.groupBy(current.flatMap(([last]) => (last?.status === 'failed' && !isFixed(last) ? [last] : [])), one => one.run)
   const failedRows = [...failed].flatMap(([id, here]): Row[] => {

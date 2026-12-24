@@ -54,7 +54,7 @@ Legan asks for a name, the form, the address, the models and the key. It doesn't
 </Step>
 </Steps>
 
-After a restart of this computer, run `~/.legan/bin/legan hub on` again. The hub does not come back by itself yet.
+The hub starts by itself when you log in to this computer, and again if it ever stops by accident. On some Linux computers it stops when you log out, or doesn't come back after a restart. Then `hub on` says so, with the command to run.
 
 ## Choose the form
 
@@ -130,6 +130,8 @@ Run these on the hub. Each starts with `~/.legan/bin/legan`.
 | `hub remove <account>` | Deletes an account and its key from this computer. The key still works at its provider |
 | `hub forget <computer>` | Ends that computer's key. An answer that is running is finished |
 | `hub off` | Turns off the hub. Open answers get up to 30 seconds to finish |
+
+A new version of Legan doesn't cut an answer. The hub waits until none is open, then starts the new version, which can take a few seconds.
 
 ## Plan sign-ins
 

@@ -19,6 +19,8 @@ const cut = (text: string, max: number): string => {
 
 const lines = (text: string): string[] => text.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
 
+export const comesToNothing = ({ stage, archivedAt }: Pick<WorkOrder, 'stage' | 'archivedAt'>): boolean => stage === 'canceled' || stage === 'closed' || (!!archivedAt && stage !== 'delivered')
+
 export const blueprintsFor = <B extends Pick<Blueprint, 'approved' | 'archivedAt'>>(requirement: string, blueprints: readonly B[]): B[] =>
   blueprints.filter(one => !one.archivedAt && !!one.approved?.requirements.some(pin => pin.id === requirement))
 

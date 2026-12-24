@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { failureWords, isDeliveryStage, openedOf, waitingWords, type Place } from './words.ts'
+import { failureWords, isLate, openedOf, waitingWords, type Place } from './words.ts'
 
 const place: Place = { computer: 'Studio Mac', os: 'macOS 15.2', repository: 'github.com/kestrel/client-portal' }
 
@@ -42,10 +42,6 @@ test('only a Mac is told to use brew', () => {
   assert.ok(failureWords({ reason: 'gh_missing', error: null }, { ...place, os: 'Ubuntu 24.04' }).link)
 })
 
-test('delivery shows from the accept on, and not while the work is built again', () => {
-  assert.deepEqual((['review', 'accepted', 'delivering', 'delivery_failed', 'delivered', 'queued', 'canceled'] as const).map(isDeliveryStage), [false, true, true, true, true, false, false])
-})
-
 test('a delivery that waits says for what, and one that runs says nothing', () => {
   const run = { state: 'queued', queuedCause: 'chosen_offline', queuedReason: 'Wake it up.' } as const
   assert.equal(waitingWords(run, 'Studio Mac', 'The delivery starts when it’s back.'), 'Studio Mac is offline. The delivery starts when it’s back.')
@@ -76,4 +72,15 @@ test('a delivery that was cut off says what is not known and what to do', () => 
     assert.match(text, /doesn’t know whether the pull request was opened\. Deliver again looks on GitHub first/, reason)
     assert.equal(act, 'deliver')
   }
+})
+
+test('a pull request that is open against the decision is named by its own number, whatever the error says', () => {
+  const pull = (state: 'open' | 'closed' | 'merged') => ({ url: '', number: 7, title: '', branch: '', head: '', state, seenAt: '' })
+  const said = (state: 'open' | 'closed' | 'merged') => failureWords({ reason: 'opened_late', error: 'Reworded.', pullRequest: pull(state) }, { computer: 'Desk', os: '', repository: 'github.com/k/p' })
+  assert.deepEqual([said('open').title, said('open').act], ['Pull request #7 is open, though you decided against this work', 'deliver'])
+  assert.deepEqual([said('closed').title, said('closed').act], ['Pull request #7 is closed', 'either'])
+  assert.deepEqual([said('merged').title, said('merged').act], ['Pull request #7 was merged', 'deliver'])
+  for (const state of ['closed', 'merged'] as const) assert.doesNotMatch(said(state).text, /Close it|decided/)
+  assert.deepEqual((['open', 'closed', 'merged'] as const).map(state => isLate({ reason: 'opened_late', pullRequest: pull(state) })), [true, false, false])
+  assert.equal(isLate({ reason: 'stopped', pullRequest: null }), false)
 })

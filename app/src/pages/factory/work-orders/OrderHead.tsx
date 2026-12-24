@@ -2,6 +2,7 @@ import type { WorkOrder } from '../../../../../shared/index.ts'
 import { ActionMenu, IconButton, useHotkey } from '../../../design-system/index.ts'
 import { copyRecordLink, useCopyKeys } from '../kit/recordMenu.ts'
 import { SaveNote } from '../kit/SaveNote.tsx'
+import { stageIs } from '../kit/stages.ts'
 import { useEdits } from '../kit/useEdits.ts'
 import { changeStage, type StageChange } from './changes.ts'
 import { orderMenu } from './menus.tsx'
@@ -28,7 +29,7 @@ export function OrderActions({ order, keys, onStep }: { order: WorkOrder; keys: 
       <ActionMenu label="Work order options" size="md" width={237} items={orderMenu(order, [
         ...(stage === 'ready' ? [{ id: 'draft', label: 'Move back to draft', icon: 'back', onSelect: change('draft') }] : []),
         ...(stage === 'canceled' ? [{ id: 'reopen', label: 'Reopen work order', icon: 'back', onSelect: change('reopen') }] : []),
-        ...(stage === 'delivering' || stage === 'delivered' || stage === 'canceled' ? [] : [{ id: 'cancel', label: 'Cancel work order…', icon: 'close', onSelect: change('cancel') }]),
+        ...(stageIs(stage, 'cannotCancel') ? [] : [{ id: 'cancel', label: 'Cancel work order…', icon: 'close', onSelect: change('cancel') }]),
       ], true)} />
     </>
   )

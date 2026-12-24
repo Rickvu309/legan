@@ -7,9 +7,10 @@ import { agentPath, type ModuleId } from '../frame/paths.ts'
 import type { Visit } from '../frame/recent.ts'
 import { byId } from '../kit/byId.ts'
 import { byKey, KINDS, listPath, recordPath } from '../kit/kinds.ts'
+import { ALL_STAGES, factsOf } from '../kit/stages.ts'
 import { reviewPath } from '../review/paths.ts'
 import { joinItems } from '../feedback/model.ts'
-import { casesIn, lastOf, readyAgain, resultIn, resultsOf, whenOf } from '../tests/model.ts'
+import { casesIn, isUnfixed, lastOf, readyAgain, resultIn, resultsOf, whenOf } from '../tests/model.ts'
 
 export type HomeFacts = {
   project: string
@@ -47,11 +48,10 @@ const STEPS: Partial<Record<WorkOrderStage, string>> = {
   changes_requested: 'Build it again',
   accepted: 'Deliver it',
   delivery_failed: 'Deliver it again',
+  closed: 'Reopen it or build it again',
 }
 
 export const asksYou = (stage: WorkOrderStage): boolean => stage in STEPS
-
-const BUILDING: ReadonlySet<WorkOrderStage> = new Set(['queued', 'running', 'delivering'])
 
 const newest = (a: { at: string }, b: { at: string }): number => b.at.localeCompare(a.at)
 
@@ -124,14 +124,12 @@ const waitingProposals = (facts: HomeFacts): HomeRow[] => facts.proposals.filter
   return order && record ? [{ id: one.id, module: 'work-orders', to: reviewOf(facts, order, one.attempt), title: record.title, key: record.key, mark: { of: 'icon', icon: 'edit' }, step: 'Decide on the change', at: one.at }] : []
 })
 
-const comesToNothing = (fix: WorkOrder | undefined): boolean => !fix || fix.stage === 'canceled' || (!!fix.archivedAt && fix.stage !== 'delivered')
-
 function failedTests({ testCases, testResults, every }: HomeFacts): HomeRow[] {
   const results = resultsOf(testResults)
   const orders = byId(every.orders)
   const failed = testCases.flatMap(({ id }) => {
     const last = lastOf(results, id)
-    return last?.status === 'failed' && (!last.workOrder || comesToNothing(orders.get(last.workOrder))) ? [last] : []
+    return last?.status === 'failed' && isUnfixed(last, orders) ? [last] : []
   })
   return every.testRuns.flatMap((run): HomeRow[] => {
     const here = failed.filter(one => one.run === run.id)
@@ -199,7 +197,7 @@ export const needsYou = (facts: HomeFacts): HomeRow[] => [
   ...newFeedback(facts),
 ].toSorted(newest)
 
-export const buildingNow = (facts: HomeFacts): HomeRow[] => facts.orders.filter(one => BUILDING.has(one.stage)).map(order => {
+export const buildingNow = (facts: HomeFacts): HomeRow[] => facts.orders.filter(one => factsOf(one.stage).group === 'Working').map(order => {
   const attempt = latestAttempt(facts, order)
   const machine = attempt?.target.machineName
   const step = order.stage === 'delivering' ? 'Opening the pull request' : order.stage === 'queued' ? 'Waiting for a computer' : attempt?.state === 'stopping' ? 'Stopping' : machine ? `Building on ${machine}` : 'Building'
@@ -248,8 +246,6 @@ export type Track = {
   at: string
 }
 
-const RANK: readonly WorkOrderStage[] = ['needs_input', 'failed', 'delivery_failed', 'review', 'changes_requested', 'accepted', 'delivering', 'running', 'queued', 'ready', 'draft', 'delivered', 'canceled']
-
 function groupedBy<T>(list: readonly T[], keysOf: (one: T) => readonly string[]): Map<string, T[]> {
   const groups = new Map<string, T[]>()
   for (const one of list) for (const key of new Set(keysOf(one))) {
@@ -266,7 +262,7 @@ export function tracks(facts: HomeFacts): Track[] {
   const deliveries = byId(facts.deliveries)
   return facts.requirements.map((requirement): Track => {
     const blueprints = (blueprintsOf.get(requirement.id) ?? []).toSorted((a, b) => Number(!!b.approved) - Number(!!a.approved) || byKey(a, b))
-    const orders = (ordersOf.get(requirement.id) ?? []).toSorted((a, b) => RANK.indexOf(a.stage) - RANK.indexOf(b.stage) || byKey(a, b))
+    const orders = (ordersOf.get(requirement.id) ?? []).toSorted((a, b) => ALL_STAGES.indexOf(a.stage) - ALL_STAGES.indexOf(b.stage) || byKey(a, b))
     const pulls = orders.flatMap(order => {
       const one = order.latestDelivery ? deliveries.get(order.latestDelivery) : undefined
       return one?.pullRequest ? [one] : []

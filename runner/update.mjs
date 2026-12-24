@@ -6,6 +6,7 @@ import { checkServer } from './api.mjs'
 const VERSION = /^\d+\.\d+\.\d+$/
 const FILE = /^[\w-]+\.(mjs|json)$/
 const TIMEOUT = 60000
+export const UPDATE_EXIT = 75
 
 export function newer(a, b) {
   const x = a.split('.').map(Number)

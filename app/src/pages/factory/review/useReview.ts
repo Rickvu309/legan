@@ -3,7 +3,9 @@ import type { Blueprint, Requirement, ReviewGap, WorkAttempt, WorkOrder, WorkRev
 import { confirmDialog, toast, useHotkey } from '../../../design-system/index.ts'
 import { useStore } from '../../../lib/store.ts'
 import { gapsOf } from '../gaps.ts'
+import { stageIs } from '../kit/stages.ts'
 import { useReviewDraft, verdictsOf, type DraftChange, type ReviewDraft } from './draft.ts'
+import { builtAgainSince, lastFinished } from './lastFinished.ts'
 import { usePress, type Press } from './press.ts'
 import { factoryApi } from '../api.ts'
 import { REMOVE_KEY, VERDICTS } from './words.ts'
@@ -14,6 +16,9 @@ export type ReviewState = {
   order: WorkOrder
   attempt: WorkAttempt
   latest: boolean
+  newer: WorkAttempt | null
+  mayReturn: WorkAttempt[]
+  overtaken: boolean
   decided: WorkReview | null
   before: Earlier | null
   draft: ReviewDraft
@@ -44,7 +49,6 @@ export const UNFINISHED = 'Add your new text to the review first, or remove it.'
 
 const ACCEPT_WITHOUT = { title: 'Accept without your new text?', body: 'The new text you wrote goes only with a request for changes. Accepting drops it.', confirm: 'Accept without it' }
 
-const LOCKED: readonly WorkOrder['stage'][] = ['delivering', 'delivered', 'canceled']
 const NONE: never[] = []
 
 export const useAttempts = (order: string | undefined): WorkAttempt[] => {
@@ -77,8 +81,10 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
 
   const stored = reviews.find(item => item.id === attempt.review) ?? null
   const decided = sent && (!stored || sent.n > stored.n) ? sent : stored
-  const latest = order.latestAttempt === attempt.id
-  const can = latest && attempt.state === 'done' && !LOCKED.includes(order.stage)
+  const { newer, mayReturn } = lastFinished(attempt, attempts)
+  const overtaken = builtAgainSince(order, attempt, attempts)
+  const latest = !newer
+  const can = latest && attempt.state === 'done' && !stageIs(order.stage, 'reviewLocked')
   const judging = can && (!decided || again)
   const verdicts = verdictsOf(attempt.criteria, draft)
   const [shown, setChangesShown] = useState<boolean | null>(null)
@@ -123,7 +129,7 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
   )
 
   const accept = () => {
-    if (gaps.length) change({ step: 'accept' })
+    if (gaps.length || mayReturn.length) change({ step: 'accept' })
     else void send('accepted')
   }
   const request = () => change({ step: 'changes', ...(attempt.evidence?.redacted && !draft.note.trim() && { note: REMOVE_KEY }) })
@@ -138,12 +144,12 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
     else if (primary === 'accept') accept()
   }
   const reopen = () => {
-    if (decided) set({ verdicts: Object.fromEntries(decided.criteria.map(item => [item.id, item.verdict])), notes: Object.fromEntries(decided.criteria.flatMap(item => item.note ? [[item.id, item.note]] : [])), step: 'changes' })
+    if (decided) set({ verdicts: Object.fromEntries(decided.criteria.map(item => [item.id, item.verdict])), notes: Object.fromEntries(decided.criteria.flatMap(item => item.note ? [[item.id, item.note]] : [])), step: overtaken ? null : 'changes' })
     setAgain(true)
   }
   return {
     openGaps: shown === null && attempt.evidence ? gaps.filter(gap => gap.kind !== 'changes') : gaps,
-    order, attempt, latest, decided, before: earlier && earlierReview ? { n: earlier.n, review: earlierReview } : null, draft, set: change, judging,
+    order, attempt, latest, newer, mayReturn, overtaken, decided, before: earlier && earlierReview ? { n: earlier.n, review: earlierReview } : null, draft, set: change, judging,
     reopen: can && decided && !again ? reopen : null, gaps, primary, unmet, problem: problem ?? press.problem, press, current, setCurrent, noting, setNoting, setChangesShown, writing, setWriting, root, accept, request, confirm,
     close: () => {
       if (decided) setAgain(false)

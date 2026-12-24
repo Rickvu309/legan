@@ -37,7 +37,7 @@ const phone = (story: string): Story => {
 const field = (canvas: HTMLElement, name: string) => within(canvas).findByRole('textbox', { name })
 const current = () => getState().workOrders!.find(one => one.key === 'WO-1')!
 
-const STAGES: WorkOrderStage[] = ['draft', 'ready', 'queued', 'running', 'needs_input', 'failed', 'review', 'changes_requested', 'accepted', 'delivering', 'delivery_failed', 'delivered', 'canceled']
+const STAGES: WorkOrderStage[] = ['draft', 'ready', 'queued', 'running', 'needs_input', 'failed', 'review', 'changes_requested', 'accepted', 'delivering', 'delivery_failed', 'delivered', 'closed', 'canceled']
 
 export const List: Story = {
   ...page(LIST, { setup: () => { startOver(); for (const stage of STAGES) addOrder(stage); addOrder('failed', {}, 'stopped'); addOrder('failed', { title: LONG }, 'lost'); update({ factoryViews: { workOrders: { invoices: { now: { ...DEFAULT_VIEW, group: 'stage' } } } } }) } }),
