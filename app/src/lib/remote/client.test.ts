@@ -6267,6 +6267,206 @@ test('text brought back with undo while the save that carried it is unanswered i
   }
 })
 
+test('text brought back with undo after its own save came in on the live update is kept as a version when another tab replaces it before that save is answered', async () => {
+  const { server, route, a, b, speak, type, settle, end } = await twoTabs()
+  await speak()
+  a.saver.stop()
+  const slow = slowSaves(route)
+  const answer = deferred()
+  slow.gate.after = answer
+  const saver = createSaver({ client: a.client, api: slow.api, setTimer: () => 0, clearTimer: () => {}, settleWithin: 5, storage: memoryStorage(), account: 'acct_1', now: () => 1 })
+  await type(a, ['W1', 'W2', 'new'])
+  const saving = saver.save('d')
+  await ticks()
+  await type(a, ['Y'])
+  await type(a, ['W1', 'W2', 'new'])
+  server.mutate([{ mutationId: 'other', op: 'patch', collection: 'documents', id: 'd', baseRev: 2, data: { body: ['W1'] } }])
+  await ticks()
+  answer.resolve()
+  await saving
+  await settled(a.client)
+  await saver.save('d')
+  await settled(a.client)
+  saver.stop()
+  b.saver.stop()
+  await settle()
+  assert.deepEqual(end(), { shown: ['W1'], server: ['W1'], kept: [['W1', 'W2', 'new']], held: null })
+})
+
+test('the answer to a change sent before the undo does not make this tab follow a deletion it has not heard of', async () => {
+  const server = strictDocs()
+  const route = saveRoute(server)
+  const sync = slowSync(server)
+  const a = await savingTab(server, route.api, sync.fetch, memoryStorage(), [{ id: 'd', title: 'Plan', body: ['W1', 'W2'] }])
+  const speak = muteStream(server)
+  const answer = deferred()
+  sync.gate.hold = answer
+  a.edit('d', { pinned: true })
+  await ticks(4)
+  a.edit('d', { body: ['X'] })
+  server.mutate([{ mutationId: 'other', op: 'patch', collection: 'documents', id: 'd', baseRev: 2, data: { body: ['W1'] } }])
+  a.edit('d', { body: ['W1', 'W2'] })
+  answer.resolve()
+  await settled(a.client)
+  await speak()
+  await a.saver.save('d')
+  await settled(a.client)
+  assert.deepEqual([bodyOf(server), realConflicts(route).map(v => v.content)], [['W1'], [['W1', 'W2']]])
+  a.client.stop()
+})
+
+type Again = (ready?: boolean) => Promise<Source>
+
+for (const { after, ping } of [
+  { after: 'one ping', ping: async (source: Source) => source.emit('ping', {}) },
+  { after: 'two pings with a new connection between them', ping: async (source: Source, again: Again) => { source.emit('ping', {}); (await again()).emit('ping', {}) } },
+  { after: 'two pings before the live update has caught up', ping: async (_source: Source, again: Again) => { const next = await again(false); for (let i = 0; i < 2; i++) next.emit('ping', {}) } },
+]) {
+  test(`after ${after} a paragraph brought back with undo is still kept as a version when another tab had deleted it`, async () => {
+    const server = strictDocs()
+    const route = saveRoute(server)
+    const a = await savingTab(server, route.api, server.fetch, memoryStorage(), [{ id: 'd', title: 'Plan', body: ['W1', 'W2'] }])
+    const { opened } = server.EventSource
+    const follow = server.EventSource.prototype.follow
+    server.EventSource.prototype.follow = () => {}
+    const { emit } = server.EventSource.prototype
+    a.edit('d', { body: ['X'] })
+    await ticks(4)
+    server.mutate([{ mutationId: 'other', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { body: ['W1'] } }])
+    a.edit('d', { body: ['W1', 'W2'] })
+    await ticks(4)
+    const count = opened.length
+    await ping(opened.at(-1)!, async (ready = true) => {
+      server.EventSource.prototype.emit = function (type, data, id) { if (ready || type !== 'ready') emit.call(this, type, data, id) }
+      opened.at(-1)!.fail()
+      await waitFor(() => opened.length > count)
+      await ticks(2)
+      return opened.at(-1)!
+    })
+    await ticks(2)
+    Object.assign(server.EventSource.prototype, { follow, emit })
+    opened.at(-1)!.follow()
+    await settled(a.client)
+    await a.saver.save('d')
+    await settled(a.client)
+    assert.deepEqual([bodyOf(server), realConflicts(route).map(v => v.content)], [['W1'], [['W1', 'W2']]])
+    a.client.stop()
+  })
+}
+
+for (const [ran, at] of [[true, 'at once'], [false, 'after a pause']] as const) {
+  test(`text brought back with undo stays on the device when the save sent before the undo is answered, and is kept as a version when the tab then ${ran ? 'closes' : 'crashes'} ${at}`, async () => {
+    const { server, route, storage, a, b, type, deletes } = await twoTabs()
+    a.saver.stop()
+    const slow = slowSaves(route)
+    const timers = timerQueue()
+    const saver = createSaver({ client: a.client, api: slow.api, ...timers, storage, account: 'acct_1', now: () => 1 })
+    await type(a, ['X'])
+    await deletes()
+    const answer = deferred()
+    slow.gate.after = answer
+    await timers.run()
+    await type(a, ['W1', 'W2'])
+    answer.resolve()
+    await ticks()
+    if (ran) void saver.hide()
+    else await timers.run()
+    const left = slots(storage)
+    saver.stop()
+    a.client.stop()
+    b.client.stop()
+    const again = await savingTab(server, route.api, server.fetch, storage)
+    await again.saver.restore()
+    await settled(again.client)
+    assert.deepEqual([left, again.store.getState().documents[0]!.body, realConflicts(route).map(v => v.content), slots(storage)], [['W2'], ['W1'], [['X'], ['W1', 'W2']], []])
+    again.client.stop()
+  })
+}
+
+test('text brought back with undo to what an unanswered save already sent is kept as a version after a reload, when another tab replaced that save', async () => {
+  const { server, route, storage, a, b, type } = await twoTabs()
+  a.saver.stop()
+  const answer = deferred()
+  const slow = slowSaves(route)
+  slow.gate.after = answer
+  const saver = createSaver({ client: a.client, api: slow.api, setTimer: () => 0, clearTimer: () => {}, storage, account: 'acct_1', now: () => 1 })
+  await type(a, ['W1', 'W2', 'new'])
+  void saver.save('d').catch(() => null)
+  await ticks()
+  server.mutate([{ mutationId: 'other', op: 'patch', collection: 'documents', id: 'd', baseRev: 2, data: { body: ['W1'] } }])
+  await type(a, ['Y'])
+  await type(a, ['W1', 'W2', 'new'])
+  void saver.hide()
+  await ticks()
+  saver.stop()
+  a.client.stop()
+  b.client.stop()
+  const again = await savingTab(server, route.api, server.fetch, storage)
+  await again.saver.restore()
+  await settled(again.client)
+  assert.deepEqual([again.store.getState().documents[0]!.body, realConflicts(route).map(v => v.content), slots(storage)], [['W1'], [['W1', 'W2', 'new']], []])
+  again.client.stop()
+})
+
+test('text brought back with undo to what this page restored and saved is kept as a version after another reload, when another tab replaced it in the meantime', async () => {
+  const { server, route, storage, a, b, type, end } = await twoTabs()
+  a.saver.stop()
+  const cutOff = createSaver({ client: a.client, api: { documents: { save: () => new Promise(() => {}) } }, setTimer: () => 0, clearTimer: () => {}, storage, account: 'acct_1', now: () => 1 })
+  await type(a, ['W1', 'W2', 'new'])
+  void cutOff.hide()
+  cutOff.stop()
+  a.client.stop()
+  const answer = deferred()
+  const page = await savingTab(server, { documents: { save: async (id, input, options) => {
+    const got = await route.api.documents.save(id, input, options)
+    await answer.promise
+    return got
+  } } }, server.fetch, storage)
+  await page.saver.restore()
+  void page.saver.save('d').catch(() => null)
+  await ticks()
+  const speak = muteStream(server)
+  server.mutate([{ mutationId: 'other', op: 'patch', collection: 'documents', id: 'd', baseRev: server.records.get('documents/d').rev, data: { body: ['W1'] } }])
+  await type(page, ['Y'])
+  await type(page, ['W1', 'W2', 'new'])
+  void page.saver.hide()
+  await ticks()
+  page.saver.stop()
+  page.client.stop()
+  await speak()
+  const again = await savingTab(server, route.api, server.fetch, storage)
+  await again.saver.restore()
+  await settled(again.client)
+  assert.deepEqual([again.store.getState().documents[0]!.body, realConflicts(route).some(v => String(v.content) === 'W1,W2,new'), slots(storage)], [['W1'], true, []])
+  again.client.stop()
+  b.client.stop()
+  end()
+})
+
+test('the answer to a change sent while other text was typed does not make this tab follow a deletion it has not heard of', async () => {
+  const server = strictDocs()
+  const route = saveRoute(server)
+  const sync = slowSync(server)
+  const a = await savingTab(server, route.api, sync.fetch, memoryStorage(), [{ id: 'd', title: 'Plan', body: ['W1', 'W2'] }])
+  const speak = muteStream(server)
+  a.edit('d', { body: ['X'], pinned: true })
+  await ticks(4)
+  a.client.sentText('documents', 'd', { body: ['X'] }, 1, a.client.held('documents', 'd')!.hold)
+  const answer = deferred()
+  sync.gate.hold = answer
+  await a.client.moveOnNow('documents', 'd')
+  await ticks(4)
+  server.mutate([{ mutationId: 'other', op: 'patch', collection: 'documents', id: 'd', baseRev: 2, data: { body: ['W1'] } }])
+  a.edit('d', { body: ['W1', 'W2'] })
+  answer.resolve()
+  await settled(a.client)
+  await speak()
+  await a.saver.save('d')
+  await settled(a.client)
+  assert.deepEqual([bodyOf(server), realConflicts(route).map(v => v.content)], [['W1'], [['W1', 'W2']]])
+  a.client.stop()
+})
+
 function dice(seed: number) {
   let a = seed * 2_654_435_761 >>> 0
   const next = () => {
@@ -6278,14 +6478,17 @@ function dice(seed: number) {
   return { chance: (p: number) => next() < p, below: (n: number) => Math.floor(next() * n), pick: <T>(list: readonly T[]): T => list[Math.floor(next() * list.length)]! }
 }
 
-type Owed = { how: 'typed' | 'brought back'; versions: number; changes: number; onDevice: boolean }
+type Owed = { how: 'typed' | 'brought back'; versions: number; changes: number; onDevice: boolean; upToDate: boolean }
 
-async function playUndo(seed: number, log: (line: string) => void = () => {}): Promise<{ lost: string[]; kept: number }> {
+async function playUndo(seed: number, trouble: boolean, log: (line: string) => void = () => {}): Promise<{ lost: string[]; kept: number }> {
   const roll = dice(seed)
   const server = strictDocs()
   const route = saveRoute(server)
   const waiting: Deferred[] = []
+  const landed = () => server.log.filter(change => change.collection === 'documents').map(change => (change.data.body ?? []) as string[])
+  const applied = new Map<string, number>()
   let calm = false
+  let opening = false
   const later = async (p: number) => {
     if (calm || !roll.chance(p)) return
     const gate = deferred()
@@ -6294,38 +6497,56 @@ async function playUndo(seed: number, log: (line: string) => void = () => {}): P
   }
   const api: Route['api'] = { documents: { save: async (id, input, options) => {
     await later(0.3)
+    if (!calm && trouble && roll.chance(0.25)) throw offline()
     const answer = await route.api.documents.save(id, input, options)
     log(`save of ${String(input.body)} on ${input.baseRev}: ${answer.status}`)
-    await later(0.3)
+    await later(trouble ? 0.7 : 0.3)
     if (!calm && roll.chance(0.1)) throw offline()
     return answer
   } } }
-  const open = async (name: string, storage: MemoryStorage, docs: Row[] | null = null) => {
+  const sync = async (owed: Map<string, Owed>, url: string, init?: Init) => {
+    if (!trouble || !url.endsWith('/sync/mutations')) return server.fetch(url, init)
+    const slow = !opening
+    const before = [...owed.values()]
+    if (slow && !calm && roll.chance(0.15)) throw offline()
+    const answer = await server.fetch(url, init)
+    const asked = String(init?.body)
+    const changes = applied.get(asked) ?? landed().length
+    applied.set(asked, changes)
+    if (slow) await later(0.3)
+    if (slow && !calm && roll.chance(0.1)) throw offline()
+    for (const one of before) if (!one.upToDate) Object.assign(one, { upToDate: true, changes })
+    return answer
+  }
+  const open = async (name: string, storage: MemoryStorage, docs: Row[] | null = null, owed = new Map<string, Owed>()) => {
     const others = new Set(server.sources)
-    const tab = await savingTab(server, api, server.fetch, storage, docs)
+    opening = true
+    const tab = await savingTab(server, api, (url, init) => sync(owed, url, init), storage, docs)
+    opening = false
     tab.saver.stop()
     const timers = timerQueue()
     const saver = createSaver({ client: tab.client, api, ...timers, settleWithin: 5, storage, account: 'acct_1', now: () => 1 })
     if (!docs) await Promise.race([saver.restore(), ticks(3)])
-    return { ...tab, name, saver, timers, storage, source: [...server.sources].find(source => !others.has(source))!, owed: new Map<string, Owed>(), past: [] as { from: string[]; to: string[] }[], touches: 0 }
+    return { ...tab, name, saver, timers, storage, source: [...server.sources].find(source => !others.has(source))!, owed, past: [] as { from: string[]; to: string[] }[], touches: 0 }
   }
   type Window = Awaited<ReturnType<typeof open>>
   const shown = (tab: Window) => tab.store.getState().documents[0]!.body as string[]
-  const landed = () => server.log.filter(change => change.collection === 'documents').map(change => (change.data.body ?? []) as string[])
   const tabs = [await open('A', memoryStorage(), [{ id: 'd', title: 'Plan', body: ['W1', 'W2', 'W3'] }]), await open('B', memoryStorage())]
   const put = async (tab: Window, next: string[], how: Owed['how']) => {
     const before = shown(tab)
     log(`${tab.name} ${how === 'typed' ? 'edits' : 'undoes'} ${String(before)} to ${String(next)}`)
     for (const text of before) if (!next.includes(text)) tab.owed.delete(text)
-    for (const text of next) if (!before.includes(text)) tab.owed.set(text, { how, versions: route.versions.length, changes: landed().length, onDevice: false })
-    tab.edit('d', { body: next, ...(roll.chance(0.7) && { touched: ++tab.touches }) })
+    for (const text of next) if (!before.includes(text)) tab.owed.set(text, { how, versions: route.versions.length, changes: landed().length, onDevice: false, upToDate: !trouble || how === 'typed' })
+    tab.edit('d', { body: next, ...(roll.chance(trouble ? 0.1 : 0.7) && { touched: ++tab.touches }) })
     await ticks(roll.below(3))
   }
   let words = 0
-  for (let step = 0; step < 12 + roll.below(14); step++) {
-    const tab = roll.pick(tabs)
+  let at = 0
+  for (let step = 0; step < (trouble ? 30 : 12) + roll.below(14); step++) {
+    const tab = trouble && roll.chance(0.6) ? tabs[at]! : roll.pick(tabs)
+    at = tabs.indexOf(tab)
     const now = shown(tab)
-    const what = roll.below(20)
+    const what = trouble ? roll.pick([0, 0, 2, 4, 6, 6, 6, 6, 11, 11, 11, 11, 14, 15, 17, 19]) : roll.below(20)
     if (tab.past.length && !same(tab.past.at(-1)!.to, now)) tab.past = []
     if (what < 6) {
       const next = what < 2 ? [`t${++words}`] : what < 4 && now.length ? now.filter(text => text !== roll.pick(now)) : [...now, `t${++words}`]
@@ -6357,8 +6578,8 @@ async function playUndo(seed: number, log: (line: string) => void = () => {}): P
       await tick()
       tab.saver.stop()
       tab.client.stop()
-      const again = await open(tab.name, tab.storage)
-      again.owed = tab.owed
+      const again = await open(tab.name, tab.storage, null, tab.owed)
+      for (const one of again.owed.values()) one.upToDate = true
       if (!ran) for (const [text, one] of again.owed) if (!one.onDevice) again.owed.delete(text)
       tabs[tabs.indexOf(tab)] = again
     }
@@ -6374,10 +6595,10 @@ async function playUndo(seed: number, log: (line: string) => void = () => {}): P
     }
   }
   const bodies = landed()
-  const lost = tabs.flatMap(tab => [...tab.owed].filter(([text, { versions, changes }]) => {
+  const lost = tabs.flatMap(tab => [...tab.owed].filter(([text, { versions, changes, upToDate }]) => {
     if ([bodies.at(-1), ...tabs.map(shown), ...route.versions.filter((v, i) => i >= versions || v.reason === 'conflict').map(v => v.content as string[])].some(body => body!.includes(text))) return false
     if (tabs.some(one => [...one.storage.map.values()].some(value => value.includes(`"${text}"`)))) return false
-    return !bodies.some((body, i) => i >= changes && !body.includes(text) && bodies[i - 1]!.includes(text))
+    return !upToDate || !bodies.some((body, i) => i >= changes && !body.includes(text) && bodies[i - 1]!.includes(text))
   }).map(([text, { how }]) => `${text} ${how} in ${tab.name}`))
   for (const tab of tabs) { tab.saver.stop(); tab.client.stop() }
   return { lost, kept: realConflicts(route).length }
@@ -6387,13 +6608,13 @@ const UNDO_FROM = Number(process.env['UNDO_FROM'] ?? 1)
 const UNDO_ROUNDS = Number(process.env['UNDO_ROUNDS'] ?? 40)
 const UNDO_SIDE_BY_SIDE = Number(process.env['UNDO_SIDE_BY_SIDE'] ?? 40)
 
-test(`${UNDO_ROUNDS} random rounds of typing, undo, saving and reloading in two tabs lose no paragraph a person typed or brought back`, async () => {
+for (const trouble of [false, true]) test(`${UNDO_ROUNDS} random rounds of typing, undo, saving and reloading in two tabs${trouble ? ' with slow answers and failed requests' : ''} lose no paragraph a person typed or brought back`, async () => {
   const lost: string[] = []
   const rounds = Array.from({ length: UNDO_ROUNDS }, (_, i) => UNDO_FROM + i)
   const next = async (): Promise<void> => {
     const seed = rounds.shift()
     if (seed === undefined) return
-    const round = await playUndo(seed)
+    const round = await playUndo(seed, trouble)
     if (process.env['UNDO_REPORT']) console.log(`round ${seed} kept ${round.kept} lost ${round.lost.join(', ')}`)
     lost.push(...round.lost.map(line => `seed ${seed}: ${line}`))
     return next()

@@ -78,9 +78,9 @@ type Intent = Record<string, { from: unknown; to: unknown }>
 
 export type PendingEntry = { m: Mutation; rk: string; key: SyncedKey; quiet: boolean; sent: boolean; parked: boolean; tries: number; rebuild?: Intent; again?: boolean; made?: { over: Data | null; at: number } }
 
-type HeldEntry = { collection: string; id: string; fields: Data; hold: number; base: Data; madeOn: number; unchecked?: boolean; restored?: boolean; passed?: boolean; returned?: boolean }
+type HeldEntry = { collection: string; id: string; fields: Data; hold: number; base: Data; madeOn: number; unchecked?: boolean; restored?: boolean; passed?: boolean; returned?: boolean; asked?: PendingEntry | undefined }
 
-type UndoneEntry = HeldEntry & { pings: number; asked?: PendingEntry }
+type UndoneEntry = HeldEntry & { pings: number }
 
 type SentText = { fields: Data; baseRev: number; hold: number | null; seen: number; moved?: boolean }
 
@@ -497,6 +497,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       : { collection, id, fields: { ...existing?.fields }, hold: ++holds, ...(pin ? { base: pin.base, madeOn: pin.madeOn } : { base: made, madeOn: revHolding(k, collection, made) }) }
     const back: Data = {}
     for (const [f, value] of Object.entries(fields)) {
+      if (!same(entry.fields[f], value)) entry.asked = undefined
       if (same(base?.[f], value) && checked && !mayChange(k, f, value)) {
         if (f in entry.fields) back[f] = value
         delete entry.fields[f]
@@ -517,7 +518,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   }
 
   function cameBack(k: string, entry: HeldEntry, fields: Data, base: Data) {
-    if (Object.keys(fields).length) undone.set(k, { ...entry, fields, base, madeOn: revHolding(k, entry.collection, base) || entry.madeOn, pings: 0 })
+    if (Object.keys(fields).length) undone.set(k, { ...entry, fields, base, madeOn: revHolding(k, entry.collection, base) || entry.madeOn, returned: true, pings: 0 })
   }
 
   function caughtUp(k: string) {
@@ -533,7 +534,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (record.deleted) return caughtUp(k)
     if (Object.entries(entry.fields).every(([f, value]) => same(record.data?.[f], value))) return
     undone.delete(k)
-    const { pings: _pings, asked: _asked, ...hold } = entry
+    const { pings: _pings, ...hold } = entry
     held.set(k, hold)
     for (const fn of heldListeners) fn(entry.collection, entry.id, true)
   }
@@ -559,10 +560,10 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
 
   function neverLanded(k: string, sent: SentText) {
     settled(k, sent)
-    letGo(k, true)
+    letGo(k)
   }
 
-  function letGo(k: string, unlanded = false) {
+  function letGo(k: string) {
     const entry = held.get(k)
     if (!entry) return
     const back: Data = {}
@@ -572,7 +573,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       delete entry.fields[f]
     }
     if (Object.keys(entry.fields).length) return
-    if (unlanded || entry.returned) cameBack(k, entry, back, entry.base)
+    if (entry.returned) cameBack(k, entry, back, entry.base)
     drop(k)
     const key = keyOf(entry.collection, entry.id)
     if (key) markDirty(key)
@@ -851,8 +852,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     sending = true
     for (const e of batch) {
       e.sent = true
-      const back = undone.get(e.rk)
-      if (back) back.asked ??= e
+      const mine = undone.get(e.rk) ?? held.get(e.rk)
+      if (mine) mine.asked ??= e
     }
     const body = JSON.stringify({ mutations: batch.map(e => e.m) })
     const post = (signal?: AbortSignal, keepalive = false) => fetch(`${base}/sync/mutations`, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body, ...(signal ? { signal } : {}), ...(keepalive ? { keepalive } : {}) })
@@ -1109,13 +1110,14 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const es = new EventSource(`${base}/sync/stream?after=${cursor}`, { withCredentials: true })
     source = es
     streaming = false
+    for (const entry of undone.values()) entry.pings = 0
     heardAt = now()
     const heard = () => {
       if (source === es) heardAt = now()
     }
     es.addEventListener('ping', () => {
       heard()
-      if (source === es) for (const [k, entry] of [...undone]) if (++entry.pings > 1) caughtUp(k)
+      if (source === es && streaming) for (const [k, entry] of [...undone]) if (++entry.pings > 1) caughtUp(k)
     })
     es.addEventListener('change', event => {
       heard()
