@@ -120,3 +120,13 @@ test('a result carries the check list of its own version, and none when it has n
   assert.deepEqual(byRun.get('run-1')![0]!.checks, checks)
   assert.equal('checks' in byRun.get('run-2')![0]!, false)
 })
+
+test('the proposed issues of a run come with its version, and an empty list is left out', () => {
+  const proposals = [{ id: 'p1', title: 'Call the builder', description: '', owner: '', date: '', decision: null }]
+  const byRun = runDocuments([{ id: 'doc-a', title: 'Record' }], [
+    { document: 'doc-a', n: 1, run: 'run-1', applied: true, proposals },
+    { document: 'doc-a', n: 2, run: 'run-2', applied: true, proposals: null },
+  ])
+  assert.equal(byRun.get('run-1')![0]!.proposals, proposals)
+  assert.equal('proposals' in byRun.get('run-2')![0]!, false)
+})

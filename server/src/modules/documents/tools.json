@@ -127,6 +127,7 @@
       "A next step is only what the notes say someone will do. When they name no owner or no date for it, write that this is still open, and name nobody by guess: neither the person who raised it nor the one who usually does such work.",
       "Keep names, figures and dates as the notes write them. Turn a day such as Friday into a date only when the date of the meeting is given."
     ],
-    "checks": "decisions that the notes leave unclear or give in two ways; next steps whose owner or date the notes do not name; a name, figure or date that you had to read into the notes"
+    "checks": "decisions that the notes leave unclear or give in two ways; next steps whose owner or date the notes do not name; a name, figure or date that you had to read into the notes",
+    "proposes": "each next step in the record"
   }
 ]
