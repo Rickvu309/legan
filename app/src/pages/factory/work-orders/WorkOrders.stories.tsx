@@ -225,7 +225,7 @@ export const CreateOne: Story = {
     const dialog = within(screen.getByRole('dialog', { name: 'New work order' }))
     await userEvent.click(dialog.getByRole('button', { name: 'Create work order' }))
     await waitFor(() => expect(screen.getByText('WO-1 created')).toBeVisible())
-    await expect(current().criteria.map(one => one.id)).toEqual(['c1', 'c2', 'c4'])
+    await expect(current().criteria.map(one => one.id)).toEqual(['c1-rqm-1', 'c2-rqm-1', 'c4-rqm-1'])
     await expect(current().pins?.blueprint).toEqual({ id: 'bpr-1', revision: 2 })
   },
 }
