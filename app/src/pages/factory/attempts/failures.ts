@@ -15,6 +15,7 @@ const BUILD_ONLY: Record<string, Words> = {
     title: `${n.computer} couldn’t get the latest code of ${n.folder}`,
     text: /no longer has a branch/.test(error) ? error : `Git on ${n.computer} can’t reach the remote, or isn’t signed in to an account that can read it. Check that git fetch works in the repository’s folder, then build again.`,
   }),
+  install_failed: (n, error) => ({ title: `The install command failed on ${n.computer}`, text: error || 'No agent started. Correct the command on that computer, then build again.' }),
   commit_missing: n => ({ title: `The attempt this one builds on isn’t on ${n.computer} any more`, text: 'Build again. The next attempt starts from the default branch, with the earlier report.' }),
   no_changes: () => ({ title: 'The agent finished without changing a file', text: 'Say in the work order what should change, then build again.' }),
   timed_out: () => ({ title: 'The build ran out of time', text: 'Split the work order into smaller ones, or build again.' }),
