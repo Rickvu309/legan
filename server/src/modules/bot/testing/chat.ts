@@ -10,6 +10,7 @@ import { machines, setPollHold, type MachinesHandle, type RunnerCommand, type Ru
 import { needs } from '../../needs/index.ts'
 import { runs, type RunsHandle } from '../../runs/index.ts'
 import { workspace, type WorkspaceHandle } from '../../workspace/index.ts'
+import { readiness } from '../computers.ts'
 import type { Page } from '../entries.ts'
 import { bot, type BotHandle } from '../index.ts'
 import type { Need } from '../needs.ts'
@@ -47,7 +48,7 @@ export async function chat(t: TestContext, { ownRuns = false, ...options }: Test
   handle.connect({
     ...(!ownRuns && { thinking: {
       questionPrefix: 'LEGAN_QUESTION:',
-      waits: async () => null,
+      waits: async id => (readiness(await computers.list(id), false).is === 'ready' ? null : { state: 'no_place', computer: null }),
       async queue(_accountId, turnId) {
         if (!queued.includes(turnId)) queued.push(turnId)
         return null
