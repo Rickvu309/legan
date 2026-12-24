@@ -460,7 +460,7 @@ test('a computer says how long ago it looked, and a runner that never says so ha
   for (const bad of [{}, { looked: { mark: 9 } }, { looked: { mark: 9, agoMs: -1 } }, { looked: { mark: 'now', agoMs: 0 } }]) assert.equal(await looked(bad), null)
 })
 
-test('a poll says that an agent’s own settings stop a build with one word, and nothing else is kept', async () => {
+test('a poll says that an agent’s own settings stop its chats and documents with one word, and nothing else is kept', async () => {
   const { handle, pair, poll, platform } = await setup()
   setPollHold(platform, 0)
   const account = newId('acct')

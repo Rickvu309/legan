@@ -97,6 +97,14 @@ export function claudeAddress(settings = personalSettings(), env = process.env) 
   return { host: url.host, here: ON_THIS_COMPUTER.test(url.hostname), full: `${url.origin}${url.pathname}`.replace(/\/+$/, ''), carries: method => Boolean(keys[method]) }
 }
 
+export function onlyInOwnSettings({ method, address }) {
+  const at = settings => {
+    const found = claudeAddress(settings)
+    return found?.carries(method) ? found.host : null
+  }
+  return address !== undefined && at() === address && at({}) !== address
+}
+
 function signedIn(home, agent, { method, email, organization, plan, expiresAt }, { key = null, address = null } = {}) {
   const known = Object.hasOwn(METHODS, method) ? method : 'other'
   const { label, person } = METHODS[known]

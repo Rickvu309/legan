@@ -4,9 +4,9 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { homedir, hostname, tmpdir, version as osVersion } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
+import { ANYWHERE } from './command.mjs'
 import { ownEnv } from './git.mjs'
 import { endTree, launch, resolveCommand } from './launch.mjs'
-import { leganHere } from './command.mjs'
 import { installOf, secretFiles, secretNames } from './reach.mjs'
 import { createCodexParser } from './codex-json.mjs'
 import { QUESTION, withoutNoQuestion } from './limits.mjs'
@@ -123,20 +123,13 @@ function grantedPath(written) {
 }
 
 export function personalGrants(settings = personalSettings()) {
-  const permissions = settings.permissions ?? {}
-  const sandbox = settings.sandbox ?? {}
-  const added = list(permissions.additionalDirectories)
-  const written = [
-    ...list(sandbox.filesystem?.allowWrite), ...added,
-    ...list(permissions.allow).map(rule => /^(?:Edit|Write|MultiEdit|NotebookEdit)\((.+)\)$/.exec(rule)?.[1]).filter(Boolean),
-  ]
-  const paths = [...new Set(written.map(grantedPath).filter(Boolean))]
+  const added = list(settings.permissions?.additionalDirectories)
   const work = resolve(process.env.LEGAN_HOME || join(homedir(), '.legan'))
   const around = from => from.find(path => path === '/' || work === path || work.startsWith(`${path}/`)) ?? null
   const folders = [...new Set(added.map(grantedPath).filter(Boolean))]
   const loose = process.platform === 'win32' ? added[0] : added.find(folder => !grantedPath(folder))
   const unheld = loose === undefined ? around(folders) : loose || '""'
-  return { paths, commands: list(sandbox.excludedCommands), added: folders, unheld, tooWide: unheld ?? around(paths) ?? list(sandbox.network?.allowUnixSockets).find(Boolean) ?? null }
+  return { added: folders, unheld }
 }
 
 function inFolder(granted, alsoDeny = []) {
@@ -156,25 +149,30 @@ export function runProblem({ agent, version, cwd, grants, chat = false }) {
   return folder ? `Your own ${name} settings on this computer add the folder ${folder}, and Legan can't keep its work out of it. Remove it from ~/.claude/settings.json and start the work again.` : null
 }
 
-export function buildProblem({ agent, version, commands }) {
+const WITHOUT_OWN_SETTINGS = ['--setting-sources', '']
+
+export async function buildProblem({ agent, version, commands, command, scratch, ownKey = false, elsewhere = false }) {
   const refused = (error, reason = 'sandbox_unavailable') => ({ error, reason })
   const { name } = AGENTS[agent]
   if (process.platform === 'win32') return refused('Legan builds in repositories on Linux and macOS.')
   if (agent === 'codex') return commands ? null : refused(`${name} works only through commands, and the safety sandbox for them can't start on this computer. Use Claude Code here, or fix the sandbox.`)
   if (!version || newer(OLDEST_BUILDER, version)) return refused(`${name} ${version ?? ''} is too old to be kept inside the build folder. Update it to ${OLDEST_BUILDER} or newer on this computer.`.replace('  ', ' '), 'agent_outdated')
-  return personalGrants().tooWide ? refused(`Your own ${name} settings on this computer give it access outside the build folder. Run ${leganHere()} status there to see which one, then remove it.`) : null
+  if (ownKey) return null
+  const signedOut = elsewhere || await signedOutOf(command, [...WITHOUT_OWN_SETTINGS, ...AGENTS[agent].signInCheck], scratch)
+  return signedOut ? refused(`${name} isn't signed in for builds on this computer. A build doesn't load your own ${name} settings, so a key, a sign-in script or a model address that is only there doesn't count. To sign in, run this on that computer: ${ANYWHERE} account login ${agent}`, 'agent_signed_out') : null
 }
 
+const NO_SITES = ['WebFetch(domain:*)']
+
 function claudeSettings(commands, reads, alsoDeny) {
-  const grants = personalGrants()
   return {
     disableAllHooks: true,
-    permissions: inFolder(grants.paths, [...grants.commands.map(command => `Bash(${command})`), ...alsoDeny]),
+    permissions: inFolder([], [...NO_SITES, ...alsoDeny]),
     ...(commands && {
       sandbox: {
         enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false,
         enableWeakerNestedSandbox: false, enableWeakerNetworkIsolation: false, allowNestedUserNamespaces: false, allowAppleEvents: false,
-        filesystem: { disabled: false, allowRead: reads, denyWrite: grants.paths },
+        filesystem: { disabled: false, allowRead: reads },
         credentials: {
           preset: 'standard',
           files: secretFiles().map(path => ({ path, mode: 'deny' })),
@@ -207,14 +205,14 @@ export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny
     if (!commands) throw Object.assign(new Error('Codex works only through commands, and they have no sandbox here.'), { reason: 'sandbox_unavailable' })
     return [
       'exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '-c', 'approval_policy="never"', '-c', 'model_reasoning_summary="detailed"',
-      ...codexProfile('legan_build', reads, { ':tmpdir': 'write', ':workspace_roots': { '.': 'write' } }), ...settings(['shell_environment_policy.inherit="core"', 'features.apps=false']),
+      ...codexProfile('legan_build', reads, { ':tmpdir': 'write', ':workspace_roots': { '.': 'write' } }), ...settings(['shell_environment_policy.inherit="core"', 'features.apps=false', ...CODEX_NO_WEB]),
       ...settings([...Object.entries(packageEnv(packages)).map(([name, folder]) => `shell_environment_policy.set.${name}=${JSON.stringify(folder)}`), ...(packages ? [`developer_instructions=${JSON.stringify(withPackages(packages).trim())}`] : [])]),
       ...(model ? ['-m', model] : []), '-',
     ]
   }
   return [
     '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-mode', 'acceptEdits', '--no-session-persistence',
-    '--tools', [...EDIT_TOOLS, ...(commands ? ['Bash'] : [])].join(','), '--strict-mcp-config', '--setting-sources', 'user',
+    '--tools', [...EDIT_TOOLS, ...(commands ? ['Bash'] : [])].join(','), '--strict-mcp-config', ...WITHOUT_OWN_SETTINGS,
     '--settings', settingsOf(claudeSettings(commands, reads, alsoDeny), source), '--append-system-prompt', REPOSITORY_RULES + (commands ? WITH_COMMANDS + (packages ? withPackages(packages) : '') : WITHOUT_COMMANDS),
     '--model', model ?? AGENTS.claude.defaultModel,
   ]
@@ -292,7 +290,7 @@ export async function probeAgents(commands, scratch) {
     const version = versionOut.stdout.match(/\d+\.\d+\.\d+/)?.[0]
     if (!version) return null
     const problem = signedOut ? 'signed_out' : sandbox.ok || tooOld(id, version) ? null : 'sandbox'
-    return { id, name, version, model: defaultModel, ...(problem && { problem }), ...(id === 'claude' && process.platform !== 'win32' && personalGrants().tooWide && { settings: 'too_wide' }), ...(sandbox.windows && { windowsSandbox: sandbox.windows }) }
+    return { id, name, version, model: defaultModel, ...(problem && { problem }), ...(id === 'claude' && process.platform !== 'win32' && personalGrants().unheld && { settings: 'too_wide' }), ...(sandbox.windows && { windowsSandbox: sandbox.windows }) }
   }))
   return agents.filter(Boolean)
 }

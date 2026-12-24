@@ -84,7 +84,7 @@ test('without a source the arguments are, byte for byte, what they were', t => {
     '--settings', `{"permissions":{${inside}}}`, '--model', 'sonnet',
   ])
   const build = buildArgs({ agent: 'claude', model: 'haiku' })
-  assert.equal(build[build.indexOf('--settings') + 1], `{"disableAllHooks":true,"permissions":{${inside}}}`)
+  assert.equal(build[build.indexOf('--settings') + 1], `{"disableAllHooks":true,"permissions":{${inside},"deny":["WebFetch(domain:*)"]}}`)
   assert.deepEqual(buildEnv('claude', { ANTHROPIC_AUTH_TOKEN: 'own' }).ANTHROPIC_AUTH_TOKEN, 'own')
 })
 

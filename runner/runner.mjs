@@ -3,7 +3,7 @@ import { mkdir, rm } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { keyDiffers, limitNow, signInRefused, signedInNow, watchAccounts } from './accounts.mjs'
+import { keyDiffers, limitNow, onlyInOwnSettings, signInRefused, signedInNow, watchAccounts } from './accounts.mjs'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, buildProblem, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsOf, withModels } from './agents.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
@@ -382,7 +382,7 @@ export function createRunner({
     if (run.job.action === 'deliver') return deliverJob(run)
     blocked = await sandbox.problem()
     const { agent, model, prompt, job } = run
-    const refusal = needsAgentHere(run) && buildProblem({ agent, version: agents.find(a => a.id === agent)?.version, commands: !blocked })
+    const refusal = needsAgentHere(run) && await buildProblem({ agent, version: agents.find(a => a.id === agent)?.version, commands: !blocked, command: commands[agent], scratch: home.tasks, ownKey: !!run.source, elsewhere: agent === 'claude' && !!run.signIn && onlyInOwnSettings(run.signIn) })
     if (refusal) throw Object.assign(new Error(refusal.error), { reason: refusal.reason })
     const source = sourceOf(run)
     return build(job, {

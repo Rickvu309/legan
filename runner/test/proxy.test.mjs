@@ -25,6 +25,7 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'u
 
 const AGENT = `const fs = require('node:fs')
 if (process.argv.includes('--version')) { console.log((process.env.LEGAN_FAKE_VERSION ?? '2.1.400') + ' (Claude Code)'); process.exit(0) }
+if (process.argv.includes('auth')) { const loggedIn = !process.env.LEGAN_FAKE_SETTINGS_ONLY; console.log(JSON.stringify({ loggedIn })); process.exit(loggedIn ? 0 : 1) }
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', () => {
   const out = m => console.log(JSON.stringify(m))
@@ -401,6 +402,14 @@ test('an old Claude Code is refused, not run without its limits', POSIX, async t
   t.after(() => { delete process.env.LEGAN_FAKE_VERSION })
   const { run, seen } = await setup(t)
   await assert.rejects(run('Build'), refused('agent_outdated', /On the computer with the account: Claude Code 2\.1\.300 is too old/))
+  assert.deepEqual(seen, [])
+})
+
+test('an account that only the person’s own settings sign in is refused before its agent starts', POSIX, async t => {
+  process.env.LEGAN_FAKE_SETTINGS_ONLY = '1'
+  t.after(() => { delete process.env.LEGAN_FAKE_SETTINGS_ONLY })
+  const { run, seen } = await setup(t)
+  await assert.rejects(run('Build'), refused('agent_signed_out', /On the computer with the account: Claude Code isn't signed in for builds/))
   assert.deepEqual(seen, [])
 })
 

@@ -20,7 +20,7 @@ Nothing can be built until you run `~/.legan/bin/legan repo add` on that compute
 | The rest of your home folder | No, apart from the folders of common tools and the ones you added with `--tools` | The same |
 | Saved sign-ins, such as `~/.ssh` and `~/.aws` | No | No |
 | Commands | Only inside the sandbox | Only inside the sandbox |
-| The internet | The agent talks to its model. With Claude Code, assume that its commands also reach the sites your own Claude Code settings allow | Only your `--install` command and a check you added with `--online-check` |
+| The internet | The agent talks to its model. It can't search the web, and its commands reach no site | Only your `--install` command and a check you added with `--online-check` |
 
 Environment variables with a name that looks like a password, key or token are taken out before a command runs. The others stay, so assume a build can read them.
 
@@ -32,7 +32,6 @@ On a Mac, some tools always look in `~/Library/Caches`, such as Playwright for i
 
 <Callout tone="pending" title="Before you build">
 - Build only in a repository that has no keys or passwords in its files.
-- Open `~/.claude/settings.json` and remove the sites a build should not reach.
 - Keep secrets out of environment variables on a computer that builds.
 - Add an online check only when your checks can't run without it.
 </Callout>
@@ -44,6 +43,19 @@ A check can still reach servers that run on the same computer, such as a local d
 </Callout>
 
 The copy holds the commit a build starts from. A later attempt starts from the attempt before it, and its copy also holds the commit that the first attempt started from. A command that reads the history, such as `git log` or `git blame`, finds no older commits.
+
+## Your own Claude Code settings
+
+A build doesn't load your own Claude Code settings, or the ones in the repository. The sites, folders and connected services that they allow are not open to a build. Your documents and chats still use your own settings.
+
+A build doesn't use the commands you allowed in your own settings. Claude Code also refuses some commands that it can't check beforehand, such as one that starts a program in a subshell. Put such a command in a script in the repository.
+
+If you sign in to Claude Code only through a script, a key or a model address in `~/.claude/settings.json`, a build can't use it. It stops before it changes anything, and says so. Do one of these on that computer:
+
+- Run `~/.legan/bin/legan account login claude`.
+- Set the same names, such as `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`, in the environment that starts the Legan runner. A company proxy or certificate that you set under `env` in that file belongs there too.
+
+Settings that an administrator manages for the whole computer still apply. If they send Claude Code's commands through a proxy, a build's commands use that proxy too, and can reach what it lets through.
 
 ## What changes in your repository
 

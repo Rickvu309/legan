@@ -297,21 +297,6 @@ export const ReadySecondAsk: Story = {
   },
 }
 
-export const ReadyWideSettings: Story = {
-  ...page(LIST, { setup: () => {
-    fleet([studio({ agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet', settings: 'too_wide' }] })])()
-    update({ workOrders: [] })
-  }, beforeEach: blockedAccount('agent_settings') }),
-  name: 'Ready to build: Claude Code settings that reach outside the build folder are a row to fix',
-  play: async ({ canvasElement }) => {
-    await waitFor(() => expect(ready(canvasElement).getByText('One thing to fix.')).toBeVisible())
-    await expect(rowOf(ready(canvasElement), 'Agent account')).toHaveTextContent('Claude Code settings reach too far')
-    await userEvent.click(ready(canvasElement).getByRole('button', { name: 'How to fix, Agent account' }))
-    const how = within(await screen.findByRole('dialog', { name: 'How to fix' }))
-    await expect(how.getByText(/legan status/)).toBeInTheDocument()
-  },
-}
-
 export const ReadyNoRepository: Story = {
   ...page(LIST, { setup: () => {
     fleet([studio({ repos: [], commands: null, agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.100', model: 'sonnet' }] })])()
