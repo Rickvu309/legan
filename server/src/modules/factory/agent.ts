@@ -9,6 +9,7 @@ import { markOf } from './revisions.ts'
 import { blueprintApproval, blueprintWords, requirementWords, type Texts } from './specWords.ts'
 import { KINDS, NOUN, createSuggestions, withOpen, type OpenRecord, type Place } from './suggestions.ts'
 import { createSwitch, requireOn } from './switch.ts'
+import { atLeast } from './version.ts'
 import { answerCall, readCall, toolNames, type ToolCall, type ToolDesk } from './agentTools.ts'
 
 const TOOLS_PATH = '/api/factory/tools'
@@ -23,13 +24,6 @@ const FOUND_ROWS = 50
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
 const closed = () => new HttpError(401, 'tools_closed', 'These tools are closed, because the run that used them has ended.')
 const tooLarge = () => new HttpError(413, 'too_large', 'This is too much text for one suggestion. Send it in parts.')
-
-function atLeast(version: string | null, least: readonly number[]): boolean {
-  const have = /^(\d+)\.(\d+)\.(\d+)/.exec(version ?? '')?.slice(1).map(Number)
-  if (!have) return false
-  const at = least.findIndex((part, i) => part !== have[i])
-  return at < 0 || (have[at] ?? 0) > (least[at] ?? 0)
-}
 
 function tokenOf(c: Context<Env>): string {
   const token = /^Bearer (fact_[\w-]{43})$/.exec(c.req.header('authorization') ?? '')?.[1]

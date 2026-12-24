@@ -4,7 +4,7 @@ import type { Readable } from 'node:stream'
 import type { FileKind, FileMeta, FilesHandle, TextLine } from '../files/index.ts'
 import type { Computer, ComputerAgent, MachineChange, MachineRef, MachinesHandle, PollRequest, RunnerCommand, RunSpec } from '../machines/index.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
-import type { AgentRun, AgentSession, WorkAnswer, Computer as SharedComputer, PullRequest, QueuedCause, Stored, WorkEvidence, WorkFailure, WorkProxy, WorkSpec } from '../../../../shared/index.ts'
+import type { AgentRun, AgentSession, WorkAnswer, Computer as SharedComputer, PullRequest, QueuedCause, SaidByNumber, Stored, WorkEvidence, WorkFailure, WorkProxy, WorkSpec } from '../../../../shared/index.ts'
 import { readContext, type RunFile } from './context.ts'
 import { compactEvents } from './compact.ts'
 import { UPDATE_COMMANDS, foldMore, inLeganWords, shownFold, startFold, withRunActivities, type Activity, type LostContact, type PlanItem, type RunFold, type StoredEvent } from './fold.ts'
@@ -14,7 +14,7 @@ import { shortReason } from './reason.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
 import { fitSession, SESSION_BYTES } from './fit.ts'
 import type { Wake } from './wake.ts'
-import { UNREADABLE, answeredPrompt, workResult, type BuildSpec } from './work.ts'
+import { UNREADABLE, answeredPrompt, saidBy, workResult, type BuildSpec } from './work.ts'
 
 export type Agent = 'claude' | 'codex'
 export type { RunState }
@@ -62,6 +62,7 @@ export type RunView = {
   unchecked: boolean
   work: WorkSpec | null
   evidence: WorkEvidence | null
+  said: SaidByNumber | null
   pullRequest: PullRequest | null
   factory: FactoryPlace | null
   mode: RunMode | null
@@ -147,6 +148,7 @@ type RunRow = {
   check_rules: string | null
   work: WorkSpec | null
   evidence: WorkEvidence | null
+  said: SaidByNumber | null
   pull_request: PullRequest | null
   slides_check: string | null
   factory: FactoryPlace | null
@@ -369,6 +371,7 @@ function view(row: RunRow): RunView {
     unchecked: row.unchecked,
     work: row.work,
     evidence: row.evidence,
+    said: row.said,
     pullRequest: row.pull_request,
     factory: row.factory,
     mode: row.mode,
@@ -479,14 +482,14 @@ function sessionRun(row: RunRow): SessionRun {
 
 const COLUMNS = `id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, agent, model, message, prompt, inputs, resume_session_id, folder,
   machine_id, claimed_by, state, lost_while, stop_requested_at, stop_sent_at, lease_hash, lease_expires_at, last_seq, agent_session_id, agent_model,
-  question, result_text, error, reason, result_files, cost_usd, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, streamed, confirmed_at, offered_at, held_since, draft, unchecked, check_rules, slides_check, work, evidence, pull_request, factory, continued, mode, web, note, sign_in`
+  question, result_text, error, reason, result_files, cost_usd, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, streamed, confirmed_at, offered_at, held_since, draft, unchecked, check_rules, slides_check, work, evidence, said, pull_request, factory, continued, mode, web, note, sign_in`
 
 const MUTABLE = [
   'machine_id', 'claimed_by', 'state', 'lost_while', 'stop_requested_at', 'stop_sent_at', 'lease_hash', 'lease_expires_at', 'last_seq', 'agent_session_id', 'agent_model',
-  'question', 'result_text', 'error', 'reason', 'result_files', 'cost_usd', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since', 'not_kept_at', 'streamed', 'confirmed_at', 'offered_at', 'held_since', 'unchecked', 'evidence', 'pull_request', 'continued', 'sign_in',
+  'question', 'result_text', 'error', 'reason', 'result_files', 'cost_usd', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since', 'not_kept_at', 'streamed', 'confirmed_at', 'offered_at', 'held_since', 'unchecked', 'evidence', 'said', 'pull_request', 'continued', 'sign_in',
 ] as const
 
-const JSON_COLUMNS: ReadonlySet<string> = new Set(['result_files', 'evidence', 'pull_request'])
+const JSON_COLUMNS: ReadonlySet<string> = new Set(['result_files', 'evidence', 'said', 'pull_request'])
 
 function toEvent(row: { seq: number; type: string; data: Record<string, unknown>; created_at: Date }): StoredEvent {
   return { seq: row.seq, type: row.type, at: row.created_at.toISOString(), data: row.data }
@@ -594,7 +597,7 @@ function apply(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>, n
     case 'done': {
       Object.assign(row, { result_text: str(event['text'], 200_000) ?? '', result_files: listed(event['files']), unchecked: event['unchecked'] === true, cost_usd: num(event['costUsd']), duration_ms: num(event['durationMs']) })
       const result = row.work && workResult(row.work, event, id => files.has(id))
-      if (result) Object.assign(row, 'evidence' in result ? { evidence: result.evidence } : { pull_request: result.pullRequest })
+      if (result) Object.assign(row, 'evidence' in result ? { evidence: result.evidence, said: row.work && saidBy(row.work, event) } : { pull_request: result.pullRequest })
       return end('done')
     }
     case 'question':
