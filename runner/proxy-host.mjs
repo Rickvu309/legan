@@ -36,7 +36,7 @@ const TURNED_OFF = `The proxy was turned off on the computer with the account. R
 const bad = message => new ProxyFailure('proxy_cut', message)
 
 export function createProxyHost({
-  home, api, signedIn, commands, log: write = () => {}, onChange = () => {}, onEnded = () => {},
+  home, api, signedIn, commands, log: write = () => {}, onChange = () => {}, onEnded = () => {}, hears = () => () => {},
   address: findAddress = tailscaleAddress, allowed = onTailnet, port = PROXY_PORT, maxSessions = 4, tickMs = 10_000, switchMs = 500, killGraceMs = 3000, times = TIMES, scratch = tmpdir(), sessionMs = SESSION_MS, gitMs,
 }) {
   const log = line => write(plain(line, 2000))
@@ -205,7 +205,7 @@ export function createProxyHost({
         })
         over.signal.addEventListener('abort', end, { once: true })
         if (over.signal.aborted) end()
-        const ending = createEnding()
+        const ending = createEnding(hears(agent))
         const sent = Promise.all([wire.putAll('out', watched(out, { agent, method: signIn?.method, cwd: received.work, ending, stop })), wire.putAll('err', err)])
         sent.catch(() => {})
         const ended = await exited

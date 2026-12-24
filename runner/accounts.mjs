@@ -7,12 +7,13 @@ import { AGENTS, WITHOUT_OWN_SETTINGS, personalSettings, quiet } from './agents.
 import { Revoked, createApi } from './api.mjs'
 import { askCodex, usesOwnProvider } from './codex-app.mjs'
 import { resolveCommand } from './launch.mjs'
-import { codexLimits, limitOf } from './limits.mjs'
+import { codexLimits, limitOf, windowsUsed } from './limits.mjs'
 import { ANYWHERE, leganHere, usage } from './command.mjs'
 
 const READ_MS = 10_000
 const KEY_MS = 5_000
 const KEY_AGAIN_MS = 30_000
+const LEFT_AGAIN_MS = 5 * 60_000
 const OUT = { state: 'out' }
 const UNCLEAR = { state: 'unclear' }
 
@@ -132,7 +133,7 @@ function signedIn(home, agent, { method, email, organization, plan, expiresAt },
   }
 }
 
-async function readClaude(command, home, key, build) {
+async function readClaude(command, home, key, { build }) {
   const { stdout } = await quiet(command, [...(build ? WITHOUT_OWN_SETTINGS : []), ...AGENTS.claude.signInCheck], home.tasks, READ_MS)
   const status = parsed(stdout)
   if (typeof status?.loggedIn !== 'boolean') return UNCLEAR
@@ -140,23 +141,23 @@ async function readClaude(command, home, key, build) {
   return signedIn(home, 'claude', { method: status.authMethod, email: status.email, organization: status.orgId, plan: status.subscriptionType, expiresAt: status.loginExpiresAt }, { key, address: build ? claudeAddress({}) : claudeAddress() })
 }
 
-async function readCodex(command, home, key) {
+async function readCodex(command, home, key, { learnLeft }) {
   if (process.env.CODEX_API_KEY) return signedIn(home, 'codex', { method: 'api_key' })
   const { failed, stdout, stderr } = await quiet(command, AGENTS.codex.signInCheck, home.tasks, READ_MS)
   const said = stdout + stderr
   if (failed) return !/not logged in/i.test(said) ? UNCLEAR : await usesOwnProvider(command, home.tasks) ? signedIn(home, 'codex', { method: 'own_provider' }) : OUT
-  const [answer] = await askCodex(command, home.tasks, ['account/read', { refreshToken: false }])
+  const [answer, limits] = await askCodex(command, home.tasks, ['account/read', { refreshToken: false }], ...(learnLeft ? [['account/rateLimits/read']] : []))
   const { type, email, planType } = answer?.account ?? {}
   const method = Object.hasOwn(CODEX_METHODS, type ?? '') ? CODEX_METHODS[type] : CODEX_WORDS.find(([word]) => word.test(said))?.[1]
   if (!answer && !method) return UNCLEAR
-  return { ...signedIn(home, 'codex', { method, email, plan: planType }, { key }), ...(!answer && { methodOnly: true }) }
+  return { ...signedIn(home, 'codex', { method, email, plan: planType }, { key }), ...(!answer && { methodOnly: true }), ...(answer && limits && { limits: codexLimits(limits) }) }
 }
 
 const READERS = { claude: readClaude, codex: readCodex }
 
-export async function readAccount(agent, { command, home, key = null, build = false }) {
+export async function readAccount(agent, { command, home, key = null, build = false, learnLeft = false }) {
   mkdirSync(home.tasks, { recursive: true })
-  return command && READERS[agent] ? READERS[agent](command, home, key, build) : OUT
+  return command && READERS[agent] ? READERS[agent](command, home, key, { build, learnLeft }) : OUT
 }
 
 const names = ({ state, account }) => state === 'out' || (state === 'in' && (!METHODS[account.method].person || account.fingerprint !== null))
@@ -270,7 +271,7 @@ export function keyDiffers(agent, method, line) {
     : 'Claude Code started without the API key this work was sent to, so Legan stopped it. Nothing else was tried. Set the key again on this computer, then try again.' }
 }
 
-export function watchAccounts({ commands, home, me = async () => ({}), log = () => {}, onChange = () => {} }) {
+export function watchAccounts({ commands, home, me = async () => ({}), log = () => {}, onChange = () => {}, clock = Date.now }) {
   let key = savedSharedKey(home)
   let askedKey = 0
   let kept = Object.fromEntries(Object.entries(readKept(home)).filter(([agent, k]) => Object.hasOwn(SIGN_IN, agent) && (k?.account ? Object.hasOwn(METHODS, k.account.method ?? '') : k?.cleared === true)))
@@ -279,6 +280,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
   let checking = null
   let doubted = false
   let settled = false
+  const left = {}
 
   const report = () => {
     const list = Object.keys(SIGN_IN).map(agent => shown(kept[agent])).filter(Boolean)
@@ -291,6 +293,25 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
     kept = { ...kept, ...changes }
     if (JSON.stringify(kept) !== was) writePrivate(home, stateFile(home), kept)
     if (JSON.stringify(report()) !== before) onChange()
+  }
+
+  function used(agent, reading) {
+    const { method, fingerprint, address } = kept[agent]?.account ?? {}
+    if (!METHODS[method]?.person || address?.custom) return
+    const now = clock()
+    const before = left[agent]?.fingerprint === fingerprint ? left[agent].windows : {}
+    const news = windowsUsed(reading).filter(({ window, ...said }) => {
+      const { at, ...was } = before[window] ?? {}
+      return at === undefined || now - at >= LEFT_AGAIN_MS || was.used !== said.used || was.resetsAt !== said.resetsAt
+    })
+    if (!news.length) return
+    left[agent] = { fingerprint, windows: { ...before, ...Object.fromEntries(news.map(({ window, ...said }) => [window, { ...said, at: now }])) } }
+    onChange()
+  }
+
+  function hears(agent) {
+    const began = kept[agent]?.account?.fingerprint
+    return reading => { if (kept[agent]?.account?.fingerprint === began) used(agent, reading) }
   }
 
   async function learnKey() {
@@ -310,8 +331,9 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
     marked = markedAt(home)
     doubted = false
     const began = kept
-    const found = await Promise.all(Object.keys(SIGN_IN).map(async agent => [agent, await (began[agent]?.account?.fingerprint ? readTwice : readAccount)(agent, { command: commands[agent], home, key })]))
+    const found = await Promise.all(Object.keys(SIGN_IN).map(async agent => [agent, await (began[agent]?.account?.fingerprint ? readTwice : readAccount)(agent, { command: commands[agent], home, key, learnLeft: true })]))
     keep(Object.fromEntries(found.filter(([agent]) => kept[agent] === began[agent]).map(([agent, seen]) => [agent, follow(began[agent], seen, marked) ?? undefined])))
+    for (const [agent, { limits }] of found) if (limits) used(agent, limits)
   }
 
   function check() {
@@ -328,6 +350,9 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
 
   return {
     report,
+    hears,
+    left: () => Object.entries(left).flatMap(([agent, { fingerprint, windows }]) =>
+      kept[agent]?.account?.fingerprint === fingerprint ? Object.entries(windows).map(([window, said]) => ({ agent, window, ...said })) : []),
     check,
     async problem(agent, sent) {
       if (!sent) return null
