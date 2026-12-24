@@ -1,10 +1,13 @@
 import type { Readable } from 'node:stream'
 import type { Platform } from '../../platform/index.ts'
+import type { BotHandle } from '../bot/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { Channels, Outgoing, SendKit, SendResult, Thread } from './channel.ts'
 import type { Queue } from './queue.ts'
 
-export type Sender = { send(key: string, thread: Thread<unknown>, outgoing: Outgoing): Promise<SendResult> }
+export type Sender = { send(key: string, thread: Thread<unknown>, outgoing: Outgoing, origin: 'legan' | 'outside'): Promise<SendResult> }
+
+const NOT_SENT: Record<Exclude<SendResult, 'sent'>, string> = { skipped: 'not_connected', refused: 'refused', unknown: 'lost_contact' }
 
 async function bytesOf(stream: Readable): Promise<Uint8Array> {
   const parts: Buffer[] = []
@@ -19,7 +22,7 @@ export function createSendKit(platform: Platform, stored: FilesHandle, queue: Qu
   return {
     async intent<P>(key: string, thread: Thread<unknown>, payload: P) {
       const inserted = await db.query(
-        `insert into channels_sends (key, account_id, work_item_id, channel, status, payload, created_at) values ($1, $2, $3, $4, 'sending', $5, $6) on conflict do nothing`,
+        `insert into channels_sends (key, account_id, work_item_id, channel, status, payload, created_at, recorded) values ($1, $2, $3, $4, 'sending', $5, $6, true) on conflict do nothing`,
         [key, thread.accountId, thread.workItemId, thread.channel, JSON.stringify(payload), clock.now()],
       )
       if (inserted.rowCount) return { status: 'new' as const, payload }
@@ -49,10 +52,19 @@ export function createSendKit(platform: Platform, stored: FilesHandle, queue: Qu
     tooLarge,
     bytesOf,
     recordSent: (accountId, sent) => queue.recordSent(accountId, sent),
-    replyAddress: (accountId, workItemId) => queue.replyAddress(accountId, workItemId),
+    replyAddress: async (accountId, workItemId) => (workItemId ? queue.replyAddress(accountId, workItemId) : `task@${platform.config.channels.taskEmailDomain}`),
   }
 }
 
-export function createSender(channels: Channels): Sender {
-  return { send: (key, thread, outgoing) => channels.of(thread.channel).adapter.send(key, thread, outgoing) }
+export function createSender({ db, clock }: Platform, conversation: BotHandle, channels: Channels): Sender {
+  return {
+    async send(key, thread, outgoing, origin) {
+      const { adapter } = channels.of(thread.channel)
+      const { accountId, workItemId: itemId, channel } = thread
+      await conversation.record(db, accountId, { ...adapter.said(thread.address, outgoing), key, channel, itemId, author: 'legan', origin, at: clock.now() })
+      const result = await adapter.send(key, thread, outgoing)
+      if (result !== 'sent') await conversation.holdBack(db, accountId, key, NOT_SENT[result])
+      return result
+    },
+  }
 }

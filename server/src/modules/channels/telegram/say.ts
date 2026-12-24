@@ -1,4 +1,6 @@
 import type { AccountId, Platform } from '../../../platform/index.ts'
+import type { BotHandle } from '../../bot/index.ts'
+import { telegramRef } from '../refs.ts'
 import type { Bots } from './bots.ts'
 import { TelegramError } from './telegram-api.ts'
 import { cannotUse, type Unsupported } from './telegram.ts'
@@ -18,17 +20,23 @@ const MAX_SAY_ATTEMPTS = 5
 
 const textOf = (what: Say['what']): string => (what in SAY ? SAY[what as keyof typeof SAY] : cannotUse(what as Unsupported))
 
-export function answerInChat(platform: Platform, bots: Bots): void {
+export function answerInChat(platform: Platform, bots: Bots, conversation: BotHandle): void {
   platform.outbox.on<Say>(SAY_TOPIC, async message => {
     const { accountId, botId, chatId, what, replyTo } = message.payload
     const bot = await bots.own(accountId)
     if (!bot || bot.botId !== botId) return
+    const key = `channels:say:${message.key}`
+    const linked = bot.chatId === chatId
+    const repliesTo = replyTo ? [telegramRef(botId, chatId, replyTo)] : []
+    if (linked) await conversation.record(platform.db, accountId, { key, channel: 'telegram', kind: 'message', author: 'legan', origin: 'legan', text: textOf(what), content: { files: [] }, repliesTo, at: platform.clock.now() })
     try {
-      await bot.api.sendMessage(chatId, textOf(what), replyTo ?? null)
+      const messageId = await bot.api.sendMessage(chatId, textOf(what), replyTo ?? null)
+      if (linked) await conversation.sent(platform.db, accountId, key, telegramRef(botId, chatId, messageId))
     } catch (error) {
       const final = error instanceof TelegramError && error.definite && error.status !== null && error.status !== 429
       if (final || message.attempt >= MAX_SAY_ATTEMPTS) {
         platform.log.warn('channels.telegram_say_dropped', { botId, what, status: error instanceof TelegramError ? error.status : null })
+        await conversation.holdBack(platform.db, accountId, key, 'refused')
         return
       }
       throw error
