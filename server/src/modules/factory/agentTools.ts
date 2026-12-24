@@ -1,11 +1,9 @@
 import { z } from 'zod'
-import { HttpError, type Tx } from '../../platform/index.ts'
+import { tool, ToolRefused, type Tool, type Tx } from '../../platform/index.ts'
 import type { Block, FactoryKind, FactoryRecordKind, FactorySuggestion, SuggestedRecord } from '../../../../shared/index.ts'
 import type { DocumentsHandle } from '../documents/index.ts'
 import { criteria as criteriaSchema, longText, title } from './content.ts'
 import { NOUN, withOpen, type OpenRecord, type Place, type Suggestions } from './suggestions.ts'
-
-export type ToolCall = { id: unknown; method: string; params: Record<string, unknown> } | null
 
 export type ToolDesk = {
   change<T>(make: (tx: Tx, place: Place) => Promise<T>): Promise<T>
@@ -17,10 +15,6 @@ export type ToolDesk = {
   version(tx: Tx, record: OpenRecord): Promise<string>
   approval(tx: Tx, blueprint: OpenRecord): Promise<{ revision: number; edited: string | null } | null>
 }
-
-class Refused extends Error {}
-
-const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26']
 
 const KIND = { requirement: 'requirement', blueprint: 'blueprint', work_order: 'workOrder' } as const
 const READ_KIND = { ...KIND, test_case: 'testCase', test_run: 'testRun', feedback: 'feedback', theme: 'theme' } as const
@@ -76,35 +70,23 @@ const names = Object.keys(SHAPES) as ToolName[]
 export const toolNames: readonly string[] = names.map(name => `mcp__legan__${name}`)
 
 const readOnly = new Set<ToolName>(['read_record', 'find_records'])
-const LISTED = names.map(name => ({
-  name, description: ABOUT[name], inputSchema: z.toJSONSchema(SHAPES[name], { io: 'input' }), annotations: { readOnlyHint: readOnly.has(name), destructiveHint: false, openWorldHint: false },
-}))
 
-export function readCall(body: string): ToolCall {
-  try {
-    const { id = null, method, params } = JSON.parse(body) as { id?: unknown; method?: unknown; params?: unknown }
-    return typeof method === 'string' ? { id, method, params: typeof params === 'object' && params !== null ? (params as Record<string, unknown>) : {} } : null
-  } catch {
-    return null
-  }
-}
-
-const missing = (wanted: string) => new Refused(`${wanted} is not in this project. Use find_records to see what is.`)
+const missing = (wanted: string) => new ToolRefused(`${wanted} is not in this project. Use find_records to see what is.`)
 
 function edited(text: string, edits: readonly { find: string; replace: string }[]): string {
   return edits.reduce((now, { find, replace }) => {
     const parts = now.split(find)
     const quoted = `“${find.length > 80 ? `${find.slice(0, 80)}…` : find}”`
-    if (parts.length === 1) throw new Refused(`${quoted} is not in the text. Copy it exactly as read_record gives it.`)
-    if (parts.length > 2) throw new Refused(`${quoted} occurs ${parts.length - 1} times. Add more of the text around it.`)
+    if (parts.length === 1) throw new ToolRefused(`${quoted} is not in the text. Copy it exactly as read_record gives it.`)
+    if (parts.length > 2) throw new ToolRefused(`${quoted} occurs ${parts.length - 1} times. Add more of the text around it.`)
     return parts.join(replace)
   }, text)
 }
 
 async function blocksOf(desk: ToolDesk, text: string, previous: Block[]): Promise<Block[]> {
   const read = await desk.documents.blocks(text, previous)
-  if (!read.ok) throw new Refused(`The text can’t be read: ${read.problems.join(' ')}`)
-  if (read.body.length > 2000) throw new Refused('The text has more than 2000 paragraphs. Suggest less at once.')
+  if (!read.ok) throw new ToolRefused(`The text can’t be read: ${read.problems.join(' ')}`)
+  if (read.body.length > 2000) throw new ToolRefused('The text has more than 2000 paragraphs. Suggest less at once.')
   return read.body
 }
 
@@ -131,17 +113,17 @@ const TOOLS: { [N in ToolName]: (args: Args<N>, desk: ToolDesk) => Promise<strin
   find_records: ({ words, kind: wanted }, desk) => desk.change(tx => desk.find(tx, words, wanted ? READ_KIND[wanted] : null)),
 
   async suggest_text({ key: wanted, version, title: name, edits, text, criteria: list, why: reason }, desk) {
-    if (edits && text !== undefined) throw new Refused('Give either edits or text, not both.')
-    if (!edits && text === undefined && !list && !name) throw new Refused('Give edits, text, criteria or a title.')
+    if (edits && text !== undefined) throw new ToolRefused('Give either edits or text, not both.')
+    if (!edits && text === undefined && !list && !name) throw new ToolRefused('Give edits, text, criteria or a title.')
     const current = async (tx: Tx, place: Place) => {
       const record = await desk.byKey(tx, wanted)
       if (!record) throw missing(wanted)
       const { kind: found } = record
-      if (found !== 'requirement' && found !== 'blueprint' && found !== 'workOrder') throw new Refused(`You can’t suggest changes to a ${NOUN[found]}. Tell the person what to change in your reply.`)
-      if (found === 'workOrder') throw new Refused('You can suggest new work orders, but not changes to one that exists. Tell the person what to change in your reply.')
-      if (record.archived) throw new Refused(`${wanted} is archived, so it can’t change.`)
-      if (list && record.kind === 'blueprint') throw new Refused('A blueprint has no acceptance criteria. They belong to its requirements.')
-      if ((await desk.version(tx, record)) !== version) throw new Refused(`${wanted} changed since you read it. Read it again with read_record, then suggest against the newest text.`)
+      if (found !== 'requirement' && found !== 'blueprint' && found !== 'workOrder') throw new ToolRefused(`You can’t suggest changes to a ${NOUN[found]}. Tell the person what to change in your reply.`)
+      if (found === 'workOrder') throw new ToolRefused('You can suggest new work orders, but not changes to one that exists. Tell the person what to change in your reply.')
+      if (record.archived) throw new ToolRefused(`${wanted} is archived, so it can’t change.`)
+      if (list && record.kind === 'blueprint') throw new ToolRefused('A blueprint has no acceptance criteria. They belong to its requirements.')
+      if ((await desk.version(tx, record)) !== version) throw new ToolRefused(`${wanted} changed since you read it. Read it again with read_record, then suggest against the newest text.`)
       const open = (await desk.suggestions.mine(tx, place)).find(item => item.of === record.id && item.state === 'open') ?? null
       return { record: { ...record, kind: found }, working: withOpen(record, open) }
     }
@@ -157,18 +139,18 @@ const TOOLS: { [N in ToolName]: (args: Args<N>, desk: ToolDesk) => Promise<strin
 
   async suggest_record(input, desk) {
     const wanted = KIND[input.kind]
-    if (wanted === 'workOrder' && !input.blueprint) throw new Refused('A work order is cut from an approved blueprint. Give its key.')
-    if (wanted === 'blueprint' && input.criteria) throw new Refused('A blueprint has no acceptance criteria. They belong to its requirements.')
+    if (wanted === 'workOrder' && !input.blueprint) throw new ToolRefused('A work order is cut from an approved blueprint. Give its key.')
+    if (wanted === 'blueprint' && input.criteria) throw new ToolRefused('A blueprint has no acceptance criteria. They belong to its requirements.')
     const body = await blocksOf(desk, input.text, [])
     return desk.change(async (tx, place) => {
       const linked = async (given: string, as: FactoryKind): Promise<string> => {
         if (given.startsWith('sug_')) {
           const own = (await desk.suggestions.mine(tx, place)).find(item => item.id === given && item.kind === as && !item.of)
           if (own?.state === 'open' || own?.state === 'accepted') return own.made ?? own.id
-          throw new Refused(`${given} is not an open suggestion of yours for a ${NOUN[as]}.`)
+          throw new ToolRefused(`${given} is not an open suggestion of yours for a ${NOUN[as]}.`)
         }
         const found = await desk.byKey(tx, given)
-        if (found?.kind !== as) throw new Refused(`${given} is not a ${NOUN[as]} in this project.`)
+        if (found?.kind !== as) throw new ToolRefused(`${given} is not a ${NOUN[as]} in this project.`)
         return found.id
       }
       const all = async (given: readonly string[] | undefined, as: FactoryKind) => {
@@ -179,10 +161,10 @@ const TOOLS: { [N in ToolName]: (args: Args<N>, desk: ToolDesk) => Promise<strin
       let blueprint: { id: string; revision: number } | null = null
       if (wanted === 'workOrder' && input.blueprint) {
         const from = await desk.byKey(tx, input.blueprint)
-        if (from?.kind !== 'blueprint') throw new Refused(`${input.blueprint} is not a blueprint in this project.`)
+        if (from?.kind !== 'blueprint') throw new ToolRefused(`${input.blueprint} is not a blueprint in this project.`)
         const approval = await desk.approval(tx, from)
-        if (!approval) throw new Refused(`${input.blueprint} is not approved yet, so no work order can be cut from it. Tell the person to read and approve it first.`)
-        if (approval.edited) throw new Refused(`${approval.edited} was edited after revision ${approval.revision} of ${input.blueprint} was approved, so the text you see is not the approved one and no work order can be cut from it. Tell the person to approve ${input.blueprint} again first.`)
+        if (!approval) throw new ToolRefused(`${input.blueprint} is not approved yet, so no work order can be cut from it. Tell the person to read and approve it first.`)
+        if (approval.edited) throw new ToolRefused(`${approval.edited} was edited after revision ${approval.revision} of ${input.blueprint} was approved, so the text you see is not the approved one and no work order can be cut from it. Tell the person to approve ${input.blueprint} again first.`)
         blueprint = { id: from.id, revision: approval.revision }
       }
       const record: SuggestedRecord = {
@@ -197,40 +179,12 @@ const TOOLS: { [N in ToolName]: (args: Args<N>, desk: ToolDesk) => Promise<strin
   },
 
   async take_back({ id }, desk) {
-    if (!(await desk.change((tx, place) => desk.suggestions.takeBack(tx, place, id)))) throw new Refused(`${id} is not an open suggestion of yours.`)
+    if (!(await desk.change((tx, place) => desk.suggestions.takeBack(tx, place, id)))) throw new ToolRefused(`${id} is not an open suggestion of yours.`)
     return 'Taken back.'
   },
 }
 
-const problemsOf = (error: z.ZodError) => error.issues.slice(0, 5).map(issue => `${issue.path.join('.') || 'input'}: ${issue.message}`).join('\n')
+const offered = <N extends ToolName>(name: N, desk: ToolDesk): Tool =>
+  tool(name, ABOUT[name], { reads: readOnly.has(name), input: SHAPES[name], use: (args: Args<N>) => TOOLS[name](args, desk) })
 
-async function use<N extends ToolName>(name: N, given: unknown, desk: ToolDesk): Promise<string> {
-  const args = SHAPES[name].parse(given) as Args<N>
-  return TOOLS[name](args, desk)
-}
-
-export async function answerCall(call: ToolCall, desk: ToolDesk): Promise<object | null> {
-  if (!call) return { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'This is not a JSON-RPC message.' } }
-  const { id, method, params } = call
-  const result = (value: object) => ({ jsonrpc: '2.0', id, result: value })
-  if (method.startsWith('notifications/')) return null
-  if (method === 'initialize') {
-    const asked = String(params['protocolVersion'])
-    return result({ protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0], capabilities: { tools: {} }, serverInfo: { name: 'legan', version: '1' } })
-  }
-  if (method === 'ping') return result({})
-  if (method === 'tools/list') return result({ tools: LISTED })
-  if (method !== 'tools/call') return { jsonrpc: '2.0', id, error: { code: -32601, message: `${method.slice(0, 60)} is not available here.` } }
-  const name = names.find(one => one === params['name'])
-  const said = (text: string, isError: boolean) => result({ content: [{ type: 'text', text }], ...(isError && { isError }) })
-  if (!name) return said('There is no such tool.', true)
-  try {
-    return said(await use(name, params['arguments'] ?? {}, desk), false)
-  } catch (error) {
-    if (error instanceof Refused) return said(error.message, true)
-    if (error instanceof z.ZodError) return said(problemsOf(error), true)
-    if (error instanceof HttpError && error.status !== 401 && error.status < 500) return said(error.message, true)
-    throw error
-  }
-}
-
+export const toolsFor = (desk: ToolDesk): readonly Tool[] => names.map(name => offered(name, desk))
