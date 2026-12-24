@@ -210,6 +210,12 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       return send(res, 200, run.status === 'stopping' && run.stopVia !== 'poll' ? { stop: true } : {})
     }
 
+    if (route === 'POST /api/runner/runs/:/names') {
+      if (json().leaseToken !== run.leaseToken) return send(res, 409, error('lease_lost', 'This run’s lease is gone.'))
+      if (!run.spec.names) return send(res, 404, error('not_found', 'Nothing here.'))
+      return send(res, 200, { files: run.spec.names })
+    }
+
     if (route === 'GET /api/runner/runs/:/inputs/:') {
       const input = run.spec.inputs.find(i => i.fileId === parts[5])
       if (!input || !files.has(input.fileId)) return send(res, 404, error('not_found', 'No such input.'))

@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { HttpError, newId, type AccountId, type Tx } from '../../platform/index.ts'
-import type { Block, Criterion, DecideAsk, DecideResult, FactoryKind, FactoryRecordKind, FactorySuggestion, SuggestedChange, SuggestedRecord, SuggestionState } from '../../../../shared/index.ts'
+import type { Block, Criterion, DecideAsk, DecideResult, FactoryKind, FactoryRecordKind, FactorySuggestion, FilesRead, SuggestedChange, SuggestedRecord, SuggestionState } from '../../../../shared/index.ts'
 import { createBlueprintIn } from './blueprints.ts'
 import { applyChange } from './changes.ts'
 import { body, criteria, recordId, requestId, title } from './content.ts'
@@ -9,6 +9,7 @@ import type { Factory, Lane } from './context.ts'
 import { diffItems, type ItemChange } from './diff.ts'
 import { lastingId, type CriterionSource } from './lasting.ts'
 import { contentMark } from './mark.ts'
+import { namedFiles, type NamedFile } from './namedFiles.ts'
 import { createRequirementIn } from './requirements.ts'
 import { ORIGIN, notFound } from './store.ts'
 import { createWorkOrderIn } from './workOrders.ts'
@@ -32,6 +33,8 @@ export type Suggestions = {
   suggestText(tx: Tx, place: Place, record: OpenRecord & { kind: FactoryKind }, written: Written, why: string): Promise<FactorySuggestion | null>
   suggestRecord(tx: Tx, place: Place, kind: FactoryKind, record: SuggestedRecord, why: string, replaces: string | null): Promise<FactorySuggestion>
   takeBack(tx: Tx, place: Place, id: string): Promise<boolean>
+  namedBy(tx: Tx, accountId: AccountId, run: string): Promise<NamedFile[]>
+  heardFiles(tx: Tx, accountId: AccountId, run: string, read: FilesRead): Promise<void>
 }
 
 const decideBody = z.object({
@@ -44,6 +47,8 @@ const requirementSection = z.enum(['overview', 'features']).catch('features')
 const blueprintSection = z.enum(['containers', 'components', 'features']).catch('features')
 
 const undoBody = z.object({ requestId, decision: requestId })
+
+const UNREAD = { read: undefined }
 
 const isOpen = (item: { state: SuggestionState }) => item.state === 'open'
 const isSuggestionId = (id: string) => id.startsWith('sug_')
@@ -122,8 +127,53 @@ export function createSuggestions({ platform, records, store }: Pick<Factory, 'p
     changes: [], record: null, made: null, at: now(), updatedAt: now(), decidedAt: null,
   })
 
+  const ofRun = async (tx: Tx, accountId: AccountId, run: string): Promise<{ suggestion: FactorySuggestion; names: NamedFile[] }[]> => {
+    const found: { suggestion: FactorySuggestion; names: NamedFile[] }[] = []
+    for (const { id, data, deleted } of await records.list(accountId, SUGGESTIONS, { tx })) {
+      if (!data || deleted || data.run !== run || data.kind !== 'blueprint' || data.state === 'withdrawn' || data.state === 'rejected') continue
+      const suggestion = { ...data, id } as FactorySuggestion
+      const record = suggestion.of ? await store.read(accountId, 'blueprints', suggestion.of, tx) : null
+      const text = suggestion.record?.body ?? (record && withOpen(textOf(record.data as unknown as Record<string, unknown>), suggestion).body) ?? []
+      const names = namedFiles(text)
+      if (names.length) found.push({ suggestion, names })
+    }
+    return found
+  }
+
+  const keepOnRecord = async (tx: Tx, accountId: AccountId, id: string, read: FilesRead, made: boolean): Promise<void> => {
+    if (!(await store.read(accountId, 'blueprints', id, tx))) return
+    await store.patch(tx, accountId, 'blueprints', id, { read })
+    if (!made) return
+    const { rev } = await store.require(accountId, 'blueprints', id, tx)
+    const { rows } = await tx.query<{ id: string; undo: Done }>('select id, undo from factory_decisions where account_id = $1 and undone_at is null and undo @> $2', [accountId, JSON.stringify({ made: [{ id }] })])
+    for (const { id: decision, undo } of rows) {
+      const next = { ...undo, made: undo.made.map(item => (item.id === id && item.rev === rev - 1 ? { ...item, rev } : item)) }
+      await tx.query('update factory_decisions set undo = $3 where account_id = $1 and id = $2', [accountId, decision, JSON.stringify(next)])
+    }
+  }
+
   return {
     mine,
+
+    async namedBy(tx, accountId, run) {
+      const all = new Map<string, NamedFile>()
+      for (const { path, isNew } of (await ofRun(tx, accountId, run)).flatMap(({ names }) => names)) all.set(path, { path, isNew: isNew || !!all.get(path)?.isNew })
+      return [...all.values()]
+    },
+
+    async heardFiles(tx, accountId, run, { repository, commit, files }) {
+      const told = new Map(files.map(file => [file.path, file.mark]))
+      for (const { suggestion, names } of await ofRun(tx, accountId, run)) {
+        const marked = names.flatMap(({ path, isNew }) => {
+          const mark = told.get(path)
+          return mark ? [{ path, mark: mark === 'new' && !isNew ? ('not_found' as const) : mark }] : []
+        })
+        const read: FilesRead = { repository, commit, files: marked }
+        await save(tx, accountId, { ...suggestion, read })
+        const accepted = suggestion.made ?? (suggestion.changes.some(change => change.state === 'accepted') ? suggestion.of : null)
+        if (accepted) await keepOnRecord(tx, accountId, accepted, read, suggestion.made !== null)
+      }
+    },
 
     async record(tx, { accountId, project }, id) {
       for (const [kind, collection] of KINDS) {
@@ -143,7 +193,7 @@ export function createSuggestions({ platform, records, store }: Pick<Factory, 'p
       if (!open && !changes.length) return null
       const all = [...decided, ...changes]
       const state = settledState(all)
-      return save(tx, place.accountId, { ...(open ?? fresh(place, record.kind, why)), run: place.run, of: record.id, why, state, changes: all, updatedAt: now(), decidedAt: state === 'open' ? null : now() })
+      return save(tx, place.accountId, { ...(open ?? fresh(place, record.kind, why)), run: place.run, of: record.id, why, state, changes: all, ...UNREAD, updatedAt: now(), decidedAt: state === 'open' ? null : now() })
     },
 
     async suggestRecord(tx, place, kind, record, why, replaces) {
@@ -151,7 +201,7 @@ export function createSuggestions({ platform, records, store }: Pick<Factory, 'p
       const open = replaces ? all.find(item => item.id === replaces && isOpen(item) && !item.of && item.kind === kind) : null
       if (replaces && !open) throw new HttpError(409, 'already_decided', 'That suggestion was already accepted, rejected or taken back.')
       if (!open && all.filter(item => !item.of && isOpen(item)).length >= MAX_NEW) throw new HttpError(422, 'too_many_suggestions', `There are already ${MAX_NEW} new records waiting for the person. Stop here and let them decide.`)
-      return save(tx, place.accountId, { ...(open ?? fresh(place, kind, why)), run: place.run, why, record, updatedAt: now() })
+      return save(tx, place.accountId, { ...(open ?? fresh(place, kind, why)), run: place.run, why, record, ...UNREAD, updatedAt: now() })
     },
 
     async takeBack(tx, place, id) {
@@ -226,7 +276,7 @@ export function createSuggestionLane(factory: Factory): Lane {
     }
     if (value !== before && found) {
       const text = { title: title.parse(value.title), body: body.parse(value.body), ...(suggestion.kind !== 'blueprint' && { criteria: criteria.parse(value.criteria) }) }
-      await store.patch(tx, accountId, COLLECTION[suggestion.kind], of, { ...text, updatedAt: now() })
+      await store.patch(tx, accountId, COLLECTION[suggestion.kind], of, { ...text, ...(suggestion.kind === 'blueprint' && suggestion.read && { read: suggestion.read }), updatedAt: now() })
       const known = done.texts.find(item => item.id === of)
       const after = { ...value, ...text }
       if (known) known.after = after
@@ -292,6 +342,7 @@ export function createSuggestionLane(factory: Factory): Lane {
     if (waiting) return answer(id, 'blocked', { message: `Accept ${quoted(waiting.record?.title ?? '')} first.` })
     try {
       const made = await make(tx, accountId, suggestion, record, { parent: parent.ids[0] ?? null, requirements: requirements.ids, blockedBy: blockedBy.ids })
+      if (kind === 'blueprint' && suggestion.read) await store.patch(tx, accountId, 'blueprints', made.id, { read: suggestion.read })
       await settle('accepted', made.id)
       done.made.push({ kind, id: made.id, rev: (await store.require(accountId, COLLECTION[kind], made.id, tx)).rev })
       return answer(id, 'accepted', { record: await refOf(tx, accountId, kind, made.id) })

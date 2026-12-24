@@ -20,7 +20,7 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
   const writes = files && ['repository/README.md', 'repository/src/sum.js'].filter(name => { try { fs.writeFileSync(name, 'x'); return true } catch { return false } })
   fs.writeFileSync('.seen.json', JSON.stringify({ prompt, files, writes, args: process.argv.slice(2), noMemory: process.env.CLAUDE_CODE_DISABLE_CLAUDE_MDS ?? null }))
   if (prompt.includes('[linger]')) return void setInterval(() => {}, 1000)
-  const text = JSON.stringify({ prompt, files, writes })
+  const text = prompt.includes('[ask]') ? 'LEGAN_QUESTION: Which one?' : JSON.stringify({ prompt, files, writes })
   out({ type: 'assistant', message: { model: 'haiku', content: [{ type: 'text', text }] } })
   out({ type: 'result', subtype: 'success', is_error: false, result: text, total_cost_usd: 0, duration_ms: 1 })
 })`
@@ -94,4 +94,19 @@ test('a copy that a stopped runner left behind goes when the runner starts again
   assert.ok(existsSync(join(r.folder, 'repository')))
   r.start()
   await eventually(() => !existsSync(join(r.folder, 'repository')), 'the copy is gone')
+})
+
+test('when a chat ends, the files that its draft names go back with a mark, also with a question', POSIX, async t => {
+  const r = await reader(t, { 'README.md': '# App\n' })
+  const names = [{ path: 'README.md', isNew: false }, { path: 'src/new.mjs', isNew: true }, { path: 'src/gone.mjs', isNew: false }]
+  const marks = [{ path: 'README.md', mark: 'there' }, { path: 'src/new.mjs', mark: 'new' }, { path: 'src/gone.mjs', mark: 'not_found' }]
+  for (const [prompt, type] of [['Plan it', 'done'], ['Plan it [ask]', 'question']]) {
+    const task = r.ask({ prompt, names })
+    await r.backend.settled(task.id)
+    const end = r.backend.events(task.id).at(-1)
+    assert.deepEqual([end.type, end.read], [type, { files: marks }])
+  }
+  const unheard = r.ask()
+  await r.backend.settled(unheard.id)
+  assert.deepEqual([r.backend.events(unheard.id).at(-1).type, r.backend.events(unheard.id).at(-1).read], ['done', undefined])
 })

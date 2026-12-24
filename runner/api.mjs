@@ -181,6 +181,7 @@ export function createApi({ server, token, log = () => {} }) {
       usage: json => send('POST', '/api/runner/hub/usage', fine, { json }),
     },
     events: (runId, leaseToken, events, { timeout } = {}) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/events`, noted, { json: { leaseToken, events }, timeout }),
+    names: (runId, leaseToken, signal) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/names`, answer => Array.isArray(answer?.files), { json: { leaseToken }, signal }),
     async input(runId, fileId, signal) {
       const res = await call('GET', `/api/runner/runs/${encodeURIComponent(runId)}/inputs/${encodeURIComponent(fileId)}`, { timeout: UPLOAD_TIMEOUT, signal })
       if (!res.ok) throw await refusal(res, signal)

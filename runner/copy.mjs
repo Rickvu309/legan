@@ -11,6 +11,7 @@ const FETCH_EVERY_MS = 5 * 60_000
 export const COPY_LIMITS = { bytes: 200 * 1024 * 1024, files: 20_000, fetchMs: 15_000, readMs: 60_000 }
 const AT_ONCE = 32 * 1024 * 1024
 const WRITERS = 16
+const LOOK_MS = 10_000
 
 export class CopyError extends Error {
   constructor(reason, message) {
@@ -127,6 +128,18 @@ export async function copyRepository(repo, cwd, { signal, log, fetched, limits =
   }
   const clashed = files.length - written
   return { commit, leftOut, ...(clashed && { clashed }) }
+}
+
+export async function lookUp(repo, commit, files, { signal } = {}) {
+  const sound = files.filter(({ path }) => typeof path === 'string' && mayWrite(path))
+  const names = sound.map(({ path }) => path)
+  const { ok, stdout } = names.length
+    ? await git(['--literal-pathspecs', 'ls-tree', '-z', '--full-tree', commit, '--', ...names], { cwd: repo.path, env: { GIT_NO_LAZY_FETCH: '1' }, timeout: LOOK_MS, signal })
+    : { ok: true, stdout: '' }
+  if (!ok) throw new Error(`Git couldn't look up the files that were named in ${repo.key}.`)
+  const there = new Set(stdout.split('\0').flatMap(line => /^\d+ blob [0-9a-f]+\t([\s\S]+)$/.exec(line)?.[1] ?? []))
+  const may = new Set(names)
+  return files.filter(({ path }) => typeof path === 'string').map(({ path, isNew }) => ({ path, mark: there.has(path) ? 'there' : isNew === true && may.has(path) ? 'new' : 'not_found' }))
 }
 
 const NOT_HERE = {

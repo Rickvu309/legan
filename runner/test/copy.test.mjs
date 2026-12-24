@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { setImmediate as immediate, setTimeout as sleep } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
-import { COPY_LIMITS, copyNote, copyRepository, filesOf, newestCommit } from '../copy.mjs'
+import { COPY_LIMITS, copyNote, copyRepository, filesOf, lookUp, newestCommit } from '../copy.mjs'
 import { commit, put, repository, run } from './git-fixture.mjs'
 
 function bench(t, files) {
@@ -199,4 +199,19 @@ test('a repository with as many files as the limit allows is copied whole', asyn
   await b.copy()
   t.diagnostic(`${COPY_LIMITS.files} files in ${Math.round(performance.now() - started)} ms`)
   assert.equal(readdirSync(b.at('many'), { recursive: true }).length, COPY_LIMITS.files - 2 + 100)
+})
+
+test('a file that a draft names is there, new or not found, by the commit and never by the disk', async t => {
+  const b = bench(t, { 'README.md': '# App\n', 'src/stock.mjs': 'x\n', 'app/[id]/page.tsx': 'x\n', '.env': 'KEY=1\n' })
+  put(b.folder, { 'src/on-disk.mjs': 'never committed\n' })
+  rmSync(join(b.folder, 'README.md'))
+  const cases = [
+    ['src/stock.mjs', false, 'there'], ['src/stock.mjs', true, 'there'], ['README.md', false, 'there'], ['app/[id]/page.tsx', false, 'there'], ['.env', false, 'there'],
+    ['src/low-stock.mjs', true, 'new'], ['src/low-stock.mjs', false, 'not_found'], ['src/on-disk.mjs', false, 'not_found'], ['SRC/stock.mjs', false, 'not_found'], ['src', false, 'not_found'], ['src/*.mjs', false, 'not_found'], [':(top)README.md', false, 'not_found'], ['--name-only', false, 'not_found'],
+    ['../app/README.md', true, 'not_found'], [join(b.folder, 'README.md'), true, 'not_found'], ['/etc/passwd', true, 'not_found'], ['src/a\nb.mjs', true, 'not_found'], ['src/../README.md', false, 'not_found'], ['.git/config', true, 'not_found'],
+  ]
+  const answers = await lookUp(b.repo, b.first, cases.map(([path, isNew]) => ({ path, isNew })))
+  assert.deepEqual(answers.map(({ path, mark }) => [path, mark]), cases.map(([path, , mark]) => [path, mark]))
+  assert.deepEqual(await lookUp(b.repo, b.first, [{ path: '../x', isNew: true }, { path: 3 }]), [{ path: '../x', mark: 'not_found' }])
+  await assert.rejects(lookUp(b.repo, 'b'.repeat(40), [{ path: 'README.md' }]))
 })
