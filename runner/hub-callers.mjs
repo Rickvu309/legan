@@ -1,4 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { plain } from './proxy-wire.mjs'
 import { plainAddress } from './tailscale.mjs'
 
@@ -34,6 +35,35 @@ const DEVICE_RULES = [
 ]
 
 export const brokenRule = (who, from, device) => DEVICE_RULES.find(([, broken]) => broken(who, from, { device }))?.[0] ?? null
+
+export function createHubCheck(network, { keepMs = 30_000, silentMs = 5000, againMs = 500 } = {}) {
+  const kept = new Map()
+
+  async function whoIs(address) {
+    const known = kept.get(address)
+    const age = Date.now() - known?.at
+    if (age >= 0 && age < keepMs) return known.who
+    kept.delete(address)
+    const at = Date.now()
+    const [own, who] = await Promise.all([network.address(), network.whois(address)]).catch(() => [])
+    if (!own || !who) return null
+    kept.set(address, { who, at })
+    return who
+  }
+
+  return async function isHub(host, device, going = () => true) {
+    const address = plainAddress(host)
+    if (!network.allowed(address)) return false
+    const until = performance.now() + silentMs
+    while (true) {
+      const who = await whoIs(address)
+      if (who) return !brokenRule(who, address, device)
+      if (performance.now() + againMs >= until || !going()) return false
+      await sleep(againMs)
+      if (!going()) return false
+    }
+  }
+}
 
 export const hashOf = key => createHash('sha256').update(key).digest('hex')
 
