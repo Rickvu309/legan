@@ -1,4 +1,4 @@
-import type { AgentAccount, SlideEdit, SlideEditResult } from '../../../../shared/index.ts'
+import type { AgentAccount, DeviceSession, SlideEdit, SlideEditResult } from '../../../../shared/index.ts'
 
 export const FILE_REFUSALS = [
   'file_too_large',
@@ -236,6 +236,19 @@ export function createApi({
       connectAccount: async (machineId: string, input: Pick<AgentAccount, 'agent' | 'method' | 'label' | 'person'>) => (await request<{ account: AgentAccount }>('POST', `/machines/${segment(machineId)}/accounts`, { json: input })).account,
       disconnectAccount: async (machineId: string, accountId: string) => {
         await request('DELETE', `/machines/${segment(machineId)}/accounts/${segment(accountId)}`)
+      },
+    },
+    sessions: {
+      list: async (options?: ReadOptions) => (await request<{ sessions: DeviceSession[] }>('GET', '/auth/sessions', options)).sessions,
+      end: async (sessionId: string) => {
+        try {
+          await request('DELETE', `/auth/sessions/${segment(sessionId)}`)
+        } catch (error) {
+          if (!(error instanceof ApiError) || error.status !== 404) throw error
+        }
+      },
+      endOthers: async () => {
+        await request('DELETE', '/auth/sessions')
       },
     },
     runs: {

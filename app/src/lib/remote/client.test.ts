@@ -872,7 +872,7 @@ function saveRoute(server: FakeServer) {
 
 function memoryStorage() {
   const map = new Map<string, string>()
-  return { map, getItem: (k: string) => (map.has(k) ? map.get(k)! : null), setItem: (k: string, v: unknown) => map.set(k, String(v)), removeItem: (k: string) => map.delete(k) }
+  return { map, get length() { return map.size }, key: (i: number) => [...map.keys()][i] ?? null, getItem: (k: string) => (map.has(k) ? map.get(k)! : null), setItem: (k: string, v: unknown) => map.set(k, String(v)), removeItem: (k: string) => map.delete(k) }
 }
 
 type Route = ReturnType<typeof saveRoute>

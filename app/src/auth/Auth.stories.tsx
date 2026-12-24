@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import type { SignInEnv, Step, StepProps } from './live.ts'
+import type { AuthResult, SignInEnv, Step, StepProps } from './live.ts'
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
 import { AuthFlow } from './AuthFlow.tsx'
 import { Auth, resetAuth } from './Auth.tsx'
@@ -126,11 +126,12 @@ const unreached = { ok: false as const, status: 0, code: 'network' }
 const pressed = {
   openLink: fn<SignInEnv['auth']['openLink']>(),
   verify: fn<SignInEnv['auth']['verify']>(),
+  session: fn<SignInEnv['auth']['session']>(),
   leave: fn<SignInEnv['leave']>(),
   replaceAddress: fn<SignInEnv['replaceAddress']>(),
 }
 const pressedEnv: SignInEnv = {
-  auth: { openLink: pressed.openLink, verify: pressed.verify, session: async () => unreached, start: async () => unreached, workspace: async () => unreached },
+  auth: { openLink: pressed.openLink, verify: pressed.verify, session: pressed.session, start: async () => unreached, workspace: async () => unreached },
   location: () => ({ pathname: '/login', search: '?mail', hash: '#token=good-token', origin: location.origin }),
   replaceAddress: pressed.replaceAddress,
   leave: pressed.leave,
@@ -140,6 +141,7 @@ export const LogInLinkPress: Story = {
   name: 'Link logs in on the press alone',
   beforeEach: () => {
     pressed.openLink.mockReset().mockResolvedValueOnce(unreached).mockResolvedValue(reached({ email: 'linh@tranadvisory.example' }))
+    pressed.session.mockReset().mockResolvedValue(unreached)
     pressed.verify.mockReset().mockResolvedValueOnce(unreached).mockResolvedValue(reached({ account: { email: 'linh@tranadvisory.example' }, workspace: { slug: 'kestrel-co' } }))
     pressed.leave.mockReset()
     pressed.replaceAddress.mockReset()
@@ -163,18 +165,76 @@ export const LogInLinkPress: Story = {
     await expect(pressed.verify).toHaveBeenLastCalledWith({ token: 'good-token' })
   },
 }
+const used = { ok: false as const, status: 400, code: 'auth_code_invalid' }
+const loggedInAs = (email: string) => reached({ account: { email }, workspace: { slug: 'kestrel-co' } })
+const linkFor = (session: AuthResult, opened: AuthResult = reached({ email: 'linh@tranadvisory.example' })) => () => {
+  pressed.openLink.mockReset().mockResolvedValue(opened)
+  pressed.verify.mockReset().mockResolvedValue(used)
+  pressed.session.mockReset().mockResolvedValue(session)
+  pressed.leave.mockReset()
+}
+const emailStepStays = async (canvasElement: HTMLElement) => {
+  const email = await within(canvasElement).findByRole('textbox', { name: 'Email address' }, { timeout: 3000 })
+  await waitFor(() => expect(email).toHaveFocus())
+  document.dispatchEvent(new Event('visibilitychange'))
+  await new Promise(done => setTimeout(done, 2500))
+  await expect(email).toBeVisible()
+  await expect(pressed.leave).not.toHaveBeenCalled()
+}
 export const LogInLinkUsedMeanwhile: Story = {
   name: 'Link used elsewhere before the press',
-  beforeEach: () => {
-    pressed.openLink.mockReset().mockResolvedValue(reached({ email: 'linh@tranadvisory.example' }))
-    pressed.verify.mockReset().mockResolvedValue({ ok: false, status: 400, code: 'auth_code_invalid' })
-  },
+  beforeEach: linkFor(unreached),
   render: () => <Login env={pressedEnv} />,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'Log in' }))
     await waitFor(() => expect(c.getByText(COPY.linkUsed)).toBeVisible(), { timeout: 3000 })
     await waitFor(() => expect(c.getByRole('textbox', { name: 'Email address' })).toHaveFocus())
+  },
+}
+export const LogInLinkUsedOtherAccount: Story = {
+  name: 'Link used before the press, logged in with another address',
+  beforeEach: linkFor(loggedInAs('mira@kestrel.example')),
+  render: () => <Login env={pressedEnv} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Log in' }))
+    await waitFor(() => expect(c.getByText(COPY.linkUsed)).toBeVisible(), { timeout: 3000 })
+    await emailStepStays(canvasElement)
+  },
+}
+export const LogInLinkUsedSameAccount: Story = {
+  name: 'Link used before the press, logged in with its address',
+  beforeEach: linkFor(loggedInAs('linh@tranadvisory.example')),
+  render: () => <Login env={pressedEnv} />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Log in' }))
+    await waitFor(() => expect(pressed.leave).toHaveBeenCalledWith('/kestrel-co'))
+  },
+}
+export const LogInLinkOpenedAgain: Story = {
+  name: 'Used link opened while logged in',
+  beforeEach: linkFor(loggedInAs('mira@kestrel.example'), used),
+  render: () => <Login env={pressedEnv} />,
+  play: async () => {
+    await waitFor(() => expect(pressed.leave).toHaveBeenCalledWith('/kestrel-co'))
+  },
+}
+export const LogInNextPage: Story = {
+  name: 'The page after logging in is one of the workspace',
+  beforeEach: linkFor(loggedInAs('linh@tranadvisory.example')),
+  render: () => <Login env={{ ...pressedEnv, location: () => ({ pathname: '/login', search: '?next=%2Flogout', hash: '', origin: location.origin }) }} />,
+  play: async () => {
+    await waitFor(() => expect(pressed.leave).toHaveBeenCalledWith('/kestrel-co'))
+  },
+}
+export const LogInLinkOtherEmail: Story = {
+  name: 'Use another email while logged in',
+  beforeEach: linkFor(loggedInAs('mira@kestrel.example')),
+  render: () => <Login env={pressedEnv} />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Use another email' }))
+    await emailStepStays(canvasElement)
   },
 }
 

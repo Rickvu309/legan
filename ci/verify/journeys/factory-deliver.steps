@@ -35,8 +35,10 @@ url /factory/
 drawn
 click link Requirements
 drawn
+note setup: a requirement is written
 click button New requirement
 fill textbox Requirement title = Show what to reorder
+fill textbox Description = The shop owner opens the stock list each morning and wants to see at once what to reorder.
 fill textbox Add a criterion = Items at or below their threshold are listed
 press Enter
 fill textbox Add a criterion = Items above their threshold are not listed
@@ -45,6 +47,26 @@ find-no dialog New requirement
 click link ~Show what to reorder
 url /requirement/REQ-1
 drawn
+note chat with the agent: it suggests with the Factory's own tools through the real runner, and the record changes only when the person accepts
+click button Agent
+fill textbox Ask Legan, @ to mention a record = {stand-in:chat:suggest} By when does the list have to be there?
+press Enter
+wait run settled done
+see I suggested the time by which the list has to be there.
+find region Suggestions in this chat
+server factorySuggestions has "state":"open"
+in toolbar Suggestions: click button Review
+see before 8:00
+shot a-suggested
+server requirements has no before 8:00
+in toolbar Review suggestions: click button Accept
+server factorySuggestions has "state":"accepted"
+server requirements has each morning before 8:00
+reload
+drawn
+see each morning before 8:00
+shot a-accepted
+note setup: a blueprint is written and approved
 click button New blueprint
 fill textbox Blueprint title = Low stock list in the stock module
 fill textbox Description = Add lowStock(items) to src/stock.mjs.
