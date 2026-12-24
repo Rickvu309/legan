@@ -31,7 +31,7 @@ export type NextStep = { accountId: AccountId; workItemId: string }
 
 type Waiting = { id: string; wordless: boolean; step: string | null }
 
-type Member = { id: string; wordless: boolean; comment: boolean; text: string; files: Attached[] }
+type Member = { id: string; wordless: boolean; comment: boolean; text: string; outside: boolean; files: Attached[] }
 
 type Step = { key: string; members: Member[]; last: string }
 
@@ -67,7 +67,7 @@ export function createSteps({ platform, records, work, computers, onSettledLate 
     const comment = entry['kind'] === 'comment'
     const sentFromTheApp = comment && !row.wordless && !entry['unsent'] && !entry['run']
     if (sentFromTheApp) return null
-    return { id: row.id, wordless: row.wordless, comment, text: comment ? String(entry['text'] ?? '').trim() : '', files: Array.isArray(entry['attach']) ? (entry['attach'] as Attached[]) : [] }
+    return { id: row.id, wordless: row.wordless, comment, text: comment ? String(entry['text'] ?? '').trim() : '', outside: records.isOutside(entry), files: Array.isArray(entry['attach']) ? (entry['attach'] as Attached[]) : [] }
   }
 
   async function take(accountId: AccountId, workItemId: string): Promise<Step | null> {
@@ -111,13 +111,20 @@ export function createSteps({ platform, records, work, computers, onSettledLate 
     const latest = await work.latestForIssue(accountId, workItemId)
     const files = members.flatMap(m => m.files)
     const paths = inputPaths(files.map(f => f.name))
-    const text = members.map(m => m.text).filter(Boolean).join('\n\n') || (members.some(m => m.comment) ? FILES_ONLY : '')
+    let words = ''
+    const quoted: Array<[number, number]> = []
+    for (const m of members.filter(member => member.text)) {
+      if (words) words += '\n\n'
+      if (m.outside) quoted.push([words.length, words.length + m.text.length])
+      words += m.text
+    }
+    const text = words || (members.some(m => m.comment) ? FILES_ONLY : '')
     let run: RunView | null = null
     const by = await agentFor(accountId)
     try {
       if (latest?.runId && latest.state === 'waiting_input') {
         try {
-          run = await work.answer(accountId, latest.runId as RunView['id'], { text: text || FILES_ONLY, requestId: key, whenHeld: by.whenHeld ?? null })
+          run = await work.answer(accountId, latest.runId as RunView['id'], { text: text || FILES_ONLY, quoted, requestId: key, whenHeld: by.whenHeld ?? null })
         } catch (error) {
           if (!(error instanceof HttpError) || error.status !== 409) throw error
         }
@@ -128,6 +135,7 @@ export function createSteps({ platform, records, work, computers, onSettledLate 
         issueId: workItemId,
         title: (await records.issue(accountId, workItemId))?.title ?? workItemId,
         message: text,
+        quoted,
         ...by,
         inputs: files.map((f, i) => ({ fileId: f.fileId as RunView['inputs'][number]['fileId'], path: paths[i] ?? f.path })),
       })

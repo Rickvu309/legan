@@ -53,7 +53,7 @@ type LinkOptions = { tx?: Tx; behind?: boolean; live?: (documentId: string) => P
 
 export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
-export type AnswerInput = { text: string; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld'] }
+export type AnswerInput = { text: string; quoted?: Array<[from: number, to: number]>; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld'] }
 export type RerunInput = { requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null }
 
 export type RunsHandle = {
@@ -291,6 +291,7 @@ export const runs: Module<RunsHandle> = {
         projectId: input.projectId ?? null,
         title: input.title ?? null,
         message,
+        quoted: input.quoted ?? [],
         ask: message.length > 0,
         kind: input.kind ?? (input.factory ? 'factory_chat' : input.documentId ? 'document' : 'chat'),
         pick: input.pick ?? null,
@@ -321,6 +322,7 @@ export const runs: Module<RunsHandle> = {
         projectId: null,
         title: null,
         message: input.text.trim(),
+        quoted: input.quoted ?? [],
         ask: true,
         kind: kindOf(run),
         pick: input.pick ?? null,
@@ -354,6 +356,7 @@ export const runs: Module<RunsHandle> = {
         projectId: null,
         title: null,
         message: run.message,
+        quoted: null,
         ask: false,
         kind: kindOf(run),
         pick: input.pick ?? null,

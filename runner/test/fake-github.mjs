@@ -11,7 +11,11 @@ const { execFileSync } = require('node:child_process')
 const [statePath, bare] = STATE
 const args = process.argv.slice(2)
 const state = JSON.parse(fs.readFileSync(statePath, 'utf8'))
-const save = () => fs.writeFileSync(statePath, JSON.stringify(state))
+const save = () => {
+  const next = statePath + '.' + process.pid
+  fs.writeFileSync(next, JSON.stringify(state))
+  fs.renameSync(next, statePath)
+}
 const flag = name => args[args.indexOf(name) + 1]
 const git = (...a) => execFileSync('git', ['--git-dir', bare, ...a], { encoding: 'utf8' }).trim()
 const fail = (code, text) => { process.stderr.write(text + '\\n'); process.exit(code) }

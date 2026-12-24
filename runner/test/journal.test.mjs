@@ -260,7 +260,7 @@ test('a later probe that finds a change is reported at once too', async t => {
 })
 
 test('a change cuts the open poll once, and probes that find nothing new leave it alone', async t => {
-  const { backend, home, start } = await setup(t, HOLD)
+  const { backend, home, start } = await setup(t, { backend: { ...HOLD.backend, joins: false } })
   home.writeState({ folders: {}, agents: CACHED })
   const { lines } = start({ probeEveryMs: 300 })
   const machine = await backend.until(() => [...backend.machines.values()].find(m => m.polls === 2), WIDE, 'the poll after the change')
