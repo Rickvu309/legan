@@ -26,6 +26,7 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
     return {
       confirmsEveryMessage: true,
       chats: true,
+      repliesByMessage: true,
 
       async chatAddress(accountId, replyTo) {
         const bot = await bots.own(accountId)

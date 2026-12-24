@@ -192,7 +192,8 @@ test('after more than a day Legan asks first: no answer starts nothing, no drops
   await c.end(yes.id, answered('Done.'))
   const other = await late('Is the memo ready?')
   assert.match(other?.prompt.split('Answer these now').at(-1) ?? '', /Old question[\s\S]*Is the memo ready\?/)
-  assert.deepEqual((await c.history()).filter(e => e.kind === 'question').map(e => e.answer), ['no', 'yes', null])
+  const said = (await c.history()).find(entry => entry.text === 'Is the memo ready?')
+  assert.deepEqual((await c.history()).filter(e => e.kind === 'question').map(e => e.answer), ['no', 'yes', said?.id], 'other words close the question, so nothing is left to press')
 })
 
 test('a “no” that was written before “Still want these answered?” arrived drops nothing', async t => {

@@ -4,6 +4,7 @@ import type { DocumentsHandle } from '../documents/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Channels } from './channel.ts'
+import { createForget } from './forget.ts'
 import type { Sender } from './send.ts'
 import { isStep, type Steps } from './steps.ts'
 import { INBOUND_NOTIFY } from './store.ts'
@@ -23,7 +24,8 @@ function keepingLines(markdown: string): string {
   }).join('\n')
 }
 
-export function joinConversation({ platform: { db, clock, log }, conversation, channels, sender, steps, work, records, docs }: { platform: Platform; conversation: BotHandle; channels: Channels; sender: Sender; steps: Pick<Steps, 'letGo'>; work: RunsHandle; records: WorkspaceHandle; docs: Pick<DocumentsHandle, 'blocks'> }): void {
+export function joinConversation({ platform, conversation, channels, sender, steps, work, records, docs }: { platform: Platform; conversation: BotHandle; channels: Channels; sender: Sender; steps: Pick<Steps, 'letGo'>; work: RunsHandle; records: WorkspaceHandle; docs: Pick<DocumentsHandle, 'blocks'> }): void {
+  const { db, clock, log } = platform
   const chats = channels.all().flatMap(([id, { adapter }]) => (adapter.chats ? [id] : []))
 
   const named = async (accountId: AccountId, id: string) => ({ id, title: (await records.issue(accountId, id))?.title ?? '' })
@@ -78,6 +80,7 @@ export function joinConversation({ platform: { db, clock, log }, conversation, c
   conversation.connect({
     stopWork,
     takeWork,
+    forget: createForget(platform),
     async typing(accountId, channel) {
       await channels.of(channel).adapter.typing(accountId)
     },

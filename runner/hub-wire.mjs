@@ -1,4 +1,4 @@
-import { request as plainRequest } from 'node:http'
+import { createServer, request as plainRequest } from 'node:http'
 import { request as secureRequest } from 'node:https'
 import { pipeline } from 'node:stream/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -7,8 +7,11 @@ import { urlToHttpOptions } from 'node:url'
 export const TIMES = { connectMs: 15_000, idleMs: 60_000, lingerMs: 2000 }
 
 const QUIET_MS = 30_000
+const AGAIN_MS = 500
 const STRANGER_BYTES = 1024 * 1024
 const MARK = '[redacted]'
+
+export const OWN = 'x-legan-hub'
 
 const ROUTES = new Map([
   ['POST /v1/messages', 'anthropic'],
@@ -24,9 +27,9 @@ const NOT_SENT_FAMILIES = /^(?:x-forwarded|tailscale|x-legan)-/
 
 const KINDS = { 403: 'permission_error', 404: 'not_found_error', 408: 'invalid_request_error', 413: 'request_too_large', 429: 'rate_limit_error' }
 
-export class TooLarge extends Error {}
-export class Stalled extends Error {}
-export class Left extends Error {}
+class TooLarge extends Error {}
+class Stalled extends Error {}
+class Left extends Error {}
 
 export const formOf = headers => headers['anthropic-version'] === undefined ? 'responses' : 'anthropic'
 
@@ -38,7 +41,7 @@ export function routeOf({ method, url, headers }) {
   return form === undefined ? null : { form: form ?? formOf(headers), path }
 }
 
-export async function readBody(req, limit, idleMs = TIMES.idleMs) {
+async function readBody(req, limit, idleMs = TIMES.idleMs) {
   if (Number(req.headers['content-length']) > limit) throw new TooLarge()
   if (req.destroyed) throw new Left()
   const pieces = []
@@ -65,6 +68,28 @@ export async function readBody(req, limit, idleMs = TIMES.idleMs) {
     clearTimeout(idle)
     req.pause()
     for (const [event, act] of Object.entries(on)) req.off(event, act)
+  }
+}
+
+export function newServer(welcome) {
+  const server = createServer({ requestTimeout: 0, headersTimeout: 10_000, keepAliveTimeout: 60_000, keepAlive: true, keepAliveInitialDelay: 30_000 })
+  for (const event of ['request', 'checkContinue', 'checkExpectation']) server.on(event, (req, res) => void welcome(req, res))
+  server.on('upgrade', (_, socket) => {
+    socket.on('error', () => {})
+    socket.end('HTTP/1.1 426 Upgrade Required\r\nconnection: close\r\ncontent-length: 0\r\n\r\n', () => socket.destroy())
+  })
+  return server
+}
+
+export async function readPrompt(req, res, limit, idleMs) {
+  try {
+    if (/^100-continue$/i.test(req.headers.expect) && !(Number(req.headers['content-length']) > limit)) res.writeContinue()
+    return { body: await readBody(req, limit, idleMs) }
+  } catch (error) {
+    if (error instanceof TooLarge) return { status: 413, message: `The request is larger than the ${Math.floor(limit / 1024 / 1024)} MB the hub takes.` }
+    if (error instanceof Stalled) return { status: 408, message: 'The request stopped arriving at the hub.' }
+    if (error instanceof Left) return { status: 499 }
+    throw error
   }
 }
 
@@ -124,17 +149,20 @@ function ask({ req, body, route, search, account, connectMs }) {
       'accept-encoding': 'identity',
       ...((body.length || req.method === 'POST') && { 'content-length': body.length }),
       ...keyHeaders(account, base.hostname),
+      ...account.headers,
     },
   })
+  let connected = false
   const connecting = setTimeout(() => far.destroy(Object.assign(new Error(), { code: 'ETIMEDOUT' })), connectMs)
   far.once('close', () => clearTimeout(connecting))
   far.once('socket', socket => {
     socket.setKeepAlive(true, QUIET_MS)
+    socket.once('connect', () => { connected = true })
     socket.once(secure ? 'secureConnect' : 'connect', () => clearTimeout(connecting))
   })
   const answered = new Promise((ok, no) => far.once('response', ok).on('error', no))
   far.end(body)
-  return { far, answered }
+  return { far, answered, connected: () => connected }
 }
 
 const without = key => async function* (pieces) {
@@ -149,37 +177,60 @@ const without = key => async function* (pieces) {
   yield Buffer.from(held, 'latin1')
 }
 
-export async function forward({ req, res, prompt, route, search = '', account, connectMs = TIMES.connectMs, count = null }) {
+function ofProvider(answer, { label }) {
+  if (!answer) return { status: 502, outcome: 'unreachable', message: `The hub got no answer from the account ${label}. Check on the hub that its address is right and that it is running.` }
+  const { statusCode: status } = answer
+  if (status === 401 || status === 403) return { status: 403, outcome: 'refused', message: `The account ${label} on the hub was refused by its provider.`, headers: { [OWN]: 'account_refused' } }
+  if (status >= 300 && status < 400) return { status: 502, outcome: 'refused', message: `The account ${label} on the hub points to an address that sends requests elsewhere, and the hub doesn’t follow. Check its address on the hub.` }
+  return null
+}
+
+export async function forward({ req, res, prompt, route, search = '', account, connectMs = TIMES.connectMs, judge = ofProvider, again = () => false, count = null }) {
   const { label, key } = account
-  const fail = async (status, outcome, message) => {
+  const fail = async ({ status, outcome, message, headers = {} }) => {
+    for (const [name, value] of Object.entries(headers)) res.setHeader(name, value)
     await refuse(res, route.form, status, message)
     return { status, outcome }
   }
   if (res.destroyed) return { status: 499, outcome: 'left' }
   let far
   let ended = null
+  const waiting = new AbortController()
   const leave = () => {
     ended ??= 'left'
+    waiting.abort()
     far?.destroy()
+  }
+  const until = performance.now() + connectMs
+  async function reach() {
+    while (true) {
+      const asked = ask({ req, body: prompt.body, route, search, account, connectMs: until - performance.now() })
+      far = asked.far
+      try {
+        return await asked.answered
+      } catch (error) {
+        if (ended || asked.connected() || performance.now() + AGAIN_MS >= until || !await again() || ended) throw error
+        await sleep(AGAIN_MS, null, { signal: waiting.signal })
+        if (!await again() || ended) throw error
+      }
+    }
   }
   res.once('close', leave)
   try {
     let answer
     try {
-      const asked = ask({ req, body: prompt.body, route, search, account, connectMs })
-      far = asked.far
-      answer = await asked.answered
+      answer = await reach()
     } catch {
       if (ended) return { status: 499, outcome: ended }
-      return await fail(502, 'unreachable', `The hub got no answer from the account ${label}. Check on the hub that its address is right and that it is running.`)
+      return await fail(judge(null, account))
     }
     answer.once('error', () => { ended ??= 'cut' })
     const status = answer.statusCode
-    if (status === 401 || status === 403) return await fail(403, 'refused', `The account ${label} on the hub was refused by its provider.`)
-    if (status >= 300 && status < 400) return await fail(502, 'refused', `The account ${label} on the hub points to an address that sends requests elsewhere, and the hub doesn’t follow. Check its address on the hub.`)
+    const refused = judge(answer, account)
+    if (refused) return await fail(refused)
     const cleaned = key && status >= 400
-    if (cleaned && (answer.headers['content-encoding'] ?? 'identity') !== 'identity') return await fail(status, 'refused', `The provider of the account ${label} on the hub answered with the error ${status}.`)
-    const headers = passed(answer.headers, name => name === 'set-cookie' || (cleaned && name === 'content-length'))
+    if (cleaned && (answer.headers['content-encoding'] ?? 'identity') !== 'identity') return await fail({ status, outcome: 'refused', message: `The provider of the account ${label} on the hub answered with the error ${status}.` })
+    const headers = passed(answer.headers, name => name === 'set-cookie' || name.startsWith('x-legan-') || (cleaned && name === 'content-length'))
     if (key) for (const [name, value] of Object.entries(headers)) headers[name] = String(value).replaceAll(key, MARK)
     res.writeHead(status, headers)
     res.flushHeaders()

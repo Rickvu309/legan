@@ -1,0 +1,426 @@
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { connect, createServer as tcp } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { legan } from '../home.mjs'
+import { hubUse } from '../hub-join.mjs'
+import { openNear } from '../hub-near.mjs'
+import { createDoor } from '../hub.mjs'
+import { ask, begin, bytesOf, listen, standInProvider } from './hub-provider.mjs'
+import { eventually, sleep } from './harness.mjs'
+
+const HUB_KEY = `lgh_${'h'.repeat(43)}`
+const PROVIDER_KEY = 'made-up-provider-key'
+const MB = 1024 * 1024
+const joined = (port, more = {}) => ({ join: 'join-1', name: 'Desktop', address: `127.0.0.1:${port}`, device: { id: 'nDESKTOP', user: '1' }, key: HUB_KEY, ...more })
+
+const DESKTOP = { id: 'nDESKTOP', user: '1', tagged: false, routes: [], addresses: ['127.0.0.1'] }
+const tailnet = more => ({ allowed: address => address === '127.0.0.1', address: async () => '127.0.0.2', whois: async () => DESKTOP, ...more })
+
+async function near(t, port, options = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-near-'))
+  const home = legan(join(dir, 'home'))
+  const use = hubUse(home)
+  use.save(joined(port))
+  const door = await openNear({ home, join: 'join-1', kind: 'document', network: tailnet(), ...options })
+  t.after(async () => {
+    await door.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  const facts = []
+  door.ended.then(fact => facts.push(fact))
+  return { dir, use, door, facts, port: Number(new URL(door.address).port), headers: { 'x-api-key': door.key } }
+}
+
+async function chain(t, { answer, accounts, ...options } = {}) {
+  const provider = await standInProvider(t, answer)
+  const hubSaw = []
+  const hub = createDoor({
+    admit: async req => { hubSaw.push(req.headers); return req.headers['x-api-key'] === HUB_KEY || req.headers.authorization === `Bearer ${HUB_KEY}` ? { caller: { id: 'c1', name: 'Laptop' }, done() {} } : { status: 401, reason: 'wrong_key' } },
+    accounts: () => accounts ?? ['anthropic', 'responses'].map(form => ({ id: form, label: 'Work key', form, address: provider.address, key: PROVIDER_KEY, models: null, on: true })),
+  })
+  const at = await listen(hub.server)
+  t.after(() => hub.close())
+  return { provider, hub, hubSaw, at, ...await near(t, at, options) }
+}
+
+async function standInHub(t, answer, options) {
+  const server = createServer((req, res) => { req.resume().on('end', () => answer(req, res)) })
+  const at = await listen(server)
+  t.after(() => { server.close(); server.closeAllConnections() })
+  return { server, ...await near(t, at, options) }
+}
+
+const said = ({ body }) => JSON.parse(body).error.message
+
+for (const [form, path] of [['Anthropic', '/v1/messages?beta=true'], ['Responses', '/v1/responses']]) {
+  test(`${form}: a piece passes both doors before the next one is sent, byte for byte`, async t => {
+    const pieces = ['data: {"a":1}\n\n', 'data: chào\r\n\r\n', 'data: [DONE]\n\n']
+    let next
+    const { provider, port, headers } = await chain(t, {
+      answer: async (_, res) => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' })
+        for (const piece of pieces) { res.write(piece); await new Promise(ok => { next = ok }) }
+        res.end()
+      },
+    })
+    const body = '{"model":"m",  "text":"chào"}'
+    const { req, answered } = begin(port, { path, headers })
+    req.end(body)
+    const reader = (await answered)[Symbol.asyncIterator]()
+    for (const piece of pieces) {
+      assert.equal(String((await reader.next()).value), piece)
+      next()
+    }
+    assert.equal((await reader.next()).done, true)
+    assert.equal(provider.requests[0].path, path)
+    assert.equal(String(provider.requests[0].body), body)
+  })
+}
+
+test('the hub gets its own key and the kind of work, and nothing of the program’s sign-in', async t => {
+  const { provider, port, door, hubSaw } = await chain(t)
+  const own = { authorization: `Bearer ${door.key}`, cookie: 'a=b', 'chatgpt-account-id': 'acc', 'x-legan-work': 'build', 'x-legan-caller': 'x', 'anthropic-version': '2023-06-01', 'x-app': 'cli' }
+  assert.equal((await ask(port, { headers: own, body: '{}' })).status, 200)
+  assert.equal((await ask(port, { path: '/v1/responses', headers: own, body: '{}' })).status, 200)
+  for (const seen of hubSaw) {
+    assert.equal(seen['x-legan-work'], 'document')
+    assert.equal(seen.authorization, `Bearer ${HUB_KEY}`)
+    assert.deepEqual([seen.cookie, seen['chatgpt-account-id'], seen['x-legan-caller'], seen['anthropic-version'], seen['x-app']], [undefined, undefined, undefined, '2023-06-01', 'cli'])
+    assert.ok(!JSON.stringify(seen).includes(door.key))
+  }
+  for (const { headers } of provider.requests) assert.doesNotMatch(JSON.stringify(headers), /lgh_|lgj_|x-legan/)
+})
+
+test('a request without the key of this job is refused and goes no further', async t => {
+  const first = await chain(t)
+  const second = await near(t, first.at)
+  const { port, headers, door, hubSaw, facts } = first
+  const others = ['', door.key.slice(1), `${door.key.slice(0, -1)}é`, `${door.key.slice(0, -2)}é`]
+  const wrong = [{}, ...others.flatMap(key => [{ 'x-api-key': key }, { authorization: `Bearer ${key}` }]), { 'x-api-key': second.door.key }, { 'x-api-key': HUB_KEY }, { 'x-api-key': `${door.key}x` }, { authorization: door.key }, { ...headers, host: `localhost:${port}` }, { ...headers, host: 'example.com' }]
+  for (const one of wrong) {
+    const answer = await ask(port, { headers: one, body: '{}' })
+    assert.deepEqual([answer.status, answer.body.length, answer.headers.connection], [401, 0, 'close'])
+  }
+  assert.equal(hubSaw.length, 0)
+  assert.equal((await ask(port, { headers, body: '{}' })).status, 200)
+  assert.deepEqual(facts, [])
+})
+
+test('it listens on this computer only, and a WebSocket and other paths are refused', async t => {
+  const { door, port, headers, hubSaw } = await chain(t)
+  assert.match(door.address, /^http:\/\/127\.0\.0\.1:\d+$/)
+  for (const path of ['/v0/management/config', '/v1/chat/completions', '/v1//messages', '/']) assert.equal((await ask(port, { path, headers, body: '{}' })).status, 404)
+  const socket = connect(port, '127.0.0.1')
+  socket.write(`GET /v1/responses HTTP/1.1\r\nhost: 127.0.0.1:${port}\r\nx-api-key: ${door.key}\r\nconnection: Upgrade\r\nupgrade: websocket\r\n\r\n`)
+  assert.match(String(await bytesOf(socket)), /^HTTP\/1\.1 426 /)
+  assert.equal(hubSaw.length, 0)
+})
+
+test('a large prompt passes, and one above the cap is refused here', async t => {
+  const { port, headers, provider, hubSaw } = await chain(t, { limits: { body: 8 * MB } })
+  const body = Buffer.alloc(8 * MB, 'abcdefg')
+  assert.equal((await ask(port, { headers, body })).status, 200)
+  assert.ok(provider.requests[0].body.equals(body))
+  assert.equal((await ask(port, { headers, body: Buffer.alloc(9 * MB) })).status, 413)
+  assert.equal(hubSaw.length, 1)
+})
+
+test('the request at the provider ends when the program leaves, and when the job ends', async t => {
+  const { port, headers, provider, door, facts } = await chain(t, { answer: (_, res) => res.write('one ') })
+  for (const leave of [req => req.destroy(), () => door.close()]) {
+    const { req, answered } = begin(port, { headers })
+    req.end('{}')
+    const res = await answered
+    res.on('error', () => {})
+    await once(res, 'data')
+    leave(req)
+    await eventually(() => provider.requests.at(-1).left)
+  }
+  assert.equal(await door.ended, null)
+  assert.equal(facts.length, 1)
+  await assert.rejects(ask(port, { headers, body: '{}' }))
+})
+
+test('a join that is gone, or another one, ends the access of the job from the next request', async t => {
+  for (const change of [use => use.clear(), use => use.save(joined(1, { join: 'join-2' }))]) {
+    const { port, headers, use, door, hubSaw } = await chain(t)
+    assert.equal((await ask(port, { headers, body: '{}' })).status, 200)
+    const saved = use.read()
+    change(use)
+    const refused = await ask(port, { headers, body: '{}' })
+    assert.equal(refused.status, 403)
+    const fact = await door.ended
+    assert.deepEqual([fact.reason, fact.message], ['hub_left', said(refused)])
+    use.save(saved)
+    assert.equal((await ask(port, { headers, body: '{}' })).status, 403, 'the job stays without access')
+    assert.equal(hubSaw.length, 1)
+  }
+})
+
+test('a new address of the same join is used from the next request', async t => {
+  const first = await chain(t)
+  const second = await chain(t)
+  first.use.save(joined(second.at))
+  assert.equal((await ask(first.port, { headers: first.headers, body: '{}' })).status, 200)
+  assert.deepEqual([first.hubSaw.length, second.hubSaw.length], [0, 1])
+})
+
+test('a hub that can’t be reached is off, once and for the whole job', async t => {
+  const closed = tcp()
+  const nobody = await listen(closed)
+  closed.close()
+  const { port, headers, door } = await near(t, nobody, { limits: { connectMs: 1200 } })
+  const asked = Date.now()
+  const refused = await ask(port, { headers, body: '{}' })
+  assert.ok(Date.now() - asked > 600, 'it tried again before it gave up')
+  assert.match(said(refused), /Desktop/)
+  assert.doesNotMatch(said(refused), /127\.0\.0\.1|lgh_/)
+  assert.equal((await door.ended).reason, 'hub_off')
+  const again = await ask(port, { headers, body: '{}' })
+  assert.deepEqual([again.status, again.headers['x-should-retry']], [403, 'false'])
+})
+
+async function hubToCome(t, options) {
+  const closed = tcp()
+  const at = await listen(closed)
+  await new Promise(ok => closed.close(ok))
+  const arrived = []
+  const server = createServer(async (req, res) => {
+    arrived.push(String(await bytesOf(req)))
+    res.end('here')
+  })
+  const connected = []
+  server.on('connection', socket => connected.push(socket))
+  t.after(() => { server.close(); server.closeAllConnections() })
+  return { arrived, connected, come: () => new Promise((ok, no) => server.once('error', no).listen(at, '127.0.0.1', ok)), ...await near(t, at, options) }
+}
+
+test('a prompt waits for a hub that starts again, and arrives once', async t => {
+  const { port, headers, facts, arrived, connected, come } = await hubToCome(t)
+  const answers = ['{"model":"one"}', '{"model":"two"}'].map(body => ask(port, { headers, body }))
+  await sleep(700)
+  await come()
+  for (const { status, body } of await Promise.all(answers)) assert.deepEqual([status, String(body)], [200, 'here'])
+  assert.deepEqual(arrived.toSorted(), ['{"model":"one"}', '{"model":"two"}'])
+  assert.deepEqual([connected.length, facts], [2, []])
+})
+
+for (const [what, network, quick = true] of [
+  ['another device', { whois: async () => ({ ...DESKTOP, id: 'nOTHER' }) }],
+  ['a device of another user', { whois: async () => ({ ...DESKTOP, user: '2' }) }],
+  ['a device that only routes to the address', { whois: async () => ({ ...DESKTOP, addresses: ['127.0.0.9'] }) }],
+  ['an address outside the tailnet', { allowed: () => false }],
+  ['an address Tailscale doesn’t know', { whois: async () => null }, false],
+  ['a Tailscale that doesn’t answer', { whois: async () => { throw new Error('silent') } }, false],
+  ['a Tailscale that is off', { address: async () => null }, false],
+]) test(`nothing is sent to ${what}, and the job ends`, async t => {
+  const { port, headers, door, arrived, connected, come } = await hubToCome(t, { network: tailnet(network), limits: { silentMs: 1200 } })
+  await come()
+  const asked = Date.now()
+  const refused = await ask(port, { headers, body: '{}' })
+  assert.equal(Date.now() - asked < 400, quick)
+  const fact = await door.ended
+  assert.deepEqual([refused.status, fact.reason, fact.message], [403, 'hub_off', said(refused)])
+  assert.equal((await ask(port, { headers, body: '{}' })).status, 403)
+  assert.deepEqual([arrived, connected.length], [[], 0])
+})
+
+test('the device is looked up again after 30 seconds, and a change between two requests ends the job', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  let who = DESKTOP
+  let looked = 0
+  const network = tailnet({ whois: async () => { looked++; return who } })
+  const { port, headers, door, arrived, connected, come } = await hubToCome(t, { network })
+  await come()
+  const statuses = []
+  for (const ms of [0, 29_999, 1]) {
+    t.mock.timers.tick(ms)
+    statuses.push([(await ask(port, { headers, body: '{}' })).status, looked])
+  }
+  who = { ...DESKTOP, id: 'nOTHER' }
+  t.mock.timers.tick(30_000)
+  statuses.push([(await ask(port, { headers, body: '{}' })).status, looked])
+  assert.deepEqual(statuses, [[200, 1], [200, 1], [200, 2], [403, 3]])
+  assert.deepEqual([(await door.ended).reason, arrived.length, connected.length], ['hub_off', 3, 3])
+})
+
+test('a new device in the saved join counts at once', async t => {
+  const { port, headers, door, use, hubSaw, at } = await chain(t)
+  assert.equal((await ask(port, { headers, body: '{}' })).status, 200)
+  use.save(joined(at, { device: { id: 'nOTHER', user: '1' } }))
+  assert.equal((await ask(port, { headers, body: '{}' })).status, 403)
+  assert.deepEqual([(await door.ended).reason, hubSaw.length], ['hub_off', 1])
+})
+
+test('a Tailscale that is silent for a moment ends nothing', async t => {
+  let looked = 0
+  const network = tailnet({ whois: async () => { if (++looked < 3) throw new Error('silent'); return DESKTOP } })
+  const { port, headers, facts, hubSaw } = await chain(t, { network })
+  assert.equal((await ask(port, { headers, body: '{}' })).status, 200)
+  assert.deepEqual([looked, facts, hubSaw.length], [3, [], 1])
+})
+
+test('a prompt that waits for its hub doesn’t go to a device that took the address', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  let who = DESKTOP
+  const { port, headers, door, connected, come } = await hubToCome(t, { network: tailnet({ whois: async () => who }) })
+  const refused = ask(port, { headers, body: '{}' })
+  await sleep(200)
+  who = { ...DESKTOP, id: 'nOTHER' }
+  t.mock.timers.tick(30_000)
+  await come()
+  assert.equal((await refused).status, 403)
+  assert.deepEqual([(await door.ended).reason, connected.length], ['hub_off', 0])
+})
+
+test('the look for the device ends when the program leaves, when the job ends, and when the join is gone', async t => {
+  for (const [stop, facts] of [[({ req }) => req.destroy(), []], [({ door }) => door.close(), [null]], [({ use }) => use.clear(), ['hub_left']]]) {
+    let looked = 0
+    const c = await hubToCome(t, { network: tailnet({ whois: async () => { looked++; throw new Error('silent') } }) })
+    await c.come()
+    const { req, answered } = begin(c.port, { headers: c.headers })
+    answered.catch(() => {})
+    req.on('error', () => {}).end('{}')
+    await eventually(() => looked === 1, 'the first look')
+    await stop({ ...c, req })
+    await sleep(1200)
+    assert.deepEqual([looked, c.facts.map(fact => fact && fact.reason), c.connected.length], [1, facts, 0])
+  }
+})
+
+test('after an answer that broke off, the door doesn’t look for the hub at another device', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  let who = DESKTOP
+  let connections = 0
+  const server = tcp(socket => {
+    connections++
+    socket.on('error', () => {}).once('data', () => {
+      socket.write('HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\none')
+      who = { ...DESKTOP, id: 'nOTHER' }
+      t.mock.timers.tick(30_000)
+      setTimeout(() => socket.destroy(), 50)
+    })
+  })
+  const at = await listen(server)
+  t.after(() => server.close())
+  const { port, headers, door } = await near(t, at, { network: tailnet({ whois: async () => who }) })
+  await assert.rejects(ask(port, { headers, body: '{}' }))
+  assert.deepEqual([(await door.ended).reason, connections], ['hub_off', 1])
+})
+
+test('a prompt that went out is never sent again', async t => {
+  let connections = 0
+  const server = tcp(socket => {
+    connections++
+    socket.on('error', () => {}).once('data', () => socket.destroy())
+  })
+  const { port, headers, door } = await near(t, await listen(server))
+  t.after(() => server.close())
+  const asked = Date.now()
+  assert.equal((await ask(port, { headers, body: '{}' })).status, 403)
+  assert.ok(Date.now() - asked < 400)
+  assert.equal((await door.ended).reason, 'hub_off')
+  await sleep(700)
+  assert.equal(connections, 1)
+})
+
+test('the waiting ends when the program leaves, when the job ends, and when the join is gone', async t => {
+  for (const [stop, reason] of [[({ req }) => req.destroy(), undefined], [({ door }) => door.close(), null]]) {
+    const { port, headers, door, facts, connected, come } = await hubToCome(t)
+    const { req } = begin(port, { headers })
+    req.end('{}')
+    await sleep(200)
+    assert.deepEqual([req.destroyed, facts], [false, []], 'it waits')
+    await stop({ req, door })
+    await come()
+    await sleep(700)
+    assert.deepEqual([connected.length, facts], [0, reason === undefined ? [] : [reason]])
+  }
+  const { port, headers, door, use, connected, come } = await hubToCome(t)
+  const refused = ask(port, { headers, body: '{}' })
+  await sleep(200)
+  use.clear()
+  await come()
+  assert.equal((await refused).status, 403)
+  assert.deepEqual([(await door.ended).reason, connected.length], ['hub_left', 0])
+})
+
+test('a hub that goes away in an answer is off, and a provider that breaks off is not', async t => {
+  const { port, headers, provider, hub, door, facts } = await chain(t, { answer: async (_, res) => { res.write('one '); await sleep(30); res.destroy() } })
+  await assert.rejects(ask(port, { headers, body: '{}' }))
+  await sleep(200)
+  assert.deepEqual(facts, [])
+  provider.answer = (_, res) => res.write('one ')
+  const { req, answered } = begin(port, { headers })
+  req.end('{}')
+  const res = await answered
+  const broken = assert.rejects(bytesOf(res))
+  await hub.close()
+  await broken
+  assert.equal((await door.ended).reason, 'hub_off')
+  assert.equal(provider.requests.length, 2)
+})
+
+test('a hub that turns this computer away ends the job', async t => {
+  const { port, headers, door, use } = await chain(t)
+  use.save(joined(use.read().address.split(':')[1], { key: `lgh_${'x'.repeat(43)}` }))
+  const refused = await ask(port, { headers, body: '{}' })
+  assert.equal(refused.status, 403)
+  assert.deepEqual([(await door.ended).reason, (await door.ended).message], ['hub_refused', said(refused)])
+})
+
+test('no account for a model is told, but does not end a job that can go on with another model', async t => {
+  const { port, headers, door, facts, provider } = await chain(t, { accounts: [{ id: 'a', label: 'Work key', form: 'anthropic', address: 'http://127.0.0.1:9', key: PROVIDER_KEY, models: ['small'], on: true }] })
+  assert.equal((await ask(port, { headers, body: '{"model":"large"}' })).status, 403)
+  await sleep(50)
+  assert.deepEqual([facts, provider.requests.length], [[], 0])
+  await door.close()
+  assert.equal((await door.ended).reason, 'hub_no_account')
+})
+
+test('an account that its provider refused is told apart from no account', async t => {
+  const { port, headers, door } = await chain(t, { answer: (_, res) => res.writeHead(401).end() })
+  assert.equal((await ask(port, { headers, body: '{}' })).status, 403)
+  await door.close()
+  assert.equal((await door.ended).reason, 'hub_account_refused')
+})
+
+test('when every account rests, the job ends with the time, and only the hub can say so', async t => {
+  const until = new Date()
+  until.setHours(until.getHours() + 1, 5, 0, 0)
+  const rest = { 'x-legan-hub': 'all_rest', 'x-legan-until': until.toISOString(), 'x-legan-account': encodeURIComponent('Gói của tôi') }
+  const limited = await standInHub(t, (_, res) => res.writeHead(429, rest).end('{}'))
+  const refused = await ask(limited.port, { headers: limited.headers, body: '{}' })
+  const fact = await limited.door.ended
+  assert.deepEqual({ ...fact, message: null }, { reason: 'plan_limit', message: null, until: until.toISOString(), account: 'Gói của tôi' })
+  assert.match(fact.message, /^Every account on the hub that you may use rests until (.+ )?\d\d:05\.$/)
+  assert.deepEqual([refused.status, said(refused)], [403, fact.message])
+
+  const forged = await chain(t, { answer: (_, res) => res.writeHead(429, { ...rest, 'retry-after': '1' }).end('{"error":"slow down"}') })
+  const passed = await ask(forged.port, { headers: forged.headers, body: '{}' })
+  assert.deepEqual([passed.status, passed.headers['retry-after'], String(passed.body), passed.headers['x-legan-hub']], [429, '1', '{"error":"slow down"}', undefined])
+  assert.deepEqual(forged.facts, [])
+})
+
+test('a time that can’t be read is no time', async t => {
+  const { port, headers, door } = await standInHub(t, (_, res) => res.writeHead(429, { 'x-legan-hub': 'all_rest', 'x-legan-until': 'soon', 'x-legan-account': '%E0%A4%A' }).end())
+  await ask(port, { headers, body: '{}' })
+  assert.deepEqual(await door.ended, { reason: 'plan_limit', message: 'Every account on the hub that you may use rests.', until: null, account: null })
+})
+
+test('the hub key is in nothing the job can see', async t => {
+  const { port, headers, door, dir, provider } = await chain(t, { answer: (_, res) => res.writeHead(400, { 'x-echo': HUB_KEY }).end(`no ${HUB_KEY}`) })
+  const answers = [await ask(port, { headers, body: '{}' })]
+  provider.answer = (_, res) => res.writeHead(401).end(HUB_KEY)
+  answers.push(await ask(port, { headers, body: '{}' }), await ask(port, { body: '{}' }))
+  await door.close()
+  const seen = JSON.stringify([answers.map(({ status, headers: got, body }) => [status, got, String(body)]), await door.ended, door, process.env, process.argv])
+  assert.ok(!seen.includes(HUB_KEY.slice(4)))
+  const holds = readdirSync(dir, { recursive: true, withFileTypes: true }).filter(file => file.isFile() && readFileSync(join(file.parentPath, file.name), 'utf8').includes(HUB_KEY))
+  assert.deepEqual(holds.map(({ name }) => name), ['hub-use.json'])
+})

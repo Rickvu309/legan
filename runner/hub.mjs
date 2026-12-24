@@ -1,7 +1,6 @@
-import { createServer } from 'node:http'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { createCount } from './hub-count.mjs'
-import { Left, Stalled, TIMES, TooLarge, formOf, forward, readBody, refuse, routeOf, searchOf } from './hub-wire.mjs'
+import { TIMES, formOf, forward, newServer, readPrompt, refuse, routeOf, searchOf } from './hub-wire.mjs'
 import { plain } from './proxy-wire.mjs'
 
 export const LIMITS = { body: 50 * 1024 * 1024, each: 32, all: 64, ...TIMES }
@@ -27,12 +26,7 @@ export function createDoor({ admit, accounts, limits, usage = null, log = () => 
   const running = new Set()
   let closing = null
 
-  const server = createServer({ requestTimeout: 0, headersTimeout: 10_000, keepAliveTimeout: 60_000, keepAlive: true, keepAliveInitialDelay: 30_000 })
-  for (const event of ['request', 'checkContinue', 'checkExpectation']) server.on(event, (req, res) => void welcome(req, res))
-  server.on('upgrade', (_, socket) => {
-    socket.on('error', () => {})
-    socket.end('HTTP/1.1 426 Upgrade Required\r\nconnection: close\r\ncontent-length: 0\r\n\r\n', () => socket.destroy())
-  })
+  const server = newServer(welcome)
 
   async function welcome(req, res) {
     const form = formOf(req.headers)
@@ -67,16 +61,9 @@ export function createDoor({ admit, accounts, limits, usage = null, log = () => 
     if (closing) return no(503, 'The hub is stopping. Try again in a minute.')
     if (running.size >= all) return no(503, 'The hub is answering as many requests as it can. Try again when one has finished.')
     if (!route) return no(404, 'The hub doesn’t answer this address.')
-    const prompt = {}
-    try {
-      if (/^100-continue$/i.test(req.headers.expect) && !(Number(req.headers['content-length']) > maxBody)) res.writeContinue()
-      prompt.body = await readBody(req, maxBody, idleMs)
-    } catch (error) {
-      if (error instanceof TooLarge) return no(413, `The request is larger than the ${Math.floor(maxBody / 1024 / 1024)} MB the hub takes.`)
-      if (error instanceof Stalled) return no(408, 'The request stopped arriving at the hub.')
-      if (error instanceof Left) return say('no account', { status: 499, outcome: 'left' })
-      throw error
-    }
+    const prompt = await readPrompt(req, res, maxBody, idleMs)
+    if (prompt.status === 499) return say('no account', { status: 499, outcome: 'left' })
+    if (prompt.status) return no(prompt.status, prompt.message)
     const account = accountFor(accounts(), route, prompt.body)
     if (!account) return no(403, `No account on the hub answers this request. Add or switch on one for ${form === 'anthropic' ? 'Anthropic’s' : 'OpenAI’s Responses'} form and this model on the hub.`)
     const count = usage && createCount(route, { key: account.key, headers: req.headers })
