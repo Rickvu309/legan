@@ -149,7 +149,7 @@ async function service(home) {
   const broken = Promise.withResolvers()
   const held = {}
   let ending = false
-  const tell = error => log(`The runner stopped on an error and will start again: ${errorLine(error, { secrets: [held.token], home: home.home })}`)
+  const tell = error => log(`The runner stopped on an error and will start again: ${errorLine(error, { secrets: [held.token, ...held.runner?.secrets ?? []], home: home.home })}`)
   process.stderr.on('error', () => {})
   process.on('uncaughtException', error => {
     if (ending) tell(error)
