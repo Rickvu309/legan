@@ -1,0 +1,143 @@
+---
+title: A rented machine
+description: Set up a rented Ubuntu machine so that it stays online in Legan after you log out and after a restart.
+icon: server
+---
+
+A rented machine can do your work while your own computer is off. You install Legan with the same command as at home, over SSH. These steps are for a fresh machine with Ubuntu 24.04.
+
+## Before you start
+
+- **A machine that is yours alone.** Whoever controls it can read your work on it and use the AI accounts you sign in to there.
+- **SSH access**, as root or as another user.
+- **4 GB of memory or more**, which [Claude Code asks for](https://code.claude.com/docs/en/setup).
+
+## Set it up
+
+<Steps>
+<Step title="Make a normal user">
+Legan doesn't run as root. If your provider gave you a normal user, such as `ubuntu`, log in as that user and go to the next step.
+
+If you log in as root, make a user first. This one is called `legan`. The first command asks for a password, and `sudo` asks for it again later.
+
+```bash
+adduser legan
+adduser legan sudo
+```
+
+If you log in with an SSH key, let the new user log in with it too:
+
+```bash
+install -d -m 700 -o legan -g legan /home/legan/.ssh
+install -m 600 -o legan -g legan ~/.ssh/authorized_keys /home/legan/.ssh/
+```
+</Step>
+<Step title="Log in as that user">
+Log out, then connect again with your machine's address in place of `<address>`:
+
+```bash
+ssh legan@<address>
+```
+
+Don't switch to the user with `su`. It starts no systemd session, and Legan needs one to run as a service.
+</Step>
+<Step title="Install Claude Code or Codex">
+Install the one you use, or both, with the Linux command from its own guide: [Claude Code setup](https://code.claude.com/docs/en/setup) or [Codex CLI](https://learn.chatgpt.com/docs/codex/cli).
+
+Log out and in again, so that the terminal finds the new command.
+</Step>
+<Step title="Sign in">
+Do this yourself, on that machine. See [Sign in with no screen](#sign-in-with-no-screen).
+</Step>
+<Step title="Run the command from Legan">
+In Legan, open **Settings**, then **Router**, and select **Add computer**. Choose **macOS / Linux**, copy the command and run it on the machine.
+</Step>
+<Step title="Read the last lines">
+The command tries to keep Legan on after you log out. If the machine doesn't allow that, the last line gives you one command to run with `sudo`.
+
+The command also says when something else is missing, such as a program for the safety sandbox, and how to fix it.
+</Step>
+<Step title="Log out and check">
+Log out of the machine. After a minute, **Router** still shows it as online. It also comes back by itself after a restart.
+</Step>
+</Steps>
+
+## Sign in with no screen
+
+You sign in on the machine, with a browser on another device. Legan never receives your password, a code, a token or a sign-in file.
+
+### Codex
+
+First turn on device code login in the security settings of your ChatGPT account. In a shared ChatGPT workspace, an admin turns it on. Then run:
+
+```bash
+codex login --device-auth
+```
+
+Open the link on any device, sign in and enter the one-time code.
+
+Don't copy Codex's sign-in file, `~/.codex/auth.json`, from another computer. Codex renews the token in that file. When two computers renew the same one, the first makes the other's copy stop working. [OpenAI says the same](https://learn.chatgpt.com/docs/auth/ci-cd-auth): one file per machine.
+
+### Claude Code
+
+For most people, this is the way:
+
+```bash
+claude auth login
+```
+
+Open the link on any device and sign in. If the page shows a code, paste it into the terminal. This sign-in ends after a while, and then you sign in again.
+
+For a machine you rarely log in to, you can make a token that lasts one year instead. It needs a paid Claude plan:
+
+```bash
+claude setup-token
+```
+
+The token is personal, like a password. With it, Legan can't show how much of your plan is left.
+
+Claude Code prints the token and doesn't save it. Legan runs as a service, so it doesn't see a token that you `export` in a terminal. Put it in Claude Code's own settings file on that machine:
+
+```bash
+mkdir -p ~/.claude && touch ~/.claude/settings.json && chmod 600 ~/.claude/settings.json && nano ~/.claude/settings.json
+```
+
+If the file is empty, write this, with your token in place of `<token>`. If it already has settings, add only the `env` part.
+
+```json title="~/.claude/settings.json"
+{
+  "env": {
+    "CLAUDE_CODE_OAUTH_TOKEN": "<token>"
+  }
+}
+```
+
+Make a new token before the year is over.
+
+## If it goes offline when you log out
+
+Linux ends the programs of a user when the last session of that user ends, unless the machine is told to keep them. Run this on the machine:
+
+```bash
+sudo loginctl enable-linger "$USER"
+```
+
+If the machine still shows **Offline**, see [Troubleshooting](/your-computer/troubleshooting).
+
+When you remove Legan, this setting stays, because other programs may need it. To turn it off, run `loginctl disable-linger`.
+
+## Use it as a hub
+
+A rented machine is always on, so it makes a good [hub](/your-computer/hub) (<Product of="router" part="hub" show="stage" />): one computer that holds your API keys and local models for the others.
+
+- Whoever controls the machine holds these accounts and can read every prompt sent through it. With a rented machine, that includes the company you rent it from.
+- If the machine is off, no computer that uses the hub has a model.
+- The computers reach each other over Tailscale. Its free plan is for non-commercial use, so a team that uses it for work needs a paid one.
+
+## See also
+
+<Cards>
+<Card title="Install the runner" href="/your-computer/install" icon="computer">Add, update or remove a computer.</Card>
+<Card title="A hub on your own network" href="/your-computer/hub" icon="link">Keep API keys and local models on one computer.</Card>
+<Card title="What runs where" href="/your-computer/what-runs-where" icon="shield">What stays on your computer and what Legan receives.</Card>
+</Cards>

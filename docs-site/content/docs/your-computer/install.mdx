@@ -64,7 +64,7 @@ Open a terminal, paste the command and press Enter. You need `curl`, `tar` and `
 curl -fsSL https://legan.app/install.sh | LEGAN_CODE=<code> bash
 ```
 
-The runner starts by itself when you log in, through a systemd user service. If your Linux has no `systemd --user`, start it again after a restart with `~/.legan/bin/legan restart`.
+The runner starts by itself when you log in, through a systemd user service. The install also tries to keep it on after you log out, and says so if this computer doesn't allow that. If your Linux has no `systemd --user`, start it again after a restart with `~/.legan/bin/legan restart`.
 </Tab>
 </Tabs>
 
@@ -85,7 +85,7 @@ The install also keeps the key that links this computer to your workspace, reada
 
 ## Add more computers
 
-Repeat the steps on each computer. **Router** lists them all under **My computers**. To choose where new work runs, set **Default computer** under **What goes where**.
+Repeat the steps on each computer. For a machine you rent and reach over SSH, see [A rented machine](/your-computer/rented-machine). **Router** lists them all under **My computers**. To choose where new work runs, set **Default computer** under **What goes where**.
 
 ## Remove a computer
 
@@ -111,7 +111,7 @@ To remove the runner itself, run this on the computer:
 </Tab>
 </Tabs>
 
-This removes the background service, the runner and the key. If the computer is [a hub](/your-computer/hub) (<Product of="router" part="hub" show="stage" />), it also removes the hub, with every account and key in it. Your task folders stay in `.legan/tasks`. Delete that folder yourself when you no longer need the files. If you install Legan here again, [add the repositories again](/get-started/connect-your-computer#pair-only-your-own-computer-login) and turn sharing back on.
+This removes the background service, the runner and the key. If the computer is [a hub](/your-computer/hub) (<Product of="router" part="hub" show="stage" />), it also removes the hub, with every account and key in it. On Linux, if Legan turned on that your programs keep running after you log out, that stays on, and the command says how to turn it off. Your task folders stay in `.legan/tasks`. Delete that folder yourself when you no longer need the files. If you install Legan here again, [add the repositories again](/get-started/connect-your-computer#pair-only-your-own-computer-login) and turn sharing back on.
 
 ## See also
 
