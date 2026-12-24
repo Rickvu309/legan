@@ -89,6 +89,6 @@ test('with a task address set, email and Telegram link to it while the bot still
   const written = [...s.telegramCalls.map(call => String(call.body['text'])), ...s.platform.mail.sent.map(message => message.text)]
   const links = written.flatMap(text => text.match(/https:\/\/\S+/g) ?? [])
   assert.deepEqual(links.map(link => new URL(link).origin), links.map(() => TEST_TASK_ORIGIN))
-  assert.ok(links.includes(`${TEST_TASK_ORIGIN}/app/settings/connections/email`), 'the answer to a stranger')
+  assert.ok(links.includes(`${TEST_TASK_ORIGIN}/app/bot/email`), 'the answer to a stranger')
   assert.ok(links.some(link => link.startsWith(`${TEST_TASK_ORIGIN}/an-legal/`)) && links.length >= 3, links.join(' '))
 })

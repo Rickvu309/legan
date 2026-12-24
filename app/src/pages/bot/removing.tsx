@@ -1,3 +1,4 @@
+import type { BotFact } from '../../../../shared/index.ts'
 import { confirmDialog, toast } from '../../design-system/index.ts'
 import type { ConversationStore, Source } from './conversation.ts'
 
@@ -14,8 +15,19 @@ export const removeMessage = (id: string, source: Pick<Source, 'remove'>, store:
   },
 })
 
-export async function removeConversation(source: Pick<Source, 'remembered' | 'removeAll'>, store: Pick<ConversationStore, 'refresh'>): Promise<boolean> {
-  const facts = await source.remembered().catch(() => null)
+export const removeFact = ({ id, text }: BotFact, source: Pick<Source, 'forgetFact'>, done: () => void): Promise<boolean> => confirmDialog({
+  title: 'Delete what I remember?',
+  body: `“${text}” Your message stays in the conversation.`,
+  confirm: 'Delete',
+  danger: true,
+  onConfirm: async () => {
+    await source.forgetFact(id).catch(error => { if (!gone(error)) throw error })
+    done()
+  },
+})
+
+export async function removeConversation(source: Pick<Source, 'facts' | 'removeAll'>, store: Pick<ConversationStore, 'refresh'>): Promise<boolean> {
+  const facts = await source.facts().then(all => all.length, () => null)
   const memory = facts === 0 ? '' : facts === null ? ' Everything you asked me to remember is deleted too.' : ` The ${facts === 1 ? 'one thing' : `${facts} things`} you asked me to remember ${facts === 1 ? 'is' : 'are'} deleted too.`
   const done = await confirmDialog({
     title: 'Delete conversation?',

@@ -46,6 +46,10 @@ export function dayOf(value: string, now: Date): string {
   return at.toLocaleDateString('en-US', { month: 'long', day: 'numeric', ...(at.getFullYear() !== now.getFullYear() && { year: 'numeric' }) })
 }
 
+export const pausedUntil = (at: string): string => `Until ${new Date(at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`
+
+export const placeOf = (zone: string): string => (zone.split('/').at(-1) ?? zone).replaceAll('_', ' ')
+
 export const sameDay = (a: string, b: string): boolean => startOf(new Date(a)) === startOf(new Date(b))
 
 export function recapOf(last: string, needs: readonly Pick<Need, 'reason' | 'since'>[], now: Date): string | null {

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { CSSProperties, ComponentProps, ReactNode, Ref } from 'react'
 import { Collapse, Sidebar, SidebarItem, SidebarSection, Icon, IconButton, Frame, Kbd, LeganLogo, Menu, Text, Tooltip, usePopover, useHotkey } from '../design-system/index.ts'
+import { available } from '../lib/available.ts'
 import { hrefTo, navigate, useRoute } from '../lib/router.ts'
 import { useNavigationLabel } from '../lib/presentation.ts'
 import { useStore } from '../lib/store.ts'
@@ -223,6 +224,7 @@ export function HomeSidebar() {
       </div>
       {menu.open && actions.homeMenu?.(menu)}
       <NavItem is={is} to="/issues" icon="issues" current={path === '/issues' || path === '/'} tip={label('Go to my issues')} keys="G then M">{label('My issues')}</NavItem>
+      {available('conversation') && <NavItem is={is} to="/bot" icon="agent" tip={label('Talk to Legan')}>{label('Bot')}</NavItem>}
       {nav('documents')}
 
       <SidebarSection open={open.workspace} onToggle={() => setOpen(o => ({ ...o, workspace: !o.workspace }))}>{label('Workspace')}</SidebarSection>
