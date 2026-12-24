@@ -93,6 +93,7 @@ export type Program = { agent: Agent; model: string | null }
 export type StartInput = {
   sessionId: string
   requestId?: string | null
+  insteadOf?: readonly string[]
   issueId?: string | null
   documentId?: string | null
   projectId?: string | null
@@ -262,6 +263,7 @@ export function folderFor(sessionId: string): string {
 const notYourSource = () => new HttpError(403, 'not_your_source', NOT_YOUR_SOURCE)
 const notFound = () => new HttpError(404, 'not_found', 'Nothing is here.')
 const noTool = () => new HttpError(422, 'tool_unknown', 'Legan can’t start this tool. Describe what you need in a message instead.')
+const arrivedBefore = () => new HttpError(409, 'start_arrived', 'Legan already has this message. This chat shows it in a moment.')
 const busy = () => new HttpError(409, 'session_busy', 'Legan is still working on this. Stop it or wait for it to finish, then try again.')
 export const alreadyStarted = (): HttpError => new HttpError(409, 'already_started', 'This has already started, so it stays with its account.')
 const notHeld = () => new HttpError(409, NOT_HELD.reason, NOT_HELD.error)
@@ -848,6 +850,7 @@ export type WorkAttemptRef = Pick<WorkSpec, 'order' | 'attempt'>
 export type QueueInput = {
   sessionId: string
   requestId: string | null
+  insteadOf?: readonly string[]
   issueId: string | null
   documentId: string | null
   projectId: string | null
@@ -1433,6 +1436,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       await tx.query(`select pg_advisory_xact_lock(hashtextextended('runs:' || $1 || ':' || $2, 0))`, [accountId, input.sessionId])
       const repeat = await byRequest(tx, accountId, input.requestId)
       if (repeat) return view(repeat)
+      if (input.insteadOf?.length && await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 and request_id = any($3) limit 1`, [accountId, input.sessionId, input.insteadOf])) throw arrivedBefore()
       const off = factory && (await machines.switchedOff(tx, accountId))
       if (off) throw new HttpError(403, off.reason, off.error)
       const latest = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 order by n desc limit 1`, [accountId, input.sessionId])

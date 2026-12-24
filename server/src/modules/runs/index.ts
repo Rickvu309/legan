@@ -181,6 +181,7 @@ const resolveBody = z.object({ kind: z.enum(['chat', 'document', 'message', 'thr
 
 const startBody = z.object({
   requestId,
+  insteadOf: z.array(requestId).max(100).optional(),
   sessionId: recordId,
   ...about,
   title: z.string().max(200).nullish(),
@@ -295,6 +296,7 @@ export const runs: Module<RunsHandle> = {
       return store.queue(accountId, {
         sessionId: input.sessionId,
         requestId: input.requestId ?? null,
+        insteadOf: input.insteadOf ?? [],
         issueId: input.issueId ?? null,
         documentId: input.documentId ?? null,
         projectId: input.projectId ?? null,
@@ -512,6 +514,7 @@ export const runs: Module<RunsHandle> = {
           if (missing) throw new HttpError(404, 'file_not_found', 'One of the files is gone. Attach it again.')
           const run = await start(accountId, {
             requestId: body.requestId,
+            insteadOf: body.insteadOf ?? [],
             sessionId: body.sessionId,
             issueId: body.issueId ?? null,
             documentId: body.documentId ?? null,

@@ -27,10 +27,14 @@ export function modelStill(target: Parameters<typeof modelsOf>[0], agent: AgentI
 
 type Sendable = { requestId: string; agent: AgentId; model: string | null; machineId: string; pick?: SourcePick }
 
-export function sentTo<Input extends Sendable>(input: Input, source: string, to: Pick<Account, 'agent' | 'computer' | 'ownModel'> | undefined, usual: Partial<Record<string, string>>, requestId: string): Input {
+type Chosen = { agent: AgentId; model: string | null }
+
+export const chosenIn = ({ agent, pick }: Pick<Sendable, 'agent' | 'pick'>): Chosen => ({ agent, model: pick?.model ?? null })
+
+export function sentTo<Input extends Sendable>(input: Input, source: string, to: Pick<Account, 'agent' | 'computer' | 'ownModel'> | undefined, models: { usual: Partial<Record<string, string>>; before: readonly Chosen[] }, requestId: string): Input {
   if (input.pick?.source === source) return input
   const agent = to?.agent ?? input.agent
-  const chosen = agent === input.agent ? input.pick?.model : null
-  const model = to?.ownModel ? null : chosen ?? usual[agent] ?? null
+  const chosen = [...models.before, chosenIn(input)].findLast(one => one.agent === agent && one.model)
+  const model = to?.ownModel ? null : chosen?.model ?? models.usual[agent] ?? null
   return { ...input, requestId, agent, model, machineId: to?.computer?.id ?? input.machineId, pick: { source, ...(model && { model }) } }
 }

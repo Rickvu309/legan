@@ -32,7 +32,7 @@ import type { SaveDocument, Trip } from './saveBeforeRun.ts'
 export { buildInputs, workSources } from './buildInputs.ts'
 import { promptTitle, splitQuote, withQuote } from './kit/quote.ts'
 import { followUpInput } from './followUpInput.ts'
-import { followUpPick, modelStill, sentTo, startPick, type Touched } from './pick.ts'
+import { chosenIn, followUpPick, modelStill, sentTo, startPick, type Touched } from './pick.ts'
 import { accountsOf } from '../../lib/accounts/accounts.ts'
 import { available } from '../../lib/available.ts'
 
@@ -55,7 +55,7 @@ type Failure = { network?: boolean; code?: string; message?: string; status?: nu
 type RunReply = { id?: string; state?: string }
 
 type HostedRuns = {
-  start(input: WithRequestId): Promise<RunReply>
+  start(input: WithRequestId & { insteadOf?: string[] }): Promise<RunReply>
   stop(runId: string): Promise<RunReply>
   answer(runId: string, input: WithRequestId): Promise<RunReply>
   rerun(runId: string, input: WithRequestId): Promise<RunReply>
@@ -336,7 +336,8 @@ function queue(id: string, input: StartInput): Promise<RunReply | boolean> {
   trips.set(id, trip)
   const pending: Start | undefined = getState().pendingWork?.[id]
   if (pending?.at) keepStart(id, input, pending)
-  const started = send(id, afterSave(input, sessionById(getState(), id) ?? null, () => hostedRuns()!.start(input), trip), async error => (trip.cancelled ? false : unsent(id, await namingFiles(error, (input.files ?? []) as SentFile[], startOver))))
+  const insteadOf = pending?.tried?.map(({ requestId }) => requestId) ?? []
+  const started = send(id, afterSave(input, sessionById(getState(), id) ?? null, () => hostedRuns()!.start({ ...input, ...(insteadOf.length > 0 && { insteadOf }) }), trip), async error => (trip.cancelled ? false : unsent(id, await namingFiles(error, (input.files ?? []) as SentFile[], startOver))))
   void started.then(sent => {
     if (!sent) return
     update(forgetKept(id))
@@ -372,7 +373,9 @@ function withReplyAdded(input: StartInput, { text, quote = null, sources = [], f
   }
 }
 
-const movedTo = (input: StartInput, source: string): StartInput => sentTo(input, source, accountsOf(getState()).find(one => one.source === source), getState().computer?.models ?? {}, newRequestId())
+const movedTo = (input: StartInput, source: string, tried: Start['tried'] = []): StartInput => sentTo(input, source, accountsOf(getState()).find(one => one.source === source), {
+  usual: getState().computer?.models ?? {}, before: tried.flatMap(({ moved }) => moved ?? []),
+}, newRequestId())
 
 export function retryStart(id: string, reply?: Reply, source: string | null = null): Promise<RunReply | boolean> | undefined {
   const stopped = heldBack(id)
@@ -385,9 +388,9 @@ export function retryStart(id: string, reply?: Reply, source: string | null = nu
   const pending: Start | undefined = getState().pendingWork?.[id]
   if (!pending) return
   const said = reply ? withReplyAdded(inputOf(pending), reply) : inputOf(pending)
-  const input = source ? movedTo(said, source) : said
+  const input = source ? movedTo(said, source, pending.tried) : said
   const before = inputOf(pending).requestId
-  const tried = input.requestId === before ? pending.tried : [...(pending.tried ?? []), { requestId: before, added: reply, ...(source && { moved: true as const }) }]
+  const tried = input.requestId === before ? pending.tried : [...(pending.tried ?? []), { requestId: before, added: reply, ...(source && { moved: chosenIn(said) }) }]
   setPending(id, p => ({ ...p, input, error: null, ...(tried && { tried }) }))
   toolSent(input, before)
   return queue(id, input)
@@ -469,7 +472,7 @@ function putBack(session: AgentSession, start: Start): void {
   const draft = replyDraftKey(session.id)
   const late = tried.slice(from).flatMap(({ added }) => (added ? [added as Reply] : []))
   const source = tried.slice(from).some(({ moved }) => moved) && inputOf(start).pick?.source
-  if (source) queueMicrotask(() => moveArrived(session.id, latestRun(session), source))
+  if (source) queueMicrotask(() => moveArrived(session.id, session.runs.find(run => run.requestId === tried[from]!.requestId), source))
   if (!late.length) return clearPending(session.id)
   const held = extrasOf(draft)
   const typed = getState().composerDrafts?.[draft] ?? ''

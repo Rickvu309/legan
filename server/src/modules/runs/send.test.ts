@@ -302,3 +302,41 @@ test('with ROUTER=off nothing is sent to another account, and the person reads i
   assert.equal(await count(s), 1)
   assert.equal((await s.post(`/api/runs/${run.id}/rerun`, {})).status, 200)
 })
+
+for (const state of ['queued', 'running', 'done', 'failed'] as const) {
+  test(`a start sent again to another account runs once when the first one had arrived and is ${state}`, async () => {
+    const { s, desk, laptop } = await two()
+    const again = (more: object = {}) => s.post('/api/runs', { requestId: 'second', sessionId: 'talk', message: 'Count the pages', pick: { source: SECOND }, ...more })
+    const first = await s.start({ requestId: 'first', sessionId: 'talk', message: 'Count the pages' })
+    if (state !== 'queued') {
+      const [spec] = await s.claim(desk)
+      if (state !== 'running') await s.finish(desk, first.id, spec!.leaseToken, state === 'done' ? { type: 'done', text: 'Twelve.' } : { type: 'failed', error: 'No.' })
+    }
+    assert.equal((await s.run(first.id)).state, state)
+    assert.deepEqual(told(await again({ insteadOf: ['earlier', 'first'] })), [409, 'start_arrived'])
+    assert.equal(await count(s), 1)
+    assert.deepEqual(await given(s, laptop), [])
+    assert.deepEqual(told(await again()), state === 'queued' || state === 'running' ? [409, 'session_busy'] : [200, undefined])
+  })
+}
+
+test('a start that stands in for ones Legan never got begins, and is the same job when sent again', async () => {
+  const { s, laptop } = await two()
+  await s.start({ requestId: 'elsewhere', sessionId: 'other' })
+  const stranger = await testSignIn(s.app, s.platform)
+  await s.runs.start(stranger.accountId, { requestId: 'theirs', sessionId: 'talk', message: 'Do it' })
+  const start = () => s.post('/api/runs', { requestId: 'second', insteadOf: ['first', 'elsewhere', 'theirs'], sessionId: 'talk', message: 'Count the pages', pick: { source: SECOND } })
+  const [one, same] = [await start(), await start()]
+  assert.deepEqual([one.status, same.status, one.body.run.choice?.source], [200, 200, SECOND])
+  assert.equal(same.body.run.id, one.body.run.id)
+  assert.deepEqual(await given(s, laptop), [one.body.run.id])
+})
+
+test('a reply added to a start Legan had already finished does not run the first message again', async () => {
+  const { s, desk } = await two()
+  const first = await s.start({ requestId: 'first', sessionId: 'talk', message: 'Count the pages' })
+  const [spec] = await s.claim(desk)
+  await s.finish(desk, first.id, spec!.leaseToken)
+  assert.deepEqual(told(await s.post('/api/runs', { requestId: 'second', insteadOf: ['first'], sessionId: 'talk', message: 'Count the pages\n\nAnd the words.' })), [409, 'start_arrived'])
+  assert.equal(await count(s), 1)
+})

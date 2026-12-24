@@ -162,7 +162,7 @@ export const SendNowhereUnruled: Story = {
   },
 }
 
-type Input = { requestId: string; message: string; agent: string; model: string | null; machineId: string; pick?: unknown }
+type Input = { requestId: string; message: string; agent: string; model: string | null; machineId: string; pick?: unknown; insteadOf?: string[] }
 
 const CHAT = 'ses-send-unsent'
 const FIRST = 'req-send-first'
@@ -216,10 +216,11 @@ async function sendOn(canvasElement: HTMLElement, name: RegExp) {
 const went = ({ message, agent, machineId, pick }: Input) => [message, agent, machineId, pick]
 const TO_SECOND = [ASK, 'claude', OFFICE.id, { source: SECOND, model: 'opus' }]
 
-const arrived = (state: 'queued' | 'running') => update(s => ({
+const had = () => Promise.reject(Object.assign(new Error('Legan already has this message. This chat shows it in a moment.'), { code: 'start_arrived', status: 409 }))
+const arrived = (state: 'queued' | 'running' | 'done', later: AgentSession['runs'] = []) => update(s => ({
   agentSessions: [{
     id: CHAT, issue: null, document: null, project: null, title: 'Count the weekly stock', creator: s.session.me, createdAt: ago(1), seenAt: ago(0), agent: 'claude', sessionId: null, plan: null,
-    runs: [{ id: 'run-send-unsent', requestId: FIRST, state, startedAt: ago(1), agent: 'claude' }],
+    runs: [{ id: 'run-send-unsent', requestId: FIRST, state, startedAt: ago(1), agent: 'claude' }, ...later],
     activities: [{ id: 'run-send-unsent-ask', requestId: FIRST, runId: 'run-send-unsent', at: ago(1), type: 'prompt', body: ASK }],
   } as unknown as AgentSession, ...s.agentSessions],
 }))
@@ -232,6 +233,7 @@ export const SendUnsentElsewhere = unsent('Send to another account, a start Lega
   await waitFor(() => expect(starts).toHaveLength(2))
   await expect(went(starts[1]!)).toEqual(TO_SECOND)
   await expect(starts[1]!.requestId).not.toBe(FIRST)
+  await expect(starts.map(one => one.insteadOf)).toEqual([undefined, [FIRST]])
   await expect(sent).toEqual([])
   await waitFor(() => expect(getState().composerDrafts[startKey(CHAT)]).toBeUndefined())
 })
@@ -252,6 +254,7 @@ export const SendUnsentElsewhereReloaded = unsent('Send to another account, a st
   await waitFor(() => expect(starts).toHaveLength(4))
   await expect(went(starts[3]!)).toEqual(TO_SECOND)
   await expect(starts[3]!.requestId).toBe(starts[2]!.requestId)
+  await expect(starts[3]!.insteadOf).toEqual([FIRST, starts[1]!.requestId])
 })
 
 export const SendUnsentElsewhereWaits = unsent('Send to another account, a start Legan already had and still holds moves to the picked account', async ({ canvasElement }) => {
@@ -272,6 +275,18 @@ export const SendUnsentElsewhereRuns = unsent('Send to another account, a start 
   await waitFor(() => expect(starts).toHaveLength(2))
   await t.findByText('Legan couldn’t start')
   arrived('running')
+  await waitFor(() => expect(screen.getByText('This already went to its first account')).toBeVisible())
+  await expect(sent).toEqual([])
+  await expect(starts).toHaveLength(2)
+})
+
+export const SendUnsentElsewhereDone = unsent('Send to another account, a start Legan had already finished is not run again, nor is later work moved', async ({ canvasElement }) => {
+  const t = await threadOf(canvasElement)
+  await t.findByText('Legan couldn’t start')
+  answer = had
+  await sendOn(canvasElement, /o…e@kestrel/)
+  await t.findByText('Legan already has this message. This chat shows it in a moment.')
+  arrived('done', [{ id: 'run-send-later', requestId: 'req-send-later', state: 'queued', startedAt: ago(0), agent: 'claude' }])
   await waitFor(() => expect(screen.getByText('This already went to its first account')).toBeVisible())
   await expect(sent).toEqual([])
   await expect(starts).toHaveLength(2)
