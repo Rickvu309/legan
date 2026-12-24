@@ -332,6 +332,66 @@ for (const pickedUp of [false, true]) {
   })
 }
 
+test('a message whose work is being made is not made into work a second time when the other message is deleted', async t => {
+  const c = await deleting(t)
+  await c.telegram({ text: `${WORD} needs a memo` })
+  await c.telegram({ text: `${OTHER} goes in it too` })
+  const turn = await c.claimed(true)
+  const ids = [(await c.find(WORD)).id, (await c.find(OTHER)).id]
+  assert.match(await c.tool(turn, 'start_work', { messages: ids }), /^Noted/)
+  await c.report(turn, { type: 'done', text: '', files: [] })
+  await c.s.platform.outbox.drain()
+  c.clock.advance(5000)
+  const claim = await c.s.handle.claimNextInbound()
+  assert.equal(claim?.album.length, 1)
+  assert.ok((await c.call('DELETE', `/bot/entries/${ids[0]}`)).ok)
+  assert.equal(await c.s.handle.claimNextInbound(), null)
+  assert.ok(claim && await c.s.handle.finishInbound(claim, 'ISS-7'))
+  assert.deepEqual((await c.db.query("select status from channels_inbound where status = 'accepted'")).rows, [], 'the kept message is done with its work')
+  assert.equal((await c.find(OTHER)).itemId, 'ISS-7')
+})
+
+for (const first of ['file', 'delete'] as const) {
+  test(`the second file of an album comes at the moment its first is deleted, and both take place: the ${first} is first`, async t => {
+    const c = await deleting(t)
+    await c.telegram({ media_group_id: 'album', caption: `${WORD} for you`, document: small('one.docx') })
+    const { id } = await c.find(WORD)
+    const file = async () => {
+      await c.telegram({ media_group_id: 'album', document: small(`${OTHER}.docx`) })
+      return 'stored'
+    }
+    const remove = async () => (await c.call('DELETE', `/bot/entries/${id}`)).ok
+    const done = await inThisOrder(c.s.platform, tx => c.s.conversation.lock(tx, c.accountId), first === 'file' ? [file, remove] : [remove, file])
+    assert.deepEqual(done, first === 'file' ? ['stored', true] : [true, 'stored'])
+    assert.deepEqual(await c.holding(WORD), [])
+    if (first === 'file') return assert.deepEqual(await c.holding(OTHER), [])
+    await c.remove((await c.find(OTHER)).id)
+    assert.deepEqual(await c.holding(OTHER), [])
+  })
+}
+
+for (const [first, second] of [['What is a lease?', '/new'], ['/new', 'What is a lease?']] as const) {
+  test(`“${first}” and “${second}” at the same moment follow each other`, async t => {
+    const c = await deleting(t)
+    const write = (text: string) => async () => {
+      await c.telegram({ text })
+      return 'heard'
+    }
+    const bot = 'select 1 from channels_telegram_bots where account_id = $1 for update'
+    assert.deepEqual(await inThisOrder(c.s.platform, tx => tx.query(bot, [c.accountId]), [write(first), write(second)]), ['heard', 'heard'])
+  })
+}
+
+test('a /stop that is deleted before its answer is written still stops, and is not answered', async t => {
+  const c = await deleting(t)
+  await c.telegram({ text: 'What is a lease?' })
+  await c.claimed(true)
+  await c.telegram({ text: '/stop' })
+  await c.remove((await c.find('/stop')).id)
+  assert.deepEqual((await c.history()).map(entry => entry.text), ['What is a lease?'])
+  assert.deepEqual(await c.s.platform.outbox.waiting(['bot.command']), [])
+})
+
 test('a message that became work on Telegram leaves its words only in the item', async t => {
   const c = await deleting(t)
   await c.telegram({ text: `/new ${WORD} needs a memo` })

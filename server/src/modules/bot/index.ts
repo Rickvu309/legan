@@ -42,6 +42,7 @@ export type BotHandle = {
   isOn(accountId: AccountId): boolean
   route(accountId: AccountId, typed: string): Promise<Route>
   shownAt(accountId: AccountId, entryId: string): Promise<Date | null>
+  lock(tx: Tx, accountId: AccountId): Promise<unknown>
   hear(tx: Tx, accountId: AccountId, key: string, route: Route, writtenAt: Date | null, pressed?: Pressed | null): Promise<void>
   look(): Promise<number>
   lookAtNotices(): Promise<void>
@@ -127,6 +128,7 @@ export const bot: Module<BotHandle> = {
         if (facts.isPlain(typed) || (await facts.canUndo(accountId, typed))) return 'command'
         return readiness(await computers.list(accountId), config.windowsTries.has(accountId)).is === 'codex_only' ? 'needs_claude' : 'turn'
       },
+      lock: lockConversation,
       async hear(tx, accountId, key, route, writtenAt, pressed = null) {
         await lockConversation(tx, accountId)
         const { rows } = await tx.query<{ id: string; channel: string; at: Date; text: string | null; origin: Origin; content: { files?: EntryFile[] } }>("select id, channel, at, text, origin, content from bot_entries where account_id = $1 and key = $2 and kind = 'message'", [accountId, key])
