@@ -44,7 +44,9 @@ async function person() {
     const [result] = await h.records.mutate<string>(accountId, 'browser', [{ mutationId: `w-${++writes}`, collection, id, op, ...(op !== 'delete' && { data }) }])
     assert.equal(result?.status, 'applied')
   }
+  assert.equal(await h.needs.zone(accountId), null)
   await write('storeValues', 'settings', settingsOf('Asia/Ho_Chi_Minh'))
+  assert.equal(await h.needs.zone(accountId), 'Asia/Ho_Chi_Minh')
   const send = (method: string, path: string, body: unknown, token?: string) =>
     app.request(path, { method, headers: { 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }) }, body: JSON.stringify(body) })
   const { code } = await h.machines.createPairingCode(accountId)

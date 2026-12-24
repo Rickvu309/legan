@@ -109,6 +109,8 @@ export type Adapter<P, A> = {
   told(payload: P, text: string): Heard
   followsItem(columns: ThreadColumns): boolean
   confirmsEveryMessage: boolean
+  chats: boolean
+  chatAddress(accountId: AccountId, replyTo: readonly string[]): Promise<A | null>
   repeats: 'always' | 'files'
   heard(payload: P): Heard | null
   said(address: A, outgoing: Outgoing): Heard
