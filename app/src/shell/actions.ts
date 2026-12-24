@@ -83,6 +83,10 @@ type FactoryAgent = {
   Suggestions: ComponentType<{ session: string }>
 }
 
+type IssueResult = { kind: 'document' | 'deck' | 'file'; id: string; title: string; at: string; says: string[]; kept: boolean }
+
+type ResultFacts = Pick<AppState, 'activity' | 'documents' | 'documentVersions'> & { session: Pick<AppState['session'], 'me'> }
+
 type ComputersAt = {
   part?: 'computers' | 'ai' | 'work' | 'models'
   defaultOnHome?: boolean
@@ -133,6 +137,8 @@ type Actions = {
   AccountLine: ComponentType<Record<string, unknown>> | null
   PromptExtras: ComponentType<{ draft: Parameters<typeof useDraft>[0]; project: string; children: (extras: PromptExtras) => ReactNode }> | null
   BuildSends: ComponentType<{ issueId: string }> | null
+  IssueResults: ComponentType<{ issueId: string }> | null
+  resultsOf: ((issues: readonly string[], facts: ResultFacts) => IssueResult[]) | null
   SessionBody: ComponentType<{ session: AgentSession; skipFirstPrompt?: boolean; hideEnding?: boolean; onReply?: () => void }> | null
   IssueForm?: ComponentType<Record<string, unknown>> | null
   teamItems?: ((team: Team) => MenuItems) | null
@@ -173,5 +179,7 @@ export const actions: Actions = {
   AccountLine: null,
   PromptExtras: null,
   BuildSends: null,
+  IssueResults: null,
+  resultsOf: null,
   SessionBody: null,
 }

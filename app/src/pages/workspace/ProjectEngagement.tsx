@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react'
 import type { Doc, Project } from '../../../../shared/index.ts'
 import { IssueRow, ResourceLink } from '../../design-system/index.ts'
 import { documentMark } from '../../lib/documentMark.ts'
+import { openFilePreview } from '../../lib/files/FileView.tsx'
+import { KINDS, kindOf } from '../../lib/files/files.ts'
 import { hrefTo } from '../../lib/router.ts'
 import { useStore } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
@@ -10,7 +12,7 @@ import { useNewDocumentItems } from './documents/pages.ts'
 import { shortDate } from './kit/dates.ts'
 import { ProjectResources } from './ProjectResources.tsx'
 import { ProjectSection, ShowAll } from './ProjectSection.tsx'
-import { LINK_ROWS, WORK_ROWS, engagement } from './projectEngagement.ts'
+import { LINK_ROWS, WORK_ROWS, engagement, type Deliverable, type Result } from './projectEngagement.ts'
 
 type ProjectEngagementProps = {
   p: Project
@@ -26,10 +28,16 @@ function dayOf(d: Doc): string {
   return at ? shortDate(new Date(at)) : ''
 }
 
-function madeBy(d: Doc, people: People, me: string): string {
+function madeBy({ doc: d, says }: Extract<Deliverable, { kind: 'doc' }>, people: People, me: string): string {
   const author = d.owner ?? d.createdBy
   const kind = d.kind === 'deck' ? 'Deck' : 'Document'
-  return [author ? `${kind} by ${personOf(author, people, me).name}` : kind, dayOf(d)].filter(Boolean).join(', ')
+  return [author ? `${kind} by ${personOf(author, people, me).name}` : kind, ...says, dayOf(d)].filter(Boolean).join(', ')
+}
+
+function FileLink({ file: { id, title, at } }: { file: Result }) {
+  const kind = kindOf(title)
+  const { icon, label } = kind ? KINDS[kind] : { icon: 'file', label: 'File' }
+  return <ResourceLink variant="plain" className="ws-res" icon={icon} title={title} subtitle={`${label} by Legan, ${shortDate(new Date(at))}`} onClick={() => openFilePreview({ fileId: id, name: title })} />
 }
 
 export function ProjectEngagement({ p, who, set }: ProjectEngagementProps) {
@@ -40,11 +48,15 @@ export function ProjectEngagement({ p, who, set }: ProjectEngagementProps) {
   const session = useStore(s => s.session)
   const teams = useStore(s => s.teams)
   const projects = useStore(s => s.projects)
+  const activity = useStore(s => s.activity)
+  const documentVersions = useStore(s => s.documentVersions)
   const me = session.me
+  const { resultsOf } = actions
+  const results = useMemo(() => resultsOf?.(issues.filter(i => i.project === p.id).map(i => i.id), { activity, documents, documentVersions, session }), [resultsOf, issues, p.id, activity, documents, documentVersions, session])
   const { deliverables: made, work, sources, reads } = useMemo(() => engagement(p, recentlyEdited(documents), issues, {
     canSee: d => !!documentRole(d, me),
     agentReads: d => agentDocument({ settings, people, session, teams, projects }, d),
-  }), [p, documents, issues, me, settings, people, session, teams, projects])
+  }, results), [p, documents, issues, results, me, settings, people, session, teams, projects])
   const newItems = useNewDocumentItems({ project: p.id })
   const [madeOpen, setMadeOpen] = useState(true)
   const [allMade, setAllMade] = useState(false)
@@ -58,10 +70,11 @@ export function ProjectEngagement({ p, who, set }: ProjectEngagementProps) {
         count={made.length ? String(made.length) : null} addLabel="New deliverable" addItems={newItems}>
         {made.length
           ? <><div className="ws-pdeliv">
-            {(allMade ? made : made.slice(0, LINK_ROWS)).map(d => <ResourceLink key={d.id} variant="plain" className="ws-res" icon={documentMark(d)} title={d.title} subtitle={madeBy(d, people, me)} to={'/document/' + d.id} />)}
+            {(allMade ? made : made.slice(0, LINK_ROWS)).map(d => d.kind === 'file' ? <FileLink key={d.file.id} file={d.file} />
+              : <ResourceLink key={d.doc.id} variant="plain" className="ws-res" icon={documentMark(d.doc)} title={d.doc.title} subtitle={madeBy(d, people, me)} to={'/document/' + d.doc.id} />)}
           </div>
           <ShowAll total={made.length} limit={LINK_ROWS} all={allMade} onToggle={() => setAllMade(a => !a)} /></>
-          : <p className="ws-psec-empty">Reports and decks you make for this project show up here</p>}
+          : <p className="ws-psec-empty">Reports, decks and files made for this project show up here</p>}
       </ProjectSection>
 
       <ProjectSection className="ws-pwork" title="Work" open={workOpen} onToggle={() => setWorkOpen(o => !o)}
