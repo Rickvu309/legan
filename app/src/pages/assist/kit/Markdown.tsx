@@ -1,10 +1,18 @@
-import { Fragment, type ReactElement, type ReactNode } from 'react'
-import { Checkbox, CodeBlock } from '../../design-system/index.ts'
-import { hrefTo } from '../../lib/router.ts'
+import { Fragment, createContext, useContext, type ReactElement, type ReactNode } from 'react'
+import { Checkbox, CodeBlock } from '../../../design-system/index.ts'
+import { hrefTo } from '../../../lib/router.ts'
 import { RecordText } from './RecordText.tsx'
+import './thread.css'
 
-export function Markdown({ text, breaks = false }: { text: string; breaks?: boolean }) {
-  return <div className="as-md">{blocks(text.replace(/\r\n?/g, '\n').split('\n'), breaks)}</div>
+const Links = createContext(true)
+
+export function Markdown({ text, breaks = false, links = true }: { text: string; breaks?: boolean; links?: boolean }) {
+  return <Links value={links}><div className="as-md">{blocks(text.replace(/\r\n?/g, '\n').split('\n'), breaks)}</div></Links>
+}
+
+function Address({ to, words, children }: { to: string; words: string; children: ReactNode }) {
+  if (!useContext(Links)) return <>{children}{!to.startsWith('/') && to !== words && ` (${to})`}</>
+  return to.startsWith('/') ? <a href={hrefTo(to)}>{children}</a> : <a href={to} target="_blank" rel="noreferrer">{children}</a>
 }
 
 const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/
@@ -120,12 +128,11 @@ function inline(text: string): ReactNode[] {
     if (m.index) out.push(<RecordText key={out.length} text={rest.slice(0, m.index)} />)
     const [whole, alt, src, code, bold, bold2, em, em2, label, href] = m
     const key = out.length
-    if (src != null) out.push(/^https:\/\//i.test(src) ? <a key={key} href={src} target="_blank" rel="noreferrer">{alt || 'Picture'}</a> : alt)
+    if (src != null) out.push(/^https:\/\//i.test(src) ? <Address key={key} to={src} words={alt || 'Picture'}>{alt || 'Picture'}</Address> : alt)
     else if (code != null) out.push(<code key={key} className="cblock-inline">{code}</code>)
     else if (bold ?? bold2) out.push(<strong key={key}>{inline((bold ?? bold2)!)}</strong>)
     else if (em ?? em2) out.push(<em key={key}>{inline((em ?? em2)!)}</em>)
-    else if (/^https?:\/\//i.test(href!)) out.push(<a key={key} href={href} target="_blank" rel="noreferrer">{inline(label!)}</a>)
-    else if (/^\/[^/]/.test(href!)) out.push(<a key={key} href={hrefTo(href!)}>{inline(label!)}</a>)
+    else if (/^(?:https?:\/\/|\/[^/])/i.test(href!)) out.push(<Address key={key} to={href!} words={label!}>{inline(label!)}</Address>)
     else out.push(<Fragment key={key}>{inline(label!)}</Fragment>)
     rest = rest.slice(m.index + whole.length)
   }

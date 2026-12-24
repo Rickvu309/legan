@@ -424,14 +424,17 @@ test('Telegram: a bare /new makes no item and starts no run, and the next messag
   assert.deepEqual(titles, ['Làm báo cáo tháng 12', 'Soạn slide giới thiệu'])
 })
 
-test('the account default agent from its settings record is used', async t => {
-  const s = await setup(t)
+test('the program and model chosen in Settings do the work, and Claude Code does what came from someone else', async t => {
+  const s = await setup(t, { router: false })
   const accountId = await signedIn(s)
-  await s.records.mutate(accountId, 'browser', [{ mutationId: 'm1', collection: 'settings', id: 'computer', op: 'put', data: { agent: 'codex', models: { codex: 'gpt-5-codex' } } }])
+  await linkTelegram(s, accountId)
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'm1', collection: 'settings', id: 'computer', op: 'put', data: { agent: 'codex', models: { codex: 'gpt-5-codex', claude: 'claude-opus-5-6' } } }])
+  await postUpdate(s, privateMessage(an, { text: '/new Draft the lease summary' }, 300))
+  await s.handle.processNext()
   await sendEmail(s, NEW)
   await s.handle.processNext()
-  const [first] = await agentRuns(s, accountId)
-  assert.deepEqual([first?.['agent'], first?.['model']], ['codex', 'gpt-5-codex'])
+  const by = (await agentRuns(s, accountId)).map(made => [made['agent'], made['model'], made['state']]).toSorted()
+  assert.deepEqual(by, [['claude', 'claude-opus-5-6', 'queued'], ['codex', 'gpt-5-codex', 'queued']])
 })
 
 test('the worker loop picks up an accepted message without being asked', async t => {

@@ -44,7 +44,11 @@ Legan's server also keeps what you send it directly: your requests, the files yo
 
 ### What the computer tells Legan about your accounts
 
-For each Claude Code or Codex sign-in, the runner sends the tool's name, how you signed in, and when the sign-in expires. If you signed in with your Claude or ChatGPT account, it also sends your plan and your email address with most of it hidden, such as `m•••@e•••.com`. It sends a fingerprint too, so Legan can tell when a different person signs in. The fingerprint is made with a key that stays on your computer, so nobody can turn it back into your address without that key.
+For each Claude Code or Codex sign-in, the runner sends the tool's name, how you signed in, when the sign-in expires, and whether the tool just refused it. If you signed in with your Claude or ChatGPT account, it also sends your plan and your email address with most of it hidden, such as `m•••@e•••.com`. It sends a fingerprint too, so Legan can tell when a different person signs in. The fingerprint is made with a key that stays on your computer, so nobody can turn it back into your address without that key.
+
+Legan also stores a scrambled mark of your AI account, to tell that two of your computers use the same one. The mark is made with a random key that Legan's server keeps for your workspace. Claude Code also names your organization, so the address can't be guessed back from the mark. Codex names none, so with that key Legan could confirm a guess.
+
+If Claude Code on the computer sends its requests to an address you set, the runner sends the name of that server, such as `ai.example.net`, and a mark of the address. It never sends the rest of the address, because that can hold a key.
 
 Your password, tokens, keys and full email address are never sent to Legan.
 
@@ -66,6 +70,8 @@ The runner starts the agent inside the task's folder.
 
 - **Claude Code** gets only tools to read, write and search files, to search the web and open pages, and to keep a to-do list. It has no shell, so it cannot run commands, and it gets no MCP servers.
 - **Codex** can read and change files in the task folder, run commands there with no network, and search the web. It can also read installed programs, but no other files of yours. It gets no connected services or MCP servers, and it follows your own rules in `~/.codex/AGENTS.md`.
+
+When the task came from an email, or holds anything forwarded, quoted or attached, Claude Code gets no web until you allow it on that issue. Codex gets no such task for now. When one arrives by email or Telegram, Legan gives it to Claude Code; in the app, choose Claude Code for it.
 
 The runner runs as your own user, never as administrator, so it can only reach what your own account can. See [Claude Code and Codex](/your-computer/claude-code-and-codex) for more.
 

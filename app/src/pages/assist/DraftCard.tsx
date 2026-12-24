@@ -1,6 +1,6 @@
 import { useStore } from '../../lib/store.ts'
 import { readableDocuments } from './access.ts'
-import { Markdown } from './Markdown.tsx'
+import { Markdown } from './kit/Markdown.tsx'
 import { CardHead } from './ResultCard.tsx'
 import { KIND } from './resultCard.ts'
 import { builtSize, draftSize, draftTitle, finishedSlides, slideTitles } from './resultDraft.ts'

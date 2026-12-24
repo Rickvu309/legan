@@ -1,7 +1,8 @@
-export const PUBLISHED = { legal: false }
+export const PUBLISHED = { legal: false, hub: false }
 
 export const EVERYTHING = Object.fromEntries(Object.keys(PUBLISHED).map(name => [name, true]))
 
+const HELD_PART = /<(section|span) data-when="(\w+)"([^>]*)>([\s\S]*?)<\/\1>/g
 const GAP = /\[[A-Z][A-Z0-9 -]*: [^\]]*\]/g
 
 export const markGaps = html => html.replace(GAP, '<mark>$&</mark>')
@@ -11,9 +12,14 @@ export function pagesFor(pages, published, { draft = false } = {}) {
     if (!Object.hasOwn(published, name)) throw new Error(`published.mjs does not say whether ${JSON.stringify(name)} is published`)
     return published[name]
   }
+  const openParts = html => {
+    const kept = html.replace(HELD_PART, (_, tag, name, rest, inside) => (open(name) ? `<${tag}${rest}>${inside}</${tag}>` : ''))
+    if (kept.includes('data-when')) throw new Error('Only a section or a span can wait with data-when="name", written first')
+    return kept
+  }
   const shown = pages
     .filter(({ when, unless }) => (!when || open(when)) && !(unless && open(unless)))
-    .map(({ file, path, html }) => ({ file, path, html: html(published) }))
+    .map(({ file, path, html }) => ({ file, path, html: openParts(html(published)) }))
   const files = shown.map(({ file }) => file)
   const twice = files.find((file, at) => files.indexOf(file) !== at)
   if (twice) throw new Error(`Two pages want to be ${twice}`)

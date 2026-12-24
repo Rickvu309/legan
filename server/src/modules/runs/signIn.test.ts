@@ -20,17 +20,17 @@ const KINDS: Record<string, Partial<StartInput>> = {
   'Factory chat': { factory: { record: null } },
 }
 
-async function bench() {
-  const s = await setup()
+async function bench(router = true) {
+  const s = await setup({ router })
   const person = await testSignIn(s.app, s.platform)
   s.runs.workGrants(s.machines.grants)
   s.machines.buildGate(async () => null)
   const reported = new Map<string, unknown[]>()
-  const poll = (computer: Paired, running: string[] = [], accounts = reported.get(computer.token) ?? [SIGN_IN]) => {
+  const poll = (computer: Paired, running: string[] = [], accounts = reported.get(computer.token) ?? [SIGN_IN], version = RUNNER.version) => {
     reported.set(computer.token, accounts)
-    return s.poll(computer.token, running, [CLAUDE], { ...RUNNER, accounts })
+    return s.poll(computer.token, running, [CLAUDE], { ...RUNNER, version, accounts })
   }
-  const claim = async (computer: Paired) => (await poll(computer)).flatMap(c => (c.type === 'run' ? [c.run] : []))
+  const claim = async (computer: Paired, version?: string) => (await poll(computer, [], undefined, version)).flatMap(c => (c.type === 'run' ? [c.run] : []))
   const computer = async (name: string, os?: string, accounts = [SIGN_IN]) => {
     const paired = await s.pair(person.accountId, name, os)
     await poll(paired, [], accounts)
@@ -109,6 +109,29 @@ test('a disconnect stops a build and refuses the next one, and a delivery goes o
   assert.deepEqual(await s.claim(s.desk), [])
   assert.equal((await s.run(delivery.id)).state, 'running')
 })
+
+for (const router of [false, true]) {
+  test(`work with a stranger’s text is given out only to a computer that is signed in and whose Legan can keep the web off, with the rule ${router ? 'on' : 'off'}`, async () => {
+    const s = await bench(router)
+    const [old, able] = ['0.2.35', RUNNER.version]
+    const issue: { collection: string; id: string; data: Record<string, unknown> } = { collection: 'issues', id: 'MKT-1', data: { title: 'Work', project: null, outside: true } }
+    await s.records.mutate(s.person.accountId, 'browser', [{ mutationId: 'm-1', op: 'put', ...issue }])
+    await s.disconnect()
+    const { id, mode } = await s.start({ issueId: 'MKT-1' })
+    assert.equal(mode, 'outside')
+    const given = async (version: string) => {
+      const claimed = (await s.claim(s.desk, version)).map(r => r.id)
+      for (let i = 0; i < 5; i++) await s.runs.sweep()
+      return [claimed, (await s.run(id)).queuedReason]
+    }
+    const tooOld = `Legan on ${router ? '“Desk”' : 'your computer'} is too old. It updates itself when it is idle, and the work begins.`
+    assert.deepEqual(await given(old), [[], tooOld])
+    assert.deepEqual(await given(able), [[], 'Claude Code on “Desk” is disconnected in Legan. Connect it in Settings, Computers, and the work begins.'])
+    await s.connect()
+    assert.deepEqual(await given(old), [[], tooOld])
+    assert.deepEqual(await given(able), [[id], null])
+  })
+}
 
 test('a Windows computer says that first, and its account only once its workspace may try Windows', async () => {
   const s = await bench()

@@ -35,6 +35,7 @@ import {
   type RunView,
   type StartInput,
   type SlidesReady,
+  type ToolCheck,
   type ToolsProvider,
   type WorkAttemptRef,
   type WorkGrants,
@@ -52,7 +53,7 @@ type LinkOptions = { tx?: Tx; behind?: boolean; live?: (documentId: string) => P
 
 export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
-export type AnswerInput = { text: string; requestId?: string | null; pick?: SourcePick | null }
+export type AnswerInput = { text: string; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld'] }
 export type RerunInput = { requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null }
 
 export type RunsHandle = {
@@ -76,6 +77,7 @@ export type RunsHandle = {
   tools(provider: ToolsProvider): void
   chatTools(provider: ToolsProvider): void
   slidesReady(listener: SlidesReady): void
+  checkTool(check: ToolCheck): void
   session(accountId: AccountId, sessionId: string, options?: { tx?: Tx }): Promise<SessionView | null>
   linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: LinkOptions): Promise<void>
   latestForIssue(accountId: AccountId, issueId: string): Promise<LatestRun | null>
@@ -179,6 +181,7 @@ const startBody = z.object({
   sources: z.array(recordId).max(50).optional(),
   files: z.array(z.object({ fileId })).max(50).optional(),
   factory: z.object({ record: recordId.nullable() }).nullish(),
+  tool: z.object({ id: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), template: recordId.optional() }).nullish(),
 })
 const answerBody = z.object({ requestId, pick, text: z.string().trim().min(1).max(100_000) })
 const rerunBody = z.object({ requestId, pick, agent: agent.optional(), model: model.nullish() })
@@ -227,7 +230,7 @@ export const runs: Module<RunsHandle> = {
     records.policy(RUNS_COLLECTION, { owner: 'runs', serverOwned: true })
     records.policy(SESSIONS_COLLECTION, { owner: 'runs', serverOwnedFields: SESSION_SERVER_FIELDS })
     const wake = createWake(platform.db, platform.log)
-    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate } = { providers: [], tools: [], chatTools: [], slidesReady: null, keeper: false, grants: null, buildGate: neverOpen }
+    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null } = { providers: [], tools: [], chatTools: [], slidesReady: null, keeper: false, grants: null, buildGate: neverOpen, toolCheck: null }
     const store = createStore(platform, records, computers, stored, wake, rules)
     computers.onPoll(poll => store.onPoll(poll))
     computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
@@ -293,6 +296,7 @@ export const runs: Module<RunsHandle> = {
         pick: input.pick ?? null,
         agent: input.agent ?? null,
         model: input.model ?? null,
+        whenHeld: input.whenHeld ?? null,
         machineId: input.machineId ?? null,
         sources: input.sources ?? [],
         inputs,
@@ -300,6 +304,7 @@ export const runs: Module<RunsHandle> = {
         previous: null,
         factory: input.factory ?? null,
         chat: input.mode === 'chat',
+        tool: input.tool ?? null,
       })
     }
 
@@ -321,6 +326,7 @@ export const runs: Module<RunsHandle> = {
         pick: input.pick ?? null,
         agent: run.agent,
         model: run.model,
+        whenHeld: input.whenHeld ?? null,
         machineId: run.requestedMachineId,
         sources: [],
         inputs: [],
@@ -328,6 +334,7 @@ export const runs: Module<RunsHandle> = {
         previous: run.id,
         factory: run.factory,
         chat: run.mode === 'chat',
+        tool: run.tool,
       })
     }
 
@@ -352,6 +359,7 @@ export const runs: Module<RunsHandle> = {
         pick: input.pick ?? null,
         agent: input.agent ?? run.agent,
         model: input.model !== undefined ? input.model : sameAgent ? run.model : null,
+        whenHeld: null,
         machineId: run.requestedMachineId,
         sources: run.sources,
         inputs: run.inputs,
@@ -359,6 +367,7 @@ export const runs: Module<RunsHandle> = {
         previous: run.id,
         factory: run.factory,
         chat: run.mode === 'chat',
+        tool: run.tool,
       })
     }
 
@@ -450,6 +459,9 @@ export const runs: Module<RunsHandle> = {
       chatTools(provider) {
         rules.chatTools.push(provider)
       },
+      checkTool(check) {
+        rules.toolCheck = check
+      },
       slidesReady(listener) {
         if (rules.slidesReady) throw new Error('runs already has a slides listener')
         rules.slidesReady = listener
@@ -484,6 +496,7 @@ export const runs: Module<RunsHandle> = {
             sources: body.sources ?? [],
             inputs,
             factory: body.factory ?? null,
+            tool: body.tool ?? null,
           })
           return c.json({ run })
         })

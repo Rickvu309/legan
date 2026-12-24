@@ -135,6 +135,16 @@ test('lost contact is not success and not final, and a late report from an old a
   assert.deepEqual([first.state, (await s.attempt(2)).state, (await s.order()).stage], ['lost', 'queued', 'queued'])
 })
 
+test('an attempt stopped at a plan’s limit keeps which limit it was and when it resets', async () => {
+  const s = await setupBuilds()
+  await s.press('go')
+  const run = only(await s.desk.claim())
+  const limit = { window: 'five_hour', resetsAt: '2026-12-24T14:00:00.000Z' }
+  await s.desk.report(run, [{ seq: 1, type: 'started' }, { seq: 2, type: 'failed', error: 'Claude usage limit reached.', reason: 'plan_limit', limit }])
+  const { state, reason, error, limit: kept } = await s.attempt(1)
+  assert.deepEqual({ state, reason, error, limit: kept }, { state: 'failed', reason: 'plan_limit', error: 'Claude usage limit reached.', limit })
+})
+
 test('a stopped attempt keeps its record and its events, and trying again makes a new one beside it', async () => {
   const s = await setupBuilds()
   await s.press('go')

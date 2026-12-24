@@ -4,18 +4,16 @@ import { test } from 'node:test'
 import type { AccountId, FileId } from '../../platform/index.ts'
 import type { FileSource } from '../files/index.ts'
 import { testSignIn } from '../identity/index.ts'
-import type { RunSpec } from '../machines/index.ts'
+import { LATEST_RUNNER_VERSION, type RunSpec } from '../machines/index.ts'
 import type { RunFile } from './index.ts'
 import { outsideRules } from './reach.ts'
 import { CLAUDE, setup, type Setup } from './testing/setup.ts'
 
 const CODEX = { id: 'codex', name: 'Codex', version: '1.0.0', model: null }
-const NEW_LEGAN = '1.0.0'
+const NEW_LEGAN = LATEST_RUNNER_VERSION
 
-outsideRules.on = true
-
-async function begin() {
-  const s = await setup()
+async function begin(router = true) {
+  const s = await setup({ router })
   const browser = await testSignIn(s.app, s.platform)
   const accountId = browser.accountId
   const { token, machineId } = await s.pair(accountId)
@@ -234,6 +232,62 @@ test('marked work the rule gives to Codex is refused, whether by the default age
   await refused('ses-setting', 'your_setting')
 })
 
+const by = ({ agent, model, state }: { agent: string; model: string | null; state: string }) => [agent, model, state]
+
+test('work that turns out marked, and a chat turn, go to the program named for them when the sender named one', async () => {
+  const { s, accountId, token, issue } = await begin(false)
+  await issue('MKT-1', { outside: true })
+  await issue('MKT-2')
+  await s.poll(token, [], [CLAUDE, CODEX])
+  const chosen = { agent: 'codex', model: 'gpt-5-codex', whenHeld: { agent: 'claude', model: 'claude-opus-5-6' } } as const
+  assert.deepEqual(by(await s.start(accountId, { ...chosen, issueId: 'MKT-1' })), ['claude', 'claude-opus-5-6', 'queued'])
+  assert.deepEqual(by(await s.start(accountId, { ...chosen, mode: 'chat' })), ['claude', 'claude-opus-5-6', 'queued'])
+  const own = await s.start(accountId, { ...chosen, issueId: 'MKT-2' })
+  assert.deepEqual(by(own), ['codex', 'gpt-5-codex', 'queued'])
+  const spec = (await s.poll(token, [], [CLAUDE, CODEX])).flatMap(c => (c.type === 'run' ? [c.run] : [])).find(run => run.id === own.id)
+  assert.ok(spec)
+  await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'question', text: 'Which year?' }])
+  await issue('MKT-2', { outside: true })
+  assert.deepEqual(by(await s.runs.answer(accountId, own.id, { text: 'See the mail', whenHeld: chosen.whenHeld })), ['claude', 'claude-opus-5-6', 'queued'])
+})
+
+for (const [router, TOO_OLD] of [
+  [false, 'Legan on your computer is too old. It updates itself when it is idle, and the work begins.'],
+  [true, 'Legan on “Quan laptop” is too old. It updates itself when it is idle, and the work begins.'],
+] as const) {
+  test(`a computer whose Legan can’t keep the web off waits with marked work and says why, and still gets the rest, with the rule ${router ? 'on' : 'off'}`, async () => {
+    const { s, accountId, token, issue } = await begin(router)
+    await issue('MKT-1', { outside: true })
+    await s.poll(token, [], [CLAUDE, CODEX], { version: '0.2.34' })
+    const marked = await s.start(accountId, { sessionId: 'ses-marked', issueId: 'MKT-1' })
+    assert.deepEqual([marked.mode, marked.web, marked.queuedReason], ['outside', false, TOO_OLD])
+    const typed = await s.start(accountId, { sessionId: 'ses-typed' })
+    assert.equal(typed.queuedReason, null)
+    const older = await s.start(accountId, { sessionId: 'ses-older' })
+    await s.platform.db.query('update runs_runs set mode = null, web = false where id = $1', [older.id])
+    await s.runs.sweep()
+    assert.equal((await s.runs.get(accountId, older.id))?.queuedReason, TOO_OLD)
+    const claimed = async (version: string, running: string[]) => (await s.poll(token, running, [CLAUDE, CODEX], { version })).flatMap(c => (c.type === 'run' ? [c.run] : []))
+    assert.deepEqual((await claimed('0.2.34', [])).map(run => run.id), [typed.id])
+    const given = await claimed(NEW_LEGAN, [typed.id])
+    assert.deepEqual(given.map(run => [run.id, run.mode, run.web]), [[marked.id, 'outside', false], [older.id, 'outside', false]])
+  })
+
+  test(`marked work a computer never confirmed goes back to waiting when that computer returns with an older Legan, with the rule ${router ? 'on' : 'off'}`, async () => {
+    const { s, accountId, token, issue, claimOne } = await begin(router)
+    await issue('MKT-1', { outside: true })
+    const run = await s.start(accountId, { issueId: 'MKT-1' })
+    assert.equal((await claimOne()).id, run.id)
+    s.platform.clock.advance(60_000)
+    assert.deepEqual(await s.poll(token, [], [CLAUDE], { version: '0.2.34' }), [])
+    await s.runs.sweep()
+    const waiting = await s.runs.get(accountId, run.id)
+    assert.deepEqual([waiting?.state, waiting?.queuedReason], ['queued', TOO_OLD])
+    const [again] = (await s.poll(token, [], [CLAUDE], { version: NEW_LEGAN })).flatMap(c => (c.type === 'run' ? [c.run] : []))
+    assert.deepEqual([again?.id, again?.mode, again?.web], [run.id, 'outside', false])
+  })
+}
+
 test('a run queued before runs had a mode is given out as marked work without the web', async () => {
   const { s, accountId, claimOne } = await begin()
   const old = await s.start(accountId)
@@ -277,7 +331,7 @@ test('an older conversation is judged by the files it was given', async () => {
 })
 
 test('a chat turn is refused until a computer’s Legan can hold one, then gets only the Bot’s tools and no files', async () => {
-  const { s, accountId, token, issue, file, project, finish } = await begin()
+  const { s, accountId, token, issue, file, project } = await begin()
   const asked: string[] = []
   const tools = (name: string) => async () => {
     asked.push(name)
@@ -300,10 +354,13 @@ test('a chat turn is refused until a computer’s Legan can hold one, then gets 
   assert.ok(bare)
   assert.deepEqual([bare.mode, bare.web, bare.tools, bare.inputs, asked], ['chat', false, undefined, [], []])
   assert.doesNotMatch(bare.prompt, /report\.md|own\.txt/)
-  await finish(bare)
+  await s.report(token, bare.id, bare.leaseToken, [{ seq: 1, type: 'started', sessionId: 'b5a0c2d4-0000-4000-8000-000000000001' }, { seq: 2, type: 'done', text: 'Shorter now.', files: [] }])
   s.runs.chatTools(tools('bot'))
   assert.equal((await s.start(accountId, { sessionId: 'ses-bot', message: 'And now?' })).mode, 'chat')
-  assert.equal((await claim())?.tools?.path, '/bot')
+  const next = await claim()
+  assert.equal(next?.tools?.path, '/bot')
+  assert.equal(next?.resumeSessionId, undefined, 'a chat turn leaves no conversation on the computer to go on with')
+  assert.match(next?.prompt ?? '', /Make the Q4 deck shorter[\s\S]*Shorter now\.[\s\S]*And now\?/)
   assert.deepEqual(asked, ['bot'])
 })
 

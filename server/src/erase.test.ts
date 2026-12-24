@@ -7,7 +7,7 @@ import { modules } from './modules.ts'
 import { migrate, newId, runErase, startModules, type AccountId, type Module, type ModuleHandle } from './platform/index.ts'
 import { countAccount, eraseAccount, keptTables, NO_MIGRATIONS, ownsAddress, testPlatform, type TestPlatform } from './platform/testing/index.ts'
 
-const greedy = (names: readonly string[]): Module => ({ name: 'greedy', migrations: NO_MIGRATIONS, start: () => ({ erase: { rows: Object.fromEntries(names.map(name => [name, 'true'])) } }) })
+const planted = (table: string, where: string): Module => ({ name: 'planted', migrations: NO_MIGRATIONS, start: () => ({ erase: { rows: { [table]: where } } }) })
 
 const NOW = { settleMs: 0, stopMs: 0 }
 
@@ -126,7 +126,7 @@ test('only an address of the account confirms it', async t => {
   assert.equal(await ownsAddress(platform, handles, one, hash(other)), false)
 })
 
-test('the rehearsal stops when a rule deletes rows of another account, and names the tables it cannot compare', async t => {
+test('the rehearsal stops when a rule deletes a row that is not the account’s, in any table, and names it', async t => {
   const live = await testPlatform()
   await live.db.query('create database legan_erase_rehearsal')
   const copy = await testPlatform({ database: 'legan_erase_rehearsal' })
@@ -137,20 +137,39 @@ test('the rehearsal stops when a rule deletes rows of another account, and names
   })
   await migrate(copy.db, modules)
   const handles: ModuleHandle[] = startModules(modules, copy)
-  const [first, second, third, stays] = [newId('acct'), newId('acct'), newId('acct'), newId('acct')]
-  const tables = await fillEveryTable(copy, keptTables(handles), [first, second, third, stays])
   const owned = new Set((await columnsOf(copy)).filter(column => column.name === 'account_id').map(column => column.table))
   const env = { DATABASE_URL: live.config.databaseUrl.reveal().replace('@/', '@localhost/'), SITE_ORIGIN: 'https://legan.test' }
+  const kept = keptTables(handles)
+  const shared = [...new Set((await columnsOf(copy)).map(column => column.table))].filter(table => !owned.has(table) && !kept.includes(table))
+  assert.ok(shared.length >= 6)
+  const [first, second, third, stays, nobody, ...others] = Array.from({ length: 5 + 2 * shared.length }, () => newId('acct'))
+  assert.ok(first && second && third && stays && nobody)
+  const tables = await fillEveryTable(copy, kept, [first, second, third, stays, nobody, ...others])
+  const refuses = (module: Module | null, id: AccountId, table: string) =>
+    assert.rejects(runErase(module ? [...modules, module] : modules, env, ['rehearse', id]), new RegExp(`^Error: The rehearsal deleted rows that are not this account's in (\\w+, )*${table}[.,]`), table)
+
+  for (const [i, table] of shared.entries()) {
+    const [gone, stranger] = others.slice(2 * i)
+    assert.ok(gone && stranger)
+    const own = `strpos(${table}::text, (select id from erasing)) > 0`
+    await refuses(planted(table, `${own} or strpos(${table}::text, '${stranger}') > 0`), gone, table)
+  }
 
   const [wiped = ''] = owned
-  await assert.rejects(runErase([...modules, greedy([wiped])], env, ['rehearse', first]), new RegExp(`^Error: The rehearsal changed rows of other accounts in ${wiped}\\.`))
+  await refuses(planted(wiped, 'true'), first, wiped)
+
+  const parents = new Set((await copy.db.query<{ name: string }>("select confrelid::regclass::text as name from pg_constraint where contype = 'f'")).rows.map(row => row.name))
   const people = handles.flatMap(handle => (handle.erase?.signIn ? Object.keys(handle.erase.rows ?? {}) : []))
-  await assert.rejects(runErase([...modules, greedy(people)], env, ['rehearse', second]), /^Error: The rehearsal changed rows of other accounts in .*the list of accounts\./)
+  for (const table of people) await copy.db.query(`delete from ${table} where strpos(${table}::text, $1) > 0`, [nobody])
+  const last = shared.findLast(table => !people.includes(table) && !parents.has(table)) ?? ''
+  assert.equal((await rowsNaming(copy, last, nobody)).length, 1)
+  await copy.db.query(`create function also() returns trigger language plpgsql as $$ begin delete from ${last} where strpos(${last}::text, '${nobody}') > 0; return null; end $$`)
+  await copy.db.query(`create trigger also after delete on ${last} for each statement when (pg_trigger_depth() = 0) execute function also()`)
+  await refuses(null, second, last)
+  await copy.db.query(`drop trigger also on ${last}`)
 
   const left = async () => Promise.all(tables.map(async table => [table, await rowsNaming(copy, table, stays)]))
   const before = await left()
-  const answer = await runErase(modules, env, ['rehearse', third])
-  assert.equal(answer.outcome, 'erased')
-  assert.deepEqual(answer.notCompared, tables.filter(table => !owned.has(table)))
+  assert.equal((await runErase(modules, env, ['rehearse', third])).outcome, 'erased')
   assert.deepEqual(await left(), before, 'a correct rehearsal leaves the other account whole')
 })

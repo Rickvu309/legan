@@ -59,7 +59,7 @@ export type Setup = {
 const channels = channelsWith(CHANNELS)
 export const MODULES: readonly Module[] = [identity, workspace, files, machines, runs, decks, documents, factory, needs, conversation, channels]
 
-export type SetupOptions = { email?: boolean; telegram?: boolean; taskEmailFrom?: string | null; worker?: boolean; database?: string; taskOrigin?: string; perHour?: { work: number; chat: number } }
+export type SetupOptions = { email?: boolean; telegram?: boolean; taskEmailFrom?: string | null; worker?: boolean; thread?: 'on'; database?: string; taskOrigin?: string; perHour?: { work: number; chat: number }; router?: boolean }
 
 export const emailOf = (claim: InboundClaim | null | undefined): EmailPayload | null => (claim?.channel === 'email' ? (claim.payload as EmailPayload) : null)
 export const telegramOf = (claim: InboundClaim | null | undefined): TelegramPayload | null => (claim?.channel === 'telegram' ? (claim.payload as TelegramPayload) : null)
@@ -140,6 +140,8 @@ export async function setup(t: TestContext, options: SetupOptions = {}): Promise
     start: new Date('2026-12-16T10:00:00.000Z'),
     ...(options.database ? { database: options.database } : {}),
     ...(options.taskOrigin ? { taskOrigin: options.taskOrigin } : {}),
+    ...(options.router === undefined ? {} : { router: options.router }),
+    ...(options.thread ? { bot: { thread: options.thread } } : {}),
     channels: {
       emailSecret: email ? new Secret(EMAIL_SECRET) : null,
       tokenKey: telegram ? new Secret(new Uint8Array(TOKEN_KEY)) : null,
@@ -168,7 +170,7 @@ export type Runner = {
   fail(run: RunSpec, error: string): Promise<void>
 }
 
-export async function runner(s: Setup, accountId: AccountId): Promise<Runner> {
+export async function runner(s: Setup, accountId: AccountId, agents = [CLAUDE]): Promise<Runner> {
   const { code } = await s.machines.createPairingCode(accountId)
   const paired = await s.app.request('/api/runner/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'CI laptop', os: 'Ubuntu 24.04' }) })
   const { token, machineId } = (await paired.json()) as { token: string; machineId: MachineId }
@@ -189,7 +191,7 @@ export async function runner(s: Setup, accountId: AccountId): Promise<Runner> {
     machineId,
     token,
     async claim(running = []) {
-      const res = await s.app.request('/api/runner/poll', { method: 'POST', headers: json, body: JSON.stringify({ agents: [CLAUDE], running, version: LATEST_RUNNER_VERSION }) })
+      const res = await s.app.request('/api/runner/poll', { method: 'POST', headers: json, body: JSON.stringify({ agents, running, version: LATEST_RUNNER_VERSION }) })
       const { commands } = (await res.json()) as { commands: Array<{ type: string; run?: RunSpec }> }
       return commands.flatMap(c => (c.type === 'run' && c.run ? [c.run] : []))
     },

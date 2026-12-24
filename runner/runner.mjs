@@ -1,11 +1,11 @@
-import { statSync } from 'node:fs'
+import { rmdirSync, statSync } from 'node:fs'
 import { mkdir, rm } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { signInRefused, signedInNow, watchAccounts } from './accounts.mjs'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
-import { AGENTS, buildProblem, invalidRun, localAgent, probeAgents, questionOf, quiet, runProblem, toolsOf, withModels } from './agents.mjs'
+import { AGENTS, buildProblem, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsOf, withModels } from './agents.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
 import { CHECK_FILE, DECK_CHECK_FILE, REPORT_FILE, changedFiles, checkReply, copyDraft, forgetCheck, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
 import { alive } from './home.mjs'
@@ -31,6 +31,7 @@ const CHECKS = {
 const FACTS_MS = 500
 const FIRST_FACTS_MS = 3000
 const GATHER_MS = 3000
+const CHAT_OVER = new Set(['settling', 'ended', 'lost'])
 const JOB_TALKS = new Set(['preparing', 'running', 'uploading'])
 const JOB_ENDS = { preparing: 'fail', running: 'ended', uploading: 'uploaded' }
 const GAP_STATUSES = new Set([502, 503, 504])
@@ -55,7 +56,7 @@ export function createRunner({
   let woke = new AbortController()
   const journals = home.journals
   let agents = Array.isArray(state.agents) ? state.agents : null
-  const accounts = watchAccounts({ commands, home, log, onChange: () => refreshPoll() })
+  const accounts = watchAccounts({ commands, home, me: api.me, log, onChange: () => refreshPoll() })
   const gathering = { open: false, turn: 0 }
   const signedIn = async () => {
     const found = await Promise.all(Object.keys(AGENTS).map(async agent => ({ agent, now: await signedInNow(agent, { command: commands[agent], home }) })))
@@ -75,7 +76,7 @@ export function createRunner({
   let saveTimer = null
 
   const line = record => JSON.stringify(record) + '\n'
-  const metaOf = r => ({ id: r.id, leaseToken: r.leaseToken, folder: r.folder, agent: r.agent, state: r.state, seq: r.seq, ...(r.pid && { pid: r.pid, command: r.command }) })
+  const metaOf = r => ({ id: r.id, leaseToken: r.leaseToken, folder: r.folder, agent: r.agent, state: r.state, seq: r.seq, ...(r.chat && { chat: true }), ...(r.pid && { pid: r.pid, command: r.command }) })
 
   let snapshotted = null
 
@@ -142,10 +143,27 @@ export function createRunner({
       runs.delete(run.id)
       if (run.gone) polling?.cut.abort()
     }
+    if (run.chat && CHAT_OVER.has(run.state)) removeChatFolder(run)
     save(run, true)
     snapshot()
     send(run)
     return true
+  }
+
+  function removeChatFolder(run) {
+    const remove = () => {
+      if ([...runs.values()].some(r => r !== run && r.folder === run.folder)) return
+      try {
+        if (validFolder(run.folder)) rmdirSync(join(home.tasks, run.folder))
+      } catch (error) {
+        if (error.code !== 'ENOENT') return log(`run ${run.id}: kept tasks/${run.folder}: ${error.message}`)
+      }
+      delete state.folders[run.folder]
+      snapshot()
+    }
+    const ending = exited(run.child)
+    if (ending) void ending.then(remove)
+    else remove()
   }
 
   function queue(run, event) {
@@ -241,7 +259,7 @@ export function createRunner({
     }
     const run = {
       id: spec.id, leaseToken: spec.leaseToken, folder: spec.folder, agent: spec.agent, model: spec.model ?? null,
-      prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [], streams: Array.isArray(spec.streams) ? spec.streams : [], tools: spec.tools ?? null, closed: spec.closed === true,
+      prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [], streams: Array.isArray(spec.streams) ? spec.streams : [], tools: spec.tools ?? null, closed: spec.closed === true, ...rightsOf(spec),
       job: spec.work ?? null, state: 'claimed', seq: 0, pending: [], sent: {}, work: new AbortController(), after: held && Promise.all([held.after, held.working, exited(held.child)]),
       savedSeq: 0, acked: 0, savedAck: 0, compactAt: compactBytes,
     }
@@ -379,6 +397,7 @@ export function createRunner({
       await run.after
       if (run.state !== 'preparing') return
       await mkdir(run.cwd, { recursive: true })
+      if (run.chat && run.state !== 'preparing') return removeChatFolder(run)
       const targets = new Map()
       for (const input of run.inputs) {
         const target = inside(run.cwd, input?.path)
@@ -422,13 +441,13 @@ export function createRunner({
     const { temp } = reach
     const drop = () => temp && rm(temp, { recursive: true, force: true }).catch(error => log(`run ${run.id}: ${error.message}`))
     if (run.state !== 'preparing' || lifetime.signal.aborted) return drop()
-    const refusal = runProblem({ agent: run.agent, version, cwd: run.cwd, ...reach })
+    const refusal = runProblem({ agent: run.agent, version, cwd: run.cwd, chat: run.chat, ...reach })
     if (refusal) {
       void drop()
       return dispatch(run, { type: 'fail', error: refusal })
     }
     const tools = toolsOf(run, api.origin)
-    const launched = launch(commands[run.agent], args({ model, sessionId: run.resumeSessionId, windowsSandbox, tools, closed: run.closed, ...reach }), { cwd: run.cwd, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...envOf?.(), ...tools?.env, ...(temp && { TMPDIR: temp, ...(WINDOWS && { TEMP: temp, TMP: temp }) }) } })
+    const launched = launch(commands[run.agent], args({ model, sessionId: run.resumeSessionId, windowsSandbox, tools, closed: run.closed, chat: run.chat, web: run.web, ...reach }), { cwd: run.cwd, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...envOf?.(), ...tools?.env, ...(temp && { TMPDIR: temp, ...(WINDOWS && { TEMP: temp, TMP: temp }) }) } })
     if (!launched?.child.pid) void drop()
     if (!launched) return dispatch(run, { type: 'fail', error: `Couldn't start ${name}: it isn't installed on this computer in a way Legan can start.` })
     const { child, identity: command } = launched

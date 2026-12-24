@@ -1,0 +1,8 @@
+metadata:
+  purpose: The parts of a conversation on screen, with its bubbles, answers, quotes and the scroll that follows it.
+layer: feature
+public: [Markdown.tsx, QuotedText.tsx, RecordText.tsx, bubbles.tsx, follow.tsx, quote.ts]
+dependencies:
+  - app/src/design-system#runtime
+  - app/src/lib
+max_public_names: 16

@@ -687,6 +687,41 @@ test('a run the server marks as closed starts closed, and one it doesn’t mark 
   assert.deepEqual([...backend.machines.values()].map(machine => machine.closes), [true])
 })
 
+test('a run the server gives no web, and a chat turn, start without those tools', async t => {
+  const { backend, start, dir } = await setup(t)
+  start()
+  for (const [folder, spec] of [['outside-1', { mode: 'outside', web: false }], ['outside-2', { mode: 'outside', web: true }], ['chat-1', { mode: 'chat', web: false }]]) {
+    await backend.settled(backend.queueRun({ prompt: 'write a note', folder, ...spec }).id)
+  }
+  const tools = calls(dir).map(call => call.args[call.args.indexOf('--tools') + 1])
+  assert.deepEqual(tools, ['Read,Write,Edit,Glob,Grep,TodoWrite', 'Read,Write,Edit,Glob,Grep,WebSearch,WebFetch,TodoWrite', ''])
+})
+
+test('a chat turn leaves no folder behind, however it ends', async t => {
+  const { backend, home, start } = await setup(t)
+  start()
+  const chat = { mode: 'chat', web: false }
+  const gone = folder => eventually(() => !existsSync(join(home.tasks, folder)) && !home.readState().folders[folder], `tasks/${folder} to go`)
+  const done = backend.queueRun({ prompt: '[burst] hello', folder: 'chat-done', ...chat })
+  await backend.settled(done.id)
+  assert.equal(done.status, 'done')
+  await gone('chat-done')
+  const failed = backend.queueRun({ prompt: '[fail] hello', folder: 'chat-failed', ...chat })
+  await backend.settled(failed.id)
+  assert.equal(failed.status, 'failed')
+  await gone('chat-failed')
+  const stopped = backend.queueRun({ prompt: '[wait] hello', folder: 'chat-stopped', ...chat })
+  await backend.until(() => backend.events(stopped.id).some(e => e.type === 'started'), WIDE, 'the chat turn to start')
+  assert.ok(existsSync(join(home.tasks, 'chat-stopped')))
+  backend.askStop(stopped.id)
+  await backend.settled(stopped.id)
+  assert.equal(stopped.status, 'stopped')
+  await gone('chat-stopped')
+  const work = backend.queueRun({ prompt: 'write a note', folder: 'work-1', mode: 'work', web: true })
+  await backend.settled(work.id)
+  assert.ok(existsSync(join(home.tasks, 'work-1', 'note.md')))
+})
+
 test('a computer whose owner turned on safe mode starts as if no deck tools were given', async t => {
   const { backend, start, dir } = await setup(t)
   process.env.CLAUDE_CODE_SAFE_MODE = '1'
