@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import type { Blueprint, PullRequest, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
 import type { Tone } from '../../../design-system/index.ts'
 import { useStore } from '../../../lib/store.ts'
-import { changeOf } from '../kit/change.ts'
+import { changeOf, waitingOn } from '../kit/change.ts'
 import { byPlace, planningOf } from '../kit/fields.ts'
 import { stageOf } from '../kit/marks.tsx'
 import { useRecords } from '../kit/useEdits.ts'
@@ -57,12 +57,7 @@ export function rowsOf(orders: readonly WorkOrder[], { attempts, deliveries, blu
       blueprint: source ? refOf(source) : null,
       requirements: order.pins?.requirements.map(pin => pin.id) ?? [],
       pull: pulls.get(order.id) ?? null,
-      waitsFor: blockedBy.flatMap(id => {
-        const one = byId.get(id)
-        if (!one || one.stage === 'canceled') return []
-        const { state, pull } = changeOf(one, deliveries)
-        return state === 'merged' ? [] : [{ ...refOf(one), pull: state === 'none' ? null : pull }]
-      }),
+      waitsFor: waitingOn(blockedBy, byId, deliveries).map(({ order: one, pull }) => ({ ...refOf(one), pull })),
       blocks: blocks.get(order.id) ?? [],
       children: { total: own.length, done: own.filter(one => one.stage === 'delivered').length },
       created: order.createdAt,

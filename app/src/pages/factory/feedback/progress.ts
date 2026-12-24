@@ -34,7 +34,7 @@ export function stepOf({ requirements, blueprints, orders }: Chain, groupOf: Rec
     const waiting = inGroup('Needs you')
     const delivered = inGroup('Delivered')
     const working = inGroup('Working')
-    const [n, rest] = waiting ? [waiting, waiting === 1 ? 'needs you' : 'need you'] : working ? [working, 'being built'] : delivered ? [delivered, 'delivered'] : ['none', 'started']
+    const [n, rest] = waiting ? [waiting, waiting === 1 ? 'needs you' : 'need you'] : working ? [working, 'under way'] : delivered ? [delivered, 'delivered'] : ['none', 'started']
     return { at: 'workOrder', record: order, words: `${total}, ${n} ${rest}`, short: alive.length === 1 ? null : n === 'none' ? total : `${n} of ${alive.length} ${rest}` }
   }
   const blueprint = blueprints.find(one => one.approved) ?? blueprints[0]

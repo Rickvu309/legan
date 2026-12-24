@@ -157,7 +157,6 @@ function Pulls({ pulls }: { pulls: readonly Pull[] }) {
 }
 
 function Requirements({ facts: { requirements } }: { facts: HomeFacts }) {
-  const revisions = useStore(s => s.factoryRevisions)
   const [all, setAll] = useState(false)
   if (!requirements.length) return <EmptyState variant="compact" title="No requirements yet" text="Ask Legan to suggest the first one, or write it yourself." />
   return (
@@ -166,7 +165,7 @@ function Requirements({ facts: { requirements } }: { facts: HomeFacts }) {
         {(all ? requirements : requirements.slice(0, FIRST)).map(one => (
           <li key={one.id}>
             <a href={hrefTo(recordPath('requirement', one.key))}>
-              <Icon name="docRow" /><span className="fac-work-name">{one.title || one.key}</span><span className="fac-work-state">{specState(one, revisions).words}</span>
+              <Icon name="docRow" /><span className="fac-work-name">{one.title || one.key}</span><span className="fac-work-state">{specState(one).words}</span>
             </a>
           </li>
         ))}
