@@ -1,0 +1,45 @@
+name: runner update rehearsal
+on:
+  push:
+    branches: ['remote/minhquanvu3902/runner-update-on-a-mac']
+permissions:
+  contents: read
+jobs:
+  watch:
+    name: ${{ matrix.plan }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        plan: [idle, away, direct]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+      - run: |
+          for commit in fa250599c c4e87ec31 da5ee90e5; do
+            mkdir -p "$RUNNER_TEMP/src/$commit" && git archive "$commit" runner | tar -x -C "$RUNNER_TEMP/src/$commit"
+            node "$RUNNER_TEMP/src/$commit/runner/install/build.mjs" "$RUNNER_TEMP/dist/$commit"
+          done
+      - run: |
+          npm install -g @anthropic-ai/claude-code@2.1.347 @openai/codex@0.177.3
+          printf '%s' 'sk-check-not-a-key' | codex login --with-api-key
+          mkdir -p ~/.claude && echo '{"env":{"ANTHROPIC_API_KEY":"sk-check-not-a-key"}}' > ~/.claude/settings.json
+      - if: runner.os == 'Linux'
+        run: |
+          sudo loginctl enable-linger "$USER"
+          uid=$(id -u)
+          for _ in $(seq 1 40); do [ -S "/run/user/$uid/bus" ] && break; sleep 0.5; done
+          echo "XDG_RUNTIME_DIR=/run/user/$uid" >> "$GITHUB_ENV"
+          echo "LEGAN_CHECK_SYSTEMD=1" >> "$GITHUB_ENV"
+      - run: node update-watch.mjs "${{ matrix.plan }}" "$HOME" "$RUNNER_TEMP/out" "$RUNNER_TEMP"/dist/*
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ matrix.plan }}-${{ matrix.os }}
+          path: ${{ runner.temp }}/out
