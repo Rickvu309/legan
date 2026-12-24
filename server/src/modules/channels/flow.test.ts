@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AccountId } from '../../platform/index.ts'
+import { LATEST_RUNNER_VERSION } from '../machines/index.ts'
 import type { RunView } from '../runs/index.ts'
-import { BOT_TOKEN, fixture, linkBot, OTHER_TOKEN, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Setup, type TelegramUser } from './testing/support.ts'
+import { BOT_TOKEN, CLAUDE, fixture, linkBot, OTHER_TOKEN, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Setup, type TelegramUser } from './testing/support.ts'
 
 const NEW = fixture('1-new-request.eml')
 const REPLY = fixture('2-reply.eml')
@@ -454,6 +455,47 @@ test('the program and model chosen in Settings do the work, and Claude Code does
   await s.handle.processNext()
   const by = (await agentRuns(s, accountId)).map(made => [made['agent'], made['model'], made['state']]).toSorted()
   assert.deepEqual(by, [['claude', 'claude-opus-5-6', 'queued'], ['codex', 'gpt-5-codex', 'queued']])
+})
+
+const mailOf = (n: number) => `From: An <an@khachhang.vn>\r\nTo: task@in.legan.app\r\nSubject: Summary ${n}\r\nMessage-ID: <summary-${n}@khachhang.vn>\r\nAuthentication-Results: mx.cloudflare.net; dkim=pass header.d=khachhang.vn; dmarc=pass header.from=khachhang.vn\r\nContent-Type: text/plain\r\n\r\nDraft summary ${n}\r\n`
+const signedInTo = (program: string, mark: string) => ({ agent: program, method: program === 'claude' ? 'claude.ai' : 'chatgpt', plan: null, label: 'm•••@e•••.com', fingerprint: mark, mark, address: null, expiresAt: null })
+const CHANNELS: [name: string, agent: 'claude' | 'codex', send: (s: Setup, n: number) => Response | Promise<Response>][] = [
+  ['mail', 'claude', (s, n) => sendEmail(s, mailOf(n))],
+  ['Telegram message', 'codex', (s, n) => postUpdate(s, privateMessage(an, { text: `/new Draft summary ${n}` }, 300 + n))],
+]
+for (const [name, agent, send] of CHANNELS) test(`a ${name} goes to the default program on the default computer, and to the account set for Mail and Telegram once there is one, and keeps why`, async t => {
+  const s = await setup(t)
+  const accountId = await signedIn(s)
+  await linkTelegram(s, accountId)
+  const marks = { claude: 'c'.repeat(64), codex: 'e'.repeat(64), other: 'd'.repeat(64) }
+  const computer = async (claude: string) => {
+    const { machineId, token } = await runner(s, accountId)
+    const agents = [CLAUDE, { id: 'codex', name: 'Codex', version: '0.177.3' }]
+    const claim = async () => {
+      const res = await s.app.request('/api/runner/poll', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ agents, running: [], version: LATEST_RUNNER_VERSION, accounts: [signedInTo('claude', claude), signedInTo('codex', marks.codex)] }) })
+      return ((await res.json()) as { commands: { run?: { id: string } }[] }).commands.map(command => command.run?.id)
+    }
+    await claim()
+    return { machineId, claim }
+  }
+  const [desk, laptop, studio] = [await computer(marks.claude), await computer(marks.claude), await computer(marks.other)]
+  const settings = { agent, models: {}, machine: laptop.machineId }
+  const sent = async (n: number, data: object) => {
+    await s.records.mutate(accountId, 'browser', [{ mutationId: `set-${n}`, collection: 'settings', id: 'computer', op: 'put', data: { ...settings, ...data } }])
+    const before = new Set((await s.records.list(accountId, 'agentRuns')).map(made => made.id))
+    assert.equal((await send(s, n)).status < 300, true)
+    while (await s.handle.processNext()) {}
+    const [made, ...more] = (await s.records.list(accountId, 'agentRuns')).filter(({ id }) => !before.has(id))
+    assert.ok(made && !more.length)
+    return run(s, accountId, made.id)
+  }
+  const usual = await sent(1, {})
+  assert.deepEqual([usual.agent, usual.choice], [agent, { kind: 'message', source: `${agent}/mark/${marks[agent]}`, label: 'm•••@e•••.com', reason: 'default_agent', computer: 'your_default' }])
+  assert.deepEqual([await desk.claim(), await studio.claim(), await laptop.claim()], [[], [], [usual.id]])
+  const source = `claude/mark/${marks.other}`
+  const set = await sent(2, { routes: { chat: { agent: 'claude', source: `claude/mark/${marks.claude}`, model: null }, message: { agent: 'claude', source, model: 'opus' } } })
+  assert.deepEqual([set.agent, set.requestedModel, set.choice], ['claude', 'opus', { kind: 'message', source, label: 'm•••@e•••.com', reason: 'your_setting', computer: 'same_source' }])
+  assert.deepEqual([await desk.claim(), await studio.claim()], [[], [set.id]])
 })
 
 test('the worker loop picks up an accepted message without being asked', async t => {
