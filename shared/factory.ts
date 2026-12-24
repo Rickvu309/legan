@@ -202,6 +202,7 @@ export type WorkFailure =
   | 'runner_outdated'
   | 'agent_missing'
   | 'agent_outdated'
+  | 'agent_settings'
   | 'proxy_version'
   | 'proxy_busy'
   | 'proxy_cut'

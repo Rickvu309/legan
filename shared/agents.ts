@@ -236,6 +236,7 @@ export type ComputerAgent = {
   version: string
   model: string | null
   problem?: string
+  settings?: 'too_wide'
   models?: string[]
 }
 
@@ -246,6 +247,7 @@ export type Computer = {
   status: 'online' | 'offline'
   lastSeenAt: string | null
   detailsOld?: boolean
+  lookedAt?: string | null
   pausedAt?: string | null
   agents: ComputerAgent[]
   repos?: MachineRepository[] | null

@@ -22,12 +22,13 @@ const USAGE = `Usage:
       --check "<command>"               run this after each build, without the internet
       --online-check "<command>"        run this after each build, with the internet
       --tools <folder>                  let builds read this folder, for a tool they need
-      --name <name>
+      --name <name>                     what Legan calls it
   legan repo remove <folder or name>    stop letting it
   legan repo list                       what Legan may build in here
 
 A build can read only its own copy of the repository and the tools on this computer.
-Checks run in the order you give them. To change a repository, add it again.`
+Checks run in the order you give them. To change them, add the repository again with
+all of its checks. What you leave out stays as it was. To start over, remove it first.`
 
 export function repositoryKey(url) {
   if (typeof url !== 'string') return null
@@ -121,6 +122,8 @@ export async function reportRepos(home) {
   }))
 }
 
+const SAVED = ['name', 'checks', 'tools']
+
 const checkOf = ({ command, online }) => ({ name: command.length > 80 ? `${command.slice(0, 79)}…` : command, command, online })
 const checkLines = checks => checks.map(({ command, online }) => `  ${command}${online ? '  (with the internet)' : ''}`)
 const inShell = text => /["$`\\!]/.test(text) ? `'${text.replaceAll("'", `'\\''`)}'` : `"${text}"`
@@ -144,17 +147,17 @@ async function add(home, target, { asked, name, tools }, print) {
   if (commands.length > MAX_CHECKS) throw new Error(`A repository can have at most ${MAX_CHECKS} checks.`)
   const found = await inspect(folder)
   const before = known.find(({ key }) => key === found.key)
-  const opened = tools ? toolsOf(tools) : before?.tools ?? []
+  const given = { name: name?.trim().slice(0, 100) || null, checks: commands.length ? commands.map(command => checkOf({ command, online: wanted.get(command) })) : null, tools: tools ? toolsOf(tools) : null }
+  const kept = SAVED.map(option => [option, given[option] ?? before?.[option]]).filter(([, value]) => value)
   const repo = {
-    ...found, name: name?.trim().slice(0, 100) || before?.name || found.key.split('/').at(-1),
-    checks: commands.map(command => checkOf({ command, online: wanted.get(command) })), ...(opened.length && { tools: opened }),
+    ...found, name: found.key.split('/').at(-1), checks: [], ...Object.fromEntries(kept),
   }
   const others = known.filter(({ key }) => key !== repo.key)
   home.writeRepos([...others, repo].sort((a, b) => a.key.localeCompare(b.key)))
   print(`Legan may now build work in ${repo.key}, from its ${repo.defaultBranch} branch. Your files in ${repo.path} are never changed.`)
-  if (commands.length) for (const line of ['After each build it runs these checks:', ...checkLines(repo.checks)]) print(line)
+  if (repo.checks.length) for (const line of [`After each build it runs these checks${given.checks ? '' : ', as before'}:`, ...checkLines(repo.checks)]) print(line)
   else print('It has no checks yet. To have Legan run your tests after each build, add it again with --check "<command>".')
-  if (process.platform === 'darwin' && commands.length) print('On macOS a check can still reach servers that run on this computer.')
+  if (process.platform === 'darwin' && repo.checks.length) print('On macOS a check can still reach servers that run on this computer.')
   for (const line of await sandboxLines()) print(line)
   return 0
 }

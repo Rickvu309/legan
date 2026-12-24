@@ -5,7 +5,7 @@ const HEAD_BYTES = 256 * 1024
 const TAIL_BYTES = 768 * 1024
 const NO_INTERNET = /could not resolve|couldn't resolve|name resolution|name or service not known|nodename nor servname|getaddrinfo|ENOTFOUND|EAI_AGAIN|ENETUNREACH|network is unreachable|no such host|failed to lookup address|dial tcp|dns error|failed to establish a new connection/i
 
-const CLOSED = 'A command this check needs was not found where a build can look. If it is installed on this computer, open its folder to builds: add the repository again with --tools <folder>.'
+const CLOSED = 'A command this check needs was not found. A build starts from a clean copy, so the packages of the repository may not be installed yet: add an --online-check that installs them, such as "npm ci", before this one. If the command is installed on this computer, open its folder to builds with --tools <folder>.'
 
 function record() {
   const head = []

@@ -27,7 +27,7 @@ If the runner itself is the problem, see [Troubleshooting](/your-computer/troubl
 | --- | --- |
 | The computer doesn't have the repository added | Run `~/.legan/bin/legan repo add .` in its folder on that computer |
 | It isn't a repository Legan can build | Read the reason on the page. Legan can't build repositories with submodules or Git LFS, or partial clones |
-| The repository can't be used | Fix the reason on the page. Legan looks again within 10 minutes. `~/.legan/bin/legan repo list` on that computer shows at once whether it's fixed |
+| The repository can't be used | Fix the reason on the page, then select **Check setup** and **Check again**. `~/.legan/bin/legan repo list` on that computer shows whether it's fixed |
 | Legan couldn't get the latest version of the branch | Check that `git fetch` works in the folder without asking for a password |
 
 ## The account
@@ -38,6 +38,7 @@ If the runner itself is the problem, see [Troubleshooting](/your-computer/troubl
 | A different person signed in | If that's you, select **Connect again** |
 | It isn't connected to Legan, because you disconnected it | Select **Connect account** |
 | It isn't installed, or it's too old to build | Run the command the page shows, on that computer |
+| Its settings give it access outside the build folder | Run `~/.legan/bin/legan status` on that computer. It names the setting to remove from `~/.claude/settings.json` |
 
 ## With an account on another computer
 
