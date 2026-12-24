@@ -62,8 +62,8 @@ export const createCalls = (request: Request) => ({
   pullRequestText: async (attemptId: string, options?: ReadOptions) => (await request<{ pullRequest: { title: string; body: string; branch: string; head: string; redacted: boolean } }>('GET', `/factory/attempts/${at(attemptId)}/pull-request`, options)).pullRequest,
   deliverAttempt: async (attemptId: string, input: WithRequestId) => (await request<{ delivery: WorkDelivery }>('POST', `/factory/attempts/${at(attemptId)}/deliver`, { json: kept(input) })).delivery,
   refreshDelivery: async (deliveryId: string, input: WithRequestId) => (await request<{ run: string }>('POST', `/factory/deliveries/${at(deliveryId)}/refresh`, { json: kept(input) })).run,
-  usualTarget: async (repository: string): Promise<Choice | null> => {
-    const { chosen, refused } = await request<SourceAnswer>('POST', '/runs/resolve', { json: { kind: 'build', repository } })
+  usualTarget: async (repository: string | null, sessionId: string | null = null): Promise<Choice | null> => {
+    const { chosen, refused } = await request<SourceAnswer>('POST', '/runs/resolve', { json: { kind: 'build', repository, sessionId } })
     const at = chosen ?? refused
     return at && { machine: at.machine, account: at.account, model: chosen?.model ?? null }
   },

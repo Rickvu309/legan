@@ -1,4 +1,15 @@
-import type { AgentAccount, DeviceSession, SlideEdit, SlideEditResult } from '../../../../shared/index.ts'
+import type { AgentAccount, AiKind, DeviceSession, SlideEdit, SlideEditResult, SourceAnswer, SourcePick } from '../../../../shared/index.ts'
+
+type RunsAsk = {
+  kind: AiKind
+  sessionId?: string | null | undefined
+  issueId?: string | null | undefined
+  documentId?: string | null | undefined
+  projectId?: string | null | undefined
+  sources?: readonly string[] | undefined
+  files?: readonly { fileId: string }[] | undefined
+  pick?: SourcePick | null | undefined
+}
 
 export const FILE_REFUSALS = [
   'file_too_large',
@@ -252,6 +263,7 @@ export function createApi({
       },
     },
     runs: {
+      resolve: (ask: RunsAsk) => request<SourceAnswer>('POST', '/runs/resolve', { json: ask }),
       start: async (input: WithRequestId) => (await request<{ run: Fields }>('POST', '/runs', { json: needsRequestId(input) })).run,
       get: async (runId: string, options?: ReadOptions) => (await request<{ run: Fields }>('GET', `/runs/${segment(runId)}`, options)).run,
       events: (runId: string, after = 0, { wait, ...options }: ReadOptions & { wait?: boolean | undefined } = {}) => request<Fields>('GET', `/runs/${segment(runId)}/events?after=${Math.max(0, Math.floor(after))}${wait ? '&wait=1' : ''}`, options),

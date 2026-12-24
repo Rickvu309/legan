@@ -17,6 +17,8 @@ import { limitTitle, resetLine } from './planLimit.ts'
 import { pendingRerun, withRerun } from './rerun.ts'
 import { useDraft } from './drafts.ts'
 import { keepExtras, useKeptExtras } from './keptExtras.ts'
+import { AccountLine } from './AccountLine.tsx'
+import { useWorkTarget } from './workTarget.ts'
 import { useReplySources } from './replySources.ts'
 import { useSources } from './Sources.tsx'
 import { QuoteChip } from './kit/QuotedText.tsx'
@@ -768,6 +770,7 @@ export function SessionReply({ session, placeholder = 'Reply to Legan…' }: { s
   const { sources = [], onSourcesChange = () => {}, uploads } = attach.pill
   const { chips } = useSources(sources, onSourcesChange)
   const { quote } = useKeptExtras(draft) as { quote: { label: string; text: string; documentId?: string } | null }
+  const { uses } = useWorkTarget({ kind: 'chat', sessionId: session.id, documentId: quote?.documentId, sources, files: uploads?.ready })
   const reason = failedFiles(uploads?.files ?? []) ?? (uploads?.uploading ? 'Your files are still uploading.' : null)
   const send = (body?: string) => {
     if (reason) return
@@ -784,6 +787,7 @@ export function SessionReply({ session, placeholder = 'Reply to Legan…' }: { s
         leading={<Avatar id={me} size={18} />}
         placeholder={placeholder} disabled={live}
         footerRight={(live || sending) && <Button size="sm" icon="asStop" onClick={() => stopWork(session.id)}>Stop</Button>} />
+      {!live && <AccountLine uses={uses} />}
     </div>
   )
 }

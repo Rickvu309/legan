@@ -1,6 +1,5 @@
 import { useMemo } from 'react'
 import { Button, SettingsSection } from '../../../design-system/index.ts'
-import { chosenComputer } from '../../../lib/agent/computer.ts'
 import { getRoute, navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
@@ -8,7 +7,7 @@ import { computersPath, settingsPath } from '../frame/paths.ts'
 import { useMayBuild } from '../target/mayBuild.ts'
 import { ReadyList, type OnFix } from '../target/ReadyList.tsx'
 import { readinessOf } from '../target/readiness.ts'
-import { accountOptions, readTarget, type Choice, type Facts } from '../target/target.ts'
+import { accountOptions, readTarget, usualChoice, type Facts } from '../target/target.ts'
 import { useTargetFacts } from '../target/useTarget.ts'
 import { repositoryLines } from './places.ts'
 import { pointAt } from './pointAt.ts'
@@ -16,24 +15,23 @@ import { pointAt } from './pointAt.ts'
 const NONE: never[] = []
 const NO_PICKER = ['choose_computer', 'choose_account'] as const
 
-function ownAccount(facts: Facts, machine: string | null, agent: string): string | null {
+function ownAccount(facts: Facts, machine: string | null): string | null {
   const options = accountOptions(facts, machine)
   const here = options.filter(one => one.account.machine === machine)
-  return (here.find(one => one.account.agent === agent) ?? here[0] ?? options.find(one => !one.blocked))?.account.id ?? null
+  return (here.find(one => one.account.id === facts.answer?.usual?.account) ?? here[0] ?? options.find(one => !one.blocked))?.account.id ?? null
 }
 
 export function Ready({ project, computer }: { project: string; computer: string | null }) {
-  const usual = useStore(s => s.computer)
   const orders = useStore(s => s.workOrders) ?? NONE
   const computers = useStore(s => s.computers) ?? NONE
-  const machine = computer ?? chosenComputer(usual, computers)?.id ?? null
   const repository = useMemo(() => {
     const lines = repositoryLines(computers, orders, project)
-    return (lines.find(one => one.orders) ?? lines.find(one => one.places.some(place => place.id === machine)))?.key ?? null
-  }, [computers, orders, project, machine])
+    return (lines.find(one => one.orders) ?? lines.find(one => one.places.some(place => !computer || place.id === computer)))?.key ?? null
+  }, [computers, orders, project, computer])
   const { checking, retry, ...facts } = useTargetFacts(repository)
   const mayBuild = useMayBuild()
-  const choice: Choice = { machine, account: ownAccount(facts, machine, usual.agent), model: null }
+  const usual = facts.answer?.usual ?? usualChoice(facts, repository, null)
+  const choice = computer ? { machine: computer, account: ownAccount(facts, computer), model: null } : { ...usual, account: usual.account ?? ownAccount(facts, usual.machine) }
   const known = choice.account || !facts.accounts.length ? facts : { ...facts, accounts: NONE }
   const ready = readinessOf({ facts: known, repository, choice, state: readTarget(known, repository, choice) }, mayBuild)
   const onFix: OnFix = (does, at, part) => {

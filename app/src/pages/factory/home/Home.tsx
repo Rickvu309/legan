@@ -79,7 +79,7 @@ function Ask({ project, facts }: { project: string; facts: HomeFacts }) {
   const [text, setText] = useDraft(draft)
   const pick = useStore(s => s.workView?.runWith)
   const box = useRef<HTMLDivElement>(null)
-  const { ModelChip, PromptExtras } = actions
+  const { AccountLine, ModelChip, PromptExtras } = actions
   const fill = (prompt: string) => {
     setText(prompt)
     requestAnimationFrame(() => {
@@ -99,8 +99,9 @@ function Ask({ project, facts }: { project: string; facts: HomeFacts }) {
             setText('')
             clear()
           }}
-          footerLeft={ModelChip && <ModelChip pick={pick} only="claude" onPick={(agent: string, model: string) => update(s => ({ workView: { ...s.workView, runWith: { agent, model } } }) as Partial<typeof s>)} />} />
+          footerLeft={ModelChip && <ModelChip pick={pick} only="claude" about={{ projectId: project }} onPick={(agent: string, model: string) => update(s => ({ workView: { ...s.workView, runWith: { agent, model } } }) as Partial<typeof s>)} />} />
       )}</PromptExtras>
+      {AccountLine && <AccountLine pick={pick} only="claude" about={{ projectId: project }} />}
       {!text && (
         <div className="fac-ask-starts" role="group" aria-label="Ideas">
           {starters(facts).map(one => <Tooltip key={one.label} label={one.prompt}><Button size="sm" className="fac-ask-idea" onClick={() => fill(one.prompt)}><span>{one.label}</span></Button></Tooltip>)}

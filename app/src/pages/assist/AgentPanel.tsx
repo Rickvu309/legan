@@ -21,8 +21,11 @@ import { QuoteChip, removeQuoteOnBackspace } from './kit/QuotedText.tsx'
 import { askedText, promptTitle, withQuote } from './kit/quote.ts'
 import { blankDocument, documentSession, panelWork, suggestionsFor } from './panelContext.ts'
 import { panelHistory } from './panelHistory.ts'
-import { runModel, touched } from './runModel.ts'
-import { modelsOf, workTarget } from '../../lib/agent/computer.ts'
+import { pickFor, runModel, touched } from './runModel.ts'
+import type { Touched } from './pick.ts'
+import { modelsOf } from '../../lib/agent/computer.ts'
+import { AccountLine, usesText } from './AccountLine.tsx'
+import { useWorkTarget } from './workTarget.ts'
 import { documentRun } from '../workspace/documents/index.ts'
 import { useReplySources } from './replySources.ts'
 import { keepExtras, useKeptExtras } from './keptExtras.ts'
@@ -30,7 +33,7 @@ import { documentMark } from '../../lib/documentMark.ts'
 import { RecordLinks } from './kit/RecordText.tsx'
 import { actions } from '../../shell/actions.ts'
 import type { AppState } from '../../lib/store.ts'
-import type { AgentChat, ThisComputer } from '../../../../shared/index.ts'
+import type { AgentChat } from '../../../../shared/index.ts'
 
 type Context = NonNullable<AppState['workDraft']>
 type PanelState = NonNullable<AppState['agentPanel']> & { chatId?: string | undefined }
@@ -317,33 +320,35 @@ export function AgentPanel({ path }: { path: string }) {
   )
 }
 
-const NO_COMPUTER = {} as ThisComputer
 const NO_RUNS: Pick<Session, 'runs'> = { runs: [] }
 
-function useRunChoice(session: Session | null, issueId: string | null | undefined, claudeOnly: boolean) {
-  const computer = useStore(s => s.computer) ?? NO_COMPUTER
-  const listed = useStore(s => s.computers)
-  const { target, agentIds: known } = useMemo(() => workTarget(computer, listed), [computer, listed])
-  const agentIds = claudeOnly ? known.filter(id => id === 'claude') : known
+type RunAbout = Pick<Parameters<typeof useWorkTarget>[0], 'documentId' | 'projectId' | 'sources' | 'files'> & { kind: 'chat' | 'document' | 'factory_chat' }
+
+function useRunChoice(session: Session | null, issueId: string | null | undefined, { kind, ...about }: RunAbout) {
+  const claudeOnly = kind === 'factory_chat'
   const issueSession = useStore(s => issueId && !session ? sessionOfIssue(s, issueId) ?? null : null)
   const runId = latestRun(session ?? issueSession ?? NO_RUNS)?.id
   const record = useStore(s => runId ? s.agentRuns?.find(r => r.id === runId) ?? null : null)
   const issue = useStore(s => issueId ? s.issues.find(i => i.id === issueId) ?? null : null)
-  const pick = useStore(s => s.workView?.runWith ?? null)
-  const choice = runModel({ target: claudeOnly ? { ...target, agent: 'claude' } : target, agentIds, session, record, issue, issueSession, pick })
+  const pick = useStore(s => s.workView?.runWith ?? null) as Touched | null
+  const own = session || issue?.build || issueSession || (claudeOnly && pick?.agent !== 'claude') ? null : pick
+  const { target, agentIds: known, uses } = useWorkTarget({ ...about, kind, sessionId: (session ?? issueSession)?.id, issueId, pick: session ? null : pickFor({ issue, issueSession, pick: own }) })
+  const agentIds = claudeOnly ? known.filter(id => id === 'claude') : known
+  const choice = runModel({ target: claudeOnly ? { ...target, agent: 'claude' } : target, agentIds, session, record, issue, issueSession, pick: own })
   const ready = agentIds.includes(choice.agent)
   const choose = (value: string) => {
     if (session) return setSessionModel(session.id, value)
     if (issue) return patch('issues', issue.id, { build: { agent: choice.agent, model: value, at: new Date().toISOString() } })
-    update(s => ({ workView: { ...s.workView, runWith: { agent: choice.agent, model: value } } }))
+    update(s => ({ workView: { ...s.workView, runWith: { ...own, agent: choice.agent, model: value } } }))
   }
   const pill = ready ? {
     value: choice.model ?? undefined,
     placeholder: 'Default',
+    note: uses && usesText(uses),
     options: modelsOf(target, choice.agent).map(m => ({ value: m.value, label: m.short, iconNode: <ModelLogo model={m.value} agent={choice.agent} /> })),
     onChange: choose,
   } : undefined
-  return { ...choice, ready, pill, onlyCodex: claudeOnly && !agentIds.length && known.length > 0 }
+  return { ...choice, touched: touched(choice, own), ready, pill, uses, onlyCodex: claudeOnly && !agentIds.length && known.length > 0 }
 }
 
 const agentTrigger = () => [...document.querySelectorAll<HTMLElement>('.as-agent-trigger')].find(el => el.getClientRects().length)
@@ -452,13 +457,16 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   const model = chat?.model || defaultModel || MODELS[0]
   const remote = !available('localRunner')
   const session = useSessionOrPending(sessionId)
-  const runChoice = useRunChoice(session, context.issue, !!place)
+  const attach = useReplySources(session)
+  const runChoice = useRunChoice(session, context.issue, {
+    kind: place ? 'factory_chat' : st.document && !dropped ? 'document' : 'chat', documentId: dropped ? null : st.document, projectId: context.project,
+    ...(session ? { sources: attach.pill.sources, files: attach.pill.uploads?.ready } : { sources, files: (context.files as { fileId?: string }[] | undefined)?.flatMap(({ fileId }) => (fileId ? [{ fileId }] : [])) }),
+  })
   const live = !!session && isLive(latestRun(session))
   const lastAt = session?.activities.at(-1)?.at
   useEffect(() => { if (sessionId && lastAt) markSeen(sessionId) }, [sessionId, lastAt])
   const question = place && latestRun(session ?? { runs: [] })?.state === 'waiting_input' ? session?.activities.findLast(a => a.type === 'elicitation') : null
   const sending = useReplySending(session)
-  const attach = useReplySources(session)
   const follow = useFollow([session?.activities.length])
   const conv = useConversation(messages, (next: AgentChat['messages']) => {
     if (!chatId.current) {
@@ -580,7 +588,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
       return
     }
     if (!canStartWork()) return
-    const id = startWork(panelWork({ prompt: withQuote(asked, q), agent: about ? 'claude' : runChoice.ready ? runChoice.agent : undefined, model: runChoice.model, touched: touched(runChoice), issue: context.issue ?? null, project: context.project ?? null, document: dropped ? null : st.document ?? null, factory: about, sources: about ? [...sources, ...mentioned(q)] : sources, files: context.files as Parameters<typeof panelWork>[0]['files'] }))
+    const id = startWork(panelWork({ prompt: withQuote(asked, q), agent: about ? 'claude' : runChoice.ready ? runChoice.agent : undefined, model: runChoice.model, touched: runChoice.touched, issue: context.issue ?? null, project: context.project ?? null, document: dropped ? null : st.document ?? null, factory: about, sources: about ? [...sources, ...mentioned(q)] : sources, files: context.files as Parameters<typeof panelWork>[0]['files'] }))
     if (!id) return toast('Legan doesn’t have access here')
     setText('')
     if (asked) setQuote(null)
@@ -655,6 +663,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
         mentions={place && factory ? words => factory.find(place.project, words, getState()) : null}
         {...(session ? attach.pill : { sources, onSourcesChange: setSources })}
         model={remote || session || place ? runChoice.pill : { value: model, options: MODELS.map(m => ({ value: m, label: m.replace(/^Claude /, ''), iconNode: <ModelLogo model={m} /> })), onChange: (m: string) => { update({ agentModel: m }); if (chat) patchRun(chat.id, { model: m }) } }} />
+      {(remote || session || place) && <AccountLine uses={runChoice.uses} className="ap-uses" />}
     </div>
   )
   const Shell = onOpen ? 'section' : 'aside'

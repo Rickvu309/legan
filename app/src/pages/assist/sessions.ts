@@ -7,7 +7,8 @@ import { agentDocument, agentIssue, canAssign } from './access.ts'
 import { addActivity, createSession, folderOf, isLive, latestRun, projectBrief, promptActivity, responseOf, sourcesBrief } from '../../lib/agent/agentSession.ts'
 import { STOP_FAILED, createRunner } from './agentRunner.ts'
 import { transport } from '../../lib/agent/agentTransport.ts'
-import { agentChoice, chosenComputer, computersOf } from '../../lib/agent/computer.ts'
+import { agentChoice } from '../../lib/agent/computer.ts'
+import { startComputer } from './workTarget.ts'
 import { clock, updateInbox } from './runs.ts'
 import { nowIso } from '../../lib/feed.ts'
 import { api, flushDocument, newRequestId, remote } from '../../lib/remote/index.ts'
@@ -228,11 +229,9 @@ async function begin(id: string, { ask, attach, agent }: BeginOptions = {}): Pro
 
 const titleOf = promptTitle
 
-export const workComputer = (state: Pick<AppState, 'computer' | 'computers'> = getState()) => chosenComputer(state.computer, computersOf(state).list)
-
 export function canStartWork(): boolean {
   if (available('localRunner')) return true
-  const computer = workComputer()
+  const computer = startComputer(getState())
   if (computer?.status === 'online') return true
   toast(computer ? `“${computer.name}” is offline. Turn it on, or add another computer.` : 'Connect a computer so Legan can do this work.', {
     tone: 'error', replaceKey: 'need-computer', action: 'Add computer', onAction: () => actions.addComputer?.(),
@@ -391,8 +390,10 @@ export function retryStart(id: string, reply?: Reply): Promise<RunReply | boolea
 }
 
 export { pendingOf, pendingStarts }
-export { runModel, touched } from './runModel.ts'
 export { useIssueWork } from './issueWork.ts'
+export { pickFor, runModel, touched } from './runModel.ts'
+export { AccountLine, usesHeader } from './AccountLine.tsx'
+export { useRunTarget } from './workTarget.ts'
 
 export function discardStart(id: string): void {
   const start = pendingOf(getState(), id)
@@ -643,7 +644,7 @@ function followUpTool(session: AgentSession, { ask, files, sources, tool, touche
 
 function startRemote({ issue, ask, project, document, agent, model, touched, sources, files, factory, tool }: RemoteStart): string | null {
   const s = getState()
-  const computer = workComputer(s)
+  const computer = startComputer(s)
   if (computer?.status !== 'online') return null
   const existing = issue && sessionOfIssue(s, issue.id)
   if (existing) {
@@ -688,7 +689,7 @@ function followUpRemote(session: AgentSession, text: string, documentId: string 
   const s = getState()
   const record = run && s.agentRuns?.find(r => r.id === run.id)
   const ranOn = record?.machine
-  const computer = computersOf(s).list.find(c => c.id === ranOn && c.status === 'online') ?? workComputer(s)
+  const computer = startComputer(s, ranOn)
   if (!text && !session.issue && !documentId) return false
   if (computer?.status !== 'online') return canStartWork()
   const ran = run ? { agent: run.agent, asked: record?.requestedModel ?? run.model ?? null, source: record?.choice?.source ?? null } : null

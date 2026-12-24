@@ -2,10 +2,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { followUpPick, startPick } from './pick.ts'
 
-test('what the person touched is always sent as a pick, also when no account for it is known, and an untouched composer sends none', () => {
+test('what the person touched is sent as a pick, with a computer only when they chose one, and an untouched composer sends none', () => {
   assert.equal(startPick(null), null)
   assert.deepEqual(startPick({ agent: 'claude', model: 'opus' }), { agent: 'claude', model: 'opus' })
-  assert.deepEqual(startPick({ agent: 'codex', model: null }), { agent: 'codex', model: null })
+  assert.deepEqual(startPick({ agent: 'codex', model: null, machine: 'laptop' }), { agent: 'codex', model: null, machine: 'laptop' })
 })
 
 const ran = { agent: 'claude', asked: 'opus', source: 'claude/mark/9' } as const
@@ -22,5 +22,6 @@ test('a program chosen on the issue after its last run is the one the next messa
   assert.deepEqual(followUpPick(ran, 'haiku', { agent: 'claude', model: 'haiku' }), { source: 'claude/mark/9', model: 'haiku' })
   assert.deepEqual(followUpPick(ran, null, { agent: 'claude', model: 'haiku' }), { source: 'claude/mark/9', model: 'haiku' })
   assert.equal(followUpPick(ran, 'opus', { agent: 'claude', model: 'opus' }), null)
+  assert.deepEqual(followUpPick(ran, null, { agent: 'claude', model: 'opus', machine: 'laptop' }), { agent: 'claude', model: 'opus', machine: 'laptop' })
   assert.deepEqual(followUpPick(null, null, { agent: 'codex', model: null }), { agent: 'codex', model: null })
 })

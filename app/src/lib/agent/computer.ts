@@ -93,7 +93,16 @@ export const recordAgents = (record: Pick<ComputerEntry, 'agents'> | null | unde
   return [id, a ? { version: a.version, state: a.problem ?? 'ready', model: a.model ?? null, ...(a.models && { models: a.models }) } : { version: null, state: 'missing' }]
 }))
 
-export function workTarget(computer: ThisComputer, listed: Computer[] | undefined): { synced: boolean; list: ComputerEntry[]; chosen: ComputerEntry | null; target: ComputerView; agentIds: AgentId[] } {
+type WillRun = { agent?: AgentId | null; model?: string | null; machine?: string | null }
+
+const withAnswer = (computer: ThisComputer, { agent, model, machine }: WillRun): ThisComputer => ({
+  ...computer,
+  ...(machine && { machine }),
+  ...(agent && { agent, models: { ...Object.fromEntries(Object.entries(computer.models ?? {}).filter(([id]) => id !== agent)), ...(model && { [agent]: model }) } }),
+})
+
+export function workTarget(setting: ThisComputer, listed: Computer[] | undefined, answer: WillRun = {}): { synced: boolean; list: ComputerEntry[]; chosen: ComputerEntry | null; target: ComputerView; agentIds: AgentId[] } {
+  const computer = withAnswer(setting, answer)
   const { synced, list } = computersOf({ computers: listed, computer })
   const chosen = chosenComputer(computer, list)
   const target: ComputerView = synced ? { ...computer, status: chosen?.status ?? 'not_connected', agents: recordAgents(chosen) } : computer
