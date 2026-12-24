@@ -1,5 +1,8 @@
+import { useEffect } from 'react'
 import type { AgentAccount, Computer, SourceSetting, ThisComputer } from '../../../../shared/index.ts'
-import { useStore } from '../../lib/store.ts'
+import { available } from '../../lib/available.ts'
+import { getState, useStore } from '../../lib/store.ts'
+import { actions } from '../../shell/actions.ts'
 import { AGENTS, modelName, modelsOf, recordAgents, setComputer } from '../../lib/agent/computer.ts'
 import { Select, SettingsCard, SettingsRow, SettingsSection, toast } from '../../design-system/index.ts'
 import { fieldPick } from './computers.tsx'
@@ -51,6 +54,7 @@ function DefaultComputerRow({ chosen, computers }: NonNullable<ReturnType<typeof
 }
 
 export function WhatGoesWhere() {
+  useEffect(() => { if (available('conversation') && getState().conversation === undefined) void actions.readConversation?.() }, [])
   const list = useStore(s => s.computers) ?? NO_COMPUTERS
   const signIns = useStore(s => s.agentAccounts)
   const computer = useStore(s => s.computer)

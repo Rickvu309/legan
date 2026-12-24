@@ -20,14 +20,22 @@ test('a hosted account lists its sessions, grouped by day, newest first', () => 
   assert.deepEqual(ids(groups), [['later', 'today'], ['yesterday'], ['older']])
 })
 
-test('work about the item on screen comes first, from sessions and chats alike', () => {
+test('on an item only work about it is listed, from sessions and chats alike', () => {
   const state = {
     ...base,
     agentSessions: [session('on-issue', '2026-12-10T10:00:00.000Z', { issue: 'ACC-10' }), session('elsewhere', '2026-12-18T10:00:00.000Z'), session('wrote-doc', '2026-12-11T10:00:00.000Z', { documents: ['doc-1'] })],
     runs: [chat('chat-issue', '2026-12-17T10:00:00.000Z', { issue: 'ACC-10' })],
   }
-  assert.deepEqual(ids(panelHistory(state, { issue: 'ACC-10', now: NOW }))[0], ['chat-issue', 'on-issue'])
-  assert.deepEqual(ids(panelHistory(state, { document: 'doc-1', now: NOW }))[0], ['wrote-doc'])
+  const issue = panelHistory(state, { issue: 'ACC-10', now: NOW })
+  assert.deepEqual([labels(issue), ids(issue)], [['about'], [['chat-issue', 'on-issue']]])
+  assert.deepEqual(ids(panelHistory(state, { document: 'doc-1', now: NOW })), [['wrote-doc']])
+  assert.deepEqual(panelHistory(state, { issue: 'ACC-11', now: NOW }), [])
+})
+
+test('a project lists its own chats, not those of another project or of none', () => {
+  const at = '2026-12-18T10:00:00.000Z'
+  const state = { ...base, agentSessions: [session('ours', at, { project: 'one' }), session('theirs', at, { project: 'two' }), session('loose', at)], runs: [] }
+  assert.deepEqual(ids(panelHistory(state, { project: 'one', now: NOW })), [['ours']])
 })
 
 test('the open conversation, archived work and empty chats stay out', () => {
