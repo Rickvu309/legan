@@ -54,13 +54,16 @@
   <section aria-labelledby="how-long-we-keep-it">
     <h2 id="how-long-we-keep-it"><a href="#how-long-we-keep-it">How long we keep it</a></h2>
     <p>Your work, your jobs, and your account stay until your account is deleted. If you delete an item in the app, it disappears from the app. Its earlier versions, its files, and its jobs stay until your account is deleted.</p>
+    <p>You can delete one message of your conversation with Legan, or all of it. With a message we also delete Legan’s replies to it, what Legan wrote that quotes it, and what Legan remembered from it. With the card of a mail, we also delete our copy of that mail.</p>
+    <p>An issue that came from a message stays, with its title, text, and files. Notices that name the issue stay until you delete them. If the issue came from a mail, it also keeps the mail’s subject and the address Legan answers to. Copies in Telegram or in a mailbox stay too.</p>
+    <p>We keep a record that the message arrived, without its text: its times, and the number that the mail or Telegram gave it. The number of a mail often shows the part of the sender’s address after the @. For photos or files sent together in Telegram, it also holds the number of your chat. Recovery copies of the database hold a deleted message for up to {{time:databaseCopy}}.</p>
     <p>Some things have shorter times.</p>
     <table>
       <thead><tr><th scope="col">What</th><th scope="col">How long</th></tr></thead>
       <tbody>
         <tr><th scope="row">The original of a mail, its stored text, and our copies of mailed replies</th><td>{{time:mail}}</td></tr>
         <tr><th scope="row">What Legan did not accept: mail, for example from a sender you have not allowed, and messages from other people to your Telegram bot</th><td>{{time:held}}</td></tr>
-        <tr><th scope="row">Your conversation with Legan, Telegram messages included</th><td>While you have an account</td></tr>
+        <tr><th scope="row">Your conversation with Legan, Telegram messages included</th><td>Until you delete it, or your account</td></tr>
         <tr><th scope="row">A code or link for signing in</th><td>It works for {{time:code}}. We delete the record of it after {{time:codeRecord}}, when the next person asks to sign in</td></tr>
         <tr><th scope="row">A build folder on your own computer</th><td>About {{time:buildFolder}} after its last use, when our program removes it</td></tr>
         <tr><th scope="row">Recovery copies of the database</th><td>{{time:databaseCopy}}</td></tr>
