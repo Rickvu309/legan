@@ -127,11 +127,24 @@ test('after a restore it erases every listed account again, not one that was onl
 })
 
 test('the list forgets an account once no copy can bring it back, but never one that is half erased', async t => {
-  const { w, keep, listed } = setup(t)
-  const [old, fresh] = [ago(31 * 24), ago(29 * 24)]
-  keep({ [ID]: { startedAt: old, erasedAt: old }, [OTHER]: { startedAt: old, erasedAt: fresh }, half: { startedAt: old } })
-  assert.equal(await backup(['db'], w.io), 0)
-  assert.deepEqual(Object.keys(listed()), [OTHER, 'half'])
+  const [old, fresh] = [ago(25.1 * 24), ago(24.9 * 24)]
+  const after = async volume => {
+    const { w, keep, listed } = setup(t)
+    keep({ [ID]: { startedAt: old, erasedAt: old }, [OTHER]: { startedAt: old, erasedAt: fresh }, half: { startedAt: old }, tried: { rehearsedAt: old }, tries: { rehearsedAt: fresh } })
+    w.put('ssh-backup.txt', `${volume}\npg_dump: error\n`)
+    await backup(['db'], w.io)
+    const left = Object.keys(listed())
+    assert.deepEqual(left.filter(id => id !== ID && id !== 'tried'), [OTHER, 'half', 'tries'])
+    return left.filter(id => id === ID || id === 'tried')
+  }
+  const dump = hours => `legan-${ago(hours).slice(0, 19).replaceAll(/[-:]/g, '')}Z.dump`
+  const says = oldest => `volume clock ${Math.floor(Date.now() / 1000)} oldest ${oldest}`
+  assert.deepEqual(await after(says('none')), [])
+  assert.deepEqual(await after(says(dump(20 * 24))), [])
+  assert.deepEqual(await after(says(dump(32 * 24))), [ID], 'a dump on the volume is from before')
+  assert.deepEqual(await after(says('legan-20200199T000000Z.dump')), [ID], 'nobody knows how old that dump is')
+  assert.deepEqual(await after('ssh: no answer'), [ID], 'nobody knows what the volume holds')
+  assert.deepEqual(await after(`volume clock ${Math.floor(Date.now() / 1000)}`), [ID], 'the volume did not name its oldest dump')
 })
 
 test('it refuses what is not an account id, and two flags at once', async t => {
