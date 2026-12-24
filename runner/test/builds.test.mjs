@@ -9,9 +9,9 @@ import { alive } from '../home.mjs'
 import { repo } from '../repos.mjs'
 import { contained, linuxFix } from '../sandbox.mjs'
 import { build, parseChanges } from '../work.mjs'
-import { FIX, UNIX, builder, editOnly, plainly } from './builder.mjs'
+import { FIX, SLOW_BUILD, UNIX, builder, editOnly, plainly } from './builder.mjs'
 import { commit, put, run } from './git-fixture.mjs'
-import { WIDE, eventually, keeperMisses, setup, types, withEnv } from './harness.mjs'
+import { WIDE, eventually, hasPid, keeperMisses, pidIn, setup, types, withEnv } from './harness.mjs'
 import { offerUpdate } from './offered.mjs'
 
 const stateOf = folder => ({ head: run(folder, 'rev-parse', 'HEAD'), branch: run(folder, 'branch', '--show-current'), status: run(folder, 'status', '--porcelain'), worktrees: run(folder, 'worktree', 'list'), config: readFileSync(join(folder, '.git/config'), 'utf8') })
@@ -25,7 +25,7 @@ test('a build starts from the remote, commits on its own branch, and returns the
   put(b.folder, { 'README.md': '# Half an edit\n', 'draft.txt': 'untracked\n' })
   const before = stateOf(b.folder)
   const task = b.order(`${FIX}`)
-  const done = await b.last(task)
+  const done = await b.last(task, SLOW_BUILD)
 
   assert.equal(done.type, 'done', JSON.stringify(done))
   assert.deepEqual(stateOf(b.folder), before, 'the checkout, its branch, worktrees and settings are as they were')
@@ -232,17 +232,17 @@ test('a stop ends the agent, or the check that is running, and keeps what was do
   const b = await builder(t, { checks: [`echo $$ > ../check.pid; sleep 60`] })
   const early = b.order("fs.writeFileSync('half.js', 'x\\n'); fs.writeFileSync('../agent.pid', String(process.pid)); wait()")
   const at = id => join(b.home.work, id)
-  await eventually(() => existsSync(join(at(early.id), 'agent.pid')), 'the agent')
+  await eventually(() => hasPid(join(at(early.id), 'agent.pid')), 'the agent')
   b.backend.askStop(early.id)
   assert.equal((await b.last(early)).type, 'stopped')
   assert.ok(existsSync(join(at(early.id), 'code/half.js')))
-  await eventually(() => !alive(Number(readFileSync(join(at(early.id), 'agent.pid'), 'utf8'))), 'the agent to end')
+  await eventually(() => !alive(pidIn(join(at(early.id), 'agent.pid'))), 'the agent to end')
 
   const late = b.order(FIX, { attempt: 2 })
-  await eventually(() => existsSync(join(at(late.id), 'check.pid')), 'the check')
+  await eventually(() => hasPid(join(at(late.id), 'check.pid')), 'the check')
   b.backend.askStop(late.id)
   assert.equal((await b.last(late)).type, 'stopped')
-  await eventually(() => !alive(Number(readFileSync(join(at(late.id), 'check.pid'), 'utf8'))), 'the check to end')
+  await eventually(() => !alive(pidIn(join(at(late.id), 'check.pid'))), 'the check to end')
   assert.match(run(b.folder, 'show', '--stat', 'legan/wo-1-attempt-2'), /src\/sum\.js/, 'the saved work stays on its branch')
 })
 
@@ -398,15 +398,15 @@ test('an agent or a check that takes too long is stopped and reported as such', 
 test('a lost lease ends the agent, and a runner that restarts reports the build as cut off', UNIX, async t => {
   const b = await builder(t)
   const wait = "fs.writeFileSync('../agent.pid', String(process.pid)); wait()"
-  const pidOf = id => Number(readFileSync(join(b.home.work, id, 'agent.pid'), 'utf8'))
+  const pidOf = id => pidIn(join(b.home.work, id, 'agent.pid'))
   const lost = b.order(wait)
-  await eventually(() => existsSync(join(b.home.work, lost.id, 'agent.pid')), 'the agent')
+  await eventually(() => hasPid(join(b.home.work, lost.id, 'agent.pid')), 'the agent')
   b.backend.loseLease(lost.id)
   await eventually(() => !alive(pidOf(lost.id)), 'the agent to end')
   assert.ok(!types(b.backend.events(lost.id)).some(type => ['done', 'failed', 'stopped'].includes(type)))
 
   const cut = b.order(wait, { attempt: 2 })
-  await eventually(() => existsSync(join(b.home.work, cut.id, 'agent.pid')), 'the agent')
+  await eventually(() => hasPid(join(b.home.work, cut.id, 'agent.pid')), 'the agent')
   await b.runner.close()
   assert.equal(alive(pidOf(cut.id)), false)
   b.start()
@@ -725,8 +725,8 @@ test('an update waits until the agent of a lost build has really ended', UNIX, a
   const b = await builder(t, { killGraceMs: 1500 })
   const task = b.order("for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => {}); fs.writeFileSync('../agent.pid', String(process.pid)); wait()")
   const file = join(b.home.work, task.id, 'agent.pid')
-  await eventually(() => existsSync(file), 'the agent')
-  const pid = Number(readFileSync(file, 'utf8'))
+  await eventually(() => hasPid(file), 'the agent')
+  const pid = pidIn(file)
   const update = await offerUpdate(t, b)
   b.backend.loseLease(task.id)
   assert.ok(await update.waitsFor(/\(ending\)/))

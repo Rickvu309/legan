@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { Refused, Revoked, Unreachable, createApi } from '../api.mjs'
 import { alive, legan } from '../home.mjs'
-import { startOf } from '../family.mjs'
+import { bootOf, startOf } from '../family.mjs'
 import { createProxyHost, proxiedAgent, proxyCommand } from '../proxy.mjs'
 import { proxySwitch } from '../proxy-switch.mjs'
 import { isTree, packTree, patchInto } from '../proxy-tree.mjs'
@@ -663,8 +663,9 @@ test('a runner that starts again ends the agent the last one left behind', POSIX
   const { home, dir } = await setup(t)
   const work = realpathSync(mkdtempSync(join(tmpdir(), 'legan-proxy-')))
   const left = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' })
+  t.after(() => left.kill('SIGKILL'))
   mkdirSync(join(home.home, 'proxy-sessions'), { recursive: true })
-  writeFileSync(join(home.home, 'proxy-sessions', 'old.json'), JSON.stringify({ dir: work, pid: 2 ** 22 + 1, started: startOf(left.pid), child: { pid: left.pid, started: startOf(left.pid) } }))
+  writeFileSync(join(home.home, 'proxy-sessions', 'old.json'), JSON.stringify({ dir: work, pid: 2 ** 22 + 1, started: startOf(left.pid), boot: bootOf(), child: { pid: left.pid, started: startOf(left.pid) } }))
   writeFileSync(join(home.home, 'proxy-sessions', 'odd.json'), JSON.stringify({ dir }))
   const next = createProxyHost({ home, scratch: tmpdir(), api: {}, signedIn: async () => [], commands: {}, address: async () => null, killGraceMs: 200 })
   await next.start()

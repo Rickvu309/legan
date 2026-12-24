@@ -7,7 +7,7 @@ import { eventually, setup, types } from './harness.mjs'
 const REPLY = 'The report is ready, but its check did not finish.'
 const CHECKING = 'Checking the report against your files'
 const STREAMS = ['textDelta', 'writeDelta']
-const said = (backend, id, text) => backend.until(() => backend.events(id).some(e => e.type === 'text' && e.text === text), 10000, text)
+const said = (backend, id, text) => backend.until(() => backend.events(id).some(e => e.type === 'text' && e.text === text), 30000, text)
 const textOf = (backend, id) => backend.files.get(id).bytes.toString()
 const drafts = (backend, run) => run.uploads.filter(u => u.draft).map(u => [u.path, textOf(backend, u.fileId)])
 
@@ -115,7 +115,7 @@ test('a follow-up stopped halfway through writing sends nothing, though the run 
 
 test('a check that finishes sends the corrected report and the agent’s own reply, also when the limit passes while the agent closes', async t => {
   const { backend, start } = await setup(t)
-  start({ checkMs: 800 })
+  start({ checkMs: 3000 })
   const run = backend.queueRun({ prompt: '[check] [finish] [linger]', folder: 'check-done' })
   await backend.settled(run.id)
   const end = backend.events(run.id).at(-1)

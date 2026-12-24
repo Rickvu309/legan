@@ -67,6 +67,17 @@ export async function eventually(check, label, ms = WIDE) {
   for (const end = performance.now() + ms; performance.now() < end; await sleep(25)) if (await check()) return
   throw new Error(`Timed out waiting for ${label}`)
 }
+export const SAY_PID = `const sayPid = pid => process.stdout.write(pid + '\\n');`
+export const pidsIn = text => text.split('\n').filter(Boolean).map(said => {
+  if (!/^[1-9]\d*$/.test(said)) throw new Error(`${JSON.stringify(said)} is not the number of a process`)
+  return Number(said)
+})
+export const hasPid = file => existsSync(file) && readFileSync(file, 'utf8') !== ''
+export function pidIn(file) {
+  const pids = pidsIn(readFileSync(file, 'utf8'))
+  if (pids.length !== 1) throw new Error(`${file} names ${pids.length} processes, not one`)
+  return pids[0]
+}
 export const types = events => events.map(e => e.type)
 
 export const rememberAccounts = ({ commands, home }) => watchAccounts({ commands, home }).check()
@@ -95,14 +106,23 @@ export function killsMiss(t, { always = false } = {}) {
   return { left, late: () => [...groups.values()].some(group => group.afterGone > 0) }
 }
 
+export function keepersLoad(t, hook) {
+  const node = process.execPath
+  const wrapper = join(mkdtempSync(join(folder, 'n-')), 'node')
+  writeFileSync(wrapper, `#!/bin/sh\ncase "$1" in */keeper.mjs) exec "${node}" --import "${hook}" "$@";; esac\nexec "${node}" "$@"\n`, { mode: 0o755 })
+  process.execPath = wrapper
+  t.after(() => { process.execPath = node })
+}
+
 export function keeperMisses(t, { always = false } = {}) {
   const dir = mkdtempSync(join(folder, 'k-'))
-  const [go, begun, late, wrapper, hook] = ['go', 'begun', 'late', 'node', 'hook.mjs'].map(name => join(dir, name))
+  const [go, begun, late, loaded, hook] = ['go', 'begun', 'late', 'loaded', 'hook.mjs'].map(name => join(dir, name))
   writeFileSync(hook, `
     import { existsSync, writeFileSync } from 'node:fs'
     const real = process.kill.bind(process)
     const pause = new Int32Array(new SharedArrayBuffer(4))
     let missed = false
+    writeFileSync(${JSON.stringify(loaded)}, '')
     process.kill = (pid, signal) => {
       if (${always} && existsSync(${JSON.stringify(begun)})) return true
       if (signal === 'SIGSTOP' && !missed && existsSync(${JSON.stringify(begun)})) {
@@ -113,14 +133,49 @@ export function keeperMisses(t, { always = false } = {}) {
       return real(pid, signal)
     }
   `)
-  const node = process.execPath
-  writeFileSync(wrapper, `#!/bin/sh\ncase "$1" in */keeper.mjs) exec "${node}" --import "${hook}" "$@";; esac\nexec "${node}" "$@"\n`, { mode: 0o755 })
-  process.execPath = wrapper
-  const pids = () => [begun, late].filter(existsSync).flatMap(file => readFileSync(file, 'utf8').trim().split('\n').map(Number))
+  keepersLoad(t, hook)
+  const pids = () => [begun, late].filter(existsSync).flatMap(file => pidsIn(readFileSync(file, 'utf8')))
   t.after(() => {
-    process.execPath = node
     for (const pid of pids()) try { process.kill(pid, 'SIGKILL') } catch {}
   })
+  const hasBegun = () => {
+    if (!hasPid(begun)) return false
+    if (!existsSync(loaded)) throw new Error('The keeper runs without the hook of this test')
+    return true
+  }
   const wait = always ? 'exec sleep 40' : `while [ ! -e "${go}" ]; do sleep 0.05; done; sleep 40 > /dev/null 2>&1 & echo $! >> "${late}"; wait`
-  return { command: `echo $$ >> "${begun}"; ${wait}`, begun: () => existsSync(begun), pids }
+  return { command: `echo $$ >> "${begun}"; ${wait}`, begun: hasBegun, pids }
+}
+
+export function likeMac(t, { fails = false, slowMs = 0, session = 'A-1' } = {}) {
+  const dir = mkdtempSync(join(folder, 'm-'))
+  const [hook, ps, sysctl, asked, broken, boot] = ['hook.mjs', 'ps', 'sysctl', 'asked', 'broken', 'boot'].map(name => join(dir, name))
+  const breaks = on => on ? writeFileSync(broken, '') : rmSync(broken, { force: true })
+  writeFileSync(boot, session)
+  breaks(fails)
+  writeFileSync(ps, `#!/bin/sh
+echo "$*" >> "${asked}"
+[ -e "${broken}" ] && exit 1
+sleep ${slowMs / 1000}
+case "$*" in *-Eww*) shift 2; exec /bin/ps e -A -ww "$@";; esac
+exec /bin/ps "$@"
+`, { mode: 0o755 })
+  writeFileSync(sysctl, `#!/bin/sh\n[ -e "${broken}" ] && exit 1\ncat "${boot}"\n`, { mode: 0o755 })
+  writeFileSync(hook, `
+    import child from 'node:child_process'
+    import { syncBuiltinESMExports } from 'node:module'
+    Object.defineProperty(process, 'platform', { value: 'darwin' })
+    const instead = { '/bin/ps': ${JSON.stringify(ps)}, '/usr/sbin/sysctl': ${JSON.stringify(sysctl)} }
+    for (const name of ['execFile', 'spawnSync']) {
+      const real = child[name]
+      child[name] = (file, ...rest) => real(instead[file] ?? file, ...rest)
+    }
+    syncBuiltinESMExports()
+  `)
+  return {
+    hook, breaks,
+    restarted: () => writeFileSync(boot, 'B-2'),
+    looks: () => existsSync(asked) ? readFileSync(asked, 'utf8').split('\n').filter(line => line.startsWith('-A -o')).length : 0,
+    ends: () => existsSync(asked) ? readFileSync(asked, 'utf8').split('\n').filter(line => line.startsWith('-A -Eww')).length : 0,
+  }
 }

@@ -4,7 +4,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, extname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { endLeft, markOf } from './family.mjs'
+import { ENDING_MS, endLeft, markOf } from './family.mjs'
 
 export const WINDOWS = process.platform === 'win32'
 const EXTENSIONS = ['.exe', '.com', '.cmd', '.bat']
@@ -75,13 +75,14 @@ export function killTree(pid) {
 const KEEPER = fileURLToPath(new URL('./keeper.mjs', import.meta.url))
 const DRAIN_MS = 2000
 
-export function keep({ file, args, cwd, env, stdin = 'ignore', stopSignal = null, graceMs = 0, onKept = () => {} }) {
+export function keep({ file, args, cwd, env, stdin = 'ignore', stopSignal = null, graceMs = 0, endingMs = ENDING_MS, onKept = () => {} }) {
   const own = Object.fromEntries(['PATH', 'SystemRoot'].filter(name => process.env[name]).map(name => [name, process.env[name]]))
   const child = spawn(process.execPath, [KEEPER], { cwd: dirname(KEEPER), env: own, stdio: [stdin, 'pipe', 'pipe', 'pipe'], detached: !WINDOWS, windowsHide: true })
   const line = child.stdio[3]
   const tell = message => { if (line.writable) line.write(`${JSON.stringify(message)}\n`) }
   for (const pipe of [child.stdin, line]) pipe?.on('error', () => {})
-  let record = null
+  const mark = randomUUID()
+  let record = { mark }
   let report = null
   const failed = new Promise(ok => { child.once('error', error => ok({ code: null, signal: null, ms: 0, left: 0, error: error.message })) })
   const take = ({ kept, ended }) => {
@@ -97,11 +98,16 @@ export function keep({ file, args, cwd, env, stdin = 'ignore', stopSignal = null
   const heard = new Promise(ok => { line.once('close', ok) })
   const exited = new Promise(ok => { child.once('exit', ok) })
   const ended = Promise.race([failed, Promise.all([exited, heard]).then(async () => {
-    return report ?? { code: null, signal: 'SIGKILL', ms: null, left: record ? await endLeft(record, 0) : 0 }
+    return report ?? { code: null, signal: 'SIGKILL', ms: null, left: await endLeft(record, 0) }
   })])
-  const mark = randomUUID()
+  let limit = null
+  const stop = () => {
+    tell({ stop: true })
+    limit ??= setTimeout(() => WINDOWS ? killTree(child.pid) : child.kill('SIGKILL'), graceMs + endingMs)
+  }
+  void ended.finally(() => { limit ??= 0; clearTimeout(limit) })
   tell({ start: { file, args, cwd, env: { ...env, ...markOf(mark) }, mark, stopSignal, graceMs } })
-  return { child, ended, stop: () => tell({ stop: true }) }
+  return { child, ended, stop }
 }
 
 function onWindows(command, args, { cwd, env }) {

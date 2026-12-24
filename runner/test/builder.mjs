@@ -5,6 +5,7 @@ import { repository } from './git-fixture.mjs'
 import { setup } from './harness.mjs'
 
 export const UNIX = { skip: process.platform === 'win32' && 'Legan builds on Linux and macOS' }
+export const SLOW_BUILD = 90_000
 const AGENT = `
 if (process.argv.includes('--version')) { console.log((process.env.LEGAN_FAKE_VERSION ?? '2.1.347') + ' (Claude Code)'); process.exit(0) }
 if (process.argv.includes('auth')) { const loggedIn = !(process.env.LEGAN_FAKE_SETTINGS_ONLY && process.argv.includes('--setting-sources')); console.log(loggedIn ? process.env.LEGAN_FAKE_AUTH ?? '{"loggedIn":true}' : '{"loggedIn":false}'); process.exit(loggedIn ? 0 : 1) }
@@ -32,8 +33,8 @@ export async function builder(t, { checks = [], install, files, ...options } = {
     folder: 'wo-1', prompt, model: 'haiku', ...spec,
     work: { action: 'build', order: 'wo1', key: 'WO-1', attempt: 1, title: 'Fix the sum', repository: source.key, from: null, account: 'acc_1', proxy: null, ...work },
   })
-  const last = async run => {
-    await ctx.backend.settled(run.id)
+  const last = async (run, ms) => {
+    await ctx.backend.settled(run.id, ms)
     return ctx.backend.events(run.id).at(-1)
   }
   return { ...ctx, ...source, ...started, order, last, fileOf: id => ctx.backend.files.get(id).bytes.toString('utf8') }

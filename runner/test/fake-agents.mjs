@@ -3,11 +3,12 @@ import { join } from 'node:path'
 
 export const FIXTURE_CWD = '/home/user/.legan/tasks/task-fixture'
 const WINDOWS = process.platform === 'win32'
+const NODE = process.execPath
 
 export function fakeAgent(dir, name, script) {
   if (!WINDOWS) {
     const bin = join(dir, name)
-    writeFileSync(bin, `#!${process.execPath}\n${script}`)
+    writeFileSync(bin, `#!${NODE}\n${script}`)
     chmodSync(bin, 0o755)
     return bin
   }
@@ -175,7 +176,7 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
       if (prompt.includes('[crash]')) process.exit(1)
       if (!prompt.includes('[finish]')) return setInterval(() => {}, 1000)
       fs.writeFileSync('report.md', '# Checked\\n'); result('Here is the report.')
-      if (prompt.includes('[linger]')) setTimeout(() => process.exit(0), 900)
+      if (prompt.includes('[linger]')) setTimeout(() => process.exit(0), 3100)
     }
     setTimeout(checked, 400)
     if (prompt.includes('[linger]')) setInterval(() => {}, 1000)

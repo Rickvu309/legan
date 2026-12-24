@@ -8,7 +8,7 @@ import { alive } from '../home.mjs'
 import { repo } from '../repos.mjs'
 import { calls, fakeAgent, fakeOldClaude } from './fake-agents.mjs'
 import { repository } from './git-fixture.mjs'
-import { eventually, gated, setup, sleep, types, WIDE, withEnv } from './harness.mjs'
+import { eventually, gated, hasPid, pidIn, setup, sleep, types, WIDE, withEnv } from './harness.mjs'
 
 const seqs = events => events.map(e => e.seq)
 const range = n => Array.from({ length: n }, (_, i) => i + 1)
@@ -138,8 +138,8 @@ test('a runner that closes ends the model list it is still waiting for, so no pr
   const { start, dir } = await setup(t, { modelListMs: 600000 })
   const { runner } = start()
   const file = join(dir, 'codex.hung')
-  await eventually(() => existsSync(file) && readFileSync(file, 'utf8'), 'the list command', 60000)
-  const pid = Number(readFileSync(file, 'utf8'))
+  await eventually(() => hasPid(file), 'the list command', 60000)
+  const pid = pidIn(file)
   assert.ok(alive(pid))
   await runner.close()
   await eventually(() => !alive(pid), 'the list command to end', 60000)
@@ -354,7 +354,7 @@ test('a stop command ends the agent, and stopped is sent only after the process 
 test('what the agent of a document or a chat left running has ended when the run is reported, after a stop and after a normal end', UNIX, async t => {
   const { backend, start, home } = await setup(t)
   start()
-  const leftBy = folder => Number(readFileSync(join(home.tasks, folder, 'left.pid'), 'utf8'))
+  const leftBy = folder => pidIn(join(home.tasks, folder, 'left.pid'))
   for (const mode of ['work', 'chat']) {
     const stopped = backend.queueRun({ prompt: '[leaves] [wait]', folder: `left-stop-${mode}`, mode })
     await started(backend, stopped.id)
@@ -376,8 +376,8 @@ test('stopping a run ends everything the agent started, so no process is left be
   await started(backend, run.id)
   const [{ pid, cwd }] = calls(dir)
   const file = join(cwd, 'grandchild.pid')
-  await eventually(() => existsSync(file), 'the grandchild pid')
-  const grandchild = Number(readFileSync(file, 'utf8'))
+  await eventually(() => hasPid(file), 'the grandchild pid')
+  const grandchild = pidIn(file)
   t.after(() => { try { process.kill(grandchild, 'SIGKILL') } catch {} })
   assert.ok(alive(grandchild))
   backend.askStop(run.id)

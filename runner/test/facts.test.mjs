@@ -3,7 +3,7 @@ import { existsSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { newTests, rulesOf, touchedBy } from '../facts.mjs'
-import { FIX, UNIX, builder, plainly } from './builder.mjs'
+import { FIX, SLOW_BUILD, UNIX, builder, plainly } from './builder.mjs'
 import { commit, run } from './git-fixture.mjs'
 import { eventually } from './harness.mjs'
 
@@ -15,7 +15,7 @@ const steps = (b, task) => b.backend.events(task.id).filter(e => e.type === 'ste
 test('a check that failed on the code from before says so, and one that passed there fails since this build', UNIX, async t => {
   const b = await builder(t, { files, checks: ['test -e never', 'grep -q "a - b" src/sum.js', 'true'] })
   const task = b.order(FIX)
-  const { evidence } = await b.last(task)
+  const { evidence } = await b.last(task, SLOW_BUILD)
   assert.deepEqual(evidence.checks.map(({ status, before }) => [status, before]), [['failed', 'failed'], ['failed', 'passed'], ['passed', undefined]])
   assert.equal(evidence.without, undefined, 'the comparison needs every check to pass')
   const labels = steps(b, task)
@@ -79,7 +79,7 @@ test('what could not be measured says so, and the build is still done', UNIX, as
 
 test('a run without the change that has no time left is not run, and says nothing about the tests', UNIX, async t => {
   const b = await builder(t, { files, checks: ['sleep 1.8', 'grep -q "a + b" src/sum.js || sleep 60'], buildCheckMs: 4500 })
-  const { evidence } = await b.last(b.order(`${NEW}; ${FIX}`))
+  const { evidence } = await b.last(b.order(`${NEW}; ${FIX}`), SLOW_BUILD)
   assert.deepEqual([evidence.checks.map(({ status }) => status), evidence.without], [['passed', 'passed'], { result: 'not_run', log: null, note: 'The checks took too long to run once more.' }])
 })
 

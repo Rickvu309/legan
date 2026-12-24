@@ -5,6 +5,7 @@ const LINUX = process.platform === 'linux'
 const MARK = 'LEGAN_KEPT'
 const ENV = { PATH: '/bin:/usr/bin', TZ: 'UTC', LC_ALL: 'C' }
 const LONGEST_MS = 5000
+export const ENDING_MS = 15000
 
 const read = path => {
   try {
@@ -20,7 +21,7 @@ function linuxProcess(pid) {
   const stat = read(`/proc/${pid}/stat`)
   const [state, parent, group, session, ...rest] = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
   const ticks = rest[15]
-  return ticks ? { pid, parent: Number(parent), group: Number(group), session: Number(session), dead: 'ZX'.includes(state), start: `${boot} ${ticks}`, at: Number(ticks) } : null
+  return ticks ? { pid, parent: Number(parent), group: Number(group), session: Number(session), dead: state === 'X' || (state === 'Z' && !(rest[13] > 1)), start: `${boot} ${ticks}`, at: Number(ticks) } : null
 }
 
 function listed(line) {
@@ -34,7 +35,7 @@ async function everyProcess(marks = false) {
   if (LINUX) return readdirSync('/proc').filter(name => /^\d+$/.test(name)).map(name => linuxProcess(Number(name))).filter(Boolean)
   let asked = null
   const said = await new Promise((ok, no) => {
-    asked = execFile('/bin/ps', ['-A', ...(marks ? ['-Eww'] : []), '-o', `pid=,ppid=,pgid=,stat=,lstart=${marks ? ',command=' : ''}`], { env: ENV, maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => error ? no(error) : ok(stdout))
+    asked = execFile('/bin/ps', ['-A', ...(marks ? ['-Eww'] : []), '-o', `pid=,ppid=,pgid=,stat=,lstart=${marks ? ',command=' : ''}`], { env: ENV, timeout: LONGEST_MS, killSignal: 'SIGKILL', maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => error ? no(error) : ok(stdout))
   })
   return said.split('\n').map(listed).filter(one => one && one.pid !== asked.pid)
 }
@@ -47,6 +48,11 @@ export function startOf(pid) {
   if (LINUX) return linuxProcess(pid)?.start ?? null
   if (process.platform !== 'darwin') return null
   return spawnSync('/bin/ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', timeout: 10000, env: ENV }).stdout?.trim() || null
+}
+
+export function bootOf() {
+  if (LINUX) return boot || null
+  return spawnSync('/usr/sbin/sysctl', ['-n', 'kern.bootsessionuuid'], { encoding: 'utf8', timeout: 2000, env: ENV }).stdout?.trim() || null
 }
 
 function childrenOf(pid) {
@@ -66,7 +72,8 @@ const leaderOf = number => linuxProcess(number)?.start ?? null
 export function family(root, mark, first = null) {
   const known = new Map()
   const leaders = new Map()
-  const since = first ? startedAt(first.started) : LINUX ? linuxProcess(root)?.at ?? 0 : Math.floor(Date.now() / 1000) * 1000
+  const since = first ? startedAt(first.started) : !root ? 0 : LINUX ? linuxProcess(root)?.at ?? 0 : Math.floor(Date.now() / 1000) * 1000
+  let looking = null
 
   function note(one, startOfLeader) {
     known.set(one.pid, one.start)
@@ -105,9 +112,10 @@ export function family(root, mark, first = null) {
     const at = new Map(all.map(one => [one.pid, one]))
     for (const [number, start] of leaders) if (at.has(number) && at.get(number).start !== start) leaders.delete(number)
     const found = new Set()
+    const leads = number => leaders.has(number) && (!!root || at.get(number)?.start === leaders.get(number))
     const marked = new Set(mark ? all.filter(one => one.at >= since && carries(one, mark)) : [])
     const belongs = one => known.get(one.pid) === one.start || found.has(one.parent) || one.parent === root || marked.has(one)
-      || (one.at >= since && (leaders.has(one.group) || leaders.has(one.session)))
+      || (one.at >= since && (leads(one.group) || leads(one.session)))
     for (let before = -1; before !== found.size;) {
       before = found.size
       for (const one of all) {
@@ -119,20 +127,29 @@ export function family(root, mark, first = null) {
     return [...found].map(pid => at.get(pid)).filter(one => !one.dead)
   }
 
-  const signal = (list, name) => {
-    for (const { pid } of list) try { process.kill(pid, name) } catch {}
-  }
+  const signal = (list, name) => { for (const { pid } of list) signalTo(pid, name) }
 
   return {
-    async look() {
-      if (walks) walk()
-      else mine(await everyProcess())
+    look() {
+      looking = (async () => { if (walks) walk(); else mine(await everyProcess()) })().catch(() => {})
+      return looking
     },
     async end() {
       const held = new Set()
-      for (const last = performance.now() + LONGEST_MS; ;) {
-        const left = mine(await everyProcess(true))
-        if (!left.length || performance.now() > last) return left.length
+      const last = performance.now() + LONGEST_MS
+      await looking
+      for (let left = []; ;) {
+        const listed = await everyProcess(true).catch(() => null)
+        if (listed) left = mine(listed)
+        if (listed && !left.length) return 0
+        if (performance.now() > last) {
+          signal(left, 'SIGKILL')
+          return Math.max(await stillThere(left), listed ? 0 : 1)
+        }
+        if (!listed) {
+          await sleep(50)
+          continue
+        }
         const fresh = left.filter(one => !held.has(`${one.pid} ${one.start}`))
         for (const one of fresh) held.add(`${one.pid} ${one.start}`)
         signal(fresh, 'SIGSTOP')
@@ -144,14 +161,25 @@ export function family(root, mark, first = null) {
   }
 }
 
+async function stillThere(list) {
+  const there = ({ pid }) => { try { return process.kill(pid, 0) } catch { return false } }
+  for (const last = performance.now() + 1000; performance.now() < last && list.some(there);) await sleep(20)
+  return list.filter(there).length
+}
+
 const running = one => !!one?.pid && startOf(one.pid) === one.started
 
-export async function endLeft({ pid, started, child, mark }, graceMs) {
-  if (process.platform === 'win32' || !Number.isInteger(pid) || !started) return 0
-  if (running({ pid, started })) {
-    process.kill(pid, 'SIGTERM')
-    for (const last = Date.now() + graceMs + LONGEST_MS; Date.now() < last && running({ pid, started });) await sleep(50)
-    if (running({ pid, started })) process.kill(pid, 'SIGKILL')
+export const signalTo = (pid, name) => { try { process.kill(pid, name) } catch {} }
+
+export async function endLeft({ pid, started, boot: since, child, mark }, graceMs) {
+  if (process.platform === 'win32') return 0
+  const now = bootOf()
+  const same = !!now && (LINUX ? started?.startsWith(`${now} `) : since === now)
+  if (same && running({ pid, started })) {
+    signalTo(pid, 'SIGTERM')
+    for (const last = Date.now() + graceMs + ENDING_MS; Date.now() < last && running({ pid, started });) await sleep(50)
+    if (running({ pid, started })) signalTo(pid, 'SIGKILL')
   }
-  return child?.started && (!LINUX || child.started.startsWith(`${boot} `)) ? family(null, mark, child).end() : 0
+  const first = same && child?.started ? child : null
+  return first || mark ? family(null, mark, first).end() : 0
 }

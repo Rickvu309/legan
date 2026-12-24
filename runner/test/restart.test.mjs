@@ -12,7 +12,7 @@ import { errorLine, redact } from '../redact.mjs'
 import { restarts, within } from '../restart.mjs'
 import { createUpdater } from '../update.mjs'
 import { calls } from './fake-agents.mjs'
-import { eventually, setup, WIDE } from './harness.mjs'
+import { eventually, pidIn, setup, WIDE } from './harness.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
 const POSIX = { skip: process.platform === 'win32' && 'uses links and signals of Linux and macOS' }
@@ -130,7 +130,7 @@ test('a service that stops on an error has ended an agent that does not listen, 
   const run = begin(t, ctx)
   const work = ctx.backend.queueRun({ prompt: '[leaves] [wait] [ignore-term]', folder: 'crash-2' })
   await ctx.backend.until(() => ctx.backend.events(work.id).some(event => event.type === 'started'), WIDE, 'the work to start')
-  const pids = [calls(ctx.dir)[0].pid, Number(readFileSync(join(ctx.home.tasks, 'crash-2', 'left.pid'), 'utf8'))]
+  const pids = [calls(ctx.dir)[0].pid, pidIn(join(ctx.home.tasks, 'crash-2', 'left.pid'))]
   t.after(() => { for (const pid of pids) if (alive(pid)) process.kill(pid, 'SIGKILL') })
   assert.deepEqual(pids.map(alive), [true, true])
   breakIt(ctx)

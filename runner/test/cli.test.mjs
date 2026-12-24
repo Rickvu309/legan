@@ -8,7 +8,7 @@ import { alive, legan } from '../home.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { calls } from './fake-agents.mjs'
 import { proxySwitch } from '../proxy-switch.mjs'
-import { eventually, setup, WIDE } from './harness.mjs'
+import { eventually, pidIn, setup, WIDE } from './harness.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
 
@@ -217,6 +217,30 @@ test('forget asks the server to drop this computer', async t => {
   const run = cli(envOf(ctx), ['forget'])
   assert.equal(await run.exited, 0, run.output())
   assert.equal(ctx.backend.machines.get(ctx.config.machineId).forgotten, true)
+})
+
+test('a runner that starts again ends the agent of a run that has no keeper any more', { skip: process.platform === 'win32' && 'Windows ends the whole tree by itself' }, async t => {
+  const ctx = await setup(t)
+  const { backend, dir, home } = ctx
+  const first = cli(envOf(ctx), ['start'])
+  t.after(() => first.child.kill('SIGKILL'))
+  const run = backend.queueRun({ prompt: '[leaves] [wait]', folder: 'restart-2' })
+  await backend.until(() => backend.events(run.id).some(e => e.type === 'started'), WIDE, 'started')
+  await eventually(() => home.readState().runs[run.id]?.kept, 'the agent in the state file')
+  const pids = [calls(dir)[0].pid, pidIn(join(home.tasks, 'restart-2', 'left.pid'))]
+  t.after(() => { for (const pid of pids) if (alive(pid)) process.kill(pid, 'SIGKILL') })
+  const keeper = home.readState().runs[run.id].kept.pid
+  process.kill(keeper, 'SIGSTOP')
+  first.child.kill('SIGKILL')
+  await first.exited
+  process.kill(keeper, 'SIGKILL')
+  await eventually(() => !alive(keeper), 'the keeper to end')
+  assert.deepEqual(pids.map(alive), [true, true])
+  const restarted = cli(envOf(ctx), ['start'])
+  t.after(() => restarted.child.kill('SIGKILL'))
+  await backend.settled(run.id)
+  assert.equal(backend.events(run.id).at(-1).reason, 'runner_restarted')
+  assert.deepEqual(pids.map(alive), [false, false])
 })
 
 test('a runner killed during a run reports it as runner_restarted on the next start, and never runs it again', async t => {

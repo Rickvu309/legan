@@ -1,9 +1,9 @@
-import { execFile } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 import { drained, keep } from './launch.mjs'
 
 const HEAD_BYTES = 256 * 1024
 const TAIL_BYTES = 768 * 1024
+const MOST_BYTES = 16 * 1024 * 1024
 const NO_INTERNET = /could not resolve|couldn't resolve|name resolution|name or service not known|nodename nor servname|getaddrinfo|ENOTFOUND|EAI_AGAIN|ENETUNREACH|network is unreachable|no such host|failed to lookup address|dial tcp|dns error|failed to establish a new connection/i
 const SANDBOX_SAID = /^(?:bwrap|sandbox-exec): /m
 
@@ -33,24 +33,39 @@ function record() {
   }
 }
 
-export function capture({ file, args, cwd, env }, { timeout, signal }) {
-  return new Promise(ok => {
-    execFile(file, args, { cwd, env, timeout, signal, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => ok({ ok: !error, timedOut: !!error?.killed && !signal.aborted, stdout, stderr })).stdin.end()
-  })
-}
-
-export async function runCheck({ file, args, cwd, env }, { log, timeout, signal, clean, onKept }) {
-  const output = record()
+async function ran({ file, args, cwd, env }, { timeout, signal, onKept }, listen) {
   const kept = keep({ file, args, cwd, env, onKept })
   let timedOut = false
   const timer = setTimeout(() => { timedOut = true; kept.stop() }, timeout)
   signal.addEventListener('abort', kept.stop, { once: true })
   if (signal.aborted) kept.stop()
-  kept.child.stdout.on('data', output.add)
-  kept.child.stderr.on('data', output.add)
-  const { code, ms, left, error } = await drained(kept)
+  listen(kept)
+  const result = await drained(kept)
   clearTimeout(timer)
   signal.removeEventListener('abort', kept.stop)
+  return { ...result, timedOut }
+}
+
+export async function capture(command, limits) {
+  const said = { stdout: [], stderr: [] }
+  let size = 0
+  const { code, left, error, timedOut } = await ran(command, limits, ({ child, stop }) => {
+    for (const [name, chunks] of Object.entries(said)) child[name].on('data', chunk => {
+      size += chunk.length
+      if (size > MOST_BYTES) stop()
+      else chunks.push(chunk)
+    })
+  })
+  const [stdout, stderr] = Object.values(said).map(chunks => String(Buffer.concat(chunks)))
+  return { ok: code === 0 && !left && !timedOut && size <= MOST_BYTES, timedOut, stdout, stderr: error ?? (left ? 'Something it started could not be ended.' : stderr) }
+}
+
+export async function runCheck(command, { log, timeout, signal, clean, onKept }) {
+  const output = record()
+  const { code, ms, left, error, timedOut } = await ran(command, { timeout, signal, onKept }, ({ child }) => {
+    child.stdout.on('data', output.add)
+    child.stderr.on('data', output.add)
+  })
   const note = timedOut ? `\nStopped after ${Math.round(timeout / 1000)} seconds, the longest a check may take.\n` : error ? `Couldn't start the check: ${error}\n` : ''
   const text = output.text()
   let unsaved = null

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { Socket } from 'node:net'
-import { family, startOf } from './family.mjs'
+import { bootOf, family, signalTo, startOf } from './family.mjs'
 
 const WINDOWS = process.platform === 'win32'
 const LOOK_MS = process.platform === 'darwin' ? 1000 : 250
@@ -15,7 +15,7 @@ let stopping = false
 let looking = null
 
 async function look() {
-  await kept?.look()
+  await kept.look()
   if (!over) looking = setTimeout(look, LOOK_MS)
 }
 
@@ -25,6 +25,7 @@ async function finish(result) {
   clearTimeout(looking)
   const ms = Math.round(performance.now() - began)
   const left = kept ? await kept.end() : 0
+  if (left && child?.pid && child.exitCode === null && child.signalCode === null) signalTo(child.pid, 'SIGKILL')
   if (WINDOWS && child?.pid) await (await import('./launch.mjs')).killTree(child.pid)
   say({ ended: { code: null, signal: null, ms, left, ...result } })
   if (runner.destroyed) process.exit(0)
@@ -54,8 +55,8 @@ function begin(asked) {
   child.once('error', error => finish({ error: error.message }))
   if (!child.pid) return
   child.once('exit', (code, signal) => finish({ code, signal }))
-  say({ kept: { pid: process.pid, started: startOf(process.pid), mark, child: { pid: child.pid, started: startOf(child.pid) } } })
-  void look()
+  say({ kept: { pid: process.pid, started: startOf(process.pid), ...(!WINDOWS && { boot: bootOf() }), mark, child: { pid: child.pid, started: startOf(child.pid) } } })
+  if (kept) void look()
 }
 
 for (const name of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(name, stop)
