@@ -11,7 +11,7 @@ import { MODELS } from './data.ts'
 import type { DraftKey } from './drafts.ts'
 import { saveDraft, useDraft } from './drafts.ts'
 import { replyDraftKey, useReplySending } from './replies.ts'
-import { COMPUTER_LINK, canStartWork, followUp, sessionOfIssue, setSessionModel, startWork, stopRun } from './sessions.ts'
+import { COMPUTER_LINK, canStartWork, followUp, markSeen, sessionOfIssue, setSessionModel, startWork, stopRun } from './sessions.ts'
 import { SessionActivities, SessionFiles, sessionMenuItems, useSessionOrPending } from './SessionView.tsx'
 import { sessionName } from './workList.ts'
 import { isLive, latestRun } from '../../lib/agent/agentSession.ts'
@@ -452,6 +452,8 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   const session = useSessionOrPending(sessionId)
   const runChoice = useRunChoice(session, context.issue, !!place)
   const live = !!session && isLive(latestRun(session))
+  const lastAt = session?.activities.at(-1)?.at
+  useEffect(() => { if (sessionId && lastAt) markSeen(sessionId) }, [sessionId, lastAt])
   const question = place && latestRun(session ?? { runs: [] })?.state === 'waiting_input' ? session?.activities.findLast(a => a.type === 'elicitation') : null
   const sending = useReplySending(session)
   const attach = useReplySources(session)

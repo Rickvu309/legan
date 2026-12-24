@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { AgentRun, AgentSession, Doc, DocumentVersion, RunState, SessionActivity } from '../../../../shared/index.ts'
 import { expect, waitFor, within } from 'storybook/test'
-import { update } from '../../lib/store.ts'
+import { getState, update } from '../../lib/store.ts'
 import { scriptLive } from '../../lib/remote/testing/liveScript.ts'
 import { foldEvents } from '../../lib/remote/testing/live.ts'
 import { expectNoReplay } from '../../design-system/testing/motion.ts'
@@ -92,6 +92,38 @@ export const SessionLiveHosted: Story = {
       await waitFor(() => expect(canvasElement.querySelector('.ses-response')).toHaveTextContent('The total is 42.'))
     })
     await waitFor(() => expect(canvasElement.querySelector('.ses-thread .ses-status')).toBeNull())
+  },
+}
+
+const showPage = (state: DocumentVisibilityState) => {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+  document.dispatchEvent(new Event('visibilitychange'))
+}
+
+export const SessionSeenWhenVisible: Story = {
+  ...page('/workbench', { setup: hostedRun }),
+  name: 'Session answer is seen on a visible page only, and when a hidden page comes back',
+  play: async ({ canvasElement }) => {
+    const session = () => getState().agentSessions.find(x => x.id === ID)!
+    const lastAt = () => session().activities.at(-1)!.at
+    await waitFor(() => expect(canvasElement.querySelector('.ses-thread .ses-status')).toHaveTextContent('Working…'))
+    server!.push({ type: 'started' }, { type: 'text', text: 'Reading the brief.', at: ago(-60) })
+    server!.stored()
+    await waitFor(() => expect(session().seenAt).toBe(lastAt()))
+    const before = session().seenAt
+    showPage('hidden')
+    try {
+      server!.push({ type: 'done', text: 'The total is 42.', at: ago(-120) })
+      server!.stored('done')
+      await waitFor(() => expect(canvasElement.querySelector('.ses-response')).toHaveTextContent('The total is 42.'))
+      await new Promise(resolve => setTimeout(resolve, 100))
+      await expect(session().seenAt).toBe(before)
+      showPage('visible')
+      await expect(session().seenAt).toBe(lastAt())
+      await expect(lastAt() > before!).toBe(true)
+    } finally {
+      delete (document as { visibilityState?: unknown }).visibilityState
+    }
   },
 }
 
