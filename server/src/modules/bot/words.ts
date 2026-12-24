@@ -10,7 +10,9 @@ export const whole = (text: string): string => text.replace(/[\uD800-\uDBFF]$/, 
 
 export const short = (text: string, chars: number): string => (text.length > chars ? `${whole(text.slice(0, chars - 1)).trimEnd()}…` : text)
 
-export const safeTitle = (title: string): string => short(oneLine(withoutAddresses(oneLine(title), () => false, '[link]')), TITLE_CHARS)
+const withoutCommands = (text: string): string => text.replace(/(?<![\p{L}\p{N}_])\/(?=\w)/gu, '∕')
+
+export const safeTitle = (title: string): string => short(withoutCommands(oneLine(withoutAddresses(oneLine(title), () => false, '[link]'))), TITLE_CHARS)
 
 export const folded = (text: string): string => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replaceAll('đ', 'd')
 
