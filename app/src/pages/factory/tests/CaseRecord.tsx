@@ -3,6 +3,7 @@ import { Button, Callout, PropertyList, PropertyRow, PropertySection, Textarea }
 import { hrefTo, navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { useFreshPulls } from '../delivery/useFreshPulls.ts'
+import { alsoOf, proofOf } from '../caseLinks.ts'
 import { dayText } from '../kit/kinds.ts'
 import { useCopyKeys } from '../kit/recordMenu.ts'
 import { RecordBody, Section, Title } from '../kit/RecordPage.tsx'
@@ -12,7 +13,7 @@ import { CaseActivity } from './CaseActivity.tsx'
 import { Awaiting, ResultTag, Standing } from './marks.tsx'
 import { lastOf, readyAgain, resultIn, type Orders, waitingFor, whenOf } from './model.ts'
 import { openNewTestRun } from './NewTestRun.tsx'
-import { Labels, MenuRow, NamedRow, criterionItems, criterionText, requirementItems, useLabelItems } from './pickers.tsx'
+import { Labels, MenuRow, NamedRow, PROOF, criterionItems, criterionText, proofItems, requirementItems, secondItems, useLabelItems } from './pickers.tsx'
 import { StepsEditor } from './CaseSteps.tsx'
 import { runPath, useOrders, useResults, useTester } from './store.ts'
 
@@ -25,6 +26,9 @@ export function CaseRecord({ testCase: saved }: { testCase: TestCase }) {
   const requirements = useRecords('requirements', testCase.project)
   const requirement = requirements.find(one => one.id === testCase.requirement)
   const criterion = criterionText(requirement?.criteria ?? [], testCase.criterion)
+  const also = alsoOf(testCase)
+  const second = criterionText(requirements.find(one => one.id === also?.requirement)?.criteria ?? [], also?.criterion ?? null)
+  const proof = proofOf(testCase)
   const runs = useStore(s => s.testRuns) ?? NONE
   const results = useResults()
   const orders = useOrders()
@@ -47,7 +51,8 @@ export function CaseRecord({ testCase: saved }: { testCase: TestCase }) {
         <Title className="tst-title" label="Test case title" value={testCase.title} onChange={title => edit({ title })} />
         <PropertyList className="tst-about">
           <MenuRow icon="facRequirements" label="Requirement" placeholder="Add requirement" search width={340} items={requirementItems(requirements, testCase.requirement, link => edit(link))}>{requirement?.title}</MenuRow>
-          {!!requirement?.criteria.length && <MenuRow icon="check" label="Criterion" placeholder="Choose a criterion" width={380} tip={criterion ?? undefined} items={criterionItems(requirement, testCase.criterion, id => edit({ criterion: id }))}>{criterion}</MenuRow>}
+          {!!requirement?.criteria.length && <MenuRow icon="check" label="Criterion" placeholder="Choose a criterion" width={380} tip={criterion ?? undefined} items={criterionItems(requirement, testCase.criterion, id => edit({ criterion: id, ...(!id && { also: null }) }))}>{criterion}</MenuRow>}
+          {criterion && (second || requirements.length > 1 || (requirement?.criteria.length ?? 0) > 1) && <MenuRow icon="plus" label="Together with" placeholder="Together with another criterion" search width={380} tip={second ?? undefined} items={secondItems(requirements, testCase, also, link => edit({ also: link }))}>{second}</MenuRow>}
         </PropertyList>
         <SaveProblem edits={edits} recordKey={testCase.key} />
         {testCase.archivedAt && (
@@ -67,6 +72,7 @@ export function CaseRecord({ testCase: saved }: { testCase: TestCase }) {
         <PropertyList>
           <PropertySection>
             <NamedRow label="Last result"><PropertyRow label="Last result"><Standing result={last} again={again} waiting={waiting} never="Never tested" /></PropertyRow></NamedRow>
+            <MenuRow named label="Proof" items={proofItems(proof, next => edit({ proof: next }))}>{PROOF[proof]}</MenuRow>
             <MenuRow named {...(!testCase.labels.length && { icon: 'tag' })} label="Labels" placeholder="Add labels" search items={labelItems}>{testCase.labels.length ? <Labels ids={testCase.labels} /> : null}</MenuRow>
           </PropertySection>
         </PropertyList>

@@ -1,10 +1,11 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { DecideAsk, DecideResult, FactorySuggestion } from '../../../../../shared/index.ts'
 import { Button, Icon, IconButton, openDialog, toast } from '../../../design-system/index.ts'
 import { ApiError, newRequestId } from '../../../lib/remote/index.ts'
 import { otherAddress } from '../../../lib/places/places.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
+import { outdated } from '../caseLinks.ts'
 import { contentMark } from '../mark.ts'
 import { KINDS, listPath, recordPath } from '../kit/kinds.ts'
 import { decide, undo } from './decide.ts'
@@ -86,17 +87,27 @@ export function SuggestionBox({ session }: { session: string }) {
   const [folded, setFolded] = useState(false)
   const { busy, note, press } = useDecide()
   const rows = useMemo(() => {
-    const records = { requirements, blueprints, workOrders }
+    const records = { requirements, blueprints, workOrders, testCases: undefined }
     return all.filter(item => item.session === session && item.state === 'open').toSorted((a, b) => a.at.localeCompare(b.at)).map((suggestion): RowData => {
       const record = suggestion.of ? records[COLLECTION[suggestion.kind]]?.find(one => one.id === suggestion.of) : null
       const text = record && { title: record.title, body: record.body ?? [], criteria: 'criteria' in record ? record.criteria ?? [] : [] }
       return {
         suggestion, count: openCount(suggestion), key: record?.key ?? null,
         title: (record ? record.title : suggestion.record?.title)?.trim() || KINDS[suggestion.kind].name,
-        stale: text ? openChanges(text, [suggestion]).filter(item => item.fit === 'stale').length : 0,
+        stale: text ? openChanges(text, [suggestion]).filter(item => item.fit === 'stale').length : outdated(suggestion.record?.checks ?? [], id => requirements?.find(one => one.id === id)) ? 1 : 0,
       }
     })
   }, [all, session, requirements, blueprints, workOrders])
+  const list = useRef<HTMLUListElement>(null)
+  const decided = useRef<number | null>(null)
+  useEffect(() => {
+    const at = decided.current
+    if (at === null || busy) return
+    decided.current = null
+    if (document.activeElement !== document.body) return
+    const left = list.current?.querySelectorAll<HTMLElement>('.fac-sug-open') ?? []
+    left[Math.min(at, left.length - 1)]?.focus()
+  }, [busy, rows])
   const total = rows.reduce((n, row) => n + row.count, 0)
   if (!rows.length) return note && <p className="fac-sug-note" role="status">{note}</p>
   const away = awayFrom(rows[0]!.suggestion)
@@ -112,7 +123,7 @@ export function SuggestionBox({ session }: { session: string }) {
         {!away && <Button kind="ghost" size="sm" disabled={busy} aria-label={`Reject ${scope}`} onClick={() => void every('reject')}>Reject all</Button>}
         {!away && rows.some(fits) && <Button size="sm" disabled={busy} aria-label={`Accept ${scope}`} onClick={() => void every('accept')}>Accept all</Button>}
       </header>
-      {!folded && <ul className="fac-sug-rows">{rows.map(row => <Row key={row.suggestion.id} row={row} busy={busy} press={press} />)}</ul>}
+      {!folded && <ul ref={list} className="fac-sug-rows">{rows.map((row, i) => <Row key={row.suggestion.id} row={row} busy={busy} press={(decision, items) => { decided.current = i; return press(decision, items) }} />)}</ul>}
       {note && <p className="fac-sug-note" role="status">{note}</p>}
     </section>
   )
@@ -136,7 +147,7 @@ function Row({ row, busy, press }: { row: RowData; busy: boolean; press: (decisi
       <Button kind="ghost" className="fac-sug-open" onClick={open} title={title}>
         <Icon name={ICON[kind]} size={14} />
         <span className="fac-sug-title">{title}</span>
-        <span className="fac-sug-count">{!key ? <>New<span className="sr-only"> {KINDS[kind].name.toLowerCase()}</span></> : stale === count ? 'Outdated' : stale ? `${stale} of ${count} outdated` : <>{count}<span className="sr-only"> {plural.select(count) === 'one' ? 'change' : 'changes'}</span></>}</span>
+        <span className="fac-sug-count">{stale === count ? <>Outdated{!key && <span className="sr-only"> {KINDS[kind].name.toLowerCase()}</span>}</> : !key ? <>New<span className="sr-only"> {KINDS[kind].name.toLowerCase()}</span></> : stale ? `${stale} of ${count} outdated` : <>{count}<span className="sr-only"> {plural.select(count) === 'one' ? 'change' : 'changes'}</span></>}</span>
       </Button>
       {!away && <span className="fac-sug-acts">
         <IconButton size="sm" icon="close" label={`Reject ${what}`} disabled={busy} onClick={() => choose('reject')} />

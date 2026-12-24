@@ -39,7 +39,7 @@ function blueprintStarts(record: Blueprint, state: AppState): Start[] {
   if (empty(record)) return [{ icon: 'pencil', label: 'Draft this blueprint', prompt: 'Draft this blueprint from the requirements it is linked to. ' }]
   return [
     { icon: 'checkCircle', label: 'Check it against its requirements', prompt: 'Check this blueprint against its requirements. Suggest changes where it misses something.' },
-    ...(approved ? [{ icon: 'facWorkOrders', label: 'Cut it into work orders', prompt: 'Cut this blueprint into work orders.' }] : []),
+    ...(approved ? [{ icon: 'facWorkOrders', label: 'Cut it into work orders', prompt: 'Cut this blueprint into work orders.' }, { icon: 'facTests', label: 'Suggest test cases', prompt: 'Suggest a test case for each acceptance criterion of this blueprint’s requirements.' }] : []),
   ]
 }
 
