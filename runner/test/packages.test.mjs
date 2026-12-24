@@ -5,7 +5,7 @@ import test from 'node:test'
 import { buildArgs, PACKAGE_HOMES, packageEnv } from '../agents.mjs'
 import { packageLists } from '../place.mjs'
 import { forgetOld } from '../work.mjs'
-import { FIX, UNIX, builder, editOnly } from './builder.mjs'
+import { FIX, SLOW_BUILD, UNIX, builder, editOnly } from './builder.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { commit, put, run } from './git-fixture.mjs'
 import { eventually } from './harness.mjs'
@@ -33,7 +33,7 @@ const next = (b, work, from) => b.order(work, { attempt: 2, from })
 test('the install runs first with the internet, and the agent and the checks both find what it left, without it', UNIX, async t => {
   const b = await installing(t, { checks: ['grep -q installed deps/tool && grep -q module "$HOME/kept/module"'] })
   const task = b.order(`const home = '.git/legan-home'; if (!fs.readFileSync('deps/tool', 'utf8') || !fs.readFileSync(home + '/kept/module', 'utf8')) throw 1; ${FIX}`)
-  const done = await b.last(task)
+  const done = await b.last(task, SLOW_BUILD)
   assert.equal(done.type, 'done', JSON.stringify(done))
   assert.deepEqual([done.evidence.checks[0].status, done.evidence.files.map(f => f.path), done.evidence.packages], ['passed', ['src/sum.js'], undefined])
   const online = b.calls.filter(call => call.online !== undefined).map(({ command, online }) => [command.slice(0, 8), online])

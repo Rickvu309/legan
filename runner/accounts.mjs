@@ -4,7 +4,7 @@ import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeF
 import { once } from 'node:events'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { AGENTS, personalSettings, quiet } from './agents.mjs'
+import { AGENTS, WITHOUT_OWN_SETTINGS, personalSettings, quiet } from './agents.mjs'
 import { Revoked, createApi } from './api.mjs'
 import { launch, resolveCommand } from './launch.mjs'
 import { codexLimits, limitOf } from './limits.mjs'
@@ -97,12 +97,19 @@ export function claudeAddress(settings = personalSettings(), env = process.env) 
   return { host: url.host, here: ON_THIS_COMPUTER.test(url.hostname), full: `${url.origin}${url.pathname}`.replace(/\/+$/, ''), carries: method => Boolean(keys[method]) }
 }
 
-export function onlyInOwnSettings({ method, address }) {
-  const at = settings => {
-    const found = claudeAddress(settings)
-    return found?.carries(method) ? found.host : null
-  }
-  return address !== undefined && at() === address && at({}) !== address
+const PARTS_OF = {
+  oauth_token: /^(?:ANTHROPIC_AUTH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN)$/,
+  api_key: /^ANTHROPIC_API_KEY$/,
+  third_party: /^(?!.*REGION)(?:AWS_|GOOGLE_|GCLOUD_|AZURE_|CLAUDE_CODE_(?:USE|SKIP)_|ANTHROPIC_(?:AWS|BEDROCK|VERTEX|FOUNDRY)_)/,
+}
+const plain = value => String(value ?? '').trim().replace(/^(?:true|yes|on)$/i, '1').replace(/^(?:0|false|no|off)$/i, '')
+
+function ownSettingsDecide(method) {
+  const own = personalSettings()
+  if (method === 'third_party') {
+    if (own.awsCredentialExport) return true
+  } else if (claudeAddress(own)?.full !== claudeAddress({})?.full) return true
+  return Object.entries(own.env ?? {}).some(([name, value]) => PARTS_OF[method]?.test(name) && plain(value) !== plain(process.env[name]))
 }
 
 function signedIn(home, agent, { method, email, organization, plan, expiresAt }, { key = null, address = null } = {}) {
@@ -124,12 +131,12 @@ function signedIn(home, agent, { method, email, organization, plan, expiresAt },
   }
 }
 
-async function readClaude(command, home, key) {
-  const { stdout } = await quiet(command, AGENTS.claude.signInCheck, home.tasks, READ_MS)
+async function readClaude(command, home, key, build) {
+  const { stdout } = await quiet(command, [...(build ? WITHOUT_OWN_SETTINGS : []), ...AGENTS.claude.signInCheck], home.tasks, READ_MS)
   const status = parsed(stdout)
   if (typeof status?.loggedIn !== 'boolean') return UNCLEAR
   if (!status.loggedIn) return OUT
-  return signedIn(home, 'claude', { method: status.authMethod, email: status.email, organization: status.orgId, plan: status.subscriptionType, expiresAt: status.loginExpiresAt }, { key, address: claudeAddress() })
+  return signedIn(home, 'claude', { method: status.authMethod, email: status.email, organization: status.orgId, plan: status.subscriptionType, expiresAt: status.loginExpiresAt }, { key, address: build ? claudeAddress({}) : claudeAddress() })
 }
 
 async function askCodex(command, cwd, method, params) {
@@ -175,9 +182,9 @@ async function readCodex(command, home, key) {
 
 const READERS = { claude: readClaude, codex: readCodex }
 
-export async function readAccount(agent, { command, home, key = null }) {
+export async function readAccount(agent, { command, home, key = null, build = false }) {
   mkdirSync(home.tasks, { recursive: true })
-  return command && READERS[agent] ? READERS[agent](command, home, key) : OUT
+  return command && READERS[agent] ? READERS[agent](command, home, key, build) : OUT
 }
 
 const names = ({ state, account }) => state === 'out' || (state === 'in' && (!METHODS[account.method].person || account.fingerprint !== null))
@@ -265,6 +272,19 @@ const agree = (sent, seen) => !sent || !seen || sent === seen
 function signInDiffers(sent, seen) {
   if (sent.method !== seen.method || !agree(sent.fingerprint, seen.fingerprint) || !agree(sent.mark, seen.mark)) return true
   return sent.address !== undefined && sent.address !== (seen.address?.custom ? seen.address.host : null)
+}
+
+export async function buildSignInProblem({ command, home, sent }) {
+  const wanted = async () => {
+    if (sent?.method) return sent
+    const { account } = await readAccount('claude', { command, home })
+    return account && { method: account.method, fingerprint: account.fingerprint }
+  }
+  const [asked, seen] = await Promise.all([wanted(), readAccount('claude', { command, home, build: true })])
+  const refused = (as, fix) => ({ reason: 'agent_signed_out', error: `Claude Code isn't signed in for builds on this computer${as}. A build doesn't load your own Claude Code settings, so a key, a sign-in script or a model address that is only there doesn't count. ${fix}` })
+  if (seen.state === 'out') return refused('', `To sign in, run this on that computer: ${ANYWHERE} account login claude`)
+  if (!ownSettingsDecide(asked?.method) && !(asked && seen.state === 'in' && signInDiffers(asked, seen.account))) return null
+  return refused(' as the account this work was sent to', 'Set the same names in the environment that starts the Legan runner, or take them out of those settings and connect the sign-in that is left in Legan (Router).')
 }
 
 export function keyDiffers(agent, method, line) {
