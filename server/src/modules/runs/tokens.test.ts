@@ -70,6 +70,24 @@ test('after a stopped turn, the turn’s own count says whether the total holds 
   assert.deepEqual(own({ haiku: [4, 9, 9, 9] }, before([{ haiku: [2, 1, 1, 20] }, 'cut', 'began'])), { haiku: [4, 9, 9, 9] })
 })
 
+test('of several stopped turns the total may hold any, and a turn that fits none of them is unknown', () => {
+  const twice = before([{ haiku: [30, 0, 0, 1] }, 'cut'], [{ haiku: [10, 0, 0, 1] }, 'cut', 'began'])
+  assert.deepEqual(own({ haiku: [15, 0, 0, 2] }, twice, { turn: [5, 0, 0, 1] }), { haiku: [5, 0, 0, 1] })
+  assert.deepEqual(own({ haiku: [35, 0, 0, 2] }, twice, { turn: [5, 0, 0, 1] }), { haiku: [5, 0, 0, 1] })
+  assert.deepEqual(own({ haiku: [5, 0, 0, 1] }, twice, { turn: [5, 0, 0, 1] }), { haiku: [5, 0, 0, 1] })
+  assert.equal(own({ haiku: [15, 0, 0, 2] }, twice, { turn: [7, 0, 0, 1] }), null)
+  assert.equal(own({ haiku: [5, 0, 0, 1] }, twice, { turn: [7, 0, 0, 1] }), null)
+  assert.equal(own({ haiku: [15, 0, 0, 2] }, twice), null)
+})
+
+test('a total that began again and grew past the old one is the turn’s own when the turn says so', () => {
+  const ten = before([{ haiku: [10, 0, 0, 1] }, 'finished'])
+  assert.deepEqual(own({ haiku: [25, 0, 0, 3] }, ten, { turn: [25, 0, 0, 3] }), { haiku: [25, 0, 0, 3] })
+  assert.deepEqual(own({ haiku: [25, 0, 0, 3] }, ten, { turn: [15, 0, 0, 2] }), { haiku: [15, 0, 0, 2] })
+  assert.deepEqual(own({ haiku: [25, 0, 0, 3] }, ten, { turn: [4, 0, 0, 1] }), { haiku: [15, 0, 0, 2] })
+  assert.equal(own({ haiku: [5, 0, 0, 1] }, ten, { turn: [4, 0, 0, 1] }), null)
+})
+
 test('a report that is no count is left out', () => {
   const sound = { fresh: 1, cached: 2, written: 3, output: 4 }
   assert.deepEqual(reportedTokens({ total: { opus: sound }, turn: 'many' }), { total: { opus: sound }, turn: undefined })
@@ -78,6 +96,8 @@ test('a report that is no count is left out', () => {
 })
 
 const DONE = { type: 'done', text: 'Done.' }
+const reported = (all: Four, turn?: Four) => ({ tokens: { ...total({ haiku: all }), ...(turn && { turn: counts(turn) }) } })
+const ended = (n: number) => ({ ...DONE, tokens: total({ haiku: [n, 0, 0, n] }) })
 
 async function desk(options?: Parameters<typeof bench>[0]) {
   const s = await bench(options)
@@ -111,6 +131,50 @@ test('each job of a conversation stores its own tokens, and an ending that arriv
   assert.equal((await s.job('talk', { ...DONE, tokens: total({ haiku: [40, 200, 200, 30] }) })).tokens, null)
   assert.deepEqual((await s.job('talk', { type: 'failed', error: 'Limit.', tokens: total({ haiku: [41, 210, 201, 33] }) })).tokens, shown('haiku', [1, 10, 1, 3]))
   assert.deepEqual((await s.job('talk', { type: 'stopped', tokens: total({ haiku: [45, 220, 210, 40] }) })).tokens, null)
+})
+
+test('a job whose check ran over time was cut, so the next job is counted by its own turn', async () => {
+  const s = await desk()
+  const cut = { ...DONE, unchecked: true, ...reported([6, 6859, 6918, 59]) }
+  const next = { ...DONE, ...reported([10, 21057, 7130, 187], [8, 21057, 271, 149]) }
+  await s.job('cut', { ...DONE, ...reported([2, 0, 6859, 38], [2, 0, 6859, 38]) })
+  await s.job('cut', cut)
+  assert.deepEqual((await s.job('cut', next)).tokens, shown('haiku', [8, 21057, 271, 149]))
+  await s.job('printed', { ...DONE, ...reported([2, 0, 6859, 38], [2, 0, 6859, 38]) })
+  await s.job('printed', { ...cut, finished: true })
+  assert.deepEqual((await s.job('printed', { ...DONE, ...reported([10, 21057, 7130, 187]) })).tokens, shown('haiku', [4, 14198, 212, 128]))
+})
+
+test('the job before is one that a computer took in this conversation, also when it never answered', async () => {
+  const s = await desk()
+  await s.job('talk', ended(10))
+  await s.runs.stop(s.person.accountId, (await s.start({ sessionId: 'talk' })).id)
+  assert.deepEqual((await s.job('talk', ended(14))).tokens, shown('haiku', [4, 0, 0, 4]), 'a job stopped in line used nothing')
+  const { id } = await s.start({ sessionId: 'talk' })
+  const [spec] = await s.claim(s.on)
+  assert.equal((await s.report(s.on.token, id, spec!.leaseToken, [{ seq: 1, type: 'failed', error: 'It closed.' }])).status, 200)
+  assert.equal((await s.job('talk', ended(20))).tokens, null, 'a job that a computer took may have used something')
+  const later = await s.start({ sessionId: 'talk' })
+  const [mine] = await s.claim(s.on)
+  await s.platform.db.query('update runs_runs set n = n + 1000 where session_id = $1 and id <> $2', ['talk', later.id])
+  await s.finish(s.on, later.id, mine!.leaseToken, ended(26))
+  assert.equal((await s.run(later.id)).tokens, null, 'a job that came later is not the one before')
+})
+
+test('the tokens of a job are kept once, not in its events too', async () => {
+  const s = await desk()
+  await s.job('talk', { ...DONE, tokens: total({ haiku: [10, 0, 100, 5] }) })
+  const { rows } = await s.platform.db.query<{ type: string; tokens: boolean }>("select type, data ? 'tokens' as tokens from runs_events order by seq")
+  assert.deepEqual(rows, [{ type: 'started', tokens: false }, { type: 'done', tokens: false }])
+})
+
+test('a week leaves out Factory work that uses no AI program', async () => {
+  const s = await desk()
+  const query = `from=${s.platform.clock.now().toISOString().slice(0, 10)}&zone=UTC`
+  const { id } = await s.job('talk', { ...DONE, tokens: total({ haiku: [10, 0, 100, 5] }) })
+  assert.equal((await s.week(query)).body.rows.length, 1)
+  await s.platform.db.query(`update runs_runs set work = '{"action":"checks"}' where id = $1`, [id])
+  assert.deepEqual((await s.week(query)).body.rows, [])
 })
 
 test('a conversation that moves to another program starts from zero there', async () => {
@@ -203,7 +267,7 @@ test('a week needs a real day, a real time zone and at most 31 days, and shows o
   const s = await desk()
   await s.job('talk', { ...DONE, tokens: total({ haiku: [10, 0, 100, 5] }) })
   const day = s.platform.clock.now().toISOString().slice(0, 10)
-  for (const query of ['zone=UTC', 'from=2026-02-30&zone=UTC', 'from=today&zone=UTC', `from=${day}`, `from=${day}&zone=Mars/Base`, `from=${day}&zone=%2B07:00`, `from=${day}&zone=UTC'`, `from=${day}&zone=UTC&days=32`, `from=${day}&zone=UTC&days=0`, `from=${day}&zone=UTC&days=`, `from=${day}&zone=UTC&days=%207`, `from=${day}&zone=UTC&days=0x7`]) assert.equal((await s.week(query)).status, 400, query)
+  for (const query of ['zone=UTC', 'from=2026-02-30&zone=UTC', 'from=today&zone=UTC', `from=${day}`, `from=${day}&zone=Mars/Base`, `from=${day}&zone=%2B07:00`, `from=${day}&zone=UTC'`, 'from=0000-01-01&zone=UTC', 'from=1999-12-31&zone=UTC', `from=${day}&zone=UTC&days=32`, `from=${day}&zone=UTC&days=0`, `from=${day}&zone=UTC&days=`, `from=${day}&zone=UTC&days=%207`, `from=${day}&zone=UTC&days=0x7`]) assert.equal((await s.week(query)).status, 400, query)
   assert.equal((await s.week(`from=${day}&zone=Asia/Ho_Chi_Minh&days=31`)).status, 200)
   assert.equal((await s.request('GET', `/api/runs/tokens?from=${day}&zone=UTC`)).status, 401)
   const other = await testSignIn(s.app, s.platform)

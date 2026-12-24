@@ -41,15 +41,25 @@ function since(total: Totals, before: Totals): Totals | null {
 
 const isSameUse = (a: Totals, b: Totals): boolean => Object.entries(a).every(([model, one]) => isSame(one, b[model] ?? NONE))
 
-function afterUnfinished({ total, turn }: Reported, stopped: Totals, before: readonly JobBefore[]): Totals | null {
+const isTurn = (own: Totals, turn: TokenCounts): boolean => Object.values(own).some(one => isSame(one, turn))
+
+function afterFinished({ total, turn }: Reported, before: Totals): Totals | null {
+  const own = since(total, before)
+  if (!turn || (own && isTurn(own, turn))) return own ?? total
+  return isTurn(total, turn) ? total : own
+}
+
+function afterUnfinished({ total, turn }: Reported, before: readonly JobBefore[]): Totals | null {
   const at = before.findIndex(job => job.finished || job.began || !job.total)
-  const base = before[at]
-  if (!base?.total) return null
-  const forgotten = since(total, base.finished ? base.total : {}) ?? total
-  const kept = since(total, stopped)
-  if (!kept || isSameUse(kept, forgotten)) return forgotten
-  const right = [kept, forgotten].filter(own => turn && Object.values(own).some(one => isSame(one, turn)))
-  return right.length === 1 ? right[0] ?? null : null
+  const oldest = before[at]
+  if (!oldest?.total) return null
+  const totals: (Totals | null)[] = before.slice(0, at + 1).map(job => job.total)
+  if (!oldest.finished) totals.push({})
+  const possible = totals.map(one => one && since(total, one)).filter(own => own !== null)
+  const fitting = turn ? possible.filter(own => isTurn(own, turn)) : possible
+  const [own] = fitting
+  if (own) return fitting.every(one => isSameUse(one, own) && isSameUse(own, one)) ? own : null
+  return !turn || isTurn(total, turn) ? total : null
 }
 
 function ofCodex(total: Totals, before: Totals): Totals {
@@ -63,7 +73,7 @@ export function ownTokens(reported: Reported, { agent, resumed, before }: { agen
   const [last] = before
   if (!last?.total) return null
   if (agent === 'codex') return used(ofCodex(reported.total, last.total))
-  const own = last.finished ? since(reported.total, last.total) ?? reported.total : afterUnfinished(reported, last.total, before)
+  const own = last.finished ? afterFinished(reported, last.total) : afterUnfinished(reported, before)
   return own && used(own)
 }
 
@@ -80,7 +90,7 @@ function isZone(zone: string): boolean {
   }
 }
 
-const weekQuery = z.object({ from: z.iso.date(), days: z.string().regex(/^\d{1,2}$/).transform(Number).pipe(z.number().int().min(1).max(31)).default(7), zone: z.string().refine(isZone, 'Not a time zone.') })
+const weekQuery = z.object({ from: z.iso.date().refine(day => day >= '2000', 'Too early.'), days: z.string().regex(/^\d{1,2}$/).transform(Number).pipe(z.number().int().min(1).max(31)).default(7), zone: z.string().refine(isZone, 'Not a time zone.') })
 
 const isUnknownZone = (error: unknown): boolean => error instanceof Error && 'code' in error && error.code === '22023'
 

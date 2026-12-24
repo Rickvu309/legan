@@ -985,7 +985,7 @@ const dropFreshPrompt = (tx: Tx, row: RunRow) => tx.query('update runs_runs set 
 async function jobsBefore(tx: Tx, row: RunRow): Promise<JobBefore[]> {
   if (!row.agent_session_id) return []
   const { rows } = await tx.query<JobBefore>(
-    `select r.resume_session_id is null as began, coalesce(e.type = 'done' or e.data->>'finished' = 'true', false) as finished, r.tokens->'total' as total,
+    `select r.resume_session_id is null as began, coalesce(e.data->>'finished' = 'true' or (e.type = 'done' and e.data->>'unchecked' is distinct from 'true'), false) as finished, r.tokens->'total' as total,
        case when jsonb_typeof(e.data->'costUsd') = 'number' then (e.data->>'costUsd')::float8 end as cost
      from runs_runs r left join lateral (select type, data from runs_events where run_id = r.id and type in ('done', 'question', 'failed', 'stopped') order by seq desc limit 1) e on true
      where r.account_id = $1 and r.session_id = $2 and r.claimed_by is not null and (r.agent_session_id = $3 or r.resume_session_id = $3) and r.n < (select n from runs_runs where id = $4)
