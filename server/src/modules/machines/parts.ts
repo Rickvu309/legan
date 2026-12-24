@@ -6,7 +6,7 @@ import type { Report } from './poll.ts'
 import type { Computer } from './store.ts'
 
 export type MachineRef = { accountId: AccountId; machineId: MachineId; name: string }
-export type MachineChange = 'revoked' | 'paused' | 'resumed'
+export type MachineChange = 'revoked' | 'paused' | 'resumed' | 'limit'
 export type ChangeHandler = (tx: Tx, machine: MachineRef, change: MachineChange) => Promise<void>
 
 export type Part = {

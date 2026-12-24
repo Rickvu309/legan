@@ -46,6 +46,7 @@ export type Store = {
   get(accountId: AccountId, machineId: MachineId): Promise<Computer | null>
   revoke(accountId: AccountId, machineId: MachineId, onRevoked: () => void): Promise<boolean>
   setPaused(accountId: AccountId, machineId: MachineId, paused: boolean): Promise<Computer | null>
+  setAtOnce(accountId: AccountId, machineId: MachineId, atOnce: number): Promise<Computer | null>
   mayClaim(tx: Tx, machineId: MachineId): Promise<boolean>
   hold(tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<Computer[]>
   revokedAmong(machineIds: MachineId[]): Promise<MachineId[]>
@@ -192,6 +193,20 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
         await changed(tx, { accountId, machineId, name: row.name }, paused ? 'paused' : 'resumed')
         await mirror.reconcile(tx, machineId)
         return toComputer(next)
+      })
+    },
+
+    async setAtOnce(accountId: AccountId, machineId: MachineId, atOnce: number): Promise<Computer | null> {
+      return db.tx(async tx => {
+        const { rows } = await tx.query<ListedRow>(
+          `update machines_computers set at_once = $3 where account_id = $1 and id = $2 and revoked_at is null returning ${COLUMNS}`,
+          [accountId, machineId, atOnce],
+        )
+        const row = rows[0]
+        if (!row) return null
+        await changed(tx, { accountId, machineId, name: row.name }, 'limit')
+        await mirror.reconcile(tx, machineId)
+        return toComputer(row)
       })
     },
 

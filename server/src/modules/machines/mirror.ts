@@ -19,9 +19,10 @@ export type ComputerRow = {
   last_seen_at: Date | null
   runner_version: string | null
   paused_at: Date | null
+  at_once: number
 }
 
-export const COMPUTER_COLUMNS = 'name, os, agents, repos, commands, proxy, github, last_seen_at, runner_version, paused_at'
+export const COMPUTER_COLUMNS = 'name, os, agents, repos, commands, proxy, github, last_seen_at, runner_version, paused_at, at_once'
 
 export function shownComputer(row: ComputerRow, now: Date): Shown {
   const seen = row.last_seen_at
@@ -31,6 +32,7 @@ export function shownComputer(row: ComputerRow, now: Date): Shown {
     ...freshness(seen, now),
     lastSeenAt: seen?.toISOString() ?? null,
     pausedAt: row.paused_at?.toISOString() ?? null,
+    atOnce: row.at_once,
     agents: row.agents,
     repos: row.repos,
     commands: row.commands,
@@ -42,7 +44,7 @@ export function shownComputer(row: ComputerRow, now: Date): Shown {
 }
 
 const SHOWN: Record<keyof Shown, true> = {
-  name: true, os: true, status: true, detailsOld: true, lastSeenAt: true, pausedAt: true, agents: true, repos: true, commands: true, proxy: true, github: true, runnerVersion: true, updateAvailable: true,
+  name: true, os: true, status: true, detailsOld: true, lastSeenAt: true, pausedAt: true, atOnce: true, agents: true, repos: true, commands: true, proxy: true, github: true, runnerVersion: true, updateAvailable: true,
 }
 export const SHOWN_FIELDS: readonly string[] = Object.keys(SHOWN)
 

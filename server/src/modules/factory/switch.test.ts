@@ -47,7 +47,7 @@ const REFUSED: Record<string, (t: Bench) => { path?: string; body: Record<string
 }
 
 const ALLOWED = [
-  'DELETE /machines/:id', 'DELETE /machines/:id/accounts/:accountId', 'POST /machines/:id/accounts', 'POST /machines/pairing', 'PUT /machines/:id/paused',
+  'DELETE /machines/:id', 'DELETE /machines/:id/accounts/:accountId', 'POST /machines/:id/accounts', 'POST /machines/pairing', 'PUT /machines/:id/at-once', 'PUT /machines/:id/paused',
   'POST /runs', 'POST /runs/:id/rerun', 'POST /runs/:id/stop', 'POST /runs/resolve',
 ]
 
