@@ -192,7 +192,7 @@ function release() {
   }, 100)
 }
 
-export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']> }
+export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; every?: Platform['every']; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']> }
 
 async function openPlatform(options: TestPlatformOptions, template?: string): Promise<TestPlatform> {
   open++
@@ -264,7 +264,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     files: diskFileStore(config.filesDir),
     mail: memoryMail(),
     shutdown: shutdown.signal,
-    every: () => {},
+    every: options.every ?? (() => {}),
     logs,
     database,
     mayBuild(accountId, may = true) {
