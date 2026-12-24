@@ -122,7 +122,7 @@ export const IssueResultMarks: Story = {
 
 export const IssueResultsAt320: Story = {
   ...inFrame('pages--issue-five-results-dark', 320, 'Five results at 320px'),
-  name: 'Results at 320px keep a long file name and both buttons inside the page',
+  name: 'Results at 320px show a long file name whole and keep both buttons inside the page',
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, 'pages--issue-five-results-dark', (found: Document) => found.querySelectorAll('.ses-made li').length === 3)
     const column = doc.querySelector('.iss-main')!.getBoundingClientRect()
@@ -131,5 +131,10 @@ export const IssueResultsAt320: Story = {
       await expect(left, el.textContent).toBeGreaterThanOrEqual(column.left - 8.5)
       await expect(right, el.textContent).toBeLessThanOrEqual(column.right + .5)
     }
+    const name = [...doc.querySelectorAll('.ses-made .ses-doc-title')].find(el => el.textContent === LONG_FILE)!
+    await expect(name.getBoundingClientRect().height, 'the long name takes more than two lines').toBeGreaterThan(2 * parseFloat(getComputedStyle(name).lineHeight))
+    await expect(name.scrollHeight, 'no line of the long name is cut').toBeLessThanOrEqual(name.clientHeight)
+    await expect(name.scrollWidth, 'no end of the long name is cut').toBeLessThanOrEqual(name.clientWidth)
+    for (const el of [doc.documentElement, doc.querySelector('.iss-body')!]) await expect(el.scrollWidth, 'nothing scrolls sideways').toBeLessThanOrEqual(el.clientWidth)
   },
 }
