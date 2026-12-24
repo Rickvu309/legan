@@ -25,6 +25,8 @@ type AgentContext = {
   quote?: Quote | null
 }
 
+type Typed = { text: string; from: number; to: number }
+
 type AgentPanel = {
   key: string
   path: string
@@ -41,6 +43,10 @@ type AgentPanel = {
   connection?: string | undefined
   quote?: Quote | null
   quoteKey?: string | undefined
+  talk?: 'asking' | 'on'
+  context?: AgentContext | undefined
+  words?: string | undefined
+  typed?: Typed | undefined
 }
 
 type IssueDraft = {
@@ -112,6 +118,7 @@ type LaterState = {
   refusedRuns?: Record<string, string>
   rerunning?: Record<string, Rerun | null>
   remote?: { status: string }
+  conversation?: boolean
 }
 
 export type AppState = Synced & AreaState & LaterState

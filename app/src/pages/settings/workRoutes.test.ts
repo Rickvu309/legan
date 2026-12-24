@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import type { AgentAccount, Computer, SourceSetting } from '../../../../shared/index.ts'
+import type { AppState } from '../../lib/store.ts'
 import { settingOf, withRoute } from './savedRoutes.ts'
 import { WORK_ROWS, accountOf, choosable, defaultChoices, lineOf, optionsFor, routeOf, valueOf } from './workRoutes.ts'
 
@@ -37,6 +38,14 @@ test('the default names its program, and drafting offers only Claude Code', () =
   assert.deepEqual(optionsFor(CHAT, null, accounts, 'codex').map(one => one.label), ['Default (Codex)', 'Claude Code, t•••@k•••.com', 'Codex, d•••@s•••.com'])
   assert.deepEqual(optionsFor(DRAFTING, null, accounts, 'codex').map(one => one.label), ['Default (Claude Code)', 'Claude Code, t•••@k•••.com'])
   assert.equal(routeOf(DRAFTING, { factory_chat: to(codex) }), null)
+})
+
+test('the conversation has its row after mail and Telegram, only while the server says that it is on', () => {
+  const settings = {} as AppState['settings']
+  const kinds = (conversation?: boolean) => WORK_ROWS.filter(one => one.shown?.({ settings, ...(conversation !== undefined && { conversation }) }) ?? true).map(one => one.kind)
+  assert.deepEqual(kinds(true).slice(2, 4), ['message', 'thread'])
+  assert.deepEqual([kinds(false).includes('thread'), kinds().includes('thread')], [false, false])
+  assert.deepEqual(optionsFor(row('thread'), null, choosable([LAPTOP], [claude, codex]), 'codex').map(one => one.label), ['Default (Claude Code)', 'Claude Code, t•••@k•••.com'])
 })
 
 test('two accounts that look alike are told apart by their computer', () => {
