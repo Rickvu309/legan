@@ -89,6 +89,7 @@ export function setPollHold(platform: Platform, holdMs: number, beatMs = POLL_BE
 const pairBody = z.object({ code: z.string().max(32), name: text(100), os: text(100), previousToken: z.string().max(200).optional() })
 
 const pauseBody = z.object({ paused: z.boolean() })
+const atOnceBody = z.object({ atOnce: z.number().int().min(1).max(4) })
 
 function bearer(c: Context<Env>): string | null {
   return /^Bearer\s+(\S+)$/i.exec(c.req.header('authorization') ?? '')?.[1] ?? null
@@ -327,6 +328,14 @@ export const machines: Module<MachinesHandle> = {
           const machineId = parseId('mach', c.req.param('id'))
           if (!machineId || !(await store.askToLook(accountId, machineId))) throw new HttpError(404, 'not_found', 'Nothing is here.')
           return c.body(null, 202)
+        })
+        app.put('/machines/:id/at-once', async c => {
+          const accountId = await accounts.requireAccount(c)
+          const machineId = parseId('mach', c.req.param('id'))
+          const { atOnce } = atOnceBody.parse(await c.req.json())
+          const computer = machineId && (await store.setAtOnce(accountId, machineId, atOnce))
+          if (!computer) throw new HttpError(404, 'not_found', 'Nothing is here.')
+          return c.json({ computer })
         })
         app.post('/runner/pair', async c => {
           const body = pairBody.parse(await c.req.json())

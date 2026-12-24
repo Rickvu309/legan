@@ -5,7 +5,7 @@ import { decide, mayUse, placeFor, type Bound, type Chosen, type Decision, type 
 import { defaultComputer, settingFor } from './setting.ts'
 import { AGENT_NAMES, saysWaiting } from './waits.ts'
 
-export type Known = SourceFacts & { settings: unknown; blocked: ReadonlyMap<string, 'runner_outdated' | 'windows'>; knowModes: ReadonlySet<string> }
+export type Known = SourceFacts & { settings: unknown; blocked: ReadonlyMap<string, 'runner_outdated' | 'windows'>; knowModes: ReadonlySet<string>; limits: ReadonlyMap<string, number> }
 
 export type Asked = { kind: WorkKind; starter: string; pick?: SourcePick | null; earlier?: Earlier | null; repository?: string | null; machine?: string | null; modes?: boolean; outside?: boolean }
 
