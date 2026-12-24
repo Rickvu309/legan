@@ -85,7 +85,7 @@ export function Settings({ source, said, on, clear }: { source: Source; said: st
     ? <Stack className="bot-settings" padding={4}><Callout role="alert" tone="error" title="Couldn’t load Bot settings"><Stack align="start">Check your connection and try again.<Button size="sm" onClick={() => void retry()}>Try again</Button></Stack></Callout></Stack>
     : <Stack padding={8} align="center"><Spinner label="Loading Bot settings" /></Stack>
   const change = (wanted: BotNoticesChange) => void save(wanted)
-  const access = mayDo(on, now.connected)
+  const access = mayDo(on, now)
   const paused = now.pause && { value: 'now', label: now.pause.until ? pausedUntil(now.pause.until) : 'Until I turn notices on' }
   return (
     <Stack className="bot-settings" padding={4} gap={6}>
@@ -141,7 +141,7 @@ export function Settings({ source, said, on, clear }: { source: Source; said: st
       </SettingsSection>
       {clear && <SettingsSection title="Conversation">
         <SettingsCard>
-          <SettingsRow label="Delete conversation" description="Your work items stay."><Button size="sm" onClick={clear}>Delete…</Button></SettingsRow>
+          <SettingsRow label="Delete conversation" description="Your issues stay, with the text you sent."><Button size="sm" onClick={clear}>Delete…</Button></SettingsRow>
         </SettingsCard>
       </SettingsSection>}
     </Stack>

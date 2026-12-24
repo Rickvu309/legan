@@ -5,13 +5,14 @@ import type { IdentityHandle } from '../identity/index.ts'
 import type { NeedsHandle } from '../needs/index.ts'
 import type { RunsHandle, RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import { change, changeBody, enrol, keyOf, less, lessText, lockPerson, pause, quietOf, sentToday, shown, takeOver, verdictOn, zoneFor, type Kind, type Pause, type Person, type Reached, type Verdict } from './controls.ts'
+import { change, changeBody, enrol, keyOf, less, lessText, lockPerson, pause, quietOf, readsOf, sentToday, shown, takeOver, verdictOn, zoneFor, type Kind, type Pause, type Person, type Reached, type Verdict } from './controls.ts'
 import { EVENING, inQuiet, isMorning, localAt, nextLook, restWaitsFor, type Local } from './day.ts'
 import { APP, holdBack, keepInApp, record } from './entries.ts'
 import { dueText, hiddenText, itemsIn, messageText, noticeText, replyHint, ZONE_TEXT, type Told } from './noticeWords.ts'
 import { privateIssues } from './needs.ts'
 import type { MayGo, Speak, Voice, Waiting } from './voice.ts'
 
+const ZONE_KEY = 'zone:'
 const CHANGED_TOPIC = 'runs.changed.bot'
 const SEND_TOPIC = 'bot.notice'
 const SECOND = 1000
@@ -105,7 +106,7 @@ export function createNotices({ platform, identity, work, records, voice, needs,
   async function askZone(tx: Tx, accountId: AccountId, person: Person, workspace: string | null, channel: string): Promise<void> {
     if (isSilent() || person.zone || workspace || person.zone_asked_at) return
     await tx.query('update bot_notice_people set zone_asked_at = $2 where account_id = $1', [accountId, clock.now()])
-    await voice.say(tx, accountId, { key: `zone:${accountId}`, channel, text: ZONE_TEXT, ownOnly: true, unasked: true })
+    await voice.say(tx, accountId, { key: `${ZONE_KEY}${accountId}:${clock.now().getTime()}`, channel, text: ZONE_TEXT, ownOnly: true, unasked: true })
   }
 
   async function sawQuestion(accountId: AccountId, run: RunView, need: Need): Promise<boolean> {
@@ -128,8 +129,8 @@ export function createNotices({ platform, identity, work, records, voice, needs,
     const need = (await needs.list(accountId)).find(one => one.run === runId && KINDS[one.reason])
     const kind = need && KINDS[need.reason]
     if (!need || !kind || (await isDecided(accountId, run)) || new Date(need.since) <= (await startedAt()) || (await sawQuestion(accountId, run, need)) || !(await here(accountId))) return
-    const [reachable, zone, secret] = await Promise.all([reached(accountId), needs.zone(accountId), privateIssues(records, accountId, [need])])
-    const hidden = need.issue !== null && secret.has(need.issue)
+    const [reachable, zone, secret] = await Promise.all([reached(accountId), needs.zone(accountId), privateIssues(records, accountId, [{ issue: run.issueId }])])
+    const hidden = run.issueId !== null && secret.has(run.issueId)
     const fact = factOf(need, run)
     const key = keyOf(accountId, fact)
     await db.tx(async tx => {
@@ -188,6 +189,7 @@ export function createNotices({ platform, identity, work, records, voice, needs,
       const still = told.filter(one => person[one.kind] !== 'off')
       const heldBack = verdict.heldBack ?? (still.length < told.length ? 'kind_off' : channel === from || channel === APP ? null : 'moved')
       if (!heldBack && channel === from) return true
+      if (heldBack && key.startsWith(ZONE_KEY)) await tx.query('update bot_notice_people set zone_asked_at = null where account_id = $1', [accountId])
       if (heldBack) await holdBack(tx, accountId, key, heldBack)
       else await keepInApp(tx, accountId, key, now)
       if (channel !== APP) for (const { entryId, needId } of still) await wait(tx, accountId, entryId, needId, until ?? restWaitsFor(quietOf(person), local.minute))
@@ -213,20 +215,20 @@ export function createNotices({ platform, identity, work, records, voice, needs,
         if (await isKnown(tx, accountId, need.id)) continue
         const hidden = isHidden(need)
         const isTold = verdict.heldBack === null && !silent
-        if (hidden && isTold) await tellOnce(tx, accountId, need.id, null, 'due')
-        const entryId = hidden ? null : await write(tx, accountId, { kind: 'due', need, hidden }, need.id, dueText(need, now, used), verdict)
+        if (hidden && isTold && verdict.channel !== APP) await tellOnce(tx, accountId, need.id, null, 'due')
+        const entryId = hidden && isTold && verdict.channel !== APP ? null : await write(tx, accountId, { kind: 'due', need, hidden }, need.id, hidden ? hiddenText('due') : dueText(need, now, used), verdict)
         if (isTold) told.push({ kind: 'due', need, hidden, entryId })
       }
       const open = verdictOn('needs_you', { ...person, needs_you: 'at_once' }, reachable, local, now, { inMessage: true })
       if (open.heldBack !== 'paused' && !silent) {
-        const { rows } = await tx.query<{ entry_id: string; need_id: string; kind: Kind }>(
+        const { rows } = await tx.query<{ entry_id: string; need_id: string; kind: Kind; item: string | null; hidden: boolean }>(
           `with gone as (delete from bot_notice_waits where account_id = $1 and ($2 = 'morning' or until = 'evening') returning entry_id, need_id)
-           select gone.entry_id, gone.need_id, e.subkind as kind from gone join bot_entries e on e.id = gone.entry_id order by e.at, e.seq`,
+           select gone.entry_id, gone.need_id, e.subkind as kind, e.item_id as item, e.content->>'path' = '' as hidden from gone join bot_entries e on e.id = gone.entry_id order by e.at, e.seq`,
           [accountId, at],
         )
-        for (const { entry_id, need_id, kind } of rows) {
+        for (const { entry_id, need_id, kind, item, hidden } of rows) {
           const need = list.find(one => one.id === need_id)
-          if (need && person[kind] !== 'off' && !told.some(one => one.need.id === need.id)) told.push({ kind, need, hidden: isHidden(need), entryId: entry_id })
+          if (need && person[kind] !== 'off' && !told.some(one => one.need.id === need.id)) told.push({ kind, need, hidden: hidden || isHidden(need) || (item !== null && !need.issue), entryId: entry_id })
         }
       }
       if (at === 'morning') await tx.query('update bot_notice_people set morning_on = $2 where account_id = $1', [accountId, local.day])
@@ -317,8 +319,8 @@ export function createNotices({ platform, identity, work, records, voice, needs,
   })
 
   async function view(accountId: AccountId) {
-    const [reachable, zone] = await Promise.all([reached(accountId), needs.zone(accountId)])
-    return shown(await db.tx(tx => lockPerson(tx, accountId, clock.now())), reachable, zone, clock.now())
+    const [reachable, zone, reads] = await Promise.all([reached(accountId), needs.zone(accountId), readsOf(db, accountId)])
+    return shown(await db.tx(tx => lockPerson(tx, accountId, clock.now())), reachable, zone, reads, clock.now())
   }
 
   return {
