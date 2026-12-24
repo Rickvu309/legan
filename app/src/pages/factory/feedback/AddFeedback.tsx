@@ -1,5 +1,4 @@
 import { useMemo, useRef, useState } from 'react'
-import type { FeedbackType } from '../../../../../shared/index.ts'
 import { Button, Dialog, Field, Input, SegmentedControl, Select, Tag, Textarea, openDialog, toast } from '../../../design-system/index.ts'
 import { FileRow } from '../../../lib/files/FileView.tsx'
 import { ACCEPT } from '../../../lib/files/files.ts'
@@ -7,7 +6,7 @@ import type { DraftKey } from '../kit/edits.ts'
 import { saveDraft } from '../../../lib/drafts.ts'
 import { newRequestId } from '../../../lib/remote/index.ts'
 import { navigate } from '../../../lib/router.ts'
-import { useStore } from '../../../lib/store.ts'
+import { getState, useStore } from '../../../lib/store.ts'
 import { useUploads } from '../../../lib/uploads/uploads.ts'
 import { arrived, factoryApi } from '../api.ts'
 import { recordPath } from '../kit/kinds.ts'
@@ -16,6 +15,7 @@ import { TypeTag } from './marks.tsx'
 import { SOURCES, TYPE, TYPES, counted } from './model.ts'
 import { MAX_WORDS, MOST_AT_ONCE, readPasted } from './paste.ts'
 import { titleFrom } from './words.ts'
+import { readForm, writeForm, type FeedbackForm } from './form.ts'
 
 type Mode = 'one' | 'many'
 
@@ -34,13 +34,17 @@ function useAddDraft(key: DraftKey): [string, (text: string) => void] {
   return [text, value => saveDraft(key, value)]
 }
 
+function useForm(project: string): [FeedbackForm, (change: Partial<FeedbackForm>) => void] {
+  const key = `factory:feedback-form:${project}` as const
+  const saved = useStore(s => s.composerDrafts[key] ?? '')
+  return [readForm(saved), change => saveDraft(key, writeForm({ ...readForm(getState().composerDrafts[key] ?? ''), ...change }))]
+}
+
 function AddFeedback({ project, first, close }: { project: string; first: Mode; close: () => void }) {
   const [mode, setMode] = useState<Mode>(first)
   const [words, setWords] = useAddDraft(`factory:new:feedback:${project}`)
   const [pasted, setPasted] = useAddDraft(`factory:new:feedback-many:${project}`)
-  const [from, setFrom] = useState('')
-  const [source, setSource] = useState('')
-  const [type, setType] = useState<FeedbackType>('other')
+  const [{ from, source, type }, setForm] = useForm(project)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const uploads = useUploads()
@@ -76,6 +80,7 @@ function AddFeedback({ project, first, close }: { project: string; first: Mode; 
         const made = await factoryApi().createFeedback({ requestId: requestFor(input), ...input })
         await arrived('feedback', made.id)
         setWords('')
+        setForm({ from: '', source: '', type: 'other' })
         toast(`${made.key} created`, { action: 'Open', onAction: () => navigate(recordPath('feedback', made.key)), replaceKey: 'feedback' })
       } else {
         const input = { project, items: good.map(({ item: { receivedAt, ...item } }) => ({ ...item, ...(receivedAt && { receivedAt }) })) }
@@ -83,6 +88,7 @@ function AddFeedback({ project, first, close }: { project: string; first: Mode; 
         const last = made.at(-1)
         if (last) await arrived('feedback', last.id)
         setPasted('')
+        setForm({ source: '' })
         toast(`${counted(made.length, 'piece', 'pieces')} of feedback created`, { replaceKey: 'feedback' })
       }
       close()
@@ -116,9 +122,9 @@ function AddFeedback({ project, first, close }: { project: string; first: Mode; 
               <Textarea bordered ref={text} rows={6} placeholder="Use their own words" value={words} onChange={event => { setWords(event.target.value); setProblem('') }} />
             </Field>
             <div className="fb-fields">
-              <Field label="From"><Input placeholder="Name or email" maxLength={320} value={from} onChange={event => setFrom(event.target.value)} /></Field>
-              <Field label="Source"><Select variant="field" ariaLabel="Source" placeholder="Choose" options={SOURCE_OPTIONS} value={source} onChange={setSource} /></Field>
-              <Field label="Type"><Select variant="field" ariaLabel="Type" options={TYPE_OPTIONS} value={type} onChange={value => setType(value as FeedbackType)} /></Field>
+              <Field label="From"><Input placeholder="Name or email" maxLength={320} value={from} onChange={event => setForm({ from: event.target.value })} /></Field>
+              <Field label="Source"><Select variant="field" ariaLabel="Source" placeholder="Choose" options={SOURCE_OPTIONS} value={source} onChange={value => setForm({ source: value })} /></Field>
+              <Field label="Type"><Select variant="field" ariaLabel="Type" options={TYPE_OPTIONS} value={type} onChange={value => setForm({ type: TYPES.find(id => id === value) ?? 'other' })} /></Field>
             </div>
             <div className="fb-files">
               {uploads.files.map(file => file.state === 'ready'
@@ -136,7 +142,7 @@ function AddFeedback({ project, first, close }: { project: string; first: Mode; 
             <div className="fb-many-tools">
               <input ref={table} type="file" hidden accept=".csv,.tsv,.txt,text/csv" aria-label="CSV file" onChange={event => { void readFile(event.target.files?.[0]); event.target.value = '' }} />
               <Button size="sm" icon="file" onClick={() => table.current?.click()}>Choose a CSV file</Button>
-              <Select ariaLabel="Source" placeholder="Source for all" size="sm" options={SOURCE_OPTIONS} value={source} onChange={setSource} />
+              <Select ariaLabel="Source" placeholder="Source for all" size="sm" options={SOURCE_OPTIONS} value={source} onChange={value => setForm({ source: value })} />
             </div>
             {read.rows.length > 0 && (
               <section className="fb-preview" aria-label="Preview">

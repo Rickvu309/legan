@@ -1,9 +1,10 @@
 import type { Block, Criterion, CriterionVerdict, SpecKind } from '../../../../../shared/index.ts'
-import { useDraft } from '../../../lib/drafts.ts'
+import { saveDraft, useDraft } from '../../../lib/drafts.ts'
+import { getState } from '../../../lib/store.ts'
 
 export type Verdict = CriterionVerdict['verdict']
 
-export type SpecChange = { kind: SpecKind; of: string; title: string; body: Block[]; criteria: Criterion[]; why: string }
+export type SpecChange = { kind: SpecKind; of: string; title: string; body: Block[]; criteria: Criterion[]; why: string; unfinished?: true }
 
 export type ReviewDraft = {
   verdicts: Record<string, Verdict>
@@ -23,7 +24,7 @@ const VERDICTS: readonly unknown[] = ['met', 'unmet', 'unclear']
 
 const changeOf = (value: unknown): SpecChange | null => {
   if (!isRecord(value) || (value['kind'] !== 'requirement' && value['kind'] !== 'blueprint') || !Array.isArray(value['body']) || !Array.isArray(value['criteria'])) return null
-  return { kind: value['kind'], of: text(value['of']), title: text(value['title']), body: value['body'] as Block[], criteria: value['criteria'] as Criterion[], why: text(value['why']) }
+  return { kind: value['kind'], of: text(value['of']), title: text(value['title']), body: value['body'] as Block[], criteria: value['criteria'] as Criterion[], why: text(value['why']), ...(value['unfinished'] === true && { unfinished: true }) }
 }
 
 export function readDraft(saved: string): ReviewDraft {
@@ -57,8 +58,26 @@ export const verdictsOf = (criteria: readonly Criterion[], draft: ReviewDraft): 
   return verdict ? [{ id, verdict, ...(note && { note }) }] : note ? [{ id, verdict: 'unclear' as const, note }] : []
 })
 
-export function useReviewDraft(attempt: string): [ReviewDraft, (change: Partial<ReviewDraft>) => void, () => void] {
-  const [saved, save] = useDraft(`factory:review:${attempt}`)
-  const draft = readDraft(saved)
-  return [draft, change => save(writeDraft({ ...draft, ...change })), () => save('')]
+export type DraftChange = Partial<ReviewDraft> | ((now: ReviewDraft) => Partial<ReviewDraft>)
+
+export function useReviewDraft(attempt: string): [ReviewDraft, (change: DraftChange) => void, () => void] {
+  const key = `factory:review:${attempt}` as const
+  const [saved] = useDraft(key)
+  const set = (change: DraftChange) => {
+    const now = readDraft(getState().composerDrafts[key] ?? '')
+    saveDraft(key, writeDraft({ ...now, ...(typeof change === 'function' ? change(now) : change) }))
+  }
+  return [readDraft(saved), set, () => saveDraft(key, '')]
 }
+
+const isWhole = ({ why, title }: SpecChange): boolean => !!why.trim() && !!title.trim()
+
+export function typedInto(now: SpecChange | null, start: SpecChange, typed: Partial<SpecChange>, isSame: (change: SpecChange) => boolean): SpecChange | null {
+  const { unfinished, ...before } = now?.of === start.of ? now : { ...start, unfinished: true as const }
+  const next = { ...before, ...typed }
+  const same = isSame(next)
+  if (same && !next.why.trim()) return null
+  return unfinished || same || !isWhole(next) ? { ...next, unfinished: true } : next
+}
+
+export const finished = ({ unfinished: _, ...change }: SpecChange): SpecChange => change
