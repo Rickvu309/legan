@@ -2,16 +2,16 @@ import { newRequestId, refusedForNow } from './api.ts'
 import { NEW_TAB, ONE_WRITER, PLACE, PREFIX, keysOf } from './device.ts'
 import type { TabLocks } from './tabs.ts'
 import type { Data } from './records.ts'
-import { isData, same } from './records.ts'
+import { same } from './records.ts'
+import { ASIDE, LEFT_PREFIX, documentPlaces, isData, readPlace } from './stored.ts'
+import type { Content, DraftStorage, KeptDocument, Place } from './stored.ts'
 import { RUN_READS } from './runReads.ts'
-
-type Content = { body?: unknown; slides?: unknown; title?: unknown }
 
 export type SaveInput = { requestId: string; baseRev: number; newVersion?: true } & Content
 
-type Held = { hold: number; fields: Data; baseRev: number; data: Data | null; base: Data; passed: boolean }
+export { ASIDE, LEFT_PREFIX, documentPlaces, readPlace } from './stored.ts'
 
-type Kept = { requestId?: unknown; baseRev?: unknown; content?: Content | null; base?: unknown; conflict?: unknown; at?: unknown }
+type Held = { hold: number; fields: Data; baseRev: number; data: Data | null; base: Data; passed: boolean }
 
 export type SaveAnswer = { status: string; rev: number; version?: { n: number } & Data }
 
@@ -20,8 +20,6 @@ type Refusal = { error: unknown; content: Content; baseRev: number | undefined; 
 type Ask = { input: SaveInput; held: Held | null | undefined; n: number }
 
 type Pin = { requestId: string; baseRev: number; fields: Data; title: unknown; kind: unknown; field: 'slides' | 'body' }
-
-type KeptStorage = Pick<Storage, 'length' | 'key' | 'getItem' | 'setItem' | 'removeItem'>
 
 export type SaverClient = {
   busy(): boolean
@@ -65,7 +63,7 @@ export type SaverOptions = {
   clearTimer?(timer: unknown): void
   requestId?: () => string
   keepaliveBytes?: number
-  storage?: KeptStorage | null
+  storage?: DraftStorage | null
   account?: string | null
   tab?: string | null
   locks?: TabLocks | null
@@ -80,27 +78,9 @@ const SET_ASIDE_MS = 150
 const passed = (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms) })
 const UNHELD = ['kept', 'replay']
 export const KEEPALIVE_BYTES = 60_000
-export const LEFT_PREFIX = 'legan.drafts.documents.'
-export const ASIDE = '\n'
 export const MOST_ASIDE = 10
 
-type Place = Record<string, Kept | null>
-
-const requestOf = (entry: Kept | null | undefined) => entry?.requestId
-
-export function documentPlaces(storage: KeptStorage | null, account: string | null): string[] {
-  const shared = LEFT_PREFIX + account
-  return storage ? keysOf(storage).filter(key => key === shared || key.startsWith(`${shared}.`)) : []
-}
-
-export function readPlace(storage: KeptStorage | null, key: string): Place {
-  try {
-    const saved: unknown = JSON.parse(storage?.getItem(key) ?? 'null')
-    return isData(saved) ? (saved as Place) : {}
-  } catch {
-    return {}
-  }
-}
+const requestOf = (entry: KeptDocument | null | undefined) => entry?.requestId
 
 async function openPlaces(locks: TabLocks, account: string, tab: string): Promise<(key: string) => boolean> {
   const others = async () => ((await locks.query()).held ?? []).map(({ name = '' }) => name)
@@ -112,7 +92,7 @@ async function openPlaces(locks: TabLocks, account: string, tab: string): Promis
   return key => (key === shared ? older : names.includes(`${PLACE}${account}.${key.slice(shared.length + 1)}`))
 }
 
-function leftBehind(storage: KeptStorage | null, account: string | null, tab: string | null, locks: TabLocks | null) {
+function leftBehind(storage: DraftStorage | null, account: string | null, tab: string | null, locks: TabLocks | null) {
   const key = LEFT_PREFIX + account + (tab ? `.${tab}` : '')
   let last: { text: string | null; all: Place } | null = null
   const read = (): Place => {
@@ -135,7 +115,7 @@ function leftBehind(storage: KeptStorage | null, account: string | null, tab: st
       return false
     }
   }
-  const join = (all: Place, found: Place, mine: (id: string, entry: Kept | null) => boolean) => {
+  const join = (all: Place, found: Place, mine: (id: string, entry: KeptDocument | null) => boolean) => {
     for (const [slot, entry] of Object.entries(found)) {
       const here = all[slot]
       if (here === undefined) all[slot] = entry
@@ -147,7 +127,7 @@ function leftBehind(storage: KeptStorage | null, account: string | null, tab: st
     }
     return all
   }
-  function take(place: string, mine: (id: string, entry: Kept | null) => boolean) {
+  function take(place: string, mine: (id: string, entry: KeptDocument | null) => boolean) {
     const text = storage!.getItem(place)
     if (text === null) return
     const all = join(read(), readPlace(storage, place), mine)
@@ -162,7 +142,7 @@ function leftBehind(storage: KeptStorage | null, account: string | null, tab: st
   return {
     all: read,
     everywhere: () => [key, ...others()].flatMap(place => Object.entries(readPlace(storage, place))),
-    bring(mine: (id: string, entry: Kept | null) => boolean, stopped: () => boolean): Promise<unknown> | null {
+    bring(mine: (id: string, entry: KeptDocument | null) => boolean, stopped: () => boolean): Promise<unknown> | null {
       if (!storage || !account || !tab || !others().length) return null
       const takeAll = (open: (place: string) => boolean) => { if (!stopped()) for (const place of others()) if (!open(place)) take(place, mine) }
       if (!locks) {
@@ -175,7 +155,7 @@ function leftBehind(storage: KeptStorage | null, account: string | null, tab: st
         await passed(0)
       })
     },
-    keep(id: string, entry: Kept, own: string | null = null, saved: (content: Content) => boolean = () => false) {
+    keep(id: string, entry: KeptDocument, own: string | null = null, saved: (content: Content) => boolean = () => false) {
       if (!storage || !account) return false
       const all = read()
       const before = all[id]
@@ -198,7 +178,7 @@ function leftBehind(storage: KeptStorage | null, account: string | null, tab: st
       const rest = Object.fromEntries(Object.entries(all).filter(([, entry]) => entry?.requestId !== request))
       if (Object.keys(rest).length !== Object.keys(all).length) write(rest)
     },
-    put(id: string, entry: Kept) {
+    put(id: string, entry: KeptDocument) {
       return !!storage && !!account && write({ ...read(), [id]: entry })
     },
     stamp(id: string) {
@@ -632,7 +612,7 @@ export function createSaver({
     return Promise.all(out)
   }
 
-  function putBack(id: string, entry: Kept, confirmed: boolean): boolean {
+  function putBack(id: string, entry: KeptDocument, confirmed: boolean): boolean {
     const content = entry.content
     const field = content && ('slides' in content ? 'slides' : 'body' in content ? 'body' : null)
     const copy = client.copy(COLLECTION, id)
@@ -678,7 +658,7 @@ export function createSaver({
 
   async function restore() {
     const out: string[] = []
-    const mine = (id: string, entry: Kept | null) => !!entry && wrote.get(id)?.requestId === entry.requestId
+    const mine = (id: string, entry: KeptDocument | null) => !!entry && wrote.get(id)?.requestId === entry.requestId
     const check = client.whenChecked()
     const brought = left.bring(mine, () => stopped)?.catch(() => {})
     if (brought) {

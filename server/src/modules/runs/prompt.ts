@@ -41,7 +41,7 @@ const rules = ({ noWeb, outside }: PromptInput) => [
   'Write your final answer for the person in the language of their request. Do not mention this folder’s path.',
   outside && OUTSIDE,
   noWeb && `You cannot use the web in this work, because part of it comes from someone else. If the request needs the web, do what the files allow and say in your answer that ${noWeb.allowOn ? `the web was not used, and that the person can allow it on ${noWeb.allowOn} in Legan` : 'the web was not used'}.`,
-  `If you need information you cannot find in these files${noWeb ? '' : ' or on the web'}, do not guess. End your turn with one line that starts with ${QUESTION_PREFIX} followed by your question, and stop. The person’s answer comes back in this conversation.`,
+  `If you need information you cannot find in these files${noWeb ? '' : ' or on the web'}, do not guess. End your turn with one line that starts with ${QUESTION_PREFIX} followed by your question, and stop. Write that line only when you have a question. The person’s answer comes back in this conversation.`,
 ]
 
 const RETRY = 'An earlier attempt at this request did not finish. Files it saved may already be in this folder: check them, keep what is right and finish the work, rather than starting over.'

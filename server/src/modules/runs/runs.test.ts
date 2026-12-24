@@ -128,7 +128,7 @@ test('the browser routes start, read and stop a run, and another account gets 40
 })
 
 test('many polls at once claim each queued run exactly once', async () => {
-  const s = await setup()
+  const s = await setup({ router: false })
   const accountId = newAccount()
   const computers = await Promise.all(Array.from({ length: 6 }, (_, i) => s.pair(accountId, `PC ${i}`)))
   const queued = await Promise.all(Array.from({ length: 12 }, (_, i) => s.start(accountId, { sessionId: `ses-${i}` })))
@@ -481,6 +481,33 @@ test('a queued run its computer still holds says why it waits once that computer
 
   assert.equal((await s.report(token, run.id, spec.leaseToken, [])).status, 200)
   assert.deepEqual(await why(), ['running', null, null])
+})
+
+test('a held run wakes no computer while the one that holds it is there, and wakes another one with the same account when it goes', async () => {
+  const s = await setup()
+  const { accountId, token, run } = await requeuedRun(s)
+  const other = await s.pair(accountId, 'Desk')
+  await s.poll(token, [run.id])
+  s.platform.clock.advance(41_000)
+  await s.poll(other.token)
+  await s.poll(token, [run.id])
+  assert.equal((await s.runs.get(accountId, run.id))?.queuedCause, 'still_held')
+  let woken = 0
+  const stop = await s.platform.db.listen('runs_work', account => { if (account === accountId) woken++ })
+  const settled = async () => {
+    woken = 0
+    await sweepReasons(s)
+    await s.platform.db.query("select pg_notify('runs_work', 'last')")
+    await new Promise(resolve => setTimeout(resolve, 100))
+    return woken
+  }
+  assert.equal(await settled(), 0)
+  s.platform.clock.advance(30_000)
+  await s.poll(other.token)
+  s.platform.clock.advance(30_000)
+  assert.ok(await settled() > 0)
+  await stop()
+  assert.deepEqual((await s.claim(other.token)).map(r => r.id), [run.id])
 })
 
 test('a held run says its computer is offline while it is, and stopping it lets the work be sent again', async () => {
@@ -1669,7 +1696,7 @@ test('a chat, one that began earlier and a Factory chat refuse a tool, whose rul
 })
 
 test('check rules are handed to a runner that holds the run, and they are not stored on it', async () => {
-  const s = await setup()
+  const s = await setup({ router: false })
   const accountId = newAccount()
   const { token } = await s.pair(accountId)
   s.runs.promptRules(async () => ({ instructions: 'Write report.md.', check: 'CHECK THE REPORT' }))
@@ -2153,8 +2180,11 @@ test('Codex waits for a newer Legan than Claude Code does, for a document and fo
   const expected = 'Legan on “Quan laptop” is too old. It updates itself when it is idle, and the work begins.'
   assert.deepEqual([document.queuedReason, chat.queuedReason], [expected, expected])
   const claude = await s.start(accountId, { machineId, sessionId: 'ses-claude' })
-  assert.deepEqual((await s.poll(token, [], [CLAUDE, CODEX], { version: '0.2.33' })).flatMap(c => (c.type === 'run' ? [c.run.id] : [])), [claude.id])
-  assert.equal((await s.poll(token, [claude.id], [CLAUDE, CODEX], { version: '0.2.34' })).length, 2)
+  const given = async (version: string) => (await s.poll(token, [], [CLAUDE, CODEX], { version })).flatMap(c => (c.type === 'run' ? [c.run] : []))
+  const [only] = await given('0.2.33')
+  assert.equal(only?.id, claude.id)
+  await s.report(token, claude.id, only!.leaseToken, [{ seq: 1, type: 'done', text: 'Done.' }])
+  assert.deepEqual((await given('0.2.34')).map(run => run.id), [document.id, chat.id])
 })
 
 test('a run queued while Legan was current says the computer is too old once a later poll shows an older Legan', async () => {
@@ -2186,7 +2216,7 @@ test('a document or chat waits on a Windows computer and says why, until its wor
   assert.deepEqual(await s.poll(token), [])
   s.platform.mayTryWindows(accountId)
   assert.equal((await s.poll(token)).length, 2)
-  assert.equal((await s.start(accountId, { machineId })).queuedReason, null)
+  assert.equal((await s.start(accountId, { machineId })).queuedReason, 'Waiting for “Quan PC”. This is next.')
 })
 
 test('with a Windows computer and a Mac whose Legan is too old, the work waits for the Mac and says so', async () => {

@@ -1,17 +1,18 @@
 import { z } from 'zod'
 import { HttpError } from '../../platform/index.ts'
+import { isHubKey } from '../machines/index.ts'
 import type { QueuedCause, SourceAnswer, SourceFacts, SourcePick, SourcePlace, SourceState, WorkKind } from '../../../../shared/index.ts'
 import { decide, mayUse, placeFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts } from './rule.ts'
 import { defaultComputer, settingFor } from './setting.ts'
 import { AGENT_NAMES, saysWaiting } from './waits.ts'
 
-export type Known = SourceFacts & { settings: unknown; blocked: ReadonlyMap<string, 'runner_outdated' | 'windows'>; knowModes: ReadonlySet<string> }
+export type Known = SourceFacts & { settings: unknown; blocked: ReadonlyMap<string, 'runner_outdated' | 'windows'>; knowModes: ReadonlySet<string>; limits: ReadonlyMap<string, number>; builders: ReadonlySet<string> }
 
 export type Asked = { kind: WorkKind; starter: string; pick?: SourcePick | null; earlier?: Earlier | null; repository?: string | null; machine?: string | null; modes?: boolean; outside?: boolean }
 
 const NEEDS_RUNNER: ReadonlySet<WorkKind> = new Set(['chat', 'document', 'message', 'thread', 'factory_chat'])
 
-const AFTER_THE_COMPUTER: ReadonlySet<SourceState> = new Set(['ready', 'signed_out', 'expired', 'changed', 'disconnected'])
+const AFTER_THE_COMPUTER: ReadonlySet<SourceState> = new Set(['ready', 'signed_out', 'expired', 'changed', 'disconnected', 'runner_outdated', 'hub_off'])
 
 const program = z.enum(['claude', 'codex'])
 const rest = { model: z.string().regex(/^[a-z0-9][a-z0-9._:-]{0,63}$/i).nullish(), machine: z.string().min(1).max(100).nullish() }
@@ -30,6 +31,7 @@ const factsFor = (kind: WorkKind, starter: string, known: Known, modes = false):
 })
 
 export const NOT_YOUR_SOURCE = 'This would use somebody else’s computer or AI account. Choose one of your own, then send it again.'
+const accountAt = (place: SourcePlace | undefined): string | null => (place?.hub === undefined ? place?.own.split('/')[0] ?? null : place.own)
 
 const REFUSED: Record<Exclude<Refusal, 'cannot_start'>, string> = {
   not_your_source: NOT_YOUR_SOURCE,
@@ -48,15 +50,15 @@ export function placeAgain(kind: WorkKind, bound: Bound, starter: string, known:
   return { ...placed, waiting: says(kind, bound, placed, known) }
 }
 
-function refusal(asked: Asked, { refused, waits }: Extract<Decision, { refused: Refusal }>, known: Known) {
-  if (refused !== 'cannot_start') return { reason: refused, text: REFUSED[refused], machine: null, account: null }
+function refusal(asked: Asked, { refused, waits, source = null }: Extract<Decision, { refused: Refusal }>, known: Known) {
+  if (refused !== 'cannot_start') return { reason: refused, text: REFUSED[refused], machine: null, account: isHubKey(asked.pick?.source) ? asked.pick.source : null }
   const picked = known.places.filter(p => p.source === asked.pick?.source || p.own === asked.pick?.source)
   const own = known.computers.filter(c => mayUse(c, asked.starter))
   const near = own.find(c => c.id === asked.pick?.machine || (!asked.pick?.machine && c.name === waits?.computer))?.id ?? null
   const agent = picked[0]?.agent ?? asked.pick?.agent ?? settingFor(asked.kind, known.settings, asked.outside).agent
   const usable = picked.length ? picked : known.places.filter(p => p.agent === agent && p.machine === near)
-  const account = (usable.find(p => p.machine === near) ?? usable[0])?.own.split('/')[0] ?? null
-  const said = waits && saysWaiting(waits, { kind: asked.kind, agent, source: asked.pick?.source ?? null, computers: known.computers })
+  const account = accountAt(usable.find(p => p.machine === near) ?? usable[0])
+  const said = waits && saysWaiting(waits, { kind: asked.kind, agent, source: asked.pick?.source ?? source, computers: known.computers })
   const text = said?.text ?? `${AGENT_NAMES[agent]} can’t start this now.`
   const { repository } = asked
   const holder = waits?.state === 'no_repository' && !asked.pick && !asked.earlier && repository && own.find(c => c.state === 'ready' && c.repositories.includes(repository))
@@ -64,7 +66,7 @@ function refusal(asked: Asked, { refused, waits }: Extract<Decision, { refused: 
 }
 
 const signInAt = (known: Known, source: string | null, machine: string | null): string | null =>
-  known.places.find(place => place.source === source && place.machine === machine)?.own.split('/')[0] ?? null
+  accountAt(known.places.find(place => place.source === source && place.machine === machine))
 
 export type Choice = Chosen & { waiting: Look['waiting']; account: string | null }
 
@@ -84,9 +86,9 @@ export function choose(asked: Asked, known: Known): Choice {
 export function answerFor(asked: Asked, known: Known): SourceAnswer {
   const decision = decided(asked, known)
   if ('refused' in decision) return { chosen: null, waiting: null, refused: refusal(asked, decision, known) }
-  const { agent, source, label, model, machine, reason, because, lender, bound } = decision
+  const { agent, source, label, model, machine, reason, because, lender, bound, hubBecause } = decision
   return {
-    chosen: { agent, source, label, model, machine, reason, because, account: signInAt(known, source, lender ?? machine) },
+    chosen: { agent, source, label, model, machine, reason, because, account: signInAt(known, source, lender ?? machine), ...(hubBecause && { hubBecause }) },
     waiting: bound && says(asked.kind, bound, decision, known),
     refused: null,
   }

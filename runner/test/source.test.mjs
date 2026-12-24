@@ -250,6 +250,19 @@ for (const kind of ['document', 'build']) {
   })
 }
 
+for (const kind of ['document', 'build']) {
+  test(`a ${kind} on a source is not held to the Claude sign-in of this computer, and the same work without a source is`, UNIX, async t => {
+    withEnv(t, { LEGAN_FAKE_AUTH: JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', email: 'minh.tran@example.com', orgId: 'org-1', subscriptionType: 'max' }) })
+    const c = await computer(t)
+    const signIn = { method: 'claude.ai', fingerprint: 'made-up-other-account', mark: null, address: null }
+    const end = (await c.ask(kind, { signIn })).at(-1)
+    assert.equal(end.type, 'done', JSON.stringify(end))
+    assert.deepEqual(c.model.asked, [[KEY, KEY, null]])
+    assert.equal((await c.ask(kind, { signIn, source: undefined })).at(-1).reason, 'account_changed')
+    assert.equal(c.calls().length, 1)
+  })
+}
+
 test('the install command, the checks and the program of a build get neither the key nor the address of a source in a variable', UNIX, async t => {
   const c = await computer(t, { sandbox: plainly, commands: ['--install', 'env > ../install.env', '--check', 'env > ../check.env'] })
   const run = c.backend.queueRun({ agent: 'claude', model: 'haiku', source: 'source-1', prompt: 'Say hello.', folder: 'wo-1', work: { action: 'build', order: 'wo1', key: 'WO-1', attempt: 1, title: 'Fix the sum', repository: c.code.key, from: null, account: 'acc_1', proxy: null } })

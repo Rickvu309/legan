@@ -1,0 +1,20 @@
+.unsent {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  height: 100dvh;
+  padding: clamp(var(--space-10), 15dvh, 128px) var(--space-4) var(--space-12);
+  overflow: auto;
+  background: var(--brand-page);
+  letter-spacing: normal;
+  font-weight: var(--weight-regular);
+
+  & .unsent-col { width: 560px; max-width: 100%; display: flex; flex-direction: column; align-items: center; gap: var(--space-8); margin-block-end: auto; }
+  & .unsent-head { width: 100%; text-align: center; overflow-wrap: anywhere; text-wrap: balance; }
+  & .unsent-head h1 { font: var(--type-editor-heading); font-weight: var(--weight-medium); }
+  & .unsent-list { width: 100%; margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  & .setlist-card { padding: var(--space-3) var(--space-4) var(--space-4); }
+  & .unsent-piece-head h2 { min-width: 0; font: var(--type-section); color: var(--heading); overflow-wrap: anywhere; }
+  & .unsent-text { margin: var(--space-2) 0 0; max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+  & .unsent-said:empty { display: none; }
+}
