@@ -89,7 +89,7 @@ export function createButtons({ db, clock, outbox }: Pick<Platform, 'db' | 'cloc
       const done = await db.tx(async tx => {
         const { rows } = await tx.query<Pressed>(
           `select e.id, e.kind, e.channel, e.reason, split_part(e.key, ':', 2) as turn, e.content->'answers' as answers, e.content as offers, e.refs
-           from bot_buttons b join bot_entries e on e.id = b.entry_id where b.token_hashes @> array[$1] and b.account_id = $2 and b.channel = $3 for update of b`,
+           from bot_buttons b join bot_entries e on e.id = b.entry_id where b.token_hashes @> array[$1] and b.account_id = $2 and b.channel = $3`,
           [hashOf(token), accountId, channel],
         )
         const asked = rows[0]

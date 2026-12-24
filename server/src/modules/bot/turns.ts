@@ -6,7 +6,7 @@ import { addressesIn, isUnder, withoutAddresses } from './addresses.ts'
 import type { Buttons, Decide, Decided, Question } from './buttons.ts'
 import { answersWhen, type Wait } from './computers.ts'
 import { messagesOf, writePrompt } from './context.ts'
-import { answer, couldBeSeen, saidLater } from './entries.ts'
+import { answer, couldBeSeen, lockConversation, saidLater } from './entries.ts'
 import type { Need, NeedsReader } from './needs.ts'
 import type { Reader } from './reading.ts'
 import { atHand, type Steps } from './steps.ts'
@@ -232,6 +232,7 @@ export function createTurns({ platform, records, documents, names, steps, button
   }
 
   async function choose(tx: Tx, accountId: AccountId, question: Pick<Question, 'id' | 'reason' | 'turn'>, given: string, message: Pick<Heard, 'id' | 'channel' | 'at'>): Promise<Decided> {
+    await lockConversation(tx, accountId)
     const { rows } = await tx.query<{ id: string; held_by: string }>("select id, held_by from bot_turns where account_id = $1 and state = 'waiting' and held_by = $2 for update", [accountId, question.id])
     const held = rows[0]
     const step = question.reason === 'step'
@@ -380,6 +381,7 @@ export function createTurns({ platform, records, documents, names, steps, button
     },
 
     async close(tx, accountId) {
+      await lockConversation(tx, accountId)
       const { rows } = await tx.query<{ id: string; held_by: string | null }>("select id, held_by from bot_turns where account_id = $1 and state in ('waiting', 'running') order by state for update", [accountId])
       for (const { id, held_by: heldBy } of rows) {
         if (heldBy) await buttons.settle(tx, accountId, heldBy, null)
@@ -409,6 +411,7 @@ export function createTurns({ platform, records, documents, names, steps, button
     },
 
     async without(tx, accountId, entryId) {
+      await lockConversation(tx, accountId)
       const { rows } = await tx.query<{ id: string; channel: string; state: string; held: boolean }>(
         `select id, channel, state, held_by is not distinct from $2 as held from bot_turns where account_id = $1 and state in ('waiting', 'running')
            and (held_by = $2 or exists (select 1 from bot_turn_entries m where m.turn_id = bot_turns.id and m.entry_id = $2)) order by state for update`,
@@ -428,6 +431,7 @@ export function createTurns({ platform, records, documents, names, steps, button
     },
 
     async restart(tx, accountId, written) {
+      await lockConversation(tx, accountId)
       const { rows } = await tx.query<{ id: string; channel: string }>("select id, channel from bot_turns where account_id = $1 and state = 'running' and ($2::timestamptz is null or started_at >= $2) for update", [accountId, written ?? null])
       for (const { id, channel } of rows) {
         const { rows: entries } = await tx.query<{ entry_id: string; at: Date }>('select t.entry_id, e.at from bot_turn_entries t join bot_entries e on e.id = t.entry_id where t.turn_id = $1', [id])

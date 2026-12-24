@@ -1,5 +1,5 @@
 import type { BotEntry, BotPage } from '../../../../shared/index.ts'
-import { newId, type AccountId, type Queryable } from '../../platform/index.ts'
+import { newId, type AccountId, type Queryable, type Tx } from '../../platform/index.ts'
 
 export const PAGE = 50
 
@@ -91,6 +91,12 @@ export const entryOf = (row: EntryRow): Entry => ({
 })
 
 export type Place = { at: Date; seq: string }
+
+const conversationLock = (accountId: string): string => `select pg_advisory_xact_lock(hashtextextended('bot:' || ${accountId}, 0))`
+
+export const ERASE_LOCK: string = conversationLock('(select id from erasing)')
+
+export const lockConversation = (tx: Tx, accountId: AccountId): Promise<unknown> => tx.query(conversationLock('$1'), [accountId])
 
 export const cursorOf = ({ at, seq }: Place): string => `${at.getTime()}-${seq}`
 

@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
+import { startModules, type ModuleHandle } from '../../platform/index.ts'
+import { countAccount, eraseAccount, testPlatform } from '../../platform/testing/index.ts'
 import { an, buttonsOn, history, settleAll, texts as sentTexts } from './testing/chatting.ts'
-import { postUpdate, signIn } from './testing/support.ts'
+import { inThisOrder } from './testing/holding.ts'
+import { MODULES, postUpdate, signIn } from './testing/support.ts'
 import { talking } from './testing/talking.ts'
 
 const ENDED = 'This work has already ended, so nothing has changed.'
 const SHARED = 'Other messages of yours are in this work too, so I didn’t stop it. Send /stop to stop everything.'
 const EARLY = 'Not ready yet. Wait a moment, then press again.'
+const CLOSED = 'This question is closed already, so nothing has changed.'
 const INSTEAD = 'Tell me what you meant instead.'
 const THERE = 'Your message is still there; delete it if it doesn’t belong.'
 
@@ -277,6 +281,58 @@ test('“Not this” and /stop end work that waits for an answer, and an answere
   await c.computer.finish(answered, 'Done.')
   assert.equal(await c.press(three.picked), ENDED)
   assert.equal((await c.runs.get(c.accountId, three.run.id))?.state, 'waiting_input')
+})
+
+test('“Not this” or an answer and the deletion of a message at the same moment both take place', async t => {
+  const c = await picking(t)
+  await c.open()
+  const entryOf = async (find: (entry: Awaited<ReturnType<typeof history>>[number]) => boolean) => (await history(c.s, c.headers)).findLast(find)?.id ?? ''
+  const remove = async (path: string) => (await c.app.request(`/api/bot/${path}`, { method: 'DELETE', headers: c.headers })).status
+  const picked = await c.pick(['Make it blue'], { item: 'ISS-1' })
+  await settleAll(c.s)
+  const message = await entryOf(entry => entry.text === 'Make it blue')
+  assert.deepEqual(await inThisOrder(c.platform, tx => tx.query("select 1 from channels_inbound where waits_for = 'ISS-1' for update"), [
+    () => c.press(picked),
+    () => remove(`entries/${message}`),
+  ]), ['All right.', 204])
+  assert.deepEqual(await c.comments('ISS-1'), [])
+
+  c.telegramCalls.length = 0
+  await c.records.markOutside(c.accountId, 'server:channels', { mutationId: 'channels:mark', id: 'ISS-1' })
+  await c.asked('Write a letter')
+  await settleAll(c.s)
+  const question = await entryOf(entry => entry.kind === 'question')
+  const data = c.telegramCalls.flatMap(buttonsOn).find(button => button.text === 'Do it')?.callback_data ?? ''
+  const { rows } = await c.platform.db.query<{ id: string }>('select max(telegram_message_id) as id from channels_outbound')
+  const { rows: asked } = await c.platform.db.query<{ key: string }>("select regexp_replace(key, '(:[0-9]+)+$', '') as key from channels_sends where key like 'turn:%:steps%'")
+  assert.equal(asked.length, 1)
+  const [removed, answered] = await inThisOrder(c.platform, tx => c.conversation.place(tx, c.accountId, asked.map(row => row.key), null), [
+    () => remove(`entries/${question}`),
+    () => c.press({ data, on: Number(rows[0]?.id) }),
+  ])
+  assert.deepEqual([removed, answered], [204, CLOSED])
+  assert.equal((await c.items()).length, 1)
+
+  const last = await c.pick(['Draw a plan'])
+  assert.deepEqual((await Promise.all([c.press(last), remove('entries')]))[1], 204)
+  assert.deepEqual(await history(c.s, c.headers), [])
+})
+
+test('“Not this” and the deletion of the account at the same moment both take place', async t => {
+  const c = await picking(t)
+  const picked = await c.pick(['Write a memo'])
+  await settleAll(c.s)
+  const [run] = await c.work()
+  assert.ok(run)
+  const own = await testPlatform({ database: c.platform.database, start: c.platform.clock.now() })
+  t.after(() => own.close())
+  const handles: ModuleHandle[] = startModules(MODULES, own).map(({ erase: { stop: _stop, close: _close, ...rules } = {}, ...handle }) => ({ ...handle, erase: rules }))
+  const [found, answer] = await inThisOrder(c.platform, tx => c.runs.holdRunning(tx, c.accountId, run.id), [
+    () => eraseAccount({ db: own.db, log: own.log, files: c.platform.files }, handles, c.accountId, { settleMs: 0, stopMs: 0 }).then(() => 'erased'),
+    () => c.onPage(picked.entry).then(({ status }) => status),
+  ])
+  assert.deepEqual([found, answer], ['erased', 404])
+  assert.deepEqual((await countAccount(own, handles, c.accountId)).rows, {})
 })
 
 test('while the server is starting the work the button asks for a moment and then works', async t => {

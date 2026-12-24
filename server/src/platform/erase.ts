@@ -77,7 +77,7 @@ async function planOf(db: Queryable, handles: readonly ModuleHandle[]): Promise<
     steps,
     signIn,
     addresses: [signIn, ...rules.map(rule => rule.addresses)].filter(Boolean).join(' union '),
-    locks: rules.flatMap(rule => rule.lock ?? []),
+    locks: rules.toReversed().flatMap(rule => rule.lock ?? []),
     files: rules.flatMap(({ files }) => (files ? [{ ...files, where: whereOf(files.table) }] : [])),
   }
 }
