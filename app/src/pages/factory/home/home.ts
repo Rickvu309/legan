@@ -7,6 +7,7 @@ import { agentPath, type ModuleId } from '../frame/paths.ts'
 import type { Visit } from '../frame/recent.ts'
 import { byId } from '../kit/byId.ts'
 import { byKey, KINDS, listPath, recordPath } from '../kit/kinds.ts'
+import { onGitHub } from '../kit/repository.ts'
 import { ALL_STAGES, factsOf } from '../kit/stages.ts'
 import { reviewPath } from '../review/paths.ts'
 import { joinItems } from '../feedback/model.ts'
@@ -71,7 +72,14 @@ function stoppedByYou(facts: HomeFacts, order: WorkOrder): boolean {
   return attempt?.state === 'stopped' && !stoppedByServer(attempt) && !byId(facts.sessions).get(attempt.session)?.runs.at(-1)?.interrupted
 }
 
+const lostCommit = ({ deliveries }: HomeFacts, order: WorkOrder): boolean => {
+  const pull = deliveries.find(one => one.id === order.latestDelivery)?.pullRequest
+  return !!pull?.lost && pull.state !== 'merged'
+}
+
 function stepFor(facts: HomeFacts, order: WorkOrder): string | undefined {
+  if (order.stage === 'delivered' && lostCommit(facts, order)) return 'Check the accepted commit'
+  if ((order.stage === 'accepted' || order.stage === 'delivery_failed') && order.repository && !onGitHub(order.repository)) return 'See the branch'
   if (order.stage === 'ready') return waitingOn(order.blockedBy ?? [], byId(facts.orders), facts.deliveries).length ? undefined : 'Build it'
   if (order.stage === 'failed' && stoppedByYou(facts, order)) return 'You stopped it. Build it again'
   return STEPS[order.stage]
