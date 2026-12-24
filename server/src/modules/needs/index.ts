@@ -4,9 +4,13 @@ import { factory } from '../factory/index.ts'
 import { identity } from '../identity/index.ts'
 import { runs } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
-import { officeNeeds, readKnown } from './office.ts'
+import { knownZone } from './day.ts'
+import { officeNeeds, readKnown, zoneIn } from './office.ts'
 
-export type NeedsHandle = { list(accountId: AccountId): Promise<Need[]> }
+export type NeedsHandle = {
+  list(accountId: AccountId): Promise<Need[]>
+  zone(accountId: AccountId): Promise<string | null>
+}
 
 export const needs: Module<NeedsHandle> = {
   name: 'needs',
@@ -25,6 +29,7 @@ export const needs: Module<NeedsHandle> = {
     }
     return {
       list,
+      zone: async accountId => knownZone(zoneIn(await records.get(accountId, 'storeValues', 'settings'))),
       routes(app) {
         app.get('/needs', async c => c.json({ needs: await list(await requireAccount(c)) }, 200, { 'cache-control': 'no-store' }))
       },

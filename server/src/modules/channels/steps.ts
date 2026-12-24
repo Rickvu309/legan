@@ -177,5 +177,17 @@ export function createSteps({ platform, records, work, computers, onSettledLate 
     log.info('channels.next_started', { workItemId, messages: step.members.length, runId: run?.id ?? null, accountId })
   }
 
-  return { wait, waiting, startWith, startNext }
+  async function letGo(accountId: AccountId, { items, channels }: { items: string[]; channels: string[] }): Promise<string[]> {
+    const { rows } = await db.query<{ work_item_id: string }>(
+      `with gone as (
+         update channels_inbound i set waits_for = null, step = null from channels_inbound was
+         where was.id = i.id and i.account_id = $1 and i.waits_for is not null and not i.wordless and (i.waits_for = any($2) or i.channel = any($3))
+         returning was.waits_for, was.seq)
+       select waits_for as work_item_id from gone group by waits_for order by max(seq) desc`,
+      [accountId, items, channels],
+    )
+    return rows.map(row => row.work_item_id)
+  }
+
+  return { wait, waiting, startWith, startNext, letGo }
 }

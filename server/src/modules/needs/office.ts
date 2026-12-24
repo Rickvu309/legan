@@ -1,7 +1,7 @@
 import type { AgentSession, Issue, Need, NeedReason, QueuedCause, ValueRecord } from '../../../../shared/index.ts'
 import type { AccountId, Clock } from '../../platform/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
-import type { WorkspaceHandle } from '../workspace/index.ts'
+import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { calendarIn, zoneOf, type Calendar } from './day.ts'
 
 type Latest = Awaited<ReturnType<RunsHandle['latest']>>[number]
@@ -21,6 +21,7 @@ const GET_GOING: Record<QueuedCause, string> = {
   chosen_offline: 'Wake up its computer',
   chosen_paused: 'Resume its computer',
   chosen_not_ready: 'Get its computer ready',
+  sign_in: 'Get its AI account ready',
   still_held: 'Stop it and send it again',
 }
 
@@ -81,6 +82,8 @@ function dueNeed(id: string, issue: Item, calendar: Calendar): Need[] {
   }] : []
 }
 
+export const zoneIn = (settings: WorkspaceRecord<'storeValues'> | null): unknown => ((settings?.data ?? {}) as Partial<ValueRecord<'settings'>>).value?.workspace?.timeZone
+
 const SESSION_FIELDS = ['title', 'project', 'seenAt', 'doneAt', 'archivedAt'] satisfies (keyof Session)[]
 
 export async function readKnown(records: WorkspaceHandle, runs: RunsHandle, accountId: AccountId) {
@@ -96,8 +99,7 @@ export async function readKnown(records: WorkspaceHandle, runs: RunsHandle, acco
 export const officeNeeds = (records: WorkspaceHandle, clock: Clock) => async (accountId: AccountId, { latest, sessions, settings }: Awaited<ReturnType<typeof readKnown>>): Promise<Need[]> => {
   const sessionOf = new Map(sessions.map(one => [one.id, one.data as Session]))
   const issueOf = new Map((await records.list(accountId, 'issues', { fields: ISSUE_FIELDS })).map(one => [one.id, one.data as Item]))
-  const { value } = (settings?.data ?? {}) as Partial<ValueRecord<'settings'>>
-  const calendar = calendarIn(zoneOf(value?.workspace?.timeZone), clock.now())
+  const calendar = calendarIn(zoneOf(zoneIn(settings)), clock.now())
   return [
     ...latest.filter(run => !run.order && !run.factory).flatMap(run => {
       const session = sessionOf.get(run.sessionId)

@@ -1,0 +1,375 @@
+import { spawn } from 'node:child_process'
+import { randomInt, randomUUID } from 'node:crypto'
+import { connect, createServer } from 'node:net'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { Writable } from 'node:stream'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
+import { Revoked, Unreachable, createApi } from './api.mjs'
+import { leganHere, usage } from './command.mjs'
+import { alive } from './home.mjs'
+import { FORMS, hiddenBy, named, newAccount, readAddress, readForm, readKey, readLabel, readModels, switched, without } from './hub-accounts.mjs'
+import { newKey } from './hub-callers.mjs'
+import { createHub } from './hub-listen.mjs'
+import { hubStore } from './hub-store.mjs'
+import { quietEnv } from './reach.mjs'
+import { splitAddress, tailnetOf } from './tailscale.mjs'
+
+export const GUIDE = 'https://docs.legan.app/your-computer/hub'
+const CLI = fileURLToPath(new URL('./cli.mjs', import.meta.url))
+const FINISH_MS = 30_000
+const START_MS = 15_000
+const LOOK_MS = 500
+const USAGE = `Usage:
+  legan hub on|off|status                 let your other computers use the AI accounts on this one
+  legan hub add key|local                 add an API key, or a model that runs on your network
+  legan hub list                          the accounts and the computers of this hub
+  legan hub switch <account> on|off       stop or start using an account
+  legan hub remove <account>              delete an account and its key from this computer
+  legan hub allow <computer>              make a key for one of your own computers
+  legan hub forget <computer>             end the key of a computer`
+
+const REFUSED = {
+  other_device: 'its key came from another device',
+  other_user: 'its key came from another person’s device',
+  tagged: 'the device has a tag in Tailscale',
+  subnet_router: 'the device passes on another network',
+  not_its_address: 'the call came from an address that is not its own',
+  unknown_device: 'Tailscale did not know the device',
+  forwarded: 'the request came through another program',
+  browser: 'the request came from a web page',
+  busy: 'it had too many requests open at once',
+}
+
+class Stopped extends Error {}
+
+export function createAsk(input = process.stdin, output = process.stdout) {
+  const terminal = !!input.isTTY
+  let hidden = false
+  let closed = false
+  const screen = new Writable({ write: (chunk, _, done) => { if (!hidden) output.write(chunk); done() } })
+  const lines = createInterface({ input, output: screen, terminal, historySize: 0 })
+  const ahead = []
+  let answer = null
+  let dropped = false
+  lines.on('line', text => {
+    hidden = terminal
+    if (answer) {
+      answer(text)
+      answer = null
+    } else if (terminal) dropped ||= text !== ''
+    else ahead.push(text)
+  })
+  lines.once('close', () => {
+    closed = true
+    answer?.(null)
+  })
+  async function once(question, secret) {
+    if (closed) output.write(`${question} `)
+    else {
+      if (terminal) {
+        if (dropped || lines.line) output.write('Only the first line was used. Type or paste one answer at a time.\n')
+        dropped = false
+        lines.line = ''
+        lines.cursor = 0
+      }
+      hidden = false
+      lines.setPrompt(`${question} `)
+      lines.prompt()
+    }
+    hidden = secret
+    const text = ahead.length || closed ? ahead.shift() ?? null : await new Promise(ok => { answer = ok })
+    if (secret || !terminal) output.write('\n')
+    if (text === null) throw new Stopped('Nothing was changed.')
+    return text
+  }
+  return {
+    async ask(question, read, { secret = false } = {}) {
+      for (;;) {
+        const text = await once(question, secret)
+        try {
+          return read(text)
+        } catch (error) {
+          if (!terminal) throw error
+          output.write(`${error.message}\n`)
+        }
+      }
+    },
+    close: () => lines.close(),
+  }
+}
+
+const reaches = address => new Promise(ok => {
+  const at = splitAddress(address)
+  if (!at) return ok(false)
+  const socket = connect(at)
+  const say = answer => { socket.destroy(); ok(answer) }
+  socket.setTimeout(2000, () => say(false))
+  socket.once('connect', () => say(true))
+  socket.once('error', () => say(false))
+})
+
+async function running(store) {
+  const live = store.live()
+  return live && alive(live.pid) && await reaches(live.address) ? live : null
+}
+
+async function freePort(host) {
+  for (let tries = 0; tries < 20; tries++) {
+    const port = randomInt(20_000, 32_000)
+    const free = await new Promise(ok => {
+      const probe = createServer()
+      probe.once('error', () => ok(false))
+      probe.listen({ host, port }, () => probe.close(() => ok(true)))
+    })
+    if (free) return port
+  }
+  throw new Error('This computer has no free port for the hub.')
+}
+
+export function startService(home, own = process.env) {
+  const { LEGAN_TAILSCALE } = own
+  const env = { ...quietEnv(own), LEGAN_HOME: home.home, ...(LEGAN_TAILSCALE && { LEGAN_TAILSCALE }) }
+  spawn(process.execPath, [CLI, 'hub', 'service'], { cwd: home.home, detached: true, stdio: 'ignore', env }).unref()
+}
+
+export async function hubService({ home, store, network, log, finishMs = FINISH_MS, lookMs = LOOK_MS }) {
+  const settings = store.settings()
+  if (!settings.on) { log('The hub is off.'); return 0 }
+  const hub = createHub({ home, network, log })
+  const ending = new AbortController()
+  const end = () => ending.abort()
+  process.once('SIGTERM', end)
+  process.once('SIGINT', end)
+  process.once('uncaughtException', error => {
+    log(`The hub stopped on an error: ${error.code ?? error.name}. Turn it on again.`)
+    process.exit(1)
+  })
+  const wanted = () => {
+    try {
+      const { on, port } = store.settings()
+      return on && port === settings.port
+    } catch {
+      return true
+    }
+  }
+  const another = async () => {
+    if (hub.address()) return false
+    const live = await running(store)
+    return !!live && live.pid !== process.pid
+  }
+  try {
+    await hub.start()
+    while (!ending.signal.aborted && wanted() && !await another()) await sleep(lookMs, null, { signal: ending.signal }).catch(() => {})
+    log('The hub takes no new requests and finishes the open ones.')
+  } finally {
+    await hub.close({ waitMs: finishMs })
+    process.off('SIGTERM', end)
+    process.off('SIGINT', end)
+  }
+  log('The hub has stopped.')
+  return 0
+}
+
+export async function hubCommand(home, argv, print, options = {}) {
+  const { platform = process.platform, input, output, log = print, start = startService, startMs = START_MS, finishMs = FINISH_MS } = options
+  const [action, ...rest] = argv
+  const command = line => `${leganHere()} hub ${line}`
+  if (platform === 'win32') {
+    print('This Windows computer can use a hub, but it can’t be one. Turn on the hub on a computer with macOS or Linux.')
+    return 1
+  }
+  const store = hubStore(home)
+  const config = home.readConfig()
+  const network = options.network ?? tailnetOf(config?.server ?? 'https://legan.app')
+  const no = line => { print(line); return 1 }
+
+  async function on() {
+    const already = await running(store)
+    if (already && store.settings().on) { print(`The hub is already on, at http://${already.address}.`); return 0 }
+    if (!config?.token) return no('This computer is not connected to Legan yet, so it can’t be a hub. Copy a command from Legan (Settings, Computers) and run it, then turn on the hub.')
+    let answer
+    try {
+      answer = await (options.api ?? createApi(config)).me()
+    } catch (error) {
+      if (error instanceof Revoked) return no('Legan no longer accepts this computer, so the hub stays off. Copy a fresh command from Legan (Settings, Computers) and run it, then turn on the hub.')
+      if (error instanceof Unreachable) return no('Couldn’t reach Legan to check that this workspace may have a hub, so the hub stays off. Check the internet connection, then try again.')
+      return no(`Legan refused to turn on the hub: ${error.message}`)
+    }
+    if (answer?.hub !== true) return no('A hub is not open for this workspace yet.')
+    const own = await network.address()
+    if (!own) return no('A hub needs Tailscale, and Tailscale isn’t running or signed in on this computer. Start it, then turn on the hub.')
+    const free = store.settings().port ?? await freePort(own)
+    store.saveSettings({ on: true, port: store.settings().port ?? free })
+    start(home)
+    let live = null
+    for (const limit = Date.now() + startMs; !(live = await running(store)) && Date.now() < limit;) await sleep(100)
+    if (!live) return no(`The hub is turned on, but it isn’t listening yet. The reason is in ${join(home.home, 'hub.log')}. Check it again with: ${command('status')}`)
+    print(`The hub is on, at http://${live.address}. Only computers that you allow can use it, over Tailscale.`)
+    print(`It does not come back by itself after a restart of this computer. Then run ${command('on')} again.`)
+    if (!store.accounts().length) print(`It has no accounts yet. Add one with ${command('add key')} or ${command('add local')}.`)
+    if (!store.callers().length) print(`Let a computer use it with: ${command('allow <computer>')}`)
+    return 0
+  }
+
+  async function off() {
+    const live = await running(store)
+    store.saveSettings({ ...store.settings(), on: false })
+    const gone = () => !alive(live.pid)
+    if (live) {
+      const from = Date.now()
+      for (let told = false; !gone() && Date.now() - from < finishMs + 5000; await sleep(100)) {
+        if (told || Date.now() - from < 2000) continue
+        print(`Open answers have up to ${finishMs / 1000} seconds to finish.`)
+        told = true
+      }
+      if (!gone()) return no(`The hub takes no new requests, but it has not stopped yet. Check it with: ${command('status')}`)
+    }
+    print('The hub is off. No computer can use the accounts on it until you turn it on again.')
+    return 0
+  }
+
+  async function status() {
+    const live = await running(store)
+    const { on: wanted } = store.settings()
+    if (!wanted) {
+      print(live ? 'The hub is turning off.' : `The hub is off. Turn it on with: ${command('on')}`)
+      return 0
+    }
+    if (live) { print(`The hub is on, at http://${live.address}.`); return 0 }
+    return no(await network.address()
+      ? `The hub is turned on, but it isn’t running. Start it with: ${command('on')}`
+      : 'The hub is turned on, but Tailscale isn’t running or signed in on this computer. Start Tailscale first.')
+  }
+
+  async function add(kind) {
+    const questions = createAsk(input, output)
+    try {
+      const accounts = store.accounts()
+      const label = await questions.ask('Name for this account:', text => readLabel(text, accounts))
+      print('Which requests does it answer?')
+      for (const [index, { words, program }] of Object.values(FORMS).entries()) print(`  ${index + 1}  ${words}, which ${program} uses`)
+      const form = await questions.ask('1 or 2:', readForm)
+      const usual = kind === 'key' ? FORMS[form].address : null
+      const hub = { port: store.settings().port, own: host => network.allowed(host) && network.held(host) }
+      const address = await questions.ask(usual ? `Address (Enter for ${usual}):` : 'Address of the model, such as http://127.0.0.1:11434:', text => readAddress(text.trim() || usual || '', { hub }))
+      const models = await questions.ask('Models, with a comma between two (Enter for every model):', readModels)
+      const key = kind === 'key' ? await questions.ask('Key (it isn’t shown while you paste it):', readKey, { secret: true }) : null
+      const account = newAccount({ kind, label, form, address, models, key })
+      const now = store.accounts()
+      readLabel(label, now)
+      store.saveAccounts([...now, account])
+      print(`Added “${label}”. The hub uses it for ${models ? models.join(', ') : 'every model'}, in ${FORMS[form].words}.`)
+      const first = hiddenBy(store.accounts(), account)
+      if (first) print(`“${first.label}” comes first and takes the same requests, so “${label}” gets none while the other is on.`)
+      return 0
+    } finally {
+      questions.close()
+    }
+  }
+
+  function list() {
+    const [accounts, callers, seen] = [store.accounts(), store.callers(), store.seen()]
+    print(accounts.length ? 'Accounts, in the order the hub uses them:' : `No accounts yet. Add one with ${command('add key')} or ${command('add local')}.`)
+    for (const { label, kind, form, address, models, on: used } of accounts) {
+      print(`  ${label}  (${kind === 'key' ? 'key' : 'local model'}, ${used ? 'on' : 'off'})`)
+      print(`    ${address}, ${FORMS[form]?.words ?? form}, ${models ? models.join(', ') : 'every model'}`)
+    }
+    print(callers.length ? 'Computers that can use this hub:' : `No computer can use this hub yet. Allow one with: ${command('allow <computer>')}`)
+    const when = at => new Date(at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
+    for (const { id, name } of callers) {
+      const { at, refused } = seen?.[id] ?? {}
+      print(`  ${name}  (${at ? `last used it ${when(at)}` : 'has not used it yet'})`)
+      if (refused) print(`    Last refused ${when(refused.at)}: ${REFUSED[refused.reason] ?? 'its request did not pass a check'}.`)
+    }
+    return 0
+  }
+
+  function change(name, turn) {
+    const accounts = store.accounts()
+    const account = named(accounts, name)
+    if (turn === undefined) {
+      store.saveAccounts(without(accounts, account))
+      print(`Removed “${account.label}”${account.key ? ' and deleted its key from this computer. The key still works at its provider until you end it there' : ''}.`)
+    } else {
+      store.saveAccounts(switched(accounts, account, turn === 'on'))
+      print(turn === 'on' ? `“${account.label}” is on.` : `“${account.label}” is off. The hub sends it no new requests.`)
+    }
+    return 0
+  }
+
+  async function asked(question) {
+    try {
+      return await question()
+    } catch {
+      throw new Error('Tailscale didn’t answer on this computer. Check that it is running and signed in, then try again.')
+    }
+  }
+
+  async function allow(name) {
+    const devices = await asked(() => network.devices())
+    const self = devices.find(device => device.self)
+    if (!self || self.tagged) return no('This computer has a tag in Tailscale, so it belongs to nobody there, and a hub can’t tell which devices are yours.')
+    const mine = devices.filter(device => device.user === self.user && !device.tagged)
+    const choices = () => {
+      print('Your own devices in Tailscale:')
+      for (const device of mine) print(`  ${device.name}${device.self ? '  (this computer)' : ''}`)
+    }
+    if (!name) { choices(); print(`Allow one with: ${command('allow <computer>')}`); return 0 }
+    const found = devices.filter(device => device.name.toLowerCase() === name.toLowerCase())
+    const device = found.find(one => mine.includes(one))
+    if (!device) {
+      if (found.some(one => one.tagged)) return no(`${name} has a tag in Tailscale, so it belongs to nobody there. Only your own devices can use this hub. Sign that device in to Tailscale as yourself, without a tag, then try again.`)
+      print(found.length ? `${name} belongs to another person in Tailscale. Only your own devices can use this hub.` : `Tailscale knows no device of yours named “${name}”.`)
+      choices()
+      return 1
+    }
+    const callers = store.callers()
+    if (callers.some(caller => caller.device.id === device.id)) return no(`${device.name} can already use this hub. For a new key, run ${command(`forget ${device.name}`)} first.`)
+    const known = await asked(() => network.whois(device.addresses[0]))
+    if (known?.routes.length) return no(`${device.name} passes on another network in Tailscale, so the hub can’t tell its own requests from those of other devices. It can’t use this hub.`)
+    const live = await running(store)
+    if (!live) return no(`The hub isn’t running. Turn it on with ${command('on')}, then allow ${device.name}.`)
+    const { key, hash } = newKey()
+    store.saveCallers([...callers, { id: randomUUID(), name: device.name, hash, device: { id: device.id, user: device.user }, addedAt: new Date().toISOString() }])
+    print(`${device.name} can use this hub now. This key is shown only once:`)
+    print(`  ${key}`)
+    print(`The address of the hub is http://${live.address}.`)
+    print(`Give the key and the address to Claude Code or Codex on ${device.name}. The steps: ${GUIDE}`)
+    print(`The key works only from ${device.name}. To end it, run: ${command(`forget ${device.name}`)}`)
+    return 0
+  }
+
+  function forget(name) {
+    const callers = store.callers()
+    const caller = callers.find(one => one.name.toLowerCase() === name.toLowerCase())
+    if (!caller) return no(callers.length ? `No computer named “${name}” can use this hub. These can: ${callers.map(one => one.name).join(', ')}.` : 'No computer can use this hub yet.')
+    store.saveCallers(callers.filter(one => one.id !== caller.id))
+    print(`${caller.name} can no longer use this hub. An answer that is running is finished.`)
+    return 0
+  }
+
+  try {
+    const name = rest.join(' ').trim()
+    if (action === 'on' && !name) return await on()
+    if (action === 'off' && !name) return await off()
+    if (action === 'status' && !name) return await status()
+    if (action === 'list' && !name) return list()
+    if (action === 'service' && !name) return await hubService({ home, store, network, log, finishMs })
+    if (action === 'add' && ['key', 'local'].includes(rest[0])) {
+      if (rest.length === 1) return await add(rest[0])
+      return no(`Nothing was added. Run ${command(`add ${rest[0]}`)} with nothing after it, and it asks for the rest. If you typed a key, it may now be in the history of your terminal: make a new one at the provider.`)
+    }
+    const turn = rest.at(-1)
+    if (action === 'switch' && rest.length > 1 && ['on', 'off'].includes(turn)) return change(rest.slice(0, -1).join(' '), turn)
+    if (action === 'remove' && name) return change(name)
+    if (action === 'allow') return await allow(name)
+    if (action === 'forget' && name) return forget(name)
+  } catch (error) {
+    if (action === 'service') log(`The hub stopped on an error: ${error.message}`)
+    return no(error.message)
+  }
+  print(usage(USAGE))
+  return 64
+}
