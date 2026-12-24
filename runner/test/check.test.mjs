@@ -75,7 +75,7 @@ test('a draft whose first upload fails is sent again, still as it was when the c
 })
 
 test('a draft that can not be saved never shows as being checked', async t => {
-  const { backend, start, home } = await setup(t, { backend: { cutUploads: 2 } })
+  const { backend, start, home } = await setup(t, { backend: { cutDraft: 'report.md' } })
   const { lines } = start({ retryMs: [50] })
   const run = backend.queueRun({ prompt: '[check] [hold]', folder: 'check-unsaved' })
   await eventually(() => lines.some(line => /couldn't keep the draft/.test(line)), 'the runner to give the draft up')
