@@ -1,12 +1,8 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { test, type TestContext } from 'node:test'
 import { newId, type MachineId, type Module } from '../../platform/index.ts'
-import { testApp } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { machines, setPollHold, type MachinesHandle } from './index.ts'
@@ -24,7 +20,7 @@ async function setup(t: TestContext) {
   let handles: { computers: MachinesHandle; records: WorkspaceHandle } | undefined
   const probe: Module = {
     name: 'probe',
-    migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
+    migrations: NO_MIGRATIONS,
     start(_platform, use) {
       handles = { computers: use(machines), records: use(workspace) }
       handles.computers.workSwitch(async () => null)

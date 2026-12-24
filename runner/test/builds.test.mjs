@@ -428,6 +428,7 @@ test('the arguments hold Claude Code to its folder, whatever the person’s own 
   assert.ok(!codex.some(arg => /":root"|"~"/.test(arg)), 'the profile opens neither the whole disk nor the home folder')
   assert.ok(codex.includes('permissions.legan_build.network.enabled=false'))
   assert.ok(codex.includes('--ignore-user-config'))
+  assert.ok(codex.includes('features.apps=false'), 'a build is offered no connected service')
   assert.throws(() => buildArgs({ agent: 'codex', model: null }), { reason: 'sandbox_unavailable' })
 
   const own = { permissions: { allow: ['Edit(~/notes/**)', 'Bash(ls)', 'Edit(src/**)'], additionalDirectories: ['/data/shared'] }, sandbox: { excludedCommands: ['docker *'], filesystem: { allowWrite: ['/data/*/cache'] } } }

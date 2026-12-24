@@ -22,12 +22,22 @@ const STATIC_ROOTS = staticRoots(existsSync(REGISTRY) ? JSON.parse(readFileSync(
 const ROWS = [
   {
     name: 'workspace address',
-    match: p => ['address.json', 'address.ts', 'testing/address.ts'].some(f => p === 'server/src/modules/identity/' + f),
+    match: p => /^server\/src\/modules\/(identity\/(address\.json|(testing\/)?address\.ts|(handover|index|secrets|session)\.ts)|channels\/limits\.ts|machines\/days\.json)$/.test(p),
     selects: { lanes: ['server', 'site', 'image', 'journeys'], stories: null },
+  },
+  {
+    name: 'rows Home and the server agree on',
+    match: p => p === 'server/src/modules/factory/testing/homeCases.json',
+    selects: { lanes: ['static', 'server', 'image', 'journeys', 'factory'], stories: null },
   },
   {
     name: 'document rules the export shares with the app',
     match: p => ['chartValues.json', 'docxText.ts'].some(f => p === 'server/src/modules/documents/' + f || p === 'app/src/pages/workspace/documents/' + f),
+    selects: { lanes: [...APP_BASE_LANES, 'server', 'site', 'image', 'journeys'], stories: 'affected' },
+  },
+  {
+    name: 'the counting rule the project history shares with the app',
+    match: p => ['server/src/modules/workspace/countedAs.ts', 'app/src/pages/workspace/countedAs.ts'].includes(p),
     selects: { lanes: [...APP_BASE_LANES, 'server', 'site', 'image', 'journeys'], stories: 'affected' },
   },
   {

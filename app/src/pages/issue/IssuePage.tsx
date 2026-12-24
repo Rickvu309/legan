@@ -8,7 +8,7 @@ import {
   SplitButton, LeganLogo, ModelLogo, PropertyList, PropertySection, PropertyRow, RelationChip, ProgressRing, ActivityTimeline, ActivityItem, Composer,
   Popover, usePopover, Tooltip, Callout, useCut, breakable,
 } from '../../design-system/index.ts'
-import { detachIssue } from './lifecycle.ts'
+import { detachIssue, isOutside } from './lifecycle.ts'
 import { useStore, getState, patch, insert, update, uid } from '../../lib/store.ts'
 import { navigate, useRoute, hrefTo } from '../../lib/router.ts'
 import { available, hiddenPath } from '../../lib/available.ts'
@@ -235,7 +235,8 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
 
   const dupIssue = () => {
     const nid = nextIssueId(issue.team)
-    insert('issues', { ...issue, id: nid, title: issue.title + ' (copy)', status: 'backlog', creator: meId, parent: issue.parent ?? null, drafts: [], reviewers: [], draft: false, links: issue.links || [] }, true)
+    const { web: _web, outside: _outside, ...copied } = issue
+    insert('issues', { ...copied, ...(isOutside(issue) && { outside: true }), id: nid, title: issue.title + ' (copy)', status: 'backlog', creator: meId, parent: issue.parent ?? null, drafts: [], reviewers: [], draft: false, links: issue.links || [] }, true)
     update(s => ({ activity: { ...s.activity, [nid]: [{ id: uid('act'), kind: 'event', who: meId, text: `duplicated ${id}`, ...stamp() }] } }))
     toast(`${nid} created`, { action: 'View', onAction: () => navigate('/issue/' + nid) })
     navigate('/issue/' + nid)
@@ -761,6 +762,7 @@ function Comment({ c, issueId, onReply, session: thread }: CommentProps) {
   const time = useTime()
   const meId = useStore(s => s.session.me)
   const team = useStore(s => s.issues.find(i => i.id === issueId)?.team)
+  const outside = useStore(s => s.issues.some(i => i.id === issueId && isOutside(i))) || !!c.source
   const session = useStore(s => thread && sessionById(s, thread.id as string))
   const threadTime = useLatestTryTime(session, (thread && time(feedTime(thread))) as string)
   const replies = c.replies || []
@@ -777,7 +779,7 @@ function Comment({ c, issueId, onReply, session: thread }: CommentProps) {
       <IconButton ref={options.ref} icon="more" size="sm" label="Comment options" pressed={options.open} onClick={options.toggle} />
       {options.open && <Menu anchor={options.anchor} onClose={options.close} align="end" width={244} items={([
         mine && { id: 'edit', label: 'Edit…', icon: 'pencil', onSelect: () => setEditing(c.text ?? null) },
-        { id: 'issue', label: 'New issue from comment…', icon: 'plus', onSelect: () => actions.newIssue?.({ team, description: c.text }) },
+        { id: 'issue', label: 'New issue from comment…', icon: 'plus', onSelect: () => actions.newIssue?.({ team, description: c.text, ...(outside && { outside: true }) }) },
         { id: 'copy', label: 'Copy text', icon: 'copy', onSelect: () => copyWithToast(c.text as string, 'Comment copied') },
         mine && { separator: true },
         mine && { id: 'del', label: 'Delete comment', icon: 'trash', onSelect: () => saveFeed(issueId, f => f.filter(a => a.id !== c.id)) },

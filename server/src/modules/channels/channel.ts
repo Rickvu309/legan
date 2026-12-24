@@ -1,6 +1,7 @@
 import type { Readable } from 'node:stream'
 import type { Hono } from 'hono'
 import type { AccountId, Env, FileId, InboundId, Platform } from '../../platform/index.ts'
+import type { BotHandle, NewEntry } from '../bot/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { AccountLookup } from './accounts.ts'
@@ -25,6 +26,13 @@ export type Claim<P> = {
   claimToken: string
   attempt: number
 }
+
+export type Heard = { refs: string[]; repliesTo: string[] } & (
+  | { kind: 'message'; text: string | null; content: Extract<NewEntry, { kind: 'message' }>['content'] }
+  | { kind: 'card'; subkind: 'mail'; content: Extract<NewEntry, { kind: 'card' }>['content'] }
+)
+
+export type Origin = 'own' | 'outside'
 
 export type Attachment = { name: string; body: Uint8Array; key: string }
 
@@ -51,7 +59,7 @@ export type ThreadColumns = {
 
 export type OutboundColumns = { botId?: number; chatId?: number; telegramMessageId?: number; emailMessageId?: string }
 
-export type Thread<A> = { accountId: AccountId; workItemId: string; channel: string; address: A }
+export type Thread<A> = { accountId: AccountId; workItemId: string | null; channel: string; address: A }
 
 export type Outgoing = { text: string; files: Array<{ fileId: FileId; name: string }> }
 
@@ -63,8 +71,8 @@ export type SendKit = {
   fitFiles(accountId: AccountId, files: Outgoing['files'], budget: number, single: boolean): Promise<{ fit: Outgoing['files']; left: string[] }>
   tooLarge(names: string[]): string
   bytesOf(stream: Readable): Promise<Uint8Array>
-  recordSent(accountId: AccountId, sent: { channel: string; workItemId: string } & OutboundColumns): Promise<void>
-  replyAddress(accountId: AccountId, workItemId: string): Promise<string>
+  recordSent(accountId: AccountId, sent: { key?: string; channel: string; workItemId: string | null } & OutboundColumns): Promise<void>
+  replyAddress(accountId: AccountId, workItemId: string | null): Promise<string>
 }
 
 export type ChannelDeps = {
@@ -72,6 +80,7 @@ export type ChannelDeps = {
   platform: Platform
   lookup: AccountLookup
   bots: Bots
+  conversation: BotHandle
   stored: FilesHandle
   records: WorkspaceHandle
   kit: SendKit
@@ -96,9 +105,14 @@ export type Adapter<P, A> = {
   address(columns: ThreadColumns): A
   send(key: string, thread: Thread<A>, outgoing: Outgoing): Promise<SendResult>
   about(payload: P): string | null
-  tell(to: { accountId: AccountId; payload: P; key: string }, text: string): Promise<void>
+  tell(to: { accountId: AccountId; payload: P; key: string }, text: string): Promise<string | null>
+  told(payload: P, text: string): Heard
+  followsItem(columns: ThreadColumns): boolean
   confirmsEveryMessage: boolean
   repeats: 'always' | 'files'
+  heard(payload: P): Heard | null
+  said(address: A, outgoing: Outgoing): Heard
+  saidBefore(payloads: unknown[]): Heard | null
   routes(app: Hono<Env>): void
 }
 

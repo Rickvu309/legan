@@ -228,6 +228,7 @@ async function login(request, env, url, at, kind) {
     if (url.searchParams.has('open') || (await lookup(request, env, url))?.workspace) return redirect(new URL(place), withNext('/login', safeNext(url.searchParams.get('next'), place)))
     return loginPage(env, url)
   }
+  if (url.searchParams.has('mail')) return loginPage(env, url)
   const asked = safeNext(url.searchParams.get('next'), url.origin)
   const origin = asked && elsewhere(at, url.origin, new URL(asked, url).pathname)
   if (origin) return moveTo(origin, url, kind)
@@ -370,7 +371,8 @@ async function appAsset(env, url) {
   const asset = await env.ASSETS.fetch(new URL(url.pathname, url))
   if (!asset.ok) return notFound()
   const hashed = /-[\w-]{8,}\.[a-z0-9]+$/i.test(name)
-  return withHeaders(asset, { ...APP_HEADERS, 'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'public, max-age=3600' })
+  const text = name.endsWith('.txt') ? { 'content-type': 'text/plain; charset=utf-8' } : {}
+  return withHeaders(asset, { ...APP_HEADERS, ...text, 'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'public, max-age=3600' })
 }
 
 async function version(env, url) {

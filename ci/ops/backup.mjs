@@ -3,14 +3,15 @@ import { chmod, mkdir, rename, rm, stat } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { bytes, checkCopy, copyRoot, manifestPath, newestCopies, ownerOnly, pruneCopies, readManifest, sha256, sizeOf, stamp, walk, writeManifest } from './data/files.mjs'
+import days from '../../site/src/copy-days.json' with { type: 'json' }
 import { MINUTE, downloadArgs, failure, railway, sshArgs } from './data/railway.mjs'
 import { UsageError, backupsFolder, guarded } from './data/report.mjs'
 
 export const summary = 'backup db | files | check [<folder>]: copy the live database or files to this computer, prove a copy, or show how old the newest are'
 
-const ROOT = resolve(import.meta.dirname, '../..')
-const KEEP_DAYS = 30
+const KEEP_DAYS = { files: days.fileCopyDays, legan: days.databaseCopyDays }
 const LEFTOVER_DAYS = 7
+const PG_BACKUP = `KEEP=${days.databaseCopiesOnServer}\nKEEP_DAYS=${days.databaseCopyDays}\n${readFileSync(join(import.meta.dirname, '../../.railway/pg-backup.sh'), 'utf8')}`
 const FRESH_DAYS = 2
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
@@ -53,14 +54,13 @@ function usage(io) {
 async function openBackups(report, out) {
   await mkdir(out, { recursive: true, mode: 0o700 })
   await chmod(out, 0o700)
-  const now = Date.now()
-  const deleted = await pruneCopies(out, { complete: now - KEEP_DAYS * DAY, leftover: now - LEFTOVER_DAYS * DAY })
-  if (deleted) report.step('ok', 'deleted', `${deleted} ${deleted === 1 ? 'copy' : 'copies'} older than ${KEEP_DAYS} days or unfinished for ${LEFTOVER_DAYS}`)
+  const deleted = await pruneCopies(out, copy => Date.now() - copy.at > (copy.leftover ? LEFTOVER_DAYS : KEEP_DAYS[copy.kind]) * DAY)
+  if (deleted) report.step('ok', 'deleted', `${deleted} ${deleted === 1 ? 'copy' : 'copies'} older than ${Math.max(...Object.values(KEEP_DAYS))} days or unfinished for ${LEFTOVER_DAYS}`)
 }
 
 export async function backupDb(report, env, out, options) {
   await openBackups(report, out)
-  const dumped = await railway(sshArgs(options.service, readFileSync(join(ROOT, '.railway/pg-backup.sh'), 'utf8')), { env, timeoutMs: 10 * MINUTE })
+  const dumped = await railway(sshArgs(options.service, PG_BACKUP), { env, timeoutMs: 10 * MINUTE })
   if (dumped.code !== 0 || dumped.timedOut) {
     report.step('failed', 'dump', failure(`railway ssh --service ${options.service}`, dumped, 10))
     return report.finish(1, 'No database dump was made.')

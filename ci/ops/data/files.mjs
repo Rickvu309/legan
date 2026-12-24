@@ -4,7 +4,7 @@ import { chmod, lstat, readdir, readFile, rm, writeFile } from 'node:fs/promises
 import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 
-const COPY = /^(?:legan|files)-(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z(.*)$/
+const COPY = /^(legan|files)-(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z(.*)$/
 
 export async function sha256(file) {
   const hash = createHash('sha256')
@@ -95,8 +95,8 @@ async function copiesIn(out) {
   if (!existsSync(out)) return []
   const found = []
   for (const name of await readdir(out)) {
-    const [, y, m, d, h, min, s, rest] = COPY.exec(name) ?? []
-    if (y) found.push({ name, at: Date.UTC(y, m - 1, d, h, min, s), leftover: /\.(partial|mismatch)$/.test(rest) })
+    const [, kind, y, m, d, h, min, s, rest] = COPY.exec(name) ?? []
+    if (kind) found.push({ name, kind, at: Date.UTC(y, m - 1, d, h, min, s), leftover: /\.(partial|mismatch)$/.test(rest) })
   }
   return found.sort((a, b) => a.at - b.at)
 }
@@ -113,8 +113,8 @@ export async function newestCopies(out) {
   }
 }
 
-export async function pruneCopies(out, before) {
-  const old = (await copiesIn(out)).filter(({ at, leftover }) => at < (leftover ? before.leftover : before.complete))
+export async function pruneCopies(out, isOld) {
+  const old = (await copiesIn(out)).filter(isOld)
   for (const { name } of old) await rm(join(out, name), { recursive: true, force: true })
   return old.filter(({ name }) => !name.endsWith('.manifest.json')).length
 }

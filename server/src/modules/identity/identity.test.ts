@@ -114,6 +114,48 @@ test('the link token signs in once', async t => {
   assert.equal(await errorCode(await post(app, '/api/auth/verify', { token: 'x'.repeat(43) })), 'auth_code_invalid')
 })
 
+test('opening a sign-in link says whose it is as often as it is opened, and only the press uses it', async t => {
+  const { app, platform } = await setup(t)
+  await start(app, 'open@example.com')
+  const { token } = lastMail(platform, 'open@example.com')
+  for (let opened = 0; opened < 3; opened++) {
+    const res = await post(app, '/api/auth/link', { token })
+    assert.equal(res.status, 200)
+    assert.deepEqual(res.headers.getSetCookie(), [])
+    assert.equal(res.headers.get('cache-control'), 'no-store')
+    assert.deepEqual(await res.json(), { email: 'open@example.com' })
+  }
+  for (const table of ['identity_accounts', 'identity_sessions']) assert.equal((await platform.db.query(`select 1 from ${table}`)).rowCount, 0, table)
+  const pressed = await post(app, '/api/auth/verify', { token })
+  assert.equal(pressed.status, 200)
+  assert.equal(((await pressed.json()) as { account: { email: string } }).account.email, 'open@example.com')
+})
+
+test('an unknown, a used, a replaced and an expired link get the same answer when opened', async t => {
+  const { app, platform } = await setup(t)
+  const linkFor = async (email: string) => {
+    assert.equal((await start(app, email)).status, 204)
+    return lastMail(platform, email).token
+  }
+  const used = await linkFor('used@example.com')
+  assert.equal((await post(app, '/api/auth/verify', { token: used })).status, 200)
+  const replaced = await linkFor('replaced@example.com')
+  platform.clock.advance(MINUTE)
+  const expired = await linkFor('replaced@example.com')
+  const answer = async (token: string) => {
+    const res = await post(app, '/api/auth/link', { token })
+    return { status: res.status, body: await res.json() }
+  }
+  const unknown = await answer('x'.repeat(43))
+  assert.equal(unknown.status, 400)
+  assert.equal((unknown.body as { error: { code: string } }).error.code, 'auth_code_invalid')
+  assert.deepEqual(await answer(used), unknown)
+  assert.deepEqual(await answer(replaced), unknown)
+  assert.equal((await answer(expired)).status, 200)
+  platform.clock.advance(10 * MINUTE)
+  assert.deepEqual(await answer(expired), unknown)
+})
+
 test('a code is single use and its link dies with it', async t => {
   const { app, platform } = await setup(t)
   await start(app, 'once@example.com')
@@ -134,7 +176,7 @@ test('a code and link expire after 10 minutes', async t => {
   assert.equal(await errorCode(await post(app, '/api/auth/verify', { token })), 'auth_code_invalid')
 })
 
-test('five wrong codes kill the attempt, the right code included', async t => {
+test('five wrong codes close the code, the right one included, and the link in the email still signs in', async t => {
   const { app, platform } = await setup(t)
   await start(app, 'guess@example.com')
   const { code, token } = lastMail(platform, 'guess@example.com')
@@ -147,7 +189,23 @@ test('five wrong codes kill the attempt, the right code included', async t => {
   assert.equal(fifth.status, 400)
   assert.equal(await errorCode(fifth), 'auth_too_many_tries')
   assert.equal(await errorCode(await post(app, '/api/auth/verify', { email: 'guess@example.com', code })), 'auth_too_many_tries')
-  assert.equal(await errorCode(await post(app, '/api/auth/verify', { token })), 'auth_code_invalid')
+  assert.equal((await post(app, '/api/auth/verify', { token })).status, 200)
+  assert.equal(await errorCode(await post(app, '/api/auth/verify', { email: 'guess@example.com', code })), 'auth_code_invalid')
+})
+
+test('one email allows five wrong codes, also when they are sent at once, and only a new email allows more', async t => {
+  const { app, platform } = await setup(t)
+  await start(app, 'limit@example.com')
+  const first = lastMail(platform, 'limit@example.com')
+  const guess = async () => errorCode(await post(app, '/api/auth/verify', { email: 'limit@example.com', code: wrongCode(lastMail(platform, 'limit@example.com').code) }))
+  const answers = await Promise.all(Array.from({ length: 12 }, guess))
+  assert.equal(answers.filter(code => code === 'auth_code_invalid').length, 4)
+  assert.equal(answers.filter(code => code === 'auth_too_many_tries').length, 8)
+  platform.clock.advance(MINUTE)
+  assert.equal((await start(app, 'limit@example.com')).status, 204)
+  assert.equal(await errorCode(await post(app, '/api/auth/verify', { token: first.token })), 'auth_code_invalid')
+  assert.equal(await errorCode(await post(app, '/api/auth/link', { token: first.token })), 'auth_code_invalid')
+  assert.equal(await guess(), 'auth_code_invalid')
 })
 
 test('a malformed code is refused without spending a try', async t => {
@@ -396,6 +454,7 @@ test('nothing secret reaches the logs', async t => {
   await start(app, 'quiet@example.com')
   const { code, token } = lastMail(platform, 'quiet@example.com')
   await post(app, '/api/auth/verify', { email: 'quiet@example.com', code: wrongCode(code) })
+  assert.equal((await post(app, '/api/auth/link', { token })).status, 200)
   const verified = await post(app, '/api/auth/verify', { email: 'quiet@example.com', code })
   const session = cookieOf(verified).split('=')[1] ?? ''
   await app.request('/api/auth/session', { headers: { cookie: cookieOf(verified) } })

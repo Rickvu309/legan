@@ -39,8 +39,9 @@ export function client(site, token = '') {
   const json = async (method, path, body) => {
     const headers = { origin: site }
     if (session) headers.cookie = cookieHeader(session)
-    if (body !== undefined) headers['content-type'] = 'application/json'
-    const res = await fetch(`${site}/api${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'manual', signal: AbortSignal.timeout(30_000) })
+    const sent = body === undefined && method !== 'GET' ? {} : body
+    if (sent !== undefined) headers['content-type'] = 'application/json'
+    const res = await fetch(`${site}/api${path}`, { method, headers, body: sent === undefined ? undefined : JSON.stringify(sent), redirect: 'manual', signal: AbortSignal.timeout(30_000) })
     for (const c of res.headers.getSetCookie?.() ?? []) {
       if (c.startsWith(`${SESSION_COOKIE}=`)) session = /Max-Age=0/i.test(c) ? '' : c.slice(SESSION_COOKIE.length + 1).split(';')[0]
     }

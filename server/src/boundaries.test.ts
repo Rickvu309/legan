@@ -16,7 +16,7 @@ const CODE = /\.(ts|mts|cts|js|mjs|cjs)$/
 
 const OWNED_PATHS: Record<string, readonly string[]> = {
   identity: ['/auth'],
-  workspace: ['/sync'],
+  workspace: ['/issues', '/sync'],
   files: ['/files'],
   machines: ['/machines', '/runner/accounts', '/runner/grants', '/runner/me', '/runner/pair', '/runner/poll'],
   runs: ['/runs', '/runner/runs'],
@@ -24,6 +24,7 @@ const OWNED_PATHS: Record<string, readonly string[]> = {
   documents: ['/documents'],
   factory: ['/factory'],
   needs: ['/needs'],
+  bot: ['/bot'],
   channels: ['/channels'],
 }
 

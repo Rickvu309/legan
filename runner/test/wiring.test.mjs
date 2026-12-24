@@ -11,7 +11,7 @@ import { repository } from './git-fixture.mjs'
 import { eventually, pair, setup } from './harness.mjs'
 import { offerUpdate } from './offered.mjs'
 
-const UNIX = { skip: process.platform === 'win32' && 'Windows keeps document work only' }
+const UNIX = { skip: process.platform === 'win32' && 'Legan builds on Linux and macOS' }
 const PERSON = { loggedIn: true, authMethod: 'claude.ai', email: 'tuan@kestrel.example', subscriptionType: 'max' }
 const agentAt = pid => `
 if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }

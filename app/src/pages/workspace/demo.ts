@@ -1,4 +1,4 @@
-import type { Initiative, Project } from '../../../../shared/index.ts'
+import type { Initiative, Project, ProjectHistory } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
 
 const b = (id: string, type: string, text: string, extra?: Record<string, unknown>) => ({ id, type, text, ...extra })
@@ -39,6 +39,20 @@ const docBodies: Record<string, [string, string][]> = {
 }
 
 const mk = (id: string, over: Record<string, unknown>) => ({ id, owner: 'ln', updated: 'Jan 13', pinned: false, revision: 1, visibility: 'Restricted', ...over, body: sections(id, docBodies[id] || [['Notes', 'Start writing.']]) })
+
+type HistoryRow = readonly [day: string, done: number, active: number, todo: number]
+
+const HISTORY: Record<string, readonly HistoryRow[]> = {
+  'q1-launch': [['2026-12-18', 0, 0, 1], ['2026-12-22', 0, 1, 0], ['2027-01-03', 0, 1, 1], ['2027-01-04', 0, 1, 3], ['2027-01-05', 0, 2, 4], ['2027-01-06', 0, 2, 5], ['2027-01-07', 1, 2, 5], ['2027-01-09', 1, 3, 5], ['2027-01-12', 2, 3, 4], ['2027-01-14', 2, 4, 3]],
+  'q1-webinar': [['2027-01-04', 0, 0, 1], ['2027-01-08', 0, 0, 2], ['2027-01-11', 0, 1, 1]],
+  invoices: [['2026-12-29', 0, 0, 1], ['2027-01-02', 0, 1, 1], ['2027-01-03', 0, 1, 2], ['2027-01-07', 1, 0, 2], ['2027-01-09', 1, 1, 1]],
+  onboarding: [['2026-12-20', 0, 0, 1], ['2026-12-28', 0, 1, 0], ['2027-01-08', 1, 0, 0], ['2027-01-10', 1, 0, 1], ['2027-01-12', 1, 1, 0]],
+  'mekong-dd': [['2027-01-06', 0, 0, 1], ['2027-01-07', 0, 1, 1], ['2027-01-08', 0, 1, 2], ['2027-01-09', 0, 1, 3], ['2027-01-13', 0, 2, 2]],
+  'cit-2026': [['2027-01-05', 0, 0, 1], ['2027-01-08', 0, 0, 2], ['2027-01-10', 0, 0, 3], ['2027-01-12', 0, 1, 2]],
+  'lotus-licence': [['2027-01-04', 0, 1, 0], ['2027-01-08', 1, 0, 0], ['2027-01-12', 1, 0, 1]],
+}
+
+const projectHistory: ProjectHistory = Object.fromEntries(Object.entries(HISTORY).map(([id, rows]) => [id, rows.map(([day, done, active, todo]) => ({ day, done, active, todo }))]))
 
 export const data = (state: AppState) => {
   const known = Object.fromEntries(state.documents.map(d => [d.id, d]))
@@ -154,7 +168,7 @@ export const data = (state: AppState) => {
 
   return {
     documents: [...documents, ...extra],
-    projects, initiatives, library, updates, drafts,
+    projects, initiatives, library, updates, drafts, projectHistory,
     pins: ['q1-brief', 'client-handbook', 'invoice-policy'],
     workspaces: [
       { id: 'kestrelco', name: 'Kestrel Co', initials: 'KC', note: 'Admin, 4 people' },

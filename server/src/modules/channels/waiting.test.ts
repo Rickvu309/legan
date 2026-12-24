@@ -131,7 +131,7 @@ test('follow-ups on a waiting item are saved with a short receipt on Telegram an
   await deliver(s, privateMessage(an, { text: 'Làm báo cáo tháng 12' }, 721))
   await deliver(s, privateMessage(an, { text: 'Thêm phần chi phí' }, 722))
   await deliver(s, privateMessage(an, { text: 'Và phần doanh thu' }, 723))
-  const receipt = 'Your message is saved on ISS-1 (Làm báo cáo tháng 12), which has not started yet. When its current request is done, reply again and Legan will act on this message. To make this a new task instead, send /new and your request.'
+  const receipt = 'Your message is saved on ISS-1 (Làm báo cáo tháng 12), which has not started yet. Legan starts on it when the current request is done. To make this a new task instead, send /new and your request.'
   assert.deepEqual(texts(s), [`Got it. This is a new task, ISS-1 (Làm báo cáo tháng 12). ${NO_COMPUTER}`, receipt, receipt])
   assert.equal((await s.records.list(accountId, 'agentRuns')).length, 1)
 
