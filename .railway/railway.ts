@@ -46,6 +46,7 @@ export default defineRailway(() => {
         'api/TASK_EMAIL_DOMAIN',
         'api/TASK_EMAIL_FROM',
         'api/FACTORY_BUILDERS',
+        'api/WINDOWS_TRIES',
         'api/DECKS_WORKING',
         'api/DECKS_AWAKE',
         'api/DECK_MEMORY_MB',

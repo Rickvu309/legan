@@ -130,3 +130,27 @@ test('numbers typed for a chart whose categories changed meanwhile are never mov
   await edits.save('c')
   assert.deepEqual(calls.map(c => c.edit), [typed, typed])
 })
+
+test('an edit counts as unsaved until the server has it, and an opened or restored text does not', async () => {
+  let answer = () => {}
+  const { edits } = setUp(edit => new Promise((saved, failed) => {
+    answer = () => (edits.entries().length && edit.kind === 'text' && edit.text === 'Fails' ? failed(new Error('Down')) : saved({ status: 'saved', deck: deckOf('Kept', 2) }))
+  }))
+  const settle = async (saving: Promise<void>) => { await Promise.resolve(); answer(); await saving }
+  assert.equal(edits.unsaved(), false)
+  edits.open('s1', textEdit('Old'))
+  assert.equal(edits.unsaved(), false)
+  edits.write('a', textEdit('Old', 'Fails'))
+  assert.equal(edits.unsaved(), true)
+  const failing = edits.save('a')
+  assert.equal(edits.unsaved(), true)
+  await settle(failing)
+  assert.deepEqual([edits.entries()[0]?.status, edits.unsaved()], ['failed', true])
+  edits.write('a', textEdit('Old', 'Old'))
+  assert.equal(edits.unsaved(), false)
+  edits.write('a', null)
+  assert.equal(edits.unsaved(), true)
+  edits.write('a', textEdit('Old', 'Kept'))
+  await settle(edits.save('a'))
+  assert.deepEqual([edits.entries().length, edits.unsaved()], [0, false])
+})

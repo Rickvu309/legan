@@ -276,6 +276,10 @@ test('a 401 at start keeps unsent text, and deletes that of an account that logg
   assert.deepEqual(namesIn(storage), ['legan.drafts.acct_2', 'legan.drafts.changes.acct_10.t', 'legan.left.acct_1'])
 })
 
+const { readDrafts } = await import('./drafts.ts')
+type DraftStorage = Parameters<typeof readDrafts>[0]
+const textKeys = (storage: Parameters<typeof namesIn>[0]) => namesIn(storage).flatMap(name => (name?.startsWith('legan.drafts.') ? [name] : []))
+const mineIn = (storage: DraftStorage) => readDrafts(storage, 'acct_1').composerDrafts
 const { handover: handoverFrom } = await import('./takeover.ts')
 function otherAddress(drafts: { place: string; value: string }[], { silent = false } = {}) {
   const asked: { type: string; places?: string[] | undefined }[] = []
@@ -317,7 +321,7 @@ test('an address that never answers holds up neither the start nor logging out',
   void signOut('lose')
   assert.equal(await done, true)
   assert.ok(Date.now() - began < 7000)
-  assert.deepEqual([left, asked.at(-1)?.type, storage.getItem('legan.drafts.acct_1')], [[LOGOUT], 'forget', null])
+  assert.deepEqual([left, asked.at(-1)?.type, textKeys(storage)], [[LOGOUT], 'forget', ['legan.drafts.acct_2']])
   assert.notEqual(storage.getItem('legan.drafts.acct_2'), null)
 })
 
@@ -358,25 +362,27 @@ test('drafts typed before a reload come back for the same account, and Log out r
   assert.deepEqual(getState().composerDrafts, { 'comment:ENG-1': 'Ship it' })
   update(s => ({ composerDrafts: { ...s.composerDrafts, work: 'Plan the launch' } }))
   await new Promise(resolve => setTimeout(resolve, 350))
-  assert.deepEqual(JSON.parse(String(storage.getItem('legan.drafts.acct_1'))).composerDrafts, { 'comment:ENG-1': 'Ship it', work: 'Plan the launch' })
+  assert.deepEqual(mineIn(storage), { 'comment:ENG-1': 'Ship it', work: 'Plan the launch' })
   update(s => ({ composerDrafts: { ...s.composerDrafts, work: 'Plan the launch, typed late' } }))
   const done = signOut()
   await new Promise(resolve => setTimeout(resolve, 50))
   assert.deepEqual([getState().leaving?.state, left], ['asking', []])
   void signOut('lose')
   assert.equal(await done, true)
-  assert.equal(storage.getItem('legan.drafts.acct_1'), null)
+  const texts = () => textKeys(storage)
+  assert.deepEqual(texts(), [])
   await new Promise(resolve => setTimeout(resolve, 350))
-  assert.equal(storage.getItem('legan.drafts.acct_1'), null)
+  assert.deepEqual(texts(), [])
   assert.deepEqual(left, [LOGOUT])
 })
 
 test('on a full device a draft on a deleted record makes room first, and only then is it said that new text isn’t kept', async t => {
   fresh()
-  const storage = memoryStorage({ 'legan.drafts.acct_1': JSON.stringify({ composerDrafts: { 'comment:GONE-1': 'x'.repeat(100), work: 'y'.repeat(100) } }) })
+  const storage = memoryStorage(Object.fromEntries(Object.entries({ 'comment:GONE-1': 'x'.repeat(100), work: 'y'.repeat(100) }).map(([key, text]) => [`legan.drafts.one.acct_1.composerDrafts.${key}`, JSON.stringify({ composerDrafts: { [key]: text } })])))
   const set = storage.setItem.bind(storage)
   storage.setItem = (key: string, value: string) => {
-    if (key === 'legan.drafts.acct_1' && value.length > 320) throw Object.assign(new Error('full'), { name: 'QuotaExceededError' })
+    const texts = textKeys(storage).filter(name => name !== key).reduce((sum, name) => sum + storage.getItem(name)!.length, value.length)
+    if (texts > 400) throw Object.assign(new Error('full'), { name: 'QuotaExceededError' })
     return set(key, value)
   }
   const server = backend()
@@ -386,10 +392,10 @@ test('on a full device a draft on a deleted record makes room first, and only th
   const type = async (key: string, text: string) => {
     update(s => ({ composerDrafts: { ...s.composerDrafts, [key]: text } }))
     await new Promise(resolve => setTimeout(resolve, 350))
-    return [Object.keys(JSON.parse(String(storage.getItem('legan.drafts.acct_1'))).composerDrafts), told]
+    return [Object.keys(mineIn(storage)).sort(), told]
   }
-  assert.deepEqual(await type('reply:c', 'z'.repeat(100)), [['work', 'reply:c'], 0])
-  assert.deepEqual(await type('attempt:a:answer', 'z'.repeat(100)), [['work', 'reply:c'], 1])
+  assert.deepEqual(await type('reply:c', 'z'.repeat(100)), [['reply:c', 'work'], 0])
+  assert.deepEqual(await type('attempt:a:answer', 'z'.repeat(100)), [['reply:c', 'work'], 1])
 })
 
 function at(path: string) {
@@ -601,6 +607,43 @@ test('Log out and lose them leaves no text on the device and sends none later, a
   assert.equal(storage.getItem('legan.drafts.documents.acct_1'), null)
   assert.deepEqual(namesIn(storage), ['legan.left.acct_1'])
   assert.equal(saves.length, savesAtLeaving)
+})
+
+test('text in a field that is still open is kept when the page closes, not when its tab is hidden, and once', async t => {
+  const heard: Record<string, (() => void)[]> = {}
+  const listen = (type: string, fn: () => void) => { (heard[type] ??= []).push(fn) }
+  class Field { blur() {} dispatchEvent() { return true } }
+  const body = new Field()
+  const page = { body, activeElement: body, visibilityState: 'visible', readyState: 'complete', addEventListener: listen, removeEventListener() {} }
+  for (const [name, value] of Object.entries({ document: page, addEventListener: listen, HTMLElement: Field, FocusEvent: class {} })) {
+    const had = Object.getOwnPropertyDescriptor(globalThis, name)
+    Object.defineProperty(globalThis, name, { value, configurable: true })
+    t.after(() => { if (had) Object.defineProperty(globalThis, name, had); else Reflect.deleteProperty(globalThis, name) })
+  }
+  fresh()
+  const storage = memoryStorage()
+  const server = backend({ records: [{ collection: 'issues', id: 'ISS-1', data: { id: 'ISS-1', title: 'T', description: '' }, rev: 1, deleted: false }] })
+  const sent: string[] = []
+  const started = await startRemote({ fetch: (url: string, init?: RequestInit) => { sent.push(String(init?.body)); return server.fetch(url, init) }, EventSource: server.EventSource, storage, leave: () => {} })
+  t.after(() => clientOf(started).stop())
+  await new Promise(resolve => setTimeout(resolve, 100))
+  let left = 0
+  const field = new Field()
+  field.blur = () => {
+    left++
+    page.activeElement = body
+    update(s => ({ issues: s.issues.map(issue => ({ ...issue, description: 'Typed so far' })) }))
+  }
+  page.activeElement = field
+  const kept = () => namesIn(storage).filter(name => String(storage.getItem(String(name))).includes('Typed so far')).length
+  page.visibilityState = 'hidden'
+  for (const fn of heard['visibilitychange'] ?? []) fn()
+  assert.deepEqual([left, page.activeElement === field, kept()], [0, true, 0])
+  for (const fn of heard['pagehide'] ?? []) fn()
+  assert.deepEqual([left, kept()], [1, 1])
+  for (const fn of heard['pagehide'] ?? []) fn()
+  await new Promise(resolve => setTimeout(resolve, 50))
+  assert.deepEqual([left, sent.filter(text => text.includes('Typed so far')).length], [1, 1])
 })
 
 test('a document flushed right after a reload sends the text typed before it, and the restore that follows does nothing more', async t => {

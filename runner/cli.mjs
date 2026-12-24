@@ -65,7 +65,6 @@ async function pair(home, code, { server, name }) {
     const previousToken = previous?.token && previous.server === api.origin ? previous.token : undefined
     name ||= await computerName()
     const { token, machineId } = await api.pair({ code: code.trim().toUpperCase(), name, os: await systemName(), previousToken })
-    if (typeof token !== 'string' || !token) throw new Error('The server answered without a device token.')
     home.writeConfig({ server: api.origin, machineId, name, token })
     rmSync(home.disconnected, { force: true })
     print(`Connected this computer to ${api.origin} as “${name}”. Its key is saved in ${join(home.home, 'runner.json')}, readable only by you.`)

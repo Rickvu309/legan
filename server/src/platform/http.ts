@@ -23,6 +23,7 @@ export class HttpError extends Error {
   }
 }
 
+const RUNNER_PATHS = '/api/runner/'
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 const BODY_TYPES = new Set(['application/json', 'multipart/form-data'])
 
@@ -141,6 +142,7 @@ export function createApp(modules: readonly Module[], platform: Platform): Hono<
     c.set('log', log)
     await next()
     c.header('x-request-id', requestId)
+    if (c.req.path.startsWith(RUNNER_PATHS)) c.header('x-legan-answer', '1')
     if (platform.shutdown.aborted) c.header('connection', 'close')
     log.info('http.request', { method: c.req.method, path: c.req.path, status: c.res.status, ms: Math.round(performance.now() - start) })
   })

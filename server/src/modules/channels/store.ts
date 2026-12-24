@@ -31,6 +31,13 @@ export type InboundRow = {
 
 export const INBOUND_NOTIFY: string = 'channels_inbound'
 
+export const SETTLED_TOPIC = 'runs.settled.channels'
+export const WAITING_TOPIC = 'runs.waiting.channels'
+
+export const RAW_MAIL_FOLDER = 'channels/email'
+
+export const lockRawFile = (tx: Tx, key: string) => tx.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [key])
+
 export type Stored = { id: InboundId; stored: boolean; status: Decision['status'] | 'processed'; reason: Decision['reason'] }
 
 export async function storeInbound(tx: Tx, row: InboundRow, decision: Decision): Promise<Stored> {
@@ -42,7 +49,7 @@ export async function storeInbound(tx: Tx, row: InboundRow, decision: Decision):
        account_id = excluded.account_id, status = excluded.status, reason = excluded.reason, kind = excluded.kind,
        continues_item_id = excluded.continues_item_id, raw_file_key = excluded.raw_file_key, payload = excluded.payload,
        received_at = excluded.received_at
-     where channels_inbound.status = 'held' and excluded.status <> 'held'
+     where channels_inbound.status = 'held' and excluded.status <> 'held' and channels_inbound.text_deleted_at is null
      returning id`,
     [id, row.channel, row.sourceId, decision.accountId, decision.status, decision.reason, decision.kind, decision.continuesItemId, row.rawFileKey, JSON.stringify(row.payload), row.receivedAt],
   )

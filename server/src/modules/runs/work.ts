@@ -8,6 +8,8 @@ export type WorkResult = { evidence: WorkEvidence } | { pullRequest: PullRequest
 const commit = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)
 const line = (max: number) => z.string().min(1).max(max)
 const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).nullable()
+const MAX_NOTE = 2000
+const shortened = (note: string): string => (note.length <= MAX_NOTE ? note : `${note.slice(0, MAX_NOTE - 1).replace(/[\uD800-\uDBFF]$/, '')}…`)
 const uploaded = z.string().max(64).nullable()
 
 const file = z.object({
@@ -25,7 +27,7 @@ const check = z.object({
   exitCode: z.number().int().nullable(),
   durationMs: z.number().min(0).nullable(),
   log: uploaded,
-  reason: z.string().max(2000).optional(),
+  reason: z.string().transform(shortened).optional(),
 }).transform(({ reason, ...rest }): WorkCheck => ({ ...rest, ...(reason !== undefined && { reason }) }))
 
 const evidence = z.object({

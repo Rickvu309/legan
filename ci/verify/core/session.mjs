@@ -86,8 +86,8 @@ export async function signInLocal(state, { workspace, email, builder = false } =
   if (verified.status !== 200) throw new Error(`/auth/verify answered ${verified.status}`)
   let slug = verified.data.workspace?.slug ?? null
   if (!slug) {
-    const created = await api.json('POST', '/auth/workspace', { name: workspace ?? `Verify ${randomBytes(2).toString('hex')}` })
-    if (![200, 201].includes(created.status)) throw new Error(`/auth/workspace answered ${created.status}`)
+    const created = await api.json('POST', '/auth/workspace', { name: workspace ?? `Verify ${randomBytes(4).toString('hex')}` })
+    if (![200, 201].includes(created.status)) throw new Error(`/auth/workspace answered ${[created.status, created.data?.error?.code].filter(Boolean).join(' ')}`)
     slug = created.data.workspace.slug
   }
   return { email: address, slug, token: api.session(), account: verified.data.account.id }

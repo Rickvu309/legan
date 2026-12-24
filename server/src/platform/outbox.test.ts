@@ -87,3 +87,27 @@ test('a message whose process died mid-delivery is delivered by the next process
   assert.equal(await platform.outbox.drain(), 1)
   assert.deepEqual(seen, [{ topic: 'crash.test', key: 'only', payload: { n: 1 }, attempt: 2 }])
 })
+
+test('only delivered messages of the named topic are forgotten, once old enough, and the undelivered ones can be read', async t => {
+  const { platform } = await setup(t)
+  const { outbox, clock, db } = platform
+  const start = clock.now()
+  const add = (topic: string, key: string) => db.tx(tx => outbox.add(tx, topic, key, { key }))
+  outbox.on('note.saved', async message => {
+    if (message.key === 'stuck') throw new Error('not yet')
+  })
+  outbox.on('note.other', async () => {})
+  await add('note.saved', 'old')
+  await add('note.saved', 'stuck')
+  await add('note.other', 'other')
+  await outbox.drain()
+  clock.advance(1000)
+  await add('note.saved', 'new')
+  await outbox.drain()
+
+  assert.deepEqual(await outbox.waiting(['note.saved', 'note.other']), [{ key: 'stuck' }])
+  assert.equal(await outbox.forget('note.saved', start), 0)
+  assert.equal(await outbox.forget('note.saved', clock.now()), 1)
+  const { rows } = await db.query<{ key: string }>('select key from platform_outbox order by id')
+  assert.deepEqual(rows.map(row => row.key), ['stuck', 'other', 'new'])
+})

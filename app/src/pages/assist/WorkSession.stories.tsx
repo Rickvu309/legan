@@ -539,6 +539,24 @@ export const SessionRecovered: Story = {
   },
 }
 
+const continued = () => {
+  const session = codeSession({ runs: 2 })
+  update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? { ...x, runs: x.runs.map(r => r.id === 'run-story-2' ? { ...r, continued: true as const } : r) } : x) }))
+  return session
+}
+
+export const SessionContinuedFromText: Story = {
+  ...page('/workbench', { setup: () => continued() }),
+  name: 'Session continued from the saved text',
+  play: async ({ canvasElement }) => {
+    const root = thread(canvasElement)
+    const line = await within(root).findByText('Continued from the saved text.')
+    const asked = within(root).getByText(/^Add a short Risks section/)
+    await expect(asked.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await noFailure(root)
+  },
+}
+
 export const SessionRecoveredDark: Story = { ...SessionRecovered, name: 'Session ran again after a restart and finished, dark', globals: { theme: 'dark' } }
 
 export const IssueSessionRecovered: Story = {

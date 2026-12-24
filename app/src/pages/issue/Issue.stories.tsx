@@ -1627,3 +1627,12 @@ export const IssueShortAssigneeNoTip: Story = {
     chip.blur()
   },
 }
+
+export const IssueOpensResult: Story = {
+  ...page('/issue/ADV-87', { setup: () => serverRecords() }),
+  name: 'Opening an issue marks its finished result as opened',
+  play: async () => {
+    await screen.findByText('The launch report is ready.')
+    await waitFor(() => expect(getState().agentSessions.find(x => x.id === BUILT.sessionId)!.seenAt).toBe(at(9, 2)))
+  },
+}

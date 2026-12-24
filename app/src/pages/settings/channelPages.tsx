@@ -83,8 +83,8 @@ function Held({ kind }: { kind: 'email' }) {
   const rows = useMemo(() => heldMail(messages, kind, channel), [messages, kind, channel])
   const d = useDates()
   return (
-    <SettingsSection className="s-section" title="Held mail" description="Mail Legan held back in the last 30 days instead of making an issue.">
-      {rows.length === 0 ? <div className="ch-held-empty"><EmptyState variant="inline" title="No mail was held in the last 30 days." /></div> : (
+    <SettingsSection className="s-section" title="Held mail" description="Mail Legan held back in the last 7 days instead of making an issue.">
+      {rows.length === 0 ? <div className="ch-held-empty"><EmptyState variant="inline" title="No mail was held in the last 7 days." /></div> : (
         <SettingsCard flush>
           {rows.map(row => (
             <SettingsRow key={row.id} label={row.subjectMissing ? <span className="ch-muted">{row.subject}</span> : row.subject} description={<HeldNote row={row} when={d.when} />}>
@@ -121,7 +121,7 @@ function DemoEmail() {
               <IconButton icon="copy" size="sm" label="Copy address" onClick={() => copyWithToast(ch.address!, 'Address copied')} /></span>
           </SettingsRow>
         </Requests>
-        <SettingsSection className="s-section" title="Allowed senders" description="Only mail from these addresses becomes work. A new address works after you send one email from it."
+        <SettingsSection className="s-section" title="Allowed senders" description="Add only your own addresses. Work from these runs on your AI plan. A new address works after you send one email from it."
           actions={<Button size="sm" icon="plus" onClick={openAddSender}>Add</Button>}>
           {ch.allowedSenders.length + (ch.pendingSenders?.length ?? 0) > 0 && (
             <SettingsCard flush>

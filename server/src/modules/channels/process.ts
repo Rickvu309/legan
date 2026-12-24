@@ -19,13 +19,19 @@ const AGENTS: readonly Agent[] = ['claude', 'codex']
 
 export type Joined = 'reply' | 'newest'
 
-export type Notice = { accountId: AccountId; inboundId: string; workItemId: string; runId: string | null; busy: boolean; blockedBy?: string | null; created: boolean; joined?: Joined | null; instead?: string | null; repeat?: boolean; notes: string[] }
+export type Notice = { accountId: AccountId; inboundId: string; workItemId: string; runId: string | null; busy: boolean; blockedBy?: string | null; created: boolean; joined?: Joined | null; instead?: string | null; repeat?: boolean; bare?: boolean; notes: string[] }
 
 type Deps = { platform: Platform; records: WorkspaceHandle; stored: FilesHandle; work: RunsHandle; queue: Pick<Queue, 'finishInbound'>; channels: Channels; onSettledLate: (accountId: AccountId, runId: string) => Promise<void> }
 
 type Message = Standard<unknown>
 
+type Started = { run: RunView | null; busy: boolean; blockedBy: string | null }
+
+const NOT_STARTED: Started = { run: null, busy: false, blockedBy: null }
+
 type Attached = { fileId: string; name: string; path: string }
+
+type Kept = { id: string; comment: boolean; text: string; files: Attached[] }
 
 const sha256 = (body: Uint8Array): string => createHash('sha256').update(body).digest('hex')
 
@@ -126,8 +132,8 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     })
   }
 
-  async function linkMessage(claim: InboundClaim, run: RunView) {
-    await records.linkActivity(claim.accountId, origin, { mutationId: `${claim.mutationId}:activity-run`, id: `act-${claim.id}`, session: run.sessionId, run: run.id })
+  async function linkMessage(accountId: AccountId, inboundId: string, run: RunView) {
+    await records.linkActivity(accountId, origin, { mutationId: `channels:${inboundId}:activity-run`, id: `act-${inboundId}`, session: run.sessionId, run: run.id })
   }
 
   async function agentFor(accountId: AccountId): Promise<{ agent: Agent; model: string | null }> {
@@ -139,7 +145,25 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     return { agent, model }
   }
 
-  async function startWork(claim: InboundClaim, m: Message, itemId: string, created: boolean, title: string, attached: Attached[]): Promise<{ run: RunView | null; busy: boolean; blockedBy: string | null }> {
+  async function keptFor(claim: InboundClaim, itemId: string): Promise<Kept[]> {
+    const { rows } = await db.query<{ id: string }>(
+      `select id from channels_inbound
+       where account_id = $1 and work_item_id = $2 and status = 'processed' and outcome->>'bare' = 'true'
+         and seq > coalesce((select max(i.seq) from channels_runs r join channels_inbound i on i.id = r.inbound_id where r.account_id = $1 and r.work_item_id = $2), 0)
+       order by seq`,
+      [claim.accountId, itemId],
+    )
+    const kept: Kept[] = []
+    for (const { id } of rows) {
+      const entry = (await records.get<string>(claim.accountId, 'activity', `act-${id}`))?.data
+      if (!entry) continue
+      const comment = entry['kind'] === 'comment'
+      kept.push({ id, comment, text: comment ? String(entry['text'] ?? '') : '', files: Array.isArray(entry['attach']) ? (entry['attach'] as Attached[]) : [] })
+    }
+    return kept
+  }
+
+  async function startWork(claim: InboundClaim, m: Message, itemId: string, created: boolean, title: string, attached: Attached[]): Promise<Started> {
     const requestId = `channels:${claim.id}`
     const done = await db.query<{ run_id: string }>('select run_id from channels_runs where inbound_id = $1', [claim.id])
     const known = done.rows[0]?.run_id
@@ -150,11 +174,15 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     }
     const latest = await work.latestForIssue(claim.accountId, itemId)
     const { agent, model } = await agentFor(claim.accountId)
+    const kept = await keptFor(claim, itemId)
+    const files = [...kept.flatMap(k => k.files), ...attached]
+    const paths = inputPaths(files.map(f => f.name))
+    const text = [...kept.map(k => k.text), m.text].filter(Boolean).join('\n\n') || 'See the attached files.'
     let run: RunView | null = null
     try {
       if (latest?.runId && latest.state === 'waiting_input') {
         try {
-          run = await work.answer(claim.accountId, latest.runId as RunView['id'], { text: m.text || 'See the attached files.', requestId })
+          run = await work.answer(claim.accountId, latest.runId as RunView['id'], { text, requestId })
         } catch (error) {
           if (!(error instanceof HttpError) || error.status !== 409) throw error
         }
@@ -164,15 +192,16 @@ export function createProcessor({ platform, records, stored, work, queue, channe
         requestId,
         issueId: itemId,
         title,
-        message: created ? '' : m.text || 'See the attached files.',
+        message: created ? '' : text,
         agent,
         model,
-        inputs: attached.map(a => ({ fileId: a.fileId as RunView['inputs'][number]['fileId'], path: a.path })),
+        inputs: files.map((f, i) => ({ fileId: f.fileId as RunView['inputs'][number]['fileId'], path: paths[i] ?? f.path })),
       })
     } catch (error) {
       if (error instanceof HttpError && error.code === 'session_busy') return { run: null, busy: true, blockedBy: latest?.runId ?? null }
       throw error
     }
+    for (const { id } of kept.filter(k => k.comment)) await linkMessage(claim.accountId, id, run)
     await db.query(
       'insert into channels_runs (run_id, account_id, work_item_id, inbound_id, created_at) values ($1, $2, $3, $4, $5) on conflict do nothing',
       [run.id, claim.accountId, itemId, claim.id, clock.now()],
@@ -229,10 +258,10 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     const save = (tx: Tx, busy: boolean) => saveThread(tx, claim.accountId, item, m.channel, columns, busy ? [claim.id] : [], claim.receivedAt)
     const title = (await records.issue(claim.accountId, itemId))?.title ?? itemId
     await db.tx(tx => save(tx, false))
-    const { run, busy, blockedBy } = await startWork(claim, m, itemId, created, title, attached)
+    const { run, busy, blockedBy } = m.bare ? NOT_STARTED : await startWork(claim, m, itemId, created, title, attached)
     if (!created) await addMessage(claim, m, itemId, attached, run, busy)
-    if (run && !created) await linkMessage(claim, run)
-    const notice: Notice = { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: run?.id ?? null, busy, blockedBy, created, joined, instead, notes }
+    if (run && !created) await linkMessage(claim.accountId, claim.id, run)
+    const notice: Notice = { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: run?.id ?? null, busy, blockedBy, created, joined, instead, ...(m.bare && { bare: true }), notes }
     await db.tx(async tx => {
       if (busy) await save(tx, true)
       await tx.query('update channels_inbound set outcome = $2 where id = $1', [claim.id, JSON.stringify(notice)])

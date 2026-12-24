@@ -21,9 +21,25 @@ export function git(args, { cwd, env, timeout = 30000, signal, encoding = 'utf8'
   })
 }
 
+const BRANCHES = 'refs/heads/legan/'
+const KEPT = 'refs/legan/'
+
+async function buildRefs(folder, options) {
+  const { ok, stdout } = await git(['for-each-ref', '--format=%(objectname) %(refname)', BRANCHES, KEPT], { cwd: folder, ...options })
+  const refs = ok ? stdout.split('\n').filter(Boolean).map(line => line.split(' ')) : []
+  const under = prefix => new Map(refs.filter(([, ref]) => ref.startsWith(prefix)).map(([commit, ref]) => [ref.slice(prefix.length), commit]))
+  return { branches: under(BRANCHES), kept: under(KEPT) }
+}
+
 export async function builtHere(folder, commit, options) {
-  const { ok, stdout } = await git(['for-each-ref', '--count=1', '--format=%(refname)', `--points-at=${commit}`, 'refs/heads/legan/'], { cwd: folder, ...options })
-  return ok && stdout.trim() !== ''
+  const { branches, kept } = await buildRefs(folder, options)
+  return [...branches].some(([name, tip]) => tip === commit || kept.get(name) === commit)
+}
+
+export async function keepBuilt(folder, branch, commit) {
+  const { branches, kept } = await buildRefs(folder)
+  for (const name of kept.keys()) if (!branches.has(name)) await git(['update-ref', '-d', `${KEPT}${name}`], { cwd: folder })
+  await git(['update-ref', `refs/${branch}`, commit], { cwd: folder })
 }
 
 export const gitSaid = stderr => lastLine(stderr.split('\n').filter(line => /^(?:fatal|error|ERROR|ssh|remote|kex_exchange_identification):/.test(line)).join('\n')) || lastLine(stderr)

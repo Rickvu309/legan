@@ -3,6 +3,7 @@ import { after, test } from 'node:test'
 import { migrate, newId, type AccountId, type Platform } from '../../platform/index.ts'
 import { testPlatform, type TestPlatform } from '../../platform/testing/index.ts'
 import { identity } from '../identity/index.ts'
+import { fingerprint } from './fingerprint.ts'
 import { workspace, WorkspaceError, type Change, type Mutation, type MutationResult, type WorkspaceHandle } from './index.ts'
 
 const platform = await testPlatform()
@@ -131,6 +132,20 @@ test('a change that says the value it was made on is turned down only when someb
   ]
   assert.deepEqual(statuses(await ws.mutate(a, 'browser', quick)), quick.map(() => 'applied'))
   assert.deepEqual((await ws.get(a, 'issues', 'i-1'))?.data, { title: 'From an old tab', status: 'done', assignee: 'u-1' })
+})
+
+test('a change made over a long text names it by its fingerprint, the same one the app makes', async () => {
+  assert.deepEqual([fingerprint('a'.repeat(201)), fingerprint('Xin chào 👋 '.repeat(30))], ['201.1r3gqdc.3uo5s6', '360.3dq4id.1j43elv'])
+  const a = account()
+  const [old, newer] = ['Old text. '.repeat(500), 'New text. '.repeat(500)]
+  const described = async () => (await ws.get(a, 'issues', 'i-1'))?.data?.['description']
+  await ws.mutate(a, 'browser', [put('issues', 'i-1', { title: 'T', description: old })])
+  const change = (description: string) => patch('issues', 'i-1', { description }, { from: {}, fromLong: { description: fingerprint(old) } })
+  assert.deepEqual(statuses(await ws.mutate(a, 'browser', [change(newer)])), ['applied'])
+  assert.deepEqual(statuses(await ws.mutate(a, 'browser', [change('Late')])), ['conflict'])
+  assert.deepEqual(statuses(await ws.mutate(a, 'browser', [change(newer)])), ['applied'])
+  const [back] = await ws.mutate(a, 'browser', [put('issues', 'i-1', { title: 'T', description: old }, { from: { title: 'T' }, fromLong: { description: fingerprint(old) } })])
+  assert.deepEqual([back?.status, await described()], ['applied', newer])
 })
 
 test('a whole record written back keeps a newer value in a field its writer did not touch, and is turned down for one it did', async () => {
@@ -434,6 +449,9 @@ test('get and list read one record or one collection of live records, for one ac
   assert.equal(await ws.get(b, 'issues', 'i-1'), null)
   assert.deepEqual((await ws.list(a, 'issues')).map(r => [r.id, r.data]), [['i-1', { t: 11 }], ['i-2', { t: 2 }]])
   assert.deepEqual(await ws.list(b, 'issues'), [])
+  assert.deepEqual((await ws.list(a, 'issues', { ids: ['i-2', 'gone'] })).map(r => r.id), ['i-2'])
+  assert.deepEqual((await ws.list<string>(a, 'issues', { ids: ['i-1'], fields: ['t', 'title'] })).map(r => r.data), [{ t: 11 }])
+  assert.deepEqual((await ws.list<string>(a, 'issues', { fields: ['title'] })).map(r => r.data), [{}, {}])
   assert.deepEqual(await ws.list(a, 'nothing'), [])
 })
 
