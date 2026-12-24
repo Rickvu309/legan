@@ -15,18 +15,28 @@ Nothing can be built until you run `~/.legan/bin/legan repo add` on that compute
 | | The agent | Your checks |
 | --- | --- | --- |
 | Its own copy of the repository | Read and write | Read and write |
-| Your own folder of the repository | No | No |
-| The rest of your home folder | No, apart from the folders of common tools | No, apart from the folders of common tools |
+| The files in your own folder of the repository | No | No |
+| Everything saved in Git there, such as other branches, commits you never pushed and stashes | Assume yes | Assume yes |
+| The rest of your home folder | No, apart from the folders of common tools and the ones you added with `--tools` | The same |
 | Saved sign-ins, such as `~/.ssh` and `~/.aws` | No | No |
 | Commands | Only inside the sandbox | Only inside the sandbox |
-| The internet | No. Only the agent itself talks to its model | Only a check you added with `--online-check` |
+| The internet | The agent talks to its model. With Claude Code, assume that its commands also reach the sites your own Claude Code settings allow | Only a check you added with `--online-check` |
 
-Passwords, keys and tokens in your environment are taken out before a command runs.
+Environment variables with a name that looks like a password, key or token are taken out before a command runs. The others stay, so assume a build can read them.
+
+An online check runs after each build, before you have reviewed it.
+
+<Callout tone="pending" title="Before you build">
+- Build only in a repository that has no keys or passwords in its history, in any branch or stash.
+- Open `~/.claude/settings.json` and remove the sites a build should not reach.
+- Keep secrets out of environment variables on a computer that builds.
+- Add an online check only when your checks can't run without it.
+</Callout>
 
 Without a working sandbox, no command runs at all. Claude Code can then only edit files, your checks show as **Not run**, and Codex doesn't start.
 
 <Callout tone="neutral" title="On a Mac">
-A check can still reach servers that run on the same computer, such as a local database.
+A check can still reach servers that run on the same computer, such as a local database. On Linux, only an online check can.
 </Callout>
 
 ## What changes in your repository
@@ -34,15 +44,16 @@ A check can still reach servers that run on the same computer, such as a local d
 Your files, your current branch and your uncommitted work are never touched. Two things are added:
 
 - The newest commits of the remote's default branch, as `git fetch` does.
-- One branch for each finished attempt, such as `legan/wo-1-attempt-1`, with one commit in your name.
+- One branch for each finished attempt, with one commit in your name. Its name starts like `legan/wo-1-attempt-1` and ends with six more characters.
 
-Build folders are in `~/.legan/work` and are removed after seven days. The branches stay until you delete them.
+Build folders are in `~/.legan/work` and are removed after seven days, as long as Legan runs on that computer. If you uninstall it, delete that folder yourself. The branches stay until you delete them.
 
 ## What Legan's server receives
 
 - The address of the repository, its default branch, and the names and commands of your checks.
 - What the agent does and says, as it works.
 - The changed files as a list and a diff, and the log of each check.
+- What it needs to know about your sign-ins. See [what the computer tells Legan about your accounts](/your-computer/what-runs-where#what-the-computer-tells-legan-about-your-accounts).
 
 It doesn't get a copy of your repository. Text that looks like a password, key or token is hidden before it's sent. That catches known shapes, not every secret, so keep secrets out of your repository.
 
@@ -52,7 +63,7 @@ Claude Code sends what it reads to Anthropic, and Codex to OpenAI, under your ow
 
 - Legan never merges a pull request and never deploys.
 - Legan never pushes anything until you select **Deliver**, and never to your default branch.
-- Legan never reads, copies or stores your Claude Code or Codex sign-in. It sees how you are signed in, your plan, and a shortened form of your address.
+- Legan never reads, copies or stores your Claude Code or Codex sign-in. It gets how you are signed in, your plan, a shortened form of your address, when the sign-in ends, and a fingerprint that shows when a different person signs in.
 - Nobody else can use your computers or your accounts.
 - A build never moves to a computer or an account you didn't choose.
 

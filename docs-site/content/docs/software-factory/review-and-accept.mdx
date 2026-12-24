@@ -15,7 +15,7 @@ On the work order, select **Review attempt 1**.
 | Part | What it tells you |
 | --- | --- |
 | **What the agent says it did** | The agent's own words. Nobody has checked them |
-| **Checks that didn't pass** | Each check that failed, timed out or didn't run. Open one to read its log. If none of them ran, it says **Checks that didn't run**. The button under them opens the computer's page |
+| **Checks that didn't pass** | Each check that failed, timed out or didn't run. Open one to read its log. If none of them ran, it says **Checks that didn't run**. If a check didn't run, the button under them opens the computer's page |
 | **Acceptance criteria** | The list you judge |
 | **Built from** | The blueprint and requirement revisions, the repository and the branch |
 | The changed files | Every line that was added or removed |
@@ -30,7 +30,7 @@ A passed check doesn't judge a criterion for you, and neither does a [test case]
 
 <Steps>
 <Step title="Select Request changes">
-Say what should change. The agent also gets the criteria you marked **Not met**.
+Say what should change. The agent also gets the criteria you marked **Not met**, and the ones you marked **Unclear** if you added a note.
 </Step>
 <Step title="Add more if it helps">
 **Keep a lesson** saves a short rule for later work orders in this project. **Change the requirement or blueprint** suggests new text for one of them. Neither takes effect until you confirm it on the work order with **Keep** or **Accept change**.
@@ -46,7 +46,7 @@ Select **Accept**. If anything isn't proved, such as a check that didn't pass or
 
 The work order now shows **Accepted, not delivered**. On the work order, each criterion shows how you judged it. Until you deliver it, you can still open the review and select **Request changes**.
 
-You can review only the newest finished attempt. Earlier ones stay readable.
+You can review only the newest attempt, and only when it finished. Earlier ones stay readable. If the newest one failed or was stopped, build again to get one you can review.
 
 ## If Legan finds something like a key
 

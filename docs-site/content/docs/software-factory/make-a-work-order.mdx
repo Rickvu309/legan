@@ -69,7 +69,7 @@ A phase is a stretch of time, such as a release. On **Roadmap**, select **Phase*
 Under **Dependencies**, choose what a work order is **Blocked by**, or what it is **Blocking**. A blocked one says **Waits for another work order**. It's a warning, not a lock: if you select **Build**, Legan asks once more, and **Build anyway** starts it.
 
 <Callout tone="pending" title="Merge the first pull request before you build the next">
-A work order stops waiting when the other one is delivered. Delivered means that its pull request is open. A build starts from the repository's default branch, so the earlier work is only in it after you merge.
+A work order stops waiting when the other one's pull request is merged. Delivered isn't enough, because that only means the pull request was opened. A build starts from the repository's default branch, so the earlier work is only in it after you merge.
 </Callout>
 
 ### Child work orders
@@ -82,7 +82,7 @@ A work order stays on the revision it was made from. When you approve a newer on
 
 ## Cancel it
 
-Open the **⋯** menu and select **Cancel work order…**. It stays in the list with its attempts and reviews, and a build that is running stops. **Reopen work order** brings it back. A delivered work order can't be canceled.
+Open the **⋯** menu and select **Cancel work order…**. It stays in the list with its attempts and reviews, and Legan tells a build that is running to stop. **Reopen work order** brings it back. A delivered work order can't be canceled.
 
 ## See also
 
