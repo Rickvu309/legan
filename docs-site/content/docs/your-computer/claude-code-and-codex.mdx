@@ -103,7 +103,7 @@ Legan starts the agent inside the task's own folder on your computer, `.legan/ta
 
 When the task came from an email, or holds anything forwarded, quoted or attached, Claude Code gets no web until you allow it on that issue. That lasts until something new from someone else arrives there. Codex gets no such task for now. When one arrives by email or Telegram, Legan gives it to Claude Code; in the app, choose Claude Code for it.
 
-Codex also follows your own rules in `~/.codex/AGENTS.md`, if you have that file. Legan can't switch that file off, so a rule there can change what Codex writes. If your Codex settings name your own model provider, Codex still uses it.
+Codex also follows the instructions in your own Codex settings, `~/.codex/config.toml`, and your own rules, `~/.codex/AGENTS.md`, if you have those files. It sees the names of your own skills, and it can use one that your request names. All of these can change what Codex writes. Legan can't switch the rules file off. If your Codex settings name your own model provider, Codex still uses it.
 
 Before Legan gives Codex any work, it checks on your computer that the limits hold. If Codex is too old for them, or its safety sandbox can't start, the work doesn't start and Legan tells you what to do.
 
