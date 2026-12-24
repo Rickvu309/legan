@@ -36,3 +36,17 @@ export const LOGIN_HEADERS = {
   'referrer-policy': 'no-referrer',
   'x-robots-tag': 'noindex',
 }
+
+export const IMMUTABLE = 'public, max-age=31536000, immutable'
+export const AN_HOUR = 'public, max-age=3600'
+
+export const FREE_FILES = ['/assets/app/*.js', '/assets/app/*.css', '/assets/app/*.woff2']
+
+export const APP_HEADER_RULES = [
+  ['/assets/app/*', APP_HEADERS],
+  ['/assets/app/kept', { 'x-frame-options': null, 'cross-origin-opener-policy': null }],
+  ...FREE_FILES.map(pattern => [pattern, { 'cache-control': IMMUTABLE }]),
+  ...['/assets/app/boot.js', '/assets/app/recover.js'].map(path => [path, { 'cache-control': AN_HOUR }]),
+]
+
+export const EVERY_FILE = ['/*', Object.fromEntries(['x-content-type-options', 'referrer-policy', 'permissions-policy'].map(name => [name, APP_HEADERS[name]]))]

@@ -116,7 +116,7 @@
       "name": "site",
       "root": "site",
       "tags": [],
-      "implicitDependencies": ["app", "runner", "server"],
+      "implicitDependencies": ["app", "docs", "runner", "server"],
       "targets": {
         "build": {
           "command": "node ci/nx/task.mjs site bun run build",
