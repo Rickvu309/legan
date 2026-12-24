@@ -4,6 +4,7 @@ import type { Context } from 'hono'
 import { z } from 'zod'
 import type { AgentAccount, AgentAccountState, ComputerAgent, DetectedAccount, WorkFailure } from '../../../../shared/index.ts'
 import { HttpError, newId, parseId, type AccountId, type Env, type Id, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
+import type { RunSpec } from './index.ts'
 import { freshness, OFFLINE_AFTER_MS } from './freshness.ts'
 import type { MachineRef, Part, PartContext } from './parts.ts'
 import { addressSchema, CUSTOM_ADDRESS, markSchema, sharedBy, sourceKey, type SignInFacts } from './sources.ts'
@@ -18,7 +19,7 @@ type SignIn = Pick<DetectedAccount, 'method' | 'fingerprint' | 'mark' | 'address
 type Choice = 'on' | 'off' | 'asks'
 
 export type AccountNow = { machine: MachineId; owner: AccountId; agent: Detected['agent']; state: AgentAccountState; refusal: WorkFailure | null; expiresAt: string | null } & Pick<SignIn, 'method' | 'fingerprint'>
-export type SignInNow = SignInFacts & { machine: MachineId; agent: Detected['agent'] }
+export type SignInNow = SignInFacts & { machine: MachineId; agent: Detected['agent']; expects: RunSpec['signIn'] }
 
 export const UNREAD = 'unread'
 
@@ -86,6 +87,12 @@ export function sameSignIn(before: SignIn, now: SignIn): boolean {
   if (before.method === UNREAD || now.method === UNREAD) return true
   if (before.method !== now.method || !agree(before.fingerprint, now.fingerprint) || !agree(before.mark, now.mark)) return false
   return before.address === undefined || now.address === undefined || customHost(before) === customHost(now)
+}
+
+const expectsOf = (facts: SignIn): RunSpec['signIn'] => {
+  if (facts.method === UNREAD) return undefined
+  const { method, fingerprint, mark = null, address } = facts
+  return { method, fingerprint, mark, ...(address !== undefined && { address: customHost(facts) }) }
 }
 
 const saysLess = (now: SignIn, before: SignIn) =>
@@ -311,7 +318,7 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
       const { rows } = await q.query<Row>(`select ${FIELDS} where a.account_id = $1 and ($2::text is null or a.machine_id = $2) order by a.id`, [owner, machineId])
       return rows.flatMap(row => {
         const facts = row.connected ?? row.detected
-        return facts ? [{ id: row.id, machine: row.machine_id, agent: row.agent, version: row.version, mark: facts.mark, label: facts.label, on: row.choice === 'on', refusal: refusalOf(row), buildRefusal: REFUSALS[stateOf(row)] ?? null }] : []
+        return facts ? [{ id: row.id, machine: row.machine_id, agent: row.agent, version: row.version, mark: facts.mark, label: facts.label, on: row.choice === 'on', expects: expectsOf(facts), refusal: refusalOf(row), buildRefusal: REFUSALS[stateOf(row)] ?? null }] : []
       })
     },
     async now(tx: Tx, owner: AccountId, id: string): Promise<AccountNow | null> {

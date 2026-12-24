@@ -92,7 +92,7 @@ export function createUpdater({
         log(`Downloaded Legan runner ${result.version}. It takes over as soon as no work is running.`)
       } else if (result.state === 'needs-installer' && newer(result.version, known)) {
         known = result.version
-        log(`Legan runner ${result.version} is out and needs a newer runtime. To update, run the command from Legan (Settings, Computers) again.`)
+        log(`Legan runner ${result.version} is out and needs a newer runtime. To update, run the command from Legan (Router) again.`)
       }
     } catch (error) {
       log(`Couldn't check for a runner update: ${error.message}`)

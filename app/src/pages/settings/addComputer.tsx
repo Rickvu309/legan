@@ -25,7 +25,7 @@ const ownSystem = (): string => {
   return /^win/i.test(browser.userAgentData?.platform || browser.platform || '') ? 'windows' : 'unix'
 }
 const NONE: Computer[] = []
-const HOW = 'Legan works through Claude Code or Codex on a computer that stays on. Install either one, sign in, then run this command.'
+const HOW = 'Legan works through Claude Code or Codex on a computer that stays on. Install either one, sign in, then run this command. Pair only your own computer login.'
 const CODE_LIFE = 600_000
 
 function usePairing(): PairingState {

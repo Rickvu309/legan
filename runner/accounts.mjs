@@ -25,6 +25,7 @@ const METHODS = {
   third_party: { label: 'Cloud provider' },
   other: { label: 'Another sign-in method' },
 }
+const KEYS = new Set(['api_key', 'api_key_helper'])
 const CODEX_METHODS = { chatgpt: 'chatgpt', apiKey: 'api_key', amazonBedrock: 'third_party' }
 const SIGN_IN = { claude: ['auth', 'login'], codex: ['login'] }
 
@@ -234,6 +235,24 @@ export async function signedInNow(agent, { command, home }) {
   return { method, fingerprint, expiresAt }
 }
 
+const agree = (sent, seen) => !sent || !seen || sent === seen
+
+function signInDiffers(sent, seen) {
+  if (sent.method !== seen.method || !agree(sent.fingerprint, seen.fingerprint) || !agree(sent.mark, seen.mark)) return true
+  return sent.address !== undefined && sent.address !== (seen.address?.custom ? seen.address.host : null)
+}
+
+export function keyDiffers(agent, method, line) {
+  if (agent !== 'claude' || !method || method === 'other' || !line.includes('"apiKeySource"')) return null
+  const said = parsed(line)
+  if (said?.type !== 'system' || said.subtype !== 'init' || typeof said.apiKeySource !== 'string') return null
+  const byKey = said.apiKeySource !== 'none'
+  if (byKey === KEYS.has(method)) return null
+  return { reason: 'account_changed', error: byKey
+    ? 'Claude Code started with an API key instead of the sign-in this work was sent to, so Legan stopped it. Nothing else was tried. Remove the key from this computer, or connect it in Legan (Router), then try again.'
+    : 'Claude Code started without the API key this work was sent to, so Legan stopped it. Nothing else was tried. Set the key again on this computer, then try again.' }
+}
+
 export function watchAccounts({ commands, home, me = async () => ({}), log = () => {}, onChange = () => {} }) {
   let key = savedSharedKey(home)
   let askedKey = 0
@@ -293,6 +312,16 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
   return {
     report,
     check,
+    async problem(agent, sent) {
+      if (!sent) return null
+      const seen = await readAccount(agent, { command: commands[agent], home, key })
+      if (seen.state === 'unclear' || (seen.state === 'in' && !signInDiffers(sent, seen.account))) return null
+      doubted = true
+      const { name } = AGENTS[agent]
+      return seen.state === 'out'
+        ? { reason: 'account_signed_out', error: `${name} is signed out on this computer, so this work did not start. To sign in again, run this there: ${ANYWHERE} account login ${agent}` }
+        : { reason: 'account_changed', error: `${name} on this computer is signed in another way than the account this work was sent to, so it did not start. Nothing else was tried. Sign in there as before, or connect the new sign-in in Legan (Router), then try again.` }
+    },
     due: () => markedAt(home) !== marked || doubted || (!key && Date.now() - askedKey > KEY_AGAIN_MS),
     ended(agent, error) {
       const now = kept[agent]
@@ -321,8 +350,8 @@ const WORDS = {
   unknown: 'Connected to Legan. The runner has not checked in lately.',
   signed_out: 'Connected to Legan, but signed out here.',
   expired: 'Connected to Legan, but the sign-in has expired.',
-  changed: 'A different sign-in than the one connected. Connect it again in Legan (Settings, Computers).',
-  disconnected: 'Not connected to Legan. Connect it in Legan (Settings, Computers).',
+  changed: 'A different sign-in than the one connected. Connect it again in Legan (Router).',
+  disconnected: 'Not connected to Legan. Connect it in Legan (Router).',
 }
 
 const planName = plan => (plan ? `, ${plan} plan` : '')
@@ -384,7 +413,7 @@ async function login(home, agent, options, commands, print) {
     print(`${name} still isn't signed in on this computer. Run the command again.`)
     return 1
   }
-  print(`${name} is signed in on this computer as ${describe(account)}. Legan uses it, unless you disconnected ${name} here or used another account before: then connect it in Legan (Settings, Computers).`)
+  print(`${name} is signed in on this computer as ${describe(account)}. Legan uses it, unless you disconnected ${name} here or used another account before: then connect it in Legan (Router).`)
   return 0
 }
 

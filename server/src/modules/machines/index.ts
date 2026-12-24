@@ -33,6 +33,7 @@ export type RunSpec = {
   inputs: Array<{ fileId: FileId; path: string; sha256?: string; size?: number }>
   streams: Array<'textDelta' | 'writeDelta'>
   tools?: { path: string; token: string; allow: readonly string[] }
+  signIn?: { method: string; fingerprint: string | null; mark: string | null; address?: string | null }
   closed?: true
   mode?: 'chat' | 'outside' | 'work'
   web?: boolean

@@ -503,7 +503,7 @@ legan_main() {
   legan_check_url "$LEGAN_DOWNLOADS"
   legan_check_url "$LEGAN_NODE_MIRROR"
   if [ -z "$code" ] && [ ! -f "$LEGAN_HOME/runner.json" ]; then
-    legan_fail 'This command is missing its connection code. Copy the whole command from Legan (Settings, Computers) and run it again.'
+    legan_fail 'This command is missing its connection code. Copy the whole command from Legan (Router) and run it again.'
   fi
 
   mkdir -p "$LEGAN_HOME"
