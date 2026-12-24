@@ -1,5 +1,7 @@
 import { createServer, request } from 'node:http'
 
+export const WITH_ME = `--import=data:text/javascript,${encodeURIComponent(`setInterval(() => { try { process.kill(${process.pid}, 0) } catch { process.exit() } }, 500).unref()`)}`
+
 export const listen = server => new Promise((ok, no) => {
   server.once('error', no)
   server.listen(0, '127.0.0.1', () => ok(server.address().port))

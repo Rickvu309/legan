@@ -7,7 +7,7 @@ import { extname, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { fakeBackend } from '../test/fake-backend.mjs'
 import { sandboxState } from '../sandbox.mjs'
-import { fakeClaude } from '../test/fake-agents.mjs'
+import { fakeAgent, fakeClaude } from '../test/fake-agents.mjs'
 import { buildInstall } from './build.mjs'
 
 const TYPES = { '.sh': 'text/plain; charset=utf-8', '.ps1': 'text/plain; charset=utf-8', '.json': 'application/json', '.mjs': 'text/javascript' }
@@ -34,18 +34,18 @@ export function serveFiles() {
   })))
 }
 
-export function serviceState(home) {
+export function serviceState(home, name = 'runner') {
   if (process.platform === 'darwin') {
-    const out = spawnSync('launchctl', ['print', `gui/${process.getuid()}/app.legan.runner`], { encoding: 'utf8' })
+    const out = spawnSync('launchctl', ['print', `gui/${process.getuid()}/app.legan.${name}`], { encoding: 'utf8' })
     if (out.status !== 0) return 'absent'
     return /state = running/.test(out.stdout) ? 'running' : 'stopped'
   }
-  const unit = join(process.env.XDG_CONFIG_HOME || join(home, '.config'), 'systemd/user/legan-runner.service')
+  const unit = join(process.env.XDG_CONFIG_HOME || join(home, '.config'), `systemd/user/legan-${name}.service`)
   if (existsSync(unit)) {
-    const out = spawnSync('systemctl', ['--user', 'is-active', 'legan-runner.service'], { encoding: 'utf8' })
+    const out = spawnSync('systemctl', ['--user', 'is-active', `legan-${name}.service`], { encoding: 'utf8' })
     return out.stdout.trim() === 'active' ? 'running' : 'stopped'
   }
-  return existsSync(join(home, '.legan/background.pid')) ? 'running' : 'absent'
+  return existsSync(join(home, name === 'hub' ? '.legan/hub/background.json' : '.legan/background.pid')) ? 'running' : 'absent'
 }
 
 export function runnerPid(legan) {
@@ -111,7 +111,7 @@ async function main() {
   const third = buildInstall(join(work, 'dist-3'), { version: bump(second) }).version
   const files = await serveFiles()
   files.use(join(work, 'dist-1'))
-  const backend = await fakeBackend({ holdMs: 1000 })
+  const backend = await fakeBackend({ holdMs: 1000, me: { hub: true } })
   const env = { ...baseEnv(home), LEGAN_SERVER: backend.url, LEGAN_DOWNLOADS: files.url }
   const results = []
   const step = async (name, body) => {
@@ -121,6 +121,17 @@ async function main() {
     const secs = ((Date.now() - started) / 1000).toFixed(1)
     results.push(`ok  ${name} (${secs}s)`)
     console.log(`✔ ${name} (${secs}s)`)
+  }
+  const hubEnv = { ...env, LEGAN_TAILSCALE: fakeAgent(work, 'tailscale', `console.log(${JSON.stringify(JSON.stringify({ BackendState: 'Running', Self: { TailscaleIPs: ['127.0.0.1'] } }))})`) }
+  const hub = action => run('bash', [join(legan, 'bin/legan'), 'hub', action], hubEnv)
+  const hubPid = () => {
+    try {
+      const { pid } = JSON.parse(readFileSync(join(legan, 'hub/live.json'), 'utf8'))
+      process.kill(pid, 0)
+      return pid
+    } catch {
+      return null
+    }
   }
   const onlyMachine = () => [...backend.machines.values()].filter(m => !m.revoked)
   let machineId
@@ -200,6 +211,34 @@ async function main() {
       await backend.until(() => backend.machines.get(machineId).polls > polls, 30000, 'polls from the new process')
     })
 
+    await step('the hub is a service of its own: a killed one comes back, on again is the same one, off removes it', async () => {
+      const on = await hub('on')
+      assert.equal(on.status, 0, on.output)
+      assert.match(on.output, /The hub is on, at http:\/\/127\.0\.0\.1:\d+/)
+      assert.doesNotMatch(on.output, /isn’t installed/)
+      assert.equal(serviceState(home, 'hub'), 'running')
+      const pid = hubPid()
+      process.kill(pid, 'SIGKILL')
+      await eventually(() => hubPid() && hubPid() !== pid, 'the hub to come back', 45000)
+      const next = hubPid()
+      const again = await hub('on')
+      assert.match(again.output, /The hub is already on/)
+      assert.equal(hubPid(), next)
+      const file = join(home, process.platform === 'darwin' ? 'Library/LaunchAgents/app.legan.hub.plist' : '.config/systemd/user/legan-hub.service')
+      if (existsSync(file)) {
+        rmSync(file)
+        const without = await hub('on')
+        assert.equal(without.status, 0, `a service that lost its file is still known as this one: ${without.output}`)
+        assert.ok(existsSync(file))
+      }
+      const runner = runnerPid(legan)
+      const off = await hub('off')
+      assert.equal(off.status, 0, off.output)
+      assert.equal(hubPid(), null)
+      assert.equal(serviceState(home, 'hub'), 'absent')
+      assert.equal(runnerPid(legan), runner, 'the runner kept running')
+    })
+
     await step('a used code says to copy a fresh command, and the existing link keeps working', async () => {
       const used = backend.pairingCode()
       const elsewhere = await fetch(`${backend.url}/api/runner/pair`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: used, name: 'Elsewhere', os: 'Linux' }) })
@@ -274,7 +313,7 @@ async function main() {
       assert.equal(existsSync(join(bin, 'legan')), false, 'the link goes with it')
       assert.match(result.output, /Legan is removed from this computer/)
       assert.match(result.output, /Your task folders are still in .*tasks/)
-      assert.deepEqual(readdirSync(legan), ['tasks'])
+      assert.deepEqual(readdirSync(legan).filter(name => name !== 'hub' && !name.startsWith('hub.log')), ['tasks'])
       assert.equal(serviceState(home), 'absent')
       assert.equal(existsSync(join(home, 'Library/LaunchAgents/app.legan.runner.plist')), false)
       assert.equal(existsSync(join(home, '.config/systemd/user/legan-runner.service')), false)
@@ -304,12 +343,13 @@ async function main() {
 
     console.log(`\n${results.join('\n')}\nAll ${results.length} install checks passed on ${process.platform}-${process.arch}.`)
   } catch (error) {
-    for (const name of ['runner.log', 'runner-errors.log']) {
+    for (const name of ['runner.log', 'runner-errors.log', 'hub.log', 'hub/errors.log']) {
       const file = join(legan, name)
       if (existsSync(file)) console.log(`\n--- last lines of ${file}\n${readFileSync(file, 'utf8').trim().split('\n').slice(-40).join('\n')}`)
     }
     throw error
   } finally {
+    if (existsSync(join(legan, 'hub'))) await hub('off')
     if (existsSync(join(legan, 'bin/legan'))) await run('bash', [join(legan, 'bin/legan'), 'uninstall'], env)
     await backend.close()
     await files.close()
