@@ -1,5 +1,5 @@
 metadata:
-  purpose: Which app each page belongs to and the address each app lives at, read by the site Worker, the router and the pages.
+  purpose: Which product each page belongs to, from the product list, and the address each product lives at, read by the site Worker, the router and the pages.
 layer: platform
 public: [places.ts]
 dependencies: []

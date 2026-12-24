@@ -1,0 +1,91 @@
+export const SITE = "https://legan.app"
+
+export const ON_FOR_EVERYONE = {
+  "BOT_THREAD": false,
+  "HUB": false
+}
+
+export const PRODUCTS = [
+  {
+    "key": "task",
+    "name": "Task",
+    "icon": "checkCircle",
+    "line": "Track issues, projects and documents.",
+    "address": "https://task.legan.app",
+    "open": true,
+    "pages": "*",
+    "home": "",
+    "oldAddresses": [],
+    "stage": "Beta",
+    "note": null,
+    "parts": []
+  },
+  {
+    "key": "factory",
+    "name": "Factory",
+    "icon": "project",
+    "line": "Turn requirements into code with agents.",
+    "address": "https://factory.legan.app",
+    "open": true,
+    "pages": [
+      "factory",
+      "requirement",
+      "blueprint",
+      "work-order",
+      "test-case",
+      "test-run",
+      "feedback",
+      "theme"
+    ],
+    "home": "/factory",
+    "oldAddresses": [],
+    "stage": "Beta",
+    "note": null,
+    "parts": []
+  },
+  {
+    "key": "router",
+    "name": "Router",
+    "line": "Use your own AI, signed in on each computer.",
+    "fullLine": "Use your own AI, signed in on each computer or from one hub on your own network.",
+    "setting": "HUB",
+    "address": "https://router.legan.app",
+    "open": false,
+    "pages": [
+      "router"
+    ],
+    "home": "/router",
+    "oldAddresses": [],
+    "stage": "Beta",
+    "parts": [
+      {
+        "key": "hub",
+        "name": "A hub on your own network",
+        "stage": "In development",
+        "setting": "HUB"
+      }
+    ],
+    "note": null
+  },
+  {
+    "key": "bot",
+    "name": "Bot",
+    "line": "Send Legan work by email or Telegram, and get the result back there.",
+    "fullLine": "One conversation with Legan, in the app and on Telegram. Mail you send shows in it as cards, and notices can come by mail. Ask what is waiting, start work in your own words, hear when it is done.",
+    "setting": "BOT_THREAD",
+    "address": "https://bot.legan.app",
+    "open": false,
+    "pages": [
+      "bot"
+    ],
+    "home": "/bot",
+    "oldAddresses": [],
+    "stage": "Beta",
+    "note": null,
+    "parts": []
+  }
+]
+
+export const lineOf = (product, on = ON_FOR_EVERYONE) => (product.fullLine && on[product.setting] ? product.fullLine : product.line)
+
+export const linkOf = product => (product.open ? product.address : null)

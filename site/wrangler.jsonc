@@ -18,6 +18,7 @@
   },
   "vars": {
     "BACKEND_ORIGIN": "https://api-production-cd61333c.up.railway.app",
+    "SITE_ORIGIN": "https://legan.app",
     "TASK_ORIGIN": "https://task.legan.app",
     "FACTORY_ORIGIN": "https://factory.legan.app"
   },

@@ -291,10 +291,11 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
     const { platform, repo, call } = await setup(t)
     const old = repo.commit({ 'site/worker/addresses.js': 'export const on = env => env.TASK_MOVE\n' })
     const knows = repo.commit({ 'site/worker/addresses.js': 'export const split = env => env.FACTORY_ORIGIN\n' })
+    const reads = repo.commit({ 'site/worker/addresses.js': "import { PRODUCTS } from '../products.js'\n" })
     const live = repo.commit({ 'app/src/App.jsx': 'export const a = 2\n' })
     platform.state.site = { commit: live, dirty: false }
     const refusal = /^refuse {2}the Worker at \w{7} does not know the split, .*Run node ci\/ops\.mjs move on first, then this again$/m
-    for (const [state, to, refused] of [['split', old, true], ['split', knows, false], ['on', old, false], ['back', old, false]]) {
+    for (const [state, to, refused] of [['split', old, true], ['split', knows, false], ['split', reads, false], ['on', old, false], ['back', old, false]]) {
       platform.state.move = state
       const { code, text } = await call(rollbackRun, '--to', to, '--site', '--dry-run', ...ROLLBACK)
       assert.equal(code, refused ? 1 : 0, text)

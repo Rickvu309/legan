@@ -16,7 +16,7 @@ const API = 'https://api.example.test'
 const PAGE = { fetch: async () => new Response('<!doctype html><title>Legan</title>', { headers: { 'content-type': 'text/html; charset=utf-8' } }) }
 
 function realWorker(t, move, { handsOver = true } = {}) {
-  const env = { ASSETS: PAGE, BACKEND_ORIGIN: API, TASK_ORIGIN: TASK, FACTORY_ORIGIN: FACTORY, TASK_MOVE: move, ...(move === 'split' && { SPLIT_SINCE: '1798000000000' }) }
+  const env = { ASSETS: PAGE, BACKEND_ORIGIN: API, SITE_ORIGIN: SITE, TASK_MOVE: move, ...(move === 'split' && { SPLIT_SINCE: '1798000000000' }) }
   const backend = request => {
     const url = new URL(request.url)
     const app = new URL(request.headers.get('x-legan-origin')).host.split('.')[0]

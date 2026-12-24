@@ -11,7 +11,7 @@ import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines } from '../machines/index.ts'
 import { workspace } from '../workspace/index.ts'
-import { inputPath, type RunFile } from './context.ts'
+import { documentsOf, inputPath, type RunFile } from './context.ts'
 import { readPick } from './choose.ts'
 import { latestRuns, type SessionLatest } from './latest.ts'
 import { QUESTION_PREFIX } from './prompt.ts'
@@ -167,22 +167,25 @@ const path = z
   }, 'A path must stay inside the task folder, and no part of it may start with a dot.')
 
 const pick = z.unknown().optional().transform(readPick)
-const resolveBody = z.object({ kind: z.enum(['chat', 'document', 'message', 'thread', 'factory_chat', 'build', 'test']), sessionId: recordId.nullish(), repository: z.string().max(300).nullish(), pick })
+const about = {
+  issueId: recordId.nullish(),
+  documentId: recordId.nullish(),
+  projectId: recordId.nullish(),
+  sources: z.array(recordId).max(50).optional(),
+  files: z.array(z.object({ fileId })).max(50).optional(),
+}
+const resolveBody = z.object({ kind: z.enum(['chat', 'document', 'message', 'thread', 'factory_chat', 'build', 'test']), sessionId: recordId.nullish(), repository: z.string().max(300).nullish(), pick, ...about })
 
 const startBody = z.object({
   requestId,
   sessionId: recordId,
-  issueId: recordId.nullish(),
-  documentId: recordId.nullish(),
-  projectId: recordId.nullish(),
+  ...about,
   title: z.string().max(200).nullish(),
   message: z.string().max(100_000).nullish(),
   pick,
   agent: agent.optional(),
   model: model.nullish(),
   machineId: machineId.nullish(),
-  sources: z.array(recordId).max(50).optional(),
-  files: z.array(z.object({ fileId })).max(50).optional(),
   factory: z.object({ record: recordId.nullable() }).nullish(),
   tool: z.object({ id: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), template: recordId.optional() }).nullish(),
 })
@@ -194,12 +197,6 @@ const eventsBody = z.object({
 })
 
 const text = (value: unknown) => (typeof value === 'string' && value ? value : null)
-
-function documentsOf(data: Record<string, unknown>): string[] {
-  const listed = Array.isArray(data['documents']) ? data['documents'].filter((id): id is string => typeof id === 'string' && id.length > 0) : []
-  const latest = text(data['document'])
-  return [...new Set(latest ? [...listed, latest] : listed)]
-}
 
 const kindOf = (run: Pick<RunView, 'choice' | 'factory' | 'documentId'>): WorkKind => run.choice?.kind ?? (run.factory ? 'factory_chat' : run.documentId ? 'document' : 'chat')
 
@@ -268,6 +265,12 @@ export const runs: Module<RunsHandle> = {
       if (pending || platform.shutdown.aborted) return
       sweep().catch(error => platform.log.warn('runs.sweep_failed', { error }))
     })
+
+    const attached = async (accountId: AccountId, listed: readonly { fileId: FileId }[] = []) => {
+      const taken = new Set<string>()
+      const names = new Map((await stored.origins(accountId, listed.map(file => file.fileId))).map(file => [file.id, file.name]))
+      return { inputs: listed.map(({ fileId: id }): RunFile => ({ fileId: id, path: inputPath(names.get(id) ?? 'file', taken) })), missing: listed.some(file => !names.has(file.fileId)) }
+    }
 
     const start = async (accountId: AccountId, input: StartInput, options: { tx?: Tx } = {}): Promise<RunView> => {
       const message = (input.message ?? '').trim()
@@ -493,13 +496,8 @@ export const runs: Module<RunsHandle> = {
         app.post('/runs', async c => {
           const accountId = await accounts.requireAccount(c)
           const body = startBody.parse(await c.req.json())
-          const taken = new Set<string>()
-          const inputs: RunFile[] = []
-          for (const { fileId: id } of body.files ?? []) {
-            const meta = await stored.meta(accountId, id)
-            if (!meta) throw new HttpError(404, 'file_not_found', 'One of the files is gone. Attach it again.')
-            inputs.push({ fileId: id, path: inputPath(meta.name, taken) })
-          }
+          const { inputs, missing } = await attached(accountId, body.files)
+          if (missing) throw new HttpError(404, 'file_not_found', 'One of the files is gone. Attach it again.')
           const run = await start(accountId, {
             requestId: body.requestId,
             sessionId: body.sessionId,
@@ -521,7 +519,9 @@ export const runs: Module<RunsHandle> = {
         })
         app.post('/runs/resolve', async c => {
           const accountId = await accounts.requireAccount(c)
-          return c.json(await store.resolve(accountId, resolveBody.parse(await c.req.json())))
+          const { files: listed, ...ask } = resolveBody.parse(await c.req.json())
+          const { inputs } = await attached(accountId, listed)
+          return c.json(await store.resolve(accountId, { ...ask, inputs }))
         })
         app.get('/runs/:id', async c => {
           const accountId = await accounts.requireAccount(c)

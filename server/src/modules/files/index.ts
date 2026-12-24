@@ -11,6 +11,7 @@ export type { FileMeta, FileRef, FileSource, FileText, PutInput } from './store.
 export type FilesHandle = {
   put(accountId: AccountId, input: PutInput): Promise<FileRef>
   meta(accountId: AccountId, fileId: FileId): Promise<FileMeta | null>
+  origins(accountId: AccountId, fileIds: readonly FileId[]): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]>
   open(accountId: AccountId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable } | null>
   text(accountId: AccountId, fileId: FileId): Promise<FileText | null>
   remove(accountId: AccountId, fileId: FileId): Promise<void>
@@ -28,6 +29,7 @@ export const files: Module<FilesHandle> = {
     return {
       put: async (accountId, input) => toRef(await store.put(accountId, input)),
       meta: store.meta,
+      origins: store.origins,
       open: store.open,
       text: store.text,
       remove: store.remove,
