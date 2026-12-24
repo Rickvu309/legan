@@ -58,6 +58,7 @@
 .ses-end-link { font-size: var(--text-sm); line-height: 20px; color: var(--muted); text-decoration: underline; text-underline-offset: 2px; }
 .ses-end-link:hover { color: var(--heading); }
 .ses-end-refused { font-size: var(--text-sm); line-height: 20px; color: var(--error-text); }
+.ses-ran { font-size: var(--text-xs); line-height: 16px; color: var(--muted); text-wrap: pretty; overflow-wrap: anywhere; }
 .ses-rerun { font-size: var(--text-xs); line-height: 16px; color: var(--muted); }
 .ses-seg .as-shimmer { font-size: var(--text-sm); line-height: 20px; }
 .ses-seg .as-shimmer.is-still.is-stopping { color: var(--muted); }

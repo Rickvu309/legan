@@ -12,6 +12,7 @@ import { agentDocument, agentIssue } from './access.ts'
 import { AGENT_NAME, DOING, STATE_LABEL, isLive, latestRun, runSeconds, sessionState, stateLine, thread } from '../../lib/agent/agentSession.ts'
 import { COMPUTERS_LABEL, computersOf, modelName } from '../../lib/agent/computer.ts'
 import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.ts'
+import { ranWith, type Ran } from './ranWith.ts'
 import { checkingOn, computerList, runFacts, waitingForComputer, waitingOf, withConfirmation } from './waiting.ts'
 import { pendingRerun, withRerun } from './rerun.ts'
 import { useDraft } from './drafts.ts'
@@ -181,6 +182,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const discard = useCallback(() => discardReply(stored.id), [stored.id])
   const refused = useStore(s => s.refusedRuns?.[session.id] ?? null)
   const machineOf = useRunMachines()
+  const ranOf = useRan(session.runs)
   const back = useComputerBack(last)
   const rerun = useStore(s => s.rerunning?.[session.id] ?? null)
   const asked = pendingRerun(session, rerun)
@@ -236,6 +238,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
                   </WorkedFor>
                 )} />
               )}
+            {run && !running && <RanWith said={ranOf(run, shown[i - 1]?.run)} />}
           </div>
         )
       })}
@@ -322,6 +325,20 @@ function useRunMachines() {
   const names = useMemo(() => new Map<string, string>(JSON.parse(named)), [named])
   return (run: Run) => names.get(run.id) ?? null
 }
+
+function useRan(shown: readonly Run[]) {
+  const known = useStore(s => {
+    const list = computersOf(s).list
+    return JSON.stringify((s.agentRuns ?? []).flatMap(r => r.choice && shown.some(run => run.id === r.id) ? [[r.id, { agent: r.agent, machine: r.machine, choice: r.choice, name: list.find(c => c.id === r.machine)?.name }]] : []))
+  })
+  const runs = useMemo(() => new Map<string, Ran & { name?: string }>(JSON.parse(known)), [known])
+  return (run: Run, before: Run | null | undefined): string | null => {
+    const ran = runs.get(run.id)
+    return ran ? ranWith(ran, ran.name, before && runs.get(before.id)) : null
+  }
+}
+
+const RanWith = ({ said }: { said: string | null }) => said && <p className="ses-ran">{said}</p>
 
 function useComputerBack(run: Run | undefined) {
   return useStore(s => {

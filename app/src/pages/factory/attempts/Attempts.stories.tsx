@@ -147,6 +147,15 @@ export const Finished: Story = {
     await waitFor(() => expect(one.getByText('Built from an earlier text.')).toBeVisible())
   },
 }
+export const SaysWhy: Story = {
+  ...scene({ stage: 'review', attempts: [attempt(1, 'done', { summary })], steps: { 'run-1': { end: summary, run: { choice: { kind: 'build', source: 'claude/mark/a', label: null, reason: 'your_setting', computer: 'has_repository' } } } } }),
+  name: 'An attempt says where it ran and why',
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(await one.findByText('Ran on Studio Mac with Claude Code, your choice for builds. Studio Mac has this repository.')).toBeVisible()
+  },
+}
+
 export const FinishedOnAPhone: Story = phone('finished')
 
 export const GivenAfterAReview: Story = {
