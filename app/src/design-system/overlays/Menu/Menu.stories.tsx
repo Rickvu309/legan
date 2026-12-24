@@ -354,7 +354,7 @@ export const SearchWithoutAccents: Story = {
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Templates' }))
     const menu = within(await screen.findByRole('menu', { name: 'Templates' }))
     const field = screen.getByRole('textbox', { name: 'Search templates…' })
-    const names = () => menu.queryAllByRole('menuitem').map(row => row.textContent)
+    const names = () => menu.queryAllByRole('menuitem').map(row => row.textContent.trim())
     await userEvent.type(field, 'Báo giá')
     await expect(field).toHaveValue('Báo giá')
     await expect(names()).toEqual(['Bao gia', 'Báo giá'])
