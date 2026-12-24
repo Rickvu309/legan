@@ -1,8 +1,16 @@
-import type { AccountId, Tx } from '../../platform/index.ts'
-import type { Criterion, GuidanceNote, SpecProposal, WorkAttempt, WorkFeedback, WorkReview } from '../../../../shared/index.ts'
+import { stripVTControlCharacters } from 'node:util'
+import { parseId, type AccountId, type Tx } from '../../platform/index.ts'
+import type { Criterion, GuidanceNote, SpecProposal, WorkAttempt, WorkCheck, WorkFeedback, WorkReview } from '../../../../shared/index.ts'
+import type { FilesHandle } from '../files/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
+import { INVISIBLE } from './customerWords.ts'
+import { checksOf } from './gaps.ts'
 
 const MAX_GUIDANCE = 30
+const LOG_BYTES = 64 * 1024
+const LOG_LINES = 60
+const LOG_CHARS = 4_000
+const ALL_LOGS_CHARS = 20_000
 
 export type FactOf = { workAttempts: WorkAttempt; workReviews: WorkReview; specProposals: SpecProposal; guidanceNotes: GuidanceNote }
 export type Facts = keyof FactOf
@@ -23,25 +31,73 @@ export async function listed<C extends Facts>(records: Reader, tx: Tx, accountId
 export const NOT_CLEAR = 'Not clear if this is met: '
 export const REVIEWER = 'Reviewer: '
 
-const unmetOf = (asked: readonly Criterion[], review: Pick<WorkReview, 'criteria'>): string[] => {
+const unmetOf = (asked: readonly Criterion[], review: Pick<WorkReview, 'criteria'>, metSince: ReadonlySet<string>): string[] => {
   const texts = new Map(asked.map(item => [item.id, item.text]))
   return review.criteria.flatMap(({ id, verdict: judged, note }) => {
-    if (judged === 'met' || (judged === 'unclear' && !note)) return []
+    if (judged === 'met' || metSince.has(id)) return []
     const line = `${judged === 'unclear' ? NOT_CLEAR : ''}${texts.get(id) ?? id}`
     return [note ? `${line}\n${REVIEWER}${note}` : line]
   })
 }
 
-export async function feedbackFor(records: Reader, tx: Tx, accountId: AccountId, order: string): Promise<WorkFeedback[]> {
+const NONE: ReadonlySet<string> = new Set()
+
+export async function feedbackFor(records: Reader, tx: Tx, accountId: AccountId, order: string): Promise<{ asked: WorkFeedback[]; open: WorkFeedback[] }> {
   const attempts = new Map((await listed(records, tx, accountId, 'workAttempts')).filter(item => item.order === order).map(item => [item.id, item]))
-  return (await listed(records, tx, accountId, 'workReviews'))
-    .filter(review => review.order === order && review.decision === 'changes_requested')
-    .toSorted((a, b) => a.n - b.n)
-    .flatMap(review => {
-      const attempt = attempts.get(review.attempt)
-      return attempt ? [{ attempt: attempt.n, note: review.note, unmet: unmetOf(attempt.criteria, review) }] : []
-    })
+  const reviews = (await listed(records, tx, accountId, 'workReviews')).filter(review => review.order === order).toSorted((a, b) => a.n - b.n)
+  const requests = reviews.flatMap((review, i) => {
+    const attempt = attempts.get(review.attempt)
+    if (!attempt || review.decision !== 'changes_requested') return []
+    const metSince = new Set(reviews.slice(i + 1).flatMap(later => later.criteria.flatMap(({ id, verdict }) => (verdict === 'met' ? [id] : []))))
+    const said = (settled: ReadonlySet<string>): WorkFeedback => ({ attempt: attempt.n, note: review.note, unmet: unmetOf(attempt.criteria, review, settled) })
+    return [{ asked: said(NONE), open: said(metSince) }]
+  })
+  return { asked: requests.map(item => item.asked), open: requests.map(item => item.open).filter(({ note, unmet }) => note.trim() || unmet.length) }
 }
+
+export type CheckResult = Pick<WorkCheck, 'name' | 'command' | 'status' | 'exitCode' | 'reason'> & { log: string | null }
+
+type Reported = Pick<WorkAttempt, 'checks' | 'evidence'>
+
+const unpassed = (attempt: Reported): WorkCheck[] => checksOf(attempt).filter(check => check.status !== 'passed')
+
+function endOf(raw: string, most: number): string {
+  const lines = stripVTControlCharacters(raw).split(/\r?\n|[\v\f\u0085\u2028\u2029]/).map(line => {
+    const shown = line.trimEnd()
+    return shown.slice(shown.lastIndexOf('\r') + 1).replace(/\t/g, '  ').replace(INVISIBLE, '')
+  })
+  const text = lines.join('\n').trimEnd().split('\n').slice(-LOG_LINES).join('\n')
+  if (text.length <= most) return text
+  const end = text.slice(-most)
+  return end.slice(end.indexOf('\n') + 1).toWellFormed()
+}
+
+async function readEnd(files: Pick<FilesHandle, 'open'>, accountId: AccountId, fileId: string): Promise<string | null> {
+  const id = parseId('file', fileId)
+  if (!id) return null
+  try {
+    const found = await files.open(accountId, id)
+    if (!found) return null
+    let end = Buffer.alloc(0)
+    for await (const chunk of found.stream) end = Buffer.concat([end, chunk as Buffer]).subarray(-LOG_BYTES)
+    return end.toString('utf8')
+  } catch {
+    return null
+  }
+}
+
+export async function readLogs(files: Pick<FilesHandle, 'open'>, accountId: AccountId, attempt: Reported): Promise<ReadonlyMap<string, string>> {
+  const logs = new Map<string, string>()
+  const named = unpassed(attempt).flatMap(({ log }) => (log ? [log] : []))
+  for (const id of new Set(named)) {
+    const text = await readEnd(files, accountId, id)
+    if (text !== null) logs.set(id, endOf(text, Math.min(LOG_CHARS, Math.floor(ALL_LOGS_CHARS / named.length))))
+  }
+  return logs
+}
+
+export const resultsOf = (attempt: Reported, logs: ReadonlyMap<string, string>): CheckResult[] =>
+  unpassed(attempt).map(({ name, command, status, exitCode, reason, log }) => ({ name, command, status, exitCode, ...(reason && { reason }), log: (log && logs.get(log)) ?? null }))
 
 export async function keptGuidance(records: Reader, tx: Tx, accountId: AccountId, project: string): Promise<GuidanceNote[]> {
   return (await listed(records, tx, accountId, 'guidanceNotes')).filter(note => note.project === project && note.state === 'kept').toSorted(oldestFirst).slice(-MAX_GUIDANCE)
