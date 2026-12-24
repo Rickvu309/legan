@@ -1,6 +1,6 @@
 import { update, useStore } from './store.ts'
 
-type DraftKey = `factory:${string}` | `factory-chat:${string}` | `attempt:${string}` | 'work' | `work:${string}` | `session:${string}` | `start:${string}` | `issue:${string}` | `comment:${string}` | `reply:${string}`
+type DraftKey = `factory:${string}` | `factory-chat:${string}` | `attempt:${string}` | 'work' | 'bot' | `bot:${string}` | `work:${string}` | `session:${string}` | `start:${string}` | `issue:${string}` | `comment:${string}` | `reply:${string}`
 
 export function saveDraft(key: DraftKey, text: string): void {
   update(s => {
