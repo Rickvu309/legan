@@ -148,7 +148,7 @@ export function createSteps({ platform, records, work, kinds, computers, onSettl
       return { run: null, busy: true, blockedBy: latest?.runId ?? null }
     }
     for (const { id } of members.filter(m => m.comment)) {
-      await records.linkActivity(accountId, ORIGIN, { mutationId: `channels:${id}:activity-run`, id: `act-${id}`, session: run.sessionId, run: run.id })
+      await records.linkActivity(accountId, ORIGIN, { mutationId: `channels:${id}:activity-run:${run.id}`, id: `act-${id}`, session: run.sessionId, run: run.id })
     }
     const { id: runId } = run
     await db.tx(async tx => {
