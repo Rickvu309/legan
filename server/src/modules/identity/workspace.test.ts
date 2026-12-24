@@ -275,6 +275,7 @@ const migrations = new URL('./migrations/', import.meta.url)
 const releaseReserved = readFileSync(new URL('003_reserved_addresses.sql', migrations), 'utf8')
 const releaseFactory = readFileSync(new URL('004_factory_addresses.sql', migrations), 'utf8')
 const releaseTask = readFileSync(new URL('005_task_addresses.sql', migrations), 'utf8')
+const releaseProducts = readFileSync(new URL('010_product_addresses.sql', migrations), 'utf8')
 const holders = async (slugs: string[]) =>
   (await platform.db.query<{ slug: string }>(`select slug from identity_slugs where slug = any($1) order by slug`, [slugs])).rows.map(row => row.slug)
 
@@ -312,6 +313,38 @@ test('a workspace named factory, kept, task or tasks keeps its account, name and
     assert.equal((await change(person.headers, { slug })).status, 400, slug)
   }
   assert.deepEqual(await holders(['factory', 'kept', 'task', 'tasks']), [])
+})
+
+test('office, router, bot and lab are refused at sign-up and on a rename', async () => {
+  const settled = await signIn()
+  assert.equal((await create(settled.headers, { name: 'Settled Co' })).status, 201)
+  for (const slug of ['office', 'router', 'bot', 'lab']) {
+    const person = await signIn()
+    for (const res of [await create(person.headers, { name: slug }), await create(person.headers, { name: 'Free Name', slug }), await change(settled.headers, { slug })]) {
+      const body = (await res.json()) as Refusal
+      assert.deepEqual([res.status, body.error?.code, body.error?.suggestion], [400, 'slug_reserved', `${slug}-2`], slug)
+    }
+    assert.equal((await session(person.headers)).workspace, null)
+  }
+  assert.equal((await session(settled.headers)).workspace?.slug, 'settled-co')
+})
+
+test('a workspace named office, router, bot or lab moves to a free address and keeps its account and name, twice over', async () => {
+  const held = { office: await signIn(), router: await signIn(), bot: await signIn(), lab: await signIn() }
+  for (const [slug, person] of Object.entries(held)) {
+    assert.equal((await create(person.headers, { name: `Held ${slug}` })).status, 201)
+    await platform.db.query(`update identity_workspaces set slug = $2 where account_id = $1`, [person.accountId, slug])
+    await platform.db.query(`insert into identity_slugs (slug, account_id, created_at) values ($2, $1, now())`, [person.accountId, slug])
+  }
+
+  await platform.db.query(releaseProducts)
+  await platform.db.query(releaseProducts)
+
+  for (const [slug, person] of Object.entries(held)) {
+    const answer = await session(person.headers)
+    assert.deepEqual([answer.account.id, answer.workspace], [person.accountId, { slug: `${slug}2`, name: `Held ${slug}` }])
+  }
+  assert.deepEqual(await holders(['office', 'router', 'bot', 'lab']), [])
 })
 
 test('a refused name shows the address the page is open on', async t => {
