@@ -69,8 +69,9 @@ export function createAttempts({ requireAccount, platform, records, files, docum
     const sent = await runs.answersOf(tx, accountId, order)
     const arrived = sent.some(({ attempt, answer }) => attempt === last && answer.trim() === unsent)
     if (!before || !unsent || arrived) return allAnswers(sent, before?.answers ?? [], null)
-    const question = (await runs.buildOf(tx, accountId, { order, attempt: last }))?.question ?? ''
-    return allAnswers(sent, before.answers ?? [], { attempt: last, question, answer: unsent, withNextBuild: true })
+    const build = await runs.buildOf(tx, accountId, { order, attempt: last })
+    const above = build && await runs.textAbove(accountId, build.id, { tx })
+    return allAnswers(sent, before.answers ?? [], { attempt: last, question: build?.question ?? '', answer: unsent, ...(above && { above }), withNextBuild: true })
   }
 
   const earlierLogs = async (accountId: AccountId, id: string): Promise<ReadonlyMap<string, string>> => {

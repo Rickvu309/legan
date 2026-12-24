@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PullRequest, WorkDelivery, WorkEvidence, WorkReview } from '../../../../shared/index.ts'
 import { belongs, outcomeOf } from './deliveries.ts'
-import { HEAD, REPO, evidence } from './testing/builds.ts'
+import { HEAD, REPO, evidence, setupBuilds } from './testing/builds.ts'
 import { AT, pullRequest, setupDeliveries } from './testing/deliveries.ts'
 
 const BASE = 'a'.repeat(40)
@@ -360,4 +360,28 @@ test('asking for changes again with the same request does not stop a delivery th
   await t.lose()
   await t.again()
   assert.equal((await t.runs.get(t.person.accountId, second as Parameters<typeof t.runs.get>[1]))?.lostWhile, 'running')
+})
+
+test('what an agent wrote above a question stays out of the pull request', async () => {
+  const s = await setupBuilds()
+  const nextRun = async () => (await s.desk.claim())[0]!
+  const judge = (n: number, decision: WorkReview['decision']) => s.inTx(tx => s.orders.record(tx, s.person.accountId, { review: {
+    id: `review-${n}`, order: s.id, attempt: `${s.id}:${n}`, n, decision, findings: [], note: 'Again', criteria: [{ id: 'c1', verdict: 'met', note: '' }], unproved: [], proposal: null, guidance: null, at: AT, by: 'an',
+  } }))
+  await s.press('go')
+  const first = await nextRun()
+  await s.desk.report(first, [{ seq: 1, type: 'text', text: 'I would cut the retry.\n\nLEGAN_QUESTION: Is that fine?' }, { seq: 2, type: 'question', text: 'Is that fine?' }])
+  await s.settle(s.call(s.person, 'POST', `/runs/${first.id}/answer`, { requestId: 'a1', text: 'Yes' }))
+  await s.desk.report(await nextRun(), [{ seq: 1, type: 'done', text: 'Done', evidence: evidence() }])
+  await judge(1, 'changes_requested')
+  const { attempt } = (await s.press('two')).body
+  assert.equal(attempt.answers?.[0]?.above, 'I would cut the retry.')
+  const second = await nextRun()
+  await s.desk.report(second, [{ seq: 1, type: 'done', text: 'Done', evidence: evidence({ branch: second.work?.action === 'build' ? second.work.branch! : '' }) }])
+  await judge(2, 'accepted')
+  const { body } = await s.call<{ pullRequest: { title: string; body: string } }>(s.person, 'GET', `/factory/attempts/${attempt.id}/pull-request`)
+  assert.match(body.pullRequest.body, /attempt 2/)
+  assert.doesNotMatch(JSON.stringify(body), /cut the retry|Is that fine/)
+  assert.equal((await s.call(s.person, 'POST', `/factory/attempts/${attempt.id}/deliver`, { requestId: 'd1' })).status, 200)
+  assert.doesNotMatch(JSON.stringify((await nextRun()).work), /cut the retry|Is that fine/)
 })

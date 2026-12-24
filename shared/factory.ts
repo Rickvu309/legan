@@ -160,7 +160,7 @@ export type WorkEvidence = {
 
 export type PullRequest = { url: string; number: number; title: string; branch: string; head: string; state: 'open' | 'merged' | 'closed'; seenAt: string; lost?: true }
 
-export type WorkAnswer = { attempt: number; question: string; answer: string; withNextBuild?: true }
+export type WorkAnswer = { attempt: number; question: string; answer: string; above?: string; withNextBuild?: true }
 
 export type WorkFeedback = { attempt: number; note: string; unmet: string[] }
 

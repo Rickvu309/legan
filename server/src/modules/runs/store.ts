@@ -804,14 +804,18 @@ async function textAbove(q: Queryable, accountId: AccountId, runId: RunId): Prom
 }
 
 async function answersOf(q: Queryable, accountId: AccountId, order: string): Promise<WorkAnswer[]> {
-  const { rows } = await q.query<{ attempt: number; question: string | null; message: string }>(
-    `select (work->>'attempt')::int as attempt, question, message from runs_runs where account_id = $1 and work is not null and work->>'order' = $2 and work->>'action' = 'build' order by n`,
+  const { rows } = await q.query<{ id: RunId; attempt: number; question: string | null; message: string }>(
+    `select id, (work->>'attempt')::int as attempt, question, message from runs_runs where account_id = $1 and work is not null and work->>'order' = $2 and work->>'action' = 'build' order by n`,
     [accountId, order],
   )
-  return rows.flatMap(({ attempt, question }, i) => {
+  const answers: WorkAnswer[] = []
+  for (const [i, { id, attempt, question }] of rows.entries()) {
     const next = rows[i + 1]
-    return question && next?.attempt === attempt ? [{ attempt, question, answer: next.message }] : []
-  })
+    if (!question || next?.attempt !== attempt) continue
+    const above = await textAbove(q, accountId, id)
+    answers.push({ attempt, question, answer: next.message, ...(above && { above }) })
+  }
+  return answers
 }
 
 export type PromptRulesRun = { runId: RunId; sessionId: string; requestId: string | null; issueId: string | null; documentId: string | null; projectId: string | null; sources: readonly string[]; factory: FactoryPlace | null; tool: RunTool | null; hasSources: boolean; message: string }
@@ -1581,7 +1585,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       if (!asked?.work || !asked.machine_id) throw notFound()
       return queueWork(tx, accountId, {
         sessionId: asked.session_id, requestId: answer.requestId, projectId: asked.project_id, title: null, message: answer.text,
-        prompt: answeredPrompt(asked.prompt, asked.question ?? '', answer.text), agent: asked.agent, model: asked.model, machineId: asked.machine_id, work: asked.work, pick: null, startedBy: accountId,
+        prompt: answeredPrompt(asked.prompt, asked.question ?? '', answer.text, await textAbove(tx, accountId, runId)), agent: asked.agent, model: asked.model, machineId: asked.machine_id, work: asked.work, pick: null, startedBy: accountId,
       }, asked.id)
     })
   }
