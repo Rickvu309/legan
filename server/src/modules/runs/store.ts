@@ -1165,15 +1165,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
   async function originsOf(accountId: AccountId, inputs: readonly RunFile[]): Promise<Map<string, FileOrigin>> {
-    const ids = [...new Set(inputs.filter(f => !f.document).map(f => f.fileId))]
-    const metas = (await Promise.all(ids.map(id => stored.meta(accountId, id)))).filter(meta => meta !== null)
-    const written = metas.filter(meta => meta.source === 'run').map(meta => meta.id)
-    const { rows } = written.length ? await db.query<{ file_id: FileId; mode: RunMode | null }>(
-      `select a.file_id, case when bool_and(r.mode is not distinct from 'work') then 'work' end as mode from runs_artifacts a join runs_runs r on r.id = a.run_id
-       where r.account_id = $1 and a.file_id = any($2) group by a.file_id`,
-      [accountId, written],
-    ) : { rows: [] }
-    return new Map(metas.map(meta => [meta.id, { source: meta.source, mode: rows.find(row => row.file_id === meta.id)?.mode ?? null }]))
+    const ids = [...new Set(inputs.map(f => f.fileId))]
+    const metas = await Promise.all(ids.map(id => stored.meta(accountId, id)))
+    return new Map(metas.filter(meta => meta !== null).map(meta => [meta.id, meta]))
   }
 
   async function withText(accountId: AccountId, inputs: RunFile[]): Promise<RunFile[]> {
@@ -1192,7 +1186,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const text = await stored.text(accountId, input.fileId)
       if (!text || text.status !== 'ok') continue
       const body = new TextEncoder().encode(text.lines.map(textLine).join('\n') + '\n')
-      const ref = await stored.put(accountId, { name: `${meta.name}.txt`, body, source: 'export', idempotencyKey: `runs:text:${input.fileId}` })
+      const ref = await stored.put(accountId, { name: `${meta.name}.txt`, body, source: 'export', outside: meta.source === 'upload' ? null : meta.outside, idempotencyKey: `runs:text:${input.fileId}` })
       taken.add(path)
       added.push({ fileId: ref.id, path, sha256: ref.sha256, size: ref.size })
     }
@@ -1753,7 +1747,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       await remember(first)
       return { fileId: first, sha256: hint }
     }
-    const ref = await stored.put(row.account_id, { name: path.split('/').at(-1) ?? path, body, source: 'run' })
+    const ref = await stored.put(row.account_id, { name: path.split('/').at(-1) ?? path, body, source: 'run', outside: row.mode !== 'work' })
     await db.query('insert into runs_artifacts (run_id, path, sha256, file_id, created_at) select id, $2, $3, $4, $5 from runs_runs where id = $1 for key share on conflict do nothing', [runId, path, ref.sha256, ref.id, clock.now()])
     const fileId = await saved(ref.sha256)
     if (!fileId) {
