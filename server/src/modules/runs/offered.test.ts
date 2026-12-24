@@ -4,7 +4,7 @@ import type { RunId } from '../../platform/index.ts'
 import { LATEST_RUNNER_VERSION, setPollHold, type RunnerCommand } from '../machines/index.ts'
 import type { StartInput } from './index.ts'
 import { holdsRuns } from './store.ts'
-import { CLAUDE, newAccount, setup } from './testing/setup.ts'
+import { CLAUDE, newAccount, setup, sharedAccounts } from './testing/setup.ts'
 
 const HOLD_MS = 12_000
 const AT_ONCE_MS = 6000
@@ -21,7 +21,7 @@ async function connected() {
   const s = await setup()
   const accountId = newAccount()
   const { token, machineId } = await s.pair(accountId)
-  const poll = async (agents: unknown[] = [CLAUDE], running: string[] = [], of = token) => runsOf(await s.poll(of, running, agents, BUILDER))
+  const poll = async (agents: unknown[] = [CLAUDE], running: string[] = [], of = token) => runsOf(await s.poll(of, running, agents, { ...BUILDER, accounts: sharedAccounts([CLAUDE]) }))
   await poll()
   const start = (more: Partial<StartInput> = {}) => s.start(accountId, { machineId, ...more })
   const hold = async (apartMs: number, olderAgents: unknown[], newerAgents: unknown[], holdMs = HOLD_MS) => {
@@ -99,7 +99,7 @@ test('a run the computer received stays with it when a dropped poll reached the 
   await pause(300)
   assert.equal(await s.confirm(run.id, spec?.leaseToken), 200)
   s.platform.clock.advance(5000)
-  await s.start({ agent: 'codex' })
+  await s.start()
   assert.deepEqual(await late, [])
   assert.equal(await s.confirm(run.id, spec?.leaseToken), 200)
 })

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import type { AgentAccount, WorkAttempt, WorkAttemptContent, WorkEvidence, WorkOrder } from '../../../../../shared/index.ts'
 import type { MachineId, Module, Tx } from '../../../platform/index.ts'
+import type { TestPlatformOptions } from '../../../platform/testing/index.ts'
 import type { TestSignIn } from '../../identity/index.ts'
 import { machines, setPollHold, type MachinesHandle, type RunSpec } from '../../machines/index.ts'
 import { runs, type RunsHandle } from '../../runs/index.ts'
@@ -26,7 +27,7 @@ export const evidence = (more: Partial<WorkEvidence> = {}): WorkEvidence => ({
 
 type Handles = { records: WorkspaceHandle; machines: MachinesHandle; runs: RunsHandle; orders: Orders }
 
-export async function setupBuilds(more: Record<string, unknown> = {}) {
+export async function setupBuilds(more: Record<string, unknown> = {}, options: TestPlatformOptions = {}) {
   let handles: Handles | undefined
   const watched: Module<object> = {
     ...factory,
@@ -37,7 +38,7 @@ export async function setupBuilds(more: Record<string, unknown> = {}) {
       return factory.start(platform, use)
     },
   }
-  const bench = await setup(watched)
+  const bench = await setup(watched, options)
   if (!handles) throw new Error('The factory module did not start.')
   const h = handles
   const { platform, call } = bench
@@ -91,7 +92,7 @@ export async function setupBuilds(more: Record<string, unknown> = {}) {
   await call(person, 'POST', `/factory/work-orders/${id}/ready`, { requestId: 'ready' })
 
   const press = async (requestId: string, choice: Record<string, unknown> = {}, who: TestSignIn = person) => {
-    const pressed = await call<{ attempt: WorkAttempt }>(who, 'POST', `/factory/work-orders/${id}/attempts`, { requestId, machine: desk.machineId, account: desk.account, model: 'haiku', ...choice })
+    const pressed = await call<{ attempt: WorkAttempt }>(who, 'POST', `/factory/work-orders/${id}/attempts`, (({ machine, account, model, ...rest }) => ({ requestId, pick: { source: `${account}/1`, machine, model }, ...rest }))({ machine: desk.machineId, account: desk.account, model: 'haiku', ...choice } as Record<string, unknown>))
     await platform.outbox.drain()
     return pressed
   }

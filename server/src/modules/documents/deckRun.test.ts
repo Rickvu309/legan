@@ -13,6 +13,8 @@ import { documents, type DocumentsHandle } from './index.ts'
 
 const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }
 const CODEX = { id: 'codex', name: 'Codex', version: '1.0.0', model: null }
+const ACCOUNTS = [['claude', 'claude.ai', 'c'], ['codex', 'chatgpt', 'e']].map(([agent, method, mark = '']) => ({ agent, method, plan: null, label: 'm•••@e•••.com', fingerprint: 'a'.repeat(64), mark: mark.repeat(64), address: null, expiresAt: null }))
+const CODEX_SOURCE = `codex/mark/${'e'.repeat(64)}`
 
 type Painted = { rev: number; width: number; slides: { id: string; title: string; html: string }[] }
 type Tools = NonNullable<RunSpec['tools']>
@@ -55,7 +57,7 @@ async function setup(engine: { on?: boolean } = {}) {
     return run
   }
   const claim = async ({ version = LATEST_RUNNER_VERSION, agents = [CLAUDE, CODEX] }: { version?: string; agents?: unknown[] } = {}): Promise<RunSpec> => {
-    const res = await app.request('/api/runner/poll', { method: 'POST', headers: auth, body: JSON.stringify({ agents, running: [], version }) })
+    const res = await app.request('/api/runner/poll', { method: 'POST', headers: auth, body: JSON.stringify({ agents, running: [], version, accounts: ACCOUNTS }) })
     const given = ((await res.json()) as { commands: RunnerCommand[] }).commands.flatMap(c => (c.type === 'run' ? [c.run] : []))
     const run = given.find(({ id }) => id === newest) ?? given[0]
     if (!run) throw new Error('nothing to claim')
@@ -209,7 +211,7 @@ test('another account cannot see a run’s slides', async () => {
 test('work without slides, and Codex, get no deck tools, and can still make a deck the old way', async () => {
   const cases: [string, Record<string, unknown>, Parameters<typeof s.claim>[0]][] = [
     ['Write a report on Q1', {}, {}],
-    ['Make slides about Q1', { agent: 'codex' }, {}],
+    ['Make slides about Q1', { pick: { source: CODEX_SOURCE, model: null, machine: null } }, {}],
   ]
   for (const [i, [message, more, how]] of cases.entries()) {
     await s.start(message, { sessionId: `ses-plain-${i}`, ...more })
