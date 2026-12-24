@@ -15,7 +15,7 @@ const block = (line, end = '\n') => [`-----BEGIN ${'PRIVATE'} KEY-----`, line, `
 const KEYS = [
   signed(), signed(1000), signed(50_000), `${HEAD}${mixed(3)}-_${HEAD}${mixed(3)}.${HEAD}${mixed(4)}.${mixed(3)}_-`,
   `sk-${mixed(6)}`, `sk_${'live'}_${mixed(6)}`, `rk_${'test'}_${mixed(6)}`, `ghp_${mixed(9)}`, `github_${'pat'}_${mixed(9)}`, `glpat-${mixed(6)}`, `npm_${mixed(9)}`,
-  `AKIA${'A1B2'.repeat(4)}`, `ASIA${'A1B2'.repeat(4)}`, `AIza${mixed(9)}`, `ya29.${mixed(6)}`, `xoxb-${mixed(4)}`, `lin_${'api'}_${mixed(6)}`, `lin_${'oauth'}_${mixed(6)}`, `lgg_${mixed(10)}-_a`,
+  `AKIA${'A1B2'.repeat(4)}`, `ASIA${'A1B2'.repeat(4)}`, `AIza${mixed(9)}`, `ya29.${mixed(6)}`, `xoxb-${mixed(4)}`, `lin_${'api'}_${mixed(6)}`, `lin_${'oauth'}_${mixed(6)}`, ...['lgg', 'lgh', 'lgj'].map(kind => `${kind}_${mixed(10)}-_a`),
   block(mixed(16)), block(mixed(16), '\\n'),
 ]
 
@@ -27,10 +27,33 @@ test('a key is hidden wherever it stands in a text, and the text around it stays
   }
 })
 
-test('a permission to lend an account is hidden, also right after another word', () => {
-  const permission = `lgg_${mixed(10)}-_a`
-  for (const before of ['x', '_', '\\n', '9']) assert.equal(redact(`${before}${permission} now`), `${before}${MARK} now`)
-  assert.equal(redact(`lgg_${mixed(10)}-_`), `lgg_${mixed(10)}-_`)
+for (const [kind, name] of [['lgg', 'a permission to lend an account'], ['lgh', 'the key of a hub'], ['lgj', 'the key of one job through a hub']]) {
+  test(`${name} is hidden, also right after another word, in the full text and cut at every place`, () => {
+    const key = `${kind}_${mixed(10)}-_a`
+    for (const before of ['', ' ', 'x', '_', '\\n', '9', '"', 'Bearer ']) for (const after of ['', ' now', '"', key]) {
+      const text = `${before}${key}${after}`
+      const whole = redact(text)
+      assert.equal(whole, `${before}${MARK}${after === key ? MARK : after}`)
+      for (let cut = 0; cut <= text.length; cut++) {
+        const hider = hiding({})
+        assert.equal(hider.push(text.slice(0, cut)) + hider.push(text.slice(cut)) + hider.end(), whole, `cut at ${cut}`)
+      }
+    }
+    assert.equal(redact(key.slice(0, -1)), key.slice(0, -1))
+  })
+}
+
+test('a key is hidden in every form of text', () => {
+  for (const key of KEYS.filter(key => /^(?:sk|rk|gh|github|glpat|npm|AKIA|ASIA|AIza|ya29|xoxb|lin|lg[ghj])/.test(key))) for (const before of ['\\n', '\\r', '\\t', '\\\\n', '\x1b[32m', '\x1b[1;38;5;200m', '\\u001b[0m', '\\x1b[31m']) {
+    const text = `{"text":"see${before}${key}"}`
+    const whole = redact(text)
+    assert.equal(whole, `{"text":"see${before}${MARK}"}`)
+    for (let cut = 0; cut <= text.length; cut++) {
+      const hider = hiding({})
+      assert.equal(hider.push(text.slice(0, cut)) + hider.push(text.slice(cut)) + hider.end(), whole, `cut at ${cut}`)
+    }
+  }
+  for (const before of ['n', 'x\\nn', '[0m', 'team']) assert.equal(redact(`${before}sk-${mixed(6)}`), `${before}sk-${mixed(6)}`)
 })
 
 test('a signed token is hidden from its first letter, and what only looks like one stays', () => {

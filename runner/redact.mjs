@@ -18,6 +18,8 @@ const SHAPES = [
   /\bxox[abeprs]-[A-Za-z0-9-]{10,}/g,
   /\blin_(?:api|oauth)_[A-Za-z0-9]{20,}/g,
 ]
+const EDGE = String.raw`(?<!\w(?<!\\[nrt]|(?:\x1b|\\u001b|\\x1b)\[[\d;]{0,20}m))`
+const WHOLE = SHAPES.map(({ source, flags }) => new RegExp(source.replace(/^\\b/, EDGE), flags))
 const SIGNED = /(?<![\w-])(?=[\w-]+\.[\w-]{8}[\w-]*\.[\w-]{8})([\w-]*?)\beyJ[\w-]{8}[\w-]*\.[\w-]+\.[\w-]+/g
 const BEARER = /(authorization\W{1,8})?\b(Bearer|Basic)\s+([A-Za-z0-9._~+/=-]{16,})/gi
 const WORDS = /^(?:[A-Za-z][a-z]{0,17}|[A-Z]{2,18})(?:[-/.]+(?:[A-Za-z][a-z]{0,17}|[A-Z]{2,18}))*[-/.]*$/
@@ -29,7 +31,7 @@ const URL_LOGIN = /\b([a-z][a-z0-9+.-]{0,60}:\/\/)[^\s/@:"'`;()]*:[^\s/@"'`;()]{
 export function redact(text, secrets = []) {
   let clean = String(text)
   for (const secret of longestFirst(secrets)) clean = clean.replaceAll(secret, MARK)
-  for (const shape of SHAPES) clean = clean.replace(shape, MARK)
+  for (const shape of WHOLE) clean = clean.replace(shape, MARK)
   return clean.replace(SIGNED, `$1${MARK}`).replace(BEARER, (whole, header = '', kind, token) => !header && inWords(token) ? whole : `${header}${kind} ${MARK}`).replace(URL_LOGIN, `$1${MARK}@`)
 }
 
@@ -49,15 +51,16 @@ function growing([token, ...rest]) {
   const [, kind, least] = /^(\[.*\])\{(\d+),?\}$/.exec(token) ?? []
   if (kind) return `(?:${kind}{0,${least - 1}}$|${kind}{${least}}${rest.length ? `(?:$|${next})` : next})`
   if (token.startsWith('(?:')) return `(?:${token.slice(3, -1).split('|').map(word => nest(word, next)).join('|')})`
-  return token === '\\b' ? `\\b${next}` : `${token}(?:$|${next})`
+  return token === '\\b' ? `${rest.length ? EDGE : token}${next}` : `${token}(?:$|${next})`
 }
 
-function shapeStep(shape) {
+function shapeStep(shape, at) {
+  const whole = WHOLE[at + 1]
   const tokens = shape.source.match(/\(\?:[^)]*\)|\[[^\]]*\](?:\{\d+,?\})?|\\.|./g)
   const part = new RegExp(growing(tokens), 'g')
   const eat = tokens.at(-1).endsWith(',}') ? run(tokens.at(-1).replace(/\{\d+,\}$/, '')) : null
   return (text, at, last) => {
-    const pattern = last ? shape : part
+    const pattern = last ? whole : part
     pattern.lastIndex = at
     const found = pattern.exec(text)
     if (!found) return null

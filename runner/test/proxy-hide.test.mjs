@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { lineHider } from '../proxy-hide.mjs'
+import { hiddenText, lineHider } from '../proxy-hide.mjs'
 import { redact } from '../redact.mjs'
 
 const KEY = `sk-${'a1B2'.repeat(6)}`
@@ -22,6 +22,16 @@ test('the live text of two agents that write at the same time is hidden for each
     for (const name of names) {
       const said = sent.filter(({ parent_tool_use_id: parent }) => (parent ?? 'lead') === name).map(({ event }) => event.delta?.text ?? '').join('')
       assert.equal(said, redact(texts[name], [STORED]), `${name}, pieces of ${size}`)
+    }
+  }
+})
+
+test('a key is hidden in every form of the error output of a lent run', async () => {
+  for (const before of ['\\n', '\\t', '\x1b[32m']) {
+    const bytes = Buffer.from(`{"text":"see${before}${KEY}"}`)
+    for (let at = 0; at <= bytes.length; at++) {
+      const pieces = await Array.fromAsync(hiddenText([bytes.subarray(0, at), bytes.subarray(at)], () => []))
+      assert.equal(pieces.join(''), `{"text":"see${before}[redacted]"}`)
     }
   }
 })
