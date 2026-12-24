@@ -423,6 +423,15 @@ fs.writeFileSync(${JSON.stringify(ran)}, '')`)
   assert.equal(existsSync(ran), false)
 })
 
+test('an agent on the account computer that starts with a key instead of the lent sign-in is ended there, and the build computer hears why', POSIX, async t => {
+  const init = source => `${AGENT.replace("  out({ cwd:", `  out({ type: 'system', subtype: 'init', apiKeySource: '${source}' })\n  out({ cwd:`)}`
+  const start = source => setup(t, { host: { commands: { claude: fakeAgent(mkdtempSync(join(tmpdir(), 'legan-px-key-')), 'claude', init(source)), codex: 'no-codex' } } })
+  const byKey = await start('ANTHROPIC_API_KEY')
+  await assert.rejects(byKey.run('[wait]', { signal: AbortSignal.timeout(20_000) }), refused('account_changed', /started with an API key instead of the sign-in/))
+  assert.equal(readFileSync(join(byKey.repo, 'a.txt'), 'utf8'), 'one\n')
+  assert.equal((await (await start('none')).run('go')).code, 0)
+})
+
 test('an account on the build computer passes the same checks with no network', POSIX, async t => {
   const { calls, grants, repo, base } = await setup(t)
   const agent = beat => proxiedAgent({

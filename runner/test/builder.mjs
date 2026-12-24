@@ -7,7 +7,7 @@ import { setup } from './harness.mjs'
 export const UNIX = { skip: process.platform === 'win32' && 'Legan builds on Linux and macOS' }
 const AGENT = `
 if (process.argv.includes('--version')) { console.log((process.env.LEGAN_FAKE_VERSION ?? '2.1.347') + ' (Claude Code)'); process.exit(0) }
-if (process.argv[2] === 'auth') { console.log('{"loggedIn":true}'); process.exit(0) }
+if (process.argv[2] === 'auth') { console.log(process.env.LEGAN_FAKE_AUTH ?? '{"loggedIn":true}'); process.exit(0) }
 const fs = require('node:fs')
 const git = (...args) => require('node:child_process').execFileSync('git', args, { encoding: 'utf8' }).trim()
 const out = m => console.log(JSON.stringify(m))
@@ -15,7 +15,7 @@ const say = text => out({ type: 'assistant', message: { model: 'haiku', content:
 const done = text => out({ type: 'result', subtype: 'success', is_error: false, result: text, total_cost_usd: 0.002 })
 const wait = () => setInterval(() => {}, 1000)
 let prompt = ''
-process.stdin.on('data', d => prompt += d).on('end', () => { out({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'haiku' }); eval(prompt) })
+process.stdin.on('data', d => prompt += d).on('end', () => { out({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'haiku', apiKeySource: process.env.LEGAN_FAKE_KEY_SOURCE }); eval(prompt) })
 `
 export const FIX = "fs.writeFileSync('src/sum.js', 'export const sum = (a, b) => a + b\\n'); done('Fixed sum.')"
 export const plainly = { problem: async () => null, contained: (command, { folder, env }) => ({ file: '/bin/sh', args: ['-c', command], cwd: folder, env: { ...process.env, ...env } }) }

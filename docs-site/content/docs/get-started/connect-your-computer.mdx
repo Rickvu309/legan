@@ -65,6 +65,16 @@ Run **Add computer** on each computer you want to use. One of them is the **Defa
 
 Under **Agents** on the same page, **Default agent** sets whether new work uses Claude Code or Codex, and which model each one uses.
 
+## Pair only your own computer login
+
+Legan counts the AI accounts on a computer as belonging to whoever paired it. So pair only a login on the computer that is yours, not one you share.
+
+If another Legan account pairs the same login, that login starts empty. The runner removes the repositories Legan may build in, with their checks, and turns off sharing its AI accounts. The earlier Legan account no longer lists the computer. The command prints what it cleared.
+
+If you pair it again with the same Legan account, everything stays. When Legan can't tell whether it is the same account, for example because the runner lost its key, it clears the same things. You can add them again.
+
+If you uninstalled the runner before, the repositories are already gone, and sharing is turned off when you pair again.
+
 ## Remove a computer
 
 Open the computer's page. Under **Remove computer**, select **Remove**. Legan tells the work running on it to stop and signs it out. To use it again, add it with a new command.

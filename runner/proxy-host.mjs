@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { limitNow, signInRefused } from './accounts.mjs'
+import { keyDiffers, limitNow, signInRefused } from './accounts.mjs'
 import { AGENTS, quiet } from './agents.mjs'
 import { Refused, Revoked } from './api.mjs'
 import { createEnding } from './limits.mjs'
@@ -92,12 +92,13 @@ export function createProxyHost({
     const session = randomUUID()
     count(asking, from, 1)
     let allowedRun = null
+    let here = []
     let welcomed = false
     try {
       await askLegan(() => api.grants.check({ grant, session, address: from }), undefined, true)
       joining++
       welcomed = true
-      allowedRun = await askLegan(async () => api.grants.redeem({ grant, session, address: from, signedIn: await signedIn() }), undefined, true)
+      allowedRun = await askLegan(async () => api.grants.redeem({ grant, session, address: from, signedIn: here = await signedIn() }), undefined, true)
     } catch (error) {
       if (error.reason === 'grant_refused' && !error.unheard) missed(from)
       log(`proxy: refused a request (${error.reason ?? 'error'}): ${error.message}`)
@@ -115,10 +116,10 @@ export function createProxyHost({
       return api.grants.finish({ session }).catch(() => {})
     }
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nconnection: Upgrade\r\nupgrade: ${PROTOCOL}\r\nx-legan-proxy: ${PROXY_VERSION}\r\nx-legan-proof: ${allowedRun.proof}\r\n\r\n`)
-    await serve({ session, agent: allowedRun.agent, socket, head })
+    await serve({ session, agent: allowedRun.agent, method: here.find(s => s.agent === allowedRun.agent)?.method, socket, head })
   }
 
-  function serve({ session, agent, socket, head }) {
+  function serve({ session, agent, method, socket, head }) {
     const wire = createWire(socket, times)
     const over = new AbortController()
     const stop = failure => over.abort(failure)
@@ -202,7 +203,7 @@ export function createProxyHost({
         over.signal.addEventListener('abort', end, { once: true })
         if (over.signal.aborted) end()
         const ending = createEnding()
-        const sent = Promise.all([wire.putAll('out', watched(out, agent, received.work, ending)), wire.putAll('err', err)])
+        const sent = Promise.all([wire.putAll('out', watched(out, { agent, method, cwd: received.work, ending, stop })), wire.putAll('err', err)])
         sent.catch(() => {})
         writeFileSync(record, JSON.stringify({ dir, pid, started: await startedAt(pid) }), { mode: 0o600 })
         const ended = await exited
@@ -239,7 +240,7 @@ export function createProxyHost({
     }
   }
 
-  async function* watched(output, agent, cwd, ending) {
+  async function* watched(output, { agent, method, cwd, ending, stop }) {
     const parse = AGENTS[agent].parser({ cwd, streams: [] })
     const text = new StringDecoder('utf8')
     let rest = ''
@@ -247,6 +248,10 @@ export function createProxyHost({
       yield chunk
       const lines = (rest + text.write(chunk)).split('\n')
       rest = lines.pop()
+      for (const line of lines) {
+        const differs = keyDiffers(agent, method, line)
+        if (differs) return stop(new ProxyFailure(differs.reason, differs.error))
+      }
       for (const line of lines) parse(line).forEach(ending.take)
     }
     const { outcome } = ending

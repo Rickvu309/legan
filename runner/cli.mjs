@@ -12,6 +12,7 @@ import { legan } from './home.mjs'
 import { hubCommand } from './hub-command.mjs'
 import { removeHub } from './hub-service.mjs'
 import { proxyCommand } from './proxy.mjs'
+import { proxySwitch } from './proxy-switch.mjs'
 import { errorLine } from './redact.mjs'
 import { installLines, repo } from './repos.mjs'
 import { leave, restarts, within } from './restart.mjs'
@@ -70,10 +71,13 @@ async function pair(home, code, { server, name }) {
     const previous = home.readConfig()
     const previousToken = previous?.token && previous.server === api.origin ? previous.token : undefined
     name ||= await computerName()
-    const { token, machineId } = await api.pair({ code: code.trim().toUpperCase(), name, os: await systemName(), previousToken })
+    const { token, machineId, sameAccount } = await api.pair({ code: code.trim().toUpperCase(), name, os: await systemName(), previousToken })
+    const cleared = sameAccount === true ? null : startEmpty(home)
     home.writeConfig({ server: api.origin, machineId, name, token })
     rmSync(home.disconnected, { force: true })
     print(`Connected this computer to ${api.origin} as “${name}”. Its key is saved in ${join(home.home, 'runner.json')}, readable only by you.`)
+    if (previousToken && sameAccount === false) print('The Legan account it was connected to before no longer lists it.')
+    if (cleared) print(cleared)
     if (previous?.token && !previousToken) await retire(previous)
     return 0
   } catch (error) {
@@ -81,6 +85,22 @@ async function pair(home, code, { server, name }) {
     else if (error instanceof Refused) print(`Couldn't connect this computer: ${error.message}`)
     else print(`Couldn't connect this computer: ${error.message} Check the internet connection, then run the command again.`)
     return 1
+  }
+}
+
+function startEmpty(home) {
+  const sharing = proxySwitch(home)
+  const gone = [hasRepos(home) && 'removed the repositories it may build in, with their checks', sharing.on() && 'turned off the sharing of its AI accounts'].filter(Boolean)
+  rmSync(home.repos, { force: true })
+  if (sharing.on()) sharing.turn(false)
+  return gone.length ? `Legan can’t be sure that this is the account this computer had before, so it starts empty. Legan ${gone.join(', and ')}. To allow them again, use ${leganHere()} repo add and ${leganHere()} proxy on.` : null
+}
+
+function hasRepos(home) {
+  try {
+    return home.readRepos().length > 0
+  } catch {
+    return true
   }
 }
 

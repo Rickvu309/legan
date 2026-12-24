@@ -3,7 +3,7 @@ import { mkdir, rm } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { limitNow, signInRefused, signedInNow, watchAccounts } from './accounts.mjs'
+import { keyDiffers, limitNow, signInRefused, signedInNow, watchAccounts } from './accounts.mjs'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, buildProblem, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsOf, withModels } from './agents.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
@@ -265,7 +265,7 @@ export function createRunner({
     }
     const run = {
       id: spec.id, leaseToken: spec.leaseToken, folder: spec.folder, agent: spec.agent, model: spec.model ?? null,
-      prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [], streams: Array.isArray(spec.streams) ? spec.streams : [], tools: spec.tools ?? null, source: spec.source ?? null, closed: spec.closed === true, ...rightsOf(spec),
+      prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [], streams: Array.isArray(spec.streams) ? spec.streams : [], tools: spec.tools ?? null, source: spec.source ?? null, closed: spec.closed === true, signIn: spec.source ? null : spec.signIn ?? null, ...rightsOf(spec),
       job: spec.work ?? null, state: 'claimed', seq: 0, pending: [], sent: {}, work: new AbortController(), after: held && Promise.all([held.after, held.working, exited(held.child)]),
       savedSeq: 0, acked: 0, savedAck: 0, compactAt: compactBytes,
     }
@@ -358,7 +358,12 @@ export function createRunner({
 
   function agentFor(run, source) {
     const { agent, job } = run
-    const runLocal = localAgent({ commands, sandboxed: !blocked, killGraceMs, source, onSpawn(child, command) { Object.assign(run, { child, pid: child.pid, command }); save(run, true) } })
+    const start = localAgent({ commands, sandboxed: !blocked, killGraceMs, source, refusalIn: line => keyDiffers(agent, run.signIn?.method, line), onSpawn(child, command) { Object.assign(run, { child, pid: child.pid, command }); save(run, true) } })
+    const runLocal = async options => {
+      const problem = await accounts.problem(agent, run.signIn)
+      if (problem) throw Object.assign(new Error(problem.error), { reason: problem.reason })
+      return start(options)
+    }
     const limited = ended => needsAgentHere(run) && !source ? limitNow(agent, { command: commands[agent], home }) : ended.limit
     if (!job.proxy) return { runAgent: runLocal, limited, agentEnded: error => agentEnded(run, error, source) }
     return {
@@ -420,6 +425,8 @@ export function createRunner({
     try {
       await run.after
       if (run.state !== 'preparing') return
+      run.checked = accounts.problem(run.agent, run.signIn)
+      run.checked.catch(() => {})
       await mkdir(run.cwd, { recursive: true })
       if (run.chat && run.state !== 'preparing') return removeChatFolder(run)
       const targets = new Map()
@@ -458,6 +465,8 @@ export function createRunner({
     const { windowsSandbox, version } = agents.find(a => a.id === run.agent) ?? {}
     let reach
     try {
+      const problem = await run.checked
+      if (problem) return run.state === 'preparing' && dispatch(run, { type: 'fail', ...problem })
       reach = await reachOf({ command: commands[run.agent], cwd: run.cwd, signal: run.work.signal })
     } catch (error) {
       return run.state === 'preparing' && dispatch(run, { type: 'fail', error: `Couldn't start ${name}: ${error.message}` })
@@ -504,6 +513,8 @@ export function createRunner({
     let stderr = ''
     const lines = createInterface({ input: child.stdout })
     lines.on('line', line => {
+      const differs = keyDiffers(run.agent, run.signIn?.method, line)
+      if (differs) return run.state === 'running' && dispatch(run, { type: 'fail', ...differs })
       if (source?.refuses(line)) kill(run)
       for (const event of parse(line)) {
         if (ending.take(event)) {
