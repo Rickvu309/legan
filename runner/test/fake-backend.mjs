@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 
-export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0, cutInputs = 0, cutDraft = null, newest, signs = true } = {}) {
+export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0, cutInputs = 0, cutDraft = null, newest, signs = true, me = {} } = {}) {
   const codes = new Map()
   const tokens = new Map()
   const machines = new Map()
@@ -75,7 +75,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
     if (!machineId) return send(res, 401, error('device_unauthorized', 'This computer is not linked to Legan, or it was removed.'))
     const machine = machines.get(machineId)
 
-    if (route === 'GET /api/runner/me') return send(res, 200, { machineId, name: machine.name })
+    if (route === 'GET /api/runner/me') return send(res, 200, { machineId, name: machine.name, ...me })
     if (route === 'DELETE /api/runner/me') {
       machine.revoked = true
       machine.forgotten = true
