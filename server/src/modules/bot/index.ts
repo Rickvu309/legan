@@ -62,7 +62,7 @@ export const bot: Module<BotHandle> = {
     const records = use(workspace)
     const listed = use(needs)
     const parts: Partial<Parts> & Pick<Parts, 'needs'> = { needs: readNeeds(listed, records) }
-    const voice = createVoice(platform, () => parts.speak ?? null)
+    const voice = createVoice(platform, () => parts.speak ?? null, () => notices.mayGo)
     const isOn = (accountId: AccountId) => parts.thinking !== undefined && (config.bot.thread === 'on' || (config.bot.thread === 'list' && config.bot.accounts.has(accountId)))
     const outside = { platform, voice, thinking: () => parts.thinking ?? null, needs: () => parts.needs }
     const typing = (accountId: AccountId, channel: string): void => {

@@ -7,7 +7,7 @@ find dialog Add computer
 connect-computer
 see Claude Code is ready
 click button Done
-go /settings/connections/telegram
+go /bot/telegram
 drawn
 fill textbox Bot token = {bot-token}
 click button Connect
