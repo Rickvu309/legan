@@ -49,6 +49,7 @@ export default defineRailway(() => {
         'api/BOT_THREAD',
         'api/BOT_THREAD_ACCOUNTS',
         'api/BOT_NOTICES',
+        'api/TELEGRAM_BUTTONS',
         'api/TASK_EMAIL_DOMAIN',
         'api/TASK_EMAIL_FROM',
         'api/FACTORY_BUILDERS',

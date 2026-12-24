@@ -27,17 +27,26 @@ const message = z.object({
   reply_to_message: z.object({ message_id: z.number().int(), from: user.optional() }).optional(),
 })
 
-const update = z.object({ update_id: z.number().int().nonnegative(), message: message.optional() })
+const press = z.object({
+  id: z.string().max(128),
+  from: user,
+  message: z.object({ message_id: z.number().int(), chat }).optional(),
+  data: z.string().max(64).optional(),
+})
+
+const update = z.object({ update_id: z.number().int().nonnegative(), message: message.optional(), callback_query: press.optional() })
 
 type Raw = Readonly<Record<string, unknown>>
 
 export type TelegramMessage = z.infer<typeof message> & { raw: Raw }
-export type TelegramUpdate = { update_id: number; message?: TelegramMessage }
+export type TelegramPress = z.infer<typeof press>
+export type TelegramUpdate = { update_id: number; message?: TelegramMessage; press?: TelegramPress }
 
 export function parseUpdate(value: unknown): TelegramUpdate | null {
   const parsed = update.safeParse(value)
   if (!parsed.success) return null
-  const { update_id, message: read } = parsed.data
+  const { update_id, message: read, callback_query: pressed } = parsed.data
+  if (pressed) return { update_id, press: pressed }
   return read ? { update_id, message: { ...read, raw: (value as { message: Raw }).message } } : { update_id }
 }
 

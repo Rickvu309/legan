@@ -1,5 +1,5 @@
 import type { AccountId } from '../../../platform/index.ts'
-import { linkBot, type Setup, type TelegramUser } from './support.ts'
+import { linkBot, type Setup, type TelegramCall, type TelegramUser } from './support.ts'
 
 export const an: TelegramUser = { id: 7000000001, username: 'an_vn' }
 
@@ -21,3 +21,7 @@ export async function history(s: Setup, headers: Record<string, string>): Promis
 }
 
 export const texts = (s: Setup): string[] => s.telegramCalls.filter(call => call.method === 'sendMessage').map(call => String(call.body['text']))
+
+export type MessageButton = { text: string; url?: string; callback_data?: string }
+
+export const buttonsOn = (call: TelegramCall | undefined): MessageButton[] => (call?.body['reply_markup'] as { inline_keyboard: MessageButton[][] } | undefined)?.inline_keyboard.flat() ?? []

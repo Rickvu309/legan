@@ -79,6 +79,7 @@ const schema = z.object({
     .transform(value => value?.trim() || null)
     .refine(value => !value || (/^[A-Za-z0-9+/]+={0,2}$/.test(value) && Buffer.from(value, 'base64').byteLength === 32), 'must be 32 random bytes in base64, from openssl rand -base64 32')
     .transform(value => (value ? new Secret(new Uint8Array(Buffer.from(value, 'base64'))) : null)),
+  TELEGRAM_BUTTONS: z.enum(['off', 'on']).default('off'),
   TASK_EMAIL_DOMAIN: z
     .string()
     .regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/, 'must be a lowercase domain')
@@ -144,6 +145,7 @@ export type ChannelsConfig = {
   taskEmailDomain: string
   taskEmailFrom: string | null
   telegramApiUrl: string
+  telegramButtons: boolean
   worker: boolean
   perHour: { work: number; chat: number }
 }
@@ -217,6 +219,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
       taskEmailDomain: e.TASK_EMAIL_DOMAIN,
       taskEmailFrom: e.TASK_EMAIL_FROM,
       telegramApiUrl: 'https://api.telegram.org',
+      telegramButtons: e.TELEGRAM_BUTTONS === 'on',
       worker: true,
       perHour: { work: e.CHANNELS_WORK_PER_HOUR, chat: e.CHANNELS_CHAT_TURNS_PER_HOUR },
     },

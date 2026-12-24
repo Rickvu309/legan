@@ -1,6 +1,7 @@
 import type { Hono } from 'hono'
 import type { Need, NeedReason } from '../../../../shared/index.ts'
 import { HttpError, type AccountId, type Env, type Platform, type RunId, type Tx } from '../../platform/index.ts'
+import type { Act, Buttons, ShowChoice } from './buttons.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import type { NeedsHandle } from '../needs/index.ts'
 import type { RunsHandle, RunView } from '../runs/index.ts'
@@ -15,6 +16,7 @@ import { short, SUBJECT_CHARS } from './words.ts'
 
 const CHANGED_TOPIC = 'runs.changed.bot'
 const SEND_TOPIC = 'bot.notice'
+const PRESSED_TOPIC = 'bot.notice.pressed'
 const SECOND = 1000
 const HOUR = 60 * 60 * SECOND
 const SETTLE_MS = 30 * SECOND
@@ -33,10 +35,12 @@ type Send = { accountId: AccountId; key: string; needId: string; runId: RunId; s
 type Deps = {
   platform: Platform
   identity: Pick<IdentityHandle, 'account' | 'accountIds' | 'requireAccount'>
-  work: Pick<RunsHandle, 'get'>
-  records: Pick<WorkspaceHandle, 'get'>
+  work: Pick<RunsHandle, 'get' | 'rerun'>
+  records: Pick<WorkspaceHandle, 'get' | 'issue'>
   voice: Voice
   stops: Stops
+  buttons: Pick<Buttons, 'add'>
+  showChoice(): ShowChoice | null
   needs: Pick<NeedsHandle, 'list' | 'zone'>
   tells(): Tells | null
   reach(): Reach | null
@@ -45,6 +49,7 @@ type Deps = {
 
 export type Notices = {
   look(): Promise<void>
+  act: Act
   pause(tx: Tx, accountId: AccountId, wanted: Pause): Promise<void>
   routes(app: Hono<Env>): void
 }
@@ -57,6 +62,10 @@ const isWorking = (run: RunView): boolean => run.state === 'running' || run.stat
 
 const BY_PERSON: ReadonlySet<string | undefined> = new Set(['accepted', 'changes_requested', 'canceled'])
 
+const NEWER = 'There is newer work on this already, so nothing has changed.'
+
+const ENDED = new Set(['canceled', 'duplicate'])
+
 const keyOf = (accountId: AccountId, need: Need): string => `notice:${accountId}:${need.id}`
 
 const wait = (tx: Tx, accountId: AccountId, entryId: string, needId: string, until: 'morning' | 'evening') =>
@@ -65,7 +74,7 @@ const wait = (tx: Tx, accountId: AccountId, entryId: string, needId: string, unt
 const isKnown = async (tx: Tx, accountId: AccountId, need: Need): Promise<boolean> =>
   (await tx.query('select 1 from bot_entries where account_id = $1 and key = $2', [accountId, keyOf(accountId, need)])).rowCount > 0
 
-export function createNotices({ platform, identity, work, records, voice, stops, needs, tells, reach, speak }: Deps): Notices {
+export function createNotices({ platform, identity, work, records, voice, stops, buttons, showChoice, needs, tells, reach, speak }: Deps): Notices {
   const { db, clock, outbox, log, config } = platform
 
   const isSilent = () => !config.bot.notices
@@ -85,8 +94,8 @@ export function createNotices({ platform, identity, work, records, voice, stops,
     return account && { slug: account.workspace?.slug ?? null }
   }
 
-  async function write(tx: Tx, accountId: AccountId, { kind, need }: Told, text: string, { channel, heldBack, until }: Verdict): Promise<void> {
-    const id = await record(tx, accountId, { key: keyOf(accountId, need), kind: 'notice', subkind: kind, author: 'legan', origin: 'outside', channel, itemId: need.issue, text, reason: need.reason, heldBack, content: { path: need.path, product: need.product }, at: clock.now() })
+  async function write(tx: Tx, accountId: AccountId, { kind, need }: Told, text: string, { channel, heldBack, until }: Verdict, retry: RunId | null = null): Promise<void> {
+    const id = await record(tx, accountId, { key: keyOf(accountId, need), kind: 'notice', subkind: kind, author: 'legan', origin: 'outside', channel, itemId: need.issue, text, reason: need.reason, heldBack, content: { path: need.path, product: need.product, ...(retry && { retry }) }, at: clock.now() })
     if (until) await wait(tx, accountId, id, need.id, until)
   }
 
@@ -123,7 +132,7 @@ export function createNotices({ platform, identity, work, records, voice, stops,
       if (await isKnown(tx, accountId, need)) return
       const local = localAt(now, zoneFor(person, zone))
       const verdict = verdictOn(kind, person, reachable, local, now, { silent: isSilent() })
-      await write(tx, accountId, { kind, need }, noticeText(kind, need, run), verdict)
+      await write(tx, accountId, { kind, need }, noticeText(kind, need, run), verdict, kind === 'failed' && !run.work && !run.factory ? runId : null)
       if (verdict.heldBack === null) {
         if (verdict.channel !== APP) {
           await tx.query('update bot_notice_people set sent_on = $2, sent = $3 where account_id = $1', [accountId, local.day, sentToday(person, local.day) + 1])
@@ -161,10 +170,59 @@ export function createNotices({ platform, identity, work, records, voice, stops,
       return heldBack !== null
     })
     if (held) return
-    const address = linkTo(entry.product, account.slug, entry.path)
-    const link = address ? `\n\nOpen it: ${address}` : ''
-    await speak()?.({ accountId, key, channel: entry.channel, text: `Legan: ${entry.text}${entry.item_id && !run.factory ? replyHint(state) : ''}${link}`, origin: 'outside', replyTo: [], answer: null, itemId: entry.item_id, notice: { subject: short(entry.text, SUBJECT_CHARS), stop: () => stops.add(accountId, entry.kind, entry.channel) } })
+    await speak()?.({ accountId, key, channel: entry.channel, text: `Legan: ${entry.text}${entry.item_id && !run.factory ? replyHint(state) : ''}`, origin: 'outside', replyTo: [], answer: null, itemId: entry.item_id, open: linkTo(entry.product, account.slug, entry.path), buttons: () => buttons.add(accountId, key), notice: { subject: short(entry.text, SUBJECT_CHARS), stop: () => stops.add(accountId, entry.kind, entry.channel) } })
   })
+
+  const pressed = (tx: Tx, accountId: AccountId, entryId: string, step: Parameters<Act>[2]) => outbox.add(tx, PRESSED_TOPIC, `${entryId}:${step}`, { accountId, entryId })
+
+  outbox.on<{ accountId: AccountId; entryId: string }>(PRESSED_TOPIC, async ({ payload: { accountId, entryId } }) => {
+    const { rows } = await db.query<{ key: string; channel: string; refs: string[]; text: string; path: string; product: Need['product'] }>(
+      "select e.key, e.channel, e.refs, e.text, e.content->>'path' as path, e.content->>'product' as product from bot_buttons b join bot_entries e on e.id = b.entry_id where b.entry_id = $2 and b.account_id = $1 and e.kind = 'notice' and e.refs <> '{}'",
+      [accountId, entryId],
+    )
+    const [entry] = rows
+    const account = entry && await here(accountId)
+    if (!account) return
+    await showChoice()?.({ accountId, channel: entry.channel, refs: entry.refs, text: entry.text, choice: null, buttons: () => buttons.add(accountId, entry.key), open: linkTo(entry.product, account.slug, entry.path) })
+  })
+
+  const lessOf = (accountId: AccountId, entryId: string) => db.tx(async tx => {
+    const done = await less(tx, accountId, entryId, clock.now())
+    if (!done) return null
+    const said = lessText(done.kind, done.now)
+    if (done.first) {
+      await voice.say(tx, accountId, { key: `less:${entryId}`, channel: APP, text: said, belongsTo: entryId, ownOnly: true })
+      await pressed(tx, accountId, entryId, 'less')
+    }
+    return { kind: done.kind, now: done.now, said }
+  })
+
+  async function startAgain(accountId: AccountId, entryId: string, runId: RunId): Promise<string> {
+    const run = await work.get(accountId, runId)
+    const issue = run?.issueId ? await records.issue(accountId, run.issueId) : null
+    if (!run || (run.issueId && (!issue || ENDED.has(String(issue.status))))) return 'This work is closed or deleted, so nothing has changed.'
+    try {
+      await work.rerun(accountId, runId, { requestId: `tap:${entryId}` })
+      return 'All right, I’ll try again.'
+    } catch (error) {
+      if (!(error instanceof HttpError) || error.status >= 500) throw error
+      log.info('bot.not_tried_again', { accountId, runId, code: error.code })
+      return error.code === 'run_superseded' || error.code === 'session_busy' ? NEWER : 'I can’t try this again from here. Open it in Legan.'
+    }
+  }
+
+  async function again(accountId: AccountId, entryId: string): Promise<string> {
+    const { rows } = await db.query<{ retry: RunId | null }>("select content->>'retry' as retry from bot_entries where id = $2 and account_id = $1 and kind = 'notice'", [accountId, entryId])
+    const retry = rows[0]?.retry
+    if (!retry) return NEWER
+    const said = await startAgain(accountId, entryId, retry)
+    const first = await db.tx(async tx => {
+      const { rowCount } = await tx.query("update bot_entries set content = content - 'retry', changed_at = $3 where id = $2 and account_id = $1 and content ? 'retry'", [accountId, entryId, clock.now()])
+      if (rowCount) await pressed(tx, accountId, entryId, 'again')
+      return rowCount > 0
+    })
+    return first ? said : NEWER
+  }
 
   async function together(at: 'morning' | 'evening', accountId: AccountId, local: Local, zone: string | null, slug: string | null): Promise<void> {
     const silent = isSilent()
@@ -288,6 +346,7 @@ export function createNotices({ platform, identity, work, records, voice, stops,
 
   return {
     look,
+    act: async (accountId, entryId, step) => (step === 'again' ? again(accountId, entryId) : ((await lessOf(accountId, entryId))?.said ?? NEWER)),
     async pause(tx, accountId, wanted) {
       await pause(tx, accountId, wanted, clock.now(), zoneFor(await lockPerson(tx, accountId, clock.now()), await needs.zone(accountId)))
     },
@@ -304,14 +363,7 @@ export function createNotices({ platform, identity, work, records, voice, stops,
 
       app.post('/bot/notices/:entryId/less', async ctx => {
         const accountId = await identity.requireAccount(ctx)
-        const entryId = ctx.req.param('entryId')
-        const answer = await db.tx(async tx => {
-          const done = await less(tx, accountId, entryId, clock.now())
-          if (!done) return null
-          const said = lessText(done.kind, done.now)
-          if (done.first) await voice.say(tx, accountId, { key: `less:${entryId}`, channel: APP, text: said, belongsTo: entryId, ownOnly: true })
-          return { kind: done.kind, now: done.now, said }
-        })
+        const answer = await lessOf(accountId, ctx.req.param('entryId'))
         if (!answer) throw new HttpError(404, 'not_found', 'Nothing is here.')
         return ctx.json(answer)
       })

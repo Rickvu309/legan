@@ -65,7 +65,7 @@ export type Thread<A> = { accountId: AccountId; workItemId: string | null; chann
 
 export type Drawn = { quoted: string[]; blocks: Block[] }
 
-export type Outgoing = { text: string; files: Array<{ fileId: FileId; name: string }>; drawn?: Drawn; notice?: { subject: string; stop: { url: string; label: string } } }
+export type Outgoing = { text: string; files: Array<{ fileId: FileId; name: string }>; drawn?: Drawn; notice?: { subject: string; stop: { url: string; label: string } }; buttons?: () => Promise<Array<{ label: string; data: string }>>; open?: string }
 
 export type SendResult = 'sent' | 'skipped' | 'refused' | 'unknown'
 
@@ -118,6 +118,7 @@ export type Adapter<P, A> = {
   noticeAddress(accountId: AccountId): Promise<A | null>
   chatAddress(accountId: AccountId, replyTo: readonly string[]): Promise<A | null>
   typing(accountId: AccountId): Promise<void>
+  showChoice(accountId: AccountId, asked: { refs: string[]; text: string; choice: string | null } & Pick<Outgoing, 'buttons' | 'open'>): Promise<void>
   repeats: 'always' | 'files'
   heard(payload: P): Heard | null
   said(address: A, outgoing: Outgoing): Heard
