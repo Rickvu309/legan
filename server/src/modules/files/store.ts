@@ -20,11 +20,11 @@ export type FileRef = {
   text: { status: TextStatus; lineCount: number; truncated: boolean }
 }
 
-export type FileMeta = FileRef & { contentType: string; source: FileSource; createdAt: string }
+export type FileMeta = FileRef & { contentType: string; source: FileSource; outside: boolean | null; createdAt: string }
 
 export type FileText = { status: TextStatus; lines: TextLine[]; truncated: boolean }
 
-export type PutInput = { name: string; body: Uint8Array | Readable; source: FileSource; idempotencyKey?: string }
+export type PutInput = { name: string; body: Uint8Array | Readable; source: FileSource; outside?: boolean | null; idempotencyKey?: string }
 
 type FileRow = {
   id: FileId
@@ -35,13 +35,19 @@ type FileRow = {
   size: string
   sha256: string
   source: FileSource
+  outside: boolean | null
   text_status: TextStatus | 'pending'
   text_line_count: number
   text_truncated: boolean
   created_at: Date
 }
 
-const COLUMNS = 'id, account_id, name, kind, content_type, size, sha256, source, text_status, text_line_count, text_truncated, created_at'
+const COLUMNS = 'id, account_id, name, kind, content_type, size, sha256, source, outside, text_status, text_line_count, text_truncated, created_at'
+
+function markOf({ source, outside = null }: PutInput): boolean | null {
+  if (source === 'channel') return true
+  return source === 'upload' ? false : outside
+}
 
 const storeKey = (row: { account_id: AccountId; id: FileId }) => `${row.account_id}/${row.id}`
 
@@ -55,6 +61,7 @@ function toMeta(row: FileRow): FileMeta {
     text: { status: row.text_status === 'pending' ? 'failed' : row.text_status, lineCount: row.text_line_count, truncated: row.text_truncated },
     contentType: row.content_type,
     source: row.source,
+    outside: row.outside,
     createdAt: row.created_at.toISOString(),
   }
 }
@@ -112,8 +119,12 @@ export function fileStore(platform: Platform): FileFunctions {
     throw new Error(`File ${row.id} disappeared while its text was read`)
   }
 
-  async function byKey(accountId: AccountId, key: string): Promise<FileMeta | null> {
-    const row = await one(`select ${COLUMNS} from files_files where account_id = $1 and idempotency_key = $2`, [accountId, key])
+  async function byKey(accountId: AccountId, key: string, mark: boolean | null): Promise<FileMeta | null> {
+    const row = await one(
+      `update files_files set outside = case when $3::boolean or ($3::boolean is null and not outside) then true else outside end
+       where account_id = $1 and idempotency_key = $2 returning ${COLUMNS}`,
+      [accountId, key, mark],
+    )
     return row ? toMeta(await settled(row)) : null
   }
 
@@ -121,7 +132,7 @@ export function fileStore(platform: Platform): FileFunctions {
     const key = input.idempotencyKey
     if (key !== undefined && (key.length === 0 || key.length > 200)) throw new HttpError(400, 'idempotency_key_invalid', 'The idempotency key must be 1 to 200 characters.')
     if (key !== undefined) {
-      const first = await byKey(accountId, key)
+      const first = await byKey(accountId, key, markOf(input))
       if (first) {
         if (input.body instanceof Readable) input.body.resume()
         return first
@@ -174,14 +185,14 @@ export function fileStore(platform: Platform): FileFunctions {
     const { kind, contentType } = detect(head, name)
     if (input.source === 'upload' && kind === 'other') await refuse(415, 'file_type_unsupported', 'Legan takes Word, PowerPoint, Excel, PDF, text, Markdown, CSV, image and video files.')
     const row = await one(
-      `insert into files_files (id, account_id, name, kind, content_type, size, sha256, source, idempotency_key, text_claimed_at, created_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)
+      `insert into files_files (id, account_id, name, kind, content_type, size, sha256, source, outside, idempotency_key, text_claimed_at, created_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)
        on conflict (account_id, idempotency_key) do nothing returning ${COLUMNS}`,
-      [id, accountId, name, kind, contentType, stored.size, stored.sha256, input.source, key ?? null, clock.now()],
+      [id, accountId, name, kind, contentType, stored.size, stored.sha256, input.source, markOf(input), key ?? null, clock.now()],
     )
     if (!row) {
       await files.remove(target)
-      const first = key === undefined ? null : await byKey(accountId, key)
+      const first = key === undefined ? null : await byKey(accountId, key, markOf(input))
       if (!first) throw new Error('A file with this idempotency key vanished')
       return first
     }

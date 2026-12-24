@@ -116,7 +116,7 @@ The docs at `docs.legan.app` deploy on their own; the backend deploy does not to
 
 Every deploy of `legan.app` ships what is on `main`, so a page that is not ready is held. `PUBLISHED` in `site/scripts/published.mjs` has one line per group of pages. `legal` is `/privacy` and `/terms`.
 
-- To open a page, change its line to `true` in a pull request, land it, and deploy. The footer links and the sitemap follow the same line. Release the Lab again after that, because its footer has the links too.
+- To open a page, change its line to `true` in a pull request, land it, and deploy. The footer links, the links under the sign-in form and the sitemap follow the same line. Release the Lab again after that, because its footer has the links too.
 - To take it back, change the line to `false` and deploy.
 - While a page is held, its address answers 404 like any unknown page. The build also writes the site with every page open into `site/dist-open`, which CI checks and no Worker ships.
 - A page with an unfilled place, such as `[OWNER: date]`, cannot be opened: the build stops and names it.
@@ -203,6 +203,8 @@ The steps:
 5. The next day, on the date step 4 prints: `node ci/ops.mjs erase --again`. It must find 0 rows. This removes what a request wrote that was already past its session check when step 4 began, such as a slow upload. When it finds rows, it prints the date to run it again.
 
 What step 4 does, in order: signs the person out, tells Telegram to forget their bot, stops their runs and waits up to 30 seconds for their computers to say so, cuts the computers off, deletes the raw mail files, deletes every row in one transaction, looks again after 10 seconds, and deletes the account's folder. When it stops half way, run the same command again. A line that starts with `not done` names what the erase could not do and what the person can do about it, such as a bot that Telegram was not told to forget.
+
+When a run fails, it names the step it was in and the cause, says whether a deploy replaced the server meanwhile, and says whether it is safe to run again. It hides what may be a key, an address or a person's text, and counts the lines it does not show. It never tries again by itself. A failed rehearsal drops the scratch database. When the command itself is stopped, the scratch database stays, with a copy of all data, until the next rehearsal replaces and drops it: rehearse again at once.
 
 `~/legan-backups/erased.json` keeps the ids of erased accounts and times, no address, for 30 days: as long as a copy can bring one back. When `--again` finds rows, the 30 days start again. Without this file `--again` fails.
 

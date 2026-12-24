@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { afterEach, test } from 'node:test'
 import JSZip from 'jszip'
-import { type AccountId, type Module } from '../../platform/index.ts'
+import { type AccountId, type FileId, type Module } from '../../platform/index.ts'
 import { NO_MIGRATIONS, holdBack, testApp } from '../../platform/testing/index.ts'
 import { files, type FilesHandle } from '../files/index.ts'
 import { identity, testSignIn, type TestSignIn } from '../identity/index.ts'
@@ -1534,6 +1534,34 @@ test('restoring a version that marked work wrote marks the document', async () =
   await s.platform.db.query('update documents_versions set outside = null where document_id = $1 and n = $2', ['doc-1', kept?.n])
   await restore(kept?.n, 'theirs')
   assert.equal(await s.markOf('doc-1'), true)
+})
+
+const fileOf = ({ spec }: { spec: RunSpec }) => {
+  const input = spec.inputs.find(i => i.path === 'report.md')
+  assert.ok(input)
+  return input.fileId
+}
+
+test('a follow-up on a person’s own document keeps the web, and the files Legan makes of a document carry its mark', async () => {
+  const s = await outsideSetup()
+  await s.issue('MKT-1', { outside: true, title: 'Their words' })
+  await s.newDocument(s.browser, 'doc-1', { title: 'Mine', body: BODY })
+  const mark = async (id: FileId) => (await s.files.meta(s.accountId, id))?.outside
+  await s.work({ sessionId: 'ses-1', documentId: 'doc-1' })
+  const own = await s.work({ sessionId: 'ses-1', documentId: 'doc-1', message: 'Shorter' })
+  assert.deepEqual([own.spec.mode, own.spec.web, await mark(fileOf(own))], ['work', true, false])
+  const alone = await s.work({ inputs: [{ fileId: fileOf(own), path: 'inputs/report.md' }] }, {})
+  assert.deepEqual([alone.spec.mode, alone.spec.web], ['work', true])
+  assert.equal((await s.documents.exportFor(s.accountId, 'doc-1'))?.outside, false)
+
+  await s.newDocument(s.browser, 'doc-2', { title: 'Also mine', body: [...BODY, { type: 'issue', id: 'ref', ref: 'MKT-1' }] })
+  assert.equal((await s.documents.exportFor(s.accountId, 'doc-2'))?.outside, true)
+
+  await s.work({ issueId: 'MKT-1', documentId: 'doc-1' })
+  assert.equal((await s.documents.exportFor(s.accountId, 'doc-1'))?.outside, true)
+  assert.equal((await s.documents.exportFor(s.accountId, 'doc-1', 1))?.outside, true)
+  const theirs = await s.work({ documentId: 'doc-1' })
+  assert.deepEqual([theirs.spec.mode, theirs.spec.web, await mark(fileOf(theirs))], ['outside', false, true])
 })
 
 test('a conversation that reaches a document marked since has no web', async () => {

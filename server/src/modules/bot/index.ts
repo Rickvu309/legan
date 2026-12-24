@@ -2,6 +2,7 @@ import { HttpError, type AccountId, type Module, type Queryable, type Tx } from 
 import { identity } from '../identity/index.ts'
 import { machines } from '../machines/index.ts'
 import { needs } from '../needs/index.ts'
+import { runs } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { commandIn, createCommands, type StopWork } from './commands.ts'
 import { readiness } from './computers.ts'
@@ -41,7 +42,8 @@ export const bot: Module<BotHandle> = {
   migrations: new URL('./migrations/', import.meta.url),
   start(platform, use) {
     const signedIn = use(identity)
-    const computers = use(machines)
+    const paired = use(machines)
+    const computers = { list: async (accountId: AccountId) => (await paired.list(accountId)).filter(c => c.owner === accountId) }
     const { db, clock, config, log } = platform
     const records = use(workspace)
     const parts: Partial<Parts> & Pick<Parts, 'needs'> = { needs: readNeeds(use(needs), records) }
@@ -49,6 +51,11 @@ export const bot: Module<BotHandle> = {
     const isOn = (accountId: AccountId) => parts.thinking !== undefined && (config.bot.thread === 'on' || (config.bot.thread === 'list' && config.bot.accounts.has(accountId)))
     const outside = { platform, voice, thinking: () => parts.thinking ?? null, needs: () => parts.needs }
     const turns = createTurns({ ...outside, records, computers, isOn })
+    const work = use(runs)
+    parts.thinking = work.chatTurns({
+      begin: turns.begin,
+      ended: (tx, accountId, turn, outcome) => turns.ended(tx, accountId, turn, 'text' in outcome ? { ...outcome, outside: false } : outcome),
+    })
     const commands = createCommands({ ...outside, turns, stopWork: () => parts.stopWork ?? null })
 
     let looking = false
@@ -65,6 +72,11 @@ export const bot: Module<BotHandle> = {
     })
 
     return {
+      erase: {
+        async stop(accountId) {
+          for (const turn of await db.tx(tx => turns.close(tx, accountId))) await parts.thinking?.stop(accountId, turn)
+        },
+      },
       record,
       join,
       card,
@@ -80,7 +92,7 @@ export const bot: Module<BotHandle> = {
       async route(accountId, typed) {
         if (commandIn(typed)) return 'command'
         if (!isOn(accountId)) return 'work'
-        return readiness(await computers.list(accountId)).is === 'codex_only' ? 'needs_claude' : 'turn'
+        return readiness(await computers.list(accountId), config.windowsTries.has(accountId)).is === 'codex_only' ? 'needs_claude' : 'turn'
       },
       async hear(tx, accountId, key, route) {
         const { rows } = await tx.query<{ id: string; channel: string; at: Date; text: string | null }>("select id, channel, at, text from bot_entries where account_id = $1 and key = $2 and kind = 'message'", [accountId, key])

@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util'
 import { erasedPath, noteErased, readErased } from './data/erased.mjs'
 import { MINUTE, failure, railway, sshArgs } from './data/railway.mjs'
 import { backupsFolder, guarded } from './data/report.mjs'
+import { withoutSecrets } from './data/said.mjs'
 
 export const summary = 'erase <account id>: count what one account has, rehearse its erase on a restored copy, erase it, or erase again after a restore'
 
@@ -65,12 +66,45 @@ function usage(io) {
 async function onServer({ report, env, values }, mode, account, hash = '') {
   const script = `cd /app && node src/erase.ts ${[mode, account, hash].filter(Boolean).join(' ')}\n`
   const result = await railway(sshArgs(values.service, script), { env, timeoutMs: 15 * MINUTE })
-  for (const said of result.stdout.split('\n').filter(one => one.startsWith('erase-note '))) report.step('not done', mode, JSON.parse(said.slice('erase-note '.length)))
-  const line = result.stdout.split('\n').findLast(one => one.startsWith('erase {'))
-  const answer = line && JSON.parse(line.slice('erase '.length))
+  const { answer, notes, step, deployment, rest } = heard(result.stdout)
+  for (const note of notes) report.step('not done', mode, note)
   if (answer && answer.outcome !== 'failed') return answer
-  report.step('failed', mode, answer?.message ?? failure(`railway ssh --service ${values.service}`, result, 15))
+  const at = step ? `while ${step}: ` : answer ? '' : 'before the server began: '
+  const why = answer
+    ? withoutSecrets(answer.message ?? '') || 'the server gave no reason'
+    : `${failure(`railway ssh --service ${values.service}`, { ...result, stdout: rest }, 15)}. ${await whatHappened({ env, values }, deployment)}`
+  report.step('failed', mode, `${mode === 'again' ? `${account}, ` : ''}${at}${why}`)
   return null
+}
+
+function heard(stdout) {
+  const told = { answer: null, notes: [], step: null, deployment: null, rest: '' }
+  for (const line of stdout.split('\n')) {
+    const [, kind, text] = /^erase(-note|-step|-on)? (["{].*)$/.exec(line.trim()) ?? []
+    const value = text && parsed(text)
+    if (!text) told.rest += `${line}\n`
+    else if (!value) continue
+    else if (kind === '-note') told.notes.push(value)
+    else if (kind === '-step') told.step = value
+    else if (kind === '-on') told.deployment = value
+    else told.answer = value
+  }
+  return told
+}
+
+function parsed(text) {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return null
+  }
+}
+
+async function whatHappened({ env, values }, before) {
+  const asked = before && (await railway(sshArgs(values.service, 'echo "deployment ${RAILWAY_DEPLOYMENT_ID:-}"\n'), { env, timeoutMs: MINUTE }))
+  const now = asked && /^deployment (\S+)$/m.exec(asked.stdout)?.[1]
+  if (!now) return 'A deploy at that moment can do this, but nothing here proves it.'
+  return now === before ? 'The server is still the same one, so no deploy replaced it.' : 'The server was replaced by a deploy while the command ran.'
 }
 
 function sayFound(report, { rows, rawMails }) {
@@ -81,7 +115,7 @@ function sayFound(report, { rows, rawMails }) {
 
 async function count(work, account) {
   const answer = await onServer(work, 'count', account)
-  if (!answer) return work.report.finish(1, 'Nothing was counted.')
+  if (!answer) return work.report.finish(1, 'Nothing was counted. It is safe to run again.')
   if (answer.outcome === 'no_account') return work.report.finish(1, `Nothing in the live database belongs to ${account}.`)
   const total = sayFound(work.report, answer)
   return work.report.finish(0, `${account} has ${total} rows in ${Object.keys(answer.rows).length} tables. Nothing was changed.`, { rows: answer.rows, rawMails: answer.rawMails })
@@ -97,16 +131,16 @@ async function rehearse(work, account) {
     dump = /^rehearsal open (\S+)$/m.exec(opened.stdout)?.[1]
     if (opened.code !== 0 || opened.timedOut || !dump) {
       report.step('failed', 'restore', failure(`railway ssh --service ${values.database}`, opened, 15))
-      return report.finish(1, 'No rehearsal: the newest dump did not restore.')
+      return report.finish(1, 'No rehearsal: the newest dump did not restore. The live account was not touched. It is safe to run again.')
     }
     report.step('ok', 'restore', `${dump} into a scratch database`)
     if (isOld(dumpedAt(dump))) return report.finish(1, `${dump} is older than ${REHEARSAL_HOURS} hours. ${FRESH_COPY}`)
     answer = await onServer(work, 'rehearse', account)
   } finally {
     const closed = await scratch('close')
-    if (closed.code !== 0) report.step('failed', 'clean up', 'the scratch database legan_erase_rehearsal is still there; the next rehearsal replaces it')
+    if (closed.code !== 0) report.step('failed', 'clean up', `${failure(`railway ssh --service ${values.database}`, closed, 15)}. The scratch database legan_erase_rehearsal may still be there, with a copy of all data. Run a rehearsal again: it replaces the copy and drops it.`)
   }
-  if (!answer) return report.finish(1, 'The rehearsal failed. The live account was not touched.')
+  if (!answer) return report.finish(1, 'The rehearsal failed. The live account was not touched. It is safe to run again.')
   if (answer.outcome === 'no_account') return report.finish(1, `${dump} does not hold ${account}. ${FRESH_COPY}`)
   const total = sayFound(report, answer)
   await noteErased(out, account, { rehearsedAt: new Date().toISOString() })
@@ -133,7 +167,7 @@ async function finish(work, account, mode, hash) {
   const { report, out } = work
   if (mode === 'erase') {
     const checked = await onServer(work, 'confirm', account, hash)
-    if (!checked) return report.finish(1, 'Nothing was erased.')
+    if (!checked) return report.finish(1, 'Nothing was erased. It is safe to run again.')
     if (checked.outcome !== 'confirmed') return refused(report, account, checked.outcome)
   }
   await noteErased(out, account, { startedAt: new Date().toISOString(), erasedAt: undefined })
@@ -142,7 +176,7 @@ async function finish(work, account, mode, hash) {
     await noteErased(out, account, { startedAt: undefined })
     return refused(report, account, answer.outcome)
   }
-  if (answer?.outcome !== 'erased') return report.finish(1, `${account} may be half erased. Run the same command again: it goes on from there.`)
+  if (answer?.outcome !== 'erased') return report.finish(1, `${account} may be half erased. Run the same command again: it is safe and goes on from there.`)
   await noteErased(out, account, { erasedAt: new Date().toISOString() })
   const total = sayFound(report, answer)
   return report.finish(0, `${account} is erased: ${total} rows and ${answer.rawMails} raw mail files. ${nextStep()}`, { rows: answer.rows, rawMails: answer.rawMails })
@@ -166,6 +200,6 @@ async function again(work) {
     rows += n
     report.step('ok', 'again', `${account}: ${n} rows, ${answer.rawMails} raw mail files`)
   }
-  if (failed) return report.finish(1, `${failed} of ${listed.length} erased accounts could not be erased again. Run the same command once more.`)
+  if (failed) return report.finish(1, `${failed} of ${listed.length} erased accounts could not be erased again. Run the same command once more: it is safe.`)
   return report.finish(0, `${listed.length} erased account${listed.length === 1 ? '' : 's'} checked, ${rows} rows found and deleted.${rows ? ` ${nextStep()}` : ''}`)
 }

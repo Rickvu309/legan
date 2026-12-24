@@ -16,13 +16,13 @@ const TOKEN_PREFIX = 'lgn_'
 
 export type ComputerAgent = SharedComputer['agents'][number]
 
-export type Computer = Shown & { id: MachineId }
+export type Computer = Shown & { id: MachineId; owner: AccountId }
 
 export type PairingCode = { code: string; expiresAt: string; commands: InstallCommands }
 
 export type PairInput = { code: string; name: string; os: string; previousToken?: string | undefined }
 
-type ListedRow = ComputerRow & { id: MachineId }
+type ListedRow = ComputerRow & { id: MachineId; owner: AccountId }
 
 const sha256 = (value: string): string => createHash('sha256').update(value).digest('hex')
 
@@ -39,7 +39,7 @@ function newCode(): string {
 const newToken = (): string => TOKEN_PREFIX + randomBytes(32).toString('base64url')
 
 export type Store = {
-  createPairingCode(accountId: AccountId): Promise<PairingCode>
+  createPairingCode(accountId: AccountId, owner?: AccountId): Promise<PairingCode>
   forgetPairFailures(): Promise<void>
   pair(client: string, input: PairInput, onRevoked: (machineId: MachineId) => void): Promise<{ token: string; machineId: MachineId }>
   byToken(token: string): Promise<{ machineId: MachineId; accountId: AccountId; name: string } | null>
@@ -60,9 +60,9 @@ export const LOOK: string = 'look:'
 export function createStore(platform: Platform, mirror: Mirror, changed: ChangeHandler, reported: NonNullable<Part['reported']>, takeOver: NonNullable<Part['replaced']>): Store {
   const { db, clock } = platform
 
-  const toComputer = ({ id, ...row }: ListedRow): Computer => ({ id, ...shownComputer(row, clock.now()) })
+  const toComputer = ({ id, owner, ...row }: ListedRow): Computer => ({ id, owner, ...shownComputer(row, clock.now()) })
 
-  const COLUMNS = `id, ${COMPUTER_COLUMNS}`
+  const COLUMNS = `id, coalesce(owner_id, account_id) as owner, ${COMPUTER_COLUMNS}`
 
   async function drop(tx: Tx, machine: MachineRef, onRevoked: () => void) {
     await tx.query('update machines_computers set revoked_at = $2 where id = $1', [machine.machineId, clock.now()])
@@ -73,15 +73,15 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
   }
 
   return {
-    async createPairingCode(accountId: AccountId): Promise<PairingCode> {
+    async createPairingCode(accountId: AccountId, owner = accountId): Promise<PairingCode> {
       const now = clock.now()
       const expiresAt = new Date(now.getTime() + CODE_TTL_MS)
       await db.query('delete from machines_pairing_codes where account_id = $1 and (expires_at <= $2 or used_at is not null)', [accountId, now])
       for (;;) {
         const code = newCode()
         const { rowCount } = await db.query(
-          'insert into machines_pairing_codes (code_hash, account_id, created_at, expires_at) values ($1, $2, $3, $4) on conflict do nothing',
-          [sha256(code), accountId, now, expiresAt],
+          'insert into machines_pairing_codes (code_hash, account_id, owner_id, created_at, expires_at) values ($1, $2, $3, $4, $5) on conflict do nothing',
+          [sha256(code), accountId, owner, now, expiresAt],
         )
         if (rowCount === 1) return { code, expiresAt: expiresAt.toISOString(), commands: installCommands(platform.config.siteOrigin, code) }
       }
@@ -101,15 +101,16 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
       const token = newToken()
       const machineId = newId('mach', now.getTime())
       const paired = await db.tx(async tx => {
-        const used = await tx.query<{ account_id: AccountId }>(
-          'update machines_pairing_codes set used_at = $2 where code_hash = $1 and used_at is null and expires_at > $2 returning account_id',
+        const used = await tx.query<{ account_id: AccountId; owner: AccountId }>(
+          'update machines_pairing_codes set used_at = $2 where code_hash = $1 and used_at is null and expires_at > $2 returning account_id, coalesce(owner_id, account_id) as owner',
           [sha256(normalizeCode(input.code)), now],
         )
-        const accountId = used.rows[0]?.account_id
-        if (!accountId) return false
+        const code = used.rows[0]
+        if (!code) return false
+        const { account_id: accountId, owner } = code
         await tx.query(
-          'insert into machines_computers (id, account_id, name, os, token_hash, created_at) values ($1, $2, $3, $4, $5, $6)',
-          [machineId, accountId, input.name, input.os, sha256(token), now],
+          'insert into machines_computers (id, account_id, owner_id, name, os, token_hash, created_at) values ($1, $2, $3, $4, $5, $6, $7)',
+          [machineId, accountId, owner, input.name, input.os, sha256(token), now],
         )
         if (input.previousToken) {
           const replaced = await tx.query<{ id: MachineId; name: string }>(

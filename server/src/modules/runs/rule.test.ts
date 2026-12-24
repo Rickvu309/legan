@@ -3,15 +3,16 @@ import { test } from 'node:test'
 import type { AiKind, SourceComputer, SourcePlace, SourceSetting } from '../../../../shared/index.ts'
 import { decide, placeFor, type Bound, type Decision, type RuleAsk, type RuleFacts } from './rule.ts'
 
+const ME = 'acct_me'
 const REPO = 'github.com/example/shop'
 const CLAUDE = 'claude/mark/one'
 const CODEX = 'codex/mark/two'
-const place = (over: Partial<SourcePlace> = {}): SourcePlace => ({ source: CLAUDE, own: 'agac_laptop/1', agent: 'claude', label: 'm•••@e•••.com', machine: 'laptop', machineName: 'Laptop', state: 'ready', on: true, shares: false, ...over })
+const place = (over: Partial<SourcePlace> = {}): SourcePlace => ({ source: CLAUDE, own: 'agac_laptop/1', agent: 'claude', label: 'm•••@e•••.com', machine: 'laptop', machineName: 'Laptop', owner: ME, state: 'ready', on: true, shares: false, ...over })
 const onDesktop = { own: 'agac_desktop/1', machine: 'desktop', machineName: 'Desktop' }
 const codexOnDesktop = place({ ...onDesktop, own: 'agac_codex/1', source: CODEX, agent: 'codex', label: 'l•••@e•••.org' })
-const computer = (id: string, name: string, over: Partial<SourceComputer> = {}): SourceComputer => ({ id, name, state: 'ready', repositories: [REPO], ...over })
+const computer = (id: string, name: string, over: Partial<SourceComputer> = {}): SourceComputer => ({ id, name, owner: ME, state: 'ready', repositories: [REPO], ...over })
 const computers = [computer('desktop', 'Desktop'), computer('laptop', 'Laptop')]
-const facts = (...places: SourcePlace[]): RuleFacts => ({ places, computers, home: 'laptop' })
+const facts = (...places: SourcePlace[]): RuleFacts => ({ places, computers, home: 'laptop', starter: ME })
 const without = (id: string, given: RuleFacts): RuleFacts => ({ ...given, computers: given.computers.map(c => (c.id === id ? { ...c, repositories: [] } : c)) })
 const setting: SourceSetting = { agent: 'claude', source: CLAUDE, model: 'opus' }
 
@@ -199,7 +200,7 @@ test('the account the setting names counts, also when another one is ready', () 
 
 test('work queued before any computer is there takes the first source of its agent that appears', () => {
   const untouched: SourceSetting = { agent: 'claude', source: null, model: null }
-  const none = decide(ask('message', { setting: untouched }), { places: [], computers: [], home: null })
+  const none = decide(ask('message', { setting: untouched }), { places: [], computers: [], home: null, starter: ME })
   assert.ok('bound' in none && none.bound)
   assert.deepEqual([none.source, none.machine, none.waits], [null, null, { state: 'no_place', computer: null }])
   assert.deepEqual(placeFor(none.bound, facts(codexOnDesktop)).waits, { state: 'no_place', computer: null })
@@ -215,6 +216,13 @@ test('a source that got its shared mark after the run was queued is still the sa
 test('a source with no computer left waits and is never swapped', () => {
   const bound: Bound = { agent: 'claude', source: 'claude/mark/gone', only: null, prefer: 'laptop', repository: null, lent: false }
   assert.deepEqual(placeFor(bound, facts(place(), codexOnDesktop)), { source: 'claude/mark/gone', label: null, machine: null, lender: null, because: null, waits: { state: 'no_place', computer: null } })
+})
+
+test('a program that only somebody else’s computer has is never taken from there', () => {
+  const theirs = facts(place(), { ...codexOnDesktop, owner: 'acct_other' })
+  const given = { ...theirs, computers: [computer('desktop', 'Desktop', { owner: 'acct_other' }), computer('laptop', 'Laptop')] }
+  assert.deepEqual(told(decide(ask('chat', { pick: { agent: 'codex' } }), given)), { source: null, model: null, machine: null, reason: 'picked', because: null, waits: { state: 'no_place', computer: null } })
+  assert.deepEqual(told(decide(ask('chat', { pick: { agent: 'codex', machine: 'desktop' } }), given)), { refused: 'not_your_source', waits: null })
 })
 
 test('a build runs only where the repository is, and says so', () => {
@@ -237,4 +245,21 @@ test('a build that lends another computer’s account runs when it is picked, an
   assert.deepEqual(told(decide(ask('build', { pick: { source: CLAUDE, machine: 'laptop' } }), lent({ shares: false }))), { refused: 'cannot_start', waits: { state: 'not_shared', computer: 'Desktop' } })
   assert.deepEqual(told(decide(ask('build'), lent())), { refused: 'cannot_start', waits: { state: 'no_repository', computer: 'Desktop' } })
   assert.deepEqual(told(decide(ask('document', { pick: { source: CLAUDE, machine: 'laptop' } }), lent())), { refused: 'machine_unknown', waits: null })
+})
+
+test('a computer and a sign-in count only for the person who paired it', () => {
+  const theirs = { ...onDesktop, owner: 'acct_other' }
+  const two = [computer('desktop', 'Desktop', { owner: 'acct_other' }), computer('laptop', 'Laptop')]
+  const given = (...places: SourcePlace[]): RuleFacts => ({ ...facts(...places), computers: two })
+  const refused = { refused: 'not_your_source', waits: null }
+  const other = 'claude/mark/other'
+  const both = given(place(), place({ ...theirs, source: other }))
+  assert.deepEqual(decide(ask('chat', { pick: { source: other } }), both), refused)
+  assert.deepEqual(decide(ask('chat', { pick: { source: CLAUDE, machine: 'desktop' } }), both), refused)
+  assert.deepEqual(decide(ask('chat', { setting: { ...setting, source: other } }), both), refused)
+  assert.deepEqual(decide(ask('chat', { earlier: { source: other, agent: 'claude', model: null, machine: 'desktop' } }), both), refused)
+  assert.deepEqual(decide(ask('build', { pick: { source: CLAUDE, machine: 'desktop' } }), both), refused)
+  assert.deepEqual(decide(ask('chat'), { ...both, starter: 'acct_third' }), refused)
+  assert.deepEqual(told(decide(ask('chat', { pick: { source: CLAUDE } }), given(place({ state: 'offline' }), place(theirs)))), { source: CLAUDE, model: null, machine: null, reason: 'picked', because: null, waits: { state: 'offline', computer: 'Laptop' } })
+  assert.equal('refused' in decide({ ...ask('chat', { machine: 'desktop' }), kind: 'delivery' }, { ...both, starter: 'acct_third' }), false)
 })

@@ -201,6 +201,7 @@ export type WorkFailure =
   | 'proxy_off'
   | 'grant_refused'
   | 'account_expired'
+  | 'not_your_source'
   | 'account_signed_out'
   | 'account_changed'
   | 'account_disconnected'

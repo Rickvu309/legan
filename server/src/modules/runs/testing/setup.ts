@@ -55,9 +55,9 @@ export async function setup(options: TestPlatformOptions = {}) {
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
     })
   const paired: { machineId: MachineId; token: string }[] = []
-  const pair = async (accountId: AccountId, name = 'Quan laptop', os = 'Ubuntu 24.04') => {
+  const pair = async (accountId: AccountId, name = 'Quan laptop', os = 'Ubuntu 24.04', owner = accountId) => {
     platform.clock.advance(1)
-    const { code } = await h.machines.createPairingCode(accountId)
+    const { code } = await h.machines.createPairingCode(accountId, owner)
     const res = await request('POST', '/api/runner/pair', { body: { code, name, os } })
     assert.equal(res.status, 200)
     const computer = (await res.json()) as { token: string; machineId: MachineId }

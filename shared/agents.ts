@@ -143,6 +143,7 @@ export type SessionRun = {
   notKept?: true
   unchecked?: true
   continued?: true
+  startedFrom?: string
   tokens?: unknown
 }
 

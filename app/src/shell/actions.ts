@@ -86,6 +86,7 @@ type FactoryAgent = {
 type ComputersAt = {
   part?: 'computers' | 'ai' | 'models'
   jobs?: (computer: string, around?: (rows: ReactNode) => ReactNode) => ReactNode
+  leaves?: (computer: string) => string | null
   list: string
   one: (id: string) => string
   sub?: { list: string; one: string }

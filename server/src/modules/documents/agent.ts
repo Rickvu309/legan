@@ -522,7 +522,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       if (body.byteLength > READ_BACK_BYTES[doc.kind] || bytes + body.byteLength > REFERENCE_BYTES) continue
       bytes += body.byteLength
       const path = referencePath(doc.title, doc.kind, taken)
-      const file = await stored.put(accountId, { name: path.slice(REFERENCE_FOLDER.length + 1), body, source: 'export', idempotencyKey: `documents:reference:${run.requestId ?? run.runId}:${doc.id}:${doc.rev}` })
+      const file = await stored.put(accountId, { name: path.slice(REFERENCE_FOLDER.length + 1), body, source: 'export', outside: doc.outside, idempotencyKey: `documents:reference:${run.requestId ?? run.runId}:${doc.id}:${doc.rev}` })
       given.push({ doc, path })
       inputs.push({ fileId: file.id, path, document: doc.id })
     }
@@ -613,7 +613,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     if (!target.doc) return { instructions: [newResultRules(target.issue !== null), slides && newDeckRules('save deck.json as described above.'), await templateChoices(records, accountId)].filter(Boolean).join('\n'), check: run.hasSources ? CHECK_RULES : null, slidesCheck: run.hasSources && slides ? DECK_CHECK_RULES : null }
     const { doc, holder, others, creates } = target
     const name = FILE_FOR[doc.kind]
-    const file = 'design' in doc.content ? null : await stored.put(accountId, { name, body: new TextEncoder().encode(await textOf(doc)), source: 'export', idempotencyKey: `documents:run:${run.requestId ?? run.runId}` })
+    const file = 'design' in doc.content ? null : await stored.put(accountId, { name, body: new TextEncoder().encode(await textOf(doc)), source: 'export', outside: doc.outside, idempotencyKey: `documents:run:${run.requestId ?? run.runId}` })
     const read = await references(accountId, run, others)
     await db.query(
       `insert into documents_runs (account_id, run_id, session_id, document_id, kind, base_rev, base_sha256, file_id, creates, created_at)

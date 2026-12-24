@@ -374,3 +374,53 @@ test('a build that names only the program never uses an account that is off or w
   assert.deepEqual(await open(), [laptop.machineId, laptop.machineId])
   assert.match(String(await ask(onDesk)), /^Claude Code on “Desk” is disconnected in Legan/)
 })
+
+test('thread: a turn takes the account and the Claude model of the setting, keeps why, and waits by name without a run', async () => {
+  const s = await bench()
+  const [desk, laptop] = [await s.computer('Desk'), await s.computer('Laptop')]
+  const turns = s.runs.chatTurns({ begin: async () => 'Answer this', ended: async () => true })
+  for (const computer of [desk, laptop]) await s.poll(computer)
+  await s.set({ agent: 'codex', models: { claude: 'opus' }, machine: laptop.machineId })
+  assert.equal(await turns.waits(s.person.accountId), null)
+  assert.equal(await turns.queue(s.person.accountId, 'turn_1'), null)
+  assert.deepEqual(await s.poll(desk), [])
+  const [run] = (await s.poll(laptop)).flatMap(c => (c.type === 'run' ? [c.run] : []))
+  assert.deepEqual([run?.sessionId, run?.agent, run?.model], ['turn_1', 'claude', 'opus'])
+  const rows = async () => (await s.platform.db.query("select kind, model, source, source_reason, computer_reason, machine_id, sign_in is not null as signed, bound->>'agent' as agent from runs_runs where turn is not null")).rows
+  assert.deepEqual(await rows(), [{ kind: 'thread', model: 'opus', source: SHARED, source_reason: 'default_agent', computer_reason: 'your_default', machine_id: null, signed: true, agent: 'claude' }])
+  for (const [{ token }, running] of [[desk, []], [laptop, [run!.id]]] as const) {
+    assert.equal((await s.request('POST', '/api/runner/poll', { token, body: { ...RUNNER, version: '0.2.30', agents: AGENTS, running, accounts: [account('claude', MARK)] } })).status, 200)
+  }
+  assert.deepEqual([await turns.waits(s.person.accountId), await turns.queue(s.person.accountId, 'turn_2')], Array.from({ length: 2 }, () => ({ state: 'runner_outdated', computer: 'Laptop' })))
+  assert.equal((await rows()).length, 1)
+})
+
+for (const router of [true, false]) test(`thread: with ${router ? 'the rule on' : 'ROUTER=off'} a turn gets no run while Claude Code is disconnected on the only computer`, async () => {
+  const s = await bench({ router })
+  const desk = await s.computer('Desk')
+  await s.poll(desk)
+  const turns = s.runs.chatTurns({ begin: async () => 'Answer this', ended: async () => true })
+  assert.equal((await s.request('DELETE', '/api/runner/accounts/claude', { token: desk.token })).status, 204)
+  await s.platform.outbox.drain()
+  assert.deepEqual(await turns.queue(s.person.accountId, 'turn_1'), { state: 'disconnected', computer: 'Desk' })
+  assert.equal((await s.platform.db.query('select 1 from runs_runs')).rowCount, 0)
+})
+test('thread: the next turn stays with the account of the last one, and waits for it instead of going to another account', async () => {
+  const s = await bench()
+  const [desk, laptop] = [await s.computer('Desk'), await s.computer('Laptop', [account('claude', OTHER)])]
+  const turns = s.runs.chatTurns({ begin: async () => 'Answer this', ended: async () => true })
+  await s.set({ machine: desk.machineId })
+  for (const turn of ['turn_1', 'turn_2']) {
+    for (const computer of [desk, laptop]) await s.poll(computer)
+    assert.equal(await turns.queue(s.person.accountId, turn), null)
+    assert.deepEqual(await s.poll(laptop), [])
+    const [run] = (await s.poll(desk)).flatMap(c => (c.type === 'run' ? [c.run] : []))
+    assert.equal(run?.sessionId, turn)
+    assert.equal((await s.report(desk.token, run!.id, run!.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'done', text: 'Yes.', files: [] }])).status, 200)
+  }
+  const { rows } = await s.platform.db.query('select kind, source, computer_reason from runs_runs where turn is not null')
+  assert.deepEqual(rows, Array.from({ length: 2 }, () => ({ kind: 'thread', source: SHARED, computer_reason: 'your_default' })))
+  s.platform.clock.advance(5 * 60_000)
+  await s.poll(laptop)
+  assert.deepEqual(await turns.queue(s.person.accountId, 'turn_3'), { state: 'offline', computer: 'Desk' })
+})

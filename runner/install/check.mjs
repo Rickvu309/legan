@@ -361,6 +361,11 @@ async function main() {
         console.log(escape.stdout + escape.stderr)
         assert.deepEqual([check.status, escape.status], [0, 0], 'a build could leave its folder, or could not work inside it')
       })
+      await step('the real Claude Code asks only the source it was given, with the source’s own key', async () => {
+        const check = spawnSync(process.execPath, ['--test', join(import.meta.dirname, '../test/source.test.mjs')], { encoding: 'utf8', env: { ...process.env, LEGAN_REAL_CLAUDE: join(work, 'tools/node_modules/.bin/claude') } })
+        console.log(check.status === 0 ? check.stdout.split('\n').filter(line => line.startsWith('Tested with ')).join('\n') : check.stdout + check.stderr)
+        assert.equal(check.status, 0, 'the real program asked somebody else, or sent another key')
+      })
     }
 
     console.log(`\n${results.join('\n')}\nAll ${results.length} install checks passed on ${process.platform}-${process.arch}.`)

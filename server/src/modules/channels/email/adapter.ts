@@ -11,7 +11,7 @@ import { emailHeard } from './heard.ts'
 import { receiveEmail, type EmailPayload } from './receive.ts'
 import { quotesLegan, saysSomething } from './words.ts'
 
-export const EMAIL: Descriptor = { label: 'Email', noun: 'an email', via: 'by email' }
+export const EMAIL: Descriptor = { label: 'Email', noun: 'an email', via: 'by email', fromAddress: true }
 
 export type EmailAddress = { to: string | null; subject: string | null; lastMessageId: string | null; references: string[] }
 

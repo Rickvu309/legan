@@ -43,6 +43,7 @@ import {
   WORK_TOPIC,
   neverOpen,
 } from './store.ts'
+import { TURN_QUESTION, type ChatTurns, type TurnKeeper } from './turn.ts'
 import { createWake } from './wake.ts'
 
 export type { Agent, PromptRules, PromptRulesRun, RunEvent, RunFile, RunSettled, RunState, RunView, StartInput }
@@ -53,7 +54,7 @@ type LinkOptions = { tx?: Tx; behind?: boolean; live?: (documentId: string) => P
 
 export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
-export type AnswerInput = { text: string; quoted?: Array<[from: number, to: number]>; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld'] }
+export type AnswerInput = { text: string; quoted?: Array<[from: number, to: number]>; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld'] }
 export type RerunInput = { requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null }
 
 export type RunsHandle = {
@@ -79,6 +80,7 @@ export type RunsHandle = {
   chatTools(provider: ToolsProvider): void
   slidesReady(listener: SlidesReady): void
   checkTool(check: ToolCheck, file?: string): void
+  chatTurns(keeper: TurnKeeper): ChatTurns
   session(accountId: AccountId, sessionId: string, options?: { tx?: Tx }): Promise<SessionView | null>
   linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: LinkOptions): Promise<void>
   latestForIssue(accountId: AccountId, issueId: string): Promise<LatestRun | null>
@@ -231,7 +233,7 @@ export const runs: Module<RunsHandle> = {
     records.policy(RUNS_COLLECTION, { owner: 'runs', serverOwned: true })
     records.policy(SESSIONS_COLLECTION, { owner: 'runs', serverOwnedFields: SESSION_SERVER_FIELDS })
     const wake = createWake(platform.db, platform.log)
-    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null } = { providers: [], tools: [], chatTools: [], slidesReady: null, keeper: false, grants: null, buildGate: neverOpen, toolCheck: null, toolFile: null }
+    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null } = { providers: [], tools: [], chatTools: [], slidesReady: null, keeper: false, grants: null, buildGate: neverOpen, toolCheck: null, toolFile: null, turns: null }
     const store = createStore(platform, records, computers, stored, wake, rules)
     computers.onPoll(poll => store.onPoll(poll))
     computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
@@ -274,7 +276,7 @@ export const runs: Module<RunsHandle> = {
         if (!message || !computer) throw new Error('A work run needs a message and a computer.')
         const queueWork = (tx: Tx) => store.queueWork(tx, accountId, {
           sessionId: input.sessionId, requestId: input.requestId ?? null, projectId: input.projectId ?? null, title: input.title ?? null, message, prompt: input.prompt ?? '',
-          agent: input.agent ?? null, model: input.model ?? null, machineId: computer, work, pick: input.pick ?? null,
+          agent: input.agent ?? null, model: input.model ?? null, machineId: computer, work, pick: input.pick ?? null, startedBy: input.startedBy ?? accountId,
         })
         return options.tx ? queueWork(options.tx) : platform.db.tx(queueWork)
       }
@@ -307,6 +309,8 @@ export const runs: Module<RunsHandle> = {
         factory: input.factory ?? null,
         chat: input.mode === 'chat',
         tool: input.tool ?? null,
+        startedBy: input.startedBy ?? accountId,
+        startedFrom: input.startedFrom ?? null,
       })
     }
 
@@ -338,6 +342,8 @@ export const runs: Module<RunsHandle> = {
         factory: run.factory,
         chat: run.mode === 'chat',
         tool: run.tool,
+        startedBy: accountId,
+        startedFrom: input.startedFrom ?? null,
       })
     }
 
@@ -372,6 +378,8 @@ export const runs: Module<RunsHandle> = {
         factory: run.factory,
         chat: run.mode === 'chat',
         tool: run.tool,
+        startedBy: accountId,
+        startedFrom: null,
       })
     }
 
@@ -471,6 +479,11 @@ export const runs: Module<RunsHandle> = {
       slidesReady(listener) {
         if (rules.slidesReady) throw new Error('runs already has a slides listener')
         rules.slidesReady = listener
+      },
+      chatTurns(keeper) {
+        if (rules.turns) throw new Error('runs already has a keeper of chat turns')
+        rules.turns = keeper
+        return { questionPrefix: TURN_QUESTION, waits: store.turnWaits, queue: store.queueTurn, stop: store.stopTurn, run: store.turnRun }
       },
     }
 
