@@ -401,6 +401,29 @@ test('a công văn puts V/v before its subject once, and prints no label for cop
   assert.match(await letter('Gia hạn', 'Lưu: VT.'), /Nơi nhận:- Lưu: VT\./)
 })
 
+const congVanHead = async (fields: Record<string, string>) => {
+  const { xml } = await templated('Đề xuất', [{ id: 'p', type: 'p', text: 'Nội dung.' }], { layout: 'cong-van', format: pageFormat(CONG_VAN_FORMAT), guidelines: [], fields })
+  return (/<w:tbl>[\s\S]*?<\/w:tbl>/.exec(xml)?.[0] ?? '').match(/<w:p>[\s\S]*?<\/w:p>/g) ?? []
+}
+
+test('a công văn joins place and date with a comma only when it has both, draws no line under a missing organisation, and keeps the height of its head', async () => {
+  const org = 'Công ty Kestrel'
+  for (const [place, date, printed] of [
+    ['Cần Thơ', '04/01/2027', 'Cần Thơ, ngày 04 tháng 01 năm 2027'], ['Cần Thơ', '', 'Cần Thơ'], ['', '04/01/2027', 'ngày 04 tháng 01 năm 2027'], ['', '', ''], [' ', ' ', ''],
+  ] as const) {
+    const head = await congVanHead({ org, place, date })
+    assert.equal(head.length, 8)
+    const last = head.at(-1) ?? ''
+    assert.equal(allText(last), printed)
+    if (!printed) assert.match(last, /<w:pPr>[\s\S]*<w:rPr>[\s\S]*<w:sz w:val="26"\/>[\s\S]*<\/w:pPr>/)
+  }
+  for (const [fields, lines] of [[{ org }, 2], [{ parentOrg: org }, 2], [{}, 1], [{ org: ' ' }, 1]] as const) {
+    const left = await congVanHead(fields)
+    assert.equal(left.length, 'parentOrg' in fields ? 9 : 8)
+    assert.equal(left.filter(p => p.includes('<w:pBdr>')).length, lines, JSON.stringify(fields))
+  }
+})
+
 test('a template with a broken page format falls back to a plain A4 page, and a custom layout prints the title above the body', async () => {
   const { xml } = await templated('Thư mời', [{ id: 'p', type: 'p', text: 'Nội dung.' }], {
     layout: 'dt-custom', format: pageFormat({ width: 'wide', margins: { left: 150, right: 150 }, font: 12, size: 900 }), guidelines: [], fields: {},
