@@ -17,6 +17,7 @@ const SOURCES = {
   codeRecord: { file: `${IDENTITY}/index.ts`, pattern: /delete from identity_sign_ins where .*- (?:(\d+) \* )?DAY\)/g, unit: 'day' },
   buildFolder: { file: 'runner/runner.mjs', pattern: /\bkeepWorkMs = (\d+) \* 24 \* 60 \* 60 \* 1000\b/g, unit: 'day' },
   buildAddress: { file: 'server/src/modules/machines/grants.ts', pattern: /^const KEEP_MS = (\d+) \* 24 \* 60 \* 60_000$/gm, unit: 'day' },
+  botAnswer: { file: 'server/src/platform/days.json', name: 'deliveredMessageDays', unit: 'day' },
   mail: { file: LIMITS, name: 'STORED_DAYS', unit: 'day', waits: 'LEG-373' },
   held: { file: LIMITS, name: 'HELD_DAYS', unit: 'day', waits: 'LEG-373' },
   strangerAddress: { file: LIMITS, name: 'STRANGER_ADDRESS_DAYS', unit: 'day', waits: 'LEG-373' },
