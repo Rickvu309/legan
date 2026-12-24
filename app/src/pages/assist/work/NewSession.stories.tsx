@@ -561,7 +561,7 @@ export const WorkHomeNoComputer: Story = {
     const chip = c.getByRole('button', { name: 'Add computer' })
     await expect(chip).not.toHaveAttribute('aria-haspopup')
     await userEvent.click(chip)
-    await waitFor(() => expect(getRoute().path).toBe('/settings/agents/computer'))
+    await waitFor(() => expect(getRoute().path).toBe('/router'))
   },
 }
 
@@ -573,7 +573,7 @@ export const WorkHomeNoComputerSend: Story = {
     await userEvent.click(c.getByRole('radio', { name: 'Code' }))
     await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveAttribute('placeholder', 'What should Legan work on?')
     await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Draft the client FAQ{Enter}')
-    await waitFor(() => expect(getRoute().path).toBe('/settings/agents/computer'))
+    await waitFor(() => expect(getRoute().path).toBe('/router'))
     await expect(getState().agentSessions.some(s => s.title === 'Draft the client FAQ')).toBe(false)
   },
 }
@@ -1286,7 +1286,7 @@ export const WorkHomeOneOffline: Story = {
     await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Sort the filing checklist')
     await expect(c.getByRole('button', { name: 'Start coding' })).toHaveAccessibleDescription('Your computer is offline. Wake it, or start Legan on it again.')
     await userEvent.keyboard('{Enter}')
-    await waitFor(() => expect(getRoute().path).toBe('/settings/agents/computer'))
+    await waitFor(() => expect(getRoute().path).toBe('/router'))
     await expect(screen.queryByRole('dialog', { name: 'Add computer' })).toBeNull()
   },
 }

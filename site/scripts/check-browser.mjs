@@ -117,7 +117,7 @@ try {
     ...[320, 390, 768, 1440].flatMap(width => [[`lab-${width}`, () => checkLab(width)], [`lab-late-font-${width}`, () => withLateFont(() => checkLab(width))]]),
     ...[320, 390, 768, 1440].flatMap(width => [[`legal-${width}`, () => checkLegal(width)], [`legal-late-font-${width}`, () => withLateFont(() => checkLegal(width))]]),
     ['held-pages', checkHeld],
-    ['reduced-motion', checkReducedMotion], ['sign-in', checkSignIn], ['api', checkApi], ['deploy-skew', checkDeploySkew], ['move', checkMove]]
+    ['reduced-motion', checkReducedMotion], ['sign-in', checkSignIn], ['api', checkApi], ['deploy-skew', checkDeploySkew], ['page-parts', checkPageParts], ['move', checkMove]]
   for (const [name, check] of checks) {
     const before = failures.length
     try {
@@ -823,6 +823,34 @@ async function checkDeploySkew() {
   } finally {
     quiet()
     cdp.takeErrors()
+    await cdp.send('Network.setCacheDisabled', { cacheDisabled: false })
+  }
+}
+
+async function checkPageParts() {
+  const slug = 'parts-studio'
+  const where = 'Router when the connection drops before its settings part arrives'
+  const button = `[...document.querySelectorAll('.panel button')].find(b => b.textContent.trim() === 'Reload')`
+  const failed = `document.body.innerText.includes('Legan didn’t finish loading') && !!${button}`
+  const drawn = `[...document.querySelectorAll('.panel button')].some(b => b.textContent.trim() === 'Add computer')`
+  backendOrigin = backend.origin
+  await cdp.send('Network.enable')
+  await cdp.send('Network.setCacheDisabled', { cacheDisabled: true })
+  try {
+    await signInAt(where, origin, 'parts@example.com', slug)
+    unreachable = path => /^\/assets\/app\/settings-[\w-]+\.js$/.test(path) || path === '/version.json'
+    await visit(`${origin}/${slug}/router`)
+    if (!await until(where, failed, 20000)) return
+    if (await cdp.evaluate(drawn)) fail(where, 'drew the page as well as the failure')
+    unreachable = () => false
+    await cdp.evaluate(`(${button}.click(), true)`)
+    await until(`${where}, after Reload`, `${drawn} && !(${failed})`, 20000)
+    if (await here() !== `/${slug}/router`) fail(where, `Reload led to ${await here()}`)
+  } finally {
+    unreachable = () => false
+    backendOrigin = ''
+    cdp.takeErrors()
+    await cdp.send('Network.clearBrowserCookies')
     await cdp.send('Network.setCacheDisabled', { cacheDisabled: false })
   }
 }

@@ -1,7 +1,7 @@
 sign-in builder
 feature factory on
 note 3.0: one computer has the repository, and another has the sign-in
-go /settings/agents/computer
+go /router
 drawn
 click button Add computer
 find dialog Add computer
@@ -10,7 +10,7 @@ see Claude Code is ready
 click button Done
 repository add
 server computers has github.com/acme/stock-room
-go /settings/agents/computer
+go /router
 drawn
 click button Add computer
 find dialog Add computer
@@ -175,7 +175,7 @@ click button Build again
 see Building on Verify computer.
 agents-ran 0 here, 2 there
 shot d-building
-go /settings/agents/computer
+go /router
 drawn
 click link ~Second computer
 drawn
@@ -187,7 +187,7 @@ go /work-order/WO-2
 drawn
 see Build failed
 shot d-disconnected
-go /settings/agents/computer
+go /router
 drawn
 click link ~Second computer
 drawn
