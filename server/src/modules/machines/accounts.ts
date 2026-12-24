@@ -189,12 +189,12 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
 
   async function reconcile(tx: Tx, row: Row, before: Detected | null = row.detected): Promise<Shown | null> {
     const next = shownOf(row)
-    if (next && same(row.shown, next)) return next
-    if (row.shown || next) await mirror(tx, row, next)
-    await tx.query('update machines_accounts set shown = $2, shown_rev = shown_rev + 1 where id = $1', [row.id, next && JSON.stringify(next)])
     const was = row.shown?.state
     const state = next?.state ?? 'disconnected'
     const worse = was === 'expired' && stopsOnlyBuilds(was, before) && !stopsOnlyBuilds(state, row.detected)
+    if (next && !worse && same(row.shown, next)) return next
+    if (row.shown || next) await mirror(tx, row, next)
+    await tx.query('update machines_accounts set shown = $2, shown_rev = shown_rev + 1 where id = $1', [row.id, next && JSON.stringify(next)])
     if (was && (was !== state || worse) && was !== 'disconnected' && state !== 'ready' && state !== 'unknown') {
       await platform.outbox.add(tx, ENDED_TOPIC, `${row.id}:${row.shown_rev + 1}`, { account: row.id, accountId: row.account_id, machine: row.machine_id, agent: row.agent, state, onlyBuilds: stopsOnlyBuilds(state, row.detected), at: clock.now().toISOString() })
     }
