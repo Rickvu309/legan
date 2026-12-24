@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { smoke } from '../../smoke.mjs'
-import { NEXT, addressesAt, backendReads, hostOf, isNextSettled, isSplit, keptProblem, moveLine, nextLine, nextOnce, placesOf, readApps, readPlace, settle, siteCanSwitch, unknownLine } from './address.mjs'
+import { NEXT, addressesAt, backendLists, hostOf, isNextSettled, isSplit, keptProblem, moveLine, nextLine, nextOnce, placesOf, readApps, readPlace, settle, siteCanSwitch, unknownLine } from './address.mjs'
 import { MINUTE, ask, logFolder, signedIn } from './platform.mjs'
 import { releaseSteps, smokeLive } from './steps.mjs'
 
@@ -16,7 +16,7 @@ async function openProblems({ root, siteUrl, live, state }) {
   if (!isSplit(move.state)) refusals.push(`the next address is for the split, and ${moveLine(move)}: run node ci/ops.mjs move split first`)
   if (!isNextSettled(next.state)) refusals.push(`${nextLine(next)}. Wait until node ci/ops.mjs move names one state`)
   if (!siteCanSwitch(root, live.site.commit)) refusals.push(`the Worker at the live commit ${short(live.site.commit)} does not know ${NEXT}: deploy the site first`)
-  if (!live.backend.commit || !backendReads(root, live.backend.commit, place).knows) refusals.push(`the product list of the backend at ${short(live.backend.commit)} lacks ${place.address}, so nobody could save there: deploy the backend first`)
+  if (!live.backend.commit || !backendLists(root, live.backend.commit, place.address)) refusals.push(`the product list of the backend at ${short(live.backend.commit)} lacks ${place.address}, so nobody could save there: deploy the backend first`)
   const ours = [siteUrl, ...places.map(one => one.address)].filter(address => address !== place.address)
   const [seen, kept] = await Promise.all([
     readPlace({ site: siteUrl, apps, place, state: move.state, version: live.backend.commit, siteVersion: live.site.commit }),

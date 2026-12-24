@@ -134,7 +134,7 @@ const PLACES = ['site', 'task', 'factory', 'room', 'before', 'next']
 const OTHERS = ['factory', 'room']
 
 export async function startPlatform({ site = null, backend = null, upDelayMs = 50, restartDownMs = 300, restartVersion = null, staleEvery = 0, mixedAnswers = 6 } = {}) {
-  const state = { site, backend, siteHistory: [], siteFiles: {}, fileRequests: [], previousSite: null, versionAnswers: 0, deployments: [], runner: null, pending: null, downUntil: 0, move: 'never', handsOver: true, mixed: false, next: null, answers: 0, siteUp: true, taskUp: true, factoryUp: true, roomUp: true, beforeUp: true, nextUp: true, switch: 'never', switching: null, broken: null, flaky: 0, accepts: null, redirects: [], controls: [], writes: [], secrets: {} }
+  const state = { site, backend, siteHistory: [], siteFiles: {}, fileRequests: [], previousSite: null, versionAnswers: 0, deployments: [], runner: null, pending: null, downUntil: 0, move: 'never', handsOver: true, mixed: false, next: null, answers: 0, siteUp: true, taskUp: true, factoryUp: true, roomUp: true, beforeUp: true, nextUp: true, switch: 'never', switching: null, onceAsked: null, withoutSwitch: null, nextSays: null, keptGone: false, broken: null, flaky: 0, accepts: null, redirects: [], controls: [], writes: [], secrets: {} }
   let clock = Date.UTC(2026, 11, 18, 8, 0, 0)
   const timers = new Set()
   const later = (fn, ms) => timers.add(setTimeout(fn, ms))
@@ -169,15 +169,16 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
     state.answers = 0
     state.next = json.value
   }
+  const isObeyed = () => state.site?.commit !== state.withoutSwitch
   const role = place => {
     if (place !== 'task' && place !== 'next') return place
     if (state.switching && ++state.switching.answers > mixedAnswers) Object.assign(state, { switch: state.switching.to, switching: null })
-    const isOn = (state.switching && state.switching.answers % 2 ? state.switching.to : state.switch) === 'on'
+    const isOn = (state.switching && state.switching.answers % 2 ? state.switching.to : state.switch) === 'on' && isObeyed()
     return (place === 'next') === isOn ? 'task' : 'before'
   }
   const serve = at => async (req, res) => {
     const place = role(at)
-    const main = () => origins[state.switch === 'on' ? 'next' : 'task']
+    const main = () => origins[state.switch === 'on' && isObeyed() ? 'next' : 'task']
     const isMain = place === 'task'
     const isOther = OTHERS.includes(place)
     const isBefore = place === 'before'
@@ -186,6 +187,8 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
     const isPage = !/^\/(api|install|runner|assets|__control)/.test(path)
     if (isPage && (state.broken === 'everything' || (state.broken && state.broken === state.site?.commit && path !== '/version.json'))) return send(res, 500, {})
     if (isPage && state.flaky && ++state.flaky % 2) return send(res, 500, {})
+    if (at === 'next' && isPage && state.nextSays) return send(res, state.nextSays, {})
+    if (at === 'task' && path === '/kept' && state.keptGone) return send(res, 404, {})
     if (state.redirects.includes(path)) {
       res.writeHead(302, { location: main() + req.url })
       return res.end()
@@ -193,7 +196,11 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
     if (path.startsWith('/__control/')) {
       const what = path.slice('/__control/'.length)
       const json = await body(req)
-      if (what === 'secrets') return send(res, 200, Object.keys(state.secrets).map(name => ({ name, type: 'secret_text' })))
+      if (what === 'secrets') {
+        const names = Object.keys(state.secrets)
+        Object.assign(state, state.onceAsked)
+        return send(res, 200, names.map(name => ({ name, type: 'secret_text' })))
+      }
       if (what !== 'deployments' && what !== 'deployment') state.controls.push(what)
       if (what === 'variable' && json.name === 'LEGAN_VERSION') state.pending = json.value
       if (what === 'variable' && ['TASK_ORIGIN', 'FACTORY_ORIGIN'].includes(json.name)) state.accepts = [...new Set([origins.site, ...(state.accepts ?? []), json.value])]

@@ -107,11 +107,11 @@ export const siteCanMove = (root, commit) => names(root, commit, MOVE, 'site/wor
 export const siteCanSwitch = (root, commit) => names(root, commit, NEXT, 'site/worker/*.js')
 export const siteCanSplit = (root, commit) => ['FACTORY_ORIGIN', 'products.js'].some(word => names(root, commit, word, 'site/worker/*.js'))
 
+const readsList = (root, commit) => names(root, commit, 'products.json', CONFIG)
+export const backendLists = (root, commit, address) => readsList(root, commit) && placesOf(appsIn(listAt(root, commit) ?? { products: [] })).some(place => place.address === address)
+
 export function backendReads(root, commit, place) {
-  if (names(root, commit, 'products.json', CONFIG)) {
-    const apps = appsIn(listAt(root, commit) ?? { products: [] })
-    return { knows: placesOf(apps).some(one => one.address === place.address), setting: null }
-  }
+  if (readsList(root, commit)) return { knows: backendLists(root, commit, place.address), setting: null }
   const setting = settingOf(place.app.key)
   return { knows: !place.isOld && names(root, commit, setting, CONFIG), setting }
 }
@@ -184,7 +184,7 @@ export async function nextOnce({ address, next }, { timeout } = {}) {
   const says = `${hostOf(address)}/ ${answerOf(home)}, ${hostOf(next)}/ ${answerOf(ahead)}`
   const leads = home.location === `${next}/`
   const returns = ahead.location === `${address}/`
-  if (leads) return { state: returns ? 'changing' : 'on', says }
+  if (leads) return { state: returns ? 'changing' : 'on', says, leads }
   if ([home, ahead, kept].some(res => res.status >= 500)) return { state: 'unknown', says }
   if (!home.status || isRedirect(home.status) && new URL(home.location, address).origin !== address) return { state: 'unknown', says }
   if (ahead.status && !returns) return { state: 'changing', says }
@@ -193,17 +193,20 @@ export async function nextOnce({ address, next }, { timeout } = {}) {
 
 export async function readNext(apps, { samples = 3, gapMs = 0, timeout } = {}) {
   const app = apps.find(one => one.next)
-  if (!app) return { state: 'none' }
+  if (!app) return { state: 'none', leads: false }
   const seen = new Map()
+  let leads = false
   const states = new Set()
   for (let i = 0; i < samples; i++) {
     if (i) await sleep(gapMs)
-    const { state, says } = await nextOnce(app, { timeout })
+    const look = await nextOnce(app, { timeout })
+    const { state, says } = look
+    leads ||= look.leads === true
     states.add(state)
     count(seen, [says])
   }
   const unread = states.delete('unknown')
-  return { state: states.size > 1 ? 'changing' : unread ? 'unknown' : [...states][0], detail: tally(seen), next: app.next, from: app.address }
+  return { state: states.size > 1 ? 'changing' : unread ? 'unknown' : [...states][0], detail: tally(seen), next: app.next, from: app.address, leads }
 }
 
 const framersOf = res => (res.headers?.get('content-security-policy') ?? '').split(';').map(part => part.trim().split(/\s+/)).find(([name]) => name === 'frame-ancestors')?.slice(1) ?? []

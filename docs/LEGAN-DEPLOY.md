@@ -131,6 +131,12 @@ In every state both answer `/api`, `/kept`, `/app/unsent`, `/version.json`, the 
 
 To go back before step 6: `node ci/ops.mjs move next back`. Text typed at `office.legan.app` comes along to `task.legan.app`. After step 6 it refuses: first roll that release back with `node ci/ops.mjs rollback --to <the commit of step 1>`, then run it. While the switch is on, `rollback` refuses a site or a backend that lacks `office.legan.app`, also with `--lose-new-address`.
 
+When the pages say nobody is sent to `office.legan.app`, `rollback` also asks Cloudflare whether `NEXT_ADDRESS` is stored. If it is, `rollback` looks at the pages for about a minute more, because an answer can still be an old one. Let it finish. If they don't confirm `back`, the backend never goes back alone. The way out is to take both parts back together to a commit from before `office.legan.app`, with `--lose-new-address`: the site goes first, and the backend waits until it is confirmed.
+
+- Never run two release commands at once. Each one reads the state before it changes something.
+- Never delete `NEXT_ADDRESS`. Store `back` with `node ci/ops.mjs move next back`. A deleted one reads as never set, and then `rollback` believes that nobody was ever sent to `office.legan.app`.
+- If a backend that doesn't know `office.legan.app` ever stands under a site that sends people there, nobody without a session can sign in to the main app. Before step 6: `node ci/ops.mjs move next back`, then `node ci/ops.mjs deploy --backend`. After step 6 only `node ci/ops.mjs deploy --backend` helps.
+
 `task.legan.app` stays a domain of the Worker after the switch. Unsent text, sign-ins and old links are there.
 
 ## Deploy the docs
