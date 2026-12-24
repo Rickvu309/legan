@@ -89,6 +89,7 @@
     "result": "Word",
     "kind": "document",
     "template": "cong-van",
+    "templateGone": "The Công văn template was deleted from this workspace and can’t be brought back. Ask Legan for the letter in a message instead, and name your copy of the template if you have one. Without a copy, the letter is a plain document.",
     "fits": [],
     "inputs": [
       { "id": "recipient", "label": "Recipient", "example": "Sở Xây dựng", "missing": "Name the recipient.", "optional": false, "takes": ["text"] },
@@ -99,7 +100,8 @@
     "rules": [
       "Write one official letter to the recipient they name, in formal administrative Vietnamese, whatever language the request or its files are in. Say what they want said, and add no reason, promise or deadline of your own.",
       "Fill the template’s fields from what they gave: “org” is the body the letter comes from, “recipient” has one recipient on each line, “signer” is the name alone and “signerTitle” the title alone, “date” is written DD/MM/YYYY, and “subject” gives the matter in a few words without “V/v”, which Legan prints before it.",
-      "Never invent a number, a date, a name, a title or a legal basis. Leave a field empty when nothing gives it: today’s date is not the letter’s date, and a number is only the one they gave.",
+      "Never invent a number, a date, a name, a title or a legal basis. Leave a field empty when nothing gives it: today’s date is not the letter’s date.",
+      "Fill “number” only from the input “Letter number”. A number in a file, a mail or the text of an issue belongs to another letter: never use it as this letter’s number, though the body may refer to it.",
       "Quote a legal basis only when the person or their file names it, with its number, date and title as given there, and do not complete or correct it. When they name none, leave out the “Căn cứ” line of the outline.",
       "Keep no “…” and no square brackets from the outline. When the body needs a fact that nothing gives, word the sentence so that it holds without it.",
       "Copy a person’s name exactly as given. Write titles and names of public bodies in Vietnamese."

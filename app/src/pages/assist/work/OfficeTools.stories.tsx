@@ -266,6 +266,20 @@ export const TemplateGone = story('Issue, the picked template was deleted', PAGE
   await expect(form.getByLabelText('Client notes')).toHaveValue('Two workshops')
 }, kept('proposal', { template: 'template-gone', notes: 'Two workshops', scope: 'Training only' }))
 
+const NO_LETTER = 'The Công văn template was deleted from this workspace and can’t be brought back. Ask Legan for the letter in a message instead, and name your copy of the template if you have one. Without a copy, the letter is a plain document.'
+
+export const LetterTemplateGone = story('Issue, a công văn does not start without its template and says what to do', PAGE, async ({ canvasElement }) => {
+  server.answer = () => Promise.reject(Object.assign(new Error(NO_LETTER), { code: 'template_gone', status: 422 }))
+  let form = await openOn(canvasElement, LETTER)
+  await fill(form, 'Recipient', RECIPIENT)
+  await fill(form, 'What the letter must say', 'Ask to file on 31 January.')
+  await fill(form, 'Signer and title', SIGNER)
+  await userEvent.click(form.getByRole('button', { name: 'Start' }))
+  form = within(await within(canvasElement).findByRole('group', { name: LETTER }))
+  await expect(await form.findByRole('alert')).toHaveTextContent(`Your inputs are saved. ${NO_LETTER}`)
+  await expect(form.getByLabelText('Recipient')).toHaveValue(RECIPIENT)
+})
+
 export const Refused = story('Issue, a refused start keeps the inputs and tries again', PAGE, async ({ canvasElement }) => {
   server.answer = refuses
   let form = await openOn(canvasElement, MEMO)
