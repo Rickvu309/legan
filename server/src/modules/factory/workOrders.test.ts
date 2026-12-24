@@ -205,6 +205,21 @@ test('an archived blueprint makes no new work order, and the ones made from it s
   assert.equal((await t.act(t.an, t.id, 'ready')).body.workOrder.stage, 'ready')
 })
 
+test('a work order made from what the agent found remembers it, and only a finding that exists can be named', async () => {
+  const t = await ready()
+  await t.act(t.an, t.id, 'ready')
+  const said = { criteria: [], decisions: [], differs: [], notRun: [], missing: [], alsoFound: ['Void invoices still show as due.'] }
+  await t.record({ attempt: attemptOf(await t.start(), { state: 'done', said }) })
+  const binh = await t.person('binh@example.com')
+  const make = (who: TestSignIn, requestId: string, from: Record<string, unknown>) => t.call<{ workOrder: WorkOrder }>(who, 'POST', '/factory/work-orders', { requestId, project: 'portal', title: 'Hide void invoices', from })
+  const { body: { workOrder } } = await make(t.an, 'f1', { attempt: 'att-1', finding: 0 })
+  assert.deepEqual(workOrder.from, { attempt: 'att-1', finding: 0 })
+  assert.equal((await make(t.an, 'f2', { attempt: 'att-1', finding: 1 })).body.error?.code, 'finding_not_found')
+  assert.equal((await make(t.an, 'f3', { attempt: 'att-9', finding: 0 })).body.error?.code, 'finding_not_found')
+  assert.notEqual((await make(binh, 'f4', { attempt: 'att-1', finding: 0 })).status, 200)
+  assert.equal((await t.edit(t.an, 'workOrders', workOrder.id, { from: { attempt: 'att-1', finding: 4 } }, 'm9'))?.status, 'refused')
+})
+
 async function three() {
   const t = await ready()
   const make = async (n: number) => (await t.call<{ workOrder: WorkOrder }>(t.an, 'POST', '/factory/work-orders', { requestId: `more-${n}`, project: 'portal', title: `Part ${n}` })).body.workOrder.id

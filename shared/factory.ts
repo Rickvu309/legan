@@ -101,6 +101,8 @@ type Planning = {
   order?: number
 }
 
+export type OrderSource = { attempt: string; finding: number }
+
 export type WorkOrder = FactoryRecord & Planning & {
   outOfScope: string
   criteria: Criterion[]
@@ -114,6 +116,7 @@ export type WorkOrder = FactoryRecord & Planning & {
   latestAttempt: string | null
   acceptedAttempt: string | null
   latestDelivery: string | null
+  from?: OrderSource | null
 }
 
 export type CheckStatus = 'passed' | 'failed' | 'timed_out' | 'not_run'

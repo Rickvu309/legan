@@ -18,7 +18,9 @@ const KINDS = {
 
 export type CollectionOf<K extends DraftKind> = (typeof KINDS)[K]['collection']
 
-export type Draft<C extends DraftCollection> = { id: string; rev: number; data: DataOf<C> }
+type ReadCollection = DraftCollection | 'workAttempts'
+
+export type Draft<C extends ReadCollection> = { id: string; rev: number; data: DataOf<C> }
 
 type OwnFields = 'id' | 'key' | 'createdAt' | 'updatedAt'
 
@@ -29,7 +31,7 @@ export type FactoryStore = {
   once<T>(accountId: AccountId, key: string, make: (tx: Tx) => Promise<T>): Promise<T>
   requireProject(tx: Tx, accountId: AccountId, project: string): Promise<void>
   create<K extends DraftKind>(tx: Tx, accountId: AccountId, kind: K, data: NewDraft<CollectionOf<K>>): Promise<Draft<CollectionOf<K>>>
-  read<C extends DraftCollection>(accountId: AccountId, collection: C, id: string, tx?: Tx): Promise<Draft<C> | null>
+  read<C extends ReadCollection>(accountId: AccountId, collection: C, id: string, tx?: Tx): Promise<Draft<C> | null>
   require<C extends DraftCollection>(accountId: AccountId, collection: C, id: string, tx?: Tx): Promise<Draft<C>>
   patch<C extends DraftCollection>(tx: Tx, accountId: AccountId, collection: C, id: string, data: Partial<DataOf<C>>): Promise<Draft<C>>
   remove(tx: Tx, accountId: AccountId, collection: DraftCollection, id: string): Promise<void>
@@ -40,7 +42,7 @@ export const ORIGIN = 'server:factory'
 
 export const notFound = (): HttpError => new HttpError(404, 'not_found', 'Nothing is here.')
 
-const live = <C extends DraftCollection>(record: WorkspaceRecord<C> | null): Draft<C> | null =>
+const live = <C extends ReadCollection>(record: WorkspaceRecord<C> | null): Draft<C> | null =>
   record?.data && !record.deleted ? { id: record.id, rev: record.rev, data: record.data } : null
 
 const remembered = async <T>(q: Queryable, accountId: AccountId, key: string): Promise<{ response: T } | null> =>

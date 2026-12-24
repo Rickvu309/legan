@@ -10,13 +10,14 @@ import { RecordNotFound } from '../kit/RecordPage.tsx'
 import { ChangesPane, type Seek } from './changes/ChangesPane.tsx'
 import { VisibleText } from './changes/parts.tsx'
 import { Checks } from './Checks.tsx'
-import { Claim } from './Claim.tsx'
 import { Criteria } from './Criteria.tsx'
 import { Decision } from './Decision.tsx'
+import { Decisions } from './Decisions.tsx'
 import { FollowUps } from './FollowUps.tsx'
 import { History } from './History.tsx'
 import { orderPath, reviewPath } from './paths.ts'
-import { ShowFile } from './Place.tsx'
+import { ChangedPaths, ShowFile } from './Place.tsx'
+import { pathsOf, unexplained } from './said.ts'
 import { SpecChangeEditor } from './SpecChange.tsx'
 import { useStoredText } from './storedText.ts'
 import { useAttempts, useReview, useReviewKeys, useReviews, useSpecs, type ReviewState } from './useReview.ts'
@@ -39,7 +40,6 @@ function Intro({ review }: { review: ReviewState }) {
       {before && judging && before.review.decision === 'changes_requested' && (
         <Callout tone="pending" size="sm" icon="reply" title={`You asked after attempt ${before.n}`}><p className="fac-rv-pre">{before.review.note || 'See the criteria you marked below.'}</p></Callout>
       )}
-      {attempt.summary && <section aria-label="What the agent says it did"><h2 className="fac-rv-label">What the agent says it did</h2><Claim text={attempt.summary} /></section>}
     </header>
   )
 }
@@ -69,10 +69,11 @@ function Files({ attempt, seek, onShown }: { attempt: WorkAttempt; seek: Seek | 
   const { evidence } = attempt
   const patch = useStoredText(evidence?.patch ?? null, PATCH_BYTES)
   const files = useMemo(() => evidence?.files ?? [], [evidence])
+  const unnamed = useMemo(() => unexplained(attempt.said, files), [attempt.said, files])
   if (!evidence) return <EmptyState variant="compact" title="No files to show" text="Legan didn’t get the result of this build." />
   return <>{evidence.redacted && (
     <Callout tone="error" className="fac-rv-key" title="These changes contain what looks like a key"><p>Legan hides it here, but the pull request would publish it. Ask for it to be removed.</p></Callout>
-  )}<ChangesPane files={files} patch={patch} truncated={evidence.patchTruncated || (patch.state === 'ready' && patch.cut)} machine={attempt.target.machineName} branch={evidence.branch} onShown={onShown} seek={seek} /></>
+  )}<ChangesPane files={files} patch={patch} truncated={evidence.patchTruncated || (patch.state === 'ready' && patch.cut)} machine={attempt.target.machineName} branch={evidence.branch} onShown={onShown} unnamed={unnamed} seek={seek} /></>
 }
 
 function AttemptMenu({ order, attempt, attempts }: { order: WorkOrder; attempt: WorkAttempt; attempts: readonly WorkAttempt[] }) {
@@ -126,9 +127,10 @@ function Review({ order, attempt, attempts }: { order: WorkOrder; attempt: WorkA
     return () => observer.disconnect()
   }, [])
   useEffect(() => root.current?.focus({ preventScroll: true }), [root])
+  const changed = useMemo(() => pathsOf(attempt.evidence?.files ?? []), [attempt.evidence])
   const evident = attempts.filter(item => item.evidence || item.id === order.latestAttempt)
   return (
-    <Panel className="fac-review" bodyClassName="fac-rv-body" bodyRef={body} actions={<AttemptMenu order={order} attempt={attempt} attempts={evident} />}
+    <ShowFile value={showFile}><ChangedPaths value={changed}><Panel className="fac-review" bodyClassName="fac-rv-body" bodyRef={body} actions={<AttemptMenu order={order} attempt={attempt} attempts={evident} />}
       title={<Crumbs items={[
         ...(narrow ? [] : [{ label: project ? 'Work orders' : 'Factory', to: project ? listPath('workOrder', project.id) : FACTORY_START }]),
         { label: order.key, to: orderPath(order.key) },
@@ -141,7 +143,8 @@ function Review({ order, attempt, attempts }: { order: WorkOrder; attempt: WorkA
             <Intro review={review} />
             <FollowUps order={order} attempts={attempts} only={attempt.id} />
             <Criteria review={review} />
-            <ShowFile value={showFile}><Checks attempt={attempt} section={checks} /></ShowFile>
+            <Decisions order={order} attempt={attempt} />
+            <Checks attempt={attempt} section={checks} />
             <BuiltFrom attempt={attempt} />
             <History title="Earlier reviews" order={order} attempts={attempts} reviews={reviews} shown={review.decided?.id ?? null} />
           </div>
@@ -153,7 +156,7 @@ function Review({ order, attempt, attempts }: { order: WorkOrder; attempt: WorkA
             : <section className="fac-rv-files" aria-label="Changed files"><Files attempt={attempt} seek={seek} onShown={review.setChangesShown} /></section>}
         </div>
       </div>
-    </Panel>
+    </Panel></ChangedPaths></ShowFile>
   )
 }
 
