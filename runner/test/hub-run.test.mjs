@@ -96,7 +96,7 @@ test('the key is in no argument, no environment and no output, and names that ou
   for (const name of OUTRANKS_A_KEY) assert.deepEqual([env[name], settings.env[name]], [undefined, ''], name)
   assert.equal(env.ANTHROPIC_BASE_URL, undefined)
   assert.match(settings.env.ANTHROPIC_BASE_URL, /^http:\/\/127\.0\.0\.1:\d+$/)
-  assert.deepEqual(Object.keys(settings).sort(), ['apiKeyHelper', 'disableAgentView', 'env'])
+  assert.deepEqual(Object.keys(settings).sort(), ['apiKeyHelper', 'customHeadersHelper', 'disableAgentView', 'env'])
   assert.equal(settings.disableAgentView, true)
   assert.ok(file.startsWith(w.home.sessions))
 })
@@ -108,6 +108,31 @@ test('a request to the door passes a proxy of the person by, and their own excep
   const [first, second] = w.seen()
   assert.deepEqual([first.env.NO_PROXY, first.env.no_proxy], ['intern.example,127.0.0.1', 'intern.example,127.0.0.1'])
   assert.deepEqual([second.env.NO_PROXY, second.env.no_proxy], ['127.0.0.1', '127.0.0.1'])
+})
+
+test('the exceptions in the person’s own settings are joined with this computer’s address, and * stays *', POSIX, async t => {
+  const w = await laptop(t)
+  const [own, near] = [join(w.env.HOME, '.claude'), join(w.work, '.claude')].map(folder => (mkdirSync(folder, { recursive: true }), folder))
+  const put = (file, env) => writeFileSync(file, JSON.stringify({ env }))
+  const lists = async extra => {
+    await run(w, [], extra)
+    const { settings, env } = w.seen().at(-1)
+    assert.deepEqual([settings.env.NO_PROXY, settings.env.no_proxy, env.NO_PROXY], [settings.env.no_proxy, env.no_proxy, env.no_proxy])
+    return env.NO_PROXY
+  }
+  put(join(own, 'settings.json'), { HTTP_PROXY: 'http://127.0.0.1:9', NO_PROXY: 'user.example' })
+  assert.equal(await lists({ NO_PROXY: 'terminal.example', no_proxy: 'lower.example' }), 'user.example,lower.example,127.0.0.1')
+  put(join(near, 'settings.json'), { NO_PROXY: 'repository.example' })
+  assert.equal(await lists(), 'user.example,127.0.0.1', 'Claude Code takes no proxy from a repository')
+  put(join(near, 'settings.local.json'), { NO_PROXY: 'local.example' })
+  assert.equal(await lists(), 'local.example,127.0.0.1')
+  writeFileSync(join(near, 'settings.local.json'), 'half {')
+  assert.equal(await lists(), 'user.example,127.0.0.1')
+  const elsewhere = join(w.dir, 'elsewhere')
+  mkdirSync(elsewhere)
+  put(join(elsewhere, 'settings.json'), { no_proxy: ' * ' })
+  assert.equal(await lists({ CLAUDE_CONFIG_DIR: elsewhere }), '*')
+  assert.equal(await lists({ CLAUDE_CONFIG_DIR: w.dir, NO_PROXY: '*' }), '*')
 })
 
 test('no settings file of the person is changed', POSIX, async t => {
