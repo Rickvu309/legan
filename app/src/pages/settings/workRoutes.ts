@@ -2,16 +2,18 @@ import type { AgentAccount, AgentId, AiKind, Computer, SourceRoutes, SourceSetti
 import { AGENTS, AGENT_IDS, chosenComputer, isWindows } from '../../lib/agent/computer.ts'
 import { WORK_NAMES } from '../../lib/why/why.ts'
 import { factoryOn } from '../../lib/available.ts'
+import type { AppState } from '../../lib/store.ts'
 import { sourcesOf, type Source } from './accountStates.ts'
 
 type Option = { value: string; label: string; description?: string | undefined; disabled?: boolean }
 
-export type WorkRow = { kind: AiKind; label: string; only?: AgentId; starts?: 'now'; shown?: typeof factoryOn }
+export type WorkRow = { kind: AiKind; label: string; only?: AgentId; starts?: 'now'; shown?: (state: Pick<AppState, 'settings' | 'conversation'>) => boolean }
 
 export const WORK_ROWS: readonly WorkRow[] = [
   { kind: 'chat', label: WORK_NAMES.chat },
   { kind: 'document', label: WORK_NAMES.document },
   { kind: 'message', label: WORK_NAMES.message },
+  { kind: 'thread', label: WORK_NAMES.thread, only: 'claude', shown: state => state.conversation === true },
   { kind: 'factory_chat', label: WORK_NAMES.factory_chat, only: 'claude', shown: factoryOn },
   { kind: 'build', label: WORK_NAMES.build, starts: 'now', shown: factoryOn },
 ]
