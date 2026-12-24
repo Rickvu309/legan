@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Legan Lab · Experiments</title>
+<meta name="description" content="What Legan Lab is for, its rules, and what there is to try.">
+<meta name="theme-color" content="#F7F7F4">
+<meta name="color-scheme" content="light">
+<link rel="canonical" href="{{address}}">
+<meta property="og:title" content="Legan Lab">
+<meta property="og:description" content="What Legan Lab is for, its rules, and what there is to try.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="{{address}}">
+<meta name="twitter:card" content="summary">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="{{font}}" as="font" type="font/woff2" crossorigin>
+<style>{{css}}</style>
+</head>
+<body id="top">
+{{> header}}
+<main id="main" class="lab">
+  <h1 class="display-2">Legan Lab</h1>
+  <p class="lab-lead">A place to try ideas that do not belong to {{products}} yet.</p>
+  <p>Early versions of those products are not here.</p>
+  <section aria-labelledby="experiments">
+    {{entries}}
+  </section>
+  <section aria-labelledby="rules">
+    <h2 id="rules">The rules</h2>
+    <ul>
+      <li>An experiment may break.</li>
+      <li>It may change or disappear, and what you made in it may go too.</li>
+      <li>Do not put client work in it.</li>
+      <li>It never quietly spends your AI subscription. It says so first, and you start it.</li>
+    </ul>
+  </section>
+  <section aria-labelledby="stages">
+    <h2 id="stages">The stages</h2>
+    <p>These words are for experiments only. Products use Available, Beta and In development.</p>
+    <dl>
+      {{stages}}
+    </dl>
+  </section>
+  <section aria-labelledby="path">
+    <h2 id="path">How something enters and leaves</h2>
+    <p>An experiment enters with one question it must answer and a date to decide. It leaves as part of a named product, or it ends with a note. Either way, the note stays here.</p>
+  </section>
+  <p class="lab-end">Looking for something that works today? See {{working}}. Changes are in the <a href="https://docs.legan.app/resources/changelog">changelog</a>.</p>
+</main>
+{{> footer}}
+</body>
+</html>
