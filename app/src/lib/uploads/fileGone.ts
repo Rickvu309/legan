@@ -1,4 +1,4 @@
-import { api } from '../../lib/remote/index.ts'
+import { api } from '../remote/index.ts'
 
 type Failure = { status?: number } | null | undefined
 

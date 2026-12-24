@@ -43,6 +43,24 @@ export const NewIssueExpanded: Story = {
   },
 }
 
+export const NewIssueCreatedInAnotherTeam: Story = {
+  ...page('/team/mkt/issues'),
+  name: 'New issue, created in another team, leaves no draft behind',
+  play: async ({ canvasElement }) => {
+    const dialog = await compose(canvasElement)
+    await userEvent.keyboard('Book the launch venue')
+    const { teams } = getState()
+    await userEvent.click(dialog.getByRole('button', { name: teams.find(team => team.id === 'mkt')!.key }))
+    const items = await screen.findAllByRole('menuitemradio')
+    await userEvent.click(items.find(item => item.getAttribute('aria-checked') !== 'true')!)
+    await waitFor(() => expect(Object.keys(getState().issueDrafts)).not.toContain('mkt'))
+    await expect(Object.values(getState().issueDrafts).map(draft => draft.title)).toEqual(['Book the launch venue'])
+    await userEvent.click(dialog.getByRole('button', { name: 'Create issue' }))
+    await waitFor(() => expect(getState().issues.some(issue => issue.title === 'Book the launch venue' && issue.team !== 'mkt')).toBe(true))
+    await expect(getState().issueDrafts).toEqual({})
+  },
+}
+
 export const NewIssueCreateAndBuild: Story = {
   ...page('/team/mkt/issues'),
   name: 'New issue, create and build',

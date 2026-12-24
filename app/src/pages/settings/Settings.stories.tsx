@@ -185,11 +185,11 @@ const seen = '2027-01-15T09:12:00.000Z'
 const STUDIO: Computer = {
   id: 'mach_studio', name: 'Studio Mac', os: 'macOS 15.2', status: 'online', lastSeenAt: seen, runnerVersion: '0.3.0', updateAvailable: false,
   repos: [{ key: 'github.com/kestrel/client-portal', name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [{ name: 'npm test', command: 'npm test' }] }], commands: true, proxy: null,
-  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.4', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }],
+  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }],
 }
 const THINKPAD: Computer = {
   id: 'mach_thinkpad', name: 'ThinkPad', os: 'Ubuntu 24.04', status: 'offline', lastSeenAt: seen, runnerVersion: '0.1.0', updateAvailable: true,
-  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.4', model: null }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null, problem: 'signed_out' }],
+  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null, problem: 'signed_out' }],
 }
 
 export const SettingsComputers: Story = {

@@ -4,7 +4,7 @@ import { agentChoice, demoComputer, workTarget } from '../../lib/agent/computer.
 import type { Computer, ThisComputer } from '../../../../shared/index.ts'
 
 const settings = (c: Partial<ThisComputer>) => c as ThisComputer
-const claudeOnly = { id: 'mach_1', name: 'Studio Mac', status: 'online', agents: [{ id: 'claude', version: '2.1.4', model: 'sonnet' }] } as Computer
+const claudeOnly = { id: 'mach_1', name: 'Studio Mac', status: 'online', agents: [{ id: 'claude', version: '2.1.347', model: 'sonnet' }] } as Computer
 
 test('a synced computer offers only the agents it reports ready', () => {
   const { chosen, target, agentIds } = workTarget(settings({ agent: 'codex', enabled: { claude: true, codex: true } }), [claudeOnly])

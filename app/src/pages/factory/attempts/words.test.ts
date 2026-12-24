@@ -25,6 +25,7 @@ test('a folded attempt says its result in one line', () => {
   assert.equal(gist(failed('The disk is full. Free some space.')), 'The disk is full.')
   assert.equal(gist(failed(null)), '')
   assert.equal(gist({ state: 'stopped', reason: 'factory_off' } as WorkAttempt), 'The software factory was turned off.')
+  assert.equal(gist({ state: 'stopped', reason: 'build_not_open' } as WorkAttempt), 'Building isn’t open for your account yet.')
 })
 
 test('the line under Build says what the next attempt starts from', () => {
