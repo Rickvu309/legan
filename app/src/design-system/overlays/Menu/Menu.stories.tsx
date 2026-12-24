@@ -335,6 +335,43 @@ export const ItemsFromTheQuery: Story = {
   },
 }
 
+function TemplatePicker({ onSelect }: PickerProps) {
+  const p = usePopover()
+  return (
+    <Stack gap={3}>
+      <Button ref={p.ref} aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle}>Templates</Button>
+      {p.open && <Menu anchor={p.anchor} onClose={p.close} search label="Templates" placeholder="Search templates…"
+        items={['Biên bản', 'Bao gia', 'Báo giá', 'Công văn'].map(label => ({ id: label, label, icon: 'docRow', onSelect: () => onSelect(label) }))} />}
+    </Stack>
+  )
+}
+
+export const SearchWithoutAccents: Story = {
+  name: 'Search without accents',
+  parameters: { controls: { disable: true }, docs: { description: { story: 'The search ignores accents and reads đ as d. The field keeps what was typed, and the highlight starts on the first row that holds the letters as typed.' } } },
+  render: args => <TemplatePicker onSelect={args.onSelect} />,
+  play: async ({ canvasElement, args }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Templates' }))
+    const menu = within(await screen.findByRole('menu', { name: 'Templates' }))
+    const field = screen.getByRole('textbox', { name: 'Search templates…' })
+    const names = () => menu.queryAllByRole('menuitem').map(row => row.textContent)
+    await userEvent.type(field, 'Báo giá')
+    await expect(field).toHaveValue('Báo giá')
+    await expect(names()).toEqual(['Bao gia', 'Báo giá'])
+    await expect(field).toHaveAttribute('aria-activedescendant', menu.getByRole('menuitem', { name: 'Báo giá' }).id)
+    await userEvent.clear(field)
+    await userEvent.type(field, 'cong ty')
+    await expect(names()).toEqual([])
+    await expect(screen.getByRole('status')).toHaveTextContent('No results')
+    await userEvent.clear(field)
+    await userEvent.type(field, 'cong van')
+    await expect(field).toHaveValue('cong van')
+    await expect(names()).toEqual(['Công văn'])
+    await userEvent.keyboard('{Enter}')
+    await expect(args.onSelect).toHaveBeenCalledWith('Công văn')
+  },
+}
+
 const workspaceItems = (onSelect: (value: string) => void): MenuItem[] => {
   const row = (id: string, label: string, icon: string, shortcut?: string) => ({ id, label, icon, shortcut, onSelect: () => onSelect(id) })
   return [
