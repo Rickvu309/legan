@@ -60,6 +60,7 @@ export const factory: Module<FactoryHandle> = {
       attempts: createAttemptReader(platform.db, records),
     }
     context.machines.workSwitch(createSwitch(records))
+    context.machines.buildGate(createSwitch(records))
     context.runs.workGrants(context.machines.grants)
     const lanes = [createSwitchState, createRequirements, createBlueprints, createWorkOrders, createTests, createCustomerFeedback, createAttempts, createReviews, createDeliveries, createSuggestionLane, createAgentLane].map((create): Lane => create(context))
     context.runs.onWorkChange(async (accountId, run) => {
