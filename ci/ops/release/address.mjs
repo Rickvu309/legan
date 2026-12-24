@@ -217,7 +217,7 @@ const count = (counts, keys) => {
 }
 const tally = counts => [...counts].map(([key, n]) => `${key} x${n}`).join(', ')
 
-export async function readMove(site, apps, { samples = 5, gapMs = 0, timeout = 15_000 } = {}) {
+export async function readMove(site, apps, { samples = 5, gapMs = 0, timeout } = {}) {
   const seen = new Map()
   for (let i = 0; i < samples; i++) {
     if (i) await sleep(gapMs)
@@ -235,7 +235,7 @@ export async function settleMove({ io, site, apps, want, waitMs, answers, gapMs,
   let streak = 0
   let first = null
   while (true) {
-    const state = stateOf(await lookOnce(site, apps, 15_000), apps)
+    const state = stateOf(await lookOnce(site, apps), apps)
     if (state === right) {
       first ??= now() - start
       streak++
@@ -257,7 +257,7 @@ export async function settleMove({ io, site, apps, want, waitMs, answers, gapMs,
   }
 }
 
-export async function readSaves(address, { origin = address, timeout = 15_000 } = {}) {
+export async function readSaves(address, { origin = address, timeout } = {}) {
   const probe = from => ask(address, '/api/edge-probe', { timeout, init: { method: 'POST', headers: { origin: from, 'content-type': 'application/json' }, body: '{}' } })
   const [foreign, own] = await Promise.all([probe(FOREIGN), probe(origin)])
   const refused = res => res.status === 403 && res.json?.error?.code === 'origin_refused'
@@ -287,7 +287,7 @@ async function openProblem({ site, apps, place, state, timeout }) {
   return lost && `/login ended at ${lost.at}, which answered ${answerOf(lost.res)}: expected it to end on the page ${end}, the one sign-in`
 }
 
-export async function readPlace({ site, apps, place, state, version = null, siteVersion = null, timeout = 15_000 }) {
+export async function readPlace({ site, apps, place, state, version = null, siteVersion = null, timeout }) {
   const { address, app } = place
   const [page, stamp, health, saves, redirects] = await Promise.all([
     openProblem({ site, apps, place, state, timeout }), ask(address, '/version.json', { timeout }), ask(address, '/api/health', { timeout }), readSaves(address, { timeout }), redirectProblem(address, { timeout }),

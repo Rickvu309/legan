@@ -1,13 +1,13 @@
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { appsIn, answerOf, hostOf, isNeeded, isSettled, isUsed, keptProblem, moveLine, placesOf, readMove, readPlace, readSaves, redirectProblem, refusedLine } from './ops/release/address.mjs'
-import { ask } from './ops/release/platform.mjs'
+import { answerWithin, ask } from './ops/release/platform.mjs'
 import { readList } from './products.mjs'
 
 const USAGE = 'Usage: node ci/smoke.mjs <site origin> [--app <product key>=<address>[,<earlier address>...]]... [--move on|split|back|never] [--backend <direct backend origin>] [--version <expected version>] [--site-version <expected site commit>] [--timeout <ms>]'
 const PROBE_ORIGIN = 'https://smoke.invalid'
 
-export async function smoke({ site, origin = site, apps = [], move = null, needAt = null, backend, version, siteVersion, timeout = 15_000 }) {
+export async function smoke({ site, origin = site, apps = [], move = null, needAt = null, backend, version, siteVersion, timeout = answerWithin.ms }) {
   const results = []
   const check = async (name, run) => {
     try {
@@ -139,7 +139,7 @@ async function main() {
   }
   const values = parsed?.values ?? {}
   const site = parsed?.positionals.length === 1 && URL.canParse(parsed.positionals[0]) ? new URL(parsed.positionals[0]).origin : null
-  const timeout = values.timeout === undefined ? 15_000 : Number(values.timeout)
+  const timeout = values.timeout === undefined ? answerWithin.ms : Number(values.timeout)
   const move = values.move ?? null
   const list = readList(join(import.meta.dirname, '..'))
   const apps = values.app ? appsNamed(values.app, list) : site === list.site ? appsIn(list) : []

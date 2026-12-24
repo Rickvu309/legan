@@ -23,7 +23,7 @@ export function newestFiles(files, count) {
   return Array.from({ length: count }, (_, i) => own[Math.floor((i * own.length) / count)])
 }
 
-export async function settleSite({ io, siteUrl, name = 'the site', app = false, sendsTo = null, until = 'the move', needed = true, sha, waitMs, answers = SETTLE.answers, gapMs = SETTLE.gapSeconds * 1000, files = SETTLE.files, now = Date.now, pause = sleep, timeout = 15_000 }) {
+export async function settleSite({ io, siteUrl, name = 'the site', app = false, sendsTo = null, until = 'the move', needed = true, sha, waitMs, answers = SETTLE.answers, gapMs = SETTLE.gapSeconds * 1000, files = SETTLE.files, now = Date.now, pause = sleep, timeout }) {
   const look = { timeout, init: FRESH }
   const start = now()
   const old = new Map()

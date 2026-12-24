@@ -4,7 +4,9 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, w
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { answerWithin } from './platform.mjs'
 
+answerWithin.ms = 120_000
 process.env.TMPDIR = mkdtempSync(join(tmpdir(), 'legan-ops-tests-'))
 process.on('exit', () => rmSync(process.env.TMPDIR, { recursive: true, force: true }))
 
