@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { AgentId, ComputerReason, RunChoice, SourceReason } from '../../../../shared/index.ts'
+import { placeOf, whyOf } from './why.ts'
+
+const DESK = { name: 'Desk' }
+const choice = (more: Partial<RunChoice> = {}): RunChoice => ({ kind: 'document', source: 'claude/mark/one', label: 't•••@k•••.com', reason: 'your_setting', computer: 'your_default', ...more })
+const why = (more: Partial<RunChoice>, agent: AgentId = 'claude') => whyOf({ agent, choice: choice(more) }, DESK).why
+
+test('every reason for an account has its sentence', () => {
+  const said: Record<SourceReason, string> = {
+    picked: 'You chose Claude Code.',
+    your_setting: 'You set this account for documents and decks.',
+    default_agent: 'No account was set for documents and decks, so Legan chose Claude Code.',
+    continues: 'It continued earlier work, so it kept Claude Code.',
+    sent_by_hand: 'You sent it to this account.',
+    built_here: 'No AI account was used.',
+  }
+  for (const [reason, text] of Object.entries(said)) assert.equal(why({ reason: reason as SourceReason, computer: null }), text)
+})
+
+test('every reason for a computer has its sentence', () => {
+  const said: Record<ComputerReason, string> = {
+    picked: 'You chose the computer.',
+    your_default: 'The computer was your default.',
+    holds_conversation: 'The computer had the conversation.',
+    has_repository: 'The computer had the repository.',
+    same_source: 'The computer had this account ready.',
+    built_here: 'Desk built it.',
+  }
+  for (const [computer, text] of Object.entries(said)) assert.equal(why({ reason: 'sent_by_hand', computer: computer as ComputerReason }), `You sent it to this account. ${text}`)
+  assert.equal(why({ reason: 'picked', computer: 'picked' }), 'You chose Claude Code and the computer.')
+  assert.equal(why({ reason: 'continues', computer: 'picked' }), 'It continued earlier work, so it kept Claude Code. It stayed on the same computer.')
+})
+
+test('the default says only what is true of the kind of work', () => {
+  assert.equal(why({ kind: 'message', reason: 'default_agent', computer: null }), 'No account was set for mail and Telegram, so Legan chose Claude Code.')
+  assert.equal(why({ kind: 'chat', reason: 'default_agent', computer: null }, 'codex'), 'No account was set for issues, chats and tools, so Legan chose Codex.')
+  for (const kind of ['factory_chat', 'thread'] as const) assert.equal(why({ kind, reason: 'default_agent', computer: null }), 'This work needs Claude Code.')
+})
+
+test('the account and the computer come first, and a program without a named account goes by its own name', () => {
+  assert.equal(whyOf({ agent: 'claude', choice: choice() }, DESK).what, 'Claude Code, t•••@k•••.com on Desk.')
+  assert.deepEqual(whyOf({ agent: 'codex', choice: choice({ label: null, reason: 'picked', computer: null }) }, DESK), { what: 'Codex on Desk.', why: 'You chose Codex.' })
+})
+
+test('a pick is said as the program, since a pick may leave the account to the rule', () => {
+  assert.deepEqual(whyOf({ agent: 'codex', choice: choice({ label: 'd•••@s•••.com', reason: 'picked', computer: 'your_default' }) }, DESK), { what: 'Codex, d•••@s•••.com on Desk.', why: 'You chose Codex. The computer was your default.' })
+})
+
+test('work without AI names no account', () => {
+  assert.deepEqual(whyOf({ agent: 'claude', choice: choice({ kind: 'delivery', label: null, reason: 'built_here', computer: 'built_here' }) }, DESK), { what: 'Pull request.', why: 'Desk built it. No AI account was used.' })
+  assert.deepEqual(whyOf({ agent: 'claude', choice: choice({ kind: 'checks', label: null, reason: 'built_here', computer: 'built_here' }) }, DESK), { what: 'Checks on Desk.', why: 'No AI account was used.' })
+})
+
+test('a run from before the rule has no reason, and a removed computer has no name', () => {
+  assert.deepEqual(whyOf({ agent: 'claude' }, DESK), { what: 'Claude Code on Desk.', why: '' })
+  assert.deepEqual(whyOf({ agent: 'claude', choice: choice() }, 'removed'), { what: 'Claude Code, t•••@k•••.com on a computer you removed.', why: 'You set this account for documents and decks.' })
+})
+
+test('a computer counts as removed only once the list is here', () => {
+  const list = [{ id: 'desk', name: 'Desk' }]
+  assert.deepEqual(placeOf('desk', { synced: true, list }), DESK)
+  assert.equal(placeOf('gone', { synced: true, list }), 'removed')
+  assert.equal(placeOf('gone', { synced: false, list: [] }), null)
+  assert.equal(placeOf(null, { synced: true, list }), null)
+})

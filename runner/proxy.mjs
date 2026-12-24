@@ -177,7 +177,7 @@ export async function proxyCommand(home, [action], print, { address, waitMs = 15
   }
   if (action === 'on') {
     if (!paired) {
-      print(`This computer is not connected to Legan yet. Copy a command from Legan (Settings, Computers) and run it, then run ${leganHere()} proxy on.`)
+      print(`This computer is not connected to Legan yet. Copy a command from Legan (Router) and run it, then run ${leganHere()} proxy on.`)
       return 1
     }
     if (!await address()) {

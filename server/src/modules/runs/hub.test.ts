@@ -1,0 +1,609 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { HubReport, RunChoice, WorkFailure, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
+import { HUB_JOBS_FROM, LATEST_RUNNER_VERSION } from '../machines/index.ts'
+import type { StartInput } from './index.ts'
+import { account, AGENTS, bench, MARK, OTHER, REPO, SHARED, type Paired } from './testing/router.ts'
+import { newAccount } from './testing/setup.ts'
+
+const HASH = 'a'.repeat(64)
+const HUB_AT = '100.64.0.9:47820'
+const REPORT: HubReport = { address: HUB_AT, version: '0.2.40', accounts: [{ id: 'acc-1', label: 'Work key', kind: 'key', form: 'anthropic', on: true }], callers: [] }
+const BOTH: HubReport = { ...REPORT, accounts: [...REPORT.accounts, { id: 'acc-2', label: 'Other key', kind: 'key', form: 'responses', on: true }] }
+const DOCUMENT: Partial<StartInput> = { documentId: 'doc-1' }
+const SIGNED_OUT = { accounts: [] as object[], agents: AGENTS.map(agent => ({ ...agent, problem: 'signed_out' })) as object[] }
+const SIGNED_IN = { accounts: [account('claude', MARK)] as object[], agents: AGENTS as object[] }
+type Side = typeof SIGNED_OUT
+
+async function hubBench({ router = true, laptop: own = SIGNED_OUT, open = new Set<string>(), report = REPORT, os }: { router?: boolean; laptop?: Side; open?: Set<string>; report?: HubReport; os?: string } = {}) {
+  const s = await bench({ router, hub: { mode: 'list', accounts: open } })
+  open.add(s.person.accountId)
+  const now = new Map<string, Side>()
+  let state: HubReport | null = report
+  const beat = async (on: Paired, { running = [] as string[], version = HUB_JOBS_FROM } = {}) => {
+    const { accounts, agents } = now.get(on.machineId) ?? SIGNED_OUT
+    const given = await s.poll(on, accounts, running, agents, { version, hub: { rev: null, state: on === desktop ? state : null } })
+    return given.flatMap(command => (command.type === 'run' ? [command.run] : []))
+  }
+  const [desktop, laptop] = [await s.pair(s.person.accountId, 'Desktop'), await s.pair(s.person.accountId, 'Laptop', os)]
+  now.set(laptop.machineId, own)
+  for (const on of [desktop, laptop]) await beat(on)
+  const ok = async (method: string, path: string, init: object) => {
+    const res = await s.request(method, path, init)
+    assert.ok(res.ok, `${path} ${res.status}`)
+    return res.status === 204 ? null : res.json()
+  }
+  const join = async (caller: Paired = laptop) => {
+    const { join: { id } } = await ok('PUT', `/api/machines/${caller.machineId}/hub`, { headers: s.person.headers, body: { hub: desktop.machineId } }) as { join: { id: string } }
+    await ok('POST', '/api/runner/hub/offer', { token: caller.token, body: { join: id, hash: HASH, address: '100.64.0.7' } })
+    await ok('POST', '/api/runner/hub/answer', { token: desktop.token, body: { join: id, joined: true } })
+    return id
+  }
+  const ask = (caller: Paired = laptop) => ok('PUT', `/api/machines/${caller.machineId}/hub`, { headers: s.person.headers, body: { hub: desktop.machineId } })
+  const leave = (caller: Paired = laptop) => ok('DELETE', `/api/machines/${caller.machineId}/hub`, { headers: s.person.headers })
+  const turn = async (on: boolean) => {
+    state = on ? report : null
+    await beat(desktop)
+  }
+  const side = async (on: Paired, next: Side) => {
+    now.set(on.machineId, next)
+    return beat(on)
+  }
+  const why = async (id: Parameters<typeof s.run>[0]) => {
+    await s.settled()
+    const { state: at, queuedCause, queuedReason } = await s.run(id)
+    return [at, queuedCause, queuedReason]
+  }
+  const HUB = `claude/hub/${desktop.machineId}`
+  const stored = async (id: string) => (await s.platform.db.query<{ sign_in: string | null; source: string | null }>('select sign_in, source from runs_runs where id = $1', [id])).rows[0]
+  return { ...s, desktop, laptop, beat, ask, join, leave, turn, side, why, HUB, stored, open }
+}
+
+const OFF = 'The hub on “Desktop” doesn’t answer. Check that its computer is awake and the hub is on, and the work begins.'
+const GONE = 'The hub this work was sent to can’t be used for Claude Code now. Choose where it runs, then send it again.'
+
+for (const router of [true, false]) {
+  const name = router ? 'with the router on' : 'with ROUTER=off'
+
+  test(`${name}: a signed-out computer gets a document once it has joined, through the hub, and only what the runner needs goes with it`, async () => {
+    const s = await hubBench({ router })
+    const run = await s.start(DOCUMENT)
+    assert.ok(run.queuedCause)
+    assert.deepEqual(await s.beat(s.laptop), [])
+    await s.ask()
+    assert.deepEqual(await s.beat(s.laptop), [])
+    const id = await s.join()
+    assert.deepEqual(await s.beat(s.laptop, { version: '0.2.36' }), [])
+    await s.beat(s.desktop)
+    const [spec] = await s.beat(s.laptop)
+    assert.deepEqual([spec?.id, spec?.hub], [run.id, { join: id, name: 'Desktop', kind: 'document' }])
+    for (const secret of [HASH, HUB_AT, '100.64.0.7']) assert.equal(JSON.stringify(spec).includes(secret), false)
+    const { choice } = await s.run(run.id)
+    assert.deepEqual([choice?.source, choice?.label, choice?.hubBecause], [s.HUB, 'the hub on Desktop', 'no_sign_in'])
+    assert.deepEqual(await s.stored(run.id), { sign_in: null, source: s.HUB })
+  })
+
+  test(`${name}: a computer with its own sign-in keeps using it after it joined`, async () => {
+    const s = await hubBench({ router, laptop: SIGNED_IN })
+    await s.join()
+    const run = await s.start(DOCUMENT)
+    const [spec] = await s.beat(s.laptop)
+    assert.deepEqual([spec?.id, spec?.hub], [run.id, undefined])
+    assert.ok((await s.stored(run.id))?.sign_in)
+  })
+
+  test(`${name}: work for a hub that is off waits, says why, and starts when the hub is on again`, async () => {
+    const s = await hubBench({ router })
+    await s.join()
+    await s.turn(false)
+    const run = await s.start(DOCUMENT)
+    assert.deepEqual([run.queuedCause, run.queuedReason], ['hub_off', OFF])
+    assert.deepEqual(await s.beat(s.laptop), [])
+    assert.deepEqual(await s.why(run.id), ['queued', 'hub_off', OFF])
+    await s.turn(true)
+    assert.deepEqual((await s.beat(s.laptop)).map(spec => [spec.id, spec.hub?.name]), [[run.id, 'Desktop']])
+  })
+
+  test(`${name}: a job that was given out through the hub and comes back in line stays with the hub`, async () => {
+    const s = await hubBench({ router })
+    await s.join()
+    const run = await s.start(DOCUMENT)
+    assert.equal((await s.beat(s.laptop)).length, 1)
+    s.platform.clock.advance(10 * 60_000)
+    await s.runs.sweep()
+    assert.equal((await s.run(run.id)).state, 'queued')
+    const studio = await s.pair(s.person.accountId, 'Studio')
+    assert.deepEqual(await s.side(studio, SIGNED_IN), [])
+    await s.beat(s.desktop)
+    assert.deepEqual((await s.side(s.laptop, SIGNED_IN)).map(spec => [spec.id, spec.hub?.name]), [[run.id, 'Desktop']])
+  })
+
+  test(`${name}: a job that never arrived is not sent again once the join was stopped`, async () => {
+    const s = await hubBench({ router })
+    const id = await s.join()
+    const run = await s.start(DOCUMENT)
+    assert.equal((await s.beat(s.laptop)).length, 1)
+    s.platform.clock.advance(5_000)
+    assert.deepEqual((await s.beat(s.laptop)).map(spec => [spec.id, spec.hub]), [[run.id, { join: id, name: 'Desktop', kind: 'document' }]])
+    await s.leave()
+    s.platform.clock.advance(5_000)
+    assert.deepEqual(await s.beat(s.laptop), [])
+    const { state, reason, error } = await s.run(run.id)
+    assert.deepEqual([state, reason, error], ['failed', 'hub_left', '“Laptop” no longer uses the hub on Desktop, so this work did not start. Choose where it runs, then send it again.'])
+  })
+
+  test(`${name}: a build through a hub runs on the computer with the repository, with no permission of a sign-in, and not once the join was stopped`, async () => {
+    const s = await hubBench({ router })
+    const id = await s.join()
+    const ask = { machine: s.laptop.machineId, account: s.HUB, repository: REPO, model: null }
+    if (router) {
+      const { chosen } = await s.runs.resolve(s.person.accountId, { kind: 'build', repository: REPO })
+      assert.deepEqual([chosen?.machine, chosen?.account], [ask.machine, s.HUB])
+    }
+    const { target } = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, ask))
+    assert.equal(target?.account, s.HUB)
+    const build = (n: number) => s.start({
+      sessionId: `wo-${n}`, prompt: 'Build it.', machineId: s.laptop.machineId, ...(router && { pick: { source: s.HUB, machine: s.laptop.machineId } }),
+      work: { action: 'build', order: `wor_${n}`, key: `WO-${n}`, attempt: 1, title: 'Add it', repository: REPO, branch: `legan/wo-${n}`, from: null, account: s.HUB, proxy: null } as WorkSpec,
+    })
+    const first = await build(1)
+    assert.deepEqual([first.queuedCause, first.choice?.source, first.choice?.label], [null, s.HUB, 'the hub on Desktop'])
+    assert.deepEqual(await s.beat(s.desktop), [])
+    const [spec] = await s.beat(s.laptop)
+    assert.deepEqual([spec?.id, spec?.hub, spec?.work?.action === 'build' && spec.work.proxy], [first.id, { join: id, name: 'Desktop', kind: 'build' }, null])
+    assert.equal((await s.stored(first.id))?.sign_in, null)
+
+    await s.finish(s.laptop, first.id, spec!.leaseToken, { type: 'question', text: 'Which?' })
+    const second = await build(2)
+    await s.leave()
+    await s.side(s.laptop, SIGNED_IN)
+    assert.deepEqual(await s.beat(s.laptop), [])
+    assert.deepEqual(await s.why(second.id), ['queued', 'source_gone', GONE])
+    const answered = await s.runs.answer(s.person.accountId, first.id, { text: 'This' })
+    assert.equal(answered.queuedCause, 'source_gone')
+    assert.deepEqual(await s.beat(s.laptop), [])
+    await s.join()
+    assert.deepEqual((await s.beat(s.laptop)).map(each => each.id).toSorted(), [second.id, answered.id].toSorted())
+  })
+}
+
+for (const router of [true, false]) {
+  const name = router ? 'router on' : 'ROUTER=off'
+
+  test(`${name}: Codex does not go through a hub yet, and says that it is not ready, not that a hub is`, async () => {
+    const s = await hubBench({ router, report: BOTH })
+    await s.join()
+    if (router) await s.set({ agent: 'codex' })
+    const run = await s.start({ ...DOCUMENT, agent: 'codex' })
+    assert.deepEqual(await s.beat(s.laptop), [])
+    const [state, cause, text] = await s.why(run.id)
+    assert.deepEqual([state, cause], ['queued', 'agent_not_ready'])
+    assert.doesNotMatch(String(text), /hub/i)
+  })
+
+  test(`${name}: a Windows computer that may try work gets none through a hub, and says what is not ready there`, async () => {
+    const s = await hubBench({ router, os: 'Windows 11 Pro' })
+    s.platform.mayTryWindows(s.person.accountId)
+    await s.join()
+    const run = await s.start(DOCUMENT)
+    assert.deepEqual(await s.beat(s.laptop), [])
+    const [state, cause, text] = await s.why(run.id)
+    assert.deepEqual([state, cause], ['queued', 'agent_not_ready'])
+    assert.doesNotMatch(String(text), /hub/i)
+  })
+}
+
+const CODEX_LATER = 'Codex can’t use a hub yet. Choose another account for it, then send this again.'
+
+test('a setting or a pick that names a hub for Codex waits or is refused with a clear reason, and never starts', async () => {
+  const s = await hubBench({ report: BOTH })
+  await s.join()
+  const codex = `codex/hub/${s.desktop.machineId}`
+  const picked = await s.post('/api/runs', { sessionId: 'ses-pick', message: 'Do it', pick: { source: codex } })
+  assert.deepEqual([picked.status, picked.body.error?.code, picked.body.error?.message], [422, 'source_unknown', 'That account isn’t on any of your computers now. Choose another one, then send it again.'])
+  await s.set({ agent: 'codex', routes: { document: { agent: 'codex', source: codex, model: null } } })
+  const run = await s.start(DOCUMENT)
+  assert.deepEqual(await s.beat(s.laptop), [])
+  assert.deepEqual(await s.why(run.id), ['queued', 'source_gone', CODEX_LATER])
+  const { target, ...rest } = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, { machine: s.laptop.machineId, account: codex, repository: REPO, model: null }))
+  assert.deepEqual([target, 'block' in rest && rest.block.reason], [null, 'hub_no_account'])
+  await s.leave()
+  const left = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, { machine: s.laptop.machineId, account: s.HUB, repository: REPO, model: null }))
+  assert.equal('block' in left && left.block.reason, 'hub_left')
+})
+
+for (const router of [true, false]) {
+  const name = router ? 'router on' : 'ROUTER=off'
+  const named = (s: Awaited<ReturnType<typeof hubBench>>): Partial<StartInput> => (router ? { pick: { agent: 'claude', machine: s.laptop.machineId } } : { agent: 'claude', machineId: s.laptop.machineId })
+  const shownOf = async (s: Awaited<ReturnType<typeof hubBench>>, id: string) =>
+    (await s.records.snapshot(s.person.accountId)).records.find(record => record.collection === 'agentRuns' && record.id === id)?.data?.['choice'] as RunChoice | undefined
+
+  test(`${name}: a job that took a hub nobody named says why, and one that uses a sign-in says nothing of it`, async () => {
+    const s = await hubBench({ router })
+    await s.join()
+    const free = await s.start(DOCUMENT)
+    assert.equal((await s.beat(s.laptop)).length, 1)
+    const studio = await s.pair(s.person.accountId, 'Studio')
+    await s.side(studio, SIGNED_IN)
+    const there = await s.start(named(s))
+    assert.deepEqual((await s.beat(s.laptop, { running: [free.id] })).map(spec => [spec.id, spec.hub?.name]), [[there.id, 'Desktop']])
+    const own = await s.start({ documentId: 'doc-2' })
+    assert.deepEqual((await s.beat(studio)).map(spec => [spec.id, spec.hub]), [[own.id, undefined]])
+    const why = async (id: Parameters<typeof s.run>[0]) => (await s.run(id)).choice?.hubBecause
+    assert.deepEqual([await why(free.id), await why(there.id), await why(own.id)], ['no_sign_in', 'no_sign_in_there', undefined])
+    assert.deepEqual([(await shownOf(s, free.id))?.hubBecause, (await shownOf(s, there.id))?.hubBecause], ['no_sign_in', 'no_sign_in_there'])
+  })
+
+  test(`${name}: work that names no computer goes to a signed-in computer first, and through the hub only when no sign-in is on`, async () => {
+    const s = await hubBench({ router })
+    const studio = await s.pair(s.person.accountId, 'Studio')
+    await s.side(studio, SIGNED_IN)
+    await s.join()
+    const first = await s.start(DOCUMENT)
+    assert.deepEqual(await s.beat(s.laptop), [])
+    assert.deepEqual((await s.beat(studio)).map(spec => [spec.id, spec.hub]), [[first.id, undefined]])
+    const signIn = (await s.keyOf(studio, 'claude')).id
+    assert.equal((await s.request('DELETE', `/api/machines/${studio.machineId}/accounts/${signIn}`, { headers: s.person.headers })).status, 204)
+    const second = await s.start({ documentId: 'doc-2' })
+    assert.deepEqual(await s.beat(studio, { running: [first.id] }), [])
+    assert.deepEqual((await s.beat(s.laptop)).map(spec => [spec.id, spec.hub?.name]), [[second.id, 'Desktop']])
+  })
+
+  test(`${name}: while no runner that is out can use a hub, joining one changes no text`, async () => {
+    const old = { version: LATEST_RUNNER_VERSION }
+    const texts = async (joined: boolean) => {
+      const s = await hubBench({ router })
+      if (joined) await s.join()
+      for (const on of [s.desktop, s.laptop]) await s.beat(on, old)
+      const said = []
+      for (const input of [DOCUMENT, named(s)]) {
+        const run = await s.start(input).catch((error: Error) => error.message)
+        assert.deepEqual(await s.beat(s.laptop, old), [])
+        said.push(typeof run === 'string' ? run : [run.queuedCause, run.queuedReason, ...await s.why(run.id)])
+      }
+      return said
+    }
+    assert.deepEqual(await texts(true), await texts(false))
+  })
+
+  test(`${name}: when hubs are closed for the workspace, a job that never arrived goes back in line and starts once they are open`, async () => {
+    const s = await hubBench({ router })
+    await s.join()
+    const run = await s.start(DOCUMENT)
+    assert.equal((await s.beat(s.laptop)).length, 1)
+    s.open.clear()
+    s.platform.clock.advance(5_000)
+    assert.deepEqual(await s.beat(s.laptop), [])
+    assert.deepEqual(await s.why(run.id), ['queued', 'source_gone', GONE])
+    s.open.add(s.person.accountId)
+    await s.beat(s.desktop)
+    assert.deepEqual((await s.beat(s.laptop)).map(spec => [spec.id, spec.hub?.name]), [[run.id, 'Desktop']])
+  })
+
+  test(`${name}: the build targets hold a hub only when the person’s own computer joined it, and name no colleague’s computer for it`, async () => {
+    const s = await hubBench({ router })
+    const theirs = await s.pair(s.person.accountId, 'Theirs', undefined, newAccount())
+    await s.beat(theirs)
+    await s.join(theirs)
+    const targets = async () => (await (await s.request('GET', `/api/machines/targets?repository=${encodeURIComponent(REPO)}`, { headers: s.person.headers })).json()) as WorkTargets
+    assert.equal((await targets()).accounts[s.HUB], undefined)
+    s.platform.clock.advance(10 * 60_000)
+    await s.beat(s.desktop)
+    await s.beat(s.laptop)
+    assert.equal((await targets()).accounts[s.HUB], undefined)
+    await s.join()
+    await s.beat(s.laptop)
+    const { block } = (await targets()).accounts[s.HUB]!
+    assert.equal(block, null)
+  })
+}
+
+const buildThrough = (source: string, on: Paired, router: boolean): Partial<StartInput> => ({
+  sessionId: 'wo-1', prompt: 'Build it.', machineId: on.machineId, ...(router && { pick: { source, machine: on.machineId } }),
+  work: { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'Add it', repository: REPO, branch: 'legan/wo-1', from: null, account: source, proxy: null } as WorkSpec,
+})
+
+for (const router of [true, false]) {
+  const name = router ? 'router on' : 'ROUTER=off'
+  const withColleague = async () => {
+    const s = await hubBench({ router })
+    const colleague = newAccount()
+    const theirs = await s.pair(s.person.accountId, 'Theirs', undefined, colleague)
+    await s.beat(theirs)
+    return { ...s, colleague, theirs }
+  }
+
+  test(`${name}: another person’s joined computer never takes the work, and the wait is about the person’s own computers`, async () => {
+    const s = await withColleague()
+    const alone = await s.start(DOCUMENT)
+    await s.settled()
+    const before = await s.why(alone.id)
+    await s.join(s.theirs)
+    for (const each of [s.desktop, s.laptop, s.theirs]) await s.beat(each)
+    const run = await s.start({ documentId: 'doc-2' })
+    assert.deepEqual([run.queuedCause, run.queuedReason], before.slice(1))
+    assert.deepEqual(await s.beat(s.theirs), [])
+    assert.deepEqual([await s.why(alone.id), await s.why(run.id)], [before, before])
+    await s.turn(false)
+    await s.beat(s.theirs)
+    assert.deepEqual(await s.why(run.id), before)
+  })
+
+  test(`${name}: when both joined, each one’s work goes through the hub on their own computer, and waits for it while it is off`, async () => {
+    const s = await withColleague()
+    const [own, other] = [await s.join(), await s.join(s.theirs)]
+    const run = await s.start(DOCUMENT)
+    assert.deepEqual(await s.beat(s.theirs), [])
+    assert.deepEqual((await s.beat(s.laptop)).map(spec => [spec.id, spec.hub?.join]), [[run.id, own]])
+    const colleagues = await s.start({ documentId: 'doc-2', startedBy: s.colleague })
+    assert.deepEqual(await s.beat(s.laptop, { running: [run.id] }), [])
+    assert.deepEqual((await s.beat(s.theirs)).map(spec => [spec.id, spec.hub?.join]), [[colleagues.id, other]])
+    s.platform.clock.advance(10 * 60_000)
+    await s.beat(s.desktop)
+    const waits = await s.start({ documentId: 'doc-3' })
+    assert.deepEqual(await s.beat(s.theirs, { running: [colleagues.id] }), [])
+    const [state, , text] = await s.why(waits.id)
+    assert.equal(state, 'queued')
+    assert.doesNotMatch(String(text), /Theirs/)
+  })
+
+  test(`${name}: another person’s plan does not keep work from the person’s own hub`, async () => {
+    const s = await withColleague()
+    await s.side(s.theirs, SIGNED_IN)
+    const id = await s.join()
+    const run = await s.start(DOCUMENT)
+    assert.equal(run.queuedCause, null)
+    assert.deepEqual(await s.beat(s.theirs), [])
+    assert.deepEqual((await s.beat(s.laptop)).map(spec => [spec.id, spec.hub?.join]), [[run.id, id]])
+  })
+
+  test(`${name}: work on its way through the hub when the join stops waits with the hub’s reason, also while a colleague is joined, and starts once the person’s computer joins again`, async () => {
+    const s = await withColleague()
+    await s.join()
+    await s.join(s.theirs)
+    const run = await s.start(DOCUMENT)
+    const build = await s.start(buildThrough(s.HUB, s.laptop, router))
+    assert.equal((await s.beat(s.laptop)).length, 2)
+    s.platform.clock.advance(10 * 60_000)
+    await s.runs.sweep()
+    await s.leave()
+    for (const each of [s.desktop, s.theirs, s.laptop]) assert.deepEqual(await s.beat(each), [])
+    for (const { id } of [run, build]) assert.deepEqual(await s.why(id), ['queued', 'source_gone', GONE])
+    assert.deepEqual(await s.beat(s.theirs), [])
+    await s.join()
+    await s.beat(s.desktop)
+    assert.deepEqual((await s.beat(s.laptop)).map(spec => spec.id).toSorted(), [run.id, build.id].toSorted())
+  })
+
+  test(`${name}: a person who never joined the hub a colleague is on gets no work through it, and hears nothing of the colleague`, async () => {
+    const s = await withColleague()
+    await s.join(s.theirs)
+    await assert.rejects(s.start(buildThrough(s.HUB, s.laptop, router)), (error: Error & { status: number; code: string }) => error.status === 422 && error.code === 'source_unknown' && !/Theirs|somebody/.test(error.message))
+    await s.set({ routes: { document: { agent: 'claude', source: s.HUB, model: null } } })
+    const run = await s.start(DOCUMENT)
+    assert.deepEqual(await s.beat(s.theirs), [])
+    assert.deepEqual(await s.beat(s.laptop), [])
+    const [state, cause, text] = await s.why(run.id)
+    assert.equal(state, 'queued')
+    if (router) assert.deepEqual([cause, text], ['source_gone', GONE])
+    const shown = JSON.stringify(await s.run(run.id))
+    for (const hidden of ['Desktop', 'Theirs', HUB_AT, '100.64.0.7', s.colleague, 'somebody']) assert.equal(String(text).includes(hidden) || shown.includes(hidden), false, hidden)
+    await s.join()
+    await s.beat(s.desktop)
+    assert.deepEqual((await s.beat(s.laptop)).map(spec => [spec.id, spec.hub?.name]), [[run.id, 'Desktop']])
+  })
+
+  test(`${name}: a build through the hub on another person’s computer is refused`, async () => {
+    const s = await withColleague()
+    await s.join()
+    await s.join(s.theirs)
+    await assert.rejects(s.start(buildThrough(s.HUB, s.theirs, router)), { status: 403, code: 'not_your_source' })
+  })
+}
+
+const EXPIRED: Side = { accounts: [account('claude', MARK, { expiresAt: '2020-01-01T00:00:00.000Z', refused: false })], agents: AGENTS }
+const CHANGED: Side = { accounts: [account('claude', OTHER, { fingerprint: 'b'.repeat(64) })], agents: AGENTS }
+
+const PLANS: { name: string; first?: Side; now: Side; off?: true; waits: string | null; says?: RegExp }[] = [
+  { name: 'has expired', first: SIGNED_IN, now: EXPIRED, waits: 'account_expired', says: /sign-in on “.+” has expired\. Run/ },
+  { name: 'was signed out', first: SIGNED_IN, now: SIGNED_OUT, waits: 'account_signed_out', says: /is signed out on “.+”\. Run/ },
+  { name: 'was replaced by another account', first: SIGNED_IN, now: CHANGED, waits: 'account_changed', says: /Another account is signed in/ },
+  { name: 'was turned off by the person', first: SIGNED_IN, now: SIGNED_IN, off: true, waits: null },
+  { name: 'was turned off by the person and signed out', first: SIGNED_IN, now: SIGNED_OUT, off: true, waits: null },
+  { name: 'was never seen', now: SIGNED_OUT, waits: null },
+]
+
+for (const router of [true, false]) {
+  for (const { name, first, now, off, waits, says } of PLANS) {
+    for (const where of ['the joined computer', 'another computer'] as const) {
+      test(`${router ? 'router on' : 'ROUTER=off'}, a plan on ${where} that ${name}: new work ${waits ? 'waits for it' : 'goes through the hub'}`, async () => {
+        const s = await hubBench({ router })
+        const studio = await s.pair(s.person.accountId, 'Studio')
+        const on = where === 'the joined computer' ? s.laptop : studio
+        for (const side of [first ?? now, now]) await s.side(on, side)
+        const signIn = first && (await s.keyOf(on, 'claude')).id
+        if (off) assert.equal((await s.request('DELETE', `/api/machines/${on.machineId}/accounts/${signIn}`, { headers: s.person.headers })).status, 204)
+        await s.beat(on)
+        await s.join()
+        const run = await s.start(DOCUMENT)
+        const given = [...await s.beat(studio), ...await s.beat(s.laptop)]
+        assert.deepEqual(given.map(spec => [spec.id, spec.hub?.name]), waits ? [] : [[run.id, 'Desktop']])
+        if (says) assert.match(String((await s.why(run.id))[2]), says)
+        const build = await s.runs.resolve(s.person.accountId, { kind: 'build', repository: REPO })
+        if (router) assert.deepEqual([build.chosen?.source ?? null, build.refused?.reason ?? null], waits ? [null, 'cannot_start'] : [s.HUB, null])
+        const targetOf = (plan: string) => s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, { machine: on.machineId, account: plan, repository: REPO, model: null }))
+        if (waits) assert.equal(((await targetOf(signIn ?? '')) as { block?: { reason: string } }).block?.reason, waits)
+        const picked = await s.start({ documentId: 'doc-2', pick: { source: s.HUB } })
+        if (router) assert.deepEqual((await s.beat(s.laptop, { running: given.map(spec => spec.id) })).map(spec => [spec.id, spec.hub?.name]), [[picked.id, 'Desktop']])
+      })
+    }
+  }
+}
+
+test('ROUTER=off: work that names a joined computer without a sign-in of its own goes through the hub, also when another computer has a plan', async () => {
+  const s = await hubBench({ router: false })
+  const studio = await s.pair(s.person.accountId, 'Studio')
+  await s.side(studio, SIGNED_IN)
+  await s.join()
+  const [named, free] = [await s.start({ machineId: s.laptop.machineId, agent: 'claude' }), await s.start()]
+  assert.deepEqual((await s.beat(s.laptop)).map(spec => [spec.id, spec.hub?.name]), [[named.id, 'Desktop']])
+  assert.deepEqual((await s.beat(studio)).map(spec => [spec.id, spec.hub]), [[free.id, undefined]])
+})
+
+test('work sent to a hub waits when the join is stopped or hubs are closed for the workspace, and never moves to the computer’s own sign-in', async () => {
+  const s = await hubBench({ laptop: SIGNED_IN })
+  await s.join()
+  const run = await s.start({ pick: { source: s.HUB } })
+  await s.leave()
+  assert.deepEqual(await s.beat(s.laptop), [])
+  assert.deepEqual(await s.why(run.id), ['queued', 'source_gone', GONE])
+  await s.join()
+  s.open.clear()
+  assert.deepEqual(await s.beat(s.laptop), [])
+  assert.deepEqual(await s.why(run.id), ['queued', 'source_gone', GONE])
+  s.open.add(s.person.accountId)
+  await s.beat(s.desktop)
+  assert.deepEqual((await s.beat(s.laptop)).map(spec => [spec.id, spec.hub?.name]), [[run.id, 'Desktop']])
+})
+
+test('a job through the hub goes on when the computer’s own account signs out or changes', async () => {
+  const s = await hubBench({ laptop: SIGNED_IN })
+  await s.join()
+  const [own, through] = [await s.start({ pick: { source: SHARED } }), await s.start({ pick: { source: s.HUB } })]
+  assert.equal((await s.beat(s.laptop)).length, 2)
+  await s.side(s.laptop, { accounts: [account('claude', OTHER, { fingerprint: 'b'.repeat(64) })], agents: AGENTS })
+  await s.platform.outbox.drain()
+  assert.deepEqual([(await s.run(own.id)).state, (await s.run(through.id)).state], ['failed', 'running'])
+})
+
+test('a job sent to a hub goes to any computer that joined it', async () => {
+  const s = await hubBench()
+  const studio = await s.pair(s.person.accountId, 'Studio')
+  await s.beat(studio)
+  const mine = await s.join()
+  const theirs = await s.join(studio)
+  assert.notEqual(mine, theirs)
+  await s.set({ machine: s.laptop.machineId })
+  const run = await s.start()
+  assert.equal((await s.run(run.id)).choice?.computer, 'your_default')
+  await s.request('PUT', `/api/machines/${s.laptop.machineId}/paused`, { headers: s.person.headers, body: { paused: true } })
+  assert.deepEqual((await s.beat(studio)).map(spec => [spec.id, spec.hub?.join]), [[run.id, theirs]])
+})
+
+test('a job through a hub counts in what the computer it runs on does at once, like any other, and not on the hub’s computer', async () => {
+  const s = await hubBench()
+  await s.join()
+  const sent = [await s.start(), await s.start(buildThrough(s.HUB, s.laptop, true)), await s.start()]
+  assert.deepEqual(sent.map(run => run.queuedCause), [null, null, 'computer_full'])
+  assert.equal(sent[2]?.queuedReason, 'Waiting for “Laptop”. This is next.')
+  const given = await s.beat(s.laptop)
+  assert.deepEqual(given.map(spec => spec.id), sent.slice(0, 2).map(run => run.id))
+  const running = given.map(spec => spec.id)
+  assert.deepEqual(await s.beat(s.laptop, { running }), [])
+  await s.settled()
+  assert.equal((await s.run(sent[2]!.id)).queuedCause, 'computer_full')
+  await s.finish(s.laptop, given[0]!.id, given[0]!.leaseToken)
+  assert.deepEqual((await s.beat(s.laptop, { running: running.slice(1) })).map(spec => spec.id), [sent[2]?.id])
+})
+
+test('ROUTER=off: a job through a hub waits for no line, as before', async () => {
+  const s = await hubBench({ router: false })
+  await s.join()
+  const named: Partial<StartInput> = { agent: 'claude', machineId: s.laptop.machineId }
+  const sent = [await s.start(named), await s.start(named), await s.start(buildThrough(s.HUB, s.laptop, false))]
+  assert.deepEqual(sent.map(run => run.queuedCause), [null, null, null])
+  assert.equal((await s.beat(s.laptop)).length, 3)
+})
+
+test('each reason the runner gives when a job through a hub ends reaches the page as it is', async () => {
+  const s = await hubBench()
+  await s.join()
+  for (const reason of ['hub_off', 'hub_left', 'hub_refused', 'hub_no_account', 'hub_account_refused'] satisfies WorkFailure[]) {
+    const run = await s.start()
+    const [spec] = await s.beat(s.laptop)
+    await s.finish(s.laptop, run.id, spec!.leaseToken, { type: 'failed', error: 'It ended.', reason })
+    assert.deepEqual([(await s.run(run.id)).state, (await s.run(run.id)).reason], ['failed', reason])
+  }
+})
+
+test('a computer that the hub turned away has no place on it', async () => {
+  const s = await hubBench()
+  const id = await s.join()
+  const callers = [{ join: id, lastUsedAt: null, refused: 'removed_on_hub' }]
+  await s.poll(s.desktop, [], [], SIGNED_OUT.agents, { hub: { rev: null, state: { ...REPORT, callers } } })
+  const run = await s.start()
+  assert.deepEqual([await s.beat(s.laptop), (await s.run(run.id)).choice?.source], [[], null])
+})
+
+test('while a computer takes work, stopping its join waits, so no job goes out on a join that is gone', async () => {
+  const s = await hubBench()
+  const id = await s.join()
+  let stopped = false
+  let leaving: Promise<unknown> | undefined
+  await s.platform.db.tx(async tx => {
+    assert.deepEqual(await s.machines.hubs.hold(tx, s.person.accountId, s.laptop.machineId), { join: id, name: 'Desktop', hub: s.desktop.machineId })
+    leaving = s.leave().then(() => (stopped = true))
+    for (const end = Date.now() + 5000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 10))) {
+      const { rowCount } = await s.platform.db.query("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")
+      if (rowCount) break
+    }
+    assert.equal(stopped, false)
+  })
+  await leaving
+  assert.deepEqual([stopped, await s.platform.db.tx(tx => s.machines.hubs.hold(tx, s.person.accountId, s.laptop.machineId))], [true, null])
+})
+
+test('a chat tells the hub that it is a chat', async () => {
+  const s = await hubBench()
+  const id = await s.join()
+  await s.start()
+  assert.deepEqual((await s.beat(s.laptop)).map(spec => spec.hub), [{ join: id, name: 'Desktop', kind: 'chat' }])
+})
+
+for (const router of [true, false]) test(`with ${router ? 'the rule on' : 'ROUTER=off'} a chat turn goes through the hub, and says so when the hub doesn’t answer`, async () => {
+  const s = await hubBench({ router })
+  const { accountId } = s.person
+  const ended: string[] = []
+  const turns = s.runs.chatTurns({ begin: async () => 'Answer this', ended: async (_tx, _account, _turn, outcome) => ended.push(outcome.state) > 0 })
+  assert.ok(await turns.waits(accountId))
+  const id = await s.join()
+  await s.turn(false)
+  assert.deepEqual(await turns.queue(accountId, 'turn_1'), { state: 'hub_off', computer: 'Desktop' })
+  await s.turn(true)
+  assert.equal(await turns.queue(accountId, 'turn_1'), null)
+  const [run] = await s.beat(s.laptop)
+  assert.deepEqual([run?.prompt, run?.hub], ['Answer this', { join: id, name: 'Desktop', kind: 'thread' }])
+  s.open.clear()
+  s.platform.clock.advance(60_000)
+  assert.deepEqual(await s.beat(s.laptop), [])
+  assert.deepEqual(ended, ['lost'])
+})
+
+test('a pick of only the program stays with the hub the conversation used, also when that hub is gone', async () => {
+  const s = await hubBench()
+  await s.join()
+  const run = await s.start({ pick: { source: s.HUB } })
+  const [given] = await s.beat(s.laptop)
+  await s.finish(s.laptop, given!.id, given!.leaseToken)
+  await s.leave()
+  await s.side(s.laptop, SIGNED_IN)
+  const next = await s.start({ sessionId: run.sessionId, pick: { agent: 'claude' } })
+  assert.deepEqual(await s.beat(s.laptop), [])
+  assert.deepEqual(await s.why(next.id), ['queued', 'source_gone', GONE])
+})
+
+test('a job through a hub never names the computer’s own sign-in to it, also when it is handed out again', async () => {
+  const s = await hubBench({ laptop: SIGNED_IN })
+  await s.join()
+  const mine = await s.start({ pick: { source: `claude/mark/${MARK}` } })
+  const [own] = await s.beat(s.laptop)
+  assert.deepEqual([own?.id, own?.signIn?.mark, own?.hub], [mine.id, MARK, undefined])
+  await s.finish(s.laptop, own!.id, own!.leaseToken)
+  await s.start({ pick: { source: s.HUB } })
+  await s.start(buildThrough(s.HUB, s.laptop, true))
+  for (let time = 0; time < 2; time++) {
+    const given = await s.beat(s.laptop)
+    assert.deepEqual(given.map(spec => [spec.hub?.name, spec.hub?.kind, 'signIn' in spec]).toSorted(), [['Desktop', 'build', false], ['Desktop', 'chat', false]])
+    s.platform.clock.advance(60_000)
+  }
+})

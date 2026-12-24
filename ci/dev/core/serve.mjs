@@ -26,7 +26,7 @@ function assetsFromVite(vite) {
     async fetch(input) {
       const url = new URL(input instanceof Request ? input.url : input)
       if (!url.pathname.startsWith(APP)) return new Response(LANDING, { headers: { 'content-type': 'text/html; charset=utf-8' } })
-      const path = [APP + 'login', APP + 'choose'].includes(url.pathname) ? url.pathname + '.html' : url.pathname
+      const path = [APP + 'login', APP + 'choose', APP + 'unsent'].includes(url.pathname) ? url.pathname + '.html' : url.pathname
       return fetch(new URL(path + url.search, vite.origin), { headers: { accept: 'text/html' } })
     },
   }

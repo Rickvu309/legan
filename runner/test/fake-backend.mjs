@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 
-export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0, cutInputs = 0, cutDraft = null, newest, signs = true, me = {}, joins = true } = {}) {
+export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0, cutInputs = 0, cutDraft = null, newest, sameAccount = true, signs = true, me = {}, joins = true } = {}) {
   const hub = fakeHub(() => { wake(); changed() })
   const codes = new Map()
   const tokens = new Map()
@@ -64,12 +64,13 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       const { code, name, os, previousToken } = json()
       if (!codes.has(code) || codes.get(code).used) return send(res, 400, error('pairing_code_invalid', 'That pairing code is not valid.'))
       codes.get(code).used = true
-      if (tokens.has(previousToken)) { machines.get(tokens.get(previousToken)).revoked = true; wake() }
+      const earlier = machines.get(tokens.get(previousToken))
+      if (earlier) { earlier.revoked = true; wake() }
       const machineId = id('mch')
       const token = randomBytes(32).toString('base64url')
       tokens.set(token, machineId)
       machines.set(machineId, { id: machineId, name, os, revoked: false, polls: 0, agents: [] })
-      return send(res, 200, { token, machineId })
+      return send(res, 200, { token, machineId, ...(sameAccount !== undefined && { sameAccount: earlier ? sameAccount : false }) })
     }
     const machineId = machineOf(req)
     log.push({ route, machineId, at: Date.now() })
@@ -294,7 +295,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
     },
     dropEvents(when) { drops.push(when) },
     pollModes, pollTimes,
-    behave(next) { ({ beatMs, holdMs, newest, cutUploads } = { beatMs, holdMs, newest, cutUploads, ...next }) },
+    behave(next) { ({ beatMs, holdMs, newest, cutUploads, sameAccount } = { beatMs, holdMs, newest, cutUploads, sameAccount, ...next }) },
     events: runId => [...runs.get(runId).events.values()].sort((a, b) => a.seq - b.seq),
     until,
     settled: (runId, ms) => until(() => ['done', 'failed', 'stopped', 'waiting_input'].includes(runs.get(runId).status) && runs.get(runId), ms, `run ${runId} to settle`),
