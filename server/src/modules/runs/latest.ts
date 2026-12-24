@@ -23,7 +23,7 @@ type Row = {
 
 export const LATEST_RUNS = `select distinct on (session_id) id, session_id, issue_id, document_id, state, queued_cause, question,
   state = 'stopped' and stop_requested_at is null as interrupted, lost_while, created_at, claimed_at, lease_expires_at, ended_at, factory, work->>'order' as work_order
-  from runs_runs where account_id = $1 order by session_id, n desc`
+  from runs_runs where account_id = $1 and kind is distinct from 'checks' order by session_id, n desc`
 
 const iso = (date: Date | null) => date?.toISOString() ?? null
 

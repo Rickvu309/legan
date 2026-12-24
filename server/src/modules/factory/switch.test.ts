@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { factoryOn } from './switch.ts'
 import { BODY, setup } from './testing/bench.ts'
-import { evidence, setupBuilds } from './testing/builds.ts'
+import { evidence, REPO, setupBuilds } from './testing/builds.ts'
 import { setupDeliveries } from './testing/deliveries.ts'
 
 const accepted = async () => {
@@ -36,6 +36,7 @@ const REFUSED: Record<string, (t: Bench) => { path?: string; body: Record<string
   'POST /factory/work-orders/:id/attempts': t => ({ path: `/factory/work-orders/${t.id}/attempts`, body: { ...request, machine: t.desk.machineId, account: t.desk.account } }),
   'POST /factory/attempts/:id/review': t => ({ path: `/factory/attempts/${t.attemptId}/review`, body: { ...request, after: 'review-1', decision: 'accepted', changesShown: true } }),
   'POST /factory/attempts/:id/deliver': t => ({ path: `/factory/attempts/${t.attemptId}/deliver`, body: request }),
+  'POST /factory/checks': t => ({ body: { ...request, machine: t.desk.machineId, repository: REPO } }),
   'POST /factory/deliveries/:id/refresh': () => ({ path: '/factory/deliveries/dlv_1/refresh', body: request }),
   'POST /factory/proposals/:id/accept': () => ({ path: '/factory/proposals/prp_1/accept', body: { ...request, mark: 'm' } }),
   'POST /factory/proposals/:id/dismiss': () => ({ path: '/factory/proposals/prp_1/dismiss', body: request }),

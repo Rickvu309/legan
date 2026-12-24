@@ -1,5 +1,5 @@
 import type { AgentAccount, AgentId, TargetAnswer, TargetAsk, TargetComputer, WorkAvailability, WorkBlock, WorkFailure, WorkTargets } from '../../../../shared/index.ts'
-import { isBehind } from './install.ts'
+import { isBehind, TRIES_CHECKS_FROM } from './install.ts'
 import type { Computer } from './store.ts'
 
 export type WorkAsk = { computer: Computer | null; repository: string | null; account: AgentAccount | null; accountComputer: Computer | null }
@@ -77,6 +77,13 @@ export function workAvailability({ computer, repository, account, accountCompute
   if (there) return blocked(there)
   if (elsewhere && !accountComputer.proxy) return blocked(onAccount('proxy_off', `The proxy on ${accountComputer.name} is off, so only builds on ${accountComputer.name} can use this account. Run ${LEGAN} proxy on there.`))
   return { block: null, warning: warningFor(computer, accountComputer) }
+}
+
+export function checksBlock(computer: Computer | null, repository: string): WorkBlock | null {
+  if (!computer) return REMOVED
+  const block = computerBlock(computer, 'computer') ?? repositoryBlock(computer, repository)
+  if (block) return block
+  return isBehind(computer.runnerVersion ?? '0.0.0', TRIES_CHECKS_FROM) ? onComputer('runner_outdated', `Legan on ${computer.name} is too old to try the checks. It updates itself when it is idle, so try again later.`) : null
 }
 
 export function targetFor(ask: TargetAsk, computers: readonly Computer[], account: AgentAccount | null): TargetAnswer {

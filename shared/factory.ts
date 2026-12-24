@@ -191,6 +191,16 @@ export type WorkSpec =
     body: string
     pullRequest: number | null
   }
+  | {
+    action: 'checks'
+    order: string | null
+    key: string | null
+    attempt: number | null
+    repository: string
+    commit: string | null
+    install: boolean
+    online: boolean
+  }
 
 export type WorkProxy = { machine: string; address: string | null; grant: string }
 
@@ -342,6 +352,22 @@ export type WorkDelivery = {
   reason: WorkFailure | string | null
   startedAt: string
   endedAt: string | null
+}
+
+export type CheckedCommit = { commit: string; install: WorkCheck | null; checks: WorkCheck[] }
+
+export type CheckTry = {
+  id: string
+  machine: string
+  repository: string
+  run: string
+  state: 'running' | 'done' | 'failed'
+  reason: WorkFailure | string | null
+  error: string | null
+  commit: string | null
+  at: string
+  install: WorkCheck | null
+  checks: WorkCheck[]
 }
 
 export type MachineRepository = {

@@ -20,12 +20,13 @@ import { createStore } from './store.ts'
 import { createSuggestionLane } from './suggestions.ts'
 import { createBuildGate, createSwitch, createSwitchState, factoryOn } from './switch.ts'
 import { createTests } from './tests.ts'
+import { createTries } from './tries.ts'
 import { createOrders, createWorkOrders } from './workOrders.ts'
 
 export type FactoryHandle = { needs(accountId: AccountId, known: Known): Promise<Need[]> }
 
 const FROZEN = ['id', 'key', 'project', 'createdAt'] as const
-const FACTS = ['factoryRevisions', 'workAttempts', 'workReviews', 'specProposals', 'guidanceNotes', 'workDeliveries', 'factorySuggestions'] as const
+const FACTS = ['factoryRevisions', 'workAttempts', 'workReviews', 'specProposals', 'guidanceNotes', 'workDeliveries', 'factorySuggestions', 'checkTries'] as const
 const KEYED = ['testCases', 'testRuns', 'feedback', 'feedbackThemes'] as const
 const EDITED = ['factoryPhases', 'factoryComments'] as const
 
@@ -66,7 +67,7 @@ export const factory: Module<FactoryHandle> = {
     context.machines.buildGate(context.buildGate)
     context.runs.workGrants(context.machines.grants)
     context.runs.buildGate(context.buildGate)
-    const lanes = [createSwitchState, createRequirements, createBlueprints, createWorkOrders, createTests, createCustomerFeedback, createAttempts, createReviews, createDeliveries, createSuggestionLane, createAgentLane].map((create): Lane => create(context))
+    const lanes = [createSwitchState, createRequirements, createBlueprints, createWorkOrders, createTests, createCustomerFeedback, createAttempts, createReviews, createDeliveries, createTries, createSuggestionLane, createAgentLane].map((create): Lane => create(context))
     context.runs.onWorkChange(async (accountId, run) => {
       for (const lane of lanes) await lane.changed?.(accountId, run)
     })

@@ -1,5 +1,7 @@
 export const LATEST_RUNNER_VERSION = '0.2.99'
 
+export const TRIES_CHECKS_FROM = '0.2.99'
+
 const DEFAULT_SITE = 'https://legan.app'
 
 export type InstallCommands = { unix: string; windows: string }

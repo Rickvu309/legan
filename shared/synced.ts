@@ -1,7 +1,7 @@
 import type { AgentChat, AgentProfile, AgentRun, AgentSession, Automation, AutomationRun, Channels, ChannelMessage, Computer, ComputerSettings, ThisComputer } from './agents.ts'
 import type { DeckTemplate, DeletedDocument, Doc, DocumentGuideline, DocumentTemplate, DocumentVersion, DocumentViewChoice, HomeDocumentView, LibraryItem } from './documents.ts'
 import type {
-  AgentAccount, Blueprint, FactoryComment, FactoryPhase, FactorySuggestion, FactoryViews, Feedback, FeedbackTheme, GuidanceNote, Requirement, SpecProposal, SpecRevision, TestCase, TestResult, TestRun, WorkAttempt, WorkDelivery, WorkOrder, WorkReview,
+  AgentAccount, Blueprint, CheckTry, FactoryComment, FactoryPhase, FactorySuggestion, FactoryViews, Feedback, FeedbackTheme, GuidanceNote, Requirement, SpecProposal, SpecRevision, TestCase, TestResult, TestRun, WorkAttempt, WorkDelivery, WorkOrder, WorkReview,
 } from './factory.ts'
 import type { AccessRequest, Favorite, Initiative, Invite, Label, LabelGroup, LabelMeta, OrgPerson, OrgView, Person, Project, Sidebar, Team, Workspace } from './org.ts'
 import type { AuditEntry, Connection, DeviceSession, ImportJob, Invoice, Settings } from './settings.ts'
@@ -48,6 +48,7 @@ export type SyncedRecords = {
   specProposals: SpecProposal
   guidanceNotes: GuidanceNote
   workDeliveries: WorkDelivery
+  checkTries: CheckTry
   agentAccounts: AgentAccount
   factoryPhases: FactoryPhase
   factoryComments: FactoryComment
@@ -105,7 +106,7 @@ export type SyncedKinds = { [K in keyof SyncedRecords]: 'records' } & { [K in ke
 export type SyncedState = { [K in keyof SyncedRecords]: SyncedRecords[K][] } & { [K in keyof SyncedValues]: SyncedValues[K] } & { [K in keyof SyncedMaps]: Record<string, SyncedMaps[K]> }
 
 export type FactoryKey =
-  | 'requirements' | 'blueprints' | 'factoryRevisions' | 'workOrders' | 'workAttempts' | 'workReviews' | 'specProposals' | 'guidanceNotes' | 'workDeliveries' | 'agentAccounts'
+  | 'requirements' | 'blueprints' | 'factoryRevisions' | 'workOrders' | 'workAttempts' | 'workReviews' | 'specProposals' | 'guidanceNotes' | 'workDeliveries' | 'checkTries' | 'agentAccounts'
   | 'factoryPhases' | 'factoryComments' | 'factorySuggestions' | 'testCases' | 'testRuns' | 'testResults' | 'feedback' | 'feedbackThemes' | 'factoryViews'
 
 export type UnseededKey = 'agentModel' | 'documentView' | 'projectsView' | 'initiativesView' | 'viewsView' | 'agentRuns' | 'computers' | 'documentVersions' | FactoryKey
