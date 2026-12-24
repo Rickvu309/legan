@@ -20,7 +20,7 @@ export async function askLegan(request, signal, lent = false) {
 
 export function failureOf(error, lent = false) {
   if (lent && error instanceof Revoked) return new ProxyFailure('machine_revoked', 'The computer with the account was removed from Legan. Connect it again, or choose another account.')
-  if (error instanceof Revoked) return new ProxyFailure('machine_revoked', 'This computer is no longer connected to Legan. Connect it again in Settings, Computers.')
+  if (error instanceof Revoked) return new ProxyFailure('machine_revoked', 'This computer is no longer connected to Legan. Connect it again on Router.')
   if (error instanceof Refused) return new ProxyFailure(error.code ?? 'grant_refused', error.message)
   if (error instanceof Unreachable) return Object.assign(new ProxyFailure('grant_refused', 'Legan couldn’t be reached to check that this run is allowed. Check the internet connection, then run it again.'), { unheard: true })
   return error

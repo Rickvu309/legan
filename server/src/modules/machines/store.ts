@@ -41,7 +41,7 @@ const newToken = (): string => TOKEN_PREFIX + randomBytes(32).toString('base64ur
 export type Store = {
   createPairingCode(accountId: AccountId, owner?: AccountId): Promise<PairingCode>
   forgetPairFailures(): Promise<void>
-  pair(client: string, input: PairInput, onRevoked: (machineId: MachineId) => void): Promise<{ token: string; machineId: MachineId }>
+  pair(client: string, input: PairInput, onRevoked: (machineId: MachineId) => void): Promise<{ token: string; machineId: MachineId; sameAccount: boolean }>
   byToken(token: string): Promise<{ machineId: MachineId; accountId: AccountId; name: string } | null>
   heartbeat(machineId: MachineId, report: Report): Promise<boolean>
   list(accountId: AccountId): Promise<Computer[]>
@@ -49,6 +49,7 @@ export type Store = {
   revoke(accountId: AccountId, machineId: MachineId, onRevoked: () => void): Promise<boolean>
   setPaused(accountId: AccountId, machineId: MachineId, paused: boolean): Promise<Computer | null>
   askToLook(accountId: AccountId, machineId: MachineId): Promise<boolean>
+  setAtOnce(accountId: AccountId, machineId: MachineId, atOnce: number): Promise<Computer | null>
   mayClaim(tx: Tx, machineId: MachineId): Promise<boolean>
   hold(tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<Computer[]>
   revokedAmong(machineIds: MachineId[]): Promise<MachineId[]>
@@ -91,7 +92,7 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
       await db.query('delete from machines_pair_failures where failed_at <= $1', [new Date(clock.now().getTime() - PAIR_FAILURE_WINDOW_MS)])
     },
 
-    async pair(client: string, input: PairInput, onRevoked: (machineId: MachineId) => void): Promise<{ token: string; machineId: MachineId }> {
+    async pair(client: string, input: PairInput, onRevoked: (machineId: MachineId) => void): Promise<{ token: string; machineId: MachineId; sameAccount: boolean }> {
       const now = clock.now()
       const since = new Date(now.getTime() - PAIR_FAILURE_WINDOW_MS)
       const { rows } = await db.query<{ n: number }>('select count(*)::int as n from machines_pair_failures where client = $1 and failed_at > $2', [client, since])
@@ -106,31 +107,30 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
           [sha256(normalizeCode(input.code)), now],
         )
         const code = used.rows[0]
-        if (!code) return false
+        if (!code) return null
         const { account_id: accountId, owner } = code
         await tx.query(
           'insert into machines_computers (id, account_id, owner_id, name, os, token_hash, created_at) values ($1, $2, $3, $4, $5, $6, $7)',
           [machineId, accountId, owner, input.name, input.os, sha256(token), now],
         )
-        if (input.previousToken) {
-          const replaced = await tx.query<{ id: MachineId; name: string }>(
-            'select id, name from machines_computers where token_hash = $1 and account_id = $2 and revoked_at is null for update',
-            [sha256(input.previousToken), accountId],
-          )
-          for (const { id, name } of replaced.rows) {
-            const before = { accountId, machineId: id, name }
-            await takeOver(tx, before, { accountId, machineId, name: input.name })
-            await drop(tx, before, () => onRevoked(id))
-          }
+        const earlier = input.previousToken && (await tx.query<{ id: MachineId; name: string; account_id: AccountId; owner: AccountId; revoked: boolean }>(
+          'select id, name, account_id, coalesce(owner_id, account_id) as owner, revoked_at is not null as revoked from machines_computers where token_hash = $1 for update',
+          [sha256(input.previousToken)],
+        )).rows[0]
+        const sameAccount = !!earlier && earlier.account_id === accountId && earlier.owner === owner
+        if (earlier && !earlier.revoked) {
+          const before = { accountId: earlier.account_id, machineId: earlier.id, name: earlier.name }
+          if (sameAccount) await takeOver(tx, before, { accountId, machineId, name: input.name })
+          await drop(tx, before, () => onRevoked(before.machineId))
         }
         await mirror.reconcile(tx, machineId)
-        return true
+        return { sameAccount }
       })
       if (!paired) {
         await db.query('insert into machines_pair_failures (client, failed_at) values ($1, $2)', [client, now])
         throw new HttpError(400, 'pairing_code_invalid', 'That pairing code is not valid. It may be mistyped, used already, or older than 10 minutes.')
       }
-      return { token, machineId }
+      return { token, machineId, ...paired }
     },
 
     async byToken(token: string): Promise<{ machineId: MachineId; accountId: AccountId; name: string } | null> {
@@ -209,6 +209,20 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
         [accountId, machineId, REVOKED_CHANNEL, LOOK],
       )
       return rowCount === 1
+    },
+
+    async setAtOnce(accountId: AccountId, machineId: MachineId, atOnce: number): Promise<Computer | null> {
+      return db.tx(async tx => {
+        const { rows } = await tx.query<ListedRow>(
+          `update machines_computers set at_once = $3 where account_id = $1 and id = $2 and revoked_at is null returning ${COLUMNS}`,
+          [accountId, machineId, atOnce],
+        )
+        const row = rows[0]
+        if (!row) return null
+        await changed(tx, { accountId, machineId, name: row.name }, 'limit')
+        await mirror.reconcile(tx, machineId)
+        return toComputer(row)
+      })
     },
 
     async mayClaim(tx: Tx, machineId: MachineId): Promise<boolean> {

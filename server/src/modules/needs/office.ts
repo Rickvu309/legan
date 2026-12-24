@@ -12,7 +12,7 @@ type Fact = Pick<Need, 'reason' | 'step' | 'since'> & { id?: string }
 const ISSUE_FIELDS = ['title', 'status', 'project', 'dueDate', 'draft', 'declined'] satisfies (keyof Item)[]
 const CLOSED: ReadonlySet<string | undefined> = new Set(['done', 'canceled', 'duplicate'])
 
-const GET_GOING: Record<QueuedCause, string> = {
+const GET_GOING: Record<Exclude<QueuedCause, 'computer_full'>, string> = {
   no_computer: 'Connect a computer',
   all_offline: 'Wake up a computer',
   all_paused: 'Resume a computer',
@@ -24,7 +24,6 @@ const GET_GOING: Record<QueuedCause, string> = {
   sign_in: 'Get its AI account ready',
   source_gone: 'Sign in to its AI account again',
   hub_off: 'Turn on the hub',
-  computer_full: 'Wait for its turn',
   still_held: 'Stop it and send it again',
 }
 
@@ -43,6 +42,7 @@ function factOf(run: Latest): Fact {
     case 'stopped':
       return failed('Start it again')
     case 'queued':
+      if (run.queuedCause === 'computer_full') return { reason: 'working', step: 'Waiting for its turn', since: run.createdAt }
       return run.queuedCause
         ? { id: `waiting:${run.id}:computer`, reason: 'waiting', step: GET_GOING[run.queuedCause], since: run.createdAt }
         : { reason: 'working', step: 'Starting', since: run.createdAt }

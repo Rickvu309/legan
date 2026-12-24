@@ -6,11 +6,13 @@ export const tokens = (text: string): number => Math.ceil(Buffer.byteLength(text
 
 const oneLine = (text: string): string => text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, ' ').trim()
 
-const whole = (text: string): string => text.replace(/[\uD800-\uDBFF]$/, '')
+export const whole = (text: string): string => text.replace(/[\uD800-\uDBFF]$/, '')
 
 export const short = (text: string, chars: number): string => (text.length > chars ? `${whole(text.slice(0, chars - 1)).trimEnd()}…` : text)
 
 export const safeTitle = (title: string): string => short(oneLine(withoutAddresses(oneLine(title), () => false, '[link]')), TITLE_CHARS)
+
+export const folded = (text: string): string => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replaceAll('đ', 'd')
 
 export const firstWords = (text: string | null): string => short(oneLine(text ?? ''), 80)
 

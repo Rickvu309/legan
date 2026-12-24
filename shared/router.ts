@@ -8,6 +8,8 @@ export type SourceReason = 'picked' | 'your_setting' | 'default_agent' | 'contin
 
 export type ComputerReason = 'picked' | 'your_default' | 'holds_conversation' | 'has_repository' | 'same_source' | 'built_here'
 
+export type HubBecause = 'no_sign_in' | 'no_sign_in_there'
+
 export type SourcePick = ({ source: string; agent?: AgentId } | { source?: null; agent: AgentId }) & { model?: string | null; machine?: string | null }
 
 export type SourceState = 'ready' | 'offline' | 'paused' | 'agent_missing' | 'agent_not_ready' | 'agent_outdated' | 'runner_outdated' | 'windows' | 'signed_out' | 'expired' | 'changed' | 'disconnected' | 'hub_off'
@@ -26,6 +28,8 @@ export type SourcePlace = {
   unmarked?: boolean
   version?: string | null
   shares: boolean
+  hub?: string
+  off?: true
 }
 
 export type SourceComputer = { id: string; name: string; owner: string; state: 'ready' | 'offline' | 'paused'; repositories: readonly string[] }
@@ -37,9 +41,9 @@ export type SourceFacts = { places: readonly SourcePlace[]; computers: readonly 
 export type SourceRoutes = Partial<Record<AiKind, SourceSetting>>
 
 export type SourceAnswer = {
-  chosen: { agent: AgentId | null; source: string | null; label: string | null; model: string | null; machine: string | null; account: string | null; reason: SourceReason; because: ComputerReason | null } | null
+  chosen: { agent: AgentId | null; source: string | null; label: string | null; model: string | null; machine: string | null; account: string | null; reason: SourceReason; because: ComputerReason | null; hubBecause?: HubBecause } | null
   waiting: { cause: QueuedCause; text: string } | null
   refused: { reason: string; text: string; machine: string | null; account: string | null } | null
 }
 
-export type RunChoice = { kind: WorkKind; source: string | null; label: string | null; reason: SourceReason | null; computer: ComputerReason | null }
+export type RunChoice = { kind: WorkKind; source: string | null; label: string | null; reason: SourceReason | null; computer: ComputerReason | null; hubBecause?: HubBecause }

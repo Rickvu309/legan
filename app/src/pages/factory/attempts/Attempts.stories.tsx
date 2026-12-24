@@ -282,6 +282,14 @@ export const Lost: Story = {
   },
 }
 
+export const LostSaysWhy: Story = {
+  ...scene({ stage: 'failed', attempts: [attempt(1, 'lost')], steps: { 'run-1': { run: { choice: { kind: 'build', source: 'claude/mark/one', label: 't•••@k•••.com', reason: 'picked', computer: 'picked' } } } } }),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(await one.findByText('Claude Code, t•••@k•••.com on Studio Mac. You chose Claude Code and the computer.')).toBeVisible()
+  },
+}
+
 export const ChangesRequested: Story = {
   ...scene({ stage: 'changes_requested', attempts: [first()], reviews: [review(1, 'changes_requested')] }),
   play: async ({ canvasElement }) => {
