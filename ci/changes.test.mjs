@@ -79,6 +79,10 @@ test('the lists of fields a run’s prompt reads also run the static lane, where
   assertSelects(['server/src/modules/runs/context.ts'], factory)
 })
 
+test('the example rows that Home and the server agree on also run the static lane, where the app reads them', () => {
+  assertSelects(['server/src/modules/factory/testing/homeCases.json'], { lanes: ['static', 'server', 'image', 'journeys', 'factory'], stories: null })
+})
+
 test('the chart values and page text rules the export shares with the app run both the server and the app lanes', () => {
   for (const path of ['chartValues.json', 'docxText.ts'].flatMap(f => ['server/src/modules/documents/' + f, 'app/src/pages/workspace/documents/' + f])) {
     assertSelects([path], { lanes: ['static', 'ui', 'stories', 'parity', 'cli-unit', 'server', 'site', 'image', 'journeys'], stories: 'affected' })
