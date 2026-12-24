@@ -212,6 +212,19 @@ test('a note on a check that is too long is shortened, and the build still count
   assert.deepEqual([done?.state, done?.evidence?.checks[0]?.reason], ['done', `${'n'.repeat(1999)}…`])
 })
 
+test('the package files a build changed are kept with it, and a list Legan can’t read never costs the build', async () => {
+  const s = await bench()
+  const changed = { changed: ['package.json', 'web/package-lock.json'] }
+  for (const [attempt, packages, kept] of [[1, changed, changed], [2, { changed: 'package.json' }, undefined], [3, undefined, undefined]] as const) {
+    const run = await s.start(work(s.laptop.machineId, attempt))
+    const { leaseToken } = only(await s.claim(s.laptop.token))
+    const reported = { ...evidence({ branch: branchOf(attempt) }), ...(packages && { packages }) }
+    await s.report(s.laptop.token, run.id, leaseToken, [{ seq: 1, type: 'done', text: 'x', evidence: reported }])
+    const done = await s.runs.get(s.accountId, run.id)
+    assert.deepEqual([done?.state, done?.evidence?.packages], ['done', kept], String(attempt))
+  }
+})
+
 test('a stop that races a finish keeps what the computer reports: finished if it finished, stopped if it stopped', async () => {
   const s = await bench()
   for (const [attempt, end, state] of [[1, { type: 'done', text: 'Done', evidence: evidence() }, 'done'], [2, { type: 'stopped' }, 'stopped']] as const) {

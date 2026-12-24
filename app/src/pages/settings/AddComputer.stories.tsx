@@ -90,7 +90,7 @@ function OnMac({ Story }: { Story: StoryFn }) {
 }
 const onMac: Decorator = Story => <OnMac Story={Story} />
 
-const computersPage = (computers: Computer[]) => page('/settings/agents/computer', { setup: () => update({ computers }) })
+const computersPage = (computers: Computer[]) => page('/router', { setup: () => update({ computers }) })
 
 function Opened({ Story, joining }: { Story: StoryFn; joining: Computer | undefined }) {
   useEffect(() => {
