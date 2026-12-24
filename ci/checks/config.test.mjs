@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { compare, configNames, deployNames, railwayNames } from './config.mjs'
+import { compare, configNames, deployNames, productSettings, railwayNames } from './config.mjs'
 
 test('reads the names from each file', () => {
   assert.deepEqual(configNames("const schema = z.object({\n  DATABASE_URL: secret,\n  PORT: z.coerce.number()\n    .default(8787),\n})\n"), ['DATABASE_URL', 'PORT'])
@@ -26,6 +26,12 @@ test('fails a name in railway.ts or the table that the server does not read', ()
     'OLD_KEY is in .railway/railway.ts but server/src/platform/config.ts does not read it.',
     'GONE has a row in docs/LEGAN-DEPLOY.md but server/src/platform/config.ts does not read it.',
   ])
+})
+
+test('an address setting of a product may be in railway.ts and the table, and need not be', () => {
+  const optional = productSettings([{ key: 'task' }, { key: 'work-room' }])
+  assert.deepEqual(optional, ['TASK_ORIGIN', 'WORK_ROOM_ORIGIN'])
+  assert.deepEqual(compare({ ...good, railway: [...good.railway, 'TASK_ORIGIN'], deploy: [...good.deploy, 'TASK_ORIGIN'], optional }), [])
 })
 
 test('fails when a file can no longer be read', () => {

@@ -4,7 +4,7 @@ import { isHubKey } from '../machines/index.ts'
 import type { QueuedCause, SourceAnswer, SourceFacts, SourcePick, SourcePlace, SourceState, WorkKind } from '../../../../shared/index.ts'
 import { decide, mayUse, placeFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts } from './rule.ts'
 import { defaultComputer, settingFor } from './setting.ts'
-import { AGENT_NAMES, saysWaiting } from './waits.ts'
+import { AGENT_NAMES, isAddress, saysWaiting } from './waits.ts'
 
 export type Known = SourceFacts & { settings: unknown; blocked: ReadonlyMap<string, 'runner_outdated' | 'windows'>; knowModes: ReadonlySet<string>; limits: ReadonlyMap<string, number>; builders: ReadonlySet<string> }
 
@@ -45,8 +45,9 @@ const says = (kind: WorkKind, bound: Bound, { source, waits }: Placed, known: Kn
 
 export type Look = Placed & { waiting: { cause: QueuedCause; text: string } | null }
 
-export function placeAgain(kind: WorkKind, bound: Bound, starter: string, known: Known, modes = false): Look {
-  const placed = placeFor(bound, factsFor(kind, starter, known, modes))
+export function placeAgain(kind: WorkKind, bound: Bound, starter: string, known: Known, { modes = false, label = null }: { modes?: boolean; label?: string | null } = {}): Look {
+  const now = placeFor(bound, factsFor(kind, starter, known, modes))
+  const placed = isAddress(now.source) && now.label === null && now.waits && label !== null ? { ...now, label, waits: { ...now.waits, name: label } } : now
   return { ...placed, waiting: says(kind, bound, placed, known) }
 }
 
@@ -56,7 +57,7 @@ function refusal(asked: Asked, { refused, waits, source = null }: Extract<Decisi
   const own = known.computers.filter(c => mayUse(c, asked.starter))
   const near = own.find(c => c.id === asked.pick?.machine || (!asked.pick?.machine && c.name === waits?.computer))?.id ?? null
   const agent = picked[0]?.agent ?? asked.pick?.agent ?? settingFor(asked.kind, known.settings, asked.outside).agent
-  const usable = picked.length ? picked : known.places.filter(p => p.agent === agent && p.machine === near)
+  const usable = picked.length ? picked : known.places.filter(p => p.agent === agent && p.machine === near && !p.custom)
   const account = accountAt(usable.find(p => p.machine === near) ?? usable[0])
   const said = waits && saysWaiting(waits, { kind: asked.kind, agent, source: asked.pick?.source ?? source, computers: known.computers })
   const text = said?.text ?? `${AGENT_NAMES[agent]} can’t start this now.`

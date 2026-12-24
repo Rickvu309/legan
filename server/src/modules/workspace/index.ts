@@ -3,10 +3,10 @@ import { HttpError, type AccountId, type Module, type Tx } from '../../platform/
 import { identity } from '../identity/index.ts'
 import { LIMITS } from './limits.ts'
 import { applyBatch, inTx, markInPlace, unmarkInPlace } from './mutate.ts'
-import { readChanges, readList, readOne, readSnapshot, readValue } from './read.ts'
+import { readChanges, readIds, readList, readOne, readSnapshot, readValue } from './read.ts'
 import { workspaceRoutes } from './routes.ts'
 import { createSubscriptions } from './subscribe.ts'
-import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, issueCreated, issueDocumentSet, isOutside, issueMarked, issueOf, issueWebSet, noticeAdded, noticeAdds, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
+import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, issueCreated, issueDocumentSet, isOutside, leganMayRead, issueMarked, issueOf, issueWebSet, noticeAdded, noticeAdds, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
 
 export { WorkspaceError } from './mutate.ts'
 export { LIMITS as WORKSPACE_LIMITS } from './limits.ts'
@@ -65,16 +65,18 @@ export type WorkspaceHandle = {
   mutate<C extends string>(accountId: AccountId, origin: Origin, mutations: readonly Mutation<C>[], options?: { tx?: Tx }): Promise<MutationResult[]>
   snapshot(accountId: AccountId): Promise<Snapshot>
   get<C extends string>(accountId: AccountId, collection: C, id: string, options?: { tx?: Tx }): Promise<WorkspaceRecord<C> | null>
+  everyId(accountId: AccountId, collection: string): Promise<string[]>
   list<C extends string>(accountId: AccountId, collection: C, options?: { tx?: Tx; ids?: readonly string[]; fields?: readonly string[] }): Promise<WorkspaceRecord<C>[]>
   changesSince(accountId: AccountId, after: number, options?: { limit?: number }): Promise<ChangesSince>
   subscribe(accountId: AccountId, onChange: () => void): Promise<() => void>
   policy(collection: string, rules: Policy): void
   issue(accountId: AccountId, id: string, options?: Options): Promise<Issue | null>
-  addActivity(accountId: AccountId, origin: ServerOrigin, write: Write<{ entry: ActivityEntry }>, options?: Options): Promise<MutationResult>
+  addActivity(accountId: AccountId, origin: ServerOrigin, write: Write<{ entry: ActivityEntry; replaces?: boolean }>, options?: Options): Promise<MutationResult>
   linkActivity(accountId: AccountId, origin: ServerOrigin, write: Write<{ session: string; run: string }>, options?: Options): Promise<MutationResult>
   createIssue(accountId: AccountId, origin: ServerOrigin, write: Write<{ issue: NewIssue }>, options?: Options): Promise<MutationResult>
   setIssueDocument(accountId: AccountId, origin: ServerOrigin, write: Write<{ document: string }>, options?: Options): Promise<MutationResult>
   isOutside(data: Readonly<Record<string, unknown>>): boolean
+  leganMayRead(issue: Readonly<Record<string, unknown>>): boolean
   markOutside(accountId: AccountId, origin: ServerOrigin, write: Write<object>, options?: Options): Promise<MutationResult>
   markInPlace(tx: Tx, accountId: AccountId, collection: string, ids: readonly string[]): Promise<void>
   unmarkInPlace(tx: Tx, accountId: AccountId, collection: string, clean: () => Promise<readonly string[]>): Promise<void>
@@ -104,6 +106,7 @@ export const workspace: Module<WorkspaceHandle> = {
         inTx(platform.db, options.tx, tx => applyBatch(tx, platform.clock, rules, accountId, origin, mutations, null)),
       snapshot: accountId => readSnapshot(platform.db, accountId),
       get: (accountId, collection, id, options = {}) => readOne(options.tx ?? platform.db, accountId, collection, id),
+      everyId: (accountId, collection) => readIds(platform.db, accountId, collection),
       list: (accountId, collection, options = {}) => readList(options.tx ?? platform.db, accountId, collection, options),
       changesSince: (accountId, after, options = {}) => readChanges(platform.db, accountId, after, Math.min(options.limit ?? LIMITS.changesPerRead, LIMITS.changesPerRead)),
       subscribe: subscriptions.subscribe,
@@ -121,6 +124,7 @@ export const workspace: Module<WorkspaceHandle> = {
       createIssue: async (accountId, origin, write, options) => own(accountId, origin, issueCreated(write), options),
       setIssueDocument: (accountId, origin, write, options) => own(accountId, origin, issueDocumentSet(write), options),
       isOutside,
+      leganMayRead,
       markOutside: (accountId, origin, write, options) => own(accountId, origin, issueMarked(write), options),
       markInPlace,
       unmarkInPlace,

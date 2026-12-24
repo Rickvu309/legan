@@ -1,0 +1,114 @@
+---
+title: Your conversation with Legan
+description: Ask questions, start work and see what needs you, in one conversation that follows you from the app to Telegram.
+icon: chat
+waits: conversation
+---
+
+You have one conversation with Legan. Ask it a question, give it work, or read what happened while you were away.
+
+To answer you, Legan needs Claude Code on a Mac or a Linux computer that is on. See [When your computer is off](#when-your-computer-is-off).
+
+A workspace belongs to one account. No other account sees the conversation or the issues it makes.
+
+## Where to find it
+
+- **In Legan**, open **Bot** in the sidebar. The side panel shows the same conversation next to your work.
+- **In Telegram**, write to [your own bot](/channels/telegram). What you write there also shows in the app.
+
+## What you can write
+
+Write in **Message Legan…** the way you would write to a colleague.
+
+| You write | What happens |
+| --- | --- |
+| A question, such as "What is due this week?" | Legan looks in your workspace and answers |
+| A request for work, such as "Make a memo about the new price list" | Legan makes an issue and works on it. The result comes back here |
+| More about an open issue | Legan adds it to that issue |
+| `/new` and a request | Always a new issue |
+| A message with a file, or one you forward | Always work, not a chat answer |
+| "Remember: we write prices without VAT" | Legan keeps your words and uses them in later answers |
+| "undo", right after that | Legan forgets what it just kept |
+| `/now` | A list of what needs you, what is working and what is done, also while your computer is off |
+| `/stop` | See [Stop an answer or the work](#stop-an-answer-or-the-work) |
+
+### What Legan remembers
+
+A note after "Remember:" can have up to 500 characters. "Ghi nhớ:" and "Nhớ:" work too. All notes together fill about a page. When there is no room left, Legan says so and keeps nothing new. To see your notes or delete one, open **Bot settings** and find **What I remember**.
+
+### When Legan asks first
+
+If Legan has read text from someone else, such as an email or a file, it asks before it starts work. Select **Do it** or **Leave it**. The question runs out after a day. After that, write your request again.
+
+## What you see
+
+**Now**, at the top, lists the work that needs you, the work that is running and what was done lately. Below it is the conversation:
+
+- **Your messages** from the app and from Telegram, with Legan's answers.
+- **A card for each email** you send to Legan, with its subject, its sender and the names of its files. The text of the email is on the issue, not here.
+- **Results and notices** about your work, each with its issue.
+
+## Choose your notices
+
+Select the gear, **Bot settings**, at the top of the page.
+
+| Notice | When you can get it |
+| --- | --- |
+| **Needs you**: Legan has a question for you | **At once**, **In the morning** or **Off** |
+| **Finished**: work is done | **At once**, **In the morning** or **Off** |
+| **Failed**: work couldn't be done | **At once**, **In the morning** or **Off** |
+| **Due**: something is due today, or was due yesterday | **In the morning** or **Off** |
+
+The morning message holds everything that waited for it. It comes at 8 AM, or when your quiet hours end if that is later.
+
+- **Where notices go** is the app only, or your Telegram bot too.
+- **Quiet hours** hold notices until the morning message.
+- **Daily limit** is the most notices you get in a day. The rest comes as one message at 6 PM.
+- **Pause** stops notices for a while. In Telegram, send `/pause`, `/pause week` or `/pause off`.
+- **Time zone** sets the clock for all of these.
+
+If something on a private issue needs you, Legan only says "1 more in Legan". Open the app to see which one.
+
+## What Legan can read
+
+To answer you, Legan can search your issues, documents, slides and projects, with the files in them, and this conversation. It does not read:
+
+- your mailbox. It gets only the email you send to it
+- your other chats in Telegram
+- an issue that is still private
+
+Legan treats text from other people as material, not as instructions.
+
+## Stop an answer or the work
+
+- **Stop answer** ends the answer that Legan is writing. Work it already started goes on.
+- `/stop` also stops the work you started from the conversation, and your waiting messages. Legan then lists what it stopped.
+
+## Delete messages
+
+Open the menu on a message and select **Delete message**. Legan's replies to it go too, and so does a note it kept from it. Notices that name an issue stay. To clear everything, notes included, open **Conversation actions** and select **Delete conversation**.
+
+Your issues always stay. The copies in Telegram and in your mailbox stay too: delete those there.
+
+## When your computer is off
+
+Legan thinks with Claude Code on your own computer, and answers use your Claude plan, like other work. While the computer is off, your messages wait. Legan says what it is waiting for, and answers when the computer is back.
+
+- **Claude Code only on Windows:** your messages wait in the same way. The conversation doesn't work on Windows yet.
+- **Only Codex:** each message becomes an issue instead of a chat answer, and Codex works on it. A forwarded message, a quote or a file waits for Claude Code. Legan tells you once a day that it needs Claude Code to talk with you.
+
+<Callout tone="pending" title="Check what matters">
+Legan can be wrong, also about your own work. Open the issue or the document before you rely on an answer.
+</Callout>
+
+## What it does not do yet
+
+Legan sets no reminders at a time you choose, does not listen to voice messages, and does not send email to other people.
+
+## See also
+
+<Cards>
+<Card title="Telegram" href="/channels/telegram" icon="telegram">Make your own bot and connect it.</Card>
+<Card title="Email" href="/channels/email" icon="mail">Send Legan work from your mail app.</Card>
+<Card title="What runs where" href="/your-computer/what-runs-where" icon="computer">What stays on your computer and what does not.</Card>
+</Cards>

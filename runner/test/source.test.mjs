@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -134,6 +134,17 @@ test('company settings on this computer stop a source, and an empty file does no
   assert.match(managedSettings(at), /ai\.json$/)
   assert.throws(() => openSource({ address: 'http://127.0.0.1:1', key: KEY }, { sources: join(dir, 'sources'), managed: managedSettings(at) }), { reason: 'source_managed' })
   assert.equal(existsSync(join(dir, 'sources')), false)
+})
+
+test('a folder of company settings that can’t be read counts as company settings', { skip: UNIX.skip || (process.getuid?.() === 0 && 'root reads every folder') }, t => {
+  const dir = place(t)
+  const at = { folder: join(dir, 'company'), own: join(dir, 'own') }
+  const closed = join(at.folder, 'managed-settings.d')
+  mkdirSync(closed, { recursive: true })
+  chmodSync(closed, 0o000)
+  const found = managedSettings(at)
+  chmodSync(closed, 0o700)
+  assert.equal(found, closed)
 })
 
 test('cleaning a document leaves ordinary words, hashes and ids as they are, and takes out keys', () => {

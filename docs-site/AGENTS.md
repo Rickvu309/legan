@@ -68,7 +68,7 @@ Use for any task with two or more actions. Each `<Step>` has a short imperative 
 ```mdx
 <Steps>
 <Step title="Open Settings">
-Open **Settings**, then **Computers**.
+Open **Settings**, then **Router**.
 </Step>
 <Step title="Copy the install command">
 Select **Copy** next to the command and run it in a terminal.
@@ -101,6 +101,14 @@ Prints every product with its name, stage, line and note, and its named parts wi
 
 ```mdx
 | <Product of="task" show="name" /> | <Product of="task" show="stage" /> |
+```
+
+### When, and pages that wait
+
+`src/held.mjs` holds one switch per thing the docs must not mention yet: `OPEN = { conversation: false, notices: false }`. A page waits with `waits: conversation` in its frontmatter: while the switch is off it is in no build output, so not in the sidebar, the search, the sitemap or the Markdown forms. A sentence waits inside `When`. Give it `open` or `held`, never both. A table row waits when each of its cells does. A link to a waiting page goes inside `<When open>`, or the build fails on it. Pictures in `public/shots/` are published either way, so add those of a waiting page when it opens.
+
+```mdx
+Legan reads linked items.<When open="conversation"> In your conversation, it can also search your items.</When>
 ```
 
 ### Kbd
@@ -171,7 +179,7 @@ export const config = {
 
 - Plain, short sentences. One idea per sentence. Second person ("you"), present tense.
 - Lead with what the reader can do, not with what the feature is called.
-- Name UI exactly as it appears, in **bold**: Open **Settings**, then **Computers**.
+- Name UI exactly as it appears, in **bold**: Open **Settings**, then **Router**.
 - Each page: frontmatter title and one-line description, one short intro paragraph, then `##` sections. Task pages use `<Steps>`. End with a `## See also` section of `<Cards>` (2 to 4 cards) when there are related pages.
 - Callouts: use one only when the reader would lose time or data without it. Never stack two in a row; if a callout grows past three sentences, make it a section.
 - File names and slugs: lowercase words joined by `-`, named after what the reader does (`connect-your-computer`) or the UI name (`labels-and-lists`). Add the slug to the folder's `meta.json`.
@@ -188,7 +196,7 @@ export const config = {
   ## Getting started
 
   <Steps>
-  <Step title="Open Settings">Open **Settings**, then **Computers**.</Step>
+  <Step title="Open Settings">Open **Settings**, then **Router**.</Step>
   <Step title="Run the install command">Copy the command and run it in a terminal.</Step>
   </Steps>
 

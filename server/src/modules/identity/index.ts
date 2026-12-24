@@ -26,6 +26,7 @@ export type IdentityHandle = {
   account(accountId: AccountId): Promise<Account | null>
   accountByEmail(email: string): Promise<Account | null>
   onWorkspaceCreated(fill: (tx: Tx, accountId: AccountId) => Promise<void>): void
+  accountIds(options: { after?: AccountId; limit: number }): Promise<AccountId[]>
 }
 
 const MINUTE = 60_000
@@ -567,6 +568,10 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     account: accountById,
     accountByEmail: accountWithEmail,
     onWorkspaceCreated: fill => void fills.push(fill),
+    async accountIds({ after = null, limit }) {
+      const { rows } = await db.query<{ id: AccountId }>('select account_id as id from identity_workspaces where $1::text is null or account_id > $1 order by account_id limit $2', [after, limit])
+      return rows.map(row => row.id)
+    },
     routes(app) {
       app.post('/auth/start', c => start(c))
       app.post('/auth/link', c => openLink(c))

@@ -1,5 +1,5 @@
 import type { Need } from '../../../../shared/index.ts'
-import type { AccountId, Module } from '../../platform/index.ts'
+import type { AccountId, Module, Tx } from '../../platform/index.ts'
 import { factory } from '../factory/index.ts'
 import { identity } from '../identity/index.ts'
 import { runs } from '../runs/index.ts'
@@ -9,7 +9,7 @@ import { officeNeeds, readKnown, zoneIn } from './office.ts'
 
 export type NeedsHandle = {
   list(accountId: AccountId): Promise<Need[]>
-  zone(accountId: AccountId): Promise<string | null>
+  zone(accountId: AccountId, options?: { tx?: Tx }): Promise<string | null>
 }
 
 export const needs: Module<NeedsHandle> = {
@@ -29,7 +29,7 @@ export const needs: Module<NeedsHandle> = {
     }
     return {
       list,
-      zone: async accountId => knownZone(zoneIn(await records.get(accountId, 'storeValues', 'settings'))),
+      zone: async (accountId, options) => knownZone(zoneIn(await records.get(accountId, 'storeValues', 'settings', options))),
       routes(app) {
         app.get('/needs', async c => c.json({ needs: await list(await requireAccount(c)) }, 200, { 'cache-control': 'no-store' }))
       },

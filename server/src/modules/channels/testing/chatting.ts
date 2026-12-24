@@ -3,7 +3,7 @@ import { linkBot, type Setup, type TelegramUser } from './support.ts'
 
 export const an: TelegramUser = { id: 7000000001, username: 'an_vn' }
 
-export type Entry = { id: string; kind: string; author: string; origin: string; itemId: string | null; text: string | null }
+export type Entry = { channel: string; heldBack: string | null; id: string; kind: string; author: string; origin: string; itemId: string | null; text: string | null; content: Record<string, unknown> }
 
 export async function settleAll(s: Setup): Promise<void> {
   while (await s.handle.processNext()) {}

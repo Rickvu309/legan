@@ -17,6 +17,7 @@ for (const name of ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API
 after(() => rmSync(settingsDir, { recursive: true, force: true }))
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
+const KEY = 'a1'.repeat(32)
 const HOUR = 60 * 60 * 1000
 const later = new Date(Date.now() + 24 * HOUR).toISOString()
 const earlier = new Date(Date.now() - HOUR).toISOString()
@@ -104,6 +105,233 @@ test('signed out, a status that makes no sense and an older Codex are three diff
   assert.deepEqual([account.method, account.label, account.fingerprint], ['chatgpt', 'ChatGPT account', null])
 })
 
+const says = (ctx, text) => writeFileSync(join(ctx.dir, 'codex.status.txt'), text)
+const silent = ctx => rmSync(join(ctx.dir, 'codex.account.json'), { force: true })
+const UNNAMED = 'Logged in using access token'
+
+async function watched(ctx) {
+  let changes = 0
+  const accounts = watchAccounts({ commands: ctx.commands, home: ctx.home, me: async () => ({ accountsKey: KEY }), onChange: () => { changes++ } })
+  await accounts.check()
+  const [first] = accounts.report().filter(a => a.agent === 'codex')
+  changes = 0
+  return { accounts, first, changes: () => changes, codex: () => accounts.report().find(a => a.agent === 'codex') }
+}
+const sentOf = ({ method, fingerprint, mark }) => ({ method, fingerprint, mark, address: null })
+
+test('Codex that does not say how it is signed in changes nothing: the known account stays and work goes on', async t => {
+  const ctx = await setup(t)
+  plant(ctx, 'codex', codex())
+  const { accounts, first, changes, codex: shown } = await watched(ctx)
+  assert.equal(first.label, 'l•••@e•••.org')
+  silent(ctx)
+  says(ctx, UNNAMED)
+  assert.deepEqual(await read(ctx, 'codex'), { state: 'unclear' })
+  await accounts.check()
+  assert.deepEqual([shown(), changes()], [first, 0])
+  assert.equal(await accounts.problem('codex', sentOf(first)), null)
+  assert.equal(await now(ctx, 'codex'), null, 'lent work is told only what this check found')
+})
+
+test('when only the status text names the method, what is known of that account stays', async t => {
+  const ctx = await setup(t)
+  plant(ctx, 'codex', codex())
+  const { accounts, first, changes, codex: shown } = await watched(ctx)
+  assert.ok(first.fingerprint && first.mark && first.plan)
+  silent(ctx)
+  await accounts.check()
+  assert.deepEqual([shown(), changes()], [first, 0])
+  assert.equal(await accounts.problem('codex', sentOf(first)), null)
+  assert.deepEqual(await now(ctx, 'codex'), { method: 'chatgpt', fingerprint: null, expiresAt: null }, 'lent work is told only what this check found')
+  says(ctx, 'API key configured - sk-•••')
+  await accounts.check()
+  assert.deepEqual([shown().method, shown().label, shown().fingerprint, changes()], ['api_key', 'API key', null, 1])
+  assert.equal((await accounts.problem('codex', sentOf(first))).reason, 'account_changed')
+})
+
+test('a kind of Codex account Legan does not know takes its method from the status text, and is another method without one', async t => {
+  const ctx = await setup(t)
+  for (const [type, text, method] of [
+    ['somethingNew', 'Logged in using ChatGPT', 'chatgpt'], ['somethingNew', 'API key configured - sk-•••', 'api_key'], ['somethingNew', UNNAMED, 'other'],
+    ['gcp', UNNAMED, 'third_party'], ['amazonBedrock', UNNAMED, 'third_party'], ['chatgpt', UNNAMED, 'chatgpt'], ['toString', UNNAMED, 'other'],
+  ]) {
+    plant(ctx, 'codex', { account: { type } })
+    says(ctx, text)
+    assert.equal((await read(ctx, 'codex')).account.method, method, `${type}, ${text}`)
+  }
+  plant(ctx, 'codex', { account: null })
+  assert.equal((await read(ctx, 'codex')).account.method, 'other', 'a model provider of the person’s own')
+  silent(ctx)
+  says(ctx, 'Logged in using Amazon Bedrock API key')
+  assert.equal((await read(ctx, 'codex')).account.method, 'third_party')
+})
+
+test('a real change and a real sign-out of Codex still show, and stop the work', async t => {
+  const ctx = await setup(t)
+  plant(ctx, 'codex', codex())
+  const { accounts, first, changes, codex: shown } = await watched(ctx)
+  plant(ctx, 'codex', { account: { type: 'somethingNew' } })
+  says(ctx, UNNAMED)
+  await accounts.check()
+  assert.deepEqual([shown().method, shown().fingerprint, changes()], ['other', null, 1])
+  assert.equal((await accounts.problem('codex', sentOf(first))).reason, 'account_changed')
+  rmSync(join(ctx.dir, 'codex.status.txt'))
+  withEnv(t, { LEGAN_FAKE_SIGNED_OUT: '1' })
+  assert.equal(await now(ctx, 'codex'), null)
+  assert.equal((await accounts.problem('codex', sentOf(first))).reason, 'account_signed_out')
+  await accounts.check()
+  assert.deepEqual([shown(), changes()], [undefined, 2])
+})
+
+const other = { email: 'mai@example.net' }
+
+test('work starts only on the account it was sent to, also when Codex does not name one', async t => {
+  const ctx = await setup(t)
+  plant(ctx, 'codex', codex(other))
+  const { account: sent } = await readAccount('codex', { command: ctx.commands.codex, home: ctx.home, key: KEY })
+  plant(ctx, 'codex', codex())
+  const { accounts, first } = await watched(ctx)
+  silent(ctx)
+  for (const text of ['Logged in using ChatGPT', UNNAMED]) {
+    says(ctx, text)
+    assert.equal((await accounts.problem('codex', sentOf(sent))).reason, 'account_changed', text)
+    assert.equal(accounts.due(), true)
+    assert.equal(await accounts.problem('codex', sentOf(first)), null, text)
+  }
+})
+
+test('after a new sign-in work waits until Codex names the account', async t => {
+  const ctx = await setup(t)
+  plant(ctx, 'codex', codex())
+  const { accounts, first, codex: shown } = await watched(ctx)
+  silent(ctx)
+  markSignedIn(ctx.home)
+  for (const text of ['Logged in using ChatGPT', UNNAMED]) {
+    says(ctx, text)
+    const { reason, error } = await accounts.problem('codex', sentOf(first))
+    assert.equal(reason, 'account_changed', text)
+    assert.match(error, /didn’t say which account it uses since the last sign-in there/)
+    assert.equal((await now(ctx, 'codex'))?.fingerprint ?? null, null)
+  }
+  says(ctx, 'Logged in using ChatGPT')
+  await accounts.check()
+  assert.deepEqual([shown().label, shown().fingerprint], ['ChatGPT account', null], 'the page does not keep the name either')
+  assert.equal((await accounts.problem('codex', sentOf(first))).reason, 'account_changed', 'a check that names nothing does not settle it')
+  const restarted = watchAccounts({ commands: ctx.commands, home: ctx.home })
+  assert.equal((await restarted.problem('codex', sentOf(first))).reason, 'account_changed', 'nor does a restart')
+  plant(ctx, 'codex', codex())
+  await accounts.check()
+  assert.deepEqual(shown(), first)
+  silent(ctx)
+  assert.equal(await accounts.problem('codex', sentOf(first)), null, 'known again since that sign-in')
+})
+
+test('a Codex that is silent once is asked again, and the second answer counts', async t => {
+  const ctx = await setup(t)
+  plant(ctx, 'codex', codex())
+  const { accounts, first } = await watched(ctx)
+  const once = () => writeFileSync(join(ctx.dir, 'codex.silences'), '1')
+  once()
+  assert.equal((await now(ctx, 'codex')).fingerprint, first.fingerprint)
+  markSignedIn(ctx.home)
+  once()
+  assert.equal(await accounts.problem('codex', sentOf(first)), null)
+  plant(ctx, 'codex', codex(other))
+  once()
+  assert.notEqual((await now(ctx, 'codex')).fingerprint, first.fingerprint)
+  once()
+  assert.match((await accounts.problem('codex', sentOf(first))).error, /signed in another way/)
+})
+
+test('a Codex that never names an account starts work that names none, and work before the first check, as before', async t => {
+  const ctx = await setup(t)
+  const { accounts, first } = await watched(ctx)
+  assert.deepEqual([first.method, first.fingerprint], ['chatgpt', null])
+  markSignedIn(ctx.home)
+  assert.equal(await accounts.problem('codex', sentOf(first)), null)
+  const fresh = await setup(t)
+  const { problem } = watchAccounts({ commands: fresh.commands, home: fresh.home })
+  assert.equal(await problem('codex', { method: 'chatgpt', fingerprint: 'a'.repeat(64) }), null)
+  markSignedIn(fresh.home)
+  assert.equal((await problem('codex', { method: 'chatgpt', fingerprint: 'a'.repeat(64) })).reason, 'account_changed')
+})
+
+test('a Claude Code check that makes no sense is held to the same rules', async t => {
+  const ctx = await setup(t)
+  plant(ctx, 'claude', claude())
+  const { accounts } = await watched(ctx)
+  const first = accounts.report().find(a => a.agent === 'claude')
+  plant(ctx, 'claude', { garbage: true })
+  assert.equal(await now(ctx, 'claude'), null)
+  assert.equal(await accounts.problem('claude', sentOf(first)), null)
+  assert.equal((await accounts.problem('claude', { ...sentOf(first), fingerprint: 'b'.repeat(64) })).reason, 'account_changed')
+  markSignedIn(ctx.home)
+  assert.equal((await accounts.problem('claude', sentOf(first))).reason, 'account_changed')
+  plant(ctx, 'claude', claude())
+  assert.equal(await accounts.problem('claude', sentOf(first)), null)
+})
+
+test('a refused sign-in keeps the note of when its account was last named', async t => {
+  const ctx = await setup(t)
+  markSignedIn(ctx.home)
+  plant(ctx, 'codex', codex())
+  const { accounts, first } = await watched(ctx)
+  silent(ctx)
+  accounts.ended('codex', '401 Unauthorized')
+  assert.equal((await now(ctx, 'codex')).fingerprint, null)
+  assert.ok((await now(ctx, 'codex')).expiresAt, 'the refused date still goes along')
+  assert.equal(await accounts.problem('codex', sentOf(first)), null)
+  accounts.ended('codex', null)
+  assert.equal(await accounts.problem('codex', sentOf(first)), null)
+})
+
+test('a sign-in that worked is not called failed when Codex does not say which account it uses', async t => {
+  const ctx = await setup(t)
+  says(ctx, UNNAMED)
+  const { code, output } = await cli(ctx, ['account', 'login', 'codex'])
+  assert.equal(code, 0, output)
+  assert.match(output, /sign-in to Codex worked, but Codex didn’t say which account it uses/)
+  writeFileSync(join(ctx.dir, 'codex.signed-out'), '')
+  const failed = await cli(ctx, ['account', 'login', 'codex'])
+  assert.deepEqual([failed.code, /did not finish/.test(failed.output)], [1, true])
+})
+
+test('the regular check asks once when there is no account to lose', async t => {
+  const ctx = await setup(t)
+  writeFileSync(join(ctx.dir, 'codex.silences'), '5')
+  const { accounts } = await watched(ctx)
+  await accounts.check()
+  assert.equal(readFileSync(join(ctx.dir, 'codex.silences'), 'utf8'), '3')
+})
+
+test('the first check after an update asks a silent Codex again, so a known account stays', async t => {
+  const ctx = await setup(t)
+  plant(ctx, 'codex', codex())
+  markSignedIn(ctx.home)
+  const { first } = await watched(ctx)
+  const file = join(ctx.home.home, 'accounts.json')
+  const { codex: { account } } = JSON.parse(readFileSync(file, 'utf8'))
+  writeFileSync(file, JSON.stringify({ codex: { account } }))
+  writeFileSync(join(ctx.dir, 'codex.silences'), '1')
+  const { first: after, codex: shown } = await watched(ctx)
+  assert.deepEqual([after, shown()], [first, first])
+})
+
+test('after a sign-out that was seen, what was known before counts for nothing', async t => {
+  const ctx = await setup(t)
+  plant(ctx, 'codex', codex())
+  const { accounts, first, codex: shown } = await watched(ctx)
+  accounts.ended('codex', '401 Unauthorized')
+  says(ctx, 'Not logged in')
+  writeFileSync(join(ctx.dir, 'codex.signed-out'), '')
+  await accounts.check()
+  assert.equal(shown().refused, true)
+  rmSync(join(ctx.dir, 'codex.signed-out'))
+  silent(ctx)
+  says(ctx, 'Logged in using ChatGPT')
+  assert.equal((await accounts.problem('codex', sentOf(first))).reason, 'account_changed')
+})
+
 test('an address that is not a plain email never becomes a label', () => {
   assert.equal(maskEmail('ánh@ví-dụ.vn'), 'á•••@v•••.vn')
   assert.equal(maskEmail('иван@почта.рф'), 'и•••@п•••.рф')
@@ -136,7 +364,7 @@ test('a refused sign-in stays expired until the CLI shows a new one', () => {
   const cleared = follow(refused, { state: 'out' }, 0)
   assert.equal(cleared.refusedAt, refused.refusedAt)
   assert.deepEqual(follow(cleared, seen, 0), fresh)
-  assert.deepEqual(follow(refused, seen, Date.parse(refused.refusedAt) + 1), fresh)
+  assert.deepEqual(follow(refused, seen, Date.parse(refused.refusedAt) + 1), { ...fresh, named: Date.parse(refused.refusedAt) + 1 })
   assert.deepEqual(follow(refused, { state: 'in', account: { ...account, expiresAt: earlier } }, 0), refused)
   const longer = { ...account, expiresAt: new Date(Date.parse(later) + HOUR).toISOString() }
   assert.deepEqual(follow(refused, { state: 'in', account: longer }, 0), { account: longer })
@@ -314,7 +542,6 @@ test('a first check that finds nothing or fails ends with an empty list, and say
   }
 })
 
-const KEY = 'a1'.repeat(32)
 const GATEWAY = 'https://ai.example.net/team/PLANTED-path-key'
 const TOKEN = 'PLANTED-gateway-token'
 const marked = async (ctx, agent, key = KEY) => (await readAccount(agent, { command: ctx.commands[agent], home: ctx.home, key })).account

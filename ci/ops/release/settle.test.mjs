@@ -140,7 +140,7 @@ test('a second address opens at its own /login, and landing files, which it does
   t.after(() => new Promise(resolve => server.close(resolve)))
   let at = 0
   const out = collect()
-  const result = await settleSite({ io: out.io, siteUrl: `http://127.0.0.1:${server.address().port}`, name: 'the new address', task: true, sha: NEW, waitMs: 60_000, answers: 3, gapMs: 1000, files: 6, now: () => at, pause: async ms => { at += ms; ready = at >= 4000 } })
+  const result = await settleSite({ io: out.io, siteUrl: `http://127.0.0.1:${server.address().port}`, name: 'the new address', app: true, sha: NEW, waitMs: 60_000, answers: 3, gapMs: 1000, files: 6, now: () => at, pause: async ms => { at += ms; ready = at >= 4000 } })
   assert.equal(result.ok, true, out.lines.join('\n'))
   assert.equal(result.rounds, 7)
   assert.ok(!asked.some(path => path.startsWith('/landing')))

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { BotNews } from '../../../../shared/index.ts'
 import { testSignIn } from '../identity/index.ts'
-import { deleteMessage } from './facts.ts'
 import { chat } from './testing/chat.ts'
 
 function reader(res: Response) {
@@ -56,7 +55,7 @@ test('an open page hears a new message, a changed card far up and a deleted mess
 
   const other = await testSignIn(s.app, s.platform, 'other@khachhang.vn')
   await s.write('Not yours', { account: other.accountId })
-  await s.db.tx(tx => deleteMessage(tx, s.accountId, id))
+  assert.equal((await s.app.request(`/api/bot/entries/${id}`, { method: 'DELETE', headers: s.headers })).status, 200)
   await page.until(() => page.changes().length === 3)
   assert.deepEqual(page.changes()[2], { id, entry: null })
   await page.close()
@@ -100,7 +99,7 @@ test('a page of one account opens no stream under another session', async t => {
 test('the state says if the conversation is on and what an answer waits for', async t => {
   const s = await chat(t)
   const state = async () => (await s.app.request('/api/bot/state', { headers: s.headers })).json()
-  assert.deepEqual(await state(), { account: s.accountId, on: true, until: 'a computer with Claude Code is connected in Settings, Computers', answering: null })
+  assert.deepEqual(await state(), { account: s.accountId, on: true, until: 'a computer with Claude Code is connected in Router', answering: null })
   const office = await s.computer('Office Mac', undefined, '1.0.0')
   assert.deepEqual(await state(), { account: s.accountId, on: true, until: null, answering: null })
   s.at(60 * 60_000)

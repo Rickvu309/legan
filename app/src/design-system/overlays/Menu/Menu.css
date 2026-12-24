@@ -14,7 +14,7 @@
 .menu-item .trail { flex: none; margin-left: var(--space-1); display: flex; align-items: center; gap: var(--space-2); color: var(--caption); font-size: var(--text-xs); }
 .menu-item.danger { color: var(--error-text); }
 .menu-item[aria-disabled=true] { opacity: .45; }
-.menu-sep { height: .5px; background: var(--separator); margin: var(--space-1-5) 0; }
+.menu-sep { height: .5px; background: var(--separator); margin: var(--space-1-5) 0 calc(var(--space-1-5) - .5px); }
 .menu-label { padding: var(--space-2) 14px; font-size: var(--text-xs); color: var(--caption); }
 .menu-item .trail .ico.menu-check { color: var(--body); }
 .menu-item.active .trail .ico.menu-check { color: var(--heading); }

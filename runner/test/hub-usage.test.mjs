@@ -34,6 +34,7 @@ const openai = (type, usage = OPENAI_USAGE) => [
   { type: 'response.output_text.delta', sequence_number: 1, delta: 'chào "response":{"usage":{"input_tokens":1,"output_tokens":1}}' },
   { sequence_number: 2, response: { id: 'resp_1', object: 'response', status: 'done', output: [{ type: 'message', content: [{ type: 'output_text', text: 'chào'.repeat(1000) }] }], model: 'gpt-made-up-2', usage }, type },
 ]
+const wrote = tokens => ({ ...OPENAI_USAGE, input_tokens_details: { cached_tokens: 900, cache_write_tokens: tokens } })
 const OPENAI_COUNT = { model: 'gpt-made-up-2', fresh: 100, cached: 900, written: 0, output: 50, counted: true }
 const NOTHING = { fresh: 0, cached: 0, written: 0, output: 0, counted: false }
 
@@ -74,6 +75,10 @@ const SHAPES = {
   'Responses, failed without a count': ['responses', sse(openai('response.failed', null)), { ...NOTHING, model: 'gpt-made-up-2' }],
   'Responses, whole': ['responses', JSON.stringify(openai('x')[2].response), OPENAI_COUNT],
   'Responses, without cached input': ['responses', JSON.stringify({ usage: { input_tokens: 3, output_tokens: 4 } }), { ...NOTHING, model: 'asked-for', fresh: 3, output: 4, counted: true }],
+  'Responses, streamed, with cache writes': ['responses', sse(openai('response.completed', wrote(60))), { ...OPENAI_COUNT, fresh: 40, written: 60 }],
+  'Responses, whole, with cache writes': ['responses', JSON.stringify(openai('x', wrote(100))[2].response), { ...OPENAI_COUNT, fresh: 0, written: 100 }],
+  'cached input and cache writes above the whole input': ['responses', JSON.stringify({ usage: wrote(101) }), { ...NOTHING, model: 'asked-for' }],
+  'cache writes below zero': ['responses', JSON.stringify({ usage: wrote(-1) }), { ...NOTHING, model: 'asked-for' }],
   'a provider that sends no count': ['anthropic', sse(CLAUDE.map(event => ({ ...event, usage: undefined }))), { ...NOTHING, model: 'claude-made-up-1' }],
   'cached input above the whole input': ['responses', JSON.stringify({ usage: { ...OPENAI_USAGE, input_tokens: 1 } }), { ...NOTHING, model: 'asked-for' }],
   'numbers that are no counts': ['anthropic', JSON.stringify({ usage: { input_tokens: -1, output_tokens: 1e300 } }), { ...NOTHING, model: 'asked-for' }],

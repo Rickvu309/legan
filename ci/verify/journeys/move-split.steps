@@ -38,7 +38,7 @@ session-expires
 open /login
 mail-later
 sign-in-here
-url {old}/
+url {site}/
 find heading ~Verify
 find link ~Task
 find link ~Factory
@@ -61,26 +61,26 @@ unsent factory has Ask the owner how many cups are enough
 note The Factory's link to the task app leads to its address, already signed in, and an old link to a work item does too
 click button ~back to the main menu
 click link Task
-url {new}/
+url {task}/
 url /workspace
 drawn
-address old
+address site
 go /issues
-url {new}/
+url {task}/
 drawn
 click button Order paper cups
-url {new}/
+url {task}/
 url /issue/
 drawn
 note The Factory was chosen before, so legan.app opens it at once, and its workspace menu still leads to the choose page
-address old
+address site
 go /
 url {factory}/
 url /factory
 drawn
 click button ~Account:
 click menuitem ~Switch product
-url {old}/
+url {site}/
 url ?choose
 find heading Choose a product
 shot choose-again-from-the-factory
@@ -89,50 +89,50 @@ url {factory}/
 drawn
 click button ~Account:
 click menuitem ~Switch product
-url {old}/
+url {site}/
 click link ~Task
-url {new}/
+url {task}/
 drawn
 note Now the task app is the one that legan.app opens, and its workspace menu leads back to the Factory
-address old
+address site
 go /
-url {new}/
+url {task}/
 drawn
 click button ~Workspace menu
 find menuitem ~Switch product
 shot switch-product-in-the-task-app
 click menuitem ~Switch product
-url {old}/
+url {site}/
 url ?choose
 click link ~Factory
 url {factory}/
 url /factory
 drawn
-address new
+address task
 go /workspace
 drawn
 press o
 press a
-url {old}/
+url {site}/
 find heading Choose a product
 click link ~Task
-url {new}/
+url {task}/
 drawn
 note A sign-in that began on a page of the Factory returns to that page, whatever was chosen last
 address factory
 session-expires
-address old
+address site
 session-expires
 address factory
 go /requirement/REQ-1
-url {old}/login?app=factory
+url {site}/login?app=factory
 mail-later
 sign-in-here
 url {factory}/
 url /requirement/REQ-1
 drawn
 note From the task app, the Factory and its records open at the Factory's address
-address new
+address task
 go /workspace
 drawn
 click link ~Stock room
@@ -151,7 +151,7 @@ url /requirement/REQ-1
 drawn
 note Nothing makes a Factory record in the task app: the shortcut opens the Factory
 go /issues
-url {new}/
+url {task}/
 drawn
 press n
 press r
@@ -161,23 +161,23 @@ drawn
 find-no dialog New requirement
 click button Comments
 value textbox Comment on the document = Ask the owner how many cups are enough
-unsent new has no Ask the owner how many cups are enough
+unsent task has no Ask the owner how many cups are enough
 note With the Factory off there is one product left, so legan.app opens it, and the page to choose says so and leads to Settings
 go /workspace
 drawn
 feature factory off
-address old
+address site
 go /
-url {new}/
+url {task}/
 drawn
 click button ~Workspace menu
 click menuitem ~Switch product
-url {old}/
+url {site}/
 see Factory is off
 find-no link ~Turn requirements into code
 shot choose-with-the-factory-off
 click link ~Turn it on in workspace settings
-url {new}/
+url {task}/
 url /settings/factory
 drawn
 click switch Enable the software factory
@@ -191,12 +191,12 @@ click button ~Account:
 click menuitem ~Log out
 find alertdialog ~yet
 click button ~Log out and lose
-url {old}/login
+url {site}/login
 signed-out factory
-signed-out old
+signed-out site
 note Going back from the split: the whole app is at the task app's address again
 move on
-address new
+address task
 go /requirement/REQ-1
-url {new}/
+url {task}/
 drawn

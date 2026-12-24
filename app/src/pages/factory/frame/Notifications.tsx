@@ -1,11 +1,9 @@
 import { useMemo, useState } from 'react'
-import { Avatar, Button, EmptyState, Icon, IconButton, Popover, Tabs, Text, usePerson, usePopover } from '../../../design-system/index.ts'
+import { Avatar, Button, EmptyState, IconButton, Popover, Tabs, usePopover } from '../../../design-system/index.ts'
 import { whenText } from '../../../lib/when.ts'
 import { threads, unreadCount } from '../../../lib/inbox.ts'
 import { hrefTo } from '../../../lib/router.ts'
 import { update, useStore, type AppState } from '../../../lib/store.ts'
-import { actions } from '../../../shell/actions.ts'
-import { HelpMenu } from '../../../shell/HelpMenu.tsx'
 import { recordPath } from '../kit/kinds.ts'
 import { firstStop, stepThrough } from './listKeys.ts'
 import { agentPath } from './paths.ts'
@@ -14,25 +12,6 @@ type Note = AppState['inbox'][number]
 
 const NONE: never[] = []
 const SHOWN = 20
-
-export function PersonBar() {
-  const me = useStore(s => s.session.me)
-  const name = usePerson(me)?.name ?? 'You'
-  const account = usePopover<HTMLButtonElement>()
-  const help = usePopover<HTMLButtonElement>()
-  return (
-    <div className="fac-person">
-      <Button ref={account.ref} kind="ghost" className="fac-me" aria-haspopup="menu" aria-expanded={account.open}
-        onClick={event => {
-          event.stopPropagation()
-          account.toggle()
-        }}><span className="sr-only">Account: </span><span className="fac-me-mark" aria-hidden="true"><Avatar id={me} size={23} /></span><Text tone="inherit" truncate title={name}>{name}</Text><Icon name="chevronDown" size={12} /></Button>
-      <IconButton ref={help.ref} icon="help" label="Help" aria-haspopup="menu" aria-expanded={help.open} onClick={help.toggle} />
-      {account.open && actions.workspaceMenu?.(account)}
-      {help.open && <HelpMenu anchor={help.anchor} onClose={help.close} />}
-    </div>
-  )
-}
 
 function useNotes(project: string): { note: Note; to: string }[] {
   const inbox = useStore(s => s.inbox)

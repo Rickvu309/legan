@@ -164,7 +164,7 @@ async function main() {
   })
 
   await step('pg backup and drill', () => {
-    const backup = pgScript('pg-backup.sh')
+    const backup = pgScript('pg-backup.sh', [], ['KEEP_DAYS=1'])
     assert.equal(backup.code, 0, backup.err)
     const [, path, sha] = backup.out.match(/^backup (\/legan-backups\/legan-\d{8}T\d{6}Z\.dump) sha256 ([0-9a-f]{64}) bytes \d+$/m) ?? []
     assert.ok(path, `backup printed ${backup.out}`)
@@ -176,7 +176,7 @@ async function main() {
     assert.equal(sql("select count(*) from pg_database where datname = 'legan_restore_drill'"), '0', 'the drill database is dropped')
     for (let i = 0; i < 3; i++) {
       execFileSync('sleep', ['1'])
-      assert.equal(pgScript('pg-backup.sh', [], ['KEEP=2']).code, 0)
+      assert.equal(pgScript('pg-backup.sh', [], ['KEEP=2', 'KEEP_DAYS=1']).code, 0)
     }
     const kept = docker(['exec', pg, 'sh', '-c', 'ls /var/lib/postgresql/data/legan-backups']).out.split('\n')
     assert.equal(kept.length, 2, `KEEP=2 kept ${kept.join(', ')}`)
@@ -209,7 +209,7 @@ async function main() {
     const hash = createHash('sha256').update('gone@example.com').digest('hex')
     sql(`insert into identity_accounts (id, email, created_at) values ('${gone}', 'gone@example.com', now()), ('${stays}', 'stays@example.com', now())`)
     execFileSync('sleep', ['1'])
-    assert.equal(pgScript('pg-backup.sh').code, 0)
+    assert.equal(pgScript('pg-backup.sh', [], ['KEEP_DAYS=1']).code, 0)
     const inBackups = script => docker(['exec', ...pgEnv.flatMap(e => ['-e', e]), pg, 'sh', '-euc', `cd "$RAILWAY_VOLUME_MOUNT_PATH/legan-backups"; ${script}`]).out.trim()
     const newest = inBackups("ls -1 | grep '^legan-[0-9TZ]*\\.dump$' | sort | tail -n 1")
     inBackups(`head -c -100 ${newest} > legan-20991231T000000Z.dump`)

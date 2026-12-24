@@ -4,10 +4,14 @@ import type { BotHandle } from '../bot/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { Channels, Outgoing, SendKit, SendResult, Thread } from './channel.ts'
 import type { Queue } from './queue.ts'
+import { stillThere } from './store.ts'
 
-export type Sender = { send(key: string, thread: Thread<unknown>, outgoing: Outgoing, origin: 'legan' | 'outside'): Promise<SendResult> }
+export type Sender = {
+  send(key: string, thread: Thread<unknown>, outgoing: Outgoing, origin: 'legan' | 'outside', about?: string): Promise<SendResult>
+  sendRecorded(key: string, thread: Thread<unknown>, outgoing: Outgoing): Promise<SendResult>
+}
 
-const NOT_SENT: Record<Exclude<SendResult, 'sent'>, string> = { skipped: 'not_connected', refused: 'refused', unknown: 'lost_contact' }
+const NOT_SENT: Record<Exclude<SendResult, 'sent' | 'deleted'>, string> = { skipped: 'not_connected', refused: 'refused', unknown: 'lost_contact' }
 
 async function bytesOf(stream: Readable): Promise<Uint8Array> {
   const parts: Buffer[] = []
@@ -17,19 +21,22 @@ async function bytesOf(stream: Readable): Promise<Uint8Array> {
 
 const tooLarge = (names: string[]) => (names.length ? `\n\nToo large to attach here: ${names.join(', ')}. Open the work item in Legan to download ${names.length === 1 ? 'it' : 'them'}.` : '')
 
-export function createSendKit(platform: Platform, stored: FilesHandle, queue: Queue): SendKit {
+export function createSendKit(platform: Platform, stored: FilesHandle, queue: Queue, conversation: BotHandle): SendKit {
   const { db, clock } = platform
   return {
-    async intent<P>(key: string, thread: Thread<unknown>, payload: P) {
-      const inserted = await db.query(
-        `insert into channels_sends (key, account_id, work_item_id, channel, status, payload, created_at, recorded) values ($1, $2, $3, $4, 'sending', $5, $6, true) on conflict do nothing`,
-        [key, thread.accountId, thread.workItemId, thread.channel, JSON.stringify(payload), clock.now()],
-      )
-      if (inserted.rowCount) return { status: 'new' as const, payload }
-      const { rows } = await db.query<{ status: 'sending' | 'sent'; payload: P }>('select status, payload from channels_sends where key = $1', [key])
-      const row = rows[0]
-      if (!row) throw new Error('A send intent vanished.')
-      return row
+    async intent<P>(said: string, part: string, thread: Thread<unknown>, payload: P) {
+      return db.tx(async tx => {
+        if (!(await conversation.hold(tx, thread.accountId, said))) return { status: 'deleted' as const, payload }
+        const inserted = await tx.query(
+          `insert into channels_sends (key, account_id, work_item_id, channel, status, payload, created_at, recorded) values ($1, $2, $3, $4, 'sending', $5, $6, true) on conflict do nothing`,
+          [part, thread.accountId, thread.workItemId, thread.channel, JSON.stringify(payload), clock.now()],
+        )
+        if (inserted.rowCount) return { status: 'new' as const, payload }
+        const { rows } = await tx.query<{ status: 'sending' | 'sent' | 'deleted'; payload: P }>("select case when status = 'sending' and text_deleted_at is not null then 'deleted' else status end as status, payload from channels_sends where key = $1", [part])
+        const row = rows[0]
+        if (!row) throw new Error('A send intent vanished.')
+        return row
+      })
     },
     async sent(key) {
       await db.query(`update channels_sends set status = 'sent', sent_at = $2 where key = $1`, [key, clock.now()])
@@ -57,14 +64,25 @@ export function createSendKit(platform: Platform, stored: FilesHandle, queue: Qu
 }
 
 export function createSender({ db, clock }: Platform, conversation: BotHandle, channels: Channels): Sender {
+  async function sendRecorded(key: string, thread: Thread<unknown>, outgoing: Outgoing): Promise<SendResult> {
+    const result = await channels.of(thread.channel).adapter.send(key, thread, outgoing)
+    if (result !== 'sent' && result !== 'deleted') await conversation.holdBack(db, thread.accountId, key, NOT_SENT[result])
+    return result
+  }
+
   return {
-    async send(key, thread, outgoing, origin) {
+    sendRecorded,
+    async send(key, thread, outgoing, origin, about) {
       const { adapter } = channels.of(thread.channel)
       const { accountId, workItemId: itemId, channel } = thread
-      await conversation.record(db, accountId, { ...adapter.said(thread.address, outgoing), key, channel, itemId, author: 'legan', origin, at: clock.now() })
-      const result = await adapter.send(key, thread, outgoing)
-      if (result !== 'sent') await conversation.holdBack(db, accountId, key, NOT_SENT[result])
-      return result
+      const recorded = await db.tx(async tx => {
+        if (about && !(await stillThere(tx, about))) return false
+        if ((await tx.query('select 1 from channels_sends where account_id = $1 and key in ($2, $3) and text_deleted_at is not null', [accountId, key, `${key}:0`])).rowCount) return false
+        await conversation.record(tx, accountId, { ...adapter.said(thread.address, outgoing), key, channel, itemId, author: 'legan', origin, at: clock.now() })
+        return true
+      })
+      if (!recorded) return 'deleted'
+      return sendRecorded(key, thread, outgoing)
     },
   }
 }

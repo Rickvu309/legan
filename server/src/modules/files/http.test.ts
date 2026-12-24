@@ -5,6 +5,7 @@ import { after, test } from 'node:test'
 import { TEST_SITE_ORIGIN, testApp } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { files } from './index.ts'
+import { fileStore } from './store.ts'
 
 const { app, platform } = await testApp([identity, files])
 after(() => platform.close())
@@ -197,4 +198,37 @@ test('a cut-off resend of a saved upload leaves the saved file alone', async () 
   const { id } = (await (await upload(headers, form([{ name: 'plan.txt', bytes: Buffer.from('whole') }]), keyed)).json()) as { id: string }
   await refused(await upload(headers, cutOff(inPart, 'closes'), { ...keyed, 'content-type': `multipart/form-data; boundary=${CUT_BOUNDARY}` }), 400, 'multipart_invalid')
   assert.equal(await (await app.request(`/api/files/${id}`, { headers })).text(), 'whole')
+})
+
+const CLAIMS = [{ source: 'run', outside: 'true' }, { source: 'channel', outside: 'false' }, { source: 'export', outside: '' }]
+const originOf = async (id: string) => (await platform.db.query('select source, outside from files_files where id = $1', [id])).rows[0]
+
+test('an upload that names another source, in its form, its address or its headers, is stored as an upload', async () => {
+  const { headers } = await signIn()
+  for (const claim of CLAIMS) {
+    const body = new FormData()
+    for (const [name, value] of Object.entries(claim)) body.append(name, value)
+    body.append('file', new Blob(['words']), 'note.txt')
+    for (const [name, value] of Object.entries(claim)) body.append(name, value)
+    const res = await app.request(`/api/files?${new URLSearchParams(claim)}`, { method: 'POST', headers: { ...headers, ...claim, 'x-source': claim.source, 'x-outside': claim.outside }, body })
+    assert.equal(res.status, 201)
+    const ref = (await res.json()) as { id: string }
+    assert.deepEqual(await originOf(ref.id), { source: 'upload', outside: false }, claim.source)
+  }
+})
+
+test('nothing the browser sends changes where a stored file came from', async () => {
+  const { accountId, headers } = await signIn()
+  const store = fileStore(platform)
+  for (const [source, outside] of [['channel', true], ['run', true], ['run', null], ['export', true]] as const) {
+    const key = `kept-${source}-${outside}`
+    const { id } = await store.put(accountId, { name: 'note.txt', body: Buffer.from('words'), source, outside, idempotencyKey: key })
+    const again = await upload(headers, form([{ name: 'note.txt', bytes: Buffer.from('words') }]), { 'idempotency-key': key })
+    assert.deepEqual([again.status, ((await again.json()) as { id: string }).id], [201, id])
+    for (const method of ['PUT', 'PATCH', 'POST', 'DELETE']) {
+      const res = await app.request(`/api/files/${id}`, { method, headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ source: 'upload', outside: false }) })
+      assert.ok(res.status === 404 || res.status === 405, `${method} answered ${res.status}`)
+    }
+    assert.deepEqual(await originOf(id), { source, outside }, key)
+  }
 })

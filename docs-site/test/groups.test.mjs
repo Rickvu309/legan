@@ -1,22 +1,23 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
+import { OPEN, withoutHeld } from '../src/held.mjs'
 import { PRODUCTS } from '../src/products.mjs'
 import { buildTree, readContent } from '../src/tree/tree.mjs'
 
 const content = join(import.meta.dirname, '../content')
-const tree = buildTree(readContent(content))
+const tree = buildTree(withoutHeld(readContent(content)))
 const [APP, FACTORY, ROUTER, BOT] = ['task', 'factory', 'router', 'bot'].map(key => PRODUCTS.find(product => product.key === key).name)
 
 const under = (base, names) => names.map(name => `${base}/${name}`)
 
-const PUBLISHED = {
+const PAGES = {
   docs: [
-    ['Start', ['/', '/get-started/quickstart', ...under('/how-it-works', ['what-legan-is', 'how-it-fits-together'])]],
+    ['Start', ['/', '/get-started/quickstart', ...under('/how-it-works', ['what-legan-is', 'how-the-products-fit', 'how-it-fits-together', 'stages'])]],
     [APP, under('/product', ['work', 'agent', 'documents-and-decks', 'files', 'templates', 'labels-and-lists', 'search'])],
     [FACTORY, ['/software-factory', ...under('/software-factory', ['find-your-way', 'write-a-requirement', 'write-a-blueprint', 'work-with-the-agent', 'make-a-work-order', 'get-a-computer-ready', 'build-a-work-order', 'review-and-accept', 'deliver-a-pull-request', 'test-the-work', 'collect-feedback', 'what-a-build-can-do', 'when-a-build-fails'])]],
-    [ROUTER, ['/get-started/connect-your-computer', ...under('/your-computer', ['install', 'claude-code-and-codex', 'what-runs-where']), '/software-factory/use-an-account-on-another-computer', '/your-computer/troubleshooting']],
-    [BOT, under('/channels', ['email', 'telegram'])],
+    [ROUTER, ['/get-started/connect-your-computer', ...under('/your-computer', ['install', 'claude-code-and-codex', 'hub', 'what-runs-where']), '/software-factory/use-an-account-on-another-computer', '/your-computer/troubleshooting']],
+    [BOT, under('/channels', [...(OPEN.conversation ? ['your-conversation'] : []), 'email', 'telegram'])],
     ['Admin and access', under('/admin', ['workspace', 'people', 'importing'])],
     ['Resources', under('/resources', ['new-address', 'changelog', 'keyboard-shortcuts', 'support'])],
   ],
@@ -35,7 +36,8 @@ const PUBLISHED = {
   ],
 }
 
-const published = Object.values(PUBLISHED).flat().flatMap(([, urls]) => urls)
+const ADDED = ['/how-it-works/how-the-products-fit', '/how-it-works/stages', '/your-computer/hub', '/channels/your-conversation']
+const published = Object.values(PAGES).flat().flatMap(([, urls]) => urls).filter(url => !ADDED.includes(url))
 
 const groupsOf = (nodes, title = null) => {
   const groups = []
@@ -52,10 +54,8 @@ test('the 72 addresses published before the sidebar went by product all stay', (
 })
 
 for (const tab of tree.tabs) {
-  test(`${tab.label} holds its groups in order, with each published page in its own group`, () => {
-    const groups = groupsOf(tab.children)
-    assert.deepEqual(groups.map(([title]) => title), PUBLISHED[tab.id].map(([title]) => title))
-    assert.deepEqual(groups.map(([title, urls]) => [title, urls.filter(url => published.includes(url))]), PUBLISHED[tab.id])
+  test(`${tab.label} holds its groups in order, with every page in its own group`, () => {
+    assert.deepEqual(groupsOf(tab.children), PAGES[tab.id])
   })
 }
 

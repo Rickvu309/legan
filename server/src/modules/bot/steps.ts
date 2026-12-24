@@ -19,7 +19,7 @@ type Place = { turnId: string; channel: string; belongsTo: string | null }
 export type Steps = {
   propose(tx: Tx, accountId: AccountId, turnId: string, item: string | null, messages: readonly string[]): Promise<string>
   settle(tx: Tx, accountId: AccountId, place: Place, held: boolean): Promise<number>
-  drop(tx: Tx, accountId: AccountId, turnId: string): Promise<string[]>
+  drop(tx: Tx, accountId: AccountId, turnId: string): Promise<string[][]>
   dropUnhanded(tx: Tx, accountId: AccountId, turnId: string): Promise<void>
   decide(tx: Tx, accountId: AccountId, message: { id: string; channel: string }, turnId: string, yes: boolean): Promise<void>
 }
@@ -84,15 +84,21 @@ async function close(tx: Tx, steps: readonly Step[], state: 'dropped' | 'refused
   await tx.query('delete from bot_step_entries where step_id = any($1)', [ids])
 }
 
-export function createSteps({ clock, log }: Pick<Platform, 'clock' | 'log'>, records: Pick<WorkspaceHandle, 'issue' | 'get'>, voice: Voice, takeWork: () => TakeWork | null): Steps {
+export function createSteps({ clock, log }: Pick<Platform, 'clock' | 'log'>, records: Pick<WorkspaceHandle, 'issue' | 'get' | 'leganMayRead'>, voice: Voice, takeWork: () => TakeWork | null): Steps {
   async function openItem(tx: Tx, accountId: AccountId, id: string) {
-    const issue = await records.issue(accountId, id, { tx })
+    const [issue, record] = await Promise.all([records.issue(accountId, id, { tx }), records.get(accountId, 'issues', id, { tx })])
+    if (!record?.data || !records.leganMayRead(record.data)) return null
     return issue && !ENDED.has(String(issue.status)) ? issue : null
+  }
+
+  async function titleOf(tx: Tx, accountId: AccountId, id: string): Promise<string | null> {
+    const issue = (await records.get(accountId, 'issues', id, { tx }))?.data
+    return issue && records.leganMayRead(issue) ? String(issue['title'] ?? '') : null
   }
 
   async function refusal(tx: Tx, accountId: AccountId, step: Step): Promise<string | null> {
     if (!step.keys.length) return 'I didn’t start anything, because the message that asked for it is gone.'
-    if (step.item_id !== null && !(await openItem(tx, accountId, step.item_id))) return `I didn’t add ${quoted(step)} to ${step.item_id}, because ${step.item_id} is closed or deleted. Send it again to make it new work.`
+    if (step.item_id !== null && !(await openItem(tx, accountId, step.item_id))) return `I didn’t add ${quoted(step)}, because its issue is closed, deleted or not shared with Legan. Send it again to make it new work.`
     if (await takeWork()?.(tx, accountId, { id: step.id, keys: step.keys, item: step.item_id })) return null
     return `I couldn’t start ${quoted(step)}. Send it again to try once more.`
   }
@@ -103,17 +109,21 @@ export function createSteps({ clock, log }: Pick<Platform, 'clock' | 'log'>, rec
       if (why === null) await tx.query("update bot_steps set state = 'taken' where id = $1", [step.id])
       else {
         await close(tx, [step], 'refused')
-        await voice.say(tx, accountId, { key: `step:${step.id}:refused`, channel: place.channel, text: why, belongsTo: step.entries.at(-1) ?? place.belongsTo, ownOnly: true })
+        await voice.say(tx, accountId, { key: `step:${step.id}:refused`, channel: place.channel, text: why, belongsTo: step.entries.at(-1) ?? place.belongsTo, quotes: step.entries, ownOnly: true })
       }
       log.info('bot.step', { stepId: step.id, turnId: step.turn_id, accountId, continues: step.item_id !== null, taken: why === null })
     }
   }
 
   async function ask(tx: Tx, accountId: AccountId, place: Place, steps: readonly Step[]): Promise<void> {
-    const actions = await Promise.all(steps.map(async step => (step.item_id === null ? `Start ${quoted(step)}` : `Add ${quoted(step)} to ${step.item_id} ${safeTitle((await records.issue(accountId, step.item_id, { tx }))?.title ?? '')}`)))
+    const actions = await Promise.all(steps.map(async step => {
+      if (step.item_id === null) return `Start ${quoted(step)}`
+      const title = await titleOf(tx, accountId, step.item_id)
+      return `Add ${quoted(step)} to ${title === null ? 'its issue' : `${step.item_id} ${safeTitle(title)}`}`
+    }))
     const items = steps.flatMap(step => step.item_id ?? [])
     await voice.say(tx, accountId, {
-      key: `turn:${place.turnId}:steps`, channel: place.channel, belongsTo: place.belongsTo, origin: items.length ? 'outside' : 'legan', ownOnly: !items.length, ...(items.length && { items }),
+      key: `turn:${place.turnId}:steps`, channel: place.channel, belongsTo: place.belongsTo, quotes: steps.flatMap(step => step.entries), origin: items.length ? 'outside' : 'legan', ownOnly: !items.length, ...(items.length && { items }),
       text: `${actions.length === 1 ? `${actions[0]}?` : `Do this?\n${actions.map(action => `• ${action}`).join('\n')}`}\n\nI ask because I read text from someone else first. Answer yes or no.`,
       question: { reason: 'step', answers: [{ id: 'yes', label: 'Do it' }, { id: 'no', label: 'Leave it' }], expiresAt: new Date(clock.now().getTime() + DAY_MS) },
     })
@@ -128,7 +138,7 @@ export function createSteps({ clock, log }: Pick<Platform, 'clock' | 'log'>, rec
       if (strange) throw new ToolRefused(`${strange} can’t be used. Use only messages under “Answer these now” or “Still open”, and each one once.`)
       if (item !== null && !(await openItem(tx, accountId, item))) {
         const about = (await records.get(accountId, 'documents', item, { tx }))?.data?.issue
-        throw new ToolRefused(typeof about === 'string' ? `${item} is a document. Continue its item ${about} instead.` : `${item} is not an open item. Use find_work to see what is.`)
+        throw new ToolRefused(typeof about === 'string' && (await titleOf(tx, accountId, about)) !== null ? `${item} is a document. Continue its item ${about} instead.` : `${item} is not an open item. Use find_work to see what is.`)
       }
       const steps = await stepsOf(tx, accountId, turnId, 'proposed')
       const used = steps.find(step => step.entries.some(id => wanted.includes(id)))
@@ -158,7 +168,7 @@ export function createSteps({ clock, log }: Pick<Platform, 'clock' | 'log'>, rec
     async drop(tx, accountId, turnId) {
       const steps = [...(await stepsOf(tx, accountId, turnId, 'proposed')), ...(await stepsOf(tx, accountId, turnId, 'asked'))]
       if (steps.length) await close(tx, steps, 'dropped')
-      return steps.map(step => step.text)
+      return steps.map(step => step.entries)
     },
 
     async dropUnhanded(tx, accountId, turnId) {

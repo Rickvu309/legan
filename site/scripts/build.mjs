@@ -1,36 +1,43 @@
-import { copyFileSync, cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { buildInstall } from '../../runner/install/build.mjs'
+import { SITE } from '../products.js'
+import { homePage } from './home.mjs'
 import { appDir, appFont, buildCss, buildPage, hashOf, landingFont, legalLinks, openDist, readImages, sitemap, src, writeShared } from './pages.mjs'
 import { EVERYTHING, markGaps, pagesFor, PUBLISHED, withLegalTag } from './published.mjs'
 import { readTimes } from './times.mjs'
 
 const NAV = ['<a href="#what-legan-can-do">Product</a>', '<a href="#private-by-design">Privacy</a>', ''].join('\n      ')
-const images = readImages(['canopy.webp', 'light.webp', 'shade.webp', 'limestone.webp', 'fern.webp', 'timber.webp'])
-const dist = openDist('dist')
+const BLUEPRINT = 'pages-factory--blueprint-approved-light.webp'
+const fields = readImages(['canopy.webp', 'light.webp', 'shade.webp'])
+const landingImages = [...fields, ...readImages(['limestone.webp', 'fern.webp', 'timber.webp'])]
+const homeImages = [...fields, ...readImages([BLUEPRINT], join(appDir, '../docs-site/public/shots'))]
 
 const vite = join(appDir, 'node_modules/.bin/vite')
 if (!existsSync(vite)) throw new Error('The app is not installed. Run bun install --frozen-lockfile --cwd app from the repository root, then build again.')
 const requireApp = createRequire(join(appDir, 'package.json'))
 const { build } = requireApp('vite')
-const { output } = await build({
-  configFile: false,
-  publicDir: false,
-  logLevel: 'warn',
-  build: {
-    outDir: dist,
-    emptyOutDir: false,
-    rolldownOptions: {
-      input: join(src, 'landing.js'),
-      output: { entryFileNames: 'landing.[hash].js', chunkFileNames: '[name].[hash].js' },
+async function buildScript(name, outDir) {
+  const { output } = await build({
+    configFile: false,
+    publicDir: false,
+    logLevel: 'warn',
+    build: {
+      outDir,
+      emptyOutDir: false,
+      rolldownOptions: {
+        input: join(src, `${name}.js`),
+        output: { entryFileNames: `${name}.[hash].js`, chunkFileNames: '[name].[hash].js' },
+      },
     },
-  },
-})
-const landingScript = output.find(file => file.isEntry).fileName
+  })
+  return { script: '/' + output.find(file => file.isEntry).fileName, files: output.map(file => '/' + file.fileName) }
+}
 
-const landingCss = buildCss({ font: landingFont, styles: ['frame.css', 'landing.css', 'motion.css'], images })
+const landingCss = buildCss({ font: landingFont, styles: ['frame.css', 'landing.css', 'motion.css'], images: landingImages })
+const homeCss = buildCss({ font: landingFont, styles: ['frame.css', 'home.css'], images: homeImages })
 const readingCss = buildCss({ font: landingFont, display: 'optional', styles: ['frame.css', 'reading.css'] })
 const times = Object.fromEntries(Object.entries(await readTimes()).map(([key, time]) => [`time:${key}`, time]))
 const legal = name => published => markGaps(buildPage(name, {
@@ -38,38 +45,37 @@ const legal = name => published => markGaps(buildPage(name, {
   font: landingFont,
   values: { home: '/', login: '/login', nav: '', legal: legalLinks(published), ...times },
 }))
-const pages = [
-  { file: 'index.html', path: '/', html: published => buildPage('index.html', {
-    css: landingCss,
-    font: landingFont,
-    images,
-    values: { scriptLanding: '/' + landingScript, home: '/', login: '/login', nav: NAV, legal: legalLinks(published) },
-  }) },
-  { file: '404.html', html: () => buildPage('404.html', { css: buildCss({ font: appFont }), font: appFont, values: { place: 'Legan' } }) },
-  { file: 'privacy.html', path: '/privacy', when: 'legal', html: legal('privacy.html') },
-  { file: 'terms.html', path: '/terms', when: 'legal', html: legal('terms.html') },
-]
-function writePages(folder, published, options) {
-  const shown = pagesFor(pages, published, options)
-  for (const { file, html } of shown) writeFileSync(join(folder, file), html)
-  writeFileSync(join(folder, 'sitemap.xml'), sitemap('https://legan.app', shown.map(({ path }) => path).filter(Boolean)))
-}
-writePages(dist, PUBLISHED)
-
-for (const { hashed, bytes } of images) writeFileSync(join(dist, hashed), bytes)
-for (const asset of ['robots.txt', 'og.png']) copyFileSync(join(src, asset), join(dist, asset))
-
-const installer = buildInstall(dist)
-console.log(`Built the installer for runner ${installer.version}`)
-
-writeShared(dist, {
-  fonts: [appFont, landingFont],
-  immutable: [...output.map(file => '/' + file.fileName), ...images.map(image => '/' + image.hashed)],
+const landing = script => published => buildPage('index.html', {
+  css: landingCss,
+  font: landingFont,
+  images: landingImages,
+  values: { scriptLanding: script, home: '/', login: '/login', nav: NAV, legal: legalLinks(published) },
 })
+const home = script => published => homePage({ published, css: homeCss, images: homeImages, script, blueprint: '/' + BLUEPRINT })
 
-const open = openDist('dist-open')
-cpSync(dist, open, { recursive: true })
-writePages(open, EVERYTHING, { draft: true })
+async function writeSite(name, published, options) {
+  const dist = openDist(name)
+  const { script, files } = await buildScript(published.home ? 'home' : 'landing', dist)
+  const shown = pagesFor([
+    { file: 'index.html', path: '/', unless: 'home', html: landing(script) },
+    { file: 'index.html', path: '/', when: 'home', html: home(script) },
+    { file: 'home.html', when: 'home', html: home(script) },
+    { file: '404.html', html: () => buildPage('404.html', { css: buildCss({ font: appFont }), font: appFont, values: { place: 'Legan' } }) },
+    { file: 'privacy.html', path: '/privacy', when: 'legal', html: legal('privacy.html') },
+    { file: 'terms.html', path: '/terms', when: 'legal', html: legal('terms.html') },
+  ], published, options)
+  for (const { file, html } of shown) writeFileSync(join(dist, file), html)
+  writeFileSync(join(dist, 'sitemap.xml'), sitemap(SITE, shown.map(({ path }) => path).filter(Boolean)))
+  const images = published.home ? homeImages : landingImages
+  for (const { hashed, bytes } of images) writeFileSync(join(dist, hashed), bytes)
+  for (const asset of ['robots.txt', 'og.png']) copyFileSync(join(src, asset), join(dist, asset))
+  writeShared(dist, { fonts: [appFont, landingFont], immutable: [...files, ...images.map(image => '/' + image.hashed)] })
+  return { dist, installer: buildInstall(dist) }
+}
+
+const { dist, installer } = await writeSite('dist', PUBLISHED)
+console.log(`Built the installer for runner ${installer.version}`)
+await writeSite('dist-open', EVERYTHING, { draft: true })
 
 const appOut = join(dist, 'assets/app')
 const app = spawnSync(vite, ['build', '--mode', 'product', '--outDir', appOut, '--emptyOutDir', '--logLevel', 'warn'], { cwd: appDir, stdio: 'inherit' })

@@ -68,7 +68,7 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
     const stored = use(files)
     const work = use(runs)
     const c = platform.config.channels
-    const kit = createSendKit(platform, stored, queue)
+    const kit = createSendKit(platform, stored, queue, conversation)
     const kinds = startChannels(registry, { platform, lookup: signedIn, bots, conversation, stored, records, kit, newestInChat: newestInChat(platform.db, records, work) })
     const sender = createSender(platform, conversation, kinds)
     const settleLater = (accountId: AccountId, runId: string) => platform.db.tx(tx => platform.outbox.add(tx, SETTLED_TOPIC, `${runId}:late`, { runId, accountId }))
@@ -76,14 +76,17 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
     const replies = createReplies({ platform, records, work, sender, steps, channels: kinds, docs: use(documents), stored, links: createLinks(platform.config.taskOrigin, signedIn) })
     const processClaim = createProcessor({ platform, records, stored, work, queue, channels: kinds, steps })
     platform.outbox.on<RunSettled>(SETTLED_TOPIC, message => replies.settled(message.payload.accountId, message.payload.runId, message.attempt))
-    platform.outbox.on<NextStep>(NEXT_TOPIC, message => steps.startNext(message.payload))
+    platform.outbox.on<NextStep>(NEXT_TOPIC, async ({ payload }) => {
+      const refused = await steps.startNext(payload)
+      if (refused) await replies.notice({ ...payload, inboundId: refused, runId: null, busy: false, created: false, isPrivate: true })
+    })
     platform.outbox.on<Notice>(NOTICE_TOPIC, message => replies.notice(message.payload))
     answerStrangers(platform)
     const held = createHeld(platform, accounts.addSender)
     platform.outbox.on<RunWaiting>(WAITING_TOPIC, message => replies.waiting(message.payload))
     answerInChat(platform, bots, conversation)
     tellPeople(platform, kinds, conversation)
-    joinConversation({ platform, conversation, channels: kinds, sender, steps, work, records, docs: use(documents) })
+    joinConversation({ platform, conversation, channels: kinds, sender, steps, work, records, docs: use(documents), accounts, replies })
 
     const processNext = async (): Promise<boolean> => {
       const claim = await queue.claimNextInbound()

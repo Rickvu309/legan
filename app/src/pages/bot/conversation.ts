@@ -1,4 +1,4 @@
-import type { BotChange, BotEntry, BotNews, BotPage, BotState, Need } from '../../../../shared/index.ts'
+import type { BotChange, BotEntry, BotFact, BotNews, BotNotices, BotNoticesChange, BotPage, BotState, Need } from '../../../../shared/index.ts'
 
 export type Reply = { to: string; is: string }
 
@@ -12,9 +12,13 @@ export type Source = {
   write(run: string, hear: (text: string) => void): () => void
   send(message: Message): Promise<{ stored: boolean }>
   stop(turn: string): Promise<void>
-  remove(entry: string): Promise<void>
+  remove(entry: string): Promise<string[]>
   removeAll(): Promise<void>
-  remembered(): Promise<number>
+  facts(): Promise<BotFact[]>
+  forgetFact(id: string): Promise<unknown>
+  notices(): Promise<BotNotices>
+  changeNotices(wanted: BotNoticesChange): Promise<BotNotices>
+  less(entry: string): Promise<unknown>
 }
 
 export type Conversation = {
@@ -143,8 +147,8 @@ export function createConversation({ page, state, follow }: Pick<Source, 'page' 
       return open()
     },
     refresh: readAll,
-    forget(id: string): void {
-      set({ entries: withChanges(now.entries, now.more, [{ id, entry: null }]) })
+    forget(ids: readonly string[]): void {
+      set({ entries: withChanges(now.entries, now.more, ids.map(id => ({ id, entry: null }))) })
     },
     async readState(): Promise<void> {
       const mine = run

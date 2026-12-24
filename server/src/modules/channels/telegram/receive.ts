@@ -19,6 +19,8 @@ export type TelegramPayload = {
   messageId: number | null
   message: Classified | null
   origin?: Origin
+  sentAt?: number
+  bare?: true
 }
 
 export const ARMED_MS: number = 30 * 60_000
@@ -129,6 +131,7 @@ export async function receiveTelegram(platform: Platform, conversation: BotHandl
     messageId: m?.message_id ?? null,
     message: message?.kind === 'start' ? { kind: 'start', code: null } : message,
     origin,
+    ...(m?.date && { sentAt: m.date }),
   }
   const album = m?.media_group_id ? `${hook.botId}:${m.chat.id}:${m.media_group_id}` : null
   const heard = telegramHeard(payload)
@@ -136,6 +139,7 @@ export async function receiveTelegram(platform: Platform, conversation: BotHandl
   const writtenAt = m?.date ? new Date(m.date * 1000) : null
   const route = typed === null ? 'work' : await conversation.route(hook.accountId, typed)
   return platform.db.tx(async tx => {
+    if (m && isOwner(hook, m)) await conversation.lock(tx, hook.accountId)
     const { decision, effect } = await decide(tx, platform, conversation, hook, update, message, route)
     const result = await storeInbound(tx, conversation, { channel: 'telegram', sourceId: `${hook.botId}:${update.update_id}`, rawFileKey: null, payload, receivedAt: platform.clock.now(), album }, decision, heard && { ...heard, origin })
     if (result.stored && effect && !(await effect(tx))) throw new RaceLost('The chat was linked at the same moment.')

@@ -9,6 +9,7 @@ import { telegramHeard } from './heard.ts'
 import { receiveTelegram, type TelegramPayload } from './receive.ts'
 import { TELEGRAM_UPLOAD_LIMIT, TelegramError } from './telegram-api.ts'
 import { MAX_UPDATE_BYTES, parseUpdate } from './telegram.ts'
+import { sentTogether } from './together.ts'
 
 export const TELEGRAM: Descriptor = { label: 'Telegram', noun: 'a Telegram message', via: 'on Telegram' }
 
@@ -85,12 +86,15 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
             origin: sent.every(p => p.origin === 'own') ? 'own' : 'outside',
             at: claim.receivedAt,
             attachments,
+            bare: claim.kind !== 'step' && sent.every(p => p.bare),
             thread: { chatId: t.chatId, personMessageId: claim.kind === 'step' ? sent.at(-1)?.messageId ?? t.messageId : t.messageId },
           },
         }
       },
 
-      continues: async (claim, message) => (claim.kind === 'new' || claim.kind === 'step' ? NEW_REQUEST : placeByNewest(await newestInChat(claim.accountId, id, message.thread.chatId))),
+      continues: async (claim, message) =>
+        (await sentTogether(db, claim, Boolean(message.bare))) ??
+        (claim.kind === 'new' || claim.kind === 'step' ? NEW_REQUEST : placeByNewest(await newestInChat(claim.accountId, id, message.thread.chatId), Boolean(message.text && !message.bare))),
 
       columns: a => ({ ...NO_THREAD, chatId: a.chatId, personMessageId: a.personMessageId }),
       address: row => ({ chatId: row.chatId, personMessageId: row.personMessageId }),
@@ -135,8 +139,8 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
 
         const deliver = async (partKey: string, part: TelegramPart): Promise<SendResult> => {
           const told = { workItemId: thread.workItemId, part: partKey }
-          const { status } = await kit.intent(partKey, thread, part)
-          if (status === 'sent') return 'sent'
+          const { status } = await kit.intent(key, partKey, thread, part)
+          if (status === 'sent' || status === 'deleted') return status
           if (status === 'sending') {
             log.warn('channels.telegram_send_unknown', told)
             return 'unknown'
@@ -163,14 +167,14 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
           for (const [partKey, part] of all) {
             let sent = await deliver(partKey, part)
             if (sent === 'refused' && part.kind === 'blocks') sent = await deliverAll(chunks(part.text).map((text, n) => [`${partKey}:${n}`, { kind: 'text', text }]))
-            if (sent === 'refused') return 'refused'
+            if (sent === 'refused' || sent === 'deleted') return sent
             if (sent === 'unknown') result = 'unknown'
           }
           return result
         }
 
         const result = await deliverAll(parts.map((part, index) => [`${key}:${index}`, part]))
-        if (result === 'refused') return result
+        if (result === 'refused' || result === 'deleted') return result
         log.info('channels.telegram_sent', { workItemId: thread.workItemId, parts: parts.length })
         return result
       },

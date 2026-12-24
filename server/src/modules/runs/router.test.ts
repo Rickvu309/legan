@@ -161,7 +161,7 @@ test('work that waits is looked at again when what it waits for changes', async 
     const desk = await s.computer('Desk')
     s.platform.clock.advance(10 * 60_000)
     const run = await s.start()
-    assert.deepEqual([run.queuedCause, run.queuedReason], ['chosen_offline', '“Desk” is offline. Wake it up, or run the command from Settings, Computers on it again, and the work begins.'])
+    assert.deepEqual([run.queuedCause, run.queuedReason], ['chosen_offline', '“Desk” is offline. Wake it up, or run the command from Router on it again, and the work begins.'])
     assert.deepEqual((await s.claim(desk)).map(r => r.id), [run.id])
   })
   await t.test('paused, then resumed', async () => {
@@ -194,6 +194,17 @@ test('work that waits is looked at again when what it waits for changes', async 
     await waits(s, run.id, 'sign_in')
     assert.match((await s.run(run.id)).queuedReason ?? '', /^Another account is signed in/)
     assert.deepEqual((await s.poll(desk, [account('claude', MARK)])).map(c => c.type === 'run' && c.run.id), [run.id])
+  })
+  await t.test('the person chooses a default computer', async () => {
+    const s = await bench()
+    const [desk, laptop] = [await s.computer('Desk'), await s.computer('Laptop', [account('claude', OTHER)])]
+    const run = await s.start()
+    assert.deepEqual([run.queuedCause, run.queuedReason], ['sign_in', 'You have more than one Claude Code account. Choose your default computer in Router, and the work begins.'])
+    for (const on of [desk, laptop]) assert.deepEqual(await s.claim(on), [])
+    await s.set({ machine: laptop.machineId })
+    await waits(s, run.id, null)
+    assert.deepEqual([await s.claim(desk), (await s.claim(laptop)).map(r => r.id)], [[], [run.id]])
+    assert.equal((await s.run(run.id)).choice?.source, `claude/mark/${OTHER}`)
   })
   await t.test('the first computer is paired', async () => {
     const s = await bench()

@@ -9,7 +9,7 @@ export const SAY_TOPIC = 'channels.telegram.say'
 
 const SAY = {
   linked: 'Linked. Send a message here and Legan makes it a new task. While Legan works on a task or waits for your answer, your next messages add to it. To add to an earlier task, reply to a Legan message about it. To start a new task at any time, begin with /new.',
-  unlinked: 'This bot is not linked to Legan yet. If it is yours, open Settings in Legan and press the Start link there.',
+  unlinked: 'This bot is not linked to Legan yet. If it is yours, open Bot settings in Legan, choose Telegram and press the Start link there.',
   private: 'This bot is private. It only works for the person who connected it to Legan.',
   armed: 'Send your request in the next message and Legan starts a new task.',
 }

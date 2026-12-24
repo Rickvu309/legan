@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { run as deployRun } from './deploy.mjs'
 import { run } from './move.mjs'
-import { MOVED, collect, fakeTools, makeRepo, startPlatform, wranglerAt } from './release/harness.mjs'
+import { MOVED, collect, fakeTools, listed, makeRepo, startPlatform, wranglerAt } from './release/harness.mjs'
 import { run as rollbackRun } from './rollback.mjs'
 import { run as statusRun } from './status.mjs'
 
@@ -49,7 +49,7 @@ describe('ops move', { concurrency: 4 }, () => {
     const state = await move()
     assert.equal(state.code, 0, state.text)
     assert.match(state.text, /^the move is on$/m)
-    assert.match(state.text, new RegExp(`^pass  task saves {8}the backend accepts changes from ${host}$`, 'm'))
+    assert.match(state.text, new RegExp(`^pass  Task {14}${host} opens, serves \\w{7}, saves, and never redirects /api$`, 'm'))
     const off = await move('off')
     assert.equal(off.code, 0, off.text)
     assert.equal(platform.state.move, 'back')
@@ -66,24 +66,24 @@ describe('ops move', { concurrency: 4 }, () => {
     assert.doesNotMatch(text, /^the move (is (on|off)|was)/m)
     const status = await call(statusRun)
     assert.equal(status.code, 1)
-    assert.match(status.text, /^new address .*the move is changing/m)
+    assert.match(status.text, /^move {9}the move is changing/m)
   })
 
   test('on refuses while the new address does not answer, cannot save, redirects the api, or the live site is too old', async t => {
     const { platform, move, changes, before } = await setup(t)
     platform.state.taskUp = false
-    assert.match((await move('on')).text, /^refuse {2}task page: .*no answer/m)
+    assert.match((await move('on')).text, /^refuse {2}Task: .*no answer/m)
     platform.state.taskUp = true
     platform.state.accepts = [platform.site]
     const refused = await move('on')
     assert.equal(refused.code, 1)
-    assert.match(refused.text, new RegExp(`^refuse {2}task saves: .*nobody can save there\\. Set TASK_ORIGIN=${platform.task} on the backend$`, 'm'))
+    assert.match(refused.text, new RegExp(`^refuse {2}Task: .*nobody can save there\\. Deploy a backend whose product list has ${platform.task}, or set TASK_ORIGIN=${platform.task} on one older than the list$`, 'm'))
     platform.state.accepts = null
     platform.state.redirects = ['/api']
     assert.match((await move('on')).text, /^refuse {2}site redirects: .*\/api answered 302/m)
     platform.state.redirects = []
     platform.state.site = { commit: before, dirty: false }
-    assert.match((await move('on')).text, /^refuse {2}the live site \w{7} has no second address: deploy the site first$/m)
+    assert.match((await move('on')).text, /^refuse {2}the live site \w{7} has no address for an app: deploy the site first$/m)
     assert.deepEqual(changes(), [])
   })
 
@@ -107,10 +107,10 @@ describe('ops move', { concurrency: 4 }, () => {
     assert.deepEqual(changes(), [])
     platform.state.site = live
     platform.state.accepts = [platform.site, platform.task]
-    assert.match((await move('split')).text, new RegExp(`^refuse {2}factory saves: .*nobody can save there\\. Set FACTORY_ORIGIN=${platform.factory} on the backend$`, 'm'))
+    assert.match((await move('split')).text, new RegExp(`^refuse {2}Factory: .*nobody can save there\\. Deploy a backend .*, or set FACTORY_ORIGIN=${platform.factory} on one older than the list$`, 'm'))
     platform.state.accepts = null
     platform.state.factoryUp = false
-    assert.match((await move('split')).text, /^refuse {2}factory page: .*no answer/m)
+    assert.match((await move('split')).text, /^refuse {2}Factory: .*no answer/m)
     platform.state.factoryUp = true
     assert.deepEqual(changes(), [])
     const split = await move('split')
@@ -121,7 +121,7 @@ describe('ops move', { concurrency: 4 }, () => {
     assert.equal(platform.state.secrets.SPLIT_SINCE, String(BACKEND_TIME))
     const shown = await move()
     assert.equal(shown.code, 0, shown.text)
-    assert.match(shown.text, /^the split is on: the Factory and the task app each have their own address, and the old one offers both$/m)
+    assert.match(shown.text, /^the split is on: each app has its own address, and legan\.app offers them all$/m)
     platform.state.factoryUp = false
     platform.state.taskUp = false
     const back = await move('on')
@@ -229,7 +229,7 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
     const { code, text } = await call(deployRun, ...DEPLOY)
     assert.equal(code, 0, text)
     assert.match(text, new RegExp(`^note {4}${host} did not settle on \\w{7} within 60s`, 'm'))
-    assert.match(text, /^note {4}smoke task page: .*Nobody is sent to .* before the move$/m)
+    assert.match(text, /^note {4}smoke Task: .*Nobody is sent to .* before the move$/m)
     assert.match(text, /^Deployed backend and site at/m)
   })
 
@@ -252,9 +252,9 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
     assert.match(bad.text, new RegExp(`^failed {2}${host} did not settle`, 'm'))
     assert.match(bad.text, /^Next, unless you can fix the cause at once: node ci\/ops\.mjs rollback --previous --site$/m)
     const status = await call(statusRun)
-    assert.match(status.text, /^factory {6}127\.0\.0\.1:\d+ serves \w{7}, nobody is sent there before the split$/m)
+    assert.match(status.text, /^Factory {6}127\.0\.0\.1:\d+ goes to .*, serves \w{7}, saves, and never redirects \/api\. Nobody is sent to .* before the split$/m)
     assert.equal(status.code, 1)
-    assert.match(status.text, new RegExp(`^new address  ${host} is wrong: the site did not answer`, 'm'))
+    assert.match(status.text, new RegExp(`^Task {9}${host} is wrong: / answered no answer`, 'm'))
   })
 
   test('a backend that refuses every save from the real site fails the deploy before the site goes out, and names the rollback', async t => {
@@ -273,18 +273,18 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
     platform.state.move = 'on'
     const { code, text } = await call(rollbackRun, '--to', before, ...ROLLBACK)
     assert.equal(code, 1)
-    assert.match(text, /^refuse {2}site\/wrangler\.jsonc at \w{7} lacks 127\.0\.0\.1:\d+, .*Run node ci\/ops\.mjs move off first, then this again$/m)
+    assert.match(text, /^refuse {2}the product list and site\/wrangler\.jsonc at \w{7} lack 127\.0\.0\.1:\d+, .*Run node ci\/ops\.mjs move off first, then this again$/m)
     assert.match(text, /^refuse {2}the backend at \w{7} does not know TASK_ORIGIN, .*\. Pass --lose-new-address if you accept that$/m)
     assert.deepEqual(changes(), [])
     platform.state.move = 'back'
     const back = await call(rollbackRun, '--to', before, ...ROLLBACK)
     assert.equal(back.code, 1)
-    assert.match(back.text, /^refuse {2}site\/wrangler\.jsonc at .*unsent text people have there\. Pass --lose-new-address/m)
+    assert.match(back.text, /^refuse {2}the product list and site\/wrangler\.jsonc at .*unsent text people have there\. Pass --lose-new-address/m)
     assert.equal((await call(rollbackRun, '--to', before, '--lose-new-address', '--dry-run', ...ROLLBACK)).code, 0)
     platform.state.move = 'never'
     const off = await call(rollbackRun, '--to', before, ...ROLLBACK)
     assert.equal(off.code, 0, off.text)
-    assert.match(off.text, /^note {4}site\/wrangler\.jsonc at \w{7} lacks/m)
+    assert.match(off.text, /^note {4}the product list and site\/wrangler\.jsonc at \w{7} lack/m)
   })
 
   test('a site rollback to a Worker that does not know the split is refused until the move is on again, and one that knows it goes through', async t => {
@@ -303,7 +303,7 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
     }
   })
 
-  test('a site rollback that would remove the Factory’s address is refused while the Factory is served there, and only noted otherwise', async t => {
+  test('a site rollback that would remove the Factory’s address is refused while Factory is served there, and only noted otherwise', async t => {
     const { platform, repo, call } = await setup(t)
     const old = repo.commit({ 'site/wrangler.jsonc': wranglerAt({ backend: platform.backend, task: platform.task }) })
     repo.commit(MOVED(platform))
@@ -311,11 +311,11 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
     platform.state.move = 'split'
     const refused = await call(rollbackRun, '--to', old, '--site', '--dry-run', ...ROLLBACK)
     assert.equal(refused.code, 1)
-    assert.match(refused.text, /^refuse {2}site\/wrangler\.jsonc at \w{7} lacks 127\.0\.0\.1:\d+, .*while the Factory is served there\. Run node ci\/ops\.mjs move on first, then this again$/m)
+    assert.match(refused.text, /^refuse {2}the product list and site\/wrangler\.jsonc at \w{7} lack 127\.0\.0\.1:\d+, .*while Factory is served there\. Run node ci\/ops\.mjs move on first, then this again$/m)
     platform.state.move = 'on'
     const noted = await call(rollbackRun, '--to', old, '--site', '--dry-run', ...ROLLBACK)
     assert.equal(noted.code, 0, noted.text)
-    assert.match(noted.text, /^note {4}site\/wrangler\.jsonc at \w{7} lacks .*Nobody is sent there now/m)
+    assert.match(noted.text, /^note {4}the product list and site\/wrangler\.jsonc at \w{7} lack .*Nobody is sent there now/m)
   })
 
   test('a backend rollback in the split keeps both address variables, and one that does not know the third is refused', async t => {
@@ -358,6 +358,70 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
       platform.state.move = 'on'
       assert.doesNotMatch((await back()).text, refusal)
     }
+  })
+
+  test('with the product list, a rollback is refused for each open address the older commit lacks, in the site and in the backend, and names each one', async t => {
+    const { platform, repo, call, changes } = await setup(t)
+    const host = place => new URL(platform[place]).host
+    const olds = {
+      room: repo.commit(listed(platform, { open: ['task', 'factory'] })),
+      factory: repo.commit(listed(platform, { open: ['task', 'room'] })),
+      before: repo.commit(listed(platform, { before: false })),
+      'factory and room': repo.commit(MOVED(platform)),
+    }
+    const all = repo.commit(listed(platform))
+    const newest = repo.commit({ 'app/src/App.jsx': 'export const a = 2\n', 'server/src/main.ts': 'export const s = 2\n' })
+    platform.state.site = { commit: newest, dirty: false }
+    const back = async (to, part) => {
+      platform.seed([to, newest])
+      return call(rollbackRun, '--to', to, `--${part}`, '--dry-run', ...ROLLBACK)
+    }
+    platform.state.move = 'split'
+    for (const part of ['site', 'backend']) {
+      const refusedAt = text => text.split('\n').filter(line => line.startsWith('refuse') && / (lack|does not know) /.test(line))
+      for (const missing of ['room', 'factory', 'before']) {
+        const { code, text } = await back(olds[missing], part)
+        assert.equal(code, 1, text)
+        assert.equal(refusedAt(text).length, 1, text)
+        assert.ok(refusedAt(text)[0].includes(host(missing)), text)
+      }
+      const older = await back(olds['factory and room'], part)
+      const lines = refusedAt(older.text)
+      assert.deepEqual(['room', 'before'].map(place => lines.filter(line => line.includes(host(place))).length), [1, 1], older.text)
+      const fine = await back(all, part)
+      assert.equal(fine.code, 0, fine.text)
+      assert.deepEqual(refusedAt(fine.text), [])
+    }
+    platform.state.move = 'on'
+    for (const part of ['site', 'backend']) {
+      const noted = await back(olds.room, part)
+      assert.equal(noted.code, 0, noted.text)
+      assert.match(noted.text, new RegExp(`^note .*${host('room')}.*Nobody is sent there`, 'm'))
+    }
+    assert.deepEqual(changes(), [])
+  })
+
+  test('a backend that reads the list needs no address variable, so Railway puts its image back, and with three apps the way back from the split works', async t => {
+    const { platform, repo, call, move, changes } = await setup(t)
+    const good = repo.commit(listed(platform))
+    const bad = repo.commit({ 'server/src/main.ts': 'export const s = 2\n' })
+    platform.state.site = { commit: bad, dirty: false }
+    platform.seed([good, bad])
+    platform.state.move = 'split'
+    const { code, text } = await call(rollbackRun, '--to', good, '--backend', '--dry-run', ...ROLLBACK)
+    assert.equal(code, 0, text)
+    assert.doesNotMatch(text, /_ORIGIN/)
+    assert.match(text, /railway api deploymentRollback/)
+    const status = await call(statusRun)
+    for (const name of ['Task', 'Task, before', 'Factory', 'Room']) assert.match(status.text, new RegExp(`^${name.padEnd(12)} 127\\.0\\.0\\.1:\\d+ (opens|goes to \\S+), serves \\w{7}, saves, and never redirects /api$`, 'm'))
+    for (const state of ['split', 'on', 'back']) {
+      platform.state.move = state
+      platform.state.secrets.SPLIT_SINCE = String(BACKEND_TIME)
+      const on = await move('on')
+      assert.equal(on.code, 0, `${state}: ${on.text}`)
+      assert.equal(platform.state.move, 'on')
+    }
+    assert.deepEqual(changes(), Array(3).fill('npx --yes wrangler@4.173.1 secret put TASK_MOVE'))
   })
 
   describe('while the live site does not say which commit it serves', () => {
@@ -479,7 +543,7 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
         assert.equal(code, 1)
         assert.match(text, /^note {4}the live site's commit is unknown: \/version\.json answered 404/m)
         assert.match(text, /^fail {4}smoke backend health: .*503/m)
-        assert.match(text, new RegExp(`^(fail|note) {4}smoke ${down === 'taskUp' ? 'task' : 'factory'} page: .*no answer`, 'm'))
+        assert.match(text, new RegExp(`^(fail|note) {4}smoke ${down === 'taskUp' ? 'Task' : 'Factory'}: .*no answer`, 'm'))
         assert.match(text, /^The move is on after \d+s, but the smoke check failed\.$/m)
       }
     })
@@ -614,7 +678,7 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
         platform.state.site = commit && { commit, dirty: false }
         for (const [command, ...args] of [[statusRun], [deployRun, '--dry-run']]) {
           const { text } = await call(command, ...args)
-          for (const name of ['new address', 'factory    ']) assert.match(text, new RegExp(`^${name}  127\\.0\\.0\\.1:\\d+ was not checked: the live site's commit is `, 'm'), `${what}: ${text}`)
+          for (const name of ['Task       ', 'Factory    ']) assert.match(text, new RegExp(`^${name}  127\\.0\\.0\\.1:\\d+ was not checked: the live site's commit is `, 'm'), `${what}: ${text}`)
         }
         const shown = await move()
         assert.equal(shown.code, 1)
@@ -670,7 +734,7 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
       platform.state.accepts = [platform.site]
       const lost = await call(rollbackRun, '--to', moved, '--backend', '--lose-new-address', ...ROLLBACK)
       assert.equal(lost.code, 1)
-      assert.match(lost.text, new RegExp(`^failed {2}.*nobody can save there\\. Set TASK_ORIGIN=${platform.task} on the backend$`, 'm'))
+      assert.match(lost.text, new RegExp(`^failed {2}.*nobody can save there\\. .*set TASK_ORIGIN=${platform.task} on one older than the list$`, 'm'))
     }
   })
 
@@ -678,6 +742,6 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
     const { platform, call } = await setup(t, { live: false })
     platform.state.taskUp = false
     const { text } = await call(statusRun)
-    assert.doesNotMatch(text, /new address/)
+    assert.doesNotMatch(text, /^(Task|move) /m)
   })
 })

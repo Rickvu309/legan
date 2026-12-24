@@ -7,7 +7,7 @@ import { env, threadCpuUsage } from 'node:process'
 import { dirname, join } from 'node:path'
 import type { ChangedFile } from '../../../../../../shared/index.ts'
 import { buildEntries, FILE_ROWS } from './entries.ts'
-import { parsePatch, visibleText, type PatchFile, squeezed } from './parse.ts'
+import { parsePatch, visibleParts, visibleText, type PatchFile, squeezed } from './parse.ts'
 
 type Repo = { write: (path: string, content: string | Uint8Array) => void; path: (name: string) => string; commit: () => void; diff: (...flags: string[]) => string }
 
@@ -152,6 +152,13 @@ test('a combined or malformed diff is marked as not fully read', () => {
   assert.equal(parsePatch(combined).files[0]!.path, 'src/a.ts')
   assert.equal(parsePatch(short).files[1]!.broken, false)
   assert.match(buildEntries([changed('a.txt')], parsePatch(extra))[0]!.notes.join(' '), /couldn’t be read/)
+})
+
+test('running text keeps its lines, and still writes out every other hidden character; a name or a command doesn’t', () => {
+  const text = 'One\n\ttwo\u200B\nthree\r'
+  assert.deepEqual(visibleParts(text, { lines: true }), [{ text: 'One\n\ttwo', hidden: false }, { text: '\\u200B', hidden: true }, { text: '\nthree', hidden: false }, { text: '\\r', hidden: true }])
+  assert.deepEqual(visibleParts('a\nb', { lines: true }), [{ text: 'a\nb', hidden: false }])
+  assert.equal(visibleText('a\nb'), 'a\\x0Ab')
 })
 
 test('hidden characters are written out, ordinary text and emoji are not', () => {

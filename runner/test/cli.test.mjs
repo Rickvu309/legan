@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { alive, legan } from '../home.mjs'
+import { hubStore } from '../hub-store.mjs'
 import { calls } from './fake-agents.mjs'
 import { proxySwitch } from '../proxy-switch.mjs'
 import { eventually, setup, WIDE } from './harness.mjs'
@@ -63,38 +64,69 @@ test('the code can come from LEGAN_CODE so it never shows in the process list, a
 
 const REPOS = [{ key: 'github.com/acme/app', path: '/work/app', name: 'app', defaultBranch: 'main', host: 'github', checks: [{ name: 'Tests', command: 'npm test' }] }]
 
+function asHub(home) {
+  const store = hubStore(home)
+  store.saveSettings({ on: false, port: null })
+  store.saveAccounts([{ id: 'a1', kind: 'key', label: 'Work key', form: 'anthropic', address: 'https://provider.example', key: 'made-up-provider-key', models: null, on: true }])
+  store.saveCallers([{ id: 'c1', name: 'laptop', hash: 'a'.repeat(64), device: { id: 'n1', user: '7' } }])
+  store.saveJoined([{ id: 'join_1', name: 'desk', hash: 'b'.repeat(64), device: { id: 'n2', user: '7' } }])
+  writeFileSync(join(home.home, 'hub-use.json'), '{}')
+}
+const hubFiles = home => ['hub', 'hub/accounts.json', 'hub/callers.json', 'hub/joined.json', 'hub-use.json'].filter(name => existsSync(join(home.home, name)))
+const SOURCES = { 'src-0123456789abcdef': { name: 'My gateway', address: 'https://ai.example.net', key: 'PLANTED-source-key', model: 'big-model', rev: 1 } }
+
 async function pairedAgain(t, sameAccount, server = url => url) {
   const ctx = await setup(t)
   ctx.home.writeRepos(REPOS)
+  asHub(ctx.home)
+  ctx.home.writeSources(SOURCES)
   proxySwitch(ctx.home).turn(true)
   ctx.backend.behave({ sameAccount })
   const run = cli({ ...envOf(ctx), LEGAN_CODE: ctx.backend.pairingCode() }, ['pair', '--server', server(ctx.backend.url), '--name', 'Again'])
   assert.equal(await run.exited, 0, run.output())
-  return { ...ctx, output: run.output(), kept: [ctx.home.readRepos(), proxySwitch(ctx.home).on()] }
+  return { ...ctx, output: run.output(), kept: [ctx.home.readRepos(), proxySwitch(ctx.home).on(), hubFiles(ctx.home).length, ctx.home.readSources()] }
 }
 
-test('paired by another account, a computer starts with no repositories and no sharing, leaves the earlier account and says so', async t => {
+test('paired by another account, a computer starts with no repositories, no sharing, no hub and no AI source or key, leaves the earlier account and says so', async t => {
   const { backend, config, home, output, kept } = await pairedAgain(t, false)
-  assert.deepEqual(kept, [[], false])
+  assert.deepEqual(kept, [[], false, 0, {}])
   assert.equal(backend.machines.get(config.machineId).revoked, true)
   assert.notEqual(home.readConfig().machineId, config.machineId)
   assert.match(output, /account it was connected to before no longer lists it/)
-  assert.match(output, /it starts empty. Legan removed the repositories it may build in, with their checks, and turned off the sharing of its AI accounts/)
+  assert.match(output, /it starts empty. Legan deleted the hub on this computer, with every account and key in it, the list of its computers and its token counts, deleted the key it used another hub with, removed the repositories it may build in, with their checks, removed its AI sources, with their keys, and turned off the sharing of its AI accounts\. To set them up again, use .* hub on, “Use the hub” in Legan \(Router\), .* repo add, .* source add and .* proxy on\. The keys that Legan deleted still work at their providers until you end them there/)
+  assert.doesNotMatch(output, /made-up-provider-key|PLANTED-source-key/)
+  assert.deepEqual(readdirSync(home.sources), [])
 })
 
 test('paired again by the same account, everything stays and nothing is said about it', async t => {
   const { output, kept } = await pairedAgain(t, true)
-  assert.deepEqual(kept, [REPOS, true])
+  assert.deepEqual(kept, [REPOS, true, 5, SOURCES])
   assert.doesNotMatch(output, /empty|no longer/)
 })
 
 test('without a clear yes the computer is cleared: a server that says nothing, a word instead of a yes, and another address', async t => {
   for (const [said, server] of [[undefined], ['true'], [true, url => url.replace('127.0.0.1', 'localhost')]]) {
     const { output, kept } = await pairedAgain(t, said, server)
-    assert.deepEqual(kept, [[], false], String(said))
+    assert.deepEqual(kept, [[], false, 0, {}], String(said))
     assert.match(output, /it starts empty/)
     assert.doesNotMatch(output, /no longer lists/)
   }
+})
+
+test('when the hub can’t be stopped, the computer keeps everything, is not connected to the new account and says what to do', { skip: process.platform !== 'linux' && 'the case is systemd without a session' }, async t => {
+  const ctx = await setup(t)
+  ctx.home.writeRepos(REPOS)
+  asHub(ctx.home)
+  const settings = join(ctx.dir, 'settings')
+  mkdirSync(join(settings, 'systemd/user'), { recursive: true })
+  writeFileSync(join(settings, 'systemd/user/legan-hub.service'), `ExecStart="node" "${ctx.home.home}/runner/current/cli.mjs"\n`)
+  ctx.backend.behave({ sameAccount: false })
+  const run = cli({ ...envOf(ctx), PATH: '/nowhere', XDG_CONFIG_HOME: settings, LEGAN_CODE: ctx.backend.pairingCode() }, ['pair', '--server', ctx.backend.url, '--name', 'Again'])
+  assert.equal(await run.exited, 1, run.output())
+  assert.match(run.output(), /not connected to the new account.*terminal can’t reach it.*fresh command from Legan \(Router\)/s)
+  assert.doesNotMatch(run.output(), /internet connection|Connected this computer/)
+  assert.deepEqual([ctx.home.readConfig(), ctx.home.readRepos(), hubFiles(ctx.home).length], [ctx.config, REPOS, 5])
+  assert.ok([...ctx.backend.machines.values()].every(({ revoked }) => revoked))
 })
 
 test('a first pairing with nothing to clear says nothing about it, and one that finds old settings but no key clears them and says so', async t => {
@@ -113,6 +145,10 @@ test('a first pairing with nothing to clear says nothing about it, and one that 
   proxySwitch(uninstalled).turn(true)
   assert.match(await pair('uninstalled'), /it starts empty. Legan turned off the sharing of its AI accounts. To/)
   assert.equal(proxySwitch(uninstalled).on(), false)
+  const sourced = legan(join(ctx.dir, 'sourced'))
+  sourced.writeSources(SOURCES)
+  assert.match(await pair('sourced'), /it starts empty. Legan removed its AI sources, with their keys\. To set it up again, use \S+ source add\./)
+  assert.deepEqual(sourced.readSources(), {})
 })
 
 test('status says the computer is connected and which agents are ready, with the one line that fixes each one that is not', async t => {

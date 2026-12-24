@@ -113,7 +113,7 @@ export function createQueue(platform: Platform, conversation: BotHandle): Queue 
            where id = $1 and status = 'accepted' and claim_token = $2`,
           [claim.id, claim.claimToken, workItemId, clock.now()],
         )
-        if (!rowCount) return false
+        if (!rowCount && !(await tx.query('select 1 from channels_inbound where id = $1 and text_deleted_at is not null', [claim.id])).rowCount) return false
         const joined = await tx.query<{ id: string }>(
           `update channels_inbound set status = case when status = 'accepted' then 'processed' else status end, work_item_id = case when status = 'accepted' then $2 else work_item_id end,
              processed_at = case when status = 'accepted' then $3 else processed_at end
@@ -121,7 +121,7 @@ export function createQueue(platform: Platform, conversation: BotHandle): Queue 
           [claim.id, workItemId, clock.now()],
         )
         if (workItemId) await conversation.place(tx, claim.accountId, [claim.id, ...joined.rows.map(row => row.id)], workItemId)
-        return true
+        return rowCount + joined.rows.length > 0
       })
       if (finished) return true
       const done = await db.query('select 1 from channels_inbound where id = $1 and status = $2 and work_item_id is not distinct from $3', [claim.id, 'processed', workItemId])
