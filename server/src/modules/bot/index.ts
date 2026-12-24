@@ -1,4 +1,7 @@
 import { HttpError, type AccountId, type Module, type Queryable, type Tx } from '../../platform/index.ts'
+import { decks } from '../decks/index.ts'
+import { documents } from '../documents/index.ts'
+import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines } from '../machines/index.ts'
 import { needs } from '../needs/index.ts'
@@ -8,6 +11,8 @@ import { commandIn, createCommands, type StopWork } from './commands.ts'
 import { readiness } from './computers.ts'
 import { answer, byRef, card, holdBack, join, place, readPage, record, sent, type Answered, type EntryFile, type NewCard, type NewEntry } from './entries.ts'
 import { readNeeds, type NeedsReader } from './needs.ts'
+import { createReader } from './reading.ts'
+import { createTools } from './tools.ts'
 import { createTurns, type Outcome, type Thinking } from './turns.ts'
 import { createVoice, type Speak } from './voice.ts'
 
@@ -50,12 +55,11 @@ export const bot: Module<BotHandle> = {
     const voice = createVoice(platform, () => parts.speak ?? null)
     const isOn = (accountId: AccountId) => parts.thinking !== undefined && (config.bot.thread === 'on' || (config.bot.thread === 'list' && config.bot.accounts.has(accountId)))
     const outside = { platform, voice, thinking: () => parts.thinking ?? null, needs: () => parts.needs }
-    const turns = createTurns({ ...outside, records, computers, isOn })
     const work = use(runs)
-    parts.thinking = work.chatTurns({
-      begin: turns.begin,
-      ended: (tx, accountId, turn, outcome) => turns.ended(tx, accountId, turn, 'text' in outcome ? { ...outcome, outside: false } : outcome),
-    })
+    const reader = createReader({ records, documents: use(documents), decks: use(decks), files: use(files), runs: work })
+    const tools = createTools(platform, work, reader)
+    const turns = createTurns({ ...outside, records, names: reader, computers, isOn })
+    parts.thinking = work.chatTurns({ begin: turns.begin, ended: turns.ended })
     const commands = createCommands({ ...outside, turns, stopWork: () => parts.stopWork ?? null })
 
     let looking = false
@@ -112,6 +116,7 @@ export const bot: Module<BotHandle> = {
       begin: turns.begin,
       ended: turns.ended,
       routes(app) {
+        tools.routes(app)
         app.get('/bot/history', async ctx => {
           const page = await readPage(db, await signedIn.requireAccount(ctx), ctx.req.query('before') ?? null)
           if (!page) throw new HttpError(400, 'invalid_cursor', 'That place in the conversation is not known.')

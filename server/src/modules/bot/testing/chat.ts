@@ -4,7 +4,7 @@ import { NO_MIGRATIONS, testApp, type TestPlatformOptions } from '../../../platf
 import { decks } from '../../decks/index.ts'
 import { documents } from '../../documents/index.ts'
 import { factory } from '../../factory/index.ts'
-import { files } from '../../files/index.ts'
+import { files, type FilesHandle } from '../../files/index.ts'
 import { identity, testSignIn } from '../../identity/index.ts'
 import { machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../../machines/index.ts'
 import { needs } from '../../needs/index.ts'
@@ -23,12 +23,12 @@ export const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.347', m
 export const CODEX = { id: 'codex', name: 'Codex', version: '0.177.3', model: null }
 
 export async function chat(t: TestContext, { ownRuns = false, ...options }: TestPlatformOptions & { ownRuns?: boolean } = {}) {
-  let handles: { handle: BotHandle; computers: MachinesHandle; records: WorkspaceHandle; runs: RunsHandle } | undefined
+  let handles: { handle: BotHandle; computers: MachinesHandle; records: WorkspaceHandle; runs: RunsHandle; stored: FilesHandle } | undefined
   const probe: Module = {
     name: 'probe',
     migrations: NO_MIGRATIONS,
     start(_platform, use) {
-      handles = { handle: use(bot), computers: use(machines), records: use(workspace), runs: use(runs) }
+      handles = { handle: use(bot), computers: use(machines), records: use(workspace), runs: use(runs), stored: use(files) }
       return {}
     },
   }
@@ -36,7 +36,7 @@ export async function chat(t: TestContext, { ownRuns = false, ...options }: Test
   t.after(() => platform.close())
   setPollHold(platform, 0)
   if (!handles) throw new Error('bot did not start')
-  const { handle, computers, records, runs: runner } = handles
+  const { handle, computers, records, runs: runner, stored } = handles
   const { accountId, headers } = await testSignIn(app, platform, 'an@khachhang.vn')
   const { db, clock, outbox } = platform
   const queued: string[] = []
@@ -100,7 +100,7 @@ export async function chat(t: TestContext, { ownRuns = false, ...options }: Test
   }
   const history = async () => ((await (await app.request('/api/bot/history', { headers })).json()) as Page).entries.toReversed()
   const states = async () => (await db.query<{ state: string }>('select state from bot_turns where account_id = $1 order by id', [accountId])).rows.map(row => row.state)
-  return { app, platform, db, handle, records, runs: runner, computers, accountId, headers, work, queued, stops, spoken, at, write, computer, take, end, next, said, history, states }
+  return { app, platform, db, handle, records, files: stored, runs: runner, computers, accountId, headers, work, queued, stops, spoken, at, write, computer, take, end, next, said, history, states }
 }
 
-export const answered = (text: string): Outcome => ({ state: 'done', text, outside: false })
+export const answered = (text: string): Outcome => ({ state: 'done', text })
