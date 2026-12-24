@@ -1,11 +1,15 @@
 import { randomUUID } from 'node:crypto'
 import { appendFile, mkdir, open, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 
 const KEEP_DAYS = 7
 const MAX_TOTALS = 500
 const SAVE_MS = 2000
 const TIDY_MS = 60 * 60_000
+const AGAIN_MS = 20
+const GIVE_UP_MS = 1000
+const HELD = ['EPERM', 'EACCES', 'EBUSY']
 const COUNTS = ['fresh', 'cached', 'written', 'output']
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 
@@ -36,10 +40,18 @@ const pathsOf = home => {
   return { records: join(folder, 'records'), days: join(folder, 'days'), ledger: join(folder, 'ledger.json') }
 }
 
-async function replace(file, value) {
+async function replace(file, value, move) {
   const temp = `${file}.${process.pid}.tmp`
   await writeFile(temp, JSON.stringify(value), { mode: 0o600 })
-  await rename(temp, file)
+  for (const end = performance.now() + GIVE_UP_MS; ; await sleep(AGAIN_MS)) {
+    try {
+      return await move(temp, file)
+    } catch (error) {
+      if (HELD.includes(error.code) && performance.now() < end) continue
+      await rm(temp, { force: true })
+      throw error
+    }
+  }
 }
 
 const daysIn = async (folder, ending) => (await readdir(folder).catch(missing([]))).filter(name => name.endsWith(ending) && DAY.test(name.slice(0, -ending.length))).map(name => name.slice(0, -ending.length)).sort()
@@ -81,7 +93,7 @@ function addTo(totals, { caller, account, model, kind, counted, ...record }) {
   if (!counted) total.notCounted++
 }
 
-export function createUsage({ home, log, now = () => new Date(), saveMs = SAVE_MS }) {
+export function createUsage({ home, log, now = () => new Date(), saveMs = SAVE_MS, move = rename }) {
   const paths = pathsOf(home)
   const totals = new Map()
   const appended = new Set()
@@ -122,13 +134,13 @@ export function createUsage({ home, log, now = () => new Date(), saveMs = SAVE_M
   }
 
   async function saveDay(day) {
-    await replace(join(paths.days, `${day}.json`), { ledger, totals: [...totals.get(day).values()] })
+    await replace(join(paths.days, `${day}.json`), { ledger, totals: [...totals.get(day).values()] }, move)
   }
 
   async function prepare() {
     for (const folder of [paths.records, paths.days]) await mkdir(folder, { recursive: true, mode: 0o700 })
     if (ledgerSaved) return
-    await replace(paths.ledger, { ledger })
+    await replace(paths.ledger, { ledger }, move)
     ledgerSaved = true
   }
 

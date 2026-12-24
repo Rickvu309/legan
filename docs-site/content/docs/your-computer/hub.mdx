@@ -147,8 +147,9 @@ When you run `legan hub on`, the computer asks Legan whether your workspace may 
 - The name and the form of each account, whether it is a key or a local model, and whether it is on.
 - For each computer that joined through Legan: its name, its Tailscale address, whether the hub let it in, and when it last used the hub, rounded down to 15 minutes.
 - A fingerprint of that computer's hub key. The key can't be worked out from it.
+- The token counts of each day, sent every five minutes when they changed: the tokens and the number of requests by computer, account, model and kind of work, with the names of those computers and accounts.
 
-Computers that you allow with `hub allow` are not in this list.
+For a computer that you allow with `hub allow`, Legan receives only its name and its token counts, once it has used the hub.
 
 The keys are in files on the hub that only your user account can read. The hub's log, `.legan/hub.log`, names the computer, the account and the result of each request, never the prompt or a key.
 
