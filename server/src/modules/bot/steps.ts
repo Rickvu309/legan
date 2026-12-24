@@ -84,15 +84,16 @@ async function close(tx: Tx, steps: readonly Step[], state: 'dropped' | 'refused
   await tx.query('delete from bot_step_entries where step_id = any($1)', [ids])
 }
 
-export function createSteps({ clock, log }: Pick<Platform, 'clock' | 'log'>, records: Pick<WorkspaceHandle, 'issue' | 'get'>, voice: Voice, takeWork: () => TakeWork | null): Steps {
+export function createSteps({ clock, log }: Pick<Platform, 'clock' | 'log'>, records: Pick<WorkspaceHandle, 'issue' | 'get' | 'leganMayRead'>, voice: Voice, takeWork: () => TakeWork | null): Steps {
   async function openItem(tx: Tx, accountId: AccountId, id: string) {
-    const issue = await records.issue(accountId, id, { tx })
+    const [issue, record] = await Promise.all([records.issue(accountId, id, { tx }), records.get(accountId, 'issues', id, { tx })])
+    if (!record?.data || !records.leganMayRead(record.data)) return null
     return issue && !ENDED.has(String(issue.status)) ? issue : null
   }
 
   async function refusal(tx: Tx, accountId: AccountId, step: Step): Promise<string | null> {
     if (!step.keys.length) return 'I didn’t start anything, because the message that asked for it is gone.'
-    if (step.item_id !== null && !(await openItem(tx, accountId, step.item_id))) return `I didn’t add ${quoted(step)} to ${step.item_id}, because ${step.item_id} is closed or deleted. Send it again to make it new work.`
+    if (step.item_id !== null && !(await openItem(tx, accountId, step.item_id))) return `I didn’t add ${quoted(step)}, because its issue is closed, deleted or not shared with Legan. Send it again to make it new work.`
     if (await takeWork()?.(tx, accountId, { id: step.id, keys: step.keys, item: step.item_id })) return null
     return `I couldn’t start ${quoted(step)}. Send it again to try once more.`
   }

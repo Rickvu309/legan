@@ -1,6 +1,6 @@
 import type { AccountId, Platform, Tx } from '../../platform/index.ts'
 import type { Pause } from './controls.ts'
-import { nowText, type NeedsReader } from './needs.ts'
+import { moreInLegan, nowText, type NeedsReader } from './needs.ts'
 import type { Notices } from './notices.ts'
 import { wordsOf, type Thinking, type Turns } from './turns.ts'
 import type { Voice } from './voice.ts'
@@ -10,13 +10,18 @@ const COMMAND_TOPIC = 'bot.command'
 
 export type Command = { name: 'now' | 'stop' | 'pause'; rest: string }
 
-type Item = { id: string | null; title: string; key?: string }
+type Item = { id: string | null; title: string; key?: string; hidden?: true }
 
 export type StopWork = (accountId: AccountId) => Promise<{ stopped: Item[]; letGo: Item[] }>
 
 type Answer = { text: string; namesItems: boolean; quotes: string[] }
 
 const lineOf = (item: Item): string => (item.id === null ? `“${safeTitle(item.title)}”` : `${item.id} ${safeTitle(item.title)}`)
+
+const itemLines = (items: readonly Item[]): string[] => {
+  const hidden = items.filter(item => item.hidden).length
+  return [...items.filter(item => !item.hidden).map(lineOf), ...(hidden ? [moreInLegan(hidden)] : [])]
+}
 
 const listed = (heading: string, lines: readonly string[]): string[] => (lines.length ? [[heading, ...lines.map(line => `• ${line}`)].join('\n')] : [])
 
@@ -48,7 +53,7 @@ export function createCommands({ platform, voice, turns, thinking, needs, pause,
     const { rows } = await db.query<{ id: string; key: string; text: string | null }>('select id, key, text from bot_entries where account_id = $1 and (id = any($2) or key = any($3)) order by at, seq', [accountId, dropped.flat(), keys])
     const answers = heard.map(({ text }) => `My answer to “${firstWords(text)}”`)
     const steps = dropped.map(ids => rows.flatMap(row => (ids.includes(row.id) && row.text ? [row.text] : [])).join('\n')).filter(Boolean)
-    const groups = [...listed('Stopped:', [...answers, ...stopped.map(lineOf)]), ...listed('Your waiting messages won’t start:', [...steps.map(words => `“${safeTitle(firstWords(words))}”`), ...letGo.map(lineOf)])]
+    const groups = [...listed('Stopped:', [...answers, ...itemLines(stopped)]), ...listed('Your waiting messages won’t start:', [...steps.map(words => `“${safeTitle(firstWords(words))}”`), ...itemLines(letGo)])]
     return { text: groups.join('\n\n') || 'Nothing was running, so I stopped nothing.', namesItems: stopped.length + letGo.length > 0, quotes: [...new Set([...heard, ...rows].map(row => row.id))] }
   }
 

@@ -246,13 +246,18 @@ export type AgentWork = {
 export function createAgentWork(platform: Platform, store: Store, records: WorkspaceHandle, stored: FilesHandle, runs: RunsHandle, decks: DecksHandle): AgentWork {
   const { db, clock, log } = platform
 
+  const sharedIssue = async (accountId: AccountId, id: string | null): Promise<string | null> => {
+    const issue = id ? (await records.get(accountId, 'issues', id))?.data : null
+    return issue && !records.leganMayRead(issue) ? null : id
+  }
+
   const ask: AgentWork['ask'] = async (accountId, documentId, input) => {
     const doc = await store.read(accountId, documentId)
     if (!doc) throw notFound()
     return runs.start(accountId, {
       requestId: input.requestId,
       sessionId: input.sessionId,
-      issueId: input.issueId ?? doc.issue,
+      issueId: input.issueId ?? (await sharedIssue(accountId, doc.issue)),
       documentId,
       message: input.message.trim(),
       pick: input.pick ?? null,

@@ -76,7 +76,10 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
     const replies = createReplies({ platform, records, work, sender, steps, channels: kinds, docs: use(documents), stored, links: createLinks(platform.config.taskOrigin, signedIn) })
     const processClaim = createProcessor({ platform, records, stored, work, queue, channels: kinds, steps })
     platform.outbox.on<RunSettled>(SETTLED_TOPIC, message => replies.settled(message.payload.accountId, message.payload.runId, message.attempt))
-    platform.outbox.on<NextStep>(NEXT_TOPIC, message => steps.startNext(message.payload))
+    platform.outbox.on<NextStep>(NEXT_TOPIC, async ({ payload }) => {
+      const refused = await steps.startNext(payload)
+      if (refused) await replies.notice({ ...payload, inboundId: refused, runId: null, busy: false, created: false, isPrivate: true })
+    })
     platform.outbox.on<Notice>(NOTICE_TOPIC, message => replies.notice(message.payload))
     answerStrangers(platform)
     const held = createHeld(platform, accounts.addSender)

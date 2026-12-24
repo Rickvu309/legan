@@ -119,6 +119,8 @@ function dropQuote(id: string, quote: Quote | null | undefined): void {
   if (quote && held?.text === quote.text && held.label === quote.label) keepExtras(replyDraftKey(id), { quote: null })
 }
 
+const SAYS_WHY: ReadonlySet<string> = new Set(['document_unsaved', 'file_not_found', 'factory_off', 'issue_private'])
+
 function attempt(id: string, { requestId, text, quote = null, with: carried }: Asked): Promise<boolean> {
   const call = calls.get(requestId)
   const reply: Reply = { requestId, text, quote, at: getState().pendingReplies?.[id]?.at ?? new Date().toISOString(), state: 'sending', ...(carried && { with: carried }) }
@@ -142,7 +144,7 @@ function attempt(id: string, { requestId, text, quote = null, with: carried }: A
       const unsure = stopped && trip.left && (!error?.status || error.status >= 500)
       if (unsure) addStop(id, requestId)
       const reason = unsure ? 'unsure' : stopped ? 'stopped' : offline() || error?.network ? 'offline' : 'problem'
-      const note = !stopped && (error?.code === 'document_unsaved' || error?.code === 'file_not_found' || error?.code === 'factory_off') ? error.message : null
+      const note = !stopped && error && SAYS_WHY.has(error.code ?? '') ? error.message : null
       mine(p => ({ ...p, state: 'failed', reason, note }))
       if (stopped && getState().pendingReplies?.[id]?.requestId === requestId) keepUnsent(id, { ...reply, reason })
       return { sent: false }
