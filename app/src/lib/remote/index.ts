@@ -16,6 +16,7 @@ import type { TabChannel, TabLocks, Tabs } from './tabs.ts'
 import type { Handover } from './takeover.ts'
 import type { DraftStore } from './drafts.ts'
 import { lastSeq, snapshotCache } from './cache.ts'
+import { KEPT_PREFIX } from './stored.ts'
 import { LEADS_FOR_MS, LEFT_MARK, NEW_TAB, PLACE, clearSnapshots, isLeft, leadOf, markLeft, startUnmarked, unlessLeft } from './device.ts'
 import { OF_FACTORY, browserStorage, draftedOn, flushDrafts, keepDrafts, storedDrafts } from './drafts.ts'
 import { createLive, liveSource, useLive } from './live.ts'
@@ -81,7 +82,6 @@ interface StartOptions {
 
 let client: Client | null = null
 let saver: Saver | null = null
-const KEPT_PREFIX = 'legan.drafts.changes.'
 const KEPT_WITHIN_MS = 2000
 const TAKE_OVER_WITHIN_MS = 1500
 const LOGOUT = '/logout'

@@ -1,15 +1,12 @@
 import { ONE_WRITER, OWN, PREFIX, keysOf } from './device.ts'
 import type { TabLocks } from './tabs.ts'
 import type { Data } from './records.ts'
-import { isData } from './records.ts'
+import { SLICES, VALID, isData, keyOf, olderOf, printOf, read, readDraft, readDrafts } from './stored.ts'
+import type { DraftStorage, Slice } from './stored.ts'
 
 export { LEFT_MARK, PREFIX } from './device.ts'
-
-export type Slice = 'issueDrafts' | 'composerDrafts'
-
-type Stored = { [S in Slice]?: Data }
-
-export type DraftStorage = Pick<Storage, 'length' | 'key' | 'getItem' | 'setItem' | 'removeItem'>
+export { VALID, readDraft, readDrafts } from './stored.ts'
+export type { DraftStorage, Slice } from './stored.ts'
 
 export type DraftStore = {
   getState(): { [S in Slice]?: Data }
@@ -28,65 +25,8 @@ export type DraftPage = {
 export const TAKEN_PREFIX = 'legan.taken.'
 export const OF_FACTORY = /^(?:factory(?:-chat)?|attempt):/
 
-export const VALID: Record<Slice, (v: unknown) => boolean> = {
-  issueDrafts: v => isData(v) && typeof v['title'] === 'string' && typeof v['description'] === 'string' && Array.isArray(v['links']) && Array.isArray(v['subs']),
-  composerDrafts: v => typeof v === 'string' && v.trim() !== '',
-}
-const SLICES = Object.keys(VALID) as Slice[]
 const ALONE_WITHIN_MS = 1000
 const soon = () => new Promise<void>(resolve => { setTimeout(resolve) })
-
-type Kept = Stored & { over?: unknown }
-
-function read(storage: DraftStorage, key: string): Kept {
-  let saved: unknown = null
-  try {
-    saved = JSON.parse(String(storage.getItem(key)))
-  } catch {
-    return {}
-  }
-  if (!saved || typeof saved !== 'object') return {}
-  const all = saved as Data
-  return { over: all['over'], ...Object.fromEntries(SLICES.map(slice => {
-    const map = all[slice] && typeof all[slice] === 'object' ? all[slice] : {}
-    return [slice, Object.fromEntries(Object.entries(map).filter(([, v]: [string, unknown]) => VALID[slice](v)))]
-  })) }
-}
-
-const keyOf = (account: string, slice: Slice, id: string) => `${OWN}${account}.${slice}.${id}`
-
-function printOf(value: unknown): string {
-  const text = JSON.stringify(value)
-  let [a, b] = [7, 11]
-  for (let i = 0; i < text.length; i++) {
-    a = Math.imul(a ^ text.charCodeAt(i), 2_654_435_761)
-    b = Math.imul(b ^ text.charCodeAt(i), 1_597_334_677)
-  }
-  return `${text.length}.${a >>> 0}.${b >>> 0}`
-}
-
-const olderOf = (storage: DraftStorage, account: string): Stored => read(storage, PREFIX + account)
-
-function latest(older: Stored, own: Kept, slice: Slice, id: string): unknown {
-  const before = older[slice]?.[id]
-  return before !== undefined && own.over !== printOf(before) ? before : own[slice]?.[id]
-}
-
-export const readDraft = (storage: DraftStorage, account: string, slice: Slice, id: string): unknown => latest(olderOf(storage, account), read(storage, keyOf(account, slice, id)), slice, id)
-
-export function readDrafts(storage: DraftStorage, account: string): Record<Slice, Data> {
-  const older = olderOf(storage, account)
-  const all: Record<Slice, Data> = { issueDrafts: { ...older.issueDrafts }, composerDrafts: { ...older.composerDrafts } }
-  for (const key of keysOf(storage)) for (const slice of SLICES) {
-    const prefix = keyOf(account, slice, '')
-    if (!key.startsWith(prefix)) continue
-    const id = key.slice(prefix.length)
-    const value = latest(older, read(storage, key), slice, id)
-    if (value === undefined) delete all[slice][id]
-    else all[slice][id] = value
-  }
-  return all
-}
 
 const COMMENTED: Record<string, string> = { requirement: 'requirements', blueprint: 'blueprints', workOrder: 'workOrders', testCase: 'testCases', testRun: 'testRuns', feedback: 'feedback', theme: 'feedbackThemes' }
 
