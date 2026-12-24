@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { Synced } from '../../../shared/index.ts'
+import type { ProjectHistory, Synced } from '../../../shared/index.ts'
 import { fresh, seed } from '../data/seed.ts'
 import { remoteMode } from './mode.ts'
 
@@ -102,6 +102,7 @@ type LaterState = {
   keptEdits?: Record<string, number>
   askedChanges?: AskedChange[]
   leaving?: { state: 'saving' | 'asking' | 'offline'; reachable: boolean; left: { collection: string; id: string; stuck: boolean; app?: 'factory' | 'task' }[] } | null
+  projectHistory?: ProjectHistory | 'failed'
   historyAsk?: Record<string, number>
   pendingReplies?: Record<string, PendingReply>
   pendingWork?: Record<string, PendingStart>
