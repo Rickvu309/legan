@@ -32,6 +32,8 @@ import { keepExtras, useKeptExtras } from './keptExtras.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 import { RecordLinks } from './kit/RecordText.tsx'
 import { actions } from '../../shell/actions.ts'
+import { PanelTalk } from './PanelTalk.tsx'
+import { talkFor, withWords, type Typed } from './talkPlace.ts'
 import type { AppState } from '../../lib/store.ts'
 import type { AgentChat } from '../../../../shared/index.ts'
 
@@ -76,6 +78,11 @@ export function openAgentPanel(prompt?: string, context?: Context) {
   const state = getState()
   const place = actions.factoryAgent?.place(getRoute().path, state)
   if (place) return openInFactory(place, prompt, context)
+  return openTalk(prompt, context) || openChat(prompt, context)
+}
+
+function openChat(prompt?: string, context?: Context, typed?: Typed) {
+  const state = getState()
   const doc = context?.type === 'document' ? state.documents.find(d => d.id === context.id) : undefined
   const owner = doc?.issue && state.issues.find(i => i.id === doc.issue)
   const issue = doc ? (owner && canAgentRead(owner) ? owner.id : null) : context?.type || context?.team ? null : contextIssue(context, true)
@@ -96,9 +103,56 @@ export function openAgentPanel(prompt?: string, context?: Context) {
     prompt: available('localRunner') || !unread(context) ? prompt : undefined, send: context?.type === 'compose',
     title: context?.title, issue, project, team: team ?? undefined, document: doc ? doc.id : undefined,
     sources: doc ? [] : context?.sources || [],
-    files: context?.files, connection: context?.connection, quote: context?.quote ?? null, quoteKey: context?.quote ? uid('quote') : undefined,
+    files: context?.files, connection: context?.connection, quote: context?.quote ?? null, quoteKey: context?.quote ? uid('quote') : undefined, typed,
   })
   return true
+}
+
+const talkField = () => document.querySelector<HTMLTextAreaElement>('.bot-foot textarea')
+
+function addToTalk(words: string | undefined, place?: Pick<Typed, 'from' | 'to'>): Typed {
+  const typed = withWords(getState().composerDrafts?.['bot'], words ?? '', place)
+  if (words?.trim()) saveDraft('bot', typed.text)
+  return typed
+}
+
+function openTalk(prompt: string | undefined, context: Context | undefined) {
+  const { agentPanel: open, conversation } = getState()
+  const item = !!context?.project || !!contextIssue(context, true) && !context?.type && !context?.team
+  const talk = talkFor({ item, type: context?.type, quoted: !!context?.quote }, conversation, available('conversation'))
+  if (!talk) {
+    if (conversation === false) void actions.readConversation?.()
+    return false
+  }
+  const words = context?.type === 'workspace' ? undefined : prompt
+  if (open?.talk === 'on' || getRoute().path === '/bot') {
+    addToTalk(words)
+    const field = talkField()
+    if (field && field !== document.activeElement) focusEnd(field)
+    if (field && words) requestAnimationFrame(() => focusEnd(field))
+    return true
+  }
+  if (talk === 'on' && actions.Conversation) showChat({ talk, typed: addToTalk(words) })
+  else if (unread(context)) showChat({ talk: 'asking', context, words })
+  else showChat({ talk: 'asking', context, typed: words ? { text: words, from: words.length, to: words.length } : undefined })
+  return true
+}
+
+function settleTalk(on: boolean, typed: Typed) {
+  const open = getState().agentPanel
+  if (!open?.talk) return
+  if (!on) {
+    if (!openChat(undefined, open.context, typed)) closeAgentPanel()
+    return
+  }
+  if (open.words) addToTalk(open.words)
+  update({ agentPanel: { ...open, talk: 'on', typed: addToTalk(typed.text, typed) } })
+}
+
+function talkOff() {
+  const text = getState().composerDrafts?.['bot'] ?? ''
+  if (openChat(undefined, undefined, { text, from: text.length, to: text.length })) saveDraft('bot', '')
+  else closeAgentPanel()
 }
 
 type Place = NonNullable<ReturnType<NonNullable<typeof actions.factoryAgent>['place']>>
@@ -315,7 +369,7 @@ export function AgentPanel({ path }: { path: string }) {
   return (
     <div className="ap-motion" data-enter={motion.enter || undefined} data-leaving={leaving || undefined} data-instant={motion.instant || undefined} inert={leaving || undefined} style={style}>
       {docked && <DockEdge />}
-      <PanelBody key={shown.key} st={shown} />
+      {shown.talk ? <TalkFrame key={shown.key} st={shown} /> : <PanelBody key={shown.key} st={shown} />}
     </div>
   )
 }
@@ -391,6 +445,28 @@ function useDrawerPosition() {
   return box
 }
 
+const asideStyle = (box: ReturnType<typeof useDrawerPosition>): CSSProperties & { '--ap-top': string; '--ap-inset': string } => ({ '--ap-top': box.top + 'px', '--ap-inset': box.right + 'px' })
+
+function holdEscape() {
+  const trigger = agentTrigger() ?? document.querySelector<HTMLElement>('.as-agent-trigger')
+  const key = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented || document.querySelector('.popover, .scrim')) return
+    e.preventDefault()
+    closeAgentPanel()
+  }
+  document.addEventListener('keydown', key)
+  return () => {
+    document.removeEventListener('keydown', key)
+    if (!getState().agentPanel) (trigger?.isConnected ? trigger : inFactory(getRoute().path) ? agentTrigger() : undefined)?.focus({ preventScroll: true })
+  }
+}
+
+function TalkFrame({ st }: { st: PanelState }) {
+  const box = useDrawerPosition()
+  useLayoutEffect(holdEscape, [])
+  return <aside id="legan-agent" className="ap" style={asideStyle(box)} aria-label="Agent" tabIndex={-1}><PanelTalk st={st} settle={settleTalk} off={talkOff} close={closeAgentPanel} /></aside>
+}
+
 type ProjectChatProps = { project: string; session?: string; chatId?: string; onOpen: (id: string | null) => void }
 
 export function ProjectChat({ project, onOpen, ...chat }: ProjectChatProps) {
@@ -427,7 +503,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   const runs = useStore(s => s.runs)
   const chatId = useRef<string | null | undefined>(st.chatId)
   const chat = runs.find(r => r.id === chatId.current)
-  const [draft, setDraft] = useState({ text: '', sources: st.sources || [] })
+  const [draft, setDraft] = useState({ text: st.typed?.text ?? '', sources: st.sources || [] })
   const [newChat, setNewChat] = useDraft(newChatDraft(st.project))
   const [sessionId, setSessionId] = useState(st.session ?? null)
   const [reply, setReply] = useDraft(replyDraftKey(sessionId!))
@@ -516,17 +592,18 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   const sessions = useStore(s => s.agentSessions)
   const issues = useStore(s => s.issues)
   const agentRuns = useStore(s => s.agentRuns)
-  const history = useMemo(() => panelHistory({ agentSessions: sessions, runs, issues, agentRuns }, { issue: st.issue, document: st.document, current: shown?.id }),
-    [sessions, runs, issues, agentRuns, st.issue, st.document, shown?.id])
-  const aboutLabel = onScreen ? (onScreen.kind === 'deck' ? 'About this deck' : 'About this document') : issue ? 'About ' + issue.id : 'About this'
-  const historyItems: MenuItem[] = [
+  const history = useMemo(() => panelHistory({ agentSessions: sessions, runs, issues, agentRuns }, { issue: st.issue, document: st.document, project: st.project, current: shown?.id }),
+    [sessions, runs, issues, agentRuns, st.issue, st.document, st.project, shown?.id])
+  const aboutLabel = onScreen ? (onScreen.kind === 'deck' ? 'About this deck' : 'About this document') : issue ? 'About ' + issue.id : 'About this project'
+  const talks = useStore(s => s.conversation === true) && !st.issue && !st.document && !st.project
+  const historyItems: MenuItem[] = talks ? [] : [
     { id: 'new', label: 'New chat', icon: 'plusSmall', onSelect: () => showChat({ issue: st.issue, document: st.document, sources: [], team: st.team, project: st.project }) },
     ...history.flatMap(g => [
       { header: g.label === 'about' ? aboutLabel : g.label },
       ...g.rows.map(r => ({
         id: r.id, label: r.title, icon: r.icon ?? undefined,
         trail: r.unread ? <span className="ap-unread" role="img" aria-label="Unread" /> : null,
-        onSelect: () => showChat(r.kind === 'session' ? { issue: r.issue, session: r.id } : { issue: r.issue, chatId: r.id }),
+        onSelect: () => showChat({ issue: r.issue ?? st.issue, document: st.document, project: st.project, team: st.team, ...(r.kind === 'session' ? { session: r.id } : { chatId: r.id }) }),
       })),
     ]),
   ]
@@ -565,18 +642,9 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
       focusNewChat = false
       return undefined
     }
-    const trigger = agentTrigger() ?? document.querySelector<HTMLElement>('.as-agent-trigger')
     input.current?.focus({ preventScroll: true })
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented || document.querySelector('.popover, .scrim')) return
-      e.preventDefault()
-      closeAgentPanel()
-    }
-    document.addEventListener('keydown', key)
-    return () => {
-      document.removeEventListener('keydown', key)
-      if (!getState().agentPanel) (trigger?.isConnected ? trigger : inFactory(getRoute().path) ? agentTrigger() : undefined)?.focus({ preventScroll: true })
-    }
+    if (st.typed) input.current?.setSelectionRange(st.typed.from, st.typed.to)
+    return holdEscape()
   }, [])
 
   const about = place && { record: dropped ? null : place.record }
@@ -667,11 +735,10 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
     </div>
   )
   const Shell = onOpen ? 'section' : 'aside'
-  const asideStyle: CSSProperties & { '--ap-top': string; '--ap-inset': string } = { '--ap-top': box.top + 'px', '--ap-inset': box.right + 'px' }
   return (
-    <Shell {...(onOpen ? { className: 'ap ap-page', 'aria-label': 'Chat', 'data-chat': shown?.id, 'data-new': !shown || undefined } : { id: 'legan-agent', className: 'ap', style: asideStyle, 'aria-label': 'Agent', tabIndex: -1 })} onKeyDown={onCardKey}>
+    <Shell {...(onOpen ? { className: 'ap ap-page', 'aria-label': 'Chat', 'data-chat': shown?.id, 'data-new': !shown || undefined } : { id: 'legan-agent', className: 'ap', style: asideStyle(box), 'aria-label': 'Agent', tabIndex: -1 })} onKeyDown={onCardKey}>
       <header className="ap-head">
-        {!onOpen && (started || historyItems.length > 1) ? (
+        {!onOpen && !talks && (started || historyItems.length > 1) ? (
           <Button kind="ghost" className="ap-current" ref={historyMenu.ref} title={title} aria-label={title + ', chat history'}
             aria-haspopup="menu" aria-expanded={historyMenu.open} onClick={historyMenu.toggle}>
             <span className="ap-title">{title}</span><Icon name="chevronDown" />

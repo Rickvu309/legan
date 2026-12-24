@@ -460,6 +460,7 @@ const withHistory = () => {
       pastSession('ses-hist-today', 'Check the supplier invoices', day(0, 9), { seenAt: day(1, 9) }),
       pastSession('ses-hist-yesterday', 'Plan the riverside opening', day(1, 10)),
       pastSession('ses-hist-issue', 'Shorten the alert email', day(3, 10), { issue: ISSUE }),
+      pastSession('ses-hist-issue-older', 'Collect the alert texts', day(5, 10), { issue: ISSUE }),
     ],
     runs: s.runs.filter(r => r.kind !== 'chat'),
   }))
@@ -468,19 +469,16 @@ const withHistory = () => {
 
 export const AgentPanelHistory: Story = {
   ...page(PATH, { now: atClock(STORY_NOW), setup: withHistory }),
-  name: 'Agent panel history lists work about this issue first, then by day',
+  name: 'Agent panel history lists only work about this issue',
   play: async () => {
     const root = await panel()
     await userEvent.click(within(root).getByRole('button', { name: 'New chat, chat history' }))
     const menu = await screen.findByRole('menu', { name: 'Chat history' })
     const items = within(menu).getAllByRole('menuitem').map(i => i.querySelector('.menu-item-label')!.textContent)
-    expect(items).toEqual(['New chat', 'Shorten the alert email', 'Check the supplier invoices', 'Plan the riverside opening'])
-    expect([...menu.querySelectorAll('.menu-label')].map(l => l.textContent)).toEqual(['About ' + ISSUE, 'Today', 'Yesterday'])
-    const unread = within(menu).getAllByRole('img', { name: 'Unread' })
-    expect(unread).toHaveLength(1)
-    expect(unread[0]!.closest('[role=menuitem]')).toHaveTextContent('Check the supplier invoices')
-    await userEvent.click(within(menu).getByRole('menuitem', { name: /Plan the riverside opening/ }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Plan the riverside opening, chat history' })).toBeInTheDocument())
+    expect(items).toEqual(['New chat', 'Shorten the alert email', 'Collect the alert texts'])
+    expect([...menu.querySelectorAll('.menu-label')].map(l => l.textContent)).toEqual(['About ' + ISSUE])
+    await userEvent.click(within(menu).getByRole('menuitem', { name: /Collect the alert texts/ }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Collect the alert texts, chat history' })).toBeInTheDocument())
     expect(await within(await panel()).findByRole('textbox', { name: /Reply to Legan/ })).toBeInTheDocument()
   },
 }
@@ -511,7 +509,7 @@ export const AgentPanelHistoryOpen: Story = {
   name: 'Agent panel history menu, open',
   play: async () => {
     const menu = await screen.findByRole('menu', { name: 'Chat history' })
-    expect([...menu.querySelectorAll('.menu-label')].map(l => l.textContent)).toEqual(['About ' + ISSUE, 'Today', 'Yesterday'])
+    expect([...menu.querySelectorAll('.menu-label')].map(l => l.textContent)).toEqual(['About ' + ISSUE])
     const box = (await panel()).getBoundingClientRect()
     const shown = menu.closest('.popover')!.getBoundingClientRect()
     expect(shown.left).toBeGreaterThanOrEqual(box.left)
