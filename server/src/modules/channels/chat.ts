@@ -4,6 +4,7 @@ import type { DocumentsHandle } from '../documents/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Accounts } from './accounts.ts'
+import { withLink } from './text.ts'
 import type { Channels } from './channel.ts'
 import { createSent } from './forget.ts'
 import type { Replies } from './reply.ts'
@@ -89,6 +90,9 @@ export function joinConversation({ platform, conversation, channels, sender, ste
     async typing(accountId, channel) {
       await channels.of(channel).adapter.typing(accountId)
     },
+    async showChoice({ accountId, channel, open, ...asked }) {
+      await channels.of(channel).adapter.showChoice(accountId, { ...asked, ...(open && { open }) })
+    },
     tells: replies.tells,
     async reach(accountId) {
       const { email, telegram } = await accounts.state(accountId)
@@ -98,7 +102,7 @@ export function joinConversation({ platform, conversation, channels, sender, ste
         email: { name: 'Email', chats: false, connected: email.available && email.senders.some(one => one.status === 'allowed'), linkedAt: null, carriesNotices: config.channels.taskEmailFrom !== null },
       }
     },
-    async speak({ accountId, key, channel, text, replyTo, answer, itemId = null, notice }) {
+    async speak({ accountId, key, channel, text, replyTo, answer, itemId = null, notice, buttons, open }) {
       const { adapter } = channels.of(channel)
       const address = notice ? await adapter.noticeAddress(accountId) : await adapter.chatAddress(accountId, replyTo)
       if (!address) {
@@ -106,7 +110,7 @@ export function joinConversation({ platform, conversation, channels, sender, ste
         return
       }
       const read = answer && await docs.blocks(keepingLines(answer.markdown), [])
-      const result = await sender.sendRecorded(key, { accountId, workItemId: itemId, channel, address }, { text, files: [], ...(read?.ok && { drawn: { quoted: answer?.quoted ?? [], blocks: read.body } }), ...(notice && !adapter.chats && { notice: { subject: notice.subject, stop: await notice.stop() } }) })
+      const result = await sender.sendRecorded(key, { accountId, workItemId: itemId, channel, address }, { text: open && !adapter.chats ? withLink(text, open) : text, files: [], ...(open && adapter.chats && { open }), ...(read?.ok && { drawn: { quoted: answer?.quoted ?? [], blocks: read.body } }), ...(notice && !adapter.chats && { notice: { subject: notice.subject, stop: await notice.stop() } }), ...(buttons && { buttons }) })
       log.info('channels.said', { key, result, accountId })
     },
   })

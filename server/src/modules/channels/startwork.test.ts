@@ -14,8 +14,8 @@ const WORDLESS = [
 
 type Turn = { run: RunSpec; ids: string[]; use(name: string, args: object): Promise<string>; end(event: object): Promise<number>; done(text?: string): Promise<number> }
 
-async function talking(t: TestContext) {
-  const s = await setup(t, { thread: 'on' })
+async function talking(t: TestContext, options: { buttons?: boolean } = {}) {
+  const s = await setup(t, { thread: 'on', ...options })
   const { accountId, headers } = await signIn(s, 'an@khachhang.vn')
   const computer = await runner(s, accountId)
   await computer.claim()
@@ -493,4 +493,153 @@ test('a question about a mail does not draw in what the person types on Telegram
   await postUpdate(s, privateMessage(an, { text: 'Book the flights' }))
   await settleAll(s)
   assert.deepEqual((await s.records.list<string>(accountId, 'issues')).map(issue => issue.data?.['title']), ['Write a memo', 'Book the flights'])
+})
+
+async function withButtons(t: TestContext) {
+  const c = await talking(t)
+  await c.mailed()
+  await c.asked('Write a memo')
+  await settleAll(c.s)
+  const asked = c.telegramCalls.findLast(call => call.method === 'sendMessage' && call.body['reply_markup'])
+  assert.ok(asked)
+  const [row] = (asked.body['reply_markup'] as { inline_keyboard: { text: string; callback_data: string }[][] }).inline_keyboard
+  const { rows } = await c.platform.db.query<{ id: string }>('select max(telegram_message_id) as id from channels_outbound')
+  const message = Number(rows[0]?.id)
+  c.telegramCalls.length = 0
+  let id = 5000
+  const press = async (data: string | undefined, { from = an.id, chat = an.id, on = message as number | null } = {}) => {
+    const res = await postUpdate(c.s, { update_id: ++id, callback_query: { id: `press-${id}`, from: { id: from, is_bot: false }, ...(on !== null && { message: { message_id: on, chat: { id: chat, type: 'private' }, date: 0 } }), data } })
+    assert.equal(res.status, 200)
+    return c.telegramCalls.find(call => call.method === 'answerCallbackQuery' && call.body['callback_query_id'] === `press-${id}`)?.body['text']
+  }
+  const answers = () => c.telegramCalls.filter(call => call.method === 'answerCallbackQuery').map(call => call.body['text'])
+  const edits = () => c.telegramCalls.filter(call => call.method.startsWith('editMessage')).map(call => [call.method, call.body['text'], call.body['reply_markup']])
+  return { ...c, asked, message, yes: row?.[0]?.callback_data ?? '', no: row?.[1]?.callback_data ?? '', labels: row?.map(button => button.text), press, answers, edits }
+}
+
+const CLOSED = 'This question is closed already, so nothing has changed.'
+const GONE = 'This button no longer works.'
+const QUESTION = 'Start “Write a memo”?\n\nI ask because I read text from someone else first. Answer yes or no.'
+
+test('a double press of “Do it” starts one piece of work, and the message then shows the choice without buttons', async t => {
+  const c = await withButtons(t)
+  assert.deepEqual([c.labels, c.asked.body['text'], c.yes.length], [['Do it', 'Leave it'], QUESTION, 24])
+  const { rows } = await c.platform.db.query<{ row: string }>('select s::text as row from channels_sends s')
+  assert.ok(rows.length && rows.every(({ row }) => !row.includes(c.yes.slice(0, 22))), 'a button is not kept with the message')
+  await Promise.all([c.press(c.yes), c.press(c.yes)])
+  assert.deepEqual(c.answers().toSorted(), ['All right.', CLOSED])
+  await settleAll(c.s)
+  assert.equal((await c.work()).length, 1)
+  assert.deepEqual((await c.items()).map(item => item.title), ['Client memo', 'Write a memo'])
+  assert.deepEqual(c.edits(), [['editMessageText', `${QUESTION}\n\nYour answer: Do it`, undefined]])
+  assert.equal(await c.press(c.no), CLOSED)
+  assert.equal((await c.work()).length, 0)
+})
+
+test('“Leave it” starts nothing and drops the step', async t => {
+  const c = await withButtons(t)
+  assert.equal(await c.press(c.no), 'All right.')
+  assert.deepEqual(await c.settle(), ['All right, I’ll leave it.'])
+  assert.equal((await c.items()).length, 1)
+  assert.equal(await c.press(c.yes), CLOSED)
+})
+
+test('a press by another person, in another chat, on another message, with a changed id or too late says why and does nothing', async t => {
+  const c = await withButtons(t)
+  const NOT_YOURS = 'Only the person who connected this bot can use its buttons.'
+  assert.equal(await c.press(c.yes, { from: 7000000002 }), NOT_YOURS)
+  assert.equal(await c.press(c.yes, { chat: 7000000002 }), NOT_YOURS)
+  assert.equal(await c.press(c.yes, { on: c.message - 1 }), GONE)
+  assert.equal(await c.press(c.yes, { on: null }), GONE)
+  assert.equal(await c.press(undefined), GONE)
+  for (const data of [`${'x'.repeat(22)}.0`, c.yes.replace(/\d$/, '7'), 'yes', `${c.yes.slice(0, 22)}.`]) assert.equal(await c.press(data), GONE, data)
+  c.platform.clock.advance(24 * 60 * 60_000)
+  assert.match(String(await c.press(c.yes)), /^This question ran out of time/)
+  await settleAll(c.s)
+  assert.deepEqual(c.edits(), [['editMessageReplyMarkup', undefined, undefined]])
+  assert.equal((await c.items()).length, 1)
+})
+
+test('a button of a bot that was connected before by another account does nothing for the new one', async t => {
+  const c = await withButtons(t)
+  await c.handle.disconnectTelegram(c.accountId)
+  const other = await signIn(c.s, 'binh@khachhang.vn')
+  await onTelegram(c.s, other.accountId)
+  c.telegramCalls.length = 0
+  assert.equal(await c.press(c.yes), GONE)
+  assert.equal((await c.items()).length, 1)
+})
+
+test('when the work can’t be put in line the button still works, and a message that can’t be changed starts nothing twice', async t => {
+  const c = await withButtons(t)
+  await c.platform.db.query('alter table channels_inbound rename column album to away')
+  assert.equal(await c.press(c.yes), 'That didn’t work, so nothing has changed. Press again.')
+  await c.platform.db.query('alter table channels_inbound rename column away to album')
+  assert.equal(await c.press(c.yes), 'All right.')
+  c.telegramAnswer.next = call => (call.method === 'editMessageText' ? { status: 400, body: { ok: false, error_code: 400, description: 'Bad Request: message can\'t be edited' } } : null)
+  await settleAll(c.s)
+  c.telegramAnswer.next = null
+  assert.equal(c.edits().length, 1)
+  assert.equal(await c.press(c.yes), CLOSED)
+  await settleAll(c.s)
+  assert.equal((await c.work()).length, 1)
+})
+
+test('a typed yes removes the buttons too, and other words close the question', async t => {
+  const c = await withButtons(t)
+  await c.write('yes', { date: Math.floor(c.platform.clock.now().getTime() / 1000) + 2 })
+  await settleAll(c.s)
+  assert.deepEqual(c.edits().map(([, text]) => text), [`${QUESTION}\n\nYour answer: Do it`])
+
+  const other = await withButtons(t)
+  await other.write('What does that mean?')
+  await other.turn()
+  await settleAll(other.s)
+  assert.deepEqual(other.edits().map(([method]) => method), ['editMessageReplyMarkup'])
+  assert.equal(await other.press(other.yes), CLOSED)
+  assert.equal((await other.items()).length, 1)
+})
+
+test('a bot that Telegram was not yet asked to send presses for gets the question without buttons', async t => {
+  const c = await talking(t)
+  await c.mailed()
+  await c.platform.db.query('update channels_telegram_bots set updates = 1')
+  await c.asked('Write a memo')
+  await settleAll(c.s)
+  assert.deepEqual(c.telegramCalls.filter(call => call.body['text'] === QUESTION).map(call => call.body['reply_markup']), [undefined])
+})
+
+test('with the switch off no message has a button that acts, an old button changes nothing, and “yes” starts the work', async t => {
+  const c = await withButtons(t)
+  c.platform.config.channels.telegramButtons = false
+  assert.equal(await c.press(c.yes), 'Buttons are off right now, so nothing has changed. Write to me or open Legan instead.')
+  await settleAll(c.s)
+  assert.deepEqual([c.edits(), await c.work()], [[], []])
+  c.platform.clock.advance(1000)
+  await c.write('yes')
+  await c.settle()
+  assert.equal((await c.work()).length, 1)
+})
+
+test('a bot that is connected while the switch is off gets its question without buttons, and “yes” answers it', async t => {
+  const c = await talking(t, { buttons: false })
+  await c.mailed()
+  await c.asked('Write a memo')
+  await settleAll(c.s)
+  assert.deepEqual(c.telegramCalls.filter(call => call.body['text'] === QUESTION).map(call => call.body['reply_markup']), [undefined])
+  c.platform.clock.advance(1000)
+  await c.write('yes')
+  await c.settle()
+  assert.equal((await c.work()).length, 1)
+})
+
+test('“Do it” on the page starts the work once and takes the buttons off the Telegram message', async t => {
+  const c = await withButtons(t)
+  const id = (await history(c.s, c.headers)).findLast(entry => entry.kind === 'question')?.id ?? ''
+  const res = await c.s.app.request('/api/channels/app/messages', { method: 'POST', headers: { ...c.headers, 'content-type': 'application/json' }, body: JSON.stringify({ id: 'message-1', text: 'Do it', files: [], seen: id, answer: { to: id, is: 'yes' } }) })
+  assert.equal(res.status, 201)
+  await settleAll(c.s)
+  assert.deepEqual(c.edits(), [['editMessageText', `${QUESTION}\n\nYour answer: Do it`, undefined]])
+  assert.equal(await c.press(c.yes), CLOSED)
+  assert.equal((await c.work()).length, 1)
 })

@@ -178,7 +178,7 @@ test('after more than a day Legan asks first: no answer starts nothing, no drops
     c.at(HOUR)
     await mac.beat()
     assert.equal(await c.next(), null)
-    assert.deepEqual((await c.said()).filter(text => text.startsWith('Still want')), ['Still want these answered?'])
+    assert.deepEqual((await c.said()).filter(text => text.startsWith('Still want')), ['Still want these answered? Answer yes or no.'])
     c.at(1000)
     if (reply) await c.write(reply)
     c.at(1000)
@@ -196,6 +196,38 @@ test('after more than a day Legan asks first: no answer starts nothing, no drops
   assert.deepEqual((await c.history()).filter(e => e.kind === 'question').map(e => e.answer), ['no', 'yes', said?.id], 'other words close the question, so nothing is left to press')
 })
 
+test('“Still want these answered?” has buttons: Yes starts the old messages, No drops them, and after other words they do nothing', async t => {
+  const c = await chat(t)
+  const mac = await c.computer('Office Mac')
+  async function late(choice: 0 | 1 | null) {
+    c.at(60_000)
+    await c.write('Old question')
+    c.at(25 * HOUR)
+    await mac.beat()
+    await c.handle.look()
+    await c.platform.outbox.drain()
+    const asked = c.spoken.splice(0).findLast(said => said.buttons)
+    const buttons = (await asked?.buttons?.()) ?? []
+    assert.deepEqual(buttons.map(button => button.label), ['Yes', 'No'])
+    const kept = await c.db.query<{ row: string }>('select b::text as row from bot_buttons b')
+    assert.ok(kept.rows.length && kept.rows.every(({ row }) => !row.includes(buttons[0]?.data.slice(0, 22) ?? '')), 'only a hash of the button is stored')
+    if (choice === null) await c.write('Is the memo ready?')
+    c.at(1000)
+    const { rows } = await c.db.query<{ ref: string }>('select refs[1] as ref from bot_entries where key = $1', [asked?.key])
+    const said = await c.handle.press(c.accountId, { data: buttons[choice ?? 0]?.data ?? '', channel: 'telegram', ref: rows[0]?.ref ?? '' })
+    return { said, turn: await c.next(), told: await c.said() }
+  }
+  const no = await late(1)
+  assert.deepEqual([no.said, no.turn, no.told], ['All right.', null, ['All right, I’ll leave them.']])
+  const yes = await late(0)
+  assert.equal(yes.said, 'All right.')
+  assert.match(yes.turn?.prompt.split('Answer these now').at(-1) ?? '', /Old question/)
+  await c.end(yes.turn?.id ?? '', answered('Done.'))
+  const other = await late(null)
+  assert.match(other.said, /^This question is closed already/)
+  assert.match(other.turn?.prompt.split('Answer these now').at(-1) ?? '', /Old question[\s\S]*Is the memo ready\?/)
+})
+
 test('a “no” that was written before “Still want these answered?” arrived drops nothing', async t => {
   const c = await chat(t)
   const mac = await c.computer('Office Mac')
@@ -204,7 +236,7 @@ test('a “no” that was written before “Still want these answered?” arrive
     c.at(25 * HOUR)
     await mac.beat()
     await c.handle.look()
-    if (deliver) assert.deepEqual((await c.said()).at(-1), 'Still want these answered?')
+    if (deliver) assert.deepEqual((await c.said()).at(-1), 'Still want these answered? Answer yes or no.')
     await c.write('no', { writtenAt: new Date(c.platform.clock.now().getTime() - early) })
     c.at(1000)
     await mac.beat()

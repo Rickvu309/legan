@@ -9,6 +9,7 @@ import { needs } from '../needs/index.ts'
 import { runs } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { commandIn, createCommands, type StopWork } from './commands.ts'
+import { createButtons, type ShowChoice } from './buttons.ts'
 import { answersWhen, readiness } from './computers.ts'
 import { askedZone, ownZone, zoneIn, type ZoneShown } from './controls.ts'
 import { APP, ERASE_LOCK, answer, byRef, card, hold, holdBack, join, lockConversation, place, readAround, readNewer, readPage, record, sent, shownAt, UNKNOWN_PLACE, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin } from './entries.ts'
@@ -28,7 +29,7 @@ import { createVoice, type Speak, type Voice } from './voice.ts'
 
 export type { Answered, EntryFile, NewCard, NewEntry }
 
-type Parts = { thinking: Thinking; needs: NeedsReader; speak: Speak; stopWork: StopWork; takeWork: TakeWork; sent: Sent; typing(accountId: AccountId, channel: string): Promise<void>; tells: Tells; reach: Reach }
+type Parts = { thinking: Thinking; needs: NeedsReader; speak: Speak; stopWork: StopWork; takeWork: TakeWork; sent: Sent; typing(accountId: AccountId, channel: string): Promise<void>; tells: Tells; reach: Reach; showChoice: ShowChoice }
 
 type Route = 'command' | 'turn' | 'needs_claude' | 'work'
 
@@ -42,6 +43,7 @@ export type BotHandle = {
   hold(tx: Tx, accountId: AccountId, key: string): Promise<boolean>
   answer(tx: Queryable, accountId: AccountId, question: string, given: string, at: Date): Promise<Answered>
   byRef(tx: Queryable, accountId: AccountId, refs: readonly string[]): Promise<{ id: string; itemId: string | null } | null>
+  press(accountId: AccountId, pressed: { data: string; channel: string; ref: string }): Promise<string>
   connect(parts: Partial<Parts>): void
   isOn(accountId: AccountId): boolean
   route(accountId: AccountId, typed: string): Promise<Route>
@@ -69,7 +71,8 @@ export const bot: Module<BotHandle> = {
     const every = use(needs)
     const listed = { zone: every.zone, list: async (accountId: AccountId) => every.list(accountId, await ownZone(db, accountId)) }
     const parts: Partial<Parts> & Pick<Parts, 'needs'> = { needs: readNeeds({ ...listed, zone: async accountId => (await ownZone(db, accountId)) ?? every.zone(accountId) }, records) }
-    const voice: Voice = createVoice(platform, () => parts.speak ?? null, () => notices.mayGo, () => stops)
+    const buttons = createButtons(platform, () => parts.showChoice ?? null)
+    const voice: Voice = createVoice(platform, () => parts.speak ?? null, () => notices.mayGo, () => stops, buttons)
     const stops = createStops(platform, voice, async accountId => (await parts.reach?.(accountId)) ?? {})
     const isOn = (accountId: AccountId) => parts.thinking !== undefined && (config.bot.thread === 'on' || (config.bot.thread === 'list' && config.bot.accounts.has(accountId)))
     const outside = { platform, voice, thinking: () => parts.thinking ?? null, needs: () => parts.needs }
@@ -81,7 +84,7 @@ export const bot: Module<BotHandle> = {
     const facts = createFacts(platform, voice)
     const steps = createSteps(platform, records, voice, () => parts.takeWork ?? null)
     const tools = createTools(platform, work, reader, steps, facts)
-    const turns = createTurns({ ...outside, records, documents: use(documents), names: reader, steps, computers, isOn, typing })
+    const turns = createTurns({ ...outside, records, documents: use(documents), names: reader, steps, buttons, computers, isOn, typing })
     const chatTurns = work.chatTurns({ begin: turns.begin, ended: turns.ended })
     parts.thinking = chatTurns
     const answering = async (accountId: AccountId): Promise<BotAnswering | null> => {
@@ -91,7 +94,7 @@ export const bot: Module<BotHandle> = {
     const live = createLive(platform, signedIn, answering)
     const zoneShown = async (accountId: AccountId, asked: string | undefined): Promise<ZoneShown> => ({ zone: asked === undefined ? await zoneIn(db, accountId, await parts.needs.zone(accountId)) : askedZone(asked), isAsked: asked !== undefined })
     const removing = createRemoving(platform, turns, outside.thinking, () => parts.sent ?? null)
-    const notices = createNotices({ platform, identity: signedIn, work, records, voice, stops, needs: listed, tells: () => parts.tells ?? null, reach: () => parts.reach ?? null, speak: () => parts.speak ?? null })
+    const notices = createNotices({ platform, identity: signedIn, work, records, voice, stops, buttons, needs: listed, showChoice: () => parts.showChoice ?? null, tells: () => parts.tells ?? null, reach: () => parts.reach ?? null, speak: () => parts.speak ?? null })
     const commands = createCommands({ ...outside, turns, pause: notices.pause, stopWork: () => parts.stopWork ?? null })
 
     let looking = false
@@ -124,6 +127,7 @@ export const bot: Module<BotHandle> = {
       hold,
       answer,
       byRef,
+      press: (accountId, pressed) => buttons.press(accountId, pressed, turns.decide, notices.act),
       connect(more) {
         Object.assign(parts, more)
       },

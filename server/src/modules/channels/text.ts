@@ -85,3 +85,5 @@ export function inputPaths(names: readonly string[]): string[] {
     return `inputs/${name}`
   })
 }
+
+export const withLink = (text: string, address: string): string => `${text}\n\nOpen it: ${address}`
