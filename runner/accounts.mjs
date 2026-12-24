@@ -313,7 +313,7 @@ async function login(home, agent, options, commands, print) {
     print(`${name} still isn't signed in on this computer. Run the command again.`)
     return 1
   }
-  print(`${name} is signed in on this computer as ${describe(account)}. To use it for work orders, connect it in Legan (Settings, Computers).`)
+  print(`${name} is signed in on this computer as ${describe(account)}. Legan uses it, unless you disconnected ${name} here or used another account before: then connect it in Legan (Settings, Computers).`)
   return 0
 }
 

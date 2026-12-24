@@ -6,7 +6,7 @@ import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { ApiError, api } from '../../lib/remote/index.ts'
 import { getState, update } from '../../lib/store.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
-import { SettingsPage } from '../../design-system/index.ts'
+import { OverlayHost, SettingsPage } from '../../design-system/index.ts'
 import { ComputerPage } from './oneComputer.tsx'
 import { Permissions } from './thisComputer.tsx'
 
@@ -63,7 +63,7 @@ export const ComputerReady: Story = {
     for (const label of ['Claude Code', 'Codex']) {
       const row = within(rowOf(run, label))
       await expect(row.getByText('Installed')).toBeVisible()
-      await expect(row.getByText(/\. Ready for documents and chats\. Work orders need a connected account, below\.$/)).toBeVisible()
+      await expect(row.getByText(/\. Ready for documents and chats\. Work orders need an account, below\.$/)).toBeVisible()
       await expect(greenMarks(rowOf(run, label))).toHaveLength(0)
     }
     const repos = await region(canvasElement, 'Repositories')
@@ -362,8 +362,8 @@ export const ComputersList: Story = {
 }
 
 function WithoutFactory() {
-  useState(() => update({ computers: [STUDIO] }))
-  return <><ComputerPage id={ID} builds={false} /><SettingsPage className="s-page"><Permissions builds={false} /></SettingsPage></>
+  useState(() => update({ computers: [STUDIO], agentAccounts: [{ ...account('agac_claude', ID), connectedAt: ago(9000) }, { ...account('agac_codex', ID), agent: 'codex', state: 'disconnected' }] }))
+  return <OverlayHost><ComputerPage id={ID} builds={false} /><SettingsPage className="s-page"><Permissions builds={false} /></SettingsPage></OverlayHost>
 }
 
 export const ComputerWithoutFactory: Story = {
@@ -372,7 +372,26 @@ export const ComputerWithoutFactory: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await expect(await c.findByRole('switch', { name: 'Take new work' })).toBeVisible()
-    await expect(c.getAllByText('Ready')).toHaveLength(2)
+    await expect(c.getAllByText('Ready')).toHaveLength(1)
+    const run = await region(canvasElement, 'What it can run')
+    await expect(rowOf(run, 'Codex')).toHaveTextContent('You disconnected its account, so Legan doesn’t use it. See Accounts, below.')
+    const accounts = await region(canvasElement, 'Accounts')
+    await expect(accounts.getByText('Connected')).toBeVisible()
+    await expect(accounts.getByText('Disconnected')).toBeVisible()
+    const machines = api().machines
+    const before = { ...machines }
+    machines.connectAccount = async () => ({ ...account('agac_codex', ID), agent: 'codex', connectedAt: ago(0) })
+    machines.disconnectAccount = async () => {}
+    try {
+      await userEvent.click(accounts.getByRole('button', { name: 'Connect Codex' }))
+      await expect(await accounts.findByRole('button', { name: 'Actions for the Codex account' })).toBeVisible()
+      await userEvent.click(accounts.getByRole('button', { name: 'Actions for the Claude Code account' }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Disconnect account' }))
+      await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Disconnect account' }))
+      await expect(await accounts.findByRole('button', { name: 'Connect Claude Code' })).toBeVisible()
+    } finally {
+      Object.assign(machines, before)
+    }
     await expect(c.getByRole('button', { name: 'Remove' })).toBeVisible()
     await expect(canvasElement.textContent).not.toMatch(/repositor|work order|proxy|Tailscale|sandbox/i)
     await expect(rowOf(c, 'Run commands for documents and chats')).toHaveTextContent('Blocked')

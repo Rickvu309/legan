@@ -5,8 +5,8 @@ import { api } from '../../lib/remote/index.ts'
 import type { ApiError } from '../../lib/remote/index.ts'
 import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.ts'
 import { leganCommand } from '../../lib/agent/fixes.ts'
-import { Button, Icon, ModelLogo, SettingsCard, SettingsRow, toast } from '../../design-system/index.ts'
-import { RowMenu, confirmDialog } from './kit.tsx'
+import { Banner, Button, Icon, ModelLogo, SettingsCard, SettingsRow, toast } from '../../design-system/index.ts'
+import { RowMenu, confirmDialog, setIn } from './kit.tsx'
 import { CopyChip, DetailSection, State, readiness, type DetailProps } from './computerList.tsx'
 import { accountView, connectRefusal, disconnectRefusal, noAccountView, type Help } from './accountStates.ts'
 import './computer.css'
@@ -54,14 +54,14 @@ function AccountRow({ computer, agent, stored }: { computer: Computer; agent: Ag
     if (!account || !stored) return
     const done = await confirmDialog({
       title: `Disconnect ${label} on ${computer.name}?`, danger: true, confirm: 'Disconnect account',
-      body: `No new build can use this account, and one that is running stops. ${label} stays signed in on the computer.`,
+      body: `Work that uses this account stops, and Legan starts nothing new with it. ${label} stays signed in on the computer.`,
       onConfirm: async () => {
         try {
           await api().machines.disconnectAccount(computer.id, account.id)
         } catch (error) {
           if ((error as ApiError).status !== 404) throw new Error(disconnectRefusal(error as ApiError), { cause: error })
         }
-        setAnswered({ over: stored, now: account.state === 'signed_out' ? null : { ...account, state: 'disconnected', connectedAt: null } })
+        setAnswered({ over: stored, now: { ...account, state: 'disconnected' } })
         toast(`${label} account disconnected`)
       },
     })
@@ -100,11 +100,24 @@ function NoAccount({ computer }: { computer: Computer }) {
   )
 }
 
+const WAITS: ReadonlySet<AgentAccount['state']> = new Set(['disconnected', 'changed'])
+
+function AllOn({ accounts }: { accounts: readonly AgentAccount[] }) {
+  const factory = useStore(s => s.settings.features?.factory)
+  if (!factory || factory.accountsOnSeen || accounts.some(account => WAITS.has(account.state))) return null
+  return (
+    <Banner className="pc-all-on" onDismiss={() => setIn('features', { factory: { ...factory, accountsOnSeen: true } })}>
+      Every sign-in on your computers is on now, also ones you had disconnected. Disconnect any you don’t want used.
+    </Banner>
+  )
+}
+
 export function ComputerAccounts({ computer }: DetailProps) {
   const accounts = useStore(s => s.agentAccounts)
   const own = accounts?.filter(a => a.machine === computer.id) ?? []
   return (
-    <DetailSection computer={computer} title="Accounts" description="Work orders use an account only after you connect it. The sign-in stays on this computer.">
+    <DetailSection computer={computer} title="Accounts" description="Legan uses an account signed in here until you disconnect it. The sign-in stays on this computer.">
+      {own.length > 0 && <AllOn accounts={accounts!} />}
       <SettingsCard flush>
         {own.length === 0
           ? <NoAccount computer={computer} />

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { test, type TestContext } from 'node:test'
-import type { DetectedAccount } from '../../../../shared/index.ts'
+import type { DetectedAccount, WorkFailure } from '../../../../shared/index.ts'
 import { newId, type AccountId, type MachineId, type Module, type RunId } from '../../platform/index.ts'
 import { testApp, type TestPlatformOptions } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
@@ -26,6 +26,7 @@ const signedIn = (over: object = {}) => [{ agent: 'claude', method: 'claude.ai',
 async function setup(t: TestContext, options: TestPlatformOptions = {}) {
   let handle: MachinesHandle | undefined
   let records: WorkspaceHandle | undefined
+  const gate: { refusal: { reason: WorkFailure; error: string } | null } = { refusal: null }
   const probe: Module = {
     name: 'probe',
     migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
@@ -33,6 +34,7 @@ async function setup(t: TestContext, options: TestPlatformOptions = {}) {
       handle = use(machines)
       records = use(workspace)
       handle.workSwitch(async () => null)
+      handle.buildGate(async () => gate.refusal)
       return {}
     },
   }
@@ -86,7 +88,7 @@ async function setup(t: TestContext, options: TestPlatformOptions = {}) {
     return { grant, session }
   }
   const beat = (session: string, by = mac) => send(by.token, 'grants/beat', { session })
-  return { app, platform, computers, workspaceHandle, send, pair, poll, owner, build, mac, awake, connect, signIn, disconnect, issue, granted, open, redeem, live, beat }
+  return { gate, app, platform, computers, workspaceHandle, send, pair, poll, owner, build, mac, awake, connect, signIn, disconnect, issue, granted, open, redeem, live, beat }
 }
 
 const denied = (answer: Answer, reason: string, message: RegExp) => {
@@ -120,6 +122,21 @@ test('a grant is opened by the build computer, redeemed once by the account comp
   assert.equal((await send(mac.token, 'grants/finish', { session })).status, 204)
   denied(await beat(session), 'grant_refused', /used already/)
   denied(await redeem(proxy.grant, { session }), 'grant_refused', /used already/)
+})
+
+test('a workspace that may not build gets no grant, and one given before is refused, while a run that has started goes on', async t => {
+  const { gate, issue, granted, open, redeem, live, beat } = await setup(t)
+  const { session } = await live()
+  const unopened = await granted()
+  const opened = await granted()
+  await open(opened.grant)
+  gate.refusal = { reason: 'factory_off', error: 'Building isn’t open here.' }
+  failed(await issue(), 'factory_off', /isn’t open/)
+  denied(await open(unopened.grant), 'factory_off', /isn’t open/)
+  denied(await redeem(opened.grant), 'factory_off', /isn’t open/)
+  assert.equal((await beat(session)).status, 200)
+  gate.refusal = null
+  assert.equal((await redeem(opened.grant)).status, 200)
 })
 
 test('a grant nobody opened, or shown from another address, is worth nothing', async t => {

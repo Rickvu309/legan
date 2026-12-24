@@ -1,10 +1,10 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
-import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type RunId, type Tx } from '../../platform/index.ts'
+import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { AgentAccount, TargetAnswer, TargetAsk, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import { identity } from '../identity/index.ts'
 import { workspace, type WorkspaceRecord } from '../workspace/index.ts'
-import { createAccounts, type AccountNow } from './accounts.ts'
+import { createAccounts, type AccountNow, type SignInNow } from './accounts.ts'
 import { targetFor, workTargets } from './availability.ts'
 import { createGrants, type Grants } from './grants.ts'
 import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
@@ -59,7 +59,9 @@ export type MachinesHandle = {
   target(tx: Tx, accountId: AccountId, ask: TargetAsk): Promise<TargetAnswer>
   onChange(handler: ChangeHandler): void
   workSwitch(read: WorkSwitch): void
+  buildGate(read: WorkSwitch): void
   switchedOff: WorkSwitch
+  signIns(q: Queryable, owner: AccountId, machineId?: MachineId): Promise<SignInNow[]>
   account(tx: Tx, owner: AccountId, id: string): Promise<AccountNow | null>
   grants: Grants
   sweep(): Promise<number>
@@ -98,8 +100,9 @@ export const machines: Module<MachinesHandle> = {
     const mirror = createMirror(platform, records)
     const changeHandlers: ChangeHandler[] = []
     let switchedOff = neverOn
+    let buildGate = neverOn
     const context: PartContext = {
-      switchedOff: (tx, accountId) => switchedOff(tx, accountId),
+      mayBuild: async (tx, accountId) => (await switchedOff(tx, accountId)) ?? buildGate(tx, accountId),
       platform,
       records,
       requireAccount: accounts.requireAccount,
@@ -119,6 +122,9 @@ export const machines: Module<MachinesHandle> = {
       },
       async (tx, machine, report) => {
         for (const part of parts) await part.reported?.(tx, machine, report)
+      },
+      async (tx, before, after) => {
+        for (const part of parts) await part.replaced?.(tx, before, after)
       },
     )
     platform.every(SWEEP_EVERY_MS, () => {
@@ -209,6 +215,7 @@ export const machines: Module<MachinesHandle> = {
       list: accountId => store.list(accountId),
       get: (accountId, machineId) => store.get(accountId, machineId),
       createPairingCode: accountId => store.createPairingCode(accountId),
+      signIns: signIns.list,
       account: signIns.now,
       grants: permits.grants,
       sweep,
@@ -225,7 +232,10 @@ export const machines: Module<MachinesHandle> = {
       workSwitch(read) {
         switchedOff = read
       },
-      switchedOff: context.switchedOff,
+      buildGate(read) {
+        buildGate = read
+      },
+      switchedOff: (tx, accountId) => switchedOff(tx, accountId),
       revoke: (accountId, machineId) => store.revoke(accountId, machineId, () => endHeld(machineId)),
       routes(app) {
         app.post('/machines/pairing', async c => c.json(await store.createPairingCode(await accounts.requireAccount(c))))

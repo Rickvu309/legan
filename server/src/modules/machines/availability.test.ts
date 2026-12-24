@@ -135,9 +135,11 @@ test('a target is read live under a lock: it follows pause, disconnect and remov
 
   const targets = async (who: { headers: Record<string, string> }) => (await (await app.request(`/api/machines/targets?repository=${REPO.key}`, { headers: who.headers })).json()) as WorkTargets
   const ready = { block: null, warning: null }
-  assert.deepEqual(await targets(owner), { repository: REPO.key, computers: [{ id: machine, ...ready, accounts: { 'account-1': ready } }], accounts: { 'account-1': ready } })
+  const own = await targets(owner)
+  assert.deepEqual([own.repository, own.computers.map(({ id, block, warning }) => ({ id, block, warning }))], [REPO.key, [{ id: machine, ...ready }]])
+  assert.deepEqual([own.computers[0]?.accounts['account-1'], own.accounts['account-1']], [ready, ready])
   const theirs = await targets(stranger)
-  assert.deepEqual([theirs.computers.length, theirs.computers[0]?.id === machine, theirs.computers[0]?.accounts, theirs.accounts], [1, false, {}, {}])
+  assert.deepEqual([theirs.computers.length, theirs.computers[0]?.id === machine, 'account-1' in (theirs.computers[0]?.accounts ?? {}), 'account-1' in theirs.accounts], [1, false, false, false])
   assert.equal((await app.request('/api/machines/targets')).status, 401)
 
   await save(owner.accountId, machine, 'disconnected')

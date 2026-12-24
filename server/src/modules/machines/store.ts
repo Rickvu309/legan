@@ -53,7 +53,7 @@ export type Store = {
 
 export const REVOKED_CHANNEL: string = 'machines_revoked'
 
-export function createStore(platform: Platform, mirror: Mirror, changed: ChangeHandler, reported: NonNullable<Part['reported']>): Store {
+export function createStore(platform: Platform, mirror: Mirror, changed: ChangeHandler, reported: NonNullable<Part['reported']>, takeOver: NonNullable<Part['replaced']>): Store {
   const { db, clock } = platform
 
   const toComputer = ({ id, ...row }: ListedRow): Computer => ({ id, ...shownComputer(row, clock.now()) })
@@ -99,17 +99,21 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
         )
         const accountId = used.rows[0]?.account_id
         if (!accountId) return false
+        await tx.query(
+          'insert into machines_computers (id, account_id, name, os, token_hash, created_at) values ($1, $2, $3, $4, $5, $6)',
+          [machineId, accountId, input.name, input.os, sha256(token), now],
+        )
         if (input.previousToken) {
           const replaced = await tx.query<{ id: MachineId; name: string }>(
             'select id, name from machines_computers where token_hash = $1 and account_id = $2 and revoked_at is null for update',
             [sha256(input.previousToken), accountId],
           )
-          for (const { id, name } of replaced.rows) await drop(tx, { accountId, machineId: id, name }, () => onRevoked(id))
+          for (const { id, name } of replaced.rows) {
+            const before = { accountId, machineId: id, name }
+            await takeOver(tx, before, { accountId, machineId, name: input.name })
+            await drop(tx, before, () => onRevoked(id))
+          }
         }
-        await tx.query(
-          'insert into machines_computers (id, account_id, name, os, token_hash, created_at) values ($1, $2, $3, $4, $5, $6)',
-          [machineId, accountId, input.name, input.os, sha256(token), now],
-        )
         await mirror.reconcile(tx, machineId)
         return true
       })

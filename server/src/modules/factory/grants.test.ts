@@ -38,7 +38,7 @@ async function bench(t: TestContext) {
   platform.mayBuild(person.accountId)
   const send = async (method: string, path: string, headers: Record<string, string>, body?: unknown) => {
     const res = await app.request(`/api${path}`, { method, headers: { 'content-type': 'application/json', ...headers }, ...(body !== undefined && { body: JSON.stringify(body) }) })
-    return { status: res.status, body: (await res.json()) as unknown }
+    return { status: res.status, body: (res.status === 204 ? null : await res.json()) as unknown }
   }
   const device = async (path: string, token: string | null, body: unknown) => (await send('POST', path, token ? { authorization: `Bearer ${token}` } : {}, body)).body
   await send('POST', '/sync/mutations', person.headers, { mutations: [{ mutationId: 'switch', collection: 'storeValues', id: 'settings', op: 'put', data: { value: { features: { factory: { enabled: true } } } } }] })
@@ -48,18 +48,19 @@ async function bench(t: TestContext) {
   await claim()
   const found = ((await send('GET', '/sync/snapshot', person.headers)).body as { records: Array<{ collection: string; id: string; data: AgentAccount }> }).records.find(r => r.collection === 'agentAccounts')
   assert.ok(found)
-  const connect = () => send('POST', `/machines/${machineId}/accounts`, person.headers, { agent: SIGN_IN.agent, method: SIGN_IN.method, label: SIGN_IN.label, person: found.data.person })
+  const disconnect = () => send('DELETE', '/runner/accounts/claude', { authorization: `Bearer ${token}` })
   const build = (accountId: AccountId, attempt: number, account: string) =>
     h.runs.start(accountId, {
       sessionId: 'wo-wor_1', requestId: `attempt-${attempt}`, title: 'WO-1 Add the job', message: `Attempt ${attempt}`, prompt: 'Build it.', agent: 'claude', model: 'haiku', machineId,
       work: { action: 'build', order: 'wor_1', key: 'WO-1', attempt, title: 'Add the job', repository: REPO, from: null, account, proxy: null },
     })
   const now = async (id: RunSpec['id']) => h.runs.get(person.accountId, id)
-  return { person, claim, connect, build, now, account: found.id }
+  return { person, claim, disconnect, build, now, account: found.id }
 }
 
 test('a build without Legan’s leave to use its account never reaches the computer', async t => {
   const s = await bench(t)
+  assert.equal((await s.disconnect()).status, 204)
   for (const [attempt, account] of [[1, s.account], [2, 'agac_nothing']] as const) {
     const run = await s.build(s.person.accountId, attempt, account)
     assert.deepEqual(await s.claim(), [])
@@ -69,9 +70,8 @@ test('a build without Legan’s leave to use its account never reaches the compu
   }
 })
 
-test('a build with a connected account gets a grant of its own', async t => {
+test('a build with an account the person never had to connect gets a grant of its own', async t => {
   const s = await bench(t)
-  assert.equal((await s.connect()).status, 200)
   await s.build(s.person.accountId, 1, s.account)
   const [spec, ...rest] = await s.claim()
   assert.equal(rest.length, 0)

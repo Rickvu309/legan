@@ -28,6 +28,7 @@ async function setup(t: TestContext) {
     start(_platform, use) {
       handles = { computers: use(machines), records: use(workspace) }
       handles.computers.workSwitch(async () => null)
+      handles.computers.buildGate(async () => null)
       return {}
     },
   }
