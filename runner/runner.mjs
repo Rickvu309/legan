@@ -15,7 +15,8 @@ import { WINDOWS, endTree, killTree, launch } from './launch.mjs'
 import { createEnding, limitFields } from './limits.mjs'
 import { createProxyHost, proxiedAgent } from './proxy.mjs'
 import { errorLine, redactAll } from './redact.mjs'
-import { forgetSources, openSource, secretsOf } from './source.mjs'
+import { reportSources } from './own-sources.mjs'
+import { forgetSources, managedSettings, openSource, secretsOf } from './source.mjs'
 import { reportRepos, savedRepos } from './repos.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
 import { contained, sandboxProblem } from './sandbox.mjs'
@@ -49,7 +50,7 @@ export function createRunner({
   home, api, commands = { claude: 'claude', codex: 'codex' }, log = line => console.log(line),
   killGraceMs = 3000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, clock = Date.now,
   probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, modelListMs, compactBytes = 1 << 20, version, saveDelayMs = 250, transfers = 4, checkMs = 3 * 60 * 1000, draftWaitMs = 2000, onNewest = () => {},
-  buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, sandbox = { problem: sandboxProblem, contained }, network = tailnetOf(api.origin),
+  buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, sandbox = { problem: sandboxProblem, contained }, network = tailnetOf(api.origin), managed = managedSettings,
 } = {}) {
   const state = home.readState()
   state.folders ??= {}
@@ -74,8 +75,10 @@ export function createRunner({
   let { blocked } = state
   const secrets = [home.readConfig()?.token].filter(Boolean)
   const hide = found => { for (const secret of found) if (!secrets.includes(secret)) secrets.push(secret) }
-  try { hide(Object.values(home.readSources()).flatMap(secretsOf)) } catch (error) { log(error.message) }
+  const hideKeys = (say = () => {}) => { try { hide(Object.values(home.readSources()).flatMap(secretsOf)) } catch (error) { say(error.message) } }
+  hideKeys(log)
   let polling = null
+  let sourcesOpen = false
   let wellSince = null
   const { promise: done, resolve: finished, reject: failed } = Promise.withResolvers()
 
@@ -852,7 +855,9 @@ export function createRunner({
   }
 
   function facts() {
-    return { agents: agents.map(({ windowsSandbox: _sandbox, ...agent }) => agent), accounts: accounts.report(), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), hub: hub.facts(), ...(gitHub && { github: gitHub }), closes: true }
+    hideKeys()
+    const sources = reportSources(home, { managed })
+    return { agents: agents.map(({ windowsSandbox: _sandbox, ...agent }) => agent), accounts: accounts.report(), ...(sources?.length && !sourcesOpen ? { sourcesHeld: true } : { sources }), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), hub: hub.facts(), ...(gitHub && { github: gitHub }), closes: true }
   }
 
   let looking = null
@@ -964,6 +969,7 @@ export function createRunner({
         }
       }
       hub.heard(answer?.hub)
+      sourcesOpen = answer?.sources === true
       if (answer?.newestRunner) onNewest(answer.newestRunner)
     }
   }

@@ -58,6 +58,7 @@ export default defineRailway(() => {
         'api/DECK_MEMORY_MB',
         'api/HUB',
         'api/HUB_ACCOUNTS',
+        'api/OWN_SOURCES',
         'api/LEGAN_LOOPBACK_PROXIES',
       ],
     },
