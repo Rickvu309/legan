@@ -1,14 +1,27 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { gunzipSync } from 'node:zlib'
 import { buildSite, KIT_URL } from '../scripts/build.mjs'
+import { EVERYTHING, OPEN } from '../src/held.mjs'
 import { productRows } from '../src/mdx/product-rows.mjs'
+import { readContent } from '../src/tree/tree.mjs'
 
 const dist = join(import.meta.dirname, '../dist')
+const waiting = readContent(join(import.meta.dirname, '../content')).filter(({ frontmatter }) => frontmatter?.waits)
+
+function filesNaming(words) {
+  const files = readdirSync(dist, { recursive: true }).filter(name => statSync(join(dist, name)).isFile())
+  return files.filter(name => {
+    const bytes = readFileSync(join(dist, name))
+    const text = (bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes) : bytes).toString('utf8')
+    return name.includes(words) || text.includes(words)
+  })
+}
 
 test('the build renders every page as a full document', async () => {
-  const { tree } = await buildSite({ quiet: true, kit: true })
+  const { tree } = await buildSite({ quiet: true, kit: true, open: EVERYTHING })
   for (const url of ['/', '/learn', '/use-cases', '/resources/support']) assert.ok(tree.pages.some(page => page.url === url), url)
   for (const page of tree.pages) {
     const html = readFileSync(join(dist, page.url, 'index.html'), 'utf8')
@@ -30,6 +43,17 @@ test('the build renders every page as a full document', async () => {
   for (const part of ['.badge.sm', '.docs-body a:is(:not([class]),.mdx-link-external)']) assert.ok(styles.includes(part), `no style for ${part}`)
   const site = tree.pages.map(page => readFileSync(join(dist, page.url, 'index.html'), 'utf8')).join('\n')
   assert.ok(site.includes('<kbd class="kbd "><!-- -->⌘') || site.includes('>⌘</kbd>'), 'the ⌘ key prints as written')
+})
+
+test('an opened page is in the sidebar, the search, the sitemap and the Markdown forms', () => {
+  assert.ok(waiting.length > 0)
+  for (const { path, frontmatter } of waiting) {
+    const address = path.replace(/^docs\//, '').replace(/\.mdx$/, '')
+    const files = filesNaming(frontmatter.title)
+    for (const name of ['index.html', 'llms.txt', 'llms-full.txt', `${address}.md`, `${address}/index.html`]) assert.ok(files.includes(name), `${name} does not name ${frontmatter.title}`)
+    assert.ok(files.some(name => name.startsWith('pagefind/fragment/')), `search does not find ${frontmatter.title}`)
+    assert.ok(filesNaming(address).includes('sitemap.xml'))
+  }
 })
 
 test('the kitchen sink renders every content kit part', () => {
@@ -63,8 +87,12 @@ test('the kitchen sink renders every content kit part', () => {
   assert.ok(!/<script\b(?![^>]*\ssrc=)[^>]*>|<style\b/i.test(html), 'no inline script or style element')
 })
 
-test('a production build has no kitchen sink', async () => {
+test('a production build has no kitchen sink and nothing that waits', async () => {
   await buildSite({ quiet: true })
   assert.ok(!existsSync(join(dist, KIT_URL)))
   assert.ok(!existsSync(join(dist, 'shots/kit--sample-window-light.webp')))
+  for (const { path, frontmatter } of waiting.filter(({ frontmatter }) => !OPEN[frontmatter.waits])) {
+    assert.deepEqual(filesNaming(path.split('/').at(-1).replace(/\.mdx$/, '')), [])
+    assert.deepEqual(filesNaming(frontmatter.title), [])
+  }
 })

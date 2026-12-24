@@ -9,6 +9,7 @@ import remarkGfm from 'remark-gfm'
 import remarkMdxFrontmatter from 'remark-mdx-frontmatter'
 import { vesselBody, vesselRing } from '../../app/src/design-system/foundations/brand.ts'
 import { buildTree, neighbours, readContent } from '../src/tree/tree.mjs'
+import { OPEN, withoutHeld } from '../src/held.mjs'
 import { remarkOutline } from '../src/mdx/remark-outline.mjs'
 import { rehypeCode } from '../src/mdx/rehype-code.mjs'
 import { remarkKit } from '../src/mdx/remark-kit.mjs'
@@ -32,7 +33,7 @@ const hashOf = bytes => createHash('sha256').update(bytes).digest('hex').slice(0
 
 export const KIT_URL = '/__kit'
 
-export async function buildSite({ quiet = false, kit = false } = {}) {
+export async function buildSite({ quiet = false, kit = false, open = OPEN } = {}) {
   const started = performance.now()
   const log = (...args) => { if (!quiet) console.log(...args) }
   const warnings = []
@@ -44,7 +45,7 @@ export async function buildSite({ quiet = false, kit = false } = {}) {
   const react = requireApp('@vitejs/plugin-react').default
   const alias = { react: join(appDir, 'node_modules/react'), 'react-dom': join(appDir, 'node_modules/react-dom') }
 
-  const tree = buildTree(readContent(contentDir))
+  const tree = buildTree(withoutHeld(readContent(contentDir), open))
   tree.warnings.forEach(warn)
   if (tree.errors.length) throw new Error('The content has errors:\n  ' + tree.errors.join('\n  '))
 
@@ -89,7 +90,7 @@ export async function buildSite({ quiet = false, kit = false } = {}) {
     publicDir: false,
     logLevel: 'warn',
     plugins: [
-      { enforce: 'pre', ...mdx({ remarkPlugins: [remarkFrontmatter, remarkMdxFrontmatter, remarkGfm, remarkKit, remarkOutline], rehypePlugins: [[rehypeCode, { warn }]] }) },
+      { enforce: 'pre', ...mdx({ remarkPlugins: [remarkFrontmatter, remarkMdxFrontmatter, remarkGfm, [remarkKit, { open }], remarkOutline], rehypePlugins: [[rehypeCode, { warn }]] }) },
       react({ include: /\.(mdx|tsx?)$/ }),
     ],
     resolve: { alias },
@@ -135,7 +136,7 @@ export async function buildSite({ quiet = false, kit = false } = {}) {
     writeFileSync(join(dist, 'favicon.svg'), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><path fill="#0E4A2E" fill-rule="evenodd" d="${vesselRing}"/><path fill="#0E4A2E" d="${vesselBody}"/></svg>`)
   }
 
-  await writeLlms({ dist, tree, contentDir, origin: ORIGIN })
+  await writeLlms({ dist, tree, contentDir, origin: ORIGIN, open })
   writeSeo({ root, dist, tree, origin: ORIGIN })
   const og = await writeOgImages({ dist, pages: tree.pages.map(page => ({ ...page, group: groupOf(tree, page) })) })
   log(`Share images: ${og.rendered} rendered, ${og.reused} unchanged`)
