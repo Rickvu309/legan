@@ -1,11 +1,10 @@
-import type { AgentAccount, AgentId, Computer, ComputerAgent } from '../../../../shared/index.ts'
-import { AGENTS, isWindows } from '../../lib/agent/computer.ts'
-
-type Tone = 'neutral' | 'review' | 'pending' | 'error'
+import type { AgentAccount, AgentId, Computer } from '../../../../shared/index.ts'
+import { AGENTS, isWindows } from '../agent/computer.ts'
+import { STATES, agentFault, type Tone } from './states.ts'
 
 export type Help = 'sign_in' | 'fix_agent' | null
 
-export type AccountView = {
+type AccountView = {
   tone: Tone
   state: string
   plan: string | null
@@ -14,7 +13,7 @@ export type AccountView = {
   action: 'connect' | 'disconnect' | null
 }
 
-export type NoAccountView = { line: string; agents: { id: AgentId; help: Help }[] }
+type NoAccountView = { line: string; agents: { id: AgentId; help: Help }[] }
 
 type Seen = Pick<Computer, 'name' | 'status' | 'lastSeenAt' | 'agents' | 'updateAvailable'>
 
@@ -31,21 +30,6 @@ const METHODS: Record<string, string> = {
   unread: 'Account Legan can’t read',
 }
 
-const STATES = {
-  ready: { tone: 'review', state: 'Connected' },
-  signed_out: { tone: 'error', state: 'Signed out' },
-  expired: { tone: 'error', state: 'Sign-in expired' },
-  different_sign_in: { tone: 'pending', state: 'Different sign-in' },
-  disconnected: { tone: 'neutral', state: 'Disconnected' },
-  offline: { tone: 'neutral', state: 'Computer is offline' },
-  unchecked: { tone: 'neutral', state: 'Not checked yet' },
-  not_found: { tone: 'neutral', state: 'No account found' },
-  missing: { tone: 'neutral', state: 'Not installed' },
-  outdated: { tone: 'pending', state: 'Needs an update' },
-  sandbox: { tone: 'pending', state: 'Can’t start' },
-  no_work: { tone: 'neutral', state: 'Takes no work yet' },
-} satisfies Record<string, { tone: Tone; state: string }>
-
 type Situation = keyof typeof STATES
 
 const USED_FIRST: readonly Situation[] = ['ready', 'different_sign_in', 'expired', 'signed_out', 'disconnected', 'no_work', 'outdated', 'sandbox', 'missing', 'unchecked', 'not_found', 'offline']
@@ -53,9 +37,6 @@ const USED_FIRST: readonly Situation[] = ['ready', 'different_sign_in', 'expired
 const FIXED_ON_AGENT: readonly Situation[] = ['missing', 'outdated', 'sandbox']
 
 const namesPerson = (account: AgentAccount): boolean => PEOPLE.has(account.method) && account.label.includes('@')
-
-const agentFault = (agent: ComputerAgent | undefined): 'missing' | 'outdated' | 'sandbox' | null =>
-  !agent ? 'missing' : agent.problem === 'outdated' || agent.problem === 'sandbox' ? agent.problem : null
 
 function situationOf(computer: Seen, id: AgentId, account: AgentAccount | null): Situation {
   if (computer.status !== 'online') return 'offline'

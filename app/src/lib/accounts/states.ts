@@ -1,0 +1,28 @@
+import type { AgentId, Computer, ComputerAgent } from '../../../../shared/index.ts'
+
+export type Tone = 'neutral' | 'review' | 'pending' | 'error'
+
+export const STATES = {
+  ready: { tone: 'review', state: 'Connected' },
+  signed_out: { tone: 'error', state: 'Signed out' },
+  expired: { tone: 'error', state: 'Sign-in expired' },
+  different_sign_in: { tone: 'pending', state: 'Different sign-in' },
+  disconnected: { tone: 'neutral', state: 'Disconnected' },
+  offline: { tone: 'neutral', state: 'Computer is offline' },
+  unchecked: { tone: 'neutral', state: 'Not checked yet' },
+  not_found: { tone: 'neutral', state: 'No account found' },
+  missing: { tone: 'neutral', state: 'Not installed' },
+  outdated: { tone: 'pending', state: 'Needs an update' },
+  sandbox: { tone: 'pending', state: 'Can’t start' },
+  no_work: { tone: 'neutral', state: 'Takes no work yet' },
+} satisfies Record<string, { tone: Tone; state: string }>
+
+export const agentFault = (agent: ComputerAgent | undefined): 'missing' | 'outdated' | 'sandbox' | null =>
+  !agent ? 'missing' : agent.problem === 'outdated' || agent.problem === 'sandbox' ? agent.problem : null
+
+export function stoppedOn(computer: Pick<Computer, 'status' | 'agents' | 'pausedAt'>, id: AgentId): string | null {
+  if (computer.status !== 'online') return STATES.offline.state
+  if (computer.pausedAt) return 'Its computer is paused'
+  const fault = agentFault(computer.agents.find(a => a.id === id))
+  return fault && STATES[fault].state
+}

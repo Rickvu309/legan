@@ -124,7 +124,7 @@ export function createOwnSources({ platform, records, requireAccount }: Pick<Par
 
   async function mirror(tx: Tx, row: OwnSource, gone = row.gone_at !== null) {
     const { machine_id: machine, agent, name, kind, host, model } = row
-    const next = gone || !platform.config.ownSources ? null : { machine, agent, name, kind, host, model, source: keyOf(row), state: stateOf(row) }
+    const next = gone || !inUse() ? null : { machine, agent, name, kind, host, model, source: keyOf(row), state: stateOf(row) }
     if (isDeepStrictEqual(next, row.shown)) return
     const target = { mutationId: `machines:source:${row.id}:${randomUUID()}`, collection: COLLECTION, id: row.id }
     const [result] = await records.mutate(row.account_id, 'server:machines', [next ? { ...target, op: 'put', data: next } : { ...target, op: 'delete' }], { tx })
@@ -135,7 +135,7 @@ export function createOwnSources({ platform, records, requireAccount }: Pick<Par
   const part: Part = {
     async reported(tx, { accountId, machineId }, body) {
       const { sources } = body
-      if (!sources || !platform.config.ownSources) return
+      if (!sources || !inUse()) return
       const now = platform.clock.now()
       const known = await rowsOf(tx, machineId)
       for (const { id: local, agent, name, kind, host, model, rev, problem } of sources) {
@@ -168,7 +168,7 @@ export function createOwnSources({ platform, records, requireAccount }: Pick<Par
       app.put('/machines/:id/sources/:sourceId', async (c: Context<Env>) => {
         const accountId = await requireAccount(c)
         const { on } = onBody.parse(await c.req.json())
-        if (!platform.config.ownSources) throw missing()
+        if (!inUse()) throw missing()
         await platform.db.tx(async tx => {
           const { rows } = await tx.query<OwnSource>('update machines_sources set is_on = $4 where id = $1 and machine_id = $2 and account_id = $3 and gone_at is null returning *', [c.req.param('sourceId'), c.req.param('id'), accountId, on])
           if (!rows[0]) throw missing()
@@ -194,7 +194,7 @@ export function createOwnSources({ platform, records, requireAccount }: Pick<Par
       if (rows[0]) await mirror(tx, rows[0])
     },
     async sweep(): Promise<number> {
-      const { rows } = await platform.db.query<Pick<OwnSource, 'machine_id'>>('select distinct machine_id from machines_sources where (shown is not null) <> (gone_at is null and $1)', [platform.config.ownSources])
+      const { rows } = await platform.db.query<Pick<OwnSource, 'machine_id'>>('select distinct machine_id from machines_sources where (shown is not null) <> (gone_at is null and $1)', [inUse()])
       for (const { machine_id } of rows) await platform.db.tx(async tx => { for (const row of await rowsOf(tx, machine_id)) await mirror(tx, row) })
       return rows.length
     },

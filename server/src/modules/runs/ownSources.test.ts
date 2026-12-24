@@ -287,6 +287,25 @@ test('a build runs on a source, asks for no grant, and has no way through anothe
   assert.match(gone.target === null ? gone.block.text : '', /“My gateway” is no longer on Desk/)
 })
 
+test('a chat set to an address uses the address’s model, a model picked together with the address counts, and a sign-in keeps the picked one', async () => {
+  const s = await start()
+  const desk = await s.computer('Desk')
+  await s.report(desk, [KEY])
+  const { source } = await s.only()
+  const ran = async (sessionId: string, pick: Parameters<typeof s.start>[0]) => {
+    const run = await s.start({ sessionId, ...pick })
+    const [job] = await s.jobs(desk, [KEY])
+    await s.finish(desk, run.id, job?.leaseToken ?? '')
+    return [job?.source, job?.model]
+  }
+  const opus = { agent: 'claude', model: 'opus' } as const
+  assert.deepEqual(await ran('ses-signin', { pick: opus }), [undefined, 'opus'])
+  await s.set({ routes: { chat: { agent: 'claude', source, model: null } } })
+  assert.deepEqual(await ran('ses-own', { pick: opus }), ['src-one', 'big-model'])
+  assert.deepEqual(await ran('ses-own', { pick: opus }), ['src-one', 'big-model'])
+  assert.deepEqual(await ran('ses-both', { pick: { source, model: 'small-model' } }), ['src-one', 'small-model'])
+})
+
 test('a build that waits for a source that is gone ends with its name, and holds up no other job', async () => {
   const s = await start()
   const desk = await s.computer('Desk')
@@ -411,6 +430,22 @@ test('with the router switched off, no job is handed out with a source or on the
   assert.equal((await s.run(run.id)).state, 'queued')
   s.platform.config.router = true
   assert.deepEqual((await s.jobs(desk, [KEY])).map(job => job.source), ['src-one'])
+})
+
+test('with the router switched off the page offers no address, and a saved choice for one works again when it is on', async () => {
+  const s = await start()
+  const desk = await s.computer('Desk')
+  await s.report(desk, [KEY])
+  const before = await s.only()
+  await s.set({ routes: { chat: { agent: 'claude', source: before.source, model: null } } })
+  s.platform.config.router = false
+  await s.report(desk, [KEY])
+  assert.deepEqual(await s.rows(), [])
+  s.platform.config.router = true
+  await s.report(desk, [KEY])
+  assert.deepEqual(await s.only(), before)
+  const { choice } = await s.start()
+  assert.deepEqual([choice?.source, choice?.reason], [before.source, 'your_setting'])
 })
 
 test('nobody uses a source on somebody else’s computer: a pick is refused, and work of another person that is bound to one ends', async () => {

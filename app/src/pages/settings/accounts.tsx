@@ -8,7 +8,7 @@ import { leganCommand } from '../../lib/agent/fixes.ts'
 import { Banner, Button, Icon, ModelLogo, SettingsCard, SettingsRow, toast } from '../../design-system/index.ts'
 import { RowMenu, confirmDialog, setIn } from './kit.tsx'
 import { CopyChip, DetailSection, State, readiness, type DetailProps } from './computerList.tsx'
-import { accountView, connectRefusal, disconnectRefusal, noAccountView, type Help } from './accountStates.ts'
+import { accountView, connectRefusal, disconnectRefusal, noAccountView, type Help } from '../../lib/accounts/accountStates.ts'
 import { OwnSources } from './ownSources.tsx'
 import './computer.css'
 
