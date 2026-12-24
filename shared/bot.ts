@@ -53,6 +53,7 @@ export type BotNoticesChange = {
   pause?: 'off' | 'tomorrow' | 'week' | 'until_on'
   destination?: string
   zone?: string | null
+  mayRead?: boolean
 }
 
 export type BotFact = { id: string; text: string; savedAt: string }

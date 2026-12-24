@@ -15,6 +15,15 @@ type Row = { id: string; author: 'person' | 'legan'; origin: Origin; item_id: st
 
 const COLUMNS = 'id, author, origin, item_id, content->\'items\' as items, content->\'given\' as given, text, at, own_only'
 
+const SAID_SINCE = `and (origin <> 'legan' or $2::timestamptz is null or (at > $2 and not exists (
+  select 1 from bot_turns t where t.account_id = $1 and t.started_at <= $2 and starts_with(bot_entries.key, 'turn:' || t.id || ':'))))`
+
+async function begunHere(tx: Tx, accountId: AccountId): Promise<(id: string) => boolean> {
+  const { rows } = await tx.query<{ id: string }>("select distinct item_id as id from bot_entries where account_id = $1 and author = 'person' and origin = 'own' and item_id is not null", [accountId])
+  const begun = new Set(rows.map(row => row.id))
+  return id => begun.has(id)
+}
+
 export async function messagesOf(db: Queryable, turnId: string): Promise<Own[]> {
   const { rows } = await db.query<{ id: string; at: Date; text: string }>(
     `select e.id, e.at, coalesce(e.text, '') as text from bot_turn_entries t join bot_entries e on e.id = t.entry_id where t.turn_id = $1 order by e.at, e.seq`,
@@ -23,12 +32,14 @@ export async function messagesOf(db: Queryable, turnId: string): Promise<Own[]> 
   return rows.map(row => ({ is: 'own', ...row }))
 }
 
-export async function writePrompt(tx: Tx, { records, documents }: { records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead'>; documents: Pick<DocumentsHandle, 'unjudged'> }, accountId: AccountId, turn: { at: Date; zone: string | null; answering: Own[]; carried: string[]; mayRead: boolean; now: { at: Date; needs: Need[] } | null; questionPrefix: string }): Promise<{ prompt: string; ownOnly: boolean; given: string[] }> {
+export async function writePrompt(tx: Tx, { records, documents }: { records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead'>; documents: Pick<DocumentsHandle, 'unjudged'> }, accountId: AccountId, turn: { at: Date; zone: string | null; answering: Own[]; carried: string[]; mayRead: boolean; readOffAt?: Date | null; now: { at: Date; needs: Need[] } | null; questionPrefix: string }): Promise<{ prompt: string; ownOnly: boolean; given: string[] }> {
   const answering = new Set([...turn.answering.map(said => said.id), ...turn.carried])
   const { rows: open } = await tx.query<Own>("select 'own' as is, id, at, text from bot_entries where account_id = $1 and id = any($2) order by at, seq", [accountId, turn.carried])
-  const { rows } = await tx.query<Row>(`select ${COLUMNS} from bot_entries where account_id = $1 and not apart order by at desc, seq desc limit ${RECENT}`, [accountId])
+  const { rows: said } = await tx.query<Row>(`select ${COLUMNS} from bot_entries where account_id = $1 and not apart ${turn.mayRead ? '' : SAID_SINCE} order by at desc, seq desc limit ${RECENT}`, [accountId, ...(turn.mayRead ? [] : [turn.readOffAt ?? null])])
+  const isShown = turn.mayRead ? () => true : await begunHere(tx, accountId)
+  const rows = said.map(row => ({ ...row, item_id: row.item_id && isShown(row.item_id) ? row.item_id : null, items: row.items?.filter(isShown) ?? null }))
   const cards = new Set<string>()
-  const listed = turn.now?.needs ?? []
+  const listed = (turn.now?.needs ?? []).filter(need => turn.mayRead || (need.issue && isShown(need.issue)))
   const wanted = [...new Set([...rows.flatMap(row => (row.origin === 'own' ? [] : [row.item_id, ...(row.items ?? [])])), ...listed.map(need => need.issue)].filter(id => typeof id === 'string'))]
   const known = new Map<string, Card>()
   const theirs = new Set<string>()
@@ -45,7 +56,7 @@ export async function writePrompt(tx: Tx, { records, documents }: { records: Pic
       if (!records.isOutside(data) && !(collection === 'documents' && unjudged.has(id))) theirs.add(id)
     }
   }
-  const about = new Map(rows.filter(row => row.author === 'legan' && row.text).map(row => [row, [...(row.given ?? []), ...idsIn(row.text ?? '')]]))
+  const about = new Map(rows.flatMap((row, i) => (row.author === 'legan' && row.text ? [[row, [said[i]?.item_id, ...(said[i]?.items ?? []), ...(row.given ?? []), ...idsIn(row.text)].filter(id => typeof id === 'string')] as const] : [])))
   const mentioned = [...new Set([...about.values()].flat())].filter(id => !known.has(id))
   for (const { id, data } of mentioned.length ? await records.list(accountId, 'issues', { ids: mentioned, fields: ['importedPrivate', 'project'], tx }) : []) if (data && !records.leganMayRead(data)) hidden.add(id)
   const namesHidden = (row: Row) => [row.item_id, ...(row.items ?? []), ...(about.get(row) ?? [])].some(id => id !== null && hidden.has(id))

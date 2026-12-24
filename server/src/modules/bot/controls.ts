@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { HttpError, type AccountId, type Queryable, type Tx } from '../../platform/index.ts'
+import { HttpError, type AccountId, type Clock, type Queryable, type Tx } from '../../platform/index.ts'
 import { clockText, DAY_MINUTES, inQuiet, isZone, localAt, minuteOf, restWaitsFor, type Local } from './day.ts'
 import { APP } from './entries.ts'
 
@@ -95,6 +95,7 @@ export const changeBody = z.strictObject({
   pause: z.enum(['off', 'tomorrow', 'week', 'until_on']).optional(),
   destination: z.string().max(31).optional(),
   zone: z.string().max(64).refine(isZone, 'Not a time zone.').nullable().optional(),
+  mayRead: z.boolean().optional(),
 })
 
 export async function change(tx: Tx, accountId: AccountId, wanted: z.infer<typeof changeBody>, reached: Reached, workspace: string | null, now: Date): Promise<void> {
@@ -127,6 +128,22 @@ export type Reads = { on: boolean; lastAt: string | null }
 export async function readsOf(db: Queryable, accountId: AccountId): Promise<Reads> {
   const { rows } = await db.query<{ may_read: boolean; last_read_at: Date | null }>('select may_read, last_read_at from bot_people where account_id = $1', [accountId])
   return { on: rows[0]?.may_read ?? true, lastAt: rows[0]?.last_read_at?.toISOString() ?? null }
+}
+
+export async function lockReading(tx: Tx, accountId: AccountId): Promise<void> {
+  await tx.query('insert into bot_people (account_id) values ($1) on conflict do nothing', [accountId])
+  await tx.query('select 1 from bot_people where account_id = $1 for update', [accountId])
+}
+
+export async function allowReading(tx: Tx, accountId: AccountId, on: boolean, clock: Pick<Clock, 'now'>): Promise<void> {
+  await lockReading(tx, accountId)
+  await tx.query('update bot_people set may_read = $2, read_off_at = case when $2 then null when may_read then $3 else read_off_at end where account_id = $1', [accountId, on, clock.now()])
+}
+
+export async function readingOf(tx: Tx, accountId: AccountId): Promise<{ mayRead: boolean; readOffAt: Date | null }> {
+  await lockReading(tx, accountId)
+  const { rows } = await tx.query<{ mayRead: boolean; readOffAt: Date | null }>('select may_read as "mayRead", read_off_at as "readOffAt" from bot_people where account_id = $1', [accountId])
+  return rows[0] ?? { mayRead: true, readOffAt: null }
 }
 
 export function shown(person: Person, reached: Reached, workspace: string | null, reads: Reads, now: Date) {

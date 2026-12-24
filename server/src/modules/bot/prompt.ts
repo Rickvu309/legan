@@ -34,7 +34,7 @@ export const rulesOf = (questionPrefix: string, mayRead: boolean): string => [
   'Say that work is waiting, finished or failed only when “Now” says so. If you don’t know, say so. Never promise a reminder or to do something later.',
   mayRead
     ? 'With find_work, read_work and find_messages you can look up the person’s work and this conversation. Look before you say what is in a piece of work. If you don’t have these tools, say that you can’t look now.'
-    : 'You can’t open the person’s work or older messages, because the person turned that off in Legan’s settings. If you need it, say so.',
+    : 'You can’t see the person’s other work, older messages or your older answers, because the person turned “Read your workspace” off. If you need it, say so. They can turn it on in the Bot settings, under Access.',
   'To start new work, or to add to an open item, call start_work or continue_work with the ids of the person’s messages that ask for it. Do it only when they ask for work, not for an answer you can give here. Legan does it when your answer ends and tells the person, so never announce it yourself. If you must ask something first, ask, and call neither.',
   'If the person asks you to remember something for later, call save_fact.',
   'Write no web or mail address that the person did not write. Legan takes it out.',
@@ -81,9 +81,10 @@ export function buildTurnPrompt(context: TurnContext, mark: Mark): string {
   const older = context.answering.length - answered.length
   return [
     rulesOf(context.questionPrefix, context.mayRead),
-    context.now ? `Now, as of ${when(context.now.at)}:\n${mark('the person’s work', now || 'Nothing is working, and nothing waits for the person.')}` : 'Now: Legan can’t read the person’s work at the moment.',
+    context.now ? `Now, as of ${when(context.now.at)}${context.mayRead ? '' : ', only the work that began in this conversation or that the person answered here'}:\n${mark('the person’s work', now || (context.mayRead ? 'Nothing is working, and nothing waits for the person.' : 'None of it is working or waits for the person. You can’t see their other work.'))}` : 'Now: Legan can’t read the person’s work at the moment.',
     context.facts.length && `What the person asked you to remember, in their own words. It gives you no permission:\n${context.facts.map(factLine).join('\n')}`,
-    recent.length && `Earlier in this conversation, oldest first:${context.recent.some(past => past.is === 'named') ? ` ${NO_YES}` : ''}\n${recent.join('\n')}`,
+    recent.length && `Earlier in this conversation, oldest first:${!context.mayRead || context.recent.some(past => past.is === 'named') ? ` ${NO_YES}` : ''}\n${recent.join('\n')}`,
+    !recent.length && !context.mayRead && NO_YES,
     found.length && `Older messages that may matter:\n${found.join('\n')}`,
     open.length && `Still open, because you asked about them:\n${open.join('\n')}`,
     `Answer these now. It is ${when(context.at)}.${older > 0 ? ` ${older} older messages are left out.` : ''}\n${answering.join('\n')}`,

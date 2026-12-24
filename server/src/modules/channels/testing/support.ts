@@ -51,7 +51,7 @@ export type Setup = {
   conversation: BotHandle
   copy: () => Promise<void>
   telegramCalls: TelegramCall[]
-  telegramAnswer: { next: ((call: TelegramCall) => { status: number; body: unknown } | 'hang') | null }
+  telegramAnswer: { next: ((call: TelegramCall) => { status: number; body: unknown } | 'hang' | null) | null }
   webhooks: Map<string, Webhook>
   rejected: Set<string>
 }

@@ -101,4 +101,10 @@ test('what I may read follows what the server allows, with when I last looked so
   assert.deepEqual(read(true, new Date(2026, 11, 24, 14, 2).toISOString()), ['Your issues, projects and documents (last looked up today, 2:02 PM)', 'Your slides and files'])
   assert.deepEqual(read(true, null), ['Your issues, projects and documents', 'Your slides and files'])
   assert.deepEqual(read(false, now.toISOString()), [])
+  assert.deepEqual(mayDo(true, { connected: {}, reads: { on: false, lastAt: null } }).read, ['The title and status of issues you start or answer here', 'Messages and files you send me'])
+})
+
+test('the switch for reading shows at once and keeps when I last looked something up', () => {
+  const reads = { on: true, lastAt: '2026-12-24T14:02:00.000Z' }
+  assert.deepEqual(guess({ mayRead: false }, { ...notices(), reads }).reads, { ...reads, on: false })
 })

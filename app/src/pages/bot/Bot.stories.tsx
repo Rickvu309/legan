@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { useState } from 'react'
+import type { BotNoticesChange } from '../../../../shared/index.ts'
 import { OverlayHost } from '../../design-system/index.ts'
 import { atClock } from '../../design-system/testing/clock.ts'
 import { reset, update, type AppState } from '../../lib/store.ts'
@@ -317,6 +318,38 @@ export const BotSettings: Story = {
     await userEvent.type(limit, '10')
     await userEvent.tab()
     await expect(limit).toHaveValue(10)
+  },
+}
+
+const switching = () => {
+  let now = notices({ reads: { on: true, lastAt: at(10, 20).toISOString() } })
+  return { ...scripted({ entries: day() }), notices: () => Promise.resolve(now), changeNotices: (wanted: BotNoticesChange) => Promise.resolve(now = guess(wanted, now)) }
+}
+
+const readingSwitch = async (canvasElement: HTMLElement) => {
+  const found = within(await openSettings(canvasElement)).getByRole('switch', { name: 'Read your workspace' })
+  found.scrollIntoView({ block: 'center' })
+  return found
+}
+
+export const ReadingOn: Story = {
+  ...show(switching),
+  name: 'Legan may read the workspace',
+  play: async ({ canvasElement }) => {
+    await expect(await readingSwitch(canvasElement)).toBeChecked()
+    await waitFor(() => expect(within(canvasElement).getByText(/^Your issues, projects and documents \(last looked up today, 10:20 AM\)$/)).toBeVisible())
+  },
+}
+
+export const ReadingOff: Story = {
+  ...show(switching),
+  name: 'Legan may not read the workspace',
+  play: async ({ canvasElement }) => {
+    const reads = await readingSwitch(canvasElement)
+    await userEvent.click(reads)
+    await expect(reads).not.toBeChecked()
+    await waitFor(() => expect(within(canvasElement).getByText(/no longer look back at my own earlier answers/)).toBeVisible())
+    await expect(within(canvasElement).queryByText(/^Your issues, projects and documents/)).toBeNull()
   },
 }
 

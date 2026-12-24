@@ -5,7 +5,7 @@ import type { IdentityHandle } from '../identity/index.ts'
 import type { NeedsHandle } from '../needs/index.ts'
 import type { RunsHandle, RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import { change, changeBody, enrol, keyOf, less, lessText, lockPerson, pause, quietOf, readsOf, sentToday, shown, takeOver, verdictOn, zoneFor, type Kind, type Pause, type Person, type Reached, type Verdict } from './controls.ts'
+import { allowReading, change, changeBody, enrol, keyOf, less, lessText, lockPerson, pause, quietOf, readsOf, sentToday, shown, takeOver, verdictOn, zoneFor, type Kind, type Pause, type Person, type Reached, type Verdict } from './controls.ts'
 import { EVENING, inQuiet, isMorning, localAt, nextLook, restWaitsFor, type Local } from './day.ts'
 import { APP, holdBack, keepInApp, record } from './entries.ts'
 import { dueText, hiddenText, itemsIn, messageText, noticeText, replyHint, ZONE_TEXT, type Told } from './noticeWords.ts'
@@ -334,9 +334,10 @@ export function createNotices({ platform, identity, work, records, voice, needs,
 
       app.patch('/bot/notices', async ctx => {
         const accountId = await identity.requireAccount(ctx)
-        const wanted = changeBody.parse(await ctx.req.json())
+        const { mayRead, ...wanted } = changeBody.parse(await ctx.req.json())
         const [reachable, zone] = await Promise.all([reached(accountId), needs.zone(accountId)])
-        await db.tx(tx => change(tx, accountId, wanted, reachable, zone, clock.now()))
+        if (mayRead !== undefined) await db.tx(tx => allowReading(tx, accountId, mayRead, clock))
+        if (mayRead === undefined || Object.keys(wanted).length) await db.tx(tx => change(tx, accountId, wanted, reachable, zone, clock.now()))
         return ctx.json(await view(accountId))
       })
 

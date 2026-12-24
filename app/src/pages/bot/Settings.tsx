@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { BotNoticeKind, BotNoticeMode, BotNotices, BotNoticesChange } from '../../../../shared/index.ts'
-import { Button, Callout, Icon, Inline, Input, Select, SettingsCard, SettingsRow, SettingsSection, Spinner, Stack, Text, toast } from '../../design-system/index.ts'
+import { Button, Callout, Icon, Inline, Input, Select, SettingsCard, SettingsRow, SettingsSection, Spinner, Stack, Text, Toggle, toast } from '../../design-system/index.ts'
 import { Facts } from './Facts.tsx'
 import { mayDo, useControls } from './controls.ts'
 import type { Source } from './conversation.ts'
@@ -118,6 +118,13 @@ export function Settings({ source, said, on, clear }: { source: Source; said: st
         </SettingsCard>
       </SettingsSection>
       <SettingsSection title="Access">
+        {on && now.reads && <SettingsCard>
+          <SettingsRow label="Read your workspace" description={now.reads.on
+            ? 'I look things up in your issues, projects, documents and files to answer you.'
+            : 'I answer from this conversation and the issues you start or answer here, and no longer look back at my own earlier answers.'}>
+            <Toggle checked={now.reads.on} onChange={mayRead => change({ mayRead })} label="Read your workspace" />
+          </SettingsRow>
+        </SettingsCard>}
         <div className="bot-access">
           <Text as="h3" weight="medium">May read</Text>
           <ul>

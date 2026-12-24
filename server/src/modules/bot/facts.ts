@@ -1,6 +1,7 @@
 import type { Hono } from 'hono'
 import { HttpError, newId, ToolRefused, type AccountId, type Env, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
+import { lockReading } from './controls.ts'
 import { couldBeSeen, type EntryFile, type Origin } from './entries.ts'
 import { CAPS, factLine } from './prompt.ts'
 import { sentencesOf } from './sentences.ts'
@@ -40,8 +41,7 @@ export async function factsOf(db: Queryable, accountId: AccountId): Promise<Fact
 
 async function whyNot(tx: Tx, accountId: AccountId, text: string): Promise<string | null> {
   if (text.length > MOST_CHARS) return `it is longer than ${MOST_CHARS} characters. Send a shorter one.`
-  await tx.query('insert into bot_people (account_id) values ($1) on conflict do nothing', [accountId])
-  await tx.query('select 1 from bot_people where account_id = $1 for update', [accountId])
+  await lockReading(tx, accountId)
   const lines = [...(await factsOf(tx, accountId)).map(fact => fact.text), text].map(factLine)
   return lines.reduce((sum, line) => sum + tokens(line) + 1, 0) > CAPS.facts ? 'I have no room left for more. Delete something I remember first.' : null
 }

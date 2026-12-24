@@ -164,7 +164,7 @@ test('with reading turned off a turn can’t look anything up and knows why, and
   await on.reply('Nothing.')
   const off = await c.turn()
   assert.deepEqual(off.run.tools?.allow, ['mcp__legan__start_work', 'mcp__legan__continue_work', 'mcp__legan__save_fact'])
-  assert.match(off.run.prompt, /the person turned that off/)
+  assert.match(off.run.prompt, /the person turned “Read your workspace” off[^\n]*in the Bot settings, under Access/)
   assert.doesNotMatch(off.run.prompt, /With find_work/)
 })
 

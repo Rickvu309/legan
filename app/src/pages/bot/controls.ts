@@ -7,7 +7,7 @@ export type Controls = { status: 'loading' | 'failed' | 'ready'; now: BotNotices
 
 type Settled = (wanted: BotNoticesChange, now: BotNotices) => BotNotices
 
-export const guess: Settled = ({ kinds, quiet, dailyLimit, destination, pause, zone }, now) => ({
+export const guess: Settled = ({ kinds, quiet, dailyLimit, destination, pause, zone, mayRead }, now) => ({
   ...now,
   kinds: { ...now.kinds, ...kinds },
   ...(quiet && { quiet }),
@@ -15,6 +15,7 @@ export const guess: Settled = ({ kinds, quiet, dailyLimit, destination, pause, z
   ...(destination && { destination }),
   ...(pause === 'off' && { pause: null }),
   ...(zone !== undefined && { zone: { ...now.zone, own: zone } }),
+  ...(mayRead !== undefined && now.reads && { reads: { ...now.reads, on: mayRead } }),
 })
 
 export function createControls({ notices, changeNotices }: Pick<Source, 'notices' | 'changeNotices'>, failed: (error: unknown) => void) {
@@ -87,7 +88,7 @@ export function mayDo(on: boolean, { connected, reads }: Pick<BotNotices, 'conne
   const ways = [telegram && 'on Telegram', email && 'by email'].filter(Boolean).join(' or ')
   const used = reads?.lastAt ? ` (last looked up ${whenText(reads.lastAt, { mid: true, now })})` : ''
   return {
-    read: [...(reads?.on === false ? [] : [`Your issues, projects and documents${used}`, 'Your slides and files']), ...(on ? ['Messages and files you send me'] : []), ...(email ? ['Email you forward to me'] : [])],
+    read: [...(reads?.on === false ? (on ? ['The title and status of issues you start or answer here'] : []) : [`Your issues, projects and documents${used}`, 'Your slides and files']), ...(on ? ['Messages and files you send me'] : []), ...(email ? ['Email you forward to me'] : [])],
     run: [...(on ? ['Run work you ask for on your computer'] : ways ? [`Run work you send me ${ways}`] : []), 'Send the notices you choose'],
   }
 }
