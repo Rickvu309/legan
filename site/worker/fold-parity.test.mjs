@@ -112,3 +112,31 @@ test('a stored session ahead of what the thread pulled wins until the pull catch
   const caught = liveView(ahead, { runId: RUN, events: WORKING.slice(0, 6) })
   assert.deepEqual(shape(caught.activities.slice(1)), shape(serverFold(WORKING.slice(0, 6))))
 })
+
+const MARKED = 'LEGAN_QUESTION:'
+const NONE = ['', ' none', ' no question', ' no questions', ' n/a', ' không', ' không có', ' không có câu hỏi']
+const SPELLINGS = ['', '  ', '**', '__', '`', '*', '_', '> ', '- ', '* '].flatMap(before => {
+  const after = before.trim() && !before.endsWith(' ') ? before : ''
+  return [`${before}${MARKED}${after} Is that fine?`, `${before}${MARKED} Is that fine?${after}`, ...NONE.map(none => `${before}${MARKED}${none}${after}`)]
+})
+
+const FOLLOWED = { id: 'session_1', runs: [{ id: RUN, state: 'running', startedAt: at(0), agent: 'claude' }], activities: [prompt], plan: null }
+const same = (list, name) => assert.deepEqual(shape(liveView(FOLLOWED, { runId: RUN, events: list }).activities.slice(1)), shape(serverFold(list)), name)
+
+test('the server and the app show the same text for every spelling of the question line, wherever it is cut and however the run goes on', () => {
+  for (const line of SPELLINGS) {
+    const text = `Two parts.\n\n${line}`
+    for (let cut = 1; cut <= text.length; cut++) same(events(started, { type: 'textDelta', id: 'text-1', text: text.slice(0, cut) }), `${line}, cut at ${cut}`)
+    const written = [started, { type: 'text', id: 'text-1', text: `${text}\nThe end.` }]
+    same(events(...written), line)
+    for (const last of [{ type: 'question', text: 'Is that fine?' }, { type: 'done', text }, { type: 'failed', error: 'The agent exited.' }]) same(events(started, { type: 'text', id: 'text-1', text }, last), `${line}, then ${last.type}`)
+  }
+})
+
+test('the server and the app show a question once, and no empty reply, whatever stands above it', () => {
+  for (const above of ['\u2028', 'Two parts.\n\u2028', 'Two parts.\n\u2029', `${MARKED} none\n`, `${MARKED}\n\n`, `Two parts.\n${MARKED} none\n`]) {
+    const list = events(started, { type: 'text', id: 'text-1', text: `${above}${MARKED} Is that fine?` }, { type: 'question', text: 'Is that fine?' })
+    same(list, JSON.stringify(above))
+    assert.deepEqual(serverFold(list).map(a => a.body), [...(above.startsWith('Two') ? ['Two parts.'] : []), 'Is that fine?'], JSON.stringify(above))
+  }
+})
