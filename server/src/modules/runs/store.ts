@@ -4,7 +4,7 @@ import type { Readable } from 'node:stream'
 import type { FileKind, FileMeta, FilesHandle, TextLine } from '../files/index.ts'
 import { isHubKey, type Computer, type ComputerAgent, type MachineChange, type MachineRef, type MachinesHandle, type PollRequest, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
-import type { AgentRun, AgentSession, CheckedCommit, Computer as SharedComputer, PlanLimit, PullRequest, QueuedCause, RunChoice, RunRead, SourceAnswer, SourcePick, SourcePlace, Stored, WorkAnswer, WorkEvidence, WorkFailure, WorkKind, WorkProxy, WorkSpec } from '../../../../shared/index.ts'
+import type { AgentRun, AgentSession, CheckedCommit, Computer as SharedComputer, FilesRead, PlanLimit, PullRequest, QueuedCause, RunChoice, RunRead, SourceAnswer, SourcePick, SourcePlace, Stored, WorkAnswer, WorkEvidence, WorkFailure, WorkKind, WorkProxy, WorkSpec } from '../../../../shared/index.ts'
 import { answerFor, choose, namesItsOwn, NOT_YOUR_SOURCE, placeAgain, type Asked, type Choice, type Known } from './choose.ts'
 import { INPUT_FOLDER, documentsOf, readContext, type RunFile } from './context.ts'
 import { compactEvents } from './compact.ts'
@@ -14,7 +14,7 @@ import { LIVE, UPDATE_COMMANDS, foldMore, inLeganWords, shownFold, startFold, wi
 import { MESSAGE_CHARS, PROMPT_BREAK, QUESTION_PREFIX, buildPrompt, type PromptMessage } from './prompt.ts'
 import { aboveQuestion, lastPart } from './question.ts'
 import { CHAT_NOTE, NOT_HELD, cleanRuns, heldReach, isOutsideFile, leftOutNote, needsClaude, needsModes, outsideRules, reachOf, refusesOutside, type FileOrigin, type HeldText, type RunMode } from './reach.ts'
-import { heardRead, readElsewhere, readRules, reads, repositoryOf } from './read.ts'
+import { heardFiles, heardRead, readElsewhere, readRules, reads, repositoryOf } from './read.ts'
 import { shortReason } from './reason.ts'
 import { hubBecause, mayUse, NO_AI, notYours, waitAt, type Bound, type Earlier as Before } from './rule.ts'
 import { defaultAgent } from './setting.ts'
@@ -679,6 +679,7 @@ const CHECKS_FROM = [0, 2, 14]
 const HOLDS_FROM: Record<Agent, readonly number[]> = { claude: [0, 2, 30], codex: [0, 2, 34] }
 const MODES_FROM = [0, 2, 40]
 const READS_FROM = [0, 2, 105]
+export const FACTORY_CHARS = 160_000
 
 function isAtLeast(version: string | null, least: readonly number[]): boolean {
   const parts = version?.split('.').map(Number) ?? []
@@ -844,6 +845,11 @@ async function answersOf(q: Queryable, accountId: AccountId, order: string): Pro
 
 export type PromptRulesRun = { runId: RunId; sessionId: string; requestId: string | null; issueId: string | null; documentId: string | null; projectId: string | null; sources: readonly string[]; factory: FactoryPlace | null; tool: RunTool | null; hasSources: boolean; message: string }
 export type Handed = (accountId: AccountId, runIds: readonly RunId[], tx: Queryable) => Promise<{ run: string; id: string }[]>
+export type NamedFiles = {
+  ask(accountId: AccountId, run: RunId): Promise<{ path: string; isNew: boolean }[]>
+  hear(tx: Tx, accountId: AccountId, run: RunId, read: FilesRead): Promise<void>
+}
+
 export type SlidesReady = (accountId: AccountId, runId: RunId) => Promise<void>
 
 export type PromptRules = (accountId: AccountId, run: PromptRulesRun) => Promise<{ instructions: string; context?: string | null; inputs?: RunFile[]; check?: string | null; slidesCheck?: string | null; note?: string | null } | null>
@@ -941,6 +947,7 @@ export type Store = {
   onPoll(poll: PollRequest): Promise<RunnerCommand[]>
   report(machine: Machine, runId: RunId, leaseToken: string, events: IncomingEvent[]): Promise<{ stop?: true }>
   inputFile(machine: Machine, runId: RunId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable }>
+  namesFor(machine: Machine, runId: RunId, leaseToken: string): Promise<{ path: string; isNew: boolean }[]>
   artifact(machine: Machine, runId: RunId, leaseToken: string, path: string, body: Readable, hint: string | null, draft: boolean): Promise<{ fileId: FileId; sha256: string }>
   eventPage(accountId: AccountId, runId: RunId, after: number, wait?: AbortSignal): Promise<EventPage | null>
   sweepLeases(): Promise<number>
@@ -1118,7 +1125,7 @@ async function lockPlaces(tx: Tx, machineIds: readonly (string | null)[]) {
   for (const id of [...new Set(machineIds)].filter(at => at !== null).toSorted()) await tx.query(`select pg_advisory_xact_lock(hashtextextended('runs:places:' || $1, 0))`, [id])
 }
 
-export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; handed: Handed[]; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null }): Store {
+export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null }): Store {
   const { db, clock } = platform
   const triesWindows = (accountId: AccountId): boolean => platform.config.windowsTries.has(accountId)
   const logFor = (row: Pick<RunRow, 'id' | 'account_id' | 'claimed_by'>): Log =>
@@ -1633,6 +1640,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         retry: input.retry,
         instructions,
         context: added?.context ?? null,
+        ...(factory && { limit: FACTORY_CHARS }),
         noWeb: held.mode === 'outside' && !held.web ? { allowOn: issue ? input.issueId : null } : null,
       })
       const prompt = await promptFor(resume)
@@ -2199,6 +2207,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       if (!ended) row.lease_expires_at = new Date(now.getTime() + LEASE_MS)
       if (ended) row.cost_usd = await ownCost(tx, row)
       if (ended && row.state === 'done' && rules.keeper && !row.work && row.result_files.length) row.saving_since = now
+      const looked = ended && (row.state === 'done' || row.state === 'waiting_input') ? heardFiles(row.read, heard.at(-1)?.['read']) : null
+      if (looked) await rules.namedFiles?.hear(tx, row.account_id, row.id, looked)
       if (ended) await settle(tx, row)
       else if (before === 'lost' || before === 'queued') {
         await show(tx, row, true)
@@ -2223,6 +2233,13 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     if (!opened) throw notFound()
     logFor(row).info('runs.input_sent', { fileId, size: opened.meta.size })
     return opened
+  }
+
+  async function namesFor(machine: { machineId: MachineId; accountId: AccountId }, runId: RunId, leaseToken: string) {
+    const row = await claimedRun(machine, runId)
+    if (!row) throw notFound()
+    if (!sameHash(row.lease_hash, leaseToken) || FINAL.has(row.state)) throw leaseLost()
+    return row.read?.commit && rules.namedFiles ? rules.namedFiles.ask(row.account_id, runId) : []
   }
 
   async function artifact(machine: { machineId: MachineId; accountId: AccountId }, runId: RunId, leaseToken: string, path: string, body: Readable, hint: string | null, draft: boolean): Promise<{ fileId: FileId; sha256: string }> {
@@ -2615,6 +2632,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     turnRun,
     onPoll,
     report,
+    namesFor,
     inputFile,
     artifact,
     eventPage,

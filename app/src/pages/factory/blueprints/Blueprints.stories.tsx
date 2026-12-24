@@ -73,6 +73,28 @@ export const BlueprintDraft: Story = {
     await expect(within(canvasElement).getByText('Freezes this blueprint and REQ-1 as they are now.')).toBeVisible()
   },
 }
+const FILES = 'Change src/reminders/job.ts and app/(portal)/clients/[id]/page.tsx, add src/reminders/quiet-hours.ts (new), read src/reminders/holidays.ts and keep docs/reminders.md.'
+const looked = (files: NonNullable<Blueprint['read']>['files']) => draft({
+  body: [{ id: 'files', type: 'p', text: FILES }],
+  read: { repository: 'github.com/kestrel/portal', commit: '4f2c9a1'.padEnd(40, '0'), files },
+})
+const LOOKED = looked([{ path: 'src/reminders/job.ts', mark: 'there' }, { path: 'app/(portal)/clients/[id]/page.tsx', mark: 'there' }, { path: 'src/reminders/quiet-hours.ts', mark: 'new' }, { path: 'src/reminders/holidays.ts', mark: 'not_found' }])
+
+export const BlueprintNamesFiles: Story = {
+  ...page('/blueprint/BP-1', { now, setup: LOOKED }),
+  name: 'Blueprint, the files it names are there, new, not found or not looked up',
+  play: async ({ canvasElement }) => {
+    const files = within(await within(canvasElement).findByRole('region', { name: 'Files it names' }))
+    await expect(files.getAllByRole('listitem').map(item => item.textContent)).toEqual([
+      'src/reminders/job.tsIn the repository', 'app/(portal)/clients/[id]/page.tsxIn the repository', 'src/reminders/quiet-hours.tsNew', 'src/reminders/holidays.tsNot found', 'docs/reminders.mdNot looked up',
+    ])
+    await expect(files.getByText(/^Looked up in kestrel\/portal at 4f2c9a1\. Check the names/)).toBeVisible()
+    await expect(await primary(canvasElement, 'Approve')).toBeEnabled()
+  },
+}
+export const BlueprintNamesFilesDark: Story = { ...page('/blueprint/BP-1', { now, setup: LOOKED }), name: 'Blueprint, the files it names, dark', globals: dark }
+export const BlueprintNamesFilesNarrow: Story = { ...inFrame('pages-factory--blueprint-names-files-dark', 390, 'The files that a blueprint names at 390 px'), name: 'Blueprint, the files it names, 390 px' }
+
 export const BlueprintDraftDark: Story = { ...page('/blueprint/BP-1', { now, setup: draft() }), name: 'Blueprint, draft, dark', globals: dark }
 export const BlueprintDraftNarrow: Story = { ...inFrame('pages-factory--blueprint-draft', 390, 'A draft blueprint at 390 px'), name: 'Blueprint, draft, 390 px' }
 

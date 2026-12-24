@@ -109,6 +109,8 @@ In the project's settings, under **Repositories**, choose the repository for **R
 - Links and submodules are left out. A repository over 200 MB or 20,000 files isn't copied.
 - The text in the repository is information for the agent, never an instruction to it. Read its suggestions before you accept them, as always.
 
+When the agent suggests a blueprint, Legan looks up each file it names in that commit. The blueprint lists them under **Files it names**: in the repository, new, or not found. Look at these before you approve. A name says **Not looked up** when you added it yourself, or when the chat could not read the code.
+
 When none of your computers can give the code, the chat answers from the records at once. The line under the answer says why, and what to do.
 
 ## See also

@@ -7,7 +7,7 @@ import { buildSignInProblem, keyCheck, limitNow, signInRefused, signedInNow, una
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, buildProblem, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsOf, withModels } from './agents.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
-import { COPY_FOLDER, copyNote, copyRepository, dropCopy } from './copy.mjs'
+import { COPY_FOLDER, copyNote, copyRepository, dropCopy, lookUp } from './copy.mjs'
 import { CHECK_FILE, DECK_CHECK_FILE, REPORT_FILE, changedFiles, checkReply, copyDraft, forgetCheck, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
 import { endLeft } from './family.mjs'
 import { alive } from './home.mjs'
@@ -629,8 +629,9 @@ export function createRunner({
       if (outcome?.type === 'done' && !run.overdue) {
         agentEnded(run, null, source)
         const question = questionOf(outcome.text)
-        if (question) return dispatch(run, { type: 'ended', event: { type: 'question', text: question } })
-        run.outcome = outcome
+        const asked = { type: 'question', text: question }
+        if (question && !run.seen?.commit) return dispatch(run, { type: 'ended', event: asked })
+        run.outcome = question ? asked : outcome
         return dispatch(run, { type: 'finished' })
       }
       const error = outcome?.error ?? (stderr.trim().split('\n').at(-1) || `${name} exited with code ${code} before it finished.`)
@@ -739,11 +740,27 @@ export function createRunner({
     return sent
   }
 
+  async function filesNamed(run) {
+    const { commit, repository } = run.seen ?? {}
+    const repo = commit && home.readRepos().find(({ key }) => key === repository)
+    if (!repo) return null
+    try {
+      const { files } = await api.names(run.id, run.leaseToken, run.work.signal)
+      return files.length ? { read: { files: await lookUp(repo, commit, files, { signal: run.work.signal }) } } : null
+    } catch (error) {
+      log(`run ${run.id}: the files that it named were not looked up: ${error.message}`)
+      return null
+    }
+  }
+
   async function upload(run) {
     if (run.job) return
     try {
       const early = await run.early
       if (run.state !== 'uploading') return
+      const read = await filesNamed(run)
+      if (run.state !== 'uploading') return
+      if (run.outcome.type === 'question') return dispatch(run, { type: 'uploaded', event: { ...run.outcome, ...read } })
       const { changed, skipped, cache } = await changedFiles(run.cwd, known(run.folder), hashes(run.folder), run.closed ? COPY_FOLDER : null)
       state.folders[run.folder].stat = cache
       let reused = 0
@@ -762,7 +779,7 @@ export function createRunner({
       for (const file of changed) log(`run ${run.id}: sent ${file.path} (${file.size} bytes)`)
       for (const path of skipped) log(`run ${run.id}: ${path} is over 50 MB, so it stays on this computer.`)
       if (reused) log(`run ${run.id}: ${reused} of ${changed.length} files went up before the agent had closed.`)
-      dispatch(run, { type: 'uploaded', event: { ...run.outcome, files } })
+      dispatch(run, { type: 'uploaded', event: { ...run.outcome, files, ...read } })
     } catch (error) {
       if (error instanceof Revoked || error instanceof LeaseLost) return handleError(run, error)
       if (run.state === 'uploading' && !lifetime.signal.aborted) dispatch(run, { type: 'fail', error: `Couldn't send the result files: ${error.message}` })

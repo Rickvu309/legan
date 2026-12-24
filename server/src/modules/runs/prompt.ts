@@ -28,6 +28,7 @@ export type PromptInput = {
   retry?: boolean
   instructions?: string | null
   context?: string | null
+  limit?: number
   noWeb?: { allowOn: string | null } | null
 }
 
@@ -93,12 +94,11 @@ function list(heading: string, pieces: Piece[]): string | null {
   return shown.length ? [heading, ...shown.map(listed)].join('\n') : null
 }
 
-export const CONTEXT_CHARS = 160_000
 const CUT = '[Cut here, because it is too long for one message. If the answer may depend on the rest, say so.]'
 const NAMED = 20
 
-function room() {
-  let left = CONTEXT_CHARS
+function room(limit: number) {
+  let left = limit
   const out: string[] = []
   const fit = (text: string, wrap: Piece['wrap'] = null): string => {
     const shown = (kept: string) => wrap?.(kept) ?? kept
@@ -124,7 +124,7 @@ function room() {
   return { fit, keep, missing }
 }
 
-function contextParts({ issue, project, sources, leftOut = 0, attached, held, resuming, retry, outside }: PromptInput) {
+function contextParts({ issue, project, sources, leftOut = 0, attached, held, resuming, retry, outside, limit = Infinity }: PromptInput) {
   const piece = versioned(resuming ? held : [], outside)
   const item = (i: PromptIssue) => piece(i.id, `${i.id}: ${i.title}`, textLines(i.description))
   const work = issue && item(issue)
@@ -133,7 +133,7 @@ function contextParts({ issue, project, sources, leftOut = 0, attached, held, re
   const documents = sources.documents.map(d => piece(d.id, d.title, d.lines))
   const issues = sources.issues.map(item)
   const again = [work, about, ...notes, ...documents, ...issues].filter(p => p !== null).filter(p => !unread(p) && (retry || attached.includes(p.id)))
-  const { fit, keep, missing } = room()
+  const { fit, keep, missing } = room(limit)
   const text = (value: string | null | undefined) => value?.trim() && fit(value.trim())
   const workText = work && unread(work) ? [work.label, work.wrap ? fit(work.body, work.wrap) : text(issue?.description)].filter(Boolean).join('\n\n') : null
   const aboutText = about && unread(about) && [about.label, text(project?.description)].filter(Boolean).join('\n')

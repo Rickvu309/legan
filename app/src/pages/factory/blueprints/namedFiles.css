@@ -1,0 +1,7 @@
+.fac-files, .fac-sug-new .fac-files { margin: var(--space-1) 0 0; padding: 0; list-style: none; }
+.fac-files li { display: flex; align-items: flex-start; gap: var(--space-2); padding-block: var(--space-1); font-size: var(--text-sm); }
+.fac-files .ico { flex: none; margin-top: 2px; color: var(--caption); }
+.fac-files .ico.fac-files-lost { color: var(--warning-text); }
+.fac-files code { flex: 1; min-width: 0; color: var(--heading); overflow-wrap: anywhere; }
+.fac-files span { flex: none; font: var(--type-caption); color: var(--muted); }
+.fac-files li[data-mark=not_found] span { color: var(--heading); }

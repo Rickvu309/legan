@@ -5,7 +5,8 @@ import { testSignIn } from '../identity/index.ts'
 import type { SourcePlace } from '../../../../shared/index.ts'
 import { choose, placeAgain, type Known } from './choose.ts'
 import type { StartInput } from './index.ts'
-import { heardRead, readElsewhere, readRules, repositoryOf } from './read.ts'
+import { heardFiles, heardRead, readElsewhere, readRules, repositoryOf } from './read.ts'
+import { FACTORY_CHARS } from './store.ts'
 import { setup } from './testing/setup.ts'
 
 const REPO = 'github.com/acme/app'
@@ -49,7 +50,7 @@ async function bench(router = true) {
     assert.equal((await s.report(on.token, spec.id, spec.leaseToken, [{ seq: 1, type: 'started', sessionId: `agent-session-${on.machineId.slice(-6).toLowerCase()}`, ...(read && { read }) }, { seq: 2, type: 'done', text: `Answer ${n}` }])).status, 200)
   const readOf = async (id: Parameters<typeof s.runs.get>[1]) => (await s.runs.get(person.accountId, id))?.read
   const off = () => s.platform.clock.advance(10 * 60_000)
-  return { ...s, person, poll, claim, computer, project, usual, ask, end, readOf, off }
+  return { ...s, person, put, poll, claim, computer, project, usual, ask, end, readOf, off }
 }
 
 test('a chat of a project with a repository goes to the computer that has it, and the run keeps what was read', async () => {
@@ -236,8 +237,35 @@ test('what a runner says it read counts only when it is well formed', () => {
   assert.deepEqual(heardRead(asked, { reason: 'too_large' }), { repository: REPO, reason: 'too_large' })
   assert.deepEqual(heardRead(asked, { reason: 'no_computer' }), { repository: REPO, reason: 'failed' })
   assert.deepEqual(heardRead(asked, { commit: COMMIT, leftOut: -1 }), { repository: REPO, commit: COMMIT })
+  assert.deepEqual(heardRead(asked, { commit: COMMIT, leftOut: 2.5, reason: 7, files: 'all' }), { repository: REPO, commit: COMMIT })
+  assert.deepEqual(heardRead(asked, { commit: COMMIT, leftOut: 3 }), { repository: REPO, commit: COMMIT, leftOut: 3 })
+  assert.deepEqual(heardRead(asked, []), { repository: REPO, reason: 'failed' })
+  assert.equal(heardRead(asked, 'main'), asked)
   assert.equal(heardRead(null, { commit: COMMIT }), null)
+  const read = { repository: REPO, commit: COMMIT }
+  const sound = { path: 'a.ts', mark: 'there' }
+  assert.deepEqual(heardFiles(read, { commit: 5, files: [sound, null, { path: 'b.ts' }, { path: 3, mark: 'new' }, { path: 'c.ts', mark: 'gone' }, { path: 'd'.repeat(1001), mark: 'new' }, { ...sound, text: 'x' }] }), { ...read, files: [sound, sound] })
+  assert.equal(heardFiles(read, { files: 'a.ts' }), null)
+  assert.equal(heardFiles(asked, { files: [sound] }), null)
   assert.equal(repositoryOf({ repository: '  ' }), null)
   assert.equal(repositoryOf({ repository: 3 }), null)
   assert.match(readRules({ repository: REPO, reason: 'no_computer' }), /can’t be read/)
+})
+
+test('only a Factory chat has a limit: a long prompt anywhere else keeps every word', async () => {
+  const s = await bench()
+  const laptop = await s.computer('Laptop')
+  await s.project(null)
+  const long = Array.from({ length: 9000 }, (_, n) => `Dòng ${n}: khách hàng ở Đà Nẵng cần hoá đơn.`)
+  await s.put('documents', 'plan', { title: 'Kế hoạch', kind: 'document', body: long.map((text, n) => ({ id: `b${n}`, type: 'p', text })) })
+  const whole = long.map(line => `  ${line}`).join('\n')
+  await s.ask({ sessionId: 'outside', factory: null, projectId: null, sources: ['plan'] })
+  const [outside] = await s.claim(laptop)
+  assert.ok(whole.length > 300_000 && outside!.prompt.includes(whole))
+  assert.doesNotMatch(outside!.prompt, /Cut here/)
+  await s.end(laptop, outside!, null)
+  await s.ask({ sources: ['plan'] })
+  const [inside] = await s.claim(laptop)
+  assert.match(inside!.prompt, /Cut here, because it is too long for one message/)
+  assert.ok(inside!.prompt.length < FACTORY_CHARS + 10_000)
 })

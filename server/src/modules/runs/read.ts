@@ -1,10 +1,18 @@
-import type { RunRead, SourceFacts } from '../../../../shared/index.ts'
+import { z } from 'zod'
+import type { FilesRead, RunRead, SourceFacts } from '../../../../shared/index.ts'
 import { mayUse } from './rule.ts'
 
 const SIGN_IN = new Set(['signed_out', 'expired', 'changed', 'disconnected'])
 const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 const ORDER = ['elsewhere', 'signed_out', 'computer_not_ready', 'paused', 'offline'] as const
-const FROM_RUNNER = new Set<RunRead['reason']>(['too_large', 'not_ready', 'failed'])
+
+const readBody = z.object({
+  commit: z.string().regex(COMMIT).nullable().catch(null),
+  leftOut: z.number().int().min(0).catch(0),
+  reason: z.enum(['too_large', 'not_ready', 'failed']).catch('failed'),
+  files: z.array(z.unknown()).nullable().catch(null),
+})
+const fileMark = z.object({ path: z.string().max(1000), mark: z.enum(['there', 'new', 'not_found']) })
 
 export const repositoryOf = (project: Record<string, unknown> | null | undefined): string | null => {
   const key = project?.['repository']
@@ -25,11 +33,15 @@ export const reads = (read: RunRead | null): boolean => read !== null && !read.r
 
 export function heardRead(asked: RunRead | null, told: unknown): RunRead | null {
   if (!asked || asked.reason || typeof told !== 'object' || told === null) return asked
-  const { commit, reason, leftOut } = told as Record<string, unknown>
   const { repository } = asked
-  if (typeof commit === 'string' && COMMIT.test(commit)) return { repository, commit, ...(Number.isSafeInteger(leftOut) && Number(leftOut) > 0 && { leftOut: Number(leftOut) }) }
-  const known = [...FROM_RUNNER].find(one => one === reason)
-  return { repository, reason: known ?? 'failed' }
+  const { commit, leftOut, reason = 'failed' } = readBody.safeParse(told).data ?? {}
+  return commit ? { repository, commit, ...(leftOut && { leftOut }) } : { repository, reason }
+}
+
+export function heardFiles(read: RunRead | null, told: unknown): FilesRead | null {
+  const files = readBody.safeParse(told).data?.files
+  if (!read?.commit || !files) return null
+  return { repository: read.repository, commit: read.commit, files: files.slice(0, 1000).flatMap(file => fileMark.safeParse(file).data ?? []) }
 }
 
 export const readRules = ({ repository, reason }: RunRead): string => reason
