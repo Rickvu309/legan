@@ -55,6 +55,7 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
     return {
       confirmsEveryMessage: false,
       repeats: 'always',
+      followsItem: columns => columns.emailTo !== null,
 
       heard: emailHeard,
 

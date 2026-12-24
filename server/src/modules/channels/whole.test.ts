@@ -129,7 +129,7 @@ test('Telegram: a photo that arrives after its album was taken goes to the same 
   await work(s)
   assert.deepEqual((await issues(s, accountId)).map(i => i.id), ['ISS-1'])
   assert.equal((await runIds(s, accountId)).length, 1)
-  assert.match(texts(s).at(-1) ?? '', /^Legan is still working on ISS-1 .* Your message is saved on it\./)
+  assert.match(texts(s).at(-1) ?? '', /^Legan is still working on ISS-1 .* Your message is saved on it, and Legan starts on it when the current work finishes\.$/)
 })
 
 test('Telegram: a late photo waits while its album is still being tried, and a retry keeps the album it started with', async t => {

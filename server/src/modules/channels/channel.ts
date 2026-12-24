@@ -107,6 +107,7 @@ export type Adapter<P, A> = {
   about(payload: P): string | null
   tell(to: { accountId: AccountId; payload: P; key: string }, text: string): Promise<string | null>
   told(payload: P, text: string): Heard
+  followsItem(columns: ThreadColumns): boolean
   confirmsEveryMessage: boolean
   repeats: 'always' | 'files'
   heard(payload: P): Heard | null

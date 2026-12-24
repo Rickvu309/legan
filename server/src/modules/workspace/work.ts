@@ -59,7 +59,7 @@ export const activityAdded = (write: Write<{ entry: ActivityEntry }>): Mutation<
 }
 
 export const activityLinked = (write: Write<{ session: string; run: string }>): Mutation<'activity'> =>
-  ({ mutationId: write.mutationId, collection: ACTIVITY_COLLECTION, id: write.id, op: 'patch', data: { session: write.session, run: write.run } })
+  ({ mutationId: write.mutationId, collection: ACTIVITY_COLLECTION, id: write.id, op: 'patch', data: { session: write.session, run: write.run, unsent: null } })
 
 export const issueCreated = (write: Write<{ issue: NewIssue }>): Mutation<'issues'> => {
   checkSource(write.issue.source)

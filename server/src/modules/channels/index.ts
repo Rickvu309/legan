@@ -5,6 +5,7 @@ import { bot } from '../bot/index.ts'
 import { documents } from '../documents/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
+import { machines } from '../machines/index.ts'
 import { runs, type RunSettled } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { createAccounts, type ChannelState, type EmailSender } from './accounts.ts'
@@ -21,6 +22,7 @@ import { createReplies, type RunWaiting } from './reply.ts'
 import { startDeleting } from './retention.ts'
 import { createSendKit, createSender } from './send.ts'
 import { INBOUND_NOTIFY, SETTLED_TOPIC, WAITING_TOPIC } from './store.ts'
+import { createSteps, NEXT_TOPIC, type NextStep } from './steps.ts'
 import { createBots, type TelegramBot, type TelegramState } from './telegram/bots.ts'
 import { answerInChat } from './telegram/say.ts'
 import { tellPeople } from './tell.ts'
@@ -66,10 +68,12 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
     const kit = createSendKit(platform, stored, queue)
     const kinds = startChannels(registry, { platform, lookup: signedIn, bots, conversation, stored, records, kit, newestInChat: newestInChat(platform.db, records, work) })
     const sender = createSender(platform, conversation, kinds)
-    const replies = createReplies({ platform, records, work, sender, channels: kinds, docs: use(documents), stored, links: createLinks(platform.config.taskOrigin, signedIn) })
     const settleLater = (accountId: AccountId, runId: string) => platform.db.tx(tx => platform.outbox.add(tx, SETTLED_TOPIC, `${runId}:late`, { runId, accountId }))
-    const processClaim = createProcessor({ platform, records, stored, work, queue, channels: kinds, onSettledLate: settleLater })
+    const steps = createSteps({ platform, records, work, computers: use(machines), onSettledLate: settleLater })
+    const replies = createReplies({ platform, records, work, sender, steps, channels: kinds, docs: use(documents), stored, links: createLinks(platform.config.taskOrigin, signedIn) })
+    const processClaim = createProcessor({ platform, records, stored, work, queue, channels: kinds, steps })
     platform.outbox.on<RunSettled>(SETTLED_TOPIC, message => replies.settled(message.payload.accountId, message.payload.runId, message.attempt))
+    platform.outbox.on<NextStep>(NEXT_TOPIC, message => steps.startNext(message.payload))
     platform.outbox.on<Notice>(NOTICE_TOPIC, message => replies.notice(message.payload))
     answerStrangers(platform)
     const held = createHeld(platform, accounts.addSender)

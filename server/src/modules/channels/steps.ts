@@ -1,0 +1,181 @@
+import { HttpError, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
+import type { MachineChange, MachineRef, MachinesHandle } from '../machines/index.ts'
+import type { Agent, RunsHandle, RunView } from '../runs/index.ts'
+import type { WorkspaceHandle } from '../workspace/index.ts'
+import { inputPaths } from './text.ts'
+
+export const NEXT_TOPIC = 'channels.next'
+export const SETTINGS_COLLECTION = 'settings'
+export const SETTINGS_ID = 'computer'
+const AGENTS: readonly Agent[] = ['claude', 'codex']
+const SETTLED = new Set(['done', 'failed', 'stopped', 'waiting_input'])
+const WORKING = new Set(['queued', 'running', 'stopping', 'waiting_input'])
+const ENDED = new Set(['canceled', 'duplicate'])
+const KEY = 'channels:'
+const ORIGIN = 'server:channels'
+const FILES_ONLY = 'See the attached files.'
+
+export const isWorking = (state: string | null | undefined): boolean => WORKING.has(String(state))
+
+export const isEnded = (status: string | null | undefined): boolean => ENDED.has(String(status))
+
+export const isStep = (requestId: string | null): boolean => requestId?.startsWith(KEY) ?? false
+
+export type Attached = { fileId: string; name: string; path: string }
+
+export type Started = { run: RunView | null; busy: boolean; blockedBy: string | null }
+
+export const NOT_STARTED: Started = { run: null, busy: false, blockedBy: null }
+
+export type NextStep = { accountId: AccountId; workItemId: string }
+
+type Waiting = { id: string; wordless: boolean; step: string | null }
+
+type Member = { id: string; wordless: boolean; comment: boolean; text: string; files: Attached[] }
+
+type Step = { key: string; members: Member[]; last: string }
+
+type Deps = { platform: Platform; records: WorkspaceHandle; work: RunsHandle; computers: Pick<MachinesHandle, 'get' | 'onChange'>; onSettledLate: (accountId: AccountId, runId: string) => Promise<void> }
+
+export type Steps = ReturnType<typeof createSteps>
+
+async function drop(tx: Tx, inboundIds: string[]): Promise<void> {
+  await tx.query('update channels_inbound set waits_for = null, step = null where id = any($1)', [inboundIds])
+}
+
+export function createSteps({ platform, records, work, computers, onSettledLate }: Deps) {
+  const { db, clock, log, outbox } = platform
+
+  computers.onChange(async (tx: Tx, { accountId, machineId }: MachineRef, change: MachineChange) => {
+    if (change !== 'revoked') return
+    const { rows } = await tx.query<{ waits_for: string }>('select distinct waits_for from channels_inbound where account_id = $1 and waits_for is not null and not wordless', [accountId])
+    for (const { waits_for: workItemId } of rows) await outbox.add(tx, NEXT_TOPIC, `${machineId}:${workItemId}`, { accountId, workItemId } satisfies NextStep)
+  })
+
+  async function wait(inboundId: string, workItemId: string, wordless: boolean): Promise<void> {
+    await db.query('update channels_inbound set waits_for = $2, wordless = $3 where id = $1 and run_id is null', [inboundId, workItemId, wordless])
+  }
+
+  async function waiting(accountId: AccountId, workItemId: string): Promise<number> {
+    const { rows } = await db.query<{ n: number }>("select count(*)::int as n from channels_inbound where account_id = $1 and waits_for = $2 and not wordless and status <> 'failed'", [accountId, workItemId])
+    return rows[0]?.n ?? 0
+  }
+
+  async function memberOf(tx: Tx, accountId: AccountId, row: Waiting): Promise<Member | null> {
+    const entry = (await records.get<string>(accountId, 'activity', `act-${row.id}`, { tx }))?.data
+    if (!entry) return null
+    const comment = entry['kind'] === 'comment'
+    const sentFromTheApp = comment && !row.wordless && !entry['unsent'] && !entry['run']
+    if (sentFromTheApp) return null
+    return { id: row.id, wordless: row.wordless, comment, text: comment ? String(entry['text'] ?? '').trim() : '', files: Array.isArray(entry['attach']) ? (entry['attach'] as Attached[]) : [] }
+  }
+
+  async function take(accountId: AccountId, workItemId: string): Promise<Step | null> {
+    return db.tx(async tx => {
+      const { rows } = await tx.query<Waiting>("select id, wordless, step from channels_inbound where account_id = $1 and waits_for = $2 and status <> 'failed' order by seq for update", [accountId, workItemId])
+      const open = rows.find(row => row.step)?.step ?? null
+      const members: Member[] = []
+      for (const row of open ? rows.filter(r => r.step === open) : rows) {
+        const member = await memberOf(tx, accountId, row)
+        if (member) members.push(member)
+        else await drop(tx, [row.id])
+      }
+      const lastWorded = members.findLastIndex(member => !member.wordless)
+      const last = members[lastWorded]?.id
+      if (!last) return null
+      members.length = lastWorded + 1
+      const key = open ?? `${KEY}${last}`
+      await tx.query('update channels_inbound set step = $2 where id = any($1)', [members.map(m => m.id), key])
+      return { key, members, last }
+    })
+  }
+
+  async function agentFor(accountId: AccountId): Promise<{ agent: Agent; model: string | null }> {
+    const settings = (await records.get(accountId, SETTINGS_COLLECTION, SETTINGS_ID))?.data ?? null
+    const wanted = settings?.['agent']
+    const agent = AGENTS.find(a => a === wanted) ?? 'claude'
+    const models = settings?.['models'] as Record<string, unknown> | undefined
+    const model = typeof models?.[agent] === 'string' && /^[a-z0-9][a-z0-9._:-]{0,63}$/i.test(models[agent]) ? models[agent] : null
+    return { agent, model }
+  }
+
+  async function mayComeBack(accountId: AccountId, runId: string | null): Promise<boolean> {
+    const run = runId ? await work.get(accountId, runId as RunView['id']) : null
+    return run?.state === 'lost' && run.machineId !== null && (await computers.get(accountId, run.machineId)) !== null
+  }
+
+  async function begin(accountId: AccountId, workItemId: string, { key, members, last }: Step): Promise<Started> {
+    const latest = await work.latestForIssue(accountId, workItemId)
+    const files = members.flatMap(m => m.files)
+    const paths = inputPaths(files.map(f => f.name))
+    const text = members.map(m => m.text).filter(Boolean).join('\n\n') || (members.some(m => m.comment) ? FILES_ONLY : '')
+    let run: RunView | null = null
+    try {
+      if (latest?.runId && latest.state === 'waiting_input') {
+        try {
+          run = await work.answer(accountId, latest.runId as RunView['id'], { text: text || FILES_ONLY, requestId: key })
+        } catch (error) {
+          if (!(error instanceof HttpError) || error.status !== 409) throw error
+        }
+      }
+      run ??= await work.start(accountId, {
+        sessionId: latest?.sessionId ?? `ch-${last}`,
+        requestId: key,
+        issueId: workItemId,
+        title: (await records.issue(accountId, workItemId))?.title ?? workItemId,
+        message: text,
+        ...(await agentFor(accountId)),
+        inputs: files.map((f, i) => ({ fileId: f.fileId as RunView['inputs'][number]['fileId'], path: paths[i] ?? f.path })),
+      })
+    } catch (error) {
+      if (!(error instanceof HttpError) || error.code !== 'session_busy') throw error
+      await db.query('update channels_inbound set step = null where id = any($1) and step = $2 and run_id is null', [members.map(m => m.id), key])
+      return { run: null, busy: true, blockedBy: latest?.runId ?? null }
+    }
+    for (const { id } of members.filter(m => m.comment)) {
+      await records.linkActivity(accountId, ORIGIN, { mutationId: `channels:${id}:activity-run`, id: `act-${id}`, session: run.sessionId, run: run.id })
+    }
+    const { id: runId } = run
+    await db.tx(async tx => {
+      await tx.query(
+        'insert into channels_runs (run_id, account_id, work_item_id, inbound_id, created_at) values ($1, $2, $3, $4, $5) on conflict do nothing',
+        [runId, accountId, workItemId, last, clock.now()],
+      )
+      await tx.query('update channels_inbound set run_id = $2, waits_for = null, step = null where id = any($1)', [members.map(m => m.id), runId])
+    })
+    if (SETTLED.has(run.state)) await onSettledLate(accountId, run.id)
+    return { run, busy: false, blockedBy: null }
+  }
+
+  async function startWith(accountId: AccountId, workItemId: string, inboundId: string): Promise<Started> {
+    const { rows } = await db.query<{ run_id: string | null }>('select run_id from channels_inbound where id = $1', [inboundId])
+    const known = rows[0]?.run_id
+    if (known) {
+      const run = await work.get(accountId, known as RunView['id'])
+      if (run && SETTLED.has(run.state)) await onSettledLate(accountId, run.id)
+      return { run, busy: false, blockedBy: null }
+    }
+    const step = await take(accountId, workItemId)
+    if (!step) return NOT_STARTED
+    const started = await begin(accountId, workItemId, step)
+    return step.members.some(m => m.id === inboundId) ? started : { run: null, busy: true, blockedBy: started.run?.id ?? started.blockedBy }
+  }
+
+  async function startNext({ accountId, workItemId }: NextStep): Promise<void> {
+    const issue = await records.issue(accountId, workItemId)
+    if (!issue) return
+    if (isEnded(issue.status)) {
+      const { rowCount } = await db.query('update channels_inbound set waits_for = null, step = null where account_id = $1 and waits_for = $2', [accountId, workItemId])
+      log.info('channels.waiting_let_go', { workItemId, messages: rowCount, accountId })
+      return
+    }
+    const latest = await work.latestForIssue(accountId, workItemId)
+    if (isWorking(latest?.state) || (latest?.state === 'lost' && (await mayComeBack(accountId, latest.runId)))) return
+    const step = await take(accountId, workItemId)
+    if (!step) return
+    const { run } = await begin(accountId, workItemId, step)
+    log.info('channels.next_started', { workItemId, messages: step.members.length, runId: run?.id ?? null, accountId })
+  }
+
+  return { wait, waiting, startWith, startNext }
+}

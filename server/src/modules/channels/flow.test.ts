@@ -196,7 +196,7 @@ test('with no computer online the email reply says so in plain words, and the ru
   assert.match(s.platform.mail.sent[0]?.text ?? '', /^Legan saved your request as work item ISS-1 .*\. No computer is connected to Legan yet, so it starts by itself/)
 })
 
-test('a message while the item is busy is kept on the item as unsent, starts nothing, gets the same short receipt by email, and the result reply says so', async t => {
+test('a message while the item is busy is kept on the item as unsent, gets the same short receipt by email, and starts the next run when the current one ends', async t => {
   const s = await setup(t)
   const accountId = await signedIn(s)
   const computer = await runner(s, accountId)
@@ -213,11 +213,12 @@ test('a message while the item is busy is kept on the item as unsent, starts not
   assert.equal(kept.length, 1)
   assert.deepEqual([kept[0]?.data?.['session'], kept[0]?.data?.['run'], kept[0]?.data?.['unsent']], [undefined, undefined, true])
   await drain(s)
-  assert.deepEqual(s.platform.mail.sent.map(m => m.text), ['Legan is still working on ISS-1 (Rà soát hợp đồng thuê nhà trước thứ Sáu). Your message is saved on it. When the current work finishes, reply again and Legan will act on it.'])
+  assert.deepEqual(s.platform.mail.sent.map(m => m.text), ['Legan is still working on ISS-1 (Rà soát hợp đồng thuê nhà trước thứ Sáu). Your message is saved on it, and Legan starts on it when the current work finishes.'])
   assert.equal(s.platform.mail.sent[0]?.headers?.['In-Reply-To'], '<CAF9z8y7x6@mail.khachhang.vn>', 'the receipt answers the follow-up itself')
   await computer.finish(spec, 'Xong.')
   await drain(s)
-  assert.match(s.platform.mail.sent.at(-1)?.text ?? '', /A message you sent before this was done is saved/)
+  assert.match(s.platform.mail.sent.at(-1)?.text ?? '', /Legan now starts on the message you sent in the meantime\./)
+  assert.equal((await agentRuns(s, accountId)).length, 2)
 })
 
 test('Telegram: a message makes an item with an acknowledgement, the result comes back with its file, and a reply continues it', async t => {
@@ -285,7 +286,7 @@ test('Telegram: a plain message joins the newest item only while it runs or wait
 
   const busy = await receipt('Thêm phần chi phí', 3002)
   assert.equal((await issues(s, accountId)).length, 1, 'a plain message while the item runs joins it')
-  assert.match(busy, /^Legan is still working on ISS-1 \(Làm báo cáo quý 4\)\. Your message is saved on it\./)
+  assert.match(busy, /^Legan is still working on ISS-1 \(Làm báo cáo quý 4\)\. Your message is saved on it, and Legan starts on it when the current work finishes\./)
   assert.match(busy, /To make this a new task instead, send \/new and your request\.$/)
 
   await computer.ask(first, 'Năm nào?')
@@ -294,7 +295,7 @@ test('Telegram: a plain message joins the newest item only while it runs or wait
   assert.equal((await issues(s, accountId)).length, 1, 'a plain message while the item waits for an answer joins it')
   assert.equal(answered, 'Got it. Added to ISS-1 (Làm báo cáo quý 4). To make this a new task instead, send /new and your request.')
   const [second] = await computer.claim()
-  assert.equal((await run(s, accountId, second?.id ?? '')).message, 'Năm 2026')
+  assert.equal((await run(s, accountId, second?.id ?? '')).message, 'Thêm phần chi phí\n\nNăm 2026', 'the message that waited goes along with the answer')
 
   await computer.finish(second as never, 'Xong.')
   await drain(s)
