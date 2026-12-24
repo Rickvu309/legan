@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { EVERYTHING, markGaps, pagesFor, PUBLISHED } from './published.mjs'
+import { EVERYTHING, markGaps, pagesFor, PUBLISHED, withLegalTag } from './published.mjs'
 
 const pages = [
   { file: 'index.html', path: '/', unless: 'home', html: () => 'the present page' },
@@ -27,6 +27,13 @@ test('a published page with an unfilled place stops the build, and only a draft 
 test('a page that waits for a name nobody publishes, or shares a file with another, stops the build', () => {
   assert.throws(() => pagesFor([{ file: 'a.html', when: 'legel', html: () => '' }], { legal: true }), /does not say whether "legel" is published/)
   assert.throws(() => pagesFor([{ file: 'a.html', html: () => '' }, { file: 'a.html', html: () => '' }], {}), /Two pages want to be a\.html/)
+})
+
+test('only the sign-in page is told that Privacy and Terms are open, and only while they are', () => {
+  const html = '<head>\n  <title>Legan</title>\n</head>'
+  assert.equal(withLegalTag('login.html', html, { legal: true }), '<head>\n  <title>Legan</title>\n  <meta name="legan-legal" content="on">\n</head>')
+  assert.equal(withLegalTag('login.html', html, { legal: false }), html)
+  for (const page of ['index.html', 'choose.html']) assert.equal(withLegalTag(page, html, { legal: true }), html)
 })
 
 test('the check build opens everything, and no Worker ships it', () => {

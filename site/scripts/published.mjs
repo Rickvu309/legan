@@ -6,6 +6,10 @@ const GAP = /\[[A-Z][A-Z0-9 -]*: [^\]]*\]/g
 
 export const markGaps = html => html.replace(GAP, '<mark>$&</mark>')
 
+const LEGAL_TAG = '<meta name="legan-legal" content="on">'
+
+export const withLegalTag = (page, html, published) => page === 'login.html' && published.legal ? html.replace('</head>', `  ${LEGAL_TAG}\n</head>`) : html
+
 export function pagesFor(pages, published, { draft = false } = {}) {
   const open = name => {
     if (!Object.hasOwn(published, name)) throw new Error(`published.mjs does not say whether ${JSON.stringify(name)} is published`)

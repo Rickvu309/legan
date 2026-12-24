@@ -111,7 +111,7 @@ The docs at `docs.legan.app` deploy on their own; the backend deploy does not to
 
 Every deploy of `legan.app` ships what is on `main`, so a page that is not ready is held. `PUBLISHED` in `site/scripts/published.mjs` has one line per group of pages. `legal` is `/privacy` and `/terms`.
 
-- To open a page, change its line to `true` in a pull request, land it, and deploy. The footer links and the sitemap follow the same line. Release the Lab again after that, because its footer has the links too.
+- To open a page, change its line to `true` in a pull request, land it, and deploy. The footer links, the links under the sign-in form and the sitemap follow the same line. Release the Lab again after that, because its footer has the links too.
 - To take it back, change the line to `false` and deploy.
 - While a page is held, its address answers 404 like any unknown page. The build also writes the site with every page open into `site/dist-open`, which CI checks and no Worker ships.
 - A page with an unfilled place, such as `[OWNER: date]`, cannot be opened: the build stops and names it.
