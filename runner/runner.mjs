@@ -10,6 +10,7 @@ import { deliver, gitHubSignIn } from './deliver.mjs'
 import { CHECK_FILE, DECK_CHECK_FILE, REPORT_FILE, changedFiles, checkReply, copyDraft, forgetCheck, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
 import { alive } from './home.mjs'
 import { createHubJoin } from './hub-join.mjs'
+import { sendHubUsage } from './hub-usage-send.mjs'
 import { WINDOWS, endTree, killTree, launch } from './launch.mjs'
 import { createEnding, limitFields } from './limits.mjs'
 import { createProxyHost, proxiedAgent } from './proxy.mjs'
@@ -984,6 +985,7 @@ export function createRunner({
       await recover()
       await forgetSources(home.sources, endAgent)
       watchForWake()
+      void sendHubUsage({ home, api, log, signal: lifetime.signal })
       loop().catch(failed)
       return done
     },
