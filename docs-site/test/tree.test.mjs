@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { buildTree, neighbours, readFrontmatter, urlFor, TABS } from '../src/tree/tree.mjs'
+import { groupOf } from '../scripts/llms.mjs'
+import { searchAttributes } from '../src/search/attributes.ts'
 
 const page = (path, title = path, description = 'About ' + path) => ({ path, frontmatter: { title, description } })
 const meta = (path, value) => ({ path, meta: value })
@@ -58,6 +60,41 @@ test('missing entries are skipped with a warning', () => {
   assert.ok(tree.warnings.some(w => w.includes('"get-started"')))
   assert.ok(tree.warnings.some(w => w.includes('"gone"')))
   assert.deepEqual(tree.errors, [])
+})
+
+test('a group lists a page of another folder by its address, and the page keeps that address', () => {
+  const tree = buildTree([
+    meta('docs/meta.json', { pages: ['start', 'other', 'router'] }),
+    page('docs/index.mdx', 'Home'),
+    meta('docs/start/meta.json', { title: 'Start', pages: ['/', 'quickstart'] }),
+    page('docs/start/quickstart.mdx', 'Quickstart'),
+    page('docs/start/connect.mdx', 'Connect'),
+    meta('docs/other/meta.json', { pages: ['...'] }),
+    page('docs/other/stays.mdx', 'Stays'),
+    page('docs/other/moves.mdx', 'Moves'),
+    meta('docs/router/meta.json', { title: 'Router', pages: ['/start/connect', 'install', '/other/moves', '/not/written'] }),
+    page('docs/router/install.mdx', 'Install'),
+  ])
+  const [docs] = tree.tabs
+  assert.deepEqual(docs.children.map(group => [group.title, ...titles(group.children)]), [['Start', 'Home', 'Quickstart'], ['Other', 'Stays'], ['Router', 'Connect', 'Install', 'Moves']])
+  assert.deepEqual(docs.pages.map(p => p.url), ['/', '/start/quickstart', '/other/stays', '/start/connect', '/router/install', '/other/moves'])
+  assert.equal(neighbours(tree, docs.pages[3]).prev.url, '/other/stays')
+  assert.equal(groupOf(tree, docs.pages[3]), 'Router')
+  assert.equal(searchAttributes(docs, docs.pages[3])['data-pagefind-meta'], 'group:Router')
+  assert.deepEqual(tree.errors, [])
+  assert.deepEqual(tree.warnings, ['docs/router/meta.json lists "/not/written", which does not exist yet'])
+})
+
+test('a page listed twice, or listed from another tab, is an error', () => {
+  const tree = buildTree([
+    meta('docs/meta.json', { pages: ['index', 'a', '/b/one', '/learn'] }),
+    page('docs/index.mdx', 'Home'),
+    meta('docs/a/meta.json', { pages: ['two', '/b/one'] }),
+    page('docs/a/two.mdx', 'Two'),
+    page('docs/b/one.mdx', 'One'),
+    page('learn/index.mdx', 'Learn'),
+  ])
+  assert.deepEqual(tree.errors, ['content/docs/meta.json lists "/learn", which is in another tab', 'content/docs/b/one.mdx is listed twice in meta.json files'])
 })
 
 test('empty folders do not render a group', () => {

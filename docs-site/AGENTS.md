@@ -38,9 +38,11 @@ From the repository root, install the app once: `bun install --frozen-lockfile -
   ---
   ```
   `description` is one sentence under 160 characters. Optional `icon: <name>` from the shared icon set (`node cli/legan-ds.js icons`), used on cards. Do NOT repeat the title as a `#` heading in the body; the page shell prints title and description.
-- Order and groups: each folder has a `meta.json` in Fumadocs' format: `{ "title": "Product", "pages": ["work", "agent", "---Section label---", "search", "..."] }`. Entries are file slugs or subfolder names, `---Label---` is a separator, `...` means the rest alphabetically. A folder at the top of a tab renders as a sidebar group with its title as heading; a nested folder renders collapsible. An entry whose file does not exist yet is skipped with a build warning, so writers can land in any order.
+- Order and groups: each folder has a `meta.json` in Fumadocs' format: `{ "title": "Task", "pages": ["work", "agent", "---Section label---", "search", "..."] }`. Entries are file slugs or subfolder names, `---Label---` is a separator, `...` means the rest alphabetically. A folder at the top of a tab renders as a sidebar group with its title as heading; a nested folder renders collapsible. An entry whose file does not exist yet is skipped with a build warning, so writers can land in any order.
+- A group can list a page that sits in another folder of the same tab. Write its address, starting with `/`: `"/get-started/connect-your-computer"`. The page keeps its file and its address, and `...` in its own folder leaves it out. Each page is listed once; the build fails on a second listing.
+- The Docs tab has one group per product: Start (`get-started`), the main app (`product`), Factory (`software-factory`), Router (`your-computer`), Bot (`channels`), Admin and access (`admin`), Resources (`resources`). A group's title is set only in its folder's `meta.json`.
 - Root meta files:
-  - `content/docs/meta.json`: `{ "pages": ["index", "get-started", "how-it-works", "product", "channels", "your-computer", "admin", "resources"] }`
+  - `content/docs/meta.json`: `{ "pages": ["get-started", "product", "software-factory", "your-computer", "channels", "admin", "resources"] }`
   - `content/learn/meta.json`: `{ "pages": ["index", "tutorials", "best-practices", "paths"] }`
 - Headings: `##` for sections, `###` for sub-sections. They feed the "On this page" outline; keep them short.
 - Links: internal links are absolute paths without the domain or `.mdx`: `[Connect your computer](/get-started/connect-your-computer)`. The build fails on a broken internal link or anchor.
