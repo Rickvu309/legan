@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { AccountId, Clock, Db, Queryable, Tx } from '../../platform/index.ts'
 import type { Mutation, MutationResult, Origin, Outcome, Policy, RefusalReason, WorkspaceRecord } from './index.ts'
+import { fingerprint } from './fingerprint.ts'
 import { LIMITS } from './limits.ts'
 import { SETTINGS_RECORD } from './work.ts'
 
@@ -75,10 +76,10 @@ function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | un
   if (browser && m.op === 'put') {
     for (const field of serverOwned) if (!(field in m.data) && current && field in current) next[field] = current[field]
   }
-  if (live) for (const [field, from] of Object.entries(m.from ?? {})) {
-    if (sameValue(next[field], from)) {
+  if (live) for (const [field, madeOver] of [...Object.entries(m.from ?? {}).map(([f, value]) => [f, (now: unknown) => sameValue(now, value)] as const), ...Object.entries(m.fromLong ?? {}).map(([f, print]) => [f, (now: unknown) => typeof now === 'string' && fingerprint(now) === print] as const)]) {
+    if (madeOver(next[field])) {
       if (current && field in current) next[field] = current[field]
-    } else if (!sameValue(current?.[field], from) && !sameValue(current?.[field], next[field])) return { outcome: { status: 'conflict', record: record() } }
+    } else if (!madeOver(current?.[field]) && !sameValue(current?.[field], next[field])) return { outcome: { status: 'conflict', record: record() } }
   }
   const changed = changedKeys(current, next)
   if (browser && changed.some(key => serverOwned.includes(key))) return { outcome: refused('server_owned') }

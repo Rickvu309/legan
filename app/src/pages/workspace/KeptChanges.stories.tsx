@@ -15,8 +15,16 @@ const status: Ask = { id: 'b', collection: 'issues', record: 'ADV-14', kind: 'ch
 const taken: Ask = { id: 'c', collection: 'issues', record: 'ADV-31', kind: 'taken', mine: { title: 'Call the auditor', status: 'backlog' }, theirs: { title: 'Book the room' } }
 const gone: Ask = { id: 'd', collection: 'projects', record: 'p-9', kind: 'gone', mine: { name: 'Year-end review' }, theirs: null }
 
+const paragraph = 'We compared three suppliers over the last month and asked each for the same three things: a fixed price, a named contact and a date they can hold. '
+const description: Ask = { id: 'e', collection: 'issues', record: 'ADV-16', kind: 'changed', mine: { description: `${paragraph.repeat(3)}Go with the second supplier, because the first one could not name a date before the summer. ${paragraph.repeat(2)}` }, theirs: { title: 'Pick a paper supplier', description: `${paragraph.repeat(3)}Wait for the third supplier, who promised a lower price by Friday and a contact in the same city. ${paragraph}` } }
+const emptied: Ask = { id: 'f', collection: 'issues', record: 'ADV-17', kind: 'changed', mine: { description: 'Ask the landlord about the second key.' }, theirs: { title: 'Move the office', description: '' } }
+const priority: Ask = { id: 'g', collection: 'issues', record: 'ADV-18', kind: 'changed', mine: { priority: 'high' }, theirs: { title: 'Renew the insurance', priority: 'none' } }
+const assignee: Ask = { id: 'h', collection: 'issues', record: 'ADV-19', kind: 'changed', mine: { assignee: 'ln' }, theirs: { title: 'Send the invoices', assignee: null } }
+
+const people: AppState['people'] = [{ id: 'ln', name: 'Linh Nguyen', first: 'Linh', initials: 'LN', color: '#5B7F6A', email: 'linh@example.com', title: '', role: 'Admin', teams: [], online: false, lastSeen: '', localTime: '' }]
+
 function Page({ asks }: { asks: Ask[] }) {
-  useState(() => update({ askedChanges: asks }))
+  useState(() => update({ askedChanges: asks, people }))
   return (
     <OverlayHost>
       <KeptChanges />
@@ -70,6 +78,30 @@ export const Reviewing: Story = {
     await expect(dialog.getByText('Another issue already uses ADV-31.')).toBeVisible()
     await expect(dialog.getByText('Deleted before your change was saved.')).toBeVisible()
     await expect(dialog.getAllByRole('button', { name: /^Use mine/ }).map(button => button.getAttribute('aria-label'))).toEqual(['Use mine: Title of ADV-12', 'Use mine: Status of “Collect the bank statements”'])
+  },
+}
+
+export const LongDescription: Story = {
+  render: () => <Page asks={[description, emptied, priority, assignee]} />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await page(canvasElement).findByRole('button', { name: 'Review' }))
+    const dialog = within(await page(canvasElement).findByRole('dialog', { name: 'Changes that weren’t saved' }))
+    const row = await dialog.findByText(/Go with the second supplier/)
+    await waitFor(() => expect(row).toBeVisible())
+    await expect(row).toHaveTextContent('Wait for the third supplier')
+    await expect(row.textContent!.length, 'a long description is shown where the two differ, not whole').toBeLessThan(340)
+    await expect(dialog.getByText('Now empty. Yours was “Ask the landlord about the second key.”.')).toBeVisible()
+    await expect(dialog.getByText('Now No priority. Yours was High.')).toBeVisible()
+    await expect(dialog.getByText('Now no assignee. Yours was Linh Nguyen.')).toBeVisible()
+    await expect(dialog.getByRole('button', { name: 'Use mine: Description of “Pick a paper supplier”' })).toBeVisible()
+  },
+}
+
+export const OneNewerDescription: Story = {
+  render: () => <Page asks={[description]} />,
+  play: async ({ canvasElement }) => {
+    const notice = await page(canvasElement).findByText('Description of ADV-16 wasn’t saved')
+    await waitFor(() => expect(notice).toBeVisible())
   },
 }
 
