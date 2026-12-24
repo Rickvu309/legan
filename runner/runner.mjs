@@ -54,7 +54,7 @@ export function createRunner({
   let woke = new AbortController()
   const journals = home.journals
   let agents = Array.isArray(state.agents) ? state.agents : null
-  const accounts = watchAccounts({ commands, home, log, onChange: () => refreshPoll() })
+  const accounts = watchAccounts({ commands, home, me: api.me, log, onChange: () => refreshPoll() })
   const gathering = { open: false, turn: 0 }
   const signedIn = async () => {
     const found = await Promise.all(Object.keys(AGENTS).map(async agent => ({ agent, now: await signedInNow(agent, { command: commands[agent], home }) })))
