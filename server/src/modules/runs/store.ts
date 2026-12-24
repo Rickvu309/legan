@@ -21,7 +21,7 @@ import { defaultAgent } from './setting.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
 import { fitSession, SESSION_BYTES } from './fit.ts'
 import { cleanPage, readyForTurn, TURN_CLEARED, turnOutcome, turnWait, type TurnKeeper, type TurnWait } from './turn.ts'
-import { ownTokens, reportedTokens, shownTokens, type JobBefore, type StoredTokens } from './tokens.ts'
+import { heldBefore, ownTokens, reportedTokens, shownTokens, type JobBefore, type Reported, type StoredTokens } from './tokens.ts'
 import { computersPage, isAddress, saysLine, saysWaiting } from './waits.ts'
 import type { Wake } from './wake.ts'
 import { UNREADABLE, answeredPrompt, saidBy, workResult, type BuildSpec } from './work.ts'
@@ -1151,16 +1151,20 @@ async function jobsBefore(tx: Tx, row: RunRow): Promise<JobBefore[]> {
   return rows
 }
 
-function ownCost(cost: number | null, before: readonly JobBefore[]): number | null {
-  const earlier = before.find(job => job.finished && job.cost !== null)?.cost ?? 0
-  return cost === null || cost < earlier ? cost : Number((cost - earlier).toFixed(8))
+function ownCost(cost: number | null, reported: Reported | null, before: readonly JobBefore[]): number | null {
+  const [last] = before
+  const byTokens = reported && last?.total
+  if (cost === null || (last && !last.finished && !byTokens)) return null
+  const earlier = byTokens ? heldBefore(reported, before)?.cost ?? null : before.find(job => job.finished && job.cost !== null)?.cost ?? 0
+  if (earlier === null) return null
+  return cost < earlier ? cost : Number((cost - earlier).toFixed(8))
 }
 
 async function takeSpent(tx: Tx, row: RunRow, tokens: unknown) {
   const reported = reportedTokens(tokens)
   if (row.cost_usd === null && !reported) return
   const before = await jobsBefore(tx, row)
-  row.cost_usd = ownCost(row.cost_usd, before)
+  row.cost_usd = ownCost(row.cost_usd, reported, before)
   if (reported) row.tokens = { total: reported.total, own: ownTokens(reported, { agent: row.agent, resumed: row.resume_session_id !== null, before }) }
 }
 
