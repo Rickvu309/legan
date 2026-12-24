@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { carry } from '../../site/scripts/carry.mjs'
 import { backendDeployments, isAncestor, pastOf, served, servedCommits } from './release/history.mjs'
-import { addressesAt, backendReads, hostOf, isNeeded, isSettled, isSplit, isUsed, knowsCommit, moveLine, newestCommit, pageProblem, placesOf, readApps, sendsTo, siteCanSplit, unknownLine } from './release/address.mjs'
+import { addressesAt, asSwitched, backendReads, hostOf, isNeeded, isSettled, isSplit, isUsed, knowsCommit, moveLine, newestCommit, nextLine, pageProblem, placesOf, readApps, sendsTo, siteCanSplit, siteCanSwitch, unknownLine } from './release/address.mjs'
 import { DEFAULT_SITE, MINUTE, RAILWAY, RAILWAY_TARGET, ask, logFolder, readLive, runProgram, signedIn, siteConfig } from './release/platform.mjs'
 import { backupProblem, schemaSince } from './release/schema.mjs'
 import { serverKnowsFamily, serverKnowsRule, siteKnowsFamily, siteSaysRule, splitSeen } from './release/sign-in.mjs'
@@ -134,29 +134,44 @@ export async function run(argv, io, { now = Date.now } = {}) {
   }
 
   const { newest, missing } = newestCommit(root)
-  const { known: siteKnown, problem: siteProblem, apps, move } = await readApps({ root, site: siteUrl, live })
+  const { known: siteKnown, problem: siteProblem, apps, next, move } = await readApps({ root, site: siteUrl, live })
   let seen
   const everSplit = async () => (seen === undefined ? (seen = await splitSeen({ root, env, wrangler: config.wrangler })) : seen)
   const mayKnow = (knows, commit) => !knowsCommit(root, commit) || knows(root, commit)
   const places = placesOf(apps)
-  const appsAfter = plans.site?.target ? addressesAt(root, plans.site.target) : apps
+  const appsAfter = plans.site?.target ? asSwitched(addressesAt(root, plans.site.target), next) : apps
   const placesAfter = placesOf(appsAfter)
   const split = isSplit(move.state) && (siteKnown || isSettled(move.state) || (await everSplit()) !== false)
   if (!siteKnown) io.out(unknownLine(siteProblem))
   else if (missing) io.out(`note    ${missing}`)
   if (apps.length) io.out(`note    ${moveLine(move)}`)
+  if (next.state !== 'none') io.out(`note    ${nextLine(next)}`)
   const used = apps.length > 0 && isUsed(move.state)
   const lose = values['lose-new-address'] === true
   const accept = 'Pass --lose-new-address if you accept that'
   const lost = places.filter(place => !placesAfter.some(after => after.address === place.address))
+  const goBack = 'Run node ci/ops.mjs move next back first, then this again'
+  const nextLost = loss => {
+    if (next.state === 'none') refusals.push(`${loss}, and the live list names it as the address of ${apps[0].name}. Go back first to a commit whose list has both addresses, run node ci/ops.mjs move next back, then this again`)
+    else if (next.state === 'never') io.out(`note    ${loss}. Nobody is sent there yet`)
+    else if (next.state !== 'back') refusals.push(`${loss}, and ${nextLine(next)}. ${goBack}`)
+    else if (!lose) refusals.push(`${loss}, with the sign-ins and unsent text people have there. ${accept}`)
+    else io.out(`note    ${loss}`)
+  }
+  const isNextAddress = (address, commit) => address === next.next || (next.state === 'none' && address === next.main && apps[0].old.includes(addressesAt(root, commit)[0]?.address))
   for (const { address, app } of lost) {
     const loss = `the product list and site/wrangler.jsonc at ${short(plans.site.target)} lack ${hostOf(address)}, and a deploy replaces the Worker's whole list of addresses, so ${hostOf(address)} would disappear`
+    if (isNextAddress(address, plans.site.target)) {
+      nextLost(loss)
+      continue
+    }
     if (!app.main && split) refusals.push(`${loss} while ${app.name} is served there. Run node ci/ops.mjs move on first, then this again`)
     else if (!app.main) io.out(`note    ${loss}. Nobody is sent there now, but people who used it lose the sign-in and unsent text they have there`)
     else if (['on', 'split', 'changing'].includes(move.state)) refusals.push(`${loss} while people are sent there. Run node ci/ops.mjs move off first, then this again`)
     else if (used && !lose) refusals.push(`${loss}, with the sign-ins and unsent text people have there. ${accept}`)
     else io.out(`note    ${loss}`)
   }
+  if (next.state === 'on' && plans.site?.target && !lost.some(place => place.address === next.next) && !siteCanSwitch(root, plans.site.target)) refusals.push(`the Worker at ${short(plans.site.target)} does not know the switch to the next address, and ${nextLine(next)}. ${goBack}`)
   if (!lost.length && apps.length > 1 && split && plans.site?.target && !siteCanSplit(root, plans.site.target)) {
     refusals.push(`the Worker at ${short(plans.site.target)} does not know the split, so every address would serve the whole app and logging out would end only one sign-in. Run node ci/ops.mjs move on first, then this again`)
   }
@@ -173,7 +188,8 @@ export async function run(argv, io, { now = Date.now } = {}) {
   const kept = plans.backend?.target ? places.map(place => ({ ...place, ...backendReads(root, plans.backend.target, place) })) : []
   for (const { address, app, setting } of kept.filter(place => !place.knows)) {
     const loss = `the backend at ${short(plans.backend.target)} does not know ${setting ?? address}, so nobody could save at ${hostOf(address)}`
-    if (app.main) {
+    if (isNextAddress(address, plans.backend.target)) nextLost(loss)
+    else if (app.main) {
       if (used && !lose) refusals.push(`${loss}. ${accept}`)
       else io.out(`note    ${loss}`)
     } else if (split) refusals.push(`${loss}. Run node ci/ops.mjs move on first, then this again`)

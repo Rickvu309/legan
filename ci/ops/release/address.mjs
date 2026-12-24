@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { LIST, REST, settingOf } from '../../products.mjs'
+import { LIST, REST, nameOf, settingOf } from '../../products.mjs'
 import { ask, sleep } from './platform.mjs'
 
 export const MOVE = 'TASK_MOVE'
+export const NEXT = 'NEXT_ADDRESS'
 export const NEVER_REDIRECT = ['/api', '/api/health', '/install.sh', '/install.ps1', '/runner/manifest.json', '/version.json']
 const FOREIGN = 'https://smoke.invalid'
 const linkTo = word => `/previous-release/${word}?from=old-link`
@@ -21,7 +22,7 @@ const BEFORE_THE_LIST = [{ key: 'task', name: 'Task', pages: REST }, { key: 'fac
 const CONFIG = 'server/src/platform/config.ts'
 
 function appsOf(products) {
-  const open = products.filter(product => product.open).map(({ key, name, pages, address, oldAddresses }) => ({ key, name, main: pages === REST, link: pages === REST ? MAIN_LINK : linkTo(pages[0]), address, old: [...oldAddresses] }))
+  const open = products.filter(product => product.open).map(({ key, name, pages, address, nextAddress, oldAddresses }) => ({ key, name, main: pages === REST, link: pages === REST ? MAIN_LINK : linkTo(pages[0]), address, old: [...oldAddresses], ...(nextAddress && { next: nextAddress }) }))
   const main = open.find(app => app.main)
   return main ? [main, ...open.filter(app => app !== main)] : []
 }
@@ -32,7 +33,7 @@ function appsPublished(list, wrangler) {
   const { vars = {}, routes = [] } = JSON.parse(wrangler)
   const products = list?.products ?? BEFORE_THE_LIST.map(product => ({ ...product, address: vars[settingOf(product.key)] && new URL(vars[settingOf(product.key)]).origin, open: true, oldAddresses: [] }))
   const isServed = address => Boolean(address) && routes.some(route => route.pattern === hostOf(address) && route.custom_domain)
-  return appsOf(products.map(product => ({ ...product, open: product.open && isServed(product.address), oldAddresses: product.oldAddresses.filter(isServed) })))
+  return appsOf(products.map(product => ({ ...product, open: product.open && isServed(product.address), nextAddress: isServed(product.nextAddress) ? product.nextAddress : null, oldAddresses: product.oldAddresses.filter(isServed) })))
 }
 
 const fileAt = (root, commit, path) => execFileSync('git', ['show', `${commit}:${path}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
@@ -54,9 +55,11 @@ export function addressesAt(root, commit) {
   }
 }
 
-export const placesOf = apps => apps.flatMap(app => [{ name: app.name, address: app.address, app, isOld: false }, ...app.old.map(address => ({ name: `${app.name}, before`, address, app, isOld: true }))])
-export const isNeeded = (place, state) => (place.app.main ? isUsed(state) : isSplit(state))
-export const untilOf = place => (place.app.main ? 'the move' : 'the split')
+export const placesOf = apps => apps.flatMap(app => [{ name: app.name, address: app.address, app, isOld: false }, ...app.old.map(address => ({ name: `${app.name}, before`, address, app, isOld: true })), ...(app.next ? [{ name: `${app.name}, next`, address: app.next, app, isOld: true, isNext: true }] : [])])
+export const switched = apps => apps.map(({ next, ...app }) => (next ? { ...app, address: next, old: [app.address, ...app.old] } : app))
+export const asSwitched = (apps, { state, main }) => (state === 'on' || (state === 'none' && main && apps[0]?.next === main) ? switched(apps) : apps)
+export const isNeeded = (place, state) => (place.isNext ? false : place.app.main ? isUsed(state) : isSplit(state))
+export const untilOf = place => (place.isNext ? 'the switch to the next address' : place.app.main ? 'the move' : 'the split')
 export const sendsTo = (place, apps, state) => {
   if (place.isOld) return isSplit(state) ? place.app.address : apps[0].address
   return place.app.main || isSplit(state) ? null : apps[0].address
@@ -101,6 +104,7 @@ function names(root, commit, word, path) {
 }
 
 export const siteCanMove = (root, commit) => names(root, commit, MOVE, 'site/worker/*.js')
+export const siteCanSwitch = (root, commit) => names(root, commit, NEXT, 'site/worker/*.js')
 export const siteCanSplit = (root, commit) => ['FACTORY_ORIGIN', 'products.js'].some(word => names(root, commit, word, 'site/worker/*.js'))
 
 export function backendReads(root, commit, place) {
@@ -140,10 +144,12 @@ export async function signInProblem(origin, end, options = {}) {
   return { at, res: { status: 0, type: '', json: null, failure: `more than ${SIGN_IN_STEPS} redirects` } }
 }
 
-export async function readApps({ root, site, live }) {
+export async function readApps({ root, site, live, ...looks }) {
   const at = liveAddresses(root, live)
   const none = at.known ? { state: 'never', detail: '' } : { state: 'unknown', detail: at.problem }
-  return { ...at, move: at.apps.length ? await readMove(site, at.apps) : none }
+  const next = { ...await readNext(at.apps, looks), main: at.apps[0]?.address ?? null }
+  const apps = asSwitched(at.apps, next)
+  return { ...at, listed: at.apps, apps, next, move: apps.length ? await readMove(site, apps, looks) : none }
 }
 
 export const VALUES = { on: 'on', split: 'split', off: 'back' }
@@ -159,10 +165,46 @@ export const isSplit = state => !['never', 'on', 'back'].includes(state)
 
 export function keptProblem(res, ours) {
   if (res.status !== 200) return `/kept answered ${answerOf(res)}`
-  const allowed = (res.headers.get('content-security-policy') ?? '').split(';').map(part => part.trim().split(/\s+/)).find(([name]) => name === 'frame-ancestors')?.slice(1) ?? []
+  const allowed = framersOf(res)
   if (!allowed.length || allowed.some(one => !ours.includes(one))) return `/kept may be framed by ${allowed.join(' ') || 'anyone'}, expected only ${ours.join(' and ')}`
   return res.headers.has('x-frame-options') ? '/kept has an x-frame-options header, which blocks the other addresses' : null
 }
+
+export const NEXT_SAYS = {
+  never: next => `nobody was ever sent to ${hostOf(next)}`,
+  on: (next, from) => `${hostOf(from)} leads to ${hostOf(next)}`,
+  back: (next, from) => `${hostOf(next)} leads to ${hostOf(from)}, whose pages ask it for text left there`,
+}
+export const nextLine = ({ state, detail, next, from }) => `next address: ${NEXT_SAYS[state]?.(next, from) ?? (state === 'changing' ? `the switch is changing: the answers disagree (${detail})` : `the state of ${hostOf(next)} is unknown: ${detail}`)}`
+export const isNextSettled = state => Object.hasOwn(NEXT_SAYS, state)
+
+export async function nextOnce({ address, next }, { timeout } = {}) {
+  const look = (origin, path) => ask(origin, path, { timeout, init: FRESH })
+  const [home, kept, ahead] = await Promise.all([look(address, '/'), look(address, '/kept'), look(next, '/')])
+  const says = `${hostOf(address)}/ ${answerOf(home)}, ${hostOf(next)}/ ${answerOf(ahead)}`
+  const leads = home.location === `${next}/`
+  const returns = ahead.location === `${address}/`
+  if (leads) return { state: returns ? 'changing' : 'on', says }
+  if (!home.status || isRedirect(home.status) && new URL(home.location, address).origin !== address) return { state: 'unknown', says }
+  if (ahead.status && !returns) return { state: 'changing', says }
+  return { state: framersOf(kept).includes(next) ? 'back' : 'never', says }
+}
+
+export async function readNext(apps, { samples = 3, gapMs = 0, timeout } = {}) {
+  const app = apps.find(one => one.next)
+  if (!app) return { state: 'none' }
+  const seen = new Map()
+  const states = new Set()
+  for (let i = 0; i < samples; i++) {
+    if (i) await sleep(gapMs)
+    const { state, says } = await nextOnce(app, { timeout })
+    states.add(state)
+    count(seen, [says])
+  }
+  return { state: states.size === 1 ? [...states][0] : 'changing', detail: tally(seen), next: app.next, from: app.address }
+}
+
+const framersOf = res => (res.headers?.get('content-security-policy') ?? '').split(';').map(part => part.trim().split(/\s+/)).find(([name]) => name === 'frame-ancestors')?.slice(1) ?? []
 
 const STAYS = 'stays'
 const ANSWERS = 'answers'
@@ -228,15 +270,14 @@ export async function readMove(site, apps, { samples = 5, gapMs = 0, timeout } =
 
 export const moveLine = ({ state, detail }) => SAYS[state] ?? (state === 'changing' ? `the move is changing: the answers disagree (${detail})` : `the state of the move is unknown: ${detail}`)
 
-export async function settleMove({ io, site, apps, want, waitMs, answers, gapMs, now = Date.now, pause = sleep }) {
+export async function settle({ io, site, label, want, look, waitMs, answers, gapMs, now = Date.now, pause = sleep }) {
   const start = now()
   const other = new Map()
-  const right = apps.length ? want : 'never'
   let streak = 0
   let first = null
   while (true) {
-    const state = stateOf(await lookOnce(site, apps), apps)
-    if (state === right) {
+    const state = await look()
+    if (state === want) {
       first ??= now() - start
       streak++
     } else {
@@ -246,16 +287,19 @@ export async function settleMove({ io, site, apps, want, waitMs, answers, gapMs,
     const elapsed = now() - start
     const saw = tally(other) || 'none'
     if (streak >= answers) {
-      io.out(`ok      every answer from ${hostOf(site)} says ${want}, ${answers} looks in a row, ${Math.round(elapsed / 1000)}s after the change; the first after ${Math.round(first / 1000)}s; other states: ${saw}`)
+      io.out(`ok      every answer from ${hostOf(site)} says ${label}, ${answers} looks in a row, ${Math.round(elapsed / 1000)}s after the change; the first after ${Math.round(first / 1000)}s; other states: ${saw}`)
       return true
     }
     if (elapsed + gapMs >= waitMs) {
-      io.out(`failed  ${hostOf(site)} did not agree on "${want}" within ${Math.round(waitMs / 1000)}s; other states: ${saw}`)
+      io.out(`failed  ${hostOf(site)} did not agree on "${label}" within ${Math.round(waitMs / 1000)}s; other states: ${saw}`)
       return false
     }
     await pause(gapMs)
   }
 }
+
+export const settleMove = ({ site, apps, want, ...rest }) =>
+  settle({ ...rest, site, label: want, want: apps.length ? want : 'never', look: async () => stateOf(await lookOnce(site, apps), apps) })
 
 export async function readSaves(address, { origin = address, timeout } = {}) {
   const probe = from => ask(address, '/api/edge-probe', { timeout, init: { method: 'POST', headers: { origin: from, 'content-type': 'application/json' }, body: '{}' } })
@@ -282,7 +326,7 @@ async function openProblem({ site, apps, place, state, timeout }) {
   const problem = await pageProblem(address, true, { timeout, sendsTo: target })
   if (problem) return `${problem.path} answered ${answerOf(problem.res)}: expected ${target ? `/ to go to ${hostOf(target)}` : '/ to go to its own /login, and /login to be a page or to hand over to the one sign-in with /login?here a page'}`
   if (target || state !== 'split') return null
-  const end = `${site}/login?app=${app.key}`
+  const end = `${site}/login?app=${nameOf(address)}`
   const lost = await signInProblem(address, end, { timeout })
   return lost && `/login ended at ${lost.at}, which answered ${answerOf(lost.res)}: expected it to end on the page ${end}, the one sign-in`
 }

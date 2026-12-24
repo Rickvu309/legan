@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { parseArgs } from 'node:util'
-import { appsIn, answerOf, hostOf, isSettled, moveLine, placesOf, readMove, sendsTo, servedAt } from '../ops/release/address.mjs'
+import { appsIn, answerOf, asSwitched, hostOf, isSettled, moveLine, placesOf, readMove, readNext, sendsTo, servedAt } from '../ops/release/address.mjs'
 import { ask as look, DEFAULT_SITE } from '../ops/release/platform.mjs'
 import { readList } from '../products.mjs'
 import { openBrowser } from './core/browser.mjs'
@@ -208,13 +208,17 @@ async function followSigned({ site, apps, move, token, slug }) {
   }
 }
 
-const moveNow = () => APPS.length ? readMove(LIVE_SITE, APPS) : { state: 'never', detail: '' }
+async function liveNow() {
+  const next = await readNext(APPS)
+  const apps = asSwitched(APPS, next)
+  return { apps, move: apps.length ? await readMove(LIVE_SITE, apps) : { state: 'never', detail: '' } }
+}
 
 async function links(values, io) {
-  const move = await moveNow()
+  const { apps, move } = await liveNow()
   const done = (verdict, code, line, result) => report({ io, values, out: null, target: 'links', verdict, code, line, result })
   if (!isSettled(move.state)) return done('failed', 1, `${moveLine(move)}.`)
-  const steps = await followLinks({ site: LIVE_SITE, apps: APPS, move: move.state })
+  const steps = await followLinks({ site: LIVE_SITE, apps, move: move.state })
   const passed = steps.every(step => step.ok)
   return done(passed ? 'passed' : 'failed', passed ? 0 : 1, `${moveLine(move)}, ${passed ? 'and every old link ends where it should, signed out' : 'and an old link or a file that must stay is wrong'}.`, { steps })
 }
@@ -283,6 +287,7 @@ async function check(values, io) {
   let site = LIVE_SITE
   let started = null
   let move = null
+  let apps = APPS
   let app = null
   try {
     if (values.stack) {
@@ -299,15 +304,15 @@ async function check(values, io) {
       }
       delete process.env[SECRET]
       if (!token) return done('skipped', 0, SKIPPED)
-      move = await moveNow()
-      const chosen = addressOf(values.address, { move })
+      ;({ apps, move } = await liveNow())
+      const chosen = addressOf(values.address, { move, apps })
       if (chosen.problem) return done('refused', 2, chosen.problem)
       ;({ site, app } = chosen)
     }
     const account = await checkAccount(client(site, token))
     if (!account.ok) return done(account.code === 2 ? 'refused' : 'failed', account.code, account.line)
     if (!values.stack && isSettled(move.state)) {
-      const from = { site: LIVE_SITE, apps: APPS, move: move.state }
+      const from = { site: LIVE_SITE, apps, move: move.state }
       followed = [...await followLinks({ ...from, both: site !== LIVE_SITE }), ...await followSigned({ ...from, token, slug: account.slug })]
     }
     if (!values.stack && !isSettled(move.state)) followed = [{ step: 'every answer agrees on the move', ok: false, error: moveLine(move) }]

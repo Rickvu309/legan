@@ -744,4 +744,137 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
     const { text } = await call(statusRun)
     assert.doesNotMatch(text, /^(Task|move) /m)
   })
+
+  describe('the next address of the main app', { concurrency: 4 }, () => {
+    async function known(t, { next = 'known', ...options } = {}) {
+      const stage = await setup(t, options)
+      const { platform, repo } = stage
+      const without = repo.commit(listed(platform))
+      const commit = repo.commit(listed(platform, { next }))
+      platform.seed([without, commit])
+      platform.state.site = { commit, dirty: false }
+      platform.state.move = 'split'
+      const host = name => new URL(platform[name]).host
+      return { ...stage, without, commit, host }
+    }
+
+    test('next ready lets pages know the address, next on leads the old one there and next back undoes it, each in one secret, and the state is always named', async t => {
+      const { platform, move, call, changes, host } = await known(t)
+      assert.match((await move()).text, new RegExp(`^next address: nobody was ever sent to ${host('next')}$`, 'm'))
+      const dry = await move('next', 'on', '--dry-run')
+      assert.equal(dry.code, 0, dry.text)
+      assert.match(dry.text, /^Plan: printf on \| npx --yes wrangler@4\.173\.1 secret put NEXT_ADDRESS, in site\/\. .* Go back with node ci\/ops\.mjs move next back\.$/m)
+      assert.deepEqual(changes(), [])
+      assert.match(dry.text, /^note .*Run node ci\/ops\.mjs move next ready at least twelve hours before this$/m)
+      const ready = await move('next', 'ready')
+      assert.equal(ready.code, 0, ready.text)
+      assert.equal(platform.state.switch, 'back')
+      const on = await move('next', 'on')
+      assert.equal(on.code, 0, on.text)
+      assert.doesNotMatch(on.text, /twelve hours before/)
+      assert.match((await move('next', 'ready')).text, /^refuse {2}next address: .* To go back, run node ci\/ops\.mjs move next back$/m)
+      assert.match(on.text, new RegExp(`^next address: ${host('task')} leads to ${host('next')}\\. It took \\d+s\\.$`, 'm'))
+      assert.equal(platform.state.switch, 'on')
+      const status = await call(statusRun)
+      assert.match(status.text, new RegExp(`^next address: ${host('task')} leads to ${host('next')}$`, 'm'))
+      assert.match(status.text, new RegExp(`^Task {9}${host('next')} opens, `, 'm'))
+      assert.match(status.text, new RegExp(`^Task, before ${host('task')} goes to ${host('next')}, `, 'm'))
+      const again = await move()
+      assert.equal(again.code, 0, again.text)
+      const back = await move('next', 'back')
+      assert.equal(back.code, 0, back.text)
+      assert.match((await move()).text, new RegExp(`^next address: ${host('next')} leads to ${host('task')}, whose pages ask it for text left there$`, 'm'))
+      assert.deepEqual(changes(), Array(3).fill('npx --yes wrangler@4.173.1 secret put NEXT_ADDRESS'))
+      assert.equal(platform.state.secrets.NEXT_ADDRESS, 'back')
+    })
+
+    test('next ready and next on are refused, also in a dry run, while the next address does not answer, cannot save, may be framed by anyone or the split is off', async t => {
+      const { platform, move, changes, host, without } = await known(t)
+      const refused = async (change, expected, flags = ['--dry-run']) => {
+        const before = Object.fromEntries(Object.keys(change).map(key => [key, platform.state[key]]))
+        Object.assign(platform.state, change)
+        for (const want of ['ready', 'on']) {
+          const { code, text } = await move('next', want, ...flags)
+          assert.equal(code, 1, text)
+          for (const one of expected) assert.match(text, one)
+        }
+        Object.assign(platform.state, before)
+      }
+      await refused({ nextUp: false }, [new RegExp(`^refuse {2}${host('next')}: / answered no answer`, 'm'), new RegExp(`^refuse {2}${host('next')}: /kept answered no answer`, 'm')], [])
+      await refused({ accepts: ['site', 'task', 'factory', 'room', 'before'].map(name => platform[name]) }, [new RegExp(`^refuse {2}${host('next')}: .*nobody can save there`, 'm')])
+      await refused({ framedBy: '*' }, [new RegExp(`^refuse {2}${host('next')}: /kept may be framed by \\*`, 'm')])
+      await refused({ move: 'on' }, [/^refuse {2}the next address is for the split, and the move is on: run node ci\/ops\.mjs move split first$/m])
+      await refused({ backend: without }, [/^refuse {2}the product list of the backend at \w{7} lacks .*deploy the backend first$/m])
+      await refused({ site: { commit: without, dirty: false } }, [/^refuse {2}the live site \w{7} has no next address, .*: deploy the site first if it is older than the switch$/m])
+      assert.deepEqual(changes(), [])
+    })
+
+    test('once the live list names the next address as the address, next back is refused and says which release goes back first', async t => {
+      const { platform, repo, move, changes, commit } = await known(t)
+      platform.state.switch = 'on'
+      const links = repo.commit(listed(platform, { next: 'main' }))
+      const back = async (site, backend) => {
+        platform.state.site = { commit: site, dirty: false }
+        platform.state.backend = backend
+        const { code, text } = await move('next', 'back')
+        assert.equal(code, 1, text)
+        assert.match(text, /^refuse {2}the product list of the (live site|backend) \w{7} names .* as the address of Task, .*Roll that release back first, then this again$/m)
+      }
+      await back(links, links)
+      await back(commit, links)
+      assert.deepEqual(changes(), [])
+    })
+
+    test('a rollback of the site or the backend to a commit without the next address is refused while it is on, only noted before, and needs its flag after going back', async t => {
+      const { platform, repo, call, without, commit, host } = await known(t)
+      const newer = repo.commit({ 'app/src/App.jsx': 'export const a = 9\n', 'server/src/main.ts': 'export const s = 9\n' })
+      platform.state.site = { commit: newer, dirty: false }
+      const back = async (to, part, ...flags) => {
+        platform.seed([to, newer])
+        return call(rollbackRun, '--to', to, `--${part}`, '--dry-run', ...ROLLBACK, ...flags)
+      }
+      for (const part of ['site', 'backend']) {
+        platform.state.switch = 'never'
+        const early = await back(without, part)
+        assert.equal(early.code, 0, early.text)
+        assert.match(early.text, new RegExp(`^note .*${host('next')}.*Nobody is sent there yet$`, 'm'))
+        platform.state.switch = 'on'
+        for (const flags of [[], ['--lose-new-address']]) {
+          const on = await back(without, part, ...flags)
+          assert.equal(on.code, 1, on.text)
+          assert.match(on.text, new RegExp(`^refuse .*${host('next')}.*Run node ci/ops\\.mjs move next back first, then this again$`, 'm'))
+        }
+        assert.equal((await back(commit, part)).code, 0)
+        platform.state.switch = 'back'
+        assert.match((await back(without, part)).text, new RegExp(`^refuse .*${host('next')}.*Pass --lose-new-address if you accept that$`, 'm'))
+        assert.equal((await back(without, part, '--lose-new-address')).code, 0)
+      }
+    })
+
+    test('from a list that names the next address itself, a rollback goes to one that has both, and past it only in two steps', async t => {
+      const { platform, repo, call, without, commit, host } = await known(t)
+      const links = repo.commit(listed(platform, { next: 'main' }))
+      platform.state.site = { commit: links, dirty: false }
+      platform.state.switch = 'on'
+      for (const part of ['site', 'backend']) {
+        platform.seed([commit, links])
+        const one = await call(rollbackRun, '--to', commit, `--${part}`, '--dry-run', ...ROLLBACK)
+        assert.equal(one.code, 0, one.text)
+        platform.seed([without, links])
+        const both = await call(rollbackRun, '--to', without, `--${part}`, '--dry-run', ...ROLLBACK)
+        assert.equal(both.code, 1, both.text)
+        assert.match(both.text, new RegExp(`^refuse .*${host('next')}.*whose list has both addresses, run node ci/ops\\.mjs move next back, then this again$`, 'm'))
+      }
+    })
+
+    test('a deploy of a list that names the next address itself is refused until the switch is on', async t => {
+      const { platform, repo, call } = await known(t)
+      repo.commit(listed(platform, { next: 'main' }))
+      const early = await call(deployRun, '--dry-run')
+      assert.match(early.text, /^refuse {2}the product list at \w{7} names .* as the address of Task, .*Run node ci\/ops\.mjs move next on first, then this again$/m)
+      platform.state.switch = 'on'
+      const later = await call(deployRun, '--dry-run')
+      assert.equal(later.code, 0, later.text)
+    })
+  })
 })

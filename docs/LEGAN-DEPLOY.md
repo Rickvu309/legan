@@ -110,6 +110,29 @@ In the split the browser sends the cookie `__Secure-legan_family` to every name 
 
 To go back: `node ci/ops.mjs move on`. From the split it runs no check first, so it also works when an address is broken. When the site's commit or the state of the move cannot be read, it asks Cloudflare whether a split has begun and goes back if one has. It says the move is on only after reading that from the answers. `node ci/ops.mjs move on --dry-run` shows the plan and changes nothing. `node ci/ops.mjs move off` works from the split too.
 
+### Lead task.legan.app to office.legan.app
+
+The main app gets a new address in three releases, so that the server and the Worker know it before anyone is sent there. The product list names it as `nextAddress`. `NEXT_ADDRESS` says whether people are sent there. It is a secret on the Worker, like `TASK_MOVE`, so a deploy or a rollback never changes it. It is never set, `on` or `back`. Any other value reads as never set.
+
+| | `task.legan.app` | `office.legan.app` |
+| --- | --- | --- |
+| Never set | The task app | Every page goes to the same page at `task.legan.app` |
+| `on` | Every page goes to the same page at `office.legan.app` | The task app |
+| `back` | The task app, which also asks for text left at `office.legan.app` | Every page goes to the same page at `task.legan.app` |
+
+In every state both answer `/api`, `/kept`, `/app/unsent`, `/version.json`, the install scripts and `/runner` themselves. A tab that is open at `task.legan.app` goes on saving there.
+
+1. Deploy the backend and the site: `node ci/ops.mjs deploy`. The first deploy creates the domain `office.legan.app` and its certificate. It waits up to 10 minutes for them, then goes on without them. A computer that asked for the address too early can remember "not found" for 30 minutes. Check that `status` prints `next address: nobody was ever sent to office.legan.app`.
+2. Look at the plan: `node ci/ops.mjs move next on --dry-run`. It refuses unless the split is on, `office.legan.app` answers with a valid certificate and saves, its `/kept` opens only for our other addresses, and both the live Worker and the live backend know it.
+3. At least twelve hours before the switch: `node ci/ops.mjs move next ready`. It makes the same checks and writes `back`: people stay at `task.legan.app`, and every page they open from now on knows `office.legan.app`. A tab from before this step doesn't. Logging out in such a tab after the switch ends every sign-in, but it neither asks about nor deletes text typed at `office.legan.app`. That text stays in the browser under the account that typed it: no other account sees it, and it is there again after signing in. The copy of the workspace at `office.legan.app` stays too, until another account signs in there in that browser.
+4. Switch: `node ci/ops.mjs move next on`. It waits until every answer agrees and runs the smoke check. It is a step of a release that a person starts, never of a script that runs by itself.
+5. Check: `node ci/dev.mjs live`.
+6. Release the change that makes `office.legan.app` the `address` in the product list and `task.legan.app` an old address. From then on new mail and Telegram links name it. `deploy` refuses that commit until the switch is on.
+
+To go back before step 6: `node ci/ops.mjs move next back`. Text typed at `office.legan.app` comes along to `task.legan.app`. After step 6 it refuses: first roll that release back with `node ci/ops.mjs rollback --to <the commit of step 1>`, then run it. While the switch is on, `rollback` refuses a site or a backend that lacks `office.legan.app`, also with `--lose-new-address`.
+
+`task.legan.app` stays a domain of the Worker after the switch. Unsent text, sign-ins and old links are there.
+
 ## Deploy the docs
 
 The docs at `docs.legan.app` deploy on their own; the backend deploy does not touch them. From a clean checkout of `main`, run `bun install --frozen-lockfile --cwd app`, then in `docs-site/` run `bun install` and `bun run deploy`. It builds and checks the site, carries the hashed files the live docs still use (`docs-site/scripts/carry.mjs`, so pages open during the rollout keep loading), then runs `npx --yes wrangler@4.173.1 deploy`. Check with `curl -I https://docs.legan.app/` (200 with the security headers) and `curl -H 'Accept: text/markdown' https://docs.legan.app/` (Markdown). To roll back, run `npx --yes wrangler@4.173.1 rollback` in `docs-site/`. Add a renamed page's old URL to `docs-site/worker/redirects.js`.
