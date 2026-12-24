@@ -20,4 +20,10 @@ test('a follow-up with nothing added sends neither field', () => {
   const input = followUpInput({ session, run, requestId: 'req-2', documentId: null, message: 'Again', machineId: 'mach-1' })
   assert.equal('sources' in input, false)
   assert.equal('files' in input, false)
+  assert.equal('tool' in input, false)
+})
+
+test('a follow-up that starts a ready-made tool names it with its template', () => {
+  const input = followUpInput({ session, run, requestId: 'req-3', documentId: null, message: 'Proposal', machineId: 'mach-1', tool: { id: 'proposal', template: 'lease' } })
+  assert.deepEqual(input.tool, { id: 'proposal', template: 'lease' })
 })

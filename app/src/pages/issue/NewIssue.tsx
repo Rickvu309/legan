@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ComponentProps, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
-import { Tabs, Input, Textarea, Dialog, Menu, Tooltip, openDialog, toast, Icon, Avatar, LeganLogo, StatusIcon, PriorityIcon, IconButton, SplitButton, ProgressRing, STATUSES, PRIORITIES, useCut } from '../../design-system/index.ts'
-import { useStore, getState, insert, update, uid, type AppState } from '../../lib/store.ts'
+import { Button, Inline, Tabs, Input, Textarea, Dialog, Menu, Tooltip, openDialog, toast, Text, Icon, Avatar, LeganLogo, StatusIcon, PriorityIcon, IconButton, SplitButton, STATUSES, PRIORITIES, useCut } from '../../design-system/index.ts'
+import { useStore, getState, insert, update, uid } from '../../lib/store.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { agentDocument, canAssign } from '../assist/access.ts'
 import { availableTeam } from '../../lib/teamState.ts'
@@ -13,6 +13,9 @@ import './icons.ts'
 import './issue.css'
 import { StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDateMenu } from './menus.tsx'
 import { me, stamp, dueFields, nextIssueId } from './lib.ts'
+import { FileChip, OfficeInputs, toolItems, useOffice, type ChipData } from './OfficeInputs.tsx'
+import { toolOf } from './office.ts'
+import { asked, hasContent, keptForm, startForm, type Draft } from './issueDrafts.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 import type { ActivityItem, IssueTemplate, Team } from '../../../../shared/index.ts'
 
@@ -20,11 +23,9 @@ type Opts = NonNullable<Parameters<NonNullable<typeof actions.newIssue>>[0]>
 type Mode = NonNullable<Opts['mode']>
 type Defaults = ReturnType<typeof issueDefaults<Opts>>
 type Opened = Defaults & { team: string }
-type Draft = AppState['issueDrafts'][string]
 type AgentContext = NonNullable<Parameters<NonNullable<typeof actions.askLegan>>[1]>
 type Anchor = ComponentProps<typeof Menu>['anchor']
 type Pop = { kind: string; el: Anchor }
-type ChipData = { key: string; label: string; icon: string; state?: string; progress?: number; error?: string | undefined; rm: () => void }
 type ModelPick = { agent: string; model: string | null }
 type MenuItem = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, unknown[]>[number]
 
@@ -38,25 +39,6 @@ export function openNewIssue(opts: Opts = {}): ReturnType<typeof toast> | void {
   if (!opened(defaults)) return toast('Join a team before creating an issue')
   isOpen = true
   openDialog(close => <NewIssue opts={defaults} chosen={opts} close={close} />)
-}
-
-function startForm(state: AppState, opts: Opened, chosen: Opts): Draft {
-  const blank: Draft = {
-    team: opts.team, status: opts.status || 'backlog', priority: opts.priority || 'none', assignee: opts.assignee ?? null, labels: opts.labels || [],
-    project: opts.project ?? null, due: opts.due ?? null, parent: opts.parent ?? null, title: opts.title || '', description: opts.description || '',
-    delegate: false, links: [], subs: [], ...(opts.outside && { outside: true }),
-  }
-  const draft = state.issueDrafts?.[opts.team]
-  return draft ? { ...blank, ...draft, ...Object.fromEntries(Object.keys(chosen).filter((k): k is keyof Draft => k in blank).map(k => [k, blank[k]])) } : blank
-}
-const hasContent = (f: Draft) => !!(f.title.trim() || f.description.trim() || f.links.length || f.subs.some(s => s.trim()))
-function keepDraft(from: string, f: Draft, kept: boolean) {
-  update(s => {
-    const drafts = { ...s.issueDrafts }
-    delete drafts[from]
-    if (kept) drafts[f.team] = f
-    return { issueDrafts: drafts }
-  })
 }
 
 const TABS: { id: Mode; label: string; icon: string }[] = [
@@ -78,22 +60,21 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
   const allDocuments = useStore(s => s.documents)
   const allConnections = useStore(s => s.connections)
   const state = { teams, people, labels, projects, templates, issues, settings, session, documents: allDocuments, connections: allConnections }
-  const [d, setD] = useState(() => {
-    const start = startForm(getState(), opts, chosen)
-    return seed && !start.title ? { ...start, title: seed } : start
-  })
-  const [place, setPlace] = useState(opts.team)
-  const uploads = useKeptUploads(`issue:${place}`)
+  const [started] = useState(() => startForm(getState().issueDrafts, opts, chosen))
+  const [d, setD] = useState(() => (seed && !started.form.title ? { ...started.form, title: seed } : started.form))
+  const [slot, setSlot] = useState(started.slot)
+  const uploads = useKeptUploads(`issue:${slot}`)
   const { moveTo } = uploads
   const created = useRef(false)
   const unsent = hasContent(d) || uploads.files.length > 0
   useLayoutEffect(() => {
     if (created.current) return
-    keepDraft(place, d, unsent)
-    if (!unsent || place === d.team) return
-    moveTo(`issue:${d.team}`)
-    setPlace(d.team)
-  }, [place, d, unsent, moveTo])
+    const kept = keptForm(getState().issueDrafts, slot, unsent ? d : null)
+    update({ issueDrafts: kept.drafts })
+    if (kept.slot === slot) return
+    moveTo(`issue:${kept.slot}`)
+    setSlot(kept.slot)
+  }, [slot, d, unsent, moveTo])
   const [pop, setPop] = useState<Pop | null>(null)
   const [files, setFiles] = useState<string[]>([])
   const localFiles = available('localFiles')
@@ -101,11 +82,12 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
     ? files.map(n => ({ key: 'f' + n, label: n, icon: 'attach', rm: () => setFiles(f => f.filter(x => x !== n)) }))
     : uploads.files.map(f => ({ key: f.key, label: f.name, icon: 'attach', state: f.state, progress: f.progress, error: f.error, rm: () => uploads.remove(f.key) }))
   const stillUploading = () => {
-    if (!uploads.uploading) return false
+    if (!(d.tool ? office.uploads : uploads).uploading) return false
     toast('Wait for the files to finish uploading.')
     return true
   }
   const [error, setError] = useState(false)
+  const office = useOffice(d.tool ?? null, change => setD(o => ({ ...o, tool: change(o.tool ?? null) })), allDocuments.filter(doc => !doc.kind && agentDocument(state, doc)))
   const title = useRef<HTMLInputElement>(null), desc = useRef<HTMLTextAreaElement>(null), file = useRef<HTMLInputElement>(null), moreChip = useRef<HTMLButtonElement>(null), subRefs = useRef<(HTMLInputElement | null)[]>([])
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD(o => ({ ...o, [k]: v }))
   const team = teams.find(t => t.id === d.team)
@@ -129,15 +111,19 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
 
   const create = (build: boolean) => {
     if (!d.title.trim()) { setError(true); title.current?.focus(); return }
+    if (d.tool && !office.check()) return
     if (stillUploading()) return
-    const attached = localFiles ? files : uploads.ready.map(f => f.name)
+    const work = d.tool ? office.start() : null
+    if (work && actions.canStartWork?.() === false) return
+    const ready = d.tool ? office.uploads.ready : localFiles ? [] : uploads.ready
+    const attached = localFiles && !d.tool ? files : ready.map(f => f.name)
     const id = nextIssueId(d.team)
     const f = dueFields(d.due)
     const meId = me()
     insert('issues', {
-      id, team: d.team, title: d.title.trim(), description: d.description.trim(), status: d.status, priority: d.priority,
+      id, team: d.team, title: d.title.trim(), description: asked(d), status: d.status, priority: d.priority,
       assignee: d.assignee, creator: meId, labels: d.labels, project: d.project, ...f, parent: d.parent, subscribed: true, links: d.links, ...(d.outside && { outside: true }),
-      ...(!localFiles && uploads.ready.length > 0 && { files: uploads.ready }),
+      ...(ready.length > 0 && { files: ready }),
     }, true)
     for (const sub of d.subs.map(s => s.trim()).filter(Boolean)) {
       const subId = nextIssueId(d.team)
@@ -150,10 +136,13 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
     const feed: ActivityItem[] = [{ id: uid('act'), kind: 'event', who: meId, text: 'created the issue', ...stamp() }]
     attached.forEach(n => feed.push({ id: uid('act'), kind: 'event', who: meId, text: `attached ${n}`, ...stamp() }))
     update(s => ({ activity: { ...s.activity, [id]: feed } }))
-    if ((build || d.delegate) && canDraft && !['done', 'canceled'].includes(d.status) && actions.canStartWork?.() !== false) actions.startWork?.({ issue: id })
-    toast(`${id} created`, { action: 'View', onAction: () => navigate('/issue/' + id) })
+    if (work) {
+      if (!actions.startWork?.({ issue: id, ...work, toolDraft: JSON.stringify(office.draft) })) toast('Legan doesn’t have access here')
+      navigate('/issue/' + id)
+    } else if ((build || d.delegate) && canDraft && !['done', 'canceled'].includes(d.status) && actions.canStartWork?.() !== false) actions.startWork?.({ issue: id })
+    if (!work) toast(`${id} created`, { action: 'View', onAction: () => navigate('/issue/' + id) })
     created.current = true
-    keepDraft(place, d, false)
+    update(s => ({ issueDrafts: keptForm(s.issueDrafts, slot, null).drafts }))
     uploads.clear()
     onCreated()
   }
@@ -174,8 +163,23 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
     e.target.value = ''
   }
 
+  const openTool = (toolId: string) => {
+    if (!d.tool && uploads.uploading) return void stillUploading()
+    const named = !d.title.trim() || d.title === office.tool?.name
+    office.open(toolId, { text: d.description, files: uploads.files.filter(f => f.state === 'ready') })
+    setD(o => ({ ...o, ...(named && { title: toolOf({ id: toolId, values: {}, files: [] })!.name }) }))
+    setError(false)
+  }
+  const closeTool = () => {
+    const { title: named, tool } = d
+    if (named === office.tool?.name) set('title', '')
+    office.close()
+    if (tool && (tool.files.length || Object.values(tool.values).some(value => value.trim()))) toast('Inputs discarded', { action: 'Undo', onAction: () => setD(o => ({ ...o, tool, title: o.title || named })) })
+    setTimeout(() => title.current?.focus(), 0)
+  }
+
   return {
-    state, d, setD, set, error, setError, pop, setPop, open, shut, openAt, later, team, canDraft, files, setFiles, localFiles, uploads, fileChips,
+    office, openTool, closeTool, state, d, setD, set, error, setError, pop, setPop, open, shut, openAt, later, team, canDraft, files, setFiles, localFiles, uploads, fileChips,
     stillUploading, title, desc, file, moreChip, subRefs, addSub, setSub, dropSub, linkable, toggleLink, create, keys, pickFile,
   }
 }
@@ -212,7 +216,7 @@ function IssueFields({ f }: { f: Form }) {
   const issues = useStore(s => s.issues)
   const { d, set, setError, error, title, desc, subRefs, setSub, addSub, dropSub, open, pop, team, canDraft, moreChip, file, create } = f
   const issueChips = [
-    ...f.fileChips,
+    ...(d.tool ? [] : f.fileChips),
     ...d.links.map(l => { const doc = f.linkable.find(x => x.title === l); return { key: 'l' + l, label: l, icon: doc ? documentMark(doc) : 'docLink', rm: () => f.toggleLink(l) } }),
   ]
   const labelObjs = labels.filter(l => d.labels.includes(l.id))
@@ -225,11 +229,18 @@ function IssueFields({ f }: { f: Form }) {
     <>
       <div className="ni-fields">
         {parent && <div className="ni-parent">Sub-issue of {parent.id} {parent.title}</div>}
+        {f.office.tool && (
+          <Inline className="ni-tool" gap={1.5}>
+            <Icon name={f.office.tool.result === 'PowerPoint' ? 'deck' : 'docRow'} /><Text size="xs" tone="muted">{f.office.tool.name}</Text>
+            <IconButton size="xs" icon="close" label="Remove tool" onClick={f.closeTool} />
+          </Inline>
+        )}
         <Input bare ref={title} className={'ni-title' + (error ? ' error' : '')} placeholder="Issue title" value={d.title} aria-label="Issue title"
           onChange={e => { set('title', e.target.value); setError(false) }}
-          onKeyDown={e => { if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey) { e.preventDefault(); desc.current?.focus() } }} />
-        <Textarea bare autoSize ref={desc} className="ni-desc" rows={1} placeholder="Add description…" aria-label="Description" value={d.description}
-          onChange={e => set('description', e.target.value)} />
+          onKeyDown={e => { if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey) { e.preventDefault(); (desc.current ?? f.office.root.current?.querySelector<HTMLElement>('[data-field]'))?.focus() } }} />
+        {d.tool && error && <Text as="p" size="xs" tone="error" role="alert">Enter an issue title.</Text>}
+        {d.tool ? <OfficeInputs office={f.office} /> : <Textarea bare autoSize ref={desc} className="ni-desc" rows={1} placeholder="Add description…" aria-label="Description" value={d.description}
+          onChange={e => set('description', e.target.value)} />}
         {d.subs.length > 0 && (
           <div className="ni-subs">
             {d.subs.map((s, i) => (
@@ -270,11 +281,13 @@ function IssueFields({ f }: { f: Form }) {
           </span>
         </div>
         <div className="ni-submit">
+          {d.tool ? <Button kind="primary" size="sm" onClick={() => create(false)}>Create issue</Button> : <>
           <IconButton size="sm" icon="isCAttach" label="Attach file" tooltip={false} onClick={() => file.current?.click()} />
           <SplitButton variant="primary" size="sm" className="ni-split" onClick={() => create(false)} menuLabel="More create options" menuWidth={236}
             menuItems={[
               { id: 'build', label: 'Create issue & build', icon: 'isCode', shortcut: '⌃ ⇧ B', disabled: !canDraft, onSelect: () => create(true) },
             ]}>Create issue</SplitButton>
+          </>}
         </div>
       </div>
     </>
@@ -390,13 +403,15 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
   const issueTemplates = (templates || []).filter(t => t.type === 'issue' && (!t.team || teamList.some(x => x.id === t.team)))
   const applyTemplate = (t: IssueTemplate) => setD(o => ({
     ...o, ...(t.team && t.team !== o.team && { team: t.team, project: null }),
-    title: t.subject.replace(/\{\{[^}]*\}\}/g, '').replace(/:\s*$/, '').trim(), description: t.body || '',
+    title: t.subject.replace(/\{\{[^}]*\}\}/g, '').replace(/:\s*$/, '').trim(), description: t.body || '', tool: null,
   }))
   const templateGroups = [...teamList.filter(t => t === team), ...teamList.filter(t => t !== team), null].flatMap((g: Team | null): MenuItem[] => {
     const list = issueTemplates.filter(t => g ? t.team === g.id : !t.team)
     return list.length ? [{ header: g ? g.name : 'Workspace' }, ...list.map(t => ({ id: t.id, label: t.name, icon: 'isNwTemplate', onSelect: () => applyTemplate(t) }))] : []
   })
 
+  const tools: MenuItem[] = canDraft && actions.canUseTools?.() ? [{ header: 'Tools' }, ...toolItems(f.openTool)] : []
+  const startWith = [...tools, ...templateGroups]
   const chat = mode !== 'issue'
   return (
     <Dialog width={wide ? 820 : 750} top={wide ? 54 : 117} className={'ni' + (wide ? ' wide' : '')} label="New issue" onClose={close}
@@ -405,8 +420,8 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
         <div className="ni-head">
           <Tabs className="ni-tabs" variant="compact" label="Create" panelId="new-issue-body"
             tabs={enabled ? TABS : TABS.slice(0, 1)} value={mode} onChange={next => { setMode(next as Mode); shut() }} />
-          {!chat && canDraft && <span className="ni-sep" />}
-          {!chat && canDraft && (
+          {!chat && canDraft && !d.tool && <span className="ni-sep" />}
+          {!chat && canDraft && !d.tool && (
             <button className="ni-legan" aria-label="Delegate to Legan" aria-pressed={d.delegate} onClick={() => set('delegate', !d.delegate)} title="Delegate to Legan">
               <LeganLogo size={18} />Legan
             </button>
@@ -454,12 +469,12 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
       {pop?.kind === 'cproject' && <ProjectMenu anchor={pop.el} onClose={shut} value={project} onPick={setProject} allowedTeams={teams.filter(t => canAssign(state, t.id)).map(t => t.id)} />}
       {pop?.kind === 'head' && (
         <Menu anchor={pop.el} onClose={shut} width={200} items={[
-          { id: 'clear', label: 'Clear form', icon: 'trash', onSelect: () => { setD(o => ({ ...o, title: '', description: '', priority: 'none', assignee: null, labels: [], due: null, delegate: false, links: [], subs: [] })); setText(''); setFiles([]); uploads.clear(); setSources([]); setConnection(null); setProject(null); setError(false) } },
+          { id: 'clear', label: 'Clear form', icon: 'trash', onSelect: () => { setD(o => ({ ...o, title: '', description: '', priority: 'none', assignee: null, labels: [], due: null, delegate: false, links: [], subs: [], tool: null })); setText(''); setFiles([]); uploads.clear(); setSources([]); setConnection(null); setProject(null); setError(false) } },
         ]} />
       )}
       {pop?.kind === 'tpl' && (
-        <Menu anchor={pop.el} onClose={shut} search width={314} label="Templates" placeholder="Apply template…" searchShortcut="⌃ ⌥ T"
-          items={templateGroups.length ? templateGroups : [{ id: 'none', label: 'No templates yet', disabled: true }]} />
+        <Menu anchor={pop.el} onClose={shut} search width={tools.length ? 360 : 314} className={tools.length ? 'office-menu' : undefined} label="Templates" placeholder={tools.length ? 'Search tools and templates…' : 'Apply template…'} searchShortcut="⌃ ⌥ T"
+          items={startWith.length ? startWith : [{ id: 'none', label: 'No templates yet', disabled: true }]} />
       )}
       {pop?.kind === 'add' && (
         <Menu anchor={pop.el} onClose={shut} align="end" side="top" width={184} className="add-menu" items={[
@@ -475,16 +490,6 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
         ]} />
       )}
     </Dialog>
-  )
-}
-
-function FileChip({ c }: { c: ChipData }) {
-  return (
-    <span className={'ni-file' + (c.state === 'failed' ? ' failed' : '')}>
-      {c.state === 'uploading' ? <ProgressRing size="sm" value={c.progress} label="" /> : <Icon name={c.icon} />}{c.label}
-      {c.state === 'failed' && <span className="ni-file-error">{c.error}</span>}
-      <IconButton size="xs" icon="close" aria-label={'Remove ' + c.label} onClick={c.rm} />
-    </span>
   )
 }
 
