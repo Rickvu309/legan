@@ -5,7 +5,7 @@ import { basename, join } from 'node:path'
 import { AGENTS, questionOf, quiet } from './agents.mjs'
 import { capture, runCheck } from './checks.mjs'
 import { validFolder } from './files.mjs'
-import { branchOf, builtHere, git, gitSaid, lastLine, settingsInEnv } from './git.mjs'
+import { branchOf, builtHere, git, gitSaid, isBuildBranch, keepBuilt, lastLine, settingsInEnv } from './git.mjs'
 import { real, toolFolders } from './reach.mjs'
 import { redact } from './redact.mjs'
 import { allowOnline, unsupported } from './repos.mjs'
@@ -18,6 +18,8 @@ const FETCH_MS = 5 * 60 * 1000
 const MAX_PATCH = 5 * 1024 * 1024
 const MAX_LISTED = 120 * 1024
 const MAX_COPIES = 50
+const MAX_NOTE = 2000
+const MAX_RESTARTS = 3
 const CHANGES = { A: 'added', D: 'deleted', R: 'renamed' }
 
 export class WorkError extends Error {
@@ -33,6 +35,9 @@ export function invalidJob(job) {
   const sound = KEY.test(job.key) && Number.isInteger(job.attempt) && job.attempt > 0 && typeof job.repository === 'string' && (job.from == null || HASH.test(job.from))
   return sound ? null : 'The work order names something the runner cannot use.'
 }
+
+export const canCheckAgain = built =>
+  !!built?.job && !invalidJob(built.job) && HASH.test(built.base) && HASH.test(built.head) && isBuildBranch(built.branch)
 
 const locks = new Map()
 function alone(key, work) {
@@ -132,7 +137,10 @@ async function newBranch(repo, branch, head) {
   for (let copy = 1; copy <= MAX_COPIES; copy++) {
     const name = copy === 1 ? branch : `${branch}-${copy}`
     const { ok, stderr } = await git(['update-ref', `refs/heads/${name}`, head, none], { cwd: repo.path })
-    if (ok) return name
+    if (ok) {
+      await alone(repo.path, () => keepBuilt(repo.path, name, head))
+      return name
+    }
     if (!/already exists/.test(stderr)) throw new Error(`Couldn't make the branch ${name}: ${gitSaid(stderr)}`)
   }
   throw new Error(`Couldn't make the branch ${branch}: too many copies of it exist.`)
@@ -195,6 +203,14 @@ function changedBy(command, files) {
   return files.map(({ path }) => path).filter(path => command.includes(path) || (scripts && basename(path) === 'package.json'))
 }
 
+const fits = note => note.length <= MAX_NOTE
+const shortened = note => fits(note) ? note : `${note.slice(0, MAX_NOTE - 1).replace(/[\uD800-\uDBFF]$/, '')}…`
+
+function onlineNote(repo, command) {
+  const note = `This check needs the internet, and checks run without it. To allow it, run on that computer: ${allowOnline(repo, command)}`
+  return fits(note) ? note : `This check needs the internet, and checks run without it. To allow it, add ${repo.key} again on that computer, with --online-check in front of this check. To see the checks it has now, run there: ${ANYWHERE} repo list`
+}
+
 async function talk({ agent, model, prompt, place, base, reads, signal, runAgent, agentEnded, emit, limitMs }) {
   const { name, parser } = AGENTS[agent]
   const parse = parser({ cwd: place.code, streams: [] })
@@ -228,28 +244,36 @@ async function talk({ agent, model, prompt, place, base, reads, signal, runAgent
   throw new WorkError(refused?.reason ?? outcome?.reason ?? null, refused?.error ?? error, cost)
 }
 
-export async function build(job, { id, agent, model, prompt, home, repo, blocked, signal, runAgent, agentEnded, emit, onAgent, onDone, send, log, secrets = [], limitMs, checkMs, contained }) {
+function mayBuild(job, repo) {
   if (!repo) throw new WorkError('repo_missing', `Legan may not build in ${job.repository} on this computer. To allow it, run this in its folder there: ${ANYWHERE} repo add .`)
   if (!existsSync(repo.path)) throw new WorkError('repo_missing', `The folder of ${repo.key} is gone from this computer. In its new folder there, run: ${ANYWHERE} repo add .`)
-  let steps = 0
-  async function step(label, work) {
-    const shown = { id: `legan-${++steps}`, label, detail: '' }
-    emit({ type: 'step', tool: 'Legan', ...shown })
-    try {
-      const result = await work()
-      emit({ type: 'stepDone', ok: result?.status ? result.status === 'passed' : true, ...shown })
-      return result
-    } catch (error) {
-      emit({ type: 'stepDone', ok: false, ...shown })
-      throw error
-    }
+}
+
+async function step({ emit }, id, label, work) {
+  const shown = { id: `legan-${id}`, label, detail: '' }
+  emit({ type: 'step', tool: 'Legan', ...shown })
+  try {
+    const result = await work()
+    emit({ type: 'stepDone', ok: result?.status ? result.status === 'passed' : true, ...shown })
+    return result
+  } catch (error) {
+    emit({ type: 'stepDone', ok: false, ...shown })
+    throw error
   }
+}
+
+const buildFolder = ({ home, id }) => freshFolder(home.work, validFolder(id) ? id : 'run')
+const costOf = ({ costUsd }) => costUsd === undefined ? {} : { costUsd }
+
+export async function build(job, context) {
+  const { agent, model, prompt, repo, blocked, signal, runAgent, agentEnded, emit, onAgent, onDone, onBuilt, log, secrets = [], limitMs, contained } = context
+  mayBuild(job, repo)
   const wanted = branchOf(job)
-  const dir = freshFolder(home.work, validFolder(id) ? id : 'run')
+  const dir = buildFolder(context)
   log(`builds ${job.key}, attempt ${job.attempt}, in ${dir}`)
   const tools = toolFolders(repo.tools)
   const contain = blocked ? uncontained : contained
-  const { base, start, place } = await step(`Getting ${repo.key} ready`, async () => {
+  const { base, start, place } = await step(context, 'ready', `Getting ${repo.key} ready`, async () => {
     const { base, start } = await startingPoint(repo, job.from, signal, log)
     const problem = await unsupported(repo.path, start)
     if (problem) throw new WorkError('repo_unsupported', problem)
@@ -258,42 +282,66 @@ export async function build(job, { id, agent, model, prompt, home, repo, blocked
 
   onAgent()
   const outcome = await talk({ agent, model, prompt, place, base: start, reads: place.reads, signal, runAgent, agentEnded, emit, limitMs })
-  const cost = outcome.costUsd === undefined ? {} : { costUsd: outcome.costUsd }
+  const cost = costOf(outcome)
   const question = questionOf(outcome.text)
   if (question) return { type: 'question', text: question, ...cost }
 
   onDone()
-  const saved = await step('Saving the changes', () => commit(repo, job, place, { base, start }, wanted))
+  const saved = await step(context, 'save', 'Saving the changes', () => commit(repo, job, place, { base, start }, wanted))
   if (!saved) throw new WorkError('no_changes', `${AGENTS[agent].name} finished without changing a file.${outcome.text ? ` It said: ${outcome.text.slice(0, 1000)}` : ''}`, cost)
   log(`saved ${job.key}, attempt ${job.attempt}, as ${saved.branch} (${saved.head.slice(0, 10)})`)
+  const { action, key, attempt, repository } = job
+  const built = { job: { action, key, attempt, repository }, base, ...saved, text: outcome.text, ...cost }
+  onBuilt(built)
+  return checked(built, place, context)
+}
 
+export async function checkAgain(built, context) {
+  const { repo, blocked, signal, contained, log } = context
+  mayBuild(built.job, repo)
+  if (!await builtHere(repo.path, built.head)) throw new WorkError('commit_missing', `The commit of this build is no longer in ${repo.key} on this computer, so its checks can’t run.`, costOf(built))
+  const dir = buildFolder(context)
+  log(`checks ${built.job.key}, attempt ${built.job.attempt}, again in ${dir}`)
+  const place = await step(context, 'again', 'Starting the checks again after a restart', () => checkout(repo, dir, built.head, built.branch, { signal, contain: blocked ? uncontained : contained, reads: toolFolders(repo.tools) }))
+  return checked(built, place, context)
+}
+
+function whyNoChecks(blocked, restarts) {
+  if (blocked) return `This computer can edit but can't run your checks. ${blocked}`
+  return restarts > MAX_RESTARTS ? `Legan stopped or the computer restarted ${restarts} times before the checks were done, so Legan did not start them again.` : null
+}
+
+async function checked({ job: _job, text, costUsd, restarts = 0, ...saved }, place, { home, repo, blocked, signal, send, secrets = [], checkMs, contained, emit }) {
+  const { dir } = place
+  const skipped = whyNoChecks(blocked, restarts)
   const plainPaths = [[place.code, '.'], [join(dir, 'home'), '~'], [dir, '..'], [homedir(), '~']].flatMap(([path, short]) => [[path, short], [real(path), short]]).filter(([path]) => path).sort(([a], [b]) => b.length - a.length)
   const withoutPaths = text => plainPaths.reduce((clean, [path, short]) => clean.replaceAll(path, short), text)
   const checks = []
-  if (!blocked && repo.checks.length) await place.showCommit(saved.head)
+  if (!skipped && repo.checks.length) await place.showCommit(saved.head)
   for (const [index, { name, command, online = false }] of repo.checks.entries()) {
-    if (blocked) {
-      checks.push({ name, command, status: 'not_run', exitCode: null, durationMs: null, log: null, reason: `This computer can edit but can't run your checks. ${blocked}` })
+    if (skipped) {
+      checks.push({ name, command, status: 'not_run', exitCode: null, durationMs: null, log: null, reason: skipped })
       continue
     }
     const file = join(dir, `out/check-${index + 1}.log`)
     await place.putBack(saved.head, { ignored: index === 0 })
     const sandbox = { folder: place.code, temp: place.temp, ownHome: place.ownHome, reads: place.reads, hidden: [home.home], online }
-    const result = await step(`Running ${name}`, () => runCheck(contained(command, sandbox), { log: file, timeout: checkMs, signal, clean: text => withoutPaths(redact(text, secrets)) }))
+    const result = await step({ emit }, `check-${index + 1}`, `Running ${name}`, () => runCheck(contained(command, sandbox), { log: file, timeout: checkMs, signal, clean: text => withoutPaths(redact(text, secrets)) }))
     signal.throwIfAborted()
     const { needs, ...outcome } = result
-    if (needs && !online && !blocked) outcome.reason = `This check needs the internet, and checks run without it. To allow it, run on that computer: ${allowOnline(repo, command)}`
+    if (needs && !online) outcome.reason = onlineNote(repo, command)
     checks.push({ name, command, ...outcome, log: file })
   }
-  const { files, patch, patchTruncated, redacted } = await evidenceOf(place, base, saved.head, secrets)
+  const { files, patch, patchTruncated, redacted } = await evidenceOf(place, saved.base, saved.head, secrets)
   for (const check of checks) {
     const own = changedBy(check.command, files)
     if (own.length && !check.reason) check.reason = `The agent changed ${own.join(', ')}, which this check runs.`
+    if (check.reason) check.reason = shortened(check.reason)
   }
   const sent = async path => path && (await send(basename(path), path)).fileId
-  const evidence = { repository: repo.key, base, ...saved, files, patch: await sent(patch), patchTruncated, redacted, checks: [] }
+  const evidence = { repository: repo.key, ...saved, files, patch: await sent(patch), patchTruncated, redacted, checks: [] }
   for (const check of checks) evidence.checks.push({ ...check, log: await sent(check.log) })
-  return { type: 'done', text: outcome.text, files: [], evidence, ...cost }
+  return { type: 'done', text, files: [], evidence, ...costOf({ costUsd }) }
 }
 
 export async function forgetOld(root, active, { olderThanMs, now = Date.now(), log }) {

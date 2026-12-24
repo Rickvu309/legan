@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict'
+import { execFileSync, spawn } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { legan } from '../home.mjs'
+
+const HOME = new URL('../home.mjs', import.meta.url).href
+const KNOWS_STARTS = { skip: !['linux', 'darwin'].includes(process.platform) && 'This system gives no start time' }
+
+function place(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-lock-test-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  return { dir, home: legan(dir), lock: join(dir, 'runner.lock') }
+}
+
+function other(t, script = '') {
+  const child = spawn(process.execPath, ['--input-type=module', '-e', `${script}; console.log('ready'); setInterval(() => {}, 1000)`], { stdio: ['ignore', 'pipe', 'inherit'] })
+  t.after(() => child.kill('SIGKILL'))
+  return new Promise(ok => child.stdout.once('data', () => ok(child)))
+}
+
+const locking = dir => `import { legan } from ${JSON.stringify(HOME)}; const held = legan(${JSON.stringify(dir)}).lock(); if (held) throw new Error('held by ' + held)`
+
+test('a lock left by a runner that is gone does not stop the start when another program now has its number', KNOWS_STARTS, async t => {
+  const { dir, home, lock } = place(t)
+  execFileSync(process.execPath, ['--input-type=module', '-e', locking(dir)])
+  const left = readFileSync(lock, 'utf8')
+  const { pid } = await other(t)
+  for (const name of readdirSync(dir)) writeFileSync(join(dir, name), readFileSync(join(dir, name), 'utf8').replace(left, String(pid)))
+  assert.equal(readFileSync(lock, 'utf8'), String(pid))
+  assert.equal(home.lock(), null)
+  assert.equal(readFileSync(lock, 'utf8'), String(process.pid), 'the installer reads the number alone')
+  home.unlock()
+  assert.deepEqual(readdirSync(dir), [])
+})
+
+test('a runner that is working keeps its lock, also one whose lock says only its number', async t => {
+  const { dir, home, lock } = place(t)
+  const { pid } = await other(t, locking(dir))
+  assert.equal(home.lock(), pid)
+  for (const name of readdirSync(dir)) if (join(dir, name) !== lock) rmSync(join(dir, name))
+  assert.equal(home.lock(), pid)
+  home.unlock()
+  assert.ok(existsSync(lock), 'only its own runner removes it')
+})

@@ -34,7 +34,7 @@ A check can still reach servers that run on the same computer, such as a local d
 Your files, your current branch and your uncommitted work are never touched. Two things are added:
 
 - The newest commits of the remote's default branch, as `git fetch` does.
-- One branch for each finished attempt, such as `legan/wo-1-attempt-1`, with one commit in your name.
+- One branch for each finished attempt, such as `legan/wo-1-attempt-1`, with one commit in your name. A hidden Git reference beside it lets Legan find that commit after you add your own on top. Legan removes it with a later build once you've deleted the branch.
 
 Build folders are in `~/.legan/work` and are removed after seven days. The branches stay until you delete them.
 

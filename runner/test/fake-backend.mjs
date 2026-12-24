@@ -274,7 +274,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
     },
     dropEvents(when) { drops.push(when) },
     pollModes, pollTimes,
-    behave(next) { ({ beatMs, holdMs, newest } = { beatMs, holdMs, newest, ...next }) },
+    behave(next) { ({ beatMs, holdMs, newest, cutUploads } = { beatMs, holdMs, newest, cutUploads, ...next }) },
     events: runId => [...runs.get(runId).events.values()].sort((a, b) => a.seq - b.seq),
     until,
     settled: (runId, ms) => until(() => ['done', 'failed', 'stopped', 'waiting_input'].includes(runs.get(runId).status) && runs.get(runId), ms, `run ${runId} to settle`),
