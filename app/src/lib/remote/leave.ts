@@ -8,7 +8,7 @@ import type { TabLocks } from './tabs.ts'
 
 export { clearOthers, sweepLeft as sweepDrafts } from './device.ts'
 export { createTabs } from './tabs.ts'
-export { nextDoor, withNextDoor } from './nextDoor.ts'
+export { nextDoor, withNextDoors } from './nextDoor.ts'
 
 type Leaving = NonNullable<AppState['leaving']>
 
