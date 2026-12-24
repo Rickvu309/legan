@@ -379,10 +379,11 @@ export type OtherReason =
   | 'not_open' | 'windows' | 'offline' | 'paused' | 'runner_outdated' | 'not_reported'
   | 'tailscale_missing' | 'tailscale_stopped' | 'tailscale_key_expired' | 'tailscale_signed_out' | 'tailscale_needs_approval' | 'tailscale_unreadable'
   | 'blocks_incoming' | 'sharing_off' | 'no_address' | 'no_account' | 'two_networks'
+  | 'hub_off' | 'hub_removed' | 'hub_refused' | 'hub_waiting' | 'hub_no_account'
 
 export type OtherComputer = { id: string; name: string; seenAt: string | null; reason: OtherReason | null; on: 'this' | 'other' | 'both' | null; text: string; warning: string | null }
 
-export type OtherComputers = { others: OtherComputer[] }
+export type OtherComputers = { others: OtherComputer[]; hub: OtherComputer | null }
 
 export type MachineGitHub = { host: 'github.com'; state: 'signed_in' | 'signed_out' | 'no_cli' }
 

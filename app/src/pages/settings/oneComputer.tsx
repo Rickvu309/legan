@@ -15,7 +15,7 @@ import { DetailSection, State, readiness, type DetailProps } from './computerLis
 import { installedView } from './accountStates.ts'
 import { ComputerAccounts } from './accounts.tsx'
 import { ComputersPlace, NOT_WINDOWS, ON_WINDOWS, checkWords, givenName, isWindows, problemOf, problemWords, problemsFirst, repositoryName } from './computerFacts.ts'
-import { OtherComputers } from './otherComputers.tsx'
+import { HubReach, OtherComputers } from './otherComputers.tsx'
 import { Readable } from './readable.tsx'
 import { failureOf } from './remoteChannels.ts'
 
@@ -265,7 +265,7 @@ function Sharing({ computer }: DetailProps) {
   )
 }
 
-const SECTIONS: readonly ComponentType<DetailProps>[] = [ComputerAccounts]
+const SECTIONS: readonly ComponentType<DetailProps>[] = [ComputerAccounts, HubReach]
 const BUILD_SECTIONS: readonly ComponentType<DetailProps>[] = [Repositories, ComputerAccounts, Sharing, OtherComputers]
 
 function NothingYet() {
