@@ -107,7 +107,17 @@ You can allow only your own devices. A device with a tag in Tailscale belongs to
 
 ### Use it with Claude Code or Codex
 
-This needs the key that `hub allow` printed. On the other computer, put the key in the terminal first. This keeps it out of the history:
+On a Mac or Linux computer that joined in Legan, one command starts Claude Code with the hub:
+
+```bash
+~/.legan/bin/legan hub run claude
+```
+
+You need no key. Claude Code starts in the folder you are in, with your own settings, plugins and permissions. Whatever you write after `claude` goes to Claude Code, such as `--model` and its name. Only `--settings` can't be used, because Legan needs it.
+
+This counts for that one start, and Legan changes none of your settings files. If the hub is off for a while, Claude Code says so. Turn the hub on and ask again. The session never uses this computer's own sign-in instead, and it can't be sent to the background with `/background`.
+
+For Codex, for a Windows computer, or for a computer you allowed by hand, use the key that `hub allow` printed. On the other computer, put the key in the terminal first. This keeps it out of the history:
 
 ```bash
 read -rs LEGAN_HUB_KEY && export LEGAN_HUB_KEY

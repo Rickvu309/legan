@@ -45,6 +45,7 @@ export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')
       writePrivate(path('repos.json'), { repositories })
     },
     sources: path('sources'),
+    sessions: path('hub-sessions'),
     readSources: () => readJson(path('sources/list.json'), 'Move it away and add your AI sources again.') ?? {},
     writeSources(sources) {
       mkdirSync(path('sources'), { recursive: true, mode: 0o700 })
@@ -90,6 +91,15 @@ function startOf(pid) {
   } catch {
     return null
   }
+}
+
+export const startMark = (pid, start = startOf(pid)) => `${pid}-${createHash('sha256').update(String(start)).digest('hex').slice(0, 16)}`
+
+export function sameStart(mark) {
+  const pid = Number.parseInt(mark, 10)
+  if (!(pid > 1) || !alive(pid)) return false
+  const start = startOf(pid)
+  return !start || mark === startMark(pid, start)
 }
 
 function createdAt(pid) {

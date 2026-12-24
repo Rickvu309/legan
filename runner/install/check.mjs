@@ -325,6 +325,7 @@ async function main() {
       const ended = once(late, 'exit')
       await once(late.stdout, 'data')
       for (const name of ['background.pid', 'runner.lock']) writeFileSync(join(legan, name), String(late.pid))
+      mkdirSync(join(legan, 'hub-sessions/1-left'), { recursive: true })
       const result = await run('bash', [join(legan, 'bin/legan-setup'), '--uninstall'], { ...env, LEGAN_HOME: `${legan}/` })
       assert.deepEqual(await ended, [0, null], 'a runner that ends late wrote its hub files')
       assert.equal(result.status, 0, result.output)

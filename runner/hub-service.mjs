@@ -138,7 +138,7 @@ const linksOf = home => ({ node: join(home.home, 'node', 'bin', 'node'), linked:
 export function hubServiceOf(home, store, { env = process.env, platform = process.platform, userHome = homedir(), run = quiet, launch = detach, tryMs = 1000 } = {}) {
   const { node, linked } = linksOf(home)
   const wanted = { command: [node, linked, 'hub', 'service'], env: serviceEnv(home, env), home: home.home }
-  const { uid } = userInfo()
+  const { uid, username } = userInfo()
   const target = `gui/${uid}/${LABEL}`
   const ask = (command, args) => run(command, args, undefined, (STOP_SECONDS + 15) * 1000)
   const systemctl = async (...args) => !(await ask('systemctl', ['--user', ...args])).failed
@@ -253,7 +253,7 @@ export function hubServiceOf(home, store, { env = process.env, platform = proces
       if (name === 'background' && written() === null) return `This Linux has no user service manager (systemd --user), so after a restart of this computer, ${again}`
       if (name !== 'launchd') {
         const { failed, stdout } = await run('loginctl', ['show-user', String(uid), '--property=Linger'])
-        if (!failed && /^Linger=no$/m.test(stdout)) return 'The hub starts when you log in to this computer and stops when you log out. To keep it on without you, run: loginctl enable-linger'
+        if (!failed && /^Linger=no$/m.test(stdout)) return `The hub starts when you log in to this computer and stops when you log out. To keep it on without you, run: sudo loginctl enable-linger ${username}`
         if (!failed && /^Linger=yes$/m.test(stdout)) return 'It starts by itself after a restart of this computer, and again if it ever stops by accident.'
       }
       return 'It starts by itself when you log in to this computer, and again if it ever stops by accident.'
