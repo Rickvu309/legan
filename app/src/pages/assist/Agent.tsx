@@ -64,7 +64,7 @@ export function Agent() {
   const mail = available('reviews')
   const permissions = [
     { icon: 'docRow', title: linked ? 'Read linked items' : 'Read linked items and team files',
-      text: !linked ? 'Includes files from selected teams.' : mail ? 'Only the issues, files and threads you link.' : 'Only the issues, projects, documents and files you link.', value: settings.enabled ? 'Allowed' : 'Paused' },
+      text: !linked ? 'Includes files from selected teams.' : 'When you assign work, Legan reads the items you link.', value: settings.enabled ? 'Allowed' : 'Paused' },
     mail && { icon: 'mail', title: 'Send an email', text: draftsOnly ? 'Sending is off for this workspace.' : 'You approve every send. Lists of 50+ need a second review.',
       value: draftsOnly ? 'Drafts only' : 'Approval required' },
     mail && { icon: 'shield', title: 'Delete messages', text: 'Legan cannot delete mail.', value: 'Blocked' },

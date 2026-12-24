@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { history, texts } from './testing/chatting.ts'
-import { signIn } from './testing/support.ts'
+import { setup, signIn } from './testing/support.ts'
 import { atWork } from './testing/working.ts'
 
 type Work = Awaited<ReturnType<typeof atWork>>
@@ -465,4 +465,17 @@ for (const [what, path] of [['its message', (id: string) => `/api/bot/entries/${
   assert.equal(texts(s).length, 2)
   assert.deepEqual((await less(work, all[0]?.id)).body['now'], 'morning')
   assert.deepEqual((await less(work, all[0]?.id)).body['now'], 'morning', 'once per notice')
+})
+
+test('many messages behind a /pause take their turn, and another person does not wait for them', async t => {
+  process.env['LEGAN_PG_POOL_MAX'] = '3'
+  const s = await setup(t, { thread: 'on' }).finally(() => delete process.env['LEGAN_PG_POOL_MAX'])
+  const { headers } = await signIn(s, 'an@khachhang.vn')
+  const other = await signIn(s, 'binh@khachhang.vn')
+  const write = async (text: string, n: number) =>
+    (await s.app.request('/api/channels/app/messages', { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ id: `message-${n}`, text, files: [], seen: null }) })).status
+  const sent = Array.from({ length: 24 }, (_, n) => write(n % 4 ? `Message ${n}` : '/pause', n))
+  assert.equal((await s.app.request('/api/bot/history', { headers: other.headers })).status, 200)
+  assert.deepEqual(await Promise.all(sent), sent.map(() => 201))
+  assert.equal((await history(s, headers)).filter(entry => entry.text?.startsWith('No notices until')).length, 6)
 })

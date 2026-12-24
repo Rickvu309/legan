@@ -23,7 +23,7 @@ export const isStep = (requestId: string | null): boolean => requestId?.startsWi
 
 export type Attached = { fileId: string; name: string; path: string }
 
-export type Started = { run: RunView | null; busy: boolean; blockedBy: string | null }
+export type Started = { run: RunView | null; busy: boolean; blockedBy: string | null; isPrivate?: boolean }
 
 export const NOT_STARTED: Started = { run: null, busy: false, blockedBy: null }
 
@@ -143,6 +143,10 @@ export function createSteps({ platform, records, work, kinds, computers, onSettl
         inputs: files.map((f, i) => ({ fileId: f.fileId as RunView['inputs'][number]['fileId'], path: paths[i] ?? f.path })),
       })
     } catch (error) {
+      if (error instanceof HttpError && error.code === 'issue_private') {
+        await db.query('update channels_inbound set step = null, wordless = true where id = any($1) and step = $2 and run_id is null', [members.map(m => m.id), key])
+        return { ...NOT_STARTED, isPrivate: true }
+      }
       if (!(error instanceof HttpError) || error.code !== 'session_busy') throw error
       await db.query('update channels_inbound set step = null where id = any($1) and step = $2 and run_id is null', [members.map(m => m.id), key])
       return { run: null, busy: true, blockedBy: latest?.runId ?? null }
@@ -176,20 +180,21 @@ export function createSteps({ platform, records, work, kinds, computers, onSettl
     return step.members.some(m => m.id === inboundId) ? started : { run: null, busy: true, blockedBy: started.run?.id ?? started.blockedBy }
   }
 
-  async function startNext({ accountId, workItemId }: NextStep): Promise<void> {
+  async function startNext({ accountId, workItemId }: NextStep): Promise<string | null> {
     const issue = await records.issue(accountId, workItemId)
-    if (!issue) return
+    if (!issue) return null
     if (isEnded(issue.status)) {
       const { rowCount } = await db.query('update channels_inbound set waits_for = null, step = null where account_id = $1 and waits_for = $2', [accountId, workItemId])
       log.info('channels.waiting_let_go', { workItemId, messages: rowCount, accountId })
-      return
+      return null
     }
     const latest = await work.latestForIssue(accountId, workItemId)
-    if (isWorking(latest?.state) || (latest?.state === 'lost' && (await mayComeBack(accountId, latest.runId)))) return
+    if (isWorking(latest?.state) || (latest?.state === 'lost' && (await mayComeBack(accountId, latest.runId)))) return null
     const step = await take(accountId, workItemId)
-    if (!step) return
-    const { run } = await begin(accountId, workItemId, step)
+    if (!step) return null
+    const { run, isPrivate } = await begin(accountId, workItemId, step)
     log.info('channels.next_started', { workItemId, messages: step.members.length, runId: run?.id ?? null, accountId })
+    return isPrivate ? step.last : null
   }
 
   async function letGo(accountId: AccountId, { items, channels }: { items: string[]; channels: string[] }): Promise<string[]> {

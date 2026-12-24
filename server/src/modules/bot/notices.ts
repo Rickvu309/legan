@@ -314,7 +314,7 @@ export function createNotices({ platform, identity, work, records, voice, needs,
     look,
     mayGo,
     async pause(tx, accountId, wanted) {
-      await pause(tx, accountId, wanted, clock.now(), zoneFor(await lockPerson(tx, accountId, clock.now()), await needs.zone(accountId)))
+      await pause(tx, accountId, wanted, clock.now(), zoneFor(await lockPerson(tx, accountId, clock.now()), await needs.zone(accountId, { tx })))
     },
     routes(app) {
       app.get('/bot/notices', async ctx => ctx.json(await view(await identity.requireAccount(ctx))))

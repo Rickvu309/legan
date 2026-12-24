@@ -54,7 +54,7 @@ const SAID_TO_LEGAN = new Set(['armed', 'unsupported'])
 export async function keep(tx: Queryable, conversation: BotHandle, row: Kept, heard: Heard & { origin: Origin }): Promise<void> {
   if (!row.accountId || !(SAID.has(row.status) || (row.reason && SAID_TO_LEGAN.has(row.reason)))) return
   if (row.album && heard.kind === 'message') {
-    const { rows } = await tx.query<{ id: InboundId }>('select id from channels_inbound where account_id = $1 and album = $2 order by seq limit 1', [row.accountId, row.album])
+    const { rows } = await tx.query<{ id: InboundId }>('select id from channels_inbound where account_id = $1 and album = $2 and text_deleted_at is null order by seq limit 1', [row.accountId, row.album])
     const first = rows[0]?.id
     if (first && first !== row.id) return conversation.join(tx, row.accountId, first, { text: heard.text, files: heard.content.files, refs: heard.refs, origin: heard.origin, at: row.at })
   }
