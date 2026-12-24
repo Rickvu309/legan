@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkSpec } from '../../../../shared/index.ts'
 import { account, bench, MARK, REPO, type Paired } from './testing/router.ts'
+import { newAccount, setup } from './testing/setup.ts'
 
 type Bench = Awaited<ReturnType<typeof bench>>
 
@@ -140,4 +141,59 @@ test('a delivery takes no place, and with ROUTER=off there is no limit', async (
   const desk = await off.computer('Desk', [account('claude', MARK)])
   await five(off)
   assert.equal((await off.claim(desk)).length, 5)
+})
+
+test('a waiting job keeps its place when the server starts again, and the running ones still count', async () => {
+  const s = await bench()
+  const laptop = await s.computer('Laptop')
+  const ids = await five(s) as [never, never, never, never, never]
+  const [a, b, c, d, e] = ids
+  const given = await s.claim(laptop)
+  const before = await reasons(s, ids)
+  const again = await setup({ database: s.platform.database, start: s.platform.clock.now() })
+  const now = async (list: typeof ids) => {
+    again.platform.clock.advance(5_000)
+    for (let i = 0; i < 5; i++) await again.runs.sweep()
+    const runs = await Promise.all(list.map(id => again.runs.get(s.person.accountId, id)))
+    return [runs.map(run => run?.state), runs.map(run => run?.queuedReason)]
+  }
+  assert.deepEqual(await now(ids), [['running', 'running', 'queued', 'queued', 'queued'], before])
+  const taken = async (running: string[]) => (await again.claim(laptop.token, running)).map(run => run.id)
+  assert.deepEqual(await taken([a, b]), [])
+  assert.equal((await again.report(laptop.token, a, given.find(run => run.id === a)?.leaseToken ?? '', [{ seq: 1, type: 'started' }, { seq: 2, type: 'done', text: 'Done.' }])).status, 200)
+  assert.deepEqual(await taken([b]), [c])
+  assert.deepEqual((await now([d, e] as never))[1], ['Waiting for “Laptop”. This is next.', 'Waiting for “Laptop”. 1 job is ahead.'])
+})
+
+test('checks count toward the limit like a build', async () => {
+  const s = await bench()
+  const laptop = await s.computer('Laptop')
+  const builds = []
+  for (const n of [1, 2, 3]) builds.push((await buildOn(s, laptop, laptop, n)).id)
+  await s.platform.db.query("update runs_runs set kind = 'checks' where id = any($1)", [builds])
+  const chat = await s.start()
+  assert.equal(chat.queuedReason, 'Waiting for “Laptop”. 1 job is ahead.')
+  assert.deepEqual((await s.claim(laptop)).map(run => run.id), builds.slice(0, 2))
+})
+
+test('a build that waits for a newer Legan holds no place, so the other jobs on that computer start', async () => {
+  const s = await bench()
+  const laptop = await s.computer('Laptop')
+  for (const n of [1, 2]) await buildOn(s, laptop, laptop, n)
+  await s.poll(laptop, undefined, ['held'], undefined, { repos: undefined, commands: undefined })
+  await s.settled()
+  const chat = await s.start()
+  const given = (await s.poll(laptop, undefined, [], undefined, { repos: undefined, commands: undefined })).flatMap(command => command.type === 'run' ? [command.run.id] : [])
+  assert.deepEqual([chat.queuedReason, given], [null, [chat.id]])
+})
+
+test('another person’s turn of the conversation does not wait for mine', async () => {
+  const s = await bench()
+  const laptop = await s.computer('Laptop')
+  const colleague = newAccount()
+  const theirs = await s.computer('Theirs', undefined, undefined, colleague)
+  const mine = await s.start({ kind: 'thread' })
+  const other = await s.start({ kind: 'thread', startedBy: colleague })
+  assert.deepEqual([mine.queuedReason, other.queuedReason], [null, null])
+  assert.deepEqual((await Promise.all([s.claim(laptop), s.claim(theirs)])).flat().map(run => run.id), [mine.id, other.id])
 })

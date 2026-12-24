@@ -331,9 +331,9 @@ const TAKES_NO_PLACE: ReadonlySet<WorkKind> = new Set(['delivery', 'thread'])
 const homeOf = (work: WorkSpec | null, { places }: Known): string | null =>
   (work?.action === 'build' && places.find(place => place.own.split('/')[0] === work.account)?.machine) || null
 
-const jobOf = (row: Pick<Placed, 'id' | 'kind' | 'work' | 'factory' | 'document_id'>, machine: string | null, known: Known): Job => {
+const jobOf = (row: Pick<Placed, 'id' | 'kind' | 'work' | 'factory' | 'document_id' | 'started_by'>, machine: string | null, known: Known): Job => {
   const kind = kindOf(row)
-  return { id: row.id, machine, lender: homeOf(row.work, known), counts: !TAKES_NO_PLACE.has(kind), turn: kind === 'thread' }
+  return { id: row.id, machine, lender: homeOf(row.work, known), counts: !TAKES_NO_PLACE.has(kind), turn: kind === 'thread' ? row.started_by : null }
 }
 
 function placedAt(row: Placed, known: Known): string | null {
@@ -341,7 +341,8 @@ function placedAt(row: Placed, known: Known): string | null {
     const look = placeAgain(kindOf(row), row.bound, row.started_by, known, needsModes(row))
     return look.waits ? null : look.machine
   }
-  return known.computers.find(c => c.id === row.machine_id)?.state === 'ready' ? row.machine_id : null
+  const ready = known.computers.find(c => c.id === row.machine_id)?.state === 'ready' && (!row.work || known.builders.has(String(row.machine_id)))
+  return ready ? row.machine_id : null
 }
 
 const turnOf = (line: InLine | undefined, { computers }: Known): Waiting | null =>
@@ -1029,6 +1030,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         [`${c.id}/${agent}`, startsWork(c, triesWindows(accountId)) ? 'runner_outdated' : 'windows'] as const))),
       knowModes: new Set(computers.filter(c => knowsModes(c.runnerVersion ?? null)).map(c => c.id)),
       limits: new Map(computers.map(c => [c.id, c.atOnce])),
+      builders: new Set(computers.filter(canBuild).map(c => c.id)),
     }
   }
 
@@ -1427,7 +1429,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const freshPrompt = resume ? await promptFor(null) : null
       const now = clock.now()
       const target = targetOf(computers, chosen ? chosen.bound?.only as MachineId | null : input.machineId)
-      const next: Job = { id, machine: chosen?.machine ?? null, lender: null, counts: !TAKES_NO_PLACE.has(kind), turn: kind === 'thread' }
+      const next: Job = { id, machine: chosen?.machine ?? null, lender: null, counts: !TAKES_NO_PLACE.has(kind), turn: kind === 'thread' ? input.startedBy : null }
       const waiting = chosen ? chosen.waiting ?? turnOf((await inLine(tx, accountId, known, { next })).get(id), known) : waitingForRun(computers.filter(c => mayUse(c, input.startedBy)), signIns, { agent, work: null, mode: reach.mode }, target.machineId, target.moved, triesWindows(accountId))
       const inserted = await one(
         tx,
@@ -1491,7 +1493,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const agent = chosen?.agent ?? answered?.agent ?? input.agent ?? 'claude'
     const model = chosen ? chosen.model : input.model
     const id = newId('run', clock.now().getTime())
-    const next = known && jobOf({ id, kind, work: input.work, factory: null, document_id: null }, input.machineId, known)
+    const next = known && jobOf({ id, kind, work: input.work, factory: null, document_id: null, started_by: input.startedBy }, input.machineId, known)
     const waiting = waitingForWork(computer) ?? (next && turnOf((await inLine(tx, accountId, known, { next })).get(id), known))
     const inserted = await one(
       tx,

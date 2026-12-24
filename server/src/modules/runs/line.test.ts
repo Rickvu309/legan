@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { lineUp, type Job } from './line.ts'
 
-const job = (id: string, more: Partial<Job> = {}): Job => ({ id, machine: 'laptop', lender: null, counts: true, turn: false, ...more })
+const job = (id: string, more: Partial<Job> = {}): Job => ({ id, machine: 'laptop', lender: null, counts: true, turn: null, ...more })
 const two = () => 2
 const shown = (queued: Job[], started: Job[] = [], limit: (machine: string) => number = two) => [...lineUp(queued, started, limit)].map(([id, { machine, ahead }]) => `${id} ${machine} ${ahead}`)
 
@@ -23,10 +23,11 @@ test('a build that uses another computer’s account counts on both, and waits f
   assert.deepEqual(shown([job('c', { lender: 'laptop' }), job('d')]), [])
 })
 
-test('a turn of the conversation takes no place and starts on a full computer, and only one at a time', () => {
-  const turn = (id: string) => job(id, { counts: false, turn: true })
+test('a turn of the conversation takes no place and starts on a full computer, and only one at a time for each person', () => {
+  const turn = (id: string, person = 'me') => job(id, { counts: false, turn: person })
   assert.deepEqual(shown([turn('t'), turn('u'), job('c')], [job('a'), job('b')]), ['u null 0', 'c laptop 0'])
   assert.deepEqual(shown([turn('u')], [turn('t')]), ['u null 0'])
+  assert.deepEqual(shown([turn('u', 'you'), turn('v', 'you')], [turn('t')]), ['v null 0'])
 })
 
 test('a job that is placed nowhere takes no place in a line', () => {

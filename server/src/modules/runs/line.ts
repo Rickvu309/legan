@@ -1,4 +1,4 @@
-export type Job = { id: string; machine: string | null; lender: string | null; counts: boolean; turn: boolean }
+export type Job = { id: string; machine: string | null; lender: string | null; counts: boolean; turn: string | null }
 
 export type InLine = { machine: string | null; ahead: number }
 
@@ -14,12 +14,12 @@ export function lineUp(queued: readonly Job[], started: readonly Job[], limitOf:
   const taken = placesTaken(started)
   const waiting = new Map<string, number>()
   const line = new Map<string, InLine>()
-  let turn = started.some(job => job.turn)
-  for (const { id, machine, lender, counts, turn: isTurn } of queued) {
+  const answering = new Set(started.map(job => job.turn))
+  for (const { id, machine, lender, counts, turn } of queued) {
     if (!machine) continue
-    if (isTurn) {
-      if (turn) line.set(id, { machine: null, ahead: 0 })
-      turn = true
+    if (turn) {
+      if (answering.has(turn)) line.set(id, { machine: null, ahead: 0 })
+      answering.add(turn)
     }
     if (!counts) continue
     const places = [...new Set([machine, lender])].filter(at => at !== null)
