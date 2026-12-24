@@ -165,6 +165,7 @@ export function createApi({ server, token, log = () => {} }) {
     me: ({ timeout } = {}) => send('GET', '/api/runner/me', answer => word(answer?.machineId), { timeout }),
     forget: () => send('DELETE', '/api/runner/me', nothing),
     poll,
+    checked: json => send('POST', '/api/runner/checks', nothing, { json }),
     accounts: () => send('GET', '/api/runner/accounts', answer => Array.isArray(answer?.accounts)),
     disconnectAccount: agent => send('DELETE', `/api/runner/accounts/${encodeURIComponent(agent)}`, nothing),
     grants: {
