@@ -5,6 +5,7 @@
     "result": "Word",
     "kind": "document",
     "template": "consulting-memo",
+    "fits": ["thread"],
     "inputs": [
       { "id": "thread", "label": "Email thread", "example": "From: Mai, 12 Jan\nWe can deliver by 6 March.", "missing": "Paste the email thread or attach it.", "optional": false, "takes": ["text", "file"] },
       { "id": "reader", "label": "Reader", "example": "Finance director", "missing": "Name the reader.", "optional": false, "takes": ["text"] },
@@ -14,9 +15,11 @@
       "Write a short memo for the reader they name, who has not read the thread. Open with two lines on where things stand. Then: what was agreed, with the date of the message that agreed it; the open points, each with its owner; the next steps, each with its owner and date.",
       "When a later message changes an earlier one, the later one counts. Keep the exact words of a commitment, a price or a date.",
       "Leave out what the person asks to leave out, and do not hint at it in the memo. Leave out greetings and scheduling too.",
-      "An open point or a next step that nobody took has no owner: write that the owner is still to be named, and name nobody by guess."
+      "An open point or a next step that nobody took has no owner: write that the owner is still to be named, and name nobody by guess.",
+      "Agreed is only what both sides have said; what one side said stands as asked for or offered.",
+      "When the source makes no recommendation, say in the memo itself that yours is the writer’s own judgement and name the strongest reason against it, and let an action that depends on something still open say on what."
     ],
-    "checks": "each commitment, price and date in the memo, with the message it came from; dates or amounts that disagree between messages, with both; next steps with no owner"
+    "checks": "a commitment, price or date that a later message changed or that messages disagree on, with both; one that only one side has said and the other has not confirmed; open points and next steps with no owner or date"
   },
   {
     "id": "one-page-brief",
@@ -24,6 +27,7 @@
     "result": "Word",
     "kind": "document",
     "template": null,
+    "fits": ["file"],
     "inputs": [
       { "id": "source", "label": "Source file", "example": null, "missing": "Attach the source file.", "optional": false, "takes": ["file"] },
       { "id": "reader", "label": "Reader", "example": "Finance director", "missing": "Name the reader.", "optional": false, "takes": ["text"] },
@@ -33,9 +37,10 @@
       "Write one page, about 350 words at most with any table counted, for the reader they name. Cut the least useful point rather than run to a second page.",
       "Open with the decision they must make and your recommendation. Then three to five short sections with headings: what the file shows, the options with their cost and timing when the file gives them, and the risk that matters most to this decision.",
       "Read the whole file before you write. Take every figure and date from it, with its unit, and do not add facts from elsewhere.",
-      "Where the file does not support an answer, say in the brief what is not known, in one line."
+      "Where the file does not support an answer, say in the brief what is not known, in one line.",
+      "When the source makes no recommendation, say in the brief itself that yours is the writer’s own judgement and name the strongest reason against it, and let an action that depends on something still open say on what."
     ],
-    "checks": "each figure in the brief, with its page, slide or sheet row; each claim the file does not support or only half supports; anything the decision needs that the file does not say"
+    "checks": "a figure or claim that the file gives in two ways, with both places; a claim the file does not support or only half supports; an estimate or a figure you worked out that the recommendation rests on; anything the decision needs that the file does not say"
   },
   {
     "id": "proposal",
@@ -43,6 +48,7 @@
     "result": "Word",
     "kind": "document",
     "template": null,
+    "fits": [],
     "inputs": [
       { "id": "template", "label": "Document template", "example": null, "missing": "Choose a document template.", "optional": false, "takes": ["template"] },
       { "id": "notes", "label": "Client notes", "example": "Two workshops for the regional teams", "missing": "Add the client notes.", "optional": false, "takes": ["text", "file"] },
@@ -55,7 +61,7 @@
       "Use the fees exactly as given. If they gave none, write in the fees part that the fees are still to be agreed. Never work out or suggest a price.",
       "Take names, dates and quantities from the notes, and leave open what the notes leave open."
     ],
-    "checks": "the fees, each date and each part of the scope, with where it came from; missing fees; a place where the notes and the scope disagree; each template field that is still empty"
+    "checks": "a place where the notes and the scope disagree; something the client asks for that the proposal leaves out; missing fees; the template fields that are still empty; a fee, date or part of the scope that you had to read into what they gave"
   },
   {
     "id": "board-deck",
@@ -63,6 +69,7 @@
     "result": "PowerPoint",
     "kind": "deck",
     "template": null,
+    "fits": ["file"],
     "inputs": [
       { "id": "report", "label": "Report", "example": null, "missing": "Attach the report or choose a Legan document.", "optional": false, "takes": ["document", "file"] },
       { "id": "slides", "label": "Number of slides", "example": "6", "missing": "Enter a whole number of slides from 1 to 30.", "optional": false, "takes": ["number"], "start": 6, "min": 1, "max": 30 },
@@ -74,6 +81,6 @@
       "Give each slide one message, as its title, and presenter notes that say where in the report its figures stand.",
       "Use the report’s figures as they are. Add nothing the report does not say, and mark an estimate as an estimate."
     ],
-    "checks": "each figure on a slide that differs from the report, or that you worked out from it; each estimate; anything on a slide, or needed for a decision, that the report does not say"
+    "checks": "a total or figure in the report that does not add up or that disagrees with another; figures you worked out, with how; estimates; figures the report leaves empty; anything a decision needs that the report does not say"
   }
 ]

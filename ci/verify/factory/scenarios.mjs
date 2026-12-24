@@ -267,7 +267,8 @@ export const SCENARIOS = {
   'proxy-permission': {
     what: 'reaching the proxy gives nothing: only the right computer opens it, once, in time, with a permission it opened first',
     async run(w) {
-      const { target, proxy } = await lent(w)
+      const { target, proxy, account } = await lent(w)
+      for (const { machine } of [target, account]) await w.must('PUT', `/machines/${machine}/at-once`, { atOnce: 3 })
       const mine = w.bench.computers.build.address
       await w.lose('build')
       const held = []

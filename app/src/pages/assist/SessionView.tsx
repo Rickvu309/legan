@@ -17,6 +17,8 @@ import { limitTitle, resetLine } from './planLimit.ts'
 import { pendingRerun, withRerun } from './rerun.ts'
 import { useDraft } from './drafts.ts'
 import { keepExtras, useKeptExtras } from './keptExtras.ts'
+import { AccountLine } from './AccountLine.tsx'
+import { useWorkTarget } from './workTarget.ts'
 import { useReplySources } from './replySources.ts'
 import { useSources } from './Sources.tsx'
 import { QuoteChip } from './kit/QuotedText.tsx'
@@ -33,6 +35,7 @@ import { PromptBubble, Shimmer } from './kit/bubbles.tsx'
 import { SentWith } from './SentWith.tsx'
 import { Markdown } from './kit/Markdown.tsx'
 import { QuietSteps, RecordLinks } from './kit/RecordText.tsx'
+import { placeOf, whyOf } from '../../lib/why/why.ts'
 import { useReveal } from './useReveal.ts'
 import { writingTail } from './writingTail.ts'
 import { useLiveSession } from '../../lib/remote/index.ts'
@@ -101,7 +104,7 @@ export function sessionMenuItems(session: Session, inWork = true) {
   const items: (MenuItem | '' | false | null | undefined)[] = [
     agent && { header: agent },
     pendingRerun(session, getState().rerunning?.[session.id]) ? null : isLive(run)
-      ? { id: 'stop', label: 'Stop', icon: 'asStop', onSelect: () => stopWork(session.id) }
+      ? { id: 'stop', label: 'Stop', icon: 'stop', onSelect: () => stopWork(session.id) }
       : { id: 'again', label: 'Run again', icon: 'asUp', onSelect: () => runAgain(session.id) },
     inWork && { id: 'work', label: 'Open in Work', icon: 'openOut', onSelect: () => navigate('/workbench/' + session.id) },
     { separator: true },
@@ -217,6 +220,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
           ...kind && !hideEnding ? [<RunEnd key="end" kind={kind} run={run!} a={endNote} className={endNote ? late(keyOf(endNote)) : ''}
             onAgain={run === last && !asked && (run.state !== 'lost' || back) ? () => runAgain(session.id) : null} refused={run === last ? refused : null} />] : [],
         ]
+        const whyOpen = run && !folded && (running || !work.length || ENDED_BADLY.has(run.state))
         const again = rerunOf(i) && (run!.claimedAt ?? run!.startedAt)
         let tries = 1
         while (rerunOf(i - tries + 1) && i - tries >= 0) tries++
@@ -229,6 +233,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
             {prompts.map((a, n) => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} onRetry={retry} onDiscard={discard} sentSession={stored} sentRun={run && n === prompts.length - 1 ? run : null} />)}
             {run?.startedFrom && <p className="ses-rerun">Sent by email from {run.startedFrom}.</p>}
             {run?.continued && <p className="ses-rerun">Continued from the saved text.</p>}
+            {whyOpen && <RunWhy run={run} />}
             {!run
               ? activities[0]!.reply !== 'failed' && <RunWork items={[]} live reply={activities[0]!.reply} />
               : running
@@ -236,6 +241,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
               : (
                 <RunWork run={run} after={after} fold={work.length > 0 && (
                   <WorkedFor seconds={runSeconds(run) ?? 0} stopped={run.state === 'stopped'} ending={ending!} arrived={!ending && !known.current!.ended.has(run.id)}>
+                    {!whyOpen && <RunWhy run={run} />}
                     <RunWork items={work} run={run} />
                   </WorkedFor>
                 )} />
@@ -326,6 +332,18 @@ function useRunMachines() {
   const names = useMemo(() => new Map<string, string>(JSON.parse(named)), [named])
   return (run: Run) => names.get(run.id) ?? null
 }
+
+function RunWhy({ run }: { run: Run }) {
+  const text = useStore(s => {
+    const record = s.agentRuns?.find(r => r.id === run.id)
+    if (!record?.choice || record.state === 'queued') return ''
+    const { what, why } = whyOf(record, placeOf(record.machine, computersOf(s)))
+    return isLive(record) ? what : `${what} ${why}`
+  })
+  return text && <p className="ses-why">{text}</p>
+}
+
+const ENDED_BADLY: ReadonlySet<string> = new Set(['failed', 'stopped', 'lost'])
 
 function useComputerBack(run: Run | undefined) {
   return useStore(s => {
@@ -768,6 +786,7 @@ export function SessionReply({ session, placeholder = 'Reply to Legan…' }: { s
   const { sources = [], onSourcesChange = () => {}, uploads } = attach.pill
   const { chips } = useSources(sources, onSourcesChange)
   const { quote } = useKeptExtras(draft) as { quote: { label: string; text: string; documentId?: string } | null }
+  const { uses } = useWorkTarget({ kind: 'chat', sessionId: session.id, documentId: quote?.documentId, sources, files: uploads?.ready })
   const reason = failedFiles(uploads?.files ?? []) ?? (uploads?.uploading ? 'Your files are still uploading.' : null)
   const send = (body?: string) => {
     if (reason) return
@@ -783,7 +802,8 @@ export function SessionReply({ session, placeholder = 'Reply to Legan…' }: { s
       <Composer variant="reply" className="ses-reply" value={text} onChange={setText} onSubmit={send} submitLabel="Reply" submitting={sending || !!reason} submitReason={text.trim() ? reason ?? undefined : undefined}
         leading={<Avatar id={me} size={18} />}
         placeholder={placeholder} disabled={live}
-        footerRight={(live || sending) && <Button size="sm" icon="asStop" onClick={() => stopWork(session.id)}>Stop</Button>} />
+        footerRight={(live || sending) && <Button size="sm" icon="stop" onClick={() => stopWork(session.id)}>Stop</Button>} />
+      {!live && <AccountLine uses={uses} />}
     </div>
   )
 }

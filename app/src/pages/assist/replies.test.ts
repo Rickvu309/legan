@@ -181,7 +181,7 @@ test('every runs call goes through send or sendReply, which clear only after it 
     assert.match(line, /\b(?:send|sendReply)\(.*\(\) => $/, `a runs call outside send: ${line.trim()}`)
   }
   const pages = readdirSync(here, { recursive: true, encoding: 'utf8' }).filter(f => /\.tsx?$/.test(f) && !/\.(stories|test)\./.test(f) && f !== 'sessions.ts')
-  for (const file of pages) assert.doesNotMatch(source(file), /api\(\)\.runs\./, `${file} calls the runs API outside sessions.ts`)
+  for (const file of pages) assert.doesNotMatch(source(file), /api\(\)\.runs\.(?!resolve\()/, `${file} calls the runs API outside sessions.ts`)
 })
 
 const failing = (error: unknown) => () => Promise.reject(error)

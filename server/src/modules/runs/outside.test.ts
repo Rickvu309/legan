@@ -50,7 +50,7 @@ async function begin(router = true) {
   }
   const project = (files: Array<{ file?: RunFile; name: string; excerpt?: string[]; outside?: true }>) =>
     write('projects', 'p-1', { name: 'Audit', files: files.map(({ file: held, ...entry }) => ({ id: held?.fileId ?? entry.name, usedByLegan: true, ...entry, ...(held && { fileId: held.fileId }) })) })
-  return { s, accountId, token, machineId, write, issue, file, post, allow, finish, claimOne, run, project }
+  return { s, headers: browser.headers, accountId, token, machineId, write, issue, file, post, allow, finish, claimOne, run, project }
 }
 
 const issueOf = (s: Setup, accountId: AccountId, id: string) => s.record(accountId, 'issues', id)
@@ -283,7 +283,8 @@ for (const [router, TOO_OLD] of [
   [true, 'Legan on “Quan laptop” is too old. It updates itself when it is idle, and the work begins.'],
 ] as const) {
   test(`a computer whose Legan can’t keep the web off waits with marked work and says why, and still gets the rest, with the rule ${router ? 'on' : 'off'}`, async () => {
-    const { s, accountId, token, issue } = await begin(router)
+    const { s, accountId, token, issue, machineId, headers } = await begin(router)
+    assert.equal((await s.request('PUT', `/api/machines/${machineId}/at-once`, { headers, body: { atOnce: 4 } })).status, 200)
     await issue('MKT-1', { outside: true })
     await s.poll(token, [], [CLAUDE, CODEX], { version: '0.2.34' })
     const marked = await s.start(accountId, { sessionId: 'ses-marked', issueId: 'MKT-1' })
@@ -578,4 +579,46 @@ test('what a run from before wrote is judged by everything that run was given, a
     assert.equal(await s.runs.wroteOutside(accountId, started.id), outside, name)
   }
   assert.equal(await s.runs.wroteOutside(accountId, 'run_gone' as Parameters<typeof s.runs.wroteOutside>[1]), true)
+})
+
+test('the text of the person’s own document says nothing against old work, and every other cause still counts', async () => {
+  const { s, accountId, write, issue, file, project, run, finish } = await begin()
+  const text: RunFile = { ...(await file('report.md', 'export')), path: 'report.md' }
+  const held = (clean: boolean) => ({
+    named: async (_id: string, inputs: readonly RunFile[]) => inputs.map(input => (input.fileId === text.fileId ? { ...input, document: 'doc-1' } : input)),
+    clean: async () => clean,
+  })
+  await write('documents', 'doc-1', { title: 'Mine', body: [], outside: true })
+  await issue('MKT-1', { outside: true })
+  await issue('MKT-2')
+  const mail = await file('mail.txt', 'channel')
+  await project([{ file: mail, name: 'mail.txt' }])
+  await issue('MKT-3', { project: 'p-1' })
+  const theirs = await s.files.put(accountId, { name: 'outside.csv', body: new TextEncoder().encode('a,b'), source: 'run', outside: true })
+  const gone = await file('gone.txt')
+  const cases: Array<[string, Parameters<Setup['start']>[1], boolean]> = [
+    ['its own text only', {}, false],
+    ['a marked item', { issueId: 'MKT-1' }, true],
+    ['an item that is gone', { issueId: 'MKT-9' }, true],
+    ['a file of a message', { inputs: [mail] }, true],
+    ['an upload', { inputs: [await file('own.txt')] }, true],
+    ['a file of a message in the project', { issueId: 'MKT-3', inputs: [mail] }, true],
+    ['a file of work nobody has judged', { inputs: [await file('old.csv', 'run')] }, true],
+    ['a file of work without the web', { inputs: [{ fileId: theirs.id, path: 'inputs/outside.csv' }] }, true],
+    ['another file Legan made', { inputs: [await file('other.md', 'export')] }, true],
+    ['a file that is gone', { inputs: [gone] }, true],
+  ]
+  for (const [name, extra, outside] of cases) {
+    const { started, spec } = await run(extra)
+    await finish(spec)
+    await s.platform.db.query('update runs_runs set mode = null, inputs = $2 where id = $1', [started.id, JSON.stringify([...(extra?.inputs ?? []), text])])
+    if (name === 'a file that is gone') await s.files.remove(accountId, gone.fileId)
+    assert.equal(await s.runs.wroteOutside(accountId, started.id, { afresh: true, held: held(true) }), outside, name)
+    assert.equal(await s.runs.wroteOutside(accountId, started.id, { afresh: true, held: held(false) }), true, `${name}, on a marked text`)
+    assert.equal(await s.runs.wroteOutside(accountId, started.id, { afresh: true }), true, `${name}, with no name for the text`)
+  }
+  const known = await run()
+  await finish(known.spec)
+  await s.platform.db.query("update runs_runs set mode = 'outside' where id = $1", [known.started.id])
+  assert.equal(await s.runs.wroteOutside(accountId, known.started.id, { afresh: true, held: held(true) }), true)
 })

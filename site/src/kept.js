@@ -3,6 +3,7 @@
   const LEFT = 'legan.left.'
   const TAKEN = 'legan.taken.'
   const PLACE = 'legan.place.'
+  const CHOICE = 'legan.choose.last.'
   const REST = 'task'
   const OWNERS = [['factory', /^(?:factory(?:-chat)?|attempt):/]]
   const HERE = `${location.protocol}//${location.host}`
@@ -194,12 +195,16 @@
     agreed.delete(account)
   }
 
+  function wipe(account) {
+    const own = [PREFIX + account, `${PREFIX}documents.${account}`, CHOICE + account]
+    for (const name of Object.keys(localStorage)) if (own.includes(name) || [`${PREFIX}changes.${account}.`, `${PREFIX}documents.${account}.`, `${PREFIX}one.${account}.`].some(prefix => name.startsWith(prefix))) localStorage.removeItem(name)
+  }
+
   async function sweep(account) {
     for (const mark of Object.keys(localStorage).filter(name => name.startsWith(LEFT))) {
       const other = mark.slice(LEFT.length)
       if (other === account || (await locksOf(other))?.length !== 0) continue
-      const own = [PREFIX + other, `${PREFIX}documents.${other}`]
-      for (const name of Object.keys(localStorage)) if (own.includes(name) || [`${PREFIX}changes.${other}.`, `${PREFIX}documents.${other}.`, `${PREFIX}one.${other}.`].some(prefix => name.startsWith(prefix))) localStorage.removeItem(name)
+      wipe(other)
     }
   }
 
@@ -237,7 +242,8 @@
 
   const VISITS = {
     async visit({ account, tab }, origin) {
-      if (!APP_LIVES_HERE || !navigator.locks || typeof tab !== 'string' || !/^[\d-]+$/.test(tab)) return null
+      if (!navigator.locks || typeof tab !== 'string' || !/^[\d-]+$/.test(tab)) return null
+      if (!APP_LIVES_HERE && !(await locksOf(account))?.length) return null
       visit(account, tab, origin)
       return { held: await locksOf(account) }
     },
@@ -276,7 +282,10 @@
 
   const ANSWERS = {
     async list({ account, app }) {
-      if (APP_LIVES_HERE && localStorage.getItem(LEFT + account) !== null) return { drafts: [], held: [] }
+      const left = localStorage.getItem(LEFT + account)
+      const givenUp = NOBODY_LOGS_OUT_HERE && left !== null && left !== '1'
+      if ((APP_LIVES_HERE && left !== null) || (givenUp && (await locksOf(account))?.length !== 0)) return { drafts: [], held: [] }
+      if (givenUp) wipe(account)
       if (!APP_LIVES_HERE) localStorage.removeItem(LEFT + account)
       if (!NOBODY_LOGS_OUT_HERE) await sweep(account)
       const open = await locksOf(account)
@@ -293,6 +302,7 @@
       return { gone }
     },
     async forget({ account, places }) {
+      localStorage.removeItem(CHOICE + account)
       if (!APPS) localStorage.setItem(LEFT + account, '1')
       const gone = await writing(() => remove(account, places ?? [...handed.keys()].filter(key => key.startsWith(`${account}\n`)).map(key => key.slice(account.length + 1))))
       if (!APP_LIVES_HERE || (await locksOf(account))?.length === 0) await forgetWorkspace().catch(() => {})

@@ -1,5 +1,5 @@
 metadata:
-  purpose: The page at legan.app after sign-in, where a person chooses the task app or the Factory.
+  purpose: The page at legan.app where a person chooses a product, after sign-in or from the workspace menu.
 layer: feature
 public: [Choose.tsx]
 dependencies:

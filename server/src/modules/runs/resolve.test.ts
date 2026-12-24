@@ -103,7 +103,7 @@ test('the answer before sending is what a turn of the conversation with Legan th
     assert.deepEqual(await row(), { agent: 'claude', source: chosen?.source, source_reason: chosen?.reason, computer_reason: chosen?.because, model: chosen?.model }, `settings ${at}`)
     const [onDesk, onLaptop] = [await s.claim(s.desk), await s.claim(s.laptop)]
     assert.deepEqual([[...onDesk, ...onLaptop].map(run => run.sessionId), (onDesk.length ? s.desk : s.laptop).machineId], [[`turn_${at}`], chosen?.machine], `settings ${at}`)
-    await turns.stop(s.person.accountId, `turn_${at}`)
+    for (const run of [...onDesk, ...onLaptop]) await s.finish(onDesk.length ? s.desk : s.laptop, run.id, run.leaseToken)
   }
 })
 

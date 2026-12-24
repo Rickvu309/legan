@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { HubAccount, HubReport, SourcePlace } from '../../../../shared/index.ts'
+import { newId } from '../../platform/index.ts'
+import { hubTargetFor, workTargets } from './availability.ts'
+import { isHubKey, placesOf, type JoinedHub } from './hubPlaces.ts'
+import { HUB_JOBS_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
+import type { Computer } from './store.ts'
+
+const REPO = 'github.com/example/shop'
+const KEY = 'claude/hub/desktop'
+const held = (over: Partial<HubAccount> = {}): HubAccount => ({ id: 'acc-1', label: 'Work key', kind: 'key', form: 'anthropic', on: true, ...over })
+const report = (over: Partial<HubReport> = {}): HubReport => ({ address: '100.64.0.9:47820', version: null, accounts: [held()], callers: [], ...over })
+const join = (over: Partial<JoinedHub> = {}): JoinedHub => ({ id: 'join_1', caller: 'laptop', hub: 'desktop', name: 'Desktop', answering: true, report: report(), ...over })
+const agent = (problem?: string, id = 'claude') => ({ id, name: id, version: '2.1.347', model: null, ...(problem && { problem }) })
+const computer = (over: Partial<Computer> = {}): Computer => ({
+  id: 'laptop', name: 'Laptop', owner: 'acct_1', os: 'macOS 26.1', status: 'online', pausedAt: null, agents: [agent('signed_out'), agent('signed_out', 'codex')], repos: [{ key: REPO, name: 'shop', defaultBranch: 'main', host: 'github', checks: [] }],
+  commands: true, proxy: null, runnerVersion: HUB_JOBS_FROM, ...over,
+}) as Computer
+const desktop = (over: Partial<Computer> = {}) => computer({ id: 'desktop', name: 'Desktop', ...over } as Partial<Computer>)
+const places = (over: Partial<Computer> = {}, joined: Partial<JoinedHub> = {}, hub = desktop()): SourcePlace[] => placesOf([join(joined)], [computer(over), hub])
+
+test('a computer that joined has a place for Claude Code when the hub has an account for it that is on, and none for Codex yet', () => {
+  assert.deepEqual(places(), [{ source: KEY, own: KEY, agent: 'claude', label: 'the hub on Desktop', machine: 'laptop', machineName: 'Laptop', owner: 'acct_1', state: 'ready', on: true, shares: false, hub: 'Desktop' }])
+  const agents = (...accounts: HubAccount[]) => places({}, { report: report({ accounts }) }).map(place => place.agent)
+  assert.deepEqual(agents(held({ form: 'responses' })), [])
+  assert.deepEqual(agents(held(), held({ id: 'acc-2', form: 'responses' })), ['claude'])
+  assert.deepEqual(agents(held({ on: false })), [])
+  assert.deepEqual(agents(), [])
+})
+
+test('a place on a hub belongs to the owner of the computer that joined, not of the hub’s computer', () => {
+  const [caller, hub] = [newId('acct', 1), newId('acct', 2)]
+  assert.deepEqual(places({ owner: caller }, {}, desktop({ owner: hub })).map(place => place.owner), [caller])
+})
+
+test('a computer with Windows that joined has no place on the hub, and a build there says that it is Windows', () => {
+  for (const os of ['Windows 11 Pro', 'windows', 'Microsoft Windows Server 2022']) assert.deepEqual(places({ os }), [])
+  const { target, ...rest } = hubTargetFor(ask, [computer({ os: 'Windows 11 Pro' }), desktop()], places({ os: 'Windows 11 Pro' }), { name: 'Desktop' })
+  assert.deepEqual([target, 'block' in rest && rest.block.reason], [null, 'machine_unsupported'])
+})
+
+const released = (over: Partial<Computer> = {}, joined: Partial<JoinedHub> = {}, hub = desktop()) => placesOf([join(joined)], [computer(over), hub], HUB_JOBS_FROM)
+const state = (...given: Parameters<typeof places>) => released(...given)[0]?.state
+
+test('a place on a hub says the first thing that stops work there, and being signed out is not one of them', () => {
+  const old = { runnerVersion: '0.2.36' }
+  const off = desktop({ status: 'offline' })
+  assert.equal(state({}, {}, off), 'hub_off')
+  assert.equal(state({}, { answering: false }), 'hub_off')
+  assert.equal(state(old, {}, off), 'runner_outdated')
+  assert.equal(state({ ...old, agents: [agent('outdated')] } as Partial<Computer>, {}, off), 'agent_outdated')
+  assert.equal(state({ ...old, agents: [] }, {}, off), 'agent_missing')
+  assert.equal(state({ agents: [agent('sandbox')] } as Partial<Computer>), 'agent_not_ready')
+  assert.equal(state({ status: 'offline', agents: [] }), 'offline')
+  assert.equal(state({ pausedAt: '2026-12-24T00:00:00.000Z' }, {}, off), 'paused')
+  assert.equal(state({ agents: [agent()] } as Partial<Computer>), 'ready')
+})
+
+test('while no runner that is out takes a job through a hub, a computer with one has no place on it', () => {
+  assert.equal(isBehind(LATEST_RUNNER_VERSION, HUB_JOBS_FROM), true)
+  for (const runnerVersion of [LATEST_RUNNER_VERSION, '0.2.36', null]) {
+    assert.deepEqual(places({ runnerVersion }), [])
+    assert.equal(released({ runnerVersion })[0]?.state, 'runner_outdated')
+  }
+})
+
+test('a hub’s key is told from the key of a sign-in', () => {
+  assert.deepEqual([KEY, 'codex/hub/mach_1', `claude/mark/${'c'.repeat(64)}`, 'agac_1/2', 'claude/hub/', null].map(isHubKey), [true, true, false, false, false, false])
+})
+
+const ask = { machine: 'laptop', account: KEY, repository: REPO, model: 'opus' }
+
+test('a build may use a hub on the computer that joined, signed out or not, and each refusal has its own reason', () => {
+  const answer = (over: Partial<Computer> = {}, joined: Partial<JoinedHub> = {}, asked = ask, on: { name: string } | null = { name: 'Desktop' }) => hubTargetFor(asked, [computer(over), desktop()], places(over, joined), on)
+  assert.deepEqual(answer(), { target: { machine: 'laptop', machineName: 'Laptop', account: KEY, accountLabel: 'the hub on Desktop', accountMachine: 'laptop', accountMachineName: 'Laptop', agent: 'claude', model: 'opus' }, warning: null })
+  const reason = (given: ReturnType<typeof answer>) => (given.target ? null : given.block.reason)
+  assert.equal(reason(answer({}, {}, { ...ask, machine: 'desktop' }, null)), 'hub_left')
+  const none = answer({}, { report: report({ accounts: [held({ on: false })] }) })
+  assert.deepEqual('block' in none && none.block, { reason: 'hub_no_account', about: 'account', text: 'The hub on Desktop has no account that this program can use. Add one there, or turn one on, then try again.' })
+  assert.equal(reason(answer({}, {}, { ...ask, machine: 'gone' })), 'machine_revoked')
+  assert.equal(reason(answer({}, { answering: false })), 'hub_off')
+  assert.equal(reason(answer({ repos: [] })), 'repo_missing')
+  assert.equal(reason(answer({ os: 'Windows 11' })), 'machine_unsupported')
+  assert.equal(reason(answer({ agents: [agent('outdated')] } as Partial<Computer>)), 'agent_outdated')
+  assert.equal(reason(hubTargetFor(ask, [computer({ runnerVersion: '0.2.36' }), desktop()], released({ runnerVersion: '0.2.36' }), null)), 'runner_outdated')
+  const asleep = answer({}, { answering: false })
+  assert.equal('block' in asleep && asleep.block.text, 'The hub on Desktop doesn’t answer. Check that its computer is awake and the hub is on, then try again.')
+})
+
+test('the build targets list a hub beside the accounts', () => {
+  const { computers, accounts } = workTargets([computer(), desktop()], [], REPO, places())
+  assert.deepEqual(computers.map(each => each.accounts[KEY]?.block?.reason ?? null), [null, 'hub_left'])
+  assert.equal(accounts[KEY]?.block, null)
+  assert.deepEqual(workTargets([computer()], [], REPO).accounts, {})
+})

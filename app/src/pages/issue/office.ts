@@ -2,7 +2,7 @@ import type { useUploads } from '../../lib/uploads/uploads.ts'
 import { OFFICE_TOOLS, type OfficeTool, type OfficeToolInput } from './officeTools.ts'
 
 export type ToolFile = ReturnType<typeof useUploads>['files'][number]
-export type ToolDraft = { id: string; values: Record<string, string>; files: ToolFile[]; issueText?: true }
+export type ToolDraft = { id: string; values: Record<string, string>; files: ToolFile[]; issueText?: true; tried?: true }
 type Named = { id: string; name: string }
 export type Choices = { templates: readonly Named[]; documents: readonly Named[] }
 type ToolStart = { prompt: string; tool: { id: string; template?: string }; files: { fileId: string; name: string }[]; sources: string[] }
@@ -31,9 +31,9 @@ export function openTool(before: ToolDraft | null, id: string, { text = '', file
 }
 
 export function readTool(saved: unknown): ToolDraft | null {
-  const { id, values, files, issueText } = (saved && typeof saved === 'object' ? saved : {}) as Partial<ToolDraft>
+  const { id, values, files, issueText, tried } = (saved && typeof saved === 'object' ? saved : {}) as Partial<ToolDraft>
   if (typeof id !== 'string' || !values || typeof values !== 'object' || !Array.isArray(files)) return null
-  const draft = { id, values: Object.fromEntries(Object.entries(values).filter(([, value]) => typeof value === 'string')), files: files.filter(file => typeof file?.key === 'string' && typeof file.name === 'string'), ...(issueText === true && { issueText }) }
+  const draft = { id, values: Object.fromEntries(Object.entries(values).filter(([, value]) => typeof value === 'string')), files: files.filter(file => typeof file?.key === 'string' && typeof file.name === 'string'), ...(issueText === true && { issueText }), ...(tried === true && { tried }) }
   return toolOf(draft) ? draft : null
 }
 

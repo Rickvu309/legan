@@ -8,11 +8,9 @@ type Switches = Partial<Record<string, { enabled?: boolean }>>
 
 type SidebarItem = { key: string; label: string; icon: string; to: string; tip: string; keys?: string }
 
-export let featurePages: SidebarItem[]
 export let SIDEBAR_ITEMS: SidebarItem[]
 
 export function setFeaturePages(pages: SidebarItem[]): void {
-  featurePages = pages
   SIDEBAR_ITEMS = [...workspace, ...pages.map(page => ({ ...page, key: 'feature:' + page.key }))]
 }
 

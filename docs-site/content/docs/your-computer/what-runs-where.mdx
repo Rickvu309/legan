@@ -71,7 +71,7 @@ This section is about documents and chats. Builds in the software factory follow
 The runner starts the agent inside the task's folder.
 
 - **Claude Code** gets only tools to read, write and search files, to search the web and open pages, and to keep a to-do list. It has no shell, so it cannot run commands, and it gets no MCP servers.
-- **Codex** can read and change files in the task folder, run commands there with no network, and search the web. It can also read installed programs, but no other files of yours. It gets no connected services or MCP servers, and it follows your own rules in `~/.codex/AGENTS.md`.
+- **Codex** can read and change files in the task folder, run commands there with no network, and search the web. It can also read installed programs, but no other files of yours. It gets no connected services or MCP servers. It follows the instructions in your own Codex settings and rules, `~/.codex/config.toml` and `~/.codex/AGENTS.md`, and it sees your own skills.
 
 When the task came from an email, or holds anything forwarded, quoted or attached, Claude Code gets no web until you allow it on that issue. That lasts until something new from someone else arrives there. Codex gets no such task for now. When one arrives by email or Telegram, Legan gives it to Claude Code; in the app, choose Claude Code for it.
 
@@ -87,7 +87,7 @@ The runner runs as your own user, never as administrator, so it can only reach w
 When Legan has a new version, the runner gets it within minutes and installs it as soon as it is not working. The download is checked against what Legan expects before it runs.
 
 <Callout tone="neutral" title="Remove everything at any time">
-Remove a computer on the **Computers** page, then run `legan uninstall` on it. Your task folders, and build folders in `~/.legan/work`, stay on your computer until you delete them. See [Install the runner](/your-computer/install#remove-a-computer).
+Remove a computer in **Settings**, **Router**, then run `legan uninstall` on it. Your task folders, and build folders in `~/.legan/work`, stay on your computer until you delete them. See [Install the runner](/your-computer/install#remove-a-computer).
 </Callout>
 
 ## See also
@@ -96,4 +96,5 @@ Remove a computer on the **Computers** page, then run `legan uninstall` on it. Y
 <Card title="Install the runner" href="/your-computer/install" icon="computer">What the install puts on your computer.</Card>
 <Card title="Claude Code and Codex" href="/your-computer/claude-code-and-codex" icon="bot">Which agent runs, and what it may use.</Card>
 <Card title="A hub on your own network" href="/your-computer/hub" icon="link">Keep keys and local models on one computer.</Card>
+<Card title="Privacy" href="https://legan.app/privacy" icon="shield">What Legan stores, who else handles it, and how long it stays.</Card>
 </Cards>

@@ -42,7 +42,7 @@ type Action = { copy?: string | undefined; icon?: string; label?: string; onClic
 
 type Uploads = ReturnType<typeof useUploads>
 
-type ModelPick = Pick<ComponentProps<typeof Select>, 'value' | 'options' | 'onChange'> & { placeholder?: string | undefined }
+type ModelPick = Pick<ComponentProps<typeof Select>, 'value' | 'options' | 'onChange'> & { placeholder?: string | undefined; note?: string | null | undefined }
 
 const CITE_ICON: Partial<Record<string, string>> = { issue: 'issues', project: 'project' }
 
@@ -377,12 +377,12 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy: working, send
             </>}
           </div>
           {model && (
-            <Select variant="ghost" ariaLabel="Model" placeholder={model.placeholder ?? 'Model'} className="as-reply-model" value={model.value} options={model.options}
+            <Select variant="ghost" ariaLabel="Model" placeholder={model.placeholder ?? 'Model'} className="as-reply-model" value={model.value} options={model.options} note={model.note}
               onChange={model.onChange} align="end" width={220} />
           )}
           {tools}
           {busy
-            ? <Tooltip label={stopLabel}><button key="stop" type="button" className={circle} aria-label={stopLabel} aria-disabled={halting || undefined} onMouseDown={keepFocus} onClick={thenType(stop)}><Icon name="asStop" /></button></Tooltip>
+            ? <Tooltip label={stopLabel}><button key="stop" type="button" className={circle} aria-label={stopLabel} aria-disabled={halting || undefined} onMouseDown={keepFocus} onClick={thenType(stop)}><Icon name="stop" /></button></Tooltip>
             : <Tooltip label={stuck ?? 'Send'} {...(!stuck && { keys: '↵' })}><button key="send" type="button" className={circle + (ready ? ' ready' : '')} aria-label="Send" disabled={!ready && !(stuck && typed)} aria-disabled={stuck ? true : undefined} onMouseDown={keepFocus} onClick={thenType(stuck ? () => setHeld(true) : onSend)}><Icon name="asUp" /></button></Tooltip>}
         </div>
       </div>

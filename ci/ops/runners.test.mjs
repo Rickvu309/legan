@@ -105,7 +105,7 @@ test('runners sweep uninstalls and deletes dead homes, asks before a live one an
   assert.match(s.text(), /removed +ask-home +\d\.\d KB, Legan forgot its computer/)
   assert.match(s.text(), /removed +mail-home +\d\.\d KB, its computer "mail-home-computer" may still be listed/)
   assert.match(s.text(), /skipped +telegram-home +running, pid \d+; not touched/)
-  assert.match(s.text(), /action +computers +remove in Legan, Settings, Computers: "mail-home-computer"/)
+  assert.match(s.text(), /action +computers +remove in Legan, on the Router page: "mail-home-computer"/)
   assert.match(s.lines.at(-1), /^swept .*: 2 removed \(\d\.\d KB freed\), 1 kept, 1 skipped, 0 failed$/)
   assert.equal(existsSync(join(s.root, 'not-a-runner')), true)
   assert.doesNotMatch(s.text(), new RegExp(TOKEN))

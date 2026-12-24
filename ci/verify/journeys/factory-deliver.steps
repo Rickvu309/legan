@@ -39,6 +39,12 @@ press Enter
 url /workbench/
 wait run settled done
 server new agentRuns has "reason":"your_setting"
+note Router lists the job with its account, its computer and the reason
+go /router
+drawn
+find region What happened
+see You set this account for issues, chats and tools.
+shot a-what-happened of region What happened
 go /projects
 drawn
 click button New project

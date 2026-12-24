@@ -1,20 +1,22 @@
 import routes from 'virtual:legan-page-routes'
-import { FRAME_WIDE_FROM, sidebarInitial, storedSidebarWidth } from './design-system/frameSizes.ts'
+import { FRAME_WIDE_FROM, SIDEBAR_SIZE, sidebarInitial, storedSidebarWidth, type SidebarSize } from './design-system/frameSizes.ts'
+import { layoutOf, ownFrame } from './frames.ts'
 import { pageResolver } from './lib/routeMatch.ts'
 import { SIDEBARS } from './shell/home.ts'
 
 try {
   const path = '/' + location.pathname.split('/').slice(2).join('/')
-  const layout = pageResolver(routes)(path)?.route.layout
+  const route = pageResolver(routes)(path)?.route
+  const own = ownFrame(route)
   const root = document.documentElement
-  if (layout === 'home') {
+  if (layoutOf(route) === 'home') {
     root.style.setProperty('--boot-side', storedSidebarWidth(SIDEBARS.home.id) + 'px')
     root.setAttribute('data-boot-frame', '')
   }
-  const { factory } = SIDEBARS
-  if (layout === factory.id) {
-    const initial = sidebarInitial(factory, innerWidth)
-    root.style.setProperty('--boot-side', (innerWidth < FRAME_WIDE_FROM ? 0 : storedSidebarWidth(factory.id, { ...factory, initial })) + 'px')
-    root.setAttribute('data-look', factory.id)
+  if (own) {
+    const size: SidebarSize = { ...SIDEBAR_SIZE, ...(SIDEBARS as Partial<Record<string, Partial<SidebarSize>>>)[own] }
+    const initial = sidebarInitial(size, innerWidth)
+    root.style.setProperty('--boot-side', (innerWidth < FRAME_WIDE_FROM ? 0 : storedSidebarWidth(own, { ...size, initial })) + 'px')
+    root.setAttribute('data-look', own)
   }
 } catch {}

@@ -15,8 +15,7 @@ import { available, hiddenPath } from '../../lib/available.ts'
 import { listOf } from './issueNav.ts'
 import { actions } from '../../shell/actions.ts'
 import { agentDocument, canAssign } from '../assist/access.ts'
-import { COMPUTER_LINK, buildInputs, canStartWork, canUseTools, markSeen, runModel, sessionById, sessionOfIssue, setSessionModel, startWork, stopWork, toolDraftKey, touched, useIssueWork, workSources } from '../assist/sessions.ts'
-import { useRunTarget } from './runTarget.ts'
+import { AccountLine, COMPUTER_LINK, buildInputs, canStartWork, canUseTools, markSeen, pickFor, runModel, sessionById, sessionOfIssue, setSessionModel, startWork, stopWork, toolDraftKey, touched, useIssueWork, useRunTarget, usesHeader, workSources } from '../assist/sessions.ts'
 import { AGENTS, computersOf, modelShortName } from '../../lib/agent/computer.ts'
 import { isLive, isUnread, latestRun } from '../../lib/agent/agentSession.ts'
 import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState, useLatestTryTime } from '../assist/SessionView.tsx'
@@ -151,7 +150,8 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
   const askAgent: (prompt?: string, title?: string) => void = (prompt, title) => actions.askLegan?.(prompt, { issue: id, title })
   const agentOpen = useStore(s => !!s.agentPanel)
   const session = useStore(s => sessionOfIssue(s, id))
-  const runTarget = useRunTarget()
+  const inputs = useMemo(() => buildInputs(getState(), id), [issue, id])
+  const runTarget = useRunTarget({ ...inputs, sessionId: session?.id, issueId: id, projectId: issue.project, pick: pickFor({ issue, issueSession: session }) })
   const lastRun = session && latestRun(session)?.id
   const record = useStore(s => lastRun ? s.agentRuns?.find(r => r.id === lastRun) ?? null : null)
   const buildChoice = runModel({ target: runTarget.target, agentIds: runTarget.agentIds, issue, issueSession: session, record })
@@ -163,7 +163,8 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
   const tooled = canUseTools() && canUseAgent && canAgentRead(issue)
   const work = useIssueWork(id)
   const making = tooled && work.busy
-  const { office, formOpen, startTool, cancelTool, toolMenu, openTool, start, stop } = useIssueTool(issue, tooled && !work.busy, making, buildChoice)
+  const { office, tried, formOpen, startTool, cancelTool, toolMenu, openTool, start, stop } = useIssueTool(issue, tooled && !work.busy, making, buildChoice)
+  const refused = tried ? work.refused : null
   const bodyRef = useRef<HTMLDivElement>(null)
   const [narrow, setNarrow] = useState(false)
   const [room, setRoom] = useState(0)
@@ -286,6 +287,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
   const myLabels = (issue.labels || []).map(lid => labels.find(x => x.id === lid)).filter(l => !!l)
 
   const sends = !formOpen && !making && !session && canUseAgent && canAgentRead(issue) && actions.BuildSends ? <actions.BuildSends issueId={id} /> : null
+  const uses = !formOpen && !making && !session && canUseAgent && canAgentRead(issue) && runTarget.uses?.several ? <AccountLine uses={runTarget.uses} /> : null
   const build = formOpen || (making && !session) ? null : !canUseAgent ? (
     <Tooltip label="Legan can’t work on this team’s issues"><span className="iss-run-off"><SplitButton variant="secondary" icon="isCode" className="iss-run" disabled menuLabel="More build actions">Build</SplitButton></span></Tooltip>
   ) : !canAgentRead(issue) ? <Button onClick={() => {
@@ -303,6 +305,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
         ]}>{session ? 'Open chat' : 'Build'}</SplitButton>
       <BuildModel runTarget={runTarget} agent={buildAgent} value={buildModel} onPick={pickBuild} iconOnly={inline && folded >= 2} />
       {!inline && sends}
+      {!inline && uses}
     </div>
   )
   const properties = (
@@ -380,7 +383,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
               {labelsAndProject}
             </PropertyList>
           )}
-          {inline && sends && <div className="iss-sends">{sends}</div>}
+          {inline && (sends || uses) && <div className="iss-sends">{sends}{uses}</div>}
           {parent && (
             <div className="iss-relation">
               <RelationChip type="parent" issueId={parent.id} title={parent.title} status={parent.status} onClick={() => navigate('/issue/' + parent.id)}
@@ -392,11 +395,11 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
               if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) { e.preventDefault(); startTool() }
             }}>
               <Text as="h2" variant="section" tone="heading">{office.tool!.name}</Text>
-              {work.refused !== null && <Text as="p" role="alert" tone="error">Legan couldn’t create the file. Your inputs are saved. {work.refused}</Text>}
+              {refused !== null && <Text as="p" role="alert" tone="error">Legan couldn’t create the file. Your inputs are saved. {refused}</Text>}
               <OfficeInputs office={office} />
               <Inline justify="end" gap={2}>
                 <Button kind="ghost" onClick={cancelTool}>Cancel</Button>
-                <Button ref={start} kind="primary" onClick={startTool}>{work.refused === null ? 'Start' : 'Try again'}</Button>
+                <Button ref={start} kind="primary" onClick={startTool}>{refused === null ? 'Start' : 'Try again'}</Button>
               </Inline>
             </Stack>
           ) : <>
@@ -562,7 +565,7 @@ function useIssueTool(issue: Issue, open: boolean, making: boolean, choice: Retu
     follows.current = true
     if (!startWork({ issue: issue.id, agent: choice.agent, model: choice.model, touched: touched(choice), ...office.start() })) toast('Legan doesn’t have access here')
   }
-  return { office, formOpen, start, stop, startTool, cancelTool, toolMenu, openTool }
+  return { office, tried: !!draft?.tried, formOpen, start, stop, startTool, cancelTool, toolMenu, openTool }
 }
 
 function LinkChip({ name, icon, onOpen }: { name: string; icon: string; onOpen: () => void }) {
@@ -627,13 +630,13 @@ function BuildModel({ runTarget, agent, value, onPick, iconOnly = false }: Build
   const offered = ready && runTarget.models(agent).some(m => m.value === model.value)
   const name = !ready ? 'No agent ready' : offered ? model.label : `${AGENTS[agent].label} default`
   const opensDialog = useStore(s => { const { synced, list } = computersOf(s); return synced && !list.length }) && !!actions.addComputer
-  const items: MenuItem[] = runTarget.agentIds.length ? runTarget.agentIds.flatMap(id => [
+  const items: MenuItem[] = runTarget.agentIds.length ? [...usesHeader(runTarget.uses), ...runTarget.agentIds.flatMap(id => [
     { header: AGENTS[id].label },
     ...runTarget.models(id).map(m => ({
       id: `${id}-${m.value}`, label: m.label, iconNode: <ModelLogo model={m.value} agent={id} />, radio: true, checked: offered && agent === id && model.value === m.value,
       onSelect: () => onPick(id, m.value),
     })),
-  ]) : [
+  ])] : [
     { header: 'No agent ready on a computer' },
     { id: 'computers', label: 'Set up a computer…', icon: opensDialog ? 'computerAdd' : 'arrowRight', onSelect: opensDialog ? () => actions.addComputer!() : () => navigate(COMPUTER_LINK) },
   ]

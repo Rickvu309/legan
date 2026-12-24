@@ -9,6 +9,7 @@ import { endTree, launch, resolveCommand } from './launch.mjs'
 import { leganHere } from './command.mjs'
 import { installOf, secretFiles, secretNames } from './reach.mjs'
 import { createCodexParser } from './codex-json.mjs'
+import { QUESTION, withoutNoQuestion } from './limits.mjs'
 import { createStreamParser } from './stream-json.mjs'
 import { newer } from './update.mjs'
 
@@ -221,7 +222,7 @@ export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny
 
 export const buildEnv = (agent, env = process.env, source = null) => ({ ...ownEnv(source ? source.env(env) : env), ...AGENTS[agent].envOf?.(), ...(agent === 'claude' && { CLAUDE_CODE_SAFE_MODE: '1' }) })
 
-export function localAgent({ commands, sandboxed, killGraceMs, source, onSpawn = () => {} }) {
+export function localAgent({ commands, sandboxed, killGraceMs, source, onSpawn = () => {}, refusalIn = () => null }) {
   return ({ agent, model, prompt, cwd, reads = [], packages = null, temp, signal, onLine, onStderr }) => new Promise((ok, no) => {
     const { name, stopSignal } = AGENTS[agent]
     signal.throwIfAborted()
@@ -232,7 +233,11 @@ export function localAgent({ commands, sandboxed, killGraceMs, source, onSpawn =
     let stderr = ''
     signal.addEventListener('abort', stop, { once: true })
     child.once('error', error => no(new Error(`Couldn't start ${name}: ${error.message}`)))
+    let refused = null
     createInterface({ input: child.stdout }).on('line', line => {
+      if (refused) return
+      refused = refusalIn(line)
+      if (refused) return stop()
       if (source?.refuses(line)) stop()
       onLine(line)
     })
@@ -248,6 +253,7 @@ export function localAgent({ commands, sandboxed, killGraceMs, source, onSpawn =
     child.stdin.end(prompt)
     child.once('close', (code, killedBy) => {
       signal.removeEventListener('abort', stop)
+      if (refused) return no(Object.assign(new Error(refused.error), { reason: refused.reason }))
       ok({ code, signal: killedBy, stderr })
     })
   })
@@ -268,10 +274,8 @@ export function invalidRun(run) {
   return null
 }
 
-export const QUESTION = 'LEGAN_QUESTION:'
-
 export function questionOf(text = '') {
-  const line = text.split('\n').map(l => l.trim()).findLast(l => l.startsWith(QUESTION))
+  const line = withoutNoQuestion(text).split('\n').map(l => l.trim()).findLast(l => l.startsWith(QUESTION))
   const question = line?.slice(QUESTION.length).trim()
   return question || null
 }

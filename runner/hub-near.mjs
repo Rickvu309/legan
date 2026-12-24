@@ -1,0 +1,144 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { connect } from 'node:net'
+import { createHubCheck } from './hub-callers.mjs'
+import { hubUse } from './hub-join.mjs'
+import { OWN, formOf, forward, newServer, readPrompt, refuse, routeOf, searchOf } from './hub-wire.mjs'
+import { LIMITS } from './hub.mjs'
+import { plain } from './proxy-wire.mjs'
+import { splitAddress, withPort } from './tailscale.mjs'
+
+const BEARER = /^Bearer +(\S+)$/i
+
+const opens = ({ host, port }, connectMs) => new Promise(ok => {
+  const socket = connect({ host, port })
+  const over = open => {
+    clearTimeout(waiting)
+    socket.destroy()
+    ok(open)
+  }
+  const waiting = setTimeout(over, connectMs, false)
+  socket.once('connect', () => over(true)).on('error', () => over(false))
+})
+
+function clock(until) {
+  const time = until.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+  return until.toDateString() === new Date().toDateString() ? time : `${until.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}, ${time}`
+}
+
+function labelIn(value) {
+  try {
+    return value ? plain(decodeURIComponent(value), 100) || null : null
+  } catch {
+    return null
+  }
+}
+
+function restOf(headers) {
+  const at = new Date(headers['x-legan-until'])
+  const until = Number.isNaN(at.getTime()) ? null : at
+  return {
+    reason: 'plan_limit',
+    message: `Every account on the hub that you may use rests${until ? ` until ${clock(until)}` : ''}.`,
+    until: until?.toISOString() ?? null,
+    account: labelIn(headers['x-legan-account']),
+  }
+}
+
+export async function openNear({ home, join, kind, network, limits, log = () => {} }) {
+  const { body: maxBody, connectMs, idleMs, lingerMs, silentMs } = { ...LIMITS, ...limits }
+  const isHub = createHubCheck(network, { silentMs })
+  const use = hubUse(home)
+  const hubName = use.read()?.name ?? 'your other computer'
+  const key = `lgj_${randomBytes(32).toString('base64url')}`
+  const keyBytes = Buffer.from(key)
+  const { promise: ended, resolve: tell } = Promise.withResolvers()
+  const facts = {
+    off: { reason: 'hub_off', message: `The hub on ${hubName} can’t be reached.` },
+    refused: { reason: 'hub_refused', message: `The hub on ${hubName} turned this computer away.` },
+    left: { reason: 'hub_left', message: `This computer no longer uses the hub on ${hubName}.` },
+    noAccount: { reason: 'hub_no_account', message: `No account on the hub on ${hubName} answers this kind of request or this model.` },
+    accountRefused: { reason: 'hub_account_refused', message: `The provider refused the account that the hub on ${hubName} used.` },
+  }
+  let over = null
+  let noted = null
+  let closing = null
+
+  function end(fact) {
+    over ??= fact
+    tell(over)
+    return { status: 403, outcome: 'refused', message: over.message, headers: { 'x-should-retry': 'false' } }
+  }
+
+  function ofHub(answer) {
+    if (!answer) return end(facts.off)
+    const { statusCode: status, headers } = answer
+    if (status === 401) return end(facts.refused)
+    if (status === 429 && headers[OWN] === 'all_rest') return end(restOf(headers))
+    if (status === 403) noted ??= headers[OWN] === 'account_refused' ? facts.accountRefused : facts.noAccount
+    return null
+  }
+
+  const joined = () => use.read()?.join === join
+  const going = () => !over && !closing
+
+  async function mayUse(res, host, device) {
+    const good = await isHub(host, device, () => going() && !res.destroyed && joined())
+    if (!going() || res.destroyed) return false
+    if (!joined()) end(facts.left)
+    else if (!good) end(facts.off)
+    return !over
+  }
+
+  const holdsKey = ({ headers }) => [headers['x-api-key'], BEARER.exec(headers.authorization ?? '')?.[1]]
+    .map(given => Buffer.from(given ?? ''))
+    .some(given => given.length === keyBytes.length && timingSafeEqual(given, keyBytes))
+
+  async function serve(req, res) {
+    const route = routeOf(req)
+    const no = ({ status, message, headers = {} }) => {
+      for (const [name, value] of Object.entries(headers)) res.setHeader(name, value)
+      return refuse(res, route?.form ?? formOf(req.headers), status, message, lingerMs)
+    }
+    if (!holdsKey(req) || req.headers.host !== new URL(address).host) return no({ status: 401 })
+    if (!route) return no({ status: 404, message: 'The hub doesn’t answer this address.' })
+    if (over) return no(end(over))
+    const prompt = await readPrompt(req, res, maxBody, idleMs)
+    if (prompt.status === 499) return
+    if (prompt.status) return no(prompt)
+    const now = use.read()
+    const at = splitAddress(now?.address)
+    if (over || now?.join !== join || !at) return no(end(facts.left))
+    const again = () => mayUse(res, at.host, now.device)
+    if (!await again()) return over && no(end(over))
+    const account = { form: route.form, label: hubName, address: `http://${withPort(at.host, at.port)}`, key: now.key, headers: { 'x-legan-work': kind } }
+    const { outcome } = await forward({ req, res, prompt, route, search: searchOf(req.url), account, connectMs, judge: ofHub, again })
+    if (outcome === 'cut' && !(await isHub(at.host, now.device, going) && await opens(at, connectMs))) end(facts.off)
+  }
+
+  const server = newServer(async (req, res) => {
+    try {
+      await serve(req, res)
+    } catch (error) {
+      log(`hub: a request of a job failed: ${plain(error.code ?? error.name)}`)
+      if (res.headersSent) res.destroy()
+      else await refuse(res, formOf(req.headers), 503, null, lingerMs)
+    }
+  })
+  await new Promise((ok, no) => server.once('error', no).listen({ host: '127.0.0.1', port: 0 }, ok))
+  server.on('error', error => log(`hub: ${plain(error.code ?? error.name)}`))
+  const address = `http://127.0.0.1:${server.address().port}`
+
+  return {
+    address,
+    key,
+    ended,
+    close() {
+      closing ??= new Promise(ok => {
+        server.close(() => ok())
+        server.closeAllConnections()
+        tell(noted)
+      })
+      return closing
+    },
+  }
+}

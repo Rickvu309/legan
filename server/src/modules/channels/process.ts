@@ -15,16 +15,23 @@ export const REPEAT_WINDOW_MS: number = 10 * 60_000
 
 export type Joined = 'reply' | 'newest'
 
-export type Notice = { accountId: AccountId; inboundId: string; workItemId: string; runId: string | null; busy: boolean; blockedBy?: string | null; created: boolean; joined?: Joined | null; instead?: string | null; repeat?: boolean; bare?: boolean; notes: string[] }
+export type Notice = { accountId: AccountId; inboundId: string; workItemId: string; runId: string | null; busy: boolean; blockedBy?: string | null; created: boolean; joined?: Joined | null; instead?: string | null; repeat?: boolean; bare?: boolean; came?: Array<'thread' | 'file'>; notes: string[] }
 
 type Deps = { platform: Platform; records: WorkspaceHandle; stored: FilesHandle; work: RunsHandle; queue: Pick<Queue, 'finishInbound'>; channels: Channels; steps: Steps }
 
 type Message = Standard<unknown>
 
+const READABLE = /\.(?:pdf|docx?|odt|rtf|txt|md|csv|xlsx?|ods|pptx?|odp)$/i
+
+const cameAs = (m: Message): NonNullable<Notice['came']> => [
+  ...(m.subject !== null && m.text.trim() ? ['thread' as const] : []),
+  ...(m.attachments.some(file => READABLE.test(file.name)) ? ['file' as const] : []),
+]
+
 const sha256 = (body: Uint8Array): string => createHash('sha256').update(body).digest('hex')
 
 const fingerprintOf = (m: Message, addressed: string | null): string =>
-  sha256(Buffer.from(JSON.stringify([addressed, m.subject ?? '', m.text.trim(), m.attachments.map(a => [a.name, sha256(a.body)])])))
+  sha256(Buffer.from(JSON.stringify([addressed, m.subject ?? '', m.text.trim(), m.attachments.map(a => [a.name, 'fileId' in a ? a.fileId : sha256(a.body)])])))
 
 export function newestInChat(db: Platform['db'], records: Pick<WorkspaceHandle, 'issue'>, work: Pick<RunsHandle, 'latestForIssue'>) {
   return async function newest(accountId: AccountId, channel: string, chatId: number | null): Promise<NewestItem | null> {
@@ -52,8 +59,8 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     const paths = inputPaths(m.attachments.map(f => f.name))
     const out: Attached[] = []
     for (const [index, file] of m.attachments.entries()) {
-      const ref = await stored.put(claim.accountId, { name: file.name, body: file.body, source: 'channel', idempotencyKey: file.key })
-      out.push({ fileId: ref.id, name: ref.name, path: paths[index] ?? `inputs/${ref.name}` })
+      const { id: fileId, name } = 'fileId' in file ? { id: file.fileId, name: file.name } : await stored.put(claim.accountId, { name: file.name, body: file.body, source: 'channel', idempotencyKey: file.key })
+      out.push({ fileId, name, path: paths[index] ?? `inputs/${name}` })
     }
     return out
   }
@@ -168,7 +175,7 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     if (!created) await addMessage(claim, m, itemId, attached)
     await steps.wait(claim.id, itemId, Boolean(m.bare))
     const { run, busy, blockedBy } = m.bare ? NOT_STARTED : await steps.startWith(claim.accountId, itemId, claim.id)
-    const notice: Notice = { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: run?.id ?? null, busy, blockedBy, created, joined, instead, ...(m.bare && { bare: true }), notes }
+    const notice: Notice = { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: run?.id ?? null, busy, blockedBy, created, joined, instead, ...(m.bare && { bare: true, came: cameAs(m) }), notes }
     await db.tx(async tx => {
       await tx.query('update channels_inbound set outcome = $2 where id = $1', [claim.id, JSON.stringify(notice)])
       await platform.outbox.add(tx, NOTICE_TOPIC, claim.id, notice)

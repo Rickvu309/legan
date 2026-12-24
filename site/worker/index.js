@@ -1,7 +1,7 @@
 import rules from '../../server/src/modules/identity/address.json' with { type: 'json' }
 import { safeNext, slugShaped } from '../../app/src/lib/address.ts'
 import { placesTag } from '../../app/src/lib/places/places.ts'
-import { addressOf, elsewhere, homeOf, isTaskFile, isWorkspaceRoot, samePageAt } from './addresses.js'
+import { UNSENT, addressOf, elsewhere, isUnsent, homeOf, isTaskFile, isWorkspaceRoot, samePageAt } from './addresses.js'
 import { handleEmail } from './email.js'
 import { APP_HEADERS, LOGIN_HEADERS, appHeadersFraming, keptHeaders } from './headers.js'
 
@@ -23,11 +23,11 @@ const RUNNER_FILE = /^\/runner\/\d+\.\d+\.\d+\/[\w-]+\.(mjs|json)$/
 const DOWNLOAD_TYPES = { sh: 'text/plain; charset=utf-8', ps1: 'text/plain; charset=utf-8', mjs: 'text/javascript; charset=utf-8', json: 'application/json; charset=utf-8' }
 
 const SERVES = {
-  site: { home: landing, login, logout, kept, app: atItsAddress(oldAppAddress), workspace: atItsAddress(shell), file: siteFile },
-  moved: { home: movedHome, login: move, logout, kept, app: move, workspace: move, file: siteFile },
-  app: { home: appHome, login, logout, kept, app: atItsAddress(oldAppAddress), workspace: atItsAddress(shell), file: appFile },
-  hub: { home: landing, login, logout, kept, app: atItsAddress(appHome), workspace: atItsAddress(choose), file: siteFile },
-  waiting: { home: move, login: move, logout: move, kept: (...asked) => (asked[3].linked ? kept : move)(...asked), app: move, workspace: move, file: move },
+  site: { home: landing, login, logout, kept, unsent, app: atItsAddress(oldAppAddress), workspace: atItsAddress(shell), file: siteFile },
+  moved: { home: movedHome, login: move, logout, kept, unsent, app: move, workspace: move, file: siteFile },
+  app: { home: appHome, login, logout, kept, unsent, app: atItsAddress(oldAppAddress), workspace: atItsAddress(shell), file: appFile },
+  hub: { home: landing, login, logout, kept, unsent, app: atItsAddress(appHome), workspace: atItsAddress(choose), file: siteFile },
+  waiting: { home: move, login: move, logout: move, kept: ifLinked(kept), unsent: ifLinked(unsent), app: move, workspace: move, file: move },
 }
 
 export default {
@@ -69,6 +69,7 @@ function pageKind(path) {
   if (path === '/login' || path === '/login/') return 'login'
   if (path === '/logout') return 'logout'
   if (path === '/kept') return 'kept'
+  if (isUnsent(path)) return 'unsent'
   if (path === '/app' || path.startsWith('/app/')) return 'app'
   return isWorkspace(path.split('/')[1]) ? 'workspace' : 'file'
 }
@@ -139,6 +140,10 @@ function atItsAddress(serve) {
     if (at.app && !hasSession(request)) return redirect(url, withNext('/login', nextIn(url.pathname + url.search, url.origin)))
     return serve(request, env, url, at, kind)
   }
+}
+
+function ifLinked(serve) {
+  return (...asked) => (asked[3].linked ? serve : move)(...asked)
 }
 
 function movedHome(request, env, url, at, kind) {
@@ -247,7 +252,7 @@ async function loginPage(env, url, shows = '') {
   return withPreloads(page, { ...LOGIN_HEADERS, vary: 'cookie', 'cache-control': 'private, no-store' }, '/', tag)
 }
 
-const outOfApp = (path, slug) => path.replace(/^\/app(?=[/?#]|$)/, '/' + slug)
+const outOfApp = (path, slug) => isUnsent(path.split(/[?#]/)[0]) ? path : path.replace(/^\/app(?=[/?#]|$)/, '/' + slug)
 
 async function oldAppAddress(request, env, url, at) {
   if (/\/[^/]+\.[a-z0-9]+$/i.test(url.pathname)) return notFound()
@@ -344,10 +349,17 @@ async function withPreloads(response, extra, path = '/', tag = '') {
 }
 
 async function choose(request, env, url, at) {
-  if (!hasSession(request)) return redirect(url, '/login?next=' + encodeURIComponent('/' + url.pathname.split('/')[1]))
+  if (!hasSession(request)) return redirect(url, '/login?next=' + encodeURIComponent('/' + url.pathname.split('/')[1] + (url.searchParams.has('choose') ? '?choose' : '')))
   const page = await env.ASSETS.fetch(new URL(APP_ASSETS + 'choose', url))
   if (!page.ok) return withHeaders(page, { 'cache-control': 'no-store' })
   return withPreloads(page, { ...APP_HEADERS, 'x-robots-tag': 'noindex', vary: 'cookie', 'cache-control': 'private, no-store' }, '/', placesTag(at.places) + '\n')
+}
+
+async function unsent(request, env, url, at) {
+  const page = await env.ASSETS.fetch(new URL(APP_ASSETS + 'unsent', url))
+  if (!page.ok) return withHeaders(page, { 'cache-control': 'no-store' })
+  const signIn = withNext(at.hub && at.hub !== url.origin ? HANDOVER + 'begin' : '/login', UNSENT)
+  return withPreloads(page, { ...APP_HEADERS, 'x-robots-tag': 'noindex', 'cache-control': 'private, no-store' }, '/', `<meta name="legan-sign-in-at" content="${signIn}">\n`)
 }
 
 async function shell(request, env, url, at) {

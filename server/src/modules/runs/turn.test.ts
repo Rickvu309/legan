@@ -20,15 +20,17 @@ async function withTurns(begin: (turn: string) => Promise<string | null>) {
 
 test('a turn goes before work that waits longer, and a turn that is no longer wanted goes away without a word', async () => {
   let wanted: string | null = 'Answer this'
-  const { s, accountId, turns, take, ended } = await withTurns(async () => wanted)
+  const { s, accountId, token, turns, take, ended } = await withTurns(async () => wanted)
   const work = await s.start(accountId)
   assert.equal(await turns.queue(accountId, 'turn_1'), null)
-  assert.deepEqual((await take()).map(run => [run.sessionId, run.prompt === 'Answer this']), [['turn_1', true], [work.sessionId, false]])
+  const given = await take()
+  assert.deepEqual(given.map(run => [run.sessionId, run.prompt === 'Answer this']), [['turn_1', true], [work.sessionId, false]])
+  assert.equal((await s.report(token, given[0]!.id, given[0]!.leaseToken, [{ seq: 1, type: 'done', text: 'Yes', files: [] }])).status, 200)
   wanted = null
   await turns.queue(accountId, 'turn_2')
   assert.deepEqual(await take(), [])
   assert.equal((await s.platform.db.query("select 1 from runs_runs where turn = 'turn_2'")).rowCount, 0)
-  assert.deepEqual([ended, (await s.outbox()).length], [[], 0])
+  assert.deepEqual([ended, (await s.outbox()).length], [[['turn_1', { state: 'done', text: 'Yes' }]], 0])
 })
 
 test('a turn whose prompt cannot be written holds up no other work', async () => {

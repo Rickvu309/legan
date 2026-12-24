@@ -31,7 +31,7 @@ const REFUSED: Partial<Record<WorkFailure, SourceState>> = { account_signed_out:
 
 const computerState = (computer: Computer): SourceComputer['state'] => (computer.pausedAt ? 'paused' : computer.status === 'online' ? 'ready' : 'offline')
 
-function placeState(computer: Computer, signIn: SignInFacts, refusal: WorkFailure | null): SourceState {
+export function placeState(computer: Computer, signIn: Pick<SignInFacts, 'agent'>, refusal: WorkFailure | null): SourceState {
   const state = computerState(computer)
   if (state !== 'ready') return state
   const program = computer.agents.find(a => a.id === signIn.agent)
@@ -50,7 +50,8 @@ export function sourceFacts(computers: readonly Computer[], signIns: readonly Si
       const state = placeState(computer, signIn, signIn.refusal)
       const old = state === 'agent_outdated' && { version: computer.agents.find(a => a.id === agent)?.version ?? null }
       const unmarked = !signIn.mark && label.includes('•') && isBehind(computer.runnerVersion ?? null, MARKS_FROM) && { unmarked: true }
-      return { source: sourceKey(signIn), own: `${id}/${version}`, agent, label, machine: computer.id, machineName: computer.name, owner: computer.owner, state, buildState: placeState(computer, signIn, signIn.buildRefusal), on, ...old, ...unmarked, shares: !!computer.proxy }
+      const off = signIn.refusal === 'account_disconnected' && { off: true as const }
+      return { source: sourceKey(signIn), own: `${id}/${version}`, agent, label, machine: computer.id, machineName: computer.name, owner: computer.owner, state, buildState: placeState(computer, signIn, signIn.buildRefusal), on, ...off, ...old, ...unmarked, shares: !!computer.proxy }
     })),
   }
 }

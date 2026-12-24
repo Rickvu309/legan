@@ -4,16 +4,17 @@ import { NO_MIGRATIONS, testApp, type TestPlatformOptions } from '../../../platf
 import { decks } from '../../decks/index.ts'
 import { documents } from '../../documents/index.ts'
 import { factory } from '../../factory/index.ts'
-import { files } from '../../files/index.ts'
+import { files, type FilesHandle } from '../../files/index.ts'
 import { identity, testSignIn } from '../../identity/index.ts'
 import { machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../../machines/index.ts'
 import { needs } from '../../needs/index.ts'
 import { runs, type RunsHandle } from '../../runs/index.ts'
 import { workspace, type WorkspaceHandle } from '../../workspace/index.ts'
+import { readiness } from '../computers.ts'
 import type { Page } from '../entries.ts'
 import { bot, type BotHandle } from '../index.ts'
 import type { Need } from '../needs.ts'
-import type { Outcome } from '../turns.ts'
+import type { Outcome, Pressed } from '../turns.ts'
 import type { Spoken } from '../voice.ts'
 
 export const MODULES: readonly Module[] = [identity, workspace, files, machines, runs, decks, documents, factory, needs, bot]
@@ -23,12 +24,12 @@ export const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.347', m
 export const CODEX = { id: 'codex', name: 'Codex', version: '0.177.3', model: null }
 
 export async function chat(t: TestContext, { ownRuns = false, ...options }: TestPlatformOptions & { ownRuns?: boolean } = {}) {
-  let handles: { handle: BotHandle; computers: MachinesHandle; records: WorkspaceHandle; runs: RunsHandle } | undefined
+  let handles: { handle: BotHandle; computers: MachinesHandle; records: WorkspaceHandle; runs: RunsHandle; stored: FilesHandle } | undefined
   const probe: Module = {
     name: 'probe',
     migrations: NO_MIGRATIONS,
     start(_platform, use) {
-      handles = { handle: use(bot), computers: use(machines), records: use(workspace), runs: use(runs) }
+      handles = { handle: use(bot), computers: use(machines), records: use(workspace), runs: use(runs), stored: use(files) }
       return {}
     },
   }
@@ -36,17 +37,19 @@ export async function chat(t: TestContext, { ownRuns = false, ...options }: Test
   t.after(() => platform.close())
   setPollHold(platform, 0)
   if (!handles) throw new Error('bot did not start')
-  const { handle, computers, records, runs: runner } = handles
+  const { handle, computers, records, runs: runner, stored } = handles
   const { accountId, headers } = await testSignIn(app, platform, 'an@khachhang.vn')
   const { db, clock, outbox } = platform
+  let n = 0
   const queued: string[] = []
   const stops: string[] = []
   const spoken: Spoken[] = []
+  const typed: string[] = []
   const work: { needs: Need[] } = { needs: [] }
   handle.connect({
     ...(!ownRuns && { thinking: {
       questionPrefix: 'LEGAN_QUESTION:',
-      waits: async () => null,
+      waits: async id => (readiness(await computers.list(id), false).is === 'ready' ? null : { state: 'no_place', computer: null }),
       async queue(_accountId, turnId) {
         if (!queued.includes(turnId)) queued.push(turnId)
         return null
@@ -56,17 +59,20 @@ export async function chat(t: TestContext, { ownRuns = false, ...options }: Test
       },
     } }),
     needs: { list: async () => work.needs, zone: async () => 'Asia/Ho_Chi_Minh' },
-    speak: async said => void spoken.push(said),
+    typing: async (account, channel) => void typed.push(`${account}:${channel}`),
+    async speak(said) {
+      spoken.push(said)
+      await handle.sent(db, said.accountId, said.key, `telegram:1:2:${1000 + ++n}`)
+    },
   })
 
-  let n = 0
   const at = (ms: number) => clock.advance(ms)
-  async function write(text: string, { origin = 'own', account = accountId }: { origin?: 'own' | 'outside'; account?: AccountId } = {}): Promise<string> {
+  async function write(text: string, { origin = 'own', account = accountId, channel = 'telegram', writtenAt = clock.now(), pressed }: { pressed?: Pressed; channel?: string; origin?: 'own' | 'outside'; account?: AccountId; writtenAt?: Date } = {}): Promise<string> {
     const key = `inb_${++n}`
     const route = origin === 'own' ? await handle.route(account, text) : 'work'
     return db.tx(async tx => {
-      const id = await handle.record(tx, account, { key, kind: 'message', author: 'person', origin, channel: 'telegram', text, content: { files: [] }, refs: [`telegram:1:2:${n}`], at: clock.now() })
-      if (route !== 'work' || origin === 'outside') await handle.hear(tx, account, key, route)
+      const id = await handle.record(tx, account, { key, kind: 'message', author: 'person', origin, channel, text, content: { files: [] }, refs: [`telegram:1:2:${n}`], at: clock.now() })
+      if (route !== 'work' || origin === 'outside') await handle.hear(tx, account, key, route, channel === 'app' ? writtenAt : new Date(Math.floor(writtenAt.getTime() / 1000) * 1000), pressed)
       return id
     })
   }
@@ -100,7 +106,7 @@ export async function chat(t: TestContext, { ownRuns = false, ...options }: Test
   }
   const history = async () => ((await (await app.request('/api/bot/history', { headers })).json()) as Page).entries.toReversed()
   const states = async () => (await db.query<{ state: string }>('select state from bot_turns where account_id = $1 order by id', [accountId])).rows.map(row => row.state)
-  return { app, platform, db, handle, records, runs: runner, computers, accountId, headers, work, queued, stops, spoken, at, write, computer, take, end, next, said, history, states }
+  return { app, platform, db, handle, records, files: stored, runs: runner, computers, accountId, headers, work, queued, stops, spoken, typed, at, write, computer, take, end, next, said, history, states }
 }
 
-export const answered = (text: string): Outcome => ({ state: 'done', text, outside: false })
+export const answered = (text: string): Outcome => ({ state: 'done', text })

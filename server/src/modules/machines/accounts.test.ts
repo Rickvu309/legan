@@ -467,6 +467,24 @@ test('a computer that is paired again keeps what the person disconnected', async
   assert.equal((await ctx.shown()).find(a => a.machine === fresh.machineId)?.state, 'ready')
 })
 
+test('a computer that is paired again keeps its accounts: the same record, the same source, now on the new computer, and nothing ends', async t => {
+  const ctx = await setup(t)
+  await ctx.poll([claude()])
+  const before = await ctx.only()
+  assert.equal(before.source, `${before.id}/1`)
+  const again = await ctx.pair(ctx.browser.accountId, ctx.token)
+  const between = await ctx.only()
+  assert.deepEqual([between.id, between.source, between.machine, between.state], [before.id, before.source, again.machineId, 'unknown'])
+  await ctx.poll([claude()], again.token)
+  const after = await ctx.only()
+  assert.deepEqual([after.id, after.source, after.machine, after.state, after.connectedAt], [before.id, before.source, again.machineId, 'ready', before.connectedAt])
+  await ctx.poll([claude({ mark: B })], again.token)
+  const marked = await ctx.only()
+  assert.deepEqual([marked.id, marked.source, (await ctx.signIns()).map(s => [s.id, s.version])], [before.id, `claude/mark/${B}`, [[before.id, 1]]])
+  await ctx.platform.outbox.drain()
+  assert.deepEqual(ctx.ended, [])
+})
+
 test('pairing again never lets another account in without the person’s yes', async t => {
   const ctx = await setup(t)
   await ctx.poll([claude()])

@@ -40,7 +40,7 @@ From the repository root, install the app once: `bun install --frozen-lockfile -
   `description` is one sentence under 160 characters. Optional `icon: <name>` from the shared icon set (`node cli/legan-ds.js icons`), used on cards. Do NOT repeat the title as a `#` heading in the body; the page shell prints title and description.
 - Order and groups: each folder has a `meta.json` in Fumadocs' format: `{ "title": "Task", "pages": ["work", "agent", "---Section label---", "search", "..."] }`. Entries are file slugs or subfolder names, `---Label---` is a separator, `...` means the rest alphabetically. A folder at the top of a tab renders as a sidebar group with its title as heading; a nested folder renders collapsible. An entry whose file does not exist yet is skipped with a build warning, so writers can land in any order.
 - A group can list a page that sits in another folder of the same tab. Write its address, starting with `/`: `"/get-started/connect-your-computer"`. The page keeps its file and its address, and `...` in its own folder leaves it out. Each page is listed once; the build fails on a second listing.
-- The Docs tab has one group per product: Start (`get-started`), the main app (`product`), Factory (`software-factory`), Router (`your-computer`), Bot (`channels`), Admin and access (`admin`), Resources (`resources`). A group's title is set only in its folder's `meta.json`.
+- The Docs tab has one group per product: Start (`get-started`), the main app (`product`), Factory (`software-factory`), Router (`your-computer`), Bot (`channels`), Admin and access (`admin`), Resources (`resources`). A product's group has `"product": "task"` in place of a title and takes its name from the product list.
 - Root meta files:
   - `content/docs/meta.json`: `{ "pages": ["get-started", "product", "software-factory", "your-computer", "channels", "admin", "resources"] }`
   - `content/learn/meta.json`: `{ "pages": ["index", "tutorials", "best-practices", "paths"] }`
@@ -68,7 +68,7 @@ Use for any task with two or more actions. Each `<Step>` has a short imperative 
 ```mdx
 <Steps>
 <Step title="Open Settings">
-Open **Settings**, then **Computers**.
+Open **Settings**, then **Router**.
 </Step>
 <Step title="Copy the install command">
 Select **Copy** next to the command and run it in a terminal.
@@ -85,6 +85,22 @@ Use for "See also" and for the main areas on an index page: 2 to 4 cards, one li
 <Card title="Quickstart" href="/get-started/quickstart" icon="book">Send your first request and get a document back.</Card>
 <Card title="Connect your computer" href="/get-started/connect-your-computer" icon="link">Install the runner and pair it.</Card>
 </Cards>
+```
+
+### Products
+
+Prints every product with its name, stage, line and note, and its named parts with their own stage. It is for the home page: a page that holds it gets the home page's layout. It reads `src/products.mjs`, the generated copy of `server/src/platform/products.json`, so never type a product's stage on a page. A product whose address is not open has no link.
+
+```mdx
+<Products />
+```
+
+### Product and ProductSteps
+
+`<Product of="router" show="stage" />` prints one fact from the product list: `show` is `name`, `line`, `stage` or `note`. A note prints with a space before it, and nothing when the product has none, so write it right after the text it follows. Add `part="hub"` for a named part of a product. It works inside a sentence or a table cell. `<ProductSteps />` prints the five steps of how the products fit, from the same list.
+
+```mdx
+| <Product of="task" show="name" /> | <Product of="task" show="stage" /> |
 ```
 
 ### Kbd
@@ -155,7 +171,7 @@ export const config = {
 
 - Plain, short sentences. One idea per sentence. Second person ("you"), present tense.
 - Lead with what the reader can do, not with what the feature is called.
-- Name UI exactly as it appears, in **bold**: Open **Settings**, then **Computers**.
+- Name UI exactly as it appears, in **bold**: Open **Settings**, then **Router**.
 - Each page: frontmatter title and one-line description, one short intro paragraph, then `##` sections. Task pages use `<Steps>`. End with a `## See also` section of `<Cards>` (2 to 4 cards) when there are related pages.
 - Callouts: use one only when the reader would lose time or data without it. Never stack two in a row; if a callout grows past three sentences, make it a section.
 - File names and slugs: lowercase words joined by `-`, named after what the reader does (`connect-your-computer`) or the UI name (`labels-and-lists`). Add the slug to the folder's `meta.json`.
@@ -172,7 +188,7 @@ export const config = {
   ## Getting started
 
   <Steps>
-  <Step title="Open Settings">Open **Settings**, then **Computers**.</Step>
+  <Step title="Open Settings">Open **Settings**, then **Router**.</Step>
   <Step title="Run the install command">Copy the command and run it in a terminal.</Step>
   </Steps>
 

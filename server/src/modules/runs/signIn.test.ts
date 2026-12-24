@@ -31,7 +31,7 @@ async function bench(router = true) {
     return s.poll(computer.token, running, [CLAUDE], { ...RUNNER, version, accounts })
   }
   const claim = async (computer: Paired, version?: string) => (await poll(computer, [], undefined, version)).flatMap(c => (c.type === 'run' ? [c.run] : []))
-  const computer = async (name: string, os?: string, accounts = [SIGN_IN]) => {
+  const computer = async (name: string, os?: string, accounts: object[] = [SIGN_IN]) => {
     const paired = await s.pair(person.accountId, name, os)
     await poll(paired, [], accounts)
     return paired
@@ -73,6 +73,7 @@ async function bench(router = true) {
 for (const [kind, input] of Object.entries(KINDS)) {
   test(`after a disconnect a running ${kind} stops with that reason, and a new one waits, says why, and starts once the account is connected again`, async () => {
     const s = await bench()
+    const page = kind === 'Factory chat' ? 'Settings, Computers' : 'Router'
     const running = await s.start(input)
     const [spec] = await s.claim(s.desk)
     assert.equal(spec?.id, running.id)
@@ -81,11 +82,11 @@ for (const [kind, input] of Object.entries(KINDS)) {
     await s.disconnect()
     const ended = await s.run(running.id)
     assert.deepEqual([ended.state, ended.reason], ['failed', 'account_disconnected'])
-    assert.equal(ended.error, 'Claude Code on “Desk” was disconnected from Legan, so this work ended. Connect it again in Settings, Computers, or choose another one, then try again.')
+    assert.equal(ended.error, `Claude Code on “Desk” was disconnected from Legan, so this work ended. Connect it again in ${page}, or choose another one, then try again.`)
     assert.deepEqual(await s.poll(s.desk, [running.id]), [{ type: 'stop', runId: running.id }])
     for (const machineId of [s.desk.machineId, null]) {
       const waiting = await s.start({ ...input, machineId })
-      assert.deepEqual([waiting.state, waiting.queuedCause, waiting.queuedReason], ['queued', 'sign_in', 'Claude Code on “Desk” is disconnected in Legan. Connect it in Settings, Computers, and the work begins.'])
+      assert.deepEqual([waiting.state, waiting.queuedCause, waiting.queuedReason], ['queued', 'sign_in', `Claude Code on “Desk” is disconnected in Legan. Connect it in ${page}, and the work begins.`])
     }
     assert.deepEqual(await s.claim(s.desk), [])
     await s.connect()
@@ -102,7 +103,7 @@ test('a disconnect stops a build and refuses the next one, and a delivery goes o
   await s.disconnect()
   const ended = await s.run(running.id)
   assert.deepEqual([ended.state, ended.reason], ['failed', 'account_disconnected'])
-  assert.match(ended.error ?? '', /this build ended.*then build again\.$/)
+  assert.match(ended.error ?? '', /this build ended\. Connect it again in Settings, Computers, .*then build again\.$/)
   assert.deepEqual((await s.claim(s.desk)).map(r => r.id), [delivery.id])
   assert.equal(await s.signInOf(delivery.id), null)
   await assert.rejects(s.build(), { code: 'cannot_start', message: 'Claude Code on “Desk” is disconnected in Legan. Connect it in Settings, Computers, and the work begins.' })
@@ -126,7 +127,7 @@ for (const router of [false, true]) {
     }
     const tooOld = `Legan on ${router ? '“Desk”' : 'your computer'} is too old. It updates itself when it is idle, and the work begins.`
     assert.deepEqual(await given(old), [[], tooOld])
-    assert.deepEqual(await given(able), [[], 'Claude Code on “Desk” is disconnected in Legan. Connect it in Settings, Computers, and the work begins.'])
+    assert.deepEqual(await given(able), [[], 'Claude Code on “Desk” is disconnected in Legan. Connect it in Router, and the work begins.'])
     await s.connect()
     assert.deepEqual(await given(old), [[], tooOld])
     assert.deepEqual(await given(able), [[id], null])
@@ -185,6 +186,26 @@ test('another account on the computer takes no work before the person says yes, 
   assert.deepEqual([(await s.run(next.id)).state, (await s.run(next.id)).queuedCause], ['queued', 'source_gone'])
 })
 
+test('a run and a build tell the computer which sign-in they were sent to, a delivery and one Legan can’t read tell nothing', async () => {
+  const s = await bench()
+  const { method, fingerprint } = SIGN_IN
+  await s.start()
+  assert.deepEqual((await s.claim(s.desk)).map(r => r.signIn), [{ method, fingerprint, mark: null }])
+  await s.build()
+  await s.build('deliver')
+  assert.deepEqual((await s.claim(s.desk)).map(r => [r.work?.action, r.signIn]).toSorted(), [['build', { method, fingerprint, mark: null }], ['deliver', undefined]])
+
+  const custom = { ...SIGN_IN, method: 'oauth_token', plan: null, fingerprint: null, mark: 'c'.repeat(64), address: { host: 'ai.example', custom: true } }
+  const mac = await s.computer('Mac', undefined, [custom])
+  await s.start({ machineId: mac.machineId })
+  assert.deepEqual((await s.claim(mac)).map(r => r.signIn), [{ method: 'oauth_token', fingerprint: null, mark: 'c'.repeat(64), address: 'ai.example' }])
+
+  const old = await s.pair(s.person.accountId, 'Old')
+  await s.poll(old, [], [])
+  await s.start({ machineId: old.machineId })
+  assert.deepEqual((await s.claim(old)).map(r => r.signIn), [undefined])
+})
+
 test('a run handed out but never confirmed doesn’t start on an account that was disconnected since', async () => {
   const s = await bench()
   const run = await s.start()
@@ -198,13 +219,14 @@ test('a run handed out but never confirmed doesn’t start on an account that wa
   assert.deepEqual(await s.claim(s.desk), [])
 })
 
-test('after a refused key, a runner that only sends the past date stops the builds on it, and chats, documents and messages go on', async () => {
+for (const names of [['chat', 'document'], ['message', 'Factory chat']]) test(`after a refused key, a runner that only sends the past date stops the builds on it, and a ${names.join(' and a ')} go on`, async () => {
   const s = await bench()
   const key = { ...SIGN_IN, method: 'api_key', plan: null, fingerprint: null }
   await s.poll(s.desk, [], [key])
   await s.connect()
   await s.platform.outbox.drain()
-  const kinds = Object.values(KINDS)
+  assert.equal((await s.request('PUT', `/api/machines/${s.desk.machineId}/at-once`, { headers: s.person.headers, body: { atOnce: 4 } })).status, 200)
+  const kinds = names.map(name => KINDS[name])
   const others = []
   for (const input of kinds) others.push(await s.start(input))
   const build = await s.build()

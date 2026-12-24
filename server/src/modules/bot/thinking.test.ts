@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { newId } from '../../platform/index.ts'
-import { chat, CLAUDE } from './testing/chat.ts'
+import { HUB_JOBS_FROM, type RunnerCommand, type RunSpec } from '../machines/index.ts'
+import { chat, CLAUDE, CODEX } from './testing/chat.ts'
 
 const KNOWS_CHATS = '1.0.0'
 const WORDS = 'What is waiting for the lease?'
@@ -51,7 +52,7 @@ for (const router of [true, false]) test(`rule ${router ? 'on' : 'off'}: a turn 
   await c.write('And for the memo?')
   const run = await c.take()
   assert.match(run.prompt, /What is waiting for the lease\?[\s\S]*And for the memo\?/)
-  assert.deepEqual([run.mode, run.web, run.inputs, run.resumeSessionId, run.tools, run.closed], ['chat', false, [], undefined, undefined, undefined])
+  assert.deepEqual([run.mode, run.web, run.inputs, run.resumeSessionId, run.tools?.path, run.closed], ['chat', false, [], undefined, '/api/bot/tools', undefined])
   assert.equal(await c.computer.report(run, [{ type: 'started', sessionId: '0b7d1c1e-aaaa-4bbb-8ccc-1234567890ab' }, { type: 'textDelta', text: REPLY }]), 200)
   assert.ok((await c.kept()).includes(WORDS), 'the words are there while the turn runs')
   assert.deepEqual(await c.synced(), [])
@@ -199,7 +200,7 @@ test('a turn waits for the computer the person chose, names it, and starts when 
   await c.write(WORDS)
   c.at(1000)
   await c.handle.look()
-  assert.deepEqual(await c.said(), ['I’ll answer when you choose your default computer in Settings, Computers.'])
+  assert.deepEqual(await c.said(), ['I’ll answer when you choose your default computer in Router.'])
   await chose(laptop.machineId)
   c.at(6000)
   await c.handle.look()
@@ -224,7 +225,7 @@ for (const router of [true, false]) test(`rule ${router ? 'on' : 'off'}: with on
     await c.handle.look()
     assert.deepEqual(await theirs.poll(), [])
   }
-  assert.deepEqual(await c.said(), ['I’ll answer when a computer with Claude Code is connected in Settings, Computers.'])
+  assert.deepEqual(await c.said(), ['I’ll answer when a computer with Claude Code is connected in Router.'])
 })
 
 for (const router of [true, false]) test(`rule ${router ? 'on' : 'off'}: with Claude Code disconnected on the only computer Legan says so once, and the turn is answered once it is connected again`, async t => {
@@ -238,7 +239,7 @@ for (const router of [true, false]) test(`rule ${router ? 'on' : 'off'}: with Cl
     await c.handle.look()
     assert.deepEqual(await mac.poll(), [])
   }
-  assert.deepEqual(await c.said(), ['I’ll answer when you connect Claude Code on Office Mac in Settings, Computers.'])
+  assert.deepEqual(await c.said(), ['I’ll answer when you connect Claude Code on Office Mac in Router.'])
   const account = (await c.records.snapshot(c.accountId)).records.find(record => record.collection === 'agentAccounts')?.data
   assert.ok(account)
   const { agent, method, label, person } = account
@@ -247,4 +248,64 @@ for (const router of [true, false]) test(`rule ${router ? 'on' : 'off'}: with Cl
   await c.handle.look()
   assert.equal((await mac.poll()).length, 1)
   assert.deepEqual(await c.said(), [])
+})
+
+const SIGNED_OUT = { ...CLAUDE, problem: 'signed_out' }
+const HUB = { address: '100.64.0.9:47820', version: '0.2.40', accounts: [{ id: 'acc-1', label: 'Work key', kind: 'key', form: 'anthropic', on: true }], callers: [] }
+
+const runner = (on: { token: string }) => ({ authorization: `Bearer ${on.token}` })
+
+async function joined(t: TestContext, router: boolean, agents: object[]) {
+  const open = new Set<string>()
+  const c = await chat(t, { ownRuns: true, router, hub: { mode: 'list', accounts: open } })
+  open.add(c.accountId)
+  const [desktop, laptop] = [await c.computer('Desktop', [], HUB_JOBS_FROM), await c.computer('Laptop', agents, HUB_JOBS_FROM)]
+  const send = async (method: string, path: string, headers: object, body: object) => {
+    const res = await c.app.request(path, { method, headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    assert.ok(res.ok, `${path} ${res.status} ${res.ok ? '' : await res.text()}`)
+    return res
+  }
+  const beat = async (on: { token: string }, list: object[], state: object | null): Promise<RunSpec[]> => {
+    const { commands } = (await (await send('POST', '/api/runner/poll', runner(on), { agents: list, running: [], version: HUB_JOBS_FROM, accounts: [], hub: { rev: null, state } })).json()) as { commands: RunnerCommand[] }
+    return commands.flatMap(command => (command.type === 'run' ? [command.run] : []))
+  }
+  const answers = (on: boolean) => beat(desktop, [], on ? HUB : null)
+  const poll = () => beat(laptop, agents, null)
+  await answers(true)
+  await poll()
+  const { join: { id } } = (await (await send('PUT', `/api/machines/${laptop.machineId}/hub`, c.headers, { hub: desktop.machineId })).json()) as { join: { id: string } }
+  await send('POST', '/api/runner/hub/offer', runner(laptop), { join: id, hash: 'a'.repeat(64), address: '100.64.0.7' })
+  await send('POST', '/api/runner/hub/answer', runner(desktop), { join: id, joined: true })
+  const look = async (ms: number) => {
+    c.at(ms)
+    await c.handle.look()
+  }
+  return { ...c, poll, answers, look }
+}
+
+for (const router of [true, false]) test(`rule ${router ? 'on' : 'off'}: a computer that is signed out answers through the hub it has joined`, async t => {
+  const c = await joined(t, router, [SIGNED_OUT])
+  await c.write(WORDS)
+  await c.look(1000)
+  assert.deepEqual(await c.said(), [])
+  const [run] = await c.poll()
+  assert.deepEqual([run?.mode, run?.hub?.name], ['chat', 'Desktop'])
+})
+
+for (const router of [true, false]) test(`rule ${router ? 'on' : 'off'}: with a hub that does not answer Legan names the hub, and answers when it is back`, async t => {
+  const c = await joined(t, router, [SIGNED_OUT])
+  await c.answers(false)
+  await c.write(WORDS)
+  await c.look(1000)
+  await c.look(6000)
+  assert.deepEqual(await c.said(), ['I’ll answer when the hub on Desktop answers.'])
+  await c.answers(true)
+  await c.look(6000)
+  assert.equal((await c.poll())[0]?.hub?.name, 'Desktop')
+  assert.deepEqual(await c.said(), [])
+})
+
+test('a hub does not stand in for Claude Code itself: with only Codex installed a message becomes work, and Legan says what it needs', async t => {
+  const c = await joined(t, true, [CODEX])
+  assert.equal(await c.handle.route(c.accountId, WORDS), 'needs_claude')
 })

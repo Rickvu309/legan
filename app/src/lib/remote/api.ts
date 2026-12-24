@@ -1,4 +1,15 @@
-import type { AgentAccount, DeviceSession, SlideEdit, SlideEditResult } from '../../../../shared/index.ts'
+import type { AgentAccount, AiKind, DeviceSession, SlideEdit, SlideEditResult, SourceAnswer, SourcePick } from '../../../../shared/index.ts'
+
+type RunsAsk = {
+  kind: AiKind
+  sessionId?: string | null | undefined
+  issueId?: string | null | undefined
+  documentId?: string | null | undefined
+  projectId?: string | null | undefined
+  sources?: readonly string[] | undefined
+  files?: readonly { fileId: string }[] | undefined
+  pick?: SourcePick | null | undefined
+}
 
 export const FILE_REFUSALS = [
   'file_too_large',
@@ -82,6 +93,7 @@ type Fetch = (input: string, init: RequestInit) => Promise<Response>
 
 export interface ApiOptions {
   fetch?: Fetch
+  EventSource?: typeof globalThis.EventSource
   XMLHttpRequest?: typeof globalThis.XMLHttpRequest | undefined
   base?: string
   onSignedOut?: () => void
@@ -117,9 +129,12 @@ const errorOf = (body: unknown): { code?: unknown, message?: unknown } | null =>
   return error && typeof error === 'object' ? error : null
 }
 
+const STREAM_AGAIN_MS = [2000, 5000, 15_000, 30_000]
+
 export function createApi({
   fetch = (input, init) => globalThis.fetch(input, init),
   XMLHttpRequest = globalThis.XMLHttpRequest,
+  EventSource = globalThis.EventSource,
   base = '/api',
   onSignedOut = () => location.replace('/login'),
 }: ApiOptions = {}) {
@@ -173,6 +188,28 @@ export function createApi({
     return { blob: await res.blob(), name: fileNameOf(res.headers.get('content-disposition')) }
   }
 
+  function stream(path: string, hear: Record<string, (data: unknown) => void>): () => void {
+    let source: EventSource | null = null
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let tries = 0
+    const open = () => {
+      const opened = new EventSource(base + path, { withCredentials: true })
+      source = opened
+      for (const [name, tell] of Object.entries(hear)) opened.addEventListener(name, event => {
+        tries = 0
+        tell(JSON.parse(event.data as string))
+      })
+      opened.addEventListener('error', () => {
+        if (opened.readyState === opened.CLOSED) timer = setTimeout(open, STREAM_AGAIN_MS[Math.min(tries++, STREAM_AGAIN_MS.length - 1)])
+      })
+    }
+    open()
+    return () => {
+      clearTimeout(timer)
+      source?.close()
+    }
+  }
+
   function upload(file: Blob, { idempotencyKey = newRequestId('upload'), onProgress, signal, name }: UploadOptions = {}): Promise<unknown> {
     if (!XMLHttpRequest) throw new TypeError('Uploading needs XMLHttpRequest for progress.')
     const Request = XMLHttpRequest
@@ -217,6 +254,7 @@ export function createApi({
 
   return {
     request,
+    stream,
     files: {
       upload,
       downloadUrl: (fileId: string) => `${base}/files/${segment(fileId)}`,
@@ -233,6 +271,7 @@ export function createApi({
       look: async (machineId: string) => {
         await request('POST', `/machines/${segment(machineId)}/look`)
       },
+      setAtOnce: async (machineId: string, atOnce: number) => (await request<{ computer: Fields }>('PUT', `/machines/${segment(machineId)}/at-once`, { json: { atOnce } })).computer,
       connectAccount: async (machineId: string, input: Pick<AgentAccount, 'agent' | 'method' | 'label' | 'person'>) => (await request<{ account: AgentAccount }>('POST', `/machines/${segment(machineId)}/accounts`, { json: input })).account,
       disconnectAccount: async (machineId: string, accountId: string) => {
         await request('DELETE', `/machines/${segment(machineId)}/accounts/${segment(accountId)}`)
@@ -252,6 +291,7 @@ export function createApi({
       },
     },
     runs: {
+      resolve: (ask: RunsAsk) => request<SourceAnswer>('POST', '/runs/resolve', { json: ask }),
       start: async (input: WithRequestId) => (await request<{ run: Fields }>('POST', '/runs', { json: needsRequestId(input) })).run,
       get: async (runId: string, options?: ReadOptions) => (await request<{ run: Fields }>('GET', `/runs/${segment(runId)}`, options)).run,
       events: (runId: string, after = 0, { wait, ...options }: ReadOptions & { wait?: boolean | undefined } = {}) => request<Fields>('GET', `/runs/${segment(runId)}/events?after=${Math.max(0, Math.floor(after))}${wait ? '&wait=1' : ''}`, options),

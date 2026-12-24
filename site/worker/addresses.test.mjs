@@ -23,12 +23,13 @@ const LOGIN = SHELL.replace('id="root"', 'id="root" data-login')
 const LANDING = '<!doctype html><title>landing</title>'
 const NOT_FOUND = '<!doctype html><title>not found</title>'
 const CHOOSE = SHELL.replace('id="root"', 'id="root" data-choose')
+const UNSENT = SHELL.replace('id="root"', 'id="root" data-unsent')
 const KEPT = '<!doctype html><script src="/assets/app/kept.js"></script>'
 
 const ASSETS = {
   async fetch(input) {
     const { pathname } = new URL(input instanceof Request ? input.url : input)
-    const page = { '/': LANDING, '/assets/app/': SHELL, '/assets/app/login': LOGIN, '/assets/app/choose': CHOOSE, '/404': NOT_FOUND, '/assets/app/kept': KEPT }[pathname]
+    const page = { '/': LANDING, '/assets/app/': SHELL, '/assets/app/login': LOGIN, '/assets/app/choose': CHOOSE, '/assets/app/unsent': UNSENT, '/404': NOT_FOUND, '/assets/app/kept': KEPT }[pathname]
     if (page) return new Response(page, { headers: { 'content-type': 'text/html' } })
     if (/\.[a-z0-9]+$/.test(pathname) && !pathname.includes('missing')) return new Response('file ' + pathname)
     return new Response(NOT_FOUND, { status: 404, headers: { 'content-type': 'text/html' } })
@@ -127,7 +128,7 @@ async function follow(address, { jar = {}, env, headers = {} }) {
   }
 }
 
-const kindOf = body => ({ [LANDING]: 'landing', [NOT_FOUND]: 'missing' })[body] ?? (body.includes('data-choose') ? 'choose' : body.includes('data-login') ? 'login' : body.includes('id="root"') ? 'app' : 'other')
+const kindOf = body => ({ [LANDING]: 'landing', [NOT_FOUND]: 'missing' })[body] ?? (body.includes('data-choose') ? 'choose' : body.includes('data-unsent') ? 'unsent' : body.includes('data-login') ? 'login' : body.includes('id="root"') ? 'app' : 'other')
 
 const NEVER_REDIRECTED = ['/api', '/api/health', '/api/machines/poll?wait=1', '/assets/app/index-CQYqdrw0.js', '/assets/app/missing-12345678.js', '/version.json', '/install.sh', '/install.ps1', '/runner', '/runner/manifest.json', '/runner/0.2.0/cli.mjs', '/runner/latest']
 
@@ -258,6 +259,8 @@ test('split: signing in leads to the page that offers the apps at legan.app, and
   assert.deepEqual(await end(SITE + '/login'), [SITE + '/login', 'login'])
   for (const path of ['/', '/login', '/acme', '/app', loginFor('/acme'), loginFor('/app')]) assert.deepEqual(await end(SITE + path, site), [SITE + '/acme', 'choose'], path)
   assert.deepEqual(await end(SITE + '/acme'), [SITE + loginFor('/acme'), 'login'])
+  assert.deepEqual(await end(SITE + '/acme?choose&x=1'), [SITE + loginFor('/acme?choose'), 'login'])
+  assert.deepEqual(await end(SITE + loginFor('/acme?choose'), site), [SITE + '/acme?choose', 'choose'])
   assert.deepEqual(await end(SITE + '/app'), [SITE + '/login', 'login'])
   for (const jar of [task, site]) for (const path of ['/', '/login', '/acme']) assert.deepEqual(await end(TASK + path, jar), [TASK + '/acme', 'app'], path)
   for (const jar of [factory, site]) for (const path of ['/', '/login', '/acme', loginFor('/acme')]) assert.deepEqual(await end(FACTORY + path, jar), [FACTORY + '/acme/factory', 'app'], path)
@@ -977,4 +980,52 @@ test('the published settings name the new address, keep the switch out, and keep
   const answers = PRODUCTS.flatMap(product => [...(product.open ? [product.address] : []), ...product.oldAddresses]).map(address => new URL(address).host)
   assert.deepEqual(config.routes.map(route => route.pattern), ['legan.app', 'www.legan.app', ...answers])
   assert.ok(config.routes.every(route => route.custom_domain === true))
+})
+
+const UNSENT_PAGE = '/app/unsent'
+const signInFrom = page => /<meta name="legan-sign-in-at" content="([^"]+)">/.exec(page)?.[1]
+
+test('the page of text left behind opens at every address that ever kept text, in every state and for anyone, and is never led away', async () => {
+  for (const state of STATES) for (const origin of ALL) for (const cookie of [undefined, 'dead', 'site-token', 'task-token']) for (const path of [UNSENT_PAGE, UNSENT_PAGE + '/', UNSENT_PAGE + '?a=b']) {
+    if (origin === FACTORY && state === undefined) continue
+    const res = await ask(origin + path, { cookie, env: settings(state) })
+    const page = await res.text()
+    assert.deepEqual([res.status, res.headers.get('location'), kindOf(page)], [200, null, 'unsent'], `${origin}${path}, ${state}, ${cookie}`)
+    assert.deepEqual([res.headers.get('cache-control'), res.headers.get('x-robots-tag'), res.headers.get('content-security-policy')], ['private, no-store', 'noindex', APP_CSP])
+    assert.equal(signInFrom(page), state === 'split' && origin !== SITE ? '/api/auth/handover/begin?next=%2Fapp%2Funsent' : '/login?next=%2Fapp%2Funsent')
+  }
+  assert.equal(calls.length, 0, 'the page itself asks who is signed in')
+})
+
+test('its sign-in ends at the same page of the same address, also for someone who is signed in there already', async () => {
+  for (const state of STATES) for (const origin of ALL) {
+    if (origin === FACTORY && state !== 'split') continue
+    if (origin === SITE && state === 'on') continue
+    const env = settings(state)
+    live.set('factory-token', FACTORY)
+    const link = signInFrom(await (await ask(origin + UNSENT_PAGE, { env })).text())
+    const jar = { [SITE]: 'site-token', [origin]: `${NAMES.get(origin)}-token` }
+    const start = link.startsWith(BEGIN) ? handedOver(origin + link, jar) : origin + link
+    const end = await follow(start, { jar, env })
+    assert.deepEqual([end.at, kindOf(end.body)], [origin + UNSENT_PAGE, 'unsent'], `${origin}, ${state}`)
+  }
+})
+
+test('the page follows the product list: it opens at an old address and at a new product’s, while every other page of the old address leads on', async () => {
+  await withList(products => (officeOpens(products), crmOpens(products)), async () => {
+    const env = settings('split')
+    for (const origin of [SITE, OFFICE, TASK, FACTORY, CRM]) for (const cookie of [undefined, 'site-token']) {
+      const res = await ask(origin + UNSENT_PAGE, { cookie, env })
+      assert.deepEqual([res.status, res.headers.get('location'), kindOf(await res.text())], [200, null, 'unsent'], origin)
+    }
+    assert.equal((await ask(TASK + '/acme/issues', { env })).headers.get('location'), OFFICE + '/acme/issues')
+    for (const path of NEVER_REDIRECTED) assert.ok(!REDIRECTS.includes((await ask(TASK + path, { env })).status), path)
+  })
+})
+
+test('other pages under /app lead where they did', async () => {
+  for (const [path, to] of [['/app/unsentx', '/acme/unsentx'], ['/app/unsent/more', '/acme/unsent/more']]) {
+    const { at } = await follow(TASK + path, { jar: { [TASK]: 'task-token' }, env: settings('split') })
+    assert.equal(at, TASK + to)
+  }
 })

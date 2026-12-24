@@ -10,7 +10,7 @@ import { DeletedDocuments, Documents } from './documents/pages.ts'
 import { WorkspaceHome } from './Home.tsx'
 import { KeptChanges } from './KeptChanges.tsx'
 import { LogOutHost } from './LogOut.tsx'
-import { logOut, openSwitchWorkspace, workspaceMenu } from './WorkspaceMenu.tsx'
+import { logOut, openSwitchWorkspace, switchProduct, workspaceMenu } from './WorkspaceMenu.tsx'
 import { Initiatives } from './Initiatives.tsx'
 import { Projects, openNewProject } from './Projects.tsx'
 import { InitiativePage } from './Detail.tsx'
@@ -49,6 +49,7 @@ export function Host() {
   useHotkey('n d', () => actions.newDocument!())
   useHotkey('g s', () => navigate('/settings/preferences'))
   useHotkey('g k', () => navigate('/settings/workspace'))
+  useHotkey('o a', switchProduct)
   useHotkey('o w', () => openSwitchWorkspace())
   useHotkey('alt+shift+q', logOut)
   return <><KeptChanges /><LogOutHost /></>

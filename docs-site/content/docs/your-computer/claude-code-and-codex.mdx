@@ -20,29 +20,49 @@ Install at least one agent on the computer that runs the [Legan runner](/your-co
 
 Usage counts against your own plan with Anthropic or OpenAI, the same as when you use the agent yourself. If you gave the agent a key or another address, it counts there instead.
 
-You can install both. Legan then uses the one you choose, and you can switch at any time.
+You can install both. Legan then uses the one you choose, and you can switch at any time. Drafting in the Factory and the newest decks need Claude Code.
+
+## Sign in on each computer
+
+Each computer keeps its own sign-in, so sign in once on every computer that should do work. Use the agent's own command, in a terminal on that computer.
+
+If the computer has no screen, connect to it over SSH and sign in with a browser on another device:
+
+| Agent | Run on that computer | Then |
+| --- | --- | --- |
+| Claude Code | `claude auth login` | Open the link it prints on any device and sign in. If the page shows a code, paste it into the terminal. |
+| Codex | `codex login --device-auth` | Open the link it prints on any device, sign in and enter the one-time code. |
+
+For Codex, first turn on device code login in the security settings of your ChatGPT account. In a shared ChatGPT workspace, an admin turns it on. If a sign-in doesn't work, see the guides from [Anthropic](https://code.claude.com/docs/en/authentication) and [OpenAI](https://learn.chatgpt.com/docs/auth).
+
+## See the accounts Legan can use
+
+Open **Settings**, then **Router**. **My AI** lists each account, the computers it is on, and whether your plan covers its use or your provider charges per use. Only you can use your accounts.
+
+To stop Legan from using one, open the menu next to it and select **Disconnect account**. Work that uses the account on that computer stops, and Legan starts nothing new with it there. Claude Code or Codex stays signed in on the computer. If another account is signed in later, Legan asks before it uses that one. With an API key or a token, Legan can't see such a change.
 
 ## Check that an agent is ready
 
-Open **Settings**, then **Computers**, and select the computer. **What it can run** shows a line for each agent:
+Open **Settings**, then **Router**, and select the computer. **What it can run** shows a line for each agent:
 
 | What you see | What to do |
 | --- | --- |
 | **Ready** | Nothing. It can take work. |
+| **Installed**, with **Ready for documents and chats** | Nothing. You see this in place of **Ready** when the Factory is turned on. |
 | **Not installed** | Install it, using **How to install**. The line updates by itself once it is installed. |
 | **Not signed in** | On that computer, run the command shown, such as `claude` or `codex login`, and sign in. |
 | **Needs an update** | Update the agent on that computer. |
 | **Can't start** | The agent's safety sandbox does not work on that computer, so Legan will not run it there. Use the other agent, or see [Troubleshooting](/your-computer/troubleshooting). |
 
-<Screenshot story="pages--computer-paused" alt="A computer's page with Claude Code and Codex ready" />
+<Screenshot story="pages--computer-paused" alt="A computer's page in Router: Take new work is turned off, and Claude Code and Codex are installed and ready for documents and chats" />
 
 ## Choose the agent and model
 
-The **Agents** section of the **Computers** page sets what new work uses.
+**Models and permissions**, in **Router**, sets what new work uses.
 
 <Steps>
 <Step title="Pick the default agent">
-Open **Settings**, then **Computers**. Under **Agents**, set **Default agent** to **Claude Code** or **Codex**.
+Open **Settings**, then **Router**, and select **Models and permissions**. Under **Models**, set **Default agent** to **Claude Code** or **Codex**.
 </Step>
 <Step title="Pick a model for each agent">
 Set **Claude Code model** and **Codex model**. Each agent keeps its own choice, so switching agents does not lose it.
@@ -65,7 +85,7 @@ With two or more AI accounts, **Router** shows **What goes where**. Claude Code 
 Open **Settings**, then **Router**, and find **What goes where**.
 </Step>
 <Step title="Choose the account">
-Pick an account next to a kind of work, such as **Documents and decks** or **Mail and Telegram**. **Default** uses the default agent and its model.
+Pick an account next to a kind of work, such as **Documents and decks** or **Mail and Telegram**. **Default** uses the default agent and its model. With **Default**, a task with text from someone else goes to Claude Code, even when your default agent is Codex.
 </Step>
 <Step title="Choose the model">
 Once you pick an account, you can also set the model for that kind of work.
@@ -83,15 +103,17 @@ Legan starts the agent inside the task's own folder on your computer, `.legan/ta
 
 When the task came from an email, or holds anything forwarded, quoted or attached, Claude Code gets no web until you allow it on that issue. That lasts until something new from someone else arrives there. Codex gets no such task for now. When one arrives by email or Telegram, Legan gives it to Claude Code; in the app, choose Claude Code for it.
 
-Codex also follows your own rules in `~/.codex/AGENTS.md`, if you have that file. Legan can't switch that file off, so a rule there can change what Codex writes. If your Codex settings name your own model provider, Codex still uses it.
+Codex also follows the instructions in your own Codex settings, `~/.codex/config.toml`, and your own rules, `~/.codex/AGENTS.md`, if you have those files. It sees the names of your own skills, and it can use one that your request names. All of these can change what Codex writes. Legan can't switch the rules file off. If your Codex settings name your own model provider, Codex still uses it.
 
 Before Legan gives Codex any work, it checks on your computer that the limits hold. If Codex is too old for them, or its safety sandbox can't start, the work doesn't start and Legan tells you what to do.
 
-The **What Legan may do** section on the **Computers** page sums this up. For what leaves your computer, see [What runs where](/your-computer/what-runs-where).
+**What Legan may do**, under **Models and permissions**, sums this up. For what leaves your computer, see [What runs where](/your-computer/what-runs-where).
 
 ## When the chosen agent is not ready
 
-If no online computer has the chosen agent ready, the work waits instead of failing. It starts by itself once the agent is ready, or you can run it with the other agent. Email and Telegram tell you once when this happens.
+If your default computer can't take the work, another of your computers that uses the same AI account does it. If none can, the work waits instead of failing, and Legan says what it waits for. It starts by itself once that is solved. Email and Telegram tell you once when this happens.
+
+Legan never moves work to a different account by itself. To use the other agent, stop the work and send it again with a model of that agent.
 
 ## See also
 

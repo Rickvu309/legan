@@ -1,8 +1,10 @@
 import { Children, isValidElement, useId, type ReactElement, type ReactNode } from 'react'
-import { Button, Callout as DsCallout, Card as DsCard, Cards as DsCards, Collapse, InlineCode, Icon, Step as DsStep, Steps as DsSteps } from '../../../app/src/design-system/index.ts'
+import { Badge, Button, Callout as DsCallout, Card as DsCard, Cards as DsCards, Collapse, InlineCode, Icon, Step as DsStep, Steps as DsSteps } from '../../../app/src/design-system/index.ts'
 import { slugify } from './remark-outline.mjs'
 import { imageSize } from './image-size.mjs'
 import { useBuild } from '../context.ts'
+import { productFact, productRows } from './product-rows.mjs'
+import { STEPS } from '../products.mjs'
 
 export type Tone = 'neutral' | 'accent' | 'pending' | 'error'
 const TONES = new Set<Tone>(['neutral', 'accent', 'pending', 'error'])
@@ -46,6 +48,39 @@ export function Card({ title, href, icon, children }: { title: string; href: str
     <DsCard className="mdx-card" title={heading} href={href} icon={icon} {...(external ? { target: '_blank', rel: 'noreferrer' } : {})}>
       {children}
     </DsCard>
+  )
+}
+
+export function Products() {
+  return (
+    <ul className="mdx-products">
+      {productRows().map(({ key, name, stage, line, note, link, parts }) => (
+        <li key={key} className="mdx-product">
+          <span className="mdx-product-head">
+            {link ? <Link href={link}>{name}</Link> : <strong>{name}</strong>}
+            <Badge>{stage}</Badge>
+          </span>
+          <span className="mdx-product-line">
+            {line}
+            {note && <span className="mdx-product-note">{note}</span>}
+            {parts.map(part => <span key={part.key} className="mdx-product-part">{part.name} <Badge size="sm">{part.stage}</Badge></span>)}
+          </span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+export function Product({ of, part, show }: { of: string; part?: string; show: 'name' | 'line' | 'stage' | 'note' }) {
+  const fact = productFact({ of, part, show })
+  return show === 'stage' ? <Badge size="sm">{fact}</Badge> : <>{fact}</>
+}
+
+export function ProductSteps() {
+  return (
+    <ol>
+      {STEPS.map(({ who, text }) => <li key={text}><strong>{who}</strong> {text}</li>)}
+    </ol>
   )
 }
 
@@ -194,6 +229,9 @@ export const components = {
   Step,
   Cards,
   Card,
+  Products,
+  Product,
+  ProductSteps,
   Kbd,
   Tabs,
   Tab,

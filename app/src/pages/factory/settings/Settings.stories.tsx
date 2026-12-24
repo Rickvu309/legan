@@ -4,6 +4,7 @@ import type { Computer, FactoryPhase, MachineRepository } from '../../../../../s
 import { getRoute, navigate } from '../../../lib/router.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
+import { TASK_NAME } from '../frame/paths.ts'
 import { NO_RECORDS } from '../home/storyRecords.ts'
 
 const meta = { title: 'Pages/Factory settings', id: 'pages-factory-settings', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
@@ -135,7 +136,7 @@ export const Second: Story = {
       await expect(side.getByRole('link', { name })).toHaveAttribute('aria-current', 'page')
     }
     const out = side.getAllByRole('link').filter(one => !(one.getAttribute('href') ?? '').includes('/factory/'))
-    await expect(out.map(one => one.textContent), 'one way out').toEqual(['Task app settings'])
+    await expect(out.map(one => one.textContent), 'one way out').toEqual([`${TASK_NAME} settings`])
     await expect(out[0]!.getAttribute('href')).toMatch(/\/settings\/preferences$/)
     await userEvent.click(side.getByRole('button', { name: 'Settings, back to the main menu' }))
     await waitFor(() => expect(side.getByRole('link', { name: 'Settings' })).toHaveFocus())

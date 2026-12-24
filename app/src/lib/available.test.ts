@@ -5,7 +5,11 @@ import { join, relative } from 'node:path'
 
 const src = join(import.meta.dirname, '..')
 const own = readFileSync(join(import.meta.dirname, 'available.ts'), 'utf8')
-const known = new Set([...own.slice(own.indexOf('const NO_SERVER = {'), own.indexOf('\n}\n')).matchAll(/^ {2}(\w+):/gm)].map(m => m[1]))
+const names = (from: string, to: string, name: RegExp): string[] => {
+  const start = own.indexOf(from)
+  return [...own.slice(start, own.indexOf(to, start)).matchAll(name)].map(m => m[1]!)
+}
+const known = new Set([...names('const NO_SERVER = {', '\n}', /^ {2}(\w+):/gm), ...names('const NEEDS_SERVER', '\n', /'(\w+)'/g)])
 
 function* sources(dir: string): Generator<string> {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -16,7 +20,7 @@ function* sources(dir: string): Generator<string> {
 }
 
 test('every available(feature) names a feature available.ts knows, so a typo cannot turn a demo branch on for signed-in people', () => {
-  assert.ok(known.has('localRunner') && known.has('reviews'))
+  assert.ok(known.has('localRunner') && known.has('reviews') && known.has('conversation'))
   const unknown: string[] = []
   for (const file of sources(src)) {
     for (const m of readFileSync(file, 'utf8').matchAll(/\bavailable\(\s*['"`](\w+)['"`]\s*\)/g)) {

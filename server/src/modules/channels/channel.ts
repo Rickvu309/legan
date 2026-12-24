@@ -1,5 +1,6 @@
 import type { Readable } from 'node:stream'
 import type { Hono } from 'hono'
+import type { Block } from '../../../../shared/index.ts'
 import type { AccountId, Env, FileId, InboundId, Platform } from '../../platform/index.ts'
 import type { BotHandle, NewEntry } from '../bot/index.ts'
 import type { FilesHandle } from '../files/index.ts'
@@ -11,7 +12,7 @@ export const CHANNEL_ID: RegExp = /^[a-z][a-z0-9-]{1,30}$/
 
 export type Descriptor = { label: string; noun: string; via: string; fromAddress?: true }
 
-export type InboundKind = 'new' | 'reply' | 'text' | 'document'
+export type InboundKind = 'new' | 'reply' | 'text' | 'document' | 'step'
 
 export type Claim<P> = {
   id: InboundId
@@ -34,7 +35,7 @@ export type Heard = { refs: string[]; repliesTo: string[] } & (
 
 export type Origin = 'own' | 'outside'
 
-export type Attachment = { name: string; body: Uint8Array; key: string }
+export type Attachment = { name: string; body: Uint8Array; key: string } | { name: string; fileId: FileId }
 
 export type Standard<A> = {
   channel: string
@@ -62,7 +63,9 @@ export type OutboundColumns = { botId?: number; chatId?: number; telegramMessage
 
 export type Thread<A> = { accountId: AccountId; workItemId: string | null; channel: string; address: A }
 
-export type Outgoing = { text: string; files: Array<{ fileId: FileId; name: string }> }
+export type Drawn = { quoted: string[]; blocks: Block[] }
+
+export type Outgoing = { text: string; files: Array<{ fileId: FileId; name: string }>; drawn?: Drawn }
 
 export type SendResult = 'sent' | 'skipped' | 'refused' | 'unknown'
 
@@ -111,7 +114,9 @@ export type Adapter<P, A> = {
   followsItem(columns: ThreadColumns): boolean
   confirmsEveryMessage: boolean
   chats: boolean
+  repliesByMessage: boolean
   chatAddress(accountId: AccountId, replyTo: readonly string[]): Promise<A | null>
+  typing(accountId: AccountId): Promise<void>
   repeats: 'always' | 'files'
   heard(payload: P): Heard | null
   said(address: A, outgoing: Outgoing): Heard

@@ -212,7 +212,7 @@ export function filledIn(facts: Facts, repository: string | null, choice: Choice
 }
 
 export function usualChoice(facts: Facts, repository: string | null, last: Choice | null): Choice {
-  const usual = facts.answer?.usual
+  const usual = repository ? facts.answer?.usual : null
   if (usual?.account) return usual
   if (usual) return { ...usual, machine: usual.machine ?? filledIn(facts, repository, usual).machine }
   const machine = facts.computers.find(c => c.id === last?.machine)?.id ?? null
