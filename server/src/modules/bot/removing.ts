@@ -39,7 +39,7 @@ function sayDay(day: string, { zone, isAsked }: ZoneShown, { messages, facts, cl
   const parts = [
     `${counted(messages, 'message', 'messages')} (my replies included)`,
     ...(facts ? [counted(facts, 'thing I remember', 'things I remember')] : []),
-    ...(closedFacts ? [`${counted(closedFacts, 'thing', 'things')} I remembered before you corrected ${closedFacts === 1 ? 'it' : 'them'}`] : []),
+    ...(closedFacts < 0 ? [`${counted(closedFacts, 'thing', 'things')} I remembered before you corrected ${closedFacts === 1 ? 'it' : 'them'}`] : []),
   ]
   return `This deletes ${new Intl.ListFormat('en-GB').format(parts)} from ${name}. Work that has already started stays, and so do mails and Telegram messages that were already sent.`
 }
@@ -107,9 +107,9 @@ export function createRemoving({ db, log, clock }: Pick<Platform, 'db' | 'log' |
     const taken: Shown[] = []
     let until: Date | null = null
     for (;;) {
-      ended.push(...(await turns.restart(tx, accountId)))
       until ??= clock.now()
       const entries = await messagesOn(tx, accountId, day, zone, until)
+      ended.push(...(await turns.restart(tx, accountId)))
       if (!entries.length) break
       ended.push(...(await turns.without(tx, accountId, entries.map(entry => entry.id))))
       const gone = await takeWithReplies(tx, accountId, entries)
@@ -117,6 +117,7 @@ export function createRemoving({ db, log, clock }: Pick<Platform, 'db' | 'log' |
       counts.facts += gone.counts.facts
       counts.closedFacts += gone.counts.closedFacts
       taken.push(...entries)
+      break
     }
     await leaveCards(tx, accountId, taken)
     return { ended, counts }

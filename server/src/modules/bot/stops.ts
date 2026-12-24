@@ -36,7 +36,7 @@ export function createStops({ db, clock, config }: Pick<Platform, 'db' | 'clock'
       const { account_id: accountId, kind, channel } = found
       const now = clock.now()
       const person = await lockPerson(tx, accountId, now)
-      if (kind ? person[kind] === 'off' : person.destination !== channel) return
+      if (!kind && person.destination !== channel) return
       if (kind) await tx.query(`update bot_notice_people set ${kind} = 'off' where account_id = $1`, [accountId])
       else await tx.query('update bot_notice_people set destination = $2, chosen_at = $3 where account_id = $1', [accountId, APP, now])
       const { done, back } = wordsFor(token)

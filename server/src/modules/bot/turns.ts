@@ -434,7 +434,6 @@ export function createTurns({ platform, records, documents, names, steps, button
       const question = await openQuestion(tx, accountId)
       if (!question || !ids.includes(question.id)) return
       const asked = await closeQuestion(tx, accountId, 'no')
-      if (!asked.some(id => ids.includes(id))) return
       const { rows } = await tx.query<{ entry_id: string; channel: string; at: Date }>('select id as entry_id, channel, at from bot_entries where account_id = $1 and id = any($2) and id <> all($3) order by at, seq', [accountId, asked, ids])
       const last = rows.at(-1)
       if (last) await passTo(tx, accountId, last.channel, rows)

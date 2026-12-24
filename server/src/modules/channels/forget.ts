@@ -24,7 +24,7 @@ export async function clearInbound(tx: Tx, files: Platform['files'], row: { id: 
 }
 
 const TOGETHER = '(id = any($2) or album in (select album from channels_inbound where account_id = $1 and id = any($2) and album is not null))'
-const ONE_MESSAGE = "(id = any($2) or album in (select album from channels_inbound where account_id = $1 and id = any($2) and album is not null and kind is distinct from 'step'))"
+const ONE_MESSAGE = "(id = any($2) or album in (select album from channels_inbound where account_id = $1 and id = any($2) and album is not null))"
 
 const forgetting = ({ clock, files }: Pick<Platform, 'clock' | 'files'>): Sent['forget'] => async (tx, accountId, keys) => {
   const now = clock.now()
