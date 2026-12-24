@@ -74,9 +74,9 @@
 .fac-rv-check-result { font: var(--type-caption); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; color: var(--muted); }
 .fac-rv-check-why { flex-basis: 100%; font-weight: var(--weight-regular); text-wrap: pretty; }
 .fac-rv-check-why[data-since=passed] { font-weight: var(--weight-medium); color: var(--error-text); }
-[data-check=passed] > .fac-rv-check-head .fac-rv-check-mark, .fac-rv-pass { color: var(--tone-success-text); }
-:is([data-check=failed], [data-check=timed_out]) > .fac-rv-check-head :is(.fac-rv-check-mark, .fac-rv-check-result) { color: var(--error-text); }
-:is([data-check=not_run], [data-check=doubt]) > .fac-rv-check-head :is(.fac-rv-check-mark, .fac-rv-check-result) { color: var(--warning-text); }
+.fac-rv-check[data-check=passed] > .fac-rv-check-head .fac-rv-check-mark.ico, .fac-rv-pass { color: var(--tone-success-text); }
+.fac-rv-check:is([data-check=failed], [data-check=timed_out]) > .fac-rv-check-head :is(.fac-rv-check-mark.ico, .fac-rv-check-result) { color: var(--error-text); }
+.fac-rv-check:is([data-check=not_run], [data-check=doubt]) > .fac-rv-check-head :is(.fac-rv-check-mark.ico, .fac-rv-check-result) { color: var(--warning-text); }
 @container fac-rv-check (width < 320px) {
   .fac-rv-check-content, .fac-rv-check-task { display: grid; grid-template-columns: minmax(0, 1fr); }
   .fac-rv-check .fac-rv-check-head { padding-inline: var(--space-2); gap: var(--space-1-5); }

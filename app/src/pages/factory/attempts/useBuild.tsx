@@ -7,6 +7,7 @@ import { TargetNote } from '../target/BuildWith.tsx'
 import { useMayBuild } from '../target/mayBuild.ts'
 import { NOT_OPEN } from '../target/notOpen.ts'
 import { CheckSetup } from '../target/ReadyDialog.tsx'
+import { TryOffer } from '../target/Tries.tsx'
 import { useTarget } from '../target/useTarget.ts'
 import type { Before, Step } from '../work-orders/slots.ts'
 import { refusalOf } from '../work-orders/useOrderAction.ts'
@@ -54,6 +55,7 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
       <>
         {!blocked && <span className="fac-at-starts">{buildNote(n, latest, computer?.computer.name ?? 'your computer', stage === 'changes_requested' ? review : null)}</span>}
         {targetNote}
+        {n === 1 && computer && !computer.blocked && order.repository && <TryOffer computer={computer.computer} repository={order.repository} project={order.project} />}
       </>
     )
     return step(mayBuild ? note : NOT_OPEN, <>{button}<CheckSetup order={order} target={target} mayBuild={mayBuild} build={button} /></>)
