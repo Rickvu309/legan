@@ -54,9 +54,9 @@ export type NewIssue = {
 
 export type Write<T> = { mutationId: string; id: string } & T
 
-export const activityAdded = (write: Write<{ entry: ActivityEntry }>): Mutation<'activity'> => {
+export const activityAdded = (write: Write<{ entry: ActivityEntry; replaces?: boolean }>): Mutation<'activity'> => {
   checkSource(write.entry.source)
-  return { mutationId: write.mutationId, collection: ACTIVITY_COLLECTION, id: write.id, op: 'put', baseRev: 0, data: write.entry }
+  return { mutationId: write.mutationId, collection: ACTIVITY_COLLECTION, id: write.id, op: 'put', ...(!write.replaces && { baseRev: 0 }), data: write.entry }
 }
 
 export const activityLinked = (write: Write<{ session: string; run: string }>): Mutation<'activity'> =>
