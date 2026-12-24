@@ -1,5 +1,5 @@
 import { statSync } from 'node:fs'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, rm } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -15,6 +15,7 @@ import { redactAll } from './redact.mjs'
 import { reportRepos, savedRepos } from './repos.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
 import { contained, sandboxProblem } from './sandbox.mjs'
+import { conversationGone } from './stream-json.mjs'
 import { tailnetOf } from './tailscale.mjs'
 import { build, canCheckAgain, checkAgain, forgetOld, invalidJob } from './work.mjs'
 import { ANYWHERE } from './command.mjs'
@@ -138,6 +139,7 @@ export function createRunner({
     if (run.state === 'ended' || run.state === 'lost') {
       clearInterval(run.beat)
       runs.delete(run.id)
+      if (run.gone) polling?.cut.abort()
     }
     save(run, true)
     snapshot()
@@ -268,7 +270,7 @@ export function createRunner({
     if (run.state !== 'claimed' || lifetime.signal.aborted) return
     if (!needsAgentHere(run)) return dispatch(run, { type: 'prepare' })
     if (!agents.some(a => a.id === run.agent)) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is not installed on this computer.`, reason: 'agent_missing' })
-    if (agents.some(a => a.id === run.agent && a.problem === 'sandbox')) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name}'s safety sandbox can't start on this computer, so Legan won't run it here.`, ...(run.job && { reason: 'sandbox_unavailable' }) })
+    if (agents.some(a => a.id === run.agent && a.problem === 'sandbox')) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name}'s safety sandbox can't start on this computer, so Legan won't run it here. Update ${AGENTS[run.agent].name} there, or use ${AGENTS[run.agent === 'codex' ? 'claude' : 'codex'].name}.`, ...(run.job && { reason: 'sandbox_unavailable' }) })
     if (agents.some(a => a.id === run.agent && a.problem === 'signed_out')) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is signed out on this computer. Sign in to it there, then try again.`, reason: 'agent_signed_out' })
     dispatch(run, { type: 'prepare' })
   }
@@ -403,18 +405,30 @@ export function createRunner({
       return
     }
     await forgetCheck(run.cwd).catch(error => log(`run ${run.id}: ${error.message}`))
-    if (run.state === 'preparing') spawnAgent(run)
+    if (run.state === 'preparing') await spawnAgent(run)
   }
 
-  function spawnAgent(run) {
-    const { name, args, parser, defaultModel, envOf, grantsOf } = AGENTS[run.agent]
+  async function spawnAgent(run) {
+    const { name, args, parser, defaultModel, envOf, reachOf } = AGENTS[run.agent]
     const model = run.model ?? defaultModel
     const { windowsSandbox, version } = agents.find(a => a.id === run.agent) ?? {}
-    const grants = grantsOf?.()
-    const refusal = runProblem({ agent: run.agent, version, cwd: run.cwd, grants })
-    if (refusal) return dispatch(run, { type: 'fail', error: refusal })
+    let reach
+    try {
+      reach = await reachOf({ command: commands[run.agent], cwd: run.cwd, signal: run.work.signal })
+    } catch (error) {
+      return run.state === 'preparing' && dispatch(run, { type: 'fail', error: `Couldn't start ${name}: ${error.message}` })
+    }
+    const { temp } = reach
+    const drop = () => temp && rm(temp, { recursive: true, force: true }).catch(error => log(`run ${run.id}: ${error.message}`))
+    if (run.state !== 'preparing' || lifetime.signal.aborted) return drop()
+    const refusal = runProblem({ agent: run.agent, version, cwd: run.cwd, ...reach })
+    if (refusal) {
+      void drop()
+      return dispatch(run, { type: 'fail', error: refusal })
+    }
     const tools = toolsOf(run, api.origin)
-    const launched = launch(commands[run.agent], args({ model, sessionId: run.resumeSessionId, windowsSandbox, tools, closed: run.closed, grants }), { cwd: run.cwd, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...envOf?.(), ...tools?.env } })
+    const launched = launch(commands[run.agent], args({ model, sessionId: run.resumeSessionId, windowsSandbox, tools, closed: run.closed, ...reach }), { cwd: run.cwd, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...envOf?.(), ...tools?.env, ...(temp && { TMPDIR: temp, ...(WINDOWS && { TEMP: temp, TMP: temp }) }) } })
+    if (!launched?.child.pid) void drop()
     if (!launched) return dispatch(run, { type: 'fail', error: `Couldn't start ${name}: it isn't installed on this computer in a way Legan can start.` })
     const { child, identity: command } = launched
     Object.assign(run, { child, pid: child.pid, command })
@@ -447,6 +461,7 @@ export function createRunner({
     child.stdin.on('error', () => {})
     child.stdin.end(run.prompt)
     child.on('close', code => {
+      void drop()
       if (!run.check || (outcome?.type === 'done' && !run.overdue && run.state === 'running')) return closed(code)
       void closedInCheck(code)
     })
@@ -474,7 +489,8 @@ export function createRunner({
       const error = outcome?.error ?? (stderr.trim().split('\n').at(-1) || `${name} exited with code ${code} before it finished.`)
       const refused = accounts.ended(run.agent, error)
       if (run.draft) return deliverDraft(run, outcome?.costUsd)
-      dispatch(run, { type: 'ended', event: { ...outcome, type: 'failed', error: run.overdue ? CHECKS[run.checkMarker].notSent : error, ...refused } })
+      run.gone = conversationGone(run.resumeSessionId, `${outcome?.error ?? ''}\n${stderr}`)
+      dispatch(run, { type: 'ended', event: { ...outcome, type: 'failed', error: run.overdue ? CHECKS[run.checkMarker].notSent : error, ...refused, ...(run.gone && { reason: 'conversation_gone' }) } })
     }
   }
 

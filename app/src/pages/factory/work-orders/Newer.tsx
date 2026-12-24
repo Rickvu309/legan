@@ -6,7 +6,7 @@ import { hrefTo } from '../../../lib/router.ts'
 import { getState } from '../../../lib/store.ts'
 import { factoryApi } from '../api.ts'
 import { dayText } from '../kit/kinds.ts'
-import { takeCriteria, type CriterionChange, type NewerRevision } from './newer.ts'
+import { takeCriteria, untouched, type CriterionChange, type NewerRevision } from './newer.ts'
 import { revisionPath } from './links.ts'
 import { refusalOf } from './useOrderAction.ts'
 
@@ -48,8 +48,7 @@ export function NewerCallout({ order, newer, building, saved }: { order: WorkOrd
 }
 
 function NewerDialog({ order, newer, locked, saved, close }: { order: WorkOrder; newer: NewerRevision; locked: boolean; saved: () => Promise<void>; close: () => void }) {
-  const untouched = ({ id, change, before }: CriterionChange) => change === 'added' || order.criteria.some(one => one.id === id && one.text === before)
-  const [taken, setTaken] = useState<ReadonlySet<string>>(() => new Set(newer.criteria.filter(untouched).map(one => one.id)))
+  const [taken, setTaken] = useState<ReadonlySet<string>>(() => new Set(newer.criteria.filter(one => untouched(order.criteria, one)).map(one => one.id)))
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const { blueprint, requirements, criteria } = newer
@@ -83,7 +82,7 @@ function NewerDialog({ order, newer, locked, saved, close }: { order: WorkOrder;
         {criteria.length ? (
           <section aria-label="Acceptance criteria that changed">
             <h3 className="fac-head">Acceptance criteria that changed</h3>
-            <p className="fac-hint">The ones you tick replace what {order.key} has. The rest of its criteria stay as they are.</p>
+            <p className="fac-hint">What you tick changes in {order.key}. A new one joins its list, and the rest stay as they are.</p>
             <ul className="wo-changes">
               {criteria.map(one => (
                 <li key={one.id} className="wo-change">

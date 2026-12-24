@@ -191,7 +191,7 @@ function Repositories({ computer }: DetailProps) {
           : <>
             {(all ? repos : repos.slice(0, SHOWN_REPOS)).map(repo => <RepositoryRow key={repo.key} repo={repo} />)}
             {hidden > 0 && <SettingsRow compact className="pc-more" aria-expanded={all} label={all ? 'Show fewer repositories' : `Show ${hidden} more ${hidden === 1 ? 'repository' : 'repositories'}`} onClick={() => setAll(!all)} />}
-            <Terminal code={leganCommand('repo add . --check "npm test"')}>{repos.length ? 'Add another' : 'Add your first repository'}. Run this in its folder on {computer.name}:</Terminal>
+            <Terminal code={leganCommand('repo add . --online-check "npm ci" --check "npm test"')}>{repos.length ? 'Add another' : 'Add your first repository'}. Run this in its folder on {computer.name}, with your own commands. A build starts from a clean copy, so npm ci installs the packages first:</Terminal>
           </>}
       </SettingsCard>
     </DetailSection>

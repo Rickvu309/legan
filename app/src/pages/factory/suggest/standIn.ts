@@ -1,6 +1,7 @@
 import type { Block, Criterion, DecideAsk, DecideResult, FactoryKind, FactorySuggestion } from '../../../../../shared/index.ts'
 import { getState, patch, remove } from '../../../lib/store.ts'
 import { refusal } from '../demoStore.ts'
+import { contentMark } from '../mark.ts'
 import { applyChange } from './changes.ts'
 import { COLLECTION } from './useSuggestions.ts'
 import { nowISO } from '../kit/clock.ts'
@@ -11,13 +12,14 @@ type Answer = Omit<DecideResult, 'decision'>
 
 const said = (suggestion: string, outcome: DecideResult['outcome'], more: Partial<Answer> = {}): Answer => ({ suggestion, change: null, outcome, record: null, message: null, ...more })
 
-function decideOne(decision: 'accept' | 'reject', { suggestion: id, changes: only }: DecideAsk, create: Create): Answer[] {
+function decideOne(decision: 'accept' | 'reject', { suggestion: id, changes: only, seen }: DecideAsk, create: Create): Answer[] {
   const suggestion = getState().factorySuggestions?.find(item => item.id === id)
   if (!suggestion) return [said(id, 'blocked', { message: 'This suggestion is gone.' })]
   const at = nowISO()
   const state = decision === 'accept' ? 'accepted' as const : 'rejected' as const
   if (!suggestion.of) {
     if (suggestion.state !== 'open') return [said(id, suggestion.state === 'accepted' ? 'accepted' : 'rejected')]
+    if (decision === 'accept' && seen && seen !== contentMark(suggestion.record)) return [said(id, 'blocked', { message: `This changed while you read it: “${suggestion.record?.title}”. Open it again, then decide.` })]
     const made = decision === 'accept' ? create(suggestion.kind, suggestion) : null
     patch('factorySuggestions', id, { state, made: made?.id ?? null, updatedAt: at, decidedAt: at })
     return [said(id, state, { record: made && { kind: suggestion.kind, ...made } })]

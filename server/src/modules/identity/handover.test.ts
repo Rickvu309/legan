@@ -215,7 +215,7 @@ test('the server remembers the app and the page with the sign-in request, and th
 test('in the split people sign in at legan.app and nowhere else', async t => {
   const { platform, browser, state } = await setup(t)
   for (const origin of [TASK, FACTORY]) {
-    for (const [path, body] of [['start', { email: 'ada@example.com' }], ['verify', { token: 'x'.repeat(43) }]] as const) {
+    for (const [path, body] of [['start', { email: 'ada@example.com' }], ['link', { token: 'x'.repeat(43) }], ['verify', { token: 'x'.repeat(43) }]] as const) {
       const res = await browser().post(origin, `/api/auth/${path}`, body)
       assert.equal(res.status, 403)
       assert.equal(((await res.json()) as { error: { code: string } }).error.code, 'sign_in_elsewhere')
@@ -528,6 +528,26 @@ test('signing out anywhere ends the whole family at once, and no other session o
     assert.equal(await phone.who(HUB), 'ada@example.com')
     assert.equal((await sessions()).length, 1)
   }
+})
+
+test('a link for another account, opened by someone who is signed in, names its own account and changes nothing before the press', async t => {
+  const { browser, mailTo, later, sessions } = await setup(t)
+  const person = browser()
+  await person.signIn(HUB, 'ada@example.com')
+  for (const [, origin, next] of APPS) await person.follow(begin(origin, next))
+  const everywhere = () => Promise.all(ALL.map(origin => person.who(origin)))
+  later(61)
+  assert.equal((await browser().post(HUB, '/api/auth/start', { email: 'ben@example.com' })).status, 204)
+  const token = mailTo('ben@example.com')?.text.match(/#token=(\S+)/)?.[1]
+  const before = await sessions()
+  const opened = await person.post(HUB, '/api/auth/link', { token })
+  assert.deepEqual(await opened.json(), { email: 'ben@example.com' })
+  assert.deepEqual(opened.headers.getSetCookie(), [])
+  assert.deepEqual(await sessions(), before)
+  assert.deepEqual(await everywhere(), ALL.map(() => 'ada@example.com'))
+  assert.equal((await person.post(HUB, '/api/auth/verify', { token })).status, 200)
+  assert.deepEqual(await everywhere(), ['ben@example.com', null, null])
+  assert.equal((await sessions()).length, 1)
 })
 
 test('a sign-out from a page of another person ends nothing, at any address', async t => {

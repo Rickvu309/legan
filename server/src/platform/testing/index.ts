@@ -192,7 +192,7 @@ function release() {
   }, 100)
 }
 
-export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']> }
+export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; every?: Platform['every']; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']> }
 
 async function openPlatform(options: TestPlatformOptions, template?: string): Promise<TestPlatform> {
   open++
@@ -240,6 +240,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
       taskEmailFrom: null,
       telegramApiUrl: 'http://127.0.0.1:9',
       worker: false,
+      perHour: { work: 20, chat: 60 },
       ...options.channels,
     },
     decks: { on: true, working: 4, awake: 8, memoryMb: 700, ...options.decks },
@@ -263,7 +264,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     files: diskFileStore(config.filesDir),
     mail: memoryMail(),
     shutdown: shutdown.signal,
-    every: () => {},
+    every: options.every ?? (() => {}),
     logs,
     database,
     mayBuild(accountId, may = true) {

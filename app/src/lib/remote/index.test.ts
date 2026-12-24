@@ -410,10 +410,10 @@ function at(path: string) {
   return { here: () => where, replaceAddress, moves }
 }
 
-test('a signed-out visitor comes back to the same address after sign-in, hash and query included', async () => {
+test('a signed-out visitor comes back to the same page after sign-in, query included, and what stands after # stays out of the address', async () => {
   for (const [path, next] of [
-    ['/linh-law/projects?tab=a#/projects/launch', '/login?next=%2Flinh-law%2Fprojects%3Ftab%3Da%23%2Fprojects%2Flaunch'],
-    ['/app/#/projects', '/login?next=%2Fapp%2F%23%2Fprojects'],
+    ['/linh-law/projects?tab=a#/projects/launch', '/login?next=%2Flinh-law%2Fprojects%3Ftab%3Da'],
+    ['/linh-law#token=abc', '/login?next=%2Flinh-law'],
     ['/', '/login'],
   ] as const) {
     fresh()
@@ -607,6 +607,43 @@ test('Log out and lose them leaves no text on the device and sends none later, a
   assert.equal(storage.getItem('legan.drafts.documents.acct_1'), null)
   assert.deepEqual(namesIn(storage), ['legan.left.acct_1'])
   assert.equal(saves.length, savesAtLeaving)
+})
+
+test('text in a field that is still open is kept when the page closes, not when its tab is hidden, and once', async t => {
+  const heard: Record<string, (() => void)[]> = {}
+  const listen = (type: string, fn: () => void) => { (heard[type] ??= []).push(fn) }
+  class Field { blur() {} dispatchEvent() { return true } }
+  const body = new Field()
+  const page = { body, activeElement: body, visibilityState: 'visible', readyState: 'complete', addEventListener: listen, removeEventListener() {} }
+  for (const [name, value] of Object.entries({ document: page, addEventListener: listen, HTMLElement: Field, FocusEvent: class {} })) {
+    const had = Object.getOwnPropertyDescriptor(globalThis, name)
+    Object.defineProperty(globalThis, name, { value, configurable: true })
+    t.after(() => { if (had) Object.defineProperty(globalThis, name, had); else Reflect.deleteProperty(globalThis, name) })
+  }
+  fresh()
+  const storage = memoryStorage()
+  const server = backend({ records: [{ collection: 'issues', id: 'ISS-1', data: { id: 'ISS-1', title: 'T', description: '' }, rev: 1, deleted: false }] })
+  const sent: string[] = []
+  const started = await startRemote({ fetch: (url: string, init?: RequestInit) => { sent.push(String(init?.body)); return server.fetch(url, init) }, EventSource: server.EventSource, storage, leave: () => {} })
+  t.after(() => clientOf(started).stop())
+  await new Promise(resolve => setTimeout(resolve, 100))
+  let left = 0
+  const field = new Field()
+  field.blur = () => {
+    left++
+    page.activeElement = body
+    update(s => ({ issues: s.issues.map(issue => ({ ...issue, description: 'Typed so far' })) }))
+  }
+  page.activeElement = field
+  const kept = () => namesIn(storage).filter(name => String(storage.getItem(String(name))).includes('Typed so far')).length
+  page.visibilityState = 'hidden'
+  for (const fn of heard['visibilitychange'] ?? []) fn()
+  assert.deepEqual([left, page.activeElement === field, kept()], [0, true, 0])
+  for (const fn of heard['pagehide'] ?? []) fn()
+  assert.deepEqual([left, kept()], [1, 1])
+  for (const fn of heard['pagehide'] ?? []) fn()
+  await new Promise(resolve => setTimeout(resolve, 50))
+  assert.deepEqual([left, sent.filter(text => text.includes('Typed so far')).length], [1, 1])
 })
 
 test('a document flushed right after a reload sends the text typed before it, and the restore that follows does nothing more', async t => {

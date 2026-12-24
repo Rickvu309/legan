@@ -3,7 +3,9 @@ import { seedSigninAddress, type AccountLookup } from '../accounts.ts'
 import { sha256 } from '../crypto.ts'
 import { cloudflareDmarc, headerFields, MAX_EMAIL_BYTES, namesRecipient, parseEmail, recipient, type Envelope, type HeaderField, type ParsedEmail } from './email.ts'
 import { STRANGER_TOPIC, type Stranger } from './stranger.ts'
-import { storeInbound, type Decision, type Stored } from '../store.ts'
+import type { BotHandle } from '../../bot/index.ts'
+import { emailHeard } from './heard.ts'
+import { lockRawFile, RAW_MAIL_FOLDER, storeInbound, type Decision, type Stored } from '../store.ts'
 
 export type EmailPayload = {
   envelope: { to: string; rawSize: number }
@@ -99,7 +101,7 @@ async function decide(tx: Tx, platform: Platform, lookup: AccountLookup, envelop
   const threadIds = [...parsed.inReplyTo, ...parsed.references]
   if (!continuesItemId && threadIds.length) {
     const sent = await tx.query<{ work_item_id: string }>(
-      `select work_item_id from channels_outbound where account_id = $1 and channel = 'email' and email_message_id = any($2)
+      `select work_item_id from channels_outbound where account_id = $1 and channel = 'email' and work_item_id is not null and email_message_id = any($2)
        order by created_at desc limit 1`,
       [accountId, threadIds],
     )
@@ -111,11 +113,10 @@ async function decide(tx: Tx, platform: Platform, lookup: AccountLookup, envelop
   return { decision: { status: 'accepted', reason: null, accountId, kind: continuesItemId ? 'reply' : 'new', continuesItemId } }
 }
 
-export async function receiveEmail(platform: Platform, lookup: AccountLookup, envelope: Envelope, body: Uint8Array): Promise<Stored> {
+export async function receiveEmail(platform: Platform, conversation: BotHandle, lookup: AccountLookup, envelope: Envelope, body: Uint8Array): Promise<Stored> {
   const tooLarge = envelope.rawSize > MAX_EMAIL_BYTES || body.byteLength !== envelope.rawSize
   const bodyHash = sha256(body)
-  const rawFileKey = `channels/email/${bodyHash}.eml`
-  await platform.files.put(rawFileKey, body)
+  const rawFileKey = `${RAW_MAIL_FOLDER}/${bodyHash}.eml`
   const fields = headerFields(body)
   let parsed: ParsedEmail | null = null
   if (!tooLarge) {
@@ -127,10 +128,14 @@ export async function receiveEmail(platform: Platform, lookup: AccountLookup, en
   }
   const sourceId = parsed?.messageId ?? headerMessageId(fields) ?? `sha256:${bodyHash}`
   const payload: EmailPayload = { envelope: { to: envelope.to.toLowerCase().slice(0, 320), rawSize: envelope.rawSize }, parsed }
+  const heard = emailHeard(payload)
   return platform.db.tx(async tx => {
     const { decision, effect } = await decide(tx, platform, lookup, envelope, fields, parsed, tooLarge)
-    const result = await storeInbound(tx, { channel: 'email', sourceId, rawFileKey, payload, receivedAt: platform.clock.now() }, decision)
-    if (result.stored && effect) await effect(tx)
+    const result = await storeInbound(tx, conversation, { channel: 'email', sourceId, rawFileKey, payload, receivedAt: platform.clock.now() }, decision, heard && { ...heard, origin: 'outside' })
+    if (!result.stored) return result
+    await lockRawFile(tx, rawFileKey)
+    await platform.files.put(rawFileKey, body)
+    if (effect) await effect(tx)
     return result
   })
 }

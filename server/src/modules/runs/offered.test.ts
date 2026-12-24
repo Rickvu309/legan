@@ -146,15 +146,15 @@ test('two computers of one account wake for each other’s runs and take only th
 })
 
 test('the runner this server gives out holds a run, on every system but Windows', () => {
-  for (const agent of ['claude', 'codex'] as const) {
+  for (const [agent, first, before] of [['claude', '0.2.30', '0.2.29'], ['codex', '0.2.34', '0.2.33']] as const) {
     for (const os of ['Ubuntu 24.04', 'macOS 15.2']) {
       assert.equal(holdsRuns(agent, { runnerVersion: LATEST_RUNNER_VERSION, os }), true)
-      assert.equal(holdsRuns(agent, { runnerVersion: '0.2.30', os }), true)
-      for (const runnerVersion of [null, '0.2.29', '0.1.99', 'x']) assert.equal(holdsRuns(agent, { runnerVersion, os }), false)
+      assert.equal(holdsRuns(agent, { runnerVersion: first, os }), true)
+      for (const runnerVersion of [null, before, '0.1.99', 'x']) assert.equal(holdsRuns(agent, { runnerVersion, os }), false)
     }
     for (const os of ['Windows 11 Pro', 'windows', 'Windows Server 2022 Datacenter', null]) {
       assert.equal(holdsRuns(agent, { runnerVersion: LATEST_RUNNER_VERSION, os }), false)
-      assert.equal(holdsRuns(agent, { runnerVersion: '0.2.29', os }, true), false)
+      assert.equal(holdsRuns(agent, { runnerVersion: before, os }, true), false)
     }
     assert.equal(holdsRuns(agent, { runnerVersion: LATEST_RUNNER_VERSION, os: 'Windows 11 Pro' }, true), true)
   }

@@ -1,6 +1,7 @@
 import type { Readable } from 'node:stream'
 import { z } from 'zod'
 import { HttpError, type AccountId, type InboundId, type Module, type Platform } from '../../platform/index.ts'
+import { bot } from '../bot/index.ts'
 import { documents } from '../documents/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
@@ -11,23 +12,25 @@ import { startChannels, type Registry } from './channel.ts'
 import { openRawEmail } from './email/adapter.ts'
 import { createHeld } from './email/held.ts'
 import { answerStrangers } from './email/stranger.ts'
+import { createCopy } from './copy.ts'
 import { createLinks } from './links.ts'
 import { createProcessor, newestInChat, NOTICE_TOPIC, type Notice } from './process.ts'
 import { createQueue, type InboundClaim, type SentMessage } from './queue.ts'
 import { CHANNELS } from './registry.ts'
 import { createReplies, type RunWaiting } from './reply.ts'
+import { startDeleting } from './retention.ts'
 import { createSendKit, createSender } from './send.ts'
-import { INBOUND_NOTIFY } from './store.ts'
+import { INBOUND_NOTIFY, SETTLED_TOPIC, WAITING_TOPIC } from './store.ts'
 import { createBots, type TelegramBot, type TelegramState } from './telegram/bots.ts'
-import { SAY_TOPIC, type Say } from './telegram/receive.ts'
-import { TelegramError } from './telegram/telegram-api.ts'
+import { answerInChat } from './telegram/say.ts'
+import { tellPeople } from './tell.ts'
 
 export type { ChannelState, EmailSender, InboundClaim, SentMessage, TelegramBot, TelegramState }
 
 export type ChannelsHandle = {
   inboundNotifyChannel: string
   claimNextInbound(): Promise<InboundClaim | null>
-  finishInbound(claim: InboundClaim, workItemId: string): Promise<boolean>
+  finishInbound(claim: InboundClaim, workItemId: string | null): Promise<boolean>
   openRawEmail(accountId: AccountId, inboundId: InboundId): Promise<Readable>
   replyAddress(accountId: AccountId, workItemId: string): Promise<string>
   recordSent(accountId: AccountId, sent: SentMessage): Promise<void>
@@ -39,20 +42,11 @@ export type ChannelsHandle = {
   processNext(): Promise<boolean>
 }
 
-const SETTLED_TOPIC = 'runs.settled.channels'
-const WAITING_TOPIC = 'runs.waiting.channels'
 const POLL_MS = 5000
+const COPY_MS = 60_000
 
 const senderBody = z.object({ address: z.string().max(320) })
 const botBody = z.object({ token: z.string().max(200) })
-
-const SAY: Record<Say['what'], string> = {
-  linked: 'Linked. Send a message here and Legan makes it a new task. While Legan works on a task or waits for your answer, your next messages add to it. To add to an earlier task, reply to a Legan message about it. To start a new task at any time, begin with /new.',
-  unlinked: 'This bot is not linked to Legan yet. If it is yours, open Settings in Legan and press the Start link there.',
-  private: 'This bot is private. It only works for the person who connected it to Legan.',
-  armed: 'Send your request in the next message and Legan starts a new task.',
-}
-const MAX_SAY_ATTEMPTS = 5
 
 const NOT_FOUND = () => new HttpError(404, 'not_found', 'Nothing is here.')
 
@@ -61,16 +55,17 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
   migrations: new URL('./migrations/', import.meta.url),
   start(platform, use) {
     const signedIn = use(identity)
+    const conversation = use(bot)
     const bots = createBots(platform)
     const accounts = createAccounts(platform, signedIn, bots)
-    const queue = createQueue(platform)
+    const queue = createQueue(platform, conversation)
     const records = use(workspace)
     const stored = use(files)
     const work = use(runs)
     const c = platform.config.channels
     const kit = createSendKit(platform, stored, queue)
-    const kinds = startChannels(registry, { platform, lookup: signedIn, bots, stored, records, kit, newestInChat: newestInChat(platform.db, records, work) })
-    const sender = createSender(kinds)
+    const kinds = startChannels(registry, { platform, lookup: signedIn, bots, conversation, stored, records, kit, newestInChat: newestInChat(platform.db, records, work) })
+    const sender = createSender(platform, conversation, kinds)
     const replies = createReplies({ platform, records, work, sender, channels: kinds, docs: use(documents), stored, links: createLinks(platform.config.taskOrigin, signedIn) })
     const settleLater = (accountId: AccountId, runId: string) => platform.db.tx(tx => platform.outbox.add(tx, SETTLED_TOPIC, `${runId}:late`, { runId, accountId }))
     const processClaim = createProcessor({ platform, records, stored, work, queue, channels: kinds, onSettledLate: settleLater })
@@ -79,25 +74,15 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
     answerStrangers(platform)
     const held = createHeld(platform, accounts.addSender)
     platform.outbox.on<RunWaiting>(WAITING_TOPIC, message => replies.waiting(message.payload))
-    platform.outbox.on<Say>(SAY_TOPIC, async message => {
-      const { accountId, botId, chatId, what } = message.payload
-      const bot = await bots.own(accountId)
-      if (!bot || bot.botId !== botId) return
-      try {
-        await bot.api.sendMessage(chatId, SAY[what], null)
-      } catch (error) {
-        const final = error instanceof TelegramError && error.definite && error.status !== null && error.status !== 429
-        if (final || message.attempt >= MAX_SAY_ATTEMPTS) {
-          platform.log.warn('channels.telegram_say_dropped', { botId, what, status: error instanceof TelegramError ? error.status : null })
-          return
-        }
-        throw error
-      }
-    })
+    answerInChat(platform, bots, conversation)
+    tellPeople(platform, kinds, conversation)
 
     const processNext = async (): Promise<boolean> => {
       const claim = await queue.claimNextInbound()
-      if (!claim) return false
+      if (!claim) {
+        await queue.tellStuck()
+        return false
+      }
       try {
         await processClaim(claim)
       } catch (error) {
@@ -105,7 +90,10 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
       }
       return true
     }
-    if (c.worker) startWorker(platform, processNext)
+    if (c.worker) {
+      startWorker(platform, processNext)
+      startDeleting(platform, startCopy(platform, createCopy(platform, conversation, kinds)))
+    }
 
     return {
       inboundNotifyChannel: INBOUND_NOTIFY,
@@ -158,6 +146,20 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
 })
 
 export const channels: Module<ChannelsHandle> = channelsWith(CHANNELS)
+
+function startCopy(platform: Platform, copy: () => Promise<void>): Promise<void> {
+  let running: Promise<void> | null = null
+  const run = () => {
+    running ??= copy()
+      .catch(error => platform.log.warn('channels.copy_failed', { error: error instanceof Error ? error.message : String(error) }))
+      .finally(() => {
+        running = null
+      })
+    return running
+  }
+  platform.every(COPY_MS, run)
+  return new Promise(ended => setImmediate(() => void run().then(ended)))
+}
 
 function startWorker(platform: Platform, processNext: () => Promise<boolean>) {
   let running = false

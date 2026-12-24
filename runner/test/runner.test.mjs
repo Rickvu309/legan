@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { createApi } from '../api.mjs'
@@ -73,8 +73,8 @@ test('a server that does not say it takes live pieces never gets one, and the ru
   assert.deepEqual(types(backend.events(live.id)), ['started', 'step', 'writeDelta', 'stepDone', 'textDelta', 'text', 'done'])
 })
 
-test('a Codex run uses the workspace-write sandbox and names the model it was given', async t => {
-  const { backend, start, dir } = await setup(t)
+test('a Codex run stays in its folder, has its own place for temporary files and names the model it was given', async t => {
+  const { backend, home, start, dir } = await setup(t)
   start()
   const run = backend.queueRun({ agent: 'codex', model: 'gpt-5-codex-mini', prompt: 'Gia hạn', folder: 'issue-c' })
   await backend.settled(run.id)
@@ -83,7 +83,11 @@ test('a Codex run uses the workspace-write sandbox and names the model it was gi
   assert.equal(events[0].model, 'gpt-5-codex-mini')
   assert.deepEqual(events.at(-1).tokens, { input: 57398, output: 334 })
   const [call] = calls(dir, 'codex')
-  assert.equal(call.args[call.args.indexOf('--sandbox') + 1], 'workspace-write')
+  assert.ok(call.args.some(a => a.startsWith('permissions.legan_document.filesystem=') && a.endsWith(`"write",${JSON.stringify(realpathSync.native(join(home.tasks, 'issue-c')))}="write"}`)), call.args.join(' '))
+  assert.ok(!call.args.includes('--ignore-user-config'), 'the person’s own model provider stays')
+  assert.match(call.temp, /legan-run-/)
+  assert.ok(call.tempOpen)
+  await eventually(() => !existsSync(call.temp), 'the temporary folder to go')
   assert.equal(call.args[call.args.indexOf('-m') + 1], 'gpt-5-codex-mini')
   if (process.platform === 'win32') assert.ok(call.args.includes('windows.sandbox=mxc'), 'Codex is told which Windows sandbox passed the check')
   else assert.ok(!call.args.some(a => a.startsWith('windows.sandbox')))
@@ -150,20 +154,32 @@ test('checks that find nothing new cut no open poll, and the models are saved wi
   assert.deepEqual(home.readState().agents.find(a => a.id === 'codex').models, codexOf(backend).models)
 })
 
-test('a Codex whose sandbox cannot start is reported as not usable, and the runner never starts it', async t => {
-  process.env.LEGAN_FAKE_NO_SANDBOX = '1'
-  t.after(() => { delete process.env.LEGAN_FAKE_NO_SANDBOX })
+test('each Codex run asks for the person’s tool servers and switches them off, or leaves the person’s settings out', async t => {
+  const { backend, start, dir } = await setup(t)
+  start()
+  for (const [listed, wanted] of [[JSON.stringify([{ name: 'notes', transport: { env: { KEY: 'planted' } } }]), 'mcp_servers={"notes"={enabled=false}}'], ['fail', '--ignore-user-config'], ['{}', '--ignore-user-config'], ['[{}]', '--ignore-user-config']]) {
+    process.env.LEGAN_FAKE_CODEX_SERVERS = listed
+    t.after(() => { delete process.env.LEGAN_FAKE_CODEX_SERVERS })
+    const run = backend.queueRun({ agent: 'codex', prompt: 'Gia hạn', folder: 'issue-servers' })
+    await backend.settled(run.id)
+    const { args } = calls(dir, 'codex').at(-1)
+    assert.ok(args.includes(wanted), args.join(' '))
+    assert.ok(!args.join(' ').includes('planted'))
+  }
+})
+
+for (const fault of ['LEGAN_FAKE_NO_SANDBOX', 'LEGAN_FAKE_OPEN_SANDBOX']) test(`a Codex that can’t be held inside its folder is reported as not usable, and the runner never starts it (${fault})`, async t => {
+  fakeEnv(t, fault, '1')
   const { backend, start, dir } = await setup(t)
   start()
   await backend.until(() => [...backend.machines.values()][0].agents?.length, WIDE, 'the agents')
   const codex = [...backend.machines.values()][0].agents.find(a => a.id === 'codex')
-  if (process.platform === 'darwin') return assert.equal(codex.problem, undefined)
   assert.equal(codex.problem, 'sandbox')
   assert.ok(!('windowsSandbox' in codex), 'the sandbox choice stays on this computer')
   const run = backend.queueRun({ agent: 'codex', prompt: 'Gia hạn', folder: 'issue-no-sandbox' })
   await backend.settled(run.id)
   assert.equal(backend.events(run.id).at(-1).type, 'failed')
-  assert.match(backend.events(run.id).at(-1).error, /safety sandbox can't start on this computer/)
+  assert.match(backend.events(run.id).at(-1).error, /safety sandbox can't start on this computer, so Legan won't run it here\. Update Codex there, or use Claude Code\.$/)
   assert.deepEqual(calls(dir, 'codex'), [])
 })
 
@@ -292,6 +308,36 @@ test('a question ends the run, and the answer resumes the same agent session', a
   const resumed = calls(dir)[1].args
   assert.equal(resumed[resumed.indexOf('--resume') + 1], events[0].sessionId)
   assert.deepEqual(answer.uploads.map(u => u.path).sort(), ['draft.md', 'note.md'])
+})
+
+test('a saved conversation that is gone is reported as its own reason, wherever the program says so, and any other failure is not', async t => {
+  const { backend, start } = await setup(t)
+  start()
+  const id = 'b5a0c2d4-0000-4000-8000-000000000009'
+  const said = `No conversation found with session ID: ${id}`
+  const cases = [
+    { prompt: '[gone]', error: said, reason: 'conversation_gone' },
+    { prompt: '[gone-stderr]', error: said, reason: 'conversation_gone' },
+    { prompt: '[gone]', agent: 'codex', error: `Error: thread/resume: thread/resume failed: no rollout found for thread id ${id} (code -32600)`, reason: 'conversation_gone' },
+    { prompt: '[fail]', error: 'boom: the agent fell over' },
+  ]
+  for (const [i, { error, reason, ...spec }] of cases.entries()) {
+    const run = backend.queueRun({ ...spec, folder: `gone-${i}`, resumeSessionId: id })
+    await backend.settled(run.id)
+    const last = backend.events(run.id).at(-1)
+    assert.deepEqual([last.type, last.error, last.reason], ['failed', error, reason], JSON.stringify(spec))
+    if (reason) assert.deepEqual(types(backend.events(run.id)), ['failed'])
+  }
+})
+
+test('a run whose saved conversation is gone is off the list of running ones at once, so the server can give it out again', async t => {
+  const { backend, start } = await setup(t, { backend: { holdMs: 60_000 } })
+  start()
+  await eventually(() => backend.pollTimes.length, 'the first poll')
+  const run = backend.queueRun({ prompt: '[gone]', folder: 'again', resumeSessionId: 'b5a0c2d4-0000-4000-8000-000000000009' })
+  await backend.settled(run.id)
+  const [machine] = backend.machines.values()
+  await eventually(() => !machine.running.includes(run.id), 'a poll without the ended run', 5000)
 })
 
 test('events cut off by a dropped connection are sent again with the same seqs, never lost or doubled', async t => {

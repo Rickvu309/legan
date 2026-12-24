@@ -130,10 +130,7 @@ function Review({ order, attempt, attempts }: { order: WorkOrder; attempt: WorkA
         </div>
         <div className="fac-rv-right">
           {writing
-            ? <SpecChangeEditor attempt={attempt} change={draft.change} onClose={() => setWriting(false)} onKeep={change => {
-              set({ change })
-              setWriting(false)
-            }} />
+            ? <SpecChangeEditor attempt={attempt} change={draft.change} onType={next => set(now => ({ change: next(now.change) }))} onClose={() => setWriting(false)} />
             : <section className="fac-rv-files" aria-label="Changed files"><Files attempt={attempt} onShown={review.setChangesShown} /></section>}
         </div>
       </div>

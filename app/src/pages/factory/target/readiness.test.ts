@@ -65,7 +65,7 @@ test('no checks and an unknown GitHub sign-in are advice, and the person can bui
 
 test('what the computer says about GitHub never stops a build', () => {
   const told = (state: 'signed_in' | 'signed_out' | 'no_cli') => read({ computer: { github: { host: 'github.com', state } } })
-  assert.equal(told('signed_in').says, 'All five checks passed.')
+  assert.equal(told('signed_in').says, 'Everything is set up.')
   for (const state of ['signed_out', 'no_cli'] as const) {
     const { states, says, blocked } = told(state)
     assert.deepEqual([states['github'], says, blocked], ['advice', 'You can build. Delivering needs the GitHub CLI, signed in.', null])
@@ -81,6 +81,31 @@ test('a fix the computer notices only later never offers to check again', () => 
   ]
   for (const fix of slow) assert.ok(fix?.later && fix.text?.endsWith('Legan looks again every 10 minutes.'), JSON.stringify(fix))
   for (const [found, id] of [[read({ block: 'account_signed_out', about: 'account' }), 'account'], [read({ computer: { repos: [held({ checks: [] })] } }), 'checks'], [read({ block: 'repo_missing', computer: { repos: [] } }), 'repository']] as const) assert.equal(later(found, id)?.later, undefined)
+})
+
+test('the list never says that a check passed, because none has run', () => {
+  const all = [read({ computer: { github: { host: 'github.com', state: 'signed_in' } } }), read({ computer: { repos: [held({ host: 'other' })] } })]
+  for (const { says } of all) assert.equal(says, 'Everything is set up.')
+})
+
+test('a computer that hasn’t said whether it can run commands has a row that says so', () => {
+  for (const commands of [null, undefined]) {
+    const found = read({ computer: { commands } as Partial<Computer> })
+    assert.deepEqual([found.states['sandbox'], found.value('sandbox'), found.fixes, found.says], ['unknown', 'Not known yet on Studio Mac', [], 'You can build. Legan doesn’t know yet whether your checks can run.'])
+  }
+})
+
+const ADD = '~/.legan/bin/legan repo add . --online-check "npm ci" --check "npm test"'
+
+test('with no repository on the computer, the list hands out the command that adds one', () => {
+  const fix = read({ repository: null, computer: { repos: [] } }).rows.find(one => one.id === 'repository')?.fix
+  assert.equal(fix?.command, ADD)
+  assert.doesNotMatch(fix?.text ?? '', /Properties/)
+  assert.match(read({ repository: null }).rows.find(one => one.id === 'repository')?.fix?.text ?? '', /under Properties/)
+})
+
+test('the command for checks installs the packages first', () => {
+  assert.equal(read({ computer: { repos: [held({ checks: [] })] } }).rows.find(one => one.id === 'checks')?.fix?.command, ADD)
 })
 
 test('a repository that isn’t on GitHub has no GitHub row', () => {

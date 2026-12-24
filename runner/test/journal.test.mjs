@@ -149,7 +149,7 @@ test('a first probe that hangs holds a run only for the wait limit, then the cac
 test('the probe asks each agent its version, sign-in and sandbox at the same time', async t => {
   const { commands, dir } = await setup(t)
   const probe = gated(t, dir)
-  const checks = ['claude-sign-in', 'claude-version', ...(process.platform === 'darwin' ? [] : ['codex-sandbox']), 'codex-sign-in', 'codex-version']
+  const checks = ['claude-sign-in', 'claude-version', 'codex-sandbox', 'codex-sign-in', 'codex-version']
   const probing = probeAgents(commands, dir)
   await eventually(() => probe.started().length === checks.length, `every check to start while the others wait (started: ${probe.started()})`, WIDE)
   assert.deepEqual(probe.started(), checks)

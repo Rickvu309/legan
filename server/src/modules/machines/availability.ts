@@ -1,9 +1,12 @@
 import type { AgentAccount, AgentId, TargetAnswer, TargetAsk, TargetComputer, WorkAvailability, WorkBlock, WorkFailure, WorkTargets } from '../../../../shared/index.ts'
+import { isBehind } from './install.ts'
 import type { Computer } from './store.ts'
 
 export type WorkAsk = { computer: Computer | null; repository: string | null; account: AgentAccount | null; accountComputer: Computer | null }
 
 export const LEGAN = '~/.legan/bin/legan'
+
+const OLDEST_BUILDER = '2.1.341'
 
 const AGENT_NAMES: Record<AgentId, string> = { claude: 'Claude Code', codex: 'Codex' }
 
@@ -46,7 +49,8 @@ function agentBlock(id: AgentId, computer: Computer): WorkBlock | null {
   const label = AGENT_NAMES[id]
   const agent = computer.agents.find(a => a.id === id)
   if (!agent || agent.problem === 'missing') return onAccount('agent_missing', `${label} isn’t installed on ${computer.name}. Install it there.`)
-  if (agent.problem === 'outdated') return onAccount('agent_outdated', `${label} on ${computer.name} is too old to build. Update it there.`)
+  const tooOld = id === 'claude' && !agent.problem && isBehind(agent.version, OLDEST_BUILDER)
+  if (agent.problem === 'outdated' || tooOld) return onAccount('agent_outdated', `${label} on ${computer.name} is too old to build. Update it there.`)
   if (agent.problem === 'signed_out') return onAccount('account_signed_out', `${label} is signed out on ${computer.name}. Run ${LEGAN} account login ${id} there.`)
   if (agent.problem || (id === 'codex' && computer.commands === false)) return onAccount('sandbox_unavailable', `${computer.name} can’t start its sandbox, so builds can’t use its ${label} account.`)
   return null

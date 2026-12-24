@@ -9,7 +9,6 @@ type Session = Partial<Pick<AgentSession, 'title' | 'project' | 'seenAt' | 'done
 type Item = Partial<Pick<Issue, 'title' | 'status' | 'project' | 'dueDate' | 'draft' | 'declined'>>
 type Fact = Pick<Need, 'reason' | 'step' | 'since'> & { id?: string }
 
-const SESSION_FIELDS = ['title', 'project', 'seenAt', 'doneAt', 'archivedAt'] satisfies (keyof Session)[]
 const ISSUE_FIELDS = ['title', 'status', 'project', 'dueDate', 'draft', 'declined'] satisfies (keyof Item)[]
 const CLOSED: ReadonlySet<string | undefined> = new Set(['done', 'canceled', 'duplicate'])
 
@@ -82,19 +81,25 @@ function dueNeed(id: string, issue: Item, calendar: Calendar): Need[] {
   }] : []
 }
 
-export const officeNeeds = (records: WorkspaceHandle, runs: RunsHandle, clock: Clock) => async (accountId: AccountId): Promise<Need[]> => {
-  const latest = (await runs.latest(accountId)).filter(run => !run.order && !run.factory && !stoppedByPerson(run))
-  const [sessions, issues, settings] = await Promise.all([
-    records.list(accountId, 'agentSessions', { ids: latest.map(run => run.sessionId), fields: SESSION_FIELDS }),
-    records.list(accountId, 'issues', { fields: ISSUE_FIELDS }),
+const SESSION_FIELDS = ['title', 'project', 'seenAt', 'doneAt', 'archivedAt'] satisfies (keyof Session)[]
+
+export async function readKnown(records: WorkspaceHandle, runs: RunsHandle, accountId: AccountId) {
+  const latest = await runs.latest(accountId)
+  const asked = latest.filter(run => !run.order && !stoppedByPerson(run)).map(run => run.sessionId)
+  const [sessions, settings] = await Promise.all([
+    records.list(accountId, 'agentSessions', { ids: asked, fields: SESSION_FIELDS }),
     records.get(accountId, 'storeValues', 'settings'),
   ])
+  return { latest, sessions, settings }
+}
+
+export const officeNeeds = (records: WorkspaceHandle, clock: Clock) => async (accountId: AccountId, { latest, sessions, settings }: Awaited<ReturnType<typeof readKnown>>): Promise<Need[]> => {
   const sessionOf = new Map(sessions.map(one => [one.id, one.data as Session]))
-  const issueOf = new Map(issues.map(one => [one.id, one.data as Item]))
+  const issueOf = new Map((await records.list(accountId, 'issues', { fields: ISSUE_FIELDS })).map(one => [one.id, one.data as Item]))
   const { value } = (settings?.data ?? {}) as Partial<ValueRecord<'settings'>>
   const calendar = calendarIn(zoneOf(value?.workspace?.timeZone), clock.now())
   return [
-    ...latest.flatMap(run => {
+    ...latest.filter(run => !run.order && !run.factory).flatMap(run => {
       const session = sessionOf.get(run.sessionId)
       return session ? runNeed(run, session, run.issueId ? issueOf.get(run.issueId) : undefined) : []
     }),

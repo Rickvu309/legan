@@ -135,6 +135,7 @@ export type SessionRun = {
   saving?: true
   notKept?: true
   unchecked?: true
+  continued?: true
   tokens?: unknown
 }
 

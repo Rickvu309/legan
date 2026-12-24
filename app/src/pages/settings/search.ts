@@ -1,4 +1,5 @@
 export const ROWS = {
+  overview: ['Licences of the software inside Legan'],
   'project-statuses': ['Project health'],
   'project-updates': ['Update reminders', 'Reminder schedule', 'Reminder day'],
   agents: ['Who can assign work', 'Drafts this month', 'Share draft feedback', 'Read linked items', 'Send email'],

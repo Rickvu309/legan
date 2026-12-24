@@ -879,7 +879,7 @@ test('a follow-up taken by a computer that does not hold the agent session start
   }
 })
 
-test('a follow-up the session’s computer took but never reported on starts fresh on the computer that takes it next, and the spare prompt goes with the first report', async () => {
+test('a follow-up the session’s computer took but never reported on starts fresh on the computer that takes it next, and the spare prompt goes with the first event', async () => {
   const s = await withNotes()
   const second = await s.pair(s.accountId, 'Desk')
   const spare = async (id: string) => (await s.platform.db.query<{ kept: boolean }>('select fresh_prompt is not null as kept from runs_runs where id = $1', [id])).rows[0]?.kept
@@ -905,12 +905,109 @@ test('a follow-up the session’s computer took but never reported on starts fre
   const [resent] = await s.claim(second.token)
   assert.deepEqual([resent?.id, resent?.prompt, resent?.resumeSessionId], [stays?.id, stays?.prompt, stays?.resumeSessionId])
   assert.equal(await spare(stays?.id ?? ''), true)
+  await s.report(second.token, stays?.id ?? '', resent?.leaseToken ?? '', [])
+  assert.equal(await spare(stays?.id ?? ''), true)
   await s.report(second.token, stays?.id ?? '', resent?.leaseToken ?? '', [{ seq: 1, type: 'started' }, { seq: 2, type: 'done', text: 'ok' }])
   assert.equal(await spare(stays?.id ?? ''), false)
   const waiting = await s.start(s.accountId, { sessionId: 'ses-notes', message: 'One more' })
   assert.equal(await spare(waiting.id), true)
   await s.runs.stop(s.accountId, waiting.id)
   assert.equal(await spare(waiting.id), false)
+})
+
+const GONE = { seq: 1, type: 'failed', error: `No conversation found with session ID: ${AGENT_SESSION}`, reason: 'conversation_gone', costUsd: 0 }
+
+async function withDeadConversation() {
+  const s = await withNotes()
+  await s.end(await s.send({ message: 'The city is Hue.' }), [{ type: 'done', text: 'Noted.' }])
+  const dead = await s.send({ message: 'Which city?' })
+  assert.equal(dead.resumeSessionId, AGENT_SESSION)
+  assert.equal((await s.report(s.token, dead.id, dead.leaseToken, [])).status, 200)
+  const shown = async () => ((await s.record(s.accountId, 'agentSessions', 'ses-notes')) ?? {}) as { sessionId: string | null; runs: Array<{ id: string; continued?: true; error?: string }> }
+  const again = async () => {
+    assert.equal((await s.report(s.token, dead.id, dead.leaseToken, [GONE])).status, 200)
+    return s.taken()
+  }
+  return { ...s, dead, shown, again }
+}
+
+test('a follow-up whose saved conversation is gone runs again with the conversation so far and says so, once', async () => {
+  const s = await withDeadConversation()
+  const again = await s.again()
+  assert.equal(again.id, s.dead.id)
+  assert.equal(again.resumeSessionId, undefined)
+  assert.match(again.prompt, /Person: The city is Hue\.\nYou: Noted\.\n\nWhich city\?$/)
+  assert.equal((await s.runs.events(s.accountId, again.id as RunId))?.events.length, 0)
+  const shown = await s.shown()
+  assert.equal(shown.sessionId, null)
+  assert.deepEqual(shown.runs.map(r => [r.continued, r.error]), [[undefined, undefined], [true, undefined]])
+  assert.equal((await s.record(s.accountId, 'inbox', 'ses-notes'))?.['outcome'], 'working')
+  assert.equal(await errorCode(await s.report(s.token, s.dead.id, s.dead.leaseToken, [GONE])), 'lease_lost')
+  assert.ok(!(await s.outbox()).some(m => m.key === again.id), 'nothing hears of an end')
+
+  const fresh = 'b5a0c2d4-0000-4000-8000-000000000051'
+  await s.end(again, [{ type: 'done', text: 'Hue' }], fresh)
+  assert.equal((await s.runs.get(s.accountId, again.id as RunId))?.text, 'Hue')
+  assert.equal((await s.send({ message: 'Thanks' })).resumeSessionId, fresh)
+})
+
+test('a run asks for the text only once: the same answer a second time ends it', async () => {
+  const s = await withDeadConversation()
+  const again = await s.again()
+  assert.equal((await s.report(s.token, again.id, again.leaseToken, [GONE])).status, 200)
+  assert.equal((await s.runs.get(s.accountId, again.id as RunId))?.state, 'failed')
+  assert.deepEqual(await s.claim(s.token), [])
+})
+
+test('when the second try ends before the agent starts, the next message and Try again both leave the dead conversation alone', async () => {
+  for (const next of ['message', 'again'] as const) {
+    const s = await withDeadConversation()
+    const again = await s.again()
+    await s.report(s.token, again.id, again.leaseToken, [{ seq: 1, type: 'failed', error: 'no network' }])
+    assert.equal((await s.runs.get(s.accountId, again.id as RunId))?.error, 'no network')
+    if (next === 'message') await s.start(s.accountId, { sessionId: 'ses-notes', message: 'Hello?' })
+    else await s.runs.rerun(s.accountId, again.id as RunId)
+    const third = await s.taken()
+    assert.equal(third.resumeSessionId, undefined, next)
+    assert.match(third.prompt, /Person: The city is Hue\.\nYou: Noted\./, next)
+  }
+})
+
+test('any other failure of a follow-up ends it as before and keeps its conversation', async () => {
+  const { reason: _reason, ...older } = GONE
+  const ends = [
+    [{ seq: 1, type: 'failed', error: 'overloaded' }],
+    [{ seq: 1, type: 'failed', error: 'Sign in again.', reason: 'agent_signed_out' }],
+    [older],
+    [{ seq: 1, type: 'started', sessionId: AGENT_SESSION }, { ...GONE, seq: 2 }],
+  ]
+  for (const events of ends) {
+    const s = await withDeadConversation()
+    assert.equal((await s.report(s.token, s.dead.id, s.dead.leaseToken, events)).status, 200)
+    assert.equal((await s.runs.get(s.accountId, s.dead.id as RunId))?.state, 'failed', JSON.stringify(events))
+    assert.equal((await s.shown()).runs.at(-1)?.continued, undefined)
+    assert.deepEqual(await s.claim(s.token), [])
+    assert.equal((await s.send({ message: 'Hello?' })).resumeSessionId, AGENT_SESSION)
+  }
+})
+
+test('a run stopped before its computer says the conversation is gone stays stopped, and the next message starts fresh', async () => {
+  const s = await withDeadConversation()
+  await s.runs.stop(s.accountId, s.dead.id as RunId)
+  assert.equal((await s.report(s.token, s.dead.id, s.dead.leaseToken, [GONE])).status, 200)
+  assert.equal((await s.runs.get(s.accountId, s.dead.id as RunId))?.state, 'stopped')
+  assert.equal((await s.send({ message: 'Which city?' })).resumeSessionId, undefined)
+})
+
+test('a conversation continued from its text on the same computer gets no older file sent over its folder', async () => {
+  const s = await withNotes()
+  const data = await s.files.put(s.accountId, { name: 'data.csv', body: new TextEncoder().encode('a,b'), source: 'upload', idempotencyKey: 'data' })
+  await s.end(await s.send({ message: 'Read it', inputs: [{ fileId: data.id, path: 'inputs/data.csv' }] }), [{ type: 'failed', error: 'overloaded' }])
+  const dead = await s.send({ message: 'Go on' })
+  assert.deepEqual([dead.resumeSessionId, dead.inputs], [AGENT_SESSION, []])
+  await s.report(s.token, dead.id, dead.leaseToken, [GONE])
+  const again = await s.taken()
+  assert.deepEqual([again.resumeSessionId, again.inputs], [undefined, []])
 })
 
 test('a follow-up on another computer gets the files of earlier turns at their latest version, the run does not claim the person attached them, and staying on a computer sends nothing', async () => {
@@ -1914,14 +2011,14 @@ test('a run for a Codex that is too old waits, names the update to install, and 
   const s = await setup()
   const accountId = newAccount()
   const { token, machineId } = await s.pair(accountId)
-  await s.poll(token, [], [{ ...CODEX, version: '0.78.0' }])
-  const expected = 'Codex 0.78.0 on “Quan laptop” is too old for Legan. Run npm install -g @openai/codex@latest there, and the work begins.'
+  await s.poll(token, [], [{ ...CODEX, version: '0.138.0' }])
+  const expected = 'Codex 0.138.0 on “Quan laptop” is too old for Legan. Run npm install -g @openai/codex@latest there, and the work begins.'
   const chosen = await s.start(accountId, { agent: 'codex', machineId })
   const any = await s.start(accountId, { agent: 'codex' })
   assert.deepEqual([chosen.queuedCause, chosen.queuedReason], ['chosen_not_ready', expected])
   assert.deepEqual([any.queuedCause, any.queuedReason], ['agent_not_ready', expected])
-  assert.deepEqual(await s.poll(token, [], [{ ...CODEX, version: '0.78.0' }]), [])
-  assert.equal((await s.poll(token, [], [{ ...CODEX, version: '0.79.0' }])).length, 2)
+  assert.deepEqual(await s.poll(token, [], [{ ...CODEX, version: '0.138.0' }]), [])
+  assert.equal((await s.poll(token, [], [{ ...CODEX, version: '0.139.0' }])).length, 2)
 })
 
 test('a run already queued when its computer turns out to have an old Codex says so on the next check', async () => {
@@ -1979,6 +2076,20 @@ test('a run aimed at a computer whose Legan is too old names that computer and w
   assert.equal(unnamed.queuedReason, 'Legan on your computer is too old. It updates itself when it is idle, and the work begins.')
   assert.deepEqual(await s.poll(token, [], [CLAUDE], { version: '0.2.29', closes: true }), [])
   assert.equal((await s.poll(token, [], [CLAUDE], { version: '0.2.30' })).length, 2)
+})
+
+test('Codex waits for a newer Legan than Claude Code does, for a document and for a chat', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token, machineId } = await s.pair(accountId)
+  await s.poll(token, [], [CLAUDE, CODEX], { version: '0.2.33' })
+  const document = await s.start(accountId, { agent: 'codex', machineId, documentId: 'doc-1' })
+  const chat = await s.start(accountId, { agent: 'codex', machineId, sessionId: 'ses-chat' })
+  const expected = 'Legan on “Quan laptop” is too old. It updates itself when it is idle, and the work begins.'
+  assert.deepEqual([document.queuedReason, chat.queuedReason], [expected, expected])
+  const claude = await s.start(accountId, { machineId, sessionId: 'ses-claude' })
+  assert.deepEqual((await s.poll(token, [], [CLAUDE, CODEX], { version: '0.2.33' })).flatMap(c => (c.type === 'run' ? [c.run.id] : [])), [claude.id])
+  assert.equal((await s.poll(token, [claude.id], [CLAUDE, CODEX], { version: '0.2.34' })).length, 2)
 })
 
 test('a run queued while Legan was current says the computer is too old once a later poll shows an older Legan', async () => {
