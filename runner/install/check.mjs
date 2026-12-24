@@ -105,6 +105,13 @@ const refuseLinger = () => asRoot(`echo 'polkit.addRule(function (action) { if (
 const allowLinger = () => asRoot(`rm -f ${NO_LINGER}; systemctl restart polkit`)
 const userState = property => execFileSync('loginctl', ['show-user', String(process.getuid()), `--property=${property}`, '--value'], { encoding: 'utf8' }).trim()
 
+function showLogins() {
+  for (const args of [['show-user', String(process.getuid())], ['list-sessions']]) {
+    const { stdout, stderr, error } = spawnSync('loginctl', ['--no-pager', ...args], { encoding: 'utf8' })
+    console.log(`\n--- loginctl ${args.join(' ')}\n${error?.message ?? (stdout + stderr).trim()}`)
+  }
+}
+
 const bump = version => version.replace(/\d+$/, n => String(Number(n) + 1))
 
 async function main() {
@@ -441,13 +448,18 @@ async function main() {
 
     console.log(`\n${results.join('\n')}\nAll ${results.length} install checks passed on ${process.platform}-${process.arch}.`)
   } catch (error) {
+    if (login) showLogins()
     for (const name of ['runner.log', 'runner-errors.log', 'hub.log', 'hub/errors.log']) {
       const file = join(legan, name)
       if (existsSync(file)) console.log(`\n--- last lines of ${file}\n${readFileSync(file, 'utf8').trim().split('\n').slice(-40).join('\n')}`)
     }
     throw error
   } finally {
-    if (login) allowLinger()
+    try {
+      if (login) allowLinger()
+    } catch (error) {
+      console.log(`The rule that refuses linger could not be removed: ${error.message}`)
+    }
     if (existsSync(join(legan, 'hub'))) await hub('off')
     if (existsSync(join(legan, 'bin/legan'))) await run('bash', [join(legan, 'bin/legan'), 'uninstall'], env)
     await backend.close()

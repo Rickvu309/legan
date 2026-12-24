@@ -86,7 +86,13 @@ For most people, this is the way:
 claude auth login
 ```
 
-Open the link on any device and sign in. If the page shows a code, paste it into the terminal. This sign-in ends after a while, and then you sign in again.
+Open the link on any device and sign in. If the page shows a code, paste it into the terminal. This sign-in ends after a while. To see when, run `claude auth status --text`.
+
+When it has ended, **Router** shows the account as **Sign-in expired** or **Signed out**. New work for that account waits and says which command to run on the machine. Run it, sign in again, and the work begins:
+
+```bash
+~/.legan/bin/legan account login claude
+```
 
 For a machine you rarely log in to, you can make a token that lasts one year instead. It needs a paid Claude plan:
 
