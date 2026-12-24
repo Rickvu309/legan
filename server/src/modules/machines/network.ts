@@ -16,7 +16,7 @@ const networkSchema: z.ZodType<NetworkFacts> = z.object({
   blocksIncoming: z.boolean().nullable().catch(null),
   mark: z.string().regex(/^[0-9a-f]{64}$/).nullable().catch(null),
   sharing: z.boolean(),
-  addresses: z.array(z.object({ id: z.string().regex(/^[a-z0-9_-]{4,40}$/i), on: z.enum(['this', 'device', 'none', 'unknown', 'network']), open: z.boolean().nullable() })).max(20).optional().catch(undefined),
+  addresses: z.array(z.object({ id: z.string().regex(/^[a-z0-9_-]{4,40}$/i), rev: z.number().int().min(1), on: z.enum(['this', 'device', 'none', 'unknown', 'network']), open: z.boolean().nullable() })).max(20).optional().catch(undefined),
 }).transform(({ addresses, ...facts }) => ({ ...facts, ...(addresses?.length && { addresses }) }))
 
 export function readableNetwork(value: unknown): NetworkFacts | null {
@@ -166,8 +166,10 @@ export function createNetworks({ platform, requireAccount, mayBuild }: PartConte
   }
 
   return {
-    async reported(tx, { machineId }, { network }) {
-      if (!network) return
+    async reported(tx, { machineId }, report) {
+      if (!report.network) return
+      const { addresses, ...facts } = report.network
+      const network: NetworkFacts = { ...facts, ...(platform.config.ownSources && addresses && { addresses }) }
       const { rows } = await tx.query<{ facts: NetworkFacts }>('select facts from machines_networks where machine_id = $1', [machineId])
       if (isDeepStrictEqual(rows[0]?.facts, network)) return
       await tx.query(

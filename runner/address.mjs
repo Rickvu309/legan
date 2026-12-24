@@ -15,9 +15,9 @@ export function nearAddresses(home) {
   if (process.platform === 'win32') return []
   let known
   try { known = Object.entries(home.readSources()) } catch { return [] }
-  return known.flatMap(([id, { address }]) => {
+  return known.flatMap(([id, { address, rev = 1 }]) => {
     const url = URL.canParse(address) ? new URL(address) : null
-    return url && isNear(url) ? [{ id, url }] : []
+    return url && isNear(url) ? [{ id, rev, url }] : []
   })
 }
 
@@ -46,9 +46,9 @@ export async function placeAddresses(home, network, { held = heldHere } = {}) {
   const near = nearAddresses(home)
   if (!near.length) return []
   const devices = near.every(({ url }) => loopback(url.hostname)) ? null : await network.devices?.().catch(() => null) ?? null
-  const placed = near.map(({ id, url }) => ({ id, url, on: placeOf(url, devices, held) }))
+  const placed = near.map(({ id, rev, url }) => ({ id, rev, url, on: placeOf(url, devices, held) }))
   const funnel = placed.some(({ on }) => on === 'this') ? await network.funnel?.().catch(() => null) ?? null : null
-  return placed.map(({ id, url, on }) => ({ id, on, open: on === 'this' ? isOpen(url, funnel) : null }))
+  return placed.map(({ id, rev, url, on }) => ({ id, rev, on, open: on === 'this' ? isOpen(url, funnel) : null }))
 }
 
 function within(socket, event, ms) {

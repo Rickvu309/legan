@@ -376,7 +376,7 @@ export type NetworkFacts = {
   addresses?: AddressPlace[]
 }
 
-export type AddressPlace = { id: string; on: 'this' | 'device' | 'none' | 'unknown' | 'network'; open: boolean | null }
+export type AddressPlace = { id: string; rev: number; on: 'this' | 'device' | 'none' | 'unknown' | 'network'; open: boolean | null }
 
 export type AddressCheck = { state: 'checking' | 'answers' | 'fails' | 'late'; text: string; at: string | null }
 

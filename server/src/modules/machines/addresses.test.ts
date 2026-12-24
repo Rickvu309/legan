@@ -12,7 +12,7 @@ const NOW = new Date('2026-12-25T12:00:00.000Z')
 const HOST = 'attic.kestrel-net.ts.net:8000'
 const FACTS = { tailscale: 'running', keyExpiresAt: null, blocksIncoming: false, mark: null, sharing: false }
 const SOURCE = { id: 'src-one', agent: 'claude', name: 'Attic model', kind: 'key', host: HOST, model: null, rev: 1, problem: null }
-const AT: AddressPlace = { id: 'src-one', on: 'device', open: null }
+const AT: AddressPlace = { id: 'src-one', rev: 1, on: 'device', open: null }
 
 const says = (on: AddressPlace['on'], host = HOST) => placeText({ on }, host, 'Laptop')
 
@@ -43,12 +43,12 @@ test('each step that fails has its own sentence, and a check of an earlier addre
 
 test('an odd report of a place costs only the places, and an empty one is none', () => {
   assert.deepEqual(readableNetwork({ ...FACTS, addresses: [AT] }), { ...FACTS, addresses: [AT] })
-  for (const odd of [[], 'x', [{ ...AT, on: 'attic' }], [{ ...AT, id: 'a name with spaces' }]]) assert.deepEqual(readableNetwork({ ...FACTS, addresses: odd }), FACTS)
+  for (const odd of [[], 'x', [{ ...AT, on: 'attic' }], [{ ...AT, id: 'a name with spaces' }], [{ ...AT, rev: 0 }]]) assert.deepEqual(readableNetwork({ ...FACTS, addresses: odd }), FACTS)
   assert.deepEqual(readableNetwork({ ...FACTS, addresses: [{ ...AT, name: 'attic' }] }), { ...FACTS, addresses: [AT] })
 })
 
-async function setup(t: TestContext) {
-  const { app, platform } = await testApp([identity, workspace, machines], { ownSources: true })
+async function setup(t: TestContext, { ownSources = true } = {}) {
+  const { app, platform } = await testApp([identity, workspace, machines], { ownSources })
   t.after(() => platform.close())
   setPollHold(platform, 0)
   const person = await testSignIn(app, platform)
@@ -59,8 +59,8 @@ async function setup(t: TestContext) {
     return { machineId, headers: { authorization: `Bearer ${token}` } }
   }
   const laptop = await pair('Laptop')
-  const poll = async (on = laptop, { sources = [SOURCE] as unknown[], addresses = [AT] as unknown[], checking = [] as string[] } = {}) => {
-    const res = await call('POST', '/runner/poll', on.headers, { agents: [], running: [], version: LATEST_RUNNER_VERSION, sources, checking, network: { ...FACTS, addresses } })
+  const poll = async (on = laptop, { sources = [SOURCE] as unknown[], addresses = [AT] as unknown[] | null, checking = [] as string[] } = {}) => {
+    const res = await call('POST', '/runner/poll', on.headers, { agents: [], running: [], version: LATEST_RUNNER_VERSION, sources, checking, ...(addresses && { network: { ...FACTS, addresses } }) })
     assert.equal(res.status, 200)
     return ((await res.json()) as { commands: RunnerCommand[] }).commands
   }
@@ -94,7 +94,7 @@ test('a check goes to the computer only after the press, once, and names no addr
   assert.equal(await s.press(shown.source), 202)
   const [second] = await s.poll()
   assert.ok(second?.type === 'check' && second.check !== ask.check)
-  await s.poll(s.laptop, { sources: [{ ...SOURCE, rev: 2 }] })
+  await s.poll(s.laptop, { sources: [{ ...SOURCE, rev: 2 }], addresses: [{ ...AT, rev: 2 }] })
   assert.equal((await s.read())[0]?.check, null)
 })
 
@@ -147,6 +147,36 @@ test('a warning shows for an address that Funnel opens, and an address on the in
   assert.equal(await s.press(open?.source ?? ''), 409)
 })
 
+test('a changed address shows no place, no warning and no check of the earlier one until the computer has looked at it', async t => {
+  const s = await setup(t)
+  const open = { ...AT, on: 'this', open: true }
+  await s.poll(s.laptop, { addresses: [open] })
+  const source = (await s.read())[0]?.source ?? ''
+  assert.equal(await s.press(source), 202)
+  const changed = { ...SOURCE, host: 'studio.kestrel-net.ts.net', rev: 2 }
+  assert.deepEqual(await s.poll(s.laptop, { sources: [changed], addresses: [open] }), [])
+  assert.deepEqual(await s.read(), [])
+  assert.equal(await s.press(source), 409)
+  await s.poll(s.laptop, { sources: [changed], addresses: [{ ...open, rev: 2 }] })
+  const [now] = await s.read()
+  assert.deepEqual([now?.text, now?.warning === null, now?.check], ['It’s on Laptop.', false, null])
+})
+
+test('while AI addresses are off, no place of one is stored', async t => {
+  const s = await setup(t, { ownSources: false })
+  await s.poll()
+  const { rows } = await s.platform.db.query<{ facts: unknown }>('select facts from machines_networks')
+  assert.deepEqual(rows, [{ facts: FACTS }])
+  assert.deepEqual(await s.read(), [])
+})
+
+test('a check that waits goes out with the first poll of a computer that has just started', async t => {
+  const s = await setup(t)
+  await s.poll()
+  await s.press((await s.read())[0]?.source ?? '')
+  assert.deepEqual((await s.poll(s.laptop, { addresses: null })).map(({ type }) => type), ['check'])
+})
+
 test('only the owner sees and checks an address, an offline computer checks nothing, and a check goes with the address', async t => {
   const s = await setup(t)
   await s.poll()
@@ -154,6 +184,9 @@ test('only the owner sees and checks an address, an offline computer checks noth
   const stranger = await testSignIn(s.app, s.platform)
   assert.deepEqual(await s.read(stranger.headers), [])
   assert.equal(await s.press(source, stranger.headers), 404)
+  await s.platform.db.query('update machines_computers set owner_id = $1', [stranger.accountId])
+  assert.deepEqual([await s.read(), await s.press(source)], [[], 404])
+  await s.platform.db.query('update machines_computers set owner_id = null')
   assert.equal(await s.press(source), 202)
   s.platform.clock.advance(60_000)
   assert.deepEqual(await s.poll(), [])

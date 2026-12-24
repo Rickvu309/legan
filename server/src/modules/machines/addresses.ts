@@ -64,7 +64,7 @@ export type AddressAsk = { type: 'check'; check: string; source: string }
 
 export type Addressing = { part: Part; asks(machineId: MachineId, checking: readonly string[]): Promise<AddressAsk[]> }
 
-const placeIn = ({ facts, local_id }: Row) => facts?.addresses?.find(({ id }) => id === local_id) ?? null
+const placeIn = ({ facts, local_id, rev }: Row) => facts?.addresses?.find(place => place.id === local_id && place.rev === rev) ?? null
 const online = ({ last_seen_at }: Row, now: Date) => freshness(last_seen_at, now).status === 'online'
 
 const OPEN = 'This address is open to the whole internet. If you don’t want that, turn off Funnel for it in Tailscale.'
@@ -82,14 +82,14 @@ export function createAddressing({ platform, requireAccount, requireMachine }: P
     `select s.id, s.host, s.kind, s.local_id, s.rev, c.name, c.last_seen_at, n.facts, k.rev as check_rev, k.asked_at, k.result, k.checked_at
      from machines_sources s join machines_computers c on c.id = s.machine_id and c.revoked_at is null
        left join machines_networks n on n.machine_id = c.id left join machines_address_checks k on k.source_id = s.id
-     where s.account_id = $1 and s.machine_id = $2 and s.gone_at is null order by s.id`,
+     where s.account_id = $1 and coalesce(c.owner_id, c.account_id) = $1 and s.machine_id = $2 and s.gone_at is null order by s.id`,
     [accountId, machineId],
   )).rows
 
   return {
     async asks(machineId, checking) {
       const { rows } = await db.query<{ id: string; local_id: string }>(
-        `select k.id, s.local_id from machines_address_checks k join machines_sources s on s.id = k.source_id
+        `select k.id, s.local_id from machines_address_checks k join machines_sources s on s.id = k.source_id and s.rev = k.rev
          where s.machine_id = $1 and s.gone_at is null and k.result is null and k.asked_at > $2 and k.id <> all($3) order by k.id`,
         [machineId, new Date(clock.now().getTime() - SEND_WITHIN_MS), checking],
       )

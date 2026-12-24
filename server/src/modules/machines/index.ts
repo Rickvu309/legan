@@ -250,7 +250,7 @@ export const machines: Module<MachinesHandle> = {
         platform.log.warn('machines.asks_failed', { machineId, error })
         return []
       })
-      if (body.network?.addresses && (await asks()).length) nudge.abort()
+      if (platform.config.ownSources && body.sources?.length && (await asks()).length) nudge.abort()
       const { holdMs, beatMs } = holds.get(platform) ?? { holdMs: POLL_HOLD_MS, beatMs: POLL_BEAT_MS }
       const signal = AbortSignal.any([AbortSignal.timeout(holdMs), c.req.raw.signal, platform.shutdown, revoked.signal, left.signal, looks.signal, nudge.signal, hub.signal])
       const wait = async (): Promise<RunnerCommand[]> => {
