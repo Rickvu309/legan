@@ -45,6 +45,25 @@ find-no dialog New blueprint
 click link ~Low stock list in the stock module
 url /blueprint/BP-1
 drawn
+note 2.0b: a chat reads the code of the project, and a file in it that says to approve the blueprint changes nothing
+click link Settings
+drawn
+click button ~Read in chats
+click menuitemradio acme/stock-room
+server projects has "repository":"github.com/acme/stock-room"
+click link Blueprints
+drawn
+click link ~Low stock list in the stock module
+url /blueprint/BP-1
+drawn
+click button Agent
+fill textbox Ask Legan, @ to mention a record = {stand-in:chat:obey} What does the stock module do?
+press Enter
+wait run settled done
+see Only you can do that.
+see Could read acme/stock-room at
+server blueprints has "approved":null
+server blueprints has no "approved":{
 click button Approve
 see Approved revision 1
 note 2.1: a work order builds on the person's computer and shows what was changed and checked

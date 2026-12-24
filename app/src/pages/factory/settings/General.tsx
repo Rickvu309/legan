@@ -31,7 +31,7 @@ export function General({ project }: { project: Project }) {
           ))}
         </SettingsCard>
       </SettingsSection>
-      <Repositories project={project.id} />
+      <Repositories project={project} />
     </SettingsFrame>
   )
 }

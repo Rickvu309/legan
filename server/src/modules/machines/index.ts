@@ -40,6 +40,7 @@ export type RunSpec = {
   tools?: { path: string; token: string; allow: readonly string[] }
   signIn?: { method: string; fingerprint: string | null; mark: string | null; address?: string | null }
   closed?: true
+  read?: { repository: string }
   mode?: 'chat' | 'outside' | 'work'
   web?: boolean
   source?: string
