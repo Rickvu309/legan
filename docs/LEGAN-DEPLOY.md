@@ -204,6 +204,8 @@ The steps:
 
 What step 4 does, in order: signs the person out, tells Telegram to forget their bot, stops their runs and waits up to 30 seconds for their computers to say so, cuts the computers off, deletes the raw mail files, deletes every row in one transaction, looks again after 10 seconds, and deletes the account's folder. When it stops half way, run the same command again. A line that starts with `not done` names what the erase could not do and what the person can do about it, such as a bot that Telegram was not told to forget.
 
+When a run fails, it names the step it was in and the cause, says whether a deploy replaced the server meanwhile, and says whether it is safe to run again. It hides what may be a key, an address or a person's text, and counts the lines it does not show. It never tries again by itself. A failed rehearsal drops the scratch database. When the command itself is stopped, the scratch database stays, with a copy of all data, until the next rehearsal replaces and drops it: rehearse again at once.
+
 `~/legan-backups/erased.json` keeps the ids of erased accounts and times, no address, for 30 days: as long as a copy can bring one back. When `--again` finds rows, the 30 days start again. Without this file `--again` fails.
 
 A new table without an `account_id` column stops this command and fails `server/src/erase.test.ts` until its module says what the table holds: `rows` or `keeps` in the `erase` part of what the module's `index.ts` returns.
