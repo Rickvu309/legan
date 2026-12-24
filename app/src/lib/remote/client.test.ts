@@ -3339,7 +3339,7 @@ test('text typed while a version save is refused for good is still sent and save
   page.tab.client.stop()
 })
 
-test('hiding the page does not keep or send an edit the server refused for good that is not being saved, and a restart finds nothing', async () => {
+test('an edit the server refused for good is not sent again on hiding, stays on the device, and is offered again after a restart', async () => {
   const server = strictDocs()
   const page = await scriptedPage(server)
   page.plans.push({ refuse: tooLarge })
@@ -3348,12 +3348,12 @@ test('hiding the page does not keep or send an edit the server refused for good 
   await page.drain()
   const before = page.saver.state('d').state
   await page.saver.hide()
-  const kept = page.storage.getItem(DRAFTS)
+  const kept = draftsOf(page.storage)
   page.tab.client.stop()
   const again = await scriptedPage(server, { storage: page.storage })
   await again.saver.restore()
   await again.drain()
-  assert.deepEqual({ before, sends: page.calls.length, kept, held: again.tab.client.held('documents', 'd'), state: again.saver.state('d').state, sent: again.sent.length }, { before: 'refused', sends: 1, kept: null, held: null, state: 'saved', sent: 0 })
+  assert.deepEqual({ before, sends: page.calls.length, kept, held: again.tab.client.held('documents', 'd'), state: again.saver.state('d').state, sent: again.sent.length }, { before: 'refused', sends: 1, kept: ['C'], held: null, state: 'saved', sent: 1 })
   again.tab.client.stop()
 })
 
@@ -3404,6 +3404,10 @@ test('a title changed while a save was out and the page then closed comes back a
 
 const DRAFTS = 'legan.drafts.documents.acct_1'
 const draftOf = (storage: MemoryStorage) => JSON.parse(storage.getItem(DRAFTS) ?? 'null')?.d ?? null
+const draftsOf = (storage: MemoryStorage) => {
+  const all = Object.values(JSON.parse(storage.getItem(DRAFTS) ?? '{}') as Record<string, { content: { body: string[] } }>).flatMap(entry => entry.content.body)
+  return all.length ? all : null
+}
 
 async function movedOn(route?: (server: FakeServer) => Route) {
   const server = strictDocs()
@@ -3492,7 +3496,7 @@ test('a draft from an earlier visit stays on the device when another edit is sav
   page.edit(['E'])
   await settled(page.tab.client)
   await page.drain()
-  const kept = draftOf(storage)?.content.body ?? null
+  const kept = draftsOf(storage)
   await page.saver.restore()
   await page.drain()
   assert.deepEqual({ kept, versions: realConflicts(page.route).map(v => v.content), body: bodyOf(server), left: storage.getItem(DRAFTS) }, { kept: ['D'], versions: [['D']], body: ['E'], left: null })
@@ -3570,14 +3574,14 @@ test('a draft this page kept on hiding goes from the device when its text was un
   page.tab.client.stop()
 })
 
-test('a draft this page kept on hiding stays on the device when the next save of that text comes back as a conflict', async () => {
+test('a draft this page kept on hiding goes once a later save with that text in it is kept as a version', async () => {
   const { server, page, kept } = await ownDraft()
   page.theirs()
   await settled(page.tab.client)
   page.edit(['C', 'F'])
   await settled(page.tab.client)
   await page.drain()
-  assert.deepEqual({ kept, body: bodyOf(server), versions: realConflicts(page.route).map(v => v.content), left: draftOf(page.storage)?.content.body ?? null }, { kept: ['C'], body: ['B'], versions: [['C', 'F']], left: ['C'] })
+  assert.deepEqual({ kept, body: bodyOf(server), versions: realConflicts(page.route).map(v => v.content), left: draftOf(page.storage)?.content.body ?? null }, { kept: ['C'], body: ['B'], versions: [['C', 'F']], left: null })
   page.tab.client.stop()
 })
 
@@ -3820,7 +3824,7 @@ test('an unrelated draft refused for good as a conflict version stays on the dev
   await settled(page.tab.client)
   await page.drain()
   await page.saver.hide()
-  const left = draftOf(storage)?.content.body ?? null
+  const left = draftsOf(storage)
   page.tab.client.stop()
   const again = await scriptedPage(server, { storage })
   await again.saver.restore()

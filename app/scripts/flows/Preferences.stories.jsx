@@ -109,10 +109,10 @@ export const ProjectHealth = {
   },
 }
 
-export const NewWorkspaceLandsOnWork = {
+export const NewWorkspaceLandsOnHome = {
   ...page('/', { fresh: true }),
   play: async ({ canvasElement }) => {
-    await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/workbench'))
+    await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/workspace'))
   },
 }
 
