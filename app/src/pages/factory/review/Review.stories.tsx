@@ -300,6 +300,50 @@ export const ChangedMind: Story = {
   },
 }
 
+const openChange = async (canvasElement: HTMLElement) => {
+  const { c, decision } = await parts(canvasElement)
+  await userEvent.click(decision.getByRole('button', { name: 'Request changes' }))
+  await userEvent.click(await decision.findByRole('button', { name: 'Change the requirement or blueprint' }))
+  return { c, decision, spec: within(await c.findByRole('region', { name: 'Change REQ-1' })) }
+}
+
+export const ChangeIsKept: Story = {
+  ...story(clean),
+  name: 'New text is kept when the editor closes',
+  play: async ({ canvasElement }) => {
+    const { c, decision, spec } = await openChange(canvasElement)
+    await userEvent.type(await spec.findByRole('textbox', { name: /^Why/ }), 'Clients who paid still got it.')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(c.queryByRole('region', { name: 'Change REQ-1' })).toBeNull())
+    await expect(await decision.findByText('New text for REQ-1, not added yet')).toBeVisible()
+    await expect(decision.getByText('Add your new text to the review first, or remove it.')).toBeVisible()
+    await userEvent.click(decision.getByRole('button', { name: /^Edit/ }))
+    const again = within(await c.findByRole('region', { name: 'Change REQ-1' }))
+    const why = await again.findByRole('textbox', { name: /^Why/ })
+    await expect(why).toHaveValue('Clients who paid still got it.')
+    await waitFor(() => expect(why).toHaveFocus())
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(c.queryByRole('region', { name: 'Change REQ-1' })).toBeNull())
+    await expect(decision.getByText('New text for REQ-1, not added yet')).toBeVisible()
+  },
+}
+
+export const OneNewText: Story = {
+  ...story(clean),
+  name: 'A second new text says it takes the first one’s place',
+  play: async ({ canvasElement }) => {
+    const { c, spec } = await openChange(canvasElement)
+    await userEvent.type(await spec.findByRole('textbox', { name: /^Why/ }), 'Clients who paid still got it.')
+    await userEvent.click(spec.getByRole('radio', { name: /^BP-1/ }))
+    const other = within(await c.findByRole('region', { name: 'Change BP-1' }))
+    await expect(await other.findByText('This review holds your new text for REQ-1')).toBeVisible()
+    await expect(other.queryByRole('textbox', { name: /^Why/ })).toBeNull()
+    await userEvent.click(other.getByRole('button', { name: 'Back to REQ-1' }))
+    const back = within(await c.findByRole('region', { name: 'Change REQ-1' }))
+    await expect(await back.findByRole('textbox', { name: /^Why/ })).toHaveValue('Clients who paid still got it.')
+  },
+}
+
 export const Accepted: Story = {
   ...story(() => showReview({
     attempts: [attempt(1, { review: 'rvw-1' }), attempt(2, { review: 'rvw-2' })],

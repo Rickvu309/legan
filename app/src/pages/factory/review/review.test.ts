@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Blueprint, SpecProposal, SpecRevision, WorkOrder } from '../../../../../shared/index.ts'
-import { EMPTY, readDraft, verdictsOf, writeDraft } from './draft.ts'
+import { EMPTY, finished, readDraft, typedInto, verdictsOf, writeDraft, type SpecChange } from './draft.ts'
 import { gapsOf } from '../gaps.ts'
 import { moveOf, nextRevision, nextStepOf } from './nextSteps.ts'
 import { evidenceShort, gapWords, plainText, resultOf, tookText, verdictShort } from './words.ts'
@@ -18,6 +18,22 @@ test('a damaged saved draft opens as an empty or partly filled review, never as 
   assert.deepEqual(readDraft('{'), EMPTY)
   assert.deepEqual(readDraft('[]'), EMPTY)
   assert.deepEqual(readDraft(JSON.stringify({ verdicts: { c1: 'great', c2: 'met' }, notes: 4, step: 'x', note: 1, change: { kind: 'other' } })), { ...EMPTY, verdicts: { c2: 'met' } })
+})
+
+test('new text is kept as it is typed, stays unfinished until it is added, and is dropped when nothing is left of it', () => {
+  const start: SpecChange = { kind: 'requirement', of: 'rqm-1', title: 'Remind', body: [], criteria: [], why: '' }
+  const isSame = (change: SpecChange) => change.title === start.title
+  const typed = typedInto(null, start, { why: 'Paid' }, isSame)
+  assert.deepEqual(typed, { ...start, why: 'Paid', unfinished: true })
+  const draft = { ...EMPTY, change: typed }
+  assert.deepEqual(readDraft(writeDraft(draft)), draft)
+  const whole = typedInto(typed, start, { title: 'Remind once' }, isSame)
+  assert.deepEqual(whole, { ...start, why: 'Paid', title: 'Remind once', unfinished: true })
+  const added = finished(whole!)
+  assert.deepEqual(typedInto(added, start, { title: 'Remind twice' }, isSame), { ...added, title: 'Remind twice' })
+  assert.equal(typedInto(added, start, { why: ' ' }, isSame)?.unfinished, true)
+  assert.equal(typedInto(typed, start, { why: '' }, isSame), null)
+  assert.deepEqual(typedInto(added, { ...start, of: 'rqm-2' }, { why: 'Other' }, isSame), { ...start, of: 'rqm-2', why: 'Other', unfinished: true })
 })
 
 test('a note without a verdict is sent as unclear, so it reaches the next attempt', () => {
