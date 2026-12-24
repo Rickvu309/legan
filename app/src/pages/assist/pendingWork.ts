@@ -3,7 +3,7 @@ import type { AppState } from '../../lib/store.ts'
 
 type Starts = NonNullable<AppState['pendingWork']>
 type PendingStart = Starts[string]
-type Tried = { requestId: string; added: unknown }
+type Tried = { requestId: string; added: unknown; moved?: true }
 export type Start = PendingStart & { unsent?: true; elsewhere?: true; tried?: Tried[] | undefined }
 type StartKey = 'pendingWork' | 'stoppedWork'
 type StartState = Pick<AppState, StartKey> & Partial<Pick<AppState, 'composerDrafts'>>

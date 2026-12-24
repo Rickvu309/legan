@@ -1,5 +1,6 @@
 import type { AgentId, SourcePick } from '../../../../shared/index.ts'
-import { isAddress } from '../../lib/accounts/accounts.ts'
+import { isAddress, type Account } from '../../lib/accounts/accounts.ts'
+import { modelsOf } from '../../lib/agent/computer.ts'
 
 export type Touched = { agent: AgentId; model: string | null; machine?: string | null | undefined }
 
@@ -15,4 +16,16 @@ export function followUpPick(ran: Ran | null, sessionModel: string | null | unde
   const model = touched?.model ?? sessionModel
   if (!ran?.agent || !model || model === ran.asked) return null
   return ran.source ? { source: ran.source, model } : { agent: ran.agent, model }
+}
+
+export const modelStill = (target: Parameters<typeof modelsOf>[0], agent: AgentId | undefined, saved: string | null | undefined): string | null =>
+  saved && (!agent || modelsOf(target, agent).some(({ value }) => value === saved)) ? saved : null
+
+type Sendable = { requestId: string; agent: AgentId; model: string | null; machineId: string; pick?: SourcePick }
+
+export function sentTo<Input extends Sendable>(input: Input, source: string, to: Pick<Account, 'agent' | 'computer' | 'ownModel'> | undefined, requestId: string): Input {
+  if (input.pick?.source === source) return input
+  const agent = to?.agent ?? input.agent
+  const model = agent === input.agent && !to?.ownModel ? input.pick?.model ?? null : null
+  return { ...input, requestId, agent, model, machineId: to?.computer?.id ?? input.machineId, pick: { source, ...(model && { model }) } }
 }

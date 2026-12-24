@@ -152,6 +152,37 @@ test('a job a computer has already taken stays there, and the person reads that 
   assert.deepEqual([(await s.run(run.id)).state, await count(s)], ['done', 1])
 })
 
+async function backInLine() {
+  const all = await two()
+  const { s, desk } = all
+  const run = await s.start()
+  const [spec] = await s.claim(desk)
+  assert.equal(spec?.id, run.id)
+  s.platform.clock.advance(120_000)
+  await s.runs.sweep()
+  assert.equal((await s.run(run.id)).state, 'queued')
+  return { ...all, run, spec: spec! }
+}
+
+test('a job its computer still holds stays there', async () => {
+  const { s, desk, run } = await backInLine()
+  await s.poll(desk, undefined, [run.id])
+  assert.deepEqual(told(await send(s, run.id, SECOND)), [409, 'already_started'])
+  assert.equal((await s.run(run.id)).choice?.source, SHARED)
+})
+
+test('once a job has moved, the computer that had it can neither report on it nor hold it back', async () => {
+  const { s, desk, laptop, run, spec } = await backInLine()
+  assert.equal((await send(s, run.id, SECOND)).status, 200)
+  assert.deepEqual((await s.platform.db.query('select claimed_by, lease_hash from runs_runs where id = $1', [run.id])).rows, [{ claimed_by: null, lease_hash: null }])
+  assert.notEqual((await s.report(desk.token, run.id, spec.leaseToken, [{ seq: 1, type: 'started', sessionId: 'agent-session-1' }])).status, 200)
+  await s.poll(desk, undefined, [run.id])
+  s.platform.clock.advance(41_000)
+  await s.poll(desk, undefined, [run.id])
+  assert.notEqual((await s.run(run.id)).queuedCause, 'still_held')
+  assert.deepEqual(await given(s, laptop), [run.id])
+})
+
 test('when a computer takes the job while the person sends it, one of the two wins and the job runs once', async () => {
   const { s, desk, laptop } = await two()
   const wins = { moved: 0, taken: 0 }

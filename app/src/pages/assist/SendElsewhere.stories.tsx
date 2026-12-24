@@ -2,9 +2,11 @@ import { useEffect, useState, type ComponentType } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentAccount, AgentRun, AgentSession, AiSource, Computer, SourceAnswer } from '../../../../shared/index.ts'
-import { update } from '../../lib/store.ts'
+import { getState, reset, update } from '../../lib/store.ts'
 import { page, pageParameters } from '../StoryPage.tsx'
+import { startKey } from './pendingWork.ts'
 import { scriptRuns } from './replies.ts'
+import { retryStart } from './sessions.ts'
 import { scriptWillRun } from './workTarget.ts'
 
 export default {
@@ -159,3 +161,148 @@ export const SendNowhereUnruled: Story = {
     await expect(t.queryByRole('button', { name: ACTION })).toBeNull()
   },
 }
+
+type Input = { requestId: string; message: string; agent: string; model: string | null; machineId: string; pick?: unknown }
+
+const CHAT = 'ses-send-unsent'
+const FIRST = 'req-send-first'
+const ASK = 'Count the weekly stock and list what runs out first.'
+const SECOND = 'claude/mark/two'
+let starts: Input[] = []
+let answer: () => Promise<unknown> = never
+const down = () => Promise.reject(Object.assign(new Error('Legan can’t be reached.'), { network: true }))
+const started = async () => ({ id: 'run-send-unsent', state: 'queued' })
+const accounts = () => update(s => ({ computers: [STUDIO, OFFICE], aiSources: [GATEWAY], agentAccounts: ACCOUNTS, computer: { ...s.computer, agent: 'claude', machine: STUDIO.id } }))
+
+const unsent = (name: string, play: Story['play']): Story => ({
+  ...page('/workbench', {
+    setup: () => {
+      accounts()
+      const input = { requestId: FIRST, sessionId: CHAT, issueId: null, documentId: null, projectId: null, title: 'Count the weekly stock', message: ASK, agent: 'claude', model: 'opus', machineId: STUDIO.id, sources: [] }
+      update(s => ({ pendingWork: { ...s.pendingWork, [CHAT]: { input, at: ago(0), error: 'waiting' } } }))
+      void retryStart(CHAT)
+      return '/workbench/' + CHAT
+    },
+    beforeEach: () => {
+      starts = []
+      sent = []
+      answer = down
+      scriptRuns({
+        start: (input: Input) => { starts.push(input); return answer() },
+        rerun: (id: string, input: { pick?: unknown }) => { sent.push({ id, pick: input.pick }); return never() },
+      } as unknown as HostedRuns)
+      return () => scriptRuns(null)
+    },
+  }),
+  decorators: ruled(),
+  name,
+  play,
+})
+
+function reload() {
+  const { composerDrafts } = getState()
+  reset()
+  accounts()
+  update(s => ({ session: { ...s.session, signedIn: true }, composerDrafts: { ...composerDrafts } }))
+}
+
+async function sendOn(canvasElement: HTMLElement, name: RegExp) {
+  const t = await threadOf(canvasElement)
+  await userEvent.click(await t.findByRole('button', { name: ACTION }))
+  await userEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name }))
+  return t
+}
+
+const went = ({ message, agent, machineId, pick }: Input) => [message, agent, machineId, pick]
+const TO_SECOND = [ASK, 'claude', OFFICE.id, { source: SECOND }]
+
+const arrived = (state: 'queued' | 'running') => update(s => ({
+  agentSessions: [{
+    id: CHAT, issue: null, document: null, project: null, title: 'Count the weekly stock', creator: s.session.me, createdAt: ago(1), seenAt: ago(0), agent: 'claude', sessionId: null, plan: null,
+    runs: [{ id: 'run-send-unsent', requestId: FIRST, state, startedAt: ago(1), agent: 'claude' }],
+    activities: [{ id: 'run-send-unsent-ask', requestId: FIRST, runId: 'run-send-unsent', at: ago(1), type: 'prompt', body: ASK }],
+  } as unknown as AgentSession, ...s.agentSessions],
+}))
+
+export const SendUnsentElsewhere = unsent('Send to another account, a start Legan never got goes out with the account picked for it', async ({ canvasElement }) => {
+  const t = await threadOf(canvasElement)
+  await t.findByText('Legan couldn’t start')
+  answer = started
+  await sendOn(canvasElement, /o…e@kestrel/)
+  await waitFor(() => expect(starts).toHaveLength(2))
+  await expect(went(starts[1]!)).toEqual(TO_SECOND)
+  await expect(starts[1]!.requestId).not.toBe(FIRST)
+  await expect(sent).toEqual([])
+  await waitFor(() => expect(getState().composerDrafts[startKey(CHAT)]).toBeUndefined())
+})
+
+export const SendUnsentElsewhereReloaded = unsent('Send to another account, a start still not sent keeps the picked account after a reload', async ({ canvasElement }) => {
+  const t = await threadOf(canvasElement)
+  await t.findByText('Legan couldn’t start')
+  await sendOn(canvasElement, /Codex, m…v/)
+  await waitFor(() => expect(starts).toHaveLength(2))
+  await t.findByText('Legan couldn’t start')
+  await sendOn(canvasElement, /o…e@kestrel/)
+  await waitFor(() => expect(starts).toHaveLength(3))
+  reload()
+  const back = await threadOf(canvasElement)
+  await back.findByText('Not sent', { selector: '.ses-callout *' })
+  answer = started
+  await userEvent.click(back.getByRole('button', { name: 'Try again' }))
+  await waitFor(() => expect(starts).toHaveLength(4))
+  await expect(went(starts[3]!)).toEqual(TO_SECOND)
+  await expect(starts[3]!.requestId).toBe(starts[2]!.requestId)
+})
+
+export const SendUnsentElsewhereWaits = unsent('Send to another account, a start Legan already had and still holds moves to the picked account', async ({ canvasElement }) => {
+  const t = await threadOf(canvasElement)
+  await t.findByText('Legan couldn’t start')
+  await sendOn(canvasElement, /o…e@kestrel/)
+  await waitFor(() => expect(starts).toHaveLength(2))
+  await t.findByText('Legan couldn’t start')
+  arrived('queued')
+  await waitFor(() => expect(sent).toEqual([{ id: 'run-send-unsent', pick: { source: SECOND } }]))
+  await expect(starts).toHaveLength(2)
+})
+
+export const SendUnsentElsewhereRuns = unsent('Send to another account, a start Legan already runs stays, and the page says so', async ({ canvasElement }) => {
+  const t = await threadOf(canvasElement)
+  await t.findByText('Legan couldn’t start')
+  await sendOn(canvasElement, /o…e@kestrel/)
+  await waitFor(() => expect(starts).toHaveLength(2))
+  await t.findByText('Legan couldn’t start')
+  arrived('running')
+  await waitFor(() => expect(screen.getByText('This already went to its first account')).toBeVisible())
+  await expect(sent).toEqual([])
+  await expect(starts).toHaveLength(2)
+})
+
+const replied = (name: string, { agent, source, asked, saved }: { agent: 'claude' | 'codex'; source: string; asked: string; saved: string }): Story => ({
+  ...page('/workbench', {
+    setup: () => {
+      const path = session('failed')
+      const now = ago(1)
+      update(s => ({
+        computers: [OFFICE],
+        agentRuns: [{ id: RUN, session: ID, state: 'done', agent, machine: OFFICE.id, requestedModel: asked, choice: { kind: 'chat', source, label: 'm…v@kestrel.example', reason: 'sent_by_hand', computer: 'your_default' } } as unknown as AgentRun],
+        agentSessions: s.agentSessions.map(one => one.id !== ID ? one : { ...one, model: saved, runs: [{ id: RUN, state: 'done' as const, startedAt: now, endedAt: now, agent, model: asked }], activities: one.activities.filter(({ type }) => type === 'prompt') }),
+      }))
+      return path
+    },
+    beforeEach: () => {
+      starts = []
+      scriptRuns({ start: (input: Input) => { starts.push(input); return never() } } as unknown as HostedRuns)
+      return () => scriptRuns(null)
+    },
+  }),
+  decorators: ruled({ ...RULED, chosen: { ...RULED.chosen!, agent, source, machine: OFFICE.id } }),
+  name,
+  play: async ({ canvasElement }) => {
+    await userEvent.type(await within(canvasElement).findByRole('textbox', { name: 'Reply' }), 'And the totals?{Enter}')
+    await waitFor(() => expect(starts).toHaveLength(1))
+    await expect([starts[0]!.agent, starts[0]!.model, starts[0]!.pick]).toEqual([agent, asked, undefined])
+  },
+})
+
+export const ReplyAfterMoveToCodex = replied('Send to another account, a reply after a move to Codex leaves the Claude model behind', { agent: 'codex', source: 'codex/mark/four', asked: 'gpt-6-luna', saved: 'haiku' })
+export const ReplyAfterMoveToClaude = replied('Send to another account, a reply after a move to Claude Code leaves the Codex model behind', { agent: 'claude', source: SECOND, asked: 'opus', saved: 'gpt-6-luna' })

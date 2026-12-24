@@ -1,16 +1,19 @@
+import type { SourcePick } from '../../../../shared/index.ts'
 import { Button, Menu, usePopover } from '../../design-system/index.ts'
 import { choicesFor, useAccounts } from '../../lib/accounts/accounts.ts'
 import { useStore } from '../../lib/store.ts'
-import { runAgain } from './sessions.ts'
+import { pendingOf, runAgain } from './sessions.ts'
 import { useWorkTarget } from './workTarget.ts'
 
 export function SendElsewhere({ session, run, onSent }: { session: string; run: string; onSent: (button: HTMLElement) => void }) {
   const { chooses } = useWorkTarget({ kind: 'chat', sessionId: session })
   const record = useStore(s => s.agentRuns?.find(one => one.id === run))
+  const unsent = useStore(s => (pendingOf(s, session)?.input as { pick?: SourcePick } | undefined)?.pick?.source)
+  const chosen = record?.choice?.source ?? unsent
   const accounts = useAccounts()
   const menu = usePopover<HTMLButtonElement>()
   if (!chooses || record?.work) return null
-  const others = choicesFor(record?.choice?.kind ?? 'chat', accounts).filter(({ value }) => value !== record?.choice?.source)
+  const others = choicesFor(record?.choice?.kind ?? 'chat', accounts).filter(({ value }) => value !== chosen)
   if (!others.length) return null
   const send = (source: string) => {
     if (menu.ref.current) onSent(menu.ref.current)
