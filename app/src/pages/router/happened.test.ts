@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import type { AgentRun, RunChoice } from '../../../../shared/index.ts'
+import { happened } from './happened.ts'
+
+const choice = (more: Partial<RunChoice> = {}): RunChoice => ({ kind: 'chat', source: 'claude/mark/one', label: 't•••@k•••.com', reason: 'your_setting', computer: 'your_default', ...more })
+const run = (id: string, minute: number, more: Partial<AgentRun> = {}) => ({ id, session: `ses-${id}`, state: 'done', agent: 'claude', machine: 'desk', queuedReason: null, createdAt: `2026-12-24T10:${String(minute).padStart(2, '0')}:00.000Z`, choice: choice(), ...more }) as AgentRun
+const shown = (runs: AgentRun[], more: Partial<Parameters<typeof happened>[0]> = {}) =>
+  happened({ runs, sessions: runs.filter(one => !one.work).map(one => ({ id: one.session, title: `Job ${one.id}` })), computers: [{ id: 'desk', name: 'Desk' }], factory: true, ...more })
+
+test('the newest job comes first, opens its session, and says why it ran there', () => {
+  assert.deepEqual(shown([run('a', 1), run('b', 2, { state: 'failed' })]).map(one => [one.title, one.state, one.to]), [['Job b', 'Failed', '/workbench/ses-b'], ['Job a', 'Done', '/workbench/ses-a']])
+  assert.equal(shown([run('a', 1)])[0]!.says, 'Claude Code, t•••@k•••.com on Desk. You set this account for issues, chats and tools. The computer was your default.')
+})
+
+test('the conversation has one row, its newest turn, in its place by time', () => {
+  const turn = (id: string, minute: number) => run(id, minute, { choice: choice({ kind: 'thread', reason: 'default_agent' }) })
+  const rows = shown([turn('t1', 1), run('a', 2), turn('t2', 3), run('b', 4)])
+  assert.deepEqual(rows.map(one => [one.run, one.title, one.to]), [['b', 'Job b', '/workbench/ses-b'], ['t2', 'Conversation with Legan', null], ['a', 'Job a', '/workbench/ses-a']])
+})
+
+test('Factory work opens its work order, and only where the Factory is on', () => {
+  const work = { action: 'build', order: 'o', key: 'WO-3', attempt: 1 } as const
+  assert.deepEqual(shown([run('a', 1, { work })]).map(one => [one.title, one.to]), [['WO-3', '/work-order/WO-3']])
+  assert.equal(shown([run('a', 1, { work })], { factory: false })[0]!.to, null)
+})
+
+test('a try of the checks has its own title, no session and no link', () => {
+  const work = { action: 'checks', repository: 'acme/stock-room' } as unknown as NonNullable<AgentRun['work']>
+  const [row] = shown([run('a', 1, { work, choice: choice({ kind: 'checks', label: null, reason: 'built_here', computer: 'built_here' }) })])
+  assert.deepEqual([row!.title, row!.says, row!.to], ['Tried the checks of acme/stock-room', 'Checks on Desk. No AI account was used.', null])
+})
+
+test('a job in line says what it waits for, and a job without a session has no link', () => {
+  const [row] = shown([run('a', 1, { state: 'queued', machine: null, queuedReason: 'Waiting for Desk. 2 jobs are ahead.' })], { sessions: [] })
+  assert.deepEqual([row!.title, row!.state, row!.says, row!.to], ['Untitled job', 'Waiting', 'Waiting for Desk. 2 jobs are ahead.', null])
+})
+
+test('a removed computer is said only once the computers are here', () => {
+  assert.match(shown([run('a', 1, { machine: 'gone' })])[0]!.says, /on a computer you removed\./)
+  assert.doesNotMatch(shown([run('a', 1, { machine: 'gone' })], { computers: undefined })[0]!.says, /removed/)
+})
