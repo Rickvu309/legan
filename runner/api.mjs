@@ -123,7 +123,7 @@ export function createApi({ server, token, log = () => {} }) {
   return {
     origin,
     pair: ({ code, name, os, previousToken }) => send('POST', '/api/runner/pair', { json: { code, name, os, ...(previousToken && { previousToken }) } }),
-    me: () => send('GET', '/api/runner/me'),
+    me: ({ timeout } = {}) => send('GET', '/api/runner/me', { timeout }),
     async forget() {
       const res = await call('DELETE', '/api/runner/me')
       if (!res.ok) await body(res)
