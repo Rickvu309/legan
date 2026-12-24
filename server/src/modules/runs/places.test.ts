@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkSpec } from '../../../../shared/index.ts'
+import { setPollHold } from '../machines/index.ts'
 import { account, bench, MARK, REPO, type Paired } from './testing/router.ts'
 import { newAccount, setup } from './testing/setup.ts'
 
@@ -77,12 +78,65 @@ test('a turn of the conversation starts at once on a full computer, and the same
   assert.deepEqual((await s.claim(laptop)).map(run => run.id), [second.id])
 })
 
-test('a turn of the conversation goes first when a computer has room for all', async () => {
+const talking = async () => {
   const s = await bench()
   const laptop = await s.computer('Laptop')
+  const begun: string[] = []
+  const turns = s.runs.chatTurns({ begin: async (_tx, _account, turn) => (begun.push(turn), `Answer ${turn}`), ended: async () => true })
+  const say = (turn: string) => turns.queue(s.person.accountId, turn)
+  const taken = async (running: string[] = []) => (await s.poll(laptop, undefined, running)).flatMap(command => command.type === 'run' ? [command.run] : [])
+  return { s, laptop, begun, say, taken }
+}
+
+test('a message in the conversation is answered at once on a full computer, one at a time, and takes no place from the jobs in line', async () => {
+  const { s, laptop, begun, say, taken } = await talking()
+  const ids = await five(s) as [never, never, never, never, never]
+  const [a, b, c, d, e] = ids
+  const [first] = await taken()
+  const line = await reasons(s, [c, d, e])
+  assert.deepEqual([await say('turn_1'), await say('turn_2')], [null, null])
+  const [turn, ...others] = await taken([a, b])
+  assert.deepEqual([turn?.prompt, others], ['Answer turn_1', []])
+  assert.deepEqual(await taken([a, b, String(turn?.id)]), [])
+  await s.settled()
+  assert.deepEqual([begun, await reasons(s, [c, d, e])], [['turn_1'], line])
+  await s.finish(laptop, a, first?.leaseToken ?? '')
+  assert.deepEqual((await taken([b, String(turn?.id)])).map(run => run.id), [c])
+  await s.finish(laptop, String(turn?.id), turn?.leaseToken ?? '')
+  assert.deepEqual((await taken([b, c])).map(run => run.prompt), ['Answer turn_2'])
+})
+
+test('a message in the conversation goes before older jobs when a computer has room for all', async () => {
+  const { s, say, taken } = await talking()
   const job = await s.start()
-  const turn = await s.start({ kind: 'thread' })
-  assert.deepEqual((await s.claim(laptop)).map(run => run.id), [turn.id, job.id])
+  await say('turn_1')
+  const given = await taken()
+  assert.deepEqual([given[0]?.prompt, given.slice(1).map(run => run.id)], ['Answer turn_1', [job.id]])
+})
+
+test('the end of an answer wakes the computer for the next message', async () => {
+  const { s, laptop, say, taken } = await talking()
+  await say('turn_1')
+  const [turn] = await taken()
+  await say('turn_2')
+  setPollHold(s.platform, 10_000)
+  const asked = Date.now()
+  const next = taken([String(turn?.id)])
+  await new Promise(resolve => setTimeout(resolve, 200))
+  await s.finish(laptop, String(turn?.id), turn?.leaseToken ?? '')
+  assert.deepEqual((await next).map(run => run.prompt), ['Answer turn_2'])
+  assert.ok(Date.now() - asked < 5_000)
+})
+
+test('an answer that lost its computer does not hold back the next message, also while the computer still lists it', async () => {
+  const { s, say, taken } = await talking()
+  await say('turn_1')
+  const [turn] = await taken()
+  s.platform.clock.advance(61_000)
+  await s.runs.sweep()
+  await taken([String(turn?.id)])
+  assert.equal(await say('turn_2'), null)
+  assert.deepEqual((await taken([String(turn?.id)])).map(run => run.prompt), ['Answer turn_2'])
 })
 
 const buildOn = async (s: Bench, on: Paired, lender: Paired, n: number) => {
