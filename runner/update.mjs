@@ -74,15 +74,15 @@ export function createUpdater({
   clock = Date.now, later = (run, ms) => setTimeout(run, ms).unref(),
 }) {
   let staged = null
-  let checking = false
+  let checking = null
   let waiting = false
   let switched = false
   let checkedAt = null
   let known = version
 
-  async function check() {
-    if (staged || checking) return
-    checking = true
+  const check = () => staged ? null : checking ??= download().finally(() => { checking = null })
+
+  async function download() {
     checkedAt = clock()
     try {
       const result = await stageUpdate({ home, origin: downloadsOf(home, config), version })
@@ -95,8 +95,6 @@ export function createUpdater({
       }
     } catch (error) {
       log(`Couldn't check for a runner update: ${error.message}`)
-    } finally {
-      checking = false
     }
   }
 
@@ -115,12 +113,24 @@ export function createUpdater({
     }, Math.random() * spreadMs)
   }
 
+  function takeOver() {
+    switchTo(home, staged.dir)
+    log(`Switching to Legan runner ${staged.version}.`)
+    switched = true
+  }
+
+  async function takeNow() {
+    await check()
+    if (staged && !switched) takeOver()
+    return switched
+  }
+
   function watch(runner) {
     const first = setTimeout(check, firstMs)
     const every = setInterval(check, everyMs)
     let waitingFor = ''
     const idle = setInterval(() => {
-      if (!staged) return
+      if (!staged || switched) return
       const working = runner.busy().join(', ')
       if (working) {
         if (working !== waitingFor) log(`The update waits for ${working}.`)
@@ -129,13 +139,11 @@ export function createUpdater({
       }
       for (const timer of [every, idle]) clearInterval(timer)
       clearTimeout(first)
-      switchTo(home, staged.dir)
-      log(`Switching to Legan runner ${staged.version}.`)
-      switched = true
+      takeOver()
       void runner.close()
     }, idleMs)
     for (const timer of [first, every, idle]) timer.unref()
   }
 
-  return { hear, watch, switched: () => switched }
+  return { hear, watch, takeNow, switched: () => switched }
 }

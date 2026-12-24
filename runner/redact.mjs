@@ -1,3 +1,7 @@
+import { homedir } from 'node:os'
+import { sep } from 'node:path'
+import { pathToFileURL } from 'node:url'
+
 const MARK = '[redacted]'
 const SHAPES = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----(?:(?:\r?\n|\\n)[ +-]?(?:[A-Za-z0-9+/=]{1,76}|(?:Proc-Type|DEK-Info): [\w,.-]{1,80})?(?=\r?\n|\\n|"|$))*(?:(?:\r?\n|\\n)[ +-]?-----END [A-Z ]*PRIVATE KEY-----)?/g,
@@ -29,4 +33,34 @@ export function redactAll(value, secrets) {
   if (Array.isArray(value)) return value.map(item => redactAll(item, secrets))
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redactAll(item, secrets)]))
   return value
+}
+
+const RUNNER = [`${pathToFileURL(import.meta.dirname).href}/`, `${import.meta.dirname}${sep}`]
+const PRIVATE = [
+  [/(['"`])(?:file:\/\/)?(?:\/|[a-z]:\\)[^'"`\n]*\1/gi, '$1[path]$1'],
+  [/\((?:file:\/\/)?(?:\/|[a-z]:\\)[^()\n]*\)/gi, '([path])'],
+  [/(?<![\w:/\\.[\]])(?:file:\/\/)?(?:\/|[a-z]:\\)[^\s'"`()]+/gi, '[path]'],
+  [/\b(?!file:|node:)[a-z][a-z0-9+.-]*:\/\/[^\s'"`()]+/gi, '[address]'],
+  [/[^\s'"`()<>@]+@[^\s'"`()<>@]+\.[^\s'"`()<>@]+/g, '[address]'],
+  [/\b(ENOTFOUND|EAI_AGAIN) \S+/g, '$1 [address]'],
+  [/(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?![\w.])/g, '[address]'],
+  [/(?<![\w:.])\[?(?:[0-9a-f]{0,4}:){2,}[0-9a-f.]*\]?(?::\d+)?/gi, '[address]'],
+]
+const MAX_LINE = 2000
+
+function textOf(error) {
+  try {
+    return String(error?.stack || error?.message || error)
+  } catch {
+    return 'an error without a message'
+  }
+}
+
+export function errorLine(error, { secrets = [], home } = {}) {
+  let text = redact(textOf(error), secrets)
+  for (const path of RUNNER) text = text.replaceAll(path, '')
+  if (home) text = text.replaceAll(`${home}${sep}`, '')
+  if (homedir().length > 1) text = text.replaceAll(homedir(), sep === '/' ? '/home' : 'C:\\home')
+  for (const [shape, mark] of PRIVATE) text = text.replace(shape, mark)
+  return text.replace(/\s*[\r\n]+\s*/g, ' | ').slice(0, MAX_LINE)
 }

@@ -1,0 +1,218 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import test from 'node:test'
+import { buildInstall } from '../install/build.mjs'
+import { alive } from '../home.mjs'
+import { errorLine } from '../redact.mjs'
+import { restarts } from '../restart.mjs'
+import { calls } from './fake-agents.mjs'
+import { eventually, setup, WIDE } from './harness.mjs'
+
+const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
+const POSIX = { skip: process.platform === 'win32' && 'uses links and signals of Linux and macOS' }
+const BAD_AGENT = { toString: 1, valueOf: 1 }
+
+function begin(t, ctx, command = 'service', env = {}) {
+  const child = spawn(process.execPath, [CLI, command], { env: { ...process.env, LEGAN_HOME: ctx.home.home, LEGAN_CLAUDE: ctx.commands.claude, LEGAN_CODEX: ctx.commands.codex, LEGAN_GH: ctx.commands.gh, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
+  let output = ''
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', text => { output += text })
+  t.after(() => child.kill('SIGKILL'))
+  return { child, output: () => output, exited: new Promise(ok => child.once('exit', (code, signal) => ok(signal ?? code))) }
+}
+
+const logOf = ctx => existsSync(ctx.home.log) ? readFileSync(ctx.home.log, 'utf8') : ''
+const machine = ctx => ctx.backend.machines.get(ctx.config.machineId)
+const polling = ctx => { const from = machine(ctx).polls; return eventually(() => machine(ctx).polls > from + 1, 'polls') }
+const breakIt = ctx => symlinkSync('repos.json', ctx.home.repos)
+const repairIt = ctx => rmSync(ctx.home.repos)
+const failures = ctx => join(ctx.home.home, 'runner', 'failures')
+const failedBefore = (ctx, count) => { mkdirSync(join(ctx.home.home, 'runner'), { recursive: true }); writeFileSync(failures(ctx), String(count)) }
+
+async function installedWith(t, ctx, version) {
+  const root = join(ctx.home.home, 'runner')
+  mkdirSync(join(root, '0.0.1'), { recursive: true })
+  symlinkSync(join(root, '0.0.1'), join(root, 'current'), 'junction')
+  const dist = join(ctx.dir, 'dist')
+  buildInstall(dist, { version })
+  const site = createServer((req, res) => {
+    try { res.end(readFileSync(join(dist, new URL(req.url, 'http://x').pathname))) } catch { res.writeHead(404).end() }
+  })
+  await new Promise(ok => site.listen(0, '127.0.0.1', ok))
+  t.after(() => new Promise(ok => { site.close(ok); site.closeAllConnections() }))
+  writeFileSync(join(ctx.home.home, 'downloads'), `http://127.0.0.1:${site.address().port}`)
+  return () => realpathSync(join(root, 'current')).split(/[\\/]/).at(-1)
+}
+
+test('an error nobody caught ends the service with a failed exit and one line that names it, without a token, an address or a personal path', POSIX, async t => {
+  const ctx = await setup(t)
+  const run = begin(t, ctx)
+  await polling(ctx)
+  breakIt(ctx)
+  assert.equal(await run.exited, 1)
+  const lines = logOf(ctx).split('\n').filter(line => line.includes('stopped on an error'))
+  assert.equal(lines.length, 1)
+  assert.match(lines[0], /ELOOP.*\| at .*runner\.mjs:\d+:\d+/)
+  for (const secret of [ctx.config.token, ctx.backend.url, ctx.dir, homedir()]) assert.ok(!lines[0].includes(secret), lines[0])
+  repairIt(ctx)
+  begin(t, ctx)
+  await polling(ctx)
+})
+
+test('an error in the loop ends the run with that error, and the service has nothing to call a success', async t => {
+  const ctx = await setup(t, { backend: { newest: '9.0.0' } })
+  const { ended } = ctx.start({ onNewest: () => { throw new Error('the hint broke') } })
+  await assert.rejects(ended, /the hint broke/)
+})
+
+test('a service that can’t even write its log ends with a failed exit, and says why on its error output', POSIX, async t => {
+  const ctx = await setup(t)
+  mkdirSync(ctx.home.log)
+  const run = begin(t, ctx)
+  await polling(ctx)
+  breakIt(ctx)
+  assert.equal(await run.exited, 1)
+  assert.match(run.output(), /stopped on an error.*ELOOP/)
+})
+
+test('a command that can’t be followed is logged, its work is given up, and the rest of the answer and the next poll go on', async t => {
+  const ctx = await setup(t)
+  const { runner, lines } = ctx.start()
+  await polling(ctx)
+  const bad = ctx.backend.queueRun({ prompt: 'x', folder: 'bad-1', agent: BAD_AGENT })
+  const good = ctx.backend.queueRun({ prompt: 'write a note', folder: 'good-1' })
+  await ctx.backend.settled(good.id)
+  assert.equal(good.status, 'done')
+  await ctx.backend.settled(bad.id)
+  assert.equal(bad.status, 'failed')
+  await eventually(() => !runner.runs.has(bad.id), 'the bad work to be let go')
+  assert.deepEqual(runner.busy(), [])
+  assert.equal(lines.filter(line => line.startsWith('Couldn\'t follow a command from the server: TypeError')).length, 1)
+  await polling(ctx)
+})
+
+test('work that was running when the service stopped on an error is ended, reported once, and not started again', POSIX, async t => {
+  const ctx = await setup(t)
+  const run = begin(t, ctx)
+  const work = ctx.backend.queueRun({ prompt: '[wait]', folder: 'crash-1' })
+  await ctx.backend.until(() => ctx.backend.events(work.id).some(event => event.type === 'started'), WIDE, 'the work to start')
+  const [{ pid }] = calls(ctx.dir)
+  breakIt(ctx)
+  assert.equal(await run.exited, 1)
+  await eventually(() => !alive(pid), 'the agent to end')
+  repairIt(ctx)
+  begin(t, ctx)
+  await ctx.backend.settled(work.id)
+  assert.deepEqual(ctx.backend.events(work.id).filter(event => event.type === 'failed').map(event => event.reason), ['runner_restarted'])
+  assert.equal(calls(ctx.dir).length, 1)
+})
+
+test('a config that is damaged is a failed exit, and a computer that was never connected ends quietly', async t => {
+  const ctx = await setup(t)
+  const file = join(ctx.home.home, 'runner.json')
+  for (const damaged of ['', '{', '{}', 'null']) {
+    writeFileSync(file, damaged)
+    rmSync(failures(ctx), { force: true })
+    assert.equal(await begin(t, ctx).exited, 1, JSON.stringify(damaged))
+  }
+  rmSync(file)
+  assert.equal(await begin(t, ctx).exited, 0)
+})
+
+test('a runner that keeps failing waits longer each time, and a stop ends that wait at once', POSIX, async t => {
+  const ctx = await setup(t)
+  breakIt(ctx)
+  failedBefore(ctx, 5)
+  const run = begin(t, ctx)
+  await eventually(() => logOf(ctx).includes('waits 300 seconds'), 'the wait')
+  const asked = performance.now()
+  run.child.kill('SIGTERM')
+  assert.equal(await run.exited, 130)
+  assert.ok(performance.now() - asked < 5000)
+})
+
+test('a runner that fails at every start still takes a newer version, without waiting for the pause', POSIX, async t => {
+  const ctx = await setup(t)
+  const current = await installedWith(t, ctx, '99.0.0')
+  breakIt(ctx)
+  failedBefore(ctx, 5)
+  assert.equal(await begin(t, ctx).exited, 75)
+  assert.equal(current(), '99.0.0')
+})
+
+test('after an update the old process ends, also when a child of an agent command stays behind', POSIX, async t => {
+  const ctx = await setup(t)
+  const current = await installedWith(t, ctx, '99.0.0')
+  const left = join(ctx.dir, 'left.pid')
+  const codex = join(ctx.dir, 'codex-that-leaves')
+  writeFileSync(codex, `#!/bin/sh\ncase "$1" in --version) echo codex 0.150.0;; login) echo Logged in using ChatGPT;; app-server) (trap "" TERM HUP; echo $$ > ${left}; exec sleep 600) & wait;; *) exit 1;; esac\n`, { mode: 0o755 })
+  const run = begin(t, ctx, 'service', { LEGAN_CODEX: codex })
+  assert.equal(await run.exited, 75)
+  assert.equal(current(), '99.0.0')
+})
+
+test('the background way on starts the runner again after an error', POSIX, async t => {
+  const ctx = await setup(t)
+  breakIt(ctx)
+  const run = begin(t, ctx, 'background')
+  await eventually(() => logOf(ctx).includes('The runner ended (exit 1)'), 'the first end')
+  repairIt(ctx)
+  await polling(ctx)
+  run.child.kill('SIGTERM')
+  assert.equal(await run.exited, 0)
+})
+
+test('the pause grows to five minutes, starts over after the runner worked well, and never vanishes when it can’t be counted', async t => {
+  const ctx = await setup(t)
+  const { failed, forgetOnce } = restarts(ctx.home)
+  const seconds = () => failed().waitMs / 1000
+  assert.deepEqual(Array.from({ length: 8 }, seconds), [0, 10, 30, 60, 120, 300, 300, 300])
+  let well = 9
+  forgetOnce({ wellFor: () => well }, { wellMs: 10, everyMs: 5 })
+  await new Promise(ok => setTimeout(ok, 50))
+  assert.equal(seconds(), 300)
+  well = 10
+  await eventually(() => !existsSync(failures(ctx)), 'the count to be forgotten')
+  assert.equal(seconds(), 0)
+  writeFileSync(failures(ctx), 'x')
+  assert.equal(seconds(), 0)
+  rmSync(join(ctx.home.home, 'runner'), { recursive: true })
+  writeFileSync(join(ctx.home.home, 'runner'), '')
+  assert.deepEqual([seconds(), seconds()], [60, 60])
+})
+
+test('the runner counts how long its polls went well, from the first good one after a failure', async t => {
+  const ctx = await setup(t)
+  let now = 0
+  const { runner } = ctx.start({ clock: () => now })
+  assert.equal(runner.wellFor(), 0)
+  await polling(ctx)
+  now = 5000
+  assert.equal(runner.wellFor(), 5000)
+  ctx.backend.pollModes.push({ status: 502 })
+  await eventually(() => runner.wellFor() === 0, 'the count to start over')
+  await polling(ctx)
+  now = 8000
+  assert.equal(runner.wellFor(), 3000)
+})
+
+test('a line about an error keeps its name and the runner’s own files, and nothing private', () => {
+  const line = message => errorLine({ stack: message }, { secrets: ['device-secret'], home: '/srv/me/.legan' })
+  for (const [said, shown] of [
+    ["Error: EACCES: permission denied, open '/srv/My Work/plan.txt'", "Error: EACCES: permission denied, open '[path]'"],
+    ['Error: /srv/me/.legan/runner.json is not readable JSON.', 'Error: runner.json is not readable JSON.'],
+    [`Error: x\n    at read (${homedir()}/a b/c.mjs:1:2)\n    at node:internal/process/task_queues:104:5`, 'Error: x | at read ([path]) | at node:internal/process/task_queues:104:5'],
+    ['Error: connect ECONNREFUSED 192.168.1.20:4000', 'Error: connect ECONNREFUSED [address]'],
+    ['Error: connect ECONNREFUSED fd7a:115c:a1e0::12:4000', 'Error: connect ECONNREFUSED [address]'],
+    ['Error: getaddrinfo ENOTFOUND hub.example', 'Error: getaddrinfo ENOTFOUND [address]'],
+    ['Error: https://hub.example/x?key=1 said no to lan@example.com', 'Error: [address] said no to [address]'],
+    ['Error: device-secret', 'Error: [redacted]'],
+    ['TypeError: C:\\Users\\Lan\\notes.txt is gone', 'TypeError: [path] is gone'],
+  ]) assert.equal(line(said), shown)
+  assert.match(errorLine(new Error('mine')), /^Error: mine \| at .*test/)
+  assert.match(errorLine(BAD_AGENT), /without a message/)
+})
