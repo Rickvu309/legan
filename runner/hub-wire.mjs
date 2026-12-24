@@ -1,0 +1,197 @@
+import { request as plainRequest } from 'node:http'
+import { request as secureRequest } from 'node:https'
+import { pipeline } from 'node:stream/promises'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { urlToHttpOptions } from 'node:url'
+
+export const TIMES = { connectMs: 15_000, idleMs: 60_000, lingerMs: 2000 }
+
+const QUIET_MS = 30_000
+const STRANGER_BYTES = 1024 * 1024
+const MARK = '[redacted]'
+
+const ROUTES = new Map([
+  ['POST /v1/messages', 'anthropic'],
+  ['POST /v1/messages/count_tokens', 'anthropic'],
+  ['POST /v1/responses', 'responses'],
+  ['POST /v1/responses/compact', 'responses'],
+  ['GET /v1/models', null],
+])
+
+const PER_CONNECTION = new Set(['connection', 'keep-alive', 'te', 'trailer', 'transfer-encoding', 'upgrade'])
+const NOT_SENT = new Set(['host', 'content-length', 'expect', 'accept-encoding', 'x-api-key', 'authorization', 'cookie', 'forwarded', 'x-real-ip', 'chatgpt-account-id'])
+const NOT_SENT_FAMILIES = /^(?:x-forwarded|tailscale|x-legan)-/
+
+const KINDS = { 403: 'permission_error', 404: 'not_found_error', 408: 'invalid_request_error', 413: 'request_too_large', 429: 'rate_limit_error' }
+
+export class TooLarge extends Error {}
+export class Stalled extends Error {}
+export class Left extends Error {}
+
+export const formOf = headers => headers['anthropic-version'] === undefined ? 'responses' : 'anthropic'
+
+export const searchOf = url => url.includes('?') ? url.slice(url.indexOf('?')) : ''
+
+export function routeOf({ method, url, headers }) {
+  const path = url.slice(0, url.length - searchOf(url).length)
+  const form = ROUTES.get(`${method} ${path}`)
+  return form === undefined ? null : { form: form ?? formOf(headers), path }
+}
+
+export async function readBody(req, limit, idleMs = TIMES.idleMs) {
+  if (Number(req.headers['content-length']) > limit) throw new TooLarge()
+  if (req.destroyed) throw new Left()
+  const pieces = []
+  let size = 0
+  let settle
+  const read = new Promise((ok, no) => { settle = { ok, no } })
+  const idle = setTimeout(() => settle.no(new Stalled()), idleMs)
+  const on = {
+    data(piece) {
+      idle.refresh()
+      size += piece.length
+      if (size > limit) return settle.no(new TooLarge())
+      pieces.push(piece)
+    },
+    end: () => settle.ok(),
+    close: () => settle.no(new Left()),
+    error: () => settle.no(new Left()),
+  }
+  for (const [event, act] of Object.entries(on)) req.on(event, act)
+  try {
+    await read
+    return Buffer.concat(pieces, size)
+  } finally {
+    clearTimeout(idle)
+    req.pause()
+    for (const [event, act] of Object.entries(on)) req.off(event, act)
+  }
+}
+
+function errorBody(form, status, message) {
+  const type = KINDS[status] ?? (status < 500 ? 'invalid_request_error' : 'api_error')
+  if (form === 'anthropic') return { type: 'error', error: { type, message } }
+  return { error: { message, type: status < 500 ? 'invalid_request_error' : 'server_error', param: null, code: null } }
+}
+
+export async function refuse(res, form, status, message, lingerMs = TIMES.lingerMs) {
+  if (res.destroyed) return
+  const { req } = res
+  const body = message ? JSON.stringify(errorBody(form, status, message)) : ''
+  res.writeHead(status, {
+    ...(message && { 'content-type': 'application/json' }),
+    'content-length': Buffer.byteLength(body),
+    ...((!message || !req.complete) && { connection: 'close' }),
+  })
+  res.flushHeaders()
+  if (body) res.write(body)
+  if (!req.complete) {
+    const waiting = new AbortController()
+    const over = () => waiting.abort()
+    let more = 0
+    req.once('end', over).once('close', over).on('data', piece => {
+      more += piece.length
+      if (!message && more > STRANGER_BYTES) res.destroy()
+    })
+    req.resume()
+    await sleep(lingerMs, null, { signal: waiting.signal }).catch(() => {})
+  }
+  res.end()
+}
+
+function passed(headers, drop) {
+  const named = new Set(String(headers.connection ?? '').toLowerCase().split(',').map(name => name.trim()))
+  return Object.fromEntries(Object.entries(headers).filter(([name]) => !PER_CONNECTION.has(name) && !name.startsWith('proxy-') && !named.has(name) && !drop(name)))
+}
+
+function keyHeaders({ form, key }, host) {
+  if (!key) return {}
+  const bearer = { authorization: `Bearer ${key}` }
+  if (form === 'responses') return bearer
+  return { 'x-api-key': key, ...(host !== 'api.anthropic.com' && bearer) }
+}
+
+function ask({ req, body, route, search, account, connectMs }) {
+  const base = new URL(account.address)
+  const secure = base.protocol === 'https:'
+  const far = (secure ? secureRequest : plainRequest)({
+    ...urlToHttpOptions(base),
+    agent: false,
+    method: req.method,
+    path: `${base.pathname.replace(/\/$/, '')}${route.path}${search}`,
+    headers: {
+      ...passed(req.headers, name => NOT_SENT.has(name) || NOT_SENT_FAMILIES.test(name)),
+      'accept-encoding': 'identity',
+      ...((body.length || req.method === 'POST') && { 'content-length': body.length }),
+      ...keyHeaders(account, base.hostname),
+    },
+  })
+  const connecting = setTimeout(() => far.destroy(Object.assign(new Error(), { code: 'ETIMEDOUT' })), connectMs)
+  far.once('close', () => clearTimeout(connecting))
+  far.once('socket', socket => {
+    socket.setKeepAlive(true, QUIET_MS)
+    socket.once(secure ? 'secureConnect' : 'connect', () => clearTimeout(connecting))
+  })
+  const answered = new Promise((ok, no) => far.once('response', ok).on('error', no))
+  far.end(body)
+  return { far, answered }
+}
+
+const without = key => async function* (pieces) {
+  let held = ''
+  for await (const piece of pieces) {
+    const text = (held + piece.toString('latin1')).replaceAll(key, MARK)
+    let keep = Math.min(key.length - 1, text.length)
+    while (!text.endsWith(key.slice(0, keep))) keep--
+    held = text.slice(text.length - keep)
+    if (keep < text.length) yield Buffer.from(text.slice(0, text.length - keep), 'latin1')
+  }
+  yield Buffer.from(held, 'latin1')
+}
+
+export async function forward({ req, res, prompt, route, search = '', account, connectMs = TIMES.connectMs }) {
+  const { label, key } = account
+  const fail = async (status, outcome, message) => {
+    await refuse(res, route.form, status, message)
+    return { status, outcome }
+  }
+  if (res.destroyed) return { status: 499, outcome: 'left' }
+  let far
+  let ended = null
+  const leave = () => {
+    ended ??= 'left'
+    far?.destroy()
+  }
+  res.once('close', leave)
+  try {
+    let answer
+    try {
+      const asked = ask({ req, body: prompt.body, route, search, account, connectMs })
+      far = asked.far
+      answer = await asked.answered
+    } catch {
+      if (ended) return { status: 499, outcome: ended }
+      return await fail(502, 'unreachable', `The hub got no answer from the account ${label}. Check on the hub that its address is right and that it is running.`)
+    }
+    answer.once('error', () => { ended ??= 'cut' })
+    const status = answer.statusCode
+    if (status === 401 || status === 403) return await fail(403, 'refused', `The account ${label} on the hub was refused by its provider.`)
+    if (status >= 300 && status < 400) return await fail(502, 'refused', `The account ${label} on the hub points to an address that sends requests elsewhere, and the hub doesn’t follow. Check its address on the hub.`)
+    const cleaned = key && status >= 400
+    if (cleaned && (answer.headers['content-encoding'] ?? 'identity') !== 'identity') return await fail(status, 'refused', `The provider of the account ${label} on the hub answered with the error ${status}.`)
+    const headers = passed(answer.headers, name => name === 'set-cookie' || (cleaned && name === 'content-length'))
+    if (key) for (const [name, value] of Object.entries(headers)) headers[name] = String(value).replaceAll(key, MARK)
+    prompt.body = null
+    res.writeHead(status, headers)
+    res.flushHeaders()
+    try {
+      await pipeline(cleaned ? [answer, without(key), res] : [answer, res])
+      return { status, outcome: 'done' }
+    } catch {
+      return { status, outcome: ended ?? 'left' }
+    }
+  } finally {
+    res.off('close', leave)
+    far?.destroy()
+  }
+}
