@@ -83,7 +83,8 @@
 @container settings-card (max-width: 400px) {
   :is(.pc-row, .pc-detail) .setlist-icon { margin-right: 0; }
   .setlist-row:is(.pc-row, .pc-detail) { align-items: flex-start; }
-  :is(.pc-row, .pc-detail) .setlist-control { flex-basis: 100%; padding-inline-start: var(--space-10); }
+  :is(.pc-row, .pc-detail) .setlist-control { flex-basis: 100%; }
+  :is(.pc-row, .pc-detail) .setlist-icon ~ .setlist-control { padding-inline-start: var(--space-10); }
   .pc-row .setlist-control > :last-child { margin-inline-start: auto; }
   .setlist-row.pc-account { row-gap: var(--space-1); }
   .pc-account .setlist-text { display: contents; }

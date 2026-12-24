@@ -454,7 +454,7 @@ export const IssueNoComputer: Story = {
     const card = within(await c.findByRole('article', { name: 'Comment by Legan' }))
     await expect(await card.findByText('needs your input')).toBeVisible()
     await userEvent.click(card.getByRole('button', { name: 'Connect this computer' }))
-    await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/settings/agents/computer'))
+    await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/router'))
   },
 }
 

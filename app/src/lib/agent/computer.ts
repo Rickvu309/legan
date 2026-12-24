@@ -84,8 +84,8 @@ export function computersOf(state: { computers?: Computer[] | undefined; compute
   const c = state.computer
   return { synced: false, list: c?.name ? [{ id: 'this', name: c.name, os: c.os, status: c.status === 'online' ? 'online' : 'offline' }] : [] }
 }
-export const COMPUTERS_LABEL: string = remoteMode() ? 'Computers' : 'This computer'
-const startsWork = (computer: ComputerEntry): boolean => computer.status === 'online' && !/^windows/i.test(computer.os ?? '')
+
+const startsWork = (computer: ComputerEntry): boolean => computer.status === 'online' && !isWindows(computer)
 export const chosenComputer = (c: Pick<ThisComputer, 'machine'> | null | undefined, list: readonly ComputerEntry[]): ComputerEntry | null =>
   list.find(x => x.id === c?.machine) ?? list.find(startsWork) ?? list.find(x => x.status === 'online') ?? list[0] ?? null
 export const recordAgents = (record: Pick<ComputerEntry, 'agents'> | null | undefined): ThisComputer['agents'] => Object.fromEntries(AGENT_IDS.map(id => {
@@ -152,3 +152,5 @@ export function demoState(state: DemoState): void {
     })
   }
 }
+
+export const isWindows = (computer: { os?: string | null | undefined }): boolean => /^windows/i.test(computer.os ?? '')
