@@ -23,6 +23,8 @@ const review = (order: string, attempt: string, note: string): WorkReview => ({
   unproved: [], proposal: null, guidance: null, at: '2026-12-22T10:00:00.000Z', by: 'an',
 })
 
+const RULES_FIRST = /^- Read the repository’s own instructions, such as AGENTS\.md or CLAUDE\.md, and the code you will touch before you change anything\. Follow its conventions\.$/m
+
 test('an attempt records what it was given, tells the agent all of it, and later edits change neither', async () => {
   const s = await setupBuilds()
   const { status, body } = await s.press('go')
@@ -41,6 +43,7 @@ test('an attempt records what it was given, tells the agent all of it, and later
   for (const part of ['Add the reminder job', 'Nhắc khách hàng trước hạn nộp hồ sơ.', '1. A client gets one reminder three days before the deadline.', 'The email template.', '<blueprint key="BP-1" revision="1" title="Reminder job">', '<requirement key="REQ-1" revision="1" title="Remind clients">']) {
     assert.ok(spec.prompt.includes(part), part)
   }
+  assert.match(spec.prompt, RULES_FIRST)
 })
 
 test('the branch the server names is the same every time, differs per work order, and says nothing about the workspace', () => {
@@ -82,6 +85,7 @@ test('the attempt and the work order follow the run live, through a question and
   assert.equal((await s.attempt(1)).state, 'queued')
   const second = only(await s.desk.claim())
   assert.match(second.prompt, /Add the reminder job[^]*Which time zone\?[^]*Asia\/Ho_Chi_Minh$/)
+  assert.match(second.prompt, RULES_FIRST)
   await s.desk.report(second, [{ seq: 1, type: 'done', text: 'Added it.', evidence: evidence() }])
   const done = await s.attempt(1)
   assert.deepEqual([done.state, done.run, done.summary, done.evidence, done.review], ['done', second.id, 'Added it.', evidence(), null])
@@ -193,6 +197,7 @@ test('after a review the next attempt continues from the reviewed commit on the 
   const onLaptop = only(await laptop.claim())
   assert.equal(onLaptop.work?.action === 'build' && onLaptop.work.from, null)
   assert.match(onLaptop.prompt, /can’t be reached from here[^]*Send only one reminder\./)
+  for (const { prompt } of [onDesk, onLaptop]) assert.match(prompt, RULES_FIRST)
 })
 
 test('a computer, account or repository that can’t be used starts nothing and says why, and nobody else can start or read it', async () => {

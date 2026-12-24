@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { buildArgs, buildEnv, buildProblem } from '../agents.mjs'
+import { buildArgs, buildEnv, buildProblem, localAgent } from '../agents.mjs'
 import { branchOf } from '../git.mjs'
 import { runCheck } from '../checks.mjs'
 import { repo } from '../repos.mjs'
@@ -626,6 +627,21 @@ test('the arguments hold Claude Code to its folder and leave the person’s own 
 
   assert.equal((await buildProblem({ agent: 'claude', version: '2.1.340', commands: false })).reason, 'agent_outdated')
   assert.equal((await buildProblem({ agent: 'codex', version: '0.177.3', commands: false })).reason, 'sandbox_unavailable')
+})
+
+test('a Codex build doesn’t use the settings a repository brings', UNIX, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-codex-build-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const codex = join(dir, 'codex')
+  writeFileSync(codex, `#!${process.execPath}\nprocess.stdin.resume().on('end', () => console.log(JSON.stringify(process.argv.slice(2))))\n`, { mode: 0o755 })
+  mkdirSync(join(dir, 'code'))
+  symlinkSync(join(dir, 'code'), join(dir, 'link'))
+  const lines = []
+  const start = localAgent({ commands: { codex }, sandboxed: true, killGraceMs: 1000, onKept() {} })
+  const { code } = await start({ agent: 'codex', model: null, prompt: 'Go.', cwd: join(dir, 'link'), signal: AbortSignal.timeout(20_000), onLine: line => lines.push(line), onStderr() {} })
+  assert.equal(code, 0)
+  const args = JSON.parse(lines[0])
+  assert.deepEqual(args.filter(arg => arg.startsWith('projects=')), [`projects={${JSON.stringify(realpathSync(join(dir, 'code')))}={"trust_level"="untrusted"}}`])
 })
 
 test('commands and checks see the variables on Legan’s list and the ones the owner named, and no others', UNIX, async t => {

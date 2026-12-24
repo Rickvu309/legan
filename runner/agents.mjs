@@ -198,13 +198,13 @@ export const packageEnv = home => home ? {
   XDG_CACHE_HOME: join(home, '.cache'), GOCACHE: join(home, '.cache/go-build'), ...Object.fromEntries(Object.entries(PACKAGE_HOMES).map(([name, folder]) => [name, join(home, folder)]).filter(([, folder]) => existsSync(folder))),
 } : {}
 
-export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny = [], names = [], packages = null, source }) {
+export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny = [], names = [], packages = null, source, folder }) {
   const open = [...names, ...Object.keys(packageEnv(packages))]
   if (agent === 'codex') {
     if (!commands) throw Object.assign(new Error('Codex works only through commands, and they have no sandbox here.'), { reason: 'sandbox_unavailable' })
     return [
       'exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '-c', 'approval_policy="never"', '-c', 'model_reasoning_summary="detailed"',
-      ...codexProfile('legan_build', reads, { ':tmpdir': 'write', ':workspace_roots': { '.': 'write' } }), ...settings(['shell_environment_policy.inherit="all"', `shell_environment_policy.include_only=${JSON.stringify([...new Set([...openNames(), ...open])])}`, 'features.apps=false', ...CODEX_NO_WEB]),
+      ...codexProfile('legan_build', reads, { ':tmpdir': 'write', ':workspace_roots': { '.': 'write' } }), ...settings(['shell_environment_policy.inherit="all"', `shell_environment_policy.include_only=${JSON.stringify([...new Set([...openNames(), ...open])])}`, distrust(folder), 'features.apps=false', ...CODEX_NO_WEB]),
       ...settings([...Object.entries(packageEnv(packages)).map(([name, folder]) => `shell_environment_policy.set.${name}=${JSON.stringify(folder)}`), ...(packages ? [`developer_instructions=${JSON.stringify(withPackages(packages).trim())}`] : [])]),
       ...(model ? ['-m', model] : []), '-',
     ]
@@ -222,10 +222,11 @@ export const buildEnv = (agent, env = process.env, source = null) => ({ ...named
 export function localAgent({ commands, sandboxed, killGraceMs, source, onKept, refusalIn = () => null }) {
   return async ({ agent, model, prompt, cwd, reads = [], names = [], packages = null, temp, signal, onLine, onStderr }) => {
     const { name, stopSignal } = AGENTS[agent]
+    const folder = await realpath(cwd)
     signal.throwIfAborted()
     const found = resolveCommand(commands[agent])
     if (!found) throw new Error(`Couldn't start ${name}: it isn't installed on this computer in a way Legan can start.`)
-    const args = buildArgs({ agent, model, commands: sandboxed, names, packages, reads: agent === 'codex' ? [...reads, ...installOf(commands[agent])] : reads, source })
+    const args = buildArgs({ agent, model, commands: sandboxed, names, packages, reads: agent === 'codex' ? [...reads, ...installOf(commands[agent])] : reads, source, folder })
     const kept = keep({ file: found.file, args: [...found.prefix, ...args], cwd, env: { ...buildEnv(agent, process.env, source), ...packageEnv(packages), ...(agent === 'codex' && temp && { TMPDIR: temp }) }, stdin: 'pipe', stopSignal: stopSignal ?? 'SIGTERM', graceMs: killGraceMs, onKept(record) { source?.usedBy(record.child.pid); onKept(record) } })
     let stderr = ''
     signal.addEventListener('abort', kept.stop, { once: true })

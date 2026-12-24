@@ -1922,7 +1922,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           if (await stoppedBySwitch(tx, row)) continue
           if (!mayTake(row, caller, triesWindows(poll.accountId))) continue
           if (row.factory && !poll.closes) continue
-          if (row.work?.action === 'checks' && !machines.triesChecks(poll.version)) continue
+          if (row.work?.action === 'checks' && !machines.triesChecks(poll.version, row.work.commit !== null)) continue
           const look = looks.get(row.id)
           const place = look || row.work || signedIn.includes(row.agent) ? null : through(row)
           if (look && !row.work) Object.assign(row, { source: look.source, source_label: look.label, computer_reason: look.because, ...(row.bound && look.hubBecause && { bound: { ...row.bound, source: look.source, hubBecause: look.hubBecause } }) })

@@ -124,7 +124,7 @@ export function createAttempts({ requireAccount, platform, records, files, docum
     const attempt = await factIn(records, tx, accountId, 'workAttempts', attemptId(order, n))
     const run = await runs.buildOf(tx, accountId, { order, attempt: n })
     if (!attempt || !run) return null
-    await orders.record(tx, accountId, { attempt: { ...attempt, ...outcomeOf(run) } })
+    await orders.record(tx, accountId, { attempt: { ...attempt, ...outcomeOf(run), ...(attempt.evidence?.again && { evidence: attempt.evidence }) } })
     return canceledAt && (run.state === 'running' || run.state === 'queued') ? run : null
   }
 

@@ -6,7 +6,7 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import { body, criteria, labels, links, longText, place, priority, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import type { Revisions } from './revisions.ts'
-import { stopDelivery } from './unwanted.ts'
+import { stopDelivery, stopPresses } from './unwanted.ts'
 import { stageOf } from './stage.ts'
 import type { Draft, FactoryStore } from './store.ts'
 
@@ -318,6 +318,7 @@ export function createWorkOrders(factory: Factory): Lane {
     const run = attempt && LIVE.has(attempt.state) ? parseId('run', attempt.run) : null
     if (run) await factory.runs.stop(accountId, run)
     await stopDelivery(factory, accountId, order.id)
+    await stopPresses(factory, accountId, order.id)
   }
 
   const ACTIONS: Record<'ready' | 'draft' | 'cancel' | 'reopen', (order: WorkOrder) => Partial<WorkOrder>> = {

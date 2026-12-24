@@ -1,5 +1,5 @@
 import type { AgentAccount, AgentId, SourcePlace, TargetAnswer, TargetAsk, TargetComputer, WorkAvailability, WorkBlock, WorkFailure, WorkTargets } from '../../../../shared/index.ts'
-import { isBehind, TRIES_CHECKS_FROM } from './install.ts'
+import { CHECKS_BUILDS_FROM, isBehind, TRIES_CHECKS_FROM } from './install.ts'
 import type { Computer } from './store.ts'
 
 export type WorkAsk = { computer: Computer | null; repository: string | null; account: AgentAccount | null; accountComputer: Computer | null }
@@ -78,11 +78,12 @@ export function workAvailability({ computer, repository, account, accountCompute
   return { block: null, warning: warningFor(computer, accountComputer) }
 }
 
-export function checksBlock(computer: Computer | null, repository: string): WorkBlock | null {
+export function checksBlock(computer: Computer | null, repository: string, built = false): WorkBlock | null {
   if (!computer) return REMOVED
   const block = computerBlock(computer, 'computer') ?? repositoryBlock(computer, repository)
   if (block) return block
-  return isBehind(computer.runnerVersion ?? '0.0.0', TRIES_CHECKS_FROM) ? onComputer('runner_outdated', `Legan on ${computer.name} is too old to try the checks. It updates itself when it is idle, so try again later.`) : null
+  if (built && computer.commands === false) return onComputer('sandbox_unavailable', `${computer.name} can’t run commands, so it can’t run your checks.`)
+  return isBehind(computer.runnerVersion ?? '0.0.0', built ? CHECKS_BUILDS_FROM : TRIES_CHECKS_FROM) ? onComputer('runner_outdated', `Legan on ${computer.name} is too old to ${built ? 'run these' : 'try the'} checks. It updates itself when it is idle, so try again later.`) : null
 }
 
 export function targetFor(ask: TargetAsk, computers: readonly Computer[], account: AgentAccount | null): TargetAnswer {

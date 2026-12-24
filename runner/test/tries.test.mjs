@@ -123,12 +123,13 @@ test('a stop ends the check that is running, and the next try starts at once', U
   assert.equal(checked.checks[0].status, 'passed')
 })
 
-test('work of this kind that is not a try is refused, and names what to do', UNIX, async t => {
+test('work of this kind that the runner does not know is refused, and names what to do', UNIX, async t => {
   const b = await trying(t, { checks: ['true'] })
-  for (const more of [{ commit: b.first }, { order: 'wo1' }, { install: false }, { online: false }]) {
+  const forAttempt = { order: 'wo1', key: 'WO-1', attempt: 1, commit: b.first }
+  for (const more of [{ commit: b.first }, { order: 'wo1' }, { install: false }, { online: false }, { ...forAttempt, online: false }, { ...forAttempt, commit: 'main' }, { ...forAttempt, attempt: 0 }, { ...forAttempt, install: 'yes' }]) {
     const end = await b.last(b.ask(more))
     assert.equal(end.type, 'failed')
-    assert.match(end.error, /can only try the checks on the default branch/)
+    assert.match(end.error, /doesn’t know this kind of check/)
   }
 })
 

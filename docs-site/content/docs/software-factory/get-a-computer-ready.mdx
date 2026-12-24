@@ -57,6 +57,8 @@ Checks run without the internet. To download packages, use `--install`. If a che
 ~/.legan/bin/legan repo add . --check "npm test" --online-check "npm audit"
 ```
 
+After a build, an online check and each check after it wait until you [select **Run the online checks**](/software-factory/review-and-accept#run-the-online-checks) in the review. So put online checks last, and use `--install` for the packages. If you still install with `--online-check`, every build needs that press before its checks can run.
+
 ### Show Legan your tests
 
 The review says which tests a build touched, and whether they notice the change. Legan knows a test by its folder, such as `test` or `spec`, and by its name, such as `sum.test.ts` or `sum_test.go`. If yours are somewhere else, add a pattern for them:

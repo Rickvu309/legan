@@ -23,7 +23,7 @@ import { UNSETTLED, transition } from './run-machine.mjs'
 import { contained, sandboxProblem } from './sandbox.mjs'
 import { conversationGone } from './stream-json.mjs'
 import { tailnetOf } from './tailscale.mjs'
-import { build, canCheckAgain, checkAgain, forgetOld, invalidJob, tryChecks } from './work.mjs'
+import { build, canCheckAgain, checkAgain, checkAttempt, forgetOld, invalidJob, tryChecks } from './work.mjs'
 import { ANYWHERE } from './command.mjs'
 
 const ENDS = new Set(['question', 'failed', 'stopped'])
@@ -394,7 +394,7 @@ export function createRunner({
     blocked = await sandbox.problem()
     if (run.job.action === 'checks') {
       dispatch(run, { type: 'spawned' })
-      return tryChecks(run.job, buildContext(run))
+      return (run.job.order ? checkAttempt : tryChecks)(run.job, buildContext(run))
     }
     const { agent, model, prompt, job } = run
     const refusal = needsAgentHere(run) && (buildProblem({ agent, version: agents.find(a => a.id === agent)?.version, commands: !blocked }) ?? await signInProblem(run))
