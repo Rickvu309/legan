@@ -98,7 +98,7 @@ export const NothingToFlag: Story = {
   name: 'Result says when the check found nothing',
   play: async ({ canvasElement }) => {
     const card = await cardIn(canvasElement)
-    await expect(within(card).getByText('Legan found nothing to flag.')).toBeVisible()
+    await expect(within(card).getByText('The check found nothing to flag.')).toBeVisible()
     await expect(points(card)).toHaveLength(0)
   },
 }
@@ -109,7 +109,7 @@ export const DidNotRun: Story = {
   play: async ({ canvasElement }) => {
     const c = within(await cardIn(canvasElement))
     await expect(c.getByText('The check didn’t run. Compare the file with your sources before sending.')).toBeVisible()
-    await expect(c.queryByText('Legan found nothing to flag.')).toBeNull()
+    await expect(c.queryByText('The check found nothing to flag.')).toBeNull()
   },
 }
 

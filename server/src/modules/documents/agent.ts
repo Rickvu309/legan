@@ -35,7 +35,7 @@ export const FILE_FOR: Readonly<Record<DocumentKind, string>> = { document: 'rep
 export const READ_BACK_FILES: readonly string[] = [FILE_FOR.document, FILE_FOR.deck, TEMPLATE_FILE]
 
 export const REFERENCE_LIMIT = 5
-const REFERENCE_FOLDER = 'reference'
+export const REFERENCE_FOLDER = 'reference'
 const REFERENCE_BYTES = LIMITS.deckJsonBytes
 const READ_BACK_BYTES: Readonly<Record<DocumentKind, number>> = { document: LIMITS.markdownBytes, deck: LIMITS.deckJsonBytes }
 const EXTENSION: Readonly<Record<DocumentKind, string>> = { document: '.md', deck: '.json' }
@@ -226,8 +226,12 @@ function firstTitle(content: VersionContent): string {
   return ''
 }
 
+export const fileText = async (content: Exclude<VersionContent, { design: unknown }>): Promise<string> => ('slides' in content ? deckToJson({ slides: content.slides }) : writeReport(content.body))
+
 const RUN_TIME = 'run_'.length + 10
-const startedAfter = (one: string, other: string): boolean => one.slice(0, RUN_TIME) > other.slice(0, RUN_TIME)
+const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+export const startOf = (runId: string): Date => new Date(Array.from(runId.slice('run_'.length, RUN_TIME)).reduce((time, digit) => time * 32 + CROCKFORD.indexOf(digit), 0))
+export const startedAfter = (one: string, other: string): boolean => one.slice(0, RUN_TIME) > other.slice(0, RUN_TIME)
 
 const wordsOf = (issue: Issue | null): string[] => [issue?.title, issue && 'description' in issue ? issue.description : null].filter(text => typeof text === 'string')
 
@@ -504,8 +508,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
   }
 
   const textOf = async ({ content }: DocState): Promise<string> => {
-    if ('slides' in content) return deckToJson({ slides: content.slides })
-    if ('body' in content) return writeReport(content.body)
+    if (!('design' in content)) return fileText(content)
     const slides = (await decks.outline(content.design)).map(({ title, texts, notes }) => ({ title, texts, notes }))
     return JSON.stringify({ slides }, null, 2) + '\n'
   }
@@ -640,6 +643,14 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     return { deck: null, title: issue?.title?.trim() || (await runs.session(accountId, run.sessionId))?.title || 'Untitled deck' }
   })
 
+  const yetToTake = async (accountId: AccountId, runId: string): Promise<boolean> => {
+    const run = await runs.get(accountId, runId as RunId)
+    if (!run || run.factory) return false
+    if (rootFile(run, FILE_FOR.document) || rootFile(run, FILE_FOR.deck)) return true
+    const slides = await decks.draft(accountId, runId)
+    return slides !== null && (slides.complete || !run.unchecked)
+  }
+
   const outcome: AgentWork['outcome'] = async (accountId, runId) => {
     const handed = (await db.query<{ kind: DocumentKind; document_id: string; creates: DocumentKind | null }>('select kind, document_id, creates from documents_runs where account_id = $1 and run_id = $2', [accountId, runId])).rows[0]
     const made = handed?.creates ? FILE_FOR[handed.creates] : null
@@ -653,7 +664,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       records.get(accountId, ACTIVITY_COLLECTION, outcomeActivityId(runId)),
       records.get(accountId, ACTIVITY_COLLECTION, outcomeActivityId(runId, 'second')),
     ])
-    if (!first) return null
+    if (!first) return (await yetToTake(accountId, runId)) ? null : { document: null, applied: false, results: [] }
     const resultOf = async (taken: NonNullable<typeof first>, file: string | null): Promise<AgentResult> => {
       const entry: Record<string, unknown> | null = taken.data
       const document = entry?.['document']

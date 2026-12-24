@@ -1,4 +1,5 @@
 import type { AgentId, QueuedCause, SourceComputer, WorkKind } from '../../../../shared/index.ts'
+import { isHubKey } from '../machines/index.ts'
 import { UPDATE_COMMANDS } from './fold.ts'
 import { CLAUDE_ONLY, type Placed, type WaitsFor } from './rule.ts'
 
@@ -21,7 +22,7 @@ const NAMED: Record<Exclude<WaitsFor['state'], 'no_place' | 'ready' | 'choose'>,
   expired: (agent, computer) => ({ cause: 'sign_in', text: `The ${AGENT_NAMES[agent]} sign-in on ${computer} has expired. Run ${LOGIN} ${agent} there, and the work begins.` }),
   changed: (agent, computer) => ({ cause: 'sign_in', text: `Another account is signed in to ${AGENT_NAMES[agent]} on ${computer} now, so this work waits for the one it was sent to. To use the new one, connect it in Settings, Computers, then send this again.` }),
   disconnected: (agent, computer) => ({ cause: 'sign_in', text: `${AGENT_NAMES[agent]} on ${computer} is disconnected in Legan. Connect it in Settings, Computers, and the work begins.` }),
-  hub_off: (_agent, computer) => ({ cause: 'hub_off', text: `The hub on ${computer} is off. Turn it on, and the work begins.` }),
+  hub_off: (_agent, computer) => ({ cause: 'hub_off', text: `The hub on ${computer} doesn’t answer. Check that its computer is awake and the hub is on, and the work begins.` }),
   no_repository: (_agent, computer) => ({ cause: 'chosen_not_ready', text: `${computer} doesn’t have this repository. Add it there, and the work begins.` }),
   not_shared: (agent, computer) => ({ cause: 'chosen_not_ready', text: `${computer} doesn’t share its ${AGENT_NAMES[agent]} account. Run ~/.legan/bin/legan proxy on there, and the work begins.` }),
 }
@@ -31,13 +32,16 @@ export function saysLine({ ahead }: { ahead: number }, computer: string | null):
   return { cause: 'computer_full', text: `Waiting for “${computer}”. ${ahead === 0 ? 'This is next.' : ahead === 1 ? '1 job is ahead.' : `${ahead} jobs are ahead.`}` }
 }
 
-export function saysWaiting({ state, computer, version = null }: WaitsFor, { kind, agent, source, computers }: Asked): Said {
+export function saysWaiting({ state, computer, version = null, hub }: WaitsFor, { kind, agent, source, computers }: Asked): Said {
   if (state === 'choose') return {
     cause: 'sign_in',
     text: `You have more than one ${AGENT_NAMES[agent]} account. ${kind === 'build' || kind === 'test' ? 'Choose the one for this build on the work order, then build again.' : 'Choose your default computer in Settings, Computers, and the work begins.'}`,
   }
+  if (hub) return NAMED.hub_off(agent, `“${hub}”`, version)
   if (state !== 'no_place' && state !== 'ready') return NAMED[state](agent, computer ? `“${computer}”` : 'your computer', version)
   if (!computers.length) return { cause: 'no_computer', text: 'No computer is connected yet. Connect one in Settings, Computers, and the work begins.' }
+  if (isHubKey(source) && agent === 'codex') return { cause: 'source_gone', text: 'Codex can’t use a hub yet. Choose another account for it, then send this again.' }
+  if (isHubKey(source)) return { cause: 'source_gone', text: `The hub this work was sent to can’t be used for ${AGENT_NAMES[agent]} now. Choose where it runs, then send it again.` }
   if (source !== null) return { cause: 'source_gone', text: `The ${AGENT_NAMES[agent]} account this work was sent to isn’t on any of your computers now. Sign in to it and connect it in Router, or choose another account, then ${kind === 'build' || kind === 'test' ? 'build' : 'send this'} again.` }
   if (computers.every(c => c.state === 'offline')) return { cause: 'all_offline', text: 'None of your computers is online. Wake one up, or run the command from Settings, Computers on it again, and the work begins.' }
   if (computers.every(c => c.state !== 'ready')) return { cause: 'all_paused', text: 'Your online computers are paused. Resume one in Settings, Computers, and the work begins.' }

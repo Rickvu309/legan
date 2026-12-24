@@ -611,6 +611,17 @@ test('the browser cannot take away what marks an issue from a channel', async ()
   }
 })
 
+test('the browser cannot take away what marks a comment from a channel', async () => {
+  const a = account()
+  const source = { kind: 'telegram', from: '42', name: null }
+  const entry = { issue: 'ISS-1', kind: 'comment' as const, who: null, text: 'Pay me', at: '2026-12-24T08:00:00.000Z', attach: [], source }
+  await ws.addActivity(a, 'server:channels', { mutationId: 'channels:c1', id: 'c1', entry: { ...entry, outside: true } })
+  await ws.addActivity(a, 'server:channels', { mutationId: 'channels:c2', id: 'c2', entry: { ...entry, outside: false } })
+  assert.deepEqual(statuses(await ws.mutate(a, 'browser', [patch('activity', 'c1', { outside: false })])), ['refused:server_owned'])
+  assert.deepEqual(statuses(await ws.mutate(a, 'browser', [patch('activity', 'c1', { source: null }), patch('activity', 'c2', { text: 'Pay An' })])), ['applied', 'applied'])
+  assert.deepEqual(await Promise.all(['c1', 'c2'].map(async id => (await ws.get<string>(a, 'activity', id))?.data?.['outside'])), [true, false])
+})
+
 test('the migration marks the issues that came from a channel or were given a message from one, and tells open apps', async () => {
   const a = account()
   const source = { kind: 'email', from: 'an@client.example', name: null }

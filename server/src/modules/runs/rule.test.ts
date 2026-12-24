@@ -144,7 +144,7 @@ test('a person who set nothing gets the source of their default agent on the def
 const A = CLAUDE
 const B = 'claude/mark/other'
 const onB = (over: Partial<SourcePlace> = {}) => place({ ...onDesktop, source: B, ...over })
-const off = { state: 'disconnected', on: false } as const
+const off = { state: 'disconnected', on: false, off: true } as const
 const belongsToA = { source: A, agent: 'claude', model: 'opus', machine: 'laptop' } as const
 
 const WHICH: { name: string; places: SourcePlace[]; earlier?: RuleAsk['earlier']; home?: string; source: string | null; waits: string | null }[] = [
@@ -278,4 +278,121 @@ test('a computer and a sign-in count only for the person who paired it', () => {
   assert.deepEqual(decide(ask('chat'), { ...both, starter: 'acct_third' }), refused)
   assert.deepEqual(told(decide(ask('chat', { pick: { source: CLAUDE } }), given(place({ state: 'offline' }), place(theirs)))), { source: CLAUDE, model: null, machine: null, reason: 'picked', because: null, waits: { state: 'offline', computer: 'Laptop' } })
   assert.equal('refused' in decide({ ...ask('chat', { machine: 'desktop' }), kind: 'delivery' }, { ...both, starter: 'acct_third' }), false)
+})
+
+const HUB = 'claude/hub/desktop'
+const hub = (over: Partial<SourcePlace> = {}) => place({ source: HUB, own: HUB, label: 'the hub on Desktop', hub: 'Desktop', ...over })
+const hubOnStudio = { machine: 'studio', machineName: 'Studio' }
+const untouched: SourceSetting = { agent: 'claude', source: null, model: null }
+
+for (const { name, places, earlier = null, home = null } of [
+  { name: 'one plan, on the computer that joined', places: [place()] },
+  { name: 'one plan, on another computer than the one that joined', places: [place(onDesktop)] },
+  { name: 'one plan, and the joined computer is the default one', places: [place(onDesktop)], home: 'laptop' },
+  { name: 'one plan, and its computer is off', places: [place({ state: 'offline' })] },
+  { name: 'one plan that is signed out', places: [place({ state: 'signed_out' })] },
+  { name: 'one plan that has expired', places: [place({ state: 'expired' })] },
+  { name: 'one plan whose sign-in changed and waits for a yes', places: [place({ state: 'changed', on: false })] },
+  { name: 'one plan whose sign-in changed, on a computer that is off', places: [place({ state: 'offline', on: false })] },
+  { name: 'two plans and no default computer', places: [place(), onB()] },
+  { name: 'two plans and a default computer', places: [place(), onB()], home: 'desktop' },
+  { name: 'one plan is off in Legan and one is on', places: [place(off), onB()], home: 'laptop' },
+  { name: 'work that belongs to a plan', places: [place(), onB()], earlier: belongsToA },
+  { name: 'work that belongs to a plan from before accounts were stored', places: [place(), onB()], earlier: { ...belongsToA, source: null } },
+  { name: 'work from before accounts were stored, on a computer that only joined', places: [place(onDesktop)], earlier: { ...belongsToA, source: null } },
+] as { name: string; places: SourcePlace[]; earlier?: RuleAsk['earlier']; home?: string }[]) {
+  test(`joining a hub changes nothing without a setting for it: ${name}`, () => {
+    for (const kind of KINDS) {
+      const at = (all: SourcePlace[]) => decide(ask(kind, { setting: untouched, earlier }), { ...facts(...all), home })
+      assert.deepEqual(at([...places, hub(), hub(hubOnStudio)]), at(places), kind)
+    }
+  })
+}
+
+test('joining a hub changes nothing for work that a setting or a pick sends to a plan', () => {
+  for (const kind of KINDS) {
+    for (const over of [{ setting }, { pick: { source: CLAUDE } }, { pick: { source: CLAUDE, machine: 'laptop' } }]) {
+      const at = (all: SourcePlace[]) => decide(ask(kind, over), facts(...all))
+      assert.deepEqual(at([place({ state: 'signed_out' }), hub()]), at([place({ state: 'signed_out' })]), kind)
+    }
+  }
+})
+
+test('the hub is taken by itself only when the program has no sign-in, or only ones the person turned off, on any computer', () => {
+  for (const kind of KINDS) {
+    for (const places of [[hub()], [place(off), hub()], [place({ ...off, state: 'offline' }), hub()], [codexOnDesktop, hub()]]) {
+      const taken = decide(ask(kind, { setting: untouched }), facts(...places))
+      assert.deepEqual([told(taken), 'label' in taken && taken.label], [{ source: HUB, model: null, machine: 'laptop', reason: 'default_agent', because: 'your_default', waits: null }, 'the hub on Desktop'], kind)
+    }
+  }
+})
+
+const joined = (laptop: Partial<SourcePlace> = {}): RuleFacts => ({ ...facts(place(), hub(laptop), hub(hubOnStudio)), computers: [...computers, computer('studio', 'Studio')] })
+
+test('a setting for the hub sends work to any computer that joined it, the default one first', () => {
+  const chosen: SourceSetting = { agent: 'claude', source: HUB, model: 'opus' }
+  for (const kind of KINDS) {
+    const because = NEVER_WAITS.includes(kind) ? 'has_repository' : 'same_source'
+    assert.deepEqual(told(decide(ask(kind, { setting: chosen }), joined())), { source: HUB, model: 'opus', machine: 'laptop', reason: 'your_setting', because: 'your_default', waits: null }, kind)
+    assert.deepEqual(told(decide(ask(kind, { setting: chosen }), joined({ state: 'offline' }))), { source: HUB, model: 'opus', machine: 'studio', reason: 'your_setting', because, waits: null }, kind)
+  }
+})
+
+test('work sent to a hub that is off, or that no computer uses now, waits and never moves to a plan', () => {
+  const bound: Bound = { agent: 'claude', source: HUB, only: null, prefer: 'laptop', repository: null, lent: false }
+  assert.deepEqual(placeFor(bound, facts(place(), hub({ state: 'hub_off' }))), { source: HUB, label: 'the hub on Desktop', machine: null, lender: null, because: null, waits: { state: 'hub_off', computer: 'Laptop', hub: 'Desktop' } })
+  assert.deepEqual(placeFor(bound, facts(place())), { source: HUB, label: null, machine: null, lender: null, because: null, waits: { state: 'no_place', computer: null } })
+})
+
+test('a build through a hub is never lent: not to a computer that has not joined, and not when it answers a question after the join was stopped', () => {
+  const shared = facts(place({ ...onDesktop, shares: true }), hub({ shares: true }))
+  assert.deepEqual(told(decide(ask('build', { pick: { source: HUB, machine: 'desktop' } }), shared)), { refused: 'machine_unknown', waits: null })
+  const answered = decide(ask('build', { machine: 'laptop', earlier: { source: HUB, agent: 'claude', model: null, machine: 'laptop' } }), facts(place({ shares: true })))
+  assert.ok('bound' in answered && answered.bound)
+  assert.deepEqual([answered.bound.lent, answered.source, answered.lender, answered.waits?.state], [false, HUB, null, 'no_place'])
+})
+
+const besideTheirs = (...places: SourcePlace[]): RuleFacts => ({ ...facts(...places), computers: [...computers, computer('studio', 'Studio', { owner: 'acct_other' })] })
+
+test('another person’s joined computer is never used, and their plan does not stand in the way of the person’s own hub', () => {
+  const theirs = { ...hubOnStudio, owner: 'acct_other' }
+  const refused = { refused: 'not_your_source', waits: null }
+  for (const kind of KINDS) {
+    assert.deepEqual(decide(ask(kind, { pick: { source: HUB, machine: 'studio' } }), besideTheirs(hub(theirs), hub())), refused, kind)
+    for (const over of [{ pick: { source: HUB } }, { setting: { agent: 'claude', source: HUB, model: null } as SourceSetting }]) {
+      const at = (all: SourcePlace[]) => decide(ask(kind, over), besideTheirs(...all))
+      assert.deepEqual(at([hub(theirs)]), at([]), kind)
+      assert.deepEqual(decide(ask(kind, over), { ...besideTheirs(hub(theirs)), starter: 'acct_third' }), refused, kind)
+    }
+    const alone = (all: SourcePlace[]) => decide(ask(kind, { setting: untouched }), besideTheirs(...all))
+    assert.deepEqual(alone([hub(theirs)]), alone([]), kind)
+    assert.deepEqual(told(alone([place({ ...onDesktop, owner: 'acct_other' }), hub(theirs), hub()])), { source: HUB, model: null, machine: 'laptop', reason: 'default_agent', because: 'your_default', waits: null }, kind)
+  }
+  const waiting = decide(ask('chat', { pick: { source: HUB } }), besideTheirs(hub({ state: 'offline' }), hub(theirs)))
+  assert.deepEqual('waits' in waiting && waiting.waits, { state: 'offline', computer: 'Laptop' })
+})
+
+test('a pick of a program and a computer looks at that computer only, so a joined one without a sign-in goes through the hub', () => {
+  const taken = ['laptop', 'desktop'].map(machine => decide(ask('chat', { setting: untouched, pick: { agent: 'claude', machine } }), facts(place(onDesktop), hub())))
+  assert.deepEqual(taken.map(each => 'source' in each && each.source), [HUB, CLAUDE])
+})
+
+const chat = (over: Partial<RuleAsk>, ...places: SourcePlace[]) => decide(ask('chat', { setting: untouched, ...over }), facts(...places))
+const whyOf = (decision: Decision) => ('bound' in decision ? [decision.hubBecause, decision.bound?.hubBecause] : decision)
+const sourceOf = (decision: Decision) => 'source' in decision && [decision.source, decision.waits]
+
+test('work through a hub says why it was taken when nobody named it, and the reason stays with the job', () => {
+  assert.deepEqual(whyOf(chat({}, hub())), ['no_sign_in', 'no_sign_in'])
+  assert.deepEqual(whyOf(chat({ pick: { agent: 'claude' } }, place(off), hub())), ['no_sign_in', 'no_sign_in'])
+  assert.deepEqual(whyOf(chat({ pick: { agent: 'claude', machine: 'laptop' } }, place(onDesktop), hub())), ['no_sign_in_there', 'no_sign_in_there'])
+  for (const over of [{ pick: { source: HUB } }, { pick: { source: HUB, machine: 'laptop' } }, { setting: { agent: 'claude', source: HUB, model: null } as SourceSetting }]) assert.deepEqual(whyOf(chat(over, place(), hub())), [undefined, undefined])
+  assert.deepEqual(whyOf(chat({}, place(), hub())), [undefined, undefined])
+})
+
+test('a conversation on a computer whose sign-in the person turned off goes through the hub like a new chat, and waits as before without one', () => {
+  const earlier = { ...belongsToA, source: null }
+  assert.deepEqual(sourceOf(chat({ earlier }, place(off), hub())), [HUB, null])
+  assert.deepEqual(sourceOf(chat({ earlier }, place(off), hub())), sourceOf(chat({}, place(off), hub())))
+  assert.deepEqual(told(chat({ earlier }, place(off))), { source: CLAUDE, model: 'opus', machine: null, reason: 'continues', because: null, waits: { state: 'disconnected', computer: 'Laptop' } })
+  assert.deepEqual(chat({ earlier }, place(off), onB(), hub()), chat({ earlier }, place(off), onB()))
 })

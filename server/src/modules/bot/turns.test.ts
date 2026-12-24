@@ -179,6 +179,7 @@ test('after more than a day Legan asks first: no answer starts nothing, no drops
     await mac.beat()
     assert.equal(await c.next(), null)
     assert.deepEqual((await c.said()).filter(text => text.startsWith('Still want')), ['Still want these answered?'])
+    c.at(1000)
     if (reply) await c.write(reply)
     c.at(1000)
     return c.next()
@@ -192,6 +193,28 @@ test('after more than a day Legan asks first: no answer starts nothing, no drops
   const other = await late('Is the memo ready?')
   assert.match(other?.prompt.split('Answer these now').at(-1) ?? '', /Old question[\s\S]*Is the memo ready\?/)
   assert.deepEqual((await c.history()).filter(e => e.kind === 'question').map(e => e.answer), ['no', 'yes', null])
+})
+
+test('a “no” that was written before “Still want these answered?” arrived drops nothing', async t => {
+  const c = await chat(t)
+  const mac = await c.computer('Office Mac')
+  const answers = async (deliver: boolean, early: number) => {
+    await c.write('Old question')
+    c.at(25 * HOUR)
+    await mac.beat()
+    await c.handle.look()
+    if (deliver) assert.deepEqual((await c.said()).at(-1), 'Still want these answered?')
+    await c.write('no', { writtenAt: new Date(c.platform.clock.now().getTime() - early) })
+    c.at(1000)
+    await mac.beat()
+    const turn = await c.next()
+    assert.match(turn?.prompt.split('Answer these now').at(-1) ?? '', /Old question[\s\S]*no/)
+    if (turn) await c.end(turn.id, answered('Done.'))
+    await c.said()
+  }
+  await answers(false, 0)
+  await answers(true, 5000)
+  await answers(true, 0)
 })
 
 test('a queued turn whose computer comes back after a day is not started by it', async t => {
@@ -453,4 +476,36 @@ test('an address nobody wrote here is taken out of an answer, a question and a f
     assert.deepEqual(await c.said(), [said])
     assert.equal((await c.history()).at(-1)?.text, said)
   }
+})
+
+test('“typing” shows from the message to the end of the answer, about every four seconds, and never while the computer is off', async t => {
+  const c = await chat(t)
+  const mac = await c.computer('Office Mac')
+  const asked = t.mock.method(c.computers, 'list')
+  const typed = async () => {
+    await Promise.all(asked.mock.calls.map(call => call.result))
+    await new Promise(resolve => setImmediate(resolve))
+    return c.typed.splice(0).length
+  }
+  await c.write('What is waiting?')
+  assert.equal(await typed(), 1, 'at once')
+  c.at(1000)
+  const turn = await c.next()
+  assert.ok(turn)
+  assert.equal(await typed(), 1, 'when a computer may take it')
+  for (let i = 0; i < 8; i++) {
+    c.at(1000)
+    await mac.beat()
+    await c.handle.look()
+  }
+  assert.equal(await typed(), 2)
+  await c.end(turn.id, answered('The memo.'))
+  c.at(5000)
+  await c.handle.look()
+  assert.equal(await typed(), 0, 'not after the answer')
+  c.at(5 * 60_000)
+  await c.write('And now?')
+  c.at(1000)
+  await c.next()
+  assert.equal(await typed(), 0, 'not while the computer is off')
 })

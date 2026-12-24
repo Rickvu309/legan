@@ -4,7 +4,7 @@ description: Fix a computer that shows offline, work that does not start, a run 
 icon: alertCircle
 ---
 
-Most problems show up on the **Computers** page or on the issue itself, in Legan's own words. Find the message you see below. If none fits, the runner's log on your computer says what happened: `.legan/runner.log` in your home folder.
+Most problems show up in **Settings**, **Router** or on the issue itself, in Legan's own words. Find the message you see below. If none fits, the runner's log on your computer says what happened: `.legan/runner.log` in your home folder.
 
 ## Quick check
 
@@ -19,16 +19,16 @@ Most problems show up on the **Computers** page or on the issue itself, in Legan
 ## Computer and runner
 
 <Accordion title="The computer shows Offline">
-The **Computers** page shows **Offline** and **Last seen** with a time. The runner is not reaching Legan.
+**Router** shows **Offline** and **Last seen** with a time. The runner is not reaching Legan.
 
 1. Wake the computer and log in to your user account. The runner starts by itself when you log in.
 2. Check that the computer is online. In a hotel or an office, open a browser on it and sign in to the network if it asks. The runner then reconnects by itself and continues its work.
 3. If it still shows **Offline**, start the runner again on that computer with `~/.legan/bin/legan restart` on macOS and Linux, or `%USERPROFILE%\.legan\bin\legan.cmd restart` on Windows.
-4. If that does not help, copy a fresh command from **Settings**, **Computers**, **Add computer** and run it again. This keeps your task folders.
+4. If that does not help, copy a fresh command from **Settings**, **Router**, **Add computer** and run it again. This keeps your task folders.
 </Accordion>
 
 <Accordion title="The runner says this computer was disconnected">
-Someone removed the computer on the **Computers** page, so the runner stopped and does not start by itself. To connect it again, copy a fresh command from **Add computer** and run it on the computer.
+Someone removed the computer in **Router**, so the runner stopped and does not start by itself. To connect it again, copy a fresh command from **Add computer** and run it on the computer.
 </Accordion>
 
 <Accordion title="The install command stopped with an error">
@@ -42,7 +42,7 @@ If it stops at the same step again, send the message to Legan support.
 </Accordion>
 
 <Accordion title="The runner needs an update">
-The **Computers** page shows **Update available** under the computer. The runner updates by itself when it is not working. To update now, copy the command from **Add computer** and run it again on that computer.
+The computer's page in **Router** shows **Update available**. The runner updates by itself when it is not working. To update now, copy the command from **Add computer** and run it again on that computer.
 </Accordion>
 
 ## Work and results
@@ -52,12 +52,13 @@ The issue says why the work is waiting, and email or Telegram tell you once. The
 
 - **No computer is connected yet**: [install the runner](/your-computer/install).
 - **None of your computers is online**: wake one up, or see **The computer shows Offline** above.
-- **No online computer has Claude Code ready** (or Codex): install the agent or sign in to it on a computer, or run the work with the other agent.
-- **The chosen computer is offline**: wake it, or choose another **Default computer**: open **Settings**, then **Router**, and find **What goes where**.
+- **None of your computers has Claude Code ready** (or Codex): install the agent on one and sign in, or send the work again with the other agent.
+- **A computer is offline**: wake it. To use another one, open **Settings**, then **Router**, choose another **Default computer** under **What goes where**, and send the work again.
+- **You have more than one account**: Legan doesn't guess which one to use. Choose a **Default computer** in the same place, and the work begins.
 </Accordion>
 
 <Accordion title="An agent is not ready">
-Under each online computer, the **Computers** page shows a line for Claude Code and Codex.
+Open the computer in **Router**. **What it can run** shows a line for Claude Code and Codex.
 
 - **is not installed.**: install it, using **How to install**.
 - **is not signed in.**: on that computer, run the command shown, such as `claude` or `codex login`, and sign in.

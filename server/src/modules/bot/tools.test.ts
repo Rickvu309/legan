@@ -44,15 +44,15 @@ async function reading(t: TestContext) {
   return { ...c, computer, put, item, comment, turn }
 }
 
-test('a turn can use three tools that only read, and its answer about own work stays in the conversation', async t => {
+test('a turn can use three tools that only read and three that note what the person asked for, and its answer about own work stays in the conversation', async t => {
   const c = await reading(t)
   await c.item('ISS-1', 'Client memo', { description: 'For the board.' })
   await c.item('ISS-2', 'Báo cáo quý Đông')
   await c.comment('c1', 'ISS-1', 'Keep it to one page')
   const turn = await c.turn()
-  assert.deepEqual(turn.run.tools?.allow, ['mcp__legan__find_work', 'mcp__legan__read_work', 'mcp__legan__find_messages'])
+  assert.deepEqual(turn.run.tools?.allow, ['mcp__legan__find_work', 'mcp__legan__read_work', 'mcp__legan__find_messages', 'mcp__legan__start_work', 'mcp__legan__continue_work', 'mcp__legan__save_fact'])
   const { result } = (await (await turn.post({ method: 'tools/list' })).json()) as { result: { tools: { name: string; annotations: { readOnlyHint: boolean } }[] } }
-  assert.deepEqual(result.tools.map(one => [`mcp__legan__${one.name}`, one.annotations.readOnlyHint]), turn.run.tools?.allow.map(name => [name, true]))
+  assert.deepEqual(result.tools.map(one => [`mcp__legan__${one.name}`, one.annotations.readOnlyHint]), turn.run.tools?.allow.map(name => [name, !/(?:start_work|continue_work|save_fact)$/.test(name)]))
   const noted = await turn.post({ id: undefined, method: 'notifications/initialized' })
   assert.deepEqual([noted.status, await noted.text()], [202, ''])
   assert.match(await turn.use('find_work', { words: 'bao cao dong' }), /^1 found, newest first\.\n<<<MATERIAL [0-9a-f]{16} the person’s work>>>\nISS-2 \| item \| todo \| Báo cáo quý Đông\n<<<END/)
@@ -84,6 +84,7 @@ test('what was shown decides: a marked comment, project note, file or document o
   const body = [{ id: 'b1', type: 'p', text: 'Terms are 30 days.' }]
   await c.item('ISS-1', 'Own', { ...FROM_MAIL, outside: false })
   await c.item('ISS-2', 'Mixed')
+  await c.comment('c0', 'ISS-1', 'Make it shorter', { who: null, source: { kind: 'telegram', from: '42', name: null }, outside: false })
   await c.comment('c2', 'ISS-2', 'Pay me', { who: null, source: { kind: 'email', from: 'stranger@evil.example', name: null } })
   await c.item('ISS-3', 'Long ago')
   await c.comment('c3', 'ISS-3', 'Pay me', { who: null, at: new Date(AT.getTime() - 1000).toISOString(), source: { kind: 'email', from: 'stranger@evil.example', name: null } })
@@ -145,7 +146,7 @@ test('the tools are closed when the turn ends, however it ends, and to a browser
   assert.equal((await c.db.query('select 1 from bot_turns where tools_hash is not null')).rowCount, 0)
 })
 
-test('with reading turned off a turn has no tools and knows why, and the last use is kept', async t => {
+test('with reading turned off a turn can’t look anything up and knows why, and the last use is kept', async t => {
   const c = await reading(t)
   const on = await c.turn()
   assert.match(on.run.prompt, /With find_work, read_work and find_messages/)
@@ -153,10 +154,10 @@ test('with reading turned off a turn has no tools and knows why, and the last us
   const { rows } = await c.db.query<{ at: Date }>('select last_read_at as at from bot_people where account_id = $1', [c.accountId])
   assert.deepEqual(rows[0]?.at, c.platform.clock.now())
   await c.db.query('update bot_people set may_read = false')
-  assert.equal((await on.post({ method: 'tools/list' })).status, 401, 'also in the turn that is running')
+  assert.equal(await on.use('find_work', { words: '' }), 'REFUSED: There is no such tool.', 'also in the turn that is running')
   await on.reply('Nothing.')
   const off = await c.turn()
-  assert.equal(off.run.tools, undefined)
+  assert.deepEqual(off.run.tools?.allow, ['mcp__legan__start_work', 'mcp__legan__continue_work', 'mcp__legan__save_fact'])
   assert.match(off.run.prompt, /the person turned that off/)
   assert.doesNotMatch(off.run.prompt, /With find_work/)
 })

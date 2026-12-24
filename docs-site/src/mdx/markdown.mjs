@@ -5,6 +5,8 @@ import remarkGfm from 'remark-gfm'
 import remarkFrontmatter from 'remark-frontmatter'
 import remarkStringify from 'remark-stringify'
 import { liftKitItems } from './remark-kit.mjs'
+import { productFact, productRows } from './product-rows.mjs'
+import { STEPS } from '../products.mjs'
 
 const TONE_LABELS = { neutral: 'Note', accent: 'Tip', pending: 'Caution', error: 'Warning' }
 
@@ -87,6 +89,23 @@ export const componentToMarkdown = {
     const link = { type: 'link', url: absolute(String(attribute(node, 'href') ?? ''), options.origin), children: [text(String(attribute(node, 'title') ?? ''))] }
     const rest = phrasingOf(children)
     return [{ type: 'listItem', spread: false, children: [paragraph(link, ...(rest.length ? [text(': '), ...rest] : []))] }]
+  },
+  Products() {
+    return [{
+      type: 'list',
+      ordered: false,
+      spread: false,
+      children: productRows().map(({ name, stage, line, note, link, parts }) => {
+        const title = link ? { type: 'link', url: link, children: [text(name)] } : strong(name)
+        return { type: 'listItem', spread: false, children: [paragraph(title, text([` (${stage}): ${line}`, ...(note ? [note] : []), ...parts.map(part => `${part.name} (${part.stage}).`)].join(' ')))] }
+      }),
+    }]
+  },
+  Product(node) {
+    return [text(productFact({ of: attribute(node, 'of'), part: attribute(node, 'part'), show: attribute(node, 'show') }))]
+  },
+  ProductSteps() {
+    return [{ type: 'list', ordered: true, start: 1, spread: false, children: STEPS.map(({ who, text: does }) => ({ type: 'listItem', spread: false, children: [paragraph(strong(who), text(' ' + does))] })) }]
   },
   Kbd(node, children) {
     return [text(children.map(plainText).join(''))]

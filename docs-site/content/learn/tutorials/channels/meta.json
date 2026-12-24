@@ -1,1 +1,1 @@
-{ "title": "Bot", "pages": ["send-a-request-by-email", "connect-telegram-and-send-a-request"] }
+{ "product": "bot", "pages": ["send-a-request-by-email", "connect-telegram-and-send-a-request"] }

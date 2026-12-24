@@ -12,6 +12,7 @@ type Asks = (question: Data & { type: string }) => Promise<unknown>
 
 export type NextDoorOptions = {
   app: App
+  here?: App | undefined
   origin: string
   account: string
   tab: string
@@ -58,7 +59,7 @@ function locksThere(ask: Asks) {
   return { locks, hear: (type: unknown, lock: unknown) => asked.get(String(lock))?.[type === 'locked' ? 'granted' : 'lost']() }
 }
 
-export function nextDoor({ app, origin, account, tab, session, named, took, open = openKept, pause = ms => new Promise(resolve => setTimeout(resolve, ms)) }: NextDoorOptions) {
+export function nextDoor({ app, here, origin, account, tab, session, named, took, open = openKept, pause = ms => new Promise(resolve => setTimeout(resolve, ms)) }: NextDoorOptions) {
   const channel: TabChannel = { postMessage: message => void ask({ type: 'tell', message }).catch(() => {}), onmessage: null, close() {} }
   const kept = open(origin, { say: ({ type, lock, message }) => (type === 'heard' ? channel.onmessage?.({ data: message } as MessageEvent) : door.hear(type, lock)) })
   const ask: Asks = question => kept.ask({ ...question, account })
@@ -70,6 +71,11 @@ export function nextDoor({ app, origin, account, tab, session, named, took, open
   let stored: Stored[] = []
   const inTime = <T>(answer: Promise<T>): Promise<T | null> => Promise.race([answer.catch(() => null), pause(ANSWERS_MS).then(() => null)])
   const keyOf = ({ collection, id }: Unsaved) => `${collection}\n${id}`
+
+  function labelled(item: Unsaved): Unsaved {
+    const owner = item.collection === 'unsent' && OF_FACTORY.test(item.id) ? 'factory' : app
+    return owner === here ? item : { ...item, app: owner }
+  }
 
   function itemsOf(parts: string[], value: unknown): Unsaved[] {
     const [store, a = '', b = ''] = parts
@@ -104,7 +110,7 @@ export function nextDoor({ app, origin, account, tab, session, named, took, open
       places.push(place)
       for (const item of items) if (!all.has(keyOf(item))) all.set(keyOf(item), item)
     }
-    return { left: [...all.values()].map(item => ({ ...item, app: item.collection === 'unsent' && OF_FACTORY.test(item.id) ? 'factory' : app })), places }
+    return { left: [...all.values()].map(labelled), places }
   }
 
   return {
@@ -146,19 +152,18 @@ export function nextDoor({ app, origin, account, tab, session, named, took, open
   }
 }
 
-export function withNextDoor(own: Tabs, here: string, other: NextDoor | null): Pick<Tabs, 'begin' | 'left' | 'alone' | 'leads' | 'close' | 'open' | 'stay' | 'onChange'> {
-  if (!other) return own
-  const inOrder = here < other.at ? [own, other] : [other, own]
+export function withNextDoors(own: Tabs, here: string, others: readonly NextDoor[]): Pick<Tabs, 'begin' | 'left' | 'alone' | 'leads' | 'close' | 'open' | 'stay' | 'onChange'> {
+  const sides = [{ at: here, side: own }, ...others.map(side => ({ at: side.at, side }))].sort((a, b) => (a.at < b.at ? -1 : 1)).map(({ side }) => side)
   return {
-    begin: async () => { await Promise.all([own.begin(), other.begin()]) },
-    left: () => [...own.left(), ...other.left()],
-    alone: () => own.alone() && other.alone(),
-    leads: () => own.leads() && other.leads(),
-    close: async () => { for (const side of inOrder) await side.close() },
-    open: () => { for (const side of inOrder) side.open() },
-    stay: () => { for (const side of inOrder) side.stay() },
+    begin: async () => { await Promise.all(sides.map(side => side.begin())) },
+    left: () => [own, ...others].flatMap(side => side.left()),
+    alone: () => sides.every(side => side.alone()),
+    leads: () => sides.every(side => side.leads()),
+    close: async () => { for (const side of sides) await side.close() },
+    open: () => { for (const side of sides) side.open() },
+    stay: () => { for (const side of sides) side.stay() },
     onChange: fn => {
-      const offs = [own.onChange(fn), other.onChange(fn)]
+      const offs = sides.map(side => side.onChange(fn))
       return () => offs.every(off => (off(), true))
     },
   }
