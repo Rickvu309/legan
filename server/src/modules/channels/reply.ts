@@ -261,6 +261,8 @@ export function createReplies({ platform, records, work, sender, steps, channels
     let text: string | null = null
     if (n.repeat) {
       text = `You already sent this. It is ${item}.`
+    } else if (n.bare && n.quiet) {
+      text = n.notes.join('\n') || null
     } else if (n.bare) {
       text = askWhatToDo(item, n.created) + (open ? orUseATool(docs.toolsFor(n.came ?? [])) : '') + notes
     } else if (n.busy) {

@@ -1,7 +1,7 @@
 set -eu
 dir="${RAILWAY_VOLUME_MOUNT_PATH:?}/legan-backups"
 keep="${KEEP:-7}"
-days="${KEEP_DAYS:-30}"
+days="${KEEP_DAYS:?}"
 mkdir -p "$dir"
 oldest="legan-$(date -u -d "@$(($(date +%s) - days * 86400))" +%Y%m%dT%H%M%SZ).dump"
 ls -1 "$dir" | grep '^legan-.*\.dump' | while read -r copy; do

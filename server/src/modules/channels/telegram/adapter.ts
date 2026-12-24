@@ -9,6 +9,7 @@ import { telegramHeard } from './heard.ts'
 import { receiveTelegram, type TelegramPayload } from './receive.ts'
 import { TELEGRAM_UPLOAD_LIMIT, TelegramError } from './telegram-api.ts'
 import { MAX_UPDATE_BYTES, parseUpdate } from './telegram.ts'
+import { sentTogether } from './together.ts'
 
 export const TELEGRAM: Descriptor = { label: 'Telegram', noun: 'a Telegram message', via: 'on Telegram' }
 
@@ -85,12 +86,15 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
             origin: sent.every(p => p.origin === 'own') ? 'own' : 'outside',
             at: claim.receivedAt,
             attachments,
+            bare: claim.kind !== 'step' && sent.every(p => p.bare),
             thread: { chatId: t.chatId, personMessageId: claim.kind === 'step' ? sent.at(-1)?.messageId ?? t.messageId : t.messageId },
           },
         }
       },
 
-      continues: async (claim, message) => (claim.kind === 'new' || claim.kind === 'step' ? NEW_REQUEST : placeByNewest(await newestInChat(claim.accountId, id, message.thread.chatId))),
+      continues: async (claim, message) =>
+        (await sentTogether(db, claim, Boolean(message.bare))) ??
+        (claim.kind === 'new' || claim.kind === 'step' ? NEW_REQUEST : placeByNewest(await newestInChat(claim.accountId, id, message.thread.chatId), Boolean(message.text && !message.bare))),
 
       columns: a => ({ ...NO_THREAD, chatId: a.chatId, personMessageId: a.personMessageId }),
       address: row => ({ chatId: row.chatId, personMessageId: row.personMessageId }),
