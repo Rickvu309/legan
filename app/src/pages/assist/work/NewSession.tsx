@@ -13,7 +13,7 @@ import { WorkFiles } from '../workFiles.tsx'
 import { useKeptUploads } from '../keptUploads.ts'
 import { extrasOf, keepExtras, useKeptExtras } from '../keptExtras.ts'
 import { COMPUTER_LINK, canStartWork, sessionOfIssue, setSessionModel, startWork } from '../sessions.ts'
-import { runModel } from '../runModel.ts'
+import { runModel, touched } from '../runModel.ts'
 import { isLive, latestRun } from '../../../lib/agent/agentSession.ts'
 import { waitingOf } from '../waiting.ts'
 import { useDraft } from '../drafts.ts'
@@ -291,7 +291,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
     if (blocked) return
     if (remote) {
       if (!canStartWork()) return
-      const id = startWork({ prompt: t, issue: issue?.id, project: workProject, agent: runsWith, model: offered ? runs.value : null, sources, files: uploads.ready.map(f => ({ fileId: f.fileId, name: f.name })) })
+      const id = startWork({ prompt: t, issue: issue?.id, project: workProject, agent: runsWith, model: offered ? runs.value : null, touched: existing ? null : touched(choice), sources, files: uploads.ready.map(f => ({ fileId: f.fileId, name: f.name })) })
       if (!id) return toast('Legan doesn’t have access here')
       uploads.clear()
       setSources([])

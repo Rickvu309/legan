@@ -36,6 +36,18 @@ const CASES: Case[] = [
     gives: { source: 'claude/mark/other', model: 'haiku', machine: 'desktop', reason: 'picked', because: 'same_source', waits: null },
   },
   {
+    name: 'a pick of a program keeps the account the person set for it',
+    ask: { pick: { agent: 'claude', model: 'haiku' }, setting: { agent: 'claude', source: 'claude/mark/other', model: 'opus' } },
+    facts: facts(place(), place({ ...onDesktop, source: 'claude/mark/other' })),
+    gives: { source: 'claude/mark/other', model: 'haiku', machine: 'desktop', reason: 'picked', because: 'same_source', waits: null },
+  },
+  {
+    name: 'a pick of a program and a computer uses the account of that computer, not the one the person set',
+    ask: { pick: { agent: 'claude', machine: 'desktop' } },
+    facts: facts(place(), place({ ...onDesktop, source: 'claude/mark/other' })),
+    gives: { source: 'claude/mark/other', model: null, machine: 'desktop', reason: 'picked', because: 'picked', waits: null },
+  },
+  {
     name: 'a picked computer is kept when the default one could do it',
     ask: { pick: { source: CLAUDE, machine: 'desktop' } },
     facts: facts(place(), place(onDesktop)),
@@ -109,6 +121,12 @@ test('the conversation and Factory drafting take only Claude Code', () => {
   for (const kind of ['thread', 'factory_chat'] as const) {
     assert.deepEqual(told(decide(ask(kind, { pick: { source: CODEX } }), facts(place(), codexOnDesktop))), { refused: 'needs_claude', waits: null })
   }
+})
+
+test('a pick of another program uses the account that has it, and waits when no computer has it', () => {
+  assert.deepEqual(told(decide(ask('chat', { pick: { agent: 'codex', model: null } }), facts(place(), codexOnDesktop))), { source: CODEX, model: null, machine: 'desktop', reason: 'picked', because: 'same_source', waits: null })
+  assert.deepEqual(told(decide(ask('chat', { pick: { agent: 'codex', machine: 'laptop' } }), facts(place(), codexOnDesktop))), { refused: 'machine_unknown', waits: null })
+  assert.equal((decide(ask('chat', { pick: { agent: 'codex' } }), facts(place())) as { waits: unknown }).waits !== null, true)
 })
 
 test('a pick that is not one of the person’s own sources, or not on that computer, is refused', () => {

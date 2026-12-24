@@ -133,3 +133,16 @@ test('a look-alike host is always shown, only github.com itself is left out', ()
 test('a plan reads like a name, however the computer reports it', () => {
   assert.deepEqual([accountName({ agent: 'claude', plan: 'max' }), accountName({ agent: 'claude', plan: null })], ['Claude Code Max', 'Claude Code'])
 })
+
+test('an untouched build shows what the server’s rule answers, and the last one used only when there is no rule', () => {
+  const last = choose('desk', 'a-desk')
+  const ruled = facts({ usual: { machine: 'studio', account: 'a-studio', model: 'opus' } } as Partial<WorkTargets>)
+  assert.deepEqual(usualChoice(ruled, REPO, last), { machine: 'studio', account: 'a-studio', model: 'opus' })
+  assert.deepEqual(usualChoice(facts({ usual: null } as Partial<WorkTargets>), REPO, last), last)
+})
+
+test('when the server’s rule asks which account to use, the page asks too and never fills one in', () => {
+  const asks = (over: Partial<Facts['answer'] & object>) => ({ ...ONE, answer: { ...ONE.answer!, ...over, usual: choose(null, null) } })
+  const choice = usualChoice(asks({}), REPO, choose('studio', 'a-studio'))
+  assert.deepEqual([choice, reason(asks({}), choice)], [choose('studio', null), 'account_not_chosen'])
+})

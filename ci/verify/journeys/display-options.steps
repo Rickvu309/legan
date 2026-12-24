@@ -188,3 +188,32 @@ agent-started with model haiku
 server new agentRuns has "requestedModel":"haiku"
 find button Model: Haiku
 shot session-model
+note a new chat beside a work item runs with the model it shows, not with the one of the last run there
+go /issues
+drawn
+click button New issue
+find dialog New issue
+fill textbox Issue title = Count the shelves
+fill textbox Description = [stand-in:report] Sum up the shelf counts
+click button Create issue
+find-no dialog New issue
+click button Count the shelves
+url /issue/
+drawn
+click button ~Build model:
+click menuitemradio Claude Haiku
+find button Build model: Claude Haiku
+click button Build
+wait run settled done
+click button Agent
+find complementary Agent
+in complementary Agent: click button ~chat history
+click menuitem New chat
+in complementary Agent: find button Model: Haiku
+in complementary Agent: click button ~Model:
+click menuitemradio ~Sonnet
+in complementary Agent: fill textbox ~Ask Legan = [stand-in:report] Sum them up once more
+press Enter
+wait run settled done
+agent-started with model sonnet
+server new agentRuns has "requestedModel":"sonnet"

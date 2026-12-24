@@ -35,7 +35,7 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
   const { stopping, stop } = useStop(latest, runs)
   const { busy, send } = useSend(`${stage}:${order.attempts}`)
   const settled = useSettled(stage)
-  const { choice: { machine, account, model }, state: { blocked, sends, warning, computer } } = target
+  const { choice: { machine, account, model }, state: { blocked, sends, warning, computer, account: shown } } = target
   const n = order.attempts + 1
 
   const start = () => {
@@ -45,7 +45,8 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
       return action ? target.act(action.does, target.about, action.at) : target.open(machine ? 'account' : 'computer')
     }
     if (!target.ready || !machine || !account) return void toast(blocked?.says ?? 'Legan is still checking your computers. Try again in a moment.', { tone: 'error' })
-    before(() => send(`build:${order.id}:${n}`, requestId => saved().then(() => factoryApi().startAttempt(order.id, { requestId, machine, account, model })), error => toast(refusalOf(error), { tone: 'error' })))
+    const source = target.touched && shown?.account.source
+    before(() => send(`build:${order.id}:${n}`, requestId => saved().then(() => factoryApi().startAttempt(order.id, { requestId, machine, account, model, ...(source && { pick: { source, machine, model } }) })), error => toast(refusalOf(error), { tone: 'error' })))
   }
   const targetNote = blocked || sends || warning ? <TargetNote target={target} /> : null
   const build = (label: string): Step => {
