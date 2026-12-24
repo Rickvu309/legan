@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { connect as dial, createServer as tcp } from 'node:net'
 import { createServer } from 'node:http'
 import { networkInterfaces, tmpdir } from 'node:os'
@@ -622,7 +622,7 @@ test('a run that goes on too long is ended', POSIX, async t => {
 
 test('a runner that starts again ends the agent the last one left behind', POSIX, async t => {
   const { home, dir } = await setup(t)
-  const work = mkdtempSync(join(tmpdir(), 'legan-proxy-'))
+  const work = realpathSync(mkdtempSync(join(tmpdir(), 'legan-proxy-')))
   const left = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' })
   mkdirSync(join(home.home, 'proxy-sessions'), { recursive: true })
   writeFileSync(join(home.home, 'proxy-sessions', 'old.json'), JSON.stringify({ dir: work, pid: left.pid, started: await startedAt(left.pid) }))
@@ -644,9 +644,9 @@ test('the proxy follows Tailscale going down, coming back and moving', POSIX, as
   await host.check()
   assert.equal(host.reported(), null)
   assert.ok(lines.some(line => /waiting for Tailscale/.test(line)))
-  at = '127.0.0.2'
+  at = '::1'
   await host.check()
-  assert.match(host.reported().address, /^127\.0\.0\.2:/)
+  assert.match(host.reported().address, /^\[::1\]:/)
   assert.equal(changes, 3)
 })
 

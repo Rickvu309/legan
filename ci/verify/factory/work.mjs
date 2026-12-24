@@ -116,13 +116,13 @@ export const WORK = {
     },
   },
   wide: {
-    what: 'the right change plus 130 files: a rename, a delete, a binary, long and non-Latin names, and one file over 3 MB',
+    what: 'the right change among 128 files: a rename, a delete, a binary, long and non-Latin names, and one file over 5 MB',
     act: agent => {
       for (let n = 1; n <= 120; n++) agent.edit(`data/history/${String(n).padStart(3, '0')}.csv`, `name,quantity\nOat milk,${n}\n`)
       agent.edit('dữ liệu/kiểm kê cuối ngày – "ca sáng".csv', 'tên,số lượng\nSữa đặc,4\n')
       agent.edit(`${'a-folder-with-a-long-name/'.repeat(6)}${'unbroken'.repeat(24)}.txt`, 'x\n')
       agent.edit('data/scan.bin', Buffer.from(Array.from({ length: 4096 }, (_, i) => i % 256)))
-      agent.edit('data/log.txt', 'one line of the stock log that repeats\n'.repeat(80_000))
+      agent.edit('data/log.txt', 'one line of the stock log that repeats\n'.repeat(140_000))
       renameSync('README.md', 'GUIDE.md')
       rmSync('package.json')
       good(agent)
