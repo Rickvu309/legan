@@ -4,6 +4,9 @@ import { nfc, withoutControls } from './inline.ts'
 export type ExportedFile = { fileName: string; contentType: string; bytes: Uint8Array }
 export type ExportOptions = { at?: Date }
 
+export const PDF_TYPE = 'application/pdf'
+export const NO_LETTERS = 'no_letters:'
+
 export function fileNameFor(title: string, fallback: string, extension: 'docx' | 'pptx' | 'pdf'): string {
   const name = withoutControls(nfc(title ?? '').replace(/[\t\n]/g, ' '))
     .replace(/[\\/:*?"<>|]/g, '-')

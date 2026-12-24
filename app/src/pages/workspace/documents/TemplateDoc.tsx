@@ -11,7 +11,7 @@ import { missingFields } from './documentBlocks.ts'
 import { templateOf } from './documentWork.ts'
 import { fileTitle, saveFile } from './saveFile.ts'
 
-type Failure = { network?: boolean; message?: string } | null | undefined
+type Failure = { network?: boolean; code?: string; message?: string } | null | undefined
 
 type FieldsProps = {
   doc: Pick<Doc, 'id' | 'fields'>
@@ -22,6 +22,7 @@ type FieldsProps = {
 
 type MissingProps = {
   missing: TemplateField[]
+  file: string
   close: () => void
   onFill: () => void
   onExport: () => void
@@ -66,11 +67,11 @@ export function TemplateFields({ doc, template, readOnly, flagged }: FieldsProps
   )
 }
 
-function MissingDialog({ missing, close, onFill, onExport }: MissingProps) {
+function MissingDialog({ missing, file, close, onFill, onExport }: MissingProps) {
   return (
     <WsDialog title="Some required fields are empty" onClose={close} width={460}>
       <div className="ws-missing">
-        <p>The Word file will have gaps where these go:</p>
+        <p>The {file} will have gaps where these go:</p>
         <ul>{missing.map(f => <li key={f.id}>{f.label}</li>)}</ul>
       </div>
       <div className="ws-dfoot">
@@ -81,7 +82,7 @@ function MissingDialog({ missing, close, onFill, onExport }: MissingProps) {
   )
 }
 
-export async function exportTemplated(docId: string, { onFill, force = false }: { onFill?: (() => void) | undefined; force?: boolean } = {}) {
+export async function exportTemplated(docId: string, { onFill, format, force = false }: { onFill?: (() => void) | undefined; format?: 'pdf' | undefined; force?: boolean } = {}) {
   const state = getState()
   const doc = state.documents.find(d => d.id === docId)
   const template = templateOf(doc, state)
@@ -94,15 +95,15 @@ export async function exportTemplated(docId: string, { onFill, force = false }: 
       }
       await flushDocument(docId)
       await Promise.race([remote()?.idle(), new Promise(resolve => setTimeout(resolve, 5000))])
-      const file = await api().documents.export(docId)
-      saveFile(file.blob, file.name || fileTitle(getState().documents.find(d => d.id === docId)?.title) + '.docx')
+      const file = await api().documents.export(docId, undefined, format && '?format=' + format)
+      saveFile(file.blob, file.name || fileTitle(getState().documents.find(d => d.id === docId)?.title) + (format ? '.pdf' : '.docx'))
     } catch (caught) {
       const error = caught as Failure
-      toast(error?.network ? error.message : 'Could not download this document. Try again.', { tone: 'error' })
+      toast(error?.network || error?.code === 'pdf_letters' ? error.message : 'Could not download this document. Try again.', { tone: 'error' })
     }
   }
   if (missing.length && !force) {
-    openDialog(close => <MissingDialog missing={missing} close={close} onExport={run}
+    openDialog(close => <MissingDialog missing={missing} file={format ? 'PDF' : 'Word file'} close={close} onExport={run}
       onFill={() => { onFill?.(); requestAnimationFrame(() => document.getElementById(`tf-${docId}-${missing[0]!.id}`)?.focus()) }} />)
     return
   }

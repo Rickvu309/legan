@@ -1,14 +1,14 @@
-import type { AccountId, Clock, Queryable } from '../../platform/index.ts'
+import { HttpError, type AccountId, type Clock, type Queryable } from '../../platform/index.ts'
 import type { DecksHandle } from '../decks/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import { exportFile } from './convert.ts'
-import { fileNameFor, type ExportedFile } from './files.ts'
+import { ConvertError, exportFile } from './convert.ts'
+import { fileNameFor, NO_LETTERS, PDF_TYPE, type ExportedFile } from './files.ts'
 import type { Block, DocumentBody } from './model.ts'
 import { DOCUMENTS_COLLECTION, type Store } from './store.ts'
 import { exportTemplate } from './templates.ts'
 
 const ISSUES = 'issues'
-const DECK_TYPES = { pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', pdf: 'application/pdf' } as const
+const DECK_TYPES = { pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', pdf: PDF_TYPE } as const
 const PROJECTS = 'projects'
 const PRIVATE_ISSUE = 'A private issue in Legan'
 const PRIVATE_DOCUMENT = 'A private document in Legan'
@@ -60,6 +60,16 @@ async function withTitles(accountId: AccountId, records: WorkspaceHandle, body: 
 
 export type ExportFor = (accountId: AccountId, documentId: string, options?: { nameProject?: boolean; sharedOnly?: boolean; version?: number | null; format?: 'pdf' | undefined }) => Promise<(ExportedFile & { outside: boolean }) | null>
 
+function lettersMissing(error: unknown): never {
+  if (!(error instanceof ConvertError) || !error.reason.startsWith(NO_LETTERS)) throw error
+  throw new HttpError(422, 'pdf_letters', `No PDF for ${error.reason.slice(NO_LETTERS.length)} letters yet. Use Word.`)
+}
+
+function savedAt(value: unknown, now: Date): string {
+  const at = new Date(typeof value === 'string' ? value : NaN)
+  return (Number.isNaN(at.getTime()) ? now : at).toISOString()
+}
+
 export function createExporter(store: Store, records: WorkspaceHandle, decks: DecksHandle, clock: Clock, db: Queryable): ExportFor {
   return async (accountId, documentId, { nameProject = false, sharedOnly = false, version = null, format } = {}) => {
     const doc = await store.read(accountId, documentId)
@@ -72,13 +82,16 @@ export function createExporter(store: Store, records: WorkspaceHandle, decks: De
       const kind = format ?? 'pptx'
       return { fileName: fileNameFor(title, 'Untitled deck', kind), contentType: DECK_TYPES[kind], bytes: await decks.file(kind, design), outside }
     }
-    if (format || 'design' in doc.content) return null
+    if ('design' in doc.content) return null
     const content = kept?.body ? { body: kept.body } : kept?.slides ? { slides: kept.slides } : doc.content
     const at = clock.now().toISOString()
-    if ('slides' in content) return { ...(await exportFile({ op: 'pptx', title, slides: content.slides, at })), outside }
+    if ('slides' in content) return format ? null : { ...(await exportFile({ op: 'pptx', title, slides: content.slides, at })), outside }
     const titled = await withTitles(accountId, records, content.body, sharedOnly)
-    const word = await exportFile({ op: 'docx', title, project: nameProject ? await projectName(accountId, records, doc.data['project']) : null, body: titled.body, template: await exportTemplate(records, accountId, doc), at })
-    return { ...word, outside: outside || titled.outside }
+    const document = { title, project: nameProject ? await projectName(accountId, records, doc.data['project']) : null, body: titled.body, template: await exportTemplate(records, accountId, doc) }
+    const file = format
+      ? await exportFile({ op: 'pdf', ...document, at: savedAt(kept?.at ?? doc.data['updatedAt'], clock.now()) }).catch(lettersMissing)
+      : await exportFile({ op: 'docx', ...document, at })
+    return { ...file, outside: outside || titled.outside }
   }
 }
 
