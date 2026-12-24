@@ -86,6 +86,12 @@ const entryOf = (row: EntryRow): Entry => ({
   changedAt: row.changed_at.toISOString(),
 })
 
+const conversationLock = (accountId: string): string => `select pg_advisory_xact_lock(hashtextextended('bot:' || ${accountId}, 0))`
+
+export const ERASE_LOCK: string = conversationLock('(select id from erasing)')
+
+export const lockConversation = (tx: Tx, accountId: AccountId): Promise<unknown> => tx.query(conversationLock('$1'), [accountId])
+
 export function pageQuery(accountId: AccountId, before: string | null): { sql: string; params: unknown[] } | null {
   if (before === null) return { sql: NEWEST, params: [accountId] }
   const [, at, seq] = CURSOR.exec(before) ?? []
