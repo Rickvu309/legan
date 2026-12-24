@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react'
-import type { Doc, Issue, ThisComputer } from '../../../../../shared/index.ts'
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react'
+import type { Doc, Issue } from '../../../../../shared/index.ts'
 import { ActionMenu, DURATION, EASE, Icon, IconButton, ModelLogo, Panel, PropertyList, PropertyRow, PropertySection, SplitView, StatusIcon, WorkSpinner, flyFrom, reduced, useHotkey, useToastClearance } from '../../../design-system/index.ts'
 import { getRoute, hrefTo, navigate, useRoute } from '../../../lib/router.ts'
 import { getState, useStore } from '../../../lib/store.ts'
@@ -8,7 +8,9 @@ import { LatestPill, useFollow } from '../kit/follow.tsx'
 import { AGENT_NAME, isLive, latestRun, runSeconds } from '../../../lib/agent/agentSession.ts'
 import { followUp, markSeen, setSessionModel, stopRun } from '../sessions.ts'
 import { runModel } from '../runModel.ts'
-import { computersOf, modelName, modelsOf, workTarget } from '../../../lib/agent/computer.ts'
+import { computersOf, modelName, modelsOf } from '../../../lib/agent/computer.ts'
+import { AccountLine, usesText } from '../AccountLine.tsx'
+import { useWorkTarget } from '../workTarget.ts'
 import { dayAt, duration, useMinute } from '../time.ts'
 import { SessionActivities, SessionBadge, SessionFiles, SessionPlan, SessionSources, useCheckingOn, useWaiting } from '../SessionView.tsx'
 import { sessionDocumentIds, useSessionDocuments } from '../sessionDocuments.ts'
@@ -53,7 +55,6 @@ type DetailsProps = {
   onOpenDocument: (id: string) => void
 }
 
-const NO_COMPUTER: Partial<ThisComputer> = {}
 const SENT_WITHIN = 500
 const sentJustNow = () => sendOrigin && performance.now() - sendOrigin.at < SENT_WITHIN ? sendOrigin : null
 
@@ -184,13 +185,14 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
   const { quote } = useKeptExtras(replyDraftKey(session.id)) as { quote: Quote | null }
   const setQuote = (next: Quote | null) => keepExtras(replyDraftKey(session.id), { quote: next })
   useQuoteBack(session, quote, setQuote)
-  const computer = useStore(s => s.computer) ?? NO_COMPUTER
-  const listed = useStore(s => s.computers)
-  const { target, agentIds } = useMemo(() => workTarget(computer as ThisComputer, listed), [computer, listed])
   const docs = useSessionDocuments(session)
   const [slideSteps, setSlideSteps] = useState(0)
   const { building, docs: shownDocs } = useBuildingDeck(session, slideSteps, issue, docs)
   const pane = usePane(session, shownDocs)
+  const { target, agentIds, uses } = useWorkTarget({
+    kind: threadDocumentId(session as ThreadSession) ? 'document' : 'chat', sessionId: session.id, documentId: quote?.documentId ?? pane.document,
+    sources: attach.pill.sources, files: attach.pill.uploads?.ready,
+  })
   const run = latestRun(session)
   const requestedModel = useStore(s => s.agentRuns?.find(r => r.id === run?.id)?.requestedModel ?? null)
   const live = isLive(run)
@@ -223,6 +225,7 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
   const model = agentIds.includes(choice.agent) ? {
     value: choice.model ?? undefined,
     placeholder: 'Default',
+    note: uses && usesText(uses),
     options: options.map(m => ({ value: m.value, label: m.short, iconNode: <ModelLogo model={m.value} agent={choice.agent} /> })),
     onChange: (value: string) => setSessionModel(session.id, value),
   } : undefined
@@ -264,6 +267,7 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
           <LatestPill follow={follow} />
           <QuoteChip quote={quote} onRemove={() => { setQuote(null); reply.current?.focus({ preventScroll: true }) }} />
           <ReplyPill value={text} onChange={setText} onSend={send} onStop={() => stopRun(session.id)} busy={live} sending={sending} stopping={run?.state === 'stopping'} model={model} inputRef={reply} {...attach.pill} />
+          {!live && <AccountLine uses={uses} className="as-sess-uses" />}
         </div>
       </Panel>
     </SplitView>

@@ -42,7 +42,7 @@ type Action = { copy?: string | undefined; icon?: string; label?: string; onClic
 
 type Uploads = ReturnType<typeof useUploads>
 
-type ModelPick = Pick<ComponentProps<typeof Select>, 'value' | 'options' | 'onChange'> & { placeholder?: string | undefined }
+type ModelPick = Pick<ComponentProps<typeof Select>, 'value' | 'options' | 'onChange'> & { placeholder?: string | undefined; note?: string | null | undefined }
 
 const CITE_ICON: Partial<Record<string, string>> = { issue: 'issues', project: 'project' }
 
@@ -377,7 +377,7 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy: working, send
             </>}
           </div>
           {model && (
-            <Select variant="ghost" ariaLabel="Model" placeholder={model.placeholder ?? 'Model'} className="as-reply-model" value={model.value} options={model.options}
+            <Select variant="ghost" ariaLabel="Model" placeholder={model.placeholder ?? 'Model'} className="as-reply-model" value={model.value} options={model.options} note={model.note}
               onChange={model.onChange} align="end" width={220} />
           )}
           {tools}

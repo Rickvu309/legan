@@ -6,6 +6,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../../lib/store.ts'
 import { getRoute, navigate } from '../../../lib/router.ts'
 import { demoState } from '../../../lib/agent/computer.ts'
+import { scriptWillRun } from '../workTarget.ts'
 import { applyEvent, isLive, latestRun } from '../../../lib/agent/agentSession.ts'
 import { stopWork } from '../sessions.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
@@ -486,6 +487,8 @@ const UBUNTU: Computer = {
   agents: [ready[0]!, { id: 'codex', name: 'Codex', version: '0.177.3', model: null, problem: 'signed_out' }],
 }
 
+const THINKPAD_CODEX: Computer = { ...THINKPAD, agents: [ready[1]!] }
+
 export const WorkHomePickForAgentGone: Story = {
   ...page('/workbench', { setup: () => update(s => ({ computers: [{ ...STUDIO, agents: [ready[0]!] }], workView: { ...s.workView, runWith: { agent: 'codex', model: 'gpt-5-codex-mini' } } })) }),
   name: 'Work home, a pick for an agent that is no longer ready runs on the ready agent’s default',
@@ -496,6 +499,18 @@ export const WorkHomePickForAgentGone: Story = {
     const picked = chip.getAttribute('aria-label')
     update(s => ({ workView: { ...s.workView, runWith: null as unknown as undefined } }))
     await waitFor(() => expect(c.getByRole('button', { name: /^Model: / })).toHaveAttribute('aria-label', picked))
+  },
+}
+
+export const WorkHomePickElsewhere: Story = {
+  ...page('/workbench', { setup: () => update(s => ({ computers: [{ ...STUDIO, agents: [ready[0]!] }, THINKPAD_CODEX], workView: { ...s.workView, runWith: { agent: 'codex', model: null } } })) }),
+  name: 'Work home, a pick for an agent that only an offline computer has stays that pick',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await userEvent.click(c.getByRole('radio', { name: 'Code' }))
+    await expect(await c.findByRole('button', { name: /^Model: Codex/ })).toBeVisible()
+    update(s => ({ workView: { ...s.workView, runWith: null as unknown as undefined } }))
+    await waitFor(() => expect(c.getByRole('button', { name: /^Model: Claude/ })).toBeVisible())
   },
 }
 
@@ -513,7 +528,9 @@ export const WorkHomeComputers: Story = {
     await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}')
     await expect(c.getByRole('button', { name: 'Computer: ThinkPad, offline' })).toBeVisible()
     await expect(c.getByRole('radio', { name: 'Chat' })).toBeChecked()
-    await expect(getState().computer.machine).toBe('mach_thinkpad')
+    await expect(getState().workView?.runWith).toMatchObject({ machine: 'mach_thinkpad' })
+    await expect(getState().computer.machine).not.toBe('mach_thinkpad')
+    update(s => ({ workView: { ...s.workView, runWith: null as unknown as undefined } }))
   },
 }
 
@@ -1271,6 +1288,34 @@ export const WorkHomeStarts: Story = {
     await expect(getState().agentSessions).toHaveLength(0)
     await expect(c.getByRole('heading', { level: 1, name: 'What do you need done?' })).toBeVisible()
     await waitFor(() => expect(box).toHaveFocus())
+  },
+}
+
+function RuledElsewhere({ Story }: { Story: StoryFn }) {
+  const [asked] = useState(() => scriptWillRun(async ({ pick }) => ({
+    chosen: { agent: pick?.agent ?? 'codex', source: 'codex/mark/1', label: 'm…v@kestrel.example', model: pick ? pick.model ?? null : null, machine: pick?.machine ?? UBUNTU.id, account: 'agac_1', reason: pick ? 'picked' : 'your_setting', because: pick?.machine ? 'picked' : 'same_source' },
+    waiting: null, refused: null,
+  })))
+  useEffect(() => () => scriptWillRun(null), [])
+  return <Story key={String(asked)} />
+}
+
+export const WorkHomeFollowsYourSetting: Story = {
+  ...page('/workbench', { setup: () => update(s => ({ computers: [STUDIO, { ...UBUNTU, agents: ready }], computer: { ...s.computer, agent: 'claude', machine: STUDIO.id } })) }),
+  decorators: Story => <RuledElsewhere Story={Story} />,
+  name: 'Work home, a new job shows where your setting sends it, and a pick is for that job only',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await waitFor(() => expect(c.getByRole('button', { name: 'Computer: Office desktop' })).toBeVisible())
+    await pickMode(c, 'Code')
+    await expect(await c.findByRole('button', { name: /^Model: Codex/ })).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Computer: Office desktop' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Studio Mac' }))
+    await waitFor(() => expect(c.getByRole('button', { name: 'Computer: Studio Mac' })).toBeVisible())
+    await expect(getState().workView?.runWith).toMatchObject({ agent: 'codex', machine: STUDIO.id })
+    await expect(c.queryByText(/^Uses /)).toBeNull()
+    update(s => ({ workView: { ...s.workView, runWith: null as unknown as undefined } }))
+    await waitFor(() => expect(c.getByRole('button', { name: 'Computer: Office desktop' })).toBeVisible())
   },
 }
 

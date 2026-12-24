@@ -1,9 +1,9 @@
 import { AGENT_IDS, modelOf, modelShortName, modelsOf } from '../../lib/agent/computer.ts'
 import { latestRun } from '../../lib/agent/agentSession.ts'
-import type { Touched } from './pick.ts'
-import type { AgentId, AgentRun, AgentSession, Issue, SessionRun, ThisComputer } from '../../../../shared/index.ts'
+import { startPick, type Touched } from './pick.ts'
+import type { AgentId, AgentRun, AgentSession, Issue, SessionRun, SourcePick, ThisComputer } from '../../../../shared/index.ts'
 
-type ModelPick = { agent?: string | undefined; model?: string | null | undefined }
+type ModelPick = { agent?: string | undefined; model?: string | null | undefined; machine?: string | null | undefined }
 
 type ModelSession = Pick<AgentSession, 'agent'> & { model?: string | undefined; runs: readonly Pick<SessionRun, 'agent' | 'model' | 'startedAt'>[] }
 
@@ -18,6 +18,15 @@ type RunModelInput = {
 }
 
 type RunModelChoice = { agent: AgentId; model: string | null; from: 'session' | 'issue' | 'build' | 'work' | 'computer' }
+
+const newerBuild = (issue: RunModelInput['issue'], last: Pick<SessionRun, 'startedAt'> | null | undefined) => (issue?.build && (!last || (issue.build.at ?? '') > (last.startedAt ?? '')) ? issue.build : null)
+
+export function pickFor({ issue = null, issueSession = null, pick = null }: Pick<RunModelInput, 'issue' | 'issueSession'> & { pick?: Touched | null }): SourcePick | null {
+  const last = issueSession ? latestRun(issueSession) : null
+  const build = newerBuild(issue, last) as Touched | null
+  if (!last) return startPick(build ?? pick)
+  return build && build.agent !== (last.agent ?? issueSession!.agent) ? startPick(build) : null
+}
 
 export function runModel({ target = {}, agentIds = [], session = null, record = null, issue = null, issueSession = null, pick = null }: RunModelInput): RunModelChoice {
   const listed = (id: string | undefined): id is AgentId => agentIds.some(a => a === id)
@@ -37,7 +46,7 @@ export function runModel({ target = {}, agentIds = [], session = null, record = 
     return { agent, model: modelRan(agent, session) ?? usual(agent), from: 'session' }
   }
   const last = issueSession ? latestRun(issueSession) : null
-  const picked = issue?.build && (!last || (issue.build.at ?? '') > (last.startedAt ?? '')) ? issue.build : null
+  const picked = newerBuild(issue, last)
   const used: ModelPick | null | undefined = picked ?? (last && { agent: last.agent ?? issueSession!.agent })
   const wanted = used ?? pick
   const agent = listed(wanted?.agent) ? wanted.agent : fallback
@@ -46,4 +55,7 @@ export function runModel({ target = {}, agentIds = [], session = null, record = 
   return { agent, model: model ?? usual(agent), from }
 }
 
-export const touched = ({ agent, model, from }: RunModelChoice): Touched | null => (from === 'build' || from === 'work' ? { agent, model } : null)
+export const touched = ({ agent, model, from }: RunModelChoice, picked: ModelPick | null = null): Touched | null => {
+  if (from !== 'build' && from !== 'work' && !picked?.machine) return null
+  return { agent, model, ...(picked?.machine && { machine: picked.machine }) }
+}

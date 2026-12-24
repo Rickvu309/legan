@@ -24,7 +24,7 @@ test('every factory call goes to its route once, with its request id, and unwrap
   assert.ok(answers.every(one => one === (record as unknown)))
   await calls.targets('github.com/acme/app')
   await calls.targets(null)
-  await calls.usualTarget('github.com/acme/app')
+  await calls.usualTarget('github.com/acme/app', 'wo-w1')
   assert.deepEqual(sent, [
     'POST /factory/requirements', 'POST /factory/blueprints', 'POST /factory/blueprints/b%201/approve', 'GET /factory/revisions/b1/2',
     'POST /factory/work-orders', 'POST /factory/work-orders/w1/ready', 'POST /factory/work-orders/w1/pins',
@@ -33,7 +33,7 @@ test('every factory call goes to its route once, with its request id, and unwrap
     'GET /factory/attempts/t1/pull-request', 'POST /factory/attempts/t1/deliver', 'POST /factory/deliveries/d1/refresh',
     'GET /machines/targets?repository=github.com%2Facme%2Fapp', 'GET /machines/targets', 'POST /runs/resolve',
   ])
-  assert.deepEqual(bodies.pop(), { kind: 'build', repository: 'github.com/acme/app' })
+  assert.deepEqual(bodies.pop(), { kind: 'build', repository: 'github.com/acme/app', sessionId: 'wo-w1' })
   assert.equal(bodies.length, 12)
   assert.ok(bodies.every(body => (body as { requestId: string }).requestId === 'r1'))
   await assert.rejects(calls.createRequirement({ requestId: '' }), TypeError)

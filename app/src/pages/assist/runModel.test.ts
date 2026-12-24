@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { runModel, touched } from './runModel.ts'
+import { runModel, touched, pickFor } from './runModel.ts'
 import { AGENTS, modelsOf } from '../../lib/agent/computer.ts'
 import type { AgentId, SessionRun } from '../../../../shared/index.ts'
 
@@ -89,4 +89,16 @@ test('only what the person changed for this work counts as touched', () => {
   assert.equal(touched(runModel({ target, agentIds: both, issue: { id: 'ADV-1' }, issueSession })), null)
   assert.equal(touched(runModel({ target, agentIds: both, issue: build('2026-12-18T09:00:00Z'), issueSession })), null)
   assert.deepEqual(touched(runModel({ target, agentIds: both, issue: build('2026-12-18T11:00:00Z'), issueSession })), { agent: 'claude', model: 'haiku' })
+})
+
+test('the question before sending carries the same choice as the start, and none when a conversation already has its program', () => {
+  const at = '2026-12-18T11:00:00Z'
+  const issueSession = session({ agent: 'claude' }, { agent: 'claude' })
+  const build = (agent: string, when = at) => ({ id: 'ADV-1', build: { agent, model: 'm', at: when } })
+  assert.equal(pickFor({}), null)
+  assert.deepEqual(pickFor({ pick: { agent: 'codex', model: null, machine: 'laptop' } }), { agent: 'codex', model: null, machine: 'laptop' })
+  assert.deepEqual(pickFor({ issue: build('codex'), pick: { agent: 'claude', model: null } }), { agent: 'codex', model: 'm' })
+  assert.deepEqual(pickFor({ issue: build('codex'), issueSession }), { agent: 'codex', model: 'm' })
+  assert.equal(pickFor({ issue: build('claude'), issueSession }), null)
+  assert.equal(pickFor({ issue: build('codex', '2020-01-01T00:00:00Z'), issueSession }), null)
 })
