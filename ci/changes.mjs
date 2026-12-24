@@ -58,6 +58,7 @@ const ROWS = [
     selects: { lanes: ['static', 'server', 'image', 'journeys', 'factory'], stories: null },
   },
   { name: 'build code', match: p => /^server\/src\/modules\/factory\/(?!testing\/)(?!.*\.test\.ts$).*\.ts$/.test(p), selects: { lanes: ['server', 'image', 'journeys', 'factory', 'install'], stories: null } },
+  { name: 'build permissions', match: p => p === 'server/src/modules/machines/grants.ts', selects: { lanes: ['server', 'site', 'image', 'journeys', 'factory'], stories: null } },
   { name: 'factory server', match: p => /^server\/src\/modules\/(factory|runs|machines)\//.test(p), selects: { lanes: ['server', 'image', 'journeys', 'factory'], stories: null } },
   { name: 'server', match: p => p.startsWith('server/'), selects: { lanes: ['server', 'image', 'journeys'], stories: null } },
   { name: 'factory types', match: p => p === 'shared/factory.ts', selects: { lanes: ['static', 'cli-unit', 'server', 'image', 'factory', 'install'], stories: null } },
