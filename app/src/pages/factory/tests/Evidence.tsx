@@ -76,7 +76,7 @@ const OtherFile = ({ file, lost = false }: { file: TestFile; lost?: boolean }) =
   </div>
 )
 
-export function EvidencePicker({ evidence }: { evidence: EvidenceControl }) {
+export function EvidencePicker({ evidence, offline }: { evidence: EvidenceControl; offline: boolean }) {
   const input = useRef<HTMLInputElement>(null)
   const add = (files: Iterable<File> | null) => {
     if (files && !evidence.add(files)) toast(`${MAX_FILES} files is the most for one result`, { tone: 'error' })
@@ -95,8 +95,8 @@ export function EvidencePicker({ evidence }: { evidence: EvidenceControl }) {
           ))}
         </ul>
       )}
-      <Button size="sm" icon="attach" onClick={() => input.current?.click()}>Add evidence</Button>
-      <span className="tst-hint">Or paste or drop pictures, videos and logs here.</span>
+      <Button size="sm" icon="attach" disabled={offline} onClick={() => input.current?.click()}>Add evidence</Button>
+      <span className="tst-hint">{offline ? 'Files can’t be added while Legan can’t be reached. The result itself can be saved.' : 'Or paste or drop pictures, videos and logs here.'}</span>
       <input ref={input} type="file" multiple hidden aria-label="Evidence files" onChange={e => { add(e.target.files); e.target.value = '' }} />
     </div>
   )

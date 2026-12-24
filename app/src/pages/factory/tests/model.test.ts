@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { TestCase, TestResult, TestRun, TestStatus } from '../../../../../shared/index.ts'
-import { changedSince, countsOf, coverageOf, csvOf, lastOf, latestIds, nextToTest, readyAgain, resultIn, resultsOf, runState, waitingFor, type Fix, type Orders } from './model.ts'
+import { changedSince, countsOf, coverageOf, csvOf, lastOf, latestIds, nextToTest, readyAgain, resultIn, resultsOf, runState, waitingFor, whenOf, type Fix, type Orders } from './model.ts'
 import { movedStep, pastedSteps, withLastEmpty } from './steps.ts'
 
 const at = (minute: number) => `2027-01-10T08:${String(minute).padStart(2, '0')}:00.000Z`
@@ -48,6 +48,25 @@ test('two results sent in one go keep the order they were recorded in, and the h
   const second = result('one', 'a', 'passed', 2, { id: 'a', at: at(30), after: ['z'] })
   assert.deepEqual(resultsOf([first, second]).run('one').get('a')?.map(one => one.id), ['a', 'z'])
   assert.deepEqual(latestIds([first, second]), ['a'])
+})
+
+test('undo takes back the result it names and nothing else: an earlier failure counts again, and the history keeps all three', () => {
+  const failed = result('one', 'a', 'failed', 1, { id: 'f' })
+  const passed = result('one', 'a', 'passed', 2, { id: 'p', after: ['f'] })
+  const undo = result('one', 'a', 'untested', 3, { id: 'u', after: ['p'], undoes: 'p' })
+  assert.equal(now(failed, passed, undo), 'failed')
+  assert.equal(now(passed, undo), undefined)
+  assert.deepEqual(resultsOf([failed, passed, undo]).history('a').map(one => one.id), ['u', 'p', 'f'])
+  assert.equal(lastOf(resultsOf([failed, passed, undo]), 'a')?.id, 'f')
+  assert.equal(now(failed, passed, undo, result('one', 'a', 'blocked', 4, { after: ['u'] })), 'blocked')
+  assert.equal(countsOf(run('one', ['a']), resultsOf([passed, undo])).untested, 1)
+})
+
+test('the time shown is the person’s, unless their clock runs ahead of the server', () => {
+  const sent = result('one', 'a', 'passed', 30)
+  assert.equal(whenOf({ ...sent, recordedAt: at(5) }), at(5))
+  assert.equal(whenOf({ ...sent, recordedAt: at(50) }), at(30))
+  assert.equal(whenOf(unsent({ ...sent, recordedAt: at(50) })), at(50))
 })
 
 test('a result recorded for a case that was never in the list of the run still shows', () => {
