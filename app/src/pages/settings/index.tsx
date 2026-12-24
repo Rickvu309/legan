@@ -16,10 +16,10 @@ import { Labels, openLabel } from './labels.tsx'
 import { Templates, EditTemplate } from './templates.tsx'
 import { Connections, Gmail } from './connections.tsx'
 import { Agents, AgentSetup } from './agents.tsx'
-import { ComputerSettings } from './computers.tsx'
+import { ComputerRows, ComputerSettings, ModelsAndPermissions } from './computers.tsx'
+import { MySources } from './mySources.tsx'
 import { OneComputer } from './oneComputer.tsx'
-import { COMPUTERS_PATH, ComputersPlace } from './computerFacts.ts'
-import { computersOf } from '../../lib/agent/computer.ts'
+import { ComputersPlace } from './computerFacts.ts'
 import { openAddComputer } from './addComputer.tsx'
 import { Email, Telegram } from './channelPages.tsx'
 import { FeedingChannels } from './remoteChannelPages.tsx'
@@ -37,7 +37,11 @@ type RouteProps = { params: Record<string, string>; query: Record<string, string
 
 actions.addComputer = openAddComputer
 actions.editLabel = openLabel
-actions.Computers = ({ at, id }) => <ComputersPlace value={at}>{id ? <OneComputer id={id} /> : <ComputerSettings />}</ComputersPlace>
+const PARTS = { computers: ComputerRows, ai: MySources, models: ModelsAndPermissions }
+actions.Computers = ({ at, id }) => {
+  const Part = at.part ? PARTS[at.part] : ComputerSettings
+  return <ComputersPlace value={at}>{id ? <OneComputer id={id} /> : <Part />}</ComputersPlace>
+}
 actions.FeedingChannels = FeedingChannels
 
 let lastApp: string | null = null
@@ -57,7 +61,7 @@ const NAV: NavGroup[] = [
     { id: 'account', label: 'Profile', icon: 'sAccount', to: '/settings/account', words: 'account profile avatar email name username sessions sign out' },
     { id: 'notifications', label: 'Notifications', icon: 'sNotif', to: '/settings/notifications', words: 'digest email desktop alerts mentions drafts agents' },
     { id: 'appearance', label: 'Appearance', icon: 'sAppearance', to: '/settings/appearance', words: 'interface theme dark light system sidebar customize' },
-    { id: 'computer', label: 'Computers', icon: 'computer', to: '/settings/agents/computer', words: 'local agents claude code codex worker runner model sandbox device computers add remove' },
+    { id: 'router', label: 'Router', icon: 'computer', to: '/router', words: 'local agents accounts claude code codex worker runner model sandbox device computers this computer add remove' },
   ] },
   { group: 'Issues', items: [
     { id: 'labels', label: 'Labels', icon: 'sLabels', to: '/settings/labels', words: 'issue labels tags colors groups' },
@@ -99,7 +103,6 @@ function activeNav(section: string | undefined, id: string | undefined): string 
   if (!section) return 'overview'
   if (section === 'workspace') return 'general'
   if (section === 'audit') return 'security'
-  if (section === 'agents' && id === 'computer') return 'computer'
   if (section === 'connections') return id && ['gmail', 'email', 'telegram'].includes(id) ? id : 'connections'
   if (section === 'projects') return id === 'updates' ? 'project-updates' : 'project-statuses'
   if (section === 'teams' && id) return 'team-' + id
@@ -109,8 +112,6 @@ function activeNav(section: string | undefined, id: string | undefined): string 
 function parentOf(section: string | undefined, id: string | undefined): string | null {
   if (!section) return null
   if (section === 'audit') return '/settings/security'
-  if (section === 'agents' && id === 'computer') return null
-  if (section === 'computer') return id ? COMPUTERS_PATH : null
   if (id) return '/settings/' + section
   return null
 }
@@ -186,7 +187,6 @@ function NavGroups({ groups, current, query, onPick }: { groups: NavGroup[]; cur
 
 function SettingsSidebar({ section, id }: { section: string | undefined; id: string | undefined }) {
   const teams = useStore(s => s.teams)
-  const synced = useStore(s => computersOf(s).synced)
   const builds = useStore(factoryOn)
   const [q, setQ] = useState('')
   const nav = useRef<HTMLElement>(null)
@@ -197,8 +197,7 @@ function SettingsSidebar({ section, id }: { section: string | undefined; id: str
     ...teams.filter(x => x.joined !== false && !x.archived).map(x => ({ id: 'team-' + x.id, label: x.name, icon: x.icon || TEAM_ICON[x.id] || 'teamClient', color: x.color, to: '/settings/teams/' + x.id, words: 'team' })),
     { id: 'create-team', label: 'Create a team', icon: 'plus', onSelect: openCreateTeam, words: 'new team' },
   ], [teams])
-  const navGroups = useMemo((): NavGroup[] => synced ? NAV : NAV.map(g => ({ ...g, items: g.items.map(i => i.id === 'computer' ? { ...i, label: 'This computer' } : i) })), [synced])
-  const groups = useMemo(() => filterGroups([...navGroups, { group: 'Your teams', items: teamItems }], t, builds), [t, navGroups, teamItems, builds])
+  const groups = useMemo(() => filterGroups([...NAV, { group: 'Your teams', items: teamItems }], t, builds), [t, teamItems, builds])
   useLayoutEffect(() => {
     const list = nav.current, item = list?.querySelector<HTMLElement>('[aria-current=page]')
     if (!item || !list) return
@@ -233,8 +232,7 @@ function Body({ section, id, query }: { section: string | undefined; id: string 
     case 'labels': return <Labels />
     case 'templates': return id ? <EditTemplate id={id} type={query['type']} /> : <Templates />
     case 'connections': return id === 'gmail' ? <Gmail /> : id === 'email' ? <Email /> : id === 'telegram' ? <Telegram /> : <Connections />
-    case 'agents': return id === 'legan' ? <AgentSetup /> : id === 'computer' ? <ComputerSettings /> : <Agents />
-    case 'computer': return id ? <OneComputer id={id} /> : <ComputerSettings />
+    case 'agents': return id === 'legan' ? <AgentSetup /> : <Agents />
     case 'import': return id === 'map' ? <MapColumns /> : id === 'results' ? <ImportResults /> : <ImportPage />
     case 'billing': return id === 'plan' ? <PlanDetails /> : <Billing />
     case 'security': return <Security />

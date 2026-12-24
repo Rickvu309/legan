@@ -49,23 +49,28 @@ function usePaused(computer: Computer): [boolean, (paused: boolean) => void] {
   return [wanted?.paused ?? !!computer.pausedAt, set]
 }
 
-function Use({ computer }: { computer: Computer }) {
+function DefaultComputer({ computer }: { computer: Computer }) {
   const list = useStore(s => s.computers) ?? NONE
   const chosen = chosenComputer(useStore(s => s.computer), list)?.id === computer.id
+  if (list.length < 2) return null
+  const makeDefault = () => { setComputer({ machine: computer.id }); toast(`New work runs on “${computer.name}”`) }
+  return (
+    <SettingsRow label="Default computer" description={chosen ? 'New work runs here unless you pick another computer.' : 'Run new work here unless you pick another computer.'}>
+      {chosen ? <Badge size="sm">Default</Badge> : <Button onClick={makeDefault}>Make default</Button>}
+    </SettingsRow>
+  )
+}
+
+function Use({ computer }: { computer: Computer }) {
   const [paused, setPaused] = usePaused(computer)
   const online = computer.status === 'online'
-  const makeDefault = () => { setComputer({ machine: computer.id }); toast(`New work runs on “${computer.name}”`) }
   return (
     <SettingsSection className="s-section" aria-label="New work">
       <SettingsCard flush>
         <SettingsRow data-part="take" label="Take new work" description={paused ? 'Paused. Running work finishes. Nothing new starts here.' : online ? 'Work you start can run here.' : 'Work you start can run here once it’s online.'}>
           <Toggle size="lg" checked={!paused} label="Take new work" onChange={on => setPaused(!on)} />
         </SettingsRow>
-        {list.length > 1 && (
-          <SettingsRow label="Default computer" description={chosen ? 'New work runs here unless you pick another computer.' : 'Run new work here unless you pick another computer.'}>
-            {chosen ? <Badge size="sm">Default</Badge> : <Button onClick={makeDefault}>Make default</Button>}
-          </SettingsRow>
-        )}
+        <DefaultComputer computer={computer} />
         {computer.updateAvailable && (
           <SettingsRow data-part="update" label="Update available"
             description={`${computer.runnerVersion ? `This computer has runner ${computer.runnerVersion}. ` : ''}It updates by itself when it’s online and not working. To update now, run the command from Add computer on it.`} />
@@ -288,8 +293,9 @@ function Freshness({ computer }: { computer: Computer }) {
 export function ComputerPage({ id, builds }: { id: string; builds: boolean }) {
   const computer = useStore(s => s.computers?.find(c => c.id === id))
   const name = computer?.name
-  const { list, sub, ready } = use(ComputersPlace)
-  const crumbs = { to: list, label: 'Computers' }
+  const { list, sub, ready, jobs } = use(ComputersPlace)
+  const running = jobs?.(id)
+  const crumbs = { to: list, label: jobs ? 'My computers' : 'Computers' }
   const known = useRef<string | null>(null)
   const leaving = useRef(false)
   useEffect(() => {
@@ -306,6 +312,7 @@ export function ComputerPage({ id, builds }: { id: string; builds: boolean }) {
   return (
     <Page title={computer.name} crumbs={crumbs} sub={<>{sub && `${sub.one} `}<Freshness computer={computer} /></>}>
       <Use computer={computer} />
+      {running?.length ? <SettingsSection className="s-section" title="Running now"><SettingsCard flush>{running}</SettingsCard></SettingsSection> : null}
       {computer.lastSeenAt && builds && ready?.(computer.id)}
       {computer.lastSeenAt ? <Readable computer={computer} instead={<Unreadable />}><CanRun computer={computer} builds={builds} /></Readable> : <NothingYet />}
       {computer.lastSeenAt && (builds ? BUILD_SECTIONS : SECTIONS).map((Section, i) => <Readable key={i} computer={computer} instead={<Unreadable />}><Section computer={computer} /></Readable>)}

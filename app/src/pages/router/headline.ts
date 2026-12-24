@@ -1,0 +1,38 @@
+import type { AgentAccount, Computer } from '../../../../shared/index.ts'
+import { AGENTS, AGENT_IDS, isWindows } from '../../lib/agent/computer.ts'
+
+type Headline = { title: string; text: string }
+
+const and = (names: readonly string[]): string => new Intl.ListFormat('en').format(names)
+
+export function headlineOf(computers: readonly Computer[], accounts: readonly AgentAccount[], running: number): Headline {
+  const [first] = computers
+  if (!first) return { title: 'Add your first computer', text: 'Legan runs your work on a computer where you’ve signed in to Claude Code or Codex.' }
+  const online = computers.filter(computer => computer.status === 'online')
+  if (!online.length) return computers.length === 1
+    ? { title: `${first.name} is offline`, text: 'Wake it, or start Legan on it again.' }
+    : { title: 'All computers are offline', text: 'Wake a computer or start Legan on it.' }
+  const on = (state: AgentAccount['state'], among: readonly Computer[]) => accounts.filter(account => account.state === state && among.some(computer => computer.id === account.machine))
+  const able = online.filter(computer => !isWindows(computer))
+  if (!able.length) return {
+    title: online.length === 1 ? `${online[0]!.name} takes no work yet` : 'Your computers take no work yet',
+    text: 'Legan gives no work to a Windows computer yet. Add a Mac or a Linux computer.',
+  }
+  const [asks] = on('changed', able)
+  if (asks) return {
+    title: 'Check your new sign-in',
+    text: `${AGENTS[asks.agent].label} changed accounts on ${online.find(computer => computer.id === asks.machine)!.name}. Choose whether to use the new sign-in.`,
+  }
+  const open = able.filter(computer => !computer.pausedAt)
+  const usable = on('ready', open)
+  const ready = AGENT_IDS.filter(id => usable.some(account => account.agent === id && !open.find(computer => computer.id === account.machine)!.agents?.find(agent => agent.id === id)?.problem)).map(id => AGENTS[id].label)
+  const count = computers.length === 1 ? `${first.name} is online.` : `${online.length} of ${computers.length} computers are online.`
+  const says = ready.length ? `${count} ${and(ready)} ${ready.length === 1 ? 'is' : 'are'} ready.` : count
+  if (running) return { title: running === 1 ? 'One job is running' : `${running} jobs are running`, text: says }
+  if (ready.length) return { title: 'Ready for work', text: says }
+  if (!open.length) return { title: able.length === 1 ? `${able[0]!.name} is paused` : 'Your computers are paused', text: 'Open a computer’s page to let it take new work.' }
+  const [off] = on('disconnected', open)
+  if (off) return { title: `${AGENTS[off.agent].label} is disconnected`, text: `Connect ${AGENTS[off.agent].label} to let it take new work.` }
+  if (usable.length) return { title: 'Your AI needs a fix', text: 'Open a computer’s page to see what stops Claude Code or Codex there.' }
+  return { title: open.length === 1 ? `Sign in on ${open[0]!.name}` : 'Sign in on a computer', text: 'Sign in to Claude Code or Codex to start work.' }
+}

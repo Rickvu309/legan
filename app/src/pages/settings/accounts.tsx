@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { AgentAccount, AgentId, Computer } from '../../../../shared/index.ts'
-import { useStore } from '../../lib/store.ts'
+import { getState, useStore } from '../../lib/store.ts'
 import { api } from '../../lib/remote/index.ts'
 import type { ApiError } from '../../lib/remote/index.ts'
 import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.ts'
@@ -11,7 +11,7 @@ import { CopyChip, DetailSection, State, readiness, type DetailProps } from './c
 import { accountView, connectRefusal, disconnectRefusal, noAccountView, type Help } from './accountStates.ts'
 import './computer.css'
 
-type Answered = { over: AgentAccount; now: AgentAccount | null }
+type Answered = { over: AgentAccount; now: AgentAccount }
 
 function Helped({ help, computer, agent }: { help: Help; computer: Computer; agent: AgentId }) {
   if (help === 'sign_in') return <span className="pc-run"><CopyChip text={leganCommand(`account login ${agent}`, computer.os)} /></span>
@@ -19,39 +19,38 @@ function Helped({ help, computer, agent }: { help: Help; computer: Computer; age
   return null
 }
 
-function useKeptFocus() {
+export function useAccountChoice() {
+  const [answers, setAnswers] = useState<Answered[]>([])
+  const [busy, setBusy] = useState(false)
   const control = useRef<HTMLElement>(null)
   const [acted, setActed] = useState(0)
   useEffect(() => {
     if (acted && document.activeElement === document.body) control.current?.focus({ preventScroll: true })
   }, [acted])
-  return { control, keepFocus: () => setActed(n => n + 1) }
-}
+  const current = (stored: AgentAccount) => answers.find(answer => answer.over === stored)?.now ?? stored
+  const answer = (over: AgentAccount, now: AgentAccount) => setAnswers(all => [...all.filter(one => one.over !== over), { over, now }])
+  const storedOf = (id: string) => getState().agentAccounts?.find(account => account.id === id)
 
-function AccountRow({ computer, agent, stored }: { computer: Computer; agent: AgentId; stored: AgentAccount | null }) {
-  const [answered, setAnswered] = useState<Answered | null>(null)
-  const [busy, setBusy] = useState(false)
-  const { control, keepFocus } = useKeptFocus()
-  const { label } = AGENTS[agent]
-  const account = answered && answered.over === stored ? answered.now : stored
-  const view = accountView(computer, agent, account)
-
-  const connect = async () => {
-    if (!account || !stored) return
+  const connect = async (on: readonly { computer: Computer; account: AgentAccount }[]) => {
     setBusy(true)
-    try {
-      const now = await api().machines.connectAccount(computer.id, { agent, method: account.method, label: account.label, person: account.person ?? null })
-      setAnswered({ over: stored, now })
-      toast(`${label} account connected`)
-    } catch (error) {
-      toast(connectRefusal(error as ApiError, computer.name), { tone: 'error' })
+    for (const { computer, account } of on) {
+      const { agent, method, label, person = null } = account
+      const stored = storedOf(account.id)
+      try {
+        const now = await api().machines.connectAccount(computer.id, { agent, method, label, person })
+        if (stored) answer(stored, now)
+        toast(`${AGENTS[agent].label} account connected`)
+      } catch (error) {
+        toast(connectRefusal(error as ApiError, computer.name), { tone: 'error' })
+      }
     }
     setBusy(false)
-    keepFocus()
+    setActed(n => n + 1)
   }
 
-  const disconnect = async () => {
-    if (!account || !stored) return
+  const disconnect = async ({ computer, account }: { computer: Computer; account: AgentAccount }) => {
+    const { label } = AGENTS[account.agent]
+    const stored = storedOf(account.id)
     const done = await confirmDialog({
       title: `Disconnect ${label} on ${computer.name}?`, danger: true, confirm: 'Disconnect account',
       body: `Work that uses this account stops, and Legan starts nothing new with it. ${label} stays signed in on the computer.`,
@@ -61,12 +60,21 @@ function AccountRow({ computer, agent, stored }: { computer: Computer; agent: Ag
         } catch (error) {
           if ((error as ApiError).status !== 404) throw new Error(disconnectRefusal(error as ApiError), { cause: error })
         }
-        setAnswered({ over: stored, now: { ...account, state: 'disconnected' } })
+        if (stored) answer(stored, { ...account, state: 'disconnected' })
         toast(`${label} account disconnected`)
       },
     })
-    if (done) keepFocus()
+    if (done) setActed(n => n + 1)
   }
+
+  return { current, connect, disconnect, busy, control }
+}
+
+function AccountRow({ computer, agent, stored }: { computer: Computer; agent: AgentId; stored: AgentAccount | null }) {
+  const { current, connect, disconnect, busy, control } = useAccountChoice()
+  const { label } = AGENTS[agent]
+  const account = stored && current(stored)
+  const view = accountView(computer, agent, account)
 
   return (
     <SettingsRow className="pc-row pc-account" data-part={`account:${agent}`} icon={<ModelLogo agent={agent} />} label={view.plan ? `${label} ${view.plan}` : label}
@@ -77,10 +85,10 @@ function AccountRow({ computer, agent, stored }: { computer: Computer; agent: Ag
         </>
       )}>
       <State tone={view.tone}>{view.state}</State>
-      {view.action === 'connect' && <Button ref={control} size="sm" loading={busy} onClick={connect} aria-label={`Connect ${label}`}>Connect</Button>}
+      {view.action === 'connect' && <Button ref={control} size="sm" loading={busy} onClick={() => connect([{ computer, account: account! }])} aria-label={`Connect ${label}`}>Connect</Button>}
       {view.action === 'disconnect' && (
         <RowMenu ref={control} label={`Actions for the ${label} account`} items={[
-          { id: 'disconnect', label: 'Disconnect account', icon: 'close', danger: true, onSelect: disconnect },
+          { id: 'disconnect', label: 'Disconnect account', icon: 'close', danger: true, onSelect: () => disconnect({ computer, account: account! }) },
         ]} />
       )}
     </SettingsRow>
@@ -102,7 +110,7 @@ function NoAccount({ computer }: { computer: Computer }) {
 
 const WAITS: ReadonlySet<AgentAccount['state']> = new Set(['disconnected', 'changed'])
 
-function AllOn({ accounts }: { accounts: readonly AgentAccount[] }) {
+export function AllOn({ accounts }: { accounts: readonly AgentAccount[] }) {
   const factory = useStore(s => s.settings.features?.factory)
   if (!factory || factory.accountsOnSeen || accounts.some(account => WAITS.has(account.state))) return null
   return (

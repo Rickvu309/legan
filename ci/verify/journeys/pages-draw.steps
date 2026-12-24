@@ -65,6 +65,10 @@ go /settings/agents
 drawn
 go /settings/agents/computer
 drawn
+url /router
+go /router/models
+drawn
+find heading Models and permissions
 go /settings/work
 drawn
 go /settings/initiatives

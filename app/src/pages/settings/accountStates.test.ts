@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentAccount, AgentAccountState, AgentId, Computer } from '../../../../shared/index.ts'
-import { accountView, connectRefusal, disconnectRefusal, installedView, noAccountView } from './accountStates.ts'
+import { accountView, connectRefusal, disconnectRefusal, installedView, noAccountView, sourcesOf } from './accountStates.ts'
 
 const BOTH: AgentId[] = ['claude', 'codex']
 const computer: Computer = {
@@ -125,4 +125,54 @@ test('a refusal says what happened, where, and what to do, never a code', () => 
   assert.match(connectRefusal({ code: 'network', network: true }, 'Studio Mac'), /can’t be reached/)
   assert.equal(connectRefusal({ code: 'http_500', message: 'http_500' }, 'Studio Mac'), 'Legan couldn’t connect this account. Try again.')
   assert.equal(disconnectRefusal({ code: 'http_500', message: 'http_500' }), 'Legan couldn’t disconnect this account. Try again.')
+})
+
+const LAPTOP: Computer = { id: 'laptop', name: 'Laptop', os: 'macOS 16.2', status: 'online', lastSeenAt: '2026-12-24T03:00:00.000Z', runnerVersion: '0.3.0', updateAvailable: false, agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }] }
+const DESKTOP: Computer = { ...LAPTOP, id: 'desktop', name: 'Desktop' }
+const held = (id: string, changes: Partial<AgentAccount> = {}): AgentAccount => ({
+  id, machine: 'laptop', agent: 'claude', method: 'claude.ai', plan: 'max', label: 't•••@k•••.com', state: 'ready', connectedAt: '2026-12-01T09:00:00.000Z', checkedAt: null, expiresAt: null, source: 'claude/mark/one', ...changes,
+})
+const rows = (accounts: AgentAccount[], computers: Computer[] = [LAPTOP, DESKTOP]) => sourcesOf(computers, accounts).map(({ label, state, lines }) => [label, state, ...lines])
+const ids = (among: readonly { account: AgentAccount }[]) => among.map(({ account }) => account.id)
+
+test('accounts with an equal source are one row that names its computers, and an equal mask alone joins nothing', () => {
+  assert.deepEqual(rows([held('a'), held('b', { machine: 'desktop' })]), [['Claude Code', 'Connected', 't•••@k•••.com on Laptop and Desktop. Only you. Included in your Max plan.']])
+  assert.deepEqual(rows([held('a'), held('b', { machine: 'desktop', source: 'claude/mark/two' })]), [
+    ['Claude Code', 'Connected', 't•••@k•••.com on Laptop. Only you. Included in your Max plan.'],
+    ['Claude Code', 'Connected', 't•••@k•••.com on Desktop. Only you. Included in your Max plan.'],
+  ])
+  const { source: _, ...old } = held('a')
+  assert.equal(rows([old, { ...old, id: 'b', machine: 'desktop' }]).length, 2)
+  assert.deepEqual(rows([held('a', { machine: 'gone' })]), [])
+})
+
+test('a source that differs between computers says where, and offers each choice for its own computer', () => {
+  const [mixed] = sourcesOf([LAPTOP, DESKTOP], [held('a', { state: 'disconnected' }), held('b', { machine: 'desktop' })])
+  assert.deepEqual([mixed!.state, ...mixed!.lines], ['Connected', 't•••@k•••.com on Desktop. Only you. Included in your Max plan.', 'Disconnected on Laptop.'])
+  assert.deepEqual([ids(mixed!.connect), ids(mixed!.connectHere), ids(mixed!.disconnect)], [[], ['a'], ['b']])
+  const [asks] = sourcesOf([LAPTOP], [held('a', { state: 'changed' })])
+  assert.deepEqual([asks!.state, asks!.lines[1], ids(asks!.connect)], ['Different sign-in', 'Connect it if Legan may use it.', ['a']])
+})
+
+test('a source is offline only when every computer that has it is', () => {
+  const off: Computer = { ...LAPTOP, status: 'offline' }
+  assert.equal(rows([held('a')], [off])[0]![1], 'Computer is offline')
+  assert.deepEqual(rows([held('a'), held('b', { machine: 'desktop' })], [off, DESKTOP])[0]!.slice(1), ['Connected', 't•••@k•••.com on Laptop and Desktop. Only you. Included in your Max plan.'])
+})
+
+test('a source says what it costs only where Legan can know', () => {
+  const line = (changes: Partial<AgentAccount>) => rows([held('a', changes)])[0]!.slice(2)
+  assert.deepEqual(line({ method: 'api_key', plan: null }), ['API key on Laptop. Only you. Your provider charges per use.'])
+  assert.deepEqual(line({ method: 'oauth_token', plan: null }), ['Token set on Laptop. Only you. Legan can’t see whether it costs money per use.'])
+  assert.deepEqual(line({ plan: null }), ['t•••@k•••.com on Laptop. Only you. Included in your plan.'])
+  const [custom] = rows([held('a', { method: 'oauth_token', plan: null, address: { host: 'models.example.com', custom: true } })])
+  assert.deepEqual(custom!.slice(0, 3), ['Custom address models.example.com', 'Connected', 'Claude Code on Laptop. Only you.'])
+  assert.match(custom![3]!, /can’t see a plan behind it\.$/)
+})
+
+test('an account on a Windows computer is not shown as able to work there', () => {
+  const PC: Computer = { ...DESKTOP, name: 'Office PC', os: 'Windows 11' }
+  const there = held('b', { machine: 'desktop' })
+  assert.deepEqual(rows([there], [PC])[0]!.slice(1), ['Takes no work yet', 't•••@k•••.com on Office PC. Only you. Included in your Max plan.'])
+  assert.deepEqual(rows([held('a'), there], [LAPTOP, PC])[0]!.slice(1), ['Connected', 't•••@k•••.com on Laptop. Only you. Included in your Max plan.', 'Takes no work yet on Office PC.'])
 })

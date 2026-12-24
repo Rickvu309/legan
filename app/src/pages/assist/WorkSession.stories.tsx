@@ -82,7 +82,7 @@ const step = (runId: string, n: number, label: string, detail = '', state: StepS
 const said = (runId: string, n: number, body: string, type: Activity['type'] = 'thought'): Activity => ({ id: `${runId}:t${n}`, runId, at: ago(30), type, body })
 
 const REASON = {
-  no_computer: 'No computer is connected yet. Connect one in Settings, This computer, and the work begins.',
+  no_computer: 'No computer is connected yet. Connect one in Router, and the work begins.',
   all_offline: 'None of your computers is online. Wake one up, or run the command from Settings, Computers on it again, and the work begins.',
   chosen_removed: 'The computer chosen for this work was removed, so it runs on another of your computers. None of your computers is online yet.',
   still_held: '“Bàn làm việc” took this work but hasn’t reported back. Stop it, then send it again.',
@@ -1150,7 +1150,7 @@ export const SessionWaiting: Story = {
     await expect(c.queryByText('Starting…')).toBeNull()
     await expect(c.getAllByText('Waiting for a computer').length).toBeGreaterThan(1)
     await userEvent.click(within(callout).getByRole('button', { name: 'Connect a computer' }))
-    await waitFor(() => expect(getRoute().path).toBe('/settings/agents/computer'))
+    await waitFor(() => expect(getRoute().path).toBe('/router'))
   },
 }
 
@@ -1162,7 +1162,7 @@ export const SessionWaitingRemoved: Story = {
     const callout = await waitingCallout(c, 'Waiting for another computer')
     await expect(within(callout).queryByRole('button', { name: 'Stop this run' })).toBeNull()
     await userEvent.click(within(callout).getByRole('button', { name: /^Open / }))
-    await waitFor(() => expect(getRoute().path).toBe('/settings/agents/computer'))
+    await waitFor(() => expect(getRoute().path).toBe('/router'))
   },
 }
 

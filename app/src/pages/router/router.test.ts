@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import type { AgentAccount, AgentRun, Computer } from '../../../../shared/index.ts'
+import { headlineOf } from './headline.ts'
+import { jobsOn } from './jobs.ts'
+
+const LAPTOP: Computer = {
+  id: 'laptop', name: 'Laptop', os: 'macOS', status: 'online', lastSeenAt: null, runnerVersion: null, updateAvailable: false,
+  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }],
+}
+const STUDIO: Computer = { ...LAPTOP, id: 'studio', name: 'Studio', status: 'offline' }
+const CLAUDE: AgentAccount = { id: 'a', machine: 'laptop', agent: 'claude', method: 'claude.ai', plan: null, label: '', state: 'ready', connectedAt: null, checkedAt: null, expiresAt: null }
+const CODEX: AgentAccount = { ...CLAUDE, id: 'b', agent: 'codex' }
+
+test('the heading names the one thing that matters now', () => {
+  const says = (computers: Computer[], accounts: AgentAccount[], running = 0) => Object.values(headlineOf(computers, accounts, running))
+  assert.equal(says([], [])[0], 'Add your first computer')
+  assert.equal(says([STUDIO], [CLAUDE])[0], 'Studio is offline')
+  assert.equal(says([STUDIO, { ...STUDIO, id: 'b' }], [])[0], 'All computers are offline')
+  assert.deepEqual(says([LAPTOP], []), ['Sign in on Laptop', 'Sign in to Claude Code or Codex to start work.'])
+  assert.deepEqual(says([LAPTOP, STUDIO], [CLAUDE, CODEX]), ['Ready for work', '1 of 2 computers are online. Claude Code and Codex are ready.'])
+  assert.deepEqual(says([LAPTOP], [CLAUDE], 1), ['One job is running', 'Laptop is online. Claude Code is ready.'])
+  assert.equal(says([LAPTOP], [CLAUDE, CODEX], 3)[0], '3 jobs are running')
+  assert.deepEqual(says([LAPTOP], [{ ...CLAUDE, state: 'changed' }, CODEX], 1), ['Check your new sign-in', 'Claude Code changed accounts on Laptop. Choose whether to use the new sign-in.'])
+  assert.equal(says([{ ...LAPTOP, pausedAt: '2026-12-24T03:00:00.000Z' }], [CLAUDE])[0], 'Laptop is paused')
+})
+
+test('a Windows computer never counts as able to take work', () => {
+  const PC: Computer = { ...LAPTOP, id: 'pc', name: 'Office PC', os: 'Windows 11' }
+  const there = { ...CLAUDE, id: 'c', machine: 'pc' }
+  assert.deepEqual(Object.values(headlineOf([PC], [there], 0)), ['Office PC takes no work yet', 'Legan gives no work to a Windows computer yet. Add a Mac or a Linux computer.'])
+  assert.equal(headlineOf([LAPTOP, PC], [there], 0).title, 'Sign in on Laptop')
+  assert.equal(headlineOf([LAPTOP, PC], [{ ...there, state: 'changed' }, CODEX], 0).text, '2 of 2 computers are online. Codex is ready.')
+})
+
+test('an account the person disconnected takes the heading only when no other AI can work', () => {
+  const off: AgentAccount = { ...CODEX, state: 'disconnected' }
+  assert.equal(headlineOf([LAPTOP], [CLAUDE, off], 0).title, 'Ready for work')
+  assert.equal(headlineOf([LAPTOP], [off], 0).title, 'Codex is disconnected')
+})
+
+test('a computer lists what runs on it now, and a delivery has no Stop', () => {
+  const run = (id: string, changes: Partial<AgentRun> = {}) => ({ id, session: id, state: 'running', agent: 'claude', machine: 'laptop', work: null, ...changes }) as AgentRun
+  const deliver = { action: 'deliver', order: 'o', key: 'WO-2', attempt: 1 } as const
+  const runs = [run('one'), run('two', { state: 'stopping', agent: 'codex' }), run('three', { work: deliver }), run('done', { state: 'done' }), run('away', { machine: 'studio' }), run('line', { state: 'queued', machine: null })]
+  assert.deepEqual(jobsOn(LAPTOP, runs, [{ id: 'one', title: 'Spring catalogue' }]), [
+    { run: 'one', title: 'Spring catalogue', says: 'Running with Claude Code.', stops: true },
+    { run: 'two', title: 'Untitled job', says: 'Stopping…', stops: false },
+    { run: 'three', title: 'WO-2', says: 'Opening the pull request.', stops: false },
+  ])
+  assert.equal(jobsOn(STUDIO, runs, [])[0]!.says, 'Waiting for Studio to come back.')
+})

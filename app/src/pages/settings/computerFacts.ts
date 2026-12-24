@@ -1,10 +1,10 @@
 import { createContext, type ComponentProps } from 'react'
 import type { actions } from '../../shell/actions.ts'
 import type { AgentAccount, Computer, MachineRepository } from '../../../../shared/index.ts'
-import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.ts'
+import { AGENTS, AGENT_IDS, isWindows } from '../../lib/agent/computer.ts'
 
-export const COMPUTERS_PATH = '/settings/agents/computer'
-export const computerPath = (id: string): string => `/settings/computer/${encodeURIComponent(id)}`
+const COMPUTERS_PATH = '/router'
+const computerPath = (id: string): string => `/router/computer/${encodeURIComponent(id)}`
 
 type ComputersAt = ComponentProps<NonNullable<typeof actions.Computers>>['at']
 
@@ -14,7 +14,7 @@ const AGENT_PROBLEM: Record<string, string> = { signed_out: 'Not signed in', san
 
 export const problemWords = (problem: string): string => Object.hasOwn(AGENT_PROBLEM, problem) ? AGENT_PROBLEM[problem]! : 'Not ready'
 
-export const isWindows = (computer: Pick<Computer, 'os'>): boolean => /^windows/i.test(computer.os)
+export { isWindows }
 
 export const problemOf = (computer: Partial<Pick<Computer, 'agents'>>, id: string): string | null => {
   const agent = computer.agents?.find(a => a.id === id)
