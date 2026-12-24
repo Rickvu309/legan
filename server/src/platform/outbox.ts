@@ -8,6 +8,8 @@ export type OutboxHandler<T = unknown> = (message: OutboxMessage<T>) => Promise<
 export type Outbox = {
   add(tx: Tx, topic: string, key: string, payload: unknown): Promise<void>
   on<T>(topic: string, handler: OutboxHandler<T>): void
+  waiting<T>(topics: readonly string[]): Promise<T[]>
+  forget(topic: string, before: Date): Promise<number>
   drain(): Promise<number>
   start(): void
   stop(): Promise<void>
@@ -94,6 +96,14 @@ export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 15_000
     on(topic, handler) {
       if (handlers.has(topic)) throw new Error(`The outbox topic ${topic} already has a handler.`)
       handlers.set(topic, handler as OutboxHandler)
+    },
+    async waiting<T>(topics: readonly string[]) {
+      const { rows } = await db.query<{ payload: T }>('select payload from platform_outbox where delivered_at is null and topic = any($1)', [topics])
+      return rows.map(row => row.payload)
+    },
+    async forget(topic, before) {
+      const { rowCount } = await db.query('delete from platform_outbox where topic = $1 and delivered_at < $2', [topic, before])
+      return rowCount
     },
     drain,
     start() {

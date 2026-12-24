@@ -3,7 +3,7 @@ import { seedSigninAddress, type AccountLookup } from '../accounts.ts'
 import { sha256 } from '../crypto.ts'
 import { cloudflareDmarc, headerFields, MAX_EMAIL_BYTES, parseEmail, recipient, type Envelope, type HeaderField, type ParsedEmail } from './email.ts'
 import { STRANGER_TOPIC, type Stranger } from './stranger.ts'
-import { storeInbound, type Decision, type Stored } from '../store.ts'
+import { lockRawFile, RAW_MAIL_FOLDER, storeInbound, type Decision, type Stored } from '../store.ts'
 
 export type EmailPayload = {
   envelope: { to: string; rawSize: number }
@@ -114,8 +114,7 @@ async function decide(tx: Tx, platform: Platform, lookup: AccountLookup, envelop
 export async function receiveEmail(platform: Platform, lookup: AccountLookup, envelope: Envelope, body: Uint8Array): Promise<Stored> {
   const tooLarge = envelope.rawSize > MAX_EMAIL_BYTES || body.byteLength !== envelope.rawSize
   const bodyHash = sha256(body)
-  const rawFileKey = `channels/email/${bodyHash}.eml`
-  await platform.files.put(rawFileKey, body)
+  const rawFileKey = `${RAW_MAIL_FOLDER}/${bodyHash}.eml`
   const fields = headerFields(body)
   let parsed: ParsedEmail | null = null
   if (!tooLarge) {
@@ -130,7 +129,10 @@ export async function receiveEmail(platform: Platform, lookup: AccountLookup, en
   return platform.db.tx(async tx => {
     const { decision, effect } = await decide(tx, platform, lookup, envelope, fields, parsed, tooLarge)
     const result = await storeInbound(tx, { channel: 'email', sourceId, rawFileKey, payload, receivedAt: platform.clock.now() }, decision)
-    if (result.stored && effect) await effect(tx)
+    if (!result.stored) return result
+    await lockRawFile(tx, rawFileKey)
+    await platform.files.put(rawFileKey, body)
+    if (effect) await effect(tx)
     return result
   })
 }

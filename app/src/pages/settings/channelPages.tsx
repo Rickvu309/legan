@@ -83,8 +83,8 @@ function Held({ kind }: { kind: 'email' }) {
   const rows = useMemo(() => heldMail(messages, kind, channel), [messages, kind, channel])
   const d = useDates()
   return (
-    <SettingsSection className="s-section" title="Held mail" description="Mail Legan held back in the last 30 days instead of making an issue.">
-      {rows.length === 0 ? <div className="ch-held-empty"><EmptyState variant="inline" title="No mail was held in the last 30 days." /></div> : (
+    <SettingsSection className="s-section" title="Held mail" description="Mail Legan held back in the last 7 days instead of making an issue.">
+      {rows.length === 0 ? <div className="ch-held-empty"><EmptyState variant="inline" title="No mail was held in the last 7 days." /></div> : (
         <SettingsCard flush>
           {rows.map(row => (
             <SettingsRow key={row.id} label={row.subjectMissing ? <span className="ch-muted">{row.subject}</span> : row.subject} description={<HeldNote row={row} when={d.when} />}>
