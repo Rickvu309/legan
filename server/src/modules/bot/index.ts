@@ -1,15 +1,20 @@
 import { HttpError, type AccountId, type Module, type Queryable, type Tx } from '../../platform/index.ts'
 import { identity } from '../identity/index.ts'
+import { machines } from '../machines/index.ts'
 import { needs } from '../needs/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { commandIn, createCommands, type StopWork } from './commands.ts'
+import { readiness } from './computers.ts'
 import { answer, byRef, card, holdBack, join, place, readPage, record, sent, type Answered, type EntryFile, type NewCard, type NewEntry } from './entries.ts'
 import { readNeeds, type NeedsReader } from './needs.ts'
+import { createTurns, type Outcome, type Thinking } from './turns.ts'
 import { createVoice, type Speak } from './voice.ts'
 
 export type { Answered, EntryFile, NewCard, NewEntry }
 
-type Parts = { needs: NeedsReader; speak: Speak; stopWork: StopWork }
+type Parts = { thinking: Thinking; needs: NeedsReader; speak: Speak; stopWork: StopWork }
+
+type Route = 'command' | 'turn' | 'needs_claude' | 'work'
 
 export type BotHandle = {
   record(tx: Queryable, accountId: AccountId, entry: NewEntry): Promise<string>
@@ -21,19 +26,43 @@ export type BotHandle = {
   answer(tx: Queryable, accountId: AccountId, question: string, given: string, at: Date): Promise<Answered>
   byRef(tx: Queryable, accountId: AccountId, refs: readonly string[]): Promise<{ id: string; itemId: string | null } | null>
   connect(parts: Partial<Parts>): void
-  isCommand(typed: string): boolean
-  command(tx: Tx, accountId: AccountId, key: string): Promise<void>
+  isOn(accountId: AccountId): boolean
+  route(accountId: AccountId, typed: string): Promise<Route>
+  hear(tx: Tx, accountId: AccountId, key: string, route: Route): Promise<void>
+  look(): Promise<number>
+  begin(tx: Tx, accountId: AccountId, turnId: string): Promise<string | null>
+  ended(tx: Tx, accountId: AccountId, turnId: string, outcome: Outcome): Promise<boolean>
 }
+
+const LOOK_EVERY_MS = 250
 
 export const bot: Module<BotHandle> = {
   name: 'bot',
   migrations: new URL('./migrations/', import.meta.url),
   start(platform, use) {
     const signedIn = use(identity)
-    const { db } = platform
-    const parts: Partial<Parts> & Pick<Parts, 'needs'> = { needs: readNeeds(use(needs), use(workspace)) }
+    const computers = use(machines)
+    const { db, clock, config, log } = platform
+    const records = use(workspace)
+    const parts: Partial<Parts> & Pick<Parts, 'needs'> = { needs: readNeeds(use(needs), records) }
     const voice = createVoice(platform, () => parts.speak ?? null)
-    const commands = createCommands({ platform, voice, needs: () => parts.needs, stopWork: () => parts.stopWork ?? null })
+    const isOn = (accountId: AccountId) => parts.thinking !== undefined && (config.bot.thread === 'on' || (config.bot.thread === 'list' && config.bot.accounts.has(accountId)))
+    const outside = { platform, voice, thinking: () => parts.thinking ?? null, needs: () => parts.needs }
+    const turns = createTurns({ ...outside, records, computers, isOn })
+    const commands = createCommands({ ...outside, turns, stopWork: () => parts.stopWork ?? null })
+
+    let looking = false
+    platform.every(LOOK_EVERY_MS, async () => {
+      if (looking) return
+      looking = true
+      try {
+        await turns.look()
+      } catch (error) {
+        log.warn('bot.look_failed', { error })
+      } finally {
+        looking = false
+      }
+    })
 
     return {
       record,
@@ -47,13 +76,29 @@ export const bot: Module<BotHandle> = {
       connect(more) {
         Object.assign(parts, more)
       },
-      isCommand: typed => commandIn(typed) !== null,
-      async command(tx, accountId, key) {
-        const { rows } = await tx.query<{ id: string; channel: string; text: string | null }>("select id, channel, text from bot_entries where account_id = $1 and key = $2 and kind = 'message'", [accountId, key])
-        const message = rows[0]
-        const command = commandIn(message?.text ?? '')
-        if (message && command) await commands.run(tx, accountId, command, message)
+      isOn,
+      async route(accountId, typed) {
+        if (commandIn(typed)) return 'command'
+        if (!isOn(accountId)) return 'work'
+        return readiness(await computers.list(accountId)).is === 'codex_only' ? 'needs_claude' : 'turn'
       },
+      async hear(tx, accountId, key, route) {
+        const { rows } = await tx.query<{ id: string; channel: string; at: Date; text: string | null }>("select id, channel, at, text from bot_entries where account_id = $1 and key = $2 and kind = 'message'", [accountId, key])
+        const message = rows[0]
+        if (!message) return
+        if (route === 'work') return turns.waitLonger(tx, accountId, message.at)
+        if (route === 'turn') return turns.hear(tx, accountId, message)
+        if (route === 'needs_claude') {
+          const day = clock.now().toISOString().slice(0, 10)
+          await voice.say(tx, accountId, { key: `needs_claude:${accountId}:${day}`, channel: message.channel, text: 'To talk with me here, connect a computer with Claude Code. Until then, each message becomes a piece of work.', belongsTo: message.id })
+          return
+        }
+        const command = commandIn(message.text ?? '')
+        if (command) await commands.run(tx, accountId, command, message)
+      },
+      look: turns.look,
+      begin: turns.begin,
+      ended: turns.ended,
       routes(app) {
         app.get('/bot/history', async ctx => {
           const page = await readPage(db, await signedIn.requireAccount(ctx), ctx.req.query('before') ?? null)

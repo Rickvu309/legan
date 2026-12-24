@@ -1,7 +1,7 @@
 import { Fragment, createContext, useContext } from 'react'
-import { Icon } from '../../design-system/index.ts'
-import { hrefTo } from '../../lib/router.ts'
-import { useStore, type AppState } from '../../lib/store.ts'
+import { Icon } from '../../../design-system/index.ts'
+import { hrefTo } from '../../../lib/router.ts'
+import { useStore, type AppState } from '../../../lib/store.ts'
 
 type Link = { title: string; icon: string; to: string }
 

@@ -1,5 +1,6 @@
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { readCalls } from '../core/call-log.mjs'
 
 export const TOOLS = {
   claude: { ready: 'signed in', signed_out: 'no sign-in', expired: 'says it is signed in, and every run fails with a 401', changed: 'a different person is signed in', outdated: 'signed in, on a version too old to build with' },
@@ -38,7 +39,4 @@ export function setMode(home, tool, mode) {
 
 export const logCall = (home, tool, args) => appendFileSync(join(home, 'tool-calls.jsonl'), JSON.stringify({ at: new Date().toISOString(), tool, args }) + '\n')
 
-export const toolCalls = home => {
-  const log = join(home, 'tool-calls.jsonl')
-  return existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line)) : []
-}
+export const toolCalls = home => readCalls(join(home, 'tool-calls.jsonl'))

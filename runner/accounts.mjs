@@ -4,12 +4,14 @@ import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeF
 import { once } from 'node:events'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { AGENTS, quiet } from './agents.mjs'
+import { AGENTS, personalSettings, quiet } from './agents.mjs'
 import { Revoked, createApi } from './api.mjs'
 import { launch, resolveCommand } from './launch.mjs'
 import { ANYWHERE, leganHere, usage } from './command.mjs'
 
 const READ_MS = 10_000
+const KEY_MS = 5_000
+const KEY_AGAIN_MS = 30_000
 const OUT = { state: 'out' }
 const UNCLEAR = { state: 'unclear' }
 
@@ -52,12 +54,13 @@ const planOf = value => (typeof value === 'string' && /^[a-z][a-z0-9_]{0,23}$/i.
 const dateOf = value => (typeof value === 'string' && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null)
 const parsed = text => { try { return JSON.parse(text) } catch { return null } }
 
+const usable = key => typeof key === 'string' && /^[0-9a-f]{64}$/.test(key)
+
 function keyOf(home) {
   const file = join(home.home, 'accounts.key')
   const read = () => {
     try { return readFileSync(file, 'utf8') } catch (error) { if (error.code === 'ENOENT') return null; throw error }
   }
-  const usable = key => key !== null && /^[0-9a-f]{64}$/.test(key)
   const saved = read()
   if (usable(saved)) return saved
   home.ensure()
@@ -76,27 +79,46 @@ function keyOf(home) {
   return key
 }
 
-function signedIn(home, agent, { method, email, organization, plan, expiresAt }) {
+const hmac = (key, value) => createHmac('sha256', key).update(value).digest('hex')
+
+const ON_THIS_COMPUTER = /^(?:localhost|.+\.localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1?\]|\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\])\.?$/
+
+export function claudeAddress(settings = personalSettings(), env = process.env) {
+  const set = name => {
+    const value = Object.hasOwn(settings.env ?? {}, name) ? settings.env[name] : env[name]
+    return typeof value === 'string' ? value.trim() : ''
+  }
+  const url = URL.parse(set('ANTHROPIC_BASE_URL'))
+  if (!url || !/^https?:$/.test(url.protocol) || url.hostname === 'api.anthropic.com') return null
+  const keys = { oauth_token: set('ANTHROPIC_AUTH_TOKEN'), api_key: set('ANTHROPIC_API_KEY'), api_key_helper: settings.apiKeyHelper }
+  return { host: url.host, here: ON_THIS_COMPUTER.test(url.hostname), full: `${url.origin}${url.pathname}`.replace(/\/+$/, ''), carries: method => Boolean(keys[method]) }
+}
+
+function signedIn(home, agent, { method, email, organization, plan, expiresAt }, { key = null, address = null } = {}) {
   const known = Object.hasOwn(METHODS, method) ? method : 'other'
   const { label, person } = METHODS[known]
   const masked = person ? maskEmail(email) : null
   const who = person && typeof email === 'string' && email.trim() && JSON.stringify([agent, email.trim().toLowerCase(), typeof organization === 'string' ? organization : null])
+  const custom = !person && address?.carries(known) === true
+  const shared = custom ? !address.here && JSON.stringify({ agent, address: address.full }) : who
   return {
     state: 'in',
     account: {
-      agent, method: known, plan: person ? planOf(plan) : null, label: masked ?? label,
-      fingerprint: who ? createHmac('sha256', keyOf(home)).update(who).digest('hex') : null,
+      agent, method: known, plan: person ? planOf(plan) : null, label: custom ? 'Custom address' : masked ?? label,
+      fingerprint: who ? hmac(keyOf(home), who) : null,
+      mark: key && shared ? hmac(key, shared) : null,
+      address: address && known !== 'third_party' ? { host: address.host, custom } : null,
       expiresAt: dateOf(expiresAt),
     },
   }
 }
 
-async function readClaude(command, home) {
+async function readClaude(command, home, key) {
   const { stdout } = await quiet(command, AGENTS.claude.signInCheck, home.tasks, READ_MS)
   const status = parsed(stdout)
   if (typeof status?.loggedIn !== 'boolean') return UNCLEAR
   if (!status.loggedIn) return OUT
-  return signedIn(home, 'claude', { method: status.authMethod, email: status.email, organization: status.orgId, plan: status.subscriptionType, expiresAt: status.loginExpiresAt })
+  return signedIn(home, 'claude', { method: status.authMethod, email: status.email, organization: status.orgId, plan: status.subscriptionType, expiresAt: status.loginExpiresAt }, { key, address: claudeAddress() })
 }
 
 async function askCodex(command, cwd) {
@@ -128,25 +150,26 @@ async function askCodex(command, cwd) {
   }
 }
 
-async function readCodex(command, home) {
+async function readCodex(command, home, key) {
   if (process.env.CODEX_API_KEY) return signedIn(home, 'codex', { method: 'api_key' })
   const { failed, stdout, stderr } = await quiet(command, AGENTS.codex.signInCheck, home.tasks, READ_MS)
   const said = stdout + stderr
   if (failed) return /not logged in/i.test(said) ? OUT : UNCLEAR
   const answer = await askCodex(command, home.tasks)
-  if (answer?.account) return signedIn(home, 'codex', { method: CODEX_METHODS[answer.account.type], email: answer.account.email, plan: answer.account.planType })
+  if (answer?.account) return signedIn(home, 'codex', { method: CODEX_METHODS[answer.account.type], email: answer.account.email, plan: answer.account.planType }, { key })
   return signedIn(home, 'codex', { method: /chatgpt/i.test(said) ? 'chatgpt' : /api key/i.test(said) ? 'api_key' : 'other' })
 }
 
 const READERS = { claude: readClaude, codex: readCodex }
 
-export async function readAccount(agent, { command, home }) {
+export async function readAccount(agent, { command, home, key = null }) {
   mkdirSync(home.tasks, { recursive: true })
-  return command && READERS[agent] ? READERS[agent](command, home) : OUT
+  return command && READERS[agent] ? READERS[agent](command, home, key) : OUT
 }
 
 const markFile = home => join(home.home, 'accounts.signed-in')
 const stateFile = home => join(home.home, 'accounts.json')
+const sharedKeyFile = home => join(home.home, 'accounts.shared-key')
 
 export function markSignedIn(home) {
   home.ensure()
@@ -161,15 +184,24 @@ function readKept(home) {
   try { return JSON.parse(readFileSync(stateFile(home), 'utf8')) ?? {} } catch { return {} }
 }
 
-function writeKept(home, kept) {
+function writePrivate(home, file, value) {
   home.ensure()
-  const temp = `${stateFile(home)}.${process.pid}.tmp`
-  writeFileSync(temp, `${JSON.stringify(kept)}\n`, { mode: 0o600 })
-  renameSync(temp, stateFile(home))
+  const temp = `${file}.${process.pid}.tmp`
+  writeFileSync(temp, `${JSON.stringify(value)}\n`, { mode: 0o600 })
+  renameSync(temp, file)
+}
+
+function savedSharedKey(home) {
+  try {
+    const { machineId, key } = JSON.parse(readFileSync(sharedKeyFile(home), 'utf8'))
+    return usable(key) && machineId === home.readConfig()?.machineId ? key : null
+  } catch {
+    return null
+  }
 }
 
 const renewed = (before, after) => after !== null && Date.parse(after) > Date.parse(before ?? 0)
-const sameSignIn = (a, b) => a.method === b.method && a.fingerprint === b.fingerprint && !renewed(a.expiresAt, b.expiresAt)
+const sameSignIn = (a, b) => a.method === b.method && a.fingerprint === b.fingerprint && a.address?.host === b.address?.host && !renewed(a.expiresAt, b.expiresAt)
 
 export function follow(kept, seen, marked) {
   if (seen.state === 'unclear') return kept
@@ -178,7 +210,12 @@ export function follow(kept, seen, marked) {
   return refused && !kept.cleared && sameSignIn(kept.account, seen.account) ? kept : { account: seen.account }
 }
 
-const shown = kept => (kept?.refusedAt ? { ...kept.account, expiresAt: kept.refusedAt } : kept?.account ?? null)
+const pastDate = ({ expiresAt }) => expiresAt !== null && Date.parse(expiresAt) <= Date.now()
+function shown(kept) {
+  if (!kept) return null
+  const refused = !!kept.refusedAt && !pastDate(kept.account)
+  return { ...kept.account, ...(refused && { expiresAt: kept.refusedAt }), refused }
+}
 
 export async function signedInNow(agent, { command, home }) {
   const seen = await readAccount(agent, { command, home })
@@ -187,41 +224,66 @@ export async function signedInNow(agent, { command, home }) {
   return { method, fingerprint, expiresAt }
 }
 
-export function watchAccounts({ commands, home, log = () => {}, onChange = () => {} }) {
+export function watchAccounts({ commands, home, me = async () => ({}), log = () => {}, onChange = () => {} }) {
+  let key = savedSharedKey(home)
+  let askedKey = 0
   let kept = Object.fromEntries(Object.entries(readKept(home)).filter(([agent, k]) => Object.hasOwn(SIGN_IN, agent) && Object.hasOwn(METHODS, k?.account?.method ?? '')))
+  if (!key) kept = Object.fromEntries(Object.entries(kept).map(([agent, k]) => [agent, { ...k, account: { ...k.account, mark: null } }]))
   let marked = markedAt(home)
   let checking = null
   let doubted = false
+  let settled = false
 
-  const report = () => Object.keys(SIGN_IN).map(agent => shown(kept[agent])).filter(Boolean)
+  const report = () => {
+    const list = Object.keys(SIGN_IN).map(agent => shown(kept[agent])).filter(Boolean)
+    return settled || list.length ? list : null
+  }
 
   function keep(changes) {
     const before = JSON.stringify(report())
     const was = JSON.stringify(kept)
     kept = { ...kept, ...changes }
-    if (JSON.stringify(kept) !== was) writeKept(home, kept)
+    if (JSON.stringify(kept) !== was) writePrivate(home, stateFile(home), kept)
     if (JSON.stringify(report()) !== before) onChange()
   }
 
+  async function learnKey() {
+    if (key) return
+    askedKey = Date.now()
+    const answer = await me({ timeout: KEY_MS }).catch(() => null)
+    if (!usable(answer?.accountsKey)) {
+      if (answer) askedKey = Infinity
+      return
+    }
+    key = answer.accountsKey
+    writePrivate(home, sharedKeyFile(home), { machineId: home.readConfig()?.machineId, key })
+  }
+
   async function checkAll() {
+    await learnKey()
     marked = markedAt(home)
     doubted = false
     const began = kept
-    const found = await Promise.all(Object.keys(SIGN_IN).map(async agent => [agent, await readAccount(agent, { command: commands[agent], home })]))
+    const found = await Promise.all(Object.keys(SIGN_IN).map(async agent => [agent, await readAccount(agent, { command: commands[agent], home, key })]))
     keep(Object.fromEntries(found.filter(([agent]) => kept[agent] === began[agent]).map(([agent, seen]) => [agent, follow(began[agent], seen, marked) ?? undefined])))
   }
 
   function check() {
     checking ??= checkAll()
       .catch(error => log(`Couldn't check the accounts on this computer: ${error.message}`))
-      .finally(() => { checking = null })
+      .finally(() => {
+        checking = null
+        const unknown = report() === null
+        settled = true
+        if (unknown) onChange()
+      })
     return checking
   }
 
   return {
     report,
     check,
-    due: () => markedAt(home) !== marked || doubted,
+    due: () => markedAt(home) !== marked || doubted || (!key && Date.now() - askedKey > KEY_AGAIN_MS),
     ended(agent, error) {
       const now = kept[agent]
       if (error === null) {
@@ -255,7 +317,6 @@ const WORDS = {
 
 const planName = plan => (plan ? `, ${plan} plan` : '')
 const describe = account => `${account.label}${planName(account.plan)}`
-const expired = account => account.expiresAt !== null && Date.parse(account.expiresAt) <= Date.now()
 
 export async function account(home, [action, agent, ...options], { commands, print }) {
   const known = Object.hasOwn(SIGN_IN, agent ?? '')
@@ -287,7 +348,7 @@ async function list(home, commands, print) {
     const row = connected?.find(a => a.agent === agent)
     if (seen.state === 'unclear') print(`${name}: couldn't check the sign-in.`)
     else if (!account) print(`${name}: not signed in. To sign in, run: ${leganHere()} account login ${agent}`)
-    else if (expired(account)) print(`${name}: ${describe(account)}. The sign-in has expired. To sign in again, run: ${leganHere()} account login ${agent}`)
+    else if (pastDate(account)) print(`${name}: ${describe(account)}. The sign-in has expired. To sign in again, run: ${leganHere()} account login ${agent}`)
     else print(`${name}: ${describe(account)}. ${connected ? (Object.hasOwn(WORDS, row?.state ?? '') ? WORDS[row.state] : WORDS.disconnected) : 'Signed in here.'}`)
   }
   return 0
@@ -309,11 +370,11 @@ async function login(home, agent, options, commands, print) {
     print(`${name}'s sign-in did not finish.`)
     return 1
   }
-  if (!account || expired(account)) {
+  if (!account || pastDate(account)) {
     print(`${name} still isn't signed in on this computer. Run the command again.`)
     return 1
   }
-  print(`${name} is signed in on this computer as ${describe(account)}. To use it for work orders, connect it in Legan (Settings, Computers).`)
+  print(`${name} is signed in on this computer as ${describe(account)}. Legan uses it, unless you disconnected ${name} here or used another account before: then connect it in Legan (Settings, Computers).`)
   return 0
 }
 

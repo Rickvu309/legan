@@ -9,6 +9,7 @@ import { sourceFacts } from './sources.ts'
 import { targetFor, workTargets } from './availability.ts'
 import { createGrants, type Grants } from './grants.ts'
 import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
+import { createHubs } from './hubs.ts'
 import { isBehind, LATEST_RUNNER_VERSION } from './install.ts'
 import { COLLECTION, createMirror, SHOWN_FIELDS } from './mirror.ts'
 import { neverOn, type ChangeHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
@@ -104,6 +105,7 @@ export const machines: Module<MachinesHandle> = {
     const records = use(workspace)
     records.policy(COLLECTION, { owner: 'machines', serverOwned: true, serverOwnedFields: SHOWN_FIELDS })
     records.policy('agentAccounts', { owner: 'machines', serverOwned: true })
+    records.policy('hubs', { owner: 'machines', serverOwned: true })
     const mirror = createMirror(platform, records)
     const changeHandlers: ChangeHandler[] = []
     let switchedOff = neverOn
@@ -118,12 +120,14 @@ export const machines: Module<MachinesHandle> = {
     }
     const signIns = createAccounts(context)
     const permits = createGrants(context, signIns.now)
-    const parts: Part[] = [signIns.part, permits.part]
-    const sweep = async () => (await mirror.sweep()) + (await signIns.sweep())
+    const hubs = createHubs(context)
+    const parts: Part[] = [hubs.part, signIns.part, permits.part]
+    const sweep = async () => (await mirror.sweep()) + (await signIns.sweep()) + (await hubs.sweep())
     const store = createStore(
       platform,
       mirror,
       async (tx, machine, change) => {
+        if (change === 'revoked') await hubs.lock(tx, machine.machineId)
         for (const handler of changeHandlers) await handler(tx, machine, change)
         for (const part of parts) await part.changed?.(tx, machine, change)
       },
@@ -164,6 +168,7 @@ export const machines: Module<MachinesHandle> = {
     }
 
     const recheck = async () => {
+      hubs.heard(null)
       for (const machineId of await store.revokedAmong([...held.keys()])) endHeld(machineId)
     }
 
@@ -174,7 +179,8 @@ export const machines: Module<MachinesHandle> = {
           const machineId = parseId('mach', payload)
           if (toLook) look(toLook)
           else if (machineId) endHeld(machineId)
-          else if (payload === null) recheck().catch(error => platform.log.warn('machines.recheck_failed', { error }))
+          else if (payload !== null) hubs.heard(payload)
+          else recheck().catch(error => platform.log.warn('machines.recheck_failed', { error }))
         })
         .then(() => recheck())
         .catch(error => {
@@ -199,7 +205,15 @@ export const machines: Module<MachinesHandle> = {
       const { machineId, accountId } = await requireMachine(c)
       const body = pollBody(platform.config.loopbackProxies).parse(await c.req.json())
       await listen()
-      if (!(await store.heartbeat(machineId, body))) throw unauthorized()
+      const hub = hubs.hold(machineId, accountId, body)
+      const alive = await store.heartbeat(machineId, body).catch(error => {
+        hub.end()
+        throw error
+      })
+      if (!alive) {
+        hub.end()
+        throw unauthorized()
+      }
       const running = body.running.flatMap(id => parseId('run', id) ?? [])
       const revoked = new AbortController()
       const set = held.get(machineId) ?? new Set()
@@ -210,13 +224,14 @@ export const machines: Module<MachinesHandle> = {
       looking.set(machineId, lookers.add(looks))
       if (askedJustNow(machineId)) looks.abort()
       const { holdMs, beatMs } = holds.get(platform) ?? { holdMs: POLL_HOLD_MS, beatMs: POLL_BEAT_MS }
-      const signal = AbortSignal.any([AbortSignal.timeout(holdMs), c.req.raw.signal, platform.shutdown, revoked.signal, left.signal, looks.signal])
+      const signal = AbortSignal.any([AbortSignal.timeout(holdMs), c.req.raw.signal, platform.shutdown, revoked.signal, left.signal, looks.signal, hub.signal])
       const wait = async (): Promise<RunnerCommand[]> => {
         try {
           if (handler) return await handler({ machineId, accountId, agents: body.agents, version: body.version ?? null, running, signal, closes: body.closes })
           if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))
           return []
         } finally {
+          hub.end()
           set.delete(revoked)
           if (!set.size) held.delete(machineId)
           lookers.delete(looks)
@@ -224,7 +239,7 @@ export const machines: Module<MachinesHandle> = {
         }
       }
       const hint = body.version && isBehind(body.version) ? { newestRunner: LATEST_RUNNER_VERSION } : {}
-      const answerOf = (commands: RunnerCommand[]) => ({ commands: looks.signal.aborted ? [...commands, { type: 'look' as const }] : commands, ...hint })
+      const answerOf = (commands: RunnerCommand[]) => ({ commands: looks.signal.aborted ? [...commands, { type: 'look' as const }] : commands, ...hint, ...hub.news() })
       const waiting = wait()
       const soon = await within(waiting, beatMs)
       if (soon && revoked.signal.aborted) throw unauthorized()
@@ -280,7 +295,10 @@ export const machines: Module<MachinesHandle> = {
       revoke: (accountId, machineId) => store.revoke(accountId, machineId, () => endHeld(machineId)),
       routes(app) {
         app.post('/machines/pairing', async c => c.json(await store.createPairingCode(await accounts.requireAccount(c))))
-        app.get('/machines', async c => c.json({ computers: await store.list(await accounts.requireAccount(c)) }))
+        app.get('/machines', async c => {
+          const accountId = await accounts.requireAccount(c)
+          return c.json({ computers: await store.list(accountId), hubs: hubs.open(accountId) })
+        })
         app.get('/machines/targets', async c => {
           const accountId = await accounts.requireAccount(c)
           const repository = c.req.query('repository')?.slice(0, 200) || null
@@ -314,7 +332,7 @@ export const machines: Module<MachinesHandle> = {
         })
         app.get('/runner/me', async c => {
           const { machineId, accountId } = await requireMachine(c)
-          return c.json({ machineId, accountsKey: await accountsKey(platform.db, accountId) })
+          return c.json({ machineId, accountsKey: await accountsKey(platform.db, accountId), hub: hubs.open(accountId) })
         })
         app.delete('/runner/me', async c => {
           const { machineId, accountId } = await requireMachine(c)

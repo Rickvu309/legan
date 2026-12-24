@@ -101,7 +101,7 @@ const WITH_COMMANDS = 'Your commands run in a sandbox. They can write only in th
 const withPackages = home => ` The packages of this repository are installed, so you can run its checks yourself. A tool that keeps its packages in the home folder finds them in ${home}: if it can't, put HOME=${home} in front of the command.`
 const WITHOUT_COMMANDS = 'You can read and edit files, but you can not run commands here. Do not say that you ran or tested anything.'
 
-function personalSettings() {
+export function personalSettings() {
   try {
     return JSON.parse(readFileSync(join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'settings.json'), 'utf8')) ?? {}
   } catch {
