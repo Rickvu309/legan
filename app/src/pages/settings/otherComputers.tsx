@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { Computer, Hub, OtherComputer, OtherComputers as Answer, OtherReason } from '../../../../shared/index.ts'
+import type { Computer, Hub, OtherComputer, OtherComputers as Answer, OtherConnection, OtherReason } from '../../../../shared/index.ts'
 import { useStore } from '../../lib/store.ts'
 import { recentText } from '../../lib/when.ts'
-import { Button, Icon, SettingsCard, SettingsRow, SettingsSection } from '../../design-system/index.ts'
+import { Button, Icon, SettingsCard, SettingsRow, SettingsSection, toast } from '../../design-system/index.ts'
 import { State, type DetailProps } from './computerList.tsx'
 import { useDates } from './dates.ts'
 import { otherComputerCalls } from './otherComputerCalls.ts'
@@ -10,6 +10,7 @@ import { failureOf } from './remoteChannels.ts'
 
 const NONE: Computer[] = []
 const ICON = 16
+const AGAIN_MS = 1000
 
 const factsOf = ({ id, name, status, pausedAt, proxy, runnerVersion }: Computer) => [id, name, status, pausedAt, proxy, runnerVersion]
 const hubFactsOf = ({ machine, on, accounts, callers }: Hub, id: string) => [machine, on, accounts.map(account => [account.id, account.on]), callers.filter(caller => caller.machine === id).map(({ state, refusal }) => [state, refusal])]
@@ -22,22 +23,30 @@ function useOthers(id: string) {
   const [answer, setAnswer] = useState<Answer | null | undefined>(undefined)
   const [failed, setFailed] = useState<unknown>(null)
   const [turn] = useState(() => ({ now: 0 }))
-  const read = useCallback(() => {
+  const read = useCallback(async () => {
     const mine = ++turn.now
-    otherComputerCalls.read(id).then(next => {
+    await otherComputerCalls.read(id).then(next => {
       if (mine !== turn.now) return
       setAnswer(next)
       setFailed(null)
     }, error => { if (mine === turn.now) setFailed(error) })
   }, [id, turn])
   useEffect(() => {
-    read()
+    void read()
     return () => { turn.now++ }
   }, [read, changed, turn])
+  const checking = !!answer && [...answer.others, answer.hub].some(line => line?.connection?.check?.state === 'checking')
   useEffect(() => {
-    window.addEventListener('focus', read)
-    return () => window.removeEventListener('focus', read)
-  }, [read])
+    const look = () => { if (!document.hidden) void read() }
+    const timer = checking ? setInterval(look, AGAIN_MS) : undefined
+    window.addEventListener('focus', look)
+    document.addEventListener('visibilitychange', look)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('focus', look)
+      document.removeEventListener('visibilitychange', look)
+    }
+  }, [read, checking])
   const hub = hubs?.find(one => one.callers.some(({ machine }) => machine === id))?.machine
   return { answer, failed, read, hub: computers.filter(computer => computer.id === hub), waiting: computers.filter(computer => computer.id !== id) }
 }
@@ -54,34 +63,65 @@ const STATES: Partial<Record<OtherReason, { tone: 'pending' | 'neutral'; label: 
   hub_waiting: { tone: 'neutral', label: 'Joining…' },
 }
 
-function StateOf({ reason }: Pick<OtherComputer, 'reason'>) {
-  if (reason === null) return <State tone="review">Can be used</State>
-  const { tone, label } = STATES[reason] ?? NOT_NOW
+function StateOf({ reason, connection }: Pick<OtherComputer, 'reason' | 'connection'>) {
+  if (reason === null && connection?.check?.state !== 'fails') return <State tone="review">Can be used</State>
+  const { tone, label } = (reason && STATES[reason]) ?? NOT_NOW
   return <State tone={tone}>{label}</State>
 }
 
-function Line({ name, seenAt, reason, text, warning }: OtherComputer) {
+function CheckOf({ mayCheck, text, check, target, onCheck }: OtherConnection & { target: string; onCheck: () => Promise<void> }) {
   const d = useDates()
+  const [asking, setAsking] = useState(false)
+  const busy = asking || check?.state === 'checking'
+  const press = async () => {
+    setAsking(true)
+    await onCheck()
+    setAsking(false)
+  }
+  return (
+    <>
+      <span className="pc-line" role="status">{check && <>{check.text}{check.at && ` Checked ${recentText(check.at) ?? d.when(check.at)}.`}</>}</span>
+      {text && <span className="pc-line">{text}</span>}
+      {mayCheck && <span className="pc-run"><Button size="sm" disabled={busy} aria-label={`Check connection to ${target}`} onClick={press}>{busy ? 'Checking…' : 'Check connection'}</Button></span>}
+    </>
+  )
+}
+
+function Line({ line: { name, seenAt, reason, text, warning, connection }, hub, onCheck }: { line: OtherComputer; hub: boolean; onCheck: () => Promise<void> }) {
+  const d = useDates()
+  const failed = connection?.check?.state === 'fails' ? connection.check.text : null
+  const told = failed !== null && (reason === null || failed === text)
   return (
     <SettingsRow className="pc-detail" icon={<Icon name="computer" size={ICON} />} label={name}
-      description={<>{text} {warning && `${warning} `}{seenAt ? <time dateTime={seenAt} title={d.full(seenAt)}>Last heard from {recentText(seenAt) ?? d.when(seenAt)}.</time> : 'Never heard from.'}</>}>
-      <StateOf reason={reason} />
+      description={<>
+        {!told && `${text} `}{warning && `${warning} `}{seenAt ? <time dateTime={seenAt} title={d.full(seenAt)}>Last heard from {recentText(seenAt) ?? d.when(seenAt)}.</time> : 'Never heard from.'}
+        {connection && <CheckOf {...connection} target={hub ? `the hub on ${name}` : name} onCheck={onCheck} />}
+      </>}>
+      <StateOf reason={reason} connection={connection} />
     </SettingsRow>
   )
 }
 
-const BLIND = 'Legan can’t see a firewall or a rule in Tailscale that blocks the way.'
+const BLIND = 'Legan can’t see a firewall or a rule in Tailscale that blocks the way until you check the connection.'
 
-type ReachProps = { title: string; description: string; couldNot: string; lines: readonly OtherComputer[] | undefined; waiting: readonly Computer[]; failed: unknown; read: () => void }
+type ReachProps = { title: string; description: string; couldNot: string; lines: readonly OtherComputer[] | undefined; waiting: readonly Computer[]; failed: unknown; read: () => Promise<void>; id: string; hub: boolean }
 
-function Reach({ title, description, couldNot, lines, waiting, failed, read }: ReachProps) {
+function Reach({ title, description, couldNot, lines, waiting, failed, read, id, hub }: ReachProps) {
+  const check = async (holder: string) => {
+    try {
+      await otherComputerCalls.check(id, holder, hub ? 'hub' : 'accounts')
+    } catch (error) {
+      toast(failureOf(error)?.message ?? 'Couldn’t check it. Try again.', { tone: 'error' })
+    }
+    await read()
+  }
   if (!(lines ?? waiting).length) return null
   return (
     <SettingsSection className="s-section" title={title} aria-busy={!lines && !failed} description={`${description} ${BLIND}`}>
       <SettingsCard flush>
         {failed ? (
           <SettingsRow label={couldNot} description={failureOf(failed)?.message}><Button onClick={read}>Try again</Button></SettingsRow>
-        ) : lines ? lines.map(line => <Line key={line.id} {...line} />)
+        ) : lines ? lines.map(line => <Line key={line.id} line={line} hub={hub} onCheck={() => check(line.id)} />)
           : waiting.map(({ id, name }) => <SettingsRow key={id} className="pc-detail" icon={<Icon name="computer" size={ICON} />} label={name} description="Checking…" />)}
       </SettingsCard>
     </SettingsSection>
@@ -91,11 +131,11 @@ function Reach({ title, description, couldNot, lines, waiting, failed, read }: R
 function Others({ computer, builds }: DetailProps & { builds: boolean }) {
   const { answer, failed, read, hub, waiting } = useOthers(computer.id)
   if (answer === null) return null
-  const shared = { failed, read }
+  const shared = { failed, read, id: computer.id }
   return (
     <>
-      <Reach {...shared} title="The hub it uses" couldNot="Couldn’t check the hub" description={`Whether ${computer.name} can use it, from what both computers last reported.`} lines={answer && (answer.hub ? [answer.hub] : [])} waiting={hub} />
-      {builds && <Reach {...shared} title="Accounts on your other computers" couldNot="Couldn’t check your other computers" description={`Whether a build on ${computer.name} can use them, from what each computer last reported.`} lines={answer?.others} waiting={waiting} />}
+      <Reach {...shared} hub title="The hub it uses" couldNot="Couldn’t check the hub" description={`Whether ${computer.name} can use it, from what both computers last reported.`} lines={answer && (answer.hub ? [answer.hub] : [])} waiting={hub} />
+      {builds && <Reach {...shared} hub={false} title="Accounts on your other computers" couldNot="Couldn’t check your other computers" description={`Whether a build on ${computer.name} can use them, from what each computer last reported.`} lines={answer?.others} waiting={waiting} />}
     </>
   )
 }
