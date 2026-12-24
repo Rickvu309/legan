@@ -103,6 +103,10 @@ test('the counting rule the project history shares with the app runs both the se
   }
 })
 
+test('the list of Office tools also runs the lanes of the app that holds its copy', () => {
+  assertSelects(['server/src/modules/documents/tools.json'], { lanes: ['static', 'ui', 'stories', 'parity', 'cli-unit', 'server', 'site', 'image', 'journeys'], stories: 'affected' })
+})
+
 test('a change only under server/, runner/, .railway/ or site/ runs only its own lanes, its package files included', () => {
   for (const path of ['server/src/modules/runs/pack.yml', 'server/src/modules/runs/pack_todo.yml']) assertSelects([path], factory)
   assertSelects(['server/AGENTS.md'], server)
