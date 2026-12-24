@@ -92,6 +92,7 @@ export type ActivityItem = {
   reactions?: Record<string, string[]>
   delivery?: Delivery
   source?: MessageSource
+  outside?: boolean
   document?: string
   version?: number
 }
