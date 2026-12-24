@@ -877,7 +877,7 @@ async function signInAt(where, address, email, slug) {
 
 async function checkMove() {
   backendOrigin = backend.origin
-  move = { TASK_ORIGIN: taskOrigin }
+  move = { SITE_ORIGIN: oldOrigin }
   const slug = 'move-studio'
   const email = 'move@example.com'
   const page = `/${slug}/inbox?a=b#c`

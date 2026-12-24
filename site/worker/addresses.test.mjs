@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import worker from './index.js'
 import { safeNext } from '../../app/src/lib/address.ts'
-import { FACTORY_PAGES } from '../../app/src/lib/places/places.ts'
+import { PRODUCTS } from '../products.js'
 import { STAYS_ON_SITE, addressOf, samePageAt } from './addresses.js'
 import { APP_CSP, APP_HEADERS } from './headers.js'
 
@@ -81,7 +81,7 @@ afterEach(() => {
   STAYS_ON_SITE.clear()
 })
 
-const settings = (move, extra = {}) => ({ ASSETS, BACKEND_ORIGIN: API, TASK_ORIGIN: TASK, FACTORY_ORIGIN: FACTORY, ...(move === undefined ? {} : { TASK_MOVE: move }), ...(move === 'split' ? { SPLIT_SINCE: SINCE } : {}), ...extra })
+const settings = (move, extra = {}) => ({ ASSETS, BACKEND_ORIGIN: API, SITE_ORIGIN: SITE, ...(move === undefined ? {} : { TASK_MOVE: move }), ...(move === 'split' ? { SPLIT_SINCE: SINCE } : {}), ...extra })
 const ask = (address, { cookie, method = 'GET', headers = {}, env = settings('on') } = {}) =>
   worker.fetch(new Request(address, { method, headers: { ...(cookie ? { cookie: `__Host-legan_session=${cookie}` } : {}), ...headers } }), env)
 
@@ -194,7 +194,7 @@ const PEOPLE = [...SESSIONS.flatMap(site => SESSIONS.flatMap(task => SESSIONS.ma
 const jarOf = person => Object.fromEntries(ALL.map((origin, i) => [origin, person[i]]).filter(([, session]) => session !== 'none')
   .map(([origin, session]) => [origin, { live: `${NAMES.get(origin)}-token`, new: `new-${NAMES.get(origin)}`, dead: 'dead' }[session]]))
 const inWorkspace = path => path.split('?')[0].split('/').filter(Boolean)[1]
-const livesAt = path => (FACTORY_PAGES.has(inWorkspace(path)) ? FACTORY : TASK)
+const livesAt = path => (PRODUCTS.find(product => product.key === 'factory').pages.includes(inWorkspace(path)) ? FACTORY : TASK)
 
 test('no page at any address goes in a circle or takes more steps than the way to legan.app and back, in any state, for anyone, and in split every app page ends where it lives', async () => {
   live.set('factory-token', FACTORY)
@@ -274,7 +274,7 @@ test('split: signing in leads to the page that offers the apps at legan.app, and
 })
 
 test('split: every app page and the page that offers the apps say where each app lives, the apps alone name the addresses their text may be at, and no other state says it', async () => {
-  const tag = `<meta name="legan-places" content="factory=${FACTORY} task=${TASK}">\n`
+  const tag = `<meta name="legan-places" content="task=${TASK} factory=${FACTORY}">\n`
   for (const [page, body, others] of [[FACTORY + '/acme/factory', SHELL, `${SITE} ${TASK}`], [TASK + '/acme/issues', SHELL, SITE], [TASK + '/acme', SHELL, SITE], [SITE + '/acme', CHOOSE, null]]) {
     const res = await ask(page, { cookie: 'site-token', env: settings('split') })
     assert.equal(await res.text(), body.replace('</head>', (others ? `<meta name="legan-other-address" content="${others}">\n` : '') + tag + '</head>'), page)
@@ -291,16 +291,96 @@ test('split: every app page and the page that offers the apps say where each app
 const roleOf = (origin, state, extra) => addressOf(new URL(origin + '/acme'), settings(state, extra))
 
 test('split: the address says its role, its app and every other address, keeps the sign-ins linked, and names where its text may be', () => {
-  for (const [origin, serves, app, other, textAt] of [[SITE, 'hub', null, TASK, null], [TASK, 'task', 'task', SITE, SITE], [FACTORY, 'factory', 'factory', TASK, `${SITE} ${TASK}`]]) {
-    assert.deepEqual(roleOf(origin, 'split'), { serves, app, places: { factory: FACTORY, task: TASK }, other, others: ALL.filter(one => one !== origin), linked: true, textAt, end: SITE, hub: SITE })
+  for (const [origin, serves, app, home, other, textAt] of [[SITE, 'hub', null, '', TASK, null], [TASK, 'app', 'task', '', SITE, SITE], [FACTORY, 'app', 'factory', '/factory', TASK, `${SITE} ${TASK}`]]) {
+    assert.deepEqual(roleOf(origin, 'split'), { serves, app, home, places: { factory: FACTORY, task: TASK }, other, others: ALL.filter(one => one !== origin), linked: true, textAt, end: SITE, hub: SITE })
     for (const state of STATES.filter(state => state !== 'split')) assert.deepEqual([roleOf(origin, state).hub, roleOf(origin, state).app, roleOf(origin, state).places], [null, null, null])
   }
 })
 
-test('split without a Factory address of its own is the move, never a Factory at legan.app or in the task app’s place', () => {
-  for (const FACTORY_ORIGIN of [undefined, '', 'nonsense', SITE, TASK]) {
-    for (const origin of [SITE, TASK]) assert.deepEqual(roleOf(origin, 'split', { FACTORY_ORIGIN }), roleOf(origin, 'on', { FACTORY_ORIGIN }), `${origin}, ${FACTORY_ORIGIN}`)
+async function withList(change, run) {
+  const before = [...PRODUCTS]
+  const products = structuredClone(before)
+  change(products)
+  PRODUCTS.splice(0, PRODUCTS.length, ...products)
+  try {
+    await run(products)
+  } finally {
+    PRODUCTS.splice(0, PRODUCTS.length, ...before)
   }
+}
+
+const OFFICE = 'https://office.legan.app'
+const CRM = 'https://crm.legan.app'
+const officeOpens = products => Object.assign(products.find(product => product.key === 'task'), { name: 'Office', address: OFFICE, oldAddresses: [TASK] })
+const crmOpens = products => products.push({ key: 'crm', name: 'CRM', icon: 'project', line: 'Keep customers.', address: CRM, open: true, pages: ['customers'], home: '/customers', oldAddresses: [], stage: 'Beta' })
+
+test('every pair of addresses and every kind of page of the list: one step to the page’s own address, two at most through a sign-in, and no circle, with Office and a new product in the list', async () => {
+  for (const change of [() => {}, officeOpens, crmOpens, products => (officeOpens(products), crmOpens(products))]) {
+    await withList(change, async products => {
+      const apps = products.filter(product => product.open)
+      const main = apps.find(product => product.pages === '*')
+      const old = apps.flatMap(product => product.oldAddresses)
+      const env = settings('split')
+      for (const app of apps) for (const start of [SITE, ...apps.map(one => one.address), ...old]) {
+        for (const word of app === main ? ['issues', 'settings'] : app.pages) {
+          const page = `/acme/${word}/x?a=b`
+          for (const path of [page, loginFor(page)]) {
+            const jar = { [app.address]: 'site-token' }
+            const end = await follow(start + path, { jar, env })
+            assert.equal(end.at, app.address + page, end.seen.join(' -> '))
+            const origins = end.seen.map(at => new URL(at).origin)
+            const steps = origins.filter((origin, i) => i && origin !== origins[i - 1]).length
+            if (path === page) assert.equal(end.seen.length, start === app.address ? 1 : 2, end.seen.join(' -> '))
+            else assert.ok(steps <= 2, end.seen.join(' -> '))
+          }
+        }
+      }
+      for (const app of apps) assert.equal((await follow(app.address + '/acme', { jar: { [app.address]: 'site-token' }, env })).at, app.address + '/acme' + app.home)
+      for (const page of ['/', '/acme', '/login']) assert.equal((await follow(SITE + page, { env, headers: {} })).res.status, 200, page)
+    })
+  }
+})
+
+test('Office opens with the list alone: legan.app stays the hub, office. is the app, and task. leads every page there but answers /api and /kept itself', async () => {
+  await withList(officeOpens, async () => {
+    const env = settings('split')
+    const places = { task: OFFICE, factory: FACTORY }
+    assert.deepEqual(roleOf(SITE, 'split'), { serves: 'hub', app: null, home: '', places, other: OFFICE, others: [OFFICE, FACTORY, TASK], linked: true, textAt: null, end: SITE, hub: SITE })
+    assert.deepEqual(roleOf(OFFICE, 'split'), { serves: 'app', app: 'task', home: '', places, other: SITE, others: [SITE, FACTORY, TASK], linked: true, textAt: `${SITE} ${TASK}`, end: SITE, hub: SITE })
+    assert.equal(roleOf(FACTORY, 'split').textAt, `${SITE} ${OFFICE} ${TASK}`)
+    for (const path of ['/', '/acme/issue/LEG-1?tab=a', '/login?next=%2Facme%2Finbox', '/app/issues', '/logout', '/robots.txt']) {
+      const res = await ask(TASK + path, { cookie: 'task-token', env })
+      assert.deepEqual([res.status, res.headers.get('location')], [302, OFFICE + path])
+    }
+    const kept = await ask(TASK + '/kept', { cookie: 'task-token', env })
+    assert.equal(kept.status, 200)
+    assert.ok((await kept.text()).includes(`<meta name="legan-other-address" content="${SITE} ${OFFICE} ${FACTORY}">\n<meta name="legan-places" content="task=${OFFICE} factory=${FACTORY}">`))
+    for (const path of NEVER_REDIRECTED) for (const origin of [SITE, OFFICE, TASK]) assert.ok(!REDIRECTS.includes((await ask(origin + path, { env })).status), origin + path)
+    assert.equal(roleOf(OFFICE, 'on').serves, 'app')
+    assert.deepEqual([roleOf(SITE, 'on').serves, roleOf(SITE, 'on').other, roleOf(TASK, 'on').other], ['moved', OFFICE, OFFICE])
+  })
+})
+
+test('an address with another beginning is never read as ours: nothing is cut off a setting', () => {
+  const env = { ...settings('split'), SITE_ORIGIN: 'https://task.example.test' }
+  assert.deepEqual(addressOf(new URL('https://task.example.test/acme'), env).places, { task: 'https://task.task.example.test', factory: 'https://factory.task.example.test' })
+  assert.equal(addressOf(new URL('https://task.example.test/acme'), env).hub, 'https://task.example.test')
+})
+
+test('a product whose address is not open has its pages in the app the person is in, and nobody is sent to its address', async () => {
+  const env = settings('split')
+  for (const path of ['/acme/router', '/acme/router/hubs?a=b', '/acme/bot']) {
+    for (const own of [TASK, FACTORY]) {
+      const res = await ask(own + path, { cookie: 'site-token', env })
+      assert.deepEqual([res.status, kindOf(await res.text())], [200, 'app'], own + path)
+      assert.equal((await follow(own + loginFor(path), { jar: { [own]: 'site-token' }, env })).at, own + path)
+    }
+    assert.equal((await follow(SITE + path, { jar: { [TASK]: 'site-token' }, env })).at, TASK + path)
+  }
+  await withList(products => Object.assign(products.find(product => product.key === 'router'), { open: true, icon: 'project' }), async () => {
+    const res = await ask(TASK + '/acme/router', { cookie: 'site-token', env })
+    assert.deepEqual([res.status, res.headers.get('location')], [302, 'https://router.legan.app/acme/router'])
+  })
 })
 
 test('before the split the Factory’s address leads every page to the same page of the task app, and serves only /kept itself once there was a move', async () => {
@@ -387,7 +467,7 @@ test('split: /kept answers our other addresses alone, and says where each app li
     const others = ALL.filter(origin => origin !== own).join(' ')
     const res = await ask(own + '/kept', { env: settings('split') })
     assert.match(res.headers.get('content-security-policy'), new RegExp(`frame-ancestors ${others}$`))
-    assert.ok((await res.text()).includes(`<meta name="legan-other-address" content="${others}">\n<meta name="legan-places" content="factory=${FACTORY} task=${TASK}">\n<script`))
+    assert.ok((await res.text()).includes(`<meta name="legan-other-address" content="${others}">\n<meta name="legan-places" content="task=${TASK} factory=${FACTORY}">\n<script`))
   }
 })
 
@@ -431,10 +511,10 @@ test('a path that names another site never leads there', async () => {
   }
 })
 
-test('without TASK_ORIGIN nothing changes, whatever TASK_MOVE says', async () => {
-  for (const TASK_ORIGIN of [undefined, '', 'not an address']) {
+test('without SITE_ORIGIN nothing changes, whatever TASK_MOVE says', async () => {
+  for (const SITE_ORIGIN of [undefined, '', 'not an address']) {
     for (const TASK_MOVE of ['on', undefined]) {
-      const env = { ASSETS, BACKEND_ORIGIN: API, TASK_ORIGIN, TASK_MOVE }
+      const env = { ASSETS, BACKEND_ORIGIN: API, SITE_ORIGIN, TASK_MOVE }
       const shell = await ask(SITE + '/acme', { cookie: 'site-token', env })
       assert.equal(await shell.text(), SHELL)
       assert.equal(shell.headers.get('content-security-policy'), APP_CSP)
@@ -450,13 +530,13 @@ test('without TASK_ORIGIN nothing changes, whatever TASK_MOVE says', async () =>
 })
 
 test('the settings are read on every request, and the address is the whole host with its port', async () => {
-  const env = { ASSETS, BACKEND_ORIGIN: API, TASK_ORIGIN: 'http://task.legan.localhost:4100' }
+  const env = { ASSETS, BACKEND_ORIGIN: API, SITE_ORIGIN: 'http://legan.localhost:4100' }
   const old = 'http://legan.localhost:4100/acme?a=b'
   assert.equal((await ask(old, { env })).status, 200)
   env.TASK_MOVE = 'on'
   assert.equal((await ask(old, { env })).headers.get('location'), 'http://task.legan.localhost:4100/acme?a=b')
   assert.equal((await ask('http://task.legan.localhost:4200/acme', { env })).headers.get('location'), 'http://task.legan.localhost:4100/acme')
-  assert.match(await (await ask('http://task.legan.localhost:4100/acme', { env })).text(), /<meta name="legan-other-address" content="http:\/\/legan\.localhost:4100">/)
+  assert.match(await (await ask('http://task.legan.localhost:4100/acme', { env })).text(), /<meta name="legan-other-address" content="http:\/\/legan\.localhost:4100 http:\/\/factory\.legan\.localhost:4100">/)
   env.TASK_MOVE = 'off'
   assert.equal((await ask(old, { env })).status, 200)
 })
@@ -890,9 +970,11 @@ test('each move leaves one line with the kind of page and nothing about who or w
 test('the published settings name the new address, keep the switch out, and keep the Worker name that task email is bound to', () => {
   const config = JSON.parse(readFileSync(join(import.meta.dirname, '../wrangler.jsonc'), 'utf8'))
   assert.equal(config.name, 'legan-web')
+  assert.equal(config.vars.SITE_ORIGIN, SITE)
   assert.equal(config.vars.TASK_ORIGIN, TASK)
   assert.equal('TASK_MOVE' in config.vars, false)
   assert.equal(config.vars.FACTORY_ORIGIN, FACTORY)
-  assert.deepEqual(config.routes.map(route => route.pattern), ['legan.app', 'www.legan.app', 'task.legan.app', 'factory.legan.app'])
+  const answers = PRODUCTS.flatMap(product => [...(product.open ? [product.address] : []), ...product.oldAddresses]).map(address => new URL(address).host)
+  assert.deepEqual(config.routes.map(route => route.pattern), ['legan.app', 'www.legan.app', ...answers])
   assert.ok(config.routes.every(route => route.custom_domain === true))
 })
