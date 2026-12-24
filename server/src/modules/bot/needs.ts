@@ -3,7 +3,7 @@ import { safeTitle, short } from './words.ts'
 
 export type Need = { id: string; reason: 'waiting' | 'finished' | 'failed' | 'due' | 'working'; title: string; key: string | null; step: string }
 
-export type NeedsReader = { list(accountId: AccountId): Promise<Need[]> }
+export type NeedsReader = { list(accountId: AccountId): Promise<Need[]>; zone(accountId: AccountId): Promise<string | null> }
 
 const GROUPS: ReadonlyArray<{ heading: string; reasons: ReadonlyArray<Need['reason']> }> = [
   { heading: 'Needs you', reasons: ['waiting', 'failed', 'due'] },

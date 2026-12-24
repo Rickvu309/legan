@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { z } from 'zod'
+import { parseId } from './ids.ts'
 
 export const PACKAGE_VERSION: string = (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string }).version
 
@@ -37,6 +38,12 @@ const schema = z.object({
   SITE_ORIGIN: origin,
   TASK_ORIGIN: optionalText.pipe(origin.optional()),
   FACTORY_ORIGIN: optionalText.pipe(origin.optional()),
+  BOT_THREAD: z.enum(['off', 'list', 'on']).default('off'),
+  BOT_THREAD_ACCOUNTS: z
+    .string()
+    .default('')
+    .transform(value => new Set(value.split(',').map(id => id.trim()).filter(Boolean)))
+    .refine(ids => [...ids].every(id => parseId('acct', id)), 'must be workspace ids with commas between them'),
   FILES_DIR: z.string().min(1).default('data/files'),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   EDGE_SECRET: z
@@ -133,6 +140,8 @@ export type ChannelsConfig = {
   perHour: { work: number; chat: number }
 }
 
+export type BotConfig = { thread: 'off' | 'list' | 'on'; accounts: ReadonlySet<string> }
+
 export type DecksConfig = { on: boolean; working: number; awake: number; memoryMb: number }
 
 export type S3Config = {
@@ -157,6 +166,7 @@ export type Config = {
   taskResendApiKey: Secret<string> | null
   mailFrom: string | null
   channels: ChannelsConfig
+  bot: BotConfig
   decks: DecksConfig
   s3: S3Config | null
   loopbackProxies: boolean
@@ -192,6 +202,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
       worker: true,
       perHour: { work: e.CHANNELS_WORK_PER_HOUR, chat: e.CHANNELS_CHAT_TURNS_PER_HOUR },
     },
+    bot: { thread: e.BOT_THREAD, accounts: e.BOT_THREAD_ACCOUNTS },
     decks: { on: e.DECK_ENGINE === 'on', working: e.DECKS_WORKING, awake: e.DECKS_AWAKE, memoryMb: e.DECK_MEMORY_MB },
     s3:
       e.S3_ENDPOINT && e.S3_BUCKET && e.S3_ACCESS_KEY_ID && e.S3_SECRET_ACCESS_KEY

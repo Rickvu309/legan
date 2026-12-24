@@ -3,6 +3,8 @@ import { test, type TestContext } from 'node:test'
 import { newId, type AccountId, type Module } from '../../platform/index.ts'
 import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
+import { machines } from '../machines/index.ts'
+import { workspace } from '../workspace/index.ts'
 import { PAGE, pageQuery, type Page } from './entries.ts'
 import { bot, type BotHandle, type NewEntry } from './index.ts'
 
@@ -19,7 +21,7 @@ async function setup(t: TestContext) {
       return {}
     },
   }
-  const { app, platform } = await testApp([identity, bot, probe], { start: AT })
+  const { app, platform } = await testApp([identity, workspace, machines, bot, probe], { start: AT })
   t.after(() => platform.close())
   if (!handle) throw new Error('bot did not start')
   const { accountId, headers } = await testSignIn(app, platform, 'an@khachhang.vn')

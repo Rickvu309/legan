@@ -71,3 +71,11 @@ test('new decks come from the new engine unless the setting says off, and a miss
   assert.equal(loadConfig({ ...base, DECK_ENGINE: 'off' }).decks.on, false)
   assert.throws(() => loadConfig({ ...base, DECK_ENGINE: 'Off' }), /DECK_ENGINE/)
 })
+
+test('the conversation is off unless BOT_THREAD says so, its list holds workspace ids, and a wrong entry stops the server without showing it', () => {
+  const [one, two] = [`acct_${'0'.repeat(26)}`, `acct_${'1'.repeat(26)}`]
+  assert.deepEqual(loadConfig(base).bot, { thread: 'off', accounts: new Set() })
+  assert.deepEqual(loadConfig({ ...base, BOT_THREAD: 'list', BOT_THREAD_ACCOUNTS: ` ${one}, ${two},` }).bot, { thread: 'list', accounts: new Set([one, two]) })
+  assert.throws(() => loadConfig({ ...base, BOT_THREAD: 'On' }), /BOT_THREAD/)
+  assert.throws(() => loadConfig({ ...base, BOT_THREAD_ACCOUNTS: 'owner@example.com' }), (error: Error) => /BOT_THREAD_ACCOUNTS: must be workspace ids/.test(error.message) && !error.message.includes('owner@'))
+})

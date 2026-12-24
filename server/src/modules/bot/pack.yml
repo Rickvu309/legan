@@ -3,7 +3,9 @@ dependencies:
   - server/src/platform#runtime
   - server/src/platform#testing
   - server/src/modules/identity
+  - server/src/modules/workspace
+  - server/src/modules/machines
 public: [index.ts]
 enforce_public_types: true
 max_public_names: 6
-owns_tables: [bot_entries]
+owns_tables: [bot_entries, bot_turns, bot_turn_entries, bot_people]

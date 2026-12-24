@@ -45,6 +45,8 @@ export default defineRailway(() => {
         'api/CHANNELS_TOKEN_KEY',
         'api/CHANNELS_WORK_PER_HOUR',
         'api/CHANNELS_CHAT_TURNS_PER_HOUR',
+        'api/BOT_THREAD',
+        'api/BOT_THREAD_ACCOUNTS',
         'api/TASK_EMAIL_DOMAIN',
         'api/TASK_EMAIL_FROM',
         'api/DECKS_WORKING',

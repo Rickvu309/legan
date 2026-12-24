@@ -2,8 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { newId } from '../../platform/index.ts'
 import { testSignIn } from '../identity/index.ts'
+import { CAPS } from './prompt.ts'
 import { answered, AT, chat, CODEX } from './testing/chat.ts'
 import { WAIT } from './turns.ts'
+import { tokens } from './words.ts'
 
 const HOUR = 60 * 60_000
 
@@ -380,4 +382,26 @@ test('a deleted message leaves its waiting turn, and an empty turn ends without 
   c.at(1000)
   assert.equal(await c.next(), null)
   assert.deepEqual([await c.states(), await c.said()], [['done', 'stopped'], []])
+})
+
+test('with 7,000 messages the prompt is as large as with 200', async t => {
+  const c = await chat(t)
+  await c.computer('Office Mac')
+  const size = async (count: number) => {
+    await c.db.query(
+      `insert into bot_entries (id, account_id, key, kind, author, origin, channel, text, at, changed_at)
+       select 'ent_' || $3 || '_' || n, $1, 'f' || $3 || '_' || n, 'message', 'person', 'own', 'telegram', repeat('The budget of client A. ', 8), $2::timestamptz - n * interval '1 minute', $2 from generate_series(1, $3::int) n`,
+      [c.accountId, c.platform.clock.now(), count],
+    )
+    await c.write('What is due?')
+    c.at(1000)
+    const turn = await c.next()
+    assert.ok(turn)
+    await c.end(turn.id, answered('Nothing.'))
+    await c.db.query('delete from bot_entries')
+    return tokens(turn.prompt)
+  }
+  const small = await size(200)
+  const large = await size(7000)
+  assert.ok(Math.abs(large - small) < 40 && large <= CAPS.recent + CAPS.rules + CAPS.now, `${small} and ${large}`)
 })
