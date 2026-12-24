@@ -4,6 +4,7 @@ import { LINE_LIMIT, type ChangeEntry } from './entries.ts'
 import { HUNK_HEAD, CODE_PAD, lastAtOrBefore, layoutChanges, ROW, type EntryLayout } from './layout.ts'
 import { safeEnd, squeezed, visibleText, type LineKind, type PatchHunk, type PatchLine } from './parse.ts'
 import { ChangeCounts, FilePath, shortPath, VisibleText, WholeLineDialog, type WholeLine } from './parts.tsx'
+import { Unnamed } from '../Unnamed.tsx'
 import { LoadingLines, PaneHead, PatchNotice } from './PaneHead.tsx'
 import { useChanges, type ChangesInput } from './useChanges.ts'
 import './changes.css'
@@ -123,9 +124,9 @@ function Code({ entry, layout, from, to, onWhole }: { entry: ChangeEntry; layout
   )
 }
 
-type FileProps = { id: string; entry: ChangeEntry; layout: EntryLayout; top: number; from: number; to: number; onToggle: (key: string) => void; onWhole: ShowLine }
+type FileProps = { id: string; entry: ChangeEntry; layout: EntryLayout; top: number; unnamed: boolean; from: number; to: number; onToggle: (key: string) => void; onWhole: ShowLine }
 
-const File = memo(function File({ id, entry, layout, top, from, to, onToggle, onWhole }: FileProps) {
+const File = memo(function File({ id, entry, layout, top, unnamed, from, to, onToggle, onWhole }: FileProps) {
   const { open, head, note } = layout
   const folds = entry.shown !== 'waiting'
   const codeTop = head + entry.notes.length * note
@@ -137,6 +138,7 @@ const File = memo(function File({ id, entry, layout, top, from, to, onToggle, on
         <FilePath path={entry.path} />
       </span>
       <span className="fac-cg-file-meta">
+        {unnamed && <span className="fac-cg-file-hint is-unnamed">Not explained</span>}
         <span className={`diffv-status is-${entry.change}`}>{CHANGE_WORD[entry.change]}</span>
         {!open && (entry.shown === 'none' || entry.shown === 'part') && <span className="fac-cg-file-hint">{entry.shown === 'none' ? 'Not shown here' : 'Shown in part'}</span>}
         <ChangeCounts added={entry.added} removed={entry.removed} />
@@ -161,9 +163,11 @@ export type { PatchSource } from './useChanges.ts'
 
 export type Seek = { path: string }
 
-export type ChangesPaneProps = ChangesInput & { machine: string; branch: string; seek?: Seek | null; onShown?: (whole: boolean | null) => void }
+const NONE: ReadonlySet<string> = new Set()
 
-export function ChangesPane({ machine, branch, seek = null, onShown, ...input }: ChangesPaneProps) {
+export type ChangesPaneProps = ChangesInput & { machine: string; branch: string; unnamed?: ReadonlySet<string>; seek?: Seek | null; onShown?: (whole: boolean | null) => void }
+
+export function ChangesPane({ machine, branch, unnamed = NONE, seek = null, onShown, ...input }: ChangesPaneProps) {
   const state = useChanges(input)
   const shownWhole = state.patch === 'loading' ? null : state.whole
   useEffect(() => onShown?.(shownWhole), [onShown, shownWhole])
@@ -284,12 +288,13 @@ export function ChangesPane({ machine, branch, seek = null, onShown, ...input }:
     <div className={'fac-cg' + (layout.narrow ? ' is-narrow' : '')} style={{ '--fac-cg-sticky-top': stickyTop + 'px' } as CSSProperties}>
       <PaneHead state={state} barRef={bar} />
       <PatchNotice state={state} machine={machine} branch={branch} />
+      <Unnamed paths={entries.flatMap(({ path }) => unnamed.has(path) ? [path] : [])} />
       {listed ? <div ref={root} className="fac-cg-list" style={{ height: layout.height }} onKeyDown={headKeys}
         onFocus={event => setFocused(event.target.closest<HTMLElement>('[data-key]')?.dataset['key'] ?? null)} onBlur={() => setFocused(null)}>
         {[...drawn].sort((a, b) => a - b).map(i => {
           const entry = entries[i]!, place = layout.entries[i]!, top = layout.tops[i]!
           return (
-            <File key={entry.key} id={`${id}-${i}`} entry={entry} layout={place} top={top} onToggle={toggle} onWhole={setWhole}
+            <File key={entry.key} id={`${id}-${i}`} entry={entry} layout={place} top={top} unnamed={unnamed.has(entry.path)} onToggle={toggle} onWhole={setWhole}
               from={everything ? 0 : Math.min(place.height, Math.max(0, view.top - top))} to={everything ? place.height : Math.max(0, Math.min(place.height, view.bottom - top))} />
           )
         })}
