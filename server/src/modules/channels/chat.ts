@@ -3,8 +3,10 @@ import type { BotHandle } from '../bot/index.ts'
 import type { DocumentsHandle } from '../documents/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
+import type { Accounts } from './accounts.ts'
 import type { Channels } from './channel.ts'
 import { createForget } from './forget.ts'
+import type { Replies } from './reply.ts'
 import type { Sender } from './send.ts'
 import { isStep, type Steps } from './steps.ts'
 import { INBOUND_NOTIFY } from './store.ts'
@@ -24,7 +26,7 @@ function keepingLines(markdown: string): string {
   }).join('\n')
 }
 
-export function joinConversation({ platform, conversation, channels, sender, steps, work, records, docs }: { platform: Platform; conversation: BotHandle; channels: Channels; sender: Sender; steps: Pick<Steps, 'letGo'>; work: RunsHandle; records: WorkspaceHandle; docs: Pick<DocumentsHandle, 'blocks'> }): void {
+export function joinConversation({ platform, conversation, channels, sender, steps, work, records, docs, accounts, replies }: { platform: Platform; conversation: BotHandle; channels: Channels; sender: Sender; steps: Pick<Steps, 'letGo'>; work: RunsHandle; records: WorkspaceHandle; docs: Pick<DocumentsHandle, 'blocks'>; accounts: Pick<Accounts, 'state'>; replies: Pick<Replies, 'tells'> }): void {
   const { db, clock, log } = platform
   const chats = channels.all().flatMap(([id, { adapter }]) => (adapter.chats ? [id] : []))
 
@@ -84,11 +86,20 @@ export function joinConversation({ platform, conversation, channels, sender, ste
     async typing(accountId, channel) {
       await channels.of(channel).adapter.typing(accountId)
     },
-    async speak({ accountId, key, channel, text, origin, replyTo, answer }) {
+    tells: replies.tells,
+    async reach(accountId) {
+      const { email, telegram } = await accounts.state(accountId)
+      const linkedAt = telegram.available ? telegram.bot?.linked?.linkedAt : undefined
+      return {
+        telegram: { name: 'Telegram', connected: !!linkedAt, linkedAt: linkedAt ? new Date(linkedAt) : null, carriesNotices: true },
+        email: { name: 'Email', connected: email.available && email.senders.some(one => one.status === 'allowed'), linkedAt: null, carriesNotices: false },
+      }
+    },
+    async speak({ accountId, key, channel, text, origin, replyTo, answer, itemId = null }) {
       const address = await channels.of(channel).adapter.chatAddress(accountId, replyTo)
       if (!address) return
       const read = answer && await docs.blocks(keepingLines(answer.markdown), [])
-      const result = await sender.send(key, { accountId, workItemId: null, channel, address }, { text, files: [], ...(read?.ok && { drawn: { quoted: answer?.quoted ?? [], blocks: read.body } }) }, origin)
+      const result = await sender.send(key, { accountId, workItemId: itemId, channel, address }, { text, files: [], ...(read?.ok && { drawn: { quoted: answer?.quoted ?? [], blocks: read.body } }) }, origin)
       log.info('channels.said', { key, result, accountId })
     },
   })

@@ -83,7 +83,7 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
     platform.outbox.on<RunWaiting>(WAITING_TOPIC, message => replies.waiting(message.payload))
     answerInChat(platform, bots, conversation)
     tellPeople(platform, kinds, conversation)
-    joinConversation({ platform, conversation, channels: kinds, sender, steps, work, records, docs: use(documents) })
+    joinConversation({ platform, conversation, channels: kinds, sender, steps, work, records, docs: use(documents), accounts, replies })
 
     const processNext = async (): Promise<boolean> => {
       const claim = await queue.claimNextInbound()

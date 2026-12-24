@@ -14,6 +14,7 @@ import { APP, answer, byRef, card, holdBack, join, place, readPage, record, sent
 import { createFacts } from './facts.ts'
 import { createLive } from './live.ts'
 import { readNeeds, type NeedsReader } from './needs.ts'
+import { createNotices, type Reach, type Tells } from './notices.ts'
 import { createReader } from './reading.ts'
 import { createRemoving, type Forget } from './removing.ts'
 import { createSteps, proposed, type TakeWork } from './steps.ts'
@@ -23,7 +24,7 @@ import { createVoice, type Speak } from './voice.ts'
 
 export type { Answered, EntryFile, NewCard, NewEntry }
 
-type Parts = { thinking: Thinking; needs: NeedsReader; speak: Speak; stopWork: StopWork; takeWork: TakeWork; forget: Forget; typing(accountId: AccountId, channel: string): Promise<void> }
+type Parts = { thinking: Thinking; needs: NeedsReader; speak: Speak; stopWork: StopWork; takeWork: TakeWork; forget: Forget; typing(accountId: AccountId, channel: string): Promise<void>; tells: Tells; reach: Reach }
 
 type Route = 'command' | 'turn' | 'needs_claude' | 'work'
 
@@ -42,6 +43,7 @@ export type BotHandle = {
   shownAt(accountId: AccountId, entryId: string): Promise<Date | null>
   hear(tx: Tx, accountId: AccountId, key: string, route: Route, writtenAt: Date | null, pressed?: Pressed | null): Promise<void>
   look(): Promise<number>
+  lookAtNotices(): Promise<void>
   begin(tx: Tx, accountId: AccountId, turnId: string): Promise<string | null>
   ended(tx: Tx, accountId: AccountId, turnId: string, outcome: Outcome): Promise<boolean>
   proposed(tx: Tx, accountId: AccountId, keys: readonly string[]): Promise<string | null>
@@ -58,7 +60,8 @@ export const bot: Module<BotHandle> = {
     const computers = { list: async (accountId: AccountId) => (await paired.list(accountId)).filter(c => c.owner === accountId) }
     const { db, clock, config, log } = platform
     const records = use(workspace)
-    const parts: Partial<Parts> & Pick<Parts, 'needs'> = { needs: readNeeds(use(needs), records) }
+    const listed = use(needs)
+    const parts: Partial<Parts> & Pick<Parts, 'needs'> = { needs: readNeeds(listed, records) }
     const voice = createVoice(platform, () => parts.speak ?? null)
     const isOn = (accountId: AccountId) => parts.thinking !== undefined && (config.bot.thread === 'on' || (config.bot.thread === 'list' && config.bot.accounts.has(accountId)))
     const outside = { platform, voice, thinking: () => parts.thinking ?? null, needs: () => parts.needs }
@@ -79,7 +82,8 @@ export const bot: Module<BotHandle> = {
     }
     const live = createLive(platform, signedIn, answering)
     const removing = createRemoving(platform, turns, outside.thinking, () => parts.forget ?? null)
-    const commands = createCommands({ ...outside, turns, stopWork: () => parts.stopWork ?? null })
+    const notices = createNotices({ platform, identity: signedIn, work, records, voice, needs: listed, tells: () => parts.tells ?? null, reach: () => parts.reach ?? null, speak: () => parts.speak ?? null })
+    const commands = createCommands({ ...outside, turns, pause: notices.pause, stopWork: () => parts.stopWork ?? null })
 
     let looking = false
     platform.every(LOOK_EVERY_MS, async () => {
@@ -96,6 +100,7 @@ export const bot: Module<BotHandle> = {
 
     return {
       erase: {
+        keeps: { bot_notice_start: 'when this server began to tell notices, one time for all accounts' },
         async stop(accountId) {
           for (const turn of (await db.tx(tx => turns.close(tx, accountId))).turns) await parts.thinking?.stop(accountId, turn)
         },
@@ -138,12 +143,14 @@ export const bot: Module<BotHandle> = {
         else await commands.run(tx, accountId, command, message)
       },
       look: turns.look,
+      lookAtNotices: notices.look,
       begin: turns.begin,
       ended: turns.ended,
       proposed,
       routes(app) {
         tools.routes(app)
         facts.routes(app, signedIn.requireAccount)
+        notices.routes(app)
         app.get('/bot/stream', live.stream)
         app.get('/bot/state', async ctx => {
           const accountId = await signedIn.requireAccount(ctx)

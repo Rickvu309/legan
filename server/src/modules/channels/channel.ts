@@ -91,14 +91,14 @@ export type ChannelDeps = {
   newestInChat(accountId: AccountId, channel: string, chatId: number | null): Promise<NewestItem | null>
 }
 
-export type NewestItem = { id: string; working: boolean }
+export type NewestItem = { id: string; working: boolean; asked: boolean }
 
-export type Placement = { continues: string | null; instead: string | null }
+export type Placement = { continues: string | null; instead: string | null; beside?: 'work' | 'message' }
 
 export const NEW_REQUEST: Placement = { continues: null, instead: null }
 
-export function placeByNewest(newest: NewestItem | null): Placement {
-  if (newest?.working) return { continues: newest.id, instead: null }
+export function placeByNewest(newest: NewestItem | null, answers: boolean): Placement {
+  if (newest?.working || (answers && newest?.asked)) return { continues: newest.id, instead: null }
   return { continues: null, instead: newest?.id ?? null }
 }
 

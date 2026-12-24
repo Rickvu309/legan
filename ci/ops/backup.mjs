@@ -3,16 +3,18 @@ import { chmod, mkdir, rename, rm, stat } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { forgetErased } from './data/erased.mjs'
-import { bytes, checkCopy, copyRoot, manifestPath, newestCopies, ownerOnly, pruneCopies, readManifest, sha256, sizeOf, stamp, walk, writeManifest } from './data/files.mjs'
+import { bytes, checkCopy, copiesIn, copyRoot, manifestPath, newestCopies, ownerOnly, pruneCopies, readManifest, sha256, sizeOf, stamp, walk, writeManifest } from './data/files.mjs'
 import days from '../../site/src/copy-days.json' with { type: 'json' }
 import { MINUTE, downloadArgs, failure, railway, sshArgs } from './data/railway.mjs'
 import { UsageError, backupsFolder, guarded } from './data/report.mjs'
 
 export const summary = 'backup db | files | check [<folder>]: copy the live database or files to this computer, prove a copy, or show how old the newest are'
 
-const KEEP_DAYS = { files: days.fileCopyDays, legan: days.databaseCopyDays }
+const PROMISED_DAYS = { files: days.fileCopyDays, legan: days.databaseCopyDays }
+const EARLY_DAYS = 5
+export const KEEP_DAYS = { files: PROMISED_DAYS.files - EARLY_DAYS, legan: PROMISED_DAYS.legan - EARLY_DAYS }
 const LEFTOVER_DAYS = 7
-const PG_BACKUP = `KEEP=${days.databaseCopiesOnServer}\nKEEP_DAYS=${days.databaseCopyDays}\n${readFileSync(join(import.meta.dirname, '../../.railway/pg-backup.sh'), 'utf8')}`
+const PG_BACKUP = `KEEP=${days.databaseCopiesOnServer}\nKEEP_DAYS=${KEEP_DAYS.legan}\n${readFileSync(join(import.meta.dirname, '../../.railway/pg-backup.sh'), 'utf8')}`
 const FRESH_DAYS = 2
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
@@ -178,7 +180,10 @@ async function checkAge(report, out) {
     report.step(old ? 'failed' : 'ok', step, `${copy.name}, ${hours} hours old${old ? `, older than ${FRESH_DAYS} days` : ''}`)
     said.push(`newest ${what} ${hours} hours old`)
   }
-  return report.finish(bad ? 1 : 0, said.join(', '), { files: newest.files, dump: newest.dump })
+  const late = (await copiesIn(out)).filter(copy => !copy.name.endsWith('.manifest.json') && Date.now() - copy.at > PROMISED_DAYS[copy.kind] * DAY)
+  for (const { name, kind, at } of late) report.step('failed', 'age', `${name}, ${Math.floor((Date.now() - at) / DAY)} days old, older than the ${PROMISED_DAYS[kind]} days we promise`)
+  if (late.length) said.push(`${late.length} ${late.length === 1 ? 'copy' : 'copies'} older than we promise`)
+  return report.finish(bad || late.length ? 1 : 0, said.join(', '), { files: newest.files, dump: newest.dump, late: late.map(({ name, at }) => ({ name, at })) })
 }
 
 export async function checkFolder(report, folder) {

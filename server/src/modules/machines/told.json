@@ -1,0 +1,247 @@
+{
+  "index.ts pairBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "code": "the one-time code from the app",
+      "name": "The computer's name",
+      "os": "its system (such as macOS 15.2)",
+      "previousToken": "the key Legan gave it then"
+    }
+  },
+  "poll.ts pollBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "agents": "Which agents are installed",
+      "looked": "when the runner last checked them",
+      "running": "which jobs are running",
+      "version": "The runner's version",
+      "repos": "You add a repository with `legan repo add`",
+      "commands": "whether the computer can run commands in a sandbox",
+      "closes": "whether the runner can do a job that may only read",
+      "accounts": "The details of your accounts",
+      "github": "Whether GitHub's command line tool is installed",
+      "hub": "Your hub is on",
+      "proxy": "You share this computer's accounts"
+    }
+  },
+  "poll.ts agentSchema": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "id": "Which agents are installed",
+      "name": "Which agents are installed",
+      "version": "their versions and models",
+      "model": "their versions and models",
+      "problem": "whether each is signed in and ready",
+      "settings": "whether your Claude Code settings are too open for a build",
+      "models": "their versions and models"
+    }
+  },
+  "poll.ts repoSchema": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "key": "Its address on the Git server",
+      "name": "its name, its main branch",
+      "defaultBranch": "its main branch",
+      "host": "Its address on the Git server",
+      "install": "its install command",
+      "tests": "the patterns for test files",
+      "checks": "the name and command of each check",
+      "problem": "any problem the runner found with it"
+    }
+  },
+  "poll.ts checkSchema": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "name": "the name and command of each check",
+      "command": "the name and command of each check",
+      "online": "whether it uses the internet"
+    }
+  },
+  "poll.ts gitHubSchema": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "host": "signed in to `github.com`",
+      "state": "installed and signed in"
+    }
+  },
+  "poll.ts proxySchema": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "address": "Its Tailscale address and port",
+      "name": "its name in Tailscale"
+    }
+  },
+  "accounts.ts accountSchema": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "agent": "the runner sends the tool's name",
+      "method": "how you signed in",
+      "plan": "it also sends your plan",
+      "label": "your email address with most of it hidden",
+      "fingerprint": "It sends a fingerprint too",
+      "mark": "a scrambled mark of your AI account",
+      "address": "the runner sends the name of that server",
+      "expiresAt": "when the sign-in expires",
+      "refused": "whether the tool just refused it"
+    }
+  },
+  "hubs.ts reportSchema": {
+    "page": "your-computer/hub",
+    "says": {
+      "address": "The hub's Tailscale address and port",
+      "version": "its version of Legan",
+      "accounts": "The name and the form of each account",
+      "callers": "For each computer that joined through Legan"
+    }
+  },
+  "hubs.ts accountSchema": {
+    "page": "your-computer/hub",
+    "says": {
+      "id": "The name and the form of each account",
+      "label": "The name and the form of each account",
+      "kind": "whether it is a key or a local model",
+      "form": "The name and the form of each account",
+      "on": "whether it is on"
+    }
+  },
+  "hubs.ts callerSchema": {
+    "page": "your-computer/hub",
+    "says": {
+      "join": "For each computer that joined through Legan",
+      "lastUsedAt": "when it last used the hub",
+      "refused": "whether the hub let it in"
+    }
+  },
+  "grants.ts openBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "grant": "the one-time permission Legan gave for the build",
+      "address": "From the computer that builds, its own Tailscale address"
+    }
+  },
+  "grants.ts redeemBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "grant": "the one-time permission Legan gave for the build",
+      "session": "a random id for it",
+      "address": "From the computer that builds, its own Tailscale address",
+      "signedIn": "how that account is signed in, its fingerprint and when the sign-in expires"
+    }
+  },
+  "grants.ts sessionBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "session": "a random id for it"
+    }
+  },
+  "hubs.ts offerBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "join": "A computer joins your hub through Legan",
+      "hash": "a fingerprint of its key for the hub",
+      "address": "Its own Tailscale address"
+    }
+  },
+  "hubs.ts answerBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "join": "A computer joins your hub through Legan",
+      "joined": "whether it joined or why not",
+      "refused": "whether it joined or why not"
+    }
+  },
+  "hub-usage.ts usageBody": {
+    "page": "your-computer/hub",
+    "says": {
+      "ledger": "The token counts of each day",
+      "names": "with the names of those computers and accounts",
+      "days": "The token counts of each day"
+    }
+  },
+  "hub-usage.ts total": {
+    "page": "your-computer/hub",
+    "says": {
+      "caller": "by computer, account, model and kind of work",
+      "account": "by computer, account, model and kind of work",
+      "model": "by computer, account, model and kind of work",
+      "kind": "by computer, account, model and kind of work",
+      "fresh": "the tokens and the number of requests",
+      "cached": "the tokens and the number of requests",
+      "written": "the tokens and the number of requests",
+      "output": "the tokens and the number of requests",
+      "requests": "the tokens and the number of requests",
+      "notCounted": "the tokens and the number of requests"
+    }
+  },
+  "../runs/work.ts evidence": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "repository": "The repository's address",
+      "base": "the branch and its commits",
+      "head": "the branch and its commits",
+      "branch": "the branch and its commits",
+      "files": "the list of changed files",
+      "patch": "the changes themselves",
+      "patchTruncated": "if something was hidden or cut",
+      "redacted": "if something was hidden or cut",
+      "unchanged": "the list of changed files",
+      "checks": "each check with its command, result and log",
+      "touched": "the tests the build touched",
+      "without": "how your tests did without the change",
+      "packages": "which lists of packages changed"
+    }
+  },
+  "../runs/work.ts file": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "path": "the list of changed files",
+      "from": "the list of changed files",
+      "change": "the list of changed files",
+      "added": "the list of changed files",
+      "removed": "the list of changed files"
+    }
+  },
+  "../runs/work.ts check": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "name": "each check with its command, result and log",
+      "command": "each check with its command, result and log",
+      "status": "each check with its command, result and log",
+      "exitCode": "each check with its command, result and log",
+      "durationMs": "each check with its command, result and log",
+      "log": "each check with its command, result and log",
+      "reason": "each check with its command, result and log",
+      "before": "each check with its command, result and log",
+      "beforeNote": "each check with its command, result and log"
+    }
+  },
+  "../runs/work.ts pullRequest": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "url": "The pull request's address",
+      "number": "number, title, branch",
+      "title": "number, title, branch",
+      "branch": "number, title, branch",
+      "head": "newest commit and state",
+      "state": "newest commit and state",
+      "seenAt": "when the runner looked",
+      "lost": "newest commit and state"
+    }
+  },
+  "../runs/index.ts EVENT_TYPES": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "started": "While the agent works",
+      "step": "a line for each step",
+      "stepDone": "a line for each step",
+      "text": "What the agent writes in reply",
+      "textDelta": "What the agent writes in reply",
+      "writeDelta": "the text of files as it writes them",
+      "plan": "its plan",
+      "done": "the final answer",
+      "failed": "what went wrong",
+      "stopped": "The work ends",
+      "question": "the question for you"
+    }
+  }
+}

@@ -54,6 +54,32 @@ test('a delivery stopped after the push opens the pull request on the next try',
   assert.equal(hub.read().created.length, 1)
 })
 
+for (const at of ['Checking the repository', 'Pushing']) {
+  test(`a delivery stopped at "${at}" starts nothing more, leaves GitHub as it was, and the next one works`, only, async t => {
+    const hub = fakeGitHub(t)
+    const ran = join(hub.dir, 'ran')
+    const noted = (name, command) => fakeAgent(hub.dir, `noted-${name}`, `require('node:fs').appendFileSync(${JSON.stringify(ran)}, ${JSON.stringify(name)} + ' ' + process.argv.slice(2).join(' ') + '\\n')
+const { status } = require('node:child_process').spawnSync(${JSON.stringify(command)}, process.argv.slice(2), { stdio: 'inherit' })
+process.exitCode = status ?? 1`)
+    const commands = { git: noted('git', 'git'), gh: noted('gh', hub.gh) }
+    const started = () => existsSync(ran) ? readFileSync(ran, 'utf8').trim().split('\n') : []
+    const stop = new AbortController()
+    let before = null
+    const event = await send(hub, {}, { commands, signal: stop.signal, onStep: step => {
+      if (!step.startsWith(at)) return
+      before = started()
+      stop.abort()
+    } })
+    assert.deepEqual(event, { type: 'stopped' })
+    assert.deepEqual(started(), before, 'no command started after the stop')
+    untouched(hub)
+    assert.deepEqual(hub.read().created, [])
+    assert.equal((await send(hub, {}, { commands })).pullRequest.number, 1)
+    assert.equal(hub.remote(`refs/heads/${hub.branch}`), hub.head)
+    assert.ok(started().some(line => /^git .* push /.test(line)), 'a push would be seen')
+  })
+}
+
 test('a pull request that opened while the connection dropped is found, not made twice', only, async t => {
   const hub = fakeGitHub(t)
   hub.set(() => ({ trouble: { create: { when: 'after', fail: [1, 'read: connection reset by peer'] } } }))

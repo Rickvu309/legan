@@ -3,6 +3,7 @@ import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'no
 import { spawnSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { LICENCES } from '../../app/scripts/licences.mjs'
 import { icons } from '../../app/src/design-system/icons/icons.ts'
 import { vesselRing, vesselBody } from '../../app/src/design-system/foundations/brand.ts'
 
@@ -26,8 +27,8 @@ const readFont = file => {
 export const appFont = readFont(join(system, 'fonts/InterVariable.woff2'))
 export const landingFont = readFont(join(src, 'fonts/InterVariable-landing.woff2'))
 
-export const readImages = names => names.map(name => {
-  const bytes = readFileSync(join(src, name))
+export const readImages = (names, folder = src) => names.map(name => {
+  const bytes = readFileSync(join(folder, name))
   return { name, hashed: name.replace(/\.webp$/, `.${hashOf(bytes)}.webp`), bytes }
 })
 const rewriteImages = (text, images) => images.reduce(
@@ -63,8 +64,11 @@ export function buildPage(name, { css, font, images = [], values = {} }) {
   return rewriteImages(html, images)
 }
 
+export const escape = text => text.replace(/[&<>"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char])
+
 export const legalLinks = ({ legal }, origin = '') =>
-  legal ? ['Privacy', 'Terms'].map(name => `<a href="${origin}/${name.toLowerCase()}">${name}</a>\n      `).join('') : ''
+  [...(legal ? [['Privacy', '/privacy'], ['Terms', '/terms']] : []), ['Licences', `/assets/app/${LICENCES}`]]
+    .map(([name, path]) => `<a href="${origin}${path}">${name}</a>\n      `).join('')
 
 export const sitemap = (origin, paths) => `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
