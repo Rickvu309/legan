@@ -8,11 +8,11 @@ import { ACTIVITY_COLLECTION, WORKSPACE_LIMITS, type ActivityEntry, type Issue, 
 import { CHECKS_FILE_BYTES, readChecks } from './checks.ts'
 import { ConvertError, readReport, writeReport } from './convert.ts'
 import { deckFromJson, deckToJson } from './deckJson.ts'
-import { DECK_CHECK_RULES, newDeckRules, openDeckRules, closedDeckRules } from './deckRules.ts'
+import { deckCheckRules, newDeckRules, toolDeckRules, openDeckRules, closedDeckRules } from './deckRules.ts'
 import { LIMITS, problem, type DocumentBody, type Problem } from './model.ts'
 import { AGENT, DOCUMENTS_COLLECTION, docState, notFound, type DocState, type Store } from './store.ts'
 import { documentScope } from './visibility.ts'
-import { TEMPLATE_FILE, chosenTemplate, templateChoices, templateFacts, toolTemplateRules, type ChosenTemplate } from './templates.ts'
+import { TEMPLATE_FILE, chosenTemplate, templateChoices, templateFacts, titleBesideTemplate, toolTemplateRules, type ChosenTemplate } from './templates.ts'
 import { templateIdOf, toolOf, toolRules, type Tool } from './tools.ts'
 import { VERSIONS_COLLECTION, contentHash, versionRecordId, type DocumentKind, type VersionContent, type VersionSummary } from './versions.ts'
 
@@ -62,13 +62,14 @@ const CHECK_FILE = '.legan-check.md'
 
 const UNCHECKED = 'Legan did not finish checking it against your files.'
 
-const CHECK_RULES = [
+const checkRules = (open: 'reply' | 'list' = 'reply'): string => [
   'Check a report before you finish, when you wrote it new or rewrote it as a whole and it draws on files in this folder. Skip the check for an answer, a small change, slides, or a report with no files behind it.',
   `- First make report.md complete, so that it could go out as it is. Then, before you check anything, write ${CHECK_FILE} with one line: the reply the person should get if the check is cut short, in the language of their request. It says what the report is and that its check against their files did not finish. From then on report.md must stay a complete report. The person never sees ${CHECK_FILE}; do not mention it.`,
   '- Read the source files and report.md again and compare them. Look for these: a figure, date, name or quote that differs from the files. A conclusion the numbers do not support: recompute each one you derived, and ask what a condition, a balance or a right in the files does to it. Two places that contradict each other. A comparison that leaves out a case the report itself lists. A claim from outside the files with no link to its source. Your own suggestion written as if the files had decided it. A goal, benchmark or reason in the files that would change the reader’s decision and is missing.',
   '- Correct each mistake in report.md with small edits. An edit may correct, soften or remove a claim, or add something the files say. It never adds a fact the files do not give, not even one you are sure of, such as a date, a figure, a name or a law. Leave the rest as it is and keep to the length asked for. Take two minutes at most.',
-  '- If something seems missing that the files do not give, say so in your reply to the person, not in the report.',
-  '- Then give your normal reply about the report. Mention the check only if it changed or missed something the person should know.',
+  ...(open === 'list'
+    ? ['- If something is missing that the files do not give, it is a point in the list of points to check, not a line in the report or in your reply.', '- Then give your normal reply about the report.']
+    : ['- If something seems missing that the files do not give, say so in your reply to the person, not in the report.', '- Then give your normal reply about the report. Mention the check only if it changed or missed something the person should know.']),
 ].join('\n')
 
 const DECK_FORMAT = [
@@ -311,9 +312,10 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
   type Result = { ok: true; content: VersionContent; title: string } | { ok: false; problems: Problem[] }
   type Found = { kind: DocumentKind; fileId: RunView['files'][number]['fileId'] | null; read: Result }
 
-  const deckDraft = async (accountId: AccountId, run: RunView): Promise<Found | null> => {
+  const deckDraft = async (accountId: AccountId, run: RunView, besideFile: boolean): Promise<Found | null> => {
     const draft = await decks.draft(accountId, run.id)
-    const design = draft && (draft.complete || !run.unchecked) ? await decks.check(draft.deck) : null
+    const stands = draft && (besideFile ? decks.on && draft.complete : draft.complete || !run.unchecked)
+    const design = stands ? await decks.check(draft.deck) : null
     if (!design) return null
     const [cover] = await decks.outline(design)
     return { kind: 'deck', fileId: null, read: { ok: true, content: { design }, title: cover?.title ?? '' } }
@@ -321,8 +323,8 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
 
   const resultFor = async (accountId: AccountId, run: RunView, kind: DocumentKind | null, previous: DocState | null): Promise<Found | null> => {
     if (!kind) return null
-    if (kind === 'deck' && (previous ? 'design' in previous.content : !rootFile(run, FILE_FOR.deck))) {
-      const draft = await deckDraft(accountId, run)
+    if (kind === 'deck' && (!previous || 'design' in previous.content)) {
+      const draft = await deckDraft(accountId, run, !previous && rootFile(run, FILE_FOR.deck) !== null)
       if (draft || previous) return draft
     }
     const file = rootFile(run, FILE_FOR[kind])
@@ -418,12 +420,19 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     })
   }
 
+  const textCopies = async (accountId: AccountId, run: RunView): Promise<string[]> => {
+    const paths = new Set(run.inputs.map(input => input.path))
+    const pairs = run.inputs.filter(input => input.path.endsWith('.txt') && paths.has(input.path.slice(0, -4)))
+    const metas = await Promise.all(pairs.map(input => stored.meta(accountId, input.fileId)))
+    return pairs.filter((_, i) => metas[i]?.source === 'export').map(input => input.path.slice(0, -4))
+  }
+
   const checksOf = async (accountId: AccountId, run: RunView): Promise<VersionChecks | null> => {
     if (!run.tool) return null
     const opened = run.toolFile ? await stored.open(accountId, run.toolFile.fileId) : null
     const readable = opened !== null && opened.meta.size <= CHECKS_FILE_BYTES
     if (!readable) opened?.stream.destroy()
-    return readChecks(readable ? new Uint8Array(await buffer(opened.stream)) : null)
+    return readChecks(readable ? new Uint8Array(await buffer(opened.stream)) : null, await textCopies(accountId, run))
   }
 
   type Made = { key: string; slot: Slot; base: boolean }
@@ -443,6 +452,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     if (!kind || !found) return { outcome: 'ignored', why: 'no_file' }
     const { read, fileId } = found
     const chosen = kind === 'document' ? await templateAsked(accountId, run) : null
+    const written = read.ok ? (chosen ? await titleBesideTemplate(records, accountId, chosen.template, read.content) : read.title) : ''
     const checks = await checksOf(accountId, run)
     const session = issue ? null : await runs.session(accountId, run.sessionId)
     const projectId = issue ? issue.project : run.projectId ?? session?.projectId ?? null
@@ -458,7 +468,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       if (!read.ok) result = await invalid(tx, accountId, run, kind, null, null, read.problems, made.slot)
       else {
         const named = issue ? (issue.title?.trim() ?? '') : session?.title ?? ''
-        const title = read.title || named || (kind === 'deck' ? 'Untitled deck' : 'Untitled')
+        const title = written || named || (kind === 'deck' ? 'Untitled deck' : 'Untitled')
         const content = withoutTitle(read.content, title)
         const owner = issue?.assignee || issue?.creator || null
         const place = { issue: issue?.id ?? null, project: projectId, team, ...(scope.visibility === 'Only you' && !owner ? {} : scope), ...(outside && { outside }) }
@@ -596,9 +606,9 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const slides = tool.kind === 'deck' && decks.on
     const sourced = run.hasSources || read.given.length > 0
     return {
-      instructions: [toolRules(tool), toolResultRules(tool.kind), slides && newDeckRules('save deck.json as described above.'), templateId && (await toolTemplateRules(records, accountId, templateId)), read.given.length > 0 && givenRules(read.given)].filter(Boolean).join('\n'),
-      check: sourced && tool.kind === 'document' ? CHECK_RULES : null,
-      slidesCheck: sourced && slides ? DECK_CHECK_RULES : null,
+      instructions: [toolRules(tool), slides ? toolDeckRules(toolResultRules(tool.kind)) : toolResultRules(tool.kind), templateId && (await toolTemplateRules(records, accountId, templateId)), read.given.length > 0 && givenRules(read.given)].filter(Boolean).join('\n'),
+      check: sourced && tool.kind === 'document' ? checkRules('list') : null,
+      slidesCheck: sourced && slides ? deckCheckRules('list') : null,
       inputs: read.inputs,
     }
   }
@@ -610,7 +620,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const tool = toolOf(run.tool)
     if (tool) return toolPrompt(accountId, run, tool, target)
     const slides = decks.on && asksForDeck(run.message, ...(target.doc ? [] : wordsOf(target.issue)))
-    if (!target.doc) return { instructions: [newResultRules(target.issue !== null), slides && newDeckRules('save deck.json as described above.'), await templateChoices(records, accountId)].filter(Boolean).join('\n'), check: run.hasSources ? CHECK_RULES : null, slidesCheck: run.hasSources && slides ? DECK_CHECK_RULES : null }
+    if (!target.doc) return { instructions: [newResultRules(target.issue !== null), slides && newDeckRules('save deck.json as described above.'), await templateChoices(records, accountId)].filter(Boolean).join('\n'), check: run.hasSources ? checkRules() : null, slidesCheck: run.hasSources && slides ? deckCheckRules() : null }
     const { doc, holder, others, creates } = target
     const name = FILE_FOR[doc.kind]
     const file = 'design' in doc.content ? null : await stored.put(accountId, { name, body: new TextEncoder().encode(await textOf(doc)), source: 'export', outside: doc.outside, idempotencyKey: `documents:run:${run.requestId ?? run.runId}` })
@@ -623,8 +633,8 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const facts = await templateFacts(records, accountId, doc)
     const instructions = [file ? existingRules(holder, doc.kind, doc.title) : (decks.on ? openDeckRules : closedDeckRules)(doc.title), facts, creates && createRules(creates, doc), creates === 'deck' && slides && newDeckRules('save deck.json as described above.'), referenceRules(doc, read.given, read.left, others, creates)].filter(Boolean).join('\n')
     const sourced = run.hasSources || read.given.length > 0
-    const slidesCheck = sourced && ((!file && decks.on) || (creates === 'deck' && slides)) ? DECK_CHECK_RULES : null
-    const check = sourced && (slidesCheck || doc.kind === 'document' || creates === 'document') ? CHECK_RULES : null
+    const slidesCheck = sourced && ((!file && decks.on) || (creates === 'deck' && slides)) ? deckCheckRules() : null
+    const check = sourced && (slidesCheck || doc.kind === 'document' || creates === 'document') ? checkRules() : null
     return { instructions, check, slidesCheck, inputs: [...(file ? [{ fileId: file.id, path: name, document: doc.id }] : []), ...read.inputs] }
   }
 
