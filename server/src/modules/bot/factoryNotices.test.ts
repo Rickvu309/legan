@@ -122,7 +122,7 @@ async function atFactory(t: TestContext, { factoryOrigin = TEST_FACTORY_ORIGIN }
     const res = await app.request('/api/bot/history', { headers })
     return ((await res.json()) as { entries: Entry[] }).entries.filter(one => one.kind === 'notice').toReversed()
   }
-  return { platform, runner, accountId, machineId, send, write, claim, starts, builds, computers, report, stage, settle, notices, said }
+  return { app, headers, platform, runner, accountId, machineId, send, write, claim, starts, builds, computers, report, stage, settle, notices, said }
 }
 
 test('a build that asks, fails and waits for its review tells the person once each, with the Factory’s own address', async t => {
@@ -247,4 +247,23 @@ test('a notice that an older server wrote during a deploy is not told again, and
   const [notice] = await s.notices()
   assert.equal((await s.send(`/bot/notices/${notice?.id}/less`, {}))['now'], 'morning')
   assert.equal((await told()).length, 1)
+  await forgets()
+  const binh = await testSignIn(s.app, s.platform, 'binh@khachhang.vn')
+  assert.equal((await s.app.request(`/api/bot/notices/${notice?.id}/less`, { method: 'POST', headers: binh.headers })).status, 404)
+  assert.equal((await s.platform.db.query('select 1 from bot_notice_told')).rowCount, 0, 'somebody else takes nothing over')
+})
+
+for (const [what, path] of [['it', (id: string) => `/api/bot/entries/${id}`], ['the conversation', () => '/api/bot/entries']] as const) test(`a notice that an older server wrote is not told again once ${what} was deleted`, async t => {
+  const s = await atFactory(t)
+  const { spec, run } = await s.builds()
+  await s.report(spec, { type: 'failed', error: 'The disk is full.' })
+  await s.settle()
+  await s.platform.db.query('delete from bot_notice_told')
+  const [notice] = await s.notices()
+  assert.ok(notice)
+  assert.ok((await s.app.request(path(notice.id), { method: 'DELETE', headers: s.headers })).ok)
+  await s.platform.db.tx(tx => s.platform.outbox.add(tx, 'runs.changed.bot', 'again', { accountId: s.accountId, runId: run.id }))
+  await s.settle()
+  assert.deepEqual(await s.notices(), [])
+  assert.equal(s.said.length, 1)
 })

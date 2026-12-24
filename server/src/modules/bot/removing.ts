@@ -1,4 +1,5 @@
 import type { AccountId, Platform, Tx } from '../../platform/index.ts'
+import { takeOver } from './controls.ts'
 import { APP, card, withReplies } from './entries.ts'
 import type { Thinking, Turns } from './turns.ts'
 import { firstWords, safeTitle } from './words.ts'
@@ -33,6 +34,7 @@ export function createRemoving({ db, log }: Pick<Platform, 'db' | 'log'>, turns:
     const gone = await withReplies(tx, accountId, [...wanted, ...(await unlinkedQuotes(tx, accountId, wanted))], about)
     const ids = gone.map(entry => entry.id)
     await turns.closeAsked(tx, accountId, ids)
+    await takeOver(tx, accountId, { entryIds: ids })
     const { rows } = await tx.query<{ id: string }>('delete from bot_entries where account_id = $1 and id = any($2) returning id', [accountId, ids])
     await sent()?.forget(tx, accountId, [...new Set([...keys, ...about, ...gone.map(entry => entry.key)])])
     return rows.map(row => row.id)
@@ -62,6 +64,7 @@ export function createRemoving({ db, log }: Pick<Platform, 'db' | 'log'>, turns:
     async all(accountId) {
       const { ended, messages } = await db.tx(async tx => {
         const closed = await turns.close(tx, accountId)
+        await takeOver(tx, accountId)
         const { rowCount } = await tx.query('delete from bot_entries where account_id = $1', [accountId])
         await sent()?.forget(tx, accountId, 'all')
         return { ended: closed.turns, messages: rowCount }

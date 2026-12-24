@@ -43,6 +43,7 @@ export type BotNotices = {
   connected: Record<string, boolean>
   carries: Record<string, boolean>
   zone: { own: string | null; workspace: string | null; used: string }
+  reads?: { on: boolean; lastAt: string | null }
 }
 
 export type BotNoticesChange = {
