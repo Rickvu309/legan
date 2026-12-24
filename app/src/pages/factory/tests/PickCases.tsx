@@ -45,7 +45,7 @@ export function PickCases({ project, value, locked = NONE, onChange }: PickCases
                 <label key={one.id} className="tst-pick-row">
                   <Checkbox label={`${one.key} ${one.title}`} checked={picked} onChange={() => toggle([one], !picked)} />
                   <span className="tst-pick-title">{one.title}</span>
-                  {!one.steps.length ? <span className="tst-other-note">No steps</span> : last.result && <Standing last={last} again={false} waiting={null} brief />}
+                  {!one.steps.length ? <span className="tst-other-note">No steps</span> : (last.result || last.toConfirm) && <Standing last={last} again={false} waiting={null} brief />}
                   <span className="type-id tst-key">{one.key}</span>
                 </label>
               )

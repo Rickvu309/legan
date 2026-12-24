@@ -24,6 +24,7 @@ export function CaseActivity({ testCase, run }: { testCase: TestCase; run?: Test
       const taken = one.undoes && all.find(each => each.id === one.undoes)
       if (taken) return `took back the ${RESULT[taken.status].label.toLowerCase()} result${where}`
       if (one.status === 'untested') return `cleared the result${where}`
+      if (one.confirms) return `confirmed the agent’s pass${where}`
       const fix = one.workOrder ? orders.get(one.workOrder)?.key : null
       return `recorded ${RESULT[one.status].label.toLowerCase()}${where}${fix ? `, with a fix in ${fix}` : ''}`
     }
