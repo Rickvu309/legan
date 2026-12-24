@@ -4,7 +4,9 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { test } from 'node:test'
 import vm from 'node:vm'
 import type { saveDraft } from '../drafts.ts'
-import { LEFT_MARK, OF_FACTORY, TAKEN_PREFIX, keepDrafts, readDrafts, writeDraft } from './drafts.ts'
+import { PRODUCTS } from '../places/products.ts'
+import { LEFT_MARK, TAKEN_PREFIX, keepDrafts, ownerOf, readDrafts, writeDraft } from './drafts.ts'
+import { OWNERS, REST } from './owners.ts'
 import { wipeText } from './device.ts'
 import { forgetDrafts, sweepDrafts } from './leave.ts'
 import { handover, joined, openKept, takeOver } from './takeover.ts'
@@ -600,16 +602,27 @@ const OF_THE_FACTORY = { 'factory:edit:requirements:REQ-1': edit('Mine'), 'facto
 const OF_TASK = { work: 'A message', bot: 'Hi', 'bot:msg-1': '{"text":"x"}', 'session:s-1': 'A reply', 'comment:ENG-1': 'Hello', 'reply:c-2': 'Me too', 'start:s-2': '{}', 'something:new': 'Nobody knows this key' }
 
 test('the frame and the app agree on which keys are the Factory’s', () => {
-  assert.ok(page.includes(`['factory', ${OF_FACTORY}]`))
-  for (const key of Object.keys(OF_THE_FACTORY)) assert.match(key, OF_FACTORY)
-  for (const key of Object.keys(OF_TASK)) assert.doesNotMatch(key, OF_FACTORY)
+  assert.ok(page.includes(`  const REST = '${REST}'\n  const OWNERS = ${JSON.stringify(OWNERS)}\n`))
+  for (const key of Object.keys(OF_THE_FACTORY)) assert.equal(ownerOf(key), 'factory', key)
+  for (const key of ['factory', 'factory-chat', 'attempt']) assert.equal(ownerOf(key), 'factory', key)
+  for (const key of [...Object.keys(OF_TASK), 'attempts:a', 'my-factory:x']) assert.equal(ownerOf(key), 'task', key)
+})
+
+test('once Bot is open its text is its own, the message being written and the ones waiting, in the app and in the frame', () => {
+  const rule = /^  const ownerOf = .*$/m.exec(page)![0]
+  const owners = [...OWNERS, ['bot', ['bot']]] as unknown as typeof OWNERS
+  const inFrame = vm.runInNewContext(`const REST = '${REST}'\nconst OWNERS = ${JSON.stringify(owners)}\n${rule}\nkey => ownerOf(['drafts', 'composerDrafts', key])`) as (key: string) => string
+  for (const [key, owner] of Object.entries({ bot: 'bot', 'bot:msg-1': 'bot', 'bot:files:unsent': 'bot', 'bots:x': 'task', work: 'task', 'factory:p': 'factory', factory: 'factory' })) assert.deepEqual([ownerOf(key, owners), inFrame(key)], [owner, owner], key)
 })
 
 type First<K> = K extends `${infer P}:${string}` ? P : K
-const OWNERS: Record<First<Parameters<typeof saveDraft>[0]>, 'factory' | 'task'> = { factory: 'factory', 'factory-chat': 'factory', attempt: 'factory', work: 'task', bot: 'task', session: 'task', start: 'task', comment: 'task', reply: 'task', issue: 'task' }
+const WORDS: Record<First<Parameters<typeof saveDraft>[0]>, 'factory' | 'task'> = { factory: 'factory', 'factory-chat': 'factory', attempt: 'factory', work: 'task', bot: 'task', session: 'task', start: 'task', comment: 'task', reply: 'task', issue: 'task' }
 
 test('every draft key the type of saveDraft allows has an owner, and the app and the frame agree', () => {
-  for (const [first, owner] of Object.entries(OWNERS)) assert.equal(OF_FACTORY.test(`${first}:x`) ? 'factory' : 'task', owner, first)
+  for (const [first, owner] of Object.entries(WORDS)) assert.equal(ownerOf(`${first}:x`), owner, first)
+  for (const [, words] of OWNERS) for (const word of words) assert.ok(Object.hasOwn(WORDS, word), `the list gives ${word} to a product, and no draft starts with it`)
+  const owned: readonly (readonly [string, readonly string[]])[] = OWNERS
+  for (const { key, open } of PRODUCTS) if (open && key !== REST && Object.hasOwn(WORDS, key)) assert.ok(owned.find(([app]) => app === key)?.[1].includes(key), `${key} is open and drafts start with ${key}: add it to its drafts in the product list`)
 })
 
 test('drafts are written through saveDraft alone, whose type refuses a key without an owner', () => {
@@ -898,7 +911,7 @@ test('random typing, sending, closing and switching between the states never los
       const apps = Object.keys(APPS[mode])
       const origin = apps[below(apps.length)]!
       if (doing < 6) {
-        const mine = keys.filter(key => mode !== 'split' || origin === FACTORY || !OF_FACTORY.test(key))
+        const mine = keys.filter(key => mode !== 'split' || origin === FACTORY || ownerOf(key) === 'task')
         const key = mine[below(mine.length)]!
         const before = textsAt(origin)[key] ?? ''
         for (const known of live) if (before.includes(known)) live.delete(known)
