@@ -78,6 +78,24 @@ test('an email becomes a Triage work item with its attachment, runs, and gets on
   assert.equal(Buffer.from(reply?.attachments?.[0]?.content ?? []).toString(), 'Báo cáo')
 })
 
+test('mail from a second address the person allowed counts as started by them, and its run shows the address', async t => {
+  const s = await setup(t)
+  const { accountId } = await signIn(s, 'binh@khachhang.vn')
+  const { verifyAddress } = await s.handle.addSender(accountId, 'an@khachhang.vn')
+  await sendEmail(s, NEW.replace('<CAF1a2b3c4d5@', '<proof@'), { to: verifyAddress! })
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  await sendEmail(s, NEW)
+  await s.handle.processNext()
+  const [spec] = await computer.claim()
+  const [session] = await s.records.list(accountId, 'agentSessions')
+  const [shown] = (session?.data?.['runs'] ?? []) as Array<{ startedFrom?: string }>
+  assert.equal(shown?.startedFrom, 'an@khachhang.vn')
+  assert.doesNotMatch(JSON.stringify(s.platform.logs), /an@khachhang/)
+  await computer.finish(spec!, 'Xong.', [])
+  assert.equal((await s.runs.rerun(accountId, spec!.id as RunView['id'])).startedFrom, null)
+})
+
 test('a question goes back by email, and a reply to the item address answers it with the quote stripped', async t => {
   const s = await setup(t)
   const accountId = await signedIn(s)

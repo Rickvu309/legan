@@ -2,6 +2,7 @@ import { HttpError, type AccountId, type Platform, type Tx } from '../../platfor
 import type { MachineChange, MachineRef, MachinesHandle } from '../machines/index.ts'
 import type { RunsHandle, RunView, StartInput } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
+import type { Channels } from './channel.ts'
 import { inputPaths } from './text.ts'
 
 export const NEXT_TOPIC = 'channels.next'
@@ -34,7 +35,7 @@ type Member = { id: string; wordless: boolean; comment: boolean; text: string; o
 
 type Step = { key: string; members: Member[]; last: string }
 
-type Deps = { platform: Platform; records: WorkspaceHandle; work: RunsHandle; computers: Pick<MachinesHandle, 'get' | 'onChange'>; onSettledLate: (accountId: AccountId, runId: string) => Promise<void> }
+type Deps = { platform: Platform; records: WorkspaceHandle; work: RunsHandle; kinds: Channels; computers: Pick<MachinesHandle, 'get' | 'onChange'>; onSettledLate: (accountId: AccountId, runId: string) => Promise<void> }
 
 export type Steps = ReturnType<typeof createSteps>
 
@@ -42,7 +43,7 @@ async function drop(tx: Tx, inboundIds: string[]): Promise<void> {
   await tx.query('update channels_inbound set waits_for = null, step = null where id = any($1)', [inboundIds])
 }
 
-export function createSteps({ platform, records, work, computers, onSettledLate }: Deps) {
+export function createSteps({ platform, records, work, kinds, computers, onSettledLate }: Deps) {
   const { db, clock, log, outbox } = platform
 
   computers.onChange(async (tx: Tx, { accountId, machineId }: MachineRef, change: MachineChange) => {
@@ -100,6 +101,11 @@ export function createSteps({ platform, records, work, computers, onSettledLate 
     return run?.state === 'lost' && run.machineId !== null && (await computers.get(accountId, run.machineId)) !== null
   }
 
+  async function addressOf(inboundId: string): Promise<string | null> {
+    const { rows } = await db.query<{ channel: string; sender: string | null }>('select channel, sender from channels_inbound where id = $1', [inboundId])
+    return rows[0] && kinds.of(rows[0].channel).descriptor.fromAddress ? rows[0].sender : null
+  }
+
   async function begin(accountId: AccountId, workItemId: string, { key, members, last }: Step): Promise<Started> {
     const latest = await work.latestForIssue(accountId, workItemId)
     const files = members.flatMap(m => m.files)
@@ -112,12 +118,13 @@ export function createSteps({ platform, records, work, computers, onSettledLate 
       words += m.text
     }
     const text = words || (members.some(m => m.comment) ? FILES_ONLY : '')
+    const startedFrom = await addressOf(last)
     let run: RunView | null = null
     const held = await whenHeld(accountId)
     try {
       if (latest?.runId && latest.state === 'waiting_input') {
         try {
-          run = await work.answer(accountId, latest.runId as RunView['id'], { text: text || FILES_ONLY, quoted, requestId: key, whenHeld: held })
+          run = await work.answer(accountId, latest.runId as RunView['id'], { text: text || FILES_ONLY, quoted, requestId: key, whenHeld: held, startedFrom })
         } catch (error) {
           if (!(error instanceof HttpError) || error.status !== 409) throw error
         }
@@ -131,6 +138,7 @@ export function createSteps({ platform, records, work, computers, onSettledLate 
         quoted,
         whenHeld: held,
         kind: 'message',
+        startedFrom,
         inputs: files.map((f, i) => ({ fileId: f.fileId as RunView['inputs'][number]['fileId'], path: paths[i] ?? f.path })),
       })
     } catch (error) {

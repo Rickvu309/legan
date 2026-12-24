@@ -101,7 +101,18 @@ test('a pairing code links a computer once, and the device token opens the runne
   const fromPage = await request('GET', '/api/runner/me', { token, headers: { origin: 'https://legan.test' } })
   assert.equal(fromPage.status, 403)
 
-  assert.deepEqual(await handle.list(account), [{ id: machineId, name: 'Quan laptop', os: 'Ubuntu 24.04', status: 'offline', lastSeenAt: null, agents: [], runnerVersion: null, updateAvailable: false, ...UNREPORTED }])
+  assert.deepEqual(await handle.list(account), [{ id: machineId, owner: account, name: 'Quan laptop', os: 'Ubuntu 24.04', status: 'offline', lastSeenAt: null, agents: [], runnerVersion: null, updateAvailable: false, ...UNREPORTED }])
+})
+
+test('a computer belongs to the person who made its code, and one paired by an earlier server to the person of the workspace', async () => {
+  const { handle, request, platform } = await setup()
+  const [account, colleague] = [newId('acct'), newId('acct')]
+  const { code } = await handle.createPairingCode(account, colleague)
+  await request('POST', '/api/runner/pair', { body: { code, name: 'Theirs', os: 'Linux' } })
+  const owners = async () => (await handle.list(account)).map(c => c.owner)
+  assert.deepEqual(await owners(), [colleague])
+  await platform.db.query('update machines_computers set owner_id = null')
+  assert.deepEqual(await owners(), [account])
 })
 
 test('a pairing code expires after 10 minutes', async () => {

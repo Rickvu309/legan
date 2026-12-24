@@ -9,7 +9,7 @@ import type { Bots } from './telegram/bots.ts'
 
 export const CHANNEL_ID: RegExp = /^[a-z][a-z0-9-]{1,30}$/
 
-export type Descriptor = { label: string; noun: string; via: string }
+export type Descriptor = { label: string; noun: string; via: string; fromAddress?: true }
 
 export type InboundKind = 'new' | 'reply' | 'text' | 'document'
 

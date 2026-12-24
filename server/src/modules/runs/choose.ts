@@ -1,13 +1,13 @@
 import { z } from 'zod'
 import { HttpError } from '../../platform/index.ts'
 import type { QueuedCause, SourceAnswer, SourceFacts, SourcePick, SourcePlace, SourceState, WorkKind } from '../../../../shared/index.ts'
-import { decide, placeFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts } from './rule.ts'
+import { decide, mayUse, placeFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts } from './rule.ts'
 import { defaultComputer, settingFor } from './setting.ts'
 import { AGENT_NAMES, saysWaiting } from './waits.ts'
 
 export type Known = SourceFacts & { settings: unknown; blocked: ReadonlyMap<string, 'runner_outdated' | 'windows'>; knowModes: ReadonlySet<string> }
 
-export type Asked = { kind: WorkKind; pick?: SourcePick | null; earlier?: Earlier | null; repository?: string | null; machine?: string | null; modes?: boolean; outside?: boolean }
+export type Asked = { kind: WorkKind; starter: string; pick?: SourcePick | null; earlier?: Earlier | null; repository?: string | null; machine?: string | null; modes?: boolean; outside?: boolean }
 
 const NEEDS_RUNNER: ReadonlySet<WorkKind> = new Set(['chat', 'document', 'message', 'thread', 'factory_chat'])
 
@@ -22,13 +22,17 @@ export const readPick = (value: unknown): SourcePick | null => (value === undefi
 const blockedAt = ({ blocked, knowModes }: Known, modes: boolean, { machine, agent }: SourcePlace) =>
   blocked.get(`${machine}/${agent}`) ?? (modes && !knowModes.has(machine) ? 'runner_outdated' : undefined)
 
-const factsFor = (kind: WorkKind, known: Known, modes = false): RuleFacts => ({
+const factsFor = (kind: WorkKind, starter: string, known: Known, modes = false): RuleFacts => ({
+  starter,
   computers: known.computers,
   home: defaultComputer(known.settings),
   places: NEEDS_RUNNER.has(kind) ? known.places.map(place => ({ ...place, state: (AFTER_THE_COMPUTER.has(place.state) && blockedAt(known, modes, place)) || place.state })) : known.places.map(place => ({ ...place, state: place.buildState ?? place.state })),
 })
 
+export const NOT_YOUR_SOURCE = 'This would use somebody else’s computer or AI account. Choose one of your own, then send it again.'
+
 const REFUSED: Record<Exclude<Refusal, 'cannot_start'>, string> = {
+  not_your_source: NOT_YOUR_SOURCE,
   source_unknown: 'That account isn’t on any of your computers now. Choose another one, then send it again.',
   machine_unknown: 'That computer can’t use this account. Choose another computer, then send it again.',
   needs_claude: 'This works with Claude Code only. Choose Claude Code, then send it again.',
@@ -39,22 +43,23 @@ const says = (kind: WorkKind, bound: Bound, { source, waits }: Placed, known: Kn
 
 export type Look = Placed & { waiting: { cause: QueuedCause; text: string } | null }
 
-export function placeAgain(kind: WorkKind, bound: Bound, known: Known, modes = false): Look {
-  const placed = placeFor(bound, factsFor(kind, known, modes))
+export function placeAgain(kind: WorkKind, bound: Bound, starter: string, known: Known, modes = false): Look {
+  const placed = placeFor(bound, factsFor(kind, starter, known, modes))
   return { ...placed, waiting: says(kind, bound, placed, known) }
 }
 
 function refusal(asked: Asked, { refused, waits }: Extract<Decision, { refused: Refusal }>, known: Known) {
   if (refused !== 'cannot_start') return { reason: refused, text: REFUSED[refused], machine: null, account: null }
   const picked = known.places.filter(p => p.source === asked.pick?.source || p.own === asked.pick?.source)
-  const near = known.computers.find(c => c.id === asked.pick?.machine || (!asked.pick?.machine && c.name === waits?.computer))?.id ?? null
+  const own = known.computers.filter(c => mayUse(c, asked.starter))
+  const near = own.find(c => c.id === asked.pick?.machine || (!asked.pick?.machine && c.name === waits?.computer))?.id ?? null
   const agent = picked[0]?.agent ?? asked.pick?.agent ?? settingFor(asked.kind, known.settings, asked.outside).agent
   const usable = picked.length ? picked : known.places.filter(p => p.agent === agent && p.machine === near)
   const account = (usable.find(p => p.machine === near) ?? usable[0])?.own.split('/')[0] ?? null
   const said = waits && saysWaiting(waits, { kind: asked.kind, agent, source: asked.pick?.source ?? null, computers: known.computers })
   const text = said?.text ?? `${AGENT_NAMES[agent]} can’t start this now.`
   const { repository } = asked
-  const holder = waits?.state === 'no_repository' && !asked.pick && !asked.earlier && repository && known.computers.find(c => c.state === 'ready' && c.repositories.includes(repository))
+  const holder = waits?.state === 'no_repository' && !asked.pick && !asked.earlier && repository && own.find(c => c.state === 'ready' && c.repositories.includes(repository))
   return holder ? { reason: refused, text, machine: holder.id, account: null } : { reason: refused, text, machine: near, account }
 }
 
@@ -64,14 +69,14 @@ const signInAt = (known: Known, source: string | null, machine: string | null): 
 export type Choice = Chosen & { waiting: Look['waiting']; account: string | null }
 
 function decided(asked: Asked, known: Known): Decision {
-  return decide({ ...asked, setting: settingFor(asked.kind, known.settings, asked.outside) }, factsFor(asked.kind, known, asked.modes))
+  return decide({ ...asked, setting: settingFor(asked.kind, known.settings, asked.outside) }, factsFor(asked.kind, asked.starter, known, asked.modes))
 }
 
 export function choose(asked: Asked, known: Known): Choice {
   const decision = decided(asked, known)
   if ('refused' in decision) {
     const { reason, text } = refusal(asked, decision, known)
-    throw new HttpError(reason === 'cannot_start' ? 409 : 422, reason, text)
+    throw new HttpError(reason === 'cannot_start' ? 409 : reason === 'not_your_source' ? 403 : 422, reason, text)
   }
   return { ...decision, account: signInAt(known, decision.source, decision.lender ?? decision.machine), waiting: decision.bound && says(asked.kind, decision.bound, decision, known) }
 }
