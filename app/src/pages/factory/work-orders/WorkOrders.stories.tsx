@@ -188,7 +188,7 @@ const shutBuild = (name: string, says: string, change: () => void): Story => ({
   name,
   play: async ({ canvasElement }) => {
     const next = within(await within(canvasElement).findByRole('region', { name: 'Next step' }))
-    await expect(next.getByRole('button', { name: 'Build' })).toBeDisabled()
+    await expect(next.getByRole('button', { name: 'Build' })).toHaveAttribute('aria-disabled', 'true')
     await expect(next.getByText(says)).toBeVisible()
   },
 })
