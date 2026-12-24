@@ -365,6 +365,22 @@ export const SessionResultGrows: Story = {
   },
 }
 
+export const SessionWritesPointsToCheck: Story = {
+  ...page('/workbench', { setup: hostedRun }),
+  name: 'Session writes the points to check, by name only',
+  play: async ({ canvasElement }) => {
+    const status = await waitFor(() => canvasElement.querySelector<HTMLElement>('.ses-thread .ses-status')!)
+    server!.push({ type: 'started' },
+      { type: 'step', id: 'r1', tool: 'Read', label: 'Read budget.xlsx', detail: '' }, { type: 'stepDone', id: 'r1', ok: false },
+      { type: 'step', id: 'w1', tool: 'Write', label: 'Writing checks.json', detail: '' },
+      { type: 'writeDelta', id: 'w1', text: '{ "checks": [\n  { "says": "The rent is 60% of the cost",\n' })
+    await waitFor(() => expect(status).toHaveTextContent(/^Writing the points to check$/))
+    await expect(canvasElement.querySelector('.ses-writing')).toBeNull()
+    await expect(canvasElement.querySelector('.ses-thread')).not.toHaveTextContent(/says|\{|failed/)
+    await expect(canvasElement.querySelector('.as-tools-fold')).toHaveTextContent('Read 1 file')
+  },
+}
+
 export const SessionDeckGrows: Story = {
   ...page('/workbench', { setup: hostedRun }),
   name: 'Session deck lists its slides while it is written',

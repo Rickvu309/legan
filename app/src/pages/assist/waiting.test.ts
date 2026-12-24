@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { checkingOn, computerList, runFacts, waitingForComputer } from './waiting.ts'
+import { checkingOn, computerList, runFacts, runLine, waitingForComputer } from './waiting.ts'
 
 const listState = (fields: object) => fields as Parameters<typeof computerList>[0]
 
@@ -52,4 +52,11 @@ test('the run facts keep their reference while a run only counts events, and cha
     assert.deepEqual({ ...now[0] }, { id: 'r', machine: 'm-quay', requestedMachine: 'm-quay', queuedCause: null, queuedReason: null, ...change })
   }
   assert.notEqual(runFacts({ agentRuns: [run, other] }), runFacts({ agentRuns: [run] }))
+})
+
+test('the line about the step going on names it in plain words, without JSON beside it', () => {
+  const now = (label: string, detail: string) => runLine({ state: 'running' }, { tool: 'Write', label, detail, state: 'active' }, null, null)
+  assert.deepEqual(now('Writing checks.json', '12 lines'), { text: 'Writing the points to check', detail: null, moving: true })
+  assert.deepEqual(now('Ran a command', 'echo \'{ "checks": [] }\' > checks.json'), { text: 'Ran a command', detail: null, moving: true })
+  assert.deepEqual(now('Writing brief.md', '12 lines'), { text: 'Writing brief.md', detail: '12 lines', moving: true })
 })

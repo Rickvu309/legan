@@ -1,3 +1,7 @@
+import type { SessionActivity } from '../../../../shared/index.ts'
+import { plainLabel } from './resultDraft.ts'
+import { showsWriting } from './writingTail.ts'
+
 type Kind = 'record' | 'suggest' | 'read' | 'edit' | 'write' | 'search' | 'web' | 'other'
 type Folded = { tools: Record<string, number>; failed: number }
 type Step = { tool?: string | null; status?: string; title?: string; folded?: Folded | undefined }
@@ -50,3 +54,17 @@ export function toolSummary(steps: readonly Step[]): { text: string; failed: str
 }
 
 export const orderSteps = <S extends Step>(steps: readonly S[]): S[] => [...steps.filter(s => s.status === 'error'), ...steps.filter(s => s.status !== 'error')]
+
+const FAILED_WORK: ReadonlySet<string | undefined> = new Set(['failed', 'lost'])
+const NOT_TRIED_AGAIN = /^(Legan$|mcp__legan__suggest_)/
+const JSON_TEXT = /\{\s*\\?(["'])[^"'\\]*\\?\1\s*:|\[\s*\{/
+
+export const plainDetail = (label: string, detail: string): string => showsWriting(label) && !JSON_TEXT.test(detail) ? detail : ''
+
+export function toolSteps(items: readonly Pick<SessionActivity, 'id' | 'action'>[], run: string | undefined) {
+  const failed = FAILED_WORK.has(run)
+  return items.map(({ id, action }) => {
+    const { tool, label, detail, state, folded } = action!
+    return { id, tool, title: plainLabel(label), detail: plainDetail(label, detail), status: state !== 'failed' ? 'done' : failed || NOT_TRIED_AGAIN.test(tool) ? 'error' : 'tried', folded: folded && !failed ? { ...folded, failed: 0 } : folded }
+  })
+}

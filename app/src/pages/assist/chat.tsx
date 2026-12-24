@@ -208,6 +208,7 @@ export function ToolsFold({ steps: given, flat = false, className = '' }: { step
           <span className="as-tool-name">{s.title}</span>
           {s.detail && <span className="as-tool-detail">{s.detail}</span>}
           {s.status === 'error' && <span className="as-tool-state">Failed</span>}
+          {s.status === 'tried' && <span className="as-tool-state is-tried">Tried</span>}
         </li>
       ))}
       {rest > 0 && <li className="as-tool more"><Button variant="ghost" size="sm" onClick={showAll}>{`Show ${rest} more`}</Button></li>}
