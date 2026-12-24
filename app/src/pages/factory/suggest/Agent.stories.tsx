@@ -146,7 +146,7 @@ const nothingTouches = async (doc: Document) => {
   for (const row of rows) {
     const [count, acts] = [row.querySelector('.fac-sug-count')!, row.querySelector('.fac-sug-acts')!]
     const seen = [count, acts].every(one => getComputedStyle(one).opacity !== '0')
-    await expect(!seen || wordsOf(count).right + 4 <= acts.getBoundingClientRect().left, `${count.textContent} keeps clear of its marks`).toBe(true)
+    await expect(!seen || count.getBoundingClientRect().right + 4 <= acts.getBoundingClientRect().left, `${count.textContent} keeps clear of its marks`).toBe(true)
     await expect(row.querySelector('.fac-sug-title')!.clientWidth, 'a title keeps room').toBeGreaterThan(60)
   }
   const box = doc.querySelector('.fac-sug')!
