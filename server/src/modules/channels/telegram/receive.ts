@@ -139,6 +139,7 @@ export async function receiveTelegram(platform: Platform, conversation: BotHandl
   const writtenAt = m?.date ? new Date(m.date * 1000) : null
   const route = typed === null ? 'work' : await conversation.route(hook.accountId, typed)
   return platform.db.tx(async tx => {
+    if (m && isOwner(hook, m)) await conversation.lock(tx, hook.accountId)
     const { decision, effect } = await decide(tx, platform, conversation, hook, update, message, route)
     const result = await storeInbound(tx, conversation, { channel: 'telegram', sourceId: `${hook.botId}:${update.update_id}`, rawFileKey: null, payload, receivedAt: platform.clock.now(), album }, decision, heard && { ...heard, origin })
     if (result.stored && effect && !(await effect(tx))) throw new RaceLost('The chat was linked at the same moment.')
