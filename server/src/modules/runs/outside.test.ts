@@ -520,3 +520,27 @@ test('a file the person attaches later does not end their yes to the web', async
   assert.deepEqual([spec.mode, spec.web], ['outside', true])
   assert.ok((await issueOf(s, accountId, 'MKT-1'))?.['web'])
 })
+
+test('what a run from before wrote is judged by everything that run was given, and a run nobody knows counts as a stranger’s', async () => {
+  const { s, accountId, issue, file, project, run, finish } = await begin()
+  await issue('MKT-1', { outside: true })
+  await issue('MKT-2')
+  const own = await file('own.txt')
+  await project([{ file: own, name: 'own.txt' }])
+  await issue('MKT-3', { project: 'p-1' })
+  const cases: Array<[string, Parameters<Setup['start']>[1], boolean]> = [
+    ['a marked item', { issueId: 'MKT-1' }, true],
+    ['an unmarked item', { issueId: 'MKT-2' }, false],
+    ['typed words', {}, false],
+    ['a file from a channel', { inputs: [await file('mail.txt', 'channel')] }, true],
+    ['a file of the project', { issueId: 'MKT-3' }, false],
+    ['an item that is gone', { issueId: 'MKT-9' }, true],
+  ]
+  for (const [name, extra, outside] of cases) {
+    const { started, spec } = await run(extra)
+    await finish(spec)
+    await s.platform.db.query('update runs_runs set mode = null where id = $1', [started.id])
+    assert.equal(await s.runs.wroteOutside(accountId, started.id), outside, name)
+  }
+  assert.equal(await s.runs.wroteOutside(accountId, 'run_gone' as Parameters<typeof s.runs.wroteOutside>[1]), true)
+})

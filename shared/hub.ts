@@ -24,3 +24,24 @@ export type HubWanted = {
   callers: { join: string; name: string; hash: string; address: string; state: HubJoinState }[]
   join: { id: string; hub: { name: string; address: string }; state: HubJoinState; hash: string | null } | null
 }
+
+export type HubTotal = {
+  caller: string
+  account: string
+  model: string
+  kind: string | null
+  fresh: number
+  cached: number
+  written: number
+  output: number
+  requests: number
+  notCounted: number
+}
+
+export type HubUsageWeek = {
+  from: string
+  first: string | null
+  callers: { id: string; machine: string | null; name: string | null }[]
+  accounts: { id: string; name: string | null }[]
+  rows: (HubTotal & { day: string })[]
+}

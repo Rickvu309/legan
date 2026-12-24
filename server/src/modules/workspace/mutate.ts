@@ -81,12 +81,13 @@ function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | un
   const browser = origin === 'browser'
   const marks = rules?.marks ?? {}
   const serverOwned = [...(rules?.serverOwnedFields ?? []), ...Object.keys(marks)]
-  const known = current ?? erased
+  const remembered = current ?? erased
+  const known = current ?? (erased && Object.fromEntries(Object.entries(erased).filter(([key]) => key in marks || rules?.undeletedFields?.includes(key))))
   const next: Data = m.op === 'patch' ? { ...current, ...m.data } : { ...m.data }
   if (browser && m.op === 'put') {
     for (const field of serverOwned) if (!(field in m.data) && known && field in known) next[field] = known[field]
   }
-  if (browser && known) for (const [field, isSet] of Object.entries(marks)) if (next[field] === undefined && isSet(known)) next[field] = true
+  if (browser && remembered) for (const [field, isSet] of Object.entries(marks)) if (next[field] === undefined && isSet(remembered)) next[field] = true
   if (live) for (const [field, madeOver] of madeOverIn(m)) {
     if (madeOver(next[field])) {
       if (current && field in current) next[field] = current[field]
@@ -187,6 +188,22 @@ function checkBatch(origin: Origin, mutations: readonly Mutation[], rules: Reado
         ? `${module} may not write ${m.collection}, which ${owner} owns; call ${owner}'s functions instead.`
         : `No module owns ${String(m.collection)}; its owner claims it with workspace.policy before the server writes it.`)
     }
+  }
+}
+
+export async function markInPlace(tx: Tx, accountId: AccountId, collection: string, ids: readonly string[]): Promise<void> {
+  await lockAccount(tx, accountId)
+  const { rows } = await tx.query<{ id: string }>(
+    `select id from workspace_records where account_id = $1 and collection = $2 and id = any($3) and (deleted or data -> 'outside' is distinct from 'true'::jsonb)`,
+    [accountId, collection, ids],
+  )
+  if (!rows.length) return
+  for (const table of ['workspace_records', 'workspace_changes']) {
+    await tx.query(
+      `update ${table} set data = data || '{"outside": true}'::jsonb
+       where account_id = $1 and collection = $2 and id = any($3) and data is not null and data -> 'outside' is distinct from 'true'::jsonb`,
+      [accountId, collection, rows.map(row => row.id)],
+    )
   }
 }
 
