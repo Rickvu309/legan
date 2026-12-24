@@ -31,6 +31,8 @@ Commands, your `--install` command and your checks see only these environment va
 
 The install command runs before the agent starts, on a commit of your default branch, never on what an agent wrote. An online check runs after each build, before you have reviewed it.
 
+**Try the checks** runs your install command and all your checks, the online ones too, on the newest commit of your default branch. It starts no agent and leaves only the commits that `git fetch` gets.
+
 Your checks run in a new copy of the saved commit, with a new copy of the installed packages and new home and temp folders.
 
 On a Mac, some tools always look in `~/Library/Caches`, such as Playwright for its browsers. Your checks find what `--install` put there. The agent is told where its copy is, but may not manage to use it.
