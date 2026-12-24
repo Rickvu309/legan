@@ -1,6 +1,6 @@
 sign-in ann@verify-legan.test
 feature factory on
-note With the move on Ann signs in at the task app's address
+note With the move on Ann signs in at Office's address
 move on
 go /issues
 url {office}/login
@@ -19,7 +19,7 @@ address office
 go /issues
 url {office}/
 drawn
-note The day of the switch: four old tabs of the task app, and each one asks for the sign-in when it is loaded again
+note The day of the switch: four old tabs of Office, and each one asks for the sign-in when it is loaded again
 tab B
 go /issues
 drawn
@@ -75,7 +75,7 @@ sign-in-here ann@verify-legan.test
 url {factory}/
 url /factory
 drawn
-note The task app opens already signed in
+note Office opens already signed in
 address office
 go /issues
 url {office}/

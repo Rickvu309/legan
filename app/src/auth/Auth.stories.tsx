@@ -165,6 +165,32 @@ export const LogInLinkPress: Story = {
     await expect(pressed.verify).toHaveBeenLastCalledWith({ token: 'good-token' })
   },
 }
+const cameFrom = (product: string, at: { search: string; origin: string }): Story => ({
+  name: `Email, on the way to ${product}`,
+  beforeEach: () => { pressed.session.mockReset().mockResolvedValue(unreached) },
+  render: () => <Login env={{ ...pressedEnv, location: () => ({ pathname: '/login', hash: '', ...at }) }} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByRole('heading', { name: 'Log in to Legan' })).toBeVisible())
+    await expect(c.getByText(`You’ll continue to ${product}.`)).toBeVisible()
+  },
+})
+export const LogInToOffice = cameFrom('Office', { search: '?app=task', origin: 'https://legan.app' })
+export const LogInToOfficeDark = { ...LogInToOffice, ...dark, name: 'Email, on the way to Office, dark' }
+export const LogInToFactory = cameFrom('Factory', { search: '?here', origin: 'https://factory.legan.test' })
+const toNoProduct = (name: string, search: string): Story => ({
+  name,
+  beforeEach: LogInToOffice.beforeEach!,
+  render: () => <Login env={{ ...pressedEnv, location: () => ({ pathname: '/login', search, hash: '', origin: 'https://legan.app' }) }} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByRole('heading', { name: 'Log in to Legan' })).toBeVisible())
+    await expect(c.queryByText(/You’ll continue to/)).toBeNull()
+  },
+})
+export const LogInToChoose = toNoProduct('Email, on the way to no product yet', '')
+export const LogInToUnknown = toNoProduct('Email, on the way to a product nobody has', '?app=constructor')
+
 const used = { ok: false as const, status: 400, code: 'auth_code_invalid' }
 const loggedInAs = (email: string) => reached({ account: { email }, workspace: { slug: 'kestrel-co' } })
 const linkFor = (session: AuthResult, opened: AuthResult = reached({ email: 'linh@tranadvisory.example' })) => () => {
@@ -235,6 +261,52 @@ export const LogInLinkOtherEmail: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Use another email' }))
     await emailStepStays(canvasElement)
+  },
+}
+
+const onTheWay = {
+  verify: fn<SignInEnv['auth']['verify']>(),
+  workspace: fn<SignInEnv['auth']['workspace']>(),
+  leave: fn<SignInEnv['leave']>(),
+}
+const onTheWayEnv: SignInEnv = {
+  auth: { session: async () => unreached, start: async () => reached(null), openLink: async () => unreached, verify: onTheWay.verify, workspace: onTheWay.workspace },
+  location: () => ({ pathname: '/login', search: '', hash: '', origin: location.origin }),
+  replaceAddress: noop,
+  leave: onTheWay.leave,
+  now: () => Date.now(),
+}
+const settled = () => new Promise(done => setTimeout(done, 100))
+const comeBack = () => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+export const LogInHoldsWhileLeaving: Story = {
+  name: 'Buttons stay busy until the page is gone',
+  beforeEach: () => {
+    onTheWay.verify.mockReset().mockResolvedValueOnce(loggedInAs('linh@tranadvisory.example')).mockResolvedValue(reached({ account: { email: 'linh@tranadvisory.example' }, workspace: null }))
+    onTheWay.workspace.mockReset().mockResolvedValueOnce(unreached).mockResolvedValue(loggedInAs('linh@tranadvisory.example'))
+    onTheWay.leave.mockReset()
+  },
+  render: () => <Login env={onTheWayEnv} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.type(await c.findByRole('textbox', { name: 'Email address' }), 'linh@tranadvisory.example{Enter}')
+    await userEvent.type(await c.findByRole('textbox', { name: 'Sign-in code' }), '123456')
+    await waitFor(() => expect(onTheWay.leave).toHaveBeenCalledTimes(1))
+    await settled()
+    await expect(c.getByRole('button', { name: /Checking…$/ })).toBeVisible()
+    await userEvent.keyboard('{Enter}')
+    await expect(onTheWay.verify).toHaveBeenCalledTimes(1)
+    comeBack()
+    await userEvent.click(await c.findByRole('button', { name: 'Continue' }))
+    await userEvent.type(await c.findByRole('textbox', { name: 'Workspace name' }), 'Tran Advisory{Enter}')
+    await waitFor(() => expect(c.getByText(UNREACHABLE)).toBeVisible())
+    await userEvent.click(c.getByRole('button', { name: 'Create workspace' }))
+    await waitFor(() => expect(onTheWay.leave).toHaveBeenCalledTimes(2))
+    await settled()
+    await expect(c.getByRole('button', { name: /Creating…$/ })).toBeVisible()
+    await userEvent.type(c.getByRole('textbox', { name: 'Workspace name' }), '{Enter}')
+    await expect(onTheWay.workspace).toHaveBeenCalledTimes(2)
+    comeBack()
+    await expect(await c.findByRole('button', { name: 'Create workspace' })).toBeVisible()
   },
 }
 

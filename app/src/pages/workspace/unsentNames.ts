@@ -1,3 +1,4 @@
+import { productOf } from '../../lib/places/places.ts'
 import type { AppState } from '../../lib/store.ts'
 
 type Unsaved = NonNullable<AppState['leaving']>['left'][number]
@@ -23,7 +24,7 @@ function draftName(id: string, state: Known): string {
   return kind === 'review' ? 'A review' : 'A message to Legan'
 }
 
-const WHERE = { factory: ' in the Factory', task: ' in Task' }
+const WHERE = { factory: ' in the Factory', task: ` in ${productOf('/workspace')!.name}` }
 
 export function unsentName(item: Unsaved, state: Known): string | null {
   const name = nameOf(item, state)

@@ -127,6 +127,12 @@ test('the site copy gives the full line only when its setting is on for everyone
   assert.equal(live.lineOf(live.PRODUCTS.find(one => one.key === 'bot')), bot.fullLine)
 })
 
+test('the sign-in page knows an open product by every address it has or had, and never one that is not open', () => {
+  const now = list()
+  Object.assign(product(now, 'task'), { address: 'https://office.legan.app', oldAddresses: ['https://task.legan.app'] })
+  assert.match(COPIES['app/src/auth/products.ts'](now), /\[\n  \["office","Office"\],\n  \["task","Office"\],\n  \["factory","Factory"\],\n\]\)/)
+})
+
 test('a new open product is on the choose page with its own words, from the list alone', () => {
   const now = list()
   now.products.push({ key: 'crm', name: 'CRM', icon: 'project', line: 'Keep customers.', address: 'https://crm.legan.app', open: true, pages: ['customers'], home: '/customers', drafts: ['customer'], oldAddresses: [], stage: 'Beta' })

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import type { AgentChat, ChatMessage } from '../../../../../shared/index.ts'
 import { ActionMenu, Icon, ModelLogo, Panel, WorkSpinner, toast, useHotkey, useToastClearance } from '../../../design-system/index.ts'
-import { navigate } from '../../../lib/router.ts'
+import { getRoute, navigate } from '../../../lib/router.ts'
+import { productOf } from '../../../lib/places/places.ts'
 import { getState } from '../../../lib/store.ts'
 import { ReplyPill, Thread, stampOf, startTask, useConversation } from '../chat.tsx'
 import { LatestPill, useFollow } from '../kit/follow.tsx'
@@ -31,7 +32,7 @@ export function ChatPage({ run }: { run: AgentChat }) {
   useEffect(() => {
     if (!started.current && run.messages.length === 0) { started.current = true; conv.send(run.prompt, run) }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { document.title = run.title; return () => { document.title = 'Legan' } }, [run.title])
+  useEffect(() => { document.title = run.title; return () => { document.title = productOf(getRoute().path)?.title ?? 'Legan' } }, [run.title])
   useEffect(() => { if (run.markedUnread) markUnread(run.id, false) }, [run.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const focusReply = (t?: string) => { if (t != null) setText(t); setTimeout(() => input.current?.focus(), 0) }

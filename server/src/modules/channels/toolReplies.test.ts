@@ -372,6 +372,8 @@ test('a list names its sources and quotes nothing from them', () => {
   const row = 'Mill Gate | 2023-01-20 | | 142 | 6'
   for (const said of [row, 'Mill Gate 2023-01-20 142 6'])
     assert.equal(listOf(check(`Is the row ${said} right?`, { quote: row, where: `Slide 4, ${said}` })), '\n\nCheck before sending:\n- Is the row “…” right?\n  Slide 4, “…”: Mai, 12 Jan', said)
+  const open = '| | 2023-01-20 | 142 units | |'
+  assert.equal(listOf(check('Is the row 2023-01-20 142 units right?', { quote: open })), '\n\nCheck before sending:\n- Is the row “…” right?\n  Mai, 12 Jan')
   assert.equal(listOf(check('“The landlord may end it”')), '\n\nCheck before sending: 1 point in Legan.')
 })
 

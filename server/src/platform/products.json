@@ -14,7 +14,7 @@
   "products": [
     {
       "key": "task",
-      "name": "Task",
+      "name": "Office",
       "icon": "checkCircle",
       "line": "Track issues, projects and documents.",
       "address": "https://office.legan.app",

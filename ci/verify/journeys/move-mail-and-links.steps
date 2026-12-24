@@ -20,7 +20,7 @@ click button ~Workspace menu
 click menuitem ~Log out
 url {site}/login
 signed-out site
-note A login page left open at legan.app still sends a link to legan.app, and that link asks first and signs in at the task app's address
+note A login page left open at legan.app still sends a link to legan.app, and that link asks first and signs in at Office's address
 move on
 mail-later
 fill textbox Email address = {email}
@@ -34,7 +34,7 @@ click button Log in
 url {office}/
 drawn
 address office
-note The task app's address sends a link to itself
+note Office's address sends a link to itself
 click button ~Workspace menu
 click menuitem ~Log out
 url {office}/login
@@ -50,7 +50,7 @@ find heading ~Log in as
 click button Log in
 url {office}/
 drawn
-note A request by email and one by Telegram come back with a link that opens at the task app's address
+note A request by email and one by Telegram come back with a link that opens at Office's address
 email Oat milk note = {stand-in:report} Write a short note about oat milk
 wait run settled done
 mail-link Oat milk note at office

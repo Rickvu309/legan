@@ -42,6 +42,7 @@ export const InTask: Story = {
     const first = menu.getAllByRole('menuitem')[0]!
     await waitFor(() => expect(first).toBeVisible())
     await expect(first).toHaveTextContent('Switch product' + productOf('/workspace')!.name)
+    await expect(document.title).toBe('Legan Office')
     await fits(first)
   },
 }
@@ -54,6 +55,7 @@ export const InFactory: Story = {
     const first = menu.getAllByRole('menuitem')[0]!
     await waitFor(() => expect(first).toBeVisible())
     await expect(first).toHaveTextContent('Switch product' + productOf('/factory')!.name)
+    await expect(document.title).toBe('Legan Factory')
     await fits(first)
   },
 }
