@@ -15,7 +15,6 @@ import {
 import type { ChannelsState, HeldMail as HeldItem, RemoteBot, RemoteSender } from './remoteChannels.ts'
 import './channels.css'
 
-const CRUMB = { to: '/settings/connections', label: 'Integrations' }
 const WAIT_FOR_START = 4000
 
 type Kind = keyof Channels
@@ -208,7 +207,7 @@ export function RemoteEmail() {
   const view = emailView(current.state)
   const sub = !current.state ? null : view.available ? status(true, 'Ready') : status(false, 'Not available')
   return (
-    <Page crumbs={CRUMB} {...brand('email')} docs="email" sub={sub}>
+    <Page {...brand('email')} docs="email" sub={sub}>
       <Body current={current}>
         {!view.available ? <Unavailable label="Email" /> : <>
           <SettingsSection className="s-section" title="Requests">
@@ -351,7 +350,7 @@ export function RemoteTelegram() {
     : view.step === 'start' ? status(false, `Waiting for Start in @${view.bot.username}`)
     : status(false, 'Not connected')
   return (
-    <Page crumbs={CRUMB} {...brand('telegram')} docs="telegram" sub={sub}>
+    <Page {...brand('telegram')} docs="telegram" sub={sub}>
       <Body current={current}>
         {!view.available ? <Unavailable label="Telegram" /> : view.step === 'linked' ? <>
           <SettingsSection className="s-section" title="Requests">

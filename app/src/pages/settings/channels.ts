@@ -5,6 +5,7 @@ import { navigate } from '../../lib/router.ts'
 import { sourceOf } from '../../lib/triage.ts'
 import { toast } from '../../design-system/index.ts'
 import { receiveMessage } from '../issues-list/triageActions.ts'
+import { channelPath } from './moved.ts'
 import { HELD_REASON, heldRows } from './remoteChannels.ts'
 
 type Kind = keyof Channels
@@ -13,7 +14,7 @@ const nowIso = () => new Date().toISOString()
 
 export const DEMO_CODE = '482915'
 
-const setup = <W extends object>(kind: Kind, words: W) => ({ ...sourceOf(kind), route: '/settings/connections/' + kind, ...words })
+const setup = <W extends object>(kind: Kind, words: W) => ({ ...sourceOf(kind), route: channelPath(kind), ...words })
 
 export const CHANNELS = {
   email: setup('email', {

@@ -15,4 +15,4 @@ dependencies:
 public: [index.ts]
 enforce_public_types: true
 max_public_names: 6
-owns_tables: [bot_entries, bot_turns, bot_turn_entries, bot_people, bot_steps, bot_step_entries, bot_facts, bot_notice_start, bot_notice_people, bot_notice_signals, bot_notice_waits]
+owns_tables: [bot_entries, bot_turns, bot_turn_entries, bot_people, bot_steps, bot_step_entries, bot_facts, bot_notice_start, bot_notice_people, bot_notice_signals, bot_notice_told, bot_notice_waits]

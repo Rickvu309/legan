@@ -8,8 +8,9 @@ import { navigate } from '../../lib/router.ts'
 import { HomeSidebar, WorkspaceFrame } from '../../shell/Shell.tsx'
 import { inFrame, pageParameters } from '../StoryPage.tsx'
 import { Bot } from './Bot.tsx'
+import { guess } from './controls.ts'
 import type { Source } from './conversation.ts'
-import { day, entry, issueOf, LONG_TEXT, LONG_TITLE, mails, need, needs, NOW, scripted, sessionOf, talk, WORK } from './testing/day.ts'
+import { day, entry, facts, issueOf, LONG_TEXT, LONG_TITLE, mails, need, needs, notices, NOW, scripted, sessionOf, talk, WORK } from './testing/day.ts'
 import type { WorkState } from './work.ts'
 
 type Made = (typeof WORK)[number]
@@ -273,12 +274,130 @@ export const DeleteMessage: Story = {
   },
 }
 
+const openSettings = async (canvasElement: HTMLElement) => {
+  await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Bot settings' }))
+  const heading = await within(canvasElement).findByRole('heading', { name: 'Notices' })
+  return heading.closest<HTMLElement>('.bot-settings')!
+}
+
 export const DeleteConversation: Story = {
-  ...show(() => ({ ...scripted(), remembered: () => Promise.resolve(3) })),
+  ...show(() => ({ ...scripted(), facts: () => Promise.resolve(facts()) })),
   play: async ({ canvasElement }) => {
-    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Conversation actions' }))
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete conversation' }))
+    await userEvent.click(within(await openSettings(canvasElement)).getByRole('button', { name: 'Delete…' }))
     await expect(await screen.findByRole('alertdialog', { name: 'Delete conversation?' })).toHaveTextContent('The 3 things you asked me to remember are deleted too.')
+  },
+}
+
+export const BotSettings: Story = {
+  ...show(() => {
+    let now = notices()
+    return { ...scripted(), notices: () => Promise.resolve(now), changeNotices: wanted => Promise.resolve(now = guess(wanted, now)) }
+  }),
+  play: async ({ canvasElement }) => {
+    const pane = within(await openSettings(canvasElement))
+    await userEvent.click(pane.getByRole('button', { name: 'Finished: At once' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'In the morning' }))
+    await expect(pane.getByRole('button', { name: 'Finished: In the morning' })).toBeVisible()
+    const limit = pane.getByRole('spinbutton', { name: 'Daily limit' })
+    await userEvent.clear(limit)
+    await expect(pane.getByRole('alert')).toHaveTextContent('Enter a whole number from 1 to 100.')
+    await userEvent.type(limit, '10')
+    await userEvent.tab()
+    await expect(limit).toHaveValue(10)
+  },
+}
+
+export const LessWhileOpen: Story = {
+  ...show(() => {
+    let now = notices()
+    let notice = entry({ at: at(10, 0), kind: 'notice', subkind: 'finished', text: 'The guest list is ready.' })
+    return {
+      ...scripted(),
+      page: () => Promise.resolve({ entries: [notice], before: null }),
+      notices: () => Promise.resolve(now),
+      less: () => {
+        now = guess({ kinds: { finished: 'morning' } }, now)
+        notice = { ...notice, content: { less: 'morning' } }
+        return Promise.resolve()
+      },
+    }
+  }),
+  name: 'Less of this while Bot settings is open',
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement, 1)
+    const pane = within(await openSettings(canvasElement))
+    await expect(pane.getByRole('button', { name: 'Finished: At once' })).toBeInTheDocument()
+    await userEvent.click(within(canvasElement).getByRole('button', { name: /^Message actions/ }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Less of this' }))
+    await expect(await pane.findByRole('button', { name: 'Finished: In the morning' })).toBeInTheDocument()
+    await userEvent.click(pane.getByRole('button', { name: 'Where notices go: Telegram' }))
+    await expect(await screen.findByRole('menuitemradio', { name: 'Email (can’t send notices yet)' })).toHaveAttribute('aria-disabled', 'true')
+  },
+}
+
+export const WhatIRemember: Story = {
+  ...show(() => {
+    let kept = facts()
+    return { ...scripted(), facts: () => Promise.resolve(kept), forgetFact: id => Promise.resolve(kept = kept.filter(one => one.id !== id)) }
+  }),
+  play: async ({ canvasElement }) => {
+    const pane = within(await openSettings(canvasElement))
+    const remove = await pane.findByRole('button', { name: 'Delete “Mira books the caterer.”' })
+    remove.scrollIntoView({ block: 'center' })
+    await userEvent.click(remove)
+    await userEvent.click(within(await screen.findByRole('alertdialog', { name: 'Delete what I remember?' })).getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(pane.queryByText('Mira books the caterer.')).toBeNull())
+    await expect(pane.getByText('The studio closes at 8 PM on Fridays.')).toBeInTheDocument()
+  },
+}
+
+export const ThirtyFacts: Story = {
+  ...show(() => ({ ...scripted(), facts: () => Promise.resolve(Array.from({ length: 30 }, (_, i) => ({ id: `f-${i}`, text: `Fact number ${i + 1}`, savedAt: at(9, i).toISOString() }))) })),
+  play: async ({ canvasElement }) => {
+    const pane = within(await openSettings(canvasElement))
+    await userEvent.click(await pane.findByRole('button', { name: 'Show all 30' }))
+    await expect(pane.getByText('Fact number 1')).toBeInTheDocument()
+  },
+}
+
+export const FactsFailed: Story = {
+  ...show(() => ({ ...scripted(), facts: () => Promise.reject(new TypeError('offline')) })),
+  play: async ({ canvasElement }) => {
+    const pane = within(await openSettings(canvasElement))
+    const again = await pane.findByRole('button', { name: 'Try again' })
+    again.scrollIntoView({ block: 'center' })
+  },
+}
+
+export const NoticeMenu: Story = {
+  ...show(() => ({ ...scripted({ entries: [entry({ at: at(10, 0), kind: 'notice', subkind: 'finished', text: 'The guest list is ready.' })] }), less: () => Promise.reject(new TypeError('offline')) })),
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement, 1)
+    const menu = () => within(canvasElement).getByRole('button', { name: /^Message actions/ })
+    await userEvent.click(menu())
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Less of this' }))
+    await expect(await screen.findByText('Couldn’t change these notices')).toBeInTheDocument()
+    await userEvent.click(menu())
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Bot settings' }))
+    await expect(await within(canvasElement).findByRole('button', { name: 'Finished: At once' })).toBeInTheDocument()
+  },
+}
+
+export const BotSettingsPaused: Story = {
+  ...show(() => ({ ...scripted({ state: { ...ON, on: false } }), notices: () => Promise.resolve(notices({ pause: { since: at(9, 0).toISOString(), until: new Date(2026, 4, 28, 9, 0).toISOString() }, destination: 'app', connected: { email: false, telegram: false } })) })),
+  name: 'Bot settings, paused, nothing connected',
+  play: async ({ canvasElement }) => { await openSettings(canvasElement) },
+}
+
+export const BotSettingsNotSaved: Story = {
+  ...show(() => ({ ...scripted(), changeNotices: () => Promise.reject(new TypeError('offline')) })),
+  name: 'A setting that could not be saved',
+  play: async ({ canvasElement }) => {
+    const pane = within(await openSettings(canvasElement))
+    await userEvent.click(pane.getByRole('button', { name: 'Failed: At once' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Off' }))
+    await expect(await screen.findByText('Couldn’t save this setting')).toBeInTheDocument()
+    await expect(pane.getByRole('button', { name: 'Failed: At once' })).toBeVisible()
   },
 }
 

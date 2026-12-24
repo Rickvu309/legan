@@ -1,5 +1,6 @@
-import type { AgentSession, BotEntry, BotState, Issue, Need, NeedReason, SessionActivity } from '../../../../../shared/index.ts'
+import type { AgentSession, BotEntry, BotFact, BotNotices, BotState, Issue, Need, NeedReason, SessionActivity } from '../../../../../shared/index.ts'
 import { createSession } from '../../../lib/agent/agentSession.ts'
+import { guess } from '../controls.ts'
 import type { Source } from '../conversation.ts'
 import type { WorkState } from '../work.ts'
 
@@ -110,6 +111,18 @@ export function sessionOf({ id, title, state }: Made): AgentSession {
 
 export const issueOf = ({ id, title, state }: Made): Issue => ({ id, team: 'evt', title, status: state === 'Finished' ? 'done' : 'in-progress', priority: 'none', assignee: null, creator: null, labels: [], project: null })
 
+export const notices = (more: Partial<BotNotices> = {}): BotNotices => ({
+  kinds: { needs_you: 'at_once', finished: 'at_once', failed: 'at_once', due: 'morning' },
+  quiet: { from: '21:00', to: '07:00' }, dailyLimit: 6, pause: null, destination: 'telegram', connected: { email: true, telegram: true }, carries: { email: false, telegram: true },
+  zone: { own: null, workspace: 'Europe/London', used: 'Europe/London' }, ...more,
+})
+
+export const facts = (): BotFact[] => [
+  'The studio closes at 8 PM on Fridays.',
+  'Mira books the caterer.',
+  'We never order more than 60 chairs, because the garden house can’t hold more and the studio charges for each one that is brought back unused.',
+].map((text, i) => ({ id: `fact-${i}`, text, savedAt: on(16 + i, 10, 0).toISOString() }))
+
 export function scripted({ entries = [...talk(48), ...day()], work = needs(), state = { account: 'story', on: true, until: null, answering: null }, size = 40 }: { entries?: BotEntry[]; work?: Need[]; state?: BotState; size?: number } = {}): Source {
   const newest = [...entries].reverse()
   return {
@@ -126,6 +139,10 @@ export function scripted({ entries = [...talk(48), ...day()], work = needs(), st
     stop: () => Promise.resolve(),
     remove: id => Promise.resolve([id]),
     removeAll: () => Promise.resolve(),
-    remembered: () => Promise.resolve(0),
+    facts: () => Promise.resolve([]),
+    forgetFact: () => Promise.resolve(),
+    notices: () => Promise.resolve(notices()),
+    changeNotices: wanted => Promise.resolve(guess(wanted, notices())),
+    less: () => Promise.resolve(),
   }
 }
