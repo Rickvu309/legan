@@ -155,5 +155,5 @@ else if (process.argv[3] === 'status') console.log(JSON.stringify({ loggedIn: tr
 
   const stored = JSON.stringify([(await platform.db.query('select * from machines_networks')).rows, (await platform.db.query('select * from machines_sources')).rows, (await platform.db.query('select * from machines_address_checks')).rows, await line()])
   assert.match(stored, /"mark":"[0-9a-f]{64}"/)
-  for (const secret of PRIVATE) for (const text of [stored, output]) assert.ok(!text.includes(secret), secret)
+  for (const secret of PRIVATE) for (const text of [stored, output]) assert.equal(text.split(secret).length, 1, secret)
 })
