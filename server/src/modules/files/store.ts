@@ -72,6 +72,7 @@ export function toRef(meta: FileMeta): FileRef {
 
 export type FileFunctions = {
   put(accountId: AccountId, input: PutInput): Promise<FileMeta>
+  kept(accountId: AccountId, idempotencyKey: string, outside: boolean): Promise<FileMeta | null>
   meta(accountId: AccountId, fileId: FileId): Promise<FileMeta | null>
   origins(accountId: AccountId, fileIds: readonly FileId[]): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]>
   open(accountId: AccountId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable } | null>
@@ -228,5 +229,5 @@ export function fileStore(platform: Platform): FileFunctions {
     if (gone.rowCount) await files.remove(`${accountId}/${fileId}`)
   }
 
-  return { put, meta, origins, open, text, remove }
+  return { put, kept: byKey, meta, origins, open, text, remove }
 }

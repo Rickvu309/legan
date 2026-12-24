@@ -16,6 +16,10 @@ import { TELEGRAM_TEXT_LIMIT } from './text.ts'
 
 export const DOCUMENT_WAIT_ATTEMPTS = 6
 
+const SESSIONS = 'agentSessions'
+
+type Began = { id: string; state: string; startedAt: string }
+
 const WORKING_FILES = new Set(READ_BACK_FILES)
 
 type QueuedCause = NonNullable<RunView['queuedCause']>
@@ -193,11 +197,18 @@ export function createReplies({ platform, records, work, sender, steps, channels
     return { files: [...others, { fileId: file.id, name: exported.fileName }], note: '', renamed: replaced(taken.results, working).map(from => [from, exported.fileName]), checks: first.checks, word: wordFile(documentId, first.version, exported) }
   }
 
-  async function withPdf(accountId: AccountId, runId: RunView['id'], result: Result | null): Promise<Result | null> {
+  async function sinceLastDone(accountId: AccountId, run: RunView): Promise<string[]> {
+    const sessions = await records.list(accountId, SESSIONS, { fields: ['issue', 'runs'] })
+    const all = sessions.flatMap(({ data }) => (data && data['issue'] === run.issueId && Array.isArray(data['runs']) ? (data['runs'] as Began[]) : [])).toSorted((a, b) => a.startedAt.localeCompare(b.startedAt))
+    const before = all.slice(0, Math.max(0, all.findIndex(r => r.id === run.id)))
+    return [...before.slice(before.findLastIndex(r => r.state === 'done') + 1).map(r => r.id), run.id]
+  }
+
+  async function withPdf(accountId: AccountId, run: RunView, result: Result | null): Promise<Result | null> {
     if (!result?.word) return result
-    const said = await askedFor(db, accountId, runId)
+    const said = await askedFor(db, accountId, await sinceLastDone(accountId, run))
     if (!said.some(({ channel, payload }) => asksForPdf(channels.of(channel).adapter.ownWords(payload)))) return result
-    const pdf = await pdfBeside({ docs, stored, log }, accountId, runId, result.word)
+    const pdf = await pdfBeside({ docs, stored, log }, accountId, run.id, result.word)
     return pdf ? { ...result, files: [...result.files, pdf] } : { ...result, note: result.note + NO_PDF }
   }
 
@@ -249,7 +260,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const to = await threads(accountId, workItemId, asking)
     if (!to.length) return
     const made = run.state === 'done' || run.unchecked ? await resultFiles(accountId, run, attempt) : null
-    const files = run.state === 'done' ? await withPdf(accountId, run.id, made) : made
+    const files = run.state === 'done' ? await withPdf(accountId, run, made) : made
     const item = await label(accountId, workItemId)
     for (const [index, t] of to.entries()) {
       const outgoing = compose(run, item, held, files, await opener(t, workItemId), t.repliesByMessage ? 'Reply to this message' : 'Send a message here')

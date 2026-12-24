@@ -154,7 +154,7 @@ function withShape(from: Shape, properties: Element | undefined, indentOf: (numb
           else noEdge(side)
         }
         break
-      case 'w:pStyle': break
+      case 'w:pStyle': case 'w:rPr': break
       default: unknown(p)
     }
   }
@@ -235,7 +235,8 @@ export async function readWord(bytes: Uint8Array): Promise<WordFile> {
         default: unknown(c)
       }
     }
-    return { kind: 'paragraph', ...shape, pieces, letters: look.letters, label: number === null ? null : labelOf(number) }
+    const letters = pieces.length ? look.letters : withLetters(look.letters, child(properties, 'w:rPr'), style)
+    return { kind: 'paragraph', ...shape, pieces, letters, label: number === null ? null : labelOf(number) }
   }
 
   const cell = (element: Element, width: number): Cell => {

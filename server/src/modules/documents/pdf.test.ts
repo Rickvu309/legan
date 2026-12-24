@@ -145,3 +145,32 @@ test('between two paragraphs the larger space counts, not the sum, and a table k
   }
   assert.ok(Math.abs((await beside(240, 360)) - (await beside(0, 0)) - 30) < 0.1)
 })
+
+test('the size of a paragraph mark gives an empty paragraph its height, and changes no paragraph with text', async () => {
+  const marked = (mark: string, said = '') => gapIn('body', spaced(0, 0, `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>${mark}</w:pPr>${said}</w:p>`))
+  const large = '<w:rPr><w:rFonts w:ascii="Arial"/><w:sz w:val="52"/><w:szCs w:val="52"/></w:rPr>'
+  const small = '<w:rPr><w:rFonts w:ascii="Arial"/><w:sz w:val="26"/></w:rPr>'
+  const none = await gapIn('body', spaced(0, 0))
+  const [tall, low] = [(await marked(large)) - none, (await marked(small)) - none]
+  assert.ok(low > 13 && Math.abs(tall - 2 * low) < 0.1, `${low} and ${tall}`)
+  const text = '<w:r><w:t>Giữa</w:t></w:r>'
+  assert.equal(await marked(large, text), await marked('', text))
+})
+
+test('every layout gives a PDF with all its fields empty, and with any one of them filled', async () => {
+  for (const layout of ['cong-van', 'legal-memo', 'consulting-memo', 'plain']) {
+    const asked = new Set<string>()
+    const fieldsWith = (filled: Record<string, string>) => new Proxy(filled, { get: (all, name) => {
+      asked.add(String(name))
+      return Reflect.get(all, name)
+    } })
+    const draw = (filled: Record<string, string>) => drawn({ title: 'Thử', body: [p('1', 'Nội dung')], template: { ...template(layout, 'Times New Roman', {}), fields: fieldsWith(filled) } })
+    assert.ok((await draw({})).text.includes('Nội dung'), layout)
+    for (const field of asked) {
+      const said = /date/i.test(field) ? '16/12/2026' : 'Điền vào'
+      const { text } = await draw({ [field]: said })
+      assert.ok(text.toLowerCase().includes(/date/i.test(field) ? '2026' : 'điền vào'), `${layout}: ${field}`)
+    }
+    assert.equal(asked.size > 2, layout !== 'plain', `${layout}: ${[...asked].join()}`)
+  }
+})

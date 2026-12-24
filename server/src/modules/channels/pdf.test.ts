@@ -47,6 +47,7 @@ async function finished({ s, computer, run }: Pick<Asked, 's' | 'computer' | 'ru
 
 const originsOf = async ({ s, headers }: Asked) => (await history(s, headers)).map(({ author, origin }) => [author, origin])
 const mailed = (s: Setup) => s.platform.mail.sent.map(m => ({ text: m.text, files: (m.attachments ?? []).map(a => a.filename) }))
+const documentsSent = (s: Setup) => s.telegramCalls.filter(c => c.method === 'sendDocument').map(c => /filename="([^"]+)"/.exec(c.raw.toString('utf8'))?.[1])
 const startOf = (bytes: Uint8Array | undefined) => Buffer.from(bytes ?? []).subarray(0, 5).toString('latin1')
 
 test('the word PDF asks for a PDF; a file name, an address or a longer word does not', () => {
@@ -142,10 +143,16 @@ test('making a PDF ends after its time limit and never fails the reply', async t
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const warned: unknown[] = []
   const log = { warn: (event: string) => { warned.push(event) } }
-  const stored = { put: () => Promise.reject(new Error('no room')) }
+  const stored = { kept: async () => null, put: () => Promise.reject(new Error('no room')) }
   const word = { document: 'doc-1', version: 2, outside: false }
   const late = Promise.withResolvers<never>()
-  const slow = pdfBeside({ log, stored, docs: { exportFor: () => late.promise } }, account(), 'run-1', word)
+  const started = Promise.withResolvers<void>()
+  const slow = pdfBeside({ log, stored, docs: { exportFor: () => {
+    started.resolve()
+    return late.promise
+  } } }, account(), 'run-1', word)
+  await started.promise
+  await Promise.resolve()
   t.mock.timers.tick(PDF_WAIT_MS)
   assert.equal(await slow, null)
   late.reject(new Error('late'))
@@ -158,7 +165,7 @@ test('a PDF is outside when its document is, or when the PDF is', async () => {
   for (const [word, pdf] of [[false, false], [true, false], [false, true]] as const) {
     await pdfBeside({
       log: { warn: () => {} },
-      stored: { put: async (_account, input) => { put.push(input.outside); return { id: 'file-1' as FileId } as never } },
+      stored: { kept: async () => null, put: async (_account, input) => { put.push(input.outside); return { id: 'file-1' as FileId } as never } },
       docs: { exportFor: async () => ({ fileName: 'a.pdf', contentType: 'application/pdf', bytes: new Uint8Array(), outside: pdf }) },
     }, account(), 'run-1', { document: 'doc-1', version: null, outside: word })
   }
@@ -199,8 +206,7 @@ for (const [what, messages, pdf] of [
     assert.ok(run, texts(s).join('\n'))
     s.telegramCalls.length = 0
     await finished({ s, computer, run })
-    const sent = s.telegramCalls.filter(c => c.method === 'sendDocument').map(c => /filename="([^"]+)"/.exec(c.raw.toString('utf8'))?.[1])
-    assert.deepEqual(sent, pdf ? [WORD, PDF] : [WORD])
+    assert.deepEqual(documentsSent(s), pdf ? [WORD, PDF] : [WORD])
   })
 }
 
@@ -226,6 +232,84 @@ test('a deleted Telegram message takes the words kept beside its quote with it',
 
 test('only the messages of the run’s own account can ask for its PDF', async t => {
   const { s, accountId, run } = await byMail(t, 'Send me the report as a PDF.')
-  assert.equal((await askedFor(s.platform.db, accountId, run.id)).length, 1)
-  assert.deepEqual(await askedFor(s.platform.db, account(), run.id), [])
+  assert.equal((await askedFor(s.platform.db, accountId, [run.id])).length, 1)
+  assert.deepEqual(await askedFor(s.platform.db, account(), [run.id]), [])
+})
+
+async function writesAgain({ s, accountId, computer }: Asked, id: string, text: string): Promise<RunSpec> {
+  const to = await s.handle.replyAddress(accountId, 'ISS-1')
+  s.platform.clock.advance(60_000)
+  await sendEmail(s, Buffer.from(mail(text, { id, to, subject: 'Re: Lease' })), { to })
+  await settleAll(s)
+  const [run] = await computer.claim()
+  assert.ok(run)
+  s.platform.mail.sent.length = 0
+  return run
+}
+
+for (const [what, stops, next] of [
+  ['a question', (a: Asked) => a.computer.ask(a.run, 'Which language?'), 'Vietnamese.'],
+  ['a run that failed', (a: Asked) => a.computer.fail(a.run, 'No file'), 'Try again.'],
+] as const) {
+  test(`the ask for a PDF still counts after ${what}, until a run has finished`, async t => {
+    const asked = await byMail(t, 'Send me the report as a PDF.')
+    await stops(asked)
+    await settleAll(asked.s)
+    const run = await writesAgain(asked, 'm2', next)
+    await finished({ ...asked, run })
+    assert.deepEqual(mailed(asked.s).map(m => m.files), [[WORD, PDF]])
+
+    const later = await writesAgain(asked, 'm3', 'Add the deposit.')
+    await finished({ ...asked, run: later }, [{ path: 'report.md', content: `${REPORT}\nTiền cọc hai tháng.\n` }])
+    assert.deepEqual(mailed(asked.s).map(m => m.files), [[WORD]])
+  })
+}
+
+test('a run that finished in the app also ends an ask for a PDF', async t => {
+  const asked = await byMail(t, 'Send me the report as a PDF.')
+  const { s, accountId, computer } = asked
+  await computer.fail(asked.run, 'No file')
+  await settleAll(s)
+  const sessionId = (await s.runs.latestForIssue(accountId, 'ISS-1'))?.sessionId ?? ''
+  await s.runs.start(accountId, { sessionId, issueId: 'ISS-1', message: 'Again', agent: 'claude' })
+  const [again] = await computer.claim()
+  assert.ok(again)
+  s.platform.mail.sent.length = 0
+  await finished({ ...asked, run: again })
+  assert.deepEqual(mailed(s).map(m => m.files), [[WORD, PDF]])
+  await finished({ ...asked, run: await writesAgain(asked, 'm2', 'Add the deposit.') }, [{ path: 'report.md', content: `${REPORT}\nTiền cọc.\n` }])
+  assert.deepEqual(mailed(s).map(m => m.files), [[WORD]])
+})
+
+test('a reply that is sent again carries the PDF its first try stored, also when a new one cannot be made', async t => {
+  const s = await setup(t)
+  const { accountId, headers } = await signIn(s, 'an@khachhang.vn')
+  await onTelegram(s, accountId)
+  await s.records.mutate<string>(accountId, 'browser', [{ mutationId: 'tpl', collection: 'documentTemplates', id: 'legal-memo', op: 'put', data: { id: 'legal-memo', name: 'Legal memo', layout: 'legal-memo', fields: [{ id: 'to', label: 'To' }] } }])
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  await postUpdate(s, privateMessage(an, { text: 'Write a lease memo as a PDF' }))
+  await settleAll(s)
+  const [run] = await computer.claim()
+  assert.ok(run)
+  s.telegramCalls.length = 0
+  const busy = (call: { method: string }) => {
+    if (call.method === 'sendDocument') return { status: 429, body: { ok: false, error_code: 429, parameters: { retry_after: 1 } } }
+    s.telegramAnswer.next = busy
+    return null as never
+  }
+  s.telegramAnswer.next = busy
+  await computer.finish(run, 'Xong.', [{ path: 'report.md', content: REPORT }, { path: 'template.json', content: JSON.stringify({ template: 'legal-memo', fields: { to: 'Ban giám đốc' } }) }])
+  await s.platform.outbox.drain()
+  s.telegramAnswer.next = null
+  assert.match(texts(s).join(), new RegExp(PDF))
+  assert.equal(s.telegramCalls.filter(c => c.method === 'sendDocument').length, 1)
+
+  const doc = await s.records.get<string>(accountId, 'documents', `doc-${run.id}`)
+  await s.records.mutate<string>(accountId, 'browser', [{ mutationId: 'edit', collection: 'documents', id: `doc-${run.id}`, op: 'patch', baseRev: doc?.rev, data: { fields: { to: '合同部' } } }])
+  assert.equal((await s.app.request(`/api/documents/doc-${run.id}/export?version=1&format=pdf`, { headers })).status, 422)
+  s.telegramCalls.length = 0
+  s.platform.clock.advance(10 * 60_000)
+  await s.platform.outbox.drain()
+  assert.deepEqual(documentsSent(s), [WORD, PDF])
 })

@@ -140,10 +140,10 @@ export async function channelsAsking(db: Queryable, runId: string): Promise<stri
   return rows.map(r => r.channel)
 }
 
-export async function askedFor(db: Queryable, accountId: AccountId, runId: string): Promise<Array<{ channel: string; payload: unknown }>> {
+export async function askedFor(db: Queryable, accountId: AccountId, runIds: readonly string[]): Promise<Array<{ channel: string; payload: unknown }>> {
   const { rows } = await db.query<{ channel: string; payload: unknown }>(
-    'select channel, payload from channels_inbound where account_id = $2 and text_deleted_at is null and (run_id = $1 or joined_to in (select id from channels_inbound where run_id = $1 and account_id = $2)) order by seq',
-    [runId, accountId],
+    'select channel, payload from channels_inbound where account_id = $2 and text_deleted_at is null and (run_id = any($1) or joined_to in (select id from channels_inbound where run_id = any($1) and account_id = $2)) order by seq',
+    [runIds, accountId],
   )
   return rows
 }

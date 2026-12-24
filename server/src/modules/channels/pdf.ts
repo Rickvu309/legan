@@ -15,7 +15,7 @@ const isAddress = (word: string) => word.includes('://') || word.includes('@') |
 
 export const asksForPdf = (words: string): boolean => words.split(/[\s<>"]/).some(word => word.length <= LONGEST_WORD && PDF_WORD.test(word) && !isAddress(word))
 
-type Deps = { docs: Pick<DocumentsHandle, 'exportFor'>; stored: Pick<FilesHandle, 'put'>; log: Pick<Platform['log'], 'warn'> }
+type Deps = { docs: Pick<DocumentsHandle, 'exportFor'>; stored: Pick<FilesHandle, 'kept' | 'put'>; log: Pick<Platform['log'], 'warn'> }
 
 async function inTime<T>(work: Promise<T>): Promise<T> {
   const { promise, reject } = Promise.withResolvers<never>()
@@ -28,10 +28,13 @@ async function inTime<T>(work: Promise<T>): Promise<T> {
 }
 
 export async function pdfBeside({ docs, stored, log }: Deps, accountId: AccountId, runId: string, word: WordFile): Promise<{ fileId: FileId; name: string } | null> {
+  const idempotencyKey = `channels:export:${runId}:pdf`
   try {
+    const kept = await stored.kept(accountId, idempotencyKey, word.outside)
+    if (kept) return { fileId: kept.id, name: kept.name }
     const pdf = await inTime(docs.exportFor(accountId, word.document, word.version, 'pdf'))
     if (!pdf) return null
-    const file = await stored.put(accountId, { name: pdf.fileName, body: pdf.bytes, source: 'export', outside: word.outside || pdf.outside, idempotencyKey: `channels:export:${runId}:pdf` })
+    const file = await stored.put(accountId, { name: pdf.fileName, body: pdf.bytes, source: 'export', outside: word.outside || pdf.outside, idempotencyKey })
     return { fileId: file.id, name: pdf.fileName }
   } catch (error) {
     log.warn('channels.pdf_not_made', { runId, accountId, error: error instanceof Error ? error.message : String(error) })
