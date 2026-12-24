@@ -40,15 +40,15 @@ const sha256 = (body: Uint8Array): string => createHash('sha256').update(body).d
 const fingerprintOf = (m: Message, addressed: string | null): string =>
   sha256(Buffer.from(JSON.stringify([addressed, m.subject ?? '', m.text.trim(), m.attachments.map(a => [a.name, 'fileId' in a ? a.fileId : sha256(a.body)])])))
 
-export function newestInChat({ db, clock }: Pick<Platform, 'db' | 'clock'>, records: Pick<WorkspaceHandle, 'issue'>, work: Pick<RunsHandle, 'latestForIssue'>) {
+export function newestInChat({ db, clock }: Pick<Platform, 'db' | 'clock'>, records: Pick<WorkspaceHandle, 'issue' | 'get' | 'leganMayRead'>, work: Pick<RunsHandle, 'latestForIssue'>) {
   return async function newest(accountId: AccountId, channel: string, chatId: number | null): Promise<NewestItem | null> {
     if (chatId === null) return null
     for (const id of await recentThreadsInChat(db, accountId, channel, chatId)) {
       const issue = await records.issue(accountId, id)
       if (!issue) continue
       if (CLOSED.has(String(issue.status))) return { id, working: false, asked: false }
-      const latest = await work.latestForIssue(accountId, id)
-      const { rowCount } = await db.query('select 1 from channels_inbound where account_id = $1 and waits_for = $2 and wordless and channel = $3 and received_at > $4 limit 1', [accountId, id, channel, new Date(clock.now().getTime() - ANSWERED_WITHIN_MS)])
+      const [latest, record] = await Promise.all([work.latestForIssue(accountId, id), records.get(accountId, 'issues', id).then(one => one?.data)])
+      const { rowCount } = await db.query("select 1 from channels_inbound where account_id = $1 and waits_for = $2 and wordless and channel = $3 and (received_at > $4 or ($5 and coalesce(outcome->>'bare', 'false') <> 'true')) limit 1", [accountId, id, channel, new Date(clock.now().getTime() - ANSWERED_WITHIN_MS), Boolean(record && records.leganMayRead(record))])
       return { id, working: isWorking(latest?.state), asked: Boolean(rowCount) }
     }
     return null

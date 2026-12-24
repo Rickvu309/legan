@@ -265,9 +265,10 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const [t] = await threads(n.accountId, n.workItemId, from.rows.map(r => r.channel))
     if (!t) return
     const key = noticeKey(n.inboundId, n.isPrivate ? 'private' : n.late ? 'late' : null)
+    const asNew = n.joined === 'newest' ? ' To make this a new task instead, send /new and your request.' : ''
     if (n.isPrivate || (await isPrivate(n.accountId, n.workItemId))) {
       const saved = n.repeat ? 'You already sent this.' : 'Your message is saved, and Legan has not started on it.'
-      const text = n.runId ? 'Work on one of your issues has started. Open Legan to see it.' : `${saved} Its issue is private. Share the issue with Legan first, then write again to go on.`
+      const text = n.runId ? 'Work on one of your issues has started. Open Legan to see it.' : `${saved} Its issue is private. Share the issue with Legan first, then ${n.bare ? 'reply to this message' : 'write again'} to go on.${asNew}`
       await sender.send(key, t, { text: text + (await home(t)), files: [] }, 'legan')
       return
     }
@@ -278,7 +279,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const told = line && run && (await tellWaitingOnce(n.accountId, run.id, key)) ? line : null
     const said = from.rows.flatMap(row => row.notes)
     const notes = said.length && !n.late ? `\n\n${said.join('\n')}` : ''
-    const instead = n.joined === 'newest' ? ' To make this a new task instead, send /new and your request.'  : n.instead && !(await isPrivate(n.accountId, n.instead)) ? ` To add this to ${n.instead} instead, reply to my last message about ${n.instead}.` : ''
+    const instead = asNew || (n.instead && !(await isPrivate(n.accountId, n.instead)) ? ` To add this to ${n.instead} instead, reply to my last message about ${n.instead}.` : '')
     let text: string | null = null
     if (n.repeat) {
       text = `You already sent this. It is ${item}.`
