@@ -18,9 +18,10 @@ import { createNotices, type Reach, type Tells } from './notices.ts'
 import { createReader } from './reading.ts'
 import { createRemoving, type Forget } from './removing.ts'
 import { createSteps, proposed, type TakeWork } from './steps.ts'
+import { createStops } from './stops.ts'
 import { createTools } from './tools.ts'
 import { createTurns, type Outcome, type Pressed, type Thinking } from './turns.ts'
-import { createVoice, type Speak } from './voice.ts'
+import { createVoice, type Speak, type Voice } from './voice.ts'
 
 export type { Answered, EntryFile, NewCard, NewEntry }
 
@@ -62,7 +63,8 @@ export const bot: Module<BotHandle> = {
     const records = use(workspace)
     const listed = use(needs)
     const parts: Partial<Parts> & Pick<Parts, 'needs'> = { needs: readNeeds(listed, records) }
-    const voice = createVoice(platform, () => parts.speak ?? null)
+    const voice: Voice = createVoice(platform, () => parts.speak ?? null, () => stops)
+    const stops = createStops(platform, voice)
     const isOn = (accountId: AccountId) => parts.thinking !== undefined && (config.bot.thread === 'on' || (config.bot.thread === 'list' && config.bot.accounts.has(accountId)))
     const outside = { platform, voice, thinking: () => parts.thinking ?? null, needs: () => parts.needs }
     const typing = (accountId: AccountId, channel: string): void => {
@@ -82,7 +84,7 @@ export const bot: Module<BotHandle> = {
     }
     const live = createLive(platform, signedIn, answering)
     const removing = createRemoving(platform, turns, outside.thinking, () => parts.forget ?? null)
-    const notices = createNotices({ platform, identity: signedIn, work, records, voice, needs: listed, tells: () => parts.tells ?? null, reach: () => parts.reach ?? null, speak: () => parts.speak ?? null })
+    const notices = createNotices({ platform, identity: signedIn, work, records, voice, stops, needs: listed, tells: () => parts.tells ?? null, reach: () => parts.reach ?? null, speak: () => parts.speak ?? null })
     const commands = createCommands({ ...outside, turns, pause: notices.pause, stopWork: () => parts.stopWork ?? null })
 
     let looking = false
@@ -151,6 +153,7 @@ export const bot: Module<BotHandle> = {
         tools.routes(app)
         facts.routes(app, signedIn.requireAccount)
         notices.routes(app)
+        stops.routes(app)
         app.get('/bot/stream', live.stream)
         app.get('/bot/state', async ctx => {
           const accountId = await signedIn.requireAccount(ctx)

@@ -23,6 +23,8 @@ export class HttpError extends Error {
   }
 }
 
+const UNSUBSCRIBE_PATH = '/api/bot/unsubscribe'
+
 const RUNNER_PATHS = '/api/runner/'
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 const BODY_TYPES = new Set(['application/json', 'multipart/form-data'])
@@ -37,6 +39,7 @@ function browserMutationGuard({ ownOrigins, taskOrigin, edgeSecret }: Config): M
     c.set('pageOrigin', spokenFor ?? listed ?? taskOrigin)
     if (!MUTATING.has(c.req.method) || /^Bearer\s+\S/i.test(c.req.header('authorization') ?? '')) return next()
     if (origin === undefined && c.req.header('cookie') === undefined) return next()
+    if (c.req.method === 'POST' && c.req.path === UNSUBSCRIBE_PATH) return next()
     if (!listed || (spokenFor && listed !== spokenFor)) throw new HttpError(403, 'origin_refused', 'This request must come from the Legan site.')
     const type = (c.req.header('content-type') ?? '').split(';')[0]?.trim().toLowerCase() ?? ''
     if (!BODY_TYPES.has(type)) throw new HttpError(415, 'unsupported_content_type', 'Send the request as JSON, or as multipart for an upload.')

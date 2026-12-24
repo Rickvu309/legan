@@ -1,4 +1,4 @@
-import { HttpError, type FileId } from '../../../platform/index.ts'
+import { HttpError, type AccountId, type FileId } from '../../../platform/index.ts'
 import { readCapped } from '../body.ts'
 import { defineChannel, NEW_REQUEST, NO_THREAD, placeByNewest, type Attachment, type ChannelDeps, type Descriptor, type SendResult } from '../channel.ts'
 import { matchesHash } from '../crypto.ts'
@@ -23,15 +23,18 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
   adapter({ id, platform, bots, kit, stored, newestInChat, conversation }: ChannelDeps) {
     const { db, log } = platform
 
+    async function chatAddress(accountId: AccountId, replyTo: readonly string[]): Promise<TelegramAddress | null> {
+      const bot = await bots.own(accountId)
+      return bot?.chatId ? { chatId: bot.chatId, personMessageId: telegramMessageIn(replyTo, bot.botId, bot.chatId) } : null
+    }
+
     return {
       confirmsEveryMessage: true,
       chats: true,
       repliesByMessage: true,
 
-      async chatAddress(accountId, replyTo) {
-        const bot = await bots.own(accountId)
-        return bot?.chatId ? { chatId: bot.chatId, personMessageId: telegramMessageIn(replyTo, bot.botId, bot.chatId) } : null
-      },
+      noticeAddress: accountId => chatAddress(accountId, []),
+      chatAddress,
 
       async typing(accountId) {
         const bot = await bots.own(accountId)

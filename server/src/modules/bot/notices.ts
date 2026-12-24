@@ -5,11 +5,13 @@ import type { IdentityHandle } from '../identity/index.ts'
 import type { NeedsHandle } from '../needs/index.ts'
 import type { RunsHandle, RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import { change, changeBody, enrol, less, lessText, lockPerson, pause, quietOf, sentToday, shown, verdictOn, zoneFor, type Kind, type Pause, type Person, type Reached, type Verdict } from './controls.ts'
+import { change, changeBody, enrol, less, lessText, lockPerson, pause, quietOf, sentToday, shown, verdictOn, zoneFor, type Kind, type Pause, type Person, type Reached, type Verdict, type Way } from './controls.ts'
 import { EVENING, inQuiet, isMorning, localAt, nextLook, type Local } from './day.ts'
 import { APP, holdBack, keepInApp, record } from './entries.ts'
-import { dueText, itemsIn, messageText, noticeText, replyHint, ZONE_TEXT, type Told } from './noticeWords.ts'
+import { dueText, itemsIn, MESSAGE_SUBJECT, messageText, noticeText, replyHint, ZONE_TEXT, type Told } from './noticeWords.ts'
+import type { Stops } from './stops.ts'
 import type { Speak, Voice } from './voice.ts'
+import { short, SUBJECT_CHARS } from './words.ts'
 
 const CHANGED_TOPIC = 'runs.changed.bot'
 const SEND_TOPIC = 'bot.notice'
@@ -34,6 +36,7 @@ type Deps = {
   work: Pick<RunsHandle, 'get'>
   records: Pick<WorkspaceHandle, 'get'>
   voice: Voice
+  stops: Stops
   needs: Pick<NeedsHandle, 'list' | 'zone'>
   tells(): Tells | null
   reach(): Reach | null
@@ -62,7 +65,7 @@ const wait = (tx: Tx, accountId: AccountId, entryId: string, needId: string, unt
 const isKnown = async (tx: Tx, accountId: AccountId, need: Need): Promise<boolean> =>
   (await tx.query('select 1 from bot_entries where account_id = $1 and key = $2', [accountId, keyOf(accountId, need)])).rowCount > 0
 
-export function createNotices({ platform, identity, work, records, voice, needs, tells, reach, speak }: Deps): Notices {
+export function createNotices({ platform, identity, work, records, voice, stops, needs, tells, reach, speak }: Deps): Notices {
   const { db, clock, outbox, log, config } = platform
 
   const isSilent = () => !config.bot.notices
@@ -87,10 +90,10 @@ export function createNotices({ platform, identity, work, records, voice, needs,
     if (until) await wait(tx, accountId, id, need.id, until)
   }
 
-  async function askZone(tx: Tx, accountId: AccountId, person: Person, workspace: string | null, channel: string): Promise<void> {
+  async function askZone(tx: Tx, accountId: AccountId, person: Person, workspace: string | null, way: Way | undefined, channel: string): Promise<void> {
     if (isSilent() || person.zone || workspace || person.zone_asked_at) return
     await tx.query('update bot_notice_people set zone_asked_at = $2 where account_id = $1', [accountId, clock.now()])
-    await voice.say(tx, accountId, { key: `zone:${accountId}`, channel, text: ZONE_TEXT, ownOnly: true, unasked: true })
+    await voice.say(tx, accountId, { key: `zone:${accountId}`, channel: way?.chats ? channel : APP, text: ZONE_TEXT, ownOnly: true, unasked: true })
   }
 
   async function sawQuestion(accountId: AccountId, run: RunView, need: Need): Promise<boolean> {
@@ -126,7 +129,7 @@ export function createNotices({ platform, identity, work, records, voice, needs,
           await tx.query('update bot_notice_people set sent_on = $2, sent = $3 where account_id = $1', [accountId, local.day, sentToday(person, local.day) + 1])
           await outbox.add(tx, SEND_TOPIC, keyOf(accountId, need), { accountId, key: keyOf(accountId, need), needId: need.id, runId, state: run.state } satisfies Send)
         }
-        await askZone(tx, accountId, person, zone, verdict.channel)
+        await askZone(tx, accountId, person, zone, reachable[verdict.channel], verdict.channel)
       }
       log.info('bot.noticed', { accountId, runId, kind, channel: verdict.channel, heldBack: verdict.heldBack })
     })
@@ -160,7 +163,7 @@ export function createNotices({ platform, identity, work, records, voice, needs,
     if (held) return
     const address = linkTo(entry.product, account.slug, entry.path)
     const link = address ? `\n\nOpen it: ${address}` : ''
-    await speak()?.({ accountId, key, channel: entry.channel, text: `Legan: ${entry.text}${entry.item_id && !run.factory ? replyHint(state) : ''}${link}`, origin: 'outside', replyTo: [], answer: null, itemId: entry.item_id })
+    await speak()?.({ accountId, key, channel: entry.channel, text: `Legan: ${entry.text}${entry.item_id && !run.factory ? replyHint(state) : ''}${link}`, origin: 'outside', replyTo: [], answer: null, itemId: entry.item_id, notice: { subject: short(entry.text, SUBJECT_CHARS), stop: () => stops.add(accountId, entry.kind, entry.channel) } })
   })
 
   async function together(at: 'morning' | 'evening', accountId: AccountId, local: Local, zone: string | null, slug: string | null): Promise<void> {
@@ -197,9 +200,9 @@ export function createNotices({ platform, identity, work, records, voice, needs,
         const address = told.every(one => one.need.product === 'factory') ? linkTo('factory', slug, '/factory') : linkTo('office', slug, '')
         const link = address ? `\n\nOpen Legan: ${address}` : ''
         const items = itemsIn(told, now)
-        await voice.say(tx, accountId, { key: `notices:${accountId}:${local.day}:${at}`, channel: open.channel, text: messageText(at, told, now) + link, origin: 'outside', unasked: true, ...(items && { items }) })
+        await voice.say(tx, accountId, { key: `notices:${accountId}:${local.day}:${at}`, channel: open.channel, text: messageText(at, told, now) + link, origin: 'outside', unasked: true, ...(items && { items }), notice: { subject: MESSAGE_SUBJECT[at], kind: null } })
       }
-      await askZone(tx, accountId, person, zone, open.channel)
+      await askZone(tx, accountId, person, zone, reachable[open.channel], open.channel)
       log.info('bot.noticed_together', { accountId, at, count: told.length, channel: open.channel })
     })
   }

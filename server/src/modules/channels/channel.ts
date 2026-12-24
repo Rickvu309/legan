@@ -65,7 +65,7 @@ export type Thread<A> = { accountId: AccountId; workItemId: string | null; chann
 
 export type Drawn = { quoted: string[]; blocks: Block[] }
 
-export type Outgoing = { text: string; files: Array<{ fileId: FileId; name: string }>; drawn?: Drawn }
+export type Outgoing = { text: string; files: Array<{ fileId: FileId; name: string }>; drawn?: Drawn; notice?: { subject: string; stop: { url: string; label: string } } }
 
 export type SendResult = 'sent' | 'skipped' | 'refused' | 'unknown'
 
@@ -115,6 +115,7 @@ export type Adapter<P, A> = {
   confirmsEveryMessage: boolean
   chats: boolean
   repliesByMessage: boolean
+  noticeAddress(accountId: AccountId): Promise<A | null>
   chatAddress(accountId: AccountId, replyTo: readonly string[]): Promise<A | null>
   typing(accountId: AccountId): Promise<void>
   repeats: 'always' | 'files'

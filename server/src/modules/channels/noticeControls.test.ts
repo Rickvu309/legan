@@ -156,7 +156,7 @@ test('the destination and the time zone are the person’s, and mail is held bac
   await drain()
   assert.deepEqual((await notices()).map(one => [one.channel, one.heldBack]), [['app', null]])
   assert.equal(texts(s).length, 0)
-  const reach = (mail: boolean) => s.conversation.connect({ reach: async () => ({ telegram: { name: 'Telegram', connected: false, linkedAt: null, carriesNotices: true }, email: { name: 'Email', connected: true, linkedAt: null, carriesNotices: mail } }) })
+  const reach = (mail: boolean) => s.conversation.connect({ reach: async () => ({ telegram: { name: 'Telegram', chats: true, connected: false, linkedAt: null, carriesNotices: true }, email: { name: 'Email', chats: false, connected: true, linkedAt: null, carriesNotices: mail } }) })
   reach(false)
   const refused = async (destination: string) => {
     const { status, body } = await patch({ destination })
