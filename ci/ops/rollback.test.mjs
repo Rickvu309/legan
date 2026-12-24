@@ -43,10 +43,10 @@ describe('ops rollback', { concurrency: 4 }, () => {
     assert.match(text, /^Plan: site, then backend \(the runner did not change, so the site goes first: the older app only calls endpoints the newer backend still has\)\.$/m)
     assert.match(text, /^ {2}backend {2}railway api deploymentRollback for deployment dep-1, which ran \w{7} \(Railway restores its image and variables\)$/m)
     assert.deepEqual(fakes.calls().filter(MUTATING).map(c => [c.name, ...c.args].join(' ')), [
-      'bun install --frozen-lockfile --cwd app', 'bun install --frozen-lockfile --cwd site', 'bun --cwd site run build', 'npx --yes wrangler@4.173.1 deploy',
+      'bun install --frozen-lockfile --cwd app', 'bun install --frozen-lockfile --cwd site', 'bun run --cwd site build', 'npx --yes wrangler@4.173.1 deploy',
       'railway api mutation($id: String!) { deploymentRollback(id: $id) } --var id=dep-1',
     ])
-    const build = fakes.calls().find(c => c.args.join(' ') === '--cwd site run build')
+    const build = fakes.calls().find(c => c.args.join(' ') === 'run --cwd site build')
     assert.match(build.cwd, /legan-rollback-/)
     assert.match(text, /^ok {6}Carried 0 files \(0 KB\) from \w{7}; 0 hashed files in this release$/m)
     assert.match(text, /^All 8 checks passed\.$/m)
@@ -91,7 +91,7 @@ describe('ops rollback', { concurrency: 4 }, () => {
     assert.match(text, /^ {2}backend {2}Railway no longer keeps the image of deployment dep-1, so redeploy \w{7} as deploy does$/m)
     assert.match(text, /^ {2}site {5}wait until .*\/runner\/manifest\.json answers the version in runner\/package\.json at \w{7}$/m)
     const mutating = fakes.calls().filter(MUTATING)
-    assert.deepEqual(mutating.map(c => `${c.name} ${c.args[0]}`), ['railway variable', 'railway up', 'bun install', 'bun install', 'bun --cwd', 'npx --yes'])
+    assert.deepEqual(mutating.map(c => `${c.name} ${c.args[0]}`), ['railway variable', 'railway up', 'bun install', 'bun install', 'bun run', 'npx --yes'])
     assert.ok(mutating.slice(0, 2).every(c => c.args.join(' ').includes('--project 47929477-d4e1-42a9-98ef-73442ccab8e7 --environment production --service api')))
     assert.match(mutating[1].cwd, /legan-rollback-/)
     assert.equal(mutating[1].args.at(-1), good)
