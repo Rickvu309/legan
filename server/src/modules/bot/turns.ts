@@ -5,7 +5,7 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import { addressesIn, isUnder, withoutAddresses } from './addresses.ts'
 import { answersWhen, type Wait } from './computers.ts'
 import { messagesOf, writePrompt } from './context.ts'
-import { answer, couldBeSeen, saidLater } from './entries.ts'
+import { answer, couldBeSeen, lockConversation, saidLater } from './entries.ts'
 import type { Need, NeedsReader } from './needs.ts'
 import type { Reader } from './reading.ts'
 import { atHand, type Steps } from './steps.ts'
@@ -362,6 +362,7 @@ export function createTurns({ platform, records, documents, names, steps, comput
     },
 
     async close(tx, accountId) {
+      await lockConversation(tx, accountId)
       const { rows } = await tx.query<{ id: string }>("select id from bot_turns where account_id = $1 and state in ('waiting', 'running') order by state for update", [accountId])
       for (const { id } of rows) {
         await end(tx, id, 'stopped')
@@ -389,6 +390,7 @@ export function createTurns({ platform, records, documents, names, steps, comput
     },
 
     async without(tx, accountId, entryId) {
+      await lockConversation(tx, accountId)
       const { rows } = await tx.query<{ id: string; channel: string; state: string; held: boolean }>(
         `select id, channel, state, held_by is not distinct from $2 as held from bot_turns where account_id = $1 and state in ('waiting', 'running')
            and (held_by = $2 or exists (select 1 from bot_turn_entries m where m.turn_id = bot_turns.id and m.entry_id = $2)) order by state for update`,
@@ -417,6 +419,7 @@ export function createTurns({ platform, records, documents, names, steps, comput
     },
 
     async restart(tx, accountId, written) {
+      await lockConversation(tx, accountId)
       const { rows } = await tx.query<{ id: string; channel: string }>("select id, channel from bot_turns where account_id = $1 and state = 'running' and ($2::timestamptz is null or started_at >= $2) for update", [accountId, written ?? null])
       for (const { id, channel } of rows) {
         const { rows: entries } = await tx.query<{ entry_id: string; at: Date }>('select t.entry_id, e.at from bot_turn_entries t join bot_entries e on e.id = t.entry_id where t.turn_id = $1', [id])

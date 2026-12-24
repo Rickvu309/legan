@@ -592,6 +592,25 @@ test('a pick of only the program stays with the hub the conversation used, also 
   assert.deepEqual(await s.why(next.id), ['queued', 'source_gone', GONE])
 })
 
+test('a computer with a hub and an address with a key uses the hub by itself, and the address only when a person chose it', async () => {
+  const s = await hubBench()
+  const id = await s.join()
+  const key = { id: 'src-one', agent: 'claude', name: 'My gateway', kind: 'key', host: 'ai.example.net', model: 'big-model', rev: 1, problem: null }
+  const claim = async () => (await s.poll(s.laptop, [], [], SIGNED_OUT.agents, { version: HUB_JOBS_FROM, hub: { rev: null, state: null }, sources: [key] })).flatMap(command => (command.type === 'run' ? [command.run] : []))
+  await claim()
+  const source = (await s.records.snapshot(s.person.accountId)).records.find(r => r.collection === 'aiSources')?.data?.['source']
+  assert.ok(typeof source === 'string')
+  const usual = await s.start(DOCUMENT)
+  const own = await s.start({ documentId: 'doc-2', pick: { source } })
+  const given = new Map((await claim()).map(job => [job.id, job]))
+  assert.deepEqual([given.get(usual.id)?.hub?.join, given.get(usual.id)?.source], [id, undefined])
+  assert.deepEqual([given.get(own.id)?.hub, given.get(own.id)?.source, given.get(own.id)?.signIn], [undefined, 'src-one', undefined])
+  await s.leave()
+  const waiting = await s.start({ documentId: 'doc-3' })
+  assert.deepEqual(await claim(), [])
+  assert.match((await s.why(waiting.id))[2] ?? '', /“My gateway” costs money per use, so Legan uses it only when you choose it/)
+})
+
 test('a job through a hub never names the computer’s own sign-in to it, also when it is handed out again', async () => {
   const s = await hubBench({ laptop: SIGNED_IN })
   await s.join()

@@ -67,13 +67,13 @@ export function createProcessor({ platform, records, stored, work, queue, channe
   }
 
   async function allocate(accountId: AccountId): Promise<{ id: string; team: string | null }> {
-    const [teams, issues] = await Promise.all([records.list(accountId, 'teams'), records.list(accountId, 'issues')])
+    const [teams, issueIds] = await Promise.all([records.list(accountId, 'teams'), records.everyId(accountId, 'issues')])
     const team = teams.find(t => t.data && !t.deleted && !t.data['archived'] && t.data['joined'] !== false) ?? null
     const key = typeof team?.data?.['key'] === 'string' && team.data['key'] ? team.data['key'] : 'ISS'
     let last = 0
-    for (const issue of issues) {
-      const match = /^(.+)-(\d+)$/.exec(issue.id)
-      if (match?.[1] === key) last = Math.max(last, Number(match[2]))
+    for (const id of issueIds) {
+      const match = /^(.+)-(\d+)$/.exec(id)
+      if (match?.[1] === key && Number.isSafeInteger(Number(match[2]) + 1)) last = Math.max(last, Number(match[2]))
     }
     return { id: `${key}-${last + 1}`, team: team?.id ?? null }
   }
@@ -86,8 +86,8 @@ export function createProcessor({ platform, records, stored, work, queue, channe
       return { id: planned, team: issue?.team ?? (await allocate(claim.accountId)).team }
     }
     const next = await allocate(claim.accountId)
-    await db.query('update channels_inbound set planned_item_id = $2 where id = $1 and planned_item_id is null', [claim.id, next.id])
-    return next
+    const { rows: now } = await db.query<{ planned_item_id: string }>('update channels_inbound set planned_item_id = coalesce(planned_item_id, $2) where id = $1 returning planned_item_id', [claim.id, next.id])
+    return { ...next, id: now[0]?.planned_item_id ?? next.id }
   }
 
   async function createItem(claim: InboundClaim, m: Message, said: Descriptor, attached: Attached[]): Promise<string> {
@@ -95,7 +95,7 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     const fallback = `Request from ${said.label}`
     for (let tries = 0; tries < 5; tries++) {
       const { id, team } = await plannedItem(claim)
-      const issue = await records.createIssue(claim.accountId, origin, {
+      const made = await records.createIssue(claim.accountId, origin, {
         mutationId: `${claim.mutationId}:issue:${id}`,
         id,
         issue: {
@@ -105,24 +105,27 @@ export function createProcessor({ platform, records, stored, work, queue, channe
           source: { kind: m.channel, from: m.from, name: m.name, message: claim.id, at }, outside: m.origin !== 'own',
         },
       })
-      if (issue.status === 'applied' || issue.status === 'duplicate') {
+      const first = made.status === 'duplicate' ? made.first : made
+      if (first.status === 'applied' && (await liveIssue(claim.accountId, id))) {
         await records.addActivity(claim.accountId, origin, {
-          mutationId: `${claim.mutationId}:activity`,
+          mutationId: `${claim.mutationId}:activity:${id}`,
           id: `act-${claim.id}`,
+          replaces: true,
           entry: { issue: id, kind: 'event', who: null, text: `created the issue from ${said.noun}`, at, attach: attached.map(a => ({ fileId: a.fileId, path: a.path, name: a.name })), source: { kind: m.channel, from: m.from, name: m.name } },
         })
         return id
       }
       await db.query('update channels_inbound set planned_item_id = null where id = $1 and planned_item_id = $2', [claim.id, id])
-      log.warn('channels.item_id_taken', { inboundId: claim.id, status: issue.status })
+      log.warn('channels.item_id_taken', { inboundId: claim.id, status: first.status })
     }
     throw new Error('Could not find a free work item id.')
   }
 
   async function addMessage(claim: InboundClaim, m: Message, itemId: string, attached: Attached[]) {
     await records.addActivity(claim.accountId, origin, {
-      mutationId: `${claim.mutationId}:activity`,
+      mutationId: `${claim.mutationId}:activity:${itemId}`,
       id: `act-${claim.id}`,
+      replaces: true,
       entry: { issue: itemId, kind: 'comment', who: null, text: m.text, at: claim.receivedAt.toISOString(), replies: [], attach: attached.map(a => ({ fileId: a.fileId, path: a.path, name: a.name })), ...(!m.bare && { unsent: true as const }), outside: m.origin !== 'own', source: { kind: m.channel, from: m.from, name: m.name } },
     })
   }
@@ -177,7 +180,7 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     const created = !itemId
     if (!itemId) itemId = await createItem(claim, m, descriptor, attached)
     await saveThread(db, claim.accountId, itemId, m.channel, adapter.columns(m.thread), claim.receivedAt)
-    if (!created && m.origin !== 'own') await records.markOutside(claim.accountId, origin, { mutationId: `${claim.mutationId}:outside`, id: itemId })
+    if (!created && m.origin !== 'own') await records.markOutside(claim.accountId, origin, { mutationId: `${claim.mutationId}:outside:${itemId}`, id: itemId })
     if (!created) await addMessage(claim, m, itemId, attached)
     await steps.wait(claim.id, itemId, Boolean(m.bare))
     return { itemId, joined, instead, created, bare: Boolean(m.bare), quiet }

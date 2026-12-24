@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -325,6 +325,8 @@ async function main() {
       const ended = once(late, 'exit')
       await once(late.stdout, 'data')
       for (const name of ['background.pid', 'runner.lock']) writeFileSync(join(legan, name), String(late.pid))
+      mkdirSync(join(legan, 'sources/run-left'), { recursive: true })
+      for (const name of ['list.json', 'run-left/key']) writeFileSync(join(legan, 'sources', name), 'made-up')
       const result = await run('bash', [join(legan, 'bin/legan-setup'), '--uninstall'], { ...env, LEGAN_HOME: `${legan}/` })
       assert.deepEqual(await ended, [0, null], 'a runner that ends late wrote its hub files')
       assert.equal(result.status, 0, result.output)
@@ -332,8 +334,17 @@ async function main() {
       assert.match(result.output, /Legan is removed from this computer/)
       assert.match(result.output, /Your task folders are still in .*tasks/)
       assert.match(result.output, /The hub on this computer is gone too/)
+      assert.match(result.output, /The AI sources on this computer are gone too, with their keys/)
       assert.doesNotMatch(result.output, /The hub on this computer is gone, with/, 'the runner ended before the hub was deleted, so nothing was left for forget')
       assert.deepEqual(readdirSync(legan), ['tasks'])
+      const elsewhere = join(work, 'elsewhere')
+      mkdirSync(elsewhere)
+      writeFileSync(join(elsewhere, 'list.json'), 'not Legan’s')
+      symlinkSync(elsewhere, join(legan, 'sources'))
+      const linked = await run('bash', [join(work, 'dist-2/install.sh'), '--uninstall'], { ...env, LEGAN_HOME: legan })
+      assert.equal(linked.status, 0, linked.output)
+      assert.doesNotMatch(linked.output, /AI sources/)
+      assert.deepEqual([readdirSync(legan), readdirSync(elsewhere)], [['tasks'], ['list.json']], 'only the link is removed')
       assert.equal(serviceState(home, 'hub'), 'absent')
       assert.throws(() => process.kill(door, 0), { code: 'ESRCH' })
       assert.equal(serviceState(home), 'absent')
