@@ -6,7 +6,7 @@ import { BUSY, FAILED, LOST, OVER_LIMIT, TIMEOUT, type ConvertReason, type Expor
 import { CONVERT_LIMITS, CONVERT_TURNS } from './limits.ts'
 import type { DocumentBody, Result } from './model.ts'
 
-type FileJob = Extract<ConvertJob, { op: 'docx' | 'pptx' }>
+type FileJob = Extract<ConvertJob, { op: 'docx' | 'pdf' | 'pptx' }>
 
 export class ConvertError extends Error {
   readonly reason: ConvertReason

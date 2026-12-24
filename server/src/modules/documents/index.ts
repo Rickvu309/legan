@@ -28,7 +28,7 @@ export { READ_BACK_FILES, type AgentOutcome } from './agent.ts'
 export type { ExportedFile }
 
 export type DocumentsHandle = {
-  exportFor(accountId: AccountId, documentId: string, version?: number | null, until?: number): Promise<(ExportedFile & { outside: boolean }) | null>
+  exportFor(accountId: AccountId, documentId: string, version?: number | null, until?: number, format?: 'pdf'): Promise<(ExportedFile & { outside: boolean }) | null>
   messageDeadline(): number
   agentOutcome(accountId: AccountId, runId: string): Promise<AgentOutcome | null>
   toldOutside(text: string): string
@@ -128,7 +128,7 @@ export const documents: Module<DocumentsHandle> = {
     agentRuns.checkTool((accountId, tool, options) => checkTool(records, accountId, tool, options), CHECKS_FILE)
     agentRuns.keepResults()
 
-    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null, until = messageDeadline()) => exportFor(accountId, documentId, { version, sharedOnly: true, turn: { line: 'results', until } }), messageDeadline, agentOutcome: (accountId, runId) => work.outcome(accountId, runId), toldOutside, toolsFor, markdown: body => writeReport(body as DocumentBody, { line: 'starts' }), unjudged: store.versions.unjudged, blocks, dayFrom: read => { dayOf = read } }
+    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null, until = messageDeadline(), format) => exportFor(accountId, documentId, { version, format, sharedOnly: true, turn: { line: 'results', until } }), messageDeadline, agentOutcome: (accountId, runId) => work.outcome(accountId, runId), toldOutside, toolsFor, markdown: body => writeReport(body as DocumentBody, { line: 'starts' }), unjudged: store.versions.unjudged, blocks, dayFrom: read => { dayOf = read } }
 
     return {
       ...handle,
