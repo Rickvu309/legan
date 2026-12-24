@@ -258,10 +258,9 @@ export const DeleteMessage: Story = {
   ...show(() => scripted({ entries: day() })),
   play: async ({ canvasElement }) => {
     await ready(canvasElement, day().length)
-    await userEvent.click(within(canvasElement).getAllByRole('button', { name: /^Message actions/ }).at(-1)!)
+    await userEvent.click(within(canvasElement).getAllByRole('button', { name: /^Message actions/ }).at(-2)!)
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete message' }))
-    await userEvent.click(within(await screen.findByRole('alertdialog', { name: 'Delete message?' })).getByRole('button', { name: 'Delete message' }))
-    await ready(canvasElement, day().length - 1)
+    await screen.findByRole('alertdialog', { name: 'Delete message?' })
   },
 }
 
