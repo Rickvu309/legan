@@ -15,7 +15,7 @@ const LONGEST_MS = 4 * 60 * 60_000
 const KEEP_MS = 7 * 24 * 60 * 60_000
 
 type Refusal = { reason: WorkFailure; error: string }
-export type GrantRequest = { run: RunId; owner: AccountId; caller: MachineId; account: string }
+export type GrantRequest = { run: RunId; owner: AccountId; startedBy: AccountId; caller: MachineId; account: string }
 export type Grants = {
   issue(tx: Tx, request: GrantRequest): Promise<{ proxy: WorkProxy } | Refusal>
   end(tx: Tx, run: RunId): Promise<void>
@@ -193,11 +193,12 @@ export function createGrants({ platform, requireMachine, mayBuild }: PartContext
     })
 
   const grants: Grants = {
-    async issue(tx, { run, owner, caller: callerId, account: signIn }) {
+    async issue(tx, { run, owner, startedBy, caller: callerId, account: signIn }) {
       await tx.query("select pg_advisory_xact_lock(hashtextextended('grant:' || $1, 0))", [run])
       const now = clock.now()
       const account = await accountNow(tx, owner, signIn)
       if (!account) return refusal('account_disconnected', 'The account chosen for this work order is no longer in Legan. Choose another account.')
+      if (account.owner !== startedBy) return refusal('not_your_source', 'The account chosen for this work order is somebody else’s. Choose one of your own.')
       const parties = { account_id: owner, caller_id: callerId, holder_id: account.machine, sign_in_id: signIn }
       const found = await standing(tx, parties, 'issue')
       if (found.refusal) return found.refusal

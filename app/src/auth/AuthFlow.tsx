@@ -4,12 +4,12 @@ import { AgainStep, AuthPage, CodeStep, EmailStep, LinkStep, StillInStep, Worksp
 
 const STEPS = { email: EmailStep, code: CodeStep, workspace: WorkspaceStep, link: LinkStep, again: AgainStep, 'still-in': StillInStep } satisfies { [K in StepName]: ComponentType<StepProps[K]> }
 
-type AuthFlowProps = { step: StepName; props: StepProps[StepName]; home?: string; aside?: ReactNode }
+type AuthFlowProps = { step: StepName; props: StepProps[StepName]; home?: string; legal?: boolean; aside?: ReactNode }
 
-export function AuthFlow({ step, props, home, aside }: AuthFlowProps) {
+export function AuthFlow({ step, props, home, legal, aside }: AuthFlowProps) {
   const Step = STEPS[step] as ComponentType<StepProps[StepName]>
   return (
-    <AuthPage step={step} home={home} aside={aside}>
+    <AuthPage step={step} home={home} legal={legal} aside={aside}>
       <Step {...props} />
     </AuthPage>
   )

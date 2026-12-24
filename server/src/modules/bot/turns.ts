@@ -1,7 +1,7 @@
 import { newId, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import type { MachinesHandle } from '../machines/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import { readiness } from './computers.ts'
+import { answersWhen, type Wait } from './computers.ts'
 import { messagesOf, writePrompt } from './context.ts'
 import { answer } from './entries.ts'
 import type { Need, NeedsReader } from './needs.ts'
@@ -23,7 +23,8 @@ export type Outcome = { state: 'done' | 'asked'; text: string; outside: boolean 
 
 export type Thinking = {
   questionPrefix: string
-  queue(accountId: AccountId, turnId: string): Promise<void>
+  waits(accountId: AccountId): Promise<Wait | null>
+  queue(accountId: AccountId, turnId: string): Promise<Wait | null>
   stop(accountId: AccountId, turnId: string): Promise<void>
 }
 
@@ -122,6 +123,19 @@ export function createTurns({ platform, records, computers, voice, isOn, thinkin
     }
   }
 
+  async function saysWait(turn: Waiting, wait: Wait | null, now: Date): Promise<boolean> {
+    const accountId = turn.account_id
+    const when = answersWhen(wait, await computers.list(accountId), platform.config.windowsTries.has(accountId))
+    if (!when) return false
+    const { about, until, since } = when
+    const still = since && now >= after(turn.first_at, STILL_OFF_MS) ? `Still off since ${clockTime(since, now, await needs().zone(accountId))}.` : null
+    await inTurn(turn, async tx => {
+      await sayOf(tx, turn, about, `I’ll answer when ${until}.`)
+      if (still) await sayOf(tx, turn, 'still_off', still)
+    })
+    return true
+  }
+
   async function lookAt(turn: Waiting, mind: Thinking): Promise<void> {
     const accountId = turn.account_id
     const now = clock.now()
@@ -131,15 +145,7 @@ export function createTurns({ platform, records, computers, voice, isOn, thinkin
         await end(tx, turn.id, 'stopped')
       })
     }
-    const ready = readiness(await computers.list(accountId))
-    if (ready.is !== 'ready') {
-      const zone = await needs().zone(accountId)
-      return inTurn(turn, async tx => {
-        const until = ready.is === 'off' ? ready.until : 'Claude Code is ready on one of your computers'
-        await sayOf(tx, turn, 'off', `I’ll answer when ${until}.`)
-        if (ready.is === 'off' && ready.since && now >= after(turn.first_at, STILL_OFF_MS)) await sayOf(tx, turn, 'still_off', `Still off since ${clockTime(ready.since, now, zone)}.`)
-      })
-    }
+    if (await saysWait(turn, await mind.waits(accountId), now)) return
     if (now >= after(turn.first_at, DAY)) {
       return inTurn(turn, async tx => {
         const question = await sayOf(tx, turn, `wanted:${now.getTime()}`, 'Still want these answered?', { reason: 'still_wanted', expiresAt: after(now, 7 * DAY) })
@@ -158,7 +164,8 @@ export function createTurns({ platform, records, computers, voice, isOn, thinkin
       const read = await readNow(accountId)
       await db.query("update bot_turns set now = $2, now_at = $3 where id = $1 and state = 'waiting'", [turn.id, read && JSON.stringify(read), read && now])
     }
-    await mind.queue(accountId, turn.id)
+    const waits = await mind.queue(accountId, turn.id)
+    if (waits) await saysWait(turn, waits, now)
   }
 
   async function closeQuestion(tx: Tx, accountId: AccountId, by: string): Promise<void> {

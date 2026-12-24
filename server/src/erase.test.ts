@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -172,4 +173,19 @@ test('the rehearsal stops when a rule deletes a row that is not the account’s,
   const before = await left()
   assert.equal((await runErase(modules, env, ['rehearse', third])).outcome, 'erased')
   assert.deepEqual(await left(), before, 'a correct rehearsal leaves the other account whole')
+})
+
+test('a database connection that dies between two queries still ends in an answer that says why', () => {
+  const dies = `const write = process.stdout.write.bind(process.stdout)
+    process.stdout.write = (...said) => {
+      if (String(said[0]).startsWith('erase-step')) process.nextTick(() => { throw Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }) })
+      return write(...said)
+    }`
+  const ran = spawnSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(dies)}`, 'src/erase.ts', 'count', newId('acct')], {
+    cwd: join(import.meta.dirname, '..'),
+    env: { PATH: process.env['PATH'], DATABASE_URL: 'postgres://nobody@127.0.0.1:1/none', SITE_ORIGIN: 'https://legan.test' },
+    encoding: 'utf8',
+  })
+  assert.equal(ran.status, 1)
+  assert.equal(ran.stdout.trim().split('\n').at(-1), 'erase {"outcome":"failed","message":"read ECONNRESET"}')
 })
