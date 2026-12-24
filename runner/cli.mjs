@@ -9,6 +9,7 @@ import { Refused, Revoked, Unreachable, createApi } from './api.mjs'
 import { account } from './accounts.mjs'
 import { computerName, probeAgents, systemName } from './agents.mjs'
 import { legan } from './home.mjs'
+import { hubCommand } from './hub-command.mjs'
 import { proxyCommand } from './proxy.mjs'
 import { repo } from './repos.mjs'
 import { leganHere, linkCommand, usage } from './command.mjs'
@@ -31,15 +32,17 @@ const USAGE = `Usage:
   legan repo add|remove|list                         the repositories Legan may build in
   legan account list | login | disconnect            the Claude Code and Codex sign-ins here
   legan proxy on|off|status                          let your other computers use the accounts here
+  legan hub on|off|status|add|list|allow             let your other computers use the keys and local models here
   legan version`
 
-const ASKED = new Set(['repo', 'account', 'proxy', 'status', 'link'])
+const ASKED = new Set(['repo', 'account', 'proxy', 'hub', 'status', 'link'])
 const print = line => console.log(line)
 const commands = () => ({ claude: process.env.LEGAN_CLAUDE || 'claude', codex: process.env.LEGAN_CODEX || 'codex', gh: process.env.LEGAN_GH || 'gh' })
 
 export async function main(argv, home = legan()) {
   if (process.env.LEGAN_HOME && ASKED.has(argv[0]) && !process.env.LEGAN_SETUP) linkCommand(home.home)
   if (argv[0] === 'repo') return repo(home, argv.slice(1), print)
+  if (argv[0] === 'hub') return hubCommand(home, argv.slice(1), print, argv[1] === 'service' ? { log: fileLog(home, join(home.home, 'hub.log')) } : {})
   const { positionals: [command, ...rest], values } = parseArgs({
     args: argv, allowPositionals: true, options: { server: { type: 'string' }, name: { type: 'string' } },
   })
@@ -110,8 +113,7 @@ async function start(home, log, updater) {
   }
 }
 
-function fileLog(home) {
-  const file = home.log
+function fileLog(home, file = home.log) {
   let writes = 0
   home.ensure()
   return line => {
