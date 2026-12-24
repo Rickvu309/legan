@@ -3,6 +3,7 @@ import { test, type TestContext } from 'node:test'
 import type { Need } from '../../../../shared/index.ts'
 import { AT, chat, CLAUDE } from './testing/chat.ts'
 import { nowText, readNeeds } from './needs.ts'
+import { idsIn } from './words.ts'
 
 async function bench(t: TestContext) {
   const c = await chat(t, { ownRuns: true })
@@ -163,4 +164,9 @@ test('a document of a private issue and an issue that becomes private before the
   await c.put('issues', 'SHUT-1', { project: null }, 'patch')
   assert.match(await turn.use('continue_work', { item: 'doc-9', messages: [turn.message] }), /^REFUSED: doc-9 is not an open item/)
   assert.match((await turn.reply('I will.'))?.text ?? '', /^Add “Go on with the memo” to its issue\?/)
+})
+
+test('an issue’s number is found in italics, in a longer word and at the end of a sentence', () => {
+  assert.deepEqual(['_SHUT-1_ is next.', 'The SHUT-1-related work.', 'See SHUT-1.', '**SHUT-1**: done', 'doc_a1b2-'].map(text => idsIn(text).filter(id => /^(SHUT-1|doc_a1b2)$/.test(id)).length), [1, 1, 1, 1, 1])
+  assert.deepEqual(idsIn('No number here, only words.'), [])
 })
