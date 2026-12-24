@@ -595,6 +595,8 @@ test('a poll keeps the repositories, whether commands can run, and the proxy, an
   assert.deepEqual(await details({ repos: [REPO], commands: true, proxy }), [[REPO], true, proxy])
   const checks = [{ name: 'Tests', command: 'npm test', online: false }, { name: 'Links', command: 'npm run links', online: true }, { name: 'Lint', command: 'npm run lint', online: 'yes' }]
   assert.deepEqual((await details({ repos: [{ ...REPO, checks }] }))[0], [{ ...REPO, checks: [checks[0], checks[1], { name: 'Lint', command: 'npm run lint' }] }])
+  assert.deepEqual((await details({ repos: [{ ...REPO, install: 'npm ci' }] }))[0], [{ ...REPO, install: 'npm ci' }])
+  for (const install of ['', 7, 'x'.repeat(501)]) assert.deepEqual((await details({ repos: [{ ...REPO, install }] }))[0], [REPO], 'an install command Legan can’t read is left out, and the repository stays')
   assert.deepEqual(await details({}), [null, null, null])
 })
 
