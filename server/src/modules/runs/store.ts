@@ -146,6 +146,7 @@ type RunRow = {
   pull_request: PullRequest | null
   slides_check: string | null
   factory: FactoryPlace | null
+  continued: boolean
 }
 
 export const RUNS_COLLECTION = 'agentRuns'
@@ -166,6 +167,7 @@ const CLAIM_BATCH = 5
 const MOVED_FILES = 200
 const EVENTS_PAGE = 500
 const EVENTS_CHANNEL = 'runs_events'
+const CONVERSATION_GONE = 'conversation_gone'
 const FOLDS_KEPT = 200
 const DELTAS = new Set(['textDelta', 'writeDelta'])
 const HELD_AFTER_MS = 40_000
@@ -413,7 +415,7 @@ function recordData(row: RunRow): Stored<AgentRun> {
   }
 }
 
-type SessionRun = { id: RunId; requestId?: string; state: RunState; startedAt: string; claimedAt?: string; lostAt?: string; endedAt?: string; agent: Agent; model?: string; sessionId?: string; error?: string; reason?: string; costUsd?: number; durationMs?: number; interrupted?: true; agentDurationMs?: number; saving?: true; notKept?: true; unchecked?: true }
+type SessionRun = { id: RunId; requestId?: string; state: RunState; startedAt: string; claimedAt?: string; lostAt?: string; endedAt?: string; agent: Agent; model?: string; sessionId?: string; error?: string; reason?: string; costUsd?: number; durationMs?: number; interrupted?: true; agentDurationMs?: number; saving?: true; notKept?: true; unchecked?: true; continued?: true }
 
 function sessionRun(row: RunRow): SessionRun {
   const v = view(row)
@@ -437,16 +439,17 @@ function sessionRun(row: RunRow): SessionRun {
     ...(v.saving && { saving: true as const }),
     ...(v.notKept && { notKept: true as const }),
     ...(v.unchecked && { unchecked: true as const }),
+    ...(row.continued && { continued: true as const }),
   }
 }
 
 const COLUMNS = `id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, agent, model, message, prompt, inputs, resume_session_id, folder,
   machine_id, claimed_by, state, lost_while, stop_requested_at, stop_sent_at, lease_hash, lease_expires_at, last_seq, agent_session_id, agent_model,
-  question, result_text, error, reason, result_files, cost_usd, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, streamed, confirmed_at, offered_at, held_since, draft, unchecked, check_rules, slides_check, work, evidence, pull_request, factory`
+  question, result_text, error, reason, result_files, cost_usd, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, streamed, confirmed_at, offered_at, held_since, draft, unchecked, check_rules, slides_check, work, evidence, pull_request, factory, continued`
 
 const MUTABLE = [
   'machine_id', 'claimed_by', 'state', 'lost_while', 'stop_requested_at', 'stop_sent_at', 'lease_hash', 'lease_expires_at', 'last_seq', 'agent_session_id', 'agent_model',
-  'question', 'result_text', 'error', 'reason', 'result_files', 'cost_usd', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since', 'not_kept_at', 'streamed', 'confirmed_at', 'offered_at', 'held_since', 'unchecked', 'evidence', 'pull_request',
+  'question', 'result_text', 'error', 'reason', 'result_files', 'cost_usd', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since', 'not_kept_at', 'streamed', 'confirmed_at', 'offered_at', 'held_since', 'unchecked', 'evidence', 'pull_request', 'continued',
 ] as const
 
 const JSON_COLUMNS: ReadonlySet<string> = new Set(['result_files', 'evidence', 'pull_request'])
@@ -734,7 +737,7 @@ async function sessionHadFiles(q: Queryable, accountId: AccountId, sessionId: st
 
 async function movedFiles(q: Queryable, row: RunRow): Promise<RunFile[]> {
   const last = await one(q, `select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 and n < (select n from runs_runs where id = $3)
-    and claimed_by is not null and (agent_session_id is not null or state in ('done', 'waiting_input')) order by n desc limit 1`, [row.account_id, row.session_id, row.id])
+    and claimed_by is not null and (state in ('done', 'waiting_input') or exists (select 1 from runs_events e where e.run_id = runs_runs.id and e.type = 'started')) order by n desc limit 1`, [row.account_id, row.session_id, row.id])
   if (last?.claimed_by === row.claimed_by) return []
   return earlierFiles(q, { accountId: row.account_id, sessionId: row.session_id, before: row.id, inputs: row.inputs })
 }
@@ -748,6 +751,23 @@ async function chooseSession(tx: Tx, row: RunRow, machineId: MachineId) {
     [row.id, machineId],
   )
   Object.assign(row, rows[0])
+}
+
+const conversationGone = (row: RunRow, [first, ...rest]: readonly IncomingEvent[]): boolean =>
+  row.resume_session_id !== null && first?.type === 'failed' && first['reason'] === CONVERSATION_GONE && !rest.length
+
+async function forgetConversation(tx: Tx, row: RunRow) {
+  const dead = [row.account_id, row.session_id, row.resume_session_id]
+  await tx.query('update runs_runs set agent_session_id = null where account_id = $1 and session_id = $2 and agent_session_id = $3', dead)
+  await tx.query('update runs_sessions set agent_session_id = null where account_id = $1 and session_id = $2 and agent_session_id = $3', dead)
+  await tx.query('update runs_runs set resume_session_id = null where id = $1', [row.id])
+  row.resume_session_id = null
+}
+
+async function takeFreshPrompt(tx: Tx, row: RunRow): Promise<boolean> {
+  const { rows } = await tx.query<{ prompt: string }>('update runs_runs set prompt = fresh_prompt, fresh_prompt = null where id = $1 and fresh_prompt is not null returning prompt', [row.id])
+  Object.assign(row, rows[0])
+  return rows.length > 0
 }
 
 const dropFreshPrompt = (tx: Tx, row: RunRow) => tx.query('update runs_runs set fresh_prompt = null where id = $1 and fresh_prompt is not null', [row.id])
@@ -1265,7 +1285,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           Object.assign(row, { state: 'running', claimed_by: poll.machineId, claimed_at: now, offered_at: at, confirmed_at: null, agent_model: droppedModel(row, poll.agents), held_since: null, lease_hash: next.hash, lease_expires_at: next.expires, queued_reason: null, queued_cause: null })
           await chooseSession(tx, row, poll.machineId)
           await show(tx, row, true)
-          await notice(tx, row, 'inbox-claim')
+          await notice(tx, row, `inbox-claim-${row.rev}`)
           commands.push({ type: 'run', run: spec(row, next.token, await movedFiles(tx, row), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll), proxy: grant?.proxy ?? null }) })
           logFor(row).info('runs.claimed', { agent: row.agent, resuming: row.resume_session_id !== null })
         }
@@ -1324,7 +1344,16 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         if (heard.length) throw leaseLost()
         return {}
       }
-      if (row.last_seq === 0) await dropFreshPrompt(tx, row)
+      if (row.last_seq === 0 && conversationGone(row, heard)) {
+        await forgetConversation(tx, row)
+        if (!row.stop_requested_at && (await takeFreshPrompt(tx, row))) {
+          Object.assign(row, { continued: true, lease_hash: null, lost_while: null, confirmed_at: null })
+          log.info('runs.conversation_gone', {})
+          await requeue(tx, row)
+          return {}
+        }
+      }
+      if (row.last_seq === 0 && heard.length) await dropFreshPrompt(tx, row)
       const before = row.state
       if (row.state === 'lost') {
         Object.assign(row, { state: row.lost_while ?? 'running', lost_while: null, unchecked: false })
