@@ -106,6 +106,8 @@ const LIMITS: Partial<Record<string, string>> = { five_hour: 'five-hour ', seven
 
 const atLimit = ({ reason, limit }: RunView) => (reason === 'plan_limit' ? `. It stopped at your plan’s ${LIMITS[limit?.window ?? ''] ?? ''}limit` : '')
 
+const ENDED_AS: Record<string, string> = { done: 'is done', stopped: 'was stopped', failed: 'could not finish' }
+
 const askWhatToDo = (item: string, created: boolean): string =>
   `${created ? `Legan saved this as ${item}` : `Legan added this to ${item}`} and has not started work, because your message does not say what to do. What should Legan do with it? Reply with what you want, for example “Summarise it” or “Draft an answer”.`
 
@@ -250,7 +252,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const files = !hidden && (run.state === 'done' || run.unchecked) ? await resultFiles(accountId, run, attempt) : null
     const item = await label(accountId, workItemId)
     for (const [index, t] of to.entries()) {
-      const outgoing = hidden ? { text: `Work on one of your issues ${run.state === 'done' ? 'is done' : 'needs you'}. Open Legan to see it.${await home(t)}`, files: [] } : compose(run, item, held, files, await opener(t, workItemId), t.repliesByMessage ? 'Reply to this message' : 'Send a message here')
+      const outgoing = hidden ? { text: `Work on one of your issues ${ENDED_AS[run.state] ?? 'needs you'}. Open Legan to see it.${await home(t)}`, files: [] } : compose(run, item, held, files, await opener(t, workItemId), t.repliesByMessage ? 'Reply to this message' : 'Send a message here')
       const also = index ? `:${t.channel}` : ''
       const result = await sender.send(replyKey(runId, index ? t.channel : null), t, outgoing, 'outside')
       if (result !== 'deleted') await recordDelivery(accountId, workItemId, runId, t.channel, WHAT[run.state] ?? 'failed', result, result === 'sent' ? outgoing.files : [], also)
@@ -276,7 +278,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const told = line && run && (await tellWaitingOnce(n.accountId, run.id, key)) ? line : null
     const said = from.rows.flatMap(row => row.notes)
     const notes = said.length ? `\n\n${said.join('\n')}` : ''
-    const instead = n.joined === 'newest' ? ' To make this a new task instead, send /new and your request.' : n.instead ? ` To add this to ${n.instead} instead, reply to my last message about ${n.instead}.` : ''
+    const instead = n.joined === 'newest' ? ' To make this a new task instead, send /new and your request.'  : n.instead && !(await isPrivate(n.accountId, n.instead)) ? ` To add this to ${n.instead} instead, reply to my last message about ${n.instead}.` : ''
     let text: string | null = null
     if (n.repeat) {
       text = `You already sent this. It is ${item}.`

@@ -8,7 +8,7 @@ import type { Facts } from './facts.ts'
 import { mark } from './marks.ts'
 import type { Reader, Shown } from './reading.ts'
 import type { Steps } from './steps.ts'
-import { clockTime, folded, tokens } from './words.ts'
+import { clockTime, folded, idsIn, tokens } from './words.ts'
 
 const PATH = '/bot/tools'
 const MAX_REQUEST_BYTES = 64 * 1024
@@ -43,15 +43,16 @@ export async function findMessages(db: Queryable, turn: Pick<Turn, 'id' | 'accou
   const wanted = folded(asked).split(/\s+/).filter(Boolean)
   if (!wanted.length) throw new ToolRefused('Say which words to look for.')
   const { rows: all } = await db.query<{ author: 'person' | 'legan'; at: Date; text: string; own_only: boolean | null; items: string[] }>(
-    `select author, at, text, own_only, array_remove(array_append(array(select jsonb_array_elements_text(coalesce(e.content->'items', '[]'))), e.item_id), null) as items from bot_entries e
+    `select author, at, text, own_only, array_remove(array_append(array(select jsonb_array_elements_text(coalesce(e.content->'items', '[]') || coalesce(e.content->'given', '[]'))), e.item_id), null) as items from bot_entries e
      where account_id = $1 and folded is not null and not apart
        and not exists (select 1 from unnest($2::text[]) as word where strpos(e.folded, word) = 0)
        and not exists (select 1 from bot_turn_entries t where t.entry_id = e.id and t.turn_id = $3)
      order by at desc, seq desc limit $4`,
     [turn.account_id, wanted, turn.id, MESSAGES.rows],
   )
-  const shut = await hidden(turn.account_id, all.flatMap(row => row.items))
-  const rows = all.filter(row => row.author === 'person' || !row.items.some(id => shut.has(id)))
+  const about = new Map(all.filter(row => row.author === 'legan').map(row => [row, [...row.items, ...idsIn(row.text)]]))
+  const shut = await hidden(turn.account_id, [...about.values()].flat())
+  const rows = all.filter(row => !about.get(row)?.some(id => shut.has(id)))
   const kept: string[] = []
   let left: number = MESSAGES.tokens - 60
   for (const row of rows) {
@@ -65,9 +66,9 @@ export async function findMessages(db: Queryable, turn: Pick<Turn, 'id' | 'accou
 
 export function createTools({ db, clock }: Platform, runs: Pick<RunsHandle, 'chatTools'>, reader: Reader, steps: Pick<Steps, 'propose'>, facts: Pick<Facts, 'save'>): { routes(app: Hono<Env>): void } {
   async function shown(turn: Turn, reading: Promise<Shown>, readsWords = false): Promise<string> {
-    const { text, outside, ownOnly = !outside } = await reading
+    const { text, outside, ownOnly = !outside, given = [] } = await reading
     await db.tx(async (tx: Tx) => {
-      const { rowCount } = await tx.query("update bot_turns set outside = outside or $3, outside_read = outside_read or ($3 and $4), own_only = own_only and $5 where id = $1 and tools_hash = $2 and state = 'running'", [turn.id, turn.hash, outside, readsWords, ownOnly])
+      const { rowCount } = await tx.query("update bot_turns set outside = outside or $3, outside_read = outside_read or ($3 and $4), own_only = own_only and $5, given = array(select distinct unnest(given || $6::text[])) where id = $1 and tools_hash = $2 and state = 'running'", [turn.id, turn.hash, outside, readsWords, ownOnly, given])
       if (!rowCount) throw closed()
       await tx.query('insert into bot_people (account_id, last_read_at) values ($1, $2) on conflict (account_id) do update set last_read_at = excluded.last_read_at', [turn.account_id, clock.now()])
     })

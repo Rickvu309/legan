@@ -18,7 +18,8 @@ const MOST_SHOWN = 8
 export async function privateIssues(records: Pick<WorkspaceHandle, 'list' | 'leganMayRead'>, accountId: AccountId, rows: readonly Pick<Listed, 'issue'>[]): Promise<ReadonlySet<string>> {
   const ids = [...new Set(rows.flatMap(row => row.issue ?? []))]
   const known = ids.length ? await records.list(accountId, 'issues', { ids, fields: ['importedPrivate', 'project'] }) : []
-  return new Set(known.filter(({ data }) => data && !records.leganMayRead(data)).map(({ id }) => id))
+  const readable = new Set(known.filter(({ data }) => data && records.leganMayRead(data)).map(({ id }) => id))
+  return new Set(ids.filter(id => !readable.has(id)))
 }
 
 export const moreInLegan = (hidden: number): string => `${hidden} more in Legan`

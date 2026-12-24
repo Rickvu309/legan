@@ -615,6 +615,22 @@ test('the file a person downloads names its project, and the file handed to a re
   assert.doesNotMatch(handed, /Chim Ưng/)
 })
 
+test('the file handed to a reply channel leaves out the number and title of a private issue, and the file a person downloads keeps them', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  await s.sync(browser, [
+    { mutationId: 'i-1', collection: 'issues', id: 'SHUT-1', op: 'put', data: { title: 'Salary review', importedPrivate: true } },
+    { mutationId: 'i-2', collection: 'issues', id: 'OPEN-1', op: 'put', data: { title: 'Lease' } },
+  ])
+  await s.newDocument(browser, 'doc-1', { title: 'Memo', body: [{ type: 'issue', id: 'x1', ref: 'SHUT-1' }, { type: 'issue', id: 'x2', ref: 'OPEN-1' }] })
+  const handed = async () => everyPart((await s.documents.exportFor(browser.accountId, 'doc-1'))?.bytes ?? new Uint8Array())
+  assert.match(await handed(), /A private issue in Legan[\s\S]*OPEN-1 Lease/)
+  assert.doesNotMatch(await handed(), /SHUT-1|Salary/)
+  assert.match(await everyPart(new Uint8Array(await (await s.call(browser, 'GET', '/api/documents/doc-1/export')).arrayBuffer())), /SHUT-1 Salary review/)
+  await s.sync(browser, [{ mutationId: 'i-3', collection: 'issues', id: 'SHUT-1', op: 'patch', data: { importedPrivate: false } }])
+  assert.match(await handed(), /SHUT-1 Salary review/)
+})
+
 test('a run is asked to check its report only when files are behind it, also when the only one is a companion document', async () => {
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)

@@ -32,8 +32,10 @@ async function bench(t: TestContext) {
     }
     return { run, use, reply, message }
   }
-  return { ...c, put, item, turn }
+  return { ...c, put, item, turn, poll: () => computer.poll() }
 }
+
+type Use = (name: string, args: object) => Promise<string>
 
 const SECRET = /Salary|SHUT-1|Secret/
 
@@ -104,4 +106,61 @@ test('what needs the person only counts what a private issue adds, and never say
   assert.doesNotMatch(JSON.stringify(await list()), SECRET)
   await c.put('issues', 'SHUT-1', { importedPrivate: false }, 'patch')
   assert.match(nowText(await list()), /SHUT-1 Salary review: Finish it\n• SHUT-1 Salary review: Answer Legan/)
+})
+
+test('a list of what needs the person that was read before an issue became private only counts it', async t => {
+  const c = await bench(t)
+  await c.item('OPEN-1', 'Lease')
+  await c.item('SHUT-1', 'Salary review', { importedPrivate: true, project: 'p-1' })
+  c.work.needs = [row('OPEN-1'), row('SHUT-1')]
+  await c.write('What now?')
+  c.at(1000)
+  await c.handle.look()
+  await c.put('issues', 'SHUT-1', { project: null }, 'patch')
+  const [run] = await c.poll()
+  assert.match(run?.prompt ?? '', /OPEN-1 Lease: Finish it\n1 more in Legan/)
+  assert.doesNotMatch(run?.prompt ?? '', SECRET)
+})
+
+for (const [how, prepare, words] of [
+  ['read', async (use: Use) => { await use('read_work', { id: 'SHUT-1' }) }, 'The salary review asks for a decision.'],
+  ['found', async (use: Use) => { await use('find_work', { words: '' }) }, 'Your salary review is still to do.'],
+  ['had listed as waiting', async () => {}, 'Your salary review is due.'],
+  ['named by its number', async () => {}, 'SHUT-1 is next.'],
+] as const) {
+  test(`an answer about an issue that Legan ${how} is not given to Legan again while the issue is private, and stays for the person`, async t => {
+    const c = await bench(t)
+    await c.item('SHUT-1', 'Salary review', { description: 'Secret words', importedPrivate: true, project: 'p-1' })
+    c.work.needs = how === 'had listed as waiting' ? [row('SHUT-1')] : []
+    const first = await c.turn('What is new?')
+    await prepare(first.use)
+    await first.reply(words)
+    c.work.needs = []
+    const plain = await c.turn('And the weather?')
+    assert.ok(plain.run.prompt.includes(words))
+    await plain.reply('Sunny, next to nothing to do.')
+    await c.put('issues', 'SHUT-1', { project: null }, 'patch')
+    const shut = await c.turn('And now?')
+    assert.doesNotMatch(shut.run.prompt, /Salary|salary|SHUT-1|Secret/)
+    assert.match(shut.run.prompt, /What is new\?[\s\S]*Sunny/)
+    const word = how === 'named by its number' ? 'next' : 'salary'
+    assert.doesNotMatch(await shut.use('find_messages', { words: word }), /Salary|salary|SHUT-1/)
+    assert.ok((await c.history()).some(entry => entry.text === words))
+    await c.put('issues', 'SHUT-1', { importedPrivate: false }, 'patch')
+    assert.match(await shut.use('find_messages', { words: word }), /salary|SHUT-1/)
+  })
+}
+
+test('a document of a private issue and an issue that becomes private before the question are not named', async t => {
+  const c = await bench(t)
+  await c.item('OUT-1', 'Mail', { outside: true })
+  await c.item('SHUT-1', 'Salary review', { importedPrivate: true, project: 'p-1' })
+  await c.put('documents', 'doc-9', { title: 'Memo', issue: 'SHUT-1', body: [] })
+  const turn = await c.turn('Go on with the memo')
+  assert.match(await turn.use('continue_work', { item: 'doc-9', messages: [turn.message] }), /Continue its item SHUT-1/)
+  await turn.use('find_work', { words: '' })
+  await turn.use('continue_work', { item: 'SHUT-1', messages: [turn.message] })
+  await c.put('issues', 'SHUT-1', { project: null }, 'patch')
+  assert.match(await turn.use('continue_work', { item: 'doc-9', messages: [turn.message] }), /^REFUSED: doc-9 is not an open item/)
+  assert.match((await turn.reply('I will.'))?.text ?? '', /^Add “Go on with the memo” to its issue\?/)
 })

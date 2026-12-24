@@ -1365,17 +1365,24 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return (await markedOf(accountId, { read: [], own: [], asked: [], before: earlier, projectFiles, held })).outside
   }
 
+  async function anyPrivate(accountId: AccountId, ids: readonly (string | null)[]): Promise<boolean> {
+    const about = [...new Set(ids.filter(id => id !== null))]
+    const issues = about.length ? await records.list(accountId, 'issues', { ids: about, fields: ['importedPrivate', 'project'] }) : []
+    return issues.some(({ data }) => data && !records.leganMayRead(data))
+  }
+
   async function gather(accountId: AccountId, input: About) {
     const { sourceIds, projectId, factory, earlier } = await sessionContext(accountId, input)
     const chat = input.chat || earlier.some(run => run.mode === 'chat')
-    const [found, talk] = await Promise.all([
+    const [isPrivate, found, talk] = await Promise.all([
+      anyPrivate(accountId, [input.issueId, ...earlier.map(run => run.issue_id)]),
       chat ? [] : readRecords(accountId, input, projectId, sourceIds),
       chat || !earlier.length ? null : records.get(accountId, SESSIONS_COLLECTION, input.sessionId),
     ])
     const hidden = new Set(found.filter(record => record.collection === 'issues' && record.data && !records.leganMayRead(record.data)).map(record => record.id))
     const read = found.filter(record => record.collection !== 'issues' || !hidden.has(record.id))
     const context = readContext(read, { issueId: input.issueId, documentId: input.documentId, projectId, sourceIds })
-    return { isPrivate: input.issueId !== null && hidden.has(input.issueId), leftOut: sourceIds.filter(id => hidden.has(id)).length, factory, earlier, chat, read, context, reached: talk?.data ? documentsOf(talk.data) : [], issue: read.find(record => record.collection === 'issues' && record.id === input.issueId)?.data }
+    return { isPrivate, leftOut: sourceIds.filter(id => hidden.has(id)).length, factory, earlier, chat, read, context, reached: talk?.data ? documentsOf(talk.data) : [], issue: read.find(record => record.collection === 'issues' && record.id === input.issueId)?.data }
   }
 
   async function judge(accountId: AccountId, { factory, earlier, chat, read, context, reached, issue }: Awaited<ReturnType<typeof gather>>, asked: readonly RunFile[]) {

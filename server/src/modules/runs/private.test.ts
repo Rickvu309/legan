@@ -98,6 +98,32 @@ test('an answer, a follow-up and Try again are refused once the issue is private
   assert.deepEqual((await s.send({ issueId: 'SHUT', sessionId, message: 'And shorter' })).refused, REFUSED)
 })
 
+test('a session keeps to the rule for the issue it is about, also when a request leaves the issue out or names another', async () => {
+  const s = await bench()
+  await s.write('SHUT', { project: 'p-1' })
+  const sessionId = 'ses-work'
+  await s.send({ issueId: 'SHUT', sessionId })
+  await s.ends(await s.claimed(), { type: 'done', text: 'Ready.', files: [] })
+  assert.equal((await s.send({ sessionId, message: 'And shorter' })).status, 200)
+  const asked = await s.claimed()
+  await s.ends(asked, { type: 'question', text: 'Which year?' })
+  await s.write('SHUT', { project: null })
+  assert.deepEqual((await s.post(`/api/runs/${asked.id}/answer`, { requestId: randomUUID(), text: '2025' })).refused, REFUSED)
+  await s.write('SHUT', { project: 'p-1' })
+  const { run } = await s.post(`/api/runs/${asked.id}/answer`, { requestId: randomUUID(), text: '2025' })
+  assert.ok(run)
+  await s.ends(await s.claimed(), { type: 'failed', error: 'Out of credit' })
+  await s.write('SHUT', { project: null })
+  assert.deepEqual((await s.post(`/api/runs/${run.id}/rerun`, { requestId: randomUUID() })).refused, REFUSED)
+  assert.deepEqual((await s.send({ sessionId, message: 'Go on' })).refused, REFUSED)
+  assert.deepEqual((await s.send({ sessionId, issueId: 'OPEN', message: 'Go on' })).refused, REFUSED)
+  assert.equal((await s.resolve({ sessionId })).refused?.reason, 'issue_private')
+  assert.equal((await s.resolve({ sessionId, issueId: 'OPEN' })).refused?.reason, 'issue_private')
+  assert.deepEqual(await s.claim(s.computer.token), [])
+  await s.write('SHUT', { importedPrivate: false })
+  assert.equal((await s.send({ sessionId, message: 'Go on' })).status, 200)
+})
+
 test('the same request sent twice answers with its run, also when the issue became private in between', async () => {
   const s = await bench()
   await s.write('SHUT', { project: 'p-1' })
