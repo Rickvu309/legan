@@ -253,7 +253,7 @@ test('a notice that an older server wrote during a deploy is not told again, and
   assert.equal((await s.platform.db.query('select 1 from bot_notice_told')).rowCount, 0, 'somebody else takes nothing over')
 })
 
-for (const [what, path] of [['it', (id: string) => `/api/bot/entries/${id}`], ['the conversation', () => '/api/bot/entries']] as const) test(`a notice that an older server wrote is not told again once ${what} was deleted`, async t => {
+for (const [what, path] of [['it', (id: string) => `/api/bot/entries/${id}`], ['the conversation', () => '/api/bot/entries'], ['its day', (_id: string, at: string) => `/api/bot/days/${at.slice(0, 10)}?zone=UTC`]] as const) test(`a notice that an older server wrote is not told again once ${what} was deleted`, async t => {
   const s = await atFactory(t)
   const { spec, run } = await s.builds()
   await s.report(spec, { type: 'failed', error: 'The disk is full.' })
@@ -261,7 +261,7 @@ for (const [what, path] of [['it', (id: string) => `/api/bot/entries/${id}`], ['
   await s.platform.db.query('delete from bot_notice_told')
   const [notice] = await s.notices()
   assert.ok(notice)
-  assert.ok((await s.app.request(path(notice.id), { method: 'DELETE', headers: s.headers })).ok)
+  assert.ok((await s.app.request(path(notice.id, notice.at), { method: 'DELETE', headers: s.headers })).ok)
   await s.platform.db.tx(tx => s.platform.outbox.add(tx, 'runs.changed.bot', 'again', { accountId: s.accountId, runId: run.id }))
   await s.settle()
   assert.deepEqual(await s.notices(), [])

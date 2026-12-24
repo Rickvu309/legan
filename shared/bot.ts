@@ -20,7 +20,11 @@ export type BotEntry = {
   changedAt: string
 }
 
-export type BotPage = { entries: BotEntry[]; before: string | null }
+export type BotPage = { entries: BotEntry[]; before: string | null; after?: string | null }
+
+export type BotHit = Pick<BotEntry, 'id' | 'at' | 'kind' | 'subkind' | 'author' | 'origin' | 'channel' | 'itemId'> & { text: string }
+
+export type BotFound = { hits: BotHit[]; before: string | null }
 
 export type BotChange = { id: string; entry: BotEntry | null }
 

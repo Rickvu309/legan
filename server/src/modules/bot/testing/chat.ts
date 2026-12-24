@@ -71,7 +71,7 @@ export async function chat(t: TestContext, { ownRuns = false, ...options }: Test
     const key = `inb_${++n}`
     const route = origin === 'own' ? await handle.route(account, text) : 'work'
     return db.tx(async tx => {
-      const id = await handle.record(tx, account, { key, kind: 'message', author: 'person', origin, channel, text, content: { files: [] }, refs: [`telegram:1:2:${n}`], at: clock.now() })
+      const id = await handle.record(tx, account, { key, kind: 'message', author: 'person', origin, channel, text, content: { files: [] }, refs: [`${channel}:1:2:${n}`], at: clock.now() })
       if (route !== 'work' || origin === 'outside') await handle.hear(tx, account, key, route, channel === 'app' ? writtenAt : new Date(Math.floor(writtenAt.getTime() / 1000) * 1000), pressed)
       return id
     })
