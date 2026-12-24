@@ -3,6 +3,7 @@ import { hiddenPath } from './lib/available.ts'
 import { Suspense, lazy, startTransition, useEffect, useInsertionEffect, useMemo, useRef, useState } from 'react'
 import { useRoute, navigate, hrefTo } from './lib/router.ts'
 import { pageResolver } from './lib/routeMatch.ts'
+import { productOf } from './lib/places/places.ts'
 import { useDisplayPeople } from './lib/presentation.ts'
 import { useStore } from './lib/store.ts'
 import { DesignSystemProvider, OverlayHost, EmptyState, Button, Frame, Panel, useDelayedPending } from './design-system/index.ts'
@@ -10,7 +11,7 @@ import { WorkspaceFrame, HomeSidebar } from './shell/Shell.tsx'
 import { OfflineLine } from './OfflineLine.tsx'
 import { Auth } from './auth/Auth.tsx'
 import { actions } from './shell/actions.ts'
-import { ownFrame } from './frames.ts'
+import { layoutOf, ownFrame } from './frames.ts'
 import { pageRoutes, packNames, loadedPack, loadPack, onPackLoad, prefetchPacks } from './pagePacks.ts'
 import type { PageRoute } from './pagePacks.ts'
 import type { ReactNode } from 'react'
@@ -21,7 +22,8 @@ const resolve = pageResolver(pageRoutes)
 
 type Hit = ReturnType<typeof resolve>
 
-const packsOf = (...hits: (Hit | undefined)[]) => hits.includes(null) ? packNames : [...new Set(hits.filter(Boolean).flatMap(hit => hit!.route.pack === 'router' ? ['router', 'settings'] : hit!.route.pack))]
+const homePack = (route: PageRoute) => (ownFrame(route) && resolve(productOf(route.path)!.home)?.route.pack) || route.pack
+const packsOf = (...hits: (Hit | undefined)[]) => hits.includes(null) ? packNames : [...new Set(hits.filter(Boolean).flatMap(hit => hit!.route.pack === 'router' ? ['router', 'settings'] : [hit!.route.pack, homePack(hit!.route)]))]
 const componentOf = (route: PageRoute) => loadedPack(route.pack)?.routes.find(r => r.path === route.path)?.Component
 
 function pathOfHref(href: string) {
@@ -124,7 +126,7 @@ export function App() {
   if (page && ready) lastReady.current = page
   const shown = ready ? page : failed ? null : lastReady.current
   const view = shown?.underlay || shown || page?.underlay || page
-  const layout = view?.hit?.route.layout || 'home'
+  const layout = layoutOf(view?.hit?.route) || 'home'
   const own = ownFrame(view?.hit?.route)
   useLook(own ?? undefined)
 
@@ -154,6 +156,7 @@ export function App() {
   const hosts = packNames.flatMap(pack => { const Host = loadedPack(pack)?.Host; return Host ? [<Host key={pack} />] : [] })
   const area = view.hit?.route.area || 'home'
   const Component = shown && (view.hit ? componentOf(view.hit.route) : actions.NotFound || NotFound)
+  const OwnSidebar = own && actions.sidebars[own]
   const Modal = shown?.modal && componentOf(shown.hit!.route)
   const content = Component
     ? <Component params={view.hit?.params || {}} query={view.query} path={view.path} />
@@ -162,7 +165,7 @@ export function App() {
     <>
       {hosts}
       <OfflineLine />
-      {layout === 'bare' ? content : own ? <Frame>{content}</Frame> : (
+      {layout === 'bare' ? content : own ? <Frame sidebar={OwnSidebar && <OwnSidebar />}>{content}</Frame> : (
         <WorkspaceFrame area={area} sidebar={layout === 'home' && <HomeSidebar />}>
           {content}
         </WorkspaceFrame>
