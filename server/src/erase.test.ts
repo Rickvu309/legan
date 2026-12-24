@@ -31,7 +31,7 @@ function valueOf({ type, name }: Column, accountId: string, n: number): unknown 
   if (type === 'bytea') return Buffer.from(accountId)
   if (type === 'boolean') return false
   if (type === 'ARRAY') return [accountId]
-  if (type.startsWith('timestamp')) return new Date('2026-12-16T10:00:00.000Z')
+  if (type === 'date' || type.startsWith('timestamp')) return new Date('2026-12-16T10:00:00.000Z')
   if (['integer', 'bigint', 'smallint', 'double precision'].includes(type)) return n
   throw new Error(`Teach valueOf in server/src/erase.test.ts a value of type ${type}.`)
 }
