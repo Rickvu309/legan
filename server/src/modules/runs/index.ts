@@ -11,6 +11,7 @@ import { identity } from '../identity/index.ts'
 import { machines } from '../machines/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { inputPath, type RunFile } from './context.ts'
+import { latestRuns, type SessionLatest } from './latest.ts'
 import { QUESTION_PREFIX } from './prompt.ts'
 import {
   ACCOUNT_ENDED_TOPIC,
@@ -69,6 +70,7 @@ export type RunsHandle = {
   session(accountId: AccountId, sessionId: string, options?: { tx?: Tx }): Promise<SessionView | null>
   linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: LinkOptions): Promise<void>
   latestForIssue(accountId: AccountId, issueId: string): Promise<LatestRun | null>
+  latest(accountId: AccountId): Promise<SessionLatest[]>
   keepResults(): void
   resultsKept(accountId: AccountId, runId: RunId): Promise<void>
 }
@@ -394,6 +396,7 @@ export const runs: Module<RunsHandle> = {
       session,
       linkDocument,
       latestForIssue,
+      latest: accountId => latestRuns(platform.db, accountId),
       keepResults() {
         rules.keeper = true
       },

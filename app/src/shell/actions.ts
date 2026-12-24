@@ -110,6 +110,7 @@ type Actions = {
   ProjectChat: ComponentType<{ project: string; session?: string; chatId?: string; onOpen: (id: string | null) => void }> | null
   startWork: ((options: StartWorkOptions) => unknown) | null
   stopWork: ((sessionId: string) => unknown) | null
+  markSeen: ((sessionId: string) => void) | null
   canStartWork: (() => boolean) | null
   canMakeDeckFrom: ((doc: Doc, state: AppState) => boolean) | null
   makeDeckFrom: ((doc: Doc, work: unknown) => unknown) | null
@@ -148,6 +149,7 @@ export const actions: Actions = {
   ProjectChat: null,
   startWork: null,
   stopWork: null,
+  markSeen: null,
   canStartWork: null,
   canMakeDeckFrom: null,
   makeDeckFrom: null,
