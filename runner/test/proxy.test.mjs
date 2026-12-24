@@ -7,7 +7,7 @@ import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { Refused, Revoked, Unreachable, createApi } from '../api.mjs'
-import { alive, legan } from '../home.mjs'
+import { legan } from '../home.mjs'
 import { bootOf, startOf } from '../family.mjs'
 import { createProxyHost, proxiedAgent, proxyCommand } from '../proxy.mjs'
 import { proxySwitch } from '../proxy-switch.mjs'
@@ -15,7 +15,7 @@ import { isTree, packTree, patchInto } from '../proxy-tree.mjs'
 import { LIMITS, TIMES, createWire } from '../proxy-wire.mjs'
 import { onTailnet, splitAddress, tailnetOf, tailscaleAddress } from '../tailscale.mjs'
 import { OWN_SIGN_INS, SAME_SIGN_INS, SIGN_IN_BY_SETTINGS, SIGN_IN_NAMES, fakeAgent, signInBelow } from './fake-agents.mjs'
-import { eventually, withEnv } from './harness.mjs'
+import { alive, eventually, withEnv } from './harness.mjs'
 
 for (const name of SIGN_IN_NAMES) delete process.env[name]
 const settingsDir = mkdtempSync(join(tmpdir(), 'legan-own-claude-'))

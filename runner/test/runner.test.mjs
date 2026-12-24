@@ -4,11 +4,10 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { createApi } from '../api.mjs'
 import { withModels } from '../agents.mjs'
-import { alive } from '../home.mjs'
 import { repo } from '../repos.mjs'
 import { calls, fakeAgent, fakeOldClaude } from './fake-agents.mjs'
 import { repository } from './git-fixture.mjs'
-import { eventually, gated, hasPid, pidIn, setup, sleep, types, WIDE, withEnv } from './harness.mjs'
+import { alive, eventually, gated, hasPid, pidIn, setup, sleep, types, WIDE, withEnv } from './harness.mjs'
 
 const seqs = events => events.map(e => e.seq)
 const range = n => Array.from({ length: n }, (_, i) => i + 1)
