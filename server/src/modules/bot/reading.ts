@@ -21,7 +21,7 @@ export type Reader = {
   hidden(accountId: AccountId, ids: readonly string[]): Promise<ReadonlySet<string>>
 }
 
-export type ReaderDeps = { db: Queryable; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead'>; documents: Pick<DocumentsHandle, 'markdown' | 'unjudged'>; decks: Pick<DecksHandle, 'outline'>; files: Pick<FilesHandle, 'text'> }
+export type ReaderDeps = { db: Queryable; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues'>; documents: Pick<DocumentsHandle, 'markdown' | 'unjudged'>; decks: Pick<DecksHandle, 'outline'>; files: Pick<FilesHandle, 'text'> }
 
 type Row = { id: string; what: string; state: string; title: string; at: string; outside: boolean }
 type Named = { id: string; name: string }

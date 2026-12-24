@@ -32,8 +32,8 @@ export function joinConversation({ platform, conversation, channels, sender, ste
   const chats = channels.all().flatMap(([id, { adapter }]) => (adapter.chats ? [id] : []))
 
   async function named(accountId: AccountId, id: string): Promise<Item> {
-    const issue = (await records.get(accountId, 'issues', id))?.data
-    return issue && !records.leganMayRead(issue) ? { id: null, title: '', hidden: true } : { id, title: issue?.title ?? '' }
+    if ((await records.closedIssues(accountId, [id])).has(id)) return { id: null, title: '', hidden: true }
+    return { id, title: (await records.issue(accountId, id))?.title ?? '' }
   }
 
   const takeWork: TakeWork = async (tx, accountId, { id, keys, item }) => {

@@ -211,8 +211,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
   }
 
   async function isPrivate(accountId: AccountId, workItemId: string): Promise<boolean> {
-    const issue = (await records.get(accountId, 'issues', workItemId))?.data
-    return !!issue && !records.leganMayRead(issue)
+    return (await records.closedIssues(accountId, [workItemId])).has(workItemId)
   }
 
   async function opener({ accountId, repliesByMessage }: { accountId: AccountId; repliesByMessage: boolean }, workItemId: string): Promise<string> {
