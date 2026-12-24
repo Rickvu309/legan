@@ -277,4 +277,5 @@ test('a pseudo terminal, control: a plain program without Legan, whose terminal 
     await new Promise(ok => child.once('close', ok))
     t.diagnostic(JSON.stringify({ plain: end, command, platform: process.platform, said }))
   }
+  rmSync(w.env.SAW, { force: true })
 })
