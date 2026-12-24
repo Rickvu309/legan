@@ -201,6 +201,42 @@ export const GivenAfterAReview: Story = {
   },
 }
 
+const SHORT_ABOVE = '1. Send at 8:00 in the client’s time zone.\n2. Send at 8:00 in Vietnam for everyone.'
+const LONG_ABOVE = '[…] ' + [
+  'the reminder job reads each unpaid invoice once an hour. These are the ways to handle a client without a time zone:',
+  '1. **Use Asia/Ho_Chi_Minh.** 41 of the 44 clients without one have an address in Vietnam.',
+  '2. **Skip them.** They get no reminder until someone sets a time zone, see [the client list](https://example.com/clients).',
+  '3. **Ask them first.** Khách hàng nhận một email hỏi múi giờ trước khi nhận email nhắc thanh toán đầu tiên.',
+  ...Array.from({ length: 24 }, (_, i) => `Client ${i + 1}: \`time_zone\` is empty, and the last invoice was sent to accounts-payable-${i + 1}@kestrel-client-portal.example.`),
+  '![chart](https://example.com/chart.png)',
+].join('\n')
+
+export const GivenWithWhatTheAgentWrote: Story = {
+  ...scene({ stage: 'review', attempts: [attempt(3, 'done', { summary, answers: [{ attempt: 1, question: 'Which one?', above: SHORT_ABOVE, answer: 'The first' }, { attempt: 2, question: 'And clients without a time zone?', above: LONG_ABOVE, answer: 'Number 1' }] })], steps: { 'run-3': { end: summary } } }),
+  name: 'What it was given, with what the agent wrote above its question',
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await card(canvasElement, 3)).getByRole('button', { name: 'See what it was given' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'What attempt 3 was given' }))
+    const [short, long] = await dialog.findAllByRole('group', { name: 'What the agent wrote before it asked' })
+    await waitFor(() => expect(within(short!).getByText(/Send at 8:00 in Vietnam for everyone/)).toBeVisible())
+    await expect(within(short!).queryByRole('button')).toBeNull()
+    await expect(within(long!).getByText('What the agent wrote before it asked. The beginning was left out.')).toBeVisible()
+    await expect(within(long!).queryByText(/\[…\]/)).toBeNull()
+    await expect(long!.querySelector('a, img, strong, code')).toBeNull()
+    const words = within(long!).getByText(/\*\*Skip them\.\*\*/)
+    await expect(words.textContent).not.toMatch(/\\x0A/)
+    await expect(words.scrollHeight).toBeGreaterThan(words.clientHeight)
+    await userEvent.click(within(long!).getByRole('button', { name: 'Show all' }))
+    await waitFor(() => expect(words.scrollHeight).toBeLessThanOrEqual(words.clientHeight + 1))
+    await userEvent.click(within(long!).getByRole('button', { name: 'Show less' }))
+    await expect(dialog.getAllByText('You answered')).toHaveLength(2)
+  },
+}
+
+export const GivenWithWhatTheAgentWroteDark: Story = { ...GivenWithWhatTheAgentWrote, name: 'What it was given, with what the agent wrote, dark', globals: { theme: 'dark' } }
+
+export const GivenWithWhatTheAgentWroteOnAPhone: Story = phone('given-with-what-the-agent-wrote')
+
 const failed = (reason: string, error: string, more: Parameters<typeof attempt>[2] = {}) => scene({ stage: 'failed', attempts: [attempt(1, 'failed', { reason, error, ...more })], steps: { 'run-1': { end: error } } })
 
 export const FailedOnTheAccount: Story = {
