@@ -199,6 +199,10 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
     fs.writeFileSync('draft.md', '# Draft\\n')
     init(); say('I drafted draft.md.'); result('I drafted draft.md.\\nLEGAN_QUESTION: Which year should the summary cover?'); return
   }
+  if (prompt.includes('[no-question]')) {
+    fs.writeFileSync('report.md', '# Report\\n')
+    init(); say('The report is ready.'); result('The report is ready.\\n\\nLEGAN_QUESTION: none'); return
+  }
   if (prompt.includes('[slow-lines]')) {
     init(); let i = 0; setInterval(() => { if (i < 5) say('line ' + i++) }, 50); return
   }
