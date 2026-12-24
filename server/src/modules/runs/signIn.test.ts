@@ -31,7 +31,7 @@ async function bench(router = true) {
     return s.poll(computer.token, running, [CLAUDE], { ...RUNNER, version, accounts })
   }
   const claim = async (computer: Paired, version?: string) => (await poll(computer, [], undefined, version)).flatMap(c => (c.type === 'run' ? [c.run] : []))
-  const computer = async (name: string, os?: string, accounts = [SIGN_IN]) => {
+  const computer = async (name: string, os?: string, accounts: object[] = [SIGN_IN]) => {
     const paired = await s.pair(person.accountId, name, os)
     await poll(paired, [], accounts)
     return paired
@@ -185,6 +185,26 @@ test('another account on the computer takes no work before the person says yes, 
   assert.deepEqual([(await s.run(next.id)).state, (await s.run(next.id)).queuedCause], ['queued', 'source_gone'])
 })
 
+test('a run and a build tell the computer which sign-in they were sent to, a delivery and one Legan can’t read tell nothing', async () => {
+  const s = await bench()
+  const { method, fingerprint } = SIGN_IN
+  await s.start()
+  assert.deepEqual((await s.claim(s.desk)).map(r => r.signIn), [{ method, fingerprint, mark: null }])
+  await s.build()
+  await s.build('deliver')
+  assert.deepEqual((await s.claim(s.desk)).map(r => [r.work?.action, r.signIn]).toSorted(), [['build', { method, fingerprint, mark: null }], ['deliver', undefined]])
+
+  const custom = { ...SIGN_IN, method: 'oauth_token', plan: null, fingerprint: null, mark: 'c'.repeat(64), address: { host: 'ai.example', custom: true } }
+  const mac = await s.computer('Mac', undefined, [custom])
+  await s.start({ machineId: mac.machineId })
+  assert.deepEqual((await s.claim(mac)).map(r => r.signIn), [{ method: 'oauth_token', fingerprint: null, mark: 'c'.repeat(64), address: 'ai.example' }])
+
+  const old = await s.pair(s.person.accountId, 'Old')
+  await s.poll(old, [], [])
+  await s.start({ machineId: old.machineId })
+  assert.deepEqual((await s.claim(old)).map(r => r.signIn), [undefined])
+})
+
 test('a run handed out but never confirmed doesn’t start on an account that was disconnected since', async () => {
   const s = await bench()
   const run = await s.start()
@@ -198,13 +218,14 @@ test('a run handed out but never confirmed doesn’t start on an account that wa
   assert.deepEqual(await s.claim(s.desk), [])
 })
 
-test('after a refused key, a runner that only sends the past date stops the builds on it, and chats, documents and messages go on', async () => {
+for (const names of [['chat', 'document'], ['message', 'Factory chat']]) test(`after a refused key, a runner that only sends the past date stops the builds on it, and a ${names.join(' and a ')} go on`, async () => {
   const s = await bench()
   const key = { ...SIGN_IN, method: 'api_key', plan: null, fingerprint: null }
   await s.poll(s.desk, [], [key])
   await s.connect()
   await s.platform.outbox.drain()
-  const kinds = Object.values(KINDS)
+  assert.equal((await s.request('PUT', `/api/machines/${s.desk.machineId}/at-once`, { headers: s.person.headers, body: { atOnce: 4 } })).status, 200)
+  const kinds = names.map(name => KINDS[name])
   const others = []
   for (const input of kinds) others.push(await s.start(input))
   const build = await s.build()

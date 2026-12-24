@@ -194,6 +194,19 @@ test('a queued run no computer can take waits for the person, under another id t
   assert.deepEqual(await p.ids(), [`waiting:${run.id}`])
 })
 
+test('a job that waits in line behind others on its computer is work in progress, and asks nothing of the person', async () => {
+  const p = await person()
+  await p.start('ses-first')
+  await p.claim()
+  await p.start('ses-second')
+  const run = await p.start('ses-third')
+  assert.equal(run.queuedCause, 'computer_full')
+  const rows = await p.list()
+  assert.deepEqual(rows.map(one => one.reason), ['working', 'working', 'working'])
+  const row = rows.find(one => one.run === run.id)
+  assert.deepEqual([row?.id, row?.step, row?.since], [`working:${run.id}`, 'Waiting for its turn', run.createdAt])
+})
+
 test('a due date of today gives its row at 00:30 in Ho Chi Minh City, and not at 23:30 the evening before', async () => {
   const p = await person()
   const day = new Date(platform.clock.now().getTime() + 3 * 86_400_000).toISOString().slice(0, 10)

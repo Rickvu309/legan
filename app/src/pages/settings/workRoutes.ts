@@ -1,5 +1,6 @@
 import type { AgentAccount, AgentId, AiKind, Computer, SourceRoutes, SourceSetting, ThisComputer } from '../../../../shared/index.ts'
 import { AGENTS, AGENT_IDS, chosenComputer, isWindows } from '../../lib/agent/computer.ts'
+import { WORK_NAMES } from '../../lib/why/why.ts'
 import { factoryOn } from '../../lib/available.ts'
 import { sourcesOf, type Source } from './accountStates.ts'
 
@@ -8,11 +9,11 @@ type Option = { value: string; label: string; description?: string | undefined; 
 export type WorkRow = { kind: AiKind; label: string; only?: AgentId; starts?: 'now'; shown?: typeof factoryOn }
 
 export const WORK_ROWS: readonly WorkRow[] = [
-  { kind: 'chat', label: 'Issues, chats and tools' },
-  { kind: 'document', label: 'Documents and decks' },
-  { kind: 'message', label: 'Mail and Telegram' },
-  { kind: 'factory_chat', label: 'Factory drafting', only: 'claude', shown: factoryOn },
-  { kind: 'build', label: 'Builds', starts: 'now', shown: factoryOn },
+  { kind: 'chat', label: WORK_NAMES.chat },
+  { kind: 'document', label: WORK_NAMES.document },
+  { kind: 'message', label: WORK_NAMES.message },
+  { kind: 'factory_chat', label: WORK_NAMES.factory_chat, only: 'claude', shown: factoryOn },
+  { kind: 'build', label: WORK_NAMES.build, starts: 'now', shown: factoryOn },
 ]
 
 export const DEFAULT = 'default'

@@ -163,7 +163,8 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
   const tooled = canUseTools() && canUseAgent && canAgentRead(issue)
   const work = useIssueWork(id)
   const making = tooled && work.busy
-  const { office, formOpen, startTool, cancelTool, toolMenu, openTool, start, stop } = useIssueTool(issue, tooled && !work.busy, making, buildChoice)
+  const { office, tried, formOpen, startTool, cancelTool, toolMenu, openTool, start, stop } = useIssueTool(issue, tooled && !work.busy, making, buildChoice)
+  const refused = tried ? work.refused : null
   const bodyRef = useRef<HTMLDivElement>(null)
   const [narrow, setNarrow] = useState(false)
   const [room, setRoom] = useState(0)
@@ -394,11 +395,11 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
               if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) { e.preventDefault(); startTool() }
             }}>
               <Text as="h2" variant="section" tone="heading">{office.tool!.name}</Text>
-              {work.refused !== null && <Text as="p" role="alert" tone="error">Legan couldn’t create the file. Your inputs are saved. {work.refused}</Text>}
+              {refused !== null && <Text as="p" role="alert" tone="error">Legan couldn’t create the file. Your inputs are saved. {refused}</Text>}
               <OfficeInputs office={office} />
               <Inline justify="end" gap={2}>
                 <Button kind="ghost" onClick={cancelTool}>Cancel</Button>
-                <Button ref={start} kind="primary" onClick={startTool}>{work.refused === null ? 'Start' : 'Try again'}</Button>
+                <Button ref={start} kind="primary" onClick={startTool}>{refused === null ? 'Start' : 'Try again'}</Button>
               </Inline>
             </Stack>
           ) : <>
@@ -564,7 +565,7 @@ function useIssueTool(issue: Issue, open: boolean, making: boolean, choice: Retu
     follows.current = true
     if (!startWork({ issue: issue.id, agent: choice.agent, model: choice.model, touched: touched(choice), ...office.start() })) toast('Legan doesn’t have access here')
   }
-  return { office, formOpen, start, stop, startTool, cancelTool, toolMenu, openTool }
+  return { office, tried: !!draft?.tried, formOpen, start, stop, startTool, cancelTool, toolMenu, openTool }
 }
 
 function LinkChip({ name, icon, onOpen }: { name: string; icon: string; onOpen: () => void }) {

@@ -88,7 +88,7 @@ function Checks({ checks }: { checks: VersionChecks }) {
     <Stack className="ses-checks" gap={2}>
       <Text as="h3" size="sm" weight="medium" tone="heading">Check before sending</Text>
       {!checks.ran && <Text>The check didn’t run. Compare the file with your sources before sending.</Text>}
-      {checks.ran && !entries.length && <Text>Legan found nothing to flag.</Text>}
+      {checks.ran && !entries.length && <Text>The check found nothing to flag.</Text>}
       {entries.length > 0 && <Stack as="ul" gap={2}>{entries.slice(0, all ? undefined : FEW).map((check, i) => <Check key={i} check={check} />)}</Stack>}
       {entries.length > FEW && <Button size="sm" kind="ghost" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${entries.length}`}</Button>}
     </Stack>

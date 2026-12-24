@@ -1,4 +1,4 @@
-import type { AgentAccount, AgentId, TargetAnswer, TargetAsk, TargetComputer, WorkAvailability, WorkBlock, WorkFailure, WorkTargets } from '../../../../shared/index.ts'
+import type { AgentAccount, AgentId, SourcePlace, TargetAnswer, TargetAsk, TargetComputer, WorkAvailability, WorkBlock, WorkFailure, WorkTargets } from '../../../../shared/index.ts'
 import { isBehind } from './install.ts'
 import type { Computer } from './store.ts'
 
@@ -100,11 +100,51 @@ export function targetFor(ask: TargetAsk, computers: readonly Computer[], accoun
   }
 }
 
+type Joined = { name: string } | null
+
+function hubBlock(computer: Computer, place: SourcePlace | null, joined: Joined = null): WorkBlock | null {
+  if (!place?.hub && joined) return onAccount('hub_no_account', `The hub on ${joined.name} has no account that this program can use. Add one there, or turn one on, then try again.`)
+  if (!place?.hub) return onAccount('hub_left', `${computer.name} doesn’t use this hub now. Connect it to the hub in Settings, Computers, or choose another account.`)
+  const program = agentBlock(place.agent, computer)
+  if (program && program.reason !== 'account_signed_out') return program
+  if (place.state === 'runner_outdated') return onComputer('runner_outdated', `Legan on ${computer.name} is too old to use a hub. It updates itself when it is idle.`)
+  return place.state === 'hub_off' ? onAccount('hub_off', `The hub on ${place.hub} doesn’t answer. Check that its computer is awake and the hub is on, then try again.`) : null
+}
+
+function hubAvailability(computer: Computer | null, repository: string | null, place: SourcePlace | null, joined: Joined = null): WorkAvailability {
+  if (!computer) return blocked(REMOVED)
+  const block = computerBlock(computer, 'computer') ?? repositoryBlock(computer, repository) ?? hubBlock(computer, place, joined)
+  return block ? blocked(block) : { block: null, warning: warningFor(computer, computer) }
+}
+
+const hubPlaceAt = (places: readonly SourcePlace[], source: string, machine: string): SourcePlace | null => places.find(place => place.source === source && place.machine === machine) ?? null
+
+export function hubTargetFor(ask: TargetAsk, computers: readonly Computer[], places: readonly SourcePlace[], joined: Joined): TargetAnswer {
+  const computer = computers.find(c => c.id === ask.machine) ?? null
+  const place = hubPlaceAt(places, ask.account, ask.machine)
+  const { block, warning } = hubAvailability(computer, ask.repository, place, joined)
+  if (block) return { target: null, block }
+  if (!computer || !place) return { target: null, block: NO_ACCOUNT }
+  return {
+    target: { machine: computer.id, machineName: computer.name, account: place.source, accountLabel: place.label, accountMachine: computer.id, accountMachineName: computer.name, agent: place.agent, model: ask.model },
+    warning,
+  }
+}
+
+function hubAlone(places: readonly SourcePlace[], computers: readonly Computer[], source: string): WorkAvailability {
+  const each = places.filter(place => place.source === source).flatMap(place => {
+    const computer = computers.find(c => c.id === place.machine)
+    return computer ? [computerBlock(computer, 'account') ?? hubBlock(computer, place)] : []
+  })
+  return { block: each.includes(null) ? null : each[0] ?? NO_ACCOUNT, warning: null }
+}
+
 function accountAlone(account: AgentAccount, computer: Computer): WorkAvailability {
   return { block: computerBlock(computer, 'account') ?? accountStateBlock(account, computer) ?? agentBlock(account.agent, computer), warning: null }
 }
 
-export function workTargets(computers: readonly Computer[], accounts: readonly AgentAccount[], repository: string | null): WorkTargets {
+export function workTargets(computers: readonly Computer[], accounts: readonly AgentAccount[], repository: string | null, places: readonly SourcePlace[] = []): WorkTargets {
+  const hubs = [...new Set(places.map(place => place.source))]
   const known = accounts.flatMap(account => {
     const home = computers.find(c => c.id === account.machine)
     return home ? [{ account, home }] : []
@@ -117,9 +157,12 @@ export function workTargets(computers: readonly Computer[], accounts: readonly A
         id: computer.id,
         block,
         warning: block ? null : warningFor(computer, computer),
-        accounts: Object.fromEntries(known.map(({ account, home }) => [account.id, workAvailability({ computer, repository, account, accountComputer: home })])),
+        accounts: Object.fromEntries([
+          ...known.map(({ account, home }) => [account.id, workAvailability({ computer, repository, account, accountComputer: home })] as const),
+          ...hubs.map(source => [source, hubAvailability(computer, repository, hubPlaceAt(places, source, computer.id))] as const),
+        ]),
       }
     }),
-    accounts: Object.fromEntries(known.map(({ account, home }) => [account.id, accountAlone(account, home)])),
+    accounts: Object.fromEntries([...known.map(({ account, home }) => [account.id, accountAlone(account, home)] as const), ...hubs.map(source => [source, hubAlone(places, computers, source)] as const)]),
   }
 }

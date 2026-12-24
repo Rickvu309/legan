@@ -244,6 +244,7 @@ export function createApi({
       look: async (machineId: string) => {
         await request('POST', `/machines/${segment(machineId)}/look`)
       },
+      setAtOnce: async (machineId: string, atOnce: number) => (await request<{ computer: Fields }>('PUT', `/machines/${segment(machineId)}/at-once`, { json: { atOnce } })).computer,
       connectAccount: async (machineId: string, input: Pick<AgentAccount, 'agent' | 'method' | 'label' | 'person'>) => (await request<{ account: AgentAccount }>('POST', `/machines/${segment(machineId)}/accounts`, { json: input })).account,
       disconnectAccount: async (machineId: string, accountId: string) => {
         await request('DELETE', `/machines/${segment(machineId)}/accounts/${segment(accountId)}`)

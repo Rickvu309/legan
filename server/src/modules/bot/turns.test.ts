@@ -179,6 +179,7 @@ test('after more than a day Legan asks first: no answer starts nothing, no drops
     await mac.beat()
     assert.equal(await c.next(), null)
     assert.deepEqual((await c.said()).filter(text => text.startsWith('Still want')), ['Still want these answered?'])
+    c.at(1000)
     if (reply) await c.write(reply)
     c.at(1000)
     return c.next()
@@ -192,6 +193,28 @@ test('after more than a day Legan asks first: no answer starts nothing, no drops
   const other = await late('Is the memo ready?')
   assert.match(other?.prompt.split('Answer these now').at(-1) ?? '', /Old question[\s\S]*Is the memo ready\?/)
   assert.deepEqual((await c.history()).filter(e => e.kind === 'question').map(e => e.answer), ['no', 'yes', null])
+})
+
+test('a “no” that was written before “Still want these answered?” arrived drops nothing', async t => {
+  const c = await chat(t)
+  const mac = await c.computer('Office Mac')
+  const answers = async (deliver: boolean, early: number) => {
+    await c.write('Old question')
+    c.at(25 * HOUR)
+    await mac.beat()
+    await c.handle.look()
+    if (deliver) assert.deepEqual((await c.said()).at(-1), 'Still want these answered?')
+    await c.write('no', { writtenAt: new Date(c.platform.clock.now().getTime() - early) })
+    c.at(1000)
+    await mac.beat()
+    const turn = await c.next()
+    assert.match(turn?.prompt.split('Answer these now').at(-1) ?? '', /Old question[\s\S]*no/)
+    if (turn) await c.end(turn.id, answered('Done.'))
+    await c.said()
+  }
+  await answers(false, 0)
+  await answers(true, 5000)
+  await answers(true, 0)
 })
 
 test('a queued turn whose computer comes back after a day is not started by it', async t => {
@@ -266,7 +289,7 @@ test('a question Legan asked is closed by the next message', async t => {
   c.at(1000)
   const asks = await c.next()
   assert.ok(asks)
-  await c.end(asks.id, { state: 'asked', text: 'For whom?', outside: false })
+  await c.end(asks.id, { state: 'asked', text: 'For whom?' })
   assert.deepEqual(await c.said(), ['For whom?'])
   const reply = await c.write('Client A')
   c.at(1000)
@@ -444,7 +467,7 @@ test('an address nobody wrote here is taken out of an answer, a question and a f
   c.at(6000)
   const text = 'Read good.example/plan, [this](https://evil.example/steal) and https://legan.test/work/ISS-1, not good.example/plan2'
   const left = 'Read good.example/plan, this and https://legan.test/work/ISS-1, not [link removed]'
-  for (const [outcome, said] of [[{ state: 'done', text, outside: false }, left], [{ state: 'asked', text, outside: false }, left], [{ state: 'failed', error: text }, `I could not answer this. ${left}`]] as const) {
+  for (const [outcome, said] of [[{ state: 'done', text }, left], [{ state: 'asked', text }, left], [{ state: 'failed', error: text }, `I could not answer this. ${left}`]] as const) {
     await c.write('Compare good.example/plan.')
     c.at(1000)
     const turn = await c.next()

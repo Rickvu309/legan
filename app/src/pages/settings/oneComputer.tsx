@@ -8,7 +8,7 @@ import { recentText } from '../../lib/when.ts'
 import { api, remote } from '../../lib/remote/index.ts'
 import { AGENTS, AGENT_IDS, chosenComputer, setComputer } from '../../lib/agent/computer.ts'
 import { addRepository, agentIssue, leganCommand } from '../../lib/agent/fixes.ts'
-import { Badge, Button, CodeBlock, EmptyState, Icon, ModelLogo, SettingsCard, SettingsRow, SettingsSection, Toggle, toast } from '../../design-system/index.ts'
+import { Badge, Button, CodeBlock, EmptyState, Icon, ModelLogo, Select, SettingsCard, SettingsRow, SettingsSection, Toggle, toast } from '../../design-system/index.ts'
 import { Page, confirmDialog } from './kit.tsx'
 import { useDates } from './dates.ts'
 import { DetailSection, State, readiness, type DetailProps } from './computerList.tsx'
@@ -22,31 +22,51 @@ const NONE: Computer[] = []
 const SHOWN_REPOS = 10
 const SANDBOX_HELP = 'https://code.claude.com/docs/en/sandbox-troubleshooting'
 
-type Wanted = { paused: boolean; saved: boolean }
+type Wanted<T> = { value: T; saved: boolean }
 
-function usePaused(computer: Computer): [boolean, (paused: boolean) => void] {
-  const [wanted, setWanted] = useState<Wanted | null>(null)
+type Setting<T> = { synced: T; send: (value: T) => Promise<unknown>; done: (value: T) => string; failed: (value: T) => string }
+
+function useSetting<T extends boolean | number>({ synced, send, done, failed }: Setting<T>): [T, (value: T) => void] {
+  const [wanted, setWanted] = useState<Wanted<T> | null>(null)
   const turn = useRef(0)
   const queue = useRef<Promise<unknown>>(Promise.resolve())
-  const synced = useRef(computer.pausedAt)
+  const known = useRef(synced)
   useEffect(() => {
-    synced.current = computer.pausedAt
+    known.current = synced
     setWanted(now => now?.saved ? null : now)
-  }, [computer.pausedAt])
-  const set = (paused: boolean) => {
+  }, [synced])
+  const set = (value: T) => {
     const mine = ++turn.current
-    setWanted({ paused, saved: false })
-    queue.current = queue.current.then(() => api().machines.setPaused(computer.id, paused)).then(() => {
+    setWanted({ value, saved: false })
+    queue.current = queue.current.then(() => send(value)).then(() => {
       if (mine !== turn.current) return
-      setWanted(!!synced.current === paused ? null : { paused, saved: true })
-      toast(paused ? `“${computer.name}” is paused` : `“${computer.name}” takes new work`)
+      setWanted(known.current === value ? null : { value, saved: true })
+      toast(done(value))
     }, error => {
       if (mine !== turn.current) return
       setWanted(null)
-      toast(`Couldn’t ${paused ? 'pause' : 'resume'} “${computer.name}”. ${failureOf(error)!.message}`, { tone: 'error' })
+      toast(`${failed(value)} ${failureOf(error)!.message}`, { tone: 'error' })
     })
   }
-  return [wanted?.paused ?? !!computer.pausedAt, set]
+  return [wanted?.value ?? synced, set]
+}
+
+const AT_ONCE = ['1', '2', '3', '4']
+
+const jobs = (n: number) => `${n} ${n === 1 ? 'job' : 'jobs'}`
+
+function AtOnce({ computer, atOnce }: { computer: Computer; atOnce: number }) {
+  const [limit, setLimit] = useSetting({
+    synced: atOnce,
+    send: n => api().machines.setAtOnce(computer.id, n),
+    done: n => `“${computer.name}” does ${jobs(n)} at once`,
+    failed: () => `Couldn’t change “${computer.name}”.`,
+  })
+  return (
+    <SettingsRow data-part="at-once" label="Jobs at once" description="More jobs than this wait in line, oldest first.">
+      <Select variant="field" align="end" value={String(limit)} options={AT_ONCE} onChange={n => setLimit(Number(n))} ariaLabel="Jobs at once" width={120} />
+    </SettingsRow>
+  )
 }
 
 function DefaultComputer({ computer }: { computer: Computer }) {
@@ -62,7 +82,12 @@ function DefaultComputer({ computer }: { computer: Computer }) {
 }
 
 function Use({ computer }: { computer: Computer }) {
-  const [paused, setPaused] = usePaused(computer)
+  const [paused, setPaused] = useSetting({
+    synced: !!computer.pausedAt,
+    send: on => api().machines.setPaused(computer.id, on),
+    done: on => on ? `“${computer.name}” is paused` : `“${computer.name}” takes new work`,
+    failed: on => `Couldn’t ${on ? 'pause' : 'resume'} “${computer.name}”.`,
+  })
   const online = computer.status === 'online'
   return (
     <SettingsSection className="s-section" aria-label="New work">
@@ -72,6 +97,7 @@ function Use({ computer }: { computer: Computer }) {
             <Toggle size="lg" checked={!paused} label="Take new work" onChange={on => setPaused(!on)} />
           </SettingsRow>
         )}
+        {!isWindows(computer) && computer.atOnce !== undefined && <AtOnce computer={computer} atOnce={computer.atOnce} />}
         {!use(ComputersPlace).defaultOnHome && <DefaultComputer computer={computer} />}
         {computer.updateAvailable && (
           <SettingsRow data-part="update" label="Update available"

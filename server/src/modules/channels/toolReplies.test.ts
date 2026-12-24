@@ -1,0 +1,239 @@
+import assert from 'node:assert/strict'
+import { test, type TestContext } from 'node:test'
+import type { VersionCheck } from '../../../../shared/index.ts'
+import type { RunSpec } from '../machines/index.ts'
+import type { RunView } from '../runs/index.ts'
+import { checkList, POINTS } from './checkList.ts'
+import { DOCUMENT_WAIT_ATTEMPTS } from './reply.ts'
+import { TELEGRAM_TEXT_LIMIT } from './text.ts'
+import { fixture, linkBot, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Runner, type Setup, type TelegramUser } from './testing/support.ts'
+
+const an: TelegramUser = { id: 7000000001, username: 'an_vn' }
+const check = (says: string, more: Partial<VersionCheck> = {}): VersionCheck => ({ says, where: '', source: 'Mai, 12 Jan', quote: '', ...more })
+const POINT = check('Confirm the 6 March handover.', { where: 'Next steps', quote: 'We can deliver by 6 March.' })
+const LISTED = 'Check before sending:\n- Confirm the 6 March handover.\n  Next steps: Mai, 12 Jan'
+const TEMPLATE = {
+  name: 'Client proposal', guidelines: [], fields: [{ id: 'client', label: 'Client name' }],
+  blocks: [{ type: 'p', id: 'b', text: 'Invoices are due in 30 days.' }],
+}
+const TOOLS = [
+  { tool: { id: 'client-memo' }, file: 'Lease.docx' },
+  { tool: { id: 'one-page-brief' }, file: 'Lease.docx' },
+  { tool: { id: 'proposal', template: 'dt-offer' }, file: 'Lease.docx' },
+  { tool: { id: 'board-deck' }, file: 'Lease.pptx' },
+] as const
+
+const drain = (s: Setup) => s.platform.outbox.drain()
+const mails = (s: Setup) => s.platform.mail.sent
+const chat = (s: Setup) => s.telegramCalls.filter(c => c.method === 'sendMessage').map(c => String(c.body['text']))
+const sentFiles = (s: Setup) => s.telegramCalls.filter(c => c.method === 'sendDocument').map(c => /filename="([^"]+)"/.exec(c.raw.toString('utf8'))?.[1])
+
+async function work(s: Setup) {
+  while (await s.handle.processNext()) {}
+  await drain(s)
+}
+
+async function item(t: TestContext, channel: 'email' | 'telegram') {
+  const s = await setup(t)
+  const { accountId, headers } = await signIn(s, 'an@khachhang.vn')
+  const made = await s.app.request('/api/auth/workspace', { method: 'POST', headers, body: JSON.stringify({ name: 'An Legal', slug: 'an-legal' }) })
+  assert.equal(made.status, 201)
+  await s.records.mutate<string>(accountId, 'browser', [{ mutationId: 'tpl', collection: 'documentTemplates', id: 'dt-offer', op: 'put', data: TEMPLATE }])
+  if (channel === 'telegram') await linkBot(s, accountId, an)
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  if (channel === 'email') await sendEmail(s, fixture('1-new-request.eml'))
+  else await postUpdate(s, privateMessage(an, { text: 'Look at the lease' }))
+  await work(s)
+  const [first] = await computer.claim()
+  assert.ok(first)
+  await computer.finish(first, 'Read.')
+  await work(s)
+  const { sessionId } = (await s.runs.get(accountId, first.id as RunView['id']))!
+  const clear = () => { mails(s).length = 0; s.telegramCalls.length = 0 }
+  clear()
+  const start = async (tool: object | null, message = 'Reader: Finance director'): Promise<RunSpec> => {
+    const res = await s.app.request('/api/runs', { method: 'POST', headers, body: JSON.stringify({ requestId: `tool-${message.length}`, sessionId, issueId: 'ISS-1', agent: 'claude', message, ...(tool && { tool }) }) })
+    assert.equal(res.status, 200, await res.clone().text())
+    const [spec] = await computer.claim()
+    assert.ok(spec)
+    return spec
+  }
+  return { s, accountId, headers, computer, start, clear }
+}
+
+async function slides(s: Setup, spec: RunSpec, title: string) {
+  const call = async (name: string, args: object) => {
+    const res = await s.app.request('/api/decks/tools', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${spec.tools?.token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-06-18' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+    })
+    return res.text()
+  }
+  const deck = /\\?"deck\\?":\s*\\?"([^"\\]+)/.exec(await call('airdesign_get_app_state', {}))?.[1]
+  assert.ok(deck)
+  await call('airdesign_execute', { deck, script: `update({ target: "s:4", text: ${JSON.stringify(title)} })` })
+}
+
+async function make(s: Setup, computer: Runner, spec: RunSpec, id: string, checks: VersionCheck[] | null, text = 'The file is ready.') {
+  if (id === 'board-deck') await slides(s, spec, 'Lease')
+  await computer.finish(spec, text, [
+    ...(id === 'board-deck' ? [] : [{ path: 'report.md', content: '# Lease\n\nThe handover is on 6 March.\n' }]),
+    ...(checks ? [{ path: 'checks.json', content: JSON.stringify({ checks }) }] : []),
+  ])
+  await work(s)
+}
+
+const opens = (text: string | undefined) => assert.match(text ?? '', /\n\nOpen ISS-1 in Legan: https?:\/\/\S+$/)
+
+for (const { tool, file } of TOOLS) {
+  test(`by mail, ${tool.id} started in the app answers in the thread with its file, its list and the link`, async t => {
+    const { s, computer, start } = await item(t, 'email')
+    await make(s, computer, await start(tool), tool.id, [POINT])
+    assert.equal(mails(s).length, 1)
+    const [reply] = mails(s)
+    assert.deepEqual(reply?.attachments?.map(a => a.filename), [file])
+    assert.ok(reply?.text.startsWith(`The file is ready.\n\n${LISTED}\n\nAttached: ${file}.\n\nOpen ISS-1`), reply?.text)
+    opens(reply?.text)
+    assert.doesNotMatch(reply?.text ?? '', /checks\.json|template\.json|report\.md|deliver/)
+  })
+
+  test(`on Telegram, ${tool.id} whose question was answered there comes back with its file, its list and the link`, async t => {
+    const { s, computer, start, clear } = await item(t, 'telegram')
+    await computer.ask(await start(tool), 'Which date?')
+    await work(s)
+    await postUpdate(s, privateMessage(an, { text: '6 March' }))
+    await work(s)
+    clear()
+    const [spec] = await computer.claim()
+    assert.ok(spec)
+    await make(s, computer, spec, tool.id, [POINT])
+    assert.deepEqual([chat(s).length, sentFiles(s), mails(s).length], [1, [file], 0])
+    assert.ok(chat(s)[0]?.startsWith(`The file is ready.\n\n${LISTED}\n\nAttached: ${file}.\n\nOpen ISS-1`), chat(s)[0])
+    opens(chat(s)[0])
+  })
+}
+
+test('deck tools: an emailed request gets the PowerPoint file, stored with the mark of its deck, and once', async t => {
+  const { s, accountId, computer, start } = await item(t, 'email')
+  const spec = await start(null, 'Make slides about the lease')
+  await slides(s, spec, 'Lease')
+  await computer.finish(spec, 'The slides are ready.')
+  await work(s)
+  assert.deepEqual(mails(s).map(m => m.attachments?.map(a => a.filename)), [['Lease.pptx']])
+  assert.equal(Buffer.from(mails(s)[0]?.attachments?.[0]?.content ?? []).subarray(0, 2).toString(), 'PK')
+  const deck = await s.records.get(accountId, 'documents', `deck-${spec.id}`)
+  assert.equal(deck?.data?.['outside'], true, 'the item came by mail')
+  const kept = await s.files.put(accountId, { name: 'x', body: Buffer.from('x'), source: 'export', outside: false, idempotencyKey: `channels:export:${spec.id}` })
+  const meta = await s.files.meta(accountId, kept.id)
+  assert.deepEqual([meta?.name, meta?.outside], ['Lease.pptx', true])
+  await s.platform.db.tx(tx => s.platform.outbox.add(tx, 'runs.settled.channels', `${spec.id}:again`, { runId: spec.id, accountId }))
+  await work(s)
+  assert.equal(mails(s).length, 1)
+})
+
+test('deck tools: slides edited while Legan worked stay as they are, and the reply says so without naming a file that is not there', async t => {
+  const { s, headers, computer, start } = await item(t, 'email')
+  const first = await start(null, 'Make slides about the lease')
+  await slides(s, first, 'Lease')
+  await computer.finish(first, 'The slides are ready.')
+  await work(s)
+  mails(s).length = 0
+  const second = await start(null, 'Change the title of the slides')
+  await slides(s, second, 'Lease 2027')
+  const deck = `deck-${first.id}`
+  const shown = (await (await s.app.request(`/api/documents/${deck}/slides`, { headers })).json()) as { slides: { texts: { node: string; text: string }[] }[] }
+  const line = shown.slides[0]?.texts.find(text => text.text === 'Lease')
+  const edited = await s.app.request(`/api/documents/${deck}/slides/edit`, { method: 'POST', headers, body: JSON.stringify({ requestId: 'by-hand', edit: { kind: 'text', node: line?.node, was: 'Lease', text: 'By hand' } }) })
+  assert.equal(edited.status, 200, await edited.clone().text())
+  await computer.finish(second, 'The title is changed.')
+  await work(s)
+  assert.equal(mails(s)[0]?.text.replace(/https?:\S+/, 'URL'), 'The title is changed.\n\nThe document was edited while Legan worked, so Legan’s version was not applied. The work item has both versions.\n\nOpen ISS-1 in Legan: URL')
+  assert.deepEqual(mails(s)[0]?.attachments ?? [], [])
+})
+
+test('deck tools: a reply asked for before documents took the slides waits for them', async t => {
+  const { s, accountId, computer, start } = await item(t, 'email')
+  const spec = await start(null, 'Make slides about the lease')
+  await slides(s, spec, 'Lease')
+  await s.platform.db.tx(tx => s.platform.outbox.add(tx, 'runs.settled.channels', `${spec.id}:first`, { runId: spec.id, accountId }))
+  await computer.finish(spec, 'The slides are ready.')
+  for (let i = 0; i <= DOCUMENT_WAIT_ATTEMPTS; i++) {
+    await work(s)
+    s.platform.clock.advance(10 * 60_000)
+  }
+  assert.deepEqual(mails(s).map(m => m.attachments?.map(a => a.filename)), [['Lease.pptx']])
+})
+
+test('an answer with no document goes out at once with nothing about a file, and a follow-up without the tool keeps today’s text', async t => {
+  const { s, computer, start } = await item(t, 'email')
+  await computer.finish(await start(null, 'What does it say?'), 'Sixty days.', [{ path: 'notes.txt', content: 'x' }])
+  await work(s)
+  assert.match(mails(s)[0]?.text ?? '', /^Sixty days\.\n\nAttached: notes\.txt\.\n\nOpen ISS-1 in Legan: \S+$/)
+  assert.ok(!s.platform.logs.some(l => l['event'] === 'outbox.handler_failed' || l['event'] === 'channels.document_not_ready'))
+  await make(s, computer, await start({ id: 'client-memo' }), 'client-memo', [POINT])
+  mails(s).length = 0
+  await computer.finish(await start(null, 'Shorter, please'), 'Written.', [{ path: 'report.md', content: '# Lease\n\nText.\n' }, { path: 'checks.json', content: JSON.stringify({ checks: [POINT] }) }])
+  await work(s)
+  assert.match(mails(s)[0]?.text ?? '', /^Written\.\n\nAttached: Lease\.docx\.\n\nOpen ISS-1 in Legan: \S+$/)
+})
+
+test('a check that did not run is said once, also when the report was cut off before its own check', async t => {
+  const { s, computer, start } = await item(t, 'email')
+  await make(s, computer, await start({ id: 'client-memo' }), 'client-memo', null)
+  assert.match(mails(s)[0]?.text ?? '', /^The file is ready\.\n\nThe check didn’t run\. Compare the file with your sources before sending\.\n\nAttached: Lease\.docx\./)
+  mails(s).length = 0
+  const spec = await start({ id: 'client-memo' }, 'Reader: The board')
+  const fileId = await computer.upload(spec, 'report.md', '# Costs\n\nText.\n', true)
+  await computer.events(spec, [{ seq: 1, type: 'started' }, { seq: 2, type: 'done', text: 'Ready.', unchecked: true, files: [fileId] }])
+  await work(s)
+  const text = mails(s)[0]?.text ?? ''
+  assert.match(text, /^Ready\.\n\nLegan did not finish checking the report against your files/)
+  assert.doesNotMatch(text, /check didn’t run/)
+})
+
+test('the list leaves room for the answer in one Telegram message, and says how many points wait in Legan', async t => {
+  const { s, computer, start, clear } = await item(t, 'telegram')
+  await computer.ask(await start({ id: 'client-memo' }), 'Which date?')
+  await work(s)
+  await postUpdate(s, privateMessage(an, { text: '6 March' }))
+  await work(s)
+  clear()
+  const [spec] = await computer.claim()
+  assert.ok(spec)
+  const answer = 'Long answer. '.repeat(220).trim()
+  await make(s, computer, spec, 'client-memo', Array.from({ length: 5 }, (_, i) => check(`${i + 1} ${'Compare the price with the lease. '.repeat(12)}`)), answer)
+  const [text, ...more] = chat(s)
+  assert.deepEqual(more, [])
+  assert.ok(text?.startsWith(`${answer}\n\nCheck before sending:\n- 1 Compare`))
+  assert.match(text ?? '', /\n…and \d more in Legan\.\n\nAttached: Lease\.docx\./)
+  opens(text)
+})
+
+const listOf = (...entries: VersionCheck[]) => checkList({ ran: true, entries }, { unchecked: false, room: TELEGRAM_TEXT_LIMIT })
+
+test('a list names its sources and quotes nothing from them', () => {
+  const quote = 'We can deliver by 6 March if the certificate arrives.'
+  assert.equal(listOf(check('Mai wrote “We can deliver by 6 March”, but the memo says 9 March.', { quote })), '\n\nCheck before sending:\n- Mai wrote “…”, but the memo says 9 March.\n  Mai, 12 Jan')
+  assert.equal(listOf(check(`Mai wrote “${quote}” Is that agreed?`, { quote })), '\n\nCheck before sending:\n- Mai wrote “…” Is that agreed?\n  Mai, 12 Jan')
+  assert.equal(listOf(check(`The memo says ${quote} Is that agreed?`, { quote })), '\n\nCheck before sending:\n- The memo says “…” Is that agreed?\n  Mai, 12 Jan')
+  for (const said of ['"We can deliver"', '«We can deliver»', '„We can deliver“', '‘We don’t deliver’', "'We can deliver'", '“We can deliver and never closed'])
+    assert.equal(listOf(check(`Is this right: ${said}`)), '\n\nCheck before sending:\n- Is this right: “…”\n  Mai, 12 Jan', said)
+  assert.equal(listOf(check('Don’t miss the lenders’ fee for the 5" pipe.')), '\n\nCheck before sending:\n- Don’t miss the lenders’ fee for the 5" pipe.\n  Mai, 12 Jan')
+  assert.equal(listOf(check('Is the date right?', { where: 'Next steps', source: 'Lease.pdf: the landlord may end it' })), '\n\nCheck before sending:\n- Is the date right?\n  Next steps: Lease.pdf')
+  assert.equal(listOf(check('Is the date right?', { source: '“The landlord may end it”' })), '\n\nCheck before sending:\n- Is the date right?')
+  assert.equal(listOf(check('“The landlord may end it”')), '\n\nCheck before sending: 1 point in Legan.')
+})
+
+test('a list shows a few points in their order, or one line when there is no room or nothing to flag', () => {
+  const entries = ['One?', 'Two?', 'Three?', 'Four?', 'Five?'].map(says => check(says, { source: 'Lease.pdf' }))
+  const list = (room: number) => checkList({ ran: true, entries }, { unchecked: false, room })
+  assert.equal(POINTS, 3)
+  assert.equal(list(4000), '\n\nCheck before sending:\n- One?\n  Lease.pdf\n- Two?\n  Lease.pdf\n- Three?\n  Lease.pdf\n…and 2 more in Legan.')
+  assert.equal(list(80), '\n\nCheck before sending:\n- One?\n  Lease.pdf\n…and 4 more in Legan.')
+  assert.equal(list(-500), '\n\nCheck before sending: 5 points in Legan.')
+  assert.equal(checkList({ ran: true, entries: [] }, { unchecked: false, room: 4000 }), '\n\nThe check found nothing to flag.')
+  assert.equal(checkList({ ran: true, entries: [] }, { unchecked: true, room: 4000 }), '')
+  assert.equal(checkList(null, { unchecked: false, room: 4000 }), '')
+})

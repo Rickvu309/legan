@@ -1,8 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { buildSite, KIT_URL } from '../scripts/build.mjs'
+import { productRows } from '../src/mdx/product-rows.mjs'
 
 const dist = join(import.meta.dirname, '../dist')
 
@@ -21,7 +22,12 @@ test('the build renders every page as a full document', async () => {
   assert.ok(existsSync(join(dist, '404.html')))
   assert.ok(existsSync(join(dist, 'favicon.svg')))
   const home = readFileSync(join(dist, 'index.html'), 'utf8')
-  for (const part of ['id="start-here"', 'On this page', 'class="steps mdx-steps"', 'class="cards mdx-cards"']) assert.ok(home.includes(part), part)
+  for (const part of ['id="what-do-you-want-to-do"', 'On this page', 'class="mdx-products"', 'class="cards mdx-cards"']) assert.ok(home.includes(part), part)
+  const printed = home.split('<li class="mdx-product">').slice(1).map(row => row.split('</li>')[0])
+  assert.deepEqual(printed.map(row => [row.match(/href="([^"]+)"/)?.[1] ?? null, row.includes('<strong>')]), productRows().map(({ link }) => [link, !link]))
+  productRows().forEach(({ name, stage, line, parts }, i) => { for (const said of [name, stage, line, ...parts.flatMap(part => [part.name, part.stage])]) assert.ok(printed[i].includes(said), said) })
+  const styles = readdirSync(join(dist, 'assets')).filter(name => name.endsWith('.css')).map(name => readFileSync(join(dist, 'assets', name), 'utf8')).join('')
+  for (const part of ['.badge.sm', '.docs-body a:is(:not([class]),.mdx-link-external)']) assert.ok(styles.includes(part), `no style for ${part}`)
   const site = tree.pages.map(page => readFileSync(join(dist, page.url, 'index.html'), 'utf8')).join('\n')
   assert.ok(site.includes('<kbd class="kbd "><!-- -->⌘') || site.includes('>⌘</kbd>'), 'the ⌘ key prints as written')
 })

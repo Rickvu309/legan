@@ -17,7 +17,7 @@ You do not need an administrator account. On Windows, open PowerShell normally, 
 
 <Steps>
 <Step title="Open Add computer">
-In Legan, open **Settings**, then **Computers**, and select **Add computer**. You can also select **Add computer** from the computer chip on the **Work** page. In a new workspace, the same command is on **Home**, under **Get started**.
+In Legan, open **Settings**, then **Router**, and select **Add computer**. You can also select **Add computer** from the computer chip on the **Work** page. In a new workspace, the same command is on **Home**, under **Get started**.
 </Step>
 <Step title="Copy the command">
 Choose your system: **macOS / Linux** or **Windows**. Legan picks the one you are on. Select **Copy command**.
@@ -46,7 +46,7 @@ curl -fsSL https://legan.app/install.sh | LEGAN_CODE=YOURCODE bash
 
 ## Check that it is online
 
-Open **Settings**, then **Computers**. Each computer shows whether it can take work now.
+Open **Settings**, then **Router**. The top line says whether Legan can work now. Under **My computers**, each computer shows its own state.
 
 - **Online** means the runner is running and Legan can send it work.
 - **Not ready** means it is online, but neither Claude Code nor Codex is ready on it.
@@ -57,13 +57,33 @@ Select a computer to open its page. For an offline computer, the page says when 
 
 The runner starts by itself when you log in to the computer. Work only runs while the computer is on and online.
 
-<Screenshot story="pages--settings-computers" alt="Settings, Computers: a computer marked Online and Default, and the default agent and models." />
+<Screenshot story="pages-router--one-computer" alt="Router with the line Ready for work, one computer that is online, the Claude Code and Codex accounts on it, and the start of What goes where." />
+
+## How many jobs it does at once
+
+A computer does two jobs at once until you change it. Open its page and pick a number from 1 to 4 under **Jobs at once**.
+
+- More jobs than that wait in line, and the oldest starts first. Each one says how many jobs are ahead of it.
+- A build that uses an account on another computer counts on both computers.
+- Delivering a pull request doesn't count.
 
 ## More than one computer
 
-Run **Add computer** on each computer you want to use. New work runs on the **Default computer** when the AI account it uses is on that computer. To change it, open **Settings**, then **Router**. Under **What goes where**, set **Default computer**. On the **Work** page, the computer chip lets you pick another computer for one request.
+Run **Add computer** on each computer you want to use. New work runs on the **Default computer** when the AI account it uses is on that computer. If that computer is away, another one that uses the same AI account does the work. If none can, the work waits and says why.
 
-On **Router**, open **Models and permissions**. **Default agent** sets whether new work uses Claude Code or Codex, and which model each one uses.
+To change the default, open **Settings**, then **Router**. Under **What goes where**, set **Default computer**. The computer chip on the **Work** page changes it too. Either way, the change counts for all new work.
+
+In **Router**, open **Models and permissions**. **Default agent** sets whether new work uses Claude Code or Codex, and which model each one uses.
+
+## Pair only your own computer login
+
+Legan counts the AI accounts on a computer as belonging to whoever paired it. So pair only a login on the computer that is yours, not one you share.
+
+If another Legan account pairs the same login, that login starts empty. The runner removes the repositories Legan may build in, with their checks, and turns off sharing its AI accounts. The earlier Legan account no longer lists the computer. The command prints what it cleared.
+
+If you pair it again with the same Legan account, everything stays. When Legan can't tell whether it is the same account, for example because the runner lost its key, it clears the same things. You can add them again.
+
+If you uninstalled the runner before, the repositories are already gone, and sharing is turned off when you pair again.
 
 ## Remove a computer
 
@@ -82,7 +102,7 @@ Check that the command finished without an error in Terminal or PowerShell. If t
 </Accordion>
 
 <Accordion title="Claude Code or Codex is not ready">
-The dialog and the computer's page in **Settings**, **Computers** tell you what is missing: not installed, not signed in, or needs an update. Fix it on that computer. Legan checks again within 10 minutes.
+The dialog and the computer's page in **Router** tell you what is missing: not installed, not signed in, or needs an update. Fix it on that computer. Legan checks again within 10 minutes.
 </Accordion>
 
 <Accordion title="The computer shows Offline">

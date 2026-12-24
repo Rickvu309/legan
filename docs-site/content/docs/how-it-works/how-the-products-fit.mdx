@@ -1,0 +1,36 @@
+---
+title: How the products fit
+description: Your own computer and your own AI do the work, in every product.
+icon: views
+---
+
+Each product has one job. A piece of work goes through these five steps.
+
+<ProductSteps />
+
+[How one request runs](/how-it-works/how-it-fits-together) follows a single request in more detail.
+
+## What each product does
+
+| Product | Stage | What it does | Where it runs |
+| --- | --- | --- | --- |
+| <Product of="task" show="name" /> | <Product of="task" show="stage" /> | Turns requests and forwarded mail into documents and decks. Keeps issues and projects.<Product of="task" show="note" /> | In your browser. Legan's server keeps the workspace. Your computer does the writing. |
+| <Product of="factory" show="name" /> | <Product of="factory" show="stage" /> | Takes software from a requirement to a pull request.<Product of="factory" show="note" /> | In your browser. Legan's server keeps the records. Builds run on your computer. |
+| <Product of="router" show="name" /> | <Product of="router" show="stage" /> | <Product of="router" show="line" /><Product of="router" show="note" /> | Legan's server hands out the work. Your sign-ins stay on your computers. |
+| <Product of="router" part="hub" show="name" /> | <Product of="router" part="hub" show="stage" /> | One computer that holds your API keys and local models, for Claude Code and Codex on your other computers. | On one of your computers, over your own network. |
+| <Product of="bot" show="name" /> | <Product of="bot" show="stage" /> | <Product of="bot" show="line" /><Product of="bot" show="note" /> | On Legan's server. The work itself runs on your computer. |
+
+[Stages](/how-it-works/stages) says what each stage word means.
+
+## What they share
+
+- **Your projects.** <Product of="task" show="name" /> and <Product of="factory" show="name" /> show the same projects, with the same documents and labels.
+- **Your computer.** A computer you connect belongs to you, not to one project. In <Product of="task" show="name" />, **Settings**, **Router** lists your computers. See [Connect your computer](/get-started/connect-your-computer).
+- **Your AI.** Claude Code or Codex does the work, under your own account. The same page lists your accounts. See [Claude Code and Codex](/your-computer/claude-code-and-codex).
+
+## See also
+
+<Cards>
+<Card title="How one request runs" href="/how-it-works/how-it-fits-together" icon="link">From a request to a file you can send.</Card>
+<Card title="What runs where" href="/your-computer/what-runs-where" icon="shield">What each part receives.</Card>
+</Cards>

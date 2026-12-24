@@ -78,12 +78,12 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
             origin: sent.every(p => p.origin === 'own') ? 'own' : 'outside',
             at: claim.receivedAt,
             attachments,
-            thread: { chatId: t.chatId, personMessageId: t.messageId },
+            thread: { chatId: t.chatId, personMessageId: claim.kind === 'step' ? sent.at(-1)?.messageId ?? t.messageId : t.messageId },
           },
         }
       },
 
-      continues: async (claim, message) => (claim.kind === 'new' ? NEW_REQUEST : placeByNewest(await newestInChat(claim.accountId, id, message.thread.chatId))),
+      continues: async (claim, message) => (claim.kind === 'new' || claim.kind === 'step' ? NEW_REQUEST : placeByNewest(await newestInChat(claim.accountId, id, message.thread.chatId))),
 
       columns: a => ({ ...NO_THREAD, chatId: a.chatId, personMessageId: a.personMessageId }),
       address: row => ({ chatId: row.chatId, personMessageId: row.personMessageId }),

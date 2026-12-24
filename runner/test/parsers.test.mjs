@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
 import { homedir } from 'node:os'
 import { claudeArgs, codexArgs, personalGrants, questionOf, rightsOf, runProblem } from '../agents.mjs'
+import { createEnding } from '../limits.mjs'
 import { createCodexParser } from '../codex-json.mjs'
 import { createStreamParser } from '../stream-json.mjs'
 import { FIXTURE_CWD, fixture } from './fake-agents.mjs'
@@ -297,6 +298,27 @@ test('the last LEGAN_QUESTION line is the question', () => {
   assert.equal(questionOf('Done.'), null)
   assert.equal(questionOf('I read it.\nLEGAN_QUESTION: Năm nào?\n'), 'Năm nào?')
   assert.equal(questionOf('  LEGAN_QUESTION:   '), null)
+})
+
+test('a question line that only says there is none asks nothing', () => {
+  for (const none of ['none', 'None.', '(none)', '**none**', '“None”', '[n/a]', 'N/A', 'no question', 'No questions.', 'Không', 'không có.', 'Không có câu hỏi.', 'không có'.normalize('NFD')]) {
+    assert.equal(questionOf(`I read it.\nLEGAN_QUESTION: ${none}`), null, none)
+    assert.equal(questionOf(`LEGAN_QUESTION: Which year?\nLEGAN_QUESTION: ${none}`), 'Which year?', none)
+  }
+  for (const asked of ['None of the files has a year. Which one?', 'None?', 'Is “none” right?', 'Không có năm nào trong tệp. Năm nào?', 'No question of money, but which year?']) assert.equal(questionOf(`LEGAN_QUESTION: ${asked}`), asked)
+})
+
+test('the line that asks nothing is not in what the agent said at the end, and the rest stays as it is', () => {
+  const said = text => {
+    const ending = createEnding()
+    ending.take({ type: 'done', text })
+    return ending.outcome.text
+  }
+  assert.equal(said('The deck is ready.\n\nLEGAN_QUESTION: none'), 'The deck is ready.')
+  assert.equal(said('The deck is ready.\n\n**LEGAN_QUESTION: None.**\n'), 'The deck is ready.')
+  assert.equal(said('LEGAN_QUESTION: (none)\n\nThe deck is ready.\n\nSend it on Monday.'), 'The deck is ready.\n\nSend it on Monday.')
+  assert.equal(said('LEGAN_QUESTION: none'), '')
+  for (const kept of ['None of it changed.\n\nnone', 'I read it.\nLEGAN_QUESTION: Which year?\n', '  Kept as it is.\n']) assert.equal(said(kept), kept)
 })
 
 test('a suggestion shows while it is being written, then says what was suggested, and a failed one is not shown as done', () => {
