@@ -21,7 +21,7 @@ Legan splits the work between three places. The agent runs on your computer. Leg
 - **Your Claude Code or Codex sign-in.** The agent keeps its own sign-in. Legan never receives your password, tokens, keys or full email address. See [what the computer tells Legan about your accounts](#what-the-computer-tells-legan-about-your-accounts).
 - **The agent's session history.** Claude Code and Codex keep their own history on your computer, in their own folders.
 - **Hidden files and very large files in the task folder.** Files and folders whose names start with a dot, and files over 50 MB, are not uploaded. Nor is anything past the first 200 files or more than four folders deep.
-- **Everything on a hub.** The keys, the local models, the list of computers and every request through [a hub on your own network](/your-computer/hub) stay on your network and with the providers you added.
+- **The keys and the requests of a hub.** The keys and every request through [a hub on your own network](/your-computer/hub) stay on your network and with the providers you added.
 - **The logs**, `.legan/runner.log` and, on a hub, `.legan/hub.log`.
 
 ## What Legan's server receives
@@ -35,7 +35,8 @@ From the runner:
 | While the agent works | What the agent writes in reply, its plan, a line for each step, and the text of files as it writes them |
 | A step reads or writes a file | The file's name. For a file outside the task folder, only its name, not its folder |
 | A step searches or opens the web | The search words, or the address of the page |
-| You run `legan hub on` | The computer asks Legan whether your workspace may have a hub. Nothing about the hub is sent |
+| You run `legan hub on` | The computer asks Legan whether your workspace may have a hub |
+| Your hub is on | The hub's Tailscale address, the names of its accounts, and which computers joined it through Legan. [The full list](/your-computer/hub#what-legans-server-receives) |
 | The work ends | Every new or changed file in the task folder, the final answer or the question for you, and the cost, time or token count the agent reports |
 
 These make up what you see live on the issue in Legan, and the files you review and export.
