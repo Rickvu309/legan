@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { join } from 'node:path'
 import { describe, test } from 'node:test'
+import { promisify } from 'node:util'
 import { run as deployRun } from './deploy.mjs'
 import { run } from './move.mjs'
 import { MOVED, collect, fakeTools, listed, makeRepo, startPlatform, wranglerAt } from './release/harness.mjs'
@@ -31,7 +34,7 @@ async function setup(t, { tools = {}, platform: options = {}, live = true } = {}
   t.after(async () => { await platform.close(); repo.remove(); fakes.remove() })
   const call = async (command, ...args) => {
     const out = collect(repo.work, fakes.env)
-    const code = await command(['--site-url', platform.site, ...args], out.io, { now: () => NOW, settleClock, longLook: LONG_LOOK })
+    const code = await command(['--site-url', platform.site, ...args], out.io, { now: () => NOW, settleClock, longLook: LONG_LOOK, settleGapMs: 1 })
     return { code, text: out.text() }
   }
   const changes = () => fakes.calls().filter(CHANGES).map(c => [c.name, ...c.args].join(' '))
@@ -603,7 +606,7 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
     })
 
     test('from a checkout older than the live site it goes through, also when that checkout cannot fetch', async t => {
-      const { platform, repo, before, moved, move, changes } = await begun(t)
+      const { platform, repo, before, moved, move, changes } = await begun(t, { tools: { railwayListFails: true } })
       const newer = repo.commit({ 'app/src/App.jsx': 'export const a = 5\n' })
       platform.state.site = { commit: newer, dirty: false }
       repo.git('switch', '--quiet', '--detach', before)
@@ -612,8 +615,8 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
       assert.equal(fetched.code, 0, fetched.text)
       assert.equal(platform.state.move, 'on')
       platform.state.site = { commit: 'e'.repeat(40), dirty: false }
-      for (const [main, confirmed] of [[moved, true], [before, false]]) {
-        platform.state.move = 'split'
+      for (const [main, backend, confirmed] of [[moved, null, true], [before, moved, true], [before, null, false]]) {
+        Object.assign(platform.state, { move: 'split', backend })
         repo.git('update-ref', 'refs/remotes/origin/main', main)
         repo.git('remote', 'set-url', 'origin', '/nowhere')
         const { text } = await move('on')
@@ -622,7 +625,7 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
         assert.equal(/^The move is on/m.test(text), confirmed, text)
         assert.equal(/^Cloudflare took TASK_MOVE=on, but whether the move is on is not confirmed: /m.test(text), !confirmed, text)
       }
-      assert.deepEqual(changes(), Array(3).fill(PUT))
+      assert.deepEqual(changes(), Array(4).fill(PUT))
     })
 
     describe('in a checkout without origin/main', () => {
@@ -633,19 +636,18 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
       }
 
       test('move on goes back with the addresses of the commit that is checked out, and says so', async t => {
-        const { platform, repo, move } = await begun(t)
+        const { platform, repo, move } = await begun(t, { tools: { railwayListFails: true } })
         for (const missing of [false, true]) {
           if (missing) forget(repo)
-          Object.assign(platform.state, { move: 'split', site: null })
-          const { code, text } = await move('on')
-          assert.equal(code, 0, text)
+          Object.assign(platform.state, { move: 'split', site: null, backend: null })
+          const { text } = await move('on')
           assert.equal(platform.state.move, 'on')
-          assert.match(text, /^The move is on\. /m)
+          assert.match(text, /^The move is on after /m)
           assert.equal(STANDS_IN.test(text), missing, text)
         }
       })
 
-      test('rollback keeps its checks and says which commit it used', async t => {
+      test('rollback keeps its checks, and goes by the live backend when only the site cannot be read', async t => {
         const { platform, repo, moved, call } = await begun(t)
         for (const missing of [false, true]) {
           if (missing) forget(repo)
@@ -655,6 +657,7 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
             assert.equal(code, 1, text)
             assert.match(text, /^refuse {2}the backend at \w{7} does not know whose browser it is in the split/m)
             assert.equal(STANDS_IN.test(text), missing, text)
+            assert.equal(/This goes by \w{7}, which the live backend runs$/m.test(text), !site, text)
           }
         }
       })
@@ -816,7 +819,7 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
     })
 
     test('next ready and next on are refused, also in a dry run, while the next address does not answer, cannot save, may be framed by anyone or the split is off', async t => {
-      const { platform, move, changes, host, without } = await known(t)
+      const { platform, move, changes, host, without, moved } = await known(t)
       const refused = async (change, expected, flags = ['--dry-run']) => {
         const before = Object.fromEntries(Object.keys(change).map(key => [key, platform.state[key]]))
         Object.assign(platform.state, change)
@@ -832,6 +835,7 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
       await refused({ framedBy: '*' }, [new RegExp(`^refuse {2}${host('next')}: /kept may be framed by \\*`, 'm')])
       await refused({ move: 'on' }, [/^refuse {2}the next address is for the split, and the move is on: run node ci\/ops\.mjs move split first$/m])
       await refused({ backend: without }, [/^refuse {2}the product list of the backend at \w{7} lacks .*deploy the backend first$/m])
+      await refused({ backend: moved }, [/^refuse {2}the product list of the backend at \w{7} lacks .*deploy the backend first$/m])
       await refused({ site: { commit: without, dirty: false } }, [/^refuse {2}the live site \w{7} has no next address, .*: deploy the site first if it is older than the switch$/m])
       assert.deepEqual(changes(), [])
     })
@@ -955,7 +959,7 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
           for (const flags of [[], LOSE]) await refuses(plan, 'backend', flags, /^refuse .*If people are sent there, nobody could sign in\. .*take the site and the backend back together/m)
           for (const part of ['site', 'both']) {
             await refuses(plan, part, [], /^refuse .*Pass --lose-new-address if you accept that$/m)
-            const text = await goes(plan, part, LOSE, /^note {4}looking at .* for about \d+s more, because .*Let it finish/m)
+            const text = await goes(plan, part, LOSE, /^note {4}looking at .* for about \d+s more, up to 4 minutes when nothing answers, because .*Let it finish/m)
             if (part === 'both') assert.match(text, /^Plan: site, then backend \(the site goes first: NEXT_ADDRESS may still send people/m)
           }
           platform.state.siteHistory = [{ commit: without, replaced: '2026-12-23T09:00:00.000Z' }]
@@ -963,6 +967,15 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
           assert.equal((await call(rollbackRun, '--previous', '--backend', '--dry-run', ...LOSE, ...ROLLBACK)).code, 1)
         })
       }
+
+      test('back that only the later looks see stays unconfirmed, so the backend does not go alone', async t => {
+        const { plan, platform } = await stage(t, { secrets: SET })
+        const plans = async (part, ...flags) => {
+          Object.assign(platform.state, { switch: 'never', onceAsked: { switch: 'back' } })
+          return plan(part, ...flags)
+        }
+        for (const flags of [[], LOSE]) await refuses(plans, 'backend', flags, /^refuse .*If people are sent there, nobody could sign in\. .*take the site and the backend back together/m)
+      })
 
       test('a confirmed back needs the flag, for each part alone too', async t => {
         const { plan } = await stage(t, { switch: 'back', secrets: SET })
@@ -1002,6 +1015,56 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
         return at
       }
       const back = (at, wait) => at.call(rollbackRun, '--to', at.without, ...LOSE, '--poll', '0.02', '--wait', wait)
+
+      test('a second run does not touch the backend while old answers still lead people away, although the site already names the older commit', async t => {
+        const at = await stage(t, { switch: 'on', secrets: SET })
+        const { platform, call, without } = at
+        platform.state.site = { commit: without, dirty: false }
+        for (const flags of [[], ['--backend']]) {
+          const { code, text } = await call(rollbackRun, '--to', without, ...flags, ...LOSE, ...ROLLBACK)
+          assert.equal(code, 1, text)
+          assert.match(text, /^refuse {2}the live site does not know .* still leads there .*so nobody could sign in\. An old answer goes away within minutes: wait, then this again$/m)
+        }
+        assert.deepEqual(platform.state.controls, [])
+        Object.assign(platform.state, { switch: 'never', broken: without })
+        const silent = await call(rollbackRun, '--to', without, '--backend', ...LOSE, '--poll', '0.02', '--wait', '1')
+        assert.equal(silent.code, 1, silent.text)
+        assert.match(silent.text, /did not agree on "nobody is led to .*other states: .* 500/m)
+        assert.deepEqual(platform.state.controls, [], 'an error page does not say that nobody is led away')
+        Object.assign(platform.state, { switch: 'on', broken: null })
+        Object.assign(platform.state, { withoutSwitch: without, lapseAt: 12 })
+        const { code, text } = await call(rollbackRun, '--to', without, ...LOSE, ...ROLLBACK)
+        const { controls } = platform.state
+        assert.ok(controls.includes('lapse') && controls.indexOf('lapse') < controls.indexOf('rollback'), `one old answer starts the count again: ${controls} ${text}`)
+        assert.match(text, /^ok {6}every answer from .* says nobody is led to .*, 24 looks in a row/m)
+        assert.deepEqual([platform.state.backend, code], [without, 0], text)
+      })
+
+      test('while part 3 is on main and not live, what cannot be read goes by the live backend, then by Railway, and only last by main', async t => {
+        const deaf = { broken: 'everything' }
+        const silent = { ...deaf, downUntil: Infinity }
+        for (const [change, tools, says] of [
+          [deaf, {}, /This goes by \w{7}, which the live backend runs$/m],
+          [silent, {}, /This goes by \w{7}, which Railway deployed last$/m],
+        ]) {
+          const { platform, repo, plan, move } = await stage(t, {}, { tools })
+          repo.commit(listed(platform, { next: 'main' }))
+          Object.assign(platform.state, change)
+          await goes(plan, 'both', [], says)
+          Object.assign(platform.state, { secrets: SET })
+          await refuses(plan, 'both', [], /^refuse .*Pass --lose-new-address if you accept that$/m)
+          await goes(plan, 'both', LOSE, /the site goes first/)
+          const { text } = await move('next', 'back', '--dry-run')
+          assert.match(text, says)
+          assert.doesNotMatch(text, /^refuse/m)
+        }
+        const { platform, repo, move } = await stage(t, {}, { tools: { railwayListFails: true } })
+        repo.commit(listed(platform, { next: 'main' }))
+        Object.assign(platform.state, silent)
+        const { text } = await move('next', 'back', '--dry-run')
+        assert.match(text, /so this guesses with \w{7}, the newest commit on main$/m)
+        assert.doesNotMatch(text, /^refuse/m)
+      })
 
       test('both parts go back when nothing can be confirmed: the site first, although the runner changed', async t => {
         const at = await broken(t)
@@ -1065,6 +1128,210 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
       platform.state.switch = 'on'
       const later = await call(deployRun, '--dry-run')
       assert.equal(later.code, 0, later.text)
+    })
+
+    describe('a deploy that brings a new address of the main app', { concurrency: 4 }, () => {
+      const UNREAD = 'f'.repeat(40)
+      const RUNNER = { 'runner/package.json': JSON.stringify({ version: '0.2.3' }) }
+      const ALONE = { files: {}, flags: ['--site'] }
+      const RUNNER_FIRST = { files: RUNNER, flags: [] }
+      const live = (platform, { site, backend, next }) => {
+        platform.seed([backend])
+        platform.state.backend = backend
+        platform.state.site = { commit: site, dirty: false }
+        platform.state.switch = next
+      }
+
+      for (const [name, at, expected] of [
+        ['neither part knows the address yet', s => ({ site: s.without, backend: s.without, next: 'never' }), [/^refuse {2}the product list at \w{7} names .* and the live site \w{7} does not know that address yet\. Put one commit live on the site and the backend first/m, /^refuse {2}the live backend \w{7} does not know /m]],
+        ['the switch is on and the backend was taken back by hand', s => ({ site: s.commit, backend: s.without, next: 'on' }), [/^refuse {2}the live backend \w{7} does not know .*, and nobody can sign in while the site alone names it\. Put one commit live on the site and the backend first/m]],
+        ['the commit of the site cannot be read and the backend is older', s => ({ site: UNREAD, backend: s.without, next: 'on' }), [/^refuse {2}the product list at \w{7} names .* and the live site's commit cannot be read/m, /^refuse {2}the live backend \w{7} does not know /m]],
+        ['the commit of the site cannot be read and the backend knows the address', s => ({ site: UNREAD, backend: s.commit, next: 'back' }), [/^refuse {2}the product list at \w{7} names .* and the live site's commit cannot be read, so whether people are sent there is unknown/m]],
+        ['the commit of the backend cannot be read', s => ({ site: s.commit, backend: UNREAD, next: 'on' }), [/^refuse {2}the live backend's commit cannot be read, so whether it knows /m]],
+        ['neither commit can be read', () => ({ site: UNREAD, backend: UNREAD, next: 'on' }), [/^refuse {2}the live backend's commit cannot be read, so whether it knows .*Deploy the backend first: node ci\/ops\.mjs deploy --backend$/m]],
+      ]) {
+        for (const [how, { files, flags }] of [['the site alone', ALONE], ['both parts, the site first because the runner changed', RUNNER_FIRST]]) {
+          test(`is refused when ${name}: ${how}`, async t => {
+            const stage = await known(t)
+            const { platform, repo, call, changes } = stage
+            repo.commit({ ...listed(platform, { next: 'main' }), ...files })
+            live(platform, at(stage))
+            for (const dry of [['--dry-run'], []]) {
+              const { code, text } = await call(deployRun, ...flags, ...dry)
+              assert.equal(code, 1, text)
+              for (const one of expected) assert.match(text, one)
+            }
+            assert.deepEqual(changes(), [])
+          })
+        }
+      }
+
+      test('goes through once both parts know the address and the switch is on, whichever part goes first', async t => {
+        const stage = await known(t)
+        const { platform, repo, call, commit } = stage
+        live(platform, { site: commit, backend: commit, next: 'on' })
+        repo.commit(listed(platform, { next: 'main' }))
+        for (const flags of [['--site'], []]) {
+          const { code, text } = await call(deployRun, '--dry-run', ...flags)
+          assert.equal(code, 0, text)
+        }
+        repo.commit(RUNNER)
+        const { code, text } = await call(deployRun, '--dry-run')
+        assert.equal(code, 0, text)
+        assert.match(text, /^Plan: site, then backend/m)
+      })
+
+      test('the way out it names works: one commit that has both addresses goes live on both parts', async t => {
+        const stage = await known(t)
+        const { platform, repo, call, commit, without } = stage
+        live(platform, { site: commit, backend: without, next: 'on' })
+        repo.commit({ ...listed(platform, { next: 'main' }), ...RUNNER })
+        repo.git('switch', '--quiet', '--detach', commit)
+        const { code, text } = await call(deployRun, '--dry-run', '--commit', commit)
+        assert.equal(code, 0, text)
+        assert.match(text, /^Plan: backend\.$/m)
+      })
+
+      const flat = platform => next => listed(platform, { next, before: false, open: ['task', 'factory'] })
+      const SETTLE = ['--wait', '60', '--poll', '0.02', '--settle-answers', '3', '--settle-gap', '0.02']
+
+      test('after the switch, neither commit can be read: the backend goes first as it says, and then the site alone', async t => {
+        const { platform, repo, call } = await known(t)
+        const links = repo.commit(flat(platform)('main'))
+        const newer = repo.commit({ 'app/src/App.jsx': 'export const a = 2\n', 'server/src/main.ts': 'export const s = 2\n' })
+        live(platform, { site: UNREAD, backend: UNREAD, next: 'on' })
+        const BACKUP = ['--backup-taken', 'legan-20261223T110000Z.dump']
+        const refused = await call(deployRun, '--site', '--dry-run')
+        assert.equal(refused.code, 1, refused.text)
+        assert.match(refused.text, /Deploy the backend first: node ci\/ops\.mjs deploy --backend$/m)
+        const first = await call(deployRun, '--backend', ...BACKUP, ...SETTLE)
+        assert.equal(platform.state.backend, newer, first.text)
+        const then = await call(deployRun, '--site', ...SETTLE)
+        assert.equal(platform.state.site.commit, newer, then.text)
+        assert.equal(then.code, 0, then.text)
+        assert.notEqual(links, newer)
+      })
+
+      test('after the switch, a site that cannot be read is repaired by the site alone', async t => {
+        const { platform, repo, call } = await known(t)
+        const links = repo.commit(flat(platform)('main'))
+        const newer = repo.commit({ 'app/src/App.jsx': 'export const a = 2\n' })
+        live(platform, { site: UNREAD, backend: links, next: 'on' })
+        const { code, text } = await call(deployRun, '--site', ...SETTLE)
+        assert.equal(platform.state.site.commit, newer, text)
+        assert.equal(code, 0, text)
+      })
+
+      test('says nothing about a deploy that keeps the address, also when a commit cannot be read', async t => {
+        const stage = await known(t)
+        const { platform, repo, call, commit } = stage
+        const plain = repo.commit(listed(platform, { next: 'known', before: false }))
+        const change = n => ({ 'app/src/App.jsx': `export const a = ${n}\n`, 'server/src/main.ts': `export const s = ${n}\n` })
+        const goes = async at => {
+          live(platform, at)
+          for (const flags of [['--site'], ['--backup-taken', 'legan-20261223T110000Z.dump']]) {
+            const { code, text } = await call(deployRun, '--dry-run', ...flags)
+            assert.equal(code, 0, text)
+          }
+        }
+        repo.commit(change(1))
+        for (const at of [{ site: commit, backend: commit }, { site: UNREAD, backend: commit }, { site: commit, backend: UNREAD }, { site: UNREAD, backend: UNREAD }, { site: plain, backend: plain }]) await goes({ ...at, next: 'never' })
+        const links = repo.commit(listed(platform, { next: 'main' }))
+        repo.commit(change(2))
+        for (const at of [{ site: links, backend: links }, { site: UNREAD, backend: links }, { site: links, backend: UNREAD }]) await goes({ ...at, next: 'on' })
+      })
+    })
+
+    describe('a value of the switch from before', { concurrency: 4 }, () => {
+      const SET = { NEXT_ADDRESS: 'x' }
+      const SETTLE = ['--wait', '60', '--poll', '0.02', '--settle-answers', '3', '--settle-gap', '0.02']
+      const puts = changes => changes().filter(line => line.includes('secret put'))
+      const older = async (t, change = {}, options) => {
+        const stage = await known(t, options)
+        const { platform, without } = stage
+        platform.seed([without])
+        Object.assign(platform.state, { site: { commit: without, dirty: false }, withoutSwitch: without, switch: 'on', secrets: SET, ...change })
+        return stage
+      }
+
+      test('a site that brings the switch stores back first, so nobody is sent away by it', async t => {
+        const { platform, call, changes, commit } = await older(t)
+        const plan = await call(deployRun, '--site', '--dry-run')
+        assert.equal(plan.code, 0, plan.text)
+        assert.match(plan.text, /^ {2}before {3}printf back \| .* secret put NEXT_ADDRESS, in site\/: a value from before is still stored/m)
+        assert.deepEqual(changes(), [])
+        const { code, text } = await call(deployRun, '--site', ...SETTLE)
+        assert.match(changes()[0], /secret put NEXT_ADDRESS$/)
+        assert.equal(platform.state.site.commit, commit, text)
+        assert.equal(platform.state.switch, 'back')
+        assert.equal(code, 0, text)
+      })
+
+      for (const [how, files] of [['the runner did not change', {}], ['the runner changed', { 'runner/package.json': JSON.stringify({ version: '0.2.3' }) }]]) {
+        test(`after both parts went back with on still stored, a deploy stores back before anything goes out: ${how}`, async t => {
+          const { platform, repo, call } = await older(t)
+          const newer = repo.commit({ 'app/src/App.jsx': 'export const a = 2\n', 'server/src/main.ts': 'export const s = 2\n', ...files })
+          const { code, text } = await call(deployRun, ...SETTLE)
+          assert.equal(platform.state.controls[0], 'move', text)
+          assert.ok(platform.state.controls.includes('up') && platform.state.controls.includes('site'), text)
+          assert.equal(platform.state.switch, 'back')
+          assert.deepEqual([platform.state.site.commit, platform.state.backend, code], [newer, newer, 0], text)
+        })
+      }
+
+      test('nothing goes out when back cannot be stored, or when Cloudflare does not say whether a value is stored', async t => {
+        const failing = await older(t, {}, { tools: { secretFails: true } })
+        const failed = await failing.call(deployRun, '--site', ...SETTLE)
+        assert.equal(failed.code, 1, failed.text)
+        assert.equal(failing.platform.state.site.commit, failing.without)
+        const silent = await older(t, {}, { tools: { secretListFails: true } })
+        const { code, text } = await silent.call(deployRun, '--site')
+        assert.equal(code, 1, text)
+        assert.match(text, /^refuse {2}Cloudflare did not say whether NEXT_ADDRESS is stored/m)
+        assert.deepEqual(silent.changes(), [])
+      })
+
+      test('nothing is stored when no value is there, when the live site knows the switch, or when its commit cannot be read', async t => {
+        const never = await older(t, { switch: 'never', secrets: {} })
+        const first = await never.call(deployRun, '--site', ...SETTLE)
+        assert.equal(first.code, 0, first.text)
+        assert.deepEqual(puts(never.changes), [])
+        for (const [site, note] of [[null, false], ['f'.repeat(40), true]]) {
+          const { platform, repo, call, changes, commit } = await known(t)
+          Object.assign(platform.state, { switch: 'on', secrets: SET, site: { commit: site ?? commit, dirty: false } })
+          repo.commit({ 'app/src/App.jsx': 'export const a = 2\n' })
+          const { code, text } = await call(deployRun, '--site', ...SETTLE)
+          assert.equal(code, 0, text)
+          assert.equal(/^note {4}NEXT_ADDRESS is stored, and its value goes on applying after this deploy$/m.test(text), note, text)
+          assert.deepEqual(puts(changes), [])
+          assert.equal(platform.state.switch, 'on')
+        }
+      })
+
+      test('next back works while the commit of the live site cannot be read and main already names the next address', async t => {
+        const { platform, repo, move } = await known(t)
+        repo.commit(listed(platform, { next: 'main' }))
+        Object.assign(platform.state, { switch: 'on', secrets: SET, site: { commit: 'f'.repeat(40), dirty: false } })
+        const { text } = await move('next', 'back')
+        assert.equal(platform.state.switch, 'back', text)
+        assert.match(text, /leads to .*, whose pages ask it for text left there/)
+      })
+
+      test('the smoke check that a plan prints passes as printed, in every state of the switch', async t => {
+        const { platform, repo, call } = await known(t)
+        const commit = repo.commit(listed(platform, { next: 'known', open: ['task', 'factory'] }))
+        repo.commit({ 'app/src/App.jsx': 'export const a = 2\n' })
+        platform.seed([commit])
+        Object.assign(platform.state, { site: { commit, dirty: false }, runner: '0.2.2' })
+        for (const state of ['never', 'back', 'on']) {
+          platform.state.switch = state
+          const { text } = await call(deployRun, '--site', '--dry-run')
+          const [, printed] = text.match(/^ {2}smoke {4}node (.*)$/m)
+          const args = printed.replace('<backend commit>', commit).replace('<site commit>', commit).split(' ')
+          const ran = await promisify(execFile)(process.execPath, args, { cwd: join(import.meta.dirname, '../..') }).catch(error => error)
+          assert.equal(ran.code ?? 0, 0, `${state}: ${ran.stdout}`)
+        }
+      })
     })
   })
 })

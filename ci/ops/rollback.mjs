@@ -3,10 +3,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { carry } from '../../site/scripts/carry.mjs'
-import { backendDeployments, isAncestor, pastOf, served, servedCommits } from './release/history.mjs'
-import { NEXT, addressesAt, asSwitched, backendLists, backendReads, hostOf, isNeeded, isSettled, isSplit, isUsed, knowsCommit, moveLine, newestCommit, nextLine, pageProblem, placesOf, readApps, readNext, sendsTo, siteCanSplit, siteCanSwitch, unknownLine } from './release/address.mjs'
+import { backendDeployments, isAncestor, pastOf, served, servedCommits, withDeployed } from './release/history.mjs'
+import { NEXT, addressesAt, asSwitched, backendLists, backendReads, hostOf, isNeeded, isSettled, isSplit, isUsed, knowsCommit, moveLine, newestCommit, nextLine, nextOnce, pageProblem, pairOf, placesOf, readApps, readNext, sendsTo, settle, siteCanSplit, siteCanSwitch, unknownLine } from './release/address.mjs'
 import { DEFAULT_SITE, MINUTE, RAILWAY, RAILWAY_TARGET, ask, logFolder, readLive, runProgram, signedIn, siteConfig } from './release/platform.mjs'
 import { backupProblem, schemaSince } from './release/schema.mjs'
+import { SETTLE } from './release/settle.mjs'
 import { secretSeen, serverKnowsFamily, serverKnowsRule, siteKnowsFamily, siteSaysRule, splitSeen } from './release/sign-in.mjs'
 import { ciState, gitIn, repositoryRoot, resolveCommit } from './release/state.mjs'
 import { backendSaves, releaseSteps, smokeCommand, smokeLive } from './release/steps.mjs'
@@ -64,7 +65,7 @@ function planPart({ name, root, git, live, railway, to, previous, asked }) {
   return { ...base, target: to, why: '--to', note: isAncestor(root, to, now.commit) ? null : `${short(now.commit)} is not on origin/main` }
 }
 
-export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK } = {}) {
+export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK, settleGapMs = SETTLE.gapSeconds * 1000 } = {}) {
   let values
   try {
     ({ values } = parseArgs({
@@ -107,6 +108,7 @@ export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK } = {
       to = resolved.sha
     }
     ;[live, railway] = await Promise.all([readLive(siteUrl), backendDeployments({ root, env })])
+    live = withDeployed(live, railway)
   } catch (error) {
     io.err(`Could not read the release: ${error.stderr?.trim() || error.message}`)
     return 2
@@ -135,7 +137,7 @@ export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK } = {
   }
 
   const { newest, missing } = newestCommit(root)
-  const { known: siteKnown, problem: siteProblem, apps, listed, next, move } = await readApps({ root, site: siteUrl, live })
+  const { known: siteKnown, isGuess, problem: siteProblem, apps, listed, next, move } = await readApps({ root, site: siteUrl, live })
   let seen
   const everSplit = async () => (seen === undefined ? (seen = await splitSeen({ root, env, wrangler: config.wrangler })) : seen)
   const mayKnow = (knows, commit) => !knowsCommit(root, commit) || knows(root, commit)
@@ -144,7 +146,7 @@ export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK } = {
   const placesAfter = placesOf(appsAfter)
   const split = isSplit(move.state) && (siteKnown || isSettled(move.state) || (await everSplit()) !== false)
   if (!siteKnown) io.out(unknownLine(siteProblem))
-  else if (missing) io.out(`note    ${missing}`)
+  if (missing && !isGuess) io.out(`note    ${missing}`)
   if (apps.length) io.out(`note    ${moveLine(move)}`)
   if (next.state !== 'none') io.out(`note    ${next.state === 'never' ? `next address: no answer leads to ${hostOf(next.next)}` : nextLine(next)}`)
   const used = apps.length > 0 && isUsed(move.state)
@@ -159,12 +161,16 @@ export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK } = {
   }
   let looked
   let siteFirst = false
+  let guarded = null
+  let askedCloudflare
+  const isStored = () => (askedCloudflare ??= secretSeen(NEXT, { root, env, wrangler: config.wrangler }))
+  const signIn = `Sign in to Wrangler with npx --yes ${config.wrangler} login in site/, or check the network, so that it can say`
   const lookAgain = async () => {
     if (next.leads) return { leads: true }
-    const stored = await secretSeen(NEXT, { root, env, wrangler: config.wrangler })
+    const stored = await isStored()
     if (stored === false) return { stored }
     const seconds = Math.round((longLook.samples - 1) * longLook.gapMs / 1000)
-    io.out(`note    looking at ${hostOf(next.from)} and ${hostOf(next.next)} for about ${seconds}s more, because ${stored ? `${NEXT} is stored and an answer can still be an old one` : `Cloudflare did not say whether ${NEXT} is stored`}. Let it finish: this decides whether a rollback locks people out`)
+    io.out(`note    looking at ${hostOf(next.from)} and ${hostOf(next.next)} for about ${seconds}s more, up to 4 minutes when nothing answers, because ${stored ? `${NEXT} is stored and an answer can still be an old one` : `Cloudflare did not say whether ${NEXT} is stored. ${signIn}`}. Let it finish: this decides whether a rollback locks people out`)
     const longer = await readNext(listed, longLook)
     return { stored, leads: longer.leads, isBack: next.state === 'back' && longer.state === 'back', detail: longer.detail }
   }
@@ -184,6 +190,7 @@ export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK } = {
       if (!siteForgets) refusals.push(`${loss}, and ${why}. If people are sent there, nobody could sign in. Run node ci/ops.mjs move next back, and this again once it is confirmed. If it cannot be, take the site and the backend back together: the same command without --site and --backend, to a commit from before ${hostOf(next.next)}, with --lose-new-address`)
       else {
         siteFirst = parts.length === 2
+        if (siteFirst) guarded = listed[0]
         if (lose) io.out(`note    ${loss}, ${andText}: ${why}`)
         else refusals.push(`${loss}, ${andText}: ${why}. ${accept}`)
       }
@@ -227,6 +234,13 @@ export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK } = {
     } else if (split && move.state === 'unknown') orAccept(loss)
     else if (split) refusals.push(`${loss}. Run node ci/ops.mjs move on first, then this again`)
     else io.out(`note    ${loss}. Nobody is sent there before the split`)
+  }
+
+  const left = plans.backend?.target && !plans.site?.target ? pairOf(addressesAt(root, plans.backend.live)[0]) : null
+  if (left && !places.some(place => place.address === left.next) && !backendLists(root, plans.backend.target, left.next) && (await isStored()) !== false) {
+    guarded = left
+    const { leads, detail } = await readNext([left])
+    if (leads) refusals.push(`the live site does not know ${hostOf(left.next)}, but an answer of ${hostOf(left.address)} still leads there (${detail}), and the backend at ${short(plans.backend.target)} does not know it, so nobody could sign in. An old answer goes away within minutes: wait, then this again`)
   }
 
   const targets = [...new Set(parts.map(name => plans[name].target))]
@@ -309,7 +323,7 @@ export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK } = {
   }
   const reason = parts.length === 2
     ? siteFirst
-      ? ` (the site goes first${runnerChanged ? ', although the runner changed' : ''}: ${NEXT} may still send people to ${hostOf(next.next)}, and only a site from before it stops that. The backend waits until the site is confirmed)`
+      ? ` (the site goes first${runnerChanged ? ', although the runner changed' : ''}: ${NEXT} may still send people to ${hostOf(next.next)}, and only a site from before it stops that. The backend waits until ${SETTLE.answers} answers in a row lead nobody there)`
       : runnerChanged
       ? ' (the runner changed, so the backend goes first: it stops offering the newer runner before the site stops serving it)'
       : ' (the runner did not change, so the site goes first: the older app only calls endpoints the newer backend still has)'
@@ -367,19 +381,20 @@ export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK } = {
         return false
       }
       if (!(await step('site-deploy', 'npx', ['--yes', wrangler, 'deploy'], { cwd: join(dir, 'site'), timeout: 15 * MINUTE }))) return false
-      let inARow = 0
-      const serves = async () => {
+      if (!(await waitFor(`the site serves ${short(sha)} and its page loads`, async () => {
         const { site } = await readLive(siteUrl)
         if (site.commit !== sha || site.dirty || (await pageProblem(siteUrl, false))) return false
         return (await Promise.all(awaited.map(place => pageProblem(place.address, true, { sendsTo: sendsTo(place, appsAfter, move.state) })))).every(problem => !problem)
-      }
-      if (!(await waitFor(`the site serves ${short(sha)} and its page loads`, async () => {
-        inARow = await serves() ? inARow + 1 : 0
-        return inARow >= (siteFirst ? 3 : 1)
       }))) return false
       return !runnerVersion || waitFor(`the site serves runner ${runnerVersion}`, async () => (await ask(siteUrl, '/runner/manifest.json')).json?.version === runnerVersion)
     },
     backend: async sha => {
+      const old = plans.site?.target ?? live.site.commit
+      const look = async () => {
+        const [{ site }, { leads, isHome, says }] = await Promise.all([readLive(siteUrl), nextOnce(guarded)])
+        return leads || !isHome ? says : site.commit === old ? 'home' : `the site serves ${site.commit?.slice(0, 7) ?? 'an unknown commit'}`
+      }
+      if (guarded && !(await settle({ io, site: guarded.address, label: `nobody is led to ${hostOf(guarded.next)}`, want: 'home', look, waitMs, answers: SETTLE.answers, gapMs: settleGapMs }))) return false
       const setOrigins = async dir => {
         for (const variable of origins) if (!(await step(`backend-${variable.split('=')[0].toLowerCase()}`, 'railway', ['variable', 'set', variable, ...RAILWAY_TARGET, '--skip-deploys'], { cwd: dir, timeout: 2 * MINUTE }))) return false
         return true

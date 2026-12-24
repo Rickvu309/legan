@@ -87,12 +87,32 @@ export function newestCommit(root) {
 
 export function liveAddresses(root, live) {
   const { commit, problem } = live.site
-  if (knowsCommit(root, commit)) return { known: true, problem: null, apps: addressesAt(root, commit) }
+  if (knowsCommit(root, commit)) return { known: true, isGuess: false, problem: null, apps: addressesAt(root, commit) }
   const { newest, missing } = newestCommit(root)
-  return { known: false, problem: `the live site's commit is ${commit ? `${commit.slice(0, 12)}, which this checkout does not know` : `unknown: ${problem}`}${missing ? `, and ${missing}` : ''}`, apps: addressesAt(root, newest) }
+  const why = `the live site's commit is ${commit ? `${commit.slice(0, 12)}, which this checkout does not know` : `unknown: ${problem}`}`
+  for (const [one, runs] of [[live.backend?.commit, 'the live backend runs'], [live.deployed, 'Railway deployed last']]) {
+    if (knowsCommit(root, one)) return { known: false, isGuess: false, why, problem: `${why}. This goes by ${one.slice(0, 7)}, which ${runs}`, apps: addressesAt(root, one) }
+  }
+  return { known: false, isGuess: true, why, problem: `${why}${missing ? `, and ${missing}` : ''}. No other live commit can be read either, so this guesses with ${newest.slice(0, 7)}, the newest commit on main`, apps: addressesAt(root, newest) }
 }
 
-export const unknownLine = problem => `note    ${problem}. So this expects the addresses and the rules of the newest commit on main`
+export const pairOf = main => {
+  if (!main || main.next || !main.old.length) return main?.next ? main : null
+  const [address, ...old] = main.old
+  return { ...main, address, next: main.address, old }
+}
+
+async function pairBehind(root, at, looks) {
+  const [main, ...others] = at.apps
+  if (at.known || !main || main.next || (main.old.length && !at.isGuess)) return at.apps
+  const pair = pairOf(at.isGuess ? main : addressesAt(root, newestCommit(root).newest)[0])
+  if (!pair || (!at.isGuess && pair.address !== main.address)) return at.apps
+  if (at.isGuess) return [pair, ...others]
+  const { leads, state } = await readNext([pair], looks)
+  return leads || state === 'back' ? [pair, ...others] : at.apps
+}
+
+export const unknownLine = problem => `note    ${problem}`
 
 function names(root, commit, word, path) {
   try {
@@ -147,9 +167,10 @@ export async function signInProblem(origin, end, options = {}) {
 export async function readApps({ root, site, live, ...looks }) {
   const at = liveAddresses(root, live)
   const none = at.known ? { state: 'never', detail: '' } : { state: 'unknown', detail: at.problem }
-  const next = { ...await readNext(at.apps, looks), main: at.apps[0]?.address ?? null }
-  const apps = asSwitched(at.apps, next)
-  return { ...at, listed: at.apps, apps, next, move: apps.length ? await readMove(site, apps, looks) : none }
+  const listed = await pairBehind(root, at, looks)
+  const next = { ...await readNext(listed, looks), main: listed[0]?.address ?? null }
+  const apps = asSwitched(listed, next)
+  return { ...at, listed, apps, next, move: apps.length ? await readMove(site, apps, looks) : none }
 }
 
 export const VALUES = { on: 'on', split: 'split', off: 'back' }
@@ -185,10 +206,10 @@ export async function nextOnce({ address, next }, { timeout } = {}) {
   const leads = home.location === `${next}/`
   const returns = ahead.location === `${address}/`
   if (leads) return { state: returns ? 'changing' : 'on', says, leads }
-  if ([home, ahead, kept].some(res => res.status >= 500)) return { state: 'unknown', says }
-  if (!home.status || isRedirect(home.status) && new URL(home.location, address).origin !== address) return { state: 'unknown', says }
-  if (ahead.status && !returns) return { state: 'changing', says }
-  return { state: framersOf(kept).includes(next) ? 'back' : 'never', says }
+  const isHome = home.status > 0 && home.status < 500 && !(isRedirect(home.status) && new URL(home.location, address).origin !== address)
+  if (!isHome || [ahead, kept].some(res => res.status >= 500)) return { state: 'unknown', says, isHome }
+  if (ahead.status && !returns) return { state: 'changing', says, isHome }
+  return { state: framersOf(kept).includes(next) ? 'back' : 'never', says, isHome }
 }
 
 export async function readNext(apps, { samples = 3, gapMs = 0, timeout } = {}) {
