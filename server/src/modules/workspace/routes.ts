@@ -3,6 +3,7 @@ import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
 import { HttpError, type Env, type Platform } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
+import { dayIn, readHistory } from './history.ts'
 import type { Mutation, WorkspaceHandle } from './index.ts'
 import { LIMITS } from './limits.ts'
 import { WorkspaceError } from './mutate.ts'
@@ -64,6 +65,14 @@ export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: P
     c.header('cache-control', 'no-store')
     c.header('etag', etagOf(snapshot.seq))
     return c.json(snapshot)
+  })
+
+  app.get('/sync/project-history', async c => {
+    const accountId = await requireAccount(c)
+    const dayOf = dayIn(c.req.query('zone') ?? '')
+    if (!dayOf) throw new HttpError(400, 'invalid_time_zone', 'The zone must name a time zone, such as Asia/Ho_Chi_Minh.')
+    c.header('cache-control', 'no-store')
+    return c.json({ projects: await readHistory(platform.db, accountId, dayOf) })
   })
 
   app.post(

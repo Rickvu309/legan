@@ -70,6 +70,7 @@ export type MachinesHandle = {
 const POLL_HOLD_MS = 25_000
 const POLL_BEAT_MS = 3_000
 const SWEEP_EVERY_MS = 5_000
+const FORGET_EVERY_MS = 60_000
 
 const holds = new WeakMap<Platform, { holdMs: number; beatMs: number }>()
 
@@ -126,6 +127,8 @@ export const machines: Module<MachinesHandle> = {
     platform.every(SWEEP_EVERY_MS, () => {
       sweep().catch(error => platform.log.warn('machines.sweep_failed', { error }))
     })
+    const forget = () => store.forgetPairFailures().catch((error: unknown) => platform.log.warn('machines.forget_failed', { error }))
+    platform.every(FORGET_EVERY_MS, forget)
     const held = new Map<MachineId, Set<AbortController>>()
     let handler: PollHandler | null = null
     let listening: Promise<unknown> | null = null

@@ -196,7 +196,7 @@ export function createReplies({ platform, records, work, sender, channels, docs,
     if (!t) return
     const files = run.state === 'done' || run.unchecked ? await resultFiles(accountId, run, attempt) : null
     const outgoing = compose(run, await label(accountId, workItemId), t.busy.length > 0, files, await opener(accountId, workItemId))
-    const result = await sender.send(`channels:reply:${runId}`, t, outgoing)
+    const result = await sender.send(`channels:reply:${runId}`, t, outgoing, 'outside')
     await recordDelivery(accountId, workItemId, runId, t.channel, WHAT[run.state] ?? 'failed', result, result === 'sent' ? outgoing.files : [])
     if (t.busy.length) await db.query('update channels_threads set busy_inbound = busy_inbound - $3::text[] where account_id = $1 and work_item_id = $2', [accountId, workItemId, t.busy])
     log.info('channels.replied', { runId, workItemId, state: run.state, result, accountId })
@@ -229,7 +229,7 @@ export function createReplies({ platform, records, work, sender, channels, docs,
       text = `${n.created ? `Legan saved your request as work item ${item}.` : `Legan added your message to ${item}.`}${told ? ` ${told}` : ''}${notes}`
     }
     if (!text) return
-    const result = await sender.send(key, t, { text: text + (await opener(n.accountId, n.workItemId)), files: [] })
+    const result = await sender.send(key, t, { text: text + (await opener(n.accountId, n.workItemId)), files: [] }, 'legan')
     log.info('channels.noticed', { inboundId: n.inboundId, workItemId: n.workItemId, waiting: told !== null, result, accountId: n.accountId })
   }
 
@@ -244,7 +244,7 @@ export function createReplies({ platform, records, work, sender, channels, docs,
     if (!t) return
     const key = `channels:waiting:${w.runId}`
     if (!(await tellWaitingOnce(w.accountId, w.runId, key))) return
-    const result = await sender.send(key, t, { text: `${await label(w.accountId, workItemId)} has not started yet. ${line}${await opener(w.accountId, workItemId)}`, files: [] })
+    const result = await sender.send(key, t, { text: `${await label(w.accountId, workItemId)} has not started yet. ${line}${await opener(w.accountId, workItemId)}`, files: [] }, 'legan')
     log.info('channels.waiting_told', { runId: w.runId, workItemId, cause: w.cause, result, accountId: w.accountId })
   }
 

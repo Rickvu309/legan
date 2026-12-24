@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { test } from 'node:test'
+import days from './days.json' with { type: 'json' }
 import { migrate, type OutboxMessage } from './index.ts'
 import { testPlatform } from './testing/index.ts'
 
@@ -131,4 +132,34 @@ test('only delivered messages of the named topic are forgotten, once old enough,
   assert.equal(await outbox.forget('note.saved', clock.now()), 1)
   const { rows } = await db.query<{ key: string }>('select key from platform_outbox order by id')
   assert.deepEqual(rows.map(row => row.key), ['stuck', 'other', 'new'])
+})
+
+test('a delivered message is deleted once it is old enough, in batches, and one never delivered stays and is named', async t => {
+  const { platform } = await setup(t)
+  const DAY = 24 * 60 * 60_000
+  let down = true
+  platform.outbox.on('note.saved', async () => {})
+  platform.outbox.on('note.stuck', async () => {
+    if (down) throw new Error('telegram is down')
+  })
+  await platform.db.query("insert into platform_outbox (topic, key, payload, created_at, next_attempt_at) select 'note.saved', 'n' || g, '{}', $1, $1 from generate_series(1, 1001) g", [platform.clock.now()])
+  await platform.db.tx(tx => platform.outbox.add(tx, 'note.stuck', 's1', { text: 'private words' }))
+  await platform.outbox.drain()
+  const left = async () => (await platform.db.query<{ topic: string; n: number }>('select topic, count(*)::int as n from platform_outbox group by topic order by topic')).rows
+
+  platform.clock.advance(days.deliveredMessageDays * DAY)
+  await platform.outbox.drain()
+  assert.deepEqual(await left(), [{ topic: 'note.saved', n: 1001 }, { topic: 'note.stuck', n: 1 }])
+
+  platform.clock.advance(60 * 60_000)
+  await platform.outbox.drain()
+  assert.deepEqual(await left(), [{ topic: 'note.stuck', n: 1 }])
+  const named = platform.logs.filter(line => line['event'] === 'outbox.undelivered').at(-1)
+  assert.equal(named?.['topic'], 'note.stuck')
+  assert.equal(named?.['messages'], 1)
+  assert.doesNotMatch(JSON.stringify(platform.logs), /private words/)
+
+  down = false
+  platform.clock.advance(60 * 60_000)
+  assert.equal(await platform.outbox.drain(), 1, 'the old message is still delivered')
 })

@@ -36,6 +36,11 @@ const ROWS = [
     selects: { lanes: [...APP_BASE_LANES, 'server', 'site', 'image', 'journeys'], stories: 'affected' },
   },
   {
+    name: 'the counting rule the project history shares with the app',
+    match: p => ['server/src/modules/workspace/countedAs.ts', 'app/src/pages/workspace/countedAs.ts'].includes(p),
+    selects: { lanes: [...APP_BASE_LANES, 'server', 'site', 'image', 'journeys'], stories: 'affected' },
+  },
+  {
     name: 'prompt reads',
     match: p => p === 'server/src/modules/runs/promptReads.json' || p === 'server/src/modules/documents/promptReads.json',
     selects: { lanes: ['static', 'server', 'image', 'journeys', 'factory'], stories: null },

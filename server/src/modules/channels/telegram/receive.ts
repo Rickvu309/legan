@@ -1,7 +1,10 @@
 import type { Platform, Tx } from '../../../platform/index.ts'
+import type { BotHandle } from '../../bot/index.ts'
 import type { Hook } from './bots.ts'
 import { sameSecret } from '../crypto.ts'
 import { storeInbound, type Decision, type Stored } from '../store.ts'
+import { telegramHeard } from './heard.ts'
+import { originOf } from './origin.ts'
 import { SAY_TOPIC, type Say } from './say.ts'
 import { classify, type Classified, type TelegramUpdate } from './telegram.ts'
 
@@ -104,7 +107,7 @@ async function decide(tx: Tx, platform: Platform, hook: Hook, update: TelegramUp
 
 export class RaceLost extends Error {}
 
-export async function receiveTelegram(platform: Platform, hook: Hook, update: TelegramUpdate): Promise<Stored> {
+export async function receiveTelegram(platform: Platform, conversation: BotHandle, hook: Hook, update: TelegramUpdate): Promise<Stored> {
   const m = update.message
   const message = m ? classify(m, hook.username) : null
   const payload: TelegramPayload = {
@@ -117,9 +120,10 @@ export async function receiveTelegram(platform: Platform, hook: Hook, update: Te
     message: message?.kind === 'start' ? { kind: 'start', code: null } : message,
   }
   const album = m?.media_group_id ? `${hook.botId}:${m.chat.id}:${m.media_group_id}` : null
+  const heard = telegramHeard(payload)
   return platform.db.tx(async tx => {
     const { decision, effect } = await decide(tx, platform, hook, update, message)
-    const result = await storeInbound(tx, { channel: 'telegram', sourceId: `${hook.botId}:${update.update_id}`, rawFileKey: null, payload, receivedAt: platform.clock.now(), album }, decision)
+    const result = await storeInbound(tx, conversation, { channel: 'telegram', sourceId: `${hook.botId}:${update.update_id}`, rawFileKey: null, payload, receivedAt: platform.clock.now(), album }, decision, heard && m ? { ...heard, origin: originOf(m) } : null)
     if (result.stored && effect && !(await effect(tx))) throw new RaceLost('The chat was linked at the same moment.')
     return result
   })
