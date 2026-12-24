@@ -1314,7 +1314,7 @@ test('done settles once: the work item gets the result, the session is updated, 
     { seq: 3, type: 'stepDone', id: 't1', ok: true },
     { seq: 4, type: 'plan', items: [{ text: 'Đọc', state: 'completed' }] },
     { seq: 5, type: 'text', text: 'Xong rồi.' },
-    { seq: 6, type: 'done', text: 'Xong rồi.', files: [], costUsd: 0.01, durationMs: 900 },
+    { seq: 6, type: 'done', text: 'Xong rồi.', files: [], costUsd: 0.01, durationMs: 900, tokens: { total: { haiku: { fresh: 5, cached: 11, written: 13, output: 7 } } } },
   ]
   assert.deepEqual(await (await s.report(token, run.id, spec.leaseToken, finish)).json(), {})
   const changed = (await s.changes(accountId)).length

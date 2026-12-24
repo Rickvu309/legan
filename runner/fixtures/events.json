@@ -44,8 +44,14 @@
    "type": "done",
    "text": "- **Chi phí thuê** gồm giá thuê mới, mức tăng hằng năm, phí dịch vụ, thuế và tiền đặt cọc.\n- **Thời hạn thuê** gồm thời gian gia hạn, quyền ưu tiên gia hạn tiếp và thời hạn báo trước.\n- **Quyền và nghĩa vụ** gồm trách nhiệm sửa chữa, điều kiện chấm dứt sớm, mức phạt, hoàn cọc và bàn giao mặt bằng theo [Bộ luật Dân sự](https://vbpl.vn/FileData/TW/Lists/vbpq/Attachments/95942/VanBanGoc_91.2015.QH13.P2.pdf).",
    "tokens": {
-    "input": 57398,
-    "output": 334
+    "total": {
+     "": {
+      "fresh": 5269,
+      "cached": 52129,
+      "written": 0,
+      "output": 334
+     }
+    }
    }
   }
  ],
@@ -65,7 +71,17 @@
   {
    "type": "failed",
    "error": "Codex couldn’t write files because its sandbox isn’t available on this computer.",
-   "reason": "sandbox"
+   "reason": "sandbox",
+   "tokens": {
+    "total": {
+     "": {
+      "fresh": 4775,
+      "cached": 23596,
+      "written": 0,
+      "output": 84
+     }
+    }
+   }
   }
  ],
  "codex-document.jsonl": [
@@ -113,8 +129,14 @@
    "type": "done",
    "text": "Created [brief.md](brief.md) with 156 lines of Markdown covering all seven requested sections.",
    "tokens": {
-    "input": 43909,
-    "output": 1795
+    "total": {
+     "": {
+      "fresh": 6406,
+      "cached": 37503,
+      "written": 0,
+      "output": 1795
+     }
+    }
    }
   }
  ],
@@ -139,8 +161,14 @@
    "type": "done",
    "text": "A weekly planning meeting should help the team decide what it can finish by the end of the week. Everyone should leave knowing which outcomes matter most, who owns each one, and what can wait. Reserve forty minutes for a team of six to eight people. Choose a regular time when everyone can attend and arrive prepared to make decisions.\n\nThe day before the meeting, the facilitator should share a short agenda and a link to the team’s work board. Ask everyone to update their tasks, flag anything that needs a decision, and note upcoming absences or holidays. For each proposed priority, ask the person suggesting it to explain who will benefit and why the work needs attention this week.",
    "tokens": {
-    "input": 14177,
-    "output": 2323
+    "total": {
+     "": {
+      "fresh": 4705,
+      "cached": 9472,
+      "written": 0,
+      "output": 2323
+     }
+    }
    }
   }
  ],
@@ -157,8 +185,14 @@
    "type": "done",
    "text": "- **Phạm vi sử dụng văn phòng** gồm diện tích thực tế, giờ làm việc, quyền cải tạo, lắp đặt biển hiệu và chỗ đậu xe.",
    "tokens": {
-    "input": 72283,
-    "output": 374
+    "total": {
+     "": {
+      "fresh": 5425,
+      "cached": 66858,
+      "written": 0,
+      "output": 374
+     }
+    }
    }
   }
  ],
@@ -234,7 +268,17 @@
   {
    "type": "failed",
    "error": "Codex couldn’t write files because its sandbox isn’t available on this computer.",
-   "reason": "sandbox"
+   "reason": "sandbox",
+   "tokens": {
+    "total": {
+     "": {
+      "fresh": 5533,
+      "cached": 96276,
+      "written": 0,
+      "output": 548
+     }
+    }
+   }
   }
  ],
  "missing-session.jsonl": [
@@ -426,6 +470,201 @@
    "text": "Đã ghi ba rủi ro vào `note.md`: tiền thuê tăng quá mức, điều khoản gia hạn bất lợi, và chi phí phát sinh ngoài tiền thuê.",
    "costUsd": 0.0012887950000000001,
    "durationMs": 4865
+  }
+ ],
+ "codex-continued.jsonl": [
+  {
+   "type": "started",
+   "sessionId": "00000000-0000-0000-0000-000000000000"
+  },
+  {
+   "type": "text",
+   "text": "ok"
+  },
+  {
+   "type": "done",
+   "text": "ok",
+   "tokens": {
+    "total": {
+     "": {
+      "fresh": 900,
+      "cached": 100,
+      "written": 0,
+      "output": 10
+     }
+    }
+   }
+  },
+  {
+   "type": "started",
+   "sessionId": "00000000-0000-0000-0000-000000000000"
+  },
+  {
+   "type": "text",
+   "text": "ok"
+  },
+  {
+   "type": "done",
+   "text": "ok",
+   "tokens": {
+    "total": {
+     "": {
+      "fresh": 2700,
+      "cached": 300,
+      "written": 0,
+      "output": 30
+     }
+    }
+   }
+  },
+  {
+   "type": "started",
+   "sessionId": "00000000-0000-0000-0000-000000000000"
+  },
+  {
+   "type": "text",
+   "text": "ok"
+  },
+  {
+   "type": "done",
+   "text": "ok",
+   "tokens": {
+    "total": {
+     "": {
+      "fresh": 9000,
+      "cached": 1000,
+      "written": 0,
+      "output": 100
+     }
+    }
+   }
+  },
+  {
+   "type": "started",
+   "sessionId": "00000000-0000-0000-0000-000000000000"
+  },
+  {
+   "type": "text",
+   "text": "ok"
+  },
+  {
+   "type": "done",
+   "text": "ok",
+   "tokens": {
+    "total": {
+     "": {
+      "fresh": 13500,
+      "cached": 1500,
+      "written": 0,
+      "output": 150
+     }
+    }
+   }
+  }
+ ],
+ "continued.jsonl": [
+  {
+   "type": "done",
+   "text": "ok",
+   "costUsd": 0.0003277,
+   "durationMs": 10049,
+   "tokens": {
+    "total": {
+     "claude-haiku-5-5": {
+      "fresh": 2,
+      "cached": 0,
+      "written": 2604,
+      "output": 4
+     }
+    },
+    "turn": {
+     "fresh": 2,
+     "cached": 0,
+     "written": 2604,
+     "output": 4
+    }
+   }
+  },
+  {
+   "type": "done",
+   "text": "lamp",
+   "costUsd": 0.00035888,
+   "durationMs": 960,
+   "tokens": {
+    "total": {
+     "claude-haiku-5-5": {
+      "fresh": 6,
+      "cached": 2603,
+      "written": 2622,
+      "output": 9
+     }
+    },
+    "turn": {
+     "fresh": 4,
+     "cached": 2603,
+     "written": 18,
+     "output": 5
+    }
+   }
+  },
+  {
+   "type": "done",
+   "text": "lamp lamp lamp",
+   "costUsd": 0.000393365,
+   "durationMs": 891,
+   "tokens": {
+    "total": {
+     "claude-haiku-5-5": {
+      "fresh": 10,
+      "cached": 5224,
+      "written": 2641,
+      "output": 20
+     }
+    },
+    "turn": {
+     "fresh": 4,
+     "cached": 2621,
+     "written": 19,
+     "output": 11
+    }
+   }
+  },
+  {
+   "type": "failed",
+   "error": "[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null",
+   "costUsd": 0.0008247899999999999,
+   "tokens": {
+    "total": {
+     "claude-haiku-5-5": {
+      "fresh": 14,
+      "cached": 7864,
+      "written": 2670,
+      "output": 822
+     }
+    }
+   }
+  },
+  {
+   "type": "done",
+   "text": "ok",
+   "costUsd": 0.00098238,
+   "durationMs": 857,
+   "tokens": {
+    "total": {
+     "claude-haiku-5-5": {
+      "fresh": 18,
+      "cached": 10533,
+      "written": 3698,
+      "output": 826
+     }
+    },
+    "turn": {
+     "fresh": 4,
+     "cached": 2669,
+     "written": 1028,
+     "output": 4
+    }
+   }
   }
  ]
 }

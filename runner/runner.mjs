@@ -29,6 +29,7 @@ import { isHiddenPiece } from './stream-json.mjs'
 import { contained, sandboxProblem } from './sandbox.mjs'
 import { conversationGone } from './stream-json.mjs'
 import { tailnetOf } from './tailscale.mjs'
+import { hiddenNames, spentAt } from './tokens.mjs'
 import { build, canCheckAgain, checkAgain, checkAttempt, forgetOld, invalidJob, tryChecks } from './work.mjs'
 import { ANYWHERE } from './command.mjs'
 
@@ -196,7 +197,8 @@ export function createRunner({
 
   function queue(run, event) {
     run.seq += 1
-    run.pending.push(withMarksThatFit({ seq: run.seq, ...redactAll(event, secrets), ...(isHiddenPiece(event) && { text: event.text }), ...(ENDS.has(event.type) && run.spent) }))
+    const { tokens, ...sent } = { ...event, ...(ENDS.has(event.type) && run.spent) }
+    run.pending.push(withMarksThatFit({ seq: run.seq, ...redactAll(sent, secrets), ...(isHiddenPiece(event) && { text: event.text }), ...(tokens && { tokens: hiddenNames(tokens, secrets) }) }))
   }
 
   function emit(run, event) {
@@ -432,6 +434,7 @@ export function createRunner({
     return build(job, {
       ...buildContext(run), agent, model, prompt, limitMs: buildMs, ...agentFor(run, source),
       onAgent: () => dispatch(run, { type: 'spawned' }), onDone: () => dispatch(run, { type: 'finished' }),
+      onSpent: event => { run.spent = spentAt(event) },
       onBuilt: built => { run.built = redactAll(built, secrets); save(run) },
     }).finally(() => source?.close())
   }
@@ -448,6 +451,7 @@ export function createRunner({
   }
 
   async function finishBuilt(run, left = 0) {
+    run.spent = spentAt({ ...run.built, type: 'done' })
     blocked = await sandbox.problem()
     return checkAgain(run.built, { ...buildContext(run), left })
   }
@@ -589,7 +593,7 @@ export function createRunner({
     const { child, identity: command, stop } = launched
     Object.assign(run, { child, stop, over: launched.closed, ...(command && { pid: child.pid, command }) })
     dispatch(run, { type: 'spawned' })
-    const parse = parser({ cwd: run.cwd, streams: run.streams, secrets })
+    const parse = parser({ cwd: run.cwd, streams: run.streams, model, secrets })
     run.rest = parse.rest
     const named = event => event.type === 'started' ? { ...event, ...(!event.model && model && { model }), ...(run.seen && { read: run.seen }) } : event
     const ending = createEnding(source ? undefined : accounts.hears(run.agent))
@@ -605,7 +609,7 @@ export function createRunner({
       for (const event of parse(line)) {
         if (ending.take(event)) {
           const { outcome } = ending
-          if (event === outcome && event.costUsd !== undefined) run.spent = { costUsd: event.costUsd, ...(event.type === 'done' && { finished: true }) }
+          if (event === outcome) run.spent = spentAt(event)
           if (outcome?.type === 'done' && !run.overdue) clearTimeout(run.checkTimer)
           if (outcome?.type === 'done' && !questionOf(outcome.text) && run.agent === 'claude' && run.state === 'running') run.early ??= uploadEarly(run)
         }
@@ -652,7 +656,7 @@ export function createRunner({
       }
       const error = outcome?.error ?? (stderr.trim().split('\n').at(-1) || `${name} exited with code ${code} before it finished.`)
       const refused = agentEnded(run, error, source)
-      if (run.draft) return deliverDraft(run, outcome?.costUsd)
+      if (run.draft) return deliverDraft(run)
       run.gone = conversationGone(run.resumeSessionId, `${outcome?.error ?? ''}\n${stderr}`)
       const known = run.gone || run.overdue || refused || outcome?.reason
       if (!known && limit === undefined) return closed(code, ending.limit ?? (source ? null : await limitNow(run.agent, { command: commands[run.agent], home, signal: (run.asking = new AbortController()).signal })))
@@ -738,7 +742,7 @@ export function createRunner({
     }
   }
 
-  const deliverDraft = (run, costUsd) => dispatch(run, { type: 'ended', event: { type: 'done', text: run.checkReply || CHECKS[run.checkMarker].unchecked, files: [run.draft.fileId], unchecked: true, ...(costUsd !== undefined && { costUsd }) } })
+  const deliverDraft = run => dispatch(run, { type: 'ended', event: { type: 'done', text: run.checkReply || CHECKS[run.checkMarker].unchecked, files: [run.draft.fileId], unchecked: true, ...run.spent } })
 
   const sendFile = (run, file, draft) => api.artifact(run.id, run.leaseToken, file.path, file.full, file.sha, AbortSignal.any([run.work.signal, lifetime.signal]), draft)
 
