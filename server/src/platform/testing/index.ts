@@ -21,6 +21,7 @@ import { createOutbox } from '../outbox.ts'
 export { fixedClock, type FixedClock } from '../clock.ts'
 export { memoryMail, type MemoryMail } from '../mail.ts'
 export { assertLinearWork } from './work.ts'
+export { countAccount, eraseAccount, keptTables, ownsAddress, type EraseOptions } from '../erase.ts'
 
 export const TEST_SITE_ORIGIN = 'https://legan.test'
 export const TEST_TASK_ORIGIN = 'https://task.legan.test'
@@ -326,4 +327,4 @@ export async function testApp(modules: readonly Module[], options: TestPlatformO
     throw error
   }
 }
-export { holdBack } from './outbox.ts'
+export { holdBack, outboxMessages } from './outbox.ts'

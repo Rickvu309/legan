@@ -723,6 +723,7 @@ export type Store = {
   answersOf(q: Queryable, accountId: AccountId, order: string): Promise<WorkAnswer[]>
   find(accountId: AccountId, runId: RunId): Promise<RunView | null>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
+  unfinished(accountId: AccountId): Promise<RunId[]>
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
   onPoll(poll: PollRequest): Promise<RunnerCommand[]>
   report(machine: Machine, runId: RunId, leaseToken: string, events: IncomingEvent[]): Promise<{ stop?: true }>
@@ -1279,6 +1280,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return one(db, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2`, [accountId, runId])
   }
 
+  async function unfinished(accountId: AccountId): Promise<RunId[]> {
+    const { rows } = await db.query<{ id: RunId }>("select id from runs_runs where account_id = $1 and state in ('queued', 'running', 'stopping') order by n", [accountId])
+    return rows.map(row => row.id)
+  }
+
   async function stop(accountId: AccountId, runId: RunId): Promise<RunView | null> {
     return db.tx(async tx => {
       const row = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 for update`, [accountId, runId])
@@ -1576,8 +1582,12 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       return { fileId: first, sha256: hint }
     }
     const ref = await stored.put(row.account_id, { name: path.split('/').at(-1) ?? path, body, source: 'run' })
-    await db.query('insert into runs_artifacts (run_id, path, sha256, file_id, created_at) values ($1, $2, $3, $4, $5) on conflict do nothing', [runId, path, ref.sha256, ref.id, clock.now()])
-    const fileId = (await saved(ref.sha256)) ?? ref.id
+    await db.query('insert into runs_artifacts (run_id, path, sha256, file_id, created_at) select id, $2, $3, $4, $5 from runs_runs where id = $1 for key share on conflict do nothing', [runId, path, ref.sha256, ref.id, clock.now()])
+    const fileId = await saved(ref.sha256)
+    if (!fileId) {
+      await stored.remove(row.account_id, ref.id)
+      throw notFound()
+    }
     await remember(fileId)
     logFor(row).info('runs.artifact_saved', { fileId, size: ref.size, ...(fileId !== ref.id && { duplicate: ref.id }) })
     return { fileId, sha256: ref.sha256 }
@@ -1894,6 +1904,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       return row ? view(row) : null
     },
     holdRunning,
+    unfinished,
     stop,
     onPoll,
     report,

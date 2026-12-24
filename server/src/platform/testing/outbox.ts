@@ -7,3 +7,7 @@ export async function holdBack(platform: Pick<Platform, 'db'>, topic: string, ke
     await platform.db.query(`update platform_outbox set delivered_at = null where ${waiting}`, [topic, keyStart])
   }
 }
+
+export async function outboxMessages({ db }: Pick<Platform, 'db'>): Promise<Array<{ topic: string; delivered: boolean; payload: unknown }>> {
+  return (await db.query<{ topic: string; delivered: boolean; payload: unknown }>('select topic, delivered_at is not null as delivered, payload from platform_outbox order by id')).rows
+}

@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto'
 import { Readable } from 'node:stream'
+import { setTimeout as sleep } from 'node:timers/promises'
 import type { ReadableStream as WebReadableStream } from 'node:stream/web'
 import { Busboy, type BusboyInstance } from '@fastify/busboy'
 import type { Context } from 'hono'
 import { z } from 'zod'
-import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type RunId, type Tx } from '../../platform/index.ts'
+import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type ModuleHandle, type RunId, type Tx } from '../../platform/index.ts'
 import type { WorkAnswer } from '../../../../shared/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
@@ -379,12 +380,23 @@ export const runs: Module<RunsHandle> = {
       return best && { sessionId: best.sessionId, runId: best.runId, state: best.state }
     }
 
-    const handle: RunsHandle = {
+    const handle: RunsHandle & ModuleHandle = {
       start,
       answer,
       rerun,
       stop: (accountId, runId) => store.stop(accountId, runId),
       get: (accountId, runId) => store.find(accountId, runId),
+      erase: {
+        async stop(accountId, waitMs) {
+          for (const runId of await store.unfinished(accountId)) await store.stop(accountId, runId)
+          for (const end = Date.now() + waitMs; Date.now() < end && (await store.unfinished(accountId)).length; ) await sleep(500)
+        },
+        lock: 'select 1 from runs_runs where account_id = (select id from erasing) order by n for update',
+        rows: {
+          runs_events: 'run_id in (select id from runs_runs where account_id = (select id from erasing))',
+          runs_artifacts: 'run_id in (select id from runs_runs where account_id = (select id from erasing))',
+        },
+      },
       holdRunning: store.holdRunning,
       events: (accountId, runId, after = 0, wait) => store.eventPage(accountId, runId, after, wait),
       buildOf: (tx, accountId, attempt) => store.buildOf(tx, accountId, attempt),

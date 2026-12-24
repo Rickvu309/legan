@@ -212,6 +212,12 @@ export const machines: Module<MachinesHandle> = {
     }
 
     return {
+      erase: {
+        async stop(accountId) {
+          for (const { id: machineId } of await store.list(accountId)) await store.revoke(accountId, machineId, () => endHeld(machineId))
+        },
+        keeps: { machines_pair_failures: 'network addresses that gave a wrong code, without an account, deleted after ten minutes' },
+      },
       requireMachine,
       onPoll(next) {
         if (handler) throw new Error('machines.onPoll already has a handler. Only one module may answer runner polls.')
