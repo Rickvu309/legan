@@ -17,6 +17,7 @@ import { createProxyHost, proxiedAgent } from './proxy.mjs'
 import { errorLine, redactAll } from './redact.mjs'
 import { reportSources } from './own-sources.mjs'
 import { forgetSources, managedSettings, openSource, secretsOf } from './source.mjs'
+import { watchNetwork } from './network.mjs'
 import { reportRepos, savedRepos } from './repos.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
 import { contained, sandboxProblem } from './sandbox.mjs'
@@ -50,7 +51,7 @@ export function createRunner({
   home, api, commands = { claude: 'claude', codex: 'codex' }, log = line => console.log(line),
   killGraceMs = 3000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, clock = Date.now,
   probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, modelListMs, compactBytes = 1 << 20, version, saveDelayMs = 250, transfers = 4, checkMs = 3 * 60 * 1000, draftWaitMs = 2000, onNewest = () => {},
-  buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, sandbox = { problem: sandboxProblem, contained }, network = tailnetOf(api.origin), managed = managedSettings,
+  buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, networkMs, sandbox = { problem: sandboxProblem, contained }, network = tailnetOf(api.origin), managed = managedSettings,
 } = {}) {
   const state = home.readState()
   state.folders ??= {}
@@ -68,6 +69,7 @@ export function createRunner({
   }
   const host = createProxyHost({ home, api, signedIn, commands, log, killGraceMs, onChange: () => refreshPoll(), onEnded: (agent, error) => void accounts.ended(agent, error), ...network })
   const hub = createHubJoin({ home, api, network, version, log, lookMs: wakeCheckMs, onChange: () => refreshPoll(), onRevoked: () => revoke() })
+  const around = watchNetwork({ home, network, everyMs: networkMs })
   let gitHub = null
   let probing = null
   let lookedAt = null
@@ -945,7 +947,7 @@ export function createRunner({
         const running = [...runs.values()].filter(r => UNSETTLED.has(r.state)).map(r => r.id)
         const news = facts()
         polling = { sent: JSON.stringify(news), cut }
-        answer = await api.poll({ ...news, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), running, version }, AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
+        answer = await api.poll({ ...news, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...around.report(), running, version }, AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
       } catch (error) {
         if (lifetime.signal.aborted) break
         if (error instanceof Revoked) return revoke()

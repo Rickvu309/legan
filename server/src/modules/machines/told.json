@@ -23,7 +23,18 @@
       "hub": "Your hub is on",
       "proxy": "You share this computer's accounts",
       "sources": "An AI address of your own is saved",
-      "sourcesHeld": "Only that there is one"
+      "sourcesHeld": "Only that there is one",
+      "network": "Whether Tailscale works on the computer"
+    }
+  },
+  "network.ts networkSchema": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "tailscale": "Whether Tailscale works on the computer",
+      "keyExpiresAt": "when its Tailscale key expires",
+      "blocksIncoming": "whether it blocks incoming connections",
+      "mark": "a scrambled mark of your Tailscale network",
+      "sharing": "whether it shares its accounts"
     }
   },
   "poll.ts agentSchema": {
