@@ -1,6 +1,6 @@
 import routes from 'virtual:legan-page-routes'
 import { FRAME_WIDE_FROM, SIDEBAR_SIZE, sidebarInitial, storedSidebarWidth, type SidebarSize } from './design-system/frameSizes.ts'
-import { ownFrame } from './frames.ts'
+import { layoutOf, ownFrame } from './frames.ts'
 import { pageResolver } from './lib/routeMatch.ts'
 import { SIDEBARS } from './shell/home.ts'
 
@@ -9,7 +9,7 @@ try {
   const route = pageResolver(routes)(path)?.route
   const own = ownFrame(route)
   const root = document.documentElement
-  if (!own && route?.layout === 'home') {
+  if (layoutOf(route) === 'home') {
     root.style.setProperty('--boot-side', storedSidebarWidth(SIDEBARS.home.id) + 'px')
     root.setAttribute('data-boot-frame', '')
   }
