@@ -9,6 +9,7 @@ import { available, hiddenPath } from '../../lib/available.ts'
 import { shownHost } from '../../lib/mode.ts'
 import { openCustomize } from '../org/Sidebar.tsx'
 import { Page, TextField, setIn, initialsOf } from './kit.tsx'
+import { Sessions } from './sessions.tsx'
 
 function useMe() {
   const people = useStore(s => s.people)
@@ -29,7 +30,6 @@ export function Account() {
   const ws = useStore(s => s.workspace)
   const teams = useStore(s => s.teams)
   const username = useStore(s => s.settings.username)
-  const sessions = useStore(s => s.sessions)
   const pop = usePopover<HTMLButtonElement>()
   const myTeams = teams.filter(t => t.members.includes(me.id) && !t.archived).map(t => t.name)
   const uname = me.username ?? username?.[me.id] ?? me.email.split('@')[0]!
@@ -76,15 +76,7 @@ export function Account() {
         </SettingsCard>
       </SettingsSection>
 
-      {available('sessions') && <SettingsSection title="Sessions" description="Devices signed in to your account.">
-        <SettingsCard>
-          {sessions.map(s => (
-            <SettingsRow key={s.id} label={`${s.device} in ${s.place}`} description={s.note} control={s.current
-              ? 'Current session'
-              : <Button onClick={() => { update(st => ({ sessions: st.sessions.filter(x => x.id !== s.id) })); toast('Signed out of ' + s.device) }}>Sign out</Button>} />
-          ))}
-        </SettingsCard>
-      </SettingsSection>}
+      <Sessions />
     </Page>
   )
 }

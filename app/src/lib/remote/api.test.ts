@@ -359,3 +359,20 @@ test('export downloads the document file under the name the server gives it, and
   assert.equal(fileNameOf(`attachment; filename="x.docx"; filename*=UTF-8''%E0%A4%A`), 'x.docx')
   assert.equal(fileNameOf(null), null)
 })
+
+test('sessions are listed and ended, and one that ended a moment ago counts as ended', async () => {
+  const session = { id: 'sess_1', current: false, browser: 'Chrome on Linux', signedInAt: '2026-12-01T08:00:00.000Z', lastUsedAt: '2026-12-24T08:00:00.000Z' }
+  const { calls, fetch } = recorder((url, init) => {
+    if (init.method === 'GET') return json(200, { sessions: [session] })
+    if (url.endsWith('sess_ended')) return json(404, { error: { code: 'not_found', message: 'That session has already ended.' } })
+    if (url.endsWith('sess_down')) return json(500)
+    return json(204)
+  })
+  const { sessions } = createApi({ fetch })
+  assert.deepEqual(await sessions.list(), [session])
+  assert.equal(await sessions.end('sess_1'), undefined)
+  assert.equal(await sessions.end('sess_ended'), undefined)
+  assert.equal(await sessions.endOthers(), undefined)
+  assert.equal((await caught(sessions.end('sess_down'))).status, 500)
+  assert.deepEqual(calls.map(call => `${call.method} ${call.url}`), ['GET /api/auth/sessions', 'DELETE /api/auth/sessions/sess_1', 'DELETE /api/auth/sessions/sess_ended', 'DELETE /api/auth/sessions', 'DELETE /api/auth/sessions/sess_down'])
+})

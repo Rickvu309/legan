@@ -54,7 +54,7 @@ const NAV: NavGroup[] = [
   { items: [{ id: 'overview', label: 'Overview', icon: 'sOverview', to: '/settings', words: 'home summary' }] },
   { group: 'Account', items: [
     { id: 'preferences', label: 'Preferences', icon: 'sPrefs', to: '/settings/preferences', words: 'general default home view display names first day week language time format review sources' },
-    { id: 'account', label: 'Profile', icon: 'sAccount', to: '/settings/account', words: 'account profile avatar email name username sessions sign out' },
+    { id: 'account', label: 'Profile', icon: 'sAccount', to: '/settings/account', words: 'account profile avatar email name username sessions browsers devices logged in log out sign out' },
     { id: 'notifications', label: 'Notifications', icon: 'sNotif', to: '/settings/notifications', words: 'digest email desktop alerts mentions drafts agents' },
     { id: 'appearance', label: 'Appearance', icon: 'sAppearance', to: '/settings/appearance', words: 'interface theme dark light system sidebar customize' },
     { id: 'computer', label: 'Computers', icon: 'computer', to: '/settings/agents/computer', words: 'local agents claude code codex worker runner model sandbox device computers add remove' },
@@ -117,7 +117,6 @@ function parentOf(section: string | undefined, id: string | undefined): string |
 
 const HIDDEN_ROWS = new Set([
   ...available('usage') ? [] : ['Drafts this month'],
-  ...available('sessions') ? [] : ['Sessions'],
   ...available('agentAccess') ? [] : ['Who can assign work', 'Share draft feedback'],
   ...available('reviews') ? [] : ['Send email', 'Show sources beside drafts'],
   ...available('billing') ? [] : ['Welcome message', 'Announcements'],

@@ -441,7 +441,7 @@ test('a live connection from before the switch ends, at the next request or the 
   assert.equal(await asksOnBeat(), 0, 'a closed connection is forgotten')
 })
 
-test('a live connection ends when its browser belongs to someone else now, at the next request or the next beat', async t => {
+async function twoAddresses(t: test.TestContext) {
   const edgeSecret = 'edge-secret-0123456789-abcdefghijkl'
   const jobs: Array<() => unknown> = []
   const shared = { ...(await testPlatform({ edgeSecret, taskOrigin: TEST_TASK_ORIGIN })), every: (_ms: number, job: () => unknown) => void jobs.push(job) }
@@ -453,9 +453,9 @@ test('a live connection ends when its browser belongs to someone else now, at th
   const beat = async () => {
     for (const job of jobs) await job()
   }
-  const ask = async (origin: string, path: string, cookie = '', body?: unknown, at = server) =>
+  const ask = async (origin: string, path: string, cookie = '', body?: unknown, at = server, method = body === undefined ? 'GET' : 'POST') =>
     at.request(path, {
-      method: body === undefined ? 'GET' : 'POST',
+      method,
       headers: { 'x-legan-edge': edgeSecret, 'x-legan-origin': origin, 'x-legan-sign-in': said, origin, 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
@@ -481,7 +481,11 @@ test('a live connection ends when its browser belongs to someone else now, at th
     await stream.until(() => stream.events.some(event => event.event === 'ready'))
     return stream
   }
+  return { shared, elsewhere, beat, ask, signIn, handOver, listen }
+}
 
+test('a live connection ends when its browser belongs to someone else now, at the next request or the next beat', async t => {
+  const { shared, elsewhere, beat, ask, signIn, handOver, listen } = await twoAddresses(t)
   const ada = await signIn('ada@example.com')
   const adaAtTask = await handOver(ada)
   assert.equal((await ask(TEST_TASK_ORIGIN, '/api/sync/stream?after=0', adaAtTask)).status, 401)
@@ -503,4 +507,21 @@ test('a live connection ends when its browser belongs to someone else now, at th
   await again.until(again.ended)
   shared.clock.advance(6000)
   assert.equal((await inMemory()).status, 401)
+})
+
+test('ending another session ends its live connection at an app too, and leaves the current one open', async t => {
+  const { beat, ask, signIn, handOver, listen } = await twoAddresses(t)
+  const [laptop, phone] = [await signIn('ada@example.com'), await signIn('ada@example.com')]
+  const atTask = async (person: typeof laptop) => `${await handOver(person)}; ${person.family}`
+  const [laptopAtTask, phoneAtTask] = [await atTask(laptop), await atTask(phone)]
+  const [stays, ends] = [await listen(laptopAtTask), await listen(phoneAtTask)]
+  const { sessions } = (await (await ask(TEST_TASK_ORIGIN, '/api/auth/sessions', laptopAtTask)).json()) as { sessions: { id: string; current: boolean }[] }
+  assert.deepEqual(sessions.map(session => session.current), [true, false])
+  assert.equal((await ask(TEST_TASK_ORIGIN, `/api/auth/sessions/${sessions[1]?.id}`, laptopAtTask, undefined, undefined, 'DELETE')).status, 204)
+  await ends.until(ends.ended)
+  assert.equal((await ask(TEST_TASK_ORIGIN, '/api/sync/snapshot', phoneAtTask)).status, 401)
+  assert.equal((await ask(TEST_SITE_ORIGIN, '/api/auth/session', `${phone.session}; ${phone.family}`)).status, 401)
+  await beat()
+  assert.equal(stays.ended(), false)
+  await stays.cancel()
 })

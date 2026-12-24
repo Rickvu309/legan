@@ -12,6 +12,7 @@ export const GRAMMAR = [
   ['sign-in builder', 'the same, for a new account that is on the server’s list of workspaces that may build'],
   ['open <path>', 'a path on the site, such as /login or /<slug>/workbench, or {link}, the link that copy-link, mail-link or telegram-link kept'],
   ['tab <name>', 'work in that browser tab from now on, and open it when it is new; the tab before it goes to the background, hidden from its page; the drive starts in tab A, and every tab shares one signed-in browser'],
+  ['tab <name> in another browser', 'the same for a new tab in a browser of its own, which starts signed out and shares nothing with the others'],
   ['close-tab <name>', 'close that tab, as a person does; it must not be the tab in use'],
   ['still-open', 'the page in this tab is the one the drive last opened there: it was not loaded again and the browser did not leave it'],
   ['address old|new|factory', 'on a stack with every address, use that one from now on for open, go, sign-in and the server steps; the drive starts at the old one'],
@@ -182,7 +183,10 @@ const PARSERS = {
     if (!rest.startsWith('/')) refuse(`"go ${rest}" needs a route that starts with /, such as go /workbench`)
     return { route: rest }
   },
-  tab: rest => ({ name: needs('tab', rest, 'tab <name>') }),
+  tab: rest => {
+    const [, name, another] = /^(.*?)( ?\bin another browser)?$/.exec(rest)
+    return { name: needs('tab', name, 'tab <name>'), ...(another ? { another: true } : {}) }
+  },
   'close-tab': rest => ({ name: needs('close-tab', rest, 'close-tab <name>') }),
   'still-open': bare('still-open'),
   'session-expires': bare('session-expires'),

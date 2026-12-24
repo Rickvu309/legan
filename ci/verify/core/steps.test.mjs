@@ -10,6 +10,7 @@ const EXAMPLES = {
   'go <route>': ['go /workbench', { verb: 'go', route: '/workbench' }],
   reload: ['reload', { verb: 'reload' }],
   'tab <name>': ['tab B', { verb: 'tab', name: 'B' }],
+  'tab <name> in another browser': ['tab B in another browser', { verb: 'tab', name: 'B', another: true }],
   'close-tab <name>': ['close-tab A', { verb: 'close-tab', name: 'A' }],
   'session-expires': ['session-expires', { verb: 'session-expires' }],
   'kept-page held|answers': ['kept-page held', { verb: 'kept-page', held: true }],
