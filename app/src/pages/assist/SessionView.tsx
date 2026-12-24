@@ -13,6 +13,7 @@ import { AGENT_NAME, DOING, STATE_LABEL, isLive, latestRun, runSeconds, sessionS
 import { computersOf, modelName } from '../../lib/agent/computer.ts'
 import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.ts'
 import { checkingOn, computerList, runFacts, waitingForComputer, waitingOf, withConfirmation } from './waiting.ts'
+import { limitTitle, resetLine } from './planLimit.ts'
 import { pendingRerun, withRerun } from './rerun.ts'
 import { useDraft } from './drafts.ts'
 import { keepExtras, useKeptExtras } from './keptExtras.ts'
@@ -45,7 +46,7 @@ type Activity = SessionActivity & { discard?: (() => void) | undefined }
 
 type Session = Partial<Omit<AgentSession, 'id' | 'issue' | 'agent' | 'runs' | 'activities'>> & Pick<AgentSession, 'id' | 'issue' | 'agent'> & { runs: Run[]; activities: Activity[] }
 
-type Shown = Omit<Activity, 'reason'> & { reason?: string | null | undefined; reply?: string | undefined; note?: string | null | undefined }
+type Shown = Omit<Activity, 'reason'> & { reason?: string | null | undefined; resets?: string | null | undefined; reply?: string | undefined; note?: string | null | undefined }
 
 type LooseShown = Omit<Shown, 'id' | 'at'> & Partial<Pick<Shown, 'id' | 'at'>>
 
@@ -359,6 +360,11 @@ function endLine(run: Run, last: Shown | undefined) {
   return 'Legan finished.'
 }
 
+function atLimit(run: Run, a: Shown | null | undefined) {
+  if ((a?.reason ?? run.reason) !== 'plan_limit') return null
+  return { title: limitTitle(run.limit), resets: resetLine(run.limit) }
+}
+
 const againLabel = (kind: EndKind, run: Run, a: Shown | null | undefined) => (a?.reason ?? run.reason) === 'runner_restarted' ? END_ACTION.lost : END_ACTION[kind]
 
 function keepFocus(button: HTMLElement) {
@@ -383,7 +389,7 @@ function RunEnd({ kind, run, a, onAgain, refused, className = '' }: { kind: EndK
           {a?.body && <p className="ses-note">{a.body}</p>}
         </div>
       ) : kind === 'failed' ? (
-        <Activity a={{ type: 'error', ...a, body: a?.body ?? run.error }} />
+        <Activity a={{ type: 'error', ...a, body: a?.body ?? run.error, ...atLimit(run, a) }} />
       ) : (
         <p className="ses-note">{kind === 'interrupted' ? 'Stopped before finishing.' : 'You stopped Legan.'}</p>
       )}
@@ -592,6 +598,7 @@ const Activity = memo(function Activity({ a, answered = false, className = '', o
       : <div className={'ses-response ' + className}><Typed text={a.body!} /></div>
     case 'error': return (
       <Callout tone="error" title={a.title ?? (a.reason === 'sandbox' ? 'Codex can’t write files on this computer' : 'Legan couldn’t finish')} className={'ses-callout ' + className}>
+        {a.resets && <p>{a.resets}</p>}
         <p>{a.body}</p>
         {a.reason === 'sandbox' && <Button size="sm" onClick={() => navigate(COMPUTER_LINK)}>Fix in Router</Button>}
       </Callout>

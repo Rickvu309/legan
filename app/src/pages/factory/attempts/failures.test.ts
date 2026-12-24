@@ -32,6 +32,17 @@ test('a computer or account reason names it and carries its own way out', () => 
   assert.equal(failureOf(attempt('failed', 'tree_too_large'))?.title, 'client-portal is too large to send to Workstation')
 })
 
+test('a build stopped at a plan’s limit says which limit and keeps the program’s own text', () => {
+  const past = { window: 'five_hour', resetsAt: '2020-01-05T10:00:00.000Z' }
+  const failure = failureOf({ ...attempt('failed', 'plan_limit', 'Claude usage limit reached.'), limit: past })
+  assert.deepEqual([failure?.title, failure?.about], ['Stopped at your plan’s five-hour limit', 'm2'])
+  assert.match(failure!.text, /^It was due to reset Jan 5, 2020, \d{1,2}:00 [AP]M\. Claude usage limit reached\.$/)
+  assert.match(failureOf({ ...attempt('failed', 'plan_limit'), limit: { resetsAt: new Date(Date.now() + 3 * 86400000).toISOString() } })!.text, /^It resets \w{3} \d{1,2}, .+\.$/)
+  assert.deepEqual(failureOf(attempt('failed', 'plan_limit', 'Out of credits.')), { title: 'Stopped at your plan’s limit', text: 'Out of credits.', about: 'm2' })
+  assert.deepEqual(failureOf({ ...attempt('failed', 'plan_limit', 'Out of credits.'), limit: { window: 'monthly' } }), { title: 'Stopped at your plan’s limit', text: 'Out of credits.', about: 'm2' })
+  assert.equal(reasonOf(attempt('failed', 'plan_limit', 'Out of credits.')), 'Stopped at your plan’s limit')
+})
+
 test('a reason nobody knows shows the server’s own sentence, and so does none at all', () => {
   assert.deepEqual(failureOf(attempt('failed', 'something_new', 'The disk is full.')), { title: 'The build failed', text: 'The disk is full.', about: 'm1' })
   assert.equal(failureOf(attempt('failed', 'constructor', 'The disk is full.'))?.title, 'The build failed')

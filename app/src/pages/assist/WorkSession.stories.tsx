@@ -65,7 +65,7 @@ type Play = NonNullable<Story['play']>
 
 type ComputerStatus = 'online' | 'offline'
 
-type CodeSession = { live?: boolean; starting?: boolean; stopping?: boolean; stopped?: boolean; failed?: boolean | 'restarted'; lost?: boolean; interrupted?: boolean; asking?: boolean; rerun?: boolean; computer?: ComputerStatus | null; runs?: number; withDocument?: boolean; waiting?: keyof typeof REASON | null; issue?: string | null }
+type CodeSession = { live?: boolean; starting?: boolean; stopping?: boolean; stopped?: boolean; failed?: boolean | 'restarted' | 'limit'; lost?: boolean; interrupted?: boolean; asking?: boolean; rerun?: boolean; computer?: ComputerStatus | null; runs?: number; withDocument?: boolean; waiting?: keyof typeof REASON | null; issue?: string | null }
 
 type StepState = NonNullable<Activity['action']>['state']
 
@@ -111,7 +111,7 @@ function codeSession({ live = false, starting = false, stopping = false, stopped
     const state: RunState = last && (waiting || starting) ? 'queued' : last && live ? 'running' : last && stopping ? 'stopping' : last && (stopped || interrupted) ? 'stopped' : last && failed ? 'failed' : last && lost ? 'lost' : last && asking ? 'waiting_input' : 'done'
     const claimedAt = ago(30 - i)
     const lostAt = new Date(Date.parse(claimedAt) + 42000).toISOString()
-    list.push({ id: run, state, startedAt: claimedAt, claimedAt, ...(state === 'lost' ? { lostAt } : state !== 'running' && state !== 'stopping' && { endedAt: ago(29 - i) }), ...(last && interrupted && { interrupted: true }), agent: 'claude', model: 'sonnet' })
+    list.push({ id: run, state, startedAt: claimedAt, claimedAt, ...(state === 'lost' ? { lostAt } : state !== 'running' && state !== 'stopping' && { endedAt: ago(29 - i) }), ...(last && interrupted && { interrupted: true }), ...(state === 'failed' && failed === 'limit' && { reason: 'plan_limit', limit: { window: 'five_hour', resetsAt: ago(-120) } }), agent: 'claude', model: 'sonnet' })
     if (!(last && rerun)) activities.push({ id: run + '-ask', runId: run, at: ago(30 - i), type: 'prompt', body: i === 2 ? 'Add a short Risks section, like our other due diligence memos.' : `Check the clause numbers again, pass ${i}.` })
     if (state === 'queued') continue
     activities.push(
@@ -122,7 +122,7 @@ function codeSession({ live = false, starting = false, stopping = false, stopped
     if (state === 'done') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'response', body: 'The memo has a **Risks** section now, in the same order as our other memos.' })
     if (state === 'waiting_input') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'elicitation', body: 'Should the risks sit under Findings, or in a section of their own?' })
     if (state === 'lost') activities.push({ id: run + '-end', runId: run, at: lostAt, type: 'error', signal: 'lost', computer: 'Bàn làm việc', title: 'Lost contact with “Bàn làm việc”', body: 'Legan stopped hearing from this computer. It may have done part of the work.' })
-    if (state === 'failed') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'error', body: failed === 'restarted' ? RESTARTED : 'The land certificate could not be read.', ...(failed === 'restarted' && { reason: 'runner_restarted' }) })
+    if (state === 'failed') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'error', body: failed === 'restarted' ? RESTARTED : failed === 'limit' ? 'Claude usage limit reached.' : 'The land certificate could not be read.', ...(failed === 'restarted' && { reason: 'runner_restarted' }), ...(failed === 'limit' && { reason: 'plan_limit' }) })
     if (state === 'stopped') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'response', signal: 'stop', body: 'Stopped before finishing.' })
   }
   if (computer) update(s => ({ computer: { ...s.computer, name: 'Bàn làm việc', status: computer as ThisComputer['status'] } }))
@@ -597,6 +597,18 @@ export const SessionFailed: Story = {
     await waitFor(() => expect(row).toHaveClass('is-failed'))
     await expect(row).toHaveTextContent('The land certificate could not be read.')
     await waitFor(() => expect(within(thread(canvasElement)).getByText('The land certificate could not be read.')).toBeVisible())
+    await expect(endActions(canvasElement)).toEqual(['Try again'])
+  },
+}
+
+export const SessionAtPlanLimit: Story = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, failed: 'limit' }) }),
+  name: 'Session at the plan’s limit',
+  play: async ({ canvasElement }) => {
+    const t = await waitFor(() => within(thread(canvasElement)))
+    await waitFor(() => expect(t.getByText('Stopped at your plan’s five-hour limit')).toBeVisible())
+    await expect(t.getByText(/^It resets (tomorrow )?at \d{1,2}:\d{2}\s[AP]M\.$/)).toBeVisible()
+    await expect(t.getByText('Claude usage limit reached.')).toBeVisible()
     await expect(endActions(canvasElement)).toEqual(['Try again'])
   },
 }
