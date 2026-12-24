@@ -12,6 +12,7 @@ import { legan } from './home.mjs'
 import { hubCommand } from './hub-command.mjs'
 import { removeHub } from './hub-service.mjs'
 import { proxyCommand } from './proxy.mjs'
+import { proxySwitch } from './proxy-switch.mjs'
 import { errorLine } from './redact.mjs'
 import { installLines, repo } from './repos.mjs'
 import { leave, restarts, within } from './restart.mjs'
@@ -25,8 +26,8 @@ export const VERSION = pkg.version
 const LOG_LIMIT = 5 * 1024 * 1024
 const RESTART_AFTER_MS = 5000
 const TAKE_NEWER_MS = 2 * 60 * 1000
-const FRESH_COMMAND = 'Copy a fresh command from Legan (Settings, Computers) and run it again.'
-const DISCONNECTED = 'This computer was disconnected in Legan, so the runner has stopped and will not start again by itself. To connect it again, copy a fresh command from Legan (Settings, Computers) and run it.'
+const FRESH_COMMAND = 'Copy a fresh command from Legan (Router) and run it again.'
+const DISCONNECTED = 'This computer was disconnected in Legan, so the runner has stopped and will not start again by itself. To connect it again, copy a fresh command from Legan (Router) and run it.'
 
 const USAGE = `Usage:
   legan pair [code] --server <url> [--name <name>]   the code may also come in LEGAN_CODE
@@ -70,10 +71,13 @@ async function pair(home, code, { server, name }) {
     const previous = home.readConfig()
     const previousToken = previous?.token && previous.server === api.origin ? previous.token : undefined
     name ||= await computerName()
-    const { token, machineId } = await api.pair({ code: code.trim().toUpperCase(), name, os: await systemName(), previousToken })
+    const { token, machineId, sameAccount } = await api.pair({ code: code.trim().toUpperCase(), name, os: await systemName(), previousToken })
+    const cleared = sameAccount === true ? null : startEmpty(home)
     home.writeConfig({ server: api.origin, machineId, name, token })
     rmSync(home.disconnected, { force: true })
     print(`Connected this computer to ${api.origin} as “${name}”. Its key is saved in ${join(home.home, 'runner.json')}, readable only by you.`)
+    if (previousToken && sameAccount === false) print('The Legan account it was connected to before no longer lists it.')
+    if (cleared) print(cleared)
     if (previous?.token && !previousToken) await retire(previous)
     return 0
   } catch (error) {
@@ -84,11 +88,27 @@ async function pair(home, code, { server, name }) {
   }
 }
 
+function startEmpty(home) {
+  const sharing = proxySwitch(home)
+  const gone = [hasRepos(home) && 'removed the repositories it may build in, with their checks', sharing.on() && 'turned off the sharing of its AI accounts'].filter(Boolean)
+  rmSync(home.repos, { force: true })
+  if (sharing.on()) sharing.turn(false)
+  return gone.length ? `Legan can’t be sure that this is the account this computer had before, so it starts empty. Legan ${gone.join(', and ')}. To allow them again, use ${leganHere()} repo add and ${leganHere()} proxy on.` : null
+}
+
+function hasRepos(home) {
+  try {
+    return home.readRepos().length > 0
+  } catch {
+    return true
+  }
+}
+
 async function retire(previous) {
   try {
     await createApi(previous).forget()
   } catch (error) {
-    if (!(error instanceof Revoked)) print(`This computer may still be listed twice, because its earlier connection couldn't be removed (${error.message}). Remove the old one in Legan (Settings, Computers).`)
+    if (!(error instanceof Revoked)) print(`This computer may still be listed twice, because its earlier connection couldn't be removed (${error.message}). Remove the old one in Legan (Router).`)
   }
 }
 
@@ -286,7 +306,7 @@ async function forget(home) {
     await createApi(config).forget()
     print('Legan no longer lists this computer.')
   } catch (error) {
-    if (!(error instanceof Revoked)) print(`Couldn't tell Legan to forget this computer (${error.message}). Remove it in Legan (Settings, Computers).`)
+    if (!(error instanceof Revoked)) print(`Couldn't tell Legan to forget this computer (${error.message}). Remove it in Legan (Router).`)
   }
   return 0
 }

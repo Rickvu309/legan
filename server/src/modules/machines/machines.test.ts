@@ -693,14 +693,15 @@ test('the newest runner version the server knows is the one in runner/package.js
   assert.equal(LATEST_RUNNER_VERSION, runnerPackage.version)
 })
 
-test('linking again from the same computer retires its old key, and only within the same account', async () => {
+test('linking again from the same computer retires its old key, and the answer says whether it is the same account', async () => {
   const { handle, request, pair } = await setup()
   const account = newId('acct')
   const first = await pair(account)
   const { code } = await handle.createPairingCode(account)
   const again = await request('POST', '/api/runner/pair', { body: { code, name: 'Quan laptop', os: 'Ubuntu 24.04', previousToken: first.token } })
   assert.equal(again.status, 200)
-  const second = (await again.json()) as { token: string; machineId: string }
+  const second = (await again.json()) as { token: string; machineId: string; sameAccount: boolean }
+  assert.equal(second.sameAccount, true)
   assert.equal((await request('GET', '/api/runner/me', { token: first.token })).status, 401)
   assert.equal((await request('GET', '/api/runner/me', { token: second.token })).status, 200)
   assert.deepEqual((await handle.list(account)).map(c => c.id), [second.machineId])
@@ -708,9 +709,30 @@ test('linking again from the same computer retires its old key, and only within 
   const other = newId('acct')
   const theirs = await pair(other)
   const mine = await handle.createPairingCode(account)
-  const stolen = await request('POST', '/api/runner/pair', { body: { code: mine.code, name: 'x', os: 'y', previousToken: theirs.token } })
-  assert.equal(stolen.status, 200)
-  assert.equal((await request('GET', '/api/runner/me', { token: theirs.token })).status, 200)
+  const moved = await request('POST', '/api/runner/pair', { body: { code: mine.code, name: 'x', os: 'y', previousToken: theirs.token } })
+  assert.equal(moved.status, 200)
+  assert.equal(((await moved.json()) as { sameAccount: boolean }).sameAccount, false)
+  assert.equal((await request('GET', '/api/runner/me', { token: theirs.token })).status, 401)
+  assert.deepEqual(await handle.list(other), [])
+})
+
+test('only the account of the earlier link is the same one: a removed computer still counts, no earlier key or a strange one never does', async () => {
+  const { handle, request, pair } = await setup()
+  const account = newId('acct')
+  const link = async (previousToken?: string, owner = account) => {
+    const { code } = await handle.createPairingCode(account, owner)
+    const answer = await request('POST', '/api/runner/pair', { body: { code, name: 'Laptop', os: 'Linux', previousToken } })
+    return (await answer.json()) as { token: string; machineId: string; sameAccount: boolean }
+  }
+  const first = await pair(account)
+  assert.equal(await handle.revoke(account, first.machineId), true)
+  const back = await link(first.token)
+  assert.equal(back.sameAccount, true)
+  assert.equal((await link()).sameAccount, false)
+  assert.equal((await link('a-key-nobody-has-ever-seen-before-now')).sameAccount, false)
+  const colleague = await link(back.token, newId('acct'))
+  assert.equal(colleague.sameAccount, false)
+  assert.equal((await request('GET', '/api/runner/me', { token: back.token })).status, 401)
 })
 
 test('a runner can ask to be forgotten when it is removed from the computer', async () => {

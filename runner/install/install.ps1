@@ -439,7 +439,7 @@ function Invoke-LeganSetup {
     CheckUrl $Downloads
     CheckUrl $NodeMirror
     if (-not $code -and -not (Test-Path -LiteralPath (Join-Path $LeganHome 'runner.json'))) {
-      Fail 'This command is missing its connection code. Copy the whole command from Legan (Settings, Computers) and run it again.'
+      Fail 'This command is missing its connection code. Copy the whole command from Legan (Router) and run it again.'
     }
 
     $null = New-Item -ItemType Directory -Force -Path $LeganHome
