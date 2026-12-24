@@ -122,6 +122,7 @@
     ],
     "rules": [
       "Write a record of the meeting on one page, about 350 words at most with any table counted, for people who were there and people who were not. Cut the least useful point rather than run to a second page.",
+      "Write the whole record, title and headings included, in the language the notes are written in, whatever language the name of the tool and the labels in the request are in.",
       "Open with one or two lines that say what the meeting was about, with its date and who was there when they or the notes give them. Then two parts with headings: the decisions, and the next steps, each step with its owner and its date.",
       "A decision is only what the notes say was decided. What was discussed, proposed or asked for is not a decision: when it matters, put it in one line after the decisions as not decided.",
       "A next step is only what the notes say someone will do. When they name no owner or no date for it, write that this is still open, and name nobody by guess: neither the person who raised it nor the one who usually does such work.",
