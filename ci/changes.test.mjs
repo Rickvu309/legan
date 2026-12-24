@@ -36,6 +36,14 @@ function assertSelects(paths, want) {
   return reason
 }
 
+test('a change to the product list alone runs every surface that reads it', () => {
+  const { lanes, stories } = changes(['server/src/platform/products.json'])
+  for (const lane of ['static', 'ui', 'stories', 'server', 'site', 'docs']) assert.ok(lanes.includes(lane), lane)
+  assert.equal(stories, 'affected')
+  assert.deepEqual(changes(['site/products.js']).lanes, ['static', 'site', 'journeys'])
+  assert.deepEqual(changes(['docs-site/src/products.mjs']).lanes, ['static', 'docs'])
+})
+
 test('each row selects its lanes', () => {
   for (const [path, want] of [
     ['app/package.json', withDocs(appEverything)], ['app/bun.lock', withDocs(appEverything)], ['cli/package.json', everything],
@@ -101,6 +109,10 @@ test('the counting rule the project history shares with the app runs both the se
   for (const path of ['server/src/modules/workspace/countedAs.ts', 'app/src/pages/workspace/countedAs.ts']) {
     assertSelects([path], { lanes: ['static', 'ui', 'stories', 'parity', 'cli-unit', 'server', 'site', 'image', 'journeys'], stories: 'affected' })
   }
+})
+
+test('the list of Office tools also runs the lanes of the app that holds its copy', () => {
+  assertSelects(['server/src/modules/documents/tools.json'], { lanes: ['static', 'ui', 'stories', 'parity', 'cli-unit', 'server', 'site', 'image', 'journeys'], stories: 'affected' })
 })
 
 test('a change only under server/, runner/, .railway/ or site/ runs only its own lanes, its package files included', () => {

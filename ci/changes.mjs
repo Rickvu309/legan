@@ -21,6 +21,13 @@ const STATIC_ROOTS = staticRoots(existsSync(REGISTRY) ? JSON.parse(readFileSync(
 
 const ROWS = [
   {
+    name: 'product list',
+    match: p => p === 'server/src/platform/products.json',
+    selects: { lanes: [...APP_BASE_LANES, 'server', 'site', 'docs', 'image', 'journeys'], stories: 'affected' },
+  },
+  { name: 'product list copy', match: p => p === 'site/products.js', selects: { lanes: ['static', 'site', 'journeys'], stories: null } },
+  { name: 'product list docs copy', match: p => p === 'docs-site/src/products.mjs', selects: { lanes: ['static', 'docs'], stories: null } },
+  {
     name: 'workspace address',
     match: p => /^server\/src\/modules\/(identity\/(address\.json|(testing\/)?address\.ts|(handover|index|secrets|session)\.ts)|channels\/limits\.ts|machines\/days\.json)$/.test(p),
     selects: { lanes: ['server', 'site', 'image', 'journeys'], stories: null },
@@ -38,6 +45,11 @@ const ROWS = [
   {
     name: 'the counting rule the project history shares with the app',
     match: p => ['server/src/modules/workspace/countedAs.ts', 'app/src/pages/workspace/countedAs.ts'].includes(p),
+    selects: { lanes: [...APP_BASE_LANES, 'server', 'site', 'image', 'journeys'], stories: 'affected' },
+  },
+  {
+    name: 'office tools',
+    match: p => p === 'server/src/modules/documents/tools.json',
     selects: { lanes: [...APP_BASE_LANES, 'server', 'site', 'image', 'journeys'], stories: 'affected' },
   },
   {

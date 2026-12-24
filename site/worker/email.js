@@ -1,4 +1,4 @@
-import { taskOrigin } from './addresses.js'
+import { mainOrigin } from './addresses.js'
 
 export const MAX_EMAIL_BYTES = 20 * 1024 * 1024
 const MAX_HEADER_BYTES = 256 * 1024
@@ -76,8 +76,8 @@ export async function handleEmail(message, env) {
     'x-legan-signature': 'v1=' + (await signature(secret, timestamp, message.from, message.to, rawSize, body)),
   })
   if (env.EDGE_SECRET) headers.set('x-legan-edge', env.EDGE_SECRET)
-  const task = taskOrigin(env)
-  if (task) headers.set('x-legan-origin', task)
+  const main = mainOrigin(env)
+  if (main) headers.set('x-legan-origin', main)
 
   const res = await fetch(new URL('/api/channels/email/inbound', origin), { method: 'POST', headers, body, redirect: 'manual' })
   if (res.status !== 200 && res.status !== 202) throw new Error(`The backend answered ${res.status}`)

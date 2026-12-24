@@ -51,7 +51,7 @@ for (const router of [true, false]) test(`rule ${router ? 'on' : 'off'}: a turn 
   await c.write('And for the memo?')
   const run = await c.take()
   assert.match(run.prompt, /What is waiting for the lease\?[\s\S]*And for the memo\?/)
-  assert.deepEqual([run.mode, run.web, run.inputs, run.resumeSessionId, run.tools, run.closed], ['chat', false, [], undefined, undefined, undefined])
+  assert.deepEqual([run.mode, run.web, run.inputs, run.resumeSessionId, run.tools?.path, run.closed], ['chat', false, [], undefined, '/api/bot/tools', undefined])
   assert.equal(await c.computer.report(run, [{ type: 'started', sessionId: '0b7d1c1e-aaaa-4bbb-8ccc-1234567890ab' }, { type: 'textDelta', text: REPLY }]), 200)
   assert.ok((await c.kept()).includes(WORDS), 'the words are there while the turn runs')
   assert.deepEqual(await c.synced(), [])
