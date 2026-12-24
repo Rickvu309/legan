@@ -1,0 +1,177 @@
+import { HttpError, type AccountId, type RunId, type Tx } from '../../platform/index.ts'
+import type { PullRequest, WorkDelivery, WorkOrder } from '../../../../shared/index.ts'
+import type { RunView } from '../runs/index.ts'
+import type { Factory } from './context.ts'
+import { finish, follow, LATER_MS, letGo, plan, postpone, pullOf, SOON_MS, type Pull } from './pulls.ts'
+import { createSwitch } from './switch.ts'
+
+const LOOK_EVERY_MS = 60_000
+const AT_ONCE = 3
+const TELL_AFTER = 3
+
+export const DUE = `select account_id, order_id, delivery, machine, asked_at, next_at, soon_until, until, run, misses from (
+  select *, row_number() over (partition by account_id, machine order by run is null, next_at, order_id) as place from factory_pulls
+  where next_at <= $1 and (account_id = any($2) or run is not null)
+) due where place <= ${AT_ONCE} order by next_at, order_id`
+
+type Due = Pull & { account_id: AccountId }
+
+type Check = (tx: Tx, accountId: AccountId, deliveryId: string, request: string) => Promise<RunView>
+
+const NOT_GITHUB: ReadonlySet<string> = new Set(['machine_paused', 'machine_revoked', 'factory_off'])
+
+const NEEDS_A_PERSON: ReadonlySet<string> = new Set(['gh_signed_out', 'gh_missing', 'repo_missing'])
+
+const REMOVED = { reason: 'machine_revoked', error: 'The computer that delivered this work was removed from Legan.' } as const
+
+const isOpen = (order: Pick<WorkOrder, 'stage'>, delivery: WorkDelivery): boolean => order.stage === 'delivered' && delivery.pullRequest?.state === 'open'
+
+export type Answers = {
+  delivered(tx: Tx, accountId: AccountId, order: WorkOrder, delivery: WorkDelivery, machine: string): Promise<void>
+  seen(tx: Tx, accountId: AccountId, order: WorkOrder, delivery: WorkDelivery, run: RunView, seen: PullRequest): Promise<RunId | null>
+  missed(tx: Tx, accountId: AccountId, delivery: WorkDelivery, run: RunView): Promise<void>
+}
+
+export function createFreshPulls({ platform, records, machines, runs, orders, store, buildGate }: Factory, check: Check): Answers {
+  const { db, clock, config, log } = platform
+  const off = createSwitch(records)
+
+  const isWaitedFor = async (tx: Tx, accountId: AccountId, order: string): Promise<boolean> =>
+    (await records.list(accountId, 'workOrders', { tx, fields: ['blockedBy'] })).some(one => one.data?.blockedBy?.includes(order))
+
+  const planNext = async (tx: Tx, accountId: AccountId, pull: Pull, change: { run: RunId | null; misses: number }) => {
+    const now = clock.now()
+    await plan(tx, accountId, now, pull, now < pull.soon_until && await isWaitedFor(tx, accountId, pull.order_id), change)
+  }
+
+  const deliveryOf = async (tx: Tx, accountId: AccountId, id: string): Promise<WorkDelivery | null> => {
+    const found = await records.get(accountId, 'workDeliveries', id, { tx })
+    return found?.data && !found.deleted ? { ...found.data, id: found.id } : null
+  }
+
+  const ask = (accountId: AccountId, { order_id: id, machine }: Pull, known: boolean) => db.tx(async tx => {
+    await store.lock(tx, accountId)
+    const now = clock.now()
+    const pull = await pullOf(tx, accountId, id)
+    if (!pull?.next_at || pull.next_at > now || pull.run || pull.machine !== machine) return false
+    if ((await off(tx, accountId)) || (await buildGate(tx, accountId))) return false
+    const order = await store.read(accountId, 'workOrders', id, tx)
+    if (order?.data.stage !== 'delivered' || order.data.latestDelivery !== pull.delivery || now >= pull.until) {
+      await finish(tx, accountId, id)
+      return false
+    }
+    if (!known) {
+      const delivery = await deliveryOf(tx, accountId, pull.delivery)
+      if (delivery) await orders.record(tx, accountId, { delivery: { ...delivery, unseen: { ...REMOVED, at: now.toISOString() } } })
+      await finish(tx, accountId, id)
+      return false
+    }
+    const run = await check(tx, accountId, pull.delivery, `timer:${pull.delivery}:${pull.next_at.getTime()}`)
+    await planNext(tx, accountId, pull, { run: run.id, misses: pull.misses })
+    return true
+  })
+
+  const stillOut = async (accountId: AccountId, { order_id: id, run, until }: Pull): Promise<boolean> => {
+    const live = run && await runs.get(accountId, run)
+    if (live && (live.state === 'running' || live.state === 'stopping') && clock.now() < until) {
+      await postpone(db, accountId, id, clock.now(), SOON_MS)
+      return true
+    }
+    if (live) await runs.stop(accountId, live.id)
+    if (run) await letGo(db, accountId, id, run)
+    return false
+  }
+
+  const lookIn = async (accountId: AccountId, due: readonly Pull[]) => {
+    const computers = new Map((await machines.list(accountId)).map(one => [String(one.id), one]))
+    let asked = 0
+    for (const pull of due) {
+      if (platform.shutdown.aborted) return
+      try {
+        if (await stillOut(accountId, pull)) continue
+        const computer = computers.get(pull.machine)
+        const away = computer && (computer.status !== 'online' || computer.pausedAt)
+        if (asked >= AT_ONCE || (away && clock.now() < pull.until)) continue
+        if (await ask(accountId, pull, computer !== undefined)) asked++
+      } catch (error) {
+        if (!(error instanceof HttpError)) log.warn('factory.pull_not_asked', { accountId, order: pull.order_id, error })
+        await postpone(db, accountId, pull.order_id, clock.now(), error instanceof HttpError ? SOON_MS : LATER_MS)
+      }
+    }
+  }
+
+  const takenUp = new Set<AccountId>()
+
+  const takeUp = async (accountId: AccountId) => {
+    const listed = await records.list(accountId, 'workOrders', { fields: ['stage', 'latestDelivery'] })
+    const { rows } = await db.query<{ order_id: string }>('select order_id from factory_pulls where account_id = $1', [accountId])
+    const known = new Set(rows.map(row => row.order_id))
+    for (const { id, data } of listed) {
+      if (data?.stage !== 'delivered' || !data.latestDelivery || known.has(id)) continue
+      await db.tx(async tx => {
+        await store.lock(tx, accountId)
+        const order = await store.read(accountId, 'workOrders', id, tx)
+        const delivery = order?.data.latestDelivery ? await deliveryOf(tx, accountId, order.data.latestDelivery) : null
+        if (!order || !delivery?.endedAt || !isOpen(order.data, delivery) || await pullOf(tx, accountId, id)) return
+        const attempt = await records.get(accountId, 'workAttempts', delivery.attempt, { tx })
+        if (attempt?.data) await planNext(tx, accountId, await follow(tx, accountId, clock.now(), delivery, attempt.data.target.machine), { run: null, misses: 0 })
+      })
+    }
+    takenUp.add(accountId)
+  }
+
+  const look = async () => {
+    for (const accountId of config.factoryBuilders as ReadonlySet<AccountId>) {
+      if (!takenUp.has(accountId)) await takeUp(accountId).catch((error: unknown) => log.warn('factory.pulls_not_taken_up', { accountId, error }))
+    }
+    const { rows } = await db.query<Due>(DUE, [clock.now(), [...config.factoryBuilders]])
+    for (const [accountId, due] of Map.groupBy(rows, row => row.account_id)) await lookIn(accountId, due)
+  }
+
+  let looking = false
+  platform.every(LOOK_EVERY_MS, async () => {
+    if (looking || platform.shutdown.aborted) return
+    looking = true
+    try {
+      await look()
+    } catch (error) {
+      log.warn('factory.pulls_look_failed', { error })
+    } finally {
+      looking = false
+    }
+  })
+
+  return {
+    async delivered(tx, accountId, order, delivery, machine) {
+      if (!isOpen(order, delivery)) await finish(tx, accountId, order.id)
+      else await planNext(tx, accountId, await follow(tx, accountId, clock.now(), delivery, machine), { run: null, misses: 0 })
+    },
+
+    async seen(tx, accountId, before, { unseen: _unseen, ...delivery }, run, seen) {
+      const found = { ...delivery, pullRequest: seen }
+      const order = await orders.record(tx, accountId, { delivery: found })
+      const pull = await pullOf(tx, accountId, before.id)
+      const out = pull?.run && pull.run !== run.id ? pull.run : null
+      if (!isOpen(order, found)) {
+        await finish(tx, accountId, before.id)
+        return out
+      }
+      if (run.machineId) await planNext(tx, accountId, await follow(tx, accountId, clock.now(), found, run.machineId), { run: out, misses: 0 })
+      return null
+    },
+
+    async missed(tx, accountId, delivery, run) {
+      const pull = await pullOf(tx, accountId, delivery.order)
+      if (!pull || pull.run !== run.id || run.state === 'queued' || run.state === 'running' || run.state === 'stopping') return
+      if (run.state !== 'failed' || NOT_GITHUB.has(run.reason ?? '')) {
+        await letGo(tx, accountId, delivery.order, run.id)
+        return
+      }
+      const misses = pull.misses + 1
+      await planNext(tx, accountId, pull, { run: null, misses })
+      if (!NEEDS_A_PERSON.has(run.reason ?? '') && misses < TELL_AFTER) return
+      if (delivery.unseen?.reason === run.reason) return
+      await orders.record(tx, accountId, { delivery: { ...delivery, unseen: { at: clock.now().toISOString(), reason: run.reason ?? 'delivery_failed', error: run.error ?? 'Legan couldn’t check GitHub.' } } })
+    },
+  }
+}

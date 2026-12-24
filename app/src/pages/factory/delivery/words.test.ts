@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { branchPlace, failureWords, isLate, openedOf, pullTrouble, type Place, waitingWords } from './words.ts'
+import { branchPlace, failureWords, isLate, openedOf, pullTrouble, type Place, unseenWords, waitingWords } from './words.ts'
 
 const place: Place = { computer: 'Studio Mac', os: 'macOS 15.2', repository: 'github.com/kestrel/client-portal' }
 
@@ -35,6 +35,15 @@ test('work that only a new build can deliver says it is reviewed again', () => {
   }
   assert.equal(failureWords({ reason: 'gh_signed_out', error: null }, place).act, 'deliver')
   assert.equal(failureWords({ reason: 'not_github', error: null }, place).act, 'none')
+})
+
+test('when Legan can’t check a pull request, the words say why and what to do', () => {
+  const words = (reason: string) => unseenWords({ reason, error: 'The disk is full.' }, place)
+  assert.deepEqual([words('gh_signed_out').command, words('repo_missing').command?.endsWith('repo add .')], ['gh auth login', true])
+  for (const reason of ['gh_signed_out', 'gh_missing', 'repo_missing', 'delivery_failed']) assert.match(words(reason).text, /hoose Check GitHub/, reason)
+  for (const reason of ['gh_signed_out', 'gh_missing', 'repo_missing', 'machine_revoked', 'github_unreachable']) assert.match(words(reason).text, /Studio Mac/, reason)
+  assert.equal(words('delivery_failed').text, 'The disk is full. Choose Check GitHub to try again.')
+  assert.equal(words('machine_revoked').text, 'Studio Mac was removed from Legan. Follow this pull request on GitHub.')
 })
 
 test('only a Mac is told to use brew', () => {
