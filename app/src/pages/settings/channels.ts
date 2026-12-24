@@ -1,36 +1,15 @@
-import { useMemo } from 'react'
 import type { ChannelMessage, Channels, EmailChannel, Person } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
 import { getState, update } from '../../lib/store.ts'
-import { useTime } from '../../lib/presentation.ts'
 import { navigate } from '../../lib/router.ts'
 import { sourceOf } from '../../lib/triage.ts'
 import { toast } from '../../design-system/index.ts'
 import { receiveMessage } from '../issues-list/triageActions.ts'
 import { HELD_REASON, heldRows } from './remoteChannels.ts'
 
-const dateFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' })
-const timeFmt = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' })
-const fullFmt = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
-
-type Iso = string | null | undefined
-
 type Kind = keyof Channels
 
-export const day = (iso: Iso) => iso ? dateFmt.format(new Date(iso)) : ''
-export const clock = (iso: Iso) => iso ? timeFmt.format(new Date(iso)) : ''
-export const fullDate = (iso: Iso) => iso ? fullFmt.format(new Date(iso)) : ''
 const nowIso = () => new Date().toISOString()
-
-export function useDates() {
-  const time = useTime()
-  return useMemo(() => ({
-    day,
-    clock: (iso: Iso) => time(clock(iso)),
-    when: (iso: Iso) => iso ? `${day(iso)}, ${time(clock(iso))}` : '',
-    full: (iso: Iso) => time(fullDate(iso)),
-  }), [time])
-}
 
 export const DEMO_CODE = '482915'
 

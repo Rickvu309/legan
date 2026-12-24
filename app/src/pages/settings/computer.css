@@ -64,6 +64,7 @@
 .ac-cmd-box { display: flex; align-items: center; gap: var(--space-3); height: var(--space-10); padding: 0 var(--space-1) 0 var(--space-3); border-radius: var(--r-item); background: var(--pressed); }
 .ac-cmd-box.is-wait { justify-content: center; }
 .ac-cmd-error { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-sm); color: var(--error-text); }
+.ac-foot-note:empty::before { content: "\200b"; }
 .ac-foot-note { flex: 1; min-width: 0; font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
 .pc-name { flex-wrap: wrap; min-width: 0; }
 .pc-name > :first-child { min-width: 0; }

@@ -10,7 +10,7 @@ import { AGENTS, AGENT_IDS, chosenComputer, setComputer } from '../../lib/agent/
 import { agentIssue, leganCommand } from '../../lib/agent/fixes.ts'
 import { Badge, Button, CodeBlock, EmptyState, Icon, ModelLogo, SettingsCard, SettingsRow, SettingsSection, Toggle, toast } from '../../design-system/index.ts'
 import { Page, confirmDialog } from './kit.tsx'
-import { useDates } from './channels.ts'
+import { useDates } from './dates.ts'
 import { DetailSection, State, readiness, type DetailProps } from './computerList.tsx'
 import { installedView } from './accountStates.ts'
 import { ComputerAccounts } from './accounts.tsx'
