@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { LATEST_RUNS } from './latest.ts'
+import { claimedRun, newAccount, setup } from './testing/setup.ts'
+
+test('the latest run of each session comes back once, with why it waits, what it asked and how it ended', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const waits = await s.start(accountId, { sessionId: 'ses-waits' })
+  const { token } = await s.pair(accountId)
+  const [spec] = await s.claim(token)
+  assert.equal(spec?.id, waits.id)
+  await s.report(token, waits.id, spec!.leaseToken, [{ seq: 1, type: 'question', text: 'Which year?' }])
+  const [asked] = await s.runs.latest(accountId)
+  assert.deepEqual([asked?.id, asked?.state, asked?.question, asked?.queuedCause, asked?.endedAt], [waits.id, 'waiting_input', 'Which year?', null, s.platform.clock.now().toISOString()])
+  const next = await s.runs.answer(accountId, waits.id, { text: '2026' })
+  const alone = await s.start(accountId, { sessionId: 'ses-factory', factory: { record: null } })
+  await claimedRun(s)
+  const latest = await s.runs.latest(accountId)
+  assert.deepEqual(latest.map(run => [run.id, run.sessionId, run.state, run.factory]).toSorted(), [[next.id, 'ses-waits', 'queued', null], [alone.id, 'ses-factory', 'queued', { record: null }]].toSorted())
+})
+
+test('a large account reads its latest runs through an index of the account', async t => {
+  const s = await setup()
+  const accountId = newAccount()
+  await s.start(accountId, { sessionId: 'ses-seed' })
+  const { rows: columns } = await s.platform.db.query<{ name: string }>(`select column_name as name from information_schema.columns where table_name = 'runs_runs' and column_name not in ('id', 'n', 'request_id', 'account_id', 'session_id')`)
+  const rest = columns.map(column => column.name).join(', ')
+  await s.platform.db.query(
+    `insert into runs_runs (id, request_id, account_id, session_id, ${rest}) select 'run_plan_' || i, null, case when i <= 4000 then $1 else 'acct_other_' || i % 5 end, 'ses-' || i % 800, ${rest}
+     from runs_runs, generate_series(1, 12000) i where account_id = $1`,
+    [accountId],
+  )
+  await s.platform.db.query('analyze runs_runs')
+  const { rows } = await s.platform.db.query<{ 'QUERY PLAN': string }>(`explain (analyze, buffers) ${LATEST_RUNS}`, [accountId])
+  const plan = rows.map(row => row['QUERY PLAN']).join('\n')
+  t.diagnostic(plan)
+  assert.match(plan, /Index Cond: \(account_id = /)
+  assert.doesNotMatch(plan, /Seq Scan/)
+  assert.equal((await s.runs.latest(accountId)).length, 801)
+})

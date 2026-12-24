@@ -1,0 +1,266 @@
+const LATIN = 'nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml'
+
+const NAMED = new Map<string, string>([
+  ...LATIN.split(' ').map((name, i): [string, string] => [name, String.fromCharCode(160 + i)]),
+  ...Object.entries({
+    amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", ndash: '–', mdash: '—', lsquo: '‘', rsquo: '’', sbquo: '‚', ldquo: '“', rdquo: '”', bdquo: '„',
+    lsaquo: '‹', rsaquo: '›', hellip: '…', bull: '•', euro: '€', trade: '™', dagger: '†', Dagger: '‡', permil: '‰', minus: '−', le: '≤', ge: '≥', ne: '≠',
+    larr: '←', rarr: '→', ensp: ' ', emsp: ' ', thinsp: ' ', zwnj: '\u200c', zwj: '\u200d', OElig: 'Œ', oelig: 'œ', Scaron: 'Š', scaron: 'š',
+  }),
+])
+
+const windows1252 = new TextDecoder('windows-1252')
+
+function character(code: number): string {
+  if (code >= 0x80 && code <= 0x9f) return windows1252.decode(Uint8Array.of(code))
+  return code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff) ? '\ufffd' : String.fromCodePoint(code)
+}
+
+const decode = (text: string): string =>
+  text.replace(/&(?:#x([0-9a-f]{1,8})|#(\d{1,8})|([a-z]{2,8}\d{0,2}));?/gi, (whole, hex: string | undefined, dec: string | undefined, name: string | undefined) =>
+    name ? (NAMED.get(name) ?? whole) : character(hex ? parseInt(hex, 16) : Number(dec)))
+
+const PARAGRAPHS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'dl', 'table', 'blockquote', 'pre'])
+const BLOCKS = new Set(['div', 'li', 'dt', 'dd', 'tr', 'caption', 'section', 'article', 'header', 'footer', 'main', 'aside', 'address', 'center', 'fieldset', 'form', 'figure', 'figcaption', 'body'])
+const UNSHOWN = new Set(['script', 'style', 'title'])
+const TAG = /^<(\/?)([a-z][a-z0-9:]*)/i
+const LAYOUT = /[ \t\r\n\f]+/g
+const INVISIBLE = /\u00ad|\u034f|\u200b|\u2060|\ufeff/g
+
+function attribute(tag: string, name: string): string {
+  const found = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, 'i').exec(tag)
+  return decode(found?.[1] ?? found?.[2] ?? found?.[3] ?? '').trim()
+}
+
+function target(href: string): string {
+  const mailbox = /^mailto:([^?]+)/i.exec(href)?.[1]
+  if (mailbox) return mailbox
+  if (!/^https?:\/\//i.test(href) || !URL.canParse(href)) return ''
+  const url = new URL(href)
+  return (url.hostname.endsWith('.safelinks.protection.outlook.com') && url.searchParams.get('url')) || href
+}
+
+const address = (value: string): string => value.toLowerCase().replace(/^(mailto:|https?:\/\/)/, '').replace(/\/$/, '')
+
+type List = { next: number | null }
+
+const DEEPEST = 10
+
+const quoted = (depth: number): string => '> '.repeat(Math.min(depth, DEEPEST))
+
+class Page {
+  private readonly lines: string[] = []
+  private line = ''
+  private lineDepth = 0
+  private breaks = 0
+  private cells = 0
+  private atStart = false
+  private rowIsEmpty = true
+  private tight = false
+  private space = false
+  private depth = 0
+  private lists: List[] = []
+  private link: { href: string; text: string } | null = null
+  private preformatted = 0
+
+  text(raw: string): void {
+    const text = decode(raw).replace(INVISIBLE, '')
+    if (this.preformatted) {
+      for (const [i, part] of text.replace(/\r\n?/g, '\n').split('\n').entries()) {
+        if (i) this.newline()
+        if (part) this.write(part)
+      }
+      return
+    }
+    const flat = text.replace(LAYOUT, ' ')
+    const words = flat.replace(/^ /, '').replace(/ $/, '')
+    if (flat.startsWith(' ')) this.space = true
+    if (words) this.write(words)
+    if (words && flat.endsWith(' ')) this.space = true
+  }
+
+  private write(text: string): void {
+    this.place()
+    if (this.space && this.line && !this.line.endsWith(' ')) this.line += ' '
+    this.space = false
+    this.line += text
+    if (this.link) this.link.text += text
+  }
+
+  private place(): void {
+    this.atStart = false
+    this.rowIsEmpty = false
+    if (this.cells && this.line) {
+      this.line += ' |'.repeat(this.cells)
+      this.space = true
+    } else if (this.breaks && (this.line || this.lines.length)) this.end(this.breaks)
+    this.cells = 0
+    this.breaks = 0
+    if (!this.line) this.lineDepth = this.depth
+  }
+
+  private end(count: number): void {
+    this.lines.push(quoted(this.lineDepth) + this.line)
+    this.line = ''
+    this.space = false
+    for (let i = 1; i < count; i++) this.lines.push(quoted(Math.min(this.lineDepth, this.depth)))
+  }
+
+  newline(): void {
+    this.place()
+    this.end(1)
+    this.lineDepth = this.depth
+  }
+
+  block(breaks: number): void {
+    if (!this.atStart) this.breaks = Math.max(this.breaks, breaks)
+  }
+
+  paragraph(opens: boolean, tight: boolean): void {
+    if (opens) this.tight = tight
+    this.block(this.tight || this.lists.length ? 1 : 2)
+  }
+
+  row(opens: boolean): void {
+    if (!opens) this.breaks = Math.min(this.breaks, 1)
+    this.cells = 0
+    this.atStart = false
+    this.block(1)
+    this.rowIsEmpty = true
+  }
+
+  cell(): void {
+    if (!this.rowIsEmpty) {
+      this.cells++
+      this.breaks = 0
+    }
+    this.atStart = true
+  }
+
+  quote(by: 1 | -1): void {
+    this.depth = Math.max(0, this.depth + by)
+  }
+
+  pre(by: 1 | -1): void {
+    this.preformatted = Math.max(0, this.preformatted + by)
+  }
+
+  list(opens: boolean, numbered: boolean): void {
+    if (opens) this.lists.push({ next: numbered ? 1 : null })
+    else this.lists.pop()
+  }
+
+  item(): void {
+    const list = this.lists.at(-1)
+    this.write('  '.repeat(Math.min(DEEPEST, Math.max(0, this.lists.length - 1))) + (list?.next ? `${list.next++}.` : '-'))
+    this.space = true
+    this.atStart = true
+  }
+
+  rule(): void {
+    this.block(1)
+    this.write('----------')
+    this.block(1)
+  }
+
+  open(href: string): void {
+    this.close()
+    this.link = { href, text: '' }
+  }
+
+  close(): void {
+    const link = this.link
+    this.link = null
+    const text = link?.text.trim()
+    if (!link?.href || !text) return
+    if (address(text) === address(link.href)) return
+    const { space } = this
+    this.space = true
+    this.write(`(${link.href})`)
+    this.space = space
+  }
+
+  toString(): string {
+    this.close()
+    return [...this.lines, quoted(this.lineDepth) + this.line]
+      .map(line => line.replace(/\u00a0/g, ' ').trimEnd())
+      .join('\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .replace(/^\n+/, '')
+      .trimEnd()
+  }
+}
+
+function tagEnd(html: string, from: number): number {
+  let quote = ''
+  for (let i = from; i < html.length; i++) {
+    const ch = html[i]
+    if (quote) {
+      if (ch === quote) quote = ''
+    } else if (ch === '>') return i
+    else if ((ch === '"' || ch === "'") && /[=\s]/.test(html[i - 1] ?? '')) quote = ch
+  }
+  return -1
+}
+
+export function htmlToText(html: string): string {
+  const page = new Page()
+  const unclosed = new Set<string>()
+  let quotesClose = true
+  let at = 0
+  while (at < html.length) {
+    const open = html.indexOf('<', at)
+    if (open !== at) page.text(html.slice(at, open < 0 ? html.length : open))
+    if (open < 0) break
+    if (html.startsWith('<!--', open)) {
+      const end = unclosed.has('<!--') ? -1 : html.indexOf('-->', open + 4)
+      if (end < 0) unclosed.add('<!--')
+      at = end < 0 ? open + 4 : end + 3
+      continue
+    }
+    const tag = TAG.exec(html.slice(open, open + 40))
+    if (!tag && !/^<[!?/]/.test(html.slice(open, open + 2))) {
+      page.text('<')
+      at = open + 1
+      continue
+    }
+    let end = quotesClose ? tagEnd(html, open + 1) : -1
+    if (end < 0) {
+      quotesClose = false
+      end = html.indexOf('>', open)
+    }
+    if (end < 0) break
+    at = end + 1
+    if (!tag) continue
+    const source = html.slice(open, end)
+    const closes = tag[1] === '/'
+    const name = (tag[2] ?? '').toLowerCase()
+    if (UNSHOWN.has(name)) {
+      if (closes || unclosed.has(name)) continue
+      const closer = new RegExp(`</${name}`, 'gi')
+      closer.lastIndex = at
+      const found = closer.exec(html)
+      if (found) at = found.index
+      else unclosed.add(name)
+      continue
+    }
+    if (name === 'br') page.newline()
+    else if (name === 'hr') page.rule()
+    else if (name === 'a') {
+      if (closes) page.close()
+      else page.open(target(attribute(source, 'href')))
+    } else if (name === 'img') {
+      const alt = attribute(source, 'alt').replace(LAYOUT, ' ')
+      if (alt) page.text(` [${alt.replace(/&/g, '&amp;')}] `)
+    } else if (name === 'td' || name === 'th') {
+      if (!closes) page.cell()
+    } else if (name === 'tr') page.row(!closes)
+    else if (PARAGRAPHS.has(name)) page.paragraph(!closes, /\sclass=["']?Mso/i.test(source))
+    else if (BLOCKS.has(name)) page.block(1)
+    if (name === 'blockquote') page.quote(closes ? -1 : 1)
+    if (name === 'pre') page.pre(closes ? -1 : 1)
+    if (name === 'ul' || name === 'ol') page.list(!closes, name === 'ol')
+    if (name === 'li' && !closes) page.item()
+  }
+  return page.toString()
+}

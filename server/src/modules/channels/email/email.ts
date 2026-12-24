@@ -1,5 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
-import PostalMime from 'postal-mime'
+import PostalMime, { addressParser } from 'postal-mime'
+import { htmlToText } from './html.ts'
 
 export const MAX_EMAIL_BYTES: number = 20 * 1024 * 1024
 export const MAX_SIGNED_BYTES: number = MAX_EMAIL_BYTES + 1024
@@ -142,10 +143,17 @@ export type ParsedEmail = {
   references: string[]
   text: string
   textTruncated: boolean
-  hasHtml: boolean
   attachments: ParsedAttachment[]
   attachmentCount: number
   automatic: string[]
+}
+
+export function namesRecipient(fields: readonly HeaderField[], address: string): boolean {
+  return fields
+    .filter(field => field.name === 'to' || field.name === 'cc')
+    .flatMap(field => addressParser(field.value))
+    .flatMap(entry => entry.group ?? [entry])
+    .some(mailbox => normalizeAddress(mailbox.address ?? '') === address)
 }
 
 const ADDRESS = /^[^\s@<>()",;:]+@[a-z0-9.-]+\.[a-z0-9-]+$/
@@ -159,7 +167,7 @@ export async function parseEmail(raw: Uint8Array, fields: readonly HeaderField[]
   const email = await PostalMime.parse(raw, { attachmentEncoding: 'arraybuffer', maxPartCount: 500, maxNestingDepth: 50 })
   const mailbox = email.from && !email.from.group ? email.from : null
   const address = mailbox ? normalizeAddress(mailbox.address) : null
-  const text = email.text ?? ''
+  const text = email.text?.trim() ? email.text : htmlToText(email.html ?? '')
   const messageId = messageIds(email.messageId)[0] ?? null
   return {
     messageId,
@@ -171,7 +179,6 @@ export async function parseEmail(raw: Uint8Array, fields: readonly HeaderField[]
     references: messageIds(email.references),
     text: text.slice(0, MAX_TEXT_CHARS),
     textTruncated: text.length > MAX_TEXT_CHARS,
-    hasHtml: Boolean(email.html),
     attachments: email.attachments.slice(0, MAX_ATTACHMENTS).map((attachment, index) => {
       const bytes = typeof attachment.content === 'string' ? Buffer.from(attachment.content) : new Uint8Array(attachment.content)
       return {

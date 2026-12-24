@@ -240,7 +240,7 @@ export async function run(argv, io, { now = Date.now } = {}) {
     site: sha => [
       `git worktree add --detach ${workdir(sha)} ${sha}`,
       siteUsesBun(sha)
-        ? 'bun install --frozen-lockfile --cwd app, bun install --frozen-lockfile --cwd site, bun --cwd site run build, in the worktree'
+        ? 'bun install --frozen-lockfile --cwd app, bun install --frozen-lockfile --cwd site, bun run --cwd site build, in the worktree'
         : 'npm ci --prefix app, npm ci --prefix site, npm --prefix site run build, in the worktree',
       `carry the live release's files and history into the build with site/scripts/carry.mjs from this checkout`,
       'npx --yes <wrangler pinned in that commit> deploy, in the worktree',
@@ -297,7 +297,7 @@ export async function run(argv, io, { now = Date.now } = {}) {
       if (siteUsesBun(sha)) {
         if (!(await step('app-install', 'bun', ['install', '--frozen-lockfile', '--cwd', 'app'], { cwd: dir, timeout: 15 * MINUTE }))) return false
         if (!(await step('site-install', 'bun', ['install', '--frozen-lockfile', '--cwd', 'site'], { cwd: dir, timeout: 15 * MINUTE }))) return false
-        if (!(await step('site-build', 'bun', ['--cwd', 'site', 'run', 'build'], { cwd: dir, timeout: 30 * MINUTE }))) return false
+        if (!(await step('site-build', 'bun', ['run', '--cwd', 'site', 'build'], { cwd: dir, timeout: 30 * MINUTE }))) return false
       } else {
         if (!(await step('app-install', 'npm', ['ci', '--prefix', 'app'], { cwd: dir, timeout: 15 * MINUTE }))) return false
         if (!(await step('site-install', 'npm', ['ci', '--prefix', 'site'], { cwd: dir, timeout: 15 * MINUTE }))) return false
