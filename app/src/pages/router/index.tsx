@@ -42,11 +42,13 @@ function Jobs({ id, around = rows => rows }: { id: string; around?: ((rows: Reac
 const AT: ComputersAt = {
   list: ROUTER, one: computerPath,
   defaults: { title: 'Models', description: 'Choose the model each program uses for new work.' },
+  defaultOnHome: true,
   jobs: (id, around) => <Jobs id={id} around={around} />,
   leaves: id => removalText(id, getState().hubs ?? NONE),
 }
 const COMPUTERS_AT: ComputersAt = { ...AT, part: 'computers' }
 const AI_AT: ComputersAt = { ...AT, part: 'ai' }
+const WORK_AT: ComputersAt = { ...AT, part: 'work' }
 const MODELS_AT: ComputersAt = { ...AT, part: 'models' }
 
 function Home({ Parts }: { Parts: NonNullable<typeof actions.Computers> }) {
@@ -67,6 +69,7 @@ function Home({ Parts }: { Parts: NonNullable<typeof actions.Computers> }) {
         </SettingsSection>
       )}
       {!none && <Parts at={AI_AT} id={null} />}
+      {!none && <Parts at={WORK_AT} id={null} />}
       <HubHome />
     </SettingsPage>
   )

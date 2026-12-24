@@ -118,8 +118,15 @@ type Held = { computer: Computer; account: AgentAccount }
 
 export type Source = {
   key: string
+  source: string | null
   agent: AgentId
   label: string
+  who: string
+  held: readonly Held[]
+  situation: Situation
+  takesWork: boolean
+  paidByUse: boolean
+  price: string | null
   tone: Tone
   state: string
   lines: string[]
@@ -167,8 +174,15 @@ function sourceOf(key: string, held: readonly Held[]): Source {
   const keys = held.filter(one => replacesKey(one.account))
   return {
     key,
+    source: account.source ?? null,
     agent: account.agent,
     label: custom ? name : agent,
+    who: name,
+    held,
+    situation: shown,
+    takesWork: here.some(one => shown === 'ready' && one.computer.status === 'online' && !one.computer.pausedAt),
+    paidByUse: !custom && PAID_BY_USE.has(account.method),
+    price: priceOf(account),
     ...STATES[shown],
     lines: [
       [`${custom ? agent : name.replace(/ on this computer$/, '')} on ${listed(here)}.`, 'Only you.', priceOf(account)].filter(Boolean).join(' '),
