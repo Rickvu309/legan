@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 
-export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0, cutInputs = 0, cutDraft = null, newest, sameAccount = true, signs = true, me = {}, joins = true } = {}) {
+export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0, cutInputs = 0, cutDraft = null, newest, sameAccount = true, signs = true, me = {}, joins = true, stopAgainMs = 10_000 } = {}) {
   const hub = fakeHub(() => { wake(); changed() })
   const codes = new Map()
   const tokens = new Map()
@@ -11,6 +11,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
   const artifacts = new Map()
   const commands = []
   const waiters = new Set()
+  let loseStop = false
   const drops = []
   const pollModes = []
   const pollTimes = []
@@ -119,9 +120,10 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
 
     if (route === 'POST /api/runner/poll') {
       pollTimes.push(Date.now())
-      const { agents, accounts, running, version, repos, commands: runsCommands, closes, proxy, github, looked, hub: hubNow } = json()
+      const { agents, accounts, running, version, repos, commands: runsCommands, closes, proxy, github, looked, hub: hubNow, sources, sourcesHeld } = json()
       machine.told = [...(machine.told ?? []), JSON.stringify({ agents, accounts })]
-      Object.assign(machine, { agents, accounts, running, version, repos, runsCommands, closes, proxy, github, looked, hub: hubNow, polls: machine.polls + 1, seenAt: Date.now() })
+      Object.assign(machine, { agents, accounts, running, version, repos, runsCommands, closes, proxy, github, looked, hub: hubNow, sources, sourcesHeld, polls: machine.polls + 1, seenAt: Date.now() })
+      if (sources?.length) machine.named = [...(machine.named ?? []), ...sources.map(({ name }) => name)]
       changed()
       const at = Date.now()
       for (const run of runs.values()) {
@@ -131,6 +133,10 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
         run.spec = { ...run.spec, leaseToken: run.leaseToken }
         run.givenOut++
         commands.push({ type: 'run', run: run.spec })
+      }
+      for (const run of runs.values()) {
+        const again = run.machineId === machineId && run.status === 'stopping' && run.stopSentAt <= at - stopAgainMs && running?.includes(run.id)
+        if (again) commands.push({ type: 'stop', runId: run.id })
       }
       const mode = pollModes.shift()
       if (mode === 'silent') return
@@ -154,13 +160,18 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       const out = commands.filter(mine)
       commands.splice(0, commands.length, ...commands.filter(command => !mine(command)))
       for (const command of out) {
+        if (command.type === 'stop') Object.assign(runs.get(command.runId) ?? {}, { stopSentAt: Date.now() })
         if (command.type !== 'run') continue
         const run = runs.get(command.run.id)
         Object.assign(run, { status: 'running', leaseUntil: Date.now() + leaseMs, machineId, claimedAt: Date.now() })
       }
       changed()
       if (out.length) await answers.hold
-      const answer = { commands: out, ...hubNews(), ...(newest && { newestRunner: newest }) }
+      if (loseStop && out.some(({ type }) => type === 'stop')) {
+        loseStop = false
+        return res.destroy()
+      }
+      const answer = { commands: out, ...hubNews(), ...(newest && { newestRunner: newest }), ...((sourcesHeld || sources?.length) && 'sources' in me && { sources: me.sources }) }
       if (res.headersSent) return res.end(JSON.stringify(answer))
       return send(res, 200, answer)
     }
@@ -278,7 +289,8 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       return run
     },
     send(command) { commands.push(command); wake() },
-    askStop(runId, { via = 'poll' } = {}) {
+    askStop(runId, { via = 'poll', lost = false } = {}) {
+      loseStop = lost
       const run = runs.get(runId)
       if (run.status === 'queued') { run.status = 'stopped'; return }
       run.status = 'stopping'

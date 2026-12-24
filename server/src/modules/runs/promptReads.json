@@ -1,5 +1,5 @@
 {
   "documents": ["body", "kind", "title"],
-  "issues": ["description", "project", "title"],
+  "issues": ["description", "importedPrivate", "project", "title"],
   "projects": ["client", "description", "files", "name"]
 }

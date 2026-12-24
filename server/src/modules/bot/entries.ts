@@ -9,13 +9,13 @@ export type Origin = 'own' | 'outside' | 'legan'
 
 export type EntryFile = { name: string; fileId?: string }
 
-export type Words = { files: EntryFile[]; sent?: string; unread?: string; replies?: string[]; quotes?: string[]; items?: string[] }
+export type Words = { files: EntryFile[]; sent?: string; unread?: string; replies?: string[]; quotes?: string[]; items?: string[]; given?: string[] }
 
 export type MailCard = { subject: string | null; from?: { address: string; name: string | null }; to?: string | null; files: string[] }
 
 export type Choice = { id: string; label: string; step?: unknown }
 
-export type Asked = { answers: Choice[] | null; card?: { id: string; version: number }; replies?: string[]; quotes?: string[]; items?: string[] }
+export type Asked = { answers: Choice[] | null; card?: { id: string; version: number }; replies?: string[]; quotes?: string[]; items?: string[]; given?: string[] }
 
 type Said =
   | { kind: 'message'; text: string | null; content: Words }
@@ -85,6 +85,12 @@ const entryOf = (row: EntryRow): Entry => ({
   at: row.at.toISOString(),
   changedAt: row.changed_at.toISOString(),
 })
+
+const conversationLock = (accountId: string): string => `select pg_advisory_xact_lock(hashtextextended('bot:' || ${accountId}, 0))`
+
+export const ERASE_LOCK: string = conversationLock('(select id from erasing)')
+
+export const lockConversation = (tx: Tx, accountId: AccountId): Promise<unknown> => tx.query(conversationLock('$1'), [accountId])
 
 export function pageQuery(accountId: AccountId, before: string | null): { sql: string; params: unknown[] } | null {
   if (before === null) return { sql: NEWEST, params: [accountId] }

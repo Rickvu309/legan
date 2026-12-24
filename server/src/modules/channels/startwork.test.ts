@@ -325,7 +325,7 @@ test('a yes for an item that was deleted meanwhile says why nothing happened', a
   assert.match((await c.held('Make it shorter', 'ISS-1')).at(-1) ?? '', /^Add “Make it shorter” to ISS-1 Client memo\?/)
   await c.records.mutate(c.accountId, 'browser', [{ mutationId: 'gone', op: 'delete', collection: 'issues', id: 'ISS-1' }])
   await c.write('ok')
-  assert.deepEqual(await c.settle(), ['I didn’t add “Make it shorter” to ISS-1, because ISS-1 is closed or deleted. Send it again to make it new work.'])
+  assert.deepEqual(await c.settle(), ['I didn’t add “Make it shorter”, because its issue is closed, deleted or not shared with Legan. Send it again to make it new work.'])
 })
 
 const CUTS = 'I would cut:\n1. The history\n2. The proof'

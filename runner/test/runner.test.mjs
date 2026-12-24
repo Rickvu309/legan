@@ -396,6 +396,18 @@ test('a stop while Claude Code closes after its question ends the run as stopped
   assert.deepEqual(end, { type: 'stopped', costUsd: 0.001, finished: true })
 })
 
+test('a stop that went out on a poll that was cut comes again, and the run stops once', async t => {
+  const { backend, start } = await setup(t, { backend: { stopAgainMs: 300 } })
+  start({ killGraceMs: WIDE, pollRetryMs: [50], gapRetryMs: [50] })
+  const run = backend.queueRun({ prompt: '[interrupt] write', folder: 'lost-stop' })
+  await backend.until(() => backend.events(run.id).some(e => e.type === 'text'), WIDE, 'the first words')
+  backend.askStop(run.id, { lost: true })
+  await backend.settled(run.id)
+  const stopped = backend.events(run.id).filter(e => e.type === 'stopped')
+  assert.deepEqual([run.status, stopped.length], ['stopped', 1])
+  if (process.platform !== 'win32') assert.equal(stopped[0].costUsd, 0.02)
+})
+
 test('{ stop: true } from an event post stops the run too', async t => {
   const { backend, start, dir } = await setup(t)
   start()
