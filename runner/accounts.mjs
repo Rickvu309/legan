@@ -5,17 +5,20 @@ import { once } from 'node:events'
 import { join } from 'node:path'
 import { AGENTS, WITHOUT_OWN_SETTINGS, personalSettings, quiet } from './agents.mjs'
 import { Revoked, createApi } from './api.mjs'
-import { askCodex, usesOwnProvider } from './codex-app.mjs'
+import { askCodex, codexAsker, usesOwnProvider } from './codex-app.mjs'
 import { resolveCommand } from './launch.mjs'
 import { codexLimits, limitOf, windowsUsed } from './limits.mjs'
 import { ANYWHERE, leganHere, usage } from './command.mjs'
 
 const READ_MS = 10_000
+const LENT_TURN_MS = 45_000
 const KEY_MS = 5_000
 const KEY_AGAIN_MS = 30_000
 const LEFT_AGAIN_MS = 5 * 60_000
 const OUT = { state: 'out' }
 const UNCLEAR = { state: 'unclear' }
+const UNASKED = { state: 'unclear' }
+export const unasked = name => `Legan couldn’t ask ${name} on this computer which account it uses, so this work did not start. Nothing else was tried. Try again.`
 
 const METHODS = {
   'claude.ai': { label: 'Claude account', person: true },
@@ -141,12 +144,18 @@ async function readClaude(command, home, key, { build }) {
   return signedIn(home, 'claude', { method: status.authMethod, email: status.email, organization: status.orgId, plan: status.subscriptionType, expiresAt: status.loginExpiresAt }, { key, address: build ? claudeAddress({}) : claudeAddress() })
 }
 
-async function readCodex(command, home, key, { learnLeft }) {
+async function readCodex(command, home, key, { learnLeft, times }) {
   if (process.env.CODEX_API_KEY) return signedIn(home, 'codex', { method: 'api_key' })
   const { failed, stdout, stderr } = await quiet(command, AGENTS.codex.signInCheck, home.tasks, READ_MS)
   const said = stdout + stderr
-  if (failed) return !/not logged in/i.test(said) ? UNCLEAR : await usesOwnProvider(command, home.tasks) ? signedIn(home, 'codex', { method: 'own_provider' }) : OUT
-  const [answer, limits] = await askCodex(command, home.tasks, ['account/read', { refreshToken: false }], ...(learnLeft ? [['account/rateLimits/read']] : []))
+  if (failed) {
+    if (!/not logged in/i.test(said)) return UNCLEAR
+    const own = await usesOwnProvider(command, home.tasks, times)
+    return own === null ? UNASKED : own ? signedIn(home, 'codex', { method: 'own_provider' }) : OUT
+  }
+  const answers = await codexAsker(times)(command, home.tasks, ['account/read', { refreshToken: false }], ...(learnLeft ? [['account/rateLimits/read']] : []))
+  if (!answers) return UNASKED
+  const [answer, limits] = answers
   const { type, email, planType } = answer?.account ?? {}
   const method = Object.hasOwn(CODEX_METHODS, type ?? '') ? CODEX_METHODS[type] : CODEX_WORDS.find(([word]) => word.test(said))?.[1]
   if (!answer && !method) return UNCLEAR
@@ -155,24 +164,24 @@ async function readCodex(command, home, key, { learnLeft }) {
 
 const READERS = { claude: readClaude, codex: readCodex }
 
-export async function readAccount(agent, { command, home, key = null, build = false, learnLeft = false }) {
+export async function readAccount(agent, { command, home, key = null, build = false, learnLeft = false, ...times }) {
   mkdirSync(home.tasks, { recursive: true })
-  return command && READERS[agent] ? READERS[agent](command, home, key, { build, learnLeft }) : OUT
+  return command && READERS[agent] ? READERS[agent](command, home, key, { build, learnLeft, times }) : OUT
 }
 
 const names = ({ state, account }) => state === 'out' || (state === 'in' && (!METHODS[account.method].person || account.fingerprint !== null))
 
 async function readTwice(agent, where) {
   const first = await readAccount(agent, where)
-  if (names(first)) return first
-  const second = await readAccount(agent, where)
+  if (names(first) || first === UNASKED) return first
+  const second = await readAccount(agent, { ...where, turnMs: READ_MS })
   return second.state === 'unclear' ? first : second
 }
 
 export async function readLimits(agent, { command, home }) {
   if (agent !== 'codex' || !command || process.env.CODEX_API_KEY) return null
   mkdirSync(home.tasks, { recursive: true })
-  const [answer] = await askCodex(command, home.tasks, ['account/rateLimits/read'])
+  const [answer] = await askCodex(command, home.tasks, ['account/rateLimits/read']) ?? []
   return answer && codexLimits(answer)
 }
 
@@ -236,7 +245,7 @@ function shown(kept) {
 }
 
 export async function signedInNow(agent, { command, home }) {
-  const seen = await readTwice(agent, { command, home })
+  const seen = await readTwice(agent, { command, home, turnMs: LENT_TURN_MS })
   if (seen.state !== 'in') return null
   const { expiresAt } = shown(follow(readKept(home)[agent], seen, markedAt(home)))
   return { method: seen.account.method, fingerprint: seen.account.fingerprint, expiresAt }
@@ -356,10 +365,14 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
     left: () => Object.entries(left).flatMap(([agent, { fingerprint, windows }]) =>
       kept[agent]?.account?.fingerprint === fingerprint ? Object.entries(windows).map(([window, said]) => ({ agent, window, ...said })) : []),
     check,
-    async problem(agent, sent) {
+    async problem(agent, sent, signal) {
       if (!sent) return null
-      const seen = await readTwice(agent, { command: commands[agent], home, key })
+      const seen = await readTwice(agent, { command: commands[agent], home, key, signal })
       const { name } = AGENTS[agent]
+      if (seen === UNASKED) {
+        doubted = true
+        return { reason: 'account_changed', error: unasked(name) }
+      }
       const unnamed = !names(seen) && (seen.state === 'unclear' || sent.fingerprint)
       const other = seen.state === 'in' && signInDiffers(sent, seen.account)
       if (unnamed && !other) {

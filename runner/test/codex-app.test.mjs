@@ -4,12 +4,13 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { watchAccounts } from '../accounts.mjs'
-import { closeCodex, codexAsker, codexPrints, openCodex } from '../codex-app.mjs'
+import { readAccount, signedInNow, watchAccounts } from '../accounts.mjs'
+import { probeAgents } from '../agents.mjs'
+import { closeCodex, codexAsker, codexPrints, openCodex, usesOwnProvider } from '../codex-app.mjs'
 import { alive } from '../home.mjs'
 import { UNIX } from './builder.mjs'
 import { fakeAgent } from './fake-agents.mjs'
-import { eventually, setup } from './harness.mjs'
+import { eventually, setup, sleep } from './harness.mjs'
 
 const QUESTION = ['account/read', { refreshToken: false }]
 const NEW = 'new '.repeat(1000)
@@ -23,7 +24,10 @@ function slow(t, writesAfterMs) {
 if (!['app-server', 'debug'].includes(process.argv[2])) { console.log(process.argv[2] === 'login' ? 'Logged in using ChatGPT' : 'codex-cli 0.177.3'); process.exit(0) }
 fs.appendFileSync(${JSON.stringify(file('started'))}, process.pid + ' ' + Date.now() + '\\n')
 process.on('exit', () => fs.appendFileSync(${JSON.stringify(file('ended'))}, process.pid + ' ' + Date.now() + '\\n'))
-if (${writesAfterMs} === Infinity) return setInterval(() => {}, 1000)
+if (${writesAfterMs} === Infinity) {
+  fs.appendFileSync(${JSON.stringify(file('started'))}, require('node:child_process').spawn('sleep', ['60']).pid + ' ' + Date.now() + '\\n')
+  return setInterval(() => {}, 1000)
+}
 const work = () => {
   fs.writeFileSync(${JSON.stringify(file('sign-in'))}, ${JSON.stringify(NEW)})
   if (process.argv[2] !== 'app-server') return console.log('list')
@@ -43,10 +47,11 @@ test('a question to Codex that is not answered in time ends by itself, and the n
   const { dir, command, times, none, go, signIn } = slow(t, null)
   const ask = codexAsker({ answerMs: 200 })
   assert.deepEqual(await ask(command, dir, QUESTION), [])
-  assert.deepEqual(await ask(command, dir, QUESTION), [], 'the first program is still at work')
   await eventually(() => times('started').length, 'the first program')
+  assert.equal(await codexAsker({ turnMs: 200 })(command, dir, QUESTION), null, 'a turn that never came is not an empty answer')
   assert.deepEqual([times('started').length, signIn()], [1, 'old'])
-  const next = codexAsker({ answerMs: 20000 })(command, dir, QUESTION)
+  const next = codexAsker({ answerMs: 3000 })(command, dir, QUESTION)
+  await sleep(3500)
   go()
   const [answer] = await next
   assert.equal(answer.account.email, 'lan@example.org')
@@ -69,15 +74,15 @@ test('Ctrl-C in the terminal of the runner does not reach a question to Codex', 
   assert.equal(group, pid, 'a group of its own')
 })
 
-test('three questions at once are asked one after the other', UNIX, async t => {
+test('several questions at once are asked one after the other', UNIX, async t => {
   const { dir, command, times, none } = slow(t, 100)
   const ask = codexAsker({ answerMs: 10000 })
-  const answers = await Promise.all([ask(command, dir, QUESTION), codexPrints(command, ['debug', 'models'], dir, { answerMs: 10000 }), ask(command, dir, QUESTION)])
-  assert.deepEqual([answers[0].length, answers[1], answers[2].length], [1, 'list\n', 1])
+  const answers = await Promise.all([ask(command, dir, QUESTION), codexPrints(command, ['debug', 'models'], dir, { answerMs: 10000 }), ask(command, dir, QUESTION), usesOwnProvider(command, dir)])
+  assert.deepEqual([answers[0].length, answers[1], answers[2].length, answers[3]], [1, 'list\n', 1, false])
   await none()
   const [started, ended] = [times('started'), times('ended')]
-  assert.equal(started.length, 3)
-  for (const i of [1, 2]) assert.ok(started[i][1] >= ended[i - 1][1])
+  assert.equal(started.length, 4)
+  for (const i of [1, 2, 3]) assert.ok(started[i][1] >= ended[i - 1][1])
 })
 
 test('a list from Codex that is not there in time, or not wanted any more, also ends by itself', UNIX, async t => {
@@ -111,16 +116,16 @@ test('a runner that stops lets a question to Codex end by itself first, and asks
   await runner.close()
   assert.deepEqual([times('started').every(([pid]) => !alive(pid)), signIn() === NEW], [true, true])
   const asked = times('started').length
-  assert.deepEqual(await codexAsker({})(command, ctx.dir, QUESTION), [])
+  assert.equal(await codexAsker({})(command, ctx.dir, QUESTION), null)
   assert.equal(times('started').length, asked)
 })
 
 test('stopping gives up on a Codex that never ends, and leaves none behind', UNIX, async t => {
   const { dir, command, times, none } = slow(t, Infinity)
   const asked = codexAsker({})(command, dir, QUESTION)
-  await eventually(() => times('started').length, 'a question')
+  await eventually(() => times('started').length === 2, 'a question and the program it started')
   await closeCodex(command, 300)
-  assert.deepEqual(await asked, [])
+  assert.equal(await asked, null, 'a question that was stopped is not an empty answer')
   await none()
   openCodex(command)
 })
@@ -135,4 +140,67 @@ test('an account check that hears nothing for ten seconds goes on, and Codex sti
   assert.deepEqual([codex.label, codex.fingerprint], ['ChatGPT account', null])
   await none()
   assert.equal(signIn(), NEW)
+})
+
+async function busyCodex(t) {
+  const ctx = await setup(t)
+  const signedInAs = email => writeFileSync(join(ctx.dir, 'codex.account.json'), JSON.stringify({ account: { type: 'chatgpt', email, planType: 'pro' } }))
+  signedInAs('lan@example.org')
+  const accounts = watchAccounts({ commands: ctx.commands, home: ctx.home })
+  await accounts.check()
+  const { method, fingerprint } = accounts.report().find(({ agent }) => agent === 'codex')
+  process.env.LEGAN_FAKE_MODEL_LIST = 'hang'
+  t.after(() => { delete process.env.LEGAN_FAKE_MODEL_LIST; openCodex(ctx.commands.codex) })
+  const open = longestMs => codexPrints(ctx.commands.codex, ['debug', 'models'], ctx.dir, { answerMs: 100, longestMs })
+  const hung = () => eventually(() => existsSync(join(ctx.dir, 'codex.hung')), 'the open question')
+  return { ...ctx, accounts, signedInAs, sent: { method, fingerprint }, open, hung }
+}
+
+test('while a question to Codex is open, work waits for its own: it stops on another account and starts on the right one', UNIX, async t => {
+  await Promise.all([['mai@example.net', 'account_changed'], ['lan@example.org', undefined]].map(async ([email, reason]) => {
+    const b = await busyCodex(t)
+    void b.open(21000)
+    await b.hung()
+    b.signedInAs(email)
+    const [problem, now] = await Promise.all([b.accounts.problem('codex', b.sent), signedInNow('codex', { command: b.commands.codex, home: b.home })])
+    assert.equal(problem?.reason, reason, email)
+    assert.ok(now.fingerprint, 'work for another computer is told the account by name')
+    assert.equal(now.fingerprint === b.sent.fingerprint, reason === undefined)
+  }))
+})
+
+test('work never starts on a question that did not get its turn, and a stop ends the wait at once', UNIX, async t => {
+  const b = await busyCodex(t)
+  void b.open(20000)
+  await b.hung()
+  const stopping = new AbortController()
+  const stopped = b.accounts.problem('codex', b.sent, stopping.signal)
+  const closed = b.accounts.problem('codex', b.sent)
+  const check = b.accounts.check()
+  await sleep(300)
+  const began = performance.now()
+  stopping.abort()
+  assert.equal((await stopped).reason, 'account_changed')
+  assert.ok(performance.now() - began < 500)
+  const before = b.accounts.report()
+  const closing = closeCodex(b.commands.codex, 1000)
+  assert.equal((await closed).reason, 'account_changed')
+  await check
+  assert.ok(performance.now() - began < 1000)
+  assert.deepEqual(b.accounts.report(), before, 'the regular check changes nothing')
+  await closing
+})
+
+test('a Codex that could not be asked is not called signed out', UNIX, async t => {
+  const { commands: { codex }, home, dir } = await setup(t)
+  process.env.LEGAN_FAKE_SIGNED_OUT = '1'
+  t.after(() => { delete process.env.LEGAN_FAKE_SIGNED_OUT; openCodex(codex) })
+  writeFileSync(join(dir, 'codex.account.json'), JSON.stringify({ account: null, requiresOpenaiAuth: false }))
+  const seen = async () => {
+    const [[agent], { state, account }] = await Promise.all([probeAgents({ codex }, join(dir, 'scratch')), readAccount('codex', { command: codex, home })])
+    return [agent.problem, agent.ownProvider, state, account?.method]
+  }
+  assert.deepEqual(await seen(), [undefined, true, 'in', 'own_provider'])
+  await closeCodex(codex, 1000)
+  assert.deepEqual(await seen(), [undefined, null, 'unclear', undefined])
 })
