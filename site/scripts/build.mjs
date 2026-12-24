@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { buildInstall } from '../../runner/install/build.mjs'
 import { appDir, appFont, buildCss, buildPage, hashOf, landingFont, openDist, readImages, src, writeShared } from './pages.mjs'
 
+const NAV = ['<a href="#what-legan-can-do">Product</a>', '<a href="#private-by-design">Privacy</a>', ''].join('\n      ')
 const images = readImages(['canopy.webp', 'light.webp', 'shade.webp', 'limestone.webp', 'fern.webp', 'timber.webp'])
 const dist = openDist('dist')
 
@@ -28,12 +29,12 @@ const { output } = await build({
 const landingScript = output.find(file => file.isEntry).fileName
 
 writeFileSync(join(dist, 'index.html'), buildPage('index.html', {
-  css: buildCss({ font: landingFont, styles: ['landing.css', 'motion.css'], images }),
+  css: buildCss({ font: landingFont, styles: ['frame.css', 'landing.css', 'motion.css'], images }),
   font: landingFont,
   images,
-  values: { scriptLanding: '/' + landingScript },
+  values: { scriptLanding: '/' + landingScript, home: '/', login: '/login', nav: NAV },
 }))
-writeFileSync(join(dist, '404.html'), buildPage('404.html', { css: buildCss({ font: appFont }), font: appFont }))
+writeFileSync(join(dist, '404.html'), buildPage('404.html', { css: buildCss({ font: appFont }), font: appFont, values: { place: 'Legan' } }))
 
 for (const { hashed, bytes } of images) writeFileSync(join(dist, hashed), bytes)
 for (const asset of ['robots.txt', 'sitemap.xml', 'og.png']) copyFileSync(join(src, asset), join(dist, asset))
