@@ -52,3 +52,57 @@ test('an erase does not wait for a computer that never answers, and its late rep
   await c.handle.look()
   assert.deepEqual(await left(), {})
 })
+
+const TABLES = ['bot_entries', 'bot_notice_people', 'bot_notice_signals', 'bot_notice_waits', 'bot_people', 'bot_turns'] as const
+
+async function withEveryRow(t: TestContext) {
+  const s = await erasing(t)
+  const { db, clock } = s.c.platform
+  await db.query('insert into bot_notice_people (account_id, look_at) values ($1, $2) on conflict do nothing', [s.c.accountId, clock.now()])
+  await db.query('insert into bot_people (account_id) values ($1) on conflict do nothing', [s.c.accountId])
+  await db.query("insert into bot_notice_signals (run_id, account_id, look_at) values ('run_signalled', $1, $2)", [s.c.accountId, clock.now()])
+  await db.query("insert into bot_notice_waits (entry_id, account_id, need_id, until) select id, account_id, 'run:one', 'evening' from bot_entries where account_id = $1 limit 1", [s.c.accountId])
+  const rows = async () => Object.fromEntries(await Promise.all(TABLES.map(async table => [table, (await db.query(`select 1 from ${table} where account_id = $1`, [s.c.accountId])).rowCount] as const)))
+  const before = await rows()
+  assert.deepEqual(TABLES.filter(table => !before[table]), [], 'every table holds a row of the account')
+  return { ...s, rows, before }
+}
+
+const looksForADay = async ({ handle, platform, at }: Awaited<ReturnType<typeof erasing>>['c']) => {
+  for (let hour = 0; hour < 25; hour++) {
+    at(60 * 60_000)
+    await handle.lookAtNotices()
+    await platform.outbox.drain()
+  }
+}
+
+test('an erase takes every row the bot keeps of an account, and no timer or late signal writes a new one', async t => {
+  const { c, erase, left, rows } = await withEveryRow(t)
+  await erase(0)
+  assert.deepEqual(await rows(), Object.fromEntries(TABLES.map(table => [table, 0])))
+  await c.db.tx(tx => c.platform.outbox.add(tx, 'runs.changed.bot', 'late', { accountId: c.accountId, runId: 'run_late' }))
+  await c.platform.outbox.drain()
+  await looksForADay(c)
+  assert.deepEqual(await left(), { platform_outbox: 1 }, 'only the late signal itself')
+  const { rows: late } = await c.platform.db.query('select delivered_at is not null as handled, last_error from platform_outbox where topic = $1 and key = $2', ['runs.changed.bot', 'late'])
+  assert.deepEqual(late, [{ handled: true, last_error: null }])
+})
+
+test('a timed look that finds no account deletes, writes and sends nothing, and goes on once the account is found again', async t => {
+  const { c, rows, before } = await withEveryRow(t)
+  const rename = (from: string, to: string) =>
+    c.db.tx(async tx => {
+      await tx.query("set local session_replication_role = 'replica'")
+      await tx.query('update identity_accounts set id = $2 where id = $1', [from, to])
+    })
+  await rename(c.accountId, 'acct_hidden')
+  c.spoken.length = 0
+  await looksForADay(c)
+  assert.deepEqual(await rows(), { ...before, bot_notice_signals: 0 })
+  assert.deepEqual(c.spoken, [])
+  await rename('acct_hidden', c.accountId)
+  await looksForADay(c)
+  const { bot_entries: entries = 0, bot_notice_waits: waits } = await rows()
+  assert.ok(entries >= (before['bot_entries'] ?? 0))
+  assert.equal(waits, 0, 'the daily message handled what waited')
+})

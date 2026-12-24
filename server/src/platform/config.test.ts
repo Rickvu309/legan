@@ -90,10 +90,15 @@ test('the workspaces that may build, those that may try Windows and those that m
 
 test('the conversation is off unless BOT_THREAD says so, its list holds workspace ids, and a wrong entry stops the server without showing it', () => {
   const [one, two] = [`acct_${'0'.repeat(26)}`, `acct_${'1'.repeat(26)}`]
-  assert.deepEqual(loadConfig(base).bot, { thread: 'off', accounts: new Set() })
-  assert.deepEqual(loadConfig({ ...base, BOT_THREAD: 'list', BOT_THREAD_ACCOUNTS: ` ${one}, ${two},` }).bot, { thread: 'list', accounts: new Set([one, two]) })
+  assert.deepEqual(loadConfig(base).bot, { thread: 'off', accounts: new Set(), notices: true })
+  assert.deepEqual(loadConfig({ ...base, BOT_THREAD: 'list', BOT_THREAD_ACCOUNTS: ` ${one}, ${two},` }).bot, { thread: 'list', accounts: new Set([one, two]), notices: true })
   assert.throws(() => loadConfig({ ...base, BOT_THREAD: 'On' }), /BOT_THREAD/)
   assert.throws(() => loadConfig({ ...base, BOT_THREAD_ACCOUNTS: 'owner@example.com' }), (error: Error) => /BOT_THREAD_ACCOUNTS: must be workspace ids/.test(error.message) && !error.message.includes('owner@'))
+})
+
+test('Legan writes first unless BOT_NOTICES is off, and a wrong value stops the server', () => {
+  for (const [value, notices] of [['on', true], ['off', false]] as const) assert.equal(loadConfig({ ...base, BOT_NOTICES: value }).bot.notices, notices)
+  for (const wrong of ['', 'Off', 'false', '0']) assert.throws(() => loadConfig({ ...base, BOT_NOTICES: wrong }), /BOT_NOTICES/)
 })
 
 const hub = (env: Record<string, string>) => {

@@ -112,6 +112,8 @@ const either = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).jo
 
 const orUseATool = (names: string[]): string => (names.length ? `\n\nOr open it in Legan and choose “Use a tool”: ${either(names.map(name => `“${name}”`))}.` : '')
 
+export type Replies = ReturnType<typeof createReplies>
+
 export type ReplyDeps = { platform: Platform; records: WorkspaceHandle; work: RunsHandle; sender: Sender; steps: Steps; channels: Channels; docs: DocumentsHandle; stored: FilesHandle; links: Links }
 
 export function createReplies({ platform, records, work, sender, steps, channels, docs, stored, links }: ReplyDeps) {
@@ -293,5 +295,13 @@ export function createReplies({ platform, records, work, sender, steps, channels
     log.info('channels.waiting_told', { runId: w.runId, workItemId, cause: w.cause, result, accountId: w.accountId })
   }
 
-  return { settled, notice, waiting }
+  async function tells(accountId: AccountId, run: RunView): Promise<boolean> {
+    if (run.state === 'lost') return false
+    const { rows } = await db.query<{ work_item_id: string }>('select work_item_id from channels_runs where run_id = $1 and account_id = $2', [run.id, accountId])
+    if (rows[0]) return (await threads(accountId, rows[0].work_item_id, await channelsAsking(db, run.id))).length > 0
+    if (isStep(run.requestId)) return true
+    return run.state === 'done' && !run.factory && run.issueId !== null && (await following(accountId, run.issueId)).length > 0
+  }
+
+  return { settled, notice, waiting, tells }
 }

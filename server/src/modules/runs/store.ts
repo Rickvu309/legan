@@ -200,6 +200,7 @@ export const SETTLED_TOPICS = ['runs.settled.documents', 'runs.settled.channels'
 export type RunSettled = { runId: RunId; accountId: AccountId; sessionId: string; state: RunState; issueId: string | null; documentId: string | null }
 export const WORK_TOPIC = 'runs.changed.factory'
 export type WorkRunChanged = { runId: RunId; accountId: AccountId }
+export const NOTICES_TOPIC = 'runs.changed.bot'
 export const WAITING_TOPICS = ['runs.waiting.channels'] as const
 export type RunWaiting = { runId: RunId; accountId: AccountId; cause: QueuedCause }
 
@@ -1157,9 +1158,15 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     if (!row.queued_cause || row.queued_cause === 'computer_full') return
     const payload: RunWaiting = { runId: row.id, accountId: row.account_id, cause: row.queued_cause }
     for (const topic of WAITING_TOPICS) await platform.outbox.add(tx, topic, row.id, payload)
+    await tellBot(tx, row)
+  }
+
+  async function tellBot(tx: Tx, row: RunRow) {
+    if (row.mode !== 'chat') await platform.outbox.add(tx, NOTICES_TOPIC, `${row.id}:${row.rev}`, { runId: row.id, accountId: row.account_id } satisfies WorkRunChanged)
   }
 
   async function notice(tx: Tx, row: RunRow, key: string) {
+    if (row.state !== 'running' && (row.state !== 'queued' || row.queued_cause)) await tellBot(tx, row)
     if (row.turn || row.work?.action === 'deliver') return
     const outcome = view(row).interrupted ? 'interrupted' : RUN_NOTICE[row.state]
     if (!outcome) return

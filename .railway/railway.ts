@@ -48,6 +48,7 @@ export default defineRailway(() => {
         'api/CHANNELS_CHAT_TURNS_PER_HOUR',
         'api/BOT_THREAD',
         'api/BOT_THREAD_ACCOUNTS',
+        'api/BOT_NOTICES',
         'api/TASK_EMAIL_DOMAIN',
         'api/TASK_EMAIL_FROM',
         'api/FACTORY_BUILDERS',
