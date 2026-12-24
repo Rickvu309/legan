@@ -6,6 +6,7 @@ dependencies:
   - app/src/data
   - app/src/design-system#runtime
   - app/src/lib
+  - app/src/lib/accounts
   - app/src/lib/files
   - app/src/lib/places
   - app/src/lib/remote

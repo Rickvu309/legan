@@ -417,3 +417,8 @@ test('a chat may use another model than the address’s own only when it is pick
   const unnamed: SourceSetting = { agent: 'claude', source: 'asrc_1/1', model: null }
   assert.equal(modelAt('chat', { setting: unnamed, pick: { agent: 'claude', model: 'opus' } }), 'big-model')
 })
+
+test('a build on an address uses its own model, by a pick or by the setting', () => {
+  const asked = { source: 'asrc_1/1', model: 'opus' }
+  assert.deepEqual([modelAt('build', { pick: asked }), modelAt('build', { setting: { agent: 'claude', ...asked } })], ['big-model', 'big-model'])
+})

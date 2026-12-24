@@ -52,6 +52,7 @@ test('two addresses with one name are told apart by their computer, and one on W
 test('each kind of work lists only what it can use', () => {
   const listed = (kind: WorkKind) => choicesFor(kind, listOf([gateway, { ...gateway, id: 'asrc_two', agent: 'codex', source: 'asrc_two/1' }])).map(one => one.value)
   assert.deepEqual(listed('message'), ['claude/mark/one', 'asrc_one/1', 'asrc_two/1'])
+  assert.deepEqual(listed('build'), listed('message'))
   assert.deepEqual(listed('factory_chat'), ['claude/mark/one', 'asrc_one/1'])
   assert.deepEqual(listed('thread'), ['claude/mark/one', 'asrc_one/1'])
 })

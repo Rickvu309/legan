@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import type { Context } from 'hono'
 import { z } from 'zod'
-import type { AiSource, SourcePlace, SourceState, TargetAnswer, TargetAsk, WorkFailure } from '../../../../shared/index.ts'
+import type { AiSource, SourcePlace, SourceState, TargetAnswer, TargetAsk, WorkAvailability, WorkBlock, WorkFailure, WorkTargets } from '../../../../shared/index.ts'
 import { HttpError, newId, parseId, type AccountId, type Env, type Id, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
 import { agentBlock, computerBlock, repositoryBlock, warningFor } from './availability.ts'
 import { isBehind, SOURCES_FROM } from './install.ts'
@@ -113,6 +113,32 @@ const SAYS: Partial<Record<SourceState, (name: string, computer: string, program
   agent_not_ready: (_name, computer, program) => ({ reason: 'sandbox_unavailable', text: `${program} can’t run a build on ${computer} yet. Settings, Computers says what to fix there.` }),
 }
 
+function addressBlock(row: OwnSource, computer: Computer, inUse: boolean): WorkBlock | null {
+  const place = ownPlaces([computer], [row], inUse)[0]
+  const at = place?.buildState ?? place?.state ?? 'source_removed'
+  if (at === 'ready') return null
+  const says = SAYS[at]?.(row.name, computer.name, PROGRAMS[row.agent]) ?? { reason: 'source_missing' as const, text: `“${row.name}” can’t be used now.` }
+  return { ...says, about: 'account' }
+}
+
+const available = (block: WorkBlock | null, warning: string | null = null): WorkAvailability => ({ block, warning: block ? null : warning })
+
+export function withAddresses(answer: WorkTargets, computers: readonly Computer[], rows: readonly OwnSource[]): WorkTargets {
+  const held = rows.flatMap(row => {
+    const home = computers.find(c => c.id === row.machine_id)
+    return home && !row.gone_at ? [{ row, home, block: computerBlock(home, 'account') ?? addressBlock(row, home, true) }] : []
+  })
+  const elsewhere = ({ name }: OwnSource, home: Computer): WorkBlock => ({ reason: 'source_missing', about: 'account', text: `“${name}” is on ${home.name}, and only work on ${home.name} can use it.` })
+  return {
+    ...answer,
+    computers: answer.computers.map(computer => ({
+      ...computer,
+      accounts: { ...computer.accounts, ...Object.fromEntries(held.map(({ row, home, block }) => [row.id, available(computer.block ?? (home.id === computer.id ? block : elsewhere(row, home)), warningFor(home, home))])) },
+    })),
+    accounts: { ...answer.accounts, ...Object.fromEntries(held.map(({ row, block }) => [row.id, available(block)])) },
+  }
+}
+
 const missing = () => new HttpError(404, 'not_found', 'Nothing is here.')
 const onBody = z.object({ on: z.boolean() })
 
@@ -186,6 +212,9 @@ export function createOwnSources({ platform, records, requireAccount }: Pick<Par
     part,
     inUse,
     places: async (q: Queryable, owner: AccountId, computers: readonly Computer[]): Promise<SourcePlace[]> => ownPlaces(computers, await list(q, owner), inUse()),
+    async targets(q: Queryable, owner: AccountId, computers: readonly Computer[], answer: WorkTargets): Promise<WorkTargets> {
+      return inUse() ? withAddresses(answer, computers, await list(q, owner)) : answer
+    },
     async held(q: Queryable, { machineId, version }: { machineId: MachineId; version: string | null }, source: string | null): Promise<{ local: string; used: string } | null> {
       if (!inUse() || isBehind(version, SOURCES_FROM)) return null
       const { rows } = await q.query<OwnSource>('select * from machines_sources where id = $1 and machine_id = $2 and gone_at is null', [ownSourceId(source), machineId])
@@ -204,15 +233,13 @@ export function createOwnSources({ platform, records, requireAccount }: Pick<Par
     async target(tx: Tx, owner: AccountId, ask: TargetAsk, computers: readonly Computer[]): Promise<TargetAnswer> {
       const computer = computers.find(c => c.id === ask.machine)
       const row = (await list(tx, owner)).find(r => r.id === ownSourceId(ask.account))
-      const place = row && computer && ownPlaces([computer], [row], inUse())[0]
-      if (!computer || !row || !place) return { target: null, block: { reason: 'source_missing', about: 'account', text: 'The AI chosen for this work is not on this computer. Choose another one.' } }
+      if (!computer || row?.machine_id !== computer.id) return { target: null, block: { reason: 'source_missing', about: 'account', text: 'The AI chosen for this work is not on this computer. Choose another one.' } }
       const here = computerBlock(computer, 'computer') ?? repositoryBlock(computer, ask.repository)
       if (here) return { target: null, block: here }
-      const at = place.buildState ?? place.state
-      const says = at === 'ready' ? null : SAYS[at]?.(row.name, computer.name, PROGRAMS[row.agent]) ?? { reason: 'source_missing' as const, text: `“${row.name}” can’t be used now.` }
-      if (says) return { target: null, block: { ...says, about: 'account' } }
+      const block = addressBlock(row, computer, inUse())
+      if (block) return { target: null, block }
       return {
-        target: { machine: computer.id, machineName: computer.name, account: row.id, accountLabel: row.name, accountMachine: computer.id, accountMachineName: computer.name, agent: row.agent, model: ask.model ?? row.model },
+        target: { machine: computer.id, machineName: computer.name, account: row.id, accountLabel: row.name, accountMachine: computer.id, accountMachineName: computer.name, agent: row.agent, model: row.model },
         warning: warningFor(computer, computer),
       }
     },
