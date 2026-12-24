@@ -5,7 +5,7 @@ import test from 'node:test'
 import { deliver, detailOf, gitHubSignIn } from '../deliver.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { fakeGitHub } from './fake-github.mjs'
-import { eventually, setup, withEnv } from './harness.mjs'
+import { eventually, killsMiss, setup, withEnv } from './harness.mjs'
 
 const only = { skip: process.platform === 'win32' }
 const send = (hub, work = {}, options = {}) => deliver({ ...hub.work, ...work }, { repo: hub.repo, commands: { gh: hub.gh }, ...options })
@@ -213,6 +213,22 @@ test('a gh that never answers is ended and reported as unreachable', only, async
   await refused(hub, 'github_unreachable', {}, { commands: { gh }, timeoutMs: 1500 })
   untouched(hub)
 })
+
+for (const always of [false, true]) {
+  test(always ? 'a delivery ends without a command that can not be stopped, and the log says so' : 'the time limit of a delivery also ends a command that starts at the same moment', only, async t => {
+    const hub = fakeGitHub(t)
+    const kills = killsMiss(t, { always })
+    const gh = fakeAgent(hub.dir, 'starts', "require('node:child_process').spawn('sleep', ['40'], { stdio: 'inherit' }); setInterval(() => {}, 1000)")
+    const lines = []
+    const began = performance.now()
+    await refused(hub, 'github_unreachable', {}, { commands: { gh }, timeoutMs: 1500, log: line => lines.push(line) })
+    assert.ok(performance.now() - began < 15000, 'the delivery ends soon')
+    assert.deepEqual(lines, always ? ['a command could not be stopped in 5 seconds, so the work goes on without waiting for it.'] : [])
+    if (!always) await eventually(() => !kills.left().length, 'every command to end')
+    assert.equal(kills.late(), false, 'nothing is ended after its group was gone')
+    untouched(hub)
+  })
+}
 
 test('work for another repository, host, commit or branch is refused before anything is pushed', only, async t => {
   const hub = fakeGitHub(t)

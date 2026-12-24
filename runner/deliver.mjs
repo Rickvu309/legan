@@ -8,6 +8,8 @@ import { repositoryKey } from './repos.mjs'
 const TIMEOUT_MS = 2 * 60 * 1000
 const SIGN_IN_MS = 5000
 const MAX_OUTPUT = 4 * 1024 * 1024
+const KILL_AGAIN_MS = 100
+const GIVE_UP_MS = 5000
 const REPOSITORY = /^github\.com\/([a-z0-9][a-z0-9-]*\/[a-z0-9._-]+)$/i
 const COMMIT = /^[a-f0-9]{40}$/
 const FIELDS = 'number,url,title,state,headRefName,headRefOid,isCrossRepository'
@@ -45,7 +47,7 @@ export function detailOf(stderr) {
 
 const withDetail = (message, stderr) => [message, detailOf(stderr)].filter(Boolean).join(' ')
 
-function exec(command, args, { cwd, input = '', signal, timeoutMs, discard = false }) {
+function exec(command, args, { cwd, input = '', signal, timeoutMs, discard = false, log = () => {} }) {
   return new Promise((ok, no) => {
     if (signal?.aborted) return no(new Stopped())
     const resolved = resolveCommand(command)
@@ -54,15 +56,30 @@ function exec(command, args, { cwd, input = '', signal, timeoutMs, discard = fal
     const child = spawn(resolved.file, [...resolved.prefix, ...args], { cwd, env, shell: false, windowsHide: true, detached: !WINDOWS, stdio: ['pipe', discard ? 'ignore' : 'pipe', 'pipe'] })
     const out = { stdout: '', stderr: '' }
     let timedOut = false
+    let gone = false
+    let again = null
+    const kill = () => {
+      if (gone) return
+      try { process.kill(-child.pid, 'SIGKILL') } catch (error) { gone = error.code === 'ESRCH' }
+    }
+    const giveUp = () => {
+      log(`a command could not be stopped in ${GIVE_UP_MS / 1000} seconds, so the work goes on without waiting for it.`)
+      for (const pipe of child.stdio) pipe?.destroy()
+      child.unref()
+      finish({})
+    }
     const end = () => {
-      if (!child.pid) return
+      if (!child.pid || again) return
       if (WINDOWS) return void killTree(child.pid)
-      try { process.kill(-child.pid, 'SIGKILL') } catch {}
+      const began = performance.now()
+      again = setInterval(() => performance.now() - began < GIVE_UP_MS ? kill() : giveUp(), KILL_AGAIN_MS)
+      kill()
     }
     const timer = setTimeout(() => { timedOut = true; end() }, timeoutMs)
     signal?.addEventListener('abort', end, { once: true })
     const finish = result => {
       clearTimeout(timer)
+      clearInterval(again)
       signal?.removeEventListener('abort', end)
       if (signal?.aborted) no(new Stopped())
       else ok({ code: null, ...out, timedOut, ...result })
@@ -79,8 +96,8 @@ function exec(command, args, { cwd, input = '', signal, timeoutMs, discard = fal
 
 const askingGh = (commands, args, options) => exec(commands.gh ?? 'gh', args, { cwd: tmpdir(), ...options })
 
-export async function gitHubSignIn({ commands, signal, timeoutMs = SIGN_IN_MS }) {
-  const { missing, timedOut, code, stderr } = await askingGh(commands, ['auth', 'token', '--hostname', 'github.com'], { signal, timeoutMs, discard: true })
+export async function gitHubSignIn({ commands, signal, log, timeoutMs = SIGN_IN_MS }) {
+  const { missing, timedOut, code, stderr } = await askingGh(commands, ['auth', 'token', '--hostname', 'github.com'], { signal, timeoutMs, log, discard: true })
   const state = missing ? 'no_cli' : timedOut ? null : code === 0 ? 'signed_in' : NOTHING_KEPT.test(stderr) ? 'signed_out' : null
   return state && { host: 'github.com', state }
 }
@@ -96,14 +113,14 @@ function pullRequestOf(raw, name) {
   return { url, number, title: String(raw.title), branch: String(raw.headRefName), head: raw.headRefOid, state, seenAt: new Date().toISOString() }
 }
 
-function connect({ repo, name, commands, signal, timeoutMs }) {
+function connect({ repo, name, commands, signal, timeoutMs, log }) {
   const git = commands.git ?? 'git'
   const gh = commands.gh ?? 'gh'
   const remote = repo?.remote ?? 'origin'
   const helper = `credential.https://github.com.helper=!'${gh.replaceAll("'", `'\\''`)}' auth git-credential`
 
   async function runGit(args) {
-    const result = await exec(git, ['-c', 'core.hooksPath=/dev/null', '-c', helper, ...args], { cwd: repo.path, signal, timeoutMs })
+    const result = await exec(git, ['-c', 'core.hooksPath=/dev/null', '-c', helper, ...args], { cwd: repo.path, signal, timeoutMs, log })
     if (result.missing) throw new Failed('repo_missing', `Legan couldn't use git in the folder for ${name} on this computer. Check that git is installed and the folder is still there, then try again.`)
     return result
   }
@@ -115,7 +132,7 @@ function connect({ repo, name, commands, signal, timeoutMs }) {
   }
 
   async function runGh(args, { input, failing = `GitHub couldn't answer about ${name}.` } = {}) {
-    const result = await askingGh(commands, args, { input, signal, timeoutMs })
+    const result = await askingGh(commands, args, { input, signal, timeoutMs, log })
     if (result.code === 0) return result.stdout
     if (result.missing) throw new Failed('gh_missing', 'The GitHub command line tool, gh, is not installed on this computer. Install it from cli.github.com and run "gh auth login", then try again.')
     if (result.code === 4 || SIGNED_OUT.test(result.stderr)) throw new Failed('gh_signed_out', 'gh is signed out of GitHub on this computer. Run "gh auth login" there, then try again.')
@@ -191,11 +208,11 @@ const moved = branch => new Failed('branch_moved', `The branch ${branch} on GitH
 const SAID = { open: 'is open', merged: 'is merged', closed: 'is closed' }
 const done = (pullRequest, text = `Pull request #${pullRequest.number} ${SAID[pullRequest.state]}.`) => ({ type: 'done', text, pullRequest })
 
-async function deliverWork(work, { repo, commands, signal, onStep, timeoutMs }) {
+async function deliverWork(work, { repo, commands, signal, onStep, timeoutMs, log }) {
   const [, name] = REPOSITORY.exec(work.repository) ?? []
   if (!name) throw new Failed('not_github', `Legan opens pull requests on GitHub only, and this work order uses ${work.repository}.`)
   if (!repo?.path || repo.key.toLowerCase() !== work.repository.toLowerCase()) throw new Failed('repo_missing', `${name} isn't added on this computer.`)
-  const github = connect({ repo, name, commands, signal, timeoutMs })
+  const github = connect({ repo, name, commands, signal, timeoutMs, log })
 
   if (work.pullRequest) {
     onStep('Reading the pull request')
@@ -240,9 +257,9 @@ async function deliverWork(work, { repo, commands, signal, onStep, timeoutMs }) 
   throw refused ?? new Failed('pull_request_refused', "GitHub took the pull request but doesn't list it yet. Try again, and Legan will link it.")
 }
 
-export async function deliver(work, { repo = null, commands = {}, signal, onStep = () => {}, timeoutMs = TIMEOUT_MS } = {}) {
+export async function deliver(work, { repo = null, commands = {}, signal, onStep = () => {}, log, timeoutMs = TIMEOUT_MS } = {}) {
   try {
-    return await deliverWork(work, { repo, commands, signal, onStep, timeoutMs })
+    return await deliverWork(work, { repo, commands, signal, onStep, timeoutMs, log })
   } catch (error) {
     if (error instanceof Stopped) return { type: 'stopped' }
     if (error instanceof Failed) return { type: 'failed', error: error.message, reason: error.reason }
