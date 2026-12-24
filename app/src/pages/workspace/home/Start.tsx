@@ -46,7 +46,7 @@ export function Start({ onHide }: { onHide: () => void }) {
         {connected && (
           <div className="home-start-part">
             <h3>Put Legan to work</h3>
-            <p>Create an issue and attach your files.</p>
+            <p>Create an issue, choose a tool and attach your files.</p>
             <Button kind="primary" onClick={() => actions.newIssue?.()}>New issue<EmptyChord keys={['C']} /></Button>
           </div>
         )}
