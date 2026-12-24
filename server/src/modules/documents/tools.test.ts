@@ -11,7 +11,7 @@ import { runs, type RunsHandle, type RunView } from '../runs/index.ts'
 import { workspace, type MutationResult, type WorkspaceHandle } from '../workspace/index.ts'
 import { documents, type DocumentsHandle } from './index.ts'
 import { LIMITS } from './limits.ts'
-import { TOOLS } from './tools.ts'
+import { TOOLS, toolsFor } from './tools.ts'
 import type { VersionSummary } from './versions.ts'
 
 const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }
@@ -132,8 +132,8 @@ const refused = async (res: Response, status: number, code: string, words: RegEx
   assert.match(error.message, words)
 }
 
-test('the list holds the four tools, each input that must be filled says what is missing, and no deck goes past what Legan stores', () => {
-  assert.deepEqual(TOOLS.map(tool => [tool.id, tool.result, tool.kind]), [['client-memo', 'Word', 'document'], ['one-page-brief', 'Word', 'document'], ['proposal', 'Word', 'document'], ['board-deck', 'PowerPoint', 'deck']])
+test('the list holds the five tools, each input that must be filled says what is missing, and no deck goes past what Legan stores', () => {
+  assert.deepEqual(TOOLS.map(tool => [tool.id, tool.result, tool.kind]), [['client-memo', 'Word', 'document'], ['one-page-brief', 'Word', 'document'], ['proposal', 'Word', 'document'], ['board-deck', 'PowerPoint', 'deck'], ['cong-van', 'Word', 'document']])
   for (const tool of TOOLS) {
     assert.ok(tool.rules.length > 0 && tool.checks, tool.id)
     for (const input of tool.inputs) assert.equal(input.missing === null, input.optional, `${tool.id} ${input.id}`)
@@ -277,6 +277,53 @@ test('the proposal receives the notes, the scope and the fees, and uses the pick
   assert.deepEqual([made?.['template'], made?.['fields']], ['dt-offer', { client: '' }])
   const word = await JSZip.loadAsync(await (await s.get(`/api/documents/${id}/export`)).arrayBuffer())
   assert.match(await word.file('word/document.xml')?.async('string') ?? '', /Georgia/)
+})
+
+const CONG_VAN = {
+  name: 'Công văn', standard: 'Nghị định 30/2020/NĐ-CP', guidelines: [],
+  format: { width: 210, height: 297, margins: { top: 20, bottom: 20, left: 30, right: 15 }, font: 'Times New Roman', size: 14, line: 1.15, indent: 10, after: 6, align: 'justify' },
+  fields: ['parentOrg', 'org', 'number', 'place', 'date', 'subject', 'recipient', 'signerTitle', 'signer', 'cc'].map(id => ({ id, label: id })),
+  blocks: ['Căn cứ …;', '[Tên cơ quan] trân trọng đề nghị Quý cơ quan …', 'Trân trọng cảm ơn./.'].map((text, i) => ({ type: 'p', id: `l${i}`, text })),
+}
+
+test('the công văn receives its inputs and the template, prints only what was given, and carries its checks', async () => {
+  await s.put('documentTemplates', 'cong-van', CONG_VAN)
+  const notes = await s.upload('notes.txt', 'Ask to file the site report on 31 January.')
+  const message = 'Công văn\n\nRecipient: Sở Xây dựng\n\nWhat the letter must say: notes.txt\n\nSigner and title: Lê Minh An, Giám đốc, Công ty Kestrel'
+  const run = await s.start({ id: 'cong-van' }, message, { files: [{ fileId: notes.id }] })
+  const spec = await s.claim(run.id)
+  const { rules, request } = parts(spec)
+  assert.ok(request.endsWith(message))
+  assert.equal(await s.read(spec, 'inputs/notes.txt'), 'Ask to file the site report on 31 January.')
+  assert.ok(rulesOf('cong-van').length > 0)
+  for (const rule of rulesOf('cong-van')) assert.ok(rules.includes(rule), rule)
+  assert.match(rules, /from the template “Công văn” \(Nghị định 30\/2020\/NĐ-CP\)/)
+  for (const { id } of CONG_VAN.fields) assert.ok(rules.includes(`- "${id}": ${id}`), id)
+  assert.match(rules, /~~~\nCăn cứ …;[\s\S]*Trân trọng cảm ơn\.\/\.\n~~~/)
+  const given = { org: 'Công ty Kestrel', subject: 'gia hạn nộp báo cáo hiện trường', recipient: 'Sở Xây dựng', signerTitle: 'Giám đốc', signer: 'Lê Minh An' }
+  const point = { says: 'Thư chưa có số và ngày.', where: 'Số, ngày', source: 'notes.txt', quote: '' }
+  await s.finish(spec, {
+    'report.md': '# Gia hạn nộp báo cáo hiện trường\n\nCông ty Kestrel kính đề nghị Quý Sở gia hạn đến ngày 31 tháng 01.\n\nTrân trọng cảm ơn./.\n',
+    'template.json': JSON.stringify({ fields: given }),
+    'checks.json': JSON.stringify({ checks: [point] }),
+  })
+  const id = `doc-${run.id}`
+  const made = await s.documentOf(id)
+  assert.deepEqual([made?.['title'], made?.['template'], made?.['fields']], ['Gia hạn nộp báo cáo hiện trường', 'cong-van', { parentOrg: '', number: '', place: '', date: '', cc: '', ...given }])
+  assert.deepEqual((await s.versionsOf(id)).map(version => version.checks), [{ ran: true, entries: [point] }])
+  const word = await JSZip.loadAsync(await (await s.get(`/api/documents/${id}/export`)).arrayBuffer())
+  const text = (await word.file('word/document.xml')?.async('string') ?? '').replace(/<[^>]+>/g, '')
+  assert.ok(text.includes('Số: V/v gia hạn nộp báo cáo hiện trườngCỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM'), text)
+  assert.ok(text.includes('Kính gửi: Sở Xây dựng'), text)
+  assert.doesNotMatch(text, /Căn cứ|\[|Nơi nhận|chưa có số/)
+})
+
+test('the công văn is told to invent nothing, to quote only a legal basis it was given, and is not offered for a bare forward', () => {
+  const rules = rulesOf('cong-van').join('\n')
+  assert.match(rules, /administrative Vietnamese, whatever language/)
+  assert.match(rules, /Never invent a number, a date, a name, a title or a legal basis/)
+  assert.match(rules, /legal basis only when the person or their file names it/)
+  assert.ok(!toolsFor(['thread', 'file']).includes('Công văn'))
 })
 
 test('the board deck receives the chosen Legan document, the number of slides and the decisions, and the deck tools without the word slides', async () => {

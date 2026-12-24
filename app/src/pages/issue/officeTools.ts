@@ -176,5 +176,53 @@ export const OFFICE_TOOLS: readonly OfficeTool[] = [
         ]
       }
     ]
+  },
+  {
+    "id": "cong-van",
+    "name": "Công văn",
+    "result": "Word",
+    "inputs": [
+      {
+        "id": "recipient",
+        "label": "Recipient",
+        "example": "Sở Xây dựng",
+        "missing": "Name the recipient.",
+        "optional": false,
+        "takes": [
+          "text"
+        ]
+      },
+      {
+        "id": "message",
+        "label": "What the letter must say",
+        "example": "Ask to move the filing date to 31 January",
+        "missing": "Write what the letter must say or attach it.",
+        "optional": false,
+        "takes": [
+          "text",
+          "file"
+        ]
+      },
+      {
+        "id": "signer",
+        "label": "Signer and title",
+        "example": "Lê Minh An, Giám đốc, Công ty Kestrel",
+        "missing": "Name the signer and their title.",
+        "optional": false,
+        "takes": [
+          "text"
+        ]
+      },
+      {
+        "id": "number",
+        "label": "Letter number",
+        "example": "12/2027/CV-KC",
+        "missing": null,
+        "optional": true,
+        "takes": [
+          "text"
+        ]
+      }
+    ]
   }
 ]
