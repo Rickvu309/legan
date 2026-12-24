@@ -217,7 +217,7 @@ function release() {
   }, 100)
 }
 
-export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; every?: Platform['every']; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; officeOrigin?: string; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']>; bot?: Partial<Config['bot']>; router?: boolean; ownSources?: boolean; hub?: Partial<Config['hub']> }
+export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; every?: Platform['every']; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; officeOrigin?: string; addresses?: Pick<Config, 'taskOrigin' | 'apps' | 'ownOrigins'>; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']>; bot?: Partial<Config['bot']>; router?: boolean; ownSources?: boolean; hub?: Partial<Config['hub']> }
 
 async function openPlatform(options: TestPlatformOptions, template?: string): Promise<TestPlatform> {
   open++
@@ -254,6 +254,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     taskOrigin: options.taskOrigin ?? TEST_SITE_ORIGIN,
     apps,
     ownOrigins: [TEST_SITE_ORIGIN, ...Object.values(apps)],
+    ...options.addresses,
     factoryBuilders: builders,
     windowsTries,
     filesDir: mkdtempSync(join(tmpdir(), 'legan-files-')),
