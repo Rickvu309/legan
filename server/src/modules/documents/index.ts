@@ -14,6 +14,7 @@ import { contentDisposition, createExporter } from './exporting.ts'
 import type { ExportedFile } from './files.ts'
 import { ConvertError, readReport, writeReport } from './convert.ts'
 import type { DocumentBody } from './model.ts'
+import { createProposals } from './proposals.ts'
 import { createSamples } from './samples.ts'
 import { checkTool, toolsFor } from './tools.ts'
 import { createSlideEdits, slideEditBody } from './slideEdits.ts'
@@ -47,6 +48,7 @@ const saveBody = z.object({
   slides: z.unknown().optional(),
   newVersion: z.boolean().optional(),
 })
+const answerBody = z.object({ decision: z.enum(['accept', 'decline', 'reopen']) })
 const restoreBody = z.object({ requestId })
 const askBody = z.object({
   requestId,
@@ -103,6 +105,7 @@ export const documents: Module<DocumentsHandle> = {
     void judge()
     platform.every(JUDGE_EVERY_MS, judge)
     const work = createAgentWork(platform, store, records, stored, agentRuns, engine, behind)
+    const proposals = createProposals(platform, store, records, agentRuns, wroteOutside)
     const editSlides = createSlideEdits(platform.db, store, engine)
     const slidesOf = async (accountId: AccountId, doc: { id: string; rev: number; content: { design: Parameters<typeof engine.paint>[1] } }) => ({ rev: doc.rev, ...(await engine.paint(`doc:${accountId}:${doc.id}:${doc.rev}`, doc.content.design)) })
     const exportFor = createExporter(store, records, engine, platform.clock, platform.db)
@@ -166,6 +169,11 @@ export const documents: Module<DocumentsHandle> = {
           const n = versionParam(c)
           const body = restoreBody.parse(await c.req.json())
           return c.json(await store.restore(accountId, id, n, accountId, body.requestId))
+        })
+        app.post('/documents/:id/versions/:n/proposals/:proposal', async c => {
+          const accountId = await accounts.requireAccount(c)
+          const { decision } = answerBody.parse(await c.req.json())
+          return c.json({ proposal: await proposals.answer(accountId, documentParam(c), versionParam(c), c.req.param('proposal'), decision) })
         })
         app.post('/documents/:id/ask', async c => {
           const accountId = await accounts.requireAccount(c)

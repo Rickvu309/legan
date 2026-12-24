@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentSession, Block, Doc, DocumentVersion, SessionActivity, VersionCheck, VersionChecks } from '../../../../shared/index.ts'
+import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
+import type { AgentSession, Block, Doc, DocumentVersion, ProposalDecision, ProposedIssue, SessionActivity, VersionCheck, VersionChecks } from '../../../../shared/index.ts'
+import { serve } from '../../lib/remote/testing/paintedDeck.ts'
 import { update } from '../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 
@@ -27,14 +28,20 @@ const VIETNAMESE: VersionCheck[] = [
   { says: 'Tệp nguồn có tên rất dài và không có dấu cách.', where: '', source: 'BienBanNghiemThuThangMayToaNhaPhiaBacHarborPointBanCuoiCungDaKy2026.pdf', quote: '' },
 ]
 
-function result(checks: VersionChecks | null, title = MEMO, body = TEXT) {
+type Reply = (proposal: ProposedIssue, decision: string) => ReturnType<Parameters<typeof serve>[0][string]>
+let asked: string[] = []
+const NEW_ISSUE = 'MKT-900'
+const DECISIONS: Record<string, ProposalDecision | null> = { accept: { kind: 'accepted', issue: NEW_ISSUE }, decline: { kind: 'declined' }, reopen: null }
+const answers: Reply = (proposal, decision) => ({ body: { proposal: { ...proposal, decision: DECISIONS[decision] ?? null } } })
+
+function result(checks: VersionChecks | null, title = MEMO, body = TEXT, { proposals = null, answer = answers, access }: { proposals?: ProposedIssue[] | null; answer?: Reply; access?: Doc['access'] } = {}) {
   return page('/workbench/story-checks', {
     setup: () => update(s => {
       const run = 'run-checks', id = `doc-${run}`
       const say = (type: 'prompt' | 'response', at: string, text: string): SessionActivity => ({ id: `${run}-${type}`, runId: run, at, type, body: text })
       return {
-        documents: [{ id, title, body, team: 'mkt', draft: false, issue: null, owner: null, pinned: false, project: null, createdBy: 'legan', updatedAt: ago(1), updatedBy: 'legan' } as Doc, ...s.documents],
-        documentVersions: [{ id: `ver_${id}_1`, document: id, kind: 'document', n: 1, rev: 1, by: 'legan', run, reason: 'agent', applied: true, title, bytes: 900, restoredFrom: null, at: ago(1), checks } as DocumentVersion, ...(s.documentVersions ?? [])],
+        documents: [{ id, title, body, team: 'mkt', draft: false, issue: null, owner: null, pinned: false, project: null, createdBy: 'legan', updatedAt: ago(1), updatedBy: 'legan', ...(access && { access, visibility: 'Workspace' }) } as Doc, ...s.documents],
+        documentVersions: [{ id: `ver_${id}_1`, document: id, kind: 'document', n: 1, rev: 1, by: 'legan', run, reason: 'agent', applied: true, title, bytes: 900, restoredFrom: null, at: ago(1), checks, proposals } as DocumentVersion, ...(s.documentVersions ?? [])],
         agentSessions: [{
           id: 'story-checks', issue: null, document: id, documents: [id], project: null, title, creator: s.session.me, createdAt: ago(4), seenAt: ago(1), agent: 'claude', sessionId: null, plan: null, folder: 'work-checks',
           activities: [say('prompt', ago(4), 'Write a memo on the handover for the board.'), say('response', ago(1), 'The memo is ready.')],
@@ -42,7 +49,17 @@ function result(checks: VersionChecks | null, title = MEMO, body = TEXT) {
         } satisfies AgentSession, ...s.agentSessions],
       }
     }),
-    beforeEach: () => localStorage.removeItem('legan.split.work-session'),
+    beforeEach: () => {
+      localStorage.removeItem('legan.split.work-session')
+      asked = []
+      if (!proposals) return
+      const served = serve(Object.fromEntries(proposals.map(proposal => [`/documents/doc-run-checks/versions/1/proposals/${proposal.id}`, (sent: unknown) => {
+        const { decision } = sent as { decision: string }
+        asked.push(`${proposal.id} ${decision}`)
+        return answer(proposal, decision)
+      }])))
+      return served.restore
+    },
   })
 }
 
@@ -180,5 +197,136 @@ export const Keyboard: Story = {
     await userEvent.keyboard(' ')
     await expect(points(card)).toHaveLength(8)
     await expect(c.getByRole('button', { name: 'Show fewer' })).toHaveFocus()
+  },
+}
+
+const RECORD = 'North building opens on 6 March'
+const propose = (id: string, title: string, more: Partial<ProposedIssue> = {}): ProposedIssue => ({ id, title, description: '', owner: '', date: '', decision: null, ...more })
+const CALL = propose('p1', 'Call the builder about the lift', { description: 'Ask when the lift certificate arrives and whether 6 March still holds.', owner: 'Linh', date: '20 January' })
+const SIGNS = propose('p2', 'Order the signs for the north entrance', { owner: 'Mai' })
+const PARKING = propose('p3', 'Find out who answers the parking question', { description: 'The notes ask about parking and name nobody.' })
+const THREE = [CALL, SIGNS, PARKING]
+const recorded = (proposals: ProposedIssue[], more: { answer?: Reply; access?: Doc['access'] } = {}) => result(ran(OWNER), RECORD, TEXT, { proposals, ...more })
+const proposalsIn = (card: HTMLElement) => [...card.querySelectorAll('.ses-proposals > ul > li')]
+const recordCard = async (root: HTMLElement) => {
+  const card = await cardIn(root, RECORD)
+  return { card, c: within(card) }
+}
+
+export const ThreeProposals: Story = {
+  ...recorded(THREE),
+  name: 'Result proposes three issues: one is accepted, one declined and brought back',
+  play: async ({ canvasElement }) => {
+    const { card, c } = await recordCard(canvasElement)
+    await expect(c.getByRole('heading', { name: 'Proposed issues' })).toBeVisible()
+    await expect(proposalsIn(card)).toHaveLength(3)
+    await expect(c.getByText('Owner: Linh')).toBeVisible()
+    await expect(c.getAllByText('No date named')).toHaveLength(2)
+    await fireEvent.click(c.getByText(CALL.description))
+    await expect(card, 'a press on a proposal does not open the document').not.toHaveAttribute('aria-current')
+
+    await userEvent.click(c.getByRole('button', { name: `Decline: ${SIGNS.title}` }))
+    await waitFor(() => expect(proposalsIn(card)).toHaveLength(2))
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(proposalsIn(card)).toHaveLength(3))
+
+    await userEvent.click(c.getByRole('button', { name: `Accept: ${CALL.title}` }))
+    await expect(await c.findByText(`Accepted as ${NEW_ISSUE}`)).toBeVisible()
+    await expect(c.queryByRole('button', { name: `Accept: ${CALL.title}` })).toBeNull()
+    update(s => ({ issues: [{ ...s.issues[0]!, id: NEW_ISSUE, title: CALL.title }, ...s.issues] }))
+    await expect(await c.findByRole('link', { name: `Open ${NEW_ISSUE}` })).toBeVisible()
+    await expect(asked).toEqual(['p2 decline', 'p2 reopen', 'p1 accept'])
+  },
+}
+
+export const ProposalsAnswered: Story = {
+  ...recorded([{ ...CALL, decision: { kind: 'accepted', issue: NEW_ISSUE } }, { ...SIGNS, decision: { kind: 'declined' } }]),
+  name: 'Result after a reload keeps the accepted issue and leaves the declined one out',
+  play: async ({ canvasElement }) => {
+    const { card, c } = await recordCard(canvasElement)
+    await expect(proposalsIn(card)).toHaveLength(1)
+    await expect(c.getByText(`Accepted as ${NEW_ISSUE}`)).toBeVisible()
+    await expect(c.queryByRole('button', { name: /^(Accept|Decline):/ })).toBeNull()
+  },
+}
+
+export const AllDeclined: Story = {
+  ...recorded([{ ...CALL, decision: { kind: 'declined' } }]),
+  name: 'Result whose proposals were all declined shows none',
+  play: async ({ canvasElement }) => {
+    const { c } = await recordCard(canvasElement)
+    await expect(c.queryByRole('heading', { name: 'Proposed issues' })).toBeNull()
+  },
+}
+
+const REFUSED = 'The issue these notes belong to was deleted. Create the new issue yourself.'
+export const ProposalRefused: Story = {
+  ...recorded(THREE, { answer: () => ({ status: 409, body: { error: { code: 'source_gone', message: REFUSED } } }) }),
+  name: 'Result says beside the proposal why it could not be accepted',
+  play: async ({ canvasElement }) => {
+    const { card, c } = await recordCard(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: `Accept: ${SIGNS.title}` }))
+    await expect(await within(proposalsIn(card)[1] as HTMLElement).findByRole('alert')).toHaveTextContent(REFUSED)
+    await expect(c.getByRole('button', { name: `Accept: ${SIGNS.title}` })).toBeEnabled()
+  },
+}
+
+export const ProposalsViewOnly: Story = {
+  ...recorded(THREE, { access: [] }),
+  name: 'Result shows its proposals without buttons to someone who cannot edit the document',
+  play: async ({ canvasElement }) => {
+    const { card, c } = await recordCard(canvasElement)
+    await expect(proposalsIn(card)).toHaveLength(3)
+    await expect(c.queryByRole('button', { name: /^(Accept|Decline):/ })).toBeNull()
+  },
+}
+
+export const ProposalsKeyboard: Story = {
+  ...recorded(THREE),
+  name: 'Result proposals work with the keyboard',
+  play: async ({ canvasElement }) => {
+    const { c } = await recordCard(canvasElement)
+    c.getByRole('button', { name: `Accept: ${CALL.title}` }).focus()
+    await userEvent.tab()
+    await expect(c.getByRole('button', { name: `Decline: ${CALL.title}` })).toHaveFocus()
+    await userEvent.tab()
+    await expect(c.getByRole('button', { name: `Accept: ${SIGNS.title}` })).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    await expect(await c.findByText(`Accepted as ${NEW_ISSUE}`)).toBeVisible()
+    await waitFor(() => expect(c.getByRole('region', { name: 'Proposed issues' })).toHaveFocus())
+    await userEvent.tab()
+    await expect(c.getByRole('button', { name: `Accept: ${CALL.title}` })).toHaveFocus()
+  },
+}
+
+export const ProposalsDark: Story = { ...recorded(THREE), name: 'Result with three proposed issues, dark', globals: { theme: 'dark' } }
+const VI_RECORD = 'Biên bản họp về ngày bàn giao toà nhà phía bắc và các việc còn lại của ban quản lý'
+const TEN = [
+  propose('p1', 'Gọi cho đơn vị thi công để xác nhận lại ngày nghiệm thu thang máy và ngày cấp giấy chứng nhận', { description: 'Hỏi xem giấy chứng nhận có kịp trước ngày bàn giao hay không.', owner: 'Giám đốc tài chính và ban quản lý toà nhà phía bắc', date: 'tuần thứ hai của tháng 3' }),
+  propose('p2', 'BienBanNghiemThuThangMayToaNhaPhiaBacBanCuoiCungDaKy2026', { owner: 'Mai' }),
+  CALL, SIGNS, PARKING,
+  ...['Update the tenant list', 'Renew the cleaning contract', 'Check the insurance date', 'Publish the opening hours', 'Book the next site meeting'].map((title, i) => propose(`p${i + 6}`, title)),
+].map((proposal, i) => ({ ...proposal, id: `p${i + 1}` }))
+export const TenProposals: Story = {
+  ...result(ran(OWNER), VI_RECORD, TEXT, { proposals: TEN }),
+  name: 'Result with ten proposed issues and long Vietnamese titles',
+  play: async ({ canvasElement }) => {
+    await expect(proposalsIn(await cardIn(canvasElement, VI_RECORD))).toHaveLength(10)
+  },
+}
+export const ProposalsPhone: Story = {
+  ...inFrame('pages-result-checks--ten-proposals', 320, 'Proposed issues at 320px'),
+  name: 'Result with ten proposed issues at 320px',
+  play: async ({ canvasElement }) => {
+    const { doc, win } = await frameReady(canvasElement, 'pages-result-checks--ten-proposals', d => d.querySelector('.ses-proposals'))
+    const card = await waitFor(() => cardIn(doc.body, VI_RECORD))
+    await expect(doc.documentElement.scrollWidth, 'the page does not scroll sideways').toBeLessThanOrEqual(320)
+    await expect(proposalsIn(card)).toHaveLength(10)
+    await expect(within(card).getAllByRole('button', { name: /^(Accept|Decline):/ })).toHaveLength(20)
+    const edge = card.getBoundingClientRect().right
+    for (const el of card.querySelectorAll<HTMLElement>('.ses-proposals *')) {
+      if (win.getComputedStyle(el).display !== 'inline') await expect(el.getBoundingClientRect().right, el.textContent).toBeLessThanOrEqual(edge)
+      await expect(el.scrollWidth, `${el.textContent} is not cut`).toBeLessThanOrEqual(Math.max(el.clientWidth, Math.ceil(el.getBoundingClientRect().width)))
+    }
   },
 }
