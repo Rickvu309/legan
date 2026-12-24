@@ -1,12 +1,8 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { after, test } from 'node:test'
 import type { AgentAccount, TargetAnswer, WorkTargets } from '../../../../shared/index.ts'
 import { newId, type AccountId, type MachineId, type Module } from '../../platform/index.ts'
-import { testApp } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { workAvailability, type WorkAsk } from './availability.ts'
@@ -95,7 +91,7 @@ test('a target is read live under a lock: it follows pause, disconnect and remov
   let records: WorkspaceHandle | undefined
   const probe: Module = {
     name: 'probe',
-    migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
+    migrations: NO_MIGRATIONS,
     start(_platform, use) {
       handle = use(machines)
       records = use(workspace)
