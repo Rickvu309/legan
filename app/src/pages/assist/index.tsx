@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { canStartWork, startWork, stopWork } from './sessions.ts'
+import { canStartWork, markSeen, startWork, stopWork } from './sessions.ts'
 import { canMakeDeckFrom, makeDeckFrom } from './deckFromReport.ts'
 import { actions } from '../../shell/actions.ts'
 import { navigate, useRoute } from '../../lib/router.ts'
@@ -31,6 +31,7 @@ export const routes = [
 actions.startWork = startWork as NonNullable<typeof actions.startWork>
 actions.canStartWork = canStartWork
 actions.stopWork = stopWork
+actions.markSeen = markSeen
 actions.canMakeDeckFrom = canMakeDeckFrom
 actions.makeDeckFrom = makeDeckFrom as NonNullable<typeof actions.makeDeckFrom>
 actions.askLegan = openAgentPanel

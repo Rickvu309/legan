@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { htmlToText } from './html.ts'
+import { quotesLegan, saysSomething } from './words.ts'
+
+test('links stay readable: the address follows the words, once, without a mail service’s wrapper', () => {
+  assert.equal(htmlToText('See <a href="https://a.example/x?a=1&amp;b=2">the lease</a>, <a href="https://a.example/">a.example</a> and <a href="#top">top</a>.'), 'See the lease (https://a.example/x?a=1&b=2), a.example and top.')
+  assert.equal(htmlToText('<a href="https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fa.example%2Flease&amp;data=05">Lease</a>'), 'Lease (https://a.example/lease)')
+  assert.equal(htmlToText('Mara &lt;<a href="mailto:mara@a.example">mara@a.example</a>&gt;'), 'Mara <mara@a.example>')
+})
+
+test('a table keeps one line for each row, also when its cells hold paragraphs', () => {
+  assert.equal(htmlToText('<table>\n<tr><th>Item</th><th>Fee</th></tr>\n<tr><td><p>Deposit</p></td>\n<td><p>1,200</p></td></tr><tr><td>Notice</td><td></td><td>60 days</td></tr></table>After'), 'Item | Fee\nDeposit | 1,200\nNotice | | 60 days\n\nAfter')
+})
+
+test('paragraphs, lists, quotes and characters read as they did in the mail', () => {
+  assert.equal(htmlToText('<p>One</p>\n<p>Two<br>lines</p><ol><li><p>First</p></li><li>Second<ul><li>Inside</li></ul></li></ol>'), 'One\n\nTwo\nlines\n\n1. First\n2. Second\n  - Inside')
+  assert.equal(htmlToText('<div>On Monday Mara wrote:</div><blockquote><p>One</p><p>Two</p></blockquote><p>Mine</p>'), 'On Monday Mara wrote:\n\n> One\n>\n> Two\n\nMine')
+  assert.equal(htmlToText('5 < 6 &amp;&nbsp;7 &#150; it&#146;s &eacute; &notaname; 😀'), '5 < 6 & 7 – it’s é &notaname; 😀')
+})
+
+test('hidden and white text is text; styles, scripts and comments are not', () => {
+  assert.equal(htmlToText('<style>p{color:red}</style><!--[if mso]><p>office</p><![endif]--><script>x("<p>no</p>")</script><div style="display:none">hidden</div><div style="color:#fff">white</div>'), 'hidden\nwhite')
+})
+
+test('broken markup loses no text and takes no longer than its length', () => {
+  assert.equal(htmlToText('<style>Please read'), 'Please read')
+  assert.equal(htmlToText('Before <!-- never closed, after'), 'Before never closed, after')
+  const started = performance.now()
+  for (const piece of ['<!--', '<a href="', '<style>', '<', '<blockquote>x', '<td>', '&#', ' \n']) htmlToText(piece.repeat(200_000))
+  assert.ok(performance.now() - started < 15_000)
+})
+
+const said = (text: string, subject = 'Fwd: Lease') => saysSomething({ text, subject, name: 'An Nguyen', files: [] })
+const header = 'From: Mara <mara@a.example>\nSent: Monday\nSubject: Lease\n\nCan he?'
+
+test('the person’s own words are found above, below and without a quote', () => {
+  assert.equal(said(`Please answer this mail:\n\n${header}`), true)
+  assert.equal(said(header), false)
+  assert.equal(said('> Can he?\n\nPlease answer Mara.'), true)
+  assert.equal(said('On 14 December Mara wrote:\n\n> Can he?\n'), false)
+  assert.equal(said('Name: Mara\nPhone: 0000\nMake a contact card.'), true)
+  assert.equal(said(`Thanks,\nAn Nguyen\n\n${header}`), false)
+})
+
+test('a quote is Legan’s own only when Legan is its sender', () => {
+  assert.equal(quotesLegan('Shorter\n\nFrom: Legan <task@in.legan.app>\nSent: Monday\nSubject: Lease\n\nDone.', 'in.legan.app'), true)
+  assert.equal(quotesLegan('Shorter\n\nFrom: Mara <mara@a.example>\nTo: Legan <task@in.legan.app>\nSubject: Lease\n\nCan he?', 'in.legan.app'), false)
+  assert.equal(quotesLegan('On Monday 14, Legan\n<task@in.legan.app> wrote:\n> Done.', 'in.legan.app'), true)
+})

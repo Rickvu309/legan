@@ -483,11 +483,12 @@ export type SuggestedRecord = {
   parent?: string | null
   requirements?: string[]
   blueprint?: string
+  blueprintRevision?: number
   outOfScope?: string
   blockedBy?: string[]
 }
 
-export type DecideAsk = { suggestion: string; changes?: string[] }
+export type DecideAsk = { suggestion: string; changes?: string[]; seen?: string }
 
 export type DecideResult = {
   decision: string

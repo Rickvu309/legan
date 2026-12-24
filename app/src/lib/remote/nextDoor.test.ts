@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { readDrafts } from './drafts.ts'
+import type { DraftStorage } from './drafts.ts'
 import { Browser } from './testing/browser.test.ts'
 import type { Page } from './testing/browser.test.ts'
 
@@ -27,7 +29,8 @@ async function open(browser: Browser, ...origins: string[]): Promise<Page[]> {
 }
 
 const put = (browser: Browser, origin: string, text: string, key = TEXT[origin]!) => browser.at(origin).storage.set(KEY, JSON.stringify({ composerDrafts: { [key]: text } }))
-const textsAt = (browser: Browser, origin: string) => JSON.parse(browser.at(origin).storage.get(KEY) ?? '{}').composerDrafts ?? {}
+const deviceOf = (box: Map<string, string>): DraftStorage => ({ length: box.size, key: i => [...box.keys()][i] ?? null, getItem: key => box.get(key) ?? null, setItem: (key, text) => void box.set(key, text), removeItem: key => void box.delete(key) })
+const textsAt = (browser: Browser, origin: string) => readDrafts(deviceOf(browser.at(origin).storage), 'acct_1').composerDrafts
 const named = (page: Page) => page.leaving?.left.map(({ collection, id, app }) => [collection, id, app])
 
 for (const [here, there] of PAIRS) {

@@ -16,11 +16,12 @@ import { createProcessor, newestInChat, NOTICE_TOPIC, type Notice } from './proc
 import { createQueue, type InboundClaim, type SentMessage } from './queue.ts'
 import { CHANNELS } from './registry.ts'
 import { createReplies, type RunWaiting } from './reply.ts'
+import { startDeleting } from './retention.ts'
 import { createSendKit, createSender } from './send.ts'
-import { INBOUND_NOTIFY } from './store.ts'
+import { INBOUND_NOTIFY, SETTLED_TOPIC, WAITING_TOPIC } from './store.ts'
 import { createBots, type TelegramBot, type TelegramState } from './telegram/bots.ts'
-import { SAY_TOPIC, type Say } from './telegram/receive.ts'
-import { TelegramError } from './telegram/telegram-api.ts'
+import { answerInChat } from './telegram/say.ts'
+import { tellPeople } from './tell.ts'
 
 export type { ChannelState, EmailSender, InboundClaim, SentMessage, TelegramBot, TelegramState }
 
@@ -39,20 +40,10 @@ export type ChannelsHandle = {
   processNext(): Promise<boolean>
 }
 
-const SETTLED_TOPIC = 'runs.settled.channels'
-const WAITING_TOPIC = 'runs.waiting.channels'
 const POLL_MS = 5000
 
 const senderBody = z.object({ address: z.string().max(320) })
 const botBody = z.object({ token: z.string().max(200) })
-
-const SAY: Record<Say['what'], string> = {
-  linked: 'Linked. Send a message here and Legan makes it a new task. While Legan works on a task or waits for your answer, your next messages add to it. To add to an earlier task, reply to a Legan message about it. To start a new task at any time, begin with /new.',
-  unlinked: 'This bot is not linked to Legan yet. If it is yours, open Settings in Legan and press the Start link there.',
-  private: 'This bot is private. It only works for the person who connected it to Legan.',
-  armed: 'Send your request in the next message and Legan starts a new task.',
-}
-const MAX_SAY_ATTEMPTS = 5
 
 const NOT_FOUND = () => new HttpError(404, 'not_found', 'Nothing is here.')
 
@@ -79,25 +70,15 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
     answerStrangers(platform)
     const held = createHeld(platform, accounts.addSender)
     platform.outbox.on<RunWaiting>(WAITING_TOPIC, message => replies.waiting(message.payload))
-    platform.outbox.on<Say>(SAY_TOPIC, async message => {
-      const { accountId, botId, chatId, what } = message.payload
-      const bot = await bots.own(accountId)
-      if (!bot || bot.botId !== botId) return
-      try {
-        await bot.api.sendMessage(chatId, SAY[what], null)
-      } catch (error) {
-        const final = error instanceof TelegramError && error.definite && error.status !== null && error.status !== 429
-        if (final || message.attempt >= MAX_SAY_ATTEMPTS) {
-          platform.log.warn('channels.telegram_say_dropped', { botId, what, status: error instanceof TelegramError ? error.status : null })
-          return
-        }
-        throw error
-      }
-    })
+    answerInChat(platform, bots)
+    tellPeople(platform, kinds)
 
     const processNext = async (): Promise<boolean> => {
       const claim = await queue.claimNextInbound()
-      if (!claim) return false
+      if (!claim) {
+        await queue.tellStuck()
+        return false
+      }
       try {
         await processClaim(claim)
       } catch (error) {
@@ -105,7 +86,10 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
       }
       return true
     }
-    if (c.worker) startWorker(platform, processNext)
+    if (c.worker) {
+      startWorker(platform, processNext)
+      startDeleting(platform)
+    }
 
     return {
       inboundNotifyChannel: INBOUND_NOTIFY,

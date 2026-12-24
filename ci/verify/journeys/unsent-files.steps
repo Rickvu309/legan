@@ -1,0 +1,135 @@
+sign-in ann@verify-legan.test
+note A new issue keeps its files over a reload and names the one that was not finished
+go /issues
+click button New issue
+find dialog New issue
+fill textbox Issue title = Order the kiosk cups
+upload ci/verify/fixtures/acceptance/customer-notes.md to Attach files
+find button Remove customer-notes.md
+tab B
+go /issues
+click button New issue
+find dialog New issue
+find button Remove customer-notes.md
+slow 60000
+upload ci/verify/fixtures/acceptance/sales-q1.csv to Attach files
+find button Remove sales-q1.csv
+tab A
+reload
+click button New issue
+find dialog New issue
+value textbox Issue title = Order the kiosk cups
+find button Remove customer-notes.md
+find button Remove sales-q1.csv
+see-once Didn’t finish uploading. Attach it again.
+shot new-issue-over-a-reload of dialog New issue
+close-tab B
+online
+upload ci/verify/fixtures/acceptance/sales-q1.csv to Attach files
+see-no Didn’t finish uploading
+click button Create issue
+find-no dialog New issue
+server new issues has sales-q1.csv
+reload
+click button New issue
+find dialog New issue
+value textbox Issue title != Order the kiosk cups
+find-no button Remove customer-notes.md
+fill textbox Issue title = Count the saucers
+click button Create issue
+find-no dialog New issue
+note A comment and a reply on one issue keep their own files, and another issue shows none of them
+click button Order the kiosk cups
+url /issue/
+click textbox Leave a comment…
+type Ordered from the usual shop
+click button Comment
+see Ordered from the usual shop
+click textbox Leave a comment…
+type Notes for the kiosk
+upload ci/verify/fixtures/acceptance/q1-targets.docx to Attach files to the comment
+find button Remove q1-targets.docx
+click textbox Leave a reply…
+type Which size
+upload ci/verify/fixtures/import.csv to Attach files to the reply
+find button Remove import.csv
+reload
+value textbox Leave a comment… = Notes for the kiosk
+value textbox Leave a reply… = Which size
+find button Remove q1-targets.docx
+find button Remove import.csv
+see-no Didn’t finish uploading
+shot comment-and-reply-over-a-reload
+go /issues
+click button Count the saucers
+url /issue/
+find textbox Leave a comment…
+find-no button Remove q1-targets.docx
+find-no button Remove import.csv
+go /issues
+click button Order the kiosk cups
+url /issue/
+click button Comment
+find-no button Remove q1-targets.docx
+find button Remove import.csv
+server new activity has q1-targets.docx
+reload
+find button Remove import.csv
+find-no button Remove q1-targets.docx
+value textbox Leave a comment… != Notes for the kiosk
+note The home screen keeps the sources of a message, and one that was taken off stays off
+go /documents
+click button New document
+click menuitem ~New document
+url /document/
+drawn
+click textbox Title
+type Roast log
+server documents has Roast log
+go /workbench
+click textbox Message Legan
+type Read the roast log
+click button Add to chat
+click menuitemcheckbox ~Roast log
+press Escape
+find button Remove Roast log
+reload
+value textbox Message Legan = Read the roast log
+find button Remove Roast log
+shot home-over-a-reload
+click button Remove Roast log
+reload
+value textbox Message Legan = Read the roast log
+find-no button Remove Roast log
+fill textbox Message Legan =
+note Logging out names the files, and losing them leaves nothing for the next person or for Ann
+go /issues
+click button New issue
+find dialog New issue
+upload ci/verify/fixtures/acceptance/sales-q1.csv to Attach files
+find button Remove sales-q1.csv
+press Escape
+find-no dialog New issue
+click button ~Workspace menu
+click menuitem ~Log out
+find alertdialog 2 drafts aren’t sent yet
+see A new issue
+see A reply to a comment
+shot log-out-names-the-files
+click button Log out and lose them
+url /login
+sign-in ben@verify-legan.test
+go /issues
+click button New issue
+find dialog New issue
+find-no button Remove sales-q1.csv
+press Escape
+click button ~Workspace menu
+click menuitem ~Log out
+url /login
+mail-later ann@verify-legan.test
+sign-in-here ann@verify-legan.test
+go /issues
+click button New issue
+find dialog New issue
+find-no button Remove sales-q1.csv

@@ -5,6 +5,7 @@ import { getRoute, navigate, onRoute } from '../../../lib/router.ts'
 import { getState, patch, insert, subscribe, update, useStore } from '../../../lib/store.ts'
 import type { AppState } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
+import { unseenResults } from './documentMadeBy.ts'
 import { availableTeam } from '../../../lib/teamState.ts'
 import { NoAccess } from '../../org/NoAccess.tsx'
 import { newBlock } from './Editor.tsx'
@@ -91,6 +92,8 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
   const idRef = useRef(id)
   if (id) idRef.current = id
   const doc = useStore(s => s.documents.find(d => d.id === id))
+  const sessions = useStore(s => s.agentSessions)
+  useEffect(() => { if (doc) for (const one of unseenResults(doc.id, sessions)) actions.markSeen?.(one) }, [doc?.id, sessions]) // eslint-disable-line react-hooks/exhaustive-deps
   const parent = useStore(s => (doc?.parent ? s.documents.find(d => d.id === doc.parent) : undefined))
   const projects = useStore(s => s.projects)
   const teams = useStore(s => s.teams).filter(availableTeam)

@@ -218,7 +218,7 @@ export function RemoteEmail() {
               </SettingsRow>
             </SettingsCard>
           </SettingsSection>
-          <SettingsSection className="s-section" title="Allowed senders" description="Only mail from these addresses becomes work. A new address works after you send one email from it."
+          <SettingsSection className="s-section" title="Allowed senders" description="Add only your own addresses. Work from these runs on your AI plan. A new address works after you send one email from it."
             actions={<Button size="sm" icon="plus" onClick={() => openDialog(close => <AddSenderDialog close={close} />)}>Add</Button>}>
             {view.senders.length > 0 && (
               <SettingsCard flush>
@@ -258,9 +258,9 @@ function HeldMail({ senders }: { senders: RemoteSender[] }) {
   }
   const rows = held ? heldRows(held, senders) : []
   return (
-    <SettingsSection className="s-section" title="Held mail" description="Mail Legan held back in the last 30 days instead of making an issue.">
+    <SettingsSection className="s-section" title="Held mail" description="Mail Legan held back in the last 7 days instead of making an issue.">
       {held === false ? <div className="ch-held-empty"><EmptyState variant="inline" title="Held mail could not be loaded. Open this page again to retry." /></div>
-        : rows.length === 0 ? <div className="ch-held-empty"><EmptyState variant="inline" title="No mail was held in the last 30 days." /></div>
+        : rows.length === 0 ? <div className="ch-held-empty"><EmptyState variant="inline" title="No mail was held in the last 7 days." /></div>
         : (
           <SettingsCard flush>
             {rows.map(row => (

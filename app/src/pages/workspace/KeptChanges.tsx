@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { Button, Dialog, SettingsCard, SettingsRow, openDialog, statusLabel, toast } from '../../design-system/index.ts'
+import { Button, Dialog, SettingsCard, SettingsRow, openDialog, priorityLabel, statusLabel, toast } from '../../design-system/index.ts'
 import { issueIdSource } from '../../lib/issueFields.ts'
 import { remote } from '../../lib/remote/index.ts'
 import { getState, uid, update, useStore } from '../../lib/store.ts'
@@ -15,17 +15,39 @@ const nameOf = ({ mine, theirs, record }: Ask) => {
   const name = theirs?.['title'] ?? theirs?.['name'] ?? mine['title'] ?? mine['name']
   return name ? quoted(name) : record
 }
-const fieldsOf = (ask: Ask) => Object.keys(ask.mine).filter(field => ['title', 'name', 'status'].includes(field))
+const FIELDS: Record<string, string> = { title: 'Title', name: 'Name', status: 'Status', description: 'Description', priority: 'Priority', assignee: 'Assignee' }
+const fieldsOf = (ask: Ask) => Object.keys(ask.mine).filter(field => field in FIELDS)
 
-function valueOf(ask: Ask, field: string, value: unknown): string {
+const SHOWN = 140
+const BEFORE = 40
+
+function excerpt(value: unknown, other: unknown): string {
+  const [text, against] = [value, other].map(one => String(one ?? '').replace(/\s+/g, ' ').trim()) as [string, string]
+  if (!text) return 'empty'
+  if (text.length <= SHOWN) return quoted(text)
+  let differs = 0
+  while (differs < text.length && text[differs] === against[differs]) differs++
+  const from = Math.max(0, Math.min(differs - BEFORE, text.length - SHOWN))
+  const start = from ? text.indexOf(' ', from) + 1 || from : 0
+  const end = start + SHOWN < text.length ? Math.max(text.lastIndexOf(' ', start + SHOWN), start + BEFORE) : text.length
+  return `“${start ? '…' : ''}${text.slice(start, end)}${end < text.length ? '…' : ''}”`
+}
+
+function valueOf(ask: Ask, field: string, value: unknown, other: unknown): string {
+  if (field === 'description') return excerpt(value, other)
+  if (field === 'priority') return priorityLabel(String(value ?? 'none'))
+  if (field === 'assignee') return value ? getState().people.find(person => person.id === value)?.name ?? 'someone else' : 'no assignee'
   if (field !== 'status') return quoted(value)
   return ask.collection === 'projects' ? projectStatus(value as string).label : statusLabel(value as string) ?? String(value)
 }
 
-const pair = (ask: Ask, field: string) => ({ mine: valueOf(ask, field, ask.mine[field]), theirs: valueOf(ask, field, ask.theirs?.[field]) })
+const pair = (ask: Ask, field: string) => {
+  const [mine, theirs] = [ask.mine[field], ask.theirs?.[field]]
+  return { mine: valueOf(ask, field, mine, theirs), theirs: valueOf(ask, field, theirs, mine) }
+}
 
 const NOT_SAVED: Record<string, Record<string, (id: string) => string>> = {
-  issues: { title: id => `Title of ${id} wasn’t saved`, status: id => `Status of ${id} wasn’t saved` },
+  issues: { title: id => `Title of ${id} wasn’t saved`, status: id => `Status of ${id} wasn’t saved`, description: () => 'Description wasn’t saved', priority: id => `Priority of ${id} wasn’t saved`, assignee: id => `Assignee of ${id} wasn’t saved` },
   projects: { name: () => 'Project name wasn’t saved', status: () => 'Project status wasn’t saved' },
   documents: { title: () => 'Document title wasn’t saved' },
 }
@@ -40,6 +62,8 @@ function notice(asks: Ask[]): string {
   return NOT_SAVED[ask.collection]?.[field ?? '']?.(ask.record) ?? 'Your change wasn’t saved'
 }
 
+const ended = (text: string) => (/[.!?…]”$/.test(text) ? text : `${text}.`)
+
 const newer = (ask: Ask) => ask.kind === 'changed' || ask.kind === 'old'
 
 function details(ask: Ask): string {
@@ -48,14 +72,14 @@ function details(ask: Ask): string {
   if (ask.kind === 'refused') return 'Legan couldn’t save this. Make the change again.'
   return fieldsOf(ask).map(field => {
     const { mine, theirs } = pair(ask, field)
-    return `Now ${theirs}. Yours was ${mine}.`
+    return `Now ${ended(theirs)} Yours was ${ended(mine)}`
   }).join(' ')
 }
 
 function labelOf(ask: Ask): string {
   if (!newer(ask)) return ask.kind === 'taken' ? quoted(ask.mine['title'] ?? ask.mine['name']) : nameOf(ask)
   const field = fieldsOf(ask)[0]
-  if (field === 'status') return `Status of ${nameOf(ask)}`
+  if (field && !['title', 'name'].includes(field)) return `${FIELDS[field]} of ${nameOf(ask)}`
   return `${field === 'name' ? 'Name' : 'Title'}${ask.collection === 'issues' ? ` of ${ask.record}` : ''}`
 }
 

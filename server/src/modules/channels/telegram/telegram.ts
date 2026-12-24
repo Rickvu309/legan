@@ -16,6 +16,7 @@ const photo = z.object({ file_id: z.string().max(512), file_unique_id: z.string(
 
 const message = z.object({
   message_id: z.number().int(),
+  media_group_id: z.string().max(128).optional(),
   from: user.optional(),
   chat,
   date: z.number().int().optional(),
@@ -28,15 +29,40 @@ const message = z.object({
 
 const update = z.object({ update_id: z.number().int().nonnegative(), message: message.optional() })
 
-export type TelegramMessage = z.infer<typeof message>
-export type TelegramUpdate = z.infer<typeof update>
+type Raw = Readonly<Record<string, unknown>>
+
+export type TelegramMessage = z.infer<typeof message> & { raw: Raw }
+export type TelegramUpdate = { update_id: number; message?: TelegramMessage }
 
 export function parseUpdate(value: unknown): TelegramUpdate | null {
   const parsed = update.safeParse(value)
-  return parsed.success ? parsed.data : null
+  if (!parsed.success) return null
+  const { update_id, message: read } = parsed.data
+  return read ? { update_id, message: { ...read, raw: (value as { message: Raw }).message } } : { update_id }
 }
 
 export type TelegramFile = { fileId: string; fileUniqueId: string; name: string | null; mimeType: string | null; size: number | null }
+
+const CANNOT_USE = {
+  voice: 'voice messages',
+  audio: 'audio files',
+  video: 'videos',
+  video_note: 'video messages',
+  sticker: 'stickers',
+  location: 'locations',
+  venue: 'locations',
+  contact: 'contacts',
+  poll: 'polls',
+  dice: 'animated emoji',
+  story: 'stories',
+  checklist: 'checklists',
+} as const
+
+export type Unsupported = keyof typeof CANNOT_USE
+
+const UNSUPPORTED = Object.keys(CANNOT_USE) as Unsupported[]
+
+export const cannotUse = (what: Unsupported): string => `I can’t use ${CANNOT_USE[what]} yet. Please write it as text.`
 
 export type Classified =
   | { kind: 'start'; code: string | null }
@@ -44,6 +70,7 @@ export type Classified =
   | { kind: 'reply'; text: string; repliedMessageId: number }
   | { kind: 'text'; text: string }
   | { kind: 'document'; text: string; file: TelegramFile; repliedMessageId: number | null }
+  | { kind: 'unsupported'; what: Unsupported; text: string }
   | { kind: 'other' }
 
 export function classify(m: TelegramMessage, botName: string | null): Classified {
@@ -63,7 +90,10 @@ export function classify(m: TelegramMessage, botName: string | null): Classified
       : null
   if (file) return { kind: 'document', text: (m.caption ?? '').trim(), file, repliedMessageId: replied }
   const text = (m.text ?? '').trim()
-  if (!text) return { kind: 'other' }
+  if (!text) {
+    const what = UNSUPPORTED.find(field => m.raw[field] !== undefined)
+    return what ? { kind: 'unsupported', what, text: (m.caption ?? '').trim() } : { kind: 'other' }
+  }
   if (replied !== null) return { kind: 'reply', text, repliedMessageId: replied }
   return { kind: 'text', text }
 }
