@@ -144,7 +144,7 @@ export function standInSync({ account = { id: 'acct_story', email: 'mai@example.
   }
 
   const memory = new Map<string, string>()
-  const storage = { getItem: (k: string) => (memory.has(k) ? memory.get(k) : null), setItem: (k: string, v: unknown) => memory.set(k, String(v)), removeItem: (k: string) => memory.delete(k) }
+  const storage = { get length() { return memory.size }, key: (i: number) => [...memory.keys()][i] ?? null, getItem: (k: string) => (memory.has(k) ? memory.get(k) : null), setItem: (k: string, v: unknown) => memory.set(k, String(v)), removeItem: (k: string) => memory.delete(k) }
 
   return {
     EventSource,

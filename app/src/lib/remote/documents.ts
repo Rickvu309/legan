@@ -55,6 +55,7 @@ export type SaverOptions = {
   api: SaverApi
   emit?: (event: SaveEvent) => void
   delay?: number
+  storeWithin?: number
   settleWithin?: number
   checkWithin?: number
   retries?: number[]
@@ -113,12 +114,22 @@ async function openPlaces(locks: TabLocks, account: string, tab: string): Promis
 
 function leftBehind(storage: KeptStorage | null, account: string | null, tab: string | null, locks: TabLocks | null) {
   const key = LEFT_PREFIX + account + (tab ? `.${tab}` : '')
-  const read = () => readPlace(storage, key)
+  let last: { text: string | null; all: Place } | null = null
+  const read = (): Place => {
+    let text: string | null = null
+    try {
+      text = storage?.getItem(key) ?? null
+    } catch {}
+    if (last?.text !== text) last = { text, all: readPlace(storage, key) }
+    return { ...last!.all }
+  }
   const others = () => documentPlaces(storage, account).filter(place => place !== key)
   const write = (all: Place) => {
     try {
-      if (Object.keys(all).length) storage!.setItem(key, JSON.stringify(all))
-      else storage!.removeItem(key)
+      const text = Object.keys(all).length ? JSON.stringify(all) : null
+      if (text === null) storage!.removeItem(key)
+      else storage!.setItem(key, text)
+      last = { text, all: { ...all } }
       return true
     } catch {
       return false
@@ -211,6 +222,7 @@ export function createSaver({
   api,
   emit = () => {},
   delay = 1500,
+  storeWithin = 700,
   settleWithin = 10_000,
   checkWithin = 2000,
   retries = [1000, 3000, 8000, 15_000, 30_000],
@@ -228,6 +240,7 @@ export function createSaver({
 }: SaverOptions) {
   const left = leftBehind(storage, account, tab, locks)
   const timers = new Map<string, unknown>()
+  const storing = new Map<string, unknown>()
   const running = new Map<string, Promise<SaveAnswer | null>>()
   const pinned = new Map<string, Pin>()
   const titles = new Map<string, string>()
@@ -274,6 +287,19 @@ export function createSaver({
       void save(id).catch(() => {})
     }, delay))
     changed()
+  }
+
+  function store(id: string) {
+    clearTimer(storing.get(id))
+    storing.delete(id)
+    const held = client.held(COLLECTION, id)
+    const draft = held && prepare(id, false, held)
+    if (draft) keepDraft(id, held, draft)
+  }
+
+  function storeSoon(id: string) {
+    if (!storage || !account || storing.has(id)) return
+    storing.set(id, setTimer(() => store(id), storeWithin))
   }
 
   function idFor(id: string, held: Held, content: Content) {
@@ -453,10 +479,11 @@ export function createSaver({
     if (client.busy()) await client.idle()
     const held = client.held(COLLECTION, id)
     if (!held && !newVersion) return null
-    const own = wrote.get(id)
-    const older = own && held && own.hold === held.hold && left.stamp(id) === own.requestId ? own.requestId : null
     const input = prepare(id, newVersion, held)
     if (!input) return null
+    if (held && !newVersion && (storing.has(id) || (wrote.has(id) && left.stamp(id) !== input.requestId))) store(id)
+    const own = wrote.get(id)
+    const older = own && held && own.hold === held.hold && left.stamp(id) === own.requestId ? own.requestId : null
     if (!newVersion && refusedAlready(id, intentOf(input), input.baseRev)) return null
     return finish(id, input, held, send(id, input, { endless: !newVersion }), older)
   }
@@ -629,8 +656,11 @@ export function createSaver({
     if (held && typeof entry.requestId === 'string' && held.baseRev === entry.baseRev && same(intended(id, held.data!), content)) {
       pinned.set(id, { requestId: entry.requestId, baseRev: held.baseRev, fields: held.fields, title: content.title, kind: held.data!['kind'] ?? null, field })
     }
-    wrote.delete(id)
-    left.forget(id)
+    if (held && typeof entry.requestId === 'string') wrote.set(id, { requestId: entry.requestId, hold: held.hold })
+    else {
+      wrote.delete(id)
+      left.forget(id)
+    }
     if (!undone || retitled) emit({ id, status: 'restored', title, at: entry.at })
     return true
   }
@@ -738,6 +768,7 @@ export function createSaver({
     const own = wrote.get(id)
     if (own && held && left.stamp(id) !== own.requestId && undoneWhileOut(id, held)) void client.moveOnNow(COLLECTION, id)
     schedule(id)
+    storeSoon(id)
   })
 
   function state(id: string): DocumentSaveState {
@@ -790,6 +821,8 @@ export function createSaver({
       wrote.clear()
       off()
       for (const id of [...timers.keys()]) cancel(id)
+      for (const timer of storing.values()) clearTimer(timer)
+      storing.clear()
     },
   }
 }

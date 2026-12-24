@@ -537,3 +537,48 @@ test('logging out wipes the document text of every tab, open or gone', async () 
   await browser.clock.run(5000)
   assert.deepEqual([second.path, page.closed, browser.left()], ['/logout', true, []])
 })
+
+for (const what of ['typed just now', 'brought back after a reload'] as const) test(`document text ${what} that cannot be saved is on the device within two seconds, and a crash does not lose it`, async () => {
+  const browser = new Browser()
+  let refused = true
+  browser.net = path => (path.endsWith('/save') && refused ? { fail: 'refused' } : null)
+  let page = await browser.open()
+  await browser.clock.run(3000)
+  assert.ok(page.type('document', 'typed here'))
+  await browser.clock.run(2000)
+  assert.ok(browser.kept('typed here'))
+  if (what === 'brought back after a reload') {
+    page.close()
+    page = await browser.open()
+    await browser.clock.run(10_000)
+    assert.ok(browser.kept('typed here'))
+  }
+  page.close(false)
+  refused = false
+  await browser.open()
+  await browser.clock.run(6000)
+  assert.deepEqual([browser.saved('typed here'), browser.left()], [true, ['workspace copy']])
+})
+
+test('an ordinary save is one request, and leaves no copy on the device and no message', async () => {
+  const browser = new Browser()
+  const saves: string[] = []
+  browser.net = path => {
+    if (path.endsWith('/save')) saves.push(path)
+    return null
+  }
+  const page = await browser.open()
+  await browser.clock.run(3000)
+  for (let i = 0; i < 12; i++) {
+    assert.ok(page.type('document', `word ${i}`))
+    await browser.clock.run(500)
+  }
+  assert.deepEqual(saves, [])
+  assert.ok(browser.kept('word 9'))
+  await browser.clock.run(4000)
+  assert.deepEqual([saves.length, browser.saved('word 11'), browser.left()], [1, true, ['workspace copy']])
+  page.close(false)
+  await browser.open()
+  await browser.clock.run(5000)
+  assert.equal(saves.length, 1)
+})

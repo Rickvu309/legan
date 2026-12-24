@@ -491,6 +491,9 @@ function useEditClaim(id: string | null | undefined, wanted: boolean) {
   return { editing: holder === null || holder === token, elsewhere: holder !== null && holder !== token }
 }
 
+const HAND_OVER_AFTER_PAUSE = 350
+const HAND_OVER_WITHIN = 1000
+
 const storedTitle = (v: string): string => v.trim() || 'Untitled'
 
 function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefined; doc: Doc | undefined; newDocument: NewDocument | undefined }) {
@@ -506,6 +509,7 @@ function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefine
   }
   const pending = useRef<Block[] | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | number>(0)
+  const since = useRef(0)
   const shown = useRef<Block[] | null | undefined>(doc ? doc.body : null)
 
   const ensure = (t: string, body: Block[]) => {
@@ -537,10 +541,11 @@ function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefine
   const leave = () => flush(true)
   const onBody = (body: Block[]) => {
     if (!pending.current && idRef.current) remote()?.pin('documents', idRef.current, shown.current === null ? undefined : { body: shown.current })
+    if (!pending.current) since.current = Date.now()
     pending.current = body
     shown.current = body
     clearTimeout(timer.current)
-    timer.current = setTimeout(flush, 350)
+    timer.current = setTimeout(flush, Math.min(HAND_OVER_AFTER_PAUSE, Math.max(0, since.current + HAND_OVER_WITHIN - Date.now())))
   }
   const onTitle = (v: string) => {
     setTitle(v)
