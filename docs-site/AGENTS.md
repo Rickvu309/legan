@@ -9,6 +9,7 @@ From the repository root, install the app once: `bun install --frozen-lockfile -
 - `bun install`
 - `bun run dev` rebuilds on every change and serves `dist/` with live reload on http://localhost:4400
 - `bun run build` writes `dist/`. It fails on missing frontmatter and on a broken internal link or `#anchor`, naming the file and the link. Entries in `meta.json` whose file does not exist yet are skipped with a warning.
+- `bun run build` also writes `_headers` from `worker/headers.js` and starts the pinned wrangler on this computer to ask for every built file (`scripts/check-routing.mjs`). A new top-level folder of pages goes on `run_worker_first` in `wrangler.jsonc`; the build names the file until it is there. Files on `FREE_FILES` skip the Worker and must answer exactly as it does.
 - `bun run test` runs the unit tests in `test/`
 - `bun run check:browser` loads every built page in Chromium at 390px and 1440px, light and dark, runs axe, and checks the theme switch, the mobile sidebar, tabs and the search shortcut. Locally set `CHROME` to a chrome-headless-shell and `LEGAN_LOCAL` to a reason.
 - `bun run check` runs build, test and check:browser

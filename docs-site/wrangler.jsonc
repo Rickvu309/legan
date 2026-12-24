@@ -11,8 +11,11 @@
     "directory": "./dist",
     "binding": "ASSETS",
     "html_handling": "drop-trailing-slash",
-    "not_found_handling": "404-page",
-    "run_worker_first": true
+    "not_found_handling": "none",
+    "run_worker_first": [
+      "/", "//*", "/index*", "/404*", "/version.json", "/robots.txt", "/sitemap.xml", "/favicon.svg", "/llms*", "/og/*",
+      "/admin*", "/channels*", "/get-started*", "/how-it-works*", "/learn*", "/product*", "/resources*", "/software-factory*", "/use-cases*", "/your-computer*"
+    ]
   },
   "observability": { "enabled": true }
 }
