@@ -197,7 +197,7 @@ test('held polls that look while the reasons sweep works on their account get ev
   const sweeping = s.runs.sweep()
   const deadline = Date.now() + 10_000
   for (;;) {
-    const { rows } = await s.platform.db.query<{ n: number }>(`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted`)
+    const { rows } = await s.platform.db.query<{ n: number }>(`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())`)
     if ((rows[0]?.n ?? 0) > 0) break
     if (Date.now() > deadline) throw new Error('the sweep never reached the account lock')
     await new Promise(resolve => setTimeout(resolve, 20))

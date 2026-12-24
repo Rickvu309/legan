@@ -12,6 +12,7 @@ export type RuleAsk = {
   setting: SourceSetting
   repository?: string | null
   machine?: string | null
+  byHand?: boolean
 }
 
 export type WaitsFor = { state: SourceState | 'choose' | 'only_by_choice' | 'no_place' | 'no_repository' | 'not_shared'; computer: string | null; version?: string | null; hub?: string; name?: string; costs?: boolean }
@@ -148,7 +149,7 @@ export function decide(ask: RuleAsk, all: RuleFacts): Decision {
     if (!there && !lent) return { refused: 'machine_unknown', waits: null }
     bound = { agent, source, only: pick.machine ?? null, prefer: earlier?.machine ?? null, repository, lent }
     model = chosen?.custom && !pick.source ? chosen.custom.model : pick.model ?? chosen?.custom?.model ?? null
-    reason = 'picked'
+    reason = ask.byHand ? 'sent_by_hand' : 'picked'
   } else if (earlier && !(claudeOnly && earlier.agent !== 'claude')) {
     const only = ask.machine ?? null
     bound = { agent: earlier.agent, source: earlier.source, only, prefer: earlier.machine, repository, lent: only !== null && earlier.source !== null && !isHubKey(earlier.source) && !facts.places.some(p => (p.custom || p.machine === only) && holds(p, earlier.source ?? '')) }

@@ -263,6 +263,8 @@ const notYourSource = () => new HttpError(403, 'not_your_source', NOT_YOUR_SOURC
 const notFound = () => new HttpError(404, 'not_found', 'Nothing is here.')
 const noTool = () => new HttpError(422, 'tool_unknown', 'Legan can’t start this tool. Describe what you need in a message instead.')
 const busy = () => new HttpError(409, 'session_busy', 'Legan is still working on this. Stop it or wait for it to finish, then try again.')
+export const alreadyStarted = (): HttpError => new HttpError(409, 'already_started', 'This has already started, so it stays with its account.')
+const notHeld = () => new HttpError(409, NOT_HELD.reason, NOT_HELD.error)
 const leaseLost = () => new HttpError(409, 'lease_lost', 'This run is no longer yours to report on. Stop the agent.')
 
 const MOVED = 'The computer chosen for this work was removed, so it runs on another of your computers.'
@@ -855,6 +857,7 @@ export type QueueInput = {
   ask: boolean
   kind: WorkKind
   pick: SourcePick | null
+  byHand?: boolean
   agent: Agent | null
   model: string | null
   whenHeld: Program | null
@@ -888,6 +891,7 @@ export type Store = {
   wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean; held?: HeldText }): Promise<boolean>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
   unfinished(accountId: AccountId): Promise<RunId[]>
+  move(accountId: AccountId, runId: RunId, pick: SourcePick): Promise<RunView>
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
   turnWaits(accountId: AccountId): Promise<TurnWait | null>
   queueTurn(accountId: AccountId, turn: string): Promise<TurnWait | null>
@@ -1441,7 +1445,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       if (input.tool) await rules.toolCheck?.(accountId, input.tool, { tx })
       const signIns = await machines.signIns(tx, accountId)
       const known = platform.config.router ? await chooserFacts(tx, accountId, computers, settings) : null
-      const chosen = known && choose({ kind, starter: input.startedBy, pick: input.pick, earlier: latest && earlierOf(latest), modes: needsModes({ work: null, mode: reach.mode }), outside: needsClaude({ work: null, mode: reach.mode }) }, known)
+      const chosen = known && choose({ kind, starter: input.startedBy, pick: input.pick, earlier: latest && earlierOf(latest), modes: needsModes({ work: null, mode: reach.mode }), outside: needsClaude({ work: null, mode: reach.mode }), ...(input.byHand && { byHand: true }) }, known)
+      if (input.byHand && chosen?.agent && refusesOutside({ work: null, mode: reach.mode, agent: chosen.agent })) throw notHeld()
       const own = factory ? { agent: 'claude' as const, model: null } : defaultAgent(settings.settings)
       if (!chosen && notYours({ source: null, only: input.machineId }, { computers, places: [], starter: input.startedBy })) throw notYourSource()
       const named = (held.mode === 'work' ? null : input.whenHeld) ?? (input.agent ? { agent: input.agent, model: input.model } : own)
@@ -1604,6 +1609,34 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   async function unfinished(accountId: AccountId): Promise<RunId[]> {
     const { rows } = await db.query<{ id: RunId }>("select id from runs_runs where account_id = $1 and state in ('queued', 'running', 'stopping') order by n", [accountId])
     return rows.map(row => row.id)
+  }
+
+  async function move(accountId: AccountId, runId: RunId, pick: SourcePick): Promise<RunView> {
+    const [computers, settings] = await Promise.all([machines.list(accountId), settingsOf(accountId)])
+    return db.tx(async tx => {
+      const row = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 and turn is null and work is null for update`, [accountId, runId])
+      if (!row) throw notFound()
+      if (row.source_reason === 'sent_by_hand' && row.bound?.source === pick.source && LIVE.includes(row.state)) return view(row)
+      if (row.state !== 'queued' || row.held_since) throw alreadyStarted()
+      const known = await chooserFacts(tx, accountId, computers, settings)
+      const kind = kindOf(row)
+      const chosen = choose({ kind, starter: row.started_by, pick, earlier: { ...earlierOf(row), machine: row.bound?.prefer ?? null }, modes: needsModes(row), outside: needsClaude(row), byHand: true }, known)
+      const agent = chosen.agent ?? row.agent
+      if (refusesOutside({ ...row, agent })) throw notHeld()
+      const moved = (await one(
+        tx,
+        `update runs_runs set agent = $2, model = $3, source = $4, source_label = $5, source_reason = $6, computer_reason = $7, bound = $8, machine_id = $9, claimed_by = null, lease_hash = null,
+           prompt = case when agent = $2 then prompt else coalesce(fresh_prompt, prompt) end, resume_session_id = case when agent = $2 then resume_session_id end, fresh_prompt = case when agent = $2 then fresh_prompt end
+         where id = $1 returning ${COLUMNS}`,
+        [row.id, agent, chosen.model, ...choiceColumns(chosen), chosen.bound?.only ?? null],
+      ))!
+      const waiting = chosen.waiting ?? turnOf((await inLine(tx, accountId, known, unreadSince)).get(row.id), known)
+      Object.assign(moved, { queued_reason: waiting?.text ?? null, queued_cause: waiting?.cause ?? null })
+      await show(tx, moved, true)
+      await wake.notify(tx, accountId)
+      logFor(moved).info('runs.sent_by_hand', { from: row.agent, to: agent })
+      return view(moved)
+    })
   }
 
   async function stop(accountId: AccountId, runId: RunId): Promise<RunView | null> {
@@ -1895,7 +1928,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         const line = limited && await inLine(tx, poll.accountId, limited, unreadSince, { listed: poll.running })
         const here = placed.filter(({ id }) => !line?.has(id)).slice(0, CLAIM_BATCH)
         const queued = await tx.query<RunRow>(`select ${COLUMNS} from runs_runs where id = any($1) and state = 'queued' order by turn is null, n for update skip locked`, [here.map(row => row.id)])
+        const looked = new Map(queuedHere.rows.map(row => [row.id, JSON.stringify(row.bound)]))
         for (const row of queued.rows) {
+          if (JSON.stringify(row.bound) !== looked.get(row.id)) continue
           if (await stoppedBySwitch(tx, row)) continue
           if (!mayTake(row, caller, triesWindows(poll.accountId))) continue
           if (row.factory && !poll.closes) continue
@@ -2421,6 +2456,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     answerWork,
     buildOf,
     answersOf,
+    move,
     find: async (accountId: AccountId, runId: RunId) => {
       const row = await find(accountId, runId)
       return row ? view(row) : null

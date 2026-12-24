@@ -305,7 +305,7 @@ test('a Factory chat never runs with Codex: not started, not followed up, not ru
   }
   assert.deepEqual(await refusal('/runs', { ...ask, requestId: 'new', factory: { record: null } }), [422, 'needs_claude'])
   const spec = await t.start()
-  await t.desk.report(spec, [{ seq: 1, type: 'started', sessionId: 'agent-session-1', model: 'haiku' }, { seq: 2, type: 'done', text: 'Ready.', files: [] }])
+  await t.desk.report(spec, [{ seq: 1, type: 'started', sessionId: 'agent-session-1', model: 'haiku' }, { seq: 2, type: 'failed', error: 'No.' }])
   assert.deepEqual(await refusal('/runs', { ...ask, requestId: 'follow' }), [422, 'needs_claude'])
   assert.deepEqual(await refusal(`/runs/${spec.id}/rerun`, { requestId: 'again', pick }), [422, 'needs_claude'])
   assert.deepEqual((await t.desk.claim([], CLOSES)).length, 0)

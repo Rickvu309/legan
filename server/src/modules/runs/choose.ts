@@ -4,12 +4,12 @@ import { isHubKey } from '../machines/index.ts'
 import type { QueuedCause, SourceAnswer, SourceFacts, SourcePick, SourcePlace, SourceState, WorkKind } from '../../../../shared/index.ts'
 import { modelName } from '../machines/index.ts'
 import { decide, mayUse, placeFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts } from './rule.ts'
-import { defaultComputer, settingFor } from './setting.ts'
+import { defaultAgent, defaultComputer, settingFor } from './setting.ts'
 import { AGENT_NAMES, isAddress, saysWaiting } from './waits.ts'
 
 export type Known = SourceFacts & { settings: unknown; blocked: ReadonlyMap<string, 'runner_outdated' | 'windows'>; knowModes: ReadonlySet<string>; limits: ReadonlyMap<string, number>; builders: ReadonlySet<string> }
 
-export type Asked = { kind: WorkKind; starter: string; pick?: SourcePick | null; earlier?: Earlier | null; repository?: string | null; machine?: string | null; modes?: boolean; outside?: boolean }
+export type Asked = { kind: WorkKind; starter: string; pick?: SourcePick | null; earlier?: Earlier | null; repository?: string | null; machine?: string | null; modes?: boolean; outside?: boolean; byHand?: boolean }
 
 const NEEDS_RUNNER: ReadonlySet<WorkKind> = new Set(['chat', 'document', 'message', 'thread', 'factory_chat'])
 
@@ -72,8 +72,17 @@ const signInAt = (known: Known, source: string | null, machine: string | null): 
 
 export type Choice = Chosen & { waiting: Look['waiting']; account: string | null }
 
+function keepsModel({ pick, earlier }: Asked, known: Known): SourcePick | null {
+  if (!pick || pick.model !== undefined) return pick ?? null
+  const namesModel = (source: string | null = null) => isHubKey(source) || isAddress(source)
+  if (namesModel(pick.source)) return { ...pick, model: null }
+  const agent = known.places.find(place => place.source === pick.source || place.own === pick.source)?.agent
+  const keeps = !agent || (agent === earlier?.agent && !namesModel(earlier.source))
+  return { ...pick, model: keeps ? earlier?.model ?? null : defaultAgent(known.settings, agent).model }
+}
+
 function decided(asked: Asked, known: Known): Decision {
-  return decide({ ...asked, setting: settingFor(asked.kind, known.settings, asked.outside) }, factsFor(asked.kind, asked.starter, known, asked.modes))
+  return decide({ ...asked, ...(asked.byHand && { pick: keepsModel(asked, known) }), setting: settingFor(asked.kind, known.settings, asked.outside) }, factsFor(asked.kind, asked.starter, known, asked.modes))
 }
 
 export function choose(asked: Asked, known: Known): Choice {

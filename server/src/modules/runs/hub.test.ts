@@ -627,3 +627,19 @@ test('a job through a hub never names the computer’s own sign-in to it, also w
     s.platform.clock.advance(60_000)
   }
 })
+
+test('a job can be sent to a hub by hand without the model of its account, and back with the person’s own model', async () => {
+  const s = await hubBench({ laptop: SIGNED_IN })
+  await s.join()
+  await s.set({ models: { claude: 'opus' } })
+  const run = await s.start(DOCUMENT)
+  assert.deepEqual([run.requestedModel, run.choice?.source], ['opus', SHARED])
+  const moved = await s.post(`/api/runs/${run.id}/rerun`, { pick: { source: s.HUB } })
+  assert.deepEqual([moved.body.run.id, moved.body.run.requestedModel, moved.body.run.choice?.source, moved.body.run.choice?.reason], [run.id, null, s.HUB, 'sent_by_hand'])
+  const [spec] = await s.beat(s.laptop)
+  assert.deepEqual([spec?.id, spec?.hub?.name], [run.id, 'Desktop'])
+  await s.finish(s.laptop, run.id, spec!.leaseToken, { type: 'failed', error: 'No.' })
+  const back = await s.post(`/api/runs/${run.id}/rerun`, { pick: { source: SHARED } })
+  assert.deepEqual([back.body.run.requestedModel, back.body.run.choice?.source, back.body.run.choice?.reason], ['opus', SHARED, 'sent_by_hand'])
+  assert.equal((await s.beat(s.laptop))[0]?.hub, undefined)
+})

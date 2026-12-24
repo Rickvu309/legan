@@ -17,6 +17,7 @@ import { readPick } from './choose.ts'
 import { latestRuns, type SessionLatest } from './latest.ts'
 import { QUESTION_PREFIX } from './prompt.ts'
 import {
+  alreadyStarted,
   ACCOUNT_ENDED_TOPIC,
   createStore,
   RUNS_COLLECTION,
@@ -356,9 +357,12 @@ export const runs: Module<RunsHandle> = {
       const run = await store.find(accountId, runId)
       if (!run) throw notFound()
       if (run.work) throw new HttpError(409, 'work_order_run', 'This belongs to a work order. Open the work order to build it again.')
+      if (input.pick && !platform.config.router) throw new HttpError(409, 'accounts_not_chosen', 'Legan can’t send work to another account right now. Try it again where it was.')
       if (run.state === 'queued' || run.state === 'running' || run.state === 'stopping') {
+        if (input.pick) return store.move(accountId, runId, input.pick)
         throw new HttpError(409, 'session_busy', 'Legan is still working on this. Stop it or wait for it to finish, then try again.')
       }
+      if (input.pick && (run.state === 'done' || run.state === 'waiting_input')) throw alreadyStarted()
       const sameAgent = !input.agent || input.agent === run.agent
       return store.queue(accountId, {
         sessionId: run.sessionId,
@@ -372,6 +376,7 @@ export const runs: Module<RunsHandle> = {
         ask: false,
         kind: kindOf(run),
         pick: input.pick ?? null,
+        byHand: !!input.pick,
         agent: input.agent ?? run.agent,
         model: input.model !== undefined ? input.model : sameAgent ? run.model : null,
         whenHeld: null,
