@@ -546,7 +546,7 @@ async function checkSignIn() {
     await until(where, `/Enter your email/.test(${text('email-error')}) && document.getElementById('email').getAttribute('aria-invalid') === 'true' && document.getElementById('email-error').getAttribute('role') === 'alert'`)
     await cdp.evaluate(typeInto('email', 'limited@example.com'))
     await cdp.evaluate(submit('email'))
-    await until(where, `/Try again in 42 seconds/.test(${text('email-error')})`)
+    await until(where, `/Wait 42 seconds, then try again/.test(${text('email-error')})`)
     await cdp.evaluate(typeInto('email', 'down@example.com'))
     await cdp.evaluate(submit('email'))
     await until(where, `/couldn’t send the email/.test(${text('email-error')})`)
