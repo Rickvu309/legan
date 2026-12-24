@@ -4,6 +4,7 @@ import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
 import { answerTools, HttpError, tool, ToolRefused, type AccountId, type Env, type Platform, type Queryable, type Tool, type Tx } from '../../platform/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
+import type { Facts } from './facts.ts'
 import { mark } from './marks.ts'
 import type { Reader, Shown } from './reading.ts'
 import type { Steps } from './steps.ts'
@@ -43,7 +44,7 @@ export async function findMessages(db: Queryable, turn: Pick<Turn, 'id' | 'accou
   if (!wanted.length) throw new ToolRefused('Say which words to look for.')
   const { rows } = await db.query<{ author: 'person' | 'legan'; at: Date; text: string }>(
     `select author, at, text from bot_entries e
-     where account_id = $1 and folded is not null
+     where account_id = $1 and folded is not null and not apart
        and not exists (select 1 from unnest($2::text[]) as word where strpos(e.folded, word) = 0)
        and not exists (select 1 from bot_turn_entries t where t.entry_id = e.id and t.turn_id = $3)
      order by at desc, seq desc limit $4`,
@@ -60,7 +61,7 @@ export async function findMessages(db: Queryable, turn: Pick<Turn, 'id' | 'accou
   return { outside: false, text: kept.length ? `Newest first:\n${mark('earlier messages', kept.join('\n'))}` : 'No earlier message has all these words. Try fewer or other words.' }
 }
 
-export function createTools({ db, clock }: Platform, runs: Pick<RunsHandle, 'chatTools'>, reader: Reader, steps: Pick<Steps, 'propose'>): { routes(app: Hono<Env>): void } {
+export function createTools({ db, clock }: Platform, runs: Pick<RunsHandle, 'chatTools'>, reader: Reader, steps: Pick<Steps, 'propose'>, facts: Pick<Facts, 'save'>): { routes(app: Hono<Env>): void } {
   async function shown(turn: Turn, reading: Promise<Shown>, readsWords = false): Promise<string> {
     const { text, outside } = await reading
     await db.tx(async (tx: Tx) => {
@@ -71,11 +72,13 @@ export function createTools({ db, clock }: Platform, runs: Pick<RunsHandle, 'cha
     return text
   }
 
-  const noted = (turn: Turn, item: string | null, messages: readonly string[]): Promise<string> => db.tx(async tx => {
+  const whileOpen = (turn: Turn, act: (tx: Tx) => Promise<string>): Promise<string> => db.tx(async tx => {
     const { rowCount } = await tx.query("select 1 from bot_turns where id = $1 and tools_hash = $2 and state = 'running' for update", [turn.id, turn.hash])
     if (!rowCount) throw closed()
-    return steps.propose(tx, turn.account_id, turn.id, item, messages)
+    return act(tx)
   })
+
+  const noted = (turn: Turn, item: string | null, messages: readonly string[]) => whileOpen(turn, tx => steps.propose(tx, turn.account_id, turn.id, item, messages))
 
   const steering = (turn: Turn): Tool[] => [
     tool('start_work', 'Start one new piece of work from the person’s own messages. Legan copies their words.', {
@@ -87,6 +90,11 @@ export function createTools({ db, clock }: Platform, runs: Pick<RunsHandle, 'cha
       reads: false,
       input: z.strictObject({ item: workId.describe('The id of the item, for example ISS-1.'), messages: asking }),
       use: given => noted(turn, given.item, given.messages),
+    }),
+    tool('save_fact', 'Remember one of the person’s own messages for every later answer. Legan copies their words. If the words mean nothing on their own, such as “yes, always do that”, ask for one full sentence and save that instead.', {
+      reads: false,
+      input: z.strictObject({ message: workId.describe('The id of the message, for example ent_1.'), sentences: z.array(z.number().int().min(1)).min(1).max(40).optional().describe('The numbers of the sentences to save. Leave it out first, and Legan shows the numbers if there are several.') }),
+      use: given => whileOpen(turn, tx => facts.save(tx, turn.account_id, turn.id, given.message, given.sentences)),
     }),
   ]
 

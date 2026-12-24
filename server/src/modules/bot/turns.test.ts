@@ -477,3 +477,35 @@ test('an address nobody wrote here is taken out of an answer, a question and a f
     assert.equal((await c.history()).at(-1)?.text, said)
   }
 })
+
+test('“typing” shows from the message to the end of the answer, about every four seconds, and never while the computer is off', async t => {
+  const c = await chat(t)
+  const mac = await c.computer('Office Mac')
+  const asked = t.mock.method(c.computers, 'list')
+  const typed = async () => {
+    await Promise.all(asked.mock.calls.map(call => call.result))
+    await new Promise(resolve => setImmediate(resolve))
+    return c.typed.splice(0).length
+  }
+  await c.write('What is waiting?')
+  assert.equal(await typed(), 1, 'at once')
+  c.at(1000)
+  const turn = await c.next()
+  assert.ok(turn)
+  assert.equal(await typed(), 1, 'when a computer may take it')
+  for (let i = 0; i < 8; i++) {
+    c.at(1000)
+    await mac.beat()
+    await c.handle.look()
+  }
+  assert.equal(await typed(), 2)
+  await c.end(turn.id, answered('The memo.'))
+  c.at(5000)
+  await c.handle.look()
+  assert.equal(await typed(), 0, 'not after the answer')
+  c.at(5 * 60_000)
+  await c.write('And now?')
+  c.at(1000)
+  await c.next()
+  assert.equal(await typed(), 0, 'not while the computer is off')
+})
