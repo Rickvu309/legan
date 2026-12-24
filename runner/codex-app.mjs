@@ -1,4 +1,5 @@
 import { createInterface } from 'node:readline'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { killTree, launch, WINDOWS } from './launch.mjs'
 import { within } from './restart.mjs'
 
@@ -23,8 +24,8 @@ export async function closeCodex(command, ms) {
   closing(command).abort()
   if (!question) return
   if (await within(question.ended, ms)) return
-  question.kill()
-  await within(question.ended, KILL_MS * 2)
+  await question.kill()
+  await within(question.ended, KILL_MS)
 }
 
 async function ask(command, args, cwd, { turnMs = TURN_MS, answerMs = ANSWER_MS, longestMs = LONGEST_MS, signal }, hear) {
@@ -40,10 +41,11 @@ async function ask(command, args, cwd, { turnMs = TURN_MS, answerMs = ANSWER_MS,
   const gaveUp = Promise.withResolvers()
   const finish = () => { gaveUp.resolve(null); child.stdin.end() }
   const signalGroup = name => { try { process.kill(-child.pid, name) } catch {} }
-  const kill = () => {
+  const kill = async () => {
     if (WINDOWS) return killTree(child.pid)
     signalGroup('SIGTERM')
-    setTimeout(signalGroup, KILL_MS, 'SIGKILL').unref()
+    await sleep(KILL_MS)
+    signalGroup('SIGKILL')
   }
   const timer = setTimeout(kill, longestMs)
   const question = { ended: over.promise, kill }

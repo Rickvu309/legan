@@ -8,8 +8,8 @@ import { readAccount, signedInNow, watchAccounts } from '../accounts.mjs'
 import { probeAgents } from '../agents.mjs'
 import { closeCodex, codexAsker, codexPrints, openCodex, usesOwnProvider } from '../codex-app.mjs'
 import { alive } from '../home.mjs'
-import { UNIX } from './builder.mjs'
-import { fakeAgent } from './fake-agents.mjs'
+import { builder, UNIX } from './builder.mjs'
+import { fakeAgent, saying } from './fake-agents.mjs'
 import { eventually, setup, sleep } from './harness.mjs'
 
 const QUESTION = ['account/read', { refreshToken: false }]
@@ -25,7 +25,7 @@ if (!['app-server', 'debug'].includes(process.argv[2])) { console.log(process.ar
 fs.appendFileSync(${JSON.stringify(file('started'))}, process.pid + ' ' + Date.now() + '\\n')
 process.on('exit', () => fs.appendFileSync(${JSON.stringify(file('ended'))}, process.pid + ' ' + Date.now() + '\\n'))
 if (${writesAfterMs} === Infinity) {
-  fs.appendFileSync(${JSON.stringify(file('started'))}, require('node:child_process').spawn('sleep', ['60']).pid + ' ' + Date.now() + '\\n')
+  fs.appendFileSync(${JSON.stringify(file('started'))}, require('node:child_process').spawn('sh', ['-c', 'trap "" TERM; exec sleep 60']).pid + ' ' + Date.now() + '\\n')
   return setInterval(() => {}, 1000)
 }
 const work = () => {
@@ -121,12 +121,12 @@ test('a runner that stops lets a question to Codex end by itself first, and asks
 })
 
 test('stopping gives up on a Codex that never ends, and leaves none behind', UNIX, async t => {
-  const { dir, command, times, none } = slow(t, Infinity)
+  const { dir, command, times } = slow(t, Infinity)
   const asked = codexAsker({})(command, dir, QUESTION)
   await eventually(() => times('started').length === 2, 'a question and the program it started')
   await closeCodex(command, 300)
   assert.equal(await asked, null, 'a question that was stopped is not an empty answer')
-  await none()
+  await eventually(() => times('started').every(([pid]) => !alive(pid)), 'nothing to be left when the runner goes', 300)
   openCodex(command)
 })
 
@@ -180,11 +180,12 @@ test('work never starts on a question that did not get its turn, and a stop ends
   await sleep(300)
   const began = performance.now()
   stopping.abort()
-  assert.equal((await stopped).reason, 'account_changed')
+  const words = { error: 'Legan couldn’t ask Codex on this computer which account it uses, so this work did not start. Nothing else was tried. Try again.' }
+  assert.deepEqual(await stopped, words, 'no reason: nobody else has signed in')
   assert.ok(performance.now() - began < 500)
   const before = b.accounts.report()
   const closing = closeCodex(b.commands.codex, 1000)
-  assert.equal((await closed).reason, 'account_changed')
+  assert.deepEqual(await closed, words)
   await check
   assert.ok(performance.now() - began < 1000)
   assert.deepEqual(b.accounts.report(), before, 'the regular check changes nothing')
@@ -203,4 +204,52 @@ test('a Codex that could not be asked is not called signed out', UNIX, async t =
   assert.deepEqual(await seen(), [undefined, true, 'in', 'own_provider'])
   await closeCodex(codex, 1000)
   assert.deepEqual(await seen(), [undefined, null, 'unclear', undefined])
+})
+
+async function whileCodexIsAsked(t, make) {
+  const ctx = await make(t)
+  writeFileSync(join(ctx.dir, 'codex.account.json'), JSON.stringify({ account: { type: 'chatgpt', email: 'lan@example.org', planType: 'pro' } }))
+  const codex = () => ctx.backend.machines.get(ctx.config.machineId)?.accounts?.find(({ agent, fingerprint }) => agent === 'codex' && fingerprint)
+  const started = ctx.start({ probeEveryMs: 200 })
+  await eventually(codex, 'the Codex account')
+  process.env.LEGAN_FAKE_MODEL_LIST = 'hang'
+  t.after(() => { delete process.env.LEGAN_FAKE_MODEL_LIST })
+  await eventually(() => existsSync(join(ctx.dir, 'codex.hung')), 'the open question')
+  const { method, fingerprint, mark } = codex()
+  const soon = async run => {
+    const began = performance.now()
+    ctx.backend.askStop(run.id)
+    await ctx.backend.settled(run.id)
+    assert.ok(performance.now() - began < 4000, 'the stop does not wait for Codex')
+    assert.equal(run.status, 'stopped')
+  }
+  return { ...ctx, ...started, signIn: { method, fingerprint, mark, address: null }, soon }
+}
+
+test('a stop ends a failed chat that waits to ask Codex about the plan', UNIX, async t => {
+  const c = await whileCodexIsAsked(t, setup)
+  const run = c.backend.queueRun({ agent: 'codex', prompt: saying([{ type: 'turn.failed', error: { message: 'It broke.' } }], { code: 1 }) })
+  await eventually(() => run.status === 'running', 'the run')
+  await sleep(1500)
+  await c.soon(run)
+})
+
+test('work that waits to ask Codex which account it uses is not failed by a runner that closes', UNIX, async t => {
+  const c = await whileCodexIsAsked(t, setup)
+  const run = c.backend.queueRun({ agent: 'codex', prompt: 'Say hello.', signIn: c.signIn })
+  await eventually(() => c.runner.runs.get(run.id)?.state === 'preparing', 'the run')
+  await sleep(500)
+  await c.runner.close()
+  assert.equal(c.runner.runs.get(run.id)?.state, 'preparing')
+})
+
+test('a stop ends a build that waits to ask Codex which account it uses', UNIX, async t => {
+  const c = await whileCodexIsAsked(t, async t => {
+    const b = await builder(t, { probeEveryMs: 200 })
+    return { ...b, start: () => ({}) }
+  })
+  const run = c.order('Fix it', {}, { agent: 'codex', signIn: c.signIn })
+  await eventually(() => run.status === 'running', 'the build')
+  await sleep(500)
+  await c.soon(run)
 })
