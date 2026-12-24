@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkKind } from '../../../../shared/index.ts'
+import { newId } from '../../platform/index.ts'
 import type { WaitsFor } from './rule.ts'
 import { saysWaiting } from './waits.ts'
 
 const asked = { kind: 'message' as WorkKind, agent: 'codex' as const, source: 'codex/mark/1', computers: [{ state: 'ready' as const }] }
-const NAMED: WaitsFor['state'][] = ['offline', 'paused', 'agent_missing', 'agent_not_ready', 'agent_outdated', 'runner_outdated', 'windows', 'signed_out', 'expired', 'changed', 'disconnected', 'hub_off', 'no_repository', 'not_shared']
+const NAMED: WaitsFor['state'][] = ['offline', 'paused', 'agent_missing', 'agent_not_ready', 'agent_outdated', 'runner_outdated', 'windows', 'signed_out', 'expired', 'changed', 'disconnected', 'hub_off', 'source_removed', 'source_off', 'key_refused', 'no_repository', 'not_shared']
 
 test('every wait on a computer names the computer and ends with what makes the work begin', () => {
   for (const state of NAMED) {
@@ -44,12 +45,14 @@ const everyWait = (kind: WorkKind): string[] => [
   saysWaiting({ state: 'no_place', computer: null }, { ...asked, kind }).text,
   saysWaiting({ state: 'offline', computer: 'Desk', hub: 'Studio' }, { ...asked, kind }).text,
   ...(['claude', 'codex'] as const).map(agent => saysWaiting({ state: 'no_place', computer: null }, { ...asked, kind, agent, source: HUB }).text),
+  ...(['company_settings', 'only_by_choice'] as const).map(state => saysWaiting({ state, computer: 'Desk', name: 'My gateway', costs: true }, { ...asked, kind }).text),
+  saysWaiting({ state: 'no_place', computer: null, name: 'My gateway' }, { ...asked, kind, source: `${newId('asrc', 0)}/1` }).text,
 ]
 
 test('work of the Task app and the chats is sent to Router, never to Settings, Computers', () => {
   for (const kind of ['chat', 'document', 'message', 'thread'] as const) {
     const texts = everyWait(kind)
-    assert.equal(texts.filter(text => text.includes('Router')).length, 10, kind)
+    assert.equal(texts.filter(text => text.includes('Router')).length, 11, kind)
     assert.doesNotMatch(texts.join('\n'), /Settings/, kind)
   }
 })

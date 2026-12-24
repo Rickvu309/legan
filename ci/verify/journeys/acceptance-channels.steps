@@ -8,7 +8,7 @@ connect-computer
 see Claude Code is ready
 click button Done
 find-no dialog Add computer
-go /settings/connections/email
+go /bot/email
 drawn
 see task@in.legan.app
 shot e-email-settings
@@ -20,14 +20,12 @@ wait run settled done
 server activity has Plan for 120 cups a day.
 mail-sent Re: Q1 cold brew note
 mail-sent .docx
-click link Back to app
-drawn
 click link ~Triage
 drawn
 click button ~Q1 cold brew note
 see Plan for 120 cups a day.
 shot e-email-item
-go /settings/connections/telegram
+go /bot/telegram
 drawn
 fill textbox Bot token = {bot-token}
 click button Connect
@@ -40,9 +38,7 @@ telegram {stand-in:report} It ended on the last weekend of March. That is all yo
 wait run settled done
 server activity has It ended on the last weekend of March.
 telegram-sent .docx
-go /settings/connections/email
-drawn
-click link Back to app
+go /bot/email
 drawn
 click link ~Triage
 drawn

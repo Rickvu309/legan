@@ -2,14 +2,14 @@ sign-in ann@verify-legan.test
 feature factory on
 note In the split Ann signs in once at legan.app and opens both apps
 move split
-address old
+address site
 open /login
 mail-later
 sign-in-here ann@verify-legan.test
-url {old}/
-address new
+url {site}/
+address task
 go /issues
-url {new}/
+url {task}/
 drawn
 click button New issue
 find dialog New issue
@@ -22,20 +22,20 @@ go /factory
 url {factory}/
 drawn
 note The browser forgets legan.app, and Ben signs in there on the same computer. Ben can only use one app, so legan.app opens it
-address old
+address site
 session-expires
 open /login?here
 find textbox Email address
 mail-later ben@verify-legan.test
 sign-in-here ben@verify-legan.test
-url {new}/
+url {task}/
 note The apps open as Ben, also when their address is typed: his own workspace, and nothing of Ann's
-address new
+address task
 open /
-url {new}/
+url {task}/
 find button ~Workspace menu
 go /issues
-url {new}/
+url {task}/
 drawn
 see-no Order paper cups
 server issues has no Order paper cups
@@ -46,16 +46,16 @@ url {factory}/
 drawn
 see-no Order paper cups
 note Ben logs out, and nobody is signed in at any address
-address new
+address task
 go /issues
 drawn
 click button ~Workspace menu
 click menuitem ~Log out
-url {old}/login
+url {site}/login
 find textbox Email address
-signed-out new
-signed-out old
+signed-out task
+signed-out site
 address factory
 open /
-url {old}/login?app=factory
+url {site}/login?app=factory
 find textbox Email address

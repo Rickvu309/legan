@@ -93,7 +93,7 @@ const moved = (live, reach = true) => {
 test('a release after the move still gets every file, although legan.app sends its app pages to the new address', async () => {
   const live = folder(release('a'))
   const next = folder(release('b'))
-  await carry({ from: 'https://legan.app', task: TASK, dist: next, now: NOW, fetch: moved(live) })
+  await carry({ from: 'https://legan.app', apps: [TASK], dist: next, now: NOW, fetch: moved(live) })
   for (const path of hashedFiles(live)) assert.ok(existsSync(join(next, path)), path)
 })
 
@@ -101,14 +101,14 @@ test('the new address is never asked before the move, and one that does not answ
   const live = folder(release('a'))
   const first = folder(release('b'))
   const serve = throughWorker(live)
-  await carry({ from: 'https://legan.app', task: TASK, dist: first, now: NOW, fetch: input => {
+  await carry({ from: 'https://legan.app', apps: [TASK], dist: first, now: NOW, fetch: input => {
     assert.equal(new URL(input).origin, 'https://legan.app')
     return serve(input)
   } })
   for (const path of hashedFiles(live)) assert.ok(existsSync(join(first, path)), path)
   const next = folder(release('b'))
   const said = []
-  const { history } = await carry({ from: 'https://legan.app', task: TASK, dist: next, now: NOW, fetch: moved(live, false), say: line => said.push(line) })
+  const { history } = await carry({ from: 'https://legan.app', apps: [TASK], dist: next, now: NOW, fetch: moved(live, false), say: line => said.push(line) })
   assert.match(said[0], /^Could not read the live release's \/login at https:\/\/task\.legan\.app/)
   assert.equal(history[0].commit, 'a'.repeat(40))
   assert.ok(existsSync(join(next, 'landing.a1111111.js')))

@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { parseArgs } from 'node:util'
-import { FACTORY_LINK, addressesIn, answerOf, hostOf, isSettled, moveLine, readMove, servedAt } from '../ops/release/address.mjs'
+import { appsIn, answerOf, hostOf, isSettled, moveLine, placesOf, readMove, sendsTo, servedAt } from '../ops/release/address.mjs'
 import { ask as look, DEFAULT_SITE } from '../ops/release/platform.mjs'
+import { readList } from '../products.mjs'
 import { openBrowser } from './core/browser.mjs'
 import { driveSteps, liveTarget, newDriveDir } from './core/drive.mjs'
 import { client, familyTag, SESSION_COOKIE, signInLocal, writeSessionFile } from './core/session.mjs'
@@ -17,7 +18,8 @@ import { run as drive } from './drive.mjs'
 export const summary = 'follow old links and walk the live app signed in as the CI check account and say pass or fail, or mint that account\'s session'
 
 export const LIVE_SITE = DEFAULT_SITE
-export const { task: TASK_SITE, factory: FACTORY_SITE } = addressesIn(readFileSync(join(repo, 'site', 'wrangler.jsonc'), 'utf8'))
+export const APPS = appsIn(readList(repo))
+const CHOICES = ['auto', 'site', ...APPS.map(app => app.key)].join('|')
 export const WORKSPACE_NAME = 'Legan CI check'
 export const WORKSPACE_SLUGS = ['legancicheck', 'legan-ci-check']
 const ADDRESSES = WORKSPACE_SLUGS.map(slug => `/${slug}`).join(' or ')
@@ -26,7 +28,7 @@ export const STEPS = join(import.meta.dirname, 'live', 'check.steps')
 export const SKIPPED = `skipped: ${SECRET} is not set, so nothing was checked. The lead mints it once with node ci/verify.mjs live mint and stores it as the ${SECRET} secret of the live-check environment.`
 
 export const USAGE = `Usage:
-  node ci/verify.mjs live check [--address auto|legan.app|task.legan.app] [--out <dir>] [--json]
+  node ci/verify.mjs live check [--address ${CHOICES}] [--out <dir>] [--json]
   node ci/verify.mjs live check --stack [--out <dir>] [--json]
   node ci/verify.mjs live links [--json]
   node ci/verify.mjs live mint --site <origin> --email <address> --out <file>
@@ -35,7 +37,9 @@ check first follows old links from ${LIVE_SITE}, as links does, then walks the l
 ${SECRET} environment variable, and prints pass or fail with the failing lines. It drives only a session whose
 workspace is "${WORKSPACE_NAME}" at ${ADDRESSES}, and refuses any other. Without ${SECRET} it prints why it
 skipped and exits 0. --address says where to walk: auto, the default, asks ${LIVE_SITE} whether it sends people on
-to the new address and walks the one people use now. Name the new address to walk it before the move. --stack starts a fresh local stack instead, signs in a new account there with the workspace
+to the main app and walks the address people use now; the links before that walk open every other app too. site is
+${LIVE_SITE}. An app's name walks that app: the main one with the same steps, another one by its first page at its own
+address, which needs the split. --stack starts a fresh local stack instead, signs in a new account there with the workspace
 "${WORKSPACE_NAME}", and walks it the same way, so the check is proven with no secret. --out names the folder for
 summary.json and the evidence that passes node ci/verify.mjs evidence --check; nothing else is copied there.
 The .github/workflows/live.yml workflow runs it; node ci/dev.mjs live starts that workflow.
@@ -115,24 +119,26 @@ export function summaryMarkdown({ verdict, target, line, failing = [], passed = 
   ].join('\n')
 }
 
-const sentToTask = state => ['on', 'split'].includes(state)
+const sentOn = state => ['on', 'split'].includes(state)
 
-export function addressOf(asked, { move, task = TASK_SITE }) {
-  const known = [LIVE_SITE, ...(task ? [task] : [])]
+export function addressOf(asked, { move, apps = APPS }) {
+  const main = apps[0] ?? null
   if (asked && asked !== 'auto') {
-    const site = known.find(origin => asked === origin || asked === hostOf(origin))
-    if (!site) return { problem: `--address is auto or ${known.map(hostOf).join(' or ')}` }
-    if (site === LIVE_SITE && move.state === 'split') return { problem: `the split is on, so ${hostOf(site)} only offers the apps: walk ${hostOf(task)}, and the check opens the Factory too` }
-    if (site === LIVE_SITE && move.state === 'on') return { problem: `the move is on, so ${hostOf(site)} sends the app to ${hostOf(task)}: walk that address` }
-    return { site }
+    const app = apps.find(one => one.key === asked)
+    if (!app && asked !== 'site') return { problem: `--address is ${['auto', 'site', ...apps.map(one => one.key)].join(' or ')}` }
+    if (app && !app.main && move.state !== 'split') return { problem: `${app.name} has its own address only in the split, and ${moveLine(move)}` }
+    if (app) return { site: app.address, app }
+    if (move.state === 'split') return { problem: `the split is on, so ${hostOf(LIVE_SITE)} only offers the apps: walk ${main.key}, and the check opens the other apps too` }
+    return move.state === 'on' ? { problem: `the move is on, so ${hostOf(LIVE_SITE)} sends the app to ${hostOf(main.address)}: walk ${main.key}` } : { site: LIVE_SITE, app: main }
   }
-  if (sentToTask(move.state)) return { site: task }
-  return isSettled(move.state) ? { site: LIVE_SITE } : { problem: `${moveLine(move)}. Try again, or name the address with --address` }
+  if (sentOn(move.state)) return { site: main.address, app: main }
+  return isSettled(move.state) ? { site: LIVE_SITE, app: main } : { problem: `${moveLine(move)}. Try again, or name the address with --address` }
 }
 
-const NEW_LINKS = [`/${WORKSPACE_SLUGS[0]}/issues?from=old-link`, `/${WORKSPACE_SLUGS[0]}/settings/agents`]
+const MAIN_LINKS = [`/${WORKSPACE_SLUGS[0]}/issues?from=old-link`, `/${WORKSPACE_SLUGS[0]}/settings/agents`]
 
-export async function followLinks({ site, task, factory = null, move, both = sentToTask(move) }) {
+export async function followLinks({ site, apps, move, both = sentOn(move) }) {
+  const [main, ...others] = apps
   const steps = []
   const expect = (step, error) => steps.push({ step, ok: !error, ...(error ? { error } : {}) })
   const stays = async (origin, path, words) => {
@@ -146,31 +152,39 @@ export async function followLinks({ site, task, factory = null, move, both = sen
     return right
   }
   const follow = async (from, to, path) => { if (await goes(from, to, path)) await stays(to, path, 'is a page') }
-  for (const path of [...NEW_LINKS, '/login']) {
-    if (move === 'on' || (move === 'split' && path !== '/login')) await follow(site, task, path)
+  for (const path of [...MAIN_LINKS, '/login']) {
+    if (move === 'on' || (move === 'split' && path !== '/login')) await follow(site, main.address, path)
     else await stays(site, path, 'stays')
   }
-  if (move === 'split') {
-    await follow(site, factory, FACTORY_LINK)
-    await goes(task, factory, FACTORY_LINK)
-    await goes(factory, task, NEW_LINKS[0])
+  if (move === 'split') for (const app of others) {
+    await follow(site, app.address, app.link)
+    await goes(main.address, app.address, app.link)
+    await goes(app.address, main.address, MAIN_LINKS[0])
   }
-  for (const origin of [site, ...(both ? [task] : []), ...(move === 'split' ? [factory] : [])]) for (const path of ['/install.sh', '/api/health']) {
+  const places = placesOf(apps)
+  if (sentOn(move)) for (const place of places.filter(one => one.isOld)) await goes(place.address, sendsTo(place, apps, move), place.app.link)
+  const used = places.filter(place => (move === 'split' ? true : both && place.app.main))
+  for (const origin of [site, ...used.map(place => place.address)]) for (const path of ['/install.sh', '/api/health']) {
     const res = await look(origin, path)
     expect(`${hostOf(origin)}${path} answers 200 without a redirect`, res.status === 200 ? null : `it answered ${answerOf(res)}`)
   }
   return steps
 }
 
-export const signedLinkSteps = ({ site, task, factory, move, slug }) => {
-  const path = `/${slug}/issues`
+const pageOf = (app, slug) => `/${slug}/${app.link.split(/[/?]/)[2]}`
+
+export const signedLinkSteps = ({ site, apps, move, slug }) => {
+  const [main, ...others] = apps
+  const path = pageOf(main, slug)
   return [
-    `open ${path}?from=old-link`, `url ${sentToTask(move) ? task : site}${path}`, 'drawn',
-    ...(move === 'split' ? [`open /${slug}/factory`, `url ${factory}/${slug}/factory`, 'drawn', `open /${slug}?choose`, `url ${site}/${slug}`, 'find link ~Task', 'find link ~Factory'] : []),
+    `open ${path}?from=old-link`, `url ${sentOn(move) ? main.address : site}${path}`, 'drawn',
+    ...(move === 'split' ? [...others.flatMap(app => [`open ${pageOf(app, slug)}`, `url ${app.address}${pageOf(app, slug)}`, 'drawn']), `open /${slug}?choose`, `url ${site}/${slug}`, ...apps.map(app => `find link ~${app.name}`)] : []),
   ]
 }
 
-async function followSigned({ site, task, factory, move, token, slug }) {
+export const ownSteps = (app, slug) => [`open ${pageOf(app, slug)}`, `url ${app.address}${pageOf(app, slug)}`, 'drawn', `shot ${app.key}`]
+
+async function followSigned({ site, apps, move, token, slug }) {
   const keep = mkdtempSync(join(tmpdir(), 'legan-live-session-'))
   const file = join(keep, 'session')
   try {
@@ -180,11 +194,11 @@ async function followSigned({ site, task, factory, move, token, slug }) {
     const open = async () => {
       const page = await openBrowser()
       return { ...page, setSession: async (origin, value) => {
-        for (const at of [origin, ...(sentToTask(move) ? [task] : []), ...(move === 'split' ? [factory] : [])]) await page.setSession(at, value)
+        for (const at of [origin, ...(sentOn(move) ? apps.filter(app => app.main || move === 'split').map(app => app.address) : [])]) await page.setSession(at, value)
       } }
     }
     try {
-      const { results } = await driveSteps(target, parseSteps(signedLinkSteps({ site, task, factory, move, slug })), { dir, timeout: 15_000, open })
+      const { results } = await driveSteps(target, parseSteps(signedLinkSteps({ site, apps, move, slug })), { dir, timeout: 15_000, open })
       return results.map(result => ({ step: `signed in: ${result.step}`, ok: result.ok, ...(result.ok ? {} : { error: result.error, near: result.near }) }))
     } finally {
       rmSync(dir, { recursive: true, force: true })
@@ -194,26 +208,28 @@ async function followSigned({ site, task, factory, move, token, slug }) {
   }
 }
 
-const moveNow = () => TASK_SITE ? readMove(LIVE_SITE, TASK_SITE, { factory: FACTORY_SITE }) : { state: 'never', detail: '' }
+const moveNow = () => APPS.length ? readMove(LIVE_SITE, APPS) : { state: 'never', detail: '' }
 
 async function links(values, io) {
   const move = await moveNow()
   const done = (verdict, code, line, result) => report({ io, values, out: null, target: 'links', verdict, code, line, result })
   if (!isSettled(move.state)) return done('failed', 1, `${moveLine(move)}.`)
-  const steps = await followLinks({ site: LIVE_SITE, task: TASK_SITE, factory: FACTORY_SITE, move: move.state })
+  const steps = await followLinks({ site: LIVE_SITE, apps: APPS, move: move.state })
   const passed = steps.every(step => step.ok)
   return done(passed ? 'passed' : 'failed', passed ? 0 : 1, `${moveLine(move)}, ${passed ? 'and every old link ends where it should, signed out' : 'and an old link or a file that must stay is wrong'}.`, { steps })
 }
 
-async function walk({ site, token, slug, out, io }) {
+async function walk({ site, app = null, token, slug, out, io }) {
   const keep = mkdtempSync(join(tmpdir(), 'legan-live-session-'))
   const file = join(keep, 'session')
   const lines = []
   let result
   try {
     writeSessionFile(file, token)
+    const steps = app && !app.main ? join(keep, `${app.key}.steps`) : STEPS
+    if (steps !== STEPS) writeFileSync(steps, `${ownSteps(app, slug).join('\n')}\n`)
     const said = { out: line => lines.push(line), err: line => lines.push(line), env: io.env, cwd: repo }
-    const code = await drive(['--site', site, '--cookie-file', file, '--slug', slug, '--steps', STEPS, '--json'], said)
+    const code = await drive(['--site', site, '--cookie-file', file, '--slug', slug, '--steps', steps, '--json'], said)
     const json = lines.map(line => {
       try {
         return JSON.parse(line)
@@ -267,6 +283,7 @@ async function check(values, io) {
   let site = LIVE_SITE
   let started = null
   let move = null
+  let app = null
   try {
     if (values.stack) {
       started = await stackUp({ build: true })
@@ -285,17 +302,17 @@ async function check(values, io) {
       move = await moveNow()
       const chosen = addressOf(values.address, { move })
       if (chosen.problem) return done('refused', 2, chosen.problem)
-      site = chosen.site
+      ;({ site, app } = chosen)
     }
     const account = await checkAccount(client(site, token))
     if (!account.ok) return done(account.code === 2 ? 'refused' : 'failed', account.code, account.line)
     if (!values.stack && isSettled(move.state)) {
-      const from = { site: LIVE_SITE, task: TASK_SITE, factory: FACTORY_SITE, move: move.state }
-      followed = [...await followLinks({ ...from, both: site === TASK_SITE }), ...await followSigned({ ...from, token, slug: account.slug })]
+      const from = { site: LIVE_SITE, apps: APPS, move: move.state }
+      followed = [...await followLinks({ ...from, both: site !== LIVE_SITE }), ...await followSigned({ ...from, token, slug: account.slug })]
     }
     if (!values.stack && !isSettled(move.state)) followed = [{ step: 'every answer agrees on the move', ok: false, error: moveLine(move) }]
     const linked = followed.every(step => step.ok)
-    const result = await walk({ site, token, slug: account.slug, out, io })
+    const result = await walk({ site, app, token, slug: account.slug, out, io })
     if (result.leaked) return done('failed', 1, `${result.leaked} evidence file${result.leaked === 1 ? '' : 's'} held the session, so the folder was deleted and nothing is uploaded`, result)
     if (result.refused) return done('failed', 1, `the evidence check refused the folder, so it is not uploaded: ${result.refused.split('\n').at(-1)}`, result)
     const passed = result.code === 0 && linked

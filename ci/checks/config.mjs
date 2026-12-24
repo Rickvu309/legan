@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { readList } from '../products.mjs'
+import { readList, settingOf } from '../products.mjs'
 
 export const summary = 'every variable config.ts reads is in .railway/railway.ts and the deploy table, and they name nothing else'
 export const fix = 'add the name to the schema in server/src/platform/config.ts, to env or variables.ignore in .railway/railway.ts, and as a row of the variable table in docs/LEGAN-DEPLOY.md, or remove it from all three.'
@@ -36,7 +36,7 @@ export function deployNames(src) {
   return names
 }
 
-export const productSettings = products => products.map(({ key }) => `${key.toUpperCase().replaceAll('-', '_')}_ORIGIN`)
+export const productSettings = products => products.map(({ key }) => settingOf(key))
 
 const covers = (pattern, name) => pattern.endsWith('*') ? name.startsWith(pattern.slice(0, -1)) : pattern === name
 

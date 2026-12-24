@@ -1,10 +1,10 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { addressesAt, hostOf, isSplit, isUsed } from './release/address.mjs'
+import { addressesAt, hostOf, isNeeded, placesOf, sendsTo, untilOf } from './release/address.mjs'
 import { DEFAULT_SITE, MINUTE, RAILWAY_TARGET, ask, logFolder, readLive, signedIn, siteConfig } from './release/platform.mjs'
 import { backupProblem } from './release/schema.mjs'
-import { deployLine, describePart, gitIn, readState, repositoryRoot } from './release/state.mjs'
+import { addressLines, deployLine, describePart, gitIn, readState, repositoryRoot } from './release/state.mjs'
 import { SETTLE, settleSite } from './release/settle.mjs'
 import { backendSaves, releaseSteps, smokeCommand, smokeLive } from './release/steps.mjs'
 
@@ -78,8 +78,7 @@ export async function run(argv, io, { now = Date.now, settleClock = () => ({}) }
   io.out(`${values.commit ? 'commit      ' : 'origin/main '} ${sha.slice(0, 7)}, ${state.ci.text}`)
   io.out(`site         ${describePart(state.site)}`)
   io.out(`backend      ${describePart(state.backend)}`)
-  if (state.task.line) io.out(`new address  ${state.task.line}`)
-  if (state.factory.line) io.out(`factory      ${state.factory.line}`)
+  for (const line of addressLines(state)) io.out(line)
   for (const line of judgedLines(state.backend.judged)) io.out(line)
 
   const asked = values.site || values.backend ? ['site', 'backend'].filter(part => values[part]) : ['site', 'backend']
@@ -129,29 +128,28 @@ export async function run(argv, io, { now = Date.now, settleClock = () => ({}) }
     if (problem) setup.push(problem)
   }
 
-  const { task, factory } = parts.includes('site') ? addressesAt(root, sha) : { task: state.task.origin, factory: state.factory.origin }
-  const taskNeeded = isUsed(state.task.move.state)
-  const split = isSplit(state.task.move.state)
-  const apps = [
-    { origin: task, needed: taskNeeded, until: 'the move', pages: `${task}/ and ${task}/login` },
-    { origin: task && factory, needed: split, until: 'the split', sendsTo: split ? null : task, pages: split ? `${factory}/ and ${factory}/login` : `${factory}/` },
-  ].filter(app => app.origin)
+  const apps = parts.includes('site') ? addressesAt(root, sha) : state.apps
+  const { state: moved } = state.move
+  const places = placesOf(apps).map(place => {
+    const target = sendsTo(place, apps, moved)
+    return { origin: place.address, needed: isNeeded(place, moved), until: untilOf(place), sendsTo: target, pages: target ? `${place.address}/` : `${place.address}/ and ${place.address}/login` }
+  })
   const steps = {
     backend: [
       `railway variable set LEGAN_VERSION=${sha} ${RAILWAY_TARGET.join(' ')} --skip-deploys`,
       `railway up server --path-as-root ${RAILWAY_TARGET.join(' ')} --detach --message ${sha}`,
-      `wait until ${siteUrl}/api/health answers version ${sha.slice(0, 7)}, then check that the backend accepts changes from ${[siteUrl, ...apps.map(app => app.origin)].map(hostOf).join(' and ')}`,
+      `wait until ${siteUrl}/api/health answers version ${sha.slice(0, 7)}, then check that the backend accepts changes from ${[siteUrl, ...places.map(place => place.origin)].map(hostOf).join(' and ')}`,
     ],
     site: [
       'bun install --frozen-lockfile --cwd app', 'bun install --frozen-lockfile --cwd site', 'bun run --cwd site deploy',
       `wait until ${siteUrl}/version.json answers commit ${sha.slice(0, 7)}, ${siteUrl}/ loads and ${settle.files} new hashed files answer 200, on ${settle.answers} checks in a row ${settle.gapMs / 1000}s apart`,
-      ...apps.map(app => `at the same time wait the same way for ${app.origin}/version.json, ${app.pages}, for at most ${waitMs / 1000}s${app.needed ? '' : '; nobody is sent there yet, so the deploy goes on without it'}`),
+      ...places.map(app => `at the same time wait the same way for ${app.origin}/version.json, ${app.pages}, for at most ${waitMs / 1000}s${app.needed ? '' : '; nobody is sent there yet, so the deploy goes on without it'}`),
       ...(runnerVersion ? [`wait until ${siteUrl}/runner/manifest.json answers version ${runnerVersion} from runner/package.json`] : []),
     ],
   }
   io.out(`Plan: ${order.join(', then ')}${parts.length === 2 ? (runnerFirst ? ' (the runner changed, so the Worker goes first)' : ' (the runner did not change, so the backend goes first)') : ''}.`)
   for (const part of order) for (const step of steps[part]) io.out(`  ${part.padEnd(7)}  ${step}`)
-  io.out(`  smoke    ${smokeCommand({ siteUrl, task, factory, backend: config.backend })}`)
+  io.out(`  smoke    ${smokeCommand({ siteUrl, apps, backend: config.backend })}`)
   for (const line of setup) io.out(`refuse  ${line}`)
   for (const line of refusals) io.out(`refuse  ${line}`)
   if (setup.length || refusals.length) {
@@ -168,9 +166,9 @@ export async function run(argv, io, { now = Date.now, settleClock = () => ({}) }
   const settleAll = async () => {
     const [main, ...others] = await Promise.all([
       settleSite({ io, siteUrl, sha, waitMs, ...settle, ...settleClock() }),
-      ...apps.map(({ origin, needed, until, sendsTo }) => settleSite({ io, siteUrl: origin, name: hostOf(origin), task: true, sendsTo, until, needed, sha, waitMs, ...settle, ...settleClock() })),
+      ...places.map(({ origin, needed, until, sendsTo }) => settleSite({ io, siteUrl: origin, name: hostOf(origin), app: true, sendsTo, until, needed, sha, waitMs, ...settle, ...settleClock() })),
     ])
-    return main.ok && others.every((other, i) => other.ok || !apps[i].needed)
+    return main.ok && others.every((other, i) => other.ok || !places[i].needed)
   }
   const back = part => `Next, unless you can fix the cause at once: node ci/ops.mjs rollback --previous${part ? ` --${part}` : ''}`
   const deploy = {

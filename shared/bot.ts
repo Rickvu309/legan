@@ -29,3 +29,29 @@ export type BotAnswering = { turn: string; run: string | null }
 export type BotNews = { changes: BotChange[]; answering?: BotAnswering | null }
 
 export type BotState = { account: string; on: boolean; until: string | null; answering: BotAnswering | null }
+
+export type BotNoticeKind = 'needs_you' | 'finished' | 'failed' | 'due'
+
+export type BotNoticeMode = 'at_once' | 'morning' | 'off'
+
+export type BotNotices = {
+  kinds: Record<BotNoticeKind, BotNoticeMode>
+  quiet: { from: string; to: string }
+  dailyLimit: number
+  pause: { since: string; until: string | null } | null
+  destination: string
+  connected: Record<string, boolean>
+  carries: Record<string, boolean>
+  zone: { own: string | null; workspace: string | null; used: string }
+}
+
+export type BotNoticesChange = {
+  kinds?: Partial<Record<BotNoticeKind, BotNoticeMode>>
+  quiet?: { from: string; to: string }
+  dailyLimit?: number
+  pause?: 'off' | 'tomorrow' | 'week' | 'until_on'
+  destination?: string
+  zone?: string | null
+}
+
+export type BotFact = { id: string; text: string; savedAt: string }
