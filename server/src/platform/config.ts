@@ -80,6 +80,8 @@ const schema = z.object({
     .string()
     .regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/, 'must be a lowercase domain')
     .default('in.legan.app'),
+  CHANNELS_WORK_PER_HOUR: z.coerce.number().int().min(1).max(10_000).default(20),
+  CHANNELS_CHAT_TURNS_PER_HOUR: z.coerce.number().int().min(1).max(10_000).default(60),
   TASK_EMAIL_FROM: z
     .string()
     .optional()
@@ -137,6 +139,7 @@ export type ChannelsConfig = {
   taskEmailFrom: string | null
   telegramApiUrl: string
   worker: boolean
+  perHour: { work: number; chat: number }
 }
 
 export type DecksConfig = { on: boolean; working: number; awake: number; memoryMb: number }
@@ -200,6 +203,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
       taskEmailFrom: e.TASK_EMAIL_FROM,
       telegramApiUrl: 'https://api.telegram.org',
       worker: true,
+      perHour: { work: e.CHANNELS_WORK_PER_HOUR, chat: e.CHANNELS_CHAT_TURNS_PER_HOUR },
     },
     decks: { on: e.DECK_ENGINE === 'on', working: e.DECKS_WORKING, awake: e.DECKS_AWAKE, memoryMb: e.DECK_MEMORY_MB },
     s3:

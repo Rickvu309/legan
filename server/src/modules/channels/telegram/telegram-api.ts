@@ -4,11 +4,13 @@ export const TELEGRAM_UPLOAD_LIMIT = 50 * 1024 * 1024
 export class TelegramError extends Error {
   readonly definite: boolean
   readonly status: number | null
-  constructor(message: string, definite: boolean, status: number | null) {
+  readonly retryAfterMs: number | null
+  constructor(message: string, definite: boolean, status: number | null, retryAfterMs: number | null = null) {
     super(message)
     this.name = 'TelegramError'
     this.definite = definite
     this.status = status
+    this.retryAfterMs = retryAfterMs
   }
 }
 
@@ -25,7 +27,12 @@ export type TelegramApi = {
 
 export const ALLOWED_UPDATES: readonly string[] = ['message']
 
-type Answer = { ok: boolean; result?: unknown; description?: string; error_code?: number }
+type Answer = { ok: boolean; result?: unknown; description?: string; error_code?: number; parameters?: { retry_after?: unknown } }
+
+const retryAfterMs = (answer: Answer | null): number | null => {
+  const seconds = answer?.parameters?.retry_after
+  return typeof seconds === 'number' && seconds > 0 ? seconds * 1000 : null
+}
 
 const reply = (replyTo: number | null) => (replyTo === null ? {} : { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } })
 
@@ -45,7 +52,7 @@ export function telegramApi(base: string, token: string, timeoutMs = 20_000): Te
       throw new TelegramError(`Telegram ${method} ${timedOut ? 'did not answer' : 'could not be reached'}`, !timedOut && isRefused(error), null)
     }
     const answer = (await response.json().catch(() => null)) as Answer | null
-    if (!answer?.ok) throw new TelegramError(`Telegram ${method} refused with ${response.status}`, response.status < 500, response.status)
+    if (!answer?.ok) throw new TelegramError(`Telegram ${method} refused with ${response.status}`, response.status < 500, response.status, retryAfterMs(answer))
     return answer.result
   }
   return {
