@@ -1,9 +1,10 @@
 import { z } from 'zod'
 import { tool, ToolRefused, type Tool, type Tx } from '../../platform/index.ts'
-import type { Block, CaseCheck, Criterion, FactoryKind, FactoryRecordKind, FactorySuggestion, SuggestedRecord } from '../../../../shared/index.ts'
+import type { Block, CaseCheck, Criterion, FactoryKind, FactoryRecordKind, FactorySuggestion, KnownCases, SuggestedRecord } from '../../../../shared/index.ts'
 import type { DocumentsHandle } from '../documents/index.ts'
 import { criteria as criteriaSchema, longText, title } from './content.ts'
 import { PROOFS } from './caseLinks.ts'
+import { wordsOf, type copiedFrom } from './caseWords.ts'
 import { NOUN, withOpen, type OpenRecord, type Place, type Suggestions } from './suggestions.ts'
 
 export type ToolDesk = {
@@ -15,6 +16,7 @@ export type ToolDesk = {
   show(tx: Tx, record: OpenRecord): Promise<() => Promise<string>>
   version(tx: Tx, record: OpenRecord): Promise<string>
   uncovered(tx: Tx, requirement: OpenRecord): Promise<string>
+  tests(tx: Tx, texts: readonly string[]): Promise<{ known: KnownCases | null; copied: ReturnType<typeof copiedFrom> }>
   approval(tx: Tx, blueprint: OpenRecord): Promise<{ revision: number; edited: string | null } | null>
 }
 
@@ -210,7 +212,9 @@ const TOOLS: { [N in ToolName]: (args: Args<N>, desk: ToolDesk) => Promise<strin
         ...(wanted === 'blueprint' && { requirements: await all(input.requirements, 'requirement') }),
         ...(blueprint && { blueprint: blueprint.id, blueprintRevision: blueprint.revision, outOfScope: input.out_of_scope ?? '', blockedBy: await all(input.blocked_by, 'workOrder') }),
       }
-      const { id } = await desk.suggestions.suggestRecord(tx, place, wanted, record, input.why, input.replaces ?? null)
+      const tests = wanted === 'workOrder' ? await desk.tests(tx, [input.text, wordsOf(record)]) : null
+      if (tests?.copied) throw new ToolRefused(`This repeats ${tests.copied.name}, word for word: “${tests.copied.words}” Whoever builds the work must not learn how it is tested. Describe what the product should do, not the test.`)
+      const { id } = await desk.suggestions.suggestRecord(tx, place, wanted, record, input.why, input.replaces ?? null, tests?.known)
       return `Suggested the ${NOUN[wanted]} “${input.title}”. Its id is ${id}. The person decides if it is made.`
     })
   },

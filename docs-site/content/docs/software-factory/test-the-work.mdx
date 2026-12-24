@@ -66,7 +66,9 @@ A pass counts only for the text it was tested with. When the steps or the criter
 
 ## From a failure to a fix
 
-When you record a failure, select **Save and create a fix**. Legan drafts a work order with the steps, your reason and the names of the evidence files. On a failure you already saved, select **Create work order**, or **Link existing** if somebody is on it.
+When you record a failure, select **Save and create a fix**. Legan drafts a work order with the criterion, your reason and the names of the evidence files. On a failure you already saved, select **Create work order**, or **Link existing** if somebody is on it.
+
+The steps of the test case stay out, so the agent fixes the product and doesn't write the fix to pass one test. If it can't work without them, tick **Include the steps in the fix**. The work order then says **Includes the steps of TC-2**.
 
 The fix is built from the blueprint of the requirement that the test case checks:
 

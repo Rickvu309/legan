@@ -108,6 +108,8 @@ type Planning = {
 
 export type OrderSource = { attempt: string; finding: number }
 
+export type KnownCases = { cases: string[]; how: 'included' | 'read' }
+
 export type WorkOrder = FactoryRecord & Planning & {
   outOfScope: string
   criteria: Criterion[]
@@ -122,6 +124,7 @@ export type WorkOrder = FactoryRecord & Planning & {
   acceptedAttempt: string | null
   latestDelivery: string | null
   from?: OrderSource | null
+  tests?: KnownCases
 }
 
 export type CheckStatus = 'passed' | 'failed' | 'timed_out' | 'not_run'
@@ -623,6 +626,7 @@ export type FactorySuggestion = {
   state: SuggestionState
   changes: SuggestedChange[]
   record: SuggestedRecord | null
+  tests?: KnownCases
   read?: FilesRead
   made: string | null
   at: string

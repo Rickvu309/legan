@@ -1,13 +1,13 @@
-import type { Block, Blueprint, Criterion, TestCase, TestResult, TestRun, WorkDelivery, WorkOrder } from '../../../../shared/index.ts'
+import type { Block, Blueprint, Criterion, KnownCases, TestCase, TestResult, TestRun, WorkDelivery, WorkOrder } from '../../../../shared/index.ts'
 
 type Facts = {
   result: Pick<TestResult, 'note' | 'step' | 'files' | 'tested'>
-  testCase: Pick<TestCase, 'key' | 'criterion'>
+  testCase: Pick<TestCase, 'id' | 'key' | 'criterion'>
   run: Pick<TestRun, 'key' | 'title'>
   criteria: readonly Criterion[]
 }
 
-export type Fix = { title: string; body: Block[]; criteria: Criterion[] }
+export type Fix = { title: string; body: Block[]; criteria: Criterion[]; tests?: KnownCases }
 
 const MAX_TITLE = 300
 const MAX_CRITERION = 2000
@@ -33,25 +33,30 @@ export function unmergedFor(requirement: string, orders: readonly Built[], deliv
     .map(one => one.id)
 }
 
-export function fixOf({ result, testCase, run, criteria }: Facts): Fix {
+export const hasSteps = ({ preconditions, steps }: Pick<TestCase, 'preconditions' | 'steps'>): boolean => steps.length > 0 || !!preconditions.trim()
+
+export function fixOf({ result, testCase, run, criteria }: Facts, { steps: withSteps = false }: { steps?: boolean | undefined } = {}): Fix {
   const { note, step, files, tested } = result
   const failedAt = tested.steps.findIndex(one => one.id === step)
   const failed = tested.steps[failedAt]
-  const said = lines(note)
+  const included = withSteps && hasSteps(tested)
+  const before = included ? lines(tested.preconditions) : []
+  const steps = included ? tested.steps : []
   const words: (Omit<Extract<Block, { type: 'p' | 'h' | 'li' | 'ol' }>, 'id' | 'text'> & { text: string })[] = [
-    { type: 'p', text: `${testCase.key} failed in ${run.key} ${run.title.trim()}${failed ? ` at step ${failedAt + 1}` : ''}.` },
-    ...said.map(text => ({ type: 'p' as const, text })),
-    ...(tested.preconditions.trim() ? [{ type: 'h' as const, text: 'Before you start' }, ...lines(tested.preconditions).map(text => ({ type: 'p' as const, text }))] : []),
-    ...(tested.steps.length ? [{ type: 'h' as const, text: 'Steps' }] : []),
-    ...tested.steps.map((one, i) => ({ type: 'ol' as const, text: [cut(one.action, MAX_CRITERION), one.expected.trim() && `Expected: ${one.expected.trim()}`, i === failedAt && 'It failed here.'].filter(Boolean).join(' ') })),
+    { type: 'p', text: `${testCase.key} failed in ${run.key} ${run.title.trim()}${included && failed ? ` at step ${failedAt + 1}` : ''}.` },
+    ...lines(note).map(text => ({ type: 'p' as const, text })),
+    ...(before.length ? [{ type: 'h' as const, text: 'Before you start' }, ...before.map(text => ({ type: 'p' as const, text }))] : []),
+    ...(steps.length ? [{ type: 'h' as const, text: 'Steps' }] : []),
+    ...steps.map((one, i) => ({ type: 'ol' as const, text: [cut(one.action, MAX_CRITERION), one.expected.trim() && `Expected: ${one.expected.trim()}`, i === failedAt && 'It failed here.'].filter(Boolean).join(' ') })),
     ...(files.length ? [{ type: 'h' as const, text: 'Evidence' }, ...files.map(file => ({ type: 'li' as const, text: file.name }))] : []),
   ]
   const criterion = criteria.find(one => one.id === testCase.criterion)?.text
-  const expected = (failed ?? tested.steps.findLast(one => one.expected.trim()))?.expected
-  const met = [criterion, tested.also, expected].map(text => cut(text ?? '', MAX_CRITERION)).filter(Boolean)
+  const expected = included && (failed ?? steps.findLast(one => one.expected.trim()))?.expected
+  const met = [criterion, tested.also, expected || ''].map(text => cut(text ?? '', MAX_CRITERION)).filter(Boolean)
   return {
     title: cut(`Fix: ${tested.title}`, MAX_TITLE),
     body: words.map((one, i) => ({ ...one, id: `b${i + 1}` })),
     criteria: [...new Set(met.length ? met : [cut(tested.title, MAX_CRITERION)])].map((text, i) => ({ id: `c${i + 1}`, text })),
+    ...(included && { tests: { cases: [testCase.id], how: 'included' } }),
   }
 }

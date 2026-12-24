@@ -165,17 +165,31 @@ test('one account can’t record in the run of another', async () => {
   assert.equal((await t.call(lan, 'POST', '/factory/test-results', { id: 'theirs', ...dataOf(first, 'passed') })).status, 422)
 })
 
-test('a failed result makes one fix with the case, the steps and the evidence in it, linked both ways, however many tabs ask', async () => {
+test('a failed result makes one fix with the case, the reason and the evidence in it and not how it was tested, linked both ways, however many tabs ask', async () => {
   const { t, an, first, record, fix } = await bench()
   await record('one', first, 'failed', { step: 's2', note: 'The client still got the email.', files: [{ fileId: 'file_1', name: 'inbox.png', size: 10 }] })
   const [a, b] = await Promise.all([fix('one', 'f1', { repository: 'github.com/kestrel/portal' }), fix('one', 'f2')])
   assert.equal(a.body.workOrder.id, b.body.workOrder.id)
   const { workOrder } = a.body
   assert.deepEqual([workOrder.key, workOrder.type, workOrder.stage, workOrder.pins, workOrder.title], ['WO-1', 'fix', 'draft', null, 'Fix: A paid invoice gets no reminder'])
-  assert.deepEqual(workOrder.criteria.map(one => one.text), ['A client gets one reminder three days before the deadline.', 'No email goes out.'])
+  assert.deepEqual(workOrder.criteria.map(one => one.text), ['A client gets one reminder three days before the deadline.'])
   const words = workOrder.body.map(block => 'text' in block ? block.text : '').join('\n')
-  for (const part of ['TC-1 failed in TR-1 Release 1 at step 2.', 'The client still got the email.', 'Pay the invoice.', 'It failed here.', 'inbox.png']) assert.ok(words.includes(part), part)
+  assert.deepEqual(words.split('\n'), ['TC-1 failed in TR-1 Release 1.', 'The client still got the email.', 'Evidence', 'inbox.png'])
+  assert.equal(workOrder.tests, undefined)
   assert.equal((await t.record(an, 'testResults', 'one'))?.data?.['workOrder'], workOrder.id)
+})
+
+test('a fix has the steps only when the person includes them, and then the work order says so', async () => {
+  const { t, an, first, record, fix } = await bench()
+  await record('one', first, 'failed', { step: 's2', note: 'The client still got the email.' })
+  const { body: { workOrder } } = await fix('one', 'f1', { steps: true })
+  const words = workOrder.body.map(block => 'text' in block ? block.text : '').join('\n')
+  for (const part of ['TC-1 failed in TR-1 Release 1 at step 2.', 'One invoice due in three days.', 'Pay the invoice.', 'It failed here.']) assert.ok(words.includes(part), part)
+  assert.deepEqual(workOrder.criteria.map(one => one.text), ['A client gets one reminder three days before the deadline.', 'No email goes out.'])
+  assert.deepEqual(workOrder.tests, { cases: [first.id], how: 'included' })
+  const hidden = await t.sync(an, { mutationId: 'hide', collection: 'workOrders', id: workOrder.id, op: 'patch', data: { tests: null } })
+  assert.equal(hidden?.status, 'refused')
+  assert.deepEqual((await t.record(an, 'workOrders', workOrder.id))?.data?.['tests'], workOrder.tests)
 })
 
 test('a fix takes the one approved blueprint of the requirement it breaks, and can be marked ready at once', async () => {
