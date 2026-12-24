@@ -53,10 +53,13 @@ test('a page entry written in TypeScript is read the same way, through satisfies
   assert.deepEqual(readPackRoutes('index.tsx', "export const routes = [{ path: '/x', area: 'home', layout: 'home', Component: X }] as const", null), route)
 })
 
-test('the Factory’s list of first segments is exactly the routes in the Factory’s frame', () => {
-  const FACTORY_PAGES = new Set(JSON.parse(readFileSync(APP + '../server/src/platform/products.json', 'utf8')).products.find(product => product.key === 'factory').pages)
+test('a page has its product’s frame exactly when the product is open and the product list gives it the page’s first segment', () => {
+  const { products } = JSON.parse(readFileSync(APP + '../server/src/platform/products.json', 'utf8'))
   const first = route => route.path.split('/')[1]
   const routes = readPageRoutes(APP)
-  assert.deepEqual([...new Set(routes.filter(route => route.layout === 'factory').map(first))].sort(), [...FACTORY_PAGES].sort())
-  assert.deepEqual(routes.filter(route => route.layout !== 'factory' && FACTORY_PAGES.has(first(route))), [])
+  for (const { key, pages, open } of products.filter(product => product.pages !== '*')) {
+    const framed = [...new Set(routes.filter(route => route.layout === key).map(first))].sort()
+    assert.deepEqual(framed, open ? [...pages].sort() : [], key)
+    assert.deepEqual(routes.filter(route => open && route.layout !== key && pages.includes(first(route))), [], key)
+  }
 })

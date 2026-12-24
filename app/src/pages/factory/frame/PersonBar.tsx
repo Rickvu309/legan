@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Avatar, Button, EmptyState, IconButton, Popover, Tabs, Text, usePerson, usePopover } from '../../../design-system/index.ts'
+import { Avatar, Button, EmptyState, Icon, IconButton, Popover, Tabs, Text, usePerson, usePopover } from '../../../design-system/index.ts'
 import { whenText } from '../../../lib/when.ts'
 import { threads, unreadCount } from '../../../lib/inbox.ts'
 import { hrefTo } from '../../../lib/router.ts'
@@ -22,11 +22,11 @@ export function PersonBar() {
   const help = usePopover<HTMLButtonElement>()
   return (
     <div className="fac-person">
-      <Button ref={account.ref} kind="ghost" className="fac-me" aria-haspopup="menu" aria-expanded={account.open}
+      <Button ref={account.ref} kind="ghost" className="fac-me" aria-label={`Account: ${name}, workspace menu`} aria-haspopup="menu" aria-expanded={account.open}
         onClick={event => {
           event.stopPropagation()
           account.toggle()
-        }}><span className="sr-only">Account: </span><span className="fac-me-mark" aria-hidden="true"><Avatar id={me} size={23} /></span><Text tone="inherit" truncate title={name}>{name}</Text></Button>
+        }}><span className="fac-me-mark" aria-hidden="true"><Avatar id={me} size={23} /></span><Text tone="inherit" truncate title={name}>{name}</Text><Icon name="chevronDown" size={12} /></Button>
       <IconButton ref={help.ref} icon="help" label="Help" aria-haspopup="menu" aria-expanded={help.open} onClick={help.toggle} />
       {account.open && actions.workspaceMenu?.(account)}
       {help.open && <HelpMenu anchor={help.anchor} onClose={help.close} />}

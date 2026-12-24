@@ -10,7 +10,7 @@ import { WorkspaceFrame, HomeSidebar } from './shell/Shell.tsx'
 import { OfflineLine } from './OfflineLine.tsx'
 import { Auth } from './auth/Auth.tsx'
 import { actions } from './shell/actions.ts'
-import { SIDEBARS } from './shell/home.ts'
+import { ownFrame } from './frames.ts'
 import { pageRoutes, packNames, loadedPack, loadPack, onPackLoad, prefetchPacks } from './pagePacks.ts'
 import type { PageRoute } from './pagePacks.ts'
 import type { ReactNode } from 'react'
@@ -125,8 +125,8 @@ export function App() {
   const shown = ready ? page : failed ? null : lastReady.current
   const view = shown?.underlay || shown || page?.underlay || page
   const layout = view?.hit?.route.layout || 'home'
-  const inFactory = layout === SIDEBARS.factory.id
-  useLook(view && inFactory ? layout : undefined)
+  const own = ownFrame(view?.hit?.route)
+  useLook(own ?? undefined)
 
   useEffect(() => {
     if (isSystem) return
@@ -162,7 +162,7 @@ export function App() {
     <>
       {hosts}
       <OfflineLine />
-      {layout === 'bare' ? content : inFactory ? <Frame>{content}</Frame> : (
+      {layout === 'bare' ? content : own ? <Frame>{content}</Frame> : (
         <WorkspaceFrame area={area} sidebar={layout === 'home' && <HomeSidebar />}>
           {content}
         </WorkspaceFrame>

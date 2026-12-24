@@ -10,6 +10,7 @@ import { data } from '../demo.ts'
 import { NO_RECORDS, smallProject } from '../home/storyRecords.ts'
 import { FactorySidebar } from './FactorySidebar.tsx'
 import { MODULES } from './modules.ts'
+import { TASK_NAME } from './paths.ts'
 
 const meta = { title: 'Pages/Factory frame', id: 'pages-factory-frame', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
@@ -126,10 +127,10 @@ export const EscapeClosesWhatIsOpenFirst: Story = {
 
 export const SwitchModule: Story = {
   ...page('/requirement/REQ-1', { setup: smallProject }),
-  name: 'The module’s name opens every other module, Settings and the task app',
+  name: 'The module’s name opens every other module, Settings and the way out',
   play: async ({ canvasElement }) => {
     const side = await sidebar(canvasElement)
-    await expect(side.queryByRole('link', { name: 'Task app' }), 'only pinned in the main list').toBeNull()
+    await expect(side.queryByRole('link', { name: TASK_NAME }), 'only pinned in the main list').toBeNull()
     await userEvent.click(side.getByRole('button', { name: 'Requirements, switch module' }))
     const menu = within(await screen.findByRole('menu', { name: 'Switch module' }))
     await expect(menu.getAllByRole('menuitem')).toHaveLength(11)
@@ -213,7 +214,7 @@ export const FourteenModules: Story = {
     const side = await sidebar(canvasElement)
     const list = canvasElement.querySelector('.fac-scroll')!
     await expect(list.scrollHeight).toBeGreaterThan(list.clientHeight)
-    for (const name of ['Settings', 'Task app']) await expect(side.getByRole('link', { name }).getBoundingClientRect().bottom).toBeLessThanOrEqual(520)
+    for (const name of ['Settings', TASK_NAME]) await expect(side.getByRole('link', { name }).getBoundingClientRect().bottom).toBeLessThanOrEqual(520)
     await expect(side.getByRole('button', { name: /^Account: / }).getBoundingClientRect().bottom).toBeLessThanOrEqual(520)
     await expect(side.getByRole('link', { name: 'Integrations' })).toBeInTheDocument()
   },
@@ -393,12 +394,12 @@ export const NotificationsAndAccount: Story = {
 
 export const OneSidebar: Story = {
   ...page('/factory/invoices', { setup: smallProject }),
-  name: 'There is one sidebar, and Task app leaves the Factory and its look',
+  name: 'There is one sidebar, and its last link leaves the Factory and its look',
   play: async ({ canvasElement }) => {
     const side = await sidebar(canvasElement)
     await expect(canvasElement.querySelector('.rail'), 'no icon strip').toBeNull()
     await expect(document.documentElement.dataset['look']).toBe('factory')
-    await userEvent.click(side.getByRole('link', { name: 'Task app' }))
+    await userEvent.click(side.getByRole('link', { name: TASK_NAME }))
     await waitFor(() => expect(canvasElement.querySelector('.rail')).not.toBeNull())
     await expect(document.documentElement.dataset['look'], 'the look stays behind').toBeUndefined()
   },

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { AppState } from '../../lib/store.ts'
-import { Input, Button, Icon, Menu, WorkspaceAvatar, openDialog, toast, type usePopover } from '../../design-system/index.ts'
+import { Input, Button, Icon, Menu, Text, WorkspaceAvatar, openDialog, toast, type usePopover } from '../../design-system/index.ts'
+import { chooseAddress, productOf } from '../../lib/places/places.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { actions } from '../../shell/actions.ts'
 import { available } from '../../lib/available.ts'
@@ -13,10 +14,17 @@ import { WsDialog } from './kit/WsDialog.tsx'
 
 type Popover = ReturnType<typeof usePopover>
 
+const toProducts = () => chooseAddress(getState().workspace.slug)
+
+export function switchProduct() {
+  const address = toProducts()
+  if (address) location.assign(address)
+}
+
 const inFactory = () => !!actions.finding?.(getState(), getRoute().path)?.project
 
 export function switchWorkspace(targetId: string) {
-  const home = inFactory() ? '/factory' : '/workspace'
+  const home = productOf(getRoute().path)?.home || '/workspace'
   const target = changeWorkspace(targetId)
   if (!target) return
   requestAnimationFrame(() => toast(`Switched to ${target.name}`))
@@ -98,6 +106,7 @@ function WorkspaceMenu({ popover }: { popover: Popover }) {
   const theme = useStore(s => s.settings.preferences.theme)
   const setTheme = (theme: AppState['settings']['preferences']['theme']) => update(s => ({ settings: { ...s.settings, preferences: { ...s.settings.preferences, theme } } }))
   const items = [
+    ...(toProducts() ? [{ id: 'products', label: 'Switch product', trail: <Text size="xs" tone="muted">{productOf(getRoute().path)?.name}</Text>, shortcut: 'O then A', onSelect: switchProduct }, { separator: true }] : []),
     ...(inFactory() ? [{ id: 'theme', label: 'Theme', submenuWidth: 160, submenu: (['System', 'Light', 'Dark'] as const).map(one => ({ id: one, label: one, radio: true, checked: theme === one, onSelect: () => setTheme(one) })) }] : []),
     { id: 'pref', label: 'Preferences…', ...(!inFactory() && { shortcut: 'G then S' }), onSelect: () => navigate('/settings/preferences') },
     { separator: true },

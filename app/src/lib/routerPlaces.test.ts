@@ -7,8 +7,12 @@ const TASK = 'https://task.legan.app'
 let url = new URL(TASK + '/acme/issues')
 let loads: string[] = []
 let tag: string | null = null
+let others: string | null = null
 const handlers: Record<string, ((event: unknown) => void)[]> = {}
-globalThis.document = { querySelector: (selector: string) => (tag && selector === 'meta[name="legan-places"]' ? { content: tag } : null) } as unknown as Document
+globalThis.document = { querySelector: (selector: string) => {
+  const content = selector === 'meta[name="legan-places"]' ? tag : others
+  return content ? { content } : null
+} } as unknown as Document
 globalThis.location = {
   get href() { return url.href },
   get origin() { return url.origin },
@@ -26,7 +30,7 @@ const put = (_state: unknown, _title: string, to: string) => {
 globalThis.history = { state: null, pushState: put, replaceState: put } as unknown as History
 globalThis.addEventListener = ((type: string, fn: (event: unknown) => void) => (handlers[type] ??= []).push(fn)) as typeof globalThis.addEventListener
 
-const { homeHere, otherAddress, placeOf, placesFrom, placesTag } = await import('./places/places.ts')
+const { chooseAddress, homeHere, otherAddress, productOf, placesFrom, placesTag } = await import('./places/places.ts')
 const { hrefTo, navigate, routeByPath } = await import('./router.ts')
 const { pageLink } = await import('./pageLink.ts')
 
@@ -39,9 +43,9 @@ function openAt(address: string, content: string | null = `factory=${FACTORY} ta
 }
 
 test('a page belongs to the Factory by its first segment alone', () => {
-  for (const path of ['/factory', '/factory?a=b', '/factory/p1/tests', '/requirement/REQ-1', '//theme/THM-1', '/work-order/WO-1/review#x']) assert.equal(placeOf(path), 'factory', path)
-  for (const path of ['/issues', '/factoryx', '/project/factory', '/search?type=factory']) assert.equal(placeOf(path), 'task', path)
-  for (const path of ['', '/', '/?a=b']) assert.equal(placeOf(path), null, path)
+  for (const path of ['/factory', '/factory?a=b', '/factory/p1/tests', '/requirement/REQ-1', '//theme/THM-1', '/work-order/WO-1/review#x']) assert.equal(productOf(path)?.key, 'factory', path)
+  for (const path of ['/issues', '/factoryx', '/project/factory', '/search?type=factory']) assert.equal(productOf(path)?.key, 'task', path)
+  for (const path of ['', '/', '/?a=b']) assert.equal(productOf(path), null, path)
 })
 
 test('the tag holds one address per app, or nothing', () => {
@@ -102,4 +106,15 @@ test('without the tag every page stays at the address it is opened at', () => {
     assert.equal(homeHere(), '')
     assert.deepEqual(loads, [])
   }
+})
+
+test('the way back to the choose page leads to legan.app, and there is none where the page names no product addresses', () => {
+  others = 'https://legan.app https://task.legan.app'
+  openAt(FACTORY + '/acme')
+  assert.equal(chooseAddress('acme'), 'https://legan.app/acme?choose')
+  openAt(TASK + '/acme', null)
+  assert.equal(chooseAddress('acme'), null)
+  others = null
+  openAt(TASK + '/acme')
+  assert.equal(chooseAddress('acme'), null)
 })

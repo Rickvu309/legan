@@ -1,4 +1,4 @@
-import { placeOf } from '../../app/src/lib/places/places.ts'
+import { productOf } from '../../app/src/lib/places/places.ts'
 import { PRODUCTS, SITE } from '../products.js'
 
 export const STAYS_ON_SITE = new Set()
@@ -54,14 +54,14 @@ export const isUnsent = path => path === UNSENT || path === UNSENT + '/'
 const inWorkspace = path => '/' + path.split('/').slice(2).join('/')
 
 export function elsewhere(at, own, path) {
-  const place = isUnsent(path) ? null : placeOf(inWorkspace(path), PRODUCTS)
+  const place = isUnsent(path) ? null : productOf(inWorkspace(path), PRODUCTS)?.key
   const origin = place && (at.places?.[place] ?? (at.app ? null : at.places?.[PRODUCTS.find(isRest).key]))
   return origin && origin !== own ? origin : null
 }
 
 export const homeOf = (at, slug) => '/' + slug + at.home
 
-export const isWorkspaceRoot = path => placeOf(inWorkspace(path), PRODUCTS) === null
+export const isWorkspaceRoot = path => productOf(inWorkspace(path), PRODUCTS) === null
 
 export function samePageAt(origin, url) {
   const target = new URL(origin)
