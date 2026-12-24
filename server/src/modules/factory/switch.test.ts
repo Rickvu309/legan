@@ -108,6 +108,15 @@ test('a page can ask whether the factory is on and may build for the person who 
   assert.equal((await t.request('/api/factory', {})).status, 401)
 })
 
+test('the server never says that a person may test with the agent while it has no route for that', async () => {
+  const t = await setup()
+  const binh = await t.person('binh@example.com')
+  await t.turn(binh, true)
+  t.mayBuild(binh, true)
+  assert.equal(t.routes.some(({ path }) => /test-runs\/[^/]+\/agent$/.test(path)), false)
+  assert.equal('mayTest' in (await t.call<object>(binh, 'GET', '/factory')).body, false)
+})
+
 test('every route that changes something is listed here, as refused or as allowed while the factory is off', async () => {
   const t = await accepted()
   const changing = t.routes.filter(({ method, path }) => method !== 'GET' && method !== 'ALL' && /^\/api\/(factory|machines|runs)(\/|$)/.test(path))
