@@ -11,6 +11,7 @@ test('each tool names every input that is still missing, in the order of the for
   assert.deepEqual(problems(draft('one-page-brief'), choices), { source: 'Attach the source file.', reader: 'Name the reader.', decision: 'Describe the decision to make.' })
   assert.deepEqual(problems(draft('proposal'), choices), { template: 'Choose a document template.', notes: 'Add the client notes.', scope: 'Describe the scope and limits.' })
   assert.deepEqual(problems(draft('board-deck'), choices), { report: 'Attach the report or choose a Legan document.', decisions: 'Add the decisions for the board.' })
+  assert.deepEqual(problems(draft('cong-van'), choices), { recipient: 'Name the recipient.', message: 'Write what the letter must say or attach it.', signer: 'Name the signer and their title.' })
 })
 
 test('a file stands in for pasted text, and one that failed to upload does not', () => {
