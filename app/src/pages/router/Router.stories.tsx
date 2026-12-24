@@ -568,6 +568,9 @@ const phone = (id: string, title: string, ready: string): Story => ({
   },
 })
 export const SeveralOnAPhone: Story = phone('pages-router--several', 'Router on a phone', 'One job is running')
+export const NoComputerOnAPhone: Story = phone('pages-router--no-computer', 'Router without a computer on a phone', 'Add your first computer')
+export const OneComputerOnAPhone: Story = phone('pages-router--one-computer', 'Router with one computer on a phone', 'Ready for work')
+export const AllOfflineOnAPhone: Story = phone('pages-router--all-offline', 'Router with every computer offline on a phone', 'All computers are offline')
 export const LongNamesOnAPhone: Story = phone('pages-router--long-names', 'Router with long names on a phone', 'Check your new sign-in')
 export const WithoutSignInOnAPhone: Story = phone('pages-router--without-sign-in', 'Router without a sign-in on a phone', 'Sign in on Laptop')
 export const CustomAddressOnAPhone: Story = phone('pages-router--custom-address', 'Router with a custom address on a phone', 'Ready for work')
