@@ -469,9 +469,11 @@ test('the folder of a build that still waits for the server is never tidied away
 
 const KEY = `ghp_${'a1B2'.repeat(9)}`
 
+const REPORT = [`Fixed sum with ${KEY}.`, '```legan', `{"criteria":[{"n":1,"claim":"done","places":["src/sum.js"]}],"alsoFound":["${KEY} is in the open"]}`, '```'].join('\\n')
+
 async function cutInTheChecks(t) {
   const b = await builder(t, { checks: ['test -e "$GO" || { touch ../checking; sleep 60; }'], sandbox: { ...plainly, contained: (command, place) => plainly.contained(command, { ...place, env: { ...place.env, GO: join(b.dir, 'go') } }) } })
-  const task = b.order(`fs.appendFileSync('../../../agent-runs', 'x'); ${FIX.replace('Fixed sum.', `Fixed sum with ${KEY}.`)}`)
+  const task = b.order(`fs.appendFileSync('../../../agent-runs', 'x'); ${FIX.replace('Fixed sum.', REPORT)}`)
   await eventually(() => existsSync(join(b.home.work, task.id, 'checking')), 'the check')
   await b.runner.close()
   writeFileSync(join(b.dir, 'go'), '')
@@ -487,6 +489,7 @@ test('a restart during the checks runs them again and the build arrives as finis
   b.start()
   const done = await b.last(b.task)
   assert.deepEqual([done.type, done.text, done.costUsd], ['done', 'Fixed sum with [redacted].', 0.002], JSON.stringify(done))
+  assert.deepEqual([done.said.criteria, done.said.alsoFound], [[{ n: 1, claim: 'done', places: [{ path: 'src/sum.js', found: true }] }], ['[redacted] is in the open']])
   assert.equal(done.evidence.head, run(b.folder, 'rev-parse', 'legan/wo-1-attempt-1'))
   assert.deepEqual([done.evidence.base, done.evidence.checks[0].status], [b.first, 'passed'])
   assert.deepEqual(done.evidence.files.map(file => file.path), ['src/sum.js'])

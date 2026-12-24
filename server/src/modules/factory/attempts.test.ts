@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { WorkReview } from '../../../../shared/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { BODY, CRITERIA } from './testing/bench.ts'
-import { branchFor } from './attempts.ts'
+import { branchFor, LISTS_FROM } from './attempts.ts'
 import { branchOf, evidence, HEAD, REPO, setupBuilds } from './testing/builds.ts'
 import { answersToPass } from './answers.ts'
 import { tooLong } from './prompt.ts'
@@ -619,4 +619,65 @@ test('with ROUTER=off a build uses the computer, the account and the model the p
   assert.deepEqual([buildOf(spec).account, spec.model], [laptop.account, 'opus'])
   const shown = await s.call<{ chosen: unknown; refused: unknown }>(s.person, 'POST', '/runs/resolve', { kind: 'build', repository: REPO })
   assert.deepEqual([shown.body.chosen, shown.body.refused], [null, null])
+})
+
+const SAID = {
+  criteria: [{ n: 1, claim: 'done', places: [{ path: 'src/nhắc việc.ts', found: true }, { path: 'src/gone.ts', found: false }] }, { n: 2, claim: 'done', places: [] }],
+  decisions: [{ chose: 'An hourly job', instead: 'A queue', why: 'The app has one already.', path: null }], differs: [], notRun: ['The browser tests'], missing: [], alsoFound: [],
+}
+const finished = (said?: unknown, attempt = 1) => [{ seq: 1, type: 'done', text: 'Added the job.', evidence: evidence({ branch: branchOf(attempt) }), ...(said !== undefined && { said }) }]
+
+test('the agent’s list is kept with the attempt by the id of each criterion, and a number the work order doesn’t have is dropped', async () => {
+  const s = await setupBuilds()
+  await s.press('go')
+  await s.desk.report(only(await s.desk.claim()), finished(SAID))
+  const { said, evidence: facts, review: decided, state } = await s.attempt(1)
+  assert.deepEqual(said, { ...SAID, criteria: [{ id: 'c1', claim: 'done', places: SAID.criteria[0]?.places }] })
+  assert.deepEqual([state, facts, decided, (await s.order()).stage], ['done', evidence(), null, 'review'])
+  assert.deepEqual(await s.records.list(s.person.accountId, 'workReviews'), [], 'a claim of the agent marks nothing for the person')
+  for (const op of ['patch', 'put'] as const) {
+    const written = await s.sync(s.person, { mutationId: op, collection: 'workAttempts', id: `${s.id}:1`, op, data: { said: null } })
+    assert.equal(written?.status, 'refused')
+  }
+  assert.deepEqual((await s.attempt(1)).said, said)
+})
+
+test('a list Legan can’t use, or none, leaves the attempt without one and never refuses the build', async () => {
+  const s = await setupBuilds()
+  const none = { ...SAID, criteria: [{ n: 9, claim: 'done', places: [] }], decisions: [], notRun: [] }
+  for (const [i, said] of [undefined, 'done', [], { criteria: 'all of them' }, none].entries()) {
+    await s.press(`go-${i}`)
+    await s.desk.report(only(await s.desk.claim()), finished(said, i + 1))
+    const attempt = await s.attempt(i + 1)
+    assert.deepEqual([attempt.state, attempt.summary, 'said' in attempt], ['done', 'Added the job.', false])
+    const { status } = await s.call(s.person, 'POST', `/factory/attempts/${attempt.id}/review`, { requestId: `r-${i}`, after: null, decision: 'changes_requested', changesShown: true, note: 'Again.' })
+    assert.equal(status, 200)
+  }
+})
+
+test('the list is asked for only from a computer that can take it out of the report, and a later attempt covers the earlier one', async () => {
+  const s = await setupBuilds()
+  const [major, minor, patch] = LISTS_FROM
+  const before = `${major}.${minor}.${patch - 1}`
+  await s.desk.claim([], { version: before })
+  await s.press('old')
+  const old = only(await s.desk.claim([], { version: before }))
+  assert.ok(!old.prompt.includes('```legan'))
+  await s.desk.report(old, [{ seq: 1, type: 'failed', error: 'x' }])
+  await s.desk.claim([], { version: LISTS_FROM.join('.') })
+  await s.press('new')
+  const { prompt } = only(await s.desk.claim([], { version: LISTS_FROM.join('.') }))
+  assert.match(prompt, /```legan\n\{"criteria":\[.*\]\}\n```\n/)
+  assert.match(prompt, /also what an earlier attempt already did/)
+})
+
+test('an attempt that waits for an answer has no list, and gets the one of the run that finishes', async () => {
+  const s = await setupBuilds()
+  await s.press('go')
+  const asked = only(await s.desk.claim())
+  await s.desk.report(asked, [{ seq: 1, type: 'question', text: 'Which time zone?', said: SAID }])
+  assert.equal((await s.attempt(1)).said, undefined)
+  await s.settle(s.runs.answer(s.person.accountId, asked.id, { text: 'UTC' }))
+  await s.desk.report(only(await s.desk.claim()), finished(SAID))
+  assert.equal((await s.attempt(1)).said?.criteria[0]?.id, 'c1')
 })

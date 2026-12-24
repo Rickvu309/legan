@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { HttpError, type AccountId, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
-import type { Block, WorkAttempt, WorkAttemptContent, WorkOrder, WorkReview, WorkTarget } from '../../../../shared/index.ts'
+import type { Block, Criterion, WorkAttempt, WorkAttemptContent, WorkOrder, WorkReview, WorkSaid, WorkTarget } from '../../../../shared/index.ts'
 import { modelName } from '../machines/index.ts'
 import type { RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
@@ -12,9 +12,11 @@ import { publicTitle } from './githubText.ts'
 import { factIn, feedbackFor, keptGuidance, readLogs, resultsOf } from './feedback.ts'
 import { buildPrompt, tooLong, type Earlier } from './prompt.ts'
 import { requireOn } from './switch.ts'
+import { atLeast } from './version.ts'
 
 const MAX_SUMMARY = 20_000
 const MAX_INPUT_BYTES = 600_000
+export const LISTS_FROM = [0, 2, 96] as const
 
 const startBody = z.object({ requestId, pick: z.unknown().optional(), machine: recordId.optional(), account: recordId.optional(), model: modelName.nullish(), answer: z.string().trim().max(100_000).optional() })
 
@@ -36,10 +38,20 @@ export function createAttemptReader(db: Queryable, records: WorkspaceHandle): At
   }
 }
 
-type Outcome = Pick<WorkAttempt, 'run' | 'state' | 'evidence' | 'summary' | 'error' | 'reason' | 'limit' | 'endedAt'>
+type Outcome = Pick<WorkAttempt, 'run' | 'state' | 'evidence' | 'said' | 'summary' | 'error' | 'reason' | 'limit' | 'endedAt'>
 
-const outcomeOf = (run: RunView): Outcome => ({
-  run: run.id, state: run.state, evidence: run.evidence, summary: run.text?.slice(0, MAX_SUMMARY) ?? null, error: run.error, reason: run.reason, limit: run.limit, endedAt: run.endedAt,
+function saidOf({ said, state }: RunView, asked: readonly Criterion[]): WorkSaid | null {
+  if (!said || state !== 'done') return null
+  const criteria = said.criteria.flatMap(({ n, ...rest }) => {
+    const criterion = asked[n - 1]
+    return criterion ? [{ id: criterion.id, ...rest }] : []
+  })
+  const list = { ...said, criteria }
+  return Object.values(list).some(lines => lines.length) ? list : null
+}
+
+const outcomeOf = (run: RunView, said: WorkSaid | null = null): Outcome => ({
+  run: run.id, state: run.state, evidence: run.evidence, summary: run.text?.slice(0, MAX_SUMMARY) ?? null, error: run.error, reason: run.reason, limit: run.limit, endedAt: run.endedAt, ...(said && { said }),
 })
 
 export function createAttempts({ requireAccount, platform, records, files, documents, machines, runs, store, orders, attempts, buildGate }: Factory): Lane {
@@ -102,7 +114,7 @@ export function createAttempts({ requireAccount, platform, records, files, docum
     const earlier = await earlierFor(tx, accountId, order, target, logs)
     const from = earlier?.head ?? null
     const prompt = await buildPrompt(
-      { inputs, checks, feedback: open, answers, guidance: await keptGuidance(records, tx, accountId, order.project), earlier, questionPrefix: runs.questionPrefix },
+      { inputs, checks, feedback: open, answers, guidance: await keptGuidance(records, tx, accountId, order.project), earlier, questionPrefix: runs.questionPrefix, list: atLeast(computer?.data?.runnerVersion ?? null, LISTS_FROM) },
       blocks => documents.markdown(blocks),
     )
     const run = await runs.start(accountId, {
@@ -125,7 +137,8 @@ export function createAttempts({ requireAccount, platform, records, files, docum
     const attempt = await factIn(records, tx, accountId, 'workAttempts', attemptId(order, n))
     const run = await runs.buildOf(tx, accountId, { order, attempt: n })
     if (!attempt || !run) return null
-    await orders.record(tx, accountId, { attempt: { ...attempt, ...outcomeOf(run) } })
+    const { said: _earlier, ...facts } = attempt
+    await orders.record(tx, accountId, { attempt: { ...facts, ...outcomeOf(run, saidOf(run, attempt.criteria)) } })
     return canceledAt && (run.state === 'running' || run.state === 'queued') ? run : null
   }
 
