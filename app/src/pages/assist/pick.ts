@@ -1,5 +1,6 @@
 import type { AgentId, SourcePick } from '../../../../shared/index.ts'
-import { isAddress } from '../../lib/accounts/accounts.ts'
+import { isAddress, type Account } from '../../lib/accounts/accounts.ts'
+import { agentOf, modelsOf } from '../../lib/agent/computer.ts'
 
 export type Touched = { agent: AgentId; model: string | null; machine?: string | null | undefined }
 
@@ -15,4 +16,25 @@ export function followUpPick(ran: Ran | null, sessionModel: string | null | unde
   const model = touched?.model ?? sessionModel
   if (!ran?.agent || !model || model === ran.asked) return null
   return ran.source ? { source: ran.source, model } : { agent: ran.agent, model }
+}
+
+export function modelStill(target: Parameters<typeof modelsOf>[0], agent: AgentId | undefined, saved: string | null | undefined): string | null {
+  if (!saved || !agent) return saved ?? null
+  const offers = (id: AgentId) => modelsOf(target, id).some(({ value }) => value === saved)
+  const unreported = agent === 'codex' && !agentOf(target, agent).models?.length
+  return offers(agent) || (unreported && !offers('claude')) ? saved : null
+}
+
+type Sendable = { requestId: string; agent: AgentId; model: string | null; machineId: string; pick?: SourcePick }
+
+type Chosen = { agent: AgentId; model: string | null }
+
+export const chosenIn = ({ agent, pick }: Pick<Sendable, 'agent' | 'pick'>): Chosen => ({ agent, model: pick?.model ?? null })
+
+export function sentTo<Input extends Sendable>(input: Input, source: string, to: Pick<Account, 'agent' | 'computer' | 'ownModel'> | undefined, models: { usual: Partial<Record<string, string>>; before: readonly Chosen[] }, requestId: string): Input {
+  if (input.pick?.source === source) return input
+  const agent = to?.agent ?? input.agent
+  const chosen = [...models.before, chosenIn(input)].findLast(one => one.agent === agent && one.model)
+  const model = to?.ownModel ? null : chosen?.model ?? models.usual[agent] ?? null
+  return { ...input, requestId, agent, model, machineId: to?.computer?.id ?? input.machineId, pick: { source, ...(model && { model }) } }
 }
