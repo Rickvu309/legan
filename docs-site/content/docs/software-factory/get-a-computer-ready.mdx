@@ -59,7 +59,7 @@ Checks run without the internet. To download packages, use `--install`. If a che
 
 ### Show Legan your tests
 
-The review says which tests a build touched, and whether they notice the change. Legan knows a test by its folder, such as `test` or `spec`, by its name, such as `sum.test.ts` or `sum_test.go`, and by a check that names it. If yours are somewhere else, add a pattern for them:
+The review says which tests a build touched, and whether they notice the change. Legan knows a test by its folder, such as `test` or `spec`, and by its name, such as `sum.test.ts` or `sum_test.go`. If yours are somewhere else, add a pattern for them:
 
 ```bash
 ~/.legan/bin/legan repo add . --install "npm ci" --check "npm test" --tests "checks/**/*.mjs"
