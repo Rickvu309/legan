@@ -44,6 +44,15 @@ test('after a move to the other program the model saved in the conversation stay
   assert.equal(modelStill(target, 'codex', null), null)
 })
 
+test('a computer that has not told its Codex models keeps the saved one, and a Claude model still stays behind', () => {
+  for (const codex of [{ ...agents.codex, models: [] }, { version: null, state: 'missing' as const }]) {
+    const unlisted = { agents: { ...target.agents, codex } }
+    assert.equal(modelStill(unlisted, 'codex', 'gpt-6-luna'), 'gpt-6-luna')
+    assert.equal(modelStill(unlisted, 'codex', 'haiku'), null)
+    assert.equal(modelStill(unlisted, 'claude', 'gpt-6-luna'), null)
+  }
+})
+
 const start: Parameters<typeof sentTo>[0] & { message: string } = { requestId: 'req-1', agent: 'claude', model: 'opus', machineId: 'studio', message: 'Count' }
 const to = { agent: 'claude', computer: { id: 'office' }, ownModel: false } as Parameters<typeof sentTo>[2]
 
