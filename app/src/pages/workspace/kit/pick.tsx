@@ -1,13 +1,9 @@
 import { useEffect, type ComponentProps, type ReactNode } from 'react'
-import { Kbd, Menu, useHotkey, usePopover } from '../../../design-system/index.ts'
+import { Menu, useHotkey, usePopover } from '../../../design-system/index.ts'
 
 type MenuProps = ComponentProps<typeof Menu>
 type PickItem = Extract<NonNullable<MenuProps['items']>, unknown[]>[number]
 type PickControl = ReturnType<typeof usePopover<HTMLButtonElement>>
-
-const ChordKeys = ({ keys }: { keys: string }) => (
-  <span className="keys ws-chord">{keys.split(' ').map((k, i) => [i > 0 && <span key={'t' + i} className="keys-then">then</span>, <Kbd key={k + i} kind="plain">{k}</Kbd>])}</span>
-)
 
 type PickOptions = { hotkey?: string | undefined; numberKeys?: boolean | undefined; disabled?: boolean | undefined }
 
@@ -45,7 +41,7 @@ type PickMenuProps = {
 
 export const PickMenu = ({ pick, items, width = 200, search, placeholder, align, searchShortcut, menuClassName }: PickMenuProps) => pick.open && (
   <Menu anchor={pick.anchor} onClose={pick.close} items={items} width={width} search={search} placeholder={placeholder} align={align}
-    className={menuClassName} searchShortcut={(searchShortcut && <ChordKeys keys={searchShortcut} />) as unknown as MenuProps['searchShortcut']} />
+    className={menuClassName} searchShortcut={searchShortcut} />
 )
 
 type PickButtonProps = Omit<PickMenuProps, 'pick'> & PickOptions & {
