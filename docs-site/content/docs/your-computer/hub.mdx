@@ -5,7 +5,7 @@ icon: link
 ---
 
 <Callout tone="pending">
-A hub is not open for every workspace yet. If yours can't have one, `legan hub on` says so and changes nothing.
+A hub is still in development and open to some workspaces only. If yours can't have one, Router shows no **Hub** section, and `legan hub on` says so and changes nothing.
 </Callout>
 
 A hub is one of your computers that holds your AI accounts for the others. You add an API key or a local model there once. Claude Code and Codex on your other computers send their requests to the hub, and the hub passes them on.
@@ -73,7 +73,29 @@ The hub uses the first account that is on, has the right form and has the model.
 
 ## Let another computer use it
 
-Run this on the hub, with the computer's name in Tailscale:
+Both computers must use the same Tailscale account, and Legan must run on both. The hub must be on.
+
+<Steps>
+<Step title="Open the hub in Legan">
+Go to **Router** and choose your hub under **Hub**.
+</Step>
+<Step title="Choose the computer">
+Under **Computers**, find the computer and press **Use the hub on** with the hub's name. If the name is long, the button says **Use this hub**.
+</Step>
+<Step title="Wait for Uses this hub">
+Both computers check each other with Tailscale. If one is asleep, the computer joins when both are awake.
+</Step>
+</Steps>
+
+There is no key to copy. The computer makes its own and keeps it in a file, and the hub gets only its fingerprint. If the hub refuses, the page says why and offers **Try again**.
+
+Joining trusts Legan to name the right computer. To end it, press **Stop using** on the same page.
+
+A computer uses one hub at a time. If it already uses another, this one replaces it.
+
+### Allow a computer by hand
+
+Use this for your own terminal, or when you don't want Legan to name the computer. Run it on the hub, with the computer's name in Tailscale:
 
 ```bash
 ~/.legan/bin/legan hub allow my-laptop
@@ -85,7 +107,7 @@ You can allow only your own devices. A device with a tag in Tailscale belongs to
 
 ### Use it with Claude Code or Codex
 
-On the other computer, put the key in the terminal first. This keeps it out of the history:
+This needs the key that `hub allow` printed. On the other computer, put the key in the terminal first. This keeps it out of the history:
 
 ```bash
 read -rs LEGAN_HUB_KEY && export LEGAN_HUB_KEY
@@ -147,8 +169,9 @@ When you run `legan hub on`, the computer asks Legan whether your workspace may 
 - The name and the form of each account, whether it is a key or a local model, and whether it is on.
 - For each computer that joined through Legan: its name, its Tailscale address, whether the hub let it in, and when it last used the hub, rounded down to 15 minutes.
 - A fingerprint of that computer's hub key. The key can't be worked out from it.
+- The token counts of each day, sent every five minutes when they changed: the tokens and the number of requests by computer, account, model and kind of work, with the names of those computers and accounts.
 
-Computers that you allow with `hub allow` are not in this list.
+For a computer that you allow with `hub allow`, Legan receives only its name and its token counts, once it has used the hub.
 
 The keys are in files on the hub that only your user account can read. The hub's log, `.legan/hub.log`, names the computer, the account and the result of each request, never the prompt or a key.
 

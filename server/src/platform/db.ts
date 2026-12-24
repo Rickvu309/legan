@@ -151,12 +151,22 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
       const client = await pool.connect()
       const hooks: Array<() => void> = []
       let unusable: Error | undefined
+      let failed: unknown
+      const query: Queryable['query'] = async (sql, params) => {
+        try {
+          return await run(client, sql, params)
+        } catch (error) {
+          failed ??= error
+          throw error
+        }
+      }
       try {
         await client.query('begin')
-        const result = await fn({ query: (sql, params) => run(client, sql, params), afterCommit: hook => void hooks.push(hook) })
+        const result = await fn({ query, afterCommit: hook => void hooks.push(hook) })
         const gone = lostClients.get(client)
         if (gone) throw gone
-        await client.query('commit')
+        const { command } = await client.query('commit')
+        if (command !== 'COMMIT') throw new Error(`Nothing was saved, because a query in the transaction failed: ${failed instanceof Error ? failed.message : String(failed)}`, { cause: failed })
         for (const hook of hooks) {
           try {
             hook()

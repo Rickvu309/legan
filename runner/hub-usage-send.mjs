@@ -1,0 +1,139 @@
+import { createHash } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { Refused, Revoked } from './api.mjs'
+import { writePrivate } from './home.mjs'
+import { hubStore } from './hub-store.mjs'
+import { readTotals } from './hub-usage.mjs'
+import { plain } from './proxy-wire.mjs'
+import { redact } from './redact.mjs'
+
+const EVERY_MS = 5 * 60_000
+const AGAIN_MS = 60 * 60_000
+const DAY_MS = 24 * 60 * 60_000
+const KEPT_DAYS = 398
+const RECENT_DAYS = 8
+const MAX_DAYS = 31
+const MAX_TOTALS = 2000
+const MAX_NAME = 100
+const NO_DAY = '9999-12-31'
+const A_KEY = /lg[a-z]_[\w-]{20}|sk-[\w-]{16}/
+
+const markOf = totals => createHash('sha256').update(JSON.stringify(totals)).digest('hex').slice(0, 16)
+const daysAgo = days => new Date(Date.now() - days * DAY_MS).toISOString().slice(0, 10)
+
+function nameOf(text) {
+  const whole = plain(text)
+  const name = whole.slice(0, MAX_NAME).trim()
+  return name.isWellFormed() && !A_KEY.test(whole) && redact(whole) === whole ? name : ''
+}
+
+function inCalls(days) {
+  const calls = []
+  let size = Infinity
+  for (const day of days) {
+    if (size + day.totals.length > MAX_TOTALS || calls.at(-1).length === MAX_DAYS) {
+      calls.push([])
+      size = 0
+    }
+    calls.at(-1).push(day)
+    size += day.totals.length
+  }
+  return calls
+}
+
+export function sendHubUsage({ home, api, log, signal, everyMs = EVERY_MS, againMs = AGAIN_MS, read = readTotals }) {
+  const store = hubStore(home)
+  const file = join(store.folder, 'usage-sent.json')
+  const { callers, accounts } = store.lists(log)
+  const refused = new Map()
+  const told = new Set()
+  let open = false
+  let everything = true
+  let quiet = false
+  let running = false
+
+  function sentTo(machine, ledger) {
+    let saved = null
+    try { saved = JSON.parse(readFileSync(file, 'utf8')) } catch {}
+    return saved?.machine === machine && saved.ledger === ledger && saved.days ? saved : null
+  }
+
+  function namesOf(days) {
+    const used = new Set(days.flatMap(({ totals }) => totals.flatMap(({ caller, account }) => [caller, account])))
+    const known = [...callers().map(({ id, name }) => [id, name]), ...accounts().map(({ id, label }) => [id, label])]
+    return Object.fromEntries(known.filter(([id]) => used.has(id)).map(([id, name]) => [id, nameOf(name)]).filter(([, name]) => name))
+  }
+
+  async function send(ledger, days, done) {
+    try {
+      await api.hub.usage({ ledger, names: namesOf(days), days })
+    } catch (error) {
+      if (!(error instanceof Refused) || error.status !== 400) throw error
+      if (days.length > 1) {
+        for (const day of days) await send(ledger, [day], done)
+        return
+      }
+      const [{ day }] = days
+      refused.set(day, performance.now())
+      if (!told.has(day)) log(`hub: Legan didn’t take the count of ${day}: ${error.message}`)
+      told.add(day)
+      return
+    }
+    done(days)
+  }
+
+  async function round() {
+    if (!open) {
+      if (!await read(home, { from: NO_DAY })) return
+      open = (await api.me())?.hub === true
+      if (!open) return
+    }
+    const waits = day => performance.now() - refused.get(day) < againMs
+    const again = [...refused.keys()].filter(day => !waits(day))
+    const oldest = daysAgo(KEPT_DAYS)
+    const from = everything ? oldest : [daysAgo(RECENT_DAYS), ...again.filter(day => day >= oldest)].toSorted()[0]
+    const totals = await read(home, { from })
+    if (!totals) return
+    const machine = home.readConfig()?.machineId
+    const known = sentTo(machine, totals.ledger)
+    if (!known && !everything) {
+      everything = true
+      refused.clear()
+      return round()
+    }
+    for (const day of again) refused.delete(day)
+    const sent = known ?? { machine, ledger: totals.ledger, days: {} }
+    const changed = Object.entries(totals.days).filter(([day, all]) => all.length && !waits(day) && sent.days[day] !== markOf(all)).map(([day, all]) => ({ day, totals: all }))
+      .toSorted((a, b) => b.day.localeCompare(a.day))
+    everything = true
+    for (const days of inCalls(changed)) {
+      if (signal.aborted) return
+      await send(totals.ledger, days, taken => {
+        for (const { day, totals: all } of taken) sent.days[day] = markOf(all)
+        for (const day of Object.keys(sent.days)) if (day < daysAgo(KEPT_DAYS)) delete sent.days[day]
+        if (existsSync(store.folder)) writePrivate(file, sent)
+      })
+    }
+    everything = false
+  }
+
+  async function look() {
+    if (running || signal.aborted) return
+    running = true
+    try {
+      await round()
+      quiet = false
+    } catch (error) {
+      if (error instanceof Refused) open = false
+      if (!quiet && !signal.aborted && !(error instanceof Revoked)) log(`hub: the count waits: ${error.message}`)
+      quiet = true
+    } finally {
+      running = false
+    }
+  }
+
+  const timer = setInterval(() => void look(), everyMs).unref()
+  signal.addEventListener('abort', () => clearInterval(timer), { once: true })
+  return look()
+}

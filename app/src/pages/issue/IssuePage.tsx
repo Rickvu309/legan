@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { ActivityAttachment, ActivityItem as FeedItem, AgentId, AgentSession, Delivery, Doc, Issue, IssueFile, IssueFilePreview, Project, Team } from '../../../../shared/index.ts'
 import { pageLink } from '../../lib/pageLink.ts'
 import {
-  copyWithToast, Chip, Textarea, STATUSES,
+  Inline, Spinner, Stack, Text, copyWithToast, Chip, Textarea, STATUSES,
   Icon, IconButton, Avatar, AvatarStack, StatusIcon, PriorityIcon, statusLabel, priorityLabel, EmptyState, Button, Menu, openDialog, toast, useHotkey, Panel, Crumbs,
   SplitButton, LeganLogo, ModelLogo, PropertyList, PropertySection, PropertyRow, RelationChip, ProgressRing, ActivityTimeline, ActivityItem, Composer,
   Popover, usePopover, Tooltip, Callout, useCut, breakable,
@@ -14,8 +14,8 @@ import { navigate, useRoute, hrefTo } from '../../lib/router.ts'
 import { available, hiddenPath } from '../../lib/available.ts'
 import { listOf } from './issueNav.ts'
 import { actions } from '../../shell/actions.ts'
-import { canAssign } from '../assist/access.ts'
-import { COMPUTER_LINK, buildInputs, canStartWork, markSeen, runModel, sessionById, sessionOfIssue, setSessionModel, startWork, touched, workSources } from '../assist/sessions.ts'
+import { agentDocument, canAssign } from '../assist/access.ts'
+import { COMPUTER_LINK, buildInputs, canStartWork, canUseTools, markSeen, runModel, sessionById, sessionOfIssue, setSessionModel, startWork, stopWork, toolDraftKey, touched, useIssueWork, workSources } from '../assist/sessions.ts'
 import { useRunTarget } from './runTarget.ts'
 import { AGENTS, computersOf, modelShortName } from '../../lib/agent/computer.ts'
 import { isLive, isUnread, latestRun } from '../../lib/agent/agentSession.ts'
@@ -28,6 +28,8 @@ import { api } from '../../lib/remote/index.ts'
 import { useKeptUploads } from '../../lib/uploads/keptUploads.ts'
 import { useUploads } from '../../lib/uploads/uploads.ts'
 import { AgentButton } from '../../shell/AgentButton.tsx'
+import { OfficeInputs, toolItems, useOffice } from './OfficeInputs.tsx'
+import { parseTool, type ToolFile } from './office.ts'
 import './icons.ts'
 import './issue.css'
 import { StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDateMenu } from './menus.tsx'
@@ -158,6 +160,10 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
     patch('issues', id, { build: { agent, model, at: new Date().toISOString() } })
     if (session && (latestRun(session)?.agent ?? session.agent) === agent) setSessionModel(session.id, model)
   }
+  const tooled = canUseTools() && canUseAgent && canAgentRead(issue)
+  const work = useIssueWork(id)
+  const making = tooled && work.busy
+  const { office, formOpen, startTool, cancelTool, toolMenu, openTool, start, stop } = useIssueTool(issue, tooled && !work.busy, making, buildChoice)
   const bodyRef = useRef<HTMLDivElement>(null)
   const [narrow, setNarrow] = useState(false)
   const [room, setRoom] = useState(0)
@@ -279,8 +285,8 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
   const hasPriority = issue.priority && issue.priority !== 'none'
   const myLabels = (issue.labels || []).map(lid => labels.find(x => x.id === lid)).filter(l => !!l)
 
-  const sends = !session && canUseAgent && canAgentRead(issue) && actions.BuildSends ? <actions.BuildSends issueId={id} /> : null
-  const build = !canUseAgent ? (
+  const sends = !formOpen && !making && !session && canUseAgent && canAgentRead(issue) && actions.BuildSends ? <actions.BuildSends issueId={id} /> : null
+  const build = formOpen || (making && !session) ? null : !canUseAgent ? (
     <Tooltip label="Legan can’t work on this team’s issues"><span className="iss-run-off"><SplitButton variant="secondary" icon="isCode" className="iss-run" disabled menuLabel="More build actions">Build</SplitButton></span></Tooltip>
   ) : !canAgentRead(issue) ? <Button onClick={() => {
     patch('issues', id, { importedPrivate: false })
@@ -381,6 +387,19 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
                 progress={{ done: siblings.filter(c => c.status === 'done').length, total: siblings.length }} />
             </div>
           )}
+          {formOpen ? (
+            <Stack className="iss-office" role="group" aria-label={office.tool!.name} onKeyDown={e => {
+              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) { e.preventDefault(); startTool() }
+            }}>
+              <Text as="h2" variant="section" tone="heading">{office.tool!.name}</Text>
+              {work.refused !== null && <Text as="p" role="alert" tone="error">Legan couldn’t create the file. Your inputs are saved. {work.refused}</Text>}
+              <OfficeInputs office={office} />
+              <Inline justify="end" gap={2}>
+                <Button kind="ghost" onClick={cancelTool}>Cancel</Button>
+                <Button ref={start} kind="primary" onClick={startTool}>{work.refused === null ? 'Start' : 'Try again'}</Button>
+              </Inline>
+            </Stack>
+          ) : <>
           <Textarea bare autoSize className="iss-desc type-reading" rows={1} value={desc} aria-label="Description" placeholder="Add description…"
             onChange={e => setDesc(e.target.value)}
             onBlur={() => { if (desc !== (issue.description || '')) patch('issues', id, { description: desc.trim() }) }} />
@@ -396,11 +415,22 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
               {issue.files!.map(f => <div key={f.fileId} role="listitem" className="iss-file"><FileRow file={f} variant="plain" onOpen={() => openFilePreview(f)} onRemove={() => removeFile(f)} removeLabel="Remove from work item" /></div>)}
             </div>
           )}
+          {making && (
+            <Inline className="iss-working" role="status" gap={2} wrap>
+              <Spinner size="sm" /><Text>Legan is working on this issue.</Text>
+              <Button ref={stop} size="sm" onClick={() => work.id && stopWork(work.id)}>Stop</Button>
+            </Inline>
+          )}
           <div className="iss-desc-tools">
+            {tooled && !making && (
+              <Button ref={toolMenu.ref} size="sm" icon="isNwTemplate" aria-haspopup="menu" aria-expanded={toolMenu.open} onClick={toolMenu.toggle}>Use a tool<Icon name="chevronDown" /></Button>
+            )}
+            {toolMenu.open && <Menu className="office-menu" anchor={toolMenu.anchor} onClose={toolMenu.close} align="start" label="Tools" width={360} items={toolItems(tool => openTool(tool, desc))} />}
             <Reactions reactions={issue.reactions} onToggle={e => patch('issues', id, { reactions: toggleReaction(issue.reactions, e, meId) })} />
             <IconButton icon="attach" label="Attach files" onClick={() => attachRef.current?.click()} />
             <input ref={attachRef} type="file" aria-label="Attach files to the description" multiple hidden onChange={e => { attachFiles(e.target.files); e.target.value = '' }} />
           </div>
+          </>}
 
           {children.length > 0 ? (
             <>
@@ -491,6 +521,48 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
       )}
     </Panel>
   )
+}
+
+const NO_DOCUMENTS: Doc[] = []
+
+function useIssueTool(issue: Issue, open: boolean, making: boolean, choice: ReturnType<typeof runModel>) {
+  const key = toolDraftKey(issue.id)
+  const [saved, save] = useDraft(key)
+  const draft = useMemo(() => parseTool(saved), [saved])
+  const state = getState()
+  const documents = useStore(s => s.documents)
+  const toolMenu = usePopover<HTMLButtonElement>()
+  const office = useOffice(draft, change => {
+    const next = change(parseTool(getState().composerDrafts[key] ?? ''))
+    save(next ? JSON.stringify(next) : '')
+  }, draft ? documents.filter(doc => !doc.kind && agentDocument(state, doc)) : NO_DOCUMENTS)
+  const openTool = (tool: string, text: string) => {
+    const files = (issue.files ?? []).map((file): ToolFile => ({ ...file, key: file.fileId, state: 'ready', progress: 0 }))
+    office.open(tool, { text, files, outside: isOutside(issue) })
+  }
+  const formOpen = open && !!office.tool
+  const start = useRef<HTMLButtonElement>(null), stop = useRef<HTMLButtonElement>(null)
+  const follows = useRef(false)
+  const { ref: use } = toolMenu
+  useEffect(() => {
+    if (!follows.current) return
+    follows.current = making
+    if (!document.activeElement || document.activeElement === document.body) (making ? stop : formOpen ? start : use).current?.focus()
+  }, [making, formOpen, use])
+  const cancelTool = () => {
+    const typed = getState().composerDrafts[key] ?? ''
+    follows.current = true
+    office.close()
+    toast('Inputs discarded', { action: 'Undo', onAction: () => save(typed) })
+  }
+  const startTool = (): void | Toasted => {
+    if (!office.check()) return
+    if (office.uploads.uploading) return toast('Wait for the files to finish uploading.')
+    if (!canStartWork()) return
+    follows.current = true
+    if (!startWork({ issue: issue.id, agent: choice.agent, model: choice.model, touched: touched(choice), ...office.start() })) toast('Legan doesn’t have access here')
+  }
+  return { office, formOpen, start, stop, startTool, cancelTool, toolMenu, openTool }
 }
 
 function LinkChip({ name, icon, onOpen }: { name: string; icon: string; onOpen: () => void }) {

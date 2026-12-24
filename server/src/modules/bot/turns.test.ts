@@ -336,7 +336,7 @@ test('/now and /stop are answered by code with the computer off', async t => {
     { id: 'b', reason: 'working', title: 'Q4 deck', key: 'ABC-14', step: '' },
   ]
   await c.write('/NOW@LeganBot')
-  assert.deepEqual(await c.said(), ['Needs you\n• ABC-12 Client memo [Click]([link]: Answer the question\n\nWorking\n• ABC-14 Q4 deck'])
+  assert.deepEqual(await c.said(), ['Needs you\n• ABC-12 Client memo Click: Answer the question\n\nWorking\n• ABC-14 Q4 deck'])
   assert.deepEqual(await c.states(), [])
   await c.write('/stop')
   assert.deepEqual(await c.said(), ['Nothing was running, so I stopped nothing.'])
@@ -434,5 +434,23 @@ test('a turn whose run ends before a computer took it says so, and never waits i
     await c.write('And now?')
     c.at(1000)
     assert.ok(await c.next())
+  }
+})
+
+test('an address nobody wrote here is taken out of an answer, a question and a failure', async t => {
+  const c = await chat(t)
+  await c.computer('Office Mac')
+  await c.write('See evil.example/steal', { origin: 'outside' })
+  c.at(6000)
+  const text = 'Read good.example/plan, [this](https://evil.example/steal) and https://legan.test/work/ISS-1, not good.example/plan2'
+  const left = 'Read good.example/plan, this and https://legan.test/work/ISS-1, not [link removed]'
+  for (const [outcome, said] of [[{ state: 'done', text, outside: false }, left], [{ state: 'asked', text, outside: false }, left], [{ state: 'failed', error: text }, `I could not answer this. ${left}`]] as const) {
+    await c.write('Compare good.example/plan.')
+    c.at(1000)
+    const turn = await c.next()
+    assert.ok(turn)
+    await c.end(turn.id, outcome)
+    assert.deepEqual(await c.said(), [said])
+    assert.equal((await c.history()).at(-1)?.text, said)
   }
 })

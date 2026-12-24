@@ -1,0 +1,17 @@
+{
+  "chat": {
+    "agent": "codex",
+    "source": "codex/mark/one",
+    "model": "gpt-6.3-astra"
+  },
+  "message": {
+    "agent": "codex",
+    "source": "codex/mark/one",
+    "model": null
+  },
+  "factory_chat": {
+    "agent": "claude",
+    "source": "agac_1/3",
+    "model": "sonnet"
+  }
+}

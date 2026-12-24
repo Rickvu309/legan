@@ -1070,6 +1070,25 @@ test('a follow-up on another computer gets the files of earlier turns at their l
   assert.deepEqual((await s.claim(desk.token))[0]?.inputs, [])
 })
 
+test('a follow-up on another computer gets template.json with the document it belongs to, though the earlier run does not show it', async () => {
+  const s = await withNotes()
+  const desk = await s.pair(s.accountId, 'Desk')
+  const first = await s.send({ message: 'Write the memo' })
+  const saved: string[] = []
+  for (const path of ['report.md', 'template.json']) {
+    const form = new FormData()
+    form.set('leaseToken', first.leaseToken)
+    form.set('path', path)
+    form.set('file', new Blob(['{}']), path)
+    const res = await s.app.request(`/api/runner/runs/${first.id}/artifacts`, { method: 'POST', headers: { authorization: `Bearer ${s.token}` }, body: form })
+    saved.push(((await res.json()) as { fileId: string }).fileId)
+  }
+  await s.end(first, [{ type: 'done', text: 'ok', files: saved }])
+  assert.deepEqual((await s.runs.get(s.accountId, first.id))?.files.map(f => f.path), ['report.md'])
+  await s.start(s.accountId, { sessionId: 'ses-notes', message: 'Shorten it', machineId: desk.machineId })
+  assert.deepEqual((await s.claim(desk.token))[0]?.inputs.map(f => f.path).toSorted(), ['report.md', 'template.json'])
+})
+
 test('a result under a name that starts with a dot is refused, so it reaches no other computer of the conversation', async () => {
   const s = await withNotes()
   const desk = await s.pair(s.accountId, 'Desk')
