@@ -15,7 +15,7 @@ import { PROMPT_BREAK, buildPrompt, type PromptMessage } from './prompt.ts'
 import { CHAT_NOTE, NOT_HELD, heldReach, isOutsideFile, leftOutNote, needsClaude, needsModes, reachOf, refusesOutside, type FileOrigin, type HeldText, type RunMode } from './reach.ts'
 import { shortReason } from './reason.ts'
 import { hubBecause, mayUse, NO_AI, notYours, waitAt, type Bound, type Earlier as Before } from './rule.ts'
-import { defaultAgent } from './setting.ts'
+import { defaultAgent, movedRoutes } from './setting.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
 import { fitSession, SESSION_BYTES } from './fit.ts'
 import { readyForTurn, TURN_CLEARED, turnOutcome, turnWait, type TurnKeeper, type TurnWait } from './turn.ts'
@@ -285,6 +285,12 @@ const endedBy = (name: string, change: MachineChange): { reason: string; error: 
 
 export const ACCOUNT_ENDED_TOPIC = 'machines.account.ended'
 export type AccountEnded = { account: string; accountId: AccountId; machine: MachineId; agent?: Agent; state: 'signed_out' | 'expired' | 'changed' | 'disconnected'; onlyBuilds?: boolean; at: string }
+
+export const HUB_MOVED_TOPIC = 'runs.hub.moved'
+export type HubMoved = { accountId: AccountId; from: MachineId; to: MachineId }
+const HUB_MOVED_BATCH = 500
+const HUB_MOVED_RETRY_MS = 1000
+const hubMoveLater = (error: string) => Object.assign(new Error(error), { retryAfterMs: HUB_MOVED_RETRY_MS })
 
 const ACCOUNT_ENDED: Record<AccountEnded['state'], (name: string, what: string, again: string, page: string) => string> = {
   signed_out: (name, what, again) => `${name} was signed out, so this ${what} ended. Sign in there again, then ${again}.`,
@@ -781,7 +787,8 @@ async function byRequest(tx: Tx, accountId: AccountId, requestId: string | null)
   return one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and request_id = $2`, [accountId, requestId])
 }
 
-const lockSession = (tx: Tx, accountId: AccountId, sessionId: string) => tx.query(`select pg_advisory_xact_lock(hashtextextended('runs:' || $1 || ':' || $2, 0))`, [accountId, sessionId])
+const sessionKey = (account: string, session: string) => `hashtextextended('runs:' || ${account} || ':' || ${session}, 0)`
+const lockSession = (tx: Tx, accountId: AccountId, sessionId: string) => tx.query(`select pg_advisory_xact_lock(${sessionKey('$1', '$2')})`, [accountId, sessionId])
 const earlierOf = (row: RunRow): Before => ({ source: row.source, agent: row.agent, model: row.model, machine: row.claimed_by ?? row.machine_id })
 const latestOf = (tx: Queryable, accountId: AccountId, sessionId: string, lock = false) => one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 order by n desc limit 1${lock ? ' for update' : ''}`, [accountId, sessionId])
 
@@ -902,6 +909,8 @@ export type Store = {
   repairSessions(): Promise<number>
   kept(accountId: AccountId, runId: RunId): Promise<void>
   computerChanged(tx: Tx, machine: MachineRef, change: MachineChange): Promise<void>
+  computerReplaced(tx: Tx, before: MachineRef, after: MachineRef): Promise<void>
+  hubMoved(move: HubMoved): Promise<void>
   accountEnded(ended: AccountEnded): Promise<void>
 }
 
@@ -1415,7 +1424,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const outsideIds = new Set(read.filter(record => record.data && records.isOutside(record.data)).map(record => record.id))
     for (const name of context.outsideNotes) outsideIds.add(`project ${context.projectId}/${name}`)
     return db.tx(async tx => {
-      await tx.query(`select pg_advisory_xact_lock(hashtextextended('runs:' || $1 || ':' || $2, 0))`, [accountId, input.sessionId])
+      await lockSession(tx, accountId, input.sessionId)
       const repeat = await byRequest(tx, accountId, input.requestId)
       if (repeat) return view(repeat)
       const off = factory && (await machines.switchedOff(tx, accountId))
@@ -2224,6 +2233,38 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     }
   }
 
+  async function computerReplaced(tx: Tx, { accountId, machineId: from }: MachineRef, { machineId: to }: MachineRef) {
+    let settings = await records.get(accountId, 'settings', 'computer', { tx })
+    for (let routes; settings && (routes = movedRoutes(settings.data, from, to));) {
+      const [result] = await records.mutate(accountId, ORIGIN, [{ mutationId: `runs:hub:${to}:${settings.rev}`, collection: 'settings', id: 'computer', op: 'patch', baseRev: settings.rev, data: { routes } }], { tx })
+      settings = result?.status === 'conflict' ? await records.get(accountId, 'settings', 'computer', { tx }) : null
+    }
+    await platform.outbox.add(tx, HUB_MOVED_TOPIC, from, { accountId, from, to } satisfies HubMoved)
+  }
+
+  async function hubMoved({ accountId, from, to }: HubMoved): Promise<void> {
+    if ((await platform.outbox.waiting<HubMoved>([HUB_MOVED_TOPIC])).some(earlier => earlier.to === from)) throw hubMoveLater('An earlier move of this hub is not done yet.')
+    for (;;) {
+      const { found, moved } = await db.tx(async tx => {
+        const { rows } = await tx.query<{ found: number; moved: number }>(
+          `with named as materialized (select id, session_id from runs_runs where account_id = $1 and source = any($4) limit $5),
+             free as materialized (select r.id from runs_runs r join named using (id) where pg_try_advisory_xact_lock(${sessionKey('$1', 'named.session_id')}) for update of r skip locked),
+             moved as (update runs_runs r set source = replace(source, $2, $3),
+               bound = case when bound->>'source' = source then jsonb_set(bound, '{source}', to_jsonb(replace(source, $2, $3))) else bound end,
+               work = case when work->>'account' = source then jsonb_set(work, '{account}', to_jsonb(replace(source, $2, $3))) else work end
+               from free where r.id = free.id returning 1)
+           select (select count(*) from named)::int as found, (select count(*) from moved)::int as moved`,
+          [accountId, from, to, (Object.keys(AGENT_NAMES) as Agent[]).map(agent => `${agent}/hub/${from}`), HUB_MOVED_BATCH],
+        )
+        const [batch = { found: 0, moved: 0 }] = rows
+        if (batch.moved) await wake.notify(tx, accountId)
+        return batch
+      })
+      if (!found) return
+      if (!moved) throw hubMoveLater('The jobs left to move are in use.')
+    }
+  }
+
   async function accountEnded({ account, accountId, machine, agent = undefined, state, onlyBuilds = false, at }: AccountEnded) {
     const computer = await machines.get(accountId, machine)
     await db.tx(async tx => {
@@ -2420,6 +2461,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     repairSessions,
     kept,
     computerChanged,
+    computerReplaced,
+    hubMoved,
     accountEnded,
   }
 }

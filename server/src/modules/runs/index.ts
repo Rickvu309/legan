@@ -19,6 +19,7 @@ import { QUESTION_PREFIX } from './prompt.ts'
 import {
   ACCOUNT_ENDED_TOPIC,
   createStore,
+  HUB_MOVED_TOPIC,
   RUNS_COLLECTION,
   SESSION_SERVER_FIELDS,
   SESSIONS_COLLECTION,
@@ -26,6 +27,7 @@ import {
   type Agent,
   type BuildGate,
   type EventPage,
+  type HubMoved,
   type IncomingEvent,
   type Material,
   type PromptRules,
@@ -230,6 +232,7 @@ export const runs: Module<RunsHandle> = {
     const computers = use(machines)
     const records = use(workspace)
     const stored = use(files)
+    records.policy('settings', { owner: 'runs' })
     records.policy(RUNS_COLLECTION, { owner: 'runs', serverOwned: true })
     records.policy(SESSIONS_COLLECTION, { owner: 'runs', serverOwnedFields: SESSION_SERVER_FIELDS })
     const wake = createWake(platform.db, platform.log)
@@ -237,6 +240,8 @@ export const runs: Module<RunsHandle> = {
     const store = createStore(platform, records, computers, stored, wake, rules)
     computers.onPoll(poll => store.onPoll(poll))
     computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
+    computers.onReplaced((tx, before, after) => store.computerReplaced(tx, before, after))
+    platform.outbox.on<HubMoved>(HUB_MOVED_TOPIC, ({ payload }) => store.hubMoved(payload))
     platform.outbox.on<AccountEnded>(ACCOUNT_ENDED_TOPIC, ({ payload }) => store.accountEnded(payload))
 
     let sweeps = 0
