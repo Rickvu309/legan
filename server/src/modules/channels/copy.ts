@@ -17,13 +17,22 @@ export function createCopy({ db, log }: Platform, conversation: BotHandle, chann
       return batch(tx)
     })
 
+  const readOld = <T>(id: string, read: () => T | null): T | null => {
+    try {
+      return read()
+    } catch (error) {
+      log.warn('channels.copy_unreadable', { id, error: error instanceof Error ? error.name : typeof error })
+      return null
+    }
+  }
+
   const inbound = inTurn(async tx => {
     const { rows } = await tx.query<OldInbound>(
       `select id, channel, account_id, status, reason, work_item_id, payload, album, received_at from channels_inbound
        where not recorded order by seq limit ${BATCH} for update`,
     )
     for (const row of rows) {
-      const heard = channels.of(row.channel).adapter.heard(row.payload)
+      const heard = readOld(row.id, () => channels.of(row.channel).adapter.heard(row.payload))
       if (heard) await keep(tx, conversation, { id: row.id, accountId: row.account_id, channel: row.channel, status: row.status, reason: row.reason, album: row.album, itemId: row.work_item_id, at: row.received_at }, { ...heard, origin: 'outside' })
     }
     await tx.query('update channels_inbound set recorded = true where id = any($1)', [rows.map(row => row.id)])
@@ -37,7 +46,7 @@ export function createCopy({ db, log }: Platform, conversation: BotHandle, chann
        group by account_id, work_item_id, channel, base order by min(created_at) limit ${BATCH}`,
     )
     for (const row of rows) {
-      const said = channels.of(row.channel).adapter.saidBefore(row.payloads)
+      const said = readOld(row.base, () => channels.of(row.channel).adapter.saidBefore(row.payloads))
       if (said) await conversation.record(tx, row.account_id, { ...said, key: row.base, channel: row.channel, itemId: row.work_item_id, author: 'legan', origin: 'outside', at: row.at })
     }
     await tx.query('update channels_sends set recorded = true where key = any($1)', [rows.flatMap(row => row.keys)])

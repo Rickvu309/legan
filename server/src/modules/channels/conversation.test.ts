@@ -266,3 +266,29 @@ test('a mail in reply to Legan’s mail joins the thread of the first', async t 
   const entries = await history()
   assert.deepEqual(entries.filter(e => e.author === 'person').map(e => [e.kind, e.itemId, e.text]), [['card', 'ISS-1', null], ['card', 'ISS-1', null]])
 })
+
+test('an old row that cannot be read is skipped and named in the log without its words, and the rows after it are copied', async t => {
+  const { s, accountId, history } = await person(t)
+  const { db, log } = s.platform
+  const warned: unknown[] = []
+  t.mock.method(log, 'warn', (event: string, fields: unknown) => warned.push([event, fields]))
+  const inbound = (id: string, channel: string, payload: unknown, second: number) =>
+    db.query("insert into channels_inbound (id, channel, source_id, account_id, status, kind, work_item_id, payload, received_at) values ($1, $2, $1, $3, 'processed', 'new', 'ISS-1', $4, $5)", [id, channel, accountId, JSON.stringify(payload), new Date(Date.UTC(2026, 10, 1, 0, 0, second))])
+  const send = (key: string, payload: unknown, second: number) =>
+    db.query("insert into channels_sends (key, account_id, work_item_id, channel, status, payload, created_at) values ($1, $2, 'ISS-1', 'telegram', 'sent', $3, $4)", [key, accountId, JSON.stringify(payload), new Date(Date.UTC(2026, 10, 1, 0, 1, second))])
+  await inbound('inb_broken', 'email', { parsed: { from: { address: 'an@khachhang.vn' }, subject: 'Private words', attachments: 5 } }, 1)
+  await inbound('inb_whole', 'telegram', { botId: BOT_ID, chatId: an.id, messageId: 2, message: { kind: 'text', text: 'After the broken one' } }, 2)
+  await send('channels:reply:run_1:0', null, 1)
+  await send('channels:reply:run_2:0', { kind: 'text', text: 'An answer after the broken one' }, 2)
+
+  await s.copy()
+  assert.deepEqual((await history()).map(e => e.text), ['After the broken one', 'An answer after the broken one'])
+  assert.deepEqual(warned, [
+    ['channels.copy_unreadable', { id: 'inb_broken', error: 'TypeError' }],
+    ['channels.copy_unreadable', { id: 'channels:reply:run_1', error: 'TypeError' }],
+  ])
+  const left = await db.query('select 1 from channels_inbound where not recorded union all select 1 from channels_sends where not recorded')
+  assert.equal(left.rows.length, 0)
+  await s.copy()
+  assert.equal(warned.length, 2)
+})
