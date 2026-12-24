@@ -14,7 +14,7 @@ import { Search } from './Search.tsx'
 import { AgentPanel, ProjectChat, openAgentPanel } from './AgentPanel.tsx'
 import { ProjectResults } from './ProjectResults.tsx'
 import { CommandMenu } from './CommandMenu.tsx'
-import { PickModelChip, modelChoice } from './work/ModelChip.tsx'
+import { PickAccountLine, PickModelChip } from './work/ModelChip.tsx'
 import { PromptExtras } from './PromptExtras.tsx'
 import { BuildSends } from './SentWith.tsx'
 import { SessionBody } from './SessionView.tsx'
@@ -39,7 +39,7 @@ actions.askLegan = openAgentPanel
 actions.ProjectChat = ProjectChat
 actions.ProjectResults = ProjectResults
 actions.ModelChip = PickModelChip as NonNullable<typeof actions.ModelChip>
-actions.modelChoice = modelChoice as NonNullable<typeof actions.modelChoice>
+actions.AccountLine = PickAccountLine as NonNullable<typeof actions.AccountLine>
 actions.PromptExtras = PromptExtras
 actions.BuildSends = BuildSends
 actions.SessionBody = SessionBody

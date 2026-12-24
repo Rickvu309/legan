@@ -18,6 +18,7 @@ export interface SelectProps extends Omit<ComponentPropsWithoutRef<'button'>, 'v
   value?: string
   onChange?: (value: string, option: SelectOption) => void
   options?: (string | SelectOption)[]
+  note?: ReactNode
   placeholder?: string
   size?: 'sm' | 'md' | 'lg'
   variant?: 'secondary' | 'ghost' | 'field'
@@ -32,19 +33,19 @@ export interface SelectProps extends Omit<ComponentPropsWithoutRef<'button'>, 'v
 }
 
 export function Select({
-  value, onChange, options = [], placeholder = 'Select…', size = 'md', variant = 'secondary',
+  value, onChange, options = [], note, placeholder = 'Select…', size = 'md', variant = 'secondary',
   search = false, searchPlaceholder, disabled = false, width, align = 'start', ariaLabel: ariaLabelProp, 'aria-label': ariaLabelAttr, className = '', ...props
 }: SelectProps) {
   const ariaLabel = ariaLabelProp ?? ariaLabelAttr
   const p = usePopover<HTMLButtonElement>()
   const choices = options.map((o): SelectOption => typeof o === 'string' ? { value: o, label: o } : o)
   const current = choices.find(o => o.value === value)
-  const items = choices.map(o => ({
+  const items = [...(note ? [{ header: note }] : []), ...choices.map(o => ({
     id: String(o.value), label: o.label, icon: o.icon, iconNode: o.iconNode, disabled: o.disabled,
     trail: o.description && <span className="sel-desc">{o.description}</span>,
     shortcut: o.shortcut, radio: true, checked: o.value === value,
     onSelect: () => { if (o.value !== value) onChange?.(o.value, o) },
-  }))
+  }))]
   return (
     <>
       <button ref={p.ref} type="button" className={`sel ${variant} ${size} ${className}`}

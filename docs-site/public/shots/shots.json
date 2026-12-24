@@ -1,11 +1,11 @@
 {
   "pages--add-computer-ready": {
     "source": "src/pages/settings/AddComputer.stories.tsx",
-    "hash": "e6f3637541f7e566"
+    "hash": "6c7906061ca234b3"
   },
   "pages--add-computer-waiting": {
     "source": "src/pages/settings/AddComputer.stories.tsx",
-    "hash": "e6f3637541f7e566"
+    "hash": "6c7906061ca234b3"
   },
   "pages--agent-panel-answered": {
     "source": "src/pages/assist/AgentPanel.stories.tsx",
@@ -17,7 +17,7 @@
   },
   "pages--computer-paused": {
     "source": "src/pages/settings/Computer.stories.tsx",
-    "hash": "ecaf907346f3e73f"
+    "hash": "5fa7d40c01906c9e"
   },
   "pages--factory-requirement": {
     "source": "src/pages/factory/requirements/Requirements.stories.tsx",
@@ -63,10 +63,6 @@
     "source": "src/pages/assist/WorkSession.stories.tsx",
     "hash": "4b357917cb88a65c"
   },
-  "pages--settings-computers": {
-    "source": "src/pages/settings/Settings.stories.tsx",
-    "hash": "465fc972e0feae16"
-  },
   "pages--settings-document-template": {
     "source": "src/pages/settings/Settings.stories.tsx",
     "hash": "465fc972e0feae16"
@@ -105,7 +101,7 @@
   },
   "pages-accounts--ready-and-found": {
     "source": "src/pages/settings/Accounts.stories.tsx",
-    "hash": "fea3c3f477d95e27"
+    "hash": "d32c0751fcfd4c3a"
   },
   "pages-attempts--ready": {
     "source": "src/pages/factory/attempts/Attempts.stories.tsx",
@@ -182,6 +178,10 @@
   "pages-remote-email--held-mail": {
     "source": "src/pages/settings/RemoteEmail.stories.tsx",
     "hash": "22a8e5a0f9f93cbb"
+  },
+  "pages-router--one-computer": {
+    "source": "src/pages/router/Router.stories.tsx",
+    "hash": "0f5faa73e7d5cceb"
   },
   "pages-slide-editing--chart-data-open": {
     "source": "src/pages/workspace/documents/SlideEditor.stories.tsx",

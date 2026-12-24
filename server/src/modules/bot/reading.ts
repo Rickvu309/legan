@@ -1,9 +1,8 @@
-import type { AccountId, FileId, RunId, Tx } from '../../platform/index.ts'
-import type { ActivityItem, AgentSession, Doc, Issue, Project } from '../../../../shared/index.ts'
+import type { AccountId, FileId, Queryable, Tx } from '../../platform/index.ts'
+import type { ActivityItem, Doc, Issue, Project } from '../../../../shared/index.ts'
 import type { DecksHandle } from '../decks/index.ts'
 import type { DocumentsHandle } from '../documents/index.ts'
 import type { FilesHandle } from '../files/index.ts'
-import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { mark } from './marks.ts'
 import { folded, safeTitle, whole } from './words.ts'
@@ -12,7 +11,7 @@ const ROWS = 30
 const COMMENTS = 30
 const PART_CHARS = 12_000
 
-export type Shown = { text: string; outside: boolean }
+export type Shown = { text: string; outside: boolean; ownOnly?: boolean }
 
 export type Reader = {
   find(accountId: AccountId, words: string): Promise<Shown>
@@ -20,9 +19,9 @@ export type Reader = {
   named(tx: Tx, accountId: AccountId, text: string): Promise<string[]>
 }
 
-export type ReaderDeps = { records: Pick<WorkspaceHandle, 'list' | 'isOutside'>; documents: Pick<DocumentsHandle, 'markdown'>; decks: Pick<DecksHandle, 'outline'>; files: Pick<FilesHandle, 'text'>; runs: Pick<RunsHandle, 'get'> }
+export type ReaderDeps = { db: Queryable; records: Pick<WorkspaceHandle, 'list' | 'isOutside'>; documents: Pick<DocumentsHandle, 'markdown' | 'unjudged'>; decks: Pick<DecksHandle, 'outline'>; files: Pick<FilesHandle, 'text'> }
 
-type Row = { id: string; what: string; state: string; title: string; at: string; outside(): Promise<boolean> }
+type Row = { id: string; what: string; state: string; title: string; at: string; outside: boolean }
 type Named = { id: string; name: string }
 type Opened = { text: string; outside: boolean; files: Named[] }
 
@@ -43,22 +42,15 @@ function openProject(project: Project, marked: boolean): Opened {
   }
 }
 
-export function createReader({ records, documents, decks, files, runs }: ReaderDeps): Reader {
+export function createReader({ db, records, documents, decks, files }: ReaderDeps): Reader {
   const isOutside = (record: object): boolean => records.isOutside(record as Record<string, unknown>)
   const own = async <T>(accountId: AccountId, collection: string, options: { ids?: string[]; fields?: string[] } = {}): Promise<(T & { id: string })[]> =>
     (await records.list(accountId, collection, options)).flatMap(({ id, data }) => (data ? [{ ...(data as T), id }] : []))
 
-  const sessionsOf = (accountId: AccountId) => own<AgentSession>(accountId, 'agentSessions', { fields: ['issue', 'document', 'documents', 'runs'] })
-
-  async function documentOutside(accountId: AccountId, doc: Doc, sessions: readonly AgentSession[]): Promise<boolean> {
-    if ('outside' in doc && typeof doc.outside === 'boolean') return doc.outside
-    const from = sessions.filter(session => session.document === doc.id || session.documents?.includes(doc.id))
-    const ids = [...new Set([doc.issue, ...from.map(session => session.issue)].filter(id => typeof id === 'string'))]
-    const issues = ids.length ? await own<Issue>(accountId, 'issues', { ids, fields: ['source', 'outside'] }) : []
-    if (issues.length < ids.length || issues.some(isOutside)) return true
-    const made = from.flatMap(session => session.runs ?? [])
-    for (const { id } of made) if ((await runs.get(accountId, id as RunId))?.mode !== 'work') return true
-    return made.length === 0 && doc.createdBy !== accountId
+  async function ownDocuments(accountId: AccountId, ids: string[], fields?: string[]): Promise<{ doc: Doc & { id: string }; outside: boolean }[]> {
+    if (!ids.length) return []
+    const unjudged = new Set(await documents.unjudged(db, accountId, ids))
+    return (await own<Doc>(accountId, 'documents', { ids, ...(fields && { fields }) })).map(doc => ({ doc, outside: isOutside(doc) || unjudged.has(doc.id) }))
   }
 
   async function wordsOfDocument(doc: Doc): Promise<string> {
@@ -82,7 +74,7 @@ export function createReader({ records, documents, decks, files, runs }: ReaderD
         issue.description,
         fileLines(attached),
         comments.length > shown.length && `[${comments.length - shown.length} older comments are left out.]`,
-        ...shown.map(comment => [`${comment.source ? 'Someone outside' : comment.who === accountId ? 'The person' : comment.who ?? 'Someone'}, ${comment.at ?? ''}:`, comment.text, ...(comment.replies ?? []).map(reply => `Reply: ${reply.text}`)].join('\n')),
+        ...shown.map(comment => [`${isOutside(comment) ? 'Someone outside' : comment.source || comment.who === accountId ? 'The person' : comment.who ?? 'Someone'}, ${comment.at ?? ''}:`, comment.text, ...(comment.replies ?? []).map(reply => `Reply: ${reply.text}`)].join('\n')),
       ]),
     }
   }
@@ -90,8 +82,8 @@ export function createReader({ records, documents, decks, files, runs }: ReaderD
   async function open(accountId: AccountId, id: string): Promise<Opened | null> {
     const [issue] = await own<Issue>(accountId, 'issues', { ids: [id] })
     if (issue) return openIssue(accountId, issue)
-    const [doc] = await own<Doc>(accountId, 'documents', { ids: [id] })
-    if (doc) return { files: [], outside: await documentOutside(accountId, doc, await sessionsOf(accountId)), text: text([`${doc.id} | document\n${doc.title}`, await wordsOfDocument(doc)]) }
+    const [found] = await ownDocuments(accountId, [id])
+    if (found) return { files: [], outside: found.outside, text: text([`${found.doc.id} | document\n${found.doc.title}`, await wordsOfDocument(found.doc)]) }
     const [project] = await own<Project>(accountId, 'projects', { ids: [id] })
     return project ? openProject(project, isOutside(project)) : null
   }
@@ -101,21 +93,19 @@ export function createReader({ records, documents, decks, files, runs }: ReaderD
       const wanted = folded(words).split(/\s+/).filter(Boolean)
       const [issues, docs, projects] = await Promise.all([
         own<Issue>(accountId, 'issues', { fields: ['title', 'status', 'dueDate', 'createdAt', 'source', 'outside'] }),
-        own<Doc>(accountId, 'documents', { fields: ['title', 'kind', 'issue', 'createdBy', 'createdAt', 'updatedAt', 'outside'] }),
+        records.list(accountId, 'documents', { fields: [] }).then(all => ownDocuments(accountId, all.map(({ id }) => id), ['title', 'kind', 'createdAt', 'updatedAt', 'source', 'outside'])),
         own<Project>(accountId, 'projects', { fields: ['name', 'status', 'start'] }),
       ])
-      let sessions: Promise<AgentSession[]> | undefined
       const rows: Row[] = [
-        ...issues.map(issue => ({ id: issue.id, what: 'item', state: [issue.status, issue.dueDate && `due ${issue.dueDate}`].filter(Boolean).join(', '), title: issue.title, at: issue.createdAt ?? '', outside: async () => isOutside(issue) })),
-        ...docs.map(doc => ({ id: doc.id, what: doc.kind ?? 'document', state: '', title: doc.title, at: doc.createdAt ?? doc.updatedAt ?? '', outside: async () => documentOutside(accountId, doc, await (sessions ??= sessionsOf(accountId))) })),
-        ...projects.map(project => ({ id: project.id, what: 'project', state: project.status, title: project.name, at: project.start ?? '', outside: async () => false })),
+        ...issues.map(issue => ({ id: issue.id, what: 'item', state: [issue.status, issue.dueDate && `due ${issue.dueDate}`].filter(Boolean).join(', '), title: issue.title, at: issue.createdAt ?? '', outside: isOutside(issue) })),
+        ...docs.map(({ doc, outside }) => ({ id: doc.id, what: doc.kind ?? 'document', state: '', title: doc.title, at: doc.createdAt ?? doc.updatedAt ?? '', outside })),
+        ...projects.map(project => ({ id: project.id, what: 'project', state: project.status, title: project.name, at: project.start ?? '', outside: false })),
       ]
       const found = rows.filter(row => wanted.every(word => folded(`${row.id} ${row.title}`).includes(word))).toSorted((a, b) => b.at.localeCompare(a.at))
       if (!found.length) return { text: 'Nothing has all these words in its title or id. Try fewer or other words.', outside: false }
       const shown = found.slice(0, ROWS)
-      const outside = await Promise.all(shown.map(row => row.outside()))
       const lines = shown.map(row => [row.id, row.what, row.state, safeTitle(row.title ?? '')].filter(Boolean).join(' | '))
-      return { text: `${found.length > ROWS ? `${found.length} found. These are the newest ${ROWS}.` : `${found.length} found, newest first.`}\n${mark('the person’s work', lines.join('\n'))}`, outside: outside.includes(true) }
+      return { text: `${found.length > ROWS ? `${found.length} found. These are the newest ${ROWS}.` : `${found.length} found, newest first.`}\n${mark('the person’s work', lines.join('\n'))}`, outside: shown.some(row => row.outside) }
     },
 
     async read(accountId, id, { file, from }) {
@@ -131,7 +121,7 @@ export function createReader({ records, documents, decks, files, runs }: ReaderD
       }
       const part = whole(words.slice(from, from + PART_CHARS))
       const next = from + part.length
-      return { text: [mark(`${id}${file === null ? '' : ` ${file}`}`, part), next < words.length && `[Cut here, after ${next} of ${words.length} characters. Ask again with from ${next} for more.]`].filter(Boolean).join('\n'), outside }
+      return { text: [mark(`${id}${file === null ? '' : ` ${file}`}`, part), next < words.length && `[Cut here, after ${next} of ${words.length} characters. Ask again with from ${next} for more.]`].filter(Boolean).join('\n'), outside, ownOnly: !outside && !opened.files.length }
     },
 
     async named(tx, accountId, said) {

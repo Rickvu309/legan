@@ -1,19 +1,43 @@
 import type { AccountId, Platform, RunId } from '../../platform/index.ts'
 import type { BotHandle } from '../bot/index.ts'
+import type { DocumentsHandle } from '../documents/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Channels } from './channel.ts'
 import type { Sender } from './send.ts'
-import type { Steps } from './steps.ts'
+import { isStep, type Steps } from './steps.ts'
+import { INBOUND_NOTIFY } from './store.ts'
 
-type Item = { id: string; title: string }
+type TakeWork = NonNullable<Parameters<BotHandle['connect']>[0]['takeWork']>
+
+type Item = { id: string | null; title: string }
 
 const ACTIVE = new Set(['queued', 'running', 'stopping', 'lost'])
 
-export function joinConversation({ platform: { db, log }, conversation, channels, sender, steps, work, records }: { platform: Platform; conversation: BotHandle; channels: Channels; sender: Sender; steps: Pick<Steps, 'letGo'>; work: RunsHandle; records: WorkspaceHandle }): void {
+function keepingLines(markdown: string): string {
+  let inCode = false
+  return markdown.split('\n').map(line => {
+    if (/^\s*(?:```|~~~)/.test(line)) inCode = !inCode
+    else if (!inCode && line.trim()) return `${line}  `
+    return line
+  }).join('\n')
+}
+
+export function joinConversation({ platform: { db, clock, log }, conversation, channels, sender, steps, work, records, docs }: { platform: Platform; conversation: BotHandle; channels: Channels; sender: Sender; steps: Pick<Steps, 'letGo'>; work: RunsHandle; records: WorkspaceHandle; docs: Pick<DocumentsHandle, 'blocks'> }): void {
   const chats = channels.all().flatMap(([id, { adapter }]) => (adapter.chats ? [id] : []))
 
   const named = async (accountId: AccountId, id: string) => ({ id, title: (await records.issue(accountId, id))?.title ?? '' })
+
+  const takeWork: TakeWork = async (tx, accountId, { id, keys, item }) => {
+    const { rows } = await tx.query<{ channel: string }>(
+      "select channel from channels_inbound where account_id = $1 and id = any($2) and status = 'processed' and work_item_id is null and text_deleted_at is null and channel = any($3) for update",
+      [accountId, keys, chats],
+    )
+    if (rows.length !== keys.length || new Set(rows.map(row => row.channel)).size !== 1) return false
+    await tx.query("update channels_inbound set status = 'accepted', kind = 'step', album = case when cardinality($2) > 1 then $3 end, continues_item_id = $4, processed_at = null where account_id = $1 and id = any($2)", [accountId, keys, id, item])
+    await tx.query('select pg_notify($1, $2)', [INBOUND_NOTIFY, id])
+    return true
+  }
 
   async function stopWork(accountId: AccountId): Promise<{ stopped: Item[]; letGo: Item[] }> {
     const { rows } = await db.query<{ run_id: RunId; work_item_id: string }>(
@@ -30,20 +54,38 @@ export function joinConversation({ platform: { db, log }, conversation, channels
       if (run && ACTIVE.has(run.state)) active.push(row)
     }
     const items = [...new Set(active.map(row => row.work_item_id))]
+    const { rows: unstarted } = await db.query<{ item: string | null; payload: unknown; channel: string }>(
+      "update channels_inbound set status = 'processed', processed_at = $2 where account_id = $1 and kind = 'step' and status = 'accepted' and claim_token is null returning continues_item_id as item, payload, channel",
+      [accountId, clock.now()],
+    )
     const released = await steps.letGo(accountId, { items, channels: chats })
     for (const { run_id } of active) await work.stop(accountId, run_id)
     return {
       stopped: await Promise.all(items.map(id => named(accountId, id))),
-      letGo: await Promise.all(released.filter(id => !items.includes(id)).map(id => named(accountId, id))),
+      letGo: [
+        ...unstarted.flatMap(({ item, payload, channel }) => (item === null ? [{ id: null, title: channels.of(channel).adapter.about(payload) ?? '' }] : [])),
+        ...(await Promise.all([...new Set([...released, ...unstarted.flatMap(({ item }) => item ?? [])])].filter(id => !items.includes(id)).map(id => named(accountId, id)))),
+      ],
     }
   }
 
+  work.material(async (tx, { accountId, runId, requestId }) => {
+    if (!isStep(requestId)) return null
+    const { rows } = await tx.query<{ id: string }>('select id from channels_inbound where account_id = $1 and (run_id = $2 or step = $3)', [accountId, runId, requestId])
+    return rows.length ? conversation.proposed(tx, accountId, rows.map(row => row.id)) : null
+  })
+
   conversation.connect({
     stopWork,
-    async speak({ accountId, key, channel, text, origin, replyTo }) {
+    takeWork,
+    async typing(accountId, channel) {
+      await channels.of(channel).adapter.typing(accountId)
+    },
+    async speak({ accountId, key, channel, text, origin, replyTo, answer }) {
       const address = await channels.of(channel).adapter.chatAddress(accountId, replyTo)
       if (!address) return
-      const result = await sender.send(key, { accountId, workItemId: null, channel, address }, { text, files: [] }, origin)
+      const read = answer && await docs.blocks(keepingLines(answer.markdown), [])
+      const result = await sender.send(key, { accountId, workItemId: null, channel, address }, { text, files: [], ...(read?.ok && { drawn: { quoted: answer?.quoted ?? [], blocks: read.body } }) }, origin)
       log.info('channels.said', { key, result, accountId })
     },
   })

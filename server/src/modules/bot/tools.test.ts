@@ -3,6 +3,7 @@ import { test, type TestContext } from 'node:test'
 import { newId, type AccountId } from '../../platform/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import { AT, chat, CLAUDE } from './testing/chat.ts'
+import { createReader, type ReaderDeps } from './reading.ts'
 import { findMessages } from './tools.ts'
 import { tokens } from './words.ts'
 
@@ -44,15 +45,15 @@ async function reading(t: TestContext) {
   return { ...c, computer, put, item, comment, turn }
 }
 
-test('a turn can use three tools that only read, and its answer about own work stays in the conversation', async t => {
+test('a turn can use three tools that only read and three that note what the person asked for, and its answer about own work stays in the conversation', async t => {
   const c = await reading(t)
   await c.item('ISS-1', 'Client memo', { description: 'For the board.' })
   await c.item('ISS-2', 'Báo cáo quý Đông')
   await c.comment('c1', 'ISS-1', 'Keep it to one page')
   const turn = await c.turn()
-  assert.deepEqual(turn.run.tools?.allow, ['mcp__legan__find_work', 'mcp__legan__read_work', 'mcp__legan__find_messages'])
+  assert.deepEqual(turn.run.tools?.allow, ['mcp__legan__find_work', 'mcp__legan__read_work', 'mcp__legan__find_messages', 'mcp__legan__start_work', 'mcp__legan__continue_work', 'mcp__legan__save_fact'])
   const { result } = (await (await turn.post({ method: 'tools/list' })).json()) as { result: { tools: { name: string; annotations: { readOnlyHint: boolean } }[] } }
-  assert.deepEqual(result.tools.map(one => [`mcp__legan__${one.name}`, one.annotations.readOnlyHint]), turn.run.tools?.allow.map(name => [name, true]))
+  assert.deepEqual(result.tools.map(one => [`mcp__legan__${one.name}`, one.annotations.readOnlyHint]), turn.run.tools?.allow.map(name => [name, !/(?:start_work|continue_work|save_fact)$/.test(name)]))
   const noted = await turn.post({ id: undefined, method: 'notifications/initialized' })
   assert.deepEqual([noted.status, await noted.text()], [202, ''])
   assert.match(await turn.use('find_work', { words: 'bao cao dong' }), /^1 found, newest first\.\n<<<MATERIAL [0-9a-f]{16} the person’s work>>>\nISS-2 \| item \| todo \| Báo cáo quý Đông\n<<<END/)
@@ -78,24 +79,25 @@ test('an answer from marked text leaves the next prompt, and the work it named s
   assert.match((await c.turn('The second one')).run.prompt, /\n1\. ISS-2 \| no longer here\n2\. ISS-1 \| todo \| Own plan\n/)
 })
 
-test('what was shown decides: a marked comment, project note, file or document of unknown origin counts, own work beside it does not', async t => {
+test('what was shown decides: a marked comment, project note, file or marked document counts, own work beside it does not', async t => {
   const c = await reading(t)
   const other = await testSignIn(c.app, c.platform, 'binh@khachhang.vn')
   const body = [{ id: 'b1', type: 'p', text: 'Terms are 30 days.' }]
   await c.item('ISS-1', 'Own', { ...FROM_MAIL, outside: false })
   await c.item('ISS-2', 'Mixed')
+  await c.comment('c0', 'ISS-1', 'Make it shorter', { who: null, source: { kind: 'telegram', from: '42', name: null }, outside: false })
   await c.comment('c2', 'ISS-2', 'Pay me', { who: null, source: { kind: 'email', from: 'stranger@evil.example', name: null } })
   await c.item('ISS-3', 'Long ago')
   await c.comment('c3', 'ISS-3', 'Pay me', { who: null, at: new Date(AT.getTime() - 1000).toISOString(), source: { kind: 'email', from: 'stranger@evil.example', name: null } })
   for (let i = 0; i < 30; i++) await c.comment(`own${i}`, 'ISS-3', `Own ${i}`)
   await c.put('projects', 'p-1', { name: 'Launch', status: 'active' })
   await c.put('projects', 'p-2', { name: 'Notes', status: 'active', files: [{ id: 'f1', name: 'a.txt', text: 'From a file' }] })
-  await c.put('documents', 'd-1', { title: 'By hand', body, createdBy: c.accountId })
-  await c.put('documents', 'd-2', { title: 'Unknown', body, createdBy: 'legan' })
-  await c.put('documents', 'd-3', { title: 'From mail', body, createdBy: c.accountId, issue: 'ISS-9' })
+  await c.put('documents', 'd-1', { title: 'By hand', body })
+  await c.put('documents', 'd-2', { title: 'From mail', body, createdBy: c.accountId, outside: true })
+  await c.put('documents', 'd-3', { title: 'By hand, about mail', body, issue: 'ISS-9' })
   await c.item('ISS-9', 'Mail', FROM_MAIL)
   await c.item('ISS-7', 'Of someone else', {}, other.accountId)
-  for (const [id, origin] of [['ISS-1', 'legan'], ['ISS-2', 'outside'], ['ISS-3', 'outside'], ['p-1', 'legan'], ['p-2', 'outside'], ['d-1', 'legan'], ['d-2', 'outside'], ['d-3', 'outside']] as const) {
+  for (const [id, origin] of [['ISS-1', 'legan'], ['ISS-2', 'outside'], ['ISS-3', 'outside'], ['p-1', 'legan'], ['p-2', 'outside'], ['d-1', 'legan'], ['d-2', 'outside'], ['d-3', 'legan']] as const) {
     const turn = await c.turn(`About ${id}`)
     assert.match(await turn.use('read_work', { id }), new RegExp(`\\n${id} \\| `))
     assert.equal((await turn.reply('Read.')).origin, origin, id)
@@ -145,7 +147,7 @@ test('the tools are closed when the turn ends, however it ends, and to a browser
   assert.equal((await c.db.query('select 1 from bot_turns where tools_hash is not null')).rowCount, 0)
 })
 
-test('with reading turned off a turn has no tools and knows why, and the last use is kept', async t => {
+test('with reading turned off a turn can’t look anything up and knows why, and the last use is kept', async t => {
   const c = await reading(t)
   const on = await c.turn()
   assert.match(on.run.prompt, /With find_work, read_work and find_messages/)
@@ -153,10 +155,10 @@ test('with reading turned off a turn has no tools and knows why, and the last us
   const { rows } = await c.db.query<{ at: Date }>('select last_read_at as at from bot_people where account_id = $1', [c.accountId])
   assert.deepEqual(rows[0]?.at, c.platform.clock.now())
   await c.db.query('update bot_people set may_read = false')
-  assert.equal((await on.post({ method: 'tools/list' })).status, 401, 'also in the turn that is running')
+  assert.equal(await on.use('find_work', { words: '' }), 'REFUSED: There is no such tool.', 'also in the turn that is running')
   await on.reply('Nothing.')
   const off = await c.turn()
-  assert.equal(off.run.tools, undefined)
+  assert.deepEqual(off.run.tools?.allow, ['mcp__legan__start_work', 'mcp__legan__continue_work', 'mcp__legan__save_fact'])
   assert.match(off.run.prompt, /the person turned that off/)
   assert.doesNotMatch(off.run.prompt, /With find_work/)
 })
@@ -189,4 +191,32 @@ test('among 7,000 messages the search answers in time and within its cap', async
   t.diagnostic(`${Math.round(took)} ms`)
   assert.ok(took < 1000, `${took} ms`)
   assert.ok(tokens(text) <= 1000 && /Hợp đồng số 100\b/.test(text), text)
+})
+
+test('a document counts as someone else’s until every version of it is judged, also when that happens while it is read or found', async () => {
+  const account = 'acct_1' as AccountId
+  let [judged, marked, judging] = [false, false, false]
+  const reader = createReader({
+    records: { isOutside: (data: Record<string, unknown>) => data['outside'] === true, list: async (_account: AccountId, collection: string) => (collection === 'documents' ? [{ id: 'd-1', data: { title: 'Memo', body: [], outside: marked } }] : []) } as unknown as ReaderDeps['records'],
+    documents: {
+      markdown: async () => 'Terms',
+      async unjudged() {
+        const answer = judged ? [] : ['d-1']
+        judged = true
+        marked ||= judging
+        return answer
+      },
+    },
+  } as unknown as ReaderDeps)
+  const seen = [async () => (await reader.read(account, 'd-1', { file: null, from: 0 }))?.outside, async () => (await reader.find(account, 'memo')).outside]
+  for (const look of seen) {
+    ;[judged, marked] = [false, false]
+    assert.equal(await look(), true, 'it is not judged yet')
+    assert.equal(await look(), false, 'it is judged and not marked')
+    marked = true
+    assert.equal(await look(), true, 'it is marked')
+    ;[judged, marked, judging] = [true, false, true]
+    assert.equal(await look(), true, 'it was marked just after the question')
+    judging = false
+  }
 })

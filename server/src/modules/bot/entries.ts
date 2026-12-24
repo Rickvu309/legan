@@ -22,7 +22,7 @@ type Said =
 
 type Placed = { key: string; channel: string; itemId?: string | null; at: Date; heldBack?: string | null }
 
-export type NewEntry = Placed & Said & ({ author: 'person'; origin: 'own' | 'outside' } | { author: 'legan'; origin: 'legan' | 'outside' }) & { refs?: string[]; repliesTo?: string[]; belongsTo?: string | null }
+export type NewEntry = Placed & Said & ({ author: 'person'; origin: 'own' | 'outside' } | { author: 'legan'; origin: 'legan' | 'outside' }) & { ownOnly?: boolean; refs?: string[]; repliesTo?: string[]; belongsTo?: string | null }
 
 export type NewCard = Placed & { subkind: string; origin: 'legan' | 'outside'; content: Record<string, unknown> }
 
@@ -128,8 +128,8 @@ export async function byRef(db: Queryable, accountId: AccountId, refs: readonly 
 export async function record(tx: Queryable, accountId: AccountId, entry: NewEntry): Promise<string> {
   const belongsTo = entry.belongsTo ?? (await byRef(tx, accountId, entry.repliesTo ?? []))?.id ?? null
   const made = await tx.query<{ id: string }>(
-    `insert into bot_entries (id, account_id, key, kind, subkind, author, origin, channel, item_id, text, content, reason, held_back, belongs_to, refs, expires_at, at, changed_at)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17)
+    `insert into bot_entries (id, account_id, key, kind, subkind, author, origin, channel, item_id, text, content, reason, held_back, belongs_to, refs, expires_at, at, changed_at, own_only)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17, $18)
      on conflict (account_id, key) do nothing returning id`,
     [
       newId('ent', entry.at.getTime()),
@@ -149,6 +149,7 @@ export async function record(tx: Queryable, accountId: AccountId, entry: NewEntr
       entry.refs ?? [],
       entry.kind === 'question' ? entry.expiresAt : null,
       entry.at,
+      entry.ownOnly ?? null,
     ],
   )
   const row = made.rows[0] ?? (await tx.query<{ id: string }>('select id from bot_entries where account_id = $1 and key = $2', [accountId, entry.key])).rows[0]
@@ -190,8 +191,12 @@ export async function place(tx: Queryable, accountId: AccountId, keys: readonly 
   await tx.query('update bot_entries set item_id = $3 where account_id = $1 and key = any($2)', [accountId, keys, itemId])
 }
 
-export async function sent(tx: Queryable, accountId: AccountId, key: string, ref: string): Promise<void> {
-  await tx.query('update bot_entries set refs = refs || $3::text where account_id = $1 and key = $2 and not refs @> array[$3::text]', [accountId, key, ref])
+export async function sent(tx: Queryable, accountId: AccountId, key: string, ref: string, at: Date): Promise<void> {
+  await tx.query('update bot_entries set refs = refs || $3::text, sent_at = $4 where account_id = $1 and key = $2 and not refs @> array[$3::text]', [accountId, key, ref, at])
+}
+
+export async function couldBeSeen(tx: Queryable, id: string, writtenAt: Date | null): Promise<boolean> {
+  return (await tx.query("select 1 from bot_entries where id = $1 and date_trunc('second', sent_at) < $2", [id, writtenAt])).rowCount === 1
 }
 
 export async function holdBack(tx: Queryable, accountId: AccountId, key: string, why: string): Promise<void> {
@@ -214,3 +219,6 @@ export async function answer(tx: Queryable, accountId: AccountId, question: stri
   if (row.answer !== null) return { taken: false, why: 'answered', answer: row.answer }
   return { taken: false, why: row.expires_at <= at ? 'expired' : 'not_allowed', answer: null }
 }
+
+export const SAID_LATER = `later.account_id = q.account_id and later.author = 'legan' and later.kind <> 'card'
+  and not (later.kind = 'notice' and (later.held_back is not null or later.channel <> q.channel)) and (later.at, later.seq) > (q.at, q.seq)`

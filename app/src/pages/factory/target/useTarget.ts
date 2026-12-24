@@ -13,28 +13,32 @@ import { createAsks } from './asks.ts'
 import { standIn } from './standIn.ts'
 import { filledIn, lastTarget, readTarget, usualChoice, type Choice, type Facts, type FixAction, type TargetState } from './target.ts'
 
-async function answerOf(repository: string | null) {
-  const [answer, usual] = await Promise.all([serverCalls().targets(repository), repository ? serverCalls().usualTarget(repository) : null])
+async function answerOf(repository: string | null, session: string | null) {
+  const [answer, usual] = await Promise.all([serverCalls().targets(repository), serverCalls().usualTarget(repository, session)])
   return { ...answer, usual }
 }
 
-const asks = createAsks(repository => remote() ? answerOf(repository) : standIn.answer(repository))
+const asks = createAsks(about => {
+  const [repository, session] = JSON.parse(about ?? '[]') as [string | null, string | null]
+  return remote() ? answerOf(repository, session) : standIn.answer(repository)
+})
 
 type TargetFacts = Facts & { checking: boolean; retry: () => void }
 
-export function useTargetFacts(repository: string | null): TargetFacts {
+export function useTargetFacts(repository: string | null, session: string | null = null): TargetFacts {
+  const about = JSON.stringify([repository, session])
   const { computers, accounts } = useFleet()
   const setting = useStore(s => s.computer)
-  const key = useMemo(() => JSON.stringify([computers, accounts, setting?.machine, setting?.agent, setting?.models]), [computers, accounts, setting])
-  useEffect(() => asks.open(repository), [repository])
-  useEffect(() => asks.ask(repository, key), [repository, key])
-  const asked = useSyncExternalStore(asks.subscribe, () => asks.read(repository))
-  const retry = () => asks.retry(repository)
+  const key = useMemo(() => JSON.stringify([computers, accounts, setting?.machine, setting?.agent, setting?.models, setting?.routes]), [computers, accounts, setting])
+  useEffect(() => asks.open(about), [about])
+  useEffect(() => asks.ask(about, key), [about, key])
+  const asked = useSyncExternalStore(asks.subscribe, () => asks.read(about))
+  const retry = () => asks.retry(about)
   useEffect(() => {
-    const again = () => asks.retry(repository)
+    const again = () => asks.retry(about)
     window.addEventListener('online', again)
     return () => window.removeEventListener('online', again)
-  }, [repository])
+  }, [about])
   return { computers, accounts, answer: asked.answer, failed: asked.failed, checking: asked.answered !== key, retry }
 }
 
@@ -79,8 +83,9 @@ export type Target = {
   checking: boolean
 }
 
-export function useTarget(order: Pick<WorkOrder, 'id' | 'key' | 'project' | 'repository' | 'target'>, picks = true): Target {
-  const { checking, retry, ...facts } = useTargetFacts(order.repository)
+export function useTarget(order: Pick<WorkOrder, 'id' | 'key' | 'project' | 'repository' | 'target' | 'latestAttempt'>, picks = true): Target {
+  const session = useStore(s => s.workAttempts?.find(one => one.id === order.latestAttempt)?.session ?? null)
+  const { checking, retry, ...facts } = useTargetFacts(order.repository, session)
   const view = useSyncExternalStore(watch, () => views.get(order.id) ?? CLOSED)
   const last = useLastTarget(order.repository, order.id)
   useEffect(() => () => {

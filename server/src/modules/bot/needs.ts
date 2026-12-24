@@ -4,7 +4,7 @@ import type { NeedsHandle } from '../needs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { fit, safeTitle, short, tokens } from './words.ts'
 
-export type Need = Pick<Listed, 'id' | 'reason' | 'title' | 'key' | 'step'> & { place?: string }
+export type Need = Pick<Listed, 'id' | 'reason' | 'title' | 'key' | 'step'> & { place?: string; issue?: string | null }
 
 export type NeedsReader = { list(accountId: AccountId): Promise<Need[]>; zone: NeedsHandle['zone'] }
 

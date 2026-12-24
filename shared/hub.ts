@@ -1,3 +1,5 @@
+import type { AgentId } from './agents.ts'
+
 export type HubForm = 'anthropic' | 'responses'
 
 export type HubAccount = { id: string; label: string; kind: 'key' | 'local'; form: HubForm; on: boolean }
@@ -45,3 +47,5 @@ export type HubUsageWeek = {
   accounts: { id: string; name: string | null }[]
   rows: (HubTotal & { day: string })[]
 }
+
+export type HubSource = `${AgentId}/hub/${string}`

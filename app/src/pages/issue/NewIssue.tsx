@@ -352,8 +352,9 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
   const [connection, setConnection] = useState<string | null>(null)
   const [chosenModel, setChosenModel] = useState<ModelPick | null>(null)
   const connectable = available('localRunner')
-  const ModelChip = actions.ModelChip
+  const { AccountLine, ModelChip } = actions
   const [project, setProject] = useState(() => canAssign(state, opts.team) ? opts.project ?? null : null)
+  const about = { projectId: project, sources, files: uploads.ready }
   const prompt = useRef<HTMLTextAreaElement>(null), tplButton = useRef<HTMLButtonElement>(null)
 
   const mounted = useRef(false)
@@ -375,8 +376,7 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
       close()
     } else {
       if (actions.canStartWork?.() === false) return
-      const { agent, model } = actions.modelChoice?.(getState().computer ?? undefined, getState().computers, chosenModel) as { agent?: string; model?: string | null } | undefined ?? {}
-      const run = actions.startWork?.({ prompt: t, ...context, agent, model, touched: chosenModel && { agent, model } })
+      const run = actions.startWork?.({ prompt: t, ...context, ...(chosenModel && { agent: chosenModel.agent, model: chosenModel.model, touched: chosenModel }) })
       if (!run) return toast('Legan doesn’t have access here')
       uploads.clear()
       close()
@@ -455,7 +455,7 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
                 {mode === 'action' && (
                   <>
                     {connectable && <button className="ni-drop" onClick={e => open('conn', e)}><Icon name="connection" />{selectedConnection?.name || 'No connection'}<Icon name="isCCaret" /></button>}
-                    {ModelChip && <ModelChip pick={chosenModel} onPick={(agent: string, model: string | null) => setChosenModel({ agent, model })} />}
+                    {ModelChip && <ModelChip pick={chosenModel} about={about} onPick={(agent: string, model: string | null) => setChosenModel({ agent, model })} />}
                   </>
                 )}
                 <button className="ni-drop" onClick={e => open('cproject', e)}>
@@ -466,6 +466,7 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
                   <Tooltip label="Send" keys="↵"><button className={'ni-send' + (text.trim() ? ' ready on-fill' : '')} aria-label="Send" disabled={!text.trim()} onClick={send}><Icon name="send" /></button></Tooltip>
                 </div>
               </div>
+              {mode === 'action' && AccountLine && <AccountLine pick={chosenModel} about={about} />}
             </>
           )}
         </div>

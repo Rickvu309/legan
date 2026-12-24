@@ -116,6 +116,7 @@ export type Versions = {
   list(q: Queryable, accountId: AccountId, documentId: string): Promise<VersionSummary[]>
   one(q: Queryable, accountId: AccountId, documentId: string, n: number): Promise<DocumentVersion | null>
   origin(q: Queryable, accountId: AccountId, documentId: string, n: number): Promise<{ run: string | null; outside: boolean | null } | null>
+  unjudged(q: Queryable, accountId: AccountId, documentIds: readonly string[]): Promise<string[]>
 }
 
 export function createVersions(records: WorkspaceHandle, now: () => Date): Versions {
@@ -208,6 +209,10 @@ export function createVersions(records: WorkspaceHandle, now: () => Date): Versi
         [accountId, documentId, n],
       )
       return rows[0] ?? null
+    },
+    async unjudged(q, accountId, documentIds) {
+      const { rows } = await q.query<{ id: string }>('select distinct document_id as id from documents_versions where account_id = $1 and document_id = any($2) and outside is null', [accountId, documentIds])
+      return rows.map(row => row.id)
     },
   }
 }

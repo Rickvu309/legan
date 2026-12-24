@@ -1,12 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { PRODUCTS } from '../src/products.mjs'
 import { buildTree, readContent } from '../src/tree/tree.mjs'
 
 const content = join(import.meta.dirname, '../content')
 const tree = buildTree(readContent(content))
-const APP = JSON.parse(readFileSync(join(content, 'docs/product/meta.json'), 'utf8')).title
+const [APP, FACTORY, ROUTER, BOT] = ['task', 'factory', 'router', 'bot'].map(key => PRODUCTS.find(product => product.key === key).name)
 
 const under = (base, names) => names.map(name => `${base}/${name}`)
 
@@ -14,9 +14,9 @@ const PUBLISHED = {
   docs: [
     ['Start', ['/', '/get-started/quickstart', ...under('/how-it-works', ['what-legan-is', 'how-it-fits-together'])]],
     [APP, under('/product', ['work', 'agent', 'documents-and-decks', 'files', 'templates', 'labels-and-lists', 'search'])],
-    ['Factory', ['/software-factory', ...under('/software-factory', ['find-your-way', 'write-a-requirement', 'write-a-blueprint', 'work-with-the-agent', 'make-a-work-order', 'get-a-computer-ready', 'build-a-work-order', 'review-and-accept', 'deliver-a-pull-request', 'test-the-work', 'collect-feedback', 'what-a-build-can-do', 'when-a-build-fails'])]],
-    ['Router', ['/get-started/connect-your-computer', ...under('/your-computer', ['install', 'claude-code-and-codex', 'what-runs-where']), '/software-factory/use-an-account-on-another-computer', '/your-computer/troubleshooting']],
-    ['Bot', under('/channels', ['email', 'telegram'])],
+    [FACTORY, ['/software-factory', ...under('/software-factory', ['find-your-way', 'write-a-requirement', 'write-a-blueprint', 'work-with-the-agent', 'make-a-work-order', 'get-a-computer-ready', 'build-a-work-order', 'review-and-accept', 'deliver-a-pull-request', 'test-the-work', 'collect-feedback', 'what-a-build-can-do', 'when-a-build-fails'])]],
+    [ROUTER, ['/get-started/connect-your-computer', ...under('/your-computer', ['install', 'claude-code-and-codex', 'what-runs-where']), '/software-factory/use-an-account-on-another-computer', '/your-computer/troubleshooting']],
+    [BOT, under('/channels', ['email', 'telegram'])],
     ['Admin and access', under('/admin', ['workspace', 'people', 'importing'])],
     ['Resources', under('/resources', ['new-address', 'changelog', 'keyboard-shortcuts', 'support'])],
   ],
@@ -28,8 +28,8 @@ const PUBLISHED = {
     ['Get set up', under('/learn/tutorials/get-set-up', ['create-your-workspace', 'connect-your-computer'])],
     ['Work', under('/learn/tutorials/work', ['send-your-first-request', 'follow-a-run-and-reply', 'attach-a-file-to-a-request', 'hand-an-issue-to-legan'])],
     ['Documents and decks', under('/learn/tutorials/documents-and-decks', ['switch-between-reading-and-layout', 'export-a-document-to-word', 'export-a-deck-to-powerpoint', 'create-a-document-template'])],
-    ['Bot', under('/learn/tutorials/channels', ['send-a-request-by-email', 'connect-telegram-and-send-a-request'])],
-    ['Router', under('/learn/tutorials/your-computer', ['switch-between-claude-code-and-codex', 'update-the-runner'])],
+    [BOT, under('/learn/tutorials/channels', ['send-a-request-by-email', 'connect-telegram-and-send-a-request'])],
+    [ROUTER, under('/learn/tutorials/your-computer', ['switch-between-claude-code-and-codex', 'update-the-runner'])],
     ['Best practices', under('/learn/best-practices', ['write-a-request-the-agent-can-finish', 'review-a-draft-quickly', 'keep-templates-that-work', 'when-to-split-work'])],
     ['Learning paths', under('/learn/paths', ['for-professionals', 'for-team-admins', 'roll-out-to-a-team'])],
   ],

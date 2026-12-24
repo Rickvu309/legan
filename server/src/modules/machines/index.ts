@@ -1,17 +1,18 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
 import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
-import type { AgentAccount, SourceFacts, TargetAnswer, TargetAsk, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
+import type { AgentAccount, SourceFacts, TargetAnswer, TargetAsk, WorkKind, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import { identity } from '../identity/index.ts'
 import { workspace, type WorkspaceRecord } from '../workspace/index.ts'
 import { createAccounts, type AccountNow, type SignInNow } from './accounts.ts'
 import { sourceFacts } from './sources.ts'
-import { targetFor, workTargets } from './availability.ts'
+import { hubTargetFor, targetFor, workTargets } from './availability.ts'
 import { createGrants, type Grants } from './grants.ts'
 import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
+import { createHubPlaces, hubIn, isHubKey, type HubPlaces } from './hubPlaces.ts'
 import { createHubs } from './hubs.ts'
 import { createHubUsage } from './hub-usage.ts'
-import { isBehind, LATEST_RUNNER_VERSION } from './install.ts'
+import { HUB_JOBS_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
 import { COLLECTION, createMirror, SHOWN_FIELDS } from './mirror.ts'
 import { neverOn, type ChangeHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
 import { pollBody, text } from './poll.ts'
@@ -19,7 +20,7 @@ import { accountsKey } from './sources.ts'
 import { createStore, LOOK, REVOKED_CHANNEL, type Computer, type ComputerAgent, type PairingCode } from './store.ts'
 
 export type { Computer, ComputerAgent, MachineChange, MachineRef }
-export { LATEST_RUNNER_VERSION }
+export { HUB_JOBS_FROM, isHubKey, LATEST_RUNNER_VERSION }
 
 export type RunSpec = {
   id: RunId
@@ -38,6 +39,7 @@ export type RunSpec = {
   mode?: 'chat' | 'outside' | 'work'
   web?: boolean
   work?: WorkSpec
+  hub?: { join: string; name: string; kind: WorkKind }
 }
 
 export type RunnerCommand = { type: 'run'; run: RunSpec } | { type: 'stop'; runId: RunId } | { type: 'look' }
@@ -70,6 +72,7 @@ export type MachinesHandle = {
   switchedOff: WorkSwitch
   signIns(q: Queryable, owner: AccountId, machineId?: MachineId): Promise<SignInNow[]>
   sources(computers: readonly Computer[], signIns: readonly SignInNow[]): SourceFacts
+  hubs: HubPlaces
   account(tx: Tx, owner: AccountId, id: string): Promise<AccountNow | null>
   grants: Grants
   sweep(): Promise<number>
@@ -126,6 +129,7 @@ export const machines: Module<MachinesHandle> = {
     const signIns = createAccounts(context)
     const permits = createGrants(context, signIns.now)
     const hubs = createHubs(context)
+    const hubPlaces = createHubPlaces(hubs.open)
     const parts: Part[] = [hubs.part, createHubUsage(context, hubs), signIns.part, permits.part]
     const sweep = async () => (await mirror.sweep()) + (await signIns.sweep()) + (await hubs.sweep())
     const store = createStore(
@@ -277,12 +281,19 @@ export const machines: Module<MachinesHandle> = {
       createPairingCode: (accountId, owner) => store.createPairingCode(accountId, owner),
       signIns: signIns.list,
       sources: sourceFacts,
+      hubs: hubPlaces,
       account: signIns.now,
       grants: permits.grants,
       sweep,
       setPaused: (accountId, machineId, paused) => store.setPaused(accountId, machineId, paused),
       mayClaim: (tx, machineId) => store.mayClaim(tx, machineId),
       async target(tx, accountId, ask) {
+        if (isHubKey(ask.account)) {
+          const computers = await store.hold(tx, accountId, [ask.machine, hubIn(ask.account) ?? ''])
+          const caller = computers.find(c => c.id === ask.machine)
+          const join = caller ? await hubPlaces.hold(tx, accountId, caller.id) : null
+          return hubTargetFor(ask, computers, await hubPlaces.places(tx, accountId, computers), join?.hub === hubIn(ask.account) ? join : null)
+        }
         const found = await records.get(accountId, 'agentAccounts', ask.account, { tx })
         const machine = found?.data?.machine
         const computers = await store.hold(tx, accountId, machine ? [ask.machine, machine] : [ask.machine])
@@ -308,7 +319,8 @@ export const machines: Module<MachinesHandle> = {
           const accountId = await accounts.requireAccount(c)
           const repository = c.req.query('repository')?.slice(0, 200) || null
           const [computers, connected] = await Promise.all([store.list(accountId), records.list(accountId, 'agentAccounts')])
-          return c.json(workTargets(computers, connected.flatMap(record => accountOf(record) ?? []), repository) satisfies WorkTargets)
+          const hubsOfMine = (await hubPlaces.places(platform.db, accountId, computers)).filter(({ owner }) => owner === accountId)
+          return c.json(workTargets(computers, connected.flatMap(record => accountOf(record) ?? []), repository, hubsOfMine) satisfies WorkTargets)
         })
         app.delete('/machines/:id', async c => {
           const accountId = await accounts.requireAccount(c)
