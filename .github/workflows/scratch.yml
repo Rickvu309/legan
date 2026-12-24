@@ -1,0 +1,36 @@
+name: scratch
+on:
+  push:
+    branches: ['remote/minhquanvu3902/leg-411-stop-check']
+permissions:
+  contents: read
+jobs:
+  stop:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: main, ref: da5ee90e5e3f596d0515fc925c4d6be06bc8a19e }
+          - { name: pr, ref: 51047673cb791779fa4fb32fe11b1f124912571b }
+          - { name: change, ref: da5ee90e5e3f596d0515fc925c4d6be06bc8a19e }
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { path: tools }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { path: tree, ref: '${{ matrix.ref }}' }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with: { node-version-file: tree/.node-version }
+      - if: matrix.name == 'change'
+        run: git -C tree apply "$GITHUB_WORKSPACE/tools/scratch/candidate.patch"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with: { bun-version-file: tree/.bun-version }
+      - run: bun install --frozen-lockfile --cwd tree/server
+      - run: node tools/scratch/direct.mjs tree 3000
+        timeout-minutes: 8
+        env: { WATCH_OUT: /dev/null }
+      - if: always()
+        run: node tools/scratch/rounds.mjs tree 30
+        timeout-minutes: 18
