@@ -35,6 +35,7 @@ import { PromptBubble, Shimmer } from './kit/bubbles.tsx'
 import { SentWith } from './SentWith.tsx'
 import { Markdown } from './kit/Markdown.tsx'
 import { QuietSteps, RecordLinks } from './kit/RecordText.tsx'
+import { hubEnding, isHubSource } from '../../lib/hubs/hubs.ts'
 import { placeOf, whyOf } from '../../lib/why/why.ts'
 import { useReveal } from './useReveal.ts'
 import { writingTail } from './writingTail.ts'
@@ -380,6 +381,16 @@ function endLine(run: Run, last: Shown | undefined) {
   return 'Legan finished.'
 }
 
+function useHubEnd(run: Run, a: Shown | null | undefined) {
+  const facts = useStore(s => {
+    const record = s.agentRuns?.find(r => r.id === run.id)
+    return JSON.stringify([record?.choice?.kind, isHubSource(record?.choice?.source) ? record?.choice?.label : null, computersOf(s).list.find(c => c.id === record?.machine)?.name])
+  })
+  const [kind, hub, computer] = JSON.parse(facts) as (string | null)[]
+  const said = hubEnding({ reason: a?.reason ?? run.reason, hub: hub ?? null, agent: run.agent, computer, limit: run.limit, kept: kind !== 'factory_chat' })
+  return said && { title: said.title, body: said.text, resets: (a?.reason ?? run.reason) === 'plan_limit' ? resetLine(run.limit) : null }
+}
+
 function atLimit(run: Run, a: Shown | null | undefined) {
   if ((a?.reason ?? run.reason) !== 'plan_limit') return null
   return { title: limitTitle(run.limit), resets: resetLine(run.limit) }
@@ -401,6 +412,7 @@ function keepFocus(button: HTMLElement) {
 }
 
 function RunEnd({ kind, run, a, onAgain, refused, className = '' }: { kind: EndKind; run: Run; a: Shown | null | undefined; onAgain: (() => void) | null; refused: string | null; className?: string }) {
+  const hubEnd = useHubEnd(run, a)
   return (
     <div className={'ses-end ' + className} data-end={kind}>
       {kind === 'lost' ? (
@@ -409,7 +421,7 @@ function RunEnd({ kind, run, a, onAgain, refused, className = '' }: { kind: EndK
           {a?.body && <p className="ses-note">{a.body}</p>}
         </div>
       ) : kind === 'failed' ? (
-        <Activity a={{ type: 'error', ...a, body: a?.body ?? run.error, ...atLimit(run, a) }} />
+        <Activity a={{ type: 'error', ...a, body: a?.body ?? run.error, ...atLimit(run, a), ...hubEnd }} />
       ) : (
         <p className="ses-note">{kind === 'interrupted' ? 'Stopped before finishing.' : 'You stopped Legan.'}</p>
       )}

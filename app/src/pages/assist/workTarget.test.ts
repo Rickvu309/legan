@@ -3,7 +3,7 @@ import test from 'node:test'
 import { agentChoice, demoComputer, modelOf, modelsOf, workTarget } from '../../lib/agent/computer.ts'
 import { runModel } from './runModel.ts'
 import { factsOf, severalOf, toAnswer } from './workTarget.ts'
-import type { AgentAccount, AiSource, Computer, ThisComputer } from '../../../../shared/index.ts'
+import type { AgentAccount, AiSource, Computer, Hub, HubCaller, ThisComputer } from '../../../../shared/index.ts'
 
 const settings = (c: Partial<ThisComputer>) => c as ThisComputer
 const claudeOnly = { id: 'mach_1', name: 'Studio Mac', status: 'online', agents: [{ id: 'claude', version: '2.1.347', model: 'sonnet' }] } as Computer
@@ -51,6 +51,28 @@ test('the rule is asked again when an address changes', () => {
 test('one sign-in and one address of the same program are several, and an address that is off or of another program is not', () => {
   const several = (...aiSources: AiSource[]) => severalOf({ agentAccounts: [account], aiSources }, 'claude')
   assert.deepEqual([several(), several(gateway), several({ ...gateway, state: 'off' }), several({ ...gateway, agent: 'codex' })], [false, true, false, false])
+})
+
+const joined: HubCaller = { join: 'j1', machine: 'mach_1', name: 'Studio Mac', state: 'joined', refusal: null, lastUsedAt: null }
+const hub: Hub = { id: 'desk', machine: 'desk', on: true, address: '100.64.0.9:47820', version: null, accounts: [{ id: 'key', label: 'Studio key', kind: 'key', form: 'anthropic', on: true }], callers: [joined] }
+
+test('the rule is asked again when a hub goes off, its accounts change, or a computer joins or leaves, and not when it was only used', () => {
+  const asks = (hubs: Hub[]) => factsOf({ computers: [claudeOnly], agentAccounts: [account], aiSources: [], hubs, computer: settings({}), agentSessions: [], issues: [], documents: [] }, {})
+  const before = asks([hub])
+  assert.equal(asks([{ ...hub, callers: [{ ...joined, lastUsedAt: '2026-12-24T10:00:00.000Z' }] }]), before)
+  const changes: Partial<Hub>[] = [
+    { on: false }, { accounts: [] }, { accounts: [{ ...hub.accounts[0]!, on: false }] }, { callers: [] }, { callers: [joined, { ...joined, join: 'j2', machine: 'mach_2' }] },
+    { callers: [{ ...joined, state: 'offered' }] }, { callers: [{ ...joined, refusal: { by: 'hub', reason: 'tagged' } }] },
+  ]
+  for (const change of changes) assert.notEqual(asks([{ ...hub, ...change }]), before, JSON.stringify(change))
+  assert.notEqual(asks([]), before)
+})
+
+test('one sign-in and one hub are several only for Claude Code, and only when a computer has joined the hub', () => {
+  const codex = { ...account, id: 'agac_2', agent: 'codex', source: 'codex/mark/one' } as AgentAccount
+  const several = (agent: 'claude' | 'codex', ...hubs: Hub[]) => severalOf({ agentAccounts: [account, codex], hubs }, agent)
+  assert.deepEqual([several('claude'), several('claude', hub), several('codex', hub)], [false, true, false])
+  for (const callers of [[], [{ ...joined, state: 'offered' as const }]]) assert.equal(several('claude', { ...hub, callers }), false)
 })
 
 test('work that goes to an address shows the address’s model and no other, also on a computer that is signed out', () => {

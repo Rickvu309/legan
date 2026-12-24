@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { AgentId, AiKind, SourceAnswer, ThisComputer } from '../../../../shared/index.ts'
+import type { AgentId, AiKind, Hub, SourceAnswer, ThisComputer } from '../../../../shared/index.ts'
 import { isAddress } from '../../lib/accounts/accounts.ts'
-import { chosenComputer, computersOf, modelOf, modelsOf, workTarget } from '../../lib/agent/computer.ts'
+import { hubPrice, hubSource, hubStandsIn, isHubSource } from '../../lib/hubs/hubs.ts'
+import { AGENT_IDS, chosenComputer, computersOf, modelOf, modelsOf, workTarget } from '../../lib/agent/computer.ts'
 import { api, remote } from '../../lib/remote/index.ts'
 import { useStore, type AppState } from '../../lib/store.ts'
 
@@ -31,12 +32,12 @@ function askOnce(about: string, facts: string): Promise<SourceAnswer> {
 
 const marksOf = (record: object | undefined): unknown => record && [Reflect.get(record, 'outside'), Reflect.get(record, 'document'), !!Reflect.get(record, 'source')]
 
-type Watched = Pick<AppState, 'computers' | 'agentAccounts' | 'aiSources' | 'agentSessions' | 'issues' | 'documents'> & { computer: ThisComputer | undefined }
+type Watched = Pick<AppState, 'computers' | 'agentAccounts' | 'aiSources' | 'hubs' | 'agentSessions' | 'issues' | 'documents'> & { computer: ThisComputer | undefined }
 
 export function factsOf(s: Watched, { sessionId, issueId, documentId, sources = [] }: Partial<RunsAsk>): string {
   const setting = s.computer
   return JSON.stringify([
-    s.computers?.map(c => [c.id, c.status, c.pausedAt, c.agents]), s.agentAccounts?.map(a => [a.id, a.state, a.source]), s.aiSources?.map(a => [a.source, a.state, a.model, a.name]), setting?.agent, setting?.models, setting?.machine, setting?.routes,
+    s.computers?.map(c => [c.id, c.status, c.pausedAt, c.agents]), s.agentAccounts?.map(a => [a.id, a.state, a.source]), s.aiSources?.map(a => [a.source, a.state, a.model, a.name]), s.hubs?.map(({ machine, on, accounts, callers }) => [machine, on, accounts, callers.map(c => [c.machine, c.state, c.refusal])]), setting?.agent, setting?.models, setting?.machine, setting?.routes,
     sessionId && s.agentSessions?.find(one => one.id === sessionId)?.runs.map(run => [run.id, run.state]).at(-1),
     [issueId, documentId, ...sources].map(id => id && marksOf(s.issues.find(one => one.id === id) ?? s.documents.find(one => one.id === id))),
   ])
@@ -67,11 +68,13 @@ function useWillRun({ kind, sessionId = null, issueId = null, documentId = null,
   return asked?.about === about ? { answer: asked.answer, known: true } : { answer: (sessionId ? null : latest.get(kind)) ?? NOBODY, known: false }
 }
 
-export const severalOf = ({ agentAccounts: accounts = [], aiSources: addresses = [] }: Pick<Watched, 'agentAccounts' | 'aiSources'>, agent: AgentId): boolean =>
-  new Set([...accounts.filter(a => a.state !== 'disconnected'), ...addresses.filter(a => a.state !== 'off')].flatMap(a => (a.agent === agent && a.source ? [a.source] : []))).size > 1
+export const severalOf = ({ agentAccounts: accounts = [], aiSources: addresses = [], hubs }: Partial<Pick<Watched, 'agentAccounts' | 'aiSources' | 'hubs'>>, agent: AgentId): boolean =>
+  new Set([...accounts.filter(a => a.state !== 'disconnected'), ...addresses.filter(a => a.state !== 'off')].flatMap(a => (a.agent === agent && a.source ? [a.source] : []))).size + (agent === 'claude' ? joinedTo(hubs).length : 0) > 1
 
-function heldPick(pick: RunsAsk['pick'], computer: ThisComputer, listed: Parameters<typeof workTarget>[1]): RunsAsk['pick'] {
-  if (!pick?.agent) return pick
+const joinedTo = (hubs: readonly Hub[] | undefined, machine: string | null = null): readonly Hub[] => hubs?.filter(hub => hub.callers.some(caller => caller.state === 'joined' && (!machine || caller.machine === machine))) ?? []
+
+function heldPick(pick: RunsAsk['pick'], computer: ThisComputer, listed: Parameters<typeof workTarget>[1], hubs: readonly Hub[] | undefined): RunsAsk['pick'] {
+  if (!pick?.agent || (pick.agent === 'claude' && joinedTo(hubs, pick.machine).length)) return pick
   const { synced, list } = workTarget(computer, listed)
   const held = !synced || list.some(({ id }) => workTarget(computer, listed, { machine: id }).agentIds.some(agent => agent === pick.agent))
   return held ? pick : null
@@ -80,21 +83,33 @@ function heldPick(pick: RunsAsk['pick'], computer: ThisComputer, listed: Paramet
 export const toAnswer = (chosen: Partial<NonNullable<SourceAnswer['chosen']>> | null, machine: string | null = null): Parameters<typeof workTarget>[2] =>
   ({ ...chosen, machine: machine ?? chosen?.machine ?? null, address: isAddress(chosen?.source) })
 
-export type WillUse = { label: string; several: boolean }
+export type WillUse = { label: string; several: boolean; why: string | null }
+
+function hubWhy(chosen: SourceAnswer['chosen'], hubs: readonly Hub[] | undefined, computers: readonly { id: string; name: string }[]): string | null {
+  if (!chosen?.hubBecause || !chosen.agent || !chosen.label) return null
+  const { agent, source, label, machine, hubBecause } = chosen
+  const hub = hubs?.find(one => hubSource(agent, one.machine) === source)
+  const computer = computers.find(one => one.id === machine)?.name ?? null
+  const paid = hub?.accounts.some(account => account.on && account.kind === 'key' && account.form === 'anthropic')
+  return [hubStandsIn({ because: hubBecause, agent, computer }, label), paid && hubPrice(hub!.accounts, 'it')].filter(Boolean).join(' ')
+}
 
 export function useWorkTarget(ask: RunsAsk) {
   const computer = useStore(s => s.computer) ?? NO_COMPUTER
   const listed = useStore(s => s.computers)
-  const pick = useMemo(() => heldPick(ask.pick, computer, listed), [ask.pick, computer, listed])
+  const hubs = useStore(s => s.hubs)
+  const pick = useMemo(() => heldPick(ask.pick, computer, listed, hubs), [ask.pick, computer, listed, hubs])
   const { answer: { chosen, waiting, refused }, known } = useWillRun({ ...ask, pick })
   const several = useStore(s => !!chosen?.agent && severalOf(s, chosen.agent))
   const { machine = null, agent = null } = pick ?? {}
   const found = useMemo(() => {
     const target = workTarget(computer, listed, toAnswer(chosen, machine))
-    return agent && target.agentIds.length && !target.agentIds.includes(agent) ? { ...target, agentIds: [...target.agentIds, agent] } : target
-  }, [computer, listed, chosen, machine, agent])
+    const through = known && isHubSource(chosen?.source) && target.chosen?.id === chosen.machine ? chosen.agent : null
+    const agentIds = through ? AGENT_IDS.filter(id => id === through || target.agentIds.includes(id)) : target.agentIds
+    return { ...target, agentIds: agent && agentIds.length && !agentIds.includes(agent) ? [...agentIds, agent] : agentIds }
+  }, [computer, listed, chosen, known, machine, agent])
   const agentsOn = (id: string) => workTarget(computer, listed, { machine: id }).agentIds
-  const uses: WillUse | null = known && chosen?.label ? { label: chosen.label, several } : null
+  const uses: WillUse | null = known && chosen?.label ? { label: chosen.label, several, why: hubWhy(chosen, hubs, found.list) } : null
   return { ...found, agentsOn, waiting: known ? waiting : null, refused: known ? refused : null, uses }
 }
 

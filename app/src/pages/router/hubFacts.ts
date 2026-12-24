@@ -1,5 +1,7 @@
-import type { Computer, Hub, HubAccount, HubCaller, HubRefusal } from '../../../../shared/index.ts'
+import type { AiKind, Computer, Hub, HubAccount, HubCaller, HubRefusal, SourceRoutes } from '../../../../shared/index.ts'
 import { AGENTS } from '../../lib/agent/computer.ts'
+import { hubSource } from '../../lib/hubs/hubs.ts'
+import { WORK_NAMES } from '../../lib/why/why.ts'
 import { recentText, whenText } from '../../lib/when.ts'
 
 type Tone = 'neutral' | 'review' | 'pending' | 'error'
@@ -78,6 +80,11 @@ export function callerRows(hub: Hub, hubs: readonly Hub[], computers: readonly K
   const view = hubView(hub, computers, now)
   return computers.filter(({ id }) => id !== hub.machine || hub.callers.some(caller => caller.machine === id)).map(computer => rowOf(computer, hub, view, hubs, computers, now))
 }
+
+const KINDS: readonly AiKind[] = ['chat', 'document', 'message', 'factory_chat', 'build']
+
+export const kindsUsing = (hub: string, routes: SourceRoutes | undefined): string =>
+  KINDS.filter(kind => routes?.[kind]?.source === hubSource('claude', hub)).map(kind => WORK_NAMES[kind]).join('; ')
 
 export const useLabel = (hub: string): string => hub.length > LONG_NAME ? 'Use this hub' : `Use the hub on ${hub}`
 

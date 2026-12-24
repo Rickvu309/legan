@@ -1,0 +1,7 @@
+metadata:
+  purpose: How a person's hub is named and saved as a place for work, and what a job that lost its hub says, written once for every page.
+layer: platform
+public: [hubs.ts]
+dependencies:
+  - app/src/lib
+max_public_names: 7

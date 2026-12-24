@@ -1,11 +1,11 @@
 import { useEffect, useState, type ComponentType } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentAccount, Computer, SourceAnswer } from '../../../../shared/index.ts'
+import type { AgentAccount, Computer, Hub, SourceAnswer } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
 import { getState, update } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
-import { page, pageParameters } from '../StoryPage.tsx'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { addCongVan } from '../workspace/documents/storySetups.ts'
 import { scriptWillRun, type Resolve } from './workTarget.ts'
 
@@ -69,6 +69,53 @@ export const AccountOnlyInTheMenu: Story = {
     const menu = within(await screen.findByRole('menu', { name: 'Model' }))
     await waitFor(() => expect(menu.getByText('Uses m…v@kestrel.example')).toBeVisible())
     await expect(c.queryByText(/^Uses /)).toBeNull()
+  },
+}
+
+const HUB: Hub = { id: 'mach_desk', machine: 'mach_desk', on: true, address: '100.64.0.9:47820', version: null, accounts: [], callers: [{ join: 'join-studio', machine: STUDIO.id, name: STUDIO.name, state: 'joined', refusal: null, lastUsedAt: null }] }
+
+export const AccountOnAHub: Story = {
+  ...page('/workbench', { setup: () => setup([OWN], { hubs: [HUB] }) }),
+  decorators: ruled(async () => ({ chosen: { ...goesTo(OWN).chosen!, source: 'claude/hub/mach_desk', label: 'the hub on Desktop', account: null }, waiting: null, refused: null })),
+  name: 'Account before sending, with one account and one hub it stands under the box',
+  play: async ({ canvasElement }) => {
+    const c = await code(canvasElement)
+    await waitFor(() => expect(c.getByText('Uses the hub on Desktop')).toBeVisible())
+  },
+}
+
+const LAPTOP = { ...STUDIO, id: 'mach_laptop', name: 'Laptop', agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: null, problem: 'signed_out' }] } as Computer
+const PAID: Hub = { ...HUB, accounts: [{ id: 'key', label: 'Studio key', kind: 'key', form: 'anthropic', on: true }], callers: [{ ...HUB.callers[0]!, join: 'join-laptop', machine: LAPTOP.id, name: LAPTOP.name }] }
+const stoodIn: Resolve = async ({ pick }) => pick?.machine !== LAPTOP.id ? goesTo(OWN)
+  : { chosen: { agent: 'claude', source: 'claude/hub/mach_desk', label: 'the hub on Desktop', model: null, machine: LAPTOP.id, account: null, reason: 'picked', because: 'picked', hubBecause: 'no_sign_in_there' }, waiting: null, refused: null }
+const WHY_HUB = 'Laptop has no connected Claude Code account, so this runs through the hub on Desktop. It uses an API key, so your provider charges per use.'
+
+export const AccountHubStandsIn: Story = {
+  ...page('/workbench', { setup: () => setup([OWN], { computers: [STUDIO, LAPTOP], hubs: [PAID] }) }),
+  decorators: ruled(stoodIn),
+  name: 'Account before sending, a chosen computer that is signed out says why its hub is used and what it costs',
+  play: async ({ canvasElement }) => {
+    const c = await code(canvasElement)
+    await expect(c.queryByText(WHY_HUB)).toBeNull()
+    await userEvent.click(await c.findByRole('button', { name: 'Computer: Studio Mac' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: /^Laptop/ }))
+    await waitFor(() => expect(c.getByText(WHY_HUB)).toBeVisible())
+    await expect(c.getByRole('button', { name: 'Computer: Laptop' })).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: /^Model: / }))
+    const menu = within(await screen.findByRole('menu', { name: 'Model' }))
+    await waitFor(() => expect(menu.getByText('Uses the hub on Desktop')).toBeVisible())
+    await expect(menu.getByText('Claude Code')).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('menu', { name: 'Model' })).toBeNull())
+  },
+}
+
+export const AccountHubStandsInOnAPhone: Story = {
+  ...inFrame('pages--account-hub-stands-in', 320, 'Account before sending on a phone'),
+  name: 'Account before sending on a phone, why a hub is used wraps under the box',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--account-hub-stands-in', (found: Document) => found.body.textContent!.includes(WHY_HUB))
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
   },
 }
 

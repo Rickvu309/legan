@@ -4,7 +4,7 @@ import { Badge, Button, CodeBlock, EmptyState, Icon, Inline, SettingsCard, Setti
 import { leganCommand } from '../../lib/agent/fixes.ts'
 import { hrefTo } from '../../lib/router.ts'
 import { getState, useStore } from '../../lib/store.ts'
-import { STOPPING, accountLine, callerRows, hubView, useLabel, type CallerAction, type CallerRow, type HubView } from './hubFacts.ts'
+import { STOPPING, accountLine, callerRows, hubView, kindsUsing, useLabel, type CallerAction, type CallerRow, type HubView } from './hubFacts.ts'
 import { failedText, hubCalls } from './hubCalls.ts'
 import { thisWeek, weekLine } from './hubTokens.ts'
 import { Tokens, useHubWeek, type WeekRead } from './hubUsage.tsx'
@@ -13,7 +13,7 @@ import { ROUTER, hubPath } from './moved.ts'
 const NO_COMPUTERS: Computer[] = []
 const NO_HUBS: Hub[] = []
 
-const TRUST = 'Whoever controls this computer holds these accounts and can read every prompt sent through it. If this computer sleeps or is off, no computer that uses the hub has a model. For work with other people, Tailscale asks for a paid plan.'
+const TRUST = 'Whoever controls this computer holds these accounts and can read every prompt sent through it. If this computer sleeps or is off, no computer that uses the hub has a model. Tailscale’s free plan is for non-commercial use only.'
 
 type Mark = NonNullable<CallerRow['mark']>
 
@@ -151,6 +151,15 @@ function Callers({ hub, name }: { hub: Hub; name: string }) {
   )
 }
 
+function UsedFor({ id }: { id: string }) {
+  const kinds = useStore(s => kindsUsing(id, s.computer?.routes))
+  return kinds && (
+    <SettingsCard flush>
+      <SettingsRow className="pc-row" to={ROUTER} label="What goes where" description={`Set to use this hub: ${kinds}.`}><Icon name="chevronRight" /></SettingsRow>
+    </SettingsCard>
+  )
+}
+
 function Accounts({ hub, name, online }: { hub: Hub; name: string; online: boolean }) {
   const [asked, setAsked] = useState(false)
   const none = !hub.accounts.length
@@ -204,6 +213,7 @@ function HubDetail({ hub, view }: { hub: Hub; view: HubView }) {
         <SettingsCard flush>
           <SettingsRow className="pc-row" label="What goes through this computer" description={TRUST} />
         </SettingsCard>
+        <UsedFor id={id} />
       </SettingsSection>
       <Callers hub={hub} name={name} />
       <Accounts hub={hub} name={name} online={state === 'online'} />

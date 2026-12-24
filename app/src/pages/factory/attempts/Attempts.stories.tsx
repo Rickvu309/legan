@@ -383,6 +383,19 @@ export const LostSaysWhy: Story = {
   },
 }
 
+const THROUGH_HUB = { ...attempt(1, 'failed').target, account: 'claude/hub/desk', accountLabel: 'the hub on Desktop' }
+
+export const HubEnded: Story = {
+  ...scene({ stage: 'failed', attempts: [attempt(1, 'failed', { target: THROUGH_HUB, reason: 'hub_off', error: 'The hub on Desktop can’t be reached.' })], steps: { 'run-1': { run: { choice: { kind: 'build', source: 'claude/hub/desk', label: 'the hub on Desktop', reason: 'your_setting', computer: 'has_repository' } } } } }),
+  name: 'A build that lost its hub says what to do',
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(await one.findByText('Lost contact with the hub on Desktop')).toBeVisible()
+    await expect(one.getByText('Check that its computer is awake and the hub is on, then build again. Anything it had written is kept on Studio Mac.')).toBeVisible()
+    await expect(await one.findByText(/^Claude Code, through the hub on Desktop, on Studio Mac\./)).toBeVisible()
+  },
+}
+
 export const ChangesRequested: Story = {
   ...scene({ stage: 'changes_requested', attempts: [first()], reviews: [review(1, 'changes_requested')] }),
   play: async ({ canvasElement }) => {
