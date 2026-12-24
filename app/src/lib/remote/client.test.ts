@@ -6084,3 +6084,16 @@ test('a draft kept with an unsaved title after its text was undone does not brin
   assert.deepEqual([row.body, row.title], [['para', 'x', 'W'], 'Plan 2'])
   next.close()
 })
+
+test('two fields of the mirrored computer record changed one after the other both save, with nothing asked of the server first', async () => {
+  const server = fakeServer()
+  const tab = open(server, fakeStore({ ...base(), computer: { agent: 'claude', models: {} } }), { defaults: () => ({ ...defaults(), computer: { agent: 'claude', models: {} } }) })
+  await tab.client.start()
+  await tab.client.idle()
+  tab.store.update(s => ({ computer: { ...s.computer, agent: 'codex' } }))
+  tab.store.update(s => ({ computer: { ...s.computer, models: { codex: 'large' } } }))
+  await tab.client.idle()
+  assert.deepEqual(server.records.get('settings/computer').data, { agent: 'codex', models: { codex: 'large' } })
+  assert.deepEqual([tab.client.unresolvedConflicts(), tab.client.pendingCount()], [[], 0])
+  assert.ok(server.calls.mutations.flat().filter(m => m.collection === 'settings').every(m => !('from' in m)))
+})
