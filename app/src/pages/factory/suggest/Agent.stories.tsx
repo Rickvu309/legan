@@ -234,6 +234,14 @@ export const TestCases: Story = story('A suggested test case says what it checks
   await expect(dialog.getByRole('button', { name: 'Create test case' })).toBeEnabled()
 })
 
+export const KnewATestCase: Story = story('A suggested work order names the test cases its agent had read', { activities: [...READ, ended({ body: 'I suggested one work order for BP-1.' })], suggestions: () => orders().slice(0, 1).map(one => ({ ...one, tests: { cases: ['tcs-2'], how: 'read' } })) }, async () => {
+  const waiting = await box()
+  await userEvent.click(await waiting.findByRole('button', { name: /^Pick the invoices that are due in three days/ }))
+  const dialog = within(await screen.findByRole('dialog', { name: /New work order/ }))
+  await expect(dialog.getByText('Written by an agent that had read TC-2')).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Create work order' })).toBeEnabled()
+})
+
 const tabTo = async (name: RegExp) => {
   for (let left = 60; left; left--) {
     await userEvent.tab()

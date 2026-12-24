@@ -14,7 +14,7 @@ const steps = z.array(z.object({ id: recordId, action: longText, expected: longT
 
 const testCase = z.object({ ...start, preconditions: longText.optional(), steps: steps.optional(), requirement: recordId.nullish(), criterion: recordId.nullish(), also: z.object({ requirement: recordId, criterion: recordId }).nullish(), proof: z.enum(PROOFS).optional(), labels: labels.optional() })
 const testRun = z.object({ ...start, cases: links, attempt: recordId.nullish(), workOrder: recordId.nullish() })
-const fix = z.object({ requestId, repository: z.string().trim().min(1).max(300).nullish(), workOrder: recordId.nullish() })
+const fix = z.object({ requestId, repository: z.string().trim().min(1).max(300).nullish(), workOrder: recordId.nullish(), steps: z.boolean().optional() })
 const recorded = z.object({
   project: recordId, run: recordId, case: recordId, status: z.string(), step: z.string().nullish(), note: longText,
   files: z.array(z.object({ name: z.string().max(1000) })).max(50),
@@ -101,7 +101,7 @@ export function createTests(factory: Factory): Lane {
           const [one] = await inProject(tx, accountId, 'testCases', result.project, [result.case], 'The test case')
           const [run] = await inProject(tx, accountId, 'testRuns', result.project, [result.run], 'The test run')
           const requirement = one!.data.requirement ? await store.read(accountId, 'requirements', one!.data.requirement, tx) : null
-          const words = fixOf({ result, testCase: one!.data as TestCase, run: run!.data as TestRun, criteria: requirement?.data.criteria ?? [] })
+          const words = fixOf({ result, testCase: one!.data as TestCase, run: run!.data as TestRun, criteria: requirement?.data.criteria ?? [] }, { steps: input.steps })
           const known = async <C extends 'blueprints' | 'workOrders' | 'workDeliveries'>(collection: C) =>
             (await records.list(accountId, collection, { tx })).flatMap(({ id: of, data, deleted }) => (data && !deleted ? [{ ...data, id: of }] : []))
           const [blueprint, another] = requirement ? blueprintsFor(requirement.id, (await known('blueprints')).filter(each => each.project === result.project)) : []
