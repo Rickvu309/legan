@@ -31,7 +31,7 @@ export const COPY = {
 const seconds = (n: number): string => (n === 1 ? '1 second' : `${n} seconds`)
 
 export function startMessage(result: Refusal): string {
-  if (result.code === 'auth_rate_limited') return `Too many codes were sent to this address. Try again in ${seconds(result.retryAfter || 60)}.`
+  if (result.code === 'auth_rate_limited') return `Wait ${seconds(result.retryAfter || 60)}, then try again.`
   if (result.code === 'mail_failed') return 'We couldn’t send the email. Try again in a minute.'
   if (result.code === 'invalid_request') return COPY.emailInvalid
   return UNREACHABLE

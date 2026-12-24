@@ -123,7 +123,7 @@ Every deploy of `legan.app` ships what is on `main`, so a page that is not ready
 - To take it back, change the line to `false` and deploy.
 - While a page is held, its address answers 404 like any unknown page. The build also writes the site with every page open into `site/dist-open`, which CI checks and no Worker ships.
 - A page with an unfilled place, such as `[OWNER: date]`, cannot be opened: the build stops and names it.
-- A part of a page can wait too: a `section` or `span` with `data-when="hub"` shows when `hub` is `true`. It is what Privacy and Terms say about a hub, so open it when somebody can have one.
+- A part of a page can wait too: a `section`, `p` or `span` with `data-when="hub"` shows when `hub` is `true`. It is what Privacy and Terms say about a hub, so open it when somebody can have one. `notices` and `conversation` are what Privacy says about deleting messages and about what Legan remembers. Open each one together with the line of the same name in `docs-site/src/held.mjs` (that file comes with #1299): `notices` when `BOT_NOTICES` goes on, `conversation` when the conversation opens. The delete button must be live first. `mailNotices` is what Privacy says about notices by mail, so open it before anyone can choose them.
 - `site/scripts/times.mjs` reads every time on the Privacy page from the code. A place such as `[LEG-373: days]` fills itself when that issue's file is on `main`.
 
 ## Deploy the Lab

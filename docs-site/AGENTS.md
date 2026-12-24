@@ -103,6 +103,14 @@ Prints every product with its name, stage, line and note, and its named parts wi
 | <Product of="task" show="name" /> | <Product of="task" show="stage" /> |
 ```
 
+### When, and pages that wait
+
+`src/held.mjs` holds one switch per thing the docs must not mention yet: `OPEN = { conversation: false, notices: false }`. A page waits with `waits: conversation` in its frontmatter: while the switch is off it is in no build output, so not in the sidebar, the search, the sitemap or the Markdown forms. A sentence waits inside `When`. Give it `open` or `held`, never both. A table row waits when each of its cells does. A link to a waiting page goes inside `<When open>`, or the build fails on it. Pictures in `public/shots/` are published either way, so add those of a waiting page when it opens.
+
+```mdx
+Legan reads linked items.<When open="conversation"> In your conversation, it can also search your items.</When>
+```
+
 ### Kbd
 
 One `<Kbd>` per key, separated by a space. Write keys as printed on a Mac keyboard (`⌘`, `⌥`, `⇧`, `Enter`, `Esc`); they print as written.

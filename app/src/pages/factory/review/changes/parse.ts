@@ -40,12 +40,12 @@ function escaped(char: string) {
   return code > 0xffff ? `\\u{${hex}}` : '\\u' + hex
 }
 
-export function visibleParts(text: string): TextPart[] {
+export function visibleParts(text: string, { lines = false }: { lines?: boolean } = {}): TextPart[] {
   const parts: TextPart[] = []
   let from = 0
   for (const match of text.matchAll(HIDDEN)) {
     const char = match[1]
-    if (!char || char === '\t') continue
+    if (!char || char === '\t' || (lines && char === '\n')) continue
     if (match.index > from) parts.push({ text: text.slice(from, match.index), hidden: false })
     const last = parts.at(-1)
     if (last?.hidden) last.text += escaped(char)

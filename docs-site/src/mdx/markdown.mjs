@@ -4,6 +4,7 @@ import remarkMdx from 'remark-mdx'
 import remarkGfm from 'remark-gfm'
 import remarkFrontmatter from 'remark-frontmatter'
 import remarkStringify from 'remark-stringify'
+import { keepOpen } from '../held.mjs'
 import { liftKitItems } from './remark-kit.mjs'
 import { productFact, productRows } from './product-rows.mjs'
 import { STEPS } from '../products.mjs'
@@ -150,6 +151,7 @@ const printer = unified().use(remarkGfm).use(remarkStringify, { bullet: '-', emp
 
 export function mdxToMarkdown(source, options = {}) {
   const tree = processor.runSync(processor.parse(source))
+  keepOpen(tree, options.open)
   liftKitItems(tree)
   transform(tree, options)
   tree.children = tree.children.filter(child => !(child.type === 'paragraph' && !child.children.length))
