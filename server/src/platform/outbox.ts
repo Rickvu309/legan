@@ -1,4 +1,5 @@
 import type { Clock } from './clock.ts'
+import days from './days.json' with { type: 'json' }
 import type { Db, Tx } from './db.ts'
 import type { Log } from './log.ts'
 
@@ -17,6 +18,10 @@ export type Outbox = {
 
 export type OutboxOptions = { db: Db; clock: Clock; log: Log; leaseMs?: number; pollMs?: number }
 
+const HOUR = 60 * 60_000
+const DAY = 24 * HOUR
+const CLEAR_BATCH = 500
+
 type Claimed = { id: string; topic: string; key: string; payload: unknown; attempts: number }
 
 export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 15_000 }: OutboxOptions): Outbox {
@@ -25,6 +30,7 @@ export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 15_000
   let again = false
   let started = false
   let timer: NodeJS.Timeout | undefined
+  let clearedAt = -Infinity
 
   const at = (ms: number) => new Date(clock.now().getTime() + ms)
 
@@ -60,12 +66,27 @@ export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 15_000
     }
   }
 
+  async function clearDelivered(): Promise<void> {
+    const now = clock.now().getTime()
+    if (now - clearedAt < HOUR) return
+    clearedAt = now
+    let cleared = 0
+    for (let last = CLEAR_BATCH; last === CLEAR_BATCH; cleared += last) {
+      const { rowCount } = await db.query('delete from platform_outbox where id in (select id from platform_outbox where delivered_at < $1 limit $2 for update skip locked)', [at(-days.deliveredMessageDays * DAY), CLEAR_BATCH])
+      last = rowCount ?? 0
+    }
+    if (cleared) log.info('outbox.cleared', { messages: cleared })
+    const { rows } = await db.query<{ topic: string; n: number }>('select topic, count(*)::int as n from platform_outbox where delivered_at is null and created_at < $1 group by topic order by topic', [at(-DAY)])
+    for (const { topic, n } of rows) log.warn('outbox.undelivered', { topic, messages: n })
+  }
+
   async function loop(): Promise<number> {
     let total = 0
     do {
       again = false
       total += await deliverDue()
     } while (again)
+    await clearDelivered().catch((error: unknown) => log.warn('outbox.clear_failed', { error }))
     return total
   }
 
