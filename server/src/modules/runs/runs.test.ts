@@ -1993,6 +1993,39 @@ test('a run queued while Legan was current says the computer is too old once a l
   assert.equal((await s.runs.get(accountId, run.id))?.queuedReason, 'Legan on “Quan laptop” is too old. It updates itself when it is idle, and the work begins.')
 })
 
+const ON_WINDOWS = (computer: string) => `${computer} runs Windows, and Legan can’t yet keep work inside its own folder there. Use a Mac or a Linux computer, and the work begins.`
+
+test('a document or chat waits on a Windows computer and says why, until its workspace is one that may try Windows', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token, machineId } = await s.pair(accountId, 'Quan PC', 'Windows 11 Pro')
+  await s.poll(token)
+  const chosen = await s.start(accountId, { machineId })
+  assert.deepEqual([chosen.queuedCause, chosen.queuedReason], ['chosen_not_ready', ON_WINDOWS('“Quan PC”')])
+  const any = await s.start(accountId, { documentId: 'doc-1' })
+  assert.deepEqual([any.queuedCause, any.queuedReason], ['chosen_not_ready', ON_WINDOWS('Your computer')])
+  assert.deepEqual(await s.poll(token), [])
+  const other = newAccount()
+  s.platform.mayTryWindows(other)
+  assert.deepEqual(await s.poll(token), [])
+  s.platform.mayTryWindows(accountId)
+  assert.equal((await s.poll(token)).length, 2)
+  assert.equal((await s.start(accountId, { machineId })).queuedReason, null)
+})
+
+test('with a Windows computer and a Mac whose Legan is too old, the work waits for the Mac and says so', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const pc = await s.pair(accountId, 'Quan PC', 'Windows 11 Pro')
+  const mac = await s.pair(accountId, 'Quan Mac', 'macOS 15.2')
+  await s.poll(pc.token)
+  await s.poll(mac.token, [], [CLAUDE], { version: '0.2.29' })
+  const run = await s.start(accountId)
+  assert.equal(run.queuedReason, 'Legan on your computer is too old. It updates itself when it is idle, and the work begins.')
+  assert.deepEqual(await s.poll(pc.token), [])
+  assert.deepEqual((await s.poll(mac.token)).map(command => command.type), ['run'])
+})
+
 test('a model the provider turns down is explained with what to change, whichever runner sent it', async () => {
   const s = await setup()
   for (const [error, expected] of [
