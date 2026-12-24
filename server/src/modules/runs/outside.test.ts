@@ -161,6 +161,23 @@ test('an answer, a second try and a move to another computer keep the run withou
   assert.ok(moved.inputs.some(i => i.path === 'inputs/brief.txt'))
 })
 
+test('a file from someone else puts work in the same mode with an answer as at the start', async () => {
+  const { s, accountId, token, issue, file, run, claimOne } = await begin()
+  const theirs = await file('mail.txt', 'channel')
+  await issue('MKT-1')
+  await issue('MKT-2')
+  const { spec: atStart } = await run({ issueId: 'MKT-1', inputs: [theirs] })
+  const { started, spec } = await run({ issueId: 'MKT-2' })
+  assert.deepEqual([spec.mode, spec.web], ['work', true])
+  await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'question', text: 'Which year?' }])
+  await s.runs.answer(accountId, started.id, { text: 'It is in the mail', inputs: [theirs] })
+  const answered = await claimOne()
+  assert.ok(answered.inputs.some(input => input.path === theirs.path))
+  assert.deepEqual([answered.mode, answered.web], ['outside', false])
+  assert.deepEqual([answered.mode, answered.web], [atStart.mode, atStart.web])
+  assert.equal((await issueOf(s, accountId, 'MKT-2'))?.['outside'], true)
+})
+
 test('the person’s yes opens the web for that one item, for the next run, and says who and when', async () => {
   const { s, accountId, issue, allow, finish, claimOne } = await begin()
   await issue('MKT-1', { outside: true })

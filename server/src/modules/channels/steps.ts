@@ -144,13 +144,14 @@ export function createSteps({ platform, records, work, kinds, computers, onSettl
       words += m.text
     }
     const text = words || (members.some(m => m.comment) ? FILES_ONLY : '')
+    const inputs = files.map((f, i) => ({ fileId: f.fileId as RunView['inputs'][number]['fileId'], path: paths[i] ?? f.path }))
     const startedFrom = await addressOf(last)
     let run: RunView | null = null
     const held = await whenHeld(accountId)
     try {
       if (latest?.runId && latest.state === 'waiting_input') {
         try {
-          run = await work.answer(accountId, latest.runId as RunView['id'], { text: text || FILES_ONLY, quoted, requestId: key, whenHeld: held, startedFrom })
+          run = await work.answer(accountId, latest.runId as RunView['id'], { text: text || FILES_ONLY, quoted, requestId: key, whenHeld: held, startedFrom, inputs })
         } catch (error) {
           if (!(error instanceof HttpError) || error.status !== 409) throw error
         }
@@ -165,7 +166,7 @@ export function createSteps({ platform, records, work, kinds, computers, onSettl
         whenHeld: held,
         kind: 'message',
         startedFrom,
-        inputs: files.map((f, i) => ({ fileId: f.fileId as RunView['inputs'][number]['fileId'], path: paths[i] ?? f.path })),
+        inputs,
       })
     } catch (error) {
       if (error instanceof HttpError && error.code === 'issue_private') {

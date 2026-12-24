@@ -56,7 +56,7 @@ type LinkOptions = { tx?: Tx; behind?: boolean; live?: (documentId: string) => P
 
 export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
-export type AnswerInput = { text: string; quoted?: Array<[from: number, to: number]>; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld'] }
+export type AnswerInput = { text: string; quoted?: Array<[from: number, to: number]>; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[] }
 export type RerunInput = { requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null }
 
 export type RunsHandle = {
@@ -275,6 +275,14 @@ export const runs: Module<RunsHandle> = {
       return { inputs: listed.map(({ fileId: id }): RunFile => ({ fileId: id, path: inputPath(names.get(id) ?? 'file', taken) })), missing: listed.some(file => !names.has(file.fileId)) }
     }
 
+    const ownInputs = async (accountId: AccountId, listed: readonly RunFile[] = []): Promise<RunFile[]> => {
+      const inputs = validInputs(listed)
+      for (const { fileId: id } of inputs) {
+        if (!(await stored.meta(accountId, id))) throw new HttpError(404, 'file_not_found', 'One of the files is gone. Attach it again.')
+      }
+      return inputs
+    }
+
     const start = async (accountId: AccountId, input: StartInput, options: { tx?: Tx } = {}): Promise<RunView> => {
       const message = (input.message ?? '').trim()
       if (input.work) {
@@ -288,10 +296,7 @@ export const runs: Module<RunsHandle> = {
       }
       if (options.tx) throw new Error('Only a work run can start inside a transaction.')
       if (!message && !input.issueId && !input.documentId) throw new HttpError(400, 'message_required', 'Say what Legan should do.')
-      const inputs = validInputs(input.inputs ?? [])
-      for (const { fileId: id } of inputs) {
-        if (!(await stored.meta(accountId, id))) throw new HttpError(404, 'file_not_found', 'One of the files is gone. Attach it again.')
-      }
+      const inputs = await ownInputs(accountId, input.inputs)
       return store.queue(accountId, {
         sessionId: input.sessionId,
         requestId: input.requestId ?? null,
@@ -323,8 +328,10 @@ export const runs: Module<RunsHandle> = {
     const answer = async (accountId: AccountId, runId: RunId, input: AnswerInput): Promise<RunView> => {
       const run = await store.find(accountId, runId)
       if (!run) throw notFound()
+      if (run.work && input.inputs?.length) throw new HttpError(422, 'build_takes_no_files', 'A build can’t read files with an answer. Write the answer as text.')
       if (run.work) return store.answerWork(accountId, runId, { text: input.text.trim(), requestId: input.requestId ?? null })
       if (run.state !== 'waiting_input') throw new HttpError(409, 'not_waiting', 'This run is not waiting for an answer.')
+      const inputs = await ownInputs(accountId, input.inputs)
       return store.queue(accountId, {
         sessionId: run.sessionId,
         requestId: input.requestId ?? null,
@@ -342,7 +349,7 @@ export const runs: Module<RunsHandle> = {
         whenHeld: input.whenHeld ?? null,
         machineId: run.requestedMachineId,
         sources: [],
-        inputs: [],
+        inputs,
         retry: false,
         previous: run.id,
         factory: run.factory,
