@@ -13,6 +13,7 @@ import { lineUp, type InLine, type Job } from './line.ts'
 import { LIVE, UPDATE_COMMANDS, foldMore, inLeganWords, shownFold, startFold, withRunActivities, type Activity, type LostContact, type PlanItem, type RunFold, type StoredEvent } from './fold.ts'
 import { MESSAGE_CHARS, PROMPT_BREAK, QUESTION_PREFIX, buildPrompt, type PromptMessage } from './prompt.ts'
 import { aboveQuestion, lastPart } from './question.ts'
+import { allowQuiet, isGated, isQuiet } from './quiet.ts'
 import { CHAT_NOTE, NOT_HELD, cleanRuns, heldReach, isOutsideFile, leftOutNote, needsClaude, needsModes, outsideRules, reachOf, refusesOutside, type FileOrigin, type HeldText, type RunMode } from './reach.ts'
 import { heardFiles, heardRead, readElsewhere, readRules, reads, repositoryOf } from './read.ts'
 import { shortReason } from './reason.ts'
@@ -1379,20 +1380,21 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     row.shown_at = clock.now()
     await save(tx, row)
     if (row.turn) return
-    await records.mutate(row.account_id, ORIGIN, [{ mutationId: `runs:${row.id}:${row.rev}`, collection: RUNS_COLLECTION, id: row.id, op: 'put', data: recordData(row) }], { tx })
-    if (session && hasSession(row.work)) await showSession(tx, row, row.rev)
+    const quiet = isQuiet(row.work)
+    if (!quiet) await records.mutate(row.account_id, ORIGIN, [{ mutationId: `runs:${row.id}:${row.rev}`, collection: RUNS_COLLECTION, id: row.id, op: 'put', data: recordData(row) }], { tx })
+    if (session && !quiet && hasSession(row.work)) await showSession(tx, row, row.rev)
     if (row.work && (session || row.work.action === 'test')) await platform.outbox.add(tx, WORK_TOPIC, `${row.id}:${row.rev}`, { runId: row.id, accountId: row.account_id } satisfies WorkRunChanged)
   }
 
   async function announceWaiting(tx: Tx, row: RunRow) {
-    if (!row.queued_cause || row.queued_cause === 'computer_full') return
+    if (!row.queued_cause || row.queued_cause === 'computer_full' || isQuiet(row.work)) return
     const payload: RunWaiting = { runId: row.id, accountId: row.account_id, cause: row.queued_cause }
     for (const topic of WAITING_TOPICS) await platform.outbox.add(tx, topic, row.id, payload)
     await tellBot(tx, row)
   }
 
   async function tellBot(tx: Tx, row: RunRow) {
-    if (row.mode !== 'chat') await platform.outbox.add(tx, NOTICES_TOPIC, `${row.id}:${row.rev}`, { runId: row.id, accountId: row.account_id } satisfies WorkRunChanged)
+    if (row.mode !== 'chat' && !isQuiet(row.work)) await platform.outbox.add(tx, NOTICES_TOPIC, `${row.id}:${row.rev}`, { runId: row.id, accountId: row.account_id } satisfies WorkRunChanged)
   }
 
   async function notice(tx: Tx, row: RunRow, key: string) {
@@ -1839,7 +1841,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     await lockSession(tx, accountId, input.sessionId)
     const repeat = await byRequest(tx, accountId, input.requestId)
     if (repeat) return view(repeat)
-    const off = await refusal(tx, accountId, input.work.action)
+    await allowQuiet(tx, accountId, input.work)
+    const off = await refusal(tx, accountId, isGated(input.work))
     if (off) throw new HttpError(403, off.reason, off.error)
     const shown = await records.get(accountId, 'computers', input.machineId, { tx })
     const computer = shown && !shown.deleted ? shown.data : null
@@ -1854,6 +1857,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     if (latest?.state === 'lost') {
       await tx.query(`update runs_runs set lease_hash = null where account_id = $1 and session_id = $2 and state = 'lost'`, [accountId, input.sessionId])
       await rules.grants?.end(tx, latest.id)
+      if (isQuiet(latest.work)) await endWithoutRunner(tx, latest, { reason: 'machine_offline', error: 'The computer went away during this check.' })
     }
     const kind = KIND_OF[input.work.action]
     const answered = answers && latest ? latest : null
@@ -1883,7 +1887,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         folderFor(input.sessionId), input.machineId, waiting?.text ?? null, waiting?.cause ?? null, clock.now(), JSON.stringify(input.work), kind, ...choiceColumns(chosen).slice(0, 4), bound && JSON.stringify(bound), input.startedBy],
     )
     if (!inserted) throw new Error('A work run was not written.')
-    if (hasSession(input.work)) await ensureSession(tx, inserted, { ask: true, message: input.message, quoted: null, inputs: [], title: input.title }, false)
+    if (hasSession(input.work) && !isQuiet(input.work)) await ensureSession(tx, inserted, { ask: true, message: input.message, quoted: null, inputs: [], title: input.title }, false)
     await show(tx, inserted, true)
     await notice(tx, inserted, 'inbox-start')
     await wake.notify(tx, accountId)
@@ -2270,7 +2274,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         const builds = builder?.data ? canBuild(builder.data) : false
         const queuedHere = await tx.query<Pick<RunRow, 'id' | 'kind' | 'work' | 'factory' | 'document_id' | 'bound' | 'mode' | 'agent' | 'machine_id' | 'started_by'>>(
           `select id, kind, work, factory, document_id, bound, mode, agent, machine_id, ${STARTER} from runs_runs where account_id = $1 and state = 'queued' and not (id = any($4))
-             and (bound is not null or ((machine_id is null or machine_id = $3) and case when work is null then agent = any($2) else $5 end)) order by turn is null, n`,
+             and (bound is not null or ((machine_id is null or machine_id = $3) and case when work is null then agent = any($2) else $5 end)) order by turn is null, work->>'quiet' is not null, n`,
           [poll.accountId, usable, poll.machineId, poll.running, builds],
         )
         const known = facts?.settings && queuedHere.rows.length > 0 ? await chooserFacts(tx, poll.accountId, facts.computers, facts.settings) : null
@@ -2633,12 +2637,12 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     await settle(tx, row)
   }
 
-  async function refusal(tx: Tx, accountId: AccountId, action: WorkSpec['action']): Promise<{ reason: string; error: string } | null> {
-    return (await machines.switchedOff(tx, accountId)) ?? (action === 'deliver' ? null : rules.buildGate(tx, accountId))
+  async function refusal(tx: Tx, accountId: AccountId, gated: boolean): Promise<{ reason: string; error: string } | null> {
+    return (await machines.switchedOff(tx, accountId)) ?? (gated ? rules.buildGate(tx, accountId) : null)
   }
 
   async function stoppedBySwitch(tx: Tx, row: RunRow): Promise<boolean> {
-    const off = row.work ? await refusal(tx, row.account_id, row.work.action) : row.factory && (await machines.switchedOff(tx, row.account_id))
+    const off = row.work ? await refusal(tx, row.account_id, isGated(row.work)) : row.factory && (await machines.switchedOff(tx, row.account_id))
     if (!off) return false
     if (!row.work) {
       await endWithoutRunner(tx, row, off)
@@ -2813,7 +2817,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     let count = 0
     for (const { account_id: accountId } of rows) {
       count += await db.tx(async tx => {
-        if (!(await refusal(tx, accountId, 'build'))) return 0
+        if (!(await refusal(tx, accountId, true))) return 0
         const queued = await tx.query<RunRow>(`select ${COLUMNS} from runs_runs where account_id = $1 and state = 'queued' and (work is not null or factory is not null) order by n for update skip locked`, [accountId])
         let stopped = 0
         for (const row of queued.rows) if (await stoppedBySwitch(tx, row)) stopped++
