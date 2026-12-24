@@ -4,10 +4,10 @@ import { HttpError, type AccountId, type MachineId, type Queryable, type Tx } fr
 import type { Block, WorkAttempt, WorkAttemptContent, WorkOrder, WorkReview, WorkTarget } from '../../../../shared/index.ts'
 import type { RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import { answersToPass } from './answers.ts'
+import { allAnswers, answersToPass } from './answers.ts'
 import { recordId, requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
-import { quiet } from './githubText.ts'
+import { publicTitle } from './githubText.ts'
 import { factIn, feedbackFor, keptGuidance, readLogs, resultsOf } from './feedback.ts'
 import { buildPrompt, tooLong, type Earlier } from './prompt.ts'
 import { requireOn } from './switch.ts'
@@ -15,7 +15,7 @@ import { requireOn } from './switch.ts'
 const MAX_SUMMARY = 20_000
 const MAX_INPUT_BYTES = 600_000
 
-const startBody = z.object({ requestId, pick: z.unknown().optional(), machine: recordId.optional(), account: recordId.optional(), model: z.string().max(64).nullish() })
+const startBody = z.object({ requestId, pick: z.unknown().optional(), machine: recordId.optional(), account: recordId.optional(), model: z.string().max(64).nullish(), answer: z.string().trim().max(100_000).optional() })
 
 const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value))
 
@@ -64,6 +64,15 @@ export function createAttempts({ requireAccount, platform, records, files, docum
     return { attempt: attempt.n, accepted, summary: attempt.summary, criteria: attempt.criteria, verdicts: review.criteria, unpassed: accepted ? [] : resultsOf(attempt, logs), head: reachable ? head : null }
   }
 
+  const answersFor = async (tx: Tx, accountId: AccountId, order: string, last: number, unsent: string | undefined) => {
+    const before = await factIn(records, tx, accountId, 'workAttempts', attemptId(order, last))
+    const sent = await runs.answersOf(tx, accountId, order)
+    const arrived = sent.some(({ attempt, answer }) => attempt === last && answer.trim() === unsent)
+    if (!before || !unsent || arrived) return allAnswers(sent, before?.answers ?? [], null)
+    const question = (await runs.buildOf(tx, accountId, { order, attempt: last }))?.question ?? ''
+    return allAnswers(sent, before.answers ?? [], { attempt: last, question, answer: unsent, withNextBuild: true })
+  }
+
   const earlierLogs = async (accountId: AccountId, id: string): Promise<ReadonlyMap<string, string>> => {
     const order = await store.read(accountId, 'workOrders', id)
     const last = order && await platform.db.tx(tx => lastReviewed(tx, accountId, order.data as WorkOrder))
@@ -88,7 +97,7 @@ export function createAttempts({ requireAccount, platform, records, files, docum
     const computer = await records.get(accountId, 'computers', target.machine, { tx })
     const checks = computer?.data?.repos?.find(repo => repo.key === repository)?.checks ?? []
     const { asked: feedback, open } = await feedbackFor(records, tx, accountId, id)
-    const answers = answersToPass(await runs.answersOf(tx, accountId, id))
+    const answers = answersToPass(await answersFor(tx, accountId, id, n - 1, asked.answer))
     const earlier = await earlierFor(tx, accountId, order, target, logs)
     const from = earlier?.head ?? null
     const prompt = await buildPrompt(
@@ -98,7 +107,7 @@ export function createAttempts({ requireAccount, platform, records, files, docum
     const run = await runs.start(accountId, {
       sessionId: session, requestId: `attempt:${attemptId(id, n)}`, projectId: order.project, title: `${order.key} ${title}`.slice(0, 200), message: `Attempt ${n}`, prompt,
       pick, model, machineId: target.machine as MachineId,
-      work: { action: 'build', order: id, key: order.key, attempt: n, title: quiet(title), repository, branch: branchFor(order.key, n, id), from, ...(from && earlier?.accepted && { acceptUnchanged: true }), account: target.account, proxy: null },
+      work: { action: 'build', order: id, key: order.key, attempt: n, title: publicTitle(title), repository, branch: branchFor(order.key, n, id), from, ...(from && earlier?.accepted && { acceptUnchanged: true }), account: target.account, proxy: null },
     }, { tx })
     const attempt: WorkAttempt = {
       id: attemptId(id, n), order: id, project: order.project, n, session, title, outOfScope, criteria, pins, target, repository, checks: checks.map(({ name, command }) => ({ name, command })), feedback, answers,

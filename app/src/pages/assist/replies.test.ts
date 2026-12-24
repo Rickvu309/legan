@@ -195,6 +195,13 @@ test('a failed reply says why: offline for a network error, a problem otherwise'
   assert.equal(reply()!.reason, 'problem')
 })
 
+test('a reply refused because the software factory is off keeps its text and says what the server said', async () => {
+  const off = 'The software factory is off. Turn it on in Settings, Software factory, then try again.'
+  reset('Use UTC')
+  await sendReply(ID, { requestId: 'req_off', text: 'Use UTC' }, failing(Object.assign(new Error(off), { status: 403, code: 'factory_off' })))
+  assert.deepEqual([reply()!.state, reply()!.text, reply()!.note], ['failed', 'Use UTC', off])
+})
+
 test('a failed reply outlives the store and comes back as a failed reply with its text', async () => {
   reset('Move it to Jan 19')
   await sendReply(ID, { requestId: 'req_k1', text: 'Move it to Jan 19' }, failing(new Error('down')))
