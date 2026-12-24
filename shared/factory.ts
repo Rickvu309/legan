@@ -352,8 +352,11 @@ export type DetectedAccount = {
   plan: string | null
   label: string
   fingerprint: string | null
+  mark?: string | null
+  address?: AccountAddress | null
   expiresAt: string | null
 }
+export type AccountAddress = { host: string; custom: boolean }
 
 export type AgentAccount = {
   id: string
@@ -363,6 +366,8 @@ export type AgentAccount = {
   plan: string | null
   label: string
   person?: string | null
+  source?: string
+  address?: AccountAddress | null
   state: AgentAccountState
   connectedAt: string | null
   checkedAt: string | null
