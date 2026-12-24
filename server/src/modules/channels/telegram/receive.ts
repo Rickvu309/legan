@@ -5,7 +5,7 @@ import type { Hook } from './bots.ts'
 import { sameSecret } from '../crypto.ts'
 import { storeInbound, type Decision, type Stored } from '../store.ts'
 import { telegramHeard } from './heard.ts'
-import { originOf } from './origin.ts'
+import { voiceOf } from './origin.ts'
 import { telegramRef } from '../refs.ts'
 import { SAY_TOPIC, type Say } from './say.ts'
 import { classify, type Classified, type TelegramMessage, type TelegramUpdate } from './telegram.ts'
@@ -21,6 +21,7 @@ export type TelegramPayload = {
   origin?: Origin
   sentAt?: number
   bare?: true
+  viaBot?: true
 }
 
 export const ARMED_MS: number = 30 * 60_000
@@ -121,7 +122,7 @@ export class RaceLost extends Error {}
 export async function receiveTelegram(platform: Platform, conversation: BotHandle, hook: Hook, update: TelegramUpdate): Promise<Stored> {
   const m = update.message
   const message = m ? classify(m, hook.username) : null
-  const origin = m ? originOf(m) : 'outside'
+  const { origin, bare } = m ? voiceOf(m) : { origin: 'outside' as const, bare: false }
   const payload: TelegramPayload = {
     botId: hook.botId,
     updateId: update.update_id,
@@ -132,6 +133,8 @@ export async function receiveTelegram(platform: Platform, conversation: BotHandl
     message: message?.kind === 'start' ? { kind: 'start', code: null } : message,
     origin,
     ...(m?.date && { sentAt: m.date }),
+    ...(bare && { bare }),
+    ...(m?.raw['via_bot'] !== undefined && { viaBot: true }),
   }
   const album = m?.media_group_id ? `${hook.botId}:${m.chat.id}:${m.media_group_id}` : null
   const heard = telegramHeard(payload)
@@ -139,6 +142,7 @@ export async function receiveTelegram(platform: Platform, conversation: BotHandl
   const writtenAt = m?.date ? new Date(m.date * 1000) : null
   const route = typed === null ? 'work' : await conversation.route(hook.accountId, typed)
   return platform.db.tx(async tx => {
+    if (m && isOwner(hook, m)) await conversation.lock(tx, hook.accountId)
     const { decision, effect } = await decide(tx, platform, conversation, hook, update, message, route)
     const result = await storeInbound(tx, conversation, { channel: 'telegram', sourceId: `${hook.botId}:${update.update_id}`, rawFileKey: null, payload, receivedAt: platform.clock.now(), album }, decision, heard && { ...heard, origin })
     if (result.stored && effect && !(await effect(tx))) throw new RaceLost('The chat was linked at the same moment.')

@@ -70,7 +70,7 @@ function Body({ entry, work, give }: { entry: BotEntry; work: Work | null; give:
   return work ? <SettingsCard flush className="bot-card"><WorkHead work={work} /><Stack className="bot-content" gap={3}>{said}</Stack></SettingsCard> : said
 }
 
-function Message({ entry, work, give, latest, shown, show, remove }: { entry: BotEntry; work: Work | null; give: Give | null; latest: boolean; shown: boolean; show: () => void; remove: () => void }) {
+function Message({ entry, work, give, latest, shown, show, remove, less, settings }: { entry: BotEntry; work: Work | null; give: Give | null; latest: boolean; shown: boolean; show: () => void; remove: () => void; less: () => void; settings: () => void }) {
   const tapped = useRef(false)
   const mine = entry.author === 'person' && entry.kind === 'message'
   const why = [heldWhy(entry), entry.kind === 'notice' && noticeWhy(entry)].filter(Boolean).join(' ')
@@ -86,6 +86,10 @@ function Message({ entry, work, give, latest, shown, show, remove }: { entry: Bo
         <Text size="xs" tone="muted" tabular>{from ? `${from}, ${time}` : time}</Text>
         <ActionMenu label={`Message actions, ${time}`} align={mine ? 'end' : 'start'} items={[
           ...(entry.text ? [{ id: 'copy', label: 'Copy message', icon: 'copy', onSelect: () => copyWithToast(entry.text ?? '', 'Message copied') }] : []),
+          ...(entry.kind === 'notice' ? [
+            ...(noticeWhy(entry) && !entry.content['less'] ? [{ id: 'less', label: 'Less of this', icon: 'bell', onSelect: less }] : []),
+            { id: 'settings', label: 'Bot settings', icon: 'gear', onSelect: settings },
+          ] : []),
           { id: 'delete', label: 'Delete message', icon: 'trash', danger: true, onSelect: remove },
         ]} />
       </div>
@@ -129,13 +133,13 @@ function Welcome() {
       <Said text={'Hi, I’m Legan. Ask me a question, or give me work to do. I do the work on your computer and tell you when I need you.\n\nI read what you send me here. I also read your issues, projects and documents.'} />
       {!connected && <Said text="Would you like to talk to me on your phone too? Connect Telegram, and this conversation continues there." />}
       <Inline wrap className="bot-welcome">
-        {connected ? <Text><Icon name="check" /> Telegram connected</Text> : <Button icon="telegram" onClick={() => navigate('/settings/connections/telegram')}>Connect Telegram</Button>}
+        {connected ? <Text><Icon name="check" /> Telegram connected</Text> : <Button icon="telegram" onClick={() => navigate('/bot/telegram')}>Connect Telegram</Button>}
       </Inline>
     </article>
   )
 }
 
-export function Conversation({ loaded: { entries, more, older, state }, store, source, needs, now }: { loaded: Loaded; store: ConversationStore; source: Source; needs: readonly Need[] | null; now: Date }) {
+export function Conversation({ loaded: { entries, more, older, state }, store, source, needs, now, settings }: { loaded: Loaded; store: ConversationStore; source: Source; needs: readonly Need[] | null; now: Date; settings: () => void }) {
   const [shown, setShown] = useState<string | null>(null)
   const issues = useStore(s => s.issues)
   const sessions = useStore(s => s.agentSessions)
@@ -183,7 +187,7 @@ export function Conversation({ loaded: { entries, more, older, state }, store, s
   const stop = () => {
     if (answering) source.stop(answering.turn).catch(() => toast('Couldn’t stop the answer', { tone: 'error' }))
   }
-  const remove = async (id: string) => { if (await removeMessage(id, source, store)) pane.current?.focus({ preventScroll: true }) }
+  const remove = async (entry: BotEntry) => { if (await removeMessage(entry, source, store)) pane.current?.focus({ preventScroll: true }) }
   const give: Give = (entry, choice) => {
     outbox.send(choice.label, [], last?.id ?? null, { to: entry.id, is: choice.id })
     pane.current?.focus({ preventScroll: true })
@@ -213,7 +217,8 @@ export function Conversation({ loaded: { entries, more, older, state }, store, s
               {(i > 0 || !more) && <Break entry={entry} before={entries[i - 1]} needs={needs} now={now} />}
               <Message entry={entry} work={entry.itemId && places.get(entry.itemId) === entry.id ? itemWork(entry.itemId, issues, sessions) : null}
                 give={on && !waiting.some(message => message.answer?.to === entry.id) ? give : null}
-                latest={i === entries.length - 1 && !waiting.length && !answering} shown={shown === entry.id} show={() => setShown(shown === entry.id ? null : entry.id)} remove={() => void remove(entry.id)} />
+                latest={i === entries.length - 1 && !waiting.length && !answering} shown={shown === entry.id} show={() => setShown(shown === entry.id ? null : entry.id)} remove={() => void remove(entry)} settings={settings}
+                less={() => { source.less(entry.id).then(store.refresh, () => toast('Couldn’t change these notices', { tone: 'error' })) }} />
             </Fragment>
           ))}
           {waiting.map((message, i) => (

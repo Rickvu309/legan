@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { readAccount } from '../accounts.mjs'
 import { FIX, UNIX, builder } from './builder.mjs'
-import { calls } from './fake-agents.mjs'
+import { OWN_SIGN_INS, SAME_SIGN_INS, SIGN_IN_NAMES, calls, signInBelow } from './fake-agents.mjs'
 import { setup, types, withEnv } from './harness.mjs'
 
-for (const name of ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'CODEX_API_KEY']) delete process.env[name]
+for (const name of SIGN_IN_NAMES) delete process.env[name]
 
 const PERSON = { loggedIn: true, authMethod: 'claude.ai', email: 'minh.tran@example.com', orgId: 'org-1', subscriptionType: 'max' }
 const plant = (ctx, agent, value) => writeFileSync(join(ctx.dir, `${agent}.account.json`), JSON.stringify(value))
@@ -109,4 +109,46 @@ test('a build holds to the same rule, before the start and at it, and leaves no 
   refused({ last: await b.last(b.order('wait()', { attempt: 2 }, { signIn: source })) }, 'account_changed', /started with an API key instead/)
   process.env.LEGAN_FAKE_AUTH = JSON.stringify({ ...PERSON, email: 'lan@example.org' })
   refused({ last: await b.last(b.order(FIX, { attempt: 3 }, { signIn: source })) }, 'account_changed', /signed in another way/)
+})
+
+async function withOwn(t, settings, method, env = {}) {
+  withEnv(t, { LEGAN_FAKE_BELOW: signInBelow, LEGAN_FAKE_KEY_SOURCE: method === 'api_key_helper' ? 'apiKeyHelper' : 'none', ...env })
+  const b = await builder(t)
+  mkdirSync(process.env.CLAUDE_CONFIG_DIR, { recursive: true })
+  writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'settings.json'), JSON.stringify(settings))
+  const source = await sourceOf(b)
+  assert.equal(source.method, method)
+  return { ...b, source }
+}
+
+for (const [own, settings, method, env] of OWN_SIGN_INS) test(`a build does not start when the person’s own settings sign in with ${own}, and says why`, UNIX, async t => {
+  const b = await withOwn(t, settings, method, env)
+  for (const [attempt, signIn] of [[1, b.source], [2, undefined]]) {
+    const order = b.order(FIX, { attempt }, { signIn })
+    const last = await b.last(order)
+    refused({ last }, 'agent_signed_out', /isn't signed in for builds.* the account this work was sent to\. .*doesn't count/)
+    assert.ok(!last.error.includes('PLANTED'))
+    assert.ok(!existsSync(join(b.home.work, order.id, 'code')), 'no copy was made')
+  }
+})
+
+for (const [own, settings, method, env] of SAME_SIGN_INS) test(`a build starts when the person’s own settings have ${own}`, UNIX, async t => {
+  const b = await withOwn(t, settings, method, env)
+  const last = await b.last(b.order(FIX, {}, { signIn: b.source }))
+  assert.equal(last.type, 'done', last.error)
+})
+
+test('a build sent to an address that is only in the person’s own settings does not start; the same address on the computer itself runs it', UNIX, async t => {
+  withEnv(t, { LEGAN_FAKE_AUTH: JSON.stringify({ loggedIn: true, authMethod: 'oauth_token' }), LEGAN_FAKE_KEY_SOURCE: 'none' })
+  const b = await builder(t)
+  const env = { ANTHROPIC_BASE_URL: 'https://ai.example.net/team', ANTHROPIC_AUTH_TOKEN: 'PLANTED-token' }
+  mkdirSync(process.env.CLAUDE_CONFIG_DIR, { recursive: true })
+  writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'settings.json'), JSON.stringify({ env }))
+  const source = await sourceOf(b)
+  assert.equal(source.address, 'ai.example.net')
+  const order = b.order(FIX, {}, { signIn: source })
+  refused({ last: await b.last(order) }, 'agent_signed_out', /isn't signed in for builds on this computer.*\. .*a model address that is only there/)
+  assert.ok(!existsSync(join(b.home.work, order.id, 'code')), 'no copy was made')
+  withEnv(t, env)
+  assert.equal((await b.last(b.order(FIX, { attempt: 2 }, { signIn: source }))).type, 'done')
 })

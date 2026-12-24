@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { buildArgs, packageEnv } from '../agents.mjs'
+import { buildArgs, PACKAGE_HOMES, packageEnv } from '../agents.mjs'
 import { packageLists } from '../place.mjs'
 import { forgetOld } from '../work.mjs'
-import { FIX, UNIX, builder, editOnly } from './builder.mjs'
+import { FIX, SLOW_BUILD, UNIX, builder, editOnly } from './builder.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { commit, put, run } from './git-fixture.mjs'
 import { eventually } from './harness.mjs'
@@ -33,7 +33,7 @@ const next = (b, work, from) => b.order(work, { attempt: 2, from })
 test('the install runs first with the internet, and the agent and the checks both find what it left, without it', UNIX, async t => {
   const b = await installing(t, { checks: ['grep -q installed deps/tool && grep -q module "$HOME/kept/module"'] })
   const task = b.order(`const home = '.git/legan-home'; if (!fs.readFileSync('deps/tool', 'utf8') || !fs.readFileSync(home + '/kept/module', 'utf8')) throw 1; ${FIX}`)
-  const done = await b.last(task)
+  const done = await b.last(task, SLOW_BUILD)
   assert.equal(done.type, 'done', JSON.stringify(done))
   assert.deepEqual([done.evidence.checks[0].status, done.evidence.files.map(f => f.path), done.evidence.packages], ['passed', ['src/sum.js'], undefined])
   const online = b.calls.filter(call => call.online !== undefined).map(({ command, online }) => [command.slice(0, 8), online])
@@ -199,11 +199,11 @@ test('an install that swaps the build folder for a link ends the build', UNIX, a
 test('no command of a build gets the kept folder: only the copying may read it', UNIX, async t => {
   const b = await installing(t, { checks: ['true'] })
   await b.last(b.order(FIX))
-  const kept = realpathSync(b.home.work)
+  const [folder] = b.folders('order-')
   const commands = b.calls.filter(call => call.online !== undefined)
   assert.equal(commands.length, 2)
   for (const { reads, writes = [], hidden } of commands) {
-    assert.ok(![...reads, ...writes].some(path => path.startsWith(kept)))
+    assert.deepEqual([...reads, ...writes].filter(path => path.startsWith(b.home.work)), [join(folder, 'git/objects')])
     assert.deepEqual(hidden, [b.home.home])
   }
 })
@@ -239,6 +239,27 @@ test('the agent is told where its packages are, and tools that name their folder
   const codex = buildArgs({ agent: 'codex', commands: true, packages: home }).join('\n')
   assert.ok(codex.includes(`shell_environment_policy.set.GOPATH="${home}/go"`) && codex.includes(`HOME=${home}`))
   for (const args of [buildArgs({ agent: 'claude', commands: true }), buildArgs({ agent: 'codex', commands: true })]) assert.ok(!args.join('\n').includes('packages of this repository'))
+})
+
+test('commands of the agent see every variable that names a package folder', UNIX, t => {
+  const home = join(process.env.TMPDIR ?? '/tmp', `legan-named-${process.pid}`)
+  const before = { ...process.env }
+  for (const folder of Object.values(PACKAGE_HOMES)) mkdirSync(join(home, folder), { recursive: true })
+  const names = Object.keys(packageEnv(home))
+  t.after(() => {
+    rmSync(home, { recursive: true, force: true })
+    for (const name of names) if (Object.hasOwn(before, name)) process.env[name] = before[name]; else delete process.env[name]
+  })
+  for (const name of names) process.env[name] = '/their/own'
+  assert.ok(Object.keys(PACKAGE_HOMES).every(name => names.includes(name)))
+  const seen = packages => {
+    const claude = buildArgs({ agent: 'claude', commands: true, packages })
+    const hidden = JSON.parse(claude[claude.indexOf('--settings') + 1]).sandbox.credentials.envVars.map(({ name }) => name)
+    const only = JSON.parse(buildArgs({ agent: 'codex', commands: true, packages }).find(arg => arg.startsWith('shell_environment_policy.include_only=')).split('=')[1])
+    return [names.filter(name => !hidden.includes(name)), names.filter(name => only.includes(name))]
+  }
+  assert.deepEqual(seen(home), [names, names])
+  assert.deepEqual(seen(null), [[], []])
 })
 
 test('the files that list packages are known by name', () => {

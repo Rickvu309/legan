@@ -15,6 +15,7 @@ export type PromptInput = {
   document: PromptDocument | null
   project: PromptProject | null
   sources: PromptSources
+  leftOut?: number
   attached: readonly string[]
   held: readonly string[]
   earlier: readonly PromptMessage[]
@@ -87,7 +88,7 @@ function list(heading: string, pieces: Piece[]): string | null {
   return shown.length ? [heading, ...shown.map(listed)].join('\n') : null
 }
 
-function contextParts({ issue, project, sources, attached, held, resuming, retry, outside }: PromptInput) {
+function contextParts({ issue, project, sources, leftOut = 0, attached, held, resuming, retry, outside }: PromptInput) {
   const piece = versioned(resuming ? held : [], outside)
   const item = (i: PromptIssue) => piece(i.id, `${i.id}: ${i.title}`, textLines(i.description))
   const work = issue && item(issue)
@@ -105,6 +106,7 @@ function contextParts({ issue, project, sources, attached, held, resuming, retry
     sources: [
       list('Documents to use. Their text is below; they are not in this folder.', documents),
       list('Work items to use:', issues),
+      leftOut > 0 && `${leftOut === 1 ? 'One linked work item is private and was' : 'Some linked work items are private and were'} left out. Say so in your answer if that matters.`,
       again.length > 0 && ['Also use these. They have not changed, and their text is earlier in this conversation:', ...again.map(p => `- ${p.title}`)].join('\n'),
     ].filter(Boolean).join('\n'),
   }

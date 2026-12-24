@@ -3,19 +3,21 @@ import { mkdir, rm } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { keyDiffers, limitNow, signInRefused, signedInNow, watchAccounts } from './accounts.mjs'
+import { buildSignInProblem, keyDiffers, limitNow, signInRefused, signedInNow, watchAccounts } from './accounts.mjs'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, buildProblem, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsOf, withModels } from './agents.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
 import { CHECK_FILE, DECK_CHECK_FILE, REPORT_FILE, changedFiles, checkReply, copyDraft, forgetCheck, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
+import { endLeft } from './family.mjs'
 import { alive } from './home.mjs'
 import { createHubJoin } from './hub-join.mjs'
 import { sendHubUsage } from './hub-usage-send.mjs'
-import { WINDOWS, endTree, killTree, launch } from './launch.mjs'
+import { WINDOWS, killTree, startKept } from './launch.mjs'
 import { createEnding, limitFields } from './limits.mjs'
 import { createProxyHost, proxiedAgent } from './proxy.mjs'
 import { errorLine, redactAll } from './redact.mjs'
-import { forgetSources, openSource, secretsOf } from './source.mjs'
+import { reportSources } from './own-sources.mjs'
+import { forgetSources, managedSettings, openSource, secretsOf } from './source.mjs'
 import { reportRepos, savedRepos } from './repos.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
 import { contained, sandboxProblem } from './sandbox.mjs'
@@ -49,7 +51,7 @@ export function createRunner({
   home, api, commands = { claude: 'claude', codex: 'codex' }, log = line => console.log(line),
   killGraceMs = 3000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, clock = Date.now,
   probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, modelListMs, compactBytes = 1 << 20, version, saveDelayMs = 250, transfers = 4, checkMs = 3 * 60 * 1000, draftWaitMs = 2000, onNewest = () => {},
-  buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, sandbox = { problem: sandboxProblem, contained }, network = tailnetOf(api.origin),
+  buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, sandbox = { problem: sandboxProblem, contained }, network = tailnetOf(api.origin), managed = managedSettings,
 } = {}) {
   const state = home.readState()
   state.folders ??= {}
@@ -74,15 +76,17 @@ export function createRunner({
   let { blocked } = state
   const secrets = [home.readConfig()?.token].filter(Boolean)
   const hide = found => { for (const secret of found) if (!secrets.includes(secret)) secrets.push(secret) }
-  try { hide(Object.values(home.readSources()).flatMap(secretsOf)) } catch (error) { log(error.message) }
+  const hideKeys = (say = () => {}) => { try { hide(Object.values(home.readSources()).flatMap(secretsOf)) } catch (error) { say(error.message) } }
+  hideKeys(log)
   let polling = null
+  let sourcesOpen = false
   let wellSince = null
   const { promise: done, resolve: finished, reject: failed } = Promise.withResolvers()
 
   let saveTimer = null
 
   const line = record => JSON.stringify(record) + '\n'
-  const metaOf = r => ({ id: r.id, leaseToken: r.leaseToken, folder: r.folder, agent: r.agent, state: r.state, seq: r.seq, ...(r.chat && { chat: true }), ...(r.pid && { pid: r.pid, command: r.command }) })
+  const metaOf = r => ({ id: r.id, leaseToken: r.leaseToken, folder: r.folder, agent: r.agent, state: r.state, seq: r.seq, ...(r.chat && { chat: true }), ...(r.pid && { pid: r.pid, command: r.command }), ...(r.kept && { kept: r.kept }) })
 
   let snapshotted = null
 
@@ -341,6 +345,11 @@ export function createRunner({
     return event
   }
 
+  const keptBy = run => kept => {
+    run.kept = kept
+    save(run, true)
+  }
+
   function sourceOf(run) {
     if (!run.source) return null
     if (run.agent !== 'claude' || run.job?.proxy) throw Object.assign(new Error('Legan can’t use this AI source for this work.'), { reason: 'source_unsupported' })
@@ -356,11 +365,15 @@ export function createRunner({
     return error !== null && (source.refused() || signInRefused(run.agent, error) || /API Error: 403\b/.test(error)) ? { error: 'The AI source refused its key. Check the key on that computer, then try again.', reason: 'source_refused' } : null
   }
 
+  async function signInProblem({ agent, signIn, source }) {
+    return await accounts.problem(agent, signIn) ?? (agent === 'claude' && !source ? buildSignInProblem({ command: commands[agent], home, sent: signIn }) : null)
+  }
+
   function agentFor(run, source) {
     const { agent, job } = run
-    const start = localAgent({ commands, sandboxed: !blocked, killGraceMs, source, refusalIn: line => keyDiffers(agent, run.signIn?.method, line), onSpawn(child, command) { Object.assign(run, { child, pid: child.pid, command }); save(run, true) } })
+    const start = localAgent({ commands, sandboxed: !blocked, killGraceMs, source, refusalIn: line => keyDiffers(agent, run.signIn?.method, line), onKept: keptBy(run) })
     const runLocal = async options => {
-      const problem = await accounts.problem(agent, run.signIn)
+      const problem = await signInProblem(run)
       if (problem) throw Object.assign(new Error(problem.error), { reason: problem.reason })
       return start(options)
     }
@@ -379,7 +392,7 @@ export function createRunner({
     if (run.job.action === 'deliver') return deliverJob(run)
     blocked = await sandbox.problem()
     const { agent, model, prompt, job } = run
-    const refusal = needsAgentHere(run) && buildProblem({ agent, version: agents.find(a => a.id === agent)?.version, commands: !blocked })
+    const refusal = needsAgentHere(run) && (buildProblem({ agent, version: agents.find(a => a.id === agent)?.version, commands: !blocked }) ?? await signInProblem(run))
     if (refusal) throw Object.assign(new Error(refusal.error), { reason: refusal.reason })
     const source = sourceOf(run)
     return build(job, {
@@ -393,14 +406,15 @@ export function createRunner({
     return {
       id: run.id, home, blocked, secrets, signal: run.work.signal, checkMs: buildCheckMs, contained: sandbox.contained,
       repo: home.readRepos().find(repo => repo.key === run.job.repository),
+      onKept: keptBy(run), sandboxProblem: () => sandbox.problem(),
       emit: event => emit(run, event), log: line => log(`run ${run.id}: ${line}`),
       send: (path, full) => retrying(run, () => sendFile(run, { path, full })),
     }
   }
 
-  async function finishBuilt(run) {
+  async function finishBuilt(run, left = 0) {
     blocked = await sandbox.problem()
-    return checkAgain(run.built, buildContext(run))
+    return checkAgain(run.built, { ...buildContext(run), left })
   }
 
   function busy() {
@@ -460,7 +474,7 @@ export function createRunner({
   }
 
   async function spawnAgent(run) {
-    const { name, args, parser, defaultModel, envOf, reachOf } = AGENTS[run.agent]
+    const { name, args, parser, defaultModel, stopSignal, envOf, reachOf } = AGENTS[run.agent]
     const model = run.model ?? defaultModel
     const { windowsSandbox, version } = agents.find(a => a.id === run.agent) ?? {}
     let reach
@@ -492,29 +506,26 @@ export function createRunner({
     const tools = toolsOf(run, api.origin)
     let launched
     try {
-      launched = launch(commands[run.agent], args({ model, sessionId: run.resumeSessionId, windowsSandbox, tools, closed: run.closed, chat: run.chat, web: run.web, source, ...reach }), { cwd: run.cwd, stdio: ['pipe', 'pipe', 'pipe'], env: { ...(source ? source.env(process.env) : process.env), ...envOf?.(), ...tools?.env, ...(temp && { TMPDIR: temp, ...(WINDOWS && { TEMP: temp, TMP: temp }) }) } })
+      launched = startKept(commands[run.agent], args({ model, sessionId: run.resumeSessionId, windowsSandbox, tools, closed: run.closed, chat: run.chat, web: run.web, source, ...reach }), { cwd: run.cwd, stopSignal: stopSignal ?? 'SIGTERM', graceMs: killGraceMs, onKept(record) { source?.usedBy(record.child.pid); keptBy(run)(record) }, env: { ...(source ? source.env(process.env) : process.env), ...envOf?.(), ...tools?.env, ...(temp && { TMPDIR: temp, ...(WINDOWS && { TEMP: temp, TMP: temp }) }) } })
     } catch (error) {
       void drop()
       return dispatch(run, { type: 'fail', error: `Couldn't start ${name}: ${error.message}` })
     }
-    if (!launched?.child.pid) void drop()
+    if (!launched) void drop()
     if (!launched) return dispatch(run, { type: 'fail', error: `Couldn't start ${name}: it isn't installed on this computer in a way Legan can start.` })
-    const { child, identity: command } = launched
-    Object.assign(run, { child, pid: child.pid, command })
-    if (!child.pid) {
-      child.once('error', error => dispatch(run, { type: 'fail', error: `Couldn't start ${name}: ${error.message}` }))
-      return
-    }
-    source?.usedBy(child.pid)
+    const { child, identity: command, stop } = launched
+    Object.assign(run, { child, stop, over: launched.closed, ...(command && { pid: child.pid, command }) })
     dispatch(run, { type: 'spawned' })
     const parse = parser({ cwd: run.cwd, streams: run.streams })
     const named = event => event.type === 'started' && !event.model && model ? { ...event, model } : event
     const ending = createEnding()
     let stderr = ''
+    let differs = null
     const lines = createInterface({ input: child.stdout })
     lines.on('line', line => {
-      const differs = keyDiffers(run.agent, run.signIn?.method, line)
-      if (differs) return run.state === 'running' && dispatch(run, { type: 'fail', ...differs })
+      if (differs) return
+      differs = keyDiffers(run.agent, run.signIn?.method, line)
+      if (differs) return kill(run)
       if (source?.refuses(line)) kill(run)
       for (const event of parse(line)) {
         if (ending.take(event)) {
@@ -530,13 +541,14 @@ export function createRunner({
       }
     })
     child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-2000) })
-    child.on('error', error => { stderr ||= error.message })
-    child.stdin.on('error', () => {})
     child.stdin.end(run.prompt)
-    child.on('close', code => {
+    void launched.closed.then(({ code, error, left }) => {
       void drop()
+      if (left) log(`run ${run.id}: ${left} of the processes that ${name} started could not be ended.`)
+      if (error) return dispatch(run, run.state === 'stopping' ? { type: 'closed' } : { type: 'fail', error: `Couldn't start ${name}: ${error}` })
+      if (differs && run.state === 'running') return dispatch(run, { type: 'fail', ...differs })
       if (!run.check || (ending.outcome?.type === 'done' && !run.overdue && run.state === 'running')) return closed(code)
-      void closedInCheck(code)
+      return closedInCheck(code)
     })
     async function closedInCheck(code) {
       run.reportOpen?.resolve(false)
@@ -698,11 +710,11 @@ export function createRunner({
 
   function kill(run) {
     if (run.job) return run.work.abort()
-    endTree(run.child, killGraceMs, AGENTS[run.agent]?.stopSignal)
+    run.stop?.()
   }
 
   async function killOrphan(pid, command) {
-    if (pid && command) await endAgent(pid, basename(command))
+    if (WINDOWS && pid && command) await endAgent(pid, basename(command))
   }
 
   async function endAgent(pid, mark) {
@@ -738,12 +750,13 @@ export function createRunner({
         void flush(run)
         continue
       }
+      const left = run.kept ? await endLeft(run.kept, killGraceMs) : 0
       if (run.state === 'uploading' && canCheckAgain(run.built)) {
         log(`run ${run.id}: its build was saved before the runner stopped, so its checks run again.`)
         run.job = run.built.job
         Object.assign(run, { built: { ...run.built, restarts: (run.built.restarts ?? 0) + 1 }, savedBuilt: false })
         save(run)
-        follow(run, finishBuilt(run))
+        follow(run, finishBuilt(run, left))
         void flush(run, true)
         continue
       }
@@ -852,7 +865,9 @@ export function createRunner({
   }
 
   function facts() {
-    return { agents: agents.map(({ windowsSandbox: _sandbox, ...agent }) => agent), accounts: accounts.report(), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), hub: hub.facts(), ...(gitHub && { github: gitHub }), closes: true }
+    hideKeys()
+    const sources = reportSources(home, { managed })
+    return { agents: agents.map(({ windowsSandbox: _sandbox, ...agent }) => agent), accounts: accounts.report(), ...(sources?.length && !sourcesOpen ? { sourcesHeld: true } : { sources }), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), hub: hub.facts(), ...(gitHub && { github: gitHub }), closes: true }
   }
 
   let looking = null
@@ -964,6 +979,7 @@ export function createRunner({
         }
       }
       hub.heard(answer?.hub)
+      sourcesOpen = answer?.sources === true
       if (answer?.newestRunner) onNewest(answer.newestRunner)
     }
   }
@@ -1001,11 +1017,10 @@ export function createRunner({
       return done
     },
     async close() {
-      const children = [...runs.values()].map(r => r.child).filter(c => c && c.exitCode === null && c.signalCode === null)
       stop('closed')
       for (const run of runs.values()) { clearInterval(run.beat); kill(run) }
       if (saveTimer) saveAll()
-      await Promise.all([...children.map(c => new Promise(ok => c.once('close', ok))), ...[...runs.values(), ...jobs].map(r => r.working), host.close()])
+      await Promise.all([...[...runs.values(), ...jobs].flatMap(r => [r.over, r.working]), host.close()])
       if (saveTimer) saveAll()
       journals.closeAll()
     },

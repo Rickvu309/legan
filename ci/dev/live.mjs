@@ -4,6 +4,8 @@ import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
+import { appsIn } from '../ops/release/address.mjs'
+import { readList } from '../products.mjs'
 import { failuresOf } from './land.mjs'
 import { conditionalReader, knobOf, limitGuard, pacer, splitResponse } from './poll.mjs'
 
@@ -14,8 +16,10 @@ const FIND_MS = 15000
 const FIND_TRIES = 20
 const SETTLE_TRIES = 10
 
+export const ADDRESSES = ['auto', 'site', ...appsIn(readList(join(import.meta.dirname, '../..'))).map(app => app.key)]
+
 export const USAGE = `Usage:
-  node ci/dev.mjs live [--address auto|legan.app|task.legan.app] [--stack [--ref <branch>]] [--no-wait] [--json]
+  node ci/dev.mjs live [--address ${ADDRESSES.join('|')}] [--stack [--ref <branch>]] [--no-wait] [--json]
 
 Starts .github/workflows/${WORKFLOW} on main, which runs node ci/verify.mjs live check on a GitHub runner: it follows
 old links from https://legan.app, then walks the live app with the steps in ci/verify/live/check.steps, signed in as the account whose workspace is
@@ -24,8 +28,8 @@ and creates and deletes one plain issue in that workspace. It pairs no computer 
 It waits, prints the failing lines, downloads summary.json and the checked evidence with its pictures into
 .legan/live/<run id>/, and prints the verdict. Run it after each deploy. No browser starts on this machine.
 
-  --address     where to walk: auto (the default) is the address people use now, legan.app before the move and
-                task.legan.app after it, also once each app has its own address; name task.legan.app to walk it before the move
+  --address     where to walk: auto (the default) is the address people use now, the site before the move and
+                the main app after it, and it opens every other app too; site is legan.app, and an app's name walks that app alone
   --stack       walk a fresh local stack on the runner the same way, with a new account and no secret
   --ref         with --stack, the branch whose code runs (main when not given)
   --no-wait     print the run URL and return
@@ -193,8 +197,6 @@ function report(io, values, result) {
   if (result.files) io.out(`files   ${result.files}/ (summary.json, and the evidence with its pictures)`)
   io.out(result.verdict)
 }
-
-export const ADDRESSES = ['auto', 'legan.app', 'task.legan.app']
 
 export function targetOf(values) {
   if (values.ref !== undefined && !values.stack) throw new Stop(2, `--ref goes with --stack: the site check runs only from main.\n${USAGE}`)

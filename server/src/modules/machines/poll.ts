@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { MachineGitHub, MachineProxy, MachineRepository } from '../../../../shared/index.ts'
 import { readableAccounts } from './accounts.ts'
+import { readableSources } from './own-sources.ts'
 import { withMinimum } from './minimum.ts'
 
 export const MAX_REPOS = 100
@@ -35,9 +36,10 @@ const repoSchema = z.object({
   host: z.enum(['github', 'other']).catch('other'),
   install: text(500).optional().catch(undefined),
   tests: z.array(text(200)).max(10).optional().catch(undefined),
+  env: z.array(z.string().regex(/^[a-z_][a-z0-9_]{0,99}$/i)).max(50).optional().catch(undefined),
   checks: z.array(checkSchema).max(MAX_CHECKS).optional().transform(value => value ?? []),
   problem: z.string().optional().transform(value => value === undefined ? undefined : readable(value) ? value.trim().slice(0, 300) || 'Something is wrong with it.' : 'Something is wrong with it.'),
-}).transform(({ problem, install, tests, ...repo }): MachineRepository => ({ ...repo, ...(install && { install }), ...(tests?.length && { tests }), ...(problem && { problem }) }))
+}).transform(({ problem, install, tests, env, ...repo }): MachineRepository => ({ ...repo, ...(install && { install }), ...(tests?.length && { tests }), ...(env?.length && { env }), ...(problem && { problem }) }))
 
 function readableRepos(value: unknown): MachineRepository[] | null {
   if (!Array.isArray(value)) return null
@@ -73,6 +75,8 @@ export const pollBody = (loopback: boolean) => z.object({
   commands: z.boolean().nullable().optional().catch(null).transform(value => value ?? null),
   closes: z.boolean().optional().catch(false).transform(value => value === true),
   accounts: z.unknown().optional().transform(readableAccounts),
+  sources: z.unknown().optional().transform(readableSources),
+  sourcesHeld: z.literal(true).optional().catch(undefined),
   github: z.unknown().optional().transform(value => gitHubSchema.parse(value ?? null)),
   hub: z.unknown().optional(),
   proxy: z.unknown().optional().transform(value => proxySchema(loopback).parse(value ?? null)),

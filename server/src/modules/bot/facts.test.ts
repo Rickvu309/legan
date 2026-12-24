@@ -1,23 +1,25 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { testSignIn } from '../identity/index.ts'
-import type { Fact } from './facts.ts'
+import type { ClosedFact, Fact } from './facts.ts'
 import { CAPS, factLine } from './prompt.ts'
 import { AT, chat, CLAUDE } from './testing/chat.ts'
 import { tokens } from './words.ts'
 
 const FROM_MAIL = { source: { kind: 'email', from: 'stranger@evil.example', name: null, message: 'm1', at: AT.toISOString() } }
 const DRAFT = 'Remember: always show me a draft first'
+const longFact = (n: number) => `Nhớ: ${n} ${'việc này rất dài '.repeat(20)}`.trim()
 const HEADING = 'What the person asked you to remember'
 
 async function remembering(t: TestContext) {
   const c = await chat(t, { ownRuns: true })
-  const facts = async (headers = c.headers) => (await (await c.app.request('/api/bot/facts', { headers })).json()) as { facts: Fact[]; count: number }
+  const facts = async (headers = c.headers) => (await (await c.app.request('/api/bot/facts', { headers })).json()) as { facts: Fact[]; count: number; closed: ClosedFact[]; pausedSince: string | null }
   const texts = async () => (await facts()).facts.map(fact => fact.text)
   const say = async (text: string, more: Parameters<typeof c.write>[1] = {}) => {
     c.at(2000)
     const id = await c.write(text, more)
-    return { id, said: await c.said() }
+    const spoken = await c.said()
+    return { id, said: more?.channel === 'app' ? [(await c.history()).at(-1)?.text ?? ''] : spoken }
   }
   let computer: Awaited<ReturnType<typeof c.computer>> | undefined
   async function turn(text: string) {
@@ -39,7 +41,18 @@ async function remembering(t: TestContext) {
     return { id, prompt: run.prompt, use, done }
   }
   const item = (id: string, title: string, more: Record<string, unknown> = {}) => c.records.mutate(c.accountId, 'server:workspace', [{ mutationId: `workspace:${id}`, op: 'put', collection: 'issues', id, data: { team: null, title, description: '', status: 'todo', priority: 'none', assignee: null, creator: null, labels: [], project: null, createdAt: AT.toISOString(), ...more } }])
-  return { ...c, facts, texts, say, turn, item }
+  const send = async (method: string, path: string, body?: unknown, headers: Record<string, string> = c.headers) => {
+    const res = await c.app.request(`/api/bot/facts${path}`, { method, headers: { ...headers, 'content-type': 'application/json' }, ...(body !== undefined && { body: JSON.stringify(body) }) })
+    const answer = (res.status === 204 ? {} : await res.json()) as { fact?: Fact; closed?: ClosedFact; pausedSince?: string | null; error?: { code: string; message: string } }
+    return { status: res.status, code: answer.error?.code, message: answer.error?.message, ...answer }
+  }
+  let made = 0
+  const correct = async (old: string | undefined, text: string, { id = `page-${1000 + ++made}`, headers = c.headers } = {}) => {
+    c.at(2000)
+    return send('POST', `/${old}/correct`, { id, text }, headers)
+  }
+  const idOf = async (text: string) => (await facts()).facts.find(fact => fact.text === text)?.id
+  return { ...c, facts, texts, say, turn, item, send, correct, idOf }
 }
 
 test('the plain form is saved and answered with no computer and no turn, in English and Vietnamese', async t => {
@@ -168,7 +181,7 @@ test('deleting a message takes its fact and the line that repeats it, deleting a
   const { id } = await c.say(DRAFT)
   await c.say('Nhớ: gọi tôi là An')
   const [kept] = (await c.facts()).facts
-  assert.deepEqual(await c.facts(other.headers), { facts: [], count: 0 })
+  assert.deepEqual(await c.facts(other.headers), { facts: [], count: 0, closed: [], pausedSince: null })
   assert.equal((await c.app.request(`/api/bot/facts/${kept?.id}`, { method: 'DELETE', headers: other.headers })).status, 404)
   assert.equal((await c.app.request('/api/bot/facts')).status, 401)
   const remove = async (headers: Record<string, string>) => (await c.app.request(`/api/bot/entries/${id}`, { method: 'DELETE', headers })).status
@@ -179,4 +192,210 @@ test('deleting a message takes its fact and the line that repeats it, deleting a
   assert.ok(!(await c.history()).some(entry => entry.text?.includes('draft')))
   await c.db.query('delete from bot_entries where account_id = $1', [c.accountId])
   assert.equal((await c.facts()).count, 0)
+})
+
+test('a corrected fact is the only one used, the old one is shown as closed, and no run and no message to a channel is made', async t => {
+  const c = await remembering(t)
+  const typed = await c.turn('Never send on a Friday')
+  assert.match(await typed.use('save_fact', { message: typed.id }), /^Remembered\./)
+  const old = await c.idOf('Never send on a Friday')
+  const states = await c.states()
+  await c.said()
+
+  const done = await c.correct(old, '  Never send on a Monday\n')
+  assert.equal(done.status, 201)
+  assert.deepEqual([done.fact?.text, done.closed?.id, done.closed?.text, done.closed?.replacedBy], ['Never send on a Monday', old, 'Never send on a Friday', done.fact?.id])
+  assert.equal(done.closed?.closedAt, done.fact?.savedAt)
+  assert.match(await typed.use('save_fact', { message: typed.id }), /^REFUSED: The person took this back/)
+  c.at(5000)
+  await c.handle.look()
+  assert.deepEqual([await c.states(), await c.said(), c.queued], [states, [], []])
+
+  const list = await c.facts()
+  assert.deepEqual([list.facts, list.count, list.closed], [[done.fact], 1, [done.closed]])
+  const said = (await c.history()).slice(-2)
+  assert.deepEqual(said.map(({ author, origin, channel, text }) => [author, origin, channel, text]), [
+    ['person', 'own', 'app', 'Never send on a Monday'],
+    ['legan', 'legan', 'app', 'Corrected: “Never send on a Monday”\n\nSend “undo” to go back to what I remembered before.'],
+  ])
+  await typed.done('All right.')
+  const next = await c.turn('What is new?')
+  assert.equal(next.prompt.split('Never send on a').length, 2)
+  assert.ok(next.prompt.includes('- Never send on a Monday\n'))
+  assert.match(await next.use('find_messages', { words: 'friday' }), /^No earlier message/)
+})
+
+test('a correction keeps the rules of a new fact, counts once when it is sent again, and is the person’s alone', async t => {
+  const c = await remembering(t)
+  await c.say(DRAFT)
+  const id = await c.idOf(DRAFT)
+  const other = await testSignIn(c.app, c.platform, 'binh@khachhang.vn')
+  assert.equal((await c.correct(id, 'x', { headers: other.headers })).status, 404)
+  assert.equal((await c.correct(id, 'x', { headers: {} as typeof c.headers })).status, 401)
+  assert.equal((await c.correct('fact_none', 'x')).status, 404)
+  for (const [text, reason] of [['  ', /nothing is written/], ['x'.repeat(501), /longer than 500 characters/], [DRAFT, /exactly this already/]] as const) {
+    const refused = await c.correct(id, text)
+    assert.deepEqual([refused.status, refused.code], [422, 'not_saved'])
+    assert.match(refused.message ?? '', reason)
+  }
+  assert.equal((await c.send('POST', `/${id}/correct`, { id: 'page-1', text: 'x', origin: 'legan' })).status, 400)
+  assert.equal((await c.correct(id, 'Two\0drafts')).status, 400)
+  const before = (await c.history()).length
+  const again = { id: 'page-same' }
+  const answers = await Promise.all([c.correct(id, 'Two drafts', again), c.correct(id, 'Two drafts', again)])
+  assert.deepEqual(answers.map(one => [one.status, one.fact?.id]), answers.map(() => [201, answers[0]?.fact?.id]))
+  assert.equal((await c.history()).length, before + 2)
+  assert.deepEqual([(await c.correct(id, 'Three drafts')).code, await c.texts()], ['already_corrected', ['Two drafts']])
+  const off = await chat(t, { bot: { thread: 'off' } })
+  assert.equal((await off.app.request('/api/bot/facts/fact_x/correct', { method: 'POST', headers: { ...off.headers, 'content-type': 'application/json' }, body: JSON.stringify({ id: 'page-off', text: 'x' }) })).status, 403)
+})
+
+test('a correction counts against the cap without the old fact, and undo never goes over it', async t => {
+  const c = await remembering(t)
+  let full = 0
+  while ((await c.say(longFact(full))).said[0]?.startsWith('Remembered')) full++
+  assert.ok(full > 1 && full < 12)
+  const id = await c.idOf(longFact(0))
+  assert.equal((await c.correct(id, `${longFact(0)}${'ệ'.repeat(200)}`)).code, 'not_saved')
+  const same = await c.correct(id, longFact(0).replace('0', '9'))
+  assert.equal(same.status, 201, 'the room of the old fact is free for the new one')
+  assert.equal((await c.correct(same.fact?.id, 'short')).status, 201)
+
+  await c.db.query("insert into bot_facts (id, account_id, entry_id, text, saved_at) select 'fact_more', account_id, id, $2, at from bot_entries where account_id = $1 and key like 'fact:%' order by at limit 1", [c.accountId, longFact(5)])
+  c.at(1000)
+  assert.match((await c.say('undo', { channel: 'app' })).said.join(), /^I took nothing back, because I have no room/)
+  assert.ok((await c.texts()).includes('short'))
+  const used = (await c.texts()).reduce((sum, text) => sum + tokens(factLine(text)) + 1, 0)
+  assert.ok(used <= CAPS.facts)
+})
+
+test('undo after a correction takes the new fact back and opens the old one, step by step', async t => {
+  const c = await remembering(t)
+  await c.say(DRAFT)
+  const one = await c.correct(await c.idOf(DRAFT), 'Two drafts')
+  await c.correct(one.fact?.id, 'Three drafts')
+  c.at(1000)
+  assert.deepEqual((await c.say('undo', { channel: 'app' })).said, ['All right, I remember what I did before that change.'])
+  const list = await c.facts()
+  assert.deepEqual([list.facts.map(fact => fact.text), list.closed.map(fact => fact.text)], [['Two drafts'], [DRAFT]])
+  const next = await c.turn('What is new?')
+  assert.equal(next.prompt.split('Two drafts').length, 2)
+  assert.doesNotMatch(next.prompt, /Three drafts|a draft first/)
+  await next.done()
+  assert.equal((await c.correct(await c.idOf('Two drafts'), 'No drafts')).status, 201)
+  const after = await c.turn('And now?')
+  assert.doesNotMatch(after.prompt, /Two drafts|Three drafts|a draft first/)
+  assert.match(await after.use('find_messages', { words: 'two drafts' }), /^No earlier message/)
+})
+
+test('a closed fact goes when the person deletes it, its message or the conversation, and it never opens the way back alone', async t => {
+  const c = await remembering(t)
+  const saved = await c.say(DRAFT)
+  await c.say('Nhớ: gọi tôi là An')
+  await c.correct(await c.idOf(DRAFT), 'Two drafts')
+  const name = await c.correct(await c.idOf('Nhớ: gọi tôi là An'), 'Nhớ: gọi tôi là Bình')
+  assert.equal((await c.facts()).closed.length, 2)
+  assert.equal((await c.send('DELETE', `/${name.closed?.id}`)).status, 204)
+  assert.deepEqual((await c.facts()).closed.map(fact => fact.text), [DRAFT])
+  assert.equal((await c.app.request(`/api/bot/entries/${saved.id}`, { method: 'DELETE', headers: c.headers })).status, 200)
+  assert.deepEqual([(await c.facts()).closed, await c.texts()], [[], ['Two drafts', 'Nhớ: gọi tôi là Bình']])
+
+  const last = await c.correct(await c.idOf('Two drafts'), 'Three drafts')
+  assert.equal((await c.send('DELETE', `/${last.fact?.id}`)).status, 204)
+  const left = await c.facts()
+  assert.deepEqual([left.count, left.closed.map(({ text, replacedBy }) => [text, replacedBy])], [1, [['Two drafts', null]]])
+  await c.db.query('delete from bot_entries where account_id = $1', [c.accountId])
+  assert.equal((await c.db.query('select 1 from bot_facts')).rowCount, 0)
+})
+
+test('words that were corrected stay out after the person deletes any of the facts, and what else the message says stays in', async t => {
+  const c = await remembering(t)
+  const search = async (words: string) => ((await (await c.app.request('/api/bot/search', { method: 'POST', headers: { ...c.headers, 'content-type': 'application/json' }, body: JSON.stringify({ words }) })).json()) as { hits: { text: string }[] }).hits.map(hit => hit.text)
+  const remembered = async () => (await (await c.app.request('/api/bot/export', { headers: c.headers })).text()).split('==== What Legan remember')[1] ?? ''
+  const typed = await c.turn('Meet Chi about the lease. Always use blue paper. Blue ink too.')
+  assert.match(await typed.use('save_fact', { message: typed.id, sentences: [2] }), /^Remembered\./)
+  await typed.done()
+  await c.say('Nhớ: gọi tôi là An')
+
+  const green = await c.correct(await c.idOf('Always use blue paper.'), 'Always use green paper.')
+  const name = await c.correct(await c.idOf('Nhớ: gọi tôi là An'), 'Nhớ: gọi tôi là Bình')
+  for (const old of [green, name]) assert.equal((await c.send('DELETE', `/${old.closed?.id}`)).status, 204)
+  assert.deepEqual((await c.facts()).closed, [])
+  assert.deepEqual([await search('blue paper'), await search('la an')], [[], []])
+  assert.deepEqual(await search('blue'), ['Meet Chi about the lease. … Blue ink too.'])
+  assert.match(await remembered(), /green/)
+  assert.doesNotMatch(await remembered(), /blue|An\n/)
+  const next = await c.turn('What is new?')
+  assert.match(next.prompt, /Meet Chi about the lease\. … Blue ink too\./)
+  assert.match(next.prompt, /- Always use green paper\./)
+  assert.doesNotMatch(next.prompt, /blue paper|là An/)
+  for (const words of ['blue paper', 'la an']) assert.match(await next.use('find_messages', { words }), /^No earlier message/)
+  await next.done()
+
+  const red = await c.correct(green.fact?.id, 'Always use red paper.')
+  assert.equal((await c.send('DELETE', `/${red.fact?.id}`)).status, 204)
+  const after = await c.turn('And now?')
+  assert.doesNotMatch(after.prompt, /(blue|green|red) paper/)
+  assert.equal((await c.send('DELETE', `/${red.closed?.id}`)).status, 204)
+  assert.deepEqual([await search('blue paper'), await search('green paper')], [[], []])
+  for (const words of ['blue paper', 'green paper', 'red paper']) assert.match(await after.use('find_messages', { words }), /^No earlier message/)
+  assert.deepEqual(await c.texts(), ['Nhớ: gọi tôi là Bình'])
+})
+
+test('undo makes the corrected words count again, in the search too', async t => {
+  const c = await remembering(t)
+  const typed = await c.turn('Meet Chi about the lease. Always use blue paper.')
+  assert.match(await typed.use('save_fact', { message: typed.id, sentences: [2] }), /^Remembered\./)
+  await typed.done()
+  await c.correct(await c.idOf('Always use blue paper.'), 'Always use green paper.')
+  await c.say('undo', { channel: 'app' })
+  assert.deepEqual(await c.texts(), ['Always use blue paper.'])
+  const next = await c.turn('What is new?')
+  assert.match(next.prompt, /Meet Chi about the lease\. Always use blue paper\./)
+})
+
+test('a correction and the deletion of its message at the same moment follow each other', async t => {
+  const c = await remembering(t)
+  const { id } = await c.say(DRAFT)
+  const fact = await c.idOf(DRAFT)
+  const waiting = async (jobs: number) => {
+    for (let tries = 0; tries < 500; tries++) {
+      const { rowCount } = await c.db.query("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")
+      if (rowCount >= jobs) return
+      await new Promise(go => { setTimeout(go, 10) })
+    }
+    assert.fail(`${jobs} did not wait`)
+  }
+  const jobs: Promise<number>[] = []
+  await c.db.tx(async tx => {
+    await tx.query('select 1 from bot_entries where id = $1 for update', [id])
+    jobs.push((async () => (await c.app.request(`/api/bot/entries/${id}`, { method: 'DELETE', headers: c.headers })).status)())
+    await waiting(1)
+    jobs.push(c.correct(fact, 'Two drafts').then(done => done.status))
+    await waiting(2)
+  })
+  assert.deepEqual(await Promise.all(jobs), [200, 404])
+  assert.deepEqual([await c.texts(), (await c.facts()).closed], [[], []])
+})
+
+test('while remembering is paused nothing new is saved by any way, and what was saved is still used', async t => {
+  const c = await remembering(t)
+  await c.say(DRAFT)
+  const on = await c.send('PUT', '/pause', { on: true })
+  const since = on.pausedSince
+  assert.equal(since, c.platform.clock.now().toISOString())
+  c.at(1000)
+  assert.equal((await c.send('PUT', '/pause', { on: true })).pausedSince, since, 'the date stays')
+  const PAUSED = 'remembering is paused. I don’t save new things, but I still use what I remembered before. You can turn it on again in the Bot settings.'
+  assert.deepEqual((await c.say('Remember: use blue')).said, [`I didn’t remember this, because ${PAUSED}`])
+  const refused = await c.correct(await c.idOf(DRAFT), 'Two drafts')
+  assert.deepEqual([refused.status, refused.code, refused.message], [409, 'remembering_paused', `I didn’t change this, because ${PAUSED}`])
+  const turn = await c.turn('Never send on a Friday')
+  assert.ok(turn.prompt.includes(`- ${DRAFT}\n`))
+  assert.equal(await turn.use('save_fact', { message: turn.id }), `REFUSED: Not saved, because ${PAUSED} Tell the person.`)
+  await turn.done()
+  assert.deepEqual([await c.texts(), (await c.facts()).pausedSince], [[DRAFT], since])
+  assert.equal((await c.send('PUT', '/pause', { on: 'yes' })).status, 400)
+  assert.equal((await c.send('PUT', '/pause', { on: false })).pausedSince, null)
+  assert.match((await c.say('Remember: use blue')).said.join(), /^Remembered/)
 })

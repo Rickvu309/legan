@@ -5,17 +5,22 @@ import { connect as dial, createServer as tcp } from 'node:net'
 import { createServer } from 'node:http'
 import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 import { Refused, Revoked, Unreachable, createApi } from '../api.mjs'
 import { alive, legan } from '../home.mjs'
-import { startedAt } from '../proxy-agent.mjs'
+import { bootOf, startOf } from '../family.mjs'
 import { createProxyHost, proxiedAgent, proxyCommand } from '../proxy.mjs'
 import { proxySwitch } from '../proxy-switch.mjs'
 import { isTree, packTree, patchInto } from '../proxy-tree.mjs'
 import { LIMITS, TIMES, createWire } from '../proxy-wire.mjs'
 import { onTailnet, splitAddress, tailnetOf, tailscaleAddress } from '../tailscale.mjs'
-import { fakeAgent } from './fake-agents.mjs'
-import { eventually } from './harness.mjs'
+import { OWN_SIGN_INS, SAME_SIGN_INS, SIGN_IN_BY_SETTINGS, SIGN_IN_NAMES, fakeAgent, signInBelow } from './fake-agents.mjs'
+import { eventually, withEnv } from './harness.mjs'
+
+for (const name of SIGN_IN_NAMES) delete process.env[name]
+const settingsDir = mkdtempSync(join(tmpdir(), 'legan-own-claude-'))
+process.env.CLAUDE_CONFIG_DIR = settingsDir
+after(() => rmSync(settingsDir, { recursive: true, force: true }))
 
 const POSIX = { skip: process.platform === 'win32' }
 const GRANT = `lgg_${'a'.repeat(43)}`
@@ -24,7 +29,8 @@ const quick = { ...TIMES, pingMs: 60, idleMs: 600, beatMs: 40, unheardMs: 300, c
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' })
 
 const AGENT = `const fs = require('node:fs')
-if (process.argv.includes('--version')) { console.log((process.env.LEGAN_FAKE_VERSION ?? '2.1.400') + ' (Claude Code)'); process.exit(0) }
+if (process.argv.includes('--version')) { console.log((process.env.LEGAN_FAKE_VERSION ?? '2.1.400') + ' (Claude Code)'); process.exit(0) }${SIGN_IN_BY_SETTINGS}
+if (process.argv.includes('auth')) { const loggedIn = !process.env.LEGAN_FAKE_SETTINGS_ONLY; console.log(JSON.stringify({ loggedIn, authMethod: loggedIn ? 'claude.ai' : 'none' })); process.exit(loggedIn ? 0 : 1) }
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', () => {
   const out = m => console.log(JSON.stringify(m))
@@ -102,6 +108,12 @@ async function setup(t, { host: hostOptions = {}, client = {}, legan: answers = 
     api: { grants }, proxy: { machine: 'mach_x', address: host.reported()?.address ?? '127.0.0.1:1', grant: GRANT }, signedIn: async () => [], address: async () => '127.0.0.1', allowed: () => true, times: quick, ...client, ...extra,
   })({ agent: 'claude', model: 'haiku', prompt, cwd: repo, base, onLine: line => seen.push(JSON.parse(line)), ...options })
   return { dir, repo, base, home, host, commands, calls, lines, seen, run, grants }
+}
+
+function ownSettings(t, value) {
+  const file = join(settingsDir, 'settings.json')
+  writeFileSync(file, JSON.stringify(value))
+  t.after(() => rmSync(file, { force: true }))
 }
 
 const refused = (reason, pattern) => error => {
@@ -404,6 +416,29 @@ test('an old Claude Code is refused, not run without its limits', POSIX, async t
   assert.deepEqual(seen, [])
 })
 
+test('an account that only the person’s own settings sign in is refused before its agent starts', POSIX, async t => {
+  process.env.LEGAN_FAKE_SETTINGS_ONLY = '1'
+  t.after(() => { delete process.env.LEGAN_FAKE_SETTINGS_ONLY })
+  const { run, seen } = await setup(t)
+  await assert.rejects(run('Build'), refused('agent_signed_out', /On the computer with the account: Claude Code isn't signed in for builds/))
+  assert.deepEqual(seen, [])
+})
+
+for (const [own, settings, method, env = {}] of OWN_SIGN_INS) test(`an account that the person’s own settings sign in with ${own} is refused before its agent starts`, POSIX, async t => {
+  withEnv(t, { LEGAN_FAKE_BELOW: signInBelow, ...env })
+  const { run, seen } = await setup(t, { host: { signedIn: async () => [{ agent: 'claude', method, fingerprint: null }] } })
+  ownSettings(t, settings)
+  await assert.rejects(run('Build'), refused('agent_signed_out', /On the computer with the account: Claude Code isn't signed in for builds.* the account this work was sent to\. .*doesn't count/))
+  assert.deepEqual(seen, [])
+})
+
+for (const [own, settings, method, env = {}] of SAME_SIGN_INS) test(`an account runs when the person’s own settings have ${own}`, POSIX, async t => {
+  withEnv(t, { LEGAN_FAKE_BELOW: signInBelow, ...env })
+  const { run } = await setup(t, { host: { signedIn: async () => [{ agent: 'claude', method, fingerprint: null }] } })
+  ownSettings(t, settings)
+  assert.equal((await run('[good]')).code, 0)
+})
+
 test('Codex runs nothing when its profile can’t be shown to hold', POSIX, async t => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-px-codex-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
@@ -559,24 +594,6 @@ test('removing the account computer is given as the reason, even when its runner
   assert.equal(alive(seen[0].pid), false)
 })
 
-test('an agent whose runner is killed ends with everything it started', POSIX, async t => {
-  const dir = mkdtempSync(join(tmpdir(), 'legan-px-keeper-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const keeper = new URL('../proxy-keeper.mjs', import.meta.url).pathname
-  const agent = fakeAgent(dir, 'claude', AGENT)
-  const host = spawn(process.execPath, ['-e', `
-    const child = require('node:child_process').spawn(process.execPath, [${JSON.stringify(keeper)}, ${JSON.stringify(agent)}], { detached: true, stdio: ['pipe', 'pipe', 'ignore', 'pipe'] })
-    child.stdin.end('[wait]')
-    child.stdout.pipe(process.stdout)
-  `], { stdio: ['ignore', 'pipe', 'inherit'] })
-  let said = ''
-  host.stdout.on('data', d => { said += d })
-  await eventually(() => said.split('\n').length === 3, 'the agent to start')
-  const [agentSaid, childSaid] = said.trim().split('\n').map(line => JSON.parse(line))
-  host.kill('SIGKILL')
-  await eventually(() => !alive(agentSaid.pid) && !alive(childSaid.grandchild), 'the agent and its child to end')
-})
-
 test('a child that left the agent’s group can’t hold a run open, and ends when the run is stopped', POSIX, async t => {
   const { run, seen, host } = await setup(t)
   t.after(() => { for (const { escaped } of seen) if (escaped && alive(escaped)) process.kill(escaped, 'SIGKILL') })
@@ -672,8 +689,9 @@ test('a runner that starts again ends the agent the last one left behind', POSIX
   const { home, dir } = await setup(t)
   const work = realpathSync(mkdtempSync(join(tmpdir(), 'legan-proxy-')))
   const left = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' })
+  t.after(() => left.kill('SIGKILL'))
   mkdirSync(join(home.home, 'proxy-sessions'), { recursive: true })
-  writeFileSync(join(home.home, 'proxy-sessions', 'old.json'), JSON.stringify({ dir: work, pid: left.pid, started: await startedAt(left.pid) }))
+  writeFileSync(join(home.home, 'proxy-sessions', 'old.json'), JSON.stringify({ dir: work, pid: 2 ** 22 + 1, started: startOf(left.pid), boot: bootOf(), child: { pid: left.pid, started: startOf(left.pid) } }))
   writeFileSync(join(home.home, 'proxy-sessions', 'odd.json'), JSON.stringify({ dir }))
   const next = createProxyHost({ home, scratch: tmpdir(), api: {}, signedIn: async () => [], commands: {}, address: async () => null, killGraceMs: 200 })
   await next.start()

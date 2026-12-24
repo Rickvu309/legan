@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { dirname } from 'node:path'
 import { quiet } from './agents.mjs'
 import { ownEnv } from './git.mjs'
-import { quietEnv, real, toolHomes } from './reach.mjs'
+import { openEnv, real, toolHomes } from './reach.mjs'
 import { ANYWHERE } from './command.mjs'
 
 const RESTRICTED = '/proc/sys/kernel/apparmor_restrict_unprivileged_userns'
@@ -88,11 +88,11 @@ export function macProfile({ folder, temp, ownHome, reads, writes, hidden, onlin
   ].join('\n')
 }
 
-export function contained(command, { folder, temp, ownHome, reads = [], writes = [], hidden = [], online = false, env: given = {} }) {
+export function contained(command, { folder, temp, ownHome, reads = [], writes = [], hidden = [], online = false, names = [], env: given = {} }) {
   const place = { folder: realpathSync(folder), temp: realpathSync(temp), ownHome: realpathSync(ownHome), reads: reads.filter(real), writes: writes.map(path => realpathSync(path)), hidden: hidden.map(real).filter(Boolean), online }
   const mac = process.platform === 'darwin'
   const scratch = mac ? place.temp : '/tmp'
-  const env = { ...quietEnv(ownEnv()), ...(mac && { ...toolHomes(), HOME: place.ownHome }), TMPDIR: scratch, XDG_CACHE_HOME: `${scratch}/cache`, npm_config_cache: `${scratch}/npm`, CI: 'true', ...given }
+  const env = { ...openEnv(names), ...(mac && { ...toolHomes(), HOME: place.ownHome }), TMPDIR: scratch, XDG_CACHE_HOME: `${scratch}/cache`, npm_config_cache: `${scratch}/npm`, CI: 'true', ...given }
   return mac
     ? { file: '/usr/bin/sandbox-exec', args: ['-p', macProfile(place), '/bin/sh', '-c', command], cwd: place.folder, env }
     : { file: 'bwrap', args: [...linuxArgs(place), '/bin/sh', '-c', command], cwd: place.folder, env }

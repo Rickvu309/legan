@@ -8,7 +8,7 @@ import { alive } from '../home.mjs'
 import { repo } from '../repos.mjs'
 import { calls, fakeAgent, fakeOldClaude } from './fake-agents.mjs'
 import { repository } from './git-fixture.mjs'
-import { eventually, gated, setup, sleep, types, WIDE, withEnv } from './harness.mjs'
+import { eventually, gated, hasPid, pidIn, setup, sleep, types, WIDE, withEnv } from './harness.mjs'
 
 const seqs = events => events.map(e => e.seq)
 const range = n => Array.from({ length: n }, (_, i) => i + 1)
@@ -138,8 +138,8 @@ test('a runner that closes ends the model list it is still waiting for, so no pr
   const { start, dir } = await setup(t, { modelListMs: 600000 })
   const { runner } = start()
   const file = join(dir, 'codex.hung')
-  await eventually(() => existsSync(file) && readFileSync(file, 'utf8'), 'the list command', 60000)
-  const pid = Number(readFileSync(file, 'utf8'))
+  await eventually(() => hasPid(file), 'the list command', 60000)
+  const pid = pidIn(file)
   assert.ok(alive(pid))
   await runner.close()
   await eventually(() => !alive(pid), 'the list command to end', 60000)
@@ -351,6 +351,24 @@ test('a stop command ends the agent, and stopped is sent only after the process 
   assert.deepEqual(seqs(events), range(events.length))
 })
 
+test('what the agent of a document or a chat left running has ended when the run is reported, after a stop and after a normal end', UNIX, async t => {
+  const { backend, start, home } = await setup(t)
+  start()
+  const leftBy = folder => pidIn(join(home.tasks, folder, 'left.pid'))
+  for (const mode of ['work', 'chat']) {
+    const stopped = backend.queueRun({ prompt: '[leaves] [wait]', folder: `left-stop-${mode}`, mode })
+    await started(backend, stopped.id)
+    let aliveAtEnd
+    stopped.onEvent.push(event => { if (event.type === 'stopped') aliveAtEnd = alive(leftBy(`left-stop-${mode}`)) })
+    backend.askStop(stopped.id)
+    await backend.settled(stopped.id)
+    assert.deepEqual([stopped.status, aliveAtEnd], ['stopped', false], mode)
+    const done = backend.queueRun({ prompt: '[leaves]', folder: `left-done-${mode}`, mode })
+    await backend.settled(done.id)
+    assert.deepEqual([done.status, alive(leftBy(`left-done-${mode}`))], ['done', false], mode)
+  }
+})
+
 test('stopping a run ends everything the agent started, so no process is left behind', async t => {
   const { backend, start, dir } = await setup(t)
   start({ killGraceMs: WIDE })
@@ -358,8 +376,8 @@ test('stopping a run ends everything the agent started, so no process is left be
   await started(backend, run.id)
   const [{ pid, cwd }] = calls(dir)
   const file = join(cwd, 'grandchild.pid')
-  await eventually(() => existsSync(file), 'the grandchild pid')
-  const grandchild = Number(readFileSync(file, 'utf8'))
+  await eventually(() => hasPid(file), 'the grandchild pid')
+  const grandchild = pidIn(file)
   t.after(() => { try { process.kill(grandchild, 'SIGKILL') } catch {} })
   assert.ok(alive(grandchild))
   backend.askStop(run.id)
@@ -394,6 +412,18 @@ test('a stop while Claude Code closes after its question ends the run as stopped
   await backend.settled(run.id)
   const { seq: _seq, ...end } = backend.events(run.id).at(-1)
   assert.deepEqual(end, { type: 'stopped', costUsd: 0.001, finished: true })
+})
+
+test('a stop that went out on a poll that was cut comes again, and the run stops once', async t => {
+  const { backend, start } = await setup(t, { backend: { stopAgainMs: 300 } })
+  start({ killGraceMs: WIDE, pollRetryMs: [50], gapRetryMs: [50] })
+  const run = backend.queueRun({ prompt: '[interrupt] write', folder: 'lost-stop' })
+  await backend.until(() => backend.events(run.id).some(e => e.type === 'text'), WIDE, 'the first words')
+  backend.askStop(run.id, { lost: true })
+  await backend.settled(run.id)
+  const stopped = backend.events(run.id).filter(e => e.type === 'stopped')
+  assert.deepEqual([run.status, stopped.length], ['stopped', 1])
+  if (process.platform !== 'win32') assert.equal(stopped[0].costUsd, 0.02)
 })
 
 test('{ stop: true } from an event post stops the run too', async t => {

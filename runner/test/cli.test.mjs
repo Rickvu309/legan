@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
@@ -8,7 +8,7 @@ import { alive, legan } from '../home.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { calls } from './fake-agents.mjs'
 import { proxySwitch } from '../proxy-switch.mjs'
-import { eventually, setup, WIDE } from './harness.mjs'
+import { eventually, pidIn, setup, WIDE } from './harness.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
 
@@ -73,38 +73,41 @@ function asHub(home) {
   writeFileSync(join(home.home, 'hub-use.json'), '{}')
 }
 const hubFiles = home => ['hub', 'hub/accounts.json', 'hub/callers.json', 'hub/joined.json', 'hub-use.json'].filter(name => existsSync(join(home.home, name)))
+const SOURCES = { 'src-0123456789abcdef': { name: 'My gateway', address: 'https://ai.example.net', key: 'PLANTED-source-key', model: 'big-model', rev: 1 } }
 
 async function pairedAgain(t, sameAccount, server = url => url) {
   const ctx = await setup(t)
   ctx.home.writeRepos(REPOS)
   asHub(ctx.home)
+  ctx.home.writeSources(SOURCES)
   proxySwitch(ctx.home).turn(true)
   ctx.backend.behave({ sameAccount })
   const run = cli({ ...envOf(ctx), LEGAN_CODE: ctx.backend.pairingCode() }, ['pair', '--server', server(ctx.backend.url), '--name', 'Again'])
   assert.equal(await run.exited, 0, run.output())
-  return { ...ctx, output: run.output(), kept: [ctx.home.readRepos(), proxySwitch(ctx.home).on(), hubFiles(ctx.home).length] }
+  return { ...ctx, output: run.output(), kept: [ctx.home.readRepos(), proxySwitch(ctx.home).on(), hubFiles(ctx.home).length, ctx.home.readSources()] }
 }
 
-test('paired by another account, a computer starts with no repositories, no sharing and no hub, leaves the earlier account and says so', async t => {
+test('paired by another account, a computer starts with no repositories, no sharing, no hub and no AI source or key, leaves the earlier account and says so', async t => {
   const { backend, config, home, output, kept } = await pairedAgain(t, false)
-  assert.deepEqual(kept, [[], false, 0])
+  assert.deepEqual(kept, [[], false, 0, {}])
   assert.equal(backend.machines.get(config.machineId).revoked, true)
   assert.notEqual(home.readConfig().machineId, config.machineId)
   assert.match(output, /account it was connected to before no longer lists it/)
-  assert.match(output, /it starts empty. Legan deleted the hub on this computer, with every account and key in it, the list of its computers and its token counts, deleted the key it used another hub with, removed the repositories it may build in, with their checks, and turned off the sharing of its AI accounts\. To set them up again, use .* hub on, “Use the hub” in Legan \(Router\), .* repo add and .* proxy on\. The keys that Legan deleted still work at their providers until you end them there/)
-  assert.doesNotMatch(output, /made-up-provider-key/)
+  assert.match(output, /it starts empty. Legan deleted the hub on this computer, with every account and key in it, the list of its computers and its token counts, deleted the key it used another hub with, removed the repositories it may build in, with their checks, removed its AI sources, with their keys, and turned off the sharing of its AI accounts\. To set them up again, use .* hub on, “Use the hub” in Legan \(Router\), .* repo add, .* source add and .* proxy on\. The keys that Legan deleted still work at their providers until you end them there/)
+  assert.doesNotMatch(output, /made-up-provider-key|PLANTED-source-key/)
+  assert.deepEqual(readdirSync(home.sources), [])
 })
 
 test('paired again by the same account, everything stays and nothing is said about it', async t => {
   const { output, kept } = await pairedAgain(t, true)
-  assert.deepEqual(kept, [REPOS, true, 5])
+  assert.deepEqual(kept, [REPOS, true, 5, SOURCES])
   assert.doesNotMatch(output, /empty|no longer/)
 })
 
 test('without a clear yes the computer is cleared: a server that says nothing, a word instead of a yes, and another address', async t => {
   for (const [said, server] of [[undefined], ['true'], [true, url => url.replace('127.0.0.1', 'localhost')]]) {
     const { output, kept } = await pairedAgain(t, said, server)
-    assert.deepEqual(kept, [[], false, 0], String(said))
+    assert.deepEqual(kept, [[], false, 0, {}], String(said))
     assert.match(output, /it starts empty/)
     assert.doesNotMatch(output, /no longer lists/)
   }
@@ -142,6 +145,10 @@ test('a first pairing with nothing to clear says nothing about it, and one that 
   proxySwitch(uninstalled).turn(true)
   assert.match(await pair('uninstalled'), /it starts empty. Legan turned off the sharing of its AI accounts. To/)
   assert.equal(proxySwitch(uninstalled).on(), false)
+  const sourced = legan(join(ctx.dir, 'sourced'))
+  sourced.writeSources(SOURCES)
+  assert.match(await pair('sourced'), /it starts empty. Legan removed its AI sources, with their keys\. To set it up again, use \S+ source add\./)
+  assert.deepEqual(sourced.readSources(), {})
 })
 
 test('status says the computer is connected and which agents are ready, with the one line that fixes each one that is not', async t => {
@@ -166,7 +173,7 @@ test('status says the computer is connected and which agents are ready, with the
   assert.ok(!revoked.output().includes(ctx.config.token))
 })
 
-test('status names the setting that gives Claude Code access outside its folder, and whether chats or only builds stop', { skip: process.platform === 'win32' && 'no work starts on Windows' }, async t => {
+test('status names the added folder that stops chats and documents with Claude Code', { skip: process.platform === 'win32' && 'no work starts on Windows' }, async t => {
   const ctx = await setup(t)
   const settings = join(ctx.dir, 'claude-settings')
   mkdirSync(settings)
@@ -176,8 +183,7 @@ test('status names the setting that gives Claude Code access outside its folder,
     await run.exited
     return run.output()
   }
-  assert.match(await said({ sandbox: { filesystem: { allowWrite: ['/'] } } }), /Claude Code: installed \(version [0-9.]+\)\. Legan doesn't build with it, because its own settings give it access to \/\./)
-  assert.match(await said({ permissions: { additionalDirectories: ['/'] } }), /Legan doesn't start work with it, because its own settings give it access to \/\./)
+  assert.match(await said({ permissions: { additionalDirectories: ['/'] } }), /Claude Code: ready to build \(version [0-9.]+\)\. Legan doesn't start chats or documents with it, because its own settings add the folder \/\./)
   assert.match(await said({}), /Claude Code: ready \(version/)
 })
 
@@ -213,6 +219,30 @@ test('forget asks the server to drop this computer', async t => {
   assert.equal(ctx.backend.machines.get(ctx.config.machineId).forgotten, true)
 })
 
+test('a runner that starts again ends the agent of a run that has no keeper any more', { skip: process.platform === 'win32' && 'Windows ends the whole tree by itself' }, async t => {
+  const ctx = await setup(t)
+  const { backend, dir, home } = ctx
+  const first = cli(envOf(ctx), ['start'])
+  t.after(() => first.child.kill('SIGKILL'))
+  const run = backend.queueRun({ prompt: '[leaves] [wait]', folder: 'restart-2' })
+  await backend.until(() => backend.events(run.id).some(e => e.type === 'started'), WIDE, 'started')
+  await eventually(() => home.readState().runs[run.id]?.kept, 'the agent in the state file')
+  const pids = [calls(dir)[0].pid, pidIn(join(home.tasks, 'restart-2', 'left.pid'))]
+  t.after(() => { for (const pid of pids) if (alive(pid)) process.kill(pid, 'SIGKILL') })
+  const keeper = home.readState().runs[run.id].kept.pid
+  process.kill(keeper, 'SIGSTOP')
+  first.child.kill('SIGKILL')
+  await first.exited
+  process.kill(keeper, 'SIGKILL')
+  await eventually(() => !alive(keeper), 'the keeper to end')
+  assert.deepEqual(pids.map(alive), [true, true])
+  const restarted = cli(envOf(ctx), ['start'])
+  t.after(() => restarted.child.kill('SIGKILL'))
+  await backend.settled(run.id)
+  assert.equal(backend.events(run.id).at(-1).reason, 'runner_restarted')
+  assert.deepEqual(pids.map(alive), [false, false])
+})
+
 test('a runner killed during a run reports it as runner_restarted on the next start, and never runs it again', async t => {
   const ctx = await setup(t)
   const { backend, dir, home } = ctx
@@ -221,14 +251,13 @@ test('a runner killed during a run reports it as runner_restarted on the next st
   const run = backend.queueRun({ prompt: '[wait]', folder: 'restart-1' })
   await backend.until(() => backend.events(run.id).some(e => e.type === 'started'), WIDE, 'started')
   const { pid } = calls(dir)[0]
-  await eventually(() => home.readState().runs[run.id]?.pid === pid, 'the agent pid in the state file')
+  await eventually(() => home.readState().runs[run.id]?.[process.platform === 'win32' ? 'pid' : 'kept'], 'the agent in the state file')
   const second = cli(envOf(ctx), ['start'])
   assert.equal(await second.exited, 1)
   assert.match(second.output(), /Another runner \(process \d+\) is already working/)
   first.child.kill('SIGKILL')
   await first.exited
-  if (process.platform === 'win32') await eventually(() => !alive(pid), 'Windows to end the agent with its runner')
-  else assert.ok(alive(pid), 'the agent outlived its runner')
+  await eventually(() => !alive(pid), 'the agent to end with its runner')
   const restarted = cli(envOf(ctx), ['start'])
   t.after(() => restarted.child.kill('SIGKILL'))
   await backend.settled(run.id).catch(({ message }) => {
@@ -239,7 +268,6 @@ test('a runner killed during a run reports it as runner_restarted on the next st
   assert.equal(events.at(-1).type, 'failed')
   assert.equal(events.at(-1).reason, 'runner_restarted')
   assert.deepEqual(events.map(e => e.seq), events.map((_, i) => i + 1))
-  assert.equal(alive(pid), false, 'the orphaned agent was ended')
   assert.equal(calls(dir).length, 1, 'the run was not started again')
   await eventually(() => /runner_restarted/.test(restarted.output()), 'the line about the restart')
 })

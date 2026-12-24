@@ -202,6 +202,9 @@ export type WorkFailure =
   | 'grant_refused'
   | 'account_expired'
   | 'not_your_source'
+  | 'source_missing'
+  | 'source_refused'
+  | 'source_managed'
   | 'account_signed_out'
   | 'account_changed'
   | 'account_disconnected'
@@ -217,7 +220,7 @@ export type WorkFailure =
   | 'runner_outdated'
   | 'agent_missing'
   | 'agent_outdated'
-  | 'agent_settings'
+  | 'agent_signed_out'
   | 'proxy_version'
   | 'proxy_busy'
   | 'proxy_cut'
@@ -358,6 +361,7 @@ export type MachineRepository = {
   host: 'github' | 'other'
   install?: string
   tests?: string[]
+  env?: string[]
   checks: { name: string; command: string; online?: boolean }[]
   problem?: string
 }

@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { devNull, homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { AGENTS, questionOf } from './agents.mjs'
@@ -82,8 +82,7 @@ async function startingPoint(repo, from, signal, log) {
   return { base, start: from }
 }
 
-const SHOW = `rm -rf .git && git init -q --template= --object-format="$FORMAT" . && printf '%s\\n' "$OBJECTS" > .git/objects/info/alternates && { [ ! -f "$OWN/shallow" ] || cp "$OWN/shallow" .git/shallow; } &&
-{ [ -z "$ONTO" ] || printf '%s\\n^%s\\n' "$AT" "$ONTO" | git --git-dir="$OWN" pack-objects -q --revs --stdout | git unpack-objects -q; } &&
+const SHOW = `rm -rf .git && git init -q --template= --object-format="$FORMAT" . && printf '%s\\n' "$OWN/objects" > .git/objects/info/alternates && cp "$OWN/shallow" .git/shallow &&
 git symbolic-ref HEAD "refs/heads/$BRANCH" && git update-ref "refs/heads/$BRANCH" "$AT" && git read-tree "$AT" && { git update-index -q --refresh || :; }`
 const PUT_BACK = 'git read-tree "$AT" && git checkout-index -a -f && { git update-index -q --refresh || :; } && git clean -ffdq $CLEAN && git checkout-index -a -f'
 const COPY = process.platform === 'darwin' ? 'cp -Rpc' : 'cp -a --reflink=auto'
@@ -91,15 +90,22 @@ const KEEP = `rm -rf .git && ${COPY} ./. "$TO/code" && ${COPY} "$FROM_HOME/." "$
 const GIVE = `${COPY} "$FROM/code/." . && ${COPY} "$FROM/home/." "$TO_HOME"`
 const GIVE_AGENT = `mkdir -p "$INTO/.cache" && ${COPY} "$FROM/home/." "$INTO"`
 
-async function checkout(repo, dir, start, branch, { signal, contain, reads }) {
+async function copyCommits(objects, own, commits, signal) {
+  const only = [...new Set(commits)]
+  const input = [...only.map(commit => `--shallow ${commit}`), ...only, ''].join('\n')
+  const env = { ...PRIVATE, GIT_DIR: own, GIT_ALTERNATE_OBJECT_DIRECTORIES: JSON.stringify(objects) }
+  await must(['pack-objects', '-q', '--revs', join(own, 'objects/pack/pack')], { cwd: own, env, input, timeout: FETCH_MS, signal }, 'Couldn’t copy the repository')
+  writeFileSync(join(own, 'shallow'), `${only.toSorted().join('\n')}\n`)
+}
+
+async function checkout(repo, dir, { base, start }, branch, { signal, contain, reads: tools }) {
   const ask = (...args) => must(['rev-parse', '--path-format=absolute', ...args], { cwd: repo.path, signal }, 'Couldn’t read the repository')
-  const [common, objects, format] = await Promise.all([ask('--git-common-dir'), ask('--git-path', 'objects'), ask('--show-object-format')])
+  const [objects, format] = await Promise.all([ask('--git-path', 'objects'), ask('--show-object-format')])
   const [code, own, temp, ownHome] = ['code', 'git', 'tmp', 'home'].map(name => join(dir, name))
   for (const folder of [code, temp, ownHome, join(dir, 'out')]) mkdirSync(folder)
   await must(['init', '-q', '--bare', '--template=', `--object-format=${format}`, own], { env: PRIVATE, signal }, 'Couldn’t prepare the build folder')
-  writeFileSync(join(own, 'objects/info/alternates'), `${objects}\n`)
-  const shallow = join(common, 'shallow')
-  if (existsSync(shallow)) copyFileSync(shallow, join(own, 'shallow'))
+  await copyCommits(objects, own, [base, start], signal)
+  const reads = [join(own, 'objects'), ...tools]
   mkdirSync(join(own, 'info'), { recursive: true })
   writeFileSync(join(own, 'info/attributes'), '* !diff\n')
   const env = { ...PRIVATE, GIT_DIR: own, GIT_WORK_TREE: code }
@@ -107,13 +113,13 @@ async function checkout(repo, dir, start, branch, { signal, contain, reads }) {
 
   async function inside(script, given, what = 'Couldn’t prepare the build folder', { alsoReads = [], alsoWrites = [] } = {}) {
     if (![code, temp, ownHome].every(isFolder)) throw new Error(`${what}: a command replaced the build folder`)
-    const place = { folder: code, temp, ownHome, reads: [objects, ...reads, ...alsoReads], writes: [own, ...alsoWrites], env: { ...settingsInEnv, ...PRIVATE, LC_ALL: 'C', ...given } }
+    const place = { folder: code, temp, ownHome, reads: [...reads, ...alsoReads], writes: [own, ...alsoWrites], env: { ...settingsInEnv, ...PRIVATE, LC_ALL: 'C', ...given } }
     const { ok, stdout, stderr, timedOut } = await capture(contain(script, place), { timeout: FETCH_MS, signal })
     signal.throwIfAborted()
     if (ok) return stdout.trim()
     throw new Error(`${what}: ${timedOut ? 'it took too long' : redact(gitSaid(stderr)).replaceAll(dir, '') || 'Git gave no reason'}`)
   }
-  const showCommit = (at, onto = '') => inside(SHOW, { FORMAT: format, OBJECTS: objects, OWN: own, BRANCH: branch, AT: at, ONTO: onto })
+  const showCommit = at => inside(SHOW, { FORMAT: format, OWN: own, BRANCH: branch, AT: at })
   const putBack = (at, { ignored }) => inside(PUT_BACK, { ...env, AT: at, CLEAN: ignored ? '-x' : '' })
   const saveFiles = async () => {
     await inside('git add -A', env, 'Couldn’t save the changes')
@@ -152,7 +158,7 @@ async function checkout(repo, dir, start, branch, { signal, contain, reads }) {
 
   await putBack(start, { ignored: true })
   await showCommit(start)
-  return { dir, code, own, temp, ownHome, env, mine, reads: [objects, ...reads], showCommit, putBack, saveFiles, keepInstalled, givePackages, giveAgentHome, withFiles, setAside }
+  return { dir, code, own, temp, ownHome, env, mine, reads, showCommit, putBack, saveFiles, keepInstalled, givePackages, giveAgentHome, withFiles, setAside }
 }
 
 async function identity(repo) {
@@ -239,7 +245,7 @@ function onlineNote(repo, command) {
   return fits(note) ? note : `This check needs the internet, and checks run without it. To allow it, add ${repo.key} again on that computer, with --online-check in front of this check. To see the checks it has now, run there: ${ANYWHERE} repo list`
 }
 
-async function talk({ agent, model, prompt, place, base, reads, packages, signal, runAgent, agentEnded, limited, emit, limitMs }) {
+async function talk({ agent, model, prompt, place, base, reads, names, packages, signal, runAgent, agentEnded, limited, emit, limitMs, log }) {
   const { name, parser } = AGENTS[agent]
   const parse = parser({ cwd: place.code, streams: [] })
   const limit = AbortSignal.timeout(limitMs)
@@ -252,12 +258,13 @@ async function talk({ agent, model, prompt, place, base, reads, packages, signal
   const tooLong = () => new WorkError('timed_out', `${name} was still working after ${Math.round(limitMs / 60000)} minutes, so Legan stopped it. What it wrote is kept on this computer.`)
   let ended
   try {
-    ended = await runAgent({ agent, model, prompt, cwd: place.code, base, reads, packages, temp: place.temp, signal: AbortSignal.any([signal, limit]), onLine, onStderr: () => {} })
+    ended = await runAgent({ agent, model, prompt, cwd: place.code, base, reads, names, packages, temp: place.temp, signal: AbortSignal.any([signal, limit]), onLine, onStderr: () => {} })
   } catch (error) {
     signal.throwIfAborted()
     if (limit.aborted) throw tooLong()
     throw error
   }
+  stillRuns(ended.left, place, { log })
   signal.throwIfAborted()
   const { outcome } = ending
   const cost = outcome?.costUsd === undefined ? {} : { costUsd: outcome.costUsd }
@@ -302,14 +309,27 @@ function cleaner({ dir, code }, secrets) {
   return text => paths.reduce((clean, [path, short]) => clean.replaceAll(path, short), redact(text, secrets))
 }
 
-const sandboxOf = ({ code, temp, ownHome, reads }, home, online) => ({ folder: code, temp, ownHome, reads, hidden: [home.home], online })
+const sandboxOf = ({ code, temp, ownHome, reads }, { home, repo }, online) => ({ folder: code, temp, ownHome, reads, hidden: [home.home], names: repo.env, online })
 
 const shownEnd = text => text.length <= MAX_SHOWN ? text : `…${text.slice(-MAX_SHOWN).replace(/^[^\n]*\n/, '\n').replace(/^[\uDC00-\uDFFF]/, '')}`
 
+function stillRuns(left, place, { log }) {
+  if (!left) return
+  place.gone = STILL_RUNS
+  log(`${left} of the processes that this build started could not be ended.`)
+}
+
+async function commandRun(command, log, place, online, context, timeout = context.checkMs) {
+  const { signal, contained, secrets = [], onKept, runCommand = runCheck } = context
+  const { left, ...ended } = await runCommand(contained(command, sandboxOf(place, context, online)), { log, timeout, signal, clean: cleaner(place, secrets), onKept })
+  stillRuns(left, place, context)
+  return ended
+}
+
 async function install(commit, place, kept, context) {
-  const { repo, home, signal, checkMs, contained, secrets = [] } = context
+  const { repo, signal, checkMs, secrets = [] } = context
   const log = join(place.dir, 'out/install.log')
-  const { status, exitCode, unsaved } = await step(context, 'install', 'Installing the packages', () => runCheck(contained(repo.install, sandboxOf(place, home, true)), { log, timeout: checkMs, signal, clean: cleaner(place, secrets), say: context.log }), passed)
+  const { status, exitCode, unsaved } = await step(context, 'install', 'Installing the packages', () => commandRun(repo.install, log, place, true, context), passed)
   signal.throwIfAborted()
   if (status !== 'passed') {
     const how = status === 'timed_out' ? `was still running after ${Math.round(checkMs / 1000)} seconds` : status === 'not_run' ? 'could not start' : `ended with code ${exitCode}`
@@ -353,14 +373,14 @@ export async function build(job, context) {
       const { base, start } = await startingPoint(repo, job.from, signal, log)
       const problem = await unsupported(repo.path, start)
       if (problem) throw new WorkError('repo_unsupported', problem)
-      return { base, start, place: await checkout(repo, dir, start, wanted, { signal, contain, reads: tools }) }
+      return { base, start, place: await checkout(repo, dir, { base, start }, wanted, { signal, contain, reads: tools }) }
     })
     const packages = await packagesFor(job, base, place, kept, context)
     const agentHome = packages && await place.giveAgentHome(packages, agent)
 
     onAgent()
     place.used = true
-    const outcome = await talk({ agent, model, prompt, place, base: start, reads: place.reads, packages: agentHome, signal, runAgent, agentEnded, limited, emit, limitMs })
+    const outcome = await talk({ agent, model, prompt, place, base: start, reads: place.reads, names: repo.env, packages: agentHome, signal, runAgent, agentEnded, limited, emit, limitMs, log })
     const cost = costOf(outcome)
     const question = questionOf(outcome.text)
     if (question) return { type: 'question', text: question, ...cost }
@@ -385,7 +405,8 @@ export async function checkAgain(built, context) {
   const { dir, kept, release } = await claimFolder(built.job, context)
   try {
     log(`checks ${built.job.key}, attempt ${built.job.attempt}, again in ${dir}`)
-    const place = await step(context, 'again', 'Starting the checks again after a restart', () => checkout(repo, dir, built.head, built.branch, { signal, contain: blocked ? uncontained : contained, reads: toolFolders(repo.tools) }))
+    const place = await step(context, 'again', 'Starting the checks again after a restart', () => checkout(repo, dir, { base: built.base, start: built.head }, built.branch, { signal, contain: blocked ? uncontained : contained, reads: toolFolders(repo.tools) }))
+    stillRuns(context.left, place, context)
     return await checked(built, place, kept && keptFor(kept, dir) ? kept : null, context)
   } finally {
     await release(true)
@@ -397,31 +418,45 @@ function whyNoChecks(blocked, restarts) {
   return restarts > MAX_RESTARTS ? `Legan stopped or the computer restarted ${restarts} times before the checks were done, so Legan did not start them again.` : null
 }
 
+const STILL_RUNS = 'Something this build started is still running on this computer and could not be ended, so no check runs beside it. Restart the computer, then build again.'
 const TOO_LONG = 'The checks took too long to run once more.'
 const NO_PACKAGES = 'The packages installed for this work order are no longer on this computer, so this check ran without them. Legan installs them only when a build starts from the default branch.'
 
 const THE_BUILD = { log: 'check', labelOf: name => `Running ${name}`, okOf: passed }
 
-export async function runChecks(commit, place, packages, context, { log: prefix, labelOf, okOf, onto, once = false, count = context.repo.checks.length } = THE_BUILD) {
-  const { home, repo, signal, secrets = [], checkMs, contained } = context
+const notRun = ({ name, command }, reason) => ({ name, command, status: 'not_run', exitCode: null, durationMs: null, log: null, reason })
+
+export async function runChecks(commit, place, packages, context, { log: prefix, labelOf, okOf, once = false, count = context.repo.checks.length } = THE_BUILD) {
+  const { repo, signal, checkMs, sandboxProblem = async () => null } = context
   const asked = repo.checks.slice(0, count)
   if (!asked.length) return []
+  if (place.gone) return asked.map(check => notRun(check, place.gone))
   if (place.used) await removeTree(place.setAside([place.code, place.temp, place.ownHome])).catch(() => {})
   place.used = true
   if (packages) await place.givePackages(packages)
   await place.putBack(commit, { ignored: !packages })
-  await place.showCommit(commit, onto)
+  await place.showCommit(commit)
   const checks = []
-  let left = once ? checkMs : Infinity
+  let timeLeft = once ? checkMs : Infinity
   for (const [index, { name, command, online = false }] of asked.entries()) {
-    const timeout = Math.min(checkMs, left)
+    if (place.gone) {
+      checks.push(notRun({ name, command }, place.gone))
+      continue
+    }
+    const timeout = Math.min(checkMs, timeLeft)
     if (timeout <= 0) throw new Error(TOO_LONG)
     if (index) await place.putBack(commit, { ignored: false })
     const log = join(place.dir, `out/${prefix}-${index + 1}.log`)
-    const { needs, unsaved, ...outcome } = await step(context, `${prefix}-${index + 1}`, labelOf(name), () => runCheck(contained(command, sandboxOf(place, home, online)), { log, timeout, signal, clean: cleaner(place, secrets), say: context.log }), okOf)
+    const { needs, unsaved, noSandbox, ...outcome } = await step(context, `${prefix}-${index + 1}`, labelOf(name), () => commandRun(command, log, place, online, context, timeout), okOf)
     signal.throwIfAborted()
+    const problem = noSandbox && await sandboxProblem()
+    if (problem) {
+      place.gone = `The safety sandbox stopped working on this computer while the checks ran. ${problem}`
+      checks.push(notRun({ name, command }, place.gone))
+      continue
+    }
     if (outcome.status === 'timed_out' && timeout < checkMs) throw new Error(TOO_LONG)
-    left -= outcome.durationMs ?? 0
+    timeLeft -= outcome.durationMs ?? 0
     if (needs && !online) outcome.reason = onlineNote(repo, command)
     if (repo.install && !packages && outcome.status === 'failed') outcome.reason = NO_PACKAGES
     if (unsaved) outcome.reason = [outcome.reason, `This check's log could not be saved on the computer (${unsaved}).`].filter(Boolean).join(' ')
@@ -451,7 +486,7 @@ async function addBefore(checks, base, place, packages, context) {
     if (!didNotPass(check)) continue
     const earlier = ran?.[index]
     if (earlier && earlier.status !== 'not_run') check.before = earlier.status === 'passed' ? 'passed' : 'failed'
-    else Object.assign(check, { before: 'not_run', beforeNote: note ?? 'The check could not start.' })
+    else Object.assign(check, { before: 'not_run', beforeNote: note ?? earlier?.reason ?? 'The check could not start.' })
   }
 }
 
@@ -469,9 +504,10 @@ async function withoutChange(tests, { base, head }, place, packages, context) {
   if (!tests.length) return { result: 'none', log: null }
   const { ran, note } = await attempted(context, async () => {
     const commit = await place.withFiles(base, head, tests)
-    return { ran: await runChecks(commit, place, packages, context, { log: 'without', labelOf: name => `Running ${name} without the change`, onto: base, once: true }) }
+    return { ran: await runChecks(commit, place, packages, context, { log: 'without', labelOf: name => `Running ${name} without the change`, once: true }) }
   })
   if (!ran) return { result: 'not_run', log: null, note }
+  if (place.gone) return { result: 'not_run', log: null, note: place.gone }
   const log = joined(ran, place)
   if (ran.some(({ status }) => status === 'failed')) return { result: 'fail', log }
   if (ran.every(({ status }) => status === 'passed')) return { result: 'pass', log }
@@ -493,7 +529,7 @@ async function checked({ job: _job, text, costUsd, restarts = 0, ...saved }, pla
   const { repo, blocked, send, secrets = [] } = context
   const skipped = whyNoChecks(blocked, restarts)
   const checks = skipped
-    ? repo.checks.map(({ name, command }) => ({ name, command, status: 'not_run', exitCode: null, durationMs: null, log: null, reason: skipped }))
+    ? repo.checks.map(({ name, command }) => notRun({ name, command }, skipped))
     : await runChecks(saved.head, place, packages, context)
   const { files, patch, patchTruncated, redacted } = await evidenceOf(place, saved.base, saved.head, secrets)
   for (const check of checks) {

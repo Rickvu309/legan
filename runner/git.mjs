@@ -8,7 +8,7 @@ const MAX_OUTPUT = 256 * 1024 * 1024
 
 export const ownEnv = (env = process.env) => Object.fromEntries(Object.entries(env).filter(([name]) => !/^GIT_/i.test(name)))
 
-export function git(args, { cwd, env, timeout = 30000, signal, encoding = 'utf8' } = {}) {
+export function git(args, { cwd, env, timeout = 30000, signal, encoding = 'utf8', input } = {}) {
   return new Promise(ok => {
     const options = {
       cwd, timeout, signal, encoding, windowsHide: true, maxBuffer: MAX_OUTPUT, killSignal: 'SIGKILL',
@@ -17,7 +17,8 @@ export function git(args, { cwd, env, timeout = 30000, signal, encoding = 'utf8'
     const child = execFile('git', [...QUIET, ...args], options, (error, stdout, stderr) => {
       ok({ ok: !error, missing: error?.code === 'ENOENT', tooLong: error?.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER', timedOut: !!error?.killed && !signal?.aborted, stdout, stderr: String(stderr) })
     })
-    child.stdin?.end()
+    child.stdin?.on('error', () => {})
+    child.stdin?.end(input)
   })
 }
 

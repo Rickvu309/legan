@@ -11,6 +11,17 @@
   container: bot / inline-size;
 }
 
+.bot-panel {
+  flex: 1;
+  min-height: 0;
+}
+
+.bot-panel-wait {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
 .bot-talk {
   display: flex;
   flex: 1;
@@ -273,6 +284,49 @@ a.bot-work-title::after {
 
 .bot-address {
   padding-inline-start: calc(14px + var(--space-2));
+}
+
+.bot-settings .setlist-section {
+  gap: var(--space-2);
+  margin-block-start: 0;
+}
+
+.bot-settings .setlist-control:has(input) {
+  flex-basis: auto;
+}
+
+.bot-settings .input {
+  width: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.bot-settings #bot-limit {
+  width: 8ch;
+}
+
+.bot-access {
+  padding-inline: var(--space-4);
+}
+
+.bot-access ul {
+  margin-block: var(--space-1) var(--space-4);
+  padding-inline-start: var(--space-4);
+  list-style: disc;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-relaxed);
+}
+
+.bot-access ul:last-child {
+  margin-block-end: 0;
+}
+
+.bot-fact .setlist-label {
+  overflow-wrap: anywhere;
+}
+
+.bot-no-facts {
+  padding-block: var(--space-3);
 }
 
 .bot-offline {

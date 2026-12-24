@@ -1,3 +1,5 @@
+import { keepOpen } from '../held.mjs'
+
 export const CONTAINERS = { Steps: 'Step', Cards: 'Card', Tabs: 'Tab' }
 
 const blank = node => node.type === 'text' && !node.value.trim()
@@ -34,8 +36,9 @@ export function levelSteps(tree) {
   visit(tree)
 }
 
-export function remarkKit() {
+export function remarkKit({ open } = {}) {
   return tree => {
+    keepOpen(tree, open)
     liftKitItems(tree)
     levelSteps(tree)
   }
