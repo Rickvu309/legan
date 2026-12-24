@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { BotEntry, BotNotices, BotNoticesChange } from '../../../../shared/index.ts'
+import { whenText } from '../../lib/when.ts'
 import type { Source } from './conversation.ts'
 
 export type Controls = { status: 'loading' | 'failed' | 'ready'; now: BotNotices | null }
@@ -81,11 +82,12 @@ export function useControls(source: Source, said: string, failed: (error: unknow
   return { ...useSyncExternalStore(store.subscribe, store.get), change: store.change, retry: store.retry }
 }
 
-export function mayDo(on: boolean, connected: BotNotices['connected']): { read: string[]; run: string[] } {
+export function mayDo(on: boolean, { connected, reads }: Pick<BotNotices, 'connected' | 'reads'>, now: Date = new Date()): { read: string[]; run: string[] } {
   const { telegram, email } = connected
   const ways = [telegram && 'on Telegram', email && 'by email'].filter(Boolean).join(' or ')
+  const used = reads?.lastAt ? ` (last looked up ${whenText(reads.lastAt, { mid: true, now })})` : ''
   return {
-    read: ['Your issues, projects and documents', 'Your slides and files', ...(on ? ['Messages and files you send me'] : []), ...(email ? ['Email you forward to me'] : [])],
+    read: [...(reads?.on === false ? [] : [`Your issues, projects and documents${used}`, 'Your slides and files']), ...(on ? ['Messages and files you send me'] : []), ...(email ? ['Email you forward to me'] : [])],
     run: [...(on ? ['Run work you ask for on your computer'] : ways ? [`Run work you send me ${ways}`] : []), 'Send the notices you choose'],
   }
 }
