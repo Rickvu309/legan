@@ -39,6 +39,7 @@ Install Railway CLI (`railway login`, link project `47929477-d4e1-42a9-98ef-7344
 | `MAIL_FROM` | Verified sender on `legan.app`, e.g. `Legan <sign-in@legan.app>` | no |
 | `CHANNELS_EMAIL_SECRET` | `openssl rand -hex 32`; shared with `legan-web` Worker for inbound email HMAC | yes |
 | `CHANNELS_TOKEN_KEY` | `openssl rand -base64 32`; seals Telegram bot tokens (AES-256-GCM; losing it invalidates connected bots) | yes |
+| `CHANNELS_WORK_PER_HOUR`, `CHANNELS_CHAT_TURNS_PER_HOUR` | Defaults 20 and 60. How many pieces of work, and how many chat turns, one account can start in an hour by email and Telegram. Messages above it wait. Chat turns are not built yet, so the second one changes nothing today | no |
 | `TASK_EMAIL_DOMAIN` | Defaults to `in.legan.app` | no |
 | `TASK_EMAIL_FROM` | Verified sender on `TASK_EMAIL_DOMAIN`, e.g. `Legan <task@in.legan.app>` | no |
 | `LEGAN_LOOPBACK_PROXIES` | Never set in production. Tests set it to `on` to use proxies on loopback addresses. The server refuses to start with it unless `SITE_ORIGIN` and `TASK_ORIGIN` are localhost | no |

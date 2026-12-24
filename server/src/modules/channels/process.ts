@@ -212,7 +212,7 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     const { message: m, notes } = await adapter.read(claim)
     const columns = adapter.columns(m.thread)
     let itemId = claim.continuesItemId && (await liveIssue(claim.accountId, claim.continuesItemId)) ? claim.continuesItemId : null
-    const repeat = await repeatOf(claim, m, itemId)
+    const repeat = adapter.repeats === 'always' || m.attachments.length ? await repeatOf(claim, m, itemId) : null
     if (repeat) return finishRepeat(claim, repeat)
     let joined: Joined | null = itemId ? 'reply' : null
     let instead: string | null = null

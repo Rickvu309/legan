@@ -21,6 +21,7 @@ export type Claim<P> = {
   mutationId: string
   receivedAt: Date
   payload: P
+  album: P[]
   claimToken: string
   attempt: number
 }
@@ -93,7 +94,10 @@ export type Adapter<P, A> = {
   columns(address: A): ThreadColumns
   address(columns: ThreadColumns): A
   send(key: string, thread: Thread<A>, outgoing: Outgoing): Promise<SendResult>
+  about(payload: P): string | null
+  tell(to: { accountId: AccountId; payload: P; key: string }, text: string): Promise<void>
   confirmsEveryMessage: boolean
+  repeats: 'always' | 'files'
   routes(app: Hono<Env>): void
 }
 

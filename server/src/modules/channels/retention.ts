@@ -4,15 +4,13 @@ import type { Platform } from '../../platform/index.ts'
 import { STRANGER_TOPIC } from './email/stranger.ts'
 import { HELD_DAYS, STORED_DAYS, STRANGER_ADDRESS_DAYS } from './limits.ts'
 import { NOTICE_TOPIC } from './process.ts'
-import { MAX_CLAIM_ATTEMPTS } from './queue.ts'
 import { lockRawFile, RAW_MAIL_FOLDER, SETTLED_TOPIC, WAITING_TOPIC } from './store.ts'
 
 const DAY_MS = 24 * 60 * 60_000
 const EVERY_MS = 60 * 60_000
 const BATCH = 100
 
-const WAITING = `(status = 'accepted' and (attempts < ${MAX_CLAIM_ATTEMPTS} or coalesce(claimed_until > $1, false)))`
-const EXPIRED = `text_deleted_at is null and received_at < $2 and (received_at < $3 or status = 'held') and not ${WAITING}`
+const EXPIRED = "text_deleted_at is null and received_at < $1 and (received_at < $2 or status = 'held') and status <> 'accepted'"
 
 export type Deleted = { inbound: number; sends: number; strangers: number; messages: number; files: number }
 
@@ -26,7 +24,7 @@ export async function deleteOldText(platform: Platform): Promise<Deleted> {
 
   async function inboundRow(id: string): Promise<void> {
     const removed = await db.tx(async tx => {
-      const { rows } = await tx.query<{ raw_file_key: string | null }>(`select raw_file_key from channels_inbound where id = $4 and ${EXPIRED} for update skip locked`, [now, heldBefore, storedBefore, id])
+      const { rows } = await tx.query<{ raw_file_key: string | null }>(`select raw_file_key from channels_inbound where id = $3 and ${EXPIRED} for update skip locked`, [heldBefore, storedBefore, id])
       const row = rows[0]
       if (!row) return null
       let file = false
@@ -52,7 +50,7 @@ export async function deleteOldText(platform: Platform): Promise<Deleted> {
   async function inbound(): Promise<void> {
     let after = '0'
     while (!shutdown.aborted) {
-      const { rows } = await db.query<{ id: string; seq: string }>(`select id, seq from channels_inbound where ${EXPIRED} and seq > $4 order by seq limit ${BATCH}`, [now, heldBefore, storedBefore, after])
+      const { rows } = await db.query<{ id: string; seq: string }>(`select id, seq from channels_inbound where ${EXPIRED} and seq > $3 order by seq limit ${BATCH}`, [heldBefore, storedBefore, after])
       for (const row of rows) {
         if (shutdown.aborted) return
         await inboundRow(row.id).catch((error: unknown) => log.warn('channels.text_not_deleted', { inboundId: row.id, error }))

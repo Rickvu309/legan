@@ -234,6 +234,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
       taskEmailFrom: null,
       telegramApiUrl: 'http://127.0.0.1:9',
       worker: false,
+      perHour: { work: 20, chat: 60 },
       ...options.channels,
     },
     decks: { on: true, working: 4, awake: 8, memoryMb: 700, ...options.decks },
