@@ -3,7 +3,7 @@ import { mkdir, rm } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { buildSignInProblem, keyDiffers, limitNow, signInRefused, signedInNow, watchAccounts } from './accounts.mjs'
+import { buildSignInProblem, keyDiffers, limitNow, signInRefused, signedInNow, unasked, watchAccounts } from './accounts.mjs'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, buildProblem, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsOf, withModels } from './agents.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
@@ -312,6 +312,7 @@ export function createRunner({
     if (!agents.some(a => a.id === run.agent)) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is not installed on this computer.`, reason: 'agent_missing' })
     if (agents.some(a => a.id === run.agent && (a.problem === 'sandbox' || (run.source && a.noSandbox)))) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name}'s safety sandbox can't start on this computer, so Legan won't run it here. Update ${AGENTS[run.agent].name} there, or use ${AGENTS[run.agent === 'codex' ? 'claude' : 'codex'].name}.`, ...(run.job && { reason: 'sandbox_unavailable' }) })
     if (!run.source && agents.some(a => a.id === run.agent && a.problem === 'signed_out')) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is signed out on this computer. Sign in to it there, then try again.`, reason: 'agent_signed_out' })
+    if (run.job && !run.source && agents.some(a => a.id === run.agent && a.ownProvider === null)) return dispatch(run, { type: 'fail', error: unasked(AGENTS[run.agent].name) })
     if (run.job && !run.source && agents.some(a => a.id === run.agent && a.ownProvider)) return dispatch(run, { type: 'fail', error: 'Codex on this computer uses a provider of its own, and Legan uses that for documents only. To build with Codex, sign in to it there.', reason: 'agent_signed_out' })
     dispatch(run, { type: 'prepare' })
   }
@@ -378,8 +379,8 @@ export function createRunner({
     return error !== null && (source.refused() || signInRefused(run.agent, error) || /API Error: 403\b|unexpected status 403\b/.test(error)) ? { error: 'The AI address refused its key. Check the key on that computer, then try again.', reason: 'source_refused' } : null
   }
 
-  async function signInProblem({ agent, signIn, source }) {
-    return await accounts.problem(agent, signIn) ?? (agent === 'claude' && !source ? buildSignInProblem({ command: commands[agent], home, sent: signIn }) : null)
+  async function signInProblem({ agent, signIn, source, work }) {
+    return await accounts.problem(agent, signIn, work.signal) ?? (agent === 'claude' && !source ? buildSignInProblem({ command: commands[agent], home, sent: signIn }) : null)
   }
 
   function agentFor(run, source) {
@@ -453,7 +454,7 @@ export function createRunner({
     try {
       await run.after
       if (run.state !== 'preparing') return
-      run.checked = accounts.problem(run.agent, run.signIn)
+      run.checked = accounts.problem(run.agent, run.signIn, run.work.signal)
       run.checked.catch(() => {})
       await mkdir(run.cwd, { recursive: true })
       if (run.chat && run.state !== 'preparing') return removeChatFolder(run)
@@ -494,6 +495,7 @@ export function createRunner({
     let reach
     try {
       const problem = await run.checked
+      if (lifetime.signal.aborted) return
       if (problem) return run.state === 'preparing' && dispatch(run, { type: 'fail', ...problem })
       reach = await reachOf({ command: commands[run.agent], cwd: run.cwd, signal: run.work.signal })
     } catch (error) {

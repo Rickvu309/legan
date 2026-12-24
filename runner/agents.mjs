@@ -286,8 +286,8 @@ export async function probeAgents(commands, scratch) {
     const version = versionOut.stdout.match(/\d+\.\d+\.\d+/)?.[0]
     if (!version) return null
     const ownProvider = signedOut && id === 'codex' && await usesOwnProvider(commands[id], scratch)
-    const problem = signedOut && !ownProvider ? 'signed_out' : sandbox.ok || tooOld(id, version) ? null : 'sandbox'
-    return { id, name, version, model: defaultModel, ...(problem && { problem }), ...(!sandbox.ok && { noSandbox: true }), ...(ownProvider && { ownProvider }), ...(id === 'claude' && process.platform !== 'win32' && personalGrants().unheld && { settings: 'too_wide' }), ...(sandbox.windows && { windowsSandbox: sandbox.windows }) }
+    const problem = signedOut && ownProvider === false ? 'signed_out' : sandbox.ok || tooOld(id, version) ? null : 'sandbox'
+    return { id, name, version, model: defaultModel, ...(problem && { problem }), ...(!sandbox.ok && { noSandbox: true }), ...(ownProvider !== false && { ownProvider }), ...(id === 'claude' && process.platform !== 'win32' && personalGrants().unheld && { settings: 'too_wide' }), ...(sandbox.windows && { windowsSandbox: sandbox.windows }) }
   }))
   return agents.filter(Boolean)
 }

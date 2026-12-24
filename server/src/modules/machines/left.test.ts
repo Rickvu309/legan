@@ -141,6 +141,7 @@ test('an account that is disconnected is not listed, and its reports are not kep
   const { machineId, poll } = await s.pair()
   await poll([said(38)])
   await s.disconnect(machineId)
+  s.platform.clock.advance(6 * MINUTE)
   assert.deepEqual(await s.left(), [])
   await poll([said(60)])
   assert.deepEqual((await s.stored()).map(({ used }) => used), [38])
