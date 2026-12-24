@@ -91,6 +91,7 @@ export type StartInput = {
   projectId?: string | null
   title?: string | null
   message?: string | null
+  quoted?: Array<[from: number, to: number]>
   kind?: WorkKind
   pick?: SourcePick | null
   agent?: Agent
@@ -764,6 +765,7 @@ export type QueueInput = {
   projectId: string | null
   title: string | null
   message: string
+  quoted: Array<[from: number, to: number]> | null
   ask: boolean
   kind: WorkKind
   pick: SourcePick | null
@@ -819,15 +821,16 @@ function textLine(line: TextLine): string {
   return where ? `[${where}] ${line.text}` : line.text
 }
 
-async function earlierMessages(tx: Tx, accountId: AccountId, input: QueueInput): Promise<PromptMessage[]> {
+async function saidBefore(tx: Tx, accountId: AccountId, input: QueueInput): Promise<{ earlier: PromptMessage[]; quoted: Activity['quoted'] }> {
   const { rows } = await tx.query<{ activities: Activity[] }>('select activities from runs_sessions where account_id = $1 and session_id = $2', [accountId, input.sessionId])
   const activities = rows[0]?.activities ?? []
   const asked = input.ask ? -1 : activities.findLastIndex(a => a.type === 'prompt' && a.body === input.message)
-  return (asked < 0 ? activities : activities.slice(0, asked)).flatMap((a): PromptMessage[] => {
+  const earlier = (asked < 0 ? activities : activities.slice(0, asked)).flatMap((a): PromptMessage[] => {
     if (!a.body?.trim() || a.signal) return []
-    if (a.type === 'prompt') return [{ from: 'person', text: a.body }]
+    if (a.type === 'prompt') return [{ from: 'person', text: a.body, ...(a.quoted && { quoted: a.quoted }) }]
     return a.type === 'response' || a.type === 'elicitation' ? [{ from: 'legan', text: a.body }] : []
   })
+  return { earlier, quoted: input.quoted ?? activities[asked]?.quoted }
 }
 
 async function earlierFiles(q: Queryable, run: { accountId: AccountId; sessionId: string; before: RunId | null; inputs: readonly RunFile[] }): Promise<RunFile[]> {
@@ -1086,14 +1089,14 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     logFor(row).info('runs.settled', { state: row.state, events: row.last_seq, files: row.result_files.length, ...(row.reason && { reason: row.reason }) })
   }
 
-  async function ensureSession(tx: Tx, row: RunRow, input: Pick<QueueInput, 'ask' | 'message' | 'inputs' | 'title'>, live: boolean) {
+  async function ensureSession(tx: Tx, row: RunRow, input: Pick<QueueInput, 'ask' | 'message' | 'quoted' | 'inputs' | 'title'>, live: boolean) {
     await tx.query(
       `insert into runs_sessions (account_id, session_id, activities, runs, plan, agent_session_id) values ($1, $2, '[]', '[]', null, null) on conflict do nothing`,
       [row.account_id, row.session_id],
     )
     if (input.ask && input.message.trim()) {
       const files = input.inputs.map(f => f.path.split('/').at(-1) ?? f.path)
-      const prompt: Activity = { id: `${row.id}-ask`, runId: row.id, ...(row.request_id && { requestId: row.request_id }), at: row.created_at.toISOString(), type: 'prompt', body: input.message, ...(files.length > 0 && { files }) }
+      const prompt: Activity = { id: `${row.id}-ask`, runId: row.id, ...(row.request_id && { requestId: row.request_id }), at: row.created_at.toISOString(), type: 'prompt', body: input.message, ...(input.quoted?.length && { quoted: input.quoted }), ...(files.length > 0 && { files }) }
       await tx.query(
         `update runs_sessions set activities = activities || $3::jsonb where account_id = $1 and session_id = $2`,
         [row.account_id, row.session_id, JSON.stringify([prompt])],
@@ -1255,6 +1258,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const inputs = await withText(accountId, [...asked, ...context.projectFiles.filter(f => !given.has(f.path) && !leftOut.includes(f)).map(({ name: _name, ...file }) => file)])
     const explicit = inputs.filter(f => given.has(f.path) || given.has(f.path.replace(/\.txt$/, '')))
     const instructions = added?.instructions ?? null
+    const outsideIds = new Set(read.filter(record => record.data && records.isOutside(record.data)).map(record => record.id))
+    for (const name of context.outsideNotes) outsideIds.add(`project ${context.projectId}/${name}`)
     return db.tx(async tx => {
       await tx.query(`select pg_advisory_xact_lock(hashtextextended('runs:' || $1 || ':' || $2, 0))`, [accountId, input.sessionId])
       const repeat = await byRequest(tx, accountId, input.requestId)
@@ -1279,6 +1284,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         )
       ).rows[0]?.agent_session_id ?? null
       await tx.query(`update runs_runs set lease_hash = null, fresh_prompt = null where account_id = $1 and session_id = $2 and state = 'lost'`, [accountId, input.sessionId])
+      const said = await saidBefore(tx, accountId, input)
       const promptFor = async (session: string | null) => buildPrompt({
         issue: context.issue,
         document: context.document,
@@ -1286,10 +1292,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         sources: context.sources,
         attached: input.sources,
         held: session ? await promptsRead(tx, accountId, input.sessionId, session) : [],
-        earlier: session ? [] : await earlierMessages(tx, accountId, input),
+        earlier: session ? [] : said.earlier,
         files: (session && !input.retry ? explicit : inputs).map(f => f.path),
         earlierFiles: session ? [] : (await earlierFiles(tx, { accountId, sessionId: input.sessionId, before: null, inputs })).map(f => f.path),
         message: input.message,
+        ...(held.mode === 'outside' && { quoted: said.quoted ?? [], outside: outsideIds }),
         resuming: session !== null,
         retry: input.retry,
         instructions,
@@ -1319,7 +1326,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       }
       await ensureSession(tx, inserted, input, context.document !== null)
       await show(tx, inserted, true)
-      if (reach.mode === 'outside' && input.issueId && issue && issue['outside'] !== true) await records.markOutside(accountId, ORIGIN, { mutationId: `runs:${id}:outside`, id: input.issueId }, { tx })
+      if (reach.mode === 'outside' && input.issueId && issue && !records.isOutside(issue)) await records.markOutside(accountId, ORIGIN, { mutationId: `runs:${id}:outside`, id: input.issueId }, { tx })
       await notice(tx, inserted, 'inbox-start')
       if (refusesOutside(inserted)) await endWithoutRunner(tx, inserted, NOT_HELD)
       else await wake.notify(tx, accountId)
@@ -1368,7 +1375,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         folderFor(input.sessionId), input.machineId, waiting?.text ?? null, waiting?.cause ?? null, clock.now(), JSON.stringify(input.work), kind, ...choiceColumns(chosen).slice(0, 4)],
     )
     if (!inserted) throw new Error('A work run was not written.')
-    await ensureSession(tx, inserted, { ask: true, message: input.message, inputs: [], title: input.title }, false)
+    await ensureSession(tx, inserted, { ask: true, message: input.message, quoted: null, inputs: [], title: input.title }, false)
     await show(tx, inserted, true)
     await notice(tx, inserted, 'inbox-start')
     await wake.notify(tx, accountId)
