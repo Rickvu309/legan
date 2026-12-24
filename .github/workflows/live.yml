@@ -12,10 +12,9 @@ on:
         options: [site, stack]
         default: site
       address:
-        description: Where the site walk goes. auto is the address people use now
+        description: Where the site walk goes. auto is the address people use now, site is legan.app, and an app goes by its name in the product list, such as task or factory
         required: false
-        type: choice
-        options: [auto, legan.app, task.legan.app]
+        type: string
         default: auto
       request:
         description: The id node ci/dev.mjs live finds the run by

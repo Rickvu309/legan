@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { smoke } from '../../smoke.mjs'
-import { hostOf, isSplit, isUsed, liveAddresses, readSaves, readTask, refusedLine, unknownLine } from './address.mjs'
+import { hostOf, isNeeded, liveAddresses, placesOf, readApps, readSaves, refusedLine, unknownLine, untilOf } from './address.mjs'
 import { readLive, runProgram, sleep } from './platform.mjs'
 
 export function releaseSteps({ io, env, root, logs, waitMs, pollMs }) {
@@ -35,39 +35,38 @@ export function releaseSteps({ io, env, root, logs, waitMs, pollMs }) {
 }
 
 export async function backendSaves({ io, root, siteUrl }) {
-  const { known, problem, task, factory, move: { state } } = await readTask({ root, site: siteUrl, live: await readLive(siteUrl) })
+  const { known, problem, apps, move: { state } } = await readApps({ root, site: siteUrl, live: await readLive(siteUrl) })
   if (!known) io.out(unknownLine(problem))
   let ok = true
-  for (const { address, variable, needed, until } of [
+  for (const { address, app, needed, until } of [
     { address: siteUrl, needed: true },
-    { address: task, variable: 'TASK_ORIGIN', needed: isUsed(state), until: 'the move' },
-    { address: factory, variable: 'FACTORY_ORIGIN', needed: isSplit(state), until: 'the split' },
-  ].filter(one => one.address)) {
+    ...placesOf(apps).map(place => ({ address: place.address, app: place.app, needed: isNeeded(place, state), until: untilOf(place) })),
+  ]) {
     let found = await readSaves(address)
     for (let tries = 1; found.saves === 'unknown' && tries < 3; tries++) {
       await sleep(1000)
       found = await readSaves(address)
     }
     if (found.saves === 'accepted') io.out(`ok      the backend accepts changes from ${hostOf(address)}`)
-    else if (!needed) io.out(`note    ${found.saves === 'refused' ? refusedLine(address, variable) : found.detail}. Nobody is sent there before ${until}`)
+    else if (!needed) io.out(`note    ${found.saves === 'refused' ? refusedLine(address, app) : found.detail}. Nobody is sent there before ${until}`)
     else {
       ok = false
-      io.out(`failed  ${found.saves === 'refused' ? refusedLine(address, variable) : `whether ${hostOf(address)} can save is unknown: ${found.detail}`}`)
+      io.out(`failed  ${found.saves === 'refused' ? refusedLine(address, app) : `whether ${hostOf(address)} can save is unknown: ${found.detail}`}`)
     }
   }
   return ok
 }
 
-export const smokeCommand = ({ siteUrl, task, factory, backend }) => `node ci/smoke.mjs ${siteUrl}${task ? ` --task ${task}` : ''}${task && factory ? ` --factory ${factory}` : ''} --backend ${backend} --version <backend commit> --site-version <site commit>`
+export const smokeCommand = ({ siteUrl, apps, backend }) => `node ci/smoke.mjs ${siteUrl}${apps.map(app => ` --app ${app.key}=${[app.address, ...app.old].join(',')}`).join('')} --backend ${backend} --version <backend commit> --site-version <site commit>`
 
-export async function smokeLive({ io, root, siteUrl, backend, fallback, move = null, needTask = false, needFactory = false }) {
+export async function smokeLive({ io, root, siteUrl, backend, fallback, move = null, needAt = null }) {
   const live = await readLive(siteUrl)
-  const { known, problem, task, factory } = liveAddresses(root, live)
+  const { known, problem, apps } = liveAddresses(root, live)
   if (!known) io.out(unknownLine(problem))
-  const results = await smoke({ site: siteUrl, task, factory, move, needTask, needFactory, backend, version: live.backend.commit ?? fallback, siteVersion: live.site.commit ?? fallback })
+  const results = await smoke({ site: siteUrl, apps, move, needAt, backend, version: live.backend.commit ?? fallback, siteVersion: live.site.commit ?? fallback })
   for (const r of results.filter(r => !r.ok)) io.out(`fail    smoke ${r.name}: ${r.detail}`)
   for (const r of results.filter(r => r.note)) io.out(`note    smoke ${r.name}: ${r.detail}`)
   const failed = results.filter(r => !r.ok).length
   io.out(failed ? `${failed} of ${results.length} checks failed.` : `All ${results.length} checks passed.`)
-  return { failed, live, refused: results.some(r => !r.ok && r.name.endsWith(' saves')) }
+  return { failed, live, refused: results.some(r => !r.ok && (r.refused || r.name === 'site saves')) }
 }

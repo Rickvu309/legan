@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from 'node:fs'
 import { extname, join, normalize } from 'node:path'
 import siteWorker from '../../../site/worker/index.js'
 import { serveWorker } from '../../local-site.mjs'
+import { appsIn, hostOf } from '../../ops/release/address.mjs'
+import { readList, settingOf } from '../../products.mjs'
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.txt': 'text/plain', '.png': 'image/png', '.webp': 'image/webp', '.json': 'application/json', '.sh': 'text/plain; charset=utf-8', '.ps1': 'text/plain; charset=utf-8', '.xml': 'application/xml; charset=utf-8' }
 
@@ -37,7 +39,9 @@ export async function startSite({ port = 0, backend, assets, passThrough = null,
   const at = host => `http://${host}:${server.address().port}`
   const one = { origin: at('localhost'), computers: at('localhost'), port: server.address().port, close }
   if (!twoAddresses) return one
-  Object.assign(env, { SITE_ORIGIN: at('legan.localhost'), TASK_ORIGIN: at('task.legan.localhost'), FACTORY_ORIGIN: at('factory.legan.localhost') })
+  const list = readList(join(import.meta.dirname, '../../..'))
+  const apps = Object.fromEntries(appsIn(list).map(app => [app.key, at(hostOf(app.address).replace(hostOf(list.site), 'legan.localhost'))]))
+  Object.assign(env, { SITE_ORIGIN: at('legan.localhost'), ...Object.fromEntries(Object.entries(apps).map(([key, address]) => [settingOf(key), address])) })
   const holdKept = on => {
     release?.()
     held = on ? new Promise(resolve => (release = resolve)) : null
@@ -48,7 +52,7 @@ export async function startSite({ port = 0, backend, assets, passThrough = null,
     else delete env.SPLIT_SINCE
     return env.TASK_MOVE ?? 'never'
   }
-  return { ...one, origin: env.SITE_ORIGIN, task: env.TASK_ORIGIN, factory: env.FACTORY_ORIGIN, move, holdKept }
+  return { ...one, origin: env.SITE_ORIGIN, apps, move, holdKept }
 }
 
 export function buildFailure(output) {

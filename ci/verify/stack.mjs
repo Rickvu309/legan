@@ -44,7 +44,7 @@ export async function run(argv, io) {
       if (values.ref && values['no-build']) throw new Error('--ref builds the commit it serves; leave out --no-build')
       const ref = values.ref ? resolveRef(repo, values.ref) : null
       const up = await stackUp({ port: values.port ? Number(values.port) : undefined, build: !values['no-build'], claude: values.claude ?? null, model: values.model ?? null, ref, twoAddresses: Boolean(values['two-addresses']) })
-      show(up, `run ${up.run}${ref ? ` (${up.commit})` : ''} is ready at ${up.site}${up.task ? ` and ${up.task}` : ''} after ${up.seconds} s (agent: ${up.agent}${up.model ? `, --model ${up.model}` : ''})\nevidence: ${up.evidence}\nnext: node ci/verify.mjs doctor ${up.run}`)
+      show(up, `run ${up.run}${ref ? ` (${up.commit})` : ''} is ready at ${up.site}${Object.values(up.apps ?? {}).map(address => ` and ${address}`).join('')} after ${up.seconds} s (agent: ${up.agent}${up.model ? `, --model ${up.model}` : ''})\nevidence: ${up.evidence}\nnext: node ci/verify.mjs doctor ${up.run}`)
       return 0
     }
     if (action === 'down') {

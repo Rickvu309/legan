@@ -21,7 +21,7 @@ move on
 move split
 address factory
 go /requirement/REQ-1
-url {old}/login?app=factory
+url {site}/login?app=factory
 mail-later
 sign-in-here ann@verify-legan.test
 url /requirement/REQ-1
@@ -30,7 +30,7 @@ click button Comments
 fill textbox Comment on the document = Ask the owner how many cups are enough
 unsent factory has Ask the owner how many cups are enough
 note Logging out of Task names it, and staying keeps it
-address new
+address task
 go /issues
 drawn
 click button ~Workspace menu
@@ -46,9 +46,9 @@ click button ~Workspace menu
 click menuitem ~Log out
 find alertdialog 1 draft isn’t sent yet
 click button Log out and lose it
-url {old}/login
+url {site}/login
 find textbox Email address
-signed-out new
-signed-out old
+signed-out task
+signed-out site
 unsent factory has no Ask the owner how many cups are enough
 workspace-copy factory has no Show what to reorder
