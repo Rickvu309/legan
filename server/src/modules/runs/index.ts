@@ -45,6 +45,7 @@ import {
   WORK_TOPIC,
   neverOpen,
 } from './store.ts'
+import { tokenWeek } from './tokens.ts'
 import { TURN_QUESTION, type ChatTurns, type TurnKeeper } from './turn.ts'
 import { createWake } from './wake.ts'
 
@@ -531,6 +532,7 @@ export const runs: Module<RunsHandle> = {
           const { inputs } = await attached(accountId, listed)
           return c.json(await store.resolve(accountId, { ...ask, inputs }))
         })
+        app.get('/runs/tokens', async c => c.json(await tokenWeek(platform.db, await accounts.requireAccount(c), c.req.query())))
         app.get('/runs/:id', async c => {
           const accountId = await accounts.requireAccount(c)
           const run = await store.find(accountId, runParam(c))

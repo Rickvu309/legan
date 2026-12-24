@@ -1,0 +1,198 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import type { TokenCounts, TokenWeek } from '../../../../shared/index.ts'
+import { testSignIn } from '../identity/index.ts'
+import { account, bench, OTHER, REPO, SHARED, type Paired } from './testing/router.ts'
+import { ownTokens, reportedTokens, type JobBefore, type Reported } from './tokens.ts'
+
+type Four = [number, number, number, number]
+type Ending = { type: string; tokens?: Reported }
+
+const counts = ([fresh, cached, written, output]: Four): TokenCounts => ({ fresh, cached, written, output })
+const total = (models: Record<string, Four>) => ({ total: Object.fromEntries(Object.entries(models).map(([model, four]) => [model, counts(four)])) })
+const four = (own: Record<string, TokenCounts> | null) => own && Object.fromEntries(Object.entries(own).map(([model, { fresh, cached, written, output }]) => [model, [fresh, cached, written, output]]))
+
+const before = (...jobs: [Record<string, Four> | null, 'finished' | 'cut', 'began'?][]): JobBefore[] =>
+  jobs.map(([models, how, began]) => ({ began: began === 'began', finished: how === 'finished', cost: null, total: models && total(models).total }))
+const own = (models: Record<string, Four>, jobs: JobBefore[], { agent = 'claude', turn }: { agent?: string; turn?: Four } = {}) =>
+  four(ownTokens({ ...total(models), ...(turn && { turn: counts(turn) }) }, { agent, resumed: true, before: jobs }))
+
+const recorded = (name: string): Ending[] => (JSON.parse(readFileSync(new URL('../../../../runner/fixtures/events.json', import.meta.url), 'utf8')) as Record<string, Ending[]>)[name]!.filter(({ type }) => type === 'done' || type === 'failed')
+
+function replayed(name: string, agent: string) {
+  const jobs: JobBefore[] = []
+  return recorded(name).map(({ type, tokens }, i) => {
+    const mine = ownTokens(tokens!, { agent, resumed: i > 0, before: jobs })
+    jobs.unshift({ began: i === 0, finished: type === 'done', cost: null, total: tokens!.total })
+    return mine && Object.values(four(mine)!)[0]
+  })
+}
+
+test('the recorded conversations give every turn its own tokens, also the one that was stopped and the one after it', () => {
+  assert.deepEqual(replayed('continued.jsonl', 'claude'), [[2, 0, 2604, 4], [4, 2603, 18, 5], [4, 2621, 19, 11], [4, 2640, 29, 802], [4, 2669, 1028, 4]])
+  assert.deepEqual(replayed('codex-continued.jsonl', 'codex'), [[900, 100, 0, 10], [1800, 200, 0, 20], [6300, 700, 0, 70], [4500, 500, 0, 50]])
+})
+
+test('a total that is smaller than before, or that misses a model, is a fresh start', () => {
+  assert.deepEqual(own({ opus: [5, 5, 5, 5] }, before([{ opus: [9, 1, 1, 1] }, 'finished'])), { opus: [5, 5, 5, 5] })
+  assert.deepEqual(own({ opus: [5, 5, 5, 5] }, before([{ opus: [1, 1, 1, 1], haiku: [1, 0, 0, 1] }, 'finished'])), { opus: [5, 5, 5, 5] })
+  assert.deepEqual(own({ opus: [5, 5, 5, 5], haiku: [2, 0, 0, 2] }, before([{ opus: [1, 1, 1, 1] }, 'finished'])), { opus: [4, 4, 4, 4], haiku: [2, 0, 0, 2] })
+})
+
+test('Codex has one total for the conversation, so the difference goes to the model of the job', () => {
+  assert.deepEqual(own({ luna: [3000, 300, 0, 30] }, before([{ sol: [1000, 100, 0, 10] }, 'finished']), { agent: 'codex' }), { luna: [2000, 200, 0, 20] })
+  assert.deepEqual(own({ luna: [3000, 300, 0, 30] }, before([{ luna: [1000, 100, 0, 10] }, 'cut']), { agent: 'codex' }), { luna: [2000, 200, 0, 20] })
+  assert.deepEqual(own({ luna: [300, 300, 0, 30] }, before([{ sol: [1000, 100, 0, 10] }, 'finished']), { agent: 'codex' }), { luna: [300, 300, 0, 30] })
+})
+
+test('without the total of the job directly before, the job is unknown', () => {
+  assert.equal(own({ opus: [9, 9, 9, 9] }, []), null)
+  assert.equal(own({ opus: [9, 9, 9, 9] }, before([null, 'cut'], [{ opus: [1, 1, 1, 1] }, 'finished'])), null)
+  assert.equal(own({ luna: [9, 9, 9, 9] }, before([null, 'cut'], [{ luna: [1, 1, 1, 1] }, 'finished']), { agent: 'codex' }), null)
+})
+
+test('a turn whose total did not grow is unknown, never zero', () => {
+  assert.equal(own({ opus: [9, 9, 9, 9] }, before([{ opus: [9, 9, 9, 9] }, 'finished'])), null)
+  assert.equal(ownTokens(total({ opus: [0, 0, 0, 0] }), { agent: 'claude', resumed: false, before: [] }), null)
+})
+
+test('after a stopped turn, the turn’s own count says whether the total holds the stopped one', () => {
+  const finished: Record<string, Four> = { haiku: [2, 0, 6859, 38] }
+  const kept = own({ haiku: [14, 27768, 7136, 167] }, before([{ haiku: [6, 6858, 6883, 16] }, 'cut'], [{ haiku: [2, 0, 6859, 3] }, 'finished']), { turn: [8, 20910, 253, 151] })
+  const forgotten = own({ haiku: [10, 21057, 7130, 187] }, before([{ haiku: [6, 6859, 6918, 59] }, 'cut'], [finished, 'finished']), { turn: [8, 21057, 271, 149] })
+  assert.deepEqual([kept, forgotten], [{ haiku: [8, 20910, 253, 151] }, { haiku: [8, 21057, 271, 149] }])
+  const stopped = before([{ haiku: [6, 6859, 6918, 59] }, 'cut'], [finished, 'finished'])
+  assert.equal(own({ haiku: [10, 21057, 7130, 187] }, stopped), null)
+  assert.equal(own({ haiku: [10, 21057, 7130, 187] }, stopped, { turn: [1, 2, 3, 4] }), null)
+  assert.deepEqual(own({ haiku: [10, 21057, 7130, 50] }, stopped), { haiku: [8, 21057, 271, 12] })
+  assert.equal(own({ haiku: [10, 21057, 7130, 50] }, before([{ haiku: [6, 6859, 6918, 59] }, 'cut'], [null, 'cut'], [finished, 'finished'])), null)
+  assert.deepEqual(own({ haiku: [4, 9, 9, 9] }, before([{ haiku: [2, 1, 1, 20] }, 'cut', 'began'])), { haiku: [4, 9, 9, 9] })
+})
+
+test('a report that is no count is left out', () => {
+  const sound = { fresh: 1, cached: 2, written: 3, output: 4 }
+  assert.deepEqual(reportedTokens({ total: { opus: sound }, turn: 'many' }), { total: { opus: sound }, turn: undefined })
+  const many = Object.fromEntries(Array.from({ length: 21 }, (_, i) => [`m${i}`, sound]))
+  for (const wrong of [undefined, null, 7, 'many', {}, { total: {} }, { total: many }, { total: { opus: null } }, { total: { opus: { ...sound, output: -1 } } }, { total: { opus: { ...sound, output: 1.5 } } }, { total: { opus: { ...sound, output: 1e13 } } }, { total: { 'o\npus': sound } }, { total: { ['o'.repeat(101)]: sound } }]) assert.equal(reportedTokens(wrong), null, JSON.stringify(wrong))
+})
+
+const DONE = { type: 'done', text: 'Done.' }
+
+async function desk(options?: Parameters<typeof bench>[0]) {
+  const s = await bench(options)
+  const on = await s.computer('Desk')
+  const job = async (sessionId: string, last: object, more: Parameters<typeof s.start>[0] = {}, at: Paired = on) => {
+    const { id } = await s.start({ sessionId, ...more })
+    const spec = (await s.claim(at)).find(one => one.id === id)
+    assert.ok(spec)
+    await s.finish(at, id, spec.leaseToken, last)
+    return { id, lease: spec.leaseToken, tokens: (await s.run(id)).tokens }
+  }
+  const week = async (query: string) => {
+    const res = await s.request('GET', `/api/runs/tokens?${query}`, { headers: s.person.headers })
+    return { status: res.status, body: await res.json() as TokenWeek }
+  }
+  return { ...s, on, job, week }
+}
+
+const shown = (model: string, all: Four) => [{ model, ...counts(all) }]
+
+test('each job of a conversation stores its own tokens, and an ending that arrives twice counts once', async () => {
+  const s = await desk()
+  const first = await s.job('talk', { ...DONE, tokens: total({ haiku: [10, 0, 100, 5] }) })
+  assert.deepEqual(first.tokens, shown('haiku', [10, 0, 100, 5]))
+  const second = await s.job('talk', { ...DONE, tokens: total({ haiku: [14, 90, 120, 9] }) })
+  assert.deepEqual(second.tokens, shown('haiku', [4, 90, 20, 4]))
+  await s.finish(s.on, second.id, second.lease, { ...DONE, tokens: total({ haiku: [14, 90, 120, 9] }) })
+  assert.deepEqual((await s.run(second.id)).tokens, second.tokens)
+  assert.deepEqual((await s.record(s.person.accountId, 'agentRuns', second.id))?.['tokens'], second.tokens)
+  assert.equal((await s.job('talk', DONE)).tokens, null)
+  assert.equal((await s.job('talk', { ...DONE, tokens: total({ haiku: [40, 200, 200, 30] }) })).tokens, null)
+  assert.deepEqual((await s.job('talk', { type: 'failed', error: 'Limit.', tokens: total({ haiku: [41, 210, 201, 33] }) })).tokens, shown('haiku', [1, 10, 1, 3]))
+  assert.deepEqual((await s.job('talk', { type: 'stopped', tokens: total({ haiku: [45, 220, 210, 40] }) })).tokens, null)
+})
+
+test('a conversation that moves to another program starts from zero there', async () => {
+  const s = await desk()
+  await s.job('talk', { ...DONE, tokens: total({ haiku: [10, 0, 100, 5] }) })
+  const { source } = await s.keyOf(s.on, 'codex')
+  const { id } = await s.start({ sessionId: 'talk', pick: { source } })
+  const [spec] = await s.claim(s.on)
+  assert.equal((await s.report(s.on.token, id, spec!.leaseToken, [{ seq: 1, type: 'started', sessionId: 'codex-thread-1' }, { seq: 2, ...DONE, tokens: total({ luna: [500, 50, 0, 7] }) }])).status, 200)
+  assert.deepEqual((await s.run(id)).tokens, shown('luna', [500, 50, 0, 7]))
+})
+
+test('a report with impossible numbers ends the job all the same, without tokens', async () => {
+  const s = await desk()
+  const { id, tokens } = await s.job('talk', { ...DONE, tokens: { total: { haiku: { fresh: -5 } } } })
+  assert.deepEqual([(await s.run(id)).state, tokens], ['done', null])
+})
+
+const row = (day: string, machine: string, source: string, model: string | null, all: Four, notCounted = 0) => ({ day, machine, agent: 'claude', kind: 'chat', source, label: 'm•••@e•••.com', model, ...counts(all), notCounted })
+
+test('a planted week adds up by day, computer, kind, account and model, and says which jobs were not counted', async () => {
+  const s = await desk({ start: new Date('2026-12-21T10:00:00Z') })
+  const laptop = await s.computer('Laptop', [account('claude', OTHER)])
+  await s.set({ machine: s.on.machineId })
+  await s.job('talk', { ...DONE, tokens: total({ haiku: [10, 0, 100, 5], opus: [1, 1, 1, 1] }) })
+  await s.job('talk', { ...DONE, tokens: total({ haiku: [14, 90, 120, 9], opus: [1, 1, 1, 1] }) })
+  await s.job('mute', DONE)
+  s.platform.clock.advance(24 * 60 * 60_000)
+  const elsewhere = `claude/mark/${OTHER}`
+  await s.poll(laptop)
+  await s.job('else', { ...DONE, tokens: total({ haiku: [7, 0, 0, 3] }) }, { pick: { source: elsewhere } }, laptop)
+  const { status, body } = await s.week('from=2026-12-21&zone=UTC')
+  assert.equal(status, 200)
+  assert.deepEqual([body.from, body.first], ['2026-12-21', '2026-12-21'])
+  assert.deepEqual(body.rows, [
+    row('2026-12-21', s.on.machineId, SHARED, 'haiku', [14, 90, 120, 9]),
+    row('2026-12-21', s.on.machineId, SHARED, 'opus', [1, 1, 1, 1]),
+    row('2026-12-21', s.on.machineId, SHARED, null, [0, 0, 0, 0], 1),
+    row('2026-12-22', laptop.machineId, elsewhere, 'haiku', [7, 0, 0, 3]),
+  ])
+  assert.deepEqual((await s.week('from=2026-12-22&days=1&zone=UTC')).body.rows.map(({ day }) => day), ['2026-12-22'])
+  assert.deepEqual((await s.week('from=2026-12-28&zone=UTC')).body.rows, [])
+})
+
+test('a build with an account of another computer counts for that account, on the computer that built', async () => {
+  const s = await desk()
+  const lender = await s.computer('Lender', [account('claude', OTHER)])
+  await s.poll(lender, undefined, [], undefined, { proxy: { address: '100.64.0.9:47810', name: null } })
+  const { id: lent, source } = await s.keyOf(lender, 'claude')
+  const { tokens } = await s.job('build', { type: 'failed', error: 'No.', tokens: total({ haiku: [3, 0, 0, 1] }) }, {
+    prompt: 'Build it.', machineId: s.on.machineId, pick: { source, machine: s.on.machineId },
+    work: { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'Add it', repository: REPO, branch: 'legan/wo-1', from: null, account: lent, proxy: null },
+  })
+  assert.deepEqual(tokens, shown('haiku', [3, 0, 0, 1]))
+  const { body } = await s.week(`from=${s.platform.clock.now().toISOString().slice(0, 10)}&zone=UTC`)
+  assert.deepEqual(body.rows.map(({ machine, kind, source: used, fresh }) => [machine, kind, used, fresh]), [[s.on.machineId, 'build', source, 3]])
+})
+
+test('a day is the person’s own day, also when the clock changes in it', async () => {
+  const s = await desk({ start: new Date('2026-10-24T21:59:00Z') })
+  const tokens = total({ haiku: [1, 0, 0, 1] })
+  const at = async (iso: string) => {
+    s.platform.clock.advance(new Date(iso).getTime() - s.platform.clock.now().getTime())
+    await s.job(`ses-${iso}`, { ...DONE, tokens })
+  }
+  await at('2026-10-24T21:59:30Z')
+  await at('2026-10-24T22:30:00Z')
+  await at('2026-10-25T22:30:00Z')
+  await at('2026-10-25T23:30:00Z')
+  const days = async (query: string) => (await s.week(query)).body.rows.map(({ day, fresh }) => [day, fresh])
+  assert.deepEqual(await days('from=2026-10-24&days=3&zone=Europe/Berlin'), [['2026-10-24', 1], ['2026-10-25', 2], ['2026-10-26', 1]])
+  assert.deepEqual(await days('from=2026-10-25&days=1&zone=Europe/Berlin'), [['2026-10-25', 2]])
+})
+
+test('a week needs a real day, a real time zone and at most 31 days, and shows only the person’s own jobs', async () => {
+  const s = await desk()
+  await s.job('talk', { ...DONE, tokens: total({ haiku: [10, 0, 100, 5] }) })
+  const day = s.platform.clock.now().toISOString().slice(0, 10)
+  for (const query of ['zone=UTC', 'from=2026-02-30&zone=UTC', 'from=today&zone=UTC', `from=${day}`, `from=${day}&zone=Mars/Base`, `from=${day}&zone=%2B07:00`, `from=${day}&zone=UTC'`, `from=${day}&zone=UTC&days=32`, `from=${day}&zone=UTC&days=0`]) assert.equal((await s.week(query)).status, 400, query)
+  assert.equal((await s.week(`from=${day}&zone=Asia/Ho_Chi_Minh&days=31`)).status, 200)
+  assert.equal((await s.request('GET', `/api/runs/tokens?from=${day}&zone=UTC`)).status, 401)
+  const other = await testSignIn(s.app, s.platform)
+  const res = await s.request('GET', `/api/runs/tokens?from=${day}&zone=UTC`, { headers: other.headers })
+  assert.deepEqual(await res.json(), { from: day, first: null, rows: [] })
+})

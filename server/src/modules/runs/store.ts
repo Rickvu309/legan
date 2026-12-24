@@ -4,7 +4,7 @@ import type { Readable } from 'node:stream'
 import type { FileKind, FileMeta, FilesHandle, TextLine } from '../files/index.ts'
 import { isHubKey, type Computer, type ComputerAgent, type MachineChange, type MachineRef, type MachinesHandle, type PollRequest, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
-import type { AgentRun, AgentSession, Computer as SharedComputer, PlanLimit, PullRequest, QueuedCause, RunChoice, SourceAnswer, SourcePick, SourcePlace, Stored, WorkAnswer, WorkEvidence, WorkFailure, WorkKind, WorkProxy, WorkSpec } from '../../../../shared/index.ts'
+import type { AgentRun, AgentSession, Computer as SharedComputer, JobTokens, PlanLimit, PullRequest, QueuedCause, RunChoice, SourceAnswer, SourcePick, SourcePlace, Stored, WorkAnswer, WorkEvidence, WorkFailure, WorkKind, WorkProxy, WorkSpec } from '../../../../shared/index.ts'
 import { answerFor, choose, NOT_YOUR_SOURCE, placeAgain, type Asked, type Choice, type Known } from './choose.ts'
 import { documentsOf, readContext, type RunFile } from './context.ts'
 import { compactEvents } from './compact.ts'
@@ -19,6 +19,7 @@ import { defaultAgent } from './setting.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
 import { fitSession, SESSION_BYTES } from './fit.ts'
 import { readyForTurn, TURN_CLEARED, turnOutcome, turnWait, type TurnKeeper, type TurnWait } from './turn.ts'
+import { ownTokens, reportedTokens, shownTokens, type JobBefore, type StoredTokens } from './tokens.ts'
 import { saysLine, saysWaiting } from './waits.ts'
 import type { Wake } from './wake.ts'
 import { UNREADABLE, answeredPrompt, workResult, type BuildSpec } from './work.ts'
@@ -61,6 +62,7 @@ export type RunView = {
   toolFile: RunFile | null
   templateFile: RunFile | null
   costUsd: number | null
+  tokens: JobTokens[] | null
   durationMs: number | null
   agentDurationMs: number | null
   lastSeq: number
@@ -152,6 +154,7 @@ type RunRow = {
   plan_limit: PlanLimit | null
   result_files: RunFile[]
   cost_usd: number | null
+  tokens: StoredTokens | null
   duration_ms: string | number | null
   queued_reason: string | null
   queued_cause: QueuedCause | null
@@ -474,6 +477,7 @@ function view(row: RunRow): RunView {
     toolFile: row.result_files.find(file => file.aside) ?? null,
     templateFile: templateFile(row),
     costUsd: row.cost_usd,
+    tokens: shownTokens(row.tokens),
     durationMs: workedMs(row),
     agentDurationMs: row.duration_ms === null ? null : Number(row.duration_ms),
     lastSeq: row.last_seq,
@@ -554,6 +558,7 @@ function recordData(row: RunRow): Stored<AgentRun> {
     reason: v.reason,
     files: v.files,
     costUsd: v.costUsd,
+    ...(v.tokens && { tokens: v.tokens }),
     durationMs: v.durationMs,
     agentDurationMs: v.agentDurationMs,
     events: v.lastSeq,
@@ -601,14 +606,14 @@ function sessionRun(row: RunRow): SessionRun {
 
 const COLUMNS = `id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, agent, model, message, prompt, inputs, resume_session_id, folder,
   machine_id, claimed_by, state, lost_while, stop_requested_at, stop_sent_at, lease_hash, lease_expires_at, last_seq, agent_session_id, agent_model,
-  question, result_text, error, reason, plan_limit, result_files, cost_usd, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, streamed, confirmed_at, offered_at, held_since, draft, unchecked, check_rules, slides_check, work, evidence, pull_request, factory, continued, mode, web, note, sign_in, kind, source, source_label, source_reason, computer_reason, bound, ${STARTER}, started_from, tool, turn, repeats`
+  question, result_text, error, reason, plan_limit, result_files, cost_usd, tokens, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, streamed, confirmed_at, offered_at, held_since, draft, unchecked, check_rules, slides_check, work, evidence, pull_request, factory, continued, mode, web, note, sign_in, kind, source, source_label, source_reason, computer_reason, bound, ${STARTER}, started_from, tool, turn, repeats`
 
 const MUTABLE = [
   'machine_id', 'claimed_by', 'state', 'lost_while', 'stop_requested_at', 'stop_sent_at', 'lease_hash', 'lease_expires_at', 'last_seq', 'agent_session_id', 'agent_model',
-  'question', 'result_text', 'error', 'reason', 'plan_limit', 'result_files', 'cost_usd', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since', 'not_kept_at', 'streamed', 'confirmed_at', 'offered_at', 'held_since', 'unchecked', 'evidence', 'pull_request', 'continued', 'sign_in', 'source', 'source_label', 'computer_reason', 'bound',
+  'question', 'result_text', 'error', 'reason', 'plan_limit', 'result_files', 'cost_usd', 'tokens', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since', 'not_kept_at', 'streamed', 'confirmed_at', 'offered_at', 'held_since', 'unchecked', 'evidence', 'pull_request', 'continued', 'sign_in', 'source', 'source_label', 'computer_reason', 'bound',
 ] as const
 
-const JSON_COLUMNS: ReadonlySet<string> = new Set(['result_files', 'evidence', 'pull_request', 'bound', 'plan_limit'])
+const JSON_COLUMNS: ReadonlySet<string> = new Set(['result_files', 'evidence', 'pull_request', 'bound', 'plan_limit', 'tokens'])
 
 function toEvent(row: { seq: number; type: string; data: Record<string, unknown>; created_at: Date }): StoredEvent {
   return { seq: row.seq, type: row.type, at: row.created_at.toISOString(), data: row.data }
@@ -977,15 +982,30 @@ async function takeFreshPrompt(tx: Tx, row: RunRow): Promise<boolean> {
 
 const dropFreshPrompt = (tx: Tx, row: RunRow) => tx.query('update runs_runs set fresh_prompt = null where id = $1 and fresh_prompt is not null', [row.id])
 
-async function ownCost(tx: Tx, row: RunRow): Promise<number | null> {
-  if (row.cost_usd === null || !row.agent_session_id) return row.cost_usd
-  const { rows } = await tx.query<{ total: number }>(
-    `select (e.data->>'costUsd')::float8 as total from runs_runs r join runs_events e on e.run_id = r.id and (e.type = 'done' or e.data->>'finished' = 'true') and jsonb_typeof(e.data->'costUsd') = 'number'
-     where r.account_id = $1 and r.session_id = $2 and r.agent_session_id = $3 and r.id <> $4 order by r.n desc limit 1`,
+async function jobsBefore(tx: Tx, row: RunRow): Promise<JobBefore[]> {
+  if (!row.agent_session_id) return []
+  const { rows } = await tx.query<JobBefore>(
+    `select r.resume_session_id is null as began, coalesce(e.type = 'done' or e.data->>'finished' = 'true', false) as finished, r.tokens->'total' as total,
+       case when jsonb_typeof(e.data->'costUsd') = 'number' then (e.data->>'costUsd')::float8 end as cost
+     from runs_runs r left join lateral (select type, data from runs_events where run_id = r.id and type in ('done', 'question', 'failed', 'stopped') order by seq desc limit 1) e on true
+     where r.account_id = $1 and r.session_id = $2 and r.claimed_by is not null and (r.agent_session_id = $3 or r.resume_session_id = $3) and r.n < (select n from runs_runs where id = $4)
+     order by r.n desc`,
     [row.account_id, row.session_id, row.agent_session_id, row.id],
   )
-  const before = rows[0]?.total ?? 0
-  return row.cost_usd < before ? row.cost_usd : Number((row.cost_usd - before).toFixed(8))
+  return rows
+}
+
+function ownCost(cost: number | null, before: readonly JobBefore[]): number | null {
+  const earlier = before.find(job => job.finished && job.cost !== null)?.cost ?? 0
+  return cost === null || cost < earlier ? cost : Number((cost - earlier).toFixed(8))
+}
+
+async function takeSpent(tx: Tx, row: RunRow, tokens: unknown) {
+  const reported = reportedTokens(tokens)
+  if (row.cost_usd === null && !reported) return
+  const before = await jobsBefore(tx, row)
+  row.cost_usd = ownCost(row.cost_usd, before)
+  if (reported) row.tokens = { total: reported.total, own: ownTokens(reported, { agent: row.agent, resumed: row.resume_session_id !== null, before }) }
 }
 
 async function promptsRead(tx: Tx, accountId: AccountId, sessionId: string, agentSessionId: string): Promise<string[]> {
@@ -1992,7 +2012,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           `with added as (insert into runs_events (run_id, seq, type, data, created_at)
            select $1, e.seq, e.type, e.data, $5 from unnest($2::int[], $3::text[], $4::jsonb[]) as e(seq, type, data) on conflict do nothing)
            select pg_notify($6, $1)`,
-          [row.id, fresh.map(e => e.seq), fresh.map(e => e.type), fresh.map(({ seq: _seq, type: _type, at: _at, ...data }) => JSON.stringify(data)), now, EVENTS_CHANNEL],
+          [row.id, fresh.map(e => e.seq), fresh.map(e => e.type), fresh.map(({ seq: _seq, type: _type, at: _at, tokens: _tokens, ...data }) => JSON.stringify(data)), now, EVENTS_CHANNEL],
         )
         row.last_seq = fresh.at(-1)?.seq ?? row.last_seq
         row.streamed ||= fresh.some(e => DELTAS.has(e.type))
@@ -2000,7 +2020,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         if (!row.turn) tx.afterCommit(() => followFold(row.id, fresh.map(({ seq, type, at: _at, ...data }) => ({ seq, type, at, data }))))
       }
       if (!ended) row.lease_expires_at = new Date(now.getTime() + LEASE_MS)
-      if (ended) row.cost_usd = await ownCost(tx, row)
+      if (ended) await takeSpent(tx, row, heard.at(-1)?.['tokens'])
       if (ended && row.state === 'done' && rules.keeper && !row.work && row.result_files.length) row.saving_since = now
       if (ended) await settle(tx, row)
       else if (before === 'lost' || before === 'queued') {
