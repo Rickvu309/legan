@@ -14,7 +14,7 @@ export const work = [
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60000).toISOString()
 
 export function fleet(demo: string) {
-  const one = ['one', 'sign-in', 'unknown', 'reported', 'old', 'quiet'].includes(demo)
+  const one = ['one', 'accounts', 'full', 'sign-in', 'unknown', 'reported', 'old', 'quiet'].includes(demo)
   const computers: Computer[] = []
   const agentAccounts: AgentAccount[] = []
   if (demo === 'empty') return { computers, agentAccounts }
@@ -32,9 +32,9 @@ export function fleet(demo: string) {
       agents.push({ id: agent, name: claude ? 'Claude Code' : 'Codex', version: claude ? '2.1.4' : '0.177.3', model: null, ...signedOut && { problem: 'signed_out' } })
       if (signedOut) continue
       agentAccounts.push({
-        id: `${id}-${agent}`, machine: id, agent, state: 'ready', plan: custom ? null : claude ? 'Max' : 'Plus',
+        id: `${id}-${agent}`, machine: id, agent, state: demo === 'accounts' ? claude ? 'changed' : 'disconnected' : 'ready', plan: custom ? null : claude ? 'Max' : 'Plus',
         label: custom ? 'models.example.com' : 'a…@studio.example', method: custom ? 'api_key' : claude ? 'claude.ai' : 'chatgpt',
-        connectedAt: ago(8000), checkedAt: ago(offline ? 85 : 0), expiresAt: null,
+        connectedAt: demo === 'accounts' ? null : ago(8000), checkedAt: ago(offline ? 85 : 0), expiresAt: null,
       })
     }
     computers.push({
@@ -74,3 +74,12 @@ export function installDemoMachines(demo: string) {
     update({ computers: before.computers, agentAccounts: before.agentAccounts, computer: before.computer })
   }
 }
+
+export const reasons = [
+  ['Spring catalogue', 'Ran on Laptop with Claude Code, your choice for documents and decks.'],
+  ['Compare printers', 'Ran on Desktop with Codex. You picked it for this job.'],
+  ['Supplier summary', 'Ran on Laptop with Claude Code, your default agent.'],
+  ['Revise the cover', 'Ran on Laptop with Claude Code to continue your earlier work.'],
+  ['Update the price list', 'Ran on Desktop with Codex. You sent it there after Laptop went offline.'],
+  ['Open the checkout pull request', 'Ran on Desktop because the build ran there. This step uses no AI.'],
+] as const
