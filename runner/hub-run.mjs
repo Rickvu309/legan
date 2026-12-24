@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
-import { mkdirSync, readdirSync, rmSync } from 'node:fs'
-import { constants } from 'node:os'
+import { mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { constants, homedir } from 'node:os'
 import { join } from 'node:path'
 import { sameStart, startMark } from './home.mjs'
 import { hubUse } from './hub-join.mjs'
@@ -21,9 +21,19 @@ export function claimSessions(home) {
   return own
 }
 
+function envIn(...path) {
+  try {
+    return JSON.parse(readFileSync(join(...path), 'utf8')).env ?? {}
+  } catch {
+    return {}
+  }
+}
+
 function pastProxies(env) {
-  const except = [...new Set([env.NO_PROXY, env.no_proxy].flatMap(list => (list ?? '').split(',')).map(one => one.trim()).filter(Boolean)), HERE].join(',')
-  return { ...env, NO_PROXY: except, no_proxy: except }
+  const own = { ...env, ...envIn(env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'settings.json'), ...envIn('.claude', 'settings.local.json') }
+  const lists = [own.NO_PROXY, own.no_proxy].map(list => String(list ?? '').trim())
+  const except = lists.includes('*') ? '*' : [...new Set([...lists.flatMap(list => list.split(',')).map(one => one.trim()).filter(Boolean), HERE])].join(',')
+  return { NO_PROXY: except, no_proxy: except }
 }
 
 function givesSettings(args) {
@@ -57,8 +67,9 @@ export async function hubRun(home, [name, ...args], print, { network, program, g
     if (!await door.answers()) return no(`The hub on ${plain(use.name)} can’t be reached. Check that it is turned on there, and that Tailscale runs on both computers, then run this again.`)
     folder = claimSessions(home)
     const source = openSource(door, { sources: folder, ...(managed !== undefined && { managed }) })
-    const settings = source.settings({ disableAgentView: true })
-    return await runs(program, ['--settings', settings, ...args], pastProxies(source.env(process.env)))
+    const past = pastProxies(process.env)
+    const settings = source.settings({ disableAgentView: true, env: past })
+    return await runs(program, ['--settings', settings, ...args], { ...source.env(process.env), ...past })
   } catch (error) {
     if (error.code === 'ENOENT') return no('Claude Code wasn’t found on this computer. Install it, or open a terminal in which “claude” starts, then run this again.')
     return no(error.code ? `Claude Code couldn’t be started (${error.code}).` : error.message)

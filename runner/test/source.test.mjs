@@ -70,6 +70,7 @@ test('each name that outranks a key has a case of its own, and is emptied', UNIX
   const opened = openSource({ address: 'http://127.0.0.1:1', key: KEY }, { sources: place(t), managed: null })
   const { env } = JSON.parse(readFileSync(opened.settings({}), 'utf8'))
   assert.deepEqual(env, { ...Object.fromEntries(Object.keys(settingsThatOutrankAKey('')).map(name => [name, ''])), ANTHROPIC_BASE_URL: 'http://127.0.0.1:1' })
+  assert.equal(JSON.parse(readFileSync(opened.settings({ customHeadersHelper: 'echo THEIRS' }), 'utf8')).customHeadersHelper, '')
   assert.deepEqual(opened.env({ PATH: '/bin', ANTHROPIC_AUTH_TOKEN: 'x', ANTHROPIC_BASE_URL: 'y' }), { PATH: '/bin' })
 })
 
