@@ -112,6 +112,7 @@ export type Doc = {
   pinned?: boolean
   draft?: boolean
   sample?: true
+  outside?: boolean
   visibility?: string
   team?: string | null
   project?: string | null
