@@ -243,6 +243,7 @@ export type WorkSpec =
     title: string
     body: string
     pullRequest: number | null
+    quiet?: true
   }
   | {
     action: 'checks'
