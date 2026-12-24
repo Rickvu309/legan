@@ -16,7 +16,7 @@ import { createReviews } from './reviews.ts'
 import { createRevisions } from './revisions.ts'
 import { createStore } from './store.ts'
 import { createSuggestionLane } from './suggestions.ts'
-import { createSwitch, createSwitchState, factoryOn } from './switch.ts'
+import { createBuildGate, createSwitch, createSwitchState, factoryOn } from './switch.ts'
 import { createTests } from './tests.ts'
 import { createOrders, createWorkOrders } from './workOrders.ts'
 
@@ -58,9 +58,11 @@ export const factory: Module<FactoryHandle> = {
       revisions,
       orders: createOrders({ platform, records, store, revisions }),
       attempts: createAttemptReader(platform.db, records),
+      buildGate: createBuildGate(platform),
     }
     context.machines.workSwitch(createSwitch(records))
     context.runs.workGrants(context.machines.grants)
+    context.runs.buildGate(context.buildGate)
     const lanes = [createSwitchState, createRequirements, createBlueprints, createWorkOrders, createTests, createCustomerFeedback, createAttempts, createReviews, createDeliveries, createSuggestionLane, createAgentLane].map((create): Lane => create(context))
     context.runs.onWorkChange(async (accountId, run) => {
       for (const lane of lanes) await lane.changed?.(accountId, run)

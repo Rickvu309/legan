@@ -27,6 +27,8 @@ let refuse: (() => Answer | null) | null = null
 
 type Setup = { setup?: (id: string) => void; more?: (slide: PaintedSlide, index: number) => Partial<PaintedSlide>; query?: string }
 
+const leaveUnasked = (event: Event) => { if (event.isTrusted) event.stopImmediatePropagation() }
+
 const editPage = (id: string, { setup, more, query = '' }: Setup = {}) => page('/document/' + id + query, {
   setup: () => { addPaintedDeck(id); setup?.(id) },
   beforeEach: () => {
@@ -42,7 +44,11 @@ const editPage = (id: string, { setup, more, query = '' }: Setup = {}) => page('
       },
       [`/documents/${id}/export`]: () => ({ file: 'Board update.pptx' }),
     })
-    return () => served?.restore()
+    addEventListener('beforeunload', leaveUnasked, { capture: true })
+    return () => {
+      served?.restore()
+      removeEventListener('beforeunload', leaveUnasked, { capture: true })
+    }
   },
 })
 
@@ -273,6 +279,28 @@ export const Refused: Story = {
     refuse = null
     await userEvent.click(canvas.getByRole('button', { name: 'Try again' }))
     await canvas.findByRole('button', { name: 'Edit text: A text that is refused' })
+  },
+}
+
+const closingAsks = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+
+export const ClosingTheTab: Story = {
+  ...editPage('edit-closing'),
+  play: async ({ canvasElement }) => {
+    const canvas = await openSlide(canvasElement, second)
+    await expect(closingAsks(), 'nothing is open').toBe(false)
+    await userEvent.click(await canvas.findByRole('button', { name: `Edit text: ${LABEL}` }))
+    await expect(closingAsks(), 'an opened text is not an edit').toBe(false)
+    refuse = () => ({ status: 503, body: { error: { code: 'unavailable' } } })
+    await userEvent.type(await canvas.findByRole('textbox', { name: 'Slide text' }), ' again')
+    await expect(closingAsks(), 'typed and not sent').toBe(true)
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
+    await canvas.findByRole('alert')
+    await expect(closingAsks(), 'the save failed').toBe(true)
+    refuse = null
+    await userEvent.click(canvas.getByRole('button', { name: 'Try again' }))
+    await canvas.findByRole('button', { name: `Edit text: ${LABEL} again` })
+    await expect(closingAsks(), 'everything is saved').toBe(false)
   },
 }
 

@@ -114,6 +114,14 @@ test('mutations from the browser apply as origin browser, and the snapshot retur
   assert.ok(!changes.resync && changes.changes[0]?.origin === 'browser')
 })
 
+test('a late request that says the value it was made on is a conflict over HTTP, and one from a page that says nothing still saves', async () => {
+  const a = await testSignIn(app, platform)
+  await send(a.headers, [put('projects', 'late', { name: 'Newer' })])
+  const change = { op: 'patch' as const, collection: 'projects', id: 'late', data: { name: 'Late' } }
+  const results = await send(a.headers, [{ ...change, mutationId: 'late-1', from: { name: 'Old' } }, { ...change, mutationId: 'late-2' }])
+  assert.deepEqual(results.map(r => r.status), ['conflict', 'applied'])
+})
+
 test('the mutations route refuses bad requests by name', async () => {
   const a = await testSignIn(app, platform)
   const tooMany = await app.request('/api/sync/mutations', json(a.headers, { mutations: Array.from({ length: 501 }, (_, i) => put('p', `x${i}`, {})) }))

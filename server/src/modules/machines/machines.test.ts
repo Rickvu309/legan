@@ -189,7 +189,8 @@ test('an agent older than Legan can use is kept as outdated, and a problem the r
   assert.equal(await problems('codex', '0.78.0', 'signed_out'), 'signed_out')
   assert.equal(await problems('claude', '1.0.88'), 'outdated')
   assert.equal(await problems('claude', '2.0.30'), 'outdated')
-  assert.equal(await problems('claude', '2.0.31'), undefined)
+  assert.equal(await problems('claude', '2.1.318'), 'outdated')
+  assert.equal(await problems('claude', '2.1.319'), undefined)
 })
 
 test('a poll keeps the agents the runner reports and refuses a malformed list', async () => {
@@ -316,8 +317,8 @@ test('a held poll beats through the whole app, uncompressed, and ends as plain J
   const send = () => request('POST', '/api/runner/poll', { token, body: { agents: [], running: [] }, headers: { 'accept-encoding': 'gzip, deflate, br' } })
   const res = await send()
   assert.deepEqual(
-    [res.status, res.headers.get('x-legan-poll-beat'), res.headers.get('content-encoding'), res.headers.get('cache-control'), res.headers.get('x-accel-buffering')],
-    [200, '100', null, 'no-cache, no-transform', 'no'],
+    [res.status, res.headers.get('x-legan-answer'), res.headers.get('x-legan-poll-beat'), res.headers.get('content-encoding'), res.headers.get('cache-control'), res.headers.get('x-accel-buffering')],
+    [200, '1', '100', null, 'no-cache, no-transform', 'no'],
   )
   const { reader, next } = chunks(res)
   assert.equal(await next(), ' ')

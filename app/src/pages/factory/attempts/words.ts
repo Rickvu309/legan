@@ -1,5 +1,6 @@
 import type { WorkAttempt, WorkOrderStage, WorkReview } from '../../../../../shared/index.ts'
 import { checkRows, filesOf } from './checks.ts'
+import { NOT_OPEN } from '../target/notOpen.ts'
 import { reasonOf } from './failures.ts'
 
 type State = { words: string; stage: WorkOrderStage }
@@ -33,6 +34,7 @@ export function gist(attempt: WorkAttempt): string {
     return reason && (/[!?…]$/.test(reason) ? reason : `${reason}.`)
   }
   if (attempt.state === 'stopped' && attempt.reason === 'factory_off') return 'The software factory was turned off.'
+  if (attempt.state === 'stopped' && attempt.reason === 'build_not_open') return NOT_OPEN
   if (!attempt.evidence) return ''
   const checks = checkRows(attempt)
   const open = checks.flatMap(({ name, status }) => status === 'passed' ? [] : [`${name} ${NOT_PASSED[status]}`])

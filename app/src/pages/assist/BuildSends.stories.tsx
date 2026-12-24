@@ -26,7 +26,7 @@ const FLOOR = { 320: 29, 390: 40, 1440: 38 }
 const STACK_BELOW = 330
 
 const withDocs = (titles: string[]) => () => update(s => ({
-  computers: [{ id: 'mach-story', name: 'Studio Mac', status: 'online', agents: [{ id: 'claude', version: '2.1.4', model: 'sonnet' }] } as Computer],
+  computers: [{ id: 'mach-story', name: 'Studio Mac', status: 'online', agents: [{ id: 'claude', version: '2.1.347', model: 'sonnet' }] } as Computer],
   issues: s.issues.map(i => i.id === 'ADV-87' ? { ...i, project: null, files: FILES } : i),
   documents: [...titles.map((title, n) => ({ ...DOC, id: 'doc-sends-' + n, title })), ...s.documents.filter(d => d.issue !== 'ADV-87')],
 }))

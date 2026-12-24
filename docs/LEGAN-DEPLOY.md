@@ -11,6 +11,7 @@ Use `node ci/ops.mjs status`, `deploy`, `move`, `restart`, `rollback`, `backup`,
 | Backend origin | `https://api-production-cd61333c.up.railway.app` (`asia-southeast1`), configured in `site/wrangler.jsonc` |
 | Cloudflare Worker | `legan-web` on `legan.app`, `task.legan.app` and `factory.legan.app`: one Worker, one backend, one database (see Move to task.legan.app); Email Routing catch-all on `in.legan.app` forwards to Worker (`wrangler.jsonc` intentionally omits `addresses`) |
 | Docs Worker | `legan-docs` on `docs.legan.app` (custom domain), static assets from `docs-site/dist`, configured in `docs-site/wrangler.jsonc` |
+| Lab Worker | `legan-lab` on `lab.legan.app` (custom domain), static assets from `site/dist-lab` and no Worker code, configured in `site/lab.wrangler.jsonc` |
 
 ## Tools
 
@@ -24,6 +25,7 @@ Install Railway CLI (`railway login`, link project `47929477-d4e1-42a9-98ef-7344
 | `SITE_ORIGIN` | Set by `railway config apply` to `https://legan.app`. Install commands and Telegram hooks use it | no |
 | `TASK_ORIGIN` | Set by `railway config apply` to `https://task.legan.app`; apply it only after that domain is live. The second address the server accepts changes from, and the one that links in emails and Telegram messages open. When it is not set, it equals `SITE_ORIGIN` | no |
 | `FACTORY_ORIGIN` | Set by `railway config apply` to `https://factory.legan.app`; apply it only after that domain is live. The third address the server accepts changes from. When it is not set, nobody can save there | no |
+| `FACTORY_BUILDERS` | Set by hand on `api`: the ids of the workspaces that may build in the software factory, with commas between them. Not set or empty, nobody may build. A value that is not an id stops the server from starting. The server reads it when it starts, and a build that still waits for a workspace taken off the list is stopped. Never write the value in this repository | no |
 | `HOST` | Set by `railway config apply` to `0.0.0.0` | no |
 | `FILES_DIR` | Set by `railway config apply` to `/data/files` | no |
 | `LOG_LEVEL` | Set by `railway config apply` to `info` | no |
@@ -102,6 +104,23 @@ To go back: `node ci/ops.mjs move on`. From the split it runs no check first, so
 ## Deploy the docs
 
 The docs at `docs.legan.app` deploy on their own; the backend deploy does not touch them. From a clean checkout of `main`, run `bun install --frozen-lockfile --cwd app`, then in `docs-site/` run `bun install` and `bun run deploy`. It builds and checks the site, carries the hashed files the live docs still use (`docs-site/scripts/carry.mjs`, so pages open during the rollout keep loading), then runs `npx --yes wrangler@4.173.1 deploy`. Check with `curl -I https://docs.legan.app/` (200 with the security headers) and `curl -H 'Accept: text/markdown' https://docs.legan.app/` (Markdown). To roll back, run `npx --yes wrangler@4.173.1 rollback` in `docs-site/`. Add a renamed page's old URL to `docs-site/worker/redirects.js`.
+
+## Deploy the Lab
+
+The page at `lab.legan.app` deploys on its own. It never changes `legan.app`, and the deploy of `legan.app` never changes it. The build writes its own date after "Nothing to try yet, as of", so deploy the Lab whenever you deploy the docs.
+
+**Before the first deploy**, the word `lab` must be reserved on the live server (LEG-381), and nobody may open the address. A computer that asks too early can remember "not found" for 30 minutes. The deploy creates the name and its certificate, so wait until Cloudflare lists the custom domain as active before you open it.
+
+1. Use a clean checkout of green `main`. Run `bun install --frozen-lockfile --cwd app`. The build reads the tokens and icons there, but does not build the app.
+2. Write down the commit of the main site: `curl -s https://legan.app/version.json`.
+3. In `site/`, run `bun run deploy:lab`. It builds `dist-lab`, runs the Lab's unit test, then runs Wrangler with `--config lab.wrangler.jsonc`.
+4. Check the Lab: `curl -s https://lab.legan.app/version.json` names your commit with `"dirty":false`, `curl -sI https://lab.legan.app/` answers 200, and `curl -sI https://lab.legan.app/missing` answers 404.
+5. Check that `https://legan.app/version.json` still names the commit from step 2.
+6. Take the pictures on CI: `node ci/dev.mjs remote drive --site https://lab.legan.app 'width 390' 'open /' 'shot lab-390' 'width 1440' 'open /' 'shot lab-1440'`.
+
+To roll back, run `npx --yes wrangler@4.173.1 rollback --config lab.wrangler.jsonc` in `site/`. The first release has nothing to go back to: remove the custom domain from the `legan-lab` Worker in Cloudflare instead.
+
+To add an experiment, add an entry to `site/src/lab-entries.json` and deploy again. `site/scripts/lab.mjs` holds the fields and what each stage needs, and an entry that breaks them stops the build. The Lab's product names and addresses are in the same file.
 
 ## 3. Roll back
 

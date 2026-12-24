@@ -48,6 +48,8 @@ function refused(reason: RefusalReason): Outcome {
   return { status: 'refused', reason, message: REFUSALS[reason] }
 }
 
+const sameValue = (a: unknown, b: unknown) => isDeepStrictEqual(a ?? null, b ?? null)
+
 const changedKeys = (current: Data | null, next: Data) => Object.keys(next).filter(key => !isDeepStrictEqual(current?.[key], next[key]))
 
 function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | undefined, now: Date): { outcome: Outcome } | { data: Data | null } {
@@ -72,6 +74,11 @@ function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | un
   const next: Data = m.op === 'patch' ? { ...current, ...m.data } : { ...m.data }
   if (browser && m.op === 'put') {
     for (const field of serverOwned) if (!(field in m.data) && current && field in current) next[field] = current[field]
+  }
+  if (live) for (const [field, from] of Object.entries(m.from ?? {})) {
+    if (sameValue(next[field], from)) {
+      if (current && field in current) next[field] = current[field]
+    } else if (!sameValue(current?.[field], from) && !sameValue(current?.[field], next[field])) return { outcome: { status: 'conflict', record: record() } }
   }
   const changed = changedKeys(current, next)
   if (browser && changed.some(key => serverOwned.includes(key))) return { outcome: refused('server_owned') }

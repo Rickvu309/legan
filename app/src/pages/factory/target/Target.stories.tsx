@@ -13,7 +13,7 @@ const CLIENT: MachineRepository = { key: REPO, name: 'client-portal', defaultBra
 
 const computer = (id: string, name: string, changes: Partial<Computer> = {}): Computer => ({
   id, name, os: 'macOS 16.2', status: 'online', lastSeenAt: '2026-12-19T11:00:00.000Z', runnerVersion: '0.3.0', updateAvailable: false, repos: [CLIENT], proxy: null,
-  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.4', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null, models: ['gpt-6.3-astra'] }], ...changes,
+  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null, models: ['gpt-6.3-astra'] }], ...changes,
 })
 const account = (id: string, machine: string, changes: Partial<AgentAccount> = {}): AgentAccount => ({
   id, machine, agent: 'claude', method: 'subscription', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: '2026-12-01T00:00:00.000Z', checkedAt: null, expiresAt: null, ...changes,

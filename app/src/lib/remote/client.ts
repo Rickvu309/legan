@@ -2,7 +2,7 @@ import type { SyncedKey } from '../../../../shared/index.ts'
 import type { Derived } from './keys.ts'
 import { RUN_READS } from './runReads.ts'
 import type { Edit, Keeper, Queue } from './kept.ts'
-import { DERIVED, MIRRORS, STRICT, SYNCED } from './keys.ts'
+import { ASKED, DERIVED, MIRRORS, STRICT, SYNCED } from './keys.ts'
 import type { Change, Data, ServerRecord } from './records.ts'
 import { assemble, backfill, changes, keyOf, project, rk, same } from './records.ts'
 import { refusedForNow } from './api.ts'
@@ -56,7 +56,7 @@ export type ClientOptions = {
   later?: (fn: () => void, ms: number) => () => void
 }
 
-export type Mutation = Change & { mutationId: string; baseRev?: number }
+export type Mutation = Change & { mutationId: string; baseRev?: number; from?: Data }
 
 export type Outcome =
   | { status: 'applied'; record: ServerRecord; seq?: number }
@@ -159,6 +159,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   const queueListeners = new Set<() => void>()
   const edits: Edit[] = []
   let keeper: Keeper | null = null
+  const turnedAway = new Map<PendingEntry, Outcome>()
   let cursor = 0
   let status: SyncStatus = 'starting'
   let transport: SyncStatus = 'starting'
@@ -424,6 +425,19 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     return (server.get(k)?.rev ?? 0) + (pendingByRk.get(k)?.length ?? 0)
   }
 
+  function madeOver(change: Change): Data | null {
+    const fields = change.op === 'delete' ? [] : (ASKED[change.collection] ?? []).filter(f => f in change.data)
+    const before = fields.length ? pendingView(rk(change.collection, change.id)) : null
+    return before && Object.fromEntries(fields.map(f => [f, before[f] ?? null]))
+  }
+
+  function parts(change: Change): Change[] {
+    const before = change.op === 'put' && !STRICT[change.collection] ? pendingView(rk(change.collection, change.id)) : null
+    if (!before) return [change]
+    const data = Object.fromEntries((ASKED[change.collection] ?? []).filter(f => f in change.data! && !same(before[f], change.data![f])).map(f => [f, change.data![f]]))
+    return Object.keys(data).length ? [{ op: 'patch', collection: change.collection, id: change.id, data }, change] : [change]
+  }
+
   function enqueue(key: SyncedKey, change: Change, { quiet = false, baseRev, prior }: EnqueueOptions = {}) {
     const k = rk(change.collection, change.id)
     const m: Mutation = { mutationId: mutationId(), ...change }
@@ -433,6 +447,10 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (baseRev !== undefined) m.baseRev = baseRev
     else if (!rebuild && change.op === 'put' && change.collection === key && SYNCED[key] === 'records' && expectedRev(k) === 0) m.baseRev = 0
     else if (!rebuild && guarded) m.baseRev = expectedRev(k)
+    else if (!quiet && !rebuild) {
+      const from = madeOver(change)
+      if (from) m.from = from
+    }
     remember(m.mutationId)
     addPending({ m, rk: k, key, quiet, sent: false, parked: held.has(k), tries: 0, ...(!keeper && { made: { over: pendingView(k), at: now() } }), ...(rebuild && { rebuild: intentOf(strict!, prior, change.data!) }) })
     index(key, k)
@@ -616,7 +634,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
         if (before && !keeper && change?.op === 'patch') edits.push({ k: rk(change.collection, change.id), data: change.data, at: now() })
         if (change) {
           const prior = change.op === 'put' && STRICT[change.collection] ? (previous ??= project(key, shadow[key])).get(rk(change.collection, change.id))?.data : undefined
-          enqueue(key, change, { prior })
+          for (const part of parts(change)) enqueue(key, part, { prior })
           queued = true
         }
       }
@@ -691,6 +709,13 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       remember(entry.m.mutationId)
       pendingIds.add(entry.m.mutationId)
       entry.tries++
+      entry.sent = false
+      return
+    }
+    if (outcome.status === 'conflict' && entry.m.from) {
+      if (keeper) return keeper.turnedAway(entry, outcome)
+      turnedAway.set(entry, outcome)
+      entry.parked = true
       entry.sent = false
       return
     }
@@ -1144,7 +1169,16 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
 
   return {
     start,
-    keep: (make: (queue: Queue) => Keeper) => (keeper = make({ server, echoed, pending, pendingByRk, pendingIds, edits, now, index, addPending, dropPending, remember, markDirty, setServer, enqueue, flush: () => void flush(), landed: () => { saveCache(); wake() }, onQueue, keyOf, rk, same })),
+    keep(make: (queue: Queue) => Keeper): Keeper {
+      const made = keeper = make({ server, echoed, pending, pendingByRk, pendingIds, edits, now, index, addPending, dropPending, remember, markDirty, setServer, enqueue, flush: () => void flush(), landed: () => { saveCache(); wake() }, onQueue, keyOf, rk, same })
+      for (const [entry, outcome] of turnedAway) {
+        entry.parked = false
+        if (pending.includes(entry)) made.turnedAway(entry, outcome)
+      }
+      if (turnedAway.size) void flush()
+      turnedAway.clear()
+      return made
+    },
     stop() {
       keeper?.stop()
       stopped = true

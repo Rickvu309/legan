@@ -1,6 +1,7 @@
 import type { SyncedKey } from '../../../../shared/index.ts'
 import type { AppState } from '../store.ts'
 import type { EnqueueOptions, Mutation, Outcome, PendingEntry } from './client.ts'
+import { ASKED } from './keys.ts'
 import type { Change, Data, ServerRecord } from './records.ts'
 
 type AskedChange = NonNullable<AppState['askedChanges']>[number]
@@ -59,7 +60,6 @@ export const OLD_MS = 7 * 24 * 60 * 60 * 1000
 const REFITS = 20
 const HISTORY = 5
 const GONE: readonly string[] = ['deleted', 'not_found']
-const NAMED: Readonly<Record<string, readonly string[]>> = { issues: ['title', 'status'], projects: ['name', 'status'], documents: ['title', 'status'] }
 const LIST = 'activity'
 const NOTES: readonly string[] = [LIST, 'auditLog']
 const BOOKKEEPING: readonly string[] = ['updated', 'updatedAt', 'touched', 'saved', 'viewed']
@@ -73,8 +73,8 @@ const isNew = (kept: Kept): boolean => kept.op === 'put' && !isList(kept.collect
 function keeps(change: Change, fresh: boolean): boolean {
   if (change.op === 'delete') return false
   if (isList(change.collection)) return change.op === 'put'
-  if (change.op === 'put') return fresh && (change.collection in NAMED || NOTES.includes(change.collection))
-  return Object.keys(change.data).some(f => NAMED[change.collection]?.includes(f))
+  if (change.op === 'put') return fresh && (change.collection in ASKED || NOTES.includes(change.collection))
+  return Object.keys(change.data).some(f => ASKED[change.collection]?.includes(f))
 }
 
 const itemsOf = (data: Data | null | undefined): Data[] => (Array.isArray(data?.['value']) ? (data['value'] as unknown[]).filter(isData) : [])
@@ -94,7 +94,7 @@ const sentId = (kept: Kept): string => (kept.turn ? `${kept.id}.${kept.turn}` : 
 
 const fieldsOf = (kept: Kept): string[] => Object.keys(kept.data).filter(f => !BOOKKEEPING.includes(f))
 
-const asked = (kept: Kept): boolean => kept.collection in NAMED
+const asked = (kept: Kept): boolean => kept.collection in ASKED
 
 const WRITTEN_WITH_MS = 1000
 
@@ -292,7 +292,7 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
   }
 
   function takeAlong(entry: PendingEntry, goes: (item: Kept) => boolean): Kept[] {
-    const along = pending.filter(e => e !== entry && !over.has(e) && !!itemOf(e) && goes(itemOf(e)!))
+    const along = pending.filter(e => e !== entry && !e.sent && !over.has(e) && !!itemOf(e) && goes(itemOf(e)!))
     const list = along.map(e => itemOf(e)!)
     for (const e of along) {
       dropPending(e)
@@ -443,6 +443,10 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
     waits,
     ready: readyAgain,
     settle: settleAgain,
+    turnedAway(entry: PendingEntry, outcome: Outcome) {
+      entry.again = true
+      settleAgain(entry, outcome)
+    },
     answer,
     turnedDown(entry: PendingEntry, item = itemOf(entry)) {
       if (entry.again && item && !over.has(entry) && asked(item)) ask(item, 'refused')

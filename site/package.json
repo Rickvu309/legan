@@ -4,11 +4,13 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
+    "build:lab": "node scripts/build-lab.mjs",
     "test": "node --test worker/*.test.mjs scripts/*.test.mjs",
     "check:browser": "node scripts/check-browser.mjs",
-    "check": "bun run build && bun run test && bun run check:browser",
+    "check": "bun run build && bun run build:lab && bun run test && bun run check:browser",
     "preview": "bun run build && 'npx' --yes wrangler@4.173.1 dev",
-    "deploy": "LEGAN_LOCAL=\"${LEGAN_LOCAL:-release build checks the exact files being shipped}\" LEGAN_HEAVY_WAIT=\"${LEGAN_HEAVY_WAIT:-1800}\" bun run check && node scripts/carry.mjs && 'npx' --yes wrangler@4.173.1 deploy"
+    "deploy": "LEGAN_LOCAL=\"${LEGAN_LOCAL:-release build checks the exact files being shipped}\" LEGAN_HEAVY_WAIT=\"${LEGAN_HEAVY_WAIT:-1800}\" bun run check && node scripts/carry.mjs && 'npx' --yes wrangler@4.173.1 deploy",
+    "deploy:lab": "bun run build:lab && node --test scripts/lab.test.mjs && 'npx' --yes wrangler@4.173.1 deploy --config lab.wrangler.jsonc"
   },
   "devDependencies": {
     "axe-core": "4.14.1"

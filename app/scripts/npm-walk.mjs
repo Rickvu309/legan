@@ -15,7 +15,11 @@ const { resolve } = require('node:path')
 let args = process.argv.slice(2).filter(a => a !== '-s' && a !== '--silent')
 let cwd = process.cwd()
 const at = args.indexOf('--cwd')
-if (at >= 0) {
+if (at === 0) {
+  console.log('Usage: bun run [flags] <file or script>')
+  process.exit(0)
+}
+if (at > 0) {
   cwd = resolve(cwd, args[at + 1])
   args.splice(at, 2)
 }

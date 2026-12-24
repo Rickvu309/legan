@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 
-export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0, cutDraft = null, newest } = {}) {
+export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0, cutInputs = 0, cutDraft = null, newest, signs = true } = {}) {
   const codes = new Map()
   const tokens = new Map()
   const machines = new Map()
@@ -16,7 +16,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
   const log = []
   const listeners = new Set()
   const answers = { hold: null }
-  const redirect = { now: null, sent: [] }
+  const stranger = { now: null, sent: [] }
   const grants = { asked: [], refuse: {}, answer: () => ({}) }
   const transfers = { input: { now: 0, peak: 0, held: null }, artifact: { now: 0, peak: 0, held: null } }
   const busy = async (kind, work) => {
@@ -50,13 +50,14 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
     const raw = await read(req)
     const json = () => { try { return JSON.parse(raw.toString('utf8')) } catch { return {} } }
 
-    if (redirect.now?.only.test(route)) {
-      const { status, to } = redirect.now
-      redirect.sent.push(route)
+    if (stranger.now?.only.test(route)) {
+      const { status, to, type, headers, body = '' } = stranger.now
+      stranger.sent.push(route)
       changed()
-      res.writeHead(status, { location: to + req.url })
-      return res.end()
+      res.writeHead(status, { ...(to && { location: to + req.url }), ...(type && { 'content-type': type }), ...headers })
+      return res.end(body)
     }
+    if (signs) res.setHeader('x-legan-answer', '1')
 
     if (route === 'POST /api/runner/pair') {
       const { code, name, os, previousToken } = json()
@@ -71,7 +72,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
     }
     const machineId = machineOf(req)
     log.push({ route, machineId, at: Date.now() })
-    if (!machineId) return send(res, 401, error('unauthorized', 'Sign in again.'))
+    if (!machineId) return send(res, 401, error('device_unauthorized', 'This computer is not linked to Legan, or it was removed.'))
     const machine = machines.get(machineId)
 
     if (route === 'GET /api/runner/me') return send(res, 200, { machineId, name: machine.name })
@@ -97,7 +98,9 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       const asked = { step, machineId, ...json() }
       grants.asked.push(asked)
       changed()
-      return grants.refuse[step] ? send(res, 403, error(...grants.refuse[step])) : send(res, 200, grants.answer(asked))
+      if (grants.refuse[step]) return send(res, 403, error(...grants.refuse[step]))
+      if (step === 'finish') return res.writeHead(204).end()
+      return send(res, 200, grants.answer(asked))
     }
 
     if (route === 'POST /api/runner/poll') {
@@ -180,8 +183,10 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       const input = run.spec.inputs.find(i => i.fileId === parts[5])
       if (!input || !files.has(input.fileId)) return send(res, 404, error('not_found', 'No such input.'))
       return busy('input', () => {
-        res.writeHead(200, { 'content-type': 'application/octet-stream' })
-        res.end(files.get(input.fileId).bytes)
+        const { bytes } = files.get(input.fileId)
+        res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': bytes.length })
+        if (cutInputs-- > 0) return res.write(bytes.subarray(0, 1), () => res.destroy())
+        res.end(bytes)
       })
     }
 
@@ -230,7 +235,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
   }
 
   return {
-    url, log, answers, redirect, grants, machines, runs, files, transfers,
+    url, log, answers, stranger, grants, machines, runs, files, transfers,
     pairingCode() {
       const code = randomBytes(4).toString('hex').toUpperCase()
       codes.set(code, { used: false })

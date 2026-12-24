@@ -27,7 +27,7 @@ type Machines = ReturnType<typeof api>['machines']
 const seen = '2026-12-18T03:29:00.000Z'
 const STUDIO: Computer = {
   id: 'mach_studio', name: 'Studio Mac', os: 'macOS 16.2', status: 'online', lastSeenAt: seen, runnerVersion: '0.2.1', updateAvailable: false,
-  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.4', model: null }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }],
+  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }],
 }
 const CLAUDE: AgentAccount = {
   id: 'acct_claude', machine: STUDIO.id, agent: 'claude', method: 'claude.ai', plan: 'max', label: 't•••@k•••.com', person: 'p1', state: 'ready',

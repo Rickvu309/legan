@@ -8,7 +8,7 @@ const FINE = { block: null, warning: null }
 const block = (reason: WorkBlock['reason'], about: WorkBlock['about'], detail?: string) => ({ block: { reason, about, text: 'The server’s words.', ...(detail && { detail }) }, warning: null })
 
 const computer = (id: string, name: string, changes: Partial<Computer> = {}): Computer => ({
-  id, name, os: 'macOS 26.1', status: 'online', lastSeenAt: null, agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.4', model: null }], repos: [], proxy: null, runnerVersion: '0.3.0', updateAvailable: false, ...changes,
+  id, name, os: 'macOS 26.1', status: 'online', lastSeenAt: null, agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }], repos: [], proxy: null, runnerVersion: '0.3.0', updateAvailable: false, ...changes,
 })
 const account = (id: string, machine: string): AgentAccount => ({
   id, machine, agent: 'claude', method: 'subscription', plan: 'Max', label: 'a…n@example.com', state: 'ready', connectedAt: '2026-01-01T00:00:00.000Z', checkedAt: null, expiresAt: null,

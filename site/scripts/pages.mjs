@@ -35,9 +35,10 @@ const rewriteImages = (text, images) => images.reduce(
   text,
 )
 
-export const buildCss = ({ font, styles = [], images = [] }) =>
+export const buildCss = ({ font, display = 'swap', styles = [], images = [] }) =>
   rewriteImages([tokens, ...['base.css', ...styles].map(name => readFileSync(join(src, name), 'utf8'))].join('\n'), images)
     .replaceAll('{{font}}', font.url)
+    .replaceAll('{{display}}', display)
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/\n\s*\n/g, '\n')
 
