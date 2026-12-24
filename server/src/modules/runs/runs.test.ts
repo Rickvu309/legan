@@ -2153,8 +2153,11 @@ test('Codex waits for a newer Legan than Claude Code does, for a document and fo
   const expected = 'Legan on “Quan laptop” is too old. It updates itself when it is idle, and the work begins.'
   assert.deepEqual([document.queuedReason, chat.queuedReason], [expected, expected])
   const claude = await s.start(accountId, { machineId, sessionId: 'ses-claude' })
-  assert.deepEqual((await s.poll(token, [], [CLAUDE, CODEX], { version: '0.2.33' })).flatMap(c => (c.type === 'run' ? [c.run.id] : [])), [claude.id])
-  assert.equal((await s.poll(token, [claude.id], [CLAUDE, CODEX], { version: '0.2.34' })).length, 2)
+  const given = async (version: string) => (await s.poll(token, [], [CLAUDE, CODEX], { version })).flatMap(c => (c.type === 'run' ? [c.run] : []))
+  const [only] = await given('0.2.33')
+  assert.equal(only?.id, claude.id)
+  await s.report(token, claude.id, only!.leaseToken, [{ seq: 1, type: 'done', text: 'Done.' }])
+  assert.deepEqual((await given('0.2.34')).map(run => run.id), [document.id, chat.id])
 })
 
 test('a run queued while Legan was current says the computer is too old once a later poll shows an older Legan', async () => {
@@ -2186,7 +2189,7 @@ test('a document or chat waits on a Windows computer and says why, until its wor
   assert.deepEqual(await s.poll(token), [])
   s.platform.mayTryWindows(accountId)
   assert.equal((await s.poll(token)).length, 2)
-  assert.equal((await s.start(accountId, { machineId })).queuedReason, null)
+  assert.equal((await s.start(accountId, { machineId })).queuedReason, 'Waiting for “Quan PC”. This is next.')
 })
 
 test('with a Windows computer and a Mac whose Legan is too old, the work waits for the Mac and says so', async () => {

@@ -198,13 +198,14 @@ test('a run handed out but never confirmed doesn’t start on an account that wa
   assert.deepEqual(await s.claim(s.desk), [])
 })
 
-test('after a refused key, a runner that only sends the past date stops the builds on it, and chats, documents and messages go on', async () => {
+for (const names of [['chat', 'document'], ['message', 'Factory chat']]) test(`after a refused key, a runner that only sends the past date stops the builds on it, and a ${names.join(' and a ')} go on`, async () => {
   const s = await bench()
   const key = { ...SIGN_IN, method: 'api_key', plan: null, fingerprint: null }
   await s.poll(s.desk, [], [key])
   await s.connect()
   await s.platform.outbox.drain()
-  const kinds = Object.values(KINDS)
+  assert.equal((await s.request('PUT', `/api/machines/${s.desk.machineId}/at-once`, { headers: s.person.headers, body: { atOnce: 4 } })).status, 200)
+  const kinds = names.map(name => KINDS[name])
   const others = []
   for (const input of kinds) others.push(await s.start(input))
   const build = await s.build()
