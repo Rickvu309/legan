@@ -49,6 +49,7 @@ test('work can run only where the computer, the repository, the account and the 
     ['agent_outdated', here({ agents: [{ ...CLAUDE, problem: 'outdated' }] })],
     ['agent_outdated', here({ agents: [{ ...CLAUDE, version: '2.1.340' }] })],
     ['account_signed_out', here({ agents: [{ ...CLAUDE, problem: 'signed_out' }] })],
+    ['account_signed_out', here({}, { agent: 'codex', method: 'own_provider' })],
     ['sandbox_unavailable', here({ agents: [{ ...CODEX, problem: 'sandbox' }] }, { agent: 'codex' })],
   ]
   assert.equal(workAvailability(here({ agents: [{ ...CLAUDE, settings: 'too_wide' }] })).block, null, 'a build does not load the settings that stop chats')
