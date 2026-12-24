@@ -88,7 +88,7 @@ export async function pageProblem(origin, app, { sendsTo = null, ...options } = 
   const [home, login] = await Promise.all([ask(origin, '/', options), ask(origin, '/login', options)])
   if (!isRedirect(home.status) || home.location !== `${origin}/login`) return { path: '/', res: home }
   if (isPage(login)) return null
-  if (login.status !== 302 || login.location !== origin + HANDS_OVER) return { path: '/login', res: login }
+  if (login.status !== 302 || login.location.replace(/#$/, '') !== origin + HANDS_OVER) return { path: '/login', res: login }
   const here = await ask(origin, '/login?here', options)
   return isPage(here) ? null : { path: '/login?here', res: here }
 }

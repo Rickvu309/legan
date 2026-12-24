@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { safeNext, slugFromName, slugShaped } from '../lib/address.ts'
+import { safeNext, slugFromName, slugShaped, workspaceAddress } from '../lib/address.ts'
 import { createAuthApi } from '../lib/remote/auth.ts'
 import { COPY, UNREACHABLE, cleanSlug, codeDigits, emailProblem, startMessage, verifyMessage } from './copy.ts'
 
@@ -192,16 +192,18 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     if (answer?.workspace?.slug) {
       const where = env.location()
       const ahead = onward.current ?? onwardFrom(where.search)
-      env.leave(ahead ?? safeNext(new URLSearchParams(where.search).get('next'), where.origin) ?? '/' + answer.workspace.slug)
+      const next = safeNext(new URLSearchParams(where.search).get('next'), where.origin)
+      env.leave(ahead ?? workspaceAddress(answer.workspace.slug, next ? new URL(next, where.origin) : {}))
       return
     }
     toWorkspace(answer?.account?.email || current.current.address)
   }
 
-  const linkUsed = async (): Promise<void> => {
+  const linkUsed = async (asked?: string): Promise<void> => {
     const session = await env.auth.session()
     if (left.current) return
-    if (session.ok) return enter(session.data as SessionData)
+    const open = session.ok ? (session.data as SessionData) : null
+    if (open && (asked === undefined || open.account?.email === asked)) return enter(open)
     toEmail(COPY.linkUsed)
   }
 
@@ -221,7 +223,7 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     const result = await env.auth.verify({ token: link.current })
     if (left.current) return
     if (result.ok) return enter(result.data as SessionData)
-    if (result.code === 'auth_code_invalid') return linkUsed()
+    if (result.code === 'auth_code_invalid') return linkUsed(current.current.linkEmail)
     set({ linkBusy: false, linkError: UNREACHABLE })
   }
 
@@ -237,8 +239,11 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
       if (waiting() && session.ok) enter(session.data as SessionData)
     }
     const shown = () => { if (document.visibilityState === 'visible') look() }
-    if (token) openLink(token)
-    else look()
+    if (token) {
+      openLink(token)
+      return () => { left.current = true }
+    }
+    look()
     const second = setTimeout(look, SECOND_LOOK_MS)
     document.addEventListener('visibilitychange', shown)
     return () => {
