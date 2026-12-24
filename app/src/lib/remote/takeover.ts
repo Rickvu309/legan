@@ -249,7 +249,7 @@ export async function takeOver({ account, app = '', at = '', storage, ask, runni
 }
 
 export type Handover = {
-  left(except?: string): { collection: string; id: string; stuck: boolean }[]
+  left(except?: readonly string[]): { collection: string; id: string; stuck: boolean }[]
   took(at: string, place: string, text: string): Promise<boolean>
   bring(options: Pick<TakeoverOptions, 'account' | 'storage' | 'running' | 'pause' | 'locks'>): Promise<{ settled: Promise<unknown> }>
   freed(state: { composerDrafts?: Data; issueDrafts?: Data }): boolean
@@ -267,7 +267,7 @@ export function handover(others: readonly Place[], app = ''): Handover {
       const known = takenAt(at)?.print(place)
       return known !== undefined && known === await sha(text)
     },
-    left: (except = '') => [...left].flatMap(([at, ids]) => (at === except ? [] : ids)).map(id => ({ collection: 'other-address', id, stuck: true })),
+    left: (except = []) => [...left].flatMap(([at, ids]) => (except.includes(at) ? [] : ids)).map(id => ({ collection: 'other-address', id, stuck: true })),
     async bring(options) {
       takenAt = at => takenNotes(options.storage, options.account, at)
       const failed = () => console.warn('takeover.failed')
