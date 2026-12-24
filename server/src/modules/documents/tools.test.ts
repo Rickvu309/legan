@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
-import { after, test } from 'node:test'
+import { after, test, type TestContext } from 'node:test'
 import JSZip from 'jszip'
+import type { ProposedIssue } from '../../../../shared/index.ts'
 import type { Module } from '../../platform/index.ts'
 import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { decks } from '../decks/index.ts'
@@ -57,6 +58,12 @@ async function setup({ router = true, ...options }: { on?: boolean; router?: boo
     assert.deepEqual(((await res.json()) as { results: MutationResult[] }).results.map(r => r.status), ['applied'])
   }
   for (const { id } of await h.records.list(browser.accountId, 'computers')) assert.equal((await app.request(`/api/machines/${id}/at-once`, { method: 'PUT', headers: browser.headers, body: JSON.stringify({ atOnce: 4 }) })).status, 200)
+  const patch = async (collection: string, id: string, data: Record<string, unknown>) => {
+    const [result] = await h.records.mutate<string>(browser.accountId, 'browser', [{ mutationId: crypto.randomUUID(), collection, id, op: 'patch', data }])
+    assert.equal(result?.status, 'applied')
+  }
+  const issues = () => h.records.list<string>(browser.accountId, 'issues')
+  const mirrored = async (id: string) => (await h.records.list<string>(browser.accountId, 'documentVersions')).find(version => version.data?.['document'] === id)?.data?.['proposals']
   let asked = 0
   const ask = (tool: unknown, message: string, more: Record<string, unknown> = {}) => {
     const n = ++asked
@@ -110,7 +117,7 @@ async function setup({ router = true, ...options }: { on?: boolean; router?: boo
   await put('documentGuidelines', 'answer-first', { name: 'Answer first', text: 'State the conclusion first.' })
   await put('documentTemplates', 'consulting-memo', MEMO_TEMPLATE)
   await put('documentTemplates', 'dt-offer', OFFER)
-  return { platform, post, get, put, ask, start, claim, report, finish, upload, read, documentOf, versionsOf, outcome, seen, comments, runRecord, deckCall, count, close: () => platform.close() }
+  return { app, accountId: browser.accountId, platform, post, get, put, patch, issues, mirrored, ask, start, claim, report, finish, upload, read, documentOf, versionsOf, outcome, seen, comments, runRecord, deckCall, count, close: () => platform.close() }
 }
 
 const s = await setup()
@@ -592,4 +599,168 @@ test('a follow-up that writes the list again shows it nowhere, and its version h
   assert.deepEqual((comment?.['attach'] as { path: string }[] | undefined)?.map(file => file.path).toSorted(), ['notes.txt', 'report.md'])
   assert.deepEqual((await s.versionsOf(id)).map(version => [version.run, version.checks]), [[follow.id, null], [run.id, { ran: true, entries: [FOUND] }]])
   assert.deepEqual((await s.outcome(follow.id))?.results.map(result => [result.version, result.checks]), [[2, null]])
+})
+
+const STEP = { title: 'Call the builder', description: 'Ask when the lift is ready.', owner: 'Linh', date: '6 March' }
+const PLACE = { team: 'ops', project: 'p-north' }
+const record = async (on: typeof s, issue: string, saved: unknown, more: { source?: Record<string, unknown>; start?: Record<string, unknown> } = {}) => {
+  await on.put('teams', 'ops', { name: 'Operations', key: 'OPS', joined: true, defaultStatus: 'todo' })
+  await on.put('projects', 'p-north', { name: 'North building', team: 'ops' })
+  await on.put('issues', issue, { ...PLACE, title: 'Site meeting', status: 'todo', ...more.source })
+  const run = await on.start({ id: 'meeting-record' }, 'Meeting notes: Linh calls the builder.', { issueId: issue, ...more.start })
+  const spec = await on.claim(run.id)
+  await on.finish(spec, { 'report.md': '# Record\n\nLinh calls the builder.\n', ...(saved !== undefined && { 'checks.json': typeof saved === 'string' ? saved : JSON.stringify(saved) }) })
+  return { spec, id: `doc-${run.id}` }
+}
+const proposed = async (on: typeof s, id: string) => (await on.versionsOf(id))[0]?.proposals ?? null
+const decide = (on: typeof s, id: string, proposal: string, decision: string, more: object = {}) => on.post(`/api/documents/${id}/versions/1/proposals/${proposal}`, { decision, ...more })
+const decided = async (res: Response) => {
+  assert.equal(res.status, 200, await res.clone().text())
+  return ((await res.json()) as { proposal: ProposedIssue }).proposal.decision
+}
+const fresh = async (t: TestContext) => {
+  const on = await setup()
+  t.after(() => on.close())
+  return on
+}
+
+test('two of three proposals are accepted and one is declined: after a fresh read the project has exactly two new issues', async t => {
+  const on = await fresh(t)
+  const { spec, id } = await record(on, 'OPS-1', { checks: [], issues: [STEP, { title: 'Order the signs' }, { title: 'Ask about parking', owner: 'Mai' }] })
+  assert.match(parts(spec).rules, /"issues": \[\{ "title": /)
+  assert.deepEqual(await proposed(on, id), [
+    { id: 'p1', title: STEP.title, description: STEP.description, owner: 'Linh', date: '6 March', decision: null },
+    { id: 'p2', title: 'Order the signs', description: '', owner: '', date: '', decision: null },
+    { id: 'p3', title: 'Ask about parking', description: '', owner: 'Mai', date: '', decision: null },
+  ])
+  assert.deepEqual((await on.issues()).map(issue => issue.id), ['OPS-1'], 'nothing is created before a person accepts')
+  const before = (await on.comments()).length
+  assert.deepEqual(await decided(await decide(on, id, 'p2', 'decline')), { kind: 'declined' })
+  assert.equal((await on.comments()).length, before)
+  assert.deepEqual(await decided(await decide(on, id, 'p1', 'accept', { title: 'From the browser' })), { kind: 'accepted', issue: 'OPS-2' })
+  assert.deepEqual(await decided(await decide(on, id, 'p3', 'accept')), { kind: 'accepted', issue: 'OPS-3' })
+
+  const made = (await on.issues()).filter(issue => issue.data?.['project'] === 'p-north' && issue.id !== 'OPS-1')
+  assert.deepEqual(made.map(({ id: ref, data }) => [ref, data?.['title'], data?.['description'], data?.['status'], data?.['team'], data?.['assignee'], data?.['outside'] === true]), [
+    ['OPS-2', 'Call the builder', 'Ask when the lift is ready.\n\nOwner in the notes: Linh\nDate in the notes: 6 March', 'todo', 'ops', null, false],
+    ['OPS-3', 'Ask about parking', 'Owner in the notes: Mai', 'todo', 'ops', null, false],
+  ])
+  assert.deepEqual((await proposed(on, id))?.map(proposal => proposal.decision), [{ kind: 'accepted', issue: 'OPS-2' }, { kind: 'declined' }, { kind: 'accepted', issue: 'OPS-3' }])
+  assert.deepEqual(await on.mirrored(id), await proposed(on, id), 'every open page hears of the decisions')
+})
+
+test('accepting twice, also at the same moment, gives one issue; a decision stands, and only a declined proposal can be opened again', async t => {
+  const on = await fresh(t)
+  const { id } = await record(on, 'OPS-1', { checks: [], issues: [STEP, { title: 'Order the signs' }] })
+  const both = await Promise.all([decide(on, id, 'p1', 'accept'), decide(on, id, 'p1', 'accept'), decide(on, id, 'p2', 'accept')])
+  const [first, second, other] = await Promise.all(both.map(decided))
+  assert.deepEqual([first, new Set([first?.kind === 'accepted' && first.issue, other?.kind === 'accepted' && other.issue])], [second, new Set(['OPS-2', 'OPS-3'])])
+  for (const later of ['accept', 'decline', 'reopen']) assert.deepEqual(await decided(await decide(on, id, 'p1', later)), first)
+  assert.equal((await on.issues()).length, 3)
+
+  const again = await record(on, 'OPS-9', { checks: [], issues: [STEP] })
+  await decide(on, again.id, 'p1', 'decline')
+  assert.deepEqual(await decided(await decide(on, again.id, 'p1', 'accept')), { kind: 'declined' })
+  assert.equal(await decided(await decide(on, again.id, 'p1', 'reopen')), null)
+  assert.deepEqual(await decided(await decide(on, again.id, 'p1', 'accept')), { kind: 'accepted', issue: 'OPS-10' })
+})
+
+test('the number of a deleted issue is not given out again', async t => {
+  const on = await fresh(t)
+  const { id } = await record(on, 'OPS-1', { checks: [], issues: [STEP] })
+  await on.put('issues', 'OPS-2', { ...PLACE, title: 'Gone' })
+  await on.put('issues', 'OPS-2', null)
+  assert.deepEqual(await decided(await decide(on, id, 'p1', 'accept')), { kind: 'accepted', issue: 'OPS-3' })
+})
+
+test('an issue accepted from a run that read outside text carries the mark and has no web until the person allows it there', async t => {
+  const on = await fresh(t)
+  const { spec, id } = await record(on, 'OPS-1', { checks: [], issues: [STEP] }, { source: { description: 'From: Mai', outside: true } })
+  assert.equal(spec.mode, 'outside')
+  assert.equal((await on.post('/api/issues/OPS-1/web', { requestId: 'allow-source', allowed: true })).status, 200)
+  assert.deepEqual(await decided(await decide(on, id, 'p1', 'accept')), { kind: 'accepted', issue: 'OPS-2' })
+  assert.equal((await on.issues()).find(issue => issue.id === 'OPS-2')?.data?.['outside'], true)
+  const work = async () => {
+    const next = await on.claim((await on.start(null, 'Do it', { issueId: 'OPS-2' })).id)
+    await on.finish(next, {})
+    return [next.mode, next.web]
+  }
+  assert.deepEqual(await work(), ['outside', false])
+  assert.equal((await on.post('/api/issues/OPS-2/web', { requestId: 'allow-new', allowed: true })).status, 200)
+  assert.deepEqual(await work(), ['outside', true])
+})
+
+test('a file attached to the work marks the accepted issue too', async t => {
+  const on = await fresh(t)
+  const notes = await on.upload('notes.txt', 'Linh calls the builder.')
+  const { id } = await record(on, 'OPS-1', { checks: [], issues: [STEP] }, { start: { files: [{ fileId: notes.id }] } })
+  await decide(on, id, 'p1', 'accept')
+  assert.equal((await on.issues()).find(issue => issue.id === 'OPS-2')?.data?.['outside'], true)
+})
+
+test('with no proposals or ones that cannot be read there are none, and the document and its list still arrive', async t => {
+  const on = await fresh(t)
+  let n = 0
+  for (const saved of [undefined, '{ not json', { checks: [FOUND] }, { checks: [FOUND], issues: 'Call the builder' }, { checks: [FOUND], issues: [null, 'x', { title: ' ' }, { description: 'No title' }] }, { checks: [FOUND], issues: [] }]) {
+    const { id } = await record(on, `OPS-${++n}`, saved)
+    assert.equal((await on.documentOf(id))?.['title'], 'Record')
+    const [version] = await on.versionsOf(id)
+    assert.deepEqual([version?.proposals, version?.checks?.ran], [null, typeof saved === 'object'], JSON.stringify(saved))
+  }
+})
+
+test('at most ten proposals are kept, long text is cut, unseen characters go, and markup stays plain text', async t => {
+  const on = await fresh(t)
+  const long = { title: `<b>Call</b>\u202E now ${'t'.repeat(500)}`, description: 'd'.repeat(5_000), owner: 'o'.repeat(500), date: ['x'] }
+  const { id } = await record(on, 'OPS-1', { issues: [long, { description: 'No title' }, ...Array.from({ length: 20 }, (_, i) => ({ title: `Step ${i}` }))] })
+  const kept = await proposed(on, id)
+  assert.deepEqual([kept?.length, kept?.at(-1)?.id, kept?.at(-1)?.title], [10, 'p10', 'Step 8'])
+  assert.ok(kept?.[0]?.title.startsWith('<b>Call</b> now t'))
+  assert.deepEqual([kept?.[0]?.title.length, kept?.[0]?.description.length, kept?.[0]?.owner.length, kept?.[0]?.date], [120, 1_000, 100, ''])
+})
+
+test('only a tool that proposes issues keeps them, and only from work on an issue', async t => {
+  const on = await fresh(t)
+  const saved = { 'report.md': '# Memo\n\nDone.\n', 'checks.json': JSON.stringify({ checks: [], issues: [STEP] }) }
+  await on.put('issues', 'OPS-1', { title: 'Memo' })
+  for (const [tool, more] of [['client-memo', { issueId: 'OPS-1' }], ['meeting-record', {}]] as const) {
+    const run = await on.start({ id: tool }, 'x', more)
+    const spec = await on.claim(run.id)
+    assert.equal(/"issues"/.test(parts(spec).rules), tool === 'meeting-record')
+    await on.finish(spec, saved)
+    assert.equal(await proposed(on, `doc-${run.id}`), null, tool)
+  }
+})
+
+test('someone who can only view the document, a closed team and a deleted source issue are refused, and nothing is created or decided', async t => {
+  const on = await fresh(t)
+  const { id } = await record(on, 'OPS-1', { checks: [], issues: [STEP] })
+  await on.patch('documents', id, { owner: 'someone', access: [{ person: on.accountId, role: 'Can view' }] })
+  await refused(await decide(on, id, 'p1', 'accept'), 403, 'view_only', /only view/)
+  await refused(await decide(on, id, 'p1', 'decline'), 403, 'view_only', /only view/)
+  await on.patch('documents', id, { access: [{ person: on.accountId, role: 'Can edit' }] })
+  await on.patch('teams', 'ops', { archived: true })
+  await refused(await decide(on, id, 'p1', 'accept'), 409, 'team_closed', /team/)
+  await on.patch('teams', 'ops', { archived: false, access: 'private', joined: false })
+  await refused(await decide(on, id, 'p1', 'accept'), 409, 'team_closed', /team/)
+  await on.patch('teams', 'ops', { joined: true })
+  await on.put('issues', 'OPS-1', null)
+  await refused(await decide(on, id, 'p1', 'accept'), 409, 'source_gone', /was deleted/)
+  assert.equal((await decide(on, id, 'p7', 'accept')).status, 404)
+  assert.equal((await decide(on, id, 'p1', 'maybe')).status, 400)
+  const stranger = await testSignIn(on.app, on.platform, 'stranger@example.com')
+  const theirs = await on.app.request(`/api/documents/${id}/versions/1/proposals/p1`, { method: 'POST', headers: stranger.headers, body: JSON.stringify({ decision: 'accept' }) })
+  assert.equal(theirs.status, 404)
+  assert.deepEqual([(await on.issues()).length, (await proposed(on, id))?.[0]?.decision], [0, null])
+})
+
+test('the proposals go into no file and no result list, and an edited document keeps them with the first version', async t => {
+  const on = await fresh(t)
+  const { spec, id } = await record(on, 'OPS-1', { checks: [], issues: [STEP] })
+  assert.deepEqual((await on.seen(spec.id))?.files.map(file => file.path), ['report.md'])
+  const word = await JSZip.loadAsync(await (await on.get(`/api/documents/${id}/export`)).arrayBuffer())
+  for (const file of Object.values(word.files)) assert.doesNotMatch(await file.async('string'), /Ask when the lift is ready/, file.name)
+  assert.equal((await on.post(`/api/documents/${id}/save`, { requestId: 'by-hand', baseRev: 1, body: [{ type: 'p', id: 'h1', text: 'By hand.' }] })).status, 200)
+  assert.deepEqual((await on.versionsOf(id)).map(version => version.proposals?.length ?? null), [null, 1])
+  assert.deepEqual(await decided(await decide(on, id, 'p1', 'accept')), { kind: 'accepted', issue: 'OPS-2' })
 })
