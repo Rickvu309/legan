@@ -113,7 +113,7 @@ export const issueOf = ({ id, title, state }: Made): Issue => ({ id, team: 'evt'
 
 export const notices = (more: Partial<BotNotices> = {}): BotNotices => ({
   kinds: { needs_you: 'at_once', finished: 'at_once', failed: 'at_once', due: 'morning' },
-  quiet: { from: '21:00', to: '07:00' }, dailyLimit: 6, pause: null, destination: 'telegram', connected: { email: true, telegram: true }, carries: { email: false, telegram: true },
+  quiet: { from: '21:00', to: '07:00' }, dailyLimit: 6, note: null, noteTakesOver: false, pause: null, destination: 'telegram', connected: { email: true, telegram: true }, carries: { email: false, telegram: true },
   zone: { own: null, workspace: 'Europe/London', used: 'Europe/London' }, ...more,
 })
 
