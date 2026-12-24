@@ -147,7 +147,7 @@ export function decide(ask: RuleAsk, all: RuleFacts): Decision {
     const lent = !there && source !== null && !chosen?.custom && !isHubKey(source) && NEVER_WAITS.has(kind) && facts.computers.some(c => c.id === pick.machine)
     if (!there && !lent) return { refused: 'machine_unknown', waits: null }
     bound = { agent, source, only: pick.machine ?? null, prefer: earlier?.machine ?? null, repository, lent }
-    model = pick.model ?? chosen?.custom?.model ?? null
+    model = chosen?.custom && !pick.source ? chosen.custom.model : pick.model ?? chosen?.custom?.model ?? null
     reason = 'picked'
   } else if (earlier && !(claudeOnly && earlier.agent !== 'claude')) {
     const only = ask.machine ?? null

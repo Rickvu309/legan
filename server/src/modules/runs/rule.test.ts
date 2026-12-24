@@ -409,3 +409,11 @@ test('a conversation on a computer whose sign-in the person turned off goes thro
   assert.deepEqual(told(chat({ earlier }, place(off))), { source: CLAUDE, model: 'opus', machine: null, reason: 'continues', because: null, waits: { state: 'disconnected', computer: 'Laptop' } })
   assert.deepEqual(chat({ earlier }, place(off), onB(), hub()), chat({ earlier }, place(off), onB()))
 })
+
+const modelAt = (kind: AiKind, over: Partial<RuleAsk>) => { const found = decide(ask(kind, over), facts(address())); return 'model' in found && found.model }
+
+test('a chat may use another model than the address’s own only when it is picked with the address', () => {
+  assert.equal(modelAt('chat', { pick: { source: 'asrc_1/1', model: 'opus' } }), 'opus')
+  const unnamed: SourceSetting = { agent: 'claude', source: 'asrc_1/1', model: null }
+  assert.equal(modelAt('chat', { setting: unnamed, pick: { agent: 'claude', model: 'opus' } }), 'big-model')
+})
